@@ -57,6 +57,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
+
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/host"
@@ -69,6 +72,8 @@ import (
 type Options struct {
 	// Logger of the events of the engine: one for each statement. The default discards them.
 	Logger *slog.Logger
+	// Tracer of the spans of the engine. The default traces nothing.
+	Tracer trace.Tracer
 
 	// bugs planted by the tests of this package.
 	bugs bugs
@@ -87,10 +92,11 @@ type Options struct {
 // use, and a Conn is not: each statement is its own transaction of the database, and the database
 // runs one write transaction at a time, and the read transactions of the connections in parallel.
 type Engine struct {
-	db   database
-	host host.Host
-	log  *slog.Logger
-	bugs bugs
+	db     database
+	host   host.Host
+	log    *slog.Logger
+	tracer trace.Tracer
+	bugs   bugs
 	// path that the tests force, as [Options.path] says.
 	path path
 	// seeded makes the engine draw the directions of its scans from draws, a sequence that its seed
@@ -115,7 +121,11 @@ func newEngine(d database, h host.Host, options Options) *Engine {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	e := &Engine{db: d, host: h, log: log, bugs: options.bugs, path: options.path}
+	tracer := options.Tracer
+	if tracer == nil {
+		tracer = noop.NewTracerProvider().Tracer("")
+	}
+	e := &Engine{db: d, host: h, log: log, tracer: tracer, bugs: options.bugs, path: options.path}
 	if options.Directions != nil {
 		e.seeded = true
 		e.draws.Store(*options.Directions)

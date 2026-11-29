@@ -69,10 +69,10 @@ var (
 
 // newConnector of a new instance of the database under the prefix of the options o in the store s,
 // which runs on the host h, with the cache in the cache directory of o, for the driver d. Of o it
-// uses the prefix, the cache directory, the timeout of a close, the logger, and the endpoint, the
-// bucket, and the prefix for the identity of the database; co are the options of the storage core,
-// whose logger and identity it sets. maxOpen is the bound of the pool that the instance opens with,
-// 0 for none, which it logs. It fails only on local problems.
+// uses the prefix, the cache directory, the timeout of a close, the logger, the tracer provider,
+// and the endpoint, the bucket, and the prefix for the identity of the database; co are the options
+// of the storage core, whose logger, tracer, and identity it sets. maxOpen is the bound of the pool
+// that the instance opens with, 0 for none, which it logs. It fails only on local problems.
 func newConnector(ctx context.Context, h host.Host, s store.Store, o Options, co core.Options, d driver.Driver, maxOpen int) (*connector, error) {
 	if o.CacheDir == "" {
 		return nil, errors.New("s4ql: open: the options name no cache directory")
@@ -93,6 +93,7 @@ func newConnector(ctx context.Context, h host.Host, s store.Store, o Options, co
 	}
 	path := filepath.Join(o.CacheDir, "cache.db")
 	co.Logger = o.Logger
+	co.Tracer = o.tracer()
 	co.Identity = o.identity()
 	db, err := core.Open(ctx, h, s, path, o.Prefix, co)
 	if err != nil {
@@ -103,7 +104,7 @@ func newConnector(ctx context.Context, h host.Host, s store.Store, o Options, co
 	return &connector{
 		host:         h,
 		db:           db,
-		engine:       engine.New(db, h, engine.Options{Logger: o.Logger}),
+		engine:       engine.New(db, h, engine.Options{Logger: o.Logger, Tracer: co.Tracer}),
 		driver:       d,
 		log:          log,
 		closeTimeout: o.CloseTimeout,

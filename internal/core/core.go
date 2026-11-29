@@ -33,6 +33,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
+
 	"maragu.dev/s4ql/internal/core/internal/testonly"
 	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/host"
@@ -64,6 +67,8 @@ type Options struct {
 	// Logger of the events of the instance: one event for each unit of work. The default discards
 	// them.
 	Logger *slog.Logger
+	// Tracer of the spans of the instance. The default traces nothing.
+	Tracer trace.Tracer
 	// VFS is the name under which the SQLite VFS is registered that the instance opens its cache
 	// through. The default is SQLite's default VFS.
 	VFS string
@@ -142,6 +147,9 @@ func (o Options) withDefaults() (Options, error) {
 	}
 	if o.Logger == nil {
 		o.Logger = slog.New(slog.DiscardHandler)
+	}
+	if o.Tracer == nil {
+		o.Tracer = noop.NewTracerProvider().Tracer("")
 	}
 	if o.LengthLimit == 0 {
 		o.LengthLimit = maxLength

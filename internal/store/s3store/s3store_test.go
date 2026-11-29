@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/http/httptrace"
+	"net/url"
 	"path/filepath"
 	"runtime"
 	"runtime/metrics"
@@ -27,6 +28,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/trace"
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/core"
@@ -864,17 +869,19 @@ func TestClient_requests(t *testing.T) {
 	})
 }
 
-// events that a test's logger received.
+// events that a test's logger received, with the context of each.
 type events struct {
-	mu      sync.Mutex
-	records []slog.Record
+	mu       sync.Mutex
+	records  []slog.Record
+	contexts []context.Context
 }
 
 func (e *events) Enabled(context.Context, slog.Level) bool { return true }
-func (e *events) Handle(_ context.Context, r slog.Record) error {
+func (e *events) Handle(ctx context.Context, r slog.Record) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.records = append(e.records, r)
+	e.contexts = append(e.contexts, ctx)
 	return nil
 }
 func (e *events) WithAttrs([]slog.Attr) slog.Handler { return e }
@@ -891,6 +898,13 @@ func (e *events) last() (slog.Level, map[string]string) {
 		return true
 	})
 	return r.Level, attrs
+}
+
+// lastRecord is the last event, with the context that it was logged with.
+func (e *events) lastRecord() (slog.Record, context.Context) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.records[len(e.records)-1], e.contexts[len(e.contexts)-1]
 }
 
 func (e *events) len() int {
@@ -994,6 +1008,472 @@ func TestClient_events(t *testing.T) {
 	})
 }
 
+// traced client of the fake, whose spans s records, and whose events e receives.
+func (f *fake) traced(t *testing.T) (*s3store.Client, *s3test.Spans, *events) {
+	t.Helper()
+	s := s3test.Trace(t)
+	e := &events{}
+	c := f.client(t, func(o *s3store.Options) {
+		o.Tracer = s.Tracer()
+		o.Logger = slog.New(e)
+	})
+	return c, s, e
+}
+
+// parent span of a call, which the test starts on the tracer of s and ends when it ends, and the
+// context that carries it.
+func parent(t *testing.T, s *s3test.Spans) (context.Context, trace.SpanContext) {
+	t.Helper()
+	ctx, span := s.Tracer().Start(t.Context(), "parent")
+	t.Cleanup(func() { span.End() })
+	return ctx, span.SpanContext()
+}
+
+// requestSpan is the one span that has ended, that of the last request, which it checks against the
+// event of the request: a client span named after the operation, a child of parent, with the
+// event's outcome, bytes, attempts, status code, request ID, and duration, and the bucket, the key,
+// and the region, whose status is Error, with the error recorded, if and only if the event is at
+// Warn. The event was logged with a context that carries the span.
+func requestSpan(t *testing.T, s *s3test.Spans, e *events, parent trace.SpanContext) sdktrace.ReadOnlySpan {
+	t.Helper()
+	ended := s.Ended()
+	is.Equal(t, 1, len(ended), "spans that have ended")
+	span := ended[0]
+	record, ctx := e.lastRecord()
+	event := map[string]slog.Value{}
+	record.Attrs(func(a slog.Attr) bool {
+		event[a.Key] = a.Value
+		return true
+	})
+	attrs := spanAttributes(span.Attributes())
+
+	op := event["operation"].String()
+	is.Equal(t, "s3."+op, span.Name())
+	is.Equal(t, trace.SpanKindClient, span.SpanKind())
+	is.Equal(t, parent.TraceID(), span.SpanContext().TraceID())
+	is.Equal(t, parent.SpanID(), span.Parent().SpanID())
+	is.Equal(t, span.SpanContext().SpanID(), trace.SpanContextFromContext(ctx).SpanID(), "the event was logged without the span")
+	is.Equal(t, event["duration.total"].Duration(), span.EndTime().Sub(span.StartTime()))
+	is.Equal(t, op, attrs["operation"].AsString())
+	is.Equal(t, "bucket", attrs["aws.s3.bucket"].AsString())
+	// The span's key is valid UTF-8 also where the event's is not.
+	is.Equal(t, strings.ToValidUTF8(event["store.key"].String(), "�"), attrs["aws.s3.key"].AsString())
+	is.Equal(t, "us-east-1", attrs["cloud.region"].AsString())
+	is.Equal(t, event["outcome"].String(), attrs["outcome"].AsString())
+	is.Equal(t, event["store.bytes"].Int64(), attrs["store.bytes"].AsInt64())
+	is.Equal(t, event["attempts"].Int64(), attrs["attempts"].AsInt64())
+	status, ok := attrs["http.response.status_code"]
+	is.Equal(t, event["http.status_code"].Int64() != 0, ok, "a status code without an answer, or none with one")
+	is.Equal(t, event["http.status_code"].Int64(), status.AsInt64())
+	id, ok := attrs["aws.request_id"]
+	is.Equal(t, event["store.request_id"].String() != "", ok, "a request ID that the event does not have, or none that it has")
+	is.Equal(t, event["store.request_id"].String(), id.AsString())
+
+	exceptions := 0
+	for _, e := range span.Events() {
+		if e.Name == "exception" {
+			exceptions++
+		}
+	}
+	if record.Level == slog.LevelWarn {
+		is.Equal(t, codes.Error, span.Status().Code)
+		is.Equal(t, op+" failed", span.Status().Description)
+		is.Equal(t, 1, exceptions)
+	} else {
+		is.Equal(t, codes.Unset, span.Status().Code)
+		is.Equal(t, 0, exceptions)
+	}
+	return span
+}
+
+// spanAttributes by their keys.
+func spanAttributes(kvs []attribute.KeyValue) map[attribute.Key]attribute.Value {
+	attrs := map[attribute.Key]attribute.Value{}
+	for _, kv := range kvs {
+		attrs[kv.Key] = kv.Value
+	}
+	return attrs
+}
+
+// sends are the events of span for each time that the request was written, by their attributes.
+func sends(span sdktrace.ReadOnlySpan) []map[attribute.Key]attribute.Value {
+	var sends []map[attribute.Key]attribute.Value
+	for _, e := range span.Events() {
+		if e.Name == "send" {
+			sends = append(sends, spanAttributes(e.Attributes))
+		}
+	}
+	return sends
+}
+
+// firstBytes is the number of events of span for the first byte of an answer.
+func firstBytes(span sdktrace.ReadOnlySpan) int {
+	n := 0
+	for _, e := range span.Events() {
+		if e.Name == "first_byte" {
+			n++
+		}
+	}
+	return n
+}
+
+func TestClient_spans(t *testing.T) {
+	// Each name starts with the outcome of the request.
+	tests := []struct {
+		name string
+		// sent is whether the request goes to the store, and answered whether the store answers it.
+		sent, answered bool
+		call           func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client)
+	}{
+		{name: "ok on a create", sent: true, answered: true, call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
+			_, err := c.Create(ctx, "k", strings.NewReader("data"), sum("data"))
+			is.NotError(t, err)
+		}},
+		{name: "exists on a create", sent: true, answered: true, call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
+			f.put("k", []byte("one"))
+			_, err := c.Create(ctx, "k", strings.NewReader("data"), nil)
+			is.True(t, errors.Is(err, store.ErrExists), fmt.Sprint(err))
+		}},
+		{name: "ok on a swap", sent: true, answered: true, call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
+			v := f.put("k", []byte("one"))
+			_, err := c.Swap(ctx, "k", store.Version(v), strings.NewReader("data"), sum("data"))
+			is.NotError(t, err)
+		}},
+		{name: "changed on a swap", sent: true, answered: true, call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
+			f.put("k", []byte("one"))
+			_, err := c.Swap(ctx, "k", `"other"`, strings.NewReader("data"), nil)
+			is.True(t, errors.Is(err, store.ErrChanged), fmt.Sprint(err))
+		}},
+		{name: "not_found on a swap", sent: true, answered: true, call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
+			_, err := c.Swap(ctx, "k", `"v"`, strings.NewReader("data"), nil)
+			is.True(t, errors.Is(err, store.ErrNotFound), fmt.Sprint(err))
+		}},
+		{name: "checksum on a create", sent: true, answered: true, call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
+			_, err := c.Create(ctx, "k", strings.NewReader("data"), sum("other"))
+			is.True(t, errors.Is(err, store.ErrChecksum), fmt.Sprint(err))
+		}},
+		{name: "too_large on a create that the store refuses", sent: true, answered: true, call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
+			f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
+				fail(w, http.StatusBadRequest, "EntityTooLarge")
+				return true
+			}
+			_, err := c.Create(ctx, "k", strings.NewReader("data"), nil)
+			is.True(t, errors.Is(err, store.ErrTooLarge), fmt.Sprint(err))
+		}},
+		{name: "too_large on a create that is not sent", call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
+			_, err := c.Create(ctx, "k", &sized{size: s3store.MaxSize + 1}, nil)
+			is.True(t, errors.Is(err, store.ErrTooLarge), fmt.Sprint(err))
+		}},
+		{name: "not_sent on a swap from an empty version", call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
+			_, err := c.Swap(ctx, "k", "", strings.NewReader("data"), nil)
+			is.True(t, err != nil)
+		}},
+		{name: "not_sent on a get of a key that the store does not take", call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
+			_, _, err := c.Get(ctx, "a/../b")
+			is.True(t, err != nil)
+		}},
+		{name: "not_sent on a create of a key that is not valid UTF-8", call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
+			_, err := c.Create(ctx, "k\xff", strings.NewReader("data"), nil)
+			is.True(t, err != nil)
+		}},
+		{name: "unknown on a create that the store fails", sent: true, answered: true, call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
+			f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
+				fail(w, http.StatusInternalServerError, "InternalError")
+				return true
+			}
+			_, err := c.Create(ctx, "k", strings.NewReader("data"), nil)
+			is.True(t, isUnknown(err), fmt.Sprint(err))
+		}},
+		{name: "unknown on a create whose connection is cut", sent: true, call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
+			f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
+				cut(w)
+				return true
+			}
+			_, err := c.Create(ctx, "k", strings.NewReader("data"), nil)
+			is.True(t, isUnknown(err), fmt.Sprint(err))
+		}},
+		{name: "unexpected on a create whose answer has no ETag", sent: true, answered: true, call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
+			f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
+				_, _ = io.Copy(io.Discard, r.Body)
+				w.WriteHeader(http.StatusOK)
+				return true
+			}
+			_, err := c.Create(ctx, "k", strings.NewReader("data"), nil)
+			is.True(t, isUnknown(err), fmt.Sprint(err))
+		}},
+		{name: "ok on a get", sent: true, answered: true, call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
+			f.put("k", []byte("data"))
+			body, _, err := c.Get(ctx, "k")
+			is.NotError(t, err)
+			_, err = io.ReadAll(body)
+			is.NotError(t, err)
+			is.NotError(t, body.Close())
+		}},
+		{name: "not_found on a get", sent: true, answered: true, call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
+			_, _, err := c.Get(ctx, "k")
+			is.True(t, errors.Is(err, store.ErrNotFound), fmt.Sprint(err))
+		}},
+		{name: "failed on a get that the store fails", sent: true, answered: true, call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
+			f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
+				fail(w, http.StatusInternalServerError, "InternalError")
+				return true
+			}
+			_, _, err := c.Get(ctx, "k")
+			is.True(t, err != nil)
+		}},
+		{name: "failed on a get whose content ends before its length", sent: true, answered: true, call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
+			f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
+				w.Header().Set("ETag", `"v"`)
+				w.Header().Set("Content-Length", "100")
+				_, _ = w.Write([]byte("only half of it"))
+				_ = http.NewResponseController(w).Flush()
+				cut(w)
+				return true
+			}
+			body, _, err := c.Get(ctx, "k")
+			is.NotError(t, err)
+			_, err = io.ReadAll(body)
+			is.True(t, errors.Is(err, io.ErrUnexpectedEOF), fmt.Sprint(err))
+			_ = body.Close()
+		}},
+		{name: "unexpected on a get whose answer has no ETag", sent: true, answered: true, call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
+			f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
+				w.Header().Set("Content-Length", "4")
+				_, _ = w.Write([]byte("data"))
+				return true
+			}
+			_, _, err := c.Get(ctx, "k")
+			is.True(t, err != nil)
+		}},
+		{name: "incomplete on a get whose content is closed before its end", sent: true, answered: true, call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
+			f.put("k", []byte("data"))
+			body, _, err := c.Get(ctx, "k")
+			is.NotError(t, err)
+			is.NotError(t, body.Close())
+		}},
+	}
+
+	for _, test := range tests {
+		t.Run("should make one span for a request with the outcome "+test.name+", which agrees with its event", func(t *testing.T) {
+			f := newFake(t)
+			c, s, e := f.traced(t)
+			ctx, p := parent(t, s)
+			test.call(t, ctx, f, c)
+			span := requestSpan(t, s, e, p)
+
+			attrs := spanAttributes(span.Attributes())
+			is.Equal(t, strings.Fields(test.name)[0], attrs["outcome"].AsString())
+			sent := sends(span)
+			if !test.sent {
+				is.Equal(t, 0, len(sent))
+				is.Equal(t, int64(0), attrs["attempts"].AsInt64())
+				_, ok := attrs["server.address"]
+				is.True(t, !ok, "a server address of a request that was not sent")
+				return
+			}
+			u, err := url.Parse(f.srv.URL)
+			is.NotError(t, err)
+			is.Equal(t, u.Hostname(), attrs["server.address"].AsString())
+			is.Equal(t, u.Port(), fmt.Sprint(attrs["server.port"].AsInt64()))
+			is.Equal(t, 1, len(sent))
+			is.Equal(t, int64(1), sent[0]["attempt"].AsInt64())
+			is.Equal(t, false, sent[0]["connection.reused"].AsBool())
+			is.Equal(t, u.Hostname(), sent[0]["network.peer.address"].AsString())
+			is.Equal(t, u.Port(), fmt.Sprint(sent[0]["network.peer.port"].AsInt64()))
+			if test.answered {
+				is.Equal(t, "1.1", attrs["network.protocol.version"].AsString())
+				is.Equal(t, 1, firstBytes(span))
+			} else {
+				_, ok := attrs["network.protocol.version"]
+				is.True(t, !ok, "a protocol version of a request without an answer")
+				is.Equal(t, 0, firstBytes(span))
+			}
+		})
+	}
+
+	t.Run("should record that a request went out on a reused connection, and make a span without a parent for a context without a span", func(t *testing.T) {
+		f := newFake(t)
+		c, s, _ := f.traced(t)
+		_, err := c.Create(t.Context(), "a", strings.NewReader("data"), nil)
+		is.NotError(t, err)
+		_, err = c.Create(t.Context(), "b", strings.NewReader("data"), nil)
+		is.NotError(t, err)
+		ended := s.Ended()
+		is.Equal(t, 2, len(ended))
+		is.Equal(t, false, sends(ended[0])[0]["connection.reused"].AsBool())
+		is.Equal(t, true, sends(ended[1])[0]["connection.reused"].AsBool())
+		is.True(t, !ended[1].Parent().IsValid(), "a parent of a call whose context carries no span")
+	})
+
+	t.Run("should record each send of a read that net/http sent again on a reused connection", func(t *testing.T) {
+		f := newFake(t)
+		c, s, _ := f.traced(t)
+		f.put("k", []byte("data"))
+		_, _, _ = c.Get(t.Context(), "warm")
+		var cuts atomic.Int32
+		f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
+			if key(r) == "k" && cuts.Add(1) == 1 {
+				cut(w)
+				return true
+			}
+			return false
+		}
+		body, _, err := c.Get(t.Context(), "k")
+		is.NotError(t, err)
+		is.NotError(t, body.Close())
+		ended := s.Ended()
+		is.Equal(t, 2, len(ended))
+		span := ended[1]
+		is.Equal(t, int64(2), spanAttributes(span.Attributes())["attempts"].AsInt64())
+		sent := sends(span)
+		is.Equal(t, 2, len(sent))
+		is.Equal(t, int64(1), sent[0]["attempt"].AsInt64())
+		is.Equal(t, true, sent[0]["connection.reused"].AsBool())
+		is.Equal(t, int64(2), sent[1]["attempt"].AsInt64())
+		is.Equal(t, 1, firstBytes(span))
+	})
+
+	t.Run("should send no trace context to the store", func(t *testing.T) {
+		f := newFake(t)
+		var headers []http.Header
+		f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
+			headers = append(headers, r.Header.Clone())
+			return false
+		}
+		c, s, _ := f.traced(t)
+		ctx, _ := parent(t, s)
+		_, err := c.Create(ctx, "k", strings.NewReader("data"), nil)
+		is.NotError(t, err)
+		body, _, err := c.Get(ctx, "k")
+		is.NotError(t, err)
+		is.NotError(t, body.Close())
+		is.Equal(t, 2, len(headers))
+		for _, h := range headers {
+			for name := range h {
+				lower := strings.ToLower(name)
+				is.True(t, lower != "traceparent" && lower != "tracestate" && lower != "baggage", name)
+			}
+		}
+	})
+
+	t.Run("should make no span without a tracer, and log the event with the context of the call", func(t *testing.T) {
+		f := newFake(t)
+		s := s3test.Trace(t)
+		e := &events{}
+		c := f.client(t, func(o *s3store.Options) { o.Logger = slog.New(e) })
+		ctx, p := parent(t, s)
+		_, err := c.Create(ctx, "k", strings.NewReader("data"), sum("data"))
+		is.NotError(t, err)
+		_, err = c.Create(ctx, "k", strings.NewReader("data"), nil)
+		is.True(t, errors.Is(err, store.ErrExists), fmt.Sprint(err))
+		is.Equal(t, 0, len(s.Ended()))
+		is.Equal(t, 1, len(s.Started()), "spans other than the parent")
+		_, logged := e.lastRecord()
+		is.Equal(t, p.SpanID(), trace.SpanContextFromContext(logged).SpanID())
+		_, attrs := e.last()
+		is.Equal(t, "exists", attrs["outcome"])
+		is.Equal(t, "1", attrs["attempts"])
+	})
+}
+
+// TestTrace is [s3test.Trace] on the fake: the spans of a test are written to its log if it failed,
+// and only then.
+func TestTrace(t *testing.T) {
+	t.Run("should write the spans of a test that failed to its log, with their attributes and events", func(t *testing.T) {
+		f := newFake(t)
+		tb := &recordingTB{TB: t}
+		s := s3test.Trace(tb)
+		c := f.client(t, func(o *s3store.Options) { o.Tracer = s.Tracer() })
+		ctx, span := s.Tracer().Start(t.Context(), "parent")
+		_, err := c.Create(ctx, "k", strings.NewReader("data"), nil)
+		is.NotError(t, err)
+		_, err = c.Create(ctx, "k", strings.NewReader("data"), nil)
+		is.True(t, errors.Is(err, store.ErrExists), fmt.Sprint(err))
+
+		tb.failed = true
+		tb.cleanup()
+		span.End()
+		is.Equal(t, 1, len(tb.logs))
+		log := tb.logs[0]
+		lines := strings.Split(strings.TrimSuffix(log, "\n"), "\n")
+		is.Equal(t, "the spans of the test:", lines[0], log)
+		traceID, spanID := span.SpanContext().TraceID().String(), span.SpanContext().SpanID().String()
+		is.True(t, strings.HasPrefix(lines[1], "parent trace="+traceID+" span="+spanID+" parent=0000000000000000 start="), lines[1])
+		is.True(t, strings.HasSuffix(lines[1], " duration=not ended status=Unset"), lines[1])
+		is.Equal(t, "\tattributes:", lines[2])
+		is.True(t, strings.HasPrefix(lines[3], "s3.create trace="+traceID+" span="), lines[3])
+		is.True(t, strings.Contains(lines[3], " parent="+spanID+" start="), lines[3])
+		is.True(t, strings.HasSuffix(lines[3], " status=Unset"), lines[3])
+		is.True(t, strings.Contains(lines[4], ` aws.s3.key="k"`) && strings.Contains(lines[4], ` outcome="ok"`) && strings.Contains(lines[4], " attempts=1"), lines[4])
+		is.True(t, strings.HasPrefix(lines[5], "\tevent send at +") && strings.Contains(lines[5], " attempt=1 connection.reused=false"), lines[5])
+		is.True(t, strings.HasPrefix(lines[6], "\tevent first_byte at +"), lines[6])
+		is.True(t, strings.HasPrefix(lines[7], "s3.create trace="+traceID+" span="), lines[7])
+		is.True(t, strings.Contains(lines[8], ` outcome="exists"`) && strings.Contains(lines[8], " http.response.status_code=412"), lines[8])
+	})
+
+	t.Run("should write nothing to the log of a test that passed", func(t *testing.T) {
+		f := newFake(t)
+		tb := &recordingTB{TB: t}
+		s := s3test.Trace(tb)
+		c := f.client(t, func(o *s3store.Options) { o.Tracer = s.Tracer() })
+		_, err := c.Create(t.Context(), "k", strings.NewReader("data"), nil)
+		is.NotError(t, err)
+		tb.cleanup()
+		is.Equal(t, 0, len(tb.logs))
+		is.Equal(t, 1, len(s.Ended()))
+	})
+}
+
+// recordingTB is a test whose cleanups, failure, and log are its own, so that a test can see what a
+// helper does when a test that failed ends.
+type recordingTB struct {
+	testing.TB
+	failed   bool
+	logs     []string
+	cleanups []func()
+}
+
+func (r *recordingTB) Helper()          {}
+func (r *recordingTB) Failed() bool     { return r.failed }
+func (r *recordingTB) Cleanup(f func()) { r.cleanups = append(r.cleanups, f) }
+func (r *recordingTB) Log(args ...any)  { r.logs = append(r.logs, fmt.Sprint(args...)) }
+
+// cleanup runs the cleanups, the last first.
+func (r *recordingTB) cleanup() {
+	for _, f := range slices.Backward(r.cleanups) {
+		f()
+	}
+}
+
+// BenchmarkClient_Get is one read against the fake, whose content is read and closed, without a
+// tracer and with the tracer of an SDK provider that records every span and keeps none.
+func BenchmarkClient_Get(b *testing.B) {
+	for _, bench := range []struct {
+		name   string
+		tracer trace.Tracer
+	}{
+		{name: "without a tracer"},
+		{name: "with a tracer", tracer: sdktrace.NewTracerProvider().Tracer("maragu.dev/s4ql")},
+	} {
+		b.Run(bench.name, func(b *testing.B) {
+			f := newFake(b)
+			f.put("k", []byte("data"))
+			c := f.client(b, func(o *s3store.Options) { o.Tracer = bench.tracer })
+			b.ReportAllocs()
+			for b.Loop() {
+				body, _, err := c.Get(b.Context(), "k")
+				if err != nil {
+					b.Fatal(err)
+				}
+				if _, err := io.Copy(io.Discard, body); err != nil {
+					b.Fatal(err)
+				}
+				_ = body.Close()
+			}
+		})
+	}
+}
+
 // realBucket gives the options of a real bucket from [s3test.Load], with its credentials. It skips
 // the test under -short, and fails it without the settings.
 func realBucket(t *testing.T) s3store.Options {
@@ -1010,11 +1490,15 @@ func realBucket(t *testing.T) s3store.Options {
 }
 
 // realClient of the bucket of opts, and a plain client of the SDK for what the store's interface
-// cannot do, such as delete.
+// cannot do, such as delete. The spans of the client are written to the log of the test if it
+// fails, as [s3test.Trace] does, so that a failure shows what went over the wire. The client is
+// closed when the test ends.
 func realClient(t *testing.T, opts s3store.Options) (*s3store.Client, *s3.Client) {
 	t.Helper()
+	opts.Tracer = s3test.Trace(t).Tracer()
 	c, err := s3store.New(t.Context(), opts)
 	is.NotError(t, err)
+	t.Cleanup(func() { _ = c.Close() })
 	raw, err := s3test.Config{
 		Bucket: opts.Bucket, Endpoint: opts.Endpoint, Region: opts.Region, PathStyle: opts.PathStyle,
 		AccessKeyID: opts.AccessKeyID, SecretAccessKey: opts.SecretAccessKey,
@@ -1052,8 +1536,9 @@ func (p prefixed) Swap(ctx context.Context, key string, from store.Version, cont
 
 func TestClient_conformance(t *testing.T) {
 	opts := realBucket(t)
-	c, raw := realClient(t, opts)
 	storetest.Test(t, func(t *testing.T, f func(t *testing.T, ctx context.Context, env storetest.Env)) {
+		// A client for each test, so that the spans that a failure writes are those of the test.
+		c, raw := realClient(t, opts)
 		prefix := newPrefix(t, raw, opts.Bucket)
 		f(t, t.Context(), storetest.Env{
 			Host:       host.New(),

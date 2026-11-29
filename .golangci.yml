@@ -27,3 +27,18 @@ linters:
           deny:
             - pkg: maragu.dev/s4ql/internal/core/coretest
               desc: it turns the syncs of the cache off, which only tests may do
+        otelglobal:
+          deny:
+            # The $ makes it an exact match: the package of the global provider, and not its
+            # subpackages, such as the API of traces.
+            - pkg: go.opentelemetry.io/otel$
+              desc: the tracer comes from the provider of the options, and never from the global provider
+        otelsdk:
+          files:
+            - "!$test"
+            # What the tests against a real bucket share, which records the spans of a test, and
+            # which only tests import.
+            - "!**/internal/store/s3test/*.go"
+          deny:
+            - pkg: go.opentelemetry.io/otel/sdk
+              desc: the library uses the API of OpenTelemetry only, and the SDK is for tests
