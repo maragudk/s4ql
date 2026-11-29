@@ -957,7 +957,9 @@ func TestTx_Commit_random(t *testing.T) {
 			for _, upload := range uploads {
 				is.True(t, upload == uploads[0], "an attempt of the upload sent other bytes")
 			}
-			is.Equal(t, 16, len(randomOf(t, []byte(uploads[0]))))
+			random := randomOf(t, []byte(uploads[0]))
+			is.Equal(t, 16, len(random))
+			is.True(t, !bytes.Equal(make([]byte, 16), random), "the random value is all zeros")
 			name := format.Name(sha256.Sum256([]byte(uploads[0])))
 			is.Equal(t, name, w.manifest(t).Head)
 			var commits int
