@@ -224,7 +224,8 @@ func TestReport_span(t *testing.T) {
 			{src: " -- nothing", text: "", outcome: "no_statement"},
 		} {
 			t.Run(c.src, func(t *testing.T) {
-				tr := newTraced(t, newTable())
+				d := &spied{fake: newTable()}
+				tr := newTraced(t, d)
 				ctx, caller := tr.tracer.Start(t.Context(), "caller")
 				if c.query {
 					rows, err := tr.conn.Query(ctx, c.src)
@@ -244,6 +245,10 @@ func TestReport_span(t *testing.T) {
 				_, ok := e.attrs[attrSQL]
 				is.True(t, ok, "the event keeps its text")
 				is.Equal(t, 0, len(tr.named(spanTransaction)), "a statement of its own has no span of a transaction")
+				is.Equal(t, c.kind != "" && c.outcome != "wrong_arguments", len(d.calls) > 0, "the statement reaches the database")
+				for _, call := range d.calls {
+					is.True(t, spans[0].SpanContext().Equal(call), "the database is called in the span of the statement")
+				}
 			})
 		}
 	})
@@ -293,7 +298,8 @@ func TestReport_span(t *testing.T) {
 					}
 					rows, err := tr.conn.Query(t.Context(), c.src)
 					is.NotError(t, err)
-					for range rows.All() {
+					for _, err := range rows.All() {
+						is.NotError(t, err)
 					}
 				}()
 				e := tr.events.last(t)
@@ -319,7 +325,8 @@ func TestReport_span(t *testing.T) {
 	})
 
 	t.Run("should make one span for each statement of a text of several, each with its own text, and one for a statement that Split refused", func(t *testing.T) {
-		tr := newTraced(t, newTable())
+		d := &spied{fake: newTable()}
+		tr := newTraced(t, d)
 		ctx, caller := tr.tracer.Start(t.Context(), "caller")
 		_, err := tr.conn.ExecAll(ctx, "insert into t values (5, 50); update t set w = 7 where k = 5;\nselect * from t; select 'a secret")
 		is.True(t, err != nil)
@@ -333,6 +340,15 @@ func TestReport_span(t *testing.T) {
 				table = ""
 			}
 			tr.check(t, s, tr.events.events[i], caller.SpanContext(), kinds[i], table, texts[i], texts[i] != "")
+		}
+		// Each of the three statements that ran called the database in its own span, and only there.
+		called := map[trace.SpanID]bool{}
+		for _, call := range d.calls {
+			called[call.SpanID()] = true
+		}
+		is.Equal(t, 3, len(called))
+		for _, s := range spans[:3] {
+			is.True(t, called[s.SpanContext().SpanID()])
 		}
 	})
 
@@ -632,18 +648,52 @@ func (h *spanEvents) last(t *testing.T) spanEvent {
 }
 
 // spied is the fake whose write transactions record the span of the context of each commit and roll
-// back, in ends.
+// back, in ends, and which records the span of the context of each begin, each commit and roll
+// back, and each read transaction and its end, in calls.
 type spied struct {
 	*fake
-	ends []trace.SpanContext
+	ends, calls []trace.SpanContext
 }
 
 func (s *spied) begin(ctx context.Context) (writeTx, error) {
+	s.calls = append(s.calls, trace.SpanContextFromContext(ctx))
 	w, err := s.fake.begin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	return spiedTx{writeTx: w, s: s}, nil
+}
+
+func (s *spied) reader(ctx context.Context) (readConn, error) {
+	r, err := s.fake.reader(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return spiedReader{readConn: r, s: s}, nil
+}
+
+type spiedReader struct {
+	readConn
+	s *spied
+}
+
+func (r spiedReader) read(ctx context.Context) (readTx, error) {
+	r.s.calls = append(r.s.calls, trace.SpanContextFromContext(ctx))
+	rt, err := r.readConn.read(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return spiedRead{readTx: rt, s: r.s}, nil
+}
+
+type spiedRead struct {
+	readTx
+	s *spied
+}
+
+func (r spiedRead) end(ctx context.Context) error {
+	r.s.calls = append(r.s.calls, trace.SpanContextFromContext(ctx))
+	return r.readTx.end(ctx)
 }
 
 type spiedTx struct {
@@ -653,10 +703,12 @@ type spiedTx struct {
 
 func (x spiedTx) commit(ctx context.Context) error {
 	x.s.ends = append(x.s.ends, trace.SpanContextFromContext(ctx))
+	x.s.calls = append(x.s.calls, trace.SpanContextFromContext(ctx))
 	return x.writeTx.commit(ctx)
 }
 
 func (x spiedTx) rollback(ctx context.Context) error {
 	x.s.ends = append(x.s.ends, trace.SpanContextFromContext(ctx))
+	x.s.calls = append(x.s.calls, trace.SpanContextFromContext(ctx))
 	return x.writeTx.rollback(ctx)
 }
