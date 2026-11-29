@@ -104,6 +104,14 @@ func (t *transaction) ended(err error) error {
 // [Engine.emit] says.
 func (t *transaction) log(ctx context.Context, how string, err error) {
 	t.logged = true
+	if t.span == nil {
+		// The engine has no tracer: the event alone, with nothing built for a span.
+		outcome, level := outcomeOf(err)
+		if t.e.log.Enabled(ctx, level) {
+			t.e.log.LogAttrs(ctx, level, eventTransaction, t.attrs(how, outcome, err, t.e.host.Monotonic())...)
+		}
+		return
+	}
 	t.e.emit(ctx, t.unit(how), err)
 }
 

@@ -396,6 +396,14 @@ func (r *report) end(ctx context.Context, err error) {
 	}
 	r.ended = true
 	ctx = r.trace(ctx)
+	if r.span == nil {
+		// The engine has no tracer: the event alone, with nothing built for a span.
+		outcome, level := outcomeOf(err)
+		if r.e.log.Enabled(ctx, level) {
+			r.e.log.LogAttrs(ctx, level, eventStatement, r.attrs(level, outcome, err, r.e.host.Monotonic())...)
+		}
+		return
+	}
 	r.e.emit(ctx, unit{event: eventStatement, attrs: r.attrs, span: r.span, start: r.start, wall: r.wall,
 		extra: r.spanAttrs, panicked: errPanicked, failure: "statement failed"}, err)
 }
