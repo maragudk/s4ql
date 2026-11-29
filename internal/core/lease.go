@@ -10,6 +10,8 @@ import (
 	"log/slog"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/store"
 )
@@ -238,7 +240,8 @@ func (d *DB) observe(ctx context.Context) (observed, *flight, format.Manifest, e
 }
 
 // lose the lease: m is the manifest that shows that another instance has it. It requires the
-// manifest lock.
+// manifest lock. The loss has no span of its own: its transition and the holder go on the span of
+// ctx.
 func (d *DB) lose(ctx context.Context, m format.Manifest) {
 	d.version, d.flights = "", nil
 	d.mu.Lock()
@@ -251,6 +254,7 @@ func (d *DB) lose(ctx context.Context, m format.Manifest) {
 		holder = m.Lease.Holder
 	}
 	d.event(ctx, slog.LevelInfo, eventLease, slog.String(attrTransition, "lost"), slog.String(attrOutcome, "lost"), slog.String(attrLeaseHolder, holder))
+	d.spanFacts(ctx, attribute.String(attrTransition, "lost"), attribute.String(attrLeaseHolder, holder))
 }
 
 // leaseLoop is the one goroutine of the instance. Until the instance stops, it takes the lease
@@ -329,9 +333,14 @@ func (d *DB) acquire(ctx context.Context) time.Duration {
 	}
 	defer d.unuse(d.w)
 
+	// The read of the manifest is a watch, a unit of its own. The take that may follow is another,
+	// whose event counts its time from before the read, so its span starts as of the same moment.
 	clock := d.stopwatch()
-	m, version, found, err := d.readManifest(ctx)
+	watching := clock
+	wctx := watching.trace(ctx, spanWatch, true)
+	m, version, found, err := d.readManifest(wctx)
 	if err != nil {
+		watching.endSpan(d.failedLevel(), err, slog.String(attrOutcome, "failed"))
 		return backOff
 	}
 	previous := ""
@@ -339,6 +348,7 @@ func (d *DB) acquire(ctx context.Context) time.Duration {
 		previous = m.Lease.Holder
 		if d.bugs.takeoverAfterRelease {
 			// The planted bug.
+			watching.endSpan(slog.LevelDebug, nil, slog.String(attrOutcome, "waiting"), slog.String(attrLeaseHolder, previous))
 			return d.options.Watch
 		}
 		// The wait counts from after the read, because the read shows the manifest as it was at
@@ -358,9 +368,12 @@ func (d *DB) acquire(ctx context.Context) time.Duration {
 			duration = d.options.Lease
 		}
 		if wait := watchWait(duration, now-d.watch.since, d.options.Watch); wait > 0 {
+			watching.endSpan(slog.LevelDebug, nil, slog.String(attrOutcome, "waiting"), slog.String(attrLeaseHolder, previous))
 			return wait
 		}
 	}
+	watching.endSpan(slog.LevelDebug, nil, slog.String(attrOutcome, "taking"), slog.String(attrLeaseHolder, previous))
+	sctx := clock.trace(ctx, spanLease, true)
 
 	// Every attempt to take the lease draws a new salt, so that no two takes carry the same bytes.
 	// A request that is stuck in the network can be applied late only if the version that it is
@@ -383,11 +396,11 @@ func (d *DB) acquire(ctx context.Context) time.Duration {
 	}
 	data, err := next.Marshal()
 	if err != nil {
-		d.event(ctx, slog.LevelWarn, eventLease, slog.String(attrTransition, "taken"), slog.String(attrOutcome, "failed"), errAttr(err))
+		d.finish(sctx, &clock, slog.LevelWarn, eventLease, err, slog.String(attrTransition, "taken"), slog.String(attrOutcome, "failed"), errAttr(err))
 		return backOff
 	}
 	sum := sha256.Sum256(data)
-	rctx, cancel := d.host.WithTimeout(ctx, d.options.StoreTimeout)
+	rctx, cancel := d.host.WithTimeout(sctx, d.options.StoreTimeout)
 	var taken store.Version
 	if found {
 		taken, err = d.store.Swap(rctx, d.manifestKey, version, bytes.NewReader(data), &sum)
@@ -405,19 +418,24 @@ func (d *DB) acquire(ctx context.Context) time.Duration {
 	case refusal(err):
 		// The manifest changed, so its holder is alive, or another instance was faster: read it
 		// again, and wait again from the new version.
+		clock.endSpan(slog.LevelDebug, nil, slog.String(attrTransition, "taken"), slog.String(attrOutcome, "refused"),
+			slog.String(attrLeasePrevious, previous))
 		return retrySoon
 	default:
 		// If the request is applied after all, the manifest names this instance, and the next try
 		// takes the lease at once.
 		d.unsure = true
+		clock.endSpan(d.failedLevel(), err, slog.String(attrTransition, "taken"), slog.String(attrOutcome, "unknown"),
+			slog.String(attrLeasePrevious, previous))
 		return backOff
 	}
 
 	d.adopt(&flight{man: next, sent: sent}, taken)
 	d.watch = watch{}
-	d.event(ctx, slog.LevelInfo, eventLease, slog.String(attrTransition, "taken"), slog.String(attrOutcome, "taken"),
+	d.finish(sctx, &clock, slog.LevelInfo, eventLease, nil, slog.String(attrTransition, "taken"), slog.String(attrOutcome, "taken"),
 		slog.String(attrLeaseHolder, d.id), slog.String(attrLeasePrevious, previous), slog.Duration(attrLeaseDuration, d.options.Lease),
 		slog.String(attrCommit, next.Head.String()), clock.total())
+	// What follows the take is in traces of its own.
 	return d.resumeLocked(ctx)
 }
 
@@ -523,22 +541,31 @@ func (d *DB) resume(ctx context.Context) time.Duration {
 func (d *DB) resumeLocked(ctx context.Context) time.Duration {
 	if len(d.flights) > 0 {
 		settled := d.settling()
-		o, landed, _, _ := d.observe(ctx)
+		clock := d.stopwatch()
+		sctx := clock.trace(ctx, spanSettle, true)
+		o, landed, _, err := d.observe(sctx)
 		switch o {
 		case observedNothing:
+			clock.endSpan(d.failedLevel(), err, slog.String(attrOutcome, "failed"))
 			return backOff
 		case observedLost:
-			d.settledEvent(ctx, settled, nil, true)
+			d.settledEvent(sctx, settled, nil, true)
+			clock.endSpan(slog.LevelInfo, nil, slog.String(attrOutcome, "lost"))
 			return 0
 		case observedLanded:
-			d.settledEvent(ctx, settled, landed, false)
+			d.settledEvent(sctx, settled, landed, false)
+			clock.endSpan(slog.LevelDebug, nil, slog.String(attrOutcome, "landed"))
 		case observedUnchanged:
 			if d.bugs.settleByRead {
 				// The planted bug.
 				d.flights = nil
+				clock.endSpan(slog.LevelDebug, nil, slog.String(attrOutcome, "unchanged"))
 				break
 			}
-			if wait := d.renewLocked(ctx, nil); len(d.flights) > 0 || !d.holds() {
+			// The renewal that rules out the swaps in flight is a child of the settling.
+			wait := d.renewLocked(sctx, nil)
+			clock.endSpan(slog.LevelDebug, nil, slog.String(attrOutcome, "unchanged"))
+			if len(d.flights) > 0 || !d.holds() {
 				if wait == 0 {
 					wait = retrySoon
 				}
@@ -606,14 +633,27 @@ func (d *DB) settledEvent(ctx context.Context, s settling, landed *flight, lost 
 		// A renewal was applied, which rules the swap of the commit out.
 		outcome = "not_committed"
 	}
+	took := d.host.Monotonic() - s.since
 	attrs := []slog.Attr{
 		slog.String(attrUnknownKind, s.kind), slog.String(attrOutcome, outcome), slog.Int(attrAttempts, s.attempts),
-		slog.Duration(attrDurationTotal, d.host.Monotonic()-s.since),
+		slog.Duration(attrDurationTotal, took),
 	}
 	if s.kind == "commit" {
 		attrs = append(attrs, slog.String(attrCommit, s.commit.String()))
 	}
 	d.event(ctx, slog.LevelWarn, eventUnknown, attrs...)
+	if d.tracing {
+		// The settling has no span of its own. Its facts go on the span of ctx, under keys of their
+		// own where that span has the same.
+		facts := []attribute.KeyValue{
+			attribute.String(attrUnknownKind, s.kind), attribute.String(attrUnknownOutcome, outcome),
+			attribute.Int(attrUnknownAttempts, s.attempts), attribute.Float64(attrUnknownDuration, milliseconds(took)),
+		}
+		if s.kind == "commit" {
+			facts = append(facts, attribute.String(attrCommit, s.commit.String()))
+		}
+		d.spanFacts(ctx, facts...)
+	}
 }
 
 // renewalDue is the reading of the monotonic clock at which the lease is renewed.
@@ -688,6 +728,7 @@ func (d *DB) keepLease(ctx context.Context) error {
 // write to the manifest is on its way.
 func (d *DB) renewLocked(ctx context.Context, outside *locks) time.Duration {
 	clock := d.stopwatch()
+	ctx = clock.trace(ctx, spanLease, false)
 	var f *flight
 	for _, other := range d.flights {
 		if !other.isCommit {
@@ -699,7 +740,7 @@ func (d *DB) renewLocked(ctx context.Context, outside *locks) time.Duration {
 	if f == nil {
 		var err error
 		if f, err = d.newFlight(format.Name{}, false); err != nil {
-			d.event(ctx, slog.LevelWarn, eventLease, slog.String(attrTransition, "renewed"), slog.String(attrOutcome, "failed"), errAttr(err))
+			d.finish(ctx, &clock, slog.LevelWarn, eventLease, err, slog.String(attrTransition, "renewed"), slog.String(attrOutcome, "failed"), errAttr(err))
 			return backOff
 		}
 	}
@@ -731,7 +772,8 @@ func (d *DB) renewLocked(ctx context.Context, outside *locks) time.Duration {
 			if pending {
 				d.settledEvent(ctx, settled, nil, true)
 			}
-			// The loss has its own event.
+			// The loss has its own event, whose facts are on the span.
+			clock.endSpan(slog.LevelInfo, nil, slog.String(attrOutcome, "lost"))
 			return 0
 		}
 	}
@@ -740,10 +782,11 @@ func (d *DB) renewLocked(ctx context.Context, outside *locks) time.Duration {
 		// A routine renewal is logged only when the level of debugging is on.
 		err, level = nil, slog.LevelDebug
 	}
-	if !d.enabled(ctx, level) {
+	if !clock.wanted(ctx, level) {
+		clock.endSpan(level, err)
 		return wait
 	}
-	d.event(ctx, level, eventLease, slog.String(attrTransition, "renewed"), slog.String(attrOutcome, outcome),
+	d.finish(ctx, &clock, level, eventLease, err, slog.String(attrTransition, "renewed"), slog.String(attrOutcome, outcome),
 		slog.String(attrLeaseHolder, d.id), slog.Int(attrAttempts, f.attempts), clock.total(), errAttr(err))
 	return wait
 }
@@ -757,13 +800,14 @@ func (d *DB) releaseOnce(ctx context.Context) {
 		return
 	}
 	clock := d.stopwatch()
-	err := d.releaseFrom(ctx, d.man, d.version)
+	sctx := clock.trace(ctx, spanLease, true)
+	err := d.releaseFrom(sctx, d.man, d.version)
 	outcome, level := "released", slog.LevelInfo
 	if err != nil {
 		// The manifest may have no lease entry all the same, and may still name this instance.
 		outcome, level, d.unsure = "failed", slog.LevelWarn, true
 	}
-	d.event(ctx, level, eventLease, slog.String(attrTransition, "released"), slog.String(attrOutcome, outcome), slog.Int(attrAttempts, 1), clock.total(), errAttr(err))
+	d.finish(sctx, &clock, level, eventLease, err, slog.String(attrTransition, "released"), slog.String(attrOutcome, outcome), slog.Int(attrAttempts, 1), clock.total(), errAttr(err))
 }
 
 // releaseFrom swaps the manifest m, which names this instance as the holder and has the given
@@ -790,12 +834,18 @@ func (d *DB) releaseFrom(ctx context.Context, m format.Manifest, version store.V
 // release the lease when the instance is closed, until the manifest does not name this instance,
 // ctx is done, or it has tried for as long as the lease lasts. Unlike [DB.releaseOnce], it reads
 // the manifest first, so it also releases a lease that the instance holds without knowing it.
+//
+// Its span is a child of the span of ctx. It starts as of the start of the release, but only with
+// the first request, or with the event of a release that failed before it sent one, so that a
+// release that sends nothing and does not fail has none.
 func (d *DB) release(ctx context.Context) (err error) {
 	clock := d.stopwatch()
+	sctx := ctx
 	attempts := 0
 	defer func() {
 		if err != nil {
-			d.event(ctx, slog.LevelWarn, eventLease, slog.String(attrTransition, "released"), slog.String(attrOutcome, "failed"),
+			sctx = clock.trace(sctx, spanLease, false)
+			d.finish(sctx, &clock, slog.LevelWarn, eventLease, err, slog.String(attrTransition, "released"), slog.String(attrOutcome, "failed"),
 				slog.Int(attrAttempts, attempts), clock.total(), errAttr(err))
 		}
 	}()
@@ -805,8 +855,9 @@ func (d *DB) release(ctx context.Context) (err error) {
 		return err
 	}
 	for d.version != "" || d.unsure {
+		sctx = clock.trace(sctx, spanLease, false)
 		attempts++
-		m, version, found, err := d.fetchManifest(ctx)
+		m, version, found, err := d.fetchManifest(sctx)
 		if errors.Is(err, format.ErrNewerVersion) || errors.Is(err, format.ErrMalformed) {
 			// The manifest cannot be read, so the lease cannot be released.
 			return err
@@ -814,18 +865,21 @@ func (d *DB) release(ctx context.Context) (err error) {
 		if err == nil {
 			if !found || m.Lease == nil || m.Lease.Holder != d.id {
 				d.version, d.flights, d.unsure = "", nil, false
+				// Nothing to release, which has no event.
+				clock.endSpan(slog.LevelInfo, nil, slog.String(attrTransition, "released"), slog.String(attrOutcome, "not_holder"),
+					slog.Int(attrAttempts, attempts))
 				return nil
 			}
-			err = d.releaseFrom(ctx, m, version)
+			err = d.releaseFrom(sctx, m, version)
 		}
 		if err == nil {
-			d.event(ctx, slog.LevelInfo, eventLease, slog.String(attrTransition, "released"), slog.String(attrOutcome, "released"), slog.Int(attrAttempts, attempts), clock.total())
+			d.finish(sctx, &clock, slog.LevelInfo, eventLease, nil, slog.String(attrTransition, "released"), slog.String(attrOutcome, "released"), slog.Int(attrAttempts, attempts), clock.total())
 			return nil
 		}
 		if d.host.Monotonic()-clock.start > d.options.Lease {
 			return fmt.Errorf("gave up after %v attempts: %w", attempts, err)
 		}
-		if sleepErr := d.host.Sleep(ctx, retrySoon); sleepErr != nil {
+		if sleepErr := d.host.Sleep(sctx, retrySoon); sleepErr != nil {
 			return after(sleepErr, err)
 		}
 	}
