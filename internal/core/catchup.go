@@ -43,8 +43,7 @@ func (d *DB) catchUp(ctx context.Context) (err error) {
 		d.caughtUp(from)
 		return nil
 	}
-	// The lease task is the only one that catches up, so a catch-up is a root.
-	ctx = clock.trace(ctx, spanCatchUp, true)
+	ctx = clock.trace(ctx, spanCatchUp, false)
 
 	var missing []format.Name
 	var applied int

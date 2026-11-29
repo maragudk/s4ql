@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"time"
@@ -32,9 +33,9 @@ import (
 // An event of the call of a caller carries the caller's context. An event of the lease task
 // carries the context that [Open] was given, without its cancellation and without its span, and an
 // event of [DB.Close] the context of Close. An event of a unit of work that has a span carries the
-// context with that span: see [spanCommit]. The event of a write transaction that the instance ended for its lease
-// carries the context of the one that ended it: the lease task, or the call of the transaction that
-// ran at that moment and ended it when it left.
+// context with that span: see [spanCommit]. The event of a write transaction that the instance
+// ended for its lease carries the context of the one that ended it: the lease task, or the call of
+// the transaction that ran at that moment and ended it when it left.
 const (
 	// eventCommit is one call of [Tx.Commit].
 	eventCommit = "commit"
@@ -158,10 +159,11 @@ type stopwatch struct {
 
 	// wall is the wall clock of the host at the start, which is read only while the instance traces.
 	// span is the span of the unit from [stopwatch.trace] on, until [stopwatch.endSpan], and name
-	// its name.
+	// its name. done is whether the span has ended, after which the stopwatch starts no other.
 	wall time.Time
 	span trace.Span
 	name string
+	done bool
 }
 
 func (d *DB) stopwatch() stopwatch {
@@ -200,13 +202,14 @@ func (s *stopwatch) total() slog.Attr {
 // [DB.lose] and [DB.settledEvent].
 //
 // A span starts with the stopwatch of its unit, ends at the moment that the duration of the event
-// ends, by the clocks of the host, and is a child of the span of the context of the unit. A unit of
-// a caller, such as a commit, is a child of the caller's span. The lease task runs on a context
-// without a span, so that its units are never in the trace of whoever opened the instance, and the
-// unit at the top of each of its steps is the root of a trace of its own: a take or a watch, a
-// renewal, the settling of swaps, a catch-up, and the release when the instance has stopped. What
-// a unit of the lease task does inside another, such as a renewal or a checkpoint during a
-// catch-up, is a child of it.
+// ends, by the clocks of the host, and is a child of the span of the context of the unit, such as
+// the span of the context of [Tx.Commit]. The lease task runs on a context without a span, so that
+// its units are never in the trace of the span of the context of [Open], and each unit at the top
+// of one of its steps is the root of a trace of its own: a watch, a take, a renewal, the settling of
+// swaps, a catch-up, and the release when the instance has stopped. A unit of the lease task inside
+// another, such as a renewal or a checkpoint during a catch-up, is a child of it. A take counts its
+// time from before the read of the manifest, as its event does, so its span starts as early as the
+// span of that read's watch, and is not its child.
 const (
 	spanCommit     = "s4ql.commit"
 	spanLease      = "s4ql.lease"
@@ -219,9 +222,9 @@ const (
 // trace the unit of work with a span of the given name, from the start of the stopwatch on, and
 // return ctx with the span. The span is a child of the span of ctx, or the root of a trace of its
 // own with root. It returns ctx as it is if the instance does not trace, or if the span has
-// started already.
+// started already, or ended.
 func (s *stopwatch) trace(ctx context.Context, name string, root bool) context.Context {
-	if !s.d.tracing || s.span != nil {
+	if !s.d.tracing || s.span != nil || s.done {
 		return ctx
 	}
 	options := []trace.SpanStartOption{
@@ -237,14 +240,6 @@ func (s *stopwatch) trace(ctx context.Context, name string, root bool) context.C
 	return ctx
 }
 
-// rename the span of the unit, for a unit that turns out to be another than the one it began as.
-func (s *stopwatch) rename(name string) {
-	if s.span != nil {
-		s.span.SetName(name)
-		s.name = name
-	}
-}
-
 // recording reports whether the unit has a span that records.
 func (s *stopwatch) recording() bool {
 	return s.span != nil && s.span.IsRecording()
@@ -257,10 +252,24 @@ func (s *stopwatch) wanted(ctx context.Context, level slog.Level) bool {
 }
 
 // finish the unit of work: log its event with the context of its span, and end the span with the
-// same attributes, at the moment that the duration of the event ends.
+// same attributes, at the moment that the duration of the event ends. A unit that did not build
+// its attributes, because [stopwatch.wanted] said that nothing needs them, passes none, and its
+// event is then not logged, also if the logger has come to take the level since.
 func (d *DB) finish(ctx context.Context, s *stopwatch, level slog.Level, name string, err error, attrs ...slog.Attr) {
-	d.event(ctx, level, name, attrs...)
+	if len(attrs) > 0 {
+		d.event(ctx, level, name, attrs...)
+	}
 	s.endSpan(level, err, attrs...)
+}
+
+// failedLevel is the level at which a unit of the lease task that has no event, and whose request
+// failed, ends its span: Warn, for a failure, unless a close of the instance ended it, which is no
+// failure.
+func (d *DB) failedLevel() slog.Level {
+	if errors.Is(d.stoppedError(), ErrClosed) {
+		return slog.LevelInfo
+	}
+	return slog.LevelWarn
 }
 
 // endSpan ends the span of the unit, if it has one, with the attributes of its event, at the
@@ -277,7 +286,7 @@ func (s *stopwatch) endSpan(level slog.Level, err error, attrs ...slog.Attr) {
 	if span == nil {
 		return
 	}
-	s.span = nil
+	s.span, s.done = nil, true
 	if !span.IsRecording() {
 		span.End()
 		return
@@ -312,6 +321,8 @@ func spanAttrs(attrs []slog.Attr) []attribute.KeyValue {
 			kvs = append(kvs, attribute.String(a.Key, v.String()))
 		case slog.KindInt64:
 			kvs = append(kvs, attribute.Int64(a.Key, v.Int64()))
+		case slog.KindFloat64:
+			kvs = append(kvs, attribute.Float64(a.Key, v.Float64()))
 		case slog.KindBool:
 			kvs = append(kvs, attribute.Bool(a.Key, v.Bool()))
 		case slog.KindDuration:

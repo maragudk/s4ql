@@ -22,14 +22,14 @@ All are of the kind internal, and carry `db.prefix` and `instance.id` from their
 | `s4ql.checkpoint` | a checkpoint that runs, to its event `checkpoint` | the commit or the catch-up |
 | `s4ql.lease` | a take, a renewal, or a release, to its event `lease` | root, but a renewal inside a settling or a catch-up is its child, and the release of `DB.Close` is a child of the span of Close |
 | `s4ql.catch_up` | a catch-up that has something to apply, to its event `catch_up` | root |
-| `s4ql.watch` | a read of the manifest by an instance that does not hold the lease and does not take it now | root |
+| `s4ql.watch` | a read of the manifest by an instance that does not hold the lease, before it waits or takes the lease | root |
 | `s4ql.settle` | the read of the manifest that settles the swaps whose outcome is unknown, and the renewal that it may send | root |
 
-`s4ql.watch` and `s4ql.settle` are the two spans without an event, added so that every request of the lease task is in a span. A try to take the lease starts as `s4ql.watch` and is renamed `s4ql.lease` when it sends the take, so that the read before the take is in it, as the event's `duration.total` counts it.
+`s4ql.watch` and `s4ql.settle` are the two spans without an event, added so that every request of the lease task is in a span. A take's event counts its `duration.total` from before the read of the manifest, so the take's span starts at the same moment as the watch that read it, in a trace of its own beside the watch's, with only the swap (or the create) as its child. A sampler that decides by the name at the start can so drop the watches and keep the takes.
 
-The lease task gets the context of `core.Open` without its cancellation and without its span (`trace.ContextWithSpanContext` with an empty span context, which is what the SDK does for `trace.WithNewRoot`), also when the instance has no tracer, so an application's handler never sees the span of Open on an event of the task. The units at the top of each step of the task also pass `trace.WithNewRoot`. A unit of the task inside another, such as a renewal or a checkpoint during a catch-up, is the other's child by its context.
+The lease task gets the context of `core.Open` without its cancellation and without its span (`trace.ContextWithSpanContext` with an empty span context), also when the instance has no tracer, so an application's handler never sees the span of Open on an event of the task. That alone makes every unit of the task that is not inside another a root; the watch, the take, the settling, and the release after a stop also pass `trace.WithNewRoot`, as agreed, which changes nothing beside it. A renewal and a catch-up are roots by their context, because a renewal also runs inside a settling or a catch-up, and is then their child. A checkpoint during a catch-up is the catch-up's child.
 
-A span starts at the host's wall clock at the start of the unit's stopwatch and ends that much later as the monotonic clock of the host measured, so its duration is the event's `duration.total` exactly. Without a tracer (the no-op tracer, which the root package passes for a nil provider), the core reads no wall clock and makes no context for a span; the simulation, which runs without one, keeps its traces.
+A span starts at the host's wall clock at the start of the unit's stopwatch and ends that much later as the monotonic clock of the host measured, so its duration is the event's `duration.total` exactly. Without a tracer (the no-op tracer of `go.opentelemetry.io/otel/trace/noop`, which is what a nil provider becomes), the core reads no wall clock for a span and starts none; the simulation, which runs without one, keeps its traces. Another tracer that records nothing, such as one with a sampler that samples nothing, costs a wall clock reading and a context for each unit.
 
 ### The keys
 
@@ -37,7 +37,7 @@ A span takes the attributes of its event under the same keys. Two exceptions: `d
 
 The spans without an event carry:
 
-- `s4ql.watch`: `outcome` (`waiting`, or `failed` when the read failed) and `lease.holder`.
+- `s4ql.watch`: `outcome` (`waiting` for the holder's lease to time out, `taking` when a take follows, or `failed` when the read failed) and `lease.holder`, the holder that the manifest names, empty if none.
 - `s4ql.settle`: `outcome`, which is what the read found: `unchanged`, `landed`, `lost`, or `failed`.
 - `s4ql.lease` of a take that sent its swap but has no event: `lease.transition` `taken`, `lease.previous_holder`, and `outcome` `refused` (the store refused it) or `unknown` (no answer).
 - `s4ql.lease` of a release by Close that found the manifest not naming this instance: `lease.transition` `released`, `outcome` `not_holder`, `attempts`.
@@ -51,7 +51,7 @@ A refusal, "busy", a stop, and the end of a transaction for the lease add nothin
 
 ### Which outcomes are errors
 
-A span has the status Error, with the text "<unit> failed" (`commit failed`, `lease failed`, `catch_up failed`, `checkpoint failed`, `watch failed`, `settle failed`) and the error recorded, exactly when its event is at Warn or Error. For the spans without an event, by the same reading:
+A span has the status Error, with the text "<unit> failed" (`commit failed`, `lease failed`, `catch_up failed`, `checkpoint failed`, `watch failed`, `settle failed`) and the error recorded, exactly when its event is at Warn or Error. For the spans without an event, by the same reading, with one rule from the catch-up: a request that a close of the instance cut off is no failure, so a watch, a take, or a settling that a close ended has `failed` or `unknown` as its outcome, its error as the attribute `error`, and no status.
 
 | Unit | Error | Not an error |
 | --- | --- | --- |
@@ -61,7 +61,7 @@ A span has the status Error, with the text "<unit> failed" (`commit failed`, `le
 | release | `failed` | `released`, `not_holder` |
 | catch-up | `failed`, but not when a close ended it or the cache moved | `caught_up` |
 | checkpoint | `failed` | `checkpointed`, `held_back`, `busy`, `locked` |
-| watch | `failed` | `waiting` |
+| watch | `failed` | `waiting`, `taking` |
 | settle | `failed` | `unchanged`, `landed`, `lost` |
 
 `committed_and_stopped` has no error to record, so its span has the status alone.
@@ -73,4 +73,5 @@ A span has the status Error, with the text "<unit> failed" (`commit failed`, `le
 ## What remains
 
 - **Not built: the spans of the engine,** a statement and a transaction, by another builder; see [tracing.md](tracing.md).
-- **Open: the volume of watches.** A spare instance makes one root span `s4ql.watch` each `Options.Watch`, 5 seconds by default, and one for its request. That is what the agreement asks for, and a sampler of the application can drop them; whether the watches that find nothing new should go is Markus's to say.
+- **Open: the volume of watches.** A spare instance makes one root span `s4ql.watch` each `Options.Watch`, 5 seconds by default, and one for its request. That is what the agreement asks for, and a sampler of the application can drop them by their name without losing a take; whether the watches that find nothing new should go is Markus's to say.
+- **Known: a step of the wall clock during a unit.** A span of the core ends at its start by the host's wall clock plus what the monotonic clock measured, so that it agrees with its event; the spans of the requests to S3 end at `time.Now()`. A step of the wall clock during a unit can put a request's span outside its parent's.

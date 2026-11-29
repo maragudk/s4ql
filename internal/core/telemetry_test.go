@@ -17,6 +17,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 	"maragu.dev/is"
 
@@ -342,7 +343,7 @@ func TestEvents(t *testing.T) {
 }
 
 // tracedStore starts a span for each request to the store behind it, as a child of the span of the
-// request's context, as the S3 client does, and ends it when the call returns.
+// request's context, and ends it when the call returns.
 type tracedStore struct {
 	store.Store
 	tracer trace.Tracer
@@ -484,10 +485,14 @@ var unitEvents = []string{core.EventCommit, core.EventLease, core.EventCatchUp, 
 // kind internal, names the database and one of the instances, and is not in the trace of the span
 // opened; it is a root only if it is a unit of the lease task or a commit whose caller has no span,
 // and is otherwise a child of a span that is recorded; each request to the store is a child of a
-// span of the core; and each event of a unit of work carries the span of the unit, which agrees
-// with it.
+// span of the core; each event of a unit of work carries the span of the unit, which agrees with
+// it; and every span that started has ended, once every goroutine of the bubble is blocked.
 func checkTrace(t *testing.T, spans *s3test.Spans, opened trace.SpanContext, instances []string, events []map[string]any) {
 	t.Helper()
+	synctest.Wait()
+	for _, span := range spans.Started() {
+		is.True(t, !span.EndTime().IsZero(), span.Name()+" has not ended")
+	}
 	byID := map[trace.SpanID]sdktrace.ReadOnlySpan{}
 	for _, span := range spans.Ended() {
 		byID[span.SpanContext().SpanID()] = span
@@ -545,11 +550,18 @@ func TestSpans(t *testing.T) {
 			open.End()
 			is.NotError(t, d.Wait(t.Context()))
 
-			// The lease is taken, in a trace of its own.
+			// The lease is taken, in a trace of its own, after a watch that read the manifest in
+			// another, and that started at the same moment, for the event of the take counts the
+			// read.
 			taken := last(t, spansNamed(spans, core.SpanLease, core.AttrTransition, "taken"))
 			is.True(t, !taken.Parent().IsValid())
 			is.Equal(t, 30000.0, attrsOf(taken)["lease.duration_ms"])
-			is.Equal(t, "store.get store.create", children(spans, taken))
+			is.Equal(t, "store.create", children(spans, taken))
+			taking := last(t, spansNamed(spans, core.SpanWatch, core.AttrOutcome, "taking"))
+			is.True(t, !taking.Parent().IsValid())
+			is.Equal(t, "store.get", children(spans, taking))
+			is.Equal(t, taking.StartTime(), taken.StartTime())
+			is.True(t, taking.SpanContext().TraceID() != taken.SpanContext().TraceID())
 
 			// A commit is a child of its caller's span, and its checkpoint a child of it.
 			callerCtx, caller := tracer.Start(t.Context(), "caller")
@@ -558,12 +570,16 @@ func TestSpans(t *testing.T) {
 			create("t1", 1, "k")(t, tx)
 			upsert("t1", 1)(t, tx)
 			note("insert")(t, tx)
+			// The upload takes 300 milliseconds, so that the phases and the span have a length.
+			s.on("create", "commits", hold, 1, 300*time.Millisecond)
 			is.NotError(t, tx.Commit(callerCtx))
 			caller.End()
 			commit := last(t, spansNamed(spans, core.SpanCommit, core.AttrOutcome, "committed"))
 			is.Equal(t, caller.SpanContext().SpanID(), commit.Parent().SpanID())
 			is.Equal(t, caller.SpanContext().TraceID(), commit.SpanContext().TraceID())
-			for _, phase := range []string{"duration.spool_ms", "duration.upload_ms", "duration.swap_ms", "duration.cache_ms"} {
+			is.Equal[any](t, 300.0, attrsOf(commit)["duration.upload_ms"])
+			is.Equal(t, 300*time.Millisecond, commit.EndTime().Sub(commit.StartTime()))
+			for _, phase := range []string{"duration.spool_ms", "duration.swap_ms", "duration.cache_ms"} {
 				_, ok := attrsOf(commit)[phase].(float64)
 				is.True(t, ok, phase)
 			}
@@ -594,8 +610,11 @@ func TestSpans(t *testing.T) {
 			is.Equal(t, "renewed", settledRenewal["unknown.outcome"])
 			is.Equal(t, "renewed", settledRenewal[core.AttrOutcome])
 			is.Equal[any](t, int64(2), settledRenewal["unknown.attempts"])
-			_, ok := settledRenewal["unknown.duration_ms"].(float64)
-			is.True(t, ok)
+			settledEvent := events.with(core.EventUnknown, core.AttrUnknownKind, "renewal")
+			is.Equal(t, 1, len(settledEvent))
+			took := settledEvent[0]["duration.total"].(time.Duration)
+			is.True(t, took > 0)
+			is.Equal[any](t, float64(took)/float64(time.Millisecond), settledRenewal["unknown.duration_ms"])
 
 			// A commit whose outcome is unknown has failed, and the lease task settles it in a trace
 			// of its own, with a renewal as a child.
@@ -633,9 +652,13 @@ func TestSpans(t *testing.T) {
 			other := &recorder{}
 			ob := core.Options{Logger: other.logger(), Tracer: tracer}
 			ob.CheckpointAfter(1)
-			b := w.openIn(t, t.Context(), "b", &tracedStore{Store: w.client(), tracer: tracer}, ob)
+			// The first read of the manifest fails, which is a watch that failed.
+			sb := newScriptStore(w.client())
+			sb.on("get", "manifest", drop, 1)
+			b := w.openIn(t, t.Context(), "b", &tracedStore{Store: sb, tracer: tracer}, ob)
 			is.NotError(t, b.Wait(t.Context()))
-			watched := last(t, spansNamed(spans, core.SpanWatch, core.AttrInstance, b.ID()))
+			is.True(t, failedWith(last(t, spansNamed(spans, core.SpanWatch, core.AttrInstance, b.ID(), core.AttrOutcome, "failed")), "watch failed"))
+			watched := last(t, spansNamed(spans, core.SpanWatch, core.AttrInstance, b.ID(), core.AttrOutcome, "waiting"))
 			is.True(t, !watched.Parent().IsValid())
 			is.Equal(t, "waiting", attrsOf(watched)[core.AttrOutcome])
 			is.Equal[any](t, d.ID(), attrsOf(watched)["lease.holder"])
@@ -713,6 +736,70 @@ func TestSpans(t *testing.T) {
 			is.Equal(t, "released", attrsOf(released)[core.AttrOutcome])
 			is.Equal(t, "store.swap", children(spans, released))
 			checkTrace(t, spans, trace.SpanContext{}, []string{d.ID()}, events.all())
+		})
+	})
+
+	t.Run("should give the spans their attributes also when the logger drops their events", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			spans := s3test.Trace(t)
+			events := &recorder{minimum: slog.LevelInfo}
+			o := core.Options{Logger: events.logger(), Tracer: spans.Tracer()}
+			o.CheckpointAfter(1)
+			d := w.serve(t, "a", o)
+			transact(t, d, create("t1", 1, "k"), upsert("t1", 1))
+			elapse(21 * time.Second)
+
+			is.Equal(t, 0, len(events.named(core.EventCommit)))
+			commit := attrsOf(last(t, spansNamed(spans, core.SpanCommit)))
+			is.Equal(t, "committed", commit[core.AttrOutcome])
+			is.Equal(t, fmt.Sprint(w.manifest(t).Head), fmt.Sprint(commit[core.AttrCommit]))
+			is.Equal[any](t, int64(2), commit["commit.changes"])
+			checkpoint := attrsOf(last(t, spansNamed(spans, core.SpanCheckpoint)))
+			is.Equal(t, "checkpointed", checkpoint[core.AttrOutcome])
+			is.True(t, checkpoint[core.AttrCheckpointLog] != nil)
+			renewed := attrsOf(last(t, spansNamed(spans, core.SpanLease, core.AttrTransition, "renewed")))
+			is.Equal(t, "renewed", renewed[core.AttrOutcome])
+			is.Equal[any](t, int64(1), renewed["attempts"])
+			checkTrace(t, spans, trace.SpanContext{}, []string{d.ID()}, events.all())
+		})
+	})
+
+	t.Run("should log every event in full when the tracer samples nothing", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			sampled := tracetest.NewSpanRecorder()
+			provider := sdktrace.NewTracerProvider(sdktrace.WithSampler(sdktrace.NeverSample()), sdktrace.WithSpanProcessor(sampled))
+			events := &recorder{}
+			o := core.Options{Logger: events.logger(), Tracer: provider.Tracer("maragu.dev/s4ql")}
+			o.CheckpointAfter(1)
+			d := w.serve(t, "a", o)
+			transact(t, d, create("t1", 1, "k"), upsert("t1", 1))
+			elapse(21 * time.Second)
+
+			is.Equal(t, 0, len(sampled.Started()))
+			commits := events.with(core.EventCommit, core.AttrOutcome, "committed")
+			is.Equal(t, 1, len(commits))
+			is.True(t, commits[0][core.AttrCommit] != nil && commits[0]["duration.upload"] != nil, fmt.Sprint(commits[0]))
+			is.Equal(t, 1, len(events.with(core.EventCheckpoint, core.AttrOutcome, "checkpointed")))
+			is.Equal(t, 1, len(events.with(core.EventLease, core.AttrTransition, "renewed")))
+		})
+	})
+
+	t.Run("should not count a watch that a close cuts off as failed, and keep its error as an attribute", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			spans := s3test.Trace(t)
+			tracer := spans.Tracer()
+			_ = w.serve(t, "a", core.Options{})
+			s := newScriptStore(w.client())
+			s.on("get", "manifest", hang, 1)
+			events := &recorder{}
+			b := w.openIn(t, t.Context(), "b", &tracedStore{Store: s, tracer: tracer}, core.Options{Logger: events.logger(), Tracer: tracer})
+			synctest.Wait()
+			is.NotError(t, b.Close(t.Context()))
+
+			watched := last(t, spansNamed(spans, core.SpanWatch, core.AttrOutcome, "failed"))
+			is.Equal(t, codes.Unset, watched.Status().Code)
+			is.True(t, attrsOf(watched)["error"] != nil, "the watch has no error")
+			checkTrace(t, spans, trace.SpanContext{}, []string{b.ID()}, events.all())
 		})
 	})
 

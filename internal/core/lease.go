@@ -241,7 +241,7 @@ func (d *DB) observe(ctx context.Context) (observed, *flight, format.Manifest, e
 
 // lose the lease: m is the manifest that shows that another instance has it. It requires the
 // manifest lock. The loss has no span of its own: its transition and the holder go on the span of
-// the unit of work that found it, a renewal, a commit, or the settling of swaps.
+// ctx.
 func (d *DB) lose(ctx context.Context, m format.Manifest) {
 	d.version, d.flights = "", nil
 	d.mu.Lock()
@@ -333,12 +333,14 @@ func (d *DB) acquire(ctx context.Context) time.Duration {
 	}
 	defer d.unuse(d.w)
 
-	// The try is a watch of the manifest until it turns out to be a take of the lease.
+	// The read of the manifest is a watch, a unit of its own. The take that may follow is another,
+	// whose event counts its time from before the read, so its span starts as of the same moment.
 	clock := d.stopwatch()
-	sctx := clock.trace(ctx, spanWatch, true)
-	m, version, found, err := d.readManifest(sctx)
+	watching := clock
+	wctx := watching.trace(ctx, spanWatch, true)
+	m, version, found, err := d.readManifest(wctx)
 	if err != nil {
-		clock.endSpan(slog.LevelWarn, err, slog.String(attrOutcome, "failed"))
+		watching.endSpan(d.failedLevel(), err, slog.String(attrOutcome, "failed"))
 		return backOff
 	}
 	previous := ""
@@ -346,7 +348,7 @@ func (d *DB) acquire(ctx context.Context) time.Duration {
 		previous = m.Lease.Holder
 		if d.bugs.takeoverAfterRelease {
 			// The planted bug.
-			clock.endSpan(slog.LevelDebug, nil, slog.String(attrOutcome, "waiting"), slog.String(attrLeaseHolder, previous))
+			watching.endSpan(slog.LevelDebug, nil, slog.String(attrOutcome, "waiting"), slog.String(attrLeaseHolder, previous))
 			return d.options.Watch
 		}
 		// The wait counts from after the read, because the read shows the manifest as it was at
@@ -366,11 +368,12 @@ func (d *DB) acquire(ctx context.Context) time.Duration {
 			duration = d.options.Lease
 		}
 		if wait := watchWait(duration, now-d.watch.since, d.options.Watch); wait > 0 {
-			clock.endSpan(slog.LevelDebug, nil, slog.String(attrOutcome, "waiting"), slog.String(attrLeaseHolder, previous))
+			watching.endSpan(slog.LevelDebug, nil, slog.String(attrOutcome, "waiting"), slog.String(attrLeaseHolder, previous))
 			return wait
 		}
 	}
-	clock.rename(spanLease)
+	watching.endSpan(slog.LevelDebug, nil, slog.String(attrOutcome, "taking"), slog.String(attrLeaseHolder, previous))
+	sctx := clock.trace(ctx, spanLease, true)
 
 	// Every attempt to take the lease draws a new salt, so that no two takes carry the same bytes.
 	// A request that is stuck in the network can be applied late only if the version that it is
@@ -422,7 +425,7 @@ func (d *DB) acquire(ctx context.Context) time.Duration {
 		// If the request is applied after all, the manifest names this instance, and the next try
 		// takes the lease at once.
 		d.unsure = true
-		clock.endSpan(slog.LevelWarn, err, slog.String(attrTransition, "taken"), slog.String(attrOutcome, "unknown"),
+		clock.endSpan(d.failedLevel(), err, slog.String(attrTransition, "taken"), slog.String(attrOutcome, "unknown"),
 			slog.String(attrLeasePrevious, previous))
 		return backOff
 	}
@@ -543,7 +546,7 @@ func (d *DB) resumeLocked(ctx context.Context) time.Duration {
 		o, landed, _, err := d.observe(sctx)
 		switch o {
 		case observedNothing:
-			clock.endSpan(slog.LevelWarn, err, slog.String(attrOutcome, "failed"))
+			clock.endSpan(d.failedLevel(), err, slog.String(attrOutcome, "failed"))
 			return backOff
 		case observedLost:
 			d.settledEvent(sctx, settled, nil, true)
@@ -630,20 +633,21 @@ func (d *DB) settledEvent(ctx context.Context, s settling, landed *flight, lost 
 		// A renewal was applied, which rules the swap of the commit out.
 		outcome = "not_committed"
 	}
+	took := d.host.Monotonic() - s.since
 	attrs := []slog.Attr{
 		slog.String(attrUnknownKind, s.kind), slog.String(attrOutcome, outcome), slog.Int(attrAttempts, s.attempts),
-		slog.Duration(attrDurationTotal, d.host.Monotonic()-s.since),
+		slog.Duration(attrDurationTotal, took),
 	}
 	if s.kind == "commit" {
 		attrs = append(attrs, slog.String(attrCommit, s.commit.String()))
 	}
 	d.event(ctx, slog.LevelWarn, eventUnknown, attrs...)
 	if d.tracing {
-		// The settling has no span of its own. Its facts go on the span of the unit that settled it,
-		// a renewal or the settling of swaps, under keys of their own where that unit has the same.
+		// The settling has no span of its own. Its facts go on the span of ctx, under keys of their
+		// own where that span has the same.
 		facts := []attribute.KeyValue{
 			attribute.String(attrUnknownKind, s.kind), attribute.String(attrUnknownOutcome, outcome),
-			attribute.Int(attrUnknownAttempts, s.attempts), attribute.Float64(attrUnknownDuration, milliseconds(d.host.Monotonic()-s.since)),
+			attribute.Int(attrUnknownAttempts, s.attempts), attribute.Float64(attrUnknownDuration, milliseconds(took)),
 		}
 		if s.kind == "commit" {
 			facts = append(facts, attribute.String(attrCommit, s.commit.String()))
@@ -724,8 +728,6 @@ func (d *DB) keepLease(ctx context.Context) error {
 // write to the manifest is on its way.
 func (d *DB) renewLocked(ctx context.Context, outside *locks) time.Duration {
 	clock := d.stopwatch()
-	// A renewal that is a step of the lease task of its own is a root, because the task's context
-	// carries no span, and one during the settling of swaps or a catch-up is a child of it.
 	ctx = clock.trace(ctx, spanLease, false)
 	var f *flight
 	for _, other := range d.flights {
@@ -835,7 +837,7 @@ func (d *DB) releaseFrom(ctx context.Context, m format.Manifest, version store.V
 //
 // Its span is a child of the span of ctx. It starts as of the start of the release, but only with
 // the first request, or with the event of a release that failed before it sent one, so that a
-// release with nothing to release has none.
+// release that sends nothing and does not fail has none.
 func (d *DB) release(ctx context.Context) (err error) {
 	clock := d.stopwatch()
 	sctx := ctx

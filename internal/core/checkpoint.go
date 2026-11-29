@@ -61,6 +61,7 @@ func (d *DB) checkpoint(ctx context.Context) error {
 	}
 	if err != nil && d.bugs.ignoreCheckpointError {
 		// The planted bug: the error is dropped, as SQLite's automatic checkpoint drops it.
+		clock.endSpan(slog.LevelDebug, nil)
 		return nil
 	}
 
