@@ -19,6 +19,9 @@ import (
 
 var testCommitTime = time.Date(2026, 11, 12, 12, 0, 0, 123_456_789, time.UTC)
 
+// testRandom is the random value of the commit objects of the tests.
+var testRandom = format.Random{0xc3, 0x1f, 0x8a, 0x52, 0x07, 0xe6, 0x94, 0x3b, 0xd0, 0x6e, 0x21, 0xaf, 0x75, 0x48, 0xb9, 0x0c}
+
 func TestCommitWriter(t *testing.T) {
 	t.Run("should write the bytes of one commit object message, and its name", func(t *testing.T) {
 		var b bytes.Buffer
@@ -55,6 +58,7 @@ func TestCommitWriter(t *testing.T) {
 		is.True(t, testCommitTime.Equal(h.GetCommitTime().AsTime()), "commit time differs")
 		parent := sha256.Sum256([]byte("parent"))
 		is.True(t, bytes.Equal(parent[:], h.GetParent()), "parent differs")
+		is.True(t, bytes.Equal(testRandom[:], h.GetRandom()), "random value differs")
 
 		is.Equal(t, 10, len(items))
 		is.True(t, proto.Equal(exampleCreateTable(), items[0].change.GetCreateTable()), "create table differs")
@@ -69,9 +73,44 @@ func TestCommitWriter(t *testing.T) {
 		is.True(t, proto.Equal(statement("drop table t"), items[9].annotation), "second annotation differs")
 	})
 
+	t.Run("should write other bytes and another name for another random value, and nothing else different", func(t *testing.T) {
+		write := func(random format.Random) ([]byte, format.Name) {
+			var b bytes.Buffer
+			w, err := format.NewCommitWriter(&b, format.EmptyLog, testCommitTime, random)
+			is.NotError(t, err)
+			is.NotError(t, w.DropTable("t"))
+			name, err := w.Close()
+			is.NotError(t, err)
+			return b.Bytes(), name
+		}
+		other := testRandom
+		other[15] ^= 1
+		b1, name1 := write(testRandom)
+		b2, name2 := write(other)
+		is.True(t, !bytes.Equal(b1, b2), "the bytes are the same")
+		is.True(t, name1 != name2, "the names are the same")
+
+		h, items, err := readAll(b2, name2)
+		is.NotError(t, err)
+		is.True(t, bytes.Equal(other[:], h.GetRandom()), "random value differs")
+		is.Equal(t, 1, len(items))
+		is.True(t, proto.Equal(dropTable("t"), items[0].change), "change differs")
+	})
+
+	t.Run("should write the zero random value, which is 16 bytes like any other", func(t *testing.T) {
+		var b bytes.Buffer
+		w, err := format.NewCommitWriter(&b, format.EmptyLog, testCommitTime, format.Random{})
+		is.NotError(t, err)
+		name, err := w.Close()
+		is.NotError(t, err)
+		h, _, err := readAll(b.Bytes(), name)
+		is.NotError(t, err)
+		is.Equal(t, 16, len(h.GetRandom()))
+	})
+
 	t.Run("should write a commit object with only a header", func(t *testing.T) {
 		var b bytes.Buffer
-		w, err := format.NewCommitWriter(&b, format.EmptyLog, testCommitTime)
+		w, err := format.NewCommitWriter(&b, format.EmptyLog, testCommitTime, testRandom)
 		is.NotError(t, err)
 		name, err := w.Close()
 		is.NotError(t, err)
@@ -83,7 +122,7 @@ func TestCommitWriter(t *testing.T) {
 
 	t.Run("should keep the rows in order, and start a new batch for a new table or new columns", func(t *testing.T) {
 		var b bytes.Buffer
-		w, err := format.NewCommitWriter(&b, format.EmptyLog, testCommitTime)
+		w, err := format.NewCommitWriter(&b, format.EmptyLog, testCommitTime, testRandom)
 		is.NotError(t, err)
 		is.NotError(t, w.UpsertRow("a", []uint32{0}, []*s4qlpb.Value{integer(1)}))
 		is.NotError(t, w.UpsertRow("a", []uint32{0}, []*s4qlpb.Value{integer(2)}))
@@ -114,7 +153,7 @@ func TestCommitWriter(t *testing.T) {
 
 	t.Run("should make batches of about one MiB", func(t *testing.T) {
 		var b bytes.Buffer
-		w, err := format.NewCommitWriter(&b, format.EmptyLog, testCommitTime)
+		w, err := format.NewCommitWriter(&b, format.EmptyLog, testCommitTime, testRandom)
 		is.NotError(t, err)
 		value := strings.Repeat("x", 1000)
 		const rows = 3000
@@ -156,7 +195,7 @@ func TestCommitWriter(t *testing.T) {
 
 	t.Run("should write a row larger than a batch in a batch of its own", func(t *testing.T) {
 		var b bytes.Buffer
-		w, err := format.NewCommitWriter(&b, format.EmptyLog, testCommitTime)
+		w, err := format.NewCommitWriter(&b, format.EmptyLog, testCommitTime, testRandom)
 		is.NotError(t, err)
 		large := strings.Repeat("x", 2<<20)
 		is.NotError(t, w.UpsertRow("t", []uint32{0}, []*s4qlpb.Value{text("a")}))
@@ -173,7 +212,7 @@ func TestCommitWriter(t *testing.T) {
 
 	t.Run("should copy the values it is handed", func(t *testing.T) {
 		var b bytes.Buffer
-		w, err := format.NewCommitWriter(&b, format.EmptyLog, testCommitTime)
+		w, err := format.NewCommitWriter(&b, format.EmptyLog, testCommitTime, testRandom)
 		is.NotError(t, err)
 		columns := []uint32{0}
 		v := integer(1)
@@ -198,7 +237,7 @@ func TestCommitWriter(t *testing.T) {
 			withDefault(withDefault(nullable(createTypedTable("m", []string{"k", "a", "b", "c"}, []s4qlpb.Type{s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_REAL}, []uint32{0, 3}), 1, 2), 1, null()), 2, text("")),
 		}
 		var b bytes.Buffer
-		w, err := format.NewCommitWriter(&b, format.EmptyLog, testCommitTime)
+		w, err := format.NewCommitWriter(&b, format.EmptyLog, testCommitTime, testRandom)
 		is.NotError(t, err)
 		for _, c := range creates {
 			is.NotError(t, w.CreateTable(c.GetCreateTable()))
@@ -224,7 +263,7 @@ func TestCommitWriter(t *testing.T) {
 	})
 
 	t.Run("should refuse a change after an annotation", func(t *testing.T) {
-		w, err := format.NewCommitWriter(&bytes.Buffer{}, format.EmptyLog, testCommitTime)
+		w, err := format.NewCommitWriter(&bytes.Buffer{}, format.EmptyLog, testCommitTime, testRandom)
 		is.NotError(t, err)
 		is.NotError(t, w.Annotate(statement("select 1")))
 		is.True(t, w.DropTable("t") != nil, "no error")
@@ -235,7 +274,7 @@ func TestCommitWriter(t *testing.T) {
 	t.Run("should return the error of the underlying writer, and the same error after it", func(t *testing.T) {
 		failure := errors.New("disk full")
 		fw := &failingWriter{failAfter: 1, err: failure}
-		w, err := format.NewCommitWriter(fw, format.EmptyLog, testCommitTime)
+		w, err := format.NewCommitWriter(fw, format.EmptyLog, testCommitTime, testRandom)
 		is.NotError(t, err)
 		is.NotError(t, w.UpsertRow("t", []uint32{0}, []*s4qlpb.Value{integer(1)}))
 		err = w.DropTable("t")
@@ -248,12 +287,12 @@ func TestCommitWriter(t *testing.T) {
 
 	t.Run("should return the error of the underlying writer for the header", func(t *testing.T) {
 		failure := errors.New("disk full")
-		_, err := format.NewCommitWriter(&failingWriter{err: failure}, format.EmptyLog, testCommitTime)
+		_, err := format.NewCommitWriter(&failingWriter{err: failure}, format.EmptyLog, testCommitTime, testRandom)
 		is.True(t, errors.Is(err, failure), "error is not the writer's")
 	})
 
 	t.Run("should return an error from Close after Close", func(t *testing.T) {
-		w, err := format.NewCommitWriter(&bytes.Buffer{}, format.EmptyLog, testCommitTime)
+		w, err := format.NewCommitWriter(&bytes.Buffer{}, format.EmptyLog, testCommitTime, testRandom)
 		is.NotError(t, err)
 		_, err = w.Close()
 		is.NotError(t, err)
@@ -263,7 +302,7 @@ func TestCommitWriter(t *testing.T) {
 	})
 
 	t.Run("should refuse a commit time that a header cannot hold", func(t *testing.T) {
-		_, err := format.NewCommitWriter(&bytes.Buffer{}, format.EmptyLog, time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC))
+		_, err := format.NewCommitWriter(&bytes.Buffer{}, format.EmptyLog, time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC), testRandom)
 		is.True(t, errors.Is(err, format.ErrMalformed), "error is not malformed: "+errorString(err))
 	})
 
@@ -444,7 +483,7 @@ func TestCommitWriter(t *testing.T) {
 	for _, test := range refused {
 		t.Run(test.name, func(t *testing.T) {
 			var b bytes.Buffer
-			w, err := format.NewCommitWriter(&b, format.EmptyLog, testCommitTime)
+			w, err := format.NewCommitWriter(&b, format.EmptyLog, testCommitTime, testRandom)
 			is.NotError(t, err)
 			written := b.Len()
 
@@ -474,7 +513,9 @@ func FuzzCommitWriter(f *testing.F) {
 		var b bytes.Buffer
 		parent := format.Name(sha256.Sum256(input))
 		commitTime := time.Unix(int64(in.uint64()%253402300799), int64(in.uint64()%1_000_000_000))
-		w, err := format.NewCommitWriter(&b, parent, commitTime)
+		sum := sha256.Sum256(parent[:])
+		random := format.Random(sum[:16])
+		w, err := format.NewCommitWriter(&b, parent, commitTime, random)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -577,9 +618,12 @@ func FuzzCommitWriter(f *testing.F) {
 			t.Fatal(err)
 		}
 
-		_, items, err := readAll(b.Bytes(), name)
+		h, items, err := readAll(b.Bytes(), name)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if !bytes.Equal(random[:], h.GetRandom()) {
+			t.Fatalf("read the random value %x, and wrote %x", h.GetRandom(), random)
 		}
 		var got []item
 		for _, item := range items {
@@ -715,7 +759,7 @@ func (in *fuzzInput) keyValue() *s4qlpb.Value {
 // name.
 func writeExample(t *testing.T, w interface{ Write([]byte) (int, error) }) format.Name {
 	t.Helper()
-	cw, err := format.NewCommitWriter(w, format.Name(sha256.Sum256([]byte("parent"))), testCommitTime)
+	cw, err := format.NewCommitWriter(w, format.Name(sha256.Sum256([]byte("parent"))), testCommitTime, testRandom)
 	is.NotError(t, err)
 	is.NotError(t, cw.CreateTable(exampleCreateTable()))
 	is.NotError(t, cw.UpsertRow("t", []uint32{0, 1}, []*s4qlpb.Value{integer(1), text("a")}))

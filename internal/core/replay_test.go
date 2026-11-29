@@ -46,7 +46,7 @@ func (l *handLog) put(name format.Name, data []byte) {
 func (l *handLog) commit(write func(cw *format.CommitWriter)) format.Name {
 	l.t.Helper()
 	var b bytes.Buffer
-	cw, err := format.NewCommitWriter(&b, l.head, time.Date(2026, 11, 12, 12, 0, 0, 0, time.UTC))
+	cw, err := format.NewCommitWriter(&b, l.head, time.Date(2026, 11, 12, 12, 0, 0, 0, time.UTC), format.Random{})
 	is.NotError(l.t, err)
 	write(cw)
 	name, err := cw.Close()
@@ -57,7 +57,8 @@ func (l *handLog) commit(write func(cw *format.CommitWriter)) format.Name {
 }
 
 // raw commits a commit object on top of the log with exactly the given records, which the writer
-// of the format may refuse to write. A nil header means the header of version 0 on top of the log.
+// of the format may refuse to write. A nil header means the header of version 0 on top of the log,
+// with a random value of zeros.
 func (l *handLog) raw(header *s4qlpb.Header, changes []*s4qlpb.Change, annotations []*s4qlpb.Annotation, extra ...byte) format.Name {
 	l.t.Helper()
 	if header == nil {
@@ -65,6 +66,7 @@ func (l *handLog) raw(header *s4qlpb.Header, changes []*s4qlpb.Change, annotatio
 			Version:    new(uint32(0)),
 			Parent:     l.head[:],
 			CommitTime: timestamppb.New(time.Date(2026, 11, 12, 12, 0, 0, 0, time.UTC)),
+			Random:     make([]byte, len(format.Random{})),
 		}.Build()
 	}
 	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(s4qlpb.CommitObject_builder{Header: header, Changes: changes, Annotations: annotations}.Build())
@@ -352,7 +354,7 @@ func TestReplay(t *testing.T) {
 			name: "whose bytes do not match its name",
 			write: func(l *handLog) {
 				var b bytes.Buffer
-				cw, err := format.NewCommitWriter(&b, l.head, time.Date(2026, 11, 12, 12, 0, 0, 0, time.UTC))
+				cw, err := format.NewCommitWriter(&b, l.head, time.Date(2026, 11, 12, 12, 0, 0, 0, time.UTC), format.Random{})
 				is.NotError(l.t, err)
 				is.NotError(l.t, cw.DropTable("t1"))
 				name, err := cw.Close()

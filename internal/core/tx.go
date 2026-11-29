@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -442,7 +443,7 @@ const maxKeyColumns = 250
 // [ErrInvalid] or [ErrReservedName].
 func checkCreateTable(ct *s4qlpb.CreateTable, commitTime time.Time) error {
 	// The writer of commit objects knows what a valid table is.
-	w, err := format.NewCommitWriter(io.Discard, format.EmptyLog, commitTime)
+	w, err := format.NewCommitWriter(io.Discard, format.EmptyLog, commitTime, format.Random{})
 	if err != nil {
 		return err
 	}
@@ -1120,7 +1121,7 @@ func (tx *Tx) Annotate(ctx context.Context, sql string) error {
 	defer tx.leave(ctx)
 	a := s4qlpb.Annotation_builder{Statement: s4qlpb.Statement_builder{Sql: new(sql)}.Build()}.Build()
 	// The writer of commit objects knows what a valid annotation is.
-	w, err := format.NewCommitWriter(io.Discard, format.EmptyLog, tx.d.host.Wall())
+	w, err := format.NewCommitWriter(io.Discard, format.EmptyLog, tx.d.host.Wall(), format.Random{})
 	if err != nil {
 		return err
 	}
@@ -1330,7 +1331,10 @@ func (tx *Tx) spoolCommit(ctx context.Context) (_ *spooled, err error) {
 		}
 		return d.spoolError(ctx, err)
 	}
-	w, err := format.NewCommitWriter(sp, tx.parent, d.host.Wall())
+	// The random value is drawn once, here: every upload and every swap of the commit sends the
+	// spooled bytes, so a retry finds the commit object as its own, and no other transaction's
+	// commit object has its name.
+	w, err := format.NewCommitWriter(sp, tx.parent, d.host.Wall(), d.commitRandom())
 	if err != nil {
 		return nil, fail(err)
 	}
@@ -1402,6 +1406,15 @@ func (tx *Tx) spoolCommit(ctx context.Context) (_ *spooled, err error) {
 		return nil, fail(err)
 	}
 	return out, nil
+}
+
+// commitRandom is a new random value for the header of a commit object, from the host's source of
+// randomness.
+func (d *DB) commitRandom() format.Random {
+	var r format.Random
+	binary.LittleEndian.PutUint64(r[:8], d.host.Uint64())
+	binary.LittleEndian.PutUint64(r[8:], d.host.Uint64())
+	return r
 }
 
 // positions from 0 to n-1, as a commit object lists columns.

@@ -134,7 +134,11 @@
 221	deletes with subqueries with SQLite's error
 37	statements with subqueries that succeeded, whose subqueries the engine did not compute
 26	statements with two subqueries or more that succeeded
-41	statements with a correlated subquery, refused
+# Lowered from 41 by the random value in the header of each commit object on 2026-11-29: two draws
+# more for each commit, which move the draws of the seeds, and the runs reached 39 that day, with
+# the engine unchanged. With 100 seeds of each cell they reached 210, where main reached 248, of
+# about the same number of statements with subqueries, 26,263 and 26,256.
+39	statements with a correlated subquery, refused
 # Lowered from 90 by the generated checks of arithmetic on 2026-11-25: a statement of the mixed
 # profile with a subquery whose WHERE has arithmetic now and then gets the refusal of its arithmetic,
 # or another WHERE: 87 that day. Lowered from 87 by the fixes after the review of the workload on

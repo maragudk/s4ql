@@ -117,6 +117,16 @@ An `UpsertRows` or a `DeleteRows` must be complete in memory before it is writte
 
 The header holds the wall-clock time of the commit, from the lease holder's clock. Replay does not use it. It is there because a later feature, such as restoring to a point in time, needs it, and it cannot be added to old commit objects. The time that a statement read is a different thing, and the commit object does not hold it: see [Annotations](#annotations).
 
+### The random value
+
+The header holds 16 random bytes, `random`, which the writer of the commit draws once for its commit object from the host's source of randomness. Agreed with Markus on 2026-11-26: "a), let's add the random value to the commit object (not a UUID though)".
+
+- **It makes a commit object's name belong to one attempt to commit.** A commit object is named by the checksum of its bytes, and a writer that lost its lease while a swap of its own had no answer looks for its object's name in the log to learn whether its commit landed. Without the value, two instances that made the same change from the same parent at the same reading of the wall clock wrote the same bytes, so one took the other's commit for its own, and both were told success ([the review](../../docs/research/adversarial-core-2026-11-26.md), fault 1; [what others do](../../docs/research/commit-identity.md)).
+- **It is drawn once for a commit object, not for each attempt.** Every retry of the upload and of the manifest swap sends the same bytes, so a retry still finds its own object. In the simulation the value comes from the seeded host, so a seed gives the same values every time.
+- **It is plain bytes, not a UUID:** no version or variant bits and no text form. Nothing reads it but the reader's check.
+- **Exactly 16 bytes, or the commit object is malformed.** A commit object without it, as every one written before 2026-11-29 is, is refused as malformed. The version stays 0: the formats are drafts, and what they store carries version 0 until version 1.
+- **The name is still the checksum of the content alone,** with no metadata in it, as the spec says. The value is part of the content.
+
 ### Annotations
 
 Annotations are what replay may skip. An annotation is today always one statement, and holds its SQL text and nothing else. Markus chose the name "annotation" over "evidence".

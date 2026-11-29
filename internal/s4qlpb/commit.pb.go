@@ -209,13 +209,14 @@ func (b0 CommitObject_builder) Build() *CommitObject {
 	return m0
 }
 
-// What the commit object is: its format, what came before it, and when it
-// was made.
+// What the commit object is: its format, what came before it, when it was
+// made, and a random value that makes it one of a kind.
 type Header struct {
 	state                  protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_Version     uint32                 `protobuf:"varint,1,opt,name=version"`
 	xxx_hidden_Parent      []byte                 `protobuf:"bytes,2,opt,name=parent"`
 	xxx_hidden_CommitTime  *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=commit_time,json=commitTime"`
+	xxx_hidden_Random      []byte                 `protobuf:"bytes,4,opt,name=random"`
 	XXX_raceDetectHookData protoimpl.RaceDetectHookData
 	XXX_presence           [1]uint32
 	unknownFields          protoimpl.UnknownFields
@@ -268,9 +269,16 @@ func (x *Header) GetCommitTime() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *Header) GetRandom() []byte {
+	if x != nil {
+		return x.xxx_hidden_Random
+	}
+	return nil
+}
+
 func (x *Header) SetVersion(v uint32) {
 	x.xxx_hidden_Version = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 3)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 4)
 }
 
 func (x *Header) SetParent(v []byte) {
@@ -278,11 +286,19 @@ func (x *Header) SetParent(v []byte) {
 		v = []byte{}
 	}
 	x.xxx_hidden_Parent = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 3)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 4)
 }
 
 func (x *Header) SetCommitTime(v *timestamppb.Timestamp) {
 	x.xxx_hidden_CommitTime = v
+}
+
+func (x *Header) SetRandom(v []byte) {
+	if v == nil {
+		v = []byte{}
+	}
+	x.xxx_hidden_Random = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 3, 4)
 }
 
 func (x *Header) HasVersion() bool {
@@ -306,6 +322,13 @@ func (x *Header) HasCommitTime() bool {
 	return x.xxx_hidden_CommitTime != nil
 }
 
+func (x *Header) HasRandom() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 3)
+}
+
 func (x *Header) ClearVersion() {
 	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 0)
 	x.xxx_hidden_Version = 0
@@ -318,6 +341,11 @@ func (x *Header) ClearParent() {
 
 func (x *Header) ClearCommitTime() {
 	x.xxx_hidden_CommitTime = nil
+}
+
+func (x *Header) ClearRandom() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 3)
+	x.xxx_hidden_Random = nil
 }
 
 type Header_builder struct {
@@ -333,6 +361,12 @@ type Header_builder struct {
 	// The wall-clock time of the commit, from the clock of the lease holder.
 	// Replay does not use it.
 	CommitTime *timestamppb.Timestamp
+	// 16 random bytes, drawn once for the commit object, so that no two
+	// commit objects have the same bytes and so the same name, even when they
+	// hold the same changes on the same parent at the same commit time. They
+	// are plain bytes, not a UUID. A reader refuses a header without exactly
+	// 16. Replay does not use them.
+	Random []byte
 }
 
 func (b0 Header_builder) Build() *Header {
@@ -340,14 +374,18 @@ func (b0 Header_builder) Build() *Header {
 	b, x := &b0, m0
 	_, _ = b, x
 	if b.Version != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 3)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 4)
 		x.xxx_hidden_Version = *b.Version
 	}
 	if b.Parent != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 3)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 4)
 		x.xxx_hidden_Parent = b.Parent
 	}
 	x.xxx_hidden_CommitTime = b.CommitTime
+	if b.Random != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 3, 4)
+		x.xxx_hidden_Random = b.Random
+	}
 	return m0
 }
 
@@ -2343,12 +2381,13 @@ const file_s4ql_v1_commit_proto_rawDesc = "" +
 	"\fCommitObject\x12'\n" +
 	"\x06header\x18\x01 \x01(\v2\x0f.s4ql.v1.HeaderR\x06header\x12)\n" +
 	"\achanges\x18\x02 \x03(\v2\x0f.s4ql.v1.ChangeR\achanges\x125\n" +
-	"\vannotations\x18\x03 \x03(\v2\x13.s4ql.v1.AnnotationR\vannotations\"w\n" +
+	"\vannotations\x18\x03 \x03(\v2\x13.s4ql.v1.AnnotationR\vannotations\"\x8f\x01\n" +
 	"\x06Header\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12\x16\n" +
 	"\x06parent\x18\x02 \x01(\fR\x06parent\x12;\n" +
 	"\vcommit_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"commitTime\"\xe0\x02\n" +
+	"commitTime\x12\x16\n" +
+	"\x06random\x18\x04 \x01(\fR\x06random\"\xe0\x02\n" +
 	"\x06Change\x129\n" +
 	"\fcreate_table\x18\x01 \x01(\v2\x14.s4ql.v1.CreateTableH\x00R\vcreateTable\x123\n" +
 	"\n" +

@@ -17,7 +17,7 @@ import (
 func TestCommitWriter_maxRecordSize(t *testing.T) {
 	t.Run("should refuse a record above the limit, and write nothing more", func(t *testing.T) {
 		var b bytes.Buffer
-		w, err := NewCommitWriter(&b, EmptyLog, time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC))
+		w, err := NewCommitWriter(&b, EmptyLog, time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC), Random{})
 		is.NotError(t, err)
 		written := b.Len()
 		w.maxRecordSize = 103
@@ -31,7 +31,7 @@ func TestCommitWriter_maxRecordSize(t *testing.T) {
 
 	t.Run("should write a record at the limit", func(t *testing.T) {
 		var b bytes.Buffer
-		w, err := NewCommitWriter(&b, EmptyLog, time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC))
+		w, err := NewCommitWriter(&b, EmptyLog, time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC), Random{})
 		is.NotError(t, err)
 		w.maxRecordSize = 104
 
@@ -43,7 +43,7 @@ func TestCommitWriter_maxRecordSize(t *testing.T) {
 
 	t.Run("should refuse a row that is above the limit in the call that hands it in, and write nothing more", func(t *testing.T) {
 		var b bytes.Buffer
-		w, err := NewCommitWriter(&b, EmptyLog, time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC))
+		w, err := NewCommitWriter(&b, EmptyLog, time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC), Random{})
 		is.NotError(t, err)
 		is.NotError(t, w.UpsertRow("t", []uint32{0}, []*s4qlpb.Value{s4qlpb.Value_builder{Integer: new(int64(1))}.Build()}))
 		written := b.Len()
@@ -55,7 +55,7 @@ func TestCommitWriter_maxRecordSize(t *testing.T) {
 	})
 
 	t.Run("should refuse a key that is above the limit in the call that hands it in", func(t *testing.T) {
-		w, err := NewCommitWriter(&bytes.Buffer{}, EmptyLog, time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC))
+		w, err := NewCommitWriter(&bytes.Buffer{}, EmptyLog, time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC), Random{})
 		is.NotError(t, err)
 		w.maxRecordSize = 100
 
@@ -65,9 +65,9 @@ func TestCommitWriter_maxRecordSize(t *testing.T) {
 
 	t.Run("should start a new batch where the next row would take a batch above the limit", func(t *testing.T) {
 		var b bytes.Buffer
-		w, err := NewCommitWriter(&b, EmptyLog, time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC))
+		w, err := NewCommitWriter(&b, EmptyLog, time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC), Random{})
 		is.NotError(t, err)
-		w.maxRecordSize = 50
+		w.maxRecordSize = 80
 		for i := range 21 {
 			is.NotError(t, w.UpsertRow("t", []uint32{0}, []*s4qlpb.Value{s4qlpb.Value_builder{Integer: new(int64(i))}.Build()}))
 		}
@@ -75,7 +75,7 @@ func TestCommitWriter_maxRecordSize(t *testing.T) {
 		is.NotError(t, err)
 
 		r := NewCommitReader(bytes.NewReader(b.Bytes()), name)
-		r.maxRecordSize = 50
+		r.maxRecordSize = 80
 		var rows, batches int
 		for {
 			c, _, err := r.Next()

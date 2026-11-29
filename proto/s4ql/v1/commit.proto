@@ -36,8 +36,8 @@ message CommitObject {
   repeated Annotation annotations = 3;
 }
 
-// What the commit object is: its format, what came before it, and when it
-// was made.
+// What the commit object is: its format, what came before it, when it was
+// made, and a random value that makes it one of a kind.
 message Header {
   // The version of this format: 0 while the format is a draft. A reader
   // refuses a version it does not know. From version 1 on, the version is
@@ -49,6 +49,12 @@ message Header {
   // The wall-clock time of the commit, from the clock of the lease holder.
   // Replay does not use it.
   google.protobuf.Timestamp commit_time = 3;
+  // 16 random bytes, drawn once for the commit object, so that no two
+  // commit objects have the same bytes and so the same name, even when they
+  // hold the same changes on the same parent at the same commit time. They
+  // are plain bytes, not a UUID. A reader refuses a header without exactly
+  // 16. Replay does not use them.
+  bytes random = 4;
 }
 
 // One change to the database.
