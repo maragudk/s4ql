@@ -239,6 +239,13 @@ const (
 	AttrTxWaited        = attrTxWaited
 	AttrCheckpointLog   = attrCheckpointLog
 	AttrCheckpointMoved = attrCheckpointMoved
+
+	SpanCommit     = spanCommit
+	SpanLease      = spanLease
+	SpanCatchUp    = spanCatchUp
+	SpanCheckpoint = spanCheckpoint
+	SpanWatch      = spanWatch
+	SpanSettle     = spanSettle
 )
 
 // CacheVersion that this package makes.

@@ -54,12 +54,14 @@ func (d *DB) checkpoint(ctx context.Context) error {
 		return nil
 	}
 	clock := d.stopwatch()
+	ctx = clock.trace(ctx, spanCheckpoint, false)
 	after := before
 	if err == nil {
 		after, err = d.w.walCheckpoint("passive")
 	}
 	if err != nil && d.bugs.ignoreCheckpointError {
 		// The planted bug: the error is dropped, as SQLite's automatic checkpoint drops it.
+		clock.endSpan(slog.LevelDebug, nil)
 		return nil
 	}
 
@@ -76,13 +78,14 @@ func (d *DB) checkpoint(ctx context.Context) error {
 	case after.checkpointed < after.log:
 		outcome = "held_back"
 	}
-	if d.enabled(ctx, level) {
-		attrs := []slog.Attr{slog.String(attrOutcome, outcome), clock.total(), errAttr(err)}
+	var attrs []slog.Attr
+	if clock.wanted(ctx, level) {
+		attrs = []slog.Attr{slog.String(attrOutcome, outcome), clock.total(), errAttr(err)}
 		if outcome == "checkpointed" || outcome == "held_back" {
 			attrs = append(attrs, slog.Int(attrCheckpointLog, after.log), slog.Int(attrCheckpointMoved, max(0, after.checkpointed-before.checkpointed)))
 		}
-		d.event(ctx, level, eventCheckpoint, attrs...)
 	}
+	d.finish(ctx, &clock, level, eventCheckpoint, err, attrs...)
 	if err != nil {
 		return d.stop(ctx, fmt.Errorf("%w: a checkpoint of the cache: %w", ErrLocal, err))
 	}

@@ -1561,6 +1561,7 @@ func (tx *Tx) Commit(ctx context.Context) (err error) {
 	defer tx.end(ctx)
 
 	clock := d.stopwatch()
+	ctx = clock.trace(ctx, spanCommit, false)
 	outcome := "not_committed"
 	report := commitReport{parent: tx.parent}
 	attempts := 0
@@ -1570,9 +1571,11 @@ func (tx *Tx) Commit(ctx context.Context) (err error) {
 		if err != nil || outcome == "committed_and_stopped" {
 			level = slog.LevelWarn
 		}
-		if d.enabled(ctx, level) {
-			d.event(ctx, level, eventCommit, report.attrs(outcome, attempts, clock.total(), err)...)
+		var attrs []slog.Attr
+		if clock.wanted(ctx, level) {
+			attrs = report.attrs(outcome, attempts, clock.total(), err)
 		}
+		d.finish(ctx, &clock, level, eventCommit, err, attrs...)
 	}()
 
 	// The commit uses the connection until it knows its outcome, also while it finds that out after
