@@ -488,7 +488,8 @@ func TestRun_faults(t *testing.T) {
 			kind:     "request", what: "held", text: "the sender crashed"},
 		{name: "damaged downloads", faults: `{"damaged": 1}`, schedule: `{"at": 20000, "do": "crash", "instance": "a"}, {"at": 20000, "do": "crash", "instance": "b"}`,
 			kind: "request", what: "damaged"},
-		{name: "points of buggify", faults: `{}`, kind: "buggify", what: "fired"},
+		// Points of buggify fire with seed 1, and none with seed 5.
+		{name: "points of buggify", faults: `{}`, kind: "buggify", what: "fired", seed: 1},
 	}
 	for _, test := range tests {
 		t.Run("should show "+test.name, func(t *testing.T) {
