@@ -14,18 +14,21 @@ import (
 	"testing"
 	"time"
 
+	"go.opentelemetry.io/otel/codes"
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/sqlite"
 	"maragu.dev/s4ql/internal/sqlite/faultvfs"
+	"maragu.dev/s4ql/internal/store/s3test"
 )
 
 func TestDB_checkpoint_busy(t *testing.T) {
 	t.Run("should not stop when another connection holds the lock of the checkpoint, and checkpoint at the next commit after that connection's checkpoint", func(t *testing.T) {
 		w := newWorld(t)
 		rec := &recorder{}
-		options := syncing(core.Options{Logger: rec.logger()})
+		spans := s3test.Trace(t)
+		options := syncing(core.Options{Logger: rec.logger(), Tracer: spans.Tracer()})
 		options.CheckpointAfter(1)
 		d := w.serve(t, "a", options)
 		transact(t, d, create("t1", 1, "k", "v"), upsert("t1", 1, 1))
@@ -82,6 +85,19 @@ func TestDB_checkpoint_busy(t *testing.T) {
 		is.Equal[any](t, slog.LevelDebug, last["level"])
 		_, hasLog := last[core.AttrCheckpointLog]
 		is.True(t, !hasLog)
+		// Its span has not failed, and is a child of the commit's.
+		busy := spansNamed(spans, core.SpanCheckpoint, core.AttrOutcome, "busy")
+		if len(busy) != 1 {
+			t.Fatalf("%v spans of a busy checkpoint", len(busy))
+		}
+		is.Equal(t, codes.Unset, busy[0].Status().Code)
+		parents := 0
+		for _, commit := range spansNamed(spans, core.SpanCommit, core.AttrOutcome, "committed") {
+			if commit.SpanContext().SpanID() == busy[0].Parent().SpanID() {
+				parents++
+			}
+		}
+		is.Equal(t, 1, parents, "the busy checkpoint is not a child of a commit that committed")
 
 		// Once the read has ended, the full checkpoint copies the whole log, and the next commit's
 		// checkpoint runs.

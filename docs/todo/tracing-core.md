@@ -74,6 +74,14 @@ A span has the status Error, with the text "<unit> failed" (`commit failed`, `le
 
 `TestSpans` in `internal/core/telemetry_test.go` runs in a bubble of `testing/synctest`, with an SDK provider of its own (`s3test.Trace`) and a store wrapper that starts a span for each request. It checks each unit above for its parent, attributes, and status, through the outcomes that the scenario tests can produce; that every span of an event agrees with it, key by key and in its duration; that every request to the store is a child of a span of the core; that no span of the lease task is in the trace of the span in the context of `Open`; and that an instance without a tracer makes no span, and logs each event of the lease task with no span in its context.
 
+## The tests of the outcomes
+
+A step after the review of the spans, on 2026-11-29; the diary is `docs/diary/2026-11-29-tracing-core-tests.md`.
+
+- **Every outcome in the table above has a test now**, as subtests of `TestSpans`, each with its name, outcome, status, and parent or root: a take with no answer and one that a close cuts off, a take refused, a renewal in conflict, a release that fails in the lease task and in Close, the release of Close that finds no lease of its own (`not_holder`), a catch-up that a close ends and one that ends for the lost lease, a checkpoint that fails, is held back, or is locked, a settling that fails, finds the swap landed, or finds the lease lost, and the loss of the lease that a commit finds. `TestDB_checkpoint_busy` checks the span of a busy checkpoint, since only cgo can make one. For each of these outcomes, a test fails when the call that ends or marks its span is removed.
+- **The stop after a failed checkpoint** is logged with the context of the unit that checkpoints, the commit or the catch-up, and no longer with that of the checkpoint's span, which had ended. Its name, attributes, level, and place among the events are as before.
+- **The level of a failed unit without an event** (`stopwatch.failedLevel`) looks at the stop of the instance only for a span that records, so an instance without a tracer takes no lock for it.
+
 ## What remains
 
 - **Not built: the spans of the engine,** a statement and a transaction, by another builder; see [tracing.md](tracing.md).

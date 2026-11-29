@@ -22,6 +22,8 @@ import (
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/format"
+	"maragu.dev/s4ql/internal/sqlite/faultvfs"
 	"maragu.dev/s4ql/internal/store"
 	"maragu.dev/s4ql/internal/store/s3test"
 )
@@ -800,6 +802,388 @@ func TestSpans(t *testing.T) {
 			is.Equal(t, codes.Unset, watched.Status().Code)
 			is.True(t, attrsOf(watched)["error"] != nil, "the watch has no error")
 			checkTrace(t, spans, trace.SpanContext{}, []string{b.ID()}, events.all())
+		})
+	})
+
+	t.Run("should fail the span of a take that got no answer, in a trace of its own", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			spans := s3test.Trace(t)
+			tracer := spans.Tracer()
+			events := &recorder{}
+			s := newScriptStore(w.client())
+			s.on("create", "manifest", drop, 1)
+			d := w.openIn(t, t.Context(), "a", &tracedStore{Store: s, tracer: tracer}, core.Options{Logger: events.logger(), Tracer: tracer})
+			is.NotError(t, d.Wait(t.Context()))
+
+			unknown := last(t, spansNamed(spans, core.SpanLease, core.AttrTransition, "taken", core.AttrOutcome, "unknown"))
+			is.True(t, !unknown.Parent().IsValid())
+			is.True(t, failedWith(unknown, "lease failed"))
+			is.Equal(t, "store.create", children(spans, unknown))
+			// The next try takes the lease.
+			taken := last(t, spansNamed(spans, core.SpanLease, core.AttrTransition, "taken", core.AttrOutcome, "taken"))
+			is.Equal(t, codes.Unset, taken.Status().Code)
+			checkTrace(t, spans, trace.SpanContext{}, []string{d.ID()}, events.all())
+		})
+	})
+
+	t.Run("should not count a take that a close cuts off as failed, and trace the release of the close that then finds no lease of its own", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			spans := s3test.Trace(t)
+			tracer := spans.Tracer()
+			events := &recorder{}
+			s := newScriptStore(w.client())
+			s.on("create", "manifest", hang, 1)
+			d := w.openIn(t, t.Context(), "a", &tracedStore{Store: s, tracer: tracer}, core.Options{Logger: events.logger(), Tracer: tracer})
+			synctest.Wait()
+			closeCtx, closing := tracer.Start(t.Context(), "close")
+			is.NotError(t, d.Close(closeCtx))
+			closing.End()
+
+			cut := last(t, spansNamed(spans, core.SpanLease, core.AttrTransition, "taken", core.AttrOutcome, "unknown"))
+			is.True(t, !cut.Parent().IsValid())
+			is.Equal(t, codes.Unset, cut.Status().Code)
+			is.True(t, attrsOf(cut)["error"] != nil, "the take has no error")
+			is.Equal(t, 0, len(cut.Events()))
+
+			// The take got no answer, so Close reads the manifest, which does not name the instance.
+			released := last(t, spansNamed(spans, core.SpanLease, core.AttrTransition, "released", core.AttrOutcome, "not_holder"))
+			is.Equal(t, closing.SpanContext().SpanID(), released.Parent().SpanID())
+			is.Equal(t, codes.Unset, released.Status().Code)
+			is.Equal[any](t, int64(1), attrsOf(released)["attempts"])
+			is.Equal(t, "store.get", children(spans, released))
+			is.Equal(t, 0, len(events.with(core.EventLease, core.AttrTransition, "released")))
+			checkTrace(t, spans, trace.SpanContext{}, []string{d.ID()}, events.all())
+		})
+	})
+
+	t.Run("should not count a take that the store refuses as failed", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			spans := s3test.Trace(t)
+			tracer := spans.Tracer()
+			events := &recorder{}
+			s := newScriptStore(w.client())
+			s.on("create", "manifest", conflict, 1)
+			d := w.openIn(t, t.Context(), "a", &tracedStore{Store: s, tracer: tracer}, core.Options{Logger: events.logger(), Tracer: tracer})
+			is.NotError(t, d.Wait(t.Context()))
+
+			refused := last(t, spansNamed(spans, core.SpanLease, core.AttrTransition, "taken", core.AttrOutcome, "refused"))
+			is.True(t, !refused.Parent().IsValid())
+			is.Equal(t, codes.Unset, refused.Status().Code)
+			is.Equal(t, "", fmt.Sprint(attrsOf(refused)["lease.previous_holder"]))
+			is.Equal(t, "store.create", children(spans, refused))
+			is.Equal(t, 1, len(spansNamed(spans, core.SpanLease, core.AttrTransition, "taken", core.AttrOutcome, "taken")))
+			checkTrace(t, spans, trace.SpanContext{}, []string{d.ID()}, events.all())
+		})
+	})
+
+	t.Run("should fail the span of a renewal that the store refuses while the manifest is unchanged", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			spans := s3test.Trace(t)
+			tracer := spans.Tracer()
+			events := &recorder{}
+			s := newScriptStore(w.client())
+			d := w.openIn(t, t.Context(), "a", &tracedStore{Store: s, tracer: tracer}, core.Options{Logger: events.logger(), Tracer: tracer})
+			is.NotError(t, d.Wait(t.Context()))
+			s.on("swap", "manifest", conflict, 1)
+			elapse(21 * time.Second)
+
+			conflicted := last(t, spansNamed(spans, core.SpanLease, core.AttrTransition, "renewed", core.AttrOutcome, "conflict"))
+			is.True(t, !conflicted.Parent().IsValid())
+			is.True(t, failedWith(conflicted, "lease failed"))
+			is.Equal(t, "store.swap store.get", children(spans, conflicted))
+			// The next try renews the lease.
+			renewed := last(t, spansNamed(spans, core.SpanLease, core.AttrTransition, "renewed", core.AttrOutcome, "renewed"))
+			is.Equal(t, codes.Unset, renewed.Status().Code)
+			checkTrace(t, spans, trace.SpanContext{}, []string{d.ID()}, events.all())
+		})
+	})
+
+	t.Run("should fail the span of a release that fails, of the lease task in a trace of its own and of Close in the trace of Close", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			spans := s3test.Trace(t)
+			tracer := spans.Tracer()
+			events := &recorder{}
+			s := newScriptStore(w.client())
+			o := core.Options{Logger: events.logger(), Tracer: tracer}
+			faults := failSpools(&o)
+			d := w.openIn(t, t.Context(), "a", &tracedStore{Store: s, tracer: tracer}, o)
+			is.NotError(t, d.Wait(t.Context()))
+			s.on("swap", "manifest", drop, -1)
+			faults.failReads("commit", 1)
+			tx, err := d.Begin(t.Context())
+			is.NotError(t, err)
+			create("t1", 1, "k")(t, tx)
+			is.Error(t, core.ErrStopped, tx.Commit(t.Context()))
+			<-d.Done()
+			elapse(time.Second)
+
+			// The lease task tries once.
+			once := last(t, spansNamed(spans, core.SpanLease, core.AttrTransition, "released", core.AttrOutcome, "failed"))
+			is.True(t, !once.Parent().IsValid())
+			is.True(t, failedWith(once, "lease failed"))
+			is.Equal(t, "store.swap", children(spans, once))
+
+			// Close tries until the lease would have run out, and gives up.
+			closeCtx, closing := tracer.Start(t.Context(), "close")
+			is.True(t, d.Close(closeCtx) != nil)
+			closing.End()
+			released := spansNamed(spans, core.SpanLease, core.AttrTransition, "released", core.AttrOutcome, "failed")
+			is.Equal(t, 2, len(released))
+			byClose := released[1]
+			is.Equal(t, closing.SpanContext().SpanID(), byClose.Parent().SpanID())
+			is.True(t, failedWith(byClose, "lease failed"))
+			is.True(t, strings.HasPrefix(children(spans, byClose), "store.get store.swap store.get store.swap"), children(spans, byClose))
+			checkTrace(t, spans, trace.SpanContext{}, []string{d.ID()}, events.all())
+		})
+	})
+
+	t.Run("should not count a catch-up that a close ends as failed, and keep its error as an attribute", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			first := w.serve(t, "first", core.Options{})
+			transact(t, first, create("t1", 1, "k"))
+			is.NotError(t, first.Close(t.Context()))
+
+			spans := s3test.Trace(t)
+			tracer := spans.Tracer()
+			events := &recorder{}
+			s := newScriptStore(w.client())
+			s.on("get", "commits", drop, -1)
+			d := w.openIn(t, t.Context(), "a", &tracedStore{Store: s, tracer: tracer}, core.Options{Logger: events.logger(), Tracer: tracer})
+			synctest.Wait()
+			is.NotError(t, d.Close(t.Context()))
+
+			// The catch-up tries again inside its unit until the close ends it, so it is the only one.
+			is.Equal(t, 1, len(spansNamed(spans, core.SpanCatchUp)))
+			caught := last(t, spansNamed(spans, core.SpanCatchUp, core.AttrOutcome, "failed"))
+			is.True(t, !caught.Parent().IsValid())
+			is.Equal(t, codes.Unset, caught.Status().Code)
+			is.True(t, attrsOf(caught)["error"] != nil, "the catch-up has no error")
+			is.Equal[any](t, int64(0), attrsOf(caught)["catch_up.commits"])
+			is.True(t, strings.HasPrefix(children(spans, caught), "store.get"), children(spans, caught))
+			checkTrace(t, spans, trace.SpanContext{}, []string{d.ID()}, events.all())
+		})
+	})
+
+	t.Run("should fail the span of a catch-up that ends because the lease is lost, with the renewal that found the loss as its child", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			first := w.serve(t, "first", core.Options{})
+			transact(t, first, create("t1", 1, "k"))
+			is.NotError(t, first.Close(t.Context()))
+
+			spans := s3test.Trace(t)
+			tracer := spans.Tracer()
+			events := &recorder{}
+			s := newScriptStore(w.client())
+			s.on("get", "commits", drop, -1)
+			d := w.openIn(t, t.Context(), "a", &tracedStore{Store: s, tracer: tracer}, core.Options{Logger: events.logger(), Tracer: tracer})
+			synctest.Wait()
+			// Another holder takes the manifest while the instance catches up, and its next renewal
+			// finds it.
+			data, err := format.Manifest{Head: w.manifest(t).Head, Lease: &format.Lease{Holder: "another", Duration: time.Hour, Renewed: time.Now(), Salt: 1}}.Marshal()
+			is.NotError(t, err)
+			newHandLog(t, w).publishBytes(data)
+			elapse(25 * time.Second)
+
+			caught := last(t, spansNamed(spans, core.SpanCatchUp, core.AttrOutcome, "failed"))
+			is.True(t, !caught.Parent().IsValid())
+			is.True(t, failedWith(caught, "catch_up failed"))
+			lost := last(t, spansNamed(spans, core.SpanLease, core.AttrTransition, "lost"))
+			is.Equal(t, caught.SpanContext().SpanID(), lost.Parent().SpanID())
+			is.Equal[any](t, "another", attrsOf(lost)["lease.holder"])
+			is.Equal(t, codes.Unset, lost.Status().Code)
+			checkTrace(t, spans, trace.SpanContext{}, []string{d.ID()}, events.all())
+		})
+	})
+
+	t.Run("should fail the span of a checkpoint that fails, as a child of the commit, and log the stop with the span of the commit", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			spans := s3test.Trace(t)
+			tracer := spans.Tracer()
+			events := &recorder{}
+			vfs, o := checkpointFaults(t, 8)
+			o.Logger, o.Tracer = events.logger(), tracer
+			d := w.openIn(t, t.Context(), "a", &tracedStore{Store: w.client(), tracer: tracer}, o)
+			is.NotError(t, d.Wait(t.Context()))
+			transact(t, d, create("t1", 1, "k", "v"))
+			// As in the test of the checkpoint: the sync of the log at the commit succeeds, and the one
+			// of the checkpoint after it fails.
+			for commits := 0; !isDone(d); commits++ {
+				if commits == 100 {
+					t.Fatal("no stop after 100 commits")
+				}
+				vfs.Fail(faultvfs.Fault{Ops: faultvfs.Sync, Files: faultvfs.WAL, After: 1, Times: 1})
+				transact(t, d, rows(commits*500, 500)...)
+			}
+			vfs.Fail(faultvfs.Fault{})
+
+			failed := last(t, spansNamed(spans, core.SpanCheckpoint, core.AttrOutcome, "failed"))
+			is.True(t, failedWith(failed, "checkpoint failed"))
+			commit := last(t, spansNamed(spans, core.SpanCommit, core.AttrOutcome, "committed_and_stopped"))
+			is.Equal(t, commit.SpanContext().SpanID(), failed.Parent().SpanID())
+			is.Equal(t, codes.Error, commit.Status().Code)
+			is.Equal(t, "commit failed", commit.Status().Description)
+			stops := events.named(core.EventStop)
+			is.Equal(t, 1, len(stops))
+			is.Equal[any](t, commit.SpanContext().SpanID(), stops[0]["span"])
+			checkTrace(t, spans, trace.SpanContext{}, []string{d.ID()}, events.all())
+		})
+	})
+
+	t.Run("should not count a checkpoint that a read holds back, or that an open statement keeps from running, as failed", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			spans := s3test.Trace(t)
+			tracer := spans.Tracer()
+			events := &recorder{}
+			o := syncing(core.Options{Logger: events.logger(), Tracer: tracer})
+			o.CheckpointAfter(1)
+			d := w.openIn(t, t.Context(), "a", &tracedStore{Store: w.client(), tracer: tracer}, o)
+			is.NotError(t, d.Wait(t.Context()))
+			transact(t, d, create("t1", 1, "k", "v"), upsert("t1", 1, 1))
+
+			r, err := startRead(t, d)
+			is.NotError(t, err)
+			transact(t, d, upsert("t1", 2, 2))
+			is.NotError(t, r.Close(t.Context()))
+			held := last(t, spansNamed(spans, core.SpanCheckpoint, core.AttrOutcome, "held_back"))
+			is.Equal(t, codes.Unset, held.Status().Code)
+			is.True(t, attrsOf(held)[core.AttrCheckpointLog] != nil)
+			commit := last(t, spansNamed(spans, core.SpanCommit, core.AttrOutcome, "committed"))
+			is.Equal(t, commit.SpanContext().SpanID(), held.Parent().SpanID())
+
+			tx, err := d.Begin(t.Context())
+			is.NotError(t, err)
+			for _, err := range tx.Scan(t.Context(), "t1") {
+				is.NotError(t, err)
+				is.NotError(t, tx.CreateTable(t.Context(), tableOf("t2", 1, "k")))
+				is.NotError(t, tx.Commit(t.Context()))
+				break
+			}
+			locked := last(t, spansNamed(spans, core.SpanCheckpoint, core.AttrOutcome, "locked"))
+			is.Equal(t, codes.Unset, locked.Status().Code)
+			commit = last(t, spansNamed(spans, core.SpanCommit, core.AttrOutcome, "committed"))
+			is.Equal(t, commit.SpanContext().SpanID(), locked.Parent().SpanID())
+			is.True(t, !isDone(d))
+			checkTrace(t, spans, trace.SpanContext{}, []string{d.ID()}, events.all())
+		})
+	})
+
+	t.Run("should not count a settling that finds the swap of the commit landed as failed, and fail one whose read fails", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			spans := s3test.Trace(t)
+			tracer := spans.Tracer()
+			events := &recorder{}
+			s := newScriptStore(w.client())
+			d := w.openIn(t, t.Context(), "a", &tracedStore{Store: s, tracer: tracer}, core.Options{Logger: events.logger(), Tracer: tracer})
+			is.NotError(t, d.Wait(t.Context()))
+			tx, err := d.Begin(t.Context())
+			is.NotError(t, err)
+			create("t1", 1, "k")(t, tx)
+			// The swap of the commit sticks, and the reads of the manifest fail, so that the settling
+			// cannot read it until the test has applied the swap.
+			s.on("swap", "manifest", stick, 1)
+			s.on("swap", "", drop, -1)
+			s.on("get", "manifest", drop, -1)
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			is.Error(t, core.ErrOutcomeUnknown, tx.Commit(ctx))
+			cancel()
+			synctest.Wait()
+
+			failed := last(t, spansNamed(spans, core.SpanSettle, core.AttrOutcome, "failed"))
+			is.True(t, !failed.Parent().IsValid())
+			is.True(t, failedWith(failed, "settle failed"))
+
+			for _, err := range s.deliver() {
+				is.NotError(t, err)
+			}
+			s.clear()
+			is.NotError(t, d.Wait(t.Context()))
+			landed := last(t, spansNamed(spans, core.SpanSettle, core.AttrOutcome, "landed"))
+			is.True(t, !landed.Parent().IsValid())
+			is.Equal(t, codes.Unset, landed.Status().Code)
+			is.Equal[any](t, "commit", attrsOf(landed)[core.AttrUnknownKind])
+			is.Equal[any](t, "committed", attrsOf(landed)["unknown.outcome"])
+			is.Equal(t, "store.get", children(spans, landed))
+			is.Equal(t, "t1(k*0): ", read(t, d))
+			checkTrace(t, spans, trace.SpanContext{}, []string{d.ID()}, events.all())
+		})
+	})
+
+	t.Run("should not count a settling that finds the lease lost as failed, and put the loss on its span", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			spans := s3test.Trace(t)
+			tracer := spans.Tracer()
+			events := &recorder{}
+			s := newScriptStore(w.client())
+			d := w.openIn(t, t.Context(), "a", &tracedStore{Store: s, tracer: tracer}, core.Options{Logger: events.logger(), Tracer: tracer})
+			is.NotError(t, d.Wait(t.Context()))
+			tx, err := d.Begin(t.Context())
+			is.NotError(t, err)
+			create("t1", 1, "k")(t, tx)
+			s.on("swap", "", drop, -1)
+			s.on("get", "manifest", drop, -1)
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			is.Error(t, core.ErrOutcomeUnknown, tx.Commit(ctx))
+			cancel()
+			// Another instance takes the lease while the instance cannot read the manifest.
+			b := w.serve(t, "b", core.Options{})
+			s.clear()
+			elapse(6 * time.Second)
+
+			lost := last(t, spansNamed(spans, core.SpanSettle, core.AttrOutcome, "lost"))
+			is.True(t, !lost.Parent().IsValid())
+			is.Equal(t, codes.Unset, lost.Status().Code)
+			is.Equal[any](t, "lost", attrsOf(lost)[core.AttrTransition])
+			is.Equal[any](t, b.ID(), attrsOf(lost)["lease.holder"])
+			is.Equal[any](t, "lease_lost", attrsOf(lost)["unknown.outcome"])
+			is.Equal(t, "store.get", children(spans, lost))
+			checkTrace(t, spans, trace.SpanContext{}, []string{d.ID()}, events.all())
+		})
+	})
+
+	t.Run("should put the loss of the lease that a commit finds on the span of the commit", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			spans := s3test.Trace(t)
+			tracer := spans.Tracer()
+			events := &recorder{}
+			s := newScriptStore(w.client())
+			d := w.openIn(t, t.Context(), "a", &tracedStore{Store: s, tracer: tracer}, core.Options{Logger: events.logger(), Tracer: tracer})
+			is.NotError(t, d.Wait(t.Context()))
+			transact(t, d, create("t1", 1, "k"))
+			tx, err := d.Begin(t.Context())
+			is.NotError(t, err)
+			create("t2", 1, "k")(t, tx)
+			// The commit hears nothing from the store until another instance has taken the lease and
+			// committed. It holds the lock of the manifest all along, so no renewal finds the loss first.
+			s.on("swap", "", drop, -1)
+			s.on("get", "", drop, -1)
+			callerCtx, caller := tracer.Start(t.Context(), "caller")
+			var commitErr error
+			committed := make(chan struct{})
+			go func() {
+				commitErr = tx.Commit(callerCtx)
+				close(committed)
+			}()
+			// If the test fails before it waits, the commit still ends inside the bubble.
+			defer func() {
+				s.clear()
+				<-committed
+			}()
+			b := w.serve(t, "b", core.Options{})
+			transact(t, b, create("t3", 1, "k"))
+			s.clear()
+			<-committed
+			caller.End()
+			is.Error(t, core.ErrNoLease, commitErr)
+
+			commit := last(t, spansNamed(spans, core.SpanCommit, core.AttrOutcome, "not_committed"))
+			is.Equal(t, caller.SpanContext().SpanID(), commit.Parent().SpanID())
+			is.True(t, failedWith(commit, "commit failed"))
+			is.Equal[any](t, "lost", attrsOf(commit)[core.AttrTransition])
+			is.Equal[any](t, b.ID(), attrsOf(commit)["lease.holder"])
+			lost := events.with(core.EventLease, core.AttrTransition, "lost")
+			is.Equal(t, 1, len(lost))
+			is.Equal[any](t, commit.SpanContext().SpanID(), lost[0]["span"])
+			checkTrace(t, spans, trace.SpanContext{}, []string{d.ID()}, events.all())
 		})
 	})
 

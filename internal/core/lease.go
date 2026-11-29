@@ -340,7 +340,7 @@ func (d *DB) acquire(ctx context.Context) time.Duration {
 	wctx := watching.trace(ctx, spanWatch, true)
 	m, version, found, err := d.readManifest(wctx)
 	if err != nil {
-		watching.endSpan(d.failedLevel(), err, slog.String(attrOutcome, "failed"))
+		watching.endSpan(watching.failedLevel(), err, slog.String(attrOutcome, "failed"))
 		return backOff
 	}
 	previous := ""
@@ -425,7 +425,7 @@ func (d *DB) acquire(ctx context.Context) time.Duration {
 		// If the request is applied after all, the manifest names this instance, and the next try
 		// takes the lease at once.
 		d.unsure = true
-		clock.endSpan(d.failedLevel(), err, slog.String(attrTransition, "taken"), slog.String(attrOutcome, "unknown"),
+		clock.endSpan(clock.failedLevel(), err, slog.String(attrTransition, "taken"), slog.String(attrOutcome, "unknown"),
 			slog.String(attrLeasePrevious, previous))
 		return backOff
 	}
@@ -546,7 +546,7 @@ func (d *DB) resumeLocked(ctx context.Context) time.Duration {
 		o, landed, _, err := d.observe(sctx)
 		switch o {
 		case observedNothing:
-			clock.endSpan(d.failedLevel(), err, slog.String(attrOutcome, "failed"))
+			clock.endSpan(clock.failedLevel(), err, slog.String(attrOutcome, "failed"))
 			return backOff
 		case observedLost:
 			d.settledEvent(sctx, settled, nil, true)
