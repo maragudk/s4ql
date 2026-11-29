@@ -46,9 +46,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -67,6 +69,10 @@ import (
 	"github.com/aws/smithy-go/logging"
 	"github.com/aws/smithy-go/middleware"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
+	"go.opentelemetry.io/otel/attribute"
+	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
+	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 
 	"maragu.dev/s4ql/internal/store"
 )
@@ -111,13 +117,21 @@ type Options struct {
 	// Logger receives one event for each request to the store. If it is nil, the events are
 	// discarded.
 	Logger *slog.Logger
+
+	// Tracer makes one span for each request to the store, a child of the span that the context of
+	// the call carries, if any. The span ends where the request's event is logged, with the same
+	// outcome and duration. If it is nil, nothing is traced.
+	Tracer trace.Tracer
 }
 
 // Client of one bucket. It is safe for concurrent use.
 type Client struct {
 	s3     *s3.Client
 	bucket string
+	// region that the configuration gave.
+	region string
 	log    *slog.Logger
+	tracer trace.Tracer
 
 	// transport that the client made, and so owns, whose connections it closes. It is nil for a
 	// client on an HTTP client of someone else, whose connections the client leaves alone.
@@ -234,9 +248,14 @@ func New(ctx context.Context, opts Options) (*Client, error) {
 		o.DisableLogOutputChecksumValidationSkipped = true
 	})
 
+	c.region = cfg.Region
 	c.log = opts.Logger
 	if c.log == nil {
 		c.log = slog.New(slog.DiscardHandler)
+	}
+	c.tracer = opts.Tracer
+	if c.tracer == nil {
+		c.tracer = noop.NewTracerProvider().Tracer("")
 	}
 	return c, nil
 }
@@ -521,10 +540,12 @@ func checkKey(key string) error {
 	return nil
 }
 
-// request to the store, as its event records it.
+// request to the store, as its event and its span record it.
 type request struct {
-	c     *Client
+	c *Client
+	// ctx of the call, which carries the span of the request.
 	ctx   context.Context
+	span  trace.Span
 	op    string
 	key   string
 	start time.Time
@@ -536,26 +557,113 @@ type request struct {
 	status    int
 	code      string
 	requestID string
+
+	// mu guards the fields below, which only a span that records sets, from the hooks of the HTTP
+	// transport, which may run on goroutines of the transport's own.
+	mu sync.Mutex
+	// reused and peer are those of the connection of the attempt that comes next.
+	reused bool
+	peer   string
+	// proto is the version of HTTP of the answer, such as 1.1, or empty without one.
+	proto string
 }
 
-// start a request from a call with the context ctx. It enters the client.
+// start a request from a call with the context ctx, and its span, a child of the span of ctx. It
+// enters the client.
 func (c *Client) start(ctx context.Context, op, key string) *request {
 	c.enter()
-	return &request{c: c, ctx: ctx, op: op, key: key, start: time.Now()}
+	start := time.Now()
+	ctx, span := c.tracer.Start(ctx, spanName(op), trace.WithSpanKind(trace.SpanKindClient), trace.WithTimestamp(start))
+	if span.IsRecording() {
+		span.SetAttributes(
+			attribute.String("operation", op),
+			semconv.AWSS3Bucket(c.bucket),
+			semconv.AWSS3Key(key),
+			semconv.CloudRegion(c.region),
+		)
+	}
+	return &request{c: c, ctx: ctx, span: span, op: op, key: key, start: start}
+}
+
+// spanName of a request of the operation op.
+func spanName(op string) string {
+	switch op {
+	case opGet:
+		return "s3.get"
+	case opCreate:
+		return "s3.create"
+	default:
+		return "s3.swap"
+	}
 }
 
 // trace is an option of the SDK's call that counts the attempts of r. It traces only the request
-// to the store, after it is signed, and not a request that the SDK makes for credentials.
+// to the store, after it is signed, and not a request that the SDK makes for credentials. If the
+// span of r records, it also gives the span the address of the store and the version of HTTP of
+// the answer, and an event for each time that the transport writes the request and for the first
+// byte of an answer.
 func (r *request) trace(o *s3.Options) {
 	o.APIOptions = append(o.APIOptions, func(s *middleware.Stack) error {
 		return s.Finalize.Add(middleware.FinalizeMiddlewareFunc("s4qlAttempts",
 			func(ctx context.Context, in middleware.FinalizeInput, next middleware.FinalizeHandler) (middleware.FinalizeOutput, middleware.Metadata, error) {
+				if !r.span.IsRecording() {
+					ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+						WroteHeaders: func() { r.attempts.Add(1) },
+					})
+					return next.HandleFinalize(ctx, in)
+				}
+				if req, ok := in.Request.(*smithyhttp.Request); ok {
+					r.span.SetAttributes(semconv.ServerAddress(req.URL.Hostname()))
+					if port, err := strconv.Atoi(req.URL.Port()); err == nil {
+						r.span.SetAttributes(semconv.ServerPort(port))
+					}
+				}
 				ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
-					WroteHeaders: func() { r.attempts.Add(1) },
+					GotConn:              r.gotConn,
+					WroteHeaders:         func() { r.sent(r.attempts.Add(1)) },
+					GotFirstResponseByte: r.firstByte,
 				})
-				return next.HandleFinalize(ctx, in)
+				out, metadata, err := next.HandleFinalize(ctx, in)
+				// The SDK puts every answer into the metadata, also one that it fails, and an empty
+				// one, without a version, where none came.
+				if res, ok := awsmiddleware.GetRawResponse(metadata).(*smithyhttp.Response); ok && res.Response != nil && res.ProtoMajor != 0 {
+					r.mu.Lock()
+					r.proto = fmt.Sprintf("%v.%v", res.ProtoMajor, res.ProtoMinor)
+					r.mu.Unlock()
+				}
+				return out, metadata, err
 			}), middleware.After)
 	})
+}
+
+// gotConn notes the connection of the attempt that comes next.
+func (r *request) gotConn(info httptrace.GotConnInfo) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.reused = info.Reused
+	r.peer = info.Conn.RemoteAddr().String()
+}
+
+// sent adds the event of the attempt n to the span: the transport wrote the request's headers, on
+// the connection that [request.gotConn] noted.
+func (r *request) sent(n int32) {
+	r.mu.Lock()
+	reused, peer := r.reused, r.peer
+	r.mu.Unlock()
+	attrs := []attribute.KeyValue{attribute.Int("attempt", int(n)), attribute.Bool("connection.reused", reused)}
+	if host, port, err := net.SplitHostPort(peer); err == nil {
+		attrs = append(attrs, semconv.NetworkPeerAddress(host))
+		if port, err := strconv.Atoi(port); err == nil {
+			attrs = append(attrs, semconv.NetworkPeerPort(port))
+		}
+	}
+	r.span.AddEvent("send", trace.WithAttributes(attrs...))
+}
+
+// firstByte adds the event of the first byte of an answer to the span, with the attempt that it
+// answers.
+func (r *request) firstByte() {
+	r.span.AddEvent("first_byte", trace.WithAttributes(attribute.Int("attempt", int(r.attempts.Load()))))
 }
 
 // failed records what the error of the SDK says about the answer. An error that wraps the cause of

@@ -2,6 +2,7 @@ package s4ql_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"database/sql/driver"
 	"errors"
@@ -756,6 +757,91 @@ func TestOptions_Logger(t *testing.T) {
 	})
 }
 
+func TestOptions_TracerProvider(t *testing.T) {
+	t.Run("should put the requests to the object store of a write in the trace of the span that the caller's context carries", func(t *testing.T) {
+		s3test.Isolate(t)
+		srv := newObjectStore(t)
+		spans := s3test.Trace(t)
+		db, err := s4ql.Open(t.Context(), s4ql.Options{
+			Bucket: "bucket", Prefix: "db", Endpoint: srv.URL, Region: "eu-north-1", AccessKeyID: "id", SecretAccessKey: "secret",
+			PathStyle: true, CacheDir: t.TempDir(), TracerProvider: spans.Provider,
+		})
+		is.NotError(t, err)
+		defer func() { is.NotError(t, db.Close()) }()
+		is.NotError(t, db.PingContext(t.Context()))
+
+		ctx, span := spans.Provider.Tracer("test").Start(t.Context(), "write")
+		exec := func(query string) {
+			t.Helper()
+			_, err := db.ExecContext(ctx, query)
+			is.NotError(t, err, query)
+		}
+		exec(t1)
+		exec(insert1)
+		span.End()
+
+		requests := map[string]int{}
+		for _, s := range spans.Ended() {
+			if s.SpanContext().TraceID() != span.SpanContext().TraceID() || s.Name() == "write" {
+				continue
+			}
+			is.Equal(t, "maragu.dev/s4ql", s.InstrumentationScope().Name)
+			requests[s.Name()]++
+		}
+		// Each commit uploads its commit object and swaps the manifest. A renewal of the lease that
+		// came between can make a commit swap again, so these are the fewest.
+		is.True(t, requests["s3.create"] >= 2, fmt.Sprint(requests))
+		is.True(t, requests["s3.swap"] >= 2, fmt.Sprint(requests))
+	})
+}
+
+// newObjectStore is a server of objects in memory that [s4ql.Open] can work on, with the bucket
+// "bucket" in the path of each request: it reads an object, creates one with If-None-Match: *, and
+// swaps one with If-Match, as S3 does, and checks nothing else, such as the signature. It is closed
+// when the test ends.
+func newObjectStore(t *testing.T) *httptest.Server {
+	t.Helper()
+	var mu sync.Mutex
+	objects := map[string][]byte{}
+	etag := func(data []byte) string { return fmt.Sprintf(`"%x"`, sha256.Sum256(data)) }
+	fail := func(w http.ResponseWriter, status int, code string) {
+		w.Header().Set("Content-Type", "application/xml")
+		w.WriteHeader(status)
+		_, _ = fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><Error><Code>%v</Code><Message>%v</Message></Error>`, code, code)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := strings.TrimPrefix(r.URL.Path, "/bucket/")
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		current, exists := objects[key]
+		switch {
+		case r.Method == http.MethodGet && !exists:
+			fail(w, http.StatusNotFound, "NoSuchKey")
+		case r.Method == http.MethodGet:
+			w.Header().Set("ETag", etag(current))
+			w.Header().Set("Content-Length", fmt.Sprint(len(current)))
+			_, _ = w.Write(current)
+		case r.Method != http.MethodPut:
+			fail(w, http.StatusMethodNotAllowed, "MethodNotAllowed")
+		case r.Header.Get("If-None-Match") == "*" && exists:
+			fail(w, http.StatusPreconditionFailed, "PreconditionFailed")
+		case r.Header.Get("If-Match") != "" && !exists:
+			fail(w, http.StatusNotFound, "NoSuchKey")
+		case r.Header.Get("If-Match") != "" && r.Header.Get("If-Match") != etag(current):
+			fail(w, http.StatusPreconditionFailed, "PreconditionFailed")
+		default:
+			objects[key] = body
+			w.Header().Set("ETag", etag(body))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
 // lines of a log in the text format of log/slog.
 type lines struct {
 	mu sync.Mutex
@@ -1000,18 +1086,20 @@ func TestOpen_realBucket(t *testing.T) {
 	dir := t.TempDir()
 	// options of the database under the prefix, with the cache directory of the given name among
 	// those of the database, since a cache directory is for one database. The close timeout is long,
-	// so that a slow network does not make the release of the lease fail.
-	options := func(prefix, cache string) s4ql.Options {
+	// so that a slow network does not make the release of the lease fail. The spans of the instance
+	// are written to the log of the test t if it fails, as [s3test.Trace] does, so that a failure
+	// shows what went over the wire.
+	options := func(t *testing.T, prefix, cache string) s4ql.Options {
 		return s4ql.Options{
 			Bucket: c.Bucket, Prefix: prefix, Endpoint: c.Endpoint, Region: c.Region, AccessKeyID: c.AccessKeyID,
 			SecretAccessKey: c.SecretAccessKey, PathStyle: c.PathStyle, CacheDir: filepath.Join(dir, filepath.FromSlash(prefix), cache),
-			CloseTimeout: time.Minute,
+			CloseTimeout: time.Minute, TracerProvider: s3test.Trace(t).Provider,
 		}
 	}
 	// open an instance, which is closed when the test ends.
 	open := func(t *testing.T, prefix, cache string) *sql.DB {
 		t.Helper()
-		db, err := s4ql.Open(t.Context(), options(prefix, cache))
+		db, err := s4ql.Open(t.Context(), options(t, prefix, cache))
 		is.NotError(t, err)
 		t.Cleanup(func() { _ = db.Close() })
 		return db
@@ -1106,7 +1194,7 @@ func TestOpen_realBucket(t *testing.T) {
 	t.Run("should open an instance through Register and sql.Open by name, which serves after a ping", func(t *testing.T) {
 		prefix := s3test.NewPrefix(t, client, c.Bucket, "s4ql") + "db"
 		name := driverName()
-		s4ql.Register(name, options(prefix, "a"))
+		s4ql.Register(name, options(t, prefix, "a"))
 		byName := func() *sql.DB {
 			t.Helper()
 			db, err := sql.Open(name, "")

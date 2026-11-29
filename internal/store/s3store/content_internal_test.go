@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"go.opentelemetry.io/otel/trace/noop"
 	"maragu.dev/is"
 )
 
@@ -58,24 +59,24 @@ func TestGuard(t *testing.T) {
 }
 
 func TestBody(t *testing.T) {
-	c := &Client{log: discard()}
+	c := &Client{log: discard(), tracer: noop.NewTracerProvider().Tracer("")}
 
 	t.Run("should fail content that ends before the length of the answer", func(t *testing.T) {
-		b := &body{r: &request{c: c, ctx: t.Context(), key: "k"}, body: io.NopCloser(strings.NewReader("short")), size: 10}
+		b := &body{r: c.start(t.Context(), opGet, "k"), body: io.NopCloser(strings.NewReader("short")), size: 10}
 		_, err := io.ReadAll(b)
 		is.True(t, errors.Is(err, io.ErrUnexpectedEOF), err.Error())
 		is.NotError(t, b.Close())
 	})
 
 	t.Run("should fail content that is longer than the length of the answer", func(t *testing.T) {
-		b := &body{r: &request{c: c, ctx: t.Context(), key: "k"}, body: io.NopCloser(strings.NewReader("longer than five")), size: 5}
+		b := &body{r: c.start(t.Context(), opGet, "k"), body: io.NopCloser(strings.NewReader("longer than five")), size: 5}
 		_, err := io.ReadAll(b)
 		is.True(t, err != nil)
 		is.NotError(t, b.Close())
 	})
 
 	t.Run("should end with io.EOF after content of the length of the answer", func(t *testing.T) {
-		b := &body{r: &request{c: c, ctx: t.Context(), key: "k"}, body: io.NopCloser(strings.NewReader("exact")), size: 5}
+		b := &body{r: c.start(t.Context(), opGet, "k"), body: io.NopCloser(strings.NewReader("exact")), size: 5}
 		data, err := io.ReadAll(b)
 		is.NotError(t, err)
 		is.Equal(t, "exact", string(data))

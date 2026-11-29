@@ -34,6 +34,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/smithy-go"
+	"go.opentelemetry.io/otel/trace/noop"
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/store"
@@ -685,7 +686,32 @@ func (d *canned) client() *Client {
 		}),
 		bucket: "bucket",
 		log:    discard(),
+		tracer: noop.NewTracerProvider().Tracer(""),
 	}
+}
+
+func TestClient_protocolVersion(t *testing.T) {
+	t.Run("should give a span the version of HTTP that the answer came with", func(t *testing.T) {
+		d := &canned{answer: func(r *http.Request) *http.Response {
+			res := answer(http.StatusOK, `"v"`, "")
+			res.Proto, res.ProtoMinor = "HTTP/1.0", 0
+			return res
+		}}
+		s := s3test.Trace(t)
+		c := d.client()
+		c.tracer = s.Tracer()
+		_, err := c.Create(t.Context(), "k", strings.NewReader("data"), nil)
+		is.NotError(t, err)
+		ended := s.Ended()
+		is.Equal(t, 1, len(ended))
+		var version string
+		for _, kv := range ended[0].Attributes() {
+			if kv.Key == "network.protocol.version" {
+				version = kv.Value.AsString()
+			}
+		}
+		is.Equal(t, "1.0", version)
+	})
 }
 
 // ctx of the next call, which the next request ends.

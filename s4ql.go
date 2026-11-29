@@ -239,6 +239,9 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
+
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/host"
 	"maragu.dev/s4ql/internal/store/s3store"
@@ -295,6 +298,13 @@ type Options struct {
 	// nothing above the level Debug while it serves, and its start and its close at Info. The SQL
 	// text of a statement is logged at Debug only.
 	Logger *slog.Logger
+
+	// TracerProvider of the spans of the instance, under the instrumentation scope maragu.dev/s4ql.
+	// Each request to the object store is a client span, a child of the span that the context of
+	// the call that sends it carries, if any. The events of Logger are logged with a context that
+	// carries the span of their unit of work, where it has one. No trace context goes to the object
+	// store. The default is no tracing; the global provider of OpenTelemetry is never used.
+	TracerProvider trace.TracerProvider
 }
 
 // Open the database of the options, and give a [database/sql.DB] for it, which is one instance of
@@ -380,11 +390,22 @@ func (o Options) connector(ctx context.Context, d driver.Driver, maxOpen int) (*
 		SecretAccessKey: o.SecretAccessKey,
 		PathStyle:       o.PathStyle,
 		Logger:          o.Logger,
+		Tracer:          o.tracer(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("s4ql: open: %w", err)
 	}
 	return ownedConnector(ctx, host.New(), s, o, core.Options{}, d, maxOpen)
+}
+
+// tracer of the instance of the options: that of the scope of s4ql on the tracer provider of the
+// options, or one that traces nothing without a provider.
+func (o Options) tracer() trace.Tracer {
+	provider := o.TracerProvider
+	if provider == nil {
+		provider = noop.NewTracerProvider()
+	}
+	return provider.Tracer("maragu.dev/s4ql")
 }
 
 // identity of the database of the options, which the cache records: an s3 URL of the bucket and the

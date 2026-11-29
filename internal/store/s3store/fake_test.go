@@ -42,7 +42,7 @@ type fakeObject struct {
 }
 
 // newFake S3, which is closed when the test ends.
-func newFake(t *testing.T) *fake {
+func newFake(t testing.TB) *fake {
 	t.Helper()
 	f := &fake{objects: map[string]fakeObject{}, requests: map[string]int{}}
 	f.srv = httptest.NewTLSServer(http.HandlerFunc(f.serve))
@@ -52,7 +52,7 @@ func newFake(t *testing.T) *fake {
 
 // isolate the test from the AWS configuration of the machine that runs it, with [s3test.Isolate],
 // and give it static credentials.
-func isolate(t *testing.T) {
+func isolate(t testing.TB) {
 	t.Helper()
 	s3test.Isolate(t)
 	t.Setenv("AWS_ACCESS_KEY_ID", "test")
@@ -61,7 +61,7 @@ func isolate(t *testing.T) {
 
 // client of the fake, in a test that is isolated from the machine's AWS configuration, unless the
 // test isolated itself before.
-func (f *fake) client(t *testing.T, opts ...func(*s3store.Options)) *s3store.Client {
+func (f *fake) client(t testing.TB, opts ...func(*s3store.Options)) *s3store.Client {
 	t.Helper()
 	if os.Getenv("AWS_ACCESS_KEY_ID") != "test" {
 		isolate(t)
