@@ -84,6 +84,8 @@ type scriptStore struct {
 	unchecked []string
 	// swaps are the contents of the swaps of the manifest, in the order in which they were sent.
 	swaps []string
+	// creates are the contents of the creates, in the order in which they were sent.
+	creates []string
 }
 
 func newScriptStore(s store.Store) *scriptStore {
@@ -214,6 +216,9 @@ func (s *scriptStore) Create(ctx context.Context, key string, content io.ReadSee
 		return "", err
 	}
 	s.check(key, data, checksum)
+	s.mu.Lock()
+	s.creates = append(s.creates, string(data))
+	s.mu.Unlock()
 	return s.write(ctx, s.match("create", key), func(ctx context.Context) (store.Version, error) {
 		return s.Store.Create(ctx, key, bytes.NewReader(data), checksum)
 	})

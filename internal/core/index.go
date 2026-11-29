@@ -317,7 +317,7 @@ func (c *conn) dropIndex(ix *index) error {
 // checkCreateIndex is one that a commit object can hold. Its error wraps [ErrInvalid].
 func checkCreateIndex(ci *s4qlpb.CreateIndex, commitTime time.Time) error {
 	// The writer of commit objects knows what a valid index is.
-	w, err := format.NewCommitWriter(io.Discard, format.EmptyLog, commitTime)
+	w, err := format.NewCommitWriter(io.Discard, format.EmptyLog, commitTime, format.Random{})
 	if err != nil {
 		return err
 	}

@@ -825,6 +825,209 @@ func TestTx_Commit_unknownOutcome(t *testing.T) {
 			is.Equal(t, "t1(k*0): \nt3(k*0): ", read(t, a))
 		})
 	})
+
+	// Two instances commit the same change on the same parent at the same reading of their wall
+	// clocks. a's commit object is uploaded and every swap of it is lost on its way; b takes the
+	// lease after a's has run out and commits. a then looks for its commit object in the log, which
+	// holds b's: without the random value in the header, the two would have the same bytes and the
+	// same name, and a would take b's commit for its own.
+	t.Run("should not take another instance's commit object of the same change, parent, and commit time for its own", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			s := sim.New(1, sim.Options{})
+			dir := cacheDir(t)
+			is.NotError(t, s.Run(func(ctx context.Context) {
+				st := simstore.New(s, simstore.Options{Latency: 10 * time.Millisecond})
+				ia, ib := s.NewInstance("a"), s.NewInstance("b")
+				sa := newScriptStore(st.Client("a", ia))
+
+				aDone := make(chan error, 1)
+				aTask := ia.Go(ctx, "a", func(ctx context.Context) {
+					a, err := core.Open(ctx, ia, sa, filepath.Join(dir, "a.db"), "db", options())
+					is.NotError(t, err)
+					is.NotError(t, a.Wait(ctx))
+					tx, err := a.Begin(ctx)
+					is.NotError(t, err)
+					is.NotError(t, tx.CreateTable(ctx, tableOf("t", 1, "k", "v")))
+					is.NotError(t, tx.Commit(ctx))
+
+					// The wall clocks of both instances stand at the same instant from here on.
+					ia.StopWall()
+					ib.StopWall()
+
+					tx, err = a.Begin(ctx)
+					is.NotError(t, err)
+					is.NotError(t, tx.Upsert(ctx, "t", row(1, 1)))
+					// The upload of the commit object goes through, and every swap of the manifest is
+					// lost on its way until the test clears the rule.
+					sa.on("swap", "manifest", drop, -1)
+					aDone <- tx.Commit(ctx)
+					cctx, cancel := ia.WithTimeout(ctx, 5*time.Minute)
+					defer cancel()
+					_ = a.Close(cctx)
+				})
+
+				// b takes the lease after a's has run out, begins at the same parent, and makes the
+				// same change.
+				bErr := make(chan error, 1)
+				bTask := ib.Go(ctx, "b", func(ctx context.Context) {
+					is.NotError(t, s.Sleep(ctx, time.Second))
+					b, err := core.Open(ctx, ib, st.Client("b", ib), filepath.Join(dir, "b.db"), "db", options())
+					is.NotError(t, err)
+					is.NotError(t, b.Wait(ctx))
+					tx, err := b.Begin(ctx)
+					is.NotError(t, err)
+					is.NotError(t, tx.Upsert(ctx, "t", row(1, 1)))
+					bErr <- tx.Commit(ctx)
+					cctx, cancel := ib.WithTimeout(ctx, 5*time.Minute)
+					defer cancel()
+					_ = b.Close(cctx)
+				})
+				is.NotError(t, bTask.Wait(ctx))
+				is.NotError(t, <-bErr)
+
+				// a reaches the store again.
+				sa.clear()
+				is.NotError(t, aTask.Wait(ctx))
+				aErr := <-aDone
+
+				// One swap was applied, b's, so a's commit is not acknowledged.
+				is.Error(t, core.ErrNoLease, aErr)
+				is.True(t, !errors.Is(aErr, core.ErrOutcomeUnknown), fmt.Sprint(aErr))
+
+				// The store holds three commit objects: the create of the table, a's, and b's, and the
+				// head of the log is one of them.
+				var commits []string
+				for _, key := range st.Keys() {
+					if strings.Contains(key, "/commits/") {
+						commits = append(commits, key)
+					}
+				}
+				is.Equal(t, 3, len(commits), fmt.Sprint(commits))
+				data, _, ok := st.Object("db/manifest.json")
+				is.True(t, ok, "the store has no manifest")
+				m, err := format.ParseManifest(data)
+				is.NotError(t, err)
+				is.True(t, slices.Contains(commits, commitKey("db", m.Head)), "the head is not among the commit objects")
+			}))
+		})
+	})
+}
+
+func TestTx_Commit_random(t *testing.T) {
+	t.Run("should write a random value of 16 bytes into each commit object, another into each", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			d := w.serve(t, "a", core.Options{})
+			transact(t, d, create("t1", 1, "k", "v"))
+			for range 5 {
+				transact(t, d, upsert("t1", 1, 1))
+				transact(t, d, remove("t1", true, 1))
+			}
+
+			seen := map[string]bool{}
+			for _, key := range w.store.Keys() {
+				if !strings.Contains(key, "/commits/") {
+					continue
+				}
+				data, _, _ := w.store.Object(key)
+				random := randomOf(t, data)
+				is.Equal(t, 16, len(random))
+				is.True(t, !seen[string(random)], "two commit objects have the same random value")
+				seen[string(random)] = true
+			}
+			is.Equal(t, 11, len(seen))
+		})
+	})
+
+	t.Run("should send the same commit object, with the same random value, in every attempt of its upload and of its swap", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			s, d, tx := committing(t, w, core.Options{ObjectTimeout: 10 * time.Second})
+			s.mu.Lock()
+			creates, swaps := len(s.creates), len(s.swaps)
+			s.mu.Unlock()
+			s.on("create", "commits/", drop, 2)
+			s.on("swap", "manifest", drop, 2)
+
+			is.NotError(t, tx.Commit(t.Context()))
+			is.Equal(t, "t1(k*0): \nt2(k*0): ", read(t, d))
+
+			s.mu.Lock()
+			uploads, sent := slices.Clone(s.creates[creates:]), slices.Clone(s.swaps[swaps:])
+			s.mu.Unlock()
+			is.Equal(t, 3, len(uploads))
+			for _, upload := range uploads {
+				is.True(t, upload == uploads[0], "an attempt of the upload sent other bytes")
+			}
+			is.Equal(t, 16, len(randomOf(t, []byte(uploads[0]))))
+			name := format.Name(sha256.Sum256([]byte(uploads[0])))
+			is.Equal(t, name, w.manifest(t).Head)
+			var commits int
+			for _, data := range sent {
+				m, err := format.ParseManifest([]byte(data))
+				is.NotError(t, err)
+				if m.Head == name {
+					commits++
+				}
+			}
+			is.Equal(t, 3, commits)
+		})
+	})
+
+	t.Run("should draw the same random values from the same seed, and others from another seed", func(t *testing.T) {
+		first, again, other := commitObjectsOf(t, 1), commitObjectsOf(t, 1), commitObjectsOf(t, 2)
+		is.Equal(t, 3, len(first))
+		is.EqualSlice(t, first, again)
+		drawn := map[string]bool{}
+		for _, data := range other {
+			drawn[string(randomOf(t, []byte(data)))] = true
+		}
+		for _, data := range first {
+			is.True(t, !drawn[string(randomOf(t, []byte(data)))], "another seed drew the same random value")
+		}
+	})
+}
+
+// commitObjectsOf a run of the simulation with the given seed, in which one instance commits three
+// transactions, sorted by their bytes.
+func commitObjectsOf(t *testing.T, seed uint64) []string {
+	t.Helper()
+	var objects []string
+	synctest.Test(t, func(t *testing.T) {
+		s := sim.New(seed, sim.Options{})
+		dir := cacheDir(t)
+		is.NotError(t, s.Run(func(ctx context.Context) {
+			st := simstore.New(s, simstore.Options{Latency: 10 * time.Millisecond})
+			inst := s.NewInstance("a")
+			task := inst.Go(ctx, "a", func(ctx context.Context) {
+				d, err := core.Open(ctx, inst, st.Client("a", inst), filepath.Join(dir, "a.db"), "db", options())
+				is.NotError(t, err)
+				is.NotError(t, d.Wait(ctx))
+				for i := range 3 {
+					tx, err := d.Begin(ctx)
+					is.NotError(t, err)
+					is.NotError(t, tx.CreateTable(ctx, tableOf(fmt.Sprint("t", i), 1, "k")))
+					is.NotError(t, tx.Commit(ctx))
+				}
+				is.NotError(t, d.Close(ctx))
+			})
+			is.NotError(t, task.Wait(ctx))
+			for _, key := range st.Keys() {
+				if strings.Contains(key, "/commits/") {
+					data, _, _ := st.Object(key)
+					objects = append(objects, string(data))
+				}
+			}
+		}))
+	})
+	slices.Sort(objects)
+	return objects
+}
+
+// randomOf the commit object with the given bytes: the random value in its header.
+func randomOf(t *testing.T, data []byte) []byte {
+	t.Helper()
+	h, err := format.NewCommitReader(bytes.NewReader(data), sha256.Sum256(data)).Header()
+	is.NotError(t, err)
+	return h.GetRandom()
 }
 
 // fileStore is a store that keeps its objects in files and never holds one in memory, so that the

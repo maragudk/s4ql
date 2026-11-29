@@ -13,7 +13,7 @@ import (
 
 func TestCommitReader_maxRecordSize(t *testing.T) {
 	var b bytes.Buffer
-	w, err := NewCommitWriter(&b, EmptyLog, time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC))
+	w, err := NewCommitWriter(&b, EmptyLog, time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC), Random{})
 	is.NotError(t, err)
 	headerSize := b.Len()
 	is.NotError(t, w.DropTable(strings.Repeat("x", 100)))

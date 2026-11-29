@@ -58,7 +58,8 @@ var unmarshalOptions = proto.UnmarshalOptions{RecursionLimit: 100, NoLazyDecodin
 // It refuses a commit object that this version cannot be sure of applying as the writer meant it:
 //
 //   - a header that is missing, not first, or given twice
-//   - a header with a version other than 0, a parent that is not 32 bytes, or no valid commit time
+//   - a header with a version other than 0, a parent that is not 32 bytes, no valid commit time, or
+//     a random value that is not 16 bytes
 //   - a field or an enum value it does not know, anywhere outside the annotations
 //   - a change or a value with no known kind, and a column with no type
 //   - a create table with no name, no columns, columns without names, two columns with the same

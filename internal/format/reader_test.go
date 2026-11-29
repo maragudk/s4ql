@@ -241,7 +241,7 @@ func TestCommitReader(t *testing.T) {
 		{name: "should refuse version 1 as newer", b: join(record(1, header(1, format.EmptyLog[:], time.Unix(0, 0))))},
 		{name: "should refuse a field it does not know in the commit object as newer", b: join(record(1, testHeader()), record(4, &s4qlpb.Null{}))},
 		{name: "should refuse a field it does not know in the commit object as newer, also before the header", b: join(protowire.AppendVarint(protowire.AppendTag(nil, 5, protowire.VarintType), 1), record(1, testHeader()))},
-		{name: "should refuse a field it does not know in the header as newer", b: join(record(1, withUnknown(testHeader(), 4, protowire.VarintType)))},
+		{name: "should refuse a field it does not know in the header as newer", b: join(record(1, withUnknown(testHeader(), 5, protowire.VarintType)))},
 		{name: "should refuse a field it does not know in the commit time as newer", b: join(record(1, func() *s4qlpb.Header {
 			h := testHeader()
 			withUnknown(h.GetCommitTime(), 3, protowire.VarintType)
@@ -348,6 +348,15 @@ func TestCommitReader(t *testing.T) {
 			h.ClearCommitTime()
 			return h
 		}()))},
+		{name: "should refuse a header without a random value", b: join(record(1, func() *s4qlpb.Header {
+			h := testHeader()
+			h.ClearRandom()
+			return h
+		}()))},
+		{name: "should refuse an empty random value", b: join(record(1, withRandom(testHeader(), nil)))},
+		{name: "should refuse a random value of 15 bytes", b: join(record(1, withRandom(testHeader(), make([]byte, 15))))},
+		{name: "should refuse a random value of 17 bytes", b: join(record(1, withRandom(testHeader(), make([]byte, 17))))},
+		{name: "should refuse a random value of 32 bytes", b: join(record(1, withRandom(testHeader(), make([]byte, 32))))},
 		{name: "should refuse a commit time that is not valid", b: join(record(1, func() *s4qlpb.Header {
 			h := testHeader()
 			h.SetCommitTime(&timestamppb.Timestamp{Seconds: 1, Nanos: 1_000_000_000})
@@ -621,12 +630,19 @@ func withUnknown[M proto.Message](m M, field protowire.Number, typ protowire.Typ
 	return m
 }
 
+// withRandom is h with the given random value, which is set also when it is empty.
+func withRandom(h *s4qlpb.Header, random []byte) *s4qlpb.Header {
+	h.SetRandom(random)
+	return h
+}
+
 func testHeader() *s4qlpb.Header {
 	return header(0, format.EmptyLog[:], time.Date(2026, 11, 12, 12, 0, 0, 123_456_789, time.UTC))
 }
 
+// header with the given version, parent, and commit time, and the random value [testRandom].
 func header(version uint32, parent []byte, commitTime time.Time) *s4qlpb.Header {
-	return s4qlpb.Header_builder{Version: &version, Parent: parent, CommitTime: timestamppb.New(commitTime)}.Build()
+	return s4qlpb.Header_builder{Version: &version, Parent: parent, CommitTime: timestamppb.New(commitTime), Random: testRandom[:]}.Build()
 }
 
 func createTable(table string, columns []string, primaryKey []uint32) *s4qlpb.Change {
@@ -765,6 +781,7 @@ type commitSample struct {
 	file       string
 	parent     format.Name
 	commitTime time.Time
+	random     format.Random
 	// write the changes and annotations of the sample.
 	write func(w *format.CommitWriter) error
 	// want is what the reader reads from the sample, after its header.
@@ -777,6 +794,7 @@ func commitSamples() []commitSample {
 			file:       "commit-v0-first.bin",
 			parent:     format.EmptyLog,
 			commitTime: time.Date(2026, 11, 12, 9, 30, 0, 0, time.UTC),
+			random:     format.Random{0x5f, 0x0e, 0x2c, 0x91, 0x73, 0xd8, 0x46, 0xab, 0x10, 0xc4, 0x9e, 0x37, 0x62, 0xf5, 0x08, 0xbd},
 			write: func(w *format.CommitWriter) error {
 				return errors.Join(
 					w.CreateTable(nullable(createTable("users", []string{"id", "age"}, []uint32{0}), 1).GetCreateTable()),
@@ -799,6 +817,7 @@ func commitSamples() []commitSample {
 			file:       "commit-v0-all.bin",
 			parent:     format.Name(sha256.Sum256([]byte("commit-v0-first.bin"))),
 			commitTime: time.Date(2026, 11, 12, 9, 31, 2, 123_456_789, time.UTC),
+			random:     format.Random{0xe1, 0x3a, 0x77, 0x04, 0xc9, 0x5b, 0x28, 0xf0, 0x96, 0x6d, 0x01, 0xb2, 0x4f, 0x8c, 0xd3, 0x1e},
 			write: func(w *format.CommitWriter) error {
 				return errors.Join(
 					w.DropIndex("users_age"),
@@ -862,7 +881,7 @@ func TestCommitSamples(t *testing.T) {
 	for _, sample := range commitSamples() {
 		t.Run("should read "+sample.file+" as written, and write it the same", func(t *testing.T) {
 			var b bytes.Buffer
-			w, err := format.NewCommitWriter(&b, sample.parent, sample.commitTime)
+			w, err := format.NewCommitWriter(&b, sample.parent, sample.commitTime, sample.random)
 			is.NotError(t, err)
 			is.NotError(t, sample.write(w))
 			_, err = w.Close()
@@ -878,7 +897,7 @@ func TestCommitSamples(t *testing.T) {
 
 			h, items, err := readAll(stored, nameOf(stored))
 			is.NotError(t, err)
-			is.True(t, proto.Equal(header(0, sample.parent[:], sample.commitTime), h), "header differs")
+			is.True(t, proto.Equal(withRandom(header(0, sample.parent[:], sample.commitTime), sample.random[:]), h), "header differs")
 			is.Equal(t, len(sample.want), len(items))
 			for i := range sample.want {
 				is.True(t, proto.Equal(sample.want[i].change, items[i].change), "change differs")

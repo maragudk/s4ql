@@ -13,13 +13,17 @@
 // An error from the underlying reader or writer is passed on and wraps none of the three.
 //
 // The package does no I/O of its own, reads no clock, and draws no random numbers: the caller
-// passes in the readers, the writers, the commit time, and the renewal time and the salt of the
-// lease.
+// passes in the readers, the writers, the commit time and the random value of a commit object, and
+// the renewal time and the salt of the lease.
 package format
 
 import (
 	"errors"
 )
+
+// Random value in the header of a commit object: 16 random bytes, drawn once for the commit object,
+// so that no other commit object has its bytes and so its name. They are plain bytes, not a UUID.
+type Random [16]byte
 
 var (
 	// ErrNewerVersion is wrapped by the error for something that a newer version of s4ql wrote: a

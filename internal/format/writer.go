@@ -101,14 +101,17 @@ func (b batch) changeSize(extra int) int {
 }
 
 // NewCommitWriter that writes a commit object to w, and writes its header first: version 0, the name
-// of the parent, and the commit time.
-func NewCommitWriter(w io.Writer, parent Name, commitTime time.Time) (*CommitWriter, error) {
+// of the parent, the commit time, and the random value. The caller draws the random value once for
+// the commit object, so that its name belongs to it alone, and writes the same one again only to
+// write the same commit object again.
+func NewCommitWriter(w io.Writer, parent Name, commitTime time.Time, random Random) (*CommitWriter, error) {
 	cw := &CommitWriter{w: w, hash: sha256.New(), maxRecordSize: MaxRecordSize}
 
 	h := s4qlpb.Header_builder{
 		Version:    new(uint32(commitVersion)),
 		Parent:     parent[:],
 		CommitTime: timestamppb.New(commitTime),
+		Random:     random[:],
 	}.Build()
 	if err := checkHeader(h); err != nil {
 		return nil, err

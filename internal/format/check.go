@@ -113,7 +113,7 @@ func checkKnownValue(fd protoreflect.FieldDescriptor, v protoreflect.Value) erro
 }
 
 // checkHeader of a commit object: its fields are known, its version is the one this package reads,
-// its parent is a name, and its commit time is set and valid.
+// its parent is a name, its commit time is set and valid, and its random value is [Random].
 func checkHeader(h *s4qlpb.Header) error {
 	if err := checkKnown(h.ProtoReflect()); err != nil {
 		return in(err, "header")
@@ -135,6 +135,12 @@ func checkHeader(h *s4qlpb.Header) error {
 	}
 	if err := h.GetCommitTime().CheckValid(); err != nil {
 		return in(refuse(ErrMalformed, "is not valid: %v", err), "header.commit_time")
+	}
+	if !h.HasRandom() {
+		return in(refuse(ErrMalformed, "has no random value"), "header")
+	}
+	if len(h.GetRandom()) != len(Random{}) {
+		return in(refuse(ErrMalformed, "is %v bytes, not %v", len(h.GetRandom()), len(Random{})), "header.random")
 	}
 	return nil
 }
