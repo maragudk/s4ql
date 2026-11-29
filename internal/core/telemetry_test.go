@@ -952,6 +952,8 @@ func TestSpans(t *testing.T) {
 			synctest.Wait()
 			is.NotError(t, d.Close(t.Context()))
 
+			// The catch-up tries again inside its unit until the close ends it, so it is the only one.
+			is.Equal(t, 1, len(spansNamed(spans, core.SpanCatchUp)))
 			caught := last(t, spansNamed(spans, core.SpanCatchUp, core.AttrOutcome, "failed"))
 			is.True(t, !caught.Parent().IsValid())
 			is.Equal(t, codes.Unset, caught.Status().Code)
@@ -1160,6 +1162,11 @@ func TestSpans(t *testing.T) {
 			go func() {
 				commitErr = tx.Commit(callerCtx)
 				close(committed)
+			}()
+			// If the test fails before it waits, the commit still ends inside the bubble.
+			defer func() {
+				s.clear()
+				<-committed
 			}()
 			b := w.serve(t, "b", core.Options{})
 			transact(t, b, create("t3", 1, "k"))

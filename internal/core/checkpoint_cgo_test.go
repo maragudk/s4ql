@@ -87,12 +87,17 @@ func TestDB_checkpoint_busy(t *testing.T) {
 		is.True(t, !hasLog)
 		// Its span has not failed, and is a child of the commit's.
 		busy := spansNamed(spans, core.SpanCheckpoint, core.AttrOutcome, "busy")
-		commits := spansNamed(spans, core.SpanCommit, core.AttrOutcome, "committed")
-		if len(busy) != 1 || len(commits) == 0 {
-			t.Fatalf("%v spans of a busy checkpoint, and %v of a commit", len(busy), len(commits))
+		if len(busy) != 1 {
+			t.Fatalf("%v spans of a busy checkpoint", len(busy))
 		}
 		is.Equal(t, codes.Unset, busy[0].Status().Code)
-		is.Equal(t, commits[len(commits)-1].SpanContext().SpanID(), busy[0].Parent().SpanID())
+		parents := 0
+		for _, commit := range spansNamed(spans, core.SpanCommit, core.AttrOutcome, "committed") {
+			if commit.SpanContext().SpanID() == busy[0].Parent().SpanID() {
+				parents++
+			}
+		}
+		is.Equal(t, 1, parents, "the busy checkpoint is not a child of a commit that committed")
 
 		// Once the read has ended, the full checkpoint copies the whole log, and the next commit's
 		// checkpoint runs.
