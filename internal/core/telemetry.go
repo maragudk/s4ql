@@ -264,9 +264,10 @@ func (d *DB) finish(ctx context.Context, s *stopwatch, level slog.Level, name st
 
 // failedLevel is the level at which a unit of the lease task that has no event, and whose request
 // failed, ends its span: Warn, for a failure, unless a close of the instance ended it, which is no
-// failure.
-func (d *DB) failedLevel() slog.Level {
-	if errors.Is(d.stoppedError(), ErrClosed) {
+// failure. A unit without a span that records needs no level, so it gets Warn without a look at the
+// stop of the instance.
+func (s *stopwatch) failedLevel() slog.Level {
+	if s.recording() && errors.Is(s.d.stoppedError(), ErrClosed) {
 		return slog.LevelInfo
 	}
 	return slog.LevelWarn
