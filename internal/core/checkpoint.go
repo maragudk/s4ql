@@ -54,6 +54,9 @@ func (d *DB) checkpoint(ctx context.Context) error {
 		return nil
 	}
 	clock := d.stopwatch()
+	// The stop after a failure is logged after the checkpoint's span has ended, so with the context
+	// of the unit that checkpoints.
+	unit := ctx
 	ctx = clock.trace(ctx, spanCheckpoint, false)
 	after := before
 	if err == nil {
@@ -87,7 +90,7 @@ func (d *DB) checkpoint(ctx context.Context) error {
 	}
 	d.finish(ctx, &clock, level, eventCheckpoint, err, attrs...)
 	if err != nil {
-		return d.stop(ctx, fmt.Errorf("%w: a checkpoint of the cache: %w", ErrLocal, err))
+		return d.stop(unit, fmt.Errorf("%w: a checkpoint of the cache: %w", ErrLocal, err))
 	}
 	return nil
 }
