@@ -37,6 +37,7 @@ As of 2026-11-26:
   - Transactions, also read-only ones.
   - Several statements in one `Exec`, run one after another. `Query` and `Prepare` take one.
   - Storage: a database is a log of commits in S3, with a local SQLite cache. One instance at a time holds a lease on it. Commits, recovery after a crash, and replay of the log work.
+  - Observability: structured log events through `log/slog`, and, if the caller passes a tracer provider in the options, OpenTelemetry spans for statements, transactions, commits, the lease, and each request to S3.
 - **How it is checked:** against SQLite with generated statements, in the engine and through `database/sql`, in a deterministic simulation with planted bugs, and with mutation testing and fuzzing. The storage is also tested against a real S3-compatible bucket in CI.
 - **Not built:** `or`, other functions and operators in a `where`, arithmetic and text outside `set` and `where`, `offset`, more than one row per `insert`, and a statement while rows of the same transaction are open.
 - **Next:** what is decided next is in the [roadmap](docs/roadmap.md#at-a-glance) by area: more operators and functions, and expressions in more places, grouping and joining, and a limit on the memory of an operator.
