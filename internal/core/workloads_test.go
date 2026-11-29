@@ -104,8 +104,12 @@ var hammerWorkload = workload{
 // bounds; the scans of a write transaction then took a part of its gets, which moved the draws
 // after them.
 var (
-	// singleReaches is what the 40 seeds of the default run of [singleWorkload] must reach. It also
-	// has one failed commit, of the two that they reached, which the rule leaves out.
+	// singleReaches is what the 40 seeds of the default run of [singleWorkload] must reach. On
+	// 2026-11-29 the random value in the header of each commit object, two draws for each commit,
+	// moved the draws after it, and the 40 seeds reached 3 renewals of unknown outcome and 2
+	// transactions refused at their start, which keep a minimum of 1, and no failed commit and no read
+	// refused by a clock, which left the workload. Over 200 seeds the workload reached 70, 76, 10, and
+	// 19 of them, where it reached 99, 108, 13, and 25 before the change.
 	singleReaches = map[string]int64{
 		"bounded scans backward":               1,
 		"bounded scans on a descending column": 1,
@@ -123,11 +127,10 @@ var (
 		"event commit/empty":                   25,
 		"event lease/released/released":        20,
 		"event lease/renewed/renewed":          8,
-		"event lease/renewed/unknown":          6,
+		"event lease/renewed/unknown":          1,
 		"event lease/taken/taken":              20,
 		"event refusal/refused":                6,
 		"event stop/closed":                    20,
-		"failed commits":                       1,
 		"indexes created":                      26,
 		"indexes dropped":                      4,
 		"indexes refused":                      13,
@@ -136,7 +139,6 @@ var (
 		"pinned scans":                         9,
 		"reads":                                286,
 		"reads overtaken by a commit":          5,
-		"reads refused by a clock":             1,
 		"refused reads":                        2,
 		"refused upserts of NULL":              5,
 		"rollbacks":                            20,
@@ -144,7 +146,7 @@ var (
 		"scans by the primary key":             39,
 		"slow ways":                            16,
 		"timeouts that expired":                27,
-		"transactions refused at start":        4,
+		"transactions refused at start":        1,
 		"upserts with NULL":                    52,
 		"upserts with a blob key":              35,
 		"upserts with a text key":              37,
@@ -153,7 +155,10 @@ var (
 		"writes stuck":                         21,
 	}
 
-	// fullReaches is what the 30 seeds of the default run of [fullWorkload] must reach.
+	// fullReaches is what the 30 seeds of the default run of [fullWorkload] must reach. On 2026-11-29
+	// the random value in the header of each commit object moved the draws, and the 30 seeds reached
+	// 19 upserts with a blob key, whose minimum is a quarter of that since. Over 200 seeds the
+	// workload reached 313 of them, where it reached 354 before the change.
 	fullReaches = map[string]int64{
 		"broken reads":                             21,
 		"buggify points that fired":                19,
@@ -207,7 +212,7 @@ var (
 		"transactions abandoned":                   1,
 		"transactions refused at start":            244,
 		"upserts with NULL":                        29,
-		"upserts with a blob key":                  22,
+		"upserts with a blob key":                  4,
 		"upserts with a text key":                  26,
 		"upserts with the key -0.0":                2,
 		"writes applied late":                      3,
@@ -282,7 +287,9 @@ var (
 
 	// idleReaches is what the 20 seeds of the default run of [idling] must reach: a quarter of what
 	// they reached on 2026-11-19, with the write transactions that an instance ended because it lost its
-	// lease, which only this workload reaches often.
+	// lease, which only this workload reaches often. On 2026-11-29 the random value in the header of
+	// each commit object moved the draws, and the 20 seeds reached no failed catch-up, which left the
+	// workload. Over 200 seeds the workload reached 16 of them, where it reached 20 before the change.
 	idleReaches = map[string]int64{
 		"bounded scans backward":                          1,
 		"bounded scans on a descending column":            1,
@@ -295,7 +302,6 @@ var (
 		"conflicts":                                       10,
 		"cut-offs":                                        47,
 		"event catch_up/caught_up":                        10,
-		"event catch_up/failed":                           1,
 		"event commit/committed":                          70,
 		"event commit/empty":                              11,
 		"event commit/not_committed":                      2,
