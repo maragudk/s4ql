@@ -3,22 +3,32 @@ package core_test
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/trace"
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/store"
+	"maragu.dev/s4ql/internal/store/s3test"
 )
 
 // recorder is a handler that keeps the events of an instance, each as its attributes by name, with
-// its name under "event", its level under "level", and the value of [callerKey] in its context, if
-// there is one, under "caller".
+// its name under "event", its level under "level", the value of [callerKey] in its context, if
+// there is one, under "caller", and the ID of the span of its context, if there is one, under
+// "span".
 type recorder struct {
 	// minimum level of the events that it takes, or nil for every level.
 	minimum slog.Leveler
@@ -58,6 +68,9 @@ func (r *recorder) Handle(ctx context.Context, record slog.Record) error {
 	event := map[string]any{"event": record.Message, "level": record.Level}
 	if caller := ctx.Value(callerKey{}); caller != nil {
 		event["caller"] = caller
+	}
+	if sc := trace.SpanContextFromContext(ctx); sc.IsValid() {
+		event["span"] = sc.SpanID()
 	}
 	for _, a := range r.attrs {
 		event[a.Key] = a.Value.Any()
@@ -325,5 +338,418 @@ func TestEvents(t *testing.T) {
 		d := w.serve(t, "a", core.Options{})
 		transact(t, d, create("t1", 1, "k"))
 		is.Equal(t, "t1(k*0): ", read(t, d))
+	})
+}
+
+// tracedStore starts a span for each request to the store behind it, as a child of the span of the
+// request's context, as the S3 client does, and ends it when the call returns.
+type tracedStore struct {
+	store.Store
+	tracer trace.Tracer
+}
+
+func (s *tracedStore) Get(ctx context.Context, key string) (io.ReadCloser, store.Version, error) {
+	ctx, span := s.tracer.Start(ctx, "store.get", trace.WithAttributes(attribute.String("key", key)))
+	defer span.End()
+	return s.Store.Get(ctx, key)
+}
+
+func (s *tracedStore) Create(ctx context.Context, key string, content io.ReadSeeker, checksum *store.Checksum) (store.Version, error) {
+	ctx, span := s.tracer.Start(ctx, "store.create", trace.WithAttributes(attribute.String("key", key)))
+	defer span.End()
+	return s.Store.Create(ctx, key, content, checksum)
+}
+
+func (s *tracedStore) Swap(ctx context.Context, key string, from store.Version, content io.ReadSeeker, checksum *store.Checksum) (store.Version, error) {
+	ctx, span := s.tracer.Start(ctx, "store.swap", trace.WithAttributes(attribute.String("key", key)))
+	defer span.End()
+	return s.Store.Swap(ctx, key, from, content, checksum)
+}
+
+// openIn opens an instance as [world.openWith] does, with the context ctx.
+func (w *world) openIn(t *testing.T, ctx context.Context, cache string, s store.Store, options core.Options) *core.DB {
+	t.Helper()
+	options.SyncOffByDefault()
+	d, err := core.Open(ctx, w.host, s, filepath.Join(w.dir, cache+".db"), "db", options)
+	is.NotError(t, err)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), time.Minute)
+		defer cancel()
+		_ = d.Close(ctx)
+	})
+	return d
+}
+
+// attrsOf the span, by key.
+func attrsOf(span sdktrace.ReadOnlySpan) map[string]any {
+	attrs := map[string]any{}
+	for _, kv := range span.Attributes() {
+		attrs[string(kv.Key)] = kv.Value.AsInterface()
+	}
+	return attrs
+}
+
+// spansNamed are the ended spans with the name, and with the given values of attributes, as pairs
+// of a key and a value.
+func spansNamed(spans *s3test.Spans, name string, pairs ...string) []sdktrace.ReadOnlySpan {
+	var found []sdktrace.ReadOnlySpan
+	for _, span := range spans.Ended() {
+		if span.Name() != name {
+			continue
+		}
+		attrs, ok := attrsOf(span), true
+		for i := 0; i+1 < len(pairs); i += 2 {
+			ok = ok && fmt.Sprint(attrs[pairs[i]]) == pairs[i+1]
+		}
+		if ok {
+			found = append(found, span)
+		}
+	}
+	return found
+}
+
+// last of the spans, which the test has found to be there.
+func last(t *testing.T, spans []sdktrace.ReadOnlySpan) sdktrace.ReadOnlySpan {
+	t.Helper()
+	if len(spans) == 0 {
+		t.Fatal("no such span")
+	}
+	return spans[len(spans)-1]
+}
+
+// children of the span: the names of the ended spans whose parent it is, in the order in which they
+// ended, joined by spaces.
+func children(spans *s3test.Spans, parent sdktrace.ReadOnlySpan) string {
+	var names []string
+	for _, span := range spans.Ended() {
+		if span.Parent().SpanID() == parent.SpanContext().SpanID() {
+			names = append(names, span.Name())
+		}
+	}
+	return strings.Join(names, " ")
+}
+
+// failedWith reports whether the span has the status Error with the text, and has recorded an error.
+func failedWith(span sdktrace.ReadOnlySpan, text string) bool {
+	recorded := false
+	for _, e := range span.Events() {
+		recorded = recorded || e.Name == "exception"
+	}
+	return span.Status().Code == codes.Error && span.Status().Description == text && recorded
+}
+
+// elapse lets the time d pass in the bubble, and then waits until every goroutine of the bubble is
+// blocked, so that a unit of work that starts at the moment that d ends has ended.
+func elapse(d time.Duration) {
+	time.Sleep(d)
+	synctest.Wait()
+}
+
+// agree checks that the span of the core agrees with its event: it has the attributes of the
+// event, under the same keys, with each duration but the total as milliseconds under the key with
+// the suffix _ms, it lasts as long as the event's total, and it has failed if the event is at Warn
+// or above.
+func agree(t *testing.T, event map[string]any, span sdktrace.ReadOnlySpan) {
+	t.Helper()
+	attrs := attrsOf(span)
+	for key, value := range event {
+		switch key {
+		case "event", "level", "span", "caller", "error", "duration.total":
+			continue
+		}
+		if d, ok := value.(time.Duration); ok {
+			is.Equal[any](t, float64(d)/float64(time.Millisecond), attrs[key+"_ms"], key)
+			continue
+		}
+		is.Equal(t, fmt.Sprint(value), fmt.Sprint(attrs[key]), key)
+	}
+	_, total := attrs["duration.total"]
+	_, totalMS := attrs["duration.total_ms"]
+	is.True(t, !total && !totalMS, "the span has the total duration as an attribute")
+	if d, ok := event["duration.total"].(time.Duration); ok {
+		is.Equal(t, d, span.EndTime().Sub(span.StartTime()), "the duration of the span")
+	}
+	if levelOf(event) >= slog.LevelWarn {
+		is.Equal(t, codes.Error, span.Status().Code, fmt.Sprint(event))
+		is.Equal(t, strings.TrimPrefix(span.Name(), "s4ql.")+" failed", span.Status().Description)
+	} else {
+		is.Equal(t, codes.Unset, span.Status().Code, fmt.Sprint(event))
+	}
+}
+
+// unitEvents are the events of the units of work that have a span.
+var unitEvents = []string{core.EventCommit, core.EventLease, core.EventCatchUp, core.EventCheckpoint}
+
+// checkTrace checks what holds for every span and event of a test: each span of the core is of the
+// kind internal, names the database and one of the instances, and is not in the trace of the span
+// opened; it is a root only if it is a unit of the lease task or a commit whose caller has no span,
+// and is otherwise a child of a span that is recorded; each request to the store is a child of a
+// span of the core; and each event of a unit of work carries the span of the unit, which agrees
+// with it.
+func checkTrace(t *testing.T, spans *s3test.Spans, opened trace.SpanContext, instances []string, events []map[string]any) {
+	t.Helper()
+	byID := map[trace.SpanID]sdktrace.ReadOnlySpan{}
+	for _, span := range spans.Ended() {
+		byID[span.SpanContext().SpanID()] = span
+	}
+	roots := []string{core.SpanLease, core.SpanWatch, core.SpanSettle, core.SpanCatchUp, core.SpanCommit}
+	for _, span := range spans.Ended() {
+		parent, hasParent := byID[span.Parent().SpanID()]
+		switch {
+		case strings.HasPrefix(span.Name(), "s4ql."):
+			is.Equal(t, trace.SpanKindInternal, span.SpanKind(), span.Name())
+			is.True(t, span.SpanContext().TraceID() != opened.TraceID(), span.Name()+" is in the trace of the span of Open")
+			attrs := attrsOf(span)
+			is.Equal(t, "db", attrs[core.AttrPrefix])
+			is.True(t, slices.Contains(instances, fmt.Sprint(attrs[core.AttrInstance])), span.Name())
+			if !span.Parent().IsValid() {
+				is.True(t, slices.Contains(roots, span.Name()), span.Name()+" is a root")
+			} else {
+				is.True(t, hasParent, span.Name()+" is a child of a span that is not recorded")
+			}
+		case strings.HasPrefix(span.Name(), "store."):
+			is.True(t, hasParent && strings.HasPrefix(parent.Name(), "s4ql."), span.Name()+" is not a child of a span of the core")
+		}
+	}
+	for _, event := range events {
+		name := at(event, "event")
+		id, ok := event["span"].(trace.SpanID)
+		if slices.Contains(unitEvents, name) {
+			is.True(t, ok, "the event has no span: "+fmt.Sprint(event))
+		}
+		if !ok {
+			continue
+		}
+		span, found := byID[id]
+		is.True(t, found, "the span of the event is not recorded: "+fmt.Sprint(event))
+		// The loss of the lease has no span of its own.
+		if !found || event[core.AttrTransition] == "lost" || !slices.Contains(unitEvents, name) {
+			continue
+		}
+		is.Equal(t, "s4ql."+name, span.Name())
+		agree(t, event, span)
+	}
+}
+
+func TestSpans(t *testing.T) {
+	t.Run("should trace each unit of work with a span that agrees with its event, in the trace of its caller or in one of its own", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			spans := s3test.Trace(t)
+			tracer := spans.Tracer()
+			events := &recorder{}
+			s := newScriptStore(w.client())
+			o := core.Options{Logger: events.logger(), Tracer: tracer}
+			o.CheckpointAfter(1)
+			opened, open := tracer.Start(t.Context(), "open")
+			d := w.openIn(t, opened, "a", &tracedStore{Store: s, tracer: tracer}, o)
+			open.End()
+			is.NotError(t, d.Wait(t.Context()))
+
+			// The lease is taken, in a trace of its own.
+			taken := last(t, spansNamed(spans, core.SpanLease, core.AttrTransition, "taken"))
+			is.True(t, !taken.Parent().IsValid())
+			is.Equal(t, 30000.0, attrsOf(taken)["lease.duration_ms"])
+			is.Equal(t, "store.get store.create", children(spans, taken))
+
+			// A commit is a child of its caller's span, and its checkpoint a child of it.
+			callerCtx, caller := tracer.Start(t.Context(), "caller")
+			tx, err := d.Begin(t.Context())
+			is.NotError(t, err)
+			create("t1", 1, "k")(t, tx)
+			upsert("t1", 1)(t, tx)
+			note("insert")(t, tx)
+			is.NotError(t, tx.Commit(callerCtx))
+			caller.End()
+			commit := last(t, spansNamed(spans, core.SpanCommit, core.AttrOutcome, "committed"))
+			is.Equal(t, caller.SpanContext().SpanID(), commit.Parent().SpanID())
+			is.Equal(t, caller.SpanContext().TraceID(), commit.SpanContext().TraceID())
+			for _, phase := range []string{"duration.spool_ms", "duration.upload_ms", "duration.swap_ms", "duration.cache_ms"} {
+				_, ok := attrsOf(commit)[phase].(float64)
+				is.True(t, ok, phase)
+			}
+			is.Equal(t, "store.create store.swap s4ql.checkpoint", children(spans, commit))
+			is.Equal(t, "checkpointed", attrsOf(last(t, spansNamed(spans, core.SpanCheckpoint)))[core.AttrOutcome])
+
+			// A commit of nothing has not failed, and one that is refused has.
+			transact(t, d)
+			is.Equal(t, codes.Unset, last(t, spansNamed(spans, core.SpanCommit, core.AttrOutcome, "empty")).Status().Code)
+			tx, err = d.Begin(t.Context())
+			is.NotError(t, err)
+			is.NotError(t, tx.Savepoint(t.Context()))
+			is.True(t, tx.Commit(t.Context()) != nil)
+			is.True(t, failedWith(last(t, spansNamed(spans, core.SpanCommit, core.AttrOutcome, "not_committed")), "commit failed"))
+
+			// A renewal is a root, with its swap as a child.
+			elapse(21 * time.Second)
+			renewed := last(t, spansNamed(spans, core.SpanLease, core.AttrTransition, "renewed"))
+			is.True(t, !renewed.Parent().IsValid())
+			is.Equal(t, "store.swap", children(spans, renewed))
+			is.Equal(t, codes.Unset, renewed.Status().Code)
+
+			// A renewal whose outcome is unknown has failed, and the one that settles it carries how.
+			s.on("swap", "manifest", lose, 1)
+			elapse(22 * time.Second)
+			is.True(t, failedWith(last(t, spansNamed(spans, core.SpanLease, core.AttrOutcome, "unknown")), "lease failed"))
+			settledRenewal := attrsOf(last(t, spansNamed(spans, core.SpanLease, "unknown.kind", "renewal")))
+			is.Equal(t, "renewed", settledRenewal["unknown.outcome"])
+			is.Equal(t, "renewed", settledRenewal[core.AttrOutcome])
+			is.Equal[any](t, int64(2), settledRenewal["unknown.attempts"])
+			_, ok := settledRenewal["unknown.duration_ms"].(float64)
+			is.True(t, ok)
+
+			// A commit whose outcome is unknown has failed, and the lease task settles it in a trace
+			// of its own, with a renewal as a child.
+			tx, err = d.Begin(t.Context())
+			is.NotError(t, err)
+			upsert("t1", 3)(t, tx)
+			s.on("swap", "manifest", stick, 1)
+			s.on("swap", "", drop, -1)
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			is.Error(t, core.ErrOutcomeUnknown, tx.Commit(ctx))
+			cancel()
+			is.True(t, failedWith(last(t, spansNamed(spans, core.SpanCommit, core.AttrOutcome, "unknown")), "commit failed"))
+			s.clear()
+			is.NotError(t, d.Wait(t.Context()))
+			settledCommit := last(t, spansNamed(spans, core.SpanLease, "unknown.kind", "commit"))
+			is.Equal(t, "not_committed", attrsOf(settledCommit)["unknown.outcome"])
+			is.True(t, attrsOf(settledCommit)[core.AttrCommit] != nil)
+			var settle sdktrace.ReadOnlySpan
+			for _, span := range spansNamed(spans, core.SpanSettle) {
+				if span.SpanContext().SpanID() == settledCommit.Parent().SpanID() {
+					settle = span
+				}
+			}
+			if settle == nil {
+				t.Fatal("the renewal that settles the commit is not a child of a settling")
+			}
+			is.True(t, !settle.Parent().IsValid())
+			is.Equal(t, "unchanged", attrsOf(settle)[core.AttrOutcome])
+			is.Equal(t, "store.get s4ql.lease", children(spans, settle))
+
+			// Another instance watches the manifest, takes the lease, and catches up, each in a trace
+			// of its own, with a checkpoint as a child of the catch-up.
+			s.on("swap", "", drop, -1)
+			s.on("get", "", drop, -1)
+			other := &recorder{}
+			ob := core.Options{Logger: other.logger(), Tracer: tracer}
+			ob.CheckpointAfter(1)
+			b := w.openIn(t, t.Context(), "b", &tracedStore{Store: w.client(), tracer: tracer}, ob)
+			is.NotError(t, b.Wait(t.Context()))
+			watched := last(t, spansNamed(spans, core.SpanWatch, core.AttrInstance, b.ID()))
+			is.True(t, !watched.Parent().IsValid())
+			is.Equal(t, "waiting", attrsOf(watched)[core.AttrOutcome])
+			is.Equal[any](t, d.ID(), attrsOf(watched)["lease.holder"])
+			is.Equal(t, "store.get", children(spans, watched))
+			is.Equal(t, codes.Unset, watched.Status().Code)
+			takenB := last(t, spansNamed(spans, core.SpanLease, core.AttrInstance, b.ID(), core.AttrTransition, "taken"))
+			is.Equal[any](t, d.ID(), attrsOf(takenB)["lease.previous_holder"])
+			caught := last(t, spansNamed(spans, core.SpanCatchUp))
+			is.True(t, !caught.Parent().IsValid())
+			is.Equal[any](t, int64(1), attrsOf(caught)["catch_up.commits"])
+			is.Equal(t, "store.get store.get s4ql.checkpoint", children(spans, caught))
+
+			// The first instance finds that it has lost the lease when it renews.
+			s.clear()
+			elapse(6 * time.Second)
+			lost := last(t, spansNamed(spans, core.SpanLease, core.AttrInstance, d.ID(), core.AttrTransition, "lost"))
+			is.Equal(t, "lost", attrsOf(lost)[core.AttrOutcome])
+			is.Equal[any](t, b.ID(), attrsOf(lost)["lease.holder"])
+			is.Equal(t, codes.Unset, lost.Status().Code)
+
+			// The release of a close is a child of the span of the close.
+			closeCtx, closing := tracer.Start(t.Context(), "close")
+			is.NotError(t, b.Close(closeCtx))
+			closing.End()
+			released := last(t, spansNamed(spans, core.SpanLease, core.AttrTransition, "released"))
+			is.Equal(t, closing.SpanContext().SpanID(), released.Parent().SpanID())
+			is.Equal(t, "released", attrsOf(released)[core.AttrOutcome])
+			is.Equal(t, "store.get store.swap", children(spans, released))
+
+			checkTrace(t, spans, open.SpanContext(), []string{d.ID(), b.ID()}, slices.Concat(events.all(), other.all()))
+		})
+	})
+
+	t.Run("should run the lease task in traces of its own, none of them in the trace of the span in the context of Open", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			spans := s3test.Trace(t)
+			tracer := spans.Tracer()
+			events := &recorder{}
+			opened, open := tracer.Start(t.Context(), "open")
+			d := w.openIn(t, opened, "a", &tracedStore{Store: w.client(), tracer: tracer}, core.Options{Logger: events.logger(), Tracer: tracer})
+			is.NotError(t, d.Wait(t.Context()))
+			elapse(50 * time.Second)
+			open.End()
+
+			is.True(t, len(spansNamed(spans, core.SpanLease, core.AttrTransition, "renewed")) >= 2, "the lease was not renewed")
+			for _, span := range spans.Ended() {
+				if span.Name() != "open" {
+					is.True(t, span.SpanContext().TraceID() != open.SpanContext().TraceID(), span.Name()+" is in the trace of the span of Open")
+				}
+			}
+			checkTrace(t, spans, open.SpanContext(), []string{d.ID()}, events.all())
+		})
+	})
+
+	t.Run("should trace the release of the lease task after a stop for a local failure in a trace of its own", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			spans := s3test.Trace(t)
+			tracer := spans.Tracer()
+			events := &recorder{}
+			o := core.Options{Logger: events.logger(), Tracer: tracer}
+			faults := failSpools(&o)
+			d := w.openIn(t, t.Context(), "a", &tracedStore{Store: w.client(), tracer: tracer}, o)
+			is.NotError(t, d.Wait(t.Context()))
+			faults.failReads("commit", 1)
+			tx, err := d.Begin(t.Context())
+			is.NotError(t, err)
+			create("t1", 1, "k")(t, tx)
+			is.Error(t, core.ErrStopped, tx.Commit(t.Context()))
+			<-d.Done()
+			elapse(time.Second)
+
+			is.True(t, failedWith(last(t, spansNamed(spans, core.SpanCommit)), "commit failed"))
+			released := last(t, spansNamed(spans, core.SpanLease, core.AttrTransition, "released"))
+			is.True(t, !released.Parent().IsValid())
+			is.Equal(t, "released", attrsOf(released)[core.AttrOutcome])
+			is.Equal(t, "store.swap", children(spans, released))
+			checkTrace(t, spans, trace.SpanContext{}, []string{d.ID()}, events.all())
+		})
+	})
+
+	t.Run("should make no span, and leave the context of each event as it is but for the span of Open, without a tracer", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			spans := s3test.Trace(t)
+			tracer := spans.Tracer()
+			events := &recorder{}
+			opened, open := tracer.Start(t.Context(), "open")
+			d := w.openIn(t, opened, "a", &tracedStore{Store: w.client(), tracer: tracer}, core.Options{Logger: events.logger()})
+			open.End()
+			is.NotError(t, d.Wait(t.Context()))
+			callerCtx, caller := tracer.Start(t.Context(), "caller")
+			tx, err := d.Begin(t.Context())
+			is.NotError(t, err)
+			create("t1", 1, "k")(t, tx)
+			is.NotError(t, tx.Commit(callerCtx))
+			caller.End()
+			elapse(21 * time.Second)
+
+			for _, span := range spans.Ended() {
+				is.True(t, !strings.HasPrefix(span.Name(), "s4ql."), span.Name())
+				if span.Parent().IsValid() {
+					// Only the requests of the commit are in a trace with a parent: the caller's.
+					is.Equal(t, caller.SpanContext().SpanID(), span.Parent().SpanID(), span.Name())
+				} else if span.Name() != "open" {
+					is.True(t, span.SpanContext().TraceID() != open.SpanContext().TraceID(), span.Name())
+				}
+			}
+			commits := events.named(core.EventCommit)
+			is.Equal(t, 1, len(commits))
+			is.Equal[any](t, caller.SpanContext().SpanID(), commits[0]["span"])
+			for _, event := range events.all() {
+				if event["event"] != core.EventCommit {
+					is.True(t, event["span"] == nil, fmt.Sprint(event))
+				}
+			}
+		})
 	})
 }
