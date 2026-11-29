@@ -458,7 +458,7 @@ internal/engine/telemetry.go outcomeOf remove statement: return "core_error", sl
 	The case without its return ends the switch, whose last return gives the same.
 internal/engine/trace.go Engine.emit condition: !e.log.Enabled(ctx, level) => false
 	It saves the building of the attributes only: slog.Logger.LogAttrs asks the handler whether it takes the level again.
-internal/engine/trace.go Engine.emit remove statement: return =>
+internal/engine/trace.go Engine.emit remove statement: return => #2
 	It saves the building of the attributes only: slog.Logger.LogAttrs asks the handler whether it takes the level again.
 internal/engine/telemetry.go report.attrs swap arguments: append(attrs, slog.String(attrKind, r.kind), slog.String(attrTable, r.table)) => append(attrs, slog.String(attrTable, r.table), slog.String(attrKind, r.kind))
 	The attributes of an event are named, and their order means nothing.
