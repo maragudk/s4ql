@@ -74,3 +74,114 @@ Nothing yet.
 ### Future work
 
 None yet.
+
+## Step 2: the spans, the text without literals, and their tests
+
+**Author:** builder (otel-engine)
+
+### Prompt Context
+
+**Verbatim prompt:** (the requirements of step 1)
+**Interpretation:** build items 1 to 8 of the brief in `internal/engine`, with a test through `s4ql.Open`, and the notes.
+**Inferred intent:** a span for each event of the engine that agrees with the event, at no cost without a tracer.
+
+### What I did
+
+- `/internal/engine/trace.go`: `Engine.startSpan`, which anchors a span's start on the host's wall clock at the event's start on the monotonic clock (`Wall() + (start - Monotonic())`), and the text without literals, first `queryText`, later `spanQueryText`, made with `token.Next` token by token.
+- `report.trace` starts the span of a statement in `Conn.Exec`, `Conn.Query`, and `Conn.execPart`, and returns the context that carries it, which every call below gets. `report.end` starts a span late for a statement that has none, such as one that `Conn.refuse` logs before it ran, or the panic of `Conn.split`. `transaction.trace` starts the span of a transaction once `Begin` or `BeginReadOnly` has succeeded, and `transaction.within` puts it in the context of `Commit`, `Rollback`, and `ending.end`.
+- The engine had been given the no-op tracer of the root package; `newEngine` treats it as none.
+- The attributes of the event were split out of `report.end` into `report.attrs`, and those of a transaction into `transaction.attrs`, so that the event and the span share one list; `keyValue` converts a `slog.Attr` into an `attribute.KeyValue` of the same type.
+- Tests in `/internal/engine/trace_internal_test.go`: `TestQueryText` (cases), `TestHegel_queryText` (1000 cases of a generator of tokens of every kind, and now and then any text), `FuzzQueryText`, `TestReport_span`, and `TestTransaction_span`, on the fake of the operator tests with a spy (`spied`) that records the span of the context of each begin, read, end, commit, and roll back. Two subtests of `TestOptions_TracerProvider` in `/s4ql_test.go` show the tree of a write in autocommit and of a transaction through `s4ql.Open`. `BenchmarkConn_trace` in `/internal/engine/trace_test.go`.
+
+### Why
+
+Starting the span where the report is made, and handing the context down from there, gives the core's calls the span without changing any signature below `Exec` and `Query`.
+
+### What worked
+
+- The property test caught a planted fault at once: with the space for a dropped comment removed (`gap = false` in place of `gap = true`), Hegel shrank to a two-token text and failed.
+- Removing `ctx = r.trace(ctx)` from `Conn.Exec`, `Conn.Query`, or `Conn.execPart` by hand fails 12, 4, and 2 subtests, once the spy recorded the contexts of the calls of the database; before it did, the first of these survived (see below).
+- `go test -count=50`, also under `-race`, of the new tests passes.
+
+### What didn't work
+
+- `TestQueryText` first expected `-5` to become `- ?`; it becomes `-?`, since the sign and the number touch. The case was wrong, not the code.
+- `is.Equal` on `trace.SpanContext`: `"go.opentelemetry.io/otel/trace".SpanContext does not satisfy comparable`. The tests use `SpanContext.Equal`.
+- The first loop over the rows in a test of a transaction rolled back twice: `Expected nil error, but got "s4ql: no transaction is open on the connection"`, because the loop gives `ErrTxDone` once more after the roll back.
+- `make lint`: `Error return value of rows.All is not checked (errcheck)` for `for range rows.All()`.
+- The first version of the tests did not see whether the core's calls got the span: removing `ctx = r.trace(ctx)` from `Conn.Exec` passed every test, since `report.end` then starts the span late with the same parent, and the driver runs `ExecContext` through `ExecAll`, not `Exec`. The spy fixed that.
+- `go test ./internal/sql/...` failed in `internal/sql/mutation`: `FuzzQueryText in trace_internal_test.go` (a fuzz test of the engine must be named in `engineLayers` in `/internal/sql/mutation/run.go`), and `no such mutant: internal/engine/telemetry.go report.end condition: r.access != "" => true #5`, because `equivalent.txt` names mutants by their function, and the code had moved to `report.attrs`.
+- The harness refused shell commands that joined a here-document with other commands ("too complex to verify that it stays inside the worktree"); edits of test files went through the editor.
+
+### What I learned
+
+- The no-op tracer's `Start` returns the caller's span when the context has one, so an engine that wrongly starts spans on the no-op tracer looks the same from the caller's recorder; only the engine's own state, or a host that refuses the wall clock, shows it.
+- A span that a sampler drops still has a valid span context, so the event of such a span is logged with a context that carries an unsampled span.
+
+### What was tricky
+
+- The driver's tests make the handler of the log panic at the event of a statement. `report.end` sets `ended` before it logs, so the span must end in a deferred function that knows whether the log returned.
+
+### What warrants review
+
+- See step 3, which changed most of this after the review.
+
+### Future work
+
+None beyond step 3.
+
+## Step 3: the review, and what it changed
+
+**Author:** builder (otel-engine)
+
+### Prompt Context
+
+**Verbatim prompt:** (the requirements of step 1: "Review your own diff as your definition says")
+**Interpretation:** have two reviewers go through the diff, fix what they agree on and what is serious, and run the checks and the long runs of the brief.
+**Inferred intent:** land nothing that a later reader would have to fix.
+
+### What I did
+
+Two reviewers read `git diff main...HEAD` independently. Both found, and I fixed:
+
+- **Literals reached the span through `error`.** SQLite's syntax errors quote a token: `select * from t where k = 'secret' 'tail'` gave the span `error` = `near "'tail'": syntax error`, and `select 'unterminated secret` gave `unrecognized token: "'unterminated secret"`, although `db.query.text` was absent there. The event has these only at Debug, beside the text. The span now leaves out `error`; a failure records it as the exception, as the spans of S3 do. A new subtest runs six texts with an argument and literals and searches every attribute, event, and status of the span for them.
+- **The span of a transaction never ended when its commit or roll back panicked,** since `c.tx` is nil by then. `Conn.Commit`, `Conn.Rollback`, and `ending.end` now call `transaction.panicked` on a panic, which ends the span with `errTxPanicked` and the status Error, and logs no event, as before. A transaction whose log panicked had said "the statement panicked"; it says "the transaction panicked".
+- **Weak tests:** the no-op tracer was treated as a real one without a test failing (now `e.tracer == nil` is checked, on a host whose `Wall` fails the test); the start of a span was untested (now a host whose monotonic clock ticks by a second at each reading and whose wall clock stands still pins it); the types of the attributes, the time and message of the exception, and a span that does not record (`sdktrace.NeverSample`) were untested; the laws of the text used `isLiteral` of the code under test (now a list of the test's own); no input crossed the cut of 1000 bytes (now the generator and the seeds do, and a case has an unreadable token after the cut).
+- **Duplication and names:** `report.end` and `transaction.log` held the same two paths; one `Engine.emit` with a `unit` does it now, and a nil tracer is the engine without one, in place of a flag beside a no-op tracer. `queryText` beside the method `Conn.queryText` is `spanQueryText`; it gives nothing for a text without a token, which had given an empty attribute.
+- **Comments:** the package comment said the context "hands to the storage core ... so that its commit is below it", which describes what is behind the `database` interface; it says the database now. Doc links for `token.Next` and `token.Illegal`; `Options.Tracer` says that the no-op tracer counts as none.
+
+Kept, and why: the constants `spanStatement`, `spanTransaction`, and `maxQueryText` have one use each outside the tests, but the tests use each of them, as `eventStatement` is used. The span tests stay in `/internal/engine/trace_internal_test.go`, since the code that they test is in `trace.go` after the change. `TRUE` and `FALSE` stay in the text, which the semantic conventions would replace: the lexer reads them as names. A name in double quotes such as `"bob"` stays, as a name. The attributes of the semantic conventions are set at the end, so a sampler that decides at the start does not see them; the kind and the table are known only after the check of the text. A panic in the body of a loop over `Rows.All`, the caller's code, ends the query's span as a break does, by the rule that was there for its event.
+
+The refactor added 2 allocations to each statement without a tracer (126 where there had been 124), the method values in the `unit`. `report.end` and `transaction.log` now log the event directly when there is no span, as before the spans, and the count is 124 again.
+
+### Why
+
+A span must never carry what the event keeps behind Debug, and a span that never ends is lost from the trace.
+
+### What worked
+
+- The reviewers ran their mutants through `go test -overlay`, without touching the worktree, and reported which survived; each survivor is now killed: dropping the anchor of the start (`wall := e.host.Wall()`) fails 2 subtests, and treating the no-op tracer as real fails 2.
+- A baseline of the engine before the spans, by putting the files of `main` in place for one run of `BenchmarkConn_trace` and restoring them: the same 124 allocations for a read and 390 for a write, and 48 bytes less for a read.
+
+### What didn't work
+
+- The first version of the new subtest put a bare word, `hunter2`, after a number and expected it to be gone from the span: it is a name to the lexer, and stays. The case was wrong.
+- `go test ./internal/sql/mutation/` failed twice more on the renames: `FuzzSpanQueryText in trace_internal_test.go`, and `no such mutant: internal/engine/tx.go Conn.Rollback condition: t.writes == 1 => true`, since the body of `Conn.Rollback` moved to `Conn.rollback`. Both lists follow the code now, and the two equivalent mutants of the check of the level, once in `report.log` and in `transaction.log`, are one pair in `Engine.emit`.
+
+### What I learned
+
+- `equivalent.txt` keys mutants by function and by the order of equal mutants in it, so moving code between functions breaks the list, and `TestEquivalent` says which entry.
+
+### What was tricky
+
+- A deferred end of the span that runs on a panic of the attributes or the log must not build the attributes again if they were what panicked; `emit` builds them again only if they had been built.
+
+### What warrants review
+
+- The rule that the span leaves out `error` at every level, also for a failure's attribute, where the exception holds it: `/internal/engine/trace.go`, `unit.endSpan`.
+- `transaction.panicked` and the `returned` guards in `/internal/engine/tx.go`.
+- `/docs/todo/tracing.md` still says that the engine's tracer is unused and its spans not built; the other builder of tracing works on that file, so it is left to the merge.
+
+### Future work
+
+- The attributes `error.type` and `db.response.status_code` of the semantic conventions, if wanted.
