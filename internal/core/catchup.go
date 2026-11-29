@@ -43,6 +43,8 @@ func (d *DB) catchUp(ctx context.Context) (err error) {
 		d.caughtUp(from)
 		return nil
 	}
+	// The lease task is the only one that catches up, so a catch-up is a root.
+	ctx = clock.trace(ctx, spanCatchUp, true)
 
 	var missing []format.Name
 	var applied int
@@ -57,7 +59,7 @@ func (d *DB) catchUp(ctx context.Context) (err error) {
 				level = slog.LevelInfo
 			}
 		}
-		d.event(ctx, level, eventCatchUp, slog.String(attrOutcome, outcome), slog.String(attrCatchUpFrom, from.String()),
+		d.finish(ctx, &clock, level, eventCatchUp, err, slog.String(attrOutcome, outcome), slog.String(attrCatchUpFrom, from.String()),
 			slog.String(attrCatchUpTo, head.String()), slog.Int(attrCatchUpCommits, applied), slog.Int64(attrBytes, bytes), clock.total(), errAttr(err))
 	}()
 

@@ -3,7 +3,12 @@ package core
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"time"
+
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // The events that an instance logs: one for each unit of work, when the unit ends, with everything
@@ -25,8 +30,9 @@ import (
 //   - Error: a stop for good for any cause but a close, with the cause.
 //
 // An event of the call of a caller carries the caller's context. An event of the lease task
-// carries the context that [Open] was given, without its cancellation, and an event of [DB.Close]
-// the context of Close. The event of a write transaction that the instance ended for its lease
+// carries the context that [Open] was given, without its cancellation and without its span, and an
+// event of [DB.Close] the context of Close. An event of a unit of work that has a span carries the
+// context with that span: see [spanCommit]. The event of a write transaction that the instance ended for its lease
 // carries the context of the one that ended it: the lease task, or the call of the transaction that
 // ran at that moment and ended it when it left.
 const (
@@ -96,6 +102,12 @@ const (
 
 	// attrUnknownKind is what the swap with the unknown outcome was for: commit or renewal.
 	attrUnknownKind = "unknown.kind"
+	// attrUnknownOutcome, attrUnknownAttempts, and attrUnknownDuration are the outcome, the attempts,
+	// and the duration of an event unknown_outcome on the span of the unit that settled it, whose own
+	// keys for them have the values of that unit.
+	attrUnknownOutcome  = "unknown.outcome"
+	attrUnknownAttempts = "unknown.attempts"
+	attrUnknownDuration = "unknown.duration_ms"
 
 	// attrCheckpointLog is the number of frames in the write-ahead log after a checkpoint, and
 	// attrCheckpointMoved the number of them that the checkpoint copied into the file of the cache.
@@ -133,16 +145,32 @@ func errAttr(err error) slog.Attr {
 	return slog.String(attrError, err.Error())
 }
 
-// stopwatch measures the phases of a unit of work on the monotonic clock of the host.
+// stopwatch measures the phases of a unit of work on the monotonic clock of the host, and holds
+// the span of the unit, if it has one.
 type stopwatch struct {
 	d     *DB
 	start time.Duration
 	lap   time.Duration
+	// end is the reading of the monotonic clock at which the unit ended, if ended is true: the
+	// end of the duration that [stopwatch.total] gave.
+	end   time.Duration
+	ended bool
+
+	// wall is the wall clock of the host at the start, which is read only while the instance traces.
+	// span is the span of the unit from [stopwatch.trace] on, until [stopwatch.endSpan], and name
+	// its name.
+	wall time.Time
+	span trace.Span
+	name string
 }
 
 func (d *DB) stopwatch() stopwatch {
 	now := d.host.Monotonic()
-	return stopwatch{d: d, start: now, lap: now}
+	s := stopwatch{d: d, start: now, lap: now}
+	if d.tracing {
+		s.wall = d.host.Wall()
+	}
+	return s
 }
 
 // phase that ends now, as an attribute with the given name.
@@ -153,7 +181,160 @@ func (s *stopwatch) phase(name string) slog.Attr {
 	return a
 }
 
-// total time since the start.
+// total time since the start, which is also the moment at which the span of the unit ends.
 func (s *stopwatch) total() slog.Attr {
-	return slog.Duration(attrDurationTotal, s.d.host.Monotonic()-s.start)
+	s.end, s.ended = s.d.host.Monotonic(), true
+	return slog.Duration(attrDurationTotal, s.end-s.start)
+}
+
+// The names of the spans of an instance, all of the kind internal.
+//
+// A unit of work whose event has a duration has a span: a commit, a change of the lease that sends
+// a request (a take, a renewal, a release), a catch-up, and a checkpoint. Two units of the lease
+// task that have no event have a span all the same, so that each request to the store that the
+// lease task sends is in one: a watch of the manifest by an instance that does not hold the lease
+// and does not take it, and a read of the manifest that settles the swaps whose outcome is unknown.
+// The events without a duration have no span: a refusal, "busy", a stop, the end of a write
+// transaction for the lease, the loss of the lease, and the settling of a swap whose outcome was
+// unknown. The last two add their facts to the span of the unit that they happen in: see
+// [DB.lose] and [DB.settledEvent].
+//
+// A span starts with the stopwatch of its unit, ends at the moment that the duration of the event
+// ends, by the clocks of the host, and is a child of the span of the context of the unit. A unit of
+// a caller, such as a commit, is a child of the caller's span. The lease task runs on a context
+// without a span, so that its units are never in the trace of whoever opened the instance, and the
+// unit at the top of each of its steps is the root of a trace of its own: a take or a watch, a
+// renewal, the settling of swaps, a catch-up, and the release when the instance has stopped. What
+// a unit of the lease task does inside another, such as a renewal or a checkpoint during a
+// catch-up, is a child of it.
+const (
+	spanCommit     = "s4ql.commit"
+	spanLease      = "s4ql.lease"
+	spanCatchUp    = "s4ql.catch_up"
+	spanCheckpoint = "s4ql.checkpoint"
+	spanWatch      = "s4ql.watch"
+	spanSettle     = "s4ql.settle"
+)
+
+// trace the unit of work with a span of the given name, from the start of the stopwatch on, and
+// return ctx with the span. The span is a child of the span of ctx, or the root of a trace of its
+// own with root. It returns ctx as it is if the instance does not trace, or if the span has
+// started already.
+func (s *stopwatch) trace(ctx context.Context, name string, root bool) context.Context {
+	if !s.d.tracing || s.span != nil {
+		return ctx
+	}
+	options := []trace.SpanStartOption{
+		trace.WithSpanKind(trace.SpanKindInternal),
+		trace.WithTimestamp(s.wall),
+		trace.WithAttributes(attribute.String(attrPrefix, s.d.prefix), attribute.String(attrInstance, s.d.id)),
+	}
+	if root {
+		options = append(options, trace.WithNewRoot())
+	}
+	ctx, s.span = s.d.options.Tracer.Start(ctx, name, options...)
+	s.name = name
+	return ctx
+}
+
+// rename the span of the unit, for a unit that turns out to be another than the one it began as.
+func (s *stopwatch) rename(name string) {
+	if s.span != nil {
+		s.span.SetName(name)
+		s.name = name
+	}
+}
+
+// recording reports whether the unit has a span that records.
+func (s *stopwatch) recording() bool {
+	return s.span != nil && s.span.IsRecording()
+}
+
+// wanted reports whether the attributes of the unit's event at the level are needed: by the logger
+// or by the span.
+func (s *stopwatch) wanted(ctx context.Context, level slog.Level) bool {
+	return s.recording() || s.d.enabled(ctx, level)
+}
+
+// finish the unit of work: log its event with the context of its span, and end the span with the
+// same attributes, at the moment that the duration of the event ends.
+func (d *DB) finish(ctx context.Context, s *stopwatch, level slog.Level, name string, err error, attrs ...slog.Attr) {
+	d.event(ctx, level, name, attrs...)
+	s.endSpan(level, err, attrs...)
+}
+
+// endSpan ends the span of the unit, if it has one, with the attributes of its event, at the
+// moment that [stopwatch.total] read, or now if it has read none. A unit whose event is at Warn or
+// above has failed: its span records err, if there is one, and has the status Error with the text
+// "<unit> failed". Any other leaves the status unset, and carries err, if there is one, as the
+// attribute error.
+//
+// The attributes keep the keys of the event, with two exceptions: duration.total is left out,
+// since the span has the duration, and any other duration is a float64 of milliseconds under the
+// key of the event with the suffix _ms.
+func (s *stopwatch) endSpan(level slog.Level, err error, attrs ...slog.Attr) {
+	span := s.span
+	if span == nil {
+		return
+	}
+	s.span = nil
+	if !span.IsRecording() {
+		span.End()
+		return
+	}
+	end := s.end
+	if !s.ended {
+		end = s.d.host.Monotonic()
+	}
+	at := s.wall.Add(end - s.start)
+	span.SetAttributes(spanAttrs(attrs)...)
+	if level >= slog.LevelWarn {
+		if err != nil {
+			span.RecordError(err, trace.WithTimestamp(at))
+		}
+		span.SetStatus(codes.Error, strings.TrimPrefix(s.name, "s4ql.")+" failed")
+	} else if err != nil {
+		span.SetAttributes(attribute.String(attrError, err.Error()))
+	}
+	span.End(trace.WithTimestamp(at))
+}
+
+// spanAttrs are the attributes of a span for those of an event: see [stopwatch.endSpan]. The
+// error is left out, which the span records in its own way.
+func spanAttrs(attrs []slog.Attr) []attribute.KeyValue {
+	kvs := make([]attribute.KeyValue, 0, len(attrs))
+	for _, a := range attrs {
+		if a.Key == "" || a.Key == attrError || a.Key == attrDurationTotal {
+			continue
+		}
+		switch v := a.Value; v.Kind() {
+		case slog.KindString:
+			kvs = append(kvs, attribute.String(a.Key, v.String()))
+		case slog.KindInt64:
+			kvs = append(kvs, attribute.Int64(a.Key, v.Int64()))
+		case slog.KindBool:
+			kvs = append(kvs, attribute.Bool(a.Key, v.Bool()))
+		case slog.KindDuration:
+			kvs = append(kvs, attribute.Float64(a.Key+"_ms", milliseconds(v.Duration())))
+		default:
+			kvs = append(kvs, attribute.String(a.Key, v.String()))
+		}
+	}
+	return kvs
+}
+
+// milliseconds of the duration, with their fraction.
+func milliseconds(d time.Duration) float64 {
+	return float64(d) / float64(time.Millisecond)
+}
+
+// spanFacts adds attributes to the span of the unit of work that ctx carries, for an event without
+// a span of its own that happens in that unit, if the instance traces and the span records.
+func (d *DB) spanFacts(ctx context.Context, kvs ...attribute.KeyValue) {
+	if !d.tracing {
+		return
+	}
+	if span := trace.SpanFromContext(ctx); span.IsRecording() {
+		span.SetAttributes(kvs...)
+	}
 }
