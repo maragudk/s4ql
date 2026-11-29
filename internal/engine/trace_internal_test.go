@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -37,7 +38,11 @@ func TestSpanQueryText(t *testing.T) {
 		{"should replace a hexadecimal integer and a number with digit separators", "select 0x1F, 1_000, .5 from t", "select ?, ?, ? from t", true},
 		{"should keep the sign of a number in front of its ?", "update t set c = -5 where k = +7", "update t set c = -? where k = +?", true},
 		{"should keep NULL, TRUE, FALSE, and the keywords of the clock", "select null, true, false, current_timestamp from t where c is not null", "select null, true, false, current_timestamp from t where c is not null", true},
-		{"should keep the parameters of every form", "select ?, ?1, :a, @b, $c from t", "select ?, ?1, :a, @b, $c from t", true},
+		{"should keep the parameters of every plain form", "select ?, ?0, ?90, :azAZ09_, @_, $C3 from t", "select ?, ?0, ?90, :azAZ09_, @_, $C3 from t", true},
+		{"should replace a parameter in the form of Tcl, whose parentheses can hold any text, by ?", "select $a(hunter2), :b(x'00'), @c(--) from t", "select ?, ?, ? from t", true},
+		{"should replace a parameter with :: in its name by ?", "select $a::hunter2, :b::c from t", "select ?, ? from t", true},
+		{"should replace a parameter that starts with # by ?", "select #hunter2 from t", "select ? from t", true},
+		{"should replace a parameter with a $ or a character beyond ASCII in its name by ?", "select :a$hunter2, $é, @x_é from t", "select ?, ?, ? from t", true},
 		{"should keep names, also quoted ones that look like literals", `select "1", [x'00'], ` + "`'a'`" + ` from "t 1"`, `select "1", [x'00'], ` + "`'a'`" + ` from "t 1"`, true},
 		{"should collapse whitespace between tokens to one space, and drop it at the ends", "  select\n\tc1 ,c2\r\n  from   t1  ", "select c1 ,c2 from t1", true},
 		{"should keep tokens that touch without a space", "select f(c1)||'x' from t1", "select f(c1)||? from t1", true},
@@ -64,11 +69,11 @@ func TestSpanQueryText(t *testing.T) {
 	}
 }
 
-// TestHegel_spanQueryText checks the laws of [queryText] for the texts that [drawSQL] writes, which are
+// TestHegel_spanQueryText checks the laws of [spanQueryText] for the texts that [drawSQL] writes, which are
 // mostly tokens that the lexer reads, and now and then a text of any characters: for a text that the
-// lexer reads, the result lexes again, has no literal, and has the tokens of the text that are not
-// literals, spaces, or comments, in their order, with a ? in the place of each literal; for any other
-// text, there is no result.
+// lexer reads, the result lexes again, holds no token that can hold data, as [heldData] says, and has
+// the tokens of the text that are not spaces or comments, in their order, with a ? in the place of
+// each literal and of each parameter that is not plain; for any other text, there is no result.
 func TestHegel_spanQueryText(t *testing.T) {
 	hegel.Test(t, func(ht *hegel.T) {
 		src := drawSQL(ht)
@@ -94,10 +99,8 @@ func TestHegel_spanQueryText(t *testing.T) {
 		if !readable {
 			ht.Fatalf("the result %q of %q does not lex", got, src)
 		}
-		for _, k := range kinds(got) {
-			if literalKinds[k] {
-				ht.Fatalf("the result %q of %q holds a literal", got, src)
-			}
+		if tk, held := heldData(got); held {
+			ht.Fatalf("the result %q of %q holds the token %q, which can hold data", got, src, tk)
 		}
 		if strings.Join(again, "\x00") != strings.Join(want, "\x00") {
 			ht.Fatalf("the result %q of %q has the tokens %q, not %q", got, src, again, want)
@@ -107,7 +110,7 @@ func TestHegel_spanQueryText(t *testing.T) {
 
 // FuzzSpanQueryText checks the laws of [TestHegel_spanQueryText] for any text.
 func FuzzSpanQueryText(f *testing.F) {
-	for _, s := range []string{strings.Repeat("select c1, ", 100) + "'a", strings.Repeat("x'00', ", 200), "select 1", "insert into t values (1, 'a', x'00', 1.5, 1_0)", "select/**/c -- x\nfrom t", "select 'a", "\xff", "?'a'", ":a'b'", "x'00'x'00'"} {
+	for _, s := range []string{strings.Repeat("select c1, ", 100) + "'a", strings.Repeat("x'00', ", 200), "select 1", "insert into t values (1, 'a', x'00', 1.5, 1_0)", "select/**/c -- x\nfrom t", "select 'a", "\xff", "?'a'", ":a'b'", "x'00'x'00'", "select $a(hunter2) from t", "select :a::b, #c, @d$e"} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, src string) {
@@ -123,9 +126,8 @@ func FuzzSpanQueryText(f *testing.F) {
 		}
 		again, readable := placeheld(got)
 		is.True(t, readable, got)
-		for _, k := range kinds(got) {
-			is.True(t, !literalKinds[k], got)
-		}
+		tk, held := heldData(got)
+		is.True(t, !held, fmt.Sprintf("the result %q holds the token %q, which can hold data", got, tk))
 		is.Equal(t, strings.Join(want, "\x00"), strings.Join(again, "\x00"), got)
 	})
 }
@@ -137,8 +139,8 @@ func hegelOptions(cases int) []hegel.Option {
 }
 
 // placeheld gives the texts of the tokens of src, as the lexer reads them, without spaces and
-// comments, and with ? for each literal, and reports whether the lexer reads src: whether it is valid
-// UTF-8 and every token of it is legal.
+// comments, and with ? for each literal and for each parameter that [plainParameter] does not match,
+// and reports whether the lexer reads src: whether it is valid UTF-8 and every token of it is legal.
 func placeheld(src string) ([]string, bool) {
 	if !utf8.ValidString(src) {
 		return nil, false
@@ -151,7 +153,7 @@ func placeheld(src string) ([]string, bool) {
 		case tk.Kind == token.Illegal:
 			return nil, false
 		case tk.Kind == token.Space, tk.Kind == token.Comment:
-		case literalKinds[tk.Kind]:
+		case literalKinds[tk.Kind], tk.Kind == token.Variable && !plainParameter.MatchString(tk.Text(src)):
 			texts = append(texts, "?")
 		default:
 			texts = append(texts, tk.Text(src))
@@ -164,13 +166,26 @@ func placeheld(src string) ([]string, bool) {
 // replaces: numbers, strings, and blobs.
 var literalKinds = map[token.Kind]bool{token.Integer: true, token.Float: true, token.QNumber: true, token.String: true, token.Blob: true}
 
-// kinds of the tokens of src.
-func kinds(src string) []token.Kind {
-	var ks []token.Kind
+// plainParameter matches the text of a parameter that the text of a span keeps as it is written: ?,
+// ? and digits, or :, @, or $ and a name of ASCII letters, digits, and _.
+var plainParameter = regexp.MustCompile(`^(\?[0-9]*|[:@$][A-Za-z0-9_]+)$`)
+
+// heldData gives the first token of src that can hold data of the application's, and reports whether
+// there is one: a token that is not a keyword, a name, an operator, a punctuation mark, a space, a
+// comment, or a parameter that [plainParameter] matches. A literal is such a token, and so is a
+// parameter such as $a(hunter2), $a::b, or #a, and every kind that this list does not name.
+func heldData(src string) (string, bool) {
 	for _, tk := range token.Tokens(src) {
-		ks = append(ks, tk.Kind)
+		switch {
+		case tk.Kind.IsKeyword(), tk.Kind == token.ID, tk.Kind == token.Space, tk.Kind == token.Comment:
+		case token.Semi <= tk.Kind && tk.Kind <= token.GE:
+			// An operator or a punctuation mark.
+		case tk.Kind == token.Variable && plainParameter.MatchString(tk.Text(src)):
+		default:
+			return tk.Text(src), true
+		}
 	}
-	return ks
+	return "", false
 }
 
 // drawSQL draws a text: one time in ten, any characters, and otherwise a series of tokens of every
@@ -185,7 +200,8 @@ func drawSQL(tc hegel.TestCase) string {
 		hegel.SampledFrom([]string{"t1", "c1", "_x", "é", `"a b"`, `"x""y"`, "[q]", "`b`", `"1"`, "[x'00']"}),
 		hegel.SampledFrom([]string{"0", "7", "123", "0x1f", "0XAB", "1.5", ".5", "5.", "1e3", "1.5E-7", "1_000", "0x1_f", "9223372036854775808"}),
 		hegel.SampledFrom([]string{"''", "'a'", "'it''s'", "'é'", "' '", "'--'", "'/*'", "x''", "X'0aFF'", "x'00'"}),
-		hegel.SampledFrom([]string{"?", "?1", "?12", ":a", "@b", "$c", "$d::e", "$f(g)", "#h"}),
+		hegel.SampledFrom([]string{"?", "?1", "?12", ":a", "@b", "$c", ":_1", "@B9", "$d::e", "$f(g)", "#h", "$a(hunter2)", ":b(x'00')",
+			"@c(--)", "$x(/*)", "$é", ":a$b", "@a::b::c", "#1"}),
 		hegel.SampledFrom([]string{";", "(", ")", ",", ".", "+", "-", "*", "/", "%", "||", "->", "->>", "&", "|", "~", "<<", ">>",
 			"=", "==", "<>", "!=", "<", "<=", ">", ">="}),
 	)
@@ -444,6 +460,8 @@ func TestReport_span(t *testing.T) {
 			"select * from t where k = 12345 'hunter2'",
 			"select 'hunter2",
 			"insert into t values (1 x'68756e74657232')",
+			"select * from t where k = $a(hunter2)",
+			"select * from t where k = :a::hunter2",
 		} {
 			t.Run(src, func(t *testing.T) {
 				tr := newTraced(t, newTable())
