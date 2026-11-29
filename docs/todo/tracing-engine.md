@@ -1,0 +1,50 @@
+# Tracing of the engine
+
+The third piece of OpenTelemetry tracing: one span for each statement and one for each transaction that spans statements, in `internal/engine`. Built on 2026-11-29; the diary is `docs/diary/2026-11-29-tracing-engine.md`, and what holds for all of tracing is in [tracing.md](tracing.md).
+
+## What is decided
+
+Decided with Markus before the work started:
+
+- **One span for each statement, also inside a transaction, and one for each transaction that spans statements.** Nothing finer: no span for a row, an expression, a subquery, or a lookup of an index.
+- **The span of a statement carries its text with every literal replaced by `?`.** No argument and no value of a row is in any span.
+- **The events stay as they are,** and are logged with the context that carries their span.
+
+## Built
+
+- **The span of a statement,** `s4ql.statement`, of the kind client, for each event `statement`: for `Conn.Exec`, `Conn.Query`, each statement of `Conn.ExecAll`, and the event of a text that fails before any of its statements runs. It is a child of the span of the caller's context, and the context that the statement hands to the core carries it, so that a commit and its requests to S3 are below it. It starts where the event's duration starts and ends where the event is logged; a query's ends when its rows end. A statement in a transaction keeps the parent that its own context gives it.
+- **The span of a transaction,** `s4ql.transaction`, of the kind internal, for each event `transaction`: from `Conn.Begin` or `Conn.BeginReadOnly` to the end of `Conn.Commit` or `Conn.Rollback`, or to the end of the loop over the rows that the end waited for. It is a child of the span of the context of the begin, and starts only once the begin has succeeded, at the time the event's duration starts, so a begin that fails has no span, as it has no event. The engine runs the commit or the roll back with the span of the transaction in the context, whatever context it is given, so the driver's `Tx.Commit`, which has the context of the begin, commits under it too. A statement of its own runs in no transaction that spans statements, and its event says none, so it has no span of a transaction.
+- **Times.** The events' durations are on the host's monotonic clock. A span starts at the host's wall clock minus the time that has passed on the monotonic clock since the event's start, and ends that start plus the event's duration, so the span's duration is the event's `duration.total` to the nanosecond.
+- **Errors.** A span has the status Error, records the error, and has the text "statement failed" or "transaction failed" exactly when its event is at Warn or Error: the outcomes `core_error` (such as an unknown outcome of a commit, or a busy cache) and `internal_error` (a fault of s4ql, also a panic). Every other outcome leaves the status unset: `ok`, `sqlite_error` (such as a constraint or a syntax error), `not_supported`, `evaluation_error`, `tx_state`, `too_large`, `no_statement`, `wrong_arguments`, `lease_lost`, `refused`, and `canceled`, and a roll back that the caller asked for. If the handler of the log panics while it logs the event, the span still ends, with the outcome `internal_error`, the status Error, and the error of a statement that panicked, and the panic goes on.
+- **No tracer.** An engine whose tracer is nil or the no-op tracer of `go.opentelemetry.io/otel/trace/noop`, which the root package gives it without a provider, makes no span, reads no wall clock, and logs its events as before, with the caller's context. A tracer whose span does not record ends the span and does nothing else for it.
+- **The driver.** The events `open`, `close`, `stop_seen`, and `panic` have no spans. A panic in the engine while a statement's span is open ends the span with the event, as `report.panicked` and the end of the rows did before.
+- **Cost.** `BenchmarkConn_trace` in `internal/engine` measures a read of one row by its key and a write of one row, each a statement of its own on the core with a store in memory. On the Mac Mini on 2026-11-29, five runs of 3 seconds each: a read took 19.7 to 20.9 µs, 8.2 KB, and 124 allocations without a tracer, and 23.4 to 36.0 µs, 12.8 KB, and 150 allocations with an SDK provider that records every span and exports none; a write took 294 to 323 µs, 218.6 KB, and 390 allocations without, and 357 to 405 µs, 222.4 KB, and 417 allocations with. The machine was busy with other runs, so the times spread; the allocations do not.
+
+### The keys of the spans
+
+The span has each attribute of its event under the event's key, but for these:
+
+| Event | Span |
+| --- | --- |
+| `statement.sql` | none: `db.query.text` instead |
+| `duration.total` | the span's start and end |
+| `error` | `error`, and for a failure also the event `exception` of `span.RecordError` |
+
+The span of a statement adds, from `go.opentelemetry.io/otel/semconv/v1.43.0`: `db.system.name`, `s4ql`; `db.operation.name`, the value of `statement.kind`, for a statement whose kind is known; `db.collection.name`, the value of `statement.table`, where it is not empty; and `db.query.text`, as below. The span of a transaction adds `db.system.name`. The event's `error` stays an attribute also for an error at Debug, such as SQLite's, which is no failure and records no exception; it holds no value of the application's, since the event has it at every level.
+
+### The text of a statement
+
+`db.query.text` is made in `queryText` from the tokens that `token.Next` reads, never from the raw text:
+
+- A literal is a token of the kind `Integer`, `Float`, `QNumber`, `String`, or `Blob`, and becomes `?`. `NULL`, `TRUE`, `FALSE`, and `CURRENT_DATE`, `CURRENT_TIME`, and `CURRENT_TIMESTAMP` stay: they hold no value of the application's and say what the statement does, and the lexer reads `TRUE` and `FALSE` as names, which only the parser tells from a column. Parameters stay as they are written.
+- Spaces and comments are dropped, and one space stands between two tokens where either stood between them, so tokens that touch keep touching. The text is cut to 1000 bytes on the boundary of a character.
+- A text that is not valid UTF-8, or that holds a NUL byte or a token that the lexer reads as `Illegal`, such as a string without its end, has no `db.query.text`.
+- Each statement of `Conn.ExecAll` has the text of its own part. It is computed only when the span records.
+
+Examples: `insert into t values (1, 'a''b', 1.5e3, x'0aff')` becomes `insert into t values (?, ?, ?, ?)`; `update t set c = -5 where k = +7` becomes `update t set c = -? where k = +?`; `select/* a 'secret' */c1 -- 42` and a newline and `from t1;` become `select c1 from t1;`; `select 'abc` has none.
+
+`TestQueryText` holds the cases, `TestHegel_queryText` and `FuzzQueryText` the laws: for a text that the lexer reads, the result lexes again, holds no literal, and has the tokens of the text that are not literals, spaces, or comments, in order, with `?` for each literal; for any other text, there is none.
+
+## What remains
+
+- **Not built: the attributes `error.type` and `db.response.status_code` of the semantic conventions** for a statement that failed, which the brief did not ask for. `sqlite.code` and `sqlite.extended_code` carry SQLite's codes under the event's keys.
