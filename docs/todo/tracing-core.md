@@ -10,6 +10,10 @@ Decided with Markus before the step started:
 - **All background work is traced,** each renewal, watch, catch-up, take, and release in a trace of its own, with its requests to S3 as children.
 - **The events stay as they are,** and are logged with the context of their span. No metrics, no `otelslog`.
 
+Decided by Markus after the step was built, on 2026-11-29:
+
+- **Watches keep their spans, also those that find nothing new.** All background work is traced, watches included. A spare instance so makes one root span `s4ql.watch` each `Options.Watch`, 5 seconds by default, and one for its request; a sampler of the application can drop them by their name without losing a take.
+
 ## Built in this step
 
 ### The spans
@@ -73,5 +77,4 @@ A span has the status Error, with the text "<unit> failed" (`commit failed`, `le
 ## What remains
 
 - **Not built: the spans of the engine,** a statement and a transaction, by another builder; see [tracing.md](tracing.md).
-- **Open: the volume of watches.** A spare instance makes one root span `s4ql.watch` each `Options.Watch`, 5 seconds by default, and one for its request. That is what the agreement asks for, and a sampler of the application can drop them by their name without losing a take; whether the watches that find nothing new should go is Markus's to say.
 - **Known: a step of the wall clock during a unit.** A span of the core ends at its start by the host's wall clock plus what the monotonic clock measured, so that it agrees with its event; the spans of the requests to S3 end at `time.Now()`. A step of the wall clock during a unit can put a request's span outside its parent's.
