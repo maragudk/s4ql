@@ -28,7 +28,8 @@ import (
 // The span of a statement, [spanStatement], of the kind client, is a child of the span of the context
 // of the call that ran the statement, and the context that the statement hands to the database
 // carries it. Each statement of [Conn.ExecAll] has its own. It carries the text of its statement with
-// every literal replaced by ?, as [spanQueryText] gives it, and no argument and no value of a row.
+// every literal and every parameter that is not plain replaced by ?, as [spanQueryText] gives it, and
+// no argument and no value of a row.
 //
 // The span of a transaction that spans statements, [spanTransaction], of the kind internal, is a child
 // of the span of the context of its begin, and the commit or the roll back of the transaction runs
@@ -160,9 +161,10 @@ func keyValue(a slog.Attr) attribute.KeyValue {
 }
 
 // spanQueryText of the SQL text src, for the span of its statement: its tokens, as [token.Next] reads
-// them, with each literal replaced by ?, as [isLiteral] says, without its spaces and its comments,
-// and with one space between two tokens where either stood between them, cut to [maxQueryText] bytes
-// on the boundary of a character. It reports false for a text that has no text in the span: one
+// them, with each literal, as [isLiteral] says, and each parameter that is not plain, as
+// [isPlainParameter] says, replaced by ?, without its spaces and its comments, and with one space
+// between two tokens where either stood between them, cut to [maxQueryText] bytes on the boundary of
+// a character. It reports false for a text that has no text in the span: one
 // without a token, and one that the lexer cannot read, because it is not valid UTF-8, or holds a NUL
 // byte or a token that is [token.Illegal], such as a string without its end.
 func spanQueryText(src string) (string, bool) {
@@ -185,7 +187,7 @@ func spanQueryText(src string) (string, bool) {
 				b.WriteByte(' ')
 			}
 			gap = false
-			if isLiteral(kind) {
+			if isLiteral(kind) || kind == token.Variable && !isPlainParameter(src[i:i+n]) {
 				b.WriteByte('?')
 			} else {
 				b.WriteString(src[i : i+n])
@@ -213,4 +215,30 @@ func isLiteral(kind token.Kind) bool {
 		return true
 	}
 	return false
+}
+
+// isPlainParameter reports whether the text of a token of the kind [token.Variable] is a parameter
+// that the text of a span keeps as it is written: ?, ? and digits, or :, @, or $ and a name of ASCII
+// letters, digits, and _. The lexer also reads as one parameter a name with :: in it, a name with $
+// or a character beyond ASCII in it, a name after #, and a name followed by any text up to a ) in
+// the style of Tcl, such as $a(hunter2), whose text the application can choose freely, and the span
+// replaces each of them by ?.
+func isPlainParameter(text string) bool {
+	if text[0] == '?' {
+		for _, c := range []byte(text[1:]) {
+			if c < '0' || c > '9' {
+				return false
+			}
+		}
+		return true
+	}
+	if len(text) < 2 || !strings.ContainsRune(":@$", rune(text[0])) {
+		return false
+	}
+	for _, c := range []byte(text[1:]) {
+		if !('a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == '_') {
+			return false
+		}
+	}
+	return true
 }
