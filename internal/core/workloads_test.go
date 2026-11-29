@@ -1065,8 +1065,12 @@ var plantedBugs = []plantedBug{
 			w.damaged, w.crashes = 0, 1
 		}), "skipUnreadable")),
 		// A cache that lacks a commit object that the bug skipped also gives a write transaction
-		// other rows than the model, as in seed 177, which finds nothing without the bug.
-		symptoms: []string{"the cache of", "a read saw at commit", "the instance stopped", "began at the position", "the replay of the whole log", "a transaction scanned"},
+		// other rows than the model, as in seed 177, which finds nothing without the bug, and in seed
+		// 301 since the random value of 2026-11-29 moved the draws: a catch-up skips the commit object
+		// 2b00a386, whose download is damaged and which upserts r-1.5,"ÿ" into t0, and a transaction
+		// then gets the row as the commit before it left it, r-1.5,"é". Without the bug the seed
+		// finds nothing.
+		symptoms: []string{"the cache of", "a read saw at commit", "the instance stopped", "began at the position", "the replay of the whole log", "a transaction scanned", "a transaction read the row"},
 	},
 	{
 		// A take is sent from a manifest without a lease entry, whose version comes back whenever a
