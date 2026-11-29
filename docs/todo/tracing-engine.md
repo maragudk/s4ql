@@ -36,7 +36,7 @@ The span of a statement adds, from `go.opentelemetry.io/otel/semconv/v1.43.0`: `
 
 `db.query.text` is made in `spanQueryText` from the tokens that `token.Next` reads, never from the raw text:
 
-- A literal is a token of the kind `Integer`, `Float`, `QNumber`, `String`, or `Blob`, and becomes `?`. `NULL`, `TRUE`, `FALSE`, and `CURRENT_DATE`, `CURRENT_TIME`, and `CURRENT_TIMESTAMP` stay: they hold no value of the application's and say what the statement does, and the lexer reads `TRUE` and `FALSE` as names, which only the parser tells from a column. Parameters stay as they are written.
+- A literal is a token of the kind `Integer`, `Float`, `QNumber`, `String`, or `Blob`, and becomes `?`. `NULL`, `TRUE`, `FALSE`, and `CURRENT_DATE`, `CURRENT_TIME`, and `CURRENT_TIMESTAMP` stay: they hold no value of the application's and say what the statement does, and the lexer reads `TRUE` and `FALSE` as names, which only the parser tells from a column. A parameter stays as it is written only when it is plain, and becomes `?` otherwise: see the follow-ups below.
 - Spaces and comments are dropped, and one space stands between two tokens where either stood between them, so tokens that touch keep touching. The text is cut to 1000 bytes on the boundary of a character.
 - A text that is not valid UTF-8, or that holds a NUL byte or a token that the lexer reads as `Illegal`, such as a string without its end, has no `db.query.text`, and nor has one without a token, such as one of only a comment.
 - A name in double quotes stays, also one such as `"bob"` that the application meant as a string: the lexer reads it as a name, and s4ql refuses it as a column that does not exist.
@@ -44,7 +44,15 @@ The span of a statement adds, from `go.opentelemetry.io/otel/semconv/v1.43.0`: `
 
 Examples: `insert into t values (1, 'a''b', 1.5e3, x'0aff')` becomes `insert into t values (?, ?, ?, ?)`; `update t set c = -5 where k = +7` becomes `update t set c = -? where k = +?`; `select/* a 'secret' */c1 -- 42` and a newline and `from t1;` become `select c1 from t1;`; `select 'abc` has none.
 
-`TestSpanQueryText` holds the cases, `TestHegel_spanQueryText` and `FuzzSpanQueryText` the laws: for a text that the lexer reads and that has a token, the result lexes again, holds no literal, and has the tokens of the text that are not literals, spaces, or comments, in order, with `?` for each literal; for any other text, there is none.
+`TestSpanQueryText` holds the cases, `TestHegel_spanQueryText` and `FuzzSpanQueryText` the laws: for a text that the lexer reads and that has a token, the result lexes again, holds no token that can hold data (a literal, or a parameter that is not plain), and has the tokens of the text that are not spaces or comments, in order, with `?` for each literal and each parameter that is not plain; for any other text, there is none.
+
+## Follow-ups after the merge
+
+Two follow-ups of 2026-11-29; the diary is `docs/diary/2026-11-29-tracing-follow-ups.md`.
+
+- **A parameter that is not plain becomes `?`.** SQLite's lexer, which `token.Next` follows, reads as one token of the kind `Variable` a `$`, `@`, `:`, or `#` followed by characters of a name (ASCII letters and digits, `_`, `$`, and every byte from 0x80 up), with `::` allowed inside, and a name followed by `(` and any text without a space up to `)`, in the style of Tcl. So `select $a(hunter2) from t` kept `$a(hunter2)` in `db.query.text`, and so did `$a::hunter2`, `#hunter2`, and `:a$hunter2`. `isPlainParameter` keeps a parameter only when it is `?`, `?` and digits, or `:`, `@`, or `$` and a name of ASCII letters, digits, and `_`; every other becomes `?`. A `?` that takes the place of a parameter cannot join the next token: what follows a parameter is never a digit that the result keeps, since a number after it becomes `?` too.
+- **The whole tree of spans, through the driver.** `TestOptions_TracerProvider` in the root package asserts the exact tree of the caller's trace, name and kind of every span and `db.query.text` of a statement, for a read in autocommit, a write in autocommit, a write that checkpoints, an explicit transaction with two writes and a commit, and one with a write and a read that is rolled back, with each call of a transaction in a context of its own. It also asserts that every span of background work (`s4ql.lease`, `s4ql.watch`, `s4ql.catch_up`, `s4ql.settle`), also one that has not ended, is in a trace whose root is background work, that at least one has started, that the spans of the trace have no status, and that no attribute, event, or status of any span holds the marked value `hunter2`, which each statement has as a literal and as an argument. The trees are as the design says, with no difference.
+- **When a checkpoint runs.** After a commit, only when the log of the cache holds 1000 frames or more (`core.Options.checkpointAfter`, which the root package cannot set). A few small writes into a new cache never reach that, so the four cases have no `s4ql.checkpoint`, deterministically; the fifth writes a blob of 5 MiB, 1280 pages of SQLite's default size, and has one below its commit, after the swap.
 
 ## What remains
 
