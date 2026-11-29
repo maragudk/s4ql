@@ -161,6 +161,7 @@ A span must never carry what the event keeps behind Debug, and a span that never
 ### What worked
 
 - The reviewers ran their mutants through `go test -overlay`, without touching the worktree, and reported which survived; each survivor is now killed: dropping the anchor of the start (`wall := e.host.Wall()`) fails 2 subtests, and treating the no-op tracer as real fails 2.
+- The long runs of the brief, on the final code, pass: `go test -count=1 -p 3 -run '^TestDifferential$' -timeout 40m ./internal/engine/ -sequences 400` in 6 min 33 s, `S4QL_ENGINE_SIM_SEEDS=100 go test -count=1 -run '^TestSimulation$' -timeout 60m ./internal/engine/` in 2 min 49 s, and `go test ./drivercheck/` in `/internal/sqlite/crosscheck` in 30 s. `go build ./...`, `go vet ./...`, `make lint`, `make check-browser`, and `go test -count=1 ./internal/engine/ ./internal/sql/...` pass; `go test -count=1 .`, also with `-race`, fails only `TestOpen_realBucket`, for the missing credentials, as on `main`.
 - A baseline of the engine before the spans, by putting the files of `main` in place for one run of `BenchmarkConn_trace` and restoring them: the same 124 allocations for a read and 390 for a write, and 48 bytes less for a read.
 
 ### What didn't work
