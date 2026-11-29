@@ -20,14 +20,15 @@ import (
 // starts, and ends where the event is logged, at the time that its duration ends, on the monotonic
 // clock of the host, anchored to its wall clock at the start, so that span and event agree on how
 // long the work took. The event is logged with the context that carries the span. A span has the
-// attributes of its event under the same keys, but for the text and the duration, and has the
-// status Error, with the error recorded, exactly when its event is at Warn or Error.
+// attributes of its event under the same keys, but for the text, the duration, and the error, and
+// has the status Error, with the error recorded, exactly when its event is at Warn or Error. The
+// error of an event at Debug, such as SQLite's syntax error, can quote a literal of the text, so the
+// span leaves it out.
 //
 // The span of a statement, [spanStatement], of the kind client, is a child of the span of the context
-// of the call that ran the statement, and the context that the statement hands to the storage core
-// carries it, so that its commit is below it. Each statement of [Conn.ExecAll] has its own. It
-// carries the text of its statement with every literal replaced by ?, as [queryText] gives it, and
-// no argument and no value of a row.
+// of the call that ran the statement, and the context that the statement hands to the database
+// carries it. Each statement of [Conn.ExecAll] has its own. It carries the text of its statement with
+// every literal replaced by ?, as [spanQueryText] gives it, and no argument and no value of a row.
 //
 // The span of a transaction that spans statements, [spanTransaction], of the kind internal, is a child
 // of the span of the context of its begin, and the commit or the roll back of the transaction runs
@@ -51,24 +52,97 @@ func (e *Engine) startSpan(ctx context.Context, name string, kind trace.SpanKind
 	return ctx, span, wall
 }
 
-// endSpan ends span, which started at the time wall on the wall clock, after the duration of its
-// event, with the attributes of its event, but for [attrSQL] and [attrDuration], and extra. If
-// failed, it records err and has the status Error with the text failure.
-func endSpan(span trace.Span, wall time.Time, duration time.Duration, attrs []slog.Attr, extra []attribute.KeyValue, failed bool, err error, failure string) {
-	end := wall.Add(duration)
-	kvs := make([]attribute.KeyValue, 0, len(attrs)+len(extra))
-	for _, a := range attrs {
-		if a.Key == attrSQL || a.Key == attrDuration {
-			continue
+// eventAttrs gives the attributes of an event of a unit of work that ended with err, with its
+// outcome, at its level, at the time now on the monotonic clock of the host.
+type eventAttrs func(level slog.Level, outcome string, err error, now time.Duration) []slog.Attr
+
+// unit of work of the engine, a statement or a transaction, whose event is logged and whose span
+// ends with [Engine.emit].
+type unit struct {
+	// event is the name of the event, and attrs gives its attributes.
+	event string
+	attrs eventAttrs
+	// span of the unit, or nil on an engine without a tracer, which started at start on the monotonic
+	// clock of the host, the time wall on its wall clock.
+	span  trace.Span
+	start time.Duration
+	wall  time.Time
+	// extra gives the attributes of the span that its event does not have, or is nil.
+	extra func() []attribute.KeyValue
+	// panicked is the error of a unit whose event panicked, and failure the text of the status of a
+	// span that failed.
+	panicked error
+	failure  string
+}
+
+// emit the event of the unit u, which ended with err, with ctx, if the log takes its level, and end
+// its span. A span that does not record ends, and nothing else is done for it. A span that records
+// gets the attributes of the event, but for [attrSQL], [attrDuration], and [attrError], and those of
+// u.extra, and ends at the time that the event's duration ends; the event is logged with the context
+// that carries it. If the event is at Warn or Error, the span records err and has the status Error
+// with u.failure. If the attributes or the log panic, the span still ends, as a unit that failed with
+// u.panicked, and the panic goes on.
+func (e *Engine) emit(ctx context.Context, u unit, err error) {
+	if u.span == nil || !u.span.IsRecording() {
+		if u.span != nil {
+			defer u.span.End()
 		}
-		kvs = append(kvs, keyValue(a))
+		outcome, level := outcomeOf(err)
+		if !e.log.Enabled(ctx, level) {
+			return
+		}
+		e.log.LogAttrs(ctx, level, u.event, u.attrs(level, outcome, err, e.host.Monotonic())...)
+		return
 	}
-	span.SetAttributes(append(kvs, extra...)...)
-	if failed {
-		span.RecordError(err, trace.WithTimestamp(end))
-		span.SetStatus(codes.Error, failure)
+	ctx = trace.ContextWithSpan(ctx, u.span)
+	now := e.host.Monotonic()
+	outcome, level := outcomeOf(err)
+	var attrs []slog.Attr
+	built, logged := false, false
+	defer func() {
+		if !logged {
+			// The attributes or the log panicked, and the panic goes on.
+			err = u.panicked
+			if outcome, level = outcomeOf(err); built {
+				attrs = u.attrs(level, outcome, err, now)
+			}
+		}
+		u.endSpan(attrs, level, err, now)
+	}()
+	attrs = u.attrs(level, outcome, err, now)
+	built = true
+	if e.log.Enabled(ctx, level) {
+		e.log.LogAttrs(ctx, level, u.event, attrs...)
 	}
-	span.End(trace.WithTimestamp(end))
+	logged = true
+}
+
+// endSpan ends the span of the unit u, which ended with err at the time now on the monotonic clock,
+// with the attributes attrs of its event at the level, as [Engine.emit] says. A span that does not
+// record just ends.
+func (u unit) endSpan(attrs []slog.Attr, level slog.Level, err error, now time.Duration) {
+	if !u.span.IsRecording() {
+		u.span.End()
+		return
+	}
+	end := u.wall.Add(now - u.start)
+	kvs := make([]attribute.KeyValue, 0, len(attrs)+4)
+	for _, a := range attrs {
+		switch a.Key {
+		case attrSQL, attrDuration, attrError:
+		default:
+			kvs = append(kvs, keyValue(a))
+		}
+	}
+	if u.extra != nil {
+		kvs = append(kvs, u.extra()...)
+	}
+	u.span.SetAttributes(kvs...)
+	if level >= slog.LevelWarn {
+		u.span.RecordError(err, trace.WithTimestamp(end))
+		u.span.SetStatus(codes.Error, u.failure)
+	}
+	u.span.End(trace.WithTimestamp(end))
 }
 
 // keyValue is the attribute of a span of the attribute a of an event.
@@ -85,13 +159,13 @@ func keyValue(a slog.Attr) attribute.KeyValue {
 	}
 }
 
-// queryText of the SQL text src, for the span of its statement: its tokens, as the lexer of package
-// token reads them, with each literal replaced by ?, as [isLiteral] says, without its spaces and its
-// comments, and with one space between two tokens where either stood between them, cut to
-// [maxQueryText] bytes on the boundary of a character. It reports false for a text that the lexer
-// cannot read: one that is not valid UTF-8, or that holds a NUL byte or a token that is Illegal, such
-// as a string without its end; such a text has no text in the span.
-func queryText(src string) (string, bool) {
+// spanQueryText of the SQL text src, for the span of its statement: its tokens, as [token.Next] reads
+// them, with each literal replaced by ?, as [isLiteral] says, without its spaces and its comments,
+// and with one space between two tokens where either stood between them, cut to [maxQueryText] bytes
+// on the boundary of a character. It reports false for a text that has no text in the span: one
+// without a token, and one that the lexer cannot read, because it is not valid UTF-8, or holds a NUL
+// byte or a token that is [token.Illegal], such as a string without its end.
+func spanQueryText(src string) (string, bool) {
 	if !utf8.ValidString(src) {
 		return "", false
 	}
@@ -121,7 +195,7 @@ func queryText(src string) (string, bool) {
 	}
 	s := b.String()
 	if len(s) <= maxQueryText {
-		return s, true
+		return s, s != ""
 	}
 	cut := maxQueryText
 	for !utf8.RuneStart(s[cut]) {
@@ -131,8 +205,8 @@ func queryText(src string) (string, bool) {
 }
 
 // isLiteral reports whether a token of the kind is a literal value, which the text of a span leaves
-// out: a number, a string, or a blob. NULL, TRUE, FALSE, and CURRENT_TIME and its kind are kept,
-// since they say what the statement does and hold no value of the application's.
+// out: a number, a string, or a blob. NULL, CURRENT_TIME and its kind, and TRUE and FALSE, which the
+// lexer reads as names, are kept: they say what the statement does, and are no data.
 func isLiteral(kind token.Kind) bool {
 	switch kind {
 	case token.Integer, token.Float, token.QNumber, token.String, token.Blob:

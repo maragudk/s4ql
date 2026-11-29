@@ -27,15 +27,16 @@ type transaction struct {
 	// and writes those whose changes it kept.
 	statements, writes int
 	// span of the transaction, on an engine with a tracer, and wall the time on the wall clock that
-	// start is.
-	span trace.Span
-	wall time.Time
+	// start is. logged is set once the event of the transaction is being logged.
+	span   trace.Span
+	wall   time.Time
+	logged bool
 }
 
 // trace the transaction, which began in ctx, with a span that starts at its start, on an engine with
 // a tracer.
 func (t *transaction) trace(ctx context.Context) {
-	if t.e.traced {
+	if t.e.tracer != nil {
 		_, t.span, t.wall = t.e.startSpan(ctx, spanTransaction, trace.SpanKindInternal, t.start)
 	}
 }
@@ -99,37 +100,34 @@ func (t *transaction) ended(err error) error {
 	return err
 }
 
-// log the event of the transaction, which ended by how with err, with ctx, and end its span. If the
-// log panics, the span still ends, as a transaction that failed.
+// log the event of the transaction, which ended by how with err, with ctx, and end its span, as
+// [Engine.emit] says.
 func (t *transaction) log(ctx context.Context, how string, err error) {
-	if t.span == nil || !t.span.IsRecording() {
-		if t.span != nil {
-			defer t.span.End()
-		}
-		outcome, level := outcomeOf(err)
-		if !t.e.log.Enabled(ctx, level) {
-			return
-		}
-		t.e.log.LogAttrs(ctx, level, eventTransaction, t.attrs(how, outcome, err, t.e.host.Monotonic())...)
+	t.logged = true
+	t.e.emit(ctx, t.unit(how), err)
+}
+
+// panicked ends the span of the transaction, which ended by how, unless its event has been logged:
+// then its end panicked, and its span ends as a transaction that failed with [errTxPanicked]. The
+// transaction has no event then.
+func (t *transaction) panicked(how string) {
+	if t.logged || t.span == nil {
 		return
 	}
-	outcome, level := outcomeOf(err)
+	t.logged = true
+	u := t.unit(how)
+	outcome, level := outcomeOf(errTxPanicked)
 	now := t.e.host.Monotonic()
-	attrs := t.attrs(how, outcome, err, now)
-	logged := false
-	defer func() {
-		if !logged {
-			// The log panicked, and the panic goes on.
-			err = errPanicked
-			outcome, level = outcomeOf(err)
-			attrs = t.attrs(how, outcome, err, now)
-		}
-		endSpan(t.span, t.wall, now-t.start, attrs, nil, level >= slog.LevelWarn, err, "transaction failed")
-	}()
-	if t.e.log.Enabled(ctx, level) {
-		t.e.log.LogAttrs(ctx, level, eventTransaction, attrs...)
+	u.endSpan(u.attrs(level, outcome, errTxPanicked, now), level, errTxPanicked, now)
+}
+
+// unit of work of the transaction, which ends by how.
+func (t *transaction) unit(how string) unit {
+	attrs := func(level slog.Level, outcome string, err error, now time.Duration) []slog.Attr {
+		return t.attrs(how, outcome, err, now)
 	}
-	logged = true
+	return unit{event: eventTransaction, attrs: attrs, span: t.span, start: t.start, wall: t.wall,
+		panicked: errTxPanicked, failure: "transaction failed"}
 }
 
 // attrs of the event of the transaction, which ended by how with err at the time now, with the
@@ -260,7 +258,19 @@ func (c *Conn) Commit(ctx context.Context) error {
 		return ErrNoTx
 	}
 	c.tx = nil
-	ctx = t.within(ctx)
+	returned := false
+	defer func() {
+		if !returned {
+			t.panicked("commit")
+		}
+	}()
+	err := c.commit(t.within(ctx), t)
+	returned = true
+	return err
+}
+
+// commit the transaction t of the connection, which has left it, as [Conn.Commit] says.
+func (c *Conn) commit(ctx context.Context, t *transaction) error {
 	var err error
 	switch {
 	case t.write != nil && c.rowsRead():
@@ -290,7 +300,19 @@ func (c *Conn) Rollback(ctx context.Context) error {
 		return ErrNoTx
 	}
 	c.tx = nil
-	ctx = t.within(ctx)
+	returned := false
+	defer func() {
+		if !returned {
+			t.panicked("rollback")
+		}
+	}()
+	err := c.rollback(t.within(ctx), t)
+	returned = true
+	return err
+}
+
+// rollback the transaction t of the connection, which has left it, as [Conn.Rollback] says.
+func (c *Conn) rollback(ctx context.Context, t *transaction) error {
 	if c.leaveEnd(t, "rollback", nil) {
 		return nil
 	}
@@ -336,9 +358,16 @@ type ending struct {
 }
 
 func (e ending) end(ctx context.Context) error {
+	returned := false
+	defer func() {
+		if !returned {
+			e.t.panicked(e.how)
+		}
+	}()
 	ctx = e.t.within(ctx)
 	err := e.t.end(ctx)
 	e.t.log(ctx, e.how, first(e.err, e.t.ended(err)))
+	returned = true
 	return err
 }
 

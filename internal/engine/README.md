@@ -1101,6 +1101,8 @@ Slice 4 adds the column types `integer`, `real`, `text`, and `blob` beside `int`
 
 The engine logs one event for each statement, named `statement`, when the statement ends. For a query, that is when its rows end. For an insert, an update, or a delete with RETURNING, it is when the write ends, before its rows are read: `report.end` logs once, and the end of the rows logs nothing more. It logs one event for each transaction that spans statements, named `transaction`, when the transaction ends; see [The event of a transaction](#the-event-of-a-transaction). The names are in `telemetry.go`.
 
+On an engine with a tracer, each of these events has a span of OpenTelemetry, `s4ql.statement` or `s4ql.transaction`, with the event's duration and attributes, and the text of a statement without its literals; see `trace.go`, and the keys and the decisions in [tracing-engine.md](../../docs/todo/tracing-engine.md).
+
 | Attribute | Value | Present |
 | --- | --- | --- |
 | `statement.kind` | `create_table`, `drop_table`, `create_index`, `drop_index`, `insert`, `update`, `delete`, or `select`. | When the text is a supported statement. |

@@ -72,7 +72,8 @@ import (
 type Options struct {
 	// Logger of the events of the engine: one for each statement. The default discards them.
 	Logger *slog.Logger
-	// Tracer of the spans of the engine. The default traces nothing.
+	// Tracer of the spans of the engine: one for each statement, and one for each transaction that
+	// spans statements. The default traces nothing, and so does the no-op tracer of package noop.
 	Tracer trace.Tracer
 
 	// bugs planted by the tests of this package.
@@ -92,13 +93,11 @@ type Options struct {
 // use, and a Conn is not: each statement is its own transaction of the database, and the database
 // runs one write transaction at a time, and the read transactions of the connections in parallel.
 type Engine struct {
-	db     database
-	host   host.Host
-	log    *slog.Logger
+	db   database
+	host host.Host
+	log  *slog.Logger
+	// tracer of the spans of the engine, or nil for an engine that makes none.
 	tracer trace.Tracer
-	// traced is set for an engine with a tracer of its options that is not the no-op tracer: only such
-	// an engine makes spans.
-	traced bool
 	bugs   bugs
 	// path that the tests force, as [Options.path] says.
 	path path
@@ -125,12 +124,10 @@ func newEngine(d database, h host.Host, options Options) *Engine {
 		log = slog.New(slog.DiscardHandler)
 	}
 	tracer := options.Tracer
-	_, off := tracer.(noop.Tracer)
-	traced := tracer != nil && !off
-	if !traced {
-		tracer = noop.NewTracerProvider().Tracer("")
+	if _, off := tracer.(noop.Tracer); off {
+		tracer = nil
 	}
-	e := &Engine{db: d, host: h, log: log, tracer: tracer, traced: traced, bugs: options.bugs, path: options.path}
+	e := &Engine{db: d, host: h, log: log, tracer: tracer, bugs: options.bugs, path: options.path}
 	if options.Directions != nil {
 		e.seeded = true
 		e.draws.Store(*options.Directions)

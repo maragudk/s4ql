@@ -53,6 +53,9 @@ var (
 	// errPanicked is the error in the event of a statement that panicked in the engine. The panic goes
 	// on to the caller, and the error is only in the event.
 	errPanicked = fmt.Errorf("%w: the statement panicked", ErrInternal)
+	// errTxPanicked is the error in the span of a transaction whose end or whose event panicked in the
+	// engine. The panic goes on to the caller, and the error is only in the span.
+	errTxPanicked = fmt.Errorf("%w: the transaction panicked", ErrInternal)
 )
 
 // checkArguments of a statement with the given number of parameters: the error of [countArguments],

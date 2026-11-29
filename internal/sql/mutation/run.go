@@ -84,7 +84,7 @@ var engineLayers = map[string]string{
 	"FuzzCreateIndex_core":       layerFuzzSeeds,
 	"FuzzIndexes":                layerFuzzSeeds,
 	"FuzzIndexes_core":           layerFuzzSeeds,
-	"FuzzQueryText":              layerFuzzSeeds,
+	"FuzzSpanQueryText":          layerFuzzSeeds,
 	"TestSimulation":             layerSim,
 	"TestSimulation_plantedBugs": layerSim,
 }

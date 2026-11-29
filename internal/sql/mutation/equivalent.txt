@@ -406,15 +406,15 @@ internal/engine/tx.go Conn.ready condition: err != nil => false #4
 	The planted bug readNewest: the new read transaction.
 internal/engine/tx.go Conn.ready remove statement: return err => #4
 	The planted bug readNewest: the new read transaction.
-internal/engine/tx.go Conn.Rollback condition: t.writes == 1 => true
+internal/engine/tx.go Conn.rollback condition: t.writes == 1 => true
 	The planted bug rollbackKeeps: its condition after c.e.bugs.rollbackKeeps, which only the tests set.
-internal/engine/tx.go Conn.Rollback condition: t.write != nil => true
+internal/engine/tx.go Conn.rollback condition: t.write != nil => true
 	The planted bug rollbackKeeps: its condition after c.e.bugs.rollbackKeeps, which only the tests set.
-internal/engine/tx.go Conn.Rollback operator: t.writes == 1 => t.writes != 1
+internal/engine/tx.go Conn.rollback operator: t.writes == 1 => t.writes != 1
 	The planted bug rollbackKeeps: its condition after c.e.bugs.rollbackKeeps, which only the tests set.
-internal/engine/tx.go Conn.Rollback constant: t.writes == 1 => t.writes == 2
+internal/engine/tx.go Conn.rollback constant: t.writes == 1 => t.writes == 2
 	The planted bug rollbackKeeps: its condition after c.e.bugs.rollbackKeeps, which only the tests set.
-internal/engine/tx.go Conn.Rollback remove statement: return nil => #2
+internal/engine/tx.go Conn.rollback remove statement: return nil => #2
 	The planted bug rollbackKeeps: the roll back after its commit then fails, as it would.
 internal/engine/operator.go buildSink condition: c.GetNullable() => true
 	The planted bug zeroLeftOut: it gives the zero value also to a column left out that does not take NULL, where the insert would fail with NOT NULL, and the bug is still found by a query that differs from SQLite.
@@ -456,13 +456,9 @@ internal/engine/plan.go formatExpr swap arguments: strings.ContainsAny(text, ".e
 # The events.
 internal/engine/telemetry.go outcomeOf remove statement: return "core_error", slog.LevelWarn => #2
 	The case without its return ends the switch, whose last return gives the same.
-internal/engine/telemetry.go report.log condition: !r.e.log.Enabled(ctx, level) => false
+internal/engine/trace.go Engine.emit condition: !e.log.Enabled(ctx, level) => false
 	It saves the building of the attributes only: slog.Logger.LogAttrs asks the handler whether it takes the level again.
-internal/engine/telemetry.go report.log remove statement: return =>
-	It saves the building of the attributes only: slog.Logger.LogAttrs asks the handler whether it takes the level again.
-internal/engine/tx.go transaction.log condition: !t.e.log.Enabled(ctx, level) => false
-	It saves the building of the attributes only: slog.Logger.LogAttrs asks the handler whether it takes the level again.
-internal/engine/tx.go transaction.log remove statement: return =>
+internal/engine/trace.go Engine.emit remove statement: return =>
 	It saves the building of the attributes only: slog.Logger.LogAttrs asks the handler whether it takes the level again.
 internal/engine/telemetry.go report.attrs swap arguments: append(attrs, slog.String(attrKind, r.kind), slog.String(attrTable, r.table)) => append(attrs, slog.String(attrTable, r.table), slog.String(attrKind, r.kind))
 	The attributes of an event are named, and their order means nothing.

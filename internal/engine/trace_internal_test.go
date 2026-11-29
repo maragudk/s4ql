@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -25,7 +26,7 @@ import (
 	"maragu.dev/s4ql/internal/sql/token"
 )
 
-func TestQueryText(t *testing.T) {
+func TestSpanQueryText(t *testing.T) {
 	long := "select " + strings.Repeat("c, ", 400) + "c from t"
 	cases := []struct {
 		name, src, want string
@@ -42,7 +43,9 @@ func TestQueryText(t *testing.T) {
 		{"should keep tokens that touch without a space", "select f(c1)||'x' from t1", "select f(c1)||? from t1", true},
 		{"should drop comments, with a space where one stood between two tokens", "select/* a 'secret' */c1 -- 42\nfrom t1;", "select c1 from t1;", true},
 		{"should drop a comment at the end of the text", "select 1 -- the end", "select ?", true},
-		{"should give the empty text for a text of only whitespace and comments", " /* x */ -- y", "", true},
+		{"should give nothing for a text of only whitespace and comments", " /* x */ -- y", "", false},
+		{"should give nothing for the empty text", "", "", false},
+		{"should give nothing for a long text that the lexer cannot read after the cut", long + " 'unterminated", "", false},
 		{"should give nothing for an unterminated string", "select 'abc", "", false},
 		{"should give nothing for an unterminated quoted name", `select "abc`, "", false},
 		{"should give nothing for a byte that is no token", "select c1 from t1 where c1 = 1 !", "", false},
@@ -54,26 +57,26 @@ func TestQueryText(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, ok := queryText(c.src)
+			got, ok := spanQueryText(c.src)
 			is.Equal(t, c.ok, ok)
 			is.Equal(t, c.want, got)
 		})
 	}
 }
 
-// TestHegel_queryText checks the laws of [queryText] for the texts that [drawSQL] writes, which are
+// TestHegel_spanQueryText checks the laws of [queryText] for the texts that [drawSQL] writes, which are
 // mostly tokens that the lexer reads, and now and then a text of any characters: for a text that the
 // lexer reads, the result lexes again, has no literal, and has the tokens of the text that are not
 // literals, spaces, or comments, in their order, with a ? in the place of each literal; for any other
 // text, there is no result.
-func TestHegel_queryText(t *testing.T) {
+func TestHegel_spanQueryText(t *testing.T) {
 	hegel.Test(t, func(ht *hegel.T) {
 		src := drawSQL(ht)
-		got, ok := queryText(src)
+		got, ok := spanQueryText(src)
 		want, readable := placeheld(src)
-		if !readable {
+		if !readable || len(want) == 0 {
 			if ok {
-				ht.Fatalf("a result %q for the text %q, which the lexer cannot read", got, src)
+				ht.Fatalf("a result %q for the text %q, which the lexer cannot read or which has no token", got, src)
 			}
 			return
 		}
@@ -92,7 +95,7 @@ func TestHegel_queryText(t *testing.T) {
 			ht.Fatalf("the result %q of %q does not lex", got, src)
 		}
 		for _, k := range kinds(got) {
-			if isLiteral(k) {
+			if literalKinds[k] {
 				ht.Fatalf("the result %q of %q holds a literal", got, src)
 			}
 		}
@@ -102,15 +105,15 @@ func TestHegel_queryText(t *testing.T) {
 	}, hegelOptions(1000)...)
 }
 
-// FuzzQueryText checks the laws of [TestHegel_queryText] for any text.
-func FuzzQueryText(f *testing.F) {
-	for _, s := range []string{"select 1", "insert into t values (1, 'a', x'00', 1.5, 1_0)", "select/**/c -- x\nfrom t", "select 'a", "\xff", "?'a'", ":a'b'", "x'00'x'00'"} {
+// FuzzSpanQueryText checks the laws of [TestHegel_spanQueryText] for any text.
+func FuzzSpanQueryText(f *testing.F) {
+	for _, s := range []string{strings.Repeat("select c1, ", 100) + "'a", strings.Repeat("x'00', ", 200), "select 1", "insert into t values (1, 'a', x'00', 1.5, 1_0)", "select/**/c -- x\nfrom t", "select 'a", "\xff", "?'a'", ":a'b'", "x'00'x'00'"} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, src string) {
-		got, ok := queryText(src)
+		got, ok := spanQueryText(src)
 		want, readable := placeheld(src)
-		is.Equal(t, readable, ok, src)
+		is.Equal(t, readable && len(want) > 0, ok, src)
 		if !ok {
 			return
 		}
@@ -121,7 +124,7 @@ func FuzzQueryText(f *testing.F) {
 		again, readable := placeheld(got)
 		is.True(t, readable, got)
 		for _, k := range kinds(got) {
-			is.True(t, !isLiteral(k), got)
+			is.True(t, !literalKinds[k], got)
 		}
 		is.Equal(t, strings.Join(want, "\x00"), strings.Join(again, "\x00"), got)
 	})
@@ -148,7 +151,7 @@ func placeheld(src string) ([]string, bool) {
 		case tk.Kind == token.Illegal:
 			return nil, false
 		case tk.Kind == token.Space, tk.Kind == token.Comment:
-		case isLiteral(tk.Kind):
+		case literalKinds[tk.Kind]:
 			texts = append(texts, "?")
 		default:
 			texts = append(texts, tk.Text(src))
@@ -156,6 +159,10 @@ func placeheld(src string) ([]string, bool) {
 	}
 	return texts, end == len(src)
 }
+
+// literalKinds are the kinds of the tokens that are literal values, which the text of a span
+// replaces: numbers, strings, and blobs.
+var literalKinds = map[token.Kind]bool{token.Integer: true, token.Float: true, token.QNumber: true, token.String: true, token.Blob: true}
 
 // kinds of the tokens of src.
 func kinds(src string) []token.Kind {
@@ -185,6 +192,10 @@ func drawSQL(tc hegel.TestCase) string {
 	gaps := hegel.SampledFrom([]string{"", "", "", " ", "  ", "\n", "\t", "\r\n", "/* c */", "/**/", "-- c\n", "/* '1' */"})
 	n := hegel.Draw(tc, hegel.Integers(0, 12))
 	var b strings.Builder
+	if hegel.Draw(tc, hegel.WeightedBooleans(0.05)) {
+		// A text longer than the most that a span carries, whose end is cut.
+		b.WriteString(strings.Repeat("select c1, ", 100))
+	}
 	b.WriteString(hegel.Draw(tc, gaps))
 	for range n {
 		b.WriteString(hegel.Draw(tc, pieces))
@@ -221,7 +232,7 @@ func TestReport_span(t *testing.T) {
 			{src: "select * from t where k = ?", text: "select * from t where k = ?", kind: "select", table: "t", outcome: "wrong_arguments"},
 			{src: "selec 1", text: "selec ?", outcome: "sqlite_error"},
 			{src: "select 'a secret", outcome: "sqlite_error"},
-			{src: " -- nothing", text: "", outcome: "no_statement"},
+			{src: " -- nothing", outcome: "no_statement"},
 		} {
 			t.Run(c.src, func(t *testing.T) {
 				d := &spied{fake: newTable()}
@@ -241,7 +252,7 @@ func TestReport_span(t *testing.T) {
 				is.Equal(t, 1, len(spans))
 				e := tr.events.last(t)
 				is.Equal(t, c.outcome, e.attrs[attrOutcome])
-				tr.check(t, spans[0], e, caller.SpanContext(), c.kind, c.table, c.text, c.text != "" || c.outcome == "no_statement")
+				tr.check(t, spans[0], e, caller.SpanContext(), c.kind, c.table, c.text, c.text != "")
 				_, ok := e.attrs[attrSQL]
 				is.True(t, ok, "the event keeps its text")
 				is.Equal(t, 0, len(tr.named(spanTransaction)), "a statement of its own has no span of a transaction")
@@ -304,7 +315,7 @@ func TestReport_span(t *testing.T) {
 				}()
 				e := tr.events.last(t)
 				is.Equal(t, "internal_error", e.attrs[attrOutcome])
-				tr.check(t, tr.statements()[0], e, trace.SpanContext{}, c.kind, "t", queryTextOf(t, c.src), true)
+				tr.check(t, tr.statements()[0], e, trace.SpanContext{}, c.kind, "t", mustSpanQueryText(t, c.src), true)
 			})
 		}
 	})
@@ -321,7 +332,7 @@ func TestReport_span(t *testing.T) {
 		is.Equal(t, codes.Error, spans[0].Status().Code)
 		is.Equal(t, "statement failed", spans[0].Status().Description)
 		is.Equal(t, "internal_error", attributesOf(spans[0])[attrOutcome])
-		is.Equal(t, errPanicked.Error(), attributesOf(spans[0])[attrError])
+		is.Equal(t, errPanicked.Error(), exceptionOf(spans[0]))
 	})
 
 	t.Run("should make one span for each statement of a text of several, each with its own text, and one for a statement that Split refused", func(t *testing.T) {
@@ -366,7 +377,9 @@ func TestReport_span(t *testing.T) {
 			sr := tracetest.NewSpanRecorder()
 			caller := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sr)).Tracer("test")
 			h := &spanEvents{}
-			conn := newEngine(newTable(), host.New(), Options{Logger: slog.New(h), Tracer: tracer}).Conn()
+			e := newEngine(newTable(), noWall{T: t, Host: host.New()}, Options{Logger: slog.New(h), Tracer: tracer})
+			is.True(t, e.tracer == nil)
+			conn := e.Conn()
 			ctx, span := caller.Start(t.Context(), "caller")
 			_, err := conn.Exec(ctx, "insert into t values (5, 50)")
 			is.NotError(t, err)
@@ -380,6 +393,98 @@ func TestReport_span(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("should end a span that does not record, and log each event once with the context that carries it", func(t *testing.T) {
+		sr := tracetest.NewSpanRecorder()
+		tracer := sdktrace.NewTracerProvider(sdktrace.WithSampler(sdktrace.NeverSample()), sdktrace.WithSpanProcessor(sr)).Tracer("maragu.dev/s4ql")
+		h := &spanEvents{}
+		conn := newEngine(newTable(), host.New(), Options{Logger: slog.New(h), Tracer: tracer}).Conn()
+		_, err := conn.Exec(t.Context(), "insert into t values (5, 50)")
+		is.NotError(t, err)
+		is.NotError(t, conn.Begin(t.Context()))
+		is.NotError(t, conn.Rollback(t.Context()))
+		is.Equal(t, 0, len(sr.Started()))
+		is.Equal(t, 2, len(h.events))
+		for _, e := range h.events {
+			is.True(t, e.span.IsValid() && !e.span.IsSampled())
+		}
+		is.True(t, h.events[0].span.SpanID() != h.events[1].span.SpanID())
+	})
+
+	t.Run("should start the spans of a statement and of a transaction on the wall clock at the start of their events", func(t *testing.T) {
+		sr := tracetest.NewSpanRecorder()
+		tracer := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sr)).Tracer("maragu.dev/s4ql")
+		wall := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+		h := &walled{ticking: ticking{Host: host.New()}, wall: wall}
+		conn := newEngine(newTable(), h, Options{Logger: slog.New(&spanEvents{}), Tracer: tracer}).Conn()
+		// The statement starts at 1s on the monotonic clock, and its span reads the clocks at 2s, when
+		// the wall clock is wall: the statement started a second before.
+		_, err := conn.Exec(t.Context(), "insert into t values (5, 50)")
+		is.NotError(t, err)
+		spans := sr.Ended()
+		is.Equal(t, 1, len(spans))
+		is.True(t, spans[0].StartTime().Equal(wall.Add(-time.Second)), fmt.Sprint(spans[0].StartTime()))
+		is.True(t, spans[0].EndTime().After(spans[0].StartTime()))
+
+		// So does a transaction, whose begin waits for nothing on the fake.
+		h.now = 0
+		is.NotError(t, conn.Begin(t.Context()))
+		is.NotError(t, conn.Rollback(t.Context()))
+		spans = sr.Ended()
+		is.Equal(t, 2, len(spans))
+		is.True(t, spans[1].StartTime().Equal(wall.Add(-time.Second)), fmt.Sprint(spans[1].StartTime()))
+	})
+
+	t.Run("should put no argument and no literal of a statement in its span, also when the statement fails", func(t *testing.T) {
+		secret := "hunter2"
+		for _, src := range []string{
+			"insert into t values (?, 'hunter2')",
+			"update t set w = ? where k = 'hunter2'",
+			"select * from t where k = 'x' 'hunter2'",
+			"select * from t where k = 12345 'hunter2'",
+			"select 'hunter2",
+			"insert into t values (1 x'68756e74657232')",
+		} {
+			t.Run(src, func(t *testing.T) {
+				tr := newTraced(t, newTable())
+				_, _ = tr.conn.Exec(t.Context(), src, s4qlpb.Value_builder{Text: new(secret)}.Build())
+				spans := tr.statements()
+				is.Equal(t, 1, len(spans))
+				var b strings.Builder
+				for _, kv := range spans[0].Attributes() {
+					b.WriteString(kv.Value.String())
+				}
+				for _, ev := range spans[0].Events() {
+					for _, kv := range ev.Attributes {
+						b.WriteString(kv.Value.String())
+					}
+				}
+				b.WriteString(spans[0].Status().Description)
+				is.True(t, !strings.Contains(b.String(), secret) && !strings.Contains(b.String(), "12345") && !strings.Contains(b.String(), "68756e"), b.String())
+			})
+		}
+	})
+}
+
+// noWall is a host whose wall clock fails the test when it is read.
+type noWall struct {
+	host.Host
+	T *testing.T
+}
+
+func (h noWall) Wall() time.Time {
+	h.T.Error("the wall clock is read")
+	return h.Host.Wall()
+}
+
+// walled is a [ticking] host whose wall clock stands at wall.
+type walled struct {
+	ticking
+	wall time.Time
+}
+
+func (h *walled) Wall() time.Time {
+	return h.wall
 }
 
 func TestTransaction_span(t *testing.T) {
@@ -491,6 +596,48 @@ func TestTransaction_span(t *testing.T) {
 		is.Equal(t, 1, len(spans))
 		is.Equal(t, codes.Error, spans[0].Status().Code)
 		is.Equal(t, "transaction failed", spans[0].Status().Description)
+		is.Equal(t, errTxPanicked.Error(), exceptionOf(spans[0]))
+	})
+
+	t.Run("should end the span of a transaction whose commit or roll back panics, with the status Error, and log no event of it", func(t *testing.T) {
+		for _, c := range []struct {
+			name string
+			end  func(tr *traced, d *spied)
+		}{
+			{name: "commit", end: func(tr *traced, d *spied) { _ = tr.conn.Commit(t.Context()) }},
+			{name: "roll back", end: func(tr *traced, d *spied) { _ = tr.conn.Rollback(t.Context()) }},
+			{name: "roll back at the end of a loop over the rows", end: func(tr *traced, d *spied) {
+				rows, err := tr.conn.Query(t.Context(), "select * from t")
+				is.NotError(t, err)
+				d.panics = false
+				for _, err := range rows.All() {
+					if err == nil {
+						d.panics = true
+						is.NotError(t, tr.conn.Rollback(t.Context()))
+					}
+				}
+			}},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				d := newTable()
+				tr := newTraced(t, d)
+				is.NotError(t, tr.conn.Begin(t.Context()))
+				d.panics = true
+				func() {
+					defer func() { is.Equal(t, any(errEndPanics), recover()) }()
+					c.end(tr, d)
+				}()
+				spans := tr.named(spanTransaction)
+				is.Equal(t, 1, len(spans))
+				is.Equal(t, codes.Error, spans[0].Status().Code)
+				is.Equal(t, "transaction failed", spans[0].Status().Description)
+				is.Equal(t, errTxPanicked.Error(), exceptionOf(spans[0]))
+				is.Equal(t, "internal_error", attributesOf(spans[0])[attrOutcome])
+				for _, e := range tr.events.events {
+					is.True(t, e.msg != eventTransaction, "no event of the transaction")
+				}
+			})
+		}
 	})
 }
 
@@ -538,6 +685,7 @@ func (tr *traced) check(t *testing.T, s sdktrace.ReadOnlySpan, e spanEvent, pare
 	want := maps.Clone(e.attrs)
 	delete(want, attrSQL)
 	delete(want, attrDuration)
+	delete(want, attrError)
 	want["db.system.name"] = "s4ql"
 	if kind != "" {
 		want["db.operation.name"] = kind
@@ -558,6 +706,7 @@ func (tr *traced) checkTx(t *testing.T, s sdktrace.ReadOnlySpan, e spanEvent, pa
 	is.Equal(t, trace.SpanKindInternal, s.SpanKind())
 	want := maps.Clone(e.attrs)
 	delete(want, attrDuration)
+	delete(want, attrError)
 	want["db.system.name"] = "s4ql"
 	tr.checkSpan(t, s, e, parent, want, "transaction failed")
 }
@@ -575,6 +724,12 @@ func (tr *traced) checkSpan(t *testing.T, s sdktrace.ReadOnlySpan, e spanEvent, 
 	}
 	is.True(t, s.SpanContext().Equal(e.span), "the event is logged with the context of its span")
 	is.Equal(t, fmt.Sprint(want), fmt.Sprint(attributesOf(s)))
+	types := map[slog.Kind]attribute.Type{slog.KindString: attribute.STRING, slog.KindInt64: attribute.INT64, slog.KindBool: attribute.BOOL}
+	for _, kv := range s.Attributes() {
+		if kind, ok := e.kinds[string(kv.Key)]; ok {
+			is.Equal(t, types[kind], kv.Value.Type(), string(kv.Key))
+		}
+	}
 	d, err := time.ParseDuration(e.attrs[attrDuration])
 	is.NotError(t, err)
 	is.Equal(t, d, s.EndTime().Sub(s.StartTime()))
@@ -583,10 +738,24 @@ func (tr *traced) checkSpan(t *testing.T, s sdktrace.ReadOnlySpan, e spanEvent, 
 		is.Equal(t, failure, s.Status().Description)
 		is.Equal(t, 1, len(s.Events()))
 		is.Equal(t, "exception", s.Events()[0].Name)
+		is.True(t, s.Events()[0].Time.Equal(s.EndTime()))
+		is.Equal(t, e.attrs[attrError], exceptionOf(s))
 		return
 	}
 	is.Equal(t, codes.Unset, s.Status().Code)
 	is.Equal(t, 0, len(s.Events()))
+}
+
+// exceptionOf the span s: the message of the error that it recorded, or "".
+func exceptionOf(s sdktrace.ReadOnlySpan) string {
+	for _, ev := range s.Events() {
+		for _, kv := range ev.Attributes {
+			if kv.Key == "exception.message" {
+				return kv.Value.AsString()
+			}
+		}
+	}
+	return ""
 }
 
 // attributesOf the span s, each as the text of its value.
@@ -599,9 +768,9 @@ func attributesOf(s sdktrace.ReadOnlySpan) map[string]string {
 }
 
 // queryTextOf src, which the lexer reads.
-func queryTextOf(t *testing.T, src string) string {
+func mustSpanQueryText(t *testing.T, src string) string {
 	t.Helper()
-	text, ok := queryText(src)
+	text, ok := spanQueryText(src)
 	is.True(t, ok)
 	return text
 }
@@ -617,6 +786,7 @@ type spanEvent struct {
 	msg   string
 	level slog.Level
 	attrs map[string]string
+	kinds map[string]slog.Kind
 	span  trace.SpanContext
 }
 
@@ -631,9 +801,9 @@ func (h *spanEvents) Handle(ctx context.Context, r slog.Record) error {
 	if h.panics {
 		panic(errLogPanics)
 	}
-	e := spanEvent{msg: r.Message, level: r.Level, attrs: map[string]string{}, span: trace.SpanContextFromContext(ctx)}
+	e := spanEvent{msg: r.Message, level: r.Level, attrs: map[string]string{}, kinds: map[string]slog.Kind{}, span: trace.SpanContextFromContext(ctx)}
 	r.Attrs(func(a slog.Attr) bool {
-		e.attrs[a.Key] = a.Value.String()
+		e.attrs[a.Key], e.kinds[a.Key] = a.Value.String(), a.Value.Kind()
 		return true
 	})
 	h.events = append(h.events, e)
@@ -653,7 +823,12 @@ func (h *spanEvents) last(t *testing.T) spanEvent {
 type spied struct {
 	*fake
 	ends, calls []trace.SpanContext
+	// panics makes each commit and roll back panic with [errEndPanics].
+	panics bool
 }
+
+// errEndPanics is the value of the panics of the commits and roll backs of [spied].
+var errEndPanics = errors.New("the end panics")
 
 func (s *spied) begin(ctx context.Context) (writeTx, error) {
 	s.calls = append(s.calls, trace.SpanContextFromContext(ctx))
@@ -704,11 +879,17 @@ type spiedTx struct {
 func (x spiedTx) commit(ctx context.Context) error {
 	x.s.ends = append(x.s.ends, trace.SpanContextFromContext(ctx))
 	x.s.calls = append(x.s.calls, trace.SpanContextFromContext(ctx))
+	if x.s.panics {
+		panic(errEndPanics)
+	}
 	return x.writeTx.commit(ctx)
 }
 
 func (x spiedTx) rollback(ctx context.Context) error {
 	x.s.ends = append(x.s.ends, trace.SpanContextFromContext(ctx))
 	x.s.calls = append(x.s.calls, trace.SpanContextFromContext(ctx))
+	if x.s.panics {
+		panic(errEndPanics)
+	}
 	return x.writeTx.rollback(ctx)
 }
