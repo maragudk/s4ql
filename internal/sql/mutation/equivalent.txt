@@ -456,19 +456,19 @@ internal/engine/plan.go formatExpr swap arguments: strings.ContainsAny(text, ".e
 # The events.
 internal/engine/telemetry.go outcomeOf remove statement: return "core_error", slog.LevelWarn => #2
 	The case without its return ends the switch, whose last return gives the same.
-internal/engine/telemetry.go report.end condition: !r.e.log.Enabled(ctx, level) => false
+internal/engine/telemetry.go report.log condition: !r.e.log.Enabled(ctx, level) => false
 	It saves the building of the attributes only: slog.Logger.LogAttrs asks the handler whether it takes the level again.
-internal/engine/telemetry.go report.end remove statement: return => #2
+internal/engine/telemetry.go report.log remove statement: return =>
 	It saves the building of the attributes only: slog.Logger.LogAttrs asks the handler whether it takes the level again.
 internal/engine/tx.go transaction.log condition: !t.e.log.Enabled(ctx, level) => false
 	It saves the building of the attributes only: slog.Logger.LogAttrs asks the handler whether it takes the level again.
 internal/engine/tx.go transaction.log remove statement: return =>
 	It saves the building of the attributes only: slog.Logger.LogAttrs asks the handler whether it takes the level again.
-internal/engine/telemetry.go report.end swap arguments: append(attrs, slog.String(attrKind, r.kind), slog.String(attrTable, r.table)) => append(attrs, slog.String(attrTable, r.table), slog.String(attrKind, r.kind))
+internal/engine/telemetry.go report.attrs swap arguments: append(attrs, slog.String(attrKind, r.kind), slog.String(attrTable, r.table)) => append(attrs, slog.String(attrTable, r.table), slog.String(attrKind, r.kind))
 	The attributes of an event are named, and their order means nothing.
-internal/engine/telemetry.go report.end swap arguments: append(attrs, slog.Int64(attrRows, r.rows), slog.String(attrOutcome, outcome)) => append(attrs, slog.String(attrOutcome, outcome), slog.Int64(attrRows, r.rows))
+internal/engine/telemetry.go report.attrs swap arguments: append(attrs, slog.Int64(attrRows, r.rows), slog.String(attrOutcome, outcome)) => append(attrs, slog.String(attrOutcome, outcome), slog.Int64(attrRows, r.rows))
 	The attributes of an event are named, and their order means nothing.
-internal/engine/telemetry.go report.end swap arguments: append(attrs, slog.Int(attrCode, se.Code), slog.Int(attrExtendedCode, se.ExtendedCode)) => append(attrs, slog.Int(attrExtendedCode, se.ExtendedCode), slog.Int(attrCode, se.Code))
+internal/engine/telemetry.go report.attrs swap arguments: append(attrs, slog.Int(attrCode, se.Code), slog.Int(attrExtendedCode, se.ExtendedCode)) => append(attrs, slog.Int(attrExtendedCode, se.ExtendedCode), slog.Int(attrCode, se.Code))
 	The attributes of an event are named, and their order means nothing.
 
 # The storage core, internal/core: the savepoints and the checks of serving, which slice 3 added.
@@ -983,7 +983,7 @@ internal/engine/operator.go build.ordered condition: f != nil => true #5
 	A filter of no conditions gives every row of its source, in its order, and its errors.
 internal/engine/operator.go build.access condition: err != nil => false #4
 	fit fails only for bounds of values of two types, which checkType refuses before the access is chosen.
-internal/engine/telemetry.go report.end condition: r.access != "" => true #3
+internal/engine/telemetry.go report.attrs condition: r.access != "" => true #3
 	report.reads sets the order only together with the access.
 
 # The planted bugs of slice 13 in the engine, internal/engine.
@@ -1213,9 +1213,9 @@ internal/engine/subquery.go build.value condition: in.filter != nil => true #2
 	A filter of no conditions gives every row of its source, in its order, and its errors.
 internal/engine/subquery.go subqueries.lengths condition: err != nil => true #4
 	The check of the length of the argument of LIMIT is the last statement, so returning its error at once returns nil as the end does.
-internal/engine/telemetry.go report.end condition: r.access != "" => true #5
+internal/engine/telemetry.go report.attrs condition: r.access != "" => true #5
 	report.reads sets the reads of the subqueries only together with the access.
-internal/engine/telemetry.go report.end swap arguments: append(attrs, r.subqueryAttrs()...) => append(r.subqueryAttrs(), attrs...)
+internal/engine/telemetry.go report.attrs swap arguments: append(attrs, r.subqueryAttrs()...) => append(r.subqueryAttrs(), attrs...)
 	The attributes of an event are named, and their order means nothing.
 
 # The planted bugs of slice 15 in the engine, internal/engine.
