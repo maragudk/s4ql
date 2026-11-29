@@ -164,9 +164,9 @@ func keyValue(a slog.Attr) attribute.KeyValue {
 // them, with each literal, as [isLiteral] says, and each parameter that is not plain, as
 // [isPlainParameter] says, replaced by ?, without its spaces and its comments, and with one space
 // between two tokens where either stood between them, cut to [maxQueryText] bytes on the boundary of
-// a character. It reports false for a text that has no text in the span: one
-// without a token, and one that the lexer cannot read, because it is not valid UTF-8, or holds a NUL
-// byte or a token that is [token.Illegal], such as a string without its end.
+// a character. It reports false for a text that has no text in the span: one without a token, and
+// one that the lexer cannot read, because it is not valid UTF-8, or holds a NUL byte or a token that
+// is [token.Illegal], such as a string without its end.
 func spanQueryText(src string) (string, bool) {
 	if !utf8.ValidString(src) {
 		return "", false
@@ -217,22 +217,15 @@ func isLiteral(kind token.Kind) bool {
 	return false
 }
 
-// isPlainParameter reports whether the text of a token of the kind [token.Variable] is a parameter
-// that the text of a span keeps as it is written: ?, ? and digits, or :, @, or $ and a name of ASCII
-// letters, digits, and _. The lexer also reads as one parameter a name with :: in it, a name with $
-// or a character beyond ASCII in it, a name after #, and a name followed by any text up to a ) in
-// the style of Tcl, such as $a(hunter2), whose text the application can choose freely, and the span
-// replaces each of them by ?.
+// isPlainParameter reports whether the text of a token of the kind [token.Variable], as [token.Next]
+// reads it, is a parameter that the text of a span keeps as it is written: ?, ? and digits, or :, @,
+// or $ and a name of ASCII letters, digits, and _. Any other parameter, such as #a, $a::b, :a$b, or
+// $a(hunter2), holds more than such a name, up to text in parentheses, and the span replaces it by
+// ?. The lexer reads ? only with digits after it, and every other first byte of a parameter only
+// with more after it, so a parameter is plain exactly when it does not start with # and has nothing
+// but letters, digits, and _ after its first byte.
 func isPlainParameter(text string) bool {
-	if text[0] == '?' {
-		for _, c := range []byte(text[1:]) {
-			if c < '0' || c > '9' {
-				return false
-			}
-		}
-		return true
-	}
-	if len(text) < 2 || !strings.ContainsRune(":@$", rune(text[0])) {
+	if text[0] == '#' {
 		return false
 	}
 	for _, c := range []byte(text[1:]) {

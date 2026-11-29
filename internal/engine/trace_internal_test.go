@@ -38,7 +38,7 @@ func TestSpanQueryText(t *testing.T) {
 		{"should replace a hexadecimal integer and a number with digit separators", "select 0x1F, 1_000, .5 from t", "select ?, ?, ? from t", true},
 		{"should keep the sign of a number in front of its ?", "update t set c = -5 where k = +7", "update t set c = -? where k = +?", true},
 		{"should keep NULL, TRUE, FALSE, and the keywords of the clock", "select null, true, false, current_timestamp from t where c is not null", "select null, true, false, current_timestamp from t where c is not null", true},
-		{"should keep the parameters of every plain form", "select ?, ?12, :a, @b_2, $C3 from t", "select ?, ?12, :a, @b_2, $C3 from t", true},
+		{"should keep the parameters of every plain form", "select ?, ?0, ?90, :azAZ09_, @_, $C3 from t", "select ?, ?0, ?90, :azAZ09_, @_, $C3 from t", true},
 		{"should replace a parameter in the form of Tcl, whose parentheses can hold any text, by ?", "select $a(hunter2), :b(x'00'), @c(--) from t", "select ?, ?, ? from t", true},
 		{"should replace a parameter with :: in its name by ?", "select $a::hunter2, :b::c from t", "select ?, ? from t", true},
 		{"should replace a parameter that starts with # by ?", "select #hunter2 from t", "select ? from t", true},
@@ -69,7 +69,7 @@ func TestSpanQueryText(t *testing.T) {
 	}
 }
 
-// TestHegel_spanQueryText checks the laws of [queryText] for the texts that [drawSQL] writes, which are
+// TestHegel_spanQueryText checks the laws of [spanQueryText] for the texts that [drawSQL] writes, which are
 // mostly tokens that the lexer reads, and now and then a text of any characters: for a text that the
 // lexer reads, the result lexes again, holds no token that can hold data, as [heldData] says, and has
 // the tokens of the text that are not spaces or comments, in their order, with a ? in the place of
@@ -140,8 +140,7 @@ func hegelOptions(cases int) []hegel.Option {
 
 // placeheld gives the texts of the tokens of src, as the lexer reads them, without spaces and
 // comments, and with ? for each literal and for each parameter that [plainParameter] does not match,
-// and reports whether the lexer reads src: whether it is valid
-// UTF-8 and every token of it is legal.
+// and reports whether the lexer reads src: whether it is valid UTF-8 and every token of it is legal.
 func placeheld(src string) ([]string, bool) {
 	if !utf8.ValidString(src) {
 		return nil, false
@@ -174,13 +173,15 @@ var plainParameter = regexp.MustCompile(`^(\?[0-9]*|[:@$][A-Za-z0-9_]+)$`)
 // heldData gives the first token of src that can hold data of the application's, and reports whether
 // there is one: a token that is not a keyword, a name, an operator, a punctuation mark, a space, a
 // comment, or a parameter that [plainParameter] matches. A literal is such a token, and so is a
-// parameter such as $a(hunter2), $a::b, or #a, whose text the application can choose freely.
+// parameter such as $a(hunter2), $a::b, or #a, and every kind that this list does not name.
 func heldData(src string) (string, bool) {
 	for _, tk := range token.Tokens(src) {
 		switch {
-		case tk.Kind == token.Illegal, literalKinds[tk.Kind]:
-			return tk.Text(src), true
-		case tk.Kind == token.Variable && !plainParameter.MatchString(tk.Text(src)):
+		case tk.Kind.IsKeyword(), tk.Kind == token.ID, tk.Kind == token.Space, tk.Kind == token.Comment:
+		case token.Semi <= tk.Kind && tk.Kind <= token.GE:
+			// An operator or a punctuation mark.
+		case tk.Kind == token.Variable && plainParameter.MatchString(tk.Text(src)):
+		default:
 			return tk.Text(src), true
 		}
 	}
@@ -459,6 +460,8 @@ func TestReport_span(t *testing.T) {
 			"select * from t where k = 12345 'hunter2'",
 			"select 'hunter2",
 			"insert into t values (1 x'68756e74657232')",
+			"select * from t where k = $a(hunter2)",
+			"select * from t where k = :a::hunter2",
 		} {
 			t.Run(src, func(t *testing.T) {
 				tr := newTraced(t, newTable())

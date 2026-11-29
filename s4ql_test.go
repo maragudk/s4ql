@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
@@ -764,9 +765,9 @@ func TestOptions_TracerProvider(t *testing.T) {
 	const create = "create table t (k int primary key, v text, w text) strict, without rowid"
 
 	t.Run("should trace a read in autocommit as the one span of its statement below the caller's span", func(t *testing.T) {
-		db, spans := openTraced(t)
-		execTraced(t, db, t.Context(), create)
-		execTraced(t, db, t.Context(), "insert into t (k, v, w) values (1, 'hunter2', ?)", "hunter2")
+		db, spans, open := openTraced(t)
+		execTraced(t, t.Context(), db, create)
+		execTraced(t, t.Context(), db, "insert into t (k, v, w) values (1, 'hunter2', ?)", "hunter2")
 
 		ctx, caller := spans.Provider.Tracer("test").Start(t.Context(), "caller")
 		rows, err := db.QueryContext(ctx, "select k from t where v = 'hunter2' and w = ?", "hunter2")
@@ -782,23 +783,23 @@ func TestOptions_TracerProvider(t *testing.T) {
 		caller.End()
 		is.EqualSlice(t, []int64{1}, keys)
 
-		checkTrace(t, spans, caller, `
+		checkTrace(t, spans, open, caller, `
 caller internal
-  s4ql.statement client "select k from t where v = ? and w = ?"
+  s4ql.statement client db.collection.name="t" db.operation.name="select" db.query.text="select k from t where v = ? and w = ?" db.system.name="s4ql"
 `)
 	})
 
 	t.Run("should trace a write in autocommit as its statement, its commit below that, and the requests of the commit below that", func(t *testing.T) {
-		db, spans := openTraced(t)
-		execTraced(t, db, t.Context(), create)
+		db, spans, open := openTraced(t)
+		execTraced(t, t.Context(), db, create)
 
 		ctx, caller := spans.Provider.Tracer("test").Start(t.Context(), "caller")
-		execTraced(t, db, ctx, "insert into t (k, v, w) values (1, 'hunter2', ?)", "hunter2")
+		execTraced(t, ctx, db, "insert into t (k, v, w) values (1, 'hunter2', ?)", "hunter2")
 		caller.End()
 
-		checkTrace(t, spans, caller, `
+		checkTrace(t, spans, open, caller, `
 caller internal
-  s4ql.statement client "insert into t (k, v, w) values (?, ?, ?)"
+  s4ql.statement client db.collection.name="t" db.operation.name="insert" db.query.text="insert into t (k, v, w) values (?, ?, ?)" db.system.name="s4ql"
     s4ql.commit internal
       s3.create client
       s3.swap client
@@ -806,19 +807,19 @@ caller internal
 	})
 
 	t.Run("should trace a commit that fills the write-ahead log with a checkpoint below the commit", func(t *testing.T) {
-		db, spans := openTraced(t)
-		execTraced(t, db, t.Context(), "create table b (k int primary key, v blob) strict, without rowid")
+		db, spans, open := openTraced(t)
+		execTraced(t, t.Context(), db, "create table b (k int primary key, v blob, w text, x text) strict, without rowid")
 
-		// A blob of 5 MiB fills 1280 pages of SQLite's default size of 4096 bytes, so the commit puts
-		// more than 1000 frames into the log of the cache, from which it checkpoints the cache. The
-		// writes of the other cases put a few frames into a new cache, and none checkpoints.
+		// A commit checkpoints the cache from 1000 frames in its write-ahead log. A blob of 5 MiB
+		// fills 1280 pages of SQLite's default size of 4096 bytes, so it puts more than that into the
+		// log, and the few frames of the writes of the other cases into a new cache put far less.
 		ctx, caller := spans.Provider.Tracer("test").Start(t.Context(), "caller")
-		execTraced(t, db, ctx, "insert into b (k, v) values (1, ?)", make([]byte, 5<<20))
+		execTraced(t, ctx, db, "insert into b (k, v, w, x) values (1, ?, 'hunter2', ?)", make([]byte, 5<<20), "hunter2")
 		caller.End()
 
-		checkTrace(t, spans, caller, `
+		checkTrace(t, spans, open, caller, `
 caller internal
-  s4ql.statement client "insert into b (k, v) values (?, ?)"
+  s4ql.statement client db.collection.name="b" db.operation.name="insert" db.query.text="insert into b (k, v, w, x) values (?, ?, ?, ?)" db.system.name="s4ql"
     s4ql.commit internal
       s3.create client
       s3.swap client
@@ -827,8 +828,8 @@ caller internal
 	})
 
 	t.Run("should trace a transaction below the span of its begin, its commit and the requests below the transaction, and its statements below the spans of their own calls", func(t *testing.T) {
-		db, spans := openTraced(t)
-		execTraced(t, db, t.Context(), create)
+		db, spans, open := openTraced(t)
+		execTraced(t, t.Context(), db, create)
 
 		tracer := spans.Provider.Tracer("test")
 		ctx, caller := tracer.Start(t.Context(), "caller")
@@ -847,23 +848,23 @@ caller internal
 		is.NotError(t, tx.Commit())
 		caller.End()
 
-		checkTrace(t, spans, caller, `
+		checkTrace(t, spans, open, caller, `
 caller internal
   begin internal
-    s4ql.transaction internal
+    s4ql.transaction internal db.system.name="s4ql"
       s4ql.commit internal
         s3.create client
         s3.swap client
   first internal
-    s4ql.statement client "insert into t (k, v, w) values (?, ?, ?)"
+    s4ql.statement client db.collection.name="t" db.operation.name="insert" db.query.text="insert into t (k, v, w) values (?, ?, ?)" db.system.name="s4ql"
   second internal
-    s4ql.statement client "update t set w = ? || ? where k = ?"
+    s4ql.statement client db.collection.name="t" db.operation.name="update" db.query.text="update t set w = ? || ? where k = ?" db.system.name="s4ql"
 `)
 	})
 
 	t.Run("should trace a transaction that is rolled back below the span of its begin, without a commit or requests, and its statements below the spans of their own calls", func(t *testing.T) {
-		db, spans := openTraced(t)
-		execTraced(t, db, t.Context(), create)
+		db, spans, open := openTraced(t)
+		execTraced(t, t.Context(), db, create)
 
 		tracer := spans.Provider.Tracer("test")
 		ctx, caller := tracer.Start(t.Context(), "caller")
@@ -882,39 +883,35 @@ caller internal
 		is.NotError(t, tx.Rollback())
 		caller.End()
 
-		checkTrace(t, spans, caller, `
+		checkTrace(t, spans, open, caller, `
 caller internal
   begin internal
-    s4ql.transaction internal
+    s4ql.transaction internal db.system.name="s4ql"
   first internal
-    s4ql.statement client "insert into t (k, v, w) values (?, ?, ?)"
+    s4ql.statement client db.collection.name="t" db.operation.name="insert" db.query.text="insert into t (k, v, w) values (?, ?, ?)" db.system.name="s4ql"
   second internal
-    s4ql.statement client "select w from t where v = ? and w = ?"
+    s4ql.statement client db.collection.name="t" db.operation.name="select" db.query.text="select w from t where v = ? and w = ?" db.system.name="s4ql"
 `)
 	})
 }
 
 // execTraced runs the statement query with the arguments on db, in ctx, and fails the test if it
 // fails.
-func execTraced(t *testing.T, db *sql.DB, ctx context.Context, query string, args ...any) {
+func execTraced(t *testing.T, ctx context.Context, db *sql.DB, query string, args ...any) {
 	t.Helper()
 	_, err := db.ExecContext(ctx, query, args...)
 	is.NotError(t, err, query)
 }
 
-// backgroundSpans are the names of the spans of the work of an instance that no call of the
-// application starts: the lease, the watch of the manifest, catch-up, and the settling of unknown
-// outcomes.
-var backgroundSpans = []string{"s4ql.lease", "s4ql.watch", "s4ql.catch_up", "s4ql.settle"}
-
-// checkTrace of the span caller, which has ended, among the spans of the test: that the spans of its
-// trace are the tree want, as [spanTree.render] writes it, all of the scope of s4ql but the caller's
-// own, and none with a status; that every span of background work, also one that has not ended, is
-// in a trace of its own, of which the root is background work too, and that the instance has begun
-// such work; and that no span holds the marked value hunter2 in an attribute, an event, or a status.
-// It only looks at the caller's trace for the tree, so that background work during the test, such as
-// a renewal of the lease, cannot change it.
-func checkTrace(t *testing.T, spans *s3test.Spans, caller trace.Span, want string) {
+// checkTrace of the span caller, which has ended, among the spans of the test, which opened its
+// database in the context of the span open: that the spans of the caller's trace have all ended and
+// are the tree want, as [spanTree.render] writes it, of the scope of s4ql but for the test's own, and
+// none with a status; that the instance has begun background work (the lease, the watch of the
+// manifest, catch-up, or the settling of unknown outcomes), none of which is in the trace of open or
+// of caller; and that no span holds the marked value hunter2 in its name, an attribute, an event, or
+// its status. It only looks at the caller's trace for the tree, so that background work during the
+// test, such as a renewal of the lease, cannot change it.
+func checkTrace(t *testing.T, spans *s3test.Spans, open, caller trace.Span, want string) {
 	t.Helper()
 	id := caller.SpanContext().TraceID()
 	tree := treeOf(spans.Ended(), id)
@@ -923,35 +920,27 @@ func checkTrace(t *testing.T, spans *s3test.Spans, caller trace.Span, want strin
 	got, rendered := tree.render(top)
 	is.Equal(t, strings.TrimPrefix(want, "\n"), got)
 	is.Equal(t, len(tree), rendered, "every span of the trace descends from the caller's span")
+	is.Equal(t, len(tree), len(treeOf(spans.Started(), id)), "every span of the trace has ended")
 	for _, s := range tree {
-		if s.SpanContext().SpanID() != caller.SpanContext().SpanID() && !slices.Contains([]string{"begin", "first", "second"}, s.Name()) {
+		if s.InstrumentationScope().Name != "test" {
 			is.Equal(t, "maragu.dev/s4ql", s.InstrumentationScope().Name, s.Name())
 		}
 		is.Equal(t, codes.Unset, s.Status().Code, s.Name())
 	}
 
-	started := map[trace.SpanID]sdktrace.ReadOnlySpan{}
-	for _, s := range spans.Started() {
-		started[s.SpanContext().SpanID()] = s
-	}
+	opened := treeOf(spans.Started(), open.SpanContext().TraceID())
+	is.Equal(t, 1, len(opened), "only the span of the open is in its trace")
 	var background int
-	for _, s := range started {
-		if !slices.Contains(backgroundSpans, s.Name()) {
-			continue
+	for _, s := range spans.Started() {
+		if slices.Contains([]string{"s4ql.lease", "s4ql.watch", "s4ql.catch_up", "s4ql.settle"}, s.Name()) {
+			background++
+			is.True(t, s.SpanContext().TraceID() != id, s.Name()+" is in the caller's trace")
 		}
-		background++
-		is.True(t, s.SpanContext().TraceID() != id, s.Name()+" is in the caller's trace")
-		root := s
-		for root.Parent().IsValid() {
-			parent, ok := started[root.Parent().SpanID()]
-			is.True(t, ok, "the parent of "+root.Name()+" is a span of the test")
-			root = parent
-		}
-		is.True(t, slices.Contains(backgroundSpans, root.Name()), s.Name()+" is in the trace of "+root.Name())
 	}
 	is.True(t, background > 0, "the instance has begun background work, such as the take of the lease")
 
 	for _, s := range spans.Started() {
+		is.True(t, !strings.Contains(s.Name(), "hunter2"), s.Name())
 		is.True(t, !strings.Contains(s.Status().Description, "hunter2"), s.Name())
 		for _, kv := range s.Attributes() {
 			is.True(t, !strings.Contains(kv.Value.String(), "hunter2"), s.Name()+" "+string(kv.Key))
@@ -966,20 +955,23 @@ func checkTrace(t *testing.T, spans *s3test.Spans, caller trace.Span, want strin
 }
 
 // openTraced opens a database on a server of objects in memory, whose spans it records, and waits
-// until it serves. The database is closed when the test ends.
-func openTraced(t *testing.T) (*sql.DB, *s3test.Spans) {
+// until it serves, both in the context of the span that it gives, which has ended. The database is
+// closed when the test ends.
+func openTraced(t *testing.T) (*sql.DB, *s3test.Spans, trace.Span) {
 	t.Helper()
 	s3test.Isolate(t)
 	srv := newObjectStore(t)
 	spans := s3test.Trace(t)
-	db, err := s4ql.Open(t.Context(), s4ql.Options{
+	ctx, open := spans.Provider.Tracer("test").Start(t.Context(), "open")
+	db, err := s4ql.Open(ctx, s4ql.Options{
 		Bucket: "bucket", Prefix: "db", Endpoint: srv.URL, Region: "eu-north-1", AccessKeyID: "id", SecretAccessKey: "secret",
 		PathStyle: true, CacheDir: t.TempDir(), TracerProvider: spans.Provider,
 	})
 	is.NotError(t, err)
 	t.Cleanup(func() { is.NotError(t, db.Close()) })
-	is.NotError(t, db.PingContext(t.Context()))
-	return db, spans
+	is.NotError(t, db.PingContext(ctx))
+	open.End()
+	return db, spans, open
 }
 
 // spanTree is the spans of one trace, by their IDs.
@@ -997,9 +989,10 @@ func treeOf(spans []sdktrace.ReadOnlySpan, id trace.TraceID) spanTree {
 }
 
 // render the span top and the spans of the tree that descend from it, one line for each, and give
-// the number of lines. A line has the span's name, its kind, and its db.query.text in quotes if it
-// has one, indented by two spaces for each span above it, and each span is followed by its children
-// in the order of their names, and of their lines for children of the same name.
+// the number of lines. A line has the span's name, its kind, and its attributes of the semantic
+// conventions for databases, db.collection.name, db.operation.name, db.query.text, and
+// db.system.name, in the order of their keys, indented by two spaces for each span above it, and each span
+// is followed by its children in the order of their lines.
 func (tree spanTree) render(top sdktrace.ReadOnlySpan) (string, int) {
 	children := map[trace.SpanID][]sdktrace.ReadOnlySpan{}
 	for _, s := range tree {
@@ -1008,9 +1001,11 @@ func (tree spanTree) render(top sdktrace.ReadOnlySpan) (string, int) {
 	var lines func(s sdktrace.ReadOnlySpan, depth int) []string
 	lines = func(s sdktrace.ReadOnlySpan, depth int) []string {
 		line := strings.Repeat("  ", depth) + s.Name() + " " + s.SpanKind().String()
-		for _, kv := range s.Attributes() {
-			if kv.Key == "db.query.text" {
-				line += fmt.Sprintf(" %q", kv.Value.AsString())
+		attrs := slices.Clone(s.Attributes())
+		slices.SortFunc(attrs, func(a, b attribute.KeyValue) int { return strings.Compare(string(a.Key), string(b.Key)) })
+		for _, kv := range attrs {
+			if slices.Contains([]attribute.Key{"db.collection.name", "db.operation.name", "db.query.text", "db.system.name"}, kv.Key) {
+				line += fmt.Sprintf(" %v=%q", kv.Key, kv.Value.String())
 			}
 		}
 		var below [][]string
