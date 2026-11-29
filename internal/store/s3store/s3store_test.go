@@ -1056,7 +1056,8 @@ func requestSpan(t *testing.T, s *s3test.Spans, e *events, parent trace.SpanCont
 	is.Equal(t, event["duration.total"].Duration(), span.EndTime().Sub(span.StartTime()))
 	is.Equal(t, op, attrs["operation"].AsString())
 	is.Equal(t, "bucket", attrs["aws.s3.bucket"].AsString())
-	is.Equal(t, event["store.key"].String(), attrs["aws.s3.key"].AsString())
+	// The span's key is valid UTF-8 also where the event's is not.
+	is.Equal(t, strings.ToValidUTF8(event["store.key"].String(), "�"), attrs["aws.s3.key"].AsString())
 	is.Equal(t, "us-east-1", attrs["cloud.region"].AsString())
 	is.Equal(t, event["outcome"].String(), attrs["outcome"].AsString())
 	is.Equal(t, event["store.bytes"].Int64(), attrs["store.bytes"].AsInt64())
@@ -1169,6 +1170,10 @@ func TestClient_spans(t *testing.T) {
 		}},
 		{name: "not_sent on a get of a key that the store does not take", call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
 			_, _, err := c.Get(ctx, "a/../b")
+			is.True(t, err != nil)
+		}},
+		{name: "not_sent on a create of a key that is not valid UTF-8", call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
+			_, err := c.Create(ctx, "k\xff", strings.NewReader("data"), nil)
 			is.True(t, err != nil)
 		}},
 		{name: "unknown on a create that the store fails", sent: true, answered: true, call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
@@ -1486,12 +1491,14 @@ func realBucket(t *testing.T) s3store.Options {
 
 // realClient of the bucket of opts, and a plain client of the SDK for what the store's interface
 // cannot do, such as delete. The spans of the client are written to the log of the test if it
-// fails, as [s3test.Trace] does, so that a failure shows what went over the wire.
+// fails, as [s3test.Trace] does, so that a failure shows what went over the wire. The client is
+// closed when the test ends.
 func realClient(t *testing.T, opts s3store.Options) (*s3store.Client, *s3.Client) {
 	t.Helper()
 	opts.Tracer = s3test.Trace(t).Tracer()
 	c, err := s3store.New(t.Context(), opts)
 	is.NotError(t, err)
+	t.Cleanup(func() { _ = c.Close() })
 	raw, err := s3test.Config{
 		Bucket: opts.Bucket, Endpoint: opts.Endpoint, Region: opts.Region, PathStyle: opts.PathStyle,
 		AccessKeyID: opts.AccessKeyID, SecretAccessKey: opts.SecretAccessKey,

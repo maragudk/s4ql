@@ -78,3 +78,109 @@ Nothing yet.
 ### Future work
 
 None yet.
+
+## Step 2: the option, the tracer handed down, the spans of `s3store`, and the record of the tests against a real bucket
+
+**Author:** builder (otel-s3)
+
+### Prompt Context
+
+**Verbatim prompt:** (the requirements of step 1)
+**Interpretation:** build items 1 to 6 of the brief, review them, and run the checks before landing.
+**Inferred intent:** one span per request to S3 that agrees with its event, at negligible cost without a provider.
+
+### What I did
+
+- `go get go.opentelemetry.io/otel@v1.47.0 go.opentelemetry.io/otel/trace@v1.47.0 go.opentelemetry.io/otel/sdk@v1.47.0` and `go mod tidy`, here and in the module `/internal/sqlite/crosscheck`, which depends on the library and on `s3test`. Direct: `go.opentelemetry.io/otel`, `go.opentelemetry.io/otel/trace`, `go.opentelemetry.io/otel/sdk`, all v1.47.0. Indirect: `github.com/cespare/xxhash/v2` v2.3.0, `github.com/go-logr/logr` v1.4.4, `github.com/go-logr/stdr` v1.2.2, `github.com/google/uuid` v1.6.0, `go.opentelemetry.io/auto/sdk` v1.2.1, `go.opentelemetry.io/otel/log` v1.47.0, `go.opentelemetry.io/otel/metric` v1.47.0. Attribute keys come from `go.opentelemetry.io/otel/semconv/v1.43.0`, the newest that v1.47.0 ships.
+- `s4ql.Options.TracerProvider` in `/s4ql.go`, and `Options.tracer`, which makes the one tracer of the scope `maragu.dev/s4ql` (no-op without a provider). `/conn.go` hands it to `core.Options.Tracer` and `engine.Options.Tracer`; `Options.connector` to `s3store.Options.Tracer`. The internal packages take a `trace.Tracer`, not a provider, so the scope's name is written once. The core keeps it in its options (defaulted in `withDefaults`), the engine in a field; the linter did not object to either.
+- In `/internal/store/s3store/s3store.go`, `Client.start` starts the span with the same `time.Now` as the event; `request.trace`, the middleware that counted attempts, adds the hooks `GotConn`, `WroteHeaders`, and `GotFirstResponseByte` for the events `send` and `first_byte` only while the span records, and reads the address of the store from the signed request and the version of HTTP from the raw answer in the metadata. In `/internal/store/s3store/telemetry.go`, `request.end` logs the event with the context that carries the span, and `request.endSpan` sets the attributes of the end, records the error of a failure, and ends the span at the time the event's duration ends.
+- `/internal/store/s3test/trace.go`: `s3test.Trace`, `Spans`, and `WriteSpans`. The tests against a real bucket (`TestClient_conformance`, `TestClient_realBucket`, `TestClient_core`, `TestOpen_realBucket`) record each subtest's spans; `TestClient_conformance` now makes a client for each subtest, so that a failure writes only its own spans.
+- Tests: `TestClient_spans` (one case for each outcome, 20 cases, plus a reused connection, a read sent twice, no trace context in the requests, and no span without a tracer), `TestTrace` (the helper on the fake, with a `testing.TB` whose cleanups and failure are the test's own), `TestClient_protocolVersion` (an internal test whose canned answer is HTTP/1.0), `TestOptions_TracerProvider` in the root package (a write through `s4ql.Open` on a small object store in memory), and `BenchmarkClient_Get`.
+- depguard rules in `/.golangci.yml`: the SDK only in tests and in `s3test`, and the package `go.opentelemetry.io/otel` (the global provider) nowhere. A probe file showed both firing.
+- The notes: `/docs/todo/tracing.md`, the pointer in `/docs/todo/storage-core.md`, the index in `/docs/todo.md`, and two lines in `/internal/store/s3store/README.md`.
+
+### Why
+
+The span ends in `request.end`, so its outcome and duration are the event's by construction, and the tests compare them for every outcome.
+
+### What worked
+
+- The first run of the span tests failed only on one case, and the failure printed the spans through the new helper, which showed the cause at once:
+
+  ```
+  s3.create ... status=Error "create failed"
+  	attributes: ... outcome="unknown" store.bytes=4 attempts=1 network.protocol.version="0.0"
+  ```
+
+  A request whose connection is cut has an empty `http.Response` in the SDK's metadata. The version is now taken only from an answer whose `ProtoMajor` is not 0.
+- `go test -count=1 -short . ./internal/store/... ./internal/core/ ./internal/engine/` and `go test -count=1 -short -race . ./internal/store/...` pass. The new tests pass `-count=50`, also under `-race`, and `-count=30 -race` while `go test -race ./internal/core/` ran beside them. `make lint` and `make check-browser` pass.
+
+### What didn't work
+
+- `go build ./...` after the first `go get`: `missing go.sum entry for module providing package github.com/google/uuid (imported by go.opentelemetry.io/otel/sdk/resource)`. `go mod tidy` fixed it.
+- `out.RawResponse undefined (type "github.com/aws/smithy-go/middleware".FinalizeOutput has no field or method RawResponse)`: a middleware of the step Finalize sees no raw answer. `awsmiddleware.GetRawResponse(metadata)` has it, also for an answer that the SDK fails, because `AddRawResponse` sets it before the error is returned.
+- `golangci-lint`: `SA1019: (go.opentelemetry.io/otel/attribute.Value).Emit is deprecated: Use [Value.String] instead.`
+- Without credentials, `go test` without `-short` fails `TestClient_conformance`, `TestClient_realBucket`, `TestClient_core`, `TestOpen_realBucket`, and `TestDeleteOld_realBucket` with "the tests against a real bucket cannot run", as they should. They were not run.
+- The harness refused shell commands with Python here-documents or several commands in a row, as "too complex to verify that it stays inside the worktree"; edits went through the editor instead.
+
+### What I learned
+
+- `tracetest.SpanRecorder.Started` gives the spans that have not ended too, which is what a test that hangs or fails mid-request needs in its record.
+- The no-op tracer returns the parent's span when the context carries a span that does not record, so the event's context is the caller's span without a provider, as the tests show.
+
+### What was tricky
+
+- `GotConn` runs on the caller's goroutine and `WroteHeaders` on the transport's write loop, so the connection of the next attempt is kept under a mutex in the request.
+- The key of a request that the client refuses may not be valid UTF-8, and OTLP's strings must be; the span's key replaces such bytes (found by the review).
+
+### What warrants review
+
+- The outcomes that count as errors: exactly those whose event is at Warn. `not_found` on a swap and `incomplete` on a read are not errors, by that rule.
+- `server.port` defaults to 443 or 80 by the scheme where the URL has no port (found by the review).
+- `TestOptions_TracerProvider` asserts at least two creates and two swaps in the caller's trace, not exactly, because a renewal of the lease could come between.
+
+### Future work
+
+The spans of the core and of the engine, as `/docs/todo/tracing.md` lists them.
+
+## Step 3: self-review
+
+**Author:** builder (otel-s3)
+
+### Prompt Context
+
+**Verbatim prompt:** (the requirements of step 1, "Self-review and landing")
+**Interpretation:** review the diff with competing reviewers, fix what matters, and land.
+**Inferred intent:** catch what the builder cannot see in its own work.
+
+### What I did
+
+Ran the skill `code-review` at the level medium over the branch. It found no bug of weight and four nits, all fixed: the key of a refused request with bytes that are not UTF-8 on the span (now replaced, with a case in `TestClient_spans`); no `server.port` for an endpoint without a port (now 443 or 80 by the scheme, tested in `TestClient_protocolVersion` on `http://store.invalid`); `realClient` not closing the clients that it now makes for each subtest (now closed in a cleanup that runs before the spans are written); and a doc comment of `newConnector` that was not rewrapped.
+
+### Why
+
+The review reads the diff without my assumptions.
+
+### What worked
+
+Every finding came with a scenario that could be checked against the code, and each was real.
+
+### What didn't work
+
+Nothing.
+
+### What I learned
+
+The fake's explicit port hid the missing default port; a canned client on an endpoint without a port shows it.
+
+### What was tricky
+
+Nothing.
+
+### What warrants review
+
+Nothing beyond step 2.
+
+### Future work
+
+None.

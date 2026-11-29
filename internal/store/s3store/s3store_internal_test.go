@@ -691,7 +691,7 @@ func (d *canned) client() *Client {
 }
 
 func TestClient_protocolVersion(t *testing.T) {
-	t.Run("should give a span the version of HTTP that the answer came with", func(t *testing.T) {
+	t.Run("should give a span the version of HTTP that the answer came with, and the port of the scheme of an endpoint without one", func(t *testing.T) {
 		d := &canned{answer: func(r *http.Request) *http.Response {
 			res := answer(http.StatusOK, `"v"`, "")
 			res.Proto, res.ProtoMinor = "HTTP/1.0", 0
@@ -704,13 +704,21 @@ func TestClient_protocolVersion(t *testing.T) {
 		is.NotError(t, err)
 		ended := s.Ended()
 		is.Equal(t, 1, len(ended))
-		var version string
+		var version, address string
+		var port int64
 		for _, kv := range ended[0].Attributes() {
-			if kv.Key == "network.protocol.version" {
+			switch kv.Key {
+			case "network.protocol.version":
 				version = kv.Value.AsString()
+			case "server.address":
+				address = kv.Value.AsString()
+			case "server.port":
+				port = kv.Value.AsInt64()
 			}
 		}
 		is.Equal(t, "1.0", version)
+		is.Equal(t, "store.invalid", address)
+		is.Equal(t, int64(80), port)
 	})
 }
 

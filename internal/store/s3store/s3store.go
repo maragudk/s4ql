@@ -578,7 +578,8 @@ func (c *Client) start(ctx context.Context, op, key string) *request {
 		span.SetAttributes(
 			attribute.String("operation", op),
 			semconv.AWSS3Bucket(c.bucket),
-			semconv.AWSS3Key(key),
+			// A key that the client refuses may not be valid UTF-8, which an exporter may fail on.
+			semconv.AWSS3Key(strings.ToValidUTF8(key, "�")),
 			semconv.CloudRegion(c.region),
 		)
 	}
@@ -614,7 +615,14 @@ func (r *request) trace(o *s3.Options) {
 				}
 				if req, ok := in.Request.(*smithyhttp.Request); ok {
 					r.span.SetAttributes(semconv.ServerAddress(req.URL.Hostname()))
-					if port, err := strconv.Atoi(req.URL.Port()); err == nil {
+					port := req.URL.Port()
+					switch {
+					case port == "" && req.URL.Scheme == "https":
+						port = "443"
+					case port == "" && req.URL.Scheme == "http":
+						port = "80"
+					}
+					if port, err := strconv.Atoi(port); err == nil {
 						r.span.SetAttributes(semconv.ServerPort(port))
 					}
 				}
