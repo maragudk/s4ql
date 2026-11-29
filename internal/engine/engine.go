@@ -72,7 +72,8 @@ import (
 type Options struct {
 	// Logger of the events of the engine: one for each statement. The default discards them.
 	Logger *slog.Logger
-	// Tracer of the spans of the engine. The default traces nothing.
+	// Tracer of the spans of the engine: one for each statement, and one for each transaction that
+	// spans statements. The default traces nothing, and so does the no-op tracer of package noop.
 	Tracer trace.Tracer
 
 	// bugs planted by the tests of this package.
@@ -92,9 +93,10 @@ type Options struct {
 // use, and a Conn is not: each statement is its own transaction of the database, and the database
 // runs one write transaction at a time, and the read transactions of the connections in parallel.
 type Engine struct {
-	db     database
-	host   host.Host
-	log    *slog.Logger
+	db   database
+	host host.Host
+	log  *slog.Logger
+	// tracer of the spans of the engine, or nil for an engine that makes none.
 	tracer trace.Tracer
 	bugs   bugs
 	// path that the tests force, as [Options.path] says.
@@ -122,8 +124,8 @@ func newEngine(d database, h host.Host, options Options) *Engine {
 		log = slog.New(slog.DiscardHandler)
 	}
 	tracer := options.Tracer
-	if tracer == nil {
-		tracer = noop.NewTracerProvider().Tracer("")
+	if _, off := tracer.(noop.Tracer); off {
+		tracer = nil
 	}
 	e := &Engine{db: d, host: h, log: log, tracer: tracer, bugs: options.bugs, path: options.path}
 	if options.Directions != nil {
@@ -329,6 +331,7 @@ func (c *Conn) begin(ctx context.Context) (writeTx, error) {
 // ROWID, and SQLite does not record an insert into such a table.
 func (c *Conn) Exec(ctx context.Context, src string, args ...*s4qlpb.Value) (Result, error) {
 	r := c.newReport(src)
+	ctx = r.trace(ctx)
 	// Every statement of Exec has logged its event when exec returns, so one without is a panic.
 	defer r.panicked(ctx)
 	return c.exec(ctx, r, src, args)
@@ -377,6 +380,7 @@ func (c *Conn) execPlan(ctx context.Context, r *report, p Plan, text string, arg
 // reads fails.
 func (c *Conn) Query(ctx context.Context, src string, args ...*s4qlpb.Value) (*Rows, error) {
 	r := c.newReport(src)
+	ctx = r.trace(ctx)
 	returned := false
 	defer func() {
 		if !returned {

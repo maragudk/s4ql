@@ -7,6 +7,10 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
+	"go.opentelemetry.io/otel/trace"
+
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/format"
@@ -228,6 +232,10 @@ type report struct {
 	clause, looked, nothing bool
 	// ended is set once the event is logged.
 	ended bool
+	// span of the statement, once [report.trace] has started it, and wall the time on the wall clock
+	// that start is.
+	span trace.Span
+	wall time.Time
 }
 
 // newReportFrom of a statement of the text sql that started at start, on the monotonic clock of the
@@ -363,17 +371,46 @@ func (r *report) at(position format.Name, write bool) {
 	r.position, r.write = &position, write
 }
 
+// trace the statement with a span that starts at its start, as a child of the span of ctx, if the
+// engine has a tracer and the statement has no span yet, and give the context that carries the span
+// of the statement, or ctx for a statement without one.
+func (r *report) trace(ctx context.Context) context.Context {
+	switch {
+	case r.e.tracer == nil:
+		return ctx
+	case r.span != nil:
+		return trace.ContextWithSpan(ctx, r.span)
+	}
+	ctx, r.span, r.wall = r.e.startSpan(ctx, spanStatement, trace.SpanKindClient, r.start)
+	return ctx
+}
+
 // end the statement with err, and log its event, unless it has ended: a statement logs one event.
 // The rows of a RETURNING end after their statement, whose event is logged when it ends.
+//
+// The span of the statement ends with it, as [Engine.emit] says, and one that has none, such as one
+// that was refused before it ran, starts and ends here, so that each event has its span.
 func (r *report) end(ctx context.Context, err error) {
 	if r.ended {
 		return
 	}
 	r.ended = true
-	outcome, level := outcomeOf(err)
-	if !r.e.log.Enabled(ctx, level) {
+	ctx = r.trace(ctx)
+	if r.span == nil {
+		// The engine has no tracer: the event alone, with nothing built for a span.
+		outcome, level := outcomeOf(err)
+		if r.e.log.Enabled(ctx, level) {
+			r.e.log.LogAttrs(ctx, level, eventStatement, r.attrs(level, outcome, err, r.e.host.Monotonic())...)
+		}
 		return
 	}
+	r.e.emit(ctx, unit{event: eventStatement, attrs: r.attrs, span: r.span, start: r.start, wall: r.wall,
+		extra: r.spanAttrs, panicked: errPanicked, failure: "statement failed"}, err)
+}
+
+// attrs of the event of the statement, which ended with err at the time now, with the outcome, at the
+// level.
+func (r *report) attrs(level slog.Level, outcome string, err error, now time.Duration) []slog.Attr {
 	var attrs []slog.Attr
 	if r.kind != "" {
 		attrs = append(attrs, slog.String(attrKind, r.kind), slog.String(attrTable, r.table))
@@ -422,6 +459,22 @@ func (r *report) end(ctx context.Context, err error) {
 	if err != nil {
 		attrs = append(attrs, slog.String(attrError, err.Error()))
 	}
-	attrs = append(attrs, slog.Duration(attrDuration, r.e.host.Monotonic()-r.start))
-	r.e.log.LogAttrs(ctx, level, eventStatement, attrs...)
+	return append(attrs, slog.Duration(attrDuration, now-r.start))
+}
+
+// spanAttrs of the statement that its event does not have, from the semantic conventions of
+// OpenTelemetry for a database: its kind as the name of its operation, its table as the name of its
+// collection, and its text, as [spanQueryText] gives it.
+func (r *report) spanAttrs() []attribute.KeyValue {
+	var kvs []attribute.KeyValue
+	if r.kind != "" {
+		kvs = append(kvs, semconv.DBOperationName(r.kind))
+	}
+	if r.table != "" {
+		kvs = append(kvs, semconv.DBCollectionName(r.table))
+	}
+	if text, ok := spanQueryText(r.sql); ok {
+		kvs = append(kvs, semconv.DBQueryText(text))
+	}
+	return kvs
 }

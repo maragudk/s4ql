@@ -190,6 +190,7 @@ func (c *Conn) refuse(ctx context.Context, src string, start time.Duration, err 
 // their number, or nil if it is right.
 func (c *Conn) execPart(ctx context.Context, src string, p stmt.Part, args []*s4qlpb.Value, count error, start time.Duration) (Result, error) {
 	r := c.newReportFrom(src[p.Span.Start:p.Span.End], start)
+	ctx = r.trace(ctx)
 	// Every statement has logged its event when execPlan returns, so one without is a panic.
 	defer r.panicked(ctx)
 	r.of(p.Statement)
