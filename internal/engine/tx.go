@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"time"
 
+	"go.opentelemetry.io/otel/trace"
+
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/s4qlpb"
@@ -24,6 +26,26 @@ type transaction struct {
 	// statements counts the statements that the connection was given while the transaction was open,
 	// and writes those whose changes it kept.
 	statements, writes int
+	// span of the transaction, on an engine with a tracer, and wall the time on the wall clock that
+	// start is.
+	span trace.Span
+	wall time.Time
+}
+
+// trace the transaction, which began in ctx, with a span that starts at its start, on an engine with
+// a tracer.
+func (t *transaction) trace(ctx context.Context) {
+	if t.e.traced {
+		_, t.span, t.wall = t.e.startSpan(ctx, spanTransaction, trace.SpanKindInternal, t.start)
+	}
+}
+
+// within is ctx with the span of the transaction, if it has one, for the calls of its end.
+func (t *transaction) within(ctx context.Context) context.Context {
+	if t.span == nil {
+		return ctx
+	}
+	return trace.ContextWithSpan(ctx, t.span)
 }
 
 // kind of the transaction, as its event names it.
@@ -77,12 +99,42 @@ func (t *transaction) ended(err error) error {
 	return err
 }
 
-// log the event of the transaction, which ended by how with err.
+// log the event of the transaction, which ended by how with err, with ctx, and end its span. If the
+// log panics, the span still ends, as a transaction that failed.
 func (t *transaction) log(ctx context.Context, how string, err error) {
-	outcome, level := outcomeOf(err)
-	if !t.e.log.Enabled(ctx, level) {
+	if t.span == nil || !t.span.IsRecording() {
+		if t.span != nil {
+			defer t.span.End()
+		}
+		outcome, level := outcomeOf(err)
+		if !t.e.log.Enabled(ctx, level) {
+			return
+		}
+		t.e.log.LogAttrs(ctx, level, eventTransaction, t.attrs(how, outcome, err, t.e.host.Monotonic())...)
 		return
 	}
+	outcome, level := outcomeOf(err)
+	now := t.e.host.Monotonic()
+	attrs := t.attrs(how, outcome, err, now)
+	logged := false
+	defer func() {
+		if !logged {
+			// The log panicked, and the panic goes on.
+			err = errPanicked
+			outcome, level = outcomeOf(err)
+			attrs = t.attrs(how, outcome, err, now)
+		}
+		endSpan(t.span, t.wall, now-t.start, attrs, nil, level >= slog.LevelWarn, err, "transaction failed")
+	}()
+	if t.e.log.Enabled(ctx, level) {
+		t.e.log.LogAttrs(ctx, level, eventTransaction, attrs...)
+	}
+	logged = true
+}
+
+// attrs of the event of the transaction, which ended by how with err at the time now, with the
+// outcome.
+func (t *transaction) attrs(how, outcome string, err error, now time.Duration) []slog.Attr {
 	position := t.position().String()
 	attrs := []slog.Attr{slog.String(attrTxKind, t.kind()), slog.String(attrTxEnd, how),
 		slog.Int(attrTxStatements, t.statements), slog.Int(attrTxWrites, t.writes), slog.String(attrTxPosition, position)}
@@ -93,8 +145,7 @@ func (t *transaction) log(ctx context.Context, how string, err error) {
 	if err != nil {
 		attrs = append(attrs, slog.String(attrError, err.Error()))
 	}
-	attrs = append(attrs, slog.Duration(attrDuration, t.e.host.Monotonic()-t.start))
-	t.e.log.LogAttrs(ctx, level, eventTransaction, attrs...)
+	return append(attrs, slog.Duration(attrDuration, now-t.start))
 }
 
 // Begin a write transaction on the connection, which spans the statements of the connection until
@@ -118,6 +169,7 @@ func (c *Conn) Begin(ctx context.Context) error {
 		return err
 	}
 	c.tx = &transaction{e: c.e, write: w, start: start}
+	c.tx.trace(ctx)
 	return nil
 }
 
@@ -138,6 +190,7 @@ func (c *Conn) BeginReadOnly(ctx context.Context) error {
 		return err
 	}
 	c.tx = &transaction{e: c.e, read: rt, start: start}
+	c.tx.trace(ctx)
 	return nil
 }
 
@@ -207,6 +260,7 @@ func (c *Conn) Commit(ctx context.Context) error {
 		return ErrNoTx
 	}
 	c.tx = nil
+	ctx = t.within(ctx)
 	var err error
 	switch {
 	case t.write != nil && c.rowsRead():
@@ -236,6 +290,7 @@ func (c *Conn) Rollback(ctx context.Context) error {
 		return ErrNoTx
 	}
 	c.tx = nil
+	ctx = t.within(ctx)
 	if c.leaveEnd(t, "rollback", nil) {
 		return nil
 	}
@@ -281,6 +336,7 @@ type ending struct {
 }
 
 func (e ending) end(ctx context.Context) error {
+	ctx = e.t.within(ctx)
 	err := e.t.end(ctx)
 	e.t.log(ctx, e.how, first(e.err, e.t.ended(err)))
 	return err

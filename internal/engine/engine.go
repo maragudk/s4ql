@@ -96,6 +96,9 @@ type Engine struct {
 	host   host.Host
 	log    *slog.Logger
 	tracer trace.Tracer
+	// traced is set for an engine with a tracer of its options that is not the no-op tracer: only such
+	// an engine makes spans.
+	traced bool
 	bugs   bugs
 	// path that the tests force, as [Options.path] says.
 	path path
@@ -122,10 +125,12 @@ func newEngine(d database, h host.Host, options Options) *Engine {
 		log = slog.New(slog.DiscardHandler)
 	}
 	tracer := options.Tracer
-	if tracer == nil {
+	_, off := tracer.(noop.Tracer)
+	traced := tracer != nil && !off
+	if !traced {
 		tracer = noop.NewTracerProvider().Tracer("")
 	}
-	e := &Engine{db: d, host: h, log: log, tracer: tracer, bugs: options.bugs, path: options.path}
+	e := &Engine{db: d, host: h, log: log, tracer: tracer, traced: traced, bugs: options.bugs, path: options.path}
 	if options.Directions != nil {
 		e.seeded = true
 		e.draws.Store(*options.Directions)
@@ -329,6 +334,7 @@ func (c *Conn) begin(ctx context.Context) (writeTx, error) {
 // ROWID, and SQLite does not record an insert into such a table.
 func (c *Conn) Exec(ctx context.Context, src string, args ...*s4qlpb.Value) (Result, error) {
 	r := c.newReport(src)
+	ctx = r.trace(ctx)
 	// Every statement of Exec has logged its event when exec returns, so one without is a panic.
 	defer r.panicked(ctx)
 	return c.exec(ctx, r, src, args)
@@ -377,6 +383,7 @@ func (c *Conn) execPlan(ctx context.Context, r *report, p Plan, text string, arg
 // reads fails.
 func (c *Conn) Query(ctx context.Context, src string, args ...*s4qlpb.Value) (*Rows, error) {
 	r := c.newReport(src)
+	ctx = r.trace(ctx)
 	returned := false
 	defer func() {
 		if !returned {

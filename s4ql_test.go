@@ -23,6 +23,8 @@ import (
 	"testing"
 	"time"
 
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/trace"
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql"
@@ -793,6 +795,130 @@ func TestOptions_TracerProvider(t *testing.T) {
 		is.True(t, requests["s3.create"] >= 2, fmt.Sprint(requests))
 		is.True(t, requests["s3.swap"] >= 2, fmt.Sprint(requests))
 	})
+
+	t.Run("should put a write in autocommit in a span of its statement below the caller's span, and its requests below that", func(t *testing.T) {
+		db, spans := openTraced(t)
+		_, err := db.ExecContext(t.Context(), t1)
+		is.NotError(t, err)
+
+		ctx, caller := spans.Provider.Tracer("test").Start(t.Context(), "caller")
+		_, err = db.ExecContext(ctx, "insert into t1 (v1) values (42)")
+		is.NotError(t, err)
+		caller.End()
+
+		tree := treeOf(spans.Ended(), caller.SpanContext().TraceID())
+		statement := tree.only(t, "s4ql.statement")
+		is.Equal(t, caller.SpanContext().SpanID(), statement.Parent().SpanID())
+		is.Equal(t, trace.SpanKindClient, statement.SpanKind())
+		attrs := map[string]string{}
+		for _, kv := range statement.Attributes() {
+			attrs[string(kv.Key)] = kv.Value.String()
+		}
+		is.Equal(t, "insert into t1 (v1) values (?)", attrs["db.query.text"])
+		is.Equal(t, "insert", attrs["db.operation.name"])
+		is.Equal(t, "t1", attrs["db.collection.name"])
+		is.Equal(t, "s4ql", attrs["db.system.name"])
+		is.Equal(t, 0, len(tree.named("s4ql.transaction")), "a statement of its own has no span of a transaction")
+		requests := tree.below(statement, "s3.create", "s3.swap")
+		is.True(t, len(requests["s3.create"]) >= 1 && len(requests["s3.swap"]) >= 1, fmt.Sprint(requests))
+	})
+
+	t.Run("should put a transaction in a span below the span of its begin, its commit and its requests below that, and its statements below their own parents", func(t *testing.T) {
+		db, spans := openTraced(t)
+		_, err := db.ExecContext(t.Context(), t1)
+		is.NotError(t, err)
+
+		tracer := spans.Provider.Tracer("test")
+		ctx, caller := tracer.Start(t.Context(), "caller")
+		tx, err := db.BeginTx(ctx, nil)
+		is.NotError(t, err)
+		other, statement := tracer.Start(ctx, "statement")
+		_, err = tx.ExecContext(other, "insert into t1 (v1) values (42)")
+		is.NotError(t, err)
+		statement.End()
+		is.NotError(t, tx.Commit())
+		caller.End()
+
+		tree := treeOf(spans.Ended(), caller.SpanContext().TraceID())
+		transaction := tree.only(t, "s4ql.transaction")
+		is.Equal(t, caller.SpanContext().SpanID(), transaction.Parent().SpanID())
+		is.Equal(t, trace.SpanKindInternal, transaction.SpanKind())
+		is.Equal(t, statement.SpanContext().SpanID(), tree.only(t, "s4ql.statement").Parent().SpanID())
+		requests := tree.below(transaction, "s3.create", "s3.swap")
+		is.True(t, len(requests["s3.create"]) >= 1 && len(requests["s3.swap"]) >= 1, fmt.Sprint(requests))
+	})
+}
+
+// openTraced opens a database on a server of objects in memory, whose spans it records, and waits
+// until it serves. The database is closed when the test ends.
+func openTraced(t *testing.T) (*sql.DB, *s3test.Spans) {
+	t.Helper()
+	s3test.Isolate(t)
+	srv := newObjectStore(t)
+	spans := s3test.Trace(t)
+	db, err := s4ql.Open(t.Context(), s4ql.Options{
+		Bucket: "bucket", Prefix: "db", Endpoint: srv.URL, Region: "eu-north-1", AccessKeyID: "id", SecretAccessKey: "secret",
+		PathStyle: true, CacheDir: t.TempDir(), TracerProvider: spans.Provider,
+	})
+	is.NotError(t, err)
+	t.Cleanup(func() { is.NotError(t, db.Close()) })
+	is.NotError(t, db.PingContext(t.Context()))
+	return db, spans
+}
+
+// spanTree is the spans of one trace, by their IDs.
+type spanTree map[trace.SpanID]sdktrace.ReadOnlySpan
+
+// treeOf the spans of the trace with the ID among spans.
+func treeOf(spans []sdktrace.ReadOnlySpan, id trace.TraceID) spanTree {
+	tree := spanTree{}
+	for _, s := range spans {
+		if s.SpanContext().TraceID() == id {
+			tree[s.SpanContext().SpanID()] = s
+		}
+	}
+	return tree
+}
+
+// named spans of the tree, with the name.
+func (tree spanTree) named(name string) []sdktrace.ReadOnlySpan {
+	var spans []sdktrace.ReadOnlySpan
+	for _, s := range tree {
+		if s.Name() == name {
+			spans = append(spans, s)
+		}
+	}
+	return spans
+}
+
+// only span of the tree with the name, which must be the only one.
+func (tree spanTree) only(t *testing.T, name string) sdktrace.ReadOnlySpan {
+	t.Helper()
+	spans := tree.named(name)
+	is.Equal(t, 1, len(spans), name)
+	return spans[0]
+}
+
+// below gives the spans of the tree with the names that descend from top, by their names.
+func (tree spanTree) below(top sdktrace.ReadOnlySpan, names ...string) map[string][]sdktrace.ReadOnlySpan {
+	found := map[string][]sdktrace.ReadOnlySpan{}
+	for _, s := range tree {
+		if !slices.Contains(names, s.Name()) {
+			continue
+		}
+		for p := s.Parent(); p.IsValid(); {
+			if p.SpanID() == top.SpanContext().SpanID() {
+				found[s.Name()] = append(found[s.Name()], s)
+				break
+			}
+			parent, ok := tree[p.SpanID()]
+			if !ok {
+				break
+			}
+			p = parent.Parent()
+		}
+	}
+	return found
 }
 
 // newObjectStore is a server of objects in memory that [s4ql.Open] can work on, with the bucket

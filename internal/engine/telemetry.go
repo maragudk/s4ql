@@ -7,6 +7,10 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
+	"go.opentelemetry.io/otel/trace"
+
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/format"
@@ -228,6 +232,10 @@ type report struct {
 	clause, looked, nothing bool
 	// ended is set once the event is logged.
 	ended bool
+	// span of the statement, once [report.trace] has started it, and wall the time on the wall clock
+	// that start is.
+	span trace.Span
+	wall time.Time
 }
 
 // newReportFrom of a statement of the text sql that started at start, on the monotonic clock of the
@@ -363,17 +371,67 @@ func (r *report) at(position format.Name, write bool) {
 	r.position, r.write = &position, write
 }
 
+// trace the statement with a span, as a child of the span of ctx, which starts at the start of the
+// statement, on an engine with a tracer, unless it has one, and give the context that carries it.
+func (r *report) trace(ctx context.Context) context.Context {
+	if !r.e.traced || r.span != nil {
+		return ctx
+	}
+	ctx, r.span, r.wall = r.e.startSpan(ctx, spanStatement, trace.SpanKindClient, r.start)
+	return ctx
+}
+
 // end the statement with err, and log its event, unless it has ended: a statement logs one event.
 // The rows of a RETURNING end after their statement, whose event is logged when it ends.
+//
+// The span of the statement ends with it, and one that has none, such as one that was refused
+// before it ran, starts and ends here, so that each event has its span. The event is logged with the
+// context that carries the span. If the log panics, the span still ends, as a statement that
+// panicked.
 func (r *report) end(ctx context.Context, err error) {
 	if r.ended {
 		return
 	}
 	r.ended = true
+	ctx = r.trace(ctx)
+	if r.span == nil || !r.span.IsRecording() {
+		if r.span != nil {
+			defer r.span.End()
+		}
+		r.log(ctx, err)
+		return
+	}
+	outcome, level := outcomeOf(err)
+	now := r.e.host.Monotonic()
+	attrs := r.attrs(level, outcome, err, now)
+	logged := false
+	defer func() {
+		if !logged {
+			// The log panicked, and the panic goes on.
+			err = errPanicked
+			outcome, level = outcomeOf(err)
+			attrs = r.attrs(level, outcome, err, now)
+		}
+		r.endSpan(attrs, level, err, now)
+	}()
+	if r.e.log.Enabled(ctx, level) {
+		r.e.log.LogAttrs(ctx, level, eventStatement, attrs...)
+	}
+	logged = true
+}
+
+// log the event of the statement, which ended with err, if the log takes its level.
+func (r *report) log(ctx context.Context, err error) {
 	outcome, level := outcomeOf(err)
 	if !r.e.log.Enabled(ctx, level) {
 		return
 	}
+	r.e.log.LogAttrs(ctx, level, eventStatement, r.attrs(level, outcome, err, r.e.host.Monotonic())...)
+}
+
+// attrs of the event of the statement, which ended with err at the time now, with the outcome, at the
+// level.
+func (r *report) attrs(level slog.Level, outcome string, err error, now time.Duration) []slog.Attr {
 	var attrs []slog.Attr
 	if r.kind != "" {
 		attrs = append(attrs, slog.String(attrKind, r.kind), slog.String(attrTable, r.table))
@@ -422,6 +480,23 @@ func (r *report) end(ctx context.Context, err error) {
 	if err != nil {
 		attrs = append(attrs, slog.String(attrError, err.Error()))
 	}
-	attrs = append(attrs, slog.Duration(attrDuration, r.e.host.Monotonic()-r.start))
-	r.e.log.LogAttrs(ctx, level, eventStatement, attrs...)
+	return append(attrs, slog.Duration(attrDuration, now-r.start))
+}
+
+// endSpan ends the span of the statement, which records, at the time now, with the attributes of its
+// event at the level, and of the semantic conventions of OpenTelemetry for a database: the kind of the
+// statement as the name of its operation, its table as the name of its collection, and its text, as
+// [queryText] gives it. A statement whose event is at Warn or Error failed with err.
+func (r *report) endSpan(attrs []slog.Attr, level slog.Level, err error, now time.Duration) {
+	var extra []attribute.KeyValue
+	if r.kind != "" {
+		extra = append(extra, semconv.DBOperationName(r.kind))
+	}
+	if r.table != "" {
+		extra = append(extra, semconv.DBCollectionName(r.table))
+	}
+	if text, ok := queryText(r.sql); ok {
+		extra = append(extra, semconv.DBQueryText(text))
+	}
+	endSpan(r.span, r.wall, now-r.start, attrs, extra, level >= slog.LevelWarn, err, "statement failed")
 }
