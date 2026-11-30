@@ -5432,6 +5432,111 @@ func TestPair(t *testing.T) {
 		check(constant, [][]any{{int64(math.MaxInt64)}}, overflow, false)
 		check("select v1 from t4 where v1 = (select v1 from t4 order by v4 limit 1) and v4 = ? + 1", [][]any{{int64(math.MaxInt64)}}, overflow, true)
 	})
+
+	t.Run("should take s4ql's ErrSubqueryRows where a computed subquery finds a second row in SQLite, and its value where it finds one row or none", func(t *testing.T) {
+		w := newWorld(t)
+		for _, pinned := range []bool{true, false} {
+			y := tally{}
+			p := newPair(t, w, pinned, y)
+			for _, src := range []string{t1, t3, t4, "insert into t1 values (1)", "insert into t1 values (2)", "insert into t3 values (1, 'b', 2.5)", "insert into t4 values (1, 'a', 1.5, 1)", "insert into t4 values (2, 'b', 2.5, 2)"} {
+				_, failure := p.step(src, callExec, false)
+				is.Equal(t, "", failure)
+			}
+			for _, c := range []struct {
+				src  string
+				c    call
+				args []any
+				// fails is the start of the subquery that fails, at whose opening parenthesis s4ql's error
+				// is, or "" for none, and rows are the rows of a query that does not fail.
+				fails string
+				rows  []string
+			}{
+				{src: "select v1 from t4 where v1 = (select v1 from t1)", c: callQuery, fails: "(select"},
+				{src: "select v1 from t4 where v1 >= (select v1 from t1 order by v1 desc)", c: callQueryRow, fails: "(select"},
+				{src: "update t4 set v2 = 'z' where v1 = (select v1 from t1)", c: callExec, fails: "(select"},
+				{src: "delete from t4 where (select v1 from t1 order by v1 limit ?) <= v1 returning v1", c: callQuery, args: []any{int64(2)}, fails: "(select"},
+				// One row, and none.
+				{src: "select v1 from t4 where v1 = (select v1 from t3)", c: callQuery, rows: []string{`["int64:1"]`}},
+				{src: "select v1 from t4 where v1 = (select v1 from t1 where v1 > ?)", c: callQuery, args: []any{int64(5)}},
+				{src: "update t4 set v2 = 'y' where v1 = (select v1 from t1 where v1 = 2) returning v2", c: callQuery, rows: []string{`["string:y"]`}},
+				// LIMIT 1 under an ORDER BY with the key.
+				{src: "select v1 from t4 where v1 = (select v1 from t1 order by v1 desc limit 1)", c: callQuery, rows: []string{`["int64:2"]`}},
+				// The second of two subqueries finds two rows, after the first found one.
+				{src: "select v1 from t4 where v1 = (select v1 from t3) and v4 = (select v1 from t1)", c: callQuery, fails: "(select v1 from t1)"},
+				{src: "delete from t4 where v1 = (select v1 from t3) and v4 = (select v1 from t1)", c: callExec, fails: "(select v1 from t1)"},
+				// s4ql refuses the SET of this update, of an integer for a column of type TEXT, after its
+				// subquery, which fails first.
+				{src: "update t4 set v2 = 1 where v1 = (select v1 from t1)", c: callExec, fails: "(select"},
+				// A statement that can give or change no row computes no subquery.
+				{src: "select v1 from t4 where v1 = (select v1 from t1) and v4 = ?", c: callQuery, args: []any{nil}},
+				{src: "select v1 from t4 where v1 = (select v1 from t1) order by v1 limit 0", c: callQuery},
+				{src: "delete from t4 where v1 is null and v1 = (select v1 from t1)", c: callExec},
+			} {
+				want := ""
+				if c.fails != "" {
+					want = fmt.Sprint("s4ql: subquery used as a value gave more than one row (at offset ", strings.Index(c.src, c.fails), ")")
+				}
+				before := y["excused: "+excusedSubqueryRows]
+				got, failure := p.stepRuns(c.src, c.c, false, [][]any{c.args})
+				is.Equal(t, "", failure, c.src)
+				is.Equal(t, want, got.err, c.src)
+				if want != "" {
+					is.True(t, subqueryRowsFailed(got), got.String())
+					is.Equal(t, before+1, y["excused: "+excusedSubqueryRows], c.src)
+					continue
+				}
+				is.Equal(t, before, y["excused: "+excusedSubqueryRows], c.src)
+				if c.c == callQuery {
+					is.EqualSlice(t, c.rows, got.rows, c.src)
+				}
+			}
+			// The SET of the update above, whose subquery finds one row, is refused.
+			refused := run(t, p.s, callExec, "update t4 set v2 = 1 where v1 = (select v1 from t3)", [][]any{nil}, s4qlText)
+			is.True(t, refused.notSupported(), refused.String())
+			is.Equal(t, "", p.compareTables())
+			p.close()
+		}
+	})
+
+	t.Run("should fail a subquery's value where SQLite finds two rows, and ErrSubqueryRows where it finds fewer, at another subquery, before a rule, or where nothing is computed", func(t *testing.T) {
+		p := newPair(t, newWorld(t), true, nil)
+		for _, src := range []string{t1, t3, t4, "insert into t1 values (1)", "insert into t1 values (2)", "insert into t3 values (1, 'b', 2.5)", "insert into t4 values (1, 'a', 1.5, 1)", "insert into t4 values (2, 'b', 2.5, 2)"} {
+			_, failure := p.step(src, callExec, false)
+			is.Equal(t, "", failure)
+		}
+		// check compares the outcome got, given as s4ql's, of src through c with SQLite's, and requires
+		// that it fails where fails, with a message that holds why.
+		check := func(src string, c call, got outcome, fails bool, why string) {
+			t.Helper()
+			failure := p.compare(src, c, false, [][]any{nil}, got, p.o)
+			is.Equal(t, fails, failure != "", fmt.Sprint(src, " with the outcome ", got, ": ", failure))
+			is.True(t, strings.Contains(failure, why), failure)
+		}
+		// A value where the subquery finds two rows, which SQLite gives as that of its first: the
+		// outcome is that of the same statement with LIMIT 1, which SQLite gives too.
+		first := run(t, p.s, callQuery, "select v1 from t4 where v1 = (select v1 from t1 order by v1 limit 1)", [][]any{nil}, s4qlText)
+		is.EqualSlice(t, []string{`["int64:1"]`}, first.rows)
+		check("select v1 from t4 where v1 = (select v1 from t1 order by v1)", callQuery, first, true, "so that it fails with")
+		updated := run(t, p.s, callExec, "update t4 set v2 = v2 where v1 = (select v1 from t1 order by v1 limit 1)", [][]any{nil}, s4qlText)
+		is.Equal(t, "exec: 1 affected, last insert id 0", updated.String())
+		check("update t4 set v2 = v2 where v1 = (select v1 from t1 order by v1)", callExec, updated, true, "so that it fails with")
+
+		// ErrSubqueryRows where the subquery finds one row, or none.
+		const one = "select v1 from t4 where v1 = (select v1 from t3)"
+		failed := outcome{call: callQuery, failed: "query", err: "s4ql: subquery used as a value gave more than one row (at offset 29)"}
+		check(one, callQuery, failed, true, "each find one row or none")
+		check("delete from t4 where v1 = (select v1 from t1 where v1 > 5)", callExec, outcome{call: callExec, failed: "exec", err: "s4ql: subquery used as a value gave more than one row (at offset 26)"}, true, "each find one row or none")
+		// At the first of two subqueries, where the second finds two rows; and at the second.
+		const two = "select v1 from t4 where v1 = (select v1 from t3) and v4 = (select v1 from t1)"
+		check(two, callQuery, failed, true, "is not at subquery 2")
+		failed.err = fmt.Sprint("s4ql: subquery used as a value gave more than one row (at offset ", strings.LastIndex(two, "("), ")")
+		check(two, callQuery, failed, false, "")
+		// Where a statement can give no row, and computes no subquery.
+		check("select v1 from t4 where v1 = (select v1 from t1) and v4 = null", callQuery, outcome{call: callQuery, failed: "query", err: "s4ql: subquery used as a value gave more than one row (at offset 29)"}, true, "computes none")
+		// Where s4ql's rule refuses the statement first: a subquery of a column of another type.
+		check("select v1 from t4 where v2 = (select v1 from t1)", callQuery, outcome{call: callQuery, failed: "query", err: "s4ql: subquery used as a value gave more than one row (at offset 29)"}, true, "refuses the statement first")
+		is.Equal(t, "", p.compareTables())
+	})
 }
 
 // pick the call of a text of a sequence, which is a query if query, from r, in a transaction if inTx:
