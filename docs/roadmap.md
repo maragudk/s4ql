@@ -8,11 +8,11 @@ A piece of work is named by its feature, such as "upserts", and no longer by a n
 
 | Area | Supported now | Decided next |
 | --- | --- | --- |
-| [Expressions and functions](#expressions-and-functions) | Literals, `null`, and `?`. Arithmetic: `+`, `-`, `*`, `/`, and a unary `-` on integers and reals, in `set` and in `where`, with generated checks, seven planted bugs, a driver test, and mutation testing of the statement pass, the evaluator, and the engine. | More operators and functions, and expressions in more places. The evaluator is s4ql's own, in Go. SQLite's answer or an error. Time and randomness from the host. |
+| [Expressions and functions](#expressions-and-functions) | Literals, `null`, and `?`. Arithmetic (`+`, `-`, `*`, `/`, and a unary `-` on integers and reals) and text (`||`, `lower`, and `hex`), in `set` and in `where` (also in `do update`). Arithmetic has generated checks, seven planted bugs, a driver test, and mutation testing; text has generated checks in the evaluator and the engine. | The planted bugs and driver's generated test of text. More operators and functions, and expressions in more places. The evaluator is s4ql's own, in Go. SQLite's answer or an error. Time and randomness from the host. |
 | [Reading](#reading) | `select` from one table, with `where`, `order by`, `limit`, and a scalar subquery in the `where`. | Operators of s4ql's own for grouping and joining. |
 | [Writing](#writing) | `insert` of one row, `update`, `delete`, `returning`, and upserts: `on conflict (key) do nothing` and `do update`, checked against SQLite case by case. | The generated checks of upserts. Several rows per `insert`. |
 | [Schema](#schema) | `strict, without rowid` tables with one key column, defaults, indexes, and `if not exists`. | `strict, without rowid` with a primary key stays required. |
-| [The driver](#the-driver) | `s4ql.Open`, `?`, five kinds of argument, transactions, and several statements in one `Exec`, with hand-written tests, a generated workload, the driver's generated comparison with mattn, the engine's differential tests, and the simulation with seven planted bugs. | Mutation testing of several statements. |
+| [The driver](#the-driver) | `s4ql.Open`, `?`, five kinds of argument, transactions, and several statements in one `Exec`, with hand-written tests, a generated workload, the driver's generated comparison with mattn, the engine's differential tests, the simulation with seven planted bugs, and mutation testing. | Other parameter forms (`$1`, `:name`) and Go types (`time.Time`) when needed. A statement while rows of the same transaction are open stays refused. |
 | [Limits of the core](#limits-of-the-core) | A commit that is too large fails. The rows of a `returning` are held in memory without a bound. | A limit on the memory of an operator, with a clear error. Spooling later. |
 
 ## Principles
@@ -59,7 +59,7 @@ A milestone is a goal that several pieces of work lead to. It helps to choose wh
 - A plain `?` in place of a value in `values`, `set`, `where`, and `limit` (slices 2, 7, 8, and 13).
 - Exact types: a value that is not null has the type of its column (slice 4).
 - Arithmetic, built on 2026-11-25, with the notes in [todo/arithmetic.md](todo/arithmetic.md):
-  - An expression is built from columns, integer and real literals, a plain `?`, parentheses, `+`, `-`, `*`, `/`, and a unary `-`. It may stand as the value of an assignment in `set` and as either side of a comparison in a `where`. Nowhere else yet, and no function.
+  - An expression is built from columns, integer and real literals, a plain `?`, parentheses, `+`, `-`, `*`, `/`, and a unary `-`. It may stand as the value of an assignment in `set` (of an `update` or an upsert's `do update`) and as either side of a comparison in a `where`, and nowhere else yet.
   - An integer overflow, a division by zero, and a real result that is not finite are errors, and the statement then changes nothing. In the driver they match `s4ql.ErrEvaluation`, with `s4ql.ErrOverflow`, `s4ql.ErrDivisionByZero`, or `s4ql.ErrNotFinite`.
   - Text and blobs never meet arithmetic. An integer against a real across a comparison or a `set` is refused.
   - A column may be compared with, or copied from, a column of the same type.
@@ -85,7 +85,7 @@ A milestone is a goal that several pieces of work lead to. It helps to choose wh
 **Supported now:**
 
 - `select` of named columns, in any order and also more than once, or of `*`, from one table (slice 5).
-- `where` with comparisons of a column, or an expression of arithmetic, with a literal, a `?`, a scalar subquery, or a column of the same type, with the value on either side, by `=`, `==`, `!=`, `<>`, `<`, `<=`, `>`, and `>=`; `is null` and `is not null`; all joined by `and` (slices 7, 12, and 15).
+- `where` with comparisons of a column, or an expression of arithmetic or text, with a literal, a `?`, a scalar subquery, a column, or an expression of the same type, with the value on either side, by `=`, `==`, `!=`, `<>`, `<`, `<=`, `>`, and `>=`; `is null` and `is not null`; all joined by `and` (slices 7, 12, and 15, arithmetic, and text).
 - `order by` one or more columns, each `asc` or `desc`, and `limit` with a number or a `?` (slice 13).
 - The scalar subquery is a `select` of one column from one table, in the `where` of a `select`, an `update`, or a `delete` (slice 15). It is built in the statement pass, the engine, and the driver. Its generated workload, simulation with planted bugs, driver test, and mutation testing are done.
 - A read uses the primary key or an index, chosen by fixed rules, and scans the whole table otherwise (slices 7, 9, and 13). Rows without `order by` come in an order that varies, as [the spec](spec.md) says.
@@ -104,13 +104,14 @@ A milestone is a goal that several pieces of work lead to. It helps to choose wh
 **Supported now:**
 
 - `insert` of one row, with or without a list of columns. A column that the list leaves out gets its default, or null (slices 1, 5, 6, and 11).
-- `update ... set` with literals, `null`, `?`, arithmetic, and a column of the same type, also of the primary key, and `delete`, each with or without a `where`. `RowsAffected` counts as SQLite counts (slice 8).
+- Upserts, built on 2026-11-26, with the notes in [todo/upserts.md](todo/upserts.md): `insert ... on conflict (key) do nothing` and `insert ... on conflict (key) do update set ... [where ...]`, with `excluded.<column>`, also in arithmetic and text, checked against SQLite case by case (agreed by Markus on 2026-11-24). The generated checks and mutation testing of upserts are still to come.
+- `update ... set` with literals, `null`, `?`, arithmetic, text, and a column of the same type, also of the primary key, and `delete`, each with or without a `where`. `RowsAffected` counts as SQLite counts (slice 8).
 - `returning` a list of columns or `*`, on `insert`, `update`, and `delete` (slice 14).
-- A statement that would give a key twice fails with SQLite's error and changes nothing (slices 1 and 8).
+- An `insert` without `on conflict` (SQLite's `abort`), or an `update` that would give a key twice, fails with SQLite's error and changes nothing (slices 1 and 8).
 
 **Decided,** with the details in [todo/writing.md](todo/writing.md):
 
-- Upserts. An `insert` without a clause fails on a conflict and changes nothing, as today, which is SQLite's `abort`. `insert ... on conflict (key) do nothing` and `insert ... on conflict (key) do update set ...` are built when they are next. Agreed by Markus on 2026-11-24. The statement pass reads both forms, with `excluded.<column>`, and the engine and the driver run them, with arithmetic and text in DO UPDATE, checked against SQLite case by case (2026-11-26); the generated checks of upserts are still to come.
+- The generated checks and mutation testing of upserts (see [todo/upserts.md](todo/upserts.md)).
 - Several rows per `insert`, and `insert ... select`, are details, built when they are next. Decided by the lead on 2026-11-24.
 
 **Undecided:** `insert ... default values`, `update ... from`, and `set (a, b) = (...)`.
@@ -143,7 +144,7 @@ A milestone is a goal that several pieces of work lead to. It helps to choose wh
 - A plain `?`, directly and through prepared statements (slice 2).
 - Arguments: Go integers, a `float64` or `float32`, a `string`, a `[]byte` that is not nil, and nil, also through a `driver.Valuer` (slices 2, 4, and 6).
 - Transactions with `db.BeginTx`: a write transaction, which waits for the single writer, and a read-only one, at `sql.LevelDefault` or `sql.LevelSerializable`. A statement outside a transaction is a transaction of its own (slice 3).
-- Several statements in one `Exec`, built on 2026-11-25, with the notes in [todo/several-statements.md](todo/several-statements.md): they mean the same as running them one after another, inside a transaction as part of it, and outside one each committing on its own, as in SQLite and mattn's driver (agreed by Markus on 2026-11-24). `Query` and `Prepare` take one statement. Checked with hand-written tests and a comparison with mattn's driver, and since 2026-11-26 with a generated workload of texts of several statements, which the driver's generated test runs in one `Exec` on both sides and compares with mattn's own `Exec`, and since 2026-11-26 the split is compared with SQLite by a differential test and a fuzz target, and the engine's differential tests run each text in one `ExecAll` and compare it with its statements run one after another (built 2026-11-26), and the engine's simulation runs the texts through `ExecAll` with crashes between their statements and finds seven planted bugs of its loop and commit path (built 2026-11-26). Mutation testing is still to come.
+- Several statements in one `Exec`, built on 2026-11-25, with the notes in [todo/several-statements.md](todo/several-statements.md): they mean the same as running them one after another, inside a transaction as part of it, and outside one each committing on its own, as in SQLite and mattn's driver (agreed by Markus on 2026-11-24). `Query` and `Prepare` take one statement. Checked with hand-written tests and a comparison with mattn's driver, and since 2026-11-26 with a generated workload of texts of several statements, which the driver's generated test runs in one `Exec` on both sides and compares with mattn's own `Exec`, and since 2026-11-26 the split is compared with SQLite by a differential test and a fuzz target, and the engine's differential tests run each text in one `ExecAll` and compare it with its statements run one after another (built 2026-11-26), and the engine's simulation runs the texts through `ExecAll` with crashes between their statements and finds seven planted bugs of its loop and commit path (built 2026-11-26). Mutation testing of the split, the parser entry, the engine, and the driver is done (2026-11-26 and 2026-11-27: 1,104 mutants, none unexplained).
 
 **Decided,** with the details in [todo/driver.md](todo/driver.md):
 
