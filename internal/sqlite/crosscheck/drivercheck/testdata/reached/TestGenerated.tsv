@@ -45,7 +45,7 @@ mixed	143	=	excused: a value of another type than its column, checked against s4
 mixed	8	=	excused: already exists after the start of a table, accepted
 mixed	2	=	excused: an argument of the LIMIT of a subquery that is no integer from 0, checked against s4ql's rule
 mixed	200	=	excused: an argument that s4ql does not support, checked against s4ql's rule
-mixed	4	=	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
+mixed	4	1	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
 mixed	41	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 mixed	58	=	excused: arithmetic refused by the rules of its types, checked against s4ql's rules
 mixed	4	=	excused: mattn's result of 0 rows affected after a text of several statements that ends in an empty statement, where s4ql gives SQLite's count
@@ -320,7 +320,7 @@ mixed	12	4	reached: several statements: update that ran
 mixed	4	1	reached: several statements: update with a parameter that ran
 mixed	51	17	reached: several statements: with arguments failed
 mixed	4	1	reached: several statements: with arguments ok
-mixed	23	7	reached: statement whose subqueries each found one row or none, judged
+mixed	26	8	reached: statement whose subqueries each found one row or none, judged
 mixed	6	2	reached: subquery compared by != on either side ok
 mixed	12	4	reached: subquery compared by = on either side ok
 mixed	8	2	reached: subquery compared by = with its value on the left ok
@@ -3021,7 +3021,7 @@ subquery	18	6	reached: select with a subquery through query row no rows
 subquery	31	10	reached: select with a subquery through query, rows left open ok
 subquery	23	7	reached: select with a subquery with two subqueries ok
 subquery	62	20	reached: select with a subquery: subquery of several rows
-subquery	567	189	reached: statement whose subqueries each found one row or none, judged
+subquery	595	198	reached: statement whose subqueries each found one row or none, judged
 subquery	27	9	reached: subquery compared by != on either side ok
 subquery	26	8	reached: subquery compared by < on either side ok
 subquery	40	13	reached: subquery compared by <= on either side ok
@@ -3161,7 +3161,7 @@ arithmetic	3	=	excused: a statement with a subquery with a name in double quotes
 arithmetic	1	=	excused: a subquery of a column of another type than the column that it is compared with, checked against s4ql's rule
 arithmetic	6	=	excused: a subquery that found a second row, which s4ql fails, checked against SQLite's rows of the subquery
 arithmetic	50	=	excused: a value of another type than its column, checked against s4ql's rule
-arithmetic	35	=	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
+arithmetic	35	11	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
 arithmetic	18	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 arithmetic	102	=	excused: arithmetic refused by the rules of its types, checked against s4ql's rules
 arithmetic	24	8	insert UNIQUE constraint failed
@@ -3320,7 +3320,7 @@ arithmetic	3	1	reached: select whose subquery gave ErrSubqueryRows
 arithmetic	5	1	reached: select with a subquery through prepare, query ok
 arithmetic	6	2	reached: select with a subquery through query ok
 arithmetic	7	2	reached: select with a subquery: subquery of several rows
-arithmetic	41	13	reached: statement whose subqueries each found one row or none, judged
+arithmetic	43	14	reached: statement whose subqueries each found one row or none, judged
 arithmetic	9	3	reached: subquery compared by != on either side ok
 arithmetic	4	1	reached: subquery compared by < on either side ok
 arithmetic	4	1	reached: subquery compared by <= on either side ok
@@ -3458,7 +3458,7 @@ several	5	=	excused: a statement prepared outside the transaction, whose names o
 several	9	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
 several	67	=	excused: a value of another type than its column, checked against s4ql's rule
 several	51	=	excused: an argument that s4ql does not support, checked against s4ql's rule
-several	32	=	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
+several	32	10	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
 several	45	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 several	21	=	excused: arithmetic refused by the rules of its types, checked against s4ql's rules
 several	2	=	excused: error about the database before a syntax error, a known gap
@@ -3801,7 +3801,7 @@ textfunctions	7	=	excused: a statement while the rows of the transaction are ope
 textfunctions	1	=	excused: a statement with a subquery with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked to fail on its names
 textfunctions	2	=	excused: a subquery that found a second row, which s4ql fails, checked against SQLite's rows of the subquery
 textfunctions	6	=	excused: a value of another type than its column, checked against s4ql's rule
-textfunctions	3	=	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
+textfunctions	3	1	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
 textfunctions	7	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 textfunctions	55	=	excused: arithmetic refused by the rules of its types, checked against s4ql's rules
 textfunctions	3	1	insert UNIQUE constraint failed
@@ -3856,7 +3856,7 @@ textfunctions	38	12	reached: select * of 3 columns ok
 textfunctions	35	11	reached: select of names ok
 textfunctions	3	1	reached: select of names with NULL ok
 textfunctions	3	1	reached: select with a subquery through prepare, query ok
-textfunctions	14	4	reached: statement whose subqueries each found one row or none, judged
+textfunctions	16	5	reached: statement whose subqueries each found one row or none, judged
 textfunctions	6	2	reached: subquery compared by < on either side ok
 textfunctions	3	1	reached: subquery compared by <= on either side ok
 textfunctions	9	3	reached: subquery compared by = on either side ok

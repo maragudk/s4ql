@@ -5,12 +5,13 @@
 # its total then. A total below its number fails the test, and so does a kind that no run
 # reaches three times.
 # The texts that the test excuses from the comparison, the kinds that begin with "excused: ", are
-# pinned exactly and are not listed here.
+# pinned exactly and are not listed here, but for that of an evaluation error, below.
 # Five runs on 2026-11-25 varied in some counts of the profile of arithmetic, the excuse of an
 # evaluation error among them, by which rows a select with LIMIT and without ORDER BY, or a scalar
 # subquery, met first in the directions that s4ql drew. s4ql refuses such a LIMIT now, and a
-# subquery draws no direction and fails on its second row, and six runs on 2026-11-30 gave the same
-# counts, so the excuse of an evaluation error is pinned exactly too.
+# subquery gives the same value or error in every direction, and six runs on 2026-11-30 gave the
+# same counts. A QueryRow of a select with arithmetic and without ORDER BY still reads up to its
+# first row in a direction that s4ql draws, and may fail or not by it, so the counts stay floors.
 
 # Each kind of statement by its outcome, and each call, with arguments and without.
 1	createtable ok
@@ -567,6 +568,9 @@
 9	reached: evaluation error justified by SQLite's result of its operator: s4ql: division by zero
 10	reached: evaluation error justified by SQLite's result of its operator: s4ql: integer overflow
 1	reached: evaluation error justified by SQLite's result of its operator: s4ql: real result that is not finite
+# The excuse of an evaluation error, which is not pinned exactly since the fixes after the review of
+# the workload of arithmetic of 2026-11-25: a third of its total that day, 45.
+15	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
 # The fixes after the review of the driver check of 2026-11-25: an update or a delete that failed
 # with an evaluation error, whose table is read back, outside a transaction and in one, at a third
 # of their totals that day, 14 and 7.
