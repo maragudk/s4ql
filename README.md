@@ -24,7 +24,7 @@ As of 2026-11-26:
   - Columns that are `not null`, and columns that take null.
   - `insert` of one row, with literals and arguments, with or without a list of columns. A column that the list leaves out gets its default.
   - `select` of named columns or `*`, with a `where` of comparisons and of `is null` and `is not null`, joined by `and`. A comparison may have its value on either side. Rows without `order by` come in a varying order.
-  - `order by` of one or more columns, each ascending or descending, and `limit` with a number or `?`, on `select`.
+  - `order by` of one or more columns, each ascending or descending, and `limit` with a number or `?`, on `select`. A `limit` needs an `order by` that holds the primary key, so that it gives the same rows every time.
   - A scalar subquery in a `where`, on the right or the left of a comparison, in a `select`, an `update`, and a `delete`. It is not correlated, and runs once before the statement changes anything.
   - Arithmetic: `+`, `-`, `*`, `/`, and a unary `-` on integers and reals, in the `set` of an `update` and in a `where`. An overflow, a division by zero, and an infinite result are errors. A column may be compared with a column of the same type.
   - Text: `||`, `lower`, and `hex`, where arithmetic runs.
