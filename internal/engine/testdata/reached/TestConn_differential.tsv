@@ -327,7 +327,7 @@ subquery	8	2	reached: roll back of a transaction whose statement with RETURNING 
 subquery	6	2	reached: roll back of a transaction whose update or delete changed rows
 subquery	7	2	reached: roll back of a transaction with a create index or a drop index
 subquery	57	19	reached: select read by the access that the model chooses
-subquery	12	4	reached: select with a subquery ok in a read-only transaction
+subquery	10	3	reached: select with a subquery ok in a read-only transaction
 subquery	47	15	reached: select with a subquery ok in a write transaction
 subquery	13	4	reached: select with a value on the left ok, no row found in a write transaction
 subquery	15	5	reached: subquery that gave ErrSubqueryRows

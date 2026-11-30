@@ -241,6 +241,6 @@
 # Reached again on 2026-11-30 by Sequence.matching, which makes a share of the subqueries of selects
 # and deletes find the one row whose value the statement compares, after the refusal of a LIMIT that
 # can tie and the error of a subquery of two rows had made them rare (finding 2 of the review of
-# limit-order): a third of their totals then, 5 and 7, each reached in the hammer environment.
+# limit-order): a third of their totals then, 5 and 6, each reached in the hammer environment.
 1	deletes with subqueries that changed rows of their own
 2	selects with subqueries that gave rows in a read-only transaction after a write was committed
