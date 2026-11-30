@@ -806,6 +806,8 @@ async function landing(p) {
     watch.observe(fig, { attributes: true, attributeFilter: ["data-away", "style"] });
     win.addEventListener("scroll", look);
     const x = doc.clientWidth / 2, y = view - 4;
+    // Busy for a while before the drop, as a slow machine is, so that the next frame starts before it.
+    for (const s = win.performance.now(); win.performance.now() - s < 40; );
     carry(x, y);
     pointer("pointerup", x, y - 34);
     await until(() => fig.dataset.aloft === undefined && !doc0.querySelector(".portal"));

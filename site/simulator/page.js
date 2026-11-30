@@ -374,7 +374,11 @@ function rememberTurbo() {
 function frame(ts) {
   if (playing) debt += Math.min(FRAME, Math.max(0, ts - last));
   last = ts;
-  dance(ts);
+  // The figure is on the clock of performance.now(), as the pointer and the keys stamp what they do
+  // with it, and not on ts: ts is the start of the frame, which on a busy main thread can be before
+  // a press handled since the last frame, and a time before the press would close the portal it
+  // opened at once.
+  dance(performance.now());
   pump();
   requestAnimationFrame(frame);
 }
