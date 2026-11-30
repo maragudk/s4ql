@@ -229,3 +229,94 @@ Left, as not worth the code: the figure's hit area reaches 4 px above the room o
 ### Future work
 
 None.
+
+## Step 4: A drop below every line falls off the page, and the figure comes back through a portal
+
+**Author:** builder (simulator dancer portal)
+
+### Prompt Context
+
+**Verbatim prompt:** (the brief from the lead, abridged to its requirements)
+
+> Markus: "If you drop the figure at the bottom of the page, it would be fun if it fell off-screen and came back through a portal or something."
+>
+> - When released below the lowest platform (no line below its feet), instead of moving up: it falls on down, accelerating, out of the bottom of the viewport (or past the page's bottom; it must not grow the page or cause scrolling, horizontal or vertical). Brief pause.
+> - Then a portal opens: a small pixel-art portal in the figure's own style and colours (e.g. a flat ellipse of pixels that grows, maybe a swirl via a few frames), above a platform that is in view (the topmost visible platform, or a random visible one; your call). The figure drops out of it, flailing, lands on that platform with the existing crouch, and the portal closes. Then it goes back to strolling and dancing. Optional touches in the same spirit: a matching portal briefly opens where it fell out at the bottom edge; a dizzy pose after landing. No text.
+> - If no platform is in the viewport when it comes back, choose one that is and scroll nothing; if none is visible at all, use the nearest platform and skip the portal animation.
+> - Reduced motion: no fall or portal animation; it just appears on the platform.
+> - Pokes and drags during the fall/portal: ignore pokes; a drag can grab it from the portal if that's easy, otherwise ignore until landed. Space stays play/pause; sound unaffected.
+> - Keep existing behaviour otherwise, including the never-move-up rule when a line is below.
+>
+> Verify: `make site-check` and `go test -tags s4ql_browser ./internal/simulator/...` pass; extend the site check's `landing` step for the drop-below-bottom case [...]
+
+**Interpretation:** in `dancerLand`, a drop whose best line is above the feet (rank 0) starts a trip through two portals in place of the move up; everything else stays as it was.
+
+**Inferred intent:** turn the one place where the toy broke its own gravity into a joke, without costing the page anything: no scroll, no wider or taller page, no text.
+
+### What I did
+
+In `/site/simulator/page.js`:
+
+- New poses `flail`/`flail2` (arms windmilling, legs pedalling) and `dizzy`/`dizzy2` (swaying, with two dots going round its head). Poses can now have `dots`, single pixels apart; they do not count in the pose's `l` and `r`, so that they do not push the figure along its line. Checked as ASCII from `figurePath` in node before they went in.
+- Portals: a ring of pixels 21 by 7 at its largest, with a dashed inner ring that turns a step every 90 ms (`SWIRL`). It opens through four sizes, 60 ms each (`GROW`), and closes through them backwards. Each is an SVG `.portal` made on demand in `body`, fixed to the viewport, white with the figure's black border; `portalsOn` places it every frame from a function, so a portal above a line moves with the page when it scrolls.
+- `dancerAway`, run from `dancerLand` when a drop has no line below: the figure hangs in the air for 250 ms (`HANG`) in `eek` while a portal opens at the bottom edge under it, falls at the old `GRAVITY`, flailing, and is cut off at the portal's line with `clip-path` until it is gone; the portal closes. After 600 ms (`AWAY`), `dancerBack` picks by chance a line in view, below the sticky bar with room for the figure, and a place on it by chance; a portal opens 24 px (`ABOVE`) above the figure's head there, the figure drops out of it, flailing and cut off above the portal's line, and `dancerArrive` lands it in a crouch and four dizzy poses, and closes the portal. With no line in view it is on the nearest line at once, without the second portal. Under reduced motion it is on a line in view at once, standing.
+- During the trip the figure is `position: fixed` (`.dancer[data-away]`), moved into `body`, with `pointer-events: none`; `dancerPoke`, `dancerGrab`, `dancerRestage`, `dancerHear`, and `dancerPlace` leave it alone while `dancer.away` is set. `data-away` names the phase: `hang`, `out`, `gone`, `open`, `in`. `data-aloft` stays on until it lands, as for a fall.
+
+In `/site/simulator/index.html`: the CSS of `.dancer[data-away]` and `.portal`, the border of `.portal path` beside `.dancer path`, also in forced colours.
+
+In `/internal/simulator/sitecheck/check.html`, step `landing`, at 1280 and 390 px: `portal(false)` scrolls the top line of the lowest box to 300 px and drops the figure at the bottom of the viewport; `portal(true)` drops it at the bottom of the page. A `MutationObserver` on the figure records each phase with the number of portals there are at it, and at every change of its style checks the scroll and the size of the page. With a line in view the phases must be all five, and the figure must end with its feet on one of the lines in view; with none, `hang, out, gone` and the nearest line.
+
+### Why
+
+- Fixed to the viewport, the figure and the portals can be past its bottom edge without making the page taller; the step before found that anything past the right edge widens a phone's page for good.
+- In `body` because a frame with containment holds a fixed element in place of the viewport: `.box.clocks` has `container-type: inline-size`.
+- Cutting the figure off at the portal's line, in place of drawing the portal in front of it, makes it go into a flat ring and come out of one with one rule for both.
+
+### What worked
+
+- `make site-check`: `sitecheck: ok`. At 1280 px both drops went through both portals onto SQL (at 300 and 221 px of 900); at 390 px the drop below SQL's line went through both onto SQL, and the drop at the bottom of the page found no line in view (SQL's line is at -27 px, under the bar) and landed on SQL at once. `go test -count=1 -tags s4ql_browser ./internal/simulator/...`: ok.
+- playwright-cli against `make site-serve SITEADDR=127.0.0.1:8151`, scripts with `run-code`:
+  - 1440 by 900, real mouse: carried from Log, scrolled to the bottom with the wheel while held, let go at 870 px. Screenshots of the hang, of the figure half into the bottom portal, of the open portal above SQL, of the figure halfway out, and of `dizzy2` on the line; 12 s later it walked on SQL. `scrollY` 1673, `scrollHeight` 2573, and `scrollWidth` 1440 before and after. No console errors.
+  - 390 by 844, `isMobile` and touch through CDP `Input.dispatchTouchEvent`: a touch drag from Log into the middle of Log fell to SQL; a second, from SQL to 820 px, went through `hang, out, gone, open, in`, checked in every animation frame, with `scrollY`, `scrollHeight`, and `scrollWidth` unchanged (after the fix below), and it landed on SQL at 300 px and strolled. No console errors.
+  - Reduced motion at 1440: no phase, no portal; on SQL at once, standing.
+  - With `Math.random` fixed to choose the clocks of a, in a viewport of 1440 by 2700: the figure stayed fixed in `body` under the portal while it came out, and landed on the clocks' line.
+  - Space during the trip played the page, and the figure went on with its trip. A poke during the trip was not tried in the browser: the figure has `pointer-events: none` then, and `dancerPoke` returns while `dancer.away` is set.
+
+### What didn't work
+
+- The first version of the check pushed a phase each time the number of portals changed, which gave "out:1 out:1 out:1 ..." and failed; it now compares the phase alone.
+- At 390 px the first check failed on the bottom of the page: "hang:2 out:1 ... gone:1, on ask-box at -27 of 900 px below a bar at 137". No line is in view there, and the page did what the brief asks. The check now expects that path where no line is in view, and has a second drop with a line in view.
+- On the touch run at 390 px in a mobile context, `scrollWidth` was 481 to 575 px for a frame or more after the landing, once with `scrollY` moved from 2705 to 2632; no element's box was past the edge. 481 is exactly the figure's place in its frame plus the transform it had while fixed. `dancerArrive` removed `data-away` before `dancerRest` set the transform of the frame; in one task, but mobile Chromium measured the page's overflow with the old transform. Clearing the transform and the clip before removing `data-away`, and fixing the figure before anything else in `dancerAway`, fixed it: three runs with no change of size or scroll. The site check, whose frame is not mobile, never showed it.
+- `new Function` is refused in the REPL ("Code generation from strings disallowed for this context"); the ASCII of the poses came from a node script in the scratchpad.
+
+### What I learned
+
+- Mobile Chromium can take a page's scrollable overflow from a state of an element that only lasted inside one task, here an absolute element with the transform of a fixed one. Change the transform before the positioning when you switch an element between fixed and absolute.
+- `container-type` gives layout containment, so it holds fixed descendants, as a transform does.
+
+### What was tricky
+
+- Two coordinate systems: the trip is in the viewport's pixels, the stroll in the frame's. The portal above a line and the figure in it are placed from the frame's rectangle every frame, so a scroll during the trip keeps them together.
+- What counts as in view: the sticky bar hides the top of the viewport, so a line counts only with room for the figure below the bar.
+
+### What warrants review
+
+- `dancerAway`, `away`, `dancerBack`, `dancerArrive`, and the portal functions in `/site/simulator/page.js`, and the order of the style changes in `dancerAway` and `dancerArrive`.
+- The poses `flail`, `flail2`, `dizzy`, `dizzy2` and the portal at real size.
+- On a phone, a drop at the very bottom of the page often finds no line in view (SQL's line is above the viewport at 390 px), so the figure comes back out of sight, as the brief asks. If that feels like a lost toy, a portal could open above SQL's line anyway once a visitor scrolls up, or the rule could be changed.
+
+### Self-review
+
+The code-review skill (medium, over the uncommitted diff) reported six possible problems. Fixed:
+
+- The figure fixed inside `.box.clocks` would be placed from the box, not the viewport, because of its containment: it is now in `body` for the whole trip.
+- A frame that stops being shown during the trip, as at a turn of a phone, would hold the figure out of sight: `dancerArrive` calls `dancerRestage` then, which lands it on another.
+- The dots of `dizzy` widened the pose, so `dancerPlace` moved the figure along its line: dots no longer count in `l` and `r`.
+- The check counted hidden frames and a bar above the viewport differently from the page: it now skips frames of no width and takes the bar at 0 at least.
+- The message of the drop in the middle of each box now says "up or through the portals".
+
+Left: with a horizontal scroll bar the bottom portal would sit under it, because `viewBottom` takes the larger of `clientHeight` and `innerHeight`, as `dancerCarry` does for iOS; the page never scrolls sideways.
+
+### Future work
+
+None.
