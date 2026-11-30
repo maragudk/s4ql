@@ -3870,12 +3870,13 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// each by its own violation.
 		{"annotateText", hammerWorkload, "hammer", stmttest.Several, []string{"whose own text is", " and commit ", "is not in the log"}},
 		// A failure after the first statement of a text in a write transaction rolls it back and begins a
-		// new one: 987 seeds, 510 of them by their own violation. The others find that the place of the
+		// new one: 988 seeds, 518 of them by their own violation. The others find that the place of the
 		// writer was free while the caller's transaction was open, that its commit lost the writes
-		// before the failure, or that its later statements saw a newer state. When the new transaction
-		// cannot begin, the caller's transaction has none left to end, as in seed 27822, which finds
-		// nothing without the bug.
-		{"undoInTx", hammerWorkload, "hammer", stmttest.Several, []string{"whose statements that succeeded and write are", "while the write transaction", "is not in the log", "saw the states", "no transaction is open on the connection"}},
+		// before the failure, or that its later statements saw a newer state. In seed 8814, a later
+		// statement of the caller's transaction creates again a table whose creation the rollback
+		// undid. When the new transaction cannot begin, the caller's transaction has none left to end,
+		// as in seed 27822, which finds nothing without the bug.
+		{"undoInTx", hammerWorkload, "hammer", stmttest.Several, []string{"whose statements that succeeded and write are", "while the write transaction", "is not in the log", "saw the states", "no transaction is open on the connection", "(write), which began at commit"}},
 		// The result of the first statement that sets the count of changes: 983 seeds, all by their own
 		// violation, 976 before the result of a call that failed was checked too.
 		{"firstResult", hammerWorkload, "hammer", stmttest.Several, []string{"and the events of its statements"}},
