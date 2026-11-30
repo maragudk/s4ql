@@ -59,3 +59,58 @@ The self-review (the `code-review` skill, at medium, over `origin/main...HEAD`) 
 ### Future work
 
 The generated checks, one builder each; a planted bug of the new rule; removing the tie excuses of subqueries; a sentence for the spec, proposed in the report.
+
+## Step 2: the engine's differential checks judge the rule exactly
+
+**Author:** subquery-rows-2 (builder)
+
+### Prompt Context
+
+**Verbatim prompt:** make the engine's differential checks judge the new subquery rule exactly (the lead's prompt context for this step; the full brief is in the lead's session: `stmttest` knows the error; the pair predicts NULL, one row's value, or `ErrSubqueryRows` from the model; delete the candidates of several rows, `subqueryErrorOfOne` and its text twin, and unreachable tie kinds; change no generator; add floors; plant three faults in `build.value`; run `TestDifferential` once at 400 sequences).
+
+**Interpretation:** Teach the tests' reader of evaluation errors the new message, replace "any candidate row" with an exact prediction from SQLite's rows after the subquery's LIMIT, judge the error's offset, remove the excuses that only existed because a subquery drew a direction, and move the counts and floors that the rule moves.
+
+**Inferred intent:** Make `TestDifferential` and `TestConn_differential` a real oracle for the new rule, so that the next builders can adapt the generators, the simulation, and the driver check against checks that bite.
+
+### What I did
+
+- `/internal/sql/stmt/stmttest/arithmetic.go`: `ErrSubqueryRows` and a second branch of `evaluationPattern`, read by `EvaluationOf` as an `*expr.Error` with no operator; a subtest in `/internal/sql/stmt/stmttest/arithmetic_test.go`.
+- `/internal/engine/subquery_test.go`: `subqueryFound` (was `subqueryCandidates`) with `subqueryRows`, `newSubqueryCall`, an exact `subqueryCall.check`, `subqueryCall.rowsError`, `subqueryRowsOf`, `excusedSubqueryRows`, `subqueryRuleOf`; `TestSubqueryFound` (was `TestSubqueryCandidates`); the calls of `subqueryRowsCalls` folded into `subqueryReads` and `subqueryWrites`, plus two of two subqueries.
+- `/internal/engine/expression_test.go`: `pair.justify` judges the kind `stmttest.ErrSubqueryRows` by `rowsError`; `checkArithmetic` gives it its own excuse; `pair.textOneDirection` and its test deleted.
+- `/internal/engine/differential_test.go`: `errAnswer` reads the error; `pair.force` gone; a judgement after the check of types in `pair.step` for statements without arithmetic; `subqueryErrorOfOne` and the text twin in `pair.bothWays` deleted; `pair.checkType` leaves the rule of SET out where a subquery fails first; the symptom of six planted bugs.
+- `/internal/engine/simulation_test.go`: `run.flattened` uses `newSubqueryCall`.
+- `/internal/engine/testdata/reached/`: tie kinds removed, a kind renamed, floors added, both `.tsv` recounted with `S4QL_RECOUNT=1`.
+- Docs: `/internal/engine/README.md`, `/docs/todo/ci.md`, `/docs/todo/subquery-rows.md`.
+
+### Why
+
+Under the rule a subquery's outcome is a function of the rows that its WHERE finds after its LIMIT, which SQLite can list exactly, so there is nothing left to accept loosely; the old candidates, the forced values of the other instance, and the excuses by direction all served "which row is first".
+
+### What worked
+
+The first run of the three target tests after the rewrite passed, and the first recount showed only the tie kinds and a handful of small per-profile drops. The planted faults (a) first row's value in place of the error and (b) the error at one row each failed 11 sequences at default size by the new messages. Replaying the five failing seeds of the 400 run with a prebuilt test binary (`engine.test -test.run '^TestDifferential$' -seed N -sequences 1`) took seconds each.
+
+### What didn't work
+
+- A Python here-doc to edit `arithmetic.go` was refused by the worktree guard: "this command is too complex to verify that it stays inside the worktree". Edit did it.
+- The first recount wrote no row for "reached: subquery that gave ErrSubqueryRows": `stmttest.Reached.recount` writes a kind that is not exact only if the `.kinds` file requires it. I added provisional floors of 1, recounted, and then set them to a third of the totals.
+- Planted fault (c), `inside.how.backward = true` in `build.value`, passed both tests: that reading only reaches an access that does not deliver an order, where the direction decides nothing but the rows before the second match. Reversing `in.s.access.backward` for every subquery scan failed 11 sequences by a wrong value under `limit 1`.
+- The run at 400 sequences (`go test -count=1 -p 3 -run '^TestDifferential$' -timeout 40m ./internal/engine/ -sequences 400`, 713 s) failed five sequences with "the engine gives evaluation error ("s4ql: subquery used as a value gave more than one row (at offset 76)"), and the rule "s4ql: not supported: an integer literal for the column outer.x.y of type REAL"": the engine checks SET after computing the subqueries. Fixed in the judgement (`subqueryRuleOf`), not excused; the same command then passed in 442 s.
+- A first try at the plant for the item of `ci.md` did not build: `undefined: errors`, `undefined: expr` in `/internal/engine/subquery.go`.
+- `TestDifferential -scanall` fails at default size on writes with arithmetic and no subquery (seeds 653, 1869, 206, 2510, 2511), so an excuse that I wrote for `-scanall` after the review was removed again as untestable.
+
+### What I learned
+
+The floors of a `.kinds` file also decide which kinds a recount writes to the `.tsv`. A subquery that fails changes the state of the rest of the sequence (a write no longer happens), so small per-profile counts move for reasons unrelated to subqueries. `update.check` must come after the source because NOT NULL depends on whether the update finds a row, which fixes the order "subqueries, then SET".
+
+### What was tricky
+
+Deciding where the subquery error is judged so that refusals still come first: inside `pair.justify` for statements with arithmetic (whose refusals `checkArithmetic` handles), after `pair.checkType` for those without, and with the SET rule left out only where a subquery fails before it. And deciding that the item of `ci.md` is narrowed, not closed: the excuse is gone, but `pair.due` still models no row of a subquery.
+
+### What warrants review
+
+`subqueryCall.rowsError` (order of conditions as the engine's order of computing, the offset of the term's parenthesis), the judgement added to `pair.step` after the check, and the SET exception in `pair.checkType`, which accepts the refusal of SET where a subquery would fail, as a statement that can change no row computes none. The self-review (`code-review` at medium over the two commits) found `TestSimulation` failing (known, the next builder's), the `-scanall` gap, a doc claim that the two instances read every subquery alike (true only for writes with an expression), and stale "candidates" wording in the README; the last two are fixed.
+
+### Future work
+
+The generators (more subqueries that find two rows), the simulation's acceptance of the error, the driver check, a planted bug of the new rule, and a check of the due errors of a subquery's rows in forward order of its access, which would also catch a backward subquery scan.
