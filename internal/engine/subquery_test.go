@@ -538,6 +538,163 @@ func TestEngine_subquery(t *testing.T) {
 		pin(t, setup, "delete from t where (select * from u) <= k", "1/1: sub-select returns 2 columns - expected 1")
 	})
 
+	// rowsSetUp is the tables of the tests of a subquery that finds more than one row: in the order of
+	// the key of u, the rows where z is 2 are the first two, and 10 / y fails in the third, after the
+	// two rows for which 10 / y > 0 is true.
+	rowsSetUp := []string{
+		"create table t (k int primary key, v int) strict, without rowid",
+		"create table u (k int primary key, y int, z int) strict, without rowid",
+		"insert into t values (1, 10)", "insert into t values (2, 20)", "insert into t values (3, 30)",
+		"insert into u values (1, 1, 2)", "insert into u values (2, 2, 2)", "insert into u values (3, 0, 1)",
+	}
+	const rowsState = "t: 1,10; 2,20; 3,30 | u: 1,1,2; 2,2,2; 3,0,1"
+	// queryRows runs src with args on the instance i, and gives its rows, or its error.
+	queryRows := func(i *instance, src string, args ...int64) (string, error) {
+		rows, err := collectRows(i.c.Query(t.Context(), src, integers(args)...))
+		var texts []string
+		for _, row := range rows {
+			texts = append(texts, valueText(t, row[0]))
+		}
+		return strings.Join(texts, ","), err
+	}
+	// stateOf the tables t and u on the instance i.
+	stateOf := func(i *instance) string {
+		var parts []string
+		for _, table := range []string{"t", "u"} {
+			rows, err := collectRows(i.c.Query(t.Context(), "select * from "+table+" order by k"))
+			is.NotError(t, err)
+			var texts []string
+			for _, row := range rows {
+				var values []string
+				for _, v := range row {
+					values = append(values, valueText(t, v))
+				}
+				texts = append(texts, strings.Join(values, ","))
+			}
+			parts = append(parts, table+": "+strings.Join(texts, "; "))
+		}
+		return strings.Join(parts, " | ")
+	}
+	newRowsInstance := func(t *testing.T) *instance {
+		i := newInstance(t, engine.Options{})
+		for _, src := range rowsSetUp {
+			is.Equal(t, "", i.exec(src).err, src)
+		}
+		return i
+	}
+
+	t.Run("should give NULL for a subquery that finds no row, the value of one that finds one, and fail one that finds two", func(t *testing.T) {
+		i := newRowsInstance(t)
+		const src = "select k from t where k = (select k from u where z = ?)"
+		got, err := queryRows(i, src, 5)
+		is.NotError(t, err)
+		is.Equal(t, "", got)
+		got, err = queryRows(i, src, 1)
+		is.NotError(t, err)
+		is.Equal(t, "3", got)
+		_, err = queryRows(i, src, 2)
+		subqueryRowsFailed(t, src, err)
+	})
+
+	t.Run("should stop a subquery at its second row, give the evaluation error of a row before it, and read forward whatever its ORDER BY without LIMIT says", func(t *testing.T) {
+		i := newRowsInstance(t)
+		for _, c := range []struct{ src, want string }{
+			// The third row, whose 10 / y fails, is not read.
+			{src: "select k from t where k = (select k from u where 10 / y > 0)"},
+			{src: "select k from t where k = (select k from u where 10 / y > 0 order by k desc)"},
+			{src: "select k from t where k = (select k from u where 10 / y > 0 order by y, k)"},
+			// The third row fails before a second row is found.
+			{src: "select k from t where k = (select k from u where 10 / y > 0 and k != 2)", want: "s4ql: division by zero in / (at offset 49)"},
+			{src: "select k from t where k = (select k from u where 10 / y > 0 and k != 2 order by k)", want: "s4ql: division by zero in / (at offset 49)"},
+		} {
+			_, err := queryRows(i, c.src)
+			if c.want == "" {
+				subqueryRowsFailed(t, c.src, err)
+				continue
+			}
+			is.True(t, errors.Is(err, expr.ErrDivisionByZero), c.src)
+			is.True(t, !errors.Is(err, engine.ErrSubqueryRows), c.src)
+			is.Equal(t, c.want, fmt.Sprint(err), c.src)
+		}
+	})
+
+	t.Run("should read the rows of a subquery with a LIMIT in its order: one with LIMIT 1, none with LIMIT 0, and fail with LIMIT 2", func(t *testing.T) {
+		i := newRowsInstance(t)
+		got, err := queryRows(i, "select k from t where k = (select k from u where 10 / y > 0 order by k limit 1)")
+		is.NotError(t, err)
+		is.Equal(t, "1", got)
+		got, err = queryRows(i, "select k from t where k = (select k from u where z = 2 order by k desc limit ?)", 1)
+		is.NotError(t, err)
+		is.Equal(t, "2", got)
+		got, err = queryRows(i, "select k from t where k = (select k from u where 10 / y > 0 order by k limit 0)")
+		is.NotError(t, err)
+		is.Equal(t, "", got)
+		const two = "select k from t where k = (select k from u where 10 / y > 0 order by k limit 2)"
+		_, err = queryRows(i, two)
+		subqueryRowsFailed(t, two, err)
+		const more = "select k from t where k = (select k from u where z = 2 order by k limit ?)"
+		_, err = queryRows(i, more, 9)
+		subqueryRowsFailed(t, more, err)
+		// In the order of the LIMIT, the row whose 10 / y fails comes first.
+		_, err = queryRows(i, "select k from t where k = (select k from u where 10 / y > 0 order by k desc limit 1)")
+		is.Equal(t, "s4ql: division by zero in / (at offset 49)", fmt.Sprint(err))
+	})
+
+	t.Run("should fail a subquery of more than one row in a select, an update, and a delete, through Exec and Query, with RETURNING and without it, and change nothing", func(t *testing.T) {
+		i := newRowsInstance(t)
+		for _, src := range []string{
+			"select k from t where k = (select k from u where z = 2)",
+			"select k from t where (select k from u where 10 / y > 0) <= k",
+			"update t set v = 0 where k = (select k from u where z = 2)",
+			"update t set v = 0 where k = (select k from u where 10 / y > 0) returning k",
+			"delete from t where k >= (select k from u where z = 2)",
+			"delete from t where (select k from u where 10 / y > 0) = k returning *",
+			"delete from u where k = (select k from u where z = 2)",
+		} {
+			_, err := i.c.Exec(t.Context(), src)
+			subqueryRowsFailed(t, src, err)
+			_, err = queryRows(i, src)
+			subqueryRowsFailed(t, src, err)
+			is.Equal(t, rowsState, stateOf(i), src)
+		}
+	})
+
+	t.Run("should keep a transaction open after a subquery of more than one row, with its changes before and none of the statement, as after any evaluation error", func(t *testing.T) {
+		for _, commit := range []bool{true, false} {
+			i := newRowsInstance(t)
+			is.NotError(t, i.c.Begin(t.Context()))
+			is.Equal(t, "", i.exec("insert into t values (4, 40)").err)
+			const src = "update t set v = 0 where k = (select k from u where z = 2) returning k"
+			_, err := queryRows(i, src)
+			subqueryRowsFailed(t, src, err)
+			_, err = i.c.Exec(t.Context(), "delete from t where k = (select k from u where 10 / y > 0)")
+			subqueryRowsFailed(t, "delete from t where k = (select k from u where 10 / y > 0)", err)
+			got, err := queryRows(i, "update t set v = 5 where k = (select k from u where z = 1) returning v")
+			is.NotError(t, err)
+			is.Equal(t, "5", got)
+			if commit {
+				is.NotError(t, i.c.Commit(t.Context()))
+				is.Equal(t, "t: 1,10; 2,20; 3,5; 4,40 | u: 1,1,2; 2,2,2; 3,0,1", stateOf(i))
+				continue
+			}
+			is.NotError(t, i.c.Rollback(t.Context()))
+			is.Equal(t, rowsState, stateOf(i))
+		}
+	})
+
+	t.Run("should give the same error of a subquery on every run, whatever directions the engine draws", func(t *testing.T) {
+		i := newRowsInstance(t)
+		// A subquery that read backward would read the row whose 10 / y fails first.
+		for range 50 {
+			for _, src := range []string{"select k from t where k = (select k from u where 10 / y > 0)", "select k from t where k = (select k from u where 10 / y > 0 order by k desc)"} {
+				_, err := queryRows(i, src)
+				subqueryRowsFailed(t, src, err)
+			}
+			_, err := queryRows(i, "select k from t where k = (select k from u where 10 / y > 0 and k != 2)")
+			is.Equal(t, "s4ql: division by zero in / (at offset 49)", fmt.Sprint(err))
+		}
+	})
+
 	t.Run("should run goqite's receive without its arithmetic on goqite's table, two in a row picking two messages, and none on an empty queue", func(t *testing.T) {
 		p := newPair(t, newInstance(t, engine.Options{}), tally{})
 		for _, src := range []string{goqiteTable, goqiteIndex} {
