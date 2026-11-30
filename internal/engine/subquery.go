@@ -533,9 +533,9 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 	// Else the scan keeps the access that it is found with: every row, forward.
 	// stop is the number of rows that the subquery gives at most: one with LIMIT 1, and else two, the
 	// second of which fails it. A LIMIT of 0 reads nothing, but with the planted bug limitZeroRow,
-	// which reads its first row.
+	// which reads its first row. The planted bug firstOfSeveral stops at the first row always.
 	stop := 2
-	if in.limit != nil && in.n < 2 {
+	if in.limit != nil && in.n < 2 || b.how.bugs.firstOfSeveral {
 		stop = 1
 	}
 	var src source = in.s

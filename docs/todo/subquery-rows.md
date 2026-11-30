@@ -227,3 +227,35 @@ Two reviewers read the diff. Fixed: a SET refusal or SQLite's error of a row whe
 
 - Default size, at the end: the six tests of the engine of the brief, `go test ./internal/sql/...`, the crosscheck module, and `make lint` pass. No judgement failed in any round.
 - Nightly sizes, with the final code: `go test -count=1 -p 3 -run '^TestDifferential$' -timeout 40m ./internal/engine/ -sequences 400` passes in 5 min 51 s, and `S4QL_ENGINE_SIM_SEEDS=100 go test -count=1 -run '^TestSimulation$' -timeout 40m ./internal/engine/` in 2 min 49 s. The planted bugs at 1000 seeds were not run (next builder).
+
+## Step 7: the planted bugs, and the pull request (builder subquery-rows-bugs, branch `subquery-rows`)
+
+### Built
+
+- **The merge of `main`** (the site's Bombadil spec in CI and nightly) had no conflict.
+- **`firstOfSeveral`**, a planted bug of the rule (`internal/engine/bugs.go`, in `build.value` of `subquery.go`): a subquery stops at its first row always, so it gives the first row's value where a second is due to fail it, as SQLite does. `TestSimulation_plantedBugs` plants it in the hammer environment with the profile `subquery`, its own violation "gives the subquery" (`subqueryFinds`); `TestDifferential_plantedBugs` on all 30 sequences of the profile, with a least of 4.
+- **`lastRow` and `orderIgnored`**: their comments in `bugs.go`, in the two tests, and in the engine's README say what they do under the rule. `lastRow` gives a value where the error is due, and the value of the last row under LIMIT 1; `orderIgnored` changes a value only with LIMIT 1 and an ORDER BY that the access does not deliver. Both stay useful as they are, with "gives the subquery" as their own violation and no new symptom: at 1000 seeds `lastRow` is found in 970 seeds and `orderIgnored` in 898, each by its own violation, and in `TestDifferential_plantedBugs` 9 of 12 and 6 of 12. No reshaping is proposed.
+
+### Counts at 1000 seeds
+
+Each run `S4QL_ENGINE_SIM_SEEDS=1000 go test -count=1 -run '^TestSimulation_plantedBugs$/^<name>$' -timeout 60m ./internal/engine/`, three at a time, 890 s in all. Found / by its own violation, and before (of the same day, after the order under a LIMIT was made total):
+
+- `subquery`, hammer: `lastRow` 970 / 970 (969), `firstNotNull` 527 / 527 (555), `ownChanges` 909 / 674 (907 / 704), `keepValue` 718 / 718 (721), `noRowMatches` 965 / 934 (967 / 934), `outsideTx` 723 / 543 (740 / 545), `swapSubqueries` 698 / 681 (756 / 739), `limitZeroRow` 672 / 672 (655), `orderIgnored` 898 / 898 (943), `firstOfSeveral` 792 / 792 (new).
+- `arithmetic`, hammer: `setFromNew` 335 / 252 (326 / 241), `nullCompares` 499 / 426 (510 / 441), `evalStops` 184 / 160 (185 / 157), `errorSkipsRow` 299 / 286 (304 / 291), `copyAcross` 171 / 78 (171 / 70), `copySelf` 164 / 103 (165 / 104).
+- `mixed`, default: `keepOpen` 984 / 984 (983).
+- No seed found a bug by a violation outside its list, and no seed found anything without its bug. No bug of these profiles runs on `textfunctions`.
+
+### `TestDifferential_plantedBugs`
+
+The nightly does not run it; CI runs it at its default size, 30 sequences or the bug's own number, which is what was measured, twice, with the same counts (deterministic). Of `subquery`: 9, 12, 7, 6, 12, 4, 12, 6, and 13 (`firstOfSeveral`) find the bugs, by their own failure; the least numbers are a third: `lastRow` 2 to 3, `firstOfSeveral` 4, the others as they were. Of `arithmetic`: 9, 9, 1, 15, 1, 12, and 3 of 30, where 2026-11-25 had 10, 6 (7), 5, 10, 4, 15, and 4; `nullCompares` 2 to 3, `errorSkipsRow` 3 to 5, `constantsServeNothing` 5 to 4, the rest as they were. The comments in `differential_test.go` and the engine's README say so.
+
+### Open
+
+- **`evalStops` and `copyAcross` are found by 1 of the 30 sequences of `arithmetic`** in `TestDifferential_plantedBugs` now (5 and 4 on 2026-11-25), at their least of 1. The simulation still finds them in 184 and 171 of 1000 seeds. A change of what the profile `arithmetic` generates could drop either to 0 there; more sequences for those two, or an aim at updates whose SET fails on a later row and at copies across classes, would make them sturdier.
+- **`Sequence.rows` and an index's WHERE** (from the review, not changed here, since this step changes no generator): `rows` can replace a WHERE that `indexConditions` drew for an index with the key equal to a stored value and leave `indexed` true, so the slot goes into `kept`, and `matching` never aims it. A matter of what is generated, no judgement.
+- **The event of a subquery that fails** has no `subqueryRead` of it (the review): as step 1 decided, a statement that fails at a subquery has the event of any evaluation error, so this stays.
+
+### Runs and self-review
+
+- `go test -count=1 ./...` in the root (204 s) and in `internal/sqlite/crosscheck` (28 s), and `make lint`, pass, but for the five tests against a real bucket that need credentials.
+- A review of the branch found no fault in the engine's change. Fixed: the order of the names of the arithmetic bugs against their counts in the engine's README (stale before), and the note of [limit-order.md](limit-order.md) that still called the subquery rule next and named `Sequence.Decide`. Left: the two items above, and the low counts of `evalStops` and `copyAcross`, under "Open".

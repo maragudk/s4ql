@@ -210,3 +210,45 @@ Aiming a subquery erases whatever its WHERE was drawn to test: faults (a missing
 ### Future work
 
 "subquery on the left of != in a select" needs different odds for the operator of a subquery on the left, not aim. The arithmetic kinds of a delete's subquery are held by the rule of exact types. The planted bugs at 1000 seeds are the next builder's.
+
+## Step 5: the planted bugs, and the pull request
+
+**Author:** subquery-rows-bugs (builder)
+
+### Prompt Context
+
+**Verbatim prompt:** the planted bugs, and the pull request
+**Interpretation:** add a planted bug of the rule itself (a subquery that finds a second row gives the first row's value), bring the comments and symptoms of `lastRow` and `orderIgnored` in line with the rule and judge them at 1000 seeds, re-measure every planted bug of `TestSimulation_plantedBugs` whose profile's generator changed (`mixed`, `subquery`, `arithmetic`, `textfunctions`) and `TestDifferential_plantedBugs`, run the final suites, record, and open the pull request without merging it.
+**Inferred intent:** the branch should leave with its checks shown to catch a regression of the new rule, and with no pinned number of a planted bug left from before the generators changed.
+
+### What I did
+
+Merged `origin/main` into `subquery-rows` (the Bombadil work; no conflict). Added `firstOfSeveral` to `/internal/engine/bugs.go` and `/internal/engine/export_test.go`; in `build.value` (`/internal/engine/subquery.go`) it sets `stop` to 1, so the loop breaks at the first row. Added it to `TestSimulation_plantedBugs` (`subqueryFinds("gives the subquery")`) and `TestDifferential_plantedBugs` (all 30 sequences, least 4). Ran the 17 bugs on the four profiles at 1000 seeds with `S4QL_ENGINE_SIM_SEEDS=1000 go test -count=1 -run '^TestSimulation_plantedBugs$/^<name>$' -timeout 60m ./internal/engine/`, three at a time through `xargs -P 3` over a script in `/Volumes/990/s4ql/subquery-rows/runbug.sh`, 890 s in all. Ran `TestDifferential_plantedBugs` at its default size twice. Updated the counts in the comments of both tests, the least numbers of the differential, and the engine's README (the slice 15 paragraph, the arithmetic paragraph, the table of bugs, the results table and its dating sentence, "forty-eight bugs"). Recorded step 7 in `/docs/todo/subquery-rows.md`.
+
+### Why
+
+Without a bug of the rule, nothing shows that the checks would notice the engine going back to SQLite's first row. The generators' digests of four profiles changed in steps 5 and 6, so every count pinned for a bug on those profiles described other workloads.
+
+### What worked
+
+The new bug is found at once: at default size the simulation stops at seeds 12 and the next, by "the statement 163 gives the subquery 1 the value x'61', and SQLite finds the rows [x'61' x'61'] for it, so that it fails with ...". At 1000 seeds it is found in 792, each by its own violation; the differential finds it in 13 of 30. No seed of any of the 17 runs found a bug by a violation outside its list, and none found anything without its bug, so no symptom list changed. `TestDifferential_plantedBugs` gave the same counts on two runs, so its least numbers are deterministic.
+
+### What didn't work
+
+One shell command was refused by the worktree guard: a `python3` heredoc that edited two test files and then ran `which go cc` failed with "This agent is isolated in the worktree ..., but this command is too complex to verify that it stays inside the worktree." The Edit tool did the same edits. Nothing else failed.
+
+### What I learned
+
+Under the rule, `lastRow` and `orderIgnored` stayed strong without a new symptom: `lastRow` is found in 970 of 1000 seeds (a value where the error is due, and the last row under LIMIT 1), `orderIgnored` in 898 (it needs LIMIT 1 under an order that its access does not deliver, which the generators' subqueries with `limit 1` and an ORDER BY ended by the key still give often). In the differential's profile `arithmetic`, `evalStops` and `copyAcross` fell to 1 of 30 sequences each (5 and 4 on 2026-11-25), while the simulation's counts of both barely moved (184 and 171 of 1000).
+
+### What was tricky
+
+The README's arithmetic paragraph listed the bugs' names in another order than the test's table, so its numbers had been paired with the wrong names (`copySelf` and `constantsServeNothing` swapped) before this step; the review caught it. `TestDifferential_plantedBugs` is not run by the nightly, only by CI at its default size, so "as the nightly runs it" meant the default size.
+
+### What warrants review
+
+`firstOfSeveral` in `/internal/engine/subquery.go` (one condition of `stop`), the comments of the subquery and arithmetic bugs in `/internal/engine/simulation_test.go` and `/internal/engine/differential_test.go` with their least numbers, and the README's tables. Validate with `go test -count=1 -run '^TestDifferential_plantedBugs$|^TestSimulation_plantedBugs$' ./internal/engine/`, and one bug at the nightly's size with the command above.
+
+### Future work
+
+`evalStops` and `copyAcross` at a least of 1 in `TestDifferential_plantedBugs` have no margin; more sequences for them, or aim in the profile `arithmetic`, would make them sturdier. The review's two notes left open (`Sequence.rows` leaving `indexed` set, and no read of a failing subquery in the event) are in the to-do file.

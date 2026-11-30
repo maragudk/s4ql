@@ -384,6 +384,7 @@ var plantable = map[string]func(b *bugs){
 	"swapSubqueries":        func(b *bugs) { b.swapSubqueries = true },
 	"limitZeroRow":          func(b *bugs) { b.limitZeroRow = true },
 	"orderIgnored":          func(b *bugs) { b.orderIgnored = true },
+	"firstOfSeveral":        func(b *bugs) { b.firstOfSeveral = true },
 	"setFromNew":            func(b *bugs) { b.setFromNew = true },
 	"nullCompares":          func(b *bugs) { b.nullCompares = true },
 	"evalStops":             func(b *bugs) { b.evalStops = true },

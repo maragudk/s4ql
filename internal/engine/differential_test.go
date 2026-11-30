@@ -4483,11 +4483,14 @@ func TestDifferential_plantedBugs(t *testing.T) {
 		{"starKeyFirst", stmttest.Returning, 5, []string{"\nand SQLite\n"}, 0},
 		// The bugs of slice 15, each found by a value of a subquery that is not the one that SQLite finds,
 		// as [subqueryCall.check] says, or, for ownChanges and noRowMatches, by the rows, the count of changes, or the
-		// tables that differ from SQLite's: after the aims of the review of their checks on 2026-11-24
-		// 8 of 12, 12 of 30, 7 of 12, 6 of 12, 12 of 12, 4 of 12, 12 of 30, and 8 of 12. All but
-		// firstNotNull and limitZeroRow, the rarest, run 12 sequences, for the time of the package; on
-		// 12 those two were found by fewer than a third, 2 and 3.
-		{"lastRow", stmttest.Subquery, 2, []string{"gives the subquery"}, 12},
+		// tables that differ from SQLite's: on 2026-11-30, after a subquery fails at its second row and
+		// the generators aim its rows, 9 of 12, 12 of 30, 7 of 12, 6 of 12, 12 of 12, 4 of 12, 12 of 30,
+		// and 6 of 12, and firstOfSeveral, of that rule, 13 of 30. lastRow gives a value where the error
+		// is due, and orderIgnored changes a value only with LIMIT 1 and an ORDER BY that its access does
+		// not deliver. All but firstNotNull, limitZeroRow, and firstOfSeveral run 12 sequences, for the
+		// time of the package; on 12 the first two were found by fewer than a third, 2 and 3, on
+		// 2026-11-24.
+		{"lastRow", stmttest.Subquery, 3, []string{"gives the subquery"}, 12},
 		{"firstNotNull", stmttest.Subquery, 4, []string{"gives the subquery"}, 0},
 		{"ownChanges", stmttest.Subquery, 2, nil, 12},
 		{"keepValue", stmttest.Subquery, 2, []string{"gives the subquery"}, 12},
@@ -4495,16 +4498,20 @@ func TestDifferential_plantedBugs(t *testing.T) {
 		{"swapSubqueries", stmttest.Subquery, 1, []string{"gives the subquery"}, 12},
 		{"limitZeroRow", stmttest.Subquery, 4, []string{"gives the subquery"}, 0},
 		{"orderIgnored", stmttest.Subquery, 2, []string{"gives the subquery"}, 12},
+		{"firstOfSeveral", stmttest.Subquery, 4, []string{"gives the subquery"}, 0},
 		// The bugs of arithmetic, on the profile of arithmetic, each found by any difference from SQLite
 		// or from s4ql's rules for arithmetic but constantsServeNothing, whose rows and errors are
-		// SQLite's and which [pair.checkAccess] finds: on 2026-11-25 10, 6, 5, 10, 4, 15, and 4 of 30, and
-		// nullCompares 7 on 2026-11-26, since it is planted in a comparison of two columns too.
+		// SQLite's and which [pair.checkAccess] finds: on 2026-11-30, after the generators aim the rows
+		// of a subquery, 9, 9, 1, 15, 1, 12, and 3 of 30, where 2026-11-25 had 10, 6 (7 on 2026-11-26,
+		// since nullCompares is planted in a comparison of two columns too), 5, 10, 4, 15, and 4.
+		// evalStops and copyAcross fell to 1, by what the sequences of the profile draw now; their least
+		// stays 1.
 		{"setFromNew", stmttest.Arithmetic, 3, nil, 0},
-		{"nullCompares", stmttest.Arithmetic, 2, nil, 0},
+		{"nullCompares", stmttest.Arithmetic, 3, nil, 0},
 		{"evalStops", stmttest.Arithmetic, 1, nil, 0},
-		{"errorSkipsRow", stmttest.Arithmetic, 3, nil, 0},
+		{"errorSkipsRow", stmttest.Arithmetic, 5, nil, 0},
 		{"copyAcross", stmttest.Arithmetic, 1, nil, 0},
-		{"constantsServeNothing", stmttest.Arithmetic, 5, []string{"and the model chooses"}, 0},
+		{"constantsServeNothing", stmttest.Arithmetic, 4, []string{"and the model chooses"}, 0},
 		{"copySelf", stmttest.Arithmetic, 1, nil, 0},
 	} {
 		t.Run(b.name, func(t *testing.T) {
