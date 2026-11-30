@@ -3621,7 +3621,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// A write transaction left open keeps the instance from a write, and from a close that
 		// releases the lease, so the next instance never runs the queries of its connections. Any
 		// write that fails leaves one open, and about half of the statements of the mixed profile meet
-		// no table: 196 of 200 seeds find the bug, each by its own violation.
+		// no table: 196 of 200 seeds find the bug, each by its own violation; 983 of 1000 on 2026-11-30,
+		// after the order under a LIMIT was made total.
 		{"keepOpen", defaultWorkload, "default", stmttest.Mixed, []string{"no instance runs a write", "a query on each connection of its callers ten minutes after the end of the workload"}},
 		// A read transaction left open fails every later query of its connection, and the check of
 		// the connections after the workload.
@@ -3748,13 +3749,17 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// the bug in one seed in five: 49 of 200 seeds find the bug, each by its own violation, as many
 		// without crashes, as under the address sanitizer, since the environment has none. In the
 		// default one, whose seeds play out otherwise without crashes, CI's sanitizer found it in 1 of 100.
+		// On 2026-11-30, after the order under a LIMIT was made total: 201 of 1000 seeds, each by its own
+		// violation.
 		{"turnMixed", hammerWorkload, "hammer", stmttest.Order, []string{", and in SQLite"}},
 		// A LIMIT takes the first rows of an access that is sorted, and sorts those, so a select gives
 		// other rows than SQLite's first: in the hammer environment, as for turnMixed, 82 of 200 seeds
-		// find the bug, each by its own violation.
+		// find the bug, each by its own violation; 392 of 1000 on 2026-11-30, after the order under a
+		// LIMIT was made total.
 		{"limitFirst", hammerWorkload, "hammer", stmttest.Order, []string{", and in SQLite"}},
 		// A sort by a descending last column of ORDER BY sorts it ascending: in the hammer environment,
-		// as for turnMixed, 118 of 200 seeds find the bug, each by its own violation.
+		// as for turnMixed, 118 of 200 seeds find the bug, each by its own violation; 493 of 1000 on
+		// 2026-11-30, after the order under a LIMIT was made total.
 		{"ascendLast", hammerWorkload, "hammer", stmttest.Order, []string{", and in SQLite"}},
 		// A statement with RETURNING of its own through Query whose commit failed gives its rows
 		// without the error, so its caller takes it for committed, and it is not in the log. The bug
@@ -3772,74 +3777,75 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// oldValues is, in a transaction more often than of its own: 143 of 200 seeds find the bug, 125
 		// of them by its own violation.
 		{"dropLast", hammerWorkload, "hammer", stmttest.Returning, []string{", and in SQLite", "gives the rows of RETURNING"}},
-		// The bugs of the scalar subqueries of slice 15, of 200 seeds on 2026-11-24, before the aims of
-		// the review of their checks that day, which changed the profile and did not count them again;
-		// every bug was still found by two seeds of its own violation after them. A value that is not among SQLite's candidates is found by [run.flattened], whose
+		// The bugs of the scalar subqueries of slice 15, of 1000 seeds on 2026-11-30, after the order
+		// under a LIMIT was made total, which changed the profile. A value that is not among SQLite's
+		// candidates is found by [run.flattened], whose
 		// violation says that the statement "gives the subquery" a value, and SQLite one of others. The
 		// hammer environment has no crashes, so the first 100 of the seeds are those of the sanitizer's
 		// setting; on the profile before its last aims they found each bug 14 to 87 times.
 		//
-		// The value of the last row of several: 184 seeds, all by their own violation.
+		// The value of the last row of several: 969 seeds, all by their own violation.
 		{"lastRow", hammerWorkload, "hammer", stmttest.Subquery, subqueryFinds("gives the subquery")},
 		// The first row whose value is not NULL, which needs NULL first under an ORDER BY that decides
-		// it: 104 seeds, all by their own violation.
+		// it: 555 seeds, all by their own violation.
 		{"firstNotNull", hammerWorkload, "hammer", stmttest.Subquery, subqueryFinds("gives the subquery")},
 		// An update or a delete that sees its own changes, found by the count of its changes in SQLite's
-		// run of the log or of its transaction: 138 seeds, 77 of them by their own violation.
+		// run of the log or of its transaction: 907 seeds, 704 of them by their own violation.
 		{"ownChanges", hammerWorkload, "hammer", stmttest.Subquery, subqueryFinds("rows in SQLite, and its caller was told")},
 		// A value kept from the last run of a statement of the same plan, which the profile's texts run
-		// again: 106 seeds, all by their own violation.
+		// again: 721 seeds, all by their own violation.
 		{"keepValue", hammerWorkload, "hammer", stmttest.Subquery, subqueryFinds("gives the subquery")},
-		// No row taken for a value that every row matches, found by the rows of a select: 192 seeds, 186
+		// No row taken for a value that every row matches, found by the rows of a select: 967 seeds, 934
 		// of them by their own violation.
 		{"noRowMatches", hammerWorkload, "hammer", stmttest.Subquery, subqueryFinds(", and in SQLite")},
-		// A subquery of a write in a transaction that reads the newest committed state: 106 seeds, 60 of
+		// A subquery of a write in a transaction that reads the newest committed state: 740 seeds, 545 of
 		// them by a value that is not a candidate on the state of the transaction. The others find that
 		// the committed state lacks a table that the transaction created, which the storage refuses.
 		{"outsideTx", hammerWorkload, "hammer", stmttest.Subquery, append(subqueryFinds("gives the subquery"), "the storage core refused a call that the engine had checked")},
-		// The values of two subqueries swapped: 150 seeds, 147 of them by their own violation. The others
+		// The values of two subqueries swapped: 756 seeds, 739 of them by their own violation. The others
 		// find that a value of another type than its column, which the swap gave a condition after the
 		// check of the types, reaches the storage, which refuses it, or the engine's own comparison,
 		// which fails as an internal error, as in seed 10252.
 		{"swapSubqueries", hammerWorkload, "hammer", stmttest.Subquery, append(subqueryFinds("gives the subquery"), "the storage core refused a call that the engine had checked", "internal error: a comparison of a value of kind")},
-		// The first row of a subquery with LIMIT 0: 138 seeds, all by their own violation.
+		// The first row of a subquery with LIMIT 0: 655 seeds, all by their own violation.
 		{"limitZeroRow", hammerWorkload, "hammer", stmttest.Subquery, subqueryFinds("gives the subquery")},
-		// The first row of the access of the conditions alone, and not of the ORDER BY: 174 seeds, all by
+		// The first row of the access of the conditions alone, and not of the ORDER BY: 943 seeds, all by
 		// their own violation.
 		{"orderIgnored", hammerWorkload, "hammer", stmttest.Subquery, subqueryFinds("gives the subquery")},
 		// The bugs of arithmetic, on the profile of arithmetic in the hammer environment, which runs more
-		// statements on one instance than the default one, of 1000 seeds on 2026-11-25, each bug in a
-		// process of its own. A wrong value or a wrong row of arithmetic shows as the rows of a select
+		// statements on one instance than the default one, of 1000 seeds on 2026-11-30, after the order
+		// under a LIMIT was made total, each bug in a process of its own. A wrong value or a wrong row
+		// of arithmetic shows as the rows of a select
 		// that differ from SQLite's on the state that it saw, of its own or in a transaction, and then as
 		// what follows from the rows that a write changed wrongly: the replay of the log, a commit of the
 		// log that fails in SQLite, a count of changes, the rows of RETURNING, and an evaluation error
 		// that no row of SQLite justifies, on the rows that differ; see [arithmeticFinds].
 		//
-		// The values of SET computed from the row as the assignments before left it: 334 seeds, 278 of
+		// The values of SET computed from the row as the assignments before left it: 326 seeds, 241 of
 		// them by their own violation.
 		{"setFromNew", hammerWorkload, "hammer", stmttest.Arithmetic, arithmeticFinds(", and in SQLite")},
-		// A comparison with a side that is NULL true: 262 seeds, 244 of them by their own violation,
-		// counted before it was planted in a comparison of two columns too, on 2026-11-26. A condition
+		// A comparison with a side that is NULL true: 510 seeds, 441 of them by their own violation,
+		// counted after it was planted in a comparison of two columns too, on 2026-11-26. A condition
 		// of a subquery whose arithmetic has a NULL, as `k + ? = 0` with NULL, finds a row for it, which
 		// gives the subquery a value where SQLite has none.
 		{"nullCompares", hammerWorkload, "hammer", stmttest.Arithmetic, append(arithmeticFinds(", and in SQLite"), "gives the subquery")},
-		// An update that stops at its evaluation error and succeeds with the rows before it: 202 seeds,
-		// 168 of them by their own violation; its commit in the log fails in SQLite, which computes the
-		// quirk on every row, in 86.
+		// An update that stops at its evaluation error and succeeds with the rows before it: 185 seeds,
+		// 157 of them by their own violation; its commit in the log fails in SQLite, which computes the
+		// quirk on every row, in 86 of the 202 of 2026-11-25.
 		{"evalStops", hammerWorkload, "hammer", stmttest.Arithmetic, arithmeticFinds(", and in SQLite")},
-		// A row whose comparison fails with an evaluation error left out: 287 seeds, 271 of them by their
+		// A row whose comparison fails with an evaluation error left out: 304 seeds, 291 of them by their
 		// own violation. A row left out of the rows of a scalar subquery gives the subquery the value
 		// of another row, or NULL, as in seed 22797, whose comparison "x.y" + ? overflows for the
 		// largest integer, and which finds nothing without the bug.
 		{"errorSkipsRow", hammerWorkload, "hammer", stmttest.Arithmetic, append(arithmeticFinds(", and in SQLite"), "gives the subquery")},
-		// A copy of a column alone into a column of another class: 222 seeds, 119 of them by the storage
+		// A copy of a column alone into a column of another class: 171 seeds, 70 of them by the storage
 		// core, which refuses the value of another kind than its column; the rules of the types refuse
 		// the update that succeeded in a transaction, or whose commit the log holds; and a copy into
 		// the key compares the new key of another kind with the old one, as in seed 11085, which fails as
 		// an internal error.
 		{"copyAcross", hammerWorkload, "hammer", stmttest.Arithmetic, []string{"the storage core refused a call that the engine had checked",
 			"the rules of the types of arithmetic refuse it", "has arithmetic that the rules of its types refuse", "internal error: a comparison of a value of kind"}},
-		// A copy of a column alone that keeps the value of the column that it sets: 174 seeds, 136 of
+		// A copy of a column alone that keeps the value of the column that it sets: 165 seeds, 104 of
 		// them by their own violation.
 		{"copySelf", hammerWorkload, "hammer", stmttest.Arithmetic, arithmeticFinds(", and in SQLite")},
 		// The bugs of the loop of ExecAll and its commit path, on the profile of several statements, of
