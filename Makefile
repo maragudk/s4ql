@@ -371,6 +371,36 @@ site-check:
 		$(SITECHECK) -root $$dir/site -version $(or $(SITEVERSION),$(SITECOMMIT)); \
 		status=$$?; rm -rf $$dir; exit $$status
 
+# site-bombadil tests the site with Bombadil, https://github.com/antithesishq/bombadil, which drives
+# Chromium at random and checks the properties of internal/simulator/sitecheck/bombadil/spec.ts in
+# every state that it reaches: for BOMBADILTIME from the simulator's page and for BOMBADILTIME from
+# the front page, at each size of BOMBADILSIZES, and stops at the first violation. It builds the site
+# as site does, serves SITEDIR on BOMBADILADDR meanwhile, and writes a trace of each run to
+# BOMBADILOUT, a new temporary directory if that is empty: a few hundred MB, so set it to a disk with
+# room. Bombadil instruments only inline scripts for its coverage, as its instrumentation of files
+# breaks the engine's Worker, which has no window. It is not part of CI.
+BOMBADILTIME ?= 2m
+BOMBADILSIZES ?= 1280x900 390x844 844x390 768x1024
+BOMBADILADDR ?= 127.0.0.1:8392
+BOMBADILOUT ?=
+.PHONY: site-bombadil
+site-bombadil: site
+	out="$(or $(BOMBADILOUT),$$(mktemp -d))" && mkdir -p "$$out" && \
+	go build -tags s4ql_browser -o "$$out/serve" ./internal/simulator/serve && \
+	if curl -s -o /dev/null http://$(BOMBADILADDR)/; then echo "$(BOMBADILADDR) is taken"; exit 1; fi && \
+	{ "$$out/serve" -root $(SITEDIR) -isolated=false -addr $(BOMBADILADDR) & server=$$!; } && \
+	trap 'kill $$server' EXIT && \
+	until curl -sf -o /dev/null http://$(BOMBADILADDR)/; do kill -0 $$server || exit 1; sleep 0.2; done && \
+	echo "traces in $$out" && \
+	for size in $(BOMBADILSIZES); do for page in simulator front; do \
+		url=http://$(BOMBADILADDR)/$$([ $$page = front ] || echo simulator/); \
+		echo "$$page at $$size"; \
+		bombadil browser test --headless --exit-on-violation --instrument-javascript inline --time-limit $(BOMBADILTIME) \
+			--width $${size%x*} --height $${size#*x} --output-path "$$out/$$page-$$size.trace" --output-path-overwrite \
+			$$url internal/simulator/sitecheck/bombadil/spec.ts > "$$out/$$page-$$size.log" 2>&1 \
+			|| { status=$$?; tail -n 120 "$$out/$$page-$$size.log"; exit $$status; }; \
+	done; done
+
 # site-icons draws the favicons of the site and its web app manifest from the logo into SITEDIR, which
 # commits them: see internal/siteicons.
 .PHONY: site-icons
