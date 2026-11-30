@@ -762,13 +762,17 @@ async function landing(p) {
     pointer("pointermove", x, y - 34);
     return { feet: fig.getBoundingClientRect().bottom, wide: doc.scrollWidth - doc.clientWidth };
   };
-  // drop the figure with its feet at x and y, and wait until it stands.
+  // drop the figure with its feet at x and y, and wait until it stands. It says the poses it took
+  // from the drop on, each once in a row.
   const drop = async (x, y) => {
-    const held = carry(x, y);
+    const held = carry(x, y), poses = [], svg = p.$("#dancer");
+    const watch = new p.win.MutationObserver(() => poses.at(-1) !== svg.dataset.pose && poses.push(svg.dataset.pose));
+    watch.observe(svg, { attributes: true, attributeFilter: ["data-pose"] });
     pointer("pointerup", x, y - 34);
     await until(() => fig.dataset.aloft === undefined);
     await p.frames(2);
-    return { held, frame: fig.parentElement, feet: fig.getBoundingClientRect().bottom, line: fig.parentElement.getBoundingClientRect().top };
+    watch.disconnect();
+    return { held, poses, frame: fig.parentElement, feet: fig.getBoundingClientRect().bottom, line: fig.parentElement.getBoundingClientRect().top };
   };
   // see the box, its middle in the middle of the viewport, or with top, its top line 300 px down.
   const see = async (el, top) => {
@@ -824,17 +828,21 @@ async function landing(p) {
   for (const width of [1280, 390]) {
     p.win.frameElement.style.width = width + "px";
     await p.frames(2);
-    const missed = [], rose = [];
+    const missed = [], rose = [], cut = [];
     for (const el of frames()) {
       let r = await see(el, true);
       const on = await drop(r.left + r.width * 0.7, r.top - 40);
       if (on.frame !== el || Math.abs(on.feet - on.line) > 0.5) missed.push(`${name(el)}: on ${name(on.frame)}`);
+      // The fall from 40 px above is not cut short: it falls in a fright and lands in a crouch.
+      const eek = on.poses.indexOf("eek");
+      if (eek < 0 || on.poses.indexOf("crouch", eek) < 0) cut.push(`${name(el)}: ${on.poses.join(" ")}`);
       r = await see(el);
       const into = await drop(r.left + r.width / 2, r.top + r.height / 2);
       const below = frames().some((f) => f.getBoundingClientRect().top >= into.held.feet - 2);
       if (Math.abs(into.feet - into.line) > 0.5 || (into.feet < into.held.feet - 2 && below)) rose.push(`${name(el)}: to ${name(into.frame)}`);
     }
     expect(missed.length === 0, `at ${width} px, the stick figure let go above the top line of each framed box lands on that line (${missed.join(" | ") || frames().length + " boxes"})`);
+    expect(cut.length === 0, `at ${width} px, the stick figure let go above a line falls to it and lands in a crouch (${cut.join(" | ") || frames().length + " boxes"})`);
     expect(rose.length === 0, `at ${width} px, the stick figure let go in the middle of each box falls down to a line, and up or through the portals only if no line is below (${rose.join(" | ") || frames().length + " boxes"})`);
     const gone = await portal(false);
     expect(gone.ok, `at ${width} px, the stick figure let go below every line falls through a portal and comes back out of another onto a line in view, without a scroll or a larger page (${gone.text})`);
@@ -846,6 +854,26 @@ async function landing(p) {
     await until(() => fig.dataset.aloft === undefined);
     expect(edge.wide <= 0 && doc.scrollWidth <= doc.clientWidth, `at ${width} px, the stick figure carried to the right edge does not make the page wider (${edge.wide} px wider)`);
   }
+  // A resize while the figure falls after a drop, as at a turn of a phone, lands it on its line, with
+  // every pixel of its pose inside its frame, and the page no wider.
+  const turned = [];
+  for (const el of frames()) {
+    p.win.frameElement.style.width = "1280px";
+    await p.frames(2);
+    const r = await see(el, true), x = r.left + r.width * 0.9, y = r.top - 200;
+    carry(x, y);
+    pointer("pointerup", x, y - 34);
+    if (fig.dataset.aloft === undefined) turned.push(`${name(el)}: no fall`);
+    p.win.frameElement.style.width = "390px";
+    await until(() => fig.dataset.aloft === undefined);
+    await p.frames(2);
+    const f = fig.getBoundingClientRect(), on = fig.parentElement.getBoundingClientRect(), d = fig.querySelector("path").getBBox(), px = f.width / 15;
+    const left = f.left + px * d.x, right = f.left + px * (d.x + d.width);
+    if (Math.abs(f.bottom - on.top) > 0.5 || left < on.left - 0.5 || right > on.right + 0.5 || doc.scrollWidth > doc.clientWidth) {
+      turned.push(`${name(el)}: pixels ${Math.round(left)} to ${Math.round(right)} on ${name(fig.parentElement)} from ${Math.round(on.left)} to ${Math.round(on.right)}, feet ${Math.round(f.bottom)} on ${Math.round(on.top)}, page ${doc.scrollWidth} px wide`);
+    }
+  }
+  expect(turned.length === 0, `a resize from 1280 to 390 px while the stick figure falls lands it on its line, inside its frame, and the page no wider (${turned.join(" | ") || frames().length + " boxes"})`);
   // At the widths of phones and tablets, upright and on their side, nothing scrolls sideways. Their
   // scroll bars take no width, so the frame is as much wider as a scroll bar of this Chromium takes.
   const wide = [];
@@ -1252,6 +1280,9 @@ async function database(address) {
   // Reset empties the database, and the page waits.
   await p.skipUntil(() => p.commits > 2);
   p.$("#reset").click();
+  // Until the new session is there, every control of the session is off, Run too: it would do nothing.
+  const during = [...p.win.document.querySelectorAll("#play, #turbo, #sql-run, [data-instance] [data-a], #requests [data-target]")].filter((b) => !b.disabled);
+  expect(during.length === 0, `during Reset, every control of the session is off (${during.map((b) => b.getAttribute("aria-label") || b.id).join(", ") || "all off"})`);
   await until(() => p.html.dataset.engine === "ready" && !p.$("#reset").disabled && p.win.s4qlPage.state);
   expect(p.commits === 0 && p.t < 1000 && !p.win.s4qlPage.playing && p.$("#s3-path").textContent === name && p.$("#log").textContent === "Nothing yet.",
     `Reset empties the database ${name}, and the page waits at ${p.$("#clock").textContent}`);
