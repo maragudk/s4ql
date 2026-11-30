@@ -1011,8 +1011,8 @@ func (p *pair) reachReturning(s stmt.Statement, runs [][]any, got outcome, o run
 // on either, and by its table, that of the statement or another; for the first run, which o has the tables of,
 // each subquery of a statement that s4ql's rules take, by its rows on o without its LIMIT: none, LIMIT 0, a first row
 // whose value is NULL or is not, several rows, which fail a subquery without LIMIT 1, and for one of
-// LIMIT 1, several whose first two tie under its ORDER BY but for its last column, the key, which
-// s4ql's rule for a LIMIT requires there; and goqite's receive, by its call, as [goqiteReceive] says.
+// LIMIT 1, several whose first two tie under its ORDER BY but for the key, which s4ql's rule for a
+// LIMIT requires in it; and goqite's receive, by its call, as [goqiteReceive] says.
 // [pair.checkEvaluation] counts the subqueries that gave [s4ql.ErrSubqueryRows].
 func (p *pair) reachSubquery(src string, s stmt.Statement, runs [][]any, got outcome, o runner, kind func(outcome) string, count func(string)) {
 	tb := p.tb
@@ -1110,8 +1110,8 @@ func (p *pair) reachSubquery(src string, s stmt.Statement, runs [][]any, got out
 			// Without LIMIT 1, a subquery of several rows fails, whatever their order.
 			continue
 		}
-		// The columns of the ORDER BY but the key, which s4ql's rule for a LIMIT requires, of the first
-		// two rows.
+		// The columns of the ORDER BY but the key, which s4ql's rule for a LIMIT requires in it, of the
+		// first two rows. Where the key is not last, rows that tie under them need not tie for the first.
 		var leading []stmt.Name
 		for _, c := range sub.OrderBy {
 			if !inner[stmttest.ColumnOf(inner, c.Name)].PrimaryKey {
