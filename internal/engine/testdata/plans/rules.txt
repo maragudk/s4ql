@@ -158,7 +158,7 @@ access: index rb (b, k)
 order: delivered, backward
 
 ## an index backward for the reverse of its key
-select k from r order by b desc, c limit 2
+select k from r order by b desc, c, k desc limit 2
 access: index rbc (b, c desc, k)
 order: delivered, backward
 
@@ -183,20 +183,20 @@ access: primary key (k), bounds 3 < k
 order: sorted by a
 
 ## the order wins over a range with a limit
-select k from r where k > 3 order by a limit 1
+select k from r where k > 3 order by a, k limit 1
 access: index ra (a, k)
 order: delivered, forward
 
 ## a range and the order by one index
-select k from r where a >= ? order by a desc limit ?
+select k from r where a >= ? order by a desc, k desc limit ?
 args: 1, 4
 access: index ra (a, k), bounds 1 <= a
 order: delivered, backward
 
 ## more pins win over the order, also with a limit
-select k from r where b = 'x' order by a limit 1
+select k from r where b = 'x' order by a, k limit 1
 access: index rb (b, k), pins b = 'x'
-order: sorted by a
+order: sorted by a, k
 
 ## a column after the whole key is sorted
 select k from r order by a, k, b
@@ -204,7 +204,7 @@ access: every row
 order: sorted by a, k, b
 
 ## a get delivers every order
-select a from r where k = 3 order by c limit 1
+select a from r where k = 3 order by c, k limit 1
 access: get, k = 3
 order: delivered, forward
 
@@ -212,10 +212,6 @@ order: delivered, forward
 select a from r where c > null order by d
 access: no row
 order: delivered, forward
-
-## a limit without an order changes nothing
-select k from r where b = 'x' and c > 1.5 limit 1
-access: index rbc (b, c desc, k), pins b = 'x', bounds 1.5 < c
 
 ## a column pinned after the first of a key is taken out of it
 select k from r where c = 1.5 order by b
@@ -238,6 +234,6 @@ access: every row
 order: sorted by a desc, k
 
 ## a limit of 0 has the access of any other limit
-select k from r where k > 3 order by a limit 0
+select k from r where k > 3 order by a, k limit 0
 access: index ra (a, k)
 order: delivered, forward

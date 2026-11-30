@@ -856,8 +856,8 @@ func TestFilter(t *testing.T) {
 		}
 	})
 
-	t.Run("should not read the indexes of the table of a select without WHERE and ORDER BY, with a LIMIT or without", func(t *testing.T) {
-		for _, src := range []string{"select * from t", "select * from t limit 1", "select k from t limit 0"} {
+	t.Run("should not read the indexes of the table of a select without WHERE and ORDER BY", func(t *testing.T) {
+		for _, src := range []string{"select * from t", "select k from t"} {
 			f := newTable()
 			f.indexesFails = errors.New("the indexes fail")
 			s, err := stmt.Check(src)

@@ -1128,8 +1128,9 @@ func (b build) changeOrder(ctx context.Context, t *s4qlpb.CreateTable, s *scan, 
 // that it does not have, and for a value of a condition, and then an argument of the LIMIT, that is
 // longer than limit, as SQLite gives it when it binds an argument; and then with "not supported" for
 // the first value of a condition, in the order of the text, that is of another type than its column,
-// and then for an argument of the LIMIT that is not an integer from 0, as [limitCount] says. Its
-// scan reads the rows as [build.access] says, by the reading how.
+// and then for an argument of the LIMIT that is not an integer from 0, as [limitCount] says, and
+// last for a LIMIT whose ORDER BY can tie, of a subquery and then of the select, as [totalOrder]
+// says. Its scan reads the rows as [build.access] says, by the reading how.
 //
 // A query with scalar subqueries looks the tables of its subqueries up after its own, in the order of
 // the text, as SQLite finds every table of a select before any column, and the names of each
@@ -1237,9 +1238,10 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 // filter f, in the order of o, and the first of them that l says; each of the three is nil for a
 // query without its clause. It makes the checks of [buildQuery] after those of the select list, in
 // their order: the names of the conditions and then of the ORDER BY, the lengths of the values of
-// the conditions and then of the argument of the LIMIT, and the types of the values of the
-// conditions and then the argument of the LIMIT. Last it gives the scan its access, for the
-// conditions, the ORDER BY, and the LIMIT.
+// the conditions and then of the argument of the LIMIT, the types of the values of the conditions
+// and then the argument of the LIMIT, and the order under the LIMIT of each subquery and then of the
+// select, as [totalOrder] says. Last it gives the scan its access, for the conditions, the ORDER BY,
+// and the LIMIT.
 func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Limit) (source, error) {
 	var conditions []condition
 	if f != nil {
@@ -1287,6 +1289,12 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		if n, err = limitCount(l.Count, count); err != nil {
 			return nil, err
 		}
+	}
+	if err := b.subs.total(); err != nil {
+		return nil, err
+	}
+	if err := totalOrder(s.table, b.order.columns, l); err != nil {
+		return nil, err
 	}
 	if f != nil {
 		if err := b.compute(ctx, f, s, conditions, l != nil && n == 0); err != nil {
@@ -2169,7 +2177,8 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 // A scalar subquery of the WHERE looks its table and its names up where the walk over the WHERE
 // reaches it, as [build.walk] says, and fails a subquery of `*` of more than one column after the
 // names of the WHERE, before those of RETURNING, as [subqueries.widths] says; a correlated subquery
-// is refused after RETURNING. Its value is computed before the change reads or changes a row, as
+// is refused after RETURNING, and a subquery whose LIMIT is not under a total order after the types
+// of the WHERE, as [totalOrder] says. Its value is computed before the change reads or changes a row, as
 // [build.compute] says, so it is computed from the rows as they are before the statement.
 func (b build) change(ctx context.Context, w writer, source Node, set []Assignment, returning *Returning, isUpdate bool) (sink, error) {
 	f, filtered := source.(*Filter)
@@ -2269,6 +2278,9 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 	}
 	if filtered {
 		if err := b.types(f, s, conditions); err != nil {
+			return nil, err
+		}
+		if err := b.subs.total(); err != nil {
 			return nil, err
 		}
 	}

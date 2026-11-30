@@ -86,7 +86,7 @@ A milestone is a goal that several pieces of work lead to. It helps to choose wh
 
 - `select` of named columns, in any order and also more than once, or of `*`, from one table (slice 5).
 - `where` with comparisons of a column, or an expression of arithmetic or text with a column, with a literal, a `?`, a scalar subquery, a column, or an expression of the same type, with either side first, by `=`, `==`, `!=`, `<>`, `<`, `<=`, `>`, and `>=`; `is null` and `is not null`; all joined by `and` (slices 7, 12, and 15, arithmetic, and text).
-- `order by` one or more columns, each `asc` or `desc`, and `limit` with a number or a `?` (slice 13).
+- `order by` one or more columns, each `asc` or `desc`, and `limit` with a number or a `?` (slice 13). A `limit`, of a `select` or of a subquery, needs an `order by` that holds every column of the primary key, so that no two of its rows tie, and is refused otherwise, also without `order by`; see [Slice 13](#slice-13-order-by-and-limit-on-select). Built on 2026-11-30, as a trial.
 - The scalar subquery is a `select` of one column from one table, in the `where` of a `select`, an `update`, or a `delete` (slice 15). It is built in the statement pass, the engine, and the driver. Its generated workload, simulation with planted bugs, driver test, and mutation testing are done.
 - A read uses the primary key or an index, chosen by fixed rules, and scans the whole table otherwise (slices 7, 9, and 13). Rows without `order by` come in an order that varies, as [the spec](spec.md) says.
 
@@ -500,7 +500,7 @@ Included:
   - A tie goes to the primary key, then to the index created first.
   - When nothing fits, the engine scans the whole table.
   - The rules for `order by` with `limit` come with slice 13.
-- The rule on row order of [the spec](spec.md) is built in this slice. From here on the order of rows without `order by` depends on the index used, so each query runs its scan forward or backward, chosen at random. Tests and the simulation give the engine a seed, so a failure can be replayed. The checks against SQLite compare such rows as a set. Any order of such rows is one SQLite could give too.
+- The rule on row order of [the spec](spec.md) is built in this slice. From here on the order of rows without `order by` depends on the index used, so each query runs its scan forward or backward, chosen at random. Tests and the simulation give the engine a seed, so a failure can be replayed. The checks against SQLite compare such rows as a set. Since 2026-11-30 a `limit` needs a total `order by` (see [Slice 13](#slice-13-order-by-and-limit-on-select)), so the direction no longer decides which rows a `limit` keeps.
 - A column named twice in an index, the name of an index that is the name of a table, what `drop table` does to the indexes of the table, and `create index` in a transaction that rolls back are decided when the slice is built, by SQLite's behaviour, and recorded in [the todo](todo/slice-09.md).
 - Everything of slices 1 to 8 with indexes: arguments, prepared statements, transactions, and a restart with an empty cache.
 - The reason: glue has two indexes, goqite's on `(queue, priority desc, created)` and the sessions table's on `(expiry)`, and this slice covers both.
@@ -625,13 +625,14 @@ Included:
 
 - `order by` takes one or more column names, each with `asc` or `desc`. When neither is written, it is `asc`.
 - `limit` takes a number or `?`.
+- A `limit` needs an `order by` that leaves no two rows tied: among its columns are all the columns of the primary key of the table, in any place and in either direction. s4ql has no unique index, so the primary key is the whole rule; the columns of a unique index whose columns cannot be `null` would count too. The rule is decided from the text and the schema, never from the rows, so a `where` that pins the key to one row does not satisfy it, and neither does `limit 0`. It holds for the `limit` of a `select` and of a scalar subquery. A `limit` without `order by` is refused, as is one whose `order by` lacks a column of the key, each with an error of s4ql's own that says to add the columns of a unique key to the `order by`, once SQLite's errors of the statement before its rows and s4ql's other refusals of it have come. A `limit` thus gives the same rows on every run and every instance, and the direction that a query draws decides none of them. Agreed by Markus on 2026-11-30 as a trial, built that day; the details are in [todo/limit-order.md](todo/limit-order.md). goqite's receive needs `, id` at the end of its `order by`.
 - Rows that tie under `order by` follow the rule on row order of [the spec](spec.md). Where s4ql sorts, the order of tied rows varies from one query to the next: the sort gets a tie-break whose direction is drawn per query. Where an index delivers the order, tied rows come in the order of that index, because varying them would mean reading a whole group of tied rows before the first is returned, which defeats the index (with `limit 1` and a thousand ties, a thousand rows read to return one). That order is not a promise either: it depends on the index the engine picks, and the rules for picking may change. Agreed by Markus on 2026-11-21.
 - Two rules for picking an index come with this slice. With the same leading columns pinned and a `limit`, an index that gives the order beats one that only narrows a range. On goqite's receive query with 100,000 rows, that is about 400 times faster when all messages are ready, as [the research note](research/index-selection.md) measured. With nothing pinned, an index that gives the order beats a full scan with a sort.
 - `null` sorts where SQLite sorts it: first in `asc`, last in `desc`.
 - The commit format does not change.
 - A negative `limit`, `limit 0`, a `limit` argument that is not an integer, a column named twice in `order by`, and a column in `order by` that is not in the list of selected columns are decided when the slice is built, by SQLite's behaviour, and recorded in [the todo](todo.md).
 - Everything of slices 1 to 12 with `order by` and `limit`: arguments, prepared statements, transactions, and a restart with an empty cache.
-- The reason: goqite picks the next message with `order by priority desc, created limit 1`.
+- The reason: goqite picks the next message with `order by priority desc, created limit 1`, which since 2026-11-30 must end with its key: `order by priority desc, created, id limit 1`.
 
 Further details are decided when the slice is built, and recorded here.
 
@@ -697,7 +698,7 @@ Included:
 - It may stand in the `where` of a `select`, an `update`, or a `delete`, as an operand of a comparison, wherever a `?` may stand there today. The case that Markus agreed, and that goqite needs, is the right of `=`.
 - The inner `select` is a `select` as s4ql supports it today on one table: one result column, a `where`, an `order by`, a `limit`, and `?` parameters. It may read the table of the outer statement or another table.
 - The `?` parameters are numbered in the order of the text over the whole statement, the subquery's included. In goqite's receive, the `?` of `queue = ?` inside the subquery is the third argument.
-- A subquery that finds no row gives `null`, so the comparison matches no row. One that finds several rows gives the first, as in SQLite. Without an `order by` that says which row is first, it gives whichever row comes first, as SQLite documents.
+- A subquery that finds no row gives `null`, so the comparison matches no row. One that finds several rows gives the first, as in SQLite. Without an `order by` that says which row is first, it gives the first row of its scan, which runs forward or backward as the engine draws it. A subquery with a `limit` needs an `order by` that holds the primary key, as every `limit` does since 2026-11-30 (see [Slice 13](#slice-13-order-by-and-limit-on-select)), so its first row is decided.
 - The subquery runs once, before the outer statement changes anything, and inside the same transaction. In an `update` or a `delete`, it sees the rows as they were before the statement.
 - The errors of a statement with a subquery, their order, and how the rule of exact types applies to the value of a subquery are decided, and recorded in [the todo of slice 15](todo/slice-15.md).
 - Everything of slices 1 to 14 with a subquery: arguments, prepared statements, transactions, `returning`, and a restart with an empty cache.
@@ -714,5 +715,6 @@ Rejected as not supported, where SQLite would accept it:
 - A subquery anywhere else: in the select list, in `set`, in `values`, in `order by`, in `limit`, and in `returning`.
 - A subquery whose column has another declared type than the column it is compared with (`int` and `integer` count as one type), also when it finds no row.
 - An argument of the subquery's `limit` that is not an integer from 0.
+- A `limit` of the subquery without an `order by` that holds the primary key of its table, as for every `limit` (slice 13).
 
 Refused as well, as SQLite refuses them: a subquery with more than one result column, such as `v1 = (select v1, v2 from t2)`, and a subquery in a default. Which error s4ql gives for each is recorded in [the todo of slice 15](todo/slice-15.md).

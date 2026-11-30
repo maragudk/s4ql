@@ -1568,16 +1568,12 @@ func TestEngine_arithmetic(t *testing.T) {
 		i.e.SetPath(engine.Path{})
 	})
 
-	t.Run("should read no row after the last that a LIMIT gives, so the direction decides whether a row that fails is reached", func(t *testing.T) {
+	t.Run("should read no row after the last that a LIMIT gives, so the order of its ORDER BY decides whether a row that fails is reached", func(t *testing.T) {
 		h := &events{}
 		i := newInstance(t, engine.Options{Logger: slog.New(h)})
 		setUp(t, i)
-		const src = "select k from t where 10 / (k - 1) > 0 limit 1"
-		i.e.SetPath(engine.Path{Backward: true})
-		is.Equal(t, "full_scan reads 1 gives 4", read(t, i, h, src))
-		i.e.SetPath(engine.Path{Forward: true})
-		is.Equal(t, "s4ql: division by zero in / (at offset 22)", read(t, i, h, src))
-		i.e.SetPath(engine.Path{})
+		is.Equal(t, "full_scan reads 1 gives 4", read(t, i, h, "select k from t where 10 / (k - 1) > 0 order by k desc limit 1"))
+		is.Equal(t, "s4ql: division by zero in / (at offset 22)", read(t, i, h, "select k from t where 10 / (k - 1) > 0 order by k limit 1"))
 	})
 
 	t.Run("should compute an expression without a column once, after the checks, also where no row is read, but in a subquery only where the subquery is computed", func(t *testing.T) {
@@ -1591,7 +1587,7 @@ func TestEngine_arithmetic(t *testing.T) {
 			want string
 		}{
 			{"select k from t where k = 99 and a = 1 + ?", []any{maxInt}, "s4ql: integer overflow in + (at offset 37)"},
-			{"select k from t where k = 1 + ? limit 0", []any{maxInt}, "s4ql: integer overflow in + (at offset 26)"},
+			{"select k from t where k = 1 + ? order by k limit 0", []any{maxInt}, "s4ql: integer overflow in + (at offset 26)"},
 			{"select k from t where k is null and a = ? * 2", []any{maxInt}, "s4ql: integer overflow in * (at offset 40)"},
 			// The key is never NULL, so the subquery is not computed, nor its expression.
 			{"select k from t where k is null and k = (select k from t where a = ? * 2)", []any{maxInt}, "none reads 0 gives "},
@@ -1605,6 +1601,13 @@ func TestEngine_arithmetic(t *testing.T) {
 			// The names, the lengths, and the types come before.
 			{"select k from t where k = 1 + ? and x = 1", []any{maxInt}, "1/1: no such column: x"},
 			{"select k from t where k = 1 + ? and s = 1", []any{maxInt}, "s4ql: not supported: an integer literal compared with the column t.s of type TEXT"},
+			// So does the refusal of a LIMIT without a total order, of the select or of a subquery.
+			{"select k from t where k = 1 + ? limit 1", []any{maxInt}, "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of t, such as its primary key k (at offset 38)"},
+			{"select k from t where k = 1 + ? and k = (select k from t order by a limit 1)", []any{maxInt}, "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of t to the ORDER BY, such as its primary key k (at offset 74)"},
+			{"select k from t where k = (select k from t where k = 1 + ? limit 1)", []any{maxInt}, "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of t, such as its primary key k (at offset 65)"},
+			// The argument of the LIMIT is read and checked before that refusal, as the argument of the
+			// LIMIT of a subquery is.
+			{"select k from t where k = 1 + ? limit ?", []any{maxInt, int64(-1)}, "s4ql: not supported: argument 2, which is a negative integer, for LIMIT, which takes an integer from 0"},
 		} {
 			got := i.queryValues(c.src, values(c.args))
 			text := got.message
@@ -1619,6 +1622,9 @@ func TestEngine_arithmetic(t *testing.T) {
 		is.Equal(t, "s4ql: integer overflow in * (at offset 17)", got.message)
 		got = i.execValues("delete from t where k = 99 and a = ? - 1", values([]any{int64(math.MinInt64)}))
 		is.Equal(t, "s4ql: integer overflow in - (at offset 35)", got.message)
+		// The refusal of a LIMIT of a subquery of the WHERE comes before the SET is computed.
+		got = i.execValues("update t set n = ? + 1 where k = (select k from t order by a limit 1)", values([]any{maxInt}))
+		is.Equal(t, "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of t to the ORDER BY, such as its primary key k (at offset 67)", got.message)
 	})
 
 	t.Run("should give SQLite's errors of the names of arithmetic where SQLite gives them, and the refusals of its types after them", func(t *testing.T) {
@@ -2471,7 +2477,7 @@ func TestPair_text(t *testing.T) {
 		kind      string
 	}{
 		{"should excuse a text with a call that may serve the access, which the engine computes and SQLite does not", "select k from t where k = 99 and s = lower(? || ?)", []any{a, b}, tooBig, excusedTextServing},
-		{"should excuse a text without a call that serves the access in a select of LIMIT 0", "select k from t where s = ? || ? limit 0", []any{a, b}, tooBig, excusedTextLimitZero},
+		{"should excuse a text without a call that serves the access in a select of LIMIT 0", "select k from t where s = ? || ? order by k limit 0", []any{a, b}, tooBig, excusedTextLimitZero},
 		{"should excuse a text without a call on the upper bound of an index on an empty table", "select k from e where s <= ? || ?", []any{a, b}, tooBig, excusedTextInPlace},
 		{"should excuse a text without a call on the upper bound of an index above every row", "delete from t where s > 'z' and s < ? || ?", []any{a, b}, tooBig, excusedTextInPlace},
 		{"should excuse a text without a call on the key where SQLite searches an index", "select id from q where v is null and id = ? || ?", []any{a, b}, tooBig, excusedTextInPlace},
@@ -2484,7 +2490,7 @@ func TestPair_text(t *testing.T) {
 		{"should excuse a text that SQLite makes a constant by three equalities at once", "select k from e where u = ? and v = 'A' and s = 'B' and s || v || 'x' <> lower(u || ?)", []any{a, b450}, "", excusedTextPropagated},
 		{"should excuse a text that SQLite makes a constant by an equality whose value has a column of another equality", "select k from e where u = ? and v = lower(u) and v || ? = 'x'", []any{a, b450}, "", excusedTextPropagated},
 		{"should excuse a text that SQLite finds too long on a row that the access of the engine does not read", "update q set v = 'y' where id <= lower(?) || ? and id || ? >= ? and id <= ''", []any{"\U0010ffff", "", strings.Repeat("e", 998), "B"}, "", excusedTextAccess},
-		{"should excuse a text of a subquery that may serve its access, which SQLite computes before any row", "select k from t where u = (select u from t where k = 5 and s = ? || ?) limit 0", []any{a, b}, "", excusedTextHoisted},
+		{"should excuse a text of a subquery that may serve its access, which SQLite computes before any row", "select k from t where u = (select u from t where k = 5 and s = ? || ?) order by k limit 0", []any{a, b}, "", excusedTextHoisted},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			p, y := newSetUp(t)
@@ -2899,7 +2905,7 @@ func TestEngine_text(t *testing.T) {
 				// a column.
 				"select k from t where u = ? || ?",
 				"select k from t where k = 2 and u = ? || ?",
-				"select k from t where u = ? || ? limit 0",
+				"select k from t where u = ? || ? order by k limit 0",
 				"select k from t where s = ? || ?",
 				"select k from t where u = lower(? || ?)",
 				"select k from t where k = 2 and u = lower(? || ?)",
@@ -2922,14 +2928,14 @@ func TestEngine_text(t *testing.T) {
 				// A subquery's concatenations without a column and without a call come before any row too,
 				// also where the subquery is not computed; one with a call when the subquery reaches it.
 				"select k from t where k is null and u = (select s from t where s = ? || ?)",
-				"select k from t where u = (select s from t where s = ? || ? limit 0)",
+				"select k from t where u = (select s from t where s = ? || ? order by k limit 0)",
 				"select k from t where k = 99 and u = (select s from t where v = ? || ?)",
-				"select k from t where u = (select s from t where s = ? || ?) limit 0",
+				"select k from t where u = (select s from t where s = ? || ?) order by k limit 0",
 				"select k from t where k = 1 and u = (select s from t where v = lower(? || ?))",
 				"select k from t where k is null and u = (select s from e where s = ? || ?)",
 				"select k from t where k is null and u = (select s from e where s = ? || ? || ?)",
 				"select k from t where k is null and u = (select s from e where s = hex(?) || (? || ?))",
-				"select k from t where u = (select s from e where s = ? || (? || ?)) limit 0",
+				"select k from t where u = (select s from e where s = ? || (? || ?)) order by k limit 0",
 				"select k from t where k = 99 and u = (select s from t where v = ? || ? || s)",
 			} {
 				if len(rows) > 0 {

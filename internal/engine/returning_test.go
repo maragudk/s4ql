@@ -508,7 +508,7 @@ func TestConn_returning(t *testing.T) {
 		}
 		// goqite's receive, with the id that its select of the next message gives, since a scalar
 		// subquery and arithmetic are not supported.
-		next := "select id from goqite where queue = ? and ? >= timeout and received < ? order by priority desc, created limit 1"
+		next := "select id from goqite where queue = ? and ? >= timeout and received < ? order by priority desc, created, id limit 1"
 		is.Equal(t, "", p.step(stmttest.Call{Src: next, Args: []any{"default", now, int64(3)}, Query: true, Supported: true}))
 		is.Equal(t, `"m_2"`, strings.Join(p.last.rows, " "))
 		receive := "update goqite set timeout = ?, received = ? where id = ? returning id, body"

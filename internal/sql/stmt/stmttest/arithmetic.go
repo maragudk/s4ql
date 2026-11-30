@@ -93,8 +93,9 @@ func plainName(t stmt.Term, args []any) string {
 // binds the expression, as [expressionClass] gives them, so that a condition or an assignment with
 // such an operand has no refusal of the class of its expression, of a correlated subquery, as
 // [CorrelatedRefusal] gives it, of an argument of a LIMIT, of the select or of a subquery, that is no
-// integer from 0, as [LimitRefusal] gives it, and, but in a read-only transaction, which refuses the
-// write first, of the values of SET of another class than their columns. columnsOf gives the name
+// integer from 0, as [LimitRefusal] gives it, of a LIMIT whose ORDER BY can tie, as [OrderRule] gives
+// it, and, but in a read-only transaction, which refuses the write first, of the values of SET of
+// another class than their columns. columnsOf gives the name
 // and the columns of the table of a subquery, as for the table of s, or nil columns for a table that
 // SQLite does not have. A condition of a subquery with a column that its table does not have, which
 // is correlated, has no refusal of its types.
@@ -120,6 +121,9 @@ func ArithmeticRefusals(table string, columns []TableColumn, s stmt.Statement, a
 		if !readOnly {
 			refusals = append(refusals, setRefusals(table, columns, s.Set, args)...)
 		}
+	}
+	if rule := OrderRule(s, columnsOf); rule != "" {
+		refusals = append(refusals, rule)
 	}
 	return refusals
 }
@@ -399,9 +403,12 @@ func expressionNames(e stmt.Expression) []stmt.Name {
 }
 
 // ArithmeticRefusal reports whether message is of a kind of refusal that [ArithmeticRefusals] may
-// give: of an operand of an expression, of a class, of a correlated subquery, or of an argument of
-// LIMIT.
+// give: of an operand of an expression, of a class, of a correlated subquery, of an argument of
+// LIMIT, or of a LIMIT whose ORDER BY can tie.
 func ArithmeticRefusal(message string) bool {
+	if OrderRefusal(message) {
+		return true
+	}
 	for _, part := range []string{" in arithmetic (at offset ", " in arithmetic, which is ", " compared with an expression of type ", "s4ql: not supported: an expression of type ",
 		" compared with the column ", " for the column ", "s4ql: not supported: correlated subquery (at offset ", ", for LIMIT, which takes an integer from 0",
 		" in a concatenation (at offset ", " in a concatenation, which is ", " in a call of lower (at offset ", " in a call of lower, which is ",

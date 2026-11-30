@@ -1,0 +1,72 @@
+package engine
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sql/stmt"
+)
+
+// The order under a LIMIT must be total, a trial agreed on 2026-11-30: a LIMIT, of a select or of a
+// scalar subquery, is refused unless its ORDER BY leaves no two rows tied, so that the rows that it
+// gives are the same on every run and on every instance, whichever way the engine reads them. A
+// LIMIT without ORDER BY is refused, as an order that ties every row.
+//
+// The rule is decided from the text and the schema, never from the rows: an ORDER BY is total if its
+// columns hold every column of the primary key of the table, in any place and in either direction.
+// A condition that pins the key to one row does not make an order total, and neither does LIMIT 0.
+// The columns of a unique index whose columns cannot be NULL would make it total too, but s4ql has
+// no unique index, so the primary key is the whole rule. A term of an ORDER BY is always a column,
+// since the statement pass refuses an expression there.
+//
+// [totalOrder] is the one place of the rule. The build checks it once SQLite would have given every
+// error of the statement that comes before its rows, and after s4ql's other refusals of the
+// statement: the types of its values and the argument of its LIMIT; see [build.ordered] and
+// [build.change]. The subqueries come first, in the order of the text, and then the select.
+
+// totalOrder refuses the LIMIT l of a query of the table t, whose ORDER BY has the columns by, or none
+// for a query without ORDER BY, unless the order is total, as the comment above says: "not supported",
+// at the count of the LIMIT, with what to write instead. It is nil for a query without LIMIT, l nil.
+func totalOrder(t *s4qlpb.CreateTable, by []core.KeyColumn, l *Limit) error {
+	if l == nil {
+		return nil
+	}
+	var key []string
+	total := true
+	for _, position := range t.GetPrimaryKey() {
+		key = append(key, t.GetColumns()[position].GetName())
+		if !slices.ContainsFunc(by, func(c core.KeyColumn) bool { return c.Position == int(position) }) {
+			total = false
+		}
+	}
+	if total {
+		return nil
+	}
+	named := strings.Join(key, ", ")
+	if len(key) > 1 {
+		named = "(" + named + ")"
+	}
+	if by == nil {
+		return &stmt.NotSupportedError{Offset: l.Offset,
+			What: fmt.Sprintf("LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of %v, such as its primary key %v", t.GetTable(), named)}
+	}
+	return &stmt.NotSupportedError{Offset: l.Offset,
+		What: fmt.Sprintf("LIMIT under an ORDER BY that can tie; add the columns of a unique key of %v to the ORDER BY, such as its primary key %v", t.GetTable(), named)}
+}
+
+// total refuses the first subquery, in the order of the text, whose LIMIT is not under a total order,
+// as [totalOrder] says, once the names of each are looked up.
+func (s *subqueries) total() error {
+	for _, in := range s.all() {
+		if in.s == nil {
+			continue
+		}
+		if err := totalOrder(in.s.table, in.by.columns, in.limit); err != nil {
+			return err
+		}
+	}
+	return nil
+}

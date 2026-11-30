@@ -82,6 +82,12 @@ type Sequence struct {
 	inner []stmt.Select
 	// decided is set by [Sequence.Decide].
 	decided bool
+	// keyTurned says in which direction the primary key, at the end of the key of an index, comes in
+	// the ORDER BY that [Sequence.aimedWhere] or [Sequence.orderColumns] last drew from the key of an
+	// index: ascending with 1, descending with 2, and 0 for an ORDER BY of another form. A scan of the
+	// index that delivers that ORDER BY delivers it with the key after it in that direction, as
+	// [Sequence.keyed] writes it.
+	keyTurned int
 	// received is set by [Sequence.receive] for the RETURNING of its update, which goqite's receive
 	// has, and by [Sequence.several] for the last statement of some of its texts, and
 	// [Sequence.returning] clears it.
@@ -844,7 +850,7 @@ func (q *Sequence) giving(table stmt.Name, cs []stmt.Condition) {
 // selectWhere gives the conditions of the WHERE of a select of table without its subqueries, as
 // [Sequence.where] says.
 func (q *Sequence) selectWhere(table stmt.Name) []stmt.Condition {
-	q.selected, q.aimed, q.aimedLimit = nil, nil, false
+	q.selected, q.aimed, q.aimedLimit, q.keyTurned = nil, nil, false, 0
 	if p := q.profile; p.Aimed > 0 && len(q.indexed[table.Fold()]) > 0 && q.rOrder.IntN(p.Aimed) == 0 {
 		q.selected = q.aimedWhere(q.rOrder, table)
 		return q.selected
@@ -896,8 +902,8 @@ func (q *Sequence) order(table stmt.Name) ([]stmt.OrderColumn, stmt.Term) {
 		}
 	}
 	if q.failingRow && limit.Value == nil && r.IntN(4) != 0 {
-		// A LIMIT for a select whose WHERE fails for some rows, so that the rows that it reads, and the
-		// direction that the engine draws, decide whether it fails.
+		// A LIMIT for a select whose WHERE fails for some rows, so that the rows that it reads, in the
+		// order of its ORDER BY, decide whether it fails.
 		limit.Value = stmt.Integer(1 + r.IntN(2))
 	}
 	if p.SubqueryLimit > 0 && limit.Value == nil && slices.ContainsFunc(q.selected, func(c stmt.Condition) bool { return c.Value.Subquery > 0 }) && r.IntN(p.SubqueryLimit) == 0 {
@@ -906,7 +912,44 @@ func (q *Sequence) order(table stmt.Name) ([]stmt.OrderColumn, stmt.Term) {
 			limit.Value = stmt.Integer(2 + r.IntN(3))
 		}
 	}
+	if limit.Value != nil {
+		columns = q.keyed(areaOrder, 0, table, columns, unkeyed)
+	}
 	return columns, limit
+}
+
+// unkeyed and unkeyedInner are the odds of a LIMIT, of a select and of a subquery, whose ORDER BY
+// [Sequence.keyed] leaves as it was drawn: one in unkeyed, and one in unkeyedInner. s4ql refuses such
+// a LIMIT where its ORDER BY lacks the primary key, also where it has none. A select with subqueries
+// has a LIMIT of its own and of each subquery, so the odds of a subquery are lower, so that most of
+// such selects still run.
+const (
+	unkeyed      = 8
+	unkeyedInner = 16
+)
+
+// keyed gives the ORDER BY named of a select of table with a LIMIT, of a statement, at slot 0, or of
+// its subquery of the number slot, that s4ql runs: with the primary key of the table at its end, where
+// named lacks it, in the direction of [Sequence.keyTurned] if it is not 0, so that an index that
+// delivers named delivers it with the key, and else ascending or descending; also for a select
+// without ORDER BY, which then has the key alone. One time in odds it gives named as it is, so that
+// the checks meet the LIMIT that s4ql refuses. It draws from a stream of the area of its own for the
+// statement and the slot, as [Sequence.entity] gives it, so that it moves no draw of the area.
+func (q *Sequence) keyed(area string, slot int, table stmt.Name, named []stmt.OrderColumn, odds int) []stmt.OrderColumn {
+	r := q.entity(area, fmt.Sprint("keyed ", q.step, " ", slot))
+	if r.IntN(odds) == 0 {
+		return named
+	}
+	shape := q.shapeOf(table)
+	key := shape[slices.IndexFunc(shape, func(c stmt.Column) bool { return c.PrimaryKey })].Name.Value
+	if slices.ContainsFunc(named, func(c stmt.OrderColumn) bool { return nameOf(c.Name.Raw, 0).Fold() == key }) {
+		return named
+	}
+	descending := q.keyTurned == 2
+	if q.keyTurned == 0 {
+		descending = r.IntN(2) == 0
+	}
+	return append(slices.Clip(named), stmt.OrderColumn{Name: stmt.Name{Raw: q.spell(r, key)}, Descending: descending})
 }
 
 // returning gives the RETURNING of an insert, an update, or a delete of table, as [Generator.Return]
@@ -1146,9 +1189,9 @@ func (q *Sequence) innerSelect(r Rand, table stmt.Name, column *stmt.Column) stm
 		result = key.Name.Value
 	}
 	// The WHERE, with the state of the select of the statement kept for its own ORDER BY.
-	selected, aimed, aimedLimit := q.selected, q.aimed, q.aimedLimit
-	defer func() { q.selected, q.aimed, q.aimedLimit = selected, aimed, aimedLimit }()
-	q.aimed = nil
+	selected, aimed, aimedLimit, keyTurned := q.selected, q.aimed, q.aimedLimit, q.keyTurned
+	defer func() { q.selected, q.aimed, q.aimedLimit, q.keyTurned = selected, aimed, aimedLimit, keyTurned }()
+	q.aimed, q.keyTurned = nil, 0
 	stored := q.stored[[2]string{inner.Fold(), key.Name.Value}]
 	// nullFirst is set for a subquery of a column that takes NULL, one time in three, which reads every
 	// row of its table in the order of its column, where NULL comes first.
@@ -1214,6 +1257,9 @@ func (q *Sequence) innerSelect(r Rand, table stmt.Name, column *stmt.Column) stm
 	default:
 		sub.Limit.Value = stmt.Integer(1)
 	}
+	if sub.Limited() {
+		sub.OrderBy = q.keyed(areaSubquery, len(q.inner)+1, inner, sub.OrderBy, unkeyedInner)
+	}
 	return sub
 }
 
@@ -1250,9 +1296,9 @@ func (q *Sequence) receive(r Rand, table stmt.Name) []stmt.Condition {
 		cs = append(cs, stmt.Condition{Column: stmt.Name{Raw: q.spell(r, c.Name.Value)}, Operator: stmt.OpEqual, Value: stmt.Term{Value: value(c)}})
 	}
 	sub := stmt.Select{Table: stmt.Name{Raw: table.Raw}, Columns: []stmt.Name{{Raw: q.spell(r, key.Name.Value)}}, Limit: stmt.Term{Value: stmt.Integer(1)}}
-	aimed, aimedLimit := q.aimed, q.aimedLimit
-	defer func() { q.aimed, q.aimedLimit = aimed, aimedLimit }()
-	q.aimed = nil
+	aimed, aimedLimit, keyTurned := q.aimed, q.aimedLimit, q.keyTurned
+	defer func() { q.aimed, q.aimedLimit, q.keyTurned = aimed, aimedLimit, keyTurned }()
+	q.aimed, q.keyTurned = nil, 0
 	var by []orderColumn
 	if len(q.indexed[table.Fold()]) > 0 {
 		sub.Where = q.aimedWhere(r, table)
@@ -1335,6 +1381,7 @@ func (q *Sequence) receive(r Rand, table stmt.Name) []stmt.Condition {
 	for _, c := range by {
 		sub.OrderBy = append(sub.OrderBy, stmt.OrderColumn{Name: stmt.Name{Raw: q.spell(r, c.fold)}, Descending: c.descending})
 	}
+	sub.OrderBy = q.keyed(areaSubquery, len(q.inner)+1, table, sub.OrderBy, unkeyedInner)
 	q.inner = append(q.inner, sub)
 	q.received = true
 	return append(cs, stmt.Condition{Column: stmt.Name{Raw: q.spell(r, key.Name.Value)}, Operator: stmt.OpEqual, Value: stmt.Term{Subquery: len(q.inner)}})
@@ -1383,6 +1430,7 @@ func (q *Sequence) orderColumns(r Rand, table stmt.Name) ([]stmt.OrderColumn, bo
 	var columns []orderColumn
 	aimed := false
 	indexed := q.indexed[table.Fold()]
+	q.keyTurned = 0
 	switch {
 	case len(indexed) > 0 && r.IntN(3) != 0:
 		keys := q.keysOf(table)
@@ -1415,6 +1463,7 @@ func (q *Sequence) orderColumns(r Rand, table stmt.Name) ([]stmt.OrderColumn, bo
 
 		skip := r.IntN(2) == 0
 		turned := r.IntN(2) == 0
+		q.keyTurned = map[bool]int{false: 1, true: 2}[turned]
 		taken := key[:1+r.IntN(len(key))]
 		var long [][]orderColumn
 		for _, k := range keys[:len(indexed)] {
@@ -1550,6 +1599,7 @@ func (q *Sequence) aimedWhere(r Rand, table stmt.Name) []stmt.Condition {
 	}
 	turn := func(key []orderColumn) []orderColumn {
 		turned := r.IntN(2) == 0
+		q.keyTurned = map[bool]int{false: 1, true: 2}[turned]
 		var by []orderColumn
 		for _, k := range key {
 			by = append(by, orderColumn{k.fold, k.descending != turned})

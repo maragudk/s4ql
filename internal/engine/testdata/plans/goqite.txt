@@ -4,22 +4,22 @@
 create table goqite (id text primary key, created text not null, updated text not null, queue text not null, body blob not null, timeout text not null, received int not null, priority int not null) strict, without rowid
 
 ## receive in order
-select id from goqite where queue = ? and timeout <= ? and received < ? order by priority desc, created limit 1
+select id from goqite where queue = ? and timeout <= ? and received < ? order by priority desc, created, id limit 1
 args: 'default', '2026-11-20T12:00:00.000Z', 3
 access: every row
-order: sorted by priority desc, created
+order: sorted by priority desc, created, id
 
 ## receive in order as goqite writes it
-select id from goqite where queue = ? and ? >= timeout and received < ? order by priority desc, created limit 1
+select id from goqite where queue = ? and ? >= timeout and received < ? order by priority desc, created, id limit 1
 args: 'default', '2026-11-20T12:00:00.000Z', 3
 access: every row
-order: sorted by priority desc, created
+order: sorted by priority desc, created, id
 
 ## receive in order without a limit
-select id from goqite where queue = ? and ? >= timeout and received < ? order by priority desc, created
+select id from goqite where queue = ? and ? >= timeout and received < ? order by priority desc, created, id
 args: 'default', '2026-11-20T12:00:00.000Z', 3
 access: every row
-order: sorted by priority desc, created
+order: sorted by priority desc, created, id
 
 ## receive
 select id from goqite where queue = ? and timeout <= ? and received < ?

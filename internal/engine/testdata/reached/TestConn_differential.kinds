@@ -140,7 +140,6 @@
 17	reached: statement that succeeded in a write transaction after an evaluation error in it
 # Required here since the fixes after the review of the workload of 2026-11-25, where
 # TestDifferential no longer reaches it three times in a run: a third of the total that day.
-1	reached: evaluation error by one path and not by another
 # The fixes after the review of the engine's checks of arithmetic of 2026-11-25, with 80 sequences
 # of the profile arithmetic: a third of the total that day.
 16	reached: arithmetic of a write whose evaluation error the model's access judges
@@ -184,3 +183,12 @@
 27	reached: several statements: roll back of a write transaction in which a text failed
 38	reached: several statements: commit of a read-only transaction in which a text failed
 19	reached: several statements: roll back of a read-only transaction in which a text failed
+# Since 2026-11-30 the engine refuses a LIMIT whose ORDER BY does not hold the primary key, and the
+# generator ends the ORDER BY of most LIMITs with the key (Sequence.keyed). A select with arithmetic
+# and a LIMIT then reads its rows in one order by every path, so that the path no longer decides
+# whether it meets a row whose arithmetic fails, and "evaluation error by one path and not by another"
+# is reached no more in this test; pair.bothWays still judges such an error by pair.justify, and
+# docs/todo/limit-order.md lists it among the checks that the change narrowed.
+# Removed:
+#   1	reached: evaluation error by one path and not by another
+# Lowered:

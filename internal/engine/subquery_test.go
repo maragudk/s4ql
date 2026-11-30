@@ -61,16 +61,17 @@ var subqueryReads = func() []subqueryTestCall {
 		{src: "select k from t where k = (select k from u)"},
 		{src: "select k from t where k = (select k from u order by k desc limit 1)"},
 		{src: "select k from t where k = (select k from u where y = 7 order by y)"},
-		{src: "select k from t where k = (select k from u where y >= 7 order by y desc limit 1)"},
+		{src: "select k from t where k = (select k from u where y >= 7 order by y desc)"},
 		{src: "select k from t where v = (select v from t where k = 4)"},
 		{src: "select k from t where k = (select k from t where w = 1)"},
-		{src: "select k from t where w = (select w from t order by w limit 1)"},
+		{src: "select k from t where w = (select w from t order by w)"},
 		// Rows that tie under an ORDER BY that the engine sorts, with another value each.
-		{src: "select k from t where k = (select k from t order by w limit 1)"},
+		{src: "select k from t where k = (select k from t order by w)"},
 		{src: "select k from t where (select v from t where w = 1 order by w desc) < v"},
 		// By the index of u, which delivers its order, and against it.
-		{src: "select k from t where v = (select x from u where y = ? order by x desc limit 1)", args: []any{int64(7)}},
-		{src: "select k from t where v = (select x from u where y = ? order by x limit 1)", args: []any{int64(7)}},
+		{src: "select k from t where v = (select x from u where y = ? order by x desc)", args: []any{int64(7)}},
+		{src: "select k from t where v = (select x from u where y = ? order by x)", args: []any{int64(7)}},
+		{src: "select k from t where v = (select x from u where y = ? order by x desc, k desc limit 1)", args: []any{int64(7)}},
 		{src: "select k from t where v = (select x from u where y = 7 order by k limit 1)"},
 		// NULL from a row, and NULL compared on either side.
 		{src: "select k from t where v = (select x from u where k = 3)"},
@@ -81,15 +82,16 @@ var subqueryReads = func() []subqueryTestCall {
 		{src: "select k from t where r < (select r from t where k = 2)"},
 		// NULL from the first row under the ORDER BY, where later rows hold values: NULL comes first in
 		// an ascending order, and a row with NULL in the column comes first by another column.
-		{src: "select k from t where v = (select x from u order by x limit 1)"},
+		{src: "select k from t where v = (select x from u order by x)"},
 		{src: "select k from t where (select x from u order by x) <= v"},
-		{src: "select k from t where v = (select x from u order by y desc limit 1)"},
+		{src: "select k from t where v = (select x from u order by y desc)"},
 		{src: "select k from t where v != (select x from u where y >= ? order by y desc, k)", args: []any{int64(7)}},
-		{src: "select k from t where r = (select r from t order by r limit 1)"},
+		{src: "select k from t where r = (select r from t order by r)"},
+		{src: "select k from t where r = (select r from t order by r, k limit 1)"},
 		{src: "select k from t where b <= (select b from t order by w desc, k limit 1)"},
 		// Parameters before, inside, and after the subquery, in the order of the text.
 		{src: "select k from t where w = ? and k = (select k from u where y = ? and x = ?) and v = ?", args: []any{int64(0), int64(7), "b", "a"}},
-		{src: "select k from t where (select k from u where x > ? limit ?) <= k limit ?", args: []any{"a", int64(1), int64(2)}},
+		{src: "select k from t where (select k from u where x > ? order by k limit ?) <= k order by k limit ?", args: []any{"a", int64(1), int64(2)}},
 		// Two subqueries.
 		{src: "select k from t where k >= (select k from u where x = 'b') and k < (select k from u where y = 8)"},
 		// `*` of one column, of several, and a table or a column that does not exist.
@@ -127,6 +129,18 @@ var subqueryReads = func() []subqueryTestCall {
 		{src: "select k from t where k = (select k from u order by k limit ?)", args: []any{"x"}},
 		{src: "select k from t where k = (select k from u order by k limit ?)", args: []any{nil}},
 		{src: "select k from t where k = (select k from u order by k limit ?)", args: []any{1.5}},
+		// A LIMIT without ORDER BY and one whose ORDER BY can tie, of the subquery and of the statement,
+		// which s4ql refuses after the errors of the names and its other refusals.
+		{src: "select k from t where k = (select k from u limit 1)"},
+		{src: "select k from t where k = (select k from u where y = 7 limit 0)"},
+		{src: "select k from t where k = (select k from t order by w limit 1)"},
+		{src: "select k from t where k = (select k from u order by y limit ?) and v = 2", args: []any{int64(1)}},
+		{src: "select k from t where k = (select k from u order by y limit ?)", args: []any{int64(-1)}},
+		{src: "select k from t where k = (select k from u order by nope limit 1)"},
+		{src: "select k from t where k = (select k from u order by r limit 1)"},
+		{src: "select k from t where k = (select k from u order by k limit 1) order by w limit 1"},
+		{src: "select k from t where k = (select k from u order by y limit 1) order by w limit 1"},
+		{src: "select k from t where k = (select k from u order by k limit 1) limit 1"},
 		// Values of another type than their column, outside the subquery and inside it.
 		{src: "select k from t where v = (select k from u)"},
 		{src: "select k from t where k = 'x' and k = (select k from u)"},
@@ -138,14 +152,14 @@ var subqueryReads = func() []subqueryTestCall {
 		{src: "select * from t where w <= (select k from u1) order by w desc"},
 		// A LIMIT of the statement that lets rows through, as a literal and as an argument, of 1 and of
 		// more, for which the engine computes the subquery.
-		{src: "select k from t where k = (select k from u1) limit 1"},
-		{src: "select k from t where k = (select k from u1) limit ?", args: []any{int64(1)}},
-		{src: "select k from t where w = (select w from t order by k limit 1) limit 2"},
-		{src: "select k from t where w = (select w from t order by k limit 1) limit ?", args: []any{int64(3)}},
+		{src: "select k from t where k = (select k from u1) order by k limit 1"},
+		{src: "select k from t where k = (select k from u1) order by k desc limit ?", args: []any{int64(1)}},
+		{src: "select k from t where w = (select w from t order by k limit 1) order by w, k limit 2"},
+		{src: "select k from t where w = (select w from t order by k limit 1) order by k limit ?", args: []any{int64(3)}},
 		// A statement that can give no row, whose subquery the engine does not compute: LIMIT 0 of the
 		// statement, as a literal and as an argument, and another condition that is never true.
-		{src: "select k from t where k = (select k from u1) limit 0"},
-		{src: "select k from t where k = (select k from u1) limit ?", args: []any{int64(0)}},
+		{src: "select k from t where k = (select k from u1) order by k desc limit 0"},
+		{src: "select k from t where k = (select k from u1) order by k limit ?", args: []any{int64(0)}},
 		{src: "select k from t where k = (select k from u1) order by k limit 0"},
 		{src: "select k from t where k is null and k = (select k from u1) order by k"},
 		{src: "select k from t where w = ? and k = (select k from u1) order by k limit 2", args: []any{nil}},
@@ -164,8 +178,9 @@ var subqueryReads = func() []subqueryTestCall {
 // is meant to.
 var subqueryWrites = []subqueryTestCall{
 	// NULL from the first row under the ORDER BY, where later rows hold values, which changes no row.
-	{src: "update t set w = 7 where v = (select x from u order by x limit 1) returning k"},
+	{src: "update t set w = 7 where v = (select x from u order by x) returning k"},
 	{src: "update t set w = 7 where v >= (select x from u order by y desc)", exec: true},
+	{src: "delete from t where r = (select r from t order by r) returning k"},
 	{src: "delete from t where r = (select r from t order by r limit 1) returning k"},
 	{src: "delete from t where (select b from t order by w desc, k limit 1) = b"},
 	// Another condition that is never true, so that the engine computes no subquery.
@@ -486,13 +501,14 @@ func TestEngine_subquery(t *testing.T) {
 		for _, src := range []string{goqiteTable, goqiteIndex} {
 			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
 		}
-		receive := "update goqite set timeout = ?, received = ? where queue = ? and id = (select id from goqite where queue = ? and ? >= timeout and received < ? order by priority desc, created limit 1) returning id, body, received"
+		receive := "update goqite set timeout = ?, received = ? where queue = ? and id = (select id from goqite where queue = ? and ? >= timeout and received < ? order by priority desc, created, id limit 1) returning id, body, received"
 		now, later := "2026-11-24T12:00:00.000Z", "2026-11-24T12:01:00.000Z"
 		args := []any{later, int64(1), "default", "default", now, int64(3)}
 		is.Equal(t, "", p.step(stmttest.Call{Src: receive, Args: args, Query: true, Supported: true}))
 		is.Equal(t, 0, len(p.last.rows))
 		send := "insert into goqite (id, created, updated, queue, body, timeout, received, priority) values (?, ?, ?, ?, ?, ?, 0, ?)"
-		// m_2 and m_3 have the highest priority, and m_3 the earlier time; m_4 ties with m_3 on both.
+		// m_2 and m_3 have the highest priority, and m_3 the earlier time; m_4 ties with m_3 on both,
+		// and comes after it by its id, which ends the ORDER BY, as goqite's own ORDER BY does not.
 		for _, m := range []struct {
 			id, created string
 			priority    int64
@@ -508,10 +524,7 @@ func TestEngine_subquery(t *testing.T) {
 			is.Equal(t, "", p.step(stmttest.Call{Src: receive, Args: args, Query: true, Supported: true}))
 			received = append(received, strings.Join(p.last.rows, " "))
 		}
-		is.True(t, received[0] == `"m_3",x'626f6479206d5f33',1` || received[0] == `"m_4",x'626f6479206d5f34',1`, received[0])
-		is.True(t, received[1] == `"m_3",x'626f6479206d5f33',1` || received[1] == `"m_4",x'626f6479206d5f34',1`, received[1])
-		is.True(t, received[0] != received[1])
-		is.EqualSlice(t, []string{`"m_2",x'626f6479206d5f32',1`, `"m_1",x'626f6479206d5f31',1`, ""}, received[2:])
+		is.EqualSlice(t, []string{`"m_3",x'626f6479206d5f33',1`, `"m_4",x'626f6479206d5f34',1`, `"m_2",x'626f6479206d5f32',1`, `"m_1",x'626f6479206d5f31',1`, ""}, received)
 		is.Equal(t, p.o.state(t), p.i.state())
 	})
 }
@@ -721,9 +734,9 @@ func TestSubqueryCandidates(t *testing.T) {
 	t.Run("should take the candidates of a sorted subquery that SQLite refuses under the lowered length limit from SQLite without the limit", func(t *testing.T) {
 		// Sequence 25196 of TestDifferential met it in goqite's receive.
 		p := newSetUp(t, "insert into l values (1, '', '"+long+"', 4.0, 5.0)")
-		is.Equal(t, tooBig, p.o.run(t, "select b from l order by c limit 1").err)
+		is.Equal(t, tooBig, p.o.run(t, "select b from l order by c, k limit 1").err)
 
-		src := "update l set a = 'y' where b = (select b from l order by c limit 1) returning k"
+		src := "update l set a = 'y' where b = (select b from l order by c, k limit 1) returning k"
 		candidates, first := candidatesOf(t, p, src)
 		is.EqualSlice(t, []string{strconv.Quote(long)}, candidates)
 		is.Equal(t, strconv.Quote(long), first)
@@ -737,10 +750,10 @@ func TestSubqueryCandidates(t *testing.T) {
 		// SQLite's sort for LIMIT 1 builds no record of a row that sorts after the first, so the subquery
 		// alone succeeds, and the sort of every row, for the rows that tie, does not.
 		p := newSetUp(t, "insert into l values (1, '', 'short', 1.0, 5.0)", "insert into l values (2, '', '"+long+"', 4.0, 5.0)")
-		is.Equal(t, "", p.o.run(t, "select b from l order by c limit 1").err)
+		is.Equal(t, "", p.o.run(t, "select b from l order by c, k limit 1").err)
 		is.Equal(t, tooBig, p.o.run(t, "select b, c from l order by c").err)
 
-		src := "update l set a = 'y' where b = (select b from l order by c limit 1) returning k"
+		src := "update l set a = 'y' where b = (select b from l order by c, k limit 1) returning k"
 		candidates, first := candidatesOf(t, p, src)
 		is.EqualSlice(t, []string{`"short"`}, candidates)
 		is.Equal(t, `"short"`, first)
@@ -755,8 +768,8 @@ func TestSubqueryCandidates(t *testing.T) {
 			src  string
 			args []any
 		}{
-			{"select k from l where b = (select b from l where a < '" + longer + "' order by c limit 1)", nil},
-			{"select k from l where b = (select b from l where a < ? order by c limit 1)", []any{longer}},
+			{"select k from l where b = (select b from l where a < '" + longer + "' order by c, k limit 1)", nil},
+			{"select k from l where b = (select b from l where a < ? order by c, k limit 1)", []any{longer}},
 		} {
 			candidates, first := candidatesOf(t, p, c.src, c.args...)
 			is.Equal(t, 0, len(candidates), c.src)
@@ -933,9 +946,10 @@ func wideRule(t testing.TB, o *oracle, s stmt.Statement, err *sqlite.Error) stri
 // condition in the order of the text, the rule of the type of a value as [stmttest.WhereRule] gives
 // it, and for a subquery the rule of its conditions on its table, of its argument of LIMIT, as
 // [limitRule] gives it, and of the type of its column, which must be the type of the column that it
-// is compared with, INT and INTEGER being one; and then for a select the rule of its LIMIT and for an
-// update the rule of its SET, as [stmttest.UpdateRule] gives them, but in a read-only transaction,
-// where SQLite refuses the write first. Whether the WHERE of an update finds a row, which decides
+// is compared with, INT and INTEGER being one; and then for a select the rule of its LIMIT, then the
+// rule of the order under each LIMIT, as [orderRule] gives it, also in a read-only transaction, and
+// then for an update the rule of its SET, as [stmttest.UpdateRule] gives it, but in a read-only
+// transaction, where SQLite refuses the write first. Whether the WHERE of an update finds a row, which decides
 // whether SQLite's `NOT NULL constraint failed` comes before the types of SET, depends on the values
 // of its subqueries: those that the engine computed, values, if not nil, and otherwise SQLite's.
 func subqueryRule(t testing.TB, o *oracle, src string, s stmt.Statement, args []any, readOnly bool, values []*s4qlpb.Value) string {
@@ -977,9 +991,15 @@ func subqueryRule(t testing.TB, o *oracle, src string, s stmt.Statement, args []
 			return fmt.Sprintf("s4ql: not supported: subquery %v, of the column %v.%v of type %v, compared with the column %v.%v of type %v", q, innerName, in.Name, in.Type, name, out.Name, out.Type)
 		}
 	}
+	if sel, ok := s.(*stmt.Select); ok {
+		if rule := limitRule(sel, args); rule != "" {
+			return rule
+		}
+	}
+	if rule := orderRule(t, o, s); rule != "" {
+		return rule
+	}
 	switch s := s.(type) {
-	case *stmt.Select:
-		return limitRule(s, args)
 	case *stmt.Update:
 		if readOnly {
 			return ""
@@ -1098,7 +1118,7 @@ func (p *pair) reachSubquery(c stmttest.Call, got answer) {
 	switch {
 	case got.err == "not supported":
 		outcome = "not supported"
-		for _, refusal := range []string{"correlated subquery", "second subquery of * of more than one column", "for LIMIT", "compared with the column"} {
+		for _, refusal := range []string{"correlated subquery", "second subquery of * of more than one column", "for LIMIT", "compared with the column", "LIMIT without ORDER BY", "LIMIT under an ORDER BY that can tie"} {
 			if strings.Contains(got.message, refusal) {
 				count(kind + " with a subquery refused: " + refusal)
 			}
