@@ -259,3 +259,25 @@ The nightly does not run it; CI runs it at its default size, 30 sequences or the
 
 - `go test -count=1 ./...` in the root (204 s) and in `internal/sqlite/crosscheck` (28 s), and `make lint`, pass, but for the five tests against a real bucket that need credentials.
 - A review of the branch found no fault in the engine's change. Fixed: the order of the names of the arithmetic bugs against their counts in the engine's README (stale before), and the note of [limit-order.md](limit-order.md) that still called the subquery rule next and named `Sequence.Decide`. Left: the two items above, and the low counts of `evalStops` and `copyAcross`, under "Open".
+
+## Step 8: the findings of the independent review (builder subquery-rows-review, branch `subquery-rows`)
+
+### Built
+
+- **The order of a statement's subqueries** is written into slice 15 of the roadmap as s4ql's rule: they stand only in the `where` (a subquery in `set` is refused), so "the order of the text" is the order of the conditions, which `conditionsOf` keeps and `build.compute` follows, after the expressions without a column, and the first that fails fails the statement. `subqueryCall.rowsError`, `run.subqueryRows` (through it), and the driver check's `pair.subqueryRowsWrong` already judge "the first subquery, in condition order, that finds two rows", the same order for every form (select, update, delete). Hand cases: a subtest of `TestEngine_subquery` (two subqueries that both find two rows in a select, an update, and a delete; the first fails by its rows and the second by a division by zero or an integer overflow; the first fails by a division by zero or an integer overflow and the second by its rows), two calls of two failing subqueries in `subqueryReads`, through the pair, and four cases in the driver check's `TestPair`. Planted "the subqueries are computed last to first" (a pre-pass in `build.compute`): the new subtest failed, the pair failed both new calls by `rowsError` ("is not at subquery 1"), and `TestPair` failed by `subqueryRowsWrong`.
+- **A statement that computes none of its subqueries** gives no error: a subtest of `TestEngine_subquery` (a select with `limit 0` and `limit ?` of 0, `v = null`, `k is null` on the key, an update and a delete with such a condition, and an update and a delete in a read-only transaction, which give SQLite's error of a write, while a select there still fails), and five calls in `subqueryReads` whose subquery would fail. `computesNone` (`subquery_test.go`), the counterpart of the driver check's `pair.computesNone`, sets `subqueryCall.none`, and `rowsError` fails `ErrSubqueryRows` where it is set; the read-only transaction was judged already. Planted "`none` is ignored" in `build.compute`: the new subtest failed, and the pair failed the calls of `limit 0` by `rowsError` ("computes none") in three subtests; the default size of `TestDifferential` and `TestConn_differential` did not catch it (no generated select of `limit 0` with a failing subquery).
+- **Three floors of `TestSimulation.kinds`** at or just under their totals are lowered to a third of the totals of the recount of 2026-11-30, the file's convention: "selects with LIMIT and without ORDER BY with SQLite's error" 62 to 20, "statements with a correlated subquery, refused" 39 to 13, "statements with a subquery of another type than its column, refused" 82 to 27. Most of each total is the hammer environment's, whose counts swing with interleaving.
+- **The example of step 1** of a condition that is never true is corrected: `never` knows only comparisons with NULL and a test for NULL of a column of the primary key, so `k > 5 and k < 3` beside a failing subquery fails.
+
+### Runs
+
+- Default size: `TestEngine_subquery`, `TestDifferential`, `TestConn_differential`, `TestSimulation` (70 s), the root's `Subquery` tests, the driver check, the new cases under `-race -count=20`, and `make lint` pass.
+- Nightly sizes, with the final code: `TestDifferential -sequences 400` passes in 372 s, and `TestSimulation` at 100 seeds in 192 s.
+
+### Open (the review's "acceptable for now")
+
+- The generated checks do not judge which error comes: "read every row instead of stopping at the second" and "`reading.inner` draws again" are caught only by hand subtests of `TestEngine_subquery`.
+- The pair and the simulation accept the refusal of SET of an update where the error of a subquery is due; the driver check's `dueSubqueryRows` is strict there.
+- `pair.due` gives no due error for a row of a subquery.
+- The driver check does not judge later runs of a prepared write with a subquery.
+- Generated arithmetic and text inside subqueries fell about 40% with this branch (for example "arithmetic with a column in a subquery of a delete, not supported" 13 to 7), subqueries on another table fell (deletes 58 to 44, selects 65 to 56), and "ORDER BY decides the first of several rows" fell 25 to 30%; no kind is starved.

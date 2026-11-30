@@ -252,3 +252,45 @@ The README's arithmetic paragraph listed the bugs' names in another order than t
 ### Future work
 
 `evalStops` and `copyAcross` at a least of 1 in `TestDifferential_plantedBugs` have no margin; more sequences for them, or aim in the profile `arithmetic`, would make them sturdier. The review's two notes left open (`Sequence.rows` leaving `indexed` set, and no read of a failing subquery in the event) are in the to-do file.
+
+## Step 6: the four findings of the independent review
+
+**Author:** subquery-rows-review (builder)
+
+### Prompt Context
+
+**Verbatim prompt:** close four small findings of an independent review on a finished branch
+**Interpretation:** pin the order of two failing subqueries in the roadmap and in hand cases of the engine and the driver check; check that a statement that computes none of its subqueries gives no error, by hand cases and, if small, in the engine's judgement; lower three floors of `TestSimulation.kinds` that stood at their totals; correct a wrong example in `/docs/todo/subquery-rows.md`.
+**Inferred intent:** the branch of pull request #215 should leave with no rule of its outcome unwritten and no fault that a plant shows the checks miss.
+
+### What I did
+
+Read `build.compute` in `/internal/engine/subquery.go`: subqueries stand only in the `where` (one in `set` is refused), `conditionsOf` in `/internal/engine/plan.go` keeps the conditions in the order of the text, and the loop computes them in that order after `b.hoist` and `b.constants`, failing at the first error. Wrote that rule as a bullet of slice 15 in `/docs/roadmap.md`, with the statements that compute none. Added two subtests to `TestEngine_subquery` in `/internal/engine/subquery_test.go` (order of failing subqueries; statements that compute none) and seven calls to `subqueryReads`, which go through the pair. Added `computesNone` and the field `subqueryCall.none`, ported from the driver check's `pair.computesNone`, and made `rowsError` fail `ErrSubqueryRows` where it is set, which also covers `run.subqueryRows`. Added four cases to `TestPair` in `/internal/sqlite/crosscheck/drivercheck/drivercheck_test.go`, with a field `evaluation` for the case whose error is a division by zero. Lowered three floors in `/internal/engine/testdata/reached/TestSimulation.kinds` to a third of their recounted totals, with a comment each, and corrected the example in the todo, with the rule of `never`. Recorded the step and the review's "acceptable for now" items in `/docs/todo/subquery-rows.md`.
+
+### Why
+
+The spec requires the order rule to be written down where an outcome depends on order, and the review showed that a plant that computes the subqueries last to first passed every test; the second plant ("`none` is ignored") failed only one subtest of the driver check.
+
+### What worked
+
+Both plants are caught now. "Last to first", as a pre-pass in `build.compute` that runs `b.value` for each subquery from the last condition back and returns its error: the new subtest failed with `Expected "s4ql: subquery used as a value gave more than one row (at offset 26)", but got "... (at offset 64)"`, the pair failed the new calls in three subtests by `rowsError` ("is not at subquery 1"), and `TestPair` by `subqueryRowsWrong` ("is not at subquery 1, at offset 29"). "`none` is ignored" (`none ||` dropped at the `never` line): the new subtest failed, and the pair failed `select k from t where k = (select k from u) order by k limit 0` by the new judgement ("which computes none") in three subtests. The default runs of `TestEngine_subquery`, `TestDifferential`, `TestConn_differential`, and `TestSimulation` (70 s), the root's `Subquery` tests, the driver check, the new cases under `-race -count=20`, and `make lint` passed. At the nightly sizes, with the final code, `TestDifferential -sequences 400` passed in 372 s and `TestSimulation` at 100 seeds in 192 s. The code-review skill, at low effort over `029bbdec..HEAD`, reported no finding.
+
+### What didn't work
+
+My first plant of "last to first" was `range slices.Backward(f.Conditions)` in the loop itself; it also reversed the order of the recorded reads and of the values given to the test hook, so three unrelated subtests failed and the plant showed nothing about the order of errors. I replaced it with a pre-pass, as the review had planted it. My first expected offsets for the division by zero pointed at the operator (`strings.Index(src, "/ y")`), and the test failed with `select k from t where k = (select k from u where 10 / y > 0 and k != 2) and v = (select v from t): s4ql: division by zero in / (at offset 49)`: the offset of an evaluation error is the left operand's, `10`. The plant of "`none` is ignored" was not caught by the default sizes of `TestDifferential` and `TestConn_differential`: no generated select of `limit 0` with a failing subquery came up.
+
+### What I learned
+
+The engine's `never` is narrow by design: it knows comparisons with NULL and `is null` of a key column, not contradictions such as `k > 5 and k < 3`. A judgement of "computes none" may be narrower than the engine but never broader, since it only fails an `ErrSubqueryRows`; porting the driver check's rule kept that.
+
+### What was tricky
+
+The kinds file's convention: its header says floors start from a third of a total, but the three floors had been lowered "to the total of the recount", which is what left them at the edge. A third (20, 13, 27) is a large drop for the LIMIT kind, but most of its count is of the hammer environment, whose counts swing.
+
+### What warrants review
+
+`computesNone` and `rowsError` in `/internal/engine/subquery_test.go`; the roadmap bullet after "The rule for the order of a subquery's rows" in `/docs/roadmap.md`; the three floors. Validate with `go test -count=1 -run '^TestEngine_subquery$' ./internal/engine/` and, in `/internal/sqlite/crosscheck`, `go test -count=1 -run '^TestPair$' ./drivercheck/`; re-plant either fault in `build.compute` to see the new cases fail.
+
+### Future work
+
+The review's "acceptable for now" items are listed as open in `/docs/todo/subquery-rows.md`. A generated select of `limit 0` with a subquery that would fail would let the generated checks catch "`none` is ignored" too.
