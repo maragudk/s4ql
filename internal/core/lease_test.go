@@ -950,9 +950,7 @@ func TestLease_openTx(t *testing.T) {
 			isLeaseEnded(t, tx.Upsert(t.Context(), "t1", row(4)))
 			_, err := tx.Get(t.Context(), "t1", row(1))
 			isLeaseEnded(t, err)
-			for _, err := range tx.Scan(t.Context(), "t1") {
-				isLeaseEnded(t, err)
-			}
+			isLeaseEnded(t, onlyErr(t, tx.Scan(t.Context(), "t1")))
 			_, err = tx.Tables(t.Context())
 			isLeaseEnded(t, err)
 			_, err = tx.Indexes(t.Context(), "t1")
@@ -961,9 +959,7 @@ func TestLease_openTx(t *testing.T) {
 			isLeaseEnded(t, err)
 			isLeaseEnded(t, tx.CreateIndex(t.Context(), indexOf("i1", "t1", 0)))
 			isLeaseEnded(t, tx.DropIndex(t.Context(), "i1"))
-			for _, err := range tx.ScanIndex(t.Context(), "t1", core.IndexScan{}) {
-				isLeaseEnded(t, err)
-			}
+			isLeaseEnded(t, onlyErr(t, tx.ScanIndex(t.Context(), "t1", core.IndexScan{})))
 			isLeaseEnded(t, tx.Annotate(t.Context(), "insert"))
 			isLeaseEnded(t, tx.Serving(t.Context()))
 			isLeaseEnded(t, tx.Release(t.Context()))
