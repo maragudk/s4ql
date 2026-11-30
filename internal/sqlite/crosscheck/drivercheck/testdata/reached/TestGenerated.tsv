@@ -80,6 +80,7 @@ mixed	9	3	reached: LIMIT by an argument ok
 mixed	6	2	reached: LIMIT with an argument that is a negative integer not supported
 mixed	4	1	reached: LIMIT with an argument that is a real not supported
 mixed	5	1	reached: LIMIT with an argument that is text not supported
+mixed	4	1	reached: LIMIT without ORDER BY not supported
 mixed	5	1	reached: NULL argument into a column that does not take NULL NOT NULL constraint failed
 mixed	3	1	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
 mixed	4	1	reached: NULL argument into a column that takes NULL ok
@@ -2364,11 +2365,13 @@ order	58	19	reached: IS NULL on another column ok
 order	7	2	reached: IS NULL on the key ok
 order	27	9	reached: LIMIT by an argument ok
 order	11	3	reached: LIMIT that cuts
+order	7	2	reached: LIMIT under an ORDER BY that can tie not supported
 order	7	2	reached: LIMIT with an argument that is NULL not supported
 order	8	2	reached: LIMIT with an argument that is a blob not supported
 order	22	7	reached: LIMIT with an argument that is a negative integer not supported
 order	9	3	reached: LIMIT with an argument that is a real not supported
 order	13	4	reached: LIMIT with an argument that is text not supported
+order	8	2	reached: LIMIT without ORDER BY not supported
 order	5	1	reached: NULL argument into a column that does not take NULL NOT NULL constraint failed
 order	11	3	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
 order	39	13	reached: NULL argument into a column that takes NULL ok
@@ -2889,6 +2892,7 @@ subquery	12	4	reached: IS NULL on the key ok
 subquery	63	21	reached: LIMIT by an argument ok
 subquery	5	1	reached: LIMIT that cuts
 subquery	3	1	reached: LIMIT with an argument that is a real not supported
+subquery	27	9	reached: LIMIT without ORDER BY not supported
 subquery	5	1	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
 subquery	11	3	reached: NULL argument into a column that takes NULL ok
 subquery	5	1	reached: NULL literal into a column that does not take NULL NOT NULL constraint failed
@@ -3179,6 +3183,7 @@ arithmetic	4	1	reached: IS NULL on another column ok
 arithmetic	6	2	reached: IS NULL on the key ok
 arithmetic	29	9	reached: LIMIT by an argument ok
 arithmetic	7	2	reached: LIMIT that cuts
+arithmetic	11	3	reached: LIMIT without ORDER BY not supported
 arithmetic	4	1	reached: NULL argument into a column that does not take NULL NOT NULL constraint failed
 arithmetic	18	6	reached: NULL argument into a column that takes NULL ok
 arithmetic	10	3	reached: NULL literal into a column that takes NULL UNIQUE constraint failed

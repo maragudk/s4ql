@@ -770,6 +770,15 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 		}
 		return "ok"
 	}
+	for _, r := range got.runs() {
+		// s4ql's refusals of a LIMIT, of the statement or of a subquery, by [stmttest.OrderRule].
+		switch {
+		case strings.HasPrefix(r.err, "s4ql: not supported: LIMIT without ORDER BY; "):
+			count("LIMIT without ORDER BY not supported")
+		case stmttest.OrderRefusal(r.err):
+			count("LIMIT under an ORDER BY that can tie not supported")
+		}
+	}
 	if statementKind(src) == "several statements" {
 		// Through every call but Exec, which [pair.reachSeveral] counts.
 		count(fmt.Sprintf("several statements through %v %v", got.call, kind(got)))
@@ -2308,6 +2317,11 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 			got.affected, want.affected = "", ""
 		}
 	}
+	if !byText {
+		if failure := p.checkOrderAccepted(src, s, runs, got, want, o); failure != "" {
+			return failure
+		}
+	}
 	if sel, ok := s.(*stmt.Select); ok && (sel.OrderBy != nil || sel.Limited()) && got.failed == "" && want.failed == "" &&
 		got.columns == want.columns && got.types == want.types && len(got.rows) == len(want.rows) && len(got.rows) > 0 {
 		// The rows of a select with ORDER BY are in an order, and those of one with LIMIT are a part of
@@ -3432,6 +3446,21 @@ func (p *pair) subqueryRefusal(src string, s stmt.Statement, args []any, o runne
 // [stmttest.OrderRule] gives it, or "".
 func (p *pair) orderRefusal(s stmt.Statement, o runner) string {
 	return stmttest.OrderRule(s, func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) })
+}
+
+// checkOrderAccepted the statement s of src, with the arguments of each run, which s4ql ran to the
+// outcome got and SQLite on o to want: if every run of both succeeded, SQLite prepared s, and s4ql's
+// rule, as [pair.orderRefusal] gives it, must refuse none of its LIMITs. [pair.checkRefused] checks
+// the other side, a refusal that s4ql gives. It gives what differs, or "".
+func (p *pair) checkOrderAccepted(src string, s stmt.Statement, runs [][]any, got, want outcome, o runner) string {
+	if len(got.runs()) != len(want.runs()) ||
+		slices.ContainsFunc(append(got.runs(), want.runs()...), func(r outcome) bool { return r.failed != "" }) {
+		return ""
+	}
+	if rule := p.orderRefusal(s, o); rule != "" {
+		return fmt.Sprintf("%q with the arguments %#v: s4ql and SQLite run it, and s4ql's rule refuses it with %q", src, runs, rule)
+	}
+	return ""
 }
 
 // storageClass of the declared type of a column of a STRICT table: the kind of its values, which is
@@ -5094,6 +5123,12 @@ func TestPair(t *testing.T) {
 				{src: "select v1 from t4 where v1 = (select v1 from t1 where v1 = 'a')", want: "s4ql: not supported: a string literal compared with the column t1.v1 of type INT", kind: excusedType},
 				{src: `select v1 from t4 where v1 = (select v1 from t1 where "nope" = 1)`, want: `1/1: no such column: "nope" - should this be a string literal in single-quotes?`, kind: excusedQuotedSubquery},
 				{src: `delete from t4 where "nope" = 1 and v1 = (select v1 from nope)`, want: `1/1: no such column: "nope" - should this be a string literal in single-quotes?`, kind: excusedQuotedSubquery},
+				// A LIMIT of a subquery whose ORDER BY does not hold the key of its table; s4ql would run
+				// it, and SQLite does, so these are checked from both sides, as [pair.checkOrderAccepted]
+				// says.
+				{src: "select v1 from t4 where v1 = (select v1 from t1 limit 1)", want: "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of t1, such as its primary key v1 (at offset " + at("select v1 from t4 where v1 = (select v1 from t1 limit 1)", "1)") + ")", kind: excusedOrder},
+				{src: "delete from t4 where v1 = (select v1 from t3 order by v2 limit 1)", want: "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of t3 to the ORDER BY, such as its primary key v1 (at offset " + at("delete from t4 where v1 = (select v1 from t3 order by v2 limit 1)", "1)") + ")", kind: excusedOrder},
+				{src: "update t4 set v2 = 'z' where v1 = (select v1 from t3 order by v3 desc limit 1)", want: "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of t3 to the ORDER BY, such as its primary key v1 (at offset " + at("update t4 set v2 = 'z' where v1 = (select v1 from t3 order by v3 desc limit 1)", "1)") + ")", kind: excusedOrder},
 				// The errors of the names come first, and are compared with SQLite's; a decided subquery runs.
 				{src: "select v1 from t4 where nope = (select v2 from t1)", want: "1/1: no such column: nope"},
 				{src: "select v1 from t4 where v1 = (select v1 from t1 order by v1) and v2 = (select v2 from t3 order by v1 limit 1)"},
@@ -5381,6 +5416,10 @@ func TestGenerated(t *testing.T) {
 	t.Logf("%v calls ran in SQLite, and were compared with it", total[comparedWithSQLite])
 	// On the one sequence of all areas, before the profiles, 250 sequences ran 8,487 calls in SQLite.
 	is.True(t, total[comparedWithSQLite] >= 8487, "the calls that run in SQLite are not fewer than before the profiles")
+	// The excuse of a refusal of a LIMIT by s4ql's rule is pinned exactly for each profile, which a
+	// recount can lower, and TestGenerated.kinds takes no exact kind: its floor is here, a third of
+	// its total of 48 on 2026-11-30, as in TestGenerated.kinds.
+	is.True(t, total["excused: "+excusedOrder] >= 16, "the refusals of a LIMIT checked against s4ql's rule are not fewer than a third of those on 2026-11-30")
 	// Kinds that the generator writes too rarely for a profile to reach three times in the sequences
 	// that the test runs, which the run must reach once at least: a value on the left of != in a
 	// select that finds rows, which the values on the left reach about 4 times in 100 sequences, and
