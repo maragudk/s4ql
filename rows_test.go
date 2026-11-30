@@ -439,7 +439,7 @@ func TestRows(t *testing.T) {
 		}
 		is.NotError(t, tx.Commit())
 		// The row with the largest v: 2321 * 7919 is 18,379,999.
-		const sorted, point = "select k from big order by v desc limit 1", "select k from big where k = 2321"
+		const sorted, point = "select k from big order by v desc, k limit 1", "select k from big where k = 2321"
 
 		// first runs the query src with ctx and gives the key of its first row, and the number of
 		// calls of the context's Err by then, or the error of the query.
