@@ -2658,10 +2658,10 @@ func reachWhere(t testing.TB, o *oracle, s *stmt.Select, c stmttest.Call, got an
 	for _, what := range stmttest.WhereCases(columns, s, args) {
 		count(what + " " + outcome)
 	}
-	if s.OrderBy != nil || limitRule(s, args) != "" {
+	if s.OrderBy != nil || limitRule(s, args) != "" || orderRule(t, o, s) != "" {
 		// The rule of the key chooses an access for the conditions alone, and an ORDER BY takes part in
-		// the choice, which [reachOrder] checks against the model. An argument of LIMIT that s4ql refuses
-		// leaves the select without an access.
+		// the choice, which [reachOrder] checks against the model. An argument of LIMIT that s4ql
+		// refuses, and a LIMIT without ORDER BY, leave the select without an access.
 		return
 	}
 	// The plan reads the rows by the key as the rule says, which the comparison of the rows cannot see
@@ -2723,6 +2723,20 @@ func reachOrder(t testing.TB, o *oracle, s *stmt.Select, c stmttest.Call, got an
 	}
 	if s.Limit.Parameter > 0 {
 		count("LIMIT by an argument " + outcome)
+	}
+	if s.Limited() && o.prepare(t, c.Src) == nil {
+		// A LIMIT without ORDER BY, or under one that can tie, is refused, and leaves the select
+		// without an access.
+		switch rule := orderRule(t, o, s); {
+		case strings.Contains(rule, ": LIMIT without ORDER BY; "):
+			count("LIMIT without ORDER BY " + outcome)
+			return
+		case rule != "":
+			count("LIMIT under an ORDER BY that can tie " + outcome)
+			return
+		default:
+			count("LIMIT under an ORDER BY that holds the key " + outcome)
+		}
 	}
 	for _, oc := range s.OrderBy {
 		if stmttest.ColumnOf(columns, oc.Name) < 0 {
@@ -4054,7 +4068,8 @@ func byteLength(v any) int {
 // and for the first condition of a select, in the order of the text, whose value is of another type
 // than its column, as [stmttest.ConditionRule] gives it, and as [stmttest.UpdateRule] and
 // [stmttest.DeleteRule] give it for an update and a delete, and after that for the argument of the
-// LIMIT of a select, as [limitRule] gives it; or "". It is "" for another text, a
+// LIMIT of a select, as [limitRule] gives it, and last for a LIMIT whose ORDER BY can tie, as
+// [orderRule] gives it; or "". It is "" for another text, a
 // statement that SQLite does not prepare, which gets SQLite's error, one with another number of
 // arguments than parameters, an insert that leaves a column without a value, which gets SQLite's
 // `NOT NULL constraint failed` first, and a statement whose every value has the type of its column.
@@ -4086,7 +4101,10 @@ func typeRule(t testing.TB, o *oracle, src string, args []any, values ...*s4qlpb
 		if rule := stmttest.ConditionRule(table, columns, s, args); rule != "" {
 			return rule
 		}
-		return limitRule(s, args)
+		if rule := limitRule(s, args); rule != "" {
+			return rule
+		}
+		return orderRule(t, o, s)
 	case *stmt.Update:
 		if o.prepare(t, src) != nil {
 			return ""
@@ -4119,6 +4137,13 @@ func limitRule(s *stmt.Select, args []any) string {
 		return ""
 	}
 	return fmt.Sprintf("s4ql: not supported: argument %v, which is %v, for LIMIT, which takes an integer from 0", s.Limit.Parameter, which)
+}
+
+// orderRule of the select, the update, or the delete s, which SQLite prepares, on the database of o:
+// s4ql's refusal of its first LIMIT whose ORDER BY can tie, as [stmttest.OrderRule] gives it, or "".
+func orderRule(t testing.TB, o *oracle, s stmt.Statement) string {
+	t.Helper()
+	return stmttest.OrderRule(s, func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) })
 }
 
 // limitKind of the argument a of LIMIT that s4ql refuses, as its message names it: "a negative
@@ -4753,7 +4778,7 @@ func TestPair_sortTooBig(t *testing.T) {
 
 	t.Run("should excuse a sorted select that SQLite refuses for the length of what it sorts, and count it", func(t *testing.T) {
 		p, y := newSetUp(t)
-		for _, src := range []string{"select * from l order by b", "select b from l order by c", "select * from l order by a limit 1"} {
+		for _, src := range []string{"select * from l order by b", "select b from l order by c", "select * from l order by a, k limit 1"} {
 			is.Equal(t, tooBig, p.o.run(t, src).err, src)
 			is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: true, Supported: true}), src)
 		}
@@ -4856,7 +4881,7 @@ func TestPair_orderBy(t *testing.T) {
 	for _, q := range pathsQueries() {
 		queries = append(queries, stmttest.Call{Src: q.src(), Args: q.args, Query: true, Supported: true})
 	}
-	queries = append(queries, stmttest.Call{Src: "select k from u order by s limit 2", Supported: true},
+	queries = append(queries, stmttest.Call{Src: "select k from u order by s, k limit 2", Supported: true},
 		stmttest.Call{Src: "select * from u where i = 1 order by r desc", Supported: true})
 	long := strings.Repeat("x", 1001)
 	// refused are selects with ORDER BY or LIMIT that SQLite or s4ql's rules refuse, in the order of
@@ -4870,6 +4895,11 @@ func TestPair_orderBy(t *testing.T) {
 		{Src: "select k from u where i = ? order by k limit ?", Args: []any{"text", []byte(long)}, Query: true},
 		{Src: "select k from u where i = ? order by k limit ?", Args: []any{"text", 2.5}, Query: true},
 		{Src: "select k from u where r = ? limit ?", Args: []any{int64(1), int64(2)}, Query: true},
+		// A LIMIT without ORDER BY, and one whose ORDER BY can tie, after the errors above.
+		{Src: "select k from u limit 3", Query: true},
+		{Src: "select k from u where k = 1 limit ?", Args: []any{int64(0)}, Query: true},
+		{Src: "select k from u order by s limit 2"},
+		{Src: "select * from u where i = ? order by r desc, s limit ?", Args: []any{int64(1), int64(2)}, Query: true},
 	}
 	for _, a := range []any{2.5, 2.0, "2", []byte("2"), []byte{}, nil, int64(-1), int64(math.MinInt64)} {
 		refused = append(refused, stmttest.Call{Src: "select k from u order by s limit ?", Args: []any{a}, Query: true},
@@ -4935,18 +4965,24 @@ func TestPair_orderBy(t *testing.T) {
 				counts = append(counts, fmt.Sprint(kind, ": ", y[kind]))
 			}
 		}
+		// Since a LIMIT needs an order that holds the key (2026-11-30), the selects of pathsQueries
+		// with a LIMIT run with the key at the end of their ORDER BY, both ways, so most counts moved;
+		// the refusals of the order are excused by the rule of types, and no LIMIT cuts a group of rows
+		// that tie, which was reached 16 times.
 		is.Equal(t, strings.Join([]string{
-			"excused: a value of another type than its column, checked against s4ql's rule: 78",
+			"excused: a value of another type than its column, checked against s4ql's rule: 90",
 			"excused: an argument that no column holds, checked against s4ql's rule: 3",
 			"excused: the wrong number of arguments, checked against s4ql's rule: 3",
-			"reached: LIMIT 0: 54",
-			"reached: LIMIT above the number of rows: 54",
+			"reached: LIMIT 0: 102",
+			"reached: LIMIT above the number of rows: 99",
 			"reached: LIMIT by an argument a value of another type: 3",
-			"reached: LIMIT by an argument ok: 75",
-			"reached: LIMIT of the number of rows: 6",
-			"reached: LIMIT run by every path: 192",
-			"reached: LIMIT that cuts: 69",
-			"reached: LIMIT that cuts a group of rows that tie: 16",
+			"reached: LIMIT by an argument not supported: 6",
+			"reached: LIMIT by an argument ok: 138",
+			"reached: LIMIT of the number of rows: 12",
+			"reached: LIMIT run by every path: 363",
+			"reached: LIMIT that cuts: 135",
+			"reached: LIMIT under an ORDER BY that can tie not supported: 6",
+			"reached: LIMIT under an ORDER BY that holds the key ok: 363",
 			"reached: LIMIT with an argument that is NULL not supported: 9",
 			"reached: LIMIT with an argument that is a blob not supported: 18",
 			"reached: LIMIT with an argument that is a blob string or blob too big: 3",
@@ -4956,44 +4992,50 @@ func TestPair_orderBy(t *testing.T) {
 			"reached: LIMIT with an argument that is a real not supported: 18",
 			"reached: LIMIT with an argument that is a real string or blob too big: 3",
 			"reached: LIMIT with an argument that is text not supported: 9",
-			"reached: ORDER BY ascending ok: 147",
-			"reached: ORDER BY descending ok: 87",
-			"reached: ORDER BY of 1 columns ok: 222",
-			"reached: ORDER BY of 2 columns ok: 72",
-			"reached: ORDER BY of 3 columns ok: 21",
-			"reached: ORDER BY of a column of type BLOB ok: 48",
-			"reached: ORDER BY of a column of type INT ok: 111",
-			"reached: ORDER BY of a column of type INTEGER ok: 45",
-			"reached: ORDER BY of a column of type REAL ok: 96",
-			"reached: ORDER BY of a column of type TEXT ok: 129",
-			"reached: ORDER BY of a column that takes NULL ok: 342",
+			"reached: LIMIT without ORDER BY a value of another type: 3",
+			"reached: LIMIT without ORDER BY not supported: 6",
+			"reached: ORDER BY ascending ok: 165",
+			"reached: ORDER BY descending ok: 99",
+			"reached: ORDER BY of 1 columns ok: 135",
+			"reached: ORDER BY of 2 columns ok: 273",
+			"reached: ORDER BY of 3 columns ok: 69",
+			"reached: ORDER BY of 4 columns ok: 24",
+			"reached: ORDER BY of a column of type BLOB ok: 75",
+			"reached: ORDER BY of a column of type INT ok: 498",
+			"reached: ORDER BY of a column of type INTEGER ok: 69",
+			"reached: ORDER BY of a column of type REAL ok: 147",
+			"reached: ORDER BY of a column of type TEXT ok: 195",
+			"reached: ORDER BY of a column that takes NULL ok: 534",
+			"reached: ORDER BY of a column that the WHERE pins ok: 24",
 			"reached: ORDER BY of a column that the table does not have no such column: 3",
-			"reached: ORDER BY of mixed directions ok: 81",
+			"reached: ORDER BY of mixed directions ok: 237",
+			"reached: ORDER BY of the key of an index with a gap, over rows that the gap orders: 17",
 			"reached: ORDER BY or LIMIT with arguments that s4ql refuses not supported: 3",
 			"reached: ORDER BY or LIMIT with arguments that s4ql refuses wrong number of arguments: 3",
-			"reached: ORDER BY over rows with NULL in its columns: 165",
-			"reached: ORDER BY run by every path: 315",
-			"reached: ORDER BY with LIMIT read by an index that delivers the order beside one that narrows a range: 6",
-			"reached: ORDER BY without WHERE ok: 150",
-			"reached: chosen a get of a table of several indexes, delivered forward: 21",
-			"reached: chosen an index with 0 pinned and a range of a table of several indexes, delivered backward: 12",
-			"reached: chosen an index with 0 pinned and a range of a table of several indexes, delivered forward: 6",
-			"reached: chosen an index with 0 pinned and a range of a table of several indexes, sorted: 9",
-			"reached: chosen an index with 0 pinned of a table of several indexes, delivered backward: 51",
-			"reached: chosen an index with 0 pinned of a table of several indexes, delivered forward: 66",
+			"reached: ORDER BY over rows with NULL in its columns: 265",
+			"reached: ORDER BY run by every path: 501",
+			"reached: ORDER BY with LIMIT read by an index that delivers the order beside one that narrows a range: 3",
+			"reached: ORDER BY without WHERE ok: 222",
+			"reached: chosen a get of a table of several indexes, delivered forward: 33",
+			"reached: chosen an index with 0 pinned and a range of a table of several indexes, delivered backward: 9",
+			"reached: chosen an index with 0 pinned and a range of a table of several indexes, delivered forward: 3",
+			"reached: chosen an index with 0 pinned and a range of a table of several indexes, sorted: 45",
+			"reached: chosen an index with 0 pinned of a table of several indexes, delivered backward: 45",
+			"reached: chosen an index with 0 pinned of a table of several indexes, delivered forward: 57",
 			"reached: chosen an index with 1 pinned and a range of a table of several indexes, delivered backward: 6",
-			"reached: chosen an index with 1 pinned of a table of several indexes, delivered backward: 27",
-			"reached: chosen an index with 1 pinned of a table of several indexes, delivered forward: 33",
-			"reached: chosen an index with 1 pinned of a table of several indexes, sorted: 6",
-			"reached: chosen every row of a table of several indexes, delivered backward: 6",
-			"reached: chosen every row of a table of several indexes, delivered forward: 9",
-			"reached: chosen every row of a table of several indexes, sorted: 45",
-			"reached: chosen no row of a table of several indexes, delivered forward: 9",
+			"reached: chosen an index with 1 pinned and a range of a table of several indexes, sorted: 3",
+			"reached: chosen an index with 1 pinned of a table of several indexes, delivered backward: 33",
+			"reached: chosen an index with 1 pinned of a table of several indexes, delivered forward: 27",
+			"reached: chosen an index with 1 pinned of a table of several indexes, sorted: 51",
+			"reached: chosen every row of a table of several indexes, delivered backward: 12",
+			"reached: chosen every row of a table of several indexes, delivered forward: 15",
+			"reached: chosen every row of a table of several indexes, sorted: 138",
+			"reached: chosen no row of a table of several indexes, delivered forward: 15",
 			"reached: chosen the primary key with 0 pinned and a range of a table of several indexes, delivered backward: 9",
-			"reached: delivered select whose rows that tie came in the order of the key of its access: 96",
-			"reached: path that delivers the order: 411",
-			"reached: path that sorts: 4074",
-			"reached: plan of the cache checked: 401",
+			"reached: delivered select whose rows that tie came in the order of the key of its access: 63",
+			"reached: path that delivers the order: 429",
+			"reached: path that sorts: 6492",
+			"reached: plan of the cache checked: 594",
 		}, "\n"), strings.Join(counts, "\n"))
 	})
 

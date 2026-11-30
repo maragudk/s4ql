@@ -571,6 +571,9 @@ func pathsQueries() []ordered {
 		{where: "i = 1"}, {where: "r > 0.0"}, {where: "n >= 1 and s is not null"},
 		// Pins of every column of the key of an index, which holds the primary key.
 		{where: "i = 1 and k = 4", by: "s"}, {where: "b = x'01' and i = 1 and k = 12", by: "r desc"},
+		// With a LIMIT, the key after the column of an index delivers the order beside an index that
+		// narrows a range.
+		{where: "r >= 0.5", by: "i"},
 	}
 	limits := []string{"0", "1", "3", "100", "?"}
 	limitArgs := []any{int64(0), int64(2), int64(5), int64(1000)}
@@ -583,23 +586,21 @@ func pathsQueries() []ordered {
 		with := func(limit string) {
 			l := q
 			l.limit, l.args = limit, slices.Clone(q.args)
-			// A LIMIT needs an order that holds the key, which a shape without it gets last, in the
-			// direction of its first column, which a scan of an index that delivers the shape often
-			// reads in.
-			if !slices.ContainsFunc(strings.Split(l.by, ","), func(c string) bool { f := strings.Fields(c); return len(f) > 0 && f[0] == "k" }) {
-				switch {
-				case l.by == "":
-					l.by = "k"
-				case strings.HasSuffix(strings.Split(l.by, ",")[0], " desc"):
-					l.by += ", k desc"
-				default:
-					l.by += ", k"
-				}
-			}
 			if limit == "?" {
 				l.args = append(l.args, limitArgs[(j/5)%len(limitArgs)])
 			}
-			qs = append(qs, l)
+			// A LIMIT needs an order that holds the key, which a shape without it gets last, once
+			// ascending and once descending, so that an index that delivers the shape delivers it with
+			// the key in one of the two.
+			if slices.ContainsFunc(strings.Split(l.by, ","), func(c string) bool { f := strings.Fields(c); return len(f) > 0 && f[0] == "k" }) {
+				qs = append(qs, l)
+				return
+			}
+			for _, key := range []string{"k", "k desc"} {
+				keyed := l
+				keyed.by = strings.TrimPrefix(l.by+", "+key, ", ")
+				qs = append(qs, keyed)
+			}
 		}
 		with(limits[j%len(limits)])
 		if j%3 == 0 {
@@ -735,12 +736,12 @@ func TestEngine_orderBy_paths(t *testing.T) {
 			runs["all"] += len(cs)
 		}
 		// The runs of each kind, so that a path that drops out shows. Since a LIMIT needs an order that
-		// holds the key (2026-11-30), a query with a LIMIT has the key in its ORDER BY, which moved
-		// these from all 1948, delivered 322, limit 0 337, sorted 1554, sorted with a limit 640, and
-		// without ORDER BY 72, of which none is left: the key after the columns of a shape leaves fewer
-		// candidates, and fewer of them deliver the order.
-		is.Equal(t, 107, queries)
-		is.Equal(t, "map[all:1916 delivered:254 limit 0:323 sorted:1662 sorted with a limit:696]", fmt.Sprint(runs))
+		// holds the key (2026-11-30), a query with a LIMIT whose shape lacks the key runs twice, with the
+		// key last ascending and descending, and one shape more delivers the order with the key, which
+		// moved these from 107 queries, all 1948, delivered 322, limit 0 337, sorted 1554, sorted with
+		// a limit 640, and without ORDER BY 72, of which none is left.
+		is.Equal(t, 165, queries)
+		is.Equal(t, "map[all:2936 delivered:346 limit 0:619 sorted:2590 sorted with a limit:1342]", fmt.Sprint(runs))
 	})
 
 	t.Run("should give SQLite's rows in order in a write transaction, which reads the rows that it wrote, and after its rollback", func(t *testing.T) {
@@ -751,12 +752,12 @@ func TestEngine_orderBy_paths(t *testing.T) {
 			is.Equal(t, "", o.run(t, src).err, src)
 		}
 		write(t, i, o)
-		is.Equal(t, 856, runSome(t, i, o))
+		is.Equal(t, 1320, runSome(t, i, o))
 		is.NotError(t, i.c.Rollback(t.Context()))
 		for _, src := range oracleEnd(false, false) {
 			is.Equal(t, "", o.run(t, src).err, src)
 		}
-		is.Equal(t, 856, runSome(t, i, o))
+		is.Equal(t, 1320, runSome(t, i, o))
 	})
 
 	t.Run("should give SQLite's rows in order in a read-only transaction", func(t *testing.T) {
@@ -767,7 +768,7 @@ func TestEngine_orderBy_paths(t *testing.T) {
 		for _, src := range oracleBegin(true) {
 			is.Equal(t, "", o.run(t, src).err, src)
 		}
-		is.Equal(t, 856, runSome(t, i, o))
+		is.Equal(t, 1320, runSome(t, i, o))
 		is.NotError(t, i.c.Commit(t.Context()))
 		for _, src := range oracleEnd(true, true) {
 			is.Equal(t, "", o.run(t, src).err, src)
@@ -780,13 +781,13 @@ func TestEngine_orderBy_paths(t *testing.T) {
 		write(t, i, o)
 		i.restart(true, engine.Options{})
 		is.Equal(t, o.state(t), i.state())
-		is.Equal(t, 856, runSome(t, i, o))
+		is.Equal(t, 1320, runSome(t, i, o))
 	})
 
 	t.Run("should give SQLite's rows in order on a database in memory", func(t *testing.T) {
 		i := newMemoryInstance(t)
 		o := start(t, i)
 		write(t, i, o)
-		is.Equal(t, 856, runSome(t, i, o))
+		is.Equal(t, 1320, runSome(t, i, o))
 	})
 }
