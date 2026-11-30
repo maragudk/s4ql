@@ -47,3 +47,4 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [tracing-core.md](todo/tracing-core.md): the spans of the storage core, their keys, and which outcomes are errors.
 - [tracing-engine.md](todo/tracing-engine.md): the spans of the engine, for a statement and a transaction, and the text of a statement without its literals.
 - [limit-order.md](todo/limit-order.md): the piece of work the order under a `limit`, which must be total, and a `limit` without `order by`, which is refused.
+- [subquery-rows.md](todo/subquery-rows.md): the piece of work a scalar subquery that finds more than one row, which fails, and reads forward without a drawn direction.
