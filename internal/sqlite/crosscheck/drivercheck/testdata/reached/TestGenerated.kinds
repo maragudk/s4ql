@@ -474,7 +474,11 @@
 7	reached: insert with RETURNING through prepare, query ok
 4	reached: update with RETURNING through prepare, query ok
 4	reached: delete with RETURNING through prepare, query ok
-1	reached: insert with RETURNING through prepare, exec several times ok
+# Removed on 2026-11-30 by the generators of subquery-rows: the kind is no rarer, 10 times in all,
+# but no run reaches it three times any more (2 in mixed, returning, subquery, and textfunctions),
+# where only the profile subquery reached it 3 times before, and the sequences of that profile
+# moved with what its subqueries draw and without Sequence.Decide:
+#   1	reached: insert with RETURNING through prepare, exec several times ok
 2	reached: delete with RETURNING through prepare, exec several times ok
 5	reached: insert with RETURNING through query, rows left open ok
 4	reached: update with RETURNING through query, rows left open ok
@@ -558,6 +562,10 @@
 8	reached: subquery that gave ErrSubqueryRows
 4	reached: select whose subquery gave ErrSubqueryRows
 3	reached: update whose subquery gave ErrSubqueryRows
+# The generators of subquery-rows, of the same day, give more subqueries one row or every row of
+# their table: a delete whose subquery gave the error is reached 6 times, 3 in the profile
+# subquery, and gets a third of that.
+2	reached: delete whose subquery gave ErrSubqueryRows
 215	reached: statement whose subqueries each found one row or none, judged
 # Left out by the review of the generated checks of slice 15 on 2026-11-24, whose aims of the
 # profile left it reached 1 and 2 times: a select with a subquery of * of more than one column

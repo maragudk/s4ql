@@ -703,7 +703,12 @@
 1	reached: arithmetic with a column in WHERE of a update, wrong number of arguments
 1	reached: arithmetic with a column in a subquery of a delete, an evaluation error: s4ql: real result that is not finite
 4	reached: arithmetic with a column in a subquery of a delete, not supported
-1	reached: arithmetic with a column in a subquery of a delete, ok
+# Removed on 2026-11-30 by the generators of subquery-rows: Sequence.rows gives three in eight
+# subqueries whose WHERE has conditions one of the key equal to a value that an insert gave it, so
+# that more subqueries find one row; that WHERE has one comparison, where the drawn one had several,
+# so fewer subqueries get arithmetic, and the recount reached it 2 times in the profile arithmetic
+# ("not supported" of a subquery of a delete fell from 13 to 7 with a column and 11 to 8 without):
+#   1	reached: arithmetic with a column in a subquery of a delete, ok
 4	reached: arithmetic with a column in a subquery of a select, not supported
 3	reached: arithmetic with a column in a subquery of a select, ok
 4	reached: arithmetic with a column in a subquery of a update, not supported
@@ -737,11 +742,21 @@
 13	reached: arithmetic without a column in WHERE of a update, not supported
 14	reached: arithmetic without a column in WHERE of a update, ok
 4	reached: arithmetic without a column in a subquery of a delete, not supported
-1	reached: arithmetic without a column in a subquery of a delete, ok
+# Removed on 2026-11-30 by the generators of subquery-rows: Sequence.rows gives three in eight
+# subqueries whose WHERE has conditions one of the key equal to a value that an insert gave it, so
+# that more subqueries find one row; that WHERE has one comparison, where the drawn one had several,
+# so fewer subqueries get arithmetic, and the recount reached it 2 times in the profile arithmetic
+# ("not supported" of a subquery of a delete fell from 13 to 7 with a column and 11 to 8 without):
+#   1	reached: arithmetic without a column in a subquery of a delete, ok
 1	reached: arithmetic without a column in a subquery of a select, no such table
 4	reached: arithmetic without a column in a subquery of a select, not supported
 3	reached: arithmetic without a column in a subquery of a select, ok
-1	reached: arithmetic without a column in a subquery of a update, no such column
+# Removed on 2026-11-30 by the generators of subquery-rows: Sequence.rows gives three in eight
+# subqueries whose WHERE has conditions one of the key equal to a value that an insert gave it, so
+# that more subqueries find one row; that WHERE has one comparison, where the drawn one had several,
+# so fewer subqueries get arithmetic, and the recount reached it 1 time in the profile arithmetic
+# ("not supported" of a subquery of a delete fell from 13 to 7 with a column and 11 to 8 without):
+#   1	reached: arithmetic without a column in a subquery of a update, no such column
 5	reached: arithmetic without a column in a subquery of a update, not supported
 4	reached: arithmetic without a column in a subquery of a update, ok
 18	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
