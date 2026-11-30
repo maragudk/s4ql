@@ -34,7 +34,8 @@ env:
 # both for now, with setup-go's cache and no timeout-minutes, while its hang is looked into apart.
 jobs:
   # Decides what the change touches, so that the other jobs run only where it needs them: with code,
-  # every job runs; with documents only, none; with the site and documents only, the job site alone.
+  # every job runs; with documents only, none; with the site and documents only, the jobs site and
+  # bombadil alone.
   # The rule is an allowlist of paths that are not code, in .github/scripts/changes.sh, and when the
   # decision cannot be made, such as for a forced push, everything runs. The other jobs skip only on
   # an output of exactly 'false', and run with !cancelled() even when this job fails, so that a
@@ -598,3 +599,43 @@ jobs:
 
       - uses: ./.github/actions/go-save
         if: ${{ !cancelled() }}
+
+  # A short run of the site's Bombadil specification, as the jobs fuzz and asan-fuzz are short runs of
+  # the fuzz tests: make site-bombadil drives headless Chrome at random from each of the site's two
+  # pages at each of four sizes, for 30 seconds each, and checks the properties of
+  # internal/simulator/sitecheck/bombadil/spec.ts in every state, which hold however slow the runner
+  # is. It reads what the job site reads, so it runs when that job does, and it restores that job's
+  # cache, which builds the same, and saves none. A run that fails prints its violation and its last
+  # steps, and its trace, which bombadil browser inspect opens, is an artifact of the run. The nightly
+  # runs the same for ten times as long.
+  bombadil:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.site != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/go
+        with:
+          cache: site-wasm
+
+      - name: Install Bombadil
+        run: sh .github/scripts/install-bombadil.sh "$RUNNER_TEMP/bin"
+
+      # Chrome's sandbox needs user namespaces, which the runner may not allow, and the pages run only
+      # the project's own code from 127.0.0.1.
+      - name: Test the site with Bombadil
+        run: make site-bombadil BOMBADILTIME=30s BOMBADILOUT="$RUNNER_TEMP/bombadil" BOMBADILFLAGS=--no-sandbox
+
+      - name: Keep the trace of the run that failed
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bombadil
+          path: ${{ runner.temp }}/bombadil/failed/
+          if-no-files-found: ignore
+          retention-days: 14

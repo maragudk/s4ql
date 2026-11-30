@@ -376,13 +376,18 @@ site-check:
 # every state that it reaches: for BOMBADILTIME from the simulator's page and for BOMBADILTIME from
 # the front page, at each size of BOMBADILSIZES, and stops at the first violation. It builds the site
 # as site does, serves SITEDIR on BOMBADILADDR meanwhile, and writes a trace of each run to
-# BOMBADILOUT, a new temporary directory if that is empty: a few hundred MB, so set it to a disk with
-# room. Bombadil instruments only inline scripts for its coverage, as its instrumentation of files
-# breaks the engine's Worker, which has no window. It is not part of CI.
+# BOMBADILOUT, a new temporary directory if that is empty: about 20 MB a minute of a run, so set it
+# to a disk with room. A run that fails prints the end of its log, with the violation, and its last
+# steps, and links its log and trace into the directory failed of BOMBADILOUT. BOMBADILFLAGS goes to
+# Bombadil, such as --no-sandbox where Chrome's sandbox cannot start. Bombadil instruments only
+# inline scripts for its coverage, as its instrumentation of files breaks the engine's Worker, which
+# has no window. CI's job bombadil runs it for 30 seconds a run, and the nightly's for ten times as
+# long.
 BOMBADILTIME ?= 2m
 BOMBADILSIZES ?= 1280x900 390x844 844x390 768x1024
 BOMBADILADDR ?= 127.0.0.1:8392
 BOMBADILOUT ?=
+BOMBADILFLAGS ?=
 .PHONY: site-bombadil
 site-bombadil: site
 	out="$(or $(BOMBADILOUT),$$(mktemp -d))" && mkdir -p "$$out" && \
@@ -395,10 +400,12 @@ site-bombadil: site
 	for size in $(BOMBADILSIZES); do for page in simulator front; do \
 		url=http://$(BOMBADILADDR)/$$([ $$page = front ] || echo simulator/); \
 		echo "$$page at $$size"; \
-		bombadil browser test --headless --exit-on-violation --instrument-javascript inline --time-limit $(BOMBADILTIME) \
+		bombadil browser test --headless --exit-on-violation --instrument-javascript inline --time-limit $(BOMBADILTIME) $(BOMBADILFLAGS) \
 			--width $${size%x*} --height $${size#*x} --output-path "$$out/$$page-$$size.trace" --output-path-overwrite \
 			$$url internal/simulator/sitecheck/bombadil/spec.ts > "$$out/$$page-$$size.log" 2>&1 \
-			|| { status=$$?; tail -n 120 "$$out/$$page-$$size.log"; exit $$status; }; \
+			|| { status=$$?; tail -n 120 "$$out/$$page-$$size.log"; echo "the last steps of $$page at $$size:"; \
+				bombadil trace "$$out/$$page-$$size.trace" | tail -n 60; mkdir -p "$$out/failed"; \
+				ln -f "$$out/$$page-$$size.log" "$$out/$$page-$$size.trace" "$$out/failed/"; exit $$status; }; \
 	done; done
 
 # site-icons draws the favicons of the site and its web app manifest from the logo into SITEDIR, which

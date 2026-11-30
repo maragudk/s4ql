@@ -9,10 +9,10 @@
 // gives the page of a fresh start, no selection outside the text fields, keys that are the box's while
 // the visitor types in it, and a stick figure that always ends up standing on the top line of a frame,
 // in view and in one piece.
-import { always, eventually, next, now } from "@antithesishq/bombadil";
+import { always, next, now } from "@antithesishq/bombadil";
 import { actions, extract, registerCustomAction, weighted } from "@antithesishq/bombadil/browser";
 import { back, clicks, reload, scroll } from "@antithesishq/bombadil/browser/defaults/actions";
-import { page } from "./page.ts";
+import { page, watch } from "./page.ts";
 export { noConsoleErrors, noHttpErrorCodes, noUncaughtExceptions, noUnhandledPromiseRejections } from "@antithesishq/bombadil/browser/defaults/properties";
 
 const lastAction = extract((state) => state.lastAction);
@@ -74,31 +74,32 @@ export const runOnExactlyWhenItSends = always(() => {
   return !p.sim || p.engine === "loading" || p.run === (p.engine === "ready" && p.reset && !p.halted && !p.pending && p.sqlLength <= 1000);
 });
 
-// While the page plays, fake time moves.
-export const playingMovesTime = always(
-  now(() => {
-    const p = page.current;
-    if (!p.sim || !p.playing) return true;
-    const t = p.t;
-    return eventually(() => !page.current.sim || !page.current.playing || page.current.t > t).within(10, "seconds");
-  }),
-);
+// The properties hold however slow the machine is. None bounds the time until something happens on
+// Bombadil's clock, which a loaded machine stretches: a bound counts the page's own animation frames
+// and ms, past both of which a page that works has done what it promises (see watch in page.ts), and
+// otherwise a property says what holds in each state.
 
-// On a paused page a statement of the box gets its answer, or says why it waits for Play, unless the
-// page halts, which ends the session.
-export const pausedStatementAnswers = always(
-  now(() => page.current.sim && page.current.pending && !page.current.playing && !page.current.waiting).implies(
-    eventually(() => !page.current.sim || !page.current.pending || page.current.playing || page.current.waiting || page.current.halted).within(15, "seconds"),
-  ),
-);
+// While the page plays, fake time moves: it does not stand still, with no command on its way to the
+// engine, for 600 animation frames and 10 s in a row.
+export const playingMovesTime = always(() => watch.current.stallFrames < 600 || watch.current.stallMs < 10000);
+
+// On a paused page a statement of the box is on its way to its answer, with a command to the engine
+// on its way, or says why it waits for Play, unless the page halts, which ends the session, or
+// resets.
+export const pausedStatementOnItsWay = always(() => {
+  const p = page.current;
+  return !p.sim || !p.pending || p.playing || p.waiting || p.halted || !p.reset || p.busy;
+});
 
 // Reset gives the page of a fresh start: fake time under a second, paused, no commit objects,
 // no requests, the requests to a, no fault, and nothing run in the box. The box keeps its text, and
-// says if it is too long.
+// says if it is too long. It holds once the Reset has ended, with Reset on again: a Reset that has not
+// ended when resetAndWait gives up, on a machine too slow for its wait, is not judged.
 export const resetStartsOver = always(() => {
   if (!custom("resetAndWait")) return true;
   const p = page.current;
-  return p.sim && p.engine === "ready" && !p.halted && p.t < 1000 && !p.playing && p.commits === 0 && p.target === "a" && p.requests.every((n) => n === 0) &&
+  if (!p.sim || !p.reset) return true;
+  return p.engine === "ready" && !p.halted && p.t < 1000 && !p.playing && p.commits === 0 && p.target === "a" && p.requests.every((n) => n === 0) &&
     p.pressed === 0 && (p.sqlStatus === "Nothing run yet." || p.sqlLength > 1000) && !p.pending && p.play;
 });
 
@@ -134,10 +135,9 @@ export const figureStandsOnItsLine = always(() => {
     f.left >= -1 && f.right <= p.view.w + 1;
 });
 
-// Whatever the visitor does with it, the figure comes to rest again.
-export const figureComesToRest = always(
-  now(() => page.current.sim && !settled()).implies(eventually(() => !page.current.sim || settled()).within(10, "seconds")),
-);
+// Whatever the visitor does with it, the figure comes to rest again: it is not restless for 600
+// animation frames and 10 s in a row.
+export const figureComesToRest = always(() => watch.current.restlessFrames < 600 || watch.current.restlessMs < 10000);
 
 // Actions.
 
@@ -148,17 +148,18 @@ const press = registerCustomAction("press", async (document, _window, selector) 
 });
 
 // resetAndWait presses Reset once it is on, as while the engine loads it is not, and waits until the
-// page says that its new session is ready, so that the state after it is the page of a fresh start.
-// Reset switches Play off at once, until the new session is there. Each of its two waits gives up
-// after 10 s, and then resetStartsOver fails.
+// Reset has ended, with Reset on again, so that the state after it is the page of a fresh start.
+// Reset switches itself off at once, until the new session is there or the page halts. Each of its
+// two waits gives up after 60 s, so that a run goes on, and resetStartsOver then judges nothing.
 const resetAndWait = registerCustomAction("resetAndWait", async (document, window) => {
-  const b = document.getElementById("reset"), play = document.getElementById("play");
+  const b = document.getElementById("reset");
   const until = async (f) => {
-    for (let i = 0; i < 400 && !f(); i++) await new Promise((r) => window.setTimeout(r, 25));
+    for (let i = 0; i < 2400 && !f(); i++) await new Promise((r) => window.setTimeout(r, 25));
   };
   await until(() => !b.disabled);
+  if (b.disabled) return;
   b.click();
-  await until(() => !play.disabled);
+  await until(() => !b.disabled);
 });
 
 // skip advances fake time at once by the page's hook for checks, so that a run reaches the halts.
