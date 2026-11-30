@@ -12,7 +12,9 @@ import (
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/engine"
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 	"maragu.dev/s4ql/internal/sqlite"
@@ -53,24 +55,14 @@ func (c subqueryTestCall) call() stmttest.Call {
 // subqueryReads are selects with a subquery, which change nothing.
 var subqueryReads = func() []subqueryTestCall {
 	cs := []subqueryTestCall{
-		// No row, one row, several rows without an order, with an order that decides, and with rows that
-		// tie under it, of another table and of the table of the statement.
+		// No row, one row, and the first row of an order that decides it, of another table and of the
+		// table of the statement. A subquery that finds several rows fails: see subqueryRowsCalls.
 		{src: "select k from t where k = (select k from u where k = 5)"},
 		{src: "select k from t where k = (select k from e)"},
 		{src: "select * from t where k = (select k from u where x = 'b')"},
-		{src: "select k from t where k = (select k from u)"},
 		{src: "select k from t where k = (select k from u order by k desc limit 1)"},
-		{src: "select k from t where k = (select k from u where y = 7 order by y)"},
-		{src: "select k from t where k = (select k from u where y >= 7 order by y desc)"},
 		{src: "select k from t where v = (select v from t where k = 4)"},
-		{src: "select k from t where k = (select k from t where w = 1)"},
-		{src: "select k from t where w = (select w from t order by w)"},
-		// Rows that tie under an ORDER BY that the engine sorts, with another value each.
-		{src: "select k from t where k = (select k from t order by w)"},
-		{src: "select k from t where (select v from t where w = 1 order by w desc) < v"},
 		// By the index of u, which delivers its order, and against it.
-		{src: "select k from t where v = (select x from u where y = ? order by x desc)", args: []any{int64(7)}},
-		{src: "select k from t where v = (select x from u where y = ? order by x)", args: []any{int64(7)}},
 		{src: "select k from t where v = (select x from u where y = ? order by x desc, k desc limit 1)", args: []any{int64(7)}},
 		{src: "select k from t where v = (select x from u where y = 7 order by k limit 1)"},
 		// NULL from a row, and NULL compared on either side.
@@ -80,13 +72,8 @@ var subqueryReads = func() []subqueryTestCall {
 		{src: "select k from t where r != (select r from t where k = 3)"},
 		{src: "select k from t where b = (select b from t where k = 2)"},
 		{src: "select k from t where r < (select r from t where k = 2)"},
-		// NULL from the first row under the ORDER BY, where later rows hold values: NULL comes first in
-		// an ascending order, and a row with NULL in the column comes first by another column.
-		{src: "select k from t where v = (select x from u order by x)"},
-		{src: "select k from t where (select x from u order by x) <= v"},
-		{src: "select k from t where v = (select x from u order by y desc)"},
-		{src: "select k from t where v != (select x from u where y >= ? order by y desc, k)", args: []any{int64(7)}},
-		{src: "select k from t where r = (select r from t order by r)"},
+		// NULL from the first row under the ORDER BY of a LIMIT, where later rows hold values: NULL comes
+		// first in an ascending order, and a row with NULL in the column comes first by another column.
 		{src: "select k from t where r = (select r from t order by r, k limit 1)"},
 		{src: "select k from t where b <= (select b from t order by w desc, k limit 1)"},
 		// Parameters before, inside, and after the subquery, in the order of the text.
@@ -124,7 +111,6 @@ var subqueryReads = func() []subqueryTestCall {
 		// LIMIT of the subquery: 0, arguments of each kind, and those that s4ql refuses.
 		{src: "select k from t where k = (select k from u order by k limit 0)"},
 		{src: "select k from t where k = (select k from u order by k limit ?)", args: []any{int64(0)}},
-		{src: "select k from t where k = (select k from u order by k limit ?)", args: []any{int64(2)}},
 		{src: "select k from t where k = (select k from u order by k limit ?)", args: []any{int64(-1)}},
 		{src: "select k from t where k = (select k from u order by k limit ?)", args: []any{"x"}},
 		{src: "select k from t where k = (select k from u order by k limit ?)", args: []any{nil}},
@@ -177,10 +163,8 @@ var subqueryReads = func() []subqueryTestCall {
 // subqueryWrites are updates and deletes with a subquery, in an order in which each changes what it
 // is meant to.
 var subqueryWrites = []subqueryTestCall{
-	// NULL from the first row under the ORDER BY, where later rows hold values, which changes no row.
-	{src: "update t set w = 7 where v = (select x from u order by x) returning k"},
-	{src: "update t set w = 7 where v >= (select x from u order by y desc)", exec: true},
-	{src: "delete from t where r = (select r from t order by r) returning k"},
+	// NULL from the first row under the ORDER BY of a LIMIT, where later rows hold values, which
+	// changes no row, and a LIMIT whose ORDER BY can tie, which is refused.
 	{src: "delete from t where r = (select r from t order by r limit 1) returning k"},
 	{src: "delete from t where (select b from t order by w desc, k limit 1) = b"},
 	// Another condition that is never true, so that the engine computes no subquery.
@@ -191,8 +175,6 @@ var subqueryWrites = []subqueryTestCall{
 	{src: "update t set w = 5 where w = (select w from t order by k limit 1)", exec: true},
 	{src: "update t set v = ? where k = (select k from u where x = ?) returning v, k", args: []any{"z", "c"}},
 	{src: "update t set r = ? where (select r from t where k = ?) = r", args: []any{9.5, int64(2)}, exec: true},
-	// Rows that tie, with another value each.
-	{src: "update t set w = 6 where k = (select k from u where y = 7) returning k"},
 	// The errors: of `*`, of a type, of NOT NULL, of names, correlated, and of a missing table before
 	// RETURNING.
 	{src: "update t set w = 1 where k = (select * from u)"},
@@ -220,45 +202,105 @@ var subqueryWrites = []subqueryTestCall{
 	{src: "update t set w = 1 where k = (select v from u)"},
 	{src: "update t set w = 1 where k = (select v from u) returning nope"},
 	{src: "delete from t where k = (select k from u where w = 0)"},
-	// A delete of the row that the subquery picks, of rows that tie, and of the table that it reads.
-	{src: "delete from t where k = (select k from u where y = 7) returning k"},
+	// A delete of the row that the subquery picks, and of the table that it reads.
 	{src: "delete from t where k >= (select k from u1)"},
 	{src: "delete from u where k = (select k from u order by k limit 1) returning *"},
 }
 
-func TestEngine_subquery(t *testing.T) {
-	t.Run("should give what SQLite gives for a subquery, with its errors, on the core and in memory, and draw among the rows that tie", func(t *testing.T) {
-		var ties []string
-		for _, shape := range subqueryShapes {
-			ties = append(ties,
-				"reached: subquery "+shape+" with rows that tie for the first, whose value was that of SQLite's first",
-				"reached: subquery "+shape+" with rows that tie for the first, whose value was that of another")
+// subqueryRowsCalls are statements of the tests whose one subquery finds more than one row on the
+// tables of subquerySetUp, also after the insert of a row into u, and so fails, where SQLite gives the
+// value of its first row: without an order, under an order without LIMIT, which decides nothing, and
+// with a LIMIT of more than 1; in a select, an update, and a delete, with RETURNING and without it.
+var subqueryRowsCalls = []subqueryTestCall{
+	{src: "select k from t where k = (select k from u)"},
+	{src: "select k from t where k = (select k from u where y = 7 order by y)"},
+	{src: "select k from t where k = (select k from u where y >= 7 order by y desc)"},
+	{src: "select k from t where k = (select k from t where w = 1)"},
+	{src: "select k from t where w = (select w from t order by w)"},
+	{src: "select k from t where k = (select k from t order by w)"},
+	{src: "select k from t where (select v from t where w = 1 order by w desc) < v"},
+	{src: "select k from t where v = (select x from u where y = ? order by x desc)", args: []any{int64(7)}},
+	{src: "select k from t where v = (select x from u where y = ? order by x)", args: []any{int64(7)}},
+	{src: "select k from t where v = (select x from u order by x)"},
+	{src: "select k from t where (select x from u order by x) <= v"},
+	{src: "select k from t where v = (select x from u order by y desc)"},
+	{src: "select k from t where v != (select x from u where y >= ? order by y desc, k)", args: []any{int64(7)}},
+	{src: "select k from t where r = (select r from t order by r)"},
+	{src: "select k from t where k = (select k from u order by k limit ?)", args: []any{int64(2)}},
+	{src: "select k from t where k = (select k from u order by k limit 3)"},
+	{src: "update t set w = 7 where v = (select x from u order by x) returning k"},
+	{src: "update t set w = 7 where v >= (select x from u order by y desc)", exec: true},
+	{src: "delete from t where r = (select r from t order by r) returning k"},
+	{src: "update t set w = 6 where k = (select k from u where y = 7) returning k"},
+	{src: "delete from t where k = (select k from u where y = 7) returning k"},
+	{src: "delete from t where k = (select k from u where y = 7)", exec: true},
+}
+
+// subqueryRowsFailed checks that err, of the statement src with one subquery, is the evaluation error
+// of a subquery that found a second row, at the opening parenthesis of the subquery.
+func subqueryRowsFailed(t *testing.T, src string, err error) {
+	t.Helper()
+	is.True(t, errors.Is(err, engine.ErrSubqueryRows), src)
+	is.True(t, errors.Is(err, expr.ErrEvaluation), src)
+	is.Equal(t, fmt.Sprintf("s4ql: subquery used as a value gave more than one row (at offset %v)", strings.Index(src, "(select")), fmt.Sprint(err), src)
+	_, isSQLite := errors.AsType[*sqlerr.Error](err)
+	is.True(t, !isSQLite, src)
+}
+
+// collectRows of a query, or its error, at its start or among its rows.
+func collectRows(rows *engine.Rows, err error) ([][]*s4qlpb.Value, error) {
+	if err != nil {
+		return nil, err
+	}
+	var all [][]*s4qlpb.Value
+	for row, err := range rows.All() {
+		if err != nil {
+			return nil, err
 		}
+		all = append(all, row)
+	}
+	return all, nil
+}
+
+func TestEngine_subquery(t *testing.T) {
+	t.Run("should give what SQLite gives for a subquery that finds at most one row, with its errors, on the core and in memory", func(t *testing.T) {
 		y := tally{}
-		// The calls run on new instances until the engine has given both of a subquery whose rows tie,
-		// for each shape of a subquery, each a draw of the engine from the sequence of its seed.
-		for round := 0; round < 2 || slices.ContainsFunc(ties, func(k string) bool { return y[k] == 0 }); round++ {
-			if round == 20 {
-				t.Fatalf("a subquery whose rows tie gave one of them only in 20 rounds: %v", y)
+		for _, i := range []*instance{newInstance(t, engine.Options{}), newMemoryInstance(t)} {
+			p := newPair(t, i, y)
+			for _, src := range subquerySetUp {
+				is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
 			}
-			for _, i := range []*instance{newInstance(t, engine.Options{}), newMemoryInstance(t)} {
-				p := newPair(t, i, y)
-				for _, src := range subquerySetUp {
-					is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
+			for _, c := range append(slices.Clone(subqueryReads), subqueryWrites...) {
+				if failure := p.step(c.call()); failure != "" {
+					t.Fatal(failure)
 				}
-				for _, c := range append(slices.Clone(subqueryReads), subqueryWrites...) {
-					if failure := p.step(c.call()); failure != "" {
-						t.Fatal(failure)
-					}
-				}
-				is.Equal(t, p.o.state(t), i.state())
 			}
+			is.Equal(t, p.o.state(t), i.state())
 		}
 		for _, k := range []string{"reached: subquery whose value was NULL", "reached: subquery whose value was that of its one first row", "reached: subquery that the engine did not compute, of a select that gave no row", "reached: subquery that the engine did not compute, of an update or a delete", "excused: " + excusedType,
 			"reached: select with a subquery and a LIMIT by a literal of 1 that gave rows", "reached: select with a subquery and a LIMIT by an argument of 1 that gave rows",
 			"reached: select with a subquery and a LIMIT by a literal of more than 1 that gave rows", "reached: select with a subquery and a LIMIT by an argument of more than 1 that gave rows"} {
 			t.Log(k, y[k])
 			is.True(t, y[k] > 0, k)
+		}
+	})
+
+	t.Run("should fail a subquery that finds more than one row with an evaluation error of s4ql's own at its parenthesis, on the core and in memory, and change nothing", func(t *testing.T) {
+		for _, i := range []*instance{newInstance(t, engine.Options{}), newMemoryInstance(t)} {
+			for _, src := range subquerySetUp {
+				is.Equal(t, "", i.exec(src).err, src)
+			}
+			before := i.state()
+			for _, c := range subqueryRowsCalls {
+				var err error
+				if c.exec {
+					_, err = i.c.Exec(t.Context(), c.src, values(c.args)...)
+				} else {
+					_, err = collectRows(i.c.Query(t.Context(), c.src, values(c.args)...))
+				}
+				subqueryRowsFailed(t, c.src, err)
+				is.Equal(t, before, i.state(), c.src)
+			}
 		}
 	})
 

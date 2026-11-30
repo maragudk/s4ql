@@ -45,9 +45,11 @@ var (
 	// ErrEvaluation is matched by the error of a statement whose arithmetic has no value that s4ql
 	// gives, where SQLite would give a value that s4ql refuses as a quirk: an integer overflow, where
 	// SQLite gives a real; a division by zero, where SQLite gives NULL; and a real result that is not
-	// finite, where SQLite gives an infinity. The error also matches the kind: [ErrOverflow],
-	// [ErrDivisionByZero], or [ErrNotFinite]. Its message names the kind, the operator, and its offset
-	// in the text, such as "s4ql: integer overflow in + (at offset 42)", and no value. The statement
+	// finite, where SQLite gives an infinity. It is matched too by the error of a scalar subquery that
+	// finds more than one row, where SQLite gives the first. The error also matches the kind:
+	// [ErrOverflow], [ErrDivisionByZero], [ErrNotFinite], or [ErrSubqueryRows]. Its message names the
+	// kind, the operator, and its offset in the text, such as "s4ql: integer overflow in + (at offset
+	// 42)", and no value. The statement
 	// changed nothing, and a transaction that it ran in stays open, as after SQLite's error of a
 	// constraint.
 	ErrEvaluation = errors.New("s4ql: evaluation error")
@@ -63,6 +65,14 @@ var (
 	// ErrNotFinite is matched by the error of a real result of arithmetic that is not finite, which
 	// also matches [ErrEvaluation].
 	ErrNotFinite = errors.New("s4ql: real result that is not finite")
+
+	// ErrSubqueryRows is matched by the error of a scalar subquery that finds more than one row,
+	// which also matches [ErrEvaluation]. SQLite takes the first row then, which no order decides,
+	// and s4ql refuses, as the SQL standard does. Its message gives the offset of the subquery's
+	// opening parenthesis, such as "s4ql: subquery used as a value gave more than one row (at offset
+	// 22)". The subquery stops at its second row, and an evaluation error of a row before that comes
+	// first.
+	ErrSubqueryRows = errors.New("s4ql: subquery used as a value gave more than one row")
 
 	// ErrNotServing is matched by the error of a statement that the instance refused because it
 	// does not hold a valid lease of the database now: it has just started, another instance holds
@@ -140,6 +150,9 @@ func publicError(err error) error {
 		// An argument that the engine does not support, or a value of another type than its column,
 		// whose message starts with "s4ql: not supported: ".
 		return &failure{is: ErrNotSupported, message: err.Error(), cause: err}
+	}
+	if errors.Is(err, engine.ErrSubqueryRows) {
+		return &failure{is: ErrEvaluation, kind: ErrSubqueryRows, message: err.Error(), cause: err}
 	}
 	if ee, ok := errors.AsType[*expr.Error](err); ok {
 		f := &failure{is: ErrEvaluation, message: ee.Error(), cause: err}
