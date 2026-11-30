@@ -320,3 +320,7 @@ Left: with a horizontal scroll bar the bottom portal would sit under it, because
 ### Future work
 
 None.
+
+## Step 5: The portal no longer closes at once on a busy main thread
+
+The site check's `landing` step failed once in CI on PR #204 with "hang with 2, out with 0, gone with 0, open with 1, in with 1": the figure fell with no portal under it. `dancerAway` opens the portal at `performance.now()`, but `dance` ran on the timestamp of the animation frame, which is the start of the frame. When the main thread lags behind the display, as on a slow runner, the next frame's timestamp is before a press handled since the last frame, so `portalsOn` got a negative age, a size below zero, and removed the portal at once. 40 ms of busy work in the check before the drop reproduced the message every time. `frame` now gives `dance` `performance.now()`, the clock that the pointer and the keys stamp with, and the check keeps those 40 ms before each drop through the portals, so a regression fails every run instead of now and then. Verified with 22 runs of the site check's two passes, 12 of them with `yes` on all ten cores, and `go test -tags s4ql_browser ./internal/simulator/...`.
