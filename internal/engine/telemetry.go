@@ -169,7 +169,8 @@ func outcomeOf(err error) (string, slog.Level) {
 		// A connection runs one read at a time, and a second one is what the caller asked for.
 		return "not_supported", slog.LevelDebug
 	case errors.Is(err, expr.ErrEvaluation):
-		// An arithmetic expression whose value s4ql does not give, an answer to the application.
+		// An expression whose value s4ql does not give, of arithmetic or a scalar subquery of more than
+		// one row, an answer to the application.
 		return "evaluation_error", slog.LevelDebug
 	case errors.Is(err, ErrTxOpen), errors.Is(err, ErrNoTx), errors.Is(err, ErrTxDone):
 		// The caller ran something that the transaction of the connection does not allow.

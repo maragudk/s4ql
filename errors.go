@@ -48,10 +48,10 @@ var (
 	// finite, where SQLite gives an infinity. It is matched too by the error of a scalar subquery that
 	// finds more than one row, where SQLite gives the first. The error also matches the kind:
 	// [ErrOverflow], [ErrDivisionByZero], [ErrNotFinite], or [ErrSubqueryRows]. Its message names the
-	// kind, the operator, and its offset in the text, such as "s4ql: integer overflow in + (at offset
-	// 42)", and no value. The statement
-	// changed nothing, and a transaction that it ran in stays open, as after SQLite's error of a
-	// constraint.
+	// kind and its offset in the text, that of the operator of arithmetic, such as "s4ql: integer
+	// overflow in + (at offset 42)", or that of the opening parenthesis of the subquery, and no value.
+	// The statement changed nothing, and a transaction that it ran in stays open, as after SQLite's
+	// error of a constraint.
 	ErrEvaluation = errors.New("s4ql: evaluation error")
 
 	// ErrOverflow is matched by the error of an integer result of arithmetic that does not fit 64

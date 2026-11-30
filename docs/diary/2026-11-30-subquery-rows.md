@@ -54,6 +54,8 @@ Deciding what "forward by its access, always" means with a LIMIT whose total ord
 
 `build.value` in `/internal/engine/subquery.go` (the loop, `stop`, and the planted bugs in it), `reading.inner`, and the claim that not building an ORDER BY without LIMIT is safe: its names are still looked up in `subqueries.names`, before the build. The list of failing generated checks in `/docs/todo/subquery-rows.md`.
 
+The self-review (the `code-review` skill, at medium, over `origin/main...HEAD`) found six things. Two are the known state of the branch: CI goes red until the generated checks are adapted, so the branch must not be merged before; and `orderIgnored` now changes a value only with `limit 1` and an ORDER BY its access does not deliver, so its pinned counts need a new shape of the bug or of the generated subqueries (recorded under "Open" in the todo). A subquery that the statement does not compute (a condition that is never true, LIMIT 0, a read-only write) does not fail; that is slice 15's existing rule, kept and now recorded. Stale text fixed: the doc of `ErrEvaluation` (which promised an operator in every message), the comments of `outcomeOf` and `ran`, and a paragraph of the engine's README on the planted bugs. The shift of the seeded draws is recorded in the todo and in the last commit message.
+
 ### Future work
 
 The generated checks, one builder each; a planted bug of the new rule; removing the tie excuses of subqueries; a sentence for the spec, proposed in the report.
