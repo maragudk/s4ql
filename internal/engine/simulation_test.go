@@ -1022,12 +1022,12 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 		s, _ := stmt.Check(a.src)
 		supported := call.Supported || s != nil
 		if kind == "" && supported && a.answer.err == "not supported" && (typeRefusal(a.src, a.answer.message) || strings.Contains(a.answer.message, ", for LIMIT, which takes ") || subqueryRefused(s, a.answer.message) ||
-			s != nil && expressed(s) && stmttest.ArithmeticRefusal(a.answer.message)) {
+			stmttest.OrderRefusal(a.answer.message) || s != nil && expressed(s) && stmttest.ArithmeticRefusal(a.answer.message)) {
 			// The refusal of a value of another type than its column, after the insert or the select
 			// found its table and its columns, or of an argument of LIMIT, of slice 13, after those, or of
-			// a scalar subquery, of slice 15, as [subqueryRefused] says, which [run.verify] checks against
-			// SQLite on the state that it saw, by [typeRule], or of the types of arithmetic, which it
-			// checks by [run.arithmetic].
+			// a scalar subquery, of slice 15, as [subqueryRefused] says, or of a LIMIT whose ORDER BY can
+			// tie, after all of those, which [run.verify] checks against SQLite on the state that it saw,
+			// by [typeRule], or of the types of arithmetic, which it checks by [run.arithmetic].
 			kind, a.typeRefused = excusedType, true
 		}
 		if kind == "" && (supported || a.answer.err == wrongArguments) {
