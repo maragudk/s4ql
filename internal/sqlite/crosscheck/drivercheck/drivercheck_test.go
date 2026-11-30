@@ -1805,7 +1805,7 @@ func (p *pair) openRows(src string, args []any, compared outcome) string {
 	t.openedArgs = args
 	if sel := orderedSelect(src); sel == nil && !slices.Contains(compared.pairs(), got) {
 		// The first row of a select with ORDER BY or LIMIT is checked with the rest, in its place, as
-		// [pair.closeRows] does: one with LIMIT and without ORDER BY can give other rows each time.
+		// [pair.closeRows] does.
 		return fmt.Sprintf("%q: the first row of s4ql's rows that are left open is\n%v\nwhich is none of the rows that the query gave:\n%v", src, got, compared.full())
 	}
 	if p.y != nil {
