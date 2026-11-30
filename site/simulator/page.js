@@ -886,7 +886,9 @@ async function reset() {
   for (const k of Object.keys(stopped)) delete stopped[k];
   Object.assign(box, { pending: false, waiting: "", instance: "", result: null });
   $("failure").hidden = true;
+  // The controls and Run are off until the new session is there, as they would do nothing.
   drawControls();
+  drawBox();
   try {
     try {
       await begin(engine);
@@ -1458,9 +1460,18 @@ function dancerStage(frame, s, move = true) {
 }
 
 // dancerRestage measures the frame that holds the figure again, after a change of layout, and lands
-// it on another frame if this one is not shown any more.
+// it on another frame if this one is not shown any more. A fall that the change comes in, as at a
+// turn of a phone, ends on its line at once: the place it fell to was measured on the layout before,
+// and could be past the edge of the page now.
 function dancerRestage() {
-  if (!dancer.box || dancer.hold || dancer.fall || dancer.away) return;
+  if (!dancer.box || dancer.hold || dancer.away) return;
+  if (dancer.fall) {
+    walker.x = dancer.fall.to;
+    walker.shown = null;
+    dancer.fall = null;
+    delete dancer.box.dataset.aloft;
+    dancerRest(performance.now());
+  }
   const frame = dancer.box.parentElement, s = stretch(frame);
   if (s) dancerStage(frame, s);
   else {
