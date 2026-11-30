@@ -2,16 +2,18 @@
 // specification may export only properties and actions.
 import { extract } from "@antithesishq/bombadil/browser";
 
-// page is what a property needs of the page in a state. sim is false on the front page.
+// page is what a property needs of the page in a state. site is false off the site, as on Chrome's
+// page of a load that failed, and sim is false off the simulator's page.
 export const page = extract((state) => {
   const d = state.document, w = state.window, html = d.documentElement;
+  const site = w.location.protocol === "http:" && ["127.0.0.1", "localhost"].includes(w.location.hostname);
   const view = { w: html.clientWidth, h: Math.max(html.clientHeight, w.innerHeight), scrollW: html.scrollWidth };
   const sel = w.getSelection();
   const active = d.activeElement;
   const field = !!(active && active.closest && active.closest("textarea, input, select"));
   const selection = sel && sel.rangeCount && !sel.isCollapsed && !field ? sel.toString().trim() : "";
   const fig = d.getElementById("figure");
-  if (!fig || !d.getElementById("play")) return { sim: false, view, selection };
+  if (!site || !fig || !d.getElementById("play")) return { site, sim: false, view, selection };
   const $ = (id) => d.getElementById(id);
   const failure = $("failure");
   const buttons = [...d.querySelectorAll("[data-instance] [data-a], #requests [data-target]")];
@@ -23,6 +25,7 @@ export const page = extract((state) => {
   const path = svg && svg.firstElementChild, bbox = path && path.getAttribute("d") ? path.getBBox() : { x: 0, width: 15 };
   const px = r.width / 15;
   return {
+    site,
     sim: true,
     view,
     selection,
@@ -85,8 +88,22 @@ export const watch = extract((state) => {
   const w = state.window, d = state.document;
   if (!w.__s4qlWatch) {
     const out = { stallFrames: 0, stallMs: 0, restlessFrames: 0, restlessMs: 0 };
-    let t = null, stallFrom = 0, restlessFrom = 0;
+    let t = null, from = null;
+    // count adds a frame to the count k while on is true, and starts it over otherwise.
+    const count = (k, on, now) => {
+      if (on) out[k + "Frames"]++, out[k + "Ms"] = now - from[k];
+      else out[k + "Frames"] = 0, out[k + "Ms"] = 0, from[k] = now;
+    };
+    // A page that back or forward brings back from the browser's cache starts its counts over, as
+    // the time it was away is none of its own.
+    w.addEventListener("pageshow", (e) => {
+      if (e.persisted) t = null, from = null;
+    });
     const tick = (now) => {
+      if (!from) {
+        from = { stall: now, restless: now };
+        for (const k of Object.keys(out)) out[k] = 0;
+      }
       const html = d.documentElement, $ = (id) => d.getElementById(id);
       const fig = $("figure"), play = $("play"), reset = $("reset"), failure = $("failure");
       const sim = !!(fig && play && reset && failure);
@@ -95,8 +112,7 @@ export const watch = extract((state) => {
       const tNow = html.dataset.t;
       const stalled = sim && html.dataset.playing === "true" && html.dataset.busy !== "true" && !reset.disabled && failure.hidden && tNow === t;
       t = tNow;
-      if (stalled) out.stallFrames++, out.stallMs = now - stallFrom;
-      else out.stallFrames = 0, out.stallMs = 0, stallFrom = now;
+      count("stall", stalled, now);
       // The figure at rest: on a frame, not carried, falling, or away, with no portal open and no lift
       // of a poke.
       let restless = false;
@@ -105,13 +121,12 @@ export const watch = extract((state) => {
         restless = !fig.parentElement.matches(".requests, .node, .box, .s3, .logs, .ask-box") || fig.hasAttribute("data-aloft") ||
           !!fig.dataset.away || d.querySelectorAll(".portal").length > 0 || Math.abs(m.m42) >= 0.5;
       }
-      if (restless) out.restlessFrames++, out.restlessMs = now - restlessFrom;
-      else out.restlessFrames = 0, out.restlessMs = 0, restlessFrom = now;
+      count("restless", restless, now);
       w.requestAnimationFrame(tick);
     };
     w.__s4qlWatch = out;
     w.requestAnimationFrame(tick);
   }
   const o = w.__s4qlWatch;
-  return { stallFrames: o.stallFrames, stallMs: o.stallMs, restlessFrames: o.restlessFrames, restlessMs: o.restlessMs };
+  return { ...o };
 });

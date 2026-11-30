@@ -381,8 +381,11 @@ site-check:
 # steps, and links its log and trace into the directory failed of BOMBADILOUT. BOMBADILFLAGS goes to
 # Bombadil, such as --no-sandbox where Chrome's sandbox cannot start. Bombadil instruments only
 # inline scripts for its coverage, as its instrumentation of files breaks the engine's Worker, which
-# has no window. CI's job bombadil runs it for 30 seconds a run, and the nightly's for ten times as
-# long.
+# has no window. Chrome, CHROME or the first that Bombadil would find, runs through a script that
+# resolves every name of a host but the server's to nothing, so that a run never leaves the machine: a link off the
+# site, such as to GitHub, ends on Chrome's page of a failed load, which the properties do not judge,
+# and the script of the site's analytics does not load. CI's job bombadil runs it for 30 seconds a
+# run, and the nightly's for ten times as long.
 BOMBADILTIME ?= 2m
 BOMBADILSIZES ?= 1280x900 390x844 844x390 768x1024
 BOMBADILADDR ?= 127.0.0.1:8392
@@ -390,22 +393,25 @@ BOMBADILOUT ?=
 BOMBADILFLAGS ?=
 .PHONY: site-bombadil
 site-bombadil: site
-	out="$(or $(BOMBADILOUT),$$(mktemp -d))" && mkdir -p "$$out" && \
+	out="$(or $(BOMBADILOUT),$$(mktemp -d))" && rm -rf "$$out/failed" && mkdir -p "$$out" && \
 	go build -tags s4ql_browser -o "$$out/serve" ./internal/simulator/serve && \
 	if curl -s -o /dev/null http://$(BOMBADILADDR)/; then echo "$(BOMBADILADDR) is taken"; exit 1; fi && \
 	{ "$$out/serve" -root $(SITEDIR) -isolated=false -addr $(BOMBADILADDR) & server=$$!; } && \
 	trap 'kill $$server' EXIT && \
 	until curl -sf -o /dev/null http://$(BOMBADILADDR)/; do kill -0 $$server || exit 1; sleep 0.2; done && \
 	echo "traces in $$out" && \
+	chrome="$${CHROME:-$$(for c in google-chrome-stable google-chrome chromium-browser chromium chrome; do command -v $$c && break; done; true)}" && \
+	chrome="$${chrome:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}" && \
+	printf '#!/bin/sh\nexec "%s" --host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost" "$$@"\n' "$$chrome" >"$$out/chrome" && chmod +x "$$out/chrome" && \
 	for size in $(BOMBADILSIZES); do for page in simulator front; do \
 		url=http://$(BOMBADILADDR)/$$([ $$page = front ] || echo simulator/); \
 		echo "$$page at $$size"; \
-		bombadil browser test --headless --exit-on-violation --instrument-javascript inline --time-limit $(BOMBADILTIME) $(BOMBADILFLAGS) \
+		CHROME="$$out/chrome" bombadil browser test --headless --exit-on-violation --instrument-javascript inline --time-limit $(BOMBADILTIME) $(BOMBADILFLAGS) \
 			--width $${size%x*} --height $${size#*x} --output-path "$$out/$$page-$$size.trace" --output-path-overwrite \
 			$$url internal/simulator/sitecheck/bombadil/spec.ts > "$$out/$$page-$$size.log" 2>&1 \
 			|| { status=$$?; tail -n 120 "$$out/$$page-$$size.log"; echo "the last steps of $$page at $$size:"; \
-				bombadil trace "$$out/$$page-$$size.trace" | tail -n 60; mkdir -p "$$out/failed"; \
-				ln -f "$$out/$$page-$$size.log" "$$out/$$page-$$size.trace" "$$out/failed/"; exit $$status; }; \
+				[ ! -f "$$out/$$page-$$size.trace" ] || bombadil trace "$$out/$$page-$$size.trace" | tail -n 60; \
+				mkdir -p "$$out/failed"; ln -f "$$out/$$page-$$size".* "$$out/failed/"; exit $$status; }; \
 	done; done
 
 # site-icons draws the favicons of the site and its web app manifest from the logo into SITEDIR, which

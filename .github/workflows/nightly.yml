@@ -24,7 +24,7 @@ on:
         description: The seeds of each planted bug, its control, and its run without the bug.
         default: "1000"
       bombadiltime:
-        description: The time of each run of Bombadil, from each page at each size, such as 5m; the timeout of the job bombadil holds up to about 8m.
+        description: The time of each run of Bombadil, from each page at each size, such as 5m; the timeout of the job bombadil holds up to about 6m.
         default: 5m
 
 concurrency:

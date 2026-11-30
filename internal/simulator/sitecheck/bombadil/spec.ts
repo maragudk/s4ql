@@ -13,7 +13,6 @@ import { always, next, now } from "@antithesishq/bombadil";
 import { actions, extract, registerCustomAction, weighted } from "@antithesishq/bombadil/browser";
 import { back, clicks, reload, scroll } from "@antithesishq/bombadil/browser/defaults/actions";
 import { page, watch } from "./page.ts";
-export { noConsoleErrors, noHttpErrorCodes, noUncaughtExceptions, noUnhandledPromiseRejections } from "@antithesishq/bombadil/browser/defaults/properties";
 
 const lastAction = extract((state) => state.lastAction);
 const custom = (name) => {
@@ -32,9 +31,25 @@ const typed = () => {
 
 // Properties.
 
+// Bombadil's default properties, judged only on the site: a run that follows a link off the site
+// ends on Chrome's page of a failed load (see site-bombadil in the Makefile), which is none of the
+// site's business. Each is as in @antithesishq/bombadil/browser/defaults/properties.
+const responseStatus = extract((state) => {
+  const first = state.window.performance.getEntriesByType("navigation")[0];
+  return first && "responseStatus" in first ? first.responseStatus : null;
+});
+const uncaught = extract((state) => state.errors.uncaughtExceptions.map((e) => e.text + (e.remote_object && e.remote_object.description ? " " + e.remote_object.description.split("\n")[0] : "")));
+const consoleErrors = extract((state) =>
+  state.console.filter((e) => e.level === "error").map((e) => e.args.map((a) => (typeof a === "string" ? a.split("\n")[0] : JSON.stringify(a))).join(" ")),
+);
+export const noHttpErrorCodes = always(() => !page.current.site || (responseStatus.current ?? 0) < 400);
+export const noUncaughtExceptions = always(() => !page.current.site || uncaught.current.every((e) => !e.startsWith("Uncaught") || e.startsWith("Uncaught (in promise)")));
+export const noUnhandledPromiseRejections = always(() => !page.current.site || uncaught.current.every((e) => !e.startsWith("Uncaught (in promise)")));
+export const noConsoleErrors = always(() => !page.current.site || consoleErrors.current.length === 0);
+
 // Nothing is wider than the viewport: a phone's browser would widen the page for good and scroll it
 // sideways.
-export const noHorizontalOverflow = always(() => page.current.view.scrollW <= page.current.view.w);
+export const noHorizontalOverflow = always(() => !page.current.site || page.current.view.scrollW <= page.current.view.w);
 
 // Nothing outside a text field of the simulator's page is selected: the page is an app, and selects
 // nothing else. The front page is a document, whose text selects.
@@ -77,7 +92,10 @@ export const runOnExactlyWhenItSends = always(() => {
 // The properties hold however slow the machine is. None bounds the time until something happens on
 // Bombadil's clock, which a loaded machine stretches: a bound counts the page's own animation frames
 // and ms, past both of which a page that works has done what it promises (see watch in page.ts), and
-// otherwise a property says what holds in each state.
+// otherwise a property says what holds in each state. What the page waits for, a command to the engine
+// or a Reset, has no bound: a slower machine takes longer for it, and its longest, an advance of fake
+// time, took 6 s on an idle desktop, so no bound that a loaded runner cannot break would end inside
+// a run.
 
 // While the page plays, fake time moves: it does not stand still, with no command on its way to the
 // engine, for 600 animation frames and 10 s in a row.
