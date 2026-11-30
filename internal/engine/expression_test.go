@@ -1601,6 +1601,13 @@ func TestEngine_arithmetic(t *testing.T) {
 			// The names, the lengths, and the types come before.
 			{"select k from t where k = 1 + ? and x = 1", []any{maxInt}, "1/1: no such column: x"},
 			{"select k from t where k = 1 + ? and s = 1", []any{maxInt}, "s4ql: not supported: an integer literal compared with the column t.s of type TEXT"},
+			// So does the refusal of a LIMIT without a total order, of the select or of a subquery.
+			{"select k from t where k = 1 + ? limit 1", []any{maxInt}, "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of t, such as its primary key k (at offset 38)"},
+			{"select k from t where k = 1 + ? and k = (select k from t order by a limit 1)", []any{maxInt}, "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of t to the ORDER BY, such as its primary key k (at offset 74)"},
+			{"select k from t where k = (select k from t where k = 1 + ? limit 1)", []any{maxInt}, "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of t, such as its primary key k (at offset 65)"},
+			// The argument of the LIMIT is read and checked before that refusal, as the argument of the
+			// LIMIT of a subquery is.
+			{"select k from t where k = 1 + ? limit ?", []any{maxInt, int64(-1)}, "s4ql: not supported: argument 2, which is a negative integer, for LIMIT, which takes an integer from 0"},
 		} {
 			got := i.queryValues(c.src, values(c.args))
 			text := got.message
@@ -1615,6 +1622,9 @@ func TestEngine_arithmetic(t *testing.T) {
 		is.Equal(t, "s4ql: integer overflow in * (at offset 17)", got.message)
 		got = i.execValues("delete from t where k = 99 and a = ? - 1", values([]any{int64(math.MinInt64)}))
 		is.Equal(t, "s4ql: integer overflow in - (at offset 35)", got.message)
+		// The refusal of a LIMIT of a subquery of the WHERE comes before the SET is computed.
+		got = i.execValues("update t set n = ? + 1 where k = (select k from t order by a limit 1)", values([]any{maxInt}))
+		is.Equal(t, "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of t to the ORDER BY, such as its primary key k (at offset 67)", got.message)
 	})
 
 	t.Run("should give SQLite's errors of the names of arithmetic where SQLite gives them, and the refusals of its types after them", func(t *testing.T) {
