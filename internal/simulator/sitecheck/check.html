@@ -1068,6 +1068,9 @@ async function soundWakes(p) {
 // of the engine, the refusal of a write to barcodes, the limit of its length, and a statement that
 // waits while the connection to S3 hangs. While paused, Run moves fake time only until the answer.
 async function sqlBox(p) {
+  const sel = (el) => { const c = p.win.getComputedStyle(el); return c.userSelect || c.webkitUserSelect; };
+  expect(sel(p.win.document.body) === "none" && sel(p.$("h2")) === "none" && sel(p.$("#dancer")) === "none" && sel(p.$("#sql-text")) === "text",
+    `only the box takes a selection: body, heading, and figure (${sel(p.win.document.body)}, ${sel(p.$("h2"))}, ${sel(p.$("#dancer"))}) and the box (${sel(p.$("#sql-text"))})`);
   expect(p.$('label[for="sql-text"]') && p.$("#sql-run").getAttribute("aria-keyshortcuts"), "the box has a label and keys");
   const example = p.$("#sql-text").value;
   expect(/^select code from barcodes/.test(example), `the box holds a working example at first (${example})`);
