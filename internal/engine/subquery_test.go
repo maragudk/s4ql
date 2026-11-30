@@ -1062,6 +1062,15 @@ func (sc *subqueryCall) check(t testing.TB, who string, computed []*s4qlpb.Value
 	return ""
 }
 
+// updateOf the call: its statement, if it is an update, and whether it is.
+func (sc *subqueryCall) updateOf() (*stmt.Update, bool) {
+	if sc == nil {
+		return nil, false
+	}
+	u, ok := sc.s.(*stmt.Update)
+	return u, ok
+}
+
 // excusedSubqueryRows is the kind of a call whose subquery found a second row, which s4ql fails with
 // [engine.ErrSubqueryRows], where SQLite gives the value of the first, and which is not run in SQLite.
 const excusedSubqueryRows = "subquery that found a second row, which s4ql fails"
@@ -1193,6 +1202,14 @@ func wideRule(t testing.TB, o *oracle, s stmt.Statement, err *sqlite.Error) stri
 // of its subqueries: those that the engine computed, values, if not nil, and otherwise SQLite's.
 func subqueryRule(t testing.TB, o *oracle, src string, s stmt.Statement, args []any, readOnly bool, values []*s4qlpb.Value) string {
 	t.Helper()
+	return subqueryRuleOf(t, o, src, s, args, readOnly, values, true)
+}
+
+// subqueryRuleOf is [subqueryRule], without the rule of the SET of an update unless set. The engine
+// computes the subqueries of a statement after the rules before SET, and checks SET after them, as
+// the NOT NULL of SET needs the rows that the update finds.
+func subqueryRuleOf(t testing.TB, o *oracle, src string, s stmt.Statement, args []any, readOnly bool, values []*s4qlpb.Value, set bool) string {
+	t.Helper()
 	if len(args) != s.Parameters() {
 		return ""
 	}
@@ -1240,7 +1257,7 @@ func subqueryRule(t testing.TB, o *oracle, src string, s stmt.Statement, args []
 	}
 	switch s := s.(type) {
 	case *stmt.Update:
-		if readOnly {
+		if readOnly || !set {
 			return ""
 		}
 		set := &stmt.Update{Table: s.Table, Set: s.Set}

@@ -3625,6 +3625,11 @@ func (p *pair) checkType(c stmttest.Call, args []any, got answer) (excuse, failu
 	if want == "" {
 		return "", ""
 	}
+	if u, ok := p.sub.updateOf(); ok && subqueryRowsOf(got) && !p.readOnly && subqueryRuleOf(t, p.o, c.Src, u, args, false, nil, false) == "" {
+		// The rule of SET, which the engine checks after it computes the subqueries, where a subquery
+		// fails first: [pair.step] judges the error.
+		return "", ""
+	}
 	if got.err != "not supported" || got.message != want {
 		return excusedType, fmt.Sprintf("%q with the arguments %#v: the engine gives %v (%q), and the rule %q", c.Src, args, got, got.message, want)
 	}
@@ -4476,20 +4481,20 @@ func TestDifferential_plantedBugs(t *testing.T) {
 		{"deleteNone", stmttest.Returning, 5, []string{"\nand SQLite\n"}, 0},
 		{"dropLast", stmttest.Returning, 4, []string{"\nand SQLite\n"}, 0},
 		{"starKeyFirst", stmttest.Returning, 5, []string{"\nand SQLite\n"}, 0},
-		// The bugs of slice 15, each found by a value of a subquery that is not among SQLite's
-		// candidates, or, for ownChanges and noRowMatches, by the rows, the count of changes, or the
+		// The bugs of slice 15, each found by a value of a subquery that is not the one that SQLite finds,
+		// as [subqueryCall.check] says, or, for ownChanges and noRowMatches, by the rows, the count of changes, or the
 		// tables that differ from SQLite's: after the aims of the review of their checks on 2026-11-24
 		// 8 of 12, 12 of 30, 7 of 12, 6 of 12, 12 of 12, 4 of 12, 12 of 30, and 8 of 12. All but
 		// firstNotNull and limitZeroRow, the rarest, run 12 sequences, for the time of the package; on
 		// 12 those two were found by fewer than a third, 2 and 3.
-		{"lastRow", stmttest.Subquery, 2, []string{"and SQLite one of"}, 12},
-		{"firstNotNull", stmttest.Subquery, 4, []string{"and SQLite one of"}, 0},
+		{"lastRow", stmttest.Subquery, 2, []string{"gives the subquery"}, 12},
+		{"firstNotNull", stmttest.Subquery, 4, []string{"gives the subquery"}, 0},
 		{"ownChanges", stmttest.Subquery, 2, nil, 12},
-		{"keepValue", stmttest.Subquery, 2, []string{"and SQLite one of"}, 12},
+		{"keepValue", stmttest.Subquery, 2, []string{"gives the subquery"}, 12},
 		{"noRowMatches", stmttest.Subquery, 4, nil, 12},
-		{"swapSubqueries", stmttest.Subquery, 1, []string{"and SQLite one of"}, 12},
-		{"limitZeroRow", stmttest.Subquery, 4, []string{"and SQLite one of"}, 0},
-		{"orderIgnored", stmttest.Subquery, 2, []string{"and SQLite one of"}, 12},
+		{"swapSubqueries", stmttest.Subquery, 1, []string{"gives the subquery"}, 12},
+		{"limitZeroRow", stmttest.Subquery, 4, []string{"gives the subquery"}, 0},
+		{"orderIgnored", stmttest.Subquery, 2, []string{"gives the subquery"}, 12},
 		// The bugs of arithmetic, on the profile of arithmetic, each found by any difference from SQLite
 		// or from s4ql's rules for arithmetic but constantsServeNothing, whose rows and errors are
 		// SQLite's and which [pair.checkAccess] finds: on 2026-11-25 10, 6, 5, 10, 4, 15, and 4 of 30, and
