@@ -743,9 +743,11 @@ async function check() {
 
 // landing checks where the stick figure lands when it is carried and let go, at 1280 and 390 px: let
 // go above the top line of each framed box, it lands on that line; let go in the middle of a box, it
-// falls down, to a line below the point, and up only if no line is below it. Carried to the right
-// edge, it does not make the page wider, nor does the page scroll sideways at the widths of phones
-// and tablets. The press is of Pointer Events made by the check, as a mouse's.
+// falls down, to a line below the point, and up only if no line is below it. Let go below every
+// line, it falls out of the viewport through a portal and comes back out of another onto a line in
+// view, or with none in view onto the nearest line at once, while the page neither scrolls nor grows. Carried to the right edge,
+// it does not make the page wider, nor does the page scroll sideways at the widths of phones and
+// tablets. The press is of Pointer Events made by the check, as a mouse's.
 async function landing(p) {
   const fig = p.$("#figure"), doc = p.win.document.documentElement;
   const frames = () => [...p.win.document.querySelectorAll(".requests, .node, .box, .s3, .logs, .ask-box")];
@@ -775,6 +777,48 @@ async function landing(p) {
     await p.frames(2);
     return el.getBoundingClientRect();
   };
+  // portal drops the figure below every line and watches its trip: each phase that data-away takes,
+  // with the portals there are at it, and at each change the scroll and the size of the page. With
+  // bottom, it drops it at the bottom of the page, and otherwise below the top line of the lowest box,
+  // 300 px down. With a line in view, below the sticky bar and with room for the figure, the figure
+  // comes back out of a portal onto one of them; with none, it is on the nearest line at once. It says
+  // whether all went right, and what it saw.
+  const portal = async (bottom) => {
+    const win = p.win, doc0 = win.document, all = frames().filter((f) => f.getBoundingClientRect().width > 0);
+    const lowest = all.reduce((m, f) => (f.getBoundingClientRect().top > m.getBoundingClientRect().top ? f : m));
+    if (bottom) win.scrollTo({ top: doc.scrollHeight, behavior: "instant" });
+    else await see(lowest, true);
+    await p.frames(2);
+    const view = Math.max(doc.clientHeight, win.innerHeight), bar = doc0.querySelector(".bar").getBoundingClientRect().bottom;
+    const lo = Math.max(0, bar) + 36, far = (f) => Math.max(0, lo - f.getBoundingClientRect().top, f.getBoundingClientRect().top - view);
+    const seen = all.filter((f) => far(f) === 0), nearest = all.reduce((m, f) => (far(f) < far(m) ? f : m));
+    const before = { x: win.scrollX, y: win.scrollY, h: doc.scrollHeight };
+    const phases = [], wrong = [];
+    const look = () => {
+      if (win.scrollX !== before.x || win.scrollY !== before.y) wrong.push(`scrolled to ${win.scrollX}, ${win.scrollY}`);
+      if (doc.scrollHeight !== before.h || doc.scrollWidth > doc.clientWidth) wrong.push(`page ${doc.scrollWidth} by ${doc.scrollHeight}`);
+    };
+    const watch = new win.MutationObserver(() => {
+      const phase = fig.dataset.away;
+      if (phase && (!phases.length || phases.at(-1)[0] !== phase)) phases.push([phase, doc0.querySelectorAll(".portal").length]);
+      look();
+    });
+    watch.observe(fig, { attributes: true, attributeFilter: ["data-away", "style"] });
+    win.addEventListener("scroll", look);
+    const x = doc.clientWidth / 2, y = view - 4;
+    carry(x, y);
+    pointer("pointerup", x, y - 34);
+    await until(() => fig.dataset.aloft === undefined && !doc0.querySelector(".portal"));
+    await p.frames(2);
+    look();
+    watch.disconnect();
+    win.removeEventListener("scroll", look);
+    const feet = fig.getBoundingClientRect().bottom, on = fig.parentElement, line = on.getBoundingClientRect().top;
+    const want = seen.length ? "hang,out,gone,open,in" : "hang,out,gone";
+    const ok = lowest.getBoundingClientRect().top < y - 2 && wrong.length === 0 && Math.abs(feet - line) <= 0.5 &&
+      (seen.length ? seen.includes(on) : on === nearest) && phases.map(([s]) => s).join() === want && phases.every(([s, n]) => n > 0 || s === "gone" || s === "open");
+    return { ok, text: `${phases.map(([s, n]) => s + " with " + n).join(", ")}, onto ${name(on)} at ${Math.round(line)} px of ${view}, with ${seen.length} lines in view below a bar at ${Math.round(bar)}${wrong.length ? ", " + [...new Set(wrong)].join(", ") : ""}` };
+  };
   for (const width of [1280, 390]) {
     p.win.frameElement.style.width = width + "px";
     await p.frames(2);
@@ -789,7 +833,11 @@ async function landing(p) {
       if (Math.abs(into.feet - into.line) > 0.5 || (into.feet < into.held.feet - 2 && below)) rose.push(`${name(el)}: to ${name(into.frame)}`);
     }
     expect(missed.length === 0, `at ${width} px, the stick figure let go above the top line of each framed box lands on that line (${missed.join(" | ") || frames().length + " boxes"})`);
-    expect(rose.length === 0, `at ${width} px, the stick figure let go in the middle of each box falls down to a line, and up only if no line is below (${rose.join(" | ") || frames().length + " boxes"})`);
+    expect(rose.length === 0, `at ${width} px, the stick figure let go in the middle of each box falls down to a line, and up or through the portals only if no line is below (${rose.join(" | ") || frames().length + " boxes"})`);
+    const gone = await portal(false);
+    expect(gone.ok, `at ${width} px, the stick figure let go below every line falls through a portal and comes back out of another onto a line in view, without a scroll or a larger page (${gone.text})`);
+    const end = await portal(true);
+    expect(end.ok, `at ${width} px, the stick figure let go at the bottom of the page falls through a portal and comes back onto a line in view, out of another, or onto the nearest line at once if none is in view, without a scroll or a larger page (${end.text})`);
     const r = await see(p.$(".s3"), true);
     const edge = carry(doc.clientWidth - 1, r.top - 40);
     pointer("pointerup", doc.clientWidth - 1, r.top - 40);
