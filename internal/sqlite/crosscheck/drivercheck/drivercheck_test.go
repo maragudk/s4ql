@@ -1012,7 +1012,7 @@ func (p *pair) reachReturning(s stmt.Statement, runs [][]any, got outcome, o run
 // each subquery of a statement that s4ql's rules take, by its rows on o without its LIMIT: none, LIMIT 0, a first row
 // whose value is NULL or is not, several rows, which fail a subquery without LIMIT 1, and for one of
 // LIMIT 1, several whose first two tie under its ORDER BY but for its last column, the key, which
-// [stmttest.Sequence.Decide] puts there; and goqite's receive, by its call, as [goqiteReceive] says.
+// s4ql's rule for a LIMIT requires there; and goqite's receive, by its call, as [goqiteReceive] says.
 // [pair.checkEvaluation] counts the subqueries that gave [s4ql.ErrSubqueryRows].
 func (p *pair) reachSubquery(src string, s stmt.Statement, runs [][]any, got outcome, o runner, kind func(outcome) string, count func(string)) {
 	tb := p.tb
@@ -1110,8 +1110,8 @@ func (p *pair) reachSubquery(src string, s stmt.Statement, runs [][]any, got out
 			// Without LIMIT 1, a subquery of several rows fails, whatever their order.
 			continue
 		}
-		// The columns of the ORDER BY but the key, which s4ql's rule for a LIMIT requires, and
-		// [stmttest.Sequence.Decide] puts in each, of the first two rows.
+		// The columns of the ORDER BY but the key, which s4ql's rule for a LIMIT requires, of the first
+		// two rows.
 		var leading []stmt.Name
 		for _, c := range sub.OrderBy {
 			if !inner[stmttest.ColumnOf(inner, c.Name)].PrimaryKey {
@@ -5747,11 +5747,6 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	t.Helper()
 	q, err := stmttest.NewSequence(seed)
 	is.NotError(t, err)
-	// A subquery, of slice 15, whose ORDER BY does not decide its first row may give the value of any
-	// row that a legal order puts first, and s4ql draws among them where SQLite takes the first of its
-	// plan, which the test cannot see through database/sql: so every subquery of the sequence ends its
-	// ORDER BY with the key of its table, and the two sides must give the same value.
-	q.Decide()
 	// What the test draws for itself, its calls, the number of runs of a prepared statement, the nils
 	// of the arguments, and the end of a transaction, draws from a stream of its own, so that it moves
 	// no statement. The values of the runs after the first come from [stmttest.Sequence.Like], which

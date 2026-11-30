@@ -21,8 +21,6 @@ The seed names the profile of the sequence. A `Profile` gives a weight to each k
 
 So one number replays a run. The flags `-seed` and `-replay` of the engine's tests need no second flag for the profile.
 
-The one thing that a test sets on a sequence beside its seed is `Sequence.Decide`. The driver check calls it before its first call, because through `database/sql` it cannot see which of several first rows of a subquery s4ql took. From then on, every subquery that the sequence writes has an ORDER BY that ends with the primary key of its table, or that is the key alone, so its first row is decided. The draws that `Decide` adds are from the stream of the area `subquery`, so no draw of another area moves.
-
 ### The sixteen profiles
 
 `mixed` has every area on. Each other profile weighs one area, over the statements that the area needs to do its work.
@@ -245,6 +243,7 @@ Never draw from the stream of another area. Such a draw moves the numbers of tha
 | `selectList`, `where` | `rSelects`, `rOrder` for the draw of `Profile.Aimed`, and `rSubquery` for the draw of `giving` |
 | `order` | `rOrder`, also for the LIMIT of `Profile.SubqueryLimit`, and for the LIMIT of 1 or 2 that a select gets three times in four where `failingRow` is set |
 | `keyed` | `entity(area, "keyed <statement> <slot>")`: a stream of its own for the statement and the select, of the area `order` for the select of the statement and of `subquery` for a subquery, so that the key that it adds to an ORDER BY moves no draw of either area |
+| `rows` | `entity(areaSubquery, "rows <statement> <slot>")`: a stream of its own for the statement and the subquery, so that the WHERE that it gives a subquery that finds one row or every row moves no draw of the area |
 | `orderColumns`, `aimedWhere` | The stream that the caller gives: `rOrder`, and `rSubquery` for a subquery |
 | `returning` | `rReturning` |
 | `update`, `delete`, `changeConditions` | `rChanges`, also for the draws of `Profile.ByKey`, `Profile.NewKey`, and `Profile.EveryRow` in `update` |

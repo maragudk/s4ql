@@ -80,8 +80,6 @@ type Sequence struct {
 	// inner are the selects of the subqueries that the hooks of the statement that the sequence writes
 	// gave, for [Generator.Inner], by their numbers from 1.
 	inner []stmt.Select
-	// decided is set by [Sequence.Decide].
-	decided bool
 	// keyTurned says in which direction the primary key, at the end of the key of an index, comes in
 	// the ORDER BY that [Sequence.aimedWhere] or [Sequence.orderColumns] last drew from the key of an
 	// index: ascending with 1, descending with 2, and 0 for an ORDER BY of another form. A scan of the
@@ -984,15 +982,6 @@ func (q *Sequence) returning(table stmt.Name) (bool, []string) {
 	return true, names
 }
 
-// Decide makes every subquery that the sequence writes from now on one whose ORDER BY decides its
-// first row: one with an ORDER BY ends it with the primary key of its table, and one without has an
-// ORDER BY of that key alone, so that rows that tie under the rest come in the order of the key. A
-// test that cannot see which of several first rows the engine took, as a test through database/sql
-// cannot, calls it before the first call; every other draw of the sequence stays as it is.
-func (q *Sequence) Decide() {
-	q.decided = true
-}
-
 // subqueriesOf the select, the update, or the delete s, in the order of the text, or nil.
 func subqueriesOf(s stmt.Statement) []stmt.Select {
 	switch s := s.(type) {
@@ -1104,9 +1093,11 @@ func (q *Sequence) subqueries(table stmt.Name, cs []stmt.Condition, update bool)
 //     descending, which decides the first row, one time in eight; its own column two times in eight,
 //     ascending two times in three, where NULL comes first; the columns that [Sequence.orderColumns]
 //     draws for its WHERE, as for a select, one time in eight; or a column of the table, alone, where
-//     rows tie, or with the key after it, which decides. With [Sequence.Decide], it ends with the key.
+//     rows tie, or with the key after it, which decides.
 //   - Its LIMIT is 0 one time in eight, from 2 to 4 one time in sixteen, none three times in sixteen
 //     but for an aimed one, and else 1.
+//   - Then [Sequence.rows] may give a WHERE that is neither aimed nor empty, nor that of a column that
+//     takes NULL first, another one, which finds one row, or none.
 func (q *Sequence) innerSelect(r Rand, table stmt.Name, column *stmt.Column) stmt.Select {
 	var same, live, dead []string
 	for _, raw := range q.tables {
@@ -1237,9 +1228,6 @@ func (q *Sequence) innerSelect(r Rand, table stmt.Name, column *stmt.Column) stm
 	for _, c := range by {
 		named = append(named, stmt.OrderColumn{Name: stmt.Name{Raw: q.spell(r, c.fold)}, Descending: c.descending})
 	}
-	if q.decided && !slices.ContainsFunc(named, func(c stmt.OrderColumn) bool { return nameOf(c.Name.Raw, 0).Fold() == key.Name.Value }) {
-		named = append(named, stmt.OrderColumn{Name: stmt.Name{Raw: q.spell(r, key.Name.Value)}, Descending: r.IntN(2) == 0})
-	}
 	// A column of ORDER BY once: SQLite takes a later one, and the generator writes no name twice.
 	seen := map[string]bool{}
 	for _, c := range named {
@@ -1257,10 +1245,36 @@ func (q *Sequence) innerSelect(r Rand, table stmt.Name, column *stmt.Column) stm
 	default:
 		sub.Limit.Value = stmt.Integer(1)
 	}
+	if q.aimed == nil && !nullFirst {
+		q.rows(&sub, key, stored)
+	}
 	if sub.Limited() {
 		sub.OrderBy = q.keyed(areaSubquery, len(q.inner)+1, inner, sub.OrderBy, unkeyedInner)
 	}
 	return sub
+}
+
+// rows gives the subquery sub, of the next slot, whose table has the primary key column key and the
+// values stored of it that inserts gave, another WHERE, so that it finds one row or several more
+// often than the one that [Sequence.innerSelect] drew, where that has conditions: three times in
+// eight the key equal to one of stored, if there is one, which finds one row unless a write removed
+// it, and of which a profile with arithmetic or text functions can still make an expression; and,
+// of a subquery without LIMIT or with one above 1 in a profile that weighs another area, where
+// subqueries are few, one time in eight none, so that it finds every row of its table and fails
+// where there are two. It draws from a stream of the area of its own for the statement and the
+// slot, as [Sequence.keyed] does, so that it moves no draw of the area.
+func (q *Sequence) rows(sub *stmt.Select, key stmt.Column, stored []stmt.Value) {
+	if sub.Where == nil {
+		return
+	}
+	r := q.entity(areaSubquery, fmt.Sprint("rows ", q.step, " ", len(q.inner)+1))
+	several := !sub.Limited() || sub.Limit.Value != stmt.Value(stmt.Integer(0)) && sub.Limit.Value != stmt.Value(stmt.Integer(1))
+	switch n := r.IntN(8); {
+	case n < 3 && len(stored) > 0:
+		sub.Where = []stmt.Condition{{Column: stmt.Name{Raw: q.spell(r, key.Name.Value)}, Operator: stmt.OpEqual, Value: stmt.Term{Value: stored[r.IntN(len(stored))]}}}
+	case n == 3 && several && q.profile.Subquery > 1:
+		sub.Where = nil
+	}
 }
 
 // receive gives the WHERE of goqite's receive of a message on table, with the random numbers of r: one
@@ -1272,7 +1286,7 @@ func (q *Sequence) innerSelect(r Rand, table stmt.Name, column *stmt.Column) stm
 // first pin, and otherwise the same pin and a bound or two of another column, each open or closed, of
 // a value drawn as for the pin, as goqite's ? >= timeout and received < ?, with an ORDER BY
 // of two columns outside the key, or of one and the key, each ascending or descending, as goqite's
-// priority desc, created; and LIMIT 1. With [Sequence.Decide], the ORDER BY ends with the key.
+// priority desc, created; and LIMIT 1.
 func (q *Sequence) receive(r Rand, table stmt.Name) []stmt.Condition {
 	shape := q.shapeOf(table)
 	key := shape[slices.IndexFunc(shape, func(c stmt.Column) bool { return c.PrimaryKey })]
@@ -1374,9 +1388,6 @@ func (q *Sequence) receive(r Rand, table stmt.Name) []stmt.Condition {
 		if by = append(first, rest...); len(by) > 2 {
 			by = by[:2]
 		}
-	}
-	if q.decided && !slices.ContainsFunc(by, func(c orderColumn) bool { return c.fold == key.Name.Value }) {
-		by = append(by, orderColumn{key.Name.Value, r.IntN(2) == 0})
 	}
 	for _, c := range by {
 		sub.OrderBy = append(sub.OrderBy, stmt.OrderColumn{Name: stmt.Name{Raw: q.spell(r, c.fold)}, Descending: c.descending})
