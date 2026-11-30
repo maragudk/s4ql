@@ -4,7 +4,8 @@ name: Nightly
 # seconds of CI's jobs asan-fuzz and fuzz, those that link C under the address sanitizer, and the
 # planted bugs of the simulations of the core and of the engine on many more seeds than CI's jobs
 # run, without a stop at the first seeds that find a bug, and the generated checks of the engine on
-# more sequences and seeds of each profile. Under the sanitizer, a heavy fuzz test such
+# more sequences and seeds of each profile, and the site's Bombadil specification for BOMBADILTIME a
+# run, ten times the 30 seconds of CI's job bombadil. Under the sanitizer, a heavy fuzz test such
 # as FuzzDifferential_core of the engine makes about 70 executions in 30 seconds, so it needs
 # minutes to do real work. A failure opens an issue with the label nightly, or comments on the one
 # that is open; it is never closed by a later run that passes, since a fuzz test may not find the
@@ -22,6 +23,9 @@ on:
       seeds:
         description: The seeds of each planted bug, its control, and its run without the bug.
         default: "1000"
+      bombadiltime:
+        description: The time of each run of Bombadil, from each page at each size, such as 5m; the timeout of the job bombadil holds up to about 6m.
+        default: 5m
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref_name }}
@@ -33,6 +37,7 @@ permissions:
 env:
   FUZZTIME: ${{ inputs.fuzztime || '5m' }}
   SEEDS: ${{ inputs.seeds || '1000' }}
+  BOMBADILTIME: ${{ inputs.bombadiltime || '5m' }}
 
 jobs:
   # The fuzz tests that link C, under the address sanitizer, in shards, as CI's job asan-fuzz runs
@@ -169,10 +174,43 @@ jobs:
           S4QL_ENGINE_SIM_SEEDS: "100"
         run: go test -count=1 -run '^TestSimulation$' -timeout 40m ./internal/engine/
 
+  # The site's Bombadil specification, as CI's job bombadil runs it for 30 seconds a run: eight runs,
+  # from each of the site's two pages at each of four sizes, of BOMBADILTIME each. A run that fails
+  # prints its violation and its last steps, and its trace is an artifact of the run.
+  bombadil:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/go
+        with:
+          cache: site-wasm
+
+      - name: Install Bombadil
+        run: sh .github/scripts/install-bombadil.sh "$RUNNER_TEMP/bin"
+
+      # Chrome's sandbox needs user namespaces, which the runner may not allow, and the pages run only
+      # the project's own code from 127.0.0.1.
+      - name: Test the site with Bombadil
+        run: make site-bombadil BOMBADILTIME="$BOMBADILTIME" BOMBADILOUT="$RUNNER_TEMP/bombadil" BOMBADILFLAGS=--no-sandbox
+
+      - name: Keep the trace of the run that failed
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bombadil
+          path: ${{ runner.temp }}/bombadil/failed/
+          if-no-files-found: ignore
+          retention-days: 14
+
   # Opens an issue when a job above failed, or comments on the open one, so that a failure at night
   # is seen in the morning.
   report:
-    needs: [asan-fuzz, fuzz, simulation-core, simulation-engine, generated-engine]
+    needs: [asan-fuzz, fuzz, simulation-core, simulation-engine, generated-engine, bombadil]
     # A job that runs past its timeout-minutes can end as cancelled rather than failed, so both count.
     if: ${{ always() && github.ref == 'refs/heads/main' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-latest
@@ -188,7 +226,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           gh label create nightly --color B60205 --description "The nightly workflow failed" || true
-          body="The nightly run failed: $RUN_URL. The log of a failed fuzz test holds the input under testdata/fuzz that reproduces it, and that of a failed seed the command that replays it."
+          body="The nightly run failed: $RUN_URL. The log of a failed fuzz test holds the input under testdata/fuzz that reproduces it, that of a failed seed the command that replays it, and that of a failed run of Bombadil its violation and last steps, with its trace as an artifact."
           existing="$(gh issue list --label nightly --state open --limit 1 --json number --jq '.[].number')"
           if [ -n "$existing" ]; then
             gh issue comment "$existing" --body "$body"
