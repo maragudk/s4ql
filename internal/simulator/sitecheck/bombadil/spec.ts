@@ -41,8 +41,19 @@ const typed = () => {
 // sideways.
 export const noHorizontalOverflow = always(() => page.current.view.scrollW <= page.current.view.w);
 
-// Nothing outside a text field is selected: the page is an app, and selects nothing else.
-export const noSelectionOutsideFields = always(() => page.current.selection === "");
+// Nothing outside a text field of the simulator's page is selected: the page is an app, and selects
+// nothing else. The front page is a document, whose text selects.
+export const noSelectionOutsideFields = always(() => !page.current.sim || page.current.selection === "");
+
+// Space plays and pauses wherever the visitor is not typing, on a focused button too.
+export const spacePlaysAndPauses = always(
+  now(() => {
+    const p = page.current;
+    if (!p.sim || p.typing || !p.play) return true;
+    const playing = p.playing;
+    return next(() => !pressed([32]) || !page.current.sim || page.current.halted || page.current.playing !== playing);
+  }),
+);
 
 // The page halts only where page.js says it does: at the cap of commit objects, and at the stand-in
 // for the memory of the engine.
@@ -237,5 +248,10 @@ export const exploring = weighted([
   [3, actions(() => (onSim() ? KEYS.map((code) => ({ PressKey: { code } })) : []))],
   [3, actions(() => (onSim() && page.current.typing ? [{ TypeText: { text: { Regexp: "[ab ]{1,4}" } } }] : []))],
   [4, actions(figureMoves)],
+  // Drags of the mouse across the page, which would select its text if anything could.
+  [1, actions(() => {
+    const v = page.current.view;
+    return [[0.05, 0.2, 0.95, 0.8], [0.5, 0.1, 0.1, 0.9], [0.2, 0.5, 0.8, 0.5]].map(([a, b, c, d]) => ({ MouseDrag: { from: { x: v.w * a, y: v.h * b }, to: { x: v.w * c, y: v.h * d }, steps: [2, 10], delayMillis: [0, 10] } }));
+  })],
   [1, actions(() => VIEWPORTS.map(([width, height]) => ({ SetViewport: { width, height } })))],
 ]);
