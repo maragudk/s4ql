@@ -1,5 +1,5 @@
-// The state of the page that the properties of spec.ts read, apart from it, as a module may export
-// only properties and actions.
+// The state of the pages of the site that the properties read. It is a module of its own, as a
+// specification may export only properties and actions.
 import { extract } from "@antithesishq/bombadil/browser";
 
 // page is what a property needs of the page in a state. sim is false on the front page.
@@ -11,32 +11,28 @@ export const page = extract((state) => {
   const field = !!(active && active.closest && active.closest("textarea, input, select"));
   const selection = sel && sel.rangeCount && !sel.isCollapsed && !field ? sel.toString().trim() : "";
   const fig = d.getElementById("figure");
-  if (!fig || !d.getElementById("play")) return { sim: false, view, selection, field };
+  if (!fig || !d.getElementById("play")) return { sim: false, view, selection };
   const $ = (id) => d.getElementById(id);
   const failure = $("failure");
   const buttons = [...d.querySelectorAll("[data-instance] [data-a], #requests [data-target]")];
   const r = fig.getBoundingClientRect(), frame = fig.parentElement, fr = frame.getBoundingClientRect();
   const m = new w.DOMMatrix(w.getComputedStyle(fig).transform);
   const svg = $("dancer");
-  // The columns of the grid with a pixel of its pose, as px in the viewport: page.js keeps them on the
-  // line, and not the empty margin of its box.
+  // The columns of the grid with a pixel of its pose, as px in the viewport: they stand on the line,
+  // and not the empty margin of its box.
   const path = svg && svg.firstElementChild, bbox = path && path.getAttribute("d") ? path.getBBox() : { x: 0, width: 15 };
   const px = r.width / 15;
   return {
     sim: true,
     view,
     selection,
-    field,
     typing: active === $("sql-text"),
     engine: html.dataset.engine || "",
-    busy: html.dataset.busy === "true",
     t: Number(html.dataset.t || 0),
     playing: html.dataset.playing === "true",
-    lines: Number(html.dataset.lines || 0),
     commits: Number(html.dataset.commits || 0),
     halted: !failure.hidden,
     halt: failure.hidden ? "" : (failure.querySelector("strong") || failure).textContent,
-    failure: failure.hidden ? "" : failure.textContent,
     play: !$("play").disabled,
     turbo: !$("turbo").disabled,
     reset: !$("reset").disabled,
@@ -48,11 +44,12 @@ export const page = extract((state) => {
     target: $("requests").dataset.target || "",
     requests: ["writes", "deletes", "reads", "failed"].map((k) => Number($("requests").dataset[k] || 0)),
     enabled: buttons.filter((b) => !b.disabled).length,
+    // Whether the switch of the requests is on: off while an action waits or is on its way.
+    switchOn: [...d.querySelectorAll("#requests [data-target]")].some((b) => !b.disabled),
     pressed: buttons.filter((b) => b.dataset.a && b.getAttribute("aria-pressed") === "true").length,
-    clock: $("clock").textContent,
-    log: $("log").textContent,
     figure: {
-      // STAGES of page.js: an extractor runs in the page, and sees nothing of this module.
+      // Whether a framed box of the page holds it. An extractor runs in the page, and sees nothing of
+      // this module, so the selector is here.
       frame: frame.matches(".requests, .node, .box, .s3, .logs, .ask-box"),
       aloft: fig.hasAttribute("data-aloft"),
       away: fig.dataset.away || "",

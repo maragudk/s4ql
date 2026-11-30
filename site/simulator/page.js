@@ -1460,12 +1460,14 @@ function dancerStage(frame, s, move = true) {
 }
 
 // dancerRestage measures the frame that holds the figure again, after a change of layout, and lands
-// it on another frame if this one is not shown any more. A fall that the change comes in, as at a
-// turn of a phone, ends on its line at once: the place it fell to was measured on the layout before,
-// and could be past the edge of the page now.
+// it on another frame if this one is not shown any more. A fall goes on unless the width of its frame
+// has changed, as at a turn of a phone: then it ends on its line at once, standing, as the place it
+// fell to was measured at the width before, and could be past the edge of the page now. The first
+// notice of the ResizeObserver of a frame that a drop lands on comes at the width that it measured.
 function dancerRestage() {
   if (!dancer.box || dancer.hold || dancer.away) return;
   if (dancer.fall) {
+    if (dancer.box.parentElement.clientWidth === walker.width) return;
     walker.x = dancer.fall.to;
     walker.shown = null;
     dancer.fall = null;

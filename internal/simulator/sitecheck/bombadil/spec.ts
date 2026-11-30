@@ -1,8 +1,7 @@
 // The Bombadil specification of the public site in site/: the simulator page, site/simulator/, and
 // the front page, site/index.html. Bombadil drives a real Chromium at random through the page, with
 // the actions below, and checks every property in every state that it reaches: see
-// https://antithesishq.github.io/bombadil/. make site-bombadil serves the site and runs it at the
-// sizes of a desktop, a tablet, and a phone; it is not part of CI.
+// https://antithesishq.github.io/bombadil/.
 //
 // The properties come from what the pages promise, in the comments of site/simulator/page.js and in
 // its CSS, not from their markup: no errors, no page wider than the viewport, no halt but the
@@ -15,10 +14,6 @@ import { actions, extract, registerCustomAction, weighted } from "@antithesishq/
 import { back, clicks, reload, scroll } from "@antithesishq/bombadil/browser/defaults/actions";
 import { page } from "./page.ts";
 export { noConsoleErrors, noHttpErrorCodes, noUncaughtExceptions, noUnhandledPromiseRejections } from "@antithesishq/bombadil/browser/defaults/properties";
-
-// The titles of the halts that page.js documents: the cap of commit objects and the stand-in for
-// the engine's memory. Every other halt is a failure of the page or of the engine.
-const HALTS = ["S3 is full.", "The engine has used up its memory."];
 
 const lastAction = extract((state) => state.lastAction);
 const custom = (name) => {
@@ -56,8 +51,8 @@ export const spacePlaysAndPauses = always(
 );
 
 // The page halts only where page.js says it does: at the cap of commit objects, and at the stand-in
-// for the memory of the engine.
-export const onlyDocumentedHalts = always(() => !page.current.sim || !page.current.halted || HALTS.includes(page.current.halt));
+// for the memory of the engine. Every other halt is a failure of the page or of the engine.
+export const onlyDocumentedHalts = always(() => !page.current.sim || !page.current.halted || ["S3 is full.", "The engine has used up its memory."].includes(page.current.halt));
 
 // A page that has halted takes nothing but Reset: every other control of the session is off.
 export const haltedTakesOnlyReset = always(() => {
@@ -89,14 +84,15 @@ export const playingMovesTime = always(
   }),
 );
 
-// On a paused page a statement of the box gets its answer, or says why it waits for Play.
+// On a paused page a statement of the box gets its answer, or says why it waits for Play, unless the
+// page halts, which ends the session.
 export const pausedStatementAnswers = always(
   now(() => page.current.sim && page.current.pending && !page.current.playing && !page.current.waiting).implies(
-    eventually(() => !page.current.sim || !page.current.pending || page.current.playing || page.current.waiting).within(15, "seconds"),
+    eventually(() => !page.current.sim || !page.current.pending || page.current.playing || page.current.waiting || page.current.halted).within(15, "seconds"),
   ),
 );
 
-// Reset gives the page of a fresh start: fake time near zero, as the site check has it, paused, an empty log, no commit objects,
+// Reset gives the page of a fresh start: fake time under a second, paused, no commit objects,
 // no requests, the requests to a, no fault, and nothing run in the box. The box keeps its text, and
 // says if it is too long.
 export const resetStartsOver = always(() => {
@@ -111,8 +107,9 @@ export const resetStartsOver = always(() => {
 export const keysAreTheBoxsWhileTyping = always(
   now(() => {
     const p = page.current;
-    // Until the engine is ready, the requests have no target, and they get one without a key.
-    if (!p.sim || !p.typing || p.halted || p.engine !== "ready" || !p.reset) return true;
+    // Until the engine is ready, the requests have no target, and they get one without a key; while
+    // an action waits or is on its way, as a click on the switch, they get another without a key.
+    if (!p.sim || !p.typing || p.halted || p.engine !== "ready" || !p.reset || !p.switchOn) return true;
     const { playing, target } = p;
     return next(() => !(pressed([32, 65, 66]) || typed()) || !page.current.sim || page.current.halted || (page.current.playing === playing && page.current.target === target));
   }),
@@ -152,8 +149,8 @@ const press = registerCustomAction("press", async (document, _window, selector) 
 
 // resetAndWait presses Reset once it is on, as while the engine loads it is not, and waits until the
 // page says that its new session is ready, so that the state after it is the page of a fresh start.
-// Reset switches Play off at once, until the new session is there. It gives up after 10 s, and then
-// resetStartsOver fails.
+// Reset switches Play off at once, until the new session is there. Each of its two waits gives up
+// after 10 s, and then resetStartsOver fails.
 const resetAndWait = registerCustomAction("resetAndWait", async (document, window) => {
   const b = document.getElementById("reset"), play = document.getElementById("play");
   const until = async (f) => {
@@ -211,9 +208,6 @@ const CONTROLS = ["#play", "#turbo", "#sound", "#sql-run", "#requests [data-targ
 for (const i of ["a", "b"]) for (const a of ["crash", "stop", "hang", "disconnect", "disk", "forward", "back", "pause", "reset"]) CONTROLS.push("[data-instance=" + i + "] [data-a=" + a + "]");
 
 
-// The keys of the page, Enter, and Tab: Space 32, a 65, b 66, Enter 13, Tab 9.
-const KEYS = [32, 65, 66, 13, 9];
-
 // figureMoves are a poke, a press that does not move, and drags of the figure to points all over the
 // viewport, and to its bottom edge, below every line once the page is scrolled to its end.
 const figureMoves = () => {
@@ -232,9 +226,6 @@ const figureMoves = () => {
 
 const onSim = () => page.current.sim;
 
-// Sizes of a phone, a phone on its side, a tablet, and a desktop, to change to in the middle of a run.
-const VIEWPORTS = [[390, 844], [844, 390], [768, 1024], [1280, 900]];
-
 export const exploring = weighted([
   [6, clicks],
   [4, scroll],
@@ -245,7 +236,8 @@ export const exploring = weighted([
   [1, actions(() => (onSim() && page.current.engine === "ready" ? [skip(60000), skip(600000), skip(1800000), skipLong(6 * 3600000)] : []))],
   [2, actions(() => (onSim() ? STATEMENTS.map((s) => setSQL(s)) : []))],
   [2, actions(() => (onSim() ? ["#sql-text", "#figure", "#play", "#reset"].map((s) => focus(s)) : []))],
-  [3, actions(() => (onSim() ? KEYS.map((code) => ({ PressKey: { code } })) : []))],
+  // The keys of the page, Enter, and Tab: Space 32, a 65, b 66, Enter 13, Tab 9.
+  [3, actions(() => (onSim() ? [32, 65, 66, 13, 9].map((code) => ({ PressKey: { code } })) : []))],
   [3, actions(() => (onSim() && page.current.typing ? [{ TypeText: { text: { Regexp: "[ab ]{1,4}" } } }] : []))],
   [4, actions(figureMoves)],
   // Drags of the mouse across the page, which would select its text if anything could.
@@ -253,5 +245,6 @@ export const exploring = weighted([
     const v = page.current.view;
     return [[0.05, 0.2, 0.95, 0.8], [0.5, 0.1, 0.1, 0.9], [0.2, 0.5, 0.8, 0.5]].map(([a, b, c, d]) => ({ MouseDrag: { from: { x: v.w * a, y: v.h * b }, to: { x: v.w * c, y: v.h * d }, steps: [2, 10], delayMillis: [0, 10] } }));
   })],
-  [1, actions(() => VIEWPORTS.map(([width, height]) => ({ SetViewport: { width, height } })))],
+  // Sizes of a phone, a phone on its side, a tablet, and a desktop, to change to in the middle of a run.
+  [1, actions(() => [[390, 844], [844, 390], [768, 1024], [1280, 900]].map(([width, height]) => ({ SetViewport: { width, height } })))],
 ]);
