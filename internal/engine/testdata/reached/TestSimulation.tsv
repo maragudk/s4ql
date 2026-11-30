@@ -26,6 +26,7 @@ default	3	1	deletes with arithmetic that changed rows of their own
 default	27	9	deletes with arithmetic that succeeded in a transaction
 default	18	6	deletes with arithmetic that succeeded of their own
 default	5	1	deletes with subqueries that changed rows in a transaction
+default	5	1	deletes with subqueries that failed with ErrSubqueryRows
 default	76	25	deletes with subqueries that succeeded
 default	40	13	deletes with subqueries that succeeded in a transaction
 default	36	12	deletes with subqueries that succeeded of their own
@@ -79,6 +80,7 @@ default	13	4	selects with WHERE of their own compared with SQLite, read by an in
 default	56	18	selects with WHERE of their own that give rows, compared with SQLite
 default	180	60	selects with arithmetic that succeeded in a transaction
 default	77	25	selects with arithmetic that succeeded of their own
+default	7	2	selects with subqueries that failed with ErrSubqueryRows
 default	9	3	selects with subqueries that gave rows
 default	85	28	selects with subqueries that succeeded
 default	54	18	selects with subqueries that succeeded in a transaction
@@ -174,6 +176,7 @@ default	54	18	updates with arithmetic that succeeded of their own
 default	7	2	updates with subqueries and RETURNING that gave rows
 default	5	1	updates with subqueries that changed rows in a transaction
 default	9	3	updates with subqueries that changed rows of their own
+default	5	1	updates with subqueries that failed with ErrSubqueryRows
 default	112	37	updates with subqueries that succeeded
 default	62	20	updates with subqueries that succeeded in a transaction
 default	50	16	updates with subqueries that succeeded of their own
@@ -891,6 +894,7 @@ default/subquery	6	2	create index: 1/1: there is already a table named …
 default/subquery	6	2	create index: 8/8: attempt to write a readonly database
 default/subquery	16	5	create index: ok
 default/subquery	5	1	deletes with subqueries that changed rows in a transaction
+default/subquery	5	1	deletes with subqueries that failed with ErrSubqueryRows
 default/subquery	62	20	deletes with subqueries that succeeded
 default/subquery	31	10	deletes with subqueries that succeeded in a transaction
 default/subquery	31	10	deletes with subqueries that succeeded of their own
@@ -929,6 +933,7 @@ default/subquery	7	2	selects with WHERE in a transaction that give rows, compare
 default/subquery	20	6	selects with WHERE of their own compared with SQLite
 default/subquery	4	1	selects with WHERE of their own compared with SQLite, on an engine that forces an index path
 default/subquery	3	1	selects with WHERE of their own compared with SQLite, on an engine that reads every row
+default/subquery	6	2	selects with subqueries that failed with ErrSubqueryRows
 default/subquery	8	2	selects with subqueries that gave rows
 default/subquery	62	20	selects with subqueries that succeeded
 default/subquery	40	13	selects with subqueries that succeeded in a transaction
@@ -985,6 +990,7 @@ default/subquery	4	1	updates read by an index
 default/subquery	7	2	updates with subqueries and RETURNING that gave rows
 default/subquery	5	1	updates with subqueries that changed rows in a transaction
 default/subquery	7	2	updates with subqueries that changed rows of their own
+default/subquery	4	1	updates with subqueries that failed with ErrSubqueryRows
 default/subquery	92	30	updates with subqueries that succeeded
 default/subquery	47	15	updates with subqueries that succeeded in a transaction
 default/subquery	45	15	updates with subqueries that succeeded of their own
@@ -1738,6 +1744,7 @@ hammer	53	17	deletes with arithmetic that succeeded in a transaction
 hammer	39	13	deletes with arithmetic that succeeded of their own
 hammer	7	2	deletes with subqueries and RETURNING that gave rows
 hammer	14	4	deletes with subqueries that changed rows in a transaction
+hammer	11	3	deletes with subqueries that failed with ErrSubqueryRows
 hammer	229	76	deletes with subqueries that succeeded
 hammer	142	47	deletes with subqueries that succeeded in a transaction
 hammer	87	29	deletes with subqueries that succeeded of their own
@@ -1783,6 +1790,7 @@ hammer	40	13	selects with WHERE of their own compared with SQLite, read by an in
 hammer	163	54	selects with WHERE of their own that give rows, compared with SQLite
 hammer	245	81	selects with arithmetic that succeeded in a transaction
 hammer	155	51	selects with arithmetic that succeeded of their own
+hammer	18	6	selects with subqueries that failed with ErrSubqueryRows
 hammer	33	11	selects with subqueries that gave rows
 hammer	329	109	selects with subqueries that succeeded
 hammer	195	65	selects with subqueries that succeeded in a transaction
@@ -1878,6 +1886,7 @@ hammer	109	36	updates with arithmetic that succeeded of their own
 hammer	35	11	updates with subqueries and RETURNING that gave rows
 hammer	40	13	updates with subqueries that changed rows in a transaction
 hammer	13	4	updates with subqueries that changed rows of their own
+hammer	13	4	updates with subqueries that failed with ErrSubqueryRows
 hammer	386	128	updates with subqueries that succeeded
 hammer	240	80	updates with subqueries that succeeded in a transaction
 hammer	146	48	updates with subqueries that succeeded of their own
@@ -2536,6 +2545,7 @@ hammer/subquery	14	4	create index: 8/8: attempt to write a readonly database
 hammer/subquery	52	17	create index: ok
 hammer/subquery	7	2	deletes with subqueries and RETURNING that gave rows
 hammer/subquery	13	4	deletes with subqueries that changed rows in a transaction
+hammer/subquery	10	3	deletes with subqueries that failed with ErrSubqueryRows
 hammer/subquery	202	67	deletes with subqueries that succeeded
 hammer/subquery	125	41	deletes with subqueries that succeeded in a transaction
 hammer/subquery	77	25	deletes with subqueries that succeeded of their own
@@ -2572,6 +2582,7 @@ hammer/subquery	297	99	selects with WHERE in a transaction compared with SQLite
 hammer/subquery	14	4	selects with WHERE in a transaction that give rows, compared with SQLite
 hammer/subquery	218	72	selects with WHERE of their own compared with SQLite
 hammer/subquery	12	4	selects with WHERE of their own that give rows, compared with SQLite
+hammer/subquery	15	5	selects with subqueries that failed with ErrSubqueryRows
 hammer/subquery	26	8	selects with subqueries that gave rows
 hammer/subquery	255	85	selects with subqueries that succeeded
 hammer/subquery	151	50	selects with subqueries that succeeded in a transaction
@@ -2630,6 +2641,7 @@ hammer/subquery	836	278	updates and deletes with SQLite's error
 hammer/subquery	35	11	updates with subqueries and RETURNING that gave rows
 hammer/subquery	40	13	updates with subqueries that changed rows in a transaction
 hammer/subquery	12	4	updates with subqueries that changed rows of their own
+hammer/subquery	12	4	updates with subqueries that failed with ErrSubqueryRows
 hammer/subquery	336	112	updates with subqueries that succeeded
 hammer/subquery	215	71	updates with subqueries that succeeded in a transaction
 hammer/subquery	121	40	updates with subqueries that succeeded of their own

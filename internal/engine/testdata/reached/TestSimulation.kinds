@@ -159,9 +159,12 @@
 58	subqueries in a transaction: subquery whose value was that of its one row
 # A subquery that finds a second row fails with ErrSubqueryRows since 2026-11-30, which
 # run.subqueryRows checks against SQLite's rows of its subqueries: a third of the totals that day,
-# 20 of their own and 39 in a transaction.
+# 20 of their own and 39 in a transaction, and by statement 25 selects, 18 updates, and 16 deletes.
 6	subqueries of their own: subquery that gave ErrSubqueryRows
 13	subqueries in a transaction: subquery that gave ErrSubqueryRows
+8	selects with subqueries that failed with ErrSubqueryRows
+6	updates with subqueries that failed with ErrSubqueryRows
+5	deletes with subqueries that failed with ErrSubqueryRows
 # The aims of the review of the generated checks of slice 15, of 2026-11-24: a third of the total.
 7	selects with subqueries that the engine computed in a read-only transaction after a write was committed
 2	statements with subqueries refused of their own whose values are checked against SQLite's

@@ -1103,8 +1103,8 @@ func unshifted(a answer, base int) answer {
 // subqueryKinds of the attempt a of the statement s with scalar subqueries, of slice 15, a select,
 // an update, or a delete, which kind names in the plural, for [tallyOf]: the statement, by its kind
 // and how it ended, of its own or in a transaction, whether the engine computed its subqueries, with
-// two of them, with RETURNING that gave rows, by the rows that it changed, and by the refusal of
-// s4ql.
+// two of them, with RETURNING that gave rows, by the rows that it changed, by the refusal of s4ql,
+// and by its error of a subquery that found a second row.
 func subqueryKinds(a *attempt, s stmt.Statement, kind string) []string {
 	kinds := []string{"statements with subqueries"}
 	in := map[bool]string{true: " of their own", false: " in a transaction"}[a.tx == nil]
@@ -1140,6 +1140,8 @@ func subqueryKinds(a *attempt, s stmt.Statement, kind string) []string {
 		kinds = append(kinds, kind+" with subqueries with SQLite's error")
 	case skipped:
 		switch m := a.answer.message; {
+		case subqueryRowsOf(a.answer):
+			kinds = append(kinds, kind+" with subqueries that failed with ErrSubqueryRows")
 		case strings.Contains(m, ": correlated subquery "):
 			kinds = append(kinds, "statements with a correlated subquery, refused")
 		case strings.Contains(m, ": subquery ") && strings.Contains(m, " compared with the column "):
