@@ -380,13 +380,13 @@ site-check:
 # to a disk with room. A run that fails prints the end of its log, with the violation, and its last
 # steps, and links its log and trace into the directory failed of BOMBADILOUT. A run that ends because
 # Chrome did not answer one of Bombadil's commands within Bombadil's 5 seconds, as on a starved
-# machine, runs once more, as that says nothing of the site. BOMBADILFLAGS goes to Bombadil, such as
-# --no-sandbox where Chrome's sandbox cannot start. Bombadil instruments only inline scripts for its
-# coverage, as its instrumentation of files breaks the engine's Worker, which has no window. Chrome,
-# CHROME or the first that Bombadil would find, runs through a script that resolves every name of a
-# host but the server's to nothing, so that a run never leaves the machine: a link off the site, such
-# as to GitHub, ends on Chrome's page of a failed load, which the properties do not judge, and the
-# script of the site's analytics does not load. CI's job bombadil runs it for 30 seconds a run, and
+# machine, runs again, up to three times in all, as that says nothing of the site. BOMBADILFLAGS goes
+# to Bombadil, such as --no-sandbox where Chrome's sandbox cannot start. Bombadil instruments only
+# inline scripts for its coverage, as its instrumentation of files breaks the engine's Worker, which
+# has no window. Chrome, CHROME or the first that Bombadil would find, runs through a script that
+# resolves every name of a host but the server's to nothing, so that a run never leaves the machine:
+# a link off the site, such as to GitHub, ends on Chrome's page of a failed load, which the
+# properties do not judge, and the script of the site's analytics does not load. CI's job bombadil runs it for 30 seconds a run, and
 # the nightly's for ten times as long.
 BOMBADILTIME ?= 2m
 BOMBADILSIZES ?= 1280x900 390x844 844x390 768x1024
@@ -408,12 +408,12 @@ site-bombadil: site
 	for size in $(BOMBADILSIZES); do for page in simulator front; do \
 		url=http://$(BOMBADILADDR)/$$([ $$page = front ] || echo simulator/); \
 		echo "$$page at $$size"; \
-		for try in 1 2; do \
+		for try in 1 2 3; do \
 			CHROME="$$out/chrome" bombadil browser test --headless --exit-on-violation --instrument-javascript inline --time-limit $(BOMBADILTIME) $(BOMBADILFLAGS) \
 				--width $${size%x*} --height $${size#*x} --output-path "$$out/$$page-$$size.trace" --output-path-overwrite \
 				$$url internal/simulator/sitecheck/bombadil/spec.ts > "$$out/$$page-$$size.log" 2>&1; status=$$?; \
-			[ $$status = 1 ] && [ $$try = 1 ] && grep -q "^Error: timed out waiting for response for" "$$out/$$page-$$size.log" || break; \
-			echo "Chrome did not answer Bombadil in time, once more:"; tail -n 1 "$$out/$$page-$$size.log"; \
+			[ $$status = 1 ] && [ $$try != 3 ] && grep -q "^Error: timed out waiting for response for" "$$out/$$page-$$size.log" || break; \
+			echo "Chrome did not answer Bombadil in time, again:"; tail -n 1 "$$out/$$page-$$size.log"; \
 		done; \
 		[ $$status = 0 ] || { tail -n 120 "$$out/$$page-$$size.log"; echo "the last steps of $$page at $$size:"; \
 			[ ! -f "$$out/$$page-$$size.trace" ] || bombadil trace "$$out/$$page-$$size.trace" | tail -n 60; \

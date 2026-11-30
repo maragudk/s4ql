@@ -117,3 +117,64 @@ The same as step 1.
 ### Future work
 
 None beyond step 1.
+
+## Step 3: The specification in CI and the nightly
+
+**Author:** builder (Bombadil in CI)
+
+### Prompt Context
+
+**Verbatim prompt:** (the brief from the lead, abridged to its requirements)
+
+> Put the site's Bombadil run into CI and the nightly for s4ql. [...] Markus agreed to: (1) a CI job on pull requests, like the short fuzz jobs (30 s FUZZTIME), and (2) a long run in `.github/workflows/nightly.yml`, ten times longer, that fails and opens/updates the nightly's issue like the long fuzz runs do. Requirements: 1. First make every property robust to a slow, loaded runner: no property may fail because the machine is slow. Rewrite time-bounded properties to ones a slower machine cannot break [...] or drop them if they can't be made so [...] 2. CI job `bombadil` in `.github/workflows/ci.yml`: gated by the `changes` job [...] Installs Bombadil pinned to a version [...] prefer a checksum-verified download [...] 3. Nightly: a job running the same at ten times the budget, wired into the nightly's existing failure/issue mechanism [...] 4. Keep `make site-bombadil` working locally with a budget variable (like FUZZTIME), used by both CI and nightly. 5. Update comments in the workflow files in their existing style. No README changes.
+
+**Interpretation:** take the specification of steps 1 and 2 into CI and the nightly, after taking every bound on Bombadil's clock out of it.
+
+**Inferred intent:** a regression on the site is caught on the pull request that makes it, and never a false failure that teaches people to ignore the job.
+
+### What I did
+
+- **Properties.** Three properties and one action had bounds on wall time. `playingMovesTime` (`eventually(...).within(10, "seconds")`) and `figureComesToRest` (the same) now read a new extractor `watch` in `/internal/simulator/sitecheck/bombadil/page.ts`, which leaves a loop of `requestAnimationFrame` in the page on its first state and counts, in the page's own frames and ms, how long the page has played with fake time standing still and no command on its way (`data-busy`), and how long the figure has not been at rest. Each property fails only past 600 frames and 10 s both. A slower machine draws fewer frames, and each frame of the page starts a step of playback when none is on its way and lets the figure's animations, which go by `performance.now()`, end; so slowness only makes the frame count grow slower. `pausedStatementAnswers` (`within(15, "seconds")`) became `pausedStatementOnItsWay`, a check of each state: a paused page's pending statement either says why it waits or has a command on its way to the engine. `resetAndWait` gave up after 10 s and then `resetStartsOver` failed; it now waits for Reset to come back on, up to 60 s a wait, and `resetStartsOver` judges only a Reset that has ended.
+- **Hermetic runs.** The default properties of Bombadil are now copies in `spec.ts` that judge only pages of the site, and `noHorizontalOverflow` too; `make site-bombadil` runs Chrome through a script with `--host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost"`, so a link off the site lands on `chrome-error://chromewebdata/` and the analytics script of usefathom.com never loads.
+- **Makefile.** `BOMBADILTIME` is the budget a run; new `BOMBADILFLAGS` (CI passes `--no-sandbox`). A failed run prints the end of its log and the last 60 steps of `bombadil trace`, and hard-links its log and trace into `BOMBADILOUT/failed`, which is cleared at the start. A run that ends with `Error: timed out waiting for response for ...` runs again, up to three times in all.
+- **CI and nightly.** `/.github/scripts/install-bombadil.sh` downloads the x86-64 Linux binary of v0.8.0 and checks it against the SHA-256 that GitHub gives as the asset's digest (`d9d1d283...`, which I also computed from a download). The CI job `bombadil` runs when `needs.changes.outputs.site != 'false'`, as `site` does, restores `site-wasm`'s cache and saves none, runs 30 s a run, and uploads `failed/` on failure. The nightly job runs `BOMBADILTIME` from a new input `bombadiltime` (default 5m), and `report` needs it.
+
+### Why
+
+The site check in `/internal/simulator/sitecheck` already follows the rule that a test must not depend on timing; Bombadil's `within` is wall time on Bombadil's clock, which is the side a loaded runner breaks.
+
+### What worked
+
+- The extractor runs in the page's main world: a probe showed `typeof state.window.s4qlPage === "object"`, and a counter of `requestAnimationFrame` left by the extractor kept counting across states (368 frames by 9.8 s).
+- In an idle 60 s run the longest restless stretch of the figure was 50 frames and 850 ms, and the longest stall of playback 1 frame, far under the bounds.
+- Local runs of the CI size (`make -o site site-bombadil BOMBADILTIME=30s`, 8 runs of 30 s, 241 s in all): runs 1 to 4 idle, 5 to 7 with `yes` on all 10 cores, 8 to 13 with `yes` on all cores and make under `taskpolicy -b`. Under that throttle a run of the simulator page reached about 150 states against about 2,000 idle, and no property was violated in any run. The nightly size (`BOMBADILTIME=5m`, all eight runs, 41 minutes) passed beside the CI loop.
+- On the pull request the job `bombadil` passed in 4 min 20 s, the eight runs taking 30 s each.
+
+### What didn't work
+
+- The first nightly-sized run failed after 28 s: `noHttpErrorCodes was violated: ... responseStatus = 503`, on `https://github.com/maragudk/s4ql/blob/main/docs/spec.md`. A click on the figure at (195, 826) landed on a link under it, Bombadil followed it off the site, and GitHub answered 503. The runs depended on the network; hence the resolver rules and the properties that judge only the site.
+- The first resolver rule, `MAP * ~NOTFOUND`, also failed the server's own address: "Error: no actions available" with the only state at `chrome-error://chromewebdata/`. `EXCLUDE 127.0.0.1, EXCLUDE localhost` fixed it.
+- On macOS no Chrome is on PATH, so `$(for c in ...; do command -v $c && break; done)` exited 1 and broke the `&&` chain before anything ran; it now ends in `; true`.
+- Run 8 of the throttled runs failed with "Error: timed out waiting for response for Target.createTarget" at the last of its eight runs: Bombadil gives each command to Chrome 5 s (`lib/cdp/src/conn.rs` of Bombadil, not configurable), and a starved Chrome did not start within it. Hence a retry. With one retry, throttled run 13 still failed: Chrome missed the deadline on `DOM.enable` at the front page at 1280x900, which the retry passed, and then twice in a row at the front page at 768x1024 (`Browser.setDownloadBehavior`, then `CSS.enable` after "websocket worker died: WebSocket protocol error: Connection reset without closing handshake"). So a run now gets three tries. Neither failure was a violation of a property; a Chrome that misses the deadline three times still fails the job.
+- In the REPL, `running()` filtered by the text of a snippet aborted the script that asked, whose own snippet held the same text.
+
+### What I learned
+
+- Bombadil 0.8.0 does not report an `eventually` that is still open when the run ends (`stop_default` in `lib/bombadil-ltl/src/stop.rs` is only used in its tests), so an `eventually` without `within` can never fail a run: it is no way out of a time bound.
+- Bombadil captures a state after the page's next animation frame (`lib/bombadil-browser/src/browser/quiescence.rs`), and evaluates extractors in the page's main world, so an extractor can leave instrumentation behind.
+- A command to the engine can take long on an idle machine: a canary saw `data-busy` for 5.8 s (an advance of fake time from `skipLong`), so no bound on a command or on a Reset that a loaded runner cannot break would end inside a run of 30 s or 5 min.
+
+### What was tricky
+
+- Telling which liveness can be kept. Fake time standing still while playing and a figure that never comes to rest are measured by the page's own frames; an engine command that never comes back and a Reset that never ends are not, since a slower machine makes them take longer, without limit.
+
+### What warrants review
+
+- `watch` in `/internal/simulator/sitecheck/bombadil/page.ts`: the condition of a stall (`playing`, not `busy`, Reset on, no failure, `data-t` unchanged since the last frame), and the start of the counts over on `pageshow` with `persisted`.
+- The recipe of `site-bombadil` in `/Makefile`: the Chrome script, the retry, and `failed/`.
+- The jobs `bombadil` in `/.github/workflows/ci.yml` and `/.github/workflows/nightly.yml`.
+
+### Future work
+
+- Dropped without replacement: a bound on an engine command that never comes back (`busy` for ever while playing or with a paused statement), and on a Reset that never ends. The self-review raised both; neither has a bound that slowness cannot break.
+- Raise `VERSION` and `SHA256` in `/.github/scripts/install-bombadil.sh` together when Bombadil is upgraded.
