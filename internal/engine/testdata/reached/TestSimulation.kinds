@@ -92,7 +92,10 @@
 # subqueries of selects and deletes: only the hammer environment moved (hammer 54 to 51, of it
 # hammer/subquery 38 to 36, hammer/textfunctions 6 to 3, and hammer/arithmetic 5 to 7), where SQLite's
 # error of a select depends on what the other nodes run beside it, and those statements changed.
-62	selects with LIMIT and without ORDER BY with SQLite's error
+# Lowered from 62 to 20, a third of the total of 60 in the recount of 2026-11-30, by the review of
+# subquery-rows: the floor stood at its total, and most of the total is of the hammer environment
+# (51 of 60), whose count swings with the interleaving of its nodes.
+20	selects with LIMIT and without ORDER BY with SQLite's error
 210	selects with LIMIT that succeeded
 63	selects with ORDER BY that gave rows
 183	selects with ORDER BY with SQLite's error
@@ -140,7 +143,10 @@
 # more for each commit, which move the draws of the seeds, and the runs reached 39 that day, with
 # the engine unchanged. With 100 seeds of each cell they reached 210, where main reached 248, of
 # about the same number of statements with subqueries, 26,263 and 26,256.
-39	statements with a correlated subquery, refused
+# Lowered from 39 to 13, a third of the total of 40 in the recount of 2026-11-30, by the review of
+# subquery-rows: the floor stood just under its total, and most of the total is of the hammer
+# environment (32 of 40), whose count swings with the interleaving of its nodes.
+13	statements with a correlated subquery, refused
 # Lowered from 90 by the generated checks of arithmetic on 2026-11-25: a statement of the mixed
 # profile with a subquery whose WHERE has arithmetic now and then gets the refusal of its arithmetic,
 # or another WHERE: 87 that day. Lowered from 87 by the fixes after the review of the workload on
@@ -148,7 +154,10 @@
 # Lowered from 86 by the hardening of the storage core on 2026-11-26: a commit whose upload finds
 # an object at its key reads that object, a download more, which moves the draws of the seeds, and
 # the runs reached 84 that day, with the engine unchanged. 83 on 2026-11-27, after a merge of main.
-82	statements with a subquery of another type than its column, refused
+# Lowered from 82 to 27, a third of the total of 83 in the recount of 2026-11-30, by the review of
+# subquery-rows: the floor stood just under its total, and most of the total is of the hammer
+# environment (61 of 83), whose count swings with the interleaving of its nodes.
+27	statements with a subquery of another type than its column, refused
 63	statements with subqueries and an argument of LIMIT that s4ql refuses
 35	statements with subqueries that failed: no lease
 77	statements with subqueries that failed: timeout
