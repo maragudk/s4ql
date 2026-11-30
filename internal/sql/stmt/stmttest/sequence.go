@@ -1105,10 +1105,11 @@ func (q *Sequence) subqueries(table stmt.Name, cs []stmt.Condition, update bool)
 //   - Then [Sequence.rows] may give a WHERE that is neither aimed nor empty, nor that of a column that
 //     takes NULL first, another one, which finds one row, or none.
 //   - Then, with match, of a select or a delete, one time in two, a subquery whose WHERE is neither
-//     aimed, nor drawn for an index, nor empty, of a column of its live table of the type of the
-//     column that it is compared with, becomes the one that [Sequence.matching] gives: one of the
-//     table of the statement that finds one row, whose value the statement's rows meet. A subquery
-//     without WHERE, which fails where its table has two rows, and the faults stay as drawn.
+//     aimed, nor drawn for an index, nor empty, nor of a fault, as [plain] says, of a column of its
+//     live table of the type of the column that it is compared with, becomes the one that
+//     [Sequence.matching] gives: one of the table of the statement that finds one row, whose value
+//     the statement's rows meet. A subquery without WHERE, which fails where its table has two
+//     rows, and the faults stay as drawn.
 func (q *Sequence) innerSelect(r Rand, table stmt.Name, column *stmt.Column, match bool) stmt.Select {
 	var same, live, dead []string
 	for _, raw := range q.tables {
@@ -1267,7 +1268,7 @@ func (q *Sequence) innerSelect(r Rand, table stmt.Name, column *stmt.Column, mat
 		if sub.Columns != nil {
 			c = columnOfShape(shape, nameOf(sub.Columns[0].Raw, 0).Fold())
 		}
-		if match && !indexed && sub.Where != nil && c != nil && column != nil && kindOf(c.Type) == kindOf(column.Type) && q.live[inner.Fold()] {
+		if match && !indexed && sub.Where != nil && plain(shape, sub.Where) && c != nil && column != nil && kindOf(c.Type) == kindOf(column.Type) && q.live[inner.Fold()] {
 			// One time in two, from a stream of its own for the statement and the slot, as
 			// [Sequence.rows] has, so that the match moves no draw of the area.
 			r := q.entity(areaSubquery, fmt.Sprint("matching ", q.step, " ", len(q.inner)+1))
@@ -1303,6 +1304,22 @@ func (q *Sequence) rows(sub *stmt.Select, key stmt.Column, stored []stmt.Value) 
 	case n == 3 && several && q.profile.Subquery > 1:
 		sub.Where = nil
 	}
+}
+
+// plain reports whether each condition of where, of a table of shape, names a column of the shape and
+// has no literal of another class than its column but NULL: a WHERE without the faults of a select
+// that name a column that is not there or compare a value of another type.
+func plain(shape []stmt.Column, where []stmt.Condition) bool {
+	for _, c := range where {
+		column := columnOfShape(shape, nameOf(c.Column.Raw, 0).Fold())
+		if column == nil {
+			return false
+		}
+		if _, null := c.Value.Value.(stmt.Null); c.Value.Value != nil && !null && classOf(column, nil) != classOf(nil, c.Value.Value) {
+			return false
+		}
+	}
+	return true
 }
 
 // matching makes the subquery sub, compared with column of the shape of table in a statement of
