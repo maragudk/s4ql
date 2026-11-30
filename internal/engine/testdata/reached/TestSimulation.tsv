@@ -4,118 +4,118 @@
 # those of testdata/reached/TestSimulation.kinds. Written with S4QL_RECOUNT=1 in a full run: see stmttest.Reached.
 # Do not edit a number by hand.
 default	358	119	NULL values in the log
-default	6935	2311	SQLite's error
-default	214	71	close and open
+default	6939	2313	SQLite's error
+default	215	71	close and open
 default	2075	691	commits
-default	452	150	commits of more than one statement
-default	791	263	commits with a parameter
-default	3349	1116	committed writes
-default	91	30	crash, then a copy of the cache
-default	69	23	crash, then an empty cache
+default	451	150	commits of more than one statement
+default	788	262	commits with a parameter
+default	3337	1112	committed writes
+default	90	30	crash, then a copy of the cache
+default	70	23	crash, then an empty cache
 default	14	4	crash, then an empty cache, of a log with an index
-default	166	55	create index: 1/1: index … already exists
+default	165	55	create index: 1/1: index … already exists
 default	26	8	create index: 1/1: no such column: …
 default	260	86	create index: 1/1: no such table: …
-default	156	52	create index: 1/1: there is already a table named …
-default	65	21	create index: 8/8: attempt to write a readonly database
-default	320	106	create index: ok
+default	155	51	create index: 1/1: there is already a table named …
+default	64	21	create index: 8/8: attempt to write a readonly database
+default	321	107	create index: ok
 default	75	25	create tables with a default in the log
 default	21	7	deletes read by an index
 default	3	1	deletes with arithmetic that changed rows in a transaction
 default	3	1	deletes with arithmetic that changed rows of their own
 default	29	9	deletes with arithmetic that succeeded in a transaction
-default	17	5	deletes with arithmetic that succeeded of their own
+default	16	5	deletes with arithmetic that succeeded of their own
 default	4	1	deletes with subqueries that changed rows in a transaction
-default	5	1	deletes with subqueries that failed with ErrSubqueryRows
-default	77	25	deletes with subqueries that succeeded
-default	42	14	deletes with subqueries that succeeded in a transaction
-default	35	11	deletes with subqueries that succeeded of their own
-default	35	11	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
-default	30	10	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
+default	4	1	deletes with subqueries that failed with ErrSubqueryRows
+default	75	25	deletes with subqueries that succeeded
+default	43	14	deletes with subqueries that succeeded in a transaction
+default	32	10	deletes with subqueries that succeeded of their own
+default	36	12	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
+default	27	9	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
 default	61	20	deletes with subqueries with SQLite's error
 default	258	86	drop index: 1/1: no such index: …
 default	12	4	drop index: 8/8: attempt to write a readonly database
 default	153	51	drop index: ok
 default	65	21	evaluation errors that SQLite's result of their operator justifies
-default	488	162	failed: no lease
-default	28	9	failed: stopped
-default	177	59	failed: timeout
-default	193	64	fault: broken read
-default	65	21	fault: conflict
-default	89	29	fault: cut-off
-default	291	97	fault: lost request
-default	284	94	fault: lost response
-default	266	88	fault: no answer
+default	489	163	failed: no lease
+default	29	9	failed: stopped
+default	179	59	failed: timeout
+default	192	64	fault: broken read
+default	66	22	fault: conflict
+default	88	29	fault: cut-off
+default	289	96	fault: lost request
+default	283	94	fault: lost response
+default	264	88	fault: no answer
 default	32	10	fault: outage
-default	573	191	fault: slow way
+default	571	190	fault: slow way
 default	21	7	fault: write applied after a crash
-default	61	20	fault: write applied after its caller gave up
-default	212	70	fault: write stuck in the network
+default	62	20	fault: write applied after its caller gave up
+default	211	70	fault: write stuck in the network
 default	22	7	indexes dropped while the rows of a query that read by them were open
 default	160	=	integrity checks after a crash
 default	160	=	integrity checks after the replay
 default	320	=	integrity checks at the end
 default	2453	817	not run
-default	165	55	pending
-default	606	202	query not read to its end
+default	164	54	pending
+default	607	202	query not read to its end
 default	717	239	read-only transactions
-default	891	297	refused for the type
+default	881	293	refused for the type
 default	67	22	replays of a log with an index
-default	1286	428	rows of several columns
+default	1283	427	rows of several columns
 default	85	28	selects read by an index
-default	22	7	selects refused for a LIMIT whose ORDER BY can tie
+default	21	7	selects refused for a LIMIT whose ORDER BY can tie
 default	9	3	selects with LIMIT and without ORDER BY with SQLite's error
-default	218	72	selects with LIMIT that succeeded
+default	216	72	selects with LIMIT that succeeded
 default	39	13	selects with ORDER BY that gave rows
-default	207	69	selects with ORDER BY with SQLite's error
-default	892	297	selects with WHERE in a transaction compared with SQLite
-default	150	50	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
+default	211	70	selects with ORDER BY with SQLite's error
+default	890	296	selects with WHERE in a transaction compared with SQLite
+default	148	49	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
 default	161	53	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
-default	38	12	selects with WHERE in a transaction compared with SQLite, read by an index
-default	84	28	selects with WHERE in a transaction that give rows, compared with SQLite
-default	435	145	selects with WHERE of their own compared with SQLite
-default	64	21	selects with WHERE of their own compared with SQLite, on an engine that forces an index path
+default	37	12	selects with WHERE in a transaction compared with SQLite, read by an index
+default	86	28	selects with WHERE in a transaction that give rows, compared with SQLite
+default	434	144	selects with WHERE of their own compared with SQLite
+default	63	21	selects with WHERE of their own compared with SQLite, on an engine that forces an index path
 default	73	24	selects with WHERE of their own compared with SQLite, on an engine that reads every row
 default	12	4	selects with WHERE of their own compared with SQLite, read by an index
 default	54	18	selects with WHERE of their own that give rows, compared with SQLite
 default	175	58	selects with arithmetic that succeeded in a transaction
 default	79	26	selects with arithmetic that succeeded of their own
-default	7	2	selects with subqueries that failed with ErrSubqueryRows
-default	10	3	selects with subqueries that gave rows
-default	81	27	selects with subqueries that succeeded
-default	52	17	selects with subqueries that succeeded in a transaction
+default	6	2	selects with subqueries that failed with ErrSubqueryRows
+default	12	4	selects with subqueries that gave rows
+default	79	26	selects with subqueries that succeeded
+default	50	16	selects with subqueries that succeeded in a transaction
 default	29	9	selects with subqueries that succeeded of their own
-default	45	15	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
-default	23	7	selects with subqueries that succeeded, whose subqueries the engine computed of their own
-default	61	20	selects with subqueries with SQLite's error
-default	2692	897	skipped
-default	12027	4009	statements in a transaction
+default	41	13	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
+default	25	8	selects with subqueries that succeeded, whose subqueries the engine computed of their own
+default	66	22	selects with subqueries with SQLite's error
+default	2679	893	skipped
+default	12007	4002	statements in a transaction
 default	447	149	statements of IF NOT EXISTS or IF EXISTS that did nothing
 default	258	86	statements of IF NOT EXISTS or IF EXISTS that did their work
 default	152	50	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-default	2642	880	statements on an engine that forces an index path
-default	96	32	statements read by the index that their engine forces
+default	2619	873	statements on an engine that forces an index path
+default	97	32	statements read by the index that their engine forces
 default	273	91	statements that do nothing in a transaction, compared with SQLite
 default	174	58	statements that do nothing, compared with SQLite
-default	2169	723	statements with RETURNING
-default	201	67	statements with RETURNING in a transaction whose rows are compared with SQLite
+default	2165	721	statements with RETURNING
+default	197	65	statements with RETURNING in a transaction whose rows are compared with SQLite
 default	73	24	statements with RETURNING of their own that gave rows
-default	8	2	statements with RETURNING of their own through Query that failed in their write transaction
+default	7	2	statements with RETURNING of their own through Query that failed in their write transaction
 default	4	1	statements with RETURNING of their own through Query whose outcome is unknown
 default	73	24	statements with RETURNING of their own whose rows are compared with the log
 default	91	30	statements with RETURNING that gave rows in a transaction
 default	38	12	statements with RETURNING that gave rows in a transaction that was rolled back
-default	667	222	statements with RETURNING with SQLite's error
+default	672	224	statements with RETURNING with SQLite's error
 default	8	2	statements with a correlated subquery, refused
-default	27	9	statements with a subquery of another type than its column, refused
-default	726	242	statements with a value on the left
-default	112	37	statements with a value on the left read by a key or an index
+default	22	7	statements with a subquery of another type than its column, refused
+default	724	241	statements with a value on the left
+default	114	38	statements with a value on the left read by a key or an index
 default	32	10	statements with a value on the left that found rows
-default	253	84	statements with a value on the left with SQLite's error
-default	1487	495	statements with arithmetic
-default	201	67	statements with arithmetic refused by the rules of its types
+default	258	86	statements with a value on the left with SQLite's error
+default	1486	495	statements with arithmetic
+default	202	67	statements with arithmetic refused by the rules of its types
 default	119	39	statements with arithmetic refused for its types in a transaction
-default	82	27	statements with arithmetic refused for its types of their own
+default	83	27	statements with arithmetic refused for its types of their own
 default	160	53	statements with arithmetic refused or failed in a transaction, checked by the rules
 default	17	5	statements with arithmetic that failed: s4ql: division by zero in a transaction
 default	9	3	statements with arithmetic that failed: s4ql: division by zero of their own
@@ -123,24 +123,23 @@ default	11	3	statements with arithmetic that failed: s4ql: integer overflow in a
 default	11	3	statements with arithmetic that failed: s4ql: integer overflow of their own
 default	13	4	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
 default	4	1	statements with arithmetic that failed: s4ql: real result that is not finite of their own
-default	468	156	statements with arithmetic with SQLite's error
-default	737	245	statements with subqueries
-default	24	8	statements with subqueries and an argument of LIMIT that s4ql refuses
-default	132	44	statements with subqueries in a transaction whose values are checked against SQLite's
-default	48	16	statements with subqueries of the log whose values are checked against SQLite's
-default	82	27	statements with subqueries of their own whose values are checked against SQLite's
+default	467	155	statements with arithmetic with SQLite's error
+default	729	243	statements with subqueries
+default	23	7	statements with subqueries and an argument of LIMIT that s4ql refuses
+default	130	43	statements with subqueries in a transaction whose values are checked against SQLite's
+default	50	16	statements with subqueries of the log whose values are checked against SQLite's
+default	73	24	statements with subqueries of their own whose values are checked against SQLite's
 default	23	7	statements with subqueries that failed: no lease
-default	35	11	statements with subqueries that succeeded, whose subqueries the engine did not compute
-default	25	8	statements with two subqueries or more that succeeded
+default	32	10	statements with subqueries that succeeded, whose subqueries the engine did not compute
+default	23	7	statements with two subqueries or more that succeeded
 default	10	3	subqueries in a transaction: subquery that gave ErrSubqueryRows
-default	79	26	subqueries in a transaction: subquery whose value was NULL
-default	65	21	subqueries in a transaction: subquery whose value was that of its one row
-default	22	7	subqueries of the log: subquery whose value was NULL
-default	31	10	subqueries of the log: subquery whose value was that of its one row
-default	4	1	subqueries of their own: subquery that gave ErrSubqueryRows
-default	59	19	subqueries of their own: subquery whose value was NULL
-default	28	9	subqueries of their own: subquery whose value was that of its one row
-default	6568	2189	succeeded
+default	77	25	subqueries in a transaction: subquery whose value was NULL
+default	64	21	subqueries in a transaction: subquery whose value was that of its one row
+default	24	8	subqueries of the log: subquery whose value was NULL
+default	30	10	subqueries of the log: subquery whose value was that of its one row
+default	50	16	subqueries of their own: subquery whose value was NULL
+default	29	9	subqueries of their own: subquery whose value was that of its one row
+default	6556	2185	succeeded
 default	962	320	texts of several statements in a transaction
 default	535	178	texts of several statements of their own
 default	130	43	texts of several statements refused before any statement ran
@@ -157,17 +156,17 @@ default	65	21	texts of several statements that ran to their end of their own
 default	11	3	texts of several statements whose call did not return after a statement succeeded
 default	56	18	texts of several statements with a commit of each of two statements or more
 default	72	24	texts of several statements with one commit
-default	1665	555	transactions committed
+default	1664	554	transactions committed
 default	68	22	transactions not committed
-default	633	211	transactions rolled back
-default	60	20	transactions unknown
+default	632	210	transactions rolled back
+default	61	20	transactions unknown
 default	82	27	unknown
 default	3953	1317	updates and deletes
-default	810	270	updates and deletes in a transaction whose count of changes is compared with SQLite
-default	155	51	updates and deletes of their own whose count of changes is compared with SQLite
-default	383	127	updates and deletes that change no row, compared with SQLite
-default	452	150	updates and deletes that succeeded and changed rows
-default	1302	434	updates and deletes with SQLite's error
+default	807	269	updates and deletes in a transaction whose count of changes is compared with SQLite
+default	156	52	updates and deletes of their own whose count of changes is compared with SQLite
+default	377	125	updates and deletes that change no row, compared with SQLite
+default	453	151	updates and deletes that succeeded and changed rows
+default	1308	436	updates and deletes with SQLite's error
 default	45	15	updates read by an index
 default	17	5	updates with arithmetic that changed rows in a transaction
 default	14	4	updates with arithmetic that changed rows of their own
@@ -175,17 +174,17 @@ default	81	27	updates with arithmetic that succeeded in a transaction
 default	55	18	updates with arithmetic that succeeded of their own
 default	8	2	updates with subqueries and RETURNING that gave rows
 default	7	2	updates with subqueries that changed rows in a transaction
-default	10	3	updates with subqueries that changed rows of their own
-default	111	37	updates with subqueries that succeeded
-default	60	20	updates with subqueries that succeeded in a transaction
-default	51	17	updates with subqueries that succeeded of their own
+default	11	3	updates with subqueries that changed rows of their own
+default	106	35	updates with subqueries that succeeded
+default	57	19	updates with subqueries that succeeded in a transaction
+default	49	16	updates with subqueries that succeeded of their own
 default	52	17	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
-default	49	16	updates with subqueries that succeeded, whose subqueries the engine computed of their own
-default	108	36	updates with subqueries with SQLite's error
+default	47	15	updates with subqueries that succeeded, whose subqueries the engine computed of their own
+default	114	38	updates with subqueries with SQLite's error
 default	104	34	values of a default in the log
 default	80	26	writes with arithmetic in the log
 default/mixed	37	12	NULL values in the log
-default/mixed	1551	517	SQLite's error
+default/mixed	1552	517	SQLite's error
 default/mixed	49	16	close and open
 default/mixed	343	114	commits
 default/mixed	48	16	commits of more than one statement
@@ -203,7 +202,6 @@ default/mixed	68	22	create index: ok
 default/mixed	48	16	create tables with a default in the log
 default/mixed	3	1	deletes read by an index
 default/mixed	5	1	deletes with arithmetic that succeeded in a transaction
-default/mixed	3	1	deletes with arithmetic that succeeded of their own
 default/mixed	6	2	deletes with subqueries that succeeded
 default/mixed	4	1	deletes with subqueries that succeeded in a transaction
 default/mixed	3	1	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
@@ -240,8 +238,8 @@ default/mixed	3	1	selects refused for a LIMIT whose ORDER BY can tie
 default/mixed	42	14	selects with LIMIT that succeeded
 default/mixed	16	5	selects with ORDER BY that gave rows
 default/mixed	79	26	selects with ORDER BY with SQLite's error
-default/mixed	125	41	selects with WHERE in a transaction compared with SQLite
-default/mixed	35	11	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
+default/mixed	126	42	selects with WHERE in a transaction compared with SQLite
+default/mixed	36	12	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
 default/mixed	10	3	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
 default/mixed	5	1	selects with WHERE in a transaction compared with SQLite, read by an index
 default/mixed	9	3	selects with WHERE in a transaction that give rows, compared with SQLite
@@ -254,13 +252,13 @@ default/mixed	11	3	selects with arithmetic that succeeded of their own
 default/mixed	8	2	selects with subqueries that succeeded
 default/mixed	7	2	selects with subqueries that succeeded in a transaction
 default/mixed	7	2	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
-default/mixed	15	5	selects with subqueries with SQLite's error
-default/mixed	747	249	skipped
+default/mixed	16	5	selects with subqueries with SQLite's error
+default/mixed	746	248	skipped
 default/mixed	2015	671	statements in a transaction
 default/mixed	137	45	statements of IF NOT EXISTS or IF EXISTS that did nothing
 default/mixed	80	26	statements of IF NOT EXISTS or IF EXISTS that did their work
 default/mixed	67	22	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-default/mixed	666	222	statements on an engine that forces an index path
+default/mixed	667	222	statements on an engine that forces an index path
 default/mixed	16	5	statements read by the index that their engine forces
 default/mixed	89	29	statements that do nothing in a transaction, compared with SQLite
 default/mixed	48	16	statements that do nothing, compared with SQLite
@@ -275,8 +273,8 @@ default/mixed	3	1	statements with a subquery of another type than its column, re
 default/mixed	369	123	statements with a value on the left
 default/mixed	61	20	statements with a value on the left read by a key or an index
 default/mixed	17	5	statements with a value on the left that found rows
-default/mixed	139	46	statements with a value on the left with SQLite's error
-default/mixed	326	108	statements with arithmetic
+default/mixed	140	46	statements with a value on the left with SQLite's error
+default/mixed	325	108	statements with arithmetic
 default/mixed	64	21	statements with arithmetic refused by the rules of its types
 default/mixed	31	10	statements with arithmetic refused for its types in a transaction
 default/mixed	33	11	statements with arithmetic refused for its types of their own
@@ -290,8 +288,8 @@ default/mixed	3	1	statements with subqueries of their own whose values are check
 default/mixed	6	2	statements with subqueries that failed: no lease
 default/mixed	3	1	statements with subqueries that succeeded, whose subqueries the engine did not compute
 default/mixed	3	1	statements with two subqueries or more that succeeded
-default/mixed	7	2	subqueries in a transaction: subquery whose value was NULL
-default/mixed	8	2	subqueries in a transaction: subquery whose value was that of its one row
+default/mixed	6	2	subqueries in a transaction: subquery whose value was NULL
+default/mixed	9	3	subqueries in a transaction: subquery whose value was that of its one row
 default/mixed	4	1	subqueries of the log: subquery whose value was that of its one row
 default/mixed	930	310	succeeded
 default/mixed	48	16	texts of several statements in a transaction
@@ -883,123 +881,122 @@ default/returning	62	20	updates and deletes that succeeded and changed rows
 default/returning	103	34	updates and deletes with SQLite's error
 default/returning	29	9	values of a default in the log
 default/subquery	31	10	NULL values in the log
-default/subquery	307	102	SQLite's error
-default/subquery	9	3	close and open
+default/subquery	311	103	SQLite's error
+default/subquery	10	3	close and open
 default/subquery	97	32	commits
-default/subquery	25	8	commits of more than one statement
-default/subquery	58	19	commits with a parameter
-default/subquery	220	73	committed writes
-default/subquery	6	2	crash, then a copy of the cache
-default/subquery	12	4	create index: 1/1: index … already exists
+default/subquery	24	8	commits of more than one statement
+default/subquery	55	18	commits with a parameter
+default/subquery	208	69	committed writes
+default/subquery	5	1	crash, then a copy of the cache
+default/subquery	3	1	crash, then an empty cache
+default/subquery	11	3	create index: 1/1: index … already exists
 default/subquery	13	4	create index: 1/1: no such table: …
-default/subquery	6	2	create index: 1/1: there is already a table named …
-default/subquery	6	2	create index: 8/8: attempt to write a readonly database
-default/subquery	15	5	create index: ok
+default/subquery	5	1	create index: 1/1: there is already a table named …
+default/subquery	5	1	create index: 8/8: attempt to write a readonly database
+default/subquery	16	5	create index: ok
 default/subquery	4	1	deletes with subqueries that changed rows in a transaction
-default/subquery	5	1	deletes with subqueries that failed with ErrSubqueryRows
-default/subquery	61	20	deletes with subqueries that succeeded
-default/subquery	30	10	deletes with subqueries that succeeded in a transaction
-default/subquery	31	10	deletes with subqueries that succeeded of their own
-default/subquery	27	9	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
-default/subquery	26	8	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
-default/subquery	42	14	deletes with subqueries with SQLite's error
+default/subquery	4	1	deletes with subqueries that failed with ErrSubqueryRows
+default/subquery	59	19	deletes with subqueries that succeeded
+default/subquery	31	10	deletes with subqueries that succeeded in a transaction
+default/subquery	28	9	deletes with subqueries that succeeded of their own
+default/subquery	28	9	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
+default/subquery	23	7	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
+default/subquery	43	14	deletes with subqueries with SQLite's error
 default/subquery	10	3	drop index: 1/1: no such index: …
-default/subquery	28	9	failed: no lease
-default/subquery	7	2	failed: timeout
-default/subquery	7	2	fault: broken read
-default/subquery	5	1	fault: conflict
-default/subquery	4	1	fault: cut-off
-default/subquery	15	5	fault: lost request
-default/subquery	16	5	fault: lost response
-default/subquery	18	6	fault: no answer
+default/subquery	29	9	failed: no lease
+default/subquery	9	3	failed: timeout
+default/subquery	6	2	fault: broken read
+default/subquery	6	2	fault: conflict
+default/subquery	3	1	fault: cut-off
+default/subquery	13	4	fault: lost request
+default/subquery	15	5	fault: lost response
+default/subquery	16	5	fault: no answer
 default/subquery	4	1	fault: outage
-default/subquery	24	8	fault: slow way
-default/subquery	11	3	fault: write stuck in the network
+default/subquery	22	7	fault: slow way
+default/subquery	10	3	fault: write stuck in the network
 default/subquery	8	=	integrity checks after a crash
 default/subquery	8	=	integrity checks after the replay
 default/subquery	16	=	integrity checks at the end
-default/subquery	6	2	pending
-default/subquery	53	17	query not read to its end
+default/subquery	5	1	pending
+default/subquery	54	18	query not read to its end
 default/subquery	38	12	read-only transactions
-default/subquery	114	38	refused for the type
+default/subquery	103	34	refused for the type
 default/subquery	5	1	replays of a log with an index
-default/subquery	78	26	rows of several columns
-default/subquery	11	3	selects refused for a LIMIT whose ORDER BY can tie
+default/subquery	75	25	rows of several columns
+default/subquery	10	3	selects refused for a LIMIT whose ORDER BY can tie
 default/subquery	7	2	selects with LIMIT and without ORDER BY with SQLite's error
-default/subquery	59	19	selects with LIMIT that succeeded
-default/subquery	28	9	selects with ORDER BY with SQLite's error
-default/subquery	56	18	selects with WHERE in a transaction compared with SQLite
-default/subquery	11	3	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
+default/subquery	57	19	selects with LIMIT that succeeded
+default/subquery	32	10	selects with ORDER BY with SQLite's error
+default/subquery	53	17	selects with WHERE in a transaction compared with SQLite
+default/subquery	8	2	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
 default/subquery	6	2	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
-default/subquery	7	2	selects with WHERE in a transaction that give rows, compared with SQLite
-default/subquery	21	7	selects with WHERE of their own compared with SQLite
-default/subquery	5	1	selects with WHERE of their own compared with SQLite, on an engine that forces an index path
+default/subquery	9	3	selects with WHERE in a transaction that give rows, compared with SQLite
+default/subquery	20	6	selects with WHERE of their own compared with SQLite
+default/subquery	4	1	selects with WHERE of their own compared with SQLite, on an engine that forces an index path
 default/subquery	3	1	selects with WHERE of their own compared with SQLite, on an engine that reads every row
-default/subquery	6	2	selects with subqueries that failed with ErrSubqueryRows
-default/subquery	8	2	selects with subqueries that gave rows
-default/subquery	59	19	selects with subqueries that succeeded
-default/subquery	38	12	selects with subqueries that succeeded in a transaction
+default/subquery	5	1	selects with subqueries that failed with ErrSubqueryRows
+default/subquery	10	3	selects with subqueries that gave rows
+default/subquery	57	19	selects with subqueries that succeeded
+default/subquery	36	12	selects with subqueries that succeeded in a transaction
 default/subquery	21	7	selects with subqueries that succeeded of their own
-default/subquery	33	11	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
-default/subquery	15	5	selects with subqueries that succeeded, whose subqueries the engine computed of their own
-default/subquery	35	11	selects with subqueries with SQLite's error
-default/subquery	127	42	skipped
-default/subquery	501	167	statements in a transaction
-default/subquery	236	78	statements on an engine that forces an index path
-default/subquery	6	2	statements read by the index that their engine forces
-default/subquery	317	105	statements with RETURNING
-default/subquery	44	14	statements with RETURNING in a transaction whose rows are compared with SQLite
+default/subquery	29	9	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
+default/subquery	17	5	selects with subqueries that succeeded, whose subqueries the engine computed of their own
+default/subquery	39	13	selects with subqueries with SQLite's error
+default/subquery	114	38	skipped
+default/subquery	481	160	statements in a transaction
+default/subquery	212	70	statements on an engine that forces an index path
+default/subquery	7	2	statements read by the index that their engine forces
+default/subquery	313	104	statements with RETURNING
+default/subquery	40	13	statements with RETURNING in a transaction whose rows are compared with SQLite
 default/subquery	15	5	statements with RETURNING of their own that gave rows
-default/subquery	3	1	statements with RETURNING of their own through Query that failed in their write transaction
 default/subquery	15	5	statements with RETURNING of their own whose rows are compared with the log
 default/subquery	14	4	statements with RETURNING that gave rows in a transaction
 default/subquery	6	2	statements with RETURNING that gave rows in a transaction that was rolled back
-default/subquery	105	35	statements with RETURNING with SQLite's error
+default/subquery	111	37	statements with RETURNING with SQLite's error
 default/subquery	7	2	statements with a correlated subquery, refused
-default/subquery	23	7	statements with a subquery of another type than its column, refused
-default/subquery	145	48	statements with a value on the left
-default/subquery	9	3	statements with a value on the left read by a key or an index
+default/subquery	18	6	statements with a subquery of another type than its column, refused
+default/subquery	143	47	statements with a value on the left
+default/subquery	11	3	statements with a value on the left read by a key or an index
 default/subquery	7	2	statements with a value on the left that found rows
-default/subquery	52	17	statements with a value on the left with SQLite's error
-default/subquery	488	162	statements with subqueries
-default/subquery	18	6	statements with subqueries and an argument of LIMIT that s4ql refuses
-default/subquery	99	33	statements with subqueries in a transaction whose values are checked against SQLite's
-default/subquery	36	12	statements with subqueries of the log whose values are checked against SQLite's
-default/subquery	72	24	statements with subqueries of their own whose values are checked against SQLite's
+default/subquery	56	18	statements with a value on the left with SQLite's error
+default/subquery	480	160	statements with subqueries
+default/subquery	17	5	statements with subqueries and an argument of LIMIT that s4ql refuses
+default/subquery	97	32	statements with subqueries in a transaction whose values are checked against SQLite's
+default/subquery	38	12	statements with subqueries of the log whose values are checked against SQLite's
+default/subquery	63	21	statements with subqueries of their own whose values are checked against SQLite's
 default/subquery	14	4	statements with subqueries that failed: no lease
-default/subquery	26	8	statements with subqueries that succeeded, whose subqueries the engine did not compute
-default/subquery	16	5	statements with two subqueries or more that succeeded
+default/subquery	23	7	statements with subqueries that succeeded, whose subqueries the engine did not compute
+default/subquery	14	4	statements with two subqueries or more that succeeded
 default/subquery	9	3	subqueries in a transaction: subquery that gave ErrSubqueryRows
-default/subquery	54	18	subqueries in a transaction: subquery whose value was NULL
-default/subquery	50	16	subqueries in a transaction: subquery whose value was that of its one row
-default/subquery	13	4	subqueries of the log: subquery whose value was NULL
+default/subquery	50	16	subqueries in a transaction: subquery whose value was NULL
+default/subquery	51	17	subqueries in a transaction: subquery whose value was that of its one row
+default/subquery	14	4	subqueries of the log: subquery whose value was NULL
 default/subquery	24	8	subqueries of the log: subquery whose value was that of its one row
-default/subquery	4	1	subqueries of their own: subquery that gave ErrSubqueryRows
-default/subquery	52	17	subqueries of their own: subquery whose value was NULL
-default/subquery	24	8	subqueries of their own: subquery whose value was that of its one row
-default/subquery	335	111	succeeded
-default/subquery	87	29	transactions committed
+default/subquery	43	14	subqueries of their own: subquery whose value was NULL
+default/subquery	25	8	subqueries of their own: subquery whose value was that of its one row
+default/subquery	323	107	succeeded
+default/subquery	86	28	transactions committed
 default/subquery	3	1	transactions not committed
-default/subquery	32	10	transactions rolled back
-default/subquery	4	1	transactions unknown
+default/subquery	31	10	transactions rolled back
+default/subquery	5	1	transactions unknown
 default/subquery	340	113	updates and deletes
-default/subquery	62	20	updates and deletes in a transaction whose count of changes is compared with SQLite
-default/subquery	9	3	updates and deletes of their own whose count of changes is compared with SQLite
-default/subquery	68	22	updates and deletes that change no row, compared with SQLite
-default/subquery	20	6	updates and deletes that succeeded and changed rows
-default/subquery	108	36	updates and deletes with SQLite's error
+default/subquery	59	19	updates and deletes in a transaction whose count of changes is compared with SQLite
+default/subquery	10	3	updates and deletes of their own whose count of changes is compared with SQLite
+default/subquery	62	20	updates and deletes that change no row, compared with SQLite
+default/subquery	21	7	updates and deletes that succeeded and changed rows
+default/subquery	115	38	updates and deletes with SQLite's error
 default/subquery	4	1	updates read by an index
 default/subquery	8	2	updates with subqueries and RETURNING that gave rows
 default/subquery	7	2	updates with subqueries that changed rows in a transaction
-default/subquery	8	2	updates with subqueries that changed rows of their own
-default/subquery	90	30	updates with subqueries that succeeded
-default/subquery	44	14	updates with subqueries that succeeded in a transaction
-default/subquery	46	15	updates with subqueries that succeeded of their own
+default/subquery	9	3	updates with subqueries that changed rows of their own
+default/subquery	85	28	updates with subqueries that succeeded
+default/subquery	41	13	updates with subqueries that succeeded in a transaction
+default/subquery	44	14	updates with subqueries that succeeded of their own
 default/subquery	39	13	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
-default/subquery	44	14	updates with subqueries that succeeded, whose subqueries the engine computed of their own
-default/subquery	66	22	updates with subqueries with SQLite's error
+default/subquery	42	14	updates with subqueries that succeeded, whose subqueries the engine computed of their own
+default/subquery	72	24	updates with subqueries with SQLite's error
 default/arithmetic	27	9	NULL values in the log
-default/arithmetic	307	102	SQLite's error
+default/arithmetic	306	102	SQLite's error
 default/arithmetic	8	2	close and open
 default/arithmetic	69	23	commits
 default/arithmetic	14	4	commits of more than one statement
@@ -1014,7 +1011,7 @@ default/arithmetic	10	3	create index: ok
 default/arithmetic	4	1	deletes with arithmetic that succeeded in a transaction
 default/arithmetic	3	1	deletes with subqueries that succeeded
 default/arithmetic	3	1	deletes with subqueries that succeeded in a transaction
-default/arithmetic	6	2	deletes with subqueries with SQLite's error
+default/arithmetic	5	1	deletes with subqueries with SQLite's error
 default/arithmetic	13	4	drop index: 1/1: no such index: …
 default/arithmetic	3	1	drop index: ok
 default/arithmetic	16	5	evaluation errors that SQLite's result of their operator justifies
@@ -1034,7 +1031,7 @@ default/arithmetic	16	=	integrity checks at the end
 default/arithmetic	3	1	pending
 default/arithmetic	19	6	query not read to its end
 default/arithmetic	37	12	read-only transactions
-default/arithmetic	77	25	refused for the type
+default/arithmetic	78	26	refused for the type
 default/arithmetic	3	1	replays of a log with an index
 default/arithmetic	59	19	rows of several columns
 default/arithmetic	36	12	selects with LIMIT that succeeded
@@ -1050,7 +1047,7 @@ default/arithmetic	22	7	selects with arithmetic that succeeded in a transaction
 default/arithmetic	9	3	selects with arithmetic that succeeded of their own
 default/arithmetic	3	1	selects with subqueries that succeeded
 default/arithmetic	6	2	selects with subqueries with SQLite's error
-default/arithmetic	135	45	skipped
+default/arithmetic	136	45	skipped
 default/arithmetic	427	142	statements in a transaction
 default/arithmetic	107	35	statements on an engine that forces an index path
 default/arithmetic	3	1	statements read by the index that their engine forces
@@ -1059,23 +1056,23 @@ default/arithmetic	10	3	statements with RETURNING in a transaction whose rows ar
 default/arithmetic	8	2	statements with RETURNING of their own that gave rows
 default/arithmetic	8	2	statements with RETURNING of their own whose rows are compared with the log
 default/arithmetic	5	1	statements with RETURNING that gave rows in a transaction
-default/arithmetic	44	14	statements with RETURNING with SQLite's error
+default/arithmetic	43	14	statements with RETURNING with SQLite's error
 default/arithmetic	20	6	statements with a value on the left
 default/arithmetic	9	3	statements with a value on the left with SQLite's error
 default/arithmetic	229	76	statements with arithmetic
-default/arithmetic	51	17	statements with arithmetic refused by the rules of its types
+default/arithmetic	52	17	statements with arithmetic refused by the rules of its types
 default/arithmetic	36	12	statements with arithmetic refused for its types in a transaction
-default/arithmetic	15	5	statements with arithmetic refused for its types of their own
+default/arithmetic	16	5	statements with arithmetic refused for its types of their own
 default/arithmetic	46	15	statements with arithmetic refused or failed in a transaction, checked by the rules
 default/arithmetic	6	2	statements with arithmetic that failed: s4ql: division by zero in a transaction
 default/arithmetic	4	1	statements with arithmetic that failed: s4ql: integer overflow in a transaction
 default/arithmetic	4	1	statements with arithmetic that failed: s4ql: integer overflow of their own
-default/arithmetic	94	31	statements with arithmetic with SQLite's error
+default/arithmetic	93	31	statements with arithmetic with SQLite's error
 default/arithmetic	63	21	statements with subqueries
 default/arithmetic	4	1	statements with subqueries in a transaction whose values are checked against SQLite's
 default/arithmetic	4	1	statements with subqueries of their own whose values are checked against SQLite's
 default/arithmetic	3	1	statements with subqueries that succeeded, whose subqueries the engine did not compute
-default/arithmetic	3	1	subqueries in a transaction: subquery whose value was NULL
+default/arithmetic	4	1	subqueries in a transaction: subquery whose value was NULL
 default/arithmetic	209	69	succeeded
 default/arithmetic	69	23	transactions committed
 default/arithmetic	6	2	transactions not committed
@@ -1087,7 +1084,7 @@ default/arithmetic	29	9	updates and deletes in a transaction whose count of chan
 default/arithmetic	9	3	updates and deletes of their own whose count of changes is compared with SQLite
 default/arithmetic	18	6	updates and deletes that change no row, compared with SQLite
 default/arithmetic	19	6	updates and deletes that succeeded and changed rows
-default/arithmetic	88	29	updates and deletes with SQLite's error
+default/arithmetic	87	29	updates and deletes with SQLite's error
 default/arithmetic	4	1	updates with arithmetic that changed rows in a transaction
 default/arithmetic	3	1	updates with arithmetic that changed rows of their own
 default/arithmetic	15	5	updates with arithmetic that succeeded in a transaction
@@ -1304,8 +1301,8 @@ default/textfunctions	3	1	statements with subqueries of their own whose values a
 default/textfunctions	3	1	statements with subqueries that failed: no lease
 default/textfunctions	3	1	statements with subqueries that succeeded, whose subqueries the engine did not compute
 default/textfunctions	5	1	statements with two subqueries or more that succeeded
-default/textfunctions	15	5	subqueries in a transaction: subquery whose value was NULL
-default/textfunctions	6	2	subqueries in a transaction: subquery whose value was that of its one row
+default/textfunctions	17	5	subqueries in a transaction: subquery whose value was NULL
+default/textfunctions	4	1	subqueries in a transaction: subquery whose value was that of its one row
 default/textfunctions	6	2	subqueries of the log: subquery whose value was NULL
 default/textfunctions	3	1	subqueries of their own: subquery whose value was NULL
 default/textfunctions	343	114	succeeded
@@ -1330,7 +1327,7 @@ default/textfunctions	9	3	updates with subqueries that succeeded, whose subqueri
 default/textfunctions	13	4	updates with subqueries with SQLite's error
 default/textfunctions	30	10	writes with arithmetic in the log
 idle	16	5	NULL values in the log
-idle	1760	586	SQLite's error
+idle	1753	584	SQLite's error
 idle	94	31	close and open
 idle	116	38	commits
 idle	37	12	commits of more than one statement
@@ -1342,7 +1339,7 @@ idle	14	4	create index: 1/1: index … already exists
 idle	7	2	create index: 1/1: no such column: …
 idle	131	43	create index: 1/1: no such table: …
 idle	11	3	create index: 1/1: there is already a table named …
-idle	16	5	create index: 8/8: attempt to write a readonly database
+idle	15	5	create index: 8/8: attempt to write a readonly database
 idle	51	17	create index: ok
 idle	14	4	create tables with a default in the log
 idle	10	3	deletes with subqueries with SQLite's error
@@ -1351,15 +1348,15 @@ idle	4	1	drop index: 8/8: attempt to write a readonly database
 idle	53	17	drop index: ok
 idle	436	145	failed: no lease
 idle	168	56	failed: stopped
-idle	936	312	failed: timeout
-idle	72	24	fault: broken read
+idle	937	312	failed: timeout
+idle	71	23	fault: broken read
 idle	43	14	fault: conflict
 idle	38	12	fault: cut-off
-idle	83	27	fault: lost request
-idle	109	36	fault: lost response
+idle	82	27	fault: lost request
+idle	110	36	fault: lost response
 idle	759	253	fault: no answer
 idle	18	6	fault: outage
-idle	273	91	fault: slow way
+idle	275	91	fault: slow way
 idle	4	1	fault: write applied after a crash
 idle	29	9	fault: write applied after its caller gave up
 idle	1215	405	fault: write stuck in the network
@@ -1369,50 +1366,51 @@ idle	138	=	integrity checks at the end
 idle	88	29	kept transactions ended for the lease
 idle	119	39	not run
 idle	50	16	pending
-idle	76	25	query not read to its end
-idle	248	82	read-only transactions
-idle	51	17	refused for the type
+idle	77	25	query not read to its end
+idle	247	82	read-only transactions
+idle	50	16	refused for the type
 idle	8	2	replays of a log with an index
 idle	43	14	rows of several columns
 idle	6	2	selects read by an index
 idle	11	3	selects with LIMIT that succeeded
-idle	79	26	selects with ORDER BY with SQLite's error
+idle	78	26	selects with ORDER BY with SQLite's error
 idle	172	57	selects with WHERE in a transaction compared with SQLite
 idle	22	7	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
 idle	28	9	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
 idle	4	1	selects with WHERE in a transaction that give rows, compared with SQLite
-idle	155	51	selects with WHERE of their own compared with SQLite
+idle	153	51	selects with WHERE of their own compared with SQLite
 idle	36	12	selects with WHERE of their own compared with SQLite, on an engine that forces an index path
 idle	34	11	selects with WHERE of their own compared with SQLite, on an engine that reads every row
 idle	4	1	selects with WHERE of their own that give rows, compared with SQLite
 idle	5	1	selects with arithmetic that succeeded in a transaction
 idle	6	2	selects with arithmetic that succeeded of their own
-idle	36	12	selects with subqueries with SQLite's error
-idle	441	147	skipped
-idle	2336	778	statements in a transaction
+idle	35	11	selects with subqueries with SQLite's error
+idle	440	146	skipped
+idle	2330	776	statements in a transaction
 idle	117	39	statements of IF NOT EXISTS or IF EXISTS that did nothing
 idle	52	17	statements of IF NOT EXISTS or IF EXISTS that did their work
-idle	76	25	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+idle	75	25	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
 idle	524	174	statements on an engine that forces an index path
 idle	14	4	statements read by the index that their engine forces
-idle	70	23	statements that do nothing in a transaction, compared with SQLite
-idle	47	15	statements that do nothing, compared with SQLite
-idle	242	80	statements with RETURNING
+idle	69	23	statements that do nothing in a transaction, compared with SQLite
+idle	48	16	statements that do nothing, compared with SQLite
+idle	240	80	statements with RETURNING
 idle	4	1	statements with RETURNING in a transaction whose rows are compared with SQLite
-idle	77	25	statements with RETURNING with SQLite's error
-idle	260	86	statements with a value on the left
-idle	11	3	statements with a value on the left read by a key or an index
-idle	110	36	statements with a value on the left with SQLite's error
-idle	229	76	statements with arithmetic
-idle	15	5	statements with arithmetic refused by the rules of its types
-idle	12	4	statements with arithmetic refused for its types in a transaction
+idle	78	26	statements with RETURNING with SQLite's error
+idle	257	85	statements with a value on the left
+idle	10	3	statements with a value on the left read by a key or an index
+idle	108	36	statements with a value on the left with SQLite's error
+idle	226	75	statements with arithmetic
+idle	14	4	statements with arithmetic refused by the rules of its types
+idle	11	3	statements with arithmetic refused for its types in a transaction
 idle	3	1	statements with arithmetic refused for its types of their own
-idle	12	4	statements with arithmetic refused or failed in a transaction, checked by the rules
-idle	100	33	statements with arithmetic with SQLite's error
-idle	106	35	statements with subqueries
+idle	11	3	statements with arithmetic refused or failed in a transaction, checked by the rules
+idle	96	32	statements with arithmetic with SQLite's error
+idle	104	34	statements with subqueries
 idle	9	3	statements with subqueries that failed: no lease
-idle	16	5	statements with subqueries that failed: timeout
-idle	823	274	succeeded
+idle	15	5	statements with subqueries that failed: timeout
+idle	3	1	statements with subqueries that succeeded, whose subqueries the engine did not compute
+idle	824	274	succeeded
 idle	33	11	texts of several statements in a transaction
 idle	25	8	texts of several statements of their own
 idle	5	1	texts of several statements refused before any statement ran
@@ -1421,18 +1419,18 @@ idle	4	1	texts of several statements that failed after a statement succeeded, as
 idle	23	7	texts of several statements that failed at their first statement in a transaction
 idle	20	6	texts of several statements that failed at their first statement of their own
 idle	3	1	texts of several statements that ran to their end in a transaction
-idle	223	74	transactions committed
+idle	221	73	transactions committed
 idle	88	29	transactions ended for the lease
 idle	19	6	transactions not committed
-idle	228	76	transactions rolled back
+idle	229	76	transactions rolled back
 idle	5	1	transactions unknown
 idle	5	1	unknown
-idle	907	302	updates and deletes
+idle	905	301	updates and deletes
 idle	101	33	updates and deletes in a transaction whose count of changes is compared with SQLite
 idle	3	1	updates and deletes of their own whose count of changes is compared with SQLite
 idle	13	4	updates and deletes that change no row, compared with SQLite
 idle	28	9	updates and deletes that succeeded and changed rows
-idle	338	112	updates and deletes with SQLite's error
+idle	336	112	updates and deletes with SQLite's error
 idle	6	2	updates read by an index
 idle	7	2	updates with arithmetic that succeeded in a transaction
 idle	3	1	updates with subqueries that succeeded
@@ -1440,7 +1438,7 @@ idle	9	3	updates with subqueries with SQLite's error
 idle	11	3	values of a default in the log
 idle	3	1	writes with arithmetic in the log
 idle/mixed	8	2	NULL values in the log
-idle/mixed	823	274	SQLite's error
+idle/mixed	816	272	SQLite's error
 idle/mixed	48	16	close and open
 idle/mixed	49	16	commits
 idle/mixed	13	4	commits of more than one statement
@@ -1451,7 +1449,7 @@ idle/mixed	16	5	crash, then an empty cache
 idle/mixed	9	3	create index: 1/1: index … already exists
 idle/mixed	67	22	create index: 1/1: no such table: …
 idle/mixed	7	2	create index: 1/1: there is already a table named …
-idle/mixed	4	1	create index: 8/8: attempt to write a readonly database
+idle/mixed	3	1	create index: 8/8: attempt to write a readonly database
 idle/mixed	17	5	create index: ok
 idle/mixed	14	4	create tables with a default in the log
 idle/mixed	10	3	deletes with subqueries with SQLite's error
@@ -1460,15 +1458,15 @@ idle/mixed	3	1	drop index: 8/8: attempt to write a readonly database
 idle/mixed	27	9	drop index: ok
 idle/mixed	220	73	failed: no lease
 idle/mixed	98	32	failed: stopped
-idle/mixed	444	148	failed: timeout
-idle/mixed	29	9	fault: broken read
+idle/mixed	445	148	failed: timeout
+idle/mixed	28	9	fault: broken read
 idle/mixed	17	5	fault: conflict
 idle/mixed	16	5	fault: cut-off
-idle/mixed	42	14	fault: lost request
-idle/mixed	57	19	fault: lost response
+idle/mixed	41	13	fault: lost request
+idle/mixed	58	19	fault: lost response
 idle/mixed	367	122	fault: no answer
 idle/mixed	11	3	fault: outage
-idle/mixed	133	44	fault: slow way
+idle/mixed	135	45	fault: slow way
 idle/mixed	14	4	fault: write applied after its caller gave up
 idle/mixed	553	184	fault: write stuck in the network
 idle/mixed	33	=	integrity checks after a crash
@@ -1477,47 +1475,48 @@ idle/mixed	66	=	integrity checks at the end
 idle/mixed	40	13	kept transactions ended for the lease
 idle/mixed	119	39	not run
 idle/mixed	25	8	pending
-idle/mixed	21	7	query not read to its end
-idle/mixed	105	35	read-only transactions
-idle/mixed	35	11	refused for the type
+idle/mixed	22	7	query not read to its end
+idle/mixed	104	34	read-only transactions
+idle/mixed	34	11	refused for the type
 idle/mixed	5	1	replays of a log with an index
 idle/mixed	20	6	rows of several columns
 idle/mixed	11	3	selects with LIMIT that succeeded
-idle/mixed	79	26	selects with ORDER BY with SQLite's error
+idle/mixed	78	26	selects with ORDER BY with SQLite's error
 idle/mixed	68	22	selects with WHERE in a transaction compared with SQLite
 idle/mixed	9	3	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
 idle/mixed	16	5	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
-idle/mixed	79	26	selects with WHERE of their own compared with SQLite
+idle/mixed	77	25	selects with WHERE of their own compared with SQLite
 idle/mixed	15	5	selects with WHERE of their own compared with SQLite, on an engine that forces an index path
 idle/mixed	22	7	selects with WHERE of their own compared with SQLite, on an engine that reads every row
 idle/mixed	5	1	selects with arithmetic that succeeded in a transaction
 idle/mixed	6	2	selects with arithmetic that succeeded of their own
-idle/mixed	36	12	selects with subqueries with SQLite's error
-idle/mixed	425	141	skipped
-idle/mixed	1091	363	statements in a transaction
+idle/mixed	35	11	selects with subqueries with SQLite's error
+idle/mixed	424	141	skipped
+idle/mixed	1085	361	statements in a transaction
 idle/mixed	65	21	statements of IF NOT EXISTS or IF EXISTS that did nothing
 idle/mixed	27	9	statements of IF NOT EXISTS or IF EXISTS that did their work
-idle/mixed	50	16	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+idle/mixed	49	16	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
 idle/mixed	191	63	statements on an engine that forces an index path
 idle/mixed	3	1	statements read by the index that their engine forces
-idle/mixed	37	12	statements that do nothing in a transaction, compared with SQLite
-idle/mixed	28	9	statements that do nothing, compared with SQLite
-idle/mixed	242	80	statements with RETURNING
+idle/mixed	36	12	statements that do nothing in a transaction, compared with SQLite
+idle/mixed	29	9	statements that do nothing, compared with SQLite
+idle/mixed	240	80	statements with RETURNING
 idle/mixed	4	1	statements with RETURNING in a transaction whose rows are compared with SQLite
-idle/mixed	77	25	statements with RETURNING with SQLite's error
-idle/mixed	260	86	statements with a value on the left
-idle/mixed	11	3	statements with a value on the left read by a key or an index
-idle/mixed	110	36	statements with a value on the left with SQLite's error
-idle/mixed	229	76	statements with arithmetic
-idle/mixed	15	5	statements with arithmetic refused by the rules of its types
-idle/mixed	12	4	statements with arithmetic refused for its types in a transaction
+idle/mixed	78	26	statements with RETURNING with SQLite's error
+idle/mixed	257	85	statements with a value on the left
+idle/mixed	10	3	statements with a value on the left read by a key or an index
+idle/mixed	108	36	statements with a value on the left with SQLite's error
+idle/mixed	226	75	statements with arithmetic
+idle/mixed	14	4	statements with arithmetic refused by the rules of its types
+idle/mixed	11	3	statements with arithmetic refused for its types in a transaction
 idle/mixed	3	1	statements with arithmetic refused for its types of their own
-idle/mixed	12	4	statements with arithmetic refused or failed in a transaction, checked by the rules
-idle/mixed	100	33	statements with arithmetic with SQLite's error
-idle/mixed	106	35	statements with subqueries
+idle/mixed	11	3	statements with arithmetic refused or failed in a transaction, checked by the rules
+idle/mixed	96	32	statements with arithmetic with SQLite's error
+idle/mixed	104	34	statements with subqueries
 idle/mixed	9	3	statements with subqueries that failed: no lease
-idle/mixed	16	5	statements with subqueries that failed: timeout
-idle/mixed	285	95	succeeded
+idle/mixed	15	5	statements with subqueries that failed: timeout
+idle/mixed	3	1	statements with subqueries that succeeded, whose subqueries the engine did not compute
+idle/mixed	286	95	succeeded
 idle/mixed	33	11	texts of several statements in a transaction
 idle/mixed	25	8	texts of several statements of their own
 idle/mixed	5	1	texts of several statements refused before any statement ran
@@ -1526,16 +1525,16 @@ idle/mixed	4	1	texts of several statements that failed after a statement succeed
 idle/mixed	23	7	texts of several statements that failed at their first statement in a transaction
 idle/mixed	20	6	texts of several statements that failed at their first statement of their own
 idle/mixed	3	1	texts of several statements that ran to their end in a transaction
-idle/mixed	93	31	transactions committed
+idle/mixed	91	30	transactions committed
 idle/mixed	40	13	transactions ended for the lease
 idle/mixed	6	2	transactions not committed
-idle/mixed	104	34	transactions rolled back
+idle/mixed	105	35	transactions rolled back
 idle/mixed	3	1	transactions unknown
-idle/mixed	419	139	updates and deletes
+idle/mixed	417	139	updates and deletes
 idle/mixed	23	7	updates and deletes in a transaction whose count of changes is compared with SQLite
 idle/mixed	6	2	updates and deletes that change no row, compared with SQLite
 idle/mixed	4	1	updates and deletes that succeeded and changed rows
-idle/mixed	142	47	updates and deletes with SQLite's error
+idle/mixed	140	46	updates and deletes with SQLite's error
 idle/mixed	7	2	updates with arithmetic that succeeded in a transaction
 idle/mixed	3	1	updates with subqueries that succeeded
 idle/mixed	9	3	updates with subqueries with SQLite's error
@@ -1726,312 +1725,314 @@ idle/transactions	5	1	updates and deletes that change no row, compared with SQLi
 idle/transactions	17	5	updates and deletes that succeeded and changed rows
 idle/transactions	105	35	updates and deletes with SQLite's error
 idle/transactions	5	1	updates read by an index
-hammer	776	258	NULL values in the log
-hammer	16101	5367	SQLite's error
-hammer	3574	1191	commits
-hammer	828	276	commits of more than one statement
-hammer	1410	470	commits with a parameter
-hammer	5916	1972	committed writes
-hammer	362	120	create index: 1/1: index … already exists
+hammer	783	261	NULL values in the log
+hammer	16114	5371	SQLite's error
+hammer	3592	1197	commits
+hammer	833	277	commits of more than one statement
+hammer	1414	471	commits with a parameter
+hammer	5915	1971	committed writes
+hammer	356	118	create index: 1/1: index … already exists
 hammer	48	16	create index: 1/1: no such column: …
-hammer	565	188	create index: 1/1: no such table: …
-hammer	396	132	create index: 1/1: there is already a table named …
-hammer	94	31	create index: 8/8: attempt to write a readonly database
-hammer	552	184	create index: ok
-hammer	129	43	create tables with a default in the log
+hammer	567	189	create index: 1/1: no such table: …
+hammer	397	132	create index: 1/1: there is already a table named …
+hammer	92	30	create index: 8/8: attempt to write a readonly database
+hammer	554	184	create index: ok
+hammer	128	42	create tables with a default in the log
 hammer	32	10	deletes read by an index
 hammer	11	3	deletes with arithmetic that changed rows in a transaction
-hammer	12	4	deletes with arithmetic that changed rows of their own
-hammer	53	17	deletes with arithmetic that succeeded in a transaction
+hammer	14	4	deletes with arithmetic that changed rows of their own
+hammer	51	17	deletes with arithmetic that succeeded in a transaction
 hammer	40	13	deletes with arithmetic that succeeded of their own
-hammer	8	2	deletes with subqueries and RETURNING that gave rows
-hammer	16	5	deletes with subqueries that changed rows in a transaction
-hammer	10	3	deletes with subqueries that failed with ErrSubqueryRows
-hammer	237	79	deletes with subqueries that succeeded
-hammer	154	51	deletes with subqueries that succeeded in a transaction
-hammer	83	27	deletes with subqueries that succeeded of their own
-hammer	136	45	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
-hammer	75	25	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
-hammer	336	112	deletes with subqueries with SQLite's error
-hammer	456	152	drop index: 1/1: no such index: …
+hammer	7	2	deletes with subqueries and RETURNING that gave rows
+hammer	13	4	deletes with subqueries that changed rows in a transaction
+hammer	4	1	deletes with subqueries that changed rows of their own
+hammer	8	2	deletes with subqueries that failed with ErrSubqueryRows
+hammer	230	76	deletes with subqueries that succeeded
+hammer	144	48	deletes with subqueries that succeeded in a transaction
+hammer	86	28	deletes with subqueries that succeeded of their own
+hammer	124	41	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
+hammer	80	26	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
+hammer	346	115	deletes with subqueries with SQLite's error
+hammer	459	153	drop index: 1/1: no such index: …
 hammer	22	7	drop index: 8/8: attempt to write a readonly database
-hammer	294	98	drop index: ok
-hammer	97	32	evaluation errors that SQLite's result of their operator justifies
-hammer	973	324	failed: no lease
-hammer	2355	785	failed: timeout
+hammer	295	98	drop index: ok
+hammer	90	30	evaluation errors that SQLite's result of their operator justifies
+hammer	972	324	failed: no lease
+hammer	2350	783	failed: timeout
 hammer	16	5	fault: broken read
-hammer	132	44	fault: conflict
-hammer	46	15	fault: cut-off
+hammer	134	44	fault: conflict
+hammer	48	16	fault: cut-off
 hammer	201	67	fault: lost request
 hammer	159	53	fault: lost response
-hammer	209	69	fault: no answer
-hammer	19	6	fault: outage
-hammer	401	133	fault: slow way
-hammer	82	27	fault: write applied after its caller gave up
-hammer	356	118	fault: write stuck in the network
-hammer	43	14	indexes dropped while the rows of a query that read by them were open
+hammer	206	68	fault: no answer
+hammer	17	5	fault: outage
+hammer	400	133	fault: slow way
+hammer	79	26	fault: write applied after its caller gave up
+hammer	358	119	fault: write stuck in the network
+hammer	45	15	indexes dropped while the rows of a query that read by them were open
 hammer	179	=	integrity checks after the replay
 hammer	179	=	integrity checks at the end
-hammer	1990	663	not run
-hammer	1276	425	query not read to its end
-hammer	1636	545	read-only transactions
-hammer	1726	575	refused for the type
+hammer	1984	661	not run
+hammer	1278	426	query not read to its end
+hammer	1633	544	read-only transactions
+hammer	1755	585	refused for the type
 hammer	72	24	replays of a log with an index
-hammer	2509	836	rows of several columns
-hammer	207	69	selects read by an index
-hammer	104	34	selects refused for a LIMIT whose ORDER BY can tie
-hammer	54	18	selects with LIMIT and without ORDER BY with SQLite's error
-hammer	707	235	selects with LIMIT that succeeded
-hammer	117	39	selects with ORDER BY that gave rows
-hammer	764	254	selects with ORDER BY with SQLite's error
-hammer	2088	696	selects with WHERE in a transaction compared with SQLite
+hammer	2524	841	rows of several columns
+hammer	206	68	selects read by an index
+hammer	106	35	selects refused for a LIMIT whose ORDER BY can tie
+hammer	51	17	selects with LIMIT and without ORDER BY with SQLite's error
+hammer	705	235	selects with LIMIT that succeeded
+hammer	119	39	selects with ORDER BY that gave rows
+hammer	762	254	selects with ORDER BY with SQLite's error
+hammer	2082	694	selects with WHERE in a transaction compared with SQLite
 hammer	72	24	selects with WHERE in a transaction compared with SQLite, read by an index
-hammer	227	75	selects with WHERE in a transaction that give rows, compared with SQLite
-hammer	1388	462	selects with WHERE of their own compared with SQLite
-hammer	40	13	selects with WHERE of their own compared with SQLite, read by an index
-hammer	162	54	selects with WHERE of their own that give rows, compared with SQLite
-hammer	246	82	selects with arithmetic that succeeded in a transaction
-hammer	159	53	selects with arithmetic that succeeded of their own
-hammer	18	6	selects with subqueries that failed with ErrSubqueryRows
-hammer	29	9	selects with subqueries that gave rows
-hammer	335	111	selects with subqueries that succeeded
-hammer	202	67	selects with subqueries that succeeded in a transaction
-hammer	133	44	selects with subqueries that succeeded of their own
-hammer	161	53	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
-hammer	118	39	selects with subqueries that succeeded, whose subqueries the engine computed of their own
-hammer	22	7	selects with subqueries that the engine computed in a read-only transaction after a write was committed
-hammer	449	149	selects with subqueries with SQLite's error
-hammer	4492	1497	skipped
-hammer	22080	7360	statements in a transaction
-hammer	632	210	statements of IF NOT EXISTS or IF EXISTS that did nothing
-hammer	281	93	statements of IF NOT EXISTS or IF EXISTS that did their work
-hammer	255	85	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-hammer	337	112	statements that do nothing in a transaction, compared with SQLite
-hammer	295	98	statements that do nothing, compared with SQLite
-hammer	5003	1667	statements with RETURNING
-hammer	587	195	statements with RETURNING in a transaction whose rows are compared with SQLite
-hammer	127	42	statements with RETURNING of their own that gave rows
+hammer	238	79	selects with WHERE in a transaction that give rows, compared with SQLite
+hammer	1378	459	selects with WHERE of their own compared with SQLite
+hammer	41	13	selects with WHERE of their own compared with SQLite, read by an index
+hammer	161	53	selects with WHERE of their own that give rows, compared with SQLite
+hammer	238	79	selects with arithmetic that succeeded in a transaction
+hammer	156	52	selects with arithmetic that succeeded of their own
+hammer	19	6	selects with subqueries that failed with ErrSubqueryRows
+hammer	40	13	selects with subqueries that gave rows
+hammer	7	2	selects with subqueries that gave rows in a read-only transaction after a write was committed
+hammer	339	113	selects with subqueries that succeeded
+hammer	207	69	selects with subqueries that succeeded in a transaction
+hammer	132	44	selects with subqueries that succeeded of their own
+hammer	166	55	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
+hammer	117	39	selects with subqueries that succeeded, whose subqueries the engine computed of their own
+hammer	25	8	selects with subqueries that the engine computed in a read-only transaction after a write was committed
+hammer	433	144	selects with subqueries with SQLite's error
+hammer	4508	1502	skipped
+hammer	22020	7340	statements in a transaction
+hammer	624	208	statements of IF NOT EXISTS or IF EXISTS that did nothing
+hammer	282	94	statements of IF NOT EXISTS or IF EXISTS that did their work
+hammer	253	84	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+hammer	331	110	statements that do nothing in a transaction, compared with SQLite
+hammer	293	97	statements that do nothing, compared with SQLite
+hammer	5001	1667	statements with RETURNING
+hammer	566	188	statements with RETURNING in a transaction whose rows are compared with SQLite
+hammer	128	42	statements with RETURNING of their own that gave rows
 hammer	17	5	statements with RETURNING of their own through Query that failed in their write transaction
 hammer	15	5	statements with RETURNING of their own through Query whose outcome is unknown
-hammer	127	42	statements with RETURNING of their own whose rows are compared with the log
-hammer	223	74	statements with RETURNING that gave rows in a transaction
-hammer	88	29	statements with RETURNING that gave rows in a transaction that was rolled back
-hammer	2176	725	statements with RETURNING with SQLite's error
-hammer	33	11	statements with a correlated subquery, refused
-hammer	63	21	statements with a subquery of another type than its column, refused
-hammer	2144	714	statements with a value on the left
-hammer	365	121	statements with a value on the left read by a key or an index
-hammer	56	18	statements with a value on the left that found rows
-hammer	856	285	statements with a value on the left with SQLite's error
-hammer	2774	924	statements with arithmetic
-hammer	469	156	statements with arithmetic refused by the rules of its types
-hammer	294	98	statements with arithmetic refused for its types in a transaction
-hammer	175	58	statements with arithmetic refused for its types of their own
-hammer	357	119	statements with arithmetic refused or failed in a transaction, checked by the rules
-hammer	19	6	statements with arithmetic that failed: s4ql: division by zero in a transaction
+hammer	128	42	statements with RETURNING of their own whose rows are compared with the log
+hammer	224	74	statements with RETURNING that gave rows in a transaction
+hammer	87	29	statements with RETURNING that gave rows in a transaction that was rolled back
+hammer	2186	728	statements with RETURNING with SQLite's error
+hammer	35	11	statements with a correlated subquery, refused
+hammer	65	21	statements with a subquery of another type than its column, refused
+hammer	2147	715	statements with a value on the left
+hammer	369	123	statements with a value on the left read by a key or an index
+hammer	61	20	statements with a value on the left that found rows
+hammer	867	289	statements with a value on the left with SQLite's error
+hammer	2776	925	statements with arithmetic
+hammer	486	162	statements with arithmetic refused by the rules of its types
+hammer	303	101	statements with arithmetic refused for its types in a transaction
+hammer	183	61	statements with arithmetic refused for its types of their own
+hammer	362	120	statements with arithmetic refused or failed in a transaction, checked by the rules
+hammer	17	5	statements with arithmetic that failed: s4ql: division by zero in a transaction
 hammer	16	5	statements with arithmetic that failed: s4ql: division by zero of their own
 hammer	31	10	statements with arithmetic that failed: s4ql: integer overflow in a transaction
-hammer	10	3	statements with arithmetic that failed: s4ql: integer overflow of their own
-hammer	13	4	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
-hammer	8	2	statements with arithmetic that failed: s4ql: real result that is not finite of their own
-hammer	1009	336	statements with arithmetic with SQLite's error
-hammer	3211	1070	statements with subqueries
-hammer	97	32	statements with subqueries and an argument of LIMIT that s4ql refuses
-hammer	535	178	statements with subqueries in a transaction whose values are checked against SQLite's
-hammer	185	61	statements with subqueries of the log whose values are checked against SQLite's
-hammer	277	92	statements with subqueries of their own whose values are checked against SQLite's
-hammer	12	4	statements with subqueries refused in a transaction whose values are checked against SQLite's
-hammer	9	3	statements with subqueries refused of their own whose values are checked against SQLite's
-hammer	62	20	statements with subqueries that failed: no lease
-hammer	164	54	statements with subqueries that failed: timeout
-hammer	116	38	statements with subqueries that succeeded, whose subqueries the engine did not compute
-hammer	79	26	statements with two subqueries or more that succeeded
-hammer	25	8	subqueries in a transaction: subquery that gave ErrSubqueryRows
-hammer	357	119	subqueries in a transaction: subquery whose value was NULL
-hammer	216	72	subqueries in a transaction: subquery whose value was that of its one row
-hammer	116	38	subqueries of the log: subquery whose value was NULL
-hammer	81	27	subqueries of the log: subquery whose value was that of its one row
-hammer	20	6	subqueries of their own: subquery that gave ErrSubqueryRows
-hammer	209	69	subqueries of their own: subquery whose value was NULL
-hammer	88	29	subqueries of their own: subquery whose value was that of its one row
-hammer	12053	4017	succeeded
-hammer	704	234	texts of several statements in a transaction
-hammer	462	154	texts of several statements of their own
+hammer	11	3	statements with arithmetic that failed: s4ql: integer overflow of their own
+hammer	11	3	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
+hammer	4	1	statements with arithmetic that failed: s4ql: real result that is not finite of their own
+hammer	1020	340	statements with arithmetic with SQLite's error
+hammer	3213	1071	statements with subqueries
+hammer	92	30	statements with subqueries and an argument of LIMIT that s4ql refuses
+hammer	521	173	statements with subqueries in a transaction whose values are checked against SQLite's
+hammer	196	65	statements with subqueries of the log whose values are checked against SQLite's
+hammer	278	92	statements with subqueries of their own whose values are checked against SQLite's
+hammer	13	4	statements with subqueries refused in a transaction whose values are checked against SQLite's
+hammer	7	2	statements with subqueries refused of their own whose values are checked against SQLite's
+hammer	58	19	statements with subqueries that failed: no lease
+hammer	166	55	statements with subqueries that failed: timeout
+hammer	112	37	statements with subqueries that succeeded, whose subqueries the engine did not compute
+hammer	78	26	statements with two subqueries or more that succeeded
+hammer	26	8	subqueries in a transaction: subquery that gave ErrSubqueryRows
+hammer	326	108	subqueries in a transaction: subquery whose value was NULL
+hammer	227	75	subqueries in a transaction: subquery whose value was that of its one row
+hammer	109	36	subqueries of the log: subquery whose value was NULL
+hammer	97	32	subqueries of the log: subquery whose value was that of its one row
+hammer	16	5	subqueries of their own: subquery that gave ErrSubqueryRows
+hammer	211	70	subqueries of their own: subquery whose value was NULL
+hammer	91	30	subqueries of their own: subquery whose value was that of its one row
+hammer	12015	4005	succeeded
+hammer	700	233	texts of several statements in a transaction
+hammer	464	154	texts of several statements of their own
 hammer	126	42	texts of several statements refused before any statement ran
-hammer	160	53	texts of several statements that failed after a statement succeeded in a transaction
-hammer	111	37	texts of several statements that failed after a statement succeeded of their own
-hammer	163	54	texts of several statements that failed after a statement succeeded, as SQLite's error
-hammer	55	18	texts of several statements that failed after a statement succeeded, as failed
+hammer	159	53	texts of several statements that failed after a statement succeeded in a transaction
+hammer	114	38	texts of several statements that failed after a statement succeeded of their own
+hammer	164	54	texts of several statements that failed after a statement succeeded, as SQLite's error
+hammer	56	18	texts of several statements that failed after a statement succeeded, as failed
 hammer	51	17	texts of several statements that failed after a statement succeeded, as skipped
-hammer	372	124	texts of several statements that failed at their first statement in a transaction
-hammer	270	90	texts of several statements that failed at their first statement of their own
+hammer	369	123	texts of several statements that failed at their first statement in a transaction
+hammer	269	89	texts of several statements that failed at their first statement of their own
 hammer	97	32	texts of several statements that ran to their end in a transaction
 hammer	30	10	texts of several statements that ran to their end of their own
 hammer	27	9	texts of several statements with a commit of each of two statements or more
-hammer	63	21	texts of several statements with one commit
-hammer	3598	1199	transactions committed
-hammer	174	58	transactions not committed
-hammer	1264	421	transactions rolled back
-hammer	99	33	transactions unknown
-hammer	170	56	unknown
-hammer	8729	2909	updates and deletes
-hammer	1555	518	updates and deletes in a transaction whose count of changes is compared with SQLite
-hammer	268	89	updates and deletes of their own whose count of changes is compared with SQLite
+hammer	65	21	texts of several statements with one commit
+hammer	3597	1199	transactions committed
+hammer	168	56	transactions not committed
+hammer	1250	416	transactions rolled back
+hammer	98	32	transactions unknown
+hammer	172	57	unknown
+hammer	8736	2912	updates and deletes
+hammer	1529	509	updates and deletes in a transaction whose count of changes is compared with SQLite
+hammer	277	92	updates and deletes of their own whose count of changes is compared with SQLite
 hammer	715	238	updates and deletes that change no row, compared with SQLite
-hammer	787	262	updates and deletes that succeeded and changed rows
-hammer	3644	1214	updates and deletes with SQLite's error
-hammer	34	11	updates read by an index
-hammer	44	14	updates with arithmetic that changed rows in a transaction
+hammer	796	265	updates and deletes that succeeded and changed rows
+hammer	3672	1224	updates and deletes with SQLite's error
+hammer	33	11	updates read by an index
+hammer	43	14	updates with arithmetic that changed rows in a transaction
 hammer	25	8	updates with arithmetic that changed rows of their own
 hammer	169	56	updates with arithmetic that succeeded in a transaction
-hammer	110	36	updates with arithmetic that succeeded of their own
-hammer	34	11	updates with subqueries and RETURNING that gave rows
-hammer	38	12	updates with subqueries that changed rows in a transaction
-hammer	15	5	updates with subqueries that changed rows of their own
-hammer	17	5	updates with subqueries that failed with ErrSubqueryRows
-hammer	397	132	updates with subqueries that succeeded
-hammer	244	81	updates with subqueries that succeeded in a transaction
-hammer	153	51	updates with subqueries that succeeded of their own
-hammer	228	76	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
-hammer	135	45	updates with subqueries that succeeded, whose subqueries the engine computed of their own
-hammer	620	206	updates with subqueries with SQLite's error
-hammer	191	63	values of a default in the log
-hammer	157	52	writes with arithmetic in the log
+hammer	108	36	updates with arithmetic that succeeded of their own
+hammer	44	14	updates with subqueries and RETURNING that gave rows
+hammer	44	14	updates with subqueries that changed rows in a transaction
+hammer	18	6	updates with subqueries that changed rows of their own
+hammer	15	5	updates with subqueries that failed with ErrSubqueryRows
+hammer	391	130	updates with subqueries that succeeded
+hammer	237	79	updates with subqueries that succeeded in a transaction
+hammer	154	51	updates with subqueries that succeeded of their own
+hammer	219	73	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
+hammer	142	47	updates with subqueries that succeeded, whose subqueries the engine computed of their own
+hammer	624	208	updates with subqueries with SQLite's error
+hammer	188	62	values of a default in the log
+hammer	159	53	writes with arithmetic in the log
 hammer/mixed	74	24	NULL values in the log
-hammer/mixed	2922	974	SQLite's error
-hammer/mixed	525	175	commits
-hammer/mixed	81	27	commits of more than one statement
-hammer/mixed	115	38	commits with a parameter
-hammer/mixed	726	242	committed writes
-hammer/mixed	47	15	create index: 1/1: index … already exists
+hammer/mixed	2899	966	SQLite's error
+hammer/mixed	528	176	commits
+hammer/mixed	79	26	commits of more than one statement
+hammer/mixed	114	38	commits with a parameter
+hammer/mixed	721	240	committed writes
+hammer/mixed	49	16	create index: 1/1: index … already exists
 hammer/mixed	19	6	create index: 1/1: no such column: …
-hammer/mixed	163	54	create index: 1/1: no such table: …
-hammer/mixed	119	39	create index: 1/1: there is already a table named …
-hammer/mixed	18	6	create index: 8/8: attempt to write a readonly database
-hammer/mixed	118	39	create index: ok
-hammer/mixed	63	21	create tables with a default in the log
-hammer/mixed	3	1	deletes with arithmetic that changed rows of their own
-hammer/mixed	3	1	deletes with arithmetic that succeeded in a transaction
+hammer/mixed	159	53	create index: 1/1: no such table: …
+hammer/mixed	120	40	create index: 1/1: there is already a table named …
+hammer/mixed	19	6	create index: 8/8: attempt to write a readonly database
+hammer/mixed	116	38	create index: ok
+hammer/mixed	62	20	create tables with a default in the log
+hammer/mixed	4	1	deletes with arithmetic that changed rows of their own
+hammer/mixed	4	1	deletes with arithmetic that succeeded in a transaction
 hammer/mixed	7	2	deletes with arithmetic that succeeded of their own
-hammer/mixed	7	2	deletes with subqueries that succeeded
+hammer/mixed	8	2	deletes with subqueries that succeeded
 hammer/mixed	4	1	deletes with subqueries that succeeded in a transaction
-hammer/mixed	3	1	deletes with subqueries that succeeded of their own
+hammer/mixed	4	1	deletes with subqueries that succeeded of their own
 hammer/mixed	4	1	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
-hammer/mixed	3	1	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
-hammer/mixed	25	8	deletes with subqueries with SQLite's error
+hammer/mixed	4	1	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
+hammer/mixed	24	8	deletes with subqueries with SQLite's error
 hammer/mixed	71	23	drop index: 1/1: no such index: …
-hammer/mixed	78	26	drop index: ok
+hammer/mixed	77	25	drop index: ok
 hammer/mixed	9	3	evaluation errors that SQLite's result of their operator justifies
-hammer/mixed	147	49	failed: no lease
-hammer/mixed	381	127	failed: timeout
-hammer/mixed	21	7	fault: conflict
-hammer/mixed	9	3	fault: cut-off
-hammer/mixed	39	13	fault: lost request
-hammer/mixed	30	10	fault: lost response
-hammer/mixed	25	8	fault: no answer
-hammer/mixed	56	18	fault: slow way
-hammer/mixed	7	2	fault: write applied after its caller gave up
-hammer/mixed	37	12	fault: write stuck in the network
+hammer/mixed	155	51	failed: no lease
+hammer/mixed	382	127	failed: timeout
+hammer/mixed	23	7	fault: conflict
+hammer/mixed	11	3	fault: cut-off
+hammer/mixed	41	13	fault: lost request
+hammer/mixed	29	9	fault: lost response
+hammer/mixed	28	9	fault: no answer
+hammer/mixed	58	19	fault: slow way
+hammer/mixed	8	2	fault: write applied after its caller gave up
+hammer/mixed	40	13	fault: write stuck in the network
 hammer/mixed	33	=	integrity checks after the replay
 hammer/mixed	33	=	integrity checks at the end
-hammer/mixed	304	101	not run
-hammer/mixed	124	41	query not read to its end
-hammer/mixed	240	80	read-only transactions
+hammer/mixed	298	99	not run
+hammer/mixed	126	42	query not read to its end
+hammer/mixed	239	79	read-only transactions
 hammer/mixed	249	83	refused for the type
-hammer/mixed	12	4	replays of a log with an index
+hammer/mixed	13	4	replays of a log with an index
 hammer/mixed	170	56	rows of several columns
 hammer/mixed	5	1	selects read by an index
-hammer/mixed	15	5	selects refused for a LIMIT whose ORDER BY can tie
+hammer/mixed	14	4	selects refused for a LIMIT whose ORDER BY can tie
 hammer/mixed	3	1	selects with LIMIT and without ORDER BY with SQLite's error
 hammer/mixed	89	29	selects with LIMIT that succeeded
-hammer/mixed	28	9	selects with ORDER BY that gave rows
-hammer/mixed	181	60	selects with ORDER BY with SQLite's error
-hammer/mixed	233	77	selects with WHERE in a transaction compared with SQLite
+hammer/mixed	27	9	selects with ORDER BY that gave rows
+hammer/mixed	180	60	selects with ORDER BY with SQLite's error
+hammer/mixed	228	76	selects with WHERE in a transaction compared with SQLite
 hammer/mixed	20	6	selects with WHERE in a transaction that give rows, compared with SQLite
 hammer/mixed	176	58	selects with WHERE of their own compared with SQLite
 hammer/mixed	16	5	selects with WHERE of their own that give rows, compared with SQLite
 hammer/mixed	23	7	selects with arithmetic that succeeded in a transaction
 hammer/mixed	24	8	selects with arithmetic that succeeded of their own
 hammer/mixed	4	1	selects with subqueries that gave rows
-hammer/mixed	25	8	selects with subqueries that succeeded
-hammer/mixed	13	4	selects with subqueries that succeeded in a transaction
+hammer/mixed	26	8	selects with subqueries that succeeded
+hammer/mixed	14	4	selects with subqueries that succeeded in a transaction
 hammer/mixed	12	4	selects with subqueries that succeeded of their own
-hammer/mixed	11	3	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
+hammer/mixed	12	4	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
 hammer/mixed	9	3	selects with subqueries that succeeded, whose subqueries the engine computed of their own
-hammer/mixed	56	18	selects with subqueries with SQLite's error
-hammer/mixed	1282	427	skipped
-hammer/mixed	3406	1135	statements in a transaction
-hammer/mixed	270	90	statements of IF NOT EXISTS or IF EXISTS that did nothing
-hammer/mixed	124	41	statements of IF NOT EXISTS or IF EXISTS that did their work
-hammer/mixed	144	48	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-hammer/mixed	137	45	statements that do nothing in a transaction, compared with SQLite
-hammer/mixed	133	44	statements that do nothing, compared with SQLite
-hammer/mixed	602	200	statements with RETURNING
-hammer/mixed	34	11	statements with RETURNING in a transaction whose rows are compared with SQLite
-hammer/mixed	17	5	statements with RETURNING of their own that gave rows
-hammer/mixed	17	5	statements with RETURNING of their own whose rows are compared with the log
-hammer/mixed	19	6	statements with RETURNING that gave rows in a transaction
+hammer/mixed	55	18	selects with subqueries with SQLite's error
+hammer/mixed	1276	425	skipped
+hammer/mixed	3353	1117	statements in a transaction
+hammer/mixed	262	87	statements of IF NOT EXISTS or IF EXISTS that did nothing
+hammer/mixed	125	41	statements of IF NOT EXISTS or IF EXISTS that did their work
+hammer/mixed	142	47	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+hammer/mixed	131	43	statements that do nothing in a transaction, compared with SQLite
+hammer/mixed	131	43	statements that do nothing, compared with SQLite
+hammer/mixed	599	199	statements with RETURNING
+hammer/mixed	33	11	statements with RETURNING in a transaction whose rows are compared with SQLite
+hammer/mixed	16	5	statements with RETURNING of their own that gave rows
+hammer/mixed	3	1	statements with RETURNING of their own through Query whose outcome is unknown
+hammer/mixed	16	5	statements with RETURNING of their own whose rows are compared with the log
+hammer/mixed	18	6	statements with RETURNING that gave rows in a transaction
 hammer/mixed	5	1	statements with RETURNING that gave rows in a transaction that was rolled back
-hammer/mixed	299	99	statements with RETURNING with SQLite's error
-hammer/mixed	673	224	statements with a value on the left
-hammer/mixed	94	31	statements with a value on the left read by a key or an index
+hammer/mixed	296	98	statements with RETURNING with SQLite's error
+hammer/mixed	671	223	statements with a value on the left
+hammer/mixed	95	31	statements with a value on the left read by a key or an index
 hammer/mixed	17	5	statements with a value on the left that found rows
 hammer/mixed	309	103	statements with a value on the left with SQLite's error
-hammer/mixed	573	191	statements with arithmetic
-hammer/mixed	91	30	statements with arithmetic refused by the rules of its types
+hammer/mixed	569	189	statements with arithmetic
+hammer/mixed	90	30	statements with arithmetic refused by the rules of its types
 hammer/mixed	45	15	statements with arithmetic refused for its types in a transaction
-hammer/mixed	46	15	statements with arithmetic refused for its types of their own
+hammer/mixed	45	15	statements with arithmetic refused for its types of their own
 hammer/mixed	50	16	statements with arithmetic refused or failed in a transaction, checked by the rules
 hammer/mixed	3	1	statements with arithmetic that failed: s4ql: integer overflow in a transaction
-hammer/mixed	249	83	statements with arithmetic with SQLite's error
-hammer/mixed	233	77	statements with subqueries
-hammer/mixed	18	6	statements with subqueries in a transaction whose values are checked against SQLite's
-hammer/mixed	3	1	statements with subqueries of the log whose values are checked against SQLite's
-hammer/mixed	10	3	statements with subqueries of their own whose values are checked against SQLite's
-hammer/mixed	4	1	statements with subqueries that failed: no lease
-hammer/mixed	8	2	statements with subqueries that failed: timeout
+hammer/mixed	247	82	statements with arithmetic with SQLite's error
+hammer/mixed	230	76	statements with subqueries
+hammer/mixed	19	6	statements with subqueries in a transaction whose values are checked against SQLite's
+hammer/mixed	4	1	statements with subqueries of the log whose values are checked against SQLite's
+hammer/mixed	9	3	statements with subqueries of their own whose values are checked against SQLite's
+hammer/mixed	5	1	statements with subqueries that failed: no lease
+hammer/mixed	9	3	statements with subqueries that failed: timeout
 hammer/mixed	9	3	statements with subqueries that succeeded, whose subqueries the engine did not compute
 hammer/mixed	6	2	statements with two subqueries or more that succeeded
-hammer/mixed	12	4	subqueries in a transaction: subquery whose value was NULL
+hammer/mixed	13	4	subqueries in a transaction: subquery whose value was NULL
 hammer/mixed	7	2	subqueries in a transaction: subquery whose value was that of its one row
 hammer/mixed	4	1	subqueries of the log: subquery whose value was NULL
-hammer/mixed	9	3	subqueries of their own: subquery whose value was NULL
+hammer/mixed	8	2	subqueries of their own: subquery whose value was NULL
 hammer/mixed	3	1	subqueries of their own: subquery whose value was that of its one row
-hammer/mixed	1527	509	succeeded
-hammer/mixed	81	27	texts of several statements in a transaction
-hammer/mixed	77	25	texts of several statements of their own
+hammer/mixed	1514	504	succeeded
+hammer/mixed	77	25	texts of several statements in a transaction
+hammer/mixed	79	26	texts of several statements of their own
 hammer/mixed	16	5	texts of several statements refused before any statement ran
-hammer/mixed	14	4	texts of several statements that failed after a statement succeeded in a transaction
-hammer/mixed	13	4	texts of several statements that failed after a statement succeeded of their own
-hammer/mixed	18	6	texts of several statements that failed after a statement succeeded, as SQLite's error
-hammer/mixed	6	2	texts of several statements that failed after a statement succeeded, as failed
+hammer/mixed	13	4	texts of several statements that failed after a statement succeeded in a transaction
+hammer/mixed	16	5	texts of several statements that failed after a statement succeeded of their own
+hammer/mixed	19	6	texts of several statements that failed after a statement succeeded, as SQLite's error
+hammer/mixed	7	2	texts of several statements that failed after a statement succeeded, as failed
 hammer/mixed	3	1	texts of several statements that failed after a statement succeeded, as skipped
-hammer/mixed	53	17	texts of several statements that failed at their first statement in a transaction
-hammer/mixed	51	17	texts of several statements that failed at their first statement of their own
+hammer/mixed	50	16	texts of several statements that failed at their first statement in a transaction
+hammer/mixed	50	16	texts of several statements that failed at their first statement of their own
 hammer/mixed	9	3	texts of several statements that ran to their end in a transaction
-hammer/mixed	6	2	texts of several statements with one commit
-hammer/mixed	588	196	transactions committed
-hammer/mixed	19	6	transactions not committed
-hammer/mixed	181	60	transactions rolled back
+hammer/mixed	8	2	texts of several statements with one commit
+hammer/mixed	582	194	transactions committed
+hammer/mixed	18	6	transactions not committed
+hammer/mixed	178	59	transactions rolled back
 hammer/mixed	13	4	transactions unknown
-hammer/mixed	21	7	unknown
-hammer/mixed	1011	337	updates and deletes
-hammer/mixed	102	34	updates and deletes in a transaction whose count of changes is compared with SQLite
-hammer/mixed	26	8	updates and deletes of their own whose count of changes is compared with SQLite
-hammer/mixed	79	26	updates and deletes that change no row, compared with SQLite
-hammer/mixed	55	18	updates and deletes that succeeded and changed rows
-hammer/mixed	455	151	updates and deletes with SQLite's error
+hammer/mixed	24	8	unknown
+hammer/mixed	1007	335	updates and deletes
+hammer/mixed	98	32	updates and deletes in a transaction whose count of changes is compared with SQLite
+hammer/mixed	30	10	updates and deletes of their own whose count of changes is compared with SQLite
+hammer/mixed	77	25	updates and deletes that change no row, compared with SQLite
+hammer/mixed	58	19	updates and deletes that succeeded and changed rows
+hammer/mixed	456	152	updates and deletes with SQLite's error
 hammer/mixed	6	2	updates with arithmetic that changed rows of their own
-hammer/mixed	15	5	updates with arithmetic that succeeded in a transaction
-hammer/mixed	24	8	updates with arithmetic that succeeded of their own
-hammer/mixed	10	3	updates with subqueries that succeeded
+hammer/mixed	16	5	updates with arithmetic that succeeded in a transaction
+hammer/mixed	23	7	updates with arithmetic that succeeded of their own
+hammer/mixed	9	3	updates with subqueries that succeeded
 hammer/mixed	3	1	updates with subqueries that succeeded in a transaction
-hammer/mixed	7	2	updates with subqueries that succeeded of their own
+hammer/mixed	6	2	updates with subqueries that succeeded of their own
 hammer/mixed	3	1	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
-hammer/mixed	3	1	updates with subqueries that succeeded, whose subqueries the engine computed of their own
 hammer/mixed	37	12	updates with subqueries with SQLite's error
-hammer/mixed	59	19	values of a default in the log
-hammer/mixed	17	5	writes with arithmetic in the log
+hammer/mixed	56	18	values of a default in the log
+hammer/mixed	19	6	writes with arithmetic in the log
 hammer/tables	20	6	NULL values in the log
 hammer/tables	767	255	SQLite's error
 hammer/tables	154	51	commits
@@ -2533,246 +2534,245 @@ hammer/returning	83	27	updates and deletes that change no row, compared with SQL
 hammer/returning	167	55	updates and deletes that succeeded and changed rows
 hammer/returning	802	267	updates and deletes with SQLite's error
 hammer/returning	106	35	values of a default in the log
-hammer/subquery	130	43	NULL values in the log
+hammer/subquery	137	45	NULL values in the log
 hammer/subquery	1978	659	SQLite's error
-hammer/subquery	345	115	commits
-hammer/subquery	110	36	commits of more than one statement
-hammer/subquery	194	64	commits with a parameter
-hammer/subquery	825	275	committed writes
-hammer/subquery	56	18	create index: 1/1: index … already exists
-hammer/subquery	84	28	create index: 1/1: no such table: …
+hammer/subquery	352	117	commits
+hammer/subquery	116	38	commits of more than one statement
+hammer/subquery	202	67	commits with a parameter
+hammer/subquery	818	272	committed writes
+hammer/subquery	52	17	create index: 1/1: index … already exists
+hammer/subquery	85	28	create index: 1/1: no such table: …
 hammer/subquery	20	6	create index: 1/1: there is already a table named …
-hammer/subquery	16	5	create index: 8/8: attempt to write a readonly database
-hammer/subquery	53	17	create index: ok
-hammer/subquery	8	2	deletes with subqueries and RETURNING that gave rows
-hammer/subquery	15	5	deletes with subqueries that changed rows in a transaction
-hammer/subquery	9	3	deletes with subqueries that failed with ErrSubqueryRows
-hammer/subquery	211	70	deletes with subqueries that succeeded
-hammer/subquery	138	46	deletes with subqueries that succeeded in a transaction
-hammer/subquery	73	24	deletes with subqueries that succeeded of their own
-hammer/subquery	122	40	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
-hammer/subquery	65	21	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
-hammer/subquery	289	96	deletes with subqueries with SQLite's error
-hammer/subquery	39	13	drop index: 1/1: no such index: …
+hammer/subquery	13	4	create index: 8/8: attempt to write a readonly database
+hammer/subquery	55	18	create index: ok
+hammer/subquery	3	1	deletes read by an index
+hammer/subquery	7	2	deletes with subqueries and RETURNING that gave rows
+hammer/subquery	13	4	deletes with subqueries that changed rows in a transaction
+hammer/subquery	7	2	deletes with subqueries that failed with ErrSubqueryRows
+hammer/subquery	205	68	deletes with subqueries that succeeded
+hammer/subquery	129	43	deletes with subqueries that succeeded in a transaction
+hammer/subquery	76	25	deletes with subqueries that succeeded of their own
+hammer/subquery	111	37	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
+hammer/subquery	70	23	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
+hammer/subquery	300	100	deletes with subqueries with SQLite's error
+hammer/subquery	42	14	drop index: 1/1: no such index: …
 hammer/subquery	10	3	drop index: ok
-hammer/subquery	99	33	failed: no lease
-hammer/subquery	272	90	failed: timeout
+hammer/subquery	94	31	failed: no lease
+hammer/subquery	275	91	failed: timeout
 hammer/subquery	12	4	fault: conflict
 hammer/subquery	5	1	fault: cut-off
-hammer/subquery	15	5	fault: lost request
-hammer/subquery	20	6	fault: lost response
-hammer/subquery	18	6	fault: no answer
-hammer/subquery	44	14	fault: slow way
-hammer/subquery	11	3	fault: write applied after its caller gave up
+hammer/subquery	12	4	fault: lost request
+hammer/subquery	21	7	fault: lost response
+hammer/subquery	17	5	fault: no answer
+hammer/subquery	42	14	fault: slow way
+hammer/subquery	9	3	fault: write applied after its caller gave up
 hammer/subquery	40	13	fault: write stuck in the network
 hammer/subquery	20	=	integrity checks after the replay
 hammer/subquery	20	=	integrity checks at the end
-hammer/subquery	185	61	query not read to its end
-hammer/subquery	207	69	read-only transactions
-hammer/subquery	414	138	refused for the type
+hammer/subquery	189	63	query not read to its end
+hammer/subquery	203	67	read-only transactions
+hammer/subquery	425	141	refused for the type
 hammer/subquery	12	4	replays of a log with an index
-hammer/subquery	269	89	rows of several columns
-hammer/subquery	47	15	selects refused for a LIMIT whose ORDER BY can tie
-hammer/subquery	38	12	selects with LIMIT and without ORDER BY with SQLite's error
-hammer/subquery	258	86	selects with LIMIT that succeeded
-hammer/subquery	5	1	selects with ORDER BY that gave rows
-hammer/subquery	274	91	selects with ORDER BY with SQLite's error
-hammer/subquery	297	99	selects with WHERE in a transaction compared with SQLite
-hammer/subquery	11	3	selects with WHERE in a transaction that give rows, compared with SQLite
-hammer/subquery	204	68	selects with WHERE of their own compared with SQLite
-hammer/subquery	11	3	selects with WHERE of their own that give rows, compared with SQLite
-hammer/subquery	15	5	selects with subqueries that failed with ErrSubqueryRows
-hammer/subquery	22	7	selects with subqueries that gave rows
-hammer/subquery	258	86	selects with subqueries that succeeded
-hammer/subquery	157	52	selects with subqueries that succeeded in a transaction
-hammer/subquery	101	33	selects with subqueries that succeeded of their own
-hammer/subquery	128	42	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
-hammer/subquery	91	30	selects with subqueries that succeeded, whose subqueries the engine computed of their own
-hammer/subquery	21	7	selects with subqueries that the engine computed in a read-only transaction after a write was committed
-hammer/subquery	312	104	selects with subqueries with SQLite's error
-hammer/subquery	453	151	skipped
-hammer/subquery	2539	846	statements in a transaction
-hammer/subquery	1660	553	statements with RETURNING
-hammer/subquery	236	78	statements with RETURNING in a transaction whose rows are compared with SQLite
+hammer/subquery	281	93	rows of several columns
+hammer/subquery	49	16	selects refused for a LIMIT whose ORDER BY can tie
+hammer/subquery	36	12	selects with LIMIT and without ORDER BY with SQLite's error
+hammer/subquery	262	87	selects with LIMIT that succeeded
+hammer/subquery	6	2	selects with ORDER BY that gave rows
+hammer/subquery	267	89	selects with ORDER BY with SQLite's error
+hammer/subquery	303	101	selects with WHERE in a transaction compared with SQLite
+hammer/subquery	21	7	selects with WHERE in a transaction that give rows, compared with SQLite
+hammer/subquery	197	65	selects with WHERE of their own compared with SQLite
+hammer/subquery	12	4	selects with WHERE of their own that give rows, compared with SQLite
+hammer/subquery	17	5	selects with subqueries that failed with ErrSubqueryRows
+hammer/subquery	33	11	selects with subqueries that gave rows
+hammer/subquery	7	2	selects with subqueries that gave rows in a read-only transaction after a write was committed
+hammer/subquery	262	87	selects with subqueries that succeeded
+hammer/subquery	162	54	selects with subqueries that succeeded in a transaction
+hammer/subquery	100	33	selects with subqueries that succeeded of their own
+hammer/subquery	133	44	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
+hammer/subquery	90	30	selects with subqueries that succeeded, whose subqueries the engine computed of their own
+hammer/subquery	24	8	selects with subqueries that the engine computed in a read-only transaction after a write was committed
+hammer/subquery	303	101	selects with subqueries with SQLite's error
+hammer/subquery	461	153	skipped
+hammer/subquery	2526	842	statements in a transaction
+hammer/subquery	1657	552	statements with RETURNING
+hammer/subquery	225	75	statements with RETURNING in a transaction whose rows are compared with SQLite
 hammer/subquery	52	17	statements with RETURNING of their own that gave rows
 hammer/subquery	7	2	statements with RETURNING of their own through Query that failed in their write transaction
-hammer/subquery	4	1	statements with RETURNING of their own through Query whose outcome is unknown
+hammer/subquery	3	1	statements with RETURNING of their own through Query whose outcome is unknown
 hammer/subquery	52	17	statements with RETURNING of their own whose rows are compared with the log
-hammer/subquery	68	22	statements with RETURNING that gave rows in a transaction
-hammer/subquery	26	8	statements with RETURNING that gave rows in a transaction that was rolled back
+hammer/subquery	73	24	statements with RETURNING that gave rows in a transaction
+hammer/subquery	27	9	statements with RETURNING that gave rows in a transaction that was rolled back
 hammer/subquery	737	245	statements with RETURNING with SQLite's error
-hammer/subquery	31	10	statements with a correlated subquery, refused
-hammer/subquery	60	20	statements with a subquery of another type than its column, refused
-hammer/subquery	758	252	statements with a value on the left
-hammer/subquery	42	14	statements with a value on the left read by a key or an index
-hammer/subquery	11	3	statements with a value on the left that found rows
-hammer/subquery	313	104	statements with a value on the left with SQLite's error
-hammer/subquery	2529	843	statements with subqueries
-hammer/subquery	87	29	statements with subqueries and an argument of LIMIT that s4ql refuses
-hammer/subquery	470	156	statements with subqueries in a transaction whose values are checked against SQLite's
-hammer/subquery	168	56	statements with subqueries of the log whose values are checked against SQLite's
-hammer/subquery	234	78	statements with subqueries of their own whose values are checked against SQLite's
-hammer/subquery	10	3	statements with subqueries refused in a transaction whose values are checked against SQLite's
-hammer/subquery	7	2	statements with subqueries refused of their own whose values are checked against SQLite's
-hammer/subquery	48	16	statements with subqueries that failed: no lease
-hammer/subquery	131	43	statements with subqueries that failed: timeout
-hammer/subquery	84	28	statements with subqueries that succeeded, whose subqueries the engine did not compute
-hammer/subquery	60	20	statements with two subqueries or more that succeeded
+hammer/subquery	33	11	statements with a correlated subquery, refused
+hammer/subquery	62	20	statements with a subquery of another type than its column, refused
+hammer/subquery	760	253	statements with a value on the left
+hammer/subquery	46	15	statements with a value on the left read by a key or an index
+hammer/subquery	16	5	statements with a value on the left that found rows
+hammer/subquery	325	108	statements with a value on the left with SQLite's error
+hammer/subquery	2530	843	statements with subqueries
+hammer/subquery	82	27	statements with subqueries and an argument of LIMIT that s4ql refuses
+hammer/subquery	456	152	statements with subqueries in a transaction whose values are checked against SQLite's
+hammer/subquery	177	59	statements with subqueries of the log whose values are checked against SQLite's
+hammer/subquery	238	79	statements with subqueries of their own whose values are checked against SQLite's
+hammer/subquery	12	4	statements with subqueries refused in a transaction whose values are checked against SQLite's
+hammer/subquery	6	2	statements with subqueries refused of their own whose values are checked against SQLite's
+hammer/subquery	43	14	statements with subqueries that failed: no lease
+hammer/subquery	132	44	statements with subqueries that failed: timeout
+hammer/subquery	80	26	statements with subqueries that succeeded, whose subqueries the engine did not compute
+hammer/subquery	59	19	statements with two subqueries or more that succeeded
 hammer/subquery	22	7	subqueries in a transaction: subquery that gave ErrSubqueryRows
-hammer/subquery	312	104	subqueries in a transaction: subquery whose value was NULL
-hammer/subquery	193	64	subqueries in a transaction: subquery whose value was that of its one row
-hammer/subquery	101	33	subqueries of the log: subquery whose value was NULL
-hammer/subquery	76	25	subqueries of the log: subquery whose value was that of its one row
-hammer/subquery	17	5	subqueries of their own: subquery that gave ErrSubqueryRows
-hammer/subquery	178	59	subqueries of their own: subquery whose value was NULL
-hammer/subquery	71	23	subqueries of their own: subquery whose value was that of its one row
-hammer/subquery	1317	439	succeeded
-hammer/subquery	457	152	transactions committed
-hammer/subquery	22	7	transactions not committed
-hammer/subquery	150	50	transactions rolled back
+hammer/subquery	281	93	subqueries in a transaction: subquery whose value was NULL
+hammer/subquery	203	67	subqueries in a transaction: subquery whose value was that of its one row
+hammer/subquery	93	31	subqueries of the log: subquery whose value was NULL
+hammer/subquery	91	30	subqueries of the log: subquery whose value was that of its one row
+hammer/subquery	14	4	subqueries of their own: subquery that gave ErrSubqueryRows
+hammer/subquery	184	61	subqueries of their own: subquery whose value was NULL
+hammer/subquery	74	24	subqueries of their own: subquery whose value was that of its one row
+hammer/subquery	1309	436	succeeded
+hammer/subquery	449	149	transactions committed
+hammer/subquery	21	7	transactions not committed
+hammer/subquery	148	49	transactions rolled back
 hammer/subquery	13	4	transactions unknown
 hammer/subquery	9	3	unknown
-hammer/subquery	1783	594	updates and deletes
-hammer/subquery	308	102	updates and deletes in a transaction whose count of changes is compared with SQLite
-hammer/subquery	15	5	updates and deletes of their own whose count of changes is compared with SQLite
-hammer/subquery	187	62	updates and deletes that change no row, compared with SQLite
-hammer/subquery	68	22	updates and deletes that succeeded and changed rows
-hammer/subquery	796	265	updates and deletes with SQLite's error
-hammer/subquery	34	11	updates with subqueries and RETURNING that gave rows
-hammer/subquery	38	12	updates with subqueries that changed rows in a transaction
-hammer/subquery	14	4	updates with subqueries that changed rows of their own
-hammer/subquery	15	5	updates with subqueries that failed with ErrSubqueryRows
-hammer/subquery	349	116	updates with subqueries that succeeded
-hammer/subquery	220	73	updates with subqueries that succeeded in a transaction
-hammer/subquery	129	43	updates with subqueries that succeeded of their own
-hammer/subquery	210	70	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
-hammer/subquery	118	39	updates with subqueries that succeeded, whose subqueries the engine computed of their own
-hammer/subquery	507	169	updates with subqueries with SQLite's error
+hammer/subquery	1788	596	updates and deletes
+hammer/subquery	292	97	updates and deletes in a transaction whose count of changes is compared with SQLite
+hammer/subquery	19	6	updates and deletes of their own whose count of changes is compared with SQLite
+hammer/subquery	188	62	updates and deletes that change no row, compared with SQLite
+hammer/subquery	76	25	updates and deletes that succeeded and changed rows
+hammer/subquery	809	269	updates and deletes with SQLite's error
+hammer/subquery	44	14	updates with subqueries and RETURNING that gave rows
+hammer/subquery	44	14	updates with subqueries that changed rows in a transaction
+hammer/subquery	17	5	updates with subqueries that changed rows of their own
+hammer/subquery	12	4	updates with subqueries that failed with ErrSubqueryRows
+hammer/subquery	343	114	updates with subqueries that succeeded
+hammer/subquery	212	70	updates with subqueries that succeeded in a transaction
+hammer/subquery	131	43	updates with subqueries that succeeded of their own
+hammer/subquery	200	66	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
+hammer/subquery	126	42	updates with subqueries that succeeded, whose subqueries the engine computed of their own
+hammer/subquery	509	169	updates with subqueries with SQLite's error
 hammer/arithmetic	46	15	NULL values in the log
-hammer/arithmetic	944	314	SQLite's error
-hammer/arithmetic	280	93	commits
-hammer/arithmetic	66	22	commits of more than one statement
-hammer/arithmetic	137	45	commits with a parameter
-hammer/arithmetic	455	151	committed writes
-hammer/arithmetic	31	10	create index: 1/1: index … already exists
+hammer/arithmetic	1030	343	SQLite's error
+hammer/arithmetic	275	91	commits
+hammer/arithmetic	65	21	commits of more than one statement
+hammer/arithmetic	130	43	commits with a parameter
+hammer/arithmetic	447	149	committed writes
+hammer/arithmetic	26	8	create index: 1/1: index … already exists
 hammer/arithmetic	4	1	create index: 1/1: no such column: …
-hammer/arithmetic	45	15	create index: 1/1: no such table: …
+hammer/arithmetic	53	17	create index: 1/1: no such table: …
 hammer/arithmetic	26	8	create index: 1/1: there is already a table named …
 hammer/arithmetic	4	1	create index: 8/8: attempt to write a readonly database
 hammer/arithmetic	49	16	create index: ok
-hammer/arithmetic	3	1	deletes with arithmetic that changed rows of their own
-hammer/arithmetic	18	6	deletes with arithmetic that succeeded in a transaction
+hammer/arithmetic	4	1	deletes with arithmetic that changed rows of their own
+hammer/arithmetic	16	5	deletes with arithmetic that succeeded in a transaction
 hammer/arithmetic	14	4	deletes with arithmetic that succeeded of their own
-hammer/arithmetic	9	3	deletes with subqueries that succeeded
+hammer/arithmetic	8	2	deletes with subqueries that succeeded
 hammer/arithmetic	5	1	deletes with subqueries that succeeded in a transaction
-hammer/arithmetic	4	1	deletes with subqueries that succeeded of their own
+hammer/arithmetic	3	1	deletes with subqueries that succeeded of their own
 hammer/arithmetic	4	1	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
-hammer/arithmetic	4	1	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
+hammer/arithmetic	3	1	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
 hammer/arithmetic	13	4	deletes with subqueries with SQLite's error
 hammer/arithmetic	30	10	drop index: 1/1: no such index: …
-hammer/arithmetic	9	3	drop index: ok
-hammer/arithmetic	52	17	evaluation errors that SQLite's result of their operator justifies
-hammer/arithmetic	62	20	failed: no lease
-hammer/arithmetic	158	52	failed: timeout
+hammer/arithmetic	10	3	drop index: ok
+hammer/arithmetic	43	14	evaluation errors that SQLite's result of their operator justifies
+hammer/arithmetic	58	19	failed: no lease
+hammer/arithmetic	153	51	failed: timeout
 hammer/arithmetic	4	1	fault: conflict
-hammer/arithmetic	15	5	fault: lost request
+hammer/arithmetic	16	5	fault: lost request
 hammer/arithmetic	9	3	fault: lost response
-hammer/arithmetic	16	5	fault: no answer
-hammer/arithmetic	3	1	fault: outage
-hammer/arithmetic	27	9	fault: slow way
-hammer/arithmetic	7	2	fault: write applied after its caller gave up
-hammer/arithmetic	20	6	fault: write stuck in the network
-hammer/arithmetic	3	1	indexes dropped while the rows of a query that read by them were open
+hammer/arithmetic	11	3	fault: no answer
+hammer/arithmetic	26	8	fault: slow way
+hammer/arithmetic	5	1	fault: write applied after its caller gave up
+hammer/arithmetic	18	6	fault: write stuck in the network
+hammer/arithmetic	4	1	indexes dropped while the rows of a query that read by them were open
 hammer/arithmetic	12	=	integrity checks after the replay
 hammer/arithmetic	12	=	integrity checks at the end
-hammer/arithmetic	103	34	query not read to its end
-hammer/arithmetic	100	33	read-only transactions
-hammer/arithmetic	176	58	refused for the type
-hammer/arithmetic	11	3	replays of a log with an index
-hammer/arithmetic	271	90	rows of several columns
-hammer/arithmetic	19	6	selects read by an index
-hammer/arithmetic	19	6	selects refused for a LIMIT whose ORDER BY can tie
-hammer/arithmetic	5	1	selects with LIMIT and without ORDER BY with SQLite's error
-hammer/arithmetic	150	50	selects with LIMIT that succeeded
-hammer/arithmetic	15	5	selects with ORDER BY that gave rows
-hammer/arithmetic	133	44	selects with ORDER BY with SQLite's error
-hammer/arithmetic	208	69	selects with WHERE in a transaction compared with SQLite
+hammer/arithmetic	97	32	query not read to its end
+hammer/arithmetic	104	34	read-only transactions
+hammer/arithmetic	174	58	refused for the type
+hammer/arithmetic	10	3	replays of a log with an index
+hammer/arithmetic	258	86	rows of several columns
+hammer/arithmetic	17	5	selects read by an index
+hammer/arithmetic	18	6	selects refused for a LIMIT whose ORDER BY can tie
+hammer/arithmetic	7	2	selects with LIMIT and without ORDER BY with SQLite's error
+hammer/arithmetic	145	48	selects with LIMIT that succeeded
+hammer/arithmetic	16	5	selects with ORDER BY that gave rows
+hammer/arithmetic	152	50	selects with ORDER BY with SQLite's error
+hammer/arithmetic	219	73	selects with WHERE in a transaction compared with SQLite
 hammer/arithmetic	6	2	selects with WHERE in a transaction compared with SQLite, read by an index
 hammer/arithmetic	16	5	selects with WHERE in a transaction that give rows, compared with SQLite
-hammer/arithmetic	123	41	selects with WHERE of their own compared with SQLite
-hammer/arithmetic	4	1	selects with WHERE of their own compared with SQLite, read by an index
-hammer/arithmetic	14	4	selects with WHERE of their own that give rows, compared with SQLite
-hammer/arithmetic	96	32	selects with arithmetic that succeeded in a transaction
-hammer/arithmetic	48	16	selects with arithmetic that succeeded of their own
-hammer/arithmetic	26	8	selects with subqueries that succeeded
-hammer/arithmetic	16	5	selects with subqueries that succeeded in a transaction
+hammer/arithmetic	129	43	selects with WHERE of their own compared with SQLite
+hammer/arithmetic	5	1	selects with WHERE of their own compared with SQLite, read by an index
+hammer/arithmetic	12	4	selects with WHERE of their own that give rows, compared with SQLite
+hammer/arithmetic	91	30	selects with arithmetic that succeeded in a transaction
+hammer/arithmetic	44	14	selects with arithmetic that succeeded of their own
+hammer/arithmetic	27	9	selects with subqueries that succeeded
+hammer/arithmetic	17	5	selects with subqueries that succeeded in a transaction
 hammer/arithmetic	10	3	selects with subqueries that succeeded of their own
-hammer/arithmetic	10	3	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
+hammer/arithmetic	11	3	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
 hammer/arithmetic	9	3	selects with subqueries that succeeded, whose subqueries the engine computed of their own
-hammer/arithmetic	31	10	selects with subqueries with SQLite's error
-hammer/arithmetic	367	122	skipped
-hammer/arithmetic	1413	471	statements in a transaction
-hammer/arithmetic	308	102	statements with RETURNING
-hammer/arithmetic	52	17	statements with RETURNING in a transaction whose rows are compared with SQLite
+hammer/arithmetic	33	11	selects with subqueries with SQLite's error
+hammer/arithmetic	359	119	skipped
+hammer/arithmetic	1441	480	statements in a transaction
+hammer/arithmetic	313	104	statements with RETURNING
+hammer/arithmetic	43	14	statements with RETURNING in a transaction whose rows are compared with SQLite
 hammer/arithmetic	14	4	statements with RETURNING of their own that gave rows
 hammer/arithmetic	3	1	statements with RETURNING of their own through Query whose outcome is unknown
 hammer/arithmetic	14	4	statements with RETURNING of their own whose rows are compared with the log
-hammer/arithmetic	27	9	statements with RETURNING that gave rows in a transaction
+hammer/arithmetic	22	7	statements with RETURNING that gave rows in a transaction
 hammer/arithmetic	6	2	statements with RETURNING that gave rows in a transaction that was rolled back
-hammer/arithmetic	109	36	statements with RETURNING with SQLite's error
-hammer/arithmetic	65	21	statements with a value on the left
-hammer/arithmetic	3	1	statements with a value on the left read by a key or an index
-hammer/arithmetic	25	8	statements with a value on the left with SQLite's error
-hammer/arithmetic	816	272	statements with arithmetic
-hammer/arithmetic	142	47	statements with arithmetic refused by the rules of its types
+hammer/arithmetic	124	41	statements with RETURNING with SQLite's error
+hammer/arithmetic	68	22	statements with a value on the left
+hammer/arithmetic	31	10	statements with a value on the left with SQLite's error
+hammer/arithmetic	827	275	statements with arithmetic
+hammer/arithmetic	140	46	statements with arithmetic refused by the rules of its types
 hammer/arithmetic	85	28	statements with arithmetic refused for its types in a transaction
-hammer/arithmetic	57	19	statements with arithmetic refused for its types of their own
-hammer/arithmetic	121	40	statements with arithmetic refused or failed in a transaction, checked by the rules
-hammer/arithmetic	11	3	statements with arithmetic that failed: s4ql: division by zero in a transaction
+hammer/arithmetic	55	18	statements with arithmetic refused for its types of their own
+hammer/arithmetic	116	38	statements with arithmetic refused or failed in a transaction, checked by the rules
+hammer/arithmetic	8	2	statements with arithmetic that failed: s4ql: division by zero in a transaction
 hammer/arithmetic	10	3	statements with arithmetic that failed: s4ql: division by zero of their own
 hammer/arithmetic	14	4	statements with arithmetic that failed: s4ql: integer overflow in a transaction
-hammer/arithmetic	11	3	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
-hammer/arithmetic	6	2	statements with arithmetic that failed: s4ql: real result that is not finite of their own
-hammer/arithmetic	286	95	statements with arithmetic with SQLite's error
-hammer/arithmetic	209	69	statements with subqueries
+hammer/arithmetic	9	3	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
+hammer/arithmetic	323	107	statements with arithmetic with SQLite's error
+hammer/arithmetic	214	71	statements with subqueries
 hammer/arithmetic	3	1	statements with subqueries and an argument of LIMIT that s4ql refuses
-hammer/arithmetic	18	6	statements with subqueries in a transaction whose values are checked against SQLite's
-hammer/arithmetic	5	1	statements with subqueries of the log whose values are checked against SQLite's
-hammer/arithmetic	15	5	statements with subqueries of their own whose values are checked against SQLite's
+hammer/arithmetic	20	6	statements with subqueries in a transaction whose values are checked against SQLite's
+hammer/arithmetic	6	2	statements with subqueries of the log whose values are checked against SQLite's
+hammer/arithmetic	13	4	statements with subqueries of their own whose values are checked against SQLite's
 hammer/arithmetic	5	1	statements with subqueries that failed: no lease
-hammer/arithmetic	14	4	statements with subqueries that failed: timeout
+hammer/arithmetic	13	4	statements with subqueries that failed: timeout
 hammer/arithmetic	9	3	statements with subqueries that succeeded, whose subqueries the engine did not compute
 hammer/arithmetic	5	1	statements with two subqueries or more that succeeded
-hammer/arithmetic	10	3	subqueries in a transaction: subquery whose value was NULL
-hammer/arithmetic	8	2	subqueries in a transaction: subquery whose value was that of its one row
+hammer/arithmetic	12	4	subqueries in a transaction: subquery whose value was NULL
+hammer/arithmetic	9	3	subqueries in a transaction: subquery whose value was that of its one row
 hammer/arithmetic	3	1	subqueries of the log: subquery whose value was NULL
-hammer/arithmetic	3	1	subqueries of the log: subquery whose value was that of its one row
-hammer/arithmetic	12	4	subqueries of their own: subquery whose value was NULL
+hammer/arithmetic	4	1	subqueries of the log: subquery whose value was that of its one row
+hammer/arithmetic	9	3	subqueries of their own: subquery whose value was NULL
 hammer/arithmetic	5	1	subqueries of their own: subquery whose value was that of its one row
-hammer/arithmetic	844	281	succeeded
-hammer/arithmetic	249	83	transactions committed
-hammer/arithmetic	8	2	transactions not committed
-hammer/arithmetic	87	29	transactions rolled back
-hammer/arithmetic	6	2	transactions unknown
-hammer/arithmetic	15	5	unknown
-hammer/arithmetic	689	229	updates and deletes
-hammer/arithmetic	122	40	updates and deletes in a transaction whose count of changes is compared with SQLite
-hammer/arithmetic	32	10	updates and deletes of their own whose count of changes is compared with SQLite
-hammer/arithmetic	62	20	updates and deletes that change no row, compared with SQLite
-hammer/arithmetic	75	25	updates and deletes that succeeded and changed rows
-hammer/arithmetic	262	87	updates and deletes with SQLite's error
+hammer/arithmetic	806	268	succeeded
+hammer/arithmetic	261	87	transactions committed
+hammer/arithmetic	4	1	transactions not committed
+hammer/arithmetic	85	28	transactions rolled back
+hammer/arithmetic	5	1	transactions unknown
+hammer/arithmetic	14	4	unknown
+hammer/arithmetic	699	233	updates and deletes
+hammer/arithmetic	115	38	updates and deletes in a transaction whose count of changes is compared with SQLite
+hammer/arithmetic	31	10	updates and deletes of their own whose count of changes is compared with SQLite
+hammer/arithmetic	60	20	updates and deletes that change no row, compared with SQLite
+hammer/arithmetic	71	23	updates and deletes that succeeded and changed rows
+hammer/arithmetic	287	95	updates and deletes with SQLite's error
 hammer/arithmetic	3	1	updates read by an index
-hammer/arithmetic	15	5	updates with arithmetic that changed rows in a transaction
+hammer/arithmetic	14	4	updates with arithmetic that changed rows in a transaction
 hammer/arithmetic	9	3	updates with arithmetic that changed rows of their own
-hammer/arithmetic	55	18	updates with arithmetic that succeeded in a transaction
-hammer/arithmetic	39	13	updates with arithmetic that succeeded of their own
-hammer/arithmetic	10	3	updates with subqueries that succeeded
-hammer/arithmetic	5	1	updates with subqueries that succeeded in a transaction
+hammer/arithmetic	54	18	updates with arithmetic that succeeded in a transaction
+hammer/arithmetic	38	12	updates with arithmetic that succeeded of their own
+hammer/arithmetic	11	3	updates with subqueries that succeeded
+hammer/arithmetic	6	2	updates with subqueries that succeeded in a transaction
 hammer/arithmetic	5	1	updates with subqueries that succeeded of their own
-hammer/arithmetic	4	1	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
+hammer/arithmetic	5	1	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
 hammer/arithmetic	5	1	updates with subqueries that succeeded, whose subqueries the engine computed of their own
-hammer/arithmetic	36	12	updates with subqueries with SQLite's error
-hammer/arithmetic	50	16	writes with arithmetic in the log
+hammer/arithmetic	41	13	updates with subqueries with SQLite's error
+hammer/arithmetic	51	17	writes with arithmetic in the log
 hammer/several	25	8	NULL values in the log
 hammer/several	928	309	SQLite's error
 hammer/several	318	106	commits
@@ -2873,31 +2873,31 @@ hammer/several	27	9	updates with arithmetic that succeeded in a transaction
 hammer/several	11	3	updates with arithmetic that succeeded of their own
 hammer/several	33	11	writes with arithmetic in the log
 hammer/textfunctions	126	42	NULL values in the log
-hammer/textfunctions	1014	338	SQLite's error
-hammer/textfunctions	217	72	commits
-hammer/textfunctions	52	17	commits of more than one statement
-hammer/textfunctions	108	36	commits with a parameter
-hammer/textfunctions	374	124	committed writes
-hammer/textfunctions	29	9	create index: 1/1: index … already exists
-hammer/textfunctions	51	17	create index: 1/1: no such table: …
+hammer/textfunctions	964	321	SQLite's error
+hammer/textfunctions	230	76	commits
+hammer/textfunctions	54	18	commits of more than one statement
+hammer/textfunctions	112	37	commits with a parameter
+hammer/textfunctions	393	131	committed writes
+hammer/textfunctions	30	10	create index: 1/1: index … already exists
+hammer/textfunctions	48	16	create index: 1/1: no such table: …
 hammer/textfunctions	20	6	create index: 1/1: there is already a table named …
 hammer/textfunctions	7	2	create index: 8/8: attempt to write a readonly database
-hammer/textfunctions	40	13	create index: ok
-hammer/textfunctions	6	2	deletes with arithmetic that changed rows in a transaction
+hammer/textfunctions	42	14	create index: ok
+hammer/textfunctions	5	1	deletes with arithmetic that changed rows in a transaction
 hammer/textfunctions	3	1	deletes with arithmetic that changed rows of their own
-hammer/textfunctions	19	6	deletes with arithmetic that succeeded in a transaction
+hammer/textfunctions	18	6	deletes with arithmetic that succeeded in a transaction
 hammer/textfunctions	11	3	deletes with arithmetic that succeeded of their own
-hammer/textfunctions	10	3	deletes with subqueries that succeeded
-hammer/textfunctions	7	2	deletes with subqueries that succeeded in a transaction
+hammer/textfunctions	9	3	deletes with subqueries that succeeded
+hammer/textfunctions	6	2	deletes with subqueries that succeeded in a transaction
 hammer/textfunctions	3	1	deletes with subqueries that succeeded of their own
-hammer/textfunctions	6	2	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
+hammer/textfunctions	5	1	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
 hammer/textfunctions	3	1	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
 hammer/textfunctions	9	3	deletes with subqueries with SQLite's error
 hammer/textfunctions	18	6	drop index: 1/1: no such index: …
-hammer/textfunctions	14	4	drop index: ok
-hammer/textfunctions	6	2	evaluation errors that SQLite's result of their operator justifies
+hammer/textfunctions	15	5	drop index: ok
+hammer/textfunctions	8	2	evaluation errors that SQLite's result of their operator justifies
 hammer/textfunctions	63	21	failed: no lease
-hammer/textfunctions	158	52	failed: timeout
+hammer/textfunctions	154	51	failed: timeout
 hammer/textfunctions	9	3	fault: conflict
 hammer/textfunctions	4	1	fault: cut-off
 hammer/textfunctions	10	3	fault: lost request
@@ -2905,81 +2905,81 @@ hammer/textfunctions	11	3	fault: lost response
 hammer/textfunctions	8	2	fault: no answer
 hammer/textfunctions	29	9	fault: slow way
 hammer/textfunctions	3	1	fault: write applied after its caller gave up
-hammer/textfunctions	13	4	fault: write stuck in the network
-hammer/textfunctions	4	1	indexes dropped while the rows of a query that read by them were open
+hammer/textfunctions	14	4	fault: write stuck in the network
+hammer/textfunctions	5	1	indexes dropped while the rows of a query that read by them were open
 hammer/textfunctions	12	=	integrity checks after the replay
 hammer/textfunctions	12	=	integrity checks at the end
-hammer/textfunctions	90	30	query not read to its end
-hammer/textfunctions	117	39	read-only transactions
-hammer/textfunctions	271	90	refused for the type
+hammer/textfunctions	92	30	query not read to its end
+hammer/textfunctions	115	38	read-only transactions
+hammer/textfunctions	291	97	refused for the type
 hammer/textfunctions	8	2	replays of a log with an index
-hammer/textfunctions	236	78	rows of several columns
-hammer/textfunctions	22	7	selects read by an index
-hammer/textfunctions	10	3	selects refused for a LIMIT whose ORDER BY can tie
-hammer/textfunctions	6	2	selects with LIMIT and without ORDER BY with SQLite's error
-hammer/textfunctions	76	25	selects with LIMIT that succeeded
-hammer/textfunctions	13	4	selects with ORDER BY that gave rows
-hammer/textfunctions	121	40	selects with ORDER BY with SQLite's error
-hammer/textfunctions	215	71	selects with WHERE in a transaction compared with SQLite
+hammer/textfunctions	252	84	rows of several columns
+hammer/textfunctions	24	8	selects read by an index
+hammer/textfunctions	12	4	selects refused for a LIMIT whose ORDER BY can tie
+hammer/textfunctions	3	1	selects with LIMIT and without ORDER BY with SQLite's error
+hammer/textfunctions	75	25	selects with LIMIT that succeeded
+hammer/textfunctions	14	4	selects with ORDER BY that gave rows
+hammer/textfunctions	108	36	selects with ORDER BY with SQLite's error
+hammer/textfunctions	197	65	selects with WHERE in a transaction compared with SQLite
 hammer/textfunctions	11	3	selects with WHERE in a transaction compared with SQLite, read by an index
-hammer/textfunctions	17	5	selects with WHERE in a transaction that give rows, compared with SQLite
-hammer/textfunctions	135	45	selects with WHERE of their own compared with SQLite
+hammer/textfunctions	18	6	selects with WHERE in a transaction that give rows, compared with SQLite
+hammer/textfunctions	126	42	selects with WHERE of their own compared with SQLite
 hammer/textfunctions	3	1	selects with WHERE of their own compared with SQLite, read by an index
 hammer/textfunctions	11	3	selects with WHERE of their own that give rows, compared with SQLite
-hammer/textfunctions	94	31	selects with arithmetic that succeeded in a transaction
-hammer/textfunctions	65	21	selects with arithmetic that succeeded of their own
-hammer/textfunctions	26	8	selects with subqueries that succeeded
-hammer/textfunctions	16	5	selects with subqueries that succeeded in a transaction
+hammer/textfunctions	91	30	selects with arithmetic that succeeded in a transaction
+hammer/textfunctions	66	22	selects with arithmetic that succeeded of their own
+hammer/textfunctions	24	8	selects with subqueries that succeeded
+hammer/textfunctions	14	4	selects with subqueries that succeeded in a transaction
 hammer/textfunctions	10	3	selects with subqueries that succeeded of their own
-hammer/textfunctions	12	4	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
+hammer/textfunctions	10	3	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
 hammer/textfunctions	9	3	selects with subqueries that succeeded, whose subqueries the engine computed of their own
-hammer/textfunctions	50	16	selects with subqueries with SQLite's error
-hammer/textfunctions	453	151	skipped
-hammer/textfunctions	1448	482	statements in a transaction
-hammer/textfunctions	312	104	statements with RETURNING
+hammer/textfunctions	42	14	selects with subqueries with SQLite's error
+hammer/textfunctions	475	158	skipped
+hammer/textfunctions	1426	475	statements in a transaction
+hammer/textfunctions	311	103	statements with RETURNING
 hammer/textfunctions	43	14	statements with RETURNING in a transaction whose rows are compared with SQLite
-hammer/textfunctions	11	3	statements with RETURNING of their own that gave rows
+hammer/textfunctions	13	4	statements with RETURNING of their own that gave rows
 hammer/textfunctions	3	1	statements with RETURNING of their own through Query that failed in their write transaction
-hammer/textfunctions	11	3	statements with RETURNING of their own whose rows are compared with the log
-hammer/textfunctions	17	5	statements with RETURNING that gave rows in a transaction
-hammer/textfunctions	10	3	statements with RETURNING that gave rows in a transaction that was rolled back
-hammer/textfunctions	140	46	statements with RETURNING with SQLite's error
+hammer/textfunctions	13	4	statements with RETURNING of their own whose rows are compared with the log
+hammer/textfunctions	19	6	statements with RETURNING that gave rows in a transaction
+hammer/textfunctions	8	2	statements with RETURNING that gave rows in a transaction that was rolled back
+hammer/textfunctions	138	46	statements with RETURNING with SQLite's error
 hammer/textfunctions	81	27	statements with a value on the left
 hammer/textfunctions	5	1	statements with a value on the left read by a key or an index
-hammer/textfunctions	33	11	statements with a value on the left with SQLite's error
-hammer/textfunctions	993	331	statements with arithmetic
-hammer/textfunctions	220	73	statements with arithmetic refused by the rules of its types
-hammer/textfunctions	152	50	statements with arithmetic refused for its types in a transaction
-hammer/textfunctions	68	22	statements with arithmetic refused for its types of their own
-hammer/textfunctions	156	52	statements with arithmetic refused or failed in a transaction, checked by the rules
+hammer/textfunctions	26	8	statements with a value on the left with SQLite's error
+hammer/textfunctions	988	329	statements with arithmetic
+hammer/textfunctions	240	80	statements with arithmetic refused by the rules of its types
+hammer/textfunctions	161	53	statements with arithmetic refused for its types in a transaction
+hammer/textfunctions	79	26	statements with arithmetic refused for its types of their own
+hammer/textfunctions	166	55	statements with arithmetic refused or failed in a transaction, checked by the rules
 hammer/textfunctions	3	1	statements with arithmetic that failed: s4ql: integer overflow in a transaction
-hammer/textfunctions	400	133	statements with arithmetic with SQLite's error
-hammer/textfunctions	240	80	statements with subqueries
+hammer/textfunctions	376	125	statements with arithmetic with SQLite's error
+hammer/textfunctions	239	79	statements with subqueries
 hammer/textfunctions	5	1	statements with subqueries and an argument of LIMIT that s4ql refuses
-hammer/textfunctions	29	9	statements with subqueries in a transaction whose values are checked against SQLite's
+hammer/textfunctions	26	8	statements with subqueries in a transaction whose values are checked against SQLite's
 hammer/textfunctions	9	3	statements with subqueries of the log whose values are checked against SQLite's
 hammer/textfunctions	18	6	statements with subqueries of their own whose values are checked against SQLite's
 hammer/textfunctions	5	1	statements with subqueries that failed: no lease
-hammer/textfunctions	11	3	statements with subqueries that failed: timeout
+hammer/textfunctions	12	4	statements with subqueries that failed: timeout
 hammer/textfunctions	14	4	statements with subqueries that succeeded, whose subqueries the engine did not compute
 hammer/textfunctions	8	2	statements with two subqueries or more that succeeded
-hammer/textfunctions	23	7	subqueries in a transaction: subquery whose value was NULL
+hammer/textfunctions	20	6	subqueries in a transaction: subquery whose value was NULL
 hammer/textfunctions	8	2	subqueries in a transaction: subquery whose value was that of its one row
-hammer/textfunctions	8	2	subqueries of the log: subquery whose value was NULL
+hammer/textfunctions	9	3	subqueries of the log: subquery whose value was NULL
 hammer/textfunctions	10	3	subqueries of their own: subquery whose value was NULL
 hammer/textfunctions	9	3	subqueries of their own: subquery whose value was that of its one row
-hammer/textfunctions	729	243	succeeded
-hammer/textfunctions	261	87	transactions committed
+hammer/textfunctions	750	250	succeeded
+hammer/textfunctions	262	87	transactions committed
 hammer/textfunctions	7	2	transactions not committed
-hammer/textfunctions	94	31	transactions rolled back
+hammer/textfunctions	87	29	transactions rolled back
 hammer/textfunctions	4	1	transactions unknown
 hammer/textfunctions	15	5	unknown
-hammer/textfunctions	746	248	updates and deletes
-hammer/textfunctions	125	41	updates and deletes in a transaction whose count of changes is compared with SQLite
-hammer/textfunctions	18	6	updates and deletes of their own whose count of changes is compared with SQLite
-hammer/textfunctions	55	18	updates and deletes that change no row, compared with SQLite
-hammer/textfunctions	59	19	updates and deletes that succeeded and changed rows
-hammer/textfunctions	308	102	updates and deletes with SQLite's error
+hammer/textfunctions	742	247	updates and deletes
+hammer/textfunctions	126	42	updates and deletes in a transaction whose count of changes is compared with SQLite
+hammer/textfunctions	20	6	updates and deletes of their own whose count of changes is compared with SQLite
+hammer/textfunctions	58	19	updates and deletes that change no row, compared with SQLite
+hammer/textfunctions	61	20	updates and deletes that succeeded and changed rows
+hammer/textfunctions	297	99	updates and deletes with SQLite's error
 hammer/textfunctions	4	1	updates read by an index
 hammer/textfunctions	18	6	updates with arithmetic that changed rows in a transaction
 hammer/textfunctions	7	2	updates with arithmetic that changed rows of their own
@@ -2990,5 +2990,5 @@ hammer/textfunctions	16	5	updates with subqueries that succeeded in a transactio
 hammer/textfunctions	12	4	updates with subqueries that succeeded of their own
 hammer/textfunctions	11	3	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
 hammer/textfunctions	9	3	updates with subqueries that succeeded, whose subqueries the engine computed of their own
-hammer/textfunctions	40	13	updates with subqueries with SQLite's error
-hammer/textfunctions	57	19	writes with arithmetic in the log
+hammer/textfunctions	37	12	updates with subqueries with SQLite's error
+hammer/textfunctions	56	18	writes with arithmetic in the log

@@ -88,7 +88,11 @@
 4	updates read by an index
 47	values of a default in the log
 # The kinds of the ORDER BY and LIMIT of slice 13, from a third of their totals on 2026-11-21.
-64	selects with LIMIT and without ORDER BY with SQLite's error
+# Lowered from 64 to 62 on 2026-11-30, when Sequence.matching changed the texts of a share of the
+# subqueries of selects and deletes: only the hammer environment moved (hammer 54 to 51, of it
+# hammer/subquery 38 to 36, hammer/textfunctions 6 to 3, and hammer/arithmetic 5 to 7), where SQLite's
+# error of a select depends on what the other nodes run beside it, and those statements changed.
+62	selects with LIMIT and without ORDER BY with SQLite's error
 210	selects with LIMIT that succeeded
 63	selects with ORDER BY that gave rows
 183	selects with ORDER BY with SQLite's error
@@ -234,3 +238,9 @@
 # The refusal of a LIMIT whose ORDER BY does not hold the primary key, of 2026-11-30: a third of its
 # total then.
 43	selects refused for a LIMIT whose ORDER BY can tie
+# Reached again on 2026-11-30 by Sequence.matching, which makes a share of the subqueries of selects
+# and deletes find the one row whose value the statement compares, after the refusal of a LIMIT that
+# can tie and the error of a subquery of two rows had made them rare (finding 2 of the review of
+# limit-order): a third of their totals then, 5 and 7, each reached in the hammer environment.
+1	deletes with subqueries that changed rows of their own
+2	selects with subqueries that gave rows in a read-only transaction after a write was committed

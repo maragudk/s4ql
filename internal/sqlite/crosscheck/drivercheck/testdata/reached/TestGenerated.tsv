@@ -3,27 +3,27 @@
 # required of it, a third, or = for a count that is pinned exactly, and the kind. The kinds are
 # those of testdata/reached/TestGenerated.kinds. Written with S4QL_RECOUNT=1 in a full run: see stmttest.Reached.
 # Do not edit a number by hand.
-mixed	397	132	begin ok
-mixed	273	91	call begin
+mixed	400	133	begin ok
+mixed	274	91	call begin
 mixed	17	5	call begin in a transaction
 mixed	15	5	call begin read-only in a transaction
-mixed	2073	691	call exec
-mixed	662	220	call exec with arguments
-mixed	831	277	call prepare, exec
-mixed	445	148	call prepare, exec several times
+mixed	2072	690	call exec
+mixed	661	220	call exec with arguments
+mixed	830	276	call prepare, exec
+mixed	446	148	call prepare, exec several times
 mixed	135	45	call prepare, exec several times with arguments
 mixed	243	81	call prepare, exec with arguments
 mixed	384	128	call prepare, query
-mixed	140	46	call prepare, query with arguments
-mixed	668	222	call query
-mixed	364	121	call query row
-mixed	123	41	call query row with arguments
-mixed	245	81	call query with arguments
+mixed	138	46	call prepare, query with arguments
+mixed	663	221	call query
+mixed	366	122	call query row
+mixed	125	41	call query row with arguments
+mixed	242	80	call query with arguments
 mixed	57	19	createindex already exists
 mixed	13	4	createindex attempt to write a readonly database
 mixed	18	6	createindex no such column
 mixed	264	88	createindex no such table
-mixed	116	38	createindex ok
+mixed	114	38	createindex ok
 mixed	58	19	createindex there is already a table named
 mixed	240	80	createtable already exists
 mixed	4	1	createtable no rows
@@ -34,7 +34,7 @@ mixed	103	34	dropindex no such index
 mixed	60	20	dropindex ok
 mixed	83	27	droptable no such table
 mixed	113	37	droptable ok
-mixed	849	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+mixed	850	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
 mixed	6	=	excused: a LIMIT whose ORDER BY can tie, checked against s4ql's rule
 mixed	28	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
 mixed	57	=	excused: a select, an update, a delete, a create index, or an insert with RETURNING with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked against the pinned build's error
@@ -52,10 +52,10 @@ mixed	4	=	excused: mattn's result of 0 rows affected after a text of several sta
 mixed	9	=	excused: mattn's result of the statement before a last statement with RETURNING, where s4ql gives SQLite's count
 mixed	5	=	excused: spaces that mattn trims and SQLite does not take for spaces
 mixed	14	=	excused: the wrong number of arguments of a text of several statements, checked against s4ql's rule
-mixed	293	=	excused: the wrong number of arguments, checked against s4ql's rule
+mixed	292	=	excused: the wrong number of arguments, checked against s4ql's rule
 mixed	59	19	insert UNIQUE constraint failed
 mixed	26	8	insert has no column named
-mixed	538	179	insert no such table
+mixed	539	179	insert no such table
 mixed	155	51	insert ok
 mixed	43	14	insert with a parameter UNIQUE constraint failed
 mixed	83	27	insert with a parameter argument of a type not supported
@@ -65,7 +65,7 @@ mixed	161	53	insert with a parameter ok
 mixed	93	31	insert with a parameter wrong number of arguments
 mixed	39	13	insert wrong number of arguments
 mixed	23	7	other incomplete input
-mixed	462	154	other not supported
+mixed	461	153	other not supported
 mixed	33	11	other syntax error
 mixed	3	1	reached: != on the key ok
 mixed	16	5	reached: < on the key ok
@@ -74,7 +74,7 @@ mixed	6	2	reached: = on another column ok
 mixed	18	6	reached: = on the key ok
 mixed	4	1	reached: > on another column ok
 mixed	10	3	reached: > on the key ok
-mixed	8	2	reached: >= on the key ok
+mixed	9	3	reached: >= on the key ok
 mixed	5	1	reached: IS NULL on the key ok
 mixed	9	3	reached: LIMIT by an argument ok
 mixed	6	2	reached: LIMIT with an argument that is a negative integer not supported
@@ -113,8 +113,8 @@ mixed	9	3	reached: WHERE that reads a scan to an upper bound ok
 mixed	4	1	reached: WHERE that reads no row ok
 mixed	22	7	reached: WHERE that tests a column more than once ok
 mixed	12	4	reached: WHERE with a column in double quotes that the table does not have no such column
-mixed	8	2	reached: WHERE with a column that the table does not have in a comparison, after other conditions no such column
-mixed	7	2	reached: WHERE with a column that the table does not have in a comparison, alone no such column
+mixed	7	2	reached: WHERE with a column that the table does not have in a comparison, after other conditions no such column
+mixed	6	2	reached: WHERE with a column that the table does not have in a comparison, alone no such column
 mixed	14	4	reached: WHERE with a column that the table does not have in a comparison, before other conditions no such column
 mixed	21	7	reached: WHERE with a value of another type a value of another type
 mixed	19	6	reached: WHERE with arguments that s4ql refuses not supported
@@ -150,7 +150,7 @@ mixed	10	3	reached: argument string that is not valid UTF-8
 mixed	10	3	reached: argument string with NUL
 mixed	8	2	reached: argument uint64
 mixed	3	1	reached: argument uint64 above int64
-mixed	5	1	reached: comparison with a subquery ok
+mixed	6	2	reached: comparison with a subquery ok
 mixed	4	1	reached: comparison with argument []uint8 ok
 mixed	3	1	reached: comparison with argument float64 ok
 mixed	10	3	reached: comparison with argument int64 ok
@@ -171,13 +171,13 @@ mixed	4	1	reached: create table if not exists duplicate column name
 mixed	6	2	reached: delete WHERE that reads a get of one key ok, rows changed
 mixed	8	2	reached: delete WHERE with a column in double quotes that the table does not have no such column
 mixed	8	2	reached: delete WHERE with a value of another type a value of another type
-mixed	6	2	reached: delete with RETURNING * ok
+mixed	5	1	reached: delete with RETURNING * ok
 mixed	8	2	reached: delete with RETURNING of a name twice ok
-mixed	8	2	reached: delete with RETURNING that gives no row
+mixed	7	2	reached: delete with RETURNING that gives no row
 mixed	3	1	reached: delete with RETURNING through prepare, query ok
-mixed	8	2	reached: delete with RETURNING through query ok
+mixed	7	2	reached: delete with RETURNING through query ok
 mixed	12	4	reached: delete with WHERE attempt to write a readonly database
-mixed	56	18	reached: delete with WHERE ok, no row found
+mixed	55	18	reached: delete with WHERE ok, no row found
 mixed	15	5	reached: delete with WHERE ok, rows changed
 mixed	5	1	reached: delete with a subquery: subquery that finds no row
 mixed	12	4	reached: delete with arguments that s4ql refuses not supported
@@ -253,23 +253,23 @@ mixed	3	1	reached: insert with two faults: has no column named
 mixed	24	8	reached: insert without a list UNIQUE constraint failed
 mixed	10	3	reached: insert without a list attempt to write a readonly database
 mixed	80	26	reached: insert without a list ok
-mixed	247	82	reached: literal blob
+mixed	248	82	reached: literal blob
 mixed	76	25	reached: literal empty blob
 mixed	48	16	reached: literal empty text
 mixed	743	247	reached: literal integer
 mixed	178	59	reached: literal null
-mixed	329	109	reached: literal real
+mixed	330	110	reached: literal real
 mixed	51	17	reached: literal real -0.0
 mixed	254	84	reached: literal text
 mixed	35	11	reached: select * of 1 columns ok
 mixed	45	15	reached: select * of 2 columns ok
-mixed	39	13	reached: select * of 3 columns ok
+mixed	40	13	reached: select * of 3 columns ok
 mixed	11	3	reached: select * with NULL ok
 mixed	35	11	reached: select of a name that the table does not have no such column
 mixed	93	31	reached: select of names ok
 mixed	3	1	reached: select with a subquery through prepare, query ok
 mixed	10	3	reached: several statements through prepare, exec not supported
-mixed	3	1	reached: several statements through prepare, exec several times not supported
+mixed	4	1	reached: several statements through prepare, exec several times not supported
 mixed	4	1	reached: several statements through prepare, query not supported
 mixed	8	2	reached: several statements through query not supported
 mixed	28	9	reached: several statements: 2 statements failed
@@ -288,9 +288,9 @@ mixed	3	1	reached: several statements: delete with a parameter that ran
 mixed	7	2	reached: several statements: droptable that ran
 mixed	65	21	reached: several statements: empty statement or comment after the last statement failed
 mixed	9	3	reached: several statements: empty statement or comment after the last statement ok
-mixed	75	25	reached: several statements: empty statement or comment before the first statement
-mixed	99	33	reached: several statements: empty statement or comment between statements
-mixed	97	32	reached: several statements: failed
+mixed	74	24	reached: several statements: empty statement or comment before the first statement
+mixed	98	32	reached: several statements: empty statement or comment between statements
+mixed	96	32	reached: several statements: failed
 mixed	8	2	reached: several statements: failed after a statement ran: no such table
 mixed	5	1	reached: several statements: failed before the last statement: no such table
 mixed	3	1	reached: several statements: fewer arguments than parameters
@@ -315,15 +315,15 @@ mixed	4	1	reached: several statements: update with a parameter that ran
 mixed	52	17	reached: several statements: with arguments failed
 mixed	3	1	reached: several statements: with arguments ok
 mixed	21	7	reached: statement whose subqueries each found one row or none, judged
-mixed	5	1	reached: subquery compared by != on either side ok
+mixed	6	2	reached: subquery compared by != on either side ok
 mixed	14	4	reached: subquery compared by = on either side ok
 mixed	6	2	reached: subquery compared by = with its value on the left ok
 mixed	4	1	reached: subquery compared by > on either side ok
 mixed	5	1	reached: subquery of LIMIT 0
 mixed	3	1	reached: subquery of another table ok
-mixed	22	7	reached: subquery of the table of its statement ok
+mixed	23	7	reached: subquery of the table of its statement ok
 mixed	19	6	reached: subquery that finds no row
-mixed	10	3	reached: subquery whose first row has a value
+mixed	11	3	reached: subquery whose first row has a value
 mixed	785	261	reached: table read back after an update or a delete
 mixed	5	1	reached: update WHERE that reads a get of one key ok, rows changed
 mixed	4	1	reached: update WHERE that reads no row ok, no row found
@@ -336,8 +336,8 @@ mixed	4	1	reached: update with RETURNING through exec ok
 mixed	3	1	reached: update with RETURNING through prepare, query ok
 mixed	5	1	reached: update with RETURNING through query ok
 mixed	3	1	reached: update with RETURNING through query, rows left open ok
-mixed	10	3	reached: update with WHERE attempt to write a readonly database
-mixed	65	21	reached: update with WHERE ok, no row found
+mixed	11	3	reached: update with WHERE attempt to write a readonly database
+mixed	64	21	reached: update with WHERE ok, no row found
 mixed	11	3	reached: update with WHERE ok, rows changed
 mixed	5	1	reached: update with a subquery through exec ok
 mixed	6	2	reached: update with a subquery: subquery that finds no row
@@ -361,7 +361,7 @@ mixed	9	3	reached: value on the left of <= no such column
 mixed	13	4	reached: value on the left of <= not supported
 mixed	5	1	reached: value on the left of <= wrong number of arguments
 mixed	6	2	reached: value on the left of = a value of another type
-mixed	33	11	reached: value on the left of = finds no row
+mixed	31	10	reached: value on the left of = finds no row
 mixed	5	1	reached: value on the left of = finds rows
 mixed	22	7	reached: value on the left of = no such column
 mixed	20	6	reached: value on the left of = not supported
@@ -375,9 +375,9 @@ mixed	15	5	reached: value on the left of >= finds no row
 mixed	16	5	reached: value on the left of >= no such column
 mixed	9	3	reached: value on the left of >= not supported
 mixed	77	25	reached: value on the left on a table that a create table if not exists found
-mixed	148	49	read-only transaction begin ok
+mixed	150	50	read-only transaction begin ok
 mixed	47	15	read-only transaction commit ok on a pinned connection
-mixed	48	16	read-only transaction commit ok through the pool
+mixed	50	16	read-only transaction commit ok through the pool
 mixed	28	9	read-only transaction rollback ok on a pinned connection
 mixed	25	8	read-only transaction rollback ok through the pool
 mixed	56	18	read-only transaction: call prepare outside, exec in the transaction
@@ -393,49 +393,49 @@ mixed	11	3	read-only transaction: reached: several statements: failed
 mixed	5	1	read-only transaction: rows left open
 mixed	7	2	read-only transaction: select ok with rows
 mixed	14	4	select no rows
-mixed	260	86	select no such table
-mixed	158	52	select ok
+mixed	259	86	select no such table
+mixed	159	53	select ok
 mixed	53	17	select ok with rows
-mixed	26	8	select wrong number of arguments
-mixed	249	83	write transaction begin ok
+mixed	25	8	select wrong number of arguments
+mixed	250	83	write transaction begin ok
 mixed	48	16	write transaction commit ok after a create table
 mixed	18	6	write transaction commit ok after a drop table
-mixed	125	41	write transaction commit ok after a failed call
+mixed	127	42	write transaction commit ok after a failed call
 mixed	16	5	write transaction commit ok after a statement with RETURNING
-mixed	33	11	write transaction commit ok after an insert
+mixed	34	11	write transaction commit ok after an insert
 mixed	75	25	write transaction commit ok on a pinned connection
-mixed	91	30	write transaction commit ok through the pool
+mixed	93	31	write transaction commit ok through the pool
 mixed	4	1	write transaction commit ok while rows are open
 mixed	24	8	write transaction rollback ok after a create table
 mixed	8	2	write transaction rollback ok after a drop table
-mixed	67	22	write transaction rollback ok after a failed call
+mixed	66	22	write transaction rollback ok after a failed call
 mixed	9	3	write transaction rollback ok after a statement with RETURNING
 mixed	16	5	write transaction rollback ok after an insert
 mixed	41	13	write transaction rollback ok on a pinned connection
-mixed	42	14	write transaction rollback ok through the pool
+mixed	41	13	write transaction rollback ok through the pool
 mixed	124	41	write transaction: call exec with arguments
 mixed	30	10	write transaction: call prepare outside, exec in the transaction with arguments
 mixed	14	4	write transaction: call prepare outside, query in the transaction with arguments
-mixed	17	5	write transaction: call prepare, exec several times with arguments
+mixed	18	6	write transaction: call prepare, exec several times with arguments
 mixed	56	18	write transaction: call prepare, exec with arguments
-mixed	15	5	write transaction: call prepare, query with arguments
-mixed	29	9	write transaction: call query beside the transaction
-mixed	16	5	write transaction: call query row with arguments
+mixed	14	4	write transaction: call prepare, query with arguments
+mixed	28	9	write transaction: call query beside the transaction
+mixed	18	6	write transaction: call query row with arguments
 mixed	21	7	write transaction: call query with arguments
-mixed	209	69	write transaction: call query, rows left open
+mixed	210	70	write transaction: call query, rows left open
 mixed	51	17	write transaction: createtable already exists
 mixed	93	31	write transaction: createtable ok
 mixed	13	4	write transaction: droptable no such table
 mixed	36	12	write transaction: droptable ok
 mixed	14	4	write transaction: insert UNIQUE constraint failed
-mixed	117	39	write transaction: insert no such table
-mixed	37	12	write transaction: insert ok
+mixed	118	39	write transaction: insert no such table
+mixed	38	12	write transaction: insert ok
 mixed	7	2	write transaction: insert while rows are open
 mixed	15	5	write transaction: insert with a parameter argument of a type not supported
 mixed	39	13	write transaction: insert with a parameter ok
 mixed	17	5	write transaction: insert with a parameter wrong number of arguments
 mixed	12	4	write transaction: other syntax error
-mixed	27	9	write transaction: reached: several statements: failed
+mixed	26	8	write transaction: reached: several statements: failed
 mixed	4	1	write transaction: reached: several statements: ok
 mixed	13	4	write transaction: rows left open
 mixed	6	2	write transaction: rows of RETURNING left open
@@ -2823,58 +2823,57 @@ returning	54	18	write transaction: insert with a parameter ok
 returning	11	3	write transaction: rows left open
 returning	34	11	write transaction: rows of RETURNING left open
 returning	7	2	write transaction: select ok with rows after a write of the transaction
-subquery	221	73	begin ok
-subquery	160	53	call begin
-subquery	7	2	call begin in a transaction
+subquery	219	73	begin ok
+subquery	155	51	call begin
+subquery	6	2	call begin in a transaction
 subquery	5	1	call begin read-only in a transaction
-subquery	625	208	call exec
-subquery	277	92	call exec with arguments
-subquery	271	90	call prepare, exec
-subquery	132	44	call prepare, exec several times
-subquery	59	19	call prepare, exec several times with arguments
+subquery	624	208	call exec
+subquery	278	92	call exec with arguments
+subquery	275	91	call prepare, exec
+subquery	130	43	call prepare, exec several times
+subquery	56	18	call prepare, exec several times with arguments
 subquery	114	38	call prepare, exec with arguments
-subquery	255	85	call prepare, query
-subquery	190	63	call prepare, query with arguments
+subquery	257	85	call prepare, query
+subquery	189	63	call prepare, query with arguments
 subquery	457	152	call query
-subquery	267	89	call query row
-subquery	190	63	call query row with arguments
-subquery	323	107	call query with arguments
-subquery	62	20	createindex already exists
+subquery	266	88	call query row
+subquery	187	62	call query row with arguments
+subquery	327	109	call query with arguments
+subquery	60	20	createindex already exists
 subquery	8	2	createindex attempt to write a readonly database
 subquery	5	1	createindex no such column
 subquery	31	10	createindex no such table
-subquery	81	27	createindex ok
+subquery	80	26	createindex ok
 subquery	10	3	createindex there is already a table named
-subquery	130	43	createtable already exists
+subquery	132	44	createtable already exists
 subquery	3	1	createtable no rows
 subquery	119	39	createtable ok
-subquery	6	2	dropindex attempt to write a readonly database
-subquery	34	11	dropindex no such index
-subquery	14	4	dropindex ok
+subquery	40	13	dropindex no such index
+subquery	15	5	dropindex ok
 subquery	20	6	droptable no such table
 subquery	14	4	droptable ok
-subquery	244	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+subquery	247	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
 subquery	53	=	excused: a LIMIT whose ORDER BY can tie, checked against s4ql's rule
-subquery	11	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+subquery	10	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
 subquery	11	=	excused: a correlated subquery, checked against s4ql's rule
 subquery	3	=	excused: a select, an update, a delete, a create index, or an insert with RETURNING with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked against the pinned build's error
-subquery	15	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
-subquery	15	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
-subquery	26	=	excused: a statement with a subquery with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked to fail on its names
-subquery	31	=	excused: a subquery of a column of another type than the column that it is compared with, checked against s4ql's rule
+subquery	16	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+subquery	16	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+subquery	25	=	excused: a statement with a subquery with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked to fail on its names
+subquery	30	=	excused: a subquery of a column of another type than the column that it is compared with, checked against s4ql's rule
 subquery	15	=	excused: a subquery that found a second row, which s4ql fails, checked against SQLite's rows of the subquery
-subquery	88	=	excused: a value of another type than its column, checked against s4ql's rule
-subquery	29	=	excused: an argument of the LIMIT of a subquery that is no integer from 0, checked against s4ql's rule
-subquery	30	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
-subquery	13	4	insert UNIQUE constraint failed
+subquery	85	=	excused: a value of another type than its column, checked against s4ql's rule
+subquery	32	=	excused: an argument of the LIMIT of a subquery that is no integer from 0, checked against s4ql's rule
+subquery	29	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+subquery	12	4	insert UNIQUE constraint failed
 subquery	3	1	insert has no column named
 subquery	46	15	insert no such table
-subquery	78	26	insert ok
-subquery	30	10	insert with a parameter UNIQUE constraint failed
+subquery	80	26	insert ok
+subquery	31	10	insert with a parameter UNIQUE constraint failed
 subquery	5	1	insert with a parameter argument of a type not supported
 subquery	101	33	insert with a parameter no such table
-subquery	195	65	insert with a parameter ok
-subquery	4	1	reached: != on another column ok
+subquery	189	63	insert with a parameter ok
+subquery	3	1	reached: != on another column ok
 subquery	6	2	reached: != on the key ok
 subquery	13	4	reached: < on another column ok
 subquery	18	6	reached: < on the key ok
@@ -2883,38 +2882,39 @@ subquery	17	5	reached: <= on the key ok
 subquery	108	36	reached: = on another column ok
 subquery	111	37	reached: = on the key ok
 subquery	7	2	reached: > on another column ok
-subquery	16	5	reached: > on the key ok
+subquery	17	5	reached: > on the key ok
 subquery	11	3	reached: >= on another column ok
 subquery	19	6	reached: >= on the key ok
 subquery	4	1	reached: IS NOT NULL on another column ok
 subquery	9	3	reached: IS NOT NULL on the key ok
 subquery	13	4	reached: IS NULL on another column ok
-subquery	18	6	reached: IS NULL on the key ok
-subquery	67	22	reached: LIMIT by an argument ok
+subquery	17	5	reached: IS NULL on the key ok
+subquery	66	22	reached: LIMIT by an argument ok
 subquery	7	2	reached: LIMIT that cuts
-subquery	27	9	reached: LIMIT under an ORDER BY that can tie not supported
+subquery	28	9	reached: LIMIT under an ORDER BY that can tie not supported
 subquery	34	11	reached: LIMIT without ORDER BY not supported
 subquery	5	1	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
 subquery	13	4	reached: NULL argument into a column that takes NULL ok
-subquery	4	1	reached: NULL literal into a column that does not take NULL NOT NULL constraint failed
+subquery	5	1	reached: NULL literal into a column that does not take NULL NOT NULL constraint failed
 subquery	4	1	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
 subquery	9	3	reached: NULL literal into a column that takes NULL attempt to write a readonly database
 subquery	27	9	reached: NULL literal into a column that takes NULL ok
-subquery	9	3	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
+subquery	10	3	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
 subquery	11	3	reached: SET of NULL for a column that does not take it ok, no row found
 subquery	8	2	reached: SET of a column in double quotes that the table does not have no such column
 subquery	9	3	reached: SET of a column that the table does not have no such column
+subquery	3	1	reached: SET of the key NOT NULL constraint failed
 subquery	3	1	reached: SET of the key UNIQUE constraint failed
-subquery	10	3	reached: SET of the key ok, rows changed
+subquery	8	2	reached: SET of the key ok, rows changed
 subquery	28	9	reached: SET with a value of another type a value of another type
 subquery	8	2	reached: SET with argument nil ok, no row found
 subquery	4	1	reached: WHERE that gives every row of a table with rows
-subquery	68	22	reached: WHERE that gives no row of a table with rows
-subquery	12	4	reached: WHERE that gives some rows of a table
-subquery	65	21	reached: WHERE that tests a column more than once ok
+subquery	64	21	reached: WHERE that gives no row of a table with rows
+subquery	19	6	reached: WHERE that gives some rows of a table
+subquery	64	21	reached: WHERE that tests a column more than once ok
 subquery	6	2	reached: WHERE with a column in double quotes that the table does not have no such column
-subquery	15	5	reached: WHERE with a column that the table does not have in a comparison, before other conditions no such column
-subquery	9	3	reached: WHERE with a value of another type a value of another type
+subquery	17	5	reached: WHERE with a column that the table does not have in a comparison, before other conditions no such column
+subquery	8	2	reached: WHERE with a value of another type a value of another type
 subquery	3	1	reached: WHERE with contradicting conditions ok
 subquery	3	1	reached: argument NULL as *[]uint8
 subquery	4	1	reached: argument NULL as *float64
@@ -2924,21 +2924,21 @@ subquery	3	1	reached: argument NULL as *string
 subquery	3	1	reached: argument NULL as sql.NullInt64
 subquery	5	1	reached: argument NULL as sql.NullString
 subquery	3	1	reached: argument NULL as sql.Null[[]uint8]
-subquery	99	33	reached: argument []uint8
-subquery	7	2	reached: argument empty []byte
-subquery	4	1	reached: argument empty string
+subquery	96	32	reached: argument []uint8
+subquery	6	2	reached: argument empty []byte
+subquery	3	1	reached: argument empty string
 subquery	113	37	reached: argument float64
-subquery	199	66	reached: argument int64
+subquery	198	66	reached: argument int64
 subquery	6	2	reached: argument nil
-subquery	125	41	reached: argument string
-subquery	218	72	reached: comparison with a subquery ok
-subquery	5	1	reached: comparison with argument []uint8 ok
+subquery	123	41	reached: argument string
+subquery	220	73	reached: comparison with a subquery ok
+subquery	4	1	reached: comparison with argument []uint8 ok
 subquery	11	3	reached: comparison with argument float64 ok
-subquery	20	6	reached: comparison with argument int64 ok
+subquery	19	6	reached: comparison with argument int64 ok
 subquery	7	2	reached: comparison with argument string ok
-subquery	14	4	reached: comparison with literal blob ok
+subquery	13	4	reached: comparison with literal blob ok
 subquery	3	1	reached: comparison with literal empty text ok
-subquery	43	14	reached: comparison with literal integer ok
+subquery	44	14	reached: comparison with literal integer ok
 subquery	5	1	reached: comparison with literal null ok
 subquery	7	2	reached: comparison with literal real ok
 subquery	13	4	reached: comparison with literal text ok
@@ -2946,27 +2946,27 @@ subquery	16	5	reached: delete WHERE with a column in double quotes that the tabl
 subquery	14	4	reached: delete WHERE with a value of another type a value of another type
 subquery	3	1	reached: delete whose subquery gave ErrSubqueryRows
 subquery	29	9	reached: delete with RETURNING * ok
-subquery	25	8	reached: delete with RETURNING of a name twice ok
-subquery	42	14	reached: delete with RETURNING that gives no row
+subquery	24	8	reached: delete with RETURNING of a name twice ok
+subquery	41	13	reached: delete with RETURNING that gives no row
 subquery	4	1	reached: delete with RETURNING through exec ok
-subquery	14	4	reached: delete with RETURNING through prepare, query ok
+subquery	13	4	reached: delete with RETURNING through prepare, query ok
 subquery	30	10	reached: delete with RETURNING through query ok
 subquery	10	3	reached: delete with RETURNING through query, rows left open ok
 subquery	30	10	reached: delete with RETURNING with a subquery through query ok
-subquery	31	10	reached: delete with WHERE attempt to write a readonly database
-subquery	152	50	reached: delete with WHERE ok, no row found
-subquery	8	2	reached: delete with WHERE ok, rows changed
+subquery	29	9	reached: delete with WHERE attempt to write a readonly database
+subquery	153	51	reached: delete with WHERE ok, no row found
+subquery	7	2	reached: delete with WHERE ok, rows changed
 subquery	41	13	reached: delete with a subquery through exec ok
 subquery	23	7	reached: delete with a subquery through prepare, exec several times ok
-subquery	8	2	reached: delete with a subquery with two subqueries ok
-subquery	12	4	reached: delete with a subquery: subquery of several rows
+subquery	9	3	reached: delete with a subquery with two subqueries ok
+subquery	11	3	reached: delete with a subquery: subquery of several rows
 subquery	62	20	reached: delete with a subquery: subquery that finds no row
 subquery	23	7	reached: goqite's receive: an update with RETURNING of the row whose key a subquery of its own table gives, by an ORDER BY of two columns or more and LIMIT 1, beside a pin, that changes the row
 subquery	9	3	reached: insert into BLOB UNIQUE constraint failed
-subquery	4	1	reached: insert into BLOB attempt to write a readonly database
-subquery	32	10	reached: insert into BLOB ok
-subquery	5	1	reached: insert into INT UNIQUE constraint failed
-subquery	25	8	reached: insert into INT attempt to write a readonly database
+subquery	3	1	reached: insert into BLOB attempt to write a readonly database
+subquery	33	11	reached: insert into BLOB ok
+subquery	6	2	reached: insert into INT UNIQUE constraint failed
+subquery	23	7	reached: insert into INT attempt to write a readonly database
 subquery	51	17	reached: insert into INT ok
 subquery	11	3	reached: insert into INTEGER UNIQUE constraint failed
 subquery	15	5	reached: insert into INTEGER attempt to write a readonly database
@@ -2975,157 +2975,160 @@ subquery	3	1	reached: insert into REAL UNIQUE constraint failed
 subquery	9	3	reached: insert into REAL a value of another type
 subquery	12	4	reached: insert into REAL attempt to write a readonly database
 subquery	56	18	reached: insert into REAL ok
-subquery	15	5	reached: insert into TEXT UNIQUE constraint failed
-subquery	19	6	reached: insert into TEXT attempt to write a readonly database
-subquery	79	26	reached: insert into TEXT ok
+subquery	14	4	reached: insert into TEXT UNIQUE constraint failed
+subquery	24	8	reached: insert into TEXT attempt to write a readonly database
+subquery	74	24	reached: insert into TEXT ok
 subquery	4	1	reached: insert that leaves out a column that takes NULL UNIQUE constraint failed
 subquery	40	13	reached: insert that leaves out a column that takes NULL ok
-subquery	5	1	reached: insert with NULL in a column that does not take it: NOT NULL constraint failed
-subquery	42	14	reached: insert with RETURNING * ok
+subquery	6	2	reached: insert with NULL in a column that does not take it: NOT NULL constraint failed
+subquery	43	14	reached: insert with RETURNING * ok
 subquery	8	2	reached: insert with RETURNING of a name twice attempt to write a readonly database
-subquery	49	16	reached: insert with RETURNING of a name twice ok
+subquery	48	16	reached: insert with RETURNING of a name twice ok
 subquery	7	2	reached: insert with RETURNING through exec ok
 subquery	26	8	reached: insert with RETURNING through prepare, query ok
-subquery	47	15	reached: insert with RETURNING through query ok
+subquery	46	15	reached: insert with RETURNING through query ok
 subquery	26	8	reached: insert with RETURNING through query row ok
 subquery	15	5	reached: insert with RETURNING through query, rows left open ok
-subquery	10	3	reached: insert with a column without a value: NOT NULL constraint failed
+subquery	9	3	reached: insert with a column without a value: NOT NULL constraint failed
+subquery	3	1	reached: insert with a column without a value: attempt to write a readonly database
 subquery	19	6	reached: insert with a list UNIQUE constraint failed
 subquery	50	16	reached: insert with a list attempt to write a readonly database
-subquery	173	57	reached: insert with a list ok
+subquery	171	57	reached: insert with a list ok
 subquery	16	5	reached: insert with a value of another type in another column: a value of another type
-subquery	13	4	reached: insert with the wrong number of values:  values for 
+subquery	10	3	reached: insert with the wrong number of values:  values for 
 subquery	4	1	reached: insert with two faults: NOT NULL constraint failed
 subquery	24	8	reached: insert without a list UNIQUE constraint failed
-subquery	25	8	reached: insert without a list attempt to write a readonly database
-subquery	100	33	reached: insert without a list ok
+subquery	27	9	reached: insert without a list attempt to write a readonly database
+subquery	98	32	reached: insert without a list ok
 subquery	164	54	reached: literal blob
 subquery	6	2	reached: literal empty blob
 subquery	7	2	reached: literal empty text
 subquery	316	105	reached: literal integer
-subquery	59	19	reached: literal null
+subquery	60	20	reached: literal null
 subquery	203	67	reached: literal real
 subquery	7	2	reached: literal real -0.0
-subquery	192	64	reached: literal text
-subquery	110	36	reached: select * of 3 columns ok
+subquery	193	64	reached: literal text
+subquery	108	36	reached: select * of 3 columns ok
 subquery	6	2	reached: select * with NULL ok
-subquery	85	28	reached: select of names ok
+subquery	88	29	reached: select of names ok
 subquery	8	2	reached: select whose subquery gave ErrSubqueryRows
 subquery	6	2	reached: select with a subquery through prepare, exec several times ok
-subquery	51	17	reached: select with a subquery through prepare, query ok
-subquery	66	22	reached: select with a subquery through query ok
-subquery	17	5	reached: select with a subquery through query row no rows
-subquery	30	10	reached: select with a subquery through query, rows left open ok
-subquery	23	7	reached: select with a subquery with two subqueries ok
-subquery	65	21	reached: select with a subquery: subquery of several rows
-subquery	598	199	reached: statement whose subqueries each found one row or none, judged
+subquery	52	17	reached: select with a subquery through prepare, query ok
+subquery	68	22	reached: select with a subquery through query ok
+subquery	19	6	reached: select with a subquery through query row no rows
+subquery	27	9	reached: select with a subquery through query, rows left open ok
+subquery	24	8	reached: select with a subquery with two subqueries ok
+subquery	61	20	reached: select with a subquery: subquery of several rows
+subquery	602	200	reached: statement whose subqueries each found one row or none, judged
 subquery	26	8	reached: subquery compared by != on either side ok
 subquery	29	9	reached: subquery compared by < on either side ok
-subquery	35	11	reached: subquery compared by <= on either side ok
-subquery	519	173	reached: subquery compared by = on either side ok
-subquery	135	45	reached: subquery compared by = with its value on the left ok
-subquery	27	9	reached: subquery compared by > on either side ok
+subquery	34	11	reached: subquery compared by <= on either side ok
+subquery	518	172	reached: subquery compared by = on either side ok
+subquery	134	44	reached: subquery compared by = with its value on the left ok
+subquery	29	9	reached: subquery compared by > on either side ok
 subquery	37	12	reached: subquery compared by >= on either side ok
-subquery	71	23	reached: subquery of LIMIT 0
-subquery	50	16	reached: subquery of LIMIT 1 whose first two rows tie under its ORDER BY but for the key
-subquery	71	23	reached: subquery of another table ok
-subquery	602	200	reached: subquery of the table of its statement ok
-subquery	502	167	reached: subquery that finds no row
+subquery	70	23	reached: subquery of LIMIT 0
+subquery	47	15	reached: subquery of LIMIT 1 whose first two rows tie under its ORDER BY but for the key
+subquery	66	22	reached: subquery of another table ok
+subquery	607	202	reached: subquery of the table of its statement ok
+subquery	495	165	reached: subquery that finds no row
 subquery	15	5	reached: subquery that gave ErrSubqueryRows
-subquery	39	13	reached: subquery whose first row has NULL
-subquery	273	91	reached: subquery whose first row has a value
+subquery	40	13	reached: subquery whose first row has NULL
+subquery	285	95	reached: subquery whose first row has a value
 subquery	6	2	reached: table read back after an evaluation error of an update or a delete, in a transaction
 subquery	981	327	reached: table read back after an update or a delete
 subquery	8	2	reached: update WHERE with a value of another type a value of another type
 subquery	4	1	reached: update whose subquery gave ErrSubqueryRows
-subquery	60	20	reached: update with RETURNING * ok
-subquery	85	28	reached: update with RETURNING of a name twice ok
+subquery	61	20	reached: update with RETURNING * ok
+subquery	82	27	reached: update with RETURNING of a name twice ok
 subquery	98	32	reached: update with RETURNING that gives no row
 subquery	11	3	reached: update with RETURNING through exec ok
 subquery	41	13	reached: update with RETURNING through prepare, query ok
-subquery	68	22	reached: update with RETURNING through query ok
-subquery	5	1	reached: update with RETURNING through query row ok
-subquery	22	7	reached: update with RETURNING through query, rows left open ok
+subquery	67	22	reached: update with RETURNING through query ok
+subquery	4	1	reached: update with RETURNING through query row ok
+subquery	21	7	reached: update with RETURNING through query, rows left open ok
 subquery	17	5	reached: update with RETURNING with a subquery through prepare, exec several times ok
 subquery	41	13	reached: update with RETURNING with a subquery through prepare, query ok
-subquery	68	22	reached: update with RETURNING with a subquery through query ok
-subquery	49	16	reached: update with RETURNING with a subquery: subquery of several rows
-subquery	59	19	reached: update with WHERE attempt to write a readonly database
+subquery	67	22	reached: update with RETURNING with a subquery through query ok
+subquery	50	16	reached: update with RETURNING with a subquery: subquery of several rows
+subquery	62	20	reached: update with WHERE attempt to write a readonly database
 subquery	203	67	reached: update with WHERE ok, no row found
-subquery	44	14	reached: update with WHERE ok, rows changed
+subquery	42	14	reached: update with WHERE ok, rows changed
 subquery	7	2	reached: update with a subquery through exec attempt to write a readonly database
-subquery	26	8	reached: update with a subquery through exec ok
+subquery	27	9	reached: update with a subquery through exec ok
 subquery	27	9	reached: update with a subquery through prepare, exec several times ok
 subquery	10	3	reached: update with a subquery with two subqueries ok
 subquery	15	5	reached: update with a subquery: subquery of several rows
-subquery	47	15	reached: update with a subquery: subquery that finds no row
+subquery	48	16	reached: update with a subquery: subquery that finds no row
 subquery	3	1	reached: value on the left of != finds no row
-subquery	10	3	reached: value on the left of < finds no row
+subquery	9	3	reached: value on the left of < finds no row
 subquery	5	1	reached: value on the left of <= finds no row
 subquery	3	1	reached: value on the left of <= not supported
-subquery	20	6	reached: value on the left of = a value of another type
-subquery	13	4	reached: value on the left of = attempt to write a readonly database
-subquery	91	30	reached: value on the left of = finds no row
-subquery	11	3	reached: value on the left of = finds rows
+subquery	19	6	reached: value on the left of = a value of another type
+subquery	12	4	reached: value on the left of = attempt to write a readonly database
+subquery	89	29	reached: value on the left of = finds no row
+subquery	13	4	reached: value on the left of = finds rows
 subquery	9	3	reached: value on the left of = no such column
-subquery	32	10	reached: value on the left of = not supported
+subquery	35	11	reached: value on the left of = not supported
 subquery	8	2	reached: value on the left of > finds no row
 subquery	15	5	reached: value on the left of >= finds no row
-subquery	80	26	read-only transaction begin ok
-subquery	19	6	read-only transaction commit ok on a pinned connection
-subquery	26	8	read-only transaction commit ok through the pool
+subquery	82	27	read-only transaction begin ok
+subquery	20	6	read-only transaction commit ok on a pinned connection
+subquery	27	9	read-only transaction commit ok through the pool
 subquery	18	6	read-only transaction rollback ok on a pinned connection
 subquery	17	5	read-only transaction rollback ok through the pool
-subquery	25	8	read-only transaction: call prepare outside, exec in the transaction
+subquery	27	9	read-only transaction: call prepare outside, exec in the transaction
 subquery	23	7	read-only transaction: call prepare outside, query in the transaction
-subquery	5	1	read-only transaction: call prepare, exec several times with arguments
-subquery	10	3	read-only transaction: createtable already exists
+subquery	4	1	read-only transaction: call prepare, exec several times with arguments
+subquery	11	3	read-only transaction: createtable already exists
 subquery	33	11	read-only transaction: createtable attempt to write a readonly database
-subquery	21	7	read-only transaction: insert attempt to write a readonly database
+subquery	20	6	read-only transaction: insert attempt to write a readonly database
 subquery	13	4	read-only transaction: insert no such table
-subquery	54	18	read-only transaction: insert with a parameter attempt to write a readonly database
+subquery	57	19	read-only transaction: insert with a parameter attempt to write a readonly database
+subquery	3	1	read-only transaction: rows left open
 subquery	3	1	select no rows
-subquery	37	12	select no such table
-subquery	56	18	select ok
-subquery	7	2	select ok with rows
-subquery	141	47	write transaction begin ok
+subquery	36	12	select no such table
+subquery	55	18	select ok
+subquery	8	2	select ok with rows
+subquery	137	45	write transaction begin ok
 subquery	12	4	write transaction commit ok after a create table
-subquery	60	20	write transaction commit ok after a failed call
-subquery	30	10	write transaction commit ok after a statement with RETURNING
-subquery	26	8	write transaction commit ok after an insert
-subquery	38	12	write transaction commit ok on a pinned connection
-subquery	49	16	write transaction commit ok through the pool
+subquery	58	19	write transaction commit ok after a failed call
+subquery	29	9	write transaction commit ok after a statement with RETURNING
+subquery	25	8	write transaction commit ok after an insert
+subquery	37	12	write transaction commit ok on a pinned connection
+subquery	47	15	write transaction commit ok through the pool
 subquery	7	2	write transaction rollback ok after a create table
 subquery	34	11	write transaction rollback ok after a failed call
-subquery	22	7	write transaction rollback ok after a statement with RETURNING
-subquery	18	6	write transaction rollback ok after an insert
-subquery	24	8	write transaction rollback ok on a pinned connection
+subquery	20	6	write transaction rollback ok after a statement with RETURNING
+subquery	17	5	write transaction rollback ok after an insert
+subquery	23	7	write transaction rollback ok on a pinned connection
 subquery	30	10	write transaction rollback ok through the pool
-subquery	56	18	write transaction: call exec with arguments
+subquery	55	18	write transaction: call exec with arguments
 subquery	12	4	write transaction: call prepare outside, exec in the transaction with arguments
 subquery	25	8	write transaction: call prepare outside, query in the transaction with arguments
 subquery	15	5	write transaction: call prepare, exec several times with arguments
-subquery	37	12	write transaction: call prepare, exec with arguments
-subquery	24	8	write transaction: call prepare, query with arguments
+subquery	36	12	write transaction: call prepare, exec with arguments
+subquery	23	7	write transaction: call prepare, query with arguments
 subquery	25	8	write transaction: call query beside the transaction
-subquery	32	10	write transaction: call query row with arguments
+subquery	28	9	write transaction: call query row with arguments
 subquery	18	6	write transaction: call query with arguments
-subquery	162	54	write transaction: call query, rows left open
+subquery	159	53	write transaction: call query, rows left open
 subquery	26	8	write transaction: createtable already exists
 subquery	20	6	write transaction: createtable ok
 subquery	4	1	write transaction: droptable no such table
-subquery	5	1	write transaction: insert UNIQUE constraint failed
+subquery	4	1	write transaction: insert UNIQUE constraint failed
 subquery	10	3	write transaction: insert no such table
 subquery	14	4	write transaction: insert ok
-subquery	48	16	write transaction: insert with a parameter ok
+subquery	45	15	write transaction: insert with a parameter ok
+subquery	3	1	write transaction: rows left open
 subquery	19	6	write transaction: rows of RETURNING left open
 arithmetic	136	45	begin ok
 arithmetic	101	33	call begin
 arithmetic	4	1	call begin read-only in a transaction
 arithmetic	576	192	call exec
 arithmetic	230	76	call exec with arguments
-arithmetic	230	76	call prepare, exec
-arithmetic	127	42	call prepare, exec several times
+arithmetic	229	76	call prepare, exec
+arithmetic	128	42	call prepare, exec several times
 arithmetic	48	16	call prepare, exec several times with arguments
 arithmetic	89	29	call prepare, exec with arguments
 arithmetic	120	40	call prepare, query
@@ -3201,7 +3204,7 @@ arithmetic	3	1	reached: SET of the key UNIQUE constraint failed
 arithmetic	14	4	reached: SET of the key ok, rows changed
 arithmetic	18	6	reached: SET with a value of another type a value of another type
 arithmetic	4	1	reached: SET with argument nil ok, no row found
-arithmetic	6	2	reached: SET with literal null ok, rows changed
+arithmetic	8	2	reached: SET with literal null ok, rows changed
 arithmetic	5	1	reached: WHERE that gives every row of a table with rows
 arithmetic	26	8	reached: WHERE that gives no row of a table with rows
 arithmetic	11	3	reached: WHERE that gives some rows of a table
@@ -3241,7 +3244,6 @@ arithmetic	4	1	reached: comparison with literal empty text ok
 arithmetic	10	3	reached: comparison with literal integer ok
 arithmetic	6	2	reached: comparison with literal real ok
 arithmetic	19	6	reached: comparison with literal text ok
-arithmetic	3	1	reached: delete WHERE that reads a get of one key ok, rows changed
 arithmetic	4	1	reached: delete WHERE with a value of another type a value of another type
 arithmetic	6	2	reached: delete with RETURNING * ok
 arithmetic	4	1	reached: delete with RETURNING of a name twice ok
@@ -3315,7 +3317,7 @@ arithmetic	8	2	reached: select of names with NULL ok
 arithmetic	3	1	reached: select whose subquery gave ErrSubqueryRows
 arithmetic	5	1	reached: select with a subquery through prepare, query ok
 arithmetic	7	2	reached: select with a subquery through query ok
-arithmetic	7	2	reached: select with a subquery: subquery of several rows
+arithmetic	6	2	reached: select with a subquery: subquery of several rows
 arithmetic	40	13	reached: statement whose subqueries each found one row or none, judged
 arithmetic	6	2	reached: subquery compared by != on either side ok
 arithmetic	6	2	reached: subquery compared by < on either side ok
@@ -3327,9 +3329,9 @@ arithmetic	6	2	reached: subquery compared by >= on either side ok
 arithmetic	7	2	reached: subquery of LIMIT 0
 arithmetic	6	2	reached: subquery of another table ok
 arithmetic	53	17	reached: subquery of the table of its statement ok
-arithmetic	31	10	reached: subquery that finds no row
+arithmetic	32	10	reached: subquery that finds no row
 arithmetic	5	1	reached: subquery that gave ErrSubqueryRows
-arithmetic	6	2	reached: subquery whose first row has NULL
+arithmetic	5	1	reached: subquery whose first row has NULL
 arithmetic	22	7	reached: subquery whose first row has a value
 arithmetic	8	2	reached: table read back after an evaluation error of an update or a delete, in a transaction
 arithmetic	14	4	reached: table read back after an evaluation error of an update or a delete, outside a transaction
@@ -3345,7 +3347,7 @@ arithmetic	6	2	reached: update with RETURNING through query ok
 arithmetic	8	2	reached: update with RETURNING through query, rows left open ok
 arithmetic	20	6	reached: update with WHERE attempt to write a readonly database
 arithmetic	74	24	reached: update with WHERE ok, no row found
-arithmetic	31	10	reached: update with WHERE ok, rows changed
+arithmetic	33	11	reached: update with WHERE ok, rows changed
 arithmetic	8	2	reached: update with a subquery through exec ok
 arithmetic	7	2	reached: update with a subquery through prepare, exec several times ok
 arithmetic	5	1	reached: update with a subquery: subquery of several rows
@@ -3353,9 +3355,10 @@ arithmetic	16	5	reached: update with a subquery: subquery that finds no row
 arithmetic	22	7	reached: update without WHERE ok, no row found
 arithmetic	26	8	reached: update without WHERE ok, rows changed
 arithmetic	3	1	reached: value on the left of = a value of another type
-arithmetic	5	1	reached: value on the left of = finds no row
+arithmetic	4	1	reached: value on the left of = finds no row
 arithmetic	8	2	reached: value on the left of = not supported
 arithmetic	3	1	reached: value on the left of > finds no row
+arithmetic	3	1	reached: value on the left of >= not supported
 arithmetic	47	15	read-only transaction begin ok
 arithmetic	7	2	read-only transaction commit ok on a pinned connection
 arithmetic	20	6	read-only transaction commit ok through the pool
@@ -3851,10 +3854,9 @@ textfunctions	6	2	reached: subquery compared by < on either side ok
 textfunctions	3	1	reached: subquery compared by <= on either side ok
 textfunctions	13	4	reached: subquery compared by = on either side ok
 textfunctions	4	1	reached: subquery compared by = with its value on the left ok
-textfunctions	3	1	reached: subquery of another table ok
-textfunctions	21	7	reached: subquery of the table of its statement ok
+textfunctions	22	7	reached: subquery of the table of its statement ok
 textfunctions	7	2	reached: subquery that finds no row
-textfunctions	8	2	reached: subquery whose first row has a value
+textfunctions	9	3	reached: subquery whose first row has a value
 textfunctions	150	50	reached: table read back after an update or a delete
 textfunctions	4	1	reached: update WHERE that reads a get of one key ok, rows changed
 textfunctions	6	2	reached: update with RETURNING * ok

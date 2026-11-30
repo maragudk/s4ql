@@ -877,7 +877,11 @@
 8	reached: text with a column in WHERE of a update, string or blob too big
 2	reached: text with a column in WHERE of a update, wrong number of arguments
 2	reached: text with a column in a subquery of a delete, not supported
-1	reached: text with a column in a subquery of a delete, ok
+# Removed on 2026-11-30 by Sequence.matching of subquery-rows, which gives one subquery in two of a
+# select or a delete the WHERE of one comparison, the key equal to a stored value, so that it finds
+# the one row; text functions with a column have fewer places in such a WHERE, and the recount
+# reached it 2 times in the profile textfunctions, where it reached it 3 times before:
+#   1	reached: text with a column in a subquery of a delete, ok
 3	reached: text with a column in a subquery of a select, no such column
 2	reached: text with a column in a subquery of a select, no such table
 5	reached: text with a column in a subquery of a select, not supported
