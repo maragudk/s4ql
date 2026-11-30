@@ -80,6 +80,9 @@ type Sequence struct {
 	// inner are the selects of the subqueries that the hooks of the statement that the sequence writes
 	// gave, for [Generator.Inner], by their numbers from 1.
 	inner []stmt.Select
+	// kept are the numbers of the subqueries of inner whose WHERE [Sequence.matching] leaves as
+	// [Sequence.innerSelect] drew it.
+	kept []int
 	// keyTurned says in which direction the primary key, at the end of the key of an index, comes in
 	// the ORDER BY that [Sequence.aimedWhere] or [Sequence.orderColumns] last drew from the key of an
 	// index: ascending with 1, descending with 2, and 0 for an ORDER BY of another form. A scan of the
@@ -823,9 +826,9 @@ func (q *Sequence) where(table stmt.Name) []stmt.Condition {
 // giving makes the first comparison of cs, the conditions of a select of table, with a subquery of
 // table of a named column one that the rows of table meet whenever the subquery finds a value that is
 // not NULL: the comparison is by =, the subquery gives the column that it is compared with, and its
-// LIMIT 0 becomes 1. Three times in four, where the subquery has a WHERE, [Sequence.matching] then
-// gives it the WHERE of one row, so that it finds one, from a stream of the area of its own for the
-// statement and the slot. A comparison of a name that the shape does not have, or with a subquery of
+// LIMIT 0 becomes 1. Three times in four, where the subquery has a WHERE that kept does not hold,
+// [Sequence.matching] then gives it the WHERE of one row, so that it finds one, from a stream of the
+// area of its own for the statement and the slot. A comparison of a name that the shape does not have, or with a subquery of
 // another table or of *, is left as it is, and so are the others.
 func (q *Sequence) giving(table stmt.Name, cs []stmt.Condition) {
 	shape := q.shapeOf(table)
@@ -843,7 +846,7 @@ func (q *Sequence) giving(table stmt.Name, cs []stmt.Condition) {
 		if sub.Limit.Value == stmt.Value(stmt.Integer(0)) {
 			sub.Limit.Value = stmt.Integer(1)
 		}
-		if r := q.entity(areaSubquery, fmt.Sprint("giving ", q.step, " ", c.Value.Subquery)); sub.Where != nil && r.IntN(4) != 0 {
+		if r := q.entity(areaSubquery, fmt.Sprint("giving ", q.step, " ", c.Value.Subquery)); sub.Where != nil && !slices.Contains(q.kept, c.Value.Subquery) && r.IntN(4) != 0 {
 			q.matching(r, sub, table, column)
 		}
 		return
@@ -1262,18 +1265,28 @@ func (q *Sequence) innerSelect(r Rand, table stmt.Name, column *stmt.Column, mat
 	}
 	if q.aimed == nil && !nullFirst {
 		q.rows(&sub, key, stored)
+	}
+	// A WHERE that is aimed, of a column that takes NULL first, drawn for an index, or with a fault,
+	// stays as drawn, also for [Sequence.giving].
+	if q.aimed != nil || nullFirst || indexed || !plain(shape, sub.Where) {
+		q.kept = append(q.kept, len(q.inner)+1)
+	} else if match && sub.Where != nil {
 		// Of a column of its table, not a correlated name, of the type of the column that it is
 		// compared with, so that the faults of the area stay as they were drawn.
 		var c *stmt.Column
 		if sub.Columns != nil {
 			c = columnOfShape(shape, nameOf(sub.Columns[0].Raw, 0).Fold())
 		}
-		if match && !indexed && sub.Where != nil && plain(shape, sub.Where) && c != nil && column != nil && kindOf(c.Type) == kindOf(column.Type) && q.live[inner.Fold()] {
+		if c != nil && column != nil && kindOf(c.Type) == kindOf(column.Type) && q.live[inner.Fold()] {
 			// One time in two, from a stream of its own for the statement and the slot, as
 			// [Sequence.rows] has, so that the match moves no draw of the area.
 			r := q.entity(areaSubquery, fmt.Sprint("matching ", q.step, " ", len(q.inner)+1))
-			if r.IntN(2) == 0 && q.matching(r, &sub, table, column) {
+			if moved := inner.Fold() != table.Fold(); r.IntN(2) == 0 && q.matching(r, &sub, table, column) {
 				inner = table
+				if moved {
+					// The direction of the key that [Sequence.orderColumns] drew for the other table.
+					q.keyTurned = 0
+				}
 			}
 		}
 	}
@@ -1306,17 +1319,23 @@ func (q *Sequence) rows(sub *stmt.Select, key stmt.Column, stored []stmt.Value) 
 	}
 }
 
-// plain reports whether each condition of where, of a table of shape, names a column of the shape and
-// has no literal of another class than its column but NULL: a WHERE without the faults of a select
-// that name a column that is not there or compare a value of another type.
+// plain reports whether where, of a table of shape, has none of the faults of the WHERE of a select
+// that [Sequence.conditions] draws: a condition that names a column that the shape does not have,
+// compares with NULL, or compares with a literal of another class than its column, or one that
+// contradicts another, with the inverse of its operator on the same column and value.
 func plain(shape []stmt.Column, where []stmt.Condition) bool {
-	for _, c := range where {
+	for i, c := range where {
 		column := columnOfShape(shape, nameOf(c.Column.Raw, 0).Fold())
 		if column == nil {
 			return false
 		}
-		if _, null := c.Value.Value.(stmt.Null); c.Value.Value != nil && !null && classOf(column, nil) != classOf(nil, c.Value.Value) {
+		if _, null := c.Value.Value.(stmt.Null); null || c.Value.Value != nil && classOf(column, nil) != classOf(nil, c.Value.Value) {
 			return false
+		}
+		for _, d := range where[:i] {
+			if inverses[d.Operator] == c.Operator && nameOf(d.Column.Raw, 0).Fold() == column.Name.Value && fmt.Sprint(d.Value) == fmt.Sprint(c.Value) {
+				return false
+			}
 		}
 	}
 	return true
@@ -2666,7 +2685,7 @@ func (q *Sequence) statement() Call {
 		k++
 	}
 	k = q.aim(r, k, p.Aim > 0 && r.IntN(4) < p.Aim)
-	q.inner, q.textEdges = nil, nil
+	q.inner, q.kept, q.textEdges = nil, nil, nil
 	src, s, args := q.g.CallOf(k)
 	if p.on(areaSubquery) {
 		// An argument of the LIMIT of a subquery that s4ql refuses, as for that of a select below.
