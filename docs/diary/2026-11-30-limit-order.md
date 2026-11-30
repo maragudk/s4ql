@@ -133,3 +133,55 @@ The comment counts in `/internal/engine/simulation_test.go`; the step 2 section 
 ### Future work
 
 The README's "Status" and the site's roadmap after the merge; the subquery rule, as `/docs/todo/operators.md` says. The excuses for a LIMIT that now count 0 at the nightly's size (`ordered.compare`'s rule for ties, `excusedTextLimit`, `excusedTextLimitFirst`) are candidates for removal in a later step, which the brief kept out of this one.
+
+## Step 4: Close three gaps that an independent review found in the checks
+
+**Author:** limit-order-gaps (builder)
+
+### Prompt Context
+
+**Verbatim prompt:** close three small gaps that an independent review found in the checks of a finished branch
+**Interpretation:** Findings 1, 3, and 4 of the review of 2026-11-30: make the driver check check `stmttest.OrderRule` also when s4ql accepts, pin by hand that a refusal of a LIMIT comes before any value is computed, and give the driver check floors for the refusals of a LIMIT and their excuse. Record findings 2, 5, and 6 as open. Touch no generator, so that the long runs of step 3 stand.
+**Inferred intent:** Make every fault of the rule that the review planted fail a test that runs in CI, without voiding the nightly-size runs.
+
+### What I did
+
+- `/internal/sqlite/crosscheck/drivercheck/drivercheck_test.go`: `pair.checkOrderAccepted`, called from `pair.compare` once SQLite's outcome is in, fails a statement of which a run succeeded on both sides when `pair.orderRefusal` gives a refusal; `pair.checkEvaluation` fails a run with an evaluation error when it does (after the review, below). Three cases in TestPair's table of subquery refusals: a select with `(select v1 from t1 limit 1)`, a delete and an update whose subquery orders by a column that is not the key. `pair.reach` counts s4ql's two refusals of a LIMIT. TestGenerated has a floor of 16 for `excused: a LIMIT whose ORDER BY can tie, checked against s4ql's rule`.
+- `/internal/sqlite/crosscheck/drivercheck/testdata/reached/TestGenerated.kinds` and `.tsv`: floors 16 and 2 for the two refusals (a third of 50 and 7), recounted with `S4QL_RECOUNT=1`, which only added five lines.
+- `/internal/engine/expression_test.go`: in the subtest "should compute an expression without a column once, after the checks, ...", three queries whose `1 + ?` overflows with `math.MaxInt64` give the refusal of a LIMIT (of the select, of a subquery beside it, of a subquery that holds the overflow), one update with `set n = ? + 1` gives the refusal of its subquery's LIMIT, and `limit ?` with -1 gives the refusal of the argument, which is read and checked before the order.
+- `/docs/todo/limit-order.md`: step 3, with findings 2, 5, and 6 open.
+
+### Why
+
+The review showed that the driver check could not see s4ql accepting what the rule refuses, and that only the generated differential tests noticed a refusal moved after the computing of values.
+
+### What worked
+
+- Planting "everything accepted" (`if l == nil || true` in `totalOrder`) fails TestSequences, TestPair, and TestGenerated, each with the new message "s4ql and SQLite run it, and s4ql's rule refuses it with ...".
+- Planting "subqueries are not checked" (`subqueries.total` returns nil) fails the first new case of TestPair's table, with the new check's message: `"select v1 from t4 where v1 = (select v1 from t1 limit 1)" ...: s4ql and SQLite run it, and s4ql's rule refuses it with "s4ql: not supported: LIMIT without ORDER BY; ..."`.
+- Moving `b.subs.total()` and `totalOrder` after `b.compute` in `build.ordered`, and `b.subs.total()` after the SET constants in `build.change`, fails all four new engine cases with `integer overflow`; the case of the LIMIT's count still passes, as it should.
+
+### What didn't work
+
+- With "subqueries are not checked" planted and only the two-sided check added, `go test -count=1 ./drivercheck/` still passed. Instrumenting `pair.compare` showed why: of the 79 statements with a subquery that the rule refuses at CI size, every one failed in s4ql for another reason (30 by the select's own LIMIT, the rest by names, arguments, or types), so none ran on both sides. The hand-written cases close it.
+- A floor for the excuse in TestGenerated.kinds is refused by `stmttest.Reached`: `testdata/reached/TestGenerated.kinds holds the kind "excused: a LIMIT whose ORDER BY can tie, checked against s4ql's rule", which is exact: an exact kind is pinned for each run that gives it, and is not required`. The floor went into TestGenerated, as the floor of the calls compared with SQLite does.
+- The worktree guard refused `cd ... && go test ...; cd ../../.. && git checkout ...` and a `cp && python3 <<EOF` chain as "too complex to verify"; split into plain commands and a script file.
+
+### What I learned
+
+The driver check's generated workload is too small to put an unkeyed subquery LIMIT in an otherwise valid statement; the engine's TestDifferential and the root's tests are where that fault is caught by generation.
+
+### What was tricky
+
+`is.Equal` stops at the first failure, so proving that each new engine case fails needed a temporary non-fatal copy of the loop.
+
+Self-review with two competing reviewers found no false positive and no wrong offset, and agreed on these, which I fixed: no committed test failed if `checkOrderAccepted` was removed, since the table's cases pin s4ql's refusal and fail first under a planted fault (a new TestPair subtest now gives `pair.compare` fabricated outcomes, and fails with either check removed, which I planted); `pair.checkEvaluation` did not consult the rule, so a refusal moved after computing passed the driver check (it does now); the check required every run of both sides to succeed (now one run); the comment of the table's cases said they were checked from both sides; the engine comment called the LIMIT's argument "the one value" before the refusal, which the types and lengths are too; `reach` copied the prefix that `stmttest.OrderRefusal` holds; the docs named the excuse without its tail. Left open, in the todo: `pair.openWrite` does not reach `pair.compare`, and a statement whose every run fails on one side is not checked. The new subtests passed `go test -race -count=20`.
+
+### What warrants review
+
+- The floors are a third of the totals, the file's convention; a recount that halves the excuse would still pass.
+- The rule in `pair.checkEvaluation` holds because s4ql refuses a LIMIT before it computes a value; if that order changes, this check fails first.
+
+### Future work
+
+Findings 2, 5, and 6, in `/docs/todo/limit-order.md`.
