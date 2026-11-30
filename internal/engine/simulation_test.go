@@ -181,8 +181,9 @@ type attempt struct {
 	// partial is set for a query whose rows were not read to their end.
 	partial bool
 	// typeRefused is set for an insert, or a select with WHERE, that the engine refused as "not
-	// supported" for a value of another type than its column, and for a select with LIMIT that it
-	// refused so for the argument of the LIMIT, as [typeRule] says for both.
+	// supported" for a value of another type than its column, for a select with LIMIT that it refused so
+	// for the argument of the LIMIT, and for a statement that it refused for a LIMIT whose ORDER BY can
+	// tie, as [typeRule] says for all three.
 	typeRefused bool
 	// reason why a statement failed: no lease, stopped, timeout, or canceled.
 	reason string
@@ -3197,6 +3198,11 @@ func tallyOf(s simulation) map[string]int {
 			}
 			if sel.Limited() && a.state == succeeded {
 				counts["selects with LIMIT that succeeded"]++
+			}
+			// A LIMIT whose ORDER BY does not hold the primary key, of the select or of a subquery, which
+			// the engine refuses, and [run.verify] checks by [typeRule].
+			if a.state == skipped && stmttest.OrderRefusal(a.answer.message) {
+				counts["selects refused for a LIMIT whose ORDER BY can tie"]++
 			}
 		}
 		if hasReturning(a.src) {
