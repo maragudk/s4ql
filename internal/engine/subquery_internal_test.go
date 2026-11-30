@@ -158,7 +158,7 @@ func TestSubqueries(t *testing.T) {
 		}
 		for _, position := range []int{-1, 2} {
 			in.position = position
-			_, _, err := build{r: fakeTx{f}}.value(t.Context(), in)
+			_, _, err := build{r: fakeTx{f}}.value(t.Context(), in, 0)
 			internal(t, fmt.Sprintf("a subquery of the column at %v of a row of 2 values", position), err)
 		}
 	})
@@ -199,7 +199,7 @@ func TestSubqueries(t *testing.T) {
 		is.Equal(t, "[statement.subqueries.found=1 statement.subqueries.rows_read=3 statement.subqueries.access=index,full_scan statement.subqueries.index=i, statement.subqueries.order=delivered,]", fmt.Sprint(r.subqueryAttrs()))
 	})
 
-	t.Run("should read no index for a subquery without WHERE and ORDER BY, and pass on the errors of the read of a subquery and of its LIMIT", func(t *testing.T) {
+	t.Run("should read no index for a subquery without WHERE and ORDER BY, and pass on the errors of the read of a subquery, of its second row, and of its LIMIT", func(t *testing.T) {
 		// build src, whose statement reads by the whole key of t and so looks no index up.
 		build := func(f *fake, src string) error {
 			s, err := stmt.Check(src)
@@ -208,7 +208,7 @@ func TestSubqueries(t *testing.T) {
 			return err
 		}
 		f := newTables()
-		is.NotError(t, build(f, "select * from t where k = (select a from u)"))
+		is.Equal(t, "s4ql: subquery used as a value gave more than one row (at offset 26)", fmt.Sprint(build(f, "select * from t where k = (select a from u)")))
 		is.Equal(t, "[table t table u]", fmt.Sprint(f.calls))
 
 		f = newTables()

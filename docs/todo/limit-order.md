@@ -20,7 +20,7 @@ The piece of work that refuses a `limit` without a total order, agreed with Mark
 
 ### Not done
 
-The long checks that step 1 left are done in step 2, below. What remains is not this piece of work's: the README's "Status" and the site's roadmap are updated after the merge, and the subquery rule is the next builder's (see "Decisions and notes").
+The long checks that step 1 left are done in step 2, below. What remains is not this piece of work's: the README's "Status" and the site's roadmap are updated after the merge, and the subquery rule is built in [subquery-rows.md](subquery-rows.md).
 
 ### Excuses that the change makes unreachable or narrower (counts at CI size; nightly size is item 2)
 
@@ -35,7 +35,7 @@ The long checks that step 1 left are done in step 2, below. What remains is not 
 
 - **A refusal comes before computing constants**, so for `select ... where u = ? || ? limit 0` with a text too long, SQLite gives `string or blob too big` and s4ql the refusal, as for the existing refusals of types. Proposed for the spec, if Markus wants it written: "A statement that s4ql refuses for its form is refused before any value of it is computed."
 - **The direction draw stays** for every query; with a total order it decides no row of a LIMIT. Nothing was cleanly separable to remove; the event still records the direction of a sorted query under a LIMIT.
-- **For the subquery rule (next)**: `subqueries.total` and `totalOrder` are the place to add "a subquery without LIMIT that can find several rows fails"; the generators' `Sequence.keyed` and `Decide` already end subquery orders with the key; the subquery tie kinds and `subqueryCandidates` will go with it.
+- **The subquery rule** is built in [subquery-rows.md](subquery-rows.md): a subquery fails at its second row, `Sequence.Decide`, the subquery tie kinds, and `subqueryCandidates` are gone.
 
 ## Step 2: the long checks at the nightly's sizes (builder limit-order, branch `limit-order`)
 
@@ -58,7 +58,7 @@ An independent review of the branch's checks on 2026-11-30 found the rule withou
 
 ### Open
 
-- **Finding 2: three kinds of generated statements fell to zero**, at CI size, main against the branch, and their floors were removed from the `.kinds` files: TestSimulation "deletes with subqueries that changed rows of their own" 12 to 0; TestSimulation "selects with subqueries that gave rows in a read-only transaction after a write was committed" 10 to 0; TestDifferential "subquery on the left of != in a select" 3 to 0. Ties do not explain them; the draws that `Sequence.keyed` moves, or the extra refusals of selects with subqueries, do. The next builder regains them when it changes the generation of subqueries.
+- **Finding 2: three kinds of generated statements fell to zero**, at CI size, main against the branch, and their floors were removed from the `.kinds` files: TestSimulation "deletes with subqueries that changed rows of their own" 12 to 0; TestSimulation "selects with subqueries that gave rows in a read-only transaction after a write was committed" 10 to 0; TestDifferential "subquery on the left of != in a select" 3 to 0. Ties do not explain them; the draws that `Sequence.keyed` moves, or the extra refusals of selects with subqueries, do. The next builder regains them when it changes the generation of subqueries. Closed for the two kinds of TestSimulation by step 6 of [subquery-rows.md](subquery-rows.md), which requires them again (floors 1 and 2); "subquery on the left of != in a select" stays without a floor, for the reason given there.
 - **Finding 5: tie excuses that can no longer be reached** stay until the next task removes them: `ordered.compare` and the count "LIMIT that cuts a group of rows that tie" of `reachOrder` in the engine, the `limited` skip of `pair.due`, `excusedTextLimit`, `excusedTextLimitFirst`, and the LIMIT case of the driver check's `reopened`.
 - **Finding 6: the order of errors in statements with arithmetic is loose** (older than this branch): `ArithmeticRefusals` puts `OrderRule` in a set accepted as "one of", so neither `TestPair_arithmetic` nor the driver check sees whether the refusal of a LIMIT comes before or after a refusal of arithmetic.
 - **The driver check does not check the rule where s4ql takes a statement in two places**: `pair.openWrite`, an update or a delete with RETURNING through a query whose rows are left open in a transaction, does not reach `pair.compare`; and a statement whose every run fails on one side, such as a QueryRow that finds no row, is not checked by `pair.checkOrderAccepted`.

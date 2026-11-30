@@ -259,21 +259,28 @@ func TestEngine_report(t *testing.T) {
 			return newFake().with("t", []string{"k", "w"}, []int64{1, 10}, []int64{2, 20}, []int64{3, 30}, []int64{4, 20}).index("i", "t", 1)
 		}
 		for _, c := range []struct{ src, want string }{
-			// A subquery reads up to its first row by the access that the rules choose for it as for a
-			// query with a LIMIT, and its rows count among those of the statement.
-			{src: "select * from t where k = (select k from t where w = 20 order by k)",
+			// A subquery reads by the access that the rules choose for it, up to its second row, or up
+			// to its first with LIMIT 1, and its rows count among those of the statement. One that finds a
+			// second row fails, and its statement's event has the number of its subqueries only.
+			{src: "select * from t where k = (select k from t where w = 20 order by k)", want: "subqueries:1 rows:0 outcome:evaluation_error"},
+			{src: "select * from t where k = (select k from t where w = 20 order by k desc limit 2)", want: "subqueries:1 rows:0 outcome:evaluation_error"},
+			{src: "select * from t where k = (select k from t)", want: "subqueries:1 rows:0 outcome:evaluation_error"},
+			{src: "select * from t where k = (select k from t where w = 20 order by k desc limit 1)",
 				want: "subqueries:1 subqueries.found:1 subqueries.rows_read:1 subqueries.access:index subqueries.index:i subqueries.order:delivered access:primary_key rows_read:2 rows:1 outcome:ok"},
-			{src: "select * from t where k = (select k from t where w = 20 order by k desc limit 2)",
-				want: "subqueries:1 subqueries.found:1 subqueries.rows_read:1 subqueries.access:index subqueries.index:i subqueries.order:delivered access:primary_key rows_read:2 rows:1 outcome:ok"},
-			{src: "select * from t where k = (select k from t)",
-				want: "subqueries:1 subqueries.found:1 subqueries.rows_read:1 subqueries.access:full_scan access:primary_key rows_read:2 rows:1 outcome:ok"},
+			{src: "select * from t where k = (select k from t where w > 25)",
+				want: "subqueries:1 subqueries.found:1 subqueries.rows_read:1 subqueries.access:index subqueries.index:i access:primary_key rows_read:2 rows:1 outcome:ok"},
+			{src: "select * from t where k = (select k from t where w != 10 and w != 20)",
+				want: "subqueries:1 subqueries.found:1 subqueries.rows_read:4 subqueries.access:full_scan access:primary_key rows_read:5 rows:1 outcome:ok"},
 			{src: "select * from t where k <= (select k from t order by w desc, k desc limit 1)",
 				want: "subqueries:1 subqueries.found:1 subqueries.rows_read:1 subqueries.access:index subqueries.index:i subqueries.order:delivered access:primary_key rows_read:4 rows:3 outcome:ok"},
-			// Without a LIMIT, as with one, the index that delivers the order wins over the range of the key.
-			{src: "select * from t where k = (select k from t where k > 1 order by w)",
-				want: "subqueries:1 subqueries.found:1 subqueries.rows_read:2 subqueries.access:index subqueries.index:i subqueries.order:delivered access:primary_key rows_read:3 rows:1 outcome:ok"},
-			// A sorted subquery reads as many rows as the select of its text with LIMIT 1 does.
-			{src: "select * from t where k = (select w from t where k > 1 order by w, k desc)",
+			// Without a LIMIT, the ORDER BY decides nothing and is not built: the range of the key wins
+			// over the index that would deliver the order, and nothing is sorted.
+			{src: "select * from t where k = (select k from t where k > 3 order by w)",
+				want: "subqueries:1 subqueries.found:1 subqueries.rows_read:1 subqueries.access:primary_key access:primary_key rows_read:2 rows:1 outcome:ok"},
+			{src: "select * from t where k = (select w from t where k > 3 order by w, k desc)",
+				want: "subqueries:1 subqueries.found:1 subqueries.rows_read:1 subqueries.access:primary_key access:primary_key rows_read:1 rows:0 outcome:ok"},
+			// A sorted subquery with LIMIT 1 reads as many rows as the select of its text does.
+			{src: "select * from t where k = (select w from t where k > 1 order by w, k desc limit 1)",
 				want: "subqueries:1 subqueries.found:1 subqueries.rows_read:1 subqueries.access:primary_key subqueries.order:sorted access:primary_key rows_read:1 rows:0 outcome:ok"},
 			{src: "select w from t where k > 1 order by w, k desc limit 1", want: "access:primary_key rows_read:1 rows:1 outcome:ok"},
 			// No row, NULL, and LIMIT 0, which reads nothing; the statement then reads no row.
@@ -295,7 +302,7 @@ func TestEngine_report(t *testing.T) {
 			{src: "select * from t where k >= (select k from t where k = 2) and w = (select w from t where w > 15 order by w, k limit 1)",
 				want: "subqueries:2 subqueries.found:2 subqueries.rows_read:2 subqueries.access:primary_key,index subqueries.index:,i subqueries.order:,delivered access:index rows_read:4 rows:2 outcome:ok"},
 			// An update and a delete.
-			{src: "update t set w = 50 where k = (select k from t where w = 20 order by k)",
+			{src: "update t set w = 50 where k = (select k from t where w = 20 order by k limit 1)",
 				want: "subqueries:1 subqueries.found:1 subqueries.rows_read:1 subqueries.access:index subqueries.index:i subqueries.order:delivered access:primary_key rows_read:3 rows:1 outcome:ok"},
 			{src: "delete from t where k = (select k from t where w = 30)",
 				want: "subqueries:1 subqueries.found:1 subqueries.rows_read:1 subqueries.access:index subqueries.index:i access:primary_key rows_read:2 rows:1 outcome:ok"},

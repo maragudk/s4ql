@@ -560,9 +560,8 @@ func (r *run) open(ctx context.Context, n *node) error {
 	options.Logger = slog.New(handler{r})
 	e := engine.New(d, n.inst, options)
 	// The values that the engine computes for the subqueries of a statement, by the attempt of its
-	// context, which [run.flattened] checks against SQLite's candidates and SQLite then runs with:
-	// where the ORDER BY of a subquery does not decide its first row, the engine and SQLite may take
-	// another each.
+	// context, which [run.flattened] checks against the rows that SQLite finds for each subquery, and
+	// SQLite then runs with.
 	e.ObserveSubqueries(func(ctx context.Context, vs []*s4qlpb.Value) []*s4qlpb.Value {
 		if id, ok := ctx.Value(idKey{}).(uint64); ok {
 			r.mu.Lock()
@@ -1004,9 +1003,21 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 		a.state, a.answer = sqliteFailed, answer{err: fmt.Sprint(se.Code, "/", se.ExtendedCode, ": ", se.Message)}
 	case errors.Is(err, expr.ErrEvaluation):
 		// An evaluation error of arithmetic does nothing, and [run.arithmetic] checks it against SQLite's
-		// result of its operator on the state that the statement saw.
+		// result of its operator on the state that the statement saw. The error of a subquery that found
+		// a second row does nothing either, and [run.subqueryRows] checks it against SQLite's rows of
+		// the subqueries on that state.
 		a.state, a.answer = skipped, answer{err: evaluationError, message: err.Error()}
 		a.answer.eval, _ = errors.AsType[*expr.Error](err)
+		if errors.Is(err, engine.ErrSubqueryRows) {
+			ee, ok := stmttest.EvaluationOf(err.Error())
+			if !ok || ee.Kind != stmttest.ErrSubqueryRows {
+				r.mu.Unlock()
+				r.violate(ctx, "the statement %v, %q: the engine gives %q, which stmttest does not read as the error of a subquery", a.id, a.src, err)
+				r.mu.Lock()
+			} else {
+				a.answer.eval = ee
+			}
+		}
 		a.answer = unshifted(a.answer, base)
 	case errors.Is(err, stmt.ErrNotSupported), errors.Is(err, engine.ErrNoStatement), errors.Is(err, engine.ErrArguments):
 		a.state, a.answer = skipped, unshifted(answer{err: "not supported", message: err.Error()}, base)
@@ -1092,8 +1103,8 @@ func unshifted(a answer, base int) answer {
 // subqueryKinds of the attempt a of the statement s with scalar subqueries, of slice 15, a select,
 // an update, or a delete, which kind names in the plural, for [tallyOf]: the statement, by its kind
 // and how it ended, of its own or in a transaction, whether the engine computed its subqueries, with
-// two of them, with RETURNING that gave rows, by the rows that it changed, and by the refusal of
-// s4ql.
+// two of them, with RETURNING that gave rows, by the rows that it changed, by the refusal of s4ql,
+// and by its error of a subquery that found a second row.
 func subqueryKinds(a *attempt, s stmt.Statement, kind string) []string {
 	kinds := []string{"statements with subqueries"}
 	in := map[bool]string{true: " of their own", false: " in a transaction"}[a.tx == nil]
@@ -1129,6 +1140,8 @@ func subqueryKinds(a *attempt, s stmt.Statement, kind string) []string {
 		kinds = append(kinds, kind+" with subqueries with SQLite's error")
 	case skipped:
 		switch m := a.answer.message; {
+		case subqueryRowsOf(a.answer):
+			kinds = append(kinds, kind+" with subqueries that failed with ErrSubqueryRows")
 		case strings.Contains(m, ": correlated subquery "):
 			kinds = append(kinds, "statements with a correlated subquery, refused")
 		case strings.Contains(m, ": subquery ") && strings.Contains(m, " compared with the column "):
@@ -2357,8 +2370,15 @@ func (r *run) verify(ctx context.Context) {
 			r.countWhere(a, "of their own")
 		}
 		for _, a := range refused[k] {
+			if subqueryRowsOf(a.answer) {
+				if failure := r.subqueryRows(o, a, false); failure != "" {
+					r.violate(ctx, "the statement %v, %q, at commit %v: %v", a.id, a.src, k, failure)
+				}
+				r.event("subqueries of their own: subquery that gave ErrSubqueryRows")
+				continue
+			}
 			// The values that the engine computed decide the order of the rule, as whether an update
-			// changes a row before the types of its SET, so each must be among SQLite's candidates first.
+			// changes a row before the types of its SET, so each must be SQLite's first.
 			if _, _, failure := r.flattened(o, a, a.src, oracleValues(a.args), "refused of their own"); failure != "" {
 				r.violate(ctx, "the statement %v at commit %v: %v", a.id, k, failure)
 			}
@@ -2547,10 +2567,18 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 		}
 		before, beforeState := o.tables(r.t), o.state(r.t)
 		for _, a := range tx.stmts {
+			if subqueryRowsOf(a.answer) {
+				// It did nothing, and the transaction goes on with the state before it.
+				if failure := r.subqueryRows(o, a, tx.readOnly); failure != "" {
+					r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v: %v", a.id, a.src, tx.id, kind, at, failure)
+				}
+				r.event("subqueries in a transaction: subquery that gave ErrSubqueryRows")
+				continue
+			}
 			if a.typeRefused || a.answer.err == evaluationError {
 				// A read-only transaction refuses an insert before it looks at its value, and runs a
-				// select. The values that the engine computed must be among SQLite's candidates, as for
-				// a statement of its own that was refused.
+				// select. The values that the engine computed must be SQLite's, as for a statement of its
+				// own that was refused.
 				if _, _, failure := r.flattened(o, a, a.src, oracleValues(a.args), "refused in a transaction"); failure != "" {
 					r.violate(ctx, "the statement %v of the transaction %v (%v), which began at commit %v: %v", a.id, tx.id, kind, at, failure)
 				}
@@ -2708,6 +2736,42 @@ func (r *run) arithmetic(o *oracle, a *attempt, readOnly bool) string {
 	return ""
 }
 
+// subqueryRows checks the attempt a, whose engine gave [engine.ErrSubqueryRows], on the database of
+// o, the state that it saw, in a read-only transaction if readOnly, against the rule of a subquery
+// used as a value: the error must be at the first subquery, in the order of the conditions, that
+// finds two rows or more after its LIMIT on that state, as [subqueryCall.rowsError] says, where
+// SQLite gives the value of the first of them; and the rules that come before the engine computes
+// the subqueries must give nothing, those of [subqueryRuleOf] without the SET of an update, which the
+// engine checks after, or for a statement with arithmetic, but an update, any of
+// [arithmeticRefusals]. An update or a delete in a read-only transaction computes nothing, so it
+// never has the error. It gives what is wrong, or "".
+func (r *run) subqueryRows(o *oracle, a *attempt, readOnly bool) string {
+	s, _ := stmt.Check(a.src)
+	args := oracleValues(a.args)
+	if s == nil || !subqueried(s) || len(args) != s.Parameters() {
+		return fmt.Sprintf("gives %q, and has no subquery, or another number of arguments than parameters", a.answer.message)
+	}
+	if _, isSelect := s.(*stmt.Select); readOnly && !isSelect {
+		return fmt.Sprintf("gives %q in a read-only transaction, which computes nothing for a write", a.answer.message)
+	}
+	if err := o.prepare(r.t, a.src); err != nil {
+		return fmt.Sprintf("gives %q, and SQLite gives %v", a.answer.message, sqliteText(r.t, err))
+	}
+	if _, isUpdate := s.(*stmt.Update); expressed(s) && !isUpdate {
+		if refusals := arithmeticRefusals(r.t, o, s, args, readOnly); len(refusals) > 0 {
+			return fmt.Sprintf("gives %q, and the rules of the types of arithmetic refuse it first with one of %q", a.answer.message, refusals)
+		}
+	} else if !expressed(s) {
+		if rule := subqueryRuleOf(r.t, o, a.src, s, args, readOnly, nil, false); rule != "" {
+			return fmt.Sprintf("gives %q, and the rule for the type of a value %q comes first", a.answer.message, rule)
+		}
+	}
+	if why := newSubqueryCall(r.t, o, a.src, s, args).rowsError(a.answer.eval.Span.Start); why != "" {
+		return fmt.Sprintf("gives %q, which %v", a.answer.message, why)
+	}
+	return ""
+}
+
 // computed are the values that the engine computed for the subqueries of the attempt a, as its hook
 // recorded them, or nil.
 func (r *run) computed(a *attempt) []*s4qlpb.Value {
@@ -2719,10 +2783,9 @@ func (r *run) computed(a *attempt) []*s4qlpb.Value {
 // flattened gives the text and the arguments that SQLite runs on the database of o in place of the
 // text src, with the arguments args as SQLite binds them, of the statement of the attempt a, or of a
 // note of the log of it, and "" or a violation. Where the engine computed the scalar subqueries of
-// the statement, as [attempt.subqueries] holds them, each value must be one that a legal order puts
-// first on the database of o, as [subqueryCall.check] says, and SQLite runs the text with each
-// subquery replaced by a parameter bound to that value, as [subqueryCall.flatten] gives it, so that
-// SQLite takes the row that the engine took where the ORDER BY of a subquery leaves several. A
+// the statement, as [attempt.subqueries] holds them, each value must be the one that SQLite finds on
+// the database of o, as [subqueryCall.check] says, and SQLite runs the text with each subquery
+// replaced by a parameter bound to that value, as [subqueryCall.flatten] gives it. A
 // statement whose subqueries the engine did not compute, and one of no attempt, runs as it is. What
 // the values reach is counted as events after where, and not for an empty where, as for the log that
 // a transaction began from, whose values [run.verify] counts.
@@ -2740,11 +2803,7 @@ func (r *run) flattened(o *oracle, a *attempt, src string, args []any, where str
 	if err != nil || s == nil || !subqueried(s) || len(args) != s.Parameters() {
 		return src, args, fmt.Sprintf("the engine computed %v subqueries of %q, with %v arguments, whose subqueries SQLite does not run", len(computed), src, len(args))
 	}
-	sc := &subqueryCall{src: src, s: s, subs: subqueriesIn(s), args: args}
-	for _, q := range sc.subs {
-		candidates, first := subqueryCandidates(r.t, o, src, q, args)
-		sc.candidates, sc.first = append(sc.candidates, candidates), append(sc.first, first)
-	}
+	sc := newSubqueryCall(r.t, o, src, s, args)
 	count := func(string) {}
 	if where != "" {
 		count = func(kind string) { r.event("subqueries " + where + ": " + kind) }
@@ -3622,7 +3681,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// releases the lease, so the next instance never runs the queries of its connections. Any
 		// write that fails leaves one open, and about half of the statements of the mixed profile meet
 		// no table: 196 of 200 seeds find the bug, each by its own violation; 983 of 1000 on 2026-11-30,
-		// after the order under a LIMIT was made total.
+		// after the order under a LIMIT was made total, and 984 after a subquery fails at its second row
+		// and the generators aim its rows.
 		{"keepOpen", defaultWorkload, "default", stmttest.Mixed, []string{"no instance runs a write", "a query on each connection of its callers ten minutes after the end of the workload"}},
 		// A read transaction left open fails every later query of its connection, and the check of
 		// the connections after the workload.
@@ -3777,76 +3837,86 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// oldValues is, in a transaction more often than of its own: 143 of 200 seeds find the bug, 125
 		// of them by its own violation.
 		{"dropLast", hammerWorkload, "hammer", stmttest.Returning, []string{", and in SQLite", "gives the rows of RETURNING"}},
-		// The bugs of the scalar subqueries of slice 15, of 1000 seeds on 2026-11-30, after the order
-		// under a LIMIT was made total, which changed the profile. A value that is not among SQLite's
-		// candidates is found by [run.flattened], whose
-		// violation says that the statement "gives the subquery" a value, and SQLite one of others. The
-		// hammer environment has no crashes, so the first 100 of the seeds are those of the sanitizer's
-		// setting; on the profile before its last aims they found each bug 14 to 87 times.
+		// The bugs of the scalar subqueries of slice 15, and firstOfSeveral of the error of a second row,
+		// of 1000 seeds on 2026-11-30, after a subquery fails at its second row and the generators aim
+		// its rows, which changed the profile; the counts in brackets are of the same day before, after
+		// the order under a LIMIT was made total. A value that is not the one that SQLite's rows give is
+		// found by [run.flattened], whose violation says that the statement "gives the subquery" a
+		// value, and SQLite the rows that decide it: NULL for none, the value of one, and the error for
+		// two or more. The hammer environment has no crashes, so the first 100 of the seeds are those of
+		// the sanitizer's setting; on the profile before its last aims they found each bug 14 to 87 times.
 		//
-		// The value of the last row of several: 969 seeds, all by their own violation.
+		// The value of the last row, also where a second row is due to fail the subquery or LIMIT 1
+		// keeps the first: 970 seeds (969), all by their own violation.
 		{"lastRow", hammerWorkload, "hammer", stmttest.Subquery, subqueryFinds("gives the subquery")},
 		// The first row whose value is not NULL, which needs NULL first under an ORDER BY that decides
-		// it: 555 seeds, all by their own violation.
+		// it, or a row of NULL beside one other: 527 seeds (555), all by their own violation.
 		{"firstNotNull", hammerWorkload, "hammer", stmttest.Subquery, subqueryFinds("gives the subquery")},
 		// An update or a delete that sees its own changes, found by the count of its changes in SQLite's
-		// run of the log or of its transaction: 907 seeds, 704 of them by their own violation.
+		// run of the log or of its transaction: 909 seeds (907), 674 (704) of them by their own violation.
 		{"ownChanges", hammerWorkload, "hammer", stmttest.Subquery, subqueryFinds("rows in SQLite, and its caller was told")},
 		// A value kept from the last run of a statement of the same plan, which the profile's texts run
-		// again: 721 seeds, all by their own violation.
+		// again: 718 seeds (721), all by their own violation.
 		{"keepValue", hammerWorkload, "hammer", stmttest.Subquery, subqueryFinds("gives the subquery")},
-		// No row taken for a value that every row matches, found by the rows of a select: 967 seeds, 934
-		// of them by their own violation.
+		// No row taken for a value that every row matches, found by the rows of a select: 965 seeds
+		// (967), 934 (934) of them by their own violation.
 		{"noRowMatches", hammerWorkload, "hammer", stmttest.Subquery, subqueryFinds(", and in SQLite")},
-		// A subquery of a write in a transaction that reads the newest committed state: 740 seeds, 545 of
-		// them by a value that is not a candidate on the state of the transaction. The others find that
-		// the committed state lacks a table that the transaction created, which the storage refuses.
+		// A subquery of a write in a transaction that reads the newest committed state: 723 seeds (740),
+		// 543 (545) of them by a value that is not SQLite's on the state of the transaction. The others
+		// find that the committed state lacks a table that the transaction created, which the storage
+		// refuses.
 		{"outsideTx", hammerWorkload, "hammer", stmttest.Subquery, append(subqueryFinds("gives the subquery"), "the storage core refused a call that the engine had checked")},
-		// The values of two subqueries swapped: 756 seeds, 739 of them by their own violation. The others
-		// find that a value of another type than its column, which the swap gave a condition after the
-		// check of the types, reaches the storage, which refuses it, or the engine's own comparison,
-		// which fails as an internal error, as in seed 10252.
+		// The values of two subqueries swapped: 698 seeds (756), 681 (739) of them by their own violation.
+		// The others find that a value of another type than its column, which the swap gave a condition
+		// after the check of the types, reaches the storage, which refuses it, or the engine's own
+		// comparison, which fails as an internal error, as in seed 10252.
 		{"swapSubqueries", hammerWorkload, "hammer", stmttest.Subquery, append(subqueryFinds("gives the subquery"), "the storage core refused a call that the engine had checked", "internal error: a comparison of a value of kind")},
-		// The first row of a subquery with LIMIT 0: 655 seeds, all by their own violation.
+		// The first row of a subquery with LIMIT 0: 672 seeds (655), all by their own violation.
 		{"limitZeroRow", hammerWorkload, "hammer", stmttest.Subquery, subqueryFinds("gives the subquery")},
-		// The first row of the access of the conditions alone, and not of the ORDER BY: 943 seeds, all by
-		// their own violation.
+		// The first row of the access of the conditions alone, and not of the ORDER BY, which changes a
+		// value only with LIMIT 1 under an order that the access does not deliver: 898 seeds (943), all
+		// by their own violation.
 		{"orderIgnored", hammerWorkload, "hammer", stmttest.Subquery, subqueryFinds("gives the subquery")},
+		// The value of the first row where a second row is due to fail the subquery, as SQLite gives it:
+		// 792 seeds, all by their own violation.
+		{"firstOfSeveral", hammerWorkload, "hammer", stmttest.Subquery, subqueryFinds("gives the subquery")},
 		// The bugs of arithmetic, on the profile of arithmetic in the hammer environment, which runs more
-		// statements on one instance than the default one, of 1000 seeds on 2026-11-30, after the order
-		// under a LIMIT was made total, each bug in a process of its own. A wrong value or a wrong row
+		// statements on one instance than the default one, of 1000 seeds on 2026-11-30, after a subquery
+		// fails at its second row and the generators aim its rows, each bug in a process of its own; the
+		// counts in brackets are of the same day before, after the order under a LIMIT was made total.
+		// A wrong value or a wrong row
 		// of arithmetic shows as the rows of a select
 		// that differ from SQLite's on the state that it saw, of its own or in a transaction, and then as
 		// what follows from the rows that a write changed wrongly: the replay of the log, a commit of the
 		// log that fails in SQLite, a count of changes, the rows of RETURNING, and an evaluation error
 		// that no row of SQLite justifies, on the rows that differ; see [arithmeticFinds].
 		//
-		// The values of SET computed from the row as the assignments before left it: 326 seeds, 241 of
-		// them by their own violation.
+		// The values of SET computed from the row as the assignments before left it: 335 seeds (326), 252
+		// (241) of them by their own violation.
 		{"setFromNew", hammerWorkload, "hammer", stmttest.Arithmetic, arithmeticFinds(", and in SQLite")},
-		// A comparison with a side that is NULL true: 510 seeds, 441 of them by their own violation,
-		// counted after it was planted in a comparison of two columns too, on 2026-11-26. A condition
+		// A comparison with a side that is NULL true: 499 seeds (510), 426 (441) of them by their own
+		// violation, counted after it was planted in a comparison of two columns too, on 2026-11-26. A condition
 		// of a subquery whose arithmetic has a NULL, as `k + ? = 0` with NULL, finds a row for it, which
 		// gives the subquery a value where SQLite has none.
 		{"nullCompares", hammerWorkload, "hammer", stmttest.Arithmetic, append(arithmeticFinds(", and in SQLite"), "gives the subquery")},
-		// An update that stops at its evaluation error and succeeds with the rows before it: 185 seeds,
-		// 157 of them by their own violation; its commit in the log fails in SQLite, which computes the
+		// An update that stops at its evaluation error and succeeds with the rows before it: 184 seeds
+		// (185), 160 (157) of them by their own violation; its commit in the log fails in SQLite, which computes the
 		// quirk on every row, in 86 of the 202 of 2026-11-25.
 		{"evalStops", hammerWorkload, "hammer", stmttest.Arithmetic, arithmeticFinds(", and in SQLite")},
-		// A row whose comparison fails with an evaluation error left out: 304 seeds, 291 of them by their
-		// own violation. A row left out of the rows of a scalar subquery gives the subquery the value
+		// A row whose comparison fails with an evaluation error left out: 299 seeds (304), 286 (291) of
+		// them by their own violation. A row left out of the rows of a scalar subquery gives the subquery the value
 		// of another row, or NULL, as in seed 22797, whose comparison "x.y" + ? overflows for the
 		// largest integer, and which finds nothing without the bug.
 		{"errorSkipsRow", hammerWorkload, "hammer", stmttest.Arithmetic, append(arithmeticFinds(", and in SQLite"), "gives the subquery")},
-		// A copy of a column alone into a column of another class: 171 seeds, 70 of them by the storage
-		// core, which refuses the value of another kind than its column; the rules of the types refuse
+		// A copy of a column alone into a column of another class: 171 seeds (171), 78 (70) of them by the
+		// storage core, which refuses the value of another kind than its column; the rules of the types refuse
 		// the update that succeeded in a transaction, or whose commit the log holds; and a copy into
 		// the key compares the new key of another kind with the old one, as in seed 11085, which fails as
 		// an internal error.
 		{"copyAcross", hammerWorkload, "hammer", stmttest.Arithmetic, []string{"the storage core refused a call that the engine had checked",
 			"the rules of the types of arithmetic refuse it", "has arithmetic that the rules of its types refuse", "internal error: a comparison of a value of kind"}},
-		// A copy of a column alone that keeps the value of the column that it sets: 165 seeds, 104 of
-		// them by their own violation.
+		// A copy of a column alone that keeps the value of the column that it sets: 164 seeds (165), 103
+		// (104) of them by their own violation.
 		{"copySelf", hammerWorkload, "hammer", stmttest.Arithmetic, arithmeticFinds(", and in SQLite")},
 		// The bugs of the loop of ExecAll and its commit path, on the profile of several statements, of
 		// 1000 seeds on 2026-11-26, each bug in a process of its own, in the hammer environment, which

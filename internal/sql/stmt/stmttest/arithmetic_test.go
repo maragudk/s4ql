@@ -205,6 +205,17 @@ func TestEvaluationOf(t *testing.T) {
 		_, ok := stmttest.EvaluationOf("s4ql: not supported: column of type TEXT in arithmetic (at offset 3)")
 		is.True(t, !ok)
 	})
+
+	t.Run("should read the offset of the message of a subquery that gave more than one row, at no operator", func(t *testing.T) {
+		e, ok := stmttest.EvaluationOf("s4ql: subquery used as a value gave more than one row (at offset 84)")
+		is.True(t, ok)
+		is.Equal(t, stmttest.ErrSubqueryRows, e.Kind)
+		is.Equal(t, stmt.ExpressionKind(0), e.Op)
+		is.Equal(t, 84, e.Span.Start)
+
+		_, ok = stmttest.EvaluationOf("s4ql: subquery used as a value gave more than one row in + (at offset 84)")
+		is.True(t, !ok)
+	})
 }
 
 func TestMissingColumn_arithmetic(t *testing.T) {

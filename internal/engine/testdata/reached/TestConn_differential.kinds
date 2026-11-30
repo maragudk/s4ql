@@ -94,7 +94,7 @@
 26	reached: update with a subquery ok in a write transaction
 9	reached: update with a subquery attempt to write a readonly database in a read-only transaction
 5	reached: delete with a subquery attempt to write a readonly database in a read-only transaction
-21	reached: subquery whose value was that of its one first row
+21	reached: subquery whose value was that of its one row
 5	reached: subquery that the engine did not compute, of an update or a delete
 # The generated checks of arithmetic, of 2026-11-25: a third of the total that day of the cases of
 # pair.reachOfArithmetic, and of a write transaction that stays usable after an evaluation error;
@@ -192,3 +192,10 @@
 # Removed:
 #   1	reached: evaluation error by one path and not by another
 # Lowered:
+# Since 2026-11-30 a subquery that finds a second row fails with ErrSubqueryRows
+# (docs/todo/subquery-rows.md), and the pair predicts each subquery from SQLite's rows. The floors of
+# what a subquery gives, in transactions too: a third of the totals of the recount of that day, 21
+# errors and 319 NULLs; the floor of a value of one row, 21 of 141 that day, is above, renamed from
+# "reached: subquery whose value was that of its one first row".
+7	reached: subquery that gave ErrSubqueryRows
+106	reached: subquery whose value was NULL

@@ -623,8 +623,6 @@
 22	reached: subquery that finds one row in a delete
 36	reached: subquery that finds one row in a select
 25	reached: subquery that finds one row in a update
-7	reached: subquery that finds several rows that tie for the first, of which it gave SQLite's first, in a select
-1	reached: subquery that finds several rows that tie for the first, of which it gave SQLite's first, in a update
 22	reached: subquery that the engine did not compute, of a select that gave no row
 28	reached: subquery that the engine did not compute, of an update or a delete
 19	reached: subquery whose ORDER BY decides the first of several rows in a delete
@@ -633,17 +631,14 @@
 22	reached: subquery whose ORDER BY puts NULL first of several rows
 77	reached: subquery whose order an index delivers
 307	reached: subquery whose value was NULL
-153	reached: subquery whose value was that of its one first row
+153	reached: subquery whose value was that of its one row
 36	reached: subquery whose value was the NULL of a row
 51	reached: subquery with LIMIT 0
 103	reached: subquery with LIMIT ?
-2	reached: subquery with WHERE and without ORDER BY with rows that tie for the first, whose value was that of SQLite's first
 18	reached: subquery with a LIMIT above 1
 11	reached: subquery with a parameter after it
 143	reached: subquery with a parameter before it
 231	reached: subquery with a parameter in it
-11	reached: subquery with rows that tie for the first, whose value was that of SQLite's first
-6	reached: subquery without WHERE and ORDER BY with rows that tie for the first, whose value was that of SQLite's first
 17	reached: update whose subquery reads what it changes, of one row
 2	reached: update with a subquery and RETURNING through Exec not supported
 8	reached: update with a subquery and RETURNING through Exec ok
@@ -708,7 +703,12 @@
 1	reached: arithmetic with a column in WHERE of a update, wrong number of arguments
 1	reached: arithmetic with a column in a subquery of a delete, an evaluation error: s4ql: real result that is not finite
 4	reached: arithmetic with a column in a subquery of a delete, not supported
-1	reached: arithmetic with a column in a subquery of a delete, ok
+# Removed on 2026-11-30 by the generators of subquery-rows: Sequence.rows gives three in eight
+# subqueries whose WHERE has conditions one of the key equal to a value that an insert gave it, so
+# that more subqueries find one row; that WHERE has one comparison, where the drawn one had several,
+# so fewer subqueries get arithmetic, and the recount reached it 2 times in the profile arithmetic
+# ("not supported" of a subquery of a delete fell from 13 to 7 with a column and 11 to 8 without):
+#   1	reached: arithmetic with a column in a subquery of a delete, ok
 4	reached: arithmetic with a column in a subquery of a select, not supported
 3	reached: arithmetic with a column in a subquery of a select, ok
 4	reached: arithmetic with a column in a subquery of a update, not supported
@@ -742,11 +742,21 @@
 13	reached: arithmetic without a column in WHERE of a update, not supported
 14	reached: arithmetic without a column in WHERE of a update, ok
 4	reached: arithmetic without a column in a subquery of a delete, not supported
-1	reached: arithmetic without a column in a subquery of a delete, ok
+# Removed on 2026-11-30 by the generators of subquery-rows: Sequence.rows gives three in eight
+# subqueries whose WHERE has conditions one of the key equal to a value that an insert gave it, so
+# that more subqueries find one row; that WHERE has one comparison, where the drawn one had several,
+# so fewer subqueries get arithmetic, and the recount reached it 2 times in the profile arithmetic
+# ("not supported" of a subquery of a delete fell from 13 to 7 with a column and 11 to 8 without):
+#   1	reached: arithmetic without a column in a subquery of a delete, ok
 1	reached: arithmetic without a column in a subquery of a select, no such table
 4	reached: arithmetic without a column in a subquery of a select, not supported
 3	reached: arithmetic without a column in a subquery of a select, ok
-1	reached: arithmetic without a column in a subquery of a update, no such column
+# Removed on 2026-11-30 by the generators of subquery-rows: Sequence.rows gives three in eight
+# subqueries whose WHERE has conditions one of the key equal to a value that an insert gave it, so
+# that more subqueries find one row; that WHERE has one comparison, where the drawn one had several,
+# so fewer subqueries get arithmetic, and the recount reached it 1 time in the profile arithmetic
+# ("not supported" of a subquery of a delete fell from 13 to 7 with a column and 11 to 8 without):
+#   1	reached: arithmetic without a column in a subquery of a update, no such column
 5	reached: arithmetic without a column in a subquery of a update, not supported
 4	reached: arithmetic without a column in a subquery of a update, ok
 18	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
@@ -867,7 +877,11 @@
 8	reached: text with a column in WHERE of a update, string or blob too big
 2	reached: text with a column in WHERE of a update, wrong number of arguments
 2	reached: text with a column in a subquery of a delete, not supported
-1	reached: text with a column in a subquery of a delete, ok
+# Removed on 2026-11-30 by Sequence.matching of subquery-rows, which gives one subquery in two of a
+# select or a delete the WHERE of one comparison, the key equal to a stored value, so that it finds
+# the one row; text functions with a column have fewer places in such a WHERE, and the recount
+# reached it 2 times in the profile textfunctions, where it reached it 3 times before:
+#   1	reached: text with a column in a subquery of a delete, ok
 3	reached: text with a column in a subquery of a select, no such column
 2	reached: text with a column in a subquery of a select, no such table
 5	reached: text with a column in a subquery of a select, not supported
@@ -981,3 +995,18 @@
 5	reached: select with a subquery refused: LIMIT under an ORDER BY that can tie
 6	reached: update with a subquery refused: LIMIT under an ORDER BY that can tie
 3	reached: delete with a subquery refused: LIMIT under an ORDER BY that can tie
+# Since 2026-11-30 a subquery that finds a second row fails with ErrSubqueryRows, and reads forward
+# without a drawn direction (docs/todo/subquery-rows.md); the pair predicts each subquery from
+# SQLite's rows: NULL for none, the value of its one row, or the error at the first subquery that
+# finds two. No rows tie for a subquery's value any more, so its kinds of ties are removed. The
+# floors of what a subquery gives are a third of the totals of the recount of that day: 84 errors,
+# 1,128 NULLs, and 752 values of one row, where the floors of the last two, 307 and 153, stay.
+# Removed:
+#   7	reached: subquery that finds several rows that tie for the first, of which it gave SQLite's first, in a select
+#   1	reached: subquery that finds several rows that tie for the first, of which it gave SQLite's first, in a update
+#   2	reached: subquery with WHERE and without ORDER BY with rows that tie for the first, whose value was that of SQLite's first
+#   11	reached: subquery with rows that tie for the first, whose value was that of SQLite's first
+#   6	reached: subquery without WHERE and ORDER BY with rows that tie for the first, whose value was that of SQLite's first
+# Renamed, as it counts a subquery of one row now, not one first row among several:
+#   153	reached: subquery whose value was that of its one first row
+28	reached: subquery that gave ErrSubqueryRows

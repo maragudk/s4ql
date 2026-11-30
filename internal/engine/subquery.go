@@ -10,17 +10,17 @@ import (
 )
 
 // The scalar subqueries of slice 15. A subquery stands as the value of a comparison of the WHERE of
-// a select, an update, or a delete. Its value is the value of its one column in the first row that it
-// gives, or NULL if it gives none, and the engine computes it once for each run of the statement, in
-// the transaction of the statement, before the statement reads or changes a row of its own table: so
-// an update or a delete on the table that the subquery reads sees the rows as they were before it.
+// a select, an update, or a delete. Its value is the value of its one column in the one row that it
+// gives, or NULL if it gives none; a subquery that gives a second row fails with an evaluation error
+// of s4ql's own, [ErrSubqueryRows], where SQLite takes its first row, which no order decides without
+// a LIMIT. The engine computes it once for each run of the statement, in the transaction of the
+// statement, before the statement reads or changes a row of its own table: so an update or a delete on
+// the table that the subquery reads sees the rows as they were before it.
 //
-// Its operators are built as a query's are, by the rules of [chooseAccess] for its conditions and its
-// ORDER BY, as a query with a LIMIT, since only its first row is read: it reads and holds no more than
-// a select of its text with `limit 1`. Where its ORDER BY does not decide which row is first, the
-// first row is the first of its access, which reads forward or backward as the engine draws it for
-// a query, one draw for each subquery, so that a caller that relies on SQLite's first row is seen:
-// see [build.compute].
+// Its operators are built as a query's are, by the rules of [chooseAccess] for its conditions, and for
+// its ORDER BY where it has a LIMIT, which then needs a total order. It reads forward, without a draw
+// of the direction, and stops at its second row: it reads and holds no more than a select of its text
+// with `limit 2`. See [build.value].
 //
 // The build checks a subquery in SQLite's order of errors, which differs between a select and an
 // update or a delete:
@@ -392,10 +392,10 @@ type subqueryRead struct {
 
 // compute the value of each subquery of the conditions of the filter f of the scan s, once every
 // check of the statement is made, and put it in conditions, in the order of the text. Each subquery
-// gets its access by the rules, as a query with a LIMIT, for its conditions and its ORDER BY, and
-// reads forward or backward as the engine draws it for a query; it reads its first row, which it
-// stops at, and its value is the value of its column in that row, or NULL without a row or with a
-// LIMIT of 0, which reads nothing. What each read is recorded on s, for the event of the statement.
+// gets its access and its value as [build.value] says: the value of its column in its one row, NULL
+// without a row or with a LIMIT of 0, which reads nothing, or the error of a second row. The first
+// subquery that fails fails the statement, and those after it are not computed. What each read is
+// recorded on s, for the event of the statement.
 //
 // A statement that can give or change no row whatever its subqueries give, as SQLite runs no
 // subquery for it, computes none, and each value is NULL, which reads nothing more: one whose
@@ -456,7 +456,7 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 		if err != nil {
 			return err
 		}
-		v, read, err := b.value(ctx, in)
+		v, read, err := b.value(ctx, in, sub.Offset)
 		if err != nil {
 			return err
 		}
@@ -497,8 +497,16 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 	return nil
 }
 
-// value of the subquery in, and what it read.
-func (b build) value(ctx context.Context, in *inner) (*s4qlpb.Value, subqueryRead, error) {
+// value of the subquery in, whose opening parenthesis is at offset in the text, and what it read:
+// the value of its column in its one row, NULL without a row, and a [subqueryRowsError] once it finds
+// a second row, which it stops at, unless its LIMIT is 1, which stops it at its first. Its rows come
+// forward by its access, as [reading.inner] says, and in the order of its ORDER BY where it has a
+// LIMIT, which needs a total order. Without a LIMIT, the order of its rows decides nothing but which
+// error it gives, so its access is that of its conditions alone, and it sorts nothing: an ORDER BY
+// without LIMIT is looked up and checked, and not built. So a statement whose subquery fails gives
+// the same error on every run: the evaluation error of a row before its second, in that order, or
+// else the error of the second row.
+func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value, subqueryRead, error) {
 	if in.limit != nil && in.n == 0 && !b.how.bugs.limitZeroRow {
 		// LIMIT 0 gives no row, and reads none; the planted bug limitZeroRow reads the first.
 		return null(), subqueryRead{access: "none"}, nil
@@ -509,19 +517,26 @@ func (b build) value(ctx context.Context, in *inner) (*s4qlpb.Value, subqueryRea
 	if err := b.constants(ctx, in.s.table, in.conditions); err != nil {
 		return nil, subqueryRead{}, err
 	}
-	inside := build{r: b.r, how: b.how.inner(), order: in.by}
-	if b.how.bugs.orderIgnored {
-		// The planted bug: the access of the conditions alone, whose first row is taken.
-		inside.order = orderBy{}
+	inside := build{r: b.r, how: b.how.inner()}
+	if in.limit != nil && !b.how.bugs.orderIgnored {
+		// Else the planted bug orderIgnored: the access of the conditions alone, whose first row is
+		// taken.
+		inside.order = in.by
 	}
-	inside.order.limited = true
+	inside.order.limited = in.limit != nil
 	inside.order.turnMixed, inside.order.ascendLast, inside.order.skipGap = inside.how.bugs.turnMixed, inside.how.bugs.ascendLast, inside.how.bugs.skipGap
-	if in.filter != nil || in.order != nil {
+	if in.filter != nil || inside.order.columns != nil {
 		if err := inside.reach(ctx, in.s, in.conditions); err != nil {
 			return nil, subqueryRead{}, err
 		}
-	} else {
-		in.s.access.backward = inside.how.backward
+	}
+	// Else the scan keeps the access that it is found with: every row, forward.
+	// stop is the number of rows that the subquery gives at most: one with LIMIT 1, and else two, the
+	// second of which fails it. A LIMIT of 0 reads nothing, but with the planted bug limitZeroRow,
+	// which reads its first row. The planted bug firstOfSeveral stops at the first row always.
+	stop := 2
+	if in.limit != nil && in.n < 2 || b.how.bugs.firstOfSeveral {
+		stop = 1
 	}
 	var src source = in.s
 	if b.how.outside != nil {
@@ -536,6 +551,7 @@ func (b build) value(ctx context.Context, in *inner) (*s4qlpb.Value, subqueryRea
 	read := readOf(in.s.access)
 	before := b.r.rowsRead()
 	v := null()
+	var found int
 	for row, err := range src.rows(ctx) {
 		if err != nil {
 			return nil, subqueryRead{}, err
@@ -547,11 +563,20 @@ func (b build) value(ctx context.Context, in *inner) (*s4qlpb.Value, subqueryRea
 			// The planted bug: a row whose value is NULL is passed over.
 			continue
 		}
+		found++
+		if b.how.bugs.lastRow {
+			// The planted bug: every row is read, past a LIMIT and past a second row, and the last gives
+			// the value.
+			v, read.found = row[in.position], true
+			continue
+		}
+		if found == 2 {
+			return nil, subqueryRead{}, &subqueryRowsError{offset: offset}
+		}
 		v, read.found = row[in.position], true
-		if !b.how.bugs.lastRow {
+		if found == stop {
 			break
 		}
-		// Else the planted bug: the rows after the first are read too, and the last gives the value.
 	}
 	read.rows = b.r.rowsRead() - before
 	return v, read, nil
