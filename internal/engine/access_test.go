@@ -646,10 +646,11 @@ const (
 
 // goqiteReceive is the query with which goqite picks the next message of a queue, as goqite writes
 // it, with the value on the left of timeout, and goqiteReceiveTurned the same with the column on the
-// left.
+// left. goqite's own ORDER BY is `priority desc, created`, which can tie, so both end with the key,
+// `id`, as s4ql requires of an ORDER BY under a LIMIT.
 const (
-	goqiteReceive       = "select id from goqite where queue = ? and ? >= timeout and received < ? order by priority desc, created limit 1"
-	goqiteReceiveTurned = "select id from goqite where queue = ? and timeout <= ? and received < ? order by priority desc, created limit 1"
+	goqiteReceive       = "select id from goqite where queue = ? and ? >= timeout and received < ? order by priority desc, created, id limit 1"
+	goqiteReceiveTurned = "select id from goqite where queue = ? and timeout <= ? and received < ? order by priority desc, created, id limit 1"
 )
 
 // goqiteQueries are the statements of goqite, a queue on SQLite, and statements shaped like them.
@@ -700,8 +701,8 @@ var planSchemas = []planSchema{
 			{name: "by token and expiry", src: "select data from sessions where token = ? and expiry > ?", args: []any{"abc", 1763640000.5}},
 			{name: "a range of expiries", src: "select token from sessions where expiry >= 1763640000.0 and expiry <= 1763650000.0"},
 			{name: "update by token", src: "update sessions set expiry = ? where token = ?", args: []any{1763650000.5, "abc"}},
-			{name: "the sessions that expire first", src: "select token from sessions order by expiry limit 10"},
-			{name: "the sessions that expire last", src: "select token from sessions where expiry > ? order by expiry desc limit ?", args: []any{1763640000.5, int64(10)}},
+			{name: "the sessions that expire first", src: "select token from sessions order by expiry, token limit 10"},
+			{name: "the sessions that expire last", src: "select token from sessions where expiry > ? order by expiry desc, token desc limit ?", args: []any{1763640000.5, int64(10)}},
 		},
 	},
 	{
@@ -773,23 +774,22 @@ var planSchemas = []planSchema{
 			{name: "a sort of every row", src: "select k from r order by c"},
 			{name: "a sort of every row with a limit", src: "select k from r order by c desc, k limit 5"},
 			{name: "the first index created that delivers the order", src: "select k from r order by b desc"},
-			{name: "an index backward for the reverse of its key", src: "select k from r order by b desc, c limit 2"},
+			{name: "an index backward for the reverse of its key", src: "select k from r order by b desc, c, k desc limit 2"},
 			{name: "mixed directions are sorted", src: "select k from r order by b, c"},
 			{name: "the order after a pinned column", src: "select k from r where b = 'x' order by c desc"},
 			{name: "the order of a pinned column and the next", src: "select k from r where b is null order by b desc, c, k desc"},
 			{name: "a range wins over the order without a limit", src: "select k from r where k > 3 order by a"},
-			{name: "the order wins over a range with a limit", src: "select k from r where k > 3 order by a limit 1"},
-			{name: "a range and the order by one index", src: "select k from r where a >= ? order by a desc limit ?", args: []any{int64(1), int64(4)}},
-			{name: "more pins win over the order, also with a limit", src: "select k from r where b = 'x' order by a limit 1"},
+			{name: "the order wins over a range with a limit", src: "select k from r where k > 3 order by a, k limit 1"},
+			{name: "a range and the order by one index", src: "select k from r where a >= ? order by a desc, k desc limit ?", args: []any{int64(1), int64(4)}},
+			{name: "more pins win over the order, also with a limit", src: "select k from r where b = 'x' order by a, k limit 1"},
 			{name: "a column after the whole key is sorted", src: "select k from r order by a, k, b"},
-			{name: "a get delivers every order", src: "select a from r where k = 3 order by c limit 1"},
+			{name: "a get delivers every order", src: "select a from r where k = 3 order by c, k limit 1"},
 			{name: "no row delivers every order", src: "select a from r where c > null order by d"},
-			{name: "a limit without an order changes nothing", src: "select k from r where b = 'x' and c > 1.5 limit 1"},
 			{name: "a column pinned after the first of a key is taken out of it", src: "select k from r where c = 1.5 order by b"},
 			{name: "a pinned column in the middle of an order orders nothing", src: "select k from r where b = 'x' order by c desc, b, k"},
 			{name: "an order of pinned columns alone is delivered forward", src: "select k from r where a = 1 order by a desc"},
 			{name: "a test for null of a column that takes none pins nothing", src: "select k from r where a is null order by a desc, k"},
-			{name: "a limit of 0 has the access of any other limit", src: "select k from r where k > 3 order by a limit 0"},
+			{name: "a limit of 0 has the access of any other limit", src: "select k from r where k > 3 order by a, k limit 0"},
 		},
 	},
 }
@@ -1172,14 +1172,17 @@ func TestEngine_events_order(t *testing.T) {
 			access, index, order string
 			direction            bool
 		}{
-			{src: "select k from t order by a desc limit 2", access: "index", index: "ta", order: "delivered"},
+			{src: "select k from t order by a desc, k desc limit 2", access: "index", index: "ta", order: "delivered"},
 			{src: "select k from t order by k", access: "full_scan", order: "delivered"},
 			{src: "select k from t where k = 1 order by b", access: "primary_key", order: "delivered"},
 			{src: "select k from t where b = null order by b", access: "none", order: "delivered"},
 			{src: "select k from t order by b", access: "full_scan", order: "sorted", direction: true},
-			{src: "select k from t where a = 1 order by b desc limit 1", access: "index", index: "ta", order: "sorted", direction: true},
-			{src: "select k from t where a = 1 limit 1", access: "index", index: "ta", direction: true},
-			{src: "select k from t limit 1", access: "full_scan", direction: true},
+			{src: "select k from t where a = 1 order by b desc", access: "index", index: "ta", order: "sorted", direction: true},
+			// A sort under a LIMIT holds the key, so no rows tie, but the event still has the direction
+			// that the query drew.
+			{src: "select k from t where a = 1 order by b desc, k limit 1", access: "index", index: "ta", order: "sorted", direction: true},
+			{src: "select k from t where a = 1", access: "index", index: "ta", direction: true},
+			{src: "select k from t", access: "full_scan", direction: true},
 			{src: "update t set b = 'y' where a = 1", access: "index", index: "ta"},
 			{src: "delete from t where k > 5", access: "primary_key"},
 		} {

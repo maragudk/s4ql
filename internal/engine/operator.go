@@ -1288,6 +1288,12 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 			return nil, err
 		}
 	}
+	if err := b.subs.total(); err != nil {
+		return nil, err
+	}
+	if err := totalOrder(s.table, b.order.columns, l); err != nil {
+		return nil, err
+	}
 	if f != nil {
 		if err := b.compute(ctx, f, s, conditions, l != nil && n == 0); err != nil {
 			return nil, err
@@ -2269,6 +2275,9 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 	}
 	if filtered {
 		if err := b.types(f, s, conditions); err != nil {
+			return nil, err
+		}
+		if err := b.subs.total(); err != nil {
 			return nil, err
 		}
 	}
