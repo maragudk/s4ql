@@ -193,3 +193,37 @@ Two reviewers read the diff. Fixed: a SET refusal or SQLite's error of a row whe
 - The pinned least numbers of the planted bugs of the profile `subquery` (the engine's README and `differential_test.go`) are from before `Sequence.rows`; both tests pass at their default sizes, and the numbers at 1000 seeds are the next builder's.
 - The count "subquery of LIMIT 1 whose first two rows tie under its ORDER BY but for the key" of the driver check reads the ORDER BY without the key; without `Decide` the key need not be last, so it may count a subquery whose key comes first and decides. A count only, no judgement.
 - The numbers of kinds of slice 15 in the paragraph "The counts" of the engine's README (129, 10, 46, 40) were not recounted; the driver's was stale before this step.
+
+## Step 6: the generators aim subqueries at one row again (builder subquery-rows-matching, branch `subquery-rows`)
+
+### Built
+
+- **`Sequence.matching`** (`internal/sql/stmt/stmttest/sequence.go`): a subquery becomes one of the table of its statement, of the column that it is compared with, whose WHERE is the key equal to a value that an insert gave it, so that it finds one row (unless a write removed it) whose value that row meets by =, <=, and >=, and which != and the others leave out. Its LIMIT stays, and its ORDER BY where its table was the statement's already; LIMIT 0, a dead table, and a table without a stored key are left alone.
+- **Where it applies.** In `innerSelect`, after `Sequence.rows`, one subquery in two of a select or a delete whose WHERE is not empty, not aimed, not of a column that takes NULL first, not drawn for an index, and has no fault (`plain`: a name the shape lacks, NULL, a literal of another class, a contradiction), of a column of its live table of the type of the compared one. In `Sequence.giving`, three times in four, where the subquery has a WHERE that `Sequence.kept` does not hold. A subquery without WHERE, which is where `ErrSubqueryRows` comes from, and every fault stay as drawn. Updates are not aimed.
+- **Streams.** `entity(areaSubquery, "matching <statement> <slot>")` and `entity(areaSubquery, "giving <statement> <slot>")`, so no draw of the area moves. The digests of `mixed`, `subquery`, `arithmetic`, and `textfunctions` changed, and no other.
+- **Rounds.** First, `matching` in place of `rows` with ORDER BY and LIMIT dropped: it moved two simulation floors and the faults of a subquery's WHERE. Then `rows` first and `matching` only on a WHERE, which is the design kept. A pin of the matched row to the statement's own `key = v` was tried and taken out: it did not raise the kinds at CI size. Then `plain` and, after the review, `Sequence.kept` and the fuller `plain`, so that faults stay as drawn.
+
+### The three outcomes, at CI size, before and after (NULL, one row, the error)
+
+- `TestDifferential`: 1,090, 810, 82 to 1,085, 819, 77.
+- `TestConn_differential`: 312, 154, 24 to 324, 157, 22.
+- `TestSimulation`, default and hammer: in a transaction 436, 281, 35 to 413, 280, 33; of their own 268, 116, 24 to 262, 117, 20.
+- `TestGenerated` of the driver check: no row 559 to 552, a first row with a value 313 to 324, the error 21 to 21.
+
+### The six kinds, at CI size (before, after)
+
+- `TestSimulation` "deletes with subqueries that changed rows of their own": 2 to 5 (hammer 4); floor 1.
+- `TestSimulation` "selects with subqueries that gave rows in a read-only transaction after a write was committed": 2 to 6 (hammer 6); floor 2. It is reached in the hammer environment only, where few selects run in a read-only transaction after a commit (about 20 a run), and the count swings with the interleaving: it went from 7 to 1 and back between rounds that changed little.
+- `TestDifferential` "subquery on the left of != in a select": 4 to 4, at most 2 in a profile, so no row and no floor. Matching makes such a select succeed, but its count is held by how seldom a subquery is drawn on the left of != (about one comparison in 36); reaching it needs a change of those odds, not aim.
+- `TestDifferential` "arithmetic with a column in a subquery of a delete, ok" 3 to 3 (arithmetic 2, textfunctions 1) and "arithmetic without a column in a subquery of a delete, ok" 2 to 2, no floor: about 20 deletes of the profile `arithmetic` have arithmetic in a subquery, and most of them are refused by the rule of exact types ("not supported" 7 and 8), which aim does not change; a matched WHERE of one comparison gives arithmetic fewer places, not more.
+- `TestDifferential` "arithmetic without a column in a subquery of a update, no such column" 1 to 1, no floor: the aim does not reach updates, and the error is a fault of the statement.
+
+### Floors moved
+
+- `TestSimulation.kinds`: the two floors above; "selects with LIMIT and without ORDER BY with SQLite's error" from 64 to 62, which moved in the hammer environment only (54 to 51), where SQLite's error of a select depends on what the other nodes run beside it.
+- `TestDifferential.kinds`: "text with a column in a subquery of a delete, ok" removed (3 to 2 in `textfunctions`): a matched WHERE of one comparison leaves text functions fewer places.
+
+### Runs
+
+- Default size, at the end: the six tests of the engine of the brief, `go test ./internal/sql/...`, the crosscheck module, and `make lint` pass. No judgement failed in any round.
+- Nightly sizes, with the final code: `go test -count=1 -p 3 -run '^TestDifferential$' -timeout 40m ./internal/engine/ -sequences 400` passes in 5 min 51 s, and `S4QL_ENGINE_SIM_SEEDS=100 go test -count=1 -run '^TestSimulation$' -timeout 40m ./internal/engine/` in 2 min 49 s. The planted bugs at 1000 seeds were not run (next builder).
