@@ -902,8 +902,8 @@ func (q *Sequence) order(table stmt.Name) ([]stmt.OrderColumn, stmt.Term) {
 		}
 	}
 	if q.failingRow && limit.Value == nil && r.IntN(4) != 0 {
-		// A LIMIT for a select whose WHERE fails for some rows, so that the rows that it reads, and the
-		// direction that the engine draws, decide whether it fails.
+		// A LIMIT for a select whose WHERE fails for some rows, so that the rows that it reads, in the
+		// order of its ORDER BY, decide whether it fails.
 		limit.Value = stmt.Integer(1 + r.IntN(2))
 	}
 	if p.SubqueryLimit > 0 && limit.Value == nil && slices.ContainsFunc(q.selected, func(c stmt.Condition) bool { return c.Value.Subquery > 0 }) && r.IntN(p.SubqueryLimit) == 0 {
@@ -913,25 +913,31 @@ func (q *Sequence) order(table stmt.Name) ([]stmt.OrderColumn, stmt.Term) {
 		}
 	}
 	if limit.Value != nil {
-		columns = q.keyed(r, table, columns)
+		columns = q.keyed(areaOrder, 0, table, columns, unkeyed)
 	}
 	return columns, limit
 }
 
-// unkeyed is the odds of a LIMIT whose ORDER BY [Sequence.keyed] leaves as it was drawn: one in
-// unkeyed. s4ql refuses such a LIMIT where its ORDER BY lacks the primary key, also where it has none.
-const unkeyed = 4
+// unkeyed and unkeyedInner are the odds of a LIMIT, of a select and of a subquery, whose ORDER BY
+// [Sequence.keyed] leaves as it was drawn: one in unkeyed, and one in unkeyedInner. s4ql refuses such
+// a LIMIT where its ORDER BY lacks the primary key, also where it has none. A select with subqueries
+// has a LIMIT of its own and of each subquery, so the odds of a subquery are lower, so that most of
+// such selects still run.
+const (
+	unkeyed      = 8
+	unkeyedInner = 16
+)
 
-// keyed gives the ORDER BY named of a select of table with a LIMIT, of a statement or of a subquery,
-// with the random numbers of r, that s4ql runs: with the primary key of the table at its end, where
+// keyed gives the ORDER BY named of a select of table with a LIMIT, of a statement, at slot 0, or of
+// its subquery of the number slot, that s4ql runs: with the primary key of the table at its end, where
 // named lacks it, in the direction of [Sequence.keyTurned] if it is not 0, so that an index that
 // delivers named delivers it with the key, and else ascending or descending; also for a select
-// without ORDER BY, which then has the key alone. One time in [unkeyed] it gives named as it is, so
-// that the checks meet the LIMIT that s4ql refuses, after every other draw of the ORDER BY and the
-// LIMIT. Its draws come after those of the ORDER BY and the LIMIT, so that it moves no other number
-// of the area.
-func (q *Sequence) keyed(r Rand, table stmt.Name, named []stmt.OrderColumn) []stmt.OrderColumn {
-	if r.IntN(unkeyed) == 0 {
+// without ORDER BY, which then has the key alone. One time in odds it gives named as it is, so that
+// the checks meet the LIMIT that s4ql refuses. It draws from a stream of the area of its own for the
+// statement and the slot, as [Sequence.entity] gives it, so that it moves no draw of the area.
+func (q *Sequence) keyed(area string, slot int, table stmt.Name, named []stmt.OrderColumn, odds int) []stmt.OrderColumn {
+	r := q.entity(area, fmt.Sprint("keyed ", q.step, " ", slot))
+	if r.IntN(odds) == 0 {
 		return named
 	}
 	shape := q.shapeOf(table)
@@ -1252,7 +1258,7 @@ func (q *Sequence) innerSelect(r Rand, table stmt.Name, column *stmt.Column) stm
 		sub.Limit.Value = stmt.Integer(1)
 	}
 	if sub.Limited() {
-		sub.OrderBy = q.keyed(r, inner, sub.OrderBy)
+		sub.OrderBy = q.keyed(areaSubquery, len(q.inner)+1, inner, sub.OrderBy, unkeyedInner)
 	}
 	return sub
 }
@@ -1375,7 +1381,7 @@ func (q *Sequence) receive(r Rand, table stmt.Name) []stmt.Condition {
 	for _, c := range by {
 		sub.OrderBy = append(sub.OrderBy, stmt.OrderColumn{Name: stmt.Name{Raw: q.spell(r, c.fold)}, Descending: c.descending})
 	}
-	sub.OrderBy = q.keyed(r, table, sub.OrderBy)
+	sub.OrderBy = q.keyed(areaSubquery, len(q.inner)+1, table, sub.OrderBy, unkeyedInner)
 	q.inner = append(q.inner, sub)
 	q.received = true
 	return append(cs, stmt.Condition{Column: stmt.Name{Raw: q.spell(r, key.Name.Value)}, Operator: stmt.OpEqual, Value: stmt.Term{Subquery: len(q.inner)}})

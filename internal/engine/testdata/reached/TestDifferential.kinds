@@ -444,7 +444,6 @@
 53	reached: LIMIT above the number of rows
 8	reached: LIMIT of the number of rows
 17	reached: LIMIT that cuts
-1	reached: LIMIT that cuts a group of rows that tie
 38	reached: LIMIT by an argument ok
 12	reached: LIMIT with an argument that is a negative integer not supported
 9	reached: LIMIT with an argument that is a real not supported
@@ -583,7 +582,6 @@
 # Lowered from 5 by the generated checks of arithmetic on 2026-11-25, whose WHERE of a select of the
 # mixed profile takes the place of one with a subquery now and then: 4 that day, 3 of them of the
 # profile of the subqueries, which arithmetic does not change.
-4	reached: subquery on the left of != in a select
 1	reached: subquery on the left of != in a update
 6	reached: subquery on the left of < in a delete
 5	reached: subquery on the left of < in a select
@@ -595,7 +593,7 @@
 46	reached: subquery on the left of = in a select
 15	reached: subquery on the left of = in a update
 4	reached: subquery on the left of > in a delete
-9	reached: subquery on the left of > in a select
+8	reached: subquery on the left of > in a select
 5	reached: subquery on the left of > in a update
 3	reached: subquery on the left of >= in a delete
 9	reached: subquery on the left of >= in a select
@@ -625,12 +623,8 @@
 22	reached: subquery that finds one row in a delete
 36	reached: subquery that finds one row in a select
 25	reached: subquery that finds one row in a update
-2	reached: subquery that finds several rows that tie for the first, of which it gave SQLite's first, in a delete
 7	reached: subquery that finds several rows that tie for the first, of which it gave SQLite's first, in a select
 1	reached: subquery that finds several rows that tie for the first, of which it gave SQLite's first, in a update
-3	reached: subquery that finds several rows that tie for the first, of which it gave another, in a delete
-8	reached: subquery that finds several rows that tie for the first, of which it gave another, in a select
-3	reached: subquery that finds several rows that tie for the first, of which it gave another, in a update
 22	reached: subquery that the engine did not compute, of a select that gave no row
 28	reached: subquery that the engine did not compute, of an update or a delete
 19	reached: subquery whose ORDER BY decides the first of several rows in a delete
@@ -643,18 +637,13 @@
 36	reached: subquery whose value was the NULL of a row
 51	reached: subquery with LIMIT 0
 103	reached: subquery with LIMIT ?
-1	reached: subquery with ORDER BY with rows that tie for the first, whose value was that of SQLite's first
-2	reached: subquery with ORDER BY with rows that tie for the first, whose value was that of another
 2	reached: subquery with WHERE and without ORDER BY with rows that tie for the first, whose value was that of SQLite's first
-4	reached: subquery with WHERE and without ORDER BY with rows that tie for the first, whose value was that of another
 18	reached: subquery with a LIMIT above 1
 11	reached: subquery with a parameter after it
 143	reached: subquery with a parameter before it
 231	reached: subquery with a parameter in it
 11	reached: subquery with rows that tie for the first, whose value was that of SQLite's first
-14	reached: subquery with rows that tie for the first, whose value was that of another
-7	reached: subquery without WHERE and ORDER BY with rows that tie for the first, whose value was that of SQLite's first
-8	reached: subquery without WHERE and ORDER BY with rows that tie for the first, whose value was that of another
+6	reached: subquery without WHERE and ORDER BY with rows that tie for the first, whose value was that of SQLite's first
 17	reached: update whose subquery reads what it changes, of one row
 2	reached: update with a subquery and RETURNING through Exec not supported
 8	reached: update with a subquery and RETURNING through Exec ok
@@ -678,8 +667,6 @@
 4	reached: select with a subquery and a LIMIT by an argument of 1 that gave rows
 9	reached: select with a subquery and a LIMIT by a literal of more than 1 that gave rows
 3	reached: select with a subquery and a LIMIT by an argument of more than 1 that gave rows
-2	reached: goqite's receive: an update with RETURNING of the row whose key a subquery gives among rows that tie, of which it gave SQLite's first
-1	reached: goqite's receive: an update with RETURNING of the row whose key a subquery gives among rows that tie, of which it gave another
 # The generated checks of arithmetic, of 2026-11-25: a third of the total that day of every kind of
 # arithmetic that a run reaches three times, by where an expression is, whether it has a column,
 # and the outcome, and of the cases of pair.reachOfArithmetic.
@@ -959,3 +946,38 @@
 3	reached: text: || one byte over the length limit, string or blob too big
 3	reached: text: || one byte short of the length limit, ok
 2	reached: text: || one byte short of the length limit, string or blob too big
+# Since 2026-11-30 the engine refuses a LIMIT whose ORDER BY does not hold the primary key, and the
+# generator ends the ORDER BY of most LIMITs, of a select and of a subquery, with the key
+# (Sequence.keyed). So no LIMIT cuts a group of rows that tie, goqite's receive meets no messages that
+# tie, and a subquery's rows tie only where it has no LIMIT, which is rarer; and a select with
+# subqueries is refused a little more often. The kinds of ties under a LIMIT are removed: a LIMIT whose
+# rows can tie is refused now, which TestTotalOrder and TestEngine_orderBy pin, and the draw among the
+# rows that tie of a subquery without a LIMIT stays pinned by TestEngine_subquery ("draw among the rows
+# that tie"), and every operator on either side of a subquery by its calls. Each other floor that the
+# change made rarer is lowered to the total of the recount of that day.
+# Removed:
+#   1	reached: LIMIT that cuts a group of rows that tie
+#   4	reached: subquery on the left of != in a select
+#   2	reached: subquery that finds several rows that tie for the first, of which it gave SQLite's first, in a delete
+#   3	reached: subquery that finds several rows that tie for the first, of which it gave another, in a delete
+#   8	reached: subquery that finds several rows that tie for the first, of which it gave another, in a select
+#   3	reached: subquery that finds several rows that tie for the first, of which it gave another, in a update
+#   1	reached: subquery with ORDER BY with rows that tie for the first, whose value was that of SQLite's first
+#   2	reached: subquery with ORDER BY with rows that tie for the first, whose value was that of another
+#   4	reached: subquery with WHERE and without ORDER BY with rows that tie for the first, whose value was that of another
+#   14	reached: subquery with rows that tie for the first, whose value was that of another
+#   8	reached: subquery without WHERE and ORDER BY with rows that tie for the first, whose value was that of another
+#   2	reached: goqite's receive: an update with RETURNING of the row whose key a subquery gives among rows that tie, of which it gave SQLite's first
+#   1	reached: goqite's receive: an update with RETURNING of the row whose key a subquery gives among rows that tie, of which it gave another
+# Lowered:
+#   9 to 8	reached: subquery on the left of > in a select
+#   7 to 6	reached: subquery without WHERE and ORDER BY with rows that tie for the first, whose value was that of SQLite's first
+# The refusals of a LIMIT whose ORDER BY does not hold the primary key, of a select and of a subquery,
+# and the LIMIT under an ORDER BY that holds it, which runs, of 2026-11-30: a third of their totals then.
+35	reached: LIMIT without ORDER BY not supported
+7	reached: LIMIT under an ORDER BY that can tie not supported
+398	reached: LIMIT under an ORDER BY that holds the key ok
+20	reached: select with a subquery refused: LIMIT without ORDER BY
+5	reached: select with a subquery refused: LIMIT under an ORDER BY that can tie
+6	reached: update with a subquery refused: LIMIT under an ORDER BY that can tie
+3	reached: delete with a subquery refused: LIMIT under an ORDER BY that can tie

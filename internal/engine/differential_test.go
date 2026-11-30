@@ -2658,6 +2658,19 @@ func reachWhere(t testing.TB, o *oracle, s *stmt.Select, c stmttest.Call, got an
 	for _, what := range stmttest.WhereCases(columns, s, args) {
 		count(what + " " + outcome)
 	}
+	if c.Query && got.err == "" {
+		n, err := strconv.Atoi(o.run(t, "select count(*) from "+stmttest.Quote(table)).rows[0])
+		is.NotError(t, err)
+		switch {
+		case n == 0:
+		case len(got.rows) == 0:
+			count("WHERE that gives no row of a table with rows")
+		case len(got.rows) == n:
+			count("WHERE that gives every row of a table with rows")
+		default:
+			count("WHERE that gives some rows of a table")
+		}
+	}
 	if s.OrderBy != nil || limitRule(s, args) != "" || orderRule(t, o, s) != "" {
 		// The rule of the key chooses an access for the conditions alone, and an ORDER BY takes part in
 		// the choice, which [reachOrder] checks against the model. An argument of LIMIT that s4ql
@@ -2678,20 +2691,6 @@ func reachWhere(t testing.TB, o *oracle, s *stmt.Select, c stmttest.Call, got an
 	}
 	if got.err != tooBig {
 		checkChoice(t, o, s, args, c, table, columns, count)
-	}
-	if !c.Query || got.err != "" {
-		return
-	}
-	n, err := strconv.Atoi(o.run(t, "select count(*) from "+stmttest.Quote(table)).rows[0])
-	is.NotError(t, err)
-	switch {
-	case n == 0:
-	case len(got.rows) == 0:
-		count("WHERE that gives no row of a table with rows")
-	case len(got.rows) == n:
-		count("WHERE that gives every row of a table with rows")
-	default:
-		count("WHERE that gives some rows of a table")
 	}
 }
 

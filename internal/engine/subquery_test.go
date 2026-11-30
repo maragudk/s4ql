@@ -1118,7 +1118,7 @@ func (p *pair) reachSubquery(c stmttest.Call, got answer) {
 	switch {
 	case got.err == "not supported":
 		outcome = "not supported"
-		for _, refusal := range []string{"correlated subquery", "second subquery of * of more than one column", "for LIMIT", "compared with the column"} {
+		for _, refusal := range []string{"correlated subquery", "second subquery of * of more than one column", "for LIMIT", "compared with the column", "LIMIT without ORDER BY", "LIMIT under an ORDER BY that can tie"} {
 			if strings.Contains(got.message, refusal) {
 				count(kind + " with a subquery refused: " + refusal)
 			}
