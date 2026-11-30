@@ -947,7 +947,8 @@ async function reset() {
 // at once, where it stays. Before the page's animation frame runs, as while the engine loads, it
 // takes no poke or drag. Carried, it stays inside the viewport, so that the page never grows wider
 // under it: a phone's or a tablet's browser widens the page for good when anything passes its right
-// edge, and then it scrolls sideways.
+// edge, and then it scrolls sideways. Let go below every line, it falls out of the bottom of the
+// viewport through a portal, and comes back out of another, above a line in view: see dancerAway.
 const DW = 15, DH = 18; // the grid of the figure, in its pixels; the feet are on its last row
 const PX = 2; // the size in px of a pixel of the grid, as the width of .dancer in index.html sets it
 const RIGHT = 40; // px from the right end of the line to the figure's old place, as .dancer's right sets it
@@ -965,6 +966,12 @@ const GRAVITY = 0.004; // px per ms², of the fall after a drop
 const LAND = 150; // ms, how long it crouches after the fall
 const GAP = 8; // px, the least room between the figure and words or a button beside it above a line
 const HIT = 8; // px, how far the hit area of .dancer's ::before in index.html reaches past the figure
+const HANG = 250; // ms, how long it hangs in the air, let go below every line, before it falls
+const AWAY = 600; // ms, how long it is gone before the portal that brings it back opens
+const GROW = 60; // ms, each size of a portal as it opens or closes
+const SWIRL = 90; // ms, each step of the swirl inside a portal
+const ABOVE = 24; // px, how far it falls, once wholly out of the portal that brings it back, to its line
+const DIZZY = 260; // ms, each pose of the dizzy sway after it comes back
 // STAGES are the frames whose top line it can stand on: every framed box of the page. BLOCK is what
 // stands free above a line that the figure keeps clear of, words and buttons; it walks in front of
 // the lines of the edges between the frames, and of a frame above a line that is close to it.
@@ -972,8 +979,9 @@ const STAGES = ".requests, .node, .box, .s3, .logs, .ask-box";
 const BLOCK = ".link > .btn, .link > .to, .ask-head > *";
 
 // POSES by name: the head's centre h, the neck n, the pelvis p, the elbow and hand of each arm, la
-// and ra, and the knee and foot of each leg, ll and rl, on the grid, with the line under row 17. l is
-// the viewer's left. Each pose has a mirror, named "-" and its name.
+// and ra, and the knee and foot of each leg, ll and rl, on the grid, with the line under row 17, and
+// dots, pixels apart, if it has any. l is the viewer's left. Each pose has a mirror, named "-" and its
+// name.
 const POSES = {
   // Standing, arms at its sides.
   stand: { h: [7, 3], n: [7, 6], p: [7, 11], la: [[5, 8], [4, 11]], ra: [[9, 8], [10, 11]], ll: [[6, 14], [5, 17]], rl: [[8, 14], [9, 17]] },
@@ -1033,6 +1041,12 @@ const POSES = {
   // Held up by the head, kicking, in two poses.
   dangle: { h: [7, 3], n: [7, 6], p: [7, 11], la: [[4, 7], [2, 5]], ra: [[10, 8], [12, 10]], ll: [[6, 14], [6, 17]], rl: [[9, 14], [10, 16]] },
   dangle2: { h: [7, 3], n: [7, 6], p: [7, 11], la: [[4, 8], [2, 10]], ra: [[10, 7], [12, 5]], ll: [[5, 14], [4, 16]], rl: [[8, 14], [8, 17]] },
+  // Falling through a portal, arms windmilling and legs pedalling, in two poses.
+  flail: { h: [7, 3], n: [7, 6], p: [7, 11], la: [[4, 6], [2, 2]], ra: [[10, 7], [13, 9]], ll: [[5, 13], [3, 15]], rl: [[9, 14], [9, 17]] },
+  flail2: { h: [7, 3], n: [7, 6], p: [7, 11], la: [[4, 7], [1, 9]], ra: [[10, 6], [12, 2]], ll: [[5, 14], [5, 17]], rl: [[9, 13], [11, 15]] },
+  // Dizzy after it, swaying, with two dots going round its head, in two poses.
+  dizzy: { h: [6, 4], n: [7, 7], p: [7, 11], la: [[5, 9], [3, 11]], ra: [[9, 9], [11, 11]], ll: [[6, 14], [5, 17]], rl: [[8, 14], [9, 17]], dots: [[1, 2], [11, 0]] },
+  dizzy2: { h: [8, 4], n: [7, 7], p: [7, 11], la: [[5, 9], [3, 11]], ra: [[9, 9], [11, 11]], ll: [[6, 14], [5, 17]], rl: [[8, 14], [9, 17]], dots: [[4, 0], [13, 2]] },
 };
 {
   const c = POSES.cower, by = ([x, y]) => [x + 1, y];
@@ -1131,9 +1145,13 @@ function figurePath(pose) {
     line(pose.p, a);
     line(a, b);
   }
+  // The dots are in the air, and need not be over the line: they leave l and r alone.
+  const body = new Set(on);
+  for (const [x, y] of pose.dots || []) dot(x, y);
   let d = "", l = DW, r = -1;
   for (const i of [...on].sort((a, b) => a - b)) {
     d += `M${i % DW} ${Math.floor(i / DW)}h1v1h-1z`;
+    if (!body.has(i)) continue;
     l = Math.min(l, i % DW);
     r = Math.max(r, i % DW);
   }
@@ -1144,7 +1162,7 @@ function figurePath(pose) {
 function mirror(pose) {
   const m = ([x, y]) => [DW - 1 - x, y];
   const limb = ([a, b]) => [m(a), m(b)];
-  return { h: m(pose.h), n: m(pose.n), p: m(pose.p), la: limb(pose.ra), ra: limb(pose.la), ll: limb(pose.rl), rl: limb(pose.ll) };
+  return { h: m(pose.h), n: m(pose.n), p: m(pose.p), la: limb(pose.ra), ra: limb(pose.la), ll: limb(pose.rl), rl: limb(pose.ll), dots: (pose.dots || []).map(m) };
 }
 
 const dancer = {
@@ -1167,6 +1185,8 @@ const dancer = {
   lift: 0, // the pixels of its grid that it is up off the line
   hold: null, // the press on it: {id, x, y, held, at}: its pointer, where it went down, whether it has picked it up, and where the pointer is since
   fall: null, // the fall after a drop: {t, x, y, to}: its start, from where in px, and the x where it lands
+  away: null, // the trip through the portals after a drop below every line: see dancerAway
+  portals: [], // the portals that are open, opening, or closing: see portalOpen
 };
 
 // walker is the stroll: where the figure is, which way it faces, and what it does next.
@@ -1219,7 +1239,7 @@ function dancerPath(name) {
 // on the line, and shows it where it is, up off the line by its lift. While it is held or falls, the
 // drag places it.
 function dancerPlace() {
-  if (!dancer.el || !dancer.pose || (dancer.hold && dancer.hold.held) || dancer.fall) return;
+  if (!dancer.el || !dancer.pose || (dancer.hold && dancer.hold.held) || dancer.fall || dancer.away) return;
   if (walker.width) {
     const p = dancerPath(dancer.pose), [lo, hi] = span(Math.min(p.l, walker.l), Math.max(p.r, walker.r));
     walker.x = Math.max(lo, Math.min(hi, walker.x));
@@ -1263,7 +1283,7 @@ function dancerRest(now) {
 // sound is off, and a dance stops. A poke or a drag goes on.
 function dancerHear(kind, delay) {
   if (!kind) {
-    if (dancer.poke || dancer.hold || dancer.fall) return;
+    if (dancer.poke || dancer.hold || dancer.fall || dancer.away) return;
     if (!strolls(dancer.pose) || dancer.move || dancer.next) dancerRest(performance.now());
     return;
   }
@@ -1274,10 +1294,12 @@ function dancerHear(kind, delay) {
 }
 
 // dance on at the time now, from the animation frame of the page: it kicks while it is held, falls
-// after a drop, plays a poke, dances while a move holds it, and strolls otherwise. Under reduced
+// after a drop, or goes through the portals, plays a poke, dances while a move holds it, and strolls otherwise. Under reduced
 // motion, and once the page has halted, it stands still, but for what the visitor does.
 function dance(now) {
   dancer.live = true;
+  if (dancer.portals.length) portalsOn(now);
+  if (dancer.away) return away(now);
   if (dancer.hold && dancer.hold.held) return dancerPose(!dancer.still.matches && Math.floor(now / FLAIL) % 2 ? "dangle2" : "dangle", now, true);
   if (dancer.fall) return falling(now);
   if (dancer.poke) return poked(now);
@@ -1349,7 +1371,7 @@ function stroll(now) {
 // dancerPoke plays a poke at the time now: one by chance, not the one before, or sulk after PESTERS
 // pokes in PESTER ms, which starts the count again.
 function dancerPoke(now) {
-  if (!dancer.live || dancer.hold || dancer.fall) return;
+  if (!dancer.live || dancer.hold || dancer.fall || dancer.away) return;
   dancer.pokes = dancer.pokes.filter((t) => now - t < PESTER);
   dancer.pokes.push(now);
   let name = "sulk";
@@ -1409,12 +1431,18 @@ function stretch(frame) {
   return b - a >= PX * DW ? { a: a - left, b: b - left } : whole;
 }
 
-// dancerStage moves the figure into the frame, with its line s, and has it measure the frame.
-function dancerStage(frame, s) {
-  if (dancer.box.parentElement !== frame) {
-    const focused = document.activeElement === dancer.box;
-    frame.append(dancer.box);
-    if (focused) dancer.box.focus({ preventScroll: true });
+// dancerMove moves the figure's element into parent, and keeps its focus.
+function dancerMove(parent) {
+  const focused = document.activeElement === dancer.box;
+  parent.append(dancer.box);
+  if (focused) dancer.box.focus({ preventScroll: true });
+}
+
+// dancerStage moves the figure into the frame, with its line s, unless move is false, and has it
+// measure the frame.
+function dancerStage(frame, s, move = true) {
+  if (move && dancer.box.parentElement !== frame) {
+    dancerMove(frame);
     if (dancer.watch) {
       dancer.watch.disconnect();
       dancer.watch.observe(frame);
@@ -1428,7 +1456,7 @@ function dancerStage(frame, s) {
 // dancerRestage measures the frame that holds the figure again, after a change of layout, and lands
 // it on another frame if this one is not shown any more.
 function dancerRestage() {
-  if (!dancer.box || dancer.hold || dancer.fall) return;
+  if (!dancer.box || dancer.hold || dancer.fall || dancer.away) return;
   const frame = dancer.box.parentElement, s = stretch(frame);
   if (s) dancerStage(frame, s);
   else {
@@ -1443,8 +1471,9 @@ function dancerRestage() {
 // its feet or below them, that has its feet's x on it; if its feet are beside all of them, the
 // nearest of them, at the closest point; and only if no line is below its feet, the nearest line of
 // all. A frame that its feet are in does not hold it, as its line is above them: it falls on, out of
-// the frame. It falls there when fall is true, and is there at once otherwise.
-function dancerLand(left, bottom, fall) {
+// the frame. It falls there when fall is true, and is there at once otherwise. A drop, dropped true,
+// with no line below its feet goes through the portals instead: see dancerAway.
+function dancerLand(left, bottom, fall, dropped = false) {
   const now = performance.now(), feet = left + (PX * DW) / 2;
   let best = null;
   for (const frame of document.querySelectorAll(STAGES)) {
@@ -1458,6 +1487,7 @@ function dancerLand(left, bottom, fall) {
     if (!best || rank > best.rank || (rank === best.rank && far < best.far)) best = { frame, s, rank, far };
   }
   if (!best) return;
+  if (dropped && best.rank === 0) return dancerAway(left, bottom - PX * DH);
   dancerStage(best.frame, best.s);
   const h = home(best.frame), x = left - h.left, y = bottom - h.bottom;
   const p = dancerPath("stand"), [lo, hi] = span(Math.min(p.l, walker.l), Math.max(p.r, walker.r));
@@ -1492,13 +1522,215 @@ function falling(now) {
   dancerPose("eek", now, true);
 }
 
+// The portals: a ring of pixels seen from the side, a flat ellipse PW by PH pixels of the grid at its
+// largest, in the figure's colour and with its border, and a dashed ring inside it that turns, a step
+// each SWIRL ms. It opens through the sizes of OPEN, a size each GROW ms, and closes through them
+// backwards. Its element, .portal in index.html, is fixed to the viewport, so that a portal at the
+// bottom edge never makes the page larger; place says where it is now. Its SVG has a margin of
+// PM pixels of the grid around the ring, for the border, and its middle row is the portal's line, at
+// which the figure goes in or comes out: see portalLine.
+const PW = 21, PH = 7, PM = 2;
+const OPEN = [[5, 1], [11, 3], [15, 5], [21, 7]];
+
+// outline of an ellipse w by h pixels in the middle of the grid of a portal: its edge pixels, [x, y],
+// in the order of their angle around it.
+function outline(w, h) {
+  const a = w / 2, b = h / 2, cx = PW / 2, cy = PH / 2, pts = [];
+  const r = (x, y) => Math.hypot((x + 0.5 - cx) / a, (y + 0.5 - cy) / b);
+  for (let y = 0; y < PH; y++) {
+    for (let x = 0; x < PW; x++) {
+      if (r(x, y) > 1 || ![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => r(x + dx, y + dy) > 1)) continue;
+      pts.push([x, y, Math.atan2((y + 0.5 - cy) / b, (x + 0.5 - cx) / a)]);
+    }
+  }
+  return pts.sort((p, q) => p[2] - q[2]);
+}
+
+// portalPath of the size k of OPEN, at the step of its swirl: the d of a path of its pixels, made once.
+const portalPaths = new Map();
+function portalPath(k, step) {
+  const key = k + " " + step;
+  if (!portalPaths.has(key)) {
+    const [w, h] = OPEN[k], on = outline(w, h);
+    if (w >= 13) on.push(...outline(w - 8, Math.max(1, h - 4)).filter((p, i) => (i + step) % 4 < 2));
+    portalPaths.set(key, on.map(([x, y]) => `M${x} ${y}h1v1h-1z`).join(""));
+  }
+  return portalPaths.get(key);
+}
+
+// portalOpen opens a portal at the time now, whose line is in the middle at x and at y in the
+// viewport, as place gives them each time, and gives it.
+function portalOpen(now, place) {
+  const el = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  el.setAttribute("class", "portal");
+  el.setAttribute("viewBox", `${-PM} ${-PM} ${PW + 2 * PM} ${PH + 2 * PM}`);
+  el.setAttribute("shape-rendering", "crispEdges");
+  el.setAttribute("aria-hidden", "true");
+  el.append(document.createElementNS("http://www.w3.org/2000/svg", "path"));
+  el.firstChild.setAttribute("fill", "currentColor");
+  document.body.append(el);
+  const portal = { el, place, t: now, shut: null };
+  dancer.portals.push(portal);
+  portalsOn(now);
+  return portal;
+}
+
+// portalsOn shows each portal at the time now: its size, its swirl, and its place; one that has
+// closed goes.
+function portalsOn(now) {
+  const step = Math.floor(now / SWIRL) % 4;
+  dancer.portals = dancer.portals.filter((o) => {
+    const k = o.shut === null ? Math.min(OPEN.length - 1, Math.floor((now - o.t) / GROW)) : OPEN.length - 1 - Math.floor((now - o.shut) / GROW);
+    if (k < 0) {
+      o.el.remove();
+      return false;
+    }
+    const [x, y] = o.place();
+    o.el.firstChild.setAttribute("d", portalPath(k, step));
+    o.el.style.transform = `translate(${Math.round(x - PX * (PM + PW / 2))}px, ${Math.round(y - PX * (PM + PH / 2))}px)`;
+    return true;
+  });
+}
+
+// portalShut closes the portal at the time now.
+function portalShut(portal, now) {
+  if (portal && portal.shut === null) portal.shut = now;
+}
+
+// viewBottom is the bottom of the viewport, in px, as dancerCarry has it.
+const viewBottom = () => Math.max(document.documentElement.clientHeight, window.innerHeight);
+
+// barBottom is the bottom of the sticky bar in the viewport, or 0: what is above it is hidden.
+function barBottom() {
+  const bar = document.querySelector(".bar");
+  return bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
+}
+
+// dancerAway sends the figure, let go below every line with its top left at left and top in the
+// viewport, through the portals: it hangs in the air for HANG ms while a portal opens at the bottom
+// edge of the viewport under it, falls into it at GRAVITY and is gone, and the portal closes. AWAY ms
+// later a portal opens above a line in view, chosen by chance, and it falls out of it, flailing, and
+// lands on the line in a crouch, a little dizzy; the portal closes, and it strolls on. All the while
+// it is fixed to the viewport, in the body, so that it never makes the page larger, and cut off at
+// the portal's line, and it takes no poke or drag. With no line in view it is on the nearest line at once, and
+// under reduced motion on a line in view at once, without the fall or the portals.
+function dancerAway(left, top) {
+  const now = performance.now();
+  if (dancer.still.matches) {
+    dancerRest(now);
+    return dancerBack(now, false);
+  }
+  // Fixed to the viewport first, so that the figure is never in its frame with a transform of the
+  // viewport, nor fixed with one of its frame.
+  dancer.away = { phase: "hang", t: now, x: left, y: top, frame: null, to: 0, dy: 0, portal: null };
+  dancer.box.dataset.aloft = "";
+  dancer.box.dataset.away = "hang";
+  awayShow(left, top, [0, 0]);
+  // In the body until it lands, as the portals are: a frame with containment, as the clocks have,
+  // would hold a fixed element in place of the viewport.
+  dancerMove(document.body);
+  dancerRest(now);
+  const cx = left + (PX * DW) / 2, half = PX * (PM + PW / 2);
+  dancer.away.portal = portalOpen(now, () => [Math.max(half, Math.min(document.documentElement.clientWidth - half, cx)), viewBottom() - PX * (PM + PH / 2)]);
+  away(now);
+}
+
+// awayShow shows the figure fixed at left and top in the viewport, cut off from cut[0] px at its top
+// and cut[1] px at its bottom.
+function awayShow(left, top, cut) {
+  dancer.box.style.transform = `translate(${left}px, ${top}px)`;
+  dancer.box.style.clipPath = `inset(${cut[0]}px 0 ${cut[1]}px 0)`;
+}
+
+// away goes on with the trip through the portals at the time now: see dancerAway.
+function away(now) {
+  const w = dancer.away, e = now - w.t, H = PX * DH, at = (v) => PX * Math.round(v / PX), clamp = (v) => Math.max(0, Math.min(H, v));
+  const flail = Math.floor(now / FLAIL) % 2 ? "flail2" : "flail";
+  const next = (phase) => {
+    w.phase = dancer.box.dataset.away = phase;
+    w.t = now;
+  };
+  if (w.phase === "hang") {
+    awayShow(w.x, w.y, [0, 0]);
+    dancerPose("eek", now, true);
+    if (e >= HANG) next("out");
+  } else if (w.phase === "out") {
+    const top = w.y + at((GRAVITY * e * e) / 2), [, line] = w.portal.place();
+    awayShow(w.x, top, [0, clamp(top + H - line)]);
+    dancerPose(flail, now, true);
+    if (top >= line) {
+      next("gone");
+      portalShut(w.portal, now);
+    }
+  } else if (w.phase === "gone") {
+    if (e >= AWAY) dancerBack(now, true);
+  } else if (w.phase === "open") {
+    if (e >= GROW * OPEN.length) next("in");
+  } else if (w.phase === "in") {
+    const h = home(w.frame), line = h.bottom + w.dy, top = line - H + at((GRAVITY * e * e) / 2);
+    if (top + H >= h.bottom) return dancerArrive(now);
+    awayShow(h.left + PX * w.to, top, [clamp(line - top), 0]);
+    dancerPose(flail, now, true);
+  }
+}
+
+// dancerBack chooses the line on which the figure comes back, at the time now: by chance one in view,
+// below the sticky bar with room for the figure above it, or else the nearest to the view, and a
+// place on it by chance. With portal true and a line in view, a portal opens above it, at most ABOVE
+// px above the figure there, and not over the bar; otherwise the figure is there at once.
+function dancerBack(now, portal) {
+  const lo = barBottom() + PX * DH, hi = viewBottom();
+  const lines = [...document.querySelectorAll(STAGES)].map((frame) => ({ frame, s: stretch(frame), y: home(frame).bottom })).filter((o) => o.s);
+  if (!lines.length) lines.push({ frame: dancer.home, s: { a: 0, b: dancer.home.clientWidth }, y: home(dancer.home).bottom });
+  const seen = lines.filter((o) => o.y >= lo && o.y <= hi);
+  const far = (o) => Math.max(0, lo - o.y, o.y - hi);
+  const o = seen.length ? seen[Math.floor(Math.random() * seen.length)] : lines.reduce((m, o) => (far(o) < far(m) ? o : m));
+  dancerStage(o.frame, o.s, false);
+  const p = dancerPath("stand"), [a, b] = span(Math.min(p.l, walker.l), Math.max(p.r, walker.r));
+  const w = dancer.away || { phase: "", portal: null };
+  w.frame = o.frame;
+  w.to = b > a ? a + Math.floor(Math.random() * (b - a + 1)) : a;
+  if (!portal || !seen.length) return dancerArrive(now, w);
+  const line = Math.max(o.y - PX * DH - ABOVE, barBottom() + PX * (PM + PH / 2));
+  w.dy = line - o.y;
+  w.phase = dancer.box.dataset.away = "open";
+  w.t = now;
+  w.portal = portalOpen(now, () => {
+    const h = home(w.frame);
+    return [h.left + PX * w.to + (PX * DW) / 2, h.bottom + w.dy];
+  });
+}
+
+// dancerArrive puts the figure on the line it came back to, at the time now, and ends the trip: in
+// a crouch and a dizzy sway when it fell out of a portal, which closes, and standing otherwise.
+function dancerArrive(now, w = dancer.away) {
+  const fell = w.phase === "in";
+  dancer.away = null;
+  // Off the transform of the viewport first, so that the figure is never in its frame with it, where
+  // it would be far off the line, past the edge of the page.
+  dancer.box.style.transform = "";
+  dancer.box.style.clipPath = "";
+  delete dancer.box.dataset.away;
+  delete dancer.box.dataset.aloft;
+  // A frame that stopped being shown on the way, as at a turn of a phone, lands it on another.
+  const s = stretch(w.frame);
+  dancerStage(w.frame, s || { a: 0, b: w.frame.clientWidth });
+  walker.x = w.to;
+  walker.shown = null;
+  dancerRest(now);
+  portalShut(w.portal, now);
+  if (!s) return dancerRestage();
+  if (!fell) return;
+  dancerPlay([["crouch", LAND], ["dizzy", DIZZY], ["dizzy2", DIZZY], ["dizzy", DIZZY], ["dizzy2", DIZZY]], now);
+}
+
 // dancerGrab, dancerDrag, and dancerDrop are the press on the figure, by Pointer Events, so that a
 // mouse, a finger, and a pen work alike: a press that lets go before it moves TAP px is a poke, and
 // one that moves picks the figure up and carries it, by its head, until it lets go. The figure has
 // the pointer captured, so it hears of the pointer wherever it goes; if it loses it, it is let go.
 // While it is carried, a scroll of the page keeps it under the pointer.
 function dancerGrab(e) {
-  if (!e.isPrimary || e.button !== 0 || !dancer.live || dancer.hold || dancer.fall) return;
+  if (!e.isPrimary || e.button !== 0 || !dancer.live || dancer.hold || dancer.fall || dancer.away) return;
   e.preventDefault();
   dancer.box.setPointerCapture(e.pointerId);
   dancer.hold = { id: e.pointerId, x: e.clientX, y: e.clientY, held: false };
@@ -1537,7 +1769,7 @@ function dancerDrop(e) {
   }
   const r = dancer.box.getBoundingClientRect();
   if (dancer.still.matches) delete dancer.box.dataset.aloft;
-  dancerLand(r.left, r.bottom, !dancer.still.matches);
+  dancerLand(r.left, r.bottom, !dancer.still.matches, true);
 }
 
 // dancerStart finds the figure and starts it standing at its old place, and has it measure the line,
