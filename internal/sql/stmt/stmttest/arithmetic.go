@@ -1,6 +1,7 @@
 package stmttest
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -608,18 +609,30 @@ func JustifyWithin(s stmt.Statement, args []any, kind error, op stmt.ExpressionK
 	return "is at no operator of the statement"
 }
 
-// evaluationPattern of the message of an evaluation error, as [expr.Error] writes it.
-var evaluationPattern = regexp.MustCompile(`^s4ql: (integer overflow|division by zero|real result that is not finite) in ([-+*/]) \(at offset (\d+)\)$`)
+// ErrSubqueryRows is the kind of s4ql's evaluation error of a scalar subquery that finds a second
+// row, as [EvaluationOf] reads it from its message: an error of the engine, which is no
+// [expr.Error], since it is at a subquery and at no operator.
+var ErrSubqueryRows = errors.New("s4ql: subquery used as a value gave more than one row")
+
+// evaluationPattern of the message of an evaluation error, as [expr.Error] writes it, or of the
+// error of a subquery that finds a second row.
+var evaluationPattern = regexp.MustCompile(`^s4ql: (?:(integer overflow|division by zero|real result that is not finite) in ([-+*/])|(subquery used as a value gave more than one row)) \(at offset (\d+)\)$`)
 
 // EvaluationOf the message of an evaluation error, as [expr.Error] writes it, such as "s4ql: integer
 // overflow in + (at offset 17)": the error with its kind, of [EvaluationKinds], its operator, and
 // the start of the span of the node of its operator, which the message gives, and true; or nil and
 // false for another message. A - is a subtraction or a negation, which the message does not tell
-// apart, and is given as [stmt.ExprSubtract].
+// apart, and is given as [stmt.ExprSubtract]. The message of a subquery that finds a second row,
+// such as "s4ql: subquery used as a value gave more than one row (at offset 84)", gives the kind
+// [ErrSubqueryRows], no operator, and the offset of the subquery's opening parenthesis.
 func EvaluationOf(message string) (*expr.Error, bool) {
 	m := evaluationPattern.FindStringSubmatch(message)
 	if m == nil {
 		return nil, false
+	}
+	offset, err := strconv.Atoi(m[4])
+	if m[3] != "" {
+		return &expr.Error{Kind: ErrSubqueryRows, Span: stmt.Span{Start: offset}}, err == nil
 	}
 	e := &expr.Error{Op: map[string]stmt.ExpressionKind{"+": stmt.ExprAdd, "-": stmt.ExprSubtract, "*": stmt.ExprMultiply, "/": stmt.ExprDivide}[m[2]]}
 	for _, k := range EvaluationKinds {
@@ -627,7 +640,6 @@ func EvaluationOf(message string) (*expr.Error, bool) {
 			e.Kind = k
 		}
 	}
-	offset, err := strconv.Atoi(m[3])
 	e.Span.Start = offset
 	return e, err == nil && e.Kind != nil
 }

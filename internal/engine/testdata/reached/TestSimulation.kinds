@@ -152,11 +152,11 @@
 46	statements with subqueries of the log whose values are checked against SQLite's
 157	statements with subqueries in a transaction whose values are checked against SQLite's
 64	subqueries of their own: subquery whose value was NULL
-28	subqueries of their own: subquery whose value was that of its one first row
+28	subqueries of their own: subquery whose value was that of its one row
 25	subqueries of the log: subquery whose value was NULL
-22	subqueries of the log: subquery whose value was that of its one first row
+22	subqueries of the log: subquery whose value was that of its one row
 108	subqueries in a transaction: subquery whose value was NULL
-58	subqueries in a transaction: subquery whose value was that of its one first row
+58	subqueries in a transaction: subquery whose value was that of its one row
 # The aims of the review of the generated checks of slice 15, of 2026-11-24: a third of the total.
 7	selects with subqueries that the engine computed in a read-only transaction after a write was committed
 2	statements with subqueries refused of their own whose values are checked against SQLite's

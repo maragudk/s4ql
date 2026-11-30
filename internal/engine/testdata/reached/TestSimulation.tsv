@@ -130,11 +130,11 @@ default	23	7	statements with subqueries that failed: no lease
 default	32	10	statements with subqueries that succeeded, whose subqueries the engine did not compute
 default	32	10	statements with two subqueries or more that succeeded
 default	118	39	subqueries in a transaction: subquery whose value was NULL
-default	60	20	subqueries in a transaction: subquery whose value was that of its one first row
+default	60	20	subqueries in a transaction: subquery whose value was that of its one row
 default	34	11	subqueries of the log: subquery whose value was NULL
-default	25	8	subqueries of the log: subquery whose value was that of its one first row
+default	25	8	subqueries of the log: subquery whose value was that of its one row
 default	60	20	subqueries of their own: subquery whose value was NULL
-default	27	9	subqueries of their own: subquery whose value was that of its one first row
+default	27	9	subqueries of their own: subquery whose value was that of its one row
 default	6614	2204	succeeded
 default	959	319	texts of several statements in a transaction
 default	538	179	texts of several statements of their own
@@ -283,8 +283,8 @@ default/mixed	3	1	statements with subqueries of their own whose values are check
 default/mixed	6	2	statements with subqueries that failed: no lease
 default/mixed	5	1	statements with two subqueries or more that succeeded
 default/mixed	8	2	subqueries in a transaction: subquery whose value was NULL
-default/mixed	8	2	subqueries in a transaction: subquery whose value was that of its one first row
-default/mixed	4	1	subqueries of the log: subquery whose value was that of its one first row
+default/mixed	8	2	subqueries in a transaction: subquery whose value was that of its one row
+default/mixed	4	1	subqueries of the log: subquery whose value was that of its one row
 default/mixed	935	311	succeeded
 default/mixed	45	15	texts of several statements in a transaction
 default/mixed	37	12	texts of several statements of their own
@@ -962,11 +962,11 @@ default/subquery	14	4	statements with subqueries that failed: no lease
 default/subquery	24	8	statements with subqueries that succeeded, whose subqueries the engine did not compute
 default/subquery	21	7	statements with two subqueries or more that succeeded
 default/subquery	91	30	subqueries in a transaction: subquery whose value was NULL
-default/subquery	47	15	subqueries in a transaction: subquery whose value was that of its one first row
+default/subquery	47	15	subqueries in a transaction: subquery whose value was that of its one row
 default/subquery	26	8	subqueries of the log: subquery whose value was NULL
-default/subquery	18	6	subqueries of the log: subquery whose value was that of its one first row
+default/subquery	18	6	subqueries of the log: subquery whose value was that of its one row
 default/subquery	53	17	subqueries of their own: subquery whose value was NULL
-default/subquery	23	7	subqueries of their own: subquery whose value was that of its one first row
+default/subquery	23	7	subqueries of their own: subquery whose value was that of its one row
 default/subquery	361	120	succeeded
 default/subquery	86	28	transactions committed
 default/subquery	5	1	transactions not committed
@@ -1289,7 +1289,7 @@ default/textfunctions	3	1	statements with subqueries that failed: no lease
 default/textfunctions	3	1	statements with subqueries that succeeded, whose subqueries the engine did not compute
 default/textfunctions	5	1	statements with two subqueries or more that succeeded
 default/textfunctions	17	5	subqueries in a transaction: subquery whose value was NULL
-default/textfunctions	4	1	subqueries in a transaction: subquery whose value was that of its one first row
+default/textfunctions	4	1	subqueries in a transaction: subquery whose value was that of its one row
 default/textfunctions	6	2	subqueries of the log: subquery whose value was NULL
 default/textfunctions	3	1	subqueries of their own: subquery whose value was NULL
 default/textfunctions	343	114	succeeded
@@ -1832,11 +1832,11 @@ hammer	167	55	statements with subqueries that failed: timeout
 hammer	110	36	statements with subqueries that succeeded, whose subqueries the engine did not compute
 hammer	90	30	statements with two subqueries or more that succeeded
 hammer	394	131	subqueries in a transaction: subquery whose value was NULL
-hammer	199	66	subqueries in a transaction: subquery whose value was that of its one first row
+hammer	199	66	subqueries in a transaction: subquery whose value was that of its one row
 hammer	114	38	subqueries of the log: subquery whose value was NULL
-hammer	80	26	subqueries of the log: subquery whose value was that of its one first row
+hammer	80	26	subqueries of the log: subquery whose value was that of its one row
 hammer	221	73	subqueries of their own: subquery whose value was NULL
-hammer	78	26	subqueries of their own: subquery whose value was that of its one first row
+hammer	78	26	subqueries of their own: subquery whose value was that of its one row
 hammer	12054	4018	succeeded
 hammer	697	232	texts of several statements in a transaction
 hammer	468	156	texts of several statements of their own
@@ -1975,10 +1975,10 @@ hammer/mixed	9	3	statements with subqueries that failed: timeout
 hammer/mixed	10	3	statements with subqueries that succeeded, whose subqueries the engine did not compute
 hammer/mixed	9	3	statements with two subqueries or more that succeeded
 hammer/mixed	13	4	subqueries in a transaction: subquery whose value was NULL
-hammer/mixed	10	3	subqueries in a transaction: subquery whose value was that of its one first row
+hammer/mixed	10	3	subqueries in a transaction: subquery whose value was that of its one row
 hammer/mixed	5	1	subqueries of the log: subquery whose value was NULL
 hammer/mixed	9	3	subqueries of their own: subquery whose value was NULL
-hammer/mixed	3	1	subqueries of their own: subquery whose value was that of its one first row
+hammer/mixed	3	1	subqueries of their own: subquery whose value was that of its one row
 hammer/mixed	1524	508	succeeded
 hammer/mixed	74	24	texts of several statements in a transaction
 hammer/mixed	83	27	texts of several statements of their own
@@ -2600,11 +2600,11 @@ hammer/subquery	133	44	statements with subqueries that failed: timeout
 hammer/subquery	78	26	statements with subqueries that succeeded, whose subqueries the engine did not compute
 hammer/subquery	67	22	statements with two subqueries or more that succeeded
 hammer/subquery	345	115	subqueries in a transaction: subquery whose value was NULL
-hammer/subquery	172	57	subqueries in a transaction: subquery whose value was that of its one first row
+hammer/subquery	172	57	subqueries in a transaction: subquery whose value was that of its one row
 hammer/subquery	98	32	subqueries of the log: subquery whose value was NULL
-hammer/subquery	74	24	subqueries of the log: subquery whose value was that of its one first row
+hammer/subquery	74	24	subqueries of the log: subquery whose value was that of its one row
 hammer/subquery	186	62	subqueries of their own: subquery whose value was NULL
-hammer/subquery	65	21	subqueries of their own: subquery whose value was that of its one first row
+hammer/subquery	65	21	subqueries of their own: subquery whose value was that of its one row
 hammer/subquery	1315	438	succeeded
 hammer/subquery	435	145	transactions committed
 hammer/subquery	21	7	transactions not committed
@@ -2722,11 +2722,11 @@ hammer/arithmetic	14	4	statements with subqueries that failed: timeout
 hammer/arithmetic	8	2	statements with subqueries that succeeded, whose subqueries the engine did not compute
 hammer/arithmetic	6	2	statements with two subqueries or more that succeeded
 hammer/arithmetic	11	3	subqueries in a transaction: subquery whose value was NULL
-hammer/arithmetic	9	3	subqueries in a transaction: subquery whose value was that of its one first row
+hammer/arithmetic	9	3	subqueries in a transaction: subquery whose value was that of its one row
 hammer/arithmetic	3	1	subqueries of the log: subquery whose value was NULL
-hammer/arithmetic	3	1	subqueries of the log: subquery whose value was that of its one first row
+hammer/arithmetic	3	1	subqueries of the log: subquery whose value was that of its one row
 hammer/arithmetic	13	4	subqueries of their own: subquery whose value was NULL
-hammer/arithmetic	4	1	subqueries of their own: subquery whose value was that of its one first row
+hammer/arithmetic	4	1	subqueries of their own: subquery whose value was that of its one row
 hammer/arithmetic	844	281	succeeded
 hammer/arithmetic	249	83	transactions committed
 hammer/arithmetic	8	2	transactions not committed
@@ -2941,10 +2941,10 @@ hammer/textfunctions	11	3	statements with subqueries that failed: timeout
 hammer/textfunctions	14	4	statements with subqueries that succeeded, whose subqueries the engine did not compute
 hammer/textfunctions	8	2	statements with two subqueries or more that succeeded
 hammer/textfunctions	25	8	subqueries in a transaction: subquery whose value was NULL
-hammer/textfunctions	8	2	subqueries in a transaction: subquery whose value was that of its one first row
+hammer/textfunctions	8	2	subqueries in a transaction: subquery whose value was that of its one row
 hammer/textfunctions	8	2	subqueries of the log: subquery whose value was NULL
 hammer/textfunctions	13	4	subqueries of their own: subquery whose value was NULL
-hammer/textfunctions	6	2	subqueries of their own: subquery whose value was that of its one first row
+hammer/textfunctions	6	2	subqueries of their own: subquery whose value was that of its one row
 hammer/textfunctions	735	245	succeeded
 hammer/textfunctions	267	89	transactions committed
 hammer/textfunctions	7	2	transactions not committed

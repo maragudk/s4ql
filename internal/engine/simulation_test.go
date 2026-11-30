@@ -2719,10 +2719,9 @@ func (r *run) computed(a *attempt) []*s4qlpb.Value {
 // flattened gives the text and the arguments that SQLite runs on the database of o in place of the
 // text src, with the arguments args as SQLite binds them, of the statement of the attempt a, or of a
 // note of the log of it, and "" or a violation. Where the engine computed the scalar subqueries of
-// the statement, as [attempt.subqueries] holds them, each value must be one that a legal order puts
-// first on the database of o, as [subqueryCall.check] says, and SQLite runs the text with each
-// subquery replaced by a parameter bound to that value, as [subqueryCall.flatten] gives it, so that
-// SQLite takes the row that the engine took where the ORDER BY of a subquery leaves several. A
+// the statement, as [attempt.subqueries] holds them, each value must be the one that SQLite finds on
+// the database of o, as [subqueryCall.check] says, and SQLite runs the text with each subquery
+// replaced by a parameter bound to that value, as [subqueryCall.flatten] gives it. A
 // statement whose subqueries the engine did not compute, and one of no attempt, runs as it is. What
 // the values reach is counted as events after where, and not for an empty where, as for the log that
 // a transaction began from, whose values [run.verify] counts.
@@ -2740,11 +2739,7 @@ func (r *run) flattened(o *oracle, a *attempt, src string, args []any, where str
 	if err != nil || s == nil || !subqueried(s) || len(args) != s.Parameters() {
 		return src, args, fmt.Sprintf("the engine computed %v subqueries of %q, with %v arguments, whose subqueries SQLite does not run", len(computed), src, len(args))
 	}
-	sc := &subqueryCall{src: src, s: s, subs: subqueriesIn(s), args: args}
-	for _, q := range sc.subs {
-		candidates, first := subqueryCandidates(r.t, o, src, q, args)
-		sc.candidates, sc.first = append(sc.candidates, candidates), append(sc.first, first)
-	}
+	sc := newSubqueryCall(r.t, o, src, s, args)
 	count := func(string) {}
 	if where != "" {
 		count = func(kind string) { r.event("subqueries " + where + ": " + kind) }

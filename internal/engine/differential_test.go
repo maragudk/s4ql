@@ -377,10 +377,13 @@ func errText(t testing.TB, src string, err error) string {
 const wrongArguments = "wrong number of arguments"
 
 // evaluationError is the err of an [answer] of the engine's error of an arithmetic expression whose
-// value s4ql does not give, an [*expr.Error], whose message says its kind and its operator.
+// value s4ql does not give, an [*expr.Error], whose message says its kind and its operator, and of
+// its error of a subquery that found a second row, [engine.ErrSubqueryRows].
 const evaluationError = "evaluation error"
 
-// errAnswer of an error of the engine, with its message.
+// errAnswer of an error of the engine, with its message. The error of a subquery that found a second
+// row has the eval that [stmttest.EvaluationOf] reads from its message, of the kind
+// [stmttest.ErrSubqueryRows].
 func errAnswer(t testing.TB, src string, err error) answer {
 	t.Helper()
 	a := answer{err: errText(t, src, err), message: err.Error()}
@@ -389,6 +392,13 @@ func errAnswer(t testing.TB, src string, err error) answer {
 		a.offset = se.Offset
 	}
 	a.eval, _ = errors.AsType[*expr.Error](err)
+	if errors.Is(err, engine.ErrSubqueryRows) {
+		ee, ok := stmttest.EvaluationOf(err.Error())
+		if !ok || ee.Kind != stmttest.ErrSubqueryRows {
+			t.Fatalf("%q: the engine gives %q, which stmttest does not read as the error of a subquery", src, err)
+		}
+		a.eval = ee
+	}
 	return a
 }
 
@@ -1074,9 +1084,8 @@ type pair struct {
 	found map[string]bool
 	y     tally
 	// computed holds the values of the subqueries that the instance computed for the call of
-	// [pair.step], or nil, and force the values that the other instance uses in place of its own, for a
-	// call whose subqueries SQLite leaves undecided, or nil; see [subqueryCall].
-	computed, force []*s4qlpb.Value
+	// [pair.step], or nil; see [subqueryCall].
+	computed []*s4qlpb.Value
 	// sub is what the pair knows of the subqueries of the call of [pair.step], or nil.
 	sub *subqueryCall
 	// ran holds the texts of the statements with subqueries that the pair ran, for [pair.reachSubquery].
@@ -1131,7 +1140,7 @@ func (p *pair) step(c stmttest.Call) string {
 	src := c.Src
 	// What SQLite gives for the subqueries of the call, before it runs, and the values that the
 	// instance computes for them; see [subqueryCall].
-	p.sub, p.computed, p.force = p.subqueriesOf(c), nil, nil
+	p.sub, p.computed = p.subqueriesOf(c), nil
 	i.e.ObserveSubqueries(func(_ context.Context, vs []*s4qlpb.Value) []*s4qlpb.Value {
 		p.computed = slices.Clone(vs)
 		return vs
@@ -1147,9 +1156,6 @@ func (p *pair) step(c stmttest.Call) string {
 	p.reach(c, got)
 	if failure := p.sub.check(t, "the engine", p.computed, p.count); failure != "" {
 		return failure
-	}
-	if p.sub.undecided() {
-		p.force = p.computed
 	}
 	if failure := p.bothWays(c, got); failure != "" {
 		return failure
@@ -1192,6 +1198,15 @@ func (p *pair) step(c stmttest.Call) string {
 			p.y.excused(kind)
 		}
 		return failure
+	}
+	if subqueryRowsOf(got) {
+		// A statement without arithmetic whose subquery found a second row, where SQLite gives the value
+		// of its first; one with arithmetic is judged by [pair.checkArithmetic].
+		if why := p.justify(s, args, got.eval); why != "" {
+			return fmt.Sprintf("%q with the arguments %#v: the engine gives %q, which %v", src, args, got.message, why)
+		}
+		p.y.excused(excusedSubqueryRows)
+		return ""
 	}
 	if got.err == "not supported" && p.tooLongForCache(src, got.message) {
 		p.y.excused(excusedCacheLimit)
@@ -2202,28 +2217,6 @@ func (p *pair) indexNames(s stmt.Statement) []string {
 	return names
 }
 
-// subqueryErrorOfOne gives the answer of the two, a and b, of the update or the delete s with
-// arithmetic, that is an evaluation error of the arithmetic of one of its subqueries, where the
-// other succeeds, and whether there is one.
-func subqueryErrorOfOne(s stmt.Statement, a, b answer) (answer, bool) {
-	if _, isSelect := s.(*stmt.Select); s == nil || isSelect || !expressed(s) {
-		return answer{}, false
-	}
-	failed, other := a, b
-	if b.err == evaluationError {
-		failed, other = b, a
-	}
-	if failed.err != evaluationError || other.err != "" || failed.eval == nil {
-		return answer{}, false
-	}
-	for _, sub := range subqueriesIn(s) {
-		if sub.Span.Start <= failed.eval.Span.Start && failed.eval.Span.Start < sub.Span.End {
-			return failed, true
-		}
-	}
-	return answer{}, false
-}
-
 // bothWays runs the call c, whose answer of the engine of the instance is got, on the other instance
 // of the pair, through the same method, by the next of the paths of [otherPaths] for the indexes of
 // the table of c, as [engine.Engine.SetPath] forces it, where the engine of the instance reads the
@@ -2262,9 +2255,6 @@ func (p *pair) bothWays(c stmttest.Call, got answer) string {
 	var otherComputed []*s4qlpb.Value
 	other.e.ObserveSubqueries(func(_ context.Context, vs []*s4qlpb.Value) []*s4qlpb.Value {
 		otherComputed = slices.Clone(vs)
-		if p.force != nil {
-			return p.force
-		}
 		return vs
 	})
 	path := engine.Path{}
@@ -2342,40 +2332,6 @@ func (p *pair) bothWays(c stmttest.Call, got answer) string {
 			return fmt.Sprintf("%q with %#v: by the path %+v, the engine gives %q, and SQLite finds no text of it too long for a row that the rule may evaluate", c.Src, c.Args, path, all.message)
 		}
 		p.count("text too long by one path and not by another")
-		return ""
-	}
-	if subqueried(s) && textIn(s) && (got.err == tooBig) != (all.err == tooBig) && got.err+all.err == tooBig && changes == 0 && allChanges == 0 {
-		// The first row of a subquery without an ORDER BY that decides it is the first of the direction
-		// that each instance draws, and so are the rows that it reads before it, whose text may be too
-		// long. Where a statement fails so by one direction and changes nothing by the other, both
-		// instances hold what they held, as [pair.textOneDirection] judges.
-		computed := p.computed
-		if got.err != "" {
-			computed = otherComputed
-			if computed != nil && p.force != nil {
-				computed = p.force
-			}
-		}
-		if failure := p.textOneDirection(c, s, computed); failure != "" {
-			return failure
-		}
-		p.count("text too long in a subquery by one direction and not by another")
-		return ""
-	}
-	if failed, ok := subqueryErrorOfOne(s, got, all); ok && changes == 0 && allChanges == 0 {
-		// The first row of a subquery without an ORDER BY that decides it is the first of the
-		// direction that each instance draws, and so are the rows that it reads before it, whose
-		// arithmetic may give an evaluation error. Where an update or a delete gives one by one
-		// direction and changes nothing by the other, both instances hold what they held, and the
-		// error must be justified as [pair.justify] says, without the values that the instance
-		// computed, which are of another read. A write that changed rows on either side is compared.
-		computed := p.computed
-		p.computed = nil
-		why := p.justify(s, oracleArgs(c.Args), failed.eval)
-		p.computed = computed
-		if why != "" {
-			return fmt.Sprintf("%q with %#v: one instance gives %q, which %v", c.Src, c.Args, failed.message, why)
-		}
 		return ""
 	}
 	if !byKey {

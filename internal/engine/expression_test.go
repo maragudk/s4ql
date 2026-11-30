@@ -143,8 +143,10 @@ const (
 //     pin.
 //   - An evaluation error must be justified by SQLite: SQLite's result of the failing operator alone,
 //     on its operands, must show the quirk that s4ql refuses, for a row that the documented rule may
-//     evaluate, as [pair.justify] says. The call is not run in SQLite, and nothing changed. An update
-//     or a delete in a read-only transaction computes nothing, so it never has one.
+//     evaluate, as [pair.justify] says, and the error of a subquery that found a second row must be at
+//     the first that finds two rows, as [subqueryCall.rowsError] says. The call is not run in SQLite,
+//     and nothing changed. An update or a delete in a read-only transaction computes nothing, so it
+//     never has one.
 //   - Where the engine gives no error, no evaluation error was due, as [pair.due] says.
 //
 // It gives the kind of excuse if the rule decides the call, or "", and what differs, or "".
@@ -173,15 +175,19 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 		}
 		return excusedArithmeticType, ""
 	case evaluationError:
+		excuse := excusedEvaluation
+		if subqueryRowsOf(got) {
+			excuse = excusedSubqueryRows
+		}
 		if _, isSelect := s.(*stmt.Select); p.readOnly && !isSelect {
 			// An update or a delete in a read-only transaction computes nothing, and gives SQLite's
 			// error for the write.
-			return excusedEvaluation, fmt.Sprintf("%q with the arguments %#v: the engine gives %q in a read-only transaction", c.Src, args, got.message)
+			return excuse, fmt.Sprintf("%q with the arguments %#v: the engine gives %q in a read-only transaction", c.Src, args, got.message)
 		}
 		if why := p.justify(s, args, got.eval); why != "" {
-			return excusedEvaluation, fmt.Sprintf("%q with the arguments %#v: the engine gives %q, which %v", c.Src, args, got.message, why)
+			return excuse, fmt.Sprintf("%q with the arguments %#v: the engine gives %q, which %v", c.Src, args, got.message, why)
 		}
-		return excusedEvaluation, ""
+		return excuse, ""
 	case "":
 		if len(refusals) > 0 {
 			return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and the rules refuse it with one of %q", c.Src, args, got, refusals)
@@ -470,10 +476,22 @@ func valueTerm(v *s4qlpb.Value) stmt.Term {
 // subqueries of s. For an update or a delete that the instance ran, a row of its WHERE must be one
 // that the model's access reads too, as [pair.writeGuard] gives it, where it gives one, so that a
 // write that reads rows outside its access fails here. A select needs no such guard, since
-// [pair.checkAccess] compares its access with the model's.
+// [pair.checkAccess] compares its access with the model's. The error of a subquery that found a
+// second row is judged as [subqueryCall.rowsError] says, by what SQLite finds for the subqueries of
+// the call of the pair, and counted.
 func (p *pair) justify(s stmt.Statement, args []any, ee *expr.Error) string {
 	if ee == nil {
 		return "is no *expr.Error"
+	}
+	if ee.Kind == stmttest.ErrSubqueryRows {
+		if _, isSelect := s.(*stmt.Select); p.readOnly && !isSelect {
+			return "is of a write in a read-only transaction, which computes nothing"
+		}
+		if why := p.sub.rowsError(ee.Span.Start); why != "" {
+			return why
+		}
+		p.count("subquery that gave ErrSubqueryRows")
+		return ""
 	}
 	// An access that reads every row gives no condition, and so no guard.
 	access, ok := p.writeGuard(s, args)
@@ -535,8 +553,8 @@ func (p *pair) changedBefore(u *stmt.Update, args []any, ee *expr.Error) bool {
 // so SQLite's result of none of their operators may show a quirk there, as [pair.quirkRows] says.
 // The rows that the access reads are those of the model's access for a select, as [pair.modelGuard]
 // gives it, and otherwise those that every condition that may serve the access holds for. A subquery
-// reads only up to its first row, and a select with LIMIT only up to its last, which their order
-// decides, so neither has a due error for a row, but a select with LIMIT that read every row of its
+// reads only up to its second row, and a select with LIMIT only up to its last, which their access
+// and their order decide, so neither has a due error for a row, but a select with LIMIT that read every row of its
 // access, as everyRow reports, which it does where it gave fewer rows than its LIMIT: its rows are
 // those of the range of the model's access, as [pair.accessRange] gives it, where the model takes
 // it. A subquery with LIMIT 0 gives NULL and computes nothing, also no expression without a column.
@@ -2086,28 +2104,6 @@ func (p *pair) laxerText(s stmt.Statement, isSelect bool, wheres [][]stmt.Condit
 	return ""
 }
 
-// textOneDirection judges the call c of an update or a delete s with a subquery and text that one
-// instance of the pair fails with `string or blob too big` and the other runs without an error, where
-// neither changed a row, and the instance without an error computed the values computed of the
-// subqueries, or none for nil: SQLite must find a text of s too long for a row that the rule may
-// evaluate, as [pair.textTooLong] says, and change no row without the length limit, with those values
-// in place of the subqueries, as [pair.noneUnlimited] says. It gives the failure, or "".
-func (p *pair) textOneDirection(c stmttest.Call, s stmt.Statement, computed []*s4qlpb.Value) string {
-	p.t.Helper()
-	args := oracleArgs(c.Args)
-	if !p.textTooLong(s, args) {
-		return fmt.Sprintf("%q with %#v: one instance gives %q, and SQLite finds no text of it too long for a row that the rule may evaluate", c.Src, c.Args, tooBig)
-	}
-	ran, ranArgs := c.Src, args
-	if computed != nil {
-		ran, ranArgs = p.sub.flatten(computed)
-	}
-	if !p.noneUnlimited(ran, ranArgs, false) {
-		return fmt.Sprintf("%q with %#v: one instance gives %q, and the other changes no row, where SQLite without the length limit gives an error or changes rows", c.Src, c.Args, tooBig)
-	}
-	return ""
-}
-
 // noneUnlimited reports whether SQLite, without the length limit, gives no error and no row for the
 // select of src with the arguments args, and no error and no change for the update or the delete of
 // src: no row of its table holds for its WHERE, as SQLite counts them in a select of its own, which
@@ -2585,26 +2581,6 @@ func TestPair_text(t *testing.T) {
 			is.NotError(t, err, c.src)
 			is.Equal(t, c.want, goqiteID(s.(*stmt.Select).Where[0].Value.Expression, c.args), c.src)
 		}
-	})
-
-	t.Run("should judge a write with a subquery whose text is too long by one direction by SQLite's changes without the length limit", func(t *testing.T) {
-		p, _ := newSetUp(t)
-		for _, src := range []string{"insert into e values (1, 'a', 'b', 'c')", "insert into e values (2, 'a', '" + strings.Repeat("x", 990) + "', 'c')"} {
-			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
-		}
-		// Forward, the subquery gives 'b' of the row of k 1; backward, it reads the row of k 2 first,
-		// whose text is too long.
-		c := stmttest.Call{Src: "delete from t where u = (select u from e where u || ? >= '')", Args: []any{strings.Repeat("y", 20)}, Supported: true}
-		s, err := stmt.Check(c.Src)
-		is.NotError(t, err)
-		p.sub = p.subqueriesOf(c)
-		text := func(v string) []*s4qlpb.Value { return []*s4qlpb.Value{s4qlpb.Value_builder{Text: new(v)}.Build()} }
-		// The instance without an error computed 'q', which no row of t holds.
-		is.Equal(t, "", p.textOneDirection(c, s, text("q")))
-		// It computed 'b', and changed no row, where SQLite deletes the row of k 1.
-		is.True(t, p.textOneDirection(c, s, text("b")) != "")
-		// It computed no subquery, and changed no row, where SQLite deletes the row of k 1.
-		is.True(t, p.textOneDirection(c, s, nil) != "")
 	})
 
 	t.Run("should excuse a text with a column that the engine computes on a row of its access only where SQLite finds it too long there", func(t *testing.T) {
