@@ -1769,8 +1769,8 @@ func (p *pair) note(src string, got outcome) {
 // query, which was compared with SQLite's before, so its rows are the rows that SQLite gives. The
 // two first rows need not be the same row, since each side reads in an order of its own: both sides
 // must have a first row or neither, and s4ql's, with its scan, must be one of the rows of compared.
-// [pair.closeRows] reads the rest. s4ql's query may fail instead, before its first row or with it,
-// as [pair.reopened] says, and is then not run in SQLite, and no rows are left open.
+// [pair.closeRows] reads the rest. If s4ql's query fails, before its first row or with it, that is
+// a failure, as [pair.reopened] says, and no rows are left open.
 func (p *pair) openRows(src string, args []any, compared outcome) string {
 	tb := p.tb
 	tb.Helper()
@@ -1805,7 +1805,7 @@ func (p *pair) openRows(src string, args []any, compared outcome) string {
 	t.openedArgs = args
 	if sel := orderedSelect(src); sel == nil && !slices.Contains(compared.pairs(), got) {
 		// The first row of a select with ORDER BY or LIMIT is checked with the rest, in its place, as
-		// [pair.closeRows] does: one with LIMIT and without ORDER BY can give other rows each time.
+		// [pair.closeRows] does.
 		return fmt.Sprintf("%q: the first row of s4ql's rows that are left open is\n%v\nwhich is none of the rows that the query gave:\n%v", src, got, compared.full())
 	}
 	if p.y != nil {
@@ -1904,62 +1904,17 @@ func nextRow(tb testing.TB, rows *sql.Rows) (string, bool, error) {
 	return pairText(typedRow(tb, rows)), true, nil
 }
 
-// reopened checks the error err of s4ql's query src with the arguments args, which [pair.openRows]
-// ran again in the open transaction, before or with its first row, or of the rest of its rows, which
-// [pair.closeRows] read, as where says. The run that was compared with SQLite gave rows, but the
-// scans of the run again may read in other directions, which s4ql draws from its host: a select with
-// LIMIT may then meet a row whose arithmetic fails, where the compared run did not. So the error must
-// be an evaluation error of such a select with arithmetic that SQLite's own result of its operator
-// justifies, as [pair.justify] says, on the state of the transaction, which nothing changed since;
-// any other error fails, and so does one of a select that reads every row in every direction. A
-// scalar subquery gives the same value or error in every run on the same state, as s4ql promises,
-// so a select without LIMIT whose subquery fails in the run again fails here. It
-// counts each such error by where, and gives what is wrong, or "".
+// reopened is the failure of the error err of s4ql's query src with the arguments args, which
+// [pair.openRows] ran again in the open transaction, before or with its first row, or of the rest of
+// its rows, which [pair.closeRows] read, as where says. The run that was compared with SQLite gave
+// rows, and nothing changed the state of the transaction since. A run again reads the same rows: a
+// select with LIMIT reads them in the one order that its ORDER BY allows, as [stmttest.OrderRule]
+// says, and a scalar subquery gives the same value or error in every run on the same state, as s4ql
+// promises. So any error is wrong.
 func (p *pair) reopened(src string, args []any, err error, where string) string {
 	tb := p.tb
 	tb.Helper()
-	text := s4qlText(tb, err)
-	s, _ := stmt.Check(src)
-	sel, ok := s.(*stmt.Select)
-	if !ok || !stmttest.HasExpression(s) || !sel.Limited() {
-		return fmt.Sprintf("%q with the arguments %#v: s4ql's query run again in the transaction, whose rows are left open, fails with %q", src, args, text)
-	}
-	if why := p.justify(src, s, args, text, inTx{Tx: p.tx.o, outer: p.o}); why != "" {
-		return fmt.Sprintf("%q with the arguments %#v: s4ql's query run again in the transaction, whose rows are left open, fails with %q, which %v", src, args, text, why)
-	}
-	if p.y != nil {
-		p.y["reached: rows left open that fail "+where+" with an evaluation error justified by SQLite's result of its operator"]++
-	}
-	return ""
-}
-
-// partOf reports whether the rows got, each with its scan, that s4ql's query src with the arguments
-// args gave before it failed, are rows of the select without its LIMIT on o, each no more often than
-// that select gives it, which SQLite gives in its order: what differs, or "".
-func (p *pair) partOf(src string, args []any, got []string, o runner) string {
-	tb := p.tb
-	tb.Helper()
-	s, _ := stmt.Check(src)
-	sel, ok := s.(*stmt.Select)
-	if !ok {
-		return fmt.Sprintf("%q: s4ql's rows that were left open fail, and it is no select", src)
-	}
-	all, bound := stmttest.SelectText(sel, args, "")
-	want := run(tb, o, callQuery, all, [][]any{bound}, mattnText)
-	if want.failed != "" {
-		tb.Fatalf("%q: SQLite gives %v", all, want)
-	}
-	left := map[string]int{}
-	for _, row := range want.pairs() {
-		left[row]++
-	}
-	for _, row := range got {
-		if left[row] == 0 {
-			return fmt.Sprintf("%q with the arguments %#v: s4ql's rows that were left open, the first and then the rest until they failed, are\n%v\nwhose row\n%v\nis none of SQLite's rows of the select without its LIMIT, or one more time than they hold it:\n%v", src, args, strings.Join(got, " "), row, want.full())
-		}
-		left[row]--
-	}
-	return ""
+	return fmt.Sprintf("%q with the arguments %#v: s4ql's query run again in the transaction, whose rows are left open, fails %v with %q", src, args, where, s4qlText(tb, err))
 }
 
 // typedRow that the Next of rows found: its text and the text of its scan, as [readRow] gives them.
@@ -1979,9 +1934,9 @@ func typedRow(tb testing.TB, rows *sql.Rows) (row, scan string) {
 // rest of each. The first row of each side and its rest, each row with its scan, must be the same
 // rows the same number of times, in any order, or, for a select with ORDER BY or LIMIT, as
 // [pair.orderedDiffers] says: the calls between the first row and the rest changed nothing, since
-// s4ql refuses a statement of the transaction while its rows are open. The rest of s4ql's rows of a
-// select may fail instead, as [pair.reopened] says, and are then not compared. It gives what
-// differs, or "", also where no rows are open.
+// s4ql refuses a statement of the transaction while its rows are open. If the rest of s4ql's rows of
+// a select fails, that is a failure, as [pair.reopened] says. It gives what differs, or "", also
+// where no rows are open.
 func (p *pair) closeRows() string {
 	tb := p.tb
 	tb.Helper()
@@ -2007,12 +1962,6 @@ func (p *pair) closeRows() string {
 	is.NotError(tb, t.sRows.Close())
 	t.sRows, t.oRows, t.oAll = nil, nil, nil
 	if sErr != nil && !write {
-		// The rows of a select, which s4ql reads as they are read: those before the error must be
-		// SQLite's.
-		o := inTx{Tx: t.o, outer: p.o}
-		if failure := p.partOf(t.opened, t.openedArgs, got, o); failure != "" {
-			return failure
-		}
 		return p.reopened(t.opened, t.openedArgs, sErr, "in their rest")
 	}
 	if sErr != nil {
@@ -2361,8 +2310,8 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 	}
 	if sel, ok := s.(*stmt.Select); ok && (sel.OrderBy != nil || sel.Limited()) && got.failed == "" && want.failed == "" &&
 		got.columns == want.columns && got.types == want.types && len(got.rows) == len(want.rows) && len(got.rows) > 0 {
-		// The rows of a select with ORDER BY are in an order, and those of one with LIMIT are a part of
-		// the rows of the select without it, so they are compared as [pair.orderedDiffers] says, and the
+		// The rows of a select with ORDER BY or LIMIT are in an order, so they are compared as
+		// [pair.orderedDiffers] says, and the
 		// rest of the outcome as for every other text. A QueryRow gives the first row of the select.
 		gotRows, wantRows := got.rows, want.rows
 		if len(got.scans) > 0 {
@@ -2513,23 +2462,29 @@ func orderedSelect(src string) *stmt.Select {
 // orderedDiffers says how the rows got that s4ql gives for the select sel with ORDER BY or LIMIT,
 // with the arguments args, in the order in which they came, differ from the rows want that SQLite
 // gives for it on o, or "" if they do not. Each row is as [rowText] gives it, or, if scans, with its
-// scan as [outcome.pairs] has it. Rows that tie under ORDER BY come in an order that is not
-// specified, and a LIMIT without ORDER BY may give any of the rows, so the rows are compared with
-// those of the select without its LIMIT, which SQLite gives in its order, each with its dense rank
-// under the ORDER BY, from a second query, whose ranks at each place do not depend on the order in
-// which SQLite gives rows that tie:
+// scan as [outcome.pairs] has it.
 //
 //   - The number of rows is SQLite's.
-//   - With ORDER BY, the row of s4ql at each place must be a row of the rank that SQLite has at that
-//     place: where no rows tie, that is the same row at the same place, and the rows of a rank are
-//     compared as a multiset, of which a LIMIT that cuts a rank leaves any part.
-//   - Without ORDER BY, the rows are rows of the select without its LIMIT, each no more often than
-//     that select gives it.
+//   - With LIMIT, the rows are SQLite's, in SQLite's order: s4ql takes a LIMIT only under an ORDER BY
+//     that ties no two rows, as [stmttest.OrderRule] says, so that order is the only one.
+//   - With ORDER BY and without LIMIT, rows that tie come in an order that is not specified, so the
+//     rows are compared with those of the select, which SQLite gives in its order, each with its dense
+//     rank under the ORDER BY, from a second query, whose ranks at each place do not depend on the
+//     order in which SQLite gives rows that tie. The row of s4ql at each place must be a row of the
+//     rank that SQLite has at that place: where no rows tie, that is the same row at the same place,
+//     and the rows of a rank are compared as a multiset, of which the first row of a QueryRow may be
+//     any.
 func (p *pair) orderedDiffers(sel *stmt.Select, args []any, got, want []string, scans bool, o runner) string {
 	tb := p.tb
 	tb.Helper()
 	if len(got) != len(want) {
 		return fmt.Sprintf("s4ql gives %v rows, %q, and SQLite %v, %q", len(got), got, len(want), want)
+	}
+	if sel.Limited() {
+		if !slices.Equal(got, want) {
+			return fmt.Sprintf("s4ql gives the rows %q, and SQLite %q", got, want)
+		}
+		return ""
 	}
 	var by []string
 	for _, c := range sel.OrderBy {
@@ -2539,10 +2494,7 @@ func (p *pair) orderedDiffers(sel *stmt.Select, args []any, got, want []string, 
 		}
 		by = append(by, term)
 	}
-	orderBy := ""
-	if by != nil {
-		orderBy = " order by " + strings.Join(by, ", ")
-	}
+	orderBy := " order by " + strings.Join(by, ", ")
 	src, bound := stmttest.SelectText(sel, args, orderBy)
 	all := run(tb, o, callQuery, src, [][]any{bound}, mattnText)
 	if all.failed != "" {
@@ -2552,22 +2504,19 @@ func (p *pair) orderedDiffers(sel *stmt.Select, args []any, got, want []string, 
 	if scans {
 		rows = all.pairs()
 	}
-	ranks := make([]string, len(rows))
-	if by != nil {
-		text, _ := stmttest.SelectText(&stmt.Select{Table: sel.Table, Where: sel.Where, Subqueries: sel.Subqueries}, args, orderBy)
-		rest, ok := strings.CutPrefix(text, "select *")
-		if !ok {
-			tb.Fatalf("%q does not start with select *", text)
-		}
-		rankSrc := "select dense_rank() over (" + strings.TrimPrefix(orderBy, " ") + ")" + rest
-		ranked := run(tb, o, callQuery, rankSrc, [][]any{bound}, mattnText)
-		if ranked.failed != "" || len(ranked.rows) != len(rows) {
-			tb.Fatalf("%q: SQLite gives %v, for %v rows", rankSrc, ranked, len(rows))
-		}
-		ranks = ranked.rows
+	text, _ := stmttest.SelectText(&stmt.Select{Table: sel.Table, Where: sel.Where, Subqueries: sel.Subqueries}, args, orderBy)
+	rest, ok := strings.CutPrefix(text, "select *")
+	if !ok {
+		tb.Fatalf("%q does not start with select *", text)
 	}
+	rankSrc := "select dense_rank() over (" + strings.TrimPrefix(orderBy, " ") + ")" + rest
+	ranked := run(tb, o, callQuery, rankSrc, [][]any{bound}, mattnText)
+	if ranked.failed != "" || len(ranked.rows) != len(rows) {
+		tb.Fatalf("%q: SQLite gives %v, for %v rows", rankSrc, ranked, len(rows))
+	}
+	ranks := ranked.rows
 	if len(got) > len(rows) {
-		return fmt.Sprintf("s4ql gives %v rows, and the select without its LIMIT has %v in SQLite", len(got), len(rows))
+		return fmt.Sprintf("s4ql gives %v rows, and the select has %v in SQLite", len(got), len(rows))
 	}
 	for start := 0; start < len(got); {
 		end := start

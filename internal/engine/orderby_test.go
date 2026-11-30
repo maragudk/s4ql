@@ -130,14 +130,14 @@ func (q ordered) src() string {
 // it, or "" if it does not:
 //
 //   - The error and the columns are SQLite's, and so is the number of rows.
-//   - With ORDER BY, the rows are in SQLite's order. SQLite gives the rows of the select without its
-//     LIMIT, each with its dense rank under the ORDER BY, so two rows have one rank exactly if they
+//   - With LIMIT, the rows are SQLite's, in SQLite's order: s4ql takes a LIMIT only under an ORDER BY
+//     that ties no two rows, as [stmttest.OrderRule] says, so that order is the only one.
+//   - With ORDER BY and without LIMIT, the rows are in SQLite's order. SQLite gives the rows of the
+//     select, each with its dense rank under the ORDER BY, so two rows have one rank exactly if they
 //     tie. The row of the engine at each place must be a row of the rank that SQLite has at that
 //     place: where no rows tie, that is the same row at the same place, and the rows of a rank are
-//     compared as a multiset, of which a LIMIT that cuts a rank leaves any part.
-//   - Without ORDER BY, the rows are rows of the select without its LIMIT, each no more often than
-//     that select gives it: with a LIMIT, any of them are right, and without one, they are all of
-//     them.
+//     compared as a multiset.
+//   - Without either, the rows are SQLite's, as a multiset.
 func (q ordered) differs(t testing.TB, o *oracle, got answer) string {
 	t.Helper()
 	return q.compare(t, o, got, o.run(t, q.src(), q.args...))
@@ -159,7 +159,12 @@ func (q ordered) compare(t testing.TB, o *oracle, got, want answer) string {
 	if len(got.rows) != len(want.rows) {
 		return fmt.Sprintf("the engine gives %v rows, %q, and SQLite %v, %q", len(got.rows), got.rows, len(want.rows), want.rows)
 	}
-	args := q.unlimited().args
+	if q.limit != "" {
+		if !slices.Equal(got.rows, want.rows) {
+			return fmt.Sprintf("the engine gives the rows %q, and SQLite %q", got.rows, want.rows)
+		}
+		return ""
+	}
 	all := "select " + q.columns
 	if q.by != "" {
 		all += ", dense_rank() over (order by " + q.by + ")"
@@ -171,12 +176,11 @@ func (q ordered) compare(t testing.TB, o *oracle, got, want answer) string {
 	if q.by != "" {
 		all += " order by " + q.by
 	}
-	ranked := o.unlimited(t, all, args...)
+	ranked := o.unlimited(t, all, q.args...)
 	if ranked.err != "" {
 		t.Fatalf("%v: SQLite gives %v", all, ranked.err)
 	}
-	// rows and ranks of the select without its LIMIT, in SQLite's order: one rank for all without
-	// ORDER BY.
+	// rows and ranks of the select, in SQLite's order: one rank for all without ORDER BY.
 	rows, ranks := make([]string, len(ranked.rows)), make([]string, len(ranked.rows))
 	for n, row := range ranked.rows {
 		rows[n] = row
@@ -185,8 +189,8 @@ func (q ordered) compare(t testing.TB, o *oracle, got, want answer) string {
 			rows[n], ranks[n] = row[:cut], row[cut+1:]
 		}
 	}
-	if len(got.rows) > len(rows) {
-		return fmt.Sprintf("the engine gives %v rows, and the select without its LIMIT has %v in SQLite", len(got.rows), len(rows))
+	if len(got.rows) != len(rows) {
+		return fmt.Sprintf("the engine gives %v rows, and the select has %v in SQLite", len(got.rows), len(rows))
 	}
 	for start := 0; start < len(got.rows); {
 		end := start
@@ -195,7 +199,7 @@ func (q ordered) compare(t testing.TB, o *oracle, got, want answer) string {
 			left[rows[end]]++
 			end++
 		}
-		for n := start; n < min(end, len(got.rows)); n++ {
+		for n := start; n < end; n++ {
 			if left[got.rows[n]]--; left[got.rows[n]] < 0 {
 				return fmt.Sprintf("the engine gives the row %v at the place %v, where SQLite has the rows %q; the engine's rows are %q", got.rows[n], n, rows[start:end], got.rows)
 			}
