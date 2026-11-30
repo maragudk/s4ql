@@ -1490,6 +1490,10 @@ const (
 	// from 0, which SQLite reads as LIMIT (X <> 0): it is checked against s4ql's rule as
 	// [pair.subqueryRefusal] gives it.
 	excusedSubqueryLimit = "an argument of the LIMIT of a subquery that is no integer from 0, checked against s4ql's rule"
+	// excusedOrder is a statement with a LIMIT, of the select or of a scalar subquery, whose ORDER BY
+	// does not hold the primary key of its table, which SQLite runs: it is checked against s4ql's rule
+	// as [stmttest.OrderRule] gives it.
+	excusedOrder = "a LIMIT whose ORDER BY can tie, checked against s4ql's rule"
 	// excusedWideSubqueries is an update or a delete with two scalar subqueries of * of more than one
 	// column, for which SQLite gives `sub-select returns N columns - expected 1` for the one that its
 	// plan codes first, and s4ql refuses at the second: it is checked against s4ql's rule as
@@ -2824,7 +2828,7 @@ func (p *pair) typeRefusal(src string, s stmt.Statement, args []any, o runner) s
 		}
 		table = s.Table
 	case *stmt.Select:
-		if s.Where == nil && s.Limit.Parameter == 0 {
+		if s.Where == nil && !s.Limited() {
 			return ""
 		}
 		table = s.Table
@@ -2850,7 +2854,10 @@ func (p *pair) typeRefusal(src string, s stmt.Statement, args []any, o runner) s
 		if rule := stmttest.ConditionRule(name, columns, s, bound); rule != "" {
 			return rule
 		}
-		return limitRefusal(columns, s, bound)
+		if rule := limitRefusal(columns, s, bound); rule != "" {
+			return rule
+		}
+		return p.orderRefusal(s, o)
 	case *stmt.Delete:
 		return stmttest.DeleteRule(name, columns, s, bound)
 	case *stmt.Update:
@@ -3175,6 +3182,8 @@ func subqueriesIn(s stmt.Statement) []stmt.Select {
 // kind of the excuse of its class, one of a scalar subquery, or [excusedType].
 func refusalKind(s stmt.Statement, want string) string {
 	switch {
+	case stmttest.OrderRefusal(want):
+		return excusedOrder
 	case strings.HasPrefix(want, "s4ql: not supported: correlated subquery "):
 		return excusedCorrelated
 	case strings.HasPrefix(want, "s4ql: not supported: second subquery of * of more than one column "):
@@ -3389,9 +3398,15 @@ func (p *pair) subqueryRefusal(src string, s stmt.Statement, args []any, o runne
 			return fmt.Sprintf("s4ql: not supported: subquery %v, of the column %v.%v of type %v, compared with the column %v.%v of type %v", q, innerName, in.Name, in.Type, name, out.Name, out.Type)
 		}
 	}
+	if sel, ok := s.(*stmt.Select); ok {
+		if rule := limitRefusal(columns, sel, args); rule != "" {
+			return rule
+		}
+	}
+	if rule := p.orderRefusal(s, o); rule != "" {
+		return rule
+	}
 	switch s := s.(type) {
-	case *stmt.Select:
-		return limitRefusal(columns, s, args)
 	case *stmt.Update:
 		if p.tx != nil && p.tx.readOnly {
 			return ""
@@ -3410,6 +3425,13 @@ func (p *pair) subqueryRefusal(src string, s stmt.Statement, args []any, o runne
 		})
 	}
 	return ""
+}
+
+// orderRefusal of the select, the update, or the delete s, which SQLite prepares on o: s4ql's refusal
+// of its first LIMIT whose ORDER BY does not hold the primary key of its table, as
+// [stmttest.OrderRule] gives it, or "".
+func (p *pair) orderRefusal(s stmt.Statement, o runner) string {
+	return stmttest.OrderRule(s, func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) })
 }
 
 // storageClass of the declared type of a column of a STRICT table: the kind of its values, which is
@@ -3997,8 +4019,9 @@ var sequences = map[string][]step{
 		{callQuery, "select v1 from t1 where v1 > 2", `query: columns "v1" of types "INT", rows ["int64:3"]`},
 	},
 	"selects with ORDER BY and LIMIT, with ties, through each call, in transactions, and with rows left open": {
-		// The outcomes hold the rows of a query in the order of their texts, so "" leaves their order,
-		// and which rows that tie a LIMIT keeps, to the comparison with SQLite.
+		// The outcomes hold the rows of a query in the order of their texts, so "" leaves their order to
+		// the comparison with SQLite. A LIMIT has the key v1 last in its ORDER BY, but for those without
+		// ORDER BY, which s4ql refuses, and "" leaves their refusal to s4ql's rule.
 		{callExec, t4, "exec: 0 affected, last insert id 0"},
 		{callExec, "insert into t4 values (1, 'a', 1.5, null)", "exec: 1 affected, last insert id 0"},
 		{callExec, "insert into t4 values (2, null, 1.5, 3)", "exec: 1 affected, last insert id 0"},
@@ -4008,32 +4031,32 @@ var sequences = map[string][]step{
 		{callExec, "insert into t4 values (6, 'a', -0.0, 1)", "exec: 1 affected, last insert id 0"},
 		{callQuery, "select * from t4 order by v2, v3 desc", ""},
 		{callQuery, "select v1, v2 from t4 order by v4 desc, v1", ""},
-		{callQuery, "select v1 from t4 order by v2 limit 3", ""},
+		{callQuery, "select v1 from t4 order by v2, v1 limit 3", ""},
 		{callQuery, "select v1 from t4 limit 2", ""},
 		{callQuery, "select v1 from t4 order by v1 desc limit 0", `query: columns "v1" of types "INT", rows `},
 		{callQueryRow, "select v1 from t4 order by v3 desc", `query row: row ["int64:4"]`},
-		{callQueryRow, "select v2 from t4 order by v2 desc limit 1", `query row: row ["string:b"]`},
-		{callQueryRow, "select v1 from t4 order by v4 limit 0", "query row: scan failed with no rows"},
+		{callQueryRow, "select v2 from t4 order by v2 desc, v1 limit 1", `query row: row ["string:b"]`},
+		{callQueryRow, "select v1 from t4 order by v4, v1 limit 0", "query row: scan failed with no rows"},
 		{callQueryRow, "select v1 from t4 order by v2", ""},
-		{callQueryArgument, "select v1 from t4 order by v3 limit ?", `query with an argument: columns "v1" of types "INT", rows ["int64:6"]`},
+		{callQueryArgument, "select v1 from t4 order by v3, v1 limit ?", `query with an argument: columns "v1" of types "INT", rows ["int64:6"]`},
 		{callPrepareQuery, "select v1 from t4 where v4 is not null order by v4, v1 desc limit 100", ""},
 		{callExecArgument, "select v1 from t4 limit ?", ""},
-		{callPrepareExecRuns, "select v1 from t4 order by v2 limit ?", ""},
+		{callPrepareExecRuns, "select v1 from t4 order by v2, v1 limit ?", ""},
 		{callQuery, "select v1 from t4 order by x", "query: query failed with 1/1: no such column: x"},
 		{callPrepareQuery, "select v1 from t4 order by v2, nope limit 1", "prepare, query: query failed with 1/1: no such column: nope"},
 		{callBegin, "", "begin"},
 		{callExec, "insert into t4 values (7, 'a', 9.5, 2)", "exec: 1 affected, last insert id 0"},
-		{callQuery, "select v1 from t4 order by v2 limit 4", ""},
-		{callQueryOpen, "select v1 from t4 order by v2 limit 4", ""},
-		{callQuery, "select * from t4 order by v3 desc limit 2", ""},
+		{callQuery, "select v1 from t4 order by v2, v1 limit 4", ""},
+		{callQueryOpen, "select v1 from t4 order by v2, v1 desc limit 4", ""},
+		{callQuery, "select * from t4 order by v3 desc, v1 limit 2", ""},
 		{callQueryOpen, "select v1 from t4 limit 3", ""},
-		{callStmtQuery, "select v1, v3 from t4 order by v3 limit 3", ""},
+		{callStmtQuery, "select v1, v3 from t4 order by v3, v1 limit 3", ""},
 		{callCommit, "", "commit"},
 		{callBeginReadOnly, "", "begin read-only"},
 		{callQueryRow, "select v1 from t4 order by v3 desc, v1", `query row: row ["int64:7"]`},
-		{callStmtQuery, "select v1, v3 from t4 order by v3 limit 3", ""},
-		{callQueryOpen, "select v1 from t4 order by v2 desc limit 2", ""},
-		{callBeside, "select v1 from t4 order by v4 desc limit 3", ""},
+		{callStmtQuery, "select v1, v3 from t4 order by v3, v1 limit 3", ""},
+		{callQueryOpen, "select v1 from t4 order by v2 desc, v1 desc limit 2", ""},
+		{callBeside, "select v1 from t4 order by v4 desc, v1 limit 3", ""},
 		{callRollback, "", "rollback"},
 	},
 	"a prepared statement with a parameter, run several times, and a query with an argument": {
@@ -4820,7 +4843,7 @@ func TestPair(t *testing.T) {
 			}
 			// goqite's receive, with the id that its select of the next message gives, since a scalar
 			// subquery and arithmetic are not supported.
-			next := "select id from goqite where queue = ? and ? >= timeout and received < ? order by priority desc, created limit 1"
+			next := "select id from goqite where queue = ? and ? >= timeout and received < ? order by priority desc, created, id limit 1"
 			got, failure := p.stepRuns(next, callQuery, false, [][]any{{"default", now, 3}})
 			is.Equal(t, "", failure)
 			is.EqualSlice(t, []string{`["string:m_2"]`}, got.rows)
@@ -5019,7 +5042,8 @@ func TestPair(t *testing.T) {
 			}
 			now := "2026-11-23T12:00:00.000Z"
 			send := "insert into goqite (id, created, updated, queue, body, timeout, priority) values (?, ?, ?, ?, ?, ?, ?)"
-			// m_2 and m_3 tie under the ORDER BY of the receive, which the index orders by their keys.
+			// m_2 and m_3 tie under goqite's ORDER BY of the receive, which its key, at the end of the
+			// ORDER BY, orders.
 			for _, m := range []struct {
 				id, created string
 				priority    int
@@ -5028,7 +5052,7 @@ func TestPair(t *testing.T) {
 				is.Equal(t, "", failure)
 			}
 			// goqite's receive without its arithmetic, which slice 15 does not have.
-			receive := "update goqite set timeout = ? where queue = ? and id = (select id from goqite where queue = ? and ? >= timeout and received < ? order by priority desc, created limit 1) returning id, body, received"
+			receive := "update goqite set timeout = ? where queue = ? and id = (select id from goqite where queue = ? and ? >= timeout and received < ? order by priority desc, created, id limit 1) returning id, body, received"
 			later := "2026-11-23T12:01:00.000Z"
 			got, failure := p.stepRuns(receive, callPrepareQuery, false, [][]any{{later, "default", "default", now, 3}})
 			is.Equal(t, "", failure)
@@ -5039,50 +5063,6 @@ func TestPair(t *testing.T) {
 			is.Equal(t, "prepare, exec several times: 1 affected, last insert id 0; then: 1 affected, last insert id 0; then: 1 affected, last insert id 0; then: 0 affected, last insert id 0", got.String())
 			is.Equal(t, "", p.compareTables())
 			p.restart(true)
-			is.Equal(t, "", p.compareTables())
-			p.close()
-		}
-	})
-
-	t.Run("should take rows left open in a transaction, of a select with LIMIT run again, that fail with a justified evaluation error in the direction that s4ql draws, before their first row or after it", func(t *testing.T) {
-		w := newWorld(t)
-		for _, pinned := range []bool{true, false} {
-			y := tally{}
-			p := newPair(t, w, pinned, y)
-			// In t, the row of 1, whose division is by zero, is the second in the order of the key and
-			// is not read in the reverse; in u, it is the first.
-			for _, src := range []string{"create table t (k int primary key) strict, without rowid", "create table u (k int primary key) strict, without rowid",
-				"insert into t values (0)", "insert into t values (1)", "insert into t values (2)", "insert into t values (3)",
-				"insert into u values (1)", "insert into u values (2)", "insert into u values (3)"} {
-				_, failure := p.step(src, callExec, false)
-				is.Equal(t, "", failure, src)
-			}
-			// Each run draws the directions of the compared run and of the run again, and one in four
-			// gives rows and then fails when it runs again: the runs go on until the rows of t have
-			// failed in their rest, and those of u before or with their first row, which 400 runs of
-			// each fail to reach about once in 10^50.
-			reached := func(where ...string) bool {
-				for _, at := range where {
-					if y["reached: rows left open that fail "+at+" with an evaluation error justified by SQLite's result of its operator"] > 0 {
-						return true
-					}
-				}
-				return false
-			}
-			for n := 0; n < 400 && (!reached("in their rest") || !reached("before their first row", "with their first row")); n++ {
-				for _, src := range []string{"select k from t where k != 10 / (k - 1) limit 2", "select k from u where k != 10 / (k - 1) limit 2"} {
-					_, failure := p.step("", callBegin, false)
-					is.Equal(t, "", failure)
-					got, failure := p.step(src, callQueryOpen, false)
-					is.Equal(t, "", failure, src)
-					is.True(t, got.failed == "" || got.err == "s4ql: division by zero in / (at offset 27)", src, got.String())
-					is.Equal(t, "", p.closeRows(), src)
-					_, failure = p.step("", callCommit, false)
-					is.Equal(t, "", failure)
-				}
-			}
-			is.True(t, reached("in their rest"), y)
-			is.True(t, reached("before their first row", "with their first row"), y)
 			is.Equal(t, "", p.compareTables())
 			p.close()
 		}
