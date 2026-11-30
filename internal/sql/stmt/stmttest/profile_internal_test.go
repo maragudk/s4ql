@@ -150,10 +150,10 @@ func TestNewSequence(t *testing.T) {
 	// recounted, with S4QL_RECOUNT=1.
 	t.Run("should give each profile the sequences that its digest pins, which change only with the areas that the profile has on", func(t *testing.T) {
 		want := map[string]string{
-			"mixed": "3450ef929dc6de4a", "tables": "29ebcd8aa183db68", "where": "4bda84f3f43b104a", "changes": "e9ff49a7282d4cf7",
+			"mixed": "387bf78ce4d25fec", "tables": "29ebcd8aa183db68", "where": "4bda84f3f43b104a", "changes": "e9ff49a7282d4cf7",
 			"indexes": "414a9a700d02c392", "exists": "2b60aa13e8d46150", "defaults": "7691b53223e1efdf", "valuefirst": "d395629f1c472444",
 			"transactions": "d131350fa1745ac7", "arguments": "8c37d49ea586cc44", "order": "d4a45ffb8c202385",
-			"returning": "cd327a3fc439add9", "subquery": "ce43bdcda1b8d9e5", "arithmetic": "feb3622545b0110e", "several": "eb91183b5a4a5261", "textfunctions": "209173bb7a99af09",
+			"returning": "cd327a3fc439add9", "subquery": "952aaf5fa5aadf2e", "arithmetic": "c363079f8a64c364", "several": "eb91183b5a4a5261", "textfunctions": "c060864ede93c4ac",
 		}
 		is.Equal(t, len(Profiles), len(want))
 		for _, p := range Profiles {
