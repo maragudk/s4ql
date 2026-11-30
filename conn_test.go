@@ -2930,6 +2930,57 @@ func TestSubquery(t *testing.T) {
 		_, err = db.QueryContext(t.Context(), "select id from goqite where queue = (select priority from goqite)")
 		is.Equal(t, "subquery 1, of the column goqite.priority of type INTEGER, compared with the column goqite.queue of type TEXT", typeRefused(t, err))
 	})
+
+	t.Run("should give an evaluation error that matches ErrSubqueryRows for a subquery that finds more than one row, through Exec, Query, and QueryRow, change nothing, and leave a transaction usable", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, table, index)
+		sendAll(t, db)
+		state := "id TEXT, received INTEGER: m_1 0; m_2 0; m_3 0; o_1 0"
+		check := func(how, src string, err error) {
+			t.Helper()
+			is.Error(t, s4ql.ErrEvaluation, err, how+": "+src)
+			is.Error(t, s4ql.ErrSubqueryRows, err, how+": "+src)
+			is.Equal(t, fmt.Sprintf("s4ql: subquery used as a value gave more than one row (at offset %v)", strings.Index(src, "(select")), err.Error(), how+": "+src)
+			_, isSQLite := errors.AsType[*s4ql.Error](err)
+			is.True(t, !isSQLite, how+": "+src)
+			for _, other := range []error{s4ql.ErrNotSupported, s4ql.ErrOverflow, s4ql.ErrDivisionByZero, s4ql.ErrNotFinite} {
+				is.True(t, !errors.Is(err, other), how+": "+src)
+			}
+		}
+		for _, c := range []struct {
+			src  string
+			args []any
+		}{
+			// goqite's receive without its LIMIT, on a queue of three messages, and with a LIMIT of 2.
+			{"update goqite set received = ? where id = (select id from goqite where queue = ? order by priority desc, created, id) returning id", []any{1, "default"}},
+			{"update goqite set received = ? where id = (select id from goqite where queue = ? order by priority desc, created, id limit 2) returning id", []any{1, "default"}},
+			{"select id from goqite where priority = (select priority from goqite where queue = ?)", []any{"default"}},
+			{"delete from goqite where id = (select id from goqite where priority = ?) returning id", []any{1}},
+		} {
+			_, err := db.ExecContext(t.Context(), c.src, c.args...)
+			check("Exec", c.src, err)
+			_, err = rowsInOrder(t, db, c.src, c.args...)
+			check("Query", c.src, err)
+			var id string
+			check("QueryRow", c.src, db.QueryRowContext(t.Context(), c.src, c.args...).Scan(&id))
+
+			tx, err := db.BeginTx(t.Context(), nil)
+			is.NotError(t, err)
+			_, err = tx.ExecContext(t.Context(), "update goqite set received = 9 where id = 'o_1'")
+			is.NotError(t, err)
+			_, err = tx.ExecContext(t.Context(), c.src, c.args...)
+			check("Exec in a transaction", c.src, err)
+			check("QueryRow in a transaction", c.src, tx.QueryRowContext(t.Context(), c.src, c.args...).Scan(&id))
+			// The transaction is usable, and holds its update and nothing of the failed statements.
+			is.Equal(t, "id TEXT, received INTEGER: m_1 0; m_2 0; m_3 0; o_1 9", rowsText(t, tx, "select id, received from goqite"))
+			is.NotError(t, tx.Rollback())
+			is.Equal(t, state, rowsText(t, db, "select id, received from goqite"))
+		}
+		// With LIMIT 1, and on a queue of one message, the receive finds one row.
+		is.Equal(t, "id TEXT: m_3", rowsText(t, db, "update goqite set received = ? where id = (select id from goqite where queue = ? order by priority desc, created, id limit 1) returning id", 1, "default"))
+		is.Equal(t, "id TEXT: o_1", rowsText(t, db, "update goqite set received = ? where id = (select id from goqite where queue = ?) returning id", 1, "other"))
+	})
 }
 
 func TestArithmetic(t *testing.T) {
@@ -3023,7 +3074,7 @@ func TestArithmetic(t *testing.T) {
 			is.Equal(t, msg, err.Error(), how+": "+src)
 			_, isSQLite := errors.AsType[*s4ql.Error](err)
 			is.True(t, !isSQLite, how+": "+src)
-			for _, other := range []error{s4ql.ErrNotSupported, s4ql.ErrOverflow, s4ql.ErrDivisionByZero, s4ql.ErrNotFinite} {
+			for _, other := range []error{s4ql.ErrNotSupported, s4ql.ErrOverflow, s4ql.ErrDivisionByZero, s4ql.ErrNotFinite, s4ql.ErrSubqueryRows} {
 				is.True(t, other == kind || !errors.Is(err, other), how+": "+src)
 			}
 		}
