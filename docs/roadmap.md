@@ -59,7 +59,7 @@ A milestone is a goal that several pieces of work lead to. It helps to choose wh
 - A plain `?` in place of a value in `values`, `set`, `where`, and `limit` (slices 2, 7, 8, and 13).
 - Exact types: a value that is not null has the type of its column (slice 4).
 - Arithmetic, built on 2026-11-25, with the notes in [todo/arithmetic.md](todo/arithmetic.md):
-  - An expression is built from columns, integer and real literals, a plain `?`, parentheses, `+`, `-`, `*`, `/`, and a unary `-`. It may stand as the value of an assignment in `set` (of an `update` or an upsert's `do update`) and as either side of a comparison in a `where`, and nowhere else yet.
+  - An expression is built from columns, integer and real literals, a plain `?`, parentheses, `+`, `-`, `*`, `/`, and a unary `-`. It may stand as the value of an assignment in `set` (of an `update` or an upsert's `do update`) and as either side of a comparison in a `where` (at least one side must name a column), and nowhere else yet.
   - An integer overflow, a division by zero, and a real result that is not finite are errors, and the statement then changes nothing. In the driver they match `s4ql.ErrEvaluation`, with `s4ql.ErrOverflow`, `s4ql.ErrDivisionByZero`, or `s4ql.ErrNotFinite`.
   - Text and blobs never meet arithmetic. An integer against a real across a comparison or a `set` is refused.
   - A column may be compared with, or copied from, a column of the same type.
@@ -85,7 +85,7 @@ A milestone is a goal that several pieces of work lead to. It helps to choose wh
 **Supported now:**
 
 - `select` of named columns, in any order and also more than once, or of `*`, from one table (slice 5).
-- `where` with comparisons of a column, or an expression of arithmetic or text, with a literal, a `?`, a scalar subquery, a column, or an expression of the same type, with the value on either side, by `=`, `==`, `!=`, `<>`, `<`, `<=`, `>`, and `>=`; `is null` and `is not null`; all joined by `and` (slices 7, 12, and 15, arithmetic, and text).
+- `where` with comparisons of a column, or an expression of arithmetic or text with a column, with a literal, a `?`, a scalar subquery, a column, or an expression of the same type, with either side first, by `=`, `==`, `!=`, `<>`, `<`, `<=`, `>`, and `>=`; `is null` and `is not null`; all joined by `and` (slices 7, 12, and 15, arithmetic, and text).
 - `order by` one or more columns, each `asc` or `desc`, and `limit` with a number or a `?` (slice 13).
 - The scalar subquery is a `select` of one column from one table, in the `where` of a `select`, an `update`, or a `delete` (slice 15). It is built in the statement pass, the engine, and the driver. Its generated workload, simulation with planted bugs, driver test, and mutation testing are done.
 - A read uses the primary key or an index, chosen by fixed rules, and scans the whole table otherwise (slices 7, 9, and 13). Rows without `order by` come in an order that varies, as [the spec](spec.md) says.
@@ -104,14 +104,14 @@ A milestone is a goal that several pieces of work lead to. It helps to choose wh
 **Supported now:**
 
 - `insert` of one row, with or without a list of columns. A column that the list leaves out gets its default, or null (slices 1, 5, 6, and 11).
-- Upserts, built on 2026-11-26, with the notes in [todo/upserts.md](todo/upserts.md): `insert ... on conflict (key) do nothing` and `insert ... on conflict (key) do update set ... [where ...]`, with `excluded.<column>`, also in arithmetic and text, checked against SQLite case by case (agreed by Markus on 2026-11-24). The generated checks and mutation testing of upserts are still to come.
+- Upserts, built on 2026-11-26, with the notes in [todo/upserts.md](todo/upserts.md): `insert ... on conflict (key) do nothing` and `insert ... on conflict (key) do update set ... [where ...]`, with `excluded.<column>`, also in arithmetic and text, checked against SQLite case by case (agreed by Markus on 2026-11-24). The generated checks of upserts are still to come.
 - `update ... set` with literals, `null`, `?`, arithmetic, text, and a column of the same type, also of the primary key, and `delete`, each with or without a `where`. `RowsAffected` counts as SQLite counts (slice 8).
 - `returning` a list of columns or `*`, on `insert`, `update`, and `delete` (slice 14).
 - An `insert` without `on conflict` (SQLite's `abort`), or an `update` that would give a key twice, fails with SQLite's error and changes nothing (slices 1 and 8).
 
 **Decided,** with the details in [todo/writing.md](todo/writing.md):
 
-- The generated checks and mutation testing of upserts (see [todo/upserts.md](todo/upserts.md)).
+- The generated checks of upserts (see [todo/upserts.md](todo/upserts.md)).
 - Several rows per `insert`, and `insert ... select`, are details, built when they are next. Decided by the lead on 2026-11-24.
 
 **Undecided:** `insert ... default values`, `update ... from`, and `set (a, b) = (...)`.
