@@ -5500,6 +5500,9 @@ func TestPair(t *testing.T) {
 				// is, or "" for none, and rows are the rows of a query that does not fail.
 				fails string
 				rows  []string
+				// evaluation is the start of the arithmetic that fails with s4ql's division by zero, at
+				// whose left operand the error is, where it comes before any subquery's error.
+				evaluation string
 			}{
 				{src: "select v1 from t4 where v1 = (select v1 from t1)", c: callQuery, fails: "(select"},
 				{src: "select v1 from t4 where v1 >= (select v1 from t1 order by v1 desc)", c: callQueryRow, fails: "(select"},
@@ -5517,6 +5520,14 @@ func TestPair(t *testing.T) {
 				// s4ql refuses the SET of this update, of an integer for a column of type TEXT, after its
 				// subquery, which fails first.
 				{src: "update t4 set v2 = 1 where v1 = (select v1 from t1)", c: callExec, fails: "(select"},
+				// Both subqueries find two rows: s4ql computes them in the order of the text, and the
+				// error is that of the first.
+				{src: "select v1 from t4 where v1 = (select v1 from t1) and v4 = (select v1 from t1 order by v1 desc)", c: callQuery, fails: "(select"},
+				{src: "update t4 set v2 = 'x' where v4 >= (select v1 from t1 order by v1 desc) and (select v1 from t1) = v1", c: callExec, fails: "(select"},
+				// The first fails by a division by zero in its first row, before its second, and the
+				// second by its rows: the error is that of the first. And the reverse.
+				{src: "select v1 from t4 where v1 = (select v1 from t1 where 10 / (v1 - 1) > 0) and v4 = (select v1 from t1)", c: callQuery, evaluation: "10 /"},
+				{src: "delete from t4 where v1 = (select v1 from t1) and v4 = (select v1 from t1 where 10 / (v1 - 1) > 0)", c: callExec, fails: "(select"},
 				// A statement that can give or change no row computes no subquery.
 				{src: "select v1 from t4 where v1 = (select v1 from t1) and v4 = ?", c: callQuery, args: []any{nil}},
 				{src: "select v1 from t4 where v1 = (select v1 from t1) order by v1 limit 0", c: callQuery},
@@ -5529,6 +5540,11 @@ func TestPair(t *testing.T) {
 				before := y["excused: "+excusedSubqueryRows]
 				got, failure := p.stepRuns(c.src, c.c, false, [][]any{c.args})
 				is.Equal(t, "", failure, c.src)
+				if c.evaluation != "" {
+					is.Equal(t, fmt.Sprint("s4ql: division by zero in / (at offset ", strings.Index(c.src, c.evaluation), ")"), got.err, c.src)
+					is.Equal(t, before, y["excused: "+excusedSubqueryRows], c.src)
+					continue
+				}
 				is.Equal(t, want, got.err, c.src)
 				if want != "" {
 					is.True(t, subqueryRowsFailed(got), got.String())
@@ -5896,7 +5912,9 @@ func TestGenerated(t *testing.T) {
 	// row or not by which rows it reads, so its count may differ between two runs.
 	path := filepath.Join("testdata", "reached", t.Name())
 	reached := stmttest.Reached{Kinds: path + ".kinds", Counts: path + ".tsv", Doc: "What each profile of TestGenerated of the driver check reaches.",
-		Exact: func(kind string) bool { return strings.HasPrefix(kind, "excused: ") && kind != "excused: "+excusedEvaluation }}
+		Exact: func(kind string) bool {
+			return strings.HasPrefix(kind, "excused: ") && kind != "excused: "+excusedEvaluation
+		}}
 	failures, err := reached.Check(names, runs)
 	is.NotError(t, err)
 	for _, failure := range failures {
