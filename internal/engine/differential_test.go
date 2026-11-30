@@ -2223,9 +2223,8 @@ func (p *pair) indexNames(s stmt.Statement) []string {
 // rows as the rules choose, and as the rules choose where it reads every row, as an engine of
 // -scanall does. Before that, for a WHERE or an ORDER BY, it runs [pair.everyPath]. The rows of the two are compared
 // as multisets, as every two answers are: each query of the instance reads in a direction that its
-// engine draws. Those of a query with LIMIT are compared by their number, since which rows a LIMIT
-// keeps depends on the path, and [pair.step] compares those of a query with ORDER BY or LIMIT of each
-// instance with SQLite. The two must give the same answer, message, and count of changes, and after an update
+// engine draws, and [pair.step] compares those of a query with ORDER BY or LIMIT of each instance with
+// SQLite in order. The two must give the same answer, message, and count of changes, and after an update
 // or a delete with WHERE the same rows of its table, as a select of * gives them on each, so that each
 // test that compares the instance with SQLite compares the ways of reading rows, of a select and of
 // the rows that an update or a delete changes, also in transactions. The other instance runs every
@@ -2278,13 +2277,12 @@ func (p *pair) bothWays(c stmttest.Call, got answer) string {
 	if failure := p.sub.check(p.t, "the other instance", otherComputed, func(string) {}); failure != "" {
 		return failure
 	}
-	// Which rows a LIMIT keeps, of those that SQLite leaves unordered, depends on the path, and so does
-	// the order of rows that tie, so the rows of a select with ORDER BY or LIMIT are compared by their
-	// number here, and each answer with SQLite in [pair.step].
+	// The order of rows that tie depends on the path, so the rows of a select with ORDER BY or LIMIT
+	// are compared as a multiset here, as every two answers are, and each answer in order with SQLite
+	// in [pair.step].
 	same := all.String() == got.String()
 	p.otherOrdered = nil
 	if sel, ok := s.(*stmt.Select); ok && c.Query && (sel.OrderBy != nil || sel.Limited()) && all.err == "" && got.err == "" {
-		same = all.columns == got.columns && len(all.rows) == len(got.rows)
 		otherAnswer := all
 		p.otherOrdered = &otherAnswer
 	}
@@ -2657,8 +2655,8 @@ func reachWhere(t testing.TB, o *oracle, s *stmt.Select, c stmttest.Call, got an
 // that s4ql refuses, by its kind; a LIMIT by an argument; a column of ORDER BY that the table does
 // not have; the ORDER BY by its form, by the type and the NULL of each of its columns, by its
 // directions, with a column that the WHERE pins, and without WHERE; for a query that succeeds, its
-// LIMIT by what it keeps of the rows of the select without it, 0, all, more than all, or a part, and
-// a part that cuts a group of rows that tie under the ORDER BY; and for one that SQLite and s4ql take,
+// LIMIT by what it keeps of the rows of the select without it, 0, all, more than all, or a part; and
+// for one that SQLite and s4ql take,
 // the choice of its access against the model, as [checkChoice] checks it, and an access that delivers
 // the order with a LIMIT where without the LIMIT the model would choose a range, which is the shape
 // of goqite's receive with goqite's index beside one on the queue and the timeout.
@@ -2773,24 +2771,15 @@ func reachOrder(t testing.TB, o *oracle, s *stmt.Select, c stmttest.Call, got an
 			limit = int64(s.Limit.Value.(stmt.Integer))
 		}
 		all := q.unlimited()
-		ranked := "select "
-		if s.OrderBy != nil {
-			ranked += "dense_rank() over (order by " + all.by + ")"
-		} else {
-			ranked += "1"
-		}
-		ranked += " from " + all.table
+		counted := "select 1 from " + all.table
 		if all.where != "" {
-			ranked += " where " + all.where
+			counted += " where " + all.where
 		}
-		if all.by != "" {
-			ranked += " order by " + all.by
+		rows := o.unlimited(t, counted, all.args...)
+		if rows.err != "" {
+			t.Fatalf("%v: SQLite gives %v", counted, rows.err)
 		}
-		ranks := o.unlimited(t, ranked, all.args...)
-		if ranks.err != "" {
-			t.Fatalf("%v: SQLite gives %v", ranked, ranks.err)
-		}
-		n := int64(len(ranks.rows))
+		n := int64(len(rows.rows))
 		switch {
 		case limit == 0:
 			count("LIMIT 0")
@@ -2801,9 +2790,6 @@ func reachOrder(t testing.TB, o *oracle, s *stmt.Select, c stmttest.Call, got an
 			count("LIMIT of the number of rows")
 		default:
 			count("LIMIT that cuts")
-			if s.OrderBy != nil && ranks.rows[limit-1] == ranks.rows[limit] {
-				count("LIMIT that cuts a group of rows that tie")
-			}
 		}
 	}
 }
@@ -4934,8 +4920,7 @@ func TestPair_orderBy(t *testing.T) {
 		}
 		// Since a LIMIT needs an order that holds the key (2026-11-30), the selects of pathsQueries
 		// with a LIMIT run with the key at the end of their ORDER BY, both ways, so most counts moved;
-		// the refusals of the order are excused by the rule of types, and no LIMIT cuts a group of rows
-		// that tie, which was reached 16 times.
+		// the refusals of the order are excused by the rule of types.
 		is.Equal(t, strings.Join([]string{
 			"excused: a value of another type than its column, checked against s4ql's rule: 90",
 			"excused: an argument that no column holds, checked against s4ql's rule: 3",
