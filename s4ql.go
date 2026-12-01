@@ -38,13 +38,16 @@
 // An instance stops for good when its cache fails or when it meets something in the object store
 // that it cannot read. Every statement that reaches the instance, every ping, and the commit and the
 // roll back of every transaction, also of one that was open at the stop, then fail with an error
-// that matches [ErrStopped] and carries the cause. Closing rows before their end or a statement does
-// not fail for the stop, and neither does the roll back that the close of a connection makes. Nor
-// do rows of a query whose every row was read before the end of its read transaction met the stop:
-// their answer is complete, and the next call that starts anything gives the stop. Rows that the
-// stop interrupts before their last row give it. What
-// the text of a statement and its arguments alone decide, a syntax error, "not supported", or the
-// wrong number of arguments, is answered as before. Nothing brings the instance back: the
+// that matches [ErrStopped] and carries the cause. So do rows whose read ends after the stop, also
+// when every row was read, and the close of rows and of a statement: [database/sql.Rows.Err],
+// [database/sql.Row.Scan], [database/sql.Rows.Close] after a loop that stopped early, and
+// [database/sql.Stmt.Close] of a statement of a [database/sql.Conn] or a [database/sql.Tx] give it;
+// database/sql drops the error of the close of a statement of the [database/sql.DB]. The close of a
+// connection and of the [database/sql.DB] do not fail for the stop, nor for the roll back that the
+// close of a connection makes. The rows of a statement with RETURNING outside a transaction are
+// given without the stop, because the statement is committed. What the text of a statement and its
+// arguments alone decide, a syntax error, "not supported", or the wrong number of arguments, is
+// answered as before. Nothing brings the instance back: the
 // application closes the [database/sql.DB] and opens the database again.
 //
 // # Statements
