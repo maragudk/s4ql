@@ -98,6 +98,15 @@ var diskWorkload = func() workload {
 	return w
 }()
 
+// diskIdleWorkload is [diskWorkload] with a caller on each instance whose write transactions sit
+// idle while the instance stops for a failure of the disk, half of the time one that the caller makes
+// itself through a read transaction that it holds open beside: see [run.diskIdler].
+var diskIdleWorkload = func() workload {
+	w := diskWorkload
+	w.diskIdlers, w.idle = 1, time.Minute
+	return w
+}()
+
 // What each workload must reach, at least, in the seeds of the default run of [TestSimulation]:
 // each kind of result, fault, and event, by the names of [tally.reached]. A minimum is a quarter of
 // what the seeds reached on 2026-11-18, for each kind that they reached four times at least. A run
@@ -448,6 +457,9 @@ var (
 		"writes stuck":                                         6,
 	}
 
+	// diskIdleReaches is what the 20 seeds of the default run of [diskIdleWorkload] must reach.
+	diskIdleReaches = map[string]int64{}
+
 	// lateReaches is what the 10 seeds of the default run of [lateWrites] must reach.
 	lateReaches = map[string]int64{
 		"bounded scans on a descending column":     1,
@@ -595,6 +607,22 @@ var markers = map[string]string{
 	"tries to release the lease after a stop for the disk": "tried to release the lease after it stopped",
 	"lease tasks that did not end after a stop":            "did not end within a minute of its stop",
 	"restarts that recovered a commit whose sync failed":   "whose sync of the write-ahead log failed",
+	// The stops that an idle caller made itself through its read transaction, and the calls of its
+	// idle write transactions that met a stop: by any task, by its own read, so that the transaction
+	// of the cache was intact, and after the instance had ended the transaction for the lease. See
+	// [run.diskIdler].
+	"stops by the read of an idle read transaction": "the read of the idle read transaction of",
+}
+
+// The markers of the calls of [idleCalls] that met a stop: after a stop by any task, after one by
+// the idler's own read, so that the transaction of the cache was intact, and after the instance had
+// ended the transaction for the lease.
+func init() {
+	for _, call := range idleCalls {
+		markers["idle "+call+" after a stop"] = " at its " + call + ":"
+		markers["idle "+call+" after its own stop"] = "met the stop of its read at its " + call + ":"
+		markers["idle "+call+" after the lease and a stop"] = "after its end for the lease at its " + call + ":"
+	}
 }
 
 func (y *tally) add(seed uint64, s simulation) {
@@ -706,7 +734,7 @@ func (y *tally) log(t *testing.T, w workload) {
 // [TestTx_Savepoint_random], which reads only -replay.
 var (
 	replay         = flag.String("replay", "", "replay this one seed in TestSimulation and TestTx_Savepoint_random, and nothing else, and log its trace or its steps")
-	replayWorkload = flag.String("workload", "single", "workload of the replay: single, full, hammer, late, idle, or disk")
+	replayWorkload = flag.String("workload", "single", "workload of the replay: single, full, hammer, late, idle, disk, or disk-idle")
 	replayBug      = flag.String("bug", "", "planted bug whose workload the replay runs")
 	replayControl  = flag.Bool("control", false, "replay the control of the bug")
 	replayClean    = flag.Bool("clean", false, "replay the workload of the bug without the bug")
@@ -737,6 +765,7 @@ func TestSimulation(t *testing.T) {
 		{name: "should give the same trace when a seed is run twice, and no violations, with writes that land long after they were sent", workload: lateWrites(func(w *workload) {}), replay: "late", seeds: 10, reaches: lateReaches},
 		{name: "should give the same trace when a seed is run twice, and no violations, with write transactions that sit idle while their instance is cut off", workload: idling(func(w *workload) {}), replay: "idle", seeds: 20, reaches: idleReaches},
 		{name: "should give the same trace when a seed is run twice, and no violations, with a disk that fails reads, writes, and syncs of the cache, and of the spool files, and fills up", workload: diskWorkload, replay: "disk", seeds: 20, reaches: diskReaches},
+		{name: "should give the same trace when a seed is run twice, and no violations, with write transactions that sit idle while a disk that fails stops their instance", workload: diskIdleWorkload, replay: "disk-idle", seeds: 20, reaches: diskIdleReaches},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
@@ -843,6 +872,8 @@ func replaySeed(t *testing.T) {
 		w = idling(func(*workload) {})
 	case "disk":
 		w = diskWorkload
+	case "disk-idle":
+		w = diskIdleWorkload
 	default:
 		t.Fatalf("no workload is named %v", *replayWorkload)
 	}

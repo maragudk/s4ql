@@ -53,6 +53,9 @@ var plantable = map[string]func(b *bugs){
 	"fullNotLocal":          func(b *bugs) { b.fullNotLocal = true },
 	"scanEndsAtError":       func(b *bugs) { b.scanEndsAtError = true },
 	"noReleaseAfterStop":    func(b *bugs) { b.noReleaseAfterStop = true },
+	"rollbackIgnoresStop":   func(b *bugs) { b.rollbackIgnoresStop = true },
+	"commitLeaseOverStop":   func(b *bugs) { b.commitLeaseOverStop = true },
+	"scanLeaseOverStop":     func(b *bugs) { b.scanLeaseOverStop = true },
 }
 
 // Planted reports whether o has a planted bug.
