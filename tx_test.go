@@ -905,7 +905,7 @@ func TestTx_instance(t *testing.T) {
 								// A roll back is quiet, also after the close of the instance, and gives the
 								// stop after a stop.
 								defer func() {
-									if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) && !(how == "stop" && errors.Is(err, s4ql.ErrStopped)) {
+									if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) && (how != "stop" || !errors.Is(err, s4ql.ErrStopped)) {
 										errs <- fmt.Errorf("a roll back: %w", err)
 									}
 								}()

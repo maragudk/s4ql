@@ -100,3 +100,55 @@ The rows of a query outside a transaction: the brief's rule keeps closes quiet, 
 ### Future work
 
 The simulation does not reach a rollback with the cache's transaction intact after a stop: a workload step that stops the instance through a reader while a write transaction sits idle would.
+
+## Step 3: Self-review and the fixes after it
+
+**Author:** builder (stop-ending-calls)
+
+### Prompt Context
+
+**Verbatim prompt:** (the builder's standing instruction) "Use the code-review skill for the first phase -- invoke it rather than reviewing inline; it dispatches competing reviewers over your diff. Address what you find, then report a summary of your review and any follow-up work back to the lead."
+
+**Interpretation:** Two competing reviewers over `git diff origin/main...HEAD`, then fix what both found and what is serious.
+
+**Inferred intent:** Catch what the builder's own reading missed before the lead sees the branch.
+
+### What I did
+
+Ran two reviewers on the most capable model. Neither found a serious defect. Fixed what both found:
+
+- `DB.endError` returned the `ErrClosed` stop itself where `cacheError` gave it (a rollback that met a lost cache transaction after a close): it now returns nil then, as the docs promise.
+- `Tx.dropKeys` read the stop after `Tx.checkOpen`, and could return the lease error if the stop came in between; it now returns the stop whenever there is one.
+- Stale docs of the old rule: the type `Tx`, `ErrTxLeaseLost`, `DB.endForLease`, the engine's `writeTx.lost`, the driver's `ErrStopped`, `rows.Close`, `s4ql.go`, and both READMEs of `internal/core` and `internal/engine`.
+- The driver's concurrent test in `TestTx_instance` said "A roll back is quiet, also after the end of the instance" and allowed only `sql.ErrTxDone`; it now accepts `ErrStopped` in the variant `stop`.
+- `Conn.Rollback`'s doc named the wrong order of the stop and the loss of the lease, and now says that a roll back whose end is left to rows a loop reads returns nil and those rows do not give the stop (reachable only through the engine and the driver's own interfaces, since `database/sql` closes a transaction's rows before it ends the transaction).
+- `endError`'s comment mentioned "the caller"; the dead `&& !errors.Is(err, core.ErrStopped)` in the driver's `tx.Rollback` is gone; `Conn.Close` uses `quiet`; ragged comment lines are rewrapped; the todo's status no longer names the branch.
+- New tests for the two paths that no test covered: a stop, then `DB.Close`, then `Tx.Rollback` and `ReadTx.Close` give the first stop (`TestTx_readFails`); rows of a query that are never read close without the stop, and a loop over the one row of a query whose body stops the instance gives the stop as its last error (`TestConn_stop`). Taking `quiet` out of the last line of `Rows.Close` fails the new engine test at `tx_test.go:1211`.
+
+### Why
+
+Both reviewers named each of these; each is a doc that would mislead or a path without a test.
+
+### What worked
+
+The reviewers agreed on the core's return paths, the lock use, and that `run.endsWithStop` raises no false alarm by reading.
+
+### What didn't work
+
+The first run of the extended engine test failed with `tx_test.go:1182: Expected "rows", but got "rows 0"`, because the table now has a committed row before the read-only transactions begin; the expectation was updated.
+
+### What I learned
+
+`database/sql`'s `Row.Scan` ends with `rows.Close()`, which stays quiet, while `Rows.Next` up to its end gives the stop as `Rows.Err` when the read transaction ends after the stop: the same query can succeed or fail by how the application reads it. Reviewer B raised this; it is a design point for the lead.
+
+### What was tricky
+
+Keeping `Reader.Close` as it was: its error can still be the stop for a local failure in the close of the connection itself, as before, so the engine's `Conn.Close` is quiet only about the stop that its roll back meets, and the docs now say exactly that.
+
+### What warrants review
+
+Left as they are, by judgement: the engine's events still log a roll back or rows closed early after a stop with the outcome of the stop (`refused`), which is true of what the instance did; the simulation does not hold `Tx.Commit` after a close to the stop, which hand tests and `TestConn_stop` do.
+
+### Future work
+
+None beyond the open points in the report: the simulation's reach of a rollback with the cache's transaction intact, and the `Rows.Err` point above.
