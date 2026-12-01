@@ -458,7 +458,7 @@ func checksOf(stmt *ast.Statement, sd side, inner func(*ast.CheckConstraint) str
 	// mask still tells a named constraint from an unnamed one.
 	ast.Walk(stmt, func(n ast.Node) bool {
 		if ch, ok := n.(*ast.CheckConstraint); ok {
-			sd.masks[sqliteDequote(trimSpace(inner(ch)))] = "<check>"
+			sd.masks[dequote(trimSpace(inner(ch)))] = "<check>"
 		}
 		return true
 	})
@@ -578,18 +578,19 @@ func qname(q ast.QualifiedName) string {
 	return q.Name.Text
 }
 
-// pragma gives the text of PRAGMA name(arg) in the schema of q.
-func pragma(q ast.QualifiedName, name, arg string) string {
-	db := ""
-	if q.Schema.Present() {
-		db = q.Schema.Text + "."
+// pragma gives the text of PRAGMA name(arg), qualified by the schema as it is written, if any. The
+// qualifier is taken as written so that a database attached under the empty name, written "",
+// keeps its qualifier: without one, the PRAGMA would read a table of the same name in temp or main.
+func pragma(qualifier, name, arg string) string {
+	if qualifier != "" {
+		qualifier += "."
 	}
-	return "pragma " + db + name + "(" + quote(arg) + ")"
+	return "pragma " + qualifier + name + "(" + quote(arg) + ")"
 }
 
 // columns of the table q that a statement can set.
 func columns(conn *sqlite.Conn, q ast.QualifiedName) ([]string, error) {
-	rows, err := query(conn, pragma(q, "table_xinfo", dequote(q.Name.Text)))
+	rows, err := query(conn, pragma(q.Schema.Text, "table_xinfo", dequote(q.Name.Text)))
 	if err != nil {
 		return nil, err
 	}
@@ -609,8 +610,8 @@ func columns(conn *sqlite.Conn, q ast.QualifiedName) ([]string, error) {
 // are left out too, for CREATE TABLE ... AS, where they come from the text of the expressions.
 func tableProbes(conn *sqlite.Conn, q ast.QualifiedName, sd side, names bool) ([]string, error) {
 	var obs []string
-	name := dequote(q.Name.Text)
-	rows, err := query(conn, pragma(q, "table_xinfo", name))
+	db, name := q.Schema.Text, dequote(q.Name.Text)
+	rows, err := query(conn, pragma(db, "table_xinfo", name))
 	if err != nil {
 		return obs, err
 	}
@@ -626,13 +627,13 @@ func tableProbes(conn *sqlite.Conn, q ast.QualifiedName, sd side, names bool) ([
 		}
 		obs = append(obs, "column "+strings.Join(r, "|"))
 	}
-	rows, err = query(conn, pragma(q, "index_list", name))
+	rows, err = query(conn, pragma(db, "index_list", name))
 	if err != nil {
 		return obs, err
 	}
 	for _, r := range rows {
 		obs = append(obs, "index "+strings.Join(r, "|"))
-		idx, err := query(conn, pragma(q, "index_xinfo", strings.TrimPrefix(r[1], "text:")))
+		idx, err := query(conn, pragma(db, "index_xinfo", strings.TrimPrefix(r[1], "text:")))
 		if err != nil {
 			return obs, err
 		}
@@ -640,14 +641,14 @@ func tableProbes(conn *sqlite.Conn, q ast.QualifiedName, sd side, names bool) ([
 			obs = append(obs, "index column "+strings.Join(x, "|"))
 		}
 	}
-	rows, err = query(conn, pragma(q, "foreign_key_list", name))
+	rows, err = query(conn, pragma(db, "foreign_key_list", name))
 	if err != nil {
 		return obs, err
 	}
 	for _, r := range rows {
 		obs = append(obs, "foreign key "+strings.Join(r, "|"))
 	}
-	rows, err = query(conn, pragma(q, "table_list", name))
+	rows, err = query(conn, pragma(db, "table_list", name))
 	if err != nil {
 		return obs, err
 	}
@@ -695,8 +696,8 @@ func normalizeTypes(msg string) string {
 	return msg
 }
 
-// query runs the statement and gives its rows, each value as its type and text.
-func query(conn *sqlite.Conn, sql string) ([][]string, error) {
+// queryCells runs sql on conn and formats each cell with cell.
+func queryCells(conn *sqlite.Conn, sql string, cell func(stmt *sqlite.Stmt, i int) string) ([][]string, error) {
 	stmt, err := conn.Prepare(sql)
 	if err != nil {
 		return nil, err
@@ -713,10 +714,17 @@ func query(conn *sqlite.Conn, sql string) ([][]string, error) {
 		}
 		row := make([]string, stmt.ColumnCount())
 		for i := range row {
-			row[i] = stmt.ColumnType(i).String() + ":" + stmt.ColumnText(i)
+			row[i] = cell(stmt, i)
 		}
 		rows = append(rows, row)
 	}
+}
+
+// query runs the statement and gives its rows, each value as its type and text.
+func query(conn *sqlite.Conn, sql string) ([][]string, error) {
+	return queryCells(conn, sql, func(stmt *sqlite.Stmt, i int) string {
+		return stmt.ColumnType(i).String() + ":" + stmt.ColumnText(i)
+	})
 }
 
 // explain gives the program of the statement as EXPLAIN shows it: each instruction as its opcode,
@@ -927,22 +935,8 @@ func valueList(n, k int) []string {
 // [columnTypes] in turn.
 func (c *Checker) values(n, k int) error {
 	if c.conn == nil {
-		conn, err := sqlite.Open(":memory:")
+		conn, err := openMemConn()
 		if err != nil {
-			return err
-		}
-		if err := conn.DenyProcessPragmas(); err != nil {
-			_ = conn.Close()
-			return err
-		}
-		// An expression such as CAST(zeroblob(1e9) AS INT) would make a value of a gigabyte. With a
-		// limit of 100,000 bytes it fails with "string or blob too big" on both sides.
-		if err := conn.SetLengthLimit(100_000); err != nil {
-			_ = conn.Close()
-			return err
-		}
-		if err := conn.AddTestFunctions(); err != nil {
-			_ = conn.Close()
 			return err
 		}
 		cols := make([]string, valueColumns)

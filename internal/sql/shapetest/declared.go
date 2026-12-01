@@ -187,7 +187,7 @@ func declaredType(src string, tn *ast.TypeName) (string, int) {
 	if s == "" {
 		return "", 0
 	}
-	return sqliteDequote(s), 0
+	return dequote(s), 0
 }
 
 // addColumn is sqlite3AddColumn.
@@ -326,7 +326,7 @@ func (t *declTable) column(name string) int {
 func (t *declTable) addCheck(c *ast.CheckConstraint) {
 	name := t.constraintName
 	if !t.named {
-		name = sqliteDequote(trimSpace(t.src[c.LParen.End():c.RParen.Offset]))
+		name = dequote(trimSpace(t.src[c.LParen.End():c.RParen.Offset]))
 	}
 	t.checks = append(t.checks, name)
 }
@@ -764,17 +764,12 @@ func quoted(v string) string {
 
 // rows of a statement, each value as its text, or [sqlNull].
 func rows(conn *sqlite.Conn, sql string) ([][]string, error) {
-	rs, err := query(conn, sql)
-	for _, r := range rs {
-		for i, v := range r {
-			if v == "null:" {
-				r[i] = sqlNull
-			} else {
-				_, r[i], _ = strings.Cut(v, ":")
-			}
+	return queryCells(conn, sql, func(stmt *sqlite.Stmt, i int) string {
+		if stmt.ColumnType(i) == sqlite.TypeNull {
+			return sqlNull
 		}
-	}
-	return rs, err
+		return stmt.ColumnText(i)
+	})
 }
 
 // schemaOf the object that a statement creates: temp for TEMP, the schema that qualifies its name,
@@ -793,11 +788,11 @@ func schemaOf(temp ast.Token, q ast.QualifiedName) string {
 // unqualified name: in temp, then main, then the attached databases. It gives the row of pragma
 // table_list: schema, name, type, ncol, wr, strict.
 func locate(conn *sqlite.Conn, db, name string) ([]string, error) {
-	q := ast.QualifiedName{Name: ast.Token{Kind: token.ID, Text: quote(name)}}
+	qualifier := ""
 	if db != "" {
-		q.Schema = ast.Token{Kind: token.ID, Text: quote(db)}
+		qualifier = quote(db)
 	}
-	list, err := rows(conn, pragma(q, "table_list", name))
+	list, err := rows(conn, pragma(qualifier, "table_list", name))
 	if err != nil {
 		return nil, err
 	}
@@ -816,8 +811,7 @@ func locate(conn *sqlite.Conn, db, name string) ([]string, error) {
 // does, in pragma index_xinfo. The index gets a name that the schema does not have yet, and is
 // dropped again.
 func observeColumns(conn *sqlite.Conn, db, name string) (xinfo [][]string, colls []string, err error) {
-	q := ast.QualifiedName{Schema: ast.Token{Kind: token.ID, Text: quote(db)}, Name: ast.Token{Kind: token.ID, Text: quote(name)}}
-	if xinfo, err = rows(conn, pragma(q, "table_xinfo", name)); err != nil {
+	if xinfo, err = rows(conn, pragma(quote(db), "table_xinfo", name)); err != nil {
 		return nil, nil, err
 	}
 	probe := "s4ql_collations"
@@ -838,7 +832,7 @@ func observeColumns(conn *sqlite.Conn, db, name string) (xinfo [][]string, colls
 	if err := conn.Exec("create index " + quote(db) + "." + quote(probe) + " on " + quote(name) + " (" + strings.Join(cols, ", ") + ")"); err != nil {
 		return nil, nil, err
 	}
-	xs, err := rows(conn, "pragma "+quote(db)+".index_xinfo("+quoteString(probe)+")")
+	xs, err := rows(conn, pragma(quote(db), "index_xinfo", probe))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -861,25 +855,36 @@ func quoteString(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
 }
 
-// indexes of the table q, from pragma index_list and the key columns of pragma index_xinfo, sorted.
-func indexes(conn *sqlite.Conn, q ast.QualifiedName, name string) ([]string, error) {
-	idxs, err := rows(conn, pragma(q, "index_list", name))
+// readIndexLine reads the key columns of the index row r from pragma index_list in db and formats
+// its [indexLine].
+func readIndexLine(conn *sqlite.Conn, db string, r []string) (string, error) {
+	xs, err := rows(conn, pragma(quote(db), "index_xinfo", r[1]))
+	if err != nil {
+		return "", err
+	}
+	var cols []string
+	for _, x := range xs {
+		if x[5] == "1" {
+			cols = append(cols, indexColumnLine(atoi(x[1]), x[2], x[3] == "1", x[4]))
+		}
+	}
+	return indexLine(r[3], r[2] == "1", r[4] == "1", cols), nil
+}
+
+// indexes of the table name in db, from pragma index_list and the key columns of pragma
+// index_xinfo, sorted.
+func indexes(conn *sqlite.Conn, db, name string) ([]string, error) {
+	idxs, err := rows(conn, pragma(quote(db), "index_list", name))
 	if err != nil {
 		return nil, err
 	}
 	var lines []string
 	for _, r := range idxs {
-		xs, err := rows(conn, pragma(q, "index_xinfo", r[1]))
+		line, err := readIndexLine(conn, db, r)
 		if err != nil {
 			return nil, err
 		}
-		var cols []string
-		for _, x := range xs {
-			if x[5] == "1" {
-				cols = append(cols, indexColumnLine(atoi(x[1]), x[2], x[3] == "1", x[4]))
-			}
-		}
-		lines = append(lines, indexLine(r[3], r[2] == "1", r[4] == "1", cols))
+		lines = append(lines, line)
 	}
 	slices.Sort(lines)
 	return lines, nil
@@ -898,7 +903,6 @@ func observeTable(conn *sqlite.Conn, db, name string) (*observation, error) {
 		return nil, fmt.Errorf("%s is a %s", name, list[2])
 	}
 	o.schema = list[0]
-	q := ast.QualifiedName{Schema: ast.Token{Kind: token.ID, Text: quote(o.schema)}, Name: ast.Token{Kind: token.ID, Text: quote(name)}}
 	if o.xinfo, o.colls, err = observeColumns(conn, o.schema, name); err != nil {
 		return nil, err
 	}
@@ -909,14 +913,14 @@ func observeTable(conn *sqlite.Conn, db, name string) (*observation, error) {
 		return nil, err
 	}
 	o.d.table = tableLine(list[4] == "1", list[5] == "1", atoi(list[3]), seq[0][0] != "0")
-	fks, err := rows(conn, pragma(q, "foreign_key_list", name))
+	fks, err := rows(conn, pragma(quote(o.schema), "foreign_key_list", name))
 	if err != nil {
 		return nil, err
 	}
 	for _, r := range fks {
 		o.d.fks = append(o.d.fks, fkLine(atoi(r[0]), atoi(r[1]), r[2], quoted(r[3]), quoted(r[4]), r[5], r[6], r[7]))
 	}
-	if o.d.indexes, err = indexes(conn, q, name); err != nil {
+	if o.d.indexes, err = indexes(conn, o.schema, name); err != nil {
 		return nil, err
 	}
 	// The program of an INSERT holds a Halt for every CHECK, in order, with its name in P4; and for
@@ -1078,8 +1082,7 @@ func declaredIndex(conn *sqlite.Conn, cmd *ast.CreateIndex) (bool, string) {
 	if err != nil {
 		return true, "SQLite indexed a table that cannot be observed: " + err.Error()
 	}
-	q := ast.QualifiedName{Schema: ast.Token{Kind: token.ID, Text: quote(db)}, Name: ast.Token{Kind: token.ID, Text: quote(table)}}
-	idxs, err := rows(conn, pragma(q, "index_list", table))
+	idxs, err := rows(conn, pragma(quote(db), "index_list", table))
 	if err != nil {
 		return true, "pragma index_list fails: " + err.Error()
 	}
@@ -1101,17 +1104,10 @@ func declaredIndex(conn *sqlite.Conn, cmd *ast.CreateIndex) (bool, string) {
 	got := ""
 	for _, r := range idxs {
 		if foldEqual(r[1], name) {
-			xs, err := rows(conn, pragma(q, "index_xinfo", r[1]))
+			got, err = readIndexLine(conn, db, r)
 			if err != nil {
 				return true, "pragma index_xinfo fails: " + err.Error()
 			}
-			var key []string
-			for _, x := range xs {
-				if x[5] == "1" {
-					key = append(key, indexColumnLine(atoi(x[1]), x[2], x[3] == "1", x[4]))
-				}
-			}
-			got = indexLine(r[3], r[2] == "1", r[4] == "1", key)
 		}
 	}
 	return true, differLines("index", []string{want}, []string{got})
@@ -1132,8 +1128,7 @@ func declaredView(conn *sqlite.Conn, cmd *ast.CreateView) (bool, string) {
 		}
 		want = append(want, name)
 	}
-	q := ast.QualifiedName{Schema: ast.Token{Kind: token.ID, Text: quote(schemaOf(cmd.Temp, cmd.Name))}, Name: cmd.Name.Name}
-	xs, err := rows(conn, pragma(q, "table_xinfo", dequote(cmd.Name.Name.Text)))
+	xs, err := rows(conn, pragma(quote(schemaOf(cmd.Temp, cmd.Name)), "table_xinfo", dequote(cmd.Name.Name.Text)))
 	if err != nil {
 		return true, "pragma table_xinfo fails on the view: " + err.Error()
 	}
