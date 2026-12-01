@@ -23,15 +23,34 @@
 (() => {
   const started = performance.now();
   const queue = [];
-  let ready = false, busy = null;
+  let ready = false, busy = null, dead = null;
+
+  const die = (msg) => {
+    if (dead) return;
+    dead = msg;
+    ready = false;
+    busy = null;
+    queue.length = 0;
+    postMessage(msg);
+  };
+
+  const fail = (e) => die({ type: 'error', message: String(e && (e.stack || e.message) || e) });
 
   const pump = () => {
-    if (!ready || busy !== null || queue.length === 0) return;
+    if (dead || !ready || busy !== null || queue.length === 0) return;
     const m = queue.shift();
     // Go may handle the message, and call done, before submit returns: a call from JavaScript into
     // Go returns only once every goroutine waits.
     busy = { id: m.id, at: performance.now() };
-    if (!self.s4qlEngine.submit(m.id, m.kind, m.body)) {
+    let accepted;
+    try {
+      accepted = self.s4qlEngine.submit(m.id, m.kind, m.body);
+    } catch (e) {
+      fail(e);
+      return;
+    }
+    if (dead) return;
+    if (!accepted) {
       busy = null;
       queue.unshift(m);
       setTimeout(pump, 10);
@@ -40,11 +59,13 @@
 
   self.s4qlEngine = {
     ready() {
+      if (dead) return;
       ready = true;
       postMessage({ type: 'ready', ms: performance.now() - started });
       setTimeout(pump, 0);
     },
     done(id, answer) {
+      if (dead) return;
       const ms = busy ? performance.now() - busy.at : 0;
       busy = null;
       const used = s4qlSQLite.exports.sqlite3_memory_used;
@@ -61,12 +82,15 @@
   };
 
   self.addEventListener('message', (e) => {
+    if (dead) {
+      postMessage(dead);
+      return;
+    }
     const { id, kind, body } = e.data;
     queue.push({ id, kind, body: typeof body === 'string' ? body : JSON.stringify(body) });
     pump();
   });
 
-  const fail = (e) => postMessage({ type: 'error', message: String(e && (e.stack || e.message) || e) });
   self.addEventListener('error', (e) => fail(e.error || e.message));
   self.addEventListener('unhandledrejection', (e) => fail(e.reason));
 
@@ -79,8 +103,9 @@
     const go = new Go();
     go.argv = ['engine.wasm', '-test.run=^TestEngine$'];
     go.env = {};
-    go.exit = (code) => postMessage({ type: 'exit', code });
+    go.exit = (code) => die({ type: 'exit', code });
     const { instance } = await WebAssembly.instantiateStreaming(fetch('engine.wasm' + version), go.importObject);
     await go.run(instance);
+    die({ type: 'exit', code: 0 });
   })().catch(fail);
 })();
