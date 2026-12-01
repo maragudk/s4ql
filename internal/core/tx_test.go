@@ -2703,6 +2703,72 @@ func TestTx_readFails(t *testing.T) {
 		is.NotError(t, vfs.Close())
 	})
 
+	// Found by seed 158 of the workload disk of TestSimulation on 2026-12-01: SQLite rolls the whole
+	// transaction of the cache back for an I/O error of a statement that writes, and the rollback
+	// then gave SQLite's "no transaction is active", which carries no cause and is no stop.
+	t.Run("should roll back with the error of the stop, after SQLite rolled the transaction back for a read of an upsert that failed", func(t *testing.T) {
+		vfs, _, d := setUp(t)
+		ctx := t.Context()
+		tx, err := d.Begin(ctx)
+		is.NotError(t, err)
+		once := reads
+		once.Times = 1
+		vfs.Fail(once)
+		for i := range rows {
+			if err = tx.Upsert(ctx, "t", row(key(i), -i)); err != nil {
+				break
+			}
+		}
+		vfs.Fail(faultvfs.Fault{})
+		is.Error(t, core.ErrLocal, err)
+		is.True(t, isDone(d), "the instance did not stop")
+
+		err = tx.Rollback(ctx)
+		is.Error(t, core.ErrStopped, err)
+		is.True(t, errors.Is(err, d.Err()), "the rollback does not carry the cause of the stop: "+fmt.Sprint(err))
+		_ = d.Close(ctx)
+		is.NotError(t, vfs.Close())
+	})
+
+	// Found by seeds 315 and 324 of the workload disk of TestSimulation on 2026-12-01. SQLite's
+	// rollback of a transaction in the journal mode wal reads again the pages that the transaction
+	// changed and that a cursor still holds, and gives no error when such a read fails: the pager
+	// goes into its error state, and drops its whole page cache at the next transaction. The core
+	// learns of no failure, and none is needed, because nothing wrong is read after it.
+	t.Run("should go on after a read of SQLite's rollback that fails, which SQLite does not report, and read the rows as they were", func(t *testing.T) {
+		vfs, err := faultvfs.New()
+		is.NotError(t, err)
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		steps := []step{create("t1", 1, "k", "v"), create("t2", 1, "k", "v")}
+		for i := range 300 {
+			steps = append(steps, upsert("t1", i, i), upsert("t2", i, i))
+		}
+		transact(t, d, steps...)
+		before := read(t, d)
+		is.NotError(t, d.Close(t.Context()))
+		is.True(t, shrinkPageCache(t, filepath.Join(w.dir, "a.db")), "the page cache is not small")
+		o := core.Options{}
+		o.VFS = vfs.Name()
+		d = w.serve(t, "a", o)
+		ctx := t.Context()
+		tx, err := d.Begin(ctx)
+		is.NotError(t, err)
+		create("t3", 1, "k", "v")(t, tx)
+		remove("t2", false, 1000)(t, tx)
+		remove("t1", true, 150)(t, tx)
+		once := reads
+		once.Times = 1
+		vfs.Fail(once)
+		is.NotError(t, tx.Rollback(ctx))
+		vfs.Fail(faultvfs.Fault{})
+		is.Equal(t, 1, vfs.Failures(), "no read of the rollback failed")
+		is.True(t, !isDone(d), "the instance stopped")
+		is.Equal(t, before, read(t, d))
+		is.NotError(t, d.Close(ctx))
+		is.NotError(t, vfs.Close())
+	})
+
 	t.Run("should fail the commit, and write no commit object, when SQLite cannot read the rows that the transaction touched", func(t *testing.T) {
 		vfs, w, d := setUp(t)
 		ctx := t.Context()

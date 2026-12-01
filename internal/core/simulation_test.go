@@ -943,8 +943,17 @@ func (r *run) write(ctx context.Context, n *node, d *core.DB) {
 		return
 	}
 	rollback := func() {
-		if err := tx.Rollback(ctx); err != nil && !expected(err) {
+		faults := n.faults()
+		err := tx.Rollback(ctx)
+		if err != nil && !expected(err) {
 			o.violate(ctx, world, "rollback: %v", err)
+		}
+		// SQLite's rollback reads again pages that the transaction changed, and gives no error when such
+		// a read fails, as TestTx_readFails shows: so a read that fails in a rollback that gives no
+		// error, and stops nothing, needs no stop.
+		if failed := n.faults() - faults; failed > 0 && err == nil && d == n.current() && !isStopped(d) && n.armedKind() == "read" {
+			n.faultsAtOpen += failed
+			world.Trace(ctx, "the rollback of SQLite swallowed the failed read of %v", n.name)
 		}
 	}
 
