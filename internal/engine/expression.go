@@ -26,9 +26,9 @@ import (
 //     after the checks of the statement that come before its access is chosen, and serves a lookup by
 //     the key or a bound of an index as an argument does. An expression with a column is computed for
 //     each row that the statement reads or changes, and never serves the access, with every part of it
-//     that has no column. Text is no exception: a text longer than the length limit gives SQLite's
-//     `string or blob too big` where the engine computes it, as [fromExpr] says, which is not always
-//     where SQLite's plan computes it.
+//     that has no column. A text longer than the length limit gives SQLite's `string or blob too big`
+//     where the engine computes it, as [fromExpr] says, which is not always where SQLite's plan
+//     computes it.
 
 // isText reports whether the expression e is of text: a concatenation or a call at its root, whose
 // operands are text too, as the pass gives them.
@@ -176,8 +176,8 @@ func bindExpression(t *s4qlpb.CreateTable, e stmt.Expression, args []*s4qlpb.Val
 
 // fromExpr gives the error err of the evaluator as the engine gives it: a fault of the evaluator,
 // which matches [expr.ErrInternal], as an internal error of the engine; a text longer than the length
-// limit, [expr.ErrTooLong], as SQLite's own `string or blob too big`, which SQLite gives there too,
-// when it steps the statement, as [computedTooBig] says; and every other error, a refusal or an
+// limit, [expr.ErrTooLong], as SQLite's own `string or blob too big`, which SQLite gives when it
+// steps the statement, as [computedTooBig] says; and every other error, a refusal or an
 // evaluation error, as it is.
 func fromExpr(err error) error {
 	switch {

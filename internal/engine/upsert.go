@@ -135,10 +135,11 @@ func conflictNames(ctx context.Context, t *s4qlpb.CreateTable, key int, c *Confl
 // transaction, with "not supported" for the values of another type than what they meet, as an update
 // does, SET before WHERE, and with the evaluation error of an expression without a column, which it
 // computes once, SET before WHERE, as an update computes them, where the table has a row of the key
-// or not, also SQLite's `string or blob too big` for a text that is too long. A part without a column
-// of an expression with a column is computed with it, on the row of the conflict. In a [readOnly] transaction, SQLite
-// refuses the write before it looks at a value, so the expressions are neither checked nor computed
-// there, and the update and the filter are built only for their lengths.
+// or not, also SQLite's `string or blob too big` for a text that is too long. A part without a
+// column of an expression with a column is computed with it, on the row of the conflict. In a
+// [readOnly] transaction, SQLite refuses the write before it looks at a value, so the expressions
+// are neither checked nor computed there, and the update and the filter are built only for their
+// lengths.
 func (b build) doUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, c *Conflict, positions []int) (*update, *filter, error) {
 	both := combinedTable(t)
 	of := columnPositions(both)
