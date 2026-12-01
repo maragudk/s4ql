@@ -65,6 +65,68 @@ func TestUpsertRefusals(t *testing.T) {
 		}
 	})
 
+	t.Run("should suppress proposed-row type refusals when NOT NULL fails while keeping DO UPDATE refusals", func(t *testing.T) {
+		notNullColumns := []stmttest.TableColumn{
+			{Name: "k", Type: "INT", PrimaryKey: true},
+			{Name: "v", Type: "INT"},
+			{Name: "w", Type: "REAL", Nullable: true},
+			{Name: "s", Type: "TEXT", Nullable: true},
+			{Name: "d", Type: "INT", Default: "0"},
+		}
+		for _, c := range []struct {
+			src  string
+			args []any
+			want []string
+		}{
+			// Positive control: omitted NOT NULL column with non-null default does not suppress proposed-row refusal.
+			{"insert into t (k, v, w) values (1, 2, 'bad') on conflict (k) do nothing", nil, []string{
+				"s4ql: not supported: a string literal for the column t.w of type REAL",
+			}},
+			// Explicit NULL literal in NOT NULL column alongside mistyped column.
+			{"insert into t (k, v, w) values (1, null, 'bad') on conflict (k) do nothing", nil, nil},
+			{"insert into t (k, v, w) values (1, null, 'bad') on conflict (k) do update set s = 1 where excluded.s = 1", nil, []string{
+				"s4ql: not supported: an integer literal for the column t.s of type TEXT",
+				"s4ql: not supported: an integer literal compared with the column excluded.s of type TEXT",
+			}},
+			// Explicit NULL argument in NOT NULL column alongside mistyped column.
+			{"insert into t (k, v, w) values (1, ?, 'bad') on conflict (k) do nothing", []any{nil}, nil},
+			// Primary-key NULL alongside mistyped column.
+			{"insert into t (k, v, w) values (null, 1, 'bad') on conflict (k) do nothing", nil, nil},
+			{"insert into t (k, v, w) values (?, 1, 'bad') on conflict (k) do update set s = excluded.v", []any{nil}, []string{
+				"s4ql: not supported: the column excluded.v of type INT for the column t.s of type TEXT",
+			}},
+			// Omitted NOT NULL column without default alongside mistyped column.
+			{"insert into t (k, w) values (1, 'bad') on conflict (k) do nothing", nil, nil},
+			{"insert into t (k, w) values (1, 'bad') on conflict (k) do update set v = excluded.s where excluded.w = 'x'", nil, []string{
+				"s4ql: not supported: the column excluded.s of type TEXT for the column t.v of type INT",
+				"s4ql: not supported: a string literal compared with the column excluded.w of type REAL",
+			}},
+		} {
+			s, err := stmt.Check(c.src)
+			is.NotError(t, err, c.src)
+			is.EqualSlice(t, c.want, stmttest.UpsertRefusals("t", notNullColumns, s.(*stmt.Insert), c.args, false), c.src)
+		}
+	})
+
+	t.Run("should return nil without panicking when the argument count does not match the parameters", func(t *testing.T) {
+		for _, c := range []struct {
+			src  string
+			args []any
+		}{
+			{"insert into t (k, w) values (1, ?) on conflict (k) do nothing", nil},
+			{"insert into t (k, w) values (1, ?) on conflict (k) do update set v = ? where w = ?", []any{int64(1)}},
+			{"insert into t (k, w) values (1, 'bad') on conflict (k) do update set v = ?", nil},
+			{"insert into t (k, w) values (1, 'bad') on conflict (k) do update set v = 1 where w = ?", nil},
+			{"insert into t (k, w) values (1, 'bad') on conflict (k) do update set v = excluded.s", []any{int64(1)}},
+		} {
+			s, err := stmt.Check(c.src)
+			is.NotError(t, err, c.src)
+			got := stmttest.UpsertRefusals("t", columns, s.(*stmt.Insert), c.args, false)
+			is.EqualSlice(t, nil, got, c.src)
+			is.True(t, got == nil, c.src)
+		}
+	})
+
 	t.Run("should give the query of the quirk of an operator of DO UPDATE, on the row of the conflict where the operator has a column", func(t *testing.T) {
 		src := "insert into t (k, v) values (?, 3) on conflict (k) do update set v = excluded.v * ? where v > 0 and excluded.v + v < 9"
 		s, err := stmt.Check(src)

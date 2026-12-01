@@ -1,7 +1,6 @@
 package stmttest
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
@@ -27,26 +26,18 @@ func excludedColumn(name string) string {
 // table stores it, and of the columns, in the order of the table, which SQLite prepares, with the
 // arguments args as SQLite binds them, one for each parameter: every "not supported" that s4ql's
 // rules give for it, whatever their order. They are none in a read-only transaction, which refuses
-// the write before s4ql looks at a value; otherwise the first value of the proposed row, in the order
-// of the table, of another type than its column, as for an insert, and the refusals of the SET and
-// the WHERE of DO UPDATE, as [ArithmeticRefusals] gives those of an update, of arithmetic and of
-// text, with excluded.c as a column of its type, named "the column excluded.c of type T" in a
-// message.
+// the write before s4ql looks at a value, and for another number of arguments than parameters;
+// otherwise the refusal of the proposed row, as [TypeRule] gives it for an insert, and the refusals
+// of the SET and the WHERE of DO UPDATE, as [ArithmeticRefusals] gives those of an update, of
+// arithmetic and of text, with excluded.c as a column of its type, named "the column excluded.c of
+// type T" in a message.
 func UpsertRefusals(table string, columns []TableColumn, s *stmt.Insert, args []any, readOnly bool) []string {
-	if readOnly {
+	if readOnly || len(args) != s.Parameters() {
 		return nil
 	}
 	var refusals []string
-	if positions, ok := Positions(columns, s); ok {
-		for position, i := range valuesOf(columns, positions) {
-			if i < 0 {
-				continue
-			}
-			if kind, what := ValueKind(s.Values[i], args); kind != "null" && columnHolds[columns[position].Type] != kind {
-				refusals = append(refusals, fmt.Sprintf("s4ql: not supported: %v for the column %v.%v of type %v", what, table, columns[position].Name, columns[position].Type))
-				break
-			}
-		}
+	if rule := TypeRule(table, columns, s, args); rule != "" {
+		refusals = append(refusals, rule)
 	}
 	both := upsertColumns(columns)
 	set, where := UpsertClause(s.Conflict)

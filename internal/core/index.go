@@ -476,16 +476,15 @@ func (tx *Tx) spoolCreatedIndexes(w *format.CommitWriter) (int, error) {
 	return written, nil
 }
 
-// Indexes of the table with the given name, as the transaction sees them, in the order in which
-// they were created, which is the same on every instance. It fails with an error that wraps
-// [ErrNoTable] if there is no such table.
-func (tx *Tx) Indexes(ctx context.Context, name string) ([]*s4qlpb.CreateIndex, error) {
+// readIndexes returns the indexes of the table with the given name, in the order in which they were
+// created, or an error that wraps [ErrNoTable].
+func readIndexes(ctx context.Context, tx readTx, name string) ([]*s4qlpb.CreateIndex, error) {
 	const operation = "indexes"
 	if err := tx.check(ctx, operation); err != nil {
 		return nil, err
 	}
 	defer tx.leave(ctx)
-	t, err := tx.table(ctx, operation, name)
+	t, err := tableFor(ctx, tx, operation, name)
 	if err != nil {
 		return nil, err
 	}
@@ -493,14 +492,14 @@ func (tx *Tx) Indexes(ctx context.Context, name string) ([]*s4qlpb.CreateIndex, 
 	return cis, tx.fail(ctx, operation, err)
 }
 
-// Index with the given name, as the transaction sees it, or an error that wraps [ErrNoIndex].
-func (tx *Tx) Index(ctx context.Context, name string) (*s4qlpb.CreateIndex, error) {
+// readIndex returns the index with the given name, or an error that wraps [ErrNoIndex].
+func readIndex(ctx context.Context, tx readTx, name string) (*s4qlpb.CreateIndex, error) {
 	const operation = "index"
 	if err := tx.check(ctx, operation); err != nil {
 		return nil, err
 	}
 	defer tx.leave(ctx)
-	t, ix, err := tx.c.lookUpIndex(name)
+	t, ix, err := tx.conn().lookUpIndex(name)
 	if err != nil {
 		return nil, tx.fail(ctx, operation, err)
 	}
@@ -510,36 +509,27 @@ func (tx *Tx) Index(ctx context.Context, name string) (*s4qlpb.CreateIndex, erro
 	return t.createIndex(ix), nil
 }
 
+// Indexes of the table with the given name, as the transaction sees them, in the order in which
+// they were created, which is the same on every instance. It fails with an error that wraps
+// [ErrNoTable] if there is no such table.
+func (tx *Tx) Indexes(ctx context.Context, name string) ([]*s4qlpb.CreateIndex, error) {
+	return readIndexes(ctx, tx, name)
+}
+
+// Index with the given name, as the transaction sees it, or an error that wraps [ErrNoIndex].
+func (tx *Tx) Index(ctx context.Context, name string) (*s4qlpb.CreateIndex, error) {
+	return readIndex(ctx, tx, name)
+}
+
 // Indexes of the table with the given name, in the order in which they were created, which is the
 // same on every instance. It fails with an error that wraps [ErrNoTable] if there is no such table.
 func (r *ReadTx) Indexes(ctx context.Context, name string) ([]*s4qlpb.CreateIndex, error) {
-	const operation = "indexes"
-	if err := r.check(); err != nil {
-		return nil, err
-	}
-	defer r.leave()
-	t, err := r.table(ctx, operation, name)
-	if err != nil {
-		return nil, err
-	}
-	cis, err := t.createIndexes()
-	return cis, r.d.cacheError(ctx, operation, err)
+	return readIndexes(ctx, r, name)
 }
 
 // Index with the given name, or an error that wraps [ErrNoIndex].
 func (r *ReadTx) Index(ctx context.Context, name string) (*s4qlpb.CreateIndex, error) {
-	if err := r.check(); err != nil {
-		return nil, err
-	}
-	defer r.leave()
-	t, ix, err := r.c.lookUpIndex(name)
-	if err != nil {
-		return nil, r.d.cacheError(ctx, "index", err)
-	}
-	if ix == nil {
-		return nil, fmt.Errorf("%w: %q", ErrNoIndex, name)
-	}
-	return t.createIndex(ix), nil
+	return readIndex(ctx, r, name)
 }
 
 // applyCreateIndex of a commit object to the cache.
@@ -1000,10 +990,7 @@ func scanned(t *table, scan IndexScan, limit int, bugs bugs) (*index, error) {
 // local failure instead: the sequence ends with an error that wraps [ErrLocal], and the instance
 // stops.
 func (r *ReadTx) ScanIndex(ctx context.Context, name string, scan IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
-	return r.scan(ctx, name, func(t *table) (*index, IndexScan, error) {
-		ix, err := scanned(t, scan, r.c.limit, r.c.bugs)
-		return ix, scan, err
-	})
+	return readScanIndex(ctx, r, name, scan)
 }
 
 // ScanPlan is the statement that [ReadTx.ScanIndex] runs for the scan, and SQLite's plan for it on
@@ -1012,11 +999,11 @@ func (r *ReadTx) ScanIndex(ctx context.Context, name string, scan IndexScan) ite
 // cache searches exactly the index and the bounds of the scan.
 func (r *ReadTx) ScanPlan(ctx context.Context, name string, scan IndexScan) (string, []string, error) {
 	const operation = "scan"
-	if err := r.check(); err != nil {
+	if err := r.check(ctx, operation); err != nil {
 		return "", nil, err
 	}
-	defer r.leave()
-	t, err := r.table(ctx, operation, name)
+	defer r.leave(ctx)
+	t, err := tableFor(ctx, r, operation, name)
 	if err != nil {
 		return "", nil, err
 	}
@@ -1034,58 +1021,6 @@ func (r *ReadTx) ScanPlan(ctx context.Context, name string, scan IndexScan) (str
 		return nil
 	})
 	return sql, plan, r.d.cacheError(ctx, operation, err)
-}
-
-// scan the table with the given name by the index, or the primary key, and as the scan says that
-// plan gives for the table, or end the sequence with the error of plan.
-func (r *ReadTx) scan(ctx context.Context, name string, plan func(t *table) (*index, IndexScan, error)) iter.Seq2[[]*s4qlpb.Value, error] {
-	const operation = "scan"
-	return func(yield func([]*s4qlpb.Value, error) bool) {
-		if err := r.check(); err != nil {
-			yield(nil, err)
-			return
-		}
-		defer r.leave()
-		t, err := r.table(ctx, operation, name)
-		if err != nil {
-			yield(nil, err)
-			return
-		}
-		ix, scan, err := plan(t)
-		if err != nil {
-			yield(nil, err)
-			return
-		}
-		var given int64
-		stopped := false
-		for row, err := range r.c.scanIndex(ctx, t, ix, scan, &r.read) {
-			if err == nil {
-				// A read that is running when the instance stops is aborted.
-				err = r.d.stoppedError()
-			}
-			// A stop for the context leaves the transaction as it was, unless the transaction of the
-			// cache has ended under it.
-			_, err = r.c.harmless(ctx, !r.done, err)
-			if err != nil {
-				yield(nil, r.d.cacheError(ctx, operation, err))
-				return
-			}
-			if given++; !yield(row, nil) {
-				// The loop over the scan stopped early, and the statement of the scan is at rest once
-				// this loop has ended.
-				stopped = true
-				break
-			}
-		}
-		if stopped && ctx.Err() == nil {
-			// The sequence has ended, so an error of the count cannot be given through it. A local
-			// failure stops the instance all the same.
-			unread, err := r.c.unread(ctx, t, ix, scan, given)
-			r.read += unread
-			_, err = r.c.harmless(ctx, !r.done, err)
-			_ = r.d.cacheError(ctx, operation, err)
-		}
-	}
 }
 
 // RowsRead is the number of rows that the transaction has read from the cache so far: one for each
@@ -1121,15 +1056,28 @@ func (r *ReadTx) RowsRead() int64 {
 // or a table while it scans. A loop over a scan with Order that writes rows of the table and then
 // stops early makes [Tx.RowsRead] count the rows as they are when it stops.
 func (tx *Tx) ScanIndex(ctx context.Context, name string, scan IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
-	return tx.scan(ctx, name, func(t *table) (*index, IndexScan, error) {
-		ix, err := scanned(t, scan, tx.c.limit, tx.c.bugs)
+	return readScanIndex(ctx, tx, name, scan)
+}
+
+// readScanRange reads the rows of the table whose primary key is within lower and upper.
+func readScanRange(ctx context.Context, tx readTx, name string, lower, upper Bound) iter.Seq2[[]*s4qlpb.Value, error] {
+	return readScan(ctx, tx, name, func(t *table) (*index, IndexScan, error) {
+		return nil, IndexScan{Lower: lower, Upper: upper}, t.checkBounds(tx.conn().limit, lower, upper)
+	})
+}
+
+// readScanIndex reads the rows of the table by the index or primary key that scan names.
+func readScanIndex(ctx context.Context, tx readTx, name string, scan IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
+	return readScan(ctx, tx, name, func(t *table) (*index, IndexScan, error) {
+		c := tx.conn()
+		ix, err := scanned(t, scan, c.limit, c.bugs)
 		return ix, scan, err
 	})
 }
 
-// scan the table with the given name by the index, or the primary key, and as the scan says that
-// plan gives for the table, or end the sequence with the error of plan.
-func (tx *Tx) scan(ctx context.Context, name string, plan func(t *table) (*index, IndexScan, error)) iter.Seq2[[]*s4qlpb.Value, error] {
+// readScan of the table with the given name by the index, or the primary key, and as the scan says
+// that plan gives for the table, or ends the sequence with the error of plan.
+func readScan(ctx context.Context, tx readTx, name string, plan func(t *table) (*index, IndexScan, error)) iter.Seq2[[]*s4qlpb.Value, error] {
 	const operation = "scan"
 	return func(yield func([]*s4qlpb.Value, error) bool) {
 		if err := tx.check(ctx, operation); err != nil {
@@ -1137,7 +1085,7 @@ func (tx *Tx) scan(ctx context.Context, name string, plan func(t *table) (*index
 			return
 		}
 		defer tx.leave(ctx)
-		t, err := tx.table(ctx, operation, name)
+		t, err := tableFor(ctx, tx, operation, name)
 		if err != nil {
 			yield(nil, err)
 			return
@@ -1147,10 +1095,12 @@ func (tx *Tx) scan(ctx context.Context, name string, plan func(t *table) (*index
 			yield(nil, err)
 			return
 		}
+		c := tx.conn()
+		read := tx.rowsRead()
 		var given int64
 		stopped := false
-		for row, err := range tx.c.scanIndex(ctx, t, ix, scan, &tx.read) {
-			ok, err := tx.c.harmless(ctx, !tx.done, err)
+		for row, err := range c.scanIndex(ctx, t, ix, scan, read) {
+			ok, err := c.harmless(ctx, tx.open(), err)
 			if ok {
 				// SQLite stopped a read for the context, which left the transaction as it was.
 				yield(nil, err)
@@ -1160,14 +1110,7 @@ func (tx *Tx) scan(ctx context.Context, name string, plan func(t *table) (*index
 				yield(nil, tx.fail(ctx, operation, err))
 				return
 			}
-			// A scan is a call that the caller can keep running for long, so it looks at each row
-			// whether the lease task has ended the transaction.
-			if tx.marked.Load() {
-				yield(nil, tx.Lost())
-				return
-			}
-			// A scan that is running when the instance stops is aborted, as one of a read is.
-			if err := tx.d.stoppedError(); err != nil {
+			if err := tx.aborted(); err != nil {
 				yield(nil, err)
 				return
 			}
@@ -1179,12 +1122,12 @@ func (tx *Tx) scan(ctx context.Context, name string, plan func(t *table) (*index
 			}
 		}
 		if stopped && ctx.Err() == nil {
-			// The sequence has ended, so an error of the count cannot be given through it. It fails
-			// the transaction as an error of the scan does, and the error of the context does not, as
-			// it does not for the scan.
-			unread, err := tx.c.unread(ctx, t, ix, scan, given)
-			tx.read += unread
-			if ok, err := tx.c.harmless(ctx, !tx.done, err); !ok {
+			// The sequence has ended, so an error of the count cannot be given through it. A local
+			// failure still stops the instance, and fails a write transaction, while the error of the
+			// context does not.
+			unread, err := c.unread(ctx, t, ix, scan, given)
+			*read += unread
+			if ok, err := c.harmless(ctx, tx.open(), err); !ok {
 				_ = tx.fail(ctx, operation, err)
 			}
 		}

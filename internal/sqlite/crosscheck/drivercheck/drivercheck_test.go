@@ -3131,6 +3131,62 @@ func (p *pair) subqueryRowsWrong(src string, s stmt.Statement, args []any, text 
 	return "is of a statement whose subqueries each find one row or none in SQLite"
 }
 
+// subqueryCheck holds the pre-statement evaluation of a statement's scalar subqueries on SQLite,
+// before the statement itself runs and may change tables. Its [subqueryCheck.judge] method reports
+// whether an outcome that came past the subqueries should have failed with [s4ql.ErrSubqueryRows]
+// first, and records reach when every subquery found one row or none.
+type subqueryCheck struct {
+	src    string
+	args   []any
+	index  int
+	rows   []string
+	judged bool
+}
+
+// isRowConstraint reports whether err is SQLite's error of a row that a statement writes, after its
+// scalar subqueries have been evaluated: `UNIQUE constraint failed` or `NOT NULL constraint failed`.
+func isRowConstraint(err string) bool {
+	return slices.Contains([]string{"UNIQUE constraint failed", "NOT NULL constraint failed"}, messageKind(err))
+}
+
+// checkSubqueries evaluates the scalar subqueries of s of the text src, with args, on o, as SQLite
+// has the tables before s runs, without recording reach yet.
+func (p *pair) checkSubqueries(src string, s stmt.Statement, args []any, o runner) subqueryCheck {
+	tb := p.tb
+	tb.Helper()
+	subs := subqueriesIn(s)
+	if subs == nil || !reaches(src, args) {
+		return subqueryCheck{}
+	}
+	bound := boundArgs(args)
+	if p.computesNone(s, bound, o) {
+		return subqueryCheck{}
+	}
+	for j, q := range subs {
+		rows, known := p.subqueryRows(q, bound, o)
+		if !known {
+			return subqueryCheck{}
+		}
+		if len(rows) > 1 {
+			return subqueryCheck{src: src, args: args, index: j + 1, rows: rows}
+		}
+	}
+	return subqueryCheck{src: src, args: args, judged: true}
+}
+
+// judge reports what is wrong if a run with outcome r came past the subqueries checked by c and one
+// found two rows or more, or "" otherwise, recording reach when every subquery found one row or
+// none.
+func (c subqueryCheck) judge(p *pair, r outcome) string {
+	if c.index > 0 {
+		return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and SQLite finds the rows %v for subquery %v, so that it fails with %q first", c.src, c.args, r, c.rows, c.index, s4ql.ErrSubqueryRows)
+	}
+	if c.judged {
+		p.y.reached("statement whose subqueries each found one row or none, judged")
+	}
+	return ""
+}
+
 // dueSubqueryRows of the run r of the statement s of the text src, with the arguments args, on o,
 // where the run ran, as SQLite has the tables that the run saw: where s has scalar subqueries and r
 // came past them, what is wrong if one of them finds two rows or more on o, as [pair.subqueryRows]
@@ -3143,14 +3199,13 @@ func (p *pair) subqueryRowsWrong(src string, s stmt.Statement, args []any, text 
 func (p *pair) dueSubqueryRows(src string, s stmt.Statement, args []any, r outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
-	subs := subqueriesIn(s)
-	if subs == nil || !reaches(src, args) {
+	if subqueriesIn(s) == nil || !reaches(src, args) {
 		return ""
 	}
 	bound := boundArgs(args)
 	switch {
 	case r.failed == "" || r.err == "no rows":
-	case slices.Contains([]string{"UNIQUE constraint failed", "NOT NULL constraint failed"}, messageKind(r.err)):
+	case isRowConstraint(r.err):
 	case r.notSupported():
 		if _, ok := s.(*stmt.Update); !ok || p.subqueryRefusal(src, s, bound, o, false) != "" || p.subqueryRefusal(src, s, bound, o, true) != r.err {
 			return ""
@@ -3158,20 +3213,7 @@ func (p *pair) dueSubqueryRows(src string, s stmt.Statement, args []any, r outco
 	default:
 		return ""
 	}
-	if p.computesNone(s, bound, o) {
-		return ""
-	}
-	for j, q := range subs {
-		rows, known := p.subqueryRows(q, bound, o)
-		if !known {
-			return ""
-		}
-		if len(rows) > 1 {
-			return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and SQLite finds the rows %v for subquery %v, so that it fails with %q first", src, args, r, rows, j+1, s4ql.ErrSubqueryRows)
-		}
-	}
-	p.y.reached("statement whose subqueries each found one row or none, judged")
-	return ""
+	return p.checkSubqueries(src, s, args, o).judge(p, r)
 }
 
 // dueSubqueryRowsOf is [pair.dueSubqueryRows] of the run i of runs of the statement s of the text
@@ -5234,6 +5276,28 @@ func TestPair(t *testing.T) {
 		failed.call, failed.next = callPrepareExecRuns, []outcome{{affected: "1", lastID: "0"}}
 		failure = p.compare(runsOf, callPrepareExecRuns, false, runs, failed, p.o)
 		is.True(t, strings.Contains(failure, "the rules refuse it"), failure)
+
+		// Among several statements, a DO UPDATE refusal that SQLite accepts must still be refused.
+		walk := func(src string, args []any, got outcome) string {
+			t.Helper()
+			parts, splitErr := stmt.Split(src)
+			_, err := p.o.ExecContext(t.Context(), "savepoint walk")
+			is.NotError(t, err)
+			defer func() {
+				_, err := p.o.ExecContext(t.Context(), "rollback to walk")
+				is.NotError(t, err)
+				_, err = p.o.ExecContext(t.Context(), "release walk")
+				is.NotError(t, err)
+			}()
+			_, _, failure := p.severalWalk(src, false, parts, splitErr, args, got, p.o)
+			return failure
+		}
+		const severalUpsert = "insert into t4 (v1, v3) values (1, 2.0) on conflict (v1) do update set v4 = excluded.v3; select v1 from t4"
+		failure = walk(severalUpsert, nil, done)
+		is.True(t, strings.Contains(failure, "rules for a statement alone refuse"), failure)
+		severalRefusal := run(t, p.s, callExec, severalUpsert, [][]any{nil}, s4qlText)
+		is.True(t, severalRefusal.notSupported(), severalRefusal.String())
+		is.Equal(t, "", walk(severalUpsert, nil, severalRefusal))
 	})
 
 	t.Run("should run goqite's receive with its scalar subquery, through Query and a prepared statement run several times, with rows that tie broken by goqite's index, and none on an empty queue", func(t *testing.T) {
@@ -5448,7 +5512,8 @@ func TestPair(t *testing.T) {
 	})
 
 	t.Run("should fail a subquery's value where SQLite finds two rows, and ErrSubqueryRows where it finds fewer, at another subquery, before a rule, or where nothing is computed", func(t *testing.T) {
-		p := newPair(t, newWorld(t), true, nil)
+		y := tally{}
+		p := newPair(t, newWorld(t), true, y)
 		for _, src := range []string{t1, t3, t4, "insert into t1 values (1)", "insert into t1 values (2)", "insert into t3 values (1, 'b', 2.5)", "insert into t4 values (1, 'a', 1.5, 1)", "insert into t4 values (2, 'b', 2.5, 2)"} {
 			_, failure := p.step(src, callExec, false)
 			is.Equal(t, "", failure)
@@ -5498,6 +5563,40 @@ func TestPair(t *testing.T) {
 		notNull := run(t, p.o, callExec, "update t3 set v2 = null where v1 = (select v1 from t1)", [][]any{nil}, mattnText)
 		is.True(t, strings.Contains(notNull.err, "NOT NULL constraint failed"), notNull.String())
 		check("update t3 set v2 = null where v1 = (select v1 from t1)", callExec, notNull, true, "so that it fails with")
+
+		// Among several statements, a scalar subquery that finds two rows must fail with
+		// ErrSubqueryRows even when a later statement fails, when the statement itself writes to
+		// the subquery's table, or when the statement itself fails on a row constraint; a statement
+		// that fails before its subqueries must neither fail the check nor record reach.
+		walk := func(src string, args []any, got outcome) string {
+			t.Helper()
+			parts, splitErr := stmt.Split(src)
+			_, err := p.o.ExecContext(t.Context(), "savepoint walk")
+			is.NotError(t, err)
+			defer func() {
+				_, err := p.o.ExecContext(t.Context(), "rollback to walk")
+				is.NotError(t, err)
+				_, err = p.o.ExecContext(t.Context(), "release walk")
+				is.NotError(t, err)
+			}()
+			_, _, failure := p.severalWalk(src, false, parts, splitErr, args, got, p.o)
+			return failure
+		}
+		noSuchTable := run(t, p.o, callExec, "insert into nosuch values (1)", [][]any{nil}, severalMattnText)
+		is.True(t, strings.Contains(noSuchTable.err, "no such table: nosuch"), noSuchTable.String())
+		failure = walk("select v1 from t4 where v1 = (select v1 from t1); insert into nosuch values (1)", nil, noSuchTable)
+		is.True(t, strings.Contains(failure, "so that it fails with"), failure)
+		failure = walk("delete from t1 where v1 = (select v1 from t1); insert into nosuch values (1)", nil, noSuchTable)
+		is.True(t, strings.Contains(failure, "so that it fails with"), failure)
+		failure = walk("update t3 set v2 = null where v1 = (select v1 from t1); select 1", nil, notNull)
+		is.True(t, strings.Contains(failure, "so that it fails with"), failure)
+		const judgedKey = "reached: statement whose subqueries each found one row or none, judged"
+		beforeJudged := y[judgedKey]
+		is.Equal(t, "", walk("select v1 from nosuch where v1 = (select v1 from t1); select 1", nil, noSuchTable))
+		is.Equal(t, "", walk("select v1 from nosuch where v1 = (select v1 from t3); select 1", nil, noSuchTable))
+		is.Equal(t, beforeJudged, y[judgedKey])
+		is.Equal(t, "", walk("select v1 from t4 where v1 = (select v1 from t3); insert into nosuch values (1)", nil, noSuchTable))
+		is.Equal(t, beforeJudged+1, y[judgedKey])
 		is.Equal(t, "", p.compareTables())
 	})
 }
@@ -6309,18 +6408,19 @@ func (p *pair) severalWalk(src string, supported bool, parts []stmt.Part, failed
 			}
 		}
 		refusal := ""
+		var sub subqueryCheck
 		if i < len(parts) {
-			if _, err := stmt.Check(text); err != nil {
+			st, err := stmt.Check(text)
+			if err != nil {
 				// Not run in SQLite, where a statement of a transaction, such as a COMMIT, would end the
 				// savepoint of the walk.
 				return i, outcome{}, fmt.Sprintf("s4ql gives %v, and runs the statement %q, whose check alone refuses it with %v", got, text, err)
 			}
 			refusal = p.refusedAlone(text, a, o)
-			if st, _ := stmt.Check(text); got.failed == "" && st != nil {
-				// A text that s4ql ran to its end ran each of its statements.
-				if failure := p.dueSubqueryRows(text, st, a, outcome{}, o); failure != "" {
-					return i, outcome{}, failure
-				}
+			if st != nil {
+				// Evaluate scalar subqueries against the state before this part runs, since a write
+				// changes it; judge only after SQLite shows whether this part came past them.
+				sub = p.checkSubqueries(text, st, a, o)
 			}
 		}
 		want := run(tb, o, callExec, text, [][]any{a}, severalMattnText)
@@ -6329,11 +6429,19 @@ func (p *pair) severalWalk(src string, supported bool, parts []stmt.Part, failed
 			if refusal != "" {
 				return i, outcome{}, fmt.Sprintf("s4ql gives %v, and runs the statement %q with the arguments %#v, which its rules for a statement alone refuse with %v", got, text, a, refusal)
 			}
+			if failure := sub.judge(p, got); failure != "" {
+				return i, outcome{}, failure
+			}
 			continue
 		}
 		switch {
 		case got.failed == "" || got.notSupported() || evaluated(got) || strings.HasPrefix(got.err, wrongArguments):
 		case part.err == want.err:
+			if isRowConstraint(want.err) {
+				if failure := sub.judge(p, got); failure != "" {
+					return i, outcome{}, failure
+				}
+			}
 			return i, want, ""
 		case knownGap(text, part, want) != "":
 			p.y.excused(knownGap(text, part, want) + knownGapSuffix)
@@ -6354,8 +6462,9 @@ func (p *pair) severalWalk(src string, supported bool, parts []stmt.Part, failed
 // of a text of several statements, with args, the arguments of its parameters, on o, as SQLite has
 // the tables there before the part runs, or "" if they give none: the check of the text, an
 // argument that s4ql does not support, as [argumentRefusal] gives it, and, as [pair.checkRefused]
-// judges a statement alone, one of the refusals of its arithmetic, as [pair.arithmeticRefusals]
-// gives them, or of the type of a value, as [pair.typeRefusal] gives it.
+// judges a statement alone, one of the refusals of an upsert, as [pair.upsertRefusals] gives them,
+// one of the refusals of its arithmetic, as [pair.arithmeticRefusals] gives them, or of the type of
+// a value, as [pair.typeRefusal] gives it.
 func (p *pair) refusedAlone(src string, args []any, o runner) string {
 	s, err := stmt.Check(src)
 	switch {
@@ -6365,6 +6474,11 @@ func (p *pair) refusedAlone(src string, args []any, o runner) string {
 		return ""
 	case argumentRefusal(args) != "":
 		return argumentRefusal(args)
+	case upsertOf(s) != nil:
+		if refusals := p.upsertRefusals(src, upsertOf(s), boundArgs(args), o); len(refusals) > 0 {
+			return refusals[0]
+		}
+		return ""
 	case stmttest.HasExpression(s):
 		if refusals := p.arithmeticRefusals(src, s, boundArgs(args), o); len(refusals) > 0 {
 			return refusals[0]

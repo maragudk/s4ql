@@ -93,15 +93,16 @@ func ParseAll(src string) ([]*ast.Statement, error) {
 	}
 }
 
-// Tokens of src that the parser read for stmt, a statement that [Parse] or [ParseAll] read from src:
-// every token that is not a space or a comment, from the first token of the statement to its
-// semicolon, if it has one, as the tokenizer gives them and in the form that the tree holds them. By
-// the ownership rule of the tree, they are the tokens of [ast.AllTokens] of stmt.
+// Tokens of src that the parser read for stmt, a statement that [Parse], [ParseAt], or [ParseAll]
+// read from src: every token that is not a space or a comment, from the first token of the
+// statement to its semicolon, if it has one, as the tokenizer gives them and in the form that the
+// tree holds them. By the ownership rule of the tree, they are the tokens of [ast.AllTokens] of
+// stmt.
 func Tokens(src string, stmt *ast.Statement) []ast.Token {
 	var tokens []ast.Token
 	s := stmt.Bounds()
 	for at := s.Start; at < s.End; {
-		kind, n := token.Next(src[at:])
+		kind, n := token.Next(src[at:s.End])
 		if n == 0 {
 			break
 		}
