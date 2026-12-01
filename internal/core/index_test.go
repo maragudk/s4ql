@@ -1505,9 +1505,7 @@ func TestScanIndex(t *testing.T) {
 			}
 			is.Equal(t, int64(13), r.RowsRead())
 			// What fails before it reads counts nothing, and neither does the schema.
-			for _, err := range r.ScanIndex(t.Context(), "t", core.IndexScan{Index: "nope"}) {
-				is.Error(t, core.ErrNoIndex, err)
-			}
+			is.Error(t, core.ErrNoIndex, onlyErr(t, r.ScanIndex(t.Context(), "t", core.IndexScan{Index: "nope"})))
 			_, err = r.Tables(t.Context())
 			is.NotError(t, err)
 			_, err = r.Indexes(t.Context(), "t")

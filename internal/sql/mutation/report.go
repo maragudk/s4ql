@@ -93,30 +93,50 @@ func (c counts) score() (all, nonEquivalent float64) {
 	return all, nonEquivalent
 }
 
+// reportTally holds the results of a set of mutants grouped for [writeReport] and [writeSummary].
+type reportTally struct {
+	byPkg, byFile         map[string]*counts
+	total                 counts
+	pending               int
+	unexplained, timeouts []mutant
+	stale                 []string
+}
+
+// tally groups the results of mutants by package and by file, and collects those without a result,
+// the unexplained survivors, the mutants that timed out, and the stale entries of eq.
+func tally(mutants []mutant, all map[string]bool, results map[string]result, eq map[string]string) reportTally {
+	t := reportTally{
+		byPkg:  map[string]*counts{},
+		byFile: map[string]*counts{},
+	}
+	for _, m := range mutants {
+		res, ok := results[m.Key]
+		if !ok {
+			t.pending++
+			continue
+		}
+		_, isEq := eq[m.Key]
+		isEq = isEq && res.Status == statusSurvived
+		for _, c := range []*counts{get(t.byPkg, m.Pkg), get(t.byFile, m.File), &t.total} {
+			c.add(res, isEq)
+		}
+		switch {
+		case res.Status == statusSurvived && !isEq:
+			t.unexplained = append(t.unexplained, m)
+		case res.Status == statusTimeout:
+			t.timeouts = append(t.timeouts, m)
+		}
+	}
+	t.stale = staleEntries(mutants, all, results, eq)
+	return t
+}
+
 // writeReport of the results of the mutants to w: the counts per package and per file, the
 // survivors that the list of equivalent mutants does not explain, and the entries of that list that
 // match no surviving mutant: an entry whose mutant was run and was not a survivor, or whose key is
 // not in all, the keys of every mutant that the generator makes.
 func writeReport(w io.Writer, mutants []mutant, all map[string]bool, results map[string]result, eq map[string]string) {
-	byPkg, byFile := map[string]*counts{}, map[string]*counts{}
-	var total counts
-	var unexplained []result
-	pending := 0
-	for _, m := range mutants {
-		res, ok := results[m.Key]
-		if !ok {
-			pending++
-			continue
-		}
-		_, isEq := eq[m.Key]
-		isEq = isEq && res.Status == statusSurvived
-		for _, c := range []*counts{get(byPkg, m.Pkg), get(byFile, m.File), &total} {
-			c.add(res, isEq)
-		}
-		if res.Status == statusSurvived && !isEq {
-			unexplained = append(unexplained, res)
-		}
-	}
+	t := tally(mutants, all, results, eq)
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', tabwriter.AlignRight)
 	header := "\tgenerated\tnot compiled\tkilled"
 	for _, l := range layers {
@@ -129,31 +149,31 @@ func writeReport(w io.Writer, mutants []mutant, all map[string]bool, results map
 		for _, l := range layers {
 			line += fmt.Sprintf("\t%v", c.byLayer[l])
 		}
-		all, ne := c.score()
-		line += fmt.Sprintf("\t%v\t%v\t%v\t%v\t%.2f%%\t%.2f%%\t", c.timeout, c.equivalent+c.unexplained, c.equivalent, c.unexplained, all, ne)
+		allScore, ne := c.score()
+		line += fmt.Sprintf("\t%v\t%v\t%v\t%v\t%.2f%%\t%.2f%%\t", c.timeout, c.equivalent+c.unexplained, c.equivalent, c.unexplained, allScore, ne)
 		_, _ = fmt.Fprintln(tw, line)
 	}
-	for _, p := range sortedKeys(byPkg) {
-		row(p, *byPkg[p])
-		for _, f := range sortedKeys(byFile) {
+	for _, p := range sortedKeys(t.byPkg) {
+		row(p, *t.byPkg[p])
+		for _, f := range sortedKeys(t.byFile) {
 			if path.Dir(f) == p {
-				row("  "+path.Base(f), *byFile[f])
+				row("  "+path.Base(f), *t.byFile[f])
 			}
 		}
 	}
-	row("total", total)
+	row("total", t.total)
 	_ = tw.Flush()
-	if pending > 0 {
-		_, _ = fmt.Fprintf(w, "\n%v mutants have no result yet.\n", pending)
+	if t.pending > 0 {
+		_, _ = fmt.Fprintf(w, "\n%v mutants have no result yet.\n", t.pending)
 	}
-	_, _ = fmt.Fprintf(w, "\n%v survivors are not in the list of equivalent mutants:\n", len(unexplained))
-	for _, r := range unexplained {
+	_, _ = fmt.Fprintf(w, "\n%v survivors are not in the list of equivalent mutants:\n", len(t.unexplained))
+	for _, m := range t.unexplained {
+		r := results[m.Key]
 		_, _ = fmt.Fprintf(w, "\n%v:%v\n%v\n", r.File, r.Line, r.Key)
 	}
-	stale := staleEntries(mutants, all, results, eq)
-	if len(stale) > 0 {
-		_, _ = fmt.Fprintf(w, "\n%v entries of the list of equivalent mutants match no surviving mutant:\n", len(stale))
-		for _, k := range stale {
+	if len(t.stale) > 0 {
+		_, _ = fmt.Fprintf(w, "\n%v entries of the list of equivalent mutants match no surviving mutant:\n", len(t.stale))
+		for _, k := range t.stale {
 			_, _ = fmt.Fprintf(w, "%v\n", k)
 		}
 	}

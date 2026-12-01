@@ -299,6 +299,62 @@ func TestExpressionText(t *testing.T) {
 	})
 }
 
+func TestBoundValue(t *testing.T) {
+	args := []any{int64(7), "bound", nil}
+
+	tests := []struct {
+		name string
+		term stmt.Term
+		want any
+	}{
+		{name: "should convert integer literal to int64", term: stmt.Term{Value: stmt.Integer(42)}, want: int64(42)},
+		{name: "should convert real literal to float64", term: stmt.Term{Value: stmt.Real(1.5)}, want: float64(1.5)},
+		{name: "should convert text literal to string", term: stmt.Term{Value: stmt.Text("hello")}, want: "hello"},
+		{name: "should convert blob literal to byte slice", term: stmt.Term{Value: stmt.Blob{1, 2}}, want: []byte{1, 2}},
+		{name: "should convert null literal to nil", term: stmt.Term{Value: stmt.Null{}}, want: nil},
+		{name: "should look up first parameter in args", term: stmt.Term{Parameter: 1}, want: int64(7)},
+		{name: "should look up later parameter in args", term: stmt.Term{Parameter: 2}, want: "bound"},
+		{name: "should return nil for nil parameter argument", term: stmt.Term{Parameter: 3}, want: nil},
+		{name: "should return nil for zero term without panicking", term: stmt.Term{}, want: nil},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := stmttest.BoundValue(test.term, args)
+			if want, ok := test.want.([]byte); ok {
+				b, isBytes := got.([]byte)
+				is.True(t, isBytes)
+				is.EqualSlice(t, want, b)
+				return
+			}
+			is.Equal(t, test.want, got)
+		})
+	}
+
+	panics := []struct {
+		name string
+		term stmt.Term
+		want string
+	}{
+		{name: "should panic for subquery term instead of returning nil", term: stmt.Term{Subquery: 1}, want: "stmttest.BoundValue of the term of subquery 1, which has no value of its own"},
+		{
+			name: "should panic for expression term instead of returning nil",
+			term: stmt.Term{Expression: stmt.Expression{Kind: stmt.ExprColumn, Column: stmt.Name{Raw: "b"}}},
+			want: "stmttest.BoundValue of the term of an expression, which has no value of its own",
+		},
+	}
+
+	for _, test := range panics {
+		t.Run(test.name, func(t *testing.T) {
+			defer func() {
+				is.Equal(t, any(test.want), recover())
+			}()
+			got := stmttest.BoundValue(test.term, args)
+			t.Errorf("BoundValue returned %#v, want a panic", got)
+		})
+	}
+}
+
 func TestUpdateRule(t *testing.T) {
 	// The table t (a text, k int primary key, b real not null, c blob), as SQLite has it.
 	columns := []stmttest.TableColumn{

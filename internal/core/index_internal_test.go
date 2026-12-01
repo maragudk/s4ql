@@ -79,6 +79,102 @@ func TestTable_checkIndexed(t *testing.T) {
 	})
 }
 
+func TestTable_scanSQL(t *testing.T) {
+	tb := newTable(s4qlpb.CreateTable_builder{
+		Table: new("t"),
+		Columns: []*s4qlpb.Column{
+			s4qlpb.Column_builder{Name: new("k"), Type: new(s4qlpb.Type_TYPE_INT)}.Build(),
+			s4qlpb.Column_builder{Name: new("a"), Type: new(s4qlpb.Type_TYPE_TEXT), Nullable: new(true)}.Build(),
+			s4qlpb.Column_builder{Name: new("b"), Type: new(s4qlpb.Type_TYPE_INT)}.Build(),
+		},
+		PrimaryKey: []uint32{0},
+	}.Build())
+	tb.primary, tb.indexed = "sqlite_autoindex_t_1", true
+	ix := &index{
+		name:    "i",
+		columns: []KeyColumn{{Position: 1, Descending: true}, {Position: 2}},
+	}
+	nullVal := s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()
+	v1 := s4qlpb.Value_builder{Integer: new(int64(1))}.Build()
+	v9 := s4qlpb.Value_builder{Integer: new(int64(9))}.Build()
+	va := s4qlpb.Value_builder{Text: new("a")}.Build()
+	vz := s4qlpb.Value_builder{Text: new("z")}.Build()
+
+	tests := []struct {
+		name      string
+		ix        *index
+		scan      IndexScan
+		bugs      bugs
+		scanSQL   string
+		countSQL  string
+		args      []any
+		wantSorts bool
+	}{
+		{
+			name:     "should emit select and count SQL for a full scan by the primary key",
+			scanSQL:  `select * from main."t" indexed by "sqlite_autoindex_t_1" order by "k"`,
+			countSQL: `select count("k") from main."t" indexed by "sqlite_autoindex_t_1"`,
+		},
+		{
+			name:     "should emit matching where clauses and args for an index scan with null equality, bounds, and backward",
+			ix:       ix,
+			scan:     IndexScan{Equal: []*s4qlpb.Value{nullVal}, Lower: Bound{Value: v1}, Upper: Bound{Value: v9, Open: true}, Backward: true},
+			scanSQL:  `select * from main."t" indexed by "i" where "a" is null and "b" >= ?1 and "b" < ?2 order by "b" desc, "k" desc`,
+			countSQL: `select count("k") from main."t" indexed by "i" where "a" is null and "b" >= ?1 and "b" < ?2`,
+			args:     []any{v1, v9},
+		},
+		{
+			name:     "should turn descending bounds in both select and count SQL under turnDescBound",
+			ix:       ix,
+			scan:     IndexScan{Lower: Bound{Value: va}, Upper: Bound{Value: vz, Open: true}},
+			bugs:     bugs{turnDescBound: true},
+			scanSQL:  `select * from main."t" indexed by "i" where "a" > ?1 and "a" <= ?2 order by "a" desc, "b", "k"`,
+			countSQL: `select count("k") from main."t" indexed by "i" where "a" > ?1 and "a" <= ?2`,
+			args:     []any{vz, va},
+		},
+		{
+			name:      "should emit unary-plus select and order terms while count SQL keeps the index filter",
+			ix:        ix,
+			scan:      IndexScan{Equal: []*s4qlpb.Value{va}, Backward: true, Order: []KeyColumn{{Position: 2, Descending: true}}},
+			scanSQL:   `select "k", "a", +"b" from main."t" indexed by "i" where "a" = ?1 order by +"b" desc, "k" desc`,
+			countSQL:  `select count("k") from main."t" indexed by "i" where "a" = ?1`,
+			args:      []any{va},
+			wantSorts: true,
+		},
+		{
+			name:     "should omit order by when Equal pins every column of the key",
+			ix:       ix,
+			scan:     IndexScan{Equal: []*s4qlpb.Value{va, v1, v9}},
+			scanSQL:  `select * from main."t" indexed by "i" where "a" = ?1 and "b" = ?2 and "k" = ?3`,
+			countSQL: `select count("k") from main."t" indexed by "i" where "a" = ?1 and "b" = ?2 and "k" = ?3`,
+			args:     []any{va, v1, v9},
+		},
+		{
+			name:     "should omit trailing primary key columns from order by under shortKey",
+			ix:       ix,
+			scan:     IndexScan{Equal: []*s4qlpb.Value{va}},
+			bugs:     bugs{shortKey: true},
+			scanSQL:  `select * from main."t" indexed by "i" where "a" = ?1 order by "b"`,
+			countSQL: `select count("k") from main."t" indexed by "i" where "a" = ?1`,
+			args:     []any{va},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			sql, args, sorts, err := tb.scanSQL(test.ix, test.scan, test.bugs)
+			is.NotError(t, err)
+			is.Equal(t, test.scanSQL, sql)
+			is.Equal(t, test.wantSorts, sorts)
+			is.EqualSlice(t, test.args, args)
+
+			csql, cargs := tb.countSQL(test.ix, test.scan, test.bugs)
+			is.Equal(t, test.countSQL, csql)
+			is.EqualSlice(t, test.args, cargs)
+		})
+	}
+}
+
 // stepSort opens a connection of the cache through a VFS of faultvfs, with a length limit of 1000
 // bytes and a table of 5,000 rows, and gives a function that runs the step of a sort of the table with
 // ctx while the VFS fails as fault, checks that the limit of the connection is back after it, and

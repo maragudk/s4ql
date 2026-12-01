@@ -328,6 +328,28 @@ func nodeAt(e stmt.Expression, span stmt.Span) (stmt.Expression, bool) {
 	return stmt.Expression{}, false
 }
 
+// offsetAt of at in src within [prefix] + src: the sole appearance of at in src when occurrence
+// is 0, or its 1-based occurrence-th appearance otherwise.
+func offsetAt(t testing.TB, src, at string, occurrence int) int {
+	t.Helper()
+	is.True(t, at != "", "empty at")
+	if occurrence == 0 {
+		is.Equal(t, 1, strings.Count(src, at), fmt.Sprintf("%q in %q", at, src))
+		return len(prefix) + strings.Index(src, at)
+	}
+	is.True(t, occurrence > 0, fmt.Sprintf("occurrence %v must be positive", occurrence))
+	pos := 0
+	for i := range occurrence {
+		idx := strings.Index(src[pos:], at)
+		is.True(t, idx >= 0, fmt.Sprintf("occurrence %v of %q in %q", i+1, at, src))
+		pos += idx
+		if i+1 < occurrence {
+			pos += len(at)
+		}
+	}
+	return len(prefix) + pos
+}
+
 // The facts of SQLite 3.54.1 for the refusals of text and blobs, which SQLite computes as numbers,
 // measured through the binding, and s4ql's refusal of each.
 func TestCheck(t *testing.T) {
@@ -336,11 +358,13 @@ func TestCheck(t *testing.T) {
 		src    string
 		args   []*s4qlpb.Value
 		sqlite expr.Value
-		// what is refused, at the text of at; at check if atCheck, and when the arguments are bound
-		// otherwise.
-		what    string
-		at      string
-		atCheck bool
+		// what is refused, at the text of at in src (its occurrence-th 1-based appearance, or its
+		// sole appearance when occurrence is 0); at check if atCheck, and when the arguments are
+		// bound otherwise.
+		what       string
+		at         string
+		occurrence int
+		atCheck    bool
 	}{
 		{name: "should refuse a TEXT column, which SQLite reads as a number", src: "s + 1", sqlite: expr.IntegerValue(5),
 			what: "column of type TEXT in arithmetic", at: "s", atCheck: true},
@@ -348,10 +372,12 @@ func TestCheck(t *testing.T) {
 			what: "column of type BLOB in arithmetic", at: "x", atCheck: true},
 		{name: "should refuse the first of two such columns", src: "a + x - s", sqlite: expr.IntegerValue(2),
 			what: "column of type BLOB in arithmetic", at: "x", atCheck: true},
+		{name: "should refuse the first of two columns of the same name", src: "s + s", sqlite: expr.IntegerValue(8),
+			what: "column of type TEXT in arithmetic", at: "s", occurrence: 1, atCheck: true},
 		{name: "should refuse a text argument, which SQLite reads as a number", src: "a + ?", args: []*s4qlpb.Value{text("2.5")}, sqlite: expr.RealValue(3.5),
 			what: "argument 1 in arithmetic, which is text", at: "?"},
 		{name: "should refuse a blob argument", src: "? - ? * a", args: []*s4qlpb.Value{integer(1), blob([]byte("3"))}, sqlite: expr.IntegerValue(-2),
-			what: "argument 2 in arithmetic, which is a blob", at: "?", atCheck: false},
+			what: "argument 2 in arithmetic, which is a blob", at: "?", occurrence: 2},
 		{name: "should refuse a column before an argument", src: "? + s", args: []*s4qlpb.Value{text("1")}, sqlite: expr.IntegerValue(5),
 			what: "column of type TEXT in arithmetic", at: "s", atCheck: true},
 
@@ -381,8 +407,10 @@ func TestCheck(t *testing.T) {
 			what: "argument 1 in a call of hex, which is a real", at: "?"},
 		{name: "should refuse an integer argument of hex", src: "hex(?)", args: []*s4qlpb.Value{integer(10)}, sqlite: expr.TextValue("3130"),
 			what: "argument 1 in a call of hex, which is an integer", at: "?"},
+		{name: "should refuse the first of two arguments, the second of which is taken", src: "? || lower(?)", args: []*s4qlpb.Value{integer(1), text("A")}, sqlite: expr.TextValue("1a"),
+			what: "argument 1 in a concatenation, which is an integer", at: "?", occurrence: 1},
 		{name: "should refuse the second of two arguments, the first of which is taken", src: "? || lower(?)", args: []*s4qlpb.Value{text("a"), integer(1)}, sqlite: expr.TextValue("a1"),
-			what: "argument 2 in a call of lower, which is an integer", at: "?"},
+			what: "argument 2 in a call of lower, which is an integer", at: "?", occurrence: 2},
 	}
 	o := newOracle(t)
 	r := row(integer(1), integer(0), float(0), float(0))
@@ -403,11 +431,7 @@ func TestCheck(t *testing.T) {
 			is.True(t, errors.As(err, &ns), "a *stmt.NotSupportedError")
 			is.True(t, errors.Is(err, stmt.ErrNotSupported))
 			is.Equal(t, test.what, ns.What)
-			at := strings.LastIndex(full, test.at)
-			if test.at == "?" && strings.Count(test.src, "?") == 2 {
-				at = strings.LastIndex(full, "?")
-			}
-			is.Equal(t, at, ns.Offset)
+			is.Equal(t, offsetAt(t, test.src, test.at, test.occurrence), ns.Offset)
 		})
 	}
 

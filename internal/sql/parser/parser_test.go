@@ -384,24 +384,31 @@ func TestParse_depth(t *testing.T) {
 	l := loadLALR(t)
 	nestings := []struct{ open, close string }{
 		{"(", ")"}, {"- ", ""}, {"not ", ""}, {"~", ""}, {"(select ", ")"}, {"case when 1 then ", " end"},
-		{"f(", ")"}, {"exists (select ", ")"}, {"1 in (", ")"}, {"(1, ", ")"}, {"x collate (", ")"},
+		{"f(", ")"}, {"exists (select ", ")"}, {"1 in (", ")"}, {"(1, ", ")"}, {"(", " collate c)"},
 		{"cast(", " as int)"}, {"1 between ", " and 2"}, {"1 + (", ")"},
 	}
 	for _, n := range nestings {
-		t.Run(n.open, func(t *testing.T) {
+		t.Run(n.open+"1"+n.close, func(t *testing.T) {
 			for _, k := range []int{1, 10, 2490, parser.MaxDepth - 1, parser.MaxDepth, parser.MaxDepth + 1} {
 				src := "select " + strings.Repeat(n.open, k) + "1" + strings.Repeat(n.close, k)
 				tr := parser.TraceParse(src)
 				r := l.run(tr.Tokens)
 				is.True(t, tr.MaxDepth <= max(r.maxStack, 1), fmt.Sprint(k, ": depth ", tr.MaxDepth, ", stack ", r.maxStack))
+				if k <= 10 {
+					is.True(t, tr.OK, fmt.Sprint(k, ": errAt ", tr.ErrAt))
+				}
+				if k >= parser.MaxDepth {
+					is.True(t, !tr.OK, fmt.Sprint(k, ": expected depth limit"))
+				}
+				_, _, err := parser.Parse(src)
+				var e *parser.Error
 				// Each level of a nesting that parses is a level of depth, or the check above would prove
 				// nothing.
 				if tr.OK {
 					is.True(t, tr.MaxDepth >= k, fmt.Sprint(k, ": depth ", tr.MaxDepth))
-				}
-				_, _, err := parser.Parse(src)
-				var e *parser.Error
-				if errors.As(err, &e) && e.Limit {
+					is.NotError(t, err, fmt.Sprint(k))
+				} else {
+					is.True(t, errors.As(err, &e) && e.Limit, fmt.Sprint(k, ": ", err))
 					is.True(t, r.maxStack >= 2500, fmt.Sprint(k, ": the limit rejects it, with a stack of ", r.maxStack))
 					v := oracle.Judge(src)
 					is.Equal(t, "Recursion limit", v.Message)
