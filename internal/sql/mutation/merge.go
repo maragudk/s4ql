@@ -113,8 +113,8 @@ func writeSummaryFiles(out string, mutants []mutant, all map[string]bool, result
 	if err := os.WriteFile(filepath.Join(out, "summary.md"), b.Bytes(), 0o644); err != nil {
 		return err
 	}
-	counts := fmt.Sprintf("mutants=%v\npending=%v\nunexplained=%v\ntimeouts=%v\nstale=%v\nseconds=%.0f\n", c.mutants, c.pending, c.unexplained, c.timeouts, c.stale, c.seconds)
-	return os.WriteFile(filepath.Join(out, "counts"), []byte(counts), 0o644)
+	text := fmt.Sprintf("mutants=%v\npending=%v\nunexplained=%v\ntimeouts=%v\nstale=%v\nseconds=%.0f\n", c.mutants, c.pending, c.unexplained, c.timeouts, c.stale, c.seconds)
+	return os.WriteFile(filepath.Join(out, "counts"), []byte(text), 0o644)
 }
 
 // writeSummary of the results of the mutants to w in Markdown, for the summary of a run of GitHub
@@ -123,46 +123,31 @@ func writeSummaryFiles(out string, mutants []mutant, all map[string]bool, result
 // again with a longer limit, the mutants without a result, and the stale entries of the list; then,
 // for a sample, what it says about the whole selection, and where the time of the mutants went.
 func writeSummary(w io.Writer, mutants []mutant, all map[string]bool, results map[string]result, eq map[string]string, sel selection) summaryCounts {
-	byPkg := map[string]*counts{}
-	var total counts
-	var unexplained, timeouts []mutant
-	c := summaryCounts{mutants: len(mutants)}
-	for _, m := range mutants {
-		res, ok := results[m.Key]
-		if !ok {
-			c.pending++
-			continue
-		}
-		_, isEq := eq[m.Key]
-		isEq = isEq && res.Status == statusSurvived
-		get(byPkg, m.Pkg).add(res, isEq)
-		total.add(res, isEq)
-		switch {
-		case res.Status == statusSurvived && !isEq:
-			unexplained = append(unexplained, m)
-		case res.Status == statusTimeout:
-			timeouts = append(timeouts, m)
-		}
+	t := tally(mutants, all, results, eq)
+	c := summaryCounts{
+		mutants:     len(mutants),
+		pending:     t.pending,
+		unexplained: len(t.unexplained),
+		timeouts:    len(t.timeouts),
+		stale:       len(t.stale),
 	}
-	stale := staleEntries(mutants, all, results, eq)
-	c.unexplained, c.timeouts, c.stale = len(unexplained), len(timeouts), len(stale)
 
 	p := func(format string, args ...any) {
 		_, _ = fmt.Fprintf(w, format, args...)
 	}
 	p("| Package | Generated | Not compiled | Killed | Timed out | Equivalent | Unexplained | Score w/o equivalent |\n")
 	p("| --- | --- | --- | --- | --- | --- | --- | --- |\n")
-	row := func(name string, c counts) {
-		_, ne := c.score()
-		p("| %v | %v | %v | %v | %v | %v | %v | %.2f%% |\n", name, c.generated, c.uncompiled, c.killed, c.timeout, c.equivalent, c.unexplained, ne)
+	row := func(name string, g counts) {
+		_, ne := g.score()
+		p("| %v | %v | %v | %v | %v | %v | %v | %.2f%% |\n", name, g.generated, g.uncompiled, g.killed, g.timeout, g.equivalent, g.unexplained, ne)
 	}
-	for _, pkg := range sortedKeys(byPkg) {
-		row("`"+pkg+"`", *byPkg[pkg])
+	for _, pkg := range sortedKeys(t.byPkg) {
+		row("`"+pkg+"`", *t.byPkg[pkg])
 	}
-	row("total", total)
+	row("total", t.total)
 	var killedBy []string
 	for _, l := range layers {
-		if n := total.byLayer[l]; n > 0 {
+		if n := t.total.byLayer[l]; n > 0 {
 			killedBy = append(killedBy, fmt.Sprintf("%v %v", l, n))
 		}
 	}
@@ -173,31 +158,31 @@ func writeSummary(w io.Writer, mutants []mutant, all map[string]bool, results ma
 		p("\n%v mutants have no result: a shard failed or stopped before it ran them.\n", c.pending)
 	}
 
-	p("\n### %v unexplained survivors\n", len(unexplained))
-	if len(unexplained) > 0 {
+	p("\n### %v unexplained survivors\n", len(t.unexplained))
+	if len(t.unexplained) > 0 {
 		p("\nKill each with a test, remove the code that nothing needs, or list it in `internal/sql/mutation/equivalent.txt` with the reason. The first line of each block is its key.\n")
 	}
-	for _, m := range unexplained {
+	for _, m := range t.unexplained {
 		res := results[m.Key]
 		p("\n`%v:%v`, in `%v`, operator `%v`:\n\n```text\n%v\n```\n\n```diff\n- %v\n+ %v\n```\n", res.File, res.Line, m.Func, res.Op, m.Key, res.From, res.To)
 	}
 
-	if len(timeouts) > 0 {
-		p("\n### %v timed out\n\nThey count as killed. Each may run again alone with a longer limit, with `-run` and its `file:line`.\n\n", len(timeouts))
-		for _, m := range timeouts {
+	if len(t.timeouts) > 0 {
+		p("\n### %v timed out\n\nThey count as killed. Each may run again alone with a longer limit, with `-run` and its `file:line`.\n\n", len(t.timeouts))
+		for _, m := range t.timeouts {
 			res := results[m.Key]
 			p("- `%v:%v` in %v, %v\n", res.File, res.Line, res.Layer, res.Detail)
 		}
 		p("\n```text\n")
-		for _, m := range timeouts {
+		for _, m := range t.timeouts {
 			p("%v\n", m.Key)
 		}
 		p("```\n")
 	}
 
-	if len(stale) > 0 {
-		p("\n### %v entries of the list of equivalent mutants match no surviving mutant\n\nIts mutant was killed, or the generator makes no mutant with that key. Remove the entry, or correct its key.\n\n```text\n", len(stale))
-		for _, k := range stale {
+	if len(t.stale) > 0 {
+		p("\n### %v entries of the list of equivalent mutants match no surviving mutant\n\nIts mutant was killed, or the generator makes no mutant with that key. Remove the entry, or correct its key.\n\n```text\n", len(t.stale))
+		for _, k := range t.stale {
 			p("%v\n", k)
 		}
 		p("```\n")
