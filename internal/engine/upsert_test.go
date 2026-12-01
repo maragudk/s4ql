@@ -23,8 +23,9 @@ import (
 //     them, since their order is the engine's own, which its own tests pin.
 //   - An evaluation error must be justified by SQLite: SQLite's result of the failing operator alone,
 //     on its operands, must show the quirk that s4ql refuses, for its one value where the operator
-//     has no column, and otherwise on the row of the conflict that the documented rule evaluates it
-//     on, as [stmttest.UpsertQuirkQuery] gives the query. In a read-only transaction the engine
+//     has no column, also inside an expression with a column, since the documented rule computes it
+//     before the insert, and otherwise on the row of the conflict that the rule evaluates it on, as
+//     [stmttest.UpsertQuirkQuery] gives the query. In a read-only transaction the engine
 //     computes nothing, so it never has one.
 //   - Where the engine gives no error, no refusal and no evaluation error was due: SQLite's result of
 //     no operator of DO UPDATE may show a quirk where the rule evaluates it.
@@ -103,20 +104,20 @@ func (p *pair) upsertQuirk(src string, s *stmt.Insert, columns []stmttest.TableC
 		changes, _ := o.changes(t)
 		is.Equal(t, before, changes, "SQLite's count of changes after the probes")
 	}()
-	// The rule evaluates an expression with a column only on a conflict: where the table has a row of
+	// The rule evaluates an operator with a column only on a conflict: where the table has a row of
 	// the key of the proposed row, and SQLite takes the row, as the engine has checked it before it
-	// computes such an expression. A constant is computed before the row is checked, also of a row
-	// that SQLite refuses.
+	// computes such an operator. An operator without a column, also inside an expression with one, is
+	// computed before the row is checked, also of a row that SQLite refuses.
 	conflict := false
 	if slices.ContainsFunc(stmttest.UpsertSites(s.Conflict), func(site stmttest.ArithmeticSite) bool { return site.Root.HasColumn() }) {
 		a, inserted := probe(stmttest.UpsertConflictQuery(s, src, key, args))
 		conflict = a.err == "" && inserted == 0
 	}
 	for _, site := range stmttest.UpsertSites(s.Conflict) {
-		if !conflict && site.Root.HasColumn() {
-			continue
-		}
 		for _, n := range stmttest.Operators(site.Root) {
+			if !conflict && n.HasColumn() {
+				continue
+			}
 			kinds := stmttest.EvaluationKinds
 			if ee != nil {
 				if n.Span.Start != ee.Span.Start || n.Kind.String() != ee.Op.String() {
@@ -1164,6 +1165,23 @@ func TestPair_upsert(t *testing.T) {
 		is.Equal(t, evaluationError, overflow.err)
 		check(constant, []any{int64(math.MaxInt64)}, overflow, false)
 		check(constant, []any{int64(1)}, overflow, true)
+
+		// An evaluation error of a part without a column of an expression with a column, which the rule
+		// computes before the insert: justified also where the table has no row of the key, and behind a
+		// condition of WHERE that is false for the row of the conflict, and due wherever SQLite shows the
+		// quirk of the part.
+		const part = "insert into t (k, v, n) values (?, 1, 1) on conflict (k) do update set v = (2 / ?) + excluded.v"
+		division := i.execValues(part, values([]any{int64(9), int64(0)}))
+		is.Equal(t, "s4ql: division by zero in / (at offset 76)", division.message)
+		check(part, []any{int64(9), int64(0)}, division, false)
+		check(part, []any{int64(1), int64(0)}, division, false)
+		check(part, []any{int64(9), int64(1)}, division, true)
+		check(part, []any{int64(9), int64(0)}, answer{}, true)
+		const guarded = "insert into t (k, n) values (1, 1) on conflict (k) do update set v = 1 where v = 99 and (2 / ?) + v = 1"
+		division = i.execValues(guarded, values([]any{int64(0)}))
+		is.Equal(t, evaluationError, division.err)
+		check(guarded, []any{int64(0)}, division, false)
+		check(guarded, []any{int64(0)}, answer{}, true)
 
 		// No error where an evaluation error was due.
 		check(onRow, []any{int64(1), int64(math.MaxInt64)}, answer{}, true)

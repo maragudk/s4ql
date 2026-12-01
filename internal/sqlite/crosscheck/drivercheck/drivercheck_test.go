@@ -3338,7 +3338,8 @@ func (p *pair) justify(src string, s stmt.Statement, args []any, text string, o 
 // justifyUpsert is [pair.justify] of the upsert s of the text src, with the arguments args, whose evaluation error is
 // e, on o, as SQLite has the tables before the call: SQLite's result of the operator of e alone, on
 // its operands, must show the quirk of its kind, for its one value where the operator has no column,
-// and otherwise on the row of the conflict that the documented rule evaluates it on, as
+// also inside an expression with a column, which the documented rule computes before the insert, and
+// otherwise on the row of the conflict that the documented rule evaluates it on, as
 // [stmttest.UpsertQuirkQuery] gives the query. The queries of a row write, so they run in a
 // transaction of their own, or in a savepoint of the open one, that is rolled back.
 func (p *pair) justifyUpsert(src string, s *stmt.Insert, args []any, e *expr.Error, o runner) string {
@@ -3390,8 +3391,8 @@ func (p *pair) justifyUpsert(src string, s *stmt.Insert, args []any, e *expr.Err
 		is.NotError(tb, r.QueryRowContext(ctx, "select changes()").Scan(&changes))
 		return found, changes, ""
 	}
-	// The rule evaluates an expression with a column only on a conflict, where SQLite takes the
-	// proposed row, which the engine checks before it computes such an expression.
+	// The rule evaluates an operator with a column only on a conflict, where SQLite takes the proposed
+	// row, which the engine checks before it computes such an operator.
 	q, qArgs := stmttest.UpsertConflictQuery(s, src, key, bound)
 	_, inserted, failed := probe(q, qArgs)
 	conflict := failed == "" && inserted == 0
@@ -3402,7 +3403,7 @@ func (p *pair) justifyUpsert(src string, s *stmt.Insert, args []any, e *expr.Err
 				continue
 			}
 			at = true
-			if !conflict && site.Root.HasColumn() {
+			if !conflict && n.HasColumn() {
 				continue
 			}
 			q, qArgs := stmttest.UpsertQuirkQuery(s, src, key, site, n, e.Kind, bound)
@@ -5183,6 +5184,9 @@ func TestPair(t *testing.T) {
 				{"insert into t4 (v1) values (1) on conflict (v1) do update set v4 = 9223372036854775807 + 1, v3 = v3 * 2.0", callExec, nil, "exec: exec failed with s4ql: integer overflow in + (at offset 67)"},
 				{"insert into t4 (v1, v3) values (1, 0.5) on conflict (v2) do nothing", callExec, nil, "exec: exec failed with 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint"},
 				{"insert into t4 (v1, v3) values (1, 0.5) on conflict (v1) do update set v4 = 9223372036854775807 + v1", callExec, nil, "exec: exec failed with s4ql: integer overflow in + (at offset 76)"},
+				// A part without a column of an expression with a column is computed before the insert, also
+				// where the table has no row of the key, where SQLite inserts the row.
+				{"insert into t4 (v1, v3, v4) values (7, 0.5, 1) on conflict (v1) do update set v4 = (2 / ?) + excluded.v4", callExec, [][]any{{int64(0)}}, "exec: exec failed with s4ql: division by zero in / (at offset 84)"},
 				{"insert into t4 (v1, v3) values (1, null) on conflict (v1) do nothing", callExec, nil, "exec: exec failed with 19/1299: NOT NULL constraint failed: t4.v3"},
 				{"", callBegin, nil, ""},
 				{"insert into t4 (v1, v2, v3) values (1, 'q', 0.5) on conflict (v1) do update set v2 = excluded.v2 returning v2", callQuery, nil, `query: columns "v2" of types "TEXT", rows ["string:q"]`},
