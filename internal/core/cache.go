@@ -72,13 +72,13 @@ func openConn(open func(path, vfs string) (*sqlite.Conn, error), path string, op
 		_ = c.Close()
 		return nil, err
 	}
-	if err := cn.exec(fmt.Sprint("pragma busy_timeout = ", options.BusyTimeout.Milliseconds())); err != nil {
+	if err := c.Exec(fmt.Sprint("pragma busy_timeout = ", options.BusyTimeout.Milliseconds())); err != nil {
 		_ = c.Close()
 		return nil, err
 	}
 	// SQLite's automatic checkpoint drops its error, so the core runs every checkpoint itself:
 	// see [DB.checkpoint]. The setting is per connection, and is off on every one.
-	if err := cn.exec("pragma wal_autocheckpoint = 0"); err != nil {
+	if err := c.Exec("pragma wal_autocheckpoint = 0"); err != nil {
 		_ = c.Close()
 		return nil, err
 	}
@@ -292,7 +292,7 @@ func (c *conn) setUp(syncOff bool, identity string) error {
 	if syncOff {
 		synchronous = "pragma synchronous = off"
 	}
-	if err := c.exec(synchronous); err != nil {
+	if err := c.c.Exec(synchronous); err != nil {
 		return err
 	}
 
