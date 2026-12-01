@@ -1228,6 +1228,62 @@ func TestLease_openTx(t *testing.T) {
 		}
 	})
 
+	// Found by the review of 2026-12-01: the stop wins over the mark of the lease task at each row of
+	// a scan, and nothing checked that order.
+	t.Run("should give the error of the stop, and not that of the end for the lease, at the next row of a scan that is open at the loss of the lease when the instance stops", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			vfs, err := faultvfs.New()
+			is.NotError(t, err)
+			o := core.Options{}
+			o.VFS = vfs.Name()
+			var tx *core.Tx
+			var rtx *core.ReadTx
+			var next func() ([]*s4qlpb.Value, error, bool)
+			var stop func()
+			a, b := idleWhileLost(t, w, o, func(a *core.DB) {
+				var err error
+				tx, err = a.Begin(t.Context())
+				is.NotError(t, err)
+				is.NotError(t, tx.Upsert(t.Context(), "t1", row(3)))
+				rtx, err = startRead(t, a)
+				is.NotError(t, err)
+				next, stop = iter.Pull2(tx.Scan(t.Context(), "t1"))
+				r, err, ok := next()
+				is.True(t, ok)
+				is.NotError(t, err)
+				is.Equal(t, "1", text(r))
+			})
+			defer stop()
+			is.True(t, !serves(t, a), "the instance serves while rows of a scan of the transaction that it ended are open")
+
+			// The read of the table by the read transaction, the first from the file on its connection,
+			// fails and stops the instance while the scan is suspended.
+			vfs.Fail(faultvfs.Fault{Ops: faultvfs.Read, Files: faultvfs.MainDB | faultvfs.WAL, Times: 1})
+			_, err = rtx.Get(t.Context(), "t1", row(1))
+			vfs.Fail(faultvfs.Fault{})
+			is.Equal(t, 1, vfs.Failures(), "no read failed")
+			is.Error(t, core.ErrLocal, err)
+			is.True(t, isDone(a), "the instance did not stop")
+
+			_, err, ok := next()
+			is.True(t, ok)
+			is.Error(t, core.ErrStopped, err)
+			is.Error(t, core.ErrLocal, err)
+			is.True(t, errors.Is(err, a.Err()), fmt.Sprint(err))
+			is.True(t, !errors.Is(err, core.ErrTxLeaseLost), fmt.Sprint(err))
+			_, _, ok = next()
+			is.True(t, !ok)
+
+			err = tx.Rollback(t.Context())
+			is.Error(t, core.ErrStopped, err)
+			is.True(t, !errors.Is(err, core.ErrTxLeaseLost), fmt.Sprint(err))
+			is.Error(t, core.ErrStopped, rtx.Close(t.Context()))
+			is.NotError(t, b.Close(t.Context()))
+			is.NotError(t, a.Close(t.Context()))
+			is.NotError(t, vfs.Close())
+		})
+	})
+
 	t.Run("should keep an open write transaction when the lease only runs out by the clocks, and commit it after the renewal", func(t *testing.T) {
 		bubble(t, func(t *testing.T, w *world) {
 			s := newScriptStore(w.client())
