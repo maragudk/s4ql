@@ -543,7 +543,8 @@ const (
 	writeOrderJudged = "exact write errors: an update or a delete judged by the rules of order"
 	writeOrderCame   = "exact write errors: the first failure by the rules of order, due and given"
 	// writeOrderTooLong is a write that gave SQLite's `string or blob too big` where the walk's first
-	// failure is a text with a column that is too long.
+	// failure is a text with a column that is too long. The message names no operator and no row, so
+	// a text that is too long on a later row, or at another operator, passes here too.
 	writeOrderTooLong = "exact write errors: a text with a column too long, due and given"
 	// writeOrderLongText is a write that gave SQLite's `string or blob too big`, another failure than
 	// the walk's first, where a text without a column of the statement is too long, which the roadmap
