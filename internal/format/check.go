@@ -8,10 +8,60 @@ import (
 	"unicode/utf8"
 
 	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"maragu.dev/s4ql/internal/s4qlpb"
 )
+
+// marshalOptions for sizing and writing records of a commit object, so that the same commit object
+// is always the same bytes with the same version of the Protocol Buffers library.
+var marshalOptions = proto.MarshalOptions{Deterministic: true}
+
+// CheckCreateTable returns an error wrapping [ErrMalformed] or [ErrNewerVersion] if ct cannot be
+// written as a create-table change of a commit object within [MaxRecordSize].
+func CheckCreateTable(ct *s4qlpb.CreateTable) error {
+	return checkValidChange(s4qlpb.Change_builder{CreateTable: ct}.Build(), MaxRecordSize)
+}
+
+// CheckCreateIndex returns an error wrapping [ErrMalformed] or [ErrNewerVersion] if ci cannot be
+// written as a create-index change of a commit object within [MaxRecordSize].
+func CheckCreateIndex(ci *s4qlpb.CreateIndex) error {
+	return checkValidChange(s4qlpb.Change_builder{CreateIndex: ci}.Build(), MaxRecordSize)
+}
+
+// CheckAnnotation returns an error wrapping [ErrMalformed] or [ErrNewerVersion] if a cannot be
+// written as an annotation of a commit object within [MaxRecordSize].
+func CheckAnnotation(a *s4qlpb.Annotation) error {
+	return checkValidAnnotation(a, MaxRecordSize)
+}
+
+// checkValidChange that [CommitWriter] can write within limit.
+func checkValidChange(c *s4qlpb.Change, limit int) error {
+	if err := checkChange(c); err != nil {
+		return in(err, "change")
+	}
+	_, err := checkRecordSize(c, limit)
+	return err
+}
+
+// checkValidAnnotation that [CommitWriter] can write within limit.
+func checkValidAnnotation(a *s4qlpb.Annotation, limit int) error {
+	if err := checkAnnotation(a); err != nil {
+		return in(err, "annotation")
+	}
+	_, err := checkRecordSize(a, limit)
+	return err
+}
+
+// checkRecordSize of m against limit, returning its marshalled size in bytes.
+func checkRecordSize(m proto.Message, limit int) (int, error) {
+	size := marshalOptions.Size(m)
+	if size > limit {
+		return 0, refuse(ErrMalformed, "record is %v bytes, above the limit of %v", size, limit)
+	}
+	return size, nil
+}
 
 // commitVersion is the version of the commit object format that this package reads and writes.
 const commitVersion = 0

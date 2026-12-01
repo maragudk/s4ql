@@ -26,10 +26,6 @@ const batchSize = 1 << 20
 // lengths of at most ten.
 const headroom = 2 * (5 + binary.MaxVarintLen64)
 
-// marshalOptions for everything that [CommitWriter] writes, so that the same commit object is always
-// the same bytes with the same version of the Protocol Buffers library.
-var marshalOptions = proto.MarshalOptions{Deterministic: true}
-
 // CommitWriter of one commit object, which writes it as a stream: the header first, then the
 // changes, then the annotations, so that it never holds the whole commit object in memory. The
 // bytes it writes are a valid encoding of one [s4qlpb.CommitObject], the same bytes as marshalling
@@ -147,8 +143,8 @@ func (w *CommitWriter) change(c *s4qlpb.Change) error {
 	if err := w.startChange(); err != nil {
 		return err
 	}
-	if err := checkChange(c); err != nil {
-		return w.fail(in(err, "change"))
+	if err := checkValidChange(c, w.maxRecordSize); err != nil {
+		return w.fail(err)
 	}
 	if err := w.flush(); err != nil {
 		return err
@@ -256,8 +252,8 @@ func (w *CommitWriter) Annotate(a *s4qlpb.Annotation) error {
 	if w.err != nil {
 		return w.err
 	}
-	if err := checkAnnotation(a); err != nil {
-		return w.fail(in(err, "annotation"))
+	if err := checkValidAnnotation(a, w.maxRecordSize); err != nil {
+		return w.fail(err)
 	}
 	if err := w.flush(); err != nil {
 		return err
@@ -311,14 +307,14 @@ func (w *CommitWriter) flush() error {
 
 // writeRecord of [s4qlpb.CommitObject]: its tag, its length, and the message m.
 func (w *CommitWriter) writeRecord(field protowire.Number, m proto.Message) error {
-	size := marshalOptions.Size(m)
-	if size > w.maxRecordSize {
-		return w.fail(fmt.Errorf("%w: record is %v bytes, above the limit of %v", ErrMalformed, size, w.maxRecordSize))
+	size, err := checkRecordSize(m, w.maxRecordSize)
+	if err != nil {
+		return w.fail(err)
 	}
 	record := protowire.AppendTag(make([]byte, 0, size+headroom), field, protowire.BytesType)
 	record = protowire.AppendVarint(record, uint64(size))
 	start := len(record)
-	record, err := marshalOptions.MarshalAppend(record, m)
+	record, err = marshalOptions.MarshalAppend(record, m)
 	if err != nil {
 		return w.fail(err)
 	}
