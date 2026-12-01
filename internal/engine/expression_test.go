@@ -141,8 +141,8 @@ const (
 //   - "Not supported" must be a refusal of [arithmeticRefusals], and one of them must come if there are
 //     any: the engine may give any of them, since their order is the engine's own, which its own tests
 //     pin. A refusal comes before anything is computed or read, so where one is due nothing else may
-//     come but SQLite's `string or blob too big` of a literal or an argument, which comes with the
-//     lengths, before the refusals, as [pair.leafTooLong] says.
+//     come but SQLite's `string or blob too big` of a literal or an argument, which the engine
+//     measures before some of the refusals, as [pair.leafTooLong] says.
 //   - An evaluation error must be justified by SQLite: SQLite's result of the failing operator alone,
 //     on its operands, must show the quirk that s4ql refuses, for a row that the documented rule may
 //     evaluate, as [pair.justify] says, and the error of a subquery that found a second row must be at
@@ -221,9 +221,14 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 }
 
 // leafTooLong reports whether a literal or an argument of the select, the update, the delete, or the
-// upsert s, with the arguments args, is a text or a blob longer than the length limit of the pair: the
-// engine gives SQLite's `string or blob too big` for it with the lengths of the statement, before any
-// refusal.
+// upsert s, with the arguments args, is a text or a blob longer than the length limit of the pair, for
+// which the engine may give SQLite's `string or blob too big` where a refusal is due. It accepts more
+// than the engine's order. The engine measures an argument and a literal alone with the lengths,
+// before the refusals of types, of a LIMIT, and of the order, and a literal inside an expression when
+// it binds the expression: one of SET before the types of SET, and one of WHERE after them, among the
+// refusals of WHERE in the order of the text. So for `update t set s = 1 where s = lower('<too
+// long>')` the engine refuses the type of SET, and the check would also accept the error of the
+// length.
 func (p *pair) leafTooLong(s stmt.Statement, args []any) bool {
 	limit := p.i.limit
 	if limit == 0 {
@@ -3347,6 +3352,11 @@ func TestEngine_text(t *testing.T) {
 			{"update t set n = ? || ?", []any{a60, b60}, "not supported", tooBig},
 			{"update t set n = lower(?) where u = ? || ?", []any{"a", a60, b60}, "not supported", tooBig},
 			{"update t set u = ? || ?, n = ? || 'x' where n = ? / ?", []any{a60, b60, "a", int64(1), int64(0)}, "not supported", ""},
+			// A literal that is too long inside an expression of WHERE is measured when the expression is
+			// bound, after the types of SET, so the refusal of SET comes first; a literal alone is measured
+			// with the lengths, before every refusal.
+			{"update t set u = 1 where u = lower('" + strings.Repeat("a", 1001) + "')", nil, "not supported", tooBig},
+			{"update t set u = 1 where u = '" + strings.Repeat("a", 1001) + "'", nil, tooBig, tooBig},
 		} {
 			var got answer
 			if strings.HasPrefix(c.src, "select") {

@@ -22,7 +22,8 @@ import (
 //   - "Not supported" must be a refusal of [stmttest.UpsertRefusals]: the engine may give any of
 //     them, since their order is the engine's own, which its own tests pin. A refusal comes before
 //     anything is computed, so where one is due nothing else may come but SQLite's `string or blob too
-//     big` of a literal or an argument, which comes with the lengths, as [pair.leafTooLong] says.
+//     big` of a literal or an argument, which the engine measures before some of the refusals, as
+//     [pair.leafTooLong] says.
 //   - An evaluation error must be justified by SQLite: SQLite's result of the failing operator alone,
 //     on its operands, must show the quirk that s4ql refuses, for its one value where the operator
 //     has no column, also inside an expression with a column, since the documented rule computes it
