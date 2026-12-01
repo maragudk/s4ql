@@ -474,9 +474,13 @@ func TestGenerator_ValueFirst(t *testing.T) {
 	t.Run("should keep the sides of a comparison of two sides with a column, where neither or both are a column alone, and turn the others, with ValueFirst", func(t *testing.T) {
 		g := stmttest.NewGenerator(rand.New(rand.NewPCG(17, 18)), pools)
 		g.Parameters, g.ValueFirst = 2, 1
-		column := func(raw string) stmt.Expression { return stmt.Expression{Kind: stmt.ExprColumn, Column: stmt.Name{Raw: raw}} }
+		column := func(raw string) stmt.Expression {
+			return stmt.Expression{Kind: stmt.ExprColumn, Column: stmt.Name{Raw: raw}}
+		}
 		value := func(v stmt.Value) stmt.Expression { return stmt.Expression{Kind: stmt.ExprValue, Value: v} }
-		add := func(a, b stmt.Expression) stmt.Expression { return stmt.Expression{Kind: stmt.ExprAdd, Operands: []stmt.Expression{a, b}} }
+		add := func(a, b stmt.Expression) stmt.Expression {
+			return stmt.Expression{Kind: stmt.ExprAdd, Operands: []stmt.Expression{a, b}}
+		}
 		g.Where = func(stmt.Name) []stmt.Condition {
 			return []stmt.Condition{
 				// Kept: an expression of a column compared with an expression of a column.
