@@ -16,13 +16,10 @@ import (
 // pageSettings are those of the simulator page: a starts alone, b stands by, and the client calls a.
 const pageSettings = `"workload": {"callers": 0}, "client": {"instance": "a"}, "standby": true`
 
-// sql sends the statement of the box in the session l, advances until it has ended, and returns the
+// finishSQL advances the session l until the pending statement of the box has ended, and returns the
 // event that ends its call, and the answer of the advance.
-func (l *live) sql(text string) (simulator.Event, simulator.Live) {
+func (l *live) finishSQL() (simulator.Event, simulator.Live) {
 	l.t.Helper()
-	body, err := json.Marshal(simulator.Action{Do: "sql", SQL: text})
-	is.NotError(l.t, err)
-	l.act(string(body))
 	from := len(l.events)
 	a := l.do("advance", `{"by": 120000, "until": "sql"}`)
 	for _, e := range l.events[from:] {
@@ -30,8 +27,30 @@ func (l *live) sql(text string) (simulator.Event, simulator.Live) {
 			return e, a
 		}
 	}
-	l.t.Fatalf("the statement %q has not ended after the advance", text)
+	l.t.Fatal("the statement of the box has not ended after the advance")
 	return simulator.Event{}, a
+}
+
+// sql sends the statement of the box in the session l, asserts that it is accepted, advances until it
+// has ended, and returns the event that ends its call, and the answer of the advance.
+func (l *live) sql(text string) (simulator.Event, simulator.Live) {
+	l.t.Helper()
+	body, err := json.Marshal(simulator.Action{Do: "sql", SQL: text})
+	is.NotError(l.t, err)
+	a := l.act(string(body))
+	var accepted bool
+	for _, e := range a.Events {
+		if e.Kind == "action" {
+			if e.What != "done" {
+				l.t.Fatalf("the statement %q was %s: %s", text, e.What, e.Text)
+			}
+			accepted = true
+		}
+	}
+	if !accepted {
+		l.t.Fatalf("the statement %q produced no action event", text)
+	}
+	return l.finishSQL()
 }
 
 // served starts a session with the page's settings, and advances it until a serves.
@@ -177,14 +196,7 @@ func TestEngine_box(t *testing.T) {
 		is.Equal(t, "ignored", a.Events[0].What)
 		is.Equal(t, "a statement of the box is on its way", a.Events[0].Text)
 
-		from := len(k.events)
-		a = k.do("advance", `{"by": 60000, "until": "sql"}`)
-		var end simulator.Event
-		for _, e := range k.events[from:] {
-			if e.Caller == "box" && e.What != "started" {
-				end = e
-			}
-		}
+		end, a := k.finishSQL()
 		is.Equal(t, "committed", end.What, end.Error)
 		is.True(t, a.T >= end.T && a.T < end.T+1000, fmt.Sprint("the advance stops at ", a.T, " just after the end at ", end.T))
 		is.True(t, a.T < before+60_000, "far before the end of the advance")
@@ -192,15 +204,10 @@ func TestEngine_box(t *testing.T) {
 		// A switch of the requests right after the action leaves the statement on the instance that
 		// its event names.
 		a = k.act(`{"do": "sql", "sql": "select * from u"}`)
+		is.Equal(t, "done", a.Events[0].What)
 		is.Equal(t, "a", a.Events[0].Instance)
 		k.act(`{"do": "client", "instance": "b"}`)
-		from = len(k.events)
-		k.do("advance", `{"by": 60000, "until": "sql"}`)
-		for _, e := range k.events[from:] {
-			if e.Caller == "box" && e.What != "started" {
-				end = e
-			}
-		}
+		end, _ = k.finishSQL()
 		is.Equal(t, "a", end.Instance)
 		is.Equal(t, "served", end.What, end.Error)
 
@@ -218,12 +225,13 @@ func TestEngine_box(t *testing.T) {
 
 		// While the connection to S3 hangs, the write waits, and is not committed at its timeout.
 		k.act(`{"do": "hangNetwork", "instance": "a", "on": true}`)
-		k.act(`{"do": "sql", "sql": "insert into t values (1)"}`)
-		a := k.advance(10_000)
+		a := k.act(`{"do": "sql", "sql": "insert into t values (1)"}`)
+		is.Equal(t, "done", a.Events[0].What)
+		a = k.advance(10_000)
 		for _, e := range a.Events {
 			is.True(t, e.Caller != "box" || e.What == "started", "the write waits for S3")
 		}
-		e, _ = k.sql("select 1")
+		e, _ = k.finishSQL()
 		is.Equal(t, "not_committed", e.What, e.Error)
 		k.act(`{"do": "hangNetwork", "instance": "a"}`)
 
