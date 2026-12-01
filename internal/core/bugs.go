@@ -107,4 +107,7 @@ type bugs struct {
 	// scanLeaseOverStop makes a scan of a write transaction that the lease task ended look at that
 	// end before the stop at each row, so that it ends with the error of the end after a stop.
 	scanLeaseOverStop bool
+	// closeHidesStop makes [Tx.Rollback] and [ReadTx.Close] return nil once [DB.Close] has begun,
+	// also after a stop for another cause before it.
+	closeHidesStop bool
 }

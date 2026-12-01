@@ -588,8 +588,13 @@ func (d *DB) stoppedError() error {
 // [DB.Close], and err otherwise, but for the stop by [DB.Close] itself. A stop by [DB.Close] leaves
 // the end nothing to report.
 func (d *DB) endError(err error) error {
-	stopped := d.stoppedError()
+	d.mu.Lock()
+	stopped, closing := d.stopped, d.closing
+	d.mu.Unlock()
 	switch {
+	case closing && d.bugs.closeHidesStop:
+		// The planted bug.
+		return nil
 	case stopped == nil:
 		return err
 	case !errors.Is(stopped, ErrClosed):

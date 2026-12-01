@@ -1538,6 +1538,16 @@ var plantedBugs = []plantedBug{
 		control:  new(plant(diskWorkload, "scanLeaseOverStop")),
 		symptoms: []string{"the suspended scan of an idle write transaction after a stop gave"},
 	},
+	{
+		// A transaction must end after the instance stopped for a failure and was then closed, as one
+		// does that sat idle through the stop while the supervisor closed the instance. The control
+		// has no idle callers.
+		bug:      "closeHidesStop",
+		name:     "an end of a transaction that hides a stop for a failure behind the close that followed it",
+		workload: plant(diskIdleWorkload, "closeHidesStop"),
+		control:  new(plant(diskWorkload, "closeHidesStop")),
+		symptoms: []string{"after a stop gave <nil>"},
+	},
 }
 
 // disking is [diskWorkload] whose disk fails only operations of the given kinds of
