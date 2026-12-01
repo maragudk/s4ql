@@ -1102,8 +1102,11 @@ async function landing(p) {
     await until(() => fig.dataset.aloft === undefined && !p.win.document.querySelector(".portal"));
     await p.frames(2);
     watch.disconnect();
-    const f = fig.getBoundingClientRect(), on = fig.parentElement.getBoundingClientRect(), cols = svg.dataset.cols.split(" ").map(Number), px = f.width / 15;
-    return { held, poses, away, frame: fig.parentElement, feet: f.bottom, line: on.top, inside: f.left + px * cols[0] >= on.left - 0.5 && f.left + px * (cols[1] + 1) <= on.right + 0.5 };
+    // inside says whether the body of its pose, without the dots of a dizzy pose, is on the line,
+    // inside the frame's border.
+    const frame = fig.parentElement, f = fig.getBoundingClientRect(), on = frame.getBoundingClientRect(), cols = svg.dataset.cols.split(" ").map(Number), px = f.width / 15;
+    const a = on.left + frame.clientLeft, b = a + frame.clientWidth;
+    return { held, poses, away, frame, feet: f.bottom, line: on.top, inside: f.left + px * cols[0] >= a - 0.5 && f.left + px * (cols[1] + 1) <= b + 0.5 };
   };
   // see the box, its middle in the middle of the viewport, or with top, its top line 300 px down.
   const see = async (el, top) => {

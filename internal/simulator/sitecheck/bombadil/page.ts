@@ -131,13 +131,15 @@ export const watch = extract((state) => {
     // involved: the figure's listener on its own element lands it, between this page's listener of
     // the capture phase, which sees where its feet are while it is carried, and its listener of the
     // bubble phase, which sees where it went. It goes away through the portals, or it is in the frame
-    // that it falls to, whose top line is level with its feet or below them and reaches over them.
+    // that it falls to, whose top line is level with its feet or below them, by page.js's 2 px, PX,
+    // and reaches over them.
     // Only a press that started on the figure at rest and picked it up counts, and not under reduced
-    // motion, where a drop with no line below lands on a line in view at once.
+    // motion, where a drop with no line under its feet lands on a line in view at once. The press of
+    // another pointer meanwhile, such as a second finger, does not end the one that is followed.
     let pressed = null, held = null;
     w.addEventListener("pointerdown", (e) => {
       const fig = d.getElementById("figure");
-      pressed = fig && e.target === fig && !fig.hasAttribute("data-aloft") && !fig.dataset.away ? e.pointerId : null;
+      if (fig && fig.contains(e.target) && !fig.hasAttribute("data-aloft") && !fig.dataset.away) pressed = e.pointerId;
     }, true);
     const up = (e) => {
       const fig = d.getElementById("figure");
@@ -153,7 +155,7 @@ export const watch = extract((state) => {
       held = null;
       if (!fig || !h || fig.dataset.away || out.strayDrop) return;
       const frame = fig.parentElement, fr = frame.getBoundingClientRect();
-      if (frame.matches(".requests, .node, .box, .s3, .logs, .ask-box") && fr.top >= h.feet - 2.5 && fr.left - 0.5 <= h.x && h.x <= fr.right + 0.5) return;
+      if (frame.matches(".requests, .node, .box, .s3, .logs, .ask-box") && fr.top >= h.feet - 2.01 && fr.left - 0.5 <= h.x && h.x <= fr.right + 0.5) return;
       out.strayDrop = `let go with its feet at ${Math.round(h.x)}, ${Math.round(h.feet)}, it went to ${frame.className || frame.tagName} from ${Math.round(fr.left)} to ${Math.round(fr.right)}, with its line at ${Math.round(fr.top)}`;
     };
     for (const type of ["pointerup", "pointercancel"]) {
