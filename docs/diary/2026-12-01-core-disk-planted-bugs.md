@@ -99,3 +99,71 @@ Keeping the symptoms apart: `wentOn` names the armed kind, so a statement write 
 ### Future work
 
 The sixth bug, recorded in `/docs/todo/storage-core-tests.md`.
+
+## Step 3: The nightly sizes, three false alarms, and the nightly step
+
+**Author:** builder (core-disk-planted-bugs)
+
+### Prompt Context
+
+**Verbatim prompt:** "A real fault that a seed finds is a result. [...] The nightly runs the core's simulation. [...] Add `TestSimulation` of `internal/core` at 1,000 seeds [...] measure the whole test at that size once, and put it in the job where it fits by duration"
+
+**Interpretation:** run `TestSimulation` and the new planted bugs at the nightly's 1,000 seeds, treat each failing seed as a finding until shown otherwise, and add a nightly step.
+
+**Inferred intent:** the nightly must not fail on the first night for an oracle that is too narrow, as it did on 2026-11-26.
+
+### What I did
+
+`S4QL_SIM_SEEDS=1000 go test -count=1 -run '^TestSimulation$' -timeout 150m -v ./internal/core/` failed one seed, 750 of the workload `disk`: "the cache of b2 is at 42fdd14b after the restart, and was at 3babe88e at the crash". The replay (`-replay 750 -workload disk`) showed the commit of the cache after the manifest swap failing with `SQLITE_IOERR_FSYNC` (1034), the stop, and a crash 0.1 s later; the copy's recovery found the frames that SQLite had written for that commit, which the crashed instance's connections did not see. Not a fault of s4ql: the commit object is in the log. The restart check in `workload.run` now accepts the one commit after the position at the crash when the crashed instance stopped for a failed sync, with a marker.
+
+`S4QL_SIM_SEEDS=1000 go test -count=1 -run '^TestSimulation_plantedBugs$/(...)' ./internal/core/` for the five bugs failed two of them:
+
+- "seed 118 found something else: the cache of a2 failed 2 reads, and the instance did not stop for it" (`scanEndsAtError`) and "seed 200 found something else: the cache of a failed 1 writes, and the instance did not stop for it: <nil>" (`localAsBroken`). Replays showed a read that failed inside a `Tx.Commit` that rolled the cache back, an empty commit after a table was created and dropped, and a commit whose caller's context ran out: the open item of reads that SQLite swallows in the core's own rollbacks, now reached with the small page cache. The close named the kind armed after the read. `run.write` now excuses such reads around a commit that commits nothing or is not acknowledged, through the same closure as the rollback.
+- The rerun then failed seed 32 with "the instance stopped: ... begin: sqlite: disk I/O error (code 266)": the next `Begin` on the writer gave the swallowed read's error with no new failure, so moving `faultsAtOpen` for a swallowed read hid the cause of a legitimate stop. Swallowed reads now go into `node.swallowed`, which only the close subtracts.
+- Both controls that failed syncs found their bug ("b stopped for a broken log after its disk failed a sync", "a scan ... gave its rows without an error after the disk of b failed a sync"): a small page cache spills pages inside a replay and a scan of a write transaction, and syncs fail there. The two controls fail spool files only.
+
+Nightly: a step in the job `simulation-core`, in its fourth shard only, which took the least time (14 minutes against 17 to 22 on 2026-12-01).
+
+### Why
+
+Each seed was a false alarm of the oracle, shown by its replay to come from SQLite's behaviour, so each excuse is as narrow as the trace that caused it.
+
+### What worked
+
+The final run at 1,000 seeds passed in 499 s (the first, with the machine busy with another builder's runs, took 895 s; the disk workload took 278 s and 617 s): 0 pairs differed, 163 statements failed for a failed write of the cache, 3,531 tries to release the lease after a stop for the disk, 1 restart recovered a commit whose sync failed. All five bugs pass at 1,000 seeds: `noReleaseAfterStop` found in 993 seeds, `fullNotLocal` 753, `writeFailsTxOnly` 336, `localAsBroken` 68, `scanEndsAtError` 50, each with 0 of 1,000 of its control and 0 without the bug.
+
+### What didn't work
+
+The commands and errors above. The background test runs were moved to the background by the harness after three minutes, so waiting went through a monitor.
+
+### What I learned
+
+SQLite's error state after a swallowed rollback read can outlive the rollback, so the next `Begin` on that connection fails with `SQLITE_IOERR_READ`; the pin in `TestTx_readFails` did not meet this.
+
+### What was tricky
+
+Telling a planted bug that is found by "something else" from a false alarm of the oracle: each needed a replay of the seed with `-bug` and a look at what the instance did between the arm and the failure.
+
+### What warrants review
+
+The excuse around a commit that is not acknowledged covers reads of other tasks while the commit waits for the store (the review's first finding, recorded in a comment): a fault of the core that keeps a read transaction from stopping is missed when it meets such a commit.
+
+### Future work
+
+The sixth planted bug; reads swallowed in `DB.Begin` and `Tx.endForLease`, both in `/docs/todo/storage-core-tests.md`.
+
+## Step 4: Self-review
+
+**Author:** builder (core-disk-planted-bugs)
+
+### Prompt Context
+
+**Verbatim prompt:** "When done: self-review, push the branch, open a pull request"
+
+**Interpretation:** run the code-review skill over `origin/main...HEAD`, act on what matters, and run the checks of the brief.
+
+**Inferred intent:** hand back a branch whose new checks raise no false alarm at the nightly's size.
+
+### What I did
+
+The code-review skill (medium) reported three important findings and three nits. Acted on: the check of a stop for `ErrLogBroken` now subtracts swallowed reads; the comment of the nightly said that the minimums were not checked, which was wrong; the excuse around a commit that is not acknowledged got a comment on what it can miss. Left, with reasons: a `releaseOnce` that returns without an event while the instance takes itself for the holder (it returns early only when its context is cancelled, which happens only once Close has begun, after the check, or when the instance does not hold the lease, which `d.holder` tracks with `d.version`; 3,531 checks passed at 1,000 seeds); the timeout of the fourth shard (14 minutes, plus one planted bug of about 4 minutes at 1,000 seeds and 8 to 15 minutes of `TestSimulation` locally, inside 180); and the three planted bugs that return with "NOT CHECKED" in the browser build, as the test already does for a run of fewer seeds than the default; the lead may prefer to leave them out of the list in that build.
