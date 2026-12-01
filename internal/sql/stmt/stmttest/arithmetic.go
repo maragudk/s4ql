@@ -1016,7 +1016,7 @@ func (w *walk) set(columns []TableColumn, set []stmt.Assignment, positions []int
 		}
 		value, valueArgs := TermText(set[i].Value, nil, args)
 		w.steps = append(w.steps, walkStep{notNull: c.Name})
-		text.WriteString(fmt.Sprintf(" when (%v) is null then %v", value, 4*len(w.steps)))
+		fmt.Fprintf(&text, " when (%v) is null then %v", value, 4*len(w.steps))
 		bound = append(bound, valueArgs...)
 	}
 	if text.Len() == 0 {
