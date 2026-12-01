@@ -991,18 +991,24 @@ func (r *run) write(ctx context.Context, n *node, d *core.DB) {
 		}
 		return
 	}
+	// swallowed excuses the reads that failed since the disk of n had made the given number of
+	// failures, in a call that rolled the transaction of the cache back and stopped nothing. SQLite's
+	// rollback reads again pages that the transaction changed, and gives no error when such a read
+	// fails, as TestTx_readFails shows: so such a read needs no stop.
+	swallowed := func(faults int) {
+		if failed := n.faults() - faults; failed > 0 && d == n.current() && !isStopped(d) && n.armedKind() == "read" {
+			n.faultsAtOpen.Add(int64(failed))
+			world.Trace(ctx, "the rollback of SQLite swallowed the failed read of %v", n.name)
+		}
+	}
 	rollback := func() {
 		faults := n.faults()
 		err := tx.Rollback(ctx)
 		if err != nil && !expected(err) {
 			o.violate(ctx, world, "rollback: %v", err)
 		}
-		// SQLite's rollback reads again pages that the transaction changed, and gives no error when such
-		// a read fails, as TestTx_readFails shows: so a read that fails in a rollback that gives no
-		// error, and stops nothing, needs no stop.
-		if failed := n.faults() - faults; failed > 0 && err == nil && d == n.current() && !isStopped(d) && n.armedKind() == "read" {
-			n.faultsAtOpen.Add(int64(failed))
-			world.Trace(ctx, "the rollback of SQLite swallowed the failed read of %v", n.name)
+		if err == nil {
+			swallowed(faults)
 		}
 	}
 
@@ -1045,6 +1051,7 @@ func (r *run) write(ctx context.Context, n *node, d *core.DB) {
 	o.mu.Lock()
 	o.attempts = append(o.attempts, a)
 	o.mu.Unlock()
+	faults := n.faults()
 	err = tx.Commit(ctx)
 	returned := o.count.Add(1)
 	state := failed
@@ -1053,6 +1060,10 @@ func (r *run) write(ctx context.Context, n *node, d *core.DB) {
 		state = acknowledged
 	case errors.Is(err, core.ErrOutcomeUnknown):
 		state = unknownState
+	}
+	// A commit of nothing, and one that is not acknowledged, roll the transaction of the cache back.
+	if state != acknowledged || len(a.effect) == 0 {
+		swallowed(faults)
 	}
 	o.mu.Lock()
 	a.state, a.returned = state, returned
