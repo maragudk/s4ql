@@ -2783,7 +2783,9 @@ func (r *run) computed(a *attempt) []*s4qlpb.Value {
 // the statement, as [attempt.subqueries] holds them, each value must be the one that SQLite finds on
 // the database of o, as [subqueryCall.check] says, and SQLite runs the text with each subquery
 // replaced by a parameter bound to that value, as [subqueryCall.flatten] gives it. A
-// statement whose subqueries the engine did not compute, and one of no attempt, runs as it is. What
+// statement whose subqueries the engine did not compute, and one of no attempt, runs as it is. A
+// statement that the engine refused computed none, since a refusal comes before anything is computed,
+// so values of one are a violation. What
 // the values reach is counted as events after where, and not for an empty where, as for the log that
 // a transaction began from, whose values [run.verify] counts.
 func (r *run) flattened(o *oracle, a *attempt, src string, args []any, where string) (string, []any, string) {
@@ -2795,6 +2797,9 @@ func (r *run) flattened(o *oracle, a *attempt, src string, args []any, where str
 	r.mu.Unlock()
 	if computed == nil {
 		return src, args, ""
+	}
+	if a.answer.err == "not supported" {
+		return src, args, fmt.Sprintf("the engine computed %v subqueries of %q, which it refused, where a refusal comes before anything is computed", len(computed), src)
 	}
 	s, err := stmt.Check(src)
 	if err != nil || s == nil || !subqueried(s) || len(args) != s.Parameters() {

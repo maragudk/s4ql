@@ -5430,9 +5430,6 @@ func TestPair(t *testing.T) {
 				// The second of two subqueries finds two rows, after the first found one.
 				{src: "select v1 from t4 where v1 = (select v1 from t3) and v4 = (select v1 from t1)", c: callQuery, fails: "(select v1 from t1)"},
 				{src: "delete from t4 where v1 = (select v1 from t3) and v4 = (select v1 from t1)", c: callExec, fails: "(select v1 from t1)"},
-				// s4ql refuses the SET of this update, of an integer for a column of type TEXT, after its
-				// subquery, which fails first.
-				{src: "update t4 set v2 = 1 where v1 = (select v1 from t1)", c: callExec, fails: "(select"},
 				// Both subqueries find two rows: s4ql computes them in the order of the text, and the
 				// error is that of the first.
 				{src: "select v1 from t4 where v1 = (select v1 from t1) and v4 = (select v1 from t1 order by v1 desc)", c: callQuery, fails: "(select"},
@@ -5469,9 +5466,13 @@ func TestPair(t *testing.T) {
 					is.EqualSlice(t, c.rows, got.rows, c.src)
 				}
 			}
-			// The SET of the update above, whose subquery finds one row, is refused.
-			refused := run(t, p.s, callExec, "update t4 set v2 = 1 where v1 = (select v1 from t3)", [][]any{nil}, s4qlText)
-			is.True(t, refused.notSupported(), refused.String())
+			// s4ql refuses the SET of an update, of an integer for a column of type TEXT, before it computes
+			// its subquery, whether the subquery finds two rows or one.
+			for _, src := range []string{"update t4 set v2 = 1 where v1 = (select v1 from t1)", "update t4 set v2 = 1 where v1 = (select v1 from t3)"} {
+				got, failure := p.stepRuns(src, callExec, false, [][]any{nil})
+				is.Equal(t, "", failure, src)
+				is.True(t, got.notSupported(), got.String())
+			}
 			// A prepared delete with RETURNING through Exec, whose first run fails and whose second
 			// deletes a row, which SQLite counts by its rows.
 			const runs = "delete from t4 where v1 = (select v1 from t1 where v1 >= ?) returning v1"
@@ -5526,13 +5527,13 @@ func TestPair(t *testing.T) {
 		failure := p.compare("select v1 from t4 where v1 = (select v1 from t1) and v4 = ? + 1", callQuery, false, [][]any{{nil}}, outcome{call: callQuery, failed: "query", err: "s4ql: subquery used as a value gave more than one row (at offset 29)"}, p.o)
 		is.True(t, strings.Contains(failure, "computes none"), failure)
 
-		// An error that comes after the subqueries, where one finds two rows: the refusal of SET, as
-		// s4ql gives it where the subquery finds one row, and SQLite's error of a row that the update
-		// writes, as SQLite gives it with the value of the first row.
+		// The refusal of SET comes before the subqueries, so it is right whether the subquery finds one
+		// row or two. SQLite's error of a row that the update writes comes after them, where one finds two
+		// rows, as SQLite gives it with the value of the first row.
 		set := run(t, p.s, callExec, "update t4 set v2 = 1 where v1 = (select v1 from t3)", [][]any{nil}, s4qlText)
 		is.True(t, set.notSupported(), set.String())
 		check("update t4 set v2 = 1 where v1 = (select v1 from t3)", callExec, set, false, "")
-		check("update t4 set v2 = 1 where v1 = (select v1 from t1)", callExec, set, true, "so that it fails with")
+		check("update t4 set v2 = 1 where v1 = (select v1 from t1)", callExec, set, false, "")
 		notNull := run(t, p.o, callExec, "update t3 set v2 = null where v1 = (select v1 from t1)", [][]any{nil}, mattnText)
 		is.True(t, strings.Contains(notNull.err, "NOT NULL constraint failed"), notNull.String())
 		check("update t3 set v2 = null where v1 = (select v1 from t1)", callExec, notNull, true, "so that it fails with")
