@@ -45,3 +45,54 @@ Nothing yet.
 ### Future work
 
 None yet.
+
+## Step 2: The workload `disk`, its two findings, and its floors
+
+**Author:** builder (core-sim-io-faults)
+
+### Prompt Context
+
+**Verbatim prompt:** (as in step 1)
+
+**Interpretation:** build the faults, run them at the default size and at the nightly's 1,000 seeds, and treat what they find as results.
+
+**Inferred intent:** a simulation that can tell a swallowed or misreported local failure from a correct stop.
+
+### What I did
+
+In `/internal/core/simulation_test.go`: a field `diskFaults` of the workload; per node a `spoolFaults` (from `/internal/core/spool_test.go`, which got `disarm`) beside its `faultvfs` VFS; `node.faults`, `node.arm`, `node.disarm`, and the kind last armed; `run.disk`, which arms one fault at a time at a random moment and only while the database serves; `run.reopen`, which opens again after an open that a fault failed; `localFault` and `ioFault`, which replace `failedSync`; and in `run.stopped` a trace line for the stop and for the open after it, and a check that a new `Begin` and a new `Reader` fail with the error of the stop. `run.close` checks every kind of failure where it checked only syncs, and its message keeps the words that the symptom of `ignoreCheckpointError` matches ("syncs, and the instance did not stop for it", from the kind "sync"). In `/internal/core/workloads_test.go`: `diskWorkload`, a subtest of `TestSimulation`, `-workload disk` for the replay, markers for each kind fired, stopped for, and opened after, and `diskReaches`. `/internal/core/export_test.go` exports `ErrTxEnded`.
+
+The first 1,000 seeds (`S4QL_SIM_SEEDS=1000 go test -count=1 -run '^TestSimulation$/disk' ./internal/core/ -v`) failed 28 seeds, with two violations:
+
+- 26 seeds: `rollback: sqlite: cannot rollback - no transaction is active (code 1)`. Seed 158: a read of an upsert failed, SQLite rolled the whole transaction back, the core stopped, and the caller's `Tx.Rollback` ran `rollback` on a connection that had no transaction. Reduced to a subtest of `TestTx_readFails`, red before the fix, and fixed in `Tx.Rollback` in `/internal/core/tx.go`: a connection in autocommit is `errTxEnded`, so the rollback gives the error of the stop.
+- 2 seeds (315, 324): `the cache of b failed 1 reads, and the instance did not stop for it: <nil>`. A throwaway sweep of the read that fails, over a transaction that creates a table, deletes, and rolls back, put the failure inside the rollback. SQLite's `sqlite3RollbackAll` is void and drops the error of `sqlite3BtreeRollback`, whose `pagerUndoCallback` reads again the pages that a cursor still holds; the pager goes into its error state and resets at the next transaction. Pinned by a second subtest of `TestTx_readFails`, and the simulation's write excuses a read that fails inside a `Tx.Rollback` that gives no error and stops nothing.
+
+The second 1,000 seeds passed, with 0 pairs of traces that differed, in 3m12s.
+
+### Why
+
+The spec's rules ("A local I/O failure stops the instance", "Recovery from a stop is a normal start") are the oracle, so every failure of the disk while a database is open must end in a stop that carries an I/O cause, and the reopen and the checks of the end must hold.
+
+### What worked
+
+Running every seed twice already showed that the faults replay: the first run differed in 13 of 20 seeds, and only because the error of a failed spool file named its random temporary path; naming it by its kind made all pairs equal. The simulation is fast: 20 seeds, twice each, in about 3 seconds.
+
+### What didn't work
+
+The first fix put the autocommit check into `tx.rollback`, which `Tx.Commit` also calls after the cache's own `commit` under the planted bug `cacheFirst`; it would have stopped the instance there and changed the bug. Moved to `Tx.Rollback`. A first pinning test on the 4,000 rows of `TestTx_readFails`'s set-up did not read in the rollback (`Expected "1", but got "0"`), and the set-up of the sweep did.
+
+### What I learned
+
+SQLite does not report a failed read during the rollback of a WAL transaction; a spec rule about failures the instance cannot see needs that caveat in the simulation's oracle, not in the core.
+
+### What was tricky
+
+Attributing a stop to a kind of fault, and the shell guard of the worktree refusing compound commands with `git` in some forms.
+
+### What warrants review
+
+The narrowness of the excuse in the closure `rollback` of `run.write`, and whether `Tx.Rollback` should give the error of the stop (chosen, by "every later call returns an error that carries the cause") or nil, as it does when SQLite still had the transaction.
+
+### Future work
+
+The planted bugs of item 2; a read that fails inside the rollback of `Tx.Commit`, which is not excused and no seed has met.
