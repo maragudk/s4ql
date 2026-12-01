@@ -261,9 +261,9 @@ func moduleRoot() (string, error) {
 }
 
 // checkFingerprint of what the results in out depend on against the one that they were made with,
-// and record it if out has none, so that results of other code are never reused: the files under
-// internal but this command, among them the binding of SQLite in internal/sqlite, which judges, go.mod,
-// go.sum, and the version of Go.
+// and record it if out has none, so that results of other code are never reused: the .go files at
+// the root, the files under internal but this command, among them the binding of SQLite in
+// internal/sqlite, which judges, go.mod, go.sum, and the version of Go.
 func checkFingerprint(root, out string) error {
 	h := sha256.New()
 	version, err := exec.Command("go", "env", "GOVERSION").Output()
@@ -283,6 +283,18 @@ func checkFingerprint(root, out string) error {
 	}
 	for _, name := range []string{"go.mod", "go.sum"} {
 		if err := add(filepath.Join(root, name)); err != nil {
+			return err
+		}
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") {
+			continue
+		}
+		if err := add(filepath.Join(root, e.Name())); err != nil {
 			return err
 		}
 	}
