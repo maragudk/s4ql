@@ -1261,6 +1261,25 @@ var plantedBugs = []plantedBug{
 		workload: plant(calm(hammerWorkload), "fixedOnce"),
 		symptoms: []string{"is not the one that the instance writes to"},
 	},
+	{
+		// Replay reads and writes the cache while it applies the changes of a commit object, which a
+		// catch-up does after an open and while the instance serves, and a read that fails there
+		// lands mostly in a catch-up after a reopen, whose page cache is cold. The control fails only
+		// syncs and spool files, which no change of a replay touches.
+		bug:      "localAsBroken",
+		name:     "a local failure in replay that is reported as a broken log",
+		workload: plant(disking("read", "write", "full-disk write"), "localAsBroken"),
+		control:  new(plant(disking("sync", "spool read", "spool write"), "localAsBroken")),
+		symptoms: []string{"stopped for a broken log after its disk failed"},
+	},
+}
+
+// disking is [diskWorkload] whose disk fails only operations of the given kinds of
+// [diskFaultKinds].
+func disking(kinds ...string) workload {
+	w := diskWorkload
+	w.diskKinds = kinds
+	return w
 }
 
 // TestSimulation_plantedBugs runs the workload of each bug until four seeds have found the bug,

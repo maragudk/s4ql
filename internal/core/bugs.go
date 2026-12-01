@@ -82,4 +82,8 @@ type bugs struct {
 	// unlockedCounter makes every read add to a counter without synchronisation, which is a data
 	// race.
 	unlockedCounter bool
+	// localAsBroken makes replay take a local failure of the cache, while it applies a change of a
+	// commit object, for a commit object that does not fit the cache, which stops the instance with
+	// [ErrLogBroken].
+	localAsBroken bool
 }

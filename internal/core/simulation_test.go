@@ -150,6 +150,8 @@ type workload struct {
 	// of a random kind of its cache or of its spool files, each at a random time while its callers
 	// run: see [run.disk].
 	diskFaults int
+	// diskKinds are the kinds of [diskFaultKinds] that [run.disk] arms, or all of them if it is nil.
+	diskKinds []string
 }
 
 // liveness is how long after the end of the workload some instance must serve. The store is calm
@@ -1216,6 +1218,11 @@ func (r *run) stopped(ctx context.Context, n *node, d *core.DB) {
 			r.o.violate(ctx, r.c.world, "a reader of %v failed with %v after it stopped for %v", n.name, err, cause)
 		}
 	}
+	// A local failure is never a commit object that does not fit the cache: the log is not broken
+	// because the disk failed.
+	if errors.Is(cause, core.ErrLogBroken) && int64(n.faults()) > n.faultsAtOpen.Load() {
+		r.o.violate(ctx, r.c.world, "%v stopped for a broken log after its disk failed a %v: %v", n.name, n.armedKind(), cause)
+	}
 	explained := (errors.Is(cause, core.ErrLocal) && r.w.buggify && strings.Contains(cause.Error(), "injected")) ||
 		(errors.Is(cause, format.ErrNameMismatch) && n.damagedTwice.Load()) ||
 		kind != ""
@@ -1290,7 +1297,11 @@ func (r *run) disk(ctx context.Context, n *node) {
 		if n.callers.Load() == 0 {
 			return
 		}
-		kind := diskFaultKinds[intn(n.host, len(diskFaultKinds))]
+		kinds := diskFaultKinds
+		if r.w.diskKinds != nil {
+			kinds = r.w.diskKinds
+		}
+		kind := kinds[intn(n.host, len(kinds))]
 		before := n.faults()
 		n.arm(kind)
 		world.Trace(ctx, "the disk of %v is to fail a %v", n.name, kind)
