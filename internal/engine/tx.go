@@ -261,7 +261,8 @@ func (c *Conn) ready(ctx context.Context) error {
 // Rows of a query of the transaction that no loop reads are closed first. Rows that a loop reads end
 // at the next row of the loop with [ErrTxDone], and the transaction ends then; a write transaction
 // is not committed in that case, but rolled back, and Commit fails with an error that matches
-// [ErrRowsOpen]. Commit fails with [ErrNoTx] on a connection without a transaction.
+// [ErrRowsOpen]. A read-only transaction whose rows a loop reads gives the error of the stop then,
+// on an instance that has stopped for a cause other than its close. Commit fails with [ErrNoTx] on a connection without a transaction.
 func (c *Conn) Commit(ctx context.Context) error {
 	t := c.tx
 	if t == nil {
@@ -288,7 +289,7 @@ func (c *Conn) commit(ctx context.Context, t *transaction) error {
 		c.leaveEnd(t, "commit", err)
 		return err
 	case c.leaveEnd(t, "commit", nil):
-		return nil
+		return c.e.failed()
 	case t.write != nil:
 		err = commitError(t.write.commit(ctx))
 	default:
@@ -303,9 +304,10 @@ func (c *Conn) commit(ctx context.Context, t *transaction) error {
 // its lease or has been closed, and the error of the stop, which matches [core.ErrStopped] and
 // carries the cause, on an instance that has stopped for another cause, whether the stop or the loss
 // of the lease came first. It treats rows of the transaction as [Conn.Commit] does, and a transaction
-// whose rows a loop reads ends at the next row of the loop: Rollback then returns nil, and the end,
-// which those rows make, does not give the stop. It fails with [ErrNoTx] on a connection without a
-// transaction.
+// whose rows a loop reads ends at the next row of the loop: Rollback then returns the error of the
+// stop if the instance has stopped for a cause other than its close, and nil otherwise, and the loop
+// gives the error of the stop that the end, which those rows make, meets. It fails with [ErrNoTx] on
+// a connection without a transaction.
 func (c *Conn) Rollback(ctx context.Context) error {
 	t := c.tx
 	if t == nil {
@@ -326,7 +328,7 @@ func (c *Conn) Rollback(ctx context.Context) error {
 // rollback the transaction t of the connection, which has left it, as [Conn.Rollback] says.
 func (c *Conn) rollback(ctx context.Context, t *transaction) error {
 	if c.leaveEnd(t, "rollback", nil) {
-		return nil
+		return c.e.failed()
 	}
 	if c.e.bugs.rollbackKeeps && t.write != nil && t.writes == 1 {
 		// The planted bug: the roll back commits, whatever the commit gives.

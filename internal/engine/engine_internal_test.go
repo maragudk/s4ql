@@ -597,13 +597,13 @@ func TestEngine_write(t *testing.T) {
 		is.Equal(t, "[table nosuch rollback]", fmt.Sprint(d.calls))
 	})
 
-	t.Run("should succeed with a statement of its own that does nothing when the end of its read transaction meets the stop of the instance, and fail with any other failure of that end", func(t *testing.T) {
+	t.Run("should fail with the stop of the instance for a statement of its own that does nothing when the end of its read transaction meets it, and with any other failure of that end", func(t *testing.T) {
 		d := &beginCounter{fake: newFake().with("t1", []string{"v1"})}
 		conn := newEngine(d, host.New(), Options{}).Conn()
 		d.endFails = fmt.Errorf("%w: local I/O failure", core.ErrStopped)
 		for _, src := range []string{"create table if not exists t1 (v1 int primary key) strict, without rowid", "drop table if exists nosuch"} {
 			_, err := conn.Exec(t.Context(), src)
-			is.NotError(t, err, src)
+			is.True(t, errors.Is(err, core.ErrStopped), src)
 		}
 		is.Equal(t, 0, d.begins, "the write transactions")
 
@@ -874,32 +874,79 @@ func TestEngine_query(t *testing.T) {
 		is.NotError(t, rows.Close())
 	})
 
-	t.Run("should end a loop that reads the rows to their end without an error when the end of the read transaction meets the stop of the instance", func(t *testing.T) {
+	t.Run("should end a loop that reads the rows to their end with the stop of the instance when the end of the read transaction meets it", func(t *testing.T) {
 		f := newFake().with("t1", []string{"v1"}, []int64{1}, []int64{2})
 		f.endFails = fmt.Errorf("%w: local I/O failure", core.ErrStopped)
 		rows, err := newTestConn(f, bugs{}).Query(t.Context(), "select * from t1")
 		is.NotError(t, err)
 		var n int
-		for _, err := range rows.All() {
-			is.NotError(t, err)
+		var last error
+		for row, err := range rows.All() {
+			if err != nil {
+				last = err
+				continue
+			}
+			is.True(t, row != nil)
 			n++
 		}
 		is.Equal(t, 2, n)
-		is.NotError(t, rows.Close())
+		is.True(t, errors.Is(last, core.ErrStopped))
 		is.Equal(t, 0, f.open)
 
-		// A query that finds no row ends without a row and without an error, which a driver gives as
-		// the end of the rows: [database/sql.Row.Scan] gives [database/sql.ErrNoRows].
+		// A query that finds no row ends with the stop too, which a driver gives as the error of the
+		// rows: [database/sql.Row.Scan] gives it, and not [database/sql.ErrNoRows].
 		rows, err = newTestConn(f, bugs{}).Query(t.Context(), "select * from t1 where v1 = 9")
 		is.NotError(t, err)
-		n = 0
+		last = nil
+		for _, err := range rows.All() {
+			last = err
+		}
+		is.True(t, errors.Is(last, core.ErrStopped))
+		is.Equal(t, 0, f.open)
+	})
+
+	t.Run("should give the stop of the instance from Close, also during a loop and after the end of the rows, but not after the close of the database", func(t *testing.T) {
+		stop := fmt.Errorf("%w: local I/O failure", core.ErrStopped)
+		f := newFake().with("t1", []string{"v1"}, []int64{1}, []int64{2})
+		conn := newTestConn(f, bugs{})
+
+		// Rows read to their end before the stop.
+		rows, err := conn.Query(t.Context(), "select * from t1")
+		is.NotError(t, err)
+		for _, err := range rows.All() {
+			is.NotError(t, err)
+		}
+		f.stop = stop
+		is.True(t, errors.Is(rows.Close(), core.ErrStopped))
+
+		// Rows closed before their first row.
+		f.stop = nil
+		rows, err = conn.Query(t.Context(), "select * from t1")
+		is.NotError(t, err)
+		f.stop = stop
+		is.True(t, errors.Is(rows.Close(), core.ErrStopped))
+		is.Equal(t, 0, f.open)
+
+		// Rows closed during a loop, which ends at its next row.
+		f.stop = nil
+		rows, err = conn.Query(t.Context(), "select * from t1")
+		is.NotError(t, err)
+		var n int
 		for _, err := range rows.All() {
 			is.NotError(t, err)
 			n++
+			f.stop = stop
+			is.True(t, errors.Is(rows.Close(), core.ErrStopped))
 		}
-		is.Equal(t, 0, n)
-		is.NotError(t, rows.Close())
+		is.Equal(t, 1, n)
 		is.Equal(t, 0, f.open)
+
+		// A stop by the close of the database is no failure.
+		f.stop = fmt.Errorf("%w: %w", core.ErrStopped, core.ErrClosed)
+		rows, err = conn.Query(t.Context(), "select * from t1")
+		is.NotError(t, err)
+		is.NotError(t, rows.Close())
+		f.stop = nil
 	})
 
 	t.Run("should end the read transaction when the query cannot be built, and pass on the error of a read", func(t *testing.T) {

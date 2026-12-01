@@ -3550,6 +3550,18 @@ func TestClose(t *testing.T) {
 		exec(t, second, insert1)
 	})
 
+	t.Run("should close a statement of a connection and the connection without an error after the close of the database", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		conn, err := db.Conn(t.Context())
+		is.NotError(t, err)
+		s, err := conn.PrepareContext(t.Context(), "select v1 from t1")
+		is.NotError(t, err)
+		is.NotError(t, db.Close())
+		is.NotError(t, s.Close())
+		is.NotError(t, conn.Close())
+	})
+
 	t.Run("should fail when the lease cannot be released, within the close timeout", func(t *testing.T) {
 		w := newWorld(t)
 		s := &faulty{Store: w.client()}

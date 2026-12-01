@@ -748,7 +748,7 @@ func TestTx_instance(t *testing.T) {
 		is.EqualSlice(t, []int64{1}, values(t, w.serve(t, "a"), select1))
 	})
 
-	t.Run("should roll back a write transaction that was open and idle at the stop with the stop and its cause, close rows that were open at the stop without it, end without it the rows that are read to their end after the stop, and give it for a row that a query looks for after the stop", func(t *testing.T) {
+	t.Run("should give the stop and its cause from the roll back of a write transaction that was open and idle at the stop, the close of rows that were open at the stop, the end of rows that are read to their end after the stop, a row that a query looks for after the stop, a ping, and the close of a statement of a connection, and close a connection and the database without it", func(t *testing.T) {
 		w := newWorld(t)
 		vfs, err := faultvfs.New()
 		is.NotError(t, err)
@@ -775,6 +775,15 @@ func TestTx_instance(t *testing.T) {
 		is.True(t, early.Next(), fmt.Sprint(early.Err()))
 		// A query of one row, whose scan starts only when its row is read, after the stop.
 		none := db.QueryRowContext(t.Context(), "select v1 from t1 where v1 = 9")
+		// A statement of a connection, whose close database/sql passes on, a statement of the
+		// database, whose close it does not, and a connection that has read.
+		conn, err := db.Conn(t.Context())
+		is.NotError(t, err)
+		is.EqualSlice(t, []int64{1, 2}, values(t, conn, select1))
+		connStmt, err := conn.PrepareContext(t.Context(), select1)
+		is.NotError(t, err)
+		dbStmt, err := db.PrepareContext(t.Context(), select1)
+		is.NotError(t, err)
 
 		// The cache cannot be opened for the reader of a new connection, which stops the instance.
 		vfs.Fail(faultvfs.Fault{Ops: faultvfs.Open, Files: faultvfs.MainDB, Times: 1})
@@ -789,18 +798,24 @@ func TestTx_instance(t *testing.T) {
 
 		stopped(write.Rollback())
 		is.Error(t, sql.ErrTxDone, write.Rollback())
-		is.NotError(t, early.Close())
-		// Every row was delivered before the stop, so the read is complete, and the end of its read
-		// transaction, which meets the stop, does not fail it.
+		stopped(early.Close())
+		// Every row was delivered before the stop, and the read ends after it, so it fails: database/sql
+		// closes the rows when the loop meets their end, and gives the stop from that close in Err.
 		is.True(t, !whole.Next(), "a row after the last")
-		is.NotError(t, whole.Err())
-		is.NotError(t, whole.Close())
+		stopped(whole.Err())
+		is.NotError(t, whole.Close(), "database/sql has closed the rows")
 		// The scan of a query that looks for its row after the stop is interrupted before its end, also
 		// when it would find none, so it gives the stop and not [sql.ErrNoRows].
 		stopped(none.Scan(&v))
 		// The next call that starts anything gives the stop.
 		_, err = db.QueryContext(t.Context(), select1)
 		stopped(err)
+		stopped(db.PingContext(t.Context()))
+		stopped(connStmt.Close())
+		// database/sql closes the statements of the driver of a statement of the database later, and
+		// drops the error.
+		is.NotError(t, dbStmt.Close())
+		is.NotError(t, conn.Close())
 
 		is.NotError(t, db.Close())
 		is.EqualSlice(t, []int64{1, 2}, values(t, w.serve(t, "a"), select1))

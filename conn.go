@@ -682,9 +682,16 @@ func named(args []driver.Value) []driver.NamedValue {
 	return nv
 }
 
-// Close does nothing: a prepared statement holds nothing.
+// Close holds nothing to free, and returns nil, but on an instance that has stopped for a cause other
+// than the close of the database, where it returns an error that matches [ErrStopped] and carries
+// the cause, as every call after a stop does.
 func (p *prepared) Close() error {
-	return nil
+	err := p.conn.c.db.Err()
+	if errors.Is(err, core.ErrClosed) {
+		return nil
+	}
+	// database/sql gives no context here.
+	return p.conn.c.public(context.Background(), err)
 }
 
 // result of a statement: the count of changes of its connection after it.
