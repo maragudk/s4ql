@@ -389,8 +389,8 @@ func (tx *Tx) fail(ctx context.Context, operation string, err error) error {
 	if err == nil {
 		return nil
 	}
-	if se, ok := errors.AsType[*sqlite.Error](err); ok && tx.d.bugs.writeFailsTxOnly && se.Code == 778 {
-		// The planted bug: SQLITE_IOERR_WRITE.
+	if tx.d.bugs.writeFailsTxOnly && isWriteFailure(err) {
+		// The planted bug.
 		err = fmt.Errorf("%w: %v: %w", ErrLocal, operation, err)
 	} else {
 		err = tx.d.cacheError(ctx, operation, err)

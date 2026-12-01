@@ -1337,7 +1337,7 @@ func (r *run) reopen(ctx context.Context, n *node) bool {
 		if err == nil {
 			return true
 		}
-		if n.faults() == before || !ioFault(n.armedKind(), err) {
+		if n.faults() == before || !localFault(n.armedKind(), err) {
 			r.o.violate(ctx, r.c.world, "open again: %v", err)
 			return false
 		}
@@ -1468,8 +1468,10 @@ func (r *run) start(ctx context.Context, name, path string) (*node, []host.Task)
 				r.o.violate(ctx, c.world, "the small page cache of %v: %v, %v", name, kept, err)
 				return n, nil
 			}
+			c.world.Trace(ctx, "%v has a small page cache", name)
+		} else {
+			c.world.Trace(ctx, "%v would have a small page cache, which this build of SQLite cannot give", name)
 		}
-		c.world.Trace(ctx, "%v has a small page cache", name)
 	}
 	if _, err := r.open(ctx, n); err != nil {
 		r.o.violate(ctx, c.world, "open: %v", err)
@@ -1620,6 +1622,9 @@ func (w workload) run(ctx context.Context, c cluster, o *outcome) {
 				}
 				victim := live[intn(c.world, len(live))]
 				victim.host.(*sim.Instance).Crash()
+				// The newest commit of the log at the crash, which a swap of the crashed instance that
+				// lands later cannot move.
+				headAtCrash := r.model.head()
 				d := victim.current()
 				o.mu.Lock()
 				o.crashed = append(o.crashed, d)
@@ -1666,12 +1671,12 @@ func (w workload) run(ctx context.Context, c cluster, o *outcome) {
 				// and the read of the cache at the crash through them, do not see it, while the recovery
 				// of the copy, which has no shared-memory index, finds the frames and the commit. Its
 				// commit object is in the log, since the cache commits only what the log has, and the
-				// failed sync stopped the instance.
+				// failed sync stopped the instance, so the log held the commit at the crash.
 				at, state, err := cacheDump(path)
 				commit, want, ok := r.model.at(at)
 				crashedCommit, _, crashedOK := r.model.at(crashedAt)
 				unsynced := victim.armedKind() == "sync" && int64(victim.faults()) > victim.faultsAtOpen.Load() && isStopped(d) &&
-					ok && crashedOK && commit == crashedCommit+1
+					ok && crashedOK && commit == crashedCommit+1 && commit <= headAtCrash
 				if unsynced {
 					c.world.Trace(ctx, "the restart of %v recovered the commit %v, whose sync of the write-ahead log failed", name, short(at))
 				}

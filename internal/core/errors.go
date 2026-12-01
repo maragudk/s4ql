@@ -242,6 +242,12 @@ func isLocked(err error) bool {
 	return errors.As(err, &sqliteErr) && sqliteErr.Code.Primary() == 6
 }
 
+// isWriteFailure reports whether err is SQLite's SQLITE_IOERR_WRITE, a failed write to a file.
+func isWriteFailure(err error) bool {
+	var sqliteErr *sqlite.Error
+	return errors.As(err, &sqliteErr) && sqliteErr.Code == 778
+}
+
 // invalidf is an error that wraps [ErrInvalid].
 func invalidf(format string, args ...any) error {
 	return fmt.Errorf("%w: %v", ErrInvalid, fmt.Sprintf(format, args...))

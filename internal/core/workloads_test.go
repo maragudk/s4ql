@@ -410,8 +410,8 @@ var (
 		"indexes refused":                                      7,
 		"instances closed and opened":                          7,
 		"lost requests":                                        13,
-		"nodes with a small page cache":                        5,
 		"lost responses":                                       17,
+		"nodes with a small page cache":                        5,
 		"opens after a failed full-disk write":                 3,
 		"opens after a failed read":                            3,
 		"opens after a failed spool read":                      1,
@@ -783,6 +783,10 @@ func TestSimulation(t *testing.T) {
 			for _, name := range slices.Sorted(maps.Keys(test.reaches)) {
 				if name == "failed writes in a statement" && !pageCachePragma {
 					t.Logf("NOT CHECKED: %q, because this build of SQLite has no small page cache, without which a statement does not write", name)
+					continue
+				}
+				if name == "nodes with a small page cache" && !pageCachePragma {
+					t.Logf("NOT CHECKED: %q, because this build of SQLite has no PRAGMA to give a node a small page cache", name)
 					continue
 				}
 				if least := test.reaches[name]; reached[name] < least {
@@ -1381,6 +1385,12 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		if !shard.Holds(i) {
 			continue
 		}
+		// Without a small page cache, a statement never writes the cache, a scan of a write
+		// transaction almost never reads it, and replay almost never reads it outside a catch-up
+		// after a reopen, so such a bug has no subtest in a build without the PRAGMA.
+		if bug.smallCache && !pageCachePragma {
+			continue
+		}
 		name := "should find " + bug.name + " with some seed and again on every rerun of it"
 		if bug.control != nil {
 			name += ", and never without what it needs"
@@ -1389,10 +1399,6 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			is.True(t, bug.workload.options.Planted(), "the workload has no planted bug")
-			if bug.smallCache && !pageCachePragma {
-				t.Logf("NOT CHECKED: the bug, because this build of SQLite has no small page cache, which the workload needs to reach it")
-				return
-			}
 			n := seeds(t, 200)
 			var found []uint64
 			var ran uint64
