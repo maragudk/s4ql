@@ -122,6 +122,24 @@ frame is under the feet" in the middle drops would fail if a line's stretch ever
 under the feet (a button above the line there); at today's layouts it never does, and such a failure
 would be deterministic, not flaky, so I kept the tight form.
 
+### Self-review
+
+The code-review skill (medium, over cebba9e5..HEAD) reported three important findings and four nits.
+Fixed: the Bombadil listener counted a press only when its target was `#figure` itself, though a press
+can land on the `<svg>` or its path inside it; it now uses `fig.contains(e.target)` (the planted run
+had caught the old rule anyway, so presses did reach `#figure`, but the guard was needlessly narrow).
+A press of a second pointer no longer clears the press that is followed. The property's tolerance is
+now page.js's 2 px (`- 2.01`) instead of 2.5. The check's `inside` measures against the frame's
+inside, from `clientLeft` over `clientWidth`, not its border box.
+
+Left as they are: `under` uses frame boxes rather than `stretch`, so a middle drop above a stretch cut
+short by a button would fail the check although page.js is right; that is deliberate (see What was
+tricky), and it fails the same way every run. Under reduced motion a drop beside every line now
+lands at once on a line in view chosen by chance, because `dancerAway` does that under reduced
+motion; that is what a drop below every line did before, and what the brief's "goes through a
+portal" means there. No file in `/docs/todo/` covers the simulator page, so this diary records the
+decision.
+
 ### What warrants review
 
 - The one-line change in `dancerLand` and its comment, in `/site/simulator/page.js`.
