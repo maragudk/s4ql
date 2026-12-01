@@ -50,7 +50,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -58,6 +57,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"maragu.dev/s4ql/internal/chromium"
 )
 
 //go:embed index.html worker.js fs.js vfs.js bridge.js sqlite3.js sqlite3.wasm
@@ -107,7 +108,7 @@ func (r runner) run(ctx context.Context, args []string) (int, error) {
 	}
 	program, programArgs := args[0], args[1:]
 
-	chromium, err := findChromium()
+	bin, err := chromium.Find()
 	if err != nil {
 		return 0, err
 	}
@@ -133,7 +134,7 @@ func (r runner) run(ctx context.Context, args []string) (int, error) {
 		if attempt > 1 && r.restartup > 0 {
 			limit = r.restartup
 		}
-		code, err := r.attempt(ctx, chromium, program, wasmExec, config, limit, deadline)
+		code, err := r.attempt(ctx, bin, program, wasmExec, config, limit, deadline)
 		if !errors.Is(err, errNotStarted) {
 			return code, err
 		}
@@ -146,7 +147,7 @@ func (r runner) run(ctx context.Context, args []string) (int, error) {
 
 // attempt to run the program in a new Chromium, on a new port and with a new profile, which must
 // fetch the program within limit.
-func (r runner) attempt(ctx context.Context, chromium, program string, wasmExec, config []byte, limit time.Duration, deadline <-chan time.Time) (int, error) {
+func (r runner) attempt(ctx context.Context, bin, program string, wasmExec, config []byte, limit time.Duration, deadline <-chan time.Time) (int, error) {
 	p := &progress{start: time.Now()}
 	exited := make(chan int, 1)
 	var exitOnce sync.Once
@@ -230,48 +231,20 @@ func (r runner) attempt(ctx context.Context, chromium, program string, wasmExec,
 	go func() { _ = server.Serve(listener) }()
 	defer func() { _ = server.Close() }()
 
-	profile, err := os.MkdirTemp("", "s4ql-browser-")
+	proc, err := chromium.Start(bin, "http://"+listener.Addr().String()+"/", chromium.Options{ProfilePrefix: "s4ql-browser-"})
 	if err != nil {
 		return 0, err
 	}
-	defer func() { _ = os.RemoveAll(profile) }()
-
-	chromiumCtx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	flags := []string{
-		"--headless", "--no-first-run", "--no-default-browser-check", "--disable-extensions",
-		"--disable-background-timer-throttling", "--disable-renderer-backgrounding",
-		"--disable-backgrounding-occluded-windows", "--user-data-dir=" + profile,
-	}
-	flags = append(flags, strings.Fields(os.Getenv("S4QL_CHROMIUM_FLAGS"))...)
-	flags = append(flags, "http://"+listener.Addr().String()+"/")
-	cmd := exec.CommandContext(chromiumCtx, chromium, flags...)
-	var log logBuffer
-	cmd.Stdout = &log
-	cmd.Stderr = &log
-	// The processes that Chromium starts inherit its output, and may outlive it.
-	cmd.WaitDelay = 5 * time.Second
-	if err := cmd.Start(); err != nil {
-		return 0, err
-	}
+	defer proc.Stop()
 	p.mark("chromium started")
-	// stopped is closed when Chromium has stopped, with the error of its stop in waitErr.
-	stopped := make(chan struct{})
-	var waitErr error
-	go func() {
-		waitErr = cmd.Wait()
-		close(stopped)
-	}()
 	// stop Chromium, and describe what the runner saw, for an error.
 	stop := func() string {
-		cancel()
-		<-stopped
-		return p.report(time.Now()) + "\nthe end of Chromium's output:\n" + log.String()
+		proc.Stop()
+		return p.report(time.Now()) + "\nthe end of Chromium's output:\n" + proc.Output()
 	}
 
 	done := func(code int) (int, error) {
-		cancel()
-		<-stopped
+		proc.Stop()
 		if os.Getenv("S4QL_CHROMIUM_STEPS") != "" {
 			_, _ = fmt.Fprintln(r.stderr, "browser:", p.report(time.Now()))
 		}
@@ -308,14 +281,14 @@ func (r runner) attempt(ctx context.Context, chromium, program string, wasmExec,
 				continue
 			}
 			return 0, fmt.Errorf("%w: chromium did not fetch it within %v:\n%s", errNotStarted, limit, stop())
-		case <-stopped:
+		case <-proc.Stopped():
 			// The program may have exited just before Chromium stopped.
 			select {
 			case code := <-exited:
 				return done(code)
 			default:
 			}
-			err := fmt.Errorf("chromium stopped before the program exited: %v\n%s", waitErr, stop())
+			err := fmt.Errorf("chromium stopped before the program exited: %v\n%s", proc.Err(), stop())
 			if !began.Load() {
 				err = fmt.Errorf("%w: %w", errNotStarted, err)
 			}
@@ -326,29 +299,6 @@ func (r runner) attempt(ctx context.Context, chromium, program string, wasmExec,
 			return 0, fmt.Errorf("stopped by a signal:\n%s", stop())
 		}
 	}
-}
-
-// findChromium to run, as the package comment says.
-func findChromium() (string, error) {
-	if p := os.Getenv("S4QL_CHROMIUM"); p != "" {
-		return p, nil
-	}
-	for _, name := range []string{"chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "chrome"} {
-		if p, err := exec.LookPath(name); err == nil {
-			return p, nil
-		}
-	}
-	if runtime.GOOS == "darwin" {
-		for _, p := range []string{
-			"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-			"/Applications/Chromium.app/Contents/MacOS/Chromium",
-		} {
-			if _, err := os.Stat(p); err == nil {
-				return p, nil
-			}
-		}
-	}
-	return "", errors.New("no Chromium found; set S4QL_CHROMIUM to its path")
 }
 
 // wasmExecJS of the Go that runs this, which must be the one that built the program.
@@ -508,26 +458,4 @@ func since(from, at time.Time) string {
 		return d.Round(time.Millisecond).String()
 	}
 	return d.Round(100 * time.Millisecond).String()
-}
-
-// logBuffer keeps the last 64 KiB written to it, for the output of Chromium.
-type logBuffer struct {
-	mu sync.Mutex
-	b  []byte
-}
-
-func (l *logBuffer) Write(p []byte) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.b = append(l.b, p...)
-	if len(l.b) > 64<<10 {
-		l.b = l.b[len(l.b)-64<<10:]
-	}
-	return len(p), nil
-}
-
-func (l *logBuffer) String() string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return string(l.b)
 }
