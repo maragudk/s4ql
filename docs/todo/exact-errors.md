@@ -38,7 +38,7 @@ Planted in selects too, (c) and (d) are found by the other checks of selects fir
 
 Each is judged by `pair.justify` and `pair.due` as before, behind a named tally. At the nightly's size, 400 sequences of each profile of `TestDifferential`, which passed on 2026-12-01 in 15 minutes, the rules of order judged 9,169 writes, of which 1,317 gave the first failure that was due; 283 wrote a text or a record too long (24 of `mixed`, 23 of `arithmetic`, 5 of `several`, 231 of `textfunctions`), 16 met a new key after a change, and none had an access that the model does not take, a forced path, or a walk that SQLite refuses.
 
-- **A write that gave `string or blob too big`** ("loose, a text or a record too long"): 38 in `TestDifferential` at the default size, 4 of `arithmetic` and 34 of `textfunctions`, and none in `TestConn_differential`. Which text comes first is the rules of text's, which the roadmap marks open; the text checks (`pair.textDifference` and its excuses) are untouched. The walk models no text that is too long, and no record that is too long.
+- **A write that gave `string or blob too big`** ("loose, a text or a record too long"): 38 in `TestDifferential` at the default size, 4 of `arithmetic` and 34 of `textfunctions`, and none in `TestConn_differential`. Which text comes first is the rules of text's, which the roadmap marks open; the text checks (`pair.textDifference` and its excuses) are untouched. The walk models no text that is too long, and no record that is too long. Replaced in step 2, since it hid every fault of order in such a write.
 - **An update that sets the key and gave `UNIQUE constraint failed` after it changed a row before the walk's first evaluation error** ("loose, a new key that may meet another before the evaluation error"): the walk does not look up the new keys. Once in the generated calls of `TestPair_arithmetic` and once in `TestConn_differential` at the default size, below the three times that a floor needs.
 - **A write whose access the model does not take, and whose expressions without a column do not fail** ("loose, an access that the model does not take"): none at the default size. A constant that SQLite cannot give a value of one row, as one that overflows, fails in s4ql before any row, which the walk decides.
 - **An instance that reads by a path or in a direction that the test forces** ("loose, a path that the test forces"): `-scanall` and `Engine.SetPath`, which the generated tests do not use. A forced backward direction makes a write read backward, so `Engine.Directed` in `export_test.go` reports it beside `Engine.Forced`.
@@ -49,4 +49,41 @@ Each is judged by `pair.justify` and `pair.due` as before, behind a named tally.
 - **The generated workload rarely shows a fault of order in a write.** None of the five faults above fails `TestDifferential` at the default size. A generator of writes whose SET or WHERE fails at different operators, or with different kinds, on different rows of the access would raise it, and would move the digests of the profiles that it touches.
 - **Selects, statements with a subquery, upserts, and several statements in one `Exec`** are judged by `stmttest.Justify` and `JustifyWithin` as before, through `pair.justify`: a select also where the other instance reads by another path; the error of a statement of `ExecAll` in `several_test.go`; and an upsert by `pair.upsertQuirk`. A select needs the direction that the engine drew; a subquery needs its value in the walk's access.
 - **The simulation** (`run.arithmetic` in `simulation_test.go`) and **the driver check** (`pair.checkEvaluation` in `drivercheck_test.go`) use `stmttest.Justify` and have no model of the access. `stmttest.FirstFailure` takes the access and SQLite's rows through a function, so either could use it once it has a model of the access.
-- **The length of a record and the uniqueness of a new key** of an update are not in the walk, and a text that is too long is not either.
+- **The length of a record and the uniqueness of a new key** of an update are not in the walk exactly. Since step 2, a record is bounded from above, and a text with a column that is too long is a step.
+
+## Step 2: the fixes of the independent review (builder exact-write-errors-fixes, branch `exact-write-errors`)
+
+The review of 2026-12-01 found that the exemption of `string or blob too big` depended only on the engine's answer, and hid a fault of order: with writes planted to read backward, `update m set s = s || s where i + 1 > 0` on the rows `(1, 9223372036854775807, 'x')` and `(2, 0, <600 y>)` under a limit of 1,000 gave "too big" from row 2 instead of the overflow of row 1, and passed.
+
+### Built and tested
+
+- **A concatenation and a call with a column are steps of the walk.** `stmttest.FirstFailure` takes the length limit, and a step fails as `expr.ErrTooLong` where SQLite would allocate more than the limit: a concatenation the bytes of its result, `lower` one byte more than its argument, and `hex` twice its argument and one byte more, as the evaluator's README says. The lengths are bytes, `length(cast(... as blob))`, not characters. Steps without a column are not added: when a text without a column is computed is open.
+- **`FirstFailure` gives a `stmttest.WriteWalk`:** the first failure, and two reports that depend on the statement and the rows, not on the engine's answer. `LongText`: a literal, an argument, or a concatenation or a call without a column, also inside an expression with a column, is longer than the limit. `LongRecord`: a row that the update changes before the first failure, or any where none fails, has a new record that may be longer than the limit: its values with the most that SQLite's record spends on each (9 bytes for the type and length, 8 for a number) and 9 for the length of the header.
+- **`pair.writeOrder` judges `string or blob too big` like any failure.** It is due and given where the walk's first failure is a text that is too long ("exact write errors: a text with a column too long, due and given"). The message names no operator, so it is not checked further. Otherwise it is loose only where `LongText` holds ("loose, a text without a column too long") or `LongRecord` holds ("loose, a record that may be too long"), and fails the test where neither does. A first failure of a text that is too long that the engine does not give fails the test as any due failure does.
+- **Hand-written cases.** `TestFirstFailure` pins the lengths of each operation at the limit and one byte from it, bytes against characters, and both reports. `TestPair_arithmetic` has a limited instance with the review's statement, a condition with a column before a too-long text, a too-long text that comes, and one write of each loose case. `writeOrderCases` has a constant of SET against one of the WHERE, a part without a column inside an expression with a column, the values of SET before NOT NULL, a change in one pass before the WHERE of the next row, and the review's three statements of a NULL constant in SET.
+- **The roadmap** states that a NULL constant of SET fails once the update finds a row only where no value of SET has a column, and is checked with NOT NULL of each row otherwise; what finding a row means; and that a part without a column inside an expression with a column is computed with it on each row. Each clause was checked against the engine first.
+
+### What the planted faults showed
+
+Each was planted in the engine in turn and taken out again:
+
+| Fault | Where | Caught by |
+|---|---|---|
+| Writes read backward | `Engine.reading`, `case !query` | The review's statement in `TestPair_arithmetic`: "the engine gives 18/18: string or blob too big, and by the rules of order the first failure is s4ql: integer overflow in + (at offset 30)" |
+| Conditions last to first | `filter.holds` | `delete from m where i + 1 > 0 and hex(s) = 'a'`: "too big", where the overflow at offset 20 was first |
+| The constants of WHERE before those of SET | `build.change` | `update n set j = 9223372036854775807 + 1 where k > 10 / (1 - 1)`: the division by zero at offset 51, where the overflow at 17 was first |
+| NOT NULL after each value of SET | `update.newRow` | `update n set u = i + 0, j = 10 / (k - k) where k = 6`: NOT NULL of `n.u`, where the division by zero at 28 was due |
+| Every WHERE first in a one-pass update | `build.changeOrder` | `update n set j = 10 / (k - 1) where 10 / (k - 2) <> 0`: the division by zero at 36, where that at 17 was first |
+
+The right operand before the left, where the right is the too-long text, cannot be shown: s4ql refuses text in arithmetic, so no operator has an arithmetic operand and a text operand, and two too-long texts give the same message.
+
+### Kept loose, each counted
+
+At the default size of `TestDifferential`, the 38 writes that gave `string or blob too big` before this step are now 10 judged texts with a column, 15 texts without a column that are too long, and 12 records that may be too long; `TestConn_differential` lowers no limit and has none.
+
+- **A text without a column that is too long.** The roadmap leaves open when the engine computes it ("Text without a column"), so it may come before the walk's first failure. Most are a concatenation of two arguments of 600 bytes, or an argument longer than the limit.
+- **A record that may be too long.** The walk does not compute SQLite's record, and its bound is up to about 9 bytes for each column above it. A write whose real record fits the limit and whose bound does not is left loose too.
+
+### Open
+
+- **The message of `string or blob too big` names no operator,** so two texts that are too long on one row or on two are not told apart. The engine drops the `*expr.Error` when it turns `expr.ErrTooLong` into SQLite's error (`fromExpr`); keeping it in the chain would let the check compare the operator and the offset.
