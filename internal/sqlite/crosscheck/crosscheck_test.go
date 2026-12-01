@@ -170,23 +170,30 @@ func FuzzBindInt64(f *testing.F) {
 	})
 }
 
-// compareBindInt64 binds v as a parameter in both bindings and compares what they read back.
-func compareBindInt64(t *testing.T, v int64) {
+// compareBind binds v as parameter 1 of query in both bindings and compares what they read back
+// against want.
+func compareBind[T any](t *testing.T, query string, v T, bind func(*sqlite.Stmt, T) error, want string) {
 	t.Helper()
-	query := "select ?1, typeof(?1) = 'integer', ?1 + 0 = ?1"
-
 	c := binding(t)
 	s, err := c.Prepare(query)
 	is.NotError(t, err)
 	t.Cleanup(func() { is.NotError(t, s.Finalize()) })
-	is.NotError(t, s.BindInt64(1, v))
+	is.NotError(t, bind(s, v))
 	expected := bindingRows(t, s)
 
 	m := mattn(t)
 	rows, err := m.QueryContext(t.Context(), query, v)
 	is.NotError(t, err)
 	is.EqualSlice(t, expected, mattnRows(t, rows))
-	is.EqualSlice(t, []string{fmt.Sprintf("integer:%v,integer:1,integer:1", v)}, expected)
+	is.EqualSlice(t, []string{want}, expected)
+}
+
+// compareBindInt64 binds v as a parameter in both bindings and compares what they read back.
+func compareBindInt64(t *testing.T, v int64) {
+	t.Helper()
+	compareBind(t, "select ?1, typeof(?1) = 'integer', ?1 + 0 = ?1", v, func(s *sqlite.Stmt, v int64) error {
+		return s.BindInt64(1, v)
+	}, fmt.Sprintf("integer:%v,integer:1,integer:1", v))
 }
 
 func TestBindText(t *testing.T) {
@@ -214,20 +221,9 @@ func FuzzBindText(f *testing.F) {
 // compareBindText binds v as a parameter in both bindings and compares what they read back.
 func compareBindText(t *testing.T, v string) {
 	t.Helper()
-	query := "select ?1, typeof(?1) = 'text', length(cast(?1 as blob))"
-
-	c := binding(t)
-	s, err := c.Prepare(query)
-	is.NotError(t, err)
-	t.Cleanup(func() { is.NotError(t, s.Finalize()) })
-	is.NotError(t, s.BindText(1, v))
-	expected := bindingRows(t, s)
-
-	m := mattn(t)
-	rows, err := m.QueryContext(t.Context(), query, v)
-	is.NotError(t, err)
-	is.EqualSlice(t, expected, mattnRows(t, rows))
-	is.EqualSlice(t, []string{fmt.Sprintf("text:%q,integer:1,integer:%v", v, len(v))}, expected)
+	compareBind(t, "select ?1, typeof(?1) = 'text', length(cast(?1 as blob))", v, func(s *sqlite.Stmt, v string) error {
+		return s.BindText(1, v)
+	}, fmt.Sprintf("text:%q,integer:1,integer:%v", v, len(v)))
 }
 
 func TestBindDouble(t *testing.T) {
@@ -265,24 +261,13 @@ func FuzzBindDouble(f *testing.F) {
 // compareBindDouble binds v as a parameter in both bindings and compares what they read back.
 func compareBindDouble(t *testing.T, v float64) {
 	t.Helper()
-	query := "select ?1, typeof(?1)"
-
-	c := binding(t)
-	s, err := c.Prepare(query)
-	is.NotError(t, err)
-	t.Cleanup(func() { is.NotError(t, s.Finalize()) })
-	is.NotError(t, s.BindDouble(1, v))
-	expected := bindingRows(t, s)
-
-	m := mattn(t)
-	rows, err := m.QueryContext(t.Context(), query, v)
-	is.NotError(t, err)
-	is.EqualSlice(t, expected, mattnRows(t, rows))
-	if math.IsNaN(v) {
-		is.EqualSlice(t, []string{`null:,text:"null"`}, expected)
-		return
+	want := `null:,text:"null"`
+	if !math.IsNaN(v) {
+		want = fmt.Sprintf(`float:%v,text:"real"`, encodeFloat(v))
 	}
-	is.EqualSlice(t, []string{fmt.Sprintf(`float:%v,text:"real"`, encodeFloat(v))}, expected)
+	compareBind(t, "select ?1, typeof(?1)", v, func(s *sqlite.Stmt, v float64) error {
+		return s.BindDouble(1, v)
+	}, want)
 }
 
 func TestBindBlob(t *testing.T) {
@@ -323,20 +308,9 @@ func FuzzBindBlob(f *testing.F) {
 // read back.
 func compareBindBlob(t *testing.T, v []byte) {
 	t.Helper()
-	query := "select ?1, typeof(?1), length(?1)"
-
-	c := binding(t)
-	s, err := c.Prepare(query)
-	is.NotError(t, err)
-	t.Cleanup(func() { is.NotError(t, s.Finalize()) })
-	is.NotError(t, s.BindBlob(1, v))
-	expected := bindingRows(t, s)
-
-	m := mattn(t)
-	rows, err := m.QueryContext(t.Context(), query, v)
-	is.NotError(t, err)
-	is.EqualSlice(t, expected, mattnRows(t, rows))
-	is.EqualSlice(t, []string{fmt.Sprintf(`blob:%x,text:"blob",integer:%v`, v, len(v))}, expected)
+	compareBind(t, "select ?1, typeof(?1), length(?1)", v, func(s *sqlite.Stmt, v []byte) error {
+		return s.BindBlob(1, v)
+	}, fmt.Sprintf(`blob:%x,text:"blob",integer:%v`, v, len(v)))
 }
 
 func TestSlice1(t *testing.T) {

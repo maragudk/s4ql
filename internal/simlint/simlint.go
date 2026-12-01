@@ -54,6 +54,7 @@ var Analyzer = &analysis.Analyzer{
 
 // exempt packages, by import path, with the reason each is exempt.
 var exempt = map[string]string{
+	"maragu.dev/s4ql/internal/chromium":                   "it runs headless Chromium for host-side tools, and never runs under the simulation",
 	"maragu.dev/s4ql/internal/host":                       "it is the production host, which maps the host onto ordinary Go",
 	"maragu.dev/s4ql/internal/sim":                        "it is the simulation, which implements the host",
 	"maragu.dev/s4ql/internal/simulator/handoff":          "it passes the commands of a page to the controller of a live session of the simulator, which waits for them outside the scheduler on purpose, so that fake time stands still between them",

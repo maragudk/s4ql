@@ -209,35 +209,25 @@ import "C"
 import (
 	"context"
 	"errors"
-	"fmt"
 	"math"
 	"runtime/cgo"
 	"strings"
 	"unsafe"
 )
 
-// ResultCode is an extended result code from SQLite, as listed on https://sqlite.org/rescode.html.
-type ResultCode int
-
-// Primary result code, which is the lowest 8 bits of the extended result code.
-func (c ResultCode) Primary() ResultCode {
-	return c & 0xff
-}
-
-// Error from SQLite, with its extended result code, its message, and the byte offset in the SQL text
-// of the token that the message names.
-type Error struct {
-	Code    ResultCode
-	Message string
-	// Offset in bytes, from the start of the SQL text, of the token that the message names, as
-	// sqlite3_error_offset gives it. It is -1 when SQLite has none: for a message that names no token,
-	// such as "incomplete input", and for an error that is not about SQL text.
-	Offset int
-}
-
-func (e *Error) Error() string {
-	return fmt.Sprintf("sqlite: %v (code %v)", e.Message, e.Code)
-}
+// Compile-time checks that the shared ABI constants match sqlite3.h.
+const (
+	_ = uint(openReadWrite-C.SQLITE_OPEN_READWRITE) + uint(C.SQLITE_OPEN_READWRITE-openReadWrite)
+	_ = uint(openCreate-C.SQLITE_OPEN_CREATE) + uint(C.SQLITE_OPEN_CREATE-openCreate)
+	_ = uint(openExtendedResultCode-C.SQLITE_OPEN_EXRESCODE) + uint(C.SQLITE_OPEN_EXRESCODE-openExtendedResultCode)
+	_ = uint(TypeInteger-C.SQLITE_INTEGER) + uint(C.SQLITE_INTEGER-TypeInteger)
+	_ = uint(TypeFloat-C.SQLITE_FLOAT) + uint(C.SQLITE_FLOAT-TypeFloat)
+	_ = uint(TypeText-C.SQLITE_TEXT) + uint(C.SQLITE_TEXT-TypeText)
+	_ = uint(TypeBlob-C.SQLITE_BLOB) + uint(C.SQLITE_BLOB-TypeBlob)
+	_ = uint(TypeNull-C.SQLITE_NULL) + uint(C.SQLITE_NULL-TypeNull)
+	_ = uint(codeMisuse-C.SQLITE_MISUSE) + uint(C.SQLITE_MISUSE-codeMisuse)
+	_ = uint(codeRange-C.SQLITE_RANGE) + uint(C.SQLITE_RANGE-codeRange)
+)
 
 // errorFromConn for the result code rc of a call on db. The message is SQLite's message for the most
 // recent failed call on db if that call failed with rc, and SQLite's description of rc otherwise,
@@ -249,6 +239,12 @@ func errorFromConn(db *C.sqlite3, rc C.int) error {
 	return &Error{Code: ResultCode(rc), Message: C.GoString(C.sqlite3_errmsg(db)), Offset: int(C.sqlite3_error_offset(db))}
 }
 
+// errorFromCode for the result code rc of a call on no connection, with SQLite's description of rc
+// as its message and no offset.
+func errorFromCode(rc int) error {
+	return errorFromConn(nil, C.int(rc))
+}
+
 // Conn is a connection to a database.
 type Conn struct {
 	db *C.sqlite3
@@ -258,27 +254,8 @@ type Conn struct {
 	progress *progress
 }
 
-// Open the database file at path for reading and writing, creating it if it does not exist. The path
-// ":memory:" opens a new in-memory database, and "" opens a new temporary database on disk that is
-// deleted when it is closed. Extended result codes are enabled.
-func Open(path string) (*Conn, error) {
-	return OpenVFS(path, "")
-}
-
-// OpenVFS is [Open] through the VFS registered under the name vfs, or through SQLite's default VFS
-// if vfs is empty.
-func OpenVFS(path, vfs string) (*Conn, error) {
-	return open(path, vfs, C.SQLITE_OPEN_READWRITE|C.SQLITE_OPEN_CREATE|C.SQLITE_OPEN_EXRESCODE)
-}
-
-// OpenExistingVFS is [OpenVFS] of a database file that exists: it does not create the file, and
-// fails with SQLITE_CANTOPEN if there is none.
-func OpenExistingVFS(path, vfs string) (*Conn, error) {
-	return open(path, vfs, C.SQLITE_OPEN_READWRITE|C.SQLITE_OPEN_EXRESCODE)
-}
-
 // open the database file at path through the VFS vfs with the flags of sqlite3_open_v2.
-func open(path, vfs string, flags C.int) (*Conn, error) {
+func open(path, vfs string, flags int) (*Conn, error) {
 	if strings.IndexByte(path, 0) >= 0 {
 		return nil, errors.New("sqlite: path contains a NUL byte")
 	}
@@ -295,7 +272,7 @@ func open(path, vfs string, flags C.int) (*Conn, error) {
 	}
 
 	var db *C.sqlite3
-	rc := C.sqlite3_open_v2(cpath, &db, flags, cvfs)
+	rc := C.sqlite3_open_v2(cpath, &db, C.int(flags), cvfs)
 	if rc == C.SQLITE_OK && asan {
 		// The lookaside allocator reuses memory that the address sanitizer cannot see, so it would
 		// hide a statement used after it is finalized.
@@ -357,33 +334,6 @@ func (c *Conn) Close() error {
 	c.db = nil
 	c.progress.handle.Delete()
 	return nil
-}
-
-// Prepare one SQL statement. It refuses SQL without a statement, and SQL that continues with
-// anything but spaces, tabs, line breaks and form feeds after the first statement, including
-// comments and a NUL byte, because SQLite would ignore that part. Some PRAGMAs take effect when they
-// are prepared, and so take effect even when the SQL after them is refused.
-func (c *Conn) Prepare(sql string) (*Stmt, error) {
-	s, tail, err := c.PrepareFirst(sql)
-	if err != nil {
-		return nil, err
-	}
-
-	// A statement that prepared always has its tail.
-	rest := sql[tail:]
-	if strings.Trim(rest, " \t\n\f\r") != "" {
-		if s != nil {
-			_ = s.Finalize()
-		}
-		if len(rest) > 100 {
-			rest = rest[:100] + "..."
-		}
-		return nil, fmt.Errorf("sqlite: SQL continues after the first statement: %q", rest)
-	}
-	if s == nil {
-		return nil, errors.New("sqlite: no statement in SQL")
-	}
-	return s, nil
 }
 
 // PrepareFirst prepares the first SQL statement of sql, and gives it with its tail: the offset of the
@@ -506,25 +456,6 @@ func (c *Conn) SetProgressPeriod(n int) {
 	c.progress.period = min(n, math.MaxInt32)
 }
 
-// Exec one SQL statement to completion, discarding any rows it returns. The SQL is checked as by
-// [Conn.Prepare].
-func (c *Conn) Exec(sql string) error {
-	s, err := c.Prepare(sql)
-	if err != nil {
-		return err
-	}
-	for {
-		ok, err := s.Step()
-		if err != nil {
-			_ = s.Finalize()
-			return err
-		}
-		if !ok {
-			return s.Finalize()
-		}
-	}
-}
-
 // Stmt is a prepared statement.
 type Stmt struct {
 	stmt *C.sqlite3_stmt
@@ -532,6 +463,11 @@ type Stmt struct {
 	row bool
 	// progress is that of the connection of the statement.
 	progress *progress
+}
+
+// isFinalized reports whether [Stmt.Finalize] has freed the statement.
+func (s *Stmt) isFinalized() bool {
+	return s.stmt == nil
 }
 
 // error for the result code rc of a call on the statement.
@@ -546,11 +482,8 @@ func (s *Stmt) error(rc C.int) error {
 // bound is NULL. It fails with SQLITE_RANGE for an index out of range, and with SQLITE_MISUSE on a
 // finalized statement.
 func (s *Stmt) BindInt64(i int, v int64) error {
-	if s.stmt == nil {
-		return errorFromConn(nil, C.SQLITE_MISUSE)
-	}
-	if i < 1 || i > math.MaxInt32 {
-		return errorFromConn(nil, C.SQLITE_RANGE)
+	if err := s.checkBind(i); err != nil {
+		return err
 	}
 	if rc := C.sqlite3_bind_int64(s.stmt, C.int(i), C.sqlite3_int64(v)); rc != C.SQLITE_OK {
 		return s.error(rc)
@@ -562,11 +495,8 @@ func (s *Stmt) BindInt64(i int, v int64) error {
 // they are, also with NUL bytes in it, and the empty text is not NULL. It fails as [Stmt.BindInt64]
 // does.
 func (s *Stmt) BindText(i int, v string) error {
-	if s.stmt == nil {
-		return errorFromConn(nil, C.SQLITE_MISUSE)
-	}
-	if i < 1 || i > math.MaxInt32 {
-		return errorFromConn(nil, C.SQLITE_RANGE)
+	if err := s.checkBind(i); err != nil {
+		return err
 	}
 	// SQLite copies the bytes before the call returns, so it keeps no pointer into Go memory.
 	rc := C.s4ql_bind_text(s.stmt, C.int(i), (*C.char)(unsafe.Pointer(unsafe.StringData(v))), C.sqlite3_uint64(len(v)))
@@ -580,11 +510,8 @@ func (s *Stmt) BindText(i int, v string) error {
 // double: with its bits as they are, also -0.0 and the infinities, except that a NaN is bound as
 // NULL. It fails as [Stmt.BindInt64] does.
 func (s *Stmt) BindDouble(i int, v float64) error {
-	if s.stmt == nil {
-		return errorFromConn(nil, C.SQLITE_MISUSE)
-	}
-	if i < 1 || i > math.MaxInt32 {
-		return errorFromConn(nil, C.SQLITE_RANGE)
+	if err := s.checkBind(i); err != nil {
+		return err
 	}
 	if rc := C.sqlite3_bind_double(s.stmt, C.int(i), C.double(v)); rc != C.SQLITE_OK {
 		return s.error(rc)
@@ -597,11 +524,8 @@ func (s *Stmt) BindDouble(i int, v float64) error {
 // and [Stmt.BindNull] binds NULL. It fails as [Stmt.BindInt64] does, and with SQLITE_TOOBIG for a blob
 // longer than the length limit of the connection.
 func (s *Stmt) BindBlob(i int, v []byte) error {
-	if s.stmt == nil {
-		return errorFromConn(nil, C.SQLITE_MISUSE)
-	}
-	if i < 1 || i > math.MaxInt32 {
-		return errorFromConn(nil, C.SQLITE_RANGE)
+	if err := s.checkBind(i); err != nil {
+		return err
 	}
 	// SQLite copies the bytes before the call returns, so it keeps no pointer into Go memory.
 	rc := C.s4ql_bind_blob(s.stmt, C.int(i), unsafe.Pointer(unsafe.SliceData(v)), C.sqlite3_uint64(len(v)))
@@ -615,11 +539,8 @@ func (s *Stmt) BindBlob(i int, v []byte) error {
 // and keeps its value over [Stmt.Reset], so this is for a statement that is run again. It fails as
 // [Stmt.BindInt64] does.
 func (s *Stmt) BindNull(i int) error {
-	if s.stmt == nil {
-		return errorFromConn(nil, C.SQLITE_MISUSE)
-	}
-	if i < 1 || i > math.MaxInt32 {
-		return errorFromConn(nil, C.SQLITE_RANGE)
+	if err := s.checkBind(i); err != nil {
+		return err
 	}
 	if rc := C.sqlite3_bind_null(s.stmt, C.int(i)); rc != C.SQLITE_OK {
 		return s.error(rc)
@@ -751,34 +672,6 @@ func (s *Stmt) ColumnDeclType(i int) string {
 	return C.GoString(C.sqlite3_column_decltype(s.stmt, C.int(i)))
 }
 
-// Type of a value.
-type Type int
-
-const (
-	TypeInteger Type = C.SQLITE_INTEGER
-	TypeFloat   Type = C.SQLITE_FLOAT
-	TypeText    Type = C.SQLITE_TEXT
-	TypeBlob    Type = C.SQLITE_BLOB
-	TypeNull    Type = C.SQLITE_NULL
-)
-
-func (t Type) String() string {
-	switch t {
-	case TypeInteger:
-		return "integer"
-	case TypeFloat:
-		return "float"
-	case TypeText:
-		return "text"
-	case TypeBlob:
-		return "blob"
-	case TypeNull:
-		return "null"
-	default:
-		return fmt.Sprintf("Type(%d)", int(t))
-	}
-}
-
 // ColumnType of the value at index i of the current row, which counts from 0. Call it before
 // [Stmt.ColumnInt64] and the other functions that read a value, because reading a value as another
 // type can convert it, and then its type is undefined. It panics without a current row, which exists
@@ -847,25 +740,6 @@ func (s *Stmt) ColumnBlob(i int) []byte {
 		return []byte{}
 	}
 	return C.GoBytes(blob, n)
-}
-
-func (s *Stmt) mustNotBeFinalized() {
-	if s.stmt == nil {
-		panic("sqlite: statement is finalized")
-	}
-}
-
-func (s *Stmt) mustHaveColumn(i int) {
-	if n := s.ColumnCount(); i < 0 || i >= n {
-		panic(fmt.Sprintf("sqlite: column index %v out of range for %v columns", i, n))
-	}
-}
-
-func (s *Stmt) mustHaveRow(i int) {
-	s.mustHaveColumn(i)
-	if !s.row {
-		panic("sqlite: no current row")
-	}
 }
 
 // Reset the statement, so that it can be stepped again from its beginning. Its parameters keep the

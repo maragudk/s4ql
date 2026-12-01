@@ -71,7 +71,7 @@ type answer struct {
 func startSession(t *testing.T, req Request) (*session, answer) {
 	disks, err := takeDisks(req.Instances)
 	if err != nil {
-		return nil, answer{body: refused("the disks of the instances cannot be made: " + err.Error())}
+		return nil, answer{body: refused("the disks of the instances cannot be made: " + err.Error()), final: true}
 	}
 	s := &session{instances: req.Instances, line: handoff.New[command, answer]()}
 	first := s.line.Start(func() {
@@ -104,9 +104,7 @@ func (s *session) do(c command) answer {
 // task of a batch run does, in the same order: an advance sleeps as the batch run sleeps until the
 // time of its next action, and an action is done as the batch run does it.
 func (r *run) serve(ctx context.Context) {
-	if !r.setUp(ctx) {
-		return
-	}
+	r.setUp(ctx)
 	s := r.session
 	var state *State
 	var refusal string

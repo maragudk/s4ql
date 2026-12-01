@@ -364,8 +364,9 @@ func expressionName(c class) string {
 	return fmt.Sprint("an expression of type ", c)
 }
 
-// valueName of the value v of the plain expression e, a literal or an argument, in a message, as
-// [checkType] names it: "an integer literal", or "argument 1, which is text,".
+// valueName of the value v of the plain expression e, a literal or an argument, in a message:
+// "an integer literal", "a real literal", "a string literal", "a blob literal", or
+// "argument 1, which is text,". Any other expression is an internal error.
 func valueName(e Expr, v *s4qlpb.Value) (string, error) {
 	switch e := e.(type) {
 	case *Parameter:

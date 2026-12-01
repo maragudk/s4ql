@@ -1782,7 +1782,7 @@ func (q *Sequence) conditions(r Rand, area string, table stmt.Name) []stmt.Condi
 		lower := stmt.Condition{Column: stmt.Name{Raw: q.spell(r, key.Name.Value)}, Operator: []stmt.Operator{stmt.OpGreater, stmt.OpGreaterOrEqual}[r.IntN(2)]}
 		upper := stmt.Condition{Column: stmt.Name{Raw: q.spell(r, key.Name.Value)}, Operator: []stmt.Operator{stmt.OpLess, stmt.OpLessOrEqual}[r.IntN(2)]}
 		lower.Value.Value, upper.Value.Value = q.conditionValue(r, area, table, key.Name.Value, key.Type), q.conditionValue(r, area, table, key.Name.Value, key.Type)
-		a, b := termValue(lower.Value, nil), termValue(upper.Value, nil)
+		a, b := BoundValue(lower.Value, nil), BoundValue(upper.Value, nil)
 		if a != nil && b != nil && reflect.TypeOf(a) == reflect.TypeOf(b) && compareValues(a, b) > 0 && r.IntN(4) != 0 {
 			lower.Value, upper.Value = upper.Value, lower.Value
 		}
