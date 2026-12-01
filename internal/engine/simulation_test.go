@@ -2703,12 +2703,17 @@ func (r *run) arithmetic(o *oracle, a *attempt, readOnly bool) string {
 		}
 		return fmt.Sprintf("gives %q, and SQLite gives %v", a.answer.message, sqliteText(r.t, err))
 	}
+	refusals := arithmeticRefusals(r.t, o, s, args, readOnly)
 	if a.answer.err != evaluationError {
-		if refusals := arithmeticRefusals(r.t, o, s, args, readOnly); !slices.Contains(refusals, a.answer.message) {
+		if !slices.Contains(refusals, a.answer.message) {
 			return fmt.Sprintf("gives %q, and the rules of the types of arithmetic %q", a.answer.message, refusals)
 		}
 		r.event("statements with arithmetic refused by the rules of its types")
 		return ""
+	}
+	if len(refusals) > 0 {
+		// A refusal comes before anything is computed.
+		return fmt.Sprintf("gives %q, and the rules of the types of arithmetic refuse it first with one of %q", a.answer.message, refusals)
 	}
 	ee := a.answer.eval
 	if ee == nil {
