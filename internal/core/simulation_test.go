@@ -401,7 +401,7 @@ type node struct {
 	// of failures that both had made when the database that is current was opened: see [node.faults].
 	vfs          *faultvfs.VFS
 	spools       *spoolFaults
-	faultsAtOpen int
+	faultsAtOpen atomic.Int64
 
 	mu sync.Mutex
 	// armed is the kind of the last fault that a task armed on the vfs or the spools, as
@@ -952,7 +952,7 @@ func (r *run) write(ctx context.Context, n *node, d *core.DB) {
 		// a read fails, as TestTx_readFails shows: so a read that fails in a rollback that gives no
 		// error, and stops nothing, needs no stop.
 		if failed := n.faults() - faults; failed > 0 && err == nil && d == n.current() && !isStopped(d) && n.armedKind() == "read" {
-			n.faultsAtOpen += failed
+			n.faultsAtOpen.Add(int64(failed))
 			world.Trace(ctx, "the rollback of SQLite swallowed the failed read of %v", n.name)
 		}
 	}
@@ -1146,7 +1146,7 @@ func (r *run) open(ctx context.Context, n *node) (*core.DB, error) {
 	if _, ok := r.c.world.(*sim.Scheduler); ok {
 		options.Logger = slog.New(traceHandler{h: r.c.world, o: r.o})
 	}
-	n.faultsAtOpen = n.faults()
+	n.faultsAtOpen.Store(int64(n.faults()))
 	d, err := core.Open(ctx, n.host, n.client, n.path, prefix, options)
 	if err != nil {
 		return nil, err
@@ -1170,7 +1170,7 @@ func (r *run) close(ctx context.Context, n *node, d *core.DB) {
 	// open is a local I/O failure, which stops the instance at once, and no task arms a fault while
 	// it is stopped, so one open fails one operation at the most, and the stop is for it. The close
 	// itself may fail an operation too, which is not counted.
-	if failed := n.faults() - n.faultsAtOpen; failed > 1 || (failed == 1 && !localFault(d.Err())) {
+	if failed := int64(n.faults()) - n.faultsAtOpen.Load(); failed > 1 || (failed == 1 && !localFault(n.armedKind(), d.Err())) {
 		r.o.violate(ctx, r.c.world, "the cache of %v failed %v %vs, and the instance did not stop for it: %v", n.name, failed, n.armedKind(), d.Err())
 	}
 	err := d.Close(ctx)
@@ -1198,7 +1198,7 @@ func (r *run) stopped(ctx context.Context, n *node, d *core.DB) {
 	// It stops for bytes that do not match their name only after a second download.
 	// An operation of the cache or of a spool file fails only where the workload makes it fail.
 	var kind string
-	if n.faults() > n.faultsAtOpen && localFault(cause) {
+	if int64(n.faults()) > n.faultsAtOpen.Load() && localFault(n.armedKind(), cause) {
 		kind = n.armedKind()
 		r.c.world.Trace(ctx, "%v stopped for the failed %v", n.name, kind)
 		// It stops serving for good: a new write transaction and a new reader fail with an error that
@@ -1238,7 +1238,7 @@ func (r *run) reopen(ctx context.Context, n *node) bool {
 		if err == nil {
 			return true
 		}
-		if n.faults() == before || !ioFault(err) {
+		if n.faults() == before || !ioFault(n.armedKind(), err) {
 			r.o.violate(ctx, r.c.world, "open again: %v", err)
 			return false
 		}
@@ -1251,20 +1251,23 @@ func (r *run) reopen(ctx context.Context, n *node) bool {
 	return false
 }
 
-// localFault reports whether err is a local failure for an operation of the disk that failed, as
-// [ioFault] says.
-func localFault(err error) bool {
-	return errors.Is(err, core.ErrLocal) && ioFault(err)
+// localFault reports whether err is a local failure for the operation of the disk that a fault of
+// the given kind failed, as [ioFault] says.
+func localFault(kind string, err error) bool {
+	return errors.Is(err, core.ErrLocal) && ioFault(kind, err)
 }
 
-// ioFault reports whether err carries a failure that the disk of a workload makes: an I/O error of
-// SQLite or a full disk, the end of a transaction of the cache that SQLite rolled back for one, or an
-// I/O error of a spool file.
-func ioFault(err error) bool {
-	if se, ok := errors.AsType[*sqlite.Error](err); ok && (se.Code.Primary() == 10 || se.Code.Primary() == 13) {
-		return true
+// ioFault reports whether err carries the failure that a fault of the given kind of
+// [diskFaultKinds] makes: SQLite's I/O error of that operation, or SQLITE_FULL for a write that finds
+// the disk full, or the end of a transaction of the cache that SQLite rolled back for one of them;
+// and for a spool file the I/O error of the operating system.
+func ioFault(kind string, err error) bool {
+	code := map[string]sqlite.ResultCode{"read": 266, "write": 778, "full-disk write": 13, "sync": 1034}[kind]
+	if code == 0 {
+		return errors.Is(err, syscall.EIO)
 	}
-	return errors.Is(err, core.ErrTxEnded) || errors.Is(err, syscall.EIO)
+	se, ok := errors.AsType[*sqlite.Error](err)
+	return (ok && se.Code == code) || errors.Is(err, core.ErrTxEnded)
 }
 
 // disk of n fails as the workload's diskFaults say: each time at a random time while the callers
