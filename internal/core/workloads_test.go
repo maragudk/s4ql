@@ -89,11 +89,12 @@ var hammerWorkload = workload{
 }
 
 // diskWorkload is [singleWorkload] with two instances that compete for the lease, a crash, a close,
-// and caches with syncs on whose disk fails: see [run.disk].
+// and caches with syncs on whose disk fails, half of them with a small page cache: see [run.disk]
+// and [workload.smallCaches].
 var diskWorkload = func() workload {
 	w := singleWorkload
 	w.instances, w.crashes, w.closes = 2, 1, 1
-	w.syncs, w.diskFaults = true, 4
+	w.syncs, w.diskFaults, w.smallCaches = true, 4, true
 	return w
 }()
 
@@ -357,6 +358,13 @@ var (
 	// what they reached on 2026-12-01, when the workload came. Over 1000 seeds it then reached each
 	// kind of fault of the disk between 537 and 667 times, and a stop and an open again for nearly
 	// each; the rest of what fired was met by a close or an open, or swallowed by SQLite's rollback.
+	// On 2026-12-01 half of the new nodes got a small page cache, whose draw moved the draws after
+	// it, and the 20 seeds then reached 21 such nodes, 2 statements that failed for a failed write of
+	// the cache, and 1 delete of the key -0.0, which keep a minimum of 1; over 200 seeds they
+	// reached 182 nodes and 30 statements, of about 270 failed writes and full-disk writes, where
+	// they had reached none of those statements before. A build of SQLite without the PRAGMA of the
+	// small page cache reaches no such statement, and does not check its minimum: see
+	// [pageCachePragma].
 	diskReaches = map[string]int64{
 		"bounded scans on a descending column": 1,
 		"broken reads":                         14,
@@ -369,7 +377,7 @@ var (
 		"cut-offs":                             3,
 		"deletes of a blob key":                15,
 		"deletes of a text key":                1,
-		"deletes of the key -0.0":              2,
+		"deletes of the key -0.0":              1,
 		"errors of a transaction that SQLite ended": 2,
 		"event catch_up/caught_up":                  16,
 		"event catch_up/failed":                     2,
@@ -395,11 +403,13 @@ var (
 		"failed spool writes":                       2,
 		"failed syncs":                              4,
 		"failed writes":                             3,
+		"failed writes in a statement":              1,
 		"faults of the disk that did not fire":      23,
 		"indexes created":                           12,
 		"indexes refused":                           7,
 		"instances closed and opened":               7,
 		"lost requests":                             13,
+		"nodes with a small page cache":             5,
 		"lost responses":                            17,
 		"opens after a failed full-disk write":      3,
 		"opens after a failed read":                 3,
@@ -574,6 +584,10 @@ var markers = map[string]string{
 	"faults of the disk that did not fire":      "did not fail the ",
 	"failed reads that a rollback swallowed":    "rollback of SQLite swallowed the failed read",
 	"errors of a transaction that SQLite ended": "the transaction of the cache has ended",
+	// The nodes with a small page cache, and the statements that failed for a failed write of the
+	// cache, which mostly they reach: see [workload.smallCaches].
+	"nodes with a small page cache": "has a small page cache",
+	"failed writes in a statement":  "failed for a failed write of the cache",
 }
 
 func (y *tally) add(seed uint64, s simulation) {
@@ -760,6 +774,10 @@ func TestSimulation(t *testing.T) {
 			reached := y.reached()
 			var short bool
 			for _, name := range slices.Sorted(maps.Keys(test.reaches)) {
+				if name == "failed writes in a statement" && !pageCachePragma {
+					t.Logf("NOT CHECKED: %q, because this build of SQLite has no small page cache, without which a statement does not write", name)
+					continue
+				}
 				if least := test.reaches[name]; reached[name] < least {
 					short = true
 					t.Errorf("the workload reached %q %v times, and must reach it %v times at least", name, reached[name], least)
@@ -861,6 +879,9 @@ type plantedBug struct {
 	control *workload
 	// symptoms of the bug: every seed that finds anything must find a violation with one of them.
 	symptoms []string
+	// smallCache says that only a small page cache reaches the bug, which a build of SQLite without
+	// its PRAGMA does not have: see [pageCachePragma].
+	smallCache bool
 }
 
 // plant the bug with the given name in a copy of w.
@@ -1272,6 +1293,21 @@ var plantedBugs = []plantedBug{
 		control:  new(plant(disking("sync", "spool read", "spool write"), "localAsBroken")),
 		symptoms: []string{"stopped for a broken log after its disk failed"},
 	},
+	{
+		// A statement writes to the cache only when SQLite's page cache is full, which a small page
+		// cache makes common; the commit, the checkpoint, and a catch-up write through cacheError
+		// and stop the instance. The control has no small page cache.
+		bug:      "writeFailsTxOnly",
+		name:     "a failed write of the cache in a statement that fails the transaction and does not stop the instance",
+		workload: plant(disking("write", "full-disk write"), "writeFailsTxOnly"),
+		control: new(plant(func() workload {
+			w := disking("write", "full-disk write")
+			w.smallCaches = false
+			return w
+		}(), "writeFailsTxOnly")),
+		symptoms:   []string{"failed for the disk, and the instance went on serving"},
+		smallCache: true,
+	},
 }
 
 // disking is [diskWorkload] whose disk fails only operations of the given kinds of
@@ -1303,6 +1339,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			is.True(t, bug.workload.options.Planted(), "the workload has no planted bug")
+			if bug.smallCache && !pageCachePragma {
+				t.Logf("NOT CHECKED: the bug, because this build of SQLite has no small page cache, which the workload needs to reach it")
+				return
+			}
 			n := seeds(t, 200)
 			var found []uint64
 			var ran uint64

@@ -49,6 +49,7 @@ var plantable = map[string]func(b *bugs){
 	"fixedOnce":             func(b *bugs) { b.fixedOnce = true },
 	"unlockedCounter":       func(b *bugs) { b.unlockedCounter = true },
 	"localAsBroken":         func(b *bugs) { b.localAsBroken = true },
+	"writeFailsTxOnly":      func(b *bugs) { b.writeFailsTxOnly = true },
 }
 
 // Planted reports whether o has a planted bug.

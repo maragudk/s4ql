@@ -152,6 +152,12 @@ type workload struct {
 	diskFaults int
 	// diskKinds are the kinds of [diskFaultKinds] that [run.disk] arms, or all of them if it is nil.
 	diskKinds []string
+	// smallCaches gives half of the nodes whose cache is new, drawn from the seed, a page cache of
+	// the fewest pages that SQLite takes, so that faults of the disk land in reads and writes of
+	// statements, where SQLite's page cache of 2 MB serves the reads and holds back the writes. A
+	// build of SQLite without the PRAGMA, as [pageCachePragma] says, draws the same nodes and keeps
+	// their page cache.
+	smallCaches bool
 }
 
 // liveness is how long after the end of the workload some instance must serve. The store is calm
@@ -737,6 +743,14 @@ func (r *run) statement(ctx context.Context, n *node, tx *core.Tx, m *mtx) error
 	r.o.statements.Add(1)
 	// refused reports what to do about the error of a statement.
 	refused := func(what string, err error) error {
+		if se, ok := errors.AsType[*sqlite.Error](err); ok && (se.Code == 778 || se.Code == 13) {
+			r.c.world.Trace(ctx, "the %v of %v failed for a failed write of the cache", what, n.name)
+		}
+		// A local failure stops the instance before the call that met it returns.
+		if (errors.Is(err, core.ErrLocal) || ioFault(n.armedKind(), err)) && !errors.Is(err, core.ErrStopped) {
+			r.o.violate(ctx, r.c.world, "the %v of %v failed for the disk, and the instance went on serving: %v", what, n.name, err)
+			return errAbandon
+		}
 		if expected(err) {
 			return errAbandon
 		}
@@ -1364,6 +1378,20 @@ func (r *run) start(ctx context.Context, name, path string) (*node, []host.Task)
 	}
 	if w.diskFaults > 0 {
 		n.spools = failSpools(&n.options)
+	}
+	if _, err := os.Stat(path); w.smallCaches && errors.Is(err, os.ErrNotExist) && intn(c.world, 2) == 0 {
+		// A node whose cache is new gets a small page cache with a chance of one in two, so that
+		// SQLite reads most pages from the file, and writes pages of a write transaction to the
+		// write-ahead log inside its statements, where its page cache of 2 MB writes them only at the
+		// commit. The draw is made in every build, so that it moves the draws after it alike.
+		if pageCachePragma {
+			kept, err := smallPageCache(path)
+			if err != nil || !kept {
+				r.o.violate(ctx, c.world, "the small page cache of %v: %v, %v", name, kept, err)
+				return n, nil
+			}
+		}
+		c.world.Trace(ctx, "%v has a small page cache", name)
 	}
 	if _, err := r.open(ctx, n); err != nil {
 		r.o.violate(ctx, c.world, "open: %v", err)

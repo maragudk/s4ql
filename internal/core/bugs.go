@@ -86,4 +86,7 @@ type bugs struct {
 	// commit object, for a commit object that does not fit the cache, which stops the instance with
 	// [ErrLogBroken].
 	localAsBroken bool
+	// writeFailsTxOnly makes a statement of a write transaction that meets a failed write of the
+	// cache, or a full disk, fail the transaction and not stop the instance.
+	writeFailsTxOnly bool
 }
