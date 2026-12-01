@@ -330,6 +330,29 @@ func TestBoundValue(t *testing.T) {
 			is.Equal(t, test.want, got)
 		})
 	}
+
+	panics := []struct {
+		name string
+		term stmt.Term
+		want string
+	}{
+		{name: "should panic for subquery term instead of returning nil", term: stmt.Term{Subquery: 1}, want: "stmttest.BoundValue of the term of subquery 1, which has no value of its own"},
+		{
+			name: "should panic for expression term instead of returning nil",
+			term: stmt.Term{Expression: stmt.Expression{Kind: stmt.ExprColumn, Column: stmt.Name{Raw: "b"}}},
+			want: "stmttest.BoundValue of the term of an expression, which has no value of its own",
+		},
+	}
+
+	for _, test := range panics {
+		t.Run(test.name, func(t *testing.T) {
+			defer func() {
+				is.Equal(t, any(test.want), recover())
+			}()
+			got := stmttest.BoundValue(test.term, args)
+			t.Errorf("BoundValue returned %#v, want a panic", got)
+		})
+	}
 }
 
 func TestUpdateRule(t *testing.T) {

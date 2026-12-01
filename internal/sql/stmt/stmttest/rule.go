@@ -437,8 +437,15 @@ func subqueryText(q stmt.Select, args []any) (string, []any) {
 
 // BoundValue of term, a literal or the argument of args for its parameter, as SQLite binds it: an
 // int64, a float64, a string, a []byte, or nil for [stmt.Null] and for a [stmt.Term] without a
-// literal or parameter (such as the zero term of a test for NULL).
+// literal or parameter (such as the zero term of a test for NULL). It panics for a term of a subquery
+// or an expression, which has no value of its own to bind, so that it is never read as NULL.
 func BoundValue(term stmt.Term, args []any) any {
+	switch {
+	case term.Subquery > 0:
+		panic(fmt.Sprint("stmttest.BoundValue of the term of subquery ", term.Subquery, ", which has no value of its own"))
+	case term.Expression.Present():
+		panic("stmttest.BoundValue of the term of an expression, which has no value of its own")
+	}
 	if term.Parameter > 0 {
 		return args[term.Parameter-1]
 	}
@@ -832,6 +839,10 @@ func WhereCases(columns []TableColumn, s *stmt.Select, args []any) []string {
 		tested[position] = true
 		for _, d := range s.Where[:i] {
 			if ColumnOf(columns, d.Column) != position || inverses[d.Operator] != c.Operator {
+				continue
+			}
+			// A subquery or an expression has no value known here, so it contradicts nothing.
+			if c.Value.Subquery > 0 || c.Value.Expression.Present() || d.Value.Subquery > 0 || d.Value.Expression.Present() {
 				continue
 			}
 			a, b := BoundValue(c.Value, args), BoundValue(d.Value, args)
