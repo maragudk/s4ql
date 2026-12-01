@@ -153,7 +153,7 @@ func TestNewSequence(t *testing.T) {
 			"mixed": "387bf78ce4d25fec", "tables": "29ebcd8aa183db68", "where": "4bda84f3f43b104a", "changes": "e9ff49a7282d4cf7",
 			"indexes": "414a9a700d02c392", "exists": "2b60aa13e8d46150", "defaults": "7691b53223e1efdf", "valuefirst": "d395629f1c472444",
 			"transactions": "d131350fa1745ac7", "arguments": "8c37d49ea586cc44", "order": "d4a45ffb8c202385",
-			"returning": "cd327a3fc439add9", "subquery": "310173b7635f1aa7", "arithmetic": "6614383404dd6ccf", "several": "eb91183b5a4a5261", "textfunctions": "c060864ede93c4ac",
+			"returning": "cd327a3fc439add9", "subquery": "310173b7635f1aa7", "arithmetic": "6614383404dd6ccf", "several": "eb91183b5a4a5261", "textfunctions": "88862ae43edb7504",
 		}
 		is.Equal(t, len(Profiles), len(want))
 		for _, p := range Profiles {

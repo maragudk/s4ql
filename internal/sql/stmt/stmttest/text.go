@@ -81,18 +81,18 @@ func (q *Sequence) textHooks() {
 			}
 		}
 		cs = q.textWhere(table, cs)
-		q.textInner()
+		q.textInner(cs)
 		return cs
 	}
 	q.g.Update = func(table stmt.Name) ([]stmt.Assignment, []stmt.Condition) {
 		set, cs := update(table)
 		set, cs = q.textSet(table, set), q.textWhere(table, cs)
-		q.textInner()
+		q.textInner(cs)
 		return set, cs
 	}
 	q.g.Delete = func(table stmt.Name) []stmt.Condition {
 		cs := q.textWhere(table, del(table))
-		q.textInner()
+		q.textInner(cs)
 		return cs
 	}
 }
@@ -102,11 +102,14 @@ func sameSlice(a, b []stmt.Condition) bool {
 	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0])
 }
 
-// textInner gives the WHERE of each subquery that the hooks of the statement gave text, as
-// [Sequence.textWhere] draws it for the table of the subquery.
-func (q *Sequence) textInner() {
-	for i := range q.inner {
-		q.inner[i].Where = q.textWhere(nameOf(q.inner[i].Table.Raw, 0), q.inner[i].Where)
+// textInner gives the WHERE of each subquery that cs references text, as [Sequence.textWhere] draws
+// it for the table of the subquery.
+func (q *Sequence) textInner(cs []stmt.Condition) {
+	for _, c := range cs {
+		if c.Value.Subquery > 0 {
+			sub := &q.inner[c.Value.Subquery-1]
+			sub.Where = q.textWhere(nameOf(sub.Table.Raw, 0), sub.Where)
+		}
 	}
 }
 
@@ -612,9 +615,10 @@ func (q *Sequence) textSet(table stmt.Name, set []stmt.Assignment) []stmt.Assign
 					e = concatNode(columnNode(q.otherText(r, shape, self)), columnNode(self))
 				}
 			case n < 8:
-				e = q.textEdgeConstant(r)
 				if r.IntN(2) == 0 {
 					e = q.textEdge(r, columnNode(self), q.textsOf(table.Fold(), column.Name.Value))
+				} else {
+					e = q.textEdgeConstant(r)
 				}
 			case n < 9:
 				e = []stmt.Expression{concatNode(valueNode(stmt.Null{}), columnNode(self)), hexNode(valueNode(stmt.Null{}))}[r.IntN(2)]
