@@ -74,8 +74,7 @@ Every ending call still ends the transaction and frees what it holds when it ret
 - *`DB.Close` after a stop returns nil*, unless the release of the lease or the close of a connection fails, as before. "Recovery from a stop is a normal start": the application closes and reopens, and a close that failed for the stop would read as a close that did not happen. The cause is in `DB.Err()` and in every call.
 - *`Tx.state` keeps `Tx.failed` when it carries the stop itself* (a statement of the transaction failed for the disk), so that its message "the transaction can only be rolled back, after: ..." stays; any other `Tx.failed` and the end for the lease give way to the stop.
 - *`Reader.Close` does not change*: it closes a connection, and an open read transaction ends with it without the stop, as a connection's close.
-- *Engine.* `Conn.Rollback` and `Conn.Commit` of a read-only transaction pass the core's stop up. `Conn.Close` drops the stop that its rollback of an open transaction meets, so that a connection can always be closed (before, it gave it only where SQLite had ended the cache's transaction). `Rows.Close` drops the stop that the end of its read transaction meets: rows closed before their last row are given up, and the next call of the connection gives the stop. A loop that reads the rows of a query outside a transaction to their end, whose read transaction ends after the stop, ends without the stop too, and so does a statement of IF NOT EXISTS or IF EXISTS that does nothing and whose read transaction ends after the stop (`Conn.nothingToWrite`). The rule: a call whose answer is complete before it ends its read transaction does not fail for a stop that only that end meets; the next call that starts anything reports the stop. A scan that the stop interrupts before its last row still gives the stop. The query event of such rows still records the stop. The lead decided this on 2026-12-01 after the review of the change, so that what a read gives does not depend on how the application reads it. `quiet` cannot tell a stop that came before the end from one that the end itself caused, by a local failure of its roll back, which then only the next call reports; no data is at stake.
-- *Driver, through `database/sql`.* `sql.Tx.Rollback` of a write or a read-only transaction and `sql.Tx.Commit` of a read-only one return an error that matches `ErrStopped` and carries the cause (`tx.Rollback` dropped every `ErrStopped`; it still drops a lost lease alone). `sql.Rows.Close`, `sql.Stmt.Close`, `sql.Conn.Close`, and `sql.DB.Close` do not start to fail. Rows of a query outside a transaction that are read to their end end without the stop, by the engine's rule above: `sql.Rows.Next` returns false and `sql.Rows.Err` gives nil, and `sql.Row.Scan` of a query that found no row, whose scan ended before the stop, gives `sql.ErrNoRows` (pinned on the engine by `TestEngine_query`, whose loop over an empty result ends without an error; `database/sql` cannot place a stop between the scan and the end of a `QueryRow` without a race). A `QueryRow` whose row is scanned only after the stop gives the stop, since its scan starts then and is interrupted at its start (root `TestTx_instance`). The driver's `publicError` maps the core's stop to `ErrStopped` as before.
+- *Engine and driver.* Replaced on 2026-12-01 by the strict reading of the spec: see "The calls after a stop, strict reading (2026-12-01)" below. `Conn.Rollback` and `Conn.Commit` of a read-only transaction pass the core's stop up, as before.
 - *Log.* `Tx.endForLease` on a connection that SQLite has left the transaction of takes it for `errTxEnded`, which stops the instance unless it has stopped, and logs `transaction_ended` with outcome `rolled_back` at Info, without SQLite's "no transaction is active".
 
 **What the simulation reaches.** `run.endsWithStop` holds the ending calls of the transactions that the workload's callers had open at a stop (`write`, `read`, `idler`, `verifyIdle`) to the error of the stop. Its 20 seeds find a `ReadTx.Close` without the stop and a stop without its cause; neither 20 nor 200 seeds reach a `Tx.Rollback` with the cache's transaction intact after a stop elsewhere, because a statement of the transaction that fails for the disk makes SQLite roll the whole transaction back, so only `TestTx_readFails` guards that branch. A rollback after a lost lease alone that returns an error is found by `TestLease_openTx` only: the simulation takes an error that wraps `ErrNoLease` for expected.
@@ -83,4 +82,50 @@ Every ending call still ends the transaction and frees what it holds when it ret
 Open after the review of the change on 2026-12-01:
 
 - **A variant "disk with idlers" of the workload `disk` is not built.** In it, a write transaction sits idle while a reader stops the instance. The reviewer's trial with one idler (`w.idlers, w.idle = 1, time.Minute`) found the planted fault of a `Tx.Rollback` with the cache's transaction intact that skips `DB.endError` in seeds 12 and 14 of 20, but broke six of the `reaches` minimums of `diskWorkload` (fewer upserts of blob keys, of -0.0 keys, and of `committed_and_stopped`), because the idler holds the writer; so it is a variant of its own, with 10 to 20 seeds, and not a change to `diskWorkload`. It does not reach three other branches, each of which one hand test guards: `Tx.Commit` that gives the lease error instead of the stop (`TestLease_openTx`), a failure stop followed by `DB.Close` and then an ending call (`TestTx_readFails`), and the order in `Tx.aborted`, where the stop wins over the mark of the lease task at each row of a scan (`TestLease_openTx`, since 2026-12-01).
-- **The engine's `Conn.Rollback` during a loop over rows of the transaction returns nil after a stop**, and the loop then ends with `ErrTxDone`, not the stop. It is documented, and `database/sql` cannot reach it, because it closes the rows of a transaction before it ends the transaction.
+
+## The calls after a stop, strict reading (2026-12-01)
+
+Status: built on 2026-12-01 on the branch `strict-stop`. The spec's entry "A local I/O failure stops the instance" now ends: "Closing a connection or the database is the exception: it does not fail because of the stop." Markus chose the strict reading on purpose: "it's an edge case anyway (disk error AND read race) and it's easier to reason about". After a stop for a failure nothing succeeds but the close of a connection or of the database. This replaces the engine and driver decisions of the section above, under which a read that had delivered every row, a close of rows, and a statement of IF NOT EXISTS or IF EXISTS that did nothing ended without the stop.
+
+"The stop" is the error of a stop for any cause other than the application's own `DB.Close`, which wraps `ErrStopped` and the cause. A stop by `DB.Close` is no failure, as before: a roll back and the closes after it return nil, and a commit gives the stop. A failure stop that came first wins after a later `DB.Close`. A lost lease alone keeps a roll back nil.
+
+| Layer | Call after a failure stop | Returns |
+|---|---|---|
+| core | every statement and read of `Tx` and `ReadTx`, `Tx.Commit`, `Tx.Rollback`, `ReadTx.Close`, `Reader.Read`, `DB.Begin`, `DB.Reader`, `DB.Wait` | The stop (unchanged from the section above). |
+| core | `Reader.Close` | Nil for a stop that came before it: it stands for a connection. Unchanged. |
+| core | `DB.Close` | Nil, unless the release of the lease or the close of a connection fails. Unchanged. |
+| engine | `Conn.Exec`, `Conn.Query`, `Conn.Begin`, `Conn.BeginReadOnly` | The stop (unchanged). |
+| engine | `Rows.All`: a loop whose read ends after the stop, also one that delivered every row, in a transaction or not | The stop, as its last error. |
+| engine | `Rows.Close`, also during a loop, also of rows that ended before the stop | The stop, but for rows of a RETURNING outside a transaction. |
+| engine | a statement of IF NOT EXISTS or IF EXISTS that does nothing (`Conn.nothingToWrite`), whose read transaction ends after the stop | The stop. |
+| engine | `Conn.Commit` and `Conn.Rollback` whose end is left to rows that a loop still reads | The stop (was nil). |
+| engine | `Conn.Commit` of a write transaction, `Conn.Rollback` | The stop (unchanged). |
+| engine | `Conn.Close` | Nil: it drops the stop that its roll back of an open transaction or the close of its reader meets. |
+| driver | `conn.ExecContext`, `conn.QueryContext`, `conn.BeginTx`, `conn.Ping` | The stop (unchanged). |
+| driver | `rows.Next` | The stop where the engine's loop gives it, also after the last row. |
+| driver | `rows.Close` | The stop, from the engine's `Rows.Close`. A second close does nothing. |
+| driver | `prepared.Close` | The stop (was nil). |
+| driver | `noRows.Close` (a statement that is no query) | Nil, as for the rows of a RETURNING outside a transaction. |
+| driver | `tx.Commit`, `tx.Rollback` | The stop (unchanged). |
+| driver | `conn.Close`, `connector.Close` | Nil (unchanged). |
+| `database/sql` | `Rows.Next` and `Rows.Err` of a loop | `Next` false and `Err` the stop, also when the stop came after the last row: `database/sql` closes the rows when `Next` meets the end, and takes the error of the driver's close for `Err` when `Next` gave `io.EOF`. |
+| `database/sql` | `Rows.Close` after a break | The stop. After the end of a loop it returns nil, because `database/sql` closed the rows itself, and the stop is in `Err`. |
+| `database/sql` | `Row.Scan` | The stop: from `Next`, or from the close after the scan of the row. |
+| `database/sql` | `Stmt.Close` of `Conn.PrepareContext` or `Tx.Prepare` | The stop. |
+| `database/sql` | `Stmt.Close` of `DB.Prepare` | Nil: `database/sql` closes the driver's statements of such a statement later and drops the error. |
+| `database/sql` | `Tx.Commit`, `Tx.Rollback` | The stop. |
+| `database/sql` | `Conn.Close`, `DB.Close` | Nil. |
+| `database/sql` | `DB.Ping`, `DB.Exec`, `DB.Query` | The stop. |
+
+No error of the stop is or wraps `driver.ErrBadConn`, so `database/sql` never retries a call on another connection after it.
+
+**Decisions.**
+
+- *What stands for a connection stays quiet.* `Reader.Close` in the core, the engine's `Conn.Close`, the driver's `conn.Close`. A stop that the close itself causes, by a local failure of the end of a read transaction, is dropped there too; the next call gives it. The core's `Reader.Close` does not drop such a stop itself, because no file system can cause it (see "Three decisions of the core have no test that can reach them" above); the engine's `Conn.Close` drops it.
+- *Everything else that ends something returns the stop*: the end of a loop over rows, the close of rows, the close of a statement, the end of a transaction. The close still ends what it holds and frees it.
+- *The rows of a statement that has committed are no read.* The rows of a RETURNING outside a transaction, and the empty rows of a statement that is no query, hold nothing, and their statement was committed before they were given. They give their rows and close without the stop, so that `QueryRow("insert ... returning ...").Scan` does not report a committed insert as failed: every error of a statement but `ErrOutcomeUnknown` means "not committed". The spec is silent on this; proposed sentence for it: "The rows of a statement that is committed are its answer and no read: they are given and closed without the error of the stop."
+- *`Rows.Close` returns the stop by state*, not only when its own end meets the stop: also during a loop, whose read then ends at its next row, and for rows that ended before the stop. So one query does not succeed or fail by whether the application reads it with `QueryRow` or a loop, or whether it closes it early.
+
+Open:
+
+- **`database/sql`'s `Stmt.Close` of `DB.Prepare` cannot give the stop**: `database/sql` drops the error of the driver's close there.
