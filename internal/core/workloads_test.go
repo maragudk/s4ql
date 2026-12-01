@@ -88,6 +88,15 @@ var hammerWorkload = workload{
 	faults:    simstore.AllFaults(),
 }
 
+// diskWorkload is [singleWorkload] with two instances that compete for the lease, a crash, a close,
+// and caches with syncs on whose disk fails: see [run.disk].
+var diskWorkload = func() workload {
+	w := singleWorkload
+	w.instances, w.crashes, w.closes = 2, 1, 1
+	w.syncs, w.diskFaults = true, 4
+	return w
+}()
+
 // What each workload must reach, at least, in the seeds of the default run of [TestSimulation]:
 // each kind of result, fault, and event, by the names of [tally.reached]. A minimum is a quarter of
 // what the seeds reached on 2026-11-18, for each kind that they reached four times at least. A run
@@ -344,6 +353,11 @@ var (
 		"writes stuck":                                    133,
 	}
 
+	// diskReaches is what the 20 seeds of the default run of [diskWorkload] must reach.
+	diskReaches = map[string]int64{
+		"failed reads": 1,
+	}
+
 	// lateReaches is what the 10 seeds of the default run of [lateWrites] must reach.
 	lateReaches = map[string]int64{
 		"bounded scans on a descending column":     1,
@@ -458,6 +472,29 @@ var markers = map[string]string{
 	"moves of a clock":                     " clock",
 	"crashes":                              " crashes",
 	"timeouts that expired":                " expires",
+	// The faults of the disk that fired, the stops for them, and the opens after those stops, by
+	// their kinds in [diskFaultKinds]: see [run.disk] and [run.stopped].
+	"failed reads":                              "failed a read",
+	"failed writes":                             "failed a write",
+	"failed full-disk writes":                   "failed a full-disk write",
+	"failed syncs":                              "failed a sync",
+	"failed spool reads":                        "failed a spool read",
+	"failed spool writes":                       "failed a spool write",
+	"stops for a failed read":                   "stopped for the failed read",
+	"stops for a failed write":                  "stopped for the failed write",
+	"stops for a failed full-disk write":        "stopped for the failed full-disk write",
+	"stops for a failed sync":                   "stopped for the failed sync",
+	"stops for a failed spool read":             "stopped for the failed spool read",
+	"stops for a failed spool write":            "stopped for the failed spool write",
+	"opens after a failed read":                 "open again after the failed read",
+	"opens after a failed write":                "open again after the failed write",
+	"opens after a failed full-disk write":      "open again after the failed full-disk write",
+	"opens after a failed sync":                 "open again after the failed sync",
+	"opens after a failed spool read":           "open again after the failed spool read",
+	"opens after a failed spool write":          "open again after the failed spool write",
+	"opens that failed for the disk":            "failed for the failed ",
+	"faults of the disk that did not fire":      "did not fail the ",
+	"errors of a transaction that SQLite ended": "the transaction of the cache has ended",
 }
 
 func (y *tally) add(seed uint64, s simulation) {
@@ -569,7 +606,7 @@ func (y *tally) log(t *testing.T, w workload) {
 // [TestTx_Savepoint_random], which reads only -replay.
 var (
 	replay         = flag.String("replay", "", "replay this one seed in TestSimulation and TestTx_Savepoint_random, and nothing else, and log its trace or its steps")
-	replayWorkload = flag.String("workload", "single", "workload of the replay: single, full, hammer, late, or idle")
+	replayWorkload = flag.String("workload", "single", "workload of the replay: single, full, hammer, late, idle, or disk")
 	replayBug      = flag.String("bug", "", "planted bug whose workload the replay runs")
 	replayControl  = flag.Bool("control", false, "replay the control of the bug")
 	replayClean    = flag.Bool("clean", false, "replay the workload of the bug without the bug")
@@ -599,6 +636,7 @@ func TestSimulation(t *testing.T) {
 		{name: "should give the same trace when a seed is run twice, and no violations, with callers that never pause", workload: hammerWorkload, replay: "hammer", seeds: 30, reaches: hammerReaches},
 		{name: "should give the same trace when a seed is run twice, and no violations, with writes that land long after they were sent", workload: lateWrites(func(w *workload) {}), replay: "late", seeds: 10, reaches: lateReaches},
 		{name: "should give the same trace when a seed is run twice, and no violations, with write transactions that sit idle while their instance is cut off", workload: idling(func(w *workload) {}), replay: "idle", seeds: 20, reaches: idleReaches},
+		{name: "should give the same trace when a seed is run twice, and no violations, with a disk that fails reads, writes, and syncs of the cache, and of the spool files, and fills up", workload: diskWorkload, replay: "disk", seeds: 20, reaches: diskReaches},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
@@ -695,6 +733,8 @@ func replaySeed(t *testing.T) {
 		w = lateWrites(func(*workload) {})
 	case "idle":
 		w = idling(func(*workload) {})
+	case "disk":
+		w = diskWorkload
 	default:
 		t.Fatalf("no workload is named %v", *replayWorkload)
 	}

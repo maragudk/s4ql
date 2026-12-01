@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -145,6 +146,10 @@ type workload struct {
 	// the cache, which only a checkpoint syncs, and else of the write-ahead log, which mostly a commit
 	// syncs.
 	syncFaults int
+	// diskFaults is the number of times, with syncs, that the disk of each node fails one operation
+	// of a random kind of its cache or of its spool files, each at a random time while its callers
+	// run: see [run.disk].
+	diskFaults int
 }
 
 // liveness is how long after the end of the workload some instance must serve. The store is calm
@@ -391,13 +396,18 @@ type node struct {
 	// reopening is set while a task closes the node's database and opens it again, so that one
 	// task does it at a time, and no database is opened that nothing closes.
 	reopening atomic.Bool
-	// vfs that the node opens its cache through, with the workload's syncs, or nil. failuresAtOpen
-	// is the number of failures that it had made when the database that is current was opened.
-	vfs            *faultvfs.VFS
-	failuresAtOpen int
+	// vfs that the node opens its cache through, with the workload's syncs, or nil. spools are the
+	// faults of its spool files, with the workload's disk faults, or nil. faultsAtOpen is the number
+	// of failures that both had made when the database that is current was opened: see [node.faults].
+	vfs          *faultvfs.VFS
+	spools       *spoolFaults
+	faultsAtOpen int
 
 	mu sync.Mutex
-	db *core.DB
+	// armed is the kind of the last fault that a task armed on the vfs or the spools, as
+	// [diskFaultKinds] names it.
+	armed string
+	db    *core.DB
 	// kept is the write transaction that an idler left open, on the database keptOn, or nil.
 	kept   *core.Tx
 	keptOn *core.DB
@@ -407,6 +417,75 @@ func (n *node) current() *core.DB {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	return n.db
+}
+
+// faults is the number of failures that the disk of n has made so far: of its vfs and of its spool
+// files.
+func (n *node) faults() int {
+	var f int
+	if n.vfs != nil {
+		f += n.vfs.Failures()
+	}
+	if n.spools != nil {
+		f += n.spools.failures()
+	}
+	return f
+}
+
+// diskFaultKinds that [run.disk] arms, by their names: a read, a write, a write that finds the disk
+// full, or a sync of the file of the cache or its write-ahead log, and a read or a write of a spool
+// file. No name is part of another, so that each is a marker of its own in the trace.
+var diskFaultKinds = []string{"read", "write", "full-disk write", "sync", "spool read", "spool write"}
+
+// arm a fault of the given kind on the disk of n, with the first matching operations, as many as
+// the host of n draws, succeeding first. It replaces the fault that was armed before.
+func (n *node) arm(kind string) {
+	n.setArmed(kind)
+	files := faultvfs.MainDB | faultvfs.WAL
+	switch kind {
+	case "read":
+		n.vfs.Fail(faultvfs.Fault{Ops: faultvfs.Read, Files: files, After: intn(n.host, 20), Times: 1})
+	case "write":
+		n.vfs.Fail(faultvfs.Fault{Ops: faultvfs.Write, Files: files, After: intn(n.host, 5), Times: 1})
+	case "full-disk write":
+		// SQLITE_FULL.
+		n.vfs.Fail(faultvfs.Fault{Ops: faultvfs.Write, Files: files, After: intn(n.host, 5), Times: 1, Code: 13})
+	case "sync":
+		if intn(n.host, 2) == 0 {
+			files = faultvfs.MainDB
+		} else {
+			files = faultvfs.WAL
+		}
+		n.vfs.Fail(faultvfs.Fault{Ops: faultvfs.Sync, Files: files, Times: 1})
+	case "spool read":
+		n.spools.failReads("commit", 1)
+	case "spool write":
+		n.spools.failWrite(intn(n.host, 3))
+	default:
+		panic("no fault of the disk is named " + kind)
+	}
+}
+
+// disarm every fault of the disk of n that has not fired.
+func (n *node) disarm() {
+	if n.vfs != nil {
+		n.vfs.Fail(faultvfs.Fault{})
+	}
+	if n.spools != nil {
+		n.spools.disarm()
+	}
+}
+
+func (n *node) setArmed(kind string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.armed = kind
+}
+
+func (n *node) armedKind() string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.armed
 }
 
 // do f as a task of the node's instance, and wait until it has returned, because only a task of an
@@ -1058,9 +1137,7 @@ func (r *run) open(ctx context.Context, n *node) (*core.DB, error) {
 	if _, ok := r.c.world.(*sim.Scheduler); ok {
 		options.Logger = slog.New(traceHandler{h: r.c.world, o: r.o})
 	}
-	if n.vfs != nil {
-		n.failuresAtOpen = n.vfs.Failures()
-	}
+	n.faultsAtOpen = n.faults()
 	d, err := core.Open(ctx, n.host, n.client, n.path, prefix, options)
 	if err != nil {
 		return nil, err
@@ -1080,13 +1157,12 @@ func (r *run) open(ctx context.Context, n *node) (*core.DB, error) {
 func (r *run) close(ctx context.Context, n *node, d *core.DB) {
 	ctx, cancel := n.host.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	// A sync of the cache that failed while the database was open is a local I/O failure, which
-	// stops the instance at once, so one open fails one sync at the most, and the stop is for it. The
-	// close itself may fail a sync too, which is not counted.
-	if n.vfs != nil {
-		if failed := n.vfs.Failures() - n.failuresAtOpen; failed > 1 || (failed == 1 && !failedSync(d.Err())) {
-			r.o.violate(ctx, r.c.world, "the cache of %v failed %v syncs, and the instance did not stop for it: %v", n.name, failed, d.Err())
-		}
+	// A read, a write, or a sync of the cache or of a spool file that failed while the database was
+	// open is a local I/O failure, which stops the instance at once, and no task arms a fault while
+	// it is stopped, so one open fails one operation at the most, and the stop is for it. The close
+	// itself may fail an operation too, which is not counted.
+	if failed := n.faults() - n.faultsAtOpen; failed > 1 || (failed == 1 && !localFault(d.Err())) {
+		r.o.violate(ctx, r.c.world, "the cache of %v failed %v %vs, and the instance did not stop for it: %v", n.name, failed, n.armedKind(), d.Err())
 	}
 	err := d.Close(ctx)
 	r.mu.Lock()
@@ -1111,24 +1187,116 @@ func (r *run) stopped(ctx context.Context, n *node, d *core.DB) {
 	r.c.world.Trace(ctx, "%v: %v", n.name, cause)
 	// Under buggify, the cache fails to commit after a manifest swap, and says that it was made to.
 	// It stops for bytes that do not match their name only after a second download.
-	// A sync of the cache fails only where the workload makes it fail.
+	// An operation of the cache or of a spool file fails only where the workload makes it fail.
+	var kind string
+	if n.faults() > n.faultsAtOpen && localFault(cause) {
+		kind = n.armedKind()
+		r.c.world.Trace(ctx, "%v stopped for the failed %v", n.name, kind)
+		// It stops serving for good: a new write transaction and a new reader fail with an error that
+		// carries the cause.
+		if tx, err := d.Begin(ctx); err == nil {
+			r.o.violate(ctx, r.c.world, "%v began a write transaction after it stopped for the failed %v", n.name, kind)
+			_ = tx.Rollback(ctx)
+		} else if !errors.Is(err, cause) {
+			r.o.violate(ctx, r.c.world, "a write transaction of %v failed with %v after it stopped for %v", n.name, err, cause)
+		}
+		if rd, err := d.Reader(ctx); err == nil {
+			r.o.violate(ctx, r.c.world, "%v gave a reader after it stopped for the failed %v", n.name, kind)
+			_ = rd.Close(ctx)
+		} else if !errors.Is(err, cause) {
+			r.o.violate(ctx, r.c.world, "a reader of %v failed with %v after it stopped for %v", n.name, err, cause)
+		}
+	}
 	explained := (errors.Is(cause, core.ErrLocal) && r.w.buggify && strings.Contains(cause.Error(), "injected")) ||
 		(errors.Is(cause, format.ErrNameMismatch) && n.damagedTwice.Load()) ||
-		(failedSync(cause) && n.vfs != nil && n.vfs.Failures() > n.failuresAtOpen)
+		kind != ""
 	if !explained {
 		r.o.violate(ctx, r.c.world, "the instance stopped: %v", cause)
 	}
 	r.close(ctx, n, d)
-	if _, err := r.open(ctx, n); err != nil {
-		r.o.violate(ctx, r.c.world, "open again: %v", err)
+	if r.reopen(ctx, n) && kind != "" {
+		r.c.world.Trace(ctx, "%v is open again after the failed %v", n.name, kind)
 	}
 }
 
-// failedSync reports whether err is a local I/O failure for a sync of the cache that failed:
-// SQLITE_IOERR_FSYNC.
-func failedSync(err error) bool {
-	se, ok := errors.AsType[*sqlite.Error](err)
-	return errors.Is(err, core.ErrLocal) && ok && se.Code == 1034
+// reopen the database of n after its close, as an application does, and again, after a second, as
+// long as the open fails for a fault of the disk of n, ten times at the most. It reports whether
+// the database is open.
+func (r *run) reopen(ctx context.Context, n *node) bool {
+	for range 10 {
+		before := n.faults()
+		_, err := r.open(ctx, n)
+		if err == nil {
+			return true
+		}
+		if n.faults() == before || !ioFault(err) {
+			r.o.violate(ctx, r.c.world, "open again: %v", err)
+			return false
+		}
+		r.c.world.Trace(ctx, "the open of %v failed for the failed %v: %v", n.name, n.armedKind(), err)
+		if n.host.Sleep(ctx, time.Second) != nil {
+			return false
+		}
+	}
+	r.o.violate(ctx, r.c.world, "open again: it failed ten times for faults of the disk")
+	return false
+}
+
+// localFault reports whether err is a local failure for an operation of the disk that failed, as
+// [ioFault] says.
+func localFault(err error) bool {
+	return errors.Is(err, core.ErrLocal) && ioFault(err)
+}
+
+// ioFault reports whether err carries a failure that the disk of a workload makes: an I/O error of
+// SQLite or a full disk, the end of a transaction of the cache that SQLite rolled back for one, or an
+// I/O error of a spool file.
+func ioFault(err error) bool {
+	if se, ok := errors.AsType[*sqlite.Error](err); ok && (se.Code.Primary() == 10 || se.Code.Primary() == 13) {
+		return true
+	}
+	return errors.Is(err, core.ErrTxEnded) || errors.Is(err, syscall.EIO)
+}
+
+// disk of n fails as the workload's diskFaults say: each time at a random time while the callers
+// of n run, it arms one fault of a random kind of [diskFaultKinds], waits up to half a minute for it
+// to fire, and disarms it. It arms a fault only while the database of n is open and not stopped, so
+// that a fault that fires and stops the instance is the last one that it armed when the stop is
+// checked. Every number comes from the host of n, so the seed decides which operation fails.
+func (r *run) disk(ctx context.Context, n *node) {
+	world := r.c.world
+	defer n.disarm()
+	for range r.w.diskFaults {
+		if n.host.Sleep(ctx, time.Duration(intn(n.host, 60_000))*time.Millisecond) != nil {
+			return
+		}
+		for n.callers.Load() > 0 && (n.reopening.Load() || isStopped(n.current())) {
+			if n.host.Sleep(ctx, time.Second) != nil {
+				return
+			}
+		}
+		if n.callers.Load() == 0 {
+			return
+		}
+		kind := diskFaultKinds[intn(n.host, len(diskFaultKinds))]
+		before := n.faults()
+		n.arm(kind)
+		world.Trace(ctx, "the disk of %v is to fail a %v", n.name, kind)
+		for range 30 {
+			if n.faults() > before || n.callers.Load() == 0 {
+				break
+			}
+			if n.host.Sleep(ctx, time.Second) != nil {
+				return
+			}
+		}
+		n.disarm()
+		if n.faults() > before {
+			world.Trace(ctx, "the disk of %v failed a %v", n.name, kind)
+		} else {
+			world.Trace(ctx, "the disk of %v did not fail the %v in time", n.name, kind)
+		}
+	}
 }
 
 // isStopped reports whether d has stopped, by its channel.
@@ -1170,6 +1338,9 @@ func (r *run) start(ctx context.Context, name, path string) (*node, []host.Task)
 		n.options.VFS = vfs.Name()
 		n.options.SyncOn()
 		n.options.CheckpointAfter(4)
+	}
+	if w.diskFaults > 0 {
+		n.spools = failSpools(&n.options)
 	}
 	if _, err := r.open(ctx, n); err != nil {
 		r.o.violate(ctx, c.world, "open: %v", err)
@@ -1222,8 +1393,14 @@ func (r *run) start(ctx context.Context, name, path string) (*node, []host.Task)
 					files, file = faultvfs.WAL, "write-ahead log"
 				}
 				c.world.Trace(ctx, "the next sync of the %v of the cache of %v fails", file, n.name)
+				n.setArmed("sync")
 				n.vfs.Fail(faultvfs.Fault{Ops: faultvfs.Sync, Files: files, Times: 1})
 			}
+		}))
+	}
+	if n.vfs != nil && w.diskFaults > 0 {
+		tasks = append(tasks, n.host.Go(ctx, "disk", func(ctx context.Context) {
+			r.disk(ctx, n)
 		}))
 	}
 	tasks = append(tasks, n.host.Go(ctx, "supervisor", func(ctx context.Context) {
@@ -1249,9 +1426,7 @@ func (r *run) start(ctx context.Context, name, path string) (*node, []host.Task)
 				c.world.Trace(ctx, "%v is closed and opened again", n.name)
 				r.close(ctx, n, n.current())
 				r.o.reopens.Add(1)
-				if _, err := r.open(ctx, n); err != nil {
-					r.o.violate(ctx, c.world, "open again: %v", err)
-				}
+				r.reopen(ctx, n)
 				n.reopening.Store(false)
 			}
 		}))
