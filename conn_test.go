@@ -2450,7 +2450,7 @@ func TestOrderBy(t *testing.T) {
 			}
 			is.NotError(t, rows.Err())
 			is.NotError(t, rows.Close())
-			is.Equal(t, "", ordered{columns: "k", table: "o", by: "b desc", limit: "?", args: []any{limit}}.differs(t, o, got))
+			is.Equal(t, "", ordered{columns: "k", table: "o", by: "b desc, k", limit: "?", args: []any{limit}}.differs(t, o, got))
 		}
 		is.NotError(t, tp.Close())
 		is.NotError(t, tx.Commit())
