@@ -960,7 +960,6 @@ var checkCases = []checkCase{
 	{name: "NULL with ON CONFLICT", src: "create table t (a int primary key, b int null on conflict fail) strict, without rowid", err: "s4ql: not supported: NULL constraint (at offset 41)"},
 	{name: "NULL after ASC", src: "create table t (a int primary key asc null) strict, without rowid", err: "s4ql: not supported: ASC or DESC (at offset 34)"},
 	{name: "NULL after ON CONFLICT", src: "create table t (a int primary key on conflict abort null) strict, without rowid", err: "s4ql: not supported: ON CONFLICT clause (at offset 34)"},
-	{name: "a column without a type that takes NULL", src: "create table t (a int primary key, b) strict, without rowid", err: "s4ql: not supported: column without a type (at offset 36)"},
 	{name: "no primary key in columns that take NULL", src: "create table t (a int, b text) strict, without rowid", err: "s4ql: not supported: table without PRIMARY KEY (at offset 29)"},
 	{name: "null in upper case", src: "insert into t1 values (1, NULL)",
 		want: &stmt.Insert{Span: stmt.Span{Start: 0, End: 31}, Table: name("t1", "t1", 12), Values: []stmt.Term{lit(stmt.Integer(1), 23, 24), lit(stmt.Null{}, 26, 30)}}},
@@ -1562,7 +1561,6 @@ var checkCases = []checkCase{
 	// The value on the left is read as the value on the right is, with the same names.
 	{name: "a positive number on the left", src: "select * from t where +1 < v", err: "s4ql: not supported: + sign (at offset 22)"},
 	{name: "a hex integer on the left", src: "select * from t where 0x10 < v", err: "s4ql: not supported: hex literal (at offset 22)"},
-	{name: "true on the left", src: "select * from t where true = v", err: "s4ql: not supported: TRUE or FALSE (at offset 22)"},
 	{name: "false on the left", src: "select * from t where FALSE < v", err: "s4ql: not supported: TRUE or FALSE (at offset 22)"},
 	{name: "null after a minus on the left", src: "select * from t where -null = v", err: "s4ql: not supported: NULL after a sign (at offset 23)"},
 	{name: "null after a plus on the left", src: "select * from t where +null = v", err: "s4ql: not supported: NULL after a sign (at offset 22)"},
@@ -2084,7 +2082,6 @@ var checkCases = []checkCase{
 	{name: "a named parameter in arithmetic", src: "update t set v = v + :a", err: "s4ql: not supported: named parameter (at offset 21)"},
 	{name: "TRUE in arithmetic", src: "update t set v = v + true", err: "s4ql: not supported: TRUE or FALSE (at offset 21)"},
 	{name: "a column with the name of its table in arithmetic", src: "update t set v = t.v + 1", err: "s4ql: not supported: column with the name of a table (at offset 17)"},
-	{name: "a literal in parentheses in set", src: "update t set v = (1)", err: "s4ql: not supported: parentheses (at offset 17)"},
 	{name: "a negative literal in parentheses", src: "update t set v = (-1)", err: "s4ql: not supported: parentheses (at offset 17)"},
 	{name: "a + sign before a literal in parentheses", src: "update t set v = v * (+1)", err: "s4ql: not supported: + sign (at offset 22)"},
 	{name: "a ~ before a literal in parentheses", src: "update t set v = v * (~1)", err: "s4ql: not supported: ~ operator (at offset 22)"},
@@ -2110,10 +2107,7 @@ var checkCases = []checkCase{
 	{name: "two expressions with parameters and no column", src: "select * from t where ? * 2 = 1 + ?", err: "s4ql: not supported: value compared with a value (at offset 30)"},
 	{name: "a negated parameter compared with a parameter", src: "select * from t where -? = ?", err: "s4ql: not supported: value compared with a value (at offset 27)"},
 	{name: "an expression tested for NULL", src: "select * from t where v + 1 is null", err: "s4ql: not supported: binary operator (at offset 22)"},
-	{name: "an expression in the select list", src: "select v + 1 from t", err: "s4ql: not supported: result column other than a column or * (at offset 7)"},
 	{name: "an expression in values", src: "insert into t values (1 + 1)", err: "s4ql: not supported: binary operator (at offset 22)"},
-	{name: "an expression in order by", src: "select * from t order by v + 1", err: "s4ql: not supported: ordering term other than a column (at offset 25)"},
-	{name: "an expression in limit", src: "select * from t limit 1 + 1", err: "s4ql: not supported: LIMIT of an expression (at offset 22)"},
 	{name: "an expression in returning", src: "update t set v = 1 returning v + 1", err: "s4ql: not supported: result column other than a column or * (at offset 29)"},
 	{name: "an expression in a default", src: "create table t (k int primary key default (1 + 1)) strict, without rowid", err: "s4ql: not supported: DEFAULT of an expression (at offset 42)"},
 	{name: "an operator without a right operand", src: "update t set v = v +", err: "incomplete input"},
@@ -2493,6 +2487,38 @@ func manyColumns(what string, n int, last string) checkCase {
 	return checkCase{name: what, src: b.String(), want: &stmt.CreateTable{Span: stmt.Span{Start: 0, End: b.Len()}, Table: name("t", "t", 13), Columns: columns}}
 }
 
+// keywordNames checks every SQLite keyword formatted into form against SQLite on shared (or a
+// fresh database with table t when shared is nil) and [verify], returning the sorted keywords for
+// which SQLite gives message. When pool is non-nil, each match is also checked against pool.
+func keywordNames(t testing.TB, shared *db, form string, message func(string) string, pool []string) []string {
+	t.Helper()
+	var names []string
+	for _, kw := range keywords(t) {
+		src := fmt.Sprintf(form, kw)
+		if oracle.Judge(src).Kind != oracle.Parses {
+			continue
+		}
+		d := shared
+		if d == nil {
+			d = open(t)
+			d.must("create table t (x int primary key) strict, without rowid")
+		}
+		match := false
+		var e *sqlite.Error
+		if err := d.exec(src); errors.As(err, &e) && e.Message == message(kw) {
+			match = true
+			names = append(names, kw)
+		}
+		o, _ := verify(t, src)
+		is.Equal(t, match, o == supported, src)
+		if pool != nil {
+			is.Equal(t, match, slices.Contains(pool, kw), src)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
 // TestCheck pins what [stmt.Check] gives on texts that define slice 1, and checks each against SQLite.
 func TestCheck(t *testing.T) {
 	for _, c := range checkCases {
@@ -2560,6 +2586,14 @@ func TestCheck(t *testing.T) {
 		}
 	})
 
+	t.Run("should have unique texts in checkCases", func(t *testing.T) {
+		seen := map[string]bool{}
+		for _, c := range checkCases {
+			is.True(t, !seen[c.src], c.src)
+			seen[c.src] = true
+		}
+	})
+
 	t.Run("should take every keyword of SQLite that the grammar reads as a name", func(t *testing.T) {
 		var names []string
 		for _, kw := range keywords(t) {
@@ -2603,22 +2637,7 @@ func TestCheck(t *testing.T) {
 		// without a column of that name. It reads others as a value, such as NULL and CURRENT_TIME.
 		d := open(t)
 		d.must("create table t (x int primary key) strict, without rowid")
-		var names []string
-		for _, kw := range keywords(t) {
-			src := "select " + kw + " from t"
-			if oracle.Judge(src).Kind != oracle.Parses {
-				continue
-			}
-			column := false
-			var e *sqlite.Error
-			if err := d.exec(src); errors.As(err, &e) && e.Message == "no such column: "+kw {
-				column = true
-				names = append(names, kw)
-			}
-			o, _ := verify(t, src)
-			is.Equal(t, column, o == supported, src)
-		}
-		slices.Sort(names)
+		names := keywordNames(t, d, "select %v from t", func(kw string) string { return "no such column: " + kw }, nil)
 		is.True(t, len(names) > 80, "too few keywords are names")
 		t.Logf("%v keywords are names of columns in the select list: %v", len(names), names)
 	})
@@ -2628,22 +2647,7 @@ func TestCheck(t *testing.T) {
 		d.must("create table t (x int primary key) strict, without rowid")
 		var left []string
 		for _, form := range []string{"select * from t where %v = 1", "select * from t where 1 = %v", "select * from t where ? < %v"} {
-			var names []string
-			for _, kw := range keywords(t) {
-				src := fmt.Sprintf(form, kw)
-				if oracle.Judge(src).Kind != oracle.Parses {
-					continue
-				}
-				column := false
-				var e *sqlite.Error
-				if err := d.exec(src); errors.As(err, &e) && e.Message == "no such column: "+kw {
-					column = true
-					names = append(names, kw)
-				}
-				o, _ := verify(t, src)
-				is.Equal(t, column, o == supported, src)
-			}
-			slices.Sort(names)
+			names := keywordNames(t, d, form, func(kw string) string { return "no such column: " + kw }, nil)
 			is.True(t, len(names) > 80, "too few keywords are names")
 			t.Logf("%v keywords are names of columns in %q: %v", len(names), form, names)
 			// SQLite reads the same keywords as a column on the right of a comparison as on its left.
@@ -2659,22 +2663,7 @@ func TestCheck(t *testing.T) {
 		d.must("create table t (x int primary key) strict, without rowid")
 		var first []string
 		for _, form := range []string{"select * from t order by %v", "select * from t order by %v desc", "select * from t order by x asc, %v", "select x from t where x = 1 order by %v asc limit 1"} {
-			var names []string
-			for _, kw := range keywords(t) {
-				src := fmt.Sprintf(form, kw)
-				if oracle.Judge(src).Kind != oracle.Parses {
-					continue
-				}
-				column := false
-				var e *sqlite.Error
-				if err := d.exec(src); errors.As(err, &e) && e.Message == "no such column: "+kw {
-					column = true
-					names = append(names, kw)
-				}
-				o, _ := verify(t, src)
-				is.Equal(t, column, o == supported, src)
-			}
-			slices.Sort(names)
+			names := keywordNames(t, d, form, func(kw string) string { return "no such column: " + kw }, nil)
 			is.True(t, len(names) > 80, "too few keywords are names")
 			t.Logf("%v keywords are names of columns in %q: %v", len(names), form, names)
 			// SQLite reads the same keywords as a column in each place of ORDER BY.
@@ -2711,22 +2700,7 @@ func TestCheck(t *testing.T) {
 			{"update t set x = 1 where 1 < %v", "no such column: ", stmttest.SelectColumn},
 			{"delete from t where ? >= %v", "no such column: ", stmttest.SelectColumn},
 		} {
-			var names []string
-			for _, kw := range keywords(t) {
-				src := fmt.Sprintf(c.form, kw)
-				if oracle.Judge(src).Kind != oracle.Parses {
-					continue
-				}
-				name := false
-				var e *sqlite.Error
-				if err := d.exec(src); errors.As(err, &e) && e.Message == c.message+kw {
-					name = true
-					names = append(names, kw)
-				}
-				o, _ := verify(t, src)
-				is.Equal(t, name, o == supported, src)
-				is.Equal(t, name, slices.Contains(pools[c.pool], kw), src)
-			}
+			names := keywordNames(t, d, c.form, func(kw string) string { return c.message + kw }, pools[c.pool])
 			is.True(t, len(names) > 80, "too few keywords are names")
 			t.Logf("%v keywords are names in %q", len(names), c.form)
 		}
@@ -2750,27 +2724,9 @@ func TestCheck(t *testing.T) {
 			{"create index i on t (x, %v desc)", func(kw string) string { return "no such column: " + kw }, stmttest.IndexColumn},
 			{"drop index %v", func(kw string) string { return "no such index: " + kw }, stmttest.DropIndex},
 		} {
-			var names []string
-			for _, kw := range keywords(t) {
-				src := fmt.Sprintf(c.form, kw)
-				if oracle.Judge(src).Kind != oracle.Parses {
-					continue
-				}
-				// A database of its own for each text, since SQLite creates an index on an expression.
-				d := open(t)
-				d.must("create table t (x int primary key) strict, without rowid")
-				name := false
-				var e *sqlite.Error
-				if err := d.exec(src); errors.As(err, &e) && e.Message == c.message(kw) {
-					name = true
-					names = append(names, kw)
-				}
-				o, _ := verify(t, src)
-				is.Equal(t, name, o == supported, src)
-				is.Equal(t, name, slices.Contains(pools[c.pool], kw), src)
-			}
+			// A database of its own for each text, since SQLite creates an index on an expression.
+			names := keywordNames(t, nil, c.form, c.message, pools[c.pool])
 			is.True(t, len(names) > 80, "too few keywords are names")
-			slices.Sort(names)
 			t.Logf("%v keywords are names in %q: %v", len(names), c.form, names)
 		}
 	})
@@ -3169,22 +3125,7 @@ func TestCheck(t *testing.T) {
 		var first []string
 		for _, form := range []string{"insert into t (x) values (1) returning %v", "update t set x = 1 returning %v", "delete from t returning x, %v",
 			"delete from t where x = 1 returning %v, x"} {
-			var names []string
-			for _, kw := range keywords(t) {
-				src := fmt.Sprintf(form, kw)
-				if oracle.Judge(src).Kind != oracle.Parses {
-					continue
-				}
-				column := false
-				var e *sqlite.Error
-				if err := d.exec(src); errors.As(err, &e) && e.Message == "no such column: "+kw {
-					column = true
-					names = append(names, kw)
-				}
-				o, _ := verify(t, src)
-				is.Equal(t, column, o == supported, src)
-			}
-			slices.Sort(names)
+			names := keywordNames(t, d, form, func(kw string) string { return "no such column: " + kw }, nil)
 			is.True(t, len(names) > 80, "too few keywords are names")
 			t.Logf("%v keywords are names of columns in %q: %v", len(names), form, names)
 			// SQLite reads the same keywords as a column in each place of RETURNING.

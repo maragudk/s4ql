@@ -1,7 +1,6 @@
 package engine_test
 
 import (
-	"context"
 	"fmt"
 	"log/slog"
 	"math"
@@ -827,30 +826,7 @@ func TestPair_arithmetic(t *testing.T) {
 		}
 		var log []string
 		for _, c := range calls {
-			switch c.Src {
-			case "begin", "begin read only":
-				readOnly := c.Src != "begin"
-				for _, conn := range []*engine.Conn{i.c, p.other.c} {
-					is.NotError(t, map[bool]func(context.Context) error{false: conn.Begin, true: conn.BeginReadOnly}[readOnly](t.Context()))
-				}
-				for _, s := range oracleBegin(readOnly) {
-					is.Equal(t, "", p.o.run(t, s).err, s)
-				}
-				p.inTx, p.readOnly = true, readOnly
-				log = append(log, "-- "+c.Src)
-				continue
-			case "commit", "rollback":
-				for _, conn := range []*engine.Conn{i.c, p.other.c} {
-					if c.Src == "commit" {
-						is.NotError(t, conn.Commit(t.Context()))
-					} else {
-						is.NotError(t, conn.Rollback(t.Context()))
-					}
-				}
-				for _, s := range oracleEnd(p.readOnly, c.Src == "commit") {
-					is.Equal(t, "", p.o.run(t, s).err, s)
-				}
-				p.inTx, p.readOnly = false, false
+			if p.runTxCommand(c.Src) {
 				log = append(log, "-- "+c.Src)
 				continue
 			}
