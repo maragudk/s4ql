@@ -153,8 +153,9 @@ func columnType(col string) string {
 	return columnTypes[h.Sum32()%uint32(len(columnTypes))]
 }
 
-// open a connection to a new in-memory database with the schema.
-func (s *schema) open() (*sqlite.Conn, error) {
+// openMemConn opens an in-memory connection with process PRAGMAs denied, a length limit of
+// 100,000 bytes, and the test functions added.
+func openMemConn() (*sqlite.Conn, error) {
 	c, err := sqlite.Open(":memory:")
 	if err != nil {
 		return nil, err
@@ -163,7 +164,9 @@ func (s *schema) open() (*sqlite.Conn, error) {
 		_ = c.Close()
 		return nil, err
 	}
-	// CREATE TABLE ... AS runs its SELECT, which may make a value of a gigabyte.
+	// Queries and expressions such as CREATE TABLE ... AS or CAST(zeroblob(1e9) AS INT) may make
+	// a value of a gigabyte. With a limit of 100,000 bytes they fail with "string or blob too big"
+	// on both sides.
 	if err := c.SetLengthLimit(100_000); err != nil {
 		_ = c.Close()
 		return nil, err
@@ -172,6 +175,15 @@ func (s *schema) open() (*sqlite.Conn, error) {
 	// programs and values.
 	if err := c.AddTestFunctions(); err != nil {
 		_ = c.Close()
+		return nil, err
+	}
+	return c, nil
+}
+
+// open a connection to a new in-memory database with the schema.
+func (s *schema) open() (*sqlite.Conn, error) {
+	c, err := openMemConn()
+	if err != nil {
 		return nil, err
 	}
 	for _, stmt := range s.statements() {
@@ -394,22 +406,6 @@ func guess(stmt *ast.Statement, src string) *schema {
 		}
 		return true
 	})
-	// A column that ALTER TABLE adds, or renames a column to, must not be there yet.
-	defer func() {
-		if a, ok := stmt.Cmd.(*ast.AlterTable); ok {
-			t := s.find(dequote(a.Name.Schema.Text), dequote(a.Name.Name.Text))
-			switch act := a.Action.(type) {
-			case *ast.AddColumn:
-				if t != nil {
-					t.remove(dequote(act.Def.Name.Text))
-				}
-			case *ast.RenameColumn:
-				if t != nil {
-					t.remove(dequote(act.New.Text))
-				}
-			}
-		}
-	}()
 	// An unqualified column is guessed to be in the first table.
 	if len(s.candidates) > 0 {
 		t := s.candidates[0]
@@ -427,6 +423,20 @@ func guess(stmt *ast.Statement, src string) *schema {
 			}
 			return true
 		})
+	}
+	// A column that ALTER TABLE adds, or renames a column to, must not be there yet.
+	if a, ok := stmt.Cmd.(*ast.AlterTable); ok {
+		t := s.find(dequote(a.Name.Schema.Text), dequote(a.Name.Name.Text))
+		switch act := a.Action.(type) {
+		case *ast.AddColumn:
+			if t != nil {
+				t.remove(dequote(act.Def.Name.Text))
+			}
+		case *ast.RenameColumn:
+			if t != nil {
+				t.remove(dequote(act.New.Text))
+			}
+		}
 	}
 	return s
 }
@@ -684,14 +694,9 @@ func qualify(db, name string) string {
 	return quote(db) + "." + quote(name)
 }
 
-// dequote the raw text of a name as SQLite does, by [sqliteDequote].
-func dequote(raw string) string {
-	return sqliteDequote(raw)
-}
-
-// sqliteDequote is sqlite3Dequote: if s starts with a quote, ", ', `, or [, the text up to the first
+// dequote is sqlite3Dequote: if s starts with a quote, ", ', `, or [, the text up to the first
 // closing quote that is not doubled, with each doubled quote as one; otherwise s.
-func sqliteDequote(s string) string {
+func dequote(s string) string {
 	if s == "" {
 		return s
 	}
