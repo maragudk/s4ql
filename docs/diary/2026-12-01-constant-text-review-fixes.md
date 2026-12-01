@@ -89,3 +89,45 @@ That `build.parts` leaves nothing out: a condition's `Expression` and its `*Arit
 ### Future work
 
 Open in `docs/todo/text-functions.md`: the order of the type refusal of SET, and the general rule for parts in every statement.
+
+## Step 3: self-review, the fix it found, and the long runs
+
+**Author:** builder (sub-agent)
+
+### Prompt Context
+
+**Verbatim prompt:** "At the nightly's size, since both the judgement and what the engine answers for upserts change: `go test -count=1 -p 3 -run '^TestDifferential$' -timeout 40m ./internal/engine/ -sequences 400`, then `S4QL_ENGINE_SIM_SEEDS=100 go test -count=1 -run '^TestSimulation$' -timeout 60m ./internal/engine/`."
+**Interpretation:** review the diff with the code-review skill, fix what is real, and run every check of the brief, the long ones one at a time.
+**Inferred intent:** hand back a branch whose judgement and engine agree with the new rule everywhere, not only in the hand tests.
+
+### What I did
+
+Ran the code-review skill over ff2cd184~1..HEAD. It found one real fault: `pair.upsertQuirk` in `/internal/engine/upsert_test.go`, the driver's `pair.justifyUpsert` in `/internal/sqlite/crosscheck/drivercheck/drivercheck_test.go`, and `stmttest.UpsertQuirkQuery` in `/internal/sql/stmt/stmttest/upsert.go` still took an operator inside an expression with a column as computed only on the row of the conflict, behind the WHERE before it. I pinned it first in `TestPair_upsert` (a part without a conflict, with one, behind `where v = 99`, and no error where one was due), saw it fail (`the engine gives "s4ql: division by zero in / (at offset 76)", which SQLite's result of its operator justifies for no value that the rule evaluates`), then made `UpsertQuirkQuery` give the plain select for any operator without a column, and both pairs skip only an operator with a column without a conflict. A case of the driver's `TestPair` without a conflict passes with the fix and failed with the old skip planted back. Commit 63cf9211.
+
+### Why
+
+The generators write no upsert yet, so no generated check would have met it, but the first workload of upserts would have failed on the engine's correct answer.
+
+### What worked
+
+Every check of the brief passed: `TestEngine_*` and `TestPair_*`, `stmttest`, the root package with `-short`, `TestDifferential` and `TestConn_differential` at default size (52 s), `TestSimulation` (26 s), the driver check (30 s), both planted-bug tests at default size (51 s) and with `-short` (33 s), `TestDifferential -sequences 400` (411 s), `S4QL_ENGINE_SIM_SEEDS=100 TestSimulation` (177 s), `make test-browser` of `TestEngine_box`, and `make lint`. No sequence or seed failed, so no check needed adapting.
+
+### What didn't work
+
+My first command to plant the old skip in the driver pair was refused by the worktree guard: "this command names git in a form too complex to verify that it stays inside the worktree"; split into plain commands it ran.
+
+### What I learned
+
+`gofmt -l` lists `/internal/engine/expression_test.go` and `/internal/engine/differential_test.go` already on the branch before my changes (a blank line and two one-line closures); `make lint` passes, so I left them.
+
+### What was tricky
+
+The review's second point, that a whole expression without a column of DO UPDATE is now computed twice before the insert (by `build.parts` and again by `update.evalConstants` or `build.constants`), is true and harmless while every function is deterministic; I left it, as the brief accepted a second computation of a part.
+
+### What warrants review
+
+The review's third point is for the lead: an arithmetic part, or a part with a call, inside an expression with a column now fails in DO UPDATE without a conflict where SQLite inserts the row (`set m = (2 / ?) + excluded.m` with 0). It follows the rule the lead decided, and is an error where SQLite gives an answer.
+
+### Future work
+
+The two open items of `/docs/todo/text-functions.md`: the order of the type refusal of SET, and the general rule for parts in every statement.
