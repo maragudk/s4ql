@@ -135,6 +135,9 @@ type workload struct {
 	// the end of the workload: see [run.idler].
 	idlers int
 	idle   time.Duration
+	// diskIdlers is the number of callers of each instance, with diskFaults, whose write
+	// transactions sit idle while the instance stops, for up to idle: see [run.diskIdler].
+	diskIdlers int
 	// syncs opens the cache of each node through a VFS of its own, of faultvfs, with syncs on, as an
 	// instance has them by default, and checkpoints after a few pages of the write-ahead log, so that
 	// a run has many checkpoints. With synchronous = full, SQLite syncs the write-ahead log at every
@@ -425,6 +428,9 @@ type node struct {
 	spools       *spoolFaults
 	faultsAtOpen atomic.Int64
 	swallowed    atomic.Int64
+	// arming is set while a task has a fault armed on the disk of n, so that one task arms at a
+	// time: [run.disk], or [run.diskIdler] when it stops the instance itself.
+	arming atomic.Bool
 	// releases counts the events of the tries to release the lease of the database that is current,
 	// under the scheduler.
 	releases atomic.Int64
@@ -987,6 +993,17 @@ func (r *run) statement(ctx context.Context, n *node, tx *core.Tx, m *mtx) error
 	return nil
 }
 
+// swallowed excuses the reads of the database d of n that failed since the disk of n had made the
+// given number of failures, in a call that rolled the transaction of the cache back and stopped
+// nothing. SQLite's rollback reads again pages that the transaction changed, and gives no error when
+// such a read fails, as TestTx_readFails shows: so such a read needs no stop.
+func (r *run) swallowed(ctx context.Context, n *node, d *core.DB, faults int) {
+	if failed := n.faults() - faults; failed > 0 && d == n.current() && !isStopped(d) && n.armedKind() == "read" {
+		n.swallowed.Add(int64(failed))
+		r.c.world.Trace(ctx, "the rollback of SQLite swallowed the failed read of %v", n.name)
+	}
+}
+
 // write runs one write transaction of a caller of n on d.
 func (r *run) write(ctx context.Context, n *node, d *core.DB) {
 	o, world := r.o, r.c.world
@@ -1003,16 +1020,7 @@ func (r *run) write(ctx context.Context, n *node, d *core.DB) {
 		}
 		return
 	}
-	// swallowed excuses the reads that failed since the disk of n had made the given number of
-	// failures, in a call that rolled the transaction of the cache back and stopped nothing. SQLite's
-	// rollback reads again pages that the transaction changed, and gives no error when such a read
-	// fails, as TestTx_readFails shows: so such a read needs no stop.
-	swallowed := func(faults int) {
-		if failed := n.faults() - faults; failed > 0 && d == n.current() && !isStopped(d) && n.armedKind() == "read" {
-			n.swallowed.Add(int64(failed))
-			world.Trace(ctx, "the rollback of SQLite swallowed the failed read of %v", n.name)
-		}
-	}
+	swallowed := func(faults int) { r.swallowed(ctx, n, d, faults) }
 	rollback := func() {
 		faults := n.faults()
 		cause := d.Err()
@@ -1389,9 +1397,9 @@ func ioFault(kind string, err error) bool {
 
 // disk of n fails as the workload's diskFaults say: each time at a random time while the callers
 // of n run, it arms one fault of a random kind of [diskFaultKinds], waits up to half a minute for it
-// to fire, and disarms it. It arms a fault only while the database of n is open and not stopped, so
-// that a fault that fires and stops the instance is the last one that it armed when the stop is
-// checked. Every number comes from the host of n, so the seed decides which operation fails.
+// to fire, and disarms it. It arms a fault only while the database of n is open and not stopped, and
+// no other task has one armed ([node.arming]), so that a fault that fires and stops the instance is
+// the last one that was armed when the stop is checked. Every number comes from the host of n, so the seed decides which operation fails.
 func (r *run) disk(ctx context.Context, n *node) {
 	world := r.c.world
 	defer n.disarm()
@@ -1399,7 +1407,8 @@ func (r *run) disk(ctx context.Context, n *node) {
 		if n.host.Sleep(ctx, time.Duration(intn(n.host, 60_000))*time.Millisecond) != nil {
 			return
 		}
-		for n.callers.Load() > 0 && (n.reopening.Load() || isStopped(n.current())) {
+		for n.callers.Load() > 0 &&
+			(n.reopening.Load() || isStopped(n.current()) || !n.arming.CompareAndSwap(false, true)) {
 			if n.host.Sleep(ctx, time.Second) != nil {
 				return
 			}
@@ -1420,10 +1429,12 @@ func (r *run) disk(ctx context.Context, n *node) {
 				break
 			}
 			if n.host.Sleep(ctx, time.Second) != nil {
+				n.arming.Store(false)
 				return
 			}
 		}
 		n.disarm()
+		n.arming.Store(false)
 		if n.faults() > before {
 			world.Trace(ctx, "the disk of %v failed a %v", n.name, kind)
 		} else {
@@ -1529,6 +1540,13 @@ func (r *run) start(ctx context.Context, name, path string) (*node, []host.Task)
 		tasks = append(tasks, n.host.Go(ctx, fmt.Sprint("idler-", i), func(ctx context.Context) {
 			defer n.callers.Add(-1)
 			r.idler(ctx, n)
+		}))
+	}
+	for i := range w.diskIdlers {
+		n.callers.Add(1)
+		tasks = append(tasks, n.host.Go(ctx, fmt.Sprint("disk idler-", i), func(ctx context.Context) {
+			defer n.callers.Add(-1)
+			r.diskIdler(ctx, n)
 		}))
 	}
 	if n.vfs != nil && w.syncFaults > 0 {
@@ -1853,6 +1871,273 @@ func (r *run) idler(ctx context.Context, n *node) {
 		}
 		rollback()
 	}
+}
+
+// idleCalls are the calls that [run.diskIdler] makes on a write transaction after it sat idle, by
+// the names under which the trace counts them. A suspended scan sits idle between two of its rows,
+// and keys at their end sit idle inside the function of [core.Tx.Keys], before the drop of the set.
+var idleCalls = []string{"rollback", "commit", "statement", "scan", "suspended scan", "release", "rollback to", "keys", "keys at their end"}
+
+// diskIdler is a caller of n, with the faults of the disk, that runs half as many write transactions
+// as another caller has calls, each of which makes a few changes, with a read transaction of its own
+// open beside it, and then sits idle, so that the instance stops while the write transaction is open and its transaction of the
+// cache is intact: a statement of the transaction itself that fails for the disk makes SQLite roll
+// the transaction of the cache back. See [run.idleTx].
+func (r *run) diskIdler(ctx context.Context, n *node) {
+	o, world := r.o, r.c.world
+	for range r.w.ops / 2 {
+		_ = n.host.Sleep(ctx, time.Duration(intn(n.host, int(r.w.think/time.Millisecond)))*time.Millisecond)
+		d := n.current()
+		// As an application that waits for the database.
+		wctx, cancel := n.host.WithTimeout(ctx, 2*time.Minute)
+		err := d.Wait(wctx)
+		cancel()
+		if err != nil {
+			continue
+		}
+		bctx, cancel := n.host.WithTimeout(ctx, r.w.timeout)
+		rd, err := d.Reader(bctx)
+		var rt *core.ReadTx
+		if err == nil {
+			if rt, err = rd.Read(bctx); err != nil {
+				_ = rd.Close(ctx)
+			}
+		}
+		var tx *core.Tx
+		if err == nil {
+			if tx, err = d.Begin(bctx); err != nil {
+				_ = rt.Close(ctx)
+				_ = rd.Close(ctx)
+			}
+		}
+		cancel()
+		if err != nil {
+			if !expected(err) {
+				o.violate(ctx, world, "begin beside a read: %v", err)
+			}
+			continue
+		}
+		r.idleTx(ctx, n, d, rt, tx)
+		// The idler of an instance that crashes never comes here, as a caller never comes to the close
+		// of its reader.
+		if err := rd.Close(ctx); err != nil {
+			o.violate(ctx, world, "close of a reader: %v", err)
+		}
+	}
+}
+
+// idleTx is one write transaction tx of [run.diskIdler] on the database d of n, beside the read
+// transaction rt, which it closes. The transaction makes a few changes and then sits idle. Half of the time, n is cut off from the store meanwhile, often for long enough that
+// another instance takes the lease and n ends the transaction. After the idle time, half of the
+// time, the idler makes the next read of the cache fail and reads through rt, which stops n at once.
+// Once n has stopped, it then makes one of [idleCalls] and rolls the transaction back, and otherwise
+// only rolls it back, but for a suspended scan and keys at their end, which sit idle inside their
+// call: once n has stopped before a call, the call returns an error that carries the cause of the
+// stop, by [run.metStop], also when n had ended the transaction for the lease before. So a commit is
+// made only after a stop, and every commit that the log holds is one that a caller attempted.
+func (r *run) idleTx(ctx context.Context, n *node, d *core.DB, rt *core.ReadTx, tx *core.Tx) {
+	o, world := r.o, r.c.world
+	h := n.host
+	// stopped is the cause of the stop of d, or nil if d has not stopped or was closed.
+	stopped := func() error {
+		if err := d.Err(); err != nil && !errors.Is(err, core.ErrClosed) {
+			return err
+		}
+		return nil
+	}
+	closeRead := func() {
+		cause := stopped()
+		r.endsWithStop(ctx, "the close of an idle read", cause, rt.Close(ctx))
+	}
+	// rollback the transaction, which sat idle if idle, and then met the stop from the idler's own
+	// read if own. Only the rollback of a transaction that sat idle is counted as one.
+	rollback := func(idle, own bool) {
+		faults := n.faults()
+		cause, lost := stopped(), tx.Lost() != nil
+		err := tx.Rollback(ctx)
+		if err != nil && !expected(err) {
+			o.violate(ctx, world, "rollback: %v", err)
+		}
+		if idle {
+			r.metStop(ctx, n, "rollback", cause, lost, own, err)
+		} else {
+			r.endsWithStop(ctx, "a rollback", cause, err)
+		}
+		if err == nil {
+			r.swallowed(ctx, n, d, faults)
+		}
+	}
+
+	_, before, ok := r.model.at(tx.Position())
+	if !ok {
+		o.violate(ctx, world, "a write transaction began at the position %v, which the log does not hold", tx.Position())
+		rollback(false, false)
+		closeRead()
+		return
+	}
+	m := newTx(before)
+	for range 1 + intn(h, 3) {
+		if err := r.statement(ctx, n, tx, m); err != nil {
+			rollback(false, false)
+			closeRead()
+			return
+		}
+	}
+
+	// The tables that the transaction sees, in a fixed order, and those of them with two rows at
+	// least, where a scan sits idle after its first row and has a row left after it.
+	var existing, long []string
+	for folded := range m.now.tables {
+		existing = append(existing, folded)
+	}
+	slices.Sort(existing)
+	for _, folded := range existing {
+		if len(m.now.tables[folded].rows) >= 2 {
+			long = append(long, folded)
+		}
+	}
+	call := idleCalls[intn(h, len(idleCalls))]
+	if call == "suspended scan" && len(long) == 0 {
+		call = "scan"
+	}
+	if len(existing) == 0 && (call == "scan" || call == "keys" || call == "keys at their end") {
+		call = "statement"
+	}
+	var name string
+	switch call {
+	case "suspended scan":
+		name = m.now.tables[long[intn(h, len(long))]].create.GetTable()
+	case "scan", "keys", "keys at their end":
+		name = m.now.tables[existing[intn(h, len(existing))]].create.GetTable()
+	case "release", "rollback to":
+		if err := tx.Savepoint(ctx); err != nil {
+			if !expected(err) {
+				o.violate(ctx, world, "savepoint: %v", err)
+			}
+			rollback(false, false)
+			closeRead()
+			return
+		}
+	}
+
+	// idle is the idle time, and the stop that the idler then makes itself, if it does. It reports
+	// whether that stop came.
+	idle := func() bool {
+		wait := time.Duration(intn(h, int(r.w.idle/time.Millisecond))) * time.Millisecond
+		if intn(h, 2) == 0 {
+			cut := time.Duration(30_000+intn(h, 30_000)) * time.Millisecond
+			world.Trace(ctx, "%v is cut off for %v while a write transaction sits idle", n.name, cut)
+			n.cut.CutOff(ctx, cut)
+			// The instance finds that it lost the lease only after the cut-off.
+			wait += cut
+		}
+		_ = h.Sleep(ctx, wait)
+		if intn(h, 2) == 0 || d != n.current() || isStopped(d) || n.reopening.Load() || !n.arming.CompareAndSwap(false, true) {
+			return false
+		}
+		// The next read of the cache fails, which is one of rt, since no other task runs until the
+		// idler waits again.
+		faults := n.faults()
+		n.setArmed("read")
+		n.vfs.Fail(faultvfs.Fault{Ops: faultvfs.Read, Files: faultvfs.MainDB | faultvfs.WAL, Times: 1})
+		world.Trace(ctx, "%v reads through an idle read transaction, and the next read of its cache fails", n.name)
+		_, err := dump(ctx, rt)
+		n.disarm()
+		n.arming.Store(false)
+		if n.faults() == faults {
+			return false
+		}
+		world.Trace(ctx, "the read of the idle read transaction of %v failed: %v", n.name, err)
+		return isStopped(d)
+	}
+	// own is whether the stop came from the idler's own read, so that no other task ran between the
+	// stop and the calls that follow, which then meet the transaction of the cache intact, unless the
+	// instance had ended the transaction for the lease.
+	var own, lost bool
+	var cause, err error
+	switch call {
+	case "suspended scan":
+		first := true
+		for _, serr := range tx.Scan(ctx, name) {
+			if serr != nil {
+				err = serr
+				break
+			}
+			if first {
+				first = false
+				own = idle()
+				cause, lost = stopped(), tx.Lost() != nil
+			}
+		}
+		if first && err == nil {
+			o.violate(ctx, world, "a scan of %q gave no row, and the transaction has two at least", name)
+		}
+	case "keys at their end":
+		err = tx.Keys(ctx, name, func(*core.KeySet) error {
+			own = idle()
+			cause, lost = stopped(), tx.Lost() != nil
+			return nil
+		})
+	default:
+		own = idle()
+		cause, lost = stopped(), tx.Lost() != nil
+		switch {
+		case cause == nil:
+			// Without a stop, the transaction is rolled back, as an idler's is.
+			call = "rollback"
+		case call == "commit":
+			err = tx.Commit(ctx)
+		case call == "statement":
+			err = r.statement(ctx, n, tx, m)
+		case call == "scan":
+			for _, serr := range tx.Scan(ctx, name) {
+				if serr != nil {
+					err = serr
+					break
+				}
+			}
+		case call == "release":
+			err = tx.Release(ctx)
+		case call == "rollback to":
+			err = tx.RollbackTo(ctx)
+		case call == "keys":
+			err = tx.Keys(ctx, name, func(*core.KeySet) error { return nil })
+		}
+	}
+	// The read transaction sat idle through the stop too, unless the stop came from its read.
+	if cause != nil && !own {
+		_, rerr := dump(ctx, rt)
+		r.endsWithStop(ctx, "a read of an idle read transaction", cause, rerr)
+	}
+	closeRead()
+	if call != "rollback" {
+		if err != nil && !expected(err) {
+			o.violate(ctx, world, "the %v of an idle write transaction: %v", call, err)
+		}
+		r.metStop(ctx, n, call, cause, lost, own, err)
+	}
+	if call != "commit" {
+		rollback(true, own)
+	}
+}
+
+// metStop checks the error err of the given call of an idle write transaction of n, which was open
+// when the instance stopped for cause before the call, if cause is not nil, as [run.endsWithStop]
+// does, and counts the call in the trace: by whether the stop came from the idler's own read, own,
+// and whether the instance had ended the transaction for the lease, lost.
+func (r *run) metStop(ctx context.Context, n *node, call string, cause error, lost, own bool, err error) {
+	if cause == nil {
+		return
+	}
+	var how string
+	if own {
+		how = " of its read"
+	}
+	if lost {
+		how += " after its end for the lease"
+	}
+	r.c.world.Trace(ctx, "the idle write transaction of %v met the stop%v at its %v: %v", n.name, how, call, err)
+	r.endsWithStop(ctx, "the "+call+" of an idle write transaction", cause, err)
 }
 
 // verifyIdle requires of the first of the live nodes whose idler left a write transaction open on

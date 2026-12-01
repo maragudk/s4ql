@@ -593,6 +593,15 @@ func (d *DB) endError(err error) error {
 	case stopped == nil:
 		return err
 	case !errors.Is(stopped, ErrClosed):
+		if d.bugs.closeHidesStop {
+			// The planted bug.
+			d.mu.Lock()
+			closing := d.closing
+			d.mu.Unlock()
+			if closing {
+				return nil
+			}
+		}
 		return stopped
 	case errors.Is(err, stopped):
 		return nil
