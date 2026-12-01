@@ -31,8 +31,8 @@ import (
 // is open, every call of the transaction fails, and it is not committed. If the instance has lost
 // its lease, it ends the transaction unless it is committing, so that it can take the lease back:
 // every later call then fails with an error that wraps [ErrTxLeaseLost], and Rollback returns nil,
-// unless the instance has stopped, whose error they all give then. See [DB.endForLease]. After a call fails with an error of the cache, the transaction can only be
-// rolled back.
+// unless the instance has stopped, whose error they all give then. See [DB.endForLease]. After a
+// call fails with an error of the cache, the transaction can only be rolled back.
 type Tx struct {
 	d *DB
 	c *conn

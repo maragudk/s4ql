@@ -171,9 +171,8 @@ func (r *rows) Next(dest []driver.Value) error {
 
 // Close the rows, and end the read transaction of the query, unless it has ended. It gives the
 // error of the end of the transaction, but not the stop of the instance, as [engine.Rows.Close]
-// says, and an internal error if the loop over the rows panicked in
-// that end, or else the error of the close of the connection, if that was left to the rows; see
-// [conn.Close].
+// says, and an internal error if the loop over the rows panicked in that end, or else the error of
+// the close of the connection, if that was left to the rows; see [conn.Close].
 func (r *rows) Close() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()

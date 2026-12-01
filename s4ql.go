@@ -39,7 +39,10 @@
 // that it cannot read. Every statement that reaches the instance, every ping, and the commit and the
 // roll back of every transaction, also of one that was open at the stop, then fail with an error
 // that matches [ErrStopped] and carries the cause. Closing rows before their end or a statement does
-// not fail for the stop, and neither does the roll back that the close of a connection makes. What
+// not fail for the stop, and neither does the roll back that the close of a connection makes. Nor
+// do rows of a query whose every row was read before the end of its read transaction met the stop:
+// their answer is complete, and the next call that starts anything gives the stop. Rows that the
+// stop interrupts before their last row give it. What
 // the text of a statement and its arguments alone decide, a syntax error, "not supported", or the
 // wrong number of arguments, is answered as before. Nothing brings the instance back: the
 // application closes the [database/sql.DB] and opens the database again.
@@ -193,7 +196,8 @@
 // An instance that has lost its lease ends a write transaction that is open and not committing, so
 // that it can take the lease back without waiting for the application: every later statement of
 // that transaction that reaches the instance, and its commit, fail with an error that matches
-// [ErrNotServing], and its roll back returns nil, as long as the instance has not stopped. The rows of a query of the transaction that are open then end at their next row.
+// [ErrNotServing], and its roll back returns nil, as long as the instance has not stopped. The rows
+// of a query of the transaction that are open then end at their next row.
 //
 // # Errors
 //

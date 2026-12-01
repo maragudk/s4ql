@@ -1189,8 +1189,8 @@ func TestConn_stop(t *testing.T) {
 		}
 
 		// The cache cannot be opened for the reader of a new connection, which stops the instance,
-		// while a loop reads the one row of a query outside a transaction: its read transaction ends
-		// after the stop, and the loop gives the stop as its last error.
+		// while a loop reads the one row of a query outside a transaction: every row was delivered, so
+		// the loop ends without an error, although the end of its read transaction meets the stop.
 		read, err := conns["rows read"].Query(t.Context(), selectT)
 		is.NotError(t, err)
 		var rows int
@@ -1206,7 +1206,7 @@ func TestConn_stop(t *testing.T) {
 		}
 		is.Equal(t, 1, vfs.Failures())
 		is.Equal(t, 1, rows)
-		isStop(last)
+		is.NotError(t, last)
 		is.NotError(t, read.Close())
 		is.NotError(t, unread.Close())
 

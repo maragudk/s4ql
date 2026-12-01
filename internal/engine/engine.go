@@ -689,7 +689,9 @@ func returnedOf(s sink, order reading) *returned {
 // nothingToWrite reports whether the plan p of a statement of its own, with the arguments args, is
 // one of IF NOT EXISTS or IF EXISTS that does nothing on the newest state, which it looks up in a
 // read transaction of the connection, or, while the rows of an earlier query of the connection hold
-// its reader, of a reader of its own, and gives the error of the end of that transaction then.
+// its reader, of a reader of its own, and gives the error of the end of that transaction then, but
+// not the stop of the instance, which that end meets once the instance has stopped: the answer was
+// complete before the end, and the next call that starts anything gives the error of the stop.
 // SQLite only reads the schema for such a statement, so it waits for no writer; here too it neither
 // waits for the place of the writer nor takes it. It reports false, and the statement runs in a
 // write transaction, which looks again and decides, for another plan, for one that does something or
@@ -744,7 +746,7 @@ func (c *Conn) nothingToWrite(ctx context.Context, r *report, p Plan, args []*s4
 	r.at(rt.position(), false)
 	r.doesNothing(s)
 	ended = true
-	return true, rt.end(ctx)
+	return true, quiet(rt.end(ctx))
 }
 
 // checked is the result of a statement whose sink's check failed with err, where failed is the result
@@ -918,7 +920,10 @@ func (r *Rows) Columns() []Column {
 // All rows, in order, each with a value for each of [Rows.Columns]. The sequence ends at the first
 // error, and can be used once: on rows that have ended, it gives nothing. When it ends, by its last
 // row, an error, a loop that stops early, or a panic in the loop, the read transaction of the query
-// ends.
+// ends. A failure of that end after the last row is the last error, but not the stop of the
+// instance: a read whose every row was delivered does not fail for a stop that only its end meets,
+// and the next call that starts anything gives it. A read that the stop interrupts before its last
+// row gives the stop.
 func (r *Rows) All() iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
 		if r.done || r.reading {
@@ -951,7 +956,9 @@ func (r *Rows) All() iter.Seq2[[]*s4qlpb.Value, error] {
 
 // read the rows of the query, and give each to yield, up to the first error, which read sets in
 // failed before it gives it. After the last row, it ends the read transaction, and a failure of
-// that end is the last error.
+// that end is the last error, but not the stop of the instance, which that end meets once the
+// instance has stopped: every row was delivered, and the next call that starts anything gives the
+// error of the stop.
 func (r *Rows) read(yield func([]*s4qlpb.Value, error) bool, failed *error) {
 	for row, err := range r.src.rows(r.ctx) {
 		if err != nil {
@@ -973,7 +980,7 @@ func (r *Rows) read(yield func([]*s4qlpb.Value, error) bool, failed *error) {
 		}
 		r.report.e.host.Yield(r.ctx, "engine: between two rows of a query")
 	}
-	if err := r.end(nil); err != nil {
+	if err := quiet(r.end(nil)); err != nil {
 		yield(nil, err)
 	}
 }
@@ -982,7 +989,7 @@ func (r *Rows) read(yield func([]*s4qlpb.Value, error) bool, failed *error) {
 // gives the error of the end of the transaction, also of an end after a loop that stopped early, but
 // not the stop of the instance, which that end meets once the instance has stopped: rows that are
 // closed before their last row are given up, and the next call of the connection gives the error
-// of the stop. A loop that reads the rows to their end gives that error as its last.
+// of the stop. A loop that reads the rows to their end does not give it either: see [Rows.All].
 func (r *Rows) Close() error {
 	if r.reading {
 		r.closing = true
@@ -1000,8 +1007,10 @@ func (r *Rows) Close() error {
 	return quiet(r.end(nil))
 }
 
-// quiet is err of a close, of rows or of a connection, without the stop of the instance: see
-// [Rows.Close] and [Conn.Close].
+// quiet is err of an end without the stop of the instance: of a close, of rows or of a connection, or
+// of the read transaction of an answer that was complete before it ended. It hides a stop that the
+// end itself caused too, by a local failure of its roll back, which the next call then gives: see
+// [Rows.Close], [Rows.All], [Conn.Close], and [Conn.nothingToWrite].
 func quiet(err error) error {
 	if errors.Is(err, core.ErrStopped) {
 		return nil
