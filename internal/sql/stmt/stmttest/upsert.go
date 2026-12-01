@@ -30,13 +30,15 @@ func excludedColumn(name string) string {
 // otherwise the refusal of the proposed row, as [TypeRule] gives it for an insert, and the refusals
 // of the SET and the WHERE of DO UPDATE, as [ArithmeticRefusals] gives those of an update, of
 // arithmetic and of text, with excluded.c as a column of its type, named "the column excluded.c of
-// type T" in a message.
+// type T" in a message. With DO UPDATE, every refusal comes before anything is computed, so the
+// refusal of the proposed row comes also where it gives NULL to a column that does not take it,
+// whose `NOT NULL constraint failed` comes after.
 func UpsertRefusals(table string, columns []TableColumn, s *stmt.Insert, args []any, readOnly bool) []string {
 	if readOnly || len(args) != s.Parameters() {
 		return nil
 	}
 	var refusals []string
-	if rule := TypeRule(table, columns, s, args); rule != "" {
+	if rule := typeRule(table, columns, s, args, s.Conflict.Action != stmt.DoUpdate); rule != "" {
 		refusals = append(refusals, rule)
 	}
 	both := upsertColumns(columns)

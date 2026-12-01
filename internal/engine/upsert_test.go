@@ -20,7 +20,9 @@ import (
 // statement that SQLite does not prepare gets SQLite's error, which the caller compares. Otherwise:
 //
 //   - "Not supported" must be a refusal of [stmttest.UpsertRefusals]: the engine may give any of
-//     them, since their order is the engine's own, which its own tests pin.
+//     them, since their order is the engine's own, which its own tests pin. A refusal comes before
+//     anything is computed, so where one is due nothing else may come but SQLite's `string or blob too
+//     big` of a literal or an argument, which comes with the lengths, as [pair.leafTooLong] says.
 //   - An evaluation error must be justified by SQLite: SQLite's result of the failing operator alone,
 //     on its operands, must show the quirk that s4ql refuses, for its one value where the operator
 //     has no column, also inside an expression with a column, since the documented rule computes it
@@ -39,6 +41,9 @@ func (p *pair) checkUpsert(c stmttest.Call, s *stmt.Insert, args []any, got answ
 	}
 	table, columns := o.columns(t, s.Table.Value)
 	refusals := stmttest.UpsertRefusals(table, columns, s, args, p.readOnly)
+	if len(refusals) > 0 && got.err != "not supported" && (got.err != tooBig || !p.leafTooLong(s, args)) {
+		return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and the rules refuse it first with one of %q", c.Src, args, got, refusals)
+	}
 	switch got.err {
 	case "not supported":
 		if !slices.Contains(refusals, got.message) {
@@ -54,9 +59,6 @@ func (p *pair) checkUpsert(c stmttest.Call, s *stmt.Insert, args []any, got answ
 		}
 		return excusedEvaluation, ""
 	case "":
-		if len(refusals) > 0 {
-			return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and the rules refuse it with one of %q", c.Src, args, got, refusals)
-		}
 		if p.upsertQuirk(c.Src, s, columns, args, nil) {
 			return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and SQLite shows the quirk of an operator of DO UPDATE where the rule evaluates it", c.Src, args, got)
 		}

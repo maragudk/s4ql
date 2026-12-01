@@ -694,7 +694,6 @@
 5	reached: arithmetic with a column in WHERE of a select, wrong number of arguments
 1	reached: arithmetic with a column in WHERE of a update, UNIQUE constraint failed
 4	reached: arithmetic with a column in WHERE of a update, an evaluation error: s4ql: integer overflow
-1	reached: arithmetic with a column in WHERE of a update, an evaluation error: s4ql: real result that is not finite
 9	reached: arithmetic with a column in WHERE of a update, no such column
 8	reached: arithmetic with a column in WHERE of a update, no such table
 35	reached: arithmetic with a column in WHERE of a update, not supported

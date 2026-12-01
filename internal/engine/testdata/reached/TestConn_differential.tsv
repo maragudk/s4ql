@@ -16,7 +16,6 @@ mixed	4	1	reached: arithmetic: condition computed for each row that rules out ev
 mixed	3	1	reached: arithmetic: constant expression that serves a get of one key
 mixed	8	2	reached: arithmetic: expression compared with a plain value, ok
 mixed	3	1	reached: arithmetic: expression compared with a subquery, ok
-mixed	3	1	reached: arithmetic: refused an expression of type null compared with a TEXT or BLOB column
 mixed	4	1	reached: arithmetic: select with LIMIT that gave fewer rows than its LIMIT, whose due errors its access decides
 mixed	3	1	reached: arithmetic: update that computes its key from its row that changed rows
 mixed	3	1	reached: arithmetic: update that sets a column from itself that changed rows
@@ -77,7 +76,7 @@ mixed	3	1	reached: several statements: stopped at a middle statement: SQLite's e
 mixed	23	7	reached: several statements: stopped at the first statement: SQLite's error
 mixed	11	3	reached: several statements: stopped at the first statement: not supported
 mixed	4	1	reached: subquery that the engine did not compute, of an update or a delete
-mixed	11	3	reached: subquery whose value was NULL
+mixed	9	3	reached: subquery whose value was NULL
 mixed	26	8	reached: value on the left on a table that a create table if not exists found
 mixed	8	2	update attempt to write a readonly database
 mixed	6	2	update with a parameter attempt to write a readonly database
@@ -320,8 +319,8 @@ subquery	3	1	reached: delete with a value on the left attempt to write a readonl
 subquery	6	2	reached: goqite's receive by id: an update of the row of a key by an argument that gives the row by RETURNING
 subquery	17	5	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
 subquery	36	12	reached: insert with RETURNING through Query ok in a write transaction
-subquery	118	39	reached: path that delivers the order
-subquery	133	44	reached: path that sorts
+subquery	119	39	reached: path that delivers the order
+subquery	132	44	reached: path that sorts
 subquery	184	61	reached: read both ways
 subquery	41	13	reached: read both ways in a read-only transaction
 subquery	8	2	reached: roll back of a transaction whose statement with RETURNING gave rows
@@ -333,8 +332,8 @@ subquery	47	15	reached: select with a subquery ok in a write transaction
 subquery	13	4	reached: select with a value on the left ok, no row found in a write transaction
 subquery	15	5	reached: subquery that gave ErrSubqueryRows
 subquery	10	3	reached: subquery that the engine did not compute, of an update or a delete
-subquery	198	66	reached: subquery whose value was NULL
-subquery	107	35	reached: subquery whose value was that of its one row
+subquery	195	65	reached: subquery whose value was NULL
+subquery	105	35	reached: subquery whose value was that of its one row
 subquery	22	7	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
 subquery	73	24	reached: update with RETURNING through Query ok in a write transaction
 subquery	43	14	reached: update with a subquery attempt to write a readonly database in a read-only transaction
@@ -344,45 +343,45 @@ subquery	11	3	update attempt to write a readonly database
 subquery	32	10	update with a parameter attempt to write a readonly database
 arithmetic	32	10	delete attempt to write a readonly database
 arithmetic	111	=	excused: a value of another type than its column, checked against s4ql's rule
-arithmetic	354	=	excused: arithmetic refused by the rule of exact types
-arithmetic	138	=	excused: evaluation error that SQLite's result of its operator justifies
+arithmetic	358	=	excused: arithmetic refused by the rule of exact types
+arithmetic	134	=	excused: evaluation error that SQLite's result of its operator justifies
 arithmetic	3	=	excused: subquery that found a second row, which s4ql fails
 arithmetic	30	10	reached: LIMIT by an argument ok
 arithmetic	11	3	reached: LIMIT that cuts
 arithmetic	15	5	reached: ORDER BY that gives rows in a write transaction after a change of rows
-arithmetic	184	61	reached: WHERE run by every path on a table with an index
+arithmetic	183	61	reached: WHERE run by every path on a table with an index
 arithmetic	41	13	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
 arithmetic	28	9	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
 arithmetic	4	1	reached: arithmetic: constant expression that serves a bound of an index
 arithmetic	19	6	reached: arithmetic: constant expression that serves a bound of the key
 arithmetic	29	9	reached: arithmetic: constant expression that serves a get of one key
 arithmetic	4	1	reached: arithmetic: constant expression that serves the pins of an index
-arithmetic	71	23	reached: arithmetic: evaluation error in a write transaction
+arithmetic	69	23	reached: arithmetic: evaluation error in a write transaction
 arithmetic	31	10	reached: arithmetic: expression compared with a plain value, ok
 arithmetic	83	27	reached: arithmetic: expression compared with a subquery, ok
-arithmetic	28	9	reached: arithmetic: refused a plain value compared with an expression
-arithmetic	70	23	reached: arithmetic: refused a subquery compared with an expression
-arithmetic	10	3	reached: arithmetic: refused an expression of type integer for a REAL column
-arithmetic	33	11	reached: arithmetic: refused an expression of type null compared with a TEXT or BLOB column
+arithmetic	27	9	reached: arithmetic: refused a plain value compared with an expression
+arithmetic	67	22	reached: arithmetic: refused a subquery compared with an expression
+arithmetic	12	4	reached: arithmetic: refused an expression of type integer for a REAL column
+arithmetic	31	10	reached: arithmetic: refused an expression of type null compared with a TEXT or BLOB column
 arithmetic	10	3	reached: arithmetic: refused an expression of type null for a TEXT or BLOB column
-arithmetic	13	4	reached: arithmetic: s4ql: division by zero in SET
+arithmetic	12	4	reached: arithmetic: s4ql: division by zero in SET
 arithmetic	4	1	reached: arithmetic: s4ql: division by zero in SET of an expression with a column
-arithmetic	46	15	reached: arithmetic: s4ql: division by zero in WHERE
+arithmetic	45	15	reached: arithmetic: s4ql: division by zero in WHERE
 arithmetic	32	10	reached: arithmetic: s4ql: division by zero in WHERE of an expression with a column
-arithmetic	14	4	reached: arithmetic: s4ql: division by zero in WHERE of an expression without a column
-arithmetic	17	5	reached: arithmetic: s4ql: integer overflow in SET
+arithmetic	13	4	reached: arithmetic: s4ql: division by zero in WHERE of an expression without a column
+arithmetic	16	5	reached: arithmetic: s4ql: integer overflow in SET
 arithmetic	7	2	reached: arithmetic: s4ql: integer overflow in SET of an expression with a column
-arithmetic	10	3	reached: arithmetic: s4ql: integer overflow in SET of an expression without a column
-arithmetic	27	9	reached: arithmetic: s4ql: integer overflow in WHERE
+arithmetic	9	3	reached: arithmetic: s4ql: integer overflow in SET of an expression without a column
+arithmetic	26	8	reached: arithmetic: s4ql: integer overflow in WHERE
 arithmetic	8	2	reached: arithmetic: s4ql: integer overflow in WHERE of an expression with a column
-arithmetic	19	6	reached: arithmetic: s4ql: integer overflow in WHERE of an expression without a column
+arithmetic	18	6	reached: arithmetic: s4ql: integer overflow in WHERE of an expression without a column
 arithmetic	28	9	reached: arithmetic: s4ql: real result that is not finite in WHERE
 arithmetic	20	6	reached: arithmetic: s4ql: real result that is not finite in WHERE of an expression with a column
 arithmetic	8	2	reached: arithmetic: s4ql: real result that is not finite in WHERE of an expression without a column
 arithmetic	42	14	reached: arithmetic: select with LIMIT that failed on a row
 arithmetic	126	42	reached: arithmetic: select with LIMIT that gave fewer rows than its LIMIT, whose due errors its access decides
 arithmetic	8	2	reached: arithmetic: select with LIMIT that gave rows where a row that it did not read fails
-arithmetic	73	24	reached: arithmetic: table read back after an evaluation error in a write transaction
+arithmetic	71	23	reached: arithmetic: table read back after an evaluation error in a write transaction
 arithmetic	5	1	reached: arithmetic: update that computes its key from its row that changed rows
 arithmetic	10	3	reached: arithmetic: update that copies another column alone that changed rows
 arithmetic	38	12	reached: arithmetic: update that sets a column from itself that changed rows
@@ -393,15 +392,15 @@ arithmetic	26	8	reached: chosen every row, sorted
 arithmetic	49	16	reached: commit of a transaction whose statement with RETURNING gave rows
 arithmetic	67	22	reached: commit of a transaction whose update or delete changed rows
 arithmetic	54	18	reached: commit of a transaction with a create index or a drop index
-arithmetic	32	10	reached: commit of a transaction with an evaluation error
+arithmetic	31	10	reached: commit of a transaction with an evaluation error
 arithmetic	50	16	reached: create index attempt to write a readonly database
 arithmetic	9	3	reached: delete with RETURNING through Query attempt to write a readonly database in a read-only transaction
 arithmetic	18	6	reached: delete with RETURNING through Query ok in a write transaction
 arithmetic	3	1	reached: delete with RETURNING whose rows came in the reverse of the order of the key
 arithmetic	3	1	reached: delete with a subquery attempt to write a readonly database in a read-only transaction
 arithmetic	4	1	reached: drop index attempt to write a readonly database
-arithmetic	279	93	reached: exact write errors: an update or a delete judged by the rules of order
-arithmetic	64	21	reached: exact write errors: the first failure by the rules of order, due and given
+arithmetic	275	91	reached: exact write errors: an update or a delete judged by the rules of order
+arithmetic	60	20	reached: exact write errors: the first failure by the rules of order, due and given
 arithmetic	52	17	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
 arithmetic	73	24	reached: insert with RETURNING through Query ok in a write transaction
 arithmetic	163	54	reached: path that delivers the order
@@ -419,11 +418,11 @@ arithmetic	3	1	reached: select with a value on the left ok, no row found in a re
 arithmetic	233	77	reached: select with arithmetic read by the access that the model chooses
 arithmetic	6	2	reached: select without ORDER BY whose rows came in the order of the key of its access
 arithmetic	6	2	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
-arithmetic	51	17	reached: statement that succeeded in a write transaction after an evaluation error in it
+arithmetic	50	16	reached: statement that succeeded in a write transaction after an evaluation error in it
 arithmetic	3	1	reached: subquery that gave ErrSubqueryRows
 arithmetic	7	2	reached: subquery that the engine did not compute, of an update or a delete
-arithmetic	87	29	reached: subquery whose value was NULL
-arithmetic	37	12	reached: subquery whose value was that of its one row
+arithmetic	77	25	reached: subquery whose value was NULL
+arithmetic	33	11	reached: subquery whose value was that of its one row
 arithmetic	22	7	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
 arithmetic	17	5	reached: update with RETURNING through Query ok in a write transaction
 arithmetic	4	1	reached: update with RETURNING whose rows came in the order of the key
@@ -446,7 +445,7 @@ several	8	2	reached: arithmetic: constant expression that serves a bound of the 
 several	6	2	reached: arithmetic: constant expression that serves a get of one key
 several	38	12	reached: arithmetic: evaluation error in a write transaction
 several	19	6	reached: arithmetic: expression compared with a plain value, ok
-several	5	1	reached: arithmetic: refused a plain value compared with an expression
+several	4	1	reached: arithmetic: refused a plain value compared with an expression
 several	5	1	reached: arithmetic: refused an expression of type null compared with a TEXT or BLOB column
 several	29	9	reached: arithmetic: s4ql: division by zero in WHERE
 several	22	7	reached: arithmetic: s4ql: division by zero in WHERE of an expression with a column
@@ -578,7 +577,7 @@ textfunctions	82	27	reached: select with arithmetic read by the access that the 
 textfunctions	3	1	reached: select without ORDER BY whose rows came in the order of the key of its access
 textfunctions	3	1	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
 textfunctions	4	1	reached: subquery that gave ErrSubqueryRows
-textfunctions	28	9	reached: subquery whose value was NULL
+textfunctions	26	8	reached: subquery whose value was NULL
 textfunctions	11	3	reached: subquery whose value was that of its one row
 textfunctions	12	4	update attempt to write a readonly database
 textfunctions	30	10	update with a parameter attempt to write a readonly database

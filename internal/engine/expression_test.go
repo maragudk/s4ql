@@ -140,7 +140,9 @@ const (
 //
 //   - "Not supported" must be a refusal of [arithmeticRefusals], and one of them must come if there are
 //     any: the engine may give any of them, since their order is the engine's own, which its own tests
-//     pin.
+//     pin. A refusal comes before anything is computed or read, so where one is due nothing else may
+//     come but SQLite's `string or blob too big` of a literal or an argument, which comes with the
+//     lengths, before the refusals, as [pair.leafTooLong] says.
 //   - An evaluation error must be justified by SQLite: SQLite's result of the failing operator alone,
 //     on its operands, must show the quirk that s4ql refuses, for a row that the documented rule may
 //     evaluate, as [pair.justify] says, and the error of a subquery that found a second row must be at
@@ -171,6 +173,9 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 		return "", ""
 	}
 	refusals := arithmeticRefusals(t, o, s, args, p.readOnly)
+	if len(refusals) > 0 && got.err != "not supported" && (got.err != tooBig || !p.leafTooLong(s, args)) {
+		return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and the rules refuse it first with one of %q", c.Src, args, got, refusals)
+	}
 	switch got.err {
 	case "not supported":
 		if !slices.Contains(refusals, got.message) {
@@ -198,9 +203,6 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 		}
 		return excuse, ""
 	case "":
-		if len(refusals) > 0 {
-			return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and the rules refuse it with one of %q", c.Src, args, got, refusals)
-		}
 		if decided, why := p.writeOrder(c, s, args, got); decided {
 			if why != "" {
 				return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and %v", c.Src, args, got, why)
@@ -216,6 +218,50 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 		}
 	}
 	return "", ""
+}
+
+// leafTooLong reports whether a literal or an argument of the select, the update, the delete, or the
+// upsert s, with the arguments args, is a text or a blob longer than the length limit of the pair: the
+// engine gives SQLite's `string or blob too big` for it with the lengths of the statement, before any
+// refusal.
+func (p *pair) leafTooLong(s stmt.Statement, args []any) bool {
+	limit := p.i.limit
+	if limit == 0 {
+		return false
+	}
+	if slices.ContainsFunc(args, func(a any) bool { return byteLength(a) > limit }) {
+		return true
+	}
+	var terms []stmt.Term
+	var roots []stmt.Expression
+	switch s := s.(type) {
+	case *stmt.Insert:
+		set, where := stmttest.UpsertClause(s.Conflict)
+		terms = slices.Clone(s.Values)
+		for _, a := range set {
+			terms = append(terms, a.Value)
+		}
+		for _, c := range where {
+			terms, roots = append(terms, c.Value), append(roots, c.Expression)
+		}
+	case *stmt.Select:
+		for _, c := range s.Where {
+			terms = append(terms, c.Value)
+		}
+		terms = append(terms, subqueryTerms(s)...)
+	default:
+		terms = changeTerms(s)
+	}
+	if _, ok := s.(*stmt.Insert); !ok {
+		for _, site := range stmttest.ArithmeticSites(s) {
+			roots = append(roots, site.Root)
+		}
+	}
+	for _, v := range terms {
+		roots = append(roots, v.Expression)
+	}
+	return slices.ContainsFunc(terms, func(v stmt.Term) bool { return byteLength(v.Value) > limit }) ||
+		slices.ContainsFunc(roots, func(e stmt.Expression) bool { return longestLiteral(e) > limit })
 }
 
 // arithmeticRefusals of the select, the update, or the delete s with arithmetic, which SQLite

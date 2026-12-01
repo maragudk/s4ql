@@ -1046,7 +1046,7 @@ func (p *pair) reachSubquery(src string, s stmt.Statement, runs [][]any, got out
 		return
 	}
 	bound := boundArgs(runs[0])
-	if p.subqueryRefusal(src, s, bound, o, true) != "" {
+	if p.subqueryRefusal(src, s, bound, o) != "" {
 		return
 	}
 	for _, sub := range subs {
@@ -2811,7 +2811,7 @@ func (p *pair) typeRefusal(src string, s stmt.Statement, args []any, o runner) s
 	}
 	bound := boundArgs(args)
 	if subqueriesIn(s) != nil {
-		return p.subqueryRefusal(src, s, bound, o, true)
+		return p.subqueryRefusal(src, s, bound, o)
 	}
 	ps, err := o.PrepareContext(tb.Context(), firstStatement(src))
 	if err != nil {
@@ -2835,17 +2835,7 @@ func (p *pair) typeRefusal(src string, s stmt.Statement, args []any, o runner) s
 			// A read-only transaction refuses the update before it looks at a value of SET.
 			return stmttest.WhereRule(name, columns, s.Where, bound)
 		}
-		return stmttest.UpdateRule(name, columns, s, bound, func() bool {
-			q, args := stmttest.FoundQuery(s.Table, s.Where, s.Subqueries, bound)
-			rows, err := o.QueryContext(tb.Context(), q, args...)
-			is.NotError(tb, err)
-			defer func() { is.NotError(tb, rows.Close()) }()
-			if rows.Next() {
-				return true
-			}
-			is.NotError(tb, rows.Err())
-			return false
-		})
+		return stmttest.UpdateRule(name, columns, s, bound)
 	}
 	return stmttest.TypeRule(name, columns, s.(*stmt.Insert), bound)
 }
@@ -2897,7 +2887,7 @@ func (p *pair) arithmeticRefusals(src string, s stmt.Statement, args []any, o ru
 	ps, err := o.PrepareContext(tb.Context(), firstStatement(src))
 	if err != nil {
 		if subqueriesIn(s) != nil {
-			if rule := p.subqueryRefusal(src, s, args, o, true); rule != "" {
+			if rule := p.subqueryRefusal(src, s, args, o); rule != "" {
 				return []string{rule}
 			}
 		}
@@ -3072,8 +3062,8 @@ func subqueryRowsFailed(r outcome) bool {
 // second row, on o, where the run ran, as SQLite has the tables that the run saw. s4ql computes the
 // subqueries of a statement once every rule of the statement but those of the SET of an update
 // holds, before any row, in the order of the conditions, and fails at the first that finds a second
-// row after its LIMIT. So SQLite must prepare the statement, and s4ql's rules before SET, as
-// [pair.subqueryRefusal] gives them, must refuse nothing; the statement must be one that s4ql
+// row after its LIMIT. So SQLite must prepare the statement, and s4ql's rules, as
+// [pair.subqueryRefusal] gives them, also of the SET of an update, must refuse nothing; the statement must be one that s4ql
 // computes subqueries for, as [pair.computesNone] says; for a select, SQLite must run it without an
 // error; and the error must be at the first subquery that finds two rows or more on o, as
 // [pair.subqueryRows] gives them, which is SQLite's run of the subquery alone, with the ones before it
@@ -3099,7 +3089,7 @@ func (p *pair) subqueryRowsWrong(src string, s stmt.Statement, args []any, text 
 	}
 	is.NotError(tb, ps.Close())
 	bound := boundArgs(args)
-	if rule := p.subqueryRefusal(src, s, bound, o, false); rule != "" {
+	if rule := p.subqueryRefusal(src, s, bound, o); rule != "" {
 		return fmt.Sprintf("comes where s4ql's rule refuses the statement first with %q", rule)
 	}
 	if p.computesNone(s, bound, o) {
@@ -3192,24 +3182,19 @@ func (c subqueryCheck) judge(p *pair, r outcome) string {
 // came past them, what is wrong if one of them finds two rows or more on o, as [pair.subqueryRows]
 // gives them, so that s4ql must have failed with [s4ql.ErrSubqueryRows] first, or "". A run came past
 // its subqueries if it succeeded, gave no row to a QueryRow, failed with SQLite's error of a row that
-// it writes, `UNIQUE constraint failed` or `NOT NULL constraint failed`, or was refused by the rule of
-// the SET of an update and by no rule before it; and if its statement computes its subqueries, as
-// [pair.computesNone] says. An evaluation error of arithmetic of a row after the subqueries is not
-// judged here.
+// it writes, `UNIQUE constraint failed` or `NOT NULL constraint failed`; and if its statement computes
+// its subqueries, as [pair.computesNone] says. A refusal comes before the subqueries, so a run that s4ql
+// refused never came past them. An evaluation error of arithmetic of a row after the subqueries is
+// not judged here.
 func (p *pair) dueSubqueryRows(src string, s stmt.Statement, args []any, r outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
 	if subqueriesIn(s) == nil || !reaches(src, args) {
 		return ""
 	}
-	bound := boundArgs(args)
 	switch {
 	case r.failed == "" || r.err == "no rows":
 	case isRowConstraint(r.err):
-	case r.notSupported():
-		if _, ok := s.(*stmt.Update); !ok || p.subqueryRefusal(src, s, bound, o, false) != "" || p.subqueryRefusal(src, s, bound, o, true) != r.err {
-			return ""
-		}
 	default:
 		return ""
 	}
@@ -3567,14 +3552,14 @@ func (p *pair) checkQuotedSubquery(src string, s stmt.Statement, got outcome, o 
 // statement that SQLite does not prepare on o, it is the refusal of a second subquery of * of more
 // than one column of an update or a delete, whose error SQLite gives for the one that its plan codes
 // first, and otherwise "". For one that SQLite prepares, it is the refusal of the first correlated
-// name, in the order of the conditions; then, condition by condition in the order of the text, the
-// rule of the type of a value, and for a subquery the rule of its conditions on its table, of its
+// name, in the order of the conditions; then for an update the rule of its SET, but in a read-only
+// transaction, which refuses the write first; then, condition by condition in the order of the text,
+// the rule of the type of a value, and for a subquery the rule of its conditions on its table, of its
 // argument of LIMIT, as [limitRefusal] gives it, and of the type of its column, which must be the
 // type of the column that it is compared with, INT and INTEGER being one; and then for a select the
-// rule of its LIMIT and for an update the rule of its SET, but in a read-only transaction, which
-// refuses the write first, and unless set: s4ql checks SET after it computed the subqueries, so the
-// error of a subquery that found a second row comes before it.
-func (p *pair) subqueryRefusal(src string, s stmt.Statement, args []any, o runner, set bool) string {
+// rule of its LIMIT. Every refusal comes before s4ql computes a subquery, so none depends on the
+// values of the subqueries, and an error of a subquery never comes before a refusal.
+func (p *pair) subqueryRefusal(src string, s stmt.Statement, args []any, o runner) string {
 	tb := p.tb
 	tb.Helper()
 	names, ok := p.namesOf(s, o)
@@ -3607,8 +3592,7 @@ func (p *pair) subqueryRefusal(src string, s stmt.Statement, args []any, o runne
 	if stmttest.HasExpression(s) {
 		// The refusals of a statement with arithmetic come in the engine's own order: one of them, as
 		// [pair.arithmeticRefusals] gives them.
-		// Those of SET are left out as for a read-only transaction.
-		refusals := stmttest.ArithmeticRefusals(name, columns, s, args, p.tx != nil && p.tx.readOnly || !set, func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) })
+		refusals := stmttest.ArithmeticRefusals(name, columns, s, args, p.tx != nil && p.tx.readOnly, func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) })
 		if len(refusals) == 0 {
 			return ""
 		}
@@ -3631,6 +3615,12 @@ func (p *pair) subqueryRefusal(src string, s stmt.Statement, args []any, o runne
 			if stmttest.ColumnOf(inner, n) < 0 {
 				return fmt.Sprintf("s4ql: not supported: correlated subquery (at offset %v)", n.Offset)
 			}
+		}
+	}
+	if u, ok := s.(*stmt.Update); ok && (p.tx == nil || !p.tx.readOnly) {
+		set := &stmt.Update{Table: u.Table, Set: u.Set}
+		if rule := stmttest.UpdateRule(name, columns, set, args[:set.Parameters()]); rule != "" {
+			return rule
 		}
 	}
 	for _, c := range where {
@@ -3663,28 +3653,7 @@ func (p *pair) subqueryRefusal(src string, s stmt.Statement, args []any, o runne
 			return rule
 		}
 	}
-	if rule := p.orderRefusal(s, o); rule != "" {
-		return rule
-	}
-	switch s := s.(type) {
-	case *stmt.Update:
-		if p.tx != nil && p.tx.readOnly || !set {
-			return ""
-		}
-		set := &stmt.Update{Table: s.Table, Set: s.Set}
-		return stmttest.UpdateRule(name, columns, set, args[:set.Parameters()], func() bool {
-			q, bound := stmttest.FoundQuery(s.Table, s.Where, s.Subqueries, args)
-			rows, err := o.QueryContext(tb.Context(), q, bound...)
-			is.NotError(tb, err)
-			defer func() { is.NotError(tb, rows.Close()) }()
-			if rows.Next() {
-				return true
-			}
-			is.NotError(tb, rows.Err())
-			return false
-		})
-	}
-	return ""
+	return p.orderRefusal(s, o)
 }
 
 // orderRefusal of the select, the update, or the delete s, which SQLite prepares on o: s4ql's refusal

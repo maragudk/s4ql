@@ -1184,15 +1184,6 @@ func (sc *subqueryCall) check(t testing.TB, who string, computed []*s4qlpb.Value
 	return ""
 }
 
-// updateOf the call: its statement, if it is an update, and whether it is.
-func (sc *subqueryCall) updateOf() (*stmt.Update, bool) {
-	if sc == nil {
-		return nil, false
-	}
-	u, ok := sc.s.(*stmt.Update)
-	return u, ok
-}
-
 // excusedSubqueryRows is the kind of a call whose subquery found a second row, which s4ql fails with
 // [engine.ErrSubqueryRows], where SQLite gives the value of the first, and which is not run in SQLite.
 const excusedSubqueryRows = "subquery that found a second row, which s4ql fails"
@@ -1315,25 +1306,16 @@ func wideRule(t testing.TB, o *oracle, s stmt.Statement, err *sqlite.Error) stri
 // in the order in which the engine checks them. For a statement that SQLite does not prepare, it is
 // the refusal of two subqueries of `*` of more than one column of an update or a delete, whose error
 // SQLite gives for one that its plan chooses, and otherwise "". For one that SQLite prepares, it is
-// the refusal of the first correlated name, as the engine looks the names up, and then, condition by
-// condition in the order of the text, the rule of the type of a value as [stmttest.WhereRule] gives
-// it, and for a subquery the rule of its conditions on its table, of its argument of LIMIT, as
-// [limitRule] gives it, and of the type of its column, which must be the type of the column that it
-// is compared with, INT and INTEGER being one; and then for a select the rule of its LIMIT, then the
-// rule of the order under each LIMIT, as [orderRule] gives it, also in a read-only transaction, and
-// then for an update the rule of its SET, as [stmttest.UpdateRule] gives it, but in a read-only
-// transaction, where SQLite refuses the write first. Whether the WHERE of an update finds a row, which decides
-// whether SQLite's `NOT NULL constraint failed` comes before the types of SET, depends on the values
-// of its subqueries: those that the engine computed, values, if not nil, and otherwise SQLite's.
-func subqueryRule(t testing.TB, o *oracle, src string, s stmt.Statement, args []any, readOnly bool, values []*s4qlpb.Value) string {
-	t.Helper()
-	return subqueryRuleOf(t, o, src, s, args, readOnly, values, true)
-}
-
-// subqueryRuleOf is [subqueryRule], without the rule of the SET of an update unless set. The engine
-// computes the subqueries of a statement after the rules before SET, and checks SET after them, as
-// the NOT NULL of SET needs the rows that the update finds.
-func subqueryRuleOf(t testing.TB, o *oracle, src string, s stmt.Statement, args []any, readOnly bool, values []*s4qlpb.Value, set bool) string {
+// the refusal of the first correlated name, as the engine looks the names up; then for an update the
+// rule of its SET, as [stmttest.UpdateRule] gives it, but in a read-only transaction, where SQLite
+// refuses the write first; and then, condition by condition in the order of the text, the rule of the
+// type of a value as [stmttest.WhereRule] gives it, and for a subquery the rule of its conditions on
+// its table, of its argument of LIMIT, as [limitRule] gives it, and of the type of its column, which
+// must be the type of the column that it is compared with, INT and INTEGER being one; and then for a
+// select the rule of its LIMIT, then the rule of the order under each LIMIT, as [orderRule] gives it,
+// also in a read-only transaction. Every refusal comes before the engine computes a subquery or reads
+// a row, so none depends on the values of the subqueries.
+func subqueryRule(t testing.TB, o *oracle, src string, s stmt.Statement, args []any, readOnly bool) string {
 	t.Helper()
 	if len(args) != s.Parameters() {
 		return ""
@@ -1346,6 +1328,12 @@ func subqueryRuleOf(t testing.TB, o *oracle, src string, s stmt.Statement, args 
 	name, columns := o.columns(t, table.Value)
 	if rule := correlatedRule(t, o, where, subs); rule != "" {
 		return rule
+	}
+	if u, ok := s.(*stmt.Update); ok && !readOnly {
+		set := &stmt.Update{Table: u.Table, Set: u.Set}
+		if rule := stmttest.UpdateRule(name, columns, set, args[:set.Parameters()]); rule != "" {
+			return rule
+		}
 	}
 	for _, c := range where {
 		q := c.Value.Subquery
@@ -1377,21 +1365,7 @@ func subqueryRuleOf(t testing.TB, o *oracle, src string, s stmt.Statement, args 
 			return rule
 		}
 	}
-	if rule := orderRule(t, o, s); rule != "" {
-		return rule
-	}
-	switch s := s.(type) {
-	case *stmt.Update:
-		if readOnly || !set {
-			return ""
-		}
-		set := &stmt.Update{Table: s.Table, Set: s.Set}
-		return stmttest.UpdateRule(name, columns, set, args[:set.Parameters()], func() bool {
-			found, bound := foundQuery(src, table, where, subs, args[set.Parameters():], values)
-			return len(o.run(t, found, bound...).rows) > 0
-		})
-	}
-	return ""
+	return orderRule(t, o, s)
 }
 
 // correlatedRule of the conditions where of a statement that SQLite prepares, whose subqueries are
@@ -1434,39 +1408,6 @@ func subqueryTerms(s stmt.Statement) []stmt.Term {
 		terms = append(terms, q.Limit)
 	}
 	return terms
-}
-
-// foundQuery of the conditions where of a statement of the text src on the table, whose subqueries
-// are subs, with the arguments args of their parameters: a select that gives a row if the conditions
-// hold for a row of the table, with each value as the text writes it, a subquery among them, and the
-// arguments of its parameters; or with each subquery as a ? bound to its value of values, if values
-// is not nil.
-func foundQuery(src string, table stmt.Name, where []stmt.Condition, subs []stmt.Select, args []any, values []*s4qlpb.Value) (string, []any) {
-	var conditions []string
-	var bound []any
-	for _, c := range where {
-		value := src[c.Value.Span.Start:c.Value.Span.End]
-		// The arguments are those of the conditions in the order of the text.
-		switch {
-		case c.Value.Parameter > 0:
-			bound, args = append(bound, args[0]), args[1:]
-		case c.Value.Subquery > 0 && values != nil:
-			value = "?"
-			bound, args = append(bound, goValue(values[c.Value.Subquery-1])), args[len(parametersIn(subs[c.Value.Subquery-1])):]
-		case c.Value.Subquery > 0:
-			n := len(parametersIn(subs[c.Value.Subquery-1]))
-			bound, args = append(bound, args[:n]...), args[n:]
-		}
-		switch {
-		case c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull:
-			conditions = append(conditions, stmttest.Quote(c.Column.Value)+" "+c.Operator.String())
-		case c.ValueFirst:
-			conditions = append(conditions, value+" "+c.Operator.Swapped().String()+" "+stmttest.Quote(c.Column.Value))
-		default:
-			conditions = append(conditions, stmttest.Quote(c.Column.Value)+" "+c.Operator.String()+" "+value)
-		}
-	}
-	return "select 1 from " + stmttest.Quote(table.Value) + " where " + strings.Join(conditions, " and ") + " limit 1", bound
 }
 
 // storageClass of the declared type of a column of a STRICT table: the kind of its values, which is

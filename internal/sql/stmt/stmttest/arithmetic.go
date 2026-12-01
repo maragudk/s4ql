@@ -711,6 +711,9 @@ type WriteWalk struct {
 //
 // Without an access, a nil a, it gives the failure of an expression without a column, which comes
 // whatever the access, or [ErrNoAccess] where none fails.
+//
+// The walk is of a statement that s4ql refuses nothing of. A refusal, as [ArithmeticRefusals] gives
+// them, comes before anything is computed or read, so where one is due no failure of the walk comes.
 func FirstFailure(a *WriteAccess, s stmt.Statement, args []any, limit int, query func(src string, args []any) ([]string, error)) (WriteWalk, error) {
 	var table stmt.Name
 	var where []stmt.Condition
