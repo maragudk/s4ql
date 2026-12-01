@@ -607,7 +607,7 @@ func readEvery(s stmt.Statement, args []any, query bool, got answer) bool {
 // limitZero reports whether the term of a LIMIT, with the arguments args, is the integer 0; a LIMIT
 // that the select does not have is not.
 func limitZero(limit stmt.Term, args []any) bool {
-	return (limit.Value != nil || limit.Parameter > 0) && stmttest.BoundValue(limit, args) == any(int64(0))
+	return stmttest.BoundValue(limit, args) == int64(0)
 }
 
 // arithmeticRows of the table n of [arithmeticSetUp], with the edges of each type and NULL.

@@ -435,9 +435,20 @@ func subqueryText(q stmt.Select, args []any) (string, []any) {
 	return "(" + text + ")", bound
 }
 
-// BoundValue of a term, a literal or the argument of args for its parameter, as SQLite binds it: an
-// int64, a float64, a string, a []byte, or nil.
+// BoundValue of term, a literal or the argument of args for its parameter, as SQLite binds it: an
+// int64, a float64, a string, a []byte, or nil for [stmt.Null] and for a [stmt.Term] without a
+// literal or parameter (such as the zero term of a test for NULL). It panics for a term of a subquery
+// or an expression, which has no value of its own to bind, so that it is never read as NULL.
 func BoundValue(term stmt.Term, args []any) any {
+	switch {
+	case term.Subquery > 0:
+		panic(fmt.Sprint("stmttest.BoundValue of the term of subquery ", term.Subquery, ", which has no value of its own"))
+	case term.Expression.Present():
+		panic("stmttest.BoundValue of the term of an expression, which has no value of its own")
+	}
+	if term.Parameter > 0 {
+		return args[term.Parameter-1]
+	}
 	switch v := term.Value.(type) {
 	case stmt.Integer:
 		return int64(v)
@@ -447,10 +458,8 @@ func BoundValue(term stmt.Term, args []any) any {
 		return string(v)
 	case stmt.Blob:
 		return []byte(v)
-	case stmt.Null:
-		return nil
 	}
-	return args[term.Parameter-1]
+	return nil
 }
 
 // RowQueries of the update u of a table whose key is the column with the name key, with the
@@ -832,7 +841,11 @@ func WhereCases(columns []TableColumn, s *stmt.Select, args []any) []string {
 			if ColumnOf(columns, d.Column) != position || inverses[d.Operator] != c.Operator {
 				continue
 			}
-			a, b := termValue(c.Value, args), termValue(d.Value, args)
+			// A subquery or an expression has no value known here, so it contradicts nothing.
+			if c.Value.Subquery > 0 || c.Value.Expression.Present() || d.Value.Subquery > 0 || d.Value.Expression.Present() {
+				continue
+			}
+			a, b := BoundValue(c.Value, args), BoundValue(d.Value, args)
 			if c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull || a != nil && b != nil && sameValue(a, b) {
 				contradicts = true
 			}
@@ -1049,13 +1062,13 @@ func KeyAccess(columns []TableColumn, s *stmt.Select, args []any) string {
 	get := false
 	for _, c := range s.Where {
 		isNull := c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull
-		if !isNull && termValue(c.Value, args) == nil {
+		if !isNull && BoundValue(c.Value, args) == nil {
 			return "no row"
 		}
 		if !columns[ColumnOf(columns, c.Column)].PrimaryKey {
 			continue
 		}
-		v := termValue(c.Value, args)
+		v := BoundValue(c.Value, args)
 		switch c.Operator {
 		case stmt.OpIsNull:
 			return "no row"
@@ -1083,27 +1096,7 @@ func KeyAccess(columns []TableColumn, s *stmt.Select, args []any) string {
 	return "a scan of every row"
 }
 
-// termValue of a term of a condition, a literal or the argument of args for its parameter, as SQLite
-// binds it: an int64, a float64, a string, a []byte, or nil for NULL and for the zero term of a test
-// for NULL.
-func termValue(term stmt.Term, args []any) any {
-	if term.Parameter > 0 {
-		return args[term.Parameter-1]
-	}
-	switch v := term.Value.(type) {
-	case stmt.Integer:
-		return int64(v)
-	case stmt.Real:
-		return float64(v)
-	case stmt.Text:
-		return string(v)
-	case stmt.Blob:
-		return []byte(v)
-	}
-	return nil
-}
-
-// sameValue reports whether a and b, values of [termValue] and not NULL, are the same value as SQLite
+// sameValue reports whether a and b, values of [BoundValue] and not NULL, are the same value as SQLite
 // compares them: an integer and a real, which a column of INT takes both, by their exact value, and
 // values of two other kinds never.
 func sameValue(a, b any) bool {
@@ -1122,7 +1115,7 @@ func sameValue(a, b any) bool {
 	return compareValues(a, b) == 0
 }
 
-// compareValues a and b, of one kind of [termValue] and not NULL, as SQLite compares them: numbers by
+// compareValues a and b, of one kind of [BoundValue] and not NULL, as SQLite compares them: numbers by
 // their value, so that 0.0 is -0.0, and text and blobs by their bytes. It panics for values of two
 // kinds.
 func compareValues(a, b any) int {
@@ -1160,7 +1153,7 @@ type Access struct {
 	None, Get, Full bool
 	Index           string
 	// Pins are the values that the leading columns of the key are pinned to, in the order of the key,
-	// as [termValue] gives them: nil for a column pinned by IS NULL.
+	// as [BoundValue] gives them: nil for a column pinned by IS NULL.
 	Pins []any
 	// Lower and Upper bound the column of the key after the pinned ones, if they are not nil, and
 	// leave the bound itself out if open.
@@ -1220,7 +1213,7 @@ func ChosenAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, a
 	}
 	var terms []term
 	for _, c := range s.Where {
-		terms = append(terms, term{position: ColumnOf(columns, c.Column), op: c.Operator, value: termValue(c.Value, args)})
+		terms = append(terms, term{position: ColumnOf(columns, c.Column), op: c.Operator, value: BoundValue(c.Value, args)})
 	}
 	for _, t := range terms {
 		switch {
