@@ -41,14 +41,15 @@
 // that matches [ErrStopped] and carries the cause. So do rows whose read ends after the stop, also
 // when every row was read, and the close of rows and of a statement: [database/sql.Rows.Err],
 // [database/sql.Row.Scan], [database/sql.Rows.Close] after a loop that stopped early, and
-// [database/sql.Stmt.Close] of a statement of a [database/sql.Conn] or a [database/sql.Tx] give it;
-// database/sql drops the error of the close of a statement of the [database/sql.DB]. The close of a
-// connection and of the [database/sql.DB] do not fail for the stop, nor for the roll back that the
-// close of a connection makes. The rows of a statement with RETURNING outside a transaction are
-// given without the stop, because the statement is committed. What the text of a statement and its
-// arguments alone decide, a syntax error, "not supported", or the wrong number of arguments, is
-// answered as before. Nothing brings the instance back: the
-// application closes the [database/sql.DB] and opens the database again.
+// [database/sql.Stmt.Close] of a statement prepared on a [database/sql.Conn], or on a
+// [database/sql.Tx] before its end, give it; database/sql drops the error of the close of other
+// statements, such as those of the [database/sql.DB]. Preparing a statement checks only its text,
+// and succeeds. The close of a connection and of the [database/sql.DB] do not fail for the stop, nor
+// for the roll back that the close of a connection makes. The rows of a statement with RETURNING
+// outside a transaction are given without the stop, because the statement is committed. What the
+// text of a statement and its arguments alone decide, a syntax error, "not supported", or the wrong
+// number of arguments, is answered as before. Nothing brings the instance back: the application
+// closes the [database/sql.DB] and opens the database again.
 //
 // # Statements
 //

@@ -799,8 +799,9 @@ func TestTx_instance(t *testing.T) {
 		stopped(write.Rollback())
 		is.Error(t, sql.ErrTxDone, write.Rollback())
 		stopped(early.Close())
-		// Every row was delivered before the stop, and the read ends after it, so it fails: database/sql
-		// closes the rows when the loop meets their end, and gives the stop from that close in Err.
+		// Every row was delivered before the stop, and the read ends after it, so it fails: Next gives
+		// false and Err the stop, from the end of the rows or, had the end been before the stop, from
+		// the close that database/sql makes at the end.
 		is.True(t, !whole.Next(), "a row after the last")
 		stopped(whole.Err())
 		is.NotError(t, whole.Close(), "database/sql has closed the rows")

@@ -262,7 +262,8 @@ func (c *Conn) ready(ctx context.Context) error {
 // at the next row of the loop with [ErrTxDone], and the transaction ends then; a write transaction
 // is not committed in that case, but rolled back, and Commit fails with an error that matches
 // [ErrRowsOpen]. A read-only transaction whose rows a loop reads gives the error of the stop then,
-// on an instance that has stopped for a cause other than its close. Commit fails with [ErrNoTx] on a connection without a transaction.
+// on an instance that has stopped for a cause other than its close. Commit fails with [ErrNoTx] on a
+// connection without a transaction.
 func (c *Conn) Commit(ctx context.Context) error {
 	t := c.tx
 	if t == nil {
@@ -304,10 +305,10 @@ func (c *Conn) commit(ctx context.Context, t *transaction) error {
 // its lease or has been closed, and the error of the stop, which matches [core.ErrStopped] and
 // carries the cause, on an instance that has stopped for another cause, whether the stop or the loss
 // of the lease came first. It treats rows of the transaction as [Conn.Commit] does, and a transaction
-// whose rows a loop reads ends at the next row of the loop: Rollback then returns the error of the
-// stop if the instance has stopped for a cause other than its close, and nil otherwise, and the loop
-// gives the error of the stop that the end, which those rows make, meets. It fails with [ErrNoTx] on
-// a connection without a transaction.
+// whose rows a loop reads ends at the next row of the loop, with [ErrTxDone]: Rollback then returns
+// the error of the stop if the instance has stopped for a cause other than its close, and nil
+// otherwise, and [Rows.Close] gives the error of the end, which those rows make. It fails with
+// [ErrNoTx] on a connection without a transaction.
 func (c *Conn) Rollback(ctx context.Context) error {
 	t := c.tx
 	if t == nil {

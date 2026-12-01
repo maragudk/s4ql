@@ -97,13 +97,15 @@ Status: built on 2026-12-01 on the branch `strict-stop`. The spec's entry "A loc
 | engine | `Conn.Exec`, `Conn.Query`, `Conn.Begin`, `Conn.BeginReadOnly` | The stop (unchanged). |
 | engine | `Rows.All`: a loop whose read ends after the stop, also one that delivered every row, in a transaction or not | The stop, as its last error. |
 | engine | `Rows.Close`, also during a loop, also of rows that ended before the stop | The stop, but for rows of a RETURNING outside a transaction. |
-| engine | a statement of IF NOT EXISTS or IF EXISTS that does nothing (`Conn.nothingToWrite`), whose read transaction ends after the stop | The stop. |
-| engine | `Conn.Commit` and `Conn.Rollback` whose end is left to rows that a loop still reads | The stop (was nil). |
+| engine | a statement of IF NOT EXISTS or IF EXISTS that does nothing, found so in a read transaction (`Conn.nothingToWrite`) or in its write transaction, which ends after the stop | The stop (was nil). |
+| engine | `Conn.Rollback`, and `Conn.Commit` of a read-only transaction, whose end is left to rows that a loop still reads | The stop (was nil). The loop ends at its next row with `ErrTxDone`, and `Rows.Close` gives the stop. |
+| engine | `Conn.Commit` of a write transaction whose rows a loop still reads | `ErrRowsOpen`, without the cause (unchanged): nothing is committed, and only the driver's own interfaces reach it. |
 | engine | `Conn.Commit` of a write transaction, `Conn.Rollback` | The stop (unchanged). |
 | engine | `Conn.Close` | Nil: it drops the stop that its roll back of an open transaction or the close of its reader meets. |
 | driver | `conn.ExecContext`, `conn.QueryContext`, `conn.BeginTx`, `conn.Ping` | The stop (unchanged). |
 | driver | `rows.Next` | The stop where the engine's loop gives it, also after the last row. |
 | driver | `rows.Close` | The stop, from the engine's `Rows.Close`. A second close does nothing. |
+| driver | `conn.Prepare`, `connector.Connect` | Succeed: they check only the text, or open nothing. |
 | driver | `prepared.Close` | The stop (was nil). |
 | driver | `noRows.Close` (a statement that is no query) | Nil, as for the rows of a RETURNING outside a transaction. |
 | driver | `tx.Commit`, `tx.Rollback` | The stop (unchanged). |
@@ -128,4 +130,7 @@ No error of the stop is or wraps `driver.ErrBadConn`, so `database/sql` never re
 
 Open:
 
-- **`database/sql`'s `Stmt.Close` of `DB.Prepare` cannot give the stop**: `database/sql` drops the error of the driver's close there.
+- **`database/sql`'s `Stmt.Close` of `DB.Prepare` cannot give the stop**: `database/sql` drops the error of the driver's close there, and so it does for a statement of a `Tx` after the end of the transaction and for `Tx.Stmt`. The driver's `stop_seen` event can then fire for an answer that nobody receives.
+- **The close of a statement gives the stop also after a statement that it ran was committed.** `stmt.Exec` of an insert that commits, then a stop, then `stmt.Close` on a `sql.Conn` gives `ErrStopped`. An application that joins the error of the close to that of the statement would report a committed write as failed, the hazard that the rows of a committed statement are exempt for. It follows the brief and the spec's "every later call"; for Markus to confirm.
+- **The query events of rows after a stop are uneven.** Rows of a transaction closed unread log the stop; rows whose loop stopped early and are then closed log `ok` while `Close` returns the stop; rows that the end of their transaction ends while a loop reads them log `ok`. The event of a loop's end takes `first(stop, endErr)` and the caller gets `first(endErr, stop)`, which differ only when the end fails with another error.
+- **The test "stopped and not by the close of the database" is written out four times**: `core.DB.endError`, the engine's `Engine.failed`, the driver's `prepared.Close`, and `connector.public`.

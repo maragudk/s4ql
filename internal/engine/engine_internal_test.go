@@ -613,6 +613,23 @@ func TestEngine_write(t *testing.T) {
 		is.Equal(t, 0, d.begins, "the write transactions")
 	})
 
+	t.Run("should fail with the stop of the instance for a statement of its own that does nothing in its write transaction", func(t *testing.T) {
+		d := &beginCounter{fake: newFake().with("t1", []string{"v1"})}
+		conn := newEngine(d, host.New(), Options{}).Conn()
+		// The read of the statement fails, so it looks in its write transaction.
+		d.readFails = errors.New("the read fails")
+		d.stop = fmt.Errorf("%w: local I/O failure", core.ErrStopped)
+		_, err := conn.Exec(t.Context(), "create table if not exists t1 (v1 int primary key) strict, without rowid")
+		is.True(t, errors.Is(err, core.ErrStopped), fmt.Sprint(err))
+		is.Equal(t, 1, d.begins, "the write transactions")
+		is.Equal(t, "rollback", d.calls[len(d.calls)-1])
+		is.Equal(t, 0, d.open)
+
+		d.stop = fmt.Errorf("%w: %w", core.ErrStopped, core.ErrClosed)
+		_, err = conn.Exec(t.Context(), "create table if not exists t1 (v1 int primary key) strict, without rowid")
+		is.NotError(t, err)
+	})
+
 	t.Run("should roll back when an operator panics", func(t *testing.T) {
 		f := newFake().with("t1", []string{"v1"})
 		f.insertPanics = true
@@ -893,8 +910,7 @@ func TestEngine_query(t *testing.T) {
 		is.True(t, errors.Is(last, core.ErrStopped))
 		is.Equal(t, 0, f.open)
 
-		// A query that finds no row ends with the stop too, which a driver gives as the error of the
-		// rows: [database/sql.Row.Scan] gives it, and not [database/sql.ErrNoRows].
+		// A query that finds no row ends with the stop too, and not as an empty answer.
 		rows, err = newTestConn(f, bugs{}).Query(t.Context(), "select * from t1 where v1 = 9")
 		is.NotError(t, err)
 		last = nil
@@ -947,6 +963,43 @@ func TestEngine_query(t *testing.T) {
 		is.NotError(t, err)
 		is.NotError(t, rows.Close())
 		f.stop = nil
+	})
+
+	t.Run("should give the rows of a RETURNING outside a transaction and close them without the stop of the instance, and give the stop for those of a RETURNING in a transaction", func(t *testing.T) {
+		stop := fmt.Errorf("%w: local I/O failure", core.ErrStopped)
+		f := newFake().with("t1", []string{"v1"})
+		conn := newTestConn(f, bugs{})
+		rows, err := conn.Query(t.Context(), "insert into t1 (v1) values (1) returning v1")
+		is.NotError(t, err)
+		// The statement is committed: its rows are its answer, and no read.
+		f.stop = stop
+		var n int
+		for _, err := range rows.All() {
+			is.NotError(t, err)
+			n++
+		}
+		is.Equal(t, 1, n)
+		is.NotError(t, rows.Close())
+
+		f.stop = nil
+		is.NotError(t, conn.Begin(t.Context()))
+		rows, err = conn.Query(t.Context(), "insert into t1 (v1) values (2) returning v1")
+		is.NotError(t, err)
+		f.stop = stop
+		var last error
+		n = 0
+		for _, err := range rows.All() {
+			if err != nil {
+				last = err
+				continue
+			}
+			n++
+		}
+		is.Equal(t, 1, n)
+		is.True(t, errors.Is(last, core.ErrStopped))
+		is.True(t, errors.Is(rows.Close(), core.ErrStopped))
+		f.stop = nil
+		is.NotError(t, conn.Rollback(t.Context()))
 	})
 
 	t.Run("should end the read transaction when the query cannot be built, and pass on the error of a read", func(t *testing.T) {
@@ -1121,6 +1174,15 @@ func TestConn(t *testing.T) {
 		is.Equal(t, "the close fails", c.Close(t.Context()).Error())
 		is.Equal(t, 0, f.readers)
 		is.NotError(t, c.Close(t.Context()))
+	})
+
+	t.Run("should be closed without the stop of the instance that the close of its reader gives", func(t *testing.T) {
+		f := newFake().with("t1", []string{"v1"}, []int64{1})
+		c := newTestConn(f, bugs{})
+		read(t, c)
+		f.closeFails = fmt.Errorf("%w: local I/O failure", core.ErrStopped)
+		is.NotError(t, c.Close(t.Context()))
+		is.Equal(t, 0, f.readers)
 	})
 
 	t.Run("should refuse a statement on a connection that is closed with an internal error, and open no reader for it", func(t *testing.T) {

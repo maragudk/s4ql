@@ -212,8 +212,8 @@ func (e *Engine) Conn() *Conn {
 
 // Close the connection, and its reader, if it has one, and roll back its transaction, if one is
 // open. It does not fail for the stop of the instance, which the roll back of the transaction or the
-// close of the reader meets, or causes: every other call of the connection, of its rows, and of its
-// transaction gives the error of the stop. It fails,
+// close of the reader meets, or causes; the statements, the rows, and the transaction of the
+// connection give it, as their docs say. It fails,
 // with an error that matches [core.ErrReaderInUse], and closes nothing, while a loop over the rows
 // of a query of the connection runs. Rows of the connection that have not ended must not be used
 // after its close: their read transaction has ended with the reader, and what they give then is an
@@ -566,10 +566,13 @@ func (c *Conn) write(ctx context.Context, r *report, p Plan, sql string, args []
 	}
 	if r.doesNothing(s) {
 		// The statement does nothing, which [Conn.nothingToWrite] could not tell, or which a commit
-		// since its read transaction made so. The transaction is rolled back above, and nothing of it
-		// is in the log. It wrote nothing, so its event has no parent.
+		// since its read transaction made so. The transaction is rolled back, and nothing of it is in
+		// the log; the statement gives the error of that roll back, or else the stop of the instance,
+		// as [Conn.nothingToWrite] does. It wrote nothing, so its event has no parent.
 		r.write = false
-		return Result{}, nil, nil
+		ended = true
+		err = first(tx.rollback(ctx), e.failed())
+		return Result{}, nil, err
 	}
 	// From here on, a failed insert, update, or delete sets the count of changes to 0, but for "not
 	// supported".
@@ -696,12 +699,12 @@ func returnedOf(s sink, order reading) *returned {
 // nothingToWrite reports whether the plan p of a statement of its own, with the arguments args, is
 // one of IF NOT EXISTS or IF EXISTS that does nothing on the newest state, which it looks up in a
 // read transaction of the connection, or, while the rows of an earlier query of the connection hold
-// its reader, of a reader of its own, and gives the error of the end of that transaction then, also
-// the error of the stop, which that end meets once the instance has stopped for a cause other than
-// its close. SQLite only reads the schema for such a statement, so it waits for no writer; here too it neither
-// waits for the place of the writer nor takes it. It reports false, and the statement runs in a
-// write transaction, which looks again and decides, for another plan, for one that does something or
-// fails there, and where the read transaction cannot begin.
+// its reader, of a reader of its own, and gives the error of the end of that transaction then, or
+// else the stop of the instance, as [Engine.failed] gives it. SQLite only reads the schema for such
+// a statement, so it waits for no writer; here too it neither waits for the place of the writer nor
+// takes it. It reports false, and the statement runs in a write transaction, which looks again and
+// decides, for another plan, for one that does something or fails there, and where the read
+// transaction cannot begin.
 func (c *Conn) nothingToWrite(ctx context.Context, r *report, p Plan, args []*s4qlpb.Value) (bool, error) {
 	switch p := p.(type) {
 	case *CreateTable:
@@ -752,7 +755,7 @@ func (c *Conn) nothingToWrite(ctx context.Context, r *report, p Plan, args []*s4
 	r.at(rt.position(), false)
 	r.doesNothing(s)
 	ended = true
-	return true, rt.end(ctx)
+	return true, first(rt.end(ctx), c.e.failed())
 }
 
 // checked is the result of a statement whose sink's check failed with err, where failed is the result
@@ -992,9 +995,9 @@ func (r *Rows) read(yield func([]*s4qlpb.Value, error) bool, failed *error) {
 
 // Close the rows, and end the read transaction of the query, unless it has ended; see [Rows]. It
 // gives the error of the end of the transaction, also of an end after a loop that stopped early, and
-// else, once the instance has stopped for a cause other than its close, the error of the stop, as
-// [Rows.stopped] gives it: also during a loop, which ends at its next row, and for rows that ended
-// before the stop.
+// else, once the instance has stopped for a cause other than its close, the error of the stop: also
+// during a loop, which ends at its next row, and for rows that ended before the stop. The rows of a
+// RETURNING outside a transaction are the exception, as [Rows.All] says.
 func (r *Rows) Close() error {
 	if r.reading {
 		r.closing = true
@@ -1035,8 +1038,8 @@ func (e *Engine) failed() error {
 }
 
 // quiet is err of the close of a connection without the stop of the instance, also a stop that the
-// close itself caused, by a local failure of the roll back of its transaction, which the next call
-// then gives: see [Conn.Close].
+// close itself caused, by a local failure of the roll back of its transaction or of the end of the
+// read transaction of its reader, which the next call then gives: see [Conn.Close].
 func quiet(err error) error {
 	if errors.Is(err, core.ErrStopped) {
 		return nil
