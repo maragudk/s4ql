@@ -954,7 +954,28 @@ var arithmeticCases = slices.Concat([]stmttest.Call{
 	{Src: "update n set r = -0.0 * 1 where k = 2 returning r"},
 	{Src: "update n set r = r * -1 returning r"},
 	{Src: "select k from n where r = 0.0 * -1"},
-}, keyChanges())
+
+}, writeOrderCases(), keyChanges())
+
+// writeOrderCases are calls of [arithmeticCases] for the rules of order of a write, on the rows of
+// [arithmeticRows], in a transaction that is rolled back: each by two rows or two operators that
+// fail with different errors, of which [pair.writeOrder] requires the first. The access read
+// forward, by the primary key and by an index; the values of SET in the order of the text; the
+// conditions of a WHERE in the order of the text; the left operand before the right; and the WHERE
+// of every row before the first change, for an update that sets the key and for one with
+// RETURNING, where a change in one pass would fail on an earlier row.
+func writeOrderCases() []stmttest.Call {
+	return slices.Concat([]stmttest.Call{{Src: "begin"}, {Src: "delete from n"}}, arithmeticRows, []stmttest.Call{
+		{Src: "delete from n where 10 / (k - 1) + 10 / (k - 6) > 0"},
+		{Src: "delete from n where i > -2 and 10 / (i - 1) + 10 / i > 0"},
+		{Src: "update n set i = 10 / (k - k), j = 9223372036854775807 + k"},
+		{Src: "delete from n where 10 / (k - k) > 0 and 9223372036854775807 + k > 0"},
+		{Src: "delete from n where (9223372036854775807 + k) + 10 / (k - k) > 0"},
+		{Src: "update n set k = k + 100, j = j + 9223372036854775807 where 10 / (6 - k) > 0"},
+		{Src: "update n set j = j + 9223372036854775807 where 10 / (6 - k) > 0 returning k"},
+		{Src: "rollback"},
+	})
+}
 
 func TestPair_arithmetic(t *testing.T) {
 	run := func(t *testing.T, p *pair, i *instance, calls []stmttest.Call) {
