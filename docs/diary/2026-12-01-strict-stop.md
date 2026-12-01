@@ -99,3 +99,52 @@ That `Rows.Close` gives the stop by state, also for rows that ended before the s
 ### Future work
 
 `Stmt.Close` of `DB.Prepare` cannot give the stop: recorded as open in `/docs/todo/storage-core-tests.md`.
+
+## Step 3: self-review and its fixes
+
+**Author:** builder (sub-agent)
+
+### Prompt Context
+
+**Verbatim prompt:** (same brief) "Self-review with the `fabrik:code-review` skill before the pull request."
+**Interpretation:** two competing reviewers over `origin/main...HEAD`, then fix what they agree on and what is serious.
+**Inferred intent:** catch what I missed before the lead reads the branch.
+
+### What I did
+
+Two reviewers (fable) found nothing serious. Both found, and I fixed:
+- A statement of IF NOT EXISTS or IF EXISTS that does nothing in its own write transaction (when `nothingToWrite` could not tell, such as when its read fails or another writer made the table meanwhile) returned nil, and its deferred roll back dropped the stop. It now ends the transaction itself and returns `first(tx.rollback(ctx), e.failed())`. `nothingToWrite` returns `first(rt.end(ctx), c.e.failed())`, so it does not rely on an unstated contract of `readTx.end`. New subtest of `TestEngine_write`.
+- No test of the RETURNING exception: new subtest of `TestEngine_query` (outside a transaction the rows come and close without the stop; in a transaction the loop and `Close` give it).
+- No test of `quiet` over the close of the reader in `Conn.Close`: new subtest of `TestConn`.
+- `Conn.Rollback`'s doc said the loop gives the stop; it gives `ErrTxDone`, and `Rows.Close` the stop. Fixed. Also an engine test comment that looked outward to `database/sql`, the root test comment on where `Rows.Err` gets the stop, `Conn.Close`'s overclaim, the package doc on statements of a `Tx` (only before its end; `Tx.Stmt` never), and comment lines left unwrapped.
+- Recorded in the table: `Conn.Commit` of a write transaction left to rows gives `ErrRowsOpen` without the cause; `Prepare` and `Connect` succeed after a stop. Recorded as open: the uneven query events, the close of a statement after a committed `Exec`, and the four copies of "stopped and not closed".
+
+Planted faults for the fixes, each removed: `r.free ||` dropped from `Rows.stopped` fails `TestEngine_query` (`engine_internal_test.go:978`); the old `_ = tx.rollback(ctx)` in the branch that does nothing fails `TestEngine_write` (`:623`); `Conn.Close` without `quiet` over the reader's close fails `TestConn` (`:1184`).
+
+### Why
+
+The first finding was a path where the strict rule did not hold; the others were test gaps and docs that said something false.
+
+### What worked
+
+The two reviewers agreed on almost every finding, which made the triage short.
+
+### What didn't work
+
+My first loop of planted faults split each pair at `|`, and the pair `if r.free || r.report == nil {` broke on its `||`, so that fault planted a build error (`FAIL maragu.dev/s4ql/internal/engine [build failed]`). I ran it again by hand.
+
+### What I learned
+
+`sql.Conn.Close` returns nil whatever the driver's close gives, so the root assertions on it pin `database/sql`, not the driver; the engine tests pin the driver's quiet close.
+
+### What was tricky
+
+Nothing beyond the above.
+
+### What warrants review
+
+The change in the write path of a statement that does nothing: it now returns the error of its roll back, which was dropped before.
+
+### Future work
+
+The open items in `/docs/todo/storage-core-tests.md`.
