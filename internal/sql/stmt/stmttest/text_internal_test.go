@@ -1,8 +1,11 @@
 package stmttest
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"testing"
 
 	"maragu.dev/is"
@@ -165,6 +168,159 @@ func TestSequence_text(t *testing.T) {
 			// Each a byte short of an edge, at it, or a byte over it.
 			is.True(t, e.Length >= at[e.Function]-1 && e.Length <= at[e.Function]+1, fmt.Sprint(e))
 		}
+	})
+
+	t.Run("should record a TextEdge only when the statement holds a matching edge expression", func(t *testing.T) {
+		isLeaf := func(e stmt.Expression) bool {
+			return e.Kind == stmt.ExprValue || e.Kind == stmt.ExprParameter
+		}
+		isColConcat := func(e stmt.Expression) bool {
+			return e.Kind == stmt.ExprConcat && len(e.Operands) == 2 && e.Operands[0].Kind == stmt.ExprColumn && isLeaf(e.Operands[1])
+		}
+		edgeOp := func(e stmt.Expression) (stmt.Function, bool) {
+			switch e.Kind {
+			case stmt.ExprConcat:
+				if isColConcat(e) || (len(e.Operands) == 2 && isLeaf(e.Operands[0]) && isLeaf(e.Operands[1])) {
+					return 0, true
+				}
+			case stmt.ExprCall:
+				if (e.Function == stmt.FuncLower || e.Function == stmt.FuncHex) && len(e.Operands) == 1 && (isLeaf(e.Operands[0]) || isColConcat(e.Operands[0])) {
+					return e.Function, true
+				}
+			}
+			return 0, false
+		}
+		leafInfo := func(e stmt.Expression, args []any) (n int, allE bool, ok bool) {
+			switch e.Kind {
+			case stmt.ExprValue:
+				switch v := e.Value.(type) {
+				case stmt.Text:
+					return len(v), strings.Trim(string(v), "e") == "", true
+				case stmt.Blob:
+					return len(v), false, true
+				}
+			case stmt.ExprParameter:
+				if e.Parameter < 1 || e.Parameter > len(args) {
+					return 0, false, false
+				}
+				switch v := args[e.Parameter-1].(type) {
+				case string:
+					return len(v), strings.Trim(v, "e") == "", true
+				case []byte:
+					return len(v), false, true
+				}
+			}
+			return 0, false, false
+		}
+		matchesEdge := func(e stmt.Expression, edge TextEdge, args []any, checkArgs bool) bool {
+			f, ok := edgeOp(e)
+			if !ok || f != edge.Function {
+				return false
+			}
+			if !checkArgs {
+				return true
+			}
+			if !e.HasColumn() {
+				if f == 0 {
+					n0, _, ok0 := leafInfo(e.Operands[0], args)
+					n1, _, ok1 := leafInfo(e.Operands[1], args)
+					return ok0 && ok1 && n0+n1 == edge.Length
+				}
+				n, _, ok := leafInfo(e.Operands[0], args)
+				return ok && n == edge.Length
+			}
+			concat := e
+			if f != 0 {
+				concat = e.Operands[0]
+			}
+			pad, allE, ok := leafInfo(concat.Operands[1], args)
+			return ok && allE && pad <= edge.Length && pad <= LengthLimit
+		}
+		opName := func(f stmt.Function) string {
+			if f == 0 {
+				return "||"
+			}
+			return f.String()
+		}
+		checked := 0
+		for _, p := range []*Profile{TextFunctions, Mixed} {
+			checkArgs := p.Around == [2]int{}
+			for k := range uint64(20) {
+				q, err := newSequence(p.Seed(k), p)
+				is.NotError(t, err)
+				for range 300 {
+					c := q.Next()
+					if len(c.TextEdges) == 0 {
+						continue
+					}
+					checked++
+					is.True(t, c.Supported, c.Src)
+					s, err := stmt.Check(c.Src)
+					is.NotError(t, err, c.Src)
+					var exprs []stmt.Expression
+					have := map[stmt.Function]int{}
+					record := func(e stmt.Expression) {
+						if f, ok := edgeOp(e); ok {
+							exprs = append(exprs, e)
+							have[f]++
+						}
+					}
+					if u, ok := s.(*stmt.Update); ok {
+						for _, a := range u.Set {
+							record(a.Value.Expression)
+						}
+					}
+					where, subs := whereOf(s)
+					for _, sub := range subs {
+						where = append(where[:len(where):len(where)], sub.Where...)
+					}
+					for _, cond := range where {
+						record(cond.Expression)
+						record(cond.Value.Expression)
+					}
+					if len(c.TextEdges) > len(exprs) {
+						t.Errorf("%v seed %d: %d TextEdges %v exceed %d edge expressions in %s", p.Name, p.Seed(k), len(c.TextEdges), c.TextEdges, len(exprs), c.Src)
+					}
+					want := map[stmt.Function]int{}
+					for _, e := range c.TextEdges {
+						want[e.Function]++
+					}
+					for f, n := range want {
+						if n > have[f] {
+							t.Errorf("%v seed %d: %d TextEdges for %v (%v) exceed %d matching expressions in %s", p.Name, p.Seed(k), n, opName(f), c.TextEdges, have[f], c.Src)
+						}
+					}
+					// Match each TextEdge to a distinct edge expression in the statement, sorting by
+					// ascending Length and preferring constant-length matches before column-padding matches.
+					edges := slices.Clone(c.TextEdges)
+					slices.SortFunc(edges, func(a, b TextEdge) int {
+						return cmp.Or(cmp.Compare(a.Function, b.Function), cmp.Compare(a.Length, b.Length))
+					})
+					used := make([]bool, len(exprs))
+					for _, edge := range edges {
+						matched := false
+						for _, wantCol := range []bool{false, true} {
+							for i, e := range exprs {
+								if used[i] || e.HasColumn() != wantCol {
+									continue
+								}
+								if matchesEdge(e, edge, c.Args, checkArgs) {
+									used[i], matched = true, true
+									break
+								}
+							}
+							if matched {
+								break
+							}
+						}
+						if !matched {
+							t.Errorf("%v seed %d: TextEdge %v (%v) has no matching edge expression in %s", p.Name, p.Seed(k), edge, opName(edge.Function), c.Src)
+						}
+					}
+				}
+			}
+		}
+		is.True(t, checked >= 50, "calls with TextEdges")
 	})
 
 	t.Run("should give a key of type TEXT to some tables of the profile", func(t *testing.T) {
