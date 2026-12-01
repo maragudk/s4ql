@@ -99,3 +99,47 @@ Which order to keep in a read-only transaction: the engine refused the types of 
 ### Future work
 
 An order for `stmttest.ArithmeticRefusals`, recorded as open in `/docs/todo/refusals.md`.
+
+## Step 3: self-review, the long runs, and the browser build
+
+**Author:** builder (refuse-before-compute)
+
+### Prompt Context
+
+**Verbatim prompt:** (the brief of step 1: "Checks to run, one at a time" and "When done: self-review, push the branch, open a pull request")
+**Interpretation:** review the diff with the code-review skill, act on what matters, run the nightly sizes, lint, and the browser build.
+**Inferred intent:** a branch that the lead can merge without repeating the long runs.
+
+### What I did
+
+The code-review skill (medium, `origin/main...HEAD`) found no fault in the engine and four nits, all acted on: `run.arithmetic` in `/internal/engine/simulation_test.go` accepted an evaluation error where a refusal was due, and now fails it; the doc comment of an update's errors in `/internal/engine/engine.go` read the type of `where` and the read-only error as one step, and is split; my step notes had gone into `/docs/todo/subquery-rows.md`, the file of another piece of work, and moved to `/docs/todo/refusals.md`, with a short pointer left there, as the brief asked that file to be updated. Its fourth, that `pair.leafTooLong` excuses `string or blob too big` for any long literal or argument, I left: every literal and argument of these statements is measured, at its bind or by `Bind`, before the refusals of types, so the excuse is exact for what the generators write.
+
+Runs: `go test -count=1 -p 3 -run '^TestDifferential$' -timeout 40m ./internal/engine/ -sequences 400` passed in 360 s; `S4QL_ENGINE_SIM_SEEDS=100 go test -count=1 -run '^TestSimulation$' -timeout 60m ./internal/engine/` passed in 188 s; the planted bugs passed at default size and with `-short`; the driver check passed; `make test-browser BROWSERPKGS=./internal/simulator BROWSERFLAGS="-run '^TestEngine_box\$\$'"` passed, so no statement of the simulator changed its outcome.
+
+### Why
+
+The brief's self-review and checks.
+
+### What worked
+
+Every long run passed on its first try after the recounts.
+
+### What didn't work
+
+`make lint` failed once: `internal/engine/operator.go:2086:132: QF1008: could remove embedded field "insert" from selector (staticcheck)`, for `u.insert.checkTypes`; now `u.checkTypes`, which is the insert's, since the upsert's `set` is a field and not embedded.
+
+### What I learned
+
+Nothing new beyond step 2.
+
+### What was tricky
+
+Nothing in this step.
+
+### What warrants review
+
+The read-only order, recorded in `/docs/todo/refusals.md`: the types of `set` are not checked there, the types of `where` are, as before.
+
+### Future work
+
+An order for `stmttest.ArithmeticRefusals`, open in `/docs/todo/refusals.md`.

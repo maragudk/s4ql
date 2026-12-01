@@ -2083,7 +2083,7 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		}
 		u := &upsert{insert: i, nothing: p.Conflict.Action == stmt.DoNothing}
 		if !u.nothing {
-			if u.set, u.where, err = (build{r: w, args: args, limit: limit, how: how}).doUpdate(ctx, w, t, p.Conflict, conflictPositions, u.insert.checkTypes); err != nil {
+			if u.set, u.where, err = (build{r: w, args: args, limit: limit, how: how}).doUpdate(ctx, w, t, p.Conflict, conflictPositions, u.checkTypes); err != nil {
 				return nil, err
 			}
 		}
