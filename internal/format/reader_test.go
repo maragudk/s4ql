@@ -194,6 +194,114 @@ func TestCommitReader(t *testing.T) {
 		is.True(t, !errors.Is(err, format.ErrNameMismatch) && !errors.Is(err, format.ErrMalformed) && !errors.Is(err, format.ErrNewerVersion), "error is one of the three")
 	})
 
+	t.Run("should return an error of the source returned with the bytes completing a 64 KiB valid record", func(t *testing.T) {
+		hdr := record(1, testHeader())
+		prefix, payload := exactChangeRecord(t, dropTable, 64<<10)
+		b := join(hdr, prefix, payload)
+		failure := errors.New("connection reset")
+		src := &chunkReader{chunks: []chunk{
+			{b: join(hdr, prefix)},
+			{b: payload, err: failure},
+		}}
+
+		r := format.NewCommitReader(src, nameOf(b))
+		_, err := r.Header()
+		is.NotError(t, err)
+
+		_, _, err = r.Next()
+		is.True(t, errors.Is(err, failure), "error is not the source's: "+errorString(err))
+		is.True(t, !errors.Is(err, format.ErrNameMismatch) && !errors.Is(err, format.ErrMalformed) && !errors.Is(err, format.ErrNewerVersion), "error is one of the three")
+
+		_, _, err = r.Next()
+		is.True(t, errors.Is(err, failure), "error is not sticky on Next: "+errorString(err))
+		_, err = r.Header()
+		is.True(t, errors.Is(err, failure), "error is not sticky on Header: "+errorString(err))
+	})
+
+	t.Run("should return an error of the source returned with the bytes completing a 64 KiB rejected record", func(t *testing.T) {
+		other := format.Name(sha256.Sum256([]byte("other")))
+		cases := []struct {
+			name  string
+			build func(padding string) *s4qlpb.Change
+		}{
+			{name: "malformed", build: func(padding string) *s4qlpb.Change {
+				return upsertRows("t", []uint32{0, 0}, []*s4qlpb.Value{text(padding), integer(1)})
+			}},
+			{name: "newer version", build: func(padding string) *s4qlpb.Change {
+				return withUnknown(dropTable(padding), 8, protowire.VarintType)
+			}},
+		}
+
+		for _, tc := range cases {
+			hdr := record(1, testHeader())
+			prefix, payload := exactChangeRecord(t, tc.build, 64<<10)
+			b := join(hdr, prefix, payload)
+			for nameKind, name := range map[string]format.Name{"matching name": nameOf(b), "wrong name": other} {
+				t.Run(tc.name+" with "+nameKind, func(t *testing.T) {
+					failure := errors.New("connection reset")
+					src := &chunkReader{chunks: []chunk{
+						{b: join(hdr, prefix)},
+						{b: payload, err: failure},
+					}}
+
+					r := format.NewCommitReader(src, name)
+					_, err := r.Header()
+					is.NotError(t, err)
+
+					_, _, err = r.Next()
+					is.True(t, errors.Is(err, failure), "error is not the source's: "+errorString(err))
+					is.True(t, !errors.Is(err, format.ErrNameMismatch) && !errors.Is(err, format.ErrMalformed) && !errors.Is(err, format.ErrNewerVersion), "error is one of the three")
+
+					_, _, err = r.Next()
+					is.True(t, errors.Is(err, failure), "error is not sticky: "+errorString(err))
+				})
+			}
+		}
+	})
+
+	t.Run("should return an error of the source returned with a small rejected record when the source fails once and then ends", func(t *testing.T) {
+		other := format.Name(sha256.Sum256([]byte("other")))
+		cases := map[string][]byte{
+			"malformed":     record(2, dropTable("t")),
+			"newer version": record(1, header(1, format.EmptyLog[:], time.Unix(0, 0))),
+		}
+
+		for kind, b := range cases {
+			for nameKind, name := range map[string]format.Name{"matching name": nameOf(b), "wrong name": other} {
+				t.Run(kind+" with "+nameKind, func(t *testing.T) {
+					failure := errors.New("connection reset")
+					src := &chunkReader{chunks: []chunk{{b: b, err: failure}}}
+
+					r := format.NewCommitReader(src, name)
+					_, err := r.Header()
+					is.True(t, errors.Is(err, failure), "error is not the source's: "+errorString(err))
+					is.True(t, !errors.Is(err, format.ErrNameMismatch) && !errors.Is(err, format.ErrMalformed) && !errors.Is(err, format.ErrNewerVersion), "error is one of the three")
+
+					_, err = r.Header()
+					is.True(t, errors.Is(err, failure), "error is not sticky on Header: "+errorString(err))
+					_, _, err = r.Next()
+					is.True(t, errors.Is(err, failure), "error is not sticky on Next: "+errorString(err))
+				})
+			}
+		}
+	})
+
+	t.Run("should read a 64 KiB valid record when the source returns io.EOF with its last bytes", func(t *testing.T) {
+		hdr := record(1, testHeader())
+		prefix, payload := exactChangeRecord(t, dropTable, 64<<10)
+		b := join(hdr, prefix, payload)
+		src := &chunkReader{chunks: []chunk{
+			{b: join(hdr, prefix)},
+			{b: payload, err: io.EOF},
+		}}
+
+		h, items, err := readAll2(src, nameOf(b))
+		is.NotError(t, err)
+		is.NotNil(t, h)
+		is.Equal(t, 1, len(items))
+		is.Equal(t, s4qlpb.Change_DropTable_case, items[0].change.WhichKind())
+	})
+
 	t.Run("should say where a refusal is", func(t *testing.T) {
 		b := changeRecord(upsertRows("t", []uint32{0, 1, 0}, []*s4qlpb.Value{integer(1), integer(2), integer(3)}))
 		_, _, err := readAll(b, nameOf(b))
@@ -775,6 +883,47 @@ func (r *errorReader) Read([]byte) (int, error) {
 	}
 	r.failed = true
 	return 0, r.err
+}
+
+// chunk is one Read result of a [chunkReader].
+type chunk struct {
+	b   []byte
+	err error
+}
+
+// chunkReader delivers its chunks one Read at a time, returning each chunk's error with its last
+// byte, and then returns [io.EOF] on all later reads.
+type chunkReader struct {
+	chunks []chunk
+}
+
+func (r *chunkReader) Read(p []byte) (int, error) {
+	if len(r.chunks) == 0 {
+		return 0, io.EOF
+	}
+	c := &r.chunks[0]
+	n := copy(p, c.b)
+	c.b = c.b[n:]
+	if len(c.b) == 0 {
+		err := c.err
+		r.chunks = r.chunks[1:]
+		return n, err
+	}
+	return n, nil
+}
+
+// exactChangeRecord with a payload of exactly size bytes, returning its tag and length prefix
+// separately from its payload.
+func exactChangeRecord(t *testing.T, build func(padding string) *s4qlpb.Change, size int) (prefix, payload []byte) {
+	t.Helper()
+	base, err := proto.Marshal(build(strings.Repeat("x", size)))
+	is.NotError(t, err)
+	padLen := size - (len(base) - size)
+	payload, err = proto.Marshal(build(strings.Repeat("x", padLen)))
+	is.NotError(t, err)
+	is.Equal(t, size, len(payload))
+	prefix = protowire.AppendVarint(protowire.AppendTag(nil, 2, protowire.BytesType), uint64(len(payload)))
+	return prefix, payload
 }
 
 // commitSample is a commit object of version 0 that is committed as a file in testdata.
