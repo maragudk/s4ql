@@ -462,12 +462,14 @@ var (
 	// the suspended scans that met the stop of the idler's own read, which they reached 3 and 2 times.
 	// Over 1000 seeds the idlers then stopped their instance through the read of an idle read
 	// transaction 3,197 times, and the calls after a stop were met 271 (a suspended scan) to 477 (a
-	// scan) times each, and 3,034 rollbacks, of which 2,033 after the idler's own read, with the
+	// scan) times each, and 2,983 rollbacks, of which 2,033 after the idler's own read, with the
 	// transaction of the cache intact, and 824 after the instance had ended the transaction for the
 	// lease; and between 85 (a suspended scan) and 119 (a scan) of the calls but the rollback came
 	// after both the end for the lease and a stop. The 20 seeds reach no commit and 2 suspended scans
 	// after both, which have no minimum: the planted bugs commitLeaseOverStop and scanLeaseOverStop,
-	// which only such calls find, must be found four times in 200 seeds.
+	// which only such calls find, must be found four times in 200 seeds. The transactions abandoned,
+	// which the 20 seeds reached 4 times, have no minimum, because a build of SQLite without the small
+	// page cache reaches none: see [pageCachePragma].
 	diskIdleReaches = map[string]int64{
 		"broken reads":          13,
 		"callers that gave up":  94,
@@ -563,7 +565,6 @@ var (
 		"stops for a failed sync":                              2,
 		"stops for a failed write":                             4,
 		"timeouts that expired":                                238,
-		"transactions abandoned":                               1,
 		"transactions refused at start":                        183,
 		"tries to release the lease after a stop for the disk": 26,
 		"upserts with NULL":                                    7,
@@ -720,10 +721,7 @@ var markers = map[string]string{
 	"tries to release the lease after a stop for the disk": "tried to release the lease after it stopped",
 	"lease tasks that did not end after a stop":            "did not end within a minute of its stop",
 	"restarts that recovered a commit whose sync failed":   "whose sync of the write-ahead log failed",
-	// The stops that an idle caller made itself through its read transaction, and the calls of its
-	// idle write transactions that met a stop: by any task, by its own read, so that the transaction
-	// of the cache was intact, and after the instance had ended the transaction for the lease. See
-	// [run.diskIdler].
+	// The stops that an idle caller made itself through its read transaction: see [run.idleTx].
 	"stops by the read of an idle read transaction": "the read of the idle read transaction of",
 }
 
@@ -1520,8 +1518,7 @@ var plantedBugs = []plantedBug{
 	{
 		// The commit must come after the instance ended the transaction for the lease and then
 		// stopped, which only an idle transaction whose instance is cut off and then stops reaches.
-		// The control has no idle callers. The name does not begin with "a commit", whose bugs the
-		// browser's first shard of the planted bugs runs (BROWSERCOMMIT in the Makefile).
+		// The control has no idle callers.
 		bug:      "commitLeaseOverStop",
 		name:     "an error of the end for the lease, and not of the stop, from a commit after both",
 		workload: plant(diskIdleWorkload, "commitLeaseOverStop"),

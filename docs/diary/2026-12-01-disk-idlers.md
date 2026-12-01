@@ -48,4 +48,4 @@ The idler arms a fault outside `run.disk`, so `run.stopped` must still see the k
 
 ### Future work
 
-See the next step for the counts over 1,000 seeds and the minimums.
+The counts over 1,000 seeds, the minimums, and a fourth planted bug are in the next steps.

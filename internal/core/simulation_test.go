@@ -1407,7 +1407,8 @@ func (r *run) disk(ctx context.Context, n *node) {
 		if n.host.Sleep(ctx, time.Duration(intn(n.host, 60_000))*time.Millisecond) != nil {
 			return
 		}
-		for n.callers.Load() > 0 && (n.reopening.Load() || isStopped(n.current()) || !n.arming.CompareAndSwap(false, true)) {
+		for n.callers.Load() > 0 &&
+			(n.reopening.Load() || isStopped(n.current()) || !n.arming.CompareAndSwap(false, true)) {
 			if n.host.Sleep(ctx, time.Second) != nil {
 				return
 			}
@@ -1428,6 +1429,7 @@ func (r *run) disk(ctx context.Context, n *node) {
 				break
 			}
 			if n.host.Sleep(ctx, time.Second) != nil {
+				n.arming.Store(false)
 				return
 			}
 		}
@@ -1877,9 +1879,8 @@ func (r *run) idler(ctx context.Context, n *node) {
 var idleCalls = []string{"rollback", "commit", "statement", "scan", "suspended scan", "release", "rollback to", "keys", "keys at their end"}
 
 // diskIdler is a caller of n, with the faults of the disk, that runs half as many write transactions
-// as another caller, each
-// of which makes a few changes, with a read transaction of its own open beside it, and then sits
-// idle, so that the instance stops while the write transaction is open and its transaction of the
+// as another caller has calls, each of which makes a few changes, with a read transaction of its own
+// open beside it, and then sits idle, so that the instance stops while the write transaction is open and its transaction of the
 // cache is intact: a statement of the transaction itself that fails for the disk makes SQLite roll
 // the transaction of the cache back. See [run.idleTx].
 func (r *run) diskIdler(ctx context.Context, n *node) {
@@ -1916,27 +1917,27 @@ func (r *run) diskIdler(ctx context.Context, n *node) {
 			}
 			continue
 		}
-		r.idleTx(ctx, n, d, rd, rt, tx)
+		r.idleTx(ctx, n, d, rt, tx)
+		// The idler of an instance that crashes never comes here, as a caller never comes to the close
+		// of its reader.
+		if err := rd.Close(ctx); err != nil {
+			o.violate(ctx, world, "close of a reader: %v", err)
+		}
 	}
 }
 
 // idleTx is one write transaction tx of [run.diskIdler] on the database d of n, beside the read
-// transaction rt of the reader rd, which it closes. The transaction makes a few changes and then
-// sits idle. Half of the time, n is cut off from the store meanwhile, often for long enough that
+// transaction rt, which it closes. The transaction makes a few changes and then sits idle. Half of the time, n is cut off from the store meanwhile, often for long enough that
 // another instance takes the lease and n ends the transaction. After the idle time, half of the
 // time, the idler makes the next read of the cache fail and reads through rt, which stops n at once.
-// It then makes one of [idleCalls], and rolls the transaction back: once n has stopped before a
-// call, the call returns an error that carries the cause of the stop, by [run.metStop], also when n
-// had ended the transaction for the lease before. A commit is made only after a stop, so that every
-// commit that the log holds is one that a caller attempted.
-func (r *run) idleTx(ctx context.Context, n *node, d *core.DB, rd *core.Reader, rt *core.ReadTx, tx *core.Tx) {
+// Once n has stopped, it then makes one of [idleCalls] and rolls the transaction back, and otherwise
+// only rolls it back, but for a suspended scan and keys at their end, which sit idle inside their
+// call: once n has stopped before a call, the call returns an error that carries the cause of the
+// stop, by [run.metStop], also when n had ended the transaction for the lease before. So a commit is
+// made only after a stop, and every commit that the log holds is one that a caller attempted.
+func (r *run) idleTx(ctx context.Context, n *node, d *core.DB, rt *core.ReadTx, tx *core.Tx) {
 	o, world := r.o, r.c.world
 	h := n.host
-	defer func() {
-		if err := rd.Close(ctx); err != nil {
-			o.violate(ctx, world, "close of a reader: %v", err)
-		}
-	}()
 	// stopped is the cause of the stop of d, or nil if d has not stopped or was closed.
 	stopped := func() error {
 		if err := d.Err(); err != nil && !errors.Is(err, core.ErrClosed) {
@@ -1948,15 +1949,20 @@ func (r *run) idleTx(ctx context.Context, n *node, d *core.DB, rd *core.Reader, 
 		cause := stopped()
 		r.endsWithStop(ctx, "the close of an idle read", cause, rt.Close(ctx))
 	}
-	// rollback the transaction, which met the stop from the idler's own read if own.
-	rollback := func(own bool) {
+	// rollback the transaction, which sat idle if idle, and then met the stop from the idler's own
+	// read if own. Only the rollback of a transaction that sat idle is counted as one.
+	rollback := func(idle, own bool) {
 		faults := n.faults()
 		cause, lost := stopped(), tx.Lost() != nil
 		err := tx.Rollback(ctx)
 		if err != nil && !expected(err) {
 			o.violate(ctx, world, "rollback: %v", err)
 		}
-		r.metStop(ctx, n, "rollback", cause, lost, own, err)
+		if idle {
+			r.metStop(ctx, n, "rollback", cause, lost, own, err)
+		} else {
+			r.endsWithStop(ctx, "a rollback", cause, err)
+		}
 		if err == nil {
 			r.swallowed(ctx, n, d, faults)
 		}
@@ -1965,14 +1971,14 @@ func (r *run) idleTx(ctx context.Context, n *node, d *core.DB, rd *core.Reader, 
 	_, before, ok := r.model.at(tx.Position())
 	if !ok {
 		o.violate(ctx, world, "a write transaction began at the position %v, which the log does not hold", tx.Position())
-		rollback(false)
+		rollback(false, false)
 		closeRead()
 		return
 	}
 	m := newTx(before)
 	for range 1 + intn(h, 3) {
 		if err := r.statement(ctx, n, tx, m); err != nil {
-			rollback(false)
+			rollback(false, false)
 			closeRead()
 			return
 		}
@@ -2008,7 +2014,7 @@ func (r *run) idleTx(ctx context.Context, n *node, d *core.DB, rd *core.Reader, 
 			if !expected(err) {
 				o.violate(ctx, world, "savepoint: %v", err)
 			}
-			rollback(false)
+			rollback(false, false)
 			closeRead()
 			return
 		}
@@ -2111,7 +2117,7 @@ func (r *run) idleTx(ctx context.Context, n *node, d *core.DB, rd *core.Reader, 
 		r.metStop(ctx, n, call, cause, lost, own, err)
 	}
 	if call != "commit" {
-		rollback(own)
+		rollback(true, own)
 	}
 }
 
