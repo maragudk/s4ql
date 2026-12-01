@@ -96,3 +96,54 @@ The narrowness of the excuse in the closure `rollback` of `run.write`, and wheth
 ### Future work
 
 The planted bugs of item 2; a read that fails inside the rollback of `Tx.Commit`, which is not excused and no seed has met.
+
+## Step 3: Self-review
+
+**Author:** builder (core-sim-io-faults)
+
+### Prompt Context
+
+**Verbatim prompt:** (as in step 1: "Once the implementation is done, self-review before handing back to the lead.")
+
+**Interpretation:** run the code-review skill over the branch, act on what matters, and run the checks the brief names.
+
+**Inferred intent:** hand back a branch whose checks are no weaker than before and whose new ones do not raise false alarms.
+
+### What I did
+
+Ran the `code-review` skill (medium) over the branch. It reported seven possible problems, none blocking. Acted on two:
+
+- The check of a stop had become looser than before also for the cell with syncs of `ignoreCheckpointError`: any I/O error explained a stop where only `SQLITE_IOERR_FSYNC` did. `ioFault` now takes the kind that was armed and wants the error of that operation (266, 778, 13, 1034, or the spool's `EIO`), or `errTxEnded`. 1,000 seeds pass with it (0 pairs differed, 4m2s).
+- `node.faultsAtOpen` is written by a caller's rollback as well as by the open, so it is an `atomic.Int64` now; the scheduler never runs two tasks at once, but the free-running mode could.
+
+Left as they are, with reasons: a fault that fires inside a successful `core.Open` (the scenario test of the open already holds that every read that fails fails the open, so such a run would be a finding); a read swallowed by the rollback inside `Tx.Commit` (not excused on purpose, recorded in the to-do file, no seed met one); `Tx.Rollback` stopping on any connection in autocommit (every way SQLite ends the transaction under the core already stops it, by `conn.harmless`); the same "no transaction is active" in `Tx.endForLease` (existed before, logs only, recorded); and two nits on wording of a message and a tally.
+
+Checks: `TestSimulation_plantedBugs` at default size and with `-short` pass, before and after the review change; `go test ./internal/core/...` plain (132s) and with `-race` (462s) pass; `TestTx_readFails` with `-race -count=20` and the disk subtest with `-count=20`; `make lint`.
+
+### Why
+
+A review that changes the strictness of a planted bug's check matters more than wording.
+
+### What worked
+
+The stricter match held on all 1,000 seeds without a new excuse.
+
+### What didn't work
+
+Nothing failed in this step.
+
+### What I learned
+
+Every stop for a fault of the disk carried exactly the extended code of the operation that failed, or `errTxEnded`; SQLite turned none of them into another code.
+
+### What was tricky
+
+Nothing beyond step 2.
+
+### What warrants review
+
+`ioFault` in `/internal/core/simulation_test.go`.
+
+### Future work
+
+The planted bugs of item 2, by the next builder.
