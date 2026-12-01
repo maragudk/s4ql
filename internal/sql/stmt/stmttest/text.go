@@ -81,18 +81,18 @@ func (q *Sequence) textHooks() {
 			}
 		}
 		cs = q.textWhere(table, cs)
-		q.textInner()
+		q.textInner(cs)
 		return cs
 	}
 	q.g.Update = func(table stmt.Name) ([]stmt.Assignment, []stmt.Condition) {
 		set, cs := update(table)
 		set, cs = q.textSet(table, set), q.textWhere(table, cs)
-		q.textInner()
+		q.textInner(cs)
 		return set, cs
 	}
 	q.g.Delete = func(table stmt.Name) []stmt.Condition {
 		cs := q.textWhere(table, del(table))
-		q.textInner()
+		q.textInner(cs)
 		return cs
 	}
 }
@@ -103,10 +103,17 @@ func sameSlice(a, b []stmt.Condition) bool {
 }
 
 // textInner gives the WHERE of each subquery that the hooks of the statement gave text, as
-// [Sequence.textWhere] draws it for the table of the subquery.
-func (q *Sequence) textInner() {
+// [Sequence.textWhere] draws it for the table of the subquery. It draws for every subquery, also
+// one that no condition of cs references any more, such as after [Sequence.textKeyWhere], so that
+// the draws do not depend on the conditions, but it records the edges of [Sequence.wroteEdge] only
+// of those that cs references, since the others never reach the statement.
+func (q *Sequence) textInner(cs []stmt.Condition) {
 	for i := range q.inner {
+		k := len(q.textEdges)
 		q.inner[i].Where = q.textWhere(nameOf(q.inner[i].Table.Raw, 0), q.inner[i].Where)
+		if !slices.ContainsFunc(cs, func(c stmt.Condition) bool { return c.Value.Subquery == i+1 }) {
+			q.textEdges = q.textEdges[:k]
+		}
 	}
 }
 
@@ -612,8 +619,12 @@ func (q *Sequence) textSet(table stmt.Name, set []stmt.Assignment) []stmt.Assign
 					e = concatNode(columnNode(q.otherText(r, shape, self)), columnNode(self))
 				}
 			case n < 8:
+				// The constant is drawn also where it is replaced, so that the draws stay the same, but
+				// its edge is not recorded then.
+				k := len(q.textEdges)
 				e = q.textEdgeConstant(r)
 				if r.IntN(2) == 0 {
+					q.textEdges = q.textEdges[:k]
 					e = q.textEdge(r, columnNode(self), q.textsOf(table.Fold(), column.Name.Value))
 				}
 			case n < 9:
