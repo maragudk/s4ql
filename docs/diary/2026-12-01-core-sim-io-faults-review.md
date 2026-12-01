@@ -28,7 +28,7 @@ Both variants passed at once, as the reviewer had found in a throwaway test: `go
 
 ### What didn't work
 
-Nothing failed.
+CI's `browser-test (4)` failed the subtest in both variants with "tx_test.go:2758: the page cache is not small", as it had at the PR's earlier head 7290a1f0: the browser's build of SQLite lacks `pragma default_cache_size`, so the subtest now calls `shrinkPageCache` without asserting its result, and keeps the check that exactly one read failed, which holds in both builds without the small page cache.
 
 ### What I learned
 
