@@ -187,3 +187,7 @@ A feature counts as done after its generated checks, its planted bugs, and its r
 ### Compute is not free, also where it costs no money
 
 Use tests, runners, and agents where the value warrants the energy and resources they take. Markus on 2026-11-26, when the lead called nightly mutation runs on free runners costless: "'Costs nothing' isn't strictly true. It costs energy and resources, I care about that too, not just my monetary cost. So we should take care to use our resources wisely, and make sure it's warranted by the provided value." In practice: no heavy run on a blind schedule when it can run on demand or only when something changed; a builder runs the long checks that its change can affect, not every long check there is (name them in the brief); a reviewer does not repeat the builder's long runs without a reason; measure what a check costs and finds before running it at scale, and say both in the report.
+
+### Names from Markus's other projects stay out of the conversation
+
+Do not write the names of sessions, Rex labels, or anything else that belongs to Markus's other projects into a message, a brief, or a file here. The conversations are exported and committed to this public repository. Markus on 2026-12-01, after the lead had listed the machine's sessions: "I just don't want names from my other projects there." Names of s4ql's own sessions are fine. When a listing of sessions or Rex tabs is needed, name only the s4ql ones in text, and count the others.
