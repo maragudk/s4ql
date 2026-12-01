@@ -382,8 +382,8 @@ func storageClass(typ s4qlpb.Type) s4qlpb.Type {
 }
 
 // subqueryRead is what a subquery read, for the event of its statement: its access, as
-// [report.reads] names an access, the index that it read by, how its rows came in the order of its
-// ORDER BY, the rows that it read, and whether it found a row.
+// [access.describe] names an access, the index that it read by, how its rows came in the order of
+// its ORDER BY, the rows that it read, and whether it found a row.
 type subqueryRead struct {
 	access, index, order string
 	rows                 int64
@@ -584,24 +584,8 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 
 // readOf the access a, as the event of a statement names it: its access, its index, and its order.
 func readOf(a access) subqueryRead {
-	var r subqueryRead
-	switch {
-	case a.none:
-		r.access = "none"
-	case a.full():
-		r.access = "full_scan"
-	case a.index != "":
-		r.access, r.index = "index", a.index
-	default:
-		r.access = "primary_key"
-	}
-	switch a.order {
-	case delivered:
-		r.order = "delivered"
-	case sorted:
-		r.order = "sorted"
-	}
-	return r
+	kind, index, order := a.describe()
+	return subqueryRead{access: kind, index: index, order: order}
 }
 
 // rowValueMisused is SQLite's `row value misused`, of a subquery of more than one column compared
