@@ -665,14 +665,7 @@ func (p *pair) writeOrder(c stmttest.Call, s stmt.Statement, args []any, got ans
 	// The queries of the walk are longer than the length limit, which bounds the text of a statement
 	// too, so they run without it, and the walk measures its texts against the limit itself.
 	refused := false
-	walked, err := stmttest.FirstFailure(access, s, args, p.o.limit, func(src string, args []any) ([]string, error) {
-		answer := p.o.unlimited(p.t, src, args...)
-		if answer.err != "" {
-			refused = true
-			return nil, errors.New(answer.err)
-		}
-		return answer.rows, nil
-	})
+	walked, err := stmttest.FirstFailure(access, s, args, p.o.limit, p.walkQuery(&refused))
 	switch {
 	case errors.Is(err, stmttest.ErrNoAccess) && forced:
 		p.count(writeOrderForced)
@@ -726,6 +719,23 @@ func (p *pair) writeOrder(c stmttest.Call, s stmt.Statement, args []any, got ans
 	return true, ""
 }
 
+// walkQuery gives the query of the walks of [stmttest.FirstFailure] and the functions beside it: a
+// select of SQLite without the length limit, which bounds the text of a statement too, where the
+// queries of a walk are longer, so that the walk measures its texts against the limit itself. It
+// sets refused, where it is not nil, when SQLite refuses a query.
+func (p *pair) walkQuery(refused *bool) func(src string, args []any) ([]string, error) {
+	return func(src string, args []any) ([]string, error) {
+		answer := p.o.unlimited(p.t, src, args...)
+		if answer.err != "" {
+			if refused != nil {
+				*refused = true
+			}
+			return nil, errors.New(answer.err)
+		}
+		return answer.rows, nil
+	}
+}
+
 // constantJudged is a select, or an update or a delete with a subquery, whose first failure is of an
 // expression without a column, of the statement or of its first subquery that the rules compute, and
 // which gave it, as [pair.constantOrder] judges it.
@@ -756,13 +766,7 @@ func (p *pair) constantOrder(c stmttest.Call, s stmt.Statement, args []any, got 
 	if p.leafTooLong(s, args) {
 		return false, ""
 	}
-	query := func(src string, args []any) ([]string, error) {
-		answer := p.o.unlimited(p.t, src, args...)
-		if answer.err != "" {
-			return nil, errors.New(answer.err)
-		}
-		return answer.rows, nil
-	}
+	query := p.walkQuery(nil)
 	f, err := stmttest.ConstantFailure(s, args, p.o.limit, query)
 	if err != nil {
 		p.t.Fatalf("the constants of %q with %#v: %v", c.Src, args, err)

@@ -628,6 +628,32 @@ func TestConstantFailure(t *testing.T) {
 		})
 	}
 
+	t.Run("should give the first failure of the parts without a column of DO UPDATE, in the order of the text", func(t *testing.T) {
+		for _, test := range []struct {
+			src  string
+			args []any
+			want string
+		}{
+			{src: "insert into v values (1, 0, 'x') on conflict (k) do update set s = ? || ? || excluded.s", args: []any{long, long}, want: "? || ?"},
+			{src: "insert into v values (1, 0, 'x') on conflict (k) do update set s = s || (? || ?), i = 2 / ?", args: []any{long, long, int64(0)}, want: "? || ?"},
+			{src: "insert into v values (1, 0, 'x') on conflict (k) do update set i = (2 / ?) + excluded.i where s = lower(? || ?)", args: []any{int64(0), long, long}, want: "2 / ?"},
+			{src: "insert into v values (1, 0, 'x') on conflict (k) do update set s = 'q' where lower(? || ?) || s = 'x'", args: []any{long, long}, want: "? || ?"},
+			{src: "insert into v values (1, 0, 'x') on conflict (k) do update set s = s || excluded.s", args: nil},
+			{src: "insert into v values (1, 0, 'x') on conflict (k) do nothing", args: nil},
+		} {
+			s, err := stmt.Check(test.src)
+			is.NotError(t, err)
+			got, err := stmttest.UpsertPartsFailure(s.(*stmt.Insert), test.args, 1000, walkQuery(t))
+			is.NotError(t, err)
+			if test.want == "" {
+				is.Nil(t, got, test.src)
+				continue
+			}
+			is.NotNil(t, got, test.src)
+			is.Equal(t, strings.Index(test.src, test.want), got.Offset, test.src)
+		}
+	})
+
 	t.Run("should give the constants of a subquery, with the arguments of its statement", func(t *testing.T) {
 		src := "select k from v where i = (select k from v where i = 2 / ? and s = ? || ?)"
 		s, err := stmt.Check(src)

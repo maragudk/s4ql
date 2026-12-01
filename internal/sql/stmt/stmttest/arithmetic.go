@@ -781,6 +781,18 @@ func ConstantFailure(s stmt.Statement, args []any, limit int, query func(src str
 	return w.constants(set, where, args, query)
 }
 
+// UpsertPartsFailure of the upsert s, with the arguments args, by s4ql's rules of order, under the
+// length limit of limit bytes, or none where it is 0: the first failure among the parts without a
+// column, of the table or of excluded, of the SET and of the WHERE of its DO UPDATE, in the order of the
+// text, each whole expression without a column and each largest operator or call without a column of
+// an expression with one, which are computed in one sequence before the insert, whether or not a row
+// has the key; or nil where none fails, or s has no DO UPDATE. A literal or an argument that is too
+// long is not measured. query is that of [FirstFailure].
+func UpsertPartsFailure(s *stmt.Insert, args []any, limit int, query func(src string, args []any) ([]string, error)) (*Failure, error) {
+	w := walk{limit: limit}
+	return w.computedOnce(s.Conflict.Set, s.Conflict.Where, true, args, query)
+}
+
 // rows walks the rows of the access a of the update or the delete of the table, with the conditions
 // where, the assignments set, and the arguments args, as [FirstFailure] says, after the expressions
 // without a column, and gives the first failure, or nil, and whether a row that it changes before it,
@@ -1024,11 +1036,24 @@ func (w *walk) operators(e stmt.Expression, args []any, text *strings.Builder, b
 // where, with the arguments args, in the order of [FirstFailure], in one query, and gives the first
 // failure among them, or nil.
 func (w *walk) constants(set []stmt.Assignment, where []stmt.Condition, args []any, query func(string, []any) ([]string, error)) (*Failure, error) {
+	return w.computedOnce(set, where, false, args, query)
+}
+
+// computedOnce is [walk.constants], and, if parts, also takes each largest operator or call without a
+// column of an expression with one, in the order in which it is computed, as DO UPDATE computes them.
+func (w *walk) computedOnce(set []stmt.Assignment, where []stmt.Condition, parts bool, args []any, query func(string, []any) ([]string, error)) (*Failure, error) {
 	var text strings.Builder
 	var bound []any
-	add := func(e stmt.Expression) {
-		if e.Present() && !e.HasColumn() {
+	var add func(e stmt.Expression)
+	add = func(e stmt.Expression) {
+		switch {
+		case !e.Present():
+		case !e.HasColumn():
 			w.operators(e, args, &text, &bound)
+		case parts:
+			for _, o := range e.Operands {
+				add(o)
+			}
 		}
 	}
 	for _, a := range set {

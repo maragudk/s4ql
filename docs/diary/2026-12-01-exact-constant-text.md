@@ -96,3 +96,48 @@ The order of the excuses decides the counts, so `excusedTextConstant` comes firs
 ### Future work
 
 The constants of a later subquery stay loose: they come after the rows of the subqueries before it, which the pair does not walk.
+
+## Step 3: DO UPDATE requires the rules' error of a failing part, also without a conflict
+
+**Author:** builder (branch `exact-constant-text`)
+
+### Prompt Context
+
+**Verbatim prompt:** "4. **A rule of the pair for `do update` without a conflict**: the engine fails on a faulty constant or part where SQLite inserts (allowed by the rule above). `pair.upsertQuirk` / `pair.justifyUpsert` / `stmttest.UpsertQuirkQuery` are the existing pieces; the driver's check has `pair.justifyUpsert`. Make the pair require the engine's error there, not merely accept it."
+**Interpretation:** give the engine's pair the first failure of the parts without a column of DO UPDATE, which the roadmap computes before the insert, require it of the engine, and keep SQLite's lazier run out of the comparison.
+**Inferred intent:** the clauses that `TestPair_upsert` could run only with a conflict run without one too, and an engine that computes a part on the row of the conflict fails.
+
+### What I did
+
+- `stmttest.UpsertPartsFailure` (`/internal/sql/stmt/stmttest/arithmetic.go`): `walk.constants` became `walk.computedOnce` with a flag `parts`, which also takes each largest operator or call without a column of an expression with one; the new function runs it over the SET and the WHERE of DO UPDATE. Pinned in `TestConstantFailure`.
+- `pair.upsertParts` (`/internal/engine/upsert_test.go`), called from `pair.checkUpsert` after the refusals: where a part fails, the engine must give that failure, and the call gets the excuse "part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule", so that SQLite, which may insert the row, does not run it. Not decided where a refusal is due, in a read-only transaction, or with a literal or an argument that is too long.
+- `pair.walkQuery` (`/internal/engine/expression_test.go`) is the one query of SQLite without the length limit for the walks, which `pair.writeOrder`, `pair.constantOrder`, and `pair.upsertParts` share.
+- `TestPair_upsert`: the subtest of DO UPDATE under a limit runs every clause with key 1 and key 9, and requires the excuse of `pair.upsertParts` exactly for the seven clauses with a failing part, among them the new `where lower(? || ?) || a = 'x'`.
+
+### Why
+
+The rule allows the engine to fail where SQLite inserts; before this step the pair had no rule for it, so the hand list ran those clauses only with a conflict, and the engine's error there was never required.
+
+### What worked
+
+Planting `build.parts` out of `build.doUpdate` (`/internal/engine/upsert.go`) failed the subtest at its first clause without a conflict, and, with the clauses that SQLite also fails taken out of a temporary copy of the test, at `insert into q (id, a) values (?, 'p') on conflict (id) do update set a = 'q' where lower(? || ?) || a = 'x'` with key 9: "the engine gives columns "", rows [], and by the rules of order the first failure is s4ql: text or blob longer th[an the length limit ...]". There SQLite inserts the row as the planted engine does, so no comparison with SQLite could see it. The older subtest of refusals and evaluation errors failed too ("Expected "s4ql: division by zero in / (at offset 76)", but got """).
+
+### What didn't work
+
+Nothing failed beyond the old subtest, which asserted that no call was excused; it now allows the one excuse of the rule.
+
+### What I learned
+
+`pair.checkUpsert` already returns an excuse for an evaluation error, which ends the step before SQLite runs; the new rule takes the same path for a text, so the states of both stay the same without a savepoint.
+
+### What was tricky
+
+Only the hand list reaches this: the generators write no upsert.
+
+### What warrants review
+
+The driver's `pair.justifyUpsert` (`/internal/sqlite/crosscheck/drivercheck/drivercheck_test.go`) still only justifies an evaluation error; the driver's checks lower no length limit and generate no upsert, so making it require the error is left with the upsert workload.
+
+### Future work
+
+The upsert workload, which would let the generated checks reach `pair.upsertParts`.
