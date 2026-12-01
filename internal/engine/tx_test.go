@@ -559,16 +559,7 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 		t.Helper()
 		commit := r.IntN(3) > 0
 		log = append(log, fmt.Sprint("-- end the ", open, " transaction, with a commit: ", commit))
-		for _, c := range []*engine.Conn{i.c, p.other.c} {
-			if commit {
-				is.NotError(t, c.Commit(t.Context()))
-			} else {
-				is.NotError(t, c.Rollback(t.Context()))
-			}
-		}
-		for _, s := range oracleEnd(open == "read only", commit) {
-			is.Equal(t, "", p.o.run(t, s).err, s)
-		}
+		p.endTx(commit)
 		if changed && y != nil {
 			y["reached: "+map[bool]string{true: "commit", false: "roll back"}[commit]+" of a transaction whose update or delete changed rows"]++
 		}
@@ -600,24 +591,17 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 		switch {
 		case open == "" && r.IntN(q.Profile().Transactions) == 0:
 			open = "write"
-			if r.IntN(5) < 2 {
+			readOnly := r.IntN(5) < 2
+			if readOnly {
 				open = "read only"
-				is.NotError(t, i.c.BeginReadOnly(t.Context()))
-				is.NotError(t, p.other.c.BeginReadOnly(t.Context()))
-			} else {
-				is.NotError(t, i.c.Begin(t.Context()))
-				is.NotError(t, p.other.c.Begin(t.Context()))
 			}
+			p.beginTx(readOnly)
 			log = append(log, "-- begin a "+open+" transaction")
-			for _, s := range oracleBegin(open == "read only") {
-				is.Equal(t, "", p.o.run(t, s).err, s)
-			}
 		case open != "" && r.IntN(8) == 0:
 			end()
 		}
 		c := q.Next()
 		log = append(log, fmt.Sprintf("%v -- with %#v", c.Src, c.Args))
-		p.readOnly, p.inTx = open == "read only", open != ""
 		if failure := p.step(c); failure != "" {
 			fail("%v", failure)
 		}

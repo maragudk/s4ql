@@ -141,29 +141,13 @@ func TestEngine_returning(t *testing.T) {
 			for _, src := range returningSetUp {
 				is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
 			}
-			for _, c := range []*engine.Conn{i.c, p.other.c} {
-				is.NotError(t, c.Begin(t.Context()))
-			}
-			for _, src := range oracleBegin(false) {
-				is.Equal(t, "", p.o.run(t, src).err, src)
-			}
-			p.inTx = true
+			p.beginTx(false)
 			for _, c := range returningCalls {
 				if failure := p.step(c.call()); failure != "" {
 					t.Fatal(failure)
 				}
 			}
-			for _, c := range []*engine.Conn{i.c, p.other.c} {
-				if commit {
-					is.NotError(t, c.Commit(t.Context()))
-				} else {
-					is.NotError(t, c.Rollback(t.Context()))
-				}
-			}
-			for _, src := range oracleEnd(false, commit) {
-				is.Equal(t, "", p.o.run(t, src).err, src)
-			}
-			p.inTx = false
+			p.endTx(commit)
 			is.Equal(t, p.o.state(t), i.state())
 			// After a restart with an empty cache, the log gives the same rows.
 			i.restart(true, engine.Options{})
@@ -178,13 +162,7 @@ func TestEngine_returning(t *testing.T) {
 			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
 		}
 		is.Equal(t, "", p.step(stmttest.Call{Src: "insert into t (k) values (1)", Supported: true}))
-		for _, c := range []*engine.Conn{i.c, p.other.c} {
-			is.NotError(t, c.BeginReadOnly(t.Context()))
-		}
-		for _, src := range oracleBegin(true) {
-			is.Equal(t, "", p.o.run(t, src).err, src)
-		}
-		p.inTx, p.readOnly = true, true
+		p.beginTx(true)
 		for _, src := range []string{"insert into t (k) values (2) returning k", "update t set s = 'y' returning *", "delete from t returning k",
 			"delete from t returning nope", "update t set s = 'q' where k = 1 returning nope"} {
 			if failure := p.step(stmttest.Call{Src: src, Query: true, Supported: true}); failure != "" {
