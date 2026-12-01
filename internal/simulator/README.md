@@ -403,7 +403,7 @@ The life of a process and of its database.
 | `waiting` | | With `standby`, at the start of the run: the instance starts once `a` serves. It has no `process`. |
 | `started` | `wall`, `monotonic` | A process starts: at the start of the run, at a `restart`, and with `standby` when the instance starts. |
 | `opened` | `holder` | It opened its database. `holder` is the ID under which this database holds the lease. Every open gives a new one. |
-| `open_failed` | `error` | It could not open its database. The core opens only local files here, so this is a local failure. The process opens the database again every 2 s on its monotonic clock, until an open succeeds or an action closes the database. |
+| `open_failed` | `error` | It could not open its database. The core opens only local files here, so this is a local failure. The process opens the database again every 2 s on its monotonic clock, until an open succeeds or the process crashes. |
 | `stopped` | `error` | The core has stopped for good, with the cause. Each process checks this every 2 s on its monotonic clock, as an application would, then closes the database and opens it again. |
 | `closed` | `error`, if the close failed | The close of the database has ended, after a `close`, or after `stopped`. |
 | `crashed` | | The process crashed. |
