@@ -1,0 +1,260 @@
+package format_test
+
+import (
+	"errors"
+	"math"
+	"strings"
+	"testing"
+
+	"google.golang.org/protobuf/encoding/protowire"
+	"maragu.dev/is"
+
+	"maragu.dev/s4ql/internal/format"
+	"maragu.dev/s4ql/internal/s4qlpb"
+)
+
+func assertRefusal(t *testing.T, err, wantCause error, wantWhy string) {
+	t.Helper()
+	is.Error(t, wantCause, err)
+	for _, other := range []error{format.ErrMalformed, format.ErrNewerVersion, format.ErrNameMismatch} {
+		is.True(t, other == wantCause || !errors.Is(err, other), "error also wraps "+other.Error()+": "+errorString(err))
+	}
+	is.True(t, strings.Contains(errorString(err), wantWhy), "got "+errorString(err)+", want substring "+wantWhy)
+}
+
+func TestCheckCreateTable(t *testing.T) {
+	t.Run("should accept a valid create table", func(t *testing.T) {
+		is.NotError(t, format.CheckCreateTable(exampleCreateTable()))
+
+		ct := withDefault(
+			nullable(createTypedTable("m", []string{"k", "a", "b"}, []s4qlpb.Type{s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_REAL}, []uint32{0}), 1),
+			1, text("hello"),
+		).GetCreateTable()
+		is.NotError(t, format.CheckCreateTable(ct))
+	})
+
+	tests := []struct {
+		name  string
+		ct    *s4qlpb.CreateTable
+		cause error
+		why   string
+	}{
+		{
+			name:  "should refuse nil as malformed without kind",
+			ct:    nil,
+			cause: format.ErrMalformed,
+			why:   "malformed: change has no kind",
+		},
+		{
+			name:  "should refuse an empty table name",
+			ct:    createTable("", []string{"a"}, []uint32{0}).GetCreateTable(),
+			cause: format.ErrMalformed,
+			why:   "malformed: change.create_table.table is empty",
+		},
+		{
+			name:  "should refuse a table without columns",
+			ct:    createTable("t", nil, []uint32{0}).GetCreateTable(),
+			cause: format.ErrMalformed,
+			why:   "malformed: change.create_table has no columns",
+		},
+		{
+			name:  "should refuse duplicate column names ignoring ASCII case",
+			ct:    createTable("t", []string{"a", "A"}, []uint32{0}).GetCreateTable(),
+			cause: format.ErrMalformed,
+			why:   `malformed: change.create_table.columns[1] has the name "A", as column 0 does`,
+		},
+		{
+			name: "should refuse a column of TYPE_UNSPECIFIED",
+			ct: func() *s4qlpb.CreateTable {
+				ct := createTable("t", []string{"a"}, []uint32{0}).GetCreateTable()
+				ct.GetColumns()[0].SetType(s4qlpb.Type_TYPE_UNSPECIFIED)
+				return ct
+			}(),
+			cause: format.ErrMalformed,
+			why:   "malformed: change.create_table.columns[0] has no type",
+		},
+		{
+			name: "should refuse a primary-key column that takes NULL",
+			ct: func() *s4qlpb.CreateTable {
+				ct := createTable("t", []string{"a", "b"}, []uint32{1}).GetCreateTable()
+				ct.GetColumns()[1].SetNullable(true)
+				return ct
+			}(),
+			cause: format.ErrMalformed,
+			why:   "malformed: change.create_table.primary_key[0] is column 1, which takes NULL",
+		},
+		{
+			name:  "should refuse a default that is -0.0",
+			ct:    withDefault(everyType(), 2, realValue(math.Copysign(0, -1))).GetCreateTable(),
+			cause: format.ErrMalformed,
+			why:   "malformed: change.create_table.columns[2].default is a real that is -0.0",
+		},
+		{
+			name: "should refuse a column of an unknown type as needing a newer version",
+			ct: func() *s4qlpb.CreateTable {
+				ct := createTable("t", []string{"a"}, []uint32{0}).GetCreateTable()
+				ct.GetColumns()[0].SetType(s4qlpb.Type(6))
+				return ct
+			}(),
+			cause: format.ErrNewerVersion,
+			why:   "change.create_table.columns[0].type is 6, which this version of s4ql does not know",
+		},
+		{
+			name:  "should refuse an unknown field on create table as needing a newer version",
+			ct:    withUnknown(createTable("t", []string{"a"}, []uint32{0}).GetCreateTable(), 9, protowire.VarintType),
+			cause: format.ErrNewerVersion,
+			why:   "change.create_table holds field 9, which this version of s4ql does not know",
+		},
+		{
+			name: "should refuse an unknown field on a column as needing a newer version",
+			ct: func() *s4qlpb.CreateTable {
+				ct := createTable("t", []string{"a"}, []uint32{0}).GetCreateTable()
+				withUnknown(ct.GetColumns()[0], 8, protowire.VarintType)
+				return ct
+			}(),
+			cause: format.ErrNewerVersion,
+			why:   "change.create_table.columns[0] holds field 8, which this version of s4ql does not know",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			assertRefusal(t, format.CheckCreateTable(test.ct), test.cause, test.why)
+		})
+	}
+}
+
+func TestCheckCreateIndex(t *testing.T) {
+	t.Run("should accept a valid create index", func(t *testing.T) {
+		is.NotError(t, format.CheckCreateIndex(createIndex("i", "t", descending(1), ascending(0)).GetCreateIndex()))
+	})
+
+	tests := []struct {
+		name  string
+		ci    *s4qlpb.CreateIndex
+		cause error
+		why   string
+	}{
+		{
+			name:  "should refuse nil as malformed without kind",
+			ci:    nil,
+			cause: format.ErrMalformed,
+			why:   "malformed: change has no kind",
+		},
+		{
+			name:  "should refuse an empty index name",
+			ci:    createIndex("", "t", ascending(0)).GetCreateIndex(),
+			cause: format.ErrMalformed,
+			why:   "malformed: change.create_index.index is empty",
+		},
+		{
+			name:  "should refuse an empty table name",
+			ci:    createIndex("i", "", ascending(0)).GetCreateIndex(),
+			cause: format.ErrMalformed,
+			why:   "malformed: change.create_index.table is empty",
+		},
+		{
+			name:  "should refuse an index with the name of its table ignoring ASCII case",
+			ci:    createIndex("T", "t", ascending(0)).GetCreateIndex(),
+			cause: format.ErrMalformed,
+			why:   `malformed: change.create_index.index "T" is the name of its table`,
+		},
+		{
+			name:  "should refuse an index without columns",
+			ci:    createIndex("i", "t").GetCreateIndex(),
+			cause: format.ErrMalformed,
+			why:   "malformed: change.create_index has no columns",
+		},
+		{
+			name:  "should refuse an index column without a position",
+			ci:    createIndex("i", "t", &s4qlpb.IndexColumn{}).GetCreateIndex(),
+			cause: format.ErrMalformed,
+			why:   "malformed: change.create_index.columns[0] has no column",
+		},
+		{
+			name:  "should refuse an index that lists a column twice",
+			ci:    createIndex("i", "t", ascending(3), descending(3)).GetCreateIndex(),
+			cause: format.ErrMalformed,
+			why:   "malformed: change.create_index.columns[1] lists column 3 twice",
+		},
+		{
+			name:  "should refuse an unknown field on create index as needing a newer version",
+			ci:    withUnknown(createIndex("i", "t", ascending(0)).GetCreateIndex(), 9, protowire.VarintType),
+			cause: format.ErrNewerVersion,
+			why:   "change.create_index holds field 9, which this version of s4ql does not know",
+		},
+		{
+			name:  "should refuse an unknown field on an index column as needing a newer version",
+			ci:    createIndex("i", "t", withUnknown(ascending(0), 7, protowire.VarintType)).GetCreateIndex(),
+			cause: format.ErrNewerVersion,
+			why:   "change.create_index.columns[0] holds field 7, which this version of s4ql does not know",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			assertRefusal(t, format.CheckCreateIndex(test.ci), test.cause, test.why)
+		})
+	}
+}
+
+func TestCheckAnnotation(t *testing.T) {
+	t.Run("should accept a valid annotation", func(t *testing.T) {
+		is.NotError(t, format.CheckAnnotation(statement("select 1")))
+		is.NotError(t, format.CheckAnnotation(statement("")))
+	})
+
+	tests := []struct {
+		name  string
+		a     *s4qlpb.Annotation
+		cause error
+		why   string
+	}{
+		{
+			name:  "should refuse nil as malformed without kind",
+			a:     nil,
+			cause: format.ErrMalformed,
+			why:   "malformed: annotation has no kind",
+		},
+		{
+			name:  "should refuse an annotation without kind",
+			a:     &s4qlpb.Annotation{},
+			cause: format.ErrMalformed,
+			why:   "malformed: annotation has no kind",
+		},
+		{
+			name:  "should refuse invalid UTF-8 SQL",
+			a:     statement("select '\xff'"),
+			cause: format.ErrMalformed,
+			why:   "malformed: annotation.statement.sql is not valid UTF-8",
+		},
+		{
+			name:  "should refuse an unknown field on annotation as needing a newer version",
+			a:     withUnknown(&s4qlpb.Annotation{}, 2, protowire.BytesType),
+			cause: format.ErrNewerVersion,
+			why:   "annotation holds field 2, which this version of s4ql does not know",
+		},
+		{
+			name: "should refuse an unknown field on statement as needing a newer version",
+			a: func() *s4qlpb.Annotation {
+				a := statement("select 1")
+				withUnknown(a.GetStatement(), 3, protowire.VarintType)
+				return a
+			}(),
+			cause: format.ErrNewerVersion,
+			why:   "annotation.statement holds field 3, which this version of s4ql does not know",
+		},
+		{
+			name:  "should refuse a statement with parameters as needing a newer version",
+			a:     oldStatement("select ?", integer(1)),
+			cause: format.ErrNewerVersion,
+			why:   "annotation.statement holds field 2",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			assertRefusal(t, format.CheckAnnotation(test.a), test.cause, test.why)
+		})
+	}
+}

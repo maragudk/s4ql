@@ -4,12 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"iter"
 	"maps"
 	"slices"
 	"strings"
-	"time"
 
 	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/s4qlpb"
@@ -315,13 +313,8 @@ func (c *conn) dropIndex(ix *index) error {
 }
 
 // checkCreateIndex is one that a commit object can hold. Its error wraps [ErrInvalid].
-func checkCreateIndex(ci *s4qlpb.CreateIndex, commitTime time.Time) error {
-	// The writer of commit objects knows what a valid index is.
-	w, err := format.NewCommitWriter(io.Discard, format.EmptyLog, commitTime, format.Random{})
-	if err != nil {
-		return err
-	}
-	if err := w.CreateIndex(ci); err != nil {
+func checkCreateIndex(ci *s4qlpb.CreateIndex) error {
+	if err := format.CheckCreateIndex(ci); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if len(ci.GetColumns()) > MaxIndexColumns {
@@ -358,7 +351,7 @@ func (tx *Tx) CreateIndex(ctx context.Context, ci *s4qlpb.CreateIndex) error {
 	if err := tx.unused(ctx, operation, ci.GetIndex()); err != nil {
 		return err
 	}
-	if err := checkCreateIndex(ci, tx.d.host.Wall()); err != nil {
+	if err := checkCreateIndex(ci); err != nil {
 		return err
 	}
 	ix, err := t.newIndex(ci)

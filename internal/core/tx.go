@@ -441,13 +441,8 @@ const maxKeyColumns = 250
 
 // checkCreateTable is one that a commit object can hold and the cache can make. Its error wraps
 // [ErrInvalid] or [ErrReservedName].
-func checkCreateTable(ct *s4qlpb.CreateTable, commitTime time.Time) error {
-	// The writer of commit objects knows what a valid table is.
-	w, err := format.NewCommitWriter(io.Discard, format.EmptyLog, commitTime, format.Random{})
-	if err != nil {
-		return err
-	}
-	if err := w.CreateTable(ct); err != nil {
+func checkCreateTable(ct *s4qlpb.CreateTable) error {
+	if err := format.CheckCreateTable(ct); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if reserved(ct.GetTable()) {
@@ -483,7 +478,7 @@ func (tx *Tx) CreateTable(ctx context.Context, ct *s4qlpb.CreateTable) error {
 	}
 	defer tx.leave(ctx)
 	ct = withoutNegativeZero(ct)
-	if err := checkCreateTable(ct, tx.d.host.Wall()); err != nil {
+	if err := checkCreateTable(ct); err != nil {
 		return err
 	}
 	if err := tx.unused(ctx, operation, ct.GetTable()); err != nil {
@@ -1120,16 +1115,12 @@ func (tx *Tx) Annotate(ctx context.Context, sql string) error {
 	}
 	defer tx.leave(ctx)
 	a := s4qlpb.Annotation_builder{Statement: s4qlpb.Statement_builder{Sql: new(sql)}.Build()}.Build()
-	// The writer of commit objects knows what a valid annotation is.
-	w, err := format.NewCommitWriter(io.Discard, format.EmptyLog, tx.d.host.Wall(), format.Random{})
-	if err != nil {
-		return err
-	}
-	if err := w.Annotate(a); err != nil {
+	if err := format.CheckAnnotation(a); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 
 	if tx.notes == nil {
+		var err error
 		if tx.notes, err = tx.d.newSpool("annotations"); err != nil {
 			return tx.spoolFailed(ctx, err)
 		}
