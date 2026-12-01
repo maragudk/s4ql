@@ -756,6 +756,31 @@ func FirstFailure(a *WriteAccess, s stmt.Statement, args []any, limit int, query
 	return out, err
 }
 
+// ConstantFailure of the select, the update, or the delete s, with the arguments args, by s4ql's rules
+// of order, under the length limit of limit bytes, or none where it is 0: the first failure among its
+// own expressions without a column, those of SET and then those of the WHERE, in the order of the
+// text, which are computed once, before the access, before any row, and before any subquery, as
+// [FirstFailure] computes them; or nil where none fails. s may be a subquery of a statement, whose
+// parameters are numbered with those of the statement, and whose constants the statement computes
+// with it. A literal or an argument that is too long is not measured, and the constants of a subquery
+// of s are not among them. query is that of [FirstFailure].
+func ConstantFailure(s stmt.Statement, args []any, limit int, query func(src string, args []any) ([]string, error)) (*Failure, error) {
+	var where []stmt.Condition
+	var set []stmt.Assignment
+	switch s := s.(type) {
+	case *stmt.Select:
+		where = s.Where
+	case *stmt.Update:
+		where, set = s.Where, s.Set
+	case *stmt.Delete:
+		where = s.Where
+	default:
+		return nil, fmt.Errorf("a statement of type %T, which is no select, update, or delete", s)
+	}
+	w := walk{limit: limit}
+	return w.constants(set, where, args, query)
+}
+
 // rows walks the rows of the access a of the update or the delete of the table, with the conditions
 // where, the assignments set, and the arguments args, as [FirstFailure] says, after the expressions
 // without a column, and gives the first failure, or nil, and whether a row that it changes before it,

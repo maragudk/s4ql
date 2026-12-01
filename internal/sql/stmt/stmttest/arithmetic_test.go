@@ -597,6 +597,50 @@ func TestFirstFailure(t *testing.T) {
 	})
 }
 
+func TestConstantFailure(t *testing.T) {
+	long := strings.Repeat("y", 600)
+	tests := []struct {
+		name string
+		src  string
+		args []any
+		// want of the failure, with the text of its operator, or "" for none.
+		want string
+	}{
+		{name: "should fail a text without a column of a select that is too long", src: "select k from v where s = lower(? || ?)", args: []any{long, long}, want: "? || ?"},
+		{name: "should fail the first constant of a select in the order of the text, text and arithmetic in one sequence", src: "select k from v where i = 1 / ? and s = ? || ?", args: []any{int64(0), long, long}, want: "1 / ?"},
+		{name: "should fail a constant of SET of an update before one of its WHERE", src: "update v set s = hex(?) where i = 1 / ?", args: []any{long, int64(0)}, want: "hex(?)"},
+		{name: "should leave out the constants of a subquery", src: "select k from v where i = (select k from v where s = ? || ?)", args: []any{long, long}},
+		{name: "should leave out a part without a column of an expression with a column", src: "select k from v where s || (? || ?) = 'a'", args: []any{long, long}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			s, err := stmt.Check(test.src)
+			is.NotError(t, err)
+			got, err := stmttest.ConstantFailure(s, test.args, 1000, walkQuery(t))
+			is.NotError(t, err)
+			if test.want == "" {
+				is.Nil(t, got)
+				return
+			}
+			is.NotNil(t, got)
+			is.True(t, got.Constant)
+			is.Equal(t, strings.Index(test.src, test.want), got.Offset)
+		})
+	}
+
+	t.Run("should give the constants of a subquery, with the arguments of its statement", func(t *testing.T) {
+		src := "select k from v where i = (select k from v where i = 2 / ? and s = ? || ?)"
+		s, err := stmt.Check(src)
+		is.NotError(t, err)
+		sel := s.(*stmt.Select)
+		got, err := stmttest.ConstantFailure(&sel.Subqueries[0], []any{int64(1), long, long}, 1000, walkQuery(t))
+		is.NotError(t, err)
+		is.NotNil(t, got)
+		is.Equal(t, expr.ErrTooLong, got.Kind)
+		is.Equal(t, strings.Index(src, "? || ?"), got.Offset)
+	})
+}
+
 func TestEvaluationOf(t *testing.T) {
 	t.Run("should read the kind, the operator, and the offset of the message of an evaluation error, and nothing of another", func(t *testing.T) {
 		for _, c := range []struct {

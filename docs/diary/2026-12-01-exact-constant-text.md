@@ -46,3 +46,53 @@ A part without a column inside an expression with a column, such as `? || ?` in 
 ### Future work
 
 Steps 2 to 5 of the brief: the excuses of `pair.textDifference`, `pair.textTooLongWithin` and `pair.uncomputed`, the rule of DO UPDATE without a conflict, and the tallies.
+
+## Step 2: the excuses collapse into the rule, and the subqueries that the rules do not compute
+
+**Author:** builder (branch `exact-constant-text`)
+
+### Prompt Context
+
+**Verbatim prompt:** "2. **The excuses collapse** in `pair.textDifference` and its helpers (`internal/engine`, test code): `excusedTextServing`, `excusedTextLimitZero`, `excusedTextInPlace`, and the constant branch of `excusedTextOrder` exist because SQLite computes a constant text lazily and s4ql does not. Replace them by the rule where the rule decides the engine's answer: the engine's error must be the one the rule gives, whatever SQLite says, and SQLite's different answer is accepted only where the rule names why it differs. [...] 3. **`pair.textTooLongWithin`** and **`pair.uncomputed` for a condition that is never true**: make them exact in the same way, as the open list describes."
+**Interpretation:** require the engine's error for a failing constant of a select or a statement with a subquery (writes without a subquery are `pair.writeOrder`'s since step 1), let `excusedTextConstant` alone accept SQLite's lazier answer, and know the subqueries that the rules do not compute as the engine does.
+**Inferred intent:** no excuse is wider than the rule, and a fault that skips a constant's error where SQLite also gives no error is caught.
+
+### What I did
+
+- `stmttest.ConstantFailure` (`/internal/sql/stmt/stmttest/arithmetic.go`): the first failure of the constants of a select, an update, or a delete, SET then WHERE, through the walk's `constants`; also for a subquery, whose parameters are numbered with its statement's. `TestConstantFailure` pins it.
+- `pair.constantOrder` (`/internal/engine/expression_test.go`), called from `pair.checkArithmetic` where no refusal is due: for a select, and for an update or a delete with a subquery outside a read-only transaction, the first failure of the statement's constants, or else of its first subquery that the rules compute, must be what the engine gives: "too big" for a text, or the evaluation error at its operator and offset. Counted as "exact constant errors: a select or a statement with a subquery whose constant fails, due and given", with floors in both files of kinds (50 and 31 at the default size). A statement with a literal or an argument that is too long (`pair.leafTooLong`) is not decided, and a later subquery is not, as the rows of the first come before its constants.
+- `pair.uncomputed` is `limitZero(q.Limit) || computesNone(...)`, so it also knows a statement whose condition is never true (`k is null` of the key, or a comparison with a NULL constant), as the engine's `build.compute` with `never`.
+- `pair.textTooLongWithin` skips a site of a subquery that the rules do not compute, and takes any text without a column, with a call or without, as computed before any row.
+- `pair.textDifference`, where the engine fails and SQLite does not: `excusedTextConstant` first (`pair.constantTooLong`), then `excusedTextSubquery` only for a subquery that the rules compute, then `excusedTextOrder`, which only a text with a column reaches now. `excusedTextServing`, `excusedTextLimitZero`, `excusedTextInPlace`, and `pair.mayServe` are gone.
+- `TestPair_text`: the cases of the three removed excuses now require `excusedTextConstant`; the old case of `excusedTextSubquery` (a constant of the subquery) is `excusedTextConstant`, and a new one with `s || ? = 'x'` inside the subquery pins `excusedTextSubquery`; `excusedTextHoisted` beside `k is null`; two statements beside `k is null` that must name no difference; and a subtest of six calls that `pair.constantOrder` must decide.
+- Recounted `TestDifferential.tsv` and `TestConn_differential.tsv`: in `TestDifferential` the 2 of `excusedTextInPlace` of `mixed`, and the 3 of `excusedTextServing`, 2 of `excusedTextInPlace`, and 1 of `excusedTextOrder` of `textfunctions`, all became `excusedTextConstant` (3 and 7), so no statement was lost or gained.
+
+### Why
+
+With the rule, each removed excuse is the case "the engine computes every constant before any row". The excuses also did nothing to require the engine's error: where SQLite gave no row and the engine gave none either, nothing differed, and no check looked.
+
+### What worked
+
+Planted, one at a time, and taken out:
+- A constant text that is too long swallowed as NULL in `build.constants` (`/internal/engine/operator.go`): `pair.constantOrder` failed nine cases of `TestPair_text`, such as "select k from t where k = 99 and s = lower(? || ?) [...]", and `pair.writeOrder` the write of step 1; the default `TestDifferential` failed too.
+- The error of a constant text dropped for a select of LIMIT 0 (`none` in `build.compute`, `/internal/engine/subquery.go`), so that it comes only where a row is found, which LIMIT 0 never does: "select k from t where s = ? || ? order by k limit 0 [...]: the engine gives columns "k INT", rows [], and by the rules of order the first failure is s4ql: text or blob longer than the length limit in || (at offset 26), before any row"; the default `TestDifferential` failed on a generated select of LIMIT 0 the same way. Before this step the pair accepted it: SQLite also gives no row there.
+
+### What didn't work
+
+The first version of `textTooLongWithin` skipped only a subquery's text without a column; "select k from t where k is null and u = (select s from t where v || ? = 'x')" with a too-long argument then got `excusedTextOrder` for a subquery that the engine never runs. It skips every site of such a subquery now. A hand case with `v = 1 / ?` beside a subquery was refused ("not supported", text against arithmetic) and is gone.
+
+### What I learned
+
+`computesNone` of `/internal/engine/subquery_test.go` already mirrors the engine's `never`, so `pair.uncomputed` needed no new model.
+
+### What was tricky
+
+The order of the excuses decides the counts, so `excusedTextConstant` comes first, before `excusedTextSubquery`, which a subquery with a too-long constant also meets.
+
+### What warrants review
+
+`pair.constantOrder` returns early for an evaluation error that it decided, before `pair.justify`, and leaves a "too big" that it decided to the comparison with SQLite, where `pair.textDifference` judges SQLite's answer.
+
+### Future work
+
+The constants of a later subquery stay loose: they come after the rows of the subqueries before it, which the pair does not walk.

@@ -1024,3 +1024,8 @@
 # expressions without a column, before any row, so that the writes that it left loose are judged:
 #   5	reached: exact write errors: loose, a text without a column too long
 5	reached: exact write errors: a text without a column too long, due and given
+# The constants of a select and of a statement with a subquery by the rules of order, of
+# 2026-12-01, when pair.constantOrder began to require the error of an expression without a column
+# that fails, of the statement or of its first subquery that the rules compute: a third of the
+# total that day, 50.
+16	reached: exact constant errors: a select or a statement with a subquery whose constant fails, due and given
