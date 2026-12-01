@@ -2635,7 +2635,6 @@ func TestEngine_update(t *testing.T) {
 		{name: "should give the first column that does not take NULL in the order of the table", src: "update t3 set v3 = null, v2 = null where v1 = 1", want: "19/1299: NOT NULL constraint failed: t3.v2"},
 		{name: "should give that the key does not take NULL", src: "update t3 set v3 = 1.5, v1 = null", want: "19/1299: NOT NULL constraint failed: t3.v1"},
 		{name: "should give that a column does not take NULL before that a key exists", src: "update t3 set v1 = 2, v3 = ? where v1 = 1", args: []any{nil}, want: "19/1299: NOT NULL constraint failed: t3.v3"},
-		{name: "should give that a column does not take NULL before the type of another column", src: "update t3 set v3 = 'x', v2 = null where v1 = 1", want: "19/1299: NOT NULL constraint failed: t3.v2"},
 		{name: "should take NULL in a column that takes it, as a literal and as an argument", src: "update n set r = ? where k = ?", args: []any{nil, int64(1)}},
 		{name: "should take NULL in a column that takes it for every row", src: "update n set r = null, s = 'c'"},
 		{name: "should update the rows whose column is NULL", src: "update n set r = 0.5 where r is null"},
@@ -2647,7 +2646,7 @@ func TestEngine_update(t *testing.T) {
 		})
 	}
 
-	t.Run("should refuse a value of another type than its column as not supported, after the errors of the names and NOT NULL, whether the update finds a row or not", func(t *testing.T) {
+	t.Run("should refuse a value of another type than its column as not supported, after the errors of the names, before the types of WHERE and NOT NULL, whether the update finds a row or not", func(t *testing.T) {
 		w := newChangeTrio(t, 0, setup...)
 		w.run("update t3 set v2 = 'k'")
 		w.own("not supported", "s4ql: not supported: an integer literal for the column t3.v2 of type TEXT", "update t3 set v2 = 1 where v1 = 1")
@@ -2657,12 +2656,16 @@ func TestEngine_update(t *testing.T) {
 		// The first in the order of the table.
 		w.own("not supported", "s4ql: not supported: an integer literal for the column t3.v2 of type TEXT", "update t3 set v3 = 'x', v2 = 1")
 		w.own("not supported", "s4ql: not supported: argument 2, which is text, for the column t3.v3 of type REAL", "update t3 set v2 = ?, v3 = ? where v1 = ?", "a", "1.5", int64(1))
-		// The refusal of a value of WHERE comes first, as for a select, also before NOT NULL.
-		w.own("not supported", "s4ql: not supported: a string literal compared with the column t3.v1 of type INT", "update t3 set v2 = 1 where v1 = 'x'")
+		// Before NOT NULL of another column, which SQLite gives for the row that the update finds.
+		w.own("not supported", "s4ql: not supported: a string literal for the column t3.v3 of type REAL", "update t3 set v3 = 'x', v2 = null where v1 = 1")
+		// The refusal of a value of SET comes before one of WHERE, as in DO UPDATE, and the refusal of a
+		// value of WHERE before NOT NULL.
+		w.own("not supported", "s4ql: not supported: an integer literal for the column t3.v2 of type TEXT", "update t3 set v2 = 1 where v1 = 'x'")
 		w.own("not supported", "s4ql: not supported: a string literal compared with the column t3.v1 of type INT", "update t3 set v2 = null where v1 = '1'")
 		is.Equal(t, "1/1: no such column: z", w.run("update t3 set v2 = 1, z = 2").err)
 		is.Equal(t, "1/1: no such column: z", w.run("update t3 set v2 = 1 where z = 2").err)
-		is.Equal(t, "19/1299: NOT NULL constraint failed: t3.v3", w.run("update t3 set v2 = 1, v3 = null where v1 = 3").err)
+		w.own("not supported", "s4ql: not supported: an integer literal for the column t3.v2 of type TEXT", "update t3 set v2 = 1, v3 = null where v1 = 3")
+		is.Equal(t, "19/1299: NOT NULL constraint failed: t3.v3", w.run("update t3 set v2 = 'x', v3 = null where v1 = 3").err)
 		is.Equal(t, int64(0), w.byKey.changes)
 	})
 

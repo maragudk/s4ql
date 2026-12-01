@@ -134,14 +134,16 @@ func conflictNames(ctx context.Context, t *s4qlpb.CreateTable, key int, c *Confl
 // if c has none. It fails with SQLite's error for the first value of SET, and then of WHERE, in the
 // order of the text, that is longer than the limit of b, as an update gives it; and then, in a write
 // transaction, with "not supported" for the values of another type than what they meet, as an update
-// does, SET before WHERE, and with the evaluation error of each part without a column, as
+// does, SET before WHERE, and then with "not supported" for a value of the proposed row of another type
+// than its column, as row checks it, so that every refusal comes before anything is computed; and then
+// with the evaluation error of each part without a column, as
 // [build.parts] computes them before the insert, in the order of the text, where the table has a row
 // of the key or not, also SQLite's `string or blob too big` for a text that is too long. A part
 // inside an expression with a column is computed again with it, on the row of the conflict. In a
 // [readOnly] transaction, SQLite refuses the write before it looks at a value, so the expressions
 // are neither checked nor computed there, and the update and the filter are built only for their
 // lengths.
-func (b build) doUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, c *Conflict, positions []int) (*update, *filter, error) {
+func (b build) doUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, c *Conflict, positions []int, row func() error) (*update, *filter, error) {
 	both := combinedTable(t)
 	of := columnPositions(both)
 	key := int(t.GetPrimaryKey()[0])
@@ -184,6 +186,9 @@ func (b build) doUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, c 
 		if err := b.types(f, s, conditions); err != nil {
 			return nil, nil, err
 		}
+	}
+	if err := row(); err != nil {
+		return nil, nil, err
 	}
 	// Every part without a column of SET and of WHERE, in the order of the text, also where the table
 	// has no row of the key; then, with their values, the values of SET without a column and the

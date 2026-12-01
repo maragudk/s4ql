@@ -245,7 +245,7 @@ func TestEngine_valueFirst(t *testing.T) {
 			{src: "select * from t where a = 1 and ? >= b", args: []any{int64(2)}, want: "s4ql: not supported: argument 1, which is an integer, compared with the column t.b of type TEXT"},
 			{src: "select * from t where ? = k and ? < b", args: []any{int64(1), 2.5}, want: "s4ql: not supported: argument 2, which is a real, compared with the column t.b of type TEXT"},
 			{src: "select * from t where x'00' != c and k = 'k'", want: "s4ql: not supported: a blob literal compared with the column t.c of type REAL"},
-			{src: "update t set b = 1 where 'x' < a", want: "s4ql: not supported: a string literal compared with the column t.a of type INT"},
+			{src: "update t set b = 'v' where 'x' < a", want: "s4ql: not supported: a string literal compared with the column t.a of type INT"},
 			{src: "update t set b = ? where ? < a", args: []any{"v", "w"}, want: "s4ql: not supported: argument 2, which is text, compared with the column t.a of type INT"},
 			{src: "delete from t where 1 > c", want: "s4ql: not supported: an integer literal compared with the column t.c of type REAL"},
 		} {

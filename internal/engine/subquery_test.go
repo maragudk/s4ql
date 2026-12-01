@@ -629,6 +629,27 @@ func TestEngine_subquery(t *testing.T) {
 		}
 	})
 
+	t.Run("should refuse the type of a value of SET before any subquery is computed, also one of more than one row or with an evaluation error, as SQLite gives its answer", func(t *testing.T) {
+		d := newDuo(t, 0, rowsSetUp...)
+		for _, c := range []struct{ src, want, sqlite string }{
+			// SQLite takes the first row of each subquery, where the engine fails at the second, and finds the
+			// row of k 1, where it cannot store text or a real in v; and its division by zero is NULL, so it
+			// finds no row.
+			{"update t set v = 'x' where k = (select k from u where z = 2)", "a string literal for the column t.v of type INT", "19/3091: cannot store TEXT value in INT column t.v"},
+			{"update t set v = 1.5 where k = (select k from u where 10 / y > 0) returning k", "a real literal for the column t.v of type INT", "19/3091: cannot store REAL value in INT column t.v"},
+			{"update t set v = k * 1.5 where v = (select v from t where k = 1 / (k - k))", "an expression of type real for the column t.v of type INT", ""},
+		} {
+			got := d.run(c.src)
+			got.is("not supported")
+			is.Equal(t, "s4ql: not supported: "+c.want, got.got.message, c.src)
+			is.Equal(t, "", d.o.run(t, "savepoint s").err)
+			is.Equal(t, c.sqlite, d.o.run(t, c.src).err, "SQLite: "+c.src)
+			is.Equal(t, "", d.o.run(t, "rollback to s").err)
+			is.Equal(t, "", d.o.run(t, "release s").err)
+		}
+		d.same()
+	})
+
 	t.Run("should keep a transaction open after a subquery of more than one row, with its changes before and none of the statement, as after any evaluation error", func(t *testing.T) {
 		for _, commit := range []bool{true, false} {
 			i := newRowsInstance(t)

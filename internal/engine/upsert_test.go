@@ -594,6 +594,48 @@ func TestEngine_upsert(t *testing.T) {
 		is.Equal(t, before, i.state())
 	})
 
+	t.Run("should refuse the types of DO UPDATE and of the proposed row before it computes anything, and the types before NOT NULL, whether the key exists or not", func(t *testing.T) {
+		d := newDuo(t, 1000, upsertSetUp...)
+		a60, b60 := strings.Repeat("a", 600), strings.Repeat("b", 600)
+		for _, key := range []string{"1", "9"} {
+			conflict := key == "1"
+			for _, c := range []struct {
+				clause       string
+				args         []any
+				want, sqlite string
+			}{
+				// SQLite computes SET only on a conflict: there a text that is too long fails, and a division by
+				// zero is NULL, which it stores in s.
+				{"(k, n) values (#, 1) on conflict (k) do update set v = ? || ?", []any{a60, b60},
+					"an expression of type text for the column t.v of type INT", map[bool]string{true: "18/18: string or blob too big"}[conflict]},
+				{"(k, n) values (#, 1) on conflict (k) do update set s = ? / ?", []any{int64(1), int64(0)},
+					"an expression of type integer for the column t.s of type TEXT", ""},
+				// The proposed row: its types after those of DO UPDATE, before the parts of DO UPDATE are computed,
+				// and before its own NOT NULL. SQLite stores 1 in w as a real, and checks the NOT NULL of n before
+				// it looks for the key.
+				{"(k, n, w) values (#, 1, 1) on conflict (k) do update set v = ? / ?", []any{int64(1), int64(0)},
+					"an integer literal for the column t.w of type REAL", ""},
+				{"(k, n, w) values (#, 1, 1) on conflict (k) do update set v = 1 where v = ? * 2", []any{int64(math.MaxInt64)},
+					"an integer literal for the column t.w of type REAL", ""},
+				{"(k, w) values (#, 1) on conflict (k) do update set v = ? / ?", []any{int64(1), int64(0)},
+					"an integer literal for the column t.w of type REAL", "19/1299: NOT NULL constraint failed: t.n"},
+				{"(k, n, w) values (#, 1, 1) on conflict (k) do update set v = 1.5", nil,
+					"a real literal for the column t.v of type INT", map[bool]string{true: "19/3091: cannot store REAL value in INT column t.v"}[conflict]},
+			} {
+				src := "insert into t " + strings.Replace(c.clause, "#", key, 1)
+				got := d.i.execValues(src, values(c.args))
+				is.Equal(t, "s4ql: not supported: "+c.want, got.message, src)
+				is.Equal(t, "", d.o.run(t, "savepoint s").err)
+				is.Equal(t, c.sqlite, d.o.run(t, src, oracleArgs(c.args)...).err, "SQLite: "+src)
+				is.Equal(t, "", d.o.run(t, "rollback to s").err)
+				is.Equal(t, "", d.o.run(t, "release s").err)
+			}
+		}
+		// The proposed row of DO NOTHING computes nothing, and keeps the order of an insert: NOT NULL first.
+		d.run("insert into t (k, w) values (9, 1) on conflict (k) do nothing").is("19/1299: NOT NULL constraint failed: t.n")
+		d.same()
+	})
+
 	t.Run("should compute text in SET and WHERE of DO UPDATE as SQLite does, with excluded.c as a column of its type, and NULL in every position", func(t *testing.T) {
 		steps := []upsertStep{
 			// Text of both rows, in both orders.

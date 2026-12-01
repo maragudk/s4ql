@@ -516,9 +516,11 @@ type insert struct {
 }
 
 // check each row as SQLite's constraint checks do: first the NOT NULL of each column, in the order
-// of the table, the key among them, and then the type of each column, in the order of the table,
-// where SQLite has its OP_TypeCheck, which comes before the check of the key. A NULL that the
-// statement gives and one of a column that it leaves out are the same to both checks.
+// of the table, the key among them, and then the type of each column, in the order of the table, as
+// [insert.checkTypes] says, where SQLite has its OP_TypeCheck, which comes before the check of the
+// key. A NULL that the statement gives and one of a column that it leaves out are the same to both
+// checks. An upsert with DO UPDATE checks the types before, when it is built, as [build.doUpdate]
+// says, so that they come before anything is computed.
 func (i *insert) check(context.Context) error {
 	if len(i.src.data) != len(i.exprs) {
 		return internalError("an insert of %v rows from %v rows of expressions", len(i.src.data), len(i.exprs))
@@ -536,7 +538,25 @@ func (i *insert) check(context.Context) error {
 				return notNullFailed(i.table.GetTable(), columns[position].GetName())
 			}
 		}
+	}
+	return i.checkTypes()
+}
+
+// checkTypes of each row, in the order of the table: "not supported" for the first value other than
+// NULL of another type than its column. It reads no row and computes nothing.
+func (i *insert) checkTypes() error {
+	if len(i.src.data) != len(i.exprs) {
+		return internalError("an insert of %v rows from %v rows of expressions", len(i.src.data), len(i.exprs))
+	}
+	columns := i.table.GetColumns()
+	for n, row := range i.src.data {
+		if len(row) != len(columns) || len(i.exprs[n]) != len(columns) {
+			return internalError("an insert of %v values from %v expressions into %v columns", len(row), len(i.exprs[n]), len(columns))
+		}
 		for position, v := range row {
+			if v == nil {
+				return internalError("an insert without a value for the column %v", columns[position].GetName())
+			}
 			typ := columns[position].GetType()
 			if f := v.GetReal(); i.convertReal && v.HasReal() && (typ == s4qlpb.Type_TYPE_INT || typ == s4qlpb.Type_TYPE_INTEGER) &&
 				f == math.Trunc(f) && math.Abs(f) < 1<<63 {
@@ -693,24 +713,18 @@ type update struct {
 	bugs bugs
 }
 
-// check the values that the update sets as SQLite's constraint checks do, and as [insert.check]
-// checks a row: first the NOT NULL of each column that the update sets, in the order of the table,
-// the key among them, and then the type of each, in the order of the table. SQLite checks NOT NULL
-// on each row that it changes, so NULL for a column that does not take it fails only an update that
-// finds a row, as check reads it from the source. The type is s4ql's rule of the text, which holds
-// whether the update finds a row or not.
-//
-// A value of an expression has the class of its expression, as [comparable] says, whatever its rows, and
-// a column alone that of its column. An update with a value that is computed for each row checks the
-// NOT NULL of every column that it sets on each row that it changes, in [update.newRow], so the
-// refusal of a type comes before it there.
+// check the values that the update sets as SQLite's constraint checks do: the NOT NULL of each column
+// that the update sets, in the order of the table, the key among them. SQLite checks NOT NULL on each
+// row that it changes, so NULL for a column that does not take it fails only an update that finds a
+// row, as check reads it from the source. An update with a value that is computed for each row checks
+// the NOT NULL of every column that it sets on each row that it changes, in [update.newRow], instead.
+// The types of the values come before, when the statement is built, as [update.checkTypes] says.
 func (u *update) check(ctx context.Context) error {
-	columns := u.table.GetColumns()
-	notNull := u.order
 	if u.perRow() {
-		notNull = nil
+		return nil
 	}
-	for _, i := range notNull {
+	columns := u.table.GetColumns()
+	for _, i := range u.order {
 		position := u.positions[i]
 		if !u.values[i].HasNull() || position != u.key && columns[position].GetNullable() {
 			continue
@@ -724,10 +738,15 @@ func (u *update) check(ctx context.Context) error {
 		}
 		break
 	}
-	return u.checkTypes()
+	return nil
 }
 
-// checkTypes of the values that the update sets, in the order of the table, as [update.check] says.
+// checkTypes of the values that the update sets, in the order of the table: "not supported" for the
+// first of another type than its column, by s4ql's rule of the text, which holds whether the update
+// finds a row or not. It reads no row and computes nothing, so it comes before the constants, the
+// access, and NOT NULL: a literal or an argument alone has the type of its value, an expression the
+// class of its bound expression, as [expressionClass] says, which the types of its leaves give, and a
+// column alone that of its column.
 func (u *update) checkTypes() error {
 	columns := u.table.GetColumns()
 	for _, i := range u.order {
@@ -2064,7 +2083,7 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		}
 		u := &upsert{insert: i, nothing: p.Conflict.Action == stmt.DoNothing}
 		if !u.nothing {
-			if u.set, u.where, err = (build{r: w, args: args, limit: limit, how: how}).doUpdate(ctx, w, t, p.Conflict, conflictPositions); err != nil {
+			if u.set, u.where, err = (build{r: w, args: args, limit: limit, how: how}).doUpdate(ctx, w, t, p.Conflict, conflictPositions, u.insert.checkTypes); err != nil {
 				return nil, err
 			}
 		}
@@ -2081,9 +2100,11 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 // [build.conditions] says; for a column of the RETURNING returning, as [buildReturning] says; and for
 // a value of the SET and then of the WHERE that is longer than
 // the limit, as SQLite gives it when it binds an argument, the first in the order of the text, which
-// is the order of the parameters too. Then it fails with "not supported" for a value of the WHERE of
-// another type than its column, as a select does, and gives the scan its access, as
-// [build.bind] says. A table without a WHERE is read as the reading says too.
+// is the order of the parameters too. Then it fails with "not supported" for a value of the SET of
+// another type than its column, in a write transaction, as [update.checkTypes] says, and for a value
+// of the WHERE of another type than its column, as a select does, before it computes anything or
+// reads a row; and then it gives the scan its access, as [build.bind] says. A table without a WHERE is
+// read as the reading says too.
 //
 // A scalar subquery of the WHERE looks its table and its names up where the walk over the WHERE
 // reaches it, as [build.walk] says, and fails a subquery of `*` of more than one column after the
@@ -2141,13 +2162,16 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 			return nil, err
 		}
 	}
-	// The expressions of SET, in the order of the text, after the lengths of SET and of WHERE, as
-	// [build.types] checks those of WHERE, and then those. In a read-only transaction, SQLite refuses
-	// the write before it looks at a value of SET, as it does for a plain value, which [update.check]
-	// checks, so the expressions of SET are neither checked nor computed there.
+	// The expressions of SET, in the order of the text, after the lengths of SET and of WHERE, and then
+	// the types of the values of SET, before those of WHERE, as DO UPDATE checks them: nothing is
+	// computed and no row is read before a refusal. In a read-only transaction, SQLite refuses the write
+	// before it looks at a value of SET, so the values of SET are neither checked nor computed there.
 	_, lookups := w.(readOnly)
 	if !lookups {
 		if err := u.bind(of, set, b.args, b.limit); err != nil {
+			return nil, err
+		}
+		if err := u.checkTypes(); err != nil {
 			return nil, err
 		}
 	}

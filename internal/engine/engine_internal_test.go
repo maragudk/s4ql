@@ -379,8 +379,6 @@ func TestEngine_report(t *testing.T) {
 			{src: "update t set w = null where w = 20", want: "statement.access:index statement.index:i statement.rows_read:1 statement.rows:0 outcome:sqlite_error"},
 			{src: "update t set w = null", want: "statement.access:full_scan statement.rows_read:1 statement.rows:0 outcome:sqlite_error"},
 			{src: "update t set w = null where k = 9", want: "statement.access:primary_key statement.rows_read:0 statement.rows:0 outcome:ok"},
-			// A value of another type fails the update after the choice of its access, before it reads.
-			{src: "update t set w = 'a' where k = 2", want: "statement.access:primary_key statement.rows_read:0 statement.rows:0 outcome:not_supported"},
 			// A delete reads the rows of its access.
 			{src: "delete from t", want: "statement.access:full_scan statement.rows_read:4 statement.rows:4 outcome:ok"},
 			{src: "delete from t where k = 2", want: "statement.access:primary_key statement.rows_read:1 statement.rows:1 outcome:ok"},
@@ -405,6 +403,7 @@ func TestEngine_report(t *testing.T) {
 			{src: "select * from t where k = ?", want: "statement.rows:0 outcome:wrong_arguments"},
 			{src: "update t set x = 1 where k = 1", want: "statement.rows:0 outcome:sqlite_error"},
 			{src: "update t set w = 1 where k = 'a'", want: "statement.rows:0 outcome:not_supported"},
+			{src: "update t set w = 'a' where k = 2", want: "statement.rows:0 outcome:not_supported"},
 			{src: "delete from nosuch", want: "statement.rows:0 outcome:sqlite_error"},
 			{src: "delete from t where x is null", want: "statement.rows:0 outcome:sqlite_error"},
 			{src: "selec", want: "statement.rows:0 outcome:sqlite_error"},

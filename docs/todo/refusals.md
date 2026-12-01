@@ -21,3 +21,12 @@ Every other refusal of the engine already came before anything was computed, whi
 - A table or an index whose statement is too long for the cache, and an index of more than `core.MaxIndexColumns` columns: these statements compute nothing.
 
 None needs a computed value by its nature.
+
+## The engine and its hand tests
+
+Built by the builder of the piece of work on 2026-12-01.
+
+- **The update** checks the types of `set` in `build.change`, with `update.checkTypes`, the path of `do update`, after `update.bind` and before the types of `where`; `update.check` keeps only `NOT NULL`. So the type of `set` comes before the type of `where`, as in `do update` and as the constants come, `set` first. Before, the type of `where` came first; `TestEngine_update` and `TestEngine_valueFirst` pinned that, and now pin the new order.
+- **In a read-only transaction** the engine keeps what it did: SQLite's `attempt to write a readonly database` comes before any type of `set`, of an update and of `do update`, and after the refusals of the types of `where`. `build.change` binds no expression of `set` there, so that a literal inside one that is too long does not fail where SQLite refuses the write first. `TestEngine_arithmetic` pins both.
+- **The upsert with `do update`** checks the types of its proposed row in `build.doUpdate`, with `insert.checkTypes`, after the types of `set` and `where` of `do update`, which came first before too, and before `build.parts`. So the type of the proposed row comes before its `NOT NULL` there. `NOT NULL` stays in `insert.check`, when the statement runs: SQLite's error there sets the count of changes to 0, which an error of the build does not (`checked` and `built` in the engine). An insert without `do update`, also with `do nothing`, computes nothing and keeps SQLite's order, `NOT NULL` first.
+- **What the engine gives for the cases of the brief:** `update t set n = ? || ?` into an `int` column, with a text that is too long, and `update t set s = ? / ?` into a `text` column, with 0, are both "not supported", as in `do update`, on an empty table too, behind a failing constant of `where`, a subquery of more than one row, `NOT NULL` of a constant `null` or of a value per row, and with `returning`. Inside a write transaction the statement fails and the transaction goes on.
