@@ -140,7 +140,9 @@ const (
 //
 //   - "Not supported" must be a refusal of [arithmeticRefusals], and one of them must come if there are
 //     any: the engine may give any of them, since their order is the engine's own, which its own tests
-//     pin.
+//     pin. A refusal comes before anything is computed or read, so where one is due nothing else may
+//     come but SQLite's `string or blob too big` of a literal or an argument, which the engine
+//     measures before some of the refusals, as [pair.leafTooLong] says.
 //   - An evaluation error must be justified by SQLite: SQLite's result of the failing operator alone,
 //     on its operands, must show the quirk that s4ql refuses, for a row that the documented rule may
 //     evaluate, as [pair.justify] says, and the error of a subquery that found a second row must be at
@@ -171,6 +173,9 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 		return "", ""
 	}
 	refusals := arithmeticRefusals(t, o, s, args, p.readOnly)
+	if len(refusals) > 0 && got.err != "not supported" && (got.err != tooBig || !p.leafTooLong(s, args)) {
+		return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and the rules refuse it first with one of %q", c.Src, args, got, refusals)
+	}
 	switch got.err {
 	case "not supported":
 		if !slices.Contains(refusals, got.message) {
@@ -198,9 +203,6 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 		}
 		return excuse, ""
 	case "":
-		if len(refusals) > 0 {
-			return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and the rules refuse it with one of %q", c.Src, args, got, refusals)
-		}
 		if decided, why := p.writeOrder(c, s, args, got); decided {
 			if why != "" {
 				return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and %v", c.Src, args, got, why)
@@ -216,6 +218,55 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 		}
 	}
 	return "", ""
+}
+
+// leafTooLong reports whether a literal or an argument of the select, the update, the delete, or the
+// upsert s, with the arguments args, is a text or a blob longer than the length limit of the pair, for
+// which the engine may give SQLite's `string or blob too big` where a refusal is due. It accepts more
+// than the engine's order. The engine measures an argument and a literal alone with the lengths,
+// before the refusals of types, of a LIMIT, and of the order, and a literal inside an expression when
+// it binds the expression: one of SET before the types of SET, and one of WHERE after them, among the
+// refusals of WHERE in the order of the text. So for `update t set s = 1 where s = lower('<too
+// long>')` the engine refuses the type of SET, and the check would also accept the error of the
+// length.
+func (p *pair) leafTooLong(s stmt.Statement, args []any) bool {
+	limit := p.i.limit
+	if limit == 0 {
+		return false
+	}
+	if slices.ContainsFunc(args, func(a any) bool { return byteLength(a) > limit }) {
+		return true
+	}
+	var terms []stmt.Term
+	var roots []stmt.Expression
+	switch s := s.(type) {
+	case *stmt.Insert:
+		set, where := stmttest.UpsertClause(s.Conflict)
+		terms = slices.Clone(s.Values)
+		for _, a := range set {
+			terms = append(terms, a.Value)
+		}
+		for _, c := range where {
+			terms, roots = append(terms, c.Value), append(roots, c.Expression)
+		}
+	case *stmt.Select:
+		for _, c := range s.Where {
+			terms = append(terms, c.Value)
+		}
+		terms = append(terms, subqueryTerms(s)...)
+	default:
+		terms = changeTerms(s)
+	}
+	if _, ok := s.(*stmt.Insert); !ok {
+		for _, site := range stmttest.ArithmeticSites(s) {
+			roots = append(roots, site.Root)
+		}
+	}
+	for _, v := range terms {
+		roots = append(roots, v.Expression)
+	}
+	return slices.ContainsFunc(terms, func(v stmt.Term) bool { return byteLength(v.Value) > limit }) ||
+		slices.ContainsFunc(roots, func(e stmt.Expression) bool { return longestLiteral(e) > limit })
 }
 
 // arithmeticRefusals of the select, the update, or the delete s with arithmetic, which SQLite
@@ -2064,6 +2115,77 @@ func TestEngine_arithmetic(t *testing.T) {
 		d.same()
 	})
 
+	t.Run("should refuse the type of a value of SET before it computes anything, before the access and NOT NULL, on an empty table too, as DO UPDATE does", func(t *testing.T) {
+		const table = "create table t (k int primary key, s text, n int, m int not null) strict, without rowid"
+		for _, empty := range []bool{false, true} {
+			setup := []string{table}
+			if !empty {
+				setup = append(setup, "insert into t values (1, 'a', 1, 1)", "insert into t values (2, 'b', 2, 2)")
+			}
+			d := newDuo(t, 0, setup...)
+			sqliteNotNull := "19/1299: NOT NULL constraint failed: t.m"
+			if empty {
+				sqliteNotNull = ""
+			}
+			for _, c := range []struct {
+				src          string
+				args         []any
+				want, sqlite string
+			}{
+				// SQLite's division by zero is NULL, which it stores in s.
+				{"update t set s = ? / ?", []any{int64(1), int64(0)}, "an expression of type integer for the column t.s of type TEXT", ""},
+				{"update t set s = ? / ? returning k", []any{int64(1), int64(0)}, "an expression of type integer for the column t.s of type TEXT", ""},
+				// SQLite's comparison with NULL is never true, so it finds no row.
+				{"update t set s = 1 where n = ? / ?", []any{int64(1), int64(0)}, "an integer literal for the column t.s of type TEXT", ""},
+				{"update t set s = n * 2 where n = ? / ? and k = ? + 1", []any{int64(1), int64(0), int64(math.MaxInt64)}, "an expression of type integer for the column t.s of type TEXT", ""},
+				// Before the constants of SET, wherever the refused value stands in the text.
+				{"update t set n = ? / ?, s = 1.5", []any{int64(1), int64(0)}, "a real literal for the column t.s of type TEXT", ""},
+				// Before NOT NULL of a constant NULL, which reads the table to find a row, and of a value per row.
+				{"update t set m = null, s = 1", nil, "an integer literal for the column t.s of type TEXT", sqliteNotNull},
+				{"update t set m = n + ?, s = n", []any{nil}, "the column t.n of type INT for the column t.s of type TEXT", sqliteNotNull},
+			} {
+				got := d.i.execValues(c.src, values(c.args))
+				is.Equal(t, "s4ql: not supported: "+c.want, got.message, c.src)
+				is.Equal(t, 0, len(got.rows), c.src)
+				is.Equal(t, "", d.o.run(t, "savepoint s").err)
+				is.Equal(t, c.sqlite, d.o.run(t, c.src, oracleArgs(c.args)...).err, "SQLite: "+c.src)
+				is.Equal(t, "", d.o.run(t, "rollback to s").err)
+				is.Equal(t, "", d.o.run(t, "release s").err)
+			}
+			d.same()
+		}
+	})
+
+	t.Run("should refuse the type of a value of SET inside a write transaction, which goes on, and give the read-only error first in a read-only one", func(t *testing.T) {
+		d := newDuo(t, 0,
+			"create table t (k int primary key, s text, n int) strict, without rowid",
+			"insert into t values (1, 'a', 1)")
+		is.NotError(t, d.i.c.Begin(t.Context()))
+		is.Equal(t, "", d.o.run(t, "begin").err)
+		d.run("update t set n = n + 1").ok()
+		got := d.run("update t set s = ? / ?", int64(1), int64(0))
+		got.is("not supported")
+		is.Equal(t, "s4ql: not supported: an expression of type integer for the column t.s of type TEXT", got.got.message)
+		d.run("update t set n = n + 1").ok()
+		is.NotError(t, d.i.c.Commit(t.Context()))
+		is.Equal(t, "", d.o.run(t, "commit").err)
+		is.Equal(t, `columns "k INT, s TEXT, n INT", rows ["1,\"a\",3"]`, d.i.queryValues("select * from t", nil).String())
+
+		// SQLite refuses the write before it looks at a value of SET, and the engine checks no type of
+		// SET there, as DO UPDATE does not.
+		is.NotError(t, d.i.c.BeginReadOnly(t.Context()))
+		for _, src := range oracleBegin(true) {
+			is.Equal(t, "", d.o.run(t, src).err, src)
+		}
+		d.run("update t set s = ? / ?", int64(1), int64(0)).is("8/8: attempt to write a readonly database")
+		d.run("update t set s = 1 where n = (select n from t)").is("8/8: attempt to write a readonly database")
+		is.NotError(t, d.i.c.Rollback(t.Context()))
+		for _, src := range oracleEnd(true, false) {
+			is.Equal(t, "", d.o.run(t, src).err, src)
+		}
+		d.same()
+	})
+
 	t.Run("should set every column from the row as it was, check NOT NULL on each row with a value per row, change nothing where one row fails, and leave the count of changes then", func(t *testing.T) {
 		h := &events{}
 		i := newInstance(t, engine.Options{Logger: slog.New(h)})
@@ -3225,9 +3347,16 @@ func TestEngine_text(t *testing.T) {
 			{"select k from t where n = (select n from t where n = ? / ?) and u = (select u from t where u = ? || ?)", []any{int64(1), int64(0), a60, b60}, evaluationError, tooBig},
 			{"select k from t where u = (select u from t where n = ? / ? and u = ? || ?)", []any{int64(1), int64(0), a60, b60}, evaluationError, tooBig},
 			{"select k from t where u = (select u from t where u = ? || ? and n = ? / ?)", []any{a60, b60, int64(1), int64(0)}, tooBig, tooBig},
-			// A text that is too long for a column of a number fails before the refusal of its type,
-			// which comes after the constants.
-			{"update t set n = ? || ?", []any{a60, b60}, tooBig, tooBig},
+			// A text for a column of a number is refused by its type before anything is computed, also a
+			// text that is too long, which SQLite computes, and before a constant of WHERE that fails.
+			{"update t set n = ? || ?", []any{a60, b60}, "not supported", tooBig},
+			{"update t set n = lower(?) where u = ? || ?", []any{"a", a60, b60}, "not supported", tooBig},
+			{"update t set u = ? || ?, n = ? || 'x' where n = ? / ?", []any{a60, b60, "a", int64(1), int64(0)}, "not supported", ""},
+			// A literal that is too long inside an expression of WHERE is measured when the expression is
+			// bound, after the types of SET, so the refusal of SET comes first; a literal alone is measured
+			// with the lengths, before every refusal.
+			{"update t set u = 1 where u = lower('" + strings.Repeat("a", 1001) + "')", nil, "not supported", tooBig},
+			{"update t set u = 1 where u = '" + strings.Repeat("a", 1001) + "'", nil, tooBig, tooBig},
 		} {
 			var got answer
 			if strings.HasPrefix(c.src, "select") {
@@ -3285,6 +3414,7 @@ func TestEngine_text(t *testing.T) {
 		d.run("delete from t where s = ? || ?", a60, b60).is(readOnly)
 		d.run("delete from t where ? || ? || s = 'x'", a60, b60).is(readOnly)
 		d.run("update t set n = lower(s)").is(readOnly)
+		d.run("update t set n = ? || ?", a60, b60).is(readOnly)
 		d.run("update t set s = lower(x)").is("1/1: no such column: x")
 		got := d.run("delete from t where n = lower(s)")
 		got.is("not supported")

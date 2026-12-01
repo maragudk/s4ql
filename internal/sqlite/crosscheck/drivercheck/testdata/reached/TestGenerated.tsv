@@ -47,7 +47,7 @@ mixed	1	=	excused: an argument of the LIMIT of a subquery that is no integer fro
 mixed	197	=	excused: an argument that s4ql does not support, checked against s4ql's rule
 mixed	5	1	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
 mixed	42	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
-mixed	57	=	excused: arithmetic refused by the rules of its types, checked against s4ql's rules
+mixed	60	=	excused: arithmetic refused by the rules of its types, checked against s4ql's rules
 mixed	4	=	excused: mattn's result of 0 rows affected after a text of several statements that ends in an empty statement, where s4ql gives SQLite's count
 mixed	9	=	excused: mattn's result of the statement before a last statement with RETURNING, where s4ql gives SQLite's count
 mixed	5	=	excused: spaces that mattn trims and SQLite does not take for spaces
@@ -93,11 +93,11 @@ mixed	3	1	reached: NULL literal into a column that takes NULL attempt to write a
 mixed	9	3	reached: NULL literal into a column that takes NULL ok
 mixed	29	9	reached: NULL literal into the key NOT NULL constraint failed
 mixed	10	3	reached: ORDER BY that gives two rows or more
-mixed	13	4	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
+mixed	11	3	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
 mixed	8	2	reached: SET of NULL for a column that does not take it ok, no row found
 mixed	17	5	reached: SET of a column in double quotes that the table does not have no such column
 mixed	28	9	reached: SET of a column that the table does not have no such column
-mixed	12	4	reached: SET of the key NOT NULL constraint failed
+mixed	9	3	reached: SET of the key NOT NULL constraint failed
 mixed	10	3	reached: SET of the key UNIQUE constraint failed
 mixed	11	3	reached: SET of the key ok, rows changed
 mixed	16	5	reached: SET with a value of another type a value of another type
@@ -314,7 +314,7 @@ mixed	11	3	reached: several statements: update that ran
 mixed	4	1	reached: several statements: update with a parameter that ran
 mixed	52	17	reached: several statements: with arguments failed
 mixed	3	1	reached: several statements: with arguments ok
-mixed	21	7	reached: statement whose subqueries each found one row or none, judged
+mixed	20	6	reached: statement whose subqueries each found one row or none, judged
 mixed	6	2	reached: subquery compared by != on either side ok
 mixed	14	4	reached: subquery compared by = on either side ok
 mixed	6	2	reached: subquery compared by = with its value on the left ok
@@ -366,10 +366,10 @@ mixed	5	1	reached: value on the left of = finds rows
 mixed	22	7	reached: value on the left of = no such column
 mixed	20	6	reached: value on the left of = not supported
 mixed	14	4	reached: value on the left of = wrong number of arguments
-mixed	11	3	reached: value on the left of > a value of another type
+mixed	12	4	reached: value on the left of > a value of another type
 mixed	17	5	reached: value on the left of > finds no row
 mixed	10	3	reached: value on the left of > no such column
-mixed	6	2	reached: value on the left of > not supported
+mixed	5	1	reached: value on the left of > not supported
 mixed	6	2	reached: value on the left of >= a value of another type
 mixed	15	5	reached: value on the left of >= finds no row
 mixed	16	5	reached: value on the left of >= no such column
@@ -784,7 +784,7 @@ changes	2	=	excused: a begin on a connection whose transaction is open, refused 
 changes	6	=	excused: a select, an update, a delete, a create index, or an insert with RETURNING with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked against the pinned build's error
 changes	3	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
 changes	2	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
-changes	53	=	excused: a value of another type than its column, checked against s4ql's rule
+changes	54	=	excused: a value of another type than its column, checked against s4ql's rule
 changes	11	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 changes	27	9	insert UNIQUE constraint failed
 changes	13	4	insert no such table
@@ -801,14 +801,14 @@ changes	4	1	reached: >= on the key ok
 changes	5	1	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
 changes	8	2	reached: NULL literal into a column that takes NULL ok
 changes	5	1	reached: NULL literal into the key NOT NULL constraint failed
-changes	5	1	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
+changes	4	1	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
 changes	8	2	reached: SET of NULL for a column that does not take it ok, no row found
 changes	14	4	reached: SET of a column in double quotes that the table does not have no such column
 changes	25	8	reached: SET of a column that the table does not have no such column
 changes	3	1	reached: SET of the key NOT NULL constraint failed
 changes	20	6	reached: SET of the key UNIQUE constraint failed
 changes	6	2	reached: SET of the key ok, rows changed
-changes	20	6	reached: SET with a value of another type a value of another type
+changes	21	7	reached: SET with a value of another type a value of another type
 changes	6	2	reached: SET with argument nil ok, no row found
 changes	3	1	reached: WHERE that gives some rows of a table
 changes	3	1	reached: WHERE that reads a scan between two bounds ok
@@ -2863,7 +2863,7 @@ subquery	16	=	excused: a statement while the rows of the transaction are open, c
 subquery	26	=	excused: a statement with a subquery with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked to fail on its names
 subquery	30	=	excused: a subquery of a column of another type than the column that it is compared with, checked against s4ql's rule
 subquery	15	=	excused: a subquery that found a second row, which s4ql fails, checked against SQLite's rows of the subquery
-subquery	87	=	excused: a value of another type than its column, checked against s4ql's rule
+subquery	88	=	excused: a value of another type than its column, checked against s4ql's rule
 subquery	31	=	excused: an argument of the LIMIT of a subquery that is no integer from 0, checked against s4ql's rule
 subquery	29	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 subquery	12	4	insert UNIQUE constraint failed
@@ -2900,14 +2900,14 @@ subquery	5	1	reached: NULL literal into a column that does not take NULL NOT NUL
 subquery	4	1	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
 subquery	9	3	reached: NULL literal into a column that takes NULL attempt to write a readonly database
 subquery	27	9	reached: NULL literal into a column that takes NULL ok
-subquery	10	3	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
+subquery	9	3	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
 subquery	11	3	reached: SET of NULL for a column that does not take it ok, no row found
 subquery	8	2	reached: SET of a column in double quotes that the table does not have no such column
 subquery	9	3	reached: SET of a column that the table does not have no such column
 subquery	3	1	reached: SET of the key NOT NULL constraint failed
 subquery	3	1	reached: SET of the key UNIQUE constraint failed
 subquery	9	3	reached: SET of the key ok, rows changed
-subquery	28	9	reached: SET with a value of another type a value of another type
+subquery	29	9	reached: SET with a value of another type a value of another type
 subquery	8	2	reached: SET with argument nil ok, no row found
 subquery	4	1	reached: WHERE that gives every row of a table with rows
 subquery	65	21	reached: WHERE that gives no row of a table with rows
@@ -3020,7 +3020,7 @@ subquery	17	5	reached: select with a subquery through query row no rows
 subquery	27	9	reached: select with a subquery through query, rows left open ok
 subquery	24	8	reached: select with a subquery with two subqueries ok
 subquery	61	20	reached: select with a subquery: subquery of several rows
-subquery	597	199	reached: statement whose subqueries each found one row or none, judged
+subquery	588	196	reached: statement whose subqueries each found one row or none, judged
 subquery	26	8	reached: subquery compared by != on either side ok
 subquery	29	9	reached: subquery compared by < on either side ok
 subquery	35	11	reached: subquery compared by <= on either side ok
@@ -3029,13 +3029,13 @@ subquery	135	45	reached: subquery compared by = with its value on the left ok
 subquery	29	9	reached: subquery compared by > on either side ok
 subquery	36	12	reached: subquery compared by >= on either side ok
 subquery	70	23	reached: subquery of LIMIT 0
-subquery	47	15	reached: subquery of LIMIT 1 whose first two rows tie under its ORDER BY but for the key
+subquery	46	15	reached: subquery of LIMIT 1 whose first two rows tie under its ORDER BY but for the key
 subquery	66	22	reached: subquery of another table ok
 subquery	605	201	reached: subquery of the table of its statement ok
 subquery	494	164	reached: subquery that finds no row
 subquery	15	5	reached: subquery that gave ErrSubqueryRows
 subquery	39	13	reached: subquery whose first row has NULL
-subquery	282	94	reached: subquery whose first row has a value
+subquery	281	93	reached: subquery whose first row has a value
 subquery	6	2	reached: table read back after an evaluation error of an update or a delete, in a transaction
 subquery	980	326	reached: table read back after an update or a delete
 subquery	8	2	reached: update WHERE with a value of another type a value of another type
@@ -3051,7 +3051,7 @@ subquery	21	7	reached: update with RETURNING through query, rows left open ok
 subquery	17	5	reached: update with RETURNING with a subquery through prepare, exec several times ok
 subquery	41	13	reached: update with RETURNING with a subquery through prepare, query ok
 subquery	66	22	reached: update with RETURNING with a subquery through query ok
-subquery	50	16	reached: update with RETURNING with a subquery: subquery of several rows
+subquery	49	16	reached: update with RETURNING with a subquery: subquery of several rows
 subquery	62	20	reached: update with WHERE attempt to write a readonly database
 subquery	202	67	reached: update with WHERE ok, no row found
 subquery	43	14	reached: update with WHERE ok, rows changed
@@ -3158,9 +3158,9 @@ arithmetic	19	=	excused: a statement while the rows of the transaction are open,
 arithmetic	3	=	excused: a statement with a subquery with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked to fail on its names
 arithmetic	4	=	excused: a subquery that found a second row, which s4ql fails, checked against SQLite's rows of the subquery
 arithmetic	51	=	excused: a value of another type than its column, checked against s4ql's rule
-arithmetic	36	12	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
+arithmetic	35	11	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
 arithmetic	17	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
-arithmetic	106	=	excused: arithmetic refused by the rules of its types, checked against s4ql's rules
+arithmetic	107	=	excused: arithmetic refused by the rules of its types, checked against s4ql's rules
 arithmetic	24	8	insert UNIQUE constraint failed
 arithmetic	39	13	insert no such table
 arithmetic	70	23	insert ok
@@ -3260,7 +3260,7 @@ arithmetic	9	3	reached: delete without WHERE ok, no row found
 arithmetic	9	3	reached: delete without WHERE ok, rows changed
 arithmetic	12	4	reached: evaluation error justified by SQLite's result of its operator: s4ql: division by zero
 arithmetic	22	7	reached: evaluation error justified by SQLite's result of its operator: s4ql: integer overflow
-arithmetic	5	1	reached: evaluation error justified by SQLite's result of its operator: s4ql: real result that is not finite
+arithmetic	4	1	reached: evaluation error justified by SQLite's result of its operator: s4ql: real result that is not finite
 arithmetic	9	3	reached: insert into BLOB UNIQUE constraint failed
 arithmetic	11	3	reached: insert into BLOB a value of another type
 arithmetic	4	1	reached: insert into BLOB attempt to write a readonly database
@@ -3319,7 +3319,7 @@ arithmetic	3	1	reached: select whose subquery gave ErrSubqueryRows
 arithmetic	5	1	reached: select with a subquery through prepare, query ok
 arithmetic	7	2	reached: select with a subquery through query ok
 arithmetic	6	2	reached: select with a subquery: subquery of several rows
-arithmetic	40	13	reached: statement whose subqueries each found one row or none, judged
+arithmetic	39	13	reached: statement whose subqueries each found one row or none, judged
 arithmetic	6	2	reached: subquery compared by != on either side ok
 arithmetic	6	2	reached: subquery compared by < on either side ok
 arithmetic	3	1	reached: subquery compared by <= on either side ok
@@ -3334,7 +3334,7 @@ arithmetic	32	10	reached: subquery that finds no row
 arithmetic	5	1	reached: subquery that gave ErrSubqueryRows
 arithmetic	5	1	reached: subquery whose first row has NULL
 arithmetic	22	7	reached: subquery whose first row has a value
-arithmetic	8	2	reached: table read back after an evaluation error of an update or a delete, in a transaction
+arithmetic	7	2	reached: table read back after an evaluation error of an update or a delete, in a transaction
 arithmetic	14	4	reached: table read back after an evaluation error of an update or a delete, outside a transaction
 arithmetic	461	153	reached: table read back after an update or a delete
 arithmetic	23	7	reached: update WHERE that reads a get of one key ok, rows changed
@@ -3355,9 +3355,9 @@ arithmetic	5	1	reached: update with a subquery: subquery of several rows
 arithmetic	16	5	reached: update with a subquery: subquery that finds no row
 arithmetic	22	7	reached: update without WHERE ok, no row found
 arithmetic	26	8	reached: update without WHERE ok, rows changed
-arithmetic	3	1	reached: value on the left of = a value of another type
+arithmetic	4	1	reached: value on the left of = a value of another type
 arithmetic	4	1	reached: value on the left of = finds no row
-arithmetic	8	2	reached: value on the left of = not supported
+arithmetic	7	2	reached: value on the left of = not supported
 arithmetic	3	1	reached: value on the left of > finds no row
 arithmetic	3	1	reached: value on the left of >= not supported
 arithmetic	47	15	read-only transaction begin ok
@@ -3451,9 +3451,9 @@ several	5	=	excused: a statement prepared outside the transaction, whose names o
 several	9	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
 several	67	=	excused: a value of another type than its column, checked against s4ql's rule
 several	51	=	excused: an argument that s4ql does not support, checked against s4ql's rule
-several	32	10	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
+several	31	10	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
 several	45	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
-several	21	=	excused: arithmetic refused by the rules of its types, checked against s4ql's rules
+several	23	=	excused: arithmetic refused by the rules of its types, checked against s4ql's rules
 several	2	=	excused: error about the database before a syntax error, a known gap
 several	83	=	excused: mattn's result of 0 rows affected after a text of several statements that ends in an empty statement, where s4ql gives SQLite's count
 several	34	=	excused: mattn's result of the statement before a last statement with RETURNING, where s4ql gives SQLite's count
@@ -3562,7 +3562,7 @@ several	14	4	reached: drop index if exists did nothing: no index of the name exi
 several	4	1	reached: drop table if exists attempt to write a readonly database
 several	14	4	reached: drop table if exists did its work
 several	10	3	reached: drop table if exists did nothing: no table of the name exists
-several	23	7	reached: evaluation error justified by SQLite's result of its operator: s4ql: division by zero
+several	20	6	reached: evaluation error justified by SQLite's result of its operator: s4ql: division by zero
 several	5	1	reached: evaluation error justified by SQLite's result of its operator: s4ql: integer overflow
 several	8	2	reached: evaluation error justified by SQLite's result of its operator: s4ql: real result that is not finite
 several	28	9	reached: insert into BLOB UNIQUE constraint failed
@@ -3850,7 +3850,7 @@ textfunctions	36	12	reached: select * of 3 columns ok
 textfunctions	34	11	reached: select of names ok
 textfunctions	3	1	reached: select of names with NULL ok
 textfunctions	3	1	reached: select with a subquery through prepare, query ok
-textfunctions	19	6	reached: statement whose subqueries each found one row or none, judged
+textfunctions	17	5	reached: statement whose subqueries each found one row or none, judged
 textfunctions	6	2	reached: subquery compared by < on either side ok
 textfunctions	3	1	reached: subquery compared by <= on either side ok
 textfunctions	13	4	reached: subquery compared by = on either side ok
@@ -3874,7 +3874,7 @@ textfunctions	3	1	reached: value on the left of = finds no row
 textfunctions	3	1	reached: value on the left of = not supported
 textfunctions	4	1	reached: value on the left of > a value of another type
 textfunctions	4	1	reached: value on the left of > finds no row
-textfunctions	3	1	reached: value on the left of >= not supported
+textfunctions	3	1	reached: value on the left of >= a value of another type
 textfunctions	18	6	read-only transaction begin ok
 textfunctions	6	2	read-only transaction commit ok on a pinned connection
 textfunctions	5	1	read-only transaction commit ok through the pool

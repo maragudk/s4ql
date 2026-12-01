@@ -3653,16 +3653,11 @@ func (p *pair) checkType(c stmttest.Call, args []any, got answer) (excuse, failu
 		}
 		return excusedType, ""
 	}
-	want := typeRule(t, p.o, c.Src, args, p.computed...)
+	want := typeRule(t, p.o, c.Src, args)
 	if p.readOnly {
 		want = readOnlyRule(t, p.o, c.Src, args)
 	}
 	if want == "" {
-		return "", ""
-	}
-	if u, ok := p.sub.updateOf(); ok && subqueryRowsOf(got) && !p.readOnly && subqueryRuleOf(t, p.o, c.Src, u, args, false, nil, false) == "" {
-		// The rule of SET, which the engine checks after it computes the subqueries, where a subquery
-		// fails first: [pair.step] judges the error.
 		return "", ""
 	}
 	if got.err != "not supported" || got.message != want {
@@ -4068,10 +4063,10 @@ func byteLength(v any) int {
 // statement that SQLite does not prepare, which gets SQLite's error, one with another number of
 // arguments than parameters, an insert that leaves a column without a value, which gets SQLite's
 // `NOT NULL constraint failed` first, and a statement whose every value has the type of its column.
-// For a statement with subqueries, values are those that the engine computed for them, or nil, as
-// [subqueryRule] says. It is "" for a statement with arithmetic, whose rules [arithmeticRefusals]
-// gives, since they come in an order that is the engine's own.
-func typeRule(t testing.TB, o *oracle, src string, args []any, values ...*s4qlpb.Value) string {
+// For a statement with subqueries, it is the rule of [subqueryRule]. It is "" for a statement with
+// arithmetic, whose rules [arithmeticRefusals] gives, since they come in an order that is the
+// engine's own.
+func typeRule(t testing.TB, o *oracle, src string, args []any) string {
 	t.Helper()
 	s, _ := stmt.Check(src)
 	if s == nil || len(args) != s.Parameters() || expressed(s) {
@@ -4079,7 +4074,7 @@ func typeRule(t testing.TB, o *oracle, src string, args []any, values ...*s4qlpb
 		return ""
 	}
 	if subqueried(s) {
-		return subqueryRule(t, o, src, s, args, false, values)
+		return subqueryRule(t, o, src, s, args, false)
 	}
 	switch s := s.(type) {
 	case *stmt.Insert:
@@ -4105,10 +4100,7 @@ func typeRule(t testing.TB, o *oracle, src string, args []any, values ...*s4qlpb
 			return ""
 		}
 		table, columns := o.columns(t, s.Table.Value)
-		return stmttest.UpdateRule(table, columns, s, args, func() bool {
-			q, bound := stmttest.FoundQuery(s.Table, s.Where, s.Subqueries, args)
-			return len(o.run(t, q, bound...).rows) > 0
-		})
+		return stmttest.UpdateRule(table, columns, s, args)
 	case *stmt.Delete:
 		if o.prepare(t, src) != nil {
 			return ""
@@ -4180,7 +4172,7 @@ func readOnlyRule(t testing.TB, o *oracle, src string, args []any) string {
 		return ""
 	}
 	if s != nil && subqueried(s) {
-		return subqueryRule(t, o, src, s, args, true, nil)
+		return subqueryRule(t, o, src, s, args, true)
 	}
 	switch s := s.(type) {
 	case *stmt.Insert:

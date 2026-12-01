@@ -281,3 +281,7 @@ The nightly does not run it; CI runs it at its default size, 30 sequences or the
 - `pair.due` gives no due error for a row of a subquery.
 - The driver check does not judge later runs of a prepared write with a subquery.
 - Generated arithmetic and text inside subqueries fell about 40% with this branch (for example "arithmetic with a column in a subquery of a delete, not supported" 13 to 7), subqueries on another table fell (deletes 58 to 44, selects 65 to 56), and "ORDER BY decides the first of several rows" fell 25 to 30%; no kind is starved.
+
+## Step 9: a refusal before any subquery (builder refuse-before-compute)
+
+Steps 2 to 4 judged a refusal of the `set` of an update as one that comes after the subqueries, as the engine then gave it. Since the piece of work of [refusals.md](refusals.md) every refusal comes before anything is computed, and the checks require it; what changed in them is under "The subqueries" there.

@@ -364,23 +364,21 @@ func TestUpdateRule(t *testing.T) {
 		{Name: "c", Type: "BLOB", Nullable: true},
 	}
 	cases := []struct {
-		src   string
-		args  []any
-		found bool
-		want  string
-		// asked reports whether the rule asks whether the update finds a row.
-		asked bool
+		src  string
+		args []any
+		want string
 	}{
 		{src: "update t set a = 'x', b = 1.5, c = ?, k = 1 where k > 1", args: []any{nil}},
 		{src: "update t set b = 1", want: "s4ql: not supported: an integer literal for the column t.b of type REAL"},
-		// The first column of SET in the order of the table, and the conditions first.
+		// The first column of SET in the order of the table, and SET before the conditions.
 		{src: "update t set c = 'x', a = 1", want: "s4ql: not supported: an integer literal for the column t.a of type TEXT"},
-		{src: "update t set a = ? where k = ?", args: []any{int64(1), "x"}, want: "s4ql: not supported: argument 2, which is text, compared with the column t.k of type INT"},
-		{src: "update t set a = ? where k = ?", args: []any{int64(1), int64(2)}, want: "s4ql: not supported: argument 1, which is an integer, for the column t.a of type TEXT"},
-		// NULL in a column that does not take it comes first, if the update finds a row.
-		{src: "update t set b = null, a = 1 where k = 1", found: true, asked: true},
-		{src: "update t set b = null, a = 1 where k = 1", asked: true, want: "s4ql: not supported: an integer literal for the column t.a of type TEXT"},
-		{src: "update t set k = ?, a = 1", args: []any{nil}, found: true, asked: true},
+		{src: "update t set a = ? where k = ?", args: []any{int64(1), "x"}, want: "s4ql: not supported: argument 1, which is an integer, for the column t.a of type TEXT"},
+		{src: "update t set a = ? where k = ?", args: []any{"y", "x"}, want: "s4ql: not supported: argument 2, which is text, compared with the column t.k of type INT"},
+		// A refusal comes before NULL in a column that does not take it, whether the update finds a row
+		// or not.
+		{src: "update t set b = null, a = 1 where k = 1", want: "s4ql: not supported: an integer literal for the column t.a of type TEXT"},
+		{src: "update t set k = ?, a = 1", args: []any{nil}, want: "s4ql: not supported: an integer literal for the column t.a of type TEXT"},
+		{src: "update t set b = null, a = 'x' where k = 1"},
 		{src: "update t set a = null, c = 1", want: "s4ql: not supported: an integer literal for the column t.c of type BLOB"},
 		{src: "update t set b = null where k = 'x'", want: "s4ql: not supported: a string literal compared with the column t.k of type INT"},
 		// SQLite's errors of the names come first, those of SET before those of WHERE, and another
@@ -394,9 +392,7 @@ func TestUpdateRule(t *testing.T) {
 		t.Run(c.src, func(t *testing.T) {
 			s, err := stmt.Check(c.src)
 			is.NotError(t, err)
-			var asked bool
-			is.Equal(t, c.want, stmttest.UpdateRule("t", columns, s.(*stmt.Update), c.args, func() bool { asked = true; return c.found }))
-			is.Equal(t, c.asked, asked)
+			is.Equal(t, c.want, stmttest.UpdateRule("t", columns, s.(*stmt.Update), c.args))
 		})
 	}
 

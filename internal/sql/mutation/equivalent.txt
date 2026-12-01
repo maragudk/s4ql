@@ -372,31 +372,31 @@ internal/engine/engine.go Conn.checkOutside condition: err != nil => false #4
 	The planted bug checkOutside: a failed read of the key then counts as no row, and the write transaction after it checks nothing either, so the bug is found by a commit that fails in SQLite either way.
 internal/engine/engine.go Conn.checkOutside remove statement: return err => #4
 	The planted bug checkOutside: a failed read of the key then counts as no row, and the write transaction after it checks nothing either, so the bug is found by a commit that fails in SQLite either way.
-internal/engine/operator.go insert.check condition: typ == s4qlpb.Type_TYPE_INT => true
+internal/engine/operator.go insert.checkTypes condition: typ == s4qlpb.Type_TYPE_INT => true
 	The planted bug convertReal: it converts a whole real for a column of every type, and the check of the log, or the rule for the type of a value where the engine then refuses the integer in a column of another type, finds the bug either way.
-internal/engine/operator.go insert.check condition: typ == s4qlpb.Type_TYPE_INTEGER => true
+internal/engine/operator.go insert.checkTypes condition: typ == s4qlpb.Type_TYPE_INTEGER => true
 	The planted bug convertReal: it converts a whole real for a column of every type, and the check of the log, or the rule for the type of a value where the engine then refuses the integer in a column of another type, finds the bug either way.
-internal/engine/operator.go insert.check operator: typ == s4qlpb.Type_TYPE_INTEGER => typ != s4qlpb.Type_TYPE_INTEGER
+internal/engine/operator.go insert.checkTypes operator: typ == s4qlpb.Type_TYPE_INTEGER => typ != s4qlpb.Type_TYPE_INTEGER
 	The planted bug convertReal: it converts a whole real for a column of every type but INTEGER, and the check of the log, or the rule for the type of a value where the engine then refuses the integer in a column of another type, finds the bug either way.
 internal/engine/operator.go insert.run condition: err != nil => false #2
 	The planted bugs skipUnique and checkOutside: an upsert that fails then counts as a row written, and the bugs are found by a commit that fails in SQLite either way.
 internal/engine/operator.go insert.run remove statement: return n, err => #2
 	The planted bugs skipUnique and checkOutside: an upsert that fails then counts as a row written, and the bugs are found by a commit that fails in SQLite either way.
-internal/engine/operator.go insert.check condition: typ == s4qlpb.Type_TYPE_INTEGER => false
+internal/engine/operator.go insert.checkTypes condition: typ == s4qlpb.Type_TYPE_INTEGER => false
 	The planted bug convertReal: it converts a real only for an INT column, and the check of the log finds a value of another type than its column either way.
-internal/engine/operator.go insert.check condition: f == math.Trunc(f) => true
+internal/engine/operator.go insert.checkTypes condition: f == math.Trunc(f) => true
 	The planted bug convertReal: it converts every real, also one that is not whole, to the integer of its whole part, and the check of the log finds a value of another type than its column either way.
-internal/engine/operator.go insert.check operator: f == math.Trunc(f) => f != math.Trunc(f)
+internal/engine/operator.go insert.checkTypes operator: f == math.Trunc(f) => f != math.Trunc(f)
 	The planted bug convertReal: it converts the reals that are not whole, to the integer of their whole part, and the check of the log finds a value of another type than its column either way.
-internal/engine/operator.go insert.check condition: math.Abs(f) < 1<<63 => true
+internal/engine/operator.go insert.checkTypes condition: math.Abs(f) < 1<<63 => true
 	The planted bug convertReal: it converts a whole real outside 64 bits too, to an integer that Go's conversion makes up, and the check of the log finds a value of another type than its column either way.
-internal/engine/operator.go insert.check operator: math.Abs(f) < 1<<63 => math.Abs(f) <= 1<<63
+internal/engine/operator.go insert.checkTypes operator: math.Abs(f) < 1<<63 => math.Abs(f) <= 1<<63
 	The planted bug convertReal: it converts the real 2^63 too, to an integer that Go's conversion makes up, and the check of the log finds a value of another type than its column either way.
-internal/engine/operator.go insert.check constant: 1<<63 => 2<<63
+internal/engine/operator.go insert.checkTypes constant: 1<<63 => 2<<63
 	The planted bug convertReal: it converts a whole real below 2^64 too, to an integer that Go's conversion makes up, and the check of the log finds a value of another type than its column either way.
-internal/engine/operator.go insert.check constant: 1<<63 => 1<<64
+internal/engine/operator.go insert.checkTypes constant: 1<<63 => 1<<64
 	The planted bug convertReal: it converts a whole real below 2^64 too, to an integer that Go's conversion makes up, and the check of the log finds a value of another type than its column either way.
-internal/engine/operator.go insert.check constant: 1<<63 => 1<<62
+internal/engine/operator.go insert.checkTypes constant: 1<<63 => 1<<62
 	The planted bug convertReal: it converts only the whole reals below 2^62, and the check of the log finds a value of another type than its column either way.
 internal/engine/tx.go Conn.ready condition: err != nil => false #3
 	The planted bug readNewest: the end of the read transaction before the new one.
@@ -1475,7 +1475,7 @@ internal/engine/operator.go update.runIn condition: errors.Is(err, expr.ErrEvalu
 internal/engine/operator.go update.runIn condition: errors.Is(err, expr.ErrEvaluation) => !errors.Is(err, expr.ErrEvaluation)
 	Only with the planted bug evalStops, which then stops and succeeds at the other errors of a new row, NOT NULL among them, another wrong answer, which the tests of the planted bugs find.
 internal/engine/operator.go update.runIn condition: err != nil => false #3
-	The comparison of the new key with the old cannot fail: update.check gives the new key the class of the key column, and only the planted bug copyAcross copies another class into it, which its other symptoms find.
+	The comparison of the new key with the old cannot fail: update.checkTypes gives the new key the class of the key column, and only the planted bug copyAcross copies another class into it, which its other symptoms find.
 internal/engine/operator.go update.runIn remove statement: return err => #3
 	As the mutant above: the comparison of the new key with the old cannot fail outside the planted bug copyAcross.
 internal/engine/operator.go update.run swap arguments: errors.Is(err, errStopped) => errors.Is(errStopped, err)

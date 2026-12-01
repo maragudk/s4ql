@@ -84,7 +84,10 @@ func TestUpsertRefusals(t *testing.T) {
 			}},
 			// Explicit NULL literal in NOT NULL column alongside mistyped column.
 			{"insert into t (k, v, w) values (1, null, 'bad') on conflict (k) do nothing", nil, nil},
+			// With DO UPDATE every refusal comes before anything is computed, so the proposed row is refused
+			// before its NOT NULL.
 			{"insert into t (k, v, w) values (1, null, 'bad') on conflict (k) do update set s = 1 where excluded.s = 1", nil, []string{
+				"s4ql: not supported: a string literal for the column t.w of type REAL",
 				"s4ql: not supported: an integer literal for the column t.s of type TEXT",
 				"s4ql: not supported: an integer literal compared with the column excluded.s of type TEXT",
 			}},
@@ -93,11 +96,13 @@ func TestUpsertRefusals(t *testing.T) {
 			// Primary-key NULL alongside mistyped column.
 			{"insert into t (k, v, w) values (null, 1, 'bad') on conflict (k) do nothing", nil, nil},
 			{"insert into t (k, v, w) values (?, 1, 'bad') on conflict (k) do update set s = excluded.v", []any{nil}, []string{
+				"s4ql: not supported: a string literal for the column t.w of type REAL",
 				"s4ql: not supported: the column excluded.v of type INT for the column t.s of type TEXT",
 			}},
 			// Omitted NOT NULL column without default alongside mistyped column.
 			{"insert into t (k, w) values (1, 'bad') on conflict (k) do nothing", nil, nil},
 			{"insert into t (k, w) values (1, 'bad') on conflict (k) do update set v = excluded.s where excluded.w = 'x'", nil, []string{
+				"s4ql: not supported: a string literal for the column t.w of type REAL",
 				"s4ql: not supported: the column excluded.s of type TEXT for the column t.v of type INT",
 				"s4ql: not supported: a string literal compared with the column excluded.w of type REAL",
 			}},

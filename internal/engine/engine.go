@@ -280,9 +280,10 @@ func (c *Conn) begin(ctx context.Context) (writeTx, error) {
 //
 // A select fails, in this order, with SQLite's `no such table`, with `no such column` for a column of
 // its select list, and then for one of its conditions, as SQLite looks them up, with `string or blob
-// too big` for a value of a condition that is longer than the limit, and with "not supported" for the
-// first value of a condition, in the order of the text, that is not NULL and is of another type than
-// its column. It gives the rows of the table for which every condition is true, with SQLite's
+// too big` for an argument or a literal alone of a condition that is longer than the limit, and then,
+// condition by condition in the order of the text, with `string or blob too big` for a literal inside
+// an expression and with "not supported" for a value that is not NULL and is of another type than its
+// column. It gives the rows of the table for which every condition is true, with SQLite's
 // comparisons; a comparison with NULL is never true. The rows come in the order of the key of the
 // access that the engine chooses for the conditions, the primary key or an index, or in its reverse,
 // as the engine draws it for each query: SQLite leaves the order unspecified.
@@ -291,13 +292,18 @@ func (c *Conn) begin(ctx context.Context) (writeTx, error) {
 // the order of the key, and count each, also a row whose values an update does not change. They
 // fail, in this order, with SQLite's `no such table`, with `no such column` for a column of SET, the
 // first in the order of the text, and then for one of WHERE, as for a select, with `string or blob
-// too big` for a value of SET and then of WHERE that is longer than the limit, with "not supported"
-// for a value of WHERE of another type than its column, with SQLite's error of a read-only
-// transaction, with SQLite's `NOT NULL constraint failed` for the first column of SET, in the order
-// of the table, that does not take NULL and gets it, if the update finds a row, with "not supported"
-// for the first value of SET, in the order of the table, of another type than its column, and then,
-// row by row, with `string or blob too big` for a row that is longer than the limit and with
-// SQLite's error of a key that exists, for an update that gives a row the key of another.
+// too big` for an argument or a literal alone of SET and then of WHERE that is longer than the limit;
+// in a write transaction, with `string or blob too big` for a literal inside an expression of SET,
+// and with "not supported" for the first value of SET, in the order of the table, of another type
+// than its column; then, condition by condition in the order of the text, also in a read-only
+// transaction, with `string or blob too big` for a literal inside an expression of WHERE and with
+// "not supported" for a value of WHERE of another type than its column; all of these before anything
+// is computed. Then they fail with SQLite's error
+// of a read-only transaction, with SQLite's `NOT NULL constraint failed` for the first column of SET,
+// in the order of the table, that does not take NULL and gets it, if the update finds a row, and then,
+// row by row, with `string or blob too big` for a
+// row that is longer than the limit and with SQLite's error of a key that exists, for an update that
+// gives a row the key of another.
 //
 // A select, an update, or a delete with a scalar subquery in its WHERE gives the errors of its
 // subquery where SQLite gives them: in a select, `no such table` for the table of a subquery after

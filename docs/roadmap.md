@@ -44,6 +44,8 @@ Rejected for now, to be decided later: join variants such as comma joins and `NA
 
 Where the outcome of a statement depends on the order in which rows are visited or expressions are computed, s4ql follows the rules below, and the outcome is judged as SQLite's for that order. They are s4ql's own: where SQLite's planner reads in another order, these rules still hold ([the spec](spec.md): "SQLite's plan is not part of the oracle"). How the tests check them is in [the engine's README](../internal/engine/README.md) and in the files of [the todo](todo.md).
 
+**A refusal comes first.** A statement that s4ql refuses as not supported is refused before any value is computed and before any row is read. This holds for the type of a value of `set`, in an `update` and in `do update`, and for the type of a value of the row that an upsert with `do update` proposes. Each comes before the constants, the subqueries, the access, and `NOT NULL`, also on an empty table. In a read-only transaction, SQLite refuses the write before it looks at a value of `set`, so no type of `set` is checked there. An `update` and a `delete` there still refuse a type of `where` before the error of the write; `do update` checks no type there, neither of its `where` nor of its proposed row, and gives the error of the write.
+
 The rows:
 
 - **The access.** A statement reads by the access that the engine's fixed rules choose from its `where`, its `order by`, and whether it has a `limit` ([Slice 9](#slice-9-indexes) and [Slice 13](#slice-13-order-by-and-limit-on-select)). A row that the access does not read is not evaluated, so a condition that serves the access guards every other condition, wherever it stands in the text.

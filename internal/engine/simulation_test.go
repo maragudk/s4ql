@@ -2377,9 +2377,9 @@ func (r *run) verify(ctx context.Context) {
 				r.event("subqueries of their own: subquery that gave ErrSubqueryRows")
 				continue
 			}
-			// The values that the engine computed decide the order of the rule, as whether an update
-			// changes a row before the types of its SET, so each must be SQLite's first.
-			if _, _, failure := r.flattened(o, a, a.src, oracleValues(a.args), "refused of their own"); failure != "" {
+			// Each value that the engine computed for a subquery must be SQLite's first. Only a statement that
+			// failed with an evaluation error on a row can have one: a refused statement computed none.
+			if _, _, failure := r.flattened(o, a, a.src, oracleValues(a.args), "failed of their own"); failure != "" {
 				r.violate(ctx, "the statement %v at commit %v: %v", a.id, k, failure)
 			}
 			if s, _ := stmt.Check(a.src); s != nil && expressed(s) {
@@ -2388,7 +2388,7 @@ func (r *run) verify(ctx context.Context) {
 				}
 				continue
 			}
-			if want := typeRule(r.t, o, a.src, oracleValues(a.args), r.computed(a)...); a.answer.message != want {
+			if want := typeRule(r.t, o, a.src, oracleValues(a.args)); a.answer.message != want {
 				r.violate(ctx, "the statement %v, %q, at commit %v gives %q, and the rule for the type of a value %q", a.id, a.src, k, a.answer.message, want)
 			}
 		}
@@ -2578,8 +2578,8 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 			if a.typeRefused || a.answer.err == evaluationError {
 				// A read-only transaction refuses an insert before it looks at its value, and runs a
 				// select. The values that the engine computed must be SQLite's, as for a statement of its
-				// own that was refused.
-				if _, _, failure := r.flattened(o, a, a.src, oracleValues(a.args), "refused in a transaction"); failure != "" {
+				// own that failed; a refused statement computed none.
+				if _, _, failure := r.flattened(o, a, a.src, oracleValues(a.args), "failed in a transaction"); failure != "" {
 					r.violate(ctx, "the statement %v of the transaction %v (%v), which began at commit %v: %v", a.id, tx.id, kind, at, failure)
 				}
 				if s, _ := stmt.Check(a.src); s != nil && expressed(s) {
@@ -2591,7 +2591,7 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 					r.event("statements with arithmetic refused or failed in a transaction, checked by the rules")
 					continue
 				}
-				want := typeRule(r.t, o, a.src, oracleValues(a.args), r.computed(a)...)
+				want := typeRule(r.t, o, a.src, oracleValues(a.args))
 				if tx.readOnly {
 					want = readOnlyRule(r.t, o, a.src, oracleValues(a.args))
 				}
@@ -2603,7 +2603,7 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 			if a.position == "" || (a.state != succeeded && a.state != sqliteFailed) {
 				continue
 			}
-			if want := typeRule(r.t, o, a.src, oracleValues(a.args), r.computed(a)...); a.state == succeeded && want != "" {
+			if want := typeRule(r.t, o, a.src, oracleValues(a.args)); a.state == succeeded && want != "" {
 				// The check of the log does not see an insert of a transaction that did not commit.
 				r.violate(ctx, "the statement %v, %q, of the transaction %v (%v) succeeded, and stores a value of another type than its column: %v", a.id, a.src, tx.id, kind, want)
 			}
@@ -2699,17 +2699,22 @@ func (r *run) arithmetic(o *oracle, a *attempt, readOnly bool) string {
 	if err := o.prepare(r.t, a.src); err != nil {
 		// An update or a delete with two subqueries of `*` of more than one column, which SQLite does not
 		// prepare, is refused by the rule of [subqueryRule], whatever arithmetic it has.
-		if want := subqueryRule(r.t, o, a.src, s, args, readOnly, r.computed(a)); want != "" && a.answer.message == want {
+		if want := subqueryRule(r.t, o, a.src, s, args, readOnly); want != "" && a.answer.message == want {
 			return ""
 		}
 		return fmt.Sprintf("gives %q, and SQLite gives %v", a.answer.message, sqliteText(r.t, err))
 	}
+	refusals := arithmeticRefusals(r.t, o, s, args, readOnly)
 	if a.answer.err != evaluationError {
-		if refusals := arithmeticRefusals(r.t, o, s, args, readOnly); !slices.Contains(refusals, a.answer.message) {
+		if !slices.Contains(refusals, a.answer.message) {
 			return fmt.Sprintf("gives %q, and the rules of the types of arithmetic %q", a.answer.message, refusals)
 		}
 		r.event("statements with arithmetic refused by the rules of its types")
 		return ""
+	}
+	if len(refusals) > 0 {
+		// A refusal comes before anything is computed.
+		return fmt.Sprintf("gives %q, and the rules of the types of arithmetic refuse it first with one of %q", a.answer.message, refusals)
 	}
 	ee := a.answer.eval
 	if ee == nil {
@@ -2740,11 +2745,11 @@ func (r *run) arithmetic(o *oracle, a *attempt, readOnly bool) string {
 // o, the state that it saw, in a read-only transaction if readOnly, against the rule of a subquery
 // used as a value: the error must be at the first subquery, in the order of the conditions, that
 // finds two rows or more after its LIMIT on that state, as [subqueryCall.rowsError] says, where
-// SQLite gives the value of the first of them; and the rules that come before the engine computes
-// the subqueries must give nothing, those of [subqueryRuleOf] without the SET of an update, which the
-// engine checks after, or for a statement with arithmetic, but an update, any of
-// [arithmeticRefusals]. An update or a delete in a read-only transaction computes nothing, so it
-// never has the error. It gives what is wrong, or "".
+// SQLite gives the value of the first of them; and no rule of a refusal may give anything, since
+// every refusal comes before the engine computes a subquery: neither [subqueryRule], also of the SET
+// of an update, nor, for a statement with arithmetic, any of [arithmeticRefusals]. An update or a
+// delete in a read-only transaction computes nothing, so it never has the error. It gives what is
+// wrong, or "".
 func (r *run) subqueryRows(o *oracle, a *attempt, readOnly bool) string {
 	s, _ := stmt.Check(a.src)
 	args := oracleValues(a.args)
@@ -2757,14 +2762,12 @@ func (r *run) subqueryRows(o *oracle, a *attempt, readOnly bool) string {
 	if err := o.prepare(r.t, a.src); err != nil {
 		return fmt.Sprintf("gives %q, and SQLite gives %v", a.answer.message, sqliteText(r.t, err))
 	}
-	if _, isUpdate := s.(*stmt.Update); expressed(s) && !isUpdate {
+	if expressed(s) {
 		if refusals := arithmeticRefusals(r.t, o, s, args, readOnly); len(refusals) > 0 {
 			return fmt.Sprintf("gives %q, and the rules of the types of arithmetic refuse it first with one of %q", a.answer.message, refusals)
 		}
-	} else if !expressed(s) {
-		if rule := subqueryRuleOf(r.t, o, a.src, s, args, readOnly, nil, false); rule != "" {
-			return fmt.Sprintf("gives %q, and the rule for the type of a value %q comes first", a.answer.message, rule)
-		}
+	} else if rule := subqueryRule(r.t, o, a.src, s, args, readOnly); rule != "" {
+		return fmt.Sprintf("gives %q, and the rule for the type of a value %q comes first", a.answer.message, rule)
 	}
 	if why := newSubqueryCall(r.t, o, a.src, s, args).rowsError(a.answer.eval.Span.Start); why != "" {
 		return fmt.Sprintf("gives %q, which %v", a.answer.message, why)
@@ -2786,7 +2789,9 @@ func (r *run) computed(a *attempt) []*s4qlpb.Value {
 // the statement, as [attempt.subqueries] holds them, each value must be the one that SQLite finds on
 // the database of o, as [subqueryCall.check] says, and SQLite runs the text with each subquery
 // replaced by a parameter bound to that value, as [subqueryCall.flatten] gives it. A
-// statement whose subqueries the engine did not compute, and one of no attempt, runs as it is. What
+// statement whose subqueries the engine did not compute, and one of no attempt, runs as it is. A
+// statement that the engine refused computed none, since a refusal comes before anything is computed,
+// so values of one are a violation. What
 // the values reach is counted as events after where, and not for an empty where, as for the log that
 // a transaction began from, whose values [run.verify] counts.
 func (r *run) flattened(o *oracle, a *attempt, src string, args []any, where string) (string, []any, string) {
@@ -2798,6 +2803,9 @@ func (r *run) flattened(o *oracle, a *attempt, src string, args []any, where str
 	r.mu.Unlock()
 	if computed == nil {
 		return src, args, ""
+	}
+	if a.answer.err == "not supported" {
+		return src, args, fmt.Sprintf("the engine computed %v subqueries of %q, which it refused, where a refusal comes before anything is computed", len(computed), src)
 	}
 	s, err := stmt.Check(src)
 	if err != nil || s == nil || !subqueried(s) || len(args) != s.Parameters() {

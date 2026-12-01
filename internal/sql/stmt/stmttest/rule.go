@@ -76,13 +76,19 @@ func ColumnOf(columns []TableColumn, name stmt.Name) int {
 // before SQLite looks at a type. A column that the list leaves out gets its default, which is of the
 // type of its column.
 func TypeRule(table string, columns []TableColumn, insert *stmt.Insert, args []any) string {
+	return typeRule(table, columns, insert, args, true)
+}
+
+// typeRule is [TypeRule], which gives "" for NULL in a column that does not take it only if
+// notNullFirst.
+func typeRule(table string, columns []TableColumn, insert *stmt.Insert, args []any, notNullFirst bool) string {
 	positions, ok := Positions(columns, insert)
 	if !ok || len(args) != insert.Parameters() {
 		return ""
 	}
 	values := valuesOf(columns, positions)
 	for position, i := range values {
-		if c := columns[position]; !takesNull(c) && (i < 0 && defaultIsNull(c) || i >= 0 && isNull(insert.Values[i], args)) {
+		if c := columns[position]; notNullFirst && !takesNull(c) && (i < 0 && defaultIsNull(c) || i >= 0 && isNull(insert.Values[i], args)) {
 			return ""
 		}
 	}
@@ -214,16 +220,16 @@ func ConditionRule(table string, columns []TableColumn, s *stmt.Select, args []a
 
 // UpdateRule of the update u of the table of the name, as the table stores it, and of the columns,
 // in the order of the table, with the arguments args as for [TypeRule]: s4ql's "not supported" for
-// the first condition of its WHERE whose value is of another type than its column, as for a select,
-// and then for the first column of its SET, in the order of the table, whose value is of another type
-// than the column, as for an insert. found reports whether the WHERE holds for a row of the table,
-// and the rule asks it only when SET gives NULL to a column that does not take it, which gets SQLite's
-// `NOT NULL constraint failed` first when the update finds a row. The rule is "" where every value
-// has the type of its column, and where SQLite gives its own error first: for a column of SET, and
-// then of WHERE, that the table does not have, and for another number of arguments than parameters.
-// It panics for an update with arithmetic or a column alone, which [HasExpression] reports, whose
-// refusals the engine gives in an order of its own: [ArithmeticRefusals] gives each that may come.
-func UpdateRule(table string, columns []TableColumn, u *stmt.Update, args []any, found func() bool) string {
+// the first column of its SET, in the order of the table, whose value is of another type than the
+// column, and then for the first condition of its WHERE whose value is of another type than its
+// column, as for a select. A refusal comes before anything is computed or read, so also before
+// SQLite's `NOT NULL constraint failed` of a column of SET, whether the update finds a row or not. The
+// rule is "" where every value has the type of its column, and where SQLite gives its own error
+// first: for a column of SET, and then of WHERE, that the table does not have, and for another number
+// of arguments than parameters. It panics for an update with arithmetic or a column alone, which
+// [HasExpression] reports, whose refusals the engine gives in an order of its own: [ArithmeticRefusals]
+// gives each that may come.
+func UpdateRule(table string, columns []TableColumn, u *stmt.Update, args []any) string {
 	if HasExpression(u) {
 		panic("stmttest: UpdateRule of an update with an arithmetic expression or a column alone, whose refusals come in the engine's own order: see ArithmeticRefusals")
 	}
@@ -241,17 +247,6 @@ func UpdateRule(table string, columns []TableColumn, u *stmt.Update, args []any,
 	if _, missing := MissingColumn(columns, &stmt.Select{Where: u.Where}); missing {
 		return ""
 	}
-	if rule := WhereRule(table, columns, u.Where, args); rule != "" {
-		return rule
-	}
-	for position, c := range columns {
-		if i, ok := byPosition[position]; ok && !takesNull(c) && isNull(u.Set[i].Value, args) {
-			if found() {
-				return ""
-			}
-			break
-		}
-	}
 	for position, c := range columns {
 		i, ok := byPosition[position]
 		if !ok {
@@ -261,7 +256,7 @@ func UpdateRule(table string, columns []TableColumn, u *stmt.Update, args []any,
 			return fmt.Sprintf("s4ql: not supported: %v for the column %v.%v of type %v", what, table, c.Name, c.Type)
 		}
 	}
-	return ""
+	return WhereRule(table, columns, u.Where, args)
 }
 
 // HasExpression reports whether the statement s has an arithmetic expression or a column alone, as
