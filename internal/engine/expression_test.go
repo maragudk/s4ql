@@ -990,7 +990,11 @@ var arithmeticCases = slices.Concat([]stmttest.Call{
 // forward, by the primary key and by an index; the values of SET in the order of the text; the
 // conditions of a WHERE in the order of the text; the left operand before the right; and the WHERE
 // of every row before the first change, for an update that sets the key and for one with
-// RETURNING, where a change in one pass would fail on an earlier row.
+// RETURNING, where a change in one pass would fail on an earlier row; and the change of a row in one
+// pass before the WHERE of the next. The constants of SET before those of the WHERE; a part without
+// a column inside an expression with a column computed with it, for each row; the values of SET
+// before NOT NULL; and a value of SET that is NULL for a column that does not take it, which fails
+// once the update finds a row where no value has a column, and is checked with each row otherwise.
 func writeOrderCases() []stmttest.Call {
 	return slices.Concat([]stmttest.Call{{Src: "begin"}, {Src: "delete from n"}}, arithmeticRows, []stmttest.Call{
 		{Src: "delete from n where 10 / (k - 1) + 10 / (k - 6) > 0"},
@@ -1000,6 +1004,14 @@ func writeOrderCases() []stmttest.Call {
 		{Src: "delete from n where (9223372036854775807 + k) + 10 / (k - k) > 0"},
 		{Src: "update n set k = k + 100, j = j + 9223372036854775807 where 10 / (6 - k) > 0"},
 		{Src: "update n set j = j + 9223372036854775807 where 10 / (6 - k) > 0 returning k"},
+		{Src: "update n set j = 10 / (k - 1) where 10 / (k - 2) <> 0"},
+		{Src: "update n set j = 9223372036854775807 + 1 where k > 10 / (1 - 1)"},
+		{Src: "delete from n where (9223372036854775807 + k) + 2 / ? > 0", Args: []any{int64(0)}},
+		{Src: "delete from n where k > 100 and (2 / ?) / (k - i) > 0", Args: []any{int64(0)}},
+		{Src: "update n set u = i + 0, j = 10 / (k - k) where k = 6"},
+		{Src: "update n set k = k, u = null where 10 / (k - 5) < 0"},
+		{Src: "update n set k = k + 0, u = null where 10 / (k - 5) < 0"},
+		{Src: "update n set k = 7, u = null where 10 / (k - 5) < 0"},
 		{Src: "rollback"},
 	})
 }
