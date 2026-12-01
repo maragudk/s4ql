@@ -2,7 +2,7 @@
 
 `internal/sqlite/browser` holds what a Go program needs to run `internal/sqlite` in a web browser: the official SQLite WebAssembly build, the JavaScript between that build and Go, and a runner that executes such a program in headless Chromium.
 
-The Go side is a second implementation of the binding's API, in `../sqlite_browser.go` and `../faultvfs/faultvfs_browser.go`. It is built with `GOOS=js GOARCH=wasm` and the tag `s4ql_browser`.
+The Go side is a second implementation of the binding's API, in `../sqlite_browser.go` and `../faultvfs/faultvfs_browser.go`. It is built with `GOOS=js GOARCH=wasm` and the tag `s4ql_browser`. What it has in common with the cgo build is in `../shared.go` and `../faultvfs/shared.go`, which both builds use.
 
 It exists so that the real storage core, `internal/core` with `internal/sim` and `internal/store/simstore`, can run as a simulator on the project's site. The tag is for that simulator only. Browser support for users of the library is not promised.
 
