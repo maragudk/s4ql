@@ -1216,7 +1216,8 @@ func (tx *Tx) ScanRange(ctx context.Context, name string, lower, upper Bound) it
 }
 
 // Rollback the transaction: nothing of it is kept. It returns nil on a transaction that the
-// instance ended because it lost its lease, and on one whose connection [DB.Close] closed. On a
+// instance ended because it lost its lease, and on one whose connection [DB.Close] closed, and the
+// error of the stop on one whose transaction of the cache SQLite rolled back for an error. On a
 // transaction that the instance ended while a scan of it runs, such as from the body of a loop over
 // the scan, the writer lock is given back only when the scan ends, so a [DB.Begin] in that body waits
 // for itself.
@@ -1231,6 +1232,13 @@ func (tx *Tx) Rollback(ctx context.Context) error {
 		return nil
 	}
 	defer tx.leave(ctx)
+	if tx.c.c.Autocommit() {
+		// The connection has lost the transaction of the cache to an error that SQLite rolled it back
+		// for, such as an I/O error of a statement that writes, which stopped the instance or stops it
+		// now: the error is that of the stop.
+		tx.c.forget()
+		return tx.d.cacheError(ctx, "rollback", errTxEnded)
+	}
 	return tx.rollback(ctx)
 }
 

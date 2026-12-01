@@ -88,6 +88,15 @@ var hammerWorkload = workload{
 	faults:    simstore.AllFaults(),
 }
 
+// diskWorkload is [singleWorkload] with two instances that compete for the lease, a crash, a close,
+// and caches with syncs on whose disk fails: see [run.disk].
+var diskWorkload = func() workload {
+	w := singleWorkload
+	w.instances, w.crashes, w.closes = 2, 1, 1
+	w.syncs, w.diskFaults = true, 4
+	return w
+}()
+
 // What each workload must reach, at least, in the seeds of the default run of [TestSimulation]:
 // each kind of result, fault, and event, by the names of [tally.reached]. A minimum is a quarter of
 // what the seeds reached on 2026-11-18, for each kind that they reached four times at least. A run
@@ -344,6 +353,89 @@ var (
 		"writes stuck":                                    133,
 	}
 
+	// diskReaches is what the 20 seeds of the default run of [diskWorkload] must reach: a quarter of
+	// what they reached on 2026-12-01, when the workload came. Over 1000 seeds it then reached each
+	// kind of fault of the disk between 537 and 667 times, and a stop and an open again for nearly
+	// each; the rest of what fired was met by a close or an open, or swallowed by SQLite's rollback.
+	diskReaches = map[string]int64{
+		"bounded scans on a descending column": 1,
+		"broken reads":                         14,
+		"callers that gave up":                 38,
+		"calls with no answer":                 13,
+		"commits":                              76,
+		"commits of nothing":                   20,
+		"conflicts":                            2,
+		"crashes":                              5,
+		"cut-offs":                             3,
+		"deletes of a blob key":                15,
+		"deletes of a text key":                1,
+		"deletes of the key -0.0":              2,
+		"errors of a transaction that SQLite ended": 2,
+		"event catch_up/caught_up":                  16,
+		"event catch_up/failed":                     2,
+		"event checkpoint/checkpointed":             72,
+		"event checkpoint/failed":                   3,
+		"event commit/committed":                    65,
+		"event commit/committed_and_stopped":        10,
+		"event commit/empty":                        20,
+		"event commit/not_committed":                4,
+		"event lease/released/failed":               2,
+		"event lease/released/released":             30,
+		"event lease/renewed/renewed":               54,
+		"event lease/renewed/unknown":               5,
+		"event lease/taken/taken":                   34,
+		"event refusal/refused":                     316,
+		"event stop/closed":                         21,
+		"event stop/local_failure":                  18,
+		"event unknown_outcome/renewal/renewed":     2,
+		"failed commits":                            4,
+		"failed full-disk writes":                   4,
+		"failed reads":                              3,
+		"failed spool reads":                        1,
+		"failed spool writes":                       2,
+		"failed syncs":                              4,
+		"failed writes":                             3,
+		"faults of the disk that did not fire":      23,
+		"indexes created":                           12,
+		"indexes refused":                           7,
+		"instances closed and opened":               7,
+		"lost requests":                             13,
+		"lost responses":                            17,
+		"opens after a failed full-disk write":      3,
+		"opens after a failed read":                 3,
+		"opens after a failed spool read":           1,
+		"opens after a failed spool write":          2,
+		"opens after a failed sync":                 4,
+		"opens after a failed write":                3,
+		"outages":                                   1,
+		"pinned scans":                              6,
+		"reads":                                     185,
+		"reads overtaken by a commit":               2,
+		"refused reads":                             198,
+		"refused upserts of NULL":                   5,
+		"restarts after a crash":                    5,
+		"restarts that recovered from WAL":          1,
+		"rollbacks":                                 11,
+		"scans by an index":                         10,
+		"scans by the primary key":                  27,
+		"slow ways":                                 30,
+		"stops":                                     18,
+		"stops for a failed full-disk write":        3,
+		"stops for a failed read":                   3,
+		"stops for a failed spool read":             1,
+		"stops for a failed spool write":            2,
+		"stops for a failed sync":                   4,
+		"stops for a failed write":                  3,
+		"timeouts that expired":                     164,
+		"transactions refused at start":             129,
+		"upserts with NULL":                         11,
+		"upserts with a blob key":                   14,
+		"upserts with a text key":                   11,
+		"upserts with the key -0.0":                 2,
+		"writes applied late":                       2,
+		"writes stuck":                              6,
+	}
+
 	// lateReaches is what the 10 seeds of the default run of [lateWrites] must reach.
 	lateReaches = map[string]int64{
 		"bounded scans on a descending column":     1,
@@ -458,6 +550,30 @@ var markers = map[string]string{
 	"moves of a clock":                     " clock",
 	"crashes":                              " crashes",
 	"timeouts that expired":                " expires",
+	// The faults of the disk that fired, the stops for them, and the opens after those stops, by
+	// their kinds in [diskFaultKinds]: see [run.disk] and [run.stopped].
+	"failed reads":                              "failed a read",
+	"failed writes":                             "failed a write",
+	"failed full-disk writes":                   "failed a full-disk write",
+	"failed syncs":                              "failed a sync",
+	"failed spool reads":                        "failed a spool read",
+	"failed spool writes":                       "failed a spool write",
+	"stops for a failed read":                   "stopped for the failed read",
+	"stops for a failed write":                  "stopped for the failed write",
+	"stops for a failed full-disk write":        "stopped for the failed full-disk write",
+	"stops for a failed sync":                   "stopped for the failed sync",
+	"stops for a failed spool read":             "stopped for the failed spool read",
+	"stops for a failed spool write":            "stopped for the failed spool write",
+	"opens after a failed read":                 "open again after the failed read",
+	"opens after a failed write":                "open again after the failed write",
+	"opens after a failed full-disk write":      "open again after the failed full-disk write",
+	"opens after a failed sync":                 "open again after the failed sync",
+	"opens after a failed spool read":           "open again after the failed spool read",
+	"opens after a failed spool write":          "open again after the failed spool write",
+	"opens that failed for the disk":            "failed for the failed ",
+	"faults of the disk that did not fire":      "did not fail the ",
+	"failed reads that a rollback swallowed":    "rollback of SQLite swallowed the failed read",
+	"errors of a transaction that SQLite ended": "the transaction of the cache has ended",
 }
 
 func (y *tally) add(seed uint64, s simulation) {
@@ -569,7 +685,7 @@ func (y *tally) log(t *testing.T, w workload) {
 // [TestTx_Savepoint_random], which reads only -replay.
 var (
 	replay         = flag.String("replay", "", "replay this one seed in TestSimulation and TestTx_Savepoint_random, and nothing else, and log its trace or its steps")
-	replayWorkload = flag.String("workload", "single", "workload of the replay: single, full, hammer, late, or idle")
+	replayWorkload = flag.String("workload", "single", "workload of the replay: single, full, hammer, late, idle, or disk")
 	replayBug      = flag.String("bug", "", "planted bug whose workload the replay runs")
 	replayControl  = flag.Bool("control", false, "replay the control of the bug")
 	replayClean    = flag.Bool("clean", false, "replay the workload of the bug without the bug")
@@ -599,6 +715,7 @@ func TestSimulation(t *testing.T) {
 		{name: "should give the same trace when a seed is run twice, and no violations, with callers that never pause", workload: hammerWorkload, replay: "hammer", seeds: 30, reaches: hammerReaches},
 		{name: "should give the same trace when a seed is run twice, and no violations, with writes that land long after they were sent", workload: lateWrites(func(w *workload) {}), replay: "late", seeds: 10, reaches: lateReaches},
 		{name: "should give the same trace when a seed is run twice, and no violations, with write transactions that sit idle while their instance is cut off", workload: idling(func(w *workload) {}), replay: "idle", seeds: 20, reaches: idleReaches},
+		{name: "should give the same trace when a seed is run twice, and no violations, with a disk that fails reads, writes, and syncs of the cache, and of the spool files, and fills up", workload: diskWorkload, replay: "disk", seeds: 20, reaches: diskReaches},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
@@ -695,6 +812,8 @@ func replaySeed(t *testing.T) {
 		w = lateWrites(func(*workload) {})
 	case "idle":
 		w = idling(func(*workload) {})
+	case "disk":
+		w = diskWorkload
 	default:
 		t.Fatalf("no workload is named %v", *replayWorkload)
 	}
