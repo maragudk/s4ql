@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"net/http/httptrace"
 	"net/url"
+	"os"
 	"path/filepath"
 	"runtime"
 	"runtime/metrics"
@@ -106,16 +107,16 @@ func TestClient_answers(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				f := newFake(t)
-				f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
+				f.SetHook(func(w http.ResponseWriter, r *http.Request) bool {
 					if r.Method != http.MethodPut {
 						return false
 					}
 					if test.answer.status == 307 {
-						w.Header().Set("Location", f.srv.URL+"/bucket/elsewhere")
+						w.Header().Set("Location", f.URL+"/bucket/elsewhere")
 					}
-					fail(w, test.answer.status, test.answer.code)
+					s3test.Fail(w, test.answer.status, test.answer.code)
 					return true
-				}
+				})
 				c := f.client(t)
 				var err error
 				if op == "create" {
@@ -128,34 +129,34 @@ func TestClient_answers(t *testing.T) {
 				} else {
 					is.True(t, isUnknown(err), fmt.Sprint(err))
 				}
-				is.Equal(t, 1, f.count(http.MethodPut, "k"))
+				is.Equal(t, 1, f.Count(http.MethodPut, "k"))
 			})
 		}
 	}
 
 	t.Run("should not follow a redirect of a write, also of empty content", func(t *testing.T) {
 		f := newFake(t)
-		f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
-			if key(r) != "k" {
+		f.SetHook(func(w http.ResponseWriter, r *http.Request) bool {
+			if f.Key(r) != "k" {
 				return false
 			}
-			w.Header().Set("Location", f.srv.URL+"/bucket/elsewhere")
-			fail(w, http.StatusTemporaryRedirect, "TemporaryRedirect")
+			w.Header().Set("Location", f.URL+"/bucket/elsewhere")
+			s3test.Fail(w, http.StatusTemporaryRedirect, "TemporaryRedirect")
 			return true
-		}
+		})
 		_, err := f.client(t).Create(t.Context(), "k", strings.NewReader(""), nil)
 		is.True(t, isUnknown(err), fmt.Sprint(err))
-		is.Equal(t, 1, f.count(http.MethodPut, "k"))
-		is.Equal(t, 0, f.count(http.MethodPut, "elsewhere"))
+		is.Equal(t, 1, f.Count(http.MethodPut, "k"))
+		is.Equal(t, 0, f.Count(http.MethodPut, "elsewhere"))
 	})
 
 	t.Run("should report a success without an ETag as an unknown outcome", func(t *testing.T) {
 		f := newFake(t)
-		f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
+		f.SetHook(func(w http.ResponseWriter, r *http.Request) bool {
 			_, _ = io.Copy(io.Discard, r.Body)
 			w.WriteHeader(http.StatusOK)
 			return true
-		}
+		})
 		_, err := f.client(t).Create(t.Context(), "k", strings.NewReader("data"), nil)
 		is.True(t, isUnknown(err), fmt.Sprint(err))
 	})
@@ -164,29 +165,29 @@ func TestClient_answers(t *testing.T) {
 		t.Setenv("AWS_MAX_ATTEMPTS", "5")
 		t.Setenv("AWS_RETRY_MODE", "adaptive")
 		f := newFake(t)
-		f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
-			fail(w, http.StatusServiceUnavailable, "SlowDown")
+		f.SetHook(func(w http.ResponseWriter, r *http.Request) bool {
+			s3test.Fail(w, http.StatusServiceUnavailable, "SlowDown")
 			return true
-		}
+		})
 		c := f.client(t)
 		_, err := c.Create(t.Context(), "k", strings.NewReader("data"), nil)
 		is.True(t, isUnknown(err), fmt.Sprint(err))
-		is.Equal(t, 1, f.count(http.MethodPut, "k"))
+		is.Equal(t, 1, f.Count(http.MethodPut, "k"))
 		_, _, err = c.Get(t.Context(), "k")
 		is.True(t, err != nil)
-		is.Equal(t, 1, f.count(http.MethodGet, "k"))
+		is.Equal(t, 1, f.Count(http.MethodGet, "k"))
 	})
 
 	t.Run("should fail a read where no object is with ErrNotFound, and other answers with other errors", func(t *testing.T) {
 		f := newFake(t)
-		f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
-			switch key(r) {
+		f.SetHook(func(w http.ResponseWriter, r *http.Request) bool {
+			switch f.Key(r) {
 			case "no-bucket":
-				fail(w, http.StatusNotFound, "NoSuchBucket")
+				s3test.Fail(w, http.StatusNotFound, "NoSuchBucket")
 			case "denied":
-				fail(w, http.StatusForbidden, "AccessDenied")
+				s3test.Fail(w, http.StatusForbidden, "AccessDenied")
 			case "broken":
-				fail(w, http.StatusInternalServerError, "InternalError")
+				s3test.Fail(w, http.StatusInternalServerError, "InternalError")
 			case "no-etag":
 				w.Header().Set("Content-Length", "4")
 				_, _ = w.Write([]byte("data"))
@@ -199,7 +200,7 @@ func TestClient_answers(t *testing.T) {
 				return false
 			}
 			return true
-		}
+		})
 		c := f.client(t)
 		_, _, err := c.Get(t.Context(), "missing")
 		is.True(t, errors.Is(err, store.ErrNotFound), fmt.Sprint(err))
@@ -226,58 +227,58 @@ func TestClient_connections(t *testing.T) {
 		// A read first, so that the write goes out on a connection that is reused, where net/http
 		// would send a request again if it could.
 		_, _, _ = c.Get(t.Context(), "warm")
-		f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
+		f.SetHook(func(w http.ResponseWriter, r *http.Request) bool {
 			if r.Method != http.MethodPut {
 				return false
 			}
 			data, _ := io.ReadAll(r.Body)
-			f.put(key(r), data)
-			cut(w)
+			f.Put(f.Key(r), data)
+			s3test.Cut(w)
 			return true
-		}
+		})
 		_, err := c.Create(t.Context(), "k", strings.NewReader("data"), sum("data"))
 		is.True(t, isUnknown(err), fmt.Sprint(err))
-		is.Equal(t, 1, f.count(http.MethodPut, "k"))
-		_, ok := f.object("k")
+		is.Equal(t, 1, f.Count(http.MethodPut, "k"))
+		_, ok := f.Object("k")
 		is.True(t, ok)
 	})
 
 	t.Run("should report a swap as an unknown outcome when the connection is cut after the store applied it, and send it once", func(t *testing.T) {
 		f := newFake(t)
 		c := f.client(t)
-		v := store.Version(f.put("k", []byte("one")))
+		v := store.Version(f.Put("k", []byte("one")))
 		_, _, _ = c.Get(t.Context(), "warm")
-		f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
+		f.SetHook(func(w http.ResponseWriter, r *http.Request) bool {
 			if r.Method != http.MethodPut {
 				return false
 			}
 			data, _ := io.ReadAll(r.Body)
-			f.put(key(r), data)
-			cut(w)
+			f.Put(f.Key(r), data)
+			s3test.Cut(w)
 			return true
-		}
+		})
 		_, err := c.Swap(t.Context(), "k", v, strings.NewReader("two"), sum("two"))
 		is.True(t, isUnknown(err), fmt.Sprint(err))
-		is.Equal(t, 1, f.count(http.MethodPut, "k"))
-		o, _ := f.object("k")
-		is.Equal(t, "two", string(o.data))
+		is.Equal(t, 1, f.Count(http.MethodPut, "k"))
+		o, _ := f.Object("k")
+		is.Equal(t, "two", string(o.Data))
 	})
 
 	t.Run("should report a write as an unknown outcome when the connection is cut before the store read it", func(t *testing.T) {
 		f := newFake(t)
 		c := f.client(t)
 		_, _, _ = c.Get(t.Context(), "warm")
-		f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
+		f.SetHook(func(w http.ResponseWriter, r *http.Request) bool {
 			if r.Method != http.MethodPut {
 				return false
 			}
-			cut(w)
+			s3test.Cut(w)
 			return true
-		}
+		})
 		_, err := c.Create(t.Context(), "k", strings.NewReader("data"), sum("data"))
 		is.True(t, isUnknown(err), fmt.Sprint(err))
-		is.Equal(t, 1, f.count(http.MethodPut, "k"))
-		_, ok := f.object("k")
+		is.Equal(t, 1, f.Count(http.MethodPut, "k"))
+		_, ok := f.Object("k")
 		is.True(t, !ok)
 	})
 
@@ -285,23 +286,23 @@ func TestClient_connections(t *testing.T) {
 		f := newFake(t)
 		e := &events{}
 		c := f.client(t, func(o *s3store.Options) { o.Logger = slog.New(e) })
-		f.put("k", []byte("data"))
+		f.Put("k", []byte("data"))
 		_, _, _ = c.Get(t.Context(), "warm")
 		var cuts atomic.Int32
-		f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
-			if key(r) == "k" && cuts.Add(1) == 1 {
-				cut(w)
+		f.SetHook(func(w http.ResponseWriter, r *http.Request) bool {
+			if f.Key(r) == "k" && cuts.Add(1) == 1 {
+				s3test.Cut(w)
 				return true
 			}
 			return false
-		}
+		})
 		body, _, err := c.Get(t.Context(), "k")
 		is.NotError(t, err)
 		data, err := io.ReadAll(body)
 		is.NotError(t, err)
 		is.NotError(t, body.Close())
 		is.Equal(t, "data", string(data))
-		is.Equal(t, 2, f.count(http.MethodGet, "k"))
+		is.Equal(t, 2, f.Count(http.MethodGet, "k"))
 		_, attrs := e.last()
 		is.Equal(t, "2", attrs["attempts"])
 	})
@@ -318,10 +319,10 @@ func TestClient_connections(t *testing.T) {
 		t.Setenv("AWS_SECRET_ACCESS_KEY", "")
 		t.Setenv("AWS_CONTAINER_CREDENTIALS_FULL_URI", creds.URL+"/credentials")
 		f := newFake(t)
-		f.put("k", []byte("data"))
+		f.Put("k", []byte("data"))
 		e := &events{}
 		c, err := s3store.New(t.Context(), s3store.Options{
-			Bucket: "bucket", Endpoint: f.srv.URL, Region: "us-east-1", PathStyle: true, RootCAs: f.pool(), Logger: slog.New(e),
+			Bucket: "bucket", Endpoint: f.URL, Region: "us-east-1", PathStyle: true, RootCAs: f.CertPool(), Logger: slog.New(e),
 		})
 		is.NotError(t, err)
 		_, err = c.Create(t.Context(), "k", strings.NewReader("data"), nil)
@@ -358,14 +359,14 @@ func TestClient_connections(t *testing.T) {
 
 	t.Run("should fail a read whose content ends before its length", func(t *testing.T) {
 		f := newFake(t)
-		f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
+		f.SetHook(func(w http.ResponseWriter, r *http.Request) bool {
 			w.Header().Set("ETag", `"v"`)
 			w.Header().Set("Content-Length", "100")
 			_, _ = w.Write([]byte("only half of it"))
 			_ = http.NewResponseController(w).Flush()
-			cut(w)
+			s3test.Cut(w)
 			return true
-		}
+		})
 		body, _, err := f.client(t).Get(t.Context(), "k")
 		is.NotError(t, err)
 		_, err = io.ReadAll(body)
@@ -375,14 +376,14 @@ func TestClient_connections(t *testing.T) {
 
 	t.Run("should fail a read whose content does not match the checksum that the store holds", func(t *testing.T) {
 		f := newFake(t)
-		f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
+		f.SetHook(func(w http.ResponseWriter, r *http.Request) bool {
 			w.Header().Set("ETag", `"v"`)
 			w.Header().Set("Content-Length", "4")
 			w.Header().Set("x-amz-checksum-sha256", base64.StdEncoding.EncodeToString(sum("other")[:]))
 			w.Header().Set("x-amz-checksum-type", "FULL_OBJECT")
 			_, _ = w.Write([]byte("data"))
 			return true
-		}
+		})
 		body, _, err := f.client(t).Get(t.Context(), "k")
 		is.NotError(t, err)
 		_, err = io.ReadAll(body)
@@ -394,8 +395,8 @@ func TestClient_connections(t *testing.T) {
 		f := newFake(t)
 		release := make(chan struct{})
 		defer close(release)
-		f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
-			if key(r) == "slow-body" {
+		f.SetHook(func(w http.ResponseWriter, r *http.Request) bool {
+			if f.Key(r) == "slow-body" {
 				w.Header().Set("ETag", `"v"`)
 				w.Header().Set("Content-Length", "100")
 				_, _ = w.Write([]byte("part"))
@@ -406,7 +407,7 @@ func TestClient_connections(t *testing.T) {
 			case <-r.Context().Done():
 			}
 			return true
-		}
+		})
 		c := f.client(t)
 
 		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
@@ -443,15 +444,15 @@ func TestClient_connections(t *testing.T) {
 		}
 
 		f := newFake(t)
-		f.put("k", []byte("data"))
+		f.Put("k", []byte("data"))
 		arrived := make(chan struct{}, 1)
 		release := make(chan struct{})
 		defer close(release)
-		f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
-			if !strings.HasPrefix(key(r), "slow") {
+		f.SetHook(func(w http.ResponseWriter, r *http.Request) bool {
+			if !strings.HasPrefix(f.Key(r), "slow") {
 				return false
 			}
-			if key(r) == "slow-body" {
+			if f.Key(r) == "slow-body" {
 				w.Header().Set("ETag", `"v"`)
 				w.Header().Set("Content-Length", "100")
 				_, _ = w.Write([]byte("part"))
@@ -463,7 +464,7 @@ func TestClient_connections(t *testing.T) {
 			case <-r.Context().Done():
 			}
 			return true
-		}
+		})
 		c := f.client(t)
 		_, v, err := c.Get(t.Context(), "k")
 		is.NotError(t, err)
@@ -566,7 +567,7 @@ func TestClient_content(t *testing.T) {
 			default:
 			}
 		})
-		f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
+		f.SetHook(func(w http.ResponseWriter, r *http.Request) bool {
 			// The answer comes before the body is read, and the connection stays open without
 			// reading it, so that the transport goes on sending the body after the answer. When the
 			// write has returned, the store reads all that comes, so that a transport that goes on
@@ -584,7 +585,7 @@ func TestClient_content(t *testing.T) {
 			_, _ = io.Copy(io.Discard, conn)
 			_ = conn.Close()
 			return true
-		}
+		})
 		c := f.client(t)
 		// Below the size at which the SDK asks for 100-continue, so that the body is sent at once,
 		// and slow to read, so that the answer comes while it is being sent.
@@ -615,7 +616,7 @@ func TestClient_content(t *testing.T) {
 		f := newFake(t)
 		_, err := f.client(t).Create(t.Context(), "k", &sized{size: s3store.MaxSize + 1}, nil)
 		is.True(t, errors.Is(err, store.ErrTooLarge), fmt.Sprint(err))
-		is.Equal(t, 0, f.count(http.MethodPut, "k"))
+		is.Equal(t, 0, f.Count(http.MethodPut, "k"))
 	})
 
 	t.Run("should refuse content whose offset is past its end without sending anything", func(t *testing.T) {
@@ -625,14 +626,14 @@ func TestClient_content(t *testing.T) {
 		is.NotError(t, err)
 		_, err = f.client(t).Create(t.Context(), "k", r, nil)
 		is.True(t, err != nil)
-		is.Equal(t, 0, f.count(http.MethodPut, "k"))
+		is.Equal(t, 0, f.Count(http.MethodPut, "k"))
 	})
 
 	t.Run("should write and read a large object with a small heap", func(t *testing.T) {
 		const size = 64 << 20
 		f := newFake(t)
 		var got atomic.Int64
-		f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
+		f.SetHook(func(w http.ResponseWriter, r *http.Request) bool {
 			switch r.Method {
 			case http.MethodPut:
 				n, _ := io.Copy(io.Discard, r.Body)
@@ -644,7 +645,7 @@ func TestClient_content(t *testing.T) {
 				_, _ = io.Copy(w, &sized{size: size})
 			}
 			return true
-		}
+		})
 		c := f.client(t)
 		hash := sha256.New()
 		_, _ = io.Copy(hash, &sized{size: size})
@@ -746,18 +747,16 @@ func TestClient_requests(t *testing.T) {
 			_, _, err = c.Get(t.Context(), k)
 			is.True(t, err != nil, k)
 		}
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		is.Equal(t, 0, len(f.requests), fmt.Sprint(f.requests))
+		is.Equal(t, 0, len(f.Requests()), fmt.Sprint(f.Requests()))
 	})
 
 	t.Run("should sign with the access key of the options, and with that of the SDK's default chain without one", func(t *testing.T) {
 		f := newFake(t)
 		var signed []string
-		f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
+		f.SetHook(func(w http.ResponseWriter, r *http.Request) bool {
 			signed = append(signed, r.Header.Get("Authorization"))
 			return false
-		}
+		})
 		_, err := f.client(t).Create(t.Context(), "a", strings.NewReader("data"), nil)
 		is.NotError(t, err)
 		c := f.client(t, func(o *s3store.Options) { o.AccessKeyID, o.SecretAccessKey = "AKIDOFOPTIONS", "secret" })
@@ -786,10 +785,10 @@ func TestClient_requests(t *testing.T) {
 	t.Run("should send a create with If-None-Match: *, a swap with If-Match: its version, and the checksum as the SHA-256 of the signed payload and with the object", func(t *testing.T) {
 		f := newFake(t)
 		var headers []http.Header
-		f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
+		f.SetHook(func(w http.ResponseWriter, r *http.Request) bool {
 			headers = append(headers, r.Header.Clone())
 			return false
-		}
+		})
 		c := f.client(t)
 		v, err := c.Create(t.Context(), "k", strings.NewReader("data"), sum("data"))
 		is.NotError(t, err)
@@ -811,7 +810,7 @@ func TestClient_requests(t *testing.T) {
 		var proto atomic.Value
 		srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			proto.Store(r.Proto)
-			fail(w, http.StatusPreconditionFailed, "PreconditionFailed")
+			s3test.Fail(w, http.StatusPreconditionFailed, "PreconditionFailed")
 		}))
 		srv.EnableHTTP2 = true
 		srv.StartTLS()
@@ -829,7 +828,7 @@ func TestClient_requests(t *testing.T) {
 		f := newFake(t)
 		_, err := f.client(t, func(o *s3store.Options) { o.RootCAs = x509.NewCertPool() }).Create(t.Context(), "k", strings.NewReader("data"), nil)
 		is.True(t, isUnknown(err), fmt.Sprint(err))
-		is.Equal(t, 0, f.count(http.MethodPut, "k"))
+		is.Equal(t, 0, f.Count(http.MethodPut, "k"))
 	})
 
 	t.Run("should write the content from its current offset", func(t *testing.T) {
@@ -839,8 +838,8 @@ func TestClient_requests(t *testing.T) {
 		is.NotError(t, err)
 		_, err = f.client(t).Create(t.Context(), "k", r, sum("keep"))
 		is.NotError(t, err)
-		o, _ := f.object("k")
-		is.Equal(t, "keep", string(o.data))
+		o, _ := f.Object("k")
+		is.Equal(t, "keep", string(o.Data))
 	})
 
 	t.Run("should refuse a write whose checksum does not match, also of empty content", func(t *testing.T) {
@@ -850,7 +849,7 @@ func TestClient_requests(t *testing.T) {
 			_, err := c.Create(t.Context(), "k", strings.NewReader(data), sum("other"))
 			is.True(t, errors.Is(err, store.ErrChecksum), fmt.Sprint(err))
 		}
-		_, ok := f.object("k")
+		_, ok := f.Object("k")
 		is.True(t, !ok)
 	})
 
@@ -955,10 +954,10 @@ func TestClient_events(t *testing.T) {
 		is.Equal(t, "ok", attrs["outcome"])
 		is.Equal(t, "4", attrs["store.bytes"])
 
-		f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
-			fail(w, http.StatusInternalServerError, "InternalError")
+		f.SetHook(func(w http.ResponseWriter, r *http.Request) bool {
+			s3test.Fail(w, http.StatusInternalServerError, "InternalError")
 			return true
-		}
+		})
 		_, err = c.Swap(t.Context(), "k", v, strings.NewReader("more"), nil)
 		is.True(t, isUnknown(err))
 		level, attrs = e.last()
@@ -987,7 +986,7 @@ func TestClient_events(t *testing.T) {
 		is.Equal(t, slog.LevelWarn, level)
 		is.Equal(t, "checksum", attrs["outcome"])
 
-		f.put("k", []byte("data"))
+		f.Put("k", []byte("data"))
 		body, _, err := c.Get(t.Context(), "k")
 		is.NotError(t, err)
 		_ = body.Close()
@@ -995,17 +994,57 @@ func TestClient_events(t *testing.T) {
 		is.Equal(t, slog.LevelDebug, level)
 		is.Equal(t, "incomplete", attrs["outcome"])
 
-		f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
+		f.SetHook(func(w http.ResponseWriter, r *http.Request) bool {
 			_, _ = io.Copy(io.Discard, r.Body)
 			w.WriteHeader(http.StatusOK)
 			return true
-		}
+		})
 		_, err = c.Create(t.Context(), "other", strings.NewReader("data"), nil)
 		is.True(t, isUnknown(err))
 		level, attrs = e.last()
 		is.Equal(t, slog.LevelWarn, level)
 		is.Equal(t, "unexpected", attrs["outcome"])
 	})
+}
+
+type fake struct {
+	*s3test.Server
+}
+
+func newFake(t testing.TB) *fake {
+	t.Helper()
+	return &fake{Server: s3test.NewTLSServer(t)}
+}
+
+// isolate the test from the AWS configuration of the machine that runs it, with [s3test.Isolate],
+// and give it static credentials.
+func isolate(t testing.TB) {
+	t.Helper()
+	s3test.Isolate(t)
+	t.Setenv("AWS_ACCESS_KEY_ID", "test")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "test")
+}
+
+// client of the fake, in a test that is isolated from the machine's AWS configuration, unless the
+// test isolated itself before.
+func (f *fake) client(t testing.TB, opts ...func(*s3store.Options)) *s3store.Client {
+	t.Helper()
+	if os.Getenv("AWS_ACCESS_KEY_ID") != "test" {
+		isolate(t)
+	}
+	o := s3store.Options{
+		Bucket:    "bucket",
+		Endpoint:  f.URL,
+		Region:    "us-east-1",
+		PathStyle: true,
+		RootCAs:   f.CertPool(),
+	}
+	for _, opt := range opts {
+		opt(&o)
+	}
+	c, err := s3store.New(t.Context(), o)
+	is.NotError(t, err)
+	return c
 }
 
 // traced client of the fake, whose spans s records, and whose events e receives.
@@ -1130,17 +1169,17 @@ func TestClient_spans(t *testing.T) {
 			is.NotError(t, err)
 		}},
 		{name: "exists on a create", sent: true, answered: true, call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
-			f.put("k", []byte("one"))
+			f.Put("k", []byte("one"))
 			_, err := c.Create(ctx, "k", strings.NewReader("data"), nil)
 			is.True(t, errors.Is(err, store.ErrExists), fmt.Sprint(err))
 		}},
 		{name: "ok on a swap", sent: true, answered: true, call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
-			v := f.put("k", []byte("one"))
+			v := f.Put("k", []byte("one"))
 			_, err := c.Swap(ctx, "k", store.Version(v), strings.NewReader("data"), sum("data"))
 			is.NotError(t, err)
 		}},
 		{name: "changed on a swap", sent: true, answered: true, call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
-			f.put("k", []byte("one"))
+			f.Put("k", []byte("one"))
 			_, err := c.Swap(ctx, "k", `"other"`, strings.NewReader("data"), nil)
 			is.True(t, errors.Is(err, store.ErrChanged), fmt.Sprint(err))
 		}},
@@ -1153,10 +1192,10 @@ func TestClient_spans(t *testing.T) {
 			is.True(t, errors.Is(err, store.ErrChecksum), fmt.Sprint(err))
 		}},
 		{name: "too_large on a create that the store refuses", sent: true, answered: true, call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
-			f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
-				fail(w, http.StatusBadRequest, "EntityTooLarge")
+			f.SetHook(func(w http.ResponseWriter, r *http.Request) bool {
+				s3test.Fail(w, http.StatusBadRequest, "EntityTooLarge")
 				return true
-			}
+			})
 			_, err := c.Create(ctx, "k", strings.NewReader("data"), nil)
 			is.True(t, errors.Is(err, store.ErrTooLarge), fmt.Sprint(err))
 		}},
@@ -1177,32 +1216,32 @@ func TestClient_spans(t *testing.T) {
 			is.True(t, err != nil)
 		}},
 		{name: "unknown on a create that the store fails", sent: true, answered: true, call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
-			f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
-				fail(w, http.StatusInternalServerError, "InternalError")
+			f.SetHook(func(w http.ResponseWriter, r *http.Request) bool {
+				s3test.Fail(w, http.StatusInternalServerError, "InternalError")
 				return true
-			}
+			})
 			_, err := c.Create(ctx, "k", strings.NewReader("data"), nil)
 			is.True(t, isUnknown(err), fmt.Sprint(err))
 		}},
 		{name: "unknown on a create whose connection is cut", sent: true, call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
-			f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
-				cut(w)
+			f.SetHook(func(w http.ResponseWriter, r *http.Request) bool {
+				s3test.Cut(w)
 				return true
-			}
+			})
 			_, err := c.Create(ctx, "k", strings.NewReader("data"), nil)
 			is.True(t, isUnknown(err), fmt.Sprint(err))
 		}},
 		{name: "unexpected on a create whose answer has no ETag", sent: true, answered: true, call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
-			f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
+			f.SetHook(func(w http.ResponseWriter, r *http.Request) bool {
 				_, _ = io.Copy(io.Discard, r.Body)
 				w.WriteHeader(http.StatusOK)
 				return true
-			}
+			})
 			_, err := c.Create(ctx, "k", strings.NewReader("data"), nil)
 			is.True(t, isUnknown(err), fmt.Sprint(err))
 		}},
 		{name: "ok on a get", sent: true, answered: true, call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
-			f.put("k", []byte("data"))
+			f.Put("k", []byte("data"))
 			body, _, err := c.Get(ctx, "k")
 			is.NotError(t, err)
 			_, err = io.ReadAll(body)
@@ -1214,22 +1253,22 @@ func TestClient_spans(t *testing.T) {
 			is.True(t, errors.Is(err, store.ErrNotFound), fmt.Sprint(err))
 		}},
 		{name: "failed on a get that the store fails", sent: true, answered: true, call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
-			f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
-				fail(w, http.StatusInternalServerError, "InternalError")
+			f.SetHook(func(w http.ResponseWriter, r *http.Request) bool {
+				s3test.Fail(w, http.StatusInternalServerError, "InternalError")
 				return true
-			}
+			})
 			_, _, err := c.Get(ctx, "k")
 			is.True(t, err != nil)
 		}},
 		{name: "failed on a get whose content ends before its length", sent: true, answered: true, call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
-			f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
+			f.SetHook(func(w http.ResponseWriter, r *http.Request) bool {
 				w.Header().Set("ETag", `"v"`)
 				w.Header().Set("Content-Length", "100")
 				_, _ = w.Write([]byte("only half of it"))
 				_ = http.NewResponseController(w).Flush()
-				cut(w)
+				s3test.Cut(w)
 				return true
-			}
+			})
 			body, _, err := c.Get(ctx, "k")
 			is.NotError(t, err)
 			_, err = io.ReadAll(body)
@@ -1237,16 +1276,16 @@ func TestClient_spans(t *testing.T) {
 			_ = body.Close()
 		}},
 		{name: "unexpected on a get whose answer has no ETag", sent: true, answered: true, call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
-			f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
+			f.SetHook(func(w http.ResponseWriter, r *http.Request) bool {
 				w.Header().Set("Content-Length", "4")
 				_, _ = w.Write([]byte("data"))
 				return true
-			}
+			})
 			_, _, err := c.Get(ctx, "k")
 			is.True(t, err != nil)
 		}},
 		{name: "incomplete on a get whose content is closed before its end", sent: true, answered: true, call: func(t *testing.T, ctx context.Context, f *fake, c *s3store.Client) {
-			f.put("k", []byte("data"))
+			f.Put("k", []byte("data"))
 			body, _, err := c.Get(ctx, "k")
 			is.NotError(t, err)
 			is.NotError(t, body.Close())
@@ -1271,7 +1310,7 @@ func TestClient_spans(t *testing.T) {
 				is.True(t, !ok, "a server address of a request that was not sent")
 				return
 			}
-			u, err := url.Parse(f.srv.URL)
+			u, err := url.Parse(f.URL)
 			is.NotError(t, err)
 			is.Equal(t, u.Hostname(), attrs["server.address"].AsString())
 			is.Equal(t, u.Port(), fmt.Sprint(attrs["server.port"].AsInt64()))
@@ -1308,16 +1347,16 @@ func TestClient_spans(t *testing.T) {
 	t.Run("should record each send of a read that net/http sent again on a reused connection", func(t *testing.T) {
 		f := newFake(t)
 		c, s, _ := f.traced(t)
-		f.put("k", []byte("data"))
+		f.Put("k", []byte("data"))
 		_, _, _ = c.Get(t.Context(), "warm")
 		var cuts atomic.Int32
-		f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
-			if key(r) == "k" && cuts.Add(1) == 1 {
-				cut(w)
+		f.SetHook(func(w http.ResponseWriter, r *http.Request) bool {
+			if f.Key(r) == "k" && cuts.Add(1) == 1 {
+				s3test.Cut(w)
 				return true
 			}
 			return false
-		}
+		})
 		body, _, err := c.Get(t.Context(), "k")
 		is.NotError(t, err)
 		is.NotError(t, body.Close())
@@ -1336,10 +1375,10 @@ func TestClient_spans(t *testing.T) {
 	t.Run("should send no trace context to the store", func(t *testing.T) {
 		f := newFake(t)
 		var headers []http.Header
-		f.hook = func(w http.ResponseWriter, r *http.Request, f *fake) bool {
+		f.SetHook(func(w http.ResponseWriter, r *http.Request) bool {
 			headers = append(headers, r.Header.Clone())
 			return false
-		}
+		})
 		c, s, _ := f.traced(t)
 		ctx, _ := parent(t, s)
 		_, err := c.Create(ctx, "k", strings.NewReader("data"), nil)
@@ -1457,7 +1496,7 @@ func BenchmarkClient_Get(b *testing.B) {
 	} {
 		b.Run(bench.name, func(b *testing.B) {
 			f := newFake(b)
-			f.put("k", []byte("data"))
+			f.Put("k", []byte("data"))
 			c := f.client(b, func(o *s3store.Options) { o.Tracer = bench.tracer })
 			b.ReportAllocs()
 			for b.Loop() {
