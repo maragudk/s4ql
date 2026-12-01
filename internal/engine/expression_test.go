@@ -2173,8 +2173,9 @@ const (
 //   - a text without a column, of SET or of a side of a condition of the WHERE of the statement or of
 //     a subquery, which SQLite finds too long alone: [excusedTextConstant].
 //
-// Where SQLite fails and the engine gives no row and changes none, the engine must have had a reason
-// to compute nothing that SQLite computed:
+// Where SQLite fails and the engine gives no row and changes none, the statement must have no text
+// that [pair.constantTooLong] finds, since the engine computes it before any row and fails, and the
+// engine must have had a reason to compute nothing that SQLite computed:
 //
 //   - a comparison of the WHERE of the statement or of a subquery with a value that is NULL, which no
 //     row holds for: [excusedTextNull];
@@ -2242,16 +2243,14 @@ func (p *pair) textDifference(c stmttest.Call, got, want answer) string {
 		if p.textTooLongWithin(s, args, access) {
 			return excusedTextOrder
 		}
-		subs := subqueriesIn(s)
-		for _, site := range stmttest.ArithmeticSites(s) {
-			if site.Sub > 0 && p.uncomputed(s, subs[site.Sub-1], args) {
-				continue
-			}
-			if isTextExpression(site.Root) && !site.Root.HasColumn() && p.tooLongAlone(site.Root, args) {
-				return excusedTextConstant
-			}
+		if p.constantTooLong(s, args) {
+			return excusedTextConstant
 		}
 	case want.err == tooBig && got.err == "" && len(got.rows) == 0 && (isSelect || p.i.changes == 0):
+		// The rule computes such a text before any row, so the engine must have failed.
+		if p.constantTooLong(s, args) {
+			return ""
+		}
 		_, cs := tableWhere(s)
 		wheres := [][]stmt.Condition{cs}
 		for _, q := range subqueriesIn(s) {
@@ -2318,6 +2317,23 @@ func (p *pair) laxerText(s stmt.Statement, isSelect bool, wheres [][]stmt.Condit
 		return excusedTextPart
 	}
 	return ""
+}
+
+// constantTooLong reports whether the select, the update, or the delete s with the arguments args
+// has a text without a column, of SET or of a side of a condition of its WHERE or of a subquery that
+// the rules of order compute, which SQLite finds too long alone. The rule computes such a text once,
+// before the access and before any row, so the engine fails the statement whatever the rows.
+func (p *pair) constantTooLong(s stmt.Statement, args []any) bool {
+	subs := subqueriesIn(s)
+	for _, site := range stmttest.ArithmeticSites(s) {
+		if site.Sub > 0 && p.uncomputed(s, subs[site.Sub-1], args) {
+			continue
+		}
+		if isTextExpression(site.Root) && !site.Root.HasColumn() && p.tooLongAlone(site.Root, args) {
+			return true
+		}
+	}
+	return false
 }
 
 // uncomputed reports whether the rules of order compute no constant of the subquery q of the
@@ -2736,8 +2752,21 @@ func TestPair_text(t *testing.T) {
 			// column alone, whose affinity SQLite does not propagate.
 			{"select k from e where u = ? and lower(v || 'x') <> lower(u || ?)", []any{a, b450}, answer{}},
 			{"select k from e where u = ? and v = u and v || ? = 'x'", []any{a, b450}, answer{}},
+			// A text without a column, too long alone, that the rule computes before any row, beside the
+			// cause of a laxer excuse: the engine must fail, so its empty answer is wrong.
+			{"select k from t where v = lower(? || ?) and u = ?", []any{a, b, nil}, answer{}},
+			{"select k from t where v = ? || ? and u = ?", []any{a, b, nil}, answer{}},
+			{"delete from t where v = lower(? || ?) and u = ?", []any{a, b, nil}, answer{}},
+			{"select k from t where v = ? || ? and u = (select u from t where u = ? || ?) order by k limit 0", []any{a, b, a, b}, answer{}},
+			{"select k from t where v = lower(? || ?) and u = (select u from t where u = ? || ?) order by k limit 0", []any{a, b, a, b}, answer{}},
+			{"delete from t where k = 99 and ? || ? || s = 'x' and v = ? || ?", []any{a, b, a, b}, answer{}},
+			{"update t set u = ? || ? where k = 99 and ? || ? || s = 'x'", []any{a, b, a, b}, answer{}},
+			{"select k from e where u = 'q' and u || ? = 'x' and v = lower(? || ?)", []any{long, a, b}, answer{}},
 		} {
 			p, _ := newSetUp(t)
+			// The count of changes of the last write, which the setup's inserts leave at 1, is that of a
+			// write that changed nothing.
+			is.Equal(t, "", p.step(stmttest.Call{Src: "delete from e", Supported: true}))
 			want := answer{}
 			if c.got.err == "" {
 				want = answer{err: tooBig}
