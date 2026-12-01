@@ -136,6 +136,10 @@ func (d *DB) AutoCheckpoint() ([]int64, error) {
 	return settings, nil
 }
 
+// ErrTxEnded is the local failure of a transaction whose connection has left the transaction of
+// the cache, as [errTxEnded] says.
+var ErrTxEnded = errTxEnded
+
 // SpoolFile is the file of a spool, which [Options.WrapSpools] wraps.
 type SpoolFile = spoolFile
 

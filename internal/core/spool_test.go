@@ -52,6 +52,14 @@ func (f *spoolFaults) failWrite(after int) {
 	f.writes = max(after, -1)
 }
 
+// disarm the reads and the write that are still to fail.
+func (f *spoolFaults) disarm() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	clear(f.reads)
+	f.writes = -1
+}
+
 // failures so far.
 func (f *spoolFaults) failures() int {
 	f.mu.Lock()
@@ -88,7 +96,9 @@ func (f *spoolFaults) failWriteNow() bool {
 }
 
 // faultySpool is a spool file whose reads and writes fail when its faults say so. It does not embed the file,
-// so that no method of the file, such as ReadFrom or WriteTo, goes around the faults.
+// so that no method of the file, such as ReadFrom or WriteTo, goes around the faults. The error of a
+// failure names the file by its kind, and not by its name, which is random, so that a simulation
+// that fails a spool file replays with the same trace.
 type faultySpool struct {
 	f      *os.File
 	kind   string
@@ -97,14 +107,14 @@ type faultySpool struct {
 
 func (s *faultySpool) Read(p []byte) (int, error) {
 	if s.faults.failRead(s.kind) {
-		return 0, &fs.PathError{Op: "read", Path: s.f.Name(), Err: syscall.EIO}
+		return 0, &fs.PathError{Op: "read", Path: s.kind + " spool", Err: syscall.EIO}
 	}
 	return s.f.Read(p)
 }
 
 func (s *faultySpool) Write(p []byte) (int, error) {
 	if s.faults.failWriteNow() {
-		return 0, &fs.PathError{Op: "write", Path: s.f.Name(), Err: syscall.EIO}
+		return 0, &fs.PathError{Op: "write", Path: s.kind + " spool", Err: syscall.EIO}
 	}
 	return s.f.Write(p)
 }
