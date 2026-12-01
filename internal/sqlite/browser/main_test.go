@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"maragu.dev/is"
+
+	"maragu.dev/s4ql/internal/chromium"
 )
 
 // TestMain makes the test binary a fake Chromium when S4QL_CHROMIUM_FAKE names what it does: it
@@ -123,28 +125,10 @@ func fake(t *testing.T, mode string) string {
 	return program
 }
 
-// syncBuilder is a strings.Builder that the runner's goroutines may write to at once.
-type syncBuilder struct {
-	mu sync.Mutex
-	b  strings.Builder
-}
-
-func (s *syncBuilder) Write(p []byte) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.b.Write(p)
-}
-
-func (s *syncBuilder) String() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.b.String()
-}
-
 func TestRunner_run(t *testing.T) {
 	t.Run("should write what the program writes and exit with its code", func(t *testing.T) {
 		program := fake(t, "exit")
-		var stdout, stderr syncBuilder
+		var stdout, stderr chromium.LogBuffer
 		r := runner{stdout: &stdout, stderr: &stderr, startup: time.Minute, grace: time.Minute, attempts: 1}
 
 		code, err := r.run(t.Context(), []string{program, "-test.v"})
@@ -157,7 +141,7 @@ func TestRunner_run(t *testing.T) {
 	t.Run("should write what it saw when the program exited, with S4QL_CHROMIUM_STEPS", func(t *testing.T) {
 		program := fake(t, "exit")
 		t.Setenv("S4QL_CHROMIUM_STEPS", "1")
-		var stdout, stderr syncBuilder
+		var stdout, stderr chromium.LogBuffer
 		r := runner{stdout: &stdout, stderr: &stderr, startup: time.Minute, grace: time.Minute, attempts: 1}
 
 		code, err := r.run(t.Context(), []string{program})
@@ -170,7 +154,7 @@ func TestRunner_run(t *testing.T) {
 
 	t.Run("should start Chromium again when it did not start the program in time, and fail after the last attempt", func(t *testing.T) {
 		program := fake(t, "hang")
-		var stdout, stderr syncBuilder
+		var stdout, stderr chromium.LogBuffer
 		r := runner{stdout: &stdout, stderr: &stderr, startup: 10 * time.Millisecond, restartup: 20 * time.Millisecond, grace: time.Minute, attempts: 2}
 
 		_, err := r.run(t.Context(), []string{program})
@@ -182,7 +166,7 @@ func TestRunner_run(t *testing.T) {
 
 	t.Run("should start Chromium again when the Worker fetched the program and did not start it in time", func(t *testing.T) {
 		program := fake(t, "fetch-and-hang")
-		var stdout, stderr syncBuilder
+		var stdout, stderr chromium.LogBuffer
 		r := runner{stdout: &stdout, stderr: &stderr, startup: time.Hour, restartup: time.Hour, compile: 10 * time.Millisecond, grace: time.Minute, attempts: 2}
 
 		_, err := r.run(t.Context(), []string{program})
@@ -193,7 +177,7 @@ func TestRunner_run(t *testing.T) {
 
 	t.Run("should start Chromium again when it stopped before it started the program", func(t *testing.T) {
 		program := fake(t, "crash-once")
-		var stdout, stderr syncBuilder
+		var stdout, stderr chromium.LogBuffer
 		r := runner{stdout: &stdout, stderr: &stderr, startup: time.Minute, restartup: time.Minute, grace: time.Minute, attempts: 2}
 
 		code, err := r.run(t.Context(), []string{program})
@@ -205,7 +189,7 @@ func TestRunner_run(t *testing.T) {
 
 	t.Run("should stop Chromium after the -test.timeout and the grace, and say what it saw", func(t *testing.T) {
 		program := fake(t, "hang")
-		var stdout, stderr syncBuilder
+		var stdout, stderr chromium.LogBuffer
 		r := runner{stdout: &stdout, stderr: &stderr, startup: time.Hour, grace: 0, attempts: 1}
 
 		_, err := r.run(t.Context(), []string{program, "-test.timeout=1ms"})
@@ -218,7 +202,7 @@ func TestRunner_run(t *testing.T) {
 		program := fake(t, "run-and-hang")
 		stdout := &signalOn{text: "--- PASS: TestA", seen: make(chan struct{})}
 		seen := stdout.seen
-		var stderr syncBuilder
+		var stderr chromium.LogBuffer
 		r := runner{stdout: stdout, stderr: &stderr, startup: time.Hour, grace: time.Hour, attempts: 1}
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()

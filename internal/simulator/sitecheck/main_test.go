@@ -11,11 +11,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"maragu.dev/is"
+
+	"maragu.dev/s4ql/internal/chromium"
 )
 
 // TestMain makes the test binary a fake Chromium when S4QL_CHROMIUM_FAKE names what it does: it
@@ -90,28 +91,10 @@ func fakeSite(t *testing.T, mode string) string {
 	return root
 }
 
-// syncBuilder is a strings.Builder that several goroutines may write to.
-type syncBuilder struct {
-	mu sync.Mutex
-	b  strings.Builder
-}
-
-func (s *syncBuilder) Write(p []byte) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.b.Write(p)
-}
-
-func (s *syncBuilder) String() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.b.String()
-}
-
 func TestRun(t *testing.T) {
 	t.Run("should pass the check that the page passed", func(t *testing.T) {
 		root := fakeSite(t, "pass")
-		var stderr syncBuilder
+		var stderr chromium.LogBuffer
 
 		ok, err := run(root, "", time.Hour, starts{first: time.Minute, later: time.Minute, attempts: 1}, &stderr)
 		is.NotError(t, err)
@@ -121,7 +104,7 @@ func TestRun(t *testing.T) {
 
 	t.Run("should start Chromium again when it did not load the check's page in time, and fail after the last attempt", func(t *testing.T) {
 		root := fakeSite(t, "hang")
-		var stderr syncBuilder
+		var stderr chromium.LogBuffer
 
 		_, err := run(root, "", time.Hour, starts{first: 10 * time.Millisecond, later: 20 * time.Millisecond, attempts: 2}, &stderr)
 		is.True(t, err != nil)
@@ -132,7 +115,7 @@ func TestRun(t *testing.T) {
 
 	t.Run("should start Chromium again when it stopped before it loaded the check's page", func(t *testing.T) {
 		root := fakeSite(t, "crash-once")
-		var stderr syncBuilder
+		var stderr chromium.LogBuffer
 
 		ok, err := run(root, "", time.Hour, starts{first: time.Minute, later: time.Minute, attempts: 2}, &stderr)
 		is.NotError(t, err)

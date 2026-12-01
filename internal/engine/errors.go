@@ -160,20 +160,9 @@ func checkType(t *s4qlpb.CreateTable, position int, v *s4qlpb.Value, e Expr, use
 	if holds || v.HasNull() {
 		return nil
 	}
-	var what string
-	switch e := e.(type) {
-	case *Parameter:
-		what = fmt.Sprintf("argument %v, which is %v,", e.Number, kindName(v))
-	case *Integer:
-		what = "an integer literal"
-	case *Real:
-		what = "a real literal"
-	case *Text:
-		what = "a string literal"
-	case *Blob:
-		what = "a blob literal"
-	default:
-		return internalError("a value of an expression of type %T", e)
+	what, err := valueName(e, v)
+	if err != nil {
+		return err
 	}
 	return fmt.Errorf("%w: %v %v %v", stmt.ErrNotSupported, what, use, columnName(t, position))
 }

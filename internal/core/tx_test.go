@@ -515,23 +515,28 @@ func TestTx_Commit(t *testing.T) {
 			is.NotError(t, err)
 			create("t1", 1, "k")(t, first)
 
-			began := make(chan *core.Tx)
+			type result struct {
+				tx  *core.Tx
+				err error
+			}
+			began := make(chan result, 1)
 			go func() {
 				second, err := d.Begin(t.Context())
-				is.NotError(t, err)
-				began <- second
+				began <- result{tx: second, err: err}
 			}()
 			time.Sleep(time.Hour)
 			select {
-			case <-began:
+			case r := <-began:
+				is.NotError(t, r.err)
 				t.Fatal("a second write transaction began while the first was open")
 			default:
 			}
 
 			is.NotError(t, first.Commit(t.Context()))
-			second := <-began
-			upsert("t1", 1)(t, second)
-			is.NotError(t, second.Commit(t.Context()))
+			r := <-began
+			is.NotError(t, r.err)
+			upsert("t1", 1)(t, r.tx)
+			is.NotError(t, r.tx.Commit(t.Context()))
 			is.Equal(t, "t1(k*0): 1", read(t, d))
 		})
 	})
@@ -2721,7 +2726,7 @@ func TestTx_readFails(t *testing.T) {
 		vfs.Fail(once)
 		err = tx.Commit(ctx)
 		is.True(t, vfs.Failures() > 0, "no read failed")
-		is.True(t, err != nil, "the commit succeeded")
+		is.Error(t, core.ErrLocal, err)
 		is.Equal(t, head, w.manifest(t).Head, "the log has a new commit object")
 		vfs.Fail(faultvfs.Fault{})
 		_ = d.Close(ctx)

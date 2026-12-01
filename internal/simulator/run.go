@@ -135,9 +135,6 @@ func simulate(t *testing.T, req Request) Response {
 		}
 		res.Events = r.rec.events
 	})
-	if res.Error != "" {
-		return res
-	}
 	res.Request = &req
 	return res
 }
@@ -289,9 +286,7 @@ func (h storeHost) Trace(ctx context.Context, format string, args ...any) {
 // main is the first task of a batch run. It starts the instances, does the actions of the schedule
 // at their times, and at the end lets every process close its database.
 func (r *run) main(ctx context.Context) {
-	if !r.setUp(ctx) {
-		return
-	}
+	r.setUp(ctx)
 	schedule := slices.Clone(r.req.Schedule)
 	order := make([]int, len(schedule))
 	for i := range order {
@@ -317,7 +312,7 @@ func (r *run) main(ctx context.Context) {
 // setUp the store, the instances, each with its first process, and the client. With
 // [Request.Standby], only the first instance starts here, and a task starts the others once it
 // serves.
-func (r *run) setUp(ctx context.Context) bool {
+func (r *run) setUp(ctx context.Context) {
 	r.store = simstore.New(storeHost{Scheduler: r.world, r: r}, simstore.Options{
 		Latency: duration(r.req.Latency),
 		Faults:  r.req.Faults.store(),
@@ -340,7 +335,6 @@ func (r *run) setUp(ctx context.Context) bool {
 		r.rec.add(Event{Kind: "client", What: "started", Instance: name})
 		r.world.Go(ctx, "client", func(ctx context.Context) { r.client(ctx, gate) })
 	}
-	return true
 }
 
 // cachePath of the first process of the instance in, in the directory dir.
