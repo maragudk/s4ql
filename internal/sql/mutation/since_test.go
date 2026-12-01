@@ -122,14 +122,19 @@ func TestChangedSince(t *testing.T) {
 		ms = append(ms, fms...)
 	}
 
-	t.Run("should select the mutants of the declarations that changed since the commit, also in a new file that git does not track yet", func(t *testing.T) {
-		got, err := changedSince(root, "HEAD", ms)
-		is.NotError(t, err)
+	want := []string{"internal/sql/parser/p.go b", "internal/sql/parser/p.go d", "internal/sql/parser/q.go e"}
+	fileFuncs := func(got []mutant) []string {
 		funcs := map[string]bool{}
 		for _, m := range got {
 			funcs[m.File+" "+m.Func] = true
 		}
-		is.EqualSlice(t, []string{"internal/sql/parser/p.go b", "internal/sql/parser/p.go d", "internal/sql/parser/q.go e"}, slices.Sorted(maps.Keys(funcs)))
+		return slices.Sorted(maps.Keys(funcs))
+	}
+
+	t.Run("should select the mutants of the declarations that changed since the commit, also in a new file that git does not track yet", func(t *testing.T) {
+		got, err := changedSince(root, "HEAD", ms)
+		is.NotError(t, err)
+		is.EqualSlice(t, want, fileFuncs(got))
 	})
 
 	t.Run("should read the diff whatever prefixes the configuration of git gives its paths", func(t *testing.T) {
@@ -138,7 +143,7 @@ func TestChangedSince(t *testing.T) {
 		t.Setenv("GIT_CONFIG_VALUE_0", "true")
 		got, err := changedSince(root, "HEAD", ms)
 		is.NotError(t, err)
-		is.True(t, len(got) > 0, "no mutants")
+		is.EqualSlice(t, want, fileFuncs(got))
 	})
 
 	t.Run("should refuse a commit that the repository does not have", func(t *testing.T) {
