@@ -2,9 +2,11 @@ package main
 
 import (
 	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -88,7 +90,11 @@ func TestRunner_run(t *testing.T) {
 			res := r.run(t.Context(), m, t.TempDir())
 			is.Equal(t, test.status, res.Status, res.Detail)
 			is.Equal(t, test.layer, res.Layer)
-			is.True(t, strings.Contains(res.Detail, test.detail), res.Detail)
+			if test.detail == "" {
+				is.Equal(t, "", res.Detail)
+			} else {
+				is.True(t, strings.Contains(res.Detail, test.detail), res.Detail)
+			}
 			is.Equal(t, m.Key, res.Key)
 			is.True(t, res.Build > 0, "no time of the builds")
 			if test.status != statusUncompiled {
@@ -106,26 +112,32 @@ func TestRunner_run(t *testing.T) {
 	})
 }
 
-// TestEngineLayers checks the layers of the tests of the engine, of the evaluator, and of the pass
-// after the parser against their test files.
+// TestEngineLayers checks the layer maps of the parser, the pass after the parser, the engine,
+// the driver check, and the evaluator against their test files.
 func TestEngineLayers(t *testing.T) {
+	root, err := moduleRoot()
+	is.NotError(t, err)
+
 	tests := []struct {
 		pkg     string
 		layers  map[string]string
 		targets int
 	}{
-		{pkg: enginePkg, layers: engineLayers, targets: 12},
-		{pkg: exprPkg, layers: exprLayers, targets: 1},
+		{pkg: parserPkg, layers: parserLayers, targets: 2},
 		{pkg: stmtPkg, layers: stmtLayers, targets: 5},
+		{pkg: enginePkg, layers: engineLayers, targets: 16},
+		{pkg: driverCheckPkg, layers: driverCheckLayers, targets: 1},
+		{pkg: exprPkg, layers: exprLayers, targets: 1},
 	}
+	fuzz := regexp.MustCompile(`(?m)^func (Fuzz\w*)\(\w+ \*testing\.F\)`)
+	unit := regexp.MustCompile(`(?m)^func (Test\w*)\(\w+ \*testing\.T\)`)
 	for _, test := range tests {
-		t.Run("should count the seeds of every fuzz target of "+test.pkg+" in the layer fuzz seeds", func(t *testing.T) {
-			root, err := moduleRoot()
-			is.NotError(t, err)
+		t.Run("should count the seeds of every fuzz target and check every named test of "+test.pkg, func(t *testing.T) {
 			files, err := filepath.Glob(filepath.Join(root, test.pkg, "*_test.go"))
 			is.NotError(t, err)
-			fuzz := regexp.MustCompile(`(?m)^func (Fuzz\w*)\(\w+ \*testing\.F\)`)
+			is.True(t, len(files) > 0, "no test files in "+test.pkg)
 			targets := map[string]bool{}
+			unitTests := map[string]bool{}
 			for _, f := range files {
 				src, err := os.ReadFile(f)
 				is.NotError(t, err)
@@ -133,11 +145,22 @@ func TestEngineLayers(t *testing.T) {
 					targets[m[1]] = true
 					is.Equal(t, layerFuzzSeeds, test.layers[m[1]], m[1]+" in "+filepath.Base(f))
 				}
+				for _, m := range unit.FindAllStringSubmatch(string(src), -1) {
+					unitTests[m[1]] = true
+				}
 			}
-			is.True(t, len(targets) >= test.targets, "too few fuzz targets")
+			is.True(t, len(targets) >= test.targets, fmt.Sprintf("too few fuzz targets in %v: %v", test.pkg, len(targets)))
+			is.True(t, len(unitTests) > 0, "no unit tests in "+test.pkg)
 			for name, layer := range test.layers {
-				if layer == layerFuzzSeeds {
+				is.True(t, slices.Contains(layers, layer) && layer != layerHand && layer != layerOwnership,
+					fmt.Sprintf("unexpected layer %q for %v in %v", layer, name, test.pkg))
+				switch {
+				case layer == layerFuzzSeeds:
 					is.True(t, targets[name], "no fuzz target of "+test.pkg+" is named "+name)
+				case strings.HasPrefix(name, "Test"):
+					is.True(t, unitTests[name], "no test of "+test.pkg+" is named "+name)
+				default:
+					t.Errorf("unexpected test name %q in layer %q of %v", name, layer, test.pkg)
 				}
 			}
 		})
