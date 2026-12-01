@@ -314,6 +314,46 @@ func TestStore_Calm(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run("should not lose a held-back write after the store is calmed", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			s := sim.New(0, sim.Options{})
+			is.NotError(t, s.Run(func(ctx context.Context) {
+				st := simstore.New(s, simstore.Options{
+					Latency: latency,
+					Faults:  simstore.Faults{LostRequest: 1, Late: 1, LateBy: time.Hour},
+				})
+				short, cancel := s.WithTimeout(ctx, time.Nanosecond)
+				_, err := st.Client("a", nil).Create(short, "k", strings.NewReader("late"), nil)
+				cancel()
+				is.True(t, errors.Is(err, context.DeadlineExceeded))
+
+				// Wait past the way-there latency so the write is already held back and sleeping
+				// for its late delay when Calm is called.
+				is.NotError(t, s.Sleep(ctx, latency))
+				is.True(t, slices.ContainsFunc(s.Lines(), func(line string) bool {
+					return strings.Contains(line, "and is applied")
+				}), "the write was not held back before Calm")
+				is.Equal(t, 0, len(st.History()))
+
+				st.Calm(ctx)
+				calm := len(s.Lines())
+				is.NotError(t, st.Wait(ctx))
+
+				content, _, ok := st.Object("k")
+				is.True(t, ok, "the held-back write was not applied")
+				is.Equal(t, "late", string(content))
+				is.Equal(t, 1, len(st.History()))
+				landings := st.Landings()
+				is.Equal(t, 1, len(landings))
+				is.True(t, landings[0].Applied)
+				afterCalm := s.Lines()[calm:]
+				is.True(t, !slices.ContainsFunc(afterCalm, func(line string) bool {
+					return strings.Contains(line, "lost")
+				}), fmt.Sprint(afterCalm))
+			}))
+		})
+	})
 }
 
 // The workload: several instances whose callers swap a counter object, create objects named by their
