@@ -13,7 +13,7 @@ SQLite's verdicts come from the oracle in [`internal/sql/oracle`](../oracle/READ
 Package `parser`:
 
 - `Parse(src)` reads the first statement of a text as `sqlite3_prepare_v2` does: up to the first NUL byte, skipping empty statements. It returns the statement and the tail, which is the offset after the statement's semicolon or the end of the text. A text with no statement gives a nil statement, no error, and the tail at the end.
-- `ParseAt(src, at)` reads the first statement from the offset `at`, as `Parse` of the rest of the text reads it, with the offsets in the whole text.
+- `ParseAt(src, at, end)` reads the first statement of `src[:end]` from the offset `at`, as `Parse` of `src[at:end]` reads it, with the offsets in the whole text.
 - `ParseAll(src)` reads each statement from where the last one ended, until the end of the text or the first error.
 - `Tokens(src, stmt)` gives the tokens that the parser read for a statement, from the tokenizer. The ownership check compares the tree with them.
 - `Error` holds SQLite's `Message` and `Offset`, with -1 where SQLite gives no offset. `Limit` is true for a limit of this parser, whose message starts with `s4ql: `.
