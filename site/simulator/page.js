@@ -1718,8 +1718,7 @@ function dancerBack(now, portal) {
     dancer.watch.disconnect();
     dancer.watch.observe(o.frame);
   }
-  const line = Math.max(o.y - PX * DH - ABOVE, barBottom() + PX * (PM + PH / 2));
-  w.dy = line - o.y;
+  w.dy = portalDy(o.y);
   w.phase = dancer.box.dataset.away = "open";
   w.t = now;
   w.portal = portalOpen(now, () => {
@@ -1735,18 +1734,27 @@ function landing() {
   return span(Math.min(p.l, walker.l), Math.max(p.r, walker.r));
 }
 
-// awayRestage measures the line that the figure comes back to again, after a change of layout while
-// it is on its way there, and moves the place where it lands onto the line if it is off it now, as
-// at a turn of a phone: the place was chosen at the width before, and could be past the edge of the
-// page now. The portal above the place, open or opening, and the figure falling out of it, follow
-// it. Before the line is chosen, it is measured when it is chosen; and a frame that is not shown any
-// more is left to dancerArrive.
+// portalDy is how far below a line at y in the viewport the line of the portal above it is, which
+// is negative: at most ABOVE px above the figure standing there, and not over the sticky bar.
+function portalDy(y) {
+  return Math.max(y - PX * DH - ABOVE, barBottom() + PX * (PM + PH / 2)) - y;
+}
+
+// awayRestage measures the line that the figure comes back to again when its width has changed while
+// the figure is on its way there, as at a turn of a phone, and moves the place where it lands onto the
+// line if it is off it now, as it was chosen at the width before and could be past the edge of the
+// page now; and the portal's height above it, as the bar may have changed too. The portal, open or
+// opening, and the figure falling out of it, follow. Before the line is chosen, it is measured when
+// it is chosen; and a frame that is not shown any more is left to dancerArrive.
 function awayRestage() {
-  const w = dancer.away, s = w.frame && stretch(w.frame);
+  const w = dancer.away;
+  if (!w.frame || w.frame.clientWidth === walker.width) return;
+  const s = stretch(w.frame);
   if (!s) return;
   dancerStage(w.frame, s, false);
   const [a, b] = landing();
   w.to = Math.max(a, Math.min(b, w.to));
+  w.dy = portalDy(home(w.frame).bottom);
 }
 
 // dancerArrive puts the figure on the line it came back to, at the time now, and ends the trip: in
