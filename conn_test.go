@@ -3218,15 +3218,15 @@ func TestText(t *testing.T) {
 		// A text without a column is computed before any row, also where no row has the key.
 		_, err = db.ExecContext(t.Context(), "update t set s = lower(? || ?) where k = 99", strings.Repeat("a", 600), strings.Repeat("b", 600))
 		sqliteError(t, 18, 18, "string or blob too big", err)
-		// In DO UPDATE, before the insert, also without a conflict, and a part without a column of an
-		// expression with a column only on the row of the conflict.
+		// In DO UPDATE, before the insert, also without a conflict, and so is a part without a column of
+		// an expression with a column.
 		_, err = db.ExecContext(t.Context(), "insert into t values (9, 'x') on conflict (k) do update set s = lower(? || ?)", strings.Repeat("a", 600), strings.Repeat("b", 600))
 		sqliteError(t, 18, 18, "string or blob too big", err)
 		_, err = db.ExecContext(t.Context(), "insert into t values (1, 'x') on conflict (k) do update set s = ? || ? || s", strings.Repeat("a", 600), strings.Repeat("b", 600))
 		sqliteError(t, 18, 18, "string or blob too big", err)
-		res, err := db.ExecContext(t.Context(), "insert into t values (9, 'x') on conflict (k) do update set s = ? || ? || s", strings.Repeat("a", 600), strings.Repeat("b", 600))
-		is.Equal(t, int64(1), affected(t, res, err))
-		exec(t, db, "delete from t where k = 9")
+		_, err = db.ExecContext(t.Context(), "insert into t values (9, 'x') on conflict (k) do update set s = ? || ? || s", strings.Repeat("a", 600), strings.Repeat("b", 600))
+		sqliteError(t, 18, 18, "string or blob too big", err)
+		is.Equal(t, "k INT, s TEXT: 1 a; 2 b", rowsText(t, db, "select * from t"))
 		tx := begin(t, db, nil)
 		_, err = tx.ExecContext(t.Context(), "update t set s = ? where k = 2", strings.Repeat("c", 600))
 		is.NotError(t, err)
