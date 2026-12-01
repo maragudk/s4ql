@@ -98,10 +98,10 @@ jobs:
   # detector and the sanitizer, which slow the simulation down and change nothing in its trace, in
   # shards by internal/testshard. The shard that took the least time, the fourth, then runs
   # TestSimulation of the core with S4QL_SIM_SEEDS, each workload on all the seeds, where CI runs 10
-  # to 40 of each, and each seed twice; its workloads then check only that two runs of a seed agree
-  # and that no seed finds anything, since their least numbers are those of CI's seeds, which are
-  # among these. At 1,000 seeds it took 15 minutes on a developer's machine on 2026-12-01, as long as
-  # its longest workload, the late writes, with the workloads in parallel.
+  # to 40 of each, and each seed twice: that two runs of a seed agree, that no two seeds give the same
+  # trace, that no seed finds anything, and the least numbers of CI's run, whose seeds are among
+  # these. At 1,000 seeds it took 8 minutes on a developer's machine on 2026-12-01, and 15 with the
+  # machine busy, as long as its longest workload, the late writes, with the workloads in parallel.
   simulation-core:
     runs-on: ubuntu-latest
     timeout-minutes: 180

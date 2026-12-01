@@ -1065,6 +1065,10 @@ func (r *run) write(ctx context.Context, n *node, d *core.DB) {
 		state = unknownState
 	}
 	// A commit of nothing, and one that is not acknowledged, roll the transaction of the cache back.
+	// A commit that is not acknowledged may have waited for the store first, while other tasks of n
+	// ran, so a read of one of them that failed and stopped nothing is excused too: a fault of the
+	// core that keeps a read transaction from stopping for a failed read is missed when it meets
+	// such a commit.
 	if state != acknowledged || len(a.effect) == 0 {
 		swallowed(faults)
 	}
@@ -1299,7 +1303,7 @@ func (r *run) stopped(ctx context.Context, n *node, d *core.DB) {
 	}
 	// A local failure is never a commit object that does not fit the cache: the log is not broken
 	// because the disk failed.
-	if errors.Is(cause, core.ErrLogBroken) && int64(n.faults()) > n.faultsAtOpen.Load() {
+	if errors.Is(cause, core.ErrLogBroken) && int64(n.faults()) > n.faultsAtOpen.Load()+n.swallowed.Load() {
 		r.o.violate(ctx, r.c.world, "%v stopped for a broken log after its disk failed a %v: %v", n.name, n.armedKind(), cause)
 	}
 	explained := (errors.Is(cause, core.ErrLocal) && r.w.buggify && strings.Contains(cause.Error(), "injected")) ||
