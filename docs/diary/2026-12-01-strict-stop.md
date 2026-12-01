@@ -43,3 +43,59 @@ The decision that the rows of a committed statement (RETURNING outside a transac
 ### Future work
 
 None from this step.
+
+## Step 2: the code, the tests, and the planted faults
+
+**Author:** builder (sub-agent)
+
+### Prompt Context
+
+**Verbatim prompt:** (same brief as step 1) "Change the code. Check what `database/sql` does with the errors ... Tests: change the tests that pin the lenient behaviour ... Prove each change with a planted fault, one at a time, removed afterwards".
+**Interpretation:** make the engine and the driver follow the table, fix the engine's open case of an end left to rows, and show each change with a test that a planted fault breaks.
+**Inferred intent:** no call but the close of a connection or of the database succeeds after a failure stop, and no path through `database/sql` hides the stop.
+
+### What I did
+
+- `/internal/engine/storage.go`: the interface `database` has `stopped()`, `core.DB.Err` for the core; the fakes `memory` and `fake` have it too (`fake.stop`).
+- `/internal/engine/engine.go`: `Engine.failed` is the stop unless it matches `core.ErrClosed`. `Rows.stopped` is `failed`, but nil for free rows (RETURNING outside a transaction). `Rows.read` ends with `first(r.end(stop), stop)`, so the end of every loop, in a transaction too, gives the stop, and the query event records it. `Rows.Close` returns `endErr`, else `first(r.end(stop), stop)`, and `r.stopped()` during a loop. `Conn.nothingToWrite` returns `rt.end(ctx)`. `quiet` is left only in `Conn.Close`, now also over the close of the reader.
+- `/internal/engine/tx.go`: `Conn.commit` and `Conn.rollback` return `c.e.failed()` where `leaveEnd` takes the end (was nil).
+- `/conn.go`: `prepared.Close` returns the stop unless the database was closed. `/rows.go`: doc of `rows.Close` and `noRows`.
+- Docs: `/s4ql.go` package doc, `/errors.go` `ErrStopped`, `/internal/engine/README.md` (three bullets, one of which said that a read-only transaction's commit returns nil after a stop, stale since #266), `/internal/core/README.md` and `Reader.Close`'s doc comment in `/internal/core/read.go` (comment only).
+- Tests: engine `TestEngine_write` (the statement that does nothing gives the stop), `TestEngine_query` (a loop read to its end and an empty one end with the stop; new subtest for `Close` by state, during a loop, after the end, and nil after a close of the database), `TestConn_stop` ("rows read" and "rows unread" now give the stop; new subtest with four connections whose loops over rows of a transaction are suspended with `iter.Pull2`: `Rollback` and the read-only `Commit` give the stop, the loop ends with `ErrTxDone`, `Rows.Close` gives the stop, a loop of a read-only transaction ends with the stop, and each connection closes with nil). Root `TestTx_instance` (early `Rows.Close`, `Rows.Err` after a loop, `Ping`, a statement of a `sql.Conn` gives the stop, a statement of the `sql.DB` and `sql.Conn.Close` return nil) and `TestClose` (a statement of a connection and the connection close with nil after `DB.Close`).
+
+### Why
+
+The strict reading in the spec, and the brief's rule that one query must not succeed or fail by whether it is read with `QueryRow` or a loop.
+
+### What worked
+
+Planted faults, each removed afterwards by copying back the file:
+- `quiet` back in `Rows.read`: engine `TestEngine_query` (`engine_internal_test.go:893`) and `TestConn_stop` (`tx_test.go:1210`, `:1291`). Root tests pass: through `database/sql` the state-based `Rows.Close` gives the stop all the same, from the close that `database/sql` makes at `io.EOF`.
+- `quiet` back in `nothingToWrite`: `TestEngine_write` (`engine_internal_test.go:606`).
+- `Rows.Close` quiet on all three paths: `TestEngine_query` (`:920`), `TestConn_stop` (`:1211`, `:1285`), root `TestTx_instance` (`tx_test.go:801`). Quiet on its last path alone: the two engine tests only.
+- `prepared.Close` always nil: root `TestTx_instance` (`tx_test.go:814`).
+- `Conn.Close` without `quiet` on its roll back: `TestConn_stop` (`tx_test.go:1220`, `:1319`).
+- `connector.Close` returning a failure stop: root `TestStop` (`conn_test.go:4301`, `:4332`) and `TestTx_instance`.
+- `Conn.rollback` returning nil where the end is left to rows: `TestConn_stop` (`tx_test.go:1276`).
+
+Runs: `make lint`; `go test -count=1 ./internal/engine/` (227 s, with its `TestSimulation`) and `go test -short -count=1 .`; the changed tests with `-count=30`, plain and under `-race`; `go test -tags s4ql_browser ./internal/simulator/...`.
+
+### What didn't work
+
+My new engine subtest first hung: it began two write transactions on two connections (`hold((*engine.Conn).Begin)` twice), and the second `Begin` waits for the place of the writer without an end. Killed it, and made the fourth a read-only transaction. Then `readToEnd.c.Close` failed with `a call uses the reader`: after `next()` gave the last error, the pulled iterator was still suspended in `yield`, so the loop counted as running; one more `next()` that returns false ends it.
+
+### What I learned
+
+`Rows.Err` of `database/sql` gives the error of the driver's close when `Next` gave `io.EOF`, so a stop that only the close of the rows sees still reaches the application. `Stmt.Close` of a statement of `DB.Prepare` never returns the driver's error.
+
+### What was tricky
+
+The worktree guard refuses shell loops that contain git commands, so the planted faults were restored by copying back saved files.
+
+### What warrants review
+
+That `Rows.Close` gives the stop by state, also for rows that ended before the stop; and the quiet rows of a committed statement.
+
+### Future work
+
+`Stmt.Close` of `DB.Prepare` cannot give the stop: recorded as open in `/docs/todo/storage-core-tests.md`.
