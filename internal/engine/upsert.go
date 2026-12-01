@@ -1,12 +1,9 @@
 package engine
 
 import (
-	"cmp"
 	"context"
-	"errors"
 	"slices"
 
-	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
@@ -97,152 +94,71 @@ func combinedConditions(where []Condition) []Condition {
 }
 
 // conflictNames of the clause c of an upsert into the table t, whose primary key is the column at the
-// position key: SQLite's errors of its names, in SQLite's order, or nil. First come the columns of
-// the target, in their order, with `no such column` for one that the table does not have, and then
-// `ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint` for a target that is not
-// the key. Then come the assignments of SET, in the order of the text, each its value before its
-// column, as for an update, the value a walk of its own, and then the conditions of WHERE, one walk,
-// as [whereNames] says. The walks are those of [resolver], with a column of excluded as a column, so
-// one that the table does not have is `no such column: excluded.c`.
-func conflictNames(t *s4qlpb.CreateTable, key int, c *Conflict) error {
+// position key: SQLite's errors of its names, in SQLite's order, or the positions of the columns of
+// SET. First come the columns of the target, in their order, with `no such column` for one that the
+// table does not have, and then `ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE
+// constraint` for a target that is not the key. Then come the assignments of SET, in the order of the
+// text, each its value before its column, as [checkSetNames] checks them, and then the conditions of
+// WHERE, one walk, as [build.walkConditions] says. The walks are those of [resolver], with a column
+// of excluded as a column, so one that the table does not have is `no such column: excluded.c`.
+func conflictNames(ctx context.Context, t *s4qlpb.CreateTable, key int, c *Conflict) ([]int, error) {
 	of := columnPositions(t)
 	var target []int
 	for _, name := range c.Target {
 		position, ok := of[name.Fold()]
 		if !ok {
-			return noSuchResultColumn(name)
+			return nil, noSuchResultColumn(name)
 		}
 		target = append(target, position)
 	}
 	if len(target) != 1 || target[0] != key {
-		return conflictTarget()
+		return nil, conflictTarget()
 	}
-	found := func(name stmt.Name) bool { _, ok := of[name.Fold()]; return ok }
-	for _, a := range c.Set {
-		if arithmetic, ok := a.Value.(*Arithmetic); ok {
-			n := &resolver{found: found}
-			if name, missing := n.all(arithmetic.Expression); missing {
-				return noSuchResultColumn(name)
-			}
-		}
-		if _, ok := of[a.Column.Fold()]; !ok {
-			return noSuchSetColumn(a.Column)
-		}
+	positions, err := checkSetNames(t, of, c.Set)
+	if err != nil {
+		return nil, err
 	}
-	return whereNames(c.Where, found)
+	if _, err := (build{}).walkConditions(ctx, c.Where, nil, func(name stmt.Name) (int, bool) {
+		position, ok := of[name.Fold()]
+		return position, ok
+	}); err != nil {
+		return nil, err
+	}
+	return positions, nil
 }
 
-// whereNames of the conditions of the WHERE of DO UPDATE, for whose names found reports whether the
-// table has a column of the name: SQLite's error of their names, or nil. SQLite looks them up in one
-// walk, as it does those of the WHERE of a select, as [build.walk] says: the names of a comparison in
-// the order of the text, where a missing column ends the walk, but where [resolver] says that it is
-// pending; a test for NULL of a column that the table does not have, or of excluded.c of one, is
-// pending too, until the next comparison or the end, unless a later missing column replaces it; and a
-// literal or a parameter after the tested side ends the walk with a pending column.
-func whereNames(where []Condition, found func(stmt.Name) bool) error {
-	n := &resolver{found: found}
-	tested := func(c Condition) (stmt.Name, bool) {
-		if c.Expression.Present() {
-			return n.resolve(c.Expression)
-		}
-		if !found(c.Column) {
-			return c.Column, true
-		}
-		return stmt.Name{}, false
-	}
-	for _, c := range where {
-		if c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull {
-			if name, missing := tested(c); missing {
-				n.pending = &name
-			}
-			continue
-		}
-		if n.pending != nil {
-			return noSuchResultColumn(*n.pending)
-		}
-		value, _ := c.Value.(*Arithmetic)
-		if value != nil && c.ValueFirst {
-			if name, stop := n.resolve(value.Expression); stop {
-				return noSuchResultColumn(name)
-			}
-		}
-		if name, stop := tested(c); stop {
-			return noSuchResultColumn(name)
-		}
-		if value != nil && !c.ValueFirst {
-			if name, stop := n.resolve(value.Expression); stop {
-				return noSuchResultColumn(name)
-			}
-		}
-		if value == nil && !c.ValueFirst && n.pending != nil {
-			return noSuchResultColumn(*n.pending)
-		}
-	}
-	if n.pending != nil {
-		return noSuchResultColumn(*n.pending)
-	}
-	return nil
-}
-
-// doUpdate of the clause c of an upsert into the table t, whose names [conflictNames] has checked, in
-// the transaction of w: the [update] that sets the columns of SET in a row of the combined table of
-// t, and the [filter] of the conditions of WHERE on such a row, or nil if c has none. It fails with
-// SQLite's error for the first value of SET, and then of WHERE, in the order of the text, that is
-// longer than the limit of b, as an update gives it; and then, in a write transaction, with "not
-// supported" for the values of another type than what they meet, as an update does, SET before
-// WHERE, and with the evaluation error of an expression without a column, which it computes once,
-// SET before WHERE, as an update computes them, and with SQLite's `string or blob too big` for a text
-// that SQLite computes at the start of the statement, where the table has a row of the key or not:
-// the subtrees that [hoisted] gives and the sides of a comparison without a column and without a
-// call. A text without a column that is too long in SET, and a side with a call, fail on the row of
-// the conflict, where SQLite computes them. In a [readOnly] transaction, SQLite refuses the write
-// before it looks at a value, so the expressions are neither checked nor computed there, and the
-// update and the filter are built only for their lengths.
-func (b build) doUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, c *Conflict) (*update, *filter, error) {
+// doUpdate of the clause c of an upsert into the table t, whose names and SET column positions
+// [conflictNames] checked, in the transaction of w: the [update] that sets the columns of SET in a
+// row of the combined table of t, and the [filter] of the conditions of WHERE on such a row, or nil
+// if c has none. It fails with SQLite's error for the first value of SET, and then of WHERE, in the
+// order of the text, that is longer than the limit of b, as an update gives it; and then, in a write
+// transaction, with "not supported" for the values of another type than what they meet, as an update
+// does, SET before WHERE, and with the evaluation error of an expression without a column, which it
+// computes once, SET before WHERE, as an update computes them, and with SQLite's `string or blob too
+// big` for a text that SQLite computes at the start of the statement, where the table has a row of
+// the key or not: the subtrees that [hoisted] gives and the sides of a comparison without a column
+// and without a call. A text without a column that is too long in SET, and a side with a call, fail
+// on the row of the conflict, where SQLite computes them. In a [readOnly] transaction, SQLite
+// refuses the write before it looks at a value, so the expressions are neither checked nor computed
+// there, and the update and the filter are built only for their lengths.
+func (b build) doUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, c *Conflict, positions []int) (*update, *filter, error) {
 	both := combinedTable(t)
 	of := columnPositions(both)
 	key := int(t.GetPrimaryKey()[0])
 	set := make([]Assignment, len(c.Set))
-	u := &update{w: w, table: both, key: key, positions: make([]int, len(c.Set)), values: make([]*s4qlpb.Value, len(c.Set)), exprs: make([]Expr, len(c.Set)),
-		computed: make([]*expr.Bound, len(c.Set)), copied: make([]int, len(c.Set))}
 	for i, a := range c.Set {
 		set[i] = Assignment{Column: a.Column, Value: combinedValue(a.Value)}
-		position, ok := of[a.Column.Fold()]
-		if !ok || position >= len(t.GetColumns()) {
-			return nil, nil, internalError("an assignment of DO UPDATE to the column %v, which the table %v does not have", a.Column.Value, t.GetTable())
-		}
-		if slices.Contains(u.positions[:i], position) {
-			return nil, nil, internalError("a DO UPDATE that sets the column %v twice", a.Column.Value)
-		}
-		u.positions[i], u.exprs[i], u.copied[i] = position, set[i].Value, -1
-		if arithmetic, ok := set[i].Value.(*Arithmetic); ok {
-			// An expression is computed later, but the arguments of its parameters are checked here.
-			if err := argumentLengths(arithmetic.Expression, b.args, b.limit); err != nil {
-				return nil, nil, err
-			}
-			continue
-		}
-		v, err := eval(set[i].Value, b.args)
-		if err != nil {
-			return nil, nil, err
-		}
-		if err := checkLength(v, b.limit); err != nil {
-			return nil, nil, err
-		}
-		u.values[i] = v
 	}
-	u.order = make([]int, len(u.positions))
-	for i := range u.order {
-		u.order[i] = i
+	u, err := b.newUpdate(w, both, key, positions, set, nil)
+	if err != nil {
+		return nil, nil, err
 	}
-	slices.SortFunc(u.order, func(a, b int) int { return cmp.Compare(u.positions[a], u.positions[b]) })
 
 	var f *Filter
 	var conditions []condition
 	s := &scan{table: both}
 	if c.Where != nil {
 		f = &Filter{Source: &Scan{Table: stmt.Name{Value: t.GetTable()}}, Conditions: combinedConditions(c.Where)}
-		var err error
 		if conditions, err = b.walk(ctx, f, both, nil); err != nil {
 			return nil, nil, err
 		}
@@ -273,25 +189,8 @@ func (b build) doUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, c 
 	// the start of the statement, also where the table has no row of the key, and then the values of
 	// SET without a column, but one of text that is too long, which SQLite computes on the row that
 	// DO UPDATE changes, and the update computes there too.
-	if err := computeHoisted(u.hoisted); err != nil {
+	if err := u.evalConstants(); err != nil {
 		return nil, nil, err
-	}
-	for i, bound := range u.computed {
-		if bound == nil {
-			continue
-		}
-		e := set[i].Value.(*Arithmetic).Expression
-		if e.HasColumn() {
-			continue
-		}
-		v, err := bound.Eval(nil)
-		if err != nil {
-			if isText(e) && errors.Is(err, expr.ErrTooLong) {
-				continue
-			}
-			return nil, nil, fromExpr(err)
-		}
-		u.values[i] = v.Proto()
 	}
 	// Then the subtrees and the constants of WHERE. SQLite computes WHERE on the row of the conflict
 	// and never to find a row, so a constant of text with a call that is too long serves no access,
@@ -363,12 +262,8 @@ func (u *upsert) run(ctx context.Context) (int64, error) {
 	changed = changed[:len(old)]
 	// SQLite checks NOT NULL on the row that DO UPDATE changes, for a value of one run of the statement
 	// too, in the order of the table.
-	columns := u.table.GetColumns()
-	for _, i := range u.set.order {
-		position := u.set.positions[i]
-		if changed[position].HasNull() && (position == u.key || !columns[position].GetNullable()) {
-			return 0, notNullFailed(name, columns[position].GetName())
-		}
+	if err := u.set.checkNotNull(changed); err != nil {
+		return 0, err
 	}
 	if err := u.w.upsert(ctx, name, changed); err != nil {
 		return 0, err

@@ -643,7 +643,7 @@ func firstStatement(src string) string {
 
 // world of the instances of s4ql of a test: a fake S3 that holds a database for each prefix.
 type world struct {
-	s3 *fakeS3
+	s3 *s3test.Server
 	// prefixes counts the databases made.
 	prefixes atomic.Int64
 }
@@ -651,13 +651,13 @@ type world struct {
 func newWorld(tb testing.TB) *world {
 	tb.Helper()
 	s3test.Isolate(tb)
-	return &world{s3: newFakeS3(tb)}
+	return &world{s3: s3test.NewServer(tb)}
 }
 
 // options of an instance of the database at prefix, with its cache in the directory cache.
 func (w *world) options(prefix, cache string) s4ql.Options {
 	return s4ql.Options{
-		Bucket: "bucket", Prefix: prefix, Endpoint: w.s3.srv.URL, Region: "us-east-1", AccessKeyID: "test", SecretAccessKey: "test",
+		Bucket: "bucket", Prefix: prefix, Endpoint: w.s3.URL, Region: "us-east-1", AccessKeyID: "test", SecretAccessKey: "test",
 		PathStyle: true, CacheDir: cache, CloseTimeout: time.Minute,
 	}
 }

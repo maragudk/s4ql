@@ -381,6 +381,22 @@ func startErr(ctx context.Context, d *core.DB) error {
 	return err
 }
 
+// onlyErr runs seq to its end, checks that it yields one nil item and a non-nil error, and returns
+// that error.
+func onlyErr[E any](t *testing.T, seq iter.Seq2[[]E, error]) error {
+	t.Helper()
+	var n int
+	var got error
+	for v, err := range seq {
+		n++
+		is.True(t, v == nil, fmt.Sprint("yielded ", v))
+		is.True(t, err != nil, "yielded nil error")
+		got = err
+	}
+	is.Equal(t, 1, n)
+	return got
+}
+
 // read what the instance serves now.
 func read(t *testing.T, d *core.DB) string {
 	t.Helper()
@@ -537,9 +553,7 @@ func TestDB_Close(t *testing.T) {
 			is.Error(t, core.ErrStopped, err)
 			_, err = r.Get(t.Context(), "t1", row(1))
 			is.Error(t, core.ErrStopped, err)
-			for _, err := range r.Scan(t.Context(), "t1") {
-				is.Error(t, core.ErrStopped, err)
-			}
+			is.Error(t, core.ErrStopped, onlyErr(t, r.Scan(t.Context(), "t1")))
 			is.Error(t, core.ErrStopped, tx.Upsert(t.Context(), "t1", row(3)))
 			is.Error(t, core.ErrStopped, tx.Commit(t.Context()))
 			is.Error(t, core.ErrTxDone, tx.Rollback(t.Context()))
@@ -1309,10 +1323,11 @@ func TestDB_Close_waiting(t *testing.T) {
 
 			closed := make(chan error, 1)
 			var rows []string
+			var scanErr error
 			for row, err := range r.Scan(t.Context(), "t1") {
 				if err != nil {
 					// The scan fails at its next row after the stop, and so ends.
-					is.Error(t, core.ErrStopped, err)
+					scanErr = err
 					break
 				}
 				rows = append(rows, text(row))
@@ -1328,6 +1343,7 @@ func TestDB_Close_waiting(t *testing.T) {
 				is.EqualSlice(t, []string{"a.db"}, open)
 			}
 			is.EqualSlice(t, []string{"1"}, rows)
+			is.Error(t, core.ErrStopped, scanErr)
 			is.NotError(t, <-closed)
 			cacheClosed(t, w.dir)
 			is.NotError(t, r.Close(t.Context()))

@@ -326,64 +326,64 @@ func TestCommitReader(t *testing.T) {
 	malformed := []struct {
 		name string
 		b    []byte
-		// why the value is refused, as the error says it, for a value that is refused.
+		// why it is refused, as the error says it.
 		why string
 	}{
-		{name: "should refuse no bytes", b: nil},
-		{name: "should refuse a change before the header", b: join(record(2, dropTable("t")), record(1, testHeader()))},
-		{name: "should refuse an annotation before the header", b: join(record(3, statement("select 1")), record(1, testHeader()))},
-		{name: "should refuse only a change", b: join(record(2, dropTable("t")))},
-		{name: "should refuse a header given twice", b: join(record(1, testHeader()), record(1, testHeader()))},
-		{name: "should refuse a header given twice after a change", b: join(record(1, testHeader()), record(2, dropTable("t")), record(1, testHeader()))},
+		{name: "should refuse no bytes", b: nil, why: "commit object has no header"},
+		{name: "should refuse a change before the header", b: join(record(2, dropTable("t")), record(1, testHeader())), why: "commit object does not start with its header"},
+		{name: "should refuse an annotation before the header", b: join(record(3, statement("select 1")), record(1, testHeader())), why: "commit object does not start with its header"},
+		{name: "should refuse only a change", b: join(record(2, dropTable("t"))), why: "commit object does not start with its header"},
+		{name: "should refuse a header given twice", b: join(record(1, testHeader()), record(1, testHeader())), why: "record 2 is a second header"},
+		{name: "should refuse a header given twice after a change", b: join(record(1, testHeader()), record(2, dropTable("t")), record(1, testHeader())), why: "record 3 is a second header"},
 		{name: "should refuse a header without a version", b: join(record(1, func() *s4qlpb.Header {
 			h := testHeader()
 			h.ClearVersion()
 			return h
-		}()))},
-		{name: "should refuse a header without a parent", b: join(record(1, header(0, nil, time.Unix(0, 0))))},
-		{name: "should refuse a parent of 31 bytes", b: join(record(1, header(0, make([]byte, 31), time.Unix(0, 0))))},
-		{name: "should refuse a parent of 33 bytes", b: join(record(1, header(0, make([]byte, 33), time.Unix(0, 0))))},
+		}())), why: "header has no version"},
+		{name: "should refuse a header without a parent", b: join(record(1, header(0, nil, time.Unix(0, 0)))), why: "header has no parent"},
+		{name: "should refuse a parent of 31 bytes", b: join(record(1, header(0, make([]byte, 31), time.Unix(0, 0)))), why: "header.parent is 31 bytes, not 32"},
+		{name: "should refuse a parent of 33 bytes", b: join(record(1, header(0, make([]byte, 33), time.Unix(0, 0)))), why: "header.parent is 33 bytes, not 32"},
 		{name: "should refuse a header without a commit time", b: join(record(1, func() *s4qlpb.Header {
 			h := testHeader()
 			h.ClearCommitTime()
 			return h
-		}()))},
+		}())), why: "header has no commit time"},
 		{name: "should refuse a header without a random value", b: join(record(1, func() *s4qlpb.Header {
 			h := testHeader()
 			h.ClearRandom()
 			return h
-		}()))},
-		{name: "should refuse an empty random value", b: join(record(1, withRandom(testHeader(), nil)))},
-		{name: "should refuse a random value of 15 bytes", b: join(record(1, withRandom(testHeader(), make([]byte, 15))))},
-		{name: "should refuse a random value of 17 bytes", b: join(record(1, withRandom(testHeader(), make([]byte, 17))))},
-		{name: "should refuse a random value of 32 bytes", b: join(record(1, withRandom(testHeader(), make([]byte, 32))))},
+		}())), why: "header has no random value"},
+		{name: "should refuse an empty random value", b: join(record(1, withRandom(testHeader(), nil))), why: "header.random is 0 bytes, not 16"},
+		{name: "should refuse a random value of 15 bytes", b: join(record(1, withRandom(testHeader(), make([]byte, 15)))), why: "header.random is 15 bytes, not 16"},
+		{name: "should refuse a random value of 17 bytes", b: join(record(1, withRandom(testHeader(), make([]byte, 17)))), why: "header.random is 17 bytes, not 16"},
+		{name: "should refuse a random value of 32 bytes", b: join(record(1, withRandom(testHeader(), make([]byte, 32)))), why: "header.random is 32 bytes, not 16"},
 		{name: "should refuse a commit time that is not valid", b: join(record(1, func() *s4qlpb.Header {
 			h := testHeader()
 			h.SetCommitTime(&timestamppb.Timestamp{Seconds: 1, Nanos: 1_000_000_000})
 			return h
-		}()))},
-		{name: "should refuse a header that is not Protocol Buffers", b: join(protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), []byte{0xff}))},
+		}())), why: "header.commit_time is not valid"},
+		{name: "should refuse a header that is not Protocol Buffers", b: join(protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), []byte{0xff})), why: "cannot parse invalid wire-format data"},
 		{name: "should refuse a change record with the wire type of a fixed 32-bit number", b: func() []byte {
 			b := record(2, dropTable("t"))
 			b[0] = byte(protowire.EncodeTag(2, protowire.Fixed32Type))
 			return join(record(1, testHeader()), b)
-		}()},
-		{name: "should refuse a record that is not a message", b: join(record(1, testHeader()), protowire.AppendVarint(protowire.AppendTag(nil, 2, protowire.VarintType), 1))},
-		{name: "should refuse a tag with an invalid wire type", b: join(record(1, testHeader()), []byte{0x17})},
-		{name: "should refuse a tag with field number 0", b: join(record(1, testHeader()), []byte{0x02, 0x00})},
-		{name: "should refuse a tag that is too long", b: join(record(1, testHeader()), bytes.Repeat([]byte{0xff}, 11))},
+		}(), why: "record 2 is field 2 with wire type 5, not a message"},
+		{name: "should refuse a record that is not a message", b: join(record(1, testHeader()), protowire.AppendVarint(protowire.AppendTag(nil, 2, protowire.VarintType), 1)), why: "record 2 is field 2 with wire type 0, not a message"},
+		{name: "should refuse a tag with an invalid wire type", b: join(record(1, testHeader()), []byte{0x17}), why: "record 2 has an invalid tag 23"},
+		{name: "should refuse a tag with field number 0", b: join(record(1, testHeader()), []byte{0x02, 0x00}), why: "record 2 has an invalid tag 2"},
+		{name: "should refuse a tag that is too long", b: join(record(1, testHeader()), bytes.Repeat([]byte{0xff}, 11)), why: "the tag of a record: binary: varint overflows a 64-bit integer"},
 		{name: "should refuse a record that is cut short", b: func() []byte {
 			b := join(record(1, testHeader()), record(2, dropTable("t")))
 			return b[:len(b)-2]
-		}()},
-		{name: "should refuse a header that is cut short", b: record(1, testHeader())[:20]},
-		{name: "should refuse a length that is cut short", b: join(record(1, testHeader()), []byte{0x12, 0x80})},
-		{name: "should refuse a record above the limit", b: join(record(1, testHeader()), protowire.AppendVarint([]byte{0x12}, format.MaxRecordSize+1))},
-		{name: "should refuse a record whose length is far more than what follows", b: join(record(1, testHeader()), protowire.AppendVarint([]byte{0x12}, format.MaxRecordSize), []byte{1, 2, 3})},
-		{name: "should refuse an empty change", b: changeRecord(&s4qlpb.Change{})},
-		{name: "should refuse a change that is not Protocol Buffers", b: join(record(1, testHeader()), protowire.AppendBytes([]byte{0x12}, []byte{0x0a, 0x05}))},
-		{name: "should refuse a create table without a name", b: changeRecord(createTable("", []string{"a"}, []uint32{0}))},
-		{name: "should refuse a create table whose name holds NUL", b: changeRecord(createTable("t\x00u", []string{"a"}, []uint32{0}))},
+		}(), why: "commit object ends inside record 2"},
+		{name: "should refuse a header that is cut short", b: record(1, testHeader())[:20], why: "commit object ends inside record 1"},
+		{name: "should refuse a length that is cut short", b: join(record(1, testHeader()), []byte{0x12, 0x80}), why: "commit object ends inside record 2 length"},
+		{name: "should refuse a record above the limit", b: join(record(1, testHeader()), protowire.AppendVarint([]byte{0x12}, format.MaxRecordSize+1)), why: "record 2 is 2147483648 bytes, above the limit of 2147483647"},
+		{name: "should refuse a record whose length is far more than what follows", b: join(record(1, testHeader()), protowire.AppendVarint([]byte{0x12}, format.MaxRecordSize), []byte{1, 2, 3}), why: "commit object ends inside record 2"},
+		{name: "should refuse an empty change", b: changeRecord(&s4qlpb.Change{}), why: "record 2 has no kind"},
+		{name: "should refuse a change that is not Protocol Buffers", b: join(record(1, testHeader()), protowire.AppendBytes([]byte{0x12}, []byte{0x0a, 0x05})), why: "cannot parse invalid wire-format data"},
+		{name: "should refuse a create table without a name", b: changeRecord(createTable("", []string{"a"}, []uint32{0})), why: "create_table.table is empty"},
+		{name: "should refuse a create table whose name holds NUL", b: changeRecord(createTable("t\x00u", []string{"a"}, []uint32{0})), why: `create_table.table "t\x00u" holds the character NUL`},
 		{name: "should refuse a create table without columns", b: changeRecord(createTable("t", nil, []uint32{0})), why: "has no columns"},
 		{name: "should refuse a column without a name", b: changeRecord(createTable("t", []string{"a", ""}, []uint32{0})), why: "columns[1].name is empty"},
 		{name: "should refuse a column whose name holds NUL", b: changeRecord(createTable("t", []string{"a\x00"}, []uint32{0})), why: "holds the character NUL"},
@@ -426,18 +426,18 @@ func TestCommitReader(t *testing.T) {
 					protowire.AppendBytes(protowire.AppendTag(nil, 3, protowire.BytesType), []byte("\xff"))),
 			)),
 			protowire.AppendVarint(protowire.AppendTag(nil, 3, protowire.VarintType), 0),
-		)))},
-		{name: "should refuse a NULL in a primary key", b: changeRecord(deleteRows("t", []*s4qlpb.Value{null()}))},
-		{name: "should refuse a NULL in a primary key of a batch after keys without one", b: changeRecord(deleteRows("t", []*s4qlpb.Value{integer(1), text("a")}, []*s4qlpb.Value{integer(2), null()}))},
-		{name: "should refuse a drop table without a name", b: changeRecord(dropTable(""))},
-		{name: "should refuse a drop table whose name is not valid UTF-8", b: changeRecord(rawChange(2, protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), []byte("\xff"))))},
+		))), why: "record 2: string field contains invalid UTF-8"},
+		{name: "should refuse a NULL in a primary key", b: changeRecord(deleteRows("t", []*s4qlpb.Value{null()})), why: "primary_keys[0].values[0] is NULL, which no primary-key column takes"},
+		{name: "should refuse a NULL in a primary key of a batch after keys without one", b: changeRecord(deleteRows("t", []*s4qlpb.Value{integer(1), text("a")}, []*s4qlpb.Value{integer(2), null()})), why: "primary_keys[1].values[1] is NULL, which no primary-key column takes"},
+		{name: "should refuse a drop table without a name", b: changeRecord(dropTable("")), why: "drop_table.table is empty"},
+		{name: "should refuse a drop table whose name is not valid UTF-8", b: changeRecord(rawChange(2, protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), []byte("\xff")))), why: "record 2: string field contains invalid UTF-8"},
 		{name: "should refuse a create index without a name", b: changeRecord(createIndex("", "t", ascending(0))), why: "create_index.index is empty"},
 		{name: "should refuse a create index whose name holds NUL", b: changeRecord(createIndex("i\x00", "t", ascending(0))), why: "holds the character NUL"},
 		{name: "should refuse a create index whose name is not valid UTF-8", b: changeRecord(rawChange(5, join(
 			protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), []byte("\xff")),
 			protowire.AppendBytes(protowire.AppendTag(nil, 2, protowire.BytesType), []byte("t")),
 			protowire.AppendBytes(protowire.AppendTag(nil, 3, protowire.BytesType), protowire.AppendVarint(protowire.AppendTag(nil, 1, protowire.VarintType), 0)),
-		)))},
+		))), why: "record 2: string field contains invalid UTF-8"},
 		{name: "should refuse a create index without a table name", b: changeRecord(createIndex("i", "", ascending(0))), why: "create_index.table is empty"},
 		{name: "should refuse a create index whose table name holds NUL", b: changeRecord(createIndex("i", "\x00", ascending(0))), why: "holds the character NUL"},
 		{name: "should refuse a create index with the name of its table", b: changeRecord(createIndex("t", "t", ascending(0))), why: "create_index.index \"t\" is the name of its table"},
@@ -453,11 +453,11 @@ func TestCommitReader(t *testing.T) {
 		{name: "should refuse an empty create index", b: changeRecord(s4qlpb.Change_builder{CreateIndex: &s4qlpb.CreateIndex{}}.Build()), why: "create_index.index is empty"},
 		{name: "should refuse a drop index without a name", b: changeRecord(dropIndex("")), why: "drop_index.index is empty"},
 		{name: "should refuse a drop index whose name holds NUL", b: changeRecord(dropIndex("a\x00b")), why: "holds the character NUL"},
-		{name: "should refuse a drop index whose name is not valid UTF-8", b: changeRecord(rawChange(6, protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), []byte("\xff"))))},
-		{name: "should refuse an upsert rows without a table name", b: changeRecord(upsertRows("", []uint32{0}, []*s4qlpb.Value{integer(1)}))},
-		{name: "should refuse an upsert rows without columns", b: changeRecord(upsertRows("t", nil, []*s4qlpb.Value{}))},
-		{name: "should refuse an upsert rows that lists a column twice", b: changeRecord(upsertRows("t", []uint32{0, 1, 0}, []*s4qlpb.Value{integer(1), integer(2), integer(3)}))},
-		{name: "should refuse an upsert rows without rows", b: changeRecord(s4qlpb.Change_builder{UpsertRows: s4qlpb.UpsertRows_builder{Table: new("t"), Columns: []uint32{0}}.Build()}.Build())},
+		{name: "should refuse a drop index whose name is not valid UTF-8", b: changeRecord(rawChange(6, protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), []byte("\xff")))), why: "record 2: string field contains invalid UTF-8"},
+		{name: "should refuse an upsert rows without a table name", b: changeRecord(upsertRows("", []uint32{0}, []*s4qlpb.Value{integer(1)})), why: "upsert_rows.table is empty"},
+		{name: "should refuse an upsert rows without columns", b: changeRecord(upsertRows("t", nil, []*s4qlpb.Value{})), why: "upsert_rows.columns is empty"},
+		{name: "should refuse an upsert rows that lists a column twice", b: changeRecord(upsertRows("t", []uint32{0, 1, 0}, []*s4qlpb.Value{integer(1), integer(2), integer(3)})), why: "columns[2] lists column 0 twice"},
+		{name: "should refuse an upsert rows without rows", b: changeRecord(s4qlpb.Change_builder{UpsertRows: s4qlpb.UpsertRows_builder{Table: new("t"), Columns: []uint32{0}}.Build()}.Build()), why: "upsert_rows has no rows"},
 		{name: "should refuse a row with fewer values than columns", b: changeRecord(upsertRows("t", []uint32{0, 1}, []*s4qlpb.Value{integer(1)}, []*s4qlpb.Value{integer(1), integer(2)})), why: "has 1 values for 2 columns"},
 		{name: "should refuse a row with more values than columns", b: changeRecord(upsertRows("t", []uint32{0, 1}, []*s4qlpb.Value{integer(1), integer(2)}, []*s4qlpb.Value{integer(1), integer(2), integer(3)})), why: "has 3 values for 2 columns"},
 		{name: "should refuse a value without a kind in a row", b: changeRecord(upsertRows("t", []uint32{0}, []*s4qlpb.Value{{}})), why: "has no kind"},
@@ -468,28 +468,29 @@ func TestCommitReader(t *testing.T) {
 			protowire.AppendBytes(protowire.AppendTag(nil, 3, protowire.BytesType),
 				protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType),
 					protowire.AppendBytes(protowire.AppendTag(nil, 3, protowire.BytesType), []byte("\xc0\x80")))),
-		)))},
+		))), why: "record 2: string field contains invalid UTF-8"},
 		{name: "should refuse a real that is infinite in a row", b: changeRecord(upsertRows("t", []uint32{0}, []*s4qlpb.Value{realValue(math.Inf(1))})), why: "is a real that is infinite"},
 		{name: "should refuse a real that is negative and infinite in a row", b: changeRecord(upsertRows("t", []uint32{0}, []*s4qlpb.Value{realValue(math.Inf(-1))})), why: "is a real that is infinite"},
 		{name: "should refuse a real that is -0.0 in a row", b: changeRecord(upsertRows("t", []uint32{0}, []*s4qlpb.Value{realValue(math.Copysign(0, -1))})), why: "is a real that is -0.0"},
 		{name: "should refuse text with the character NUL in a row", b: changeRecord(upsertRows("t", []uint32{0}, []*s4qlpb.Value{text("a\x00")})), why: "is text that holds the character NUL"},
-		{name: "should refuse a delete rows without a table name", b: changeRecord(deleteRows("", []*s4qlpb.Value{integer(1)}))},
-		{name: "should refuse a delete rows without keys", b: changeRecord(deleteRows("t"))},
-		{name: "should refuse a primary key without values", b: changeRecord(deleteRows("t", []*s4qlpb.Value{}))},
+		{name: "should refuse a delete rows without a table name", b: changeRecord(deleteRows("", []*s4qlpb.Value{integer(1)})), why: "delete_rows.table is empty"},
+		{name: "should refuse a delete rows without keys", b: changeRecord(deleteRows("t")), why: "delete_rows has no primary keys"},
+		{name: "should refuse a primary key without values", b: changeRecord(deleteRows("t", []*s4qlpb.Value{})), why: "primary_keys[0] has no values"},
 		{name: "should refuse primary keys with different numbers of values", b: changeRecord(deleteRows("t", []*s4qlpb.Value{integer(1)}, []*s4qlpb.Value{integer(1), integer(2)})), why: "has 2 values, and the first key of its batch has 1"},
 		{name: "should refuse a value without a kind in a primary key", b: changeRecord(deleteRows("t", []*s4qlpb.Value{{}})), why: "has no kind"},
 		{name: "should refuse a real that is NaN in a primary key", b: changeRecord(deleteRows("t", []*s4qlpb.Value{realValue(math.NaN())})), why: "is a real that is NaN"},
 		{name: "should refuse a real that is infinite in a primary key", b: changeRecord(deleteRows("t", []*s4qlpb.Value{realValue(math.Inf(-1))})), why: "is a real that is infinite"},
 		{name: "should refuse a real that is -0.0 in a primary key", b: changeRecord(deleteRows("t", []*s4qlpb.Value{realValue(math.Copysign(0, -1))})), why: "is a real that is -0.0"},
 		{name: "should refuse text with the character NUL in a primary key", b: changeRecord(deleteRows("t", []*s4qlpb.Value{text("\x00")})), why: "is text that holds the character NUL"},
-		{name: "should refuse an annotation that is not Protocol Buffers", b: join(record(1, testHeader()), protowire.AppendBytes([]byte{0x1a}, []byte{0x0a, 0x05}))},
+		{name: "should refuse an annotation that is not Protocol Buffers", b: join(record(1, testHeader()), protowire.AppendBytes([]byte{0x1a}, []byte{0x0a, 0x05})), why: "cannot parse invalid wire-format data"},
 		{name: "should refuse SQL text that is not valid UTF-8", b: join(record(1, testHeader()), protowire.AppendBytes([]byte{0x1a},
 			protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType),
-				protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), []byte("\xff")))))},
+				protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), []byte("\xff"))))), why: "record 2: string field contains invalid UTF-8"},
 	}
 	for _, test := range malformed {
 		t.Run(test.name, func(t *testing.T) {
 			_, _, err := readAll(test.b, nameOf(test.b))
+			is.True(t, test.why != "", "missing why: "+errorString(err))
 			is.True(t, errors.Is(err, format.ErrMalformed), "error is not malformed: "+errorString(err))
 			is.True(t, strings.Contains(errorString(err), test.why), "the error does not say "+test.why+": "+errorString(err))
 			is.True(t, !errors.Is(err, format.ErrNewerVersion), "error is newer version")

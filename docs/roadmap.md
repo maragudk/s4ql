@@ -40,6 +40,30 @@ These hold for everything that s4ql supports, unless this document says otherwis
 
 Rejected for now, to be decided later: join variants such as comma joins and `NATURAL JOIN`. Upserts were here until 2026-11-24; what is decided for them is under [Writing](#writing).
 
+## Order of rows and expressions
+
+Where the outcome of a statement depends on the order in which rows are visited or expressions are computed, s4ql follows the rules below, and the outcome is judged as SQLite's for that order. They are s4ql's own: where SQLite's planner reads in another order, these rules still hold ([the spec](spec.md): "SQLite's plan is not part of the oracle"). How the tests check them is in [the engine's README](../internal/engine/README.md) and in the files of [the todo](todo.md).
+
+The rows:
+
+- **The access.** A statement reads by the access that the engine's fixed rules choose from its `where`, its `order by`, and whether it has a `limit` ([Slice 9](#slice-9-indexes) and [Slice 13](#slice-13-order-by-and-limit-on-select)). A row that the access does not read is not evaluated, so a condition that serves the access guards every other condition, wherever it stands in the text.
+- **A `select` without `order by`** reads its access forward or backward, drawn for each query, as [the spec](spec.md) says. **With `order by`**, its rows come in that order. Rows that tie come in the order of the index where an index delivers the order, and in the order of the primary key or its reverse, drawn for each query, where the engine sorts.
+- **A `select` with `limit`** has an `order by` that holds the primary key, and evaluates its rows in that order up to the last row that it gives, and no further. Where an index delivers the order, the cache reads no row after that one; where the cache sorts, it reads every row of the access's range first, and the engine still evaluates no row after the last one given.
+- **An `update` and a `delete`** read their access forward and draw nothing. A `delete` evaluates the `where` of every row that it reads before it deletes one.
+- **An `update` changes its rows in one pass** where it sets no column of the primary key or of the index that it reads by, and has no subquery and no `returning`: it changes each row in the order of the key of its access, forward, before it evaluates the `where` of the next. Otherwise it evaluates the `where` of every row that it reads first, and then changes the rows in the order of the primary key. Either way it gives the error of the first row that fails in this order, in its `where` or in its change.
+- **The rows of `returning`** come in the order of the primary key of the rows that the statement changed, or in its reverse, drawn for each statement.
+- **A scalar subquery** reads forward and stops at its second row, and a statement computes its subqueries in the order of the text, before any of its own rows; both rules are under [Slice 15](#slice-15-a-scalar-subquery-in-where).
+
+The expressions:
+
+- **Within an expression,** each operator computes its left operand, then its right operand, then itself, and the first error ends it. Both sides of a comparison are computed, in the order of the text, also where the first is `null`.
+- **The conditions of a `where`** are evaluated on each row in the order of the text, and the first that is not true stops them, as `&&` does in Go.
+- **An expression with a column** is computed for each row that the statement reads, in `where`, or changes, in `set`. It never serves the access and is never rewritten: `k + 1 = 5` does not become `k = 4`.
+- **An expression without a column** is computed once, before the access is chosen and before any row: those of `set` first, then those of `where`, then those of each subquery, each in the order of the text. Its error comes whatever the rows, also on an empty table and with `limit 0`. An `update` or a `delete` in a read-only transaction computes none, and the constants of a subquery are computed only when the subquery is.
+- **Text without a column** is the exception. Today the engine computes it where SQLite computes a constant text: a side of a comparison without a call, and a concatenation without a call inside a larger expression, before any row; a side with a call before the access only where its condition may serve the access, and otherwise on the first row that evaluates it; and a whole value of `set` that is too long on the first row that the update changes. [The engine's README](../internal/engine/README.md#when-a-text-is-too-long) lists the cases and where they differ from SQLite. A rule of s4ql's own for when a constant text is computed is open ([todo/text-functions.md](todo/text-functions.md)).
+- **For each row that an `update` changes,** it computes the values of `set` in the order of the text, each from the row as it was before the statement; then it checks `NOT NULL` of the columns that it sets, in the order of the table; then the length of the record; and last, for a new key, that no row has that key. A value of `set` without a column that is `null`, for a column that does not take `null`, fails before any row changes, once the update finds a row.
+- **An upsert** inserts one row. The length of the record of that row is checked before its key is looked up. On a conflict with `do update`, it computes the conditions of its `where` on the row in the order of the text, up to the first that is not true, then the values of `set` in the order of the text, then checks `NOT NULL` of the columns that `set` gives, in the order of the table, and last the length of the new record. Its expressions without a column are computed before the insert, those of `set` before those of `where`, also where no row has the key.
+
 ## Milestones
 
 A milestone is a goal that several pieces of work lead to. It helps to choose what comes next. It is not a specification: s4ql's own decisions take precedence over what a milestone needs, and a conflict with its design is reported to Markus. Markus on 2026-11-24: "take care not to overfit to accomodate goqite and glue. They just serve as a milestone."
@@ -88,7 +112,7 @@ A milestone is a goal that several pieces of work lead to. It helps to choose wh
 - `where` with comparisons of a column, or an expression of arithmetic or text with a column, with a literal, a `?`, a scalar subquery, a column, or an expression of the same type, with either side first, by `=`, `==`, `!=`, `<>`, `<`, `<=`, `>`, and `>=`; `is null` and `is not null`; all joined by `and` (slices 7, 12, and 15, arithmetic, and text).
 - `order by` one or more columns, each `asc` or `desc`, and `limit` with a number or a `?` (slice 13). A `limit`, of a `select` or of a subquery, needs an `order by` that holds every column of the primary key, so that no two of its rows tie, and is refused otherwise, also without `order by`; see [Slice 13](#slice-13-order-by-and-limit-on-select). Built on 2026-11-30, as a trial.
 - The scalar subquery is a `select` of one column from one table, in the `where` of a `select`, an `update`, or a `delete` (slice 15). It is built in the statement pass, the engine, and the driver. Its generated workload, simulation with planted bugs, driver test, and mutation testing are done.
-- A read uses the primary key or an index, chosen by fixed rules, and scans the whole table otherwise (slices 7, 9, and 13). Rows without `order by` come in an order that varies, as [the spec](spec.md) says.
+- A read uses the primary key or an index, chosen by fixed rules, and scans the whole table otherwise (slices 7, 9, and 13). Rows without `order by` come in an order that varies, as [the spec](spec.md) says. The rules of order are under [Order of rows and expressions](#order-of-rows-and-expressions).
 
 **Decided,** with the details in [todo/operators.md](todo/operators.md):
 
@@ -325,7 +349,7 @@ Included:
 - The other errors of these statements match SQLite's: a wrong number of values, an unknown column, a column named twice in a table, and more columns than SQLite allows.
 - The errors of an `insert` come in SQLite's order. The names and the number of values come first, then a text or a blob that is too long, then the refusal of a read-only transaction. After these comes `NOT NULL constraint failed`, for the first column without a value in the order of the table. Next is "not supported" for a value of another type than its column, for the first such column in the order of the table. A row that is too long comes next, also when its key exists, because SQLite builds the record of the row before it looks for its key. A key that exists comes last.
 - `select` names columns in any order, and it can name a column more than once. `select *` gives all columns in the order of the table. An unknown column gets SQLite's error.
-- Rows come in the order that SQLite gives them.
+- Rows come in the order of the primary key. Since slice 9, rows without `order by` come in an order that varies; see [Order of rows and expressions](#order-of-rows-and-expressions).
 - The commit format does not change: a row already holds several values.
 - Everything of slices 1 to 4 with several columns: arguments, prepared statements, transactions, and a restart with an empty cache.
 
@@ -404,7 +428,7 @@ Included:
 - Exact types. The value has the type of its column, as in slice 4. A value of another type is rejected as not supported. This holds also where SQLite converts the value, such as the text `'1'` for an `int` column and the integer `1` for a `real` column.
 - A comparison with null, such as `v2 = null` or `v2 = ?` with a nil argument, is unknown, as in SQLite, and gives no rows.
 - Values compare as SQLite compares them. Text compares by its bytes, which is SQLite's `binary` collation.
-- Rows come in the order that SQLite gives them.
+- Rows come in the order of the key. Since slice 9, rows without `order by` come in an order that varies; see [Order of rows and expressions](#order-of-rows-and-expressions).
 - Everything of slices 1 to 6 with `where`: arguments, prepared statements, transactions, and a restart with an empty cache.
 
 Further details are decided when the slice is built, and recorded here. The forms of the `where`, token for token, are in [internal/sql/stmt/README.md](../internal/sql/stmt/README.md).

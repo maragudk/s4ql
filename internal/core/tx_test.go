@@ -419,9 +419,7 @@ func TestTx_Commit(t *testing.T) {
 			is.Error(t, core.ErrTxDone, err)
 			_, err = tx.Tables(t.Context())
 			is.Error(t, core.ErrTxDone, err)
-			for _, err := range tx.Scan(t.Context(), "t1") {
-				is.Error(t, core.ErrTxDone, err)
-			}
+			is.Error(t, core.ErrTxDone, onlyErr(t, tx.Scan(t.Context(), "t1")))
 		}
 	})
 
@@ -445,9 +443,7 @@ func TestTx_Commit(t *testing.T) {
 		is.Error(t, core.ErrNoTable, err)
 		_, err = tx.Get(ctx, "t9", row(1))
 		is.Error(t, core.ErrNoTable, err)
-		for _, err := range tx.Scan(ctx, "t9") {
-			is.Error(t, core.ErrNoTable, err)
-		}
+		is.Error(t, core.ErrNoTable, onlyErr(t, tx.Scan(ctx, "t9")))
 		// The cache's own table is no table of the database.
 		_, err = tx.Table(ctx, "s4ql_cache")
 		is.Error(t, core.ErrNoTable, err)
@@ -2644,6 +2640,7 @@ func TestTx_types(t *testing.T) {
 		is.Error(t, core.ErrInvalid, err)
 		is.True(t, strings.Contains(err.Error(), `a row of 1 values for the table "two", which has 2 columns`), err.Error())
 		err = tx.Upsert(ctx, "two", row("a", 1.5, 2.5))
+		is.Error(t, core.ErrInvalid, err)
 		is.True(t, strings.Contains(err.Error(), `a row of 3 values for the table "two", which has 2 columns`), err.Error())
 
 		found, err := tx.Delete(ctx, "nosuch", row(1))
@@ -3668,9 +3665,7 @@ func TestTx_Keys(t *testing.T) {
 				is.NotError(t, tx.RollbackTo(t.Context()))
 			}
 			is.Error(t, core.ErrInvalid, kept.Add(t.Context(), row(9)))
-			for _, err := range kept.All(t.Context()) {
-				is.Error(t, core.ErrInvalid, err)
-			}
+			is.Error(t, core.ErrInvalid, onlyErr(t, kept.All(t.Context())))
 			is.NotError(t, tx.Keys(t.Context(), "t", func(k *core.KeySet) error {
 				is.NotError(t, k.Add(t.Context(), row(7)))
 				return nil

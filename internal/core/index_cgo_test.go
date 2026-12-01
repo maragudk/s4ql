@@ -135,9 +135,7 @@ func TestScanIndex_interrupt(t *testing.T) {
 			// A deadline that has passed ends the scan in the same way.
 			ctx, cancel := context.WithTimeout(t.Context(), -time.Second)
 			defer cancel()
-			for _, err := range s.ScanIndex(ctx, "big", bigSorted) {
-				is.Error(t, context.DeadlineExceeded, err)
-			}
+			is.Error(t, context.DeadlineExceeded, onlyErr(t, s.ScanIndex(ctx, "big", bigSorted)))
 			if read {
 				return
 			}
