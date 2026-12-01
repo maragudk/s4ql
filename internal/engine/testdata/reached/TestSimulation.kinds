@@ -183,6 +183,9 @@
 # The two kinds of statements with subqueries refused, of their own and in a transaction, whose
 # values are checked against SQLite's are no longer required: a refusal comes before any subquery is
 # computed since 2026-12-01, so a refused statement has no values, and run.flattened fails one that has.
+# The events of the same place are named "failed of their own" and "failed in a transaction" since,
+# for a statement that failed with an evaluation error on a row after its subqueries; no run of
+# 2026-12-01 reached one.
 # The generated checks of arithmetic, of 2026-11-25: a third of the total that day of the kinds of
 # arithmeticKinds and of the events of run.arithmetic that a run reaches three times.
 3	deletes with arithmetic that changed rows in a transaction

@@ -2377,8 +2377,9 @@ func (r *run) verify(ctx context.Context) {
 				r.event("subqueries of their own: subquery that gave ErrSubqueryRows")
 				continue
 			}
-			// Each value that the engine computed for a subquery must be SQLite's first.
-			if _, _, failure := r.flattened(o, a, a.src, oracleValues(a.args), "refused of their own"); failure != "" {
+			// Each value that the engine computed for a subquery must be SQLite's first. Only a statement that
+			// failed with an evaluation error on a row can have one: a refused statement computed none.
+			if _, _, failure := r.flattened(o, a, a.src, oracleValues(a.args), "failed of their own"); failure != "" {
 				r.violate(ctx, "the statement %v at commit %v: %v", a.id, k, failure)
 			}
 			if s, _ := stmt.Check(a.src); s != nil && expressed(s) {
@@ -2577,8 +2578,8 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 			if a.typeRefused || a.answer.err == evaluationError {
 				// A read-only transaction refuses an insert before it looks at its value, and runs a
 				// select. The values that the engine computed must be SQLite's, as for a statement of its
-				// own that was refused.
-				if _, _, failure := r.flattened(o, a, a.src, oracleValues(a.args), "refused in a transaction"); failure != "" {
+				// own that failed; a refused statement computed none.
+				if _, _, failure := r.flattened(o, a, a.src, oracleValues(a.args), "failed in a transaction"); failure != "" {
 					r.violate(ctx, "the statement %v of the transaction %v (%v), which began at commit %v: %v", a.id, tx.id, kind, at, failure)
 				}
 				if s, _ := stmt.Check(a.src); s != nil && expressed(s) {
