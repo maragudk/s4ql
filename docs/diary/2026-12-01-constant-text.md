@@ -73,3 +73,43 @@ The excuses in `pair.textDifference` and `pair.laxerText`, and the claim that ea
 
 ### Future work
 Making the judgement of constant texts exact (see the todo), and making `stmttest.FirstFailure` model them.
+
+## Step 3: the long runs, the review, and its fixes
+
+**Author:** builder (constant-text)
+
+### Prompt Context
+
+**Verbatim prompt:** (as in step 1)
+**Interpretation:** Run the checks the brief lists, self-review with two competing reviewers, and fix what they find.
+**Inferred intent:** Hand over a branch whose generated checks are green and whose excuses hide no fault.
+
+### What I did
+Ran at default size: `TestDifferential` and `TestConn_differential` (only the pinned counts moved; recounted), `TestSimulation`, both planted-bug tests with and without `-short`, and the driver check, all passing. At the nightly's sizes: `go test -count=1 -p 3 -run '^TestDifferential$' -timeout 40m ./internal/engine/ -sequences 400` passed in 601 s, and `S4QL_ENGINE_SIM_SEEDS=100 go test -count=1 -run '^TestSimulation$' -timeout 60m ./internal/engine/` in 205 s. `make lint` passed, and `make test-browser BROWSERPKGS=./internal/simulator BROWSERFLAGS="-run '^TestEngine_box\$\$'"` passed with no statement changed.
+
+Two reviewers on the diff agreed on: `excusedTextPart` excused an engine that swallows the error on a row it reads (`select k from t where ? || ? || u = 'x'` with a row, engine "no row"); the widened `excusedTextHoisted` excused an engine that skips a subquery it must compute; `excusedTextConstant` counted constants of a subquery that the rules do not compute; `TestEngine_text` no longer compared with SQLite on tables with rows; the upsert subtest's "SET before WHERE" and the "each subquery in order" claims had no case telling the orders apart; and stale docs (README "The tests of text", the upsert order of errors, `docs/todo/upserts.md`, the roadmap's claim that SQLite refuses a too-long literal when it prepares). One reviewer also found that an update now gives `string or blob too big` before the refusal of a class of SET while DO UPDATE refuses first.
+
+Fixed: `partTooLong` takes only a concatenation without a call and requires that no row of its table holds for its `stmttest.SiteGuard`, counted in SQLite without the limit; `excusedTextHoisted` and `excusedTextConstant` take a subquery as uncomputed only by a LIMIT of 0 (`pair.uncomputed`), and `excusedTextHoisted` only where the engine computed no subquery; four new negative cases in `TestPair_text`. `TestEngine_text` has SQLite's answer on the tables with rows and compares through `d.run` wherever the two agree; the order subtest has two subqueries, two constants inside one, and `update t set n = ? || ?`; `TestEngine_upsert` has text against arithmetic in DO UPDATE; `TestPair_upsert` names the clauses that agree without a conflict. The docs were corrected. The update and DO UPDATE order of a class refusal against a constant is recorded as open (it was so for arithmetic before).
+
+### Why
+An excuse that accepts a wrong empty answer would let a real fault through the nightly, which is the opposite of the point of the step.
+
+### What worked
+All 35 predictions of SQLite's answers on the tables with rows were right on the first run.
+
+### What didn't work
+- My first tightening of `excusedTextPart` used `pair.textTooLong`, which runs `select <text> from r` on the guard rows; SQLite hoists the constant part out of that select too, so it failed on an empty guard and the excuse never fired. Counting the guard rows instead works.
+- A `TestPair_text` case with a subquery of LIMIT 0 got no excuse: the pair runs SQLite with the values that the engine computed in place of its subqueries, so a subquery the engine computed (as NULL for LIMIT 0) never reaches SQLite. The case now uses a select of LIMIT 0.
+- A replacement in a python edit script did not match because the indentation in the file was three tabs, not four; the script had applied its earlier replacements, so I wrote the rest as a second script.
+
+### What I learned
+SQLite hoists a constant concatenation out of any select, also a probing one of the tests, so a probe of a text with a constant part cannot tell whether a row reaches it.
+
+### What was tricky
+Keeping each excuse no wider than "a statement that holds a too-long text without a column" while still excusing what the rules of order allow.
+
+### What warrants review
+`pair.partTooLong` and `pair.uncomputed` in `/internal/engine/expression_test.go`.
+
+### Future work
+Open items are in `/docs/todo/text-functions.md` under "Constant text by s4ql's own rule": exact excuses, `FirstFailure` steps for constants, one order of class refusals for update and DO UPDATE, and a rule of the pair for DO UPDATE without a conflict.
