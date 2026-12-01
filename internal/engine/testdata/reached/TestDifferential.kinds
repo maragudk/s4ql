@@ -1012,8 +1012,13 @@
 #   153	reached: subquery whose value was that of its one first row
 28	reached: subquery that gave ErrSubqueryRows
 # The rules of order of a write of 2026-12-01: a third of the total of the recount that day of a
-# write that pair.writeOrder judged, of one whose first failure was due and came, and of the one
-# case left loose that runs reach three times, a write that gave a text or a record too long.
+# write that pair.writeOrder judged, and of one whose first failure was due and came.
 302	reached: exact write errors: an update or a delete judged by the rules of order
 32	reached: exact write errors: the first failure by the rules of order, due and given
-12	reached: exact write errors: loose, a text or a record too long
+# The text of a write that is too long, after the review of 2026-12-01: a third of the total of the
+# recount that day of a text with a column too long that the walk judged, 10, and of the two cases
+# left loose, a text without a column, 15, and a record that may be too long, 12. They replace the
+# tally of every write that gave a text or a record too long, 38 at the first recount.
+3	reached: exact write errors: a text with a column too long, due and given
+5	reached: exact write errors: loose, a text without a column too long
+4	reached: exact write errors: loose, a record that may be too long
