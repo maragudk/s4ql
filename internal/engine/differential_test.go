@@ -1124,6 +1124,55 @@ func newPairWith(t testing.TB, i *instance, y tally, options engine.Options) *pa
 	return p
 }
 
+// beginTx begins a transaction on both instances of the pair and on SQLite, read-only if readOnly.
+func (p *pair) beginTx(readOnly bool) {
+	p.t.Helper()
+	for _, c := range []*engine.Conn{p.i.c, p.other.c} {
+		if readOnly {
+			is.NotError(p.t, c.BeginReadOnly(p.t.Context()))
+		} else {
+			is.NotError(p.t, c.Begin(p.t.Context()))
+		}
+	}
+	for _, src := range oracleBegin(readOnly) {
+		is.Equal(p.t, "", p.o.run(p.t, src).err, src)
+	}
+	p.inTx, p.readOnly = true, readOnly
+}
+
+// endTx ends the open transaction on both instances of the pair and on SQLite, with a commit if
+// commit and with a roll back otherwise.
+func (p *pair) endTx(commit bool) {
+	p.t.Helper()
+	for _, c := range []*engine.Conn{p.i.c, p.other.c} {
+		if commit {
+			is.NotError(p.t, c.Commit(p.t.Context()))
+		} else {
+			is.NotError(p.t, c.Rollback(p.t.Context()))
+		}
+	}
+	for _, src := range oracleEnd(p.readOnly, commit) {
+		is.Equal(p.t, "", p.o.run(p.t, src).err, src)
+	}
+	p.inTx, p.readOnly = false, false
+}
+
+// runTxCommand runs src on the pair if it is "begin", "begin read only", "commit", or "rollback",
+// and reports whether it ran one.
+func (p *pair) runTxCommand(src string) bool {
+	p.t.Helper()
+	switch src {
+	case "begin", "begin read only":
+		p.beginTx(src != "begin")
+		return true
+	case "commit", "rollback":
+		p.endTx(src == "commit")
+		return true
+	default:
+		return false
+	}
+}
+
 // step runs the call c on the engine, through Query if c.Query and through Exec otherwise, with the
 // values of its arguments, and on SQLite, and compares what each gives, the count of changes, and the
 // last insert rowid. A text that the engine does not support is not run in SQLite: it must not be a
@@ -4865,28 +4914,6 @@ func TestPair_orderBy(t *testing.T) {
 			stmttest.Call{Src: "select k from u where i = ? limit ?", Args: []any{int64(1), a}, Query: true},
 			stmttest.Call{Src: "select * from u where n = ? and s > ? order by r desc, k limit ?", Args: []any{int64(2), "a", a}})
 	}
-	// begin a transaction, read-only if readOnly, on both instances of the pair p and on SQLite.
-	begin := func(t *testing.T, p *pair, readOnly bool) {
-		t.Helper()
-		for _, c := range []*engine.Conn{p.i.c, p.other.c} {
-			is.NotError(t, map[bool]func(context.Context) error{false: c.Begin, true: c.BeginReadOnly}[readOnly](t.Context()))
-		}
-		for _, src := range oracleBegin(readOnly) {
-			is.Equal(t, "", p.o.run(t, src).err, src)
-		}
-		p.inTx, p.readOnly = true, readOnly
-	}
-	// rollback the transaction of begin.
-	rollback := func(t *testing.T, p *pair) {
-		t.Helper()
-		for _, c := range []*engine.Conn{p.i.c, p.other.c} {
-			is.NotError(t, c.Rollback(t.Context()))
-		}
-		for _, src := range oracleEnd(p.readOnly, false) {
-			is.Equal(t, "", p.o.run(t, src).err, src)
-		}
-		p.inTx, p.readOnly = false, false
-	}
 
 	t.Run("should take selects with ORDER BY and LIMIT, by every path, and refusals of their arguments by s4ql's rules, outside a transaction and in each kind", func(t *testing.T) {
 		y := tally{}
@@ -4902,15 +4929,15 @@ func TestPair_orderBy(t *testing.T) {
 		run(t, p, setUp)
 		run(t, p, queries)
 		run(t, p, refused)
-		begin(t, p, false)
+		p.beginTx(false)
 		run(t, p, writes)
 		run(t, p, queries)
 		run(t, p, refused)
-		rollback(t, p)
-		begin(t, p, true)
+		p.endTx(false)
+		p.beginTx(true)
 		run(t, p, queries)
 		run(t, p, refused)
-		rollback(t, p)
+		p.endTx(false)
 		is.Equal(t, p.o.state(t), p.i.state())
 		is.Equal(t, p.o.state(t), p.other.state())
 		var counts []string
@@ -5627,13 +5654,8 @@ func fuzzChanges(f *testing.F, newInstance func(t testing.TB) *instance) {
 		var log []string
 		if inTx {
 			log = append(log, "-- begin")
-			is.NotError(t, i.c.Begin(t.Context()))
-			is.NotError(t, p.other.c.Begin(t.Context()))
-			for _, s := range oracleBegin(false) {
-				is.Equal(t, "", p.o.run(t, s).err, s)
-			}
+			p.beginTx(false)
 		}
-		p.inTx = inTx
 		for _, c := range changesOf(table, typ, data[2:]) {
 			log = append(log, fmt.Sprintf("%v -- with %#v", c.Src, c.Args))
 			if failure := p.step(c); failure != "" {
@@ -5642,16 +5664,7 @@ func fuzzChanges(f *testing.F, newInstance func(t testing.TB) *instance) {
 		}
 		if inTx {
 			log = append(log, fmt.Sprint("-- end, with a commit: ", commit))
-			for _, c := range []*engine.Conn{i.c, p.other.c} {
-				if commit {
-					is.NotError(t, c.Commit(t.Context()))
-				} else {
-					is.NotError(t, c.Rollback(t.Context()))
-				}
-			}
-			for _, s := range oracleEnd(false, commit) {
-				is.Equal(t, "", p.o.run(t, s).err, s)
-			}
+			p.endTx(commit)
 		}
 		want := p.o.state(t)
 		if got := i.state(); got != want {
