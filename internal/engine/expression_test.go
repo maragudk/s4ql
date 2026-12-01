@@ -149,6 +149,9 @@ const (
 //     and nothing changed. An update or a delete in a read-only transaction computes nothing, so it
 //     never has one.
 //   - Where the engine gives no error, no evaluation error was due, as [pair.due] says.
+//   - Before both, an update or a delete without a subquery is judged by the rules of order, as
+//     [pair.writeOrder] says, whatever the engine gives, and the two rules above judge only what it
+//     leaves undecided.
 //
 // It gives the kind of excuse if the rule decides the call, or "", and what differs, or "".
 func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, got answer) (excuse, failure string) {
@@ -548,21 +551,25 @@ const (
 	// writeOrderForced is a write of an instance that reads by a path that the test forces.
 	writeOrderForced = "exact write errors: loose, a path that the test forces"
 	// writeOrderUnique is an update that sets the key and gave `UNIQUE constraint failed`, where a
-	// row that it changed before the first evaluation error may have met the key of another.
+	// row that it changed before the walk's first failure may have met the key of another.
 	writeOrderUnique = "exact write errors: loose, a new key that may meet another before the evaluation error"
+	// writeOrderRefused is a write whose walk SQLite refuses, as for more arguments or a deeper
+	// expression than it takes.
+	writeOrderRefused = "exact write errors: loose, a walk that SQLite refuses"
 )
 
 // writeOrder judges the evaluation error of the update or the delete s without a subquery, with the
 // arguments args, whose answer of the engine is got, by s4ql's rules of order, as
 // [stmttest.FirstFailure] walks its rows by the model's access: an evaluation error of the engine must
-// be the first failure, at its operator, of its kind, and the engine must give that failure where it
-// is an evaluation error, whatever it gives otherwise. It reports whether the rules decide the call,
-// and what is wrong, or "". A select, a statement with a subquery, and a write in a read-only
-// transaction, which computes nothing, are not decided; nor, each counted, a write that gave a text
-// or a record too long, whose order is the rules of text's; one whose access the model does not take;
-// one of an instance that reads by a path that the test forces; one whose walk SQLite fails; and an
-// update that sets the key and gave `UNIQUE constraint failed` after it changed a row before the
-// first evaluation error, whose new key the walk does not look up.
+// be the first failure, at its operator, of its kind, and the engine must give the first failure,
+// an evaluation error or a NOT NULL constraint of its column, where the walk finds one. It reports
+// whether the rules decide the call, and what is wrong, or "". A select, a statement with a
+// subquery, and a write in a read-only transaction, which computes nothing, are not decided; nor,
+// each counted, a write that gave a text or a record too long, whose order is the rules of text's;
+// one whose access the model does not take; one of an instance that reads by a path or in a
+// direction that the test forces; one whose walk SQLite refuses, as for more arguments or a deeper
+// expression than it takes; and an update that sets the key and gave `UNIQUE constraint failed`
+// after it changed a row before the walk's first failure, whose new key the walk does not look up.
 func (p *pair) writeOrder(c stmttest.Call, s stmt.Statement, args []any, got answer) (bool, string) {
 	switch s.(type) {
 	case *stmt.Update, *stmt.Delete:
@@ -576,65 +583,62 @@ func (p *pair) writeOrder(c stmttest.Call, s stmt.Statement, args []any, got ans
 		p.count(writeOrderTooBig)
 		return false, ""
 	}
-	// Without the model's access, or with a path that the test forces, the walk decides an expression
-	// without a column that fails, which comes before any row, and nothing else.
+	// Without the model's access, or with a path or a direction that the test forces, the walk decides
+	// an expression without a column that fails, which comes before any row, and nothing else.
+	forced := p.i.e.Forced() || p.i.e.Directed()
 	var access *stmttest.WriteAccess
-	if sel, selArgs := stmttest.SelectOf(s, args); sel != nil && !p.i.e.Forced() {
+	if sel, selArgs := stmttest.SelectOf(s, args); sel != nil && !forced {
 		if a, ok := p.modelAccess(sel, selArgs); ok {
 			access = &a
 		}
 	}
 	// The queries of the walk are longer than the length limit, which bounds the text of a statement
 	// too, and a text that is too long is judged by the rules of text, so they run without it.
+	refused := false
 	f, err := stmttest.FirstFailure(access, s, args, func(src string, args []any) ([]string, error) {
 		answer := p.o.unlimited(p.t, src, args...)
 		if answer.err != "" {
+			refused = true
 			return nil, errors.New(answer.err)
 		}
 		return answer.rows, nil
 	})
-	if errors.Is(err, stmttest.ErrNoAccess) {
-		if p.i.e.Forced() {
-			p.count(writeOrderForced)
-		} else {
-			p.count(writeOrderUnmodeled)
-		}
+	switch {
+	case errors.Is(err, stmttest.ErrNoAccess) && forced:
+		p.count(writeOrderForced)
 		return false, ""
-	}
-	if err != nil {
+	case errors.Is(err, stmttest.ErrNoAccess):
+		p.count(writeOrderUnmodeled)
+		return false, ""
+	case err != nil && refused:
+		p.count(writeOrderRefused)
+		return false, ""
+	case err != nil:
 		p.t.Fatalf("the walk of %q with %#v: %v", c.Src, args, err)
 	}
-	due := f != nil && f.Kind != nil
-	switch got.err {
-	case evaluationError:
+	_, isUpdate := s.(*stmt.Update)
+	switch {
+	case got.err == evaluationError:
 		ee := got.eval
 		switch {
 		case ee == nil:
 			return true, "is no *expr.Error"
 		case f == nil:
 			return true, "by the rules of order the statement fails nowhere"
-		case !due || ee.Kind != f.Kind || ee.Op.String() != f.Op.String() || ee.Span.Start != f.Offset:
+		case f.Kind == nil || ee.Kind != f.Kind || ee.Op.String() != f.Op.String() || ee.Span.Start != f.Offset:
 			return true, fmt.Sprintf("by the rules of order the first failure is %v", f)
 		}
-	case "":
-		if due {
-			return true, fmt.Sprintf("by the rules of order %v was due", f)
-		}
-		p.count(writeOrderJudged)
-		return true, ""
+		p.count(writeOrderCame)
+	case f == nil:
+	case f.Kind == nil && strings.HasPrefix(got.err, "19/1299: ") && strings.HasSuffix(got.err, "."+f.NotNull):
+		p.count(writeOrderCame)
+	case isUpdate && f.Changed > 0 && strings.Contains(got.err, "UNIQUE constraint failed"):
+		p.count(writeOrderUnique)
+		return false, ""
 	default:
-		if !due {
-			p.count(writeOrderJudged)
-			return true, ""
-		}
-		if _, isUpdate := s.(*stmt.Update); isUpdate && f.Changed > 0 && !f.InWhere && strings.Contains(got.err, "UNIQUE constraint failed") {
-			p.count(writeOrderUnique)
-			return false, ""
-		}
 		return true, fmt.Sprintf("by the rules of order %v was due", f)
 	}
 	p.count(writeOrderJudged)
-	p.count(writeOrderCame)
 	return true, ""
 }
 

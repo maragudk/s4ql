@@ -96,6 +96,13 @@ func (e *Engine) Forced() bool {
 	return e.path.kind != pathRules || e.path.sort
 }
 
+// Directed reports whether the engine e forces the direction of the scans of its statements, as
+// [Engine.SetPath] forces it with a path that is Forward or Backward, so that an update and a delete
+// may read backward.
+func (e *Engine) Directed() bool {
+	return e.path.direction != directionDrawn
+}
+
 // Seed makes an engine of the options o draw the directions of the scans of its queries from the
 // sequence of the seed, and not from its host.
 func (o *Options) Seed(seed uint64) {

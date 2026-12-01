@@ -329,7 +329,7 @@ mixed	58	19	reached: drop table if exists did its work
 mixed	53	17	reached: drop table if exists did nothing: no table of the name exists
 mixed	4	1	reached: drop table if exists did nothing: no table of the name exists, and an index has it
 mixed	89	29	reached: exact write errors: an update or a delete judged by the rules of order
-mixed	5	1	reached: exact write errors: the first failure by the rules of order, due and given
+mixed	9	3	reached: exact write errors: the first failure by the rules of order, due and given
 mixed	26	8	reached: insert into BLOB UNIQUE constraint failed
 mixed	43	14	reached: insert into BLOB a value of another type
 mixed	115	38	reached: insert into BLOB ok
@@ -4005,9 +4005,9 @@ arithmetic	15	5	reached: delete without WHERE ok, no row found
 arithmetic	37	12	reached: delete without WHERE ok, rows changed
 arithmetic	40	13	reached: drop index no such index
 arithmetic	44	14	reached: drop index ok
-arithmetic	308	102	reached: exact write errors: an update or a delete judged by the rules of order
+arithmetic	307	102	reached: exact write errors: an update or a delete judged by the rules of order
 arithmetic	4	1	reached: exact write errors: loose, a text or a record too long
-arithmetic	59	19	reached: exact write errors: the first failure by the rules of order, due and given
+arithmetic	78	26	reached: exact write errors: the first failure by the rules of order, due and given
 arithmetic	7	2	reached: insert into BLOB UNIQUE constraint failed
 arithmetic	15	5	reached: insert into BLOB a value of another type
 arithmetic	145	48	reached: insert into BLOB ok
@@ -4444,7 +4444,7 @@ several	40	13	reached: drop table if exists did its work
 several	15	5	reached: drop table if exists did nothing: no table of the name exists
 several	3	1	reached: drop table if exists did nothing: no table of the name exists, and an index has it
 several	181	60	reached: exact write errors: an update or a delete judged by the rules of order
-several	26	8	reached: exact write errors: the first failure by the rules of order, due and given
+several	29	9	reached: exact write errors: the first failure by the rules of order, due and given
 several	69	23	reached: insert into BLOB UNIQUE constraint failed
 several	5	1	reached: insert into BLOB a value of another type
 several	102	34	reached: insert into BLOB ok
@@ -4839,7 +4839,7 @@ textfunctions	47	15	reached: drop index no such index
 textfunctions	27	9	reached: drop index ok
 textfunctions	329	109	reached: exact write errors: an update or a delete judged by the rules of order
 textfunctions	34	11	reached: exact write errors: loose, a text or a record too long
-textfunctions	7	2	reached: exact write errors: the first failure by the rules of order, due and given
+textfunctions	14	4	reached: exact write errors: the first failure by the rules of order, due and given
 textfunctions	7	2	reached: insert into BLOB UNIQUE constraint failed
 textfunctions	17	5	reached: insert into BLOB a value of another type
 textfunctions	84	28	reached: insert into BLOB ok
