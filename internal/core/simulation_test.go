@@ -340,22 +340,29 @@ type damagingStore struct {
 	h tracer
 	// share of the downloads, in a thousand.
 	share int
+	mu    sync.Mutex
 	// damaged counts, for each key, the downloads in a row that were damaged, and twice is set when
 	// two in a row were: only then may an instance stop for bytes that do not match their name.
 	damaged map[string]int
 	twice   *atomic.Bool
 }
 
-func (d damagingStore) Get(ctx context.Context, key string) (io.ReadCloser, store.Version, error) {
+func (d *damagingStore) Get(ctx context.Context, key string) (io.ReadCloser, store.Version, error) {
 	body, version, err := d.Store.Get(ctx, key)
 	if err != nil || !strings.Contains(key, "/commits/") {
 		return body, version, err
 	}
 	if intn(d.h, 1000) >= d.share {
+		d.mu.Lock()
 		d.damaged[key] = 0
+		d.mu.Unlock()
 		return body, version, err
 	}
-	if d.damaged[key]++; d.damaged[key] >= 2 {
+	d.mu.Lock()
+	d.damaged[key]++
+	twice := d.damaged[key] >= 2
+	d.mu.Unlock()
+	if twice {
 		d.twice.Store(true)
 	}
 	data, err := io.ReadAll(body)
@@ -728,18 +735,23 @@ func isNull(v *s4qlpb.Value) bool {
 var errAbandon = errors.New("abandon")
 
 // statement runs one random statement of a write transaction in the core and in the model, and
-// compares what the two say. It returns errAbandon if the core refused it for a reason that the
-// faults explain.
+// compares what the two say. It returns an error that wraps [errAbandon] (and the core's error,
+// when there was one) if the core refused it for a reason that the faults explain.
 func (r *run) statement(ctx context.Context, n *node, tx *core.Tx, m *mtx) error {
 	h := n.host
 	r.o.statements.Add(1)
-	// refused reports what to do about the error of a statement.
-	refused := func(what string, err error) error {
-		if expected(err) {
+	abandon := func(err error) error {
+		if err == nil {
 			return errAbandon
 		}
-		r.o.violate(ctx, r.c.world, "%v: %v", what, err)
-		return errAbandon
+		return fmt.Errorf("%w: %w", errAbandon, err)
+	}
+	// refused reports what to do about the error of a statement.
+	refused := func(what string, err error) error {
+		if !expected(err) {
+			r.o.violate(ctx, r.c.world, "%v: %v", what, err)
+		}
+		return abandon(err)
 	}
 
 	// The tables that the transaction sees, in a fixed order.
@@ -768,7 +780,7 @@ func (r *run) statement(ctx context.Context, n *node, tx *core.Tx, m *mtx) error
 			if err == nil || !expected(err) {
 				r.o.violate(ctx, r.c.world, "create table %q, whose name is taken: %v, and the model: %v", name, err, taken)
 			}
-			return errAbandon
+			return abandon(err)
 		}
 
 	case pick < 18:
@@ -783,7 +795,7 @@ func (r *run) statement(ctx context.Context, n *node, tx *core.Tx, m *mtx) error
 			if err == nil || !expected(err) {
 				r.o.violate(ctx, r.c.world, "drop table %q, which does not exist: %v", name, err)
 			}
-			return errAbandon
+			return abandon(err)
 		}
 
 	case pick < 24:
@@ -802,7 +814,7 @@ func (r *run) statement(ctx context.Context, n *node, tx *core.Tx, m *mtx) error
 			if err == nil || !expected(err) {
 				r.o.violate(ctx, r.c.world, "create index %v, whose name is taken: %v, and the model: %v", describeIndex(ci), err, want)
 			}
-			return errAbandon
+			return abandon(err)
 		}
 
 	case pick < 28:
@@ -820,7 +832,7 @@ func (r *run) statement(ctx context.Context, n *node, tx *core.Tx, m *mtx) error
 			if err == nil || !expected(err) {
 				r.o.violate(ctx, r.c.world, "drop index %q, which does not exist: %v", index, err)
 			}
-			return errAbandon
+			return abandon(err)
 		}
 
 	default:
@@ -844,10 +856,10 @@ func (r *run) statement(ctx context.Context, n *node, tx *core.Tx, m *mtx) error
 				switch {
 				case errors.Is(err, core.ErrInvalid):
 				case expected(err):
-					return errAbandon
+					return abandon(err)
 				default:
 					r.o.violate(ctx, r.c.world, "an upsert of %v into %q, with NULL where a column takes none: %v", text(values), name, err)
-					return errAbandon
+					return abandon(err)
 				}
 				return nil
 			}
@@ -1334,7 +1346,7 @@ func (r *run) start(ctx context.Context, name, path string) (*node, []host.Task)
 	n.cut = r.store.Client(name, sender)
 	n.client = n.cut
 	if w.damaged > 0 {
-		n.client = damagingStore{Store: n.client, h: c.world, share: w.damaged, damaged: map[string]int{}, twice: &n.damagedTwice}
+		n.client = &damagingStore{Store: n.client, h: c.world, share: w.damaged, damaged: map[string]int{}, twice: &n.damagedTwice}
 	}
 	n.options.Lease = w.durations[intn(c.world, len(w.durations))]
 	if w.syncs {
