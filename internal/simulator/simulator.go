@@ -51,14 +51,16 @@ type Engine struct {
 func (e *Engine) Handle(t *testing.T, kind string, body []byte) []byte {
 	switch kind {
 	case "run":
+		// Drop any previous run so a failed run leaves no state of an earlier one.
+		e.last = nil
 		req, err := ParseRequest(body)
 		if err != nil {
-			// A state from now on would be of a run that the page did not ask for last.
-			e.last = nil
 			return marshal(Response{Error: err.Error()})
 		}
 		res := simulate(t, req)
-		e.last = &res
+		if res.Error == "" {
+			e.last = &res
+		}
 		return marshal(res)
 	case "state":
 		var q struct {
