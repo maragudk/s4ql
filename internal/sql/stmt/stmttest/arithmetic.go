@@ -622,13 +622,16 @@ type WriteAccess struct {
 }
 
 // Failure of an update or a delete, as [FirstFailure] finds it: an evaluation error of the Kind, one
-// of [EvaluationKinds], at the operator Op whose node starts at Offset; or, where Kind is nil, the
-// NOT NULL constraint of the column NotNull, which an update fails on a row that it changes.
+// of [EvaluationKinds], at the operator Op whose node starts at Offset; [expr.ErrTooLong], a text with
+// a column longer than the length limit, at the concatenation or the call of the Function there; or,
+// where Kind is nil, the NOT NULL constraint of the column NotNull, which an update fails on a row
+// that it changes.
 type Failure struct {
-	Kind    error
-	Op      stmt.ExpressionKind
-	Offset  int
-	NotNull string
+	Kind     error
+	Op       stmt.ExpressionKind
+	Function stmt.Function
+	Offset   int
+	NotNull  string
 	// Constant reports whether the failure is of an expression without a column, which is computed
 	// once, before any row; Row is "" then.
 	Constant bool
@@ -644,7 +647,7 @@ type Failure struct {
 func (f Failure) String() string {
 	what := fmt.Sprintf("NOT NULL constraint of the column %v", f.NotNull)
 	if f.Kind != nil {
-		what = fmt.Sprintf("%v in %v (at offset %v)", f.Kind, f.Op, f.Offset)
+		what = (&expr.Error{Kind: f.Kind, Op: f.Op, Function: f.Function, Span: stmt.Span{Start: f.Offset}}).Error()
 	}
 	switch {
 	case f.Constant:
@@ -655,11 +658,29 @@ func (f Failure) String() string {
 	return fmt.Sprintf("%v, in the change of the row of the key %v, after %v changed rows", what, f.Row, f.Changed)
 }
 
+// WriteWalk of an update or a delete, as [FirstFailure] gives it.
+type WriteWalk struct {
+	// First failure in the order of the rules, or nil where the statement fails nowhere.
+	First *Failure
+	// LongText reports whether a text or a blob without a column of the statement is longer than the
+	// length limit: a literal, an argument, or the result of a concatenation or a call. When s4ql
+	// computes such a text is open in the roadmap, so it may fail before First.
+	LongText bool
+	// LongRecord reports whether the new record of a row that an update changes before First, or of
+	// any row that it changes where First is nil, may be longer than the length limit: its values,
+	// each with the most that SQLite's record spends on its type and length, and the most that it
+	// spends on the length of the header, are. The length of a record is checked after NOT NULL, and
+	// is not modelled exactly, so a too-long record may fail before First.
+	LongRecord bool
+}
+
 // FirstFailure of the update or the delete s without a subquery, with the arguments args, by s4ql's
-// rules of order as the roadmap states them, on the database that query reads: the first evaluation
-// error, or NOT NULL constraint of an update, in that order, or nil where the statement fails on
-// neither. query runs a select with its arguments and gives its rows, each as its values joined by a
-// comma, an integer as its digits and NULL as null, or SQLite's error.
+// rules of order as the roadmap states them, on the database that query reads, under the length limit
+// of limit bytes, or none where it is 0: the first evaluation error, text with a column that is too
+// long, or NOT NULL constraint of an update, in that order, or nil where the statement fails on none of
+// them; and what is longer than the limit and not modelled, a text without a column and a record.
+// query runs a select with its arguments, without the length limit, and gives its rows, each as its
+// values joined by a comma, an integer as its digits and NULL as null, or SQLite's error.
 //
 // The order is this. First each expression without a column, once, those of SET and then those of
 // the WHERE, in the order of the text. Then the rows that the access a reads, forward, in the order of
@@ -679,14 +700,18 @@ func (f Failure) String() string {
 // An operator fails on a row where SQLite's result of it alone, on its operands, shows the quirk that
 // s4ql refuses: a real from two integers, an overflow; a division by an integer or a real 0, a division
 // by zero; and NULL or an infinity from two operands that are not NULL otherwise, a real result that
-// is not finite. A concatenation and a call fail only for a text that is too long, which is not
-// modelled: a statement whose query SQLite fails, as for such a text, gives SQLite's error. Neither
-// the length of a record nor the uniqueness of a new key is modelled either: a row that an update
-// changes may fail them after its values are computed, as [Failure.Changed] lets a caller judge.
+// is not finite. A concatenation and a call with a column fail where SQLite would allocate more than
+// the limit for their result, in bytes: a concatenation the length of its result, `lower` that and
+// one byte more, and `hex` twice the length of its argument and one byte more. A concatenation and a
+// call without a column are not steps of the walk, since the roadmap leaves open when they are
+// computed: [WriteWalk.LongText] reports one that is too long. Neither the length of a record nor the
+// uniqueness of a new key is modelled either: a row that an update changes may fail them after its
+// values are computed, as [WriteWalk.LongRecord] and [Failure.Changed] let a caller judge. A statement
+// whose query SQLite fails gives SQLite's error.
 //
 // Without an access, a nil a, it gives the failure of an expression without a column, which comes
 // whatever the access, or [ErrNoAccess] where none fails.
-func FirstFailure(a *WriteAccess, s stmt.Statement, args []any, query func(src string, args []any) ([]string, error)) (*Failure, error) {
+func FirstFailure(a *WriteAccess, s stmt.Statement, args []any, limit int, query func(src string, args []any) ([]string, error)) (WriteWalk, error) {
 	var table stmt.Name
 	var where []stmt.Condition
 	var set []stmt.Assignment
@@ -694,45 +719,60 @@ func FirstFailure(a *WriteAccess, s stmt.Statement, args []any, query func(src s
 	switch s := s.(type) {
 	case *stmt.Update:
 		if s.Subqueries != nil {
-			return nil, errors.New("an update with a subquery")
+			return WriteWalk{}, errors.New("an update with a subquery")
 		}
 		table, where, set, update, returning = s.Table, s.Where, s.Set, true, s.Returning.Present()
 	case *stmt.Delete:
 		if s.Subqueries != nil {
-			return nil, errors.New("a delete with a subquery")
+			return WriteWalk{}, errors.New("a delete with a subquery")
 		}
 		table, where = s.Table, s.Where
 	default:
-		return nil, fmt.Errorf("a statement of type %T, which is no update or delete", s)
+		return WriteWalk{}, fmt.Errorf("a statement of type %T, which is no update or delete", s)
 	}
-	var w walk
-	if f, err := w.constants(set, where, args, query); f != nil || err != nil {
-		return f, err
+	w := walk{limit: limit}
+	var out WriteWalk
+	var err error
+	if out.LongText, err = w.longText(set, where, args, query); err != nil {
+		return out, err
+	}
+	if out.First, err = w.constants(set, where, args, query); out.First != nil || err != nil {
+		return out, err
 	}
 	if a == nil {
-		return nil, ErrNoAccess
+		return out, ErrNoAccess
 	}
 	if a.Access.None {
-		return nil, nil
+		return out, nil
 	}
+	out.First, out.LongRecord, err = w.rows(a, table, where, set, update, returning, args, query)
+	return out, err
+}
+
+// rows walks the rows of the access a of the update or the delete of the table, with the conditions
+// where, the assignments set, and the arguments args, as [FirstFailure] says, after the expressions
+// without a column, and gives the first failure, or nil, and whether a row that it changes before it,
+// or any where none fails, may have a record longer than the limit, as [WriteWalk.LongRecord] says.
+func (w *walk) rows(a *WriteAccess, table stmt.Name, where []stmt.Condition, set []stmt.Assignment, update, returning bool, args []any,
+	query func(string, []any) ([]string, error)) (*Failure, bool, error) {
 
 	key := -1
 	for i, c := range a.Columns {
 		if c.PrimaryKey {
 			if key >= 0 {
-				return nil, errors.New("a table whose primary key has more than one column")
+				return nil, false, errors.New("a table whose primary key has more than one column")
 			}
 			key = i
 		}
 	}
 	if key < 0 {
-		return nil, errors.New("a table without a primary key")
+		return nil, false, errors.New("a table without a primary key")
 	}
 	read := []IndexKeyColumn{{Position: key}}
 	if a.Access.Index != "" {
 		i := slices.IndexFunc(a.Indexes, func(ix TableIndex) bool { return ix.Name == a.Access.Index })
 		if i < 0 {
-			return nil, fmt.Errorf("an access by the index %v, which the table does not have", a.Access.Index)
+			return nil, false, fmt.Errorf("an access by the index %v, which the table does not have", a.Access.Index)
 		}
 		read = slices.Clone(a.Indexes[i].Columns)
 		if !slices.ContainsFunc(read, func(c IndexKeyColumn) bool { return c.Position == key }) {
@@ -744,7 +784,7 @@ func FirstFailure(a *WriteAccess, s stmt.Statement, args []any, query func(src s
 	for i, as := range set {
 		positions[i] = slices.IndexFunc(a.Columns, func(c TableColumn) bool { return stmt.Name{Value: c.Name}.Fold() == as.Column.Fold() })
 		if positions[i] < 0 {
-			return nil, fmt.Errorf("an assignment of the column %v, which the table does not have", as.Column.Value)
+			return nil, false, fmt.Errorf("an assignment of the column %v, which the table does not have", as.Column.Value)
 		}
 		perRow = perRow || as.Value.Expression.HasColumn()
 	}
@@ -767,7 +807,7 @@ func FirstFailure(a *WriteAccess, s stmt.Statement, args []any, query func(src s
 			text, bound := TermText(set[i].Value, nil, args)
 			rows, err := query("select ("+text+") is null", bound)
 			if err != nil {
-				return nil, err
+				return nil, false, err
 			}
 			if len(rows) == 1 && rows[0] == "1" {
 				nullFor = c.Name
@@ -801,6 +841,7 @@ func FirstFailure(a *WriteAccess, s stmt.Statement, args []any, query func(src s
 		read          int
 		where, change int // 0 for NULL
 		matched       bool
+		long          bool
 		key           string
 	}
 	parse := func(text string) (int, string, error) {
@@ -819,38 +860,44 @@ func FirstFailure(a *WriteAccess, s stmt.Statement, args []any, query func(src s
 	}
 	rows, err := query("select "+conditions+", "+primary+" from "+name+rangeText+" order by "+order(read), slices.Concat(conditionArgs, rangeArgs))
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	var walked []row
 	byKey := map[string]int{}
 	for i, text := range rows {
 		code, k, err := parse(text)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		byKey[k] = i
 		walked = append(walked, row{read: i, where: code, matched: strings.HasPrefix(text, "0,"), key: k})
 	}
-	// The rows that the WHERE holds for, in the order of the change, with the code of their change.
+	// The rows that the WHERE holds for, in the order of the change, with the code of their change and
+	// whether their new record may be longer than the limit.
 	var changing []row
 	if update {
-		rows, err := query("select case when "+conditions+" = 0 then "+changes+" end, "+primary+" from "+name+rangeText+" order by "+order(change),
-			slices.Concat(conditionArgs, changeArgs, rangeArgs))
+		record, recordArgs := w.record(a.Columns, set, positions, args)
+		rows, err := query("select case when "+conditions+" = 0 then "+changes+" end, case when "+conditions+" = 0 then "+record+" end, "+primary+
+			" from "+name+rangeText+" order by "+order(change), slices.Concat(conditionArgs, changeArgs, conditionArgs, recordArgs, rangeArgs))
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		for _, text := range rows {
-			code, k, err := parse(text)
+			code, rest, err := parse(text)
 			if err != nil {
-				return nil, err
+				return nil, false, err
+			}
+			long, k, ok := strings.Cut(rest, ",")
+			if !ok {
+				return nil, false, fmt.Errorf("a row %q of the walk", text)
 			}
 			i, ok := byKey[k]
 			if !ok {
-				return nil, fmt.Errorf("a row of the key %v in the order of the change and not in the order of the access", k)
+				return nil, false, fmt.Errorf("a row of the key %v in the order of the change and not in the order of the access", k)
 			}
 			if walked[i].matched {
 				r := walked[i]
-				r.change = code
+				r.change, r.long = code, long == "1"
 				changing = append(changing, r)
 			}
 		}
@@ -876,10 +923,10 @@ func FirstFailure(a *WriteAccess, s stmt.Statement, args []any, query func(src s
 	}
 	if !onePass || nullFor != "" {
 		if f := whereFailure(0); f != nil {
-			return f, nil
+			return f, false, nil
 		}
 	}
-	changed := 0
+	changed, long := 0, false
 	for _, r := range changing {
 		if first != nil && r.read >= first.read {
 			continue
@@ -887,21 +934,24 @@ func FirstFailure(a *WriteAccess, s stmt.Statement, args []any, query func(src s
 		if r.change > 0 {
 			f := w.failure(r.change)
 			f.Row, f.Changed = r.key, changed
-			return &f, nil
+			return &f, long, nil
 		}
 		changed++
+		long = long || r.long
 	}
-	return whereFailure(changed), nil
+	return whereFailure(changed), long, nil
 }
 
 // ErrNoAccess is the error of [FirstFailure] for a statement without an access whose expressions
 // without a column do not fail.
 var ErrNoAccess = errors.New("no access to walk the rows by")
 
-// walk of [FirstFailure]: the steps of its queries, each an operator, or a check of NOT NULL of a
-// column, which a query gives as four times its number from 1, plus 1, 2, or 3 for an operator, the
-// kind of its quirk, as [quirkCode] gives it, or 0 for NOT NULL.
+// walk of [FirstFailure], under the length limit of limit bytes, or none where it is 0: the steps of
+// its queries, each an operator, or a check of NOT NULL of a column, which a query gives as four times
+// its number from 1, plus 1, 2, or 3 for an arithmetic operator, the kind of its quirk, as
+// [walk.quirkCode] gives it, and 0 for a text that is too long or for NOT NULL.
 type walk struct {
+	limit int
 	steps []walkStep
 }
 
@@ -913,8 +963,11 @@ type walkStep struct {
 // failure of the code of a step that a query of the walk gave.
 func (w *walk) failure(code int) Failure {
 	s := w.steps[code/4-1]
-	if code%4 == 0 {
+	switch {
+	case s.notNull != "":
 		return Failure{NotNull: s.notNull}
+	case code%4 == 0:
+		return Failure{Kind: expr.ErrTooLong, Op: s.op.Kind, Function: s.op.Function, Offset: s.op.Span.Start}
 	}
 	return Failure{Kind: EvaluationKinds[code%4-1], Op: s.op.Kind, Offset: s.op.Span.Start}
 }
@@ -924,7 +977,7 @@ func (w *walk) failure(code int) Failure {
 // code of its step where SQLite's result shows its quirk.
 func (w *walk) operators(e stmt.Expression, args []any, text *strings.Builder, bound *[]any) {
 	for _, n := range computed(e) {
-		code, codeArgs := quirkCode(n, args)
+		code, codeArgs := w.quirkCode(n, args)
 		if code == "" {
 			continue
 		}
@@ -1050,11 +1103,19 @@ func computed(e stmt.Expression) []stmt.Expression {
 // quirkCode of the operator n, with the arguments args: an expression that SQLite gives 1, 2, or 3
 // for, the number from 1 of the kind of [EvaluationKinds], where its result of n alone, on its
 // operands, shows the quirk that s4ql refuses with that kind, and NULL otherwise, as [FirstFailure]
-// says, and the arguments of its parameters; or "" for an operator that never fails so, a
-// concatenation and a call.
-func quirkCode(n stmt.Expression, args []any) (string, []any) {
+// says, and the arguments of its parameters. For a concatenation and a call with a column, it gives
+// 0 where the text is longer than the limit, as [walk.tooLong] says, and NULL otherwise; and "" for
+// one without a column, or where the walk has no limit.
+func (w *walk) quirkCode(n stmt.Expression, args []any) (string, []any) {
 	if n.Kind == stmt.ExprConcat || n.Kind == stmt.ExprCall {
-		return "", nil
+		if !n.HasColumn() {
+			return "", nil
+		}
+		long, longArgs := w.tooLong(n, args)
+		if long == "" {
+			return "", nil
+		}
+		return "case when " + long + " then 0 end", longArgs
 	}
 	left, leftArgs := ExpressionText(n.Operands[0], args)
 	if n.Kind == stmt.ExprNegate {
@@ -1072,6 +1133,111 @@ func quirkCode(n stmt.Expression, args []any) (string, []any) {
 	text += " when typeof(" + left + ") = 'integer' and typeof(" + right + ") = 'integer' and typeof(" + value + ") = 'real' then 1" +
 		" when " + value + " is null or " + value + " in (9e999, -9e999) then 3 end"
 	return text, slices.Concat(bound, leftArgs, rightArgs, valueArgs, valueArgs, valueArgs)
+}
+
+// tooLong of the node n, with the arguments args: an expression that SQLite gives 1 for where the
+// text or the blob of n is longer than the limit of the walk, in bytes, and 0 or NULL otherwise, and
+// the arguments of its parameters; or "" where the walk has no limit, or where n is no concatenation,
+// call, literal, or parameter. A concatenation is too long where its result is longer than the limit,
+// `lower` where its argument is not shorter than it, and `hex` where twice its argument is not, as
+// SQLite allocates a byte more for both; a literal and a parameter where the value is longer.
+func (w *walk) tooLong(n stmt.Expression, args []any) (string, []any) {
+	if w.limit <= 0 {
+		return "", nil
+	}
+	bytes := func(e stmt.Expression) (string, []any) {
+		text, bound := ExpressionText(e, args)
+		return "length(cast((" + text + ") as blob))", bound
+	}
+	limit := fmt.Sprint(w.limit)
+	switch n.Kind {
+	case stmt.ExprConcat:
+		left, leftArgs := bytes(n.Operands[0])
+		right, rightArgs := bytes(n.Operands[1])
+		return left + " + " + right + " > " + limit, slices.Concat(leftArgs, rightArgs)
+	case stmt.ExprCall:
+		arg, argArgs := bytes(n.Operands[0])
+		if n.Function == stmt.FuncHex {
+			return "2 * " + arg + " + 1 > " + limit, argArgs
+		}
+		return arg + " + 1 > " + limit, argArgs
+	case stmt.ExprValue, stmt.ExprParameter:
+		value, valueArgs := bytes(n)
+		return value + " > " + limit, valueArgs
+	}
+	return "", nil
+}
+
+// longText reports whether a text or a blob without a column of the assignments set or of the
+// conditions where, with the arguments args, is longer than the limit of the walk, as
+// [WriteWalk.LongText] says: a literal, a parameter, or a concatenation or a call without a column,
+// also inside an expression with a column, as [walk.tooLong] measures it.
+func (w *walk) longText(set []stmt.Assignment, where []stmt.Condition, args []any, query func(string, []any) ([]string, error)) (bool, error) {
+	if w.limit <= 0 {
+		return false, nil
+	}
+	var text strings.Builder
+	var bound []any
+	var add func(e stmt.Expression)
+	add = func(e stmt.Expression) {
+		if !e.HasColumn() {
+			if long, longArgs := w.tooLong(e, args); long != "" {
+				text.WriteString(" when " + long + " then 1")
+				bound = append(bound, longArgs...)
+			}
+		}
+		for _, o := range e.Operands {
+			add(o)
+		}
+	}
+	term := func(t stmt.Term) {
+		switch {
+		case t.Expression.Present():
+			add(t.Expression)
+		case t.Subquery == 0:
+			value, valueArgs := TermText(t, nil, args)
+			fmt.Fprintf(&text, " when length(cast((%v) as blob)) > %v then 1", value, w.limit)
+			bound = append(bound, valueArgs...)
+		}
+	}
+	for _, a := range set {
+		term(a.Value)
+	}
+	for _, c := range where {
+		add(c.Expression)
+		term(c.Value)
+	}
+	if text.Len() == 0 {
+		return false, nil
+	}
+	rows, err := query("select case"+text.String()+" else 0 end", bound)
+	if err != nil {
+		return false, err
+	}
+	return len(rows) == 1 && rows[0] == "1", nil
+}
+
+// record gives an expression that SQLite gives 1 for where the new record of a row that the
+// assignments set change, of the table of the columns, at their positions of positions, with the
+// arguments args, may be longer than the limit of the walk, and 0 otherwise, as
+// [WriteWalk.LongRecord] says, and the arguments of its parameters.
+func (w *walk) record(columns []TableColumn, set []stmt.Assignment, positions []int, args []any) (string, []any) {
+	if w.limit <= 0 {
+		return "0", nil
+	}
+	// SQLite's record spends at most 9 bytes on the length of its header, and at most 9 on the type
+	// and the length of each value, beside the value itself: at most 8 bytes for a number.
+	var parts []string
+	var bound []any
+	for p, c := range columns {
+		value, valueArgs := Quote(c.Name), []any(nil)
+		if i := slices.Index(positions, p); i >= 0 {
+			value, valueArgs = TermText(set[i].Value, nil, args)
+		}
+		parts = append(parts, fmt.Sprintf("case typeof(%v) when 'null' then 9 when 'integer' then 17 when 'real' then 17 else 9 + length(cast((%v) as blob)) end", value, value))
+		bound = slices.Concat(bound, valueArgs, valueArgs)
+	}
+	return fmt.Sprintf("(9 + %v > %v)", strings.Join(parts, " + "), w.limit), bound
 }
 
 // ErrSubqueryRows is the kind of s4ql's evaluation error of a scalar subquery that finds a second

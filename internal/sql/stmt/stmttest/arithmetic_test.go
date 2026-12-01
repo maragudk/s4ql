@@ -191,8 +191,17 @@ var walkTable = stmttest.WriteAccess{
 	Indexes: []stmttest.TableIndex{{Name: "u_a", Columns: []stmttest.IndexKeyColumn{{Position: 1, Descending: true}}}},
 }
 
-// walkQuery of SQLite on a database of the table of [walkTable] with the rows, for
-// [stmttest.FirstFailure]: each row of a select as its values joined by a comma.
+// textTable of the tests of [stmttest.FirstFailure]: the table v, with an INT key, an INT column i,
+// and a TEXT column s, both of which take NULL, read in full.
+var textTable = stmttest.WriteAccess{
+	Columns: []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "i", Type: "INT", Nullable: true},
+		{Name: "s", Type: "TEXT", Nullable: true}},
+	Access: stmttest.Access{Full: true},
+}
+
+// walkQuery of SQLite on a database of the tables of [walkTable] and [textTable] with the rows, for
+// [stmttest.FirstFailure]: each row of a select as its values joined by a comma. A row in
+// parentheses is of u, and any other is a statement of its own.
 func walkQuery(t *testing.T, rows ...string) func(src string, args []any) ([]string, error) {
 	t.Helper()
 	c, err := sqlite.Open(":memory:")
@@ -200,7 +209,12 @@ func walkQuery(t *testing.T, rows ...string) func(src string, args []any) ([]str
 	t.Cleanup(func() { _ = c.Close() })
 	is.NotError(t, c.Exec("create table u (k int primary key, a int, b int, c int not null) strict, without rowid"))
 	is.NotError(t, c.Exec("create index u_a on u (a desc)"))
+	is.NotError(t, c.Exec("create table v (k int primary key, i int, s text) strict, without rowid"))
 	for _, r := range rows {
+		if !strings.HasPrefix(r, "(") {
+			is.NotError(t, c.Exec(r))
+			continue
+		}
 		is.NotError(t, c.Exec("insert into u values "+r))
 	}
 	return func(src string, args []any) ([]string, error) {
@@ -213,6 +227,8 @@ func walkQuery(t *testing.T, rows ...string) func(src string, args []any) ([]str
 			switch a := a.(type) {
 			case int64:
 				err = s.BindInt64(i+1, a)
+			case string:
+				err = s.BindText(i+1, a)
 			case nil:
 				err = s.BindNull(i + 1)
 			default:
@@ -238,6 +254,8 @@ func walkQuery(t *testing.T, rows ...string) func(src string, args []any) ([]str
 					values = append(values, "null")
 				case sqlite.TypeInteger:
 					values = append(values, fmt.Sprint(s.ColumnInt64(i)))
+				case sqlite.TypeText:
+					values = append(values, s.ColumnText(i))
 				default:
 					t.Fatalf("a value of type %v in %q", s.ColumnType(i), src)
 				}
@@ -268,8 +286,13 @@ func TestFirstFailure(t *testing.T) {
 		args   []any
 		access *stmttest.WriteAccess
 		rows   []string
+		// limit is the length limit, or 0 for none.
+		limit int
 		// want of the failure, with the text of its operator and its occurrence, or nil for none.
 		want func(src string) *stmttest.Failure
+		// longText and longRecord are what the walk must report of a text without a column and of a
+		// record that are too long.
+		longText, longRecord bool
 	}{
 		{
 			name:   "should read the rows of a delete forward in the order of the key and give the first that fails",
@@ -388,22 +411,134 @@ func TestFirstFailure(t *testing.T) {
 			rows:   []string{"(1, 10, 1, 0)", "(2, 0, 0, 0)"},
 			want:   func(string) *stmttest.Failure { return nil },
 		},
+		{
+			name:   "should judge a text with a column that is too long in its place, after an evaluation error of an earlier row",
+			src:    "update v set s = s || s where i + 1 > 0",
+			access: &textTable,
+			rows:   []string{"insert into v values (1, 9223372036854775807, 'x')", "insert into v values (2, 0, '" + strings.Repeat("y", 600) + "')"},
+			limit:  1000,
+			want: func(src string) *stmttest.Failure {
+				f := at(src, "i + 1", expr.ErrOverflow, stmt.ExprAdd, "1", true, 0)
+				return &f
+			},
+		},
+		{
+			name:   "should fail a concatenation with a column whose result is longer than the limit in bytes, not in characters",
+			src:    "update v set s = s || s where i + 1 > 0",
+			access: &textTable,
+			rows:   []string{"insert into v values (1, 0, '" + strings.Repeat("é", 300) + "')", "insert into v values (2, 9223372036854775807, 'x')"},
+			limit:  1000,
+			want: func(src string) *stmttest.Failure {
+				f := at(src, "s || s", expr.ErrTooLong, stmt.ExprConcat, "1", false, 0)
+				return &f
+			},
+		},
+		{
+			name:   "should fail hex of a text whose digits and one byte are longer than the limit, and not one byte shorter",
+			src:    "delete from v where hex(s) = 'a'",
+			access: &textTable,
+			rows:   []string{"insert into v values (1, 0, '" + strings.Repeat("y", 499) + "')", "insert into v values (2, 0, '" + strings.Repeat("y", 500) + "')"},
+			limit:  1000,
+			want: func(src string) *stmttest.Failure {
+				f := at(src, "hex(s)", expr.ErrTooLong, stmt.ExprCall, "2", true, 0)
+				f.Function = stmt.FuncHex
+				return &f
+			},
+		},
+		{
+			name:   "should fail lower of a text that is as long as the limit, in its WHERE, and not of one a byte shorter",
+			src:    "delete from v where lower(s) = 'a'",
+			access: &textTable,
+			rows:   []string{"insert into v values (1, 0, '" + strings.Repeat("y", 999) + "')", "insert into v values (2, 0, '" + strings.Repeat("y", 1000) + "')"},
+			limit:  1000,
+			want: func(src string) *stmttest.Failure {
+				f := at(src, "lower(s)", expr.ErrTooLong, stmt.ExprCall, "2", true, 0)
+				f.Function = stmt.FuncLower
+				return &f
+			},
+		},
+		{
+			name:     "should report a concatenation without a column that is too long, and make it no step",
+			src:      "delete from v where s = ? || ?",
+			args:     []any{strings.Repeat("y", 600), strings.Repeat("y", 600)},
+			access:   &textTable,
+			rows:     []string{"insert into v values (1, 0, 'x')"},
+			limit:    1000,
+			want:     func(string) *stmttest.Failure { return nil },
+			longText: true,
+		},
+		{
+			name:     "should report an argument that is too long",
+			src:      "delete from v where s = ?",
+			args:     []any{strings.Repeat("y", 1001)},
+			access:   &textTable,
+			rows:     []string{"insert into v values (1, 0, 'x')"},
+			limit:    1000,
+			want:     func(string) *stmttest.Failure { return nil },
+			longText: true,
+		},
+		{
+			name:     "should report a concatenation without a column inside one with a column, which fails too",
+			src:      "update v set s = s || (? || ?)",
+			args:     []any{strings.Repeat("y", 600), strings.Repeat("y", 600)},
+			access:   &textTable,
+			rows:     []string{"insert into v values (1, 0, 'x')"},
+			limit:    1000,
+			longText: true,
+			want: func(src string) *stmttest.Failure {
+				f := at(src, "s || (? || ?)", expr.ErrTooLong, stmt.ExprConcat, "1", false, 0)
+				return &f
+			},
+		},
+		{
+			name:       "should report a record that may be too long of a row that the update changes before its first failure",
+			src:        "update v set i = i + 1",
+			access:     &textTable,
+			rows:       []string{"insert into v values (1, 0, '" + strings.Repeat("y", 990) + "')", "insert into v values (2, 9223372036854775807, 'x')"},
+			limit:      1000,
+			longRecord: true,
+			want: func(src string) *stmttest.Failure {
+				f := at(src, "i + 1", expr.ErrOverflow, stmt.ExprAdd, "2", false, 1)
+				return &f
+			},
+		},
+		{
+			name:   "should not report a record that may be too long of a row after the first failure",
+			src:    "update v set i = i + 1",
+			access: &textTable,
+			rows:   []string{"insert into v values (1, 9223372036854775807, 'x')", "insert into v values (2, 0, '" + strings.Repeat("y", 990) + "')"},
+			limit:  1000,
+			want: func(src string) *stmttest.Failure {
+				f := at(src, "i + 1", expr.ErrOverflow, stmt.ExprAdd, "1", false, 0)
+				return &f
+			},
+		},
+		{
+			name:   "should not report a record whose values and their most overhead are within the limit",
+			src:    "update v set i = i + 1",
+			access: &textTable,
+			rows:   []string{"insert into v values (1, 0, '" + strings.Repeat("y", 1000-9-17-17-9) + "')"},
+			limit:  1000,
+			want:   func(string) *stmttest.Failure { return nil },
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			s, err := stmt.Check(test.src)
 			is.NotError(t, err)
-			got, err := stmttest.FirstFailure(test.access, s, test.args, walkQuery(t, test.rows...))
+			got, err := stmttest.FirstFailure(test.access, s, test.args, test.limit, walkQuery(t, test.rows...))
 			is.NotError(t, err)
 			want := test.want(test.src)
-			is.Equal(t, fmt.Sprint(want), fmt.Sprint(got))
+			is.Equal(t, fmt.Sprint(want), fmt.Sprint(got.First))
+			is.Equal(t, test.longText, got.LongText, "a text without a column too long")
+			is.Equal(t, test.longRecord, got.LongRecord, "a record too long")
 		})
 	}
 
 	t.Run("should give ErrNoAccess without an access where no expression without a column fails", func(t *testing.T) {
 		s, err := stmt.Check("delete from u where a = 10 / b")
 		is.NotError(t, err)
-		_, err = stmttest.FirstFailure(nil, s, nil, walkQuery(t))
+		_, err = stmttest.FirstFailure(nil, s, nil, 0, walkQuery(t))
 		is.Error(t, stmttest.ErrNoAccess, err)
 	})
 }

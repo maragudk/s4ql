@@ -542,9 +542,17 @@ func (p *pair) justify(s stmt.Statement, args []any, ee *expr.Error) string {
 const (
 	writeOrderJudged = "exact write errors: an update or a delete judged by the rules of order"
 	writeOrderCame   = "exact write errors: the first failure by the rules of order, due and given"
-	// writeOrderTooBig is a write that gave SQLite's `string or blob too big`, whose rules are those
-	// of text, where the first failure in the order of the rules is open.
-	writeOrderTooBig = "exact write errors: loose, a text or a record too long"
+	// writeOrderTooLong is a write that gave SQLite's `string or blob too big` where the walk's first
+	// failure is a text with a column that is too long.
+	writeOrderTooLong = "exact write errors: a text with a column too long, due and given"
+	// writeOrderLongText is a write that gave SQLite's `string or blob too big`, another failure than
+	// the walk's first, where a text without a column of the statement is too long, which the roadmap
+	// leaves open when it is computed.
+	writeOrderLongText = "exact write errors: loose, a text without a column too long"
+	// writeOrderLongRecord is an update that gave SQLite's `string or blob too big`, another failure
+	// than the walk's first, where the new record of a row that it changes before that failure may be
+	// too long, whose length the walk does not model exactly.
+	writeOrderLongRecord = "exact write errors: loose, a record that may be too long"
 	// writeOrderUnmodeled is a write whose access the model does not take.
 	writeOrderUnmodeled = "exact write errors: loose, an access that the model does not take"
 	// writeOrderForced is a write of an instance that reads by a path that the test forces.
@@ -561,11 +569,14 @@ const (
 // arguments args, whose answer of the engine is got, by s4ql's rules of order, as
 // [stmttest.FirstFailure] walks its rows by the model's access: an evaluation error of the engine must
 // be the first failure, at its operator, of its kind, and the engine must give the first failure,
-// an evaluation error or a NOT NULL constraint of its column, where the walk finds one. It reports
+// an evaluation error, `string or blob too big` for a text with a column that is too long, which
+// carries no operator, or a NOT NULL constraint of its column, where the walk finds one. It reports
 // whether the rules decide the call, and what is wrong, or "". A select, a statement with a
 // subquery, and a write in a read-only transaction, which computes nothing, are not decided; nor,
-// each counted, a write that gave a text or a record too long, whose order is the rules of text's;
-// one whose access the model does not take; one of an instance that reads by a path or in a
+// each counted, a write that gave `string or blob too big` where the walk's first failure is no text
+// that is too long, but a text without a column of the statement is, whose place the roadmap leaves
+// open, or the new record of a row that it changes before that failure may be, whose length the walk
+// does not model exactly; one whose access the model does not take; one of an instance that reads by a path or in a
 // direction that the test forces; one whose walk SQLite refuses, as for more arguments or a deeper
 // expression than it takes; and an update that sets the key and gave `UNIQUE constraint failed`
 // after it changed a row before the walk's first failure, whose new key the walk does not look up.
@@ -578,10 +589,6 @@ func (p *pair) writeOrder(c stmttest.Call, s stmt.Statement, args []any, got ans
 	if subqueried(s) || p.readOnly {
 		return false, ""
 	}
-	if got.err == tooBig {
-		p.count(writeOrderTooBig)
-		return false, ""
-	}
 	// Without the model's access, or with a path or a direction that the test forces, the walk decides
 	// an expression without a column that fails, which comes before any row, and nothing else.
 	forced := p.i.e.Forced() || p.i.e.Directed()
@@ -592,9 +599,9 @@ func (p *pair) writeOrder(c stmttest.Call, s stmt.Statement, args []any, got ans
 		}
 	}
 	// The queries of the walk are longer than the length limit, which bounds the text of a statement
-	// too, and a text that is too long is judged by the rules of text, so they run without it.
+	// too, so they run without it, and the walk measures its texts against the limit itself.
 	refused := false
-	f, err := stmttest.FirstFailure(access, s, args, func(src string, args []any) ([]string, error) {
+	walked, err := stmttest.FirstFailure(access, s, args, p.o.limit, func(src string, args []any) ([]string, error) {
 		answer := p.o.unlimited(p.t, src, args...)
 		if answer.err != "" {
 			refused = true
@@ -603,6 +610,9 @@ func (p *pair) writeOrder(c stmttest.Call, s stmt.Statement, args []any, got ans
 		return answer.rows, nil
 	})
 	switch {
+	case errors.Is(err, stmttest.ErrNoAccess) && got.err == tooBig && walked.LongText:
+		p.count(writeOrderLongText)
+		return false, ""
 	case errors.Is(err, stmttest.ErrNoAccess) && forced:
 		p.count(writeOrderForced)
 		return false, ""
@@ -615,8 +625,22 @@ func (p *pair) writeOrder(c stmttest.Call, s stmt.Statement, args []any, got ans
 	case err != nil:
 		p.t.Fatalf("the walk of %q with %#v: %v", c.Src, args, err)
 	}
+	f := walked.First
 	_, isUpdate := s.(*stmt.Update)
 	switch {
+	case got.err == tooBig && f != nil && f.Kind == expr.ErrTooLong:
+		p.count(writeOrderTooLong)
+		p.count(writeOrderCame)
+	case got.err == tooBig && walked.LongText:
+		p.count(writeOrderLongText)
+		return false, ""
+	case got.err == tooBig && walked.LongRecord:
+		p.count(writeOrderLongRecord)
+		return false, ""
+	case got.err == tooBig && f == nil:
+		return true, "by the rules of order the statement fails nowhere"
+	case got.err == tooBig:
+		return true, fmt.Sprintf("by the rules of order the first failure is %v", f)
 	case got.err == evaluationError:
 		ee := got.eval
 		switch {
@@ -1032,6 +1056,36 @@ func TestPair_arithmetic(t *testing.T) {
 				is.True(t, y[kind] > 0, kind)
 			}
 		}
+	})
+
+	t.Run("should judge a text with a column that is too long by the rules of order, and leave a text without a column or a record too long loose", func(t *testing.T) {
+		y := tally{}
+		p := newPair(t, newInstanceLimited(t, engine.Options{}, nil, 1000), y)
+		long := strings.Repeat("y", 600)
+		for _, c := range []stmttest.Call{
+			{Src: "create table m (k int primary key, i int, s text) strict, without rowid", Supported: true},
+			{Src: "insert into m values (1, 9223372036854775807, 'x')", Supported: true},
+			{Src: "insert into m values (2, 0, '" + long + "')", Supported: true},
+			// The overflow of the WHERE of row 1 comes before the text of row 2 that is too long.
+			{Src: "update m set s = s || s where i + 1 > 0"},
+			// The overflow of the first condition of row 1 comes before the text of the second condition
+			// of row 2 that is too long.
+			{Src: "delete from m where i + 1 > 0 and hex(s) = 'a'"},
+			// The text of row 2 is too long, and no row before it fails.
+			{Src: "update m set s = s || s where i - 1 < 0"},
+			{Src: "delete from m where hex(s) = 'a'"},
+			// A concatenation without a column that is too long.
+			{Src: "delete from m where s = ? || ?", Args: []any{long, long}},
+			// The text is within the limit, and the record of the row is not.
+			{Src: "update m set s = s || ? where k = 2", Args: []any{strings.Repeat("z", 398)}},
+		} {
+			is.Equal(t, "", p.step(c), c.Src)
+		}
+		t.Log(y)
+		for _, kind := range []string{writeOrderTooLong, writeOrderLongText, writeOrderLongRecord} {
+			is.True(t, y["reached: "+kind] > 0, kind)
+		}
+		is.Equal(t, 4, y["reached: "+writeOrderTooLong]+y["reached: "+writeOrderLongText]+y["reached: "+writeOrderLongRecord])
 	})
 
 	t.Run("should give SQLite's answer or a justified error for generated statements with arithmetic", func(t *testing.T) {
