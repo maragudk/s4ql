@@ -1472,7 +1472,7 @@ internal/engine/operator.go update.newRow boolean: false => true
 	The check of NOT NULL then runs also for an update of plain values, where update.check has refused every such NULL before the update reads a row.
 internal/engine/operator.go update.newRow remove statement: return row, nil => #2
 	The check of NOT NULL then runs also for an update of plain values, where update.check has refused every such NULL before the update reads a row.
-internal/engine/operator.go update.newRow condition: position == u.key => false
+internal/engine/operator.go update.checkNotNull condition: position == u.key => false
 	The column of the primary key is never Nullable in a plan, so the check of Nullable after it refuses the NULL key as well.
 internal/engine/operator.go update.runIn condition: errors.Is(err, expr.ErrEvaluation) => true
 	Only with the planted bug evalStops, which then also stops and succeeds at every other error of a new row, another wrong answer, which the tests of the planted bugs find.
@@ -1486,9 +1486,9 @@ internal/engine/operator.go update.run swap arguments: errors.Is(err, errStopped
 	changeRows gives the error of the change as it is, so the error is errStopped itself or no errStopped, and errors.Is answers the same both ways.
 internal/engine/engine.go runSink swap arguments: errors.Is(err, errStopped) => errors.Is(errStopped, err)
 	The replay of an update gives the error of changeRows as it is, as the mutant above says.
-internal/engine/operator.go build.walk constant: -1 => -2
+internal/engine/operator.go build.walkConditions constant: -1 => -2
 	The position of a condition that tests an expression is never read as a position: the expression has its own columns, and the checks test only that it is negative.
-internal/engine/operator.go build.walk constant: -1 => -0
+internal/engine/operator.go build.walkConditions constant: -1 => -0
 	A condition that tests an expression reads its tested side from the expression, never at its position, and serves no access; only the planted bug noRowMatches reads it, which then tests the column at 0 for NOT NULL, as it does for -1.
 internal/engine/operator.go build.values condition: !c.ValueFirst => true
 	The arguments of the tested expression are then also checked before a value written first: each check gives only SQLite's `string or blob too big`, at no offset, so the first too long of the two gives the same error.
@@ -1516,7 +1516,7 @@ internal/engine/operator.go build.arithmetic condition: !fc.ValueFirst => true
 	A value written first is then bound a second time, after the tested side, to an equal bound expression; its refusals came the first time.
 internal/engine/operator.go build.arithmetic swap arguments: comparable(tested, class) => comparable(class, tested)
 	comparable is symmetric.
-internal/engine/operator.go build.change constant: -1 => -2
+internal/engine/operator.go build.newUpdate constant: -1 => -2
 	The mark of a value that copies no column is only tested for being negative.
 internal/engine/operator.go build.change condition: filtered => true #4
 	A change without a filter has no conditions, and build.types checks none, as it does for a query without a filter.
