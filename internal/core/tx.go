@@ -396,31 +396,26 @@ func (tx *Tx) fail(ctx context.Context, operation string, err error) error {
 	return err
 }
 
+func (tx *Tx) conn() *conn      { return tx.c }
+func (tx *Tx) open() bool       { return !tx.done }
+func (tx *Tx) rowsRead() *int64 { return &tx.read }
+
+// aborted reports whether a scan must stop: because the lease task has ended the transaction, or
+// because the instance has stopped.
+func (tx *Tx) aborted() error {
+	// A scan is a call that the caller can keep running for long, so it looks at each row
+	// whether the lease task has ended the transaction.
+	if tx.marked.Load() {
+		return tx.Lost()
+	}
+	// A scan that is running when the instance stops is aborted, as one of a read is.
+	return tx.d.stoppedError()
+}
+
 // table with the given name and its indexes, as [conn.lookUp] gives it, or an error that wraps
 // [ErrNoTable].
 func (tx *Tx) table(ctx context.Context, operation, name string) (*table, error) {
-	t, err := tx.c.lookUp(name)
-	if err != nil {
-		return nil, tx.fail(ctx, operation, err)
-	}
-	if t == nil {
-		return nil, fmt.Errorf("%w: %q", ErrNoTable, name)
-	}
-	return t, nil
-}
-
-// tableWithoutIndexes is [Tx.table] without the indexes of the table, as
-// [conn.lookUpWithoutIndexes] gives it, for a call that reads the definition of the table or one row
-// by its key, and writes nothing.
-func (tx *Tx) tableWithoutIndexes(ctx context.Context, operation, name string) (*table, error) {
-	t, err := tx.c.lookUpWithoutIndexes(name)
-	if err != nil {
-		return nil, tx.fail(ctx, operation, err)
-	}
-	if t == nil {
-		return nil, fmt.Errorf("%w: %q", ErrNoTable, name)
-	}
-	return t, nil
+	return tableFor(ctx, tx, operation, name)
 }
 
 // changed is what the transaction has done to the table with the given name, which it is about to
@@ -1143,60 +1138,18 @@ func (tx *Tx) spoolFailed(ctx context.Context, err error) error {
 
 // Table with the given name, as the transaction sees it, or an error that wraps [ErrNoTable].
 func (tx *Tx) Table(ctx context.Context, name string) (*s4qlpb.CreateTable, error) {
-	const operation = "table"
-	if err := tx.check(ctx, operation); err != nil {
-		return nil, err
-	}
-	defer tx.leave(ctx)
-	t, err := tx.tableWithoutIndexes(ctx, operation, name)
-	if err != nil {
-		return nil, err
-	}
-	return t.createTable(), nil
+	return readTable(ctx, tx, name)
 }
 
 // Tables of the database, as the transaction sees them, in the order of their names as bytes.
 func (tx *Tx) Tables(ctx context.Context) ([]*s4qlpb.CreateTable, error) {
-	const operation = "tables"
-	if err := tx.check(ctx, operation); err != nil {
-		return nil, err
-	}
-	defer tx.leave(ctx)
-	tables, err := tx.c.list()
-	if err != nil {
-		return nil, tx.fail(ctx, operation, err)
-	}
-	return createTables(tables), nil
-}
-
-func createTables(tables []*table) []*s4qlpb.CreateTable {
-	cts := make([]*s4qlpb.CreateTable, len(tables))
-	for i, t := range tables {
-		cts[i] = t.createTable()
-	}
-	return cts
+	return readTables(ctx, tx)
 }
 
 // Get the row with the given primary key from the table with the given name, as the transaction
 // sees it, or nil if there is none. It fails as [Tx.Delete] does.
 func (tx *Tx) Get(ctx context.Context, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
-	const operation = "get"
-	if err := tx.check(ctx, operation); err != nil {
-		return nil, err
-	}
-	defer tx.leave(ctx)
-	t, err := tx.tableWithoutIndexes(ctx, operation, name)
-	if err != nil {
-		return nil, err
-	}
-	if err := t.checkKey(key, tx.c.limit); err != nil {
-		return nil, err
-	}
-	row, err := tx.c.get(t, key)
-	if row != nil {
-		tx.read++
-	}
-	return row, tx.fail(ctx, operation, err)
+	return readGet(ctx, tx, name, key)
 }
 
 // Scan the rows of the table with the given name, as the transaction sees them, in the order of
@@ -1210,9 +1163,7 @@ func (tx *Tx) Scan(ctx context.Context, name string) iter.Seq2[[]*s4qlpb.Value, 
 // ScanRange is [Tx.Scan] of the rows whose primary key is within the bounds lower and upper, which
 // it checks as [ReadTx.ScanRange] does.
 func (tx *Tx) ScanRange(ctx context.Context, name string, lower, upper Bound) iter.Seq2[[]*s4qlpb.Value, error] {
-	return tx.scan(ctx, name, func(t *table) (*index, IndexScan, error) {
-		return nil, IndexScan{Lower: lower, Upper: upper}, t.checkBounds(tx.c.limit, lower, upper)
-	})
+	return readScanRange(ctx, tx, name, lower, upper)
 }
 
 // Rollback the transaction: nothing of it is kept. It returns nil on a transaction that the
