@@ -281,3 +281,11 @@ The nightly does not run it; CI runs it at its default size, 30 sequences or the
 - `pair.due` gives no due error for a row of a subquery.
 - The driver check does not judge later runs of a prepared write with a subquery.
 - Generated arithmetic and text inside subqueries fell about 40% with this branch (for example "arithmetic with a column in a subquery of a delete, not supported" 13 to 7), subqueries on another table fell (deletes 58 to 44, selects 65 to 56), and "ORDER BY decides the first of several rows" fell 25 to 30%; no kind is starved.
+
+## Step 9: a refusal before any subquery (builder refuse-before-compute, branch `refuse-before-compute`)
+
+Steps 2 to 4 judged a refusal of the `set` of an update as one that comes after the subqueries, since the engine checked the types of `set` in `update.check`, after `build.compute`: the pair and the simulation accepted an error of a subquery in place of the refusal, and the driver check held a refused update to `ErrSubqueryRows` where a subquery found two rows. Since the piece of work in [refusals.md](refusals.md) the engine refuses every type before it computes anything, so the refusal always comes first, and the checks require it:
+
+- `subqueryRule` (`subquery_test.go`) gives the rule of `set` after the correlated name and before the conditions, and has no `set` parameter and no values of the subqueries any more; `subqueryRuleOf` and `foundQuery` are gone. `pair.checkType` no longer passes an update whose subquery failed where the rule of `set` refused it, and `run.subqueryRows` holds every statement to the rules, also an update with arithmetic to `arithmeticRefusals`.
+- The driver check's `pair.subqueryRefusal` has no `set` parameter, and `pair.dueSubqueryRows` takes no refused run as one that came past its subqueries.
+- `run.flattened` fails a refused statement whose subqueries the engine computed, and the two kinds of `TestSimulation.kinds` that counted such statements are gone.
