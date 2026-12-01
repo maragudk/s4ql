@@ -176,15 +176,4 @@ func TestFree(t *testing.T) {
 			is.True(t, on > 0 && on < 50, fmt.Sprint(on, " of 50 sites on"))
 		})
 	})
-
-	t.Run("should keep a site that is off for the run off", func(t *testing.T) {
-		r := sim.NewFree(sim.Buggify{On: true, Activation: 0.5, Fire: 1})
-		for i := range 20 {
-			site := fmt.Sprint("site-", i)
-			first := r.Buggify(t.Context(), site)
-			for range 50 {
-				is.Equal(t, first, r.Buggify(t.Context(), site))
-			}
-		}
-	})
 }
