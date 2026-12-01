@@ -1257,15 +1257,18 @@ function dancerPlace() {
 }
 
 // dancerPose shows the pose, by its name, at the time now. A pose of the visitor's, of a poke or a
-// drag, is not a dance pose.
+// drag, is not a dance pose. The first and last column of the pose's body, which stand on the line,
+// are in data-cols, for the checks: the dots of a dizzy pose are in the air beside them.
 function dancerPose(name, now, visitor = false) {
   if (!dancer.el) return;
   if (!strolls(name)) dancer.since = now;
   if (dancer.pose !== name) {
-    dancer.el.firstElementChild.setAttribute("d", dancerPath(name).d);
+    const p = dancerPath(name);
+    dancer.el.firstElementChild.setAttribute("d", p.d);
     if (!strolls(name) && !visitor) dancer.moves++;
     dancer.pose = name;
     dancer.el.dataset.pose = name;
+    dancer.el.dataset.cols = p.l + " " + p.r;
     dancer.el.dataset.moves = String(dancer.moves);
   }
   dancerPlace();

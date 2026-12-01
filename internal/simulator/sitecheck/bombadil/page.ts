@@ -20,9 +20,10 @@ export const page = extract((state) => {
   const r = fig.getBoundingClientRect(), frame = fig.parentElement, fr = frame.getBoundingClientRect();
   const m = new w.DOMMatrix(w.getComputedStyle(fig).transform);
   const svg = $("dancer");
-  // The columns of the grid with a pixel of its pose, as px in the viewport: they stand on the line,
-  // and not the empty margin of its box.
-  const path = svg && svg.firstElementChild, bbox = path && path.getAttribute("d") ? path.getBBox() : { x: 0, width: 15 };
+  // The first and last column of the body of its pose, as the page gives them in data-cols, and as
+  // px in the viewport: they stand on the line, and not the empty margin of its box, nor the dots of
+  // a dizzy pose, which are in the air beside its head.
+  const cols = svg && svg.dataset.cols ? svg.dataset.cols.split(" ").map(Number) : [0, 14];
   const px = r.width / 15;
   return {
     site,
@@ -58,8 +59,8 @@ export const page = extract((state) => {
       aloft: fig.hasAttribute("data-aloft"),
       away: fig.dataset.away || "",
       portals: d.querySelectorAll(".portal").length,
-      left: r.left + px * bbox.x,
-      right: r.left + px * (bbox.x + bbox.width),
+      left: r.left + px * cols[0],
+      right: r.left + px * (cols[1] + 1),
       width: r.width,
       height: r.height,
       // Where its feet are without the lift of a poke, and the top line of its frame.
