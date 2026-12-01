@@ -330,9 +330,21 @@ func (r *ReadTx) Serving(ctx context.Context) error {
 	return nil
 }
 
+// readTx is the transaction lifecycle of [ReadTx] and [Tx] under which the shared read operations
+// run.
+type readTx interface {
+	conn() *conn
+	check(ctx context.Context, operation string) error
+	leave(ctx context.Context)
+	fail(ctx context.Context, operation string, err error) error
+	open() bool
+	aborted() error
+	rowsRead() *int64
+}
+
 // check that the transaction can go on, and use its connection for the call, which gives it back
 // with [ReadTx.leave].
-func (r *ReadTx) check() error {
+func (r *ReadTx) check(_ context.Context, _ string) error {
 	if r.done {
 		return ErrTxDone
 	}
@@ -343,16 +355,30 @@ func (r *ReadTx) check() error {
 }
 
 // leave a call of the transaction, which [ReadTx.check] began.
-func (r *ReadTx) leave() {
+func (r *ReadTx) leave(_ context.Context) {
 	r.d.unuse(r.c)
 }
 
-// table with the given name and its indexes, as [conn.lookUp] gives it, or an error that wraps
-// [ErrNoTable].
-func (r *ReadTx) table(ctx context.Context, operation, name string) (*table, error) {
-	t, err := r.c.lookUp(name)
+// fail turns an error of the cache during the given operation into the error to return.
+func (r *ReadTx) fail(ctx context.Context, operation string, err error) error {
+	return r.d.cacheError(ctx, operation, err)
+}
+
+func (r *ReadTx) conn() *conn      { return r.c }
+func (r *ReadTx) open() bool       { return !r.done }
+func (r *ReadTx) rowsRead() *int64 { return &r.read }
+
+// aborted reports whether the instance has stopped while a scan runs.
+func (r *ReadTx) aborted() error {
+	return r.d.stoppedError()
+}
+
+// tableFor returns the table with the given name and its indexes, as [conn.lookUp] gives it, or an
+// error that wraps [ErrNoTable].
+func tableFor(ctx context.Context, tx readTx, operation, name string) (*table, error) {
+	t, err := tx.conn().lookUp(name)
 	if err != nil {
-		return nil, r.d.cacheError(ctx, operation, err)
+		return nil, tx.fail(ctx, operation, err)
 	}
 	if t == nil {
 		return nil, fmt.Errorf("%w: %q", ErrNoTable, name)
@@ -360,13 +386,13 @@ func (r *ReadTx) table(ctx context.Context, operation, name string) (*table, err
 	return t, nil
 }
 
-// tableWithoutIndexes is [ReadTx.table] without the indexes of the table, as
-// [conn.lookUpWithoutIndexes] gives it, for a call that reads the definition of the table or one row
-// by its key.
-func (r *ReadTx) tableWithoutIndexes(ctx context.Context, operation, name string) (*table, error) {
-	t, err := r.c.lookUpWithoutIndexes(name)
+// tableWithoutIndexesFor is [tableFor] without the indexes of the table, as
+// [conn.lookUpWithoutIndexes] gives it, for a call that reads the definition of the table or one
+// row by its key.
+func tableWithoutIndexesFor(ctx context.Context, tx readTx, operation, name string) (*table, error) {
+	t, err := tx.conn().lookUpWithoutIndexes(name)
 	if err != nil {
-		return nil, r.d.cacheError(ctx, operation, err)
+		return nil, tx.fail(ctx, operation, err)
 	}
 	if t == nil {
 		return nil, fmt.Errorf("%w: %q", ErrNoTable, name)
@@ -374,30 +400,73 @@ func (r *ReadTx) tableWithoutIndexes(ctx context.Context, operation, name string
 	return t, nil
 }
 
-// Table with the given name, or an error that wraps [ErrNoTable].
-func (r *ReadTx) Table(ctx context.Context, name string) (*s4qlpb.CreateTable, error) {
-	if err := r.check(); err != nil {
+// readTable returns the table with the given name, or an error that wraps [ErrNoTable].
+func readTable(ctx context.Context, tx readTx, name string) (*s4qlpb.CreateTable, error) {
+	const operation = "table"
+	if err := tx.check(ctx, operation); err != nil {
 		return nil, err
 	}
-	defer r.leave()
-	t, err := r.tableWithoutIndexes(ctx, "table", name)
+	defer tx.leave(ctx)
+	t, err := tableWithoutIndexesFor(ctx, tx, operation, name)
 	if err != nil {
 		return nil, err
 	}
 	return t.createTable(), nil
 }
 
-// Tables of the database, in the order of their names as bytes.
-func (r *ReadTx) Tables(ctx context.Context) ([]*s4qlpb.CreateTable, error) {
-	if err := r.check(); err != nil {
+// readTables returns the tables of the database, in the order of their names as bytes.
+func readTables(ctx context.Context, tx readTx) ([]*s4qlpb.CreateTable, error) {
+	const operation = "tables"
+	if err := tx.check(ctx, operation); err != nil {
 		return nil, err
 	}
-	defer r.leave()
-	tables, err := r.c.list()
+	defer tx.leave(ctx)
+	tables, err := tx.conn().list()
 	if err != nil {
-		return nil, r.d.cacheError(ctx, "tables", err)
+		return nil, tx.fail(ctx, operation, err)
 	}
 	return createTables(tables), nil
+}
+
+func createTables(tables []*table) []*s4qlpb.CreateTable {
+	cts := make([]*s4qlpb.CreateTable, len(tables))
+	for i, t := range tables {
+		cts[i] = t.createTable()
+	}
+	return cts
+}
+
+// readGet returns the row with the given primary key from the table with the given name, or nil if
+// there is none.
+func readGet(ctx context.Context, tx readTx, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
+	const operation = "get"
+	if err := tx.check(ctx, operation); err != nil {
+		return nil, err
+	}
+	defer tx.leave(ctx)
+	t, err := tableWithoutIndexesFor(ctx, tx, operation, name)
+	if err != nil {
+		return nil, err
+	}
+	c := tx.conn()
+	if err := t.checkKey(key, c.limit); err != nil {
+		return nil, err
+	}
+	row, err := c.get(t, key)
+	if row != nil {
+		*tx.rowsRead()++
+	}
+	return row, tx.fail(ctx, operation, err)
+}
+
+// Table with the given name, or an error that wraps [ErrNoTable].
+func (r *ReadTx) Table(ctx context.Context, name string) (*s4qlpb.CreateTable, error) {
+	return readTable(ctx, r, name)
+}
+
+// Tables of the database, in the order of their names as bytes.
+func (r *ReadTx) Tables(ctx context.Context) ([]*s4qlpb.CreateTable, error) {
+	return readTables(ctx, r)
 }
 
 // Get the row with the given primary key from the table with the given name, or nil if there is
@@ -405,23 +474,7 @@ func (r *ReadTx) Tables(ctx context.Context) ([]*s4qlpb.CreateTable, error) {
 // wraps [ErrNoTable] if there is no such table, with [ErrInvalid] for a key that is not one of the
 // table, and with [ErrTooBig] for a text or a blob that is longer than SQLite takes.
 func (r *ReadTx) Get(ctx context.Context, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
-	const operation = "get"
-	if err := r.check(); err != nil {
-		return nil, err
-	}
-	defer r.leave()
-	t, err := r.tableWithoutIndexes(ctx, operation, name)
-	if err != nil {
-		return nil, err
-	}
-	if err := t.checkKey(key, r.c.limit); err != nil {
-		return nil, err
-	}
-	row, err := r.c.get(t, key)
-	if row != nil {
-		r.read++
-	}
-	return row, r.d.cacheError(ctx, operation, err)
+	return readGet(ctx, r, name, key)
 }
 
 // Scan the rows of the table with the given name, in the order of the primary key. The sequence
@@ -436,9 +489,7 @@ func (r *ReadTx) Scan(ctx context.Context, name string) iter.Seq2[[]*s4qlpb.Valu
 // for a value that is not a key of the table, and with [ErrTooBig] for a text or a blob that is
 // longer than SQLite takes, as [ReadTx.Get] fails for its key.
 func (r *ReadTx) ScanRange(ctx context.Context, name string, lower, upper Bound) iter.Seq2[[]*s4qlpb.Value, error] {
-	return r.scan(ctx, name, func(t *table) (*index, IndexScan, error) {
-		return nil, IndexScan{Lower: lower, Upper: upper}, t.checkBounds(r.c.limit, lower, upper)
-	})
+	return readScanRange(ctx, r, name, lower, upper)
 }
 
 // Close the transaction, so that its reader can start the next.
@@ -467,7 +518,7 @@ func (r *ReadTx) end(ctx context.Context) error {
 			err = nil
 		}
 		err = r.d.cacheError(ctx, "read", err)
-		r.leave()
+		r.leave(ctx)
 	}
 	r.d.mu.Lock()
 	r.rd.tx = nil
