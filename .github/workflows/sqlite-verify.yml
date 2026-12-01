@@ -18,6 +18,8 @@ on:
       - internal/sqlite/browser/sqlite3.js
       - internal/sqlite/browser/sqlite3.wasm
       - internal/sqlite/browser/update/**
+      # Both update tools check the archives against their checksums with this package.
+      - internal/sqlite/internal/vendortool/**
       # The corpus's update tool splits statements with the tokenizer and reads the fuzz corpora
       # with the SQLite binding.
       - internal/sql/corpus/**
@@ -37,6 +39,8 @@ on:
       - internal/sqlite/browser/sqlite3.js
       - internal/sqlite/browser/sqlite3.wasm
       - internal/sqlite/browser/update/**
+      # Both update tools check the archives against their checksums with this package.
+      - internal/sqlite/internal/vendortool/**
       # The corpus's update tool splits statements with the tokenizer and reads the fuzz corpora
       # with the SQLite binding.
       - internal/sql/corpus/**
