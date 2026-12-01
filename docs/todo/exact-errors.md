@@ -81,7 +81,7 @@ The right operand before the left, where the right is the too-long text, cannot 
 
 At the default size of `TestDifferential`, the 38 writes that gave `string or blob too big` before this step are now 10 judged texts with a column, 15 texts without a column that are too long, and 12 records that may be too long; `TestConn_differential` lowers no limit and has none. At the nightly's size, 400 sequences of each profile, which passed on 2026-12-01 in 14 minutes, the rules of order judged 9,240 writes, of which 1,388 gave the first failure that was due; 71 of those were a text with a column that is too long. Left loose were 156 texts without a column that are too long and 56 records that may be too long, 212 in all, where step 1 left 283 loose; no walk was refused.
 
-- **A text without a column that is too long.** The roadmap leaves open when the engine computes it ("Text without a column"), so it may come before the walk's first failure. Most are a concatenation of two arguments of 600 bytes, or an argument longer than the limit.
+- **A text without a column that is too long.** The walk does not model it, so it may come before the walk's first failure. Since 2026-12-01 the roadmap computes it as every other constant, and making the walk exact is open in [text-functions.md](text-functions.md#constant-text-by-s4qls-own-rule). Most are a concatenation of two arguments of 600 bytes, or an argument longer than the limit.
 - **A record that may be too long.** The walk does not compute SQLite's record, and its bound is up to about 9 bytes for each column above it. A write whose real record fits the limit and whose bound does not is left loose too.
 
 ### Open

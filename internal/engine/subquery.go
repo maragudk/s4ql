@@ -406,25 +406,7 @@ type subqueryRead struct {
 // The expressions without a column of the conditions are computed first, as [build.constants] says,
 // so that a value of NULL among them makes the statement give no row too.
 func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []condition, none bool) error {
-	// SQLite computes the subtrees that it hoists before any row, those of its subqueries too, whether
-	// it computes a subquery or not.
-	var t *s4qlpb.CreateTable
-	if s != nil {
-		t = s.table
-	}
-	if err := b.hoist(ctx, t, conditions, false); err != nil {
-		return err
-	}
-	for _, in := range b.subs.all() {
-		if in.s == nil {
-			// Only where the statement does not have the subquery, which the loop below refuses.
-			continue
-		}
-		if err := b.hoist(ctx, in.s.table, in.conditions, true); err != nil {
-			return err
-		}
-	}
-	if err := b.constants(ctx, t, conditions); err != nil {
+	if err := b.constants(conditions); err != nil {
 		return err
 	}
 	if b.subs == nil {
@@ -514,7 +496,7 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 	// The values of the subquery are evaluated and checked already, so the build of its access needs
 	// neither the arguments nor the length limit.
 	// The expressions without a column of its conditions are computed when the subquery is.
-	if err := b.constants(ctx, in.s.table, in.conditions); err != nil {
+	if err := b.constants(in.conditions); err != nil {
 		return nil, subqueryRead{}, err
 	}
 	inside := build{r: b.r, how: b.how.inner()}

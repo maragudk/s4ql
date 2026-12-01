@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"slices"
 
@@ -133,14 +134,13 @@ func conflictNames(ctx context.Context, t *s4qlpb.CreateTable, key int, c *Confl
 // if c has none. It fails with SQLite's error for the first value of SET, and then of WHERE, in the
 // order of the text, that is longer than the limit of b, as an update gives it; and then, in a write
 // transaction, with "not supported" for the values of another type than what they meet, as an update
-// does, SET before WHERE, and with the evaluation error of an expression without a column, which it
-// computes once, SET before WHERE, as an update computes them, and with SQLite's `string or blob too
-// big` for a text that SQLite computes at the start of the statement, where the table has a row of
-// the key or not: the subtrees that [hoisted] gives and the sides of a comparison without a column
-// and without a call. A text without a column that is too long in SET, and a side with a call, fail
-// on the row of the conflict, where SQLite computes them. In a [readOnly] transaction, SQLite
-// refuses the write before it looks at a value, so the expressions are neither checked nor computed
-// there, and the update and the filter are built only for their lengths.
+// does, SET before WHERE, and with the evaluation error of each part without a column, as
+// [build.parts] computes them before the insert, in the order of the text, where the table has a row
+// of the key or not, also SQLite's `string or blob too big` for a text that is too long. A part
+// inside an expression with a column is computed again with it, on the row of the conflict. In a
+// [readOnly] transaction, SQLite refuses the write before it looks at a value, so the expressions
+// are neither checked nor computed there, and the update and the filter are built only for their
+// lengths.
 func (b build) doUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, c *Conflict, positions []int) (*update, *filter, error) {
 	both := combinedTable(t)
 	of := columnPositions(both)
@@ -185,24 +185,65 @@ func (b build) doUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, c 
 			return nil, nil, err
 		}
 	}
-	// As for an update: the subtrees of SET that SQLite computes before any row, which it computes at
-	// the start of the statement, also where the table has no row of the key, and then the values of
-	// SET without a column, but one of text that is too long, which SQLite computes on the row that
-	// DO UPDATE changes, and the update computes there too.
+	// Every part without a column of SET and of WHERE, in the order of the text, also where the table
+	// has no row of the key; then, with their values, the values of SET without a column and the
+	// constants of WHERE, as for an update, which computes nothing new.
+	if err := b.parts(both, set, f); err != nil {
+		return nil, nil, err
+	}
 	if err := u.evalConstants(); err != nil {
 		return nil, nil, err
 	}
-	// Then the subtrees and the constants of WHERE. SQLite computes WHERE on the row of the conflict
-	// and never to find a row, so a constant of text with a call that is too long serves no access,
-	// whatever the key and the indexes, and fails on the row, as [build.constants] says for the nil
-	// table.
-	if err := b.hoist(ctx, both, conditions, false); err != nil {
-		return nil, nil, err
-	}
-	if err := b.constants(ctx, nil, conditions); err != nil {
+	if err := b.constants(conditions); err != nil {
 		return nil, nil, err
 	}
 	return u, where, nil
+}
+
+// parts computes, once, each part without a column of the values of the assignments set of DO
+// UPDATE and of the conditions of its filter f, if it has one, in the order of the text: a whole
+// expression without a column, and each largest operator or call without a column inside an
+// expression with a column, bound in the combined table both. The first error fails the statement,
+// also SQLite's `string or blob too big` for a text longer than the length limit. A literal or a
+// parameter alone is no part: its length is checked when it is bound, and it computes nothing.
+func (b build) parts(both *s4qlpb.CreateTable, set []Assignment, f *Filter) error {
+	var parts []stmt.Expression
+	var add func(e stmt.Expression)
+	add = func(e stmt.Expression) {
+		switch {
+		case len(e.Operands) == 0:
+		case !e.HasColumn():
+			parts = append(parts, e)
+		default:
+			for _, o := range e.Operands {
+				add(o)
+			}
+		}
+	}
+	for _, a := range set {
+		if value, ok := a.Value.(*Arithmetic); ok {
+			add(value.Expression)
+		}
+	}
+	if f != nil {
+		for _, c := range f.Conditions {
+			add(c.Expression)
+			if value, ok := c.Value.(*Arithmetic); ok {
+				add(value.Expression)
+			}
+		}
+	}
+	slices.SortStableFunc(parts, func(a, b stmt.Expression) int { return cmp.Compare(a.Span.Start, b.Span.Start) })
+	for _, e := range parts {
+		bound, err := bindExpression(both, e, b.args, b.limit)
+		if err != nil {
+			return err
+		}
+		if _, err := bound.Eval(nil); err != nil {
+			return fromExpr(err)
+		}
+	}
+	return nil
 }
 
 // upsert is the sink of an insert with ON CONFLICT, of one row into a table whose primary key is one

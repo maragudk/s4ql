@@ -663,8 +663,8 @@ type WriteWalk struct {
 	// First failure in the order of the rules, or nil where the statement fails nowhere.
 	First *Failure
 	// LongText reports whether a text or a blob without a column of the statement is longer than the
-	// length limit: a literal, an argument, or the result of a concatenation or a call. When s4ql
-	// computes such a text is open in the roadmap, so it may fail before First.
+	// length limit: a literal, an argument, or the result of a concatenation or a call. The walk does
+	// not model when s4ql computes such a text, so it may fail before First.
 	LongText bool
 	// LongRecord reports whether the new record of a row that an update changes before First, or of
 	// any row that it changes where First is nil, may be longer than the length limit: its values,
@@ -703,8 +703,8 @@ type WriteWalk struct {
 // is not finite. A concatenation and a call with a column fail where SQLite would allocate more than
 // the limit for their result, in bytes: a concatenation the length of its result, `lower` that and
 // one byte more, and `hex` twice the length of its argument and one byte more. A concatenation and a
-// call without a column are not steps of the walk, since the roadmap leaves open when they are
-// computed: [WriteWalk.LongText] reports one that is too long. Neither the length of a record nor the
+// call without a column are not steps of the walk, which does not model them yet:
+// [WriteWalk.LongText] reports one that is too long. Neither the length of a record nor the
 // uniqueness of a new key is modelled either: a row that an update changes may fail them after its
 // values are computed, as [WriteWalk.LongRecord] and [Failure.Changed] let a caller judge. A statement
 // whose query SQLite fails gives SQLite's error.

@@ -228,18 +228,6 @@ type condition struct {
 	valueFirst bool
 	// test, per, and constant are the expressions of the condition, each nil where it has none.
 	test, per, constant *expr.Bound
-	// hoisted are the subtrees of test and per that SQLite computes before any row, as [hoisted]
-	// says, in the order of the text.
-	hoisted []*expr.Bound
-	// lazy reports whether constant is text with a call, which SQLite computes when the first row
-	// reaches it, unless it serves its access; failed is SQLite's error for it, once [build.constants]
-	// found it too long there, which the condition gives on the first row that it is evaluated on.
-	lazy   bool
-	failed error
-	// text is the expression of constant where it is text, or the zero Expression, whose subtrees
-	// SQLite computes before any row of the statement also in a subquery that it does not compute, as
-	// [build.hoist] says.
-	text stmt.Expression
 	// paired reports whether the value of the condition is the column alone at pair of the row, as in
 	// `a = b`, in place of value.
 	paired bool
@@ -252,7 +240,7 @@ type condition struct {
 // columns of the row.
 func (c condition) perRow() bool {
 	// With the planted bug constantsServeNothing, unserved is set for a constant.
-	return c.test != nil || c.per != nil || c.paired || c.unserved || c.failed != nil
+	return c.test != nil || c.per != nil || c.paired || c.unserved
 }
 
 // bounds of the conditions: those that may serve the access, which are those that compare a column
@@ -313,9 +301,6 @@ func (f *filter) holds(row []*s4qlpb.Value) (bool, error) {
 // neither true nor false, as in SQLite, and gives false, as a WHERE leaves the row out for both. A
 // test for NULL is always true or false.
 func (c condition) holds(row []*s4qlpb.Value) (bool, error) {
-	if c.failed != nil {
-		return false, c.failed
-	}
 	if c.test != nil || c.per != nil {
 		ok, err := c.computed(row)
 		if err != nil && c.errorSkipsRow && errors.Is(err, expr.ErrEvaluation) {
@@ -691,16 +676,12 @@ type update struct {
 	// each, and the expression that it comes from, for the messages of the errors of the check. The
 	// value is nil for a value that is computed for each row: an arithmetic expression with a column,
 	// whose bound expression is in computed, and a column alone, whose position is in copied. An
-	// expression without a column has its bound expression in computed and its value in values, but
-	// one of text that is too long, which SQLite computes for each row and the update computes so too.
+	// expression without a column has its bound expression in computed and its value in values.
 	positions []int
 	values    []*s4qlpb.Value
 	exprs     []Expr
 	computed  []*expr.Bound
 	copied    []int
-	// hoisted are the subtrees of the expressions of text that SQLite computes before any row, as
-	// [hoisted] says, in the order of the text.
-	hoisted []*expr.Bound
 	// order holds the indexes of positions in the order of the table.
 	order []int
 	// changes is the order in which SQLite changes the rows, as [changeOrder] says, which the update
@@ -1560,18 +1541,12 @@ func (b build) computeAndReach(ctx context.Context, f *Filter, s *scan, conditio
 	return filtered, nil
 }
 
-// constants computes the value of each condition of the table t whose value is an expression without
-// a column, in the order of the text: once for each run of the statement, after its checks, so that
-// its value serves the access as an argument does, and its error comes also where no row is read. The
-// sink of a write that is built only to look its names up, in a [readOnly] transaction, computes
-// none, and each such value is NULL.
-//
-// Text with a call that is too long is the one exception, since SQLite computes such an expression
-// when the first row reaches it, unless its access needs it before. Where the condition may serve the
-// access, as [mayServe] says, SQLite's `string or blob too big` comes here, as for every other
-// constant; otherwise the condition keeps the error, serves no access, and gives the error on the
-// first row that it is evaluated on. A nil table t is that of conditions that serve no access.
-func (b build) constants(ctx context.Context, t *s4qlpb.CreateTable, conditions []condition) error {
+// constants computes the value of each condition whose value is an expression without a column, in
+// the order of the text: once for each run of the statement, after its checks, so that its value
+// serves the access as an argument does, and its error comes also where no row is read: a text
+// longer than the length limit gives SQLite's `string or blob too big` here, whatever the rows. The sink of a write that is built only to look its names up, in a [readOnly]
+// transaction, computes none, and each such value is NULL.
+func (b build) constants(conditions []condition) error {
 	_, lookups := b.r.(readOnly)
 	for i := range conditions {
 		c := &conditions[i]
@@ -1583,82 +1558,10 @@ func (b build) constants(ctx context.Context, t *s4qlpb.CreateTable, conditions 
 			continue
 		}
 		v, err := c.constant.Eval(nil)
-		if err == nil {
-			c.value = v.Proto()
-			continue
-		}
-		if c.lazy && errors.Is(err, expr.ErrTooLong) {
-			serves, indexErr := mayServe(ctx, b.r, t, *c)
-			if indexErr != nil {
-				return indexErr
-			}
-			if !serves {
-				c.failed = fromExpr(err)
-				continue
-			}
-		}
-		return fromExpr(err)
-	}
-	return nil
-}
-
-// mayServe reports whether SQLite may compute the value of the condition c of the table t, which
-// compares a column alone with a constant, before it reads a row, to find the rows by the key or by an
-// index: where the operator is not != and the column is the key or a column of an index of t. No
-// condition of a nil table serves.
-func mayServe(ctx context.Context, r reader, t *s4qlpb.CreateTable, c condition) (bool, error) {
-	if t == nil || c.test != nil || c.per != nil || c.paired || c.position < 0 || c.op == stmt.OpNotEqual {
-		return false, nil
-	}
-	for _, k := range t.GetPrimaryKey() {
-		if int(k) == c.position {
-			return true, nil
-		}
-	}
-	indexes, err := r.indexes(ctx, t.GetTable())
-	if err != nil {
-		return false, err
-	}
-	for _, ix := range indexes {
-		for _, column := range ix.GetColumns() {
-			if int(column.GetColumn()) == c.position {
-				return true, nil
-			}
-		}
-	}
-	return false, nil
-}
-
-// hoist computes the subtrees of the expressions of the conditions of the table t that SQLite
-// computes before any row, as [hoisted] says, in the order of the text, but in a [readOnly]
-// transaction, where SQLite refuses a write first. For the conditions of a subquery, which the
-// statement may not compute, it computes those subtrees of the constants of text too: of a constant
-// that may serve the access of the subquery, as [mayServe] says, which SQLite codes in place where
-// the subquery seeks, its operands, and of any other constant the constant itself where it has no
-// call, as for a side of a comparison. Each gives SQLite's `string or blob too big` where it is too
-// long; the value of a constant is computed again with the subquery.
-func (b build) hoist(ctx context.Context, t *s4qlpb.CreateTable, conditions []condition, subquery bool) error {
-	if _, lookups := b.r.(readOnly); lookups {
-		return nil
-	}
-	for _, c := range conditions {
-		if err := computeHoisted(c.hoisted); err != nil {
-			return err
-		}
-		if !subquery || !c.text.Present() {
-			continue
-		}
-		serves, err := mayServe(ctx, b.r, t, c)
 		if err != nil {
-			return err
+			return fromExpr(err)
 		}
-		hoisted, err := bindHoisted(t, c.text, serves, b.args, b.limit)
-		if err != nil {
-			return err
-		}
-		if err := computeHoisted(hoisted); err != nil {
-			return err
-		}
+		c.value = v.Proto()
 	}
 	return nil
 }
@@ -1666,9 +1569,8 @@ func (b build) hoist(ctx context.Context, t *s4qlpb.CreateTable, conditions []co
 // values of the conditions of the filter f, which it evaluates and puts in conditions: SQLite's error
 // for the first, in the order of the text, that is longer than the limit. The values of a subquery
 // are checked where it is, as [subqueries.lengths] says, and its own value is computed later. An
-// expression is computed later, where a text that it makes may be too long, as [hoisted] says, but
-// the arguments of its parameters are checked here, on either side of the condition, as
-// [argumentLengths] says.
+// expression is computed later, where a text that it makes may be too long, but the arguments of its
+// parameters are checked here, on either side of the condition, as [argumentLengths] says.
 func (b build) values(f *Filter, conditions []condition) error {
 	for i, c := range f.Conditions {
 		if !c.ValueFirst {
@@ -1789,11 +1691,7 @@ func (b build) arithmetic(fc Condition, t *s4qlpb.CreateTable, c *condition, val
 		if value.Expression.HasColumn() {
 			c.per = bound
 		} else {
-			text, call := isText(value.Expression), hasCall(value.Expression)
-			c.constant, c.lazy = bound, text && call
-			if text {
-				c.text = value.Expression
-			}
+			c.constant = bound
 		}
 		return nil
 	}
@@ -1811,19 +1709,6 @@ func (b build) arithmetic(fc Condition, t *s4qlpb.CreateTable, c *condition, val
 		if err := bindValue(); err != nil {
 			return err
 		}
-	}
-	// The subtrees of the sides with a column; those of a constant are bound where it is computed, as
-	// [build.hoist] says.
-	sides := []stmt.Expression{fc.Expression}
-	if value != nil && value.Expression.HasColumn() {
-		sides = append(sides, value.Expression)
-	}
-	for _, e := range sides {
-		hoisted, err := bindHoisted(t, e, false, b.args, b.limit)
-		if err != nil {
-			return err
-		}
-		c.hoisted = append(c.hoisted, hoisted...)
 	}
 	if value == nil {
 		return nil
@@ -2275,9 +2160,7 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 		}
 	}
 	// The expressions without a column of SET are computed once, after the checks, as those of WHERE
-	// are, before them, and before them the subtrees that SQLite computes before any row. In a
-	// read-only transaction none is bound, and none is computed. Text without a column that is too
-	// long is computed for each row, as SQLite computes it, and fails on the first.
+	// are, and before them. In a read-only transaction none is bound, and none is computed.
 	if err := u.evalConstants(); err != nil {
 		return nil, err
 	}
@@ -2360,25 +2243,15 @@ func (b build) newUpdate(w writer, t *s4qlpb.CreateTable, key int, positions []i
 	return u, nil
 }
 
-// evalConstants computes the hoisted subtrees of SET and then each SET expression without a
-// column, deferring text expressions that exceed the length limit to per-row evaluation.
+// evalConstants computes each expression of SET without a column, once, in the order of the text:
+// the first error, also SQLite's `string or blob too big` for a text longer than the length limit.
 func (u *update) evalConstants() error {
-	if err := computeHoisted(u.hoisted); err != nil {
-		return err
-	}
 	for i, bound := range u.computed {
-		if bound == nil {
-			continue
-		}
-		e := u.exprs[i].(*Arithmetic).Expression
-		if e.HasColumn() {
+		if bound == nil || u.exprs[i].(*Arithmetic).Expression.HasColumn() {
 			continue
 		}
 		v, err := bound.Eval(nil)
 		if err != nil {
-			if isText(e) && errors.Is(err, expr.ErrTooLong) {
-				continue
-			}
 			return fromExpr(err)
 		}
 		u.values[i] = v.Proto()
@@ -2389,7 +2262,7 @@ func (u *update) evalConstants() error {
 // bind the values of the assignments set, whose columns are at the positions of the update in a table
 // whose columns are of, that are expressions, in the order of the text: a column alone, as in `set a
 // = b`, is copied from the row, and every other expression is checked and bound to the arguments args
-// under the length limit, as [bindExpression] says, with its subtrees that [hoisted] gives.
+// under the length limit, as [bindExpression] says.
 func (u *update) bind(of map[string]int, set []Assignment, args []*s4qlpb.Value, limit int) error {
 	for i, a := range set {
 		arithmetic, ok := a.Value.(*Arithmetic)
@@ -2409,11 +2282,6 @@ func (u *update) bind(of map[string]int, set []Assignment, args []*s4qlpb.Value,
 			return err
 		}
 		u.computed[i] = bound
-		hoisted, err := bindHoisted(u.table, arithmetic.Expression, true, args, limit)
-		if err != nil {
-			return err
-		}
-		u.hoisted = append(u.hoisted, hoisted...)
 	}
 	return nil
 }

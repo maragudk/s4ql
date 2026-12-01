@@ -23,8 +23,9 @@ import (
 //     them, since their order is the engine's own, which its own tests pin.
 //   - An evaluation error must be justified by SQLite: SQLite's result of the failing operator alone,
 //     on its operands, must show the quirk that s4ql refuses, for its one value where the operator
-//     has no column, and otherwise on the row of the conflict that the documented rule evaluates it
-//     on, as [stmttest.UpsertQuirkQuery] gives the query. In a read-only transaction the engine
+//     has no column, also inside an expression with a column, since the documented rule computes it
+//     before the insert, and otherwise on the row of the conflict that the rule evaluates it on, as
+//     [stmttest.UpsertQuirkQuery] gives the query. In a read-only transaction the engine
 //     computes nothing, so it never has one.
 //   - Where the engine gives no error, no refusal and no evaluation error was due: SQLite's result of
 //     no operator of DO UPDATE may show a quirk where the rule evaluates it.
@@ -103,20 +104,20 @@ func (p *pair) upsertQuirk(src string, s *stmt.Insert, columns []stmttest.TableC
 		changes, _ := o.changes(t)
 		is.Equal(t, before, changes, "SQLite's count of changes after the probes")
 	}()
-	// The rule evaluates an expression with a column only on a conflict: where the table has a row of
+	// The rule evaluates an operator with a column only on a conflict: where the table has a row of
 	// the key of the proposed row, and SQLite takes the row, as the engine has checked it before it
-	// computes such an expression. A constant is computed before the row is checked, also of a row
-	// that SQLite refuses.
+	// computes such an operator. An operator without a column, also inside an expression with one, is
+	// computed before the row is checked, also of a row that SQLite refuses.
 	conflict := false
 	if slices.ContainsFunc(stmttest.UpsertSites(s.Conflict), func(site stmttest.ArithmeticSite) bool { return site.Root.HasColumn() }) {
 		a, inserted := probe(stmttest.UpsertConflictQuery(s, src, key, args))
 		conflict = a.err == "" && inserted == 0
 	}
 	for _, site := range stmttest.UpsertSites(s.Conflict) {
-		if !conflict && site.Root.HasColumn() {
-			continue
-		}
 		for _, n := range stmttest.Operators(site.Root) {
+			if !conflict && n.HasColumn() {
+				continue
+			}
 			kinds := stmttest.EvaluationKinds
 			if ee != nil {
 				if n.Span.Start != ee.Span.Start || n.Kind.String() != ee.Op.String() {
@@ -721,84 +722,230 @@ func TestEngine_upsert(t *testing.T) {
 		is.EqualSlice(t, want, got)
 	})
 
-	t.Run("should fail as SQLite does for a text longer than the length limit in DO UPDATE, at the start of the statement or on the row of the conflict", func(t *testing.T) {
+	t.Run("should compute a text without a column of DO UPDATE and every part without a column before the insert, SET before WHERE, also without a conflict", func(t *testing.T) {
 		const limit = 1000
 		x, y, long := strings.Repeat("x", 600), strings.Repeat("y", 600), strings.Repeat("z", limit+1)
 		const failed, none, one = "18/18: string or blob too big; 0", "; 0", "; 1"
 		// Each clause runs with a conflict, on the key '1', and without one, on the key '9', and then a
-		// delete of the key '9': conflict and inserted are the answers of the upsert. An argument that is
-		// too long fails when SQLite binds it, which leaves the count of changes of the delete before.
+		// delete of the key '9': conflict and inserted are the answers of the upsert in the engine, and
+		// sqlite those of SQLite, conflict before inserted, where SQLite computes a text elsewhere. An
+		// argument that is too long fails when SQLite binds it, which leaves the count of changes of the
+		// delete before.
 		cases := []struct {
 			clause             string
 			args               []any
 			conflict, inserted string
+			sqlite             [2]string
 		}{
-			// SQLite computes these at the start of the statement, also where the table has no row of the
-			// key: a concatenation without a column and without a call inside text with a column, and a
-			// side of a comparison without a column and without a call.
-			{"set a = ? || ? || a", []any{x, y}, failed, failed},
-			{"set a = a || (? || ?)", []any{x, y}, failed, failed},
-			{"set a = excluded.a || (? || ?)", []any{x, y}, failed, failed},
-			{"set a = 'q' where a = ? || ?", []any{x, y}, failed, failed},
-			{"set a = 'q' where ? || ? || a = 'x'", []any{x, y}, failed, failed},
-			{"set a = 'q' where excluded.a = ? || ?", []any{x, y}, failed, failed},
-			// These on the row of the conflict only, and in the order of WHERE: a value of SET without a
-			// column, a side with a call, also of the key and of a column of an index, which serve no
-			// access in DO UPDATE, and text with a column.
-			{"set a = ? || ?", []any{x, y}, failed, one},
-			{"set a = lower(? || ?)", []any{x, y}, failed, one},
-			{"set a = 'q' where a = lower(? || ?)", []any{x, y}, failed, one},
-			{"set a = 'q' where b = lower(? || ?)", []any{x, y}, failed, one},
-			{"set a = 'q' where id = lower(? || ?)", []any{x, y}, failed, one},
-			{"set a = 'q' where lower(? || ?) || a = 'x'", []any{x, y}, failed, one},
-			{"set a = 'q' where a = 'q' and b = lower(? || ?)", []any{x, y}, none, one},
-			{"set a = 'q' where b = lower(? || ?) and a = 'q'", []any{x, y}, failed, one},
-			{"set a = excluded.b || excluded.b || excluded.b", nil, failed, one},
-			{"set a = 'q' where excluded.b || excluded.b || excluded.b = 'x'", nil, failed, one},
-			{"set a = 'q' where a = 'q' and excluded.b || excluded.b || excluded.b = 'x'", nil, none, one},
-			{"set a = ? || ? where a = 'nomatch'", []any{x, y}, none, one},
-			{"set a = lower(? || ?) where a = 'nomatch'", []any{x, y}, none, one},
-			{"set a = excluded.b || excluded.b || excluded.b where a = 'nomatch'", nil, none, one},
+			// A text without a column, of SET or of WHERE, is computed before the insert, whatever the
+			// key. SQLite computes a side without a call there too, and a value of SET and a side with a
+			// call on the row of the conflict.
+			{"set a = 'q' where a = ? || ?", []any{x, y}, failed, failed, [2]string{failed, failed}},
+			{"set a = 'q' where excluded.a = ? || ?", []any{x, y}, failed, failed, [2]string{failed, failed}},
+			{"set a = ? || ?", []any{x, y}, failed, failed, [2]string{failed, one}},
+			{"set a = lower(? || ?)", []any{x, y}, failed, failed, [2]string{failed, one}},
+			{"set a = 'q' where a = lower(? || ?)", []any{x, y}, failed, failed, [2]string{failed, one}},
+			{"set a = 'q' where b = lower(? || ?)", []any{x, y}, failed, failed, [2]string{failed, one}},
+			{"set a = 'q' where id = lower(? || ?)", []any{x, y}, failed, failed, [2]string{failed, one}},
+			// Also behind a condition that is false for the row of the conflict.
+			{"set a = 'q' where a = 'q' and b = lower(? || ?)", []any{x, y}, failed, failed, [2]string{none, one}},
+			{"set a = 'q' where b = lower(? || ?) and a = 'q'", []any{x, y}, failed, failed, [2]string{failed, one}},
+			{"set a = ? || ? where a = 'nomatch'", []any{x, y}, failed, failed, [2]string{none, one}},
+			{"set a = lower(? || ?) where a = 'nomatch'", []any{x, y}, failed, failed, [2]string{none, one}},
+			// A part without a column of an expression with a column is computed before the insert too,
+			// whatever the key. SQLite computes a concatenation without a call there before the insert,
+			// and one with a call on the row of the conflict.
+			{"set a = ? || ? || a", []any{x, y}, failed, failed, [2]string{failed, failed}},
+			{"set a = a || (? || ?)", []any{x, y}, failed, failed, [2]string{failed, failed}},
+			{"set a = excluded.a || (? || ?)", []any{x, y}, failed, failed, [2]string{failed, failed}},
+			{"set a = 'q' where ? || ? || a = 'x'", []any{x, y}, failed, failed, [2]string{failed, failed}},
+			{"set a = 'q' where lower(? || ?) || a = 'x'", []any{x, y}, failed, failed, [2]string{failed, one}},
+			// A text with a column, on the row of the conflict, in the order of WHERE.
+			{"set a = excluded.b || excluded.b || excluded.b", nil, failed, one, [2]string{failed, one}},
+			{"set a = 'q' where excluded.b || excluded.b || excluded.b = 'x'", nil, failed, one, [2]string{failed, one}},
+			{"set a = 'q' where a = 'q' and excluded.b || excluded.b || excluded.b = 'x'", nil, none, one, [2]string{none, one}},
+			{"set a = excluded.b || excluded.b || excluded.b where a = 'nomatch'", nil, none, one, [2]string{none, one}},
 			// Under the limit, and an argument longer than the limit.
-			{"set a = excluded.b || ? returning id", []any{strings.Repeat("v", 500)}, `"1"` + one, `"9"` + one},
-			{"set a = ? || a", []any{long}, "18/18: string or blob too big; 0", "18/18: string or blob too big; 1"},
-			{"set a = 'q' where a = lower(?)", []any{long}, "18/18: string or blob too big; 0", "18/18: string or blob too big; 0"},
+			{"set a = excluded.b || ? returning id", []any{strings.Repeat("v", 500)}, `"1"` + one, `"9"` + one, [2]string{`"1"` + one, `"9"` + one}},
+			{"set a = ? || a", []any{long}, "18/18: string or blob too big; 0", "18/18: string or blob too big; 1", [2]string{"18/18: string or blob too big; 0", "18/18: string or blob too big; 1"}},
+			{"set a = 'q' where a = lower(?)", []any{long}, "18/18: string or blob too big; 0", "18/18: string or blob too big; 0", [2]string{"18/18: string or blob too big; 0", "18/18: string or blob too big; 0"}},
 		}
 		var steps []upsertStep
-		var want []string
-		for _, key := range []string{"1", "9"} {
+		var want, wantSQLite []string
+		for k, key := range []string{"1", "9"} {
 			for _, c := range cases {
 				src := "insert into q (id, a, b) values ('" + key + "', 'p', '" + strings.Repeat("w", 400) + "') on conflict (id) do update " + c.clause
 				steps = append(steps, upsertStep{src, c.args}, upsertStep{"delete from q where id = '9'", nil})
-				if key == "1" {
-					want = append(want, c.conflict, none)
-				} else if strings.HasPrefix(c.inserted, "18/") {
-					want = append(want, c.inserted, none)
-				} else {
-					want = append(want, c.inserted, one)
+				for _, w := range []struct {
+					list   *[]string
+					answer string
+				}{{&want, map[bool]string{true: c.conflict, false: c.inserted}[key == "1"]}, {&wantSQLite, c.sqlite[k]}} {
+					// The delete changes a row only where the upsert inserted it.
+					if key == "1" || strings.HasPrefix(w.answer, "18/") {
+						*w.list = append(*w.list, w.answer, none)
+					} else {
+						*w.list = append(*w.list, w.answer, one)
+					}
 				}
 			}
 		}
-		steps = append(steps,
-			upsertStep{"begin read only", nil},
-			upsertStep{"insert into q (id, a) values ('1', 'p') on conflict (id) do update set a = ? || ? || a", []any{x, y}},
-			upsertStep{"insert into q (id, a) values ('1', 'p') on conflict (id) do update set a = 'q' where a = ? || ?", []any{x, y}},
-			upsertStep{"insert into q (id, a) values ('1', 'p') on conflict (id) do update set a = ? || a", []any{int64(1)}},
-			upsertStep{"rollback", nil},
-		)
-		want = append(want, "8/8: attempt to write a readonly database; 0", "8/8: attempt to write a readonly database; 0", "8/8: attempt to write a readonly database; 0")
-		got := runUpserts(t, newInstanceLimited(t, forward(), nil, limit), newOracleLimited(t, limit),
-			[]string{"create table q (id text primary key, a text, b text) strict, without rowid", "create index q_b on q (b)", "insert into q values ('1', 'x', 'y')"}, steps)
+		setUp := []string{"create table q (id text primary key, a text, b text) strict, without rowid", "create index q_b on q (b)", "insert into q values ('1', 'x', 'y')"}
+		i, o := newInstanceLimited(t, forward(), nil, limit), newOracleLimited(t, limit)
+		for _, src := range setUp {
+			is.Equal(t, "", i.exec(src).err, src)
+			is.Equal(t, "", o.run(t, src).err, src)
+		}
+		var got, gotSQLite []string
+		for _, step := range steps {
+			query := strings.Contains(step.src, "returning")
+			var a answer
+			if query {
+				a = i.queryValues(step.src, values(step.args))
+			} else {
+				a = i.execValues(step.src, values(step.args))
+			}
+			got = append(got, fmt.Sprint(map[bool]string{true: a.err, false: strings.Join(a.rows, " ")}[a.err != ""], "; ", i.changes))
+			w := o.run(t, step.src, oracleArgs(step.args)...)
+			changes, _ := o.changes(t)
+			gotSQLite = append(gotSQLite, fmt.Sprint(map[bool]string{true: w.err, false: strings.Join(map[bool][]string{true: w.rows}[query], " ")}[w.err != ""], "; ", changes))
+		}
 		is.EqualSlice(t, want, got)
+		is.EqualSlice(t, wantSQLite, gotSQLite)
+		is.Equal(t, o.state(t), i.state())
+
+		// In a read-only transaction, SQLite refuses the write before it computes anything.
+		got = runUpserts(t, newInstanceLimited(t, forward(), nil, limit), newOracleLimited(t, limit), setUp, []upsertStep{
+			{"begin read only", nil},
+			{"insert into q (id, a) values ('1', 'p') on conflict (id) do update set a = ? || ? || a", []any{x, y}},
+			{"insert into q (id, a) values ('1', 'p') on conflict (id) do update set a = 'q' where a = ? || ?", []any{x, y}},
+			{"insert into q (id, a) values ('9', 'p') on conflict (id) do update set a = lower(? || ?)", []any{x, y}},
+			{"insert into q (id, a) values ('1', 'p') on conflict (id) do update set a = ? || a", []any{int64(1)}},
+			{"rollback", nil},
+		})
+		readOnly := "8/8: attempt to write a readonly database; 0"
+		is.EqualSlice(t, []string{readOnly, readOnly, readOnly, readOnly}, got)
+
+		// SET before WHERE, text and arithmetic as one sequence, before the insert.
+		i = newInstanceLimited(t, forward(), nil, limit)
+		is.Equal(t, "", i.exec("create table n (id text primary key, a text, m int) strict, without rowid").err)
+		for _, c := range []struct {
+			clause string
+			args   []any
+			want   string
+		}{
+			{"set a = ? || ? where m = ? / ?", []any{x, y, int64(1), int64(0)}, "18/18: string or blob too big"},
+			{"set m = ? / ? where a = ? || ?", []any{int64(1), int64(0), x, y}, "evaluation error"},
+			{"set a = ? || ?, m = ? / ?", []any{x, y, int64(1), int64(0)}, "18/18: string or blob too big"},
+			{"set m = ? / ?, a = ? || ?", []any{int64(1), int64(0), x, y}, "evaluation error"},
+		} {
+			src := "insert into n values ('9', 'p', 1) on conflict (id) do update " + c.clause
+			is.Equal(t, c.want, i.execValues(src, values(c.args)).err, src)
+		}
+		is.Equal(t, 0, len(i.queryValues("select id from n", nil).rows))
 
 		// Stricter than SQLite, as for an update: a literal longer than the limit inside a call fails
 		// when it is bound, also without a conflict, where SQLite computes it with the call on the row
 		// of the conflict and inserts the row.
-		i := newInstanceLimited(t, forward(), nil, limit)
+		i = newInstanceLimited(t, forward(), nil, limit)
 		is.Equal(t, "", i.exec("create table q (id text primary key, a text) strict, without rowid").err)
 		a := i.exec("insert into q values ('9', 'p') on conflict (id) do update set a = lower('" + long + "')")
 		is.Equal(t, "string or blob too big", a.message)
 		is.Equal(t, 0, len(i.queryValues("select id from q", nil).rows))
+	})
+
+	t.Run("should compute every part without a column of DO UPDATE before the insert, in the order of the text with its expressions without a column, whether a row has the key or not", func(t *testing.T) {
+		const limit = 1000
+		x, y := strings.Repeat("x", 600), strings.Repeat("y", 600)
+		setUp := []string{"create table n (id text primary key, a text, m int) strict, without rowid", "insert into n values ('1', 'p', 1)"}
+		const tooBig = "18/18: string or blob too big; 0"
+
+		// A concatenation without a call inside a text with a column, of SET or of WHERE: SQLite computes
+		// it before the insert too, so the engine gives SQLite's error, its count of changes, and its
+		// table, with a conflict and without one.
+		got := runUpserts(t, newInstanceLimited(t, forward(), nil, limit), newOracleLimited(t, limit), setUp, []upsertStep{
+			{"insert into n values ('9', 'q', 2) on conflict (id) do update set a = ? || ? || excluded.a", []any{x, y}},
+			{"insert into n values ('1', 'q', 2) on conflict (id) do update set a = ? || ? || excluded.a", []any{x, y}},
+			{"insert into n values ('9', 'q', 2) on conflict (id) do update set a = 'r' where ? || ? || excluded.a = 'x'", []any{x, y}},
+			{"insert into n values ('9', 'q', 2) on conflict (id) do update set a = a || (? || ?)", []any{x, y}},
+		})
+		is.EqualSlice(t, []string{tooBig, tooBig, tooBig, tooBig}, got)
+
+		// Arithmetic: SQLite computes 2 / 0 as NULL on the row of the conflict, and does not compute it
+		// without one, where the engine gives the division by zero before the insert, an error where
+		// SQLite gives an answer.
+		i, o := newInstanceLimited(t, forward(), nil, limit), newOracleLimited(t, limit)
+		for _, src := range setUp {
+			is.Equal(t, "", i.exec(src).err, src)
+			is.Equal(t, "", o.run(t, src).err, src)
+		}
+		for _, c := range []struct{ key, sqlite string }{{"9", `columns "id TEXT, a TEXT, m INT", rows ["\"1\",\"p\",1" "\"9\",\"q\",2"]; 1`}, {"1", `columns "id TEXT, a TEXT, m INT", rows ["\"1\",\"p\",null" "\"9\",\"q\",2"]; 1`}} {
+			src := "insert into n values ('" + c.key + "', 'q', 2) on conflict (id) do update set m = (2 / ?) + excluded.m"
+			a := i.execValues(src, values([]any{int64(0)}))
+			is.Equal(t, "s4ql: division by zero in / (at offset 71)", a.message, src)
+			is.Equal(t, "", o.run(t, src, int64(0)).err, src)
+			changes, _ := o.changes(t)
+			is.Equal(t, c.sqlite, fmt.Sprint(o.run(t, "select id, a, m from n").String(), "; ", changes), src)
+		}
+		is.Equal(t, `columns "id TEXT, a TEXT, m INT", rows ["\"1\",\"p\",1"]`, i.queryValues("select id, a, m from n", nil).String())
+
+		// One sequence in the order of the text, SET before WHERE: two parts, and a part against an
+		// expression without a column.
+		i = newInstanceLimited(t, forward(), nil, limit)
+		for _, src := range setUp {
+			is.Equal(t, "", i.exec(src).err, src)
+		}
+		for _, c := range []struct {
+			clause string
+			args   []any
+			want   string
+		}{
+			{"set a = ? || ? || a, m = (2 / ?) + m", []any{x, y, int64(0)}, "18/18: string or blob too big"},
+			{"set m = (2 / ?) + m, a = ? || ? || a", []any{int64(0), x, y}, "evaluation error"},
+			{"set a = ? || ? || a where m = (2 / ?) + m", []any{x, y, int64(0)}, "18/18: string or blob too big"},
+			{"set m = (2 / ?) + m where a = ? || ? || a", []any{int64(0), x, y}, "evaluation error"},
+			{"set a = ? || ? || a, m = 2 / ?", []any{x, y, int64(0)}, "18/18: string or blob too big"},
+			{"set m = 2 / ?, a = ? || ? || a", []any{int64(0), x, y}, "evaluation error"},
+			{"set a = ? || ? where (2 / ?) + m = 1", []any{x, y, int64(0)}, "18/18: string or blob too big"},
+			{"set m = 2 / ? where ? || ? || a = 'x'", []any{int64(0), x, y}, "evaluation error"},
+			{"set a = 'r' where ? || ? || a = 'x' and m = 2 / ?", []any{x, y, int64(0)}, "18/18: string or blob too big"},
+			{"set a = 'r' where m = (2 / ?) + m and ? || ? || a = 'x'", []any{int64(0), x, y}, "evaluation error"},
+		} {
+			for _, key := range []string{"1", "9"} {
+				src := "insert into n values ('" + key + "', 'q', 2) on conflict (id) do update " + c.clause
+				is.Equal(t, c.want, i.execValues(src, values(c.args)).err, src)
+			}
+		}
+		is.Equal(t, `columns "id TEXT, a TEXT, m INT", rows ["\"1\",\"p\",1"]`, i.queryValues("select id, a, m from n", nil).String())
+
+		// In a read-only transaction, SQLite refuses the write before it computes anything.
+		got = runUpserts(t, newInstanceLimited(t, forward(), nil, limit), newOracleLimited(t, limit), setUp, []upsertStep{
+			{"begin read only", nil},
+			{"insert into n values ('9', 'q', 2) on conflict (id) do update set a = ? || ? || a", []any{x, y}},
+			{"insert into n values ('9', 'q', 2) on conflict (id) do update set m = (2 / ?) + m", []any{int64(0)}},
+			{"rollback", nil},
+		})
+		readOnly := "8/8: attempt to write a readonly database; 0"
+		is.EqualSlice(t, []string{readOnly, readOnly}, got)
+
+		// In a write transaction the statement fails, changes nothing, and the transaction goes on.
+		i, o = newInstanceLimited(t, forward(), nil, limit), newOracleLimited(t, limit)
+		for _, src := range setUp {
+			is.Equal(t, "", i.exec(src).err, src)
+			is.Equal(t, "", o.run(t, src).err, src)
+		}
+		is.NotError(t, i.c.Begin(t.Context()))
+		is.Equal(t, "", o.run(t, oracleBegin(false)[0]).err)
+		for _, step := range []upsertStep{
+			{"insert into n values ('2', 'b', 2)", nil},
+			{"insert into n values ('9', 'q', 2) on conflict (id) do update set a = ? || ? || excluded.a", []any{x, y}},
+			{"insert into n values ('3', 'c', 3)", nil},
+		} {
+			is.Equal(t, o.run(t, step.src, oracleArgs(step.args)...).err, i.execValues(step.src, values(step.args)).err, step.src)
+		}
+		is.NotError(t, i.c.Commit(t.Context()))
+		is.Equal(t, "", o.run(t, oracleEnd(false, true)[0]).err)
+		is.Equal(t, `columns "id TEXT, a TEXT, m INT", rows ["\"1\",\"p\",1" "\"2\",\"b\",2" "\"3\",\"c\",3"]`, i.queryValues("select id, a, m from n", nil).String())
+		is.Equal(t, o.state(t), i.state())
 	})
 
 	t.Run("should plan an upsert with its clause, and print it", func(t *testing.T) {
@@ -909,7 +1056,7 @@ func TestPair_upsert(t *testing.T) {
 		}
 	})
 
-	t.Run("should give SQLite's answer for a text of DO UPDATE longer than the length limit, with a conflict and without one", func(t *testing.T) {
+	t.Run("should give SQLite's answer for a text of DO UPDATE longer than the length limit, with a conflict, and without one where the rules of order agree with SQLite, also for a part without a column", func(t *testing.T) {
 		const limit = 1000
 		x, y := strings.Repeat("x", 600), strings.Repeat("y", 600)
 		y2 := tally{}
@@ -917,17 +1064,29 @@ func TestPair_upsert(t *testing.T) {
 		for _, src := range []string{"create table q (id text primary key, a text, b text) strict, without rowid", "create index q_b on q (b)", "insert into q values ('1', 'x', 'y')"} {
 			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
 		}
+		// Each clause, and whether the engine and SQLite agree on it also without a conflict. Both compute
+		// a part without a column and without a call before the insert. Where they do not agree, the
+		// engine computes a constant or a part with a call of DO UPDATE before the insert, by the rules
+		// of order, where SQLite computes it on the row of the conflict and inserts the row without one,
+		// and the pair has no rule for them; TestEngine_upsert pins them.
 		for _, key := range []string{"1", "9"} {
-			for _, c := range []stmttest.Call{
-				{Src: "insert into q (id, a) values (?, 'p') on conflict (id) do update set a = ? || ? || a", Args: []any{key, x, y}},
-				{Src: "insert into q (id, a) values (?, 'p') on conflict (id) do update set a = 'q' where excluded.a = ? || ?", Args: []any{key, x, y}},
-				{Src: "insert into q (id, a) values (?, 'p') on conflict (id) do update set a = lower(? || ?)", Args: []any{key, x, y}},
-				{Src: "insert into q (id, a) values (?, 'p') on conflict (id) do update set a = 'q' where b = lower(? || ?)", Args: []any{key, x, y}},
-				{Src: "insert into q (id, a) values (?, 'p') on conflict (id) do update set a = 'q' where id = lower(? || ?)", Args: []any{key, x, y}},
-				{Src: "insert into q (id, a) values (?, 'p') on conflict (id) do update set a = 'q' where ? || ? || a = 'x'", Args: []any{key, x, y}},
-				{Src: "insert into q (id, a, b) values (?, 'p', ?) on conflict (id) do update set a = excluded.b || excluded.b", Args: []any{key, x}},
-				{Src: "insert into q (id, a) values (?, 'p') on conflict (id) do update set a = excluded.a || ? returning *", Args: []any{key, x}},
+			for _, clause := range []struct {
+				c     stmttest.Call
+				agree bool
+			}{
+				{stmttest.Call{Src: "insert into q (id, a) values (?, 'p') on conflict (id) do update set a = ? || ? || a", Args: []any{key, x, y}}, true},
+				{stmttest.Call{Src: "insert into q (id, a) values (?, 'p') on conflict (id) do update set a = 'q' where excluded.a = ? || ?", Args: []any{key, x, y}}, true},
+				{stmttest.Call{Src: "insert into q (id, a) values (?, 'p') on conflict (id) do update set a = lower(? || ?)", Args: []any{key, x, y}}, false},
+				{stmttest.Call{Src: "insert into q (id, a) values (?, 'p') on conflict (id) do update set a = 'q' where b = lower(? || ?)", Args: []any{key, x, y}}, false},
+				{stmttest.Call{Src: "insert into q (id, a) values (?, 'p') on conflict (id) do update set a = 'q' where id = lower(? || ?)", Args: []any{key, x, y}}, false},
+				{stmttest.Call{Src: "insert into q (id, a) values (?, 'p') on conflict (id) do update set a = 'q' where ? || ? || a = 'x'", Args: []any{key, x, y}}, true},
+				{stmttest.Call{Src: "insert into q (id, a, b) values (?, 'p', ?) on conflict (id) do update set a = excluded.b || excluded.b", Args: []any{key, x}}, true},
+				{stmttest.Call{Src: "insert into q (id, a) values (?, 'p') on conflict (id) do update set a = excluded.a || ? returning *", Args: []any{key, x}}, true},
 			} {
+				c := clause.c
+				if key == "9" && !clause.agree {
+					continue
+				}
 				c.Query = strings.Contains(c.Src, "returning")
 				is.Equal(t, "", p.step(c), c.Src)
 				is.Equal(t, "", p.step(stmttest.Call{Src: "delete from q where id = '9'"}))
@@ -936,7 +1095,7 @@ func TestPair_upsert(t *testing.T) {
 		for kind := range y2 {
 			is.True(t, !strings.HasPrefix(kind, "excused: "), kind)
 		}
-		is.Equal(t, 3+2*8*2, y2[comparedWithSQLite])
+		is.Equal(t, 3+2*8+2*5, y2[comparedWithSQLite])
 
 		// A literal longer than the limit inside a call, which the engine refuses when it binds it, where
 		// SQLite computes it with the call: the rule of the pair takes the refusal, of an upsert with a
@@ -1006,6 +1165,23 @@ func TestPair_upsert(t *testing.T) {
 		is.Equal(t, evaluationError, overflow.err)
 		check(constant, []any{int64(math.MaxInt64)}, overflow, false)
 		check(constant, []any{int64(1)}, overflow, true)
+
+		// An evaluation error of a part without a column of an expression with a column, which the rule
+		// computes before the insert: justified also where the table has no row of the key, and behind a
+		// condition of WHERE that is false for the row of the conflict, and due wherever SQLite shows the
+		// quirk of the part.
+		const part = "insert into t (k, v, n) values (?, 1, 1) on conflict (k) do update set v = (2 / ?) + excluded.v"
+		division := i.execValues(part, values([]any{int64(9), int64(0)}))
+		is.Equal(t, "s4ql: division by zero in / (at offset 76)", division.message)
+		check(part, []any{int64(9), int64(0)}, division, false)
+		check(part, []any{int64(1), int64(0)}, division, false)
+		check(part, []any{int64(9), int64(1)}, division, true)
+		check(part, []any{int64(9), int64(0)}, answer{}, true)
+		const guarded = "insert into t (k, n) values (1, 1) on conflict (k) do update set v = 1 where v = 99 and (2 / ?) + v = 1"
+		division = i.execValues(guarded, values([]any{int64(0)}))
+		is.Equal(t, evaluationError, division.err)
+		check(guarded, []any{int64(0)}, division, false)
+		check(guarded, []any{int64(0)}, answer{}, true)
 
 		// No error where an evaluation error was due.
 		check(onRow, []any{int64(1), int64(math.MaxInt64)}, answer{}, true)
