@@ -57,8 +57,6 @@ type connector struct {
 	closed bool
 	// open are the rows of the queries that are not closed, which Close closes.
 	open map[*rows]struct{}
-	// onCloseStart, if non-nil, is called once when Close starts.
-	onCloseStart func()
 }
 
 // errClosed is the error of a call on an instance that was closed: a stop whose cause is the close.
@@ -171,12 +169,7 @@ func (c *connector) Close() error {
 	for r := range c.open {
 		open = append(open, r)
 	}
-	onCloseStart := c.onCloseStart
-	c.onCloseStart = nil
 	c.mu.Unlock()
-	if onCloseStart != nil {
-		onCloseStart()
-	}
 	// database/sql gives no context here.
 	var panicked error
 	for _, r := range open {

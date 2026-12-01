@@ -357,15 +357,12 @@ func TestRows(t *testing.T) {
 		is.True(t, rows.Next())
 		log.arm(true)
 		cancel()
-		select {
-		case <-panicked:
-		case <-t.Context().Done():
-			t.Fatal("the panic was not logged")
-		}
+		// A panic that is never logged ends in the timeout of go test.
+		<-panicked
 		log.arm(false)
-		is.Equal(t, 1, len(log.lines.of("panic")))
 
 		readersFree(t, db)
+		is.Equal(t, 1, len(log.lines.of("panic")))
 		is.True(t, !rows.Next())
 		is.Error(t, context.Canceled, failed(t, rows.Err()))
 		is.NotError(t, rows.Close())
