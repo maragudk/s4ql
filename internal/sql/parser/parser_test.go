@@ -217,6 +217,42 @@ func TestParseAt(t *testing.T) {
 	})
 }
 
+func TestTokens(t *testing.T) {
+	tests := []struct {
+		name     string
+		src      string
+		at, end  int
+		wantLast string
+	}{
+		{
+			name:     "should stop at the statement end when an integer continues past it",
+			src:      "select 123",
+			at:       0,
+			end:      8,
+			wantLast: "1",
+		},
+		{
+			name:     "should stop at the statement end when an identifier continues past it",
+			src:      "select foo",
+			at:       0,
+			end:      9,
+			wantLast: "fo",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			stmt, tail, err := parser.ParseAt(test.src, test.at, test.end)
+			is.NotError(t, err)
+			is.Equal(t, ast.Span{Start: test.at, End: test.end}, stmt.Bounds())
+			is.Equal(t, test.end, tail)
+			toks := parser.Tokens(test.src, stmt)
+			is.NotError(t, ast.CheckOwnership(stmt, toks))
+			is.Equal(t, 2, len(toks))
+			is.Equal(t, test.wantLast, toks[len(toks)-1].Text)
+		})
+	}
+}
+
 func ok(tail int) parsetest.Result {
 	return parsetest.Result{OK: true, Offset: -1, Tail: tail}
 }
