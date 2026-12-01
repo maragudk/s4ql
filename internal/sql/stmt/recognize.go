@@ -475,28 +475,7 @@ func (r *recognizer) conflict(table Name, us []*ast.Upsert) Conflict {
 // literal, or a column with another collation than the index's; parentheses around a name and ASC or
 // DESC after it change nothing, and the pass supports neither.
 func (r *recognizer) targetColumn(o *ast.OrderingTerm, seen map[string]bool) Name {
-	r.accept(o)
-	switch x := o.X.(type) {
-	case *ast.ColumnRef:
-		switch {
-		case x.Table.Present():
-			r.reject("column with the name of a table")
-		case isTrueOrFalse(x):
-			// SQLite reads a bare TRUE or FALSE as 1 or 0 where the table has no column of that name.
-			r.reject("TRUE or FALSE")
-		case r.isNext(x.Column) && quotingName(x.Column) == "" && seen[asciiLower(dequote(x.Column))]:
-			// SQLite matches no index of the column twice.
-			r.reject("column named twice")
-		}
-		r.accept(x)
-	case *ast.Collate:
-		r.reject("COLLATE")
-	case *ast.Paren:
-		r.reject("parentheses")
-	default:
-		r.reject("conflict target other than a column")
-	}
-	n := r.name(o.X.(*ast.ColumnRef).Column)
+	n := r.orderingColumn(o, seen, false, "conflict target other than a column")
 	if r.isNext(o.Order) {
 		r.reject("ASC or DESC")
 	}
@@ -1699,39 +1678,46 @@ func (r *recognizer) createIndex(c *ast.CreateIndex) *CreateIndex {
 // supports neither. Anything else is an expression, or a name with a COLLATE or with the name of its
 // table, which SQLite refuses.
 func (r *recognizer) indexColumn(o *ast.OrderingTerm, seen map[string]bool) IndexColumn {
-	r.accept(o)
-	switch x := o.X.(type) {
-	case *ast.ColumnRef:
-		switch {
-		case x.Table.Present():
-			// SQLite gives `the "." operator prohibited in index expressions`.
-			r.reject("column with the name of a table")
-		case isTrueOrFalse(x):
-			// SQLite reads a bare TRUE or FALSE as 1 or 0 where the table has no column of that name.
-			r.reject("TRUE or FALSE")
-		case r.isNext(x.Column) && quotingName(x.Column) == "" && seen[asciiLower(dequote(x.Column))]:
-			// SQLite makes an index of the column twice.
-			r.reject("column named twice")
-		}
-		r.accept(x)
-	case *ast.Literal:
-		if x.Value.Kind == token.String {
-			r.reject("single-quoted name")
-		}
-		r.reject("index on an expression")
-	case *ast.Collate:
-		r.reject("COLLATE")
-	case *ast.Paren:
-		r.reject("parentheses")
-	default:
-		r.reject("index on an expression")
-	}
-	c := IndexColumn{Name: r.name(o.X.(*ast.ColumnRef).Column)}
+	c := IndexColumn{Name: r.orderingColumn(o, seen, true, "index on an expression")}
 	if o.Order.Present() {
 		r.take(o.Order)
 		c.Descending = o.Order.Kind == token.Desc
 	}
 	return c
+}
+
+// orderingColumn o, after the columns of seen, by their folds: the bare name of a column, or one in
+// double quotes, that seen does not have. It rejects a column with a table name, TRUE or FALSE, a
+// column named twice, COLLATE, or parentheses, and, when singleQuoted is true, a string literal as
+// a single-quoted name; anything else is rejected as other. It leaves any ASC, DESC, or NULLS
+// clause in o untaken.
+func (r *recognizer) orderingColumn(o *ast.OrderingTerm, seen map[string]bool, singleQuoted bool, other string) Name {
+	r.accept(o)
+	switch x := o.X.(type) {
+	case *ast.ColumnRef:
+		switch {
+		case x.Table.Present():
+			r.reject("column with the name of a table")
+		case isTrueOrFalse(x):
+			// SQLite reads a bare TRUE or FALSE as 1 or 0 where the table has no column of that name.
+			r.reject("TRUE or FALSE")
+		case r.isNext(x.Column) && quotingName(x.Column) == "" && seen[asciiLower(dequote(x.Column))]:
+			r.reject("column named twice")
+		}
+		r.accept(x)
+	case *ast.Literal:
+		if singleQuoted && x.Value.Kind == token.String {
+			r.reject("single-quoted name")
+		}
+		r.reject(other)
+	case *ast.Collate:
+		r.reject("COLLATE")
+	case *ast.Paren:
+		r.reject("parentheses")
+	default:
+		r.reject(other)
+	}
+	return r.name(o.X.(*ast.ColumnRef).Column)
 }
 
 // ifExists takes IF NOT EXISTS or IF EXISTS, i, if the statement has it, and reports whether it has.
