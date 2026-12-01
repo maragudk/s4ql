@@ -36,6 +36,24 @@ func TestNew(t *testing.T) {
 		})
 	})
 
+	t.Run("should fail a wait when the context is done, also when the goroutine has already returned", func(t *testing.T) {
+		h := host.New()
+		task := h.Go(t.Context(), "worker", func(context.Context) {})
+		is.NotError(t, task.Wait(t.Context()))
+
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		for range 100 {
+			is.Error(t, context.Canceled, task.Wait(ctx))
+		}
+
+		expired, cancelExpired := h.WithTimeout(t.Context(), 0)
+		defer cancelExpired()
+		for range 100 {
+			is.Error(t, context.DeadlineExceeded, task.Wait(expired))
+		}
+	})
+
 	t.Run("should sleep on the clock and stop sleeping when the context is done", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			h := host.New()
@@ -46,6 +64,36 @@ func TestNew(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			cancel()
 			is.Error(t, context.Canceled, h.Sleep(ctx, time.Hour))
+		})
+	})
+
+	t.Run("should fail a sleep when the context is done, also with a non-positive duration", func(t *testing.T) {
+		h := host.New()
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		for _, d := range []time.Duration{0, -time.Second} {
+			for range 100 {
+				is.Error(t, context.Canceled, h.Sleep(ctx, d))
+			}
+		}
+
+		expired, cancelExpired := h.WithTimeout(t.Context(), 0)
+		defer cancelExpired()
+		for _, d := range []time.Duration{0, -time.Second} {
+			for range 100 {
+				is.Error(t, context.DeadlineExceeded, h.Sleep(expired, d))
+			}
+		}
+	})
+
+	t.Run("should return without waiting for a non-positive sleep duration when the context is live", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			h := host.New()
+			start := h.Monotonic()
+			for _, d := range []time.Duration{0, -time.Second} {
+				is.NotError(t, h.Sleep(t.Context(), d))
+			}
+			is.Equal(t, time.Duration(0), h.Monotonic()-start)
 		})
 	})
 

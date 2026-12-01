@@ -36,12 +36,18 @@ func TestKnownKeys(t *testing.T) {
 		is.Equal(t, int64(1), key)
 		k.ended(1, true, "not_committed")
 		is.EqualSlice(t, []int64{3, 4, 1}, k.known)
-		for u := range uint64(64) {
-			if key, ok := k.pickDelete(u); ok {
-				is.True(t, key == 3 || key == 4, "a delete of a key that no delete has picked")
+		is.EqualSlice(t, []int64{3, 4}, k.deletable)
+		var picked []int64
+		for {
+			key, ok := k.pickDelete(0)
+			if !ok {
 				break
 			}
+			picked = append(picked, key)
 		}
+		slices.Sort(picked)
+		is.EqualSlice(t, []int64{3, 4}, picked)
+		is.EqualSlice(t, []int64{1}, k.known)
 	})
 
 	t.Run("should know a row from an acknowledged insert only", func(t *testing.T) {

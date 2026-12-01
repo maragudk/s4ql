@@ -365,56 +365,23 @@ import (
 	"maragu.dev/s4ql/internal/sqlite"
 )
 
-// Op is a set of file operations, as bits.
-type Op int
-
+// Compile-time checks that the shared constants match C.S4QL_OP_* and sqlite3.h.
 const (
-	// Open a file, which fails with SQLITE_CANTOPEN.
-	Open Op = C.S4QL_OP_OPEN
-	// Read from a file, which fails with SQLITE_IOERR_READ.
-	Read Op = C.S4QL_OP_READ
-	// Write to a file, which fails with SQLITE_IOERR_WRITE.
-	Write Op = C.S4QL_OP_WRITE
-	// Truncate a file, which fails with SQLITE_IOERR_TRUNCATE.
-	Truncate Op = C.S4QL_OP_TRUNCATE
-	// Sync a file, which fails with SQLITE_IOERR_FSYNC.
-	Sync Op = C.S4QL_OP_SYNC
-	// Size of a file, which fails with SQLITE_IOERR_FSTAT.
-	Size Op = C.S4QL_OP_SIZE
-	// Lock a file, or raise its lock, which fails with SQLITE_IOERR_LOCK. Unlocking never fails.
-	Lock Op = C.S4QL_OP_LOCK
-	// AnyOp of the operations above.
-	AnyOp = Open | Read | Write | Truncate | Sync | Size | Lock
+	_ = uint(Open-C.S4QL_OP_OPEN) + uint(C.S4QL_OP_OPEN-Open)
+	_ = uint(Read-C.S4QL_OP_READ) + uint(C.S4QL_OP_READ-Read)
+	_ = uint(Write-C.S4QL_OP_WRITE) + uint(C.S4QL_OP_WRITE-Write)
+	_ = uint(Truncate-C.S4QL_OP_TRUNCATE) + uint(C.S4QL_OP_TRUNCATE-Truncate)
+	_ = uint(Sync-C.S4QL_OP_SYNC) + uint(C.S4QL_OP_SYNC-Sync)
+	_ = uint(Size-C.S4QL_OP_SIZE) + uint(C.S4QL_OP_SIZE-Size)
+	_ = uint(Lock-C.S4QL_OP_LOCK) + uint(C.S4QL_OP_LOCK-Lock)
+	_ = uint(MainDB-C.SQLITE_OPEN_MAIN_DB) + uint(C.SQLITE_OPEN_MAIN_DB-MainDB)
+	_ = uint(WAL-C.SQLITE_OPEN_WAL) + uint(C.SQLITE_OPEN_WAL-WAL)
+	_ = uint(MainJournal-C.SQLITE_OPEN_MAIN_JOURNAL) + uint(C.SQLITE_OPEN_MAIN_JOURNAL-MainJournal)
+	_ = uint(Temp-(C.SQLITE_OPEN_TEMP_DB|C.SQLITE_OPEN_TEMP_JOURNAL|C.SQLITE_OPEN_SUBJOURNAL|C.SQLITE_OPEN_TRANSIENT_DB)) +
+		uint((C.SQLITE_OPEN_TEMP_DB|C.SQLITE_OPEN_TEMP_JOURNAL|C.SQLITE_OPEN_SUBJOURNAL|C.SQLITE_OPEN_TRANSIENT_DB)-Temp)
+	_ = uint(AnyFile-(MainDB|WAL|MainJournal|Temp|C.SQLITE_OPEN_SUPER_JOURNAL)) +
+		uint((MainDB|WAL|MainJournal|Temp|C.SQLITE_OPEN_SUPER_JOURNAL)-AnyFile)
 )
-
-// File is a set of kinds of file, as SQLite's SQLITE_OPEN_ flags name them.
-type File int
-
-const (
-	// MainDB is the database file.
-	MainDB File = C.SQLITE_OPEN_MAIN_DB
-	// WAL is the write-ahead log.
-	WAL File = C.SQLITE_OPEN_WAL
-	// MainJournal is the rollback journal.
-	MainJournal File = C.SQLITE_OPEN_MAIN_JOURNAL
-	// Temp is every temporary file: of a temporary database, its journal, a statement journal, and a
-	// transient database.
-	Temp File = C.SQLITE_OPEN_TEMP_DB | C.SQLITE_OPEN_TEMP_JOURNAL | C.SQLITE_OPEN_SUBJOURNAL | C.SQLITE_OPEN_TRANSIENT_DB
-	// AnyFile of the kinds above, and a super-journal.
-	AnyFile File = MainDB | WAL | MainJournal | Temp | C.SQLITE_OPEN_SUPER_JOURNAL
-)
-
-// Fault that a [VFS] makes: the operations in Ops on files of the kinds in Files fail.
-type Fault struct {
-	Ops   Op
-	Files File
-	// After is the number of matching operations that succeed before the first failure.
-	After int
-	// Times is the number of matching operations that then fail. Zero means every one.
-	Times int
-	// Code is SQLite's result code of a failure. Zero means the usual code of the operation.
-	Code int
-}
 
 // VFS that wraps SQLite's default VFS and makes the operations of a [Fault] fail. It is registered
 // under its own name, and a connection uses it only when it is opened through that name, with

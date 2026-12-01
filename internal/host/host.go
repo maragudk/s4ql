@@ -100,6 +100,10 @@ func (p *production) Go(ctx context.Context, _ string, f func(ctx context.Contex
 type productionTask chan struct{}
 
 func (t productionTask) Wait(ctx context.Context) error {
+	// A context that is done wins over a returned goroutine, as it does in every other wait.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	select {
 	case <-t:
 		return nil
@@ -139,6 +143,13 @@ func (s productionSemaphore) Release(context.Context) {
 
 // Sleep as [Host] describes.
 func (p *production) Sleep(ctx context.Context, d time.Duration) error {
+	// A context that is done wins over an elapsed duration, as it does in every other wait.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if d <= 0 {
+		return nil
+	}
 	timer := time.NewTimer(d)
 	defer timer.Stop()
 	select {
