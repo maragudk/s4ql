@@ -457,8 +457,121 @@ var (
 		"writes stuck":                                         6,
 	}
 
-	// diskIdleReaches is what the 20 seeds of the default run of [diskIdleWorkload] must reach.
-	diskIdleReaches = map[string]int64{}
+	// diskIdleReaches is what the 20 seeds of the default run of [diskIdleWorkload] must reach: a
+	// quarter of what they reached on 2026-12-01, when the workload came, and 1 for the releases and
+	// the suspended scans that met the stop of the idler's own read, which they reached 3 and 2 times.
+	// Over 1000 seeds the idlers then stopped their instance through the read of an idle read
+	// transaction 3,197 times, and the calls after a stop were met 271 (a suspended scan) to 477 (a
+	// scan) times each, and 3,034 rollbacks, of which 2,033 after the idler's own read, with the
+	// transaction of the cache intact, and 824 after the instance had ended the transaction for the
+	// lease; and between 85 (a suspended scan) and 119 (a scan) of the calls but the rollback came
+	// after both the end for the lease and a stop. The 20 seeds reach no commit and 2 suspended scans
+	// after both, which have no minimum: the planted bugs commitLeaseOverStop and scanLeaseOverStop,
+	// which only such calls find, must be found four times in 200 seeds.
+	diskIdleReaches = map[string]int64{
+		"broken reads":          13,
+		"callers that gave up":  94,
+		"calls with no answer":  58,
+		"commits":               21,
+		"commits of nothing":    6,
+		"conflicts":             9,
+		"crashes":               5,
+		"cut-offs":              60,
+		"deletes of a blob key": 8,
+		"deletes of a text key": 4,
+		"errors of a transaction that SQLite ended":            112,
+		"event catch_up/caught_up":                             14,
+		"event catch_up/failed":                                1,
+		"event checkpoint/checkpointed":                        24,
+		"event checkpoint/failed":                              1,
+		"event commit/committed":                               19,
+		"event commit/committed_and_stopped":                   2,
+		"event commit/empty":                                   6,
+		"event commit/not_committed":                           5,
+		"event lease/lost/lost":                                12,
+		"event lease/released/failed":                          5,
+		"event lease/released/released":                        35,
+		"event lease/renewed/conflict":                         2,
+		"event lease/renewed/renewed":                          78,
+		"event lease/renewed/unknown":                          174,
+		"event lease/taken/taken":                              54,
+		"event refusal/refused":                                318,
+		"event stop/closed":                                    22,
+		"event stop/local_failure":                             29,
+		"event transaction_ended/rolled_back":                  11,
+		"event unknown_outcome/renewal/lease_lost":             12,
+		"event unknown_outcome/renewal/renewed":                15,
+		"failed commits":                                       3,
+		"failed full-disk writes":                              2,
+		"failed reads":                                         4,
+		"failed spool reads":                                   1,
+		"failed spool writes":                                  1,
+		"failed syncs":                                         1,
+		"failed writes":                                        2,
+		"failed writes in a statement":                         1,
+		"faults of the disk that did not fire":                 31,
+		"idle commit after a stop":                             1,
+		"idle commit after its own stop":                       1,
+		"idle keys after a stop":                               2,
+		"idle keys after its own stop":                         1,
+		"idle keys at their end after a stop":                  3,
+		"idle keys at their end after its own stop":            2,
+		"idle release after its own stop":                      1,
+		"idle rollback after a stop":                           19,
+		"idle rollback after its own stop":                     12,
+		"idle rollback after the lease and a stop":             4,
+		"idle rollback to after a stop":                        2,
+		"idle rollback to after its own stop":                  1,
+		"idle scan after a stop":                               3,
+		"idle scan after its own stop":                         2,
+		"idle scan after the lease and a stop":                 1,
+		"idle statement after a stop":                          2,
+		"idle statement after its own stop":                    1,
+		"idle suspended scan after a stop":                     1,
+		"idle suspended scan after its own stop":               1,
+		"indexes created":                                      4,
+		"indexes dropped":                                      1,
+		"indexes refused":                                      3,
+		"instances closed and opened":                          6,
+		"lost requests":                                        20,
+		"lost responses":                                       14,
+		"nodes with a small page cache":                        5,
+		"opens after a failed full-disk write":                 2,
+		"opens after a failed read":                            22,
+		"opens after a failed spool read":                      1,
+		"opens after a failed spool write":                     1,
+		"opens after a failed sync":                            1,
+		"opens after a failed write":                           2,
+		"outages":                                              1,
+		"pinned scans":                                         3,
+		"reads":                                                151,
+		"reads refused by a clock":                             28,
+		"refused reads":                                        206,
+		"refused upserts of NULL":                              3,
+		"restarts after a crash":                               5,
+		"restarts that recovered from WAL":                     3,
+		"rollbacks":                                            3,
+		"scans by an index":                                    5,
+		"scans by the primary key":                             17,
+		"slow ways":                                            41,
+		"stops":                                                29,
+		"stops by the read of an idle read transaction":        18,
+		"stops for a failed full-disk write":                   4,
+		"stops for a failed read":                              40,
+		"stops for a failed spool read":                        2,
+		"stops for a failed spool write":                       2,
+		"stops for a failed sync":                              2,
+		"stops for a failed write":                             4,
+		"timeouts that expired":                                238,
+		"transactions abandoned":                               1,
+		"transactions refused at start":                        183,
+		"tries to release the lease after a stop for the disk": 26,
+		"upserts with NULL":                                    7,
+		"upserts with a blob key":                              9,
+		"upserts with a text key":                              11,
+		"writes applied late":                                  2,
+		"writes stuck":                                         87,
+	}
 
 	// lateReaches is what the 10 seeds of the default run of [lateWrites] must reach.
 	lateReaches = map[string]int64{
@@ -1407,9 +1520,10 @@ var plantedBugs = []plantedBug{
 	{
 		// The commit must come after the instance ended the transaction for the lease and then
 		// stopped, which only an idle transaction whose instance is cut off and then stops reaches.
-		// The control has no idle callers.
+		// The control has no idle callers. The name does not begin with "a commit", whose bugs the
+		// browser's first shard of the planted bugs runs (BROWSERCOMMIT in the Makefile).
 		bug:      "commitLeaseOverStop",
-		name:     "a commit after a stop that returns the error of the end for the lease",
+		name:     "an error of the end for the lease, and not of the stop, from a commit after both",
 		workload: plant(diskIdleWorkload, "commitLeaseOverStop"),
 		control:  new(plant(diskWorkload, "commitLeaseOverStop")),
 		symptoms: []string{"the commit of an idle write transaction after a stop gave"},
