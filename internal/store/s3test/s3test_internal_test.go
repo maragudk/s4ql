@@ -88,11 +88,11 @@ func TestLoad(t *testing.T) {
 		is.True(t, strings.Contains(err.Error(), "AWS_SECRET_ACCESS_KEY is not set in the environment, which sets AWS_ACCESS_KEY_ID"), err.Error())
 		is.True(t, !strings.Contains(err.Error(), "envid"), "the error shows a value")
 
-		dir = root(t, map[string]string{".env.test": envTest, ".env": "AWS_SECRET_ACCESS_KEY=secret\n"})
+		dir = root(t, map[string]string{".env.test": envTest, ".env": "AWS_SECRET_ACCESS_KEY=filesecret\n"})
 		_, err = load(lookup(nil), dir)
 		is.True(t, err != nil, "no error")
 		is.True(t, strings.Contains(err.Error(), "AWS_ACCESS_KEY_ID is not set in "+filepath.Join(dir, ".env")+", which sets AWS_SECRET_ACCESS_KEY"), err.Error())
-		is.True(t, !strings.Contains(err.Error(), "secret\n"), "the error shows a value")
+		is.True(t, !strings.Contains(err.Error(), "filesecret"), "the error shows a value")
 	})
 
 	t.Run("should strip matching quotes and an export, and take the last of a name that is given twice", func(t *testing.T) {
