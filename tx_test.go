@@ -684,7 +684,7 @@ func TestTx_databaseSQL(t *testing.T) {
 }
 
 func TestTx_instance(t *testing.T) {
-	t.Run("should answer with the stop and its cause in a transaction, at its begin, and at its commit, and roll back quietly", func(t *testing.T) {
+	t.Run("should answer with the stop and its cause in a transaction, at its begin, at its commit, and at the commit and the roll back of a read-only transaction", func(t *testing.T) {
 		w := newWorld(t)
 		vfs, err := faultvfs.New()
 		is.NotError(t, err)
@@ -730,10 +730,11 @@ func TestTx_instance(t *testing.T) {
 		is.Error(t, sql.ErrTxDone, write.Rollback())
 		_, err = ro.QueryContext(t.Context(), select1)
 		stopped(err)
-		// A read-only transaction has nothing to commit.
-		is.NotError(t, ro.Commit())
-		// A roll back is quiet.
-		is.NotError(t, ro2.Rollback())
+		// A read-only transaction has nothing to commit, and its end still carries the stop, as every
+		// call after it does.
+		stopped(ro.Commit())
+		is.Error(t, sql.ErrTxDone, ro.Rollback())
+		stopped(ro2.Rollback())
 		for _, opts := range []*sql.TxOptions{nil, readOnly} {
 			_, err = db.BeginTx(t.Context(), opts)
 			stopped(err)
@@ -745,6 +746,54 @@ func TestTx_instance(t *testing.T) {
 		_ = db.Close()
 		vfs.Fail(faultvfs.Fault{})
 		is.EqualSlice(t, []int64{1}, values(t, w.serve(t, "a"), select1))
+	})
+
+	t.Run("should roll back a write transaction that was open and idle at the stop with the stop and its cause, close rows that were open at the stop without it, and give it as the last error of rows that are read to their end after the stop", func(t *testing.T) {
+		w := newWorld(t)
+		vfs, err := faultvfs.New()
+		is.NotError(t, err)
+		t.Cleanup(func() { is.NotError(t, vfs.Close()) })
+		co := coreOptions()
+		co.VFS = vfs.Name()
+		db := w.openOn(t, "a", w.client(), co)
+		is.NotError(t, db.PingContext(t.Context()))
+		exec(t, db, t1, insert1, "insert into t1 (v1) values (2)")
+
+		write := begin(t, db, nil)
+		execIn(t, write, "insert into t1 (v1) values (3)")
+		// Rows of two queries outside a transaction, each on a connection of its own: the first is
+		// read to its last row and not past it, the second gives one row of two.
+		whole, err := db.QueryContext(t.Context(), select1)
+		is.NotError(t, err)
+		var v int64
+		for range 2 {
+			is.True(t, whole.Next(), fmt.Sprint(whole.Err()))
+			is.NotError(t, whole.Scan(&v))
+		}
+		early, err := db.QueryContext(t.Context(), select1)
+		is.NotError(t, err)
+		is.True(t, early.Next(), fmt.Sprint(early.Err()))
+
+		// The cache cannot be opened for the reader of a new connection, which stops the instance.
+		vfs.Fail(faultvfs.Fault{Ops: faultvfs.Open, Files: faultvfs.MainDB, Times: 1})
+		_, err = db.QueryContext(t.Context(), select1)
+		is.Equal(t, 1, vfs.Failures())
+		is.Error(t, s4ql.ErrStopped, failed(t, err))
+		stopped := func(err error) {
+			t.Helper()
+			is.Error(t, s4ql.ErrStopped, failed(t, err))
+			is.True(t, strings.Contains(err.Error(), "the instance has stopped: local I/O failure: open a reader"), err.Error())
+		}
+
+		stopped(write.Rollback())
+		is.Error(t, sql.ErrTxDone, write.Rollback())
+		is.NotError(t, early.Close())
+		is.True(t, !whole.Next(), "a row after the last")
+		stopped(whole.Err())
+		is.NotError(t, whole.Close())
+
+		is.NotError(t, db.Close())
+		is.EqualSlice(t, []int64{1, 2}, values(t, w.serve(t, "a"), select1))
 	})
 
 	t.Run("should refuse a transaction and its statements while the instance does not serve, and commit a transaction whose outcome was unknown once", func(t *testing.T) {

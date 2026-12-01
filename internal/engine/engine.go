@@ -211,7 +211,10 @@ func (e *Engine) Conn() *Conn {
 }
 
 // Close the connection, and its reader, if it has one, and roll back its transaction, if one is
-// open. It fails, with an error that matches [core.ErrReaderInUse], and closes nothing, while a loop
+// open. It does not fail for the stop of the instance, which the roll back of the transaction then
+// meets: every other call of the connection and of its transaction gives the error of the stop, and a
+// connection can always be closed. It fails, with an error that matches [core.ErrReaderInUse], and
+// closes nothing, while a loop
 // over the rows of a query of the connection runs. Rows of the connection that have not ended must not be used after its close:
 // their read transaction has ended with the reader, and what they give then is an internal error.
 // A statement on a connection that is closed fails with an internal error too. Closing a closed
@@ -222,7 +225,9 @@ func (c *Conn) Close(ctx context.Context) error {
 	}
 	var err error
 	if c.tx != nil {
-		err = c.Rollback(ctx)
+		if err = c.Rollback(ctx); errors.Is(err, core.ErrStopped) {
+			err = nil
+		}
 	}
 	if c.rd != nil {
 		closeErr := c.rd.close(ctx)
@@ -977,7 +982,10 @@ func (r *Rows) read(yield func([]*s4qlpb.Value, error) bool, failed *error) {
 }
 
 // Close the rows, and end the read transaction of the query, unless it has ended; see [Rows]. It
-// gives the error of the end of the transaction, also of an end after a loop that stopped early.
+// gives the error of the end of the transaction, also of an end after a loop that stopped early, but
+// not the stop of the instance, which that end meets once the instance has stopped: rows that are
+// closed before their last row are given up, and the next call of the connection gives the error
+// of the stop. A loop that reads the rows to their end gives that error as its last.
 func (r *Rows) Close() error {
 	if r.reading {
 		r.closing = true
@@ -985,14 +993,22 @@ func (r *Rows) Close() error {
 	}
 	if err := r.endErr; err != nil {
 		r.endErr = nil
-		return err
+		return quiet(err)
 	}
 	if _, held := r.src.(*returned); !held && r.report != nil && r.report.e.bugs.keepRead {
 		// The planted bug: the rows are closed, and their read transaction is left open. The rows of
 		// a RETURNING have none.
 		return nil
 	}
-	return r.end(nil)
+	return quiet(r.end(nil))
+}
+
+// quiet is err of the close of rows, without the stop of the instance: see [Rows.Close].
+func quiet(err error) error {
+	if errors.Is(err, core.ErrStopped) {
+		return nil
+	}
+	return err
 }
 
 // end the rows of a query that ended with err, and its read transaction, and log its event.

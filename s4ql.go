@@ -36,8 +36,10 @@
 // lease for as long as its process runs.
 //
 // An instance stops for good when its cache fails or when it meets something in the object store
-// that it cannot read. Every statement that reaches the instance, and every ping, then fails with
-// an error that matches [ErrStopped] and carries the cause. What the text of a statement and its
+// that it cannot read. Every statement that reaches the instance, every ping, and the commit and the
+// roll back of every transaction, also of one that was open at the stop, then fail with an error
+// that matches [ErrStopped] and carries the cause. Closing rows whose loop ended early, a statement,
+// or a connection does not fail for the stop. What the text of a statement and its
 // arguments alone decide, a syntax error, "not supported", or the wrong number of arguments, is
 // answered as before. Nothing brings the instance back: the application closes the
 // [database/sql.DB] and opens the database again.
@@ -185,8 +187,8 @@
 // context ended before the instance knew whether the commit was applied, and with one that matches
 // [ErrTooLarge] if the changes are more than the object store takes in one write. Every error of a
 // commit but one that matches ErrOutcomeUnknown means that nothing is committed. A roll back returns
-// nil also on an instance that has lost its lease or stopped, where nothing is committed. The commit
-// of a read-only transaction returns nil.
+// nil also on an instance that has lost its lease, where nothing is committed. The commit of a
+// read-only transaction returns nil, unless the instance has stopped.
 //
 // An instance that has lost its lease ends a write transaction that is open and not committing, so
 // that it can take the lease back without waiting for the application: every later statement of
