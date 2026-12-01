@@ -547,8 +547,8 @@ const (
 	// a text that is too long on a later row, or at another operator, passes here too.
 	writeOrderTooLong = "exact write errors: a text with a column too long, due and given"
 	// writeOrderLongText is a write that gave SQLite's `string or blob too big`, another failure than
-	// the walk's first, where a text without a column of the statement is too long, which the roadmap
-	// leaves open when it is computed.
+	// the walk's first, where a text without a column of the statement is too long, which the walk
+	// does not model.
 	writeOrderLongText = "exact write errors: loose, a text without a column too long"
 	// writeOrderLongRecord is an update that gave SQLite's `string or blob too big`, another failure
 	// than the walk's first, where the new record of a row that it changes before that failure may be
@@ -575,8 +575,8 @@ const (
 // whether the rules decide the call, and what is wrong, or "". A select, a statement with a
 // subquery, and a write in a read-only transaction, which computes nothing, are not decided; nor,
 // each counted, a write that gave `string or blob too big` where the walk's first failure is no text
-// that is too long, but a text without a column of the statement is, whose place the roadmap leaves
-// open, or the new record of a row that it changes before that failure may be, whose length the walk
+// that is too long, but a text without a column of the statement is, which the walk does not model,
+// or the new record of a row that it changes before that failure may be, whose length the walk
 // does not model exactly; one whose access the model does not take; one of an instance that reads by a path or in a
 // direction that the test forces; one whose walk SQLite refuses, as for more arguments or a deeper
 // expression than it takes; and an update that sets the key and gave `UNIQUE constraint failed`
