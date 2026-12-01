@@ -594,6 +594,7 @@ var markers = map[string]string{
 	// whose lease task had not ended a minute after it: see [run.stopped].
 	"tries to release the lease after a stop for the disk": "tried to release the lease after it stopped",
 	"lease tasks that did not end after a stop":            "did not end within a minute of its stop",
+	"restarts that recovered a commit whose sync failed":   "whose sync of the write-ahead log failed",
 }
 
 func (y *tally) add(seed uint64, s simulation) {

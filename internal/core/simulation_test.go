@@ -1633,12 +1633,24 @@ func (w workload) run(ctx context.Context, c cluster, o *outcome) {
 
 				// Open recovered the cache from the log, before any task of the new instance ran: it
 				// holds what the cache held at the crash, which is what the log says up to its position.
+				// A commit of the cache whose sync of the write-ahead log failed is the exception: SQLite
+				// wrote its frames, and the commit failed, so the connections of the crashed instance,
+				// and the read of the cache at the crash through them, do not see it, while the recovery
+				// of the copy, which has no shared-memory index, finds the frames and the commit. Its
+				// commit object is in the log, since the cache commits only what the log has, and the
+				// failed sync stopped the instance.
 				at, state, err := cacheDump(path)
 				commit, want, ok := r.model.at(at)
+				crashedCommit, _, crashedOK := r.model.at(crashedAt)
+				unsynced := victim.armedKind() == "sync" && int64(victim.faults()) > victim.faultsAtOpen.Load() && isStopped(d) &&
+					ok && crashedOK && commit == crashedCommit+1
+				if unsynced {
+					c.world.Trace(ctx, "the restart of %v recovered the commit %v, whose sync of the write-ahead log failed", name, short(at))
+				}
 				switch {
 				case err != nil:
 					o.violate(ctx, c.world, "the cache of %v after the restart: %v", name, err)
-				case at != crashedAt || show(state) != show(crashedState):
+				case !unsynced && (at != crashedAt || show(state) != show(crashedState)):
 					o.violate(ctx, c.world, "the cache of %v is at %v after the restart, and was at %v at the crash", name, short(at), short(crashedAt))
 				case !ok:
 					o.violate(ctx, c.world, "the cache of %v is at the position %v after the restart, which the log does not hold", name, short(at))

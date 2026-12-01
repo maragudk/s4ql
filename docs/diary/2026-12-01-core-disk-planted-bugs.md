@@ -45,3 +45,57 @@ Nothing yet.
 ### Future work
 
 None yet.
+
+## Step 2: Five planted bugs, a small page cache, and three new checks
+
+**Author:** builder (core-disk-planted-bugs)
+
+### Prompt Context
+
+**Verbatim prompt:** (as in step 1)
+
+**Interpretation:** plant the bugs in the order of the brief, commit after each, and give the workload a direct check wherever a bug would otherwise be found only by chance or by a message that another bug shares.
+
+**Inferred intent:** each planted bug names its own violation, so that a weakened check shows as one bug that is no longer found.
+
+### What I did
+
+In `/internal/core`: five fields of `bugs` (`bugs.go`), each switched on in `plantable` (`export_test.go`) and tested at the one place of its decision:
+
+- `localAsBroken` in `replay` (`replay.go`): a local failure of `apply` falls through to `ErrLogBroken`.
+- `writeFailsTxOnly` in `Tx.fail` (`tx.go`): `SQLITE_IOERR_WRITE` (778) wraps `ErrLocal` and does not stop.
+- `fullNotLocal` in a new method `bugs.classify` (`errors.go`), which `classify` calls with no bugs; `DB.cacheError` and `replay`, the two places that ask whether an error of the cache is a local failure, call it with the instance's bugs.
+- `scanEndsAtError` in `readScan` (`index.go`): a failed step of a scan of a `*Tx` ends the sequence.
+- `noReleaseAfterStop` in `DB.leaseLoop` (`lease.go`): the lease task ends without `releaseOnce`.
+
+In the simulation (`simulation_test.go`, `workloads_test.go`): `workload.diskKinds`, so that a bug's workload arms only the kinds it needs and its control the others (`disking`); `workload.smallCaches`, on in `diskWorkload`, which gives half of the new nodes, drawn from the seed, a page cache of one page through `smallPageCache` (split out of `shrinkPageCache` in `index_test.go`), and `pageCachePragma` (`cgo_test.go`, `nocgo_test.go`) for the browser build, which draws the same nodes and keeps their page cache; three checks: `run.wentOn` (an error of a statement or a commit that carries a local failure or the armed fault's error must carry `ErrStopped`), `run.scanFailed` (a scan of a write transaction that gives its rows without an error must have met no failure of the disk), and in `run.stopped` a wait for the lease task (`DB.WaitLeaseTask` in `export_test.go`) after which an instance that still takes itself for the holder (`DB.Holder`) must have logged a try to release the lease, counted per open by `traceHandler.releases`; and in `run.stopped` a stop for `ErrLogBroken` after a failure of the disk is a violation of its own. New markers and floors: nodes with a small page cache, statements that failed for a failed write, tries to release the lease after a stop. `plantedBug.smallCache` keeps the three bugs that need the small page cache from running in the browser build, with a log line.
+
+At the default size each bug was found by its own symptom: `localAsBroken` in 4 of 41 seeds, `writeFailsTxOnly` 4 of 9, `fullNotLocal` 4 of 6, `scanEndsAtError` 4 of 47, `noReleaseAfterStop` 4 of 4, each with 0 of 10 seeds of its control and 0 seeds without the bug.
+
+### Why
+
+The checks that existed found most of these bugs only through the end of the run or the close ("failed 1 reads, and the instance did not stop for it"), a message that every bug of a missing stop shares, or not at all: the review found that a missing release was caught by a floor by chance, and that no statement ever wrote.
+
+### What worked
+
+The small page cache: over 200 seeds of the workload `disk`, 30 statements failed for a failed write or full-disk write of the cache, of about 270 such failures, where 0 of about 550 had in 200 seeds before; and `localAsBroken`, found in 4 of the first 194 seeds without it, was found in 4 of the first 41 with it.
+
+### What didn't work
+
+The first run of the disk subtest after the small page cache failed a floor: `the workload reached "deletes of the key -0.0" 1 times, and must reach it 2 times at least`, because the draw of the small cache moved the draws after it; lowered to 1. A shell heredoc that edited several files in one command was refused by the worktree guard ("this command is too complex to verify that it stays inside the worktree"), so the edits went through the editor.
+
+### What I learned
+
+`classify` decides for every caller, and only two of its callers decide a stop by it; a method on `bugs` with a plain function that calls it with no bugs plants the bug there without touching the other callers. The planted bug of the lost transaction is masked by the binding (see the to-do file).
+
+### What was tricky
+
+Keeping the symptoms apart: `wentOn` names the armed kind, so a statement write that does not stop ("after a failed write:") and a full disk that is not local ("after a failed full-disk write") give different texts, and `writeFailsTxOnly` was narrowed to `SQLITE_IOERR_WRITE` for it.
+
+### What warrants review
+
+`run.scanFailed` rests on a scan not yielding to another task under the scheduler; the free-running mode runs no workload with a VFS. The wait for the lease task in `run.stopped` delays the close after a stop for the disk by up to a minute of simulated time, which moved the workload's traces.
+
+### Future work
+
+The sixth bug, recorded in `/docs/todo/storage-core-tests.md`.
