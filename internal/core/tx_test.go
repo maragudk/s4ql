@@ -2861,6 +2861,21 @@ func TestTx_readFails(t *testing.T) {
 		is.NotError(t, vfs.Close())
 	})
 
+	t.Run("should end a write transaction and a read transaction with the error of the stop when the close of the instance came after the stop and closed their connections", func(t *testing.T) {
+		vfs, _, d := setUp(t)
+		ctx := t.Context()
+		tx, err := d.Begin(ctx)
+		is.NotError(t, err)
+		is.NotError(t, tx.Upsert(ctx, "t", row(key(0), -1)))
+		r := stopByRead(t, vfs, d)
+		is.NotError(t, d.Close(ctx))
+
+		isStop(t, d, tx.Rollback(ctx))
+		is.Error(t, core.ErrTxDone, tx.Rollback(ctx))
+		isStop(t, d, r.Close(ctx))
+		is.NotError(t, vfs.Close())
+	})
+
 	t.Run("should fail the calls and the commit of a write transaction that had failed for another reason with the error of the stop", func(t *testing.T) {
 		vfs, _, d := setUp(t)
 		ctx := t.Context()

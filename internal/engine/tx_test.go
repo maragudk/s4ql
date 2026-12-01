@@ -1167,26 +1167,48 @@ func TestConn_stop(t *testing.T) {
 		is.NotError(t, d.Wait(t.Context()))
 		e := engine.New(d, h, engine.Options{})
 		conns := map[string]*engine.Conn{}
-		for _, name := range []string{"write", "read", "read committed", "read closed", "new"} {
+		for _, name := range []string{"write", "read", "read committed", "read closed", "rows unread", "rows read", "new"} {
 			conns[name] = e.Conn()
 		}
 		is.Equal(t, "", do(t, conns["write"], t1))
+		is.Equal(t, "", do(t, conns["write"], "insert into t1 (v1) values (0)"))
+		// Rows of a query outside a transaction, which hold its read transaction: these are never read.
+		unread, err := conns["rows unread"].Query(t.Context(), selectT)
+		is.NotError(t, err)
 		is.NotError(t, conns["write"].Begin(t.Context()))
 		is.Equal(t, "", do(t, conns["write"], insert1))
 		for _, name := range []string{"read", "read committed", "read closed"} {
 			is.NotError(t, conns[name].BeginReadOnly(t.Context()))
-			is.Equal(t, "rows", do(t, conns[name], selectT))
+			is.Equal(t, "rows 0", do(t, conns[name], selectT))
 		}
 
-		// The cache cannot be opened for the reader of a new connection, which stops the instance.
-		vfs.Fail(faultvfs.Fault{Ops: faultvfs.Open, Files: faultvfs.MainDB, Times: 1})
-		is.Equal(t, "stopped", do(t, conns["new"], selectT))
-		is.Equal(t, 1, vfs.Failures())
 		isStop := func(err error) {
 			t.Helper()
 			is.Error(t, core.ErrLocal, err)
 			is.True(t, errors.Is(err, d.Err()), fmt.Sprint(err))
 		}
+
+		// The cache cannot be opened for the reader of a new connection, which stops the instance,
+		// while a loop reads the one row of a query outside a transaction: its read transaction ends
+		// after the stop, and the loop gives the stop as its last error.
+		read, err := conns["rows read"].Query(t.Context(), selectT)
+		is.NotError(t, err)
+		var rows int
+		var last error
+		for _, err := range read.All() {
+			if err != nil {
+				last = err
+				continue
+			}
+			rows++
+			vfs.Fail(faultvfs.Fault{Ops: faultvfs.Open, Files: faultvfs.MainDB, Times: 1})
+			is.Equal(t, "stopped", do(t, conns["new"], selectT))
+		}
+		is.Equal(t, 1, vfs.Failures())
+		is.Equal(t, 1, rows)
+		isStop(last)
+		is.NotError(t, read.Close())
+		is.NotError(t, unread.Close())
 
 		is.Equal(t, "stopped", do(t, conns["write"], insert2))
 		isStop(conns["write"].Rollback(t.Context()))

@@ -211,23 +211,20 @@ func (e *Engine) Conn() *Conn {
 }
 
 // Close the connection, and its reader, if it has one, and roll back its transaction, if one is
-// open. It does not fail for the stop of the instance, which the roll back of the transaction then
-// meets: every other call of the connection and of its transaction gives the error of the stop, and a
-// connection can always be closed. It fails, with an error that matches [core.ErrReaderInUse], and
-// closes nothing, while a loop
-// over the rows of a query of the connection runs. Rows of the connection that have not ended must not be used after its close:
-// their read transaction has ended with the reader, and what they give then is an internal error.
-// A statement on a connection that is closed fails with an internal error too. Closing a closed
-// connection does nothing.
+// open. It does not fail for the stop of the instance that the roll back of the transaction meets:
+// every other call of the connection and of its transaction gives the error of the stop. It fails,
+// with an error that matches [core.ErrReaderInUse], and closes nothing, while a loop over the rows
+// of a query of the connection runs. Rows of the connection that have not ended must not be used
+// after its close: their read transaction has ended with the reader, and what they give then is an
+// internal error. A statement on a connection that is closed fails with an internal error too.
+// Closing a closed connection does nothing.
 func (c *Conn) Close(ctx context.Context) error {
 	if c.rows != nil && c.rows.reading {
 		return core.ErrReaderInUse
 	}
 	var err error
 	if c.tx != nil {
-		if err = c.Rollback(ctx); errors.Is(err, core.ErrStopped) {
-			err = nil
-		}
+		err = quiet(c.Rollback(ctx))
 	}
 	if c.rd != nil {
 		closeErr := c.rd.close(ctx)
@@ -1003,7 +1000,8 @@ func (r *Rows) Close() error {
 	return quiet(r.end(nil))
 }
 
-// quiet is err of the close of rows, without the stop of the instance: see [Rows.Close].
+// quiet is err of a close, of rows or of a connection, without the stop of the instance: see
+// [Rows.Close] and [Conn.Close].
 func quiet(err error) error {
 	if errors.Is(err, core.ErrStopped) {
 		return nil

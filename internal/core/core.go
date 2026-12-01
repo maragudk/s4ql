@@ -585,11 +585,17 @@ func (d *DB) stoppedError() error {
 
 // endError is the error of [Tx.Rollback] or [ReadTx.Close], which have ended their transaction with
 // the error err: the error of the stop, once the instance has stopped for a cause other than
-// [DB.Close], and err otherwise. After a stop for [DB.Close], which the caller made, the end has
-// nothing of the stop to report.
+// [DB.Close], and err otherwise, but for the stop by [DB.Close] itself. A stop by [DB.Close] leaves
+// the end nothing to report.
 func (d *DB) endError(err error) error {
-	if stopped := d.stoppedError(); stopped != nil && !errors.Is(stopped, ErrClosed) {
+	stopped := d.stoppedError()
+	switch {
+	case stopped == nil:
+		return err
+	case !errors.Is(stopped, ErrClosed):
 		return stopped
+	case errors.Is(err, stopped):
+		return nil
 	}
 	return err
 }

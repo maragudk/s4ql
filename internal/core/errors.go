@@ -109,7 +109,8 @@ var (
 	// ErrTxLeaseLost is wrapped by the error of every call of a write transaction that the instance
 	// ended because it lost its lease, until the caller ends the transaction with [Tx.Commit], which
 	// fails with it too, or with [Tx.Rollback], which returns nil; a call after that gives
-	// [ErrTxDone]. It wraps [ErrNoLease],
+	// [ErrTxDone]. Once the instance has stopped, those calls give the error of the stop instead. It
+	// wraps [ErrNoLease],
 	// so the error is temporary: the transaction is not committed and never will be, and the same
 	// work can succeed in a new transaction. An instance that has lost its lease ends the write
 	// transaction that is open and not committing, so that it can take the lease back: see

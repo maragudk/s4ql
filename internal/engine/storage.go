@@ -123,7 +123,7 @@ type writeTx interface {
 	rollback(ctx context.Context) error
 	// lost is nil unless the instance ended the transaction because it lost its lease, and then the
 	// error that every call of the transaction gives, which matches [core.ErrTxLeaseLost]. The roll
-	// back of such a transaction returns nil.
+	// back of such a transaction returns nil, unless the instance has stopped.
 	lost() error
 }
 

@@ -30,8 +30,8 @@ import (
 // A transaction is not safe for concurrent use. If the instance stops serving while a transaction
 // is open, every call of the transaction fails, and it is not committed. If the instance has lost
 // its lease, it ends the transaction unless it is committing, so that it can take the lease back:
-// every later call then fails with an error that wraps [ErrTxLeaseLost], and Rollback returns nil.
-// See [DB.endForLease]. After a call fails with an error of the cache, the transaction can only be
+// every later call then fails with an error that wraps [ErrTxLeaseLost], and Rollback returns nil,
+// unless the instance has stopped, whose error they all give then. See [DB.endForLease]. After a call fails with an error of the cache, the transaction can only be
 // rolled back.
 type Tx struct {
 	d *DB
@@ -926,9 +926,12 @@ func orderColumns(t *table, by []KeyColumn) (terms, keyed string) {
 func (tx *Tx) dropKeys(ctx context.Context, temp string, k *KeySet) error {
 	const operation = "drop keys"
 	if err := tx.checkOpen(); err != nil {
-		// The rollback of a transaction that can only be rolled back, or that the lease task ended,
-		// drops the set. A stop is reported all the same.
-		if tx.d.stoppedError() == nil && tx.state() != nil {
+		// A stop is reported. The rollback of a transaction that can only be rolled back, or that
+		// the lease task ended, drops the set.
+		if stopped := tx.d.stoppedError(); stopped != nil {
+			return stopped
+		}
+		if tx.state() != nil {
 			return nil
 		}
 		return err
@@ -1195,14 +1198,13 @@ func (tx *Tx) ScanRange(ctx context.Context, name string, lower, upper Bound) it
 	return readScanRange(ctx, tx, name, lower, upper)
 }
 
-// Rollback the transaction: nothing of it is kept. It returns the error of the stop once the instance
-// has stopped, but for a stop by [DB.Close], also on a transaction that the instance ended because
-// it lost its lease, and has ended the transaction all the same. Otherwise it returns nil on a
-// transaction that the instance ended because it lost its lease, and on one whose connection
-// [DB.Close] closed. On a
-// transaction that the instance ended while a scan of it runs, such as from the body of a loop over
-// the scan, the writer lock is given back only when the scan ends, so a [DB.Begin] in that body waits
-// for itself.
+// Rollback the transaction: nothing of it is kept. Once the instance has stopped for a cause other
+// than [DB.Close], it returns the error of the stop, also on a transaction that the instance ended
+// because it lost its lease, and has ended the transaction all the same. Otherwise it returns nil on
+// a transaction that the instance ended because it lost its lease, and on one whose connection
+// [DB.Close] closed. On a transaction that the instance ended while a scan of it runs, such as from
+// the body of a loop over the scan, the writer lock is given back only when the scan ends, so a
+// [DB.Begin] in that body waits for itself.
 func (tx *Tx) Rollback(ctx context.Context) error {
 	if tx.done {
 		return ErrTxDone

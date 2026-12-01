@@ -90,8 +90,9 @@ var (
 	ErrOutcomeUnknown = errors.New("s4ql: the outcome of the commit is unknown")
 
 	// ErrStopped is matched by the error of every statement that reaches an instance that has
-	// stopped for good, and of every ping of it: its cache failed, it met something in the object
-	// store that it cannot read, or it was closed. The message carries the cause. Nothing brings the
+	// stopped for good, of every ping of it, and of the commit and the roll back of a transaction on
+	// it, but for a roll back after the close of the database: its cache failed, it met something in
+	// the object store that it cannot read, or it was closed. The message carries the cause. Nothing brings the
 	// instance back: the application closes the [database/sql.DB] and opens the database again.
 	ErrStopped = errors.New("s4ql: the instance has stopped")
 

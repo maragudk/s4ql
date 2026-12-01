@@ -115,7 +115,7 @@ func (t *tx) Rollback() error {
 	c.enter(ctx)
 	defer c.leave(ctx)
 	err := c.e.Rollback(ctx)
-	if errors.Is(err, core.ErrNoLease) && !errors.Is(err, core.ErrStopped) {
+	if errors.Is(err, core.ErrNoLease) {
 		return nil
 	}
 	return c.c.public(ctx, err)
