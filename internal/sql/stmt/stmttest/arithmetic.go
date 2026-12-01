@@ -632,11 +632,13 @@ type Failure struct {
 	Function stmt.Function
 	Offset   int
 	NotNull  string
-	// Constant reports whether the failure is of an expression without a column, which is computed
-	// once, before any row; Row is "" then.
+	// Constant reports whether the failure comes once, before any row: of an expression without a
+	// column, of a part without a column that DO UPDATE computes before the insert, or of a leaf; Row
+	// is "" then.
 	Constant bool
 	// Leaf reports whether the failure is of a literal or an argument that is too long, which fails
-	// before anything is computed; Constant holds too then.
+	// before anything is computed, also inside an expression with a column; Op is then
+	// [stmt.ExprValue] or [stmt.ExprParameter], and Constant holds too.
 	Leaf bool
 	// Row is the primary key of the row that failed, as the query of [FirstFailure] gives its value.
 	Row string
@@ -684,8 +686,8 @@ type WriteWalk struct {
 // values joined by a comma, an integer as its digits and NULL as null, or SQLite's error.
 //
 // The order is this. First a literal or an argument that is longer than the limit, before anything
-// is computed: s4ql refuses an argument when it is bound, and a literal when it binds its expression
-// or measures it alone. Then each expression without a column, once, those of SET and then those of
+// is computed; which of several comes first is not modelled, as SQLite's message names none. Then
+// each expression without a column, once, those of SET and then those of
 // the WHERE, in the order of the text. Then the rows that the access a reads, forward, in the order of
 // its key: the key of its index, followed by the primary key, or the primary key. On each row the
 // conditions of the WHERE, in the order of the text, each of its two sides in the order of the text
@@ -708,8 +710,7 @@ type WriteWalk struct {
 // one byte more, and `hex` twice the length of its argument and one byte more; one without a column
 // fails so too, as a step of the expressions without a column, before any row, where it is one or
 // stands alone, and as a step of its expression on each row, where it is a part of an expression
-// with a column. Neither the length of a record nor the
-// uniqueness of a new key is modelled either: a row that an update changes may fail them after its
+// with a column. Neither the length of a record nor the uniqueness of a new key is modelled: a row that an update changes may fail them after its
 // values are computed, as [WriteWalk.LongRecord] and [Failure.Changed] let a caller judge. A statement
 // whose query SQLite fails gives SQLite's error.
 //
@@ -1234,20 +1235,23 @@ func (w *walk) leaves(set []stmt.Assignment, where []stmt.Condition, args []any,
 	var found []Failure
 	var add func(e stmt.Expression)
 	add = func(e stmt.Expression) {
-		if long, longArgs := w.tooLong(e, args); long != "" && (e.Kind == stmt.ExprValue || e.Kind == stmt.ExprParameter) {
+		if e.Kind != stmt.ExprValue && e.Kind != stmt.ExprParameter {
+			for _, o := range e.Operands {
+				add(o)
+			}
+			return
+		}
+		if long, longArgs := w.tooLong(e, args); long != "" {
 			found = append(found, Failure{Kind: expr.ErrTooLong, Op: e.Kind, Offset: e.Span.Start, Constant: true, Leaf: true})
 			fmt.Fprintf(&text, " when %v then %v", long, len(found))
 			bound = append(bound, longArgs...)
-		}
-		for _, o := range e.Operands {
-			add(o)
 		}
 	}
 	term := func(t stmt.Term) {
 		switch {
 		case t.Expression.Present():
 			add(t.Expression)
-		case t.Subquery == 0 && t.Value != nil || t.Parameter > 0:
+		case t.Value != nil || t.Parameter > 0:
 			value, valueArgs := TermText(t, nil, args)
 			kind := stmt.ExprValue
 			if t.Parameter > 0 {

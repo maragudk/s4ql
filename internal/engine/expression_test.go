@@ -752,7 +752,8 @@ const constantJudged = "exact constant errors: a select or a statement with a su
 // without a subquery is left to [pair.writeOrder], one in a read-only transaction computes nothing,
 // and a statement with a literal or an argument that is too long, which fails before anything is
 // computed, as [pair.leafTooLong] says, is not decided; nor where no such constant fails, nor a later
-// subquery, which comes after the rows of the first.
+// subquery, which comes after the rows of the first; nor, counted, where SQLite refuses a query of
+// the walk, as for more arguments or a deeper expression than it takes.
 func (p *pair) constantOrder(c stmttest.Call, s stmt.Statement, args []any, got answer) (bool, string) {
 	switch s.(type) {
 	case *stmt.Select:
@@ -766,19 +767,29 @@ func (p *pair) constantOrder(c stmttest.Call, s stmt.Statement, args []any, got 
 	if p.leafTooLong(s, args) {
 		return false, ""
 	}
-	query := p.walkQuery(nil)
+	refused := false
+	query := p.walkQuery(&refused)
 	f, err := stmttest.ConstantFailure(s, args, p.o.limit, query)
+	if err != nil && refused {
+		p.count(writeOrderRefused)
+		return false, ""
+	}
 	if err != nil {
 		p.t.Fatalf("the constants of %q with %#v: %v", c.Src, args, err)
 	}
+	uncomputed := p.uncomputed(s, args)
 	for _, q := range subqueriesIn(s) {
 		if f != nil {
 			break
 		}
-		if p.uncomputed(s, q, args) {
+		if uncomputed(q) {
 			continue
 		}
-		if f, err = stmttest.ConstantFailure(&q, args, p.o.limit, query); err != nil {
+		if f, err = stmttest.ConstantFailure(&q, args, p.o.limit, query); err != nil && refused {
+			p.count(writeOrderRefused)
+			return false, ""
+		}
+		if err != nil {
 			p.t.Fatalf("the constants of the subquery %q with %#v: %v", c.Src[q.Span.Start:q.Span.End], args, err)
 		}
 		break
@@ -786,15 +797,22 @@ func (p *pair) constantOrder(c stmttest.Call, s stmt.Statement, args []any, got 
 	if f == nil {
 		return false, ""
 	}
-	switch {
-	case f.Kind == expr.ErrTooLong && got.err == tooBig:
-	case f.Kind != expr.ErrTooLong && got.err == evaluationError && got.eval != nil &&
-		got.eval.Kind == f.Kind && got.eval.Op.String() == f.Op.String() && got.eval.Span.Start == f.Offset:
-	default:
+	if !gave(got, f) {
 		return true, fmt.Sprintf("by the rules of order the first failure is %v", f)
 	}
 	p.count(constantJudged)
 	return true, ""
+}
+
+// gave reports whether the answer got of the engine is the failure f of an expression, as the rules
+// of order find it: `string or blob too big` for a text that is too long, whose message names no
+// operator, or the evaluation error of the kind of f at its operator and offset.
+func gave(got answer, f *stmttest.Failure) bool {
+	if f.Kind == expr.ErrTooLong {
+		return got.err == tooBig
+	}
+	return got.err == evaluationError && got.eval != nil &&
+		got.eval.Kind == f.Kind && got.eval.Op.String() == f.Op.String() && got.eval.Span.Start == f.Offset
 }
 
 // changedBefore reports whether the update u, with the arguments args, which failed with the
@@ -2332,8 +2350,8 @@ const (
 	excusedTextPropagated = "text that SQLite makes a constant by an equality of its WHERE and finds too long before any row, which the engine computes for each row"
 	// excusedTextHoisted is the third: "the constants of a subquery are computed with the subquery,
 	// where SQLite computes one without a call before any row, also where it does not run the
-	// subquery", for a subquery that the rules of order do not compute, as one of LIMIT 0 or in a
-	// select of LIMIT 0.
+	// subquery", for a subquery that the rules of order do not compute, as one of LIMIT 0, in a select
+	// of LIMIT 0, or beside a condition that is never true.
 	excusedTextHoisted = "text of a subquery without a call, too long, which SQLite computes before any row and the engine with the subquery"
 	// excusedTextConstant is where s4ql is stricter by the rule of order of every expression without
 	// a column: the engine computes a text without a column once, before the access and before any
@@ -2363,9 +2381,9 @@ const (
 //     [pair.textTooLongWithin] says, of the access of the engine where the model chooses it:
 //     [excusedTextOrder].
 //
-// That the engine's error is the one that the rules give is checked before, whatever SQLite gives:
-// for an update or a delete without a subquery by [pair.writeOrder], and for its constants and those
-// of its first subquery that the rules compute by [pair.constantOrder].
+// It judges only SQLite's answer: that the engine's error is the one that the rules give, whatever
+// SQLite gives, is [pair.writeOrder]'s for an update or a delete without a subquery, and
+// [pair.constantOrder]'s for the constants of a select or of a statement with a subquery.
 //
 // Where SQLite fails and the engine gives no row and changes none, the statement must have no text
 // that [pair.constantTooLong] finds, since the engine computes it before any row and fails, and the
@@ -2407,12 +2425,13 @@ func (p *pair) textDifference(c stmttest.Call, got, want answer) string {
 		}
 		// The rules compute each subquery whenever the statement may give a row, before any of its own
 		// rows, where SQLite computes it when a row reaches it.
+		uncomputed := p.uncomputed(s, args)
 		for _, q := range subqueriesIn(s) {
 			var bound []any
 			for _, n := range parametersIn(q) {
 				bound = append(bound, args[n-1])
 			}
-			if !p.uncomputed(s, q, args) && o.run(t, c.Src[q.Span.Start:q.Span.End], bound...).err == tooBig {
+			if !uncomputed(q) && o.run(t, c.Src[q.Span.Start:q.Span.End], bound...).err == tooBig {
 				return excusedTextSubquery
 			}
 		}
@@ -2473,11 +2492,13 @@ func (p *pair) laxerText(s stmt.Statement, isSelect bool, wheres [][]stmt.Condit
 			return excusedTextPropagated
 		}
 	}
+	uncomputed := p.uncomputed(s, args)
 	for _, q := range subqueriesIn(s) {
-		// The engine computes no subquery of a select of LIMIT 0. SQLite runs the statement with the
+		// The engine computes no subquery of a select of LIMIT 0 or of a statement with a condition
+		// that is never true. SQLite runs the statement with the
 		// values of the subqueries that the engine computed in their place, so a subquery that the
 		// engine computed is not here.
-		if p.computed != nil || !p.uncomputed(s, q, args) {
+		if p.computed != nil || !uncomputed(q) {
 			continue
 		}
 		for _, cond := range q.Where {
@@ -2501,9 +2522,9 @@ func (p *pair) laxerText(s stmt.Statement, isSelect bool, wheres [][]stmt.Condit
 // the rules of order compute, which SQLite finds too long alone. The rule computes such a text once,
 // before the access and before any row, so the engine fails the statement whatever the rows.
 func (p *pair) constantTooLong(s stmt.Statement, args []any) bool {
-	subs := subqueriesIn(s)
+	subs, uncomputed := subqueriesIn(s), p.uncomputed(s, args)
 	for _, site := range stmttest.ArithmeticSites(s) {
-		if site.Sub > 0 && p.uncomputed(s, subs[site.Sub-1], args) {
+		if site.Sub > 0 && uncomputed(subs[site.Sub-1]) {
 			continue
 		}
 		if isTextExpression(site.Root) && !site.Root.HasColumn() && p.tooLongAlone(site.Root, args) {
@@ -2513,11 +2534,21 @@ func (p *pair) constantTooLong(s stmt.Statement, args []any) bool {
 	return false
 }
 
-// uncomputed reports whether the rules of order compute no constant of the subquery q of the
-// statement s with the arguments args: where q has a LIMIT of 0, which reads nothing, or s computes no
-// subquery, as [computesNone] says, as for a select of LIMIT 0 or a condition that is never true.
-func (p *pair) uncomputed(s stmt.Statement, q stmt.Select, args []any) bool {
-	return limitZero(q.Limit, args) || computesNone(p.t, p.o, s, args)
+// uncomputed gives a function that reports whether the rules of order compute no constant of a
+// subquery q of the statement s with the arguments args: where q has a LIMIT of 0, which reads
+// nothing, or s computes no subquery, as [computesNone] says, as for a select of LIMIT 0 or a
+// condition that is never true, which it asks SQLite once, when a subquery first needs it.
+func (p *pair) uncomputed(s stmt.Statement, args []any) func(q stmt.Select) bool {
+	none, known := false, false
+	return func(q stmt.Select) bool {
+		if limitZero(q.Limit, args) {
+			return true
+		}
+		if !known {
+			none, known = computesNone(p.t, p.o, s, args), true
+		}
+		return none
+	}
 }
 
 // partTooLong reports whether a text with a column of the select, the update, or the delete s, with
@@ -2615,12 +2646,12 @@ func (p *pair) textTooLongWithin(s stmt.Statement, args []any, access []stmt.Con
 	t, o := p.t, p.o
 	t.Helper()
 	table, _ := tableWhere(s)
-	subs := subqueriesIn(s)
+	subs, uncomputed := subqueriesIn(s), p.uncomputed(s, args)
 	for _, site := range stmttest.ArithmeticSites(s) {
 		if !isTextExpression(site.Root) {
 			continue
 		}
-		if site.Sub > 0 && p.uncomputed(s, subs[site.Sub-1], args) {
+		if site.Sub > 0 && uncomputed(subs[site.Sub-1]) {
 			continue
 		}
 		if !site.Root.HasColumn() {
@@ -2883,6 +2914,57 @@ func TestPair_text(t *testing.T) {
 			is.Equal(t, p.o.state(t), p.i.state())
 		})
 	}
+
+	t.Run("should reject an answer of the engine that is not the first failure of a constant, and decide nothing where SQLite refuses the walk", func(t *testing.T) {
+		p, y := newSetUp(t)
+		divide := func(src string) answer {
+			return answer{err: evaluationError, eval: &expr.Error{Kind: expr.ErrDivisionByZero, Op: stmt.ExprDivide, Span: stmt.Span{Start: strings.Index(src, "1 / ?")}}}
+		}
+		for _, c := range []struct {
+			src  string
+			args []any
+			got  answer
+			ok   bool
+		}{
+			{"select k from t where k = 99 and s = lower(? || ?)", []any{a, b}, answer{columns: "k INT"}, false},
+			{"select k from t where k = 99 and s = lower(? || ?)", []any{a, b}, answer{err: tooBig}, true},
+			{"select k from t where k = 1 / ? and u = ? || ?", []any{int64(0), a, b}, answer{err: tooBig}, false},
+			{"select k from t where k = 1 / ? and u = ? || ?", []any{int64(0), a, b}, divide("select k from t where k = 1 / ? and u = ? || ?"), true},
+			{"select k from t where u = ? || ? and k = 1 / ?", []any{a, b, int64(0)}, divide("select k from t where u = ? || ? and k = 1 / ?"), false},
+			{"select k from t where k = 1 / ? and u = (select s from t where v = ? || ?)", []any{int64(1), a, b}, answer{err: evaluationError}, false},
+			{"update t set u = 'x' where k = 99 and u = (select s from t where v = hex(?))", []any{a}, answer{}, false},
+		} {
+			s, err := stmt.Check(c.src)
+			is.NotError(t, err)
+			decided, why := p.constantOrder(stmttest.Call{Src: c.src, Args: c.args}, s, c.args, c.got)
+			is.True(t, decided, c.src)
+			is.Equal(t, c.ok, why == "", c.src+": "+why)
+		}
+		for _, c := range []struct {
+			src  string
+			args []any
+			got  answer
+			ok   bool
+		}{
+			{"insert into q values ('m_9', 'x') on conflict (id) do update set v = lower(? || ?)", []any{a, b}, answer{}, false},
+			{"insert into q values ('m_9', 'x') on conflict (id) do update set v = v || (? || ?)", []any{a, b}, answer{err: tooBig}, true},
+		} {
+			s, err := stmt.Check(c.src)
+			is.NotError(t, err)
+			kind, why := p.upsertParts(stmttest.Call{Src: c.src, Args: c.args}, s.(*stmt.Insert), c.args, c.got, false)
+			is.Equal(t, excusedUpsertPart, kind, c.src)
+			is.Equal(t, c.ok, why == "", c.src+": "+why)
+		}
+		// The walk repeats the text of each operand, so a long chain of constant operators has more
+		// arguments than SQLite takes, where the statement itself does not.
+		src := "select k from t where k = 1" + strings.Repeat(" + 1", 100)
+		s, err := stmt.Check(src)
+		is.NotError(t, err)
+		decided, why := p.constantOrder(stmttest.Call{Src: src}, s, nil, answer{columns: "k INT"})
+		is.True(t, !decided, src)
+		is.Equal(t, "", why)
+		is.Equal(t, 1, y["reached: "+writeOrderRefused])
+	})
 
 	t.Run("should require the error of a constant that the rules compute before any row, whatever SQLite gives", func(t *testing.T) {
 		p, y := newSetUp(t)

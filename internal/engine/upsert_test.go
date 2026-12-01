@@ -26,7 +26,7 @@ import (
 //     [pair.leafTooLong] says.
 //   - Where no refusal is due, a part without a column of DO UPDATE that fails comes before the
 //     insert, whether or not a row has the key, and the engine must give its failure, as
-//     [pair.upsertParts] says; the call is then not run in SQLite.
+//     [pair.upsertParts] says.
 //   - An evaluation error must be justified by SQLite: SQLite's result of the failing operator alone,
 //     on its operands, must show the quirk that s4ql refuses, for its one value where the operator
 //     has no column, also inside an expression with a column, since the documented rule computes it
@@ -83,27 +83,29 @@ const excusedUpsertPart = "part without a column of DO UPDATE that fails before 
 // WHERE of DO UPDATE is computed before the insert, in the order of the text, as
 // [stmttest.UpsertPartsFailure] gives the first failure among them. Where one fails, the engine must
 // give that failure, `string or blob too big` for a text that is too long, which carries no operator,
-// or the evaluation error at its operator, and change nothing, whatever SQLite does: SQLite computes
-// such a part only on the row of the conflict, so without a conflict it may insert the row, and the
-// call is not run in SQLite. It gives [excusedUpsertPart] where the rule decides the call, with what
-// is wrong, or "". It decides nothing where a refusal is due, in a read-only transaction, which
-// refuses the write first, and where a literal or an argument is too long, which fails before
-// anything is computed, as [pair.leafTooLong] says.
+// or the evaluation error at its operator, whatever SQLite does: SQLite computes such a part only on
+// the row of the conflict, so without a conflict it may insert the row. It gives [excusedUpsertPart]
+// where the rule decides the call, with what is wrong, or "". It decides nothing where a refusal is
+// due, in a read-only transaction, which refuses the write first, and where a literal or an argument
+// is too long, which fails before anything is computed, as [pair.leafTooLong] says; nor, counted,
+// where SQLite refuses a query of the walk.
 func (p *pair) upsertParts(c stmttest.Call, s *stmt.Insert, args []any, got answer, refused bool) (excuse, failure string) {
 	if refused || p.readOnly || s.Conflict.Action != stmt.DoUpdate || p.leafTooLong(s, args) {
 		return "", ""
 	}
-	f, err := stmttest.UpsertPartsFailure(s, args, p.o.limit, p.walkQuery(nil))
+	walkRefused := false
+	f, err := stmttest.UpsertPartsFailure(s, args, p.o.limit, p.walkQuery(&walkRefused))
+	if err != nil && walkRefused {
+		p.count(writeOrderRefused)
+		return "", ""
+	}
 	if err != nil {
 		p.t.Fatalf("the parts of %q with %#v: %v", c.Src, args, err)
 	}
 	switch {
 	case f == nil:
 		return "", ""
-	case f.Kind == expr.ErrTooLong && got.err == tooBig:
-	case f.Kind != expr.ErrTooLong && got.err == evaluationError && got.eval != nil &&
-		got.eval.Kind == f.Kind && got.eval.Op.String() == f.Op.String() && got.eval.Span.Start == f.Offset:
-	default:
+	case !gave(got, f):
 		return excusedUpsertPart, fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and by the rules of order the first failure is %v, before the insert", c.Src, args, got, f)
 	}
 	return excusedUpsertPart, ""
