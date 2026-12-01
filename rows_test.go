@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -345,7 +346,8 @@ func TestRows(t *testing.T) {
 
 	t.Run("should not raise a panic at the end of the loop when database/sql closes the rows from its own goroutine, as the context of the query ends", func(t *testing.T) {
 		w := newWorld(t)
-		log := &panickyLog{}
+		panicked := make(chan struct{})
+		log := &panickyLog{panicked: panicked}
 		db := openLogged(t, w, w.host, log)
 		exec(t, db, t1, insert1, "insert into t1 (v1) values (2)")
 
@@ -355,11 +357,10 @@ func TestRows(t *testing.T) {
 		is.True(t, rows.Next())
 		log.arm(true)
 		cancel()
-		// The task logs the panic before the close ends. The bound is far above what the close needs.
-		waited, stop := context.WithTimeout(t.Context(), time.Minute)
-		defer stop()
-		for len(log.lines.of("panic")) == 0 && waited.Err() == nil {
-			time.Sleep(time.Millisecond)
+		select {
+		case <-panicked:
+		case <-t.Context().Done():
+			t.Fatal("the panic was not logged")
 		}
 		log.arm(false)
 		is.Equal(t, 1, len(log.lines.of("panic")))
@@ -551,11 +552,13 @@ func closeRows(rows *sql.Rows) (v any, err error) {
 
 // panickyLog is a log in the text format of log/slog, whose handler panics with [errPanic] at the
 // event of a statement while it is armed, and else calls a function of the test there while one is
-// set.
+// set. If panicked is non-nil, it is closed once after the first "panic" event is written.
 type panickyLog struct {
-	lines lines
-	armed atomic.Bool
-	on    atomic.Pointer[func()]
+	lines     lines
+	armed     atomic.Bool
+	on        atomic.Pointer[func()]
+	panicked  chan struct{}
+	panicOnce sync.Once
 }
 
 // arm the log, or disarm it.
@@ -590,7 +593,11 @@ func (h *panickyHandler) Handle(ctx context.Context, r slog.Record) error {
 			(*f)()
 		}
 	}
-	return h.Handler.Handle(ctx, r)
+	err := h.Handler.Handle(ctx, r)
+	if r.Message == "panic" && h.log.panicked != nil {
+		h.log.panicOnce.Do(func() { close(h.log.panicked) })
+	}
+	return err
 }
 
 func (h *panickyHandler) WithAttrs(attrs []slog.Attr) slog.Handler {

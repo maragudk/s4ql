@@ -30,25 +30,22 @@ func OpenStore(ctx context.Context, h host.Host, s store.Store, o Options, co co
 	return storeOpener(h, s, o, co).openDB(ctx)
 }
 
-// Connector is [connector].
-type Connector = connector
-
-// OpenStoreConnector is [OpenStore], and gives the connector of the instance with its DB.
-func OpenStoreConnector(ctx context.Context, h host.Host, s store.Store, o Options, co core.Options) (*sql.DB, *Connector, error) {
-	var c *connector
+// OpenStoreClosing is [OpenStore], and gives a channel that is closed once the close of the
+// instance's connector has begun.
+func OpenStoreClosing(ctx context.Context, h host.Host, s store.Store, o Options, co core.Options) (*sql.DB, <-chan struct{}, error) {
+	closing := make(chan struct{})
 	db, err := (&opener{connect: func(ctx context.Context, d driver.Driver, maxOpen int) (*connector, error) {
-		var err error
-		c, err = newConnector(ctx, h, s, o, co, d, maxOpen)
-		return c, err
+		c, err := newConnector(ctx, h, s, o, co, d, maxOpen)
+		if err != nil {
+			return nil, err
+		}
+		c.onCloseStart = func() { close(closing) }
+		return c, nil
 	}}).openDB(ctx)
-	return db, c, err
-}
-
-// Closing reports whether the close of the connector has begun, which is its first step.
-func (c *connector) Closing() bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.closed
+	if err != nil {
+		return nil, nil, err
+	}
+	return db, closing, nil
 }
 
 // OpenOwnedStore is [OpenStore] on a store that the instance owns, and closes, as it does the store

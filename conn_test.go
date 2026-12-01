@@ -13,7 +13,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -2768,7 +2767,7 @@ func TestReturning(t *testing.T) {
 	t.Run("should give the rows of a committed statement with RETURNING when the database closes between the commit and the end of Query", func(t *testing.T) {
 		w := newWorld(t)
 		s := &faulty{Store: w.client()}
-		db, c, err := s4ql.OpenStoreConnector(t.Context(), w.host, s, w.options("a"), coreOptions())
+		db, closing, err := s4ql.OpenStoreClosing(t.Context(), w.host, s, w.options("a"), coreOptions())
 		is.NotError(t, err)
 		t.Cleanup(func() { _ = db.Close() })
 		is.NotError(t, db.PingContext(t.Context()))
@@ -2778,8 +2777,10 @@ func TestReturning(t *testing.T) {
 		// connector is closed when Query has its rows from the engine.
 		s.afterSwap(func() {
 			go func() { closed <- db.Close() }()
-			for !c.Closing() {
-				runtime.Gosched()
+			select {
+			case <-closing:
+			case <-t.Context().Done():
+				t.Error("the close of the connector did not start")
 			}
 		})
 		rows, err := db.QueryContext(t.Context(), "insert into t1 (v1) values (1) returning v1")
