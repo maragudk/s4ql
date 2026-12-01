@@ -944,8 +944,8 @@ async function reset() {
 // POKES, by chance and never the one of the poke before; PESTERS pokes within PESTER ms make it sulk.
 // Then it stands, strolls on, and dances to the next sound. A press on it that moves TAP px picks it
 // up: it dangles from the pointer, its legs kicking, and when it is let go it falls onto the top
-// line of a frame of STAGES, every framed box of the page: it falls down to the first line below its
-// feet, never up, unless no line is below them: see dancerLand. That frame holds it from then on,
+// line of a frame of STAGES, every framed box of the page: it falls straight down to the first line
+// below its feet, never up or aside: see dancerLand. That frame holds it from then on,
 // and its line is the stretch of the top line clear of the words and buttons that stand above it:
 // see stretch. The frame of .logs always has its whole line. Where the room above a line is lower
 // than the figure, it stands in front of what is above, and behind the sticky bar, so that it scrolls
@@ -953,8 +953,9 @@ async function reset() {
 // at once, where it stays. Before the page's animation frame runs, as while the engine loads, it
 // takes no poke or drag. Carried, it stays inside the viewport, so that the page never grows wider
 // under it: a phone's or a tablet's browser widens the page for good when anything passes its right
-// edge, and then it scrolls sideways. Let go below every line, it falls out of the bottom of the
-// viewport through a portal, and comes back out of another, above a line in view: see dancerAway.
+// edge, and then it scrolls sideways. Let go with no line straight below its feet, it falls out of the
+// bottom of the viewport through a portal, and comes back out of another, above a line in view: see
+// dancerAway.
 const DW = 15, DH = 18; // the grid of the figure, in its pixels; the feet are on its last row
 const PX = 2; // the size in px of a pixel of the grid, as the width of .dancer in index.html sets it
 const RIGHT = 40; // px from the right end of the line to the figure's old place, as .dancer's right sets it
@@ -972,7 +973,7 @@ const GRAVITY = 0.004; // px per ms², of the fall after a drop
 const LAND = 150; // ms, how long it crouches after the fall
 const GAP = 8; // px, the least room between the figure and words or a button beside it above a line
 const HIT = 8; // px, how far the hit area of .dancer's ::before in index.html reaches past the figure
-const HANG = 250; // ms, how long it hangs in the air, let go below every line, before it falls
+const HANG = 250; // ms, how long it hangs in the air, let go with no line below its feet, before it falls
 const AWAY = 600; // ms, how long it is gone before the portal that brings it back opens
 const GROW = 60; // ms, each size of a portal as it opens or closes
 const SWIRL = 90; // ms, each step of the swirl inside a portal
@@ -1191,7 +1192,7 @@ const dancer = {
   lift: 0, // the pixels of its grid that it is up off the line
   hold: null, // the press on it: {id, x, y, held, at}: its pointer, where it went down, whether it has picked it up, and where the pointer is since
   fall: null, // the fall after a drop: {t, x, y, to}: its start, from where in px, and the x where it lands
-  away: null, // the trip through the portals after a drop below every line: see dancerAway
+  away: null, // the trip through the portals after a drop with no line below its feet: see dancerAway
   portals: [], // the portals that are open, opening, or closing: see portalOpen
 };
 
@@ -1489,12 +1490,15 @@ function dancerRestage() {
 }
 
 // dancerLand puts the figure, whose left and bottom are where they are in the viewport, onto the top
-// line of a frame, by gravity: the first line below its feet, of the frames whose line is level with
-// its feet or below them, that has its feet's x on it; if its feet are beside all of them, the
-// nearest of them, at the closest point; and only if no line is below its feet, the nearest line of
-// all. A frame that its feet are in does not hold it, as its line is above them: it falls on, out of
-// the frame. It falls there when fall is true, and is there at once otherwise. A drop, dropped true,
-// with no line below its feet goes through the portals instead: see dancerAway.
+// line of a frame, by gravity: the first line straight below its feet, of the frames whose line is
+// level with its feet or below them, that has its feet's x on it. A frame that its feet are in does
+// not hold it, as its line is above them: it falls on, out of the frame. It falls there when fall is
+// true, and is there at once otherwise. On that line it stands wholly on it, moved in from the line's
+// end if it hangs over it. A drop, dropped true, falls only straight down: with no line straight below
+// its feet, it goes through the portals instead (see dancerAway), and never onto a line beside them.
+// Otherwise, as when the frame that holds it stops being shown, a figure that nothing dropped goes,
+// with its feet beside every line below them, to the nearest of those, at the closest point; and only
+// if no line is below its feet, to the nearest line of all.
 function dancerLand(left, bottom, fall, dropped = false) {
   const now = performance.now(), feet = left + (PX * DW) / 2;
   let best = null;
@@ -1509,7 +1513,7 @@ function dancerLand(left, bottom, fall, dropped = false) {
     if (!best || rank > best.rank || (rank === best.rank && far < best.far)) best = { frame, s, rank, far };
   }
   if (!best) return;
-  if (dropped && best.rank === 0) return dancerAway(left, bottom - PX * DH);
+  if (dropped && best.rank < 2) return dancerAway(left, bottom - PX * DH);
   dancerStage(best.frame, best.s);
   const h = home(best.frame), x = left - h.left, y = bottom - h.bottom;
   const p = dancerPath("stand"), [lo, hi] = span(Math.min(p.l, walker.l), Math.max(p.r, walker.r));
@@ -1520,7 +1524,7 @@ function dancerLand(left, bottom, fall, dropped = false) {
     walker.x = to;
     delete dancer.box.dataset.aloft;
     dancerPlace();
-    // A drop on its line, or up onto the nearest line when none is below, lands at once, in a crouch.
+    // A drop on its line lands at once, in a crouch.
     if (fall) dancerPlay([["crouch", LAND]], now);
     return;
   }
@@ -1628,8 +1632,8 @@ function barBottom() {
   return bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
 }
 
-// dancerAway sends the figure, let go below every line with its top left at left and top in the
-// viewport, through the portals: it hangs in the air for HANG ms while a portal opens at the bottom
+// dancerAway sends the figure, let go with no line straight below its feet, with its top left at left
+// and top in the viewport, through the portals: it hangs in the air for HANG ms while a portal opens at the bottom
 // edge of the viewport under it, falls into it at GRAVITY and is gone, and the portal closes. AWAY ms
 // later a portal opens above a line in view, chosen by chance, and it falls out of it, flailing, and
 // lands on the line in a crouch, a little dizzy; the portal closes, and it strolls on. All the while

@@ -1057,7 +1057,9 @@ async function check() {
 
 // landing checks where the stick figure lands when it is carried and let go, at 1280 and 390 px: let
 // go above the top line of each framed box, it lands on that line; let go in the middle of a box, it
-// falls down, to a line below the point, and up only if no line is below it. Let go below every
+// falls straight down, to a line under its feet, or goes through the portals. Let go beside the end
+// of a box, with no line under its feet, it goes through the portals and not onto that box; with its
+// feet just inside the end, it lands on the box. Let go below every
 // line, it falls out of the viewport through a portal and comes back out of another onto a line in
 // view, or with none in view onto the nearest line at once, while the page neither scrolls nor grows. Carried to the right edge,
 // it does not make the page wider, nor does the page scroll sideways at the widths of phones and
@@ -1068,25 +1070,40 @@ async function landing(p) {
   const name = (el) => el.className.split(" ")[0] + (el.closest(".inst") ? " " + el.closest(".inst").dataset.instance : "");
   const pointer = (type, x, y) => fig.dispatchEvent(new p.win.PointerEvent(type, { pointerId: 1, isPrimary: true, button: 0, clientX: x, clientY: y, bubbles: true, cancelable: true, pointerType: "mouse" }));
   // carry the figure by its head until its feet are at x and y in the viewport, and say where they
-  // are, and how much wider than the viewport the page is.
+  // are, the bottom of its box and the middle, and how much wider than the viewport the page is.
   const carry = (x, y) => {
     const r = fig.getBoundingClientRect();
     pointer("pointerdown", r.left + 15, r.top + 4);
     pointer("pointermove", r.left + 25, r.top + 14);
     pointer("pointermove", x, y - 34);
-    return { feet: fig.getBoundingClientRect().bottom, wide: doc.scrollWidth - doc.clientWidth };
+    const f = fig.getBoundingClientRect();
+    return { feet: f.bottom, x: f.left + f.width / 2, wide: doc.scrollWidth - doc.clientWidth };
   };
-  // drop the figure with its feet at x and y, and wait until it stands. It says the poses it took
-  // from the drop on, each once in a row.
+  // under says the frames whose top line is level with the feet at x and y, or below them, and that
+  // reach from side to side over x: the lines that could be straight below the feet.
+  const under = (x, y) => frames().filter((f) => {
+    const r = f.getBoundingClientRect();
+    return r.width > 0 && r.top >= y - 2 && r.left - 0.5 <= x && x <= r.right + 0.5;
+  });
+  // drop the figure with its feet at x and y, and wait until it stands and no portal is open. It
+  // says the poses it took from the drop on, each once in a row, and whether it went away, through
+  // the portals.
   const drop = async (x, y) => {
     const held = carry(x, y), poses = [], svg = p.$("#dancer");
-    const watch = new p.win.MutationObserver(() => poses.at(-1) !== svg.dataset.pose && poses.push(svg.dataset.pose));
+    held.under = under(held.x, held.feet);
+    let away = false;
+    const watch = new p.win.MutationObserver(() => {
+      if (poses.at(-1) !== svg.dataset.pose) poses.push(svg.dataset.pose);
+      if (fig.dataset.away) away = true;
+    });
     watch.observe(svg, { attributes: true, attributeFilter: ["data-pose"] });
+    watch.observe(fig, { attributes: true, attributeFilter: ["data-away"] });
     pointer("pointerup", x, y - 34);
-    await until(() => fig.dataset.aloft === undefined);
+    await until(() => fig.dataset.aloft === undefined && !p.win.document.querySelector(".portal"));
     await p.frames(2);
     watch.disconnect();
-    return { held, poses, frame: fig.parentElement, feet: fig.getBoundingClientRect().bottom, line: fig.parentElement.getBoundingClientRect().top };
+    const f = fig.getBoundingClientRect(), on = fig.parentElement.getBoundingClientRect(), cols = svg.dataset.cols.split(" ").map(Number), px = f.width / 15;
+    return { held, poses, away, frame: fig.parentElement, feet: f.bottom, line: on.top, inside: f.left + px * cols[0] >= on.left - 0.5 && f.left + px * (cols[1] + 1) <= on.right + 0.5 };
   };
   // see the box, its middle in the middle of the viewport, or with top, its top line 300 px down.
   const see = async (el, top) => {
@@ -1142,7 +1159,7 @@ async function landing(p) {
   for (const width of [1280, 390]) {
     p.win.frameElement.style.width = width + "px";
     await p.frames(2);
-    const missed = [], rose = [], cut = [];
+    const missed = [], rose = [], cut = [], diag = [];
     for (const el of frames()) {
       let r = await see(el, true);
       const on = await drop(r.left + r.width * 0.7, r.top - 40);
@@ -1152,12 +1169,44 @@ async function landing(p) {
       if (eek < 0 || on.poses.indexOf("crouch", eek) < 0) cut.push(`${name(el)}: ${on.poses.join(" ")}`);
       r = await see(el);
       const into = await drop(r.left + r.width / 2, r.top + r.height / 2);
-      const below = frames().some((f) => f.getBoundingClientRect().top >= into.held.feet - 2);
-      if (Math.abs(into.feet - into.line) > 0.5 || (into.feet < into.held.feet - 2 && below)) rose.push(`${name(el)}: to ${name(into.frame)}`);
+      const how = into.away ? "away" : `to ${name(into.frame)}`;
+      const straight = into.away ? into.held.under.length === 0 : into.held.under.includes(into.frame) && into.inside;
+      if (Math.abs(into.feet - into.line) > 0.5 || !straight) rose.push(`${name(el)}: ${how}, under ${into.held.under.map(name).join(", ") || "none"}`);
+      diag.push(`${name(el)}: ${how}`);
     }
     expect(missed.length === 0, `at ${width} px, the stick figure let go above the top line of each framed box lands on that line (${missed.join(" | ") || frames().length + " boxes"})`);
     expect(cut.length === 0, `at ${width} px, the stick figure let go above a line falls to it and lands in a crouch (${cut.join(" | ") || frames().length + " boxes"})`);
-    expect(rose.length === 0, `at ${width} px, the stick figure let go in the middle of each box falls down to a line, and up or through the portals only if no line is below (${rose.join(" | ") || frames().length + " boxes"})`);
+    expect(rose.length === 0, `at ${width} px, the stick figure let go in the middle of each box falls straight down onto a line under its feet, wholly on it, and through the portals only if no line is under them (${rose.join(" | ") || diag.join(" | ")})`);
+    // Let go beside the end of a box, with no frame below that reaches over its feet, it goes through
+    // the portals, and does not land on the box beside it: it falls only straight down.
+    const beside = [];
+    let tried = 0;
+    for (const el of frames()) {
+      const r = await see(el, true), y = r.top - 40;
+      for (const x of [r.left - 10, r.right + 10]) {
+        // The figure carried stays HIT px, 8, inside the viewport, and its feet are 15 px from its side.
+        if (x < 24 || x > doc.clientWidth - 24 || under(x, y).length) continue;
+        tried++;
+        const d = await drop(x, y);
+        if (Math.abs(d.held.x - x) > 0.5 || d.held.under.length || !d.away || Math.abs(d.feet - d.line) > 0.5) {
+          beside.push(`${Math.round(x - r.left)} px from the left of ${name(el)}: ${d.away ? "away" : "on " + name(d.frame)}, feet at ${Math.round(d.held.x)}`);
+        }
+      }
+    }
+    // At 1280 px the frames leave a margin at the sides of the page, where the feet can be beside them.
+    expect(beside.length === 0 && (width !== 1280 || tried > 0), `at ${width} px, the stick figure let go beside the end of a box, with no line under its feet, goes through the portals and not onto the box (${beside.join(" | ") || tried + " places"})`);
+    // Let go with its feet just inside an end of the line of .logs, whose line is always whole, or as
+    // near the end as the figure carried gets, it lands on that line, moved in until it stands wholly
+    // on it.
+    const ends = [];
+    for (const end of ["left", "right"]) {
+      const logs = p.$(".logs"), r = await see(logs, true), x = end === "left" ? Math.max(r.left + 3, 24) : Math.min(r.right - 3, doc.clientWidth - 24);
+      const d = await drop(x, r.top - 40);
+      if (Math.abs(d.held.x - x) > 0.5 || d.away || d.frame !== logs || Math.abs(d.feet - d.line) > 0.5 || !d.inside) {
+        ends.push(`${end}: ${d.away ? "away" : "on " + name(d.frame)}, feet at ${Math.round(d.held.x)} of ${Math.round(r.left)} to ${Math.round(r.right)}${d.inside ? "" : ", over the end"}`);
+      }
+    }
+    expect(ends.length === 0, `at ${width} px, the stick figure let go with its feet just inside an end of a line lands on that line, wholly on it (${ends.join(" | ") || "both ends of logs"})`);
     const gone = await portal(false);
     expect(gone.ok, `at ${width} px, the stick figure let go below every line falls through a portal and comes back out of another onto a line in view, without a scroll or a larger page (${gone.text})`);
     const end = await portal(true);
