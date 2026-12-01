@@ -547,8 +547,6 @@ const (
 	writeOrderUnmodeled = "exact write errors: loose, an access that the model does not take"
 	// writeOrderForced is a write of an instance that reads by a path that the test forces.
 	writeOrderForced = "exact write errors: loose, a path that the test forces"
-	// writeOrderSQLite is a write whose walk SQLite fails, for a text that is too long.
-	writeOrderSQLite = "exact write errors: loose, a walk that SQLite fails"
 	// writeOrderUnique is an update that sets the key and gave `UNIQUE constraint failed`, where a
 	// row that it changed before the first evaluation error may have met the key of another.
 	writeOrderUnique = "exact write errors: loose, a new key that may meet another before the evaluation error"
@@ -578,33 +576,33 @@ func (p *pair) writeOrder(c stmttest.Call, s stmt.Statement, args []any, got ans
 		p.count(writeOrderTooBig)
 		return false, ""
 	}
-	if p.i.e.Forced() {
-		p.count(writeOrderForced)
-		return false, ""
+	// Without the model's access, or with a path that the test forces, the walk decides an expression
+	// without a column that fails, which comes before any row, and nothing else.
+	var access *stmttest.WriteAccess
+	if sel, selArgs := stmttest.SelectOf(s, args); sel != nil && !p.i.e.Forced() {
+		if a, ok := p.modelAccess(sel, selArgs); ok {
+			access = &a
+		}
 	}
-	sel, selArgs := stmttest.SelectOf(s, args)
-	if sel == nil {
-		p.count(writeOrderUnmodeled)
-		return false, ""
-	}
-	a, ok := p.modelAccess(sel, selArgs)
-	if !ok {
-		p.count(writeOrderUnmodeled)
-		return false, ""
-	}
-	f, err := stmttest.FirstFailure(a, s, args, func(src string, args []any) ([]string, error) {
-		answer := p.o.run(p.t, src, args...)
+	// The queries of the walk are longer than the length limit, which bounds the text of a statement
+	// too, and a text that is too long is judged by the rules of text, so they run without it.
+	f, err := stmttest.FirstFailure(access, s, args, func(src string, args []any) ([]string, error) {
+		answer := p.o.unlimited(p.t, src, args...)
 		if answer.err != "" {
 			return nil, errors.New(answer.err)
 		}
 		return answer.rows, nil
 	})
-	if err != nil {
-		if !strings.HasPrefix(err.Error(), tooBig) {
-			p.t.Fatalf("the walk of %q with %#v: %v", c.Src, args, err)
+	if errors.Is(err, stmttest.ErrNoAccess) {
+		if p.i.e.Forced() {
+			p.count(writeOrderForced)
+		} else {
+			p.count(writeOrderUnmodeled)
 		}
-		p.count(writeOrderSQLite)
 		return false, ""
+	}
+	if err != nil {
+		p.t.Fatalf("the walk of %q with %#v: %v", c.Src, args, err)
 	}
 	due := f != nil && f.Kind != nil
 	switch got.err {

@@ -10,6 +10,7 @@ import (
 	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
+	"maragu.dev/s4ql/internal/sqlite"
 )
 
 // arithmeticColumns are the columns of the table t of the tests of the rules of arithmetic: a key of
@@ -179,6 +180,231 @@ func TestJustifyWithin(t *testing.T) {
 		for _, src := range asked {
 			is.True(t, !strings.Contains(src, `"k" > `), src)
 		}
+	})
+}
+
+// walkTable of the tests of [stmttest.FirstFailure]: the table u, with an INT key, two INT columns
+// that take NULL, a and b, with an index on a in descending order, and one that does not, c.
+var walkTable = stmttest.WriteAccess{
+	Columns: []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "a", Type: "INT", Nullable: true},
+		{Name: "b", Type: "INT", Nullable: true}, {Name: "c", Type: "INT"}},
+	Indexes: []stmttest.TableIndex{{Name: "u_a", Columns: []stmttest.IndexKeyColumn{{Position: 1, Descending: true}}}},
+}
+
+// walkQuery of SQLite on a database of the table of [walkTable] with the rows, for
+// [stmttest.FirstFailure]: each row of a select as its values joined by a comma.
+func walkQuery(t *testing.T, rows ...string) func(src string, args []any) ([]string, error) {
+	t.Helper()
+	c, err := sqlite.Open(":memory:")
+	is.NotError(t, err)
+	t.Cleanup(func() { _ = c.Close() })
+	is.NotError(t, c.Exec("create table u (k int primary key, a int, b int, c int not null) strict, without rowid"))
+	is.NotError(t, c.Exec("create index u_a on u (a desc)"))
+	for _, r := range rows {
+		is.NotError(t, c.Exec("insert into u values "+r))
+	}
+	return func(src string, args []any) ([]string, error) {
+		s, err := c.Prepare(src)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = s.Finalize() }()
+		for i, a := range args {
+			switch a := a.(type) {
+			case int64:
+				err = s.BindInt64(i+1, a)
+			case nil:
+				err = s.BindNull(i + 1)
+			default:
+				t.Fatalf("an argument of type %T", a)
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+		var got []string
+		for {
+			ok, err := s.Step()
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				return got, nil
+			}
+			var values []string
+			for i := range s.ColumnCount() {
+				switch s.ColumnType(i) {
+				case sqlite.TypeNull:
+					values = append(values, "null")
+				case sqlite.TypeInteger:
+					values = append(values, fmt.Sprint(s.ColumnInt64(i)))
+				default:
+					t.Fatalf("a value of type %v in %q", s.ColumnType(i), src)
+				}
+			}
+			got = append(got, strings.Join(values, ","))
+		}
+	}
+}
+
+func TestFirstFailure(t *testing.T) {
+	full := walkTable
+	full.Access = stmttest.Access{Full: true}
+	positiveA := walkTable
+	positiveA.Access = stmttest.Access{Index: "u_a", Lower: int64(0), LowerOpen: true}
+	positiveA.Range = []stmt.Condition{{Column: stmt.Name{Value: "a"}, Operator: stmt.OpGreater, Value: stmt.Term{Value: stmt.Integer(0)}}}
+	key3 := walkTable
+	key3.Access = stmttest.Access{Get: true, Pins: []any{int64(3)}}
+	key3.Range = []stmt.Condition{{Column: stmt.Name{Value: "k"}, Operator: stmt.OpEqual, Value: stmt.Term{Value: stmt.Integer(3)}}}
+
+	// at is the failure of the kind at the operator op whose node starts where the text of src first
+	// has node, as of the row of the key, in the WHERE if inWhere, after changed changed rows.
+	at := func(src, node string, kind error, op stmt.ExpressionKind, key string, inWhere bool, changed int) stmttest.Failure {
+		return stmttest.Failure{Kind: kind, Op: op, Offset: strings.Index(src, node), Row: key, InWhere: inWhere, Changed: changed}
+	}
+	tests := []struct {
+		name   string
+		src    string
+		args   []any
+		access *stmttest.WriteAccess
+		rows   []string
+		// want of the failure, with the text of its operator and its occurrence, or nil for none.
+		want func(src string) *stmttest.Failure
+	}{
+		{
+			name:   "should read the rows of a delete forward in the order of the key and give the first that fails",
+			src:    "delete from u where 10 / b > 0",
+			access: &full,
+			rows:   []string{"(1, 1, 5, 0)", "(2, 1, 0, 0)", "(3, 1, 0, 0)"},
+			want: func(src string) *stmttest.Failure {
+				f := at(src, "10 / b", expr.ErrDivisionByZero, stmt.ExprDivide, "2", true, 0)
+				return &f
+			},
+		},
+		{
+			name:   "should stop the conditions of a row at the first that is not true, in the order of the text",
+			src:    "delete from u where b > 0 and 10 / (b - 1) > 0 and 10 / (b - b) > 0",
+			access: &full,
+			rows:   []string{"(1, 1, 0, 0)", "(2, 1, 1, 0)"},
+			want: func(src string) *stmttest.Failure {
+				f := at(src, "10 / (b - 1)", expr.ErrDivisionByZero, stmt.ExprDivide, "2", true, 0)
+				return &f
+			},
+		},
+		{
+			name:   "should compute the left operand before the right one, and the operands before their operator",
+			src:    "delete from u where (a + 1) + (10 / b) > 0",
+			access: &key3,
+			rows:   []string{"(1, 0, 0, 0)", "(3, 9223372036854775807, 0, 0)"},
+			want: func(src string) *stmttest.Failure {
+				f := at(src, "a + 1", expr.ErrOverflow, stmt.ExprAdd, "3", true, 0)
+				return &f
+			},
+		},
+		{
+			name:   "should read only the rows of the access, in the order of its index, and change them in one pass",
+			src:    "update u set b = 10 / b where a > 0",
+			access: &positiveA,
+			rows:   []string{"(1, 10, 0, 0)", "(2, 20, 0, 0)", "(3, 0, 0, 0)", "(4, null, 0, 0)"},
+			want: func(src string) *stmttest.Failure {
+				f := at(src, "10 / b", expr.ErrDivisionByZero, stmt.ExprDivide, "2", false, 0)
+				return &f
+			},
+		},
+		{
+			name:   "should change the rows of an update that sets a column of its index in the order of the primary key",
+			src:    "update u set a = 10 / b where a > 0",
+			access: &positiveA,
+			rows:   []string{"(1, 10, 0, 0)", "(2, 20, 0, 0)"},
+			want: func(src string) *stmttest.Failure {
+				f := at(src, "10 / b", expr.ErrDivisionByZero, stmt.ExprDivide, "1", false, 0)
+				return &f
+			},
+		},
+		{
+			name:   "should give the change of a row in one pass before the WHERE of a later row",
+			src:    "update u set b = 10 / b where 100 / a > 0",
+			access: &full,
+			rows:   []string{"(1, 10, 1, 0)", "(2, 10, 0, 0)", "(3, 0, 0, 0)"},
+			want: func(src string) *stmttest.Failure {
+				f := at(src, "10 / b", expr.ErrDivisionByZero, stmt.ExprDivide, "2", false, 1)
+				return &f
+			},
+		},
+		{
+			name:   "should evaluate the WHERE of every row first for an update with RETURNING",
+			src:    "update u set b = 10 / b where 100 / a > 0 returning *",
+			access: &full,
+			rows:   []string{"(1, 10, 1, 0)", "(2, 10, 0, 0)", "(3, 0, 0, 0)"},
+			want: func(src string) *stmttest.Failure {
+				f := at(src, "100 / a", expr.ErrDivisionByZero, stmt.ExprDivide, "3", true, 0)
+				return &f
+			},
+		},
+		{
+			name:   "should compute the values of SET in the order of the text",
+			src:    "update u set b = a + 1, c = 10 / b",
+			access: &full,
+			rows:   []string{"(1, 9223372036854775807, 0, 0)"},
+			want: func(src string) *stmttest.Failure {
+				f := at(src, "a + 1", expr.ErrOverflow, stmt.ExprAdd, "1", false, 0)
+				return &f
+			},
+		},
+		{
+			name:   "should check NOT NULL of a column that a value with a column sets, after the values of SET",
+			src:    "update u set c = a + 1, b = 10 / b",
+			access: &full,
+			rows:   []string{"(1, 1, 1, 0)", "(2, null, 1, 0)"},
+			want: func(string) *stmttest.Failure {
+				return &stmttest.Failure{NotNull: "c", Row: "2", Changed: 1}
+			},
+		},
+		{
+			name:   "should fail NULL for a column that does not take it on the first row that the WHERE holds for, where no value has a column",
+			src:    "update u set c = null where 100 / a > 0",
+			access: &full,
+			rows:   []string{"(1, 0, 0, 0)", "(2, 1, 0, 0)"},
+			want: func(src string) *stmttest.Failure {
+				f := at(src, "100 / a", expr.ErrDivisionByZero, stmt.ExprDivide, "1", true, 0)
+				return &f
+			},
+		},
+		{
+			name:   "should compute an expression without a column before any row, those of SET first",
+			src:    "update u set b = 1 + ? where a = 2 * ?",
+			args:   []any{int64(9223372036854775807), int64(9223372036854775807)},
+			access: nil,
+			want: func(src string) *stmttest.Failure {
+				f := at(src, "1 + ?", expr.ErrOverflow, stmt.ExprAdd, "", false, 0)
+				f.Constant = true
+				return &f
+			},
+		},
+		{
+			name:   "should give no failure where no operator shows a quirk on a row that it reads",
+			src:    "update u set b = 10 / b where a > 0",
+			access: &positiveA,
+			rows:   []string{"(1, 10, 1, 0)", "(2, 0, 0, 0)"},
+			want:   func(string) *stmttest.Failure { return nil },
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			s, err := stmt.Check(test.src)
+			is.NotError(t, err)
+			got, err := stmttest.FirstFailure(test.access, s, test.args, walkQuery(t, test.rows...))
+			is.NotError(t, err)
+			want := test.want(test.src)
+			is.Equal(t, fmt.Sprint(want), fmt.Sprint(got))
+		})
+	}
+
+	t.Run("should give ErrNoAccess without an access where no expression without a column fails", func(t *testing.T) {
+		s, err := stmt.Check("delete from u where a = 10 / b")
+		is.NotError(t, err)
+		_, err = stmttest.FirstFailure(nil, s, nil, walkQuery(t))
+		is.Error(t, stmttest.ErrNoAccess, err)
 	})
 }
 

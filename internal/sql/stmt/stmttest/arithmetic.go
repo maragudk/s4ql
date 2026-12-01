@@ -683,7 +683,10 @@ func (f Failure) String() string {
 // modelled: a statement whose query SQLite fails, as for such a text, gives SQLite's error. Neither
 // the length of a record nor the uniqueness of a new key is modelled either: a row that an update
 // changes may fail them after its values are computed, as [Failure.Changed] lets a caller judge.
-func FirstFailure(a WriteAccess, s stmt.Statement, args []any, query func(src string, args []any) ([]string, error)) (*Failure, error) {
+//
+// Without an access, a nil a, it gives the failure of an expression without a column, which comes
+// whatever the access, or [ErrNoAccess] where none fails.
+func FirstFailure(a *WriteAccess, s stmt.Statement, args []any, query func(src string, args []any) ([]string, error)) (*Failure, error) {
 	var table stmt.Name
 	var where []stmt.Condition
 	var set []stmt.Assignment
@@ -705,6 +708,9 @@ func FirstFailure(a WriteAccess, s stmt.Statement, args []any, query func(src st
 	var w walk
 	if f, err := w.constants(set, where, args, query); f != nil || err != nil {
 		return f, err
+	}
+	if a == nil {
+		return nil, ErrNoAccess
 	}
 	if a.Access.None {
 		return nil, nil
@@ -787,47 +793,74 @@ func FirstFailure(a WriteAccess, s stmt.Statement, args []any, query func(src st
 		}
 		return strings.Join(by, ", ")
 	}
-	name := Quote(table.Value)
-	src := `select "s4ql row", "s4ql where", case when "s4ql where" = 0 then ` + changes + ` end, ` + Quote(a.Columns[key].Name) +
-		` from (select row_number() over (order by ` + order(read) + `) as "s4ql row", ` + conditions + ` as "s4ql where", * from ` + name + rangeText +
-		`) as ` + name + ` order by ` + order(change)
-	rows, err := query(src, slices.Concat(changeArgs, conditionArgs, rangeArgs))
-	if err != nil {
-		return nil, err
-	}
+	// Two queries, neither of which puts a whole row in a record, which could be longer than the
+	// length limit: the WHERE of each row in the order of the access, and the change of each row that
+	// it holds for in the order of the change.
+	name, primary := Quote(table.Value), Quote(a.Columns[key].Name)
 	type row struct {
 		read          int
 		where, change int // 0 for NULL
 		matched       bool
 		key           string
 	}
+	parse := func(text string) (int, string, error) {
+		code, key, ok := strings.Cut(text, ",")
+		if !ok {
+			return 0, "", fmt.Errorf("a row %q of the walk", text)
+		}
+		if code == "null" {
+			return 0, key, nil
+		}
+		n, err := strconv.Atoi(code)
+		if err != nil {
+			return 0, "", fmt.Errorf("a row %q of the walk: %w", text, err)
+		}
+		return n, key, nil
+	}
+	rows, err := query("select "+conditions+", "+primary+" from "+name+rangeText+" order by "+order(read), slices.Concat(conditionArgs, rangeArgs))
+	if err != nil {
+		return nil, err
+	}
 	var walked []row
-	for _, text := range rows {
-		parts := strings.SplitN(text, ",", 4)
-		if len(parts) != 4 {
-			return nil, fmt.Errorf("a row %q of the walk", text)
+	byKey := map[string]int{}
+	for i, text := range rows {
+		code, k, err := parse(text)
+		if err != nil {
+			return nil, err
 		}
-		var r row
-		var err error
-		if r.read, err = strconv.Atoi(parts[0]); err != nil {
-			return nil, fmt.Errorf("a row %q of the walk: %w", text, err)
+		byKey[k] = i
+		walked = append(walked, row{read: i, where: code, matched: strings.HasPrefix(text, "0,"), key: k})
+	}
+	// The rows that the WHERE holds for, in the order of the change, with the code of their change.
+	var changing []row
+	if update {
+		rows, err := query("select case when "+conditions+" = 0 then "+changes+" end, "+primary+" from "+name+rangeText+" order by "+order(change),
+			slices.Concat(conditionArgs, changeArgs, rangeArgs))
+		if err != nil {
+			return nil, err
 		}
-		for i, p := range []*int{&r.where, &r.change} {
-			if parts[i+1] == "null" {
-				continue
+		for _, text := range rows {
+			code, k, err := parse(text)
+			if err != nil {
+				return nil, err
 			}
-			if *p, err = strconv.Atoi(parts[i+1]); err != nil {
-				return nil, fmt.Errorf("a row %q of the walk: %w", text, err)
+			i, ok := byKey[k]
+			if !ok {
+				return nil, fmt.Errorf("a row of the key %v in the order of the change and not in the order of the access", k)
+			}
+			if walked[i].matched {
+				r := walked[i]
+				r.change = code
+				changing = append(changing, r)
 			}
 		}
-		r.matched, r.key = parts[1] == "0", parts[3]
-		walked = append(walked, r)
 	}
 	// The first row, in the order of the access, whose WHERE fails or, with nullFor, holds.
 	var first *row
 	for i, r := range walked {
-		if (r.where > 0 || nullFor != "" && r.matched) && (first == nil || r.read < first.read) {
+		if r.where > 0 || nullFor != "" && r.matched {
 			first = &walked[i]
+			break
 		}
 	}
 	whereFailure := func(changed int) *Failure {
@@ -847,8 +880,8 @@ func FirstFailure(a WriteAccess, s stmt.Statement, args []any, query func(src st
 		}
 	}
 	changed := 0
-	for _, r := range walked {
-		if !r.matched || first != nil && r.read >= first.read {
+	for _, r := range changing {
+		if first != nil && r.read >= first.read {
 			continue
 		}
 		if r.change > 0 {
@@ -860,6 +893,10 @@ func FirstFailure(a WriteAccess, s stmt.Statement, args []any, query func(src st
 	}
 	return whereFailure(changed), nil
 }
+
+// ErrNoAccess is the error of [FirstFailure] for a statement without an access whose expressions
+// without a column do not fail.
+var ErrNoAccess = errors.New("no access to walk the rows by")
 
 // walk of [FirstFailure]: the steps of its queries, each an operator, or a check of NOT NULL of a
 // column, which a query gives as four times its number from 1, plus 1, 2, or 3 for an operator, the

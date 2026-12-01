@@ -141,8 +141,10 @@
 # Required here since the fixes after the review of the workload of 2026-11-25, where
 # TestDifferential no longer reaches it three times in a run: a third of the total that day.
 # The fixes after the review of the engine's checks of arithmetic of 2026-11-25, with 80 sequences
-# of the profile arithmetic: a third of the total that day.
-16	reached: arithmetic of a write whose evaluation error the model's access judges
+# of the profile arithmetic: a third of the total that day. Removed on 2026-12-01, when the rules
+# of order began to judge every update and delete without a subquery that pair.justify judged by
+# the model's access, which none reaches since:
+#   16	reached: arithmetic of a write whose evaluation error the model's access judges
 25	reached: arithmetic: table read back after an evaluation error in a write transaction
 49	reached: arithmetic: select with LIMIT that gave fewer rows than its LIMIT, whose due errors its access decides
 # The engine's differential tests of several statements in one Exec of 2026-11-26: a third of the
