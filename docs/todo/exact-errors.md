@@ -87,3 +87,24 @@ At the default size of `TestDifferential`, the 38 writes that gave `string or bl
 ### Open
 
 - **The message of `string or blob too big` names no operator,** so two texts that are too long on one row or on two are not told apart. The engine drops the `*expr.Error` when it turns `expr.ErrTooLong` into SQLite's error (`fromExpr`); keeping it in the chain would let the check compare the operator and the offset.
+
+## Step 3: a text without a column is a step (builder exact-constant-text, branch `exact-constant-text`)
+
+The rules of order compute a text without a column as every other expression without a column since 2026-12-01 ([text-functions.md](text-functions.md#the-checks-of-constant-text-made-exact)), so the walk now knows its place.
+
+### Built and tested
+
+- **`stmttest.FirstFailure`** makes a concatenation and a call without a column a step: among the expressions without a column, before any row, in one sequence with arithmetic, and as a part of an expression with a column, on each row before the operator that holds it. A literal or an argument longer than the limit fails before anything (`Failure.Leaf`). `WriteWalk.LongText` is gone, and so is the loose kind "exact write errors: loose, a text without a column too long": its writes are judged, as "exact write errors: a text without a column too long, due and given", which takes over its floor in `TestDifferential.kinds`.
+- **`pair.constantOrder`** judges what `pair.writeOrder` leaves: a select, and an update or a delete with a subquery outside a read-only transaction, must give the first failure of its expressions without a column, `stmttest.ConstantFailure`, or else of those of its first subquery that the rules compute, before anything of its rows. Kind "exact constant errors: a select or a statement with a subquery whose constant fails, due and given": 50 in `TestDifferential` and 31 in `TestConn_differential` at the default size, floors 16 and 10.
+- **`pair.upsertParts`** requires the failure of the first part without a column of DO UPDATE, `stmttest.UpsertPartsFailure`, before the insert, with a conflict and without one. Only `TestPair_upsert` reaches it, as the generators write no upsert.
+
+### Kept loose, each counted
+
+At the nightly's size, 400 sequences of each profile of `TestDifferential`, which passed on 2026-12-01 in 7 minutes, the rules of order judged 9,282 writes, of which 1,440 gave the first failure that was due: 164 a text without a column that is too long, and 68 one with a column. Left loose were 56 records that may be too long and 16 new keys that may meet another before the evaluation error; no text is loose any more, where step 2 left 156. `pair.constantOrder` judged 537 selects and statements with a subquery.
+
+- **A record that may be too long** and **a new key that may meet another**, as in steps 1 and 2.
+- **The constants of a later subquery** than the first that the rules compute: the rows of the subqueries before it come first, and the pair does not walk them.
+
+### Open
+
+- **The driver's check** (`pair.justifyUpsert` and `pair.checkEvaluation`) still justifies an evaluation error by SQLite's result alone. It lowers no length limit and generates no upsert, so the rules of text do not reach it.

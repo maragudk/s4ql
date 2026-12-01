@@ -399,6 +399,7 @@ arithmetic	18	6	reached: delete with RETURNING through Query ok in a write trans
 arithmetic	3	1	reached: delete with RETURNING whose rows came in the reverse of the order of the key
 arithmetic	3	1	reached: delete with a subquery attempt to write a readonly database in a read-only transaction
 arithmetic	4	1	reached: drop index attempt to write a readonly database
+arithmetic	25	8	reached: exact constant errors: a select or a statement with a subquery whose constant fails, due and given
 arithmetic	275	91	reached: exact write errors: an update or a delete judged by the rules of order
 arithmetic	60	20	reached: exact write errors: the first failure by the rules of order, due and given
 arithmetic	52	17	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
@@ -485,6 +486,7 @@ several	5	1	reached: drop table if exists attempt to write a readonly database i
 several	12	4	reached: drop table if exists did its work in a write transaction
 several	6	2	reached: drop table if exists did nothing: no table of the name exists in a read-only transaction
 several	5	1	reached: drop table if exists did nothing: no table of the name exists in a write transaction
+several	5	1	reached: exact constant errors: a select or a statement with a subquery whose constant fails, due and given
 several	180	60	reached: exact write errors: an update or a delete judged by the rules of order
 several	37	12	reached: exact write errors: the first failure by the rules of order, due and given
 several	25	8	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction

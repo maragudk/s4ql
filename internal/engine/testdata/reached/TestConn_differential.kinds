@@ -205,3 +205,8 @@
 # write that pair.writeOrder judged, and of one whose first failure was due and came.
 180	reached: exact write errors: an update or a delete judged by the rules of order
 32	reached: exact write errors: the first failure by the rules of order, due and given
+# The constants of a select and of a statement with a subquery by the rules of order, of
+# 2026-12-01, when pair.constantOrder began to require the error of an expression without a column
+# that fails, of the statement or of its first subquery that the rules compute: a third of the
+# total that day, 31, all of arithmetic, as this test lowers no length limit.
+10	reached: exact constant errors: a select or a statement with a subquery whose constant fails, due and given
