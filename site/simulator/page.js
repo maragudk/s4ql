@@ -1467,8 +1467,10 @@ function dancerStage(frame, s, move = true) {
 // has changed, as at a turn of a phone: then it ends on its line at once, standing, as the place it
 // fell to was measured at the width before, and could be past the edge of the page now. The first
 // notice of the ResizeObserver of a frame that a drop lands on comes at the width that it measured.
+// While the figure is away, see awayRestage.
 function dancerRestage() {
-  if (!dancer.box || dancer.hold || dancer.away) return;
+  if (!dancer.box || dancer.hold) return;
+  if (dancer.away) return awayRestage();
   if (dancer.fall) {
     if (dancer.box.parentElement.clientWidth === walker.width) return;
     walker.x = dancer.fall.to;
@@ -1706,11 +1708,16 @@ function dancerBack(now, portal) {
   const far = (o) => Math.max(0, lo - o.y, o.y - hi);
   const o = seen.length ? seen[Math.floor(Math.random() * seen.length)] : lines.reduce((m, o) => (far(o) < far(m) ? o : m));
   dancerStage(o.frame, o.s, false);
-  const p = dancerPath("stand"), [a, b] = span(Math.min(p.l, walker.l), Math.max(p.r, walker.r));
+  const [a, b] = landing();
   const w = dancer.away || { phase: "", portal: null };
   w.frame = o.frame;
   w.to = b > a ? a + Math.floor(Math.random() * (b - a + 1)) : a;
   if (!portal || !seen.length) return dancerArrive(now, w);
+  // The line's frame tells of a change of its width while the figure is on its way to it.
+  if (dancer.watch) {
+    dancer.watch.disconnect();
+    dancer.watch.observe(o.frame);
+  }
   const line = Math.max(o.y - PX * DH - ABOVE, barBottom() + PX * (PM + PH / 2));
   w.dy = line - o.y;
   w.phase = dancer.box.dataset.away = "open";
@@ -1719,6 +1726,27 @@ function dancerBack(now, portal) {
     const h = home(w.frame);
     return [h.left + PX * w.to + (PX * DW) / 2, h.bottom + w.dy];
   });
+}
+
+// landing is the span of the places where the figure can land and stand, on the line that
+// dancerStage measured last: see span.
+function landing() {
+  const p = dancerPath("stand");
+  return span(Math.min(p.l, walker.l), Math.max(p.r, walker.r));
+}
+
+// awayRestage measures the line that the figure comes back to again, after a change of layout while
+// it is on its way there, and moves the place where it lands onto the line if it is off it now, as
+// at a turn of a phone: the place was chosen at the width before, and could be past the edge of the
+// page now. The portal above the place, open or opening, and the figure falling out of it, follow
+// it. Before the line is chosen, it is measured when it is chosen; and a frame that is not shown any
+// more is left to dancerArrive.
+function awayRestage() {
+  const w = dancer.away, s = w.frame && stretch(w.frame);
+  if (!s) return;
+  dancerStage(w.frame, s, false);
+  const [a, b] = landing();
+  w.to = Math.max(a, Math.min(b, w.to));
 }
 
 // dancerArrive puts the figure on the line it came back to, at the time now, and ends the trip: in
