@@ -259,7 +259,7 @@ func TestEngine_box(t *testing.T) {
 		res := run(t, &simulator.Engine{}, `{`+settings+`, "end": 120000, "schedule": `+schedule+`}`)
 		l, _ := replay(t, `{`+settings+`}`, res.Request.Schedule, 120_000)
 		is.Equal(t, res.Hash, l.last.Hash)
-		is.EqualSlice(t, eventLines(t, res.Events), eventLines(t, append(l.events, l.last.Events...)))
+		is.EqualSlice(t, eventLines(t, res.Events), eventLines(t, l.events))
 		is.True(t, res.Summary.Calls["sql committed"] >= 2, fmt.Sprint(res.Summary.Calls))
 	})
 
