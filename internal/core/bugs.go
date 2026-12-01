@@ -92,4 +92,7 @@ type bugs struct {
 	// fullNotLocal makes [bugs.classify] take SQLITE_FULL for an error that is no local I/O failure,
 	// where the instance asks whether an error of the cache stops it.
 	fullNotLocal bool
+	// scanEndsAtError makes a scan of a write transaction whose step fails, as after a failed read of
+	// the cache, end as if it had given every row.
+	scanEndsAtError bool
 }

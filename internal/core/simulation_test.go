@@ -743,6 +743,17 @@ func (r *run) wentOn(ctx context.Context, n *node, what string, err error) bool 
 	return false
 }
 
+// scanFailed checks a scan of the table with the given name, in a write transaction of a caller of
+// n, that gave its rows without an error, and began when the disk of n had made the given number of
+// failures: no failure of the disk came while it ran. A scan does not yield to another task, so a
+// failure that came while it ran failed one of its reads, or a write of SQLite's page cache to the
+// write-ahead log, and must have ended the scan with an error.
+func (r *run) scanFailed(ctx context.Context, n *node, name string, faults int) {
+	if n.faults() > faults {
+		r.o.violate(ctx, r.c.world, "a scan of %q gave its rows without an error after the disk of %v failed a %v", name, n.name, n.armedKind())
+	}
+}
+
 // errAbandon is the error of a statement after which a caller gives its transaction up, because the
 // instance refused it for a reason that the faults explain.
 var errAbandon = errors.New("abandon")
@@ -913,12 +924,14 @@ func (r *run) statement(ctx context.Context, n *node, tx *core.Tx, m *mtx) error
 			// or without, in either direction.
 			ci, scan := randomScan(h, t)
 			var got []string
+			faults := n.faults()
 			for values, err := range tx.ScanIndex(ctx, name, scan) {
 				if err != nil {
 					return refused("scan by a key", err)
 				}
 				got = append(got, text(values))
 			}
+			r.scanFailed(ctx, n, name, faults)
 			var want []string
 			for _, values := range t.scanned(ci, scan) {
 				want = append(want, text(values))
@@ -934,12 +947,14 @@ func (r *run) statement(ctx context.Context, n *node, tx *core.Tx, m *mtx) error
 
 		default:
 			var got []string
+			faults := n.faults()
 			for values, err := range tx.Scan(ctx, name) {
 				if err != nil {
 					return refused("scan", err)
 				}
 				got = append(got, text(values))
 			}
+			r.scanFailed(ctx, n, name, faults)
 			var want []string
 			for _, values := range t.sorted() {
 				want = append(want, text(values))

@@ -51,6 +51,7 @@ var plantable = map[string]func(b *bugs){
 	"localAsBroken":         func(b *bugs) { b.localAsBroken = true },
 	"writeFailsTxOnly":      func(b *bugs) { b.writeFailsTxOnly = true },
 	"fullNotLocal":          func(b *bugs) { b.fullNotLocal = true },
+	"scanEndsAtError":       func(b *bugs) { b.scanEndsAtError = true },
 }
 
 // Planted reports whether o has a planted bug.
