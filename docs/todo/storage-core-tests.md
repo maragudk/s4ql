@@ -45,3 +45,26 @@ Status: open. What the tests of `internal/core` and the simulation harness do no
   5. A slow disk as time, by a sleep of the host around calls into the cache. No planted bug found yet.
 
   The post's out-of-order completion and partly applied operations do not apply, because the scheduler never has two goroutines in SQLite.
+
+## The calls of a transaction after a stop (2026-12-01)
+
+Status: map done; the change follows in the same branch (`stop-ending-calls`). The spec's rule "every later call returns an error that carries the cause" was followed by the statements and `Tx.Commit`, and not by every call that ends a transaction. The map below is of `internal/core` as it stood at `b825200f`. "The stop" is `DB.Err()`, which wraps `ErrStopped` and the cause; "lease" is the error of the end by the lease task, which wraps `ErrTxLeaseLost`. A stop for the disk can come from a statement of the same write transaction (SQLite may then have rolled back the cache's transaction, which `Autocommit` shows), from another connection (a read transaction, a reader's open), from a commit, its sync, or its checkpoint, or from replay, which runs only while no write transaction is open but while a read transaction can be. A write transaction whose own statement failed for the disk has `Tx.failed` set to an error that wraps the stop; one that failed for another reason has an error without it.
+
+| Call | Today after a stop | Change |
+|---|---|---|
+| `Tx` statements: `CreateTable`, `DropTable`, `CreateIndex`, `DropIndex`, `Upsert`, `Insert`, `Delete`, `Get`, `Table`, `Tables`, `Index`, `Indexes`, `Annotate`, `Savepoint`, `Serving`, `Keys`, `KeysBy`, `KeySet.Add`, `KeySet.All` | The stop, by `Tx.check`, unless the lease task had ended the transaction (lease) or the transaction had failed for another reason before the stop (`Tx.failed` without the cause). A set that is gone gives `ErrInvalid` first. | The stop wins over the lease and over `Tx.failed`. |
+| `Tx.Scan`, `ScanRange`, `ScanIndex` | The stop at the start and at each row (`Tx.aborted`), but lease at each row of a transaction that the lease task marked. | The stop wins at each row. |
+| `Tx.Release`, `Tx.RollbackTo` | Run on an instance that has stopped and is not closed: nil, or SQLite's error without the cause; after `DB.Close` the stop. Lease and `Tx.failed` as above. | The stop, without running. |
+| `Keys` when `f` returned nil and the stop came before the drop of the set | Nil if SQLite still drops the set. | The stop. |
+| `Tx.Commit` | The stop, but lease when the lease task had ended the transaction, and `Tx.failed` without the cause for one that failed for another reason. | The stop wins over both. |
+| `Tx.Rollback` | The stop only when SQLite had already ended the cache's transaction (fix of 2026-12-01). Nil when the cache's transaction is intact, when the lease task ended the transaction (also when its end crossed the I/O error), and after `DB.Close`. | The stop, in every one of these states but after `DB.Close`. |
+| `Tx.Lost` | The lease error or nil: it reports the lease, not the stop. | None. |
+| `ReadTx` reads: `Get`, `Table`, `Tables`, `Index`, `Indexes`, `ScanPlan`, `Scan`, `ScanRange`, `ScanIndex`, `Serving` | The stop. | None. |
+| `ReadTx.Close` | Nil: the rollback of a read gives no failure that the core sees, and `ReadTx.end` drops SQLite's "no transaction is active". Nil after `DB.Close` too. | The stop, but after `DB.Close`. The read transaction ends and frees its reader all the same. |
+| `Reader.Read`, `DB.Begin`, `DB.Reader`, `DB.Wait`, `DB.Err` | The stop. | None. |
+| `Reader.Close` | Ends the read transaction, if one is open, and closes the connection: nil, or an error of the close. | None: it is the close of a connection, not of a transaction. |
+| `DB.Close` | Nil after a stop, unless the release of the lease or the close of a connection fails; a second call nil. After a local failure the last connection leaves the write-ahead log (`keepLogLocked`). | None: see the decision below. |
+| A second `Tx.Commit` or `Tx.Rollback`, a second `ReadTx.Close` | `ErrTxDone`. | None. |
+| `Tx.endForLease` (no call; the log) | Logs `transaction_ended` with outcome `failed`, at Warn, with SQLite's "cannot rollback - no transaction is active", when SQLite had already ended the cache's transaction. | Takes that state for `errTxEnded`, as `Tx.Rollback` does, and logs outcome `rolled_back` at Info. |
+
+Every ending call still ends the transaction and frees what it holds when it returns the stop.
