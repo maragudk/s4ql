@@ -275,26 +275,34 @@ func (r *report) reads(rd reader, built any) {
 	if s == nil {
 		return
 	}
-	switch a := s.access; {
-	case a.none:
-		r.access = "none"
-	case a.full():
-		r.access = "full_scan"
-	case a.index != "":
-		r.access, r.index = "index", a.index
-	default:
-		r.access = "primary_key"
-	}
-	switch s.access.order {
-	case delivered:
-		r.order = "delivered"
-	case sorted:
-		r.order = "sorted"
-	}
+	r.access, r.index, r.order = s.access.describe()
 	r.reader, r.before, r.read = rd, rd.rowsRead(), s.subqueries
 	for _, sub := range s.subqueries {
 		r.before -= sub.rows
 	}
+}
+
+// describe the access as the event of a statement names it: its kind as [attrAccess] says, the name
+// of its index for an access by an index as [attrIndex] says, and how its rows come in the order of
+// ORDER BY as [attrOrder] says.
+func (a access) describe() (kind, index, order string) {
+	switch {
+	case a.none:
+		kind = "none"
+	case a.full():
+		kind = "full_scan"
+	case a.index != "":
+		kind, index = "index", a.index
+	default:
+		kind = "primary_key"
+	}
+	switch a.order {
+	case delivered:
+		order = "delivered"
+	case sorted:
+		order = "sorted"
+	}
+	return kind, index, order
 }
 
 // doesNothing reports whether the sink s of the statement is [nothing], and records it for a
