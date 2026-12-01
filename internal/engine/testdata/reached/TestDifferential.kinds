@@ -1019,5 +1019,8 @@
 # left loose, a text without a column, 15, and a record that may be too long, 12. They replace the
 # tally of every write that gave a text or a record too long, 38 at the first recount.
 3	reached: exact write errors: a text with a column too long, due and given
-5	reached: exact write errors: loose, a text without a column too long
 4	reached: exact write errors: loose, a record that may be too long
+# Renamed on 2026-12-01, when stmttest.FirstFailure made a text without a column a step of the
+# expressions without a column, before any row, so that the writes that it left loose are judged:
+#   5	reached: exact write errors: loose, a text without a column too long
+5	reached: exact write errors: a text without a column too long, due and given

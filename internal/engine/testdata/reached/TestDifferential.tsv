@@ -4004,9 +4004,9 @@ arithmetic	15	5	reached: delete without WHERE ok, no row found
 arithmetic	37	12	reached: delete without WHERE ok, rows changed
 arithmetic	40	13	reached: drop index no such index
 arithmetic	44	14	reached: drop index ok
-arithmetic	304	101	reached: exact write errors: an update or a delete judged by the rules of order
+arithmetic	305	101	reached: exact write errors: an update or a delete judged by the rules of order
 arithmetic	3	1	reached: exact write errors: loose, a record that may be too long
-arithmetic	75	25	reached: exact write errors: the first failure by the rules of order, due and given
+arithmetic	76	25	reached: exact write errors: the first failure by the rules of order, due and given
 arithmetic	7	2	reached: insert into BLOB UNIQUE constraint failed
 arithmetic	15	5	reached: insert into BLOB a value of another type
 arithmetic	145	48	reached: insert into BLOB ok
@@ -4838,10 +4838,10 @@ textfunctions	3	1	reached: delivered select whose rows that tie came in the orde
 textfunctions	47	15	reached: drop index no such index
 textfunctions	27	9	reached: drop index ok
 textfunctions	10	3	reached: exact write errors: a text with a column too long, due and given
-textfunctions	338	112	reached: exact write errors: an update or a delete judged by the rules of order
+textfunctions	15	5	reached: exact write errors: a text without a column too long, due and given
+textfunctions	353	117	reached: exact write errors: an update or a delete judged by the rules of order
 textfunctions	9	3	reached: exact write errors: loose, a record that may be too long
-textfunctions	15	5	reached: exact write errors: loose, a text without a column too long
-textfunctions	23	7	reached: exact write errors: the first failure by the rules of order, due and given
+textfunctions	38	12	reached: exact write errors: the first failure by the rules of order, due and given
 textfunctions	7	2	reached: insert into BLOB UNIQUE constraint failed
 textfunctions	17	5	reached: insert into BLOB a value of another type
 textfunctions	84	28	reached: insert into BLOB ok

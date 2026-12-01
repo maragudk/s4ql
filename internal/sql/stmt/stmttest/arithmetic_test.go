@@ -290,9 +290,8 @@ func TestFirstFailure(t *testing.T) {
 		limit int
 		// want of the failure, with the text of its operator and its occurrence, or nil for none.
 		want func(src string) *stmttest.Failure
-		// longText and longRecord are what the walk must report of a text without a column and of a
-		// record that are too long.
-		longText, longRecord bool
+		// longRecord is what the walk must report of a record that may be too long.
+		longRecord bool
 	}{
 		{
 			name:   "should read the rows of a delete forward in the order of the key and give the first that fails",
@@ -458,37 +457,93 @@ func TestFirstFailure(t *testing.T) {
 			},
 		},
 		{
-			name:     "should report a concatenation without a column that is too long, and make it no step",
-			src:      "delete from v where s = ? || ?",
-			args:     []any{strings.Repeat("y", 600), strings.Repeat("y", 600)},
-			access:   &textTable,
-			rows:     []string{"insert into v values (1, 0, 'x')"},
-			limit:    1000,
-			want:     func(string) *stmttest.Failure { return nil },
-			longText: true,
-		},
-		{
-			name:     "should report an argument that is too long",
-			src:      "delete from v where s = ?",
-			args:     []any{strings.Repeat("y", 1001)},
-			access:   &textTable,
-			rows:     []string{"insert into v values (1, 0, 'x')"},
-			limit:    1000,
-			want:     func(string) *stmttest.Failure { return nil },
-			longText: true,
-		},
-		{
-			name:     "should report a concatenation without a column inside one with a column, which fails too",
-			src:      "update v set s = s || (? || ?)",
-			args:     []any{strings.Repeat("y", 600), strings.Repeat("y", 600)},
-			access:   &textTable,
-			rows:     []string{"insert into v values (1, 0, 'x')"},
-			limit:    1000,
-			longText: true,
+			name:   "should fail a concatenation without a column that is too long before any row, also on an empty table",
+			src:    "delete from v where s = ? || ?",
+			args:   []any{strings.Repeat("y", 600), strings.Repeat("y", 600)},
+			access: &textTable,
+			limit:  1000,
 			want: func(src string) *stmttest.Failure {
-				f := at(src, "s || (? || ?)", expr.ErrTooLong, stmt.ExprConcat, "1", false, 0)
+				f := at(src, "? || ?", expr.ErrTooLong, stmt.ExprConcat, "", false, 0)
+				f.Constant = true
 				return &f
 			},
+		},
+		{
+			name:   "should fail a constant text of SET before an arithmetic constant of the WHERE, in one sequence",
+			src:    "update v set s = lower(? || ?) where i = 1 / ?",
+			args:   []any{strings.Repeat("y", 600), strings.Repeat("y", 600), int64(0)},
+			access: &textTable,
+			limit:  1000,
+			want: func(src string) *stmttest.Failure {
+				f := at(src, "? || ?", expr.ErrTooLong, stmt.ExprConcat, "", false, 0)
+				f.Constant = true
+				return &f
+			},
+		},
+		{
+			name:   "should fail an arithmetic constant of SET before a constant text of the WHERE",
+			src:    "update v set i = 1 / ? where s = hex(?)",
+			args:   []any{int64(0), strings.Repeat("y", 600)},
+			access: &textTable,
+			limit:  1000,
+			want: func(src string) *stmttest.Failure {
+				f := at(src, "1 / ?", expr.ErrDivisionByZero, stmt.ExprDivide, "", false, 0)
+				f.Constant = true
+				return &f
+			},
+		},
+		{
+			name:   "should fail hex without a column of the WHERE before the overflow of a row",
+			src:    "delete from v where i + 1 > 0 and s = hex(?)",
+			args:   []any{strings.Repeat("y", 500)},
+			access: &textTable,
+			rows:   []string{"insert into v values (1, 9223372036854775807, 'x')"},
+			limit:  1000,
+			want: func(src string) *stmttest.Failure {
+				f := at(src, "hex(?)", expr.ErrTooLong, stmt.ExprCall, "", false, 0)
+				f.Function, f.Constant = stmt.FuncHex, true
+				return &f
+			},
+		},
+		{
+			name:   "should fail an argument that is too long before any constant",
+			src:    "update v set i = 1 / ? where s = ?",
+			args:   []any{int64(0), strings.Repeat("y", 1001)},
+			access: &textTable,
+			limit:  1000,
+			want: func(src string) *stmttest.Failure {
+				return &stmttest.Failure{Kind: expr.ErrTooLong, Op: stmt.ExprParameter, Offset: strings.LastIndex(src, "?"), Constant: true, Leaf: true}
+			},
+		},
+		{
+			name:   "should fail a literal that is too long inside an expression before any constant",
+			src:    "update v set i = 1 / ? where s = lower('" + strings.Repeat("y", 1001) + "')",
+			args:   []any{int64(0)},
+			access: &textTable,
+			limit:  1000,
+			want: func(src string) *stmttest.Failure {
+				return &stmttest.Failure{Kind: expr.ErrTooLong, Op: stmt.ExprValue, Offset: strings.Index(src, "'"), Constant: true, Leaf: true}
+			},
+		},
+		{
+			name:   "should fail a concatenation without a column inside one with a column on the row, before the one with the column",
+			src:    "update v set s = s || (? || ?)",
+			args:   []any{strings.Repeat("y", 600), strings.Repeat("y", 600)},
+			access: &textTable,
+			rows:   []string{"insert into v values (1, 0, 'x')"},
+			limit:  1000,
+			want: func(src string) *stmttest.Failure {
+				f := at(src, "? || ?", expr.ErrTooLong, stmt.ExprConcat, "1", false, 0)
+				return &f
+			},
+		},
+		{
+			name:   "should not fail a concatenation without a column inside one with a column on an empty table",
+			src:    "update v set s = s || (? || ?)",
+			args:   []any{strings.Repeat("y", 600), strings.Repeat("y", 600)},
+			access: &textTable,
+			limit:  1000,
+			want:   func(string) *stmttest.Failure { return nil },
 		},
 		{
 			name:       "should report a record that may be too long of a row that the update changes before its first failure",
@@ -530,7 +585,6 @@ func TestFirstFailure(t *testing.T) {
 			is.NotError(t, err)
 			want := test.want(test.src)
 			is.Equal(t, fmt.Sprint(want), fmt.Sprint(got.First))
-			is.Equal(t, test.longText, got.LongText, "a text without a column too long")
 			is.Equal(t, test.longRecord, got.LongRecord, "a record too long")
 		})
 	}
