@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
@@ -49,6 +50,12 @@ var (
 	// ErrTxDone is the last error of rows whose transaction ended while a loop over them ran: the
 	// loop ends at its next row with it, and reads nothing more.
 	ErrTxDone = errors.New("s4ql: the transaction of the rows has ended")
+
+	// ErrSubqueryRows is the kind of the evaluation error of a scalar subquery that finds a second
+	// row, where SQLite takes the first, which no order decides. The error matches
+	// [expr.ErrEvaluation] too, and has the effect of every other evaluation error on its statement
+	// and its transaction: see [subqueryRowsError].
+	ErrSubqueryRows = errors.New("s4ql: subquery used as a value gave more than one row")
 
 	// errPanicked is the error in the event of a statement that panicked in the engine. The panic goes
 	// on to the caller, and the error is only in the event.
@@ -315,6 +322,22 @@ func uniqueFailed(table, column string) error {
 // longer than its limit.
 func tooBig() error {
 	return &sqlerr.Error{Code: sqlerr.CodeTooBig, ExtendedCode: sqlerr.CodeTooBig, Message: "string or blob too big", Offset: -1}
+}
+
+// subqueryRowsError is the error of a scalar subquery, at the offset of its opening parenthesis, that
+// found a second row: "s4ql: subquery used as a value gave more than one row (at offset 22)". It
+// matches [ErrSubqueryRows] and [expr.ErrEvaluation] with [errors.Is], and is not SQLite's error.
+type subqueryRowsError struct {
+	offset int
+}
+
+func (e *subqueryRowsError) Error() string {
+	return fmt.Sprintf("%v (at offset %v)", ErrSubqueryRows, e.offset)
+}
+
+// Is reports whether target is [ErrSubqueryRows] or [expr.ErrEvaluation].
+func (e *subqueryRowsError) Is(target error) bool {
+	return target == ErrSubqueryRows || target == expr.ErrEvaluation
 }
 
 // computedTooBig is SQLite's `string or blob too big` of a text that an expression computes, which

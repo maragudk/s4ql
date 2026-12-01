@@ -1515,3 +1515,75 @@ func ExistsRule(tables map[string][]TableColumn, indexes map[string]bool, s stmt
 	}
 	return ""
 }
+
+// OrderRule of the select, the update, or the delete s, which SQLite prepares, whose tables columnsOf
+// gives, by the name, as the table stores it, and its columns, in the order of the table: s4ql's "not
+// supported" for the first LIMIT, of a scalar subquery of s in the order of the text and then of the
+// select itself, whose ORDER BY does not hold every column of the primary key of its table, or that
+// has no ORDER BY; or "". The engine gives it after every other refusal of the statement that it
+// makes before the statement reads a row: those of the types of its values and of the argument of
+// a LIMIT. A table that columnsOf does not give, with nil columns, decides nothing, as SQLite does
+// not prepare such a statement.
+func OrderRule(s stmt.Statement, columnsOf func(name string) (string, []TableColumn)) string {
+	var limited []*stmt.Select
+	switch s := s.(type) {
+	case *stmt.Select:
+		for i := range s.Subqueries {
+			limited = append(limited, &s.Subqueries[i])
+		}
+		limited = append(limited, s)
+	case *stmt.Update:
+		for i := range s.Subqueries {
+			limited = append(limited, &s.Subqueries[i])
+		}
+	case *stmt.Delete:
+		for i := range s.Subqueries {
+			limited = append(limited, &s.Subqueries[i])
+		}
+	}
+	for _, q := range limited {
+		if !q.Limited() {
+			continue
+		}
+		name, columns := columnsOf(q.Table.Value)
+		if columns == nil {
+			continue
+		}
+		if rule := orderRuleOf(name, columns, q); rule != "" {
+			return rule
+		}
+	}
+	return ""
+}
+
+// orderRuleOf the select q with a LIMIT, of the table of the name and the columns: its refusal by
+// [OrderRule], or "".
+func orderRuleOf(name string, columns []TableColumn, q *stmt.Select) string {
+	var key []string
+	total := true
+	for position, c := range columns {
+		if !c.PrimaryKey {
+			continue
+		}
+		key = append(key, c.Name)
+		if !slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool { return ColumnOf(columns, o.Name) == position }) {
+			total = false
+		}
+	}
+	if total {
+		return ""
+	}
+	named := strings.Join(key, ", ")
+	if len(key) > 1 {
+		named = "(" + named + ")"
+	}
+	if q.OrderBy == nil {
+		return fmt.Sprintf("s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of %v, such as its primary key %v (at offset %v)", name, named, q.Limit.Span.Start)
+	}
+	return fmt.Sprintf("s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of %v to the ORDER BY, such as its primary key %v (at offset %v)", name, named, q.Limit.Span.Start)
+}
+
+// OrderRefusal reports whether message is of a kind of refusal that [OrderRule] gives.
+func OrderRefusal(message string) bool {
+	return strings.HasPrefix(message, "s4ql: not supported: LIMIT without ORDER BY; ") || strings.HasPrefix(message, "s4ql: not supported: LIMIT under an ORDER BY that can tie; ")
+}

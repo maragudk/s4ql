@@ -47,8 +47,12 @@ func TestArithmeticRefusals(t *testing.T) {
 		{"update t set r = i", nil, false, []string{"s4ql: not supported: the column t.i of type INTEGER for the column t.r of type REAL"}},
 		{"update t set i = null, k = k + 1", nil, false, nil},
 		{"select * from t where k = (select k from u where k + 1 = 'a')", nil, false, []string{"s4ql: not supported: a string literal compared with an expression of type integer"}},
-		{"select * from t where k = (select k from u where k + 1 = 2 limit ?)", []any{-1.5}, false, []string{"s4ql: not supported: argument 1, which is a real, for LIMIT, which takes an integer from 0"}},
-		{"select * from t where k + 0 = 1 limit ?", []any{"x"}, false, []string{"s4ql: not supported: argument 1, which is text, for LIMIT, which takes an integer from 0"}},
+		{"select * from t where k = (select k from u where k + 1 = 2 order by k limit ?)", []any{-1.5}, false, []string{"s4ql: not supported: argument 1, which is a real, for LIMIT, which takes an integer from 0"}},
+		{"select * from t where k + 0 = 1 order by k desc limit ?", []any{"x"}, false, []string{"s4ql: not supported: argument 1, which is text, for LIMIT, which takes an integer from 0"}},
+		// A LIMIT whose ORDER BY can tie, beside the refusal of its argument, which the engine gives first.
+		{"select * from t where k + 0 = 1 limit ?", []any{"x"}, false, []string{"s4ql: not supported: argument 1, which is text, for LIMIT, which takes an integer from 0",
+			"s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of t, such as its primary key k (at offset 38)"}},
+		{"select * from t where k = (select k from u where k + 1 = 2 order by r limit 1)", nil, false, []string{"s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of u to the ORDER BY, such as its primary key k (at offset 76)"}},
 		{"select * from t where k = (select k from u where x + 1 = 2)", nil, false, []string{"s4ql: not supported: correlated subquery (at offset 49)"}},
 		{"select * from t where k = -s", nil, false, []string{"s4ql: not supported: column of type TEXT in arithmetic (at offset 27)"}},
 		{"select * from t where r = s + 1", nil, false, []string{"s4ql: not supported: column of type TEXT in arithmetic (at offset 26)"}},
@@ -199,6 +203,17 @@ func TestEvaluationOf(t *testing.T) {
 			is.Equal(t, c.message, (&expr.Error{Kind: c.kind, Op: c.op, Span: stmt.Span{Start: c.offset}}).Error())
 		}
 		_, ok := stmttest.EvaluationOf("s4ql: not supported: column of type TEXT in arithmetic (at offset 3)")
+		is.True(t, !ok)
+	})
+
+	t.Run("should read the offset of the message of a subquery that gave more than one row, at no operator", func(t *testing.T) {
+		e, ok := stmttest.EvaluationOf("s4ql: subquery used as a value gave more than one row (at offset 84)")
+		is.True(t, ok)
+		is.Equal(t, stmttest.ErrSubqueryRows, e.Kind)
+		is.Equal(t, stmt.ExpressionKind(0), e.Op)
+		is.Equal(t, 84, e.Span.Start)
+
+		_, ok = stmttest.EvaluationOf("s4ql: subquery used as a value gave more than one row in + (at offset 84)")
 		is.True(t, !ok)
 	})
 }

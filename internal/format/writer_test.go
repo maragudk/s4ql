@@ -309,186 +309,193 @@ func TestCommitWriter(t *testing.T) {
 	refused := []struct {
 		name  string
 		write func(w *format.CommitWriter) error
-		// why the value is refused, as the error says it, for a value that is refused.
+		cause error
+		// why it is refused, as the error says it.
 		why string
 	}{
 		{name: "should refuse a create table without a name", write: func(w *format.CommitWriter) error {
 			return w.CreateTable(createTable("", []string{"a"}, []uint32{0}).GetCreateTable())
-		}},
+		}, cause: format.ErrMalformed, why: "create_table.table is empty"},
 		{name: "should refuse a create table without columns", write: func(w *format.CommitWriter) error {
 			return w.CreateTable(createTable("t", nil, []uint32{0}).GetCreateTable())
-		}, why: "has no columns"},
+		}, cause: format.ErrMalformed, why: "has no columns"},
 		{name: "should refuse a create table with two columns of the same name", write: func(w *format.CommitWriter) error {
 			return w.CreateTable(createTable("t", []string{"a", "A"}, []uint32{0}).GetCreateTable())
-		}, why: "columns[1] has the name \"A\", as column 0 does"},
+		}, cause: format.ErrMalformed, why: "columns[1] has the name \"A\", as column 0 does"},
 		{name: "should refuse a create table with an empty primary key", write: func(w *format.CommitWriter) error {
 			return w.CreateTable(createTable("t", []string{"a"}, nil).GetCreateTable())
-		}, why: "has no primary key"},
+		}, cause: format.ErrMalformed, why: "has no primary key"},
 		{name: "should refuse a create table whose primary key points outside its columns", write: func(w *format.CommitWriter) error {
 			return w.CreateTable(createTable("t", []string{"a"}, []uint32{2}).GetCreateTable())
-		}, why: "primary_key[0] is column 2 of 1"},
+		}, cause: format.ErrMalformed, why: "primary_key[0] is column 2 of 1"},
 		{name: "should refuse a create table whose primary key lists a column twice", write: func(w *format.CommitWriter) error {
 			return w.CreateTable(createTable("t", []string{"a", "b"}, []uint32{0, 0}).GetCreateTable())
-		}, why: "primary_key[1] lists column 0 twice"},
+		}, cause: format.ErrMalformed, why: "primary_key[1] lists column 0 twice"},
 		{name: "should refuse a column of TYPE_UNSPECIFIED", write: func(w *format.CommitWriter) error {
 			ct := createTable("t", []string{"a"}, []uint32{0}).GetCreateTable()
 			ct.GetColumns()[0].SetType(s4qlpb.Type_TYPE_UNSPECIFIED)
 			return w.CreateTable(ct)
-		}, why: "columns[0] has no type"},
+		}, cause: format.ErrMalformed, why: "columns[0] has no type"},
 		{name: "should refuse a column of a type it does not know", write: func(w *format.CommitWriter) error {
 			ct := createTable("t", []string{"a"}, []uint32{0}).GetCreateTable()
 			ct.GetColumns()[0].SetType(s4qlpb.Type(6))
 			return w.CreateTable(ct)
-		}},
+		}, cause: format.ErrNewerVersion, why: "columns[0].type is 6, which this version of s4ql does not know"},
 		{name: "should refuse a primary-key column that takes NULL", write: func(w *format.CommitWriter) error {
 			ct := createTable("t", []string{"a", "b"}, []uint32{1}).GetCreateTable()
 			ct.GetColumns()[1].SetNullable(true)
 			return w.CreateTable(ct)
-		}, why: "primary_key[0] is column 1, which takes NULL"},
+		}, cause: format.ErrMalformed, why: "primary_key[0] is column 1, which takes NULL"},
 		{name: "should refuse a default of another type than its column", write: func(w *format.CommitWriter) error {
 			return w.CreateTable(withDefault(everyType(), 1, realValue(1)).GetCreateTable())
-		}, why: "columns[1].default is a value of kind real, which a column of type TYPE_INTEGER does not hold"},
+		}, cause: format.ErrMalformed, why: "columns[1].default is a value of kind real, which a column of type TYPE_INTEGER does not hold"},
 		{name: "should refuse a default that is -0.0", write: func(w *format.CommitWriter) error {
 			return w.CreateTable(withDefault(everyType(), 2, realValue(math.Copysign(0, -1))).GetCreateTable())
-		}, why: "columns[2].default is a real that is -0.0"},
+		}, cause: format.ErrMalformed, why: "columns[2].default is a real that is -0.0"},
 		{name: "should refuse a default that is text with the character NUL", write: func(w *format.CommitWriter) error {
 			return w.CreateTable(withDefault(everyType(), 3, text("\x00")).GetCreateTable())
-		}, why: "columns[3].default is text that holds the character NUL"},
+		}, cause: format.ErrMalformed, why: "columns[3].default is text that holds the character NUL"},
 		{name: "should refuse a default that is infinite", write: func(w *format.CommitWriter) error {
 			return w.CreateTable(withDefault(everyType(), 2, realValue(math.Inf(-1))).GetCreateTable())
-		}, why: "columns[2].default is a real that is infinite"},
+		}, cause: format.ErrMalformed, why: "columns[2].default is a real that is infinite"},
 		{name: "should refuse a delete with a NULL in its key", write: func(w *format.CommitWriter) error {
 			return w.DeleteRow("t", []*s4qlpb.Value{integer(1), null()})
-		}},
+		}, cause: format.ErrMalformed, why: "values[1] is NULL, which no primary-key column takes"},
 		{name: "should refuse a create table with a field it does not know", write: func(w *format.CommitWriter) error {
 			return w.CreateTable(withUnknown(createTable("t", []string{"a"}, []uint32{0}).GetCreateTable(), 9, protowire.VarintType))
-		}},
+		}, cause: format.ErrNewerVersion, why: "create_table holds field 9, which this version of s4ql does not know"},
 		{name: "should refuse a create table whose name is not valid UTF-8", write: func(w *format.CommitWriter) error {
 			return w.CreateTable(createTable("\xff", []string{"a"}, []uint32{0}).GetCreateTable())
-		}},
+		}, cause: format.ErrMalformed, why: "create_table.table is not valid UTF-8"},
 		{name: "should refuse a drop table without a name", write: func(w *format.CommitWriter) error {
 			return w.DropTable("")
-		}},
+		}, cause: format.ErrMalformed, why: "drop_table.table is empty"},
 		{name: "should refuse a drop table whose name holds NUL", write: func(w *format.CommitWriter) error {
 			return w.DropTable("a\x00")
-		}},
+		}, cause: format.ErrMalformed, why: `drop_table.table "a\x00" holds the character NUL`},
 		{name: "should refuse a create index without a name", write: func(w *format.CommitWriter) error {
 			return w.CreateIndex(createIndex("", "t", ascending(0)).GetCreateIndex())
-		}, why: "create_index.index is empty"},
+		}, cause: format.ErrMalformed, why: "create_index.index is empty"},
 		{name: "should refuse a create index without a table name", write: func(w *format.CommitWriter) error {
 			return w.CreateIndex(createIndex("i", "", ascending(0)).GetCreateIndex())
-		}, why: "create_index.table is empty"},
+		}, cause: format.ErrMalformed, why: "create_index.table is empty"},
 		{name: "should refuse a create index with the name of its table", write: func(w *format.CommitWriter) error {
 			return w.CreateIndex(createIndex("T", "t", ascending(0)).GetCreateIndex())
-		}, why: "is the name of its table"},
+		}, cause: format.ErrMalformed, why: "is the name of its table"},
 		{name: "should refuse a create index without columns", write: func(w *format.CommitWriter) error {
 			return w.CreateIndex(createIndex("i", "t").GetCreateIndex())
-		}, why: "has no columns"},
+		}, cause: format.ErrMalformed, why: "has no columns"},
 		{name: "should refuse a create index with a column without a position", write: func(w *format.CommitWriter) error {
 			return w.CreateIndex(createIndex("i", "t", &s4qlpb.IndexColumn{}).GetCreateIndex())
-		}, why: "columns[0] has no column"},
+		}, cause: format.ErrMalformed, why: "columns[0] has no column"},
 		{name: "should refuse a create index that lists a column twice", write: func(w *format.CommitWriter) error {
 			return w.CreateIndex(createIndex("i", "t", ascending(3), descending(3)).GetCreateIndex())
-		}, why: "columns[1] lists column 3 twice"},
+		}, cause: format.ErrMalformed, why: "columns[1] lists column 3 twice"},
 		{name: "should refuse a create index with a field it does not know", write: func(w *format.CommitWriter) error {
 			return w.CreateIndex(withUnknown(createIndex("i", "t", ascending(0)).GetCreateIndex(), 9, protowire.VarintType))
-		}},
+		}, cause: format.ErrNewerVersion, why: "create_index holds field 9, which this version of s4ql does not know"},
 		{name: "should refuse a create index whose name is not valid UTF-8", write: func(w *format.CommitWriter) error {
 			return w.CreateIndex(createIndex("\xff", "t", ascending(0)).GetCreateIndex())
-		}},
+		}, cause: format.ErrMalformed, why: "create_index.index is not valid UTF-8"},
 		{name: "should refuse a drop index without a name", write: func(w *format.CommitWriter) error {
 			return w.DropIndex("")
-		}, why: "drop_index.index is empty"},
+		}, cause: format.ErrMalformed, why: "drop_index.index is empty"},
 		{name: "should refuse a drop index whose name holds NUL", write: func(w *format.CommitWriter) error {
 			return w.DropIndex("a\x00")
-		}, why: "holds the character NUL"},
+		}, cause: format.ErrMalformed, why: "holds the character NUL"},
 		{name: "should refuse an upsert without a table name", write: func(w *format.CommitWriter) error {
 			return w.UpsertRow("", []uint32{0}, []*s4qlpb.Value{integer(1)})
-		}},
+		}, cause: format.ErrMalformed, why: "upsert row table is empty"},
 		{name: "should refuse an upsert whose table name is not valid UTF-8", write: func(w *format.CommitWriter) error {
 			return w.UpsertRow("\xff", []uint32{0}, []*s4qlpb.Value{integer(1)})
-		}},
+		}, cause: format.ErrMalformed, why: "upsert row table is not valid UTF-8"},
 		{name: "should refuse an upsert without columns", write: func(w *format.CommitWriter) error {
 			return w.UpsertRow("t", nil, nil)
-		}},
+		}, cause: format.ErrMalformed, why: "upsert row.columns is empty"},
 		{name: "should refuse an upsert that lists a column twice", write: func(w *format.CommitWriter) error {
 			return w.UpsertRow("t", []uint32{0, 0}, []*s4qlpb.Value{integer(1), integer(1)})
-		}},
+		}, cause: format.ErrMalformed, why: "columns[1] lists column 0 twice"},
 		{name: "should refuse an upsert with fewer values than columns", write: func(w *format.CommitWriter) error {
 			return w.UpsertRow("t", []uint32{0, 1}, []*s4qlpb.Value{integer(1)})
-		}},
+		}, cause: format.ErrMalformed, why: "has 1 values for 2 columns"},
 		{name: "should refuse an upsert with a value without a kind", write: func(w *format.CommitWriter) error {
 			return w.UpsertRow("t", []uint32{0}, []*s4qlpb.Value{{}})
-		}},
+		}, cause: format.ErrMalformed, why: "values[0] has no kind"},
 		{name: "should refuse an upsert with a value of a kind it does not know", write: func(w *format.CommitWriter) error {
 			return w.UpsertRow("t", []uint32{0}, []*s4qlpb.Value{withUnknown(&s4qlpb.Value{}, 6, protowire.VarintType)})
-		}},
-		{name: "should refuse an upsert with a real that is NaN", why: "is a real that is NaN", write: func(w *format.CommitWriter) error {
+		}, cause: format.ErrNewerVersion, why: "values[0] holds field 6, which this version of s4ql does not know"},
+		{name: "should refuse an upsert with a real that is NaN", cause: format.ErrMalformed, why: "is a real that is NaN", write: func(w *format.CommitWriter) error {
 			return w.UpsertRow("t", []uint32{0}, []*s4qlpb.Value{realValue(math.NaN())})
 		}},
-		{name: "should refuse an upsert with text that is not valid UTF-8", why: "is text that is not valid UTF-8", write: func(w *format.CommitWriter) error {
+		{name: "should refuse an upsert with text that is not valid UTF-8", cause: format.ErrMalformed, why: "is text that is not valid UTF-8", write: func(w *format.CommitWriter) error {
 			return w.UpsertRow("t", []uint32{0}, []*s4qlpb.Value{text("\xff")})
 		}},
-		{name: "should refuse an upsert with a real that is infinite", why: "is a real that is infinite", write: func(w *format.CommitWriter) error {
+		{name: "should refuse an upsert with a real that is infinite", cause: format.ErrMalformed, why: "is a real that is infinite", write: func(w *format.CommitWriter) error {
 			return w.UpsertRow("t", []uint32{0}, []*s4qlpb.Value{realValue(math.Inf(1))})
 		}},
-		{name: "should refuse an upsert with a real that is -0.0", why: "is a real that is -0.0", write: func(w *format.CommitWriter) error {
+		{name: "should refuse an upsert with a real that is -0.0", cause: format.ErrMalformed, why: "is a real that is -0.0", write: func(w *format.CommitWriter) error {
 			return w.UpsertRow("t", []uint32{0}, []*s4qlpb.Value{realValue(math.Copysign(0, -1))})
 		}},
-		{name: "should refuse an upsert with text that holds the character NUL", why: "is text that holds the character NUL", write: func(w *format.CommitWriter) error {
+		{name: "should refuse an upsert with text that holds the character NUL", cause: format.ErrMalformed, why: "is text that holds the character NUL", write: func(w *format.CommitWriter) error {
 			return w.UpsertRow("t", []uint32{0}, []*s4qlpb.Value{text("a\x00b")})
 		}},
-		{name: "should refuse a delete with a real that is -0.0", why: "is a real that is -0.0", write: func(w *format.CommitWriter) error {
+		{name: "should refuse a delete with a real that is -0.0", cause: format.ErrMalformed, why: "is a real that is -0.0", write: func(w *format.CommitWriter) error {
 			return w.DeleteRow("t", []*s4qlpb.Value{realValue(math.Copysign(0, -1))})
 		}},
-		{name: "should refuse a delete with text that holds the character NUL", why: "is text that holds the character NUL", write: func(w *format.CommitWriter) error {
+		{name: "should refuse a delete with text that holds the character NUL", cause: format.ErrMalformed, why: "is text that holds the character NUL", write: func(w *format.CommitWriter) error {
 			return w.DeleteRow("t", []*s4qlpb.Value{text("\x00")})
 		}},
 		{name: "should refuse a delete without a table name", write: func(w *format.CommitWriter) error {
 			return w.DeleteRow("", []*s4qlpb.Value{integer(1)})
-		}},
+		}, cause: format.ErrMalformed, why: "delete row table is empty"},
 		{name: "should refuse a delete without values", write: func(w *format.CommitWriter) error {
 			return w.DeleteRow("t", nil)
-		}},
+		}, cause: format.ErrMalformed, why: "delete row has no values"},
 		{name: "should refuse a delete with more values than the key before it in the batch", write: func(w *format.CommitWriter) error {
 			if err := w.DeleteRow("t", []*s4qlpb.Value{integer(1)}); err != nil {
 				return err
 			}
 			return w.DeleteRow("t", []*s4qlpb.Value{integer(1), integer(2)})
-		}},
+		}, cause: format.ErrMalformed, why: "has 2 values, and the first key of its batch has 1"},
 		{name: "should refuse a delete with a value without a kind", write: func(w *format.CommitWriter) error {
 			return w.DeleteRow("t", []*s4qlpb.Value{{}})
-		}},
+		}, cause: format.ErrMalformed, why: "values[0] has no kind"},
 		{name: "should refuse a delete with a value with a field it does not know", write: func(w *format.CommitWriter) error {
 			return w.DeleteRow("t", []*s4qlpb.Value{withUnknown(integer(1), 7, protowire.VarintType)})
-		}},
+		}, cause: format.ErrNewerVersion, why: "values[0] holds field 7, which this version of s4ql does not know"},
 		{name: "should refuse an annotation without a kind", write: func(w *format.CommitWriter) error {
 			return w.Annotate(&s4qlpb.Annotation{})
-		}},
+		}, cause: format.ErrMalformed, why: "annotation has no kind"},
 		{name: "should refuse an annotation of a kind it does not know", write: func(w *format.CommitWriter) error {
 			return w.Annotate(withUnknown(&s4qlpb.Annotation{}, 2, protowire.BytesType))
-		}},
+		}, cause: format.ErrNewerVersion, why: "annotation holds field 2, which this version of s4ql does not know"},
 		{name: "should refuse a statement with a field it does not know", write: func(w *format.CommitWriter) error {
 			a := statement("select 1")
 			withUnknown(a.GetStatement(), 3, protowire.VarintType)
 			return w.Annotate(a)
-		}},
+		}, cause: format.ErrNewerVersion, why: "statement holds field 3, which this version of s4ql does not know"},
 		{name: "should refuse a statement whose SQL is not valid UTF-8", write: func(w *format.CommitWriter) error {
 			return w.Annotate(statement("select '\xff'"))
-		}},
+		}, cause: format.ErrMalformed, why: "statement.sql is not valid UTF-8"},
 		{name: "should refuse a statement with parameters, which the format no longer holds", write: func(w *format.CommitWriter) error {
 			return w.Annotate(oldStatement("select ?", integer(1)))
-		}, why: "holds field 2"},
+		}, cause: format.ErrNewerVersion, why: "holds field 2"},
 	}
 	for _, test := range refused {
 		t.Run(test.name, func(t *testing.T) {
+			is.True(t, test.cause == format.ErrMalformed || test.cause == format.ErrNewerVersion, "unexpected cause")
+			is.True(t, test.why != "", "missing why")
+
 			var b bytes.Buffer
 			w, err := format.NewCommitWriter(&b, format.EmptyLog, testCommitTime, testRandom)
 			is.NotError(t, err)
 			written := b.Len()
 
 			err = test.write(w)
-			is.True(t, errors.Is(err, format.ErrMalformed) || errors.Is(err, format.ErrNewerVersion), "error is not a refusal: "+errorString(err))
+			is.Error(t, test.cause, err)
+			for _, other := range []error{format.ErrMalformed, format.ErrNewerVersion, format.ErrNameMismatch} {
+				is.True(t, other == test.cause || !errors.Is(err, other), "error also wraps "+other.Error()+": "+errorString(err))
+			}
 			is.True(t, strings.Contains(errorString(err), test.why), "the error does not say "+test.why+": "+errorString(err))
 
 			is.Equal(t, err, w.DropTable("u"))

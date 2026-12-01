@@ -549,8 +549,8 @@ func s4qlText(tb testing.TB, err error) string {
 		return "no rows"
 	}
 	if e, ok := errors.AsType[*s4ql.Error](err); ok {
-		if errors.Is(err, s4ql.ErrNotSupported) || err.Error() != e.Message {
-			tb.Fatalf("s4ql gives SQLite's error %+v as %q, which matches ErrNotSupported: %v", e, err, errors.Is(err, s4ql.ErrNotSupported))
+		if errors.Is(err, s4ql.ErrNotSupported) || errors.Is(err, s4ql.ErrEvaluation) || err.Error() != e.Message {
+			tb.Fatalf("s4ql gives SQLite's error %+v as %q, which matches ErrNotSupported: %v, or ErrEvaluation: %v", e, err, errors.Is(err, s4ql.ErrNotSupported), errors.Is(err, s4ql.ErrEvaluation))
 		}
 		return fmt.Sprint(e.Code, "/", e.ExtendedCode, ": ", e.Message)
 	}
@@ -565,14 +565,20 @@ func s4qlText(tb testing.TB, err error) string {
 		// that [stmttest.Justify] judges, and no other kind and no other sentinel; its message names
 		// the kind, the operator, and the offset of its node. The message of a kind starts with that
 		// of its sentinel, as "s4ql: integer overflow in + (at offset 42)" with that of
-		// [s4ql.ErrOverflow].
-		if _, ok := stmttest.EvaluationOf(err.Error()); !ok || errors.Is(err, s4ql.ErrNotSupported) {
+		// [s4ql.ErrOverflow]. The error of a scalar subquery that found a second row matches
+		// [s4ql.ErrSubqueryRows] and no kind of arithmetic, and its message is that of its sentinel and
+		// the offset of the subquery's opening parenthesis, as [pair.subqueryRowsWrong] judges it.
+		e, ok := stmttest.EvaluationOf(err.Error())
+		if !ok || errors.Is(err, s4ql.ErrNotSupported) {
 			tb.Fatalf("s4ql gives the evaluation error %q, whose message names no kind of evaluation error, or which matches ErrNotSupported", err)
 		}
 		for _, kind := range []error{s4ql.ErrOverflow, s4ql.ErrDivisionByZero, s4ql.ErrNotFinite} {
 			if named := strings.HasPrefix(err.Error(), kind.Error()+" in "); errors.Is(err, kind) != named {
 				tb.Fatalf("s4ql gives the evaluation error %q, which matches %v: %v, where its message names that kind: %v", err, kind, errors.Is(err, kind), named)
 			}
+		}
+		if named := e.Kind == stmttest.ErrSubqueryRows; errors.Is(err, s4ql.ErrSubqueryRows) != named {
+			tb.Fatalf("s4ql gives the evaluation error %q, which matches ErrSubqueryRows: %v, where its message names that kind: %v", err, errors.Is(err, s4ql.ErrSubqueryRows), named)
 		}
 		return err.Error()
 	}
@@ -637,7 +643,7 @@ func firstStatement(src string) string {
 
 // world of the instances of s4ql of a test: a fake S3 that holds a database for each prefix.
 type world struct {
-	s3 *fakeS3
+	s3 *s3test.Server
 	// prefixes counts the databases made.
 	prefixes atomic.Int64
 }
@@ -645,13 +651,13 @@ type world struct {
 func newWorld(tb testing.TB) *world {
 	tb.Helper()
 	s3test.Isolate(tb)
-	return &world{s3: newFakeS3(tb)}
+	return &world{s3: s3test.NewServer(tb)}
 }
 
 // options of an instance of the database at prefix, with its cache in the directory cache.
 func (w *world) options(prefix, cache string) s4ql.Options {
 	return s4ql.Options{
-		Bucket: "bucket", Prefix: prefix, Endpoint: w.s3.srv.URL, Region: "us-east-1", AccessKeyID: "test", SecretAccessKey: "test",
+		Bucket: "bucket", Prefix: prefix, Endpoint: w.s3.URL, Region: "us-east-1", AccessKeyID: "test", SecretAccessKey: "test",
 		PathStyle: true, CacheDir: cache, CloseTimeout: time.Minute,
 	}
 }
@@ -678,6 +684,13 @@ const comparedWithSQLite = "compared with SQLite"
 func (y tally) compared() {
 	if y != nil {
 		y[comparedWithSQLite]++
+	}
+}
+
+// reached counts the kind, under "reached: ".
+func (y tally) reached(kind string) {
+	if y != nil {
+		y["reached: "+kind]++
 	}
 }
 
@@ -751,7 +764,8 @@ func statementKind(src string) string {
 // [stmttest.Faults] gives them, one or two. For a select of a table that SQLite has, the outcome of
 // each run by its form: * by the number of columns, names, and a name that the table does not have;
 // and of * and of names with NULL among the values of its rows, or, for a QueryRow, of the row that
-// SQLite gives.
+// SQLite gives. For every statement, each run that s4ql refuses for a LIMIT, of the statement or of a
+// subquery, as [stmttest.OrderRefusal] tells, by which of the two refusals it is.
 func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 	tb := p.tb
 	tb.Helper()
@@ -769,6 +783,16 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 			return messageKind(o.err)
 		}
 		return "ok"
+	}
+	for _, r := range got.runs() {
+		if !stmttest.OrderRefusal(r.err) {
+			continue
+		}
+		if strings.Contains(r.err, " LIMIT without ORDER BY; ") {
+			count("LIMIT without ORDER BY not supported")
+		} else {
+			count("LIMIT under an ORDER BY that can tie not supported")
+		}
 	}
 	if statementKind(src) == "several statements" {
 		// Through every call but Exec, which [pair.reachSeveral] counts.
@@ -985,10 +1009,11 @@ func (p *pair) reachReturning(s stmt.Statement, runs [][]any, got outcome, o run
 // [pair.reach] says, with the kind of each outcome as kind gives it: for each run, the statement by
 // its call and by its outcome, with two subqueries, and each subquery by its operator, on its side and
 // on either, and by its table, that of the statement or another; for the first run, which o has the tables of,
-// each subquery that s4ql computes, by its rows on o: none, LIMIT 0, a first row whose value is NULL
-// or is not, several rows, and several whose first two tie under its ORDER BY but for its last
-// column, the key, which [stmttest.Sequence.Decide] puts there; and goqite's receive, by its call,
-// as [goqiteReceive] says.
+// each subquery of a statement that s4ql's rules take, by its rows on o without its LIMIT: none, LIMIT 0, a first row
+// whose value is NULL or is not, several rows, which fail a subquery without LIMIT 1, and for one of
+// LIMIT 1, several whose first two tie under its ORDER BY but for the key, which s4ql's rule for a
+// LIMIT requires in it; and goqite's receive, by its call, as [goqiteReceive] says.
+// [pair.checkEvaluation] counts the subqueries that gave [s4ql.ErrSubqueryRows].
 func (p *pair) reachSubquery(src string, s stmt.Statement, runs [][]any, got outcome, o runner, kind func(outcome) string, count func(string)) {
 	tb := p.tb
 	tb.Helper()
@@ -1033,7 +1058,7 @@ func (p *pair) reachSubquery(src string, s stmt.Statement, runs [][]any, got out
 		}
 		bound = append(bound, converted(a))
 	}
-	if p.subqueryRefusal(src, s, bound, o) != "" {
+	if p.subqueryRefusal(src, s, bound, o, true) != "" {
 		return
 	}
 	for _, sub := range subs {
@@ -1050,23 +1075,6 @@ func (p *pair) reachSubquery(src string, s stmt.Statement, runs [][]any, got out
 			stmttest.HasExpression(&stmt.Select{Where: sub.Where}) || limitArgument(sub.Limit.Parameter, bound) != "" || stmttest.WhereRule("t", inner, sub.Where, bound) != "" {
 			continue
 		}
-		var by []string
-		for _, c := range sub.OrderBy {
-			term := stmttest.Quote(c.Name.Value)
-			if c.Descending {
-				term += " desc"
-			}
-			by = append(by, term)
-		}
-		orderBy := ""
-		if by != nil {
-			orderBy = " order by " + strings.Join(by, ", ")
-		}
-		text, args := stmttest.SelectText(&stmt.Select{Table: sub.Table, Columns: sub.Columns, Where: sub.Where}, bound, orderBy)
-		rows := run(tb, o, callQuery, text, [][]any{args}, mattnText)
-		if rows.failed != "" {
-			tb.Fatalf("%q: SQLite gives %v", text, rows)
-		}
 		limit := int64(-1)
 		switch {
 		case sub.Limit.Parameter > 0:
@@ -1074,28 +1082,36 @@ func (p *pair) reachSubquery(src string, s stmt.Statement, runs [][]any, got out
 		case sub.Limited():
 			limit = int64(sub.Limit.Value.(stmt.Integer))
 		}
+		// The rows of the subquery without its LIMIT.
+		all := sub
+		all.Limit = stmt.Term{}
+		rows, ok := p.subqueryRows(all, bound, o)
+		if !ok {
+			tb.Fatalf("%q: SQLite does not give the rows of the subquery %q", src, src[sub.Span.Start:sub.Span.End])
+		}
 		var what string
 		switch {
 		case limit == 0:
 			what = "subquery of LIMIT 0"
-		case len(rows.rows) == 0:
+		case len(rows) == 0:
 			what = "subquery that finds no row"
-		case rows.rows[0] == `["<nil>:<nil>"]`:
+		case rows[0] == `["<nil>:<nil>"]`:
 			what = "subquery whose first row has NULL"
 		default:
 			what = "subquery whose first row has a value"
 		}
 		count(what)
 		count(statement + ": " + what)
-		if limit == 0 || len(rows.rows) < 2 {
+		if limit == 0 || len(rows) < 2 {
 			continue
 		}
 		count(statement + ": subquery of several rows")
-		if len(sub.OrderBy) < 2 {
+		if limit != 1 || len(sub.OrderBy) < 2 {
+			// Without LIMIT 1, a subquery of several rows fails, whatever their order.
 			continue
 		}
-		// The columns of the ORDER BY but the key, which [stmttest.Sequence.Decide] puts in each, of the
-		// first two rows.
+		// The columns of the ORDER BY but the key, which s4ql's rule for a LIMIT requires in it, of the
+		// first two rows. Where the key is not last, rows that tie under them need not tie for the first.
 		var leading []stmt.Name
 		for _, c := range sub.OrderBy {
 			if !inner[stmttest.ColumnOf(inner, c.Name)].PrimaryKey {
@@ -1105,10 +1121,18 @@ func (p *pair) reachSubquery(src string, s stmt.Statement, runs [][]any, got out
 		if leading == nil {
 			continue
 		}
-		text, args = stmttest.SelectText(&stmt.Select{Table: sub.Table, Columns: leading, Where: sub.Where}, bound, orderBy+" limit 2")
+		var by []string
+		for _, c := range sub.OrderBy {
+			term := stmttest.Quote(c.Name.Value)
+			if c.Descending {
+				term += " desc"
+			}
+			by = append(by, term)
+		}
+		text, args := stmttest.SelectText(&stmt.Select{Table: sub.Table, Columns: leading, Where: sub.Where}, bound, " order by "+strings.Join(by, ", ")+" limit 2")
 		if first := run(tb, o, callQuery, text, [][]any{args}, mattnText); first.failed == "" && len(first.rows) == 2 && first.rows[0] == first.rows[1] {
-			count("subquery whose first two rows tie under its ORDER BY but for the key")
-			count(statement + ": subquery whose first two rows tie under its ORDER BY but for the key")
+			count("subquery of LIMIT 1 whose first two rows tie under its ORDER BY but for the key")
+			count(statement + ": subquery of LIMIT 1 whose first two rows tie under its ORDER BY but for the key")
 		}
 	}
 }
@@ -1405,7 +1429,7 @@ func messageKind(err string) string {
 		"too many columns on", "UNIQUE constraint failed", "NOT NULL constraint failed", "syntax error", "incomplete input", "unrecognized token", "no rows",
 		"wrong number of arguments", "attempt to write a readonly database", "there is already a table named", "there is already an index named",
 		"no such index", "row value misused", "sub-select returns",
-		"s4ql: integer overflow", "s4ql: division by zero", "s4ql: real result that is not finite",
+		"s4ql: integer overflow", "s4ql: division by zero", "s4ql: real result that is not finite", "s4ql: subquery used as a value gave more than one row",
 	} {
 		if strings.Contains(err, kind) {
 			return kind
@@ -1490,6 +1514,10 @@ const (
 	// from 0, which SQLite reads as LIMIT (X <> 0): it is checked against s4ql's rule as
 	// [pair.subqueryRefusal] gives it.
 	excusedSubqueryLimit = "an argument of the LIMIT of a subquery that is no integer from 0, checked against s4ql's rule"
+	// excusedOrder is a statement with a LIMIT, of the select or of a scalar subquery, whose ORDER BY
+	// does not hold the primary key of its table, which SQLite runs: it is checked against s4ql's rule
+	// as [stmttest.OrderRule] gives it.
+	excusedOrder = "a LIMIT whose ORDER BY can tie, checked against s4ql's rule"
 	// excusedWideSubqueries is an update or a delete with two scalar subqueries of * of more than one
 	// column, for which SQLite gives `sub-select returns N columns - expected 1` for the one that its
 	// plan codes first, and s4ql refuses at the second: it is checked against s4ql's rule as
@@ -1505,6 +1533,11 @@ const (
 	// real, NULL, or an infinity: it is checked by [pair.checkEvaluation] against SQLite's own result
 	// of the operator that failed, as [stmttest.Justify] says, and not run in SQLite.
 	excusedEvaluation = "an evaluation error of arithmetic, which SQLite's result of its operator justifies"
+	// excusedSubqueryRows is a statement whose scalar subquery finds a second row, which fails with
+	// [s4ql.ErrSubqueryRows] where SQLite gives the value of the first row: it is checked by
+	// [pair.subqueryRowsWrong] against the rows that SQLite finds for each subquery alone, and not run
+	// in SQLite. A call of which a run fails with an error of arithmetic too is [excusedEvaluation].
+	excusedSubqueryRows = "a subquery that found a second row, which s4ql fails, checked against SQLite's rows of the subquery"
 	// excusedSpaces is a text of several statements with a space that Go's TrimSpace removes and
 	// SQLite reads as part of a token, at the start of the text after a statement or at the end of the
 	// text, which mattn trims and runs, and s4ql refuses as a whole: it is checked against the error of
@@ -1736,8 +1769,8 @@ func (p *pair) note(src string, got outcome) {
 // query, which was compared with SQLite's before, so its rows are the rows that SQLite gives. The
 // two first rows need not be the same row, since each side reads in an order of its own: both sides
 // must have a first row or neither, and s4ql's, with its scan, must be one of the rows of compared.
-// [pair.closeRows] reads the rest. s4ql's query may fail instead, before its first row or with it,
-// as [pair.reopened] says, and is then not run in SQLite, and no rows are left open.
+// [pair.closeRows] reads the rest. If s4ql's query fails, before its first row or with it, that is
+// a failure, as [pair.reopened] says, and no rows are left open.
 func (p *pair) openRows(src string, args []any, compared outcome) string {
 	tb := p.tb
 	tb.Helper()
@@ -1772,7 +1805,7 @@ func (p *pair) openRows(src string, args []any, compared outcome) string {
 	t.openedArgs = args
 	if sel := orderedSelect(src); sel == nil && !slices.Contains(compared.pairs(), got) {
 		// The first row of a select with ORDER BY or LIMIT is checked with the rest, in its place, as
-		// [pair.closeRows] does: one with LIMIT and without ORDER BY can give other rows each time.
+		// [pair.closeRows] does.
 		return fmt.Sprintf("%q: the first row of s4ql's rows that are left open is\n%v\nwhich is none of the rows that the query gave:\n%v", src, got, compared.full())
 	}
 	if p.y != nil {
@@ -1833,6 +1866,11 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 		}
 		return got, failure
 	}
+	if st, _ := stmt.Check(src); st != nil {
+		if failure := p.dueSubqueryRows(src, st, runs[0], got, o); failure != "" {
+			return got, failure
+		}
+	}
 	p.y.compared()
 	want := run(tb, o, callQueryOpen, firstStatement(src), runs, mattnText)
 	all := want.pairs()
@@ -1866,61 +1904,17 @@ func nextRow(tb testing.TB, rows *sql.Rows) (string, bool, error) {
 	return pairText(typedRow(tb, rows)), true, nil
 }
 
-// reopened checks the error err of s4ql's query src with the arguments args, which [pair.openRows]
-// ran again in the open transaction, before or with its first row, or of the rest of its rows, which
-// [pair.closeRows] read, as where says. The run that was compared with SQLite gave rows, but the
-// scans of the run again may read in other directions, which s4ql draws from its host: a select with
-// LIMIT, or with a subquery, which reads up to its first row, may then meet a row whose arithmetic
-// fails, where the compared run did not. So the error must be an evaluation error of such a select
-// with arithmetic that SQLite's own result of its operator justifies, as [pair.justify] says, on the
-// state of the transaction, which nothing changed since; any other error fails, and so does one of a
-// select that reads every row in every direction. It counts each such error by where, and gives what
-// is wrong, or "".
+// reopened is the failure of the error err of s4ql's query src with the arguments args, which
+// [pair.openRows] ran again in the open transaction, before or with its first row, or of the rest of
+// its rows, which [pair.closeRows] read, as where says. The run that was compared with SQLite gave
+// rows, and nothing changed the state of the transaction since. A run again reads the same rows: a
+// select with LIMIT reads them in the one order that its ORDER BY allows, as [stmttest.OrderRule]
+// says, and a scalar subquery gives the same value or error in every run on the same state, as s4ql
+// promises. So any error is wrong.
 func (p *pair) reopened(src string, args []any, err error, where string) string {
 	tb := p.tb
 	tb.Helper()
-	text := s4qlText(tb, err)
-	s, _ := stmt.Check(src)
-	sel, ok := s.(*stmt.Select)
-	if !ok || !stmttest.HasExpression(s) || !sel.Limited() && sel.Subqueries == nil {
-		return fmt.Sprintf("%q with the arguments %#v: s4ql's query run again in the transaction, whose rows are left open, fails with %q", src, args, text)
-	}
-	if why := p.justify(src, s, args, text, inTx{Tx: p.tx.o, outer: p.o}); why != "" {
-		return fmt.Sprintf("%q with the arguments %#v: s4ql's query run again in the transaction, whose rows are left open, fails with %q, which %v", src, args, text, why)
-	}
-	if p.y != nil {
-		p.y["reached: rows left open that fail "+where+" with an evaluation error justified by SQLite's result of its operator"]++
-	}
-	return ""
-}
-
-// partOf reports whether the rows got, each with its scan, that s4ql's query src with the arguments
-// args gave before it failed, are rows of the select without its LIMIT on o, each no more often than
-// that select gives it, which SQLite gives in its order: what differs, or "".
-func (p *pair) partOf(src string, args []any, got []string, o runner) string {
-	tb := p.tb
-	tb.Helper()
-	s, _ := stmt.Check(src)
-	sel, ok := s.(*stmt.Select)
-	if !ok {
-		return fmt.Sprintf("%q: s4ql's rows that were left open fail, and it is no select", src)
-	}
-	all, bound := stmttest.SelectText(sel, args, "")
-	want := run(tb, o, callQuery, all, [][]any{bound}, mattnText)
-	if want.failed != "" {
-		tb.Fatalf("%q: SQLite gives %v", all, want)
-	}
-	left := map[string]int{}
-	for _, row := range want.pairs() {
-		left[row]++
-	}
-	for _, row := range got {
-		if left[row] == 0 {
-			return fmt.Sprintf("%q with the arguments %#v: s4ql's rows that were left open, the first and then the rest until they failed, are\n%v\nwhose row\n%v\nis none of SQLite's rows of the select without its LIMIT, or one more time than they hold it:\n%v", src, args, strings.Join(got, " "), row, want.full())
-		}
-		left[row]--
-	}
-	return ""
+	return fmt.Sprintf("%q with the arguments %#v: s4ql's query run again in the transaction, whose rows are left open, fails %v with %q", src, args, where, s4qlText(tb, err))
 }
 
 // typedRow that the Next of rows found: its text and the text of its scan, as [readRow] gives them.
@@ -1940,9 +1934,9 @@ func typedRow(tb testing.TB, rows *sql.Rows) (row, scan string) {
 // rest of each. The first row of each side and its rest, each row with its scan, must be the same
 // rows the same number of times, in any order, or, for a select with ORDER BY or LIMIT, as
 // [pair.orderedDiffers] says: the calls between the first row and the rest changed nothing, since
-// s4ql refuses a statement of the transaction while its rows are open. The rest of s4ql's rows of a
-// select may fail instead, as [pair.reopened] says, and are then not compared. It gives what
-// differs, or "", also where no rows are open.
+// s4ql refuses a statement of the transaction while its rows are open. If the rest of s4ql's rows of
+// a select fails, that is a failure, as [pair.reopened] says. It gives what differs, or "", also
+// where no rows are open.
 func (p *pair) closeRows() string {
 	tb := p.tb
 	tb.Helper()
@@ -1968,12 +1962,6 @@ func (p *pair) closeRows() string {
 	is.NotError(tb, t.sRows.Close())
 	t.sRows, t.oRows, t.oAll = nil, nil, nil
 	if sErr != nil && !write {
-		// The rows of a select, which s4ql reads as they are read: those before the error must be
-		// SQLite's.
-		o := inTx{Tx: t.o, outer: p.o}
-		if failure := p.partOf(t.opened, t.openedArgs, got, o); failure != "" {
-			return failure
-		}
 		return p.reopened(t.opened, t.openedArgs, sErr, "in their rest")
 	}
 	if sErr != nil {
@@ -2225,9 +2213,20 @@ func (p *pair) finish() string {
 func (p *pair) compare(src string, c call, supported bool, runs [][]any, got outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
-	if s, err := stmt.Check(src); err == nil && s != nil && (stmttest.HasExpression(s) || upsertOf(s) != nil) && slices.ContainsFunc(got.runs(), evaluated) {
+	if s, err := stmt.Check(src); err == nil && s != nil && (stmttest.HasExpression(s) || upsertOf(s) != nil || subqueriesIn(s) != nil) && slices.ContainsFunc(got.runs(), evaluated) {
 		// Also where another run is refused.
 		return p.checkEvaluation(src, c, s, runs, got, o)
+	}
+	if s, err := stmt.Check(src); err == nil && s != nil && subqueriesIn(s) != nil {
+		// A run that came past its subqueries, also to a refusal of SET, as SQLite has the tables
+		// before the call.
+		for i, r := range got.runs() {
+			if i < len(runs) {
+				if failure := p.dueSubqueryRowsOf(src, s, runs, i, r, o); failure != "" {
+					return failure
+				}
+			}
+		}
 	}
 	if got.notSupported() {
 		return p.checkNotSupported(src, c, supported, runs, got, o)
@@ -2304,10 +2303,15 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 			got.affected, want.affected = "", ""
 		}
 	}
+	if !byText {
+		if failure := p.checkOrderAccepted(src, s, runs, got, want, o); failure != "" {
+			return failure
+		}
+	}
 	if sel, ok := s.(*stmt.Select); ok && (sel.OrderBy != nil || sel.Limited()) && got.failed == "" && want.failed == "" &&
 		got.columns == want.columns && got.types == want.types && len(got.rows) == len(want.rows) && len(got.rows) > 0 {
-		// The rows of a select with ORDER BY are in an order, and those of one with LIMIT are a part of
-		// the rows of the select without it, so they are compared as [pair.orderedDiffers] says, and the
+		// The rows of a select with ORDER BY or LIMIT are in an order, so they are compared as
+		// [pair.orderedDiffers] says, and the
 		// rest of the outcome as for every other text. A QueryRow gives the first row of the select.
 		gotRows, wantRows := got.rows, want.rows
 		if len(got.scans) > 0 {
@@ -2458,23 +2462,29 @@ func orderedSelect(src string) *stmt.Select {
 // orderedDiffers says how the rows got that s4ql gives for the select sel with ORDER BY or LIMIT,
 // with the arguments args, in the order in which they came, differ from the rows want that SQLite
 // gives for it on o, or "" if they do not. Each row is as [rowText] gives it, or, if scans, with its
-// scan as [outcome.pairs] has it. Rows that tie under ORDER BY come in an order that is not
-// specified, and a LIMIT without ORDER BY may give any of the rows, so the rows are compared with
-// those of the select without its LIMIT, which SQLite gives in its order, each with its dense rank
-// under the ORDER BY, from a second query, whose ranks at each place do not depend on the order in
-// which SQLite gives rows that tie:
+// scan as [outcome.pairs] has it.
 //
 //   - The number of rows is SQLite's.
-//   - With ORDER BY, the row of s4ql at each place must be a row of the rank that SQLite has at that
-//     place: where no rows tie, that is the same row at the same place, and the rows of a rank are
-//     compared as a multiset, of which a LIMIT that cuts a rank leaves any part.
-//   - Without ORDER BY, the rows are rows of the select without its LIMIT, each no more often than
-//     that select gives it.
+//   - With LIMIT, the rows are SQLite's, in SQLite's order: s4ql takes a LIMIT only under an ORDER BY
+//     that ties no two rows, as [stmttest.OrderRule] says, so that order is the only one.
+//   - With ORDER BY and without LIMIT, rows that tie come in an order that is not specified, so the
+//     rows are compared with those of the select, which SQLite gives in its order, each with its dense
+//     rank under the ORDER BY, from a second query, whose ranks at each place do not depend on the
+//     order in which SQLite gives rows that tie. The row of s4ql at each place must be a row of the
+//     rank that SQLite has at that place: where no rows tie, that is the same row at the same place,
+//     and the rows of a rank are compared as a multiset, of which the first row of a QueryRow may be
+//     any.
 func (p *pair) orderedDiffers(sel *stmt.Select, args []any, got, want []string, scans bool, o runner) string {
 	tb := p.tb
 	tb.Helper()
 	if len(got) != len(want) {
 		return fmt.Sprintf("s4ql gives %v rows, %q, and SQLite %v, %q", len(got), got, len(want), want)
+	}
+	if sel.Limited() {
+		if !slices.Equal(got, want) {
+			return fmt.Sprintf("s4ql gives the rows %q, and SQLite %q", got, want)
+		}
+		return ""
 	}
 	var by []string
 	for _, c := range sel.OrderBy {
@@ -2484,10 +2494,7 @@ func (p *pair) orderedDiffers(sel *stmt.Select, args []any, got, want []string, 
 		}
 		by = append(by, term)
 	}
-	orderBy := ""
-	if by != nil {
-		orderBy = " order by " + strings.Join(by, ", ")
-	}
+	orderBy := " order by " + strings.Join(by, ", ")
 	src, bound := stmttest.SelectText(sel, args, orderBy)
 	all := run(tb, o, callQuery, src, [][]any{bound}, mattnText)
 	if all.failed != "" {
@@ -2497,22 +2504,19 @@ func (p *pair) orderedDiffers(sel *stmt.Select, args []any, got, want []string, 
 	if scans {
 		rows = all.pairs()
 	}
-	ranks := make([]string, len(rows))
-	if by != nil {
-		text, _ := stmttest.SelectText(&stmt.Select{Table: sel.Table, Where: sel.Where, Subqueries: sel.Subqueries}, args, orderBy)
-		rest, ok := strings.CutPrefix(text, "select *")
-		if !ok {
-			tb.Fatalf("%q does not start with select *", text)
-		}
-		rankSrc := "select dense_rank() over (" + strings.TrimPrefix(orderBy, " ") + ")" + rest
-		ranked := run(tb, o, callQuery, rankSrc, [][]any{bound}, mattnText)
-		if ranked.failed != "" || len(ranked.rows) != len(rows) {
-			tb.Fatalf("%q: SQLite gives %v, for %v rows", rankSrc, ranked, len(rows))
-		}
-		ranks = ranked.rows
+	text, _ := stmttest.SelectText(&stmt.Select{Table: sel.Table, Where: sel.Where, Subqueries: sel.Subqueries}, args, orderBy)
+	rest, ok := strings.CutPrefix(text, "select *")
+	if !ok {
+		tb.Fatalf("%q does not start with select *", text)
 	}
+	rankSrc := "select dense_rank() over (" + strings.TrimPrefix(orderBy, " ") + ")" + rest
+	ranked := run(tb, o, callQuery, rankSrc, [][]any{bound}, mattnText)
+	if ranked.failed != "" || len(ranked.rows) != len(rows) {
+		tb.Fatalf("%q: SQLite gives %v, for %v rows", rankSrc, ranked, len(rows))
+	}
+	ranks := ranked.rows
 	if len(got) > len(rows) {
-		return fmt.Sprintf("s4ql gives %v rows, and the select without its LIMIT has %v in SQLite", len(got), len(rows))
+		return fmt.Sprintf("s4ql gives %v rows, and the select has %v in SQLite", len(got), len(rows))
 	}
 	for start := 0; start < len(got); {
 		end := start
@@ -2824,7 +2828,7 @@ func (p *pair) typeRefusal(src string, s stmt.Statement, args []any, o runner) s
 		}
 		table = s.Table
 	case *stmt.Select:
-		if s.Where == nil && s.Limit.Parameter == 0 {
+		if s.Where == nil && !s.Limited() {
 			return ""
 		}
 		table = s.Table
@@ -2837,7 +2841,7 @@ func (p *pair) typeRefusal(src string, s stmt.Statement, args []any, o runner) s
 	}
 	bound := boundArgs(args)
 	if subqueriesIn(s) != nil {
-		return p.subqueryRefusal(src, s, bound, o)
+		return p.subqueryRefusal(src, s, bound, o, true)
 	}
 	ps, err := o.PrepareContext(tb.Context(), firstStatement(src))
 	if err != nil {
@@ -2850,7 +2854,10 @@ func (p *pair) typeRefusal(src string, s stmt.Statement, args []any, o runner) s
 		if rule := stmttest.ConditionRule(name, columns, s, bound); rule != "" {
 			return rule
 		}
-		return limitRefusal(columns, s, bound)
+		if rule := limitRefusal(columns, s, bound); rule != "" {
+			return rule
+		}
+		return p.orderRefusal(s, o)
 	case *stmt.Delete:
 		return stmttest.DeleteRule(name, columns, s, bound)
 	case *stmt.Update:
@@ -2920,7 +2927,7 @@ func (p *pair) arithmeticRefusals(src string, s stmt.Statement, args []any, o ru
 	ps, err := o.PrepareContext(tb.Context(), firstStatement(src))
 	if err != nil {
 		if subqueriesIn(s) != nil {
-			if rule := p.subqueryRefusal(src, s, args, o); rule != "" {
+			if rule := p.subqueryRefusal(src, s, args, o, true); rule != "" {
 				return []string{rule}
 			}
 		}
@@ -2971,22 +2978,26 @@ func (p *pair) upsertRefusals(src string, s *stmt.Insert, args []any, o runner) 
 	return stmttest.UpsertRefusals(name, columns, s, args, p.tx != nil && p.tx.readOnly)
 }
 
-// evaluated reports whether the run r failed with s4ql's evaluation error of arithmetic.
+// evaluated reports whether the run r failed with s4ql's evaluation error, of arithmetic or of a
+// scalar subquery that found a second row.
 func evaluated(r outcome) bool {
 	_, ok := stmttest.EvaluationOf(r.err)
 	return r.failed != "" && ok
 }
 
-// checkEvaluation of the call c of the text src, which holds the statement s with arithmetic, with
-// the arguments of each run, whose outcome of s4ql is got, a run of which failed with an evaluation
-// error, on o, where the call runs, as SQLite has the tables before the call. A run that failed so
-// changed nothing, and must be justified by SQLite's own result of the operator that failed, as
-// [stmttest.Justify] says, on the state of o, and not in a read-only transaction for an update or a
-// delete, which computes nothing; it is not run in SQLite. Every other run, of a prepared statement
-// run several times, is refused as [pair.checkRefused] says, since the engine gives its refusals and
-// its evaluation errors in an order of its own and a run with other arguments may meet a refusal
-// first, and is not run in SQLite either; or runs in SQLite, in its order, and must give what s4ql
-// gave. It gives what differs, or "".
+// checkEvaluation of the call c of the text src, which holds the statement s with arithmetic or with
+// a scalar subquery, with the arguments of each run, whose outcome of s4ql is got, a run of which
+// failed with an evaluation error, on o, where the call runs, as SQLite has the tables before the
+// call. A run that failed so changed nothing, and is not run in SQLite; it must not be of an update
+// or a delete in a read-only transaction, which computes nothing. The error of a subquery comes
+// before any row. An error of arithmetic must be
+// justified by SQLite's own result of the operator that failed, as [stmttest.Justify] says, on the
+// state of o; the error of a subquery that found a second row is judged as [pair.subqueryRowsWrong]
+// says. Every other run, of a prepared statement run several times, is refused as [pair.checkRefused]
+// says, since the engine gives its refusals and its evaluation errors in an order of its own and a
+// run with other arguments may meet a refusal first, and is not run in SQLite either; or runs in
+// SQLite, in its order, and must give what s4ql gave, after [pair.dueSubqueryRows] judged it. It
+// gives what differs, or "".
 func (p *pair) checkEvaluation(src string, c call, s stmt.Statement, runs [][]any, got outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
@@ -2995,6 +3006,7 @@ func (p *pair) checkEvaluation(src string, c call, s stmt.Statement, runs [][]an
 	}
 	_, isSelect := s.(*stmt.Select)
 	var outs []outcome
+	arithmetic := false
 	for i, r := range got.runs() {
 		r.call, r.next = "", nil
 		if !evaluated(r) {
@@ -3002,6 +3014,9 @@ func (p *pair) checkEvaluation(src string, c call, s stmt.Statement, runs [][]an
 				return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v", src, runs, got)
 			}
 			if r.notSupported() {
+				if failure := p.dueSubqueryRows(src, s, runs[i], r, o); failure != "" {
+					return failure
+				}
 				if failure := p.checkRefused(src, s, runs[i:i+1], r, o); failure != "" {
 					return failure
 				}
@@ -3014,8 +3029,16 @@ func (p *pair) checkEvaluation(src string, c call, s stmt.Statement, runs [][]an
 			if failure := p.dueRefusal(src, s, runs[i], r, o); failure != "" {
 				return failure
 			}
+			if failure := p.dueSubqueryRows(src, s, runs[i], r, o); failure != "" {
+				return failure
+			}
 			var w outcome
-			if res, err := o.ExecContext(tb.Context(), firstStatement(src), runs[i]...); err != nil {
+			if returns(s) {
+				// mattn's Exec of a statement with RETURNING gives the count of changes of the statement
+				// before it, so its changes are counted by its rows, as [execByQuery] does.
+				w = execByQuery(tb, o, callPrepareExec, firstStatement(src), runs[i:i+1])
+				w.call, w.next = "", nil
+			} else if res, err := o.ExecContext(tb.Context(), firstStatement(src), runs[i]...); err != nil {
 				w.failed, w.err = "exec", mattnText(tb, err)
 			} else {
 				w = result(tb, w, res)
@@ -3029,12 +3052,29 @@ func (p *pair) checkEvaluation(src string, c call, s stmt.Statement, runs [][]an
 		if p.tx != nil && p.tx.readOnly && !isSelect {
 			return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v in a read-only transaction, which computes nothing for a write", src, runs[i], r)
 		}
+		// s4ql refuses a LIMIT for its order before it computes a value, so a run that computed one
+		// took every LIMIT of the statement.
+		if rule := p.orderRefusal(s, o); rule != "" {
+			return fmt.Sprintf("%q with the arguments %#v: s4ql gives %q, and s4ql's rule refuses it first with %q", src, runs[i], r.err, rule)
+		}
+		if subqueryRowsFailed(r) {
+			if len(r.rows) > 0 {
+				// The subqueries are computed before any row.
+				return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, rows before the error of a subquery", src, runs[i], r)
+			}
+			if why := p.subqueryRowsWrong(src, s, runs[i], r.err, o); why != "" {
+				return fmt.Sprintf("%q with the arguments %#v: s4ql gives %q, which %v", src, runs[i], r.err, why)
+			}
+			p.y.reached("subquery that gave ErrSubqueryRows")
+			p.y.reached(strings.ToLower(strings.TrimPrefix(fmt.Sprintf("%T", s), "*stmt.")) + " whose subquery gave ErrSubqueryRows")
+			outs = append(outs, r)
+			continue
+		}
+		arithmetic = true
 		if why := p.justify(src, s, runs[i], r.err, o); why != "" {
 			return fmt.Sprintf("%q with the arguments %#v: s4ql gives %q, which %v", src, runs[i], r.err, why)
 		}
-		if p.y != nil {
-			p.y["reached: evaluation error justified by SQLite's result of its operator: "+messageKind(r.err)]++
-		}
+		p.y.reached("evaluation error justified by SQLite's result of its operator: " + messageKind(r.err))
 		outs = append(outs, r)
 	}
 	want := outs[0]
@@ -3042,8 +3082,232 @@ func (p *pair) checkEvaluation(src string, c call, s stmt.Statement, runs [][]an
 	if want.full() != got.full() {
 		return fmt.Sprintf("%q with the arguments %#v: s4ql gives\n%v\nand SQLite, but for the runs that failed with an evaluation error,\n%v", src, runs, got.full(), want.full())
 	}
-	p.y.excused(excusedEvaluation)
+	if arithmetic {
+		p.y.excused(excusedEvaluation)
+	} else {
+		p.y.excused(excusedSubqueryRows)
+	}
 	return ""
+}
+
+// subqueryRowsFailed reports whether the run r failed with s4ql's evaluation error of a scalar
+// subquery that found a second row.
+func subqueryRowsFailed(r outcome) bool {
+	e, ok := stmttest.EvaluationOf(r.err)
+	return r.failed != "" && ok && e.Kind == stmttest.ErrSubqueryRows
+}
+
+// subqueryRowsWrong judges s4ql's error text of a run of the select, the update, or the delete s of
+// the text src with scalar subqueries, with the arguments args, the error of a subquery that found a
+// second row, on o, where the run ran, as SQLite has the tables that the run saw. s4ql computes the
+// subqueries of a statement once every rule of the statement but those of the SET of an update
+// holds, before any row, in the order of the conditions, and fails at the first that finds a second
+// row after its LIMIT. So SQLite must prepare the statement, and s4ql's rules before SET, as
+// [pair.subqueryRefusal] gives them, must refuse nothing; the statement must be one that s4ql
+// computes subqueries for, as [pair.computesNone] says; for a select, SQLite must run it without an
+// error; and the error must be at the first subquery that finds two rows or more on o, as
+// [pair.subqueryRows] gives them, which is SQLite's run of the subquery alone, with the ones before it
+// known. An update or a delete is not run in SQLite: SQLite computes its subquery too, and may then
+// fail on a row it writes, such as with `UNIQUE constraint failed`, which s4ql reaches only after its
+// subqueries. Which error comes where a row of a subquery before its second fails with an evaluation
+// error of arithmetic, or where an expression without a column fails first, is not judged here. It
+// gives what is wrong, or "".
+func (p *pair) subqueryRowsWrong(src string, s stmt.Statement, args []any, text string, o runner) string {
+	tb := p.tb
+	tb.Helper()
+	e, ok := stmttest.EvaluationOf(text)
+	if !ok || e.Kind != stmttest.ErrSubqueryRows {
+		return "is no error of a subquery that found a second row"
+	}
+	subs := subqueriesIn(s)
+	if subs == nil {
+		return "is of a statement without a subquery"
+	}
+	ps, err := o.PrepareContext(tb.Context(), firstStatement(src))
+	if err != nil {
+		return fmt.Sprintf("is of a statement that SQLite does not prepare: %v", mattnText(tb, err))
+	}
+	is.NotError(tb, ps.Close())
+	bound := boundArgs(args)
+	if rule := p.subqueryRefusal(src, s, bound, o, false); rule != "" {
+		return fmt.Sprintf("comes where s4ql's rule refuses the statement first with %q", rule)
+	}
+	if p.computesNone(s, bound, o) {
+		return "is of a statement that can give or change no row whatever its subqueries give, which computes none"
+	}
+	if _, isSelect := s.(*stmt.Select); isSelect {
+		if want := run(tb, o, callQuery, firstStatement(src), [][]any{args}, mattnText); want.failed != "" {
+			return fmt.Sprintf("is of a select that SQLite fails with %v", want)
+		}
+	}
+	_, where := tableWhere(s)
+	for _, c := range where {
+		q := c.Value.Subquery
+		if q == 0 {
+			continue
+		}
+		rows, known := p.subqueryRows(subs[q-1], bound, o)
+		if !known {
+			return fmt.Sprintf("comes after subquery %v, whose rows SQLite does not give alone, or which s4ql refuses", q)
+		}
+		if len(rows) < 2 {
+			continue
+		}
+		if c.Value.Span.Start != e.Span.Start {
+			return fmt.Sprintf("is not at subquery %v, at offset %v, the first that finds more than one row in SQLite: %v", q, c.Value.Span.Start, rows)
+		}
+		return ""
+	}
+	return "is of a statement whose subqueries each find one row or none in SQLite"
+}
+
+// dueSubqueryRows of the run r of the statement s of the text src, with the arguments args, on o,
+// where the run ran, as SQLite has the tables that the run saw: where s has scalar subqueries and r
+// came past them, what is wrong if one of them finds two rows or more on o, as [pair.subqueryRows]
+// gives them, so that s4ql must have failed with [s4ql.ErrSubqueryRows] first, or "". A run came past
+// its subqueries if it succeeded, gave no row to a QueryRow, failed with SQLite's error of a row that
+// it writes, `UNIQUE constraint failed` or `NOT NULL constraint failed`, or was refused by the rule of
+// the SET of an update and by no rule before it; and if its statement computes its subqueries, as
+// [pair.computesNone] says. An evaluation error of arithmetic of a row after the subqueries is not
+// judged here.
+func (p *pair) dueSubqueryRows(src string, s stmt.Statement, args []any, r outcome, o runner) string {
+	tb := p.tb
+	tb.Helper()
+	subs := subqueriesIn(s)
+	if subs == nil || !reaches(src, args) {
+		return ""
+	}
+	bound := boundArgs(args)
+	switch {
+	case r.failed == "" || r.err == "no rows":
+	case slices.Contains([]string{"UNIQUE constraint failed", "NOT NULL constraint failed"}, messageKind(r.err)):
+	case r.notSupported():
+		if _, ok := s.(*stmt.Update); !ok || p.subqueryRefusal(src, s, bound, o, false) != "" || p.subqueryRefusal(src, s, bound, o, true) != r.err {
+			return ""
+		}
+	default:
+		return ""
+	}
+	if p.computesNone(s, bound, o) {
+		return ""
+	}
+	for j, q := range subs {
+		rows, known := p.subqueryRows(q, bound, o)
+		if !known {
+			return ""
+		}
+		if len(rows) > 1 {
+			return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and SQLite finds the rows %v for subquery %v, so that it fails with %q first", src, args, r, rows, j+1, s4ql.ErrSubqueryRows)
+		}
+	}
+	p.y.reached("statement whose subqueries each found one row or none, judged")
+	return ""
+}
+
+// dueSubqueryRowsOf is [pair.dueSubqueryRows] of the run i of runs of the statement s of the text
+// src, whose outcome of s4ql is r, on o, which has the tables before the first run: of every run of a
+// select, and of the first run of a write. A later run of a write is not judged: SQLite's tables before
+// it are those after the runs before it, and running them in SQLite and rolling them back changes
+// the count of changes of mattn's connection, which a later select through Exec gives.
+func (p *pair) dueSubqueryRowsOf(src string, s stmt.Statement, runs [][]any, i int, r outcome, o runner) string {
+	p.tb.Helper()
+	if _, isSelect := s.(*stmt.Select); !isSelect && i > 0 {
+		return ""
+	}
+	return p.dueSubqueryRows(src, s, runs[i], r, o)
+}
+
+// computesNone reports whether s4ql computes no subquery of the select, the update, or the delete s,
+// with the arguments args as SQLite binds them, on o: a statement that can give or change no row
+// whatever its subqueries give computes none. Such a statement is a select of LIMIT 0, a write in a
+// read-only transaction, and one with another condition that is never true: one of a column of the
+// primary key IS NULL, or one that compares a column alone with NULL, as a literal, an argument, or an
+// expression without a column whose value is NULL. s4ql computes such an expression before the
+// subqueries, and gives SQLite's value or fails, so SQLite's value of it tells.
+func (p *pair) computesNone(s stmt.Statement, args []any, o runner) bool {
+	tb := p.tb
+	tb.Helper()
+	if sel, ok := s.(*stmt.Select); ok && sel.Limited() && stmttest.BoundValue(sel.Limit, args) == int64(0) {
+		return true
+	}
+	if _, isSelect := s.(*stmt.Select); !isSelect && p.tx != nil && p.tx.readOnly {
+		return true
+	}
+	table, where := tableWhere(s)
+	_, columns := p.columnsIn(o, table.Value)
+	for _, c := range where {
+		switch {
+		case c.Value.Subquery > 0 || c.Expression.Present() || c.Operator == stmt.OpIsNotNull:
+		case c.Operator == stmt.OpIsNull:
+			if i := stmttest.ColumnOf(columns, c.Column); i >= 0 && columns[i].PrimaryKey {
+				return true
+			}
+		case !c.Value.Expression.Present():
+			if stmttest.BoundValue(c.Value, args) == nil {
+				return true
+			}
+		case !c.Value.Expression.HasColumn():
+			text, bound := stmttest.ExpressionText(c.Value.Expression, args)
+			if v := run(tb, o, callQuery, "select "+text+" is null", [][]any{bound}, mattnText); v.failed == "" && len(v.rows) == 1 && v.rows[0] == `["int64:1"]` {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// subqueryRows of the subquery q of a statement, with the arguments args of the statement as SQLite
+// binds them, on o, where the statement runs: the rows of its column that SQLite finds for it, in the
+// order of its ORDER BY, after its LIMIT, and whether they are known. They are not for a subquery
+// whose table o does not have, of * of more than one column, with a name that its table does not
+// have, which is correlated, with an argument of LIMIT that s4ql refuses, with a value of another
+// type than its column, which s4ql refuses, or that SQLite fails.
+func (p *pair) subqueryRows(q stmt.Select, args []any, o runner) ([]string, bool) {
+	tb := p.tb
+	tb.Helper()
+	_, inner := p.columnsIn(o, q.Table.Value)
+	if inner == nil || q.Columns == nil && len(inner) != 1 {
+		return nil, false
+	}
+	names := slices.Clone(q.Columns)
+	for _, c := range q.Where {
+		names = append(names, conditionNames(c)...)
+	}
+	for _, c := range q.OrderBy {
+		names = append(names, c.Name)
+	}
+	if slices.ContainsFunc(names, func(n stmt.Name) bool { return stmttest.ColumnOf(inner, n) < 0 }) ||
+		limitArgument(q.Limit.Parameter, args) != "" {
+		return nil, false
+	}
+	// The types of a WHERE with arithmetic are judged by [stmttest.ArithmeticRefusals], as
+	// [pair.subqueryRefusal] does.
+	if !stmttest.HasExpression(&stmt.Select{Where: q.Where}) && stmttest.WhereRule("t", inner, q.Where, args) != "" {
+		return nil, false
+	}
+	var by []string
+	for _, c := range q.OrderBy {
+		term := stmttest.Quote(c.Name.Value)
+		if c.Descending {
+			term += " desc"
+		}
+		by = append(by, term)
+	}
+	orderBy := ""
+	if by != nil {
+		orderBy = " order by " + strings.Join(by, ", ")
+	}
+	text, bound := stmttest.SelectText(&stmt.Select{Table: q.Table, Columns: q.Columns, Where: q.Where}, args, orderBy)
+	rows := run(tb, o, callQuery, text, [][]any{bound}, mattnText)
+	if rows.failed != "" {
+		return nil, false
+	}
+	if q.Limited() {
+		if n, ok := stmttest.BoundValue(q.Limit, args).(int64); ok && n < int64(len(rows.rows)) {
+			return rows.rows[:n], true
+		}
+	}
+	return rows.rows, true
 }
 
 // justify the error text of s4ql's run of the statement s with arithmetic, with the arguments args,
@@ -3175,6 +3439,8 @@ func subqueriesIn(s stmt.Statement) []stmt.Select {
 // kind of the excuse of its class, one of a scalar subquery, or [excusedType].
 func refusalKind(s stmt.Statement, want string) string {
 	switch {
+	case stmttest.OrderRefusal(want):
+		return excusedOrder
 	case strings.HasPrefix(want, "s4ql: not supported: correlated subquery "):
 		return excusedCorrelated
 	case strings.HasPrefix(want, "s4ql: not supported: second subquery of * of more than one column "):
@@ -3305,8 +3571,9 @@ func (p *pair) checkQuotedSubquery(src string, s stmt.Statement, got outcome, o 
 // argument of LIMIT, as [limitRefusal] gives it, and of the type of its column, which must be the
 // type of the column that it is compared with, INT and INTEGER being one; and then for a select the
 // rule of its LIMIT and for an update the rule of its SET, but in a read-only transaction, which
-// refuses the write first.
-func (p *pair) subqueryRefusal(src string, s stmt.Statement, args []any, o runner) string {
+// refuses the write first, and unless set: s4ql checks SET after it computed the subqueries, so the
+// error of a subquery that found a second row comes before it.
+func (p *pair) subqueryRefusal(src string, s stmt.Statement, args []any, o runner, set bool) string {
 	tb := p.tb
 	tb.Helper()
 	names, ok := p.namesOf(s, o)
@@ -3339,7 +3606,8 @@ func (p *pair) subqueryRefusal(src string, s stmt.Statement, args []any, o runne
 	if stmttest.HasExpression(s) {
 		// The refusals of a statement with arithmetic come in the engine's own order: one of them, as
 		// [pair.arithmeticRefusals] gives them.
-		refusals := stmttest.ArithmeticRefusals(name, columns, s, args, p.tx != nil && p.tx.readOnly, func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) })
+		// Those of SET are left out as for a read-only transaction.
+		refusals := stmttest.ArithmeticRefusals(name, columns, s, args, p.tx != nil && p.tx.readOnly || !set, func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) })
 		if len(refusals) == 0 {
 			return ""
 		}
@@ -3389,11 +3657,17 @@ func (p *pair) subqueryRefusal(src string, s stmt.Statement, args []any, o runne
 			return fmt.Sprintf("s4ql: not supported: subquery %v, of the column %v.%v of type %v, compared with the column %v.%v of type %v", q, innerName, in.Name, in.Type, name, out.Name, out.Type)
 		}
 	}
+	if sel, ok := s.(*stmt.Select); ok {
+		if rule := limitRefusal(columns, sel, args); rule != "" {
+			return rule
+		}
+	}
+	if rule := p.orderRefusal(s, o); rule != "" {
+		return rule
+	}
 	switch s := s.(type) {
-	case *stmt.Select:
-		return limitRefusal(columns, s, args)
 	case *stmt.Update:
-		if p.tx != nil && p.tx.readOnly {
+		if p.tx != nil && p.tx.readOnly || !set {
 			return ""
 		}
 		set := &stmt.Update{Table: s.Table, Set: s.Set}
@@ -3408,6 +3682,33 @@ func (p *pair) subqueryRefusal(src string, s stmt.Statement, args []any, o runne
 			is.NotError(tb, rows.Err())
 			return false
 		})
+	}
+	return ""
+}
+
+// orderRefusal of the select, the update, or the delete s, which SQLite prepares on o: s4ql's refusal
+// of its first LIMIT whose ORDER BY does not hold the primary key of its table, as
+// [stmttest.OrderRule] gives it, or "".
+func (p *pair) orderRefusal(s stmt.Statement, o runner) string {
+	return stmttest.OrderRule(s, func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) })
+}
+
+// checkOrderAccepted the statement s of src, with the arguments of each run, which s4ql ran to the
+// outcome got and SQLite on o to want: if a run succeeded on both sides, SQLite prepared s and s4ql
+// took it, and s4ql's rule, as [pair.orderRefusal] gives it, must refuse none of its LIMITs, which
+// depend on the text and the tables alone. [pair.checkRefused] checks the other side, a refusal that
+// s4ql gives, and [pair.checkEvaluation] a run that computed a value. It gives what differs, or "".
+func (p *pair) checkOrderAccepted(src string, s stmt.Statement, runs [][]any, got, want outcome, o runner) string {
+	gotRuns, wantRuns := got.runs(), want.runs()
+	both := false
+	for i := range min(len(gotRuns), len(wantRuns)) {
+		both = both || gotRuns[i].failed == "" && wantRuns[i].failed == ""
+	}
+	if !both {
+		return ""
+	}
+	if rule := p.orderRefusal(s, o); rule != "" {
+		return fmt.Sprintf("%q with the arguments %#v: s4ql and SQLite run it, and s4ql's rule refuses it with %q", src, runs, rule)
 	}
 	return ""
 }
@@ -3997,8 +4298,9 @@ var sequences = map[string][]step{
 		{callQuery, "select v1 from t1 where v1 > 2", `query: columns "v1" of types "INT", rows ["int64:3"]`},
 	},
 	"selects with ORDER BY and LIMIT, with ties, through each call, in transactions, and with rows left open": {
-		// The outcomes hold the rows of a query in the order of their texts, so "" leaves their order,
-		// and which rows that tie a LIMIT keeps, to the comparison with SQLite.
+		// The outcomes hold the rows of a query in the order of their texts, so "" leaves their order to
+		// the comparison with SQLite. A LIMIT has the key v1 last in its ORDER BY, but for those without
+		// ORDER BY, which s4ql refuses, and "" leaves their refusal to s4ql's rule.
 		{callExec, t4, "exec: 0 affected, last insert id 0"},
 		{callExec, "insert into t4 values (1, 'a', 1.5, null)", "exec: 1 affected, last insert id 0"},
 		{callExec, "insert into t4 values (2, null, 1.5, 3)", "exec: 1 affected, last insert id 0"},
@@ -4008,32 +4310,32 @@ var sequences = map[string][]step{
 		{callExec, "insert into t4 values (6, 'a', -0.0, 1)", "exec: 1 affected, last insert id 0"},
 		{callQuery, "select * from t4 order by v2, v3 desc", ""},
 		{callQuery, "select v1, v2 from t4 order by v4 desc, v1", ""},
-		{callQuery, "select v1 from t4 order by v2 limit 3", ""},
+		{callQuery, "select v1 from t4 order by v2, v1 limit 3", ""},
 		{callQuery, "select v1 from t4 limit 2", ""},
 		{callQuery, "select v1 from t4 order by v1 desc limit 0", `query: columns "v1" of types "INT", rows `},
 		{callQueryRow, "select v1 from t4 order by v3 desc", `query row: row ["int64:4"]`},
-		{callQueryRow, "select v2 from t4 order by v2 desc limit 1", `query row: row ["string:b"]`},
-		{callQueryRow, "select v1 from t4 order by v4 limit 0", "query row: scan failed with no rows"},
+		{callQueryRow, "select v2 from t4 order by v2 desc, v1 limit 1", `query row: row ["string:b"]`},
+		{callQueryRow, "select v1 from t4 order by v4, v1 limit 0", "query row: scan failed with no rows"},
 		{callQueryRow, "select v1 from t4 order by v2", ""},
-		{callQueryArgument, "select v1 from t4 order by v3 limit ?", `query with an argument: columns "v1" of types "INT", rows ["int64:6"]`},
+		{callQueryArgument, "select v1 from t4 order by v3, v1 limit ?", `query with an argument: columns "v1" of types "INT", rows ["int64:6"]`},
 		{callPrepareQuery, "select v1 from t4 where v4 is not null order by v4, v1 desc limit 100", ""},
 		{callExecArgument, "select v1 from t4 limit ?", ""},
-		{callPrepareExecRuns, "select v1 from t4 order by v2 limit ?", ""},
+		{callPrepareExecRuns, "select v1 from t4 order by v2, v1 limit ?", ""},
 		{callQuery, "select v1 from t4 order by x", "query: query failed with 1/1: no such column: x"},
 		{callPrepareQuery, "select v1 from t4 order by v2, nope limit 1", "prepare, query: query failed with 1/1: no such column: nope"},
 		{callBegin, "", "begin"},
 		{callExec, "insert into t4 values (7, 'a', 9.5, 2)", "exec: 1 affected, last insert id 0"},
-		{callQuery, "select v1 from t4 order by v2 limit 4", ""},
-		{callQueryOpen, "select v1 from t4 order by v2 limit 4", ""},
-		{callQuery, "select * from t4 order by v3 desc limit 2", ""},
+		{callQuery, "select v1 from t4 order by v2, v1 limit 4", ""},
+		{callQueryOpen, "select v1 from t4 order by v2, v1 desc limit 4", ""},
+		{callQuery, "select * from t4 order by v3 desc, v1 limit 2", ""},
 		{callQueryOpen, "select v1 from t4 limit 3", ""},
-		{callStmtQuery, "select v1, v3 from t4 order by v3 limit 3", ""},
+		{callStmtQuery, "select v1, v3 from t4 order by v3, v1 limit 3", ""},
 		{callCommit, "", "commit"},
 		{callBeginReadOnly, "", "begin read-only"},
 		{callQueryRow, "select v1 from t4 order by v3 desc, v1", `query row: row ["int64:7"]`},
-		{callStmtQuery, "select v1, v3 from t4 order by v3 limit 3", ""},
-		{callQueryOpen, "select v1 from t4 order by v2 desc limit 2", ""},
-		{callBeside, "select v1 from t4 order by v4 desc limit 3", ""},
+		{callStmtQuery, "select v1, v3 from t4 order by v3, v1 limit 3", ""},
+		{callQueryOpen, "select v1 from t4 order by v2 desc, v1 desc limit 2", ""},
+		{callBeside, "select v1 from t4 order by v4 desc, v1 limit 3", ""},
 		{callRollback, "", "rollback"},
 	},
 	"a prepared statement with a parameter, run several times, and a query with an argument": {
@@ -4820,7 +5122,7 @@ func TestPair(t *testing.T) {
 			}
 			// goqite's receive, with the id that its select of the next message gives, since a scalar
 			// subquery and arithmetic are not supported.
-			next := "select id from goqite where queue = ? and ? >= timeout and received < ? order by priority desc, created limit 1"
+			next := "select id from goqite where queue = ? and ? >= timeout and received < ? order by priority desc, created, id limit 1"
 			got, failure := p.stepRuns(next, callQuery, false, [][]any{{"default", now, 3}})
 			is.Equal(t, "", failure)
 			is.EqualSlice(t, []string{`["string:m_2"]`}, got.rows)
@@ -5019,7 +5321,8 @@ func TestPair(t *testing.T) {
 			}
 			now := "2026-11-23T12:00:00.000Z"
 			send := "insert into goqite (id, created, updated, queue, body, timeout, priority) values (?, ?, ?, ?, ?, ?, ?)"
-			// m_2 and m_3 tie under the ORDER BY of the receive, which the index orders by their keys.
+			// m_2 and m_3 tie under goqite's ORDER BY of the receive, which its key, at the end of the
+			// ORDER BY, orders.
 			for _, m := range []struct {
 				id, created string
 				priority    int
@@ -5028,7 +5331,7 @@ func TestPair(t *testing.T) {
 				is.Equal(t, "", failure)
 			}
 			// goqite's receive without its arithmetic, which slice 15 does not have.
-			receive := "update goqite set timeout = ? where queue = ? and id = (select id from goqite where queue = ? and ? >= timeout and received < ? order by priority desc, created limit 1) returning id, body, received"
+			receive := "update goqite set timeout = ? where queue = ? and id = (select id from goqite where queue = ? and ? >= timeout and received < ? order by priority desc, created, id limit 1) returning id, body, received"
 			later := "2026-11-23T12:01:00.000Z"
 			got, failure := p.stepRuns(receive, callPrepareQuery, false, [][]any{{later, "default", "default", now, 3}})
 			is.Equal(t, "", failure)
@@ -5039,50 +5342,6 @@ func TestPair(t *testing.T) {
 			is.Equal(t, "prepare, exec several times: 1 affected, last insert id 0; then: 1 affected, last insert id 0; then: 1 affected, last insert id 0; then: 0 affected, last insert id 0", got.String())
 			is.Equal(t, "", p.compareTables())
 			p.restart(true)
-			is.Equal(t, "", p.compareTables())
-			p.close()
-		}
-	})
-
-	t.Run("should take rows left open in a transaction, of a select with LIMIT run again, that fail with a justified evaluation error in the direction that s4ql draws, before their first row or after it", func(t *testing.T) {
-		w := newWorld(t)
-		for _, pinned := range []bool{true, false} {
-			y := tally{}
-			p := newPair(t, w, pinned, y)
-			// In t, the row of 1, whose division is by zero, is the second in the order of the key and
-			// is not read in the reverse; in u, it is the first.
-			for _, src := range []string{"create table t (k int primary key) strict, without rowid", "create table u (k int primary key) strict, without rowid",
-				"insert into t values (0)", "insert into t values (1)", "insert into t values (2)", "insert into t values (3)",
-				"insert into u values (1)", "insert into u values (2)", "insert into u values (3)"} {
-				_, failure := p.step(src, callExec, false)
-				is.Equal(t, "", failure, src)
-			}
-			// Each run draws the directions of the compared run and of the run again, and one in four
-			// gives rows and then fails when it runs again: the runs go on until the rows of t have
-			// failed in their rest, and those of u before or with their first row, which 400 runs of
-			// each fail to reach about once in 10^50.
-			reached := func(where ...string) bool {
-				for _, at := range where {
-					if y["reached: rows left open that fail "+at+" with an evaluation error justified by SQLite's result of its operator"] > 0 {
-						return true
-					}
-				}
-				return false
-			}
-			for n := 0; n < 400 && (!reached("in their rest") || !reached("before their first row", "with their first row")); n++ {
-				for _, src := range []string{"select k from t where k != 10 / (k - 1) limit 2", "select k from u where k != 10 / (k - 1) limit 2"} {
-					_, failure := p.step("", callBegin, false)
-					is.Equal(t, "", failure)
-					got, failure := p.step(src, callQueryOpen, false)
-					is.Equal(t, "", failure, src)
-					is.True(t, got.failed == "" || got.err == "s4ql: division by zero in / (at offset 27)", src, got.String())
-					is.Equal(t, "", p.closeRows(), src)
-					_, failure = p.step("", callCommit, false)
-					is.Equal(t, "", failure)
-				}
-			}
-			is.True(t, reached("in their rest"), y)
-			is.True(t, reached("before their first row", "with their first row"), y)
 			is.Equal(t, "", p.compareTables())
 			p.close()
 		}
@@ -5114,6 +5373,10 @@ func TestPair(t *testing.T) {
 				{src: "select v1 from t4 where v1 = (select v1 from t1 where v1 = 'a')", want: "s4ql: not supported: a string literal compared with the column t1.v1 of type INT", kind: excusedType},
 				{src: `select v1 from t4 where v1 = (select v1 from t1 where "nope" = 1)`, want: `1/1: no such column: "nope" - should this be a string literal in single-quotes?`, kind: excusedQuotedSubquery},
 				{src: `delete from t4 where "nope" = 1 and v1 = (select v1 from nope)`, want: `1/1: no such column: "nope" - should this be a string literal in single-quotes?`, kind: excusedQuotedSubquery},
+				// A LIMIT of a subquery whose ORDER BY does not hold the key of its table, which SQLite runs.
+				{src: "select v1 from t4 where v1 = (select v1 from t1 limit 1)", want: "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of t1, such as its primary key v1 (at offset " + at("select v1 from t4 where v1 = (select v1 from t1 limit 1)", "1)") + ")", kind: excusedOrder},
+				{src: "delete from t4 where v1 = (select v1 from t3 order by v2 limit 1)", want: "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of t3 to the ORDER BY, such as its primary key v1 (at offset " + at("delete from t4 where v1 = (select v1 from t3 order by v2 limit 1)", "1)") + ")", kind: excusedOrder},
+				{src: "update t4 set v2 = 'z' where v1 = (select v1 from t3 order by v3 desc limit 1)", want: "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of t3 to the ORDER BY, such as its primary key v1 (at offset " + at("update t4 set v2 = 'z' where v1 = (select v1 from t3 order by v3 desc limit 1)", "1)") + ")", kind: excusedOrder},
 				// The errors of the names come first, and are compared with SQLite's; a decided subquery runs.
 				{src: "select v1 from t4 where nope = (select v2 from t1)", want: "1/1: no such column: nope"},
 				{src: "select v1 from t4 where v1 = (select v1 from t1 order by v1) and v2 = (select v2 from t3 order by v1 limit 1)"},
@@ -5136,6 +5399,179 @@ func TestPair(t *testing.T) {
 			is.Equal(t, "", p.compareTables())
 			p.close()
 		}
+	})
+
+	t.Run("should fail a statement that s4ql and SQLite both run whose LIMIT s4ql's rule refuses, also where s4ql fails with an evaluation error", func(t *testing.T) {
+		p := newPair(t, newWorld(t), true, nil)
+		for _, src := range []string{t1, t4, "insert into t1 values (1)", "insert into t4 values (1, 'a', 1.5, 1)"} {
+			_, failure := p.step(src, callExec, false)
+			is.Equal(t, "", failure)
+		}
+		// check compares the outcome got, given as s4ql's, of src with SQLite's, and requires that it
+		// fails where fails, by the rule.
+		check := func(src string, runs [][]any, got outcome, fails bool) {
+			t.Helper()
+			failure := p.compare(src, callQuery, false, runs, got, p.o)
+			is.Equal(t, fails, failure != "", fmt.Sprint(src, " with the outcome ", got, ": ", failure))
+			if fails {
+				is.True(t, strings.Contains(failure, "s4ql's rule refuses it") && strings.Contains(failure, "\"s4ql: not supported: LIMIT "), failure)
+			}
+		}
+		// The rows of the keyed query are the rows of the unkeyed ones on these tables of one row.
+		const keyed = "select v1 from t4 where v1 = (select v1 from t1 order by v1 limit 1)"
+		ran := run(t, p.s, callQuery, keyed, [][]any{nil}, s4qlText)
+		is.Equal(t, "", ran.failed, ran.String())
+		check(keyed, [][]any{nil}, ran, false)
+		check("select v1 from t4 where v1 = (select v1 from t1 limit 1)", [][]any{nil}, ran, true)
+		check("select v1 from t4 where v1 = (select v1 from t1 order by v1 limit 1) limit 1", [][]any{nil}, ran, true)
+
+		const constant = "select v1 from t4 where v1 = (select v1 from t1 order by v1 limit 1) and v4 = ? + 1"
+		overflow := run(t, p.s, callQuery, constant, [][]any{{int64(math.MaxInt64)}}, s4qlText)
+		is.True(t, evaluated(overflow), overflow.String())
+		check(constant, [][]any{{int64(math.MaxInt64)}}, overflow, false)
+		check("select v1 from t4 where v1 = (select v1 from t4 order by v4 limit 1) and v4 = ? + 1", [][]any{{int64(math.MaxInt64)}}, overflow, true)
+	})
+
+	t.Run("should take s4ql's ErrSubqueryRows where a computed subquery finds a second row in SQLite, and its value where it finds one row or none", func(t *testing.T) {
+		w := newWorld(t)
+		for _, pinned := range []bool{true, false} {
+			y := tally{}
+			p := newPair(t, w, pinned, y)
+			for _, src := range []string{t1, t3, t4, "insert into t1 values (1)", "insert into t1 values (2)", "insert into t3 values (1, 'b', 2.5)", "insert into t4 values (1, 'a', 1.5, 1)", "insert into t4 values (2, 'b', 2.5, 2)"} {
+				_, failure := p.step(src, callExec, false)
+				is.Equal(t, "", failure)
+			}
+			for _, c := range []struct {
+				src  string
+				c    call
+				args []any
+				// fails is the start of the subquery that fails, at whose opening parenthesis s4ql's error
+				// is, or "" for none, and rows are the rows of a query that does not fail.
+				fails string
+				rows  []string
+				// evaluation is the start of the arithmetic that fails with s4ql's division by zero, at
+				// whose left operand the error is, where it comes before any subquery's error.
+				evaluation string
+			}{
+				{src: "select v1 from t4 where v1 = (select v1 from t1)", c: callQuery, fails: "(select"},
+				{src: "select v1 from t4 where v1 >= (select v1 from t1 order by v1 desc)", c: callQueryRow, fails: "(select"},
+				{src: "update t4 set v2 = 'z' where v1 = (select v1 from t1)", c: callExec, fails: "(select"},
+				{src: "delete from t4 where (select v1 from t1 order by v1 limit ?) <= v1 returning v1", c: callQuery, args: []any{int64(2)}, fails: "(select"},
+				// One row, and none.
+				{src: "select v1 from t4 where v1 = (select v1 from t3)", c: callQuery, rows: []string{`["int64:1"]`}},
+				{src: "select v1 from t4 where v1 = (select v1 from t1 where v1 > ?)", c: callQuery, args: []any{int64(5)}},
+				{src: "update t4 set v2 = 'y' where v1 = (select v1 from t1 where v1 = 2) returning v2", c: callQuery, rows: []string{`["string:y"]`}},
+				// LIMIT 1 under an ORDER BY with the key.
+				{src: "select v1 from t4 where v1 = (select v1 from t1 order by v1 desc limit 1)", c: callQuery, rows: []string{`["int64:2"]`}},
+				// The second of two subqueries finds two rows, after the first found one.
+				{src: "select v1 from t4 where v1 = (select v1 from t3) and v4 = (select v1 from t1)", c: callQuery, fails: "(select v1 from t1)"},
+				{src: "delete from t4 where v1 = (select v1 from t3) and v4 = (select v1 from t1)", c: callExec, fails: "(select v1 from t1)"},
+				// s4ql refuses the SET of this update, of an integer for a column of type TEXT, after its
+				// subquery, which fails first.
+				{src: "update t4 set v2 = 1 where v1 = (select v1 from t1)", c: callExec, fails: "(select"},
+				// Both subqueries find two rows: s4ql computes them in the order of the text, and the
+				// error is that of the first.
+				{src: "select v1 from t4 where v1 = (select v1 from t1) and v4 = (select v1 from t1 order by v1 desc)", c: callQuery, fails: "(select"},
+				{src: "update t4 set v2 = 'x' where v4 >= (select v1 from t1 order by v1 desc) and (select v1 from t1) = v1", c: callExec, fails: "(select"},
+				// The first fails by a division by zero in its first row, before its second, and the
+				// second by its rows: the error is that of the first. And the reverse.
+				{src: "select v1 from t4 where v1 = (select v1 from t1 where 10 / (v1 - 1) > 0) and v4 = (select v1 from t1)", c: callQuery, evaluation: "10 /"},
+				{src: "delete from t4 where v1 = (select v1 from t1) and v4 = (select v1 from t1 where 10 / (v1 - 1) > 0)", c: callExec, fails: "(select"},
+				// A statement that can give or change no row computes no subquery.
+				{src: "select v1 from t4 where v1 = (select v1 from t1) and v4 = ?", c: callQuery, args: []any{nil}},
+				{src: "select v1 from t4 where v1 = (select v1 from t1) order by v1 limit 0", c: callQuery},
+				{src: "delete from t4 where v1 is null and v1 = (select v1 from t1)", c: callExec},
+			} {
+				want := ""
+				if c.fails != "" {
+					want = fmt.Sprint("s4ql: subquery used as a value gave more than one row (at offset ", strings.Index(c.src, c.fails), ")")
+				}
+				before := y["excused: "+excusedSubqueryRows]
+				got, failure := p.stepRuns(c.src, c.c, false, [][]any{c.args})
+				is.Equal(t, "", failure, c.src)
+				if c.evaluation != "" {
+					is.Equal(t, fmt.Sprint("s4ql: division by zero in / (at offset ", strings.Index(c.src, c.evaluation), ")"), got.err, c.src)
+					is.Equal(t, before, y["excused: "+excusedSubqueryRows], c.src)
+					continue
+				}
+				is.Equal(t, want, got.err, c.src)
+				if want != "" {
+					is.True(t, subqueryRowsFailed(got), got.String())
+					is.Equal(t, before+1, y["excused: "+excusedSubqueryRows], c.src)
+					continue
+				}
+				is.Equal(t, before, y["excused: "+excusedSubqueryRows], c.src)
+				if c.c == callQuery {
+					is.EqualSlice(t, c.rows, got.rows, c.src)
+				}
+			}
+			// The SET of the update above, whose subquery finds one row, is refused.
+			refused := run(t, p.s, callExec, "update t4 set v2 = 1 where v1 = (select v1 from t3)", [][]any{nil}, s4qlText)
+			is.True(t, refused.notSupported(), refused.String())
+			// A prepared delete with RETURNING through Exec, whose first run fails and whose second
+			// deletes a row, which SQLite counts by its rows.
+			const runs = "delete from t4 where v1 = (select v1 from t1 where v1 >= ?) returning v1"
+			got, failure := p.stepRuns(runs, callPrepareExecRuns, false, [][]any{{int64(1)}, {int64(2)}})
+			is.Equal(t, "", failure)
+			is.True(t, subqueryRowsFailed(got), got.String())
+			is.Equal(t, "1", got.next[0].affected, got.String())
+			is.Equal(t, "", p.compareTables())
+			p.close()
+		}
+	})
+
+	t.Run("should fail a subquery's value where SQLite finds two rows, and ErrSubqueryRows where it finds fewer, at another subquery, before a rule, or where nothing is computed", func(t *testing.T) {
+		p := newPair(t, newWorld(t), true, nil)
+		for _, src := range []string{t1, t3, t4, "insert into t1 values (1)", "insert into t1 values (2)", "insert into t3 values (1, 'b', 2.5)", "insert into t4 values (1, 'a', 1.5, 1)", "insert into t4 values (2, 'b', 2.5, 2)"} {
+			_, failure := p.step(src, callExec, false)
+			is.Equal(t, "", failure)
+		}
+		// check compares the outcome got, given as s4ql's, of src through c with SQLite's, and requires
+		// that it fails where fails, with a message that holds why.
+		check := func(src string, c call, got outcome, fails bool, why string) {
+			t.Helper()
+			failure := p.compare(src, c, false, [][]any{nil}, got, p.o)
+			is.Equal(t, fails, failure != "", fmt.Sprint(src, " with the outcome ", got, ": ", failure))
+			is.True(t, strings.Contains(failure, why), failure)
+		}
+		// A value where the subquery finds two rows, which SQLite gives as that of its first: the
+		// outcome is that of the same statement with LIMIT 1, which SQLite gives too.
+		first := run(t, p.s, callQuery, "select v1 from t4 where v1 = (select v1 from t1 order by v1 limit 1)", [][]any{nil}, s4qlText)
+		is.EqualSlice(t, []string{`["int64:1"]`}, first.rows)
+		check("select v1 from t4 where v1 = (select v1 from t1 order by v1)", callQuery, first, true, "so that it fails with")
+		updated := run(t, p.s, callExec, "update t4 set v2 = v2 where v1 = (select v1 from t1 order by v1 limit 1)", [][]any{nil}, s4qlText)
+		is.Equal(t, "exec: 1 affected, last insert id 0", updated.String())
+		check("update t4 set v2 = v2 where v1 = (select v1 from t1 order by v1)", callExec, updated, true, "so that it fails with")
+
+		// ErrSubqueryRows where the subquery finds one row, or none.
+		const one = "select v1 from t4 where v1 = (select v1 from t3)"
+		failed := outcome{call: callQuery, failed: "query", err: "s4ql: subquery used as a value gave more than one row (at offset 29)"}
+		check(one, callQuery, failed, true, "each find one row or none")
+		check("delete from t4 where v1 = (select v1 from t1 where v1 > 5)", callExec, outcome{call: callExec, failed: "exec", err: "s4ql: subquery used as a value gave more than one row (at offset 26)"}, true, "each find one row or none")
+		// At the first of two subqueries, where the second finds two rows; and at the second.
+		const two = "select v1 from t4 where v1 = (select v1 from t3) and v4 = (select v1 from t1)"
+		check(two, callQuery, failed, true, "is not at subquery 2")
+		failed.err = fmt.Sprint("s4ql: subquery used as a value gave more than one row (at offset ", strings.LastIndex(two, "("), ")")
+		check(two, callQuery, failed, false, "")
+		// Where a statement can give no row, and computes no subquery.
+		check("select v1 from t4 where v1 = (select v1 from t1) and v4 = null", callQuery, outcome{call: callQuery, failed: "query", err: "s4ql: subquery used as a value gave more than one row (at offset 29)"}, true, "computes none")
+		// Where s4ql's rule refuses the statement first: a subquery of a column of another type.
+		check("select v1 from t4 where v2 = (select v1 from t1)", callQuery, outcome{call: callQuery, failed: "query", err: "s4ql: subquery used as a value gave more than one row (at offset 29)"}, true, "refuses the statement first")
+		// Where a value without a column is NULL, which s4ql computes before the subqueries.
+		failure := p.compare("select v1 from t4 where v1 = (select v1 from t1) and v4 = ? + 1", callQuery, false, [][]any{{nil}}, outcome{call: callQuery, failed: "query", err: "s4ql: subquery used as a value gave more than one row (at offset 29)"}, p.o)
+		is.True(t, strings.Contains(failure, "computes none"), failure)
+
+		// An error that comes after the subqueries, where one finds two rows: the refusal of SET, as
+		// s4ql gives it where the subquery finds one row, and SQLite's error of a row that the update
+		// writes, as SQLite gives it with the value of the first row.
+		set := run(t, p.s, callExec, "update t4 set v2 = 1 where v1 = (select v1 from t3)", [][]any{nil}, s4qlText)
+		is.True(t, set.notSupported(), set.String())
+		check("update t4 set v2 = 1 where v1 = (select v1 from t3)", callExec, set, false, "")
+		check("update t4 set v2 = 1 where v1 = (select v1 from t1)", callExec, set, true, "so that it fails with")
+		notNull := run(t, p.o, callExec, "update t3 set v2 = null where v1 = (select v1 from t1)", [][]any{nil}, mattnText)
+		is.True(t, strings.Contains(notNull.err, "NOT NULL constraint failed"), notNull.String())
+		check("update t3 set v2 = null where v1 = (select v1 from t1)", callExec, notNull, true, "so that it fails with")
+		is.Equal(t, "", p.compareTables())
 	})
 }
 
@@ -5276,11 +5712,6 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	t.Helper()
 	q, err := stmttest.NewSequence(seed)
 	is.NotError(t, err)
-	// A subquery, of slice 15, whose ORDER BY does not decide its first row may give the value of any
-	// row that a legal order puts first, and s4ql draws among them where SQLite takes the first of its
-	// plan, which the test cannot see through database/sql: so every subquery of the sequence ends its
-	// ORDER BY with the key of its table, and the two sides must give the same value.
-	q.Decide()
 	// What the test draws for itself, its calls, the number of runs of a prepared statement, the nils
 	// of the arguments, and the end of a transaction, draws from a stream of its own, so that it moves
 	// no statement. The values of the runs after the first come from [stmttest.Sequence.Like], which
@@ -5401,6 +5832,10 @@ func TestGenerated(t *testing.T) {
 	t.Logf("%v calls ran in SQLite, and were compared with it", total[comparedWithSQLite])
 	// On the one sequence of all areas, before the profiles, 250 sequences ran 8,487 calls in SQLite.
 	is.True(t, total[comparedWithSQLite] >= 8487, "the calls that run in SQLite are not fewer than before the profiles")
+	// The excuse of a refusal of a LIMIT by s4ql's rule is pinned exactly for each profile, which a
+	// recount can lower, and TestGenerated.kinds takes no exact kind, so its floor is here: a third of
+	// its total of 48 on 2026-11-30, as the floors of TestGenerated.kinds are a third of a total.
+	is.True(t, total["excused: "+excusedOrder] >= 16, "the refusals of a LIMIT checked against s4ql's rule are not fewer than their floor")
 	// Kinds that the generator writes too rarely for a profile to reach three times in the sequences
 	// that the test runs, which the run must reach once at least: a value on the left of != in a
 	// select that finds rows, which the values on the left reach about 4 times in 100 sequences, and
@@ -5421,12 +5856,14 @@ func TestGenerated(t *testing.T) {
 	}
 
 	// The excuses are pinned exactly, since they tell how much of the test escapes the comparison with
-	// SQLite, but for that of an evaluation error: a scalar subquery reads up to its first row in the
-	// direction that s4ql draws from its host, and its WHERE with arithmetic fails on a row or not by
-	// which rows it reads, so its count may differ by a few between two runs.
+	// SQLite, but for that of an evaluation error: a QueryRow of a select with arithmetic and without
+	// ORDER BY reads up to its first row in the direction that s4ql draws from its host, and fails on a
+	// row or not by which rows it reads, so its count may differ between two runs.
 	path := filepath.Join("testdata", "reached", t.Name())
 	reached := stmttest.Reached{Kinds: path + ".kinds", Counts: path + ".tsv", Doc: "What each profile of TestGenerated of the driver check reaches.",
-		Exact: func(kind string) bool { return strings.HasPrefix(kind, "excused: ") && kind != "excused: "+excusedEvaluation }}
+		Exact: func(kind string) bool {
+			return strings.HasPrefix(kind, "excused: ") && kind != "excused: "+excusedEvaluation
+		}}
 	failures, err := reached.Check(names, runs)
 	is.NotError(t, err)
 	for _, failure := range failures {
@@ -5952,6 +6389,12 @@ func (p *pair) severalWalk(src string, supported bool, parts []stmt.Part, failed
 				return i, outcome{}, fmt.Sprintf("s4ql gives %v, and runs the statement %q, whose check alone refuses it with %v", got, text, err)
 			}
 			refusal = p.refusedAlone(text, a, o)
+			if st, _ := stmt.Check(text); got.failed == "" && st != nil {
+				// A text that s4ql ran to its end ran each of its statements.
+				if failure := p.dueSubqueryRows(text, st, a, outcome{}, o); failure != "" {
+					return i, outcome{}, failure
+				}
+			}
 		}
 		want := run(tb, o, callExec, text, [][]any{a}, severalMattnText)
 		p.y.compared()

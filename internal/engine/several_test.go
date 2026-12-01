@@ -322,7 +322,9 @@ func TestConn_ExecAll(t *testing.T) {
 		i := newInstance(t, engine.Options{Logger: slog.New(h)})
 		src := t1 + "; insert into t1 (v1) values (1);\n insert into t1 (v1) values (1); -- c"
 		_, err := i.execAll(src)
-		is.Error(t, err, err)
+		var se *sqlerr.Error
+		is.True(t, errors.As(err, &se))
+		is.Equal(t, sqlerr.Error{Code: 19, ExtendedCode: 1555, Message: "UNIQUE constraint failed: t1.v1", Offset: -1}, *se)
 		is.Equal(t, 3, len(h.records))
 		var got []string
 		for _, e := range h.records {
@@ -343,7 +345,9 @@ func TestConn_ExecAll(t *testing.T) {
 		is.Equal(t, "drop table t1; insert into t1 (v1) values (?)", e[engine.AttrSQL])
 
 		_, err = i.execAll("insert into t1 (v1) values (2); selec")
-		is.Error(t, err, err)
+		se = nil
+		is.True(t, errors.As(err, &se))
+		is.Equal(t, sqlerr.Error{Code: 1, ExtendedCode: 1, Message: `near "selec": syntax error`, Offset: 32}, *se)
 		is.Equal(t, 6, len(h.records))
 		e, _ = h.last(t)
 		is.Equal(t, "sqlite_error", e[engine.AttrOutcome])

@@ -2,7 +2,6 @@ package s4ql_test
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"database/sql/driver"
 	"errors"
@@ -960,7 +959,7 @@ func checkTrace(t *testing.T, spans *s3test.Spans, open, caller trace.Span, want
 func openTraced(t *testing.T) (*sql.DB, *s3test.Spans, trace.Span) {
 	t.Helper()
 	s3test.Isolate(t)
-	srv := newObjectStore(t)
+	srv := s3test.NewServer(t)
 	spans := s3test.Trace(t)
 	ctx, open := spans.Provider.Tracer("test").Start(t.Context(), "open")
 	db, err := s4ql.Open(ctx, s4ql.Options{
@@ -1017,53 +1016,6 @@ func (tree spanTree) render(top sdktrace.ReadOnlySpan) (string, int) {
 	}
 	all := lines(top, 0)
 	return strings.Join(all, "\n") + "\n", len(all)
-}
-
-// newObjectStore is a server of objects in memory that [s4ql.Open] can work on, with the bucket
-// "bucket" in the path of each request: it reads an object, creates one with If-None-Match: *, and
-// swaps one with If-Match, as S3 does, and checks nothing else, such as the signature. It is closed
-// when the test ends.
-func newObjectStore(t *testing.T) *httptest.Server {
-	t.Helper()
-	var mu sync.Mutex
-	objects := map[string][]byte{}
-	etag := func(data []byte) string { return fmt.Sprintf(`"%x"`, sha256.Sum256(data)) }
-	fail := func(w http.ResponseWriter, status int, code string) {
-		w.Header().Set("Content-Type", "application/xml")
-		w.WriteHeader(status)
-		_, _ = fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><Error><Code>%v</Code><Message>%v</Message></Error>`, code, code)
-	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		key := strings.TrimPrefix(r.URL.Path, "/bucket/")
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			return
-		}
-		mu.Lock()
-		defer mu.Unlock()
-		current, exists := objects[key]
-		switch {
-		case r.Method == http.MethodGet && !exists:
-			fail(w, http.StatusNotFound, "NoSuchKey")
-		case r.Method == http.MethodGet:
-			w.Header().Set("ETag", etag(current))
-			w.Header().Set("Content-Length", fmt.Sprint(len(current)))
-			_, _ = w.Write(current)
-		case r.Method != http.MethodPut:
-			fail(w, http.StatusMethodNotAllowed, "MethodNotAllowed")
-		case r.Header.Get("If-None-Match") == "*" && exists:
-			fail(w, http.StatusPreconditionFailed, "PreconditionFailed")
-		case r.Header.Get("If-Match") != "" && !exists:
-			fail(w, http.StatusNotFound, "NoSuchKey")
-		case r.Header.Get("If-Match") != "" && r.Header.Get("If-Match") != etag(current):
-			fail(w, http.StatusPreconditionFailed, "PreconditionFailed")
-		default:
-			objects[key] = body
-			w.Header().Set("ETag", etag(body))
-		}
-	}))
-	t.Cleanup(srv.Close)
-	return srv
 }
 
 // lines of a log in the text format of log/slog.

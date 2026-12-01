@@ -80,8 +80,15 @@ type Sequence struct {
 	// inner are the selects of the subqueries that the hooks of the statement that the sequence writes
 	// gave, for [Generator.Inner], by their numbers from 1.
 	inner []stmt.Select
-	// decided is set by [Sequence.Decide].
-	decided bool
+	// kept are the numbers of the subqueries of inner whose WHERE [Sequence.matching] leaves as
+	// [Sequence.innerSelect] drew it.
+	kept []int
+	// keyTurned says in which direction the primary key, at the end of the key of an index, comes in
+	// the ORDER BY that [Sequence.aimedWhere] or [Sequence.orderColumns] last drew from the key of an
+	// index: ascending with 1, descending with 2, and 0 for an ORDER BY of another form. A scan of the
+	// index that delivers that ORDER BY delivers it with the key after it in that direction, as
+	// [Sequence.keyed] writes it.
+	keyTurned int
 	// received is set by [Sequence.receive] for the RETURNING of its update, which goqite's receive
 	// has, and by [Sequence.several] for the last statement of some of its texts, and
 	// [Sequence.returning] clears it.
@@ -819,7 +826,9 @@ func (q *Sequence) where(table stmt.Name) []stmt.Condition {
 // giving makes the first comparison of cs, the conditions of a select of table, with a subquery of
 // table of a named column one that the rows of table meet whenever the subquery finds a value that is
 // not NULL: the comparison is by =, the subquery gives the column that it is compared with, and its
-// LIMIT 0 becomes 1. A comparison of a name that the shape does not have, or with a subquery of
+// LIMIT 0 becomes 1. Three times in four, where the subquery has a WHERE that kept does not hold,
+// [Sequence.matching] then gives it the WHERE of one row, so that it finds one, from a stream of the
+// area of its own for the statement and the slot. A comparison of a name that the shape does not have, or with a subquery of
 // another table or of *, is left as it is, and so are the others.
 func (q *Sequence) giving(table stmt.Name, cs []stmt.Condition) {
 	shape := q.shapeOf(table)
@@ -837,6 +846,9 @@ func (q *Sequence) giving(table stmt.Name, cs []stmt.Condition) {
 		if sub.Limit.Value == stmt.Value(stmt.Integer(0)) {
 			sub.Limit.Value = stmt.Integer(1)
 		}
+		if r := q.entity(areaSubquery, fmt.Sprint("giving ", q.step, " ", c.Value.Subquery)); sub.Where != nil && !slices.Contains(q.kept, c.Value.Subquery) && r.IntN(4) != 0 {
+			q.matching(r, sub, table, column)
+		}
 		return
 	}
 }
@@ -844,7 +856,7 @@ func (q *Sequence) giving(table stmt.Name, cs []stmt.Condition) {
 // selectWhere gives the conditions of the WHERE of a select of table without its subqueries, as
 // [Sequence.where] says.
 func (q *Sequence) selectWhere(table stmt.Name) []stmt.Condition {
-	q.selected, q.aimed, q.aimedLimit = nil, nil, false
+	q.selected, q.aimed, q.aimedLimit, q.keyTurned = nil, nil, false, 0
 	if p := q.profile; p.Aimed > 0 && len(q.indexed[table.Fold()]) > 0 && q.rOrder.IntN(p.Aimed) == 0 {
 		q.selected = q.aimedWhere(q.rOrder, table)
 		return q.selected
@@ -896,8 +908,8 @@ func (q *Sequence) order(table stmt.Name) ([]stmt.OrderColumn, stmt.Term) {
 		}
 	}
 	if q.failingRow && limit.Value == nil && r.IntN(4) != 0 {
-		// A LIMIT for a select whose WHERE fails for some rows, so that the rows that it reads, and the
-		// direction that the engine draws, decide whether it fails.
+		// A LIMIT for a select whose WHERE fails for some rows, so that the rows that it reads, in the
+		// order of its ORDER BY, decide whether it fails.
 		limit.Value = stmt.Integer(1 + r.IntN(2))
 	}
 	if p.SubqueryLimit > 0 && limit.Value == nil && slices.ContainsFunc(q.selected, func(c stmt.Condition) bool { return c.Value.Subquery > 0 }) && r.IntN(p.SubqueryLimit) == 0 {
@@ -906,7 +918,44 @@ func (q *Sequence) order(table stmt.Name) ([]stmt.OrderColumn, stmt.Term) {
 			limit.Value = stmt.Integer(2 + r.IntN(3))
 		}
 	}
+	if limit.Value != nil {
+		columns = q.keyed(areaOrder, 0, table, columns, unkeyed)
+	}
 	return columns, limit
+}
+
+// unkeyed and unkeyedInner are the odds of a LIMIT, of a select and of a subquery, whose ORDER BY
+// [Sequence.keyed] leaves as it was drawn: one in unkeyed, and one in unkeyedInner. s4ql refuses such
+// a LIMIT where its ORDER BY lacks the primary key, also where it has none. A select with subqueries
+// has a LIMIT of its own and of each subquery, so the odds of a subquery are lower, so that most of
+// such selects still run.
+const (
+	unkeyed      = 8
+	unkeyedInner = 16
+)
+
+// keyed gives the ORDER BY named of a select of table with a LIMIT, of a statement, at slot 0, or of
+// its subquery of the number slot, that s4ql runs: with the primary key of the table at its end, where
+// named lacks it, in the direction of [Sequence.keyTurned] if it is not 0, so that an index that
+// delivers named delivers it with the key, and else ascending or descending; also for a select
+// without ORDER BY, which then has the key alone. One time in odds it gives named as it is, so that
+// the checks meet the LIMIT that s4ql refuses. It draws from a stream of the area of its own for the
+// statement and the slot, as [Sequence.entity] gives it, so that it moves no draw of the area.
+func (q *Sequence) keyed(area string, slot int, table stmt.Name, named []stmt.OrderColumn, odds int) []stmt.OrderColumn {
+	r := q.entity(area, fmt.Sprint("keyed ", q.step, " ", slot))
+	if r.IntN(odds) == 0 {
+		return named
+	}
+	shape := q.shapeOf(table)
+	key := shape[slices.IndexFunc(shape, func(c stmt.Column) bool { return c.PrimaryKey })].Name.Value
+	if slices.ContainsFunc(named, func(c stmt.OrderColumn) bool { return nameOf(c.Name.Raw, 0).Fold() == key }) {
+		return named
+	}
+	descending := q.keyTurned == 2
+	if q.keyTurned == 0 {
+		descending = r.IntN(2) == 0
+	}
+	return append(slices.Clip(named), stmt.OrderColumn{Name: stmt.Name{Raw: q.spell(r, key)}, Descending: descending})
 }
 
 // returning gives the RETURNING of an insert, an update, or a delete of table, as [Generator.Return]
@@ -939,15 +988,6 @@ func (q *Sequence) returning(table stmt.Name) (bool, []string) {
 		}
 	}
 	return true, names
-}
-
-// Decide makes every subquery that the sequence writes from now on one whose ORDER BY decides its
-// first row: one with an ORDER BY ends it with the primary key of its table, and one without has an
-// ORDER BY of that key alone, so that rows that tie under the rest come in the order of the key. A
-// test that cannot see which of several first rows the engine took, as a test through database/sql
-// cannot, calls it before the first call; every other draw of the sequence stays as it is.
-func (q *Sequence) Decide() {
-	q.decided = true
 }
 
 // subqueriesOf the select, the update, or the delete s, in the order of the text, or nil.
@@ -1020,7 +1060,7 @@ func (q *Sequence) subqueries(table stmt.Name, cs []stmt.Condition, update bool)
 		if c.Column.Raw != "" {
 			column = columnOfShape(shape, nameOf(c.Column.Raw, 0).Fold())
 		}
-		q.inner = append(q.inner, q.innerSelect(r, table, column))
+		q.inner = append(q.inner, q.innerSelect(r, table, column, !update))
 		c.Value = stmt.Term{Subquery: len(q.inner)}
 	}
 	if r.IntN(10) == 0 {
@@ -1035,7 +1075,8 @@ func (q *Sequence) subqueries(table stmt.Name, cs []stmt.Condition, update bool)
 }
 
 // innerSelect of a subquery that is compared with the column of the shape of table, or nil for a
-// name that the shape does not have, with the random numbers of r:
+// name that the shape does not have, in a select or a delete with match, with the random numbers of
+// r:
 //
 //   - Its table is, one time in two, another table of the sequence that it created and did not drop,
 //     if there is one; one time in twelve of the rest one that it dropped or never created, a fault
@@ -1061,10 +1102,18 @@ func (q *Sequence) subqueries(table stmt.Name, cs []stmt.Condition, update bool)
 //     descending, which decides the first row, one time in eight; its own column two times in eight,
 //     ascending two times in three, where NULL comes first; the columns that [Sequence.orderColumns]
 //     draws for its WHERE, as for a select, one time in eight; or a column of the table, alone, where
-//     rows tie, or with the key after it, which decides. With [Sequence.Decide], it ends with the key.
+//     rows tie, or with the key after it, which decides.
 //   - Its LIMIT is 0 one time in eight, from 2 to 4 one time in sixteen, none three times in sixteen
 //     but for an aimed one, and else 1.
-func (q *Sequence) innerSelect(r Rand, table stmt.Name, column *stmt.Column) stmt.Select {
+//   - Then [Sequence.rows] may give a WHERE that is neither aimed nor empty, nor that of a column that
+//     takes NULL first, another one, which finds one row, or none.
+//   - Then, with match, of a select or a delete, one time in two, a subquery whose WHERE is neither
+//     aimed, nor drawn for an index, nor empty, nor of a fault, as [plain] says, of a column of its
+//     live table of the type of the column that it is compared with, becomes the one that
+//     [Sequence.matching] gives: one of the table of the statement that finds one row, whose value
+//     the statement's rows meet. A subquery without WHERE, which fails where its table has two
+//     rows, and the faults stay as drawn.
+func (q *Sequence) innerSelect(r Rand, table stmt.Name, column *stmt.Column, match bool) stmt.Select {
 	var same, live, dead []string
 	for _, raw := range q.tables {
 		fold := nameOf(raw, 0).Fold()
@@ -1146,9 +1195,9 @@ func (q *Sequence) innerSelect(r Rand, table stmt.Name, column *stmt.Column) stm
 		result = key.Name.Value
 	}
 	// The WHERE, with the state of the select of the statement kept for its own ORDER BY.
-	selected, aimed, aimedLimit := q.selected, q.aimed, q.aimedLimit
-	defer func() { q.selected, q.aimed, q.aimedLimit = selected, aimed, aimedLimit }()
-	q.aimed = nil
+	selected, aimed, aimedLimit, keyTurned := q.selected, q.aimed, q.aimedLimit, q.keyTurned
+	defer func() { q.selected, q.aimed, q.aimedLimit, q.keyTurned = selected, aimed, aimedLimit, keyTurned }()
+	q.aimed, q.keyTurned = nil, 0
 	stored := q.stored[[2]string{inner.Fold(), key.Name.Value}]
 	// nullFirst is set for a subquery of a column that takes NULL, one time in three, which reads every
 	// row of its table in the order of its column, where NULL comes first.
@@ -1156,12 +1205,15 @@ func (q *Sequence) innerSelect(r Rand, table stmt.Name, column *stmt.Column) stm
 	if c := columnOfShape(shape, result); sub.Columns != nil && c != nil && !c.PrimaryKey && !c.NotNull {
 		nullFirst = r.IntN(3) == 0
 	}
+	// indexed is set for a WHERE that [Sequence.indexConditions] drew for an index of the table.
+	indexed := false
 	switch n := r.IntN(8); {
 	case nullFirst:
 	case n < 2 && len(q.indexed[inner.Fold()]) > 0 && r.IntN(2) == 0:
 		sub.Where = q.aimedWhere(r, inner)
 	case n < 2 && len(q.indexed[inner.Fold()]) > 0:
 		sub.Where = q.indexConditions(r, inner)
+		indexed = true
 	case n < 4:
 	case n == 4 && len(stored) > 0:
 		sub.Where = []stmt.Condition{{Column: stmt.Name{Raw: q.spell(r, key.Name.Value)}, Operator: stmt.OpEqual, Value: stmt.Term{Value: stored[r.IntN(len(stored))]}}}
@@ -1194,9 +1246,6 @@ func (q *Sequence) innerSelect(r Rand, table stmt.Name, column *stmt.Column) stm
 	for _, c := range by {
 		named = append(named, stmt.OrderColumn{Name: stmt.Name{Raw: q.spell(r, c.fold)}, Descending: c.descending})
 	}
-	if q.decided && !slices.ContainsFunc(named, func(c stmt.OrderColumn) bool { return nameOf(c.Name.Raw, 0).Fold() == key.Name.Value }) {
-		named = append(named, stmt.OrderColumn{Name: stmt.Name{Raw: q.spell(r, key.Name.Value)}, Descending: r.IntN(2) == 0})
-	}
 	// A column of ORDER BY once: SQLite takes a later one, and the generator writes no name twice.
 	seen := map[string]bool{}
 	for _, c := range named {
@@ -1214,7 +1263,105 @@ func (q *Sequence) innerSelect(r Rand, table stmt.Name, column *stmt.Column) stm
 	default:
 		sub.Limit.Value = stmt.Integer(1)
 	}
+	if q.aimed == nil && !nullFirst {
+		q.rows(&sub, key, stored)
+	}
+	// A WHERE that is aimed, of a column that takes NULL first, drawn for an index, or with a fault,
+	// stays as drawn, also for [Sequence.giving].
+	if q.aimed != nil || nullFirst || indexed || !plain(shape, sub.Where) {
+		q.kept = append(q.kept, len(q.inner)+1)
+	} else if match && sub.Where != nil {
+		// Of a column of its table, not a correlated name, of the type of the column that it is
+		// compared with, so that the faults of the area stay as they were drawn.
+		var c *stmt.Column
+		if sub.Columns != nil {
+			c = columnOfShape(shape, nameOf(sub.Columns[0].Raw, 0).Fold())
+		}
+		if c != nil && column != nil && kindOf(c.Type) == kindOf(column.Type) && q.live[inner.Fold()] {
+			// One time in two, from a stream of its own for the statement and the slot, as
+			// [Sequence.rows] has, so that the match moves no draw of the area.
+			r := q.entity(areaSubquery, fmt.Sprint("matching ", q.step, " ", len(q.inner)+1))
+			if moved := inner.Fold() != table.Fold(); r.IntN(2) == 0 && q.matching(r, &sub, table, column) {
+				inner = table
+				if moved {
+					// The direction of the key that [Sequence.orderColumns] drew for the other table.
+					q.keyTurned = 0
+				}
+			}
+		}
+	}
+	if sub.Limited() {
+		sub.OrderBy = q.keyed(areaSubquery, len(q.inner)+1, inner, sub.OrderBy, unkeyedInner)
+	}
 	return sub
+}
+
+// rows gives the subquery sub, of the next slot, whose table has the primary key column key and the
+// values stored of it that inserts gave, another WHERE, so that it finds one row or several more
+// often than the one that [Sequence.innerSelect] drew, where that has conditions: three times in
+// eight the key equal to one of stored, if there is one, which finds one row unless a write removed
+// it, and of which a profile with arithmetic or text functions can still make an expression; and,
+// of a subquery without LIMIT or with one above 1 in a profile that weighs another area, where
+// subqueries are few, one time in eight none, so that it finds every row of its table and fails
+// where there are two. It draws from a stream of the area of its own for the statement and the
+// slot, as [Sequence.keyed] does, so that it moves no draw of the area.
+func (q *Sequence) rows(sub *stmt.Select, key stmt.Column, stored []stmt.Value) {
+	if sub.Where == nil {
+		return
+	}
+	r := q.entity(areaSubquery, fmt.Sprint("rows ", q.step, " ", len(q.inner)+1))
+	several := !sub.Limited() || sub.Limit.Value != stmt.Value(stmt.Integer(0)) && sub.Limit.Value != stmt.Value(stmt.Integer(1))
+	switch n := r.IntN(8); {
+	case n < 3 && len(stored) > 0:
+		sub.Where = []stmt.Condition{{Column: stmt.Name{Raw: q.spell(r, key.Name.Value)}, Operator: stmt.OpEqual, Value: stmt.Term{Value: stored[r.IntN(len(stored))]}}}
+	case n == 3 && several && q.profile.Subquery > 1:
+		sub.Where = nil
+	}
+}
+
+// plain reports whether where, of a table of shape, has none of the faults of the WHERE of a select
+// that [Sequence.conditions] draws: a condition that names a column that the shape does not have,
+// compares with NULL, or compares with a literal of another class than its column, or one that
+// contradicts another, with the inverse of its operator on the same column and value.
+func plain(shape []stmt.Column, where []stmt.Condition) bool {
+	for i, c := range where {
+		column := columnOfShape(shape, nameOf(c.Column.Raw, 0).Fold())
+		if column == nil {
+			return false
+		}
+		if _, null := c.Value.Value.(stmt.Null); null || c.Value.Value != nil && classOf(column, nil) != classOf(nil, c.Value.Value) {
+			return false
+		}
+		for _, d := range where[:i] {
+			if inverses[d.Operator] == c.Operator && nameOf(d.Column.Raw, 0).Fold() == column.Name.Value && fmt.Sprint(d.Value) == fmt.Sprint(c.Value) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// matching makes the subquery sub, compared with column of the shape of table in a statement of
+// table, one that gives a value that the statement's rows meet, with the random numbers of r, if
+// table is live, the sequence keeps a value of its key, and sub has no LIMIT 0, which gives NULL:
+// sub becomes one of table, of column, whose WHERE is the key equal to one of the values that
+// inserts gave it. So it finds one row, unless a write removed it, and gives the value of column of
+// that row, which the row meets by =, <=, and >=, and which != and the others leave out. Its LIMIT
+// stays, and so does its ORDER BY where its table was table already. Its condition is still one that
+// arithmetic or text functions can make an expression of. It gives whether it changed sub.
+func (q *Sequence) matching(r Rand, sub *stmt.Select, table stmt.Name, column *stmt.Column) bool {
+	shape := q.shapeOf(table)
+	key := shape[slices.IndexFunc(shape, func(c stmt.Column) bool { return c.PrimaryKey })]
+	stored := q.stored[[2]string{table.Fold(), key.Name.Value}]
+	if !q.live[table.Fold()] || len(stored) == 0 || sub.Limit.Value == stmt.Value(stmt.Integer(0)) {
+		return false
+	}
+	if nameOf(sub.Table.Raw, 0).Fold() != table.Fold() {
+		sub.Table, sub.OrderBy = stmt.Name{Raw: table.Raw}, nil
+	}
+	sub.Columns = []stmt.Name{{Raw: q.spell(r, column.Name.Value)}}
+	sub.Where = []stmt.Condition{{Column: stmt.Name{Raw: q.spell(r, key.Name.Value)}, Operator: stmt.OpEqual, Value: stmt.Term{Value: stored[r.IntN(len(stored))]}}}
+	return true
 }
 
 // receive gives the WHERE of goqite's receive of a message on table, with the random numbers of r: one
@@ -1226,7 +1373,7 @@ func (q *Sequence) innerSelect(r Rand, table stmt.Name, column *stmt.Column) stm
 // first pin, and otherwise the same pin and a bound or two of another column, each open or closed, of
 // a value drawn as for the pin, as goqite's ? >= timeout and received < ?, with an ORDER BY
 // of two columns outside the key, or of one and the key, each ascending or descending, as goqite's
-// priority desc, created; and LIMIT 1. With [Sequence.Decide], the ORDER BY ends with the key.
+// priority desc, created; and LIMIT 1.
 func (q *Sequence) receive(r Rand, table stmt.Name) []stmt.Condition {
 	shape := q.shapeOf(table)
 	key := shape[slices.IndexFunc(shape, func(c stmt.Column) bool { return c.PrimaryKey })]
@@ -1250,9 +1397,9 @@ func (q *Sequence) receive(r Rand, table stmt.Name) []stmt.Condition {
 		cs = append(cs, stmt.Condition{Column: stmt.Name{Raw: q.spell(r, c.Name.Value)}, Operator: stmt.OpEqual, Value: stmt.Term{Value: value(c)}})
 	}
 	sub := stmt.Select{Table: stmt.Name{Raw: table.Raw}, Columns: []stmt.Name{{Raw: q.spell(r, key.Name.Value)}}, Limit: stmt.Term{Value: stmt.Integer(1)}}
-	aimed, aimedLimit := q.aimed, q.aimedLimit
-	defer func() { q.aimed, q.aimedLimit = aimed, aimedLimit }()
-	q.aimed = nil
+	aimed, aimedLimit, keyTurned := q.aimed, q.aimedLimit, q.keyTurned
+	defer func() { q.aimed, q.aimedLimit, q.keyTurned = aimed, aimedLimit, keyTurned }()
+	q.aimed, q.keyTurned = nil, 0
 	var by []orderColumn
 	if len(q.indexed[table.Fold()]) > 0 {
 		sub.Where = q.aimedWhere(r, table)
@@ -1329,12 +1476,10 @@ func (q *Sequence) receive(r Rand, table stmt.Name) []stmt.Condition {
 			by = by[:2]
 		}
 	}
-	if q.decided && !slices.ContainsFunc(by, func(c orderColumn) bool { return c.fold == key.Name.Value }) {
-		by = append(by, orderColumn{key.Name.Value, r.IntN(2) == 0})
-	}
 	for _, c := range by {
 		sub.OrderBy = append(sub.OrderBy, stmt.OrderColumn{Name: stmt.Name{Raw: q.spell(r, c.fold)}, Descending: c.descending})
 	}
+	sub.OrderBy = q.keyed(areaSubquery, len(q.inner)+1, table, sub.OrderBy, unkeyedInner)
 	q.inner = append(q.inner, sub)
 	q.received = true
 	return append(cs, stmt.Condition{Column: stmt.Name{Raw: q.spell(r, key.Name.Value)}, Operator: stmt.OpEqual, Value: stmt.Term{Subquery: len(q.inner)}})
@@ -1383,6 +1528,7 @@ func (q *Sequence) orderColumns(r Rand, table stmt.Name) ([]stmt.OrderColumn, bo
 	var columns []orderColumn
 	aimed := false
 	indexed := q.indexed[table.Fold()]
+	q.keyTurned = 0
 	switch {
 	case len(indexed) > 0 && r.IntN(3) != 0:
 		keys := q.keysOf(table)
@@ -1415,6 +1561,7 @@ func (q *Sequence) orderColumns(r Rand, table stmt.Name) ([]stmt.OrderColumn, bo
 
 		skip := r.IntN(2) == 0
 		turned := r.IntN(2) == 0
+		q.keyTurned = map[bool]int{false: 1, true: 2}[turned]
 		taken := key[:1+r.IntN(len(key))]
 		var long [][]orderColumn
 		for _, k := range keys[:len(indexed)] {
@@ -1550,6 +1697,7 @@ func (q *Sequence) aimedWhere(r Rand, table stmt.Name) []stmt.Condition {
 	}
 	turn := func(key []orderColumn) []orderColumn {
 		turned := r.IntN(2) == 0
+		q.keyTurned = map[bool]int{false: 1, true: 2}[turned]
 		var by []orderColumn
 		for _, k := range key {
 			by = append(by, orderColumn{k.fold, k.descending != turned})
@@ -2537,7 +2685,7 @@ func (q *Sequence) statement() Call {
 		k++
 	}
 	k = q.aim(r, k, p.Aim > 0 && r.IntN(4) < p.Aim)
-	q.inner, q.textEdges = nil, nil
+	q.inner, q.kept, q.textEdges = nil, nil, nil
 	src, s, args := q.g.CallOf(k)
 	if p.on(areaSubquery) {
 		// An argument of the LIMIT of a subquery that s4ql refuses, as for that of a select below.

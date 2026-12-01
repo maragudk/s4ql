@@ -706,6 +706,28 @@ func scanConditions(names []string, key []KeyColumn, scan IndexScan, bugs bugs) 
 	return conditions, args
 }
 
+// scanFrom is the FROM and optional WHERE clause of a scan of the table by its index ix, or by its
+// primary key if ix is nil, with the arguments of its parameters, the key of [table.scanKey], and
+// the quoted column names of the key, with the planted bugs of [table.scanKey] and
+// [scanConditions].
+func (t *table) scanFrom(ix *index, scan IndexScan, bugs bugs) (from string, args []any, key []KeyColumn, names []string) {
+	key = t.scanKey(ix, bugs)
+	names = make([]string, len(key))
+	for i, c := range key {
+		names[i] = quote(t.columns[c.Position].name)
+	}
+	by := t.primary
+	if ix != nil {
+		by = ix.name
+	}
+	conditions, args := scanConditions(names, key, scan, bugs)
+	from = fmt.Sprint("from main.", quote(t.name), " indexed by ", quote(by))
+	if len(conditions) > 0 {
+		from += " where " + strings.Join(conditions, " and ")
+	}
+	return from, args, key, names
+}
+
 // scanSQL is the statement of a scan of the table by its index ix, or by its primary key if ix is
 // nil, which [table.checkScan] has accepted, with the arguments of its parameters, whether SQLite
 // sorts its rows, and with the planted bugs of [scanConditions]. It fails as [table.checkIndexed]
@@ -726,20 +748,8 @@ func (t *table) scanSQL(ix *index, scan IndexScan, bugs bugs) (string, []any, bo
 	if err := t.checkIndexed(); err != nil {
 		return "", nil, false, err
 	}
-	key := t.scanKey(ix, bugs)
-	names := make([]string, len(key))
-	for i, c := range key {
-		names[i] = quote(t.columns[c.Position].name)
-	}
-	by := t.primary
-	if ix != nil {
-		by = ix.name
-	}
-	conditions, args := scanConditions(names, key, scan, bugs)
-	sql := fmt.Sprint("select ", t.sortColumns(scan), " from main.", quote(t.name), " indexed by ", quote(by))
-	if len(conditions) > 0 {
-		sql += " where " + strings.Join(conditions, " and ")
-	}
+	from, args, key, names := t.scanFrom(ix, scan, bugs)
+	sql := fmt.Sprint("select ", t.sortColumns(scan), " ", from)
 	var order []string
 	for i := len(scan.Equal); i < len(key); i++ {
 		term := names[i]
@@ -828,21 +838,8 @@ func (t *table) sortColumns(scan IndexScan) string {
 // which reads the whole table and which the progress handler of [sqlite.Stmt.StepContext] cannot
 // stop, and a count of a column in a loop of instructions, which it stops.
 func (t *table) countSQL(ix *index, scan IndexScan, bugs bugs) (string, []any) {
-	key := t.scanKey(ix, bugs)
-	names := make([]string, len(key))
-	for i, c := range key {
-		names[i] = quote(t.columns[c.Position].name)
-	}
-	by := t.primary
-	if ix != nil {
-		by = ix.name
-	}
-	conditions, args := scanConditions(names, key, scan, bugs)
-	sql := fmt.Sprint("select count(", quote(t.columns[t.key[0]].name), ") from main.", quote(t.name), " indexed by ", quote(by))
-	if len(conditions) > 0 {
-		sql += " where " + strings.Join(conditions, " and ")
-	}
-	return sql, args
+	from, args, _, _ := t.scanFrom(ix, scan, bugs)
+	return fmt.Sprint("select count(", quote(t.columns[t.key[0]].name), ") ", from), args
 }
 
 // scanIndex reads the rows of the table by its index ix, or by its primary key if ix is nil, as

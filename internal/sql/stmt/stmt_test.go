@@ -681,8 +681,7 @@ func (d *db) indexes() [][]string {
 	return rows
 }
 
-// noSuchColumn is SQLite's message for a column named n that the table does not have, in a WHERE or
-// in the columns of an index.
+// noSuchColumn is SQLite's message for a column named n that the table does not have.
 func noSuchColumn(n stmt.Name) string {
 	if n.Raw[0] == '"' {
 		// SQLite asks whether it should be a string, since its build reads double quotes as names only.
@@ -967,15 +966,7 @@ func checkDefaults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.
 // table that holds them, and only the stored values are not checked.
 func checkInsert(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Insert) {
 	t.Helper()
-	// The value of a literal is the value that SQLite gives the text of the literal, exactly.
-	for _, v := range s.Values {
-		if v.Parameter == 0 {
-			lit := src[v.Span.Start:v.Span.End]
-			if got, want := show(open(t).value("select "+lit)), show(v.Value); got != want {
-				t.Fatalf("%q: the value is %v, SQLite gives %v for %q", src, want, got, lit)
-			}
-		}
-	}
+	checkLiterals(t, open, src, s.Values)
 	table := swapCase(s.Table.Value)
 	sqliteError(t, src, open(t).exec(src, parameterArgs(src, s)...), 1, "no such table: "+s.Table.Value)
 	n := len(s.Values)
@@ -1156,25 +1147,9 @@ func upsertText(s *stmt.Insert, expression func(stmt.Expression) string) string 
 // UNIQUE constraint`.
 func checkUpsert(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Insert) {
 	t.Helper()
-	for _, v := range s.Values {
-		if v.Parameter == 0 {
-			lit := src[v.Span.Start:v.Span.End]
-			if got, want := show(open(t).value("select "+lit)), show(v.Value); got != want {
-				t.Fatalf("%q: the value is %v, SQLite gives %v for %q", src, want, got, lit)
-			}
-		}
-	}
+	checkLiterals(t, open, src, s.Values)
 	expressions := conflictExpressions(s.Conflict)
-	for _, e := range expressions {
-		for _, n := range nodesOf(e) {
-			if n.Kind == stmt.ExprValue {
-				lit := src[n.Span.Start:n.Span.End]
-				if got, want := show(open(t).value("select "+lit)), show(n.Value); got != want {
-					t.Fatalf("%q: the value is %v, SQLite gives %v for %q", src, want, got, lit)
-				}
-			}
-		}
-	}
+	checkExprLiterals(t, open, src, expressions)
 	args := make([]stmt.Value, s.Parameters())
 	for i := range args {
 		args[i] = expressionSamples[(len(src)+3*i)%len(expressionSamples)]
@@ -1538,15 +1513,9 @@ func checkSelect(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Se
 	is.Equal(t, read(canonical(s)), got, src)
 	sqliteError(t, src, open(t).exec(src), 1, "no such table: "+s.Table.Value)
 	if s.Columns != nil {
-		// For a name in double quotes, SQLite asks whether it should be a string, since its build reads
-		// double quotes as names only.
-		want := "no such column: " + s.Columns[0].Value
-		if s.Columns[0].Raw[0] == '"' {
-			want = `no such column: "` + s.Columns[0].Value + `" - should this be a string literal in single-quotes?`
-		}
 		d := open(t)
 		d.must(createColumns(s.Table.Value, intColumns([]string{"s4ql extra"}, 0)))
-		sqliteError(t, src, d.exec(src), 1, want)
+		sqliteError(t, src, d.exec(src), 1, noSuchColumn(s.Columns[0]))
 	}
 }
 
@@ -1576,14 +1545,33 @@ func count(reads *[3]atomic.Int64, n, all int) {
 	}
 }
 
+// checkLiteral of src: the value of the literal at span is the one that SQLite gives its text.
+func checkLiteral(t testing.TB, open func(testing.TB) *db, src string, span stmt.Span, value stmt.Value) {
+	t.Helper()
+	lit := src[span.Start:span.End]
+	if got, want := show(open(t).value("select "+lit)), show(value); got != want {
+		t.Fatalf("%q: the value is %v, SQLite gives %v for %q", src, want, got, lit)
+	}
+}
+
 // checkLiterals of src: the value of each literal of terms is the one that SQLite gives its text.
 func checkLiterals(t testing.TB, open func(testing.TB) *db, src string, terms []stmt.Term) {
 	t.Helper()
 	for _, v := range terms {
 		if v.Parameter == 0 && v.Value != nil {
-			lit := src[v.Span.Start:v.Span.End]
-			if got, want := show(open(t).value("select "+lit)), show(v.Value); got != want {
-				t.Fatalf("%q: the value is %v, SQLite gives %v for %q", src, want, got, lit)
+			checkLiteral(t, open, src, v.Span, v.Value)
+		}
+	}
+}
+
+// checkExprLiterals of src: the value of each literal of expressions is the one that SQLite gives
+// its text.
+func checkExprLiterals(t testing.TB, open func(testing.TB) *db, src string, expressions []stmt.Expression) {
+	t.Helper()
+	for _, e := range expressions {
+		for _, n := range nodesOf(e) {
+			if n.Kind == stmt.ExprValue {
+				checkLiteral(t, open, src, n.Span, n.Value)
 			}
 		}
 	}
@@ -3287,16 +3275,7 @@ func checkExpressions(t testing.TB, open func(testing.TB) *db, src string, s stm
 	if expressions == nil {
 		return false
 	}
-	for _, e := range expressions {
-		for _, n := range nodesOf(e) {
-			if n.Kind == stmt.ExprValue {
-				lit := src[n.Span.Start:n.Span.End]
-				if got, want := show(open(t).value("select "+lit)), show(n.Value); got != want {
-					t.Fatalf("%q: the value is %v, SQLite gives %v for %q", src, want, got, lit)
-				}
-			}
-		}
-	}
+	checkExprLiterals(t, open, src, expressions)
 
 	// A table for each table that the statement reads, with a column of the type ANY for each name
 	// that the statement says anywhere, so that each name is a column of each table.

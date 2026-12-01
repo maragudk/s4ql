@@ -758,9 +758,8 @@ func checked(failed Result, err error) Result {
 }
 
 // ran is the result of a statement whose sink's run failed with err, where failed is the result of a
-// statement that fails after it has started to write: failed, but for an evaluation error of
-// arithmetic, which is s4ql's own and not SQLite's, and leaves the count of changes, as "not
-// supported" does.
+// statement that fails after it has started to write: failed, but for an evaluation error, which is
+// s4ql's own and not SQLite's, and leaves the count of changes, as "not supported" does.
 func ran(failed Result, err error) Result {
 	if errors.Is(err, expr.ErrEvaluation) {
 		return Result{}

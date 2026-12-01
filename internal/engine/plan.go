@@ -186,10 +186,13 @@ type OrderColumn struct {
 }
 
 // Limit gives the first rows of Source, at most as many as Count says, of the LIMIT of a select:
-// an [*Integer] from 0, or a [*Parameter], whose argument must be an integer from 0.
+// an [*Integer] from 0, or a [*Parameter], whose argument must be an integer from 0. Its Source must
+// give its rows in an order that ties no two of them, as [totalOrder] says. Offset is that of Count
+// in the text, which [Format] does not print.
 type Limit struct {
 	Source Node
 	Count  Expr
+	Offset int
 }
 
 // Filter gives the rows of Source for which every one of Conditions is true, in the order of Source.
@@ -363,7 +366,7 @@ func queryOf(s *stmt.Select) *Query {
 		source = o
 	}
 	if s.Limited() {
-		source = &Limit{Source: source, Count: term(s.Limit)}
+		source = &Limit{Source: source, Count: term(s.Limit), Offset: s.Limit.Span.Start}
 	}
 	return &Query{Root: &Project{Source: source, Star: s.Columns == nil, Columns: s.Columns}}
 }

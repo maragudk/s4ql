@@ -812,16 +812,33 @@ func TestFilter(t *testing.T) {
 		is.Equal(t, "i = 2", accessText(scanOf(q).access))
 	})
 
-	t.Run("should read a subquery of a reading without an engine forward, by the path of the zero value", func(t *testing.T) {
-		// The fake scans t in the order of k, so a subquery that reads forward gives 1 first, and one
-		// that reads backward 4.
-		s, err := stmt.Check("select * from t where k = (select k from t)")
+	t.Run("should give the one row of a subquery of a reading without an engine, and fail one at its second row", func(t *testing.T) {
+		s, err := stmt.Check("select * from t where k = (select k from t where w = 30)")
 		is.NotError(t, err)
 		q, err := buildQuery(t.Context(), fakeTx{newTable()}, NewPlan(s).(*Query), nil, 1_000_000_000, reading{})
 		is.NotError(t, err)
 		rows, err := collect(t.Context(), q)
 		is.NotError(t, err)
-		is.Equal(t, "[10,1]", fmt.Sprint(rows))
+		is.Equal(t, "[30,3]", fmt.Sprint(rows))
+
+		s, err = stmt.Check("select * from t where k = (select k from t)")
+		is.NotError(t, err)
+		_, err = buildQuery(t.Context(), fakeTx{newTable()}, NewPlan(s).(*Query), nil, 1_000_000_000, reading{})
+		is.True(t, errors.Is(err, ErrSubqueryRows))
+		is.True(t, errors.Is(err, expr.ErrEvaluation))
+		is.Equal(t, "s4ql: subquery used as a value gave more than one row (at offset 26)", fmt.Sprint(err))
+	})
+
+	t.Run("should read a subquery forward without a draw, also where the path says backward or the engine draws from a seed", func(t *testing.T) {
+		for _, d := range []direction{directionDrawn, directionForward, directionBackward} {
+			e := &Engine{path: path{direction: d}, seeded: true}
+			e.draws.Store(7)
+			in := reading{e: e}.inner()
+			is.True(t, !in.backward && !in.drawn, fmt.Sprint(d))
+			is.Equal(t, path{direction: d}, in.path, fmt.Sprint(d))
+			is.Equal(t, uint64(7), e.draws.Load(), fmt.Sprint(d))
+		}
+		is.True(t, reading{}.inner().e == nil)
 	})
 
 	t.Run("should pass on an error of the read of the indexes of the table of a select, an update, and a delete that the indexes decide, and scan nothing", func(t *testing.T) {
@@ -856,8 +873,8 @@ func TestFilter(t *testing.T) {
 		}
 	})
 
-	t.Run("should not read the indexes of the table of a select without WHERE and ORDER BY, with a LIMIT or without", func(t *testing.T) {
-		for _, src := range []string{"select * from t", "select * from t limit 1", "select k from t limit 0"} {
+	t.Run("should not read the indexes of the table of a select without WHERE and ORDER BY", func(t *testing.T) {
+		for _, src := range []string{"select * from t", "select k from t"} {
 			f := newTable()
 			f.indexesFails = errors.New("the indexes fail")
 			s, err := stmt.Check(src)

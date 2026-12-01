@@ -1,6 +1,7 @@
 package stmttest
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -93,8 +94,9 @@ func plainName(t stmt.Term, args []any) string {
 // binds the expression, as [expressionClass] gives them, so that a condition or an assignment with
 // such an operand has no refusal of the class of its expression, of a correlated subquery, as
 // [CorrelatedRefusal] gives it, of an argument of a LIMIT, of the select or of a subquery, that is no
-// integer from 0, as [LimitRefusal] gives it, and, but in a read-only transaction, which refuses the
-// write first, of the values of SET of another class than their columns. columnsOf gives the name
+// integer from 0, as [LimitRefusal] gives it, of a LIMIT whose ORDER BY can tie, as [OrderRule] gives
+// it, and, but in a read-only transaction, which refuses the write first, of the values of SET of
+// another class than their columns. columnsOf gives the name
 // and the columns of the table of a subquery, as for the table of s, or nil columns for a table that
 // SQLite does not have. A condition of a subquery with a column that its table does not have, which
 // is correlated, has no refusal of its types.
@@ -120,6 +122,9 @@ func ArithmeticRefusals(table string, columns []TableColumn, s stmt.Statement, a
 		if !readOnly {
 			refusals = append(refusals, setRefusals(table, columns, s.Set, args)...)
 		}
+	}
+	if rule := OrderRule(s, columnsOf); rule != "" {
+		refusals = append(refusals, rule)
 	}
 	return refusals
 }
@@ -399,9 +404,12 @@ func expressionNames(e stmt.Expression) []stmt.Name {
 }
 
 // ArithmeticRefusal reports whether message is of a kind of refusal that [ArithmeticRefusals] may
-// give: of an operand of an expression, of a class, of a correlated subquery, or of an argument of
-// LIMIT.
+// give: of an operand of an expression, of a class, of a correlated subquery, of an argument of
+// LIMIT, or of a LIMIT whose ORDER BY can tie.
 func ArithmeticRefusal(message string) bool {
+	if OrderRefusal(message) {
+		return true
+	}
 	for _, part := range []string{" in arithmetic (at offset ", " in arithmetic, which is ", " compared with an expression of type ", "s4ql: not supported: an expression of type ",
 		" compared with the column ", " for the column ", "s4ql: not supported: correlated subquery (at offset ", ", for LIMIT, which takes an integer from 0",
 		" in a concatenation (at offset ", " in a concatenation, which is ", " in a call of lower (at offset ", " in a call of lower, which is ",
@@ -601,18 +609,30 @@ func JustifyWithin(s stmt.Statement, args []any, kind error, op stmt.ExpressionK
 	return "is at no operator of the statement"
 }
 
-// evaluationPattern of the message of an evaluation error, as [expr.Error] writes it.
-var evaluationPattern = regexp.MustCompile(`^s4ql: (integer overflow|division by zero|real result that is not finite) in ([-+*/]) \(at offset (\d+)\)$`)
+// ErrSubqueryRows is the kind of s4ql's evaluation error of a scalar subquery that finds a second
+// row, as [EvaluationOf] reads it from its message: an error of the engine, which is no
+// [expr.Error], since it is at a subquery and at no operator.
+var ErrSubqueryRows = errors.New("s4ql: subquery used as a value gave more than one row")
+
+// evaluationPattern of the message of an evaluation error, as [expr.Error] writes it, or of the
+// error of a subquery that finds a second row.
+var evaluationPattern = regexp.MustCompile(`^s4ql: (?:(integer overflow|division by zero|real result that is not finite) in ([-+*/])|(subquery used as a value gave more than one row)) \(at offset (\d+)\)$`)
 
 // EvaluationOf the message of an evaluation error, as [expr.Error] writes it, such as "s4ql: integer
 // overflow in + (at offset 17)": the error with its kind, of [EvaluationKinds], its operator, and
 // the start of the span of the node of its operator, which the message gives, and true; or nil and
 // false for another message. A - is a subtraction or a negation, which the message does not tell
-// apart, and is given as [stmt.ExprSubtract].
+// apart, and is given as [stmt.ExprSubtract]. The message of a subquery that finds a second row,
+// such as "s4ql: subquery used as a value gave more than one row (at offset 84)", gives the kind
+// [ErrSubqueryRows], no operator, and the offset of the subquery's opening parenthesis.
 func EvaluationOf(message string) (*expr.Error, bool) {
 	m := evaluationPattern.FindStringSubmatch(message)
 	if m == nil {
 		return nil, false
+	}
+	offset, err := strconv.Atoi(m[4])
+	if m[3] != "" {
+		return &expr.Error{Kind: ErrSubqueryRows, Span: stmt.Span{Start: offset}}, err == nil
 	}
 	e := &expr.Error{Op: map[string]stmt.ExpressionKind{"+": stmt.ExprAdd, "-": stmt.ExprSubtract, "*": stmt.ExprMultiply, "/": stmt.ExprDivide}[m[2]]}
 	for _, k := range EvaluationKinds {
@@ -620,7 +640,6 @@ func EvaluationOf(message string) (*expr.Error, bool) {
 			e.Kind = k
 		}
 	}
-	offset, err := strconv.Atoi(m[3])
 	e.Span.Start = offset
 	return e, err == nil && e.Kind != nil
 }

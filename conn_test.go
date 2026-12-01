@@ -2264,6 +2264,10 @@ func TestOrderBy(t *testing.T) {
 				for _, limit := range limits {
 					q := shape
 					q.table, q.by, q.limit = "o", by, limit
+					// A LIMIT needs an ORDER BY that holds the key, which a select with one gets last.
+					if limit != "" && !slices.Contains(strings.Fields(strings.ReplaceAll(by, ",", " ")), "k") {
+						q.by = strings.TrimPrefix(by+", k", ", ")
+					}
 					q.args = slices.Clone(shape.args)
 					if limit == "?" {
 						q.args = append(q.args, int64(2))
@@ -2275,12 +2279,12 @@ func TestOrderBy(t *testing.T) {
 
 		// The rows of an order without ties, pinned, also of a column of each type and with NULL.
 		for src, want := range map[string]string{
-			"select k from o order by i desc, k limit 4":         "int64 8; int64 1; int64 4; int64 10",
-			"select k from o order by r, k limit 4":              "int64 3; int64 9; int64 11; int64 6",
-			"select s from o where n = 0 order by s desc":        `string "z"; string "a"; string "M"; <nil> <nil>`,
-			"select b from o where k < 5 order by b limit 3":     "<nil> <nil>; []uint8 []byte{}; []uint8 []byte{0x1}",
-			"select k from o order by n desc, s desc, b limit 2": "int64 5; int64 11",
-			"select k from o order by k desc limit 0":            "",
+			"select k from o order by i desc, k limit 4":            "int64 8; int64 1; int64 4; int64 10",
+			"select k from o order by r, k limit 4":                 "int64 3; int64 9; int64 11; int64 6",
+			"select s from o where n = 0 order by s desc":           `string "z"; string "a"; string "M"; <nil> <nil>`,
+			"select b from o where k < 5 order by b, k limit 3":     "<nil> <nil>; []uint8 []byte{}; []uint8 []byte{0x1}",
+			"select k from o order by n desc, s desc, b, k limit 2": "int64 5; int64 11",
+			"select k from o order by k desc limit 0":               "",
 		} {
 			got, err := rowsInOrder(t, db, src)
 			is.NotError(t, err, src)
@@ -2308,7 +2312,7 @@ func TestOrderBy(t *testing.T) {
 			{arg: count(2), n: 2}, {arg: new(int64(3)), n: 3}, {arg: valuer(1), n: 1},
 			{arg: sql.NullInt64{Int64: 4, Valid: true}, n: 4}, {arg: bigValuer(1 << 63), n: 15},
 		} {
-			for _, by := range []string{"k", "n desc"} {
+			for _, by := range []string{"k", "n desc, k"} {
 				q := ordered{columns: "k", table: "o", by: by, limit: "?", args: []any{c.n}}
 				got, err := rowsInOrder(t, db, q.src(), c.arg)
 				is.NotError(t, err, fmt.Sprintf("%T", c.arg))
@@ -2433,7 +2437,7 @@ func TestOrderBy(t *testing.T) {
 			run(t, tx, 1, limit)
 		}
 		inOrder(t, tx, o, ordered{columns: "*", table: "o", by: "r desc, k", limit: "?", args: []any{int64(5)}})
-		tp, err := tx.PrepareContext(t.Context(), "select k from o order by b desc limit ?")
+		tp, err := tx.PrepareContext(t.Context(), "select k from o order by b desc, k limit ?")
 		is.NotError(t, err)
 		for _, limit := range []int64{3, 1, 20} {
 			rows, err := tp.QueryContext(t.Context(), limit)
@@ -2458,7 +2462,7 @@ func TestOrderBy(t *testing.T) {
 			run(t, ro, 1, limit)
 			run(t, ro, 2, limit)
 		}
-		inOrder(t, ro, o, ordered{columns: "k, i", table: "o", by: "i desc", limit: "?", args: []any{int64(4)}})
+		inOrder(t, ro, o, ordered{columns: "k, i", table: "o", by: "i desc, k desc", limit: "?", args: []any{int64(4)}})
 		is.NotError(t, ro.Commit())
 		exec(t, db, t1)
 		readersFree(t, db)
@@ -2468,7 +2472,7 @@ func TestOrderBy(t *testing.T) {
 		const table = "create table goqite (id text primary key, created text not null, updated text not null, queue text not null, " +
 			"body blob not null, timeout text not null, received int not null, priority int not null) strict, without rowid"
 		const index = "create index goqite_queue_priority_created_idx on goqite (queue, priority desc, created)"
-		const receive = "select id from goqite where queue = ? and ? >= timeout and received < ? order by priority desc, created limit 1"
+		const receive = "select id from goqite where queue = ? and ? >= timeout and received < ? order by priority desc, created, id limit 1"
 		const extend = "update goqite set timeout = ?, received = ? where queue = ? and id = ?"
 		const now = "2026-11-21T12:00:00.000Z"
 
@@ -2530,7 +2534,7 @@ func TestOrderBy(t *testing.T) {
 				p, err := db.PrepareContext(t.Context(), receive)
 				is.NotError(t, err)
 				defer func() { is.NotError(t, p.Close()) }()
-				q := ordered{columns: "id", table: "goqite", where: "queue = ? and ? >= timeout and received < ?", by: "priority desc, created", limit: "1",
+				q := ordered{columns: "id", table: "goqite", where: "queue = ? and ? >= timeout and received < ?", by: "priority desc, created, id", limit: "1",
 					args: []any{"q", now, int64(3)}}
 				is.Equal(t, receive, q.src())
 
@@ -2621,6 +2625,49 @@ func TestOrderBy(t *testing.T) {
 		}
 		exec(t, db, t1)
 		readersFree(t, db)
+	})
+
+	t.Run("should refuse a LIMIT without ORDER BY, and one whose ORDER BY does not hold the primary key, of a select and of a subquery, as not supported when it runs", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, orderTable...)
+		const (
+			unordered = "LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of o, such as its primary key k (at offset %v)"
+			ties      = "LIMIT under an ORDER BY that can tie; add the columns of a unique key of o to the ORDER BY, such as its primary key k (at offset %v)"
+		)
+		for _, c := range []struct {
+			src  string
+			args []any
+			want string
+		}{
+			{src: "select k from o limit 1", want: fmt.Sprintf(unordered, 22)},
+			{src: "select k from o limit 0", want: fmt.Sprintf(unordered, 22)},
+			{src: "select k from o where k = ? limit ?", args: []any{int64(1), int64(1)}, want: fmt.Sprintf(unordered, 34)},
+			{src: "select k from o order by n limit 2", want: fmt.Sprintf(ties, 33)},
+			{src: "select k from o order by n desc, s limit ?", args: []any{int64(2)}, want: fmt.Sprintf(ties, 41)},
+			{src: "select k from o where k = (select k from o order by n limit 1)", want: fmt.Sprintf(ties, 60)},
+			{src: "update o set n = 1 where k = (select k from o limit 1)", want: fmt.Sprintf(unordered, 52)},
+		} {
+			_, err := db.QueryContext(t.Context(), c.src, c.args...)
+			is.Equal(t, c.want, notSupported(t, err), c.src)
+			_, err = db.ExecContext(t.Context(), c.src, c.args...)
+			is.Equal(t, c.want, notSupported(t, err), c.src)
+			// Prepare reads no table, so a prepared statement is refused when it runs.
+			p, err := db.PrepareContext(t.Context(), c.src)
+			is.NotError(t, err, c.src)
+			_, err = p.QueryContext(t.Context(), c.args...)
+			is.Equal(t, c.want, notSupported(t, err), c.src)
+			is.NotError(t, p.Close())
+		}
+		// SQLite's errors of the names come first, and the key in any place and direction runs.
+		_, err := db.QueryContext(t.Context(), "select k from nope limit 1")
+		sqliteError(t, 1, 1, "no such table: nope", err)
+		_, err = db.QueryContext(t.Context(), "select x from o order by n limit 1")
+		sqliteError(t, 1, 1, "no such column: x", err)
+		o := newOracle(t, orderTable...)
+		for _, by := range []string{"k", "k desc", "n, k", "n desc, k desc", "k, n"} {
+			inOrder(t, db, o, ordered{columns: "k", table: "o", by: by, limit: "3"})
+		}
 	})
 }
 
@@ -2798,7 +2845,7 @@ func TestSubquery(t *testing.T) {
 			"body blob not null, timeout text not null, received integer not null, priority integer not null) strict, without rowid"
 		index   = "create index goqite_queue_priority_created_idx on goqite (queue, priority desc, created)"
 		send    = "insert into goqite (id, created, updated, queue, body, timeout, received, priority) values (?, ?, ?, ?, ?, ?, 0, ?) returning id"
-		receive = "update goqite set timeout = ?, received = ? where queue = ? and id = (select id from goqite where queue = ? and ? >= timeout and received < ? order by priority desc, created limit 1) returning id, body, received"
+		receive = "update goqite set timeout = ?, received = ? where queue = ? and id = (select id from goqite where queue = ? and ? >= timeout and received < ? order by priority desc, created, id limit 1) returning id, body, received"
 		now     = "2026-11-24T12:00:00.000Z"
 		later   = "2026-11-24T12:01:00.000Z"
 	)
@@ -2845,7 +2892,7 @@ func TestSubquery(t *testing.T) {
 		is.NotError(t, p.Close())
 		// The other queue has its message, and a message whose timeout has passed is received again.
 		is.Equal(t, "id TEXT, body BLOB, received INTEGER: o_1 [98 111 100 121 32 111 95 49] 1", rowsText(t, db, receive, later, 1, "other", "other", now, 3))
-		is.Equal(t, "id TEXT: m_3", rowsText(t, db, "update goqite set timeout = ?, received = ? where queue = ? and id = (select id from goqite where queue = ? and ? >= timeout and received < ? order by priority desc, created limit 1) returning id",
+		is.Equal(t, "id TEXT: m_3", rowsText(t, db, "update goqite set timeout = ?, received = ? where queue = ? and id = (select id from goqite where queue = ? and ? >= timeout and received < ? order by priority desc, created, id limit 1) returning id",
 			"2026-11-24T12:02:00.000Z", 2, "default", "default", later, 3))
 
 		// Another instance, with an empty cache, replays the receives, and runs a receive on them.
@@ -2861,9 +2908,9 @@ func TestSubquery(t *testing.T) {
 		db := w.serve(t, "a")
 		exec(t, db, table, index)
 		sendAll(t, db)
-		is.Equal(t, "id TEXT: m_2; m_3", rowsText(t, db, "select id from goqite where priority = (select priority from goqite where queue = ? order by priority desc limit 1) and queue = ?", "default", "default"))
+		is.Equal(t, "id TEXT: m_2; m_3", rowsText(t, db, "select id from goqite where priority = (select priority from goqite where queue = ? order by priority desc, id limit 1) and queue = ?", "default", "default"))
 		is.Equal(t, "id TEXT: ", rowsText(t, db, "select id from goqite where priority = (select priority from goqite where queue = ?)", "nope"))
-		res, err := db.ExecContext(t.Context(), "delete from goqite where queue = ? and id = (select id from goqite where queue = ? order by created limit 1)", "default", "default")
+		res, err := db.ExecContext(t.Context(), "delete from goqite where queue = ? and id = (select id from goqite where queue = ? order by created, id limit 1)", "default", "default")
 		is.Equal(t, int64(1), affected(t, res, err))
 		is.Equal(t, "id TEXT: m_2; m_3; o_1", rowsText(t, db, "select id from goqite"))
 	})
@@ -2883,6 +2930,57 @@ func TestSubquery(t *testing.T) {
 		_, err = db.QueryContext(t.Context(), "select id from goqite where queue = (select priority from goqite)")
 		is.Equal(t, "subquery 1, of the column goqite.priority of type INTEGER, compared with the column goqite.queue of type TEXT", typeRefused(t, err))
 	})
+
+	t.Run("should give an evaluation error that matches ErrSubqueryRows for a subquery that finds more than one row, through Exec, Query, and QueryRow, change nothing, and leave a transaction usable", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, table, index)
+		sendAll(t, db)
+		state := "id TEXT, received INTEGER: m_1 0; m_2 0; m_3 0; o_1 0"
+		check := func(how, src string, err error) {
+			t.Helper()
+			is.Error(t, s4ql.ErrEvaluation, err, how+": "+src)
+			is.Error(t, s4ql.ErrSubqueryRows, err, how+": "+src)
+			is.Equal(t, fmt.Sprintf("s4ql: subquery used as a value gave more than one row (at offset %v)", strings.Index(src, "(select")), err.Error(), how+": "+src)
+			_, isSQLite := errors.AsType[*s4ql.Error](err)
+			is.True(t, !isSQLite, how+": "+src)
+			for _, other := range []error{s4ql.ErrNotSupported, s4ql.ErrOverflow, s4ql.ErrDivisionByZero, s4ql.ErrNotFinite} {
+				is.True(t, !errors.Is(err, other), how+": "+src)
+			}
+		}
+		for _, c := range []struct {
+			src  string
+			args []any
+		}{
+			// goqite's receive without its LIMIT, on a queue of three messages, and with a LIMIT of 2.
+			{"update goqite set received = ? where id = (select id from goqite where queue = ? order by priority desc, created, id) returning id", []any{1, "default"}},
+			{"update goqite set received = ? where id = (select id from goqite where queue = ? order by priority desc, created, id limit 2) returning id", []any{1, "default"}},
+			{"select id from goqite where priority = (select priority from goqite where queue = ?)", []any{"default"}},
+			{"delete from goqite where id = (select id from goqite where priority = ?) returning id", []any{1}},
+		} {
+			_, err := db.ExecContext(t.Context(), c.src, c.args...)
+			check("Exec", c.src, err)
+			_, err = rowsInOrder(t, db, c.src, c.args...)
+			check("Query", c.src, err)
+			var id string
+			check("QueryRow", c.src, db.QueryRowContext(t.Context(), c.src, c.args...).Scan(&id))
+
+			tx, err := db.BeginTx(t.Context(), nil)
+			is.NotError(t, err)
+			_, err = tx.ExecContext(t.Context(), "update goqite set received = 9 where id = 'o_1'")
+			is.NotError(t, err)
+			_, err = tx.ExecContext(t.Context(), c.src, c.args...)
+			check("Exec in a transaction", c.src, err)
+			check("QueryRow in a transaction", c.src, tx.QueryRowContext(t.Context(), c.src, c.args...).Scan(&id))
+			// The transaction is usable, and holds its update and nothing of the failed statements.
+			is.Equal(t, "id TEXT, received INTEGER: m_1 0; m_2 0; m_3 0; o_1 9", rowsText(t, tx, "select id, received from goqite"))
+			is.NotError(t, tx.Rollback())
+			is.Equal(t, state, rowsText(t, db, "select id, received from goqite"))
+		}
+		// With LIMIT 1, and on a queue of one message, the receive finds one row.
+		is.Equal(t, "id TEXT: m_3", rowsText(t, db, "update goqite set received = ? where id = (select id from goqite where queue = ? order by priority desc, created, id limit 1) returning id", 1, "default"))
+		is.Equal(t, "id TEXT: o_1", rowsText(t, db, "update goqite set received = ? where id = (select id from goqite where queue = ?) returning id", 1, "other"))
+	})
 }
 
 func TestArithmetic(t *testing.T) {
@@ -2891,7 +2989,7 @@ func TestArithmetic(t *testing.T) {
 			"body blob not null, timeout text not null, received integer not null, priority integer not null) strict, without rowid"
 		index   = "create index goqite_queue_priority_created_idx on goqite (queue, priority desc, created)"
 		send    = "insert into goqite (id, created, updated, queue, body, timeout, received, priority) values (?, ?, ?, ?, ?, ?, 0, ?) returning id"
-		receive = "update goqite set timeout = ?, received = received + 1 where queue = ? and id = (select id from goqite where queue = ? and ? >= timeout and received < ? order by priority desc, created limit 1) returning id, body, received"
+		receive = "update goqite set timeout = ?, received = received + 1 where queue = ? and id = (select id from goqite where queue = ? and ? >= timeout and received < ? order by priority desc, created, id limit 1) returning id, body, received"
 		now     = "2026-11-25T12:00:00.000Z"
 	)
 	// at is the time of the n-th minute after now.
@@ -2976,7 +3074,7 @@ func TestArithmetic(t *testing.T) {
 			is.Equal(t, msg, err.Error(), how+": "+src)
 			_, isSQLite := errors.AsType[*s4ql.Error](err)
 			is.True(t, !isSQLite, how+": "+src)
-			for _, other := range []error{s4ql.ErrNotSupported, s4ql.ErrOverflow, s4ql.ErrDivisionByZero, s4ql.ErrNotFinite} {
+			for _, other := range []error{s4ql.ErrNotSupported, s4ql.ErrOverflow, s4ql.ErrDivisionByZero, s4ql.ErrNotFinite, s4ql.ErrSubqueryRows} {
 				is.True(t, other == kind || !errors.Is(err, other), how+": "+src)
 			}
 		}

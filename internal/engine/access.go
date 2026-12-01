@@ -502,8 +502,8 @@ func (p path) place(o orderBy, t *s4qlpb.CreateTable, key []core.KeyColumn, cond
 // nothing for it. An update and a delete read forward, since the order in which they find their rows
 // shows nowhere.
 //
-// A scalar subquery of the statement reads as a query does, by a reading of its own, which
-// [reading.inner] draws.
+// A scalar subquery of the statement reads by a reading of its own, which [reading.inner] gives:
+// forward, without a draw.
 type reading struct {
 	path     path
 	backward bool
@@ -512,8 +512,8 @@ type reading struct {
 	drawn bool
 	// bugs planted in the choice of the access, for the tests of this package.
 	bugs bugs
-	// e is the engine that draws the reading of a subquery, or nil, for a reading of a test, whose
-	// subqueries read forward by the path of the zero value.
+	// e is the engine that gives the reading of a subquery, or nil, for a reading of a test, whose
+	// subqueries read by the path of the zero value.
 	e *Engine
 	// observe is the hook of the tests of this package that is given the context of the statement and
 	// the values of its subqueries, in the order of the text, once they are computed, and gives the
@@ -524,11 +524,14 @@ type reading struct {
 	outside reader
 }
 
-// inner is the reading of a scalar subquery of the statement: the one that the engine draws for a
-// query, with the path that the tests force.
+// inner is the reading of a scalar subquery of the statement: by the path that the tests force, and
+// forward, whatever direction the path says. The engine draws nothing for it, since the order of its
+// rows decides no value of it: it gives its one row, or fails at its second, as [build.value] says.
 func (r reading) inner() reading {
 	if r.e == nil {
 		return reading{}
 	}
-	return r.e.reading(true)
+	in := r.e.reading(false)
+	in.backward = false
+	return in
 }

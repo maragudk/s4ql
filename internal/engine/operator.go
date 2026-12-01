@@ -822,14 +822,23 @@ func (u *update) newRow(old []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
 	if !perRow {
 		return row, nil
 	}
+	if err := u.checkNotNull(row); err != nil {
+		return nil, err
+	}
+	return row, nil
+}
+
+// checkNotNull returns SQLite's NOT NULL error for the first column of the update, in the order of
+// the table, that has NULL in row when that column does not take NULL.
+func (u *update) checkNotNull(row []*s4qlpb.Value) error {
 	columns := u.table.GetColumns()
 	for _, i := range u.order {
 		position := u.positions[i]
 		if row[position].HasNull() && (position == u.key || !columns[position].GetNullable()) {
-			return nil, notNullFailed(u.table.GetTable(), columns[position].GetName())
+			return notNullFailed(u.table.GetTable(), columns[position].GetName())
 		}
 	}
-	return row, nil
+	return nil
 }
 
 // run the update in the order of the key, or in SQLite's order where that is the order of the key
@@ -1128,8 +1137,9 @@ func (b build) changeOrder(ctx context.Context, t *s4qlpb.CreateTable, s *scan, 
 // that it does not have, and for a value of a condition, and then an argument of the LIMIT, that is
 // longer than limit, as SQLite gives it when it binds an argument; and then with "not supported" for
 // the first value of a condition, in the order of the text, that is of another type than its column,
-// and then for an argument of the LIMIT that is not an integer from 0, as [limitCount] says. Its
-// scan reads the rows as [build.access] says, by the reading how.
+// and then for an argument of the LIMIT that is not an integer from 0, as [limitCount] says, and
+// last for a LIMIT whose ORDER BY can tie, of a subquery and then of the select, as [totalOrder]
+// says. Its scan reads the rows as [build.access] says, by the reading how.
 //
 // A query with scalar subqueries looks the tables of its subqueries up after its own, in the order of
 // the text, as SQLite finds every table of a select before any column, and the names of each
@@ -1237,9 +1247,10 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 // filter f, in the order of o, and the first of them that l says; each of the three is nil for a
 // query without its clause. It makes the checks of [buildQuery] after those of the select list, in
 // their order: the names of the conditions and then of the ORDER BY, the lengths of the values of
-// the conditions and then of the argument of the LIMIT, and the types of the values of the
-// conditions and then the argument of the LIMIT. Last it gives the scan its access, for the
-// conditions, the ORDER BY, and the LIMIT.
+// the conditions and then of the argument of the LIMIT, the types of the values of the conditions
+// and then the argument of the LIMIT, and the order under the LIMIT of each subquery and then of the
+// select, as [totalOrder] says. Last it gives the scan its access, for the conditions, the ORDER BY,
+// and the LIMIT.
 func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Limit) (source, error) {
 	var conditions []condition
 	if f != nil {
@@ -1287,6 +1298,12 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		if n, err = limitCount(l.Count, count); err != nil {
 			return nil, err
 		}
+	}
+	if err := b.subs.total(); err != nil {
+		return nil, err
+	}
+	if err := totalOrder(s.table, b.order.columns, l); err != nil {
+		return nil, err
 	}
 	if f != nil {
 		if err := b.compute(ctx, f, s, conditions, l != nil && n == 0); err != nil {
@@ -1359,27 +1376,42 @@ func (b build) conditions(ctx context.Context, f *Filter, src source) (*scan, []
 // nil.
 func (b build) walk(ctx context.Context, f *Filter, t, outer *s4qlpb.CreateTable) ([]condition, error) {
 	of := columnPositions(t)
-	conditions := make([]condition, len(f.Conditions))
+	return b.walkConditions(ctx, f.Conditions, outer, func(name stmt.Name) (int, bool) {
+		return b.subs.lookup(of, outer, name)
+	})
+}
+
+// walkConditions resolves the column names of where in SQLite's order using lookup, returning the
+// condition metadata (column position, operator, and side order) for each condition. It handles
+// expressions in [stmt.OpIsNull] and [stmt.OpIsNotNull] (such as `excluded.c` in DO UPDATE) as
+// well as scalar subqueries when outer or [build.subs] is present.
+func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4qlpb.CreateTable, lookup func(stmt.Name) (int, bool)) ([]condition, error) {
+	conditions := make([]condition, len(where))
 	// n.pending is the column that the walk goes on with, of a test for NULL or of the argument of a
 	// call, as [resolver] says, or nil.
 	n := &resolver{found: func(name stmt.Name) bool {
-		_, ok := b.subs.lookup(of, outer, name)
+		_, ok := lookup(name)
 		return ok
 	}}
-	for i, c := range f.Conditions {
+	for i, c := range where {
 		// A condition that tests an expression has no column of its own: its names are those of the
 		// expression, which come where the text has them.
 		position, ok := -1, true
 		if !c.Expression.Present() {
-			position, ok = b.subs.lookup(of, outer, c.Column)
+			position, ok = lookup(c.Column)
 		}
 		switch c.Operator {
 		case stmt.OpIsNull, stmt.OpIsNotNull:
 			if c.Value != nil {
 				return nil, internalError("a test for NULL with a value")
 			}
-			if !ok {
-				n.pending = &f.Conditions[i].Column
+			switch {
+			case c.Expression.Present():
+				if name, missing := n.resolve(c.Expression); missing {
+					n.pending = &name
+				}
+			case !ok:
+				n.pending = &where[i].Column
 			}
 		case stmt.OpEqual, stmt.OpNotEqual, stmt.OpLess, stmt.OpLessOrEqual, stmt.OpGreater, stmt.OpGreaterOrEqual:
 			if c.Value == nil {
@@ -2100,8 +2132,10 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 			return nil, valuesForColumns(n, len(p.Columns))
 		}
 		key := int(t.GetPrimaryKey()[0])
+		var conflictPositions []int
 		if p.Conflict != nil {
-			if err := conflictNames(t, key, p.Conflict); err != nil {
+			var err error
+			if conflictPositions, err = conflictNames(ctx, t, key, p.Conflict); err != nil {
 				return nil, err
 			}
 		}
@@ -2145,7 +2179,7 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		}
 		u := &upsert{insert: i, nothing: p.Conflict.Action == stmt.DoNothing}
 		if !u.nothing {
-			if u.set, u.where, err = (build{r: w, args: args, limit: limit, how: how}).doUpdate(ctx, w, t, p.Conflict); err != nil {
+			if u.set, u.where, err = (build{r: w, args: args, limit: limit, how: how}).doUpdate(ctx, w, t, p.Conflict, conflictPositions); err != nil {
 				return nil, err
 			}
 		}
@@ -2169,7 +2203,8 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 // A scalar subquery of the WHERE looks its table and its names up where the walk over the WHERE
 // reaches it, as [build.walk] says, and fails a subquery of `*` of more than one column after the
 // names of the WHERE, before those of RETURNING, as [subqueries.widths] says; a correlated subquery
-// is refused after RETURNING. Its value is computed before the change reads or changes a row, as
+// is refused after RETURNING, and a subquery whose LIMIT is not under a total order after the types
+// of the WHERE, as [totalOrder] says. Its value is computed before the change reads or changes a row, as
 // [build.compute] says, so it is computed from the rows as they are before the statement.
 func (b build) change(ctx context.Context, w writer, source Node, set []Assignment, returning *Returning, isUpdate bool) (sink, error) {
 	f, filtered := source.(*Filter)
@@ -2190,30 +2225,10 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 	if len(key) != 1 || int(key[0]) >= len(t.GetColumns()) {
 		return nil, internalError("a change of a table of %v columns with the key %v", len(t.GetColumns()), key)
 	}
-	var names []string
-	for _, c := range t.GetColumns() {
-		names = append(names, c.GetName())
-	}
-	of := positionsOf(names)
-	positions := make([]int, len(set))
-	named := make([]bool, len(names))
-	for i, a := range set {
-		// SQLite resolves the names of the value of an assignment before its column, as a select
-		// resolves them, with the question about quotes.
-		if arithmetic, ok := a.Value.(*Arithmetic); ok {
-			n := &resolver{found: func(name stmt.Name) bool { _, ok := of[name.Fold()]; return ok }}
-			if name, missing := n.all(arithmetic.Expression); missing {
-				return nil, noSuchResultColumn(name)
-			}
-		}
-		position, ok := of[a.Column.Fold()]
-		if !ok {
-			return nil, noSuchSetColumn(a.Column)
-		}
-		if named[position] {
-			return nil, internalError("an update that sets the column %v twice", names[position])
-		}
-		positions[i], named[position] = position, true
+	of := columnPositions(t)
+	positions, err := checkSetNames(t, of, set)
+	if err != nil {
+		return nil, err
 	}
 	var conditions []condition
 	if filtered {
@@ -2232,25 +2247,9 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 	if err := b.subs.uncorrelated(); err != nil {
 		return nil, err
 	}
-	u := &update{w: w, table: t, key: int(key[0]), positions: positions, values: make([]*s4qlpb.Value, len(set)), exprs: make([]Expr, len(set)),
-		computed: make([]*expr.Bound, len(set)), copied: make([]int, len(set)), ret: ret, bugs: b.bugs}
-	for i, a := range set {
-		u.exprs[i], u.copied[i] = a.Value, -1
-		if arithmetic, ok := a.Value.(*Arithmetic); ok {
-			// An expression is computed later, but the arguments of its parameters are checked here.
-			if err := argumentLengths(arithmetic.Expression, b.args, b.limit); err != nil {
-				return nil, err
-			}
-			continue
-		}
-		v, err := eval(a.Value, b.args)
-		if err != nil {
-			return nil, err
-		}
-		if err := checkLength(v, b.limit); err != nil {
-			return nil, err
-		}
-		u.values[i] = v
+	u, err := b.newUpdate(w, t, int(key[0]), positions, set, ret)
+	if err != nil {
+		return nil, err
 	}
 	if filtered {
 		if err := b.values(f, conditions); err != nil {
@@ -2271,30 +2270,16 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 		if err := b.types(f, s, conditions); err != nil {
 			return nil, err
 		}
+		if err := b.subs.total(); err != nil {
+			return nil, err
+		}
 	}
 	// The expressions without a column of SET are computed once, after the checks, as those of WHERE
 	// are, before them, and before them the subtrees that SQLite computes before any row. In a
 	// read-only transaction none is bound, and none is computed. Text without a column that is too
 	// long is computed for each row, as SQLite computes it, and fails on the first.
-	if err := computeHoisted(u.hoisted); err != nil {
+	if err := u.evalConstants(); err != nil {
 		return nil, err
-	}
-	for i, bound := range u.computed {
-		if bound == nil {
-			continue
-		}
-		e := set[i].Value.(*Arithmetic).Expression
-		if e.HasColumn() {
-			continue
-		}
-		v, err := bound.Eval(nil)
-		if err != nil {
-			if isText(e) && errors.Is(err, expr.ErrTooLong) {
-				continue
-			}
-			return nil, fromExpr(err)
-		}
-		u.values[i] = v.Proto()
 	}
 	if filtered {
 		if src, err = b.computeAndReach(ctx, f, s, conditions); err != nil {
@@ -2311,12 +2296,94 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 	if u.changes, err = b.changeOrder(ctx, t, s, conditions, positions, returning != nil); err != nil {
 		return nil, err
 	}
+	return u, nil
+}
+
+// checkSetNames resolves the column names of set against the table t whose columns are in of, in
+// SQLite's order (each assignment's value before its column), returning the position of each
+// assigned column.
+func checkSetNames(t *s4qlpb.CreateTable, of map[string]int, set []Assignment) ([]int, error) {
+	columns := t.GetColumns()
+	positions := make([]int, len(set))
+	named := make([]bool, len(columns))
+	found := func(name stmt.Name) bool { _, ok := of[name.Fold()]; return ok }
+	for i, a := range set {
+		// SQLite resolves the names of the value of an assignment before its column, as a select
+		// resolves them, with the question about quotes.
+		if arithmetic, ok := a.Value.(*Arithmetic); ok {
+			n := &resolver{found: found}
+			if name, missing := n.all(arithmetic.Expression); missing {
+				return nil, noSuchResultColumn(name)
+			}
+		}
+		position, ok := of[a.Column.Fold()]
+		if !ok {
+			return nil, noSuchSetColumn(a.Column)
+		}
+		if named[position] {
+			return nil, internalError("an update that sets the column %v twice", columns[position].GetName())
+		}
+		positions[i], named[position] = position, true
+	}
+	return positions, nil
+}
+
+// newUpdate prepares an [update] for the assignments set at positions of the table t with primary
+// key at key, checking value lengths and argument lengths in SET and sorting order by column
+// position.
+func (b build) newUpdate(w writer, t *s4qlpb.CreateTable, key int, positions []int, set []Assignment, ret *returning) (*update, error) {
+	u := &update{w: w, table: t, key: key, positions: positions, values: make([]*s4qlpb.Value, len(set)), exprs: make([]Expr, len(set)),
+		computed: make([]*expr.Bound, len(set)), copied: make([]int, len(set)), ret: ret, bugs: b.bugs}
+	for i, a := range set {
+		u.exprs[i], u.copied[i] = a.Value, -1
+		if arithmetic, ok := a.Value.(*Arithmetic); ok {
+			// An expression is computed later, but the arguments of its parameters are checked here.
+			if err := argumentLengths(arithmetic.Expression, b.args, b.limit); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		v, err := eval(a.Value, b.args)
+		if err != nil {
+			return nil, err
+		}
+		if err := checkLength(v, b.limit); err != nil {
+			return nil, err
+		}
+		u.values[i] = v
+	}
 	u.order = make([]int, len(u.positions))
 	for i := range u.order {
 		u.order[i] = i
 	}
 	slices.SortFunc(u.order, func(a, b int) int { return cmp.Compare(u.positions[a], u.positions[b]) })
 	return u, nil
+}
+
+// evalConstants computes the hoisted subtrees of SET and then each SET expression without a
+// column, deferring text expressions that exceed the length limit to per-row evaluation.
+func (u *update) evalConstants() error {
+	if err := computeHoisted(u.hoisted); err != nil {
+		return err
+	}
+	for i, bound := range u.computed {
+		if bound == nil {
+			continue
+		}
+		e := u.exprs[i].(*Arithmetic).Expression
+		if e.HasColumn() {
+			continue
+		}
+		v, err := bound.Eval(nil)
+		if err != nil {
+			if isText(e) && errors.Is(err, expr.ErrTooLong) {
+				continue
+			}
+			return fromExpr(err)
+		}
+		u.values[i] = v.Proto()
+	}
+	return nil
 }
 
 // bind the values of the assignments set, whose columns are at the positions of the update in a table

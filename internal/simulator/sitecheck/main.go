@@ -62,7 +62,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	_ "embed"
 	"encoding/json/v2"
 	"errors"
@@ -73,14 +72,14 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
-	"runtime"
 	"runtime/pprof"
 	"strings"
 	"sync"
 	"time"
+
+	"maragu.dev/s4ql/internal/chromium"
 )
 
 // starts of Chromium: the time that the first has to load the check's page, the time that each later
@@ -121,7 +120,7 @@ func run(root, version string, timeout time.Duration, s starts, stderr io.Writer
 	if _, err := os.Stat(filepath.Join(root, "simulator", "engine", "engine.wasm")); err != nil {
 		return false, fmt.Errorf("the site in %v has no engine; run make site first: %w", root, err)
 	}
-	chromium, err := findChromium()
+	bin, err := chromium.Find()
 	if err != nil {
 		return false, err
 	}
@@ -176,7 +175,7 @@ func run(root, version string, timeout time.Duration, s starts, stderr io.Writer
 	defer func() { _ = server.Close() }()
 
 	page := "http://" + listener.Addr().String() + "/__check/?" + url.Values{"version": {version}}.Encode()
-	var c *browser
+	var c *chromium.Process
 	for attempt := 1; ; attempt++ {
 		limit := s.first
 		if attempt > 1 {
@@ -186,16 +185,28 @@ func run(root, version string, timeout time.Duration, s starts, stderr io.Writer
 		mu.Lock()
 		requests, loaded = nil, ch
 		mu.Unlock()
-		c, err = startBrowser(chromium, page)
+		start := time.Now()
+		c, err = chromium.Start(bin, page, chromium.Options{
+			ProfilePrefix: "s4ql-sitecheck-",
+			Flags: []string{
+				// The page plays its run in animation frames, which Chromium does not run for a frame out of
+				// sight, so the window holds the frame of check.html whole.
+				"--window-size=1600,1200",
+				// The check turns the page's sound on with a click of a script, which is no gesture of a user,
+				// and the page's dancer dances only while its audio context runs.
+				"--autoplay-policy=no-user-gesture-required",
+			},
+		})
 		if err != nil {
 			return false, err
 		}
-		defer c.stop()
+		startedAfter := time.Since(start).Round(time.Millisecond)
+		defer c.Stop()
 		var why string
 		select {
 		case <-ch:
-		case <-c.stopped:
-			why = fmt.Sprintf("chromium stopped before it loaded the check's page: %v", c.waitErr)
+		case <-c.Stopped():
+			why = fmt.Sprintf("chromium stopped before it loaded the check's page: %v", c.Err())
 			// It may have asked for the page just before it stopped.
 			select {
 			case <-ch:
@@ -208,9 +219,9 @@ func run(root, version string, timeout time.Duration, s starts, stderr io.Writer
 		if why == "" {
 			break
 		}
-		c.stop()
+		c.Stop()
 		msg := fmt.Sprintf("attempt %d of %d: %v; chromium started after %v:\nthe end of Chromium's output:\n%v",
-			attempt, s.attempts, why, c.startedAfter, tail(c.log.String()))
+			attempt, s.attempts, why, startedAfter, c.Output())
 		if attempt >= s.attempts {
 			return false, errors.New(msg)
 		}
@@ -219,7 +230,7 @@ func run(root, version string, timeout time.Duration, s starts, stderr io.Writer
 
 	select {
 	case res := <-results:
-		c.stop()
+		c.Stop()
 		mu.Lock()
 		ok, lines := checkRequests(requests, version)
 		mu.Unlock()
@@ -227,14 +238,14 @@ func run(root, version string, timeout time.Duration, s starts, stderr io.Writer
 			fmt.Println(l)
 		}
 		return res.OK && ok, nil
-	case <-c.stopped:
-		return false, fmt.Errorf("chromium stopped before the check ended: %v\n%s", c.waitErr, tail(c.log.String()))
+	case <-c.Stopped():
+		return false, fmt.Errorf("chromium stopped before the check ended: %v\n%s", c.Err(), c.Output())
 	case <-time.After(timeout):
 		// For a hang: the stacks of this program's goroutines, taken before Chromium is stopped, the
 		// requests of the page so far, and the output of Chromium.
 		var stacks strings.Builder
 		_ = pprof.Lookup("goroutine").WriteTo(&stacks, 2)
-		c.stop()
+		c.Stop()
 		mu.Lock()
 		var asked strings.Builder
 		for _, u := range requests {
@@ -242,81 +253,8 @@ func run(root, version string, timeout time.Duration, s starts, stderr io.Writer
 		}
 		mu.Unlock()
 		return false, fmt.Errorf("the check did not end within %v\n\nthe goroutines of sitecheck:\n%v\nthe requests of the page, in order:\n%v\nthe output of Chromium:\n%v",
-			timeout, stacks.String(), asked.String(), tail(c.log.String()))
+			timeout, stacks.String(), asked.String(), c.Output())
 	}
-}
-
-// browser is a Chromium that runs on a page, with a profile of its own.
-type browser struct {
-	cancel       context.CancelFunc
-	profile      string
-	log          strings.Builder
-	startedAfter time.Duration
-	stopped      chan struct{} // closed when Chromium has stopped, with the error of its stop in waitErr
-	waitErr      error
-	once         sync.Once
-}
-
-// startBrowser starts the Chromium at the path on the page, with a new profile.
-func startBrowser(chromium, page string) (*browser, error) {
-	start := time.Now()
-	profile, err := os.MkdirTemp("", "s4ql-sitecheck-")
-	if err != nil {
-		return nil, err
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	b := &browser{cancel: cancel, profile: profile, stopped: make(chan struct{})}
-	flags := []string{
-		"--headless", "--no-first-run", "--no-default-browser-check", "--disable-extensions",
-		"--disable-background-timer-throttling", "--disable-renderer-backgrounding",
-		"--disable-backgrounding-occluded-windows", "--user-data-dir=" + profile,
-		// The page plays its run in animation frames, which Chromium does not run for a frame out of
-		// sight, so the window holds the frame of check.html whole.
-		"--window-size=1600,1200",
-		// The check turns the page's sound on with a click of a script, which is no gesture of a user,
-		// and the page's dancer dances only while its audio context runs.
-		"--autoplay-policy=no-user-gesture-required",
-	}
-	flags = append(flags, strings.Fields(os.Getenv("S4QL_CHROMIUM_FLAGS"))...)
-	flags = append(flags, page)
-	cmd := exec.CommandContext(ctx, chromium, flags...)
-	w := &syncWriter{w: &b.log}
-	cmd.Stdout = w
-	cmd.Stderr = w
-	// The processes that Chromium starts inherit its output, and may outlive it.
-	cmd.WaitDelay = 5 * time.Second
-	if err := cmd.Start(); err != nil {
-		cancel()
-		_ = os.RemoveAll(profile)
-		return nil, err
-	}
-	b.startedAfter = time.Since(start).Round(time.Millisecond)
-	go func() {
-		b.waitErr = cmd.Wait()
-		close(b.stopped)
-	}()
-	return b, nil
-}
-
-// stop Chromium, wait until it has stopped, and remove its profile. Calls after the first do nothing.
-func (b *browser) stop() {
-	b.once.Do(func() {
-		b.cancel()
-		<-b.stopped
-		_ = os.RemoveAll(b.profile)
-	})
-}
-
-// syncWriter writes to w under a lock, for the output of Chromium, which two pipes copy.
-type syncWriter struct {
-	mu sync.Mutex
-	w  io.Writer
-}
-
-func (s *syncWriter) Write(p []byte) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.w.Write(p)
 }
 
 // simulatorFiles that the page loads: page.js, which its HTML names, run.js and sound.js, which
@@ -422,35 +360,4 @@ func broken(root string) http.Handler {
 		r.URL.Path, r.URL.RawPath = p, ""
 		files.ServeHTTP(w, r)
 	})
-}
-
-// tail of the output of Chromium, its last 64 KiB.
-func tail(s string) string {
-	if len(s) > 64<<10 {
-		return s[len(s)-64<<10:]
-	}
-	return s
-}
-
-// findChromium to run, as the package comment says.
-func findChromium() (string, error) {
-	if p := os.Getenv("S4QL_CHROMIUM"); p != "" {
-		return p, nil
-	}
-	for _, name := range []string{"chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "chrome"} {
-		if p, err := exec.LookPath(name); err == nil {
-			return p, nil
-		}
-	}
-	if runtime.GOOS == "darwin" {
-		for _, p := range []string{
-			"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-			"/Applications/Chromium.app/Contents/MacOS/Chromium",
-		} {
-			if _, err := os.Stat(p); err == nil {
-				return p, nil
-			}
-		}
-	}
-	return "", errors.New("no Chromium found; set S4QL_CHROMIUM to its path")
 }

@@ -119,7 +119,7 @@ func TestEngine_box(t *testing.T) {
 		is.Equal(t, "failed", e.What)
 		is.Equal(t, `near "selec": syntax error`, e.Error)
 		// A statement with a subquery runs as a write.
-		e, _ = k.sql("update t set v = 'x' where k = (select k from t)")
+		e, _ = k.sql("update t set v = 'x' where k = (select k from t where k = 1)")
 		is.Equal(t, "committed", e.What, e.Error)
 
 		// The commit objects of the box are in the log, each with its statement.

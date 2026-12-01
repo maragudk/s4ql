@@ -1,7 +1,6 @@
 package engine_test
 
 import (
-	"context"
 	"fmt"
 	"log/slog"
 	"math"
@@ -143,8 +142,10 @@ const (
 //     pin.
 //   - An evaluation error must be justified by SQLite: SQLite's result of the failing operator alone,
 //     on its operands, must show the quirk that s4ql refuses, for a row that the documented rule may
-//     evaluate, as [pair.justify] says. The call is not run in SQLite, and nothing changed. An update
-//     or a delete in a read-only transaction computes nothing, so it never has one.
+//     evaluate, as [pair.justify] says, and the error of a subquery that found a second row must be at
+//     the first that finds two rows, as [subqueryCall.rowsError] says. The call is not run in SQLite,
+//     and nothing changed. An update or a delete in a read-only transaction computes nothing, so it
+//     never has one.
 //   - Where the engine gives no error, no evaluation error was due, as [pair.due] says.
 //
 // It gives the kind of excuse if the rule decides the call, or "", and what differs, or "".
@@ -173,15 +174,19 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 		}
 		return excusedArithmeticType, ""
 	case evaluationError:
+		excuse := excusedEvaluation
+		if subqueryRowsOf(got) {
+			excuse = excusedSubqueryRows
+		}
 		if _, isSelect := s.(*stmt.Select); p.readOnly && !isSelect {
 			// An update or a delete in a read-only transaction computes nothing, and gives SQLite's
 			// error for the write.
-			return excusedEvaluation, fmt.Sprintf("%q with the arguments %#v: the engine gives %q in a read-only transaction", c.Src, args, got.message)
+			return excuse, fmt.Sprintf("%q with the arguments %#v: the engine gives %q in a read-only transaction", c.Src, args, got.message)
 		}
 		if why := p.justify(s, args, got.eval); why != "" {
-			return excusedEvaluation, fmt.Sprintf("%q with the arguments %#v: the engine gives %q, which %v", c.Src, args, got.message, why)
+			return excuse, fmt.Sprintf("%q with the arguments %#v: the engine gives %q, which %v", c.Src, args, got.message, why)
 		}
-		return excusedEvaluation, ""
+		return excuse, ""
 	case "":
 		if len(refusals) > 0 {
 			return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and the rules refuse it with one of %q", c.Src, args, got, refusals)
@@ -470,10 +475,22 @@ func valueTerm(v *s4qlpb.Value) stmt.Term {
 // subqueries of s. For an update or a delete that the instance ran, a row of its WHERE must be one
 // that the model's access reads too, as [pair.writeGuard] gives it, where it gives one, so that a
 // write that reads rows outside its access fails here. A select needs no such guard, since
-// [pair.checkAccess] compares its access with the model's.
+// [pair.checkAccess] compares its access with the model's. The error of a subquery that found a
+// second row is judged as [subqueryCall.rowsError] says, by what SQLite finds for the subqueries of
+// the call of the pair, and counted.
 func (p *pair) justify(s stmt.Statement, args []any, ee *expr.Error) string {
 	if ee == nil {
 		return "is no *expr.Error"
+	}
+	if ee.Kind == stmttest.ErrSubqueryRows {
+		if _, isSelect := s.(*stmt.Select); p.readOnly && !isSelect {
+			return "is of a write in a read-only transaction, which computes nothing"
+		}
+		if why := p.sub.rowsError(ee.Span.Start); why != "" {
+			return why
+		}
+		p.count("subquery that gave ErrSubqueryRows")
+		return ""
 	}
 	// An access that reads every row gives no condition, and so no guard.
 	access, ok := p.writeGuard(s, args)
@@ -535,8 +552,8 @@ func (p *pair) changedBefore(u *stmt.Update, args []any, ee *expr.Error) bool {
 // so SQLite's result of none of their operators may show a quirk there, as [pair.quirkRows] says.
 // The rows that the access reads are those of the model's access for a select, as [pair.modelGuard]
 // gives it, and otherwise those that every condition that may serve the access holds for. A subquery
-// reads only up to its first row, and a select with LIMIT only up to its last, which their order
-// decides, so neither has a due error for a row, but a select with LIMIT that read every row of its
+// reads only up to its second row, and a select with LIMIT only up to its last, which their access
+// and their order decide, so neither has a due error for a row, but a select with LIMIT that read every row of its
 // access, as everyRow reports, which it does where it gave fewer rows than its LIMIT: its rows are
 // those of the range of the model's access, as [pair.accessRange] gives it, where the model takes
 // it. A subquery with LIMIT 0 gives NULL and computes nothing, also no expression without a column.
@@ -809,30 +826,7 @@ func TestPair_arithmetic(t *testing.T) {
 		}
 		var log []string
 		for _, c := range calls {
-			switch c.Src {
-			case "begin", "begin read only":
-				readOnly := c.Src != "begin"
-				for _, conn := range []*engine.Conn{i.c, p.other.c} {
-					is.NotError(t, map[bool]func(context.Context) error{false: conn.Begin, true: conn.BeginReadOnly}[readOnly](t.Context()))
-				}
-				for _, s := range oracleBegin(readOnly) {
-					is.Equal(t, "", p.o.run(t, s).err, s)
-				}
-				p.inTx, p.readOnly = true, readOnly
-				log = append(log, "-- "+c.Src)
-				continue
-			case "commit", "rollback":
-				for _, conn := range []*engine.Conn{i.c, p.other.c} {
-					if c.Src == "commit" {
-						is.NotError(t, conn.Commit(t.Context()))
-					} else {
-						is.NotError(t, conn.Rollback(t.Context()))
-					}
-				}
-				for _, s := range oracleEnd(p.readOnly, c.Src == "commit") {
-					is.Equal(t, "", p.o.run(t, s).err, s)
-				}
-				p.inTx, p.readOnly = false, false
+			if p.runTxCommand(c.Src) {
 				log = append(log, "-- "+c.Src)
 				continue
 			}
@@ -1568,16 +1562,12 @@ func TestEngine_arithmetic(t *testing.T) {
 		i.e.SetPath(engine.Path{})
 	})
 
-	t.Run("should read no row after the last that a LIMIT gives, so the direction decides whether a row that fails is reached", func(t *testing.T) {
+	t.Run("should read no row after the last that a LIMIT gives, so the order of its ORDER BY decides whether a row that fails is reached", func(t *testing.T) {
 		h := &events{}
 		i := newInstance(t, engine.Options{Logger: slog.New(h)})
 		setUp(t, i)
-		const src = "select k from t where 10 / (k - 1) > 0 limit 1"
-		i.e.SetPath(engine.Path{Backward: true})
-		is.Equal(t, "full_scan reads 1 gives 4", read(t, i, h, src))
-		i.e.SetPath(engine.Path{Forward: true})
-		is.Equal(t, "s4ql: division by zero in / (at offset 22)", read(t, i, h, src))
-		i.e.SetPath(engine.Path{})
+		is.Equal(t, "full_scan reads 1 gives 4", read(t, i, h, "select k from t where 10 / (k - 1) > 0 order by k desc limit 1"))
+		is.Equal(t, "s4ql: division by zero in / (at offset 22)", read(t, i, h, "select k from t where 10 / (k - 1) > 0 order by k limit 1"))
 	})
 
 	t.Run("should compute an expression without a column once, after the checks, also where no row is read, but in a subquery only where the subquery is computed", func(t *testing.T) {
@@ -1591,7 +1581,7 @@ func TestEngine_arithmetic(t *testing.T) {
 			want string
 		}{
 			{"select k from t where k = 99 and a = 1 + ?", []any{maxInt}, "s4ql: integer overflow in + (at offset 37)"},
-			{"select k from t where k = 1 + ? limit 0", []any{maxInt}, "s4ql: integer overflow in + (at offset 26)"},
+			{"select k from t where k = 1 + ? order by k limit 0", []any{maxInt}, "s4ql: integer overflow in + (at offset 26)"},
 			{"select k from t where k is null and a = ? * 2", []any{maxInt}, "s4ql: integer overflow in * (at offset 40)"},
 			// The key is never NULL, so the subquery is not computed, nor its expression.
 			{"select k from t where k is null and k = (select k from t where a = ? * 2)", []any{maxInt}, "none reads 0 gives "},
@@ -1605,6 +1595,13 @@ func TestEngine_arithmetic(t *testing.T) {
 			// The names, the lengths, and the types come before.
 			{"select k from t where k = 1 + ? and x = 1", []any{maxInt}, "1/1: no such column: x"},
 			{"select k from t where k = 1 + ? and s = 1", []any{maxInt}, "s4ql: not supported: an integer literal compared with the column t.s of type TEXT"},
+			// So does the refusal of a LIMIT without a total order, of the select or of a subquery.
+			{"select k from t where k = 1 + ? limit 1", []any{maxInt}, "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of t, such as its primary key k (at offset 38)"},
+			{"select k from t where k = 1 + ? and k = (select k from t order by a limit 1)", []any{maxInt}, "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of t to the ORDER BY, such as its primary key k (at offset 74)"},
+			{"select k from t where k = (select k from t where k = 1 + ? limit 1)", []any{maxInt}, "s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of t, such as its primary key k (at offset 65)"},
+			// The argument of the LIMIT is read and checked before that refusal, as the argument of the
+			// LIMIT of a subquery is.
+			{"select k from t where k = 1 + ? limit ?", []any{maxInt, int64(-1)}, "s4ql: not supported: argument 2, which is a negative integer, for LIMIT, which takes an integer from 0"},
 		} {
 			got := i.queryValues(c.src, values(c.args))
 			text := got.message
@@ -1619,6 +1616,9 @@ func TestEngine_arithmetic(t *testing.T) {
 		is.Equal(t, "s4ql: integer overflow in * (at offset 17)", got.message)
 		got = i.execValues("delete from t where k = 99 and a = ? - 1", values([]any{int64(math.MinInt64)}))
 		is.Equal(t, "s4ql: integer overflow in - (at offset 35)", got.message)
+		// The refusal of a LIMIT of a subquery of the WHERE comes before the SET is computed.
+		got = i.execValues("update t set n = ? + 1 where k = (select k from t order by a limit 1)", values([]any{maxInt}))
+		is.Equal(t, "s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of t to the ORDER BY, such as its primary key k (at offset 67)", got.message)
 	})
 
 	t.Run("should give SQLite's errors of the names of arithmetic where SQLite gives them, and the refusals of its types after them", func(t *testing.T) {
@@ -1900,14 +1900,6 @@ const (
 	// [excusedTextAccess]: the engine computes a text with a column on a row of its access in the
 	// order of the text, which SQLite does not read, or rules out first by a term that an index covers.
 	excusedTextOrder = "text with a column that SQLite finds too long on a row of the access of the engine, which SQLite reads otherwise and computes on no row"
-	// excusedTextLimit is the case of [excusedTextAccess] of a select with LIMIT, as for arithmetic, "a
-	// select with LIMIT whose direction decides" which rows it reads: the engine gives as many rows as
-	// its LIMIT before it reads a row whose text is too long, which SQLite reads before them.
-	excusedTextLimit = "select with LIMIT that gave its rows before a row whose text SQLite finds too long, which SQLite reads first"
-	// excusedTextLimitFirst is the other side of [excusedTextLimit], a case of [excusedTextOrder]: the
-	// engine reads a row whose text is too long before it gives as many rows as its LIMIT, where SQLite
-	// gives them before it reads that row.
-	excusedTextLimitFirst = "select with LIMIT that read a row whose text SQLite finds too long, where SQLite gives its rows first"
 	// excusedTextNull is the first of the cases where s4ql is laxer: "a condition with a value of NULL
 	// makes the access read nothing, so a condition before it in the text is never evaluated, where
 	// SQLite reads the rows and fails on the first".
@@ -1924,7 +1916,7 @@ const (
 
 // textDifference names the recorded difference of text from SQLite under the length limit that the
 // call c of a statement s with text shows, where the engine gives got and SQLite want, one of them `string or blob too big` and the other no error, as one of
-// the kinds of [excusedTextServing] and the five after it; or "" where it shows none of them. Where
+// the kinds of [excusedTextServing] and the eight after it; or "" where it shows none of them. Where
 // the engine fails and SQLite does not, SQLite must have given no row and changed none, since a row
 // that it gives is one whose every condition it computed, and the engine must have computed a text
 // too long that the notes say it computes and SQLite does not:
@@ -1954,12 +1946,6 @@ const (
 //     SQLite finds too long alone: [excusedTextHoisted];
 //   - a text of the statement that SQLite finds too long only on rows that the access of the engine,
 //     as the model chooses it, does not read, as [pair.outsideAccess] says: [excusedTextAccess].
-//
-// Where SQLite fails and the engine gives rows, a select without ORDER BY must have given as many
-// rows as its LIMIT, each one of SQLite's without the limits, as [pair.limitedBefore] says:
-// [excusedTextLimit]. Where the engine fails and SQLite gives as many rows as the LIMIT of such a
-// select, a text must be too long on a row of the engine's access, as [pair.limitedAfter] says:
-// [excusedTextLimitFirst].
 func (p *pair) textDifference(c stmttest.Call, got, want answer) string {
 	t, o := p.t, p.o
 	t.Helper()
@@ -1973,8 +1959,6 @@ func (p *pair) textDifference(c stmttest.Call, got, want answer) string {
 	// A count of changes is that of the last write, so a select keeps it.
 	_, isSelect := s.(*stmt.Select)
 	switch {
-	case got.err == tooBig && want.err == "" && isSelect && p.limitedAfter(s.(*stmt.Select), args, want):
-		return excusedTextLimitFirst
 	case got.err == tooBig && want.err == "":
 		if changes, _ := o.changes(t); len(want.rows) > 0 || !isSelect && changes > 0 {
 			return ""
@@ -2037,8 +2021,6 @@ func (p *pair) textDifference(c stmttest.Call, got, want answer) string {
 		if kind != "" && p.noneUnlimited(ran, ranArgs, c.Query) {
 			return kind
 		}
-	case want.err == tooBig && got.err == "" && isSelect && p.limitedBefore(s.(*stmt.Select), args, got):
-		return excusedTextLimit
 	}
 	return ""
 }
@@ -2076,28 +2058,6 @@ func (p *pair) laxerText(s stmt.Statement, isSelect bool, wheres [][]stmt.Condit
 	}
 	if p.outsideAccess(s, args) {
 		return excusedTextAccess
-	}
-	return ""
-}
-
-// textOneDirection judges the call c of an update or a delete s with a subquery and text that one
-// instance of the pair fails with `string or blob too big` and the other runs without an error, where
-// neither changed a row, and the instance without an error computed the values computed of the
-// subqueries, or none for nil: SQLite must find a text of s too long for a row that the rule may
-// evaluate, as [pair.textTooLong] says, and change no row without the length limit, with those values
-// in place of the subqueries, as [pair.noneUnlimited] says. It gives the failure, or "".
-func (p *pair) textOneDirection(c stmttest.Call, s stmt.Statement, computed []*s4qlpb.Value) string {
-	p.t.Helper()
-	args := oracleArgs(c.Args)
-	if !p.textTooLong(s, args) {
-		return fmt.Sprintf("%q with %#v: one instance gives %q, and SQLite finds no text of it too long for a row that the rule may evaluate", c.Src, c.Args, tooBig)
-	}
-	ran, ranArgs := c.Src, args
-	if computed != nil {
-		ran, ranArgs = p.sub.flatten(computed)
-	}
-	if !p.noneUnlimited(ran, ranArgs, false) {
-		return fmt.Sprintf("%q with %#v: one instance gives %q, and the other changes no row, where SQLite without the length limit gives an error or changes rows", c.Src, c.Args, tooBig)
 	}
 	return ""
 }
@@ -2143,54 +2103,6 @@ func (p *pair) outsideAccess(s stmt.Statement, args []any) bool {
 		guard, ok = p.writeGuard(s, args)
 	}
 	return ok && guard != nil && !p.textTooLongWithin(s, args, guard) && p.textTooLong(s, args)
-}
-
-// limitedAfter reports whether the select s without ORDER BY, with the arguments args, whose answer of
-// SQLite want has as many rows as its LIMIT, has a text that SQLite finds too long for a row of the
-// access of the engine, as the model chooses it, that the rule may evaluate it on, as
-// [pair.textTooLongWithin] says: the engine read that row in its direction before it had as many
-// rows, and SQLite stopped before it.
-func (p *pair) limitedAfter(s *stmt.Select, args []any, want answer) bool {
-	if !s.Limited() || s.OrderBy != nil || s.Subqueries != nil || len(want.rows) == 0 {
-		return false
-	}
-	if n, ok := stmttest.BoundValue(s.Limit, args).(int64); !ok || int64(len(want.rows)) != n {
-		return false
-	}
-	access, ok := p.accessRange(s, args)
-	return ok && p.textTooLongWithin(s, args, access)
-}
-
-// limitedBefore reports whether the select s without ORDER BY, with the arguments args, whose answer of
-// the engine got has rows, gave as many rows as its LIMIT, each a row of SQLite's answer of s without
-// the LIMIT and without the length limit, and SQLite finds a text of s too long for a row that the
-// rule may evaluate, as [pair.textTooLong] says: the engine read up to its LIMIT in its direction and
-// stopped before a row whose text is too long, which SQLite read first.
-func (p *pair) limitedBefore(s *stmt.Select, args []any, got answer) bool {
-	t, o := p.t, p.o
-	t.Helper()
-	if !s.Limited() || s.OrderBy != nil || len(got.rows) == 0 {
-		return false
-	}
-	if n, ok := stmttest.BoundValue(s.Limit, args).(int64); !ok || int64(len(got.rows)) != n {
-		return false
-	}
-	whole := *s
-	whole.Limit = stmt.Term{}
-	text, bound := stmttest.SelectText(&whole, args, "")
-	all := o.unlimited(t, text, bound...)
-	if all.err != "" {
-		return false
-	}
-	left := slices.Clone(all.rows)
-	for _, row := range got.rows {
-		i := slices.Index(left, row)
-		if i < 0 {
-			return false
-		}
-		left = slices.Delete(left, i, i+1)
-	}
-	return p.textTooLong(s, args)
 }
 
 // textTooLong reports whether SQLite finds a text of the select, the update, or the delete s, with the
@@ -2471,7 +2383,7 @@ func TestPair_text(t *testing.T) {
 		kind      string
 	}{
 		{"should excuse a text with a call that may serve the access, which the engine computes and SQLite does not", "select k from t where k = 99 and s = lower(? || ?)", []any{a, b}, tooBig, excusedTextServing},
-		{"should excuse a text without a call that serves the access in a select of LIMIT 0", "select k from t where s = ? || ? limit 0", []any{a, b}, tooBig, excusedTextLimitZero},
+		{"should excuse a text without a call that serves the access in a select of LIMIT 0", "select k from t where s = ? || ? order by k limit 0", []any{a, b}, tooBig, excusedTextLimitZero},
 		{"should excuse a text without a call on the upper bound of an index on an empty table", "select k from e where s <= ? || ?", []any{a, b}, tooBig, excusedTextInPlace},
 		{"should excuse a text without a call on the upper bound of an index above every row", "delete from t where s > 'z' and s < ? || ?", []any{a, b}, tooBig, excusedTextInPlace},
 		{"should excuse a text without a call on the key where SQLite searches an index", "select id from q where v is null and id = ? || ?", []any{a, b}, tooBig, excusedTextInPlace},
@@ -2484,7 +2396,7 @@ func TestPair_text(t *testing.T) {
 		{"should excuse a text that SQLite makes a constant by three equalities at once", "select k from e where u = ? and v = 'A' and s = 'B' and s || v || 'x' <> lower(u || ?)", []any{a, b450}, "", excusedTextPropagated},
 		{"should excuse a text that SQLite makes a constant by an equality whose value has a column of another equality", "select k from e where u = ? and v = lower(u) and v || ? = 'x'", []any{a, b450}, "", excusedTextPropagated},
 		{"should excuse a text that SQLite finds too long on a row that the access of the engine does not read", "update q set v = 'y' where id <= lower(?) || ? and id || ? >= ? and id <= ''", []any{"\U0010ffff", "", strings.Repeat("e", 998), "B"}, "", excusedTextAccess},
-		{"should excuse a text of a subquery that may serve its access, which SQLite computes before any row", "select k from t where u = (select u from t where k = 5 and s = ? || ?) limit 0", []any{a, b}, "", excusedTextHoisted},
+		{"should excuse a text of a subquery that may serve its access, which SQLite computes before any row", "select k from t where u = (select u from t where k = 5 and s = ? || ?) order by k limit 0", []any{a, b}, "", excusedTextHoisted},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			p, y := newSetUp(t)
@@ -2581,26 +2493,6 @@ func TestPair_text(t *testing.T) {
 		}
 	})
 
-	t.Run("should judge a write with a subquery whose text is too long by one direction by SQLite's changes without the length limit", func(t *testing.T) {
-		p, _ := newSetUp(t)
-		for _, src := range []string{"insert into e values (1, 'a', 'b', 'c')", "insert into e values (2, 'a', '" + strings.Repeat("x", 990) + "', 'c')"} {
-			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
-		}
-		// Forward, the subquery gives 'b' of the row of k 1; backward, it reads the row of k 2 first,
-		// whose text is too long.
-		c := stmttest.Call{Src: "delete from t where u = (select u from e where u || ? >= '')", Args: []any{strings.Repeat("y", 20)}, Supported: true}
-		s, err := stmt.Check(c.Src)
-		is.NotError(t, err)
-		p.sub = p.subqueriesOf(c)
-		text := func(v string) []*s4qlpb.Value { return []*s4qlpb.Value{s4qlpb.Value_builder{Text: new(v)}.Build()} }
-		// The instance without an error computed 'q', which no row of t holds.
-		is.Equal(t, "", p.textOneDirection(c, s, text("q")))
-		// It computed 'b', and changed no row, where SQLite deletes the row of k 1.
-		is.True(t, p.textOneDirection(c, s, text("b")) != "")
-		// It computed no subquery, and changed no row, where SQLite deletes the row of k 1.
-		is.True(t, p.textOneDirection(c, s, nil) != "")
-	})
-
 	t.Run("should excuse a text with a column that the engine computes on a row of its access only where SQLite finds it too long there", func(t *testing.T) {
 		p, _ := newSetUp(t)
 		e := strings.Repeat("e", 999)
@@ -2608,24 +2500,6 @@ func TestPair_text(t *testing.T) {
 		is.Equal(t, excusedTextOrder, p.textDifference(stmttest.Call{Src: src, Args: []any{e}, Supported: true}, answer{err: tooBig}, answer{}))
 		src = "select k from t where k > 5 and lower(u || ?) = 'x'"
 		is.Equal(t, "", p.textDifference(stmttest.Call{Src: src, Args: []any{e}, Supported: true}, answer{err: tooBig}, answer{}))
-	})
-
-	t.Run("should excuse a select with LIMIT that gave its rows before a row whose text is too long, or read it first, only as many rows as its LIMIT", func(t *testing.T) {
-		p, _ := newSetUp(t)
-		for _, src := range []string{"insert into e values (1, 'a', '" + strings.Repeat("x", 990) + "', 'c')", "insert into e values (2, 'a', 'b', 'c')"} {
-			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
-		}
-		call := stmttest.Call{Src: "select k from e where u || ? <= 'zz' limit 1", Args: []any{strings.Repeat("y", 20)}, Query: true, Supported: true}
-		want := p.o.run(t, call.Src, call.Args...)
-		is.Equal(t, tooBig, want.err)
-		is.Equal(t, excusedTextLimit, p.textDifference(call, answer{columns: "k INT", rows: []string{"2"}}, want))
-		is.Equal(t, "", p.textDifference(call, answer{columns: "k INT", rows: []string{"3"}}, want))
-		call.Src = "select k from e where u || ? <= 'zz' limit 2"
-		is.Equal(t, "", p.textDifference(call, answer{columns: "k INT", rows: []string{"2"}}, want))
-		// The other side: the engine read the row of k 1 first, and SQLite gave the row of k 2.
-		is.Equal(t, "", p.textDifference(call, answer{err: tooBig}, answer{columns: "k INT", rows: []string{"2"}}))
-		call.Src = "select k from e where u || ? <= 'zz' limit 1"
-		is.Equal(t, excusedTextLimitFirst, p.textDifference(call, answer{err: tooBig}, answer{columns: "k INT", rows: []string{"2"}}))
 	})
 
 	t.Run("should judge a text too long by another path by SQLite's text of a row that the rule evaluates", func(t *testing.T) {
@@ -2899,7 +2773,7 @@ func TestEngine_text(t *testing.T) {
 				// a column.
 				"select k from t where u = ? || ?",
 				"select k from t where k = 2 and u = ? || ?",
-				"select k from t where u = ? || ? limit 0",
+				"select k from t where u = ? || ? order by k limit 0",
 				"select k from t where s = ? || ?",
 				"select k from t where u = lower(? || ?)",
 				"select k from t where k = 2 and u = lower(? || ?)",
@@ -2922,14 +2796,14 @@ func TestEngine_text(t *testing.T) {
 				// A subquery's concatenations without a column and without a call come before any row too,
 				// also where the subquery is not computed; one with a call when the subquery reaches it.
 				"select k from t where k is null and u = (select s from t where s = ? || ?)",
-				"select k from t where u = (select s from t where s = ? || ? limit 0)",
+				"select k from t where u = (select s from t where s = ? || ? order by k limit 0)",
 				"select k from t where k = 99 and u = (select s from t where v = ? || ?)",
-				"select k from t where u = (select s from t where s = ? || ?) limit 0",
+				"select k from t where u = (select s from t where s = ? || ?) order by k limit 0",
 				"select k from t where k = 1 and u = (select s from t where v = lower(? || ?))",
 				"select k from t where k is null and u = (select s from e where s = ? || ?)",
 				"select k from t where k is null and u = (select s from e where s = ? || ? || ?)",
 				"select k from t where k is null and u = (select s from e where s = hex(?) || (? || ?))",
-				"select k from t where u = (select s from e where s = ? || (? || ?)) limit 0",
+				"select k from t where u = (select s from e where s = ? || (? || ?)) order by k limit 0",
 				"select k from t where k = 99 and u = (select s from t where v = ? || ? || s)",
 			} {
 				if len(rows) > 0 {

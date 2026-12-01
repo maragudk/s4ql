@@ -377,10 +377,13 @@ func errText(t testing.TB, src string, err error) string {
 const wrongArguments = "wrong number of arguments"
 
 // evaluationError is the err of an [answer] of the engine's error of an arithmetic expression whose
-// value s4ql does not give, an [*expr.Error], whose message says its kind and its operator.
+// value s4ql does not give, an [*expr.Error], whose message says its kind and its operator, and of
+// its error of a subquery that found a second row, [engine.ErrSubqueryRows].
 const evaluationError = "evaluation error"
 
-// errAnswer of an error of the engine, with its message.
+// errAnswer of an error of the engine, with its message. The error of a subquery that found a second
+// row has the eval that [stmttest.EvaluationOf] reads from its message, of the kind
+// [stmttest.ErrSubqueryRows].
 func errAnswer(t testing.TB, src string, err error) answer {
 	t.Helper()
 	a := answer{err: errText(t, src, err), message: err.Error()}
@@ -389,6 +392,13 @@ func errAnswer(t testing.TB, src string, err error) answer {
 		a.offset = se.Offset
 	}
 	a.eval, _ = errors.AsType[*expr.Error](err)
+	if errors.Is(err, engine.ErrSubqueryRows) {
+		ee, ok := stmttest.EvaluationOf(err.Error())
+		if !ok || ee.Kind != stmttest.ErrSubqueryRows {
+			t.Fatalf("%q: the engine gives %q, which stmttest does not read as the error of a subquery", src, err)
+		}
+		a.eval = ee
+	}
 	return a
 }
 
@@ -1074,9 +1084,8 @@ type pair struct {
 	found map[string]bool
 	y     tally
 	// computed holds the values of the subqueries that the instance computed for the call of
-	// [pair.step], or nil, and force the values that the other instance uses in place of its own, for a
-	// call whose subqueries SQLite leaves undecided, or nil; see [subqueryCall].
-	computed, force []*s4qlpb.Value
+	// [pair.step], or nil; see [subqueryCall].
+	computed []*s4qlpb.Value
 	// sub is what the pair knows of the subqueries of the call of [pair.step], or nil.
 	sub *subqueryCall
 	// ran holds the texts of the statements with subqueries that the pair ran, for [pair.reachSubquery].
@@ -1115,6 +1124,55 @@ func newPairWith(t testing.TB, i *instance, y tally, options engine.Options) *pa
 	return p
 }
 
+// beginTx begins a transaction on both instances of the pair and on SQLite, read-only if readOnly.
+func (p *pair) beginTx(readOnly bool) {
+	p.t.Helper()
+	for _, c := range []*engine.Conn{p.i.c, p.other.c} {
+		if readOnly {
+			is.NotError(p.t, c.BeginReadOnly(p.t.Context()))
+		} else {
+			is.NotError(p.t, c.Begin(p.t.Context()))
+		}
+	}
+	for _, src := range oracleBegin(readOnly) {
+		is.Equal(p.t, "", p.o.run(p.t, src).err, src)
+	}
+	p.inTx, p.readOnly = true, readOnly
+}
+
+// endTx ends the open transaction on both instances of the pair and on SQLite, with a commit if
+// commit and with a roll back otherwise.
+func (p *pair) endTx(commit bool) {
+	p.t.Helper()
+	for _, c := range []*engine.Conn{p.i.c, p.other.c} {
+		if commit {
+			is.NotError(p.t, c.Commit(p.t.Context()))
+		} else {
+			is.NotError(p.t, c.Rollback(p.t.Context()))
+		}
+	}
+	for _, src := range oracleEnd(p.readOnly, commit) {
+		is.Equal(p.t, "", p.o.run(p.t, src).err, src)
+	}
+	p.inTx, p.readOnly = false, false
+}
+
+// runTxCommand runs src on the pair if it is "begin", "begin read only", "commit", or "rollback",
+// and reports whether it ran one.
+func (p *pair) runTxCommand(src string) bool {
+	p.t.Helper()
+	switch src {
+	case "begin", "begin read only":
+		p.beginTx(src != "begin")
+		return true
+	case "commit", "rollback":
+		p.endTx(src == "commit")
+		return true
+	default:
+		return false
+	}
+}
+
 // step runs the call c on the engine, through Query if c.Query and through Exec otherwise, with the
 // values of its arguments, and on SQLite, and compares what each gives, the count of changes, and the
 // last insert rowid. A text that the engine does not support is not run in SQLite: it must not be a
@@ -1131,7 +1189,7 @@ func (p *pair) step(c stmttest.Call) string {
 	src := c.Src
 	// What SQLite gives for the subqueries of the call, before it runs, and the values that the
 	// instance computes for them; see [subqueryCall].
-	p.sub, p.computed, p.force = p.subqueriesOf(c), nil, nil
+	p.sub, p.computed = p.subqueriesOf(c), nil
 	i.e.ObserveSubqueries(func(_ context.Context, vs []*s4qlpb.Value) []*s4qlpb.Value {
 		p.computed = slices.Clone(vs)
 		return vs
@@ -1147,9 +1205,6 @@ func (p *pair) step(c stmttest.Call) string {
 	p.reach(c, got)
 	if failure := p.sub.check(t, "the engine", p.computed, p.count); failure != "" {
 		return failure
-	}
-	if p.sub.undecided() {
-		p.force = p.computed
 	}
 	if failure := p.bothWays(c, got); failure != "" {
 		return failure
@@ -1192,6 +1247,15 @@ func (p *pair) step(c stmttest.Call) string {
 			p.y.excused(kind)
 		}
 		return failure
+	}
+	if subqueryRowsOf(got) {
+		// A statement without arithmetic whose subquery found a second row, where SQLite gives the value
+		// of its first; one with arithmetic is judged by [pair.checkArithmetic].
+		if why := p.justify(s, args, got.eval); why != "" {
+			return fmt.Sprintf("%q with the arguments %#v: the engine gives %q, which %v", src, args, got.message, why)
+		}
+		p.y.excused(excusedSubqueryRows)
+		return ""
 	}
 	if got.err == "not supported" && p.tooLongForCache(src, got.message) {
 		p.y.excused(excusedCacheLimit)
@@ -2202,37 +2266,14 @@ func (p *pair) indexNames(s stmt.Statement) []string {
 	return names
 }
 
-// subqueryErrorOfOne gives the answer of the two, a and b, of the update or the delete s with
-// arithmetic, that is an evaluation error of the arithmetic of one of its subqueries, where the
-// other succeeds, and whether there is one.
-func subqueryErrorOfOne(s stmt.Statement, a, b answer) (answer, bool) {
-	if _, isSelect := s.(*stmt.Select); s == nil || isSelect || !expressed(s) {
-		return answer{}, false
-	}
-	failed, other := a, b
-	if b.err == evaluationError {
-		failed, other = b, a
-	}
-	if failed.err != evaluationError || other.err != "" || failed.eval == nil {
-		return answer{}, false
-	}
-	for _, sub := range subqueriesIn(s) {
-		if sub.Span.Start <= failed.eval.Span.Start && failed.eval.Span.Start < sub.Span.End {
-			return failed, true
-		}
-	}
-	return answer{}, false
-}
-
 // bothWays runs the call c, whose answer of the engine of the instance is got, on the other instance
 // of the pair, through the same method, by the next of the paths of [otherPaths] for the indexes of
 // the table of c, as [engine.Engine.SetPath] forces it, where the engine of the instance reads the
 // rows as the rules choose, and as the rules choose where it reads every row, as an engine of
 // -scanall does. Before that, for a WHERE or an ORDER BY, it runs [pair.everyPath]. The rows of the two are compared
 // as multisets, as every two answers are: each query of the instance reads in a direction that its
-// engine draws. Those of a query with LIMIT are compared by their number, since which rows a LIMIT
-// keeps depends on the path, and [pair.step] compares those of a query with ORDER BY or LIMIT of each
-// instance with SQLite. The two must give the same answer, message, and count of changes, and after an update
+// engine draws, and [pair.step] compares those of a query with ORDER BY or LIMIT of each instance with
+// SQLite in order. The two must give the same answer, message, and count of changes, and after an update
 // or a delete with WHERE the same rows of its table, as a select of * gives them on each, so that each
 // test that compares the instance with SQLite compares the ways of reading rows, of a select and of
 // the rows that an update or a delete changes, also in transactions. The other instance runs every
@@ -2262,9 +2303,6 @@ func (p *pair) bothWays(c stmttest.Call, got answer) string {
 	var otherComputed []*s4qlpb.Value
 	other.e.ObserveSubqueries(func(_ context.Context, vs []*s4qlpb.Value) []*s4qlpb.Value {
 		otherComputed = slices.Clone(vs)
-		if p.force != nil {
-			return p.force
-		}
 		return vs
 	})
 	path := engine.Path{}
@@ -2288,13 +2326,12 @@ func (p *pair) bothWays(c stmttest.Call, got answer) string {
 	if failure := p.sub.check(p.t, "the other instance", otherComputed, func(string) {}); failure != "" {
 		return failure
 	}
-	// Which rows a LIMIT keeps, of those that SQLite leaves unordered, depends on the path, and so does
-	// the order of rows that tie, so the rows of a select with ORDER BY or LIMIT are compared by their
-	// number here, and each answer with SQLite in [pair.step].
+	// The order of rows that tie depends on the path, so the rows of a select with ORDER BY or LIMIT
+	// are compared as a multiset here, as every two answers are, and each answer in order with SQLite
+	// in [pair.step].
 	same := all.String() == got.String()
 	p.otherOrdered = nil
 	if sel, ok := s.(*stmt.Select); ok && c.Query && (sel.OrderBy != nil || sel.Limited()) && all.err == "" && got.err == "" {
-		same = all.columns == got.columns && len(all.rows) == len(got.rows)
 		otherAnswer := all
 		p.otherOrdered = &otherAnswer
 	}
@@ -2342,40 +2379,6 @@ func (p *pair) bothWays(c stmttest.Call, got answer) string {
 			return fmt.Sprintf("%q with %#v: by the path %+v, the engine gives %q, and SQLite finds no text of it too long for a row that the rule may evaluate", c.Src, c.Args, path, all.message)
 		}
 		p.count("text too long by one path and not by another")
-		return ""
-	}
-	if subqueried(s) && textIn(s) && (got.err == tooBig) != (all.err == tooBig) && got.err+all.err == tooBig && changes == 0 && allChanges == 0 {
-		// The first row of a subquery without an ORDER BY that decides it is the first of the direction
-		// that each instance draws, and so are the rows that it reads before it, whose text may be too
-		// long. Where a statement fails so by one direction and changes nothing by the other, both
-		// instances hold what they held, as [pair.textOneDirection] judges.
-		computed := p.computed
-		if got.err != "" {
-			computed = otherComputed
-			if computed != nil && p.force != nil {
-				computed = p.force
-			}
-		}
-		if failure := p.textOneDirection(c, s, computed); failure != "" {
-			return failure
-		}
-		p.count("text too long in a subquery by one direction and not by another")
-		return ""
-	}
-	if failed, ok := subqueryErrorOfOne(s, got, all); ok && changes == 0 && allChanges == 0 {
-		// The first row of a subquery without an ORDER BY that decides it is the first of the
-		// direction that each instance draws, and so are the rows that it reads before it, whose
-		// arithmetic may give an evaluation error. Where an update or a delete gives one by one
-		// direction and changes nothing by the other, both instances hold what they held, and the
-		// error must be justified as [pair.justify] says, without the values that the instance
-		// computed, which are of another read. A write that changed rows on either side is compared.
-		computed := p.computed
-		p.computed = nil
-		why := p.justify(s, oracleArgs(c.Args), failed.eval)
-		p.computed = computed
-		if why != "" {
-			return fmt.Sprintf("%q with %#v: one instance gives %q, which %v", c.Src, c.Args, failed.message, why)
-		}
 		return ""
 	}
 	if !byKey {
@@ -2658,10 +2661,23 @@ func reachWhere(t testing.TB, o *oracle, s *stmt.Select, c stmttest.Call, got an
 	for _, what := range stmttest.WhereCases(columns, s, args) {
 		count(what + " " + outcome)
 	}
-	if s.OrderBy != nil || limitRule(s, args) != "" {
+	if c.Query && got.err == "" {
+		n, err := strconv.Atoi(o.run(t, "select count(*) from "+stmttest.Quote(table)).rows[0])
+		is.NotError(t, err)
+		switch {
+		case n == 0:
+		case len(got.rows) == 0:
+			count("WHERE that gives no row of a table with rows")
+		case len(got.rows) == n:
+			count("WHERE that gives every row of a table with rows")
+		default:
+			count("WHERE that gives some rows of a table")
+		}
+	}
+	if s.OrderBy != nil || limitRule(s, args) != "" || orderRule(t, o, s) != "" {
 		// The rule of the key chooses an access for the conditions alone, and an ORDER BY takes part in
-		// the choice, which [reachOrder] checks against the model. An argument of LIMIT that s4ql refuses
-		// leaves the select without an access.
+		// the choice, which [reachOrder] checks against the model. An argument of LIMIT that s4ql
+		// refuses, and a LIMIT without ORDER BY, leave the select without an access.
 		return
 	}
 	// The plan reads the rows by the key as the rule says, which the comparison of the rows cannot see
@@ -2679,20 +2695,6 @@ func reachWhere(t testing.TB, o *oracle, s *stmt.Select, c stmttest.Call, got an
 	if got.err != tooBig {
 		checkChoice(t, o, s, args, c, table, columns, count)
 	}
-	if !c.Query || got.err != "" {
-		return
-	}
-	n, err := strconv.Atoi(o.run(t, "select count(*) from "+stmttest.Quote(table)).rows[0])
-	is.NotError(t, err)
-	switch {
-	case n == 0:
-	case len(got.rows) == 0:
-		count("WHERE that gives no row of a table with rows")
-	case len(got.rows) == n:
-		count("WHERE that gives every row of a table with rows")
-	default:
-		count("WHERE that gives some rows of a table")
-	}
 }
 
 // reachOrder counts what the select s with ORDER BY or LIMIT, of slice 13, of the call c, whose answer
@@ -2702,8 +2704,8 @@ func reachWhere(t testing.TB, o *oracle, s *stmt.Select, c stmttest.Call, got an
 // that s4ql refuses, by its kind; a LIMIT by an argument; a column of ORDER BY that the table does
 // not have; the ORDER BY by its form, by the type and the NULL of each of its columns, by its
 // directions, with a column that the WHERE pins, and without WHERE; for a query that succeeds, its
-// LIMIT by what it keeps of the rows of the select without it, 0, all, more than all, or a part, and
-// a part that cuts a group of rows that tie under the ORDER BY; and for one that SQLite and s4ql take,
+// LIMIT by what it keeps of the rows of the select without it, 0, all, more than all, or a part; and
+// for one that SQLite and s4ql take,
 // the choice of its access against the model, as [checkChoice] checks it, and an access that delivers
 // the order with a LIMIT where without the LIMIT the model would choose a range, which is the shape
 // of goqite's receive with goqite's index beside one on the queue and the timeout.
@@ -2723,6 +2725,20 @@ func reachOrder(t testing.TB, o *oracle, s *stmt.Select, c stmttest.Call, got an
 	}
 	if s.Limit.Parameter > 0 {
 		count("LIMIT by an argument " + outcome)
+	}
+	if s.Limited() && o.prepare(t, c.Src) == nil {
+		// A LIMIT without ORDER BY, or under one that can tie, is refused, and leaves the select
+		// without an access.
+		switch rule := orderRule(t, o, s); {
+		case strings.Contains(rule, ": LIMIT without ORDER BY; "):
+			count("LIMIT without ORDER BY " + outcome)
+			return
+		case rule != "":
+			count("LIMIT under an ORDER BY that can tie " + outcome)
+			return
+		default:
+			count("LIMIT under an ORDER BY that holds the key " + outcome)
+		}
 	}
 	for _, oc := range s.OrderBy {
 		if stmttest.ColumnOf(columns, oc.Name) < 0 {
@@ -2804,24 +2820,15 @@ func reachOrder(t testing.TB, o *oracle, s *stmt.Select, c stmttest.Call, got an
 			limit = int64(s.Limit.Value.(stmt.Integer))
 		}
 		all := q.unlimited()
-		ranked := "select "
-		if s.OrderBy != nil {
-			ranked += "dense_rank() over (order by " + all.by + ")"
-		} else {
-			ranked += "1"
-		}
-		ranked += " from " + all.table
+		counted := "select 1 from " + all.table
 		if all.where != "" {
-			ranked += " where " + all.where
+			counted += " where " + all.where
 		}
-		if all.by != "" {
-			ranked += " order by " + all.by
+		rows := o.unlimited(t, counted, all.args...)
+		if rows.err != "" {
+			t.Fatalf("%v: SQLite gives %v", counted, rows.err)
 		}
-		ranks := o.unlimited(t, ranked, all.args...)
-		if ranks.err != "" {
-			t.Fatalf("%v: SQLite gives %v", ranked, ranks.err)
-		}
-		n := int64(len(ranks.rows))
+		n := int64(len(rows.rows))
 		switch {
 		case limit == 0:
 			count("LIMIT 0")
@@ -2832,9 +2839,6 @@ func reachOrder(t testing.TB, o *oracle, s *stmt.Select, c stmttest.Call, got an
 			count("LIMIT of the number of rows")
 		default:
 			count("LIMIT that cuts")
-			if s.OrderBy != nil && ranks.rows[limit-1] == ranks.rows[limit] {
-				count("LIMIT that cuts a group of rows that tie")
-			}
 		}
 	}
 }
@@ -3656,6 +3660,11 @@ func (p *pair) checkType(c stmttest.Call, args []any, got answer) (excuse, failu
 	if want == "" {
 		return "", ""
 	}
+	if u, ok := p.sub.updateOf(); ok && subqueryRowsOf(got) && !p.readOnly && subqueryRuleOf(t, p.o, c.Src, u, args, false, nil, false) == "" {
+		// The rule of SET, which the engine checks after it computes the subqueries, where a subquery
+		// fails first: [pair.step] judges the error.
+		return "", ""
+	}
 	if got.err != "not supported" || got.message != want {
 		return excusedType, fmt.Sprintf("%q with the arguments %#v: the engine gives %v (%q), and the rule %q", c.Src, args, got, got.message, want)
 	}
@@ -4054,7 +4063,8 @@ func byteLength(v any) int {
 // and for the first condition of a select, in the order of the text, whose value is of another type
 // than its column, as [stmttest.ConditionRule] gives it, and as [stmttest.UpdateRule] and
 // [stmttest.DeleteRule] give it for an update and a delete, and after that for the argument of the
-// LIMIT of a select, as [limitRule] gives it; or "". It is "" for another text, a
+// LIMIT of a select, as [limitRule] gives it, and last for a LIMIT whose ORDER BY can tie, as
+// [orderRule] gives it; or "". It is "" for another text, a
 // statement that SQLite does not prepare, which gets SQLite's error, one with another number of
 // arguments than parameters, an insert that leaves a column without a value, which gets SQLite's
 // `NOT NULL constraint failed` first, and a statement whose every value has the type of its column.
@@ -4086,7 +4096,10 @@ func typeRule(t testing.TB, o *oracle, src string, args []any, values ...*s4qlpb
 		if rule := stmttest.ConditionRule(table, columns, s, args); rule != "" {
 			return rule
 		}
-		return limitRule(s, args)
+		if rule := limitRule(s, args); rule != "" {
+			return rule
+		}
+		return orderRule(t, o, s)
 	case *stmt.Update:
 		if o.prepare(t, src) != nil {
 			return ""
@@ -4119,6 +4132,13 @@ func limitRule(s *stmt.Select, args []any) string {
 		return ""
 	}
 	return fmt.Sprintf("s4ql: not supported: argument %v, which is %v, for LIMIT, which takes an integer from 0", s.Limit.Parameter, which)
+}
+
+// orderRule of the select, the update, or the delete s, which SQLite prepares, on the database of o:
+// s4ql's refusal of its first LIMIT whose ORDER BY can tie, as [stmttest.OrderRule] gives it, or "".
+func orderRule(t testing.TB, o *oracle, s stmt.Statement) string {
+	t.Helper()
+	return stmttest.OrderRule(s, func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) })
 }
 
 // limitKind of the argument a of LIMIT that s4ql refuses, as its message names it: "a negative
@@ -4475,7 +4495,13 @@ func TestDifferential_plantedBugs(t *testing.T) {
 		least int
 		// finds holds a part of each failure that the bug causes, its own first, by which least of the
 		// sequences must find it, or is nil for any failure. For the bugs of slice 13 its own is the
-		// rows of an ordered select at a place where SQLite has other rows, as [ordered.compare] says.
+		// rows of an ordered select at a place where SQLite has other rows, as [ordered.compare] says,
+		// but for limitFirst, which breaks nothing but a LIMIT: its own is the rows of a select with
+		// LIMIT that are not SQLite's, which [ordered.compare] gives whole, since the order under a
+		// LIMIT ties no two rows. The other bugs of slice 13 are found by that failure too: on
+		// 2026-11-30, after the order under a LIMIT was made total, turnMixed by 12 of 30, 1 of them by
+		// its own, limitFirst by 6 of 12, all by its own, ascendLast by 4 of 9, 2 by its own, and
+		// skipGap by 13 of 30, 2 by its own, the same in each of three runs.
 		// A bug that changes the choice of an access is found by [pair.checkAccess] too, where the rows
 		// that it gives are SQLite's, and a bug of the sort by the path that [pair.everyPath] forces;
 		// for lastIndexWins, which changes nothing but the choice, its own is that of
@@ -4487,39 +4513,46 @@ func TestDifferential_plantedBugs(t *testing.T) {
 	}{
 		{"pinByPlace", stmttest.Indexes, 7, nil, 0},
 		{"unturnedBound", stmttest.ValueFirst, 5, nil, 0},
-		{"turnMixed", stmttest.Order, 1, []string{"where SQLite has the rows", "and the model chooses", "the select gives the rows"}, 0},
-		{"limitFirst", stmttest.Order, 2, []string{"where SQLite has the rows", "the select gives the rows"}, 12},
-		{"ascendLast", stmttest.Order, 1, []string{"where SQLite has the rows"}, 9},
-		{"skipGap", stmttest.Order, 1, []string{"where SQLite has the rows", "and the model chooses", "the select gives the rows"}, 0},
+		{"turnMixed", stmttest.Order, 1, []string{"where SQLite has the rows", "and the model chooses", "the select gives the rows", "the engine gives the rows [\""}, 0},
+		{"limitFirst", stmttest.Order, 2, []string{"the engine gives the rows [\"", "where SQLite has the rows", "the select gives the rows"}, 12},
+		{"ascendLast", stmttest.Order, 1, []string{"where SQLite has the rows", "the engine gives the rows [\""}, 9},
+		{"skipGap", stmttest.Order, 1, []string{"where SQLite has the rows", "and the model chooses", "the select gives the rows", "the engine gives the rows [\""}, 0},
 		{"lastIndexWins", stmttest.Order, 2, []string{"and the model chooses"}, 12},
 		{"oldValues", stmttest.Returning, 7, []string{"\nand SQLite\n"}, 0},
 		{"deleteNone", stmttest.Returning, 5, []string{"\nand SQLite\n"}, 0},
 		{"dropLast", stmttest.Returning, 4, []string{"\nand SQLite\n"}, 0},
 		{"starKeyFirst", stmttest.Returning, 5, []string{"\nand SQLite\n"}, 0},
-		// The bugs of slice 15, each found by a value of a subquery that is not among SQLite's
-		// candidates, or, for ownChanges and noRowMatches, by the rows, the count of changes, or the
-		// tables that differ from SQLite's: after the aims of the review of their checks on 2026-11-24
-		// 8 of 12, 12 of 30, 7 of 12, 6 of 12, 12 of 12, 4 of 12, 12 of 30, and 8 of 12. All but
-		// firstNotNull and limitZeroRow, the rarest, run 12 sequences, for the time of the package; on
-		// 12 those two were found by fewer than a third, 2 and 3.
-		{"lastRow", stmttest.Subquery, 2, []string{"and SQLite one of"}, 12},
-		{"firstNotNull", stmttest.Subquery, 4, []string{"and SQLite one of"}, 0},
+		// The bugs of slice 15, each found by a value of a subquery that is not the one that SQLite finds,
+		// as [subqueryCall.check] says, or, for ownChanges and noRowMatches, by the rows, the count of changes, or the
+		// tables that differ from SQLite's: on 2026-11-30, after a subquery fails at its second row and
+		// the generators aim its rows, 9 of 12, 12 of 30, 7 of 12, 6 of 12, 12 of 12, 4 of 12, 12 of 30,
+		// and 6 of 12, and firstOfSeveral, of that rule, 13 of 30. lastRow gives a value where the error
+		// is due, and orderIgnored changes a value only with LIMIT 1 and an ORDER BY that its access does
+		// not deliver. All but firstNotNull, limitZeroRow, and firstOfSeveral run 12 sequences, for the
+		// time of the package; on 12 the first two were found by fewer than a third, 2 and 3, on
+		// 2026-11-24.
+		{"lastRow", stmttest.Subquery, 3, []string{"gives the subquery"}, 12},
+		{"firstNotNull", stmttest.Subquery, 4, []string{"gives the subquery"}, 0},
 		{"ownChanges", stmttest.Subquery, 2, nil, 12},
-		{"keepValue", stmttest.Subquery, 2, []string{"and SQLite one of"}, 12},
+		{"keepValue", stmttest.Subquery, 2, []string{"gives the subquery"}, 12},
 		{"noRowMatches", stmttest.Subquery, 4, nil, 12},
-		{"swapSubqueries", stmttest.Subquery, 1, []string{"and SQLite one of"}, 12},
-		{"limitZeroRow", stmttest.Subquery, 4, []string{"and SQLite one of"}, 0},
-		{"orderIgnored", stmttest.Subquery, 2, []string{"and SQLite one of"}, 12},
+		{"swapSubqueries", stmttest.Subquery, 1, []string{"gives the subquery"}, 12},
+		{"limitZeroRow", stmttest.Subquery, 4, []string{"gives the subquery"}, 0},
+		{"orderIgnored", stmttest.Subquery, 2, []string{"gives the subquery"}, 12},
+		{"firstOfSeveral", stmttest.Subquery, 4, []string{"gives the subquery"}, 0},
 		// The bugs of arithmetic, on the profile of arithmetic, each found by any difference from SQLite
 		// or from s4ql's rules for arithmetic but constantsServeNothing, whose rows and errors are
-		// SQLite's and which [pair.checkAccess] finds: on 2026-11-25 10, 6, 5, 10, 4, 15, and 4 of 30, and
-		// nullCompares 7 on 2026-11-26, since it is planted in a comparison of two columns too.
+		// SQLite's and which [pair.checkAccess] finds: on 2026-11-30, after the generators aim the rows
+		// of a subquery, 9, 9, 1, 15, 1, 12, and 3 of 30, where 2026-11-25 had 10, 6 (7 on 2026-11-26,
+		// since nullCompares is planted in a comparison of two columns too), 5, 10, 4, 15, and 4.
+		// evalStops and copyAcross fell to 1, by what the sequences of the profile draw now; their least
+		// stays 1.
 		{"setFromNew", stmttest.Arithmetic, 3, nil, 0},
-		{"nullCompares", stmttest.Arithmetic, 2, nil, 0},
+		{"nullCompares", stmttest.Arithmetic, 3, nil, 0},
 		{"evalStops", stmttest.Arithmetic, 1, nil, 0},
-		{"errorSkipsRow", stmttest.Arithmetic, 3, nil, 0},
+		{"errorSkipsRow", stmttest.Arithmetic, 5, nil, 0},
 		{"copyAcross", stmttest.Arithmetic, 1, nil, 0},
-		{"constantsServeNothing", stmttest.Arithmetic, 5, []string{"and the model chooses"}, 0},
+		{"constantsServeNothing", stmttest.Arithmetic, 4, []string{"and the model chooses"}, 0},
 		{"copySelf", stmttest.Arithmetic, 1, nil, 0},
 	} {
 		t.Run(b.name, func(t *testing.T) {
@@ -4753,7 +4786,7 @@ func TestPair_sortTooBig(t *testing.T) {
 
 	t.Run("should excuse a sorted select that SQLite refuses for the length of what it sorts, and count it", func(t *testing.T) {
 		p, y := newSetUp(t)
-		for _, src := range []string{"select * from l order by b", "select b from l order by c", "select * from l order by a limit 1"} {
+		for _, src := range []string{"select * from l order by b", "select b from l order by c", "select * from l order by a, k limit 1"} {
 			is.Equal(t, tooBig, p.o.run(t, src).err, src)
 			is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: true, Supported: true}), src)
 		}
@@ -4856,7 +4889,7 @@ func TestPair_orderBy(t *testing.T) {
 	for _, q := range pathsQueries() {
 		queries = append(queries, stmttest.Call{Src: q.src(), Args: q.args, Query: true, Supported: true})
 	}
-	queries = append(queries, stmttest.Call{Src: "select k from u order by s limit 2", Supported: true},
+	queries = append(queries, stmttest.Call{Src: "select k from u order by s, k limit 2", Supported: true},
 		stmttest.Call{Src: "select * from u where i = 1 order by r desc", Supported: true})
 	long := strings.Repeat("x", 1001)
 	// refused are selects with ORDER BY or LIMIT that SQLite or s4ql's rules refuse, in the order of
@@ -4870,33 +4903,16 @@ func TestPair_orderBy(t *testing.T) {
 		{Src: "select k from u where i = ? order by k limit ?", Args: []any{"text", []byte(long)}, Query: true},
 		{Src: "select k from u where i = ? order by k limit ?", Args: []any{"text", 2.5}, Query: true},
 		{Src: "select k from u where r = ? limit ?", Args: []any{int64(1), int64(2)}, Query: true},
+		// A LIMIT without ORDER BY, and one whose ORDER BY can tie, after the errors above.
+		{Src: "select k from u limit 3", Query: true},
+		{Src: "select k from u where k = 1 limit ?", Args: []any{int64(0)}, Query: true},
+		{Src: "select k from u order by s limit 2"},
+		{Src: "select * from u where i = ? order by r desc, s limit ?", Args: []any{int64(1), int64(2)}, Query: true},
 	}
 	for _, a := range []any{2.5, 2.0, "2", []byte("2"), []byte{}, nil, int64(-1), int64(math.MinInt64)} {
 		refused = append(refused, stmttest.Call{Src: "select k from u order by s limit ?", Args: []any{a}, Query: true},
 			stmttest.Call{Src: "select k from u where i = ? limit ?", Args: []any{int64(1), a}, Query: true},
 			stmttest.Call{Src: "select * from u where n = ? and s > ? order by r desc, k limit ?", Args: []any{int64(2), "a", a}})
-	}
-	// begin a transaction, read-only if readOnly, on both instances of the pair p and on SQLite.
-	begin := func(t *testing.T, p *pair, readOnly bool) {
-		t.Helper()
-		for _, c := range []*engine.Conn{p.i.c, p.other.c} {
-			is.NotError(t, map[bool]func(context.Context) error{false: c.Begin, true: c.BeginReadOnly}[readOnly](t.Context()))
-		}
-		for _, src := range oracleBegin(readOnly) {
-			is.Equal(t, "", p.o.run(t, src).err, src)
-		}
-		p.inTx, p.readOnly = true, readOnly
-	}
-	// rollback the transaction of begin.
-	rollback := func(t *testing.T, p *pair) {
-		t.Helper()
-		for _, c := range []*engine.Conn{p.i.c, p.other.c} {
-			is.NotError(t, c.Rollback(t.Context()))
-		}
-		for _, src := range oracleEnd(p.readOnly, false) {
-			is.Equal(t, "", p.o.run(t, src).err, src)
-		}
-		p.inTx, p.readOnly = false, false
 	}
 
 	t.Run("should take selects with ORDER BY and LIMIT, by every path, and refusals of their arguments by s4ql's rules, outside a transaction and in each kind", func(t *testing.T) {
@@ -4913,15 +4929,15 @@ func TestPair_orderBy(t *testing.T) {
 		run(t, p, setUp)
 		run(t, p, queries)
 		run(t, p, refused)
-		begin(t, p, false)
+		p.beginTx(false)
 		run(t, p, writes)
 		run(t, p, queries)
 		run(t, p, refused)
-		rollback(t, p)
-		begin(t, p, true)
+		p.endTx(false)
+		p.beginTx(true)
 		run(t, p, queries)
 		run(t, p, refused)
-		rollback(t, p)
+		p.endTx(false)
 		is.Equal(t, p.o.state(t), p.i.state())
 		is.Equal(t, p.o.state(t), p.other.state())
 		var counts []string
@@ -4935,18 +4951,23 @@ func TestPair_orderBy(t *testing.T) {
 				counts = append(counts, fmt.Sprint(kind, ": ", y[kind]))
 			}
 		}
+		// Since a LIMIT needs an order that holds the key (2026-11-30), the selects of pathsQueries
+		// with a LIMIT run with the key at the end of their ORDER BY, both ways, so most counts moved;
+		// the refusals of the order are excused by the rule of types.
 		is.Equal(t, strings.Join([]string{
-			"excused: a value of another type than its column, checked against s4ql's rule: 78",
+			"excused: a value of another type than its column, checked against s4ql's rule: 90",
 			"excused: an argument that no column holds, checked against s4ql's rule: 3",
 			"excused: the wrong number of arguments, checked against s4ql's rule: 3",
-			"reached: LIMIT 0: 54",
-			"reached: LIMIT above the number of rows: 54",
+			"reached: LIMIT 0: 102",
+			"reached: LIMIT above the number of rows: 99",
 			"reached: LIMIT by an argument a value of another type: 3",
-			"reached: LIMIT by an argument ok: 75",
-			"reached: LIMIT of the number of rows: 6",
-			"reached: LIMIT run by every path: 192",
-			"reached: LIMIT that cuts: 69",
-			"reached: LIMIT that cuts a group of rows that tie: 16",
+			"reached: LIMIT by an argument not supported: 6",
+			"reached: LIMIT by an argument ok: 138",
+			"reached: LIMIT of the number of rows: 12",
+			"reached: LIMIT run by every path: 363",
+			"reached: LIMIT that cuts: 135",
+			"reached: LIMIT under an ORDER BY that can tie not supported: 6",
+			"reached: LIMIT under an ORDER BY that holds the key ok: 363",
 			"reached: LIMIT with an argument that is NULL not supported: 9",
 			"reached: LIMIT with an argument that is a blob not supported: 18",
 			"reached: LIMIT with an argument that is a blob string or blob too big: 3",
@@ -4956,44 +4977,50 @@ func TestPair_orderBy(t *testing.T) {
 			"reached: LIMIT with an argument that is a real not supported: 18",
 			"reached: LIMIT with an argument that is a real string or blob too big: 3",
 			"reached: LIMIT with an argument that is text not supported: 9",
-			"reached: ORDER BY ascending ok: 147",
-			"reached: ORDER BY descending ok: 87",
-			"reached: ORDER BY of 1 columns ok: 222",
-			"reached: ORDER BY of 2 columns ok: 72",
-			"reached: ORDER BY of 3 columns ok: 21",
-			"reached: ORDER BY of a column of type BLOB ok: 48",
-			"reached: ORDER BY of a column of type INT ok: 111",
-			"reached: ORDER BY of a column of type INTEGER ok: 45",
-			"reached: ORDER BY of a column of type REAL ok: 96",
-			"reached: ORDER BY of a column of type TEXT ok: 129",
-			"reached: ORDER BY of a column that takes NULL ok: 342",
+			"reached: LIMIT without ORDER BY a value of another type: 3",
+			"reached: LIMIT without ORDER BY not supported: 6",
+			"reached: ORDER BY ascending ok: 165",
+			"reached: ORDER BY descending ok: 99",
+			"reached: ORDER BY of 1 columns ok: 135",
+			"reached: ORDER BY of 2 columns ok: 273",
+			"reached: ORDER BY of 3 columns ok: 69",
+			"reached: ORDER BY of 4 columns ok: 24",
+			"reached: ORDER BY of a column of type BLOB ok: 75",
+			"reached: ORDER BY of a column of type INT ok: 498",
+			"reached: ORDER BY of a column of type INTEGER ok: 69",
+			"reached: ORDER BY of a column of type REAL ok: 147",
+			"reached: ORDER BY of a column of type TEXT ok: 195",
+			"reached: ORDER BY of a column that takes NULL ok: 534",
+			"reached: ORDER BY of a column that the WHERE pins ok: 24",
 			"reached: ORDER BY of a column that the table does not have no such column: 3",
-			"reached: ORDER BY of mixed directions ok: 81",
+			"reached: ORDER BY of mixed directions ok: 237",
+			"reached: ORDER BY of the key of an index with a gap, over rows that the gap orders: 17",
 			"reached: ORDER BY or LIMIT with arguments that s4ql refuses not supported: 3",
 			"reached: ORDER BY or LIMIT with arguments that s4ql refuses wrong number of arguments: 3",
-			"reached: ORDER BY over rows with NULL in its columns: 165",
-			"reached: ORDER BY run by every path: 315",
-			"reached: ORDER BY with LIMIT read by an index that delivers the order beside one that narrows a range: 6",
-			"reached: ORDER BY without WHERE ok: 150",
-			"reached: chosen a get of a table of several indexes, delivered forward: 21",
-			"reached: chosen an index with 0 pinned and a range of a table of several indexes, delivered backward: 12",
-			"reached: chosen an index with 0 pinned and a range of a table of several indexes, delivered forward: 6",
-			"reached: chosen an index with 0 pinned and a range of a table of several indexes, sorted: 9",
-			"reached: chosen an index with 0 pinned of a table of several indexes, delivered backward: 51",
-			"reached: chosen an index with 0 pinned of a table of several indexes, delivered forward: 66",
+			"reached: ORDER BY over rows with NULL in its columns: 265",
+			"reached: ORDER BY run by every path: 501",
+			"reached: ORDER BY with LIMIT read by an index that delivers the order beside one that narrows a range: 3",
+			"reached: ORDER BY without WHERE ok: 222",
+			"reached: chosen a get of a table of several indexes, delivered forward: 33",
+			"reached: chosen an index with 0 pinned and a range of a table of several indexes, delivered backward: 9",
+			"reached: chosen an index with 0 pinned and a range of a table of several indexes, delivered forward: 3",
+			"reached: chosen an index with 0 pinned and a range of a table of several indexes, sorted: 45",
+			"reached: chosen an index with 0 pinned of a table of several indexes, delivered backward: 45",
+			"reached: chosen an index with 0 pinned of a table of several indexes, delivered forward: 57",
 			"reached: chosen an index with 1 pinned and a range of a table of several indexes, delivered backward: 6",
-			"reached: chosen an index with 1 pinned of a table of several indexes, delivered backward: 27",
-			"reached: chosen an index with 1 pinned of a table of several indexes, delivered forward: 33",
-			"reached: chosen an index with 1 pinned of a table of several indexes, sorted: 6",
-			"reached: chosen every row of a table of several indexes, delivered backward: 6",
-			"reached: chosen every row of a table of several indexes, delivered forward: 9",
-			"reached: chosen every row of a table of several indexes, sorted: 45",
-			"reached: chosen no row of a table of several indexes, delivered forward: 9",
+			"reached: chosen an index with 1 pinned and a range of a table of several indexes, sorted: 3",
+			"reached: chosen an index with 1 pinned of a table of several indexes, delivered backward: 33",
+			"reached: chosen an index with 1 pinned of a table of several indexes, delivered forward: 27",
+			"reached: chosen an index with 1 pinned of a table of several indexes, sorted: 51",
+			"reached: chosen every row of a table of several indexes, delivered backward: 12",
+			"reached: chosen every row of a table of several indexes, delivered forward: 15",
+			"reached: chosen every row of a table of several indexes, sorted: 138",
+			"reached: chosen no row of a table of several indexes, delivered forward: 15",
 			"reached: chosen the primary key with 0 pinned and a range of a table of several indexes, delivered backward: 9",
-			"reached: delivered select whose rows that tie came in the order of the key of its access: 96",
-			"reached: path that delivers the order: 411",
-			"reached: path that sorts: 4074",
-			"reached: plan of the cache checked: 401",
+			"reached: delivered select whose rows that tie came in the order of the key of its access: 63",
+			"reached: path that delivers the order: 429",
+			"reached: path that sorts: 6492",
+			"reached: plan of the cache checked: 594",
 		}, "\n"), strings.Join(counts, "\n"))
 	})
 
@@ -5627,13 +5654,8 @@ func fuzzChanges(f *testing.F, newInstance func(t testing.TB) *instance) {
 		var log []string
 		if inTx {
 			log = append(log, "-- begin")
-			is.NotError(t, i.c.Begin(t.Context()))
-			is.NotError(t, p.other.c.Begin(t.Context()))
-			for _, s := range oracleBegin(false) {
-				is.Equal(t, "", p.o.run(t, s).err, s)
-			}
+			p.beginTx(false)
 		}
-		p.inTx = inTx
 		for _, c := range changesOf(table, typ, data[2:]) {
 			log = append(log, fmt.Sprintf("%v -- with %#v", c.Src, c.Args))
 			if failure := p.step(c); failure != "" {
@@ -5642,16 +5664,7 @@ func fuzzChanges(f *testing.F, newInstance func(t testing.TB) *instance) {
 		}
 		if inTx {
 			log = append(log, fmt.Sprint("-- end, with a commit: ", commit))
-			for _, c := range []*engine.Conn{i.c, p.other.c} {
-				if commit {
-					is.NotError(t, c.Commit(t.Context()))
-				} else {
-					is.NotError(t, c.Rollback(t.Context()))
-				}
-			}
-			for _, s := range oracleEnd(false, commit) {
-				is.Equal(t, "", p.o.run(t, s).err, s)
-			}
+			p.endTx(commit)
 		}
 		want := p.o.state(t)
 		if got := i.state(); got != want {

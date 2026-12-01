@@ -1342,13 +1342,13 @@ func TestEngine_events(t *testing.T) {
 		// progress handler in the sort.
 		probe := ctxtest.EndAtErr(t.Context(), math.MaxInt)
 		calls := 0
-		e, err := query(probe, "select k from big order by v desc limit 1", func() { calls = probe.Calls() })
+		e, err := query(probe, "select k from big order by v desc, k limit 1", func() { calls = probe.Calls() })
 		is.NotError(t, err)
 		is.Equal(t, "sorted", e[engine.AttrOrder])
 		is.Equal(t, fmt.Sprint(n), e[engine.AttrRowsRead])
 		is.True(t, calls >= 5, fmt.Sprint(calls, " calls of Err before the first row"))
 		for at := 1; at <= calls; at++ {
-			e, err := query(ctxtest.EndAtErr(t.Context(), at), "select k from big order by v desc limit 1", nil)
+			e, err := query(ctxtest.EndAtErr(t.Context(), at), "select k from big order by v desc, k limit 1", nil)
 			is.Error(t, context.Canceled, err)
 			is.Equal(t, between[engine.AttrOutcome], e[engine.AttrOutcome], fmt.Sprint("ended at the call ", at))
 			is.Equal(t, between[engine.AttrError], e[engine.AttrError], fmt.Sprint("ended at the call ", at))

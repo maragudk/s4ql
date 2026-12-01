@@ -533,25 +533,6 @@ func TestSequence_subqueries(t *testing.T) {
 			is.True(t, counts[kind] >= 10, kind)
 		}
 	})
-
-	t.Run("should end the ORDER BY of every subquery with the primary key of its table after Decide", func(t *testing.T) {
-		for k := range uint64(5) {
-			q, err := NewSequence(Subquery.Seed(k))
-			is.NotError(t, err)
-			q.Decide()
-			for range 300 {
-				s, err := stmt.Check(q.Next().Src)
-				if err != nil || s == nil {
-					continue
-				}
-				for _, sub := range subqueriesOf(s) {
-					shape := q.shapeOf(sub.Table)
-					key := shape[slices.IndexFunc(shape, func(c stmt.Column) bool { return c.PrimaryKey })]
-					is.True(t, slices.ContainsFunc(sub.OrderBy, func(c stmt.OrderColumn) bool { return c.Name.Fold() == key.Name.Value }), "an ORDER BY with the key")
-				}
-			}
-		}
-	})
 }
 
 func TestSequence_arithmetic(t *testing.T) {

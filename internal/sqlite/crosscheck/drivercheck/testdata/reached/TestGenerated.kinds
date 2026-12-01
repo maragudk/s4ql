@@ -6,16 +6,12 @@
 # reaches three times.
 # The texts that the test excuses from the comparison, the kinds that begin with "excused: ", are
 # pinned exactly and are not listed here, but for that of an evaluation error, below.
-# Some counts of the profile of arithmetic vary by one or two between two runs, and stay floors:
-# s4ql draws the directions of its scans from its host, and a select with LIMIT and without ORDER BY,
-# or with a subquery, whose arithmetic fails on a row fails or gives rows by which rows its scans
-# meet first. Five runs on 2026-11-25 varied in "select ok", "select ok with rows", "reached:
-# select of names ok", "reached: WHERE that gives some rows of a table", "reached: LIMIT that
-# cuts", "reached: LIMIT by an argument ok", the evaluation errors justified of a division by zero
-# and of a real result that is not finite, and the excuse of an evaluation error, and in nothing
-# else. A text of several statements, whose statements after one that fails do not run, has no
-# LIMIT and no subquery where it may have arithmetic, so that its counts, the excuses of its result
-# among them, do not vary so.
+# Five runs on 2026-11-25 varied in some counts of the profile of arithmetic, the excuse of an
+# evaluation error among them, by which rows a select with LIMIT and without ORDER BY, or a scalar
+# subquery, met first in the directions that s4ql drew. s4ql refuses such a LIMIT now, and a
+# subquery gives the same value or error in every direction, and six runs on 2026-11-30 gave the
+# same counts. A QueryRow of a select with arithmetic and without ORDER BY still reads up to its
+# first row in a direction that s4ql draws, and may fail or not by it, so the counts stay floors.
 
 # Each kind of statement by its outcome, and each call, with arguments and without.
 1	createtable ok
@@ -478,7 +474,11 @@
 7	reached: insert with RETURNING through prepare, query ok
 4	reached: update with RETURNING through prepare, query ok
 4	reached: delete with RETURNING through prepare, query ok
-1	reached: insert with RETURNING through prepare, exec several times ok
+# Removed on 2026-11-30 by the generators of subquery-rows: the kind is no rarer, 10 times in all,
+# but no run reaches it three times any more (2 in mixed, returning, subquery, and textfunctions),
+# where only the profile subquery reached it 3 times before, and the sequences of that profile
+# moved with what its subqueries draw and without Sequence.Decide:
+#   1	reached: insert with RETURNING through prepare, exec several times ok
 2	reached: delete with RETURNING through prepare, exec several times ok
 5	reached: insert with RETURNING through query, rows left open ok
 4	reached: update with RETURNING through query, rows left open ok
@@ -508,15 +508,18 @@
 2	reached: delete with RETURNING that gives several rows
 # The generated checks of slice 15, of 2026-11-24: a third of the total. Each statement with a
 # scalar subquery by its call, two subqueries, what a subquery finds on the state before the
-# statement, its operators, its table, SQLite's errors of its shape, and rows that tie under its
-# ORDER BY but for the key, which the sequences of the test put last in every ORDER BY of a
-# subquery. goqite's receive with its subquery, which the profile reaches about five times, is also
-# pinned by TestPair, through a prepared statement run several times and among rows that tie.
+# statement, its operators, its table, SQLite's errors of its shape, and rows that tie under the
+# ORDER BY of a subquery of LIMIT 1 but for the key, which the sequences of the test put last in
+# every ORDER BY of a subquery: since 2026-11-30 only a subquery of LIMIT 1 is counted, as one
+# without it fails on its second row whatever their order, at a third of its total that day, 36
+# (the floor was 6 of every subquery). goqite's receive with its subquery, which the profile
+# reaches about five times, is also pinned by TestPair, through a prepared statement run several
+# times and among rows that tie.
 25	reached: select with a subquery through query ok
 17	reached: select with a subquery through prepare, query ok
 12	reached: select with a subquery through query, rows left open ok
 11	reached: select with a subquery through query row no rows
-5	reached: select with a subquery through prepare, exec several times ok
+3	reached: select with a subquery through prepare, exec several times ok
 18	reached: update with a subquery through exec ok
 9	reached: update with a subquery through prepare, exec several times ok
 14	reached: update with RETURNING with a subquery through query ok
@@ -538,7 +541,7 @@
 5	reached: delete with a subquery: subquery of several rows
 29	reached: update with a subquery: subquery that finds no row
 14	reached: delete with a subquery: subquery that finds no row
-6	reached: subquery whose first two rows tie under its ORDER BY but for the key
+12	reached: subquery of LIMIT 1 whose first two rows tie under its ORDER BY but for the key
 147	reached: subquery compared by = on either side ok
 12	reached: subquery compared by != on either side ok
 12	reached: subquery compared by < on either side ok
@@ -551,6 +554,19 @@
 96	reached: comparison with a subquery ok
 2	reached: update with a subquery through exec attempt to write a readonly database
 1	reached: goqite's receive: an update with RETURNING of the row whose key a subquery of its own table gives, by an ORDER BY of two columns or more and LIMIT 1, beside a pin, that changes the row
+# A scalar subquery that finds a second row fails with ErrSubqueryRows, of 2026-11-30: a third of
+# the total that day of the errors that pair.checkEvaluation judges, 24, by statement, 13 of a
+# select and 9 of an update, and of the statements whose computed subqueries pair.dueSubqueryRows
+# judged to find one row or none, 645. A delete whose subquery gave the error is reached twice, too
+# rarely for a floor.
+8	reached: subquery that gave ErrSubqueryRows
+4	reached: select whose subquery gave ErrSubqueryRows
+3	reached: update whose subquery gave ErrSubqueryRows
+# The generators of subquery-rows, of the same day, give more subqueries one row or every row of
+# their table: a delete whose subquery gave the error is reached 6 times, 3 in the profile
+# subquery, and gets a third of that.
+2	reached: delete whose subquery gave ErrSubqueryRows
+215	reached: statement whose subqueries each found one row or none, judged
 # Left out by the review of the generated checks of slice 15 on 2026-11-24, whose aims of the
 # profile left it reached 1 and 2 times: a select with a subquery of * of more than one column
 # through query, row value misused, which TestDifferential of the engine reaches and TestEngine_subquery
@@ -645,3 +661,16 @@
 25	reached: several statements: comment with a semicolon before the first statement
 132	reached: several statements: comment with a semicolon between statements
 46	reached: several statements: comment with a semicolon after the last statement
+# Since 2026-11-30 the engine refuses a LIMIT whose ORDER BY does not hold the primary key, and the
+# generator ends the ORDER BY of most LIMITs, of a select and of a subquery, with the key
+# (Sequence.keyed); the rest is refused and checked as "excused: a LIMIT whose ORDER BY can tie". A
+# select with subqueries has a LIMIT of its own and of each subquery, so it is refused a little more
+# often, and the floor below is lowered to its total of the recount of that day.
+# Removed:
+# Lowered:
+#   5 to 3	reached: select with a subquery through prepare, exec several times ok
+# The fixes after the review of the checks of the order under a LIMIT of 2026-11-30: s4ql's two
+# refusals of a LIMIT, of a select or of a subquery, at a third of their totals that day, 50 and 7.
+# Their excuse is exact, so its floor is in TestGenerated.
+16	reached: LIMIT without ORDER BY not supported
+2	reached: LIMIT under an ORDER BY that can tie not supported

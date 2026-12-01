@@ -114,11 +114,14 @@ type bugs struct {
 	// the order of the table, as the record of a row without rowid holds them, and not all of them in
 	// the order of the table.
 	starKeyFirst bool
-	// lastRow makes a scalar subquery of slice 15 give the value of the last row of its access, and not
-	// of the first.
+	// lastRow makes a scalar subquery of slice 15 read every row of its access, past its LIMIT and past
+	// a second row, and give the value of the last, where it gives the value of its one row, of its
+	// first with LIMIT 1, and fails at a second row otherwise. So it gives a value where the error of a
+	// second row is due, and the value of another row than the first with LIMIT 1.
 	lastRow bool
-	// firstNotNull makes a scalar subquery give the value of the first row of its access whose value is
-	// not NULL, and NULL only where every row has NULL.
+	// firstNotNull makes a scalar subquery pass over every row of its access whose value is NULL, so
+	// that it gives NULL where every row has NULL, and counts only the other rows for its LIMIT and for
+	// the error of a second row.
 	firstNotNull bool
 	// ownChanges makes an update or a delete with a scalar subquery change the rows that it finds one at
 	// a time, and compute its subqueries again after each change, so that a subquery of the table that
@@ -141,10 +144,15 @@ type bugs struct {
 	// limitZeroRow makes a scalar subquery with LIMIT 0 give the value of its first row, where it gives
 	// no row and its value is NULL.
 	limitZeroRow bool
-	// orderIgnored makes a scalar subquery with an ORDER BY give the value of the first row of the access
-	// that its conditions alone choose, read forward or backward as the engine draws it, and not of the
-	// first row of its ORDER BY.
+	// orderIgnored makes a scalar subquery with an ORDER BY and a LIMIT read its rows by the access that
+	// its conditions alone choose, forward, and not in the order of its ORDER BY. A subquery without a
+	// LIMIT reads so without the bug, and one with a LIMIT of 2 or more fails at its second row in
+	// either order, so the bug changes a value only with LIMIT 1 and an ORDER BY that the access does
+	// not deliver.
 	orderIgnored bool
+	// firstOfSeveral makes a scalar subquery that finds a second row stop at its first and give its
+	// value, as SQLite does, where it fails with the error of a second row.
+	firstOfSeveral bool
 	// setFromNew makes an update compute each value of its SET from the row as the assignments before
 	// it in the order of the text left it, and not from the row as it was before the statement, also a
 	// column alone that it copies.
