@@ -41,6 +41,7 @@ mixed	3	1	reached: drop index if exists did nothing: no index of the name exists
 mixed	6	2	reached: drop index if exists did nothing: no index of the name exists in a write transaction
 mixed	6	2	reached: drop table if exists did its work in a write transaction
 mixed	3	1	reached: drop table if exists did nothing: no table of the name exists in a read-only transaction
+mixed	16	5	reached: exact write errors: an update or a delete judged by the rules of order
 mixed	3	1	reached: insert that leaves out a column that does not take NULL with DEFAULT NULL NOT NULL constraint failed in a write transaction
 mixed	3	1	reached: insert that leaves out a column with a default of integer ok in a write transaction
 mixed	8	2	reached: insert that leaves out a column with a default that an index holds ok
@@ -350,7 +351,6 @@ arithmetic	30	10	reached: LIMIT by an argument ok
 arithmetic	11	3	reached: LIMIT that cuts
 arithmetic	15	5	reached: ORDER BY that gives rows in a write transaction after a change of rows
 arithmetic	184	61	reached: WHERE run by every path on a table with an index
-arithmetic	49	16	reached: arithmetic of a write whose evaluation error the model's access judges
 arithmetic	41	13	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
 arithmetic	28	9	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
 arithmetic	4	1	reached: arithmetic: constant expression that serves a bound of an index
@@ -400,6 +400,8 @@ arithmetic	18	6	reached: delete with RETURNING through Query ok in a write trans
 arithmetic	3	1	reached: delete with RETURNING whose rows came in the reverse of the order of the key
 arithmetic	3	1	reached: delete with a subquery attempt to write a readonly database in a read-only transaction
 arithmetic	4	1	reached: drop index attempt to write a readonly database
+arithmetic	279	93	reached: exact write errors: an update or a delete judged by the rules of order
+arithmetic	64	21	reached: exact write errors: the first failure by the rules of order, due and given
 arithmetic	52	17	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
 arithmetic	73	24	reached: insert with RETURNING through Query ok in a write transaction
 arithmetic	163	54	reached: path that delivers the order
@@ -438,7 +440,6 @@ several	32	=	excused: arithmetic refused by the rule of exact types
 several	71	=	excused: evaluation error that SQLite's result of its operator justifies
 several	166	=	excused: the wrong number of arguments, checked against s4ql's rule
 several	76	25	reached: WHERE run by every path on a table with an index
-several	28	9	reached: arithmetic of a write whose evaluation error the model's access judges
 several	8	2	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
 several	4	1	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
 several	8	2	reached: arithmetic: constant expression that serves a bound of the key
@@ -485,6 +486,8 @@ several	5	1	reached: drop table if exists attempt to write a readonly database i
 several	12	4	reached: drop table if exists did its work in a write transaction
 several	6	2	reached: drop table if exists did nothing: no table of the name exists in a read-only transaction
 several	5	1	reached: drop table if exists did nothing: no table of the name exists in a write transaction
+several	180	60	reached: exact write errors: an update or a delete judged by the rules of order
+several	37	12	reached: exact write errors: the first failure by the rules of order, due and given
 several	25	8	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
 several	32	10	reached: insert with RETURNING through Query ok in a write transaction
 several	221	73	reached: read both ways
@@ -560,6 +563,7 @@ textfunctions	6	2	reached: commit of a transaction whose statement with RETURNIN
 textfunctions	9	3	reached: commit of a transaction whose update or delete changed rows
 textfunctions	12	4	reached: commit of a transaction with a create index or a drop index
 textfunctions	7	2	reached: create index attempt to write a readonly database
+textfunctions	65	21	reached: exact write errors: an update or a delete judged by the rules of order
 textfunctions	12	4	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
 textfunctions	16	5	reached: insert with RETURNING through Query ok in a write transaction
 textfunctions	15	5	reached: path that delivers the order

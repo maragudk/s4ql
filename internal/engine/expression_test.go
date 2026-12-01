@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -147,6 +148,9 @@ const (
 //     and nothing changed. An update or a delete in a read-only transaction computes nothing, so it
 //     never has one.
 //   - Where the engine gives no error, no evaluation error was due, as [pair.due] says.
+//   - Before both, an update or a delete without a subquery is judged by the rules of order, as
+//     [pair.writeOrder] says, whatever the engine gives, and the two rules above judge only what it
+//     leaves undecided.
 //
 // It gives the kind of excuse if the rule decides the call, or "", and what differs, or "".
 func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, got answer) (excuse, failure string) {
@@ -183,6 +187,12 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 			// error for the write.
 			return excuse, fmt.Sprintf("%q with the arguments %#v: the engine gives %q in a read-only transaction", c.Src, args, got.message)
 		}
+		if decided, why := p.writeOrder(c, s, args, got); decided {
+			if why != "" {
+				return excuse, fmt.Sprintf("%q with the arguments %#v: the engine gives %q, and %v", c.Src, args, got.message, why)
+			}
+			return excuse, ""
+		}
 		if why := p.justify(s, args, got.eval); why != "" {
 			return excuse, fmt.Sprintf("%q with the arguments %#v: the engine gives %q, which %v", c.Src, args, got.message, why)
 		}
@@ -191,8 +201,18 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 		if len(refusals) > 0 {
 			return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and the rules refuse it with one of %q", c.Src, args, got, refusals)
 		}
+		if decided, why := p.writeOrder(c, s, args, got); decided {
+			if why != "" {
+				return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and %v", c.Src, args, got, why)
+			}
+			return "", ""
+		}
 		if due := p.due(s, args, readEvery(s, args, c.Query, got)); due != "" {
 			return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and %v", c.Src, args, got, due)
+		}
+	default:
+		if _, why := p.writeOrder(c, s, args, got); why != "" {
+			return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and %v", c.Src, args, got, why)
 		}
 	}
 	return "", ""
@@ -317,18 +337,35 @@ func (p *pair) writeGuard(s stmt.Statement, args []any) ([]stmt.Condition, bool)
 // from the conditions that may serve the access, as [pair.reducedSelect] gives them, and true; or
 // nil and false where the model does not take it.
 func (p *pair) accessRange(sel *stmt.Select, args []any) ([]stmt.Condition, bool) {
+	a, ok := p.modelAccess(sel, args)
+	return a.Range, ok
+}
+
+// modelAccess of the select s with arithmetic and without subqueries, with the arguments args: the
+// columns and the indexes of its table, the access that [stmttest.ChosenAccess] chooses from the
+// conditions that may serve the access, as [pair.reducedSelect] gives them, and the conditions that
+// hold for a row that it reads, nil for every row, and true; or false where the model does not take
+// it.
+func (p *pair) modelAccess(sel *stmt.Select, args []any) (stmttest.WriteAccess, bool) {
 	t, o := p.t, p.o
 	t.Helper()
 	reduced, ok := p.reducedSelect(sel, args, true)
 	if !ok {
-		return nil, false
+		return stmttest.WriteAccess{}, false
 	}
 	table, columns := o.columns(t, sel.Table.Value)
 	_, indexes := o.tableIndexes(t, table, columns)
 	a, ok := stmttest.ChosenAccess(columns, indexes, reduced, nil)
 	if !ok {
-		return nil, false
+		return stmttest.WriteAccess{}, false
 	}
+	guard, ok := rangeOf(columns, indexes, a)
+	return stmttest.WriteAccess{Columns: columns, Indexes: indexes, Access: a, Range: guard}, ok
+}
+
+// rangeOf the access a of a table of the columns and the indexes: the conditions that hold for a row
+// that it reads, nil for every row, and true; or false for an index that the table does not have.
+func rangeOf(columns []stmttest.TableColumn, indexes []stmttest.TableIndex, a stmttest.Access) ([]stmt.Condition, bool) {
 	var primary []int
 	for i, c := range columns {
 		if c.PrimaryKey {
@@ -498,6 +535,135 @@ func (p *pair) justify(s stmt.Statement, args []any, ee *expr.Error) string {
 		p.count("arithmetic of a write whose evaluation error the model's access judges")
 	}
 	return stmttest.JustifyWithin(s, args, ee.Kind, ee.Op, ee.Span.Start, p.computedTerms(), access, p.rows)
+}
+
+// The kinds of [pair.writeOrder]: a write that the rules of order decide, one whose first failure
+// was due and came, and each case that they leave to [pair.justify] and [pair.due].
+const (
+	writeOrderJudged = "exact write errors: an update or a delete judged by the rules of order"
+	writeOrderCame   = "exact write errors: the first failure by the rules of order, due and given"
+	// writeOrderTooLong is a write that gave SQLite's `string or blob too big` where the walk's first
+	// failure is a text with a column that is too long. The message names no operator and no row, so
+	// a text that is too long on a later row, or at another operator, passes here too.
+	writeOrderTooLong = "exact write errors: a text with a column too long, due and given"
+	// writeOrderLongText is a write that gave SQLite's `string or blob too big`, another failure than
+	// the walk's first, where a text without a column of the statement is too long, which the roadmap
+	// leaves open when it is computed.
+	writeOrderLongText = "exact write errors: loose, a text without a column too long"
+	// writeOrderLongRecord is an update that gave SQLite's `string or blob too big`, another failure
+	// than the walk's first, where the new record of a row that it changes before that failure may be
+	// too long, whose length the walk does not model exactly.
+	writeOrderLongRecord = "exact write errors: loose, a record that may be too long"
+	// writeOrderUnmodeled is a write whose access the model does not take.
+	writeOrderUnmodeled = "exact write errors: loose, an access that the model does not take"
+	// writeOrderForced is a write of an instance that reads by a path that the test forces.
+	writeOrderForced = "exact write errors: loose, a path that the test forces"
+	// writeOrderUnique is an update that sets the key and gave `UNIQUE constraint failed`, where a
+	// row that it changed before the walk's first failure may have met the key of another.
+	writeOrderUnique = "exact write errors: loose, a new key that may meet another before the evaluation error"
+	// writeOrderRefused is a write whose walk SQLite refuses, as for more arguments or a deeper
+	// expression than it takes.
+	writeOrderRefused = "exact write errors: loose, a walk that SQLite refuses"
+)
+
+// writeOrder judges the evaluation error of the update or the delete s without a subquery, with the
+// arguments args, whose answer of the engine is got, by s4ql's rules of order, as
+// [stmttest.FirstFailure] walks its rows by the model's access: an evaluation error of the engine must
+// be the first failure, at its operator, of its kind, and the engine must give the first failure,
+// an evaluation error, `string or blob too big` for a text with a column that is too long, which
+// carries no operator, or a NOT NULL constraint of its column, where the walk finds one. It reports
+// whether the rules decide the call, and what is wrong, or "". A select, a statement with a
+// subquery, and a write in a read-only transaction, which computes nothing, are not decided; nor,
+// each counted, a write that gave `string or blob too big` where the walk's first failure is no text
+// that is too long, but a text without a column of the statement is, whose place the roadmap leaves
+// open, or the new record of a row that it changes before that failure may be, whose length the walk
+// does not model exactly; one whose access the model does not take; one of an instance that reads by a path or in a
+// direction that the test forces; one whose walk SQLite refuses, as for more arguments or a deeper
+// expression than it takes; and an update that sets the key and gave `UNIQUE constraint failed`
+// after it changed a row before the walk's first failure, whose new key the walk does not look up.
+func (p *pair) writeOrder(c stmttest.Call, s stmt.Statement, args []any, got answer) (bool, string) {
+	switch s.(type) {
+	case *stmt.Update, *stmt.Delete:
+	default:
+		return false, ""
+	}
+	if subqueried(s) || p.readOnly {
+		return false, ""
+	}
+	// Without the model's access, or with a path or a direction that the test forces, the walk decides
+	// an expression without a column that fails, which comes before any row, and nothing else.
+	forced := p.i.e.Forced() || p.i.e.Directed()
+	var access *stmttest.WriteAccess
+	if sel, selArgs := stmttest.SelectOf(s, args); sel != nil && !forced {
+		if a, ok := p.modelAccess(sel, selArgs); ok {
+			access = &a
+		}
+	}
+	// The queries of the walk are longer than the length limit, which bounds the text of a statement
+	// too, so they run without it, and the walk measures its texts against the limit itself.
+	refused := false
+	walked, err := stmttest.FirstFailure(access, s, args, p.o.limit, func(src string, args []any) ([]string, error) {
+		answer := p.o.unlimited(p.t, src, args...)
+		if answer.err != "" {
+			refused = true
+			return nil, errors.New(answer.err)
+		}
+		return answer.rows, nil
+	})
+	switch {
+	case errors.Is(err, stmttest.ErrNoAccess) && got.err == tooBig && walked.LongText:
+		p.count(writeOrderLongText)
+		return false, ""
+	case errors.Is(err, stmttest.ErrNoAccess) && forced:
+		p.count(writeOrderForced)
+		return false, ""
+	case errors.Is(err, stmttest.ErrNoAccess):
+		p.count(writeOrderUnmodeled)
+		return false, ""
+	case err != nil && refused:
+		p.count(writeOrderRefused)
+		return false, ""
+	case err != nil:
+		p.t.Fatalf("the walk of %q with %#v: %v", c.Src, args, err)
+	}
+	f := walked.First
+	_, isUpdate := s.(*stmt.Update)
+	switch {
+	case got.err == tooBig && f != nil && f.Kind == expr.ErrTooLong:
+		p.count(writeOrderTooLong)
+		p.count(writeOrderCame)
+	case got.err == tooBig && walked.LongText:
+		p.count(writeOrderLongText)
+		return false, ""
+	case got.err == tooBig && walked.LongRecord:
+		p.count(writeOrderLongRecord)
+		return false, ""
+	case got.err == tooBig && f == nil:
+		return true, "by the rules of order the statement fails nowhere"
+	case got.err == tooBig:
+		return true, fmt.Sprintf("by the rules of order the first failure is %v", f)
+	case got.err == evaluationError:
+		ee := got.eval
+		switch {
+		case ee == nil:
+			return true, "is no *expr.Error"
+		case f == nil:
+			return true, "by the rules of order the statement fails nowhere"
+		case f.Kind == nil || ee.Kind != f.Kind || ee.Op.String() != f.Op.String() || ee.Span.Start != f.Offset:
+			return true, fmt.Sprintf("by the rules of order the first failure is %v", f)
+		}
+		p.count(writeOrderCame)
+	case f == nil:
+	case f.Kind == nil && strings.HasPrefix(got.err, "19/1299: ") && strings.HasSuffix(got.err, "."+f.NotNull):
+		p.count(writeOrderCame)
+	case isUpdate && f.Changed > 0 && strings.Contains(got.err, "UNIQUE constraint failed"):
+		p.count(writeOrderUnique)
+		return false, ""
+	default:
+		return true, fmt.Sprintf("by the rules of order %v was due", f)
+	}
+	p.count(writeOrderJudged)
+	return true, ""
 }
 
 // changedBefore reports whether the update u, with the arguments args, which failed with the
@@ -816,7 +982,40 @@ var arithmeticCases = slices.Concat([]stmttest.Call{
 	{Src: "update n set r = -0.0 * 1 where k = 2 returning r"},
 	{Src: "update n set r = r * -1 returning r"},
 	{Src: "select k from n where r = 0.0 * -1"},
-}, keyChanges())
+
+}, writeOrderCases(), keyChanges())
+
+// writeOrderCases are calls of [arithmeticCases] for the rules of order of a write, on the rows of
+// [arithmeticRows], in a transaction that is rolled back: each by two rows or two operators that
+// fail with different errors, of which [pair.writeOrder] requires the first. The access read
+// forward, by the primary key and by an index; the values of SET in the order of the text; the
+// conditions of a WHERE in the order of the text; the left operand before the right; and the WHERE
+// of every row before the first change, for an update that sets the key and for one with
+// RETURNING, where a change in one pass would fail on an earlier row; and the change of a row in one
+// pass before the WHERE of the next. The constants of SET before those of the WHERE; a part without
+// a column inside an expression with a column computed with it, for each row; the values of SET
+// before NOT NULL; and a value of SET that is NULL for a column that does not take it, which fails
+// once the update finds a row where no value has a column, and is checked with each row otherwise.
+func writeOrderCases() []stmttest.Call {
+	return slices.Concat([]stmttest.Call{{Src: "begin"}, {Src: "delete from n"}}, arithmeticRows, []stmttest.Call{
+		{Src: "delete from n where 10 / (k - 1) + 10 / (k - 6) > 0"},
+		{Src: "delete from n where i > -2 and 10 / (i - 1) + 10 / i > 0"},
+		{Src: "update n set i = 10 / (k - k), j = 9223372036854775807 + k"},
+		{Src: "delete from n where 10 / (k - k) > 0 and 9223372036854775807 + k > 0"},
+		{Src: "delete from n where (9223372036854775807 + k) + 10 / (k - k) > 0"},
+		{Src: "update n set k = k + 100, j = j + 9223372036854775807 where 10 / (6 - k) > 0"},
+		{Src: "update n set j = j + 9223372036854775807 where 10 / (6 - k) > 0 returning k"},
+		{Src: "update n set j = 10 / (k - 1) where 10 / (k - 2) <> 0"},
+		{Src: "update n set j = 9223372036854775807 + 1 where k > 10 / (1 - 1)"},
+		{Src: "delete from n where (9223372036854775807 + k) + 2 / ? > 0", Args: []any{int64(0)}},
+		{Src: "delete from n where k > 100 and (2 / ?) / (k - i) > 0", Args: []any{int64(0)}},
+		{Src: "update n set u = i + 0, j = 10 / (k - k) where k = 6"},
+		{Src: "update n set k = k, u = null where 10 / (k - 5) < 0"},
+		{Src: "update n set k = k + 0, u = null where 10 / (k - 5) < 0"},
+		{Src: "update n set k = 7, u = null where 10 / (k - 5) < 0"},
+		{Src: "rollback"},
+	})
+}
 
 func TestPair_arithmetic(t *testing.T) {
 	run := func(t *testing.T, p *pair, i *instance, calls []stmttest.Call) {
@@ -866,10 +1065,40 @@ func TestPair_arithmetic(t *testing.T) {
 			}
 			y := tally{}
 			run(t, newPair(t, i, y), i, arithmeticCases)
-			for _, kind := range []string{"excused: " + excusedArithmeticType, "excused: " + excusedEvaluation, comparedWithSQLite, "reached: " + modeledDue} {
+			for _, kind := range []string{"excused: " + excusedArithmeticType, "excused: " + excusedEvaluation, comparedWithSQLite, "reached: " + modeledDue, "reached: " + writeOrderJudged, "reached: " + writeOrderCame} {
 				is.True(t, y[kind] > 0, kind)
 			}
 		}
+	})
+
+	t.Run("should judge a text with a column that is too long by the rules of order, and leave a text without a column or a record too long loose", func(t *testing.T) {
+		y := tally{}
+		p := newPair(t, newInstanceLimited(t, engine.Options{}, nil, 1000), y)
+		long := strings.Repeat("y", 600)
+		for _, c := range []stmttest.Call{
+			{Src: "create table m (k int primary key, i int, s text) strict, without rowid", Supported: true},
+			{Src: "insert into m values (1, 9223372036854775807, 'x')", Supported: true},
+			{Src: "insert into m values (2, 0, '" + long + "')", Supported: true},
+			// The overflow of the WHERE of row 1 comes before the text of row 2 that is too long.
+			{Src: "update m set s = s || s where i + 1 > 0"},
+			// The overflow of the first condition of row 1 comes before the text of the second condition
+			// of row 2 that is too long.
+			{Src: "delete from m where i + 1 > 0 and hex(s) = 'a'"},
+			// The text of row 2 is too long, and no row before it fails.
+			{Src: "update m set s = s || s where i - 1 < 0"},
+			{Src: "delete from m where hex(s) = 'a'"},
+			// A concatenation without a column that is too long.
+			{Src: "delete from m where s = ? || ?", Args: []any{long, long}},
+			// The text is within the limit, and the record of the row is not.
+			{Src: "update m set s = s || ? where k = 2", Args: []any{strings.Repeat("z", 398)}},
+		} {
+			is.Equal(t, "", p.step(c), c.Src)
+		}
+		t.Log(y)
+		for _, kind := range []string{writeOrderTooLong, writeOrderLongText, writeOrderLongRecord} {
+			is.True(t, y["reached: "+kind] > 0, kind)
+		}
+		is.Equal(t, 4, y["reached: "+writeOrderTooLong]+y["reached: "+writeOrderLongText]+y["reached: "+writeOrderLongRecord])
 	})
 
 	t.Run("should give SQLite's answer or a justified error for generated statements with arithmetic", func(t *testing.T) {
@@ -886,7 +1115,7 @@ func TestPair_arithmetic(t *testing.T) {
 			run(t, newPair(t, i, y), i, arithmeticCalls(rand.New(rand.NewPCG(seed, 0xa1)), 40))
 		}
 		t.Log(y)
-		for _, kind := range []string{"excused: " + excusedArithmeticType, "excused: " + excusedEvaluation, comparedWithSQLite, "reached: " + modeledDue} {
+		for _, kind := range []string{"excused: " + excusedArithmeticType, "excused: " + excusedEvaluation, comparedWithSQLite, "reached: " + modeledDue, "reached: " + writeOrderJudged, "reached: " + writeOrderCame} {
 			is.True(t, y[kind] > 0, kind)
 		}
 	})
