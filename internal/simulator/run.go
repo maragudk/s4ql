@@ -903,15 +903,16 @@ func (r *run) act(ctx context.Context, i int, a Action) {
 		return
 	case "close":
 		p.mu.Lock()
-		d, closed := p.db, p.closed
+		d, shut, closed := p.db, p.shut, p.closed
+		open := d != nil && !closed && d != shut
+		if open {
+			p.closed = true
+		}
 		p.mu.Unlock()
-		if d == nil || closed {
+		if !open {
 			ignore("the database of the instance is not open")
 			break
 		}
-		p.mu.Lock()
-		p.closed = true
-		p.mu.Unlock()
 		p.inst.Go(ctx, fmt.Sprint("close-", i), func(ctx context.Context) {
 			if p.lifecycle.Acquire(ctx) != nil {
 				return
@@ -1086,20 +1087,21 @@ func (c *client) Get(ctx context.Context, key string) (io.ReadCloser, store.Vers
 		done()
 		return nil, "", netErr
 	}
-	if err != nil {
-		done()
-	} else {
-		// The content comes over the network after the answer, so a disconnect breaks it off.
-		body = &content{ReadCloser: body, r: c.r, k: k, done: done}
-	}
-	if err == nil && k.purpose == "download" && c.r.req.Faults.Damaged > 0 && !c.r.isCalm() && c.r.chance(c.r.req.Faults.Damaged) {
-		body = c.damage(k, body)
-	}
 	if fault == "loseAnswer" {
 		if err == nil {
 			_ = body.Close()
 		}
+		done()
 		return nil, "", c.r.lostAnswer(k)
+	}
+	if err != nil {
+		done()
+	} else {
+		if k.purpose == "download" && c.r.req.Faults.Damaged > 0 && !c.r.isCalm() && c.r.chance(c.r.req.Faults.Damaged) {
+			body = c.damage(k, body)
+		}
+		// The content comes over the network after the answer, so a disconnect breaks it off.
+		body = &content{ReadCloser: body, r: c.r, k: k, done: done}
 	}
 	c.r.returned(k, version, err)
 	return body, version, err
