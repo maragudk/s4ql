@@ -285,6 +285,7 @@ func (s *Store) carry(ctx context.Context, c *Client, r *request) {
 		held = true
 		trace("arrives after %v, and is applied %v later", why, late)
 		_ = s.host.Sleep(ctx, late)
+		f = s.faults()
 	}
 
 	if s.unreachable(c) {
