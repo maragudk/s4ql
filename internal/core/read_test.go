@@ -593,7 +593,7 @@ func TestDB_Reader(t *testing.T) {
 		_, err = d.Reader(t.Context())
 		is.Error(t, core.ErrLocal, err)
 		is.Equal(t, 1, vfs.Failures())
-		is.NotError(t, r.Close(t.Context()))
+		is.Error(t, core.ErrLocal, r.Close(t.Context()))
 		is.NotError(t, d.Close(t.Context()))
 	})
 }
@@ -721,9 +721,13 @@ func TestReader_Close(t *testing.T) {
 				is.Error(t, core.ErrLocal, err)
 			}
 			is.Equal(t, 1, scanned)
-			// The read transaction of every second reader is left to the close of its reader.
+			// The read transaction of every second reader is left to the close of its reader, which
+			// gives no error of the stop, as the close of a connection; the close of the transaction
+			// itself gives it.
 			if i%2 == 0 {
-				is.NotError(t, r.Close(t.Context()))
+				err := r.Close(t.Context())
+				is.Error(t, core.ErrStopped, err)
+				is.True(t, errors.Is(err, d.Err()), fmt.Sprint(err))
 			}
 		}
 		for _, rd := range readers[:3] {

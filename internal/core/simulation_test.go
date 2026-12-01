@@ -1015,10 +1015,12 @@ func (r *run) write(ctx context.Context, n *node, d *core.DB) {
 	}
 	rollback := func() {
 		faults := n.faults()
+		cause := d.Err()
 		err := tx.Rollback(ctx)
 		if err != nil && !expected(err) {
 			o.violate(ctx, world, "rollback: %v", err)
 		}
+		r.endsWithStop(ctx, "a rollback", cause, err)
 		if err == nil {
 			swallowed(faults)
 		}
@@ -1064,7 +1066,9 @@ func (r *run) write(ctx context.Context, n *node, d *core.DB) {
 	o.attempts = append(o.attempts, a)
 	o.mu.Unlock()
 	faults := n.faults()
+	cause := d.Err()
 	err = tx.Commit(ctx)
+	r.endsWithStop(ctx, "a commit", cause, err)
 	returned := o.count.Add(1)
 	state := failed
 	switch {
@@ -1183,7 +1187,9 @@ func (r *run) read(ctx context.Context, n *node, c *caller, d *core.DB) bool {
 	position := rd.Position()
 	n.host.Yield(ctx, "caller: inside a read")
 	state, err := dump(ctx, rd)
+	cause := d.Err()
 	closeErr := rd.Close(ctx)
+	r.endsWithStop(ctx, "the close of a read", cause, closeErr)
 	if err = errors.Join(err, closeErr); err != nil {
 		// A read that is running when the instance stops is aborted.
 		o.refusedReads.Add(1)
@@ -1264,6 +1270,18 @@ func (r *run) close(ctx context.Context, n *node, d *core.DB) {
 	if ctx.Err() != nil {
 		r.o.violate(ctx, r.c.world, "the close of %v did not end: %v", n.name, err)
 	}
+}
+
+// endsWithStop checks the error err of a call that ended a transaction, call, on an instance that
+// had stopped for cause before the call, if cause is not nil. After a stop for any cause but the
+// close of the instance, every call returns an error that carries the cause, the calls that end a
+// transaction too: [run.stopped] holds a new transaction and a new reader to it, and the
+// transactions that were open at the stop are held to it here, where their callers end them.
+func (r *run) endsWithStop(ctx context.Context, call string, cause, err error) {
+	if cause == nil || errors.Is(cause, core.ErrClosed) || errors.Is(err, cause) {
+		return
+	}
+	r.o.violate(ctx, r.c.world, "%v after the instance stopped for %v gave %v, which does not carry the cause", call, cause, err)
 }
 
 // stopped checks why the database d of n stopped, closes it, and opens it again, as an application
@@ -1794,9 +1812,12 @@ func (r *run) idler(ctx context.Context, n *node) {
 			continue
 		}
 		rollback := func() {
-			if err := tx.Rollback(ctx); err != nil && !expected(err) {
+			cause := d.Err()
+			err := tx.Rollback(ctx)
+			if err != nil && !expected(err) {
 				o.violate(ctx, world, "rollback: %v", err)
 			}
+			r.endsWithStop(ctx, "a rollback", cause, err)
 		}
 		_, before, ok := r.model.at(tx.Position())
 		if !ok {
@@ -1873,9 +1894,12 @@ func (r *run) verifyIdle(ctx context.Context, live []*node) map[*node]bool {
 		}
 		lost := tx.Lost() != nil
 		n.do(ctx, "rollback", func(ctx context.Context) {
-			if err := tx.Rollback(ctx); err != nil && !expected(err) {
+			cause := on.Err()
+			err := tx.Rollback(ctx)
+			if err != nil && !expected(err) {
 				r.o.violate(ctx, r.c.world, "the rollback of the write transaction that was left open: %v", err)
 			}
+			r.endsWithStop(ctx, "the rollback of the write transaction that was left open", cause, err)
 		})
 		if lost {
 			r.o.endedTxs.Add(1)

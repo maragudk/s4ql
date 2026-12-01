@@ -583,6 +583,17 @@ func (d *DB) stoppedError() error {
 	return d.stopped
 }
 
+// endError is the error of [Tx.Rollback] or [ReadTx.Close], which have ended their transaction with
+// the error err: the error of the stop, once the instance has stopped for a cause other than
+// [DB.Close], and err otherwise. After a stop for [DB.Close], which the caller made, the end has
+// nothing of the stop to report.
+func (d *DB) endError(err error) error {
+	if stopped := d.stoppedError(); stopped != nil && !errors.Is(stopped, ErrClosed) {
+		return stopped
+	}
+	return err
+}
+
 // refusalLocked is why the instance serves nothing now, in a word, or empty if it serves. It
 // requires mu.
 func (d *DB) refusalLocked() string {
@@ -791,7 +802,8 @@ func (d *DB) Wait(ctx context.Context) error {
 //
 // The cache is closed whatever the store does. Every connection that no call uses is closed at
 // once, also the one of every [Reader] and the one of a transaction that is open, whose every call
-// fails from then on: a write transaction is then rolled back, and its Rollback returns nil. A
+// fails from then on: a write transaction is then rolled back, and its Rollback returns nil, unless
+// the instance had stopped for another cause before, whose error the Rollback then returns. A
 // connection that a call uses is closed when the call ends. A reader is still closed by its owner,
 // with [Reader.Close], which then has nothing left to close. After the stop, every call fails at
 // its next check, except a [Tx.Commit] whose swap may be applied, which goes on finding out, and a
