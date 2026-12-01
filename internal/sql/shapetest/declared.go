@@ -788,7 +788,11 @@ func schemaOf(temp ast.Token, q ast.QualifiedName) string {
 // unqualified name: in temp, then main, then the attached databases. It gives the row of pragma
 // table_list: schema, name, type, ncol, wr, strict.
 func locate(conn *sqlite.Conn, db, name string) ([]string, error) {
-	list, err := rows(conn, pragma(db, "table_list", name))
+	qualifier := ""
+	if db != "" {
+		qualifier = quote(db)
+	}
+	list, err := rows(conn, pragma(qualifier, "table_list", name))
 	if err != nil {
 		return nil, err
 	}
@@ -807,7 +811,7 @@ func locate(conn *sqlite.Conn, db, name string) ([]string, error) {
 // does, in pragma index_xinfo. The index gets a name that the schema does not have yet, and is
 // dropped again.
 func observeColumns(conn *sqlite.Conn, db, name string) (xinfo [][]string, colls []string, err error) {
-	if xinfo, err = rows(conn, pragma(db, "table_xinfo", name)); err != nil {
+	if xinfo, err = rows(conn, pragma(quote(db), "table_xinfo", name)); err != nil {
 		return nil, nil, err
 	}
 	probe := "s4ql_collations"
@@ -828,7 +832,7 @@ func observeColumns(conn *sqlite.Conn, db, name string) (xinfo [][]string, colls
 	if err := conn.Exec("create index " + quote(db) + "." + quote(probe) + " on " + quote(name) + " (" + strings.Join(cols, ", ") + ")"); err != nil {
 		return nil, nil, err
 	}
-	xs, err := rows(conn, pragma(db, "index_xinfo", probe))
+	xs, err := rows(conn, pragma(quote(db), "index_xinfo", probe))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -854,7 +858,7 @@ func quoteString(s string) string {
 // readIndexLine reads the key columns of the index row r from pragma index_list in db and formats
 // its [indexLine].
 func readIndexLine(conn *sqlite.Conn, db string, r []string) (string, error) {
-	xs, err := rows(conn, pragma(db, "index_xinfo", r[1]))
+	xs, err := rows(conn, pragma(quote(db), "index_xinfo", r[1]))
 	if err != nil {
 		return "", err
 	}
@@ -870,7 +874,7 @@ func readIndexLine(conn *sqlite.Conn, db string, r []string) (string, error) {
 // indexes of the table name in db, from pragma index_list and the key columns of pragma
 // index_xinfo, sorted.
 func indexes(conn *sqlite.Conn, db, name string) ([]string, error) {
-	idxs, err := rows(conn, pragma(db, "index_list", name))
+	idxs, err := rows(conn, pragma(quote(db), "index_list", name))
 	if err != nil {
 		return nil, err
 	}
@@ -909,7 +913,7 @@ func observeTable(conn *sqlite.Conn, db, name string) (*observation, error) {
 		return nil, err
 	}
 	o.d.table = tableLine(list[4] == "1", list[5] == "1", atoi(list[3]), seq[0][0] != "0")
-	fks, err := rows(conn, pragma(o.schema, "foreign_key_list", name))
+	fks, err := rows(conn, pragma(quote(o.schema), "foreign_key_list", name))
 	if err != nil {
 		return nil, err
 	}
@@ -1078,7 +1082,7 @@ func declaredIndex(conn *sqlite.Conn, cmd *ast.CreateIndex) (bool, string) {
 	if err != nil {
 		return true, "SQLite indexed a table that cannot be observed: " + err.Error()
 	}
-	idxs, err := rows(conn, pragma(db, "index_list", table))
+	idxs, err := rows(conn, pragma(quote(db), "index_list", table))
 	if err != nil {
 		return true, "pragma index_list fails: " + err.Error()
 	}
@@ -1124,7 +1128,7 @@ func declaredView(conn *sqlite.Conn, cmd *ast.CreateView) (bool, string) {
 		}
 		want = append(want, name)
 	}
-	xs, err := rows(conn, pragma(schemaOf(cmd.Temp, cmd.Name), "table_xinfo", dequote(cmd.Name.Name.Text)))
+	xs, err := rows(conn, pragma(quote(schemaOf(cmd.Temp, cmd.Name)), "table_xinfo", dequote(cmd.Name.Name.Text)))
 	if err != nil {
 		return true, "pragma table_xinfo fails on the view: " + err.Error()
 	}

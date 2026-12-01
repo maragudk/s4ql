@@ -578,17 +578,19 @@ func qname(q ast.QualifiedName) string {
 	return q.Name.Text
 }
 
-// pragma gives the text of PRAGMA name(arg), in the schema db if non-empty.
-func pragma(db, name, arg string) string {
-	if db != "" {
-		db = quote(db) + "."
+// pragma gives the text of PRAGMA name(arg), qualified by the schema as it is written, if any. The
+// qualifier is taken as written so that a database attached under the empty name, written "",
+// keeps its qualifier: without one, the PRAGMA would read a table of the same name in temp or main.
+func pragma(qualifier, name, arg string) string {
+	if qualifier != "" {
+		qualifier += "."
 	}
-	return "pragma " + db + name + "(" + quote(arg) + ")"
+	return "pragma " + qualifier + name + "(" + quote(arg) + ")"
 }
 
 // columns of the table q that a statement can set.
 func columns(conn *sqlite.Conn, q ast.QualifiedName) ([]string, error) {
-	rows, err := query(conn, pragma(dequote(q.Schema.Text), "table_xinfo", dequote(q.Name.Text)))
+	rows, err := query(conn, pragma(q.Schema.Text, "table_xinfo", dequote(q.Name.Text)))
 	if err != nil {
 		return nil, err
 	}
@@ -608,7 +610,7 @@ func columns(conn *sqlite.Conn, q ast.QualifiedName) ([]string, error) {
 // are left out too, for CREATE TABLE ... AS, where they come from the text of the expressions.
 func tableProbes(conn *sqlite.Conn, q ast.QualifiedName, sd side, names bool) ([]string, error) {
 	var obs []string
-	db, name := dequote(q.Schema.Text), dequote(q.Name.Text)
+	db, name := q.Schema.Text, dequote(q.Name.Text)
 	rows, err := query(conn, pragma(db, "table_xinfo", name))
 	if err != nil {
 		return obs, err
