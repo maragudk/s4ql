@@ -2140,12 +2140,20 @@ const (
 	// excusedTextHoisted is the third: "build.hoist takes a constant of a subquery for one that SQLite
 	// computes with the subquery wherever mayServe says it may serve the access, where SQLite does so
 	// only where its access uses it".
-	excusedTextHoisted = "text of a subquery that may serve its access, too long, which SQLite computes before any row and the engine with the subquery"
+	excusedTextHoisted = "text of a subquery without a call, too long, which SQLite computes before any row and the engine with the subquery"
+	// excusedTextConstant is where s4ql is stricter by the rule of order of every expression without
+	// a column, which holds for text too: the engine computes a text without a column once, before the
+	// access and before any row, and SQLite computes one with a call only when a row reaches it.
+	excusedTextConstant = "text without a column, too long, which the engine computes before any row and SQLite only when a row reaches it"
+	// excusedTextPart is where s4ql is laxer by the same rule: a part without a column of an
+	// expression with a column is computed with it on each row, and SQLite computes a concatenation
+	// without a column and without a call inside it once, before any row.
+	excusedTextPart = "part without a column of a text with a column, too long, which SQLite computes before any row and the engine on each row"
 )
 
 // textDifference names the recorded difference of text from SQLite under the length limit that the
 // call c of a statement s with text shows, where the engine gives got and SQLite want, one of them `string or blob too big` and the other no error, as one of
-// the kinds of [excusedTextServing] and the eight after it; or "" where it shows none of them. Where
+// the kinds of [excusedTextServing] and the ten after it; or "" where it shows none of them. Where
 // the engine fails and SQLite does not, SQLite must have given no row and changed none, since a row
 // that it gives is one whose every condition it computed, and the engine must have computed a text
 // too long that the notes say it computes and SQLite does not:
@@ -2159,7 +2167,9 @@ const (
 //     [excusedTextSubquery];
 //   - a text of the statement that SQLite finds too long for a row that the rule may evaluate it on,
 //     as [pair.textTooLongWithin] says, of the access of the engine where the model chooses it:
-//     [excusedTextOrder].
+//     [excusedTextOrder];
+//   - a text without a column, of SET or of a side of a condition of the WHERE of the statement or of
+//     a subquery, which SQLite finds too long alone: [excusedTextConstant].
 //
 // Where SQLite fails and the engine gives no row and changes none, the engine must have had a reason
 // to compute nothing that SQLite computed:
@@ -2170,11 +2180,12 @@ const (
 //     column, and another condition of that WHERE that has no column with the value in place of the
 //     column, of which a side is a text that SQLite finds too long alone, as [pair.propagated] says:
 //     [excusedTextPropagated];
-//   - a condition of the WHERE of a subquery that the engine did not compute that may serve its
-//     access, as for [excusedTextServing], with a text without a column and without a call, which
-//     SQLite finds too long alone: [excusedTextHoisted];
+//   - a condition of the WHERE of a subquery that the engine did not compute with a text without a
+//     column and without a call, which SQLite finds too long alone: [excusedTextHoisted];
 //   - a text of the statement that SQLite finds too long only on rows that the access of the engine,
-//     as the model chooses it, does not read, as [pair.outsideAccess] says: [excusedTextAccess].
+//     as the model chooses it, does not read, as [pair.outsideAccess] says: [excusedTextAccess];
+//   - a text with a column of which a part without a column is a text that SQLite finds too long
+//     alone: [excusedTextPart].
 func (p *pair) textDifference(c stmttest.Call, got, want answer) string {
 	t, o := p.t, p.o
 	t.Helper()
@@ -2229,6 +2240,11 @@ func (p *pair) textDifference(c stmttest.Call, got, want answer) string {
 		if p.textTooLongWithin(s, args, access) {
 			return excusedTextOrder
 		}
+		for _, site := range stmttest.ArithmeticSites(s) {
+			if isTextExpression(site.Root) && !site.Root.HasColumn() && p.tooLongAlone(site.Root, args) {
+				return excusedTextConstant
+			}
+		}
 	case want.err == tooBig && got.err == "" && len(got.rows) == 0 && (isSelect || p.i.changes == 0):
 		_, cs := tableWhere(s)
 		wheres := [][]stmt.Condition{cs}
@@ -2258,7 +2274,7 @@ func (p *pair) textDifference(c stmttest.Call, got, want answer) string {
 // s with the arguments args shows, of the WHERE of s and those of its subqueries, wheres, where
 // SQLite fails with `string or blob too big` and the engine gives no row and changes none:
 // [excusedTextNull] or [excusedTextPropagated] of the first WHERE that has one, in that order, then
-// [excusedTextHoisted] or [excusedTextAccess]; or "" for none. Each names why the engine computed
+// [excusedTextHoisted], [excusedTextAccess], or [excusedTextPart]; or "" for none. Each names why the engine computed
 // nothing too long; only [excusedTextNull] also says that no row holds for the WHERE.
 func (p *pair) laxerText(s stmt.Statement, isSelect bool, wheres [][]stmt.Condition, args []any) string {
 	for i, w := range wheres {
@@ -2279,7 +2295,7 @@ func (p *pair) laxerText(s stmt.Statement, isSelect bool, wheres [][]stmt.Condit
 		for _, q := range subqueriesIn(s) {
 			for _, cond := range q.Where {
 				e := cond.Value.Expression
-				if isTextExpression(e) && !e.HasColumn() && !hasCall(e) && p.mayServe(&q, cond) && p.tooLongAlone(e, args) {
+				if isTextExpression(e) && !e.HasColumn() && !hasCall(e) && p.tooLongAlone(e, args) {
 					return excusedTextHoisted
 				}
 			}
@@ -2288,7 +2304,28 @@ func (p *pair) laxerText(s stmt.Statement, isSelect bool, wheres [][]stmt.Condit
 	if p.outsideAccess(s, args) {
 		return excusedTextAccess
 	}
+	if p.partTooLong(s, args) {
+		return excusedTextPart
+	}
 	return ""
+}
+
+// partTooLong reports whether a text with a column of the select, the update, or the delete s, with
+// the arguments args, has a part without a column that is a text that SQLite finds too long alone.
+func (p *pair) partTooLong(s stmt.Statement, args []any) bool {
+	var part func(e stmt.Expression) bool
+	part = func(e stmt.Expression) bool {
+		if !e.HasColumn() {
+			return isTextExpression(e) && p.tooLongAlone(e, args)
+		}
+		return slices.ContainsFunc(e.Operands, part)
+	}
+	for _, site := range stmttest.ArithmeticSites(s) {
+		if isTextExpression(site.Root) && site.Root.HasColumn() && part(site.Root) {
+			return true
+		}
+	}
+	return false
 }
 
 // noneUnlimited reports whether SQLite, without the length limit, gives no error and no row for the
@@ -2620,12 +2657,17 @@ func TestPair_text(t *testing.T) {
 		{"should excuse a comparison with NULL beside a text that SQLite finds too long", "select k from t where s || ? = 'x' and u = ?", []any{long, nil}, "", excusedTextNull},
 		{"should excuse a comparison with NULL in a delete", "delete from t where s || ? = 'x' and u = ?", []any{long, nil}, "", excusedTextNull},
 		{"should excuse a text that SQLite makes a constant by an equality", "select k from e where u = 'q' and u || ? = 'x'", []any{long}, "", excusedTextPropagated},
-		{"should excuse a text that SQLite makes a constant by an equality of the column with a text", "select k from e where lower(u) = 'a' and u = lower(? || ?)", []any{a, b}, "", excusedTextPropagated},
+		{"should excuse a text that SQLite makes a constant by an equality of the column with a text", "select k from e where u = lower(?) and u || ? = 'x'", []any{a, b}, "", excusedTextPropagated},
 		{"should excuse a text that SQLite makes a constant by two equalities at once", "select k from e where u = ? and v = 'A' and lower(v || 'x') <> lower(u || ?)", []any{a, b450}, "", excusedTextPropagated},
 		{"should excuse a text that SQLite makes a constant by three equalities at once", "select k from e where u = ? and v = 'A' and s = 'B' and s || v || 'x' <> lower(u || ?)", []any{a, b450}, "", excusedTextPropagated},
 		{"should excuse a text that SQLite makes a constant by an equality whose value has a column of another equality", "select k from e where u = ? and v = lower(u) and v || ? = 'x'", []any{a, b450}, "", excusedTextPropagated},
 		{"should excuse a text that SQLite finds too long on a row that the access of the engine does not read", "update q set v = 'y' where id <= lower(?) || ? and id || ? >= ? and id <= ''", []any{"\U0010ffff", "", strings.Repeat("e", 998), "B"}, "", excusedTextAccess},
 		{"should excuse a text of a subquery that may serve its access, which SQLite computes before any row", "select k from t where u = (select u from t where k = 5 and s = ? || ?) order by k limit 0", []any{a, b}, "", excusedTextHoisted},
+		{"should excuse a text of a subquery that serves no access, which SQLite computes before any row and the engine does not compute", "select k from t where k is null and u = (select u from t where u = ? || ?)", []any{a, b}, "", excusedTextHoisted},
+		{"should excuse a text with a call compared with !=, which the engine computes before any row and SQLite does not", "select k from t where k = 99 and s <> lower(? || ?)", []any{a, b}, tooBig, excusedTextConstant},
+		{"should excuse a text with a call of SET, which the engine computes before any row and SQLite does not", "update t set u = lower(? || ?) where k = 99", []any{a, b}, tooBig, excusedTextConstant},
+		{"should excuse a part without a column of a text with a column, which SQLite computes before any row", "delete from t where k = 99 and ? || ? || s = 'x'", []any{a, b}, "", excusedTextPart},
+		{"should excuse a part without a column of a value of SET, which SQLite computes before any row", "update t set u = s || (? || ?) where k = 99", []any{a, b}, "", excusedTextPart},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			p, y := newSetUp(t)
@@ -2642,14 +2684,12 @@ func TestPair_text(t *testing.T) {
 			args []any
 			got  answer
 		}{
-			// A text with a call that the engine computes, compared with != or with a column without an
-			// index, serves no access.
-			{"select k from t where k = 99 and s <> lower(? || ?)", []any{a, b}, answer{err: tooBig}},
-			{"select k from t where k = 99 and u = lower(? || ?)", []any{a, b}, answer{err: tooBig}},
 			// A text not too long.
 			{"select k from t where k = 99 and s = lower(? || ?)", []any{a, "b"}, answer{err: tooBig}},
-			// No NULL, and no equality that SQLite propagates into a constant.
+			// No NULL, no equality that SQLite propagates into a constant, and no part without a column
+			// that is too long alone.
 			{"select k from t where s || ? = 'x'", []any{long}, answer{}},
+			{"select k from t where s || (? || ?) = 'x'", []any{a, "b"}, answer{}},
 			{"select k from t where u = 'b' and v || ? = 'x'", []any{long}, answer{}},
 			// One of the two equalities that would make the comparison a constant, and an equality with a
 			// column alone, whose affinity SQLite does not propagate.
@@ -2970,88 +3010,105 @@ func TestEngine_text(t *testing.T) {
 		}
 	})
 
-	t.Run("should give SQLite's string or blob too big for text longer than the limit, where SQLite gives it: before any row for a constant without a call, and on the first row that reaches one with a call that serves no access", func(t *testing.T) {
+	t.Run("should give SQLite's string or blob too big for a text without a column before the access and before any row, as for every constant, and for a part of an expression with a column on each row", func(t *testing.T) {
 		const limit = 1000
 		a60, b60 := strings.Repeat("a", 600), strings.Repeat("b", 600)
 		long := []any{a60, b60, a60}
 		const tooBig = "18/18: string or blob too big"
+		// Each statement with the engine's answer on the empty table, empty, and on the tables with rows,
+		// rows, and SQLite's answer on the empty table, sqlite. Where the engine fails and SQLite does
+		// not, that is SQLite's answer or an error, by s4ql's rules of order; where SQLite fails and the
+		// engine does not, SQLite computes a text that the rules of order compute on no row.
+		cases := []struct {
+			src                 string
+			empty, rows, sqlite string
+		}{
+			// A value of SET without a column is computed before any row, where SQLite computes it for each
+			// row that the update changes, or with a concatenation inside it before any row.
+			{"update t set u = ? || ?", tooBig, tooBig, ""},
+			{"update t set u = lower(? || ?)", tooBig, tooBig, ""},
+			{"update t set u = ? || ? where k = 99", tooBig, tooBig, ""},
+			{"update t set u = (? || ?) || lower(?)", tooBig, tooBig, tooBig},
+			{"update t set u = lower(?) || (? || ?) where k = 99", tooBig, tooBig, tooBig},
+			{"update t set u = 'x' where k = 2 and v = ? || ?", tooBig, tooBig, tooBig},
+			// A part without a column of a value of SET with a column is computed with it on each row
+			// that the update changes, where SQLite computes a concatenation without a call before any
+			// row.
+			{"update t set u = ? || ? || s", "", tooBig, tooBig},
+			{"update t set u = s || (? || ?)", "", tooBig, tooBig},
+			{"update t set u = lower(? || ? || s)", "", tooBig, tooBig},
+			{"update t set u = ? || ? || s where k = 99", "", "", tooBig},
+			{"update t set u = s || ? || ?", "", tooBig, ""},
+			// A side of a comparison without a column is computed before the access, also with LIMIT 0,
+			// with a call, behind a condition that is false for every row, and whether it serves the
+			// access or not, where SQLite computes one with a call only where its search uses it or a row
+			// reaches it.
+			{"select k from t where u = ? || ?", tooBig, tooBig, tooBig},
+			{"select k from t where u = ? || ? order by k limit 0", tooBig, tooBig, tooBig},
+			{"select k from t where u = lower(? || ?)", tooBig, tooBig, ""},
+			{"select k from t where u = lower(? || ?) order by k limit 0", tooBig, tooBig, ""},
+			{"select k from t where s = lower(? || ?)", tooBig, tooBig, tooBig},
+			{"select k from t where k = 99 and s = lower(? || ?)", tooBig, tooBig, ""},
+			{"select k from t where u = 'zz' and v = lower(? || ?)", tooBig, tooBig, ""},
+			{"select k from t where u <> lower(? || ?)", tooBig, tooBig, ""},
+			{"select k from t where lower(u) = lower(? || ?)", tooBig, tooBig, ""},
+			{"select s from e where s > lower(? || ?)", tooBig, tooBig, tooBig},
+			{"delete from e where s = hex(?)", tooBig, tooBig, tooBig},
+			{"delete from t where lower(? || ?) = u", tooBig, tooBig, ""},
+			// A part without a column of a side with a column is computed with it on each row that the
+			// statement evaluates it on.
+			{"select k from t where ? || ? || u = 'x'", "", tooBig, tooBig},
+			{"delete from t where ? || ? || s = 'x'", "", tooBig, tooBig},
+			{"select k from t where k = 99 and ? || ? || u = 'x'", "", "", tooBig},
+			{"select k from t where lower(? || ?) || u = 'x'", "", tooBig, ""},
+			{"select k from t where hex(?) || u = 'x'", "", tooBig, ""},
+			// The constants of a subquery are computed when the subquery is, which the statement computes
+			// whenever it may give a row, and not with LIMIT 0, in the subquery or in the statement, or
+			// beside a condition that is never true.
+			{"select k from t where u = (select s from t where v = lower(? || ?))", tooBig, tooBig, ""},
+			{"select k from t where k = 99 and u = (select s from t where s = ? || ?)", tooBig, tooBig, ""},
+			{"select k from t where k is null and u = (select s from t where v = ? || ?)", "", "", tooBig},
+			{"select k from t where k is null and u = (select s from e where s = ? || ?)", "", "", ""},
+			{"select k from t where k is null and u = (select s from t where v = lower(? || ?))", "", "", ""},
+			{"select k from t where u = (select s from t where v = ? || ? order by k limit 0)", "", "", tooBig},
+			{"select k from t where u = (select s from t where v = ? || ?) order by k limit 0", "", "", tooBig},
+		}
 		// On an empty table, a table with a row, and a table whose rows no condition reaches.
 		for _, rows := range [][]string{nil, {"insert into t values (1, 'a', 'b', 'c')"}, {"insert into t values (1, 'a', 'b', 'c')", "insert into t values (2, 'x', 'y', 'z')"}} {
 			setUp := append([]string{"create table t (k int primary key, s text, u text, v text) strict, without rowid", "create index t_s on t (s)",
 				"create table e (s text primary key) strict, without rowid"}, rows...)
 			d := newDuo(t, limit, setUp...)
-			for _, src := range []string{
-				// SET computes its value for each row, and before any row the concatenations without a
-				// column and without a call that it holds.
-				"update t set u = ? || ?",
-				"update t set u = lower(? || ?)",
-				"update t set u = ? || ? || s",
-				"update t set u = s || ? || ?",
-				"update t set u = s || (? || ?)",
-				"update t set u = (? || ?) || 'x'",
-				"update t set u = lower(? || ?) || s",
-				"update t set u = lower(? || ? || s)",
-				"update t set u = hex(?) || (? || ?)",
-				"update t set u = (? || ?) || lower(?)",
-				"update t set u = lower(?) || (? || ?) where k = 99",
-				"update t set u = 'x' where k = 2 and v = ? || ?",
-				"update t set u = ? || ? where k = 99",
-				"update t set u = ? || ? || s where k = 99",
-				// WHERE computes a side without a column before any row, but one with a call only where it
-				// may serve the access, and the concatenations without a column and a call of a side with
-				// a column.
-				"select k from t where u = ? || ?",
-				"select k from t where k = 2 and u = ? || ?",
-				"select k from t where u = ? || ? order by k limit 0",
-				"select k from t where s = ? || ?",
-				"select k from t where u = lower(? || ?)",
-				"select k from t where k = 2 and u = lower(? || ?)",
-				"select k from t where u = 'zz' and v = lower(? || ?)",
-				"select k from t where v = lower(? || ?) and u = 'zz'",
-				"select k from t where lower(u) = lower(? || ?)",
-				"select k from t where u <> lower(? || ?)",
-				"select k from t where hex(?) || u = 'x'",
-				"select k from t where u || hex(?) = 'x'",
-				"select k from t where ? || ? || u = 'x'",
-				"select s from e where s = lower(? || ?)",
-				"select s from e where s > lower(? || ?)",
-				"select s from e where lower(s) = lower(? || ?)",
-				"select s from e where s <> lower(? || ?)",
-				"delete from t where ? || ? || s = 'x'",
-				"delete from t where lower(? || ?) = u",
-				"delete from t where lower(u) = ? || ?",
-				"delete from e where s = hex(?)",
-				"delete from e where hex(?) = s",
-				// A subquery's concatenations without a column and without a call come before any row too,
-				// also where the subquery is not computed; one with a call when the subquery reaches it.
-				"select k from t where k is null and u = (select s from t where s = ? || ?)",
-				"select k from t where u = (select s from t where s = ? || ? order by k limit 0)",
-				"select k from t where k = 99 and u = (select s from t where v = ? || ?)",
-				"select k from t where u = (select s from t where s = ? || ?) order by k limit 0",
-				"select k from t where k = 1 and u = (select s from t where v = lower(? || ?))",
-				"select k from t where k is null and u = (select s from e where s = ? || ?)",
-				"select k from t where k is null and u = (select s from e where s = ? || ? || ?)",
-				"select k from t where k is null and u = (select s from e where s = hex(?) || (? || ?))",
-				"select k from t where u = (select s from e where s = ? || (? || ?)) order by k limit 0",
-				"select k from t where k = 99 and u = (select s from t where v = ? || ? || s)",
-			} {
+			for _, c := range cases {
 				if len(rows) > 0 {
 					// A count of changes that is not 0, which SQLite sets to 0 for a write that fails when
-					// it steps it, also before any row.
+					// it steps it, also before any row, and so does the engine.
 					d.run("update t set v = v where k = 1").ok()
 				}
-				got := d.run(src, long[:strings.Count(src, "?")]...)
-				is.True(t, got.got.err != "not supported", src)
-			}
-			// Stricter than SQLite: a constant that may serve the access is computed before any row,
-			// where SQLite computes it only when it uses it for the access, and a subquery is computed
-			// where the statement may give a row, where SQLite computes it only when a row reaches it.
-			for _, src := range []string{
-				"select k from t where k = 99 and s = lower(? || ?)",
-				"select k from t where k = 99 and u = (select s from t where s = ? || ?)",
-			} {
-				is.Equal(t, tooBig, d.i.queryValues(src, values(long[:2])).err, src)
-				is.Equal(t, "", d.o.run(t, src, oracleArgs(long[:2])...).err, src)
+				args := long[:strings.Count(c.src, "?")]
+				want := c.empty
+				if len(rows) > 0 {
+					want = c.rows
+				}
+				if len(rows) == 0 && want == c.sqlite {
+					d.run(c.src, args...).is(want)
+					continue
+				}
+				var got answer
+				if strings.HasPrefix(c.src, "select") {
+					got = d.i.queryValues(c.src, values(args))
+				} else {
+					got = d.i.execValues(c.src, values(args))
+				}
+				is.Equal(t, want, got.err, c.src)
+				is.Equal(t, 0, len(got.rows), c.src)
+				if want != "" && !strings.HasPrefix(c.src, "select") {
+					is.Equal(t, int64(0), d.i.changes, "the count of changes after "+c.src)
+				}
+				sqlite := d.o.run(t, c.src, oracleArgs(args)...)
+				if len(rows) == 0 {
+					is.Equal(t, c.sqlite, sqlite.err, "SQLite: "+c.src)
+				}
+				is.Equal(t, 0, len(sqlite.rows), "SQLite: "+c.src)
 			}
 			// Text with a column that is too long on a row fails on that row.
 			for _, c := range []struct {
@@ -3077,6 +3134,40 @@ func TestEngine_text(t *testing.T) {
 		}
 	})
 
+	t.Run("should compute the constants of SET, then of WHERE, then of each subquery, each in the order of the text, text and arithmetic alike", func(t *testing.T) {
+		const limit = 1000
+		a60, b60 := strings.Repeat("a", 600), strings.Repeat("b", 600)
+		const tooBig = "18/18: string or blob too big"
+		d := newDuo(t, limit, "create table t (k int primary key, s text, u text, n int) strict, without rowid", "insert into t values (1, 'a', 'b', 1)")
+		for _, c := range []struct {
+			src          string
+			args         []any
+			want, sqlite string
+		}{
+			// SQLite gives no error of arithmetic, and computes a text of SET on the row: its error is that
+			// of a text of WHERE, which it computes before any row, or none.
+			{"update t set n = ? / ? where u = ? || ?", []any{int64(1), int64(0), a60, b60}, evaluationError, tooBig},
+			{"update t set u = ? || ? where n = ? / ?", []any{a60, b60, int64(1), int64(0)}, tooBig, ""},
+			{"update t set u = ? || ?, n = ? / ?", []any{a60, b60, int64(1), int64(0)}, tooBig, tooBig},
+			{"update t set n = ? / ?, u = ? || ?", []any{int64(1), int64(0), a60, b60}, evaluationError, tooBig},
+			{"update t set u = lower(? || ?) where s = lower(? || ?)", []any{a60, b60, a60, b60}, tooBig, tooBig},
+			{"select k from t where n = ? / ? and u = ? || ?", []any{int64(1), int64(0), a60, b60}, evaluationError, tooBig},
+			{"select k from t where u = ? || ? and n = ? / ?", []any{a60, b60, int64(1), int64(0)}, tooBig, tooBig},
+			{"select k from t where n = (select n from t where n = ? / ?) and u = ? || ?", []any{int64(1), int64(0), a60, b60}, tooBig, tooBig},
+			{"select k from t where u = (select u from t where u = ? || ?) and n = ? / ?", []any{a60, b60, int64(1), int64(0)}, evaluationError, tooBig},
+		} {
+			var got answer
+			if strings.HasPrefix(c.src, "select") {
+				got = d.i.queryValues(c.src, values(c.args))
+			} else {
+				got = d.i.execValues(c.src, values(c.args))
+			}
+			is.Equal(t, c.want, got.err, c.src)
+			is.Equal(t, c.sqlite, d.o.run(t, c.src, oracleArgs(c.args)...).err, "SQLite: "+c.src)
+		}
+		d.same()
+	})
+
 	t.Run("should take back a statement that fails with string or blob too big in a transaction, where SQLite keeps the rows that it changed before, and go on", func(t *testing.T) {
 		d := newDuo(t, 1000, "create table t (k int primary key, s text) strict, without rowid", "insert into t values (1, 'a')", "insert into t values (2, 'b')")
 		d.run("update t set s = ? where k = 2", strings.Repeat("b", 600)).ok()
@@ -3086,6 +3177,11 @@ func TestEngine_text(t *testing.T) {
 		// Before any row, the count of changes goes to 0 as SQLite sets it.
 		d.run("delete from t where s = ? || ?", strings.Repeat("a", 600), strings.Repeat("b", 600)).is("18/18: string or blob too big")
 		d.run("update t set s = s || 'x'").ok()
+		// A constant with a call fails before any row in the engine, where SQLite reads no row and
+		// computes it on none, and the transaction goes on.
+		is.Equal(t, "18/18: string or blob too big", d.i.execValues("update t set s = lower(? || ?) where k = 99", values([]any{strings.Repeat("a", 600), strings.Repeat("b", 600)})).err)
+		is.Equal(t, "", d.o.run(t, "update t set s = lower(? || ?) where k = 99", strings.Repeat("a", 600), strings.Repeat("b", 600)).err)
+		d.run("select k, s from t")
 		const lengths = "select k, length(s) as n from t"
 		is.Equal(t, `columns "k INT, n ", rows ["1,3" "2,602"]`, d.o.run(t, lengths).String())
 		before := d.i.queryValues("select k, s from t", nil).String()
@@ -3111,6 +3207,8 @@ func TestEngine_text(t *testing.T) {
 		d.run("update t set s = lower(s)").is(readOnly)
 		d.run("update t set s = ? || ? || s", a60, b60).is(readOnly)
 		d.run("update t set s = ? || ?", a60, b60).is(readOnly)
+		d.run("update t set s = lower(? || ?) where k = 99", a60, b60).is(readOnly)
+		d.run("delete from t where s = lower(? || ?)", a60, b60).is(readOnly)
 		d.run("delete from t where s = ? || ?", a60, b60).is(readOnly)
 		d.run("delete from t where ? || ? || s = 'x'", a60, b60).is(readOnly)
 		d.run("update t set n = lower(s)").is(readOnly)

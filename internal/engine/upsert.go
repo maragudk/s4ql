@@ -134,11 +134,9 @@ func conflictNames(ctx context.Context, t *s4qlpb.CreateTable, key int, c *Confl
 // order of the text, that is longer than the limit of b, as an update gives it; and then, in a write
 // transaction, with "not supported" for the values of another type than what they meet, as an update
 // does, SET before WHERE, and with the evaluation error of an expression without a column, which it
-// computes once, SET before WHERE, as an update computes them, and with SQLite's `string or blob too
-// big` for a text that SQLite computes at the start of the statement, where the table has a row of
-// the key or not: the subtrees that [hoisted] gives and the sides of a comparison without a column
-// and without a call. A text without a column that is too long in SET, and a side with a call, fail
-// on the row of the conflict, where SQLite computes them. In a [readOnly] transaction, SQLite
+// computes once, SET before WHERE, as an update computes them, where the table has a row of the key
+// or not, also SQLite's `string or blob too big` for a text that is too long. A part without a column
+// of an expression with a column is computed with it, on the row of the conflict. In a [readOnly] transaction, SQLite
 // refuses the write before it looks at a value, so the expressions are neither checked nor computed
 // there, and the update and the filter are built only for their lengths.
 func (b build) doUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, c *Conflict, positions []int) (*update, *filter, error) {
@@ -185,21 +183,12 @@ func (b build) doUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, c 
 			return nil, nil, err
 		}
 	}
-	// As for an update: the subtrees of SET that SQLite computes before any row, which it computes at
-	// the start of the statement, also where the table has no row of the key, and then the values of
-	// SET without a column, but one of text that is too long, which SQLite computes on the row that
-	// DO UPDATE changes, and the update computes there too.
+	// As for an update: the values of SET without a column, and then the constants of WHERE, also
+	// where the table has no row of the key.
 	if err := u.evalConstants(); err != nil {
 		return nil, nil, err
 	}
-	// Then the subtrees and the constants of WHERE. SQLite computes WHERE on the row of the conflict
-	// and never to find a row, so a constant of text with a call that is too long serves no access,
-	// whatever the key and the indexes, and fails on the row, as [build.constants] says for the nil
-	// table.
-	if err := b.hoist(ctx, both, conditions, false); err != nil {
-		return nil, nil, err
-	}
-	if err := b.constants(ctx, nil, conditions); err != nil {
+	if err := b.constants(conditions); err != nil {
 		return nil, nil, err
 	}
 	return u, where, nil

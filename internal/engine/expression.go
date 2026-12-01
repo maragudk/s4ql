@@ -25,28 +25,15 @@ import (
 //   - An expression without a column is a constant of one run of the statement: it is computed once,
 //     after the checks of the statement that come before its access is chosen, and serves a lookup by
 //     the key or a bound of an index as an argument does. An expression with a column is computed for
-//     each row that the statement reads or changes, and never serves the access. Text is longer than
-//     the length limit where SQLite gives its `string or blob too big`, and SQLite gives that error
-//     where it computes the text, which is not always where the engine computes it: [hoisted] and
-//     [build.constants] give it where SQLite does.
+//     each row that the statement reads or changes, and never serves the access, with every part of it
+//     that has no column. Text is no exception: a text longer than the length limit gives SQLite's
+//     `string or blob too big` where the engine computes it, as [fromExpr] says, which is not always
+//     where SQLite's plan computes it.
 
 // isText reports whether the expression e is of text: a concatenation or a call at its root, whose
 // operands are text too, as the pass gives them.
 func isText(e stmt.Expression) bool {
 	return e.Kind == stmt.ExprConcat || e.Kind == stmt.ExprCall
-}
-
-// hasCall reports whether a node of the expression e is a call.
-func hasCall(e stmt.Expression) bool {
-	if e.Kind == stmt.ExprCall {
-		return true
-	}
-	for _, o := range e.Operands {
-		if hasCall(o) {
-			return true
-		}
-	}
-	return false
 }
 
 // resolver of the expressions of one walk of SQLite over the names of a statement, as SQLite resolves
@@ -185,69 +172,6 @@ func bindExpression(t *s4qlpb.CreateTable, e stmt.Expression, args []*s4qlpb.Val
 		return nil, fromExpr(err)
 	}
 	return &bound, nil
-}
-
-// hoisted of the expression e: the subtrees of text that SQLite computes once, before any row, as it
-// factors them out of its loop into the start of the statement. SQLite codes an operand, and a side of
-// a comparison, as a temporary, which it factors out where it has no column: a concatenation without a
-// call before any row, and one with a call, or a call, when the first row reaches it, with nothing
-// under it factored out. It codes the value of an assignment of SET, and a constant that serves the
-// access, in place, if inPlace, which factors out nothing but a call without a column, and then only
-// to the first row, and codes its operands as temporaries. So `set s = ? || ? || s`, `set s = hex(?) ||
-// (? || ?)`, and `where ? || ? || s = 'x'` compute `? || ?` before any row, and fail there where it is
-// longer than the limit, also on an empty table, and `set s = ? || ?` and `where lower(? || ?) || s =
-// 'x'` do not. A side of a comparison without a column is itself such a subtree where it has no call.
-// Arithmetic has none, as it never fails in SQLite.
-func hoisted(e stmt.Expression, inPlace bool) []stmt.Expression {
-	if !isText(e) {
-		return nil
-	}
-	var subtrees []stmt.Expression
-	var walk func(e stmt.Expression, temporary bool)
-	walk = func(e stmt.Expression, temporary bool) {
-		if !e.HasColumn() {
-			switch {
-			case e.Kind == stmt.ExprCall || temporary && hasCall(e):
-				return
-			case temporary:
-				if e.Kind == stmt.ExprConcat {
-					subtrees = append(subtrees, e)
-				}
-				return
-			}
-		}
-		for _, o := range e.Operands {
-			walk(o, true)
-		}
-	}
-	walk(e, !inPlace)
-	return subtrees
-}
-
-// bindHoisted binds the subtrees of the expression e that [hoisted] gives, each as [bindExpression]
-// binds it, in the order of the text. The expression e is bound already, so they give no error but
-// a fault.
-func bindHoisted(t *s4qlpb.CreateTable, e stmt.Expression, inPlace bool, args []*s4qlpb.Value, limit int) ([]*expr.Bound, error) {
-	var bs []*expr.Bound
-	for _, sub := range hoisted(e, inPlace) {
-		b, err := bindExpression(t, sub, args, limit)
-		if err != nil {
-			return nil, err
-		}
-		bs = append(bs, b)
-	}
-	return bs, nil
-}
-
-// computeHoisted computes each of the bound subtrees bs, which have no column, once: SQLite's
-// `string or blob too big` for the first, in their order, that is longer than the limit.
-func computeHoisted(bs []*expr.Bound) error {
-	for _, b := range bs {
-		if _, err := b.Eval(nil); err != nil {
-			return fromExpr(err)
-		}
-	}
-	return nil
 }
 
 // fromExpr gives the error err of the evaluator as the engine gives it: a fault of the evaluator,

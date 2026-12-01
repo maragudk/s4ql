@@ -3215,15 +3215,16 @@ func TestText(t *testing.T) {
 		exec(t, db, "create table t (k int primary key, s text) strict, without rowid", "insert into t values (1, 'a')", "insert into t values (2, 'b')")
 		_, err := rowsInOrder(t, db, "select k from t where s = hex(?)", make([]byte, limit/2))
 		sqliteError(t, 18, 18, "string or blob too big", err)
-		_, err = db.ExecContext(t.Context(), "update t set s = ? || ? || s where k = 99", strings.Repeat("a", 600), strings.Repeat("b", 600))
+		// A text without a column is computed before any row, also where no row has the key.
+		_, err = db.ExecContext(t.Context(), "update t set s = lower(? || ?) where k = 99", strings.Repeat("a", 600), strings.Repeat("b", 600))
 		sqliteError(t, 18, 18, "string or blob too big", err)
-		// In DO UPDATE, also without a conflict where SQLite computes the text at the start of the
-		// statement, and only on the conflict where it computes it on the row.
-		_, err = db.ExecContext(t.Context(), "insert into t values (9, 'x') on conflict (k) do update set s = ? || ? || s", strings.Repeat("a", 600), strings.Repeat("b", 600))
+		// In DO UPDATE, before the insert, also without a conflict, and a part without a column of an
+		// expression with a column only on the row of the conflict.
+		_, err = db.ExecContext(t.Context(), "insert into t values (9, 'x') on conflict (k) do update set s = lower(? || ?)", strings.Repeat("a", 600), strings.Repeat("b", 600))
 		sqliteError(t, 18, 18, "string or blob too big", err)
-		_, err = db.ExecContext(t.Context(), "insert into t values (1, 'x') on conflict (k) do update set s = lower(? || ?)", strings.Repeat("a", 600), strings.Repeat("b", 600))
+		_, err = db.ExecContext(t.Context(), "insert into t values (1, 'x') on conflict (k) do update set s = ? || ? || s", strings.Repeat("a", 600), strings.Repeat("b", 600))
 		sqliteError(t, 18, 18, "string or blob too big", err)
-		res, err := db.ExecContext(t.Context(), "insert into t values (9, 'x') on conflict (k) do update set s = lower(? || ?)", strings.Repeat("a", 600), strings.Repeat("b", 600))
+		res, err := db.ExecContext(t.Context(), "insert into t values (9, 'x') on conflict (k) do update set s = ? || ? || s", strings.Repeat("a", 600), strings.Repeat("b", 600))
 		is.Equal(t, int64(1), affected(t, res, err))
 		exec(t, db, "delete from t where k = 9")
 		tx := begin(t, db, nil)
