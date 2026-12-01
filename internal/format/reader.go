@@ -240,7 +240,7 @@ func (r *CommitReader) readRecord() (protowire.Number, []byte, error) {
 		}
 		n, err := r.r.Read(b[len(b):min(uint64(cap(b)), size)])
 		b = b[:len(b)+n]
-		if err != nil && uint64(len(b)) < size {
+		if err != nil && (!errors.Is(err, io.EOF) || uint64(len(b)) < size) {
 			if errors.Is(err, io.EOF) {
 				err = io.ErrUnexpectedEOF
 			}
@@ -254,7 +254,7 @@ func (r *CommitReader) readRecord() (protowire.Number, []byte, error) {
 // stream inside the record, which is malformed.
 func (r *CommitReader) readError(err error, what string) error {
 	if r.source.err != nil {
-		return &sourceError{err: r.source.err}
+		return r.source.err
 	}
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 		return fmt.Errorf("%w: commit object ends inside %v", ErrMalformed, what)
@@ -265,13 +265,16 @@ func (r *CommitReader) readError(err error, what string) error {
 // fail with err: read the rest of the commit object, and return a mismatch with the name instead
 // of err if there is one. An error of the source is returned as it is.
 func (r *CommitReader) fail(err error) error {
-	var se *sourceError
-	if errors.As(err, &se) {
-		r.err = se.err
+	if r.source.err != nil {
+		r.err = r.source.err
 		return r.err
 	}
 
-	if _, copyErr := io.Copy(io.Discard, r.r); copyErr != nil {
+	_, copyErr := io.Copy(io.Discard, r.r)
+	if r.source.err != nil {
+		copyErr = r.source.err
+	}
+	if copyErr != nil {
 		r.err = fmt.Errorf("reading the rest of the commit object, after finding that it is %v: %w", err, copyErr)
 		return r.err
 	}
@@ -300,14 +303,4 @@ func (s *sourceReader) Read(p []byte) (int, error) {
 		s.err = err
 	}
 	return n, err
-}
-
-// sourceError wraps an error of the reader of a commit object, so that [CommitReader.fail] passes it
-// on as it is.
-type sourceError struct {
-	err error
-}
-
-func (e *sourceError) Error() string {
-	return e.err.Error()
 }

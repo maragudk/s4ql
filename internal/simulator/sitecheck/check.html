@@ -407,6 +407,320 @@ async function unit() {
   const boxPeak = await alone("box");
   expect(boxPeak > 0 && boxPeak <= select * 1.001 && S.TICKS.box.notes.every(([hz, ms]) => hz > 0 && ms <= 30),
     `a statement of the box ticks at ${dB(boxPeak)}, no louder than a select at ${dB(select)}`);
+
+  await engineUnit();
+}
+
+// unit checks of simulator.js and worker.js: post-ready Worker exit/error, terminate, recycle with
+// stale events from the old Worker, and worker.js behavior on go.exit and synchronous submit errors.
+async function engineUnit() {
+  const { Engine } = await import("/simulator/engine/simulator.js" + query);
+  const workerSrc = await (await fetch("/simulator/engine/worker.js" + query)).text();
+  const bounded = (p, ms = 250) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("timed out")), ms))]);
+  const rejected = (p) => bounded(p).then(() => null, (e) => e);
+  const flush = async () => {
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+  };
+  const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+
+  const unhandled = [];
+  const onUnhandled = (e) => {
+    unhandled.push(e.reason);
+    e.preventDefault();
+  };
+  window.addEventListener("unhandledrejection", onUnhandled);
+
+  const RealWorker = globalThis.Worker;
+  const workers = [];
+  let deferReady = false;
+  let onTerminate = null;
+  class FakeWorker extends EventTarget {
+    constructor(url) {
+      super();
+      this.url = url;
+      this.sent = [];
+      this.terminated = false;
+      workers.push(this);
+      if (!deferReady) {
+        queueMicrotask(() => {
+          if (!this.terminated) this.emitMessage({ type: "ready", ms: 1 });
+        });
+      }
+    }
+    postMessage(msg) { this.sent.push(msg); }
+    terminate() {
+      this.terminated = true;
+      if (onTerminate) onTerminate(this);
+    }
+    emitMessage(data) { this.dispatchEvent(new MessageEvent("message", { data })); }
+    emitError(message) { this.dispatchEvent(new ErrorEvent("error", { message })); }
+  }
+
+  try {
+    globalThis.Worker = FakeWorker;
+
+    // 1. Worker {type: "exit"} after ready: in-flight call, queued call, and later calls all reject.
+    {
+      const e = await bounded(Engine.start());
+      const w = workers.at(-1);
+      const c1 = e.advance(100);
+      await flush();
+      const c2 = e.now(5);
+      const sentBefore = w.sent.length;
+      w.emitMessage({ type: "exit", code: 2 });
+      const c3 = e.advance(10);
+      const c4 = e.start({});
+      const errs = await Promise.all([c1, c2, c3, c4].map(rejected));
+      e.terminate();
+      const want = "simulator engine: the program exited with code 2";
+      expect(sentBefore === 1 && w.sent.length === 1 && w.terminated && errs.every((err) => err && err.message === want),
+        `Worker exit after ready rejects in-flight, queued, and later calls (${errs.map((err) => err ? err.message : "resolved").join(" | ")})`);
+    }
+
+    // 2. Worker error event after ready: in-flight call, queued call, and later call all reject.
+    {
+      const e = await bounded(Engine.start());
+      const w = workers.at(-1);
+      const c1 = e.advance(100);
+      await flush();
+      const c2 = e.now(5);
+      const sentBefore = w.sent.length;
+      w.emitError("boom");
+      const c3 = e.run({ seed: 1, end: 100 });
+      const errs = await Promise.all([c1, c2, c3].map(rejected));
+      const want = "simulator engine: boom";
+      expect(sentBefore === 1 && w.sent.length === 1 && w.terminated && errs.every((err) => err && err.message === want),
+        `Worker error event after ready rejects in-flight, queued, and later calls (${errs.map((err) => err ? err.message : "resolved").join(" | ")})`);
+    }
+
+    // 3. Worker {type: "error"} after ready while idle: no unhandled rejection, and later call rejects.
+    {
+      const e = await bounded(Engine.start());
+      const w = workers.at(-1);
+      w.emitMessage({ type: "error", message: "wasm trap" });
+      await tick(0);
+      const err = await rejected(e.advance(10));
+      expect(err && err.message === "simulator engine: wasm trap" && w.sent.length === 0,
+        `Worker error message while idle rejects subsequent call cleanly (${err ? err.message : "resolved"})`);
+    }
+
+    // 4. terminate() with call 1 in flight and call 2 queued, plus calls afterward: all reject.
+    {
+      const e = await bounded(Engine.start());
+      const w = workers.at(-1);
+      const c1 = e.advance(100);
+      await flush();
+      const c2 = e.now(5);
+      const sentBefore = w.sent.length;
+      e.terminate();
+      e.terminate();
+      const c3 = e.start({});
+      const c4 = e.advance(10);
+      const errs = await Promise.all([c1, c2, c3, c4].map(rejected));
+      const want = "simulator engine: the Worker was terminated";
+      expect(sentBefore === 1 && w.sent.length === 1 && w.terminated && errs.every((err) => err && err.message === want),
+        `terminate() rejects in-flight, queued, and later calls (${errs.map((err) => err ? err.message : "resolved").join(" | ")})`);
+    }
+
+    // 5. Recycle over recycleBytes: old worker is terminated, stale events from it are ignored, and
+    //    the new worker handles start() and queued calls cleanly. Also test terminate() mid-recycle.
+    {
+      const e = await bounded(Engine.start());
+      const w1 = workers.at(-1);
+      const grow = e.advance(100);
+      await flush();
+      w1.emitMessage({ type: "answer", id: w1.sent[0].id, answer: JSON.stringify({ t: 100, events: [] }), ms: 3, memory: Engine.recycleBytes + 1 });
+      await bounded(grow);
+
+      onTerminate = (w) => {
+        if (w === w1) w.emitError("stale sync error");
+      };
+      const started = e.start({ seed: 1 });
+      const queued = e.now(5);
+      await bounded(until(() => workers.at(-1) !== w1 && workers.at(-1).sent.length === 1));
+      onTerminate = null;
+      const w2 = workers.at(-1);
+      w1.emitError("stale async error");
+      w1.emitMessage({ type: "exit", code: 99 });
+      w1.emitMessage({ type: "answer", id: w2.sent[0].id, answer: JSON.stringify({ error: "stale answer" }), ms: 9, memory: 999 });
+
+      w2.emitMessage({ type: "answer", id: w2.sent[0].id, answer: JSON.stringify({ t: 0, events: [] }), ms: 2, memory: 1024 });
+      await bounded(until(() => w2.sent.length === 2)).catch(() => {});
+      if (w2.sent.length >= 2) {
+        w2.emitMessage({ type: "answer", id: w2.sent[1].id, answer: JSON.stringify({ state: { t: 0 } }), ms: 1, memory: 2048 });
+      }
+      const [a1, a2] = await Promise.all([
+        bounded(started).catch((err) => err),
+        bounded(queued).catch((err) => err),
+      ]);
+      expect(w1.terminated && !w2.terminated && !(a1 instanceof Error) && a1.t === 0 && !(a2 instanceof Error) && a2.state.t === 0 && e.memory === 2048,
+        `recycle starts a fresh Worker and ignores stale events from the old one (a1=${a1 instanceof Error ? a1.message : a1.t}, a2=${a2 instanceof Error ? a2.message : a2.state.t}, memory=${e.memory})`);
+
+      // terminate() while a recycle is awaiting ready on the new Worker rejects cleanly.
+      const grow2 = e.advance(100);
+      await flush();
+      if (w2.sent.length >= 3) {
+        w2.emitMessage({ type: "answer", id: w2.sent[2].id, answer: JSON.stringify({ t: 100, events: [] }), ms: 1, memory: Engine.recycleBytes + 1 });
+      }
+      await bounded(grow2).catch(() => {});
+
+      deferReady = true;
+      const r1 = e.run({ seed: 1, end: 100 });
+      const r2 = e.state(0);
+      await bounded(until(() => workers.at(-1) !== w2)).catch(() => {});
+      const w3 = workers.at(-1);
+      e.terminate();
+      if (w3 !== w2) w3.emitMessage({ type: "ready", ms: 1 });
+      deferReady = false;
+      const rErrs = await Promise.all([r1, r2].map(rejected));
+      const want = "simulator engine: the Worker was terminated";
+      expect(w3 !== w2 && w3.terminated && rErrs.every((err) => err && err.message === want),
+        `terminate() during recycle rejects the recycling and queued calls (${rErrs.map((err) => err ? err.message : "resolved").join(" | ")})`);
+    }
+
+    // 6. worker.js directly: go.exit clears busy, drops queued messages without submitting them, and
+    //    replies to future messages with exit; synchronous exit/throw inside submit never retries.
+    const spawnWorker = async (submitImpl) => {
+      const workerSelf = new EventTarget();
+      workerSelf.location = { search: "" };
+      const posted = [];
+      let goInst = null;
+      let finishRun = null;
+      class FakeGo {
+        constructor() {
+          this.importObject = {};
+          goInst = this;
+        }
+        run() {
+          workerSelf.s4qlEngine.submit = submitImpl;
+          workerSelf.s4qlEngine.ready();
+          return new Promise((r) => { finishRun = r; });
+        }
+      }
+      const fakeSQLite = { exports: {}, sqlite3: { wasm: { heap8u: () => new Uint8Array(4096) } } };
+      const run = new Function("self", "postMessage", "importScripts", "s4qlInitSQLite", "s4qlSQLite", "Go", "WebAssembly", "fetch", workerSrc);
+      run(workerSelf, (m) => posted.push(m), () => {}, async () => {}, fakeSQLite, FakeGo, { instantiateStreaming: async () => ({ instance: {} }) }, async () => ({}));
+      await bounded(until(() => posted.some((m) => m.type === "ready")));
+      return {
+        posted,
+        send: (data) => workerSelf.dispatchEvent(new MessageEvent("message", { data })),
+        exit: (code) => {
+          goInst.exit(code);
+          finishRun();
+        },
+      };
+    };
+
+    {
+      const submitted = [];
+      const w = await spawnWorker((id) => {
+        submitted.push(id);
+        return true;
+      });
+      w.send({ id: 1, kind: "advance", body: "{}" });
+      w.send({ id: 2, kind: "now", body: "{}" });
+      w.exit(2);
+      await tick(30);
+      const exitsAfterExit = w.posted.filter((m) => m.type === "exit").length;
+      w.send({ id: 3, kind: "now", body: "{}" });
+      await tick(10);
+      const exitsAfterLate = w.posted.filter((m) => m.type === "exit" && m.code === 2).length;
+      expect(JSON.stringify(submitted) === JSON.stringify([1]) && exitsAfterExit === 1 && exitsAfterLate === 2,
+        `worker.js stops submitting queued messages on go.exit and answers late messages with exit (submitted=${submitted.join(",")}, exits=${exitsAfterExit}->${exitsAfterLate})`);
+    }
+
+    {
+      let w;
+      const submitted = [];
+      w = await spawnWorker((id) => {
+        submitted.push(id);
+        w.exit(1);
+        return false;
+      });
+      w.send({ id: 1, kind: "advance", body: "{}" });
+      await tick(30);
+      const exits = w.posted.filter((m) => m.type === "exit" && m.code === 1).length;
+      expect(submitted.length === 1 && exits === 1,
+        `worker.js does not retry submit after synchronous go.exit inside submit (submitted=${submitted.length}, exits=${exits})`);
+    }
+
+    {
+      const submitted = [];
+      const w = await spawnWorker((id) => {
+        submitted.push(id);
+        throw new Error("submit boom");
+      });
+      w.send({ id: 1, kind: "advance", body: "{}" });
+      w.send({ id: 2, kind: "now", body: "{}" });
+      await tick(10);
+      const errs = w.posted.filter((m) => m.type === "error" && m.message.includes("submit boom")).length;
+      expect(JSON.stringify(submitted) === JSON.stringify([1]) && errs === 2,
+        `worker.js marks itself dead on synchronous submit throw and fails later messages (submitted=${submitted.join(",")}, errors=${errs})`);
+    }
+
+    // 7. End-to-end: simulator.js Engine wired to real worker.js when go.exit fires mid-call.
+    {
+      let activeExit = null;
+      const submitted = [];
+      class RealWorkerBridge extends EventTarget {
+        constructor() {
+          super();
+          this.terminated = false;
+          const workerSelf = new EventTarget();
+          workerSelf.location = { search: "" };
+          this._self = workerSelf;
+          let goInst = null;
+          let finishRun = null;
+          class FakeGo {
+            constructor() {
+              this.importObject = {};
+              goInst = this;
+            }
+            run() {
+              workerSelf.s4qlEngine.submit = (id) => {
+                submitted.push(id);
+                return true;
+              };
+              workerSelf.s4qlEngine.ready();
+              return new Promise((r) => { finishRun = r; });
+            }
+          }
+          const fakeSQLite = { exports: {}, sqlite3: { wasm: { heap8u: () => new Uint8Array(4096) } } };
+          const post = (data) => {
+            if (!this.terminated) queueMicrotask(() => this.dispatchEvent(new MessageEvent("message", { data })));
+          };
+          const run = new Function("self", "postMessage", "importScripts", "s4qlInitSQLite", "s4qlSQLite", "Go", "WebAssembly", "fetch", workerSrc);
+          run(workerSelf, post, () => {}, async () => {}, fakeSQLite, FakeGo, { instantiateStreaming: async () => ({ instance: {} }) }, async () => ({}));
+          activeExit = (code) => {
+            goInst.exit(code);
+            finishRun();
+          };
+        }
+        postMessage(data) {
+          if (!this.terminated) queueMicrotask(() => this._self.dispatchEvent(new MessageEvent("message", { data })));
+        }
+        terminate() { this.terminated = true; }
+      }
+      globalThis.Worker = RealWorkerBridge;
+      const e = await bounded(Engine.start());
+      const c1 = e.advance(100);
+      await bounded(until(() => submitted.length === 1));
+      const c2 = e.now(5);
+      activeExit(7);
+      const c3 = e.advance(10);
+      const errs = await Promise.all([c1, c2, c3].map(rejected));
+      const want = "simulator engine: the program exited with code 7";
+      expect(submitted.length === 1 && errs.every((err) => err && err.message === want),
+        `simulator.js + worker.js reject in-flight, queued, and later calls on go.exit (${errs.map((err) => err ? err.message : "resolved").join(" | ")})`);
+    }
+  } finally {
+    globalThis.Worker = RealWorker;
+    onTerminate = null;
+    deferReady = false;
+    await tick(0);
+    window.removeEventListener("unhandledrejection", onUnhandled);
+  }
+  expect(unhandled.length === 0, `engine unit checks leave no unhandled rejections (${unhandled.length})`);
 }
 
 async function check() {

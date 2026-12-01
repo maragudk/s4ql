@@ -453,6 +453,38 @@ func TestRun_actions(t *testing.T) {
 		is.True(t, deref(actions[1].On), "on")
 		is.Equal(t, "ignored", actions[2].What)
 	})
+
+	t.Run("should ignore a close while the database is in the failed state, and reopen it once the disk works", func(t *testing.T) {
+		res := run(t, &e, `{"seed": 1, "end": 150000, "instances": 2, "schedule": [
+			{"at": 30000, "do": "failDisk", "instance": "a", "on": true},
+			{"at": 60000, "do": "close", "instance": "a"},
+			{"at": 90000, "do": "failDisk", "instance": "a"}]}`)
+		is.Equal(t, "failed", simulator.StateAt(res, 59_000).Instances[0].State)
+		closeAction := find(res, func(e simulator.Event) bool { return e.Kind == "action" && e.Do == "close" })
+		is.Equal(t, 1, len(closeAction))
+		is.Equal(t, "ignored", closeAction[0].What)
+		is.Equal(t, "failed", simulator.StateAt(res, 60_000).Instances[0].State)
+		opened := find(res, func(e simulator.Event) bool {
+			return e.Kind == "process" && e.What == "opened" && e.Process == "a" && e.T >= 90_000
+		})
+		is.Equal(t, 1, len(opened))
+		is.Equal(t, "running", simulator.StateAt(res, 140_000).Instances[0].State)
+	})
+
+	t.Run("should not damage a download whose answer an armed loseAnswer loses", func(t *testing.T) {
+		res := run(t, &e, `{"seed": 1, "end": 120000, "faults": {"damaged": 1}, "schedule": [
+			{"at": 20000, "do": "crash", "instance": "a"},
+			{"at": 20000, "do": "crash", "instance": "b"},
+			{"at": 20000, "do": "loseAnswer", "request": "download"}]}`)
+		lost := find(res, func(e simulator.Event) bool {
+			return e.Kind == "request" && e.What == "answer_lost" && e.Purpose == "download"
+		})
+		is.Equal(t, 1, len(lost))
+		damaged := find(res, func(e simulator.Event) bool {
+			return e.Kind == "request" && e.What == "damaged" && e.Request == lost[0].Request
+		})
+		is.Equal(t, 0, len(damaged))
+	})
 }
 
 func deref[T any](p *T) T {

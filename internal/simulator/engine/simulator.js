@@ -34,6 +34,8 @@ export class Engine {
   #base;
   #worker = null;
   #ready = null;
+  #rejectReady = null;
+  #error = null;
   #pending = new Map();
   #next = 1;
   #memory = 0;
@@ -56,23 +58,50 @@ export class Engine {
     return engine;
   }
 
+  #fail(message) {
+    if (this.#error) return;
+    const error = new Error('simulator engine: ' + message);
+    this.#error = error;
+    const worker = this.#worker;
+    this.#worker = null;
+    const rejectReady = this.#rejectReady;
+    this.#rejectReady = null;
+    const failed = Promise.reject(error);
+    failed.catch(() => {});
+    this.#ready = failed;
+    if (rejectReady) rejectReady(error);
+    for (const p of this.#pending.values()) p.reject(error);
+    this.#pending.clear();
+    if (worker) worker.terminate();
+  }
+
   #start() {
-    const worker = new Worker(new URL('worker.js' + version, this.#base));
+    let worker;
+    try {
+      worker = new Worker(new URL('worker.js' + version, this.#base));
+    } catch (e) {
+      this.#fail(e && e.message ? e.message : String(e));
+      return this.#ready;
+    }
     this.#worker = worker;
     this.#memory = 0;
+    this.#error = null;
     this.#ready = new Promise((resolve, reject) => {
+      this.#rejectReady = reject;
       const fail = (message) => {
-        const error = new Error('simulator engine: ' + message);
-        reject(error);
-        for (const p of this.#pending.values()) p.reject(error);
-        this.#pending.clear();
+        if (worker !== this.#worker) return;
+        this.#fail(message);
       };
       worker.addEventListener('error', (e) => fail(e.message || 'the Worker failed'));
+      worker.addEventListener('messageerror', () => fail('the Worker sent an unreadable message'));
       worker.addEventListener('message', (e) => {
+        if (worker !== this.#worker) return;
         const m = e.data;
+        if (!m) return;
         switch (m.type) {
           case 'ready':
             this.timings.ready = m.ms;
+            this.#rejectReady = null;
             resolve();
             break;
           case 'answer': {
@@ -81,7 +110,13 @@ export class Engine {
             const p = this.#pending.get(m.id);
             this.#pending.delete(m.id);
             if (!p) break;
-            const answer = JSON.parse(m.answer);
+            let answer;
+            try {
+              answer = JSON.parse(m.answer);
+            } catch (err) {
+              p.reject(err);
+              break;
+            }
             if (answer.error) p.reject(new Error(answer.error));
             else p.resolve(answer);
             break;
@@ -101,12 +136,31 @@ export class Engine {
     return this.#ready;
   }
 
+  async #recycle() {
+    await this.#ready;
+    if (this.#error) throw this.#error;
+    if (this.#memory > Engine.recycleBytes) {
+      const worker = this.#worker;
+      this.#worker = null;
+      worker.terminate();
+      if (this.#error) throw this.#error;
+      await this.#start();
+    }
+  }
+
   async #send(kind, body) {
     await this.#ready;
+    if (this.#error) throw this.#error;
+    const text = JSON.stringify(body);
     const id = this.#next++;
     return new Promise((resolve, reject) => {
       this.#pending.set(id, { resolve, reject });
-      this.#worker.postMessage({ id, kind, body: JSON.stringify(body) });
+      try {
+        this.#worker.postMessage({ id, kind, body: text });
+      } catch (e) {
+        this.#pending.delete(id);
+        reject(e);
+      }
     });
   }
 
@@ -125,11 +179,7 @@ export class Engine {
   // run the request, and resolve with the response.
   run(request) {
     return this.#serial(async () => {
-      await this.#ready;
-      if (this.#memory > Engine.recycleBytes) {
-        this.#worker.terminate();
-        await this.#start();
-      }
+      await this.#recycle();
       return this.#send('run', request);
     });
   }
@@ -143,11 +193,7 @@ export class Engine {
   // with the answer, which has the events up to the first wait of the session's controller.
   start(session = {}) {
     return this.#serial(async () => {
-      await this.#ready;
-      if (this.#memory > Engine.recycleBytes) {
-        this.#worker.terminate();
-        await this.#start();
-      }
+      await this.#recycle();
       return this.#send('start', session);
     });
   }
@@ -181,6 +227,6 @@ export class Engine {
   }
 
   terminate() {
-    this.#worker.terminate();
+    this.#fail('the Worker was terminated');
   }
 }
