@@ -2834,20 +2834,35 @@ func indexFaultBase() []step {
 // every connection that opens it later, so that SQLite reads most pages from the file each time it
 // needs them, and a fault of a read can land in nearly every read of the cache. The official build
 // of SQLite in a browser does not have the PRAGMA, and its connections keep their page cache, so a
-// commit there reads nothing from the file. It reports whether the cache keeps the size.
+// commit there reads nothing from the file, which [pageCachePragma] says. It reports whether the
+// cache keeps the size.
 func shrinkPageCache(t *testing.T, path string) bool {
 	t.Helper()
-	c, err := sqlite.Open(path)
+	kept, err := smallPageCache(path)
 	is.NotError(t, err)
-	is.NotError(t, c.Exec("pragma default_cache_size = 1"))
-	s, err := c.Prepare("pragma default_cache_size")
-	is.NotError(t, err)
-	ok, err := s.Step()
-	is.NotError(t, err)
-	kept := ok && s.ColumnInt64(0) == 1
-	is.NotError(t, s.Finalize())
-	is.NotError(t, c.Close())
 	return kept
+}
+
+// smallPageCache is [shrinkPageCache] with an error in place of a failed test. A cache that is not
+// there yet is created as an empty database that holds the size.
+func smallPageCache(path string) (kept bool, err error) {
+	c, err := sqlite.Open(path)
+	if err != nil {
+		return false, err
+	}
+	defer func() {
+		err = errors.Join(err, c.Close())
+	}()
+	if err := c.Exec("pragma default_cache_size = 1"); err != nil {
+		return false, err
+	}
+	s, err := c.Prepare("pragma default_cache_size")
+	if err != nil {
+		return false, err
+	}
+	ok, err := s.Step()
+	kept = ok && s.ColumnInt64(0) == 1
+	return kept, errors.Join(err, s.Finalize())
 }
 
 // faultStep is the distance between two positions of a fault in the fault tests of indexes: each

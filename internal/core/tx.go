@@ -389,7 +389,12 @@ func (tx *Tx) fail(ctx context.Context, operation string, err error) error {
 	if err == nil {
 		return nil
 	}
-	err = tx.d.cacheError(ctx, operation, err)
+	if tx.d.bugs.writeFailsTxOnly && isWriteFailure(err) {
+		// The planted bug.
+		err = fmt.Errorf("%w: %v: %w", ErrLocal, operation, err)
+	} else {
+		err = tx.d.cacheError(ctx, operation, err)
+	}
 	if tx.failed == nil {
 		tx.failed = fmt.Errorf("the transaction can only be rolled back, after: %w", err)
 	}

@@ -89,11 +89,12 @@ var hammerWorkload = workload{
 }
 
 // diskWorkload is [singleWorkload] with two instances that compete for the lease, a crash, a close,
-// and caches with syncs on whose disk fails: see [run.disk].
+// and caches with syncs on whose disk fails, half of them with a small page cache: see [run.disk]
+// and [workload.smallCaches].
 var diskWorkload = func() workload {
 	w := singleWorkload
 	w.instances, w.crashes, w.closes = 2, 1, 1
-	w.syncs, w.diskFaults = true, 4
+	w.syncs, w.diskFaults, w.smallCaches = true, 4, true
 	return w
 }()
 
@@ -357,6 +358,14 @@ var (
 	// what they reached on 2026-12-01, when the workload came. Over 1000 seeds it then reached each
 	// kind of fault of the disk between 537 and 667 times, and a stop and an open again for nearly
 	// each; the rest of what fired was met by a close or an open, or swallowed by SQLite's rollback.
+	// On 2026-12-01 half of the new nodes got a small page cache, whose draw moved the draws after
+	// it, and the 20 seeds then reached 21 such nodes, 2 statements that failed for a failed write of
+	// the cache, and 1 delete of the key -0.0, which keep a minimum of 1; over 200 seeds they
+	// reached 182 nodes and 30 statements, of about 270 failed writes and full-disk writes, where
+	// they had reached none of those statements before. A build of SQLite without the PRAGMA of the
+	// small page cache reaches no such statement, and does not check its minimum: see
+	// [pageCachePragma]. The same day the workload began to wait for the lease task after each stop
+	// for the disk, and the 20 seeds reached 70 tries to release the lease after such a stop.
 	diskReaches = map[string]int64{
 		"bounded scans on a descending column": 1,
 		"broken reads":                         14,
@@ -369,71 +378,74 @@ var (
 		"cut-offs":                             3,
 		"deletes of a blob key":                15,
 		"deletes of a text key":                1,
-		"deletes of the key -0.0":              2,
-		"errors of a transaction that SQLite ended": 2,
-		"event catch_up/caught_up":                  16,
-		"event catch_up/failed":                     2,
-		"event checkpoint/checkpointed":             72,
-		"event checkpoint/failed":                   3,
-		"event commit/committed":                    65,
-		"event commit/committed_and_stopped":        10,
-		"event commit/empty":                        20,
-		"event commit/not_committed":                4,
-		"event lease/released/failed":               2,
-		"event lease/released/released":             30,
-		"event lease/renewed/renewed":               54,
-		"event lease/renewed/unknown":               5,
-		"event lease/taken/taken":                   34,
-		"event refusal/refused":                     316,
-		"event stop/closed":                         21,
-		"event stop/local_failure":                  18,
-		"event unknown_outcome/renewal/renewed":     2,
-		"failed commits":                            4,
-		"failed full-disk writes":                   4,
-		"failed reads":                              3,
-		"failed spool reads":                        1,
-		"failed spool writes":                       2,
-		"failed syncs":                              4,
-		"failed writes":                             3,
-		"faults of the disk that did not fire":      23,
-		"indexes created":                           12,
-		"indexes refused":                           7,
-		"instances closed and opened":               7,
-		"lost requests":                             13,
-		"lost responses":                            17,
-		"opens after a failed full-disk write":      3,
-		"opens after a failed read":                 3,
-		"opens after a failed spool read":           1,
-		"opens after a failed spool write":          2,
-		"opens after a failed sync":                 4,
-		"opens after a failed write":                3,
-		"outages":                                   1,
-		"pinned scans":                              6,
-		"reads":                                     185,
-		"reads overtaken by a commit":               2,
-		"refused reads":                             198,
-		"refused upserts of NULL":                   5,
-		"restarts after a crash":                    5,
-		"restarts that recovered from WAL":          1,
-		"rollbacks":                                 11,
-		"scans by an index":                         10,
-		"scans by the primary key":                  27,
-		"slow ways":                                 30,
-		"stops":                                     18,
-		"stops for a failed full-disk write":        3,
-		"stops for a failed read":                   3,
-		"stops for a failed spool read":             1,
-		"stops for a failed spool write":            2,
-		"stops for a failed sync":                   4,
-		"stops for a failed write":                  3,
-		"timeouts that expired":                     164,
-		"transactions refused at start":             129,
-		"upserts with NULL":                         11,
-		"upserts with a blob key":                   14,
-		"upserts with a text key":                   11,
-		"upserts with the key -0.0":                 2,
-		"writes applied late":                       2,
-		"writes stuck":                              6,
+		"deletes of the key -0.0":              1,
+		"errors of a transaction that SQLite ended":            2,
+		"event catch_up/caught_up":                             16,
+		"event catch_up/failed":                                2,
+		"event checkpoint/checkpointed":                        72,
+		"event checkpoint/failed":                              3,
+		"event commit/committed":                               65,
+		"event commit/committed_and_stopped":                   10,
+		"event commit/empty":                                   20,
+		"event commit/not_committed":                           4,
+		"event lease/released/failed":                          2,
+		"event lease/released/released":                        30,
+		"event lease/renewed/renewed":                          54,
+		"event lease/renewed/unknown":                          5,
+		"event lease/taken/taken":                              34,
+		"event refusal/refused":                                316,
+		"event stop/closed":                                    21,
+		"event stop/local_failure":                             18,
+		"event unknown_outcome/renewal/renewed":                2,
+		"failed commits":                                       4,
+		"failed full-disk writes":                              4,
+		"failed reads":                                         3,
+		"failed spool reads":                                   1,
+		"failed spool writes":                                  2,
+		"failed syncs":                                         4,
+		"failed writes":                                        3,
+		"failed writes in a statement":                         1,
+		"faults of the disk that did not fire":                 23,
+		"indexes created":                                      12,
+		"indexes refused":                                      7,
+		"instances closed and opened":                          7,
+		"lost requests":                                        13,
+		"lost responses":                                       17,
+		"nodes with a small page cache":                        5,
+		"opens after a failed full-disk write":                 3,
+		"opens after a failed read":                            3,
+		"opens after a failed spool read":                      1,
+		"opens after a failed spool write":                     2,
+		"opens after a failed sync":                            4,
+		"opens after a failed write":                           3,
+		"outages":                                              1,
+		"pinned scans":                                         6,
+		"reads":                                                185,
+		"reads overtaken by a commit":                          2,
+		"refused reads":                                        198,
+		"refused upserts of NULL":                              5,
+		"restarts after a crash":                               5,
+		"restarts that recovered from WAL":                     1,
+		"rollbacks":                                            11,
+		"scans by an index":                                    10,
+		"scans by the primary key":                             27,
+		"slow ways":                                            30,
+		"stops":                                                18,
+		"stops for a failed full-disk write":                   3,
+		"stops for a failed read":                              3,
+		"stops for a failed spool read":                        1,
+		"stops for a failed spool write":                       2,
+		"stops for a failed sync":                              4,
+		"stops for a failed write":                             3,
+		"timeouts that expired":                                164,
+		"tries to release the lease after a stop for the disk": 17,
+		"transactions refused at start":                        129,
+		"upserts with NULL":                                    11,
+		"upserts with a blob key":                              14,
+		"upserts with a text key":                              11,
+		"upserts with the key -0.0":                            2,
+		"writes applied late":                                  2,
+		"writes stuck":                                         6,
 	}
 
 	// lateReaches is what the 10 seeds of the default run of [lateWrites] must reach.
@@ -574,6 +586,15 @@ var markers = map[string]string{
 	"faults of the disk that did not fire":      "did not fail the ",
 	"failed reads that a rollback swallowed":    "rollback of SQLite swallowed the failed read",
 	"errors of a transaction that SQLite ended": "the transaction of the cache has ended",
+	// The nodes with a small page cache, and the statements that failed for a failed write of the
+	// cache, which mostly they reach: see [workload.smallCaches].
+	"nodes with a small page cache": "has a small page cache",
+	"failed writes in a statement":  "failed for a failed write of the cache",
+	// The instances that tried to release the lease after a stop for a fault of the disk, and those
+	// whose lease task had not ended a minute after it: see [run.stopped].
+	"tries to release the lease after a stop for the disk": "tried to release the lease after it stopped",
+	"lease tasks that did not end after a stop":            "did not end within a minute of its stop",
+	"restarts that recovered a commit whose sync failed":   "whose sync of the write-ahead log failed",
 }
 
 func (y *tally) add(seed uint64, s simulation) {
@@ -760,6 +781,14 @@ func TestSimulation(t *testing.T) {
 			reached := y.reached()
 			var short bool
 			for _, name := range slices.Sorted(maps.Keys(test.reaches)) {
+				if name == "failed writes in a statement" && !pageCachePragma {
+					t.Logf("NOT CHECKED: %q, because this build of SQLite has no small page cache, without which a statement does not write", name)
+					continue
+				}
+				if name == "nodes with a small page cache" && !pageCachePragma {
+					t.Logf("NOT CHECKED: %q, because this build of SQLite has no PRAGMA to give a node a small page cache", name)
+					continue
+				}
 				if least := test.reaches[name]; reached[name] < least {
 					short = true
 					t.Errorf("the workload reached %q %v times, and must reach it %v times at least", name, reached[name], least)
@@ -861,6 +890,9 @@ type plantedBug struct {
 	control *workload
 	// symptoms of the bug: every seed that finds anything must find a violation with one of them.
 	symptoms []string
+	// smallCache says that only a small page cache reaches the bug, which a build of SQLite without
+	// its PRAGMA does not have: see [pageCachePragma].
+	smallCache bool
 }
 
 // plant the bug with the given name in a copy of w.
@@ -1261,6 +1293,83 @@ var plantedBugs = []plantedBug{
 		workload: plant(calm(hammerWorkload), "fixedOnce"),
 		symptoms: []string{"is not the one that the instance writes to"},
 	},
+	{
+		// Replay reads and writes the cache while it applies the changes of a commit object, which a
+		// catch-up does after an open and while the instance serves. With SQLite's page cache of 2 MB
+		// a read fails there almost only in a catch-up after a reopen, whose page cache is cold: 4 of
+		// the first 194 seeds found the bug then, and 4 of the first 41 with a small page cache on
+		// half of the nodes. A small page cache spills pages to the write-ahead log inside a replay,
+		// and its syncs fail there too: a control that failed syncs found the bug in 10 of 1,000
+		// seeds. The control fails only spool files, which no change of a replay touches.
+		bug:        "localAsBroken",
+		name:       "a local failure in replay that is reported as a broken log",
+		workload:   plant(disking("read", "write", "full-disk write"), "localAsBroken"),
+		control:    new(plant(disking("spool read", "spool write"), "localAsBroken")),
+		symptoms:   []string{"stopped for a broken log after its disk failed"},
+		smallCache: true,
+	},
+	{
+		// A statement writes to the cache only when SQLite's page cache is full, which a small page
+		// cache makes common; the commit, the checkpoint, and a catch-up write through cacheError
+		// and stop the instance. The control has no small page cache.
+		bug:      "writeFailsTxOnly",
+		name:     "a failed write of the cache in a statement that fails the transaction and does not stop the instance",
+		workload: plant(disking("write"), "writeFailsTxOnly"),
+		control: new(plant(func() workload {
+			w := disking("write")
+			w.smallCaches = false
+			return w
+		}(), "writeFailsTxOnly")),
+		symptoms:   []string{"the instance went on serving after a failed write:"},
+		smallCache: true,
+	},
+	{
+		// The bug changes what the instance does with SQLITE_FULL where an error of the cache is
+		// asked whether it stops the instance: in statements, in the commit before its manifest swap,
+		// and in a catch-up. The commit after its swap and a checkpoint stop for any error. The
+		// control fails writes with SQLite's I/O error and not with SQLITE_FULL.
+		bug:      "fullNotLocal",
+		name:     "a full disk that is not taken for a local failure",
+		workload: plant(disking("full-disk write"), "fullNotLocal"),
+		control:  new(plant(disking("write"), "fullNotLocal")),
+		symptoms: []string{"the instance went on serving after a failed full-disk write", "full-disk writes, and the instance did not stop for it"},
+	},
+	{
+		// A scan of a write transaction reads the cache when its pages are not in SQLite's page cache,
+		// which a small page cache makes common. A read transaction's scan keeps its error under the
+		// bug. A scan of a write transaction with a small page cache also spills pages to the
+		// write-ahead log, whose syncs fail there too: a control that failed syncs found the bug in 8
+		// of 1,000 seeds. The control fails only spool files, which no scan touches.
+		bug:        "scanEndsAtError",
+		name:       "a failed read in a scan of a write transaction that ends the rows",
+		workload:   plant(disking("read"), "scanEndsAtError"),
+		control:    new(plant(disking("spool read", "spool write"), "scanEndsAtError")),
+		symptoms:   []string{"gave its rows without an error after the disk of"},
+		smallCache: true,
+	},
+	{
+		// After a stop for a fault of the disk, the workload waits for the lease task and checks that
+		// an instance that still holds the lease tried to release it; the release in Close does what
+		// the try would, so the end of the run cannot tell. The control fails no operation, so no
+		// instance stops for the disk.
+		bug:      "noReleaseAfterStop",
+		name:     "a stopped instance that does not try to release the lease",
+		workload: plant(diskWorkload, "noReleaseAfterStop"),
+		control: new(plant(func() workload {
+			w := diskWorkload
+			w.diskFaults = 0
+			return w
+		}(), "noReleaseAfterStop")),
+		symptoms: []string{"and holds the lease, and did not try to release it"},
+	},
+}
+
+// disking is [diskWorkload] whose disk fails only operations of the given kinds of
+// [diskFaultKinds].
+func disking(kinds ...string) workload {
+	w := diskWorkload
+	w.diskKinds = kinds
+	return w
 }
 
 // TestSimulation_plantedBugs runs the workload of each bug until four seeds have found the bug,
@@ -1274,6 +1383,12 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	shard := testshard.Get(t)
 	for i, bug := range plantedBugs {
 		if !shard.Holds(i) {
+			continue
+		}
+		// Without a small page cache, a statement never writes the cache, a scan of a write
+		// transaction almost never reads it, and replay almost never reads it outside a catch-up
+		// after a reopen, so such a bug has no subtest in a build without the PRAGMA.
+		if bug.smallCache && !pageCachePragma {
 			continue
 		}
 		name := "should find " + bug.name + " with some seed and again on every rerun of it"

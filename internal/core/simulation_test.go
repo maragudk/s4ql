@@ -150,6 +150,14 @@ type workload struct {
 	// of a random kind of its cache or of its spool files, each at a random time while its callers
 	// run: see [run.disk].
 	diskFaults int
+	// diskKinds are the kinds of [diskFaultKinds] that [run.disk] arms, or all of them if it is nil.
+	diskKinds []string
+	// smallCaches gives half of the nodes whose cache is new, drawn from the seed, a page cache of
+	// the fewest pages that SQLite takes, so that faults of the disk land in reads and writes of
+	// statements, where SQLite's page cache of 2 MB serves the reads and holds back the writes. A
+	// build of SQLite without the PRAGMA, as [pageCachePragma] says, draws the same nodes and keeps
+	// their page cache.
+	smallCaches bool
 }
 
 // liveness is how long after the end of the workload some instance must serve. The store is calm
@@ -296,6 +304,8 @@ type traceHandler struct {
 	h     tracer
 	o     *outcome
 	attrs []slog.Attr
+	// releases counts the events of the tries to release the lease, or is nil.
+	releases *atomic.Int64
 }
 
 func (t traceHandler) Enabled(context.Context, slog.Level) bool { return true }
@@ -326,6 +336,9 @@ func (t traceHandler) Handle(ctx context.Context, r slog.Record) error {
 		add(a)
 	}
 	r.Attrs(add)
+	if t.releases != nil && strings.HasPrefix(kind, "lease/released/") {
+		t.releases.Add(1)
+	}
 	t.o.mu.Lock()
 	t.o.events[kind]++
 	t.o.mu.Unlock()
@@ -406,9 +419,15 @@ type node struct {
 	// vfs that the node opens its cache through, with the workload's syncs, or nil. spools are the
 	// faults of its spool files, with the workload's disk faults, or nil. faultsAtOpen is the number
 	// of failures that both had made when the database that is current was opened: see [node.faults].
+	// swallowed is the number of failed reads since then that SQLite's rollback swallowed: the
+	// database need not stop for them, and may, when SQLite reports the failure at a later step.
 	vfs          *faultvfs.VFS
 	spools       *spoolFaults
 	faultsAtOpen atomic.Int64
+	swallowed    atomic.Int64
+	// releases counts the events of the tries to release the lease of the database that is current,
+	// under the scheduler.
+	releases atomic.Int64
 
 	mu sync.Mutex
 	// armed is the kind of the last fault that a task armed on the vfs or the spools, as
@@ -730,6 +749,29 @@ func isNull(v *s4qlpb.Value) bool {
 	return v.WhichKind() == s4qlpb.Value_Null_case
 }
 
+// wentOn checks that err, of the given call of a caller of n, is a stop if it carries a failure of
+// the disk of n, a local failure or the error of the operation that the last fault armed on the
+// disk fails, since a local failure stops the instance before the call that met it returns. It
+// reports whether err broke the rule.
+func (r *run) wentOn(ctx context.Context, n *node, what string, err error) bool {
+	if (errors.Is(err, core.ErrLocal) || ioFault(n.armedKind(), err)) && !errors.Is(err, core.ErrStopped) {
+		r.o.violate(ctx, r.c.world, "the %v of %v failed for the disk, and the instance went on serving after a failed %v: %v", what, n.name, n.armedKind(), err)
+		return true
+	}
+	return false
+}
+
+// scanFailed checks a scan of the table with the given name, in a write transaction of a caller of
+// n, that gave its rows without an error, and began when the disk of n had made the given number of
+// failures: no failure of the disk came while it ran. A scan does not yield to another task, so a
+// failure that came while it ran failed one of its reads, or a write of SQLite's page cache to the
+// write-ahead log, and must have ended the scan with an error.
+func (r *run) scanFailed(ctx context.Context, n *node, name string, faults int) {
+	if n.faults() > faults {
+		r.o.violate(ctx, r.c.world, "a scan of %q gave its rows without an error after the disk of %v failed a %v", name, n.name, n.armedKind())
+	}
+}
+
 // errAbandon is the error of a statement after which a caller gives its transaction up, because the
 // instance refused it for a reason that the faults explain.
 var errAbandon = errors.New("abandon")
@@ -748,7 +790,10 @@ func (r *run) statement(ctx context.Context, n *node, tx *core.Tx, m *mtx) error
 	}
 	// refused reports what to do about the error of a statement.
 	refused := func(what string, err error) error {
-		if !expected(err) {
+		if se, ok := errors.AsType[*sqlite.Error](err); ok && (se.Code == 778 || se.Code == 13) {
+			r.c.world.Trace(ctx, "the %v of %v failed for a failed write of the cache", what, n.name)
+		}
+		if !r.wentOn(ctx, n, what, err) && !expected(err) {
 			r.o.violate(ctx, r.c.world, "%v: %v", what, err)
 		}
 		return abandon(err)
@@ -899,12 +944,14 @@ func (r *run) statement(ctx context.Context, n *node, tx *core.Tx, m *mtx) error
 			// or without, in either direction.
 			ci, scan := randomScan(h, t)
 			var got []string
+			faults := n.faults()
 			for values, err := range tx.ScanIndex(ctx, name, scan) {
 				if err != nil {
 					return refused("scan by a key", err)
 				}
 				got = append(got, text(values))
 			}
+			r.scanFailed(ctx, n, name, faults)
 			var want []string
 			for _, values := range t.scanned(ci, scan) {
 				want = append(want, text(values))
@@ -920,12 +967,14 @@ func (r *run) statement(ctx context.Context, n *node, tx *core.Tx, m *mtx) error
 
 		default:
 			var got []string
+			faults := n.faults()
 			for values, err := range tx.Scan(ctx, name) {
 				if err != nil {
 					return refused("scan", err)
 				}
 				got = append(got, text(values))
 			}
+			r.scanFailed(ctx, n, name, faults)
 			var want []string
 			for _, values := range t.sorted() {
 				want = append(want, text(values))
@@ -954,18 +1003,24 @@ func (r *run) write(ctx context.Context, n *node, d *core.DB) {
 		}
 		return
 	}
+	// swallowed excuses the reads that failed since the disk of n had made the given number of
+	// failures, in a call that rolled the transaction of the cache back and stopped nothing. SQLite's
+	// rollback reads again pages that the transaction changed, and gives no error when such a read
+	// fails, as TestTx_readFails shows: so such a read needs no stop.
+	swallowed := func(faults int) {
+		if failed := n.faults() - faults; failed > 0 && d == n.current() && !isStopped(d) && n.armedKind() == "read" {
+			n.swallowed.Add(int64(failed))
+			world.Trace(ctx, "the rollback of SQLite swallowed the failed read of %v", n.name)
+		}
+	}
 	rollback := func() {
 		faults := n.faults()
 		err := tx.Rollback(ctx)
 		if err != nil && !expected(err) {
 			o.violate(ctx, world, "rollback: %v", err)
 		}
-		// SQLite's rollback reads again pages that the transaction changed, and gives no error when such
-		// a read fails, as TestTx_readFails shows: so a read that fails in a rollback that gives no
-		// error, and stops nothing, needs no stop.
-		if failed := n.faults() - faults; failed > 0 && err == nil && d == n.current() && !isStopped(d) && n.armedKind() == "read" {
-			n.faultsAtOpen.Add(int64(failed))
-			world.Trace(ctx, "the rollback of SQLite swallowed the failed read of %v", n.name)
+		if err == nil {
+			swallowed(faults)
 		}
 	}
 
@@ -1008,6 +1063,7 @@ func (r *run) write(ctx context.Context, n *node, d *core.DB) {
 	o.mu.Lock()
 	o.attempts = append(o.attempts, a)
 	o.mu.Unlock()
+	faults := n.faults()
 	err = tx.Commit(ctx)
 	returned := o.count.Add(1)
 	state := failed
@@ -1016,6 +1072,14 @@ func (r *run) write(ctx context.Context, n *node, d *core.DB) {
 		state = acknowledged
 	case errors.Is(err, core.ErrOutcomeUnknown):
 		state = unknownState
+	}
+	// A commit of nothing, and one that is not acknowledged, roll the transaction of the cache back.
+	// A commit that is not acknowledged may have waited for the store first, while other tasks of n
+	// ran, so a read of one of them that failed and stopped nothing is excused too: a fault of the
+	// core that keeps a read transaction from stopping for a failed read is missed when it meets
+	// such a commit.
+	if state != acknowledged || len(a.effect) == 0 {
+		swallowed(faults)
 	}
 	o.mu.Lock()
 	a.state, a.returned = state, returned
@@ -1044,7 +1108,7 @@ func (r *run) write(ctx context.Context, n *node, d *core.DB) {
 		o.unknownCommits.Add(1)
 	default:
 		o.failedCommits.Add(1)
-		if !expected(err) {
+		if !r.wentOn(ctx, n, "commit", err) && !expected(err) {
 			o.violate(ctx, world, "commit of transaction %v: %v", id, err)
 		}
 	}
@@ -1155,10 +1219,12 @@ func (r *run) read(ctx context.Context, n *node, c *caller, d *core.DB) bool {
 // open the database of n, with a logger that writes its events into the trace.
 func (r *run) open(ctx context.Context, n *node) (*core.DB, error) {
 	options := n.options
+	n.releases.Store(0)
 	if _, ok := r.c.world.(*sim.Scheduler); ok {
-		options.Logger = slog.New(traceHandler{h: r.c.world, o: r.o})
+		options.Logger = slog.New(traceHandler{h: r.c.world, o: r.o, releases: &n.releases})
 	}
 	n.faultsAtOpen.Store(int64(n.faults()))
+	n.swallowed.Store(0)
 	d, err := core.Open(ctx, n.host, n.client, n.path, prefix, options)
 	if err != nil {
 		return nil, err
@@ -1182,7 +1248,7 @@ func (r *run) close(ctx context.Context, n *node, d *core.DB) {
 	// open is a local I/O failure, which stops the instance at once, and no task arms a fault while
 	// it is stopped, so one open fails one operation at the most, and the stop is for it. The close
 	// itself may fail an operation too, which is not counted.
-	if failed := int64(n.faults()) - n.faultsAtOpen.Load(); failed > 1 || (failed == 1 && !localFault(n.armedKind(), d.Err())) {
+	if failed := int64(n.faults()) - n.faultsAtOpen.Load() - n.swallowed.Load(); failed > 1 || (failed == 1 && !localFault(n.armedKind(), d.Err())) {
 		r.o.violate(ctx, r.c.world, "the cache of %v failed %v %vs, and the instance did not stop for it: %v", n.name, failed, n.armedKind(), d.Err())
 	}
 	err := d.Close(ctx)
@@ -1227,6 +1293,27 @@ func (r *run) stopped(ctx context.Context, n *node, d *core.DB) {
 		} else if !errors.Is(err, cause) {
 			r.o.violate(ctx, r.c.world, "a reader of %v failed with %v after it stopped for %v", n.name, err, cause)
 		}
+		// It then tries once to release the lease, and holds the lease until a try succeeds: so once
+		// its lease task has ended, it has tried, or it does not hold the lease. Only the events of an
+		// instance under the scheduler are counted.
+		if _, ok := r.c.world.(*sim.Scheduler); ok {
+			wctx, cancel := n.host.WithTimeout(ctx, time.Minute)
+			err := d.WaitLeaseTask(wctx)
+			cancel()
+			switch {
+			case err != nil:
+				r.c.world.Trace(ctx, "the lease task of %v did not end within a minute of its stop: %v", n.name, err)
+			case n.releases.Load() > 0:
+				r.c.world.Trace(ctx, "%v tried to release the lease after it stopped for the failed %v", n.name, kind)
+			case d.Holder():
+				r.o.violate(ctx, r.c.world, "%v stopped for the failed %v and holds the lease, and did not try to release it", n.name, kind)
+			}
+		}
+	}
+	// A local failure is never a commit object that does not fit the cache: the log is not broken
+	// because the disk failed.
+	if errors.Is(cause, core.ErrLogBroken) && int64(n.faults()) > n.faultsAtOpen.Load()+n.swallowed.Load() {
+		r.o.violate(ctx, r.c.world, "%v stopped for a broken log after its disk failed a %v: %v", n.name, n.armedKind(), cause)
 	}
 	explained := (errors.Is(cause, core.ErrLocal) && r.w.buggify && strings.Contains(cause.Error(), "injected")) ||
 		(errors.Is(cause, format.ErrNameMismatch) && n.damagedTwice.Load()) ||
@@ -1250,7 +1337,7 @@ func (r *run) reopen(ctx context.Context, n *node) bool {
 		if err == nil {
 			return true
 		}
-		if n.faults() == before || !ioFault(n.armedKind(), err) {
+		if n.faults() == before || !localFault(n.armedKind(), err) {
 			r.o.violate(ctx, r.c.world, "open again: %v", err)
 			return false
 		}
@@ -1302,7 +1389,11 @@ func (r *run) disk(ctx context.Context, n *node) {
 		if n.callers.Load() == 0 {
 			return
 		}
-		kind := diskFaultKinds[intn(n.host, len(diskFaultKinds))]
+		kinds := diskFaultKinds
+		if r.w.diskKinds != nil {
+			kinds = r.w.diskKinds
+		}
+		kind := kinds[intn(n.host, len(kinds))]
 		before := n.faults()
 		n.arm(kind)
 		world.Trace(ctx, "the disk of %v is to fail a %v", n.name, kind)
@@ -1365,6 +1456,22 @@ func (r *run) start(ctx context.Context, name, path string) (*node, []host.Task)
 	}
 	if w.diskFaults > 0 {
 		n.spools = failSpools(&n.options)
+	}
+	if _, err := os.Stat(path); w.smallCaches && errors.Is(err, os.ErrNotExist) && intn(c.world, 2) == 0 {
+		// A node whose cache is new gets a small page cache with a chance of one in two, so that
+		// SQLite reads most pages from the file, and writes pages of a write transaction to the
+		// write-ahead log inside its statements, where its page cache of 2 MB writes them only at the
+		// commit. The draw is made in every build, so that it moves the draws after it alike.
+		if pageCachePragma {
+			kept, err := smallPageCache(path)
+			if err != nil || !kept {
+				r.o.violate(ctx, c.world, "the small page cache of %v: %v, %v", name, kept, err)
+				return n, nil
+			}
+			c.world.Trace(ctx, "%v has a small page cache", name)
+		} else {
+			c.world.Trace(ctx, "%v would have a small page cache, which this build of SQLite cannot give", name)
+		}
 	}
 	if _, err := r.open(ctx, n); err != nil {
 		r.o.violate(ctx, c.world, "open: %v", err)
@@ -1515,6 +1622,9 @@ func (w workload) run(ctx context.Context, c cluster, o *outcome) {
 				}
 				victim := live[intn(c.world, len(live))]
 				victim.host.(*sim.Instance).Crash()
+				// The newest commit of the log at the crash, which a swap of the crashed instance that
+				// lands later cannot move.
+				headAtCrash := r.model.head()
 				d := victim.current()
 				o.mu.Lock()
 				o.crashed = append(o.crashed, d)
@@ -1556,12 +1666,24 @@ func (w workload) run(ctx context.Context, c cluster, o *outcome) {
 
 				// Open recovered the cache from the log, before any task of the new instance ran: it
 				// holds what the cache held at the crash, which is what the log says up to its position.
+				// A commit of the cache whose sync of the write-ahead log failed is the exception: SQLite
+				// wrote its frames, and the commit failed, so the connections of the crashed instance,
+				// and the read of the cache at the crash through them, do not see it, while the recovery
+				// of the copy, which has no shared-memory index, finds the frames and the commit. Its
+				// commit object is in the log, since the cache commits only what the log has, and the
+				// failed sync stopped the instance, so the log held the commit at the crash.
 				at, state, err := cacheDump(path)
 				commit, want, ok := r.model.at(at)
+				crashedCommit, _, crashedOK := r.model.at(crashedAt)
+				unsynced := victim.armedKind() == "sync" && int64(victim.faults()) > victim.faultsAtOpen.Load() && isStopped(d) &&
+					ok && crashedOK && commit == crashedCommit+1 && commit <= headAtCrash
+				if unsynced {
+					c.world.Trace(ctx, "the restart of %v recovered the commit %v, whose sync of the write-ahead log failed", name, short(at))
+				}
 				switch {
 				case err != nil:
 					o.violate(ctx, c.world, "the cache of %v after the restart: %v", name, err)
-				case at != crashedAt || show(state) != show(crashedState):
+				case !unsynced && (at != crashedAt || show(state) != show(crashedState)):
 					o.violate(ctx, c.world, "the cache of %v is at %v after the restart, and was at %v at the crash", name, short(at), short(crashedAt))
 				case !ok:
 					o.violate(ctx, c.world, "the cache of %v is at the position %v after the restart, which the log does not hold", name, short(at))

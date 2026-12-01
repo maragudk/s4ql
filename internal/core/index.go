@@ -1107,6 +1107,10 @@ func readScan(ctx context.Context, tx readTx, name string, plan func(t *table) (
 				return
 			}
 			if err != nil {
+				if _, ok := tx.(*Tx); ok && c.bugs.scanEndsAtError {
+					// The planted bug.
+					return
+				}
 				yield(nil, tx.fail(ctx, operation, err))
 				return
 			}

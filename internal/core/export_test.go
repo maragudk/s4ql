@@ -48,6 +48,11 @@ var plantable = map[string]func(b *bugs){
 	"shortKey":              func(b *bugs) { b.shortKey = true },
 	"fixedOnce":             func(b *bugs) { b.fixedOnce = true },
 	"unlockedCounter":       func(b *bugs) { b.unlockedCounter = true },
+	"localAsBroken":         func(b *bugs) { b.localAsBroken = true },
+	"writeFailsTxOnly":      func(b *bugs) { b.writeFailsTxOnly = true },
+	"fullNotLocal":          func(b *bugs) { b.fullNotLocal = true },
+	"scanEndsAtError":       func(b *bugs) { b.scanEndsAtError = true },
+	"noReleaseAfterStop":    func(b *bugs) { b.noReleaseAfterStop = true },
 }
 
 // Planted reports whether o has a planted bug.
@@ -152,6 +157,20 @@ func (o *Options) WrapSpools(wrap func(kind string, f *os.File) SpoolFile) {
 // ID under which the instance holds the lease.
 func (d *DB) ID() string {
 	return d.id
+}
+
+// WaitLeaseTask waits until the lease task of the instance has ended, which it does after a stop,
+// once it has tried to release the lease, or until ctx is done. Only a task of the instance's host
+// may wait through it.
+func (d *DB) WaitLeaseTask(ctx context.Context) error {
+	return d.leaseTask.Wait(ctx)
+}
+
+// Holder reports whether the instance takes itself for the holder of the lease.
+func (d *DB) Holder() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.holder
 }
 
 // Readers is the number of read connections that the instance keeps track of: those of the readers

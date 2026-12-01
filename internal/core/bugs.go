@@ -82,4 +82,20 @@ type bugs struct {
 	// unlockedCounter makes every read add to a counter without synchronisation, which is a data
 	// race.
 	unlockedCounter bool
+	// localAsBroken makes replay take a local failure of the cache, while it applies a change of a
+	// commit object, for a commit object that does not fit the cache, which stops the instance with
+	// [ErrLogBroken].
+	localAsBroken bool
+	// writeFailsTxOnly makes a statement of a write transaction that meets a failed write of the
+	// cache, SQLITE_IOERR_WRITE, fail the transaction and not stop the instance.
+	writeFailsTxOnly bool
+	// fullNotLocal makes [bugs.classify] take SQLITE_FULL for an error that is no local I/O failure,
+	// where the instance asks whether an error of the cache stops it.
+	fullNotLocal bool
+	// scanEndsAtError makes a scan of a write transaction whose step fails, as after a failed read of
+	// the cache, end as if it had given every row.
+	scanEndsAtError bool
+	// noReleaseAfterStop makes the lease task of an instance that has stopped end without its one
+	// try to release the lease.
+	noReleaseAfterStop bool
 }
