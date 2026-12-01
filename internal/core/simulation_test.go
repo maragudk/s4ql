@@ -304,6 +304,8 @@ type traceHandler struct {
 	h     tracer
 	o     *outcome
 	attrs []slog.Attr
+	// releases counts the events of the tries to release the lease, or is nil.
+	releases *atomic.Int64
 }
 
 func (t traceHandler) Enabled(context.Context, slog.Level) bool { return true }
@@ -334,6 +336,9 @@ func (t traceHandler) Handle(ctx context.Context, r slog.Record) error {
 		add(a)
 	}
 	r.Attrs(add)
+	if t.releases != nil && strings.HasPrefix(kind, "lease/released/") {
+		t.releases.Add(1)
+	}
 	t.o.mu.Lock()
 	t.o.events[kind]++
 	t.o.mu.Unlock()
@@ -410,6 +415,9 @@ type node struct {
 	vfs          *faultvfs.VFS
 	spools       *spoolFaults
 	faultsAtOpen atomic.Int64
+	// releases counts the events of the tries to release the lease of the database that is current,
+	// under the scheduler.
+	releases atomic.Int64
 
 	mu sync.Mutex
 	// armed is the kind of the last fault that a task armed on the vfs or the spools, as
@@ -1184,8 +1192,9 @@ func (r *run) read(ctx context.Context, n *node, c *caller, d *core.DB) bool {
 // open the database of n, with a logger that writes its events into the trace.
 func (r *run) open(ctx context.Context, n *node) (*core.DB, error) {
 	options := n.options
+	n.releases.Store(0)
 	if _, ok := r.c.world.(*sim.Scheduler); ok {
-		options.Logger = slog.New(traceHandler{h: r.c.world, o: r.o})
+		options.Logger = slog.New(traceHandler{h: r.c.world, o: r.o, releases: &n.releases})
 	}
 	n.faultsAtOpen.Store(int64(n.faults()))
 	d, err := core.Open(ctx, n.host, n.client, n.path, prefix, options)
@@ -1255,6 +1264,22 @@ func (r *run) stopped(ctx context.Context, n *node, d *core.DB) {
 			_ = rd.Close(ctx)
 		} else if !errors.Is(err, cause) {
 			r.o.violate(ctx, r.c.world, "a reader of %v failed with %v after it stopped for %v", n.name, err, cause)
+		}
+		// It then tries once to release the lease, and holds the lease until a try succeeds: so once
+		// its lease task has ended, it has tried, or it does not hold the lease. Only the events of an
+		// instance under the scheduler are counted.
+		if _, ok := r.c.world.(*sim.Scheduler); ok {
+			wctx, cancel := n.host.WithTimeout(ctx, time.Minute)
+			err := d.WaitLeaseTask(wctx)
+			cancel()
+			switch {
+			case err != nil:
+				r.c.world.Trace(ctx, "the lease task of %v did not end within a minute of its stop: %v", n.name, err)
+			case n.releases.Load() > 0:
+				r.c.world.Trace(ctx, "%v tried to release the lease after it stopped for the failed %v", n.name, kind)
+			case d.Holder():
+				r.o.violate(ctx, r.c.world, "%v stopped for the failed %v and holds the lease, and did not try to release it", n.name, kind)
+			}
 		}
 	}
 	// A local failure is never a commit object that does not fit the cache: the log is not broken

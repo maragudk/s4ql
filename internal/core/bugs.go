@@ -95,4 +95,7 @@ type bugs struct {
 	// scanEndsAtError makes a scan of a write transaction whose step fails, as after a failed read of
 	// the cache, end as if it had given every row.
 	scanEndsAtError bool
+	// noReleaseAfterStop makes the lease task of an instance that has stopped end without its one
+	// try to release the lease.
+	noReleaseAfterStop bool
 }

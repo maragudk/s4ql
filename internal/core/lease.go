@@ -309,6 +309,10 @@ func (d *DB) leaseLoop(ctx context.Context) {
 		}
 	}
 
+	if d.bugs.noReleaseAfterStop {
+		// The planted bug.
+		return
+	}
 	d.releaseOnce(ctx)
 }
 
