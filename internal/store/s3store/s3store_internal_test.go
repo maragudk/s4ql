@@ -233,21 +233,28 @@ func (a *authority) server(t *testing.T) *httptest.Server {
 func TestRequest_refusal(t *testing.T) {
 	t.Run("should take a refusal for one only if the request went out once", func(t *testing.T) {
 		c := &Client{log: discard()}
-		for _, op := range []string{opCreate, opSwap} {
-			r := &request{c: c, op: op, status: http.StatusPreconditionFailed, code: "PreconditionFailed"}
+		tests := []struct {
+			op   string
+			want error
+		}{
+			{op: opCreate, want: store.ErrExists},
+			{op: opSwap, want: store.ErrChanged},
+		}
+		for _, tc := range tests {
+			r := &request{c: c, op: tc.op, status: http.StatusPreconditionFailed, code: "PreconditionFailed"}
 			r.attempts.Store(1)
 			_, err := r.refusal()
-			is.True(t, errors.Is(err, store.ErrExists) || errors.Is(err, store.ErrChanged))
+			is.True(t, errors.Is(err, tc.want), tc.op)
 
 			// A second attempt can be refused because the first was applied.
 			r.attempts.Store(2)
 			_, err = r.refusal()
-			is.True(t, err == nil, op)
+			is.True(t, err == nil, tc.op)
 
 			// No count means that the count did not reach the transport, and nothing is known.
 			r.attempts.Store(0)
 			_, err = r.refusal()
-			is.True(t, err == nil, op)
+			is.True(t, err == nil, tc.op)
 		}
 	})
 }
