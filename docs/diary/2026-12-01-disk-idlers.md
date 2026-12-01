@@ -49,3 +49,92 @@ The idler arms a fault outside `run.disk`, so `run.stopped` must still see the k
 ### Future work
 
 The counts over 1,000 seeds, the minimums, and a fourth planted bug are in the next steps.
+
+## Step 2: counts over 1,000 seeds, minimums, and a fourth planted bug
+
+**Author:** builder (disk-idlers)
+
+### Prompt Context
+
+**Verbatim prompt:** "Its own `reaches` minimums, chosen from what the seeds really reach (count over 1,000 seeds, set each minimum well below the count so that it does not flake, and record the counts) [...] `S4QL_SIM_SEEDS=1000 go test -count=1 -run '^TestSimulation$' ./internal/core/` passes (report the time)."
+**Interpretation:** run the whole core simulation at the nightly's size, record the variant's counts, and set the minimums by the file's rule.
+**Inferred intent:** make the variant hold in the nightly and make its reach visible.
+
+### What I did
+
+Ran `S4QL_SIM_SEEDS=1000 go test -count=1 -run '^TestSimulation$' -timeout 150m -v ./internal/core/` with `GOTMPDIR` and `TMPDIR` on `/Volumes/990/s4ql/disk-idlers/tmp`: all seven workloads passed in 579 s, the variant in 6 minutes of it, no seed found anything. Set `diskIdleReaches` from the 20 default seeds by the rule of the file (a quarter of each kind reached four times), forced by a temporary impossible minimum (`{"stops": 1 << 40}`) so that the test printed "the minimums from this run", plus 1 for the releases and suspended scans after the idler's own stop (3 and 2 in 20 seeds). Ran the three planted bugs at `S4QL_SIM_SEEDS=1000`: found in 868, 107, and 85 of 1,000 seeds, controls and clean runs 0 of 1,000, 271 s for the three.
+
+A trial plant of the review's fault 5 (`DB.endError` returns nil once `DB.Close` has begun) was found by the variant at once (seeds 0, 1, 2, 11), where the workload `disk` and 200 seeds had not found it; so it became a fourth planted bug, `closeHidesStop`, found in 170 of 1,000 seeds, control and clean 0 of 1,000, 195 s.
+
+### Why
+
+The brief asked for the counts and the time; the fourth bug turned an open item of the review into a guarded branch for one more entry in the bug list.
+
+### What worked
+
+The counts over 1,000 seeds are large for every call: 271 (suspended scan) to 477 (scan) calls after a stop, 85 to 119 of each after both an end for the lease and a stop, and 3,197 stops by the idler's own read.
+
+### What didn't work
+
+The default 20 seeds reach no commit after both an end for the lease and a stop, so that kind has no minimum; `commitLeaseOverStop` and `scanLeaseOverStop`, which CI must find four times in 200 seeds, stand in for it. The first monitor that waited for the long run printed the variant's counts from the wrong subtest, because the parallel subtests' log lines interleave; filtering the "in the traces:" line by a nonzero marker of the variant found the right one.
+
+### What I learned
+
+A stop by another task while a transaction sits idle is usually followed by the supervisor's close before the idler wakes, which is exactly the state of fault 5: the variant reaches "a failure stop, then `DB.Close`, then an ending call" without trying.
+
+### What was tricky
+
+Nothing beyond the interleaved log.
+
+### What warrants review
+
+The minimums of 1 for kinds reached 2 and 3 times break the file's rule of four; the brief asked for those kinds, and `diskReaches` keeps minimums of 1 the same way.
+
+### Future work
+
+None beyond the next step.
+
+## Step 3: self-review and fixes
+
+**Author:** builder (disk-idlers)
+
+### Prompt Context
+
+**Verbatim prompt:** "Self-review with the `fabrik:code-review` skill before the pull request."
+**Interpretation:** two competing reviewers over `git diff origin/main...HEAD`, act on what both found and on anything serious.
+**Inferred intent:** catch what I missed before the lead reviews.
+
+### What I did
+
+Both reviewers found: a read that SQLite's rollback swallows inside `Tx.endForLease` is not excused, and the variant makes such rollbacks routine (recorded as open in `/docs/todo/storage-core-tests.md`, not excused, since no seed of 1,000 shows it); the docs at HEAD lagged the fourth bug (committed); the early exits of `run.idleTx` (a statement of its own failed) counted their rollback as an idle one (now `rollback(idle, own)`, and only idle ones go through `run.metStop`; the 1,000-seed count of idle rollbacks after a stop went from 3,034 to 2,983, the rest unchanged); `run.disk` left `node.arming` set on a failed `Sleep` (reset); the deferred close of the reader ran when a crashed idler unwound (the close moved to `run.diskIdler`, after `run.idleTx`); `DB.endError` read `d.closing` on every call only for the bug (now read only inside the branch, when the bug is planted); the doc of `run.idleTx` said it makes a call where it only rolls back without a stop (fixed, also in the todo); a comment looked outward at the Makefile's browser shard (dropped); a long line and a duplicate comment (fixed). One reviewer alone noted that `rollbackIgnoresStop`'s control can in principle find the bug, since `run.write` met 2 such rollbacks in 1,000 seeds; the todo now says so instead of "never".
+
+The browser build of the variant then failed: "the workload reached "transactions abandoned" 0 times, and must reach it 1 times at least", because without a small page cache no statement fails for the disk. That minimum was dropped. In the browser build (`make test-browser BROWSERPKGS=./internal/core/ BROWSERFLAGS="-v -run ^TestSimulation\$\$/idle_while_a_disk"`, and one call per bug, since a `|` in `BROWSERFLAGS` becomes a pipe in the recipe's shell) the variant and all four bugs pass; the bugs are found by seeds 0-3, 30/41/45/47, 44/47/61/70, and 0/11/13/19.
+
+### Why
+
+The swallowed read is a real but unobserved path; the brief says not to widen an excuse without a seed that shows the cause.
+
+### What worked
+
+The fixes left every other count of the 1,000 seeds as it was, which confirms that only the trace text of the early rollbacks moved.
+
+### What didn't work
+
+My first try at the `arming` reset split `run.disk` into two functions; it was larger than the one-line fix and I reverted it with `git checkout internal/core/simulation_test.go`. The first browser command, with a `|` in `-run`, printed nothing, because the recipe's shell took the `|` for a pipe.
+
+### What I learned
+
+`BROWSERFLAGS` is spliced unquoted into a shell line, so a `-run` pattern with alternatives has to be split into several runs.
+
+### What was tricky
+
+Keeping the counts consistent across the code comment, the todo, and the diary after the recount.
+
+### What warrants review
+
+The open item on swallowed reads inside `Tx.endForLease`: if the nightly ever reports "failed 1 reads, and the instance did not stop for it" in the variant, this is the first suspect.
+
+### Future work
+
+- Excuse a read swallowed by the lease task's rollback, once a seed shows it.
+- `Release`, `RollbackTo`, `Keys`, and a scan after an end for the lease alone are not made by the idler.
