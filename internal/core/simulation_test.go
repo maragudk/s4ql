@@ -731,6 +731,18 @@ func isNull(v *s4qlpb.Value) bool {
 	return v.WhichKind() == s4qlpb.Value_Null_case
 }
 
+// wentOn checks that err, of the given call of a caller of n, is a stop if it carries a failure of
+// the disk of n, a local failure or the error of the operation that the last fault armed on the
+// disk fails, since a local failure stops the instance before the call that met it returns. It
+// reports whether err broke the rule.
+func (r *run) wentOn(ctx context.Context, n *node, what string, err error) bool {
+	if (errors.Is(err, core.ErrLocal) || ioFault(n.armedKind(), err)) && !errors.Is(err, core.ErrStopped) {
+		r.o.violate(ctx, r.c.world, "the %v of %v failed for the disk, and the instance went on serving after a failed %v: %v", what, n.name, n.armedKind(), err)
+		return true
+	}
+	return false
+}
+
 // errAbandon is the error of a statement after which a caller gives its transaction up, because the
 // instance refused it for a reason that the faults explain.
 var errAbandon = errors.New("abandon")
@@ -746,9 +758,7 @@ func (r *run) statement(ctx context.Context, n *node, tx *core.Tx, m *mtx) error
 		if se, ok := errors.AsType[*sqlite.Error](err); ok && (se.Code == 778 || se.Code == 13) {
 			r.c.world.Trace(ctx, "the %v of %v failed for a failed write of the cache", what, n.name)
 		}
-		// A local failure stops the instance before the call that met it returns.
-		if (errors.Is(err, core.ErrLocal) || ioFault(n.armedKind(), err)) && !errors.Is(err, core.ErrStopped) {
-			r.o.violate(ctx, r.c.world, "the %v of %v failed for the disk, and the instance went on serving: %v", what, n.name, err)
+		if r.wentOn(ctx, n, what, err) {
 			return errAbandon
 		}
 		if expected(err) {
@@ -1048,7 +1058,7 @@ func (r *run) write(ctx context.Context, n *node, d *core.DB) {
 		o.unknownCommits.Add(1)
 	default:
 		o.failedCommits.Add(1)
-		if !expected(err) {
+		if !r.wentOn(ctx, n, "commit", err) && !expected(err) {
 			o.violate(ctx, world, "commit of transaction %v: %v", id, err)
 		}
 	}

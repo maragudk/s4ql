@@ -112,7 +112,7 @@ func replay(c *conn, name format.Name, body io.Reader, tick func() error, bugs b
 		}
 		n, err := apply(c, change)
 		if err != nil {
-			kind := classify(err)
+			kind := bugs.classify(err)
 			if kind == kindLocal && bugs.localAsBroken {
 				// The planted bug.
 				kind = kindOther

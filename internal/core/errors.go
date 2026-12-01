@@ -158,6 +158,11 @@ const (
 // writing. Out of memory and SQLite's protocol error count as one too, for simplicity. "Busy" is
 // its own kind, and never a local I/O failure.
 func classify(err error) errorKind {
+	return bugs{}.classify(err)
+}
+
+// classify an error from the cache as [classify] does, with the planted bugs b.
+func (b bugs) classify(err error) errorKind {
 	var sqliteErr *sqlite.Error
 	if !errors.As(err, &sqliteErr) {
 		return kindOther
@@ -166,8 +171,13 @@ func classify(err error) errorKind {
 	switch sqliteErr.Code.Primary() {
 	case 5: // SQLITE_BUSY
 		return kindBusy
+	case 13: // SQLITE_FULL
+		if b.fullNotLocal {
+			// The planted bug.
+			return kindOther
+		}
+		return kindLocal
 	case 10, // SQLITE_IOERR
-		13, // SQLITE_FULL
 		14, // SQLITE_CANTOPEN
 		11, // SQLITE_CORRUPT
 		26, // SQLITE_NOTADB

@@ -1299,14 +1299,25 @@ var plantedBugs = []plantedBug{
 		// and stop the instance. The control has no small page cache.
 		bug:      "writeFailsTxOnly",
 		name:     "a failed write of the cache in a statement that fails the transaction and does not stop the instance",
-		workload: plant(disking("write", "full-disk write"), "writeFailsTxOnly"),
+		workload: plant(disking("write"), "writeFailsTxOnly"),
 		control: new(plant(func() workload {
-			w := disking("write", "full-disk write")
+			w := disking("write")
 			w.smallCaches = false
 			return w
 		}(), "writeFailsTxOnly")),
-		symptoms:   []string{"failed for the disk, and the instance went on serving"},
+		symptoms:   []string{"the instance went on serving after a failed write:"},
 		smallCache: true,
+	},
+	{
+		// The bug changes what the instance does with SQLITE_FULL where an error of the cache is
+		// asked whether it stops the instance: in statements, in the commit before its manifest swap,
+		// and in a catch-up. The commit after its swap and a checkpoint stop for any error. The
+		// control fails writes with SQLite's I/O error and not with SQLITE_FULL.
+		bug:      "fullNotLocal",
+		name:     "a full disk that is not taken for a local failure",
+		workload: plant(disking("full-disk write"), "fullNotLocal"),
+		control:  new(plant(disking("write"), "fullNotLocal")),
+		symptoms: []string{"the instance went on serving after a failed full-disk write", "full-disk writes, and the instance did not stop for it"},
 	},
 }
 

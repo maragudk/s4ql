@@ -562,7 +562,7 @@ func (d *DB) cacheError(ctx context.Context, operation string, err error) error 
 	switch {
 	case err == nil:
 		return nil
-	case classify(err) == kindLocal || errors.Is(err, ErrCacheVersion) || errors.Is(err, errTxEnded):
+	case d.bugs.classify(err) == kindLocal || errors.Is(err, ErrCacheVersion) || errors.Is(err, errTxEnded):
 		return d.stop(ctx, fmt.Errorf("%w: %v: %w", ErrLocal, operation, err))
 	case classify(err) == kindBusy:
 		d.event(ctx, slog.LevelWarn, eventBusy, slog.String(attrOperation, operation), slog.String(attrOutcome, "busy"), errAttr(err))

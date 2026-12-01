@@ -87,6 +87,9 @@ type bugs struct {
 	// [ErrLogBroken].
 	localAsBroken bool
 	// writeFailsTxOnly makes a statement of a write transaction that meets a failed write of the
-	// cache, or a full disk, fail the transaction and not stop the instance.
+	// cache, SQLITE_IOERR_WRITE, fail the transaction and not stop the instance.
 	writeFailsTxOnly bool
+	// fullNotLocal makes [bugs.classify] take SQLITE_FULL for an error that is no local I/O failure,
+	// where the instance asks whether an error of the cache stops it.
+	fullNotLocal bool
 }
