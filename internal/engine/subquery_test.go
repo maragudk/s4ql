@@ -303,13 +303,7 @@ func TestEngine_subquery(t *testing.T) {
 			for _, src := range subquerySetUp {
 				is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
 			}
-			for _, c := range []*engine.Conn{i.c, p.other.c} {
-				is.NotError(t, c.Begin(t.Context()))
-			}
-			for _, src := range oracleBegin(false) {
-				is.Equal(t, "", p.o.run(t, src).err, src)
-			}
-			p.inTx = true
+			p.beginTx(false)
 			// A change of the transaction, which the subqueries after it read.
 			is.Equal(t, "", p.step(stmttest.Call{Src: "insert into u values (4, 'a', 9)", Supported: true}))
 			for _, c := range append(slices.Clone(subqueryReads), subqueryWrites...) {
@@ -317,17 +311,7 @@ func TestEngine_subquery(t *testing.T) {
 					t.Fatal(failure)
 				}
 			}
-			for _, c := range []*engine.Conn{i.c, p.other.c} {
-				if commit {
-					is.NotError(t, c.Commit(t.Context()))
-				} else {
-					is.NotError(t, c.Rollback(t.Context()))
-				}
-			}
-			for _, src := range oracleEnd(false, commit) {
-				is.Equal(t, "", p.o.run(t, src).err, src)
-			}
-			p.inTx = false
+			p.endTx(commit)
 			is.Equal(t, p.o.state(t), i.state())
 			// After a restart with an empty cache, the log gives the same rows, and the subqueries read
 			// them.
@@ -348,13 +332,7 @@ func TestEngine_subquery(t *testing.T) {
 		for _, src := range subquerySetUp {
 			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
 		}
-		for _, c := range []*engine.Conn{i.c, p.other.c} {
-			is.NotError(t, c.BeginReadOnly(t.Context()))
-		}
-		for _, src := range oracleBegin(true) {
-			is.Equal(t, "", p.o.run(t, src).err, src)
-		}
-		p.inTx, p.readOnly = true, true
+		p.beginTx(true)
 		for _, c := range append(slices.Clone(subqueryReads), subqueryWrites...) {
 			if failure := p.step(c.call()); failure != "" {
 				t.Fatal(failure)
