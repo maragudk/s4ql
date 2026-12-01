@@ -1048,7 +1048,7 @@ func TestPair_arithmetic(t *testing.T) {
 			}
 			y := tally{}
 			run(t, newPair(t, i, y), i, arithmeticCases)
-			for _, kind := range []string{"excused: " + excusedArithmeticType, "excused: " + excusedEvaluation, comparedWithSQLite, "reached: " + modeledDue} {
+			for _, kind := range []string{"excused: " + excusedArithmeticType, "excused: " + excusedEvaluation, comparedWithSQLite, "reached: " + modeledDue, "reached: " + writeOrderJudged, "reached: " + writeOrderCame} {
 				is.True(t, y[kind] > 0, kind)
 			}
 		}
@@ -1068,7 +1068,7 @@ func TestPair_arithmetic(t *testing.T) {
 			run(t, newPair(t, i, y), i, arithmeticCalls(rand.New(rand.NewPCG(seed, 0xa1)), 40))
 		}
 		t.Log(y)
-		for _, kind := range []string{"excused: " + excusedArithmeticType, "excused: " + excusedEvaluation, comparedWithSQLite, "reached: " + modeledDue} {
+		for _, kind := range []string{"excused: " + excusedArithmeticType, "excused: " + excusedEvaluation, comparedWithSQLite, "reached: " + modeledDue, "reached: " + writeOrderJudged, "reached: " + writeOrderCame} {
 			is.True(t, y[kind] > 0, kind)
 		}
 	})

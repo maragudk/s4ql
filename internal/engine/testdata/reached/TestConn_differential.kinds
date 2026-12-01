@@ -201,3 +201,7 @@
 # "reached: subquery whose value was that of its one first row".
 7	reached: subquery that gave ErrSubqueryRows
 106	reached: subquery whose value was NULL
+# The rules of order of a write of 2026-12-01: a third of the total of the recount that day of a
+# write that pair.writeOrder judged, and of one whose first failure was due and came.
+180	reached: exact write errors: an update or a delete judged by the rules of order
+32	reached: exact write errors: the first failure by the rules of order, due and given

@@ -1011,3 +1011,9 @@
 # Renamed, as it counts a subquery of one row now, not one first row among several:
 #   153	reached: subquery whose value was that of its one first row
 28	reached: subquery that gave ErrSubqueryRows
+# The rules of order of a write of 2026-12-01: a third of the total of the recount that day of a
+# write that pair.writeOrder judged, of one whose first failure was due and came, and of the one
+# case left loose that runs reach three times, a write that gave a text or a record too long.
+302	reached: exact write errors: an update or a delete judged by the rules of order
+32	reached: exact write errors: the first failure by the rules of order, due and given
+12	reached: exact write errors: loose, a text or a record too long
