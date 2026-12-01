@@ -1294,12 +1294,13 @@ var plantedBugs = []plantedBug{
 		// catch-up does after an open and while the instance serves. With SQLite's page cache of 2 MB
 		// a read fails there almost only in a catch-up after a reopen, whose page cache is cold: 4 of
 		// the first 194 seeds found the bug then, and 4 of the first 41 with a small page cache on
-		// half of the nodes. The control fails only syncs and spool files, which no change of a
-		// replay touches.
+		// half of the nodes. A small page cache spills pages to the write-ahead log inside a replay,
+		// and its syncs fail there too: a control that failed syncs found the bug in 10 of 1,000
+		// seeds. The control fails only spool files, which no change of a replay touches.
 		bug:        "localAsBroken",
 		name:       "a local failure in replay that is reported as a broken log",
 		workload:   plant(disking("read", "write", "full-disk write"), "localAsBroken"),
-		control:    new(plant(disking("sync", "spool read", "spool write"), "localAsBroken")),
+		control:    new(plant(disking("spool read", "spool write"), "localAsBroken")),
 		symptoms:   []string{"stopped for a broken log after its disk failed"},
 		smallCache: true,
 	},
@@ -1332,11 +1333,13 @@ var plantedBugs = []plantedBug{
 	{
 		// A scan of a write transaction reads the cache when its pages are not in SQLite's page cache,
 		// which a small page cache makes common. A read transaction's scan keeps its error under the
-		// bug. The control fails only syncs and spool files, which no scan touches.
+		// bug. A scan of a write transaction with a small page cache also spills pages to the
+		// write-ahead log, whose syncs fail there too: a control that failed syncs found the bug in 8
+		// of 1,000 seeds. The control fails only spool files, which no scan touches.
 		bug:        "scanEndsAtError",
 		name:       "a failed read in a scan of a write transaction that ends the rows",
 		workload:   plant(disking("read"), "scanEndsAtError"),
-		control:    new(plant(disking("sync", "spool read", "spool write"), "scanEndsAtError")),
+		control:    new(plant(disking("spool read", "spool write"), "scanEndsAtError")),
 		symptoms:   []string{"gave its rows without an error after the disk of"},
 		smallCache: true,
 	},

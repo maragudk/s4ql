@@ -412,9 +412,12 @@ type node struct {
 	// vfs that the node opens its cache through, with the workload's syncs, or nil. spools are the
 	// faults of its spool files, with the workload's disk faults, or nil. faultsAtOpen is the number
 	// of failures that both had made when the database that is current was opened: see [node.faults].
+	// swallowed is the number of failed reads since then that SQLite's rollback swallowed: the
+	// database need not stop for them, and may, when SQLite reports the failure at a later step.
 	vfs          *faultvfs.VFS
 	spools       *spoolFaults
 	faultsAtOpen atomic.Int64
+	swallowed    atomic.Int64
 	// releases counts the events of the tries to release the lease of the database that is current,
 	// under the scheduler.
 	releases atomic.Int64
@@ -997,7 +1000,7 @@ func (r *run) write(ctx context.Context, n *node, d *core.DB) {
 	// fails, as TestTx_readFails shows: so such a read needs no stop.
 	swallowed := func(faults int) {
 		if failed := n.faults() - faults; failed > 0 && d == n.current() && !isStopped(d) && n.armedKind() == "read" {
-			n.faultsAtOpen.Add(int64(failed))
+			n.swallowed.Add(int64(failed))
 			world.Trace(ctx, "the rollback of SQLite swallowed the failed read of %v", n.name)
 		}
 	}
@@ -1208,6 +1211,7 @@ func (r *run) open(ctx context.Context, n *node) (*core.DB, error) {
 		options.Logger = slog.New(traceHandler{h: r.c.world, o: r.o, releases: &n.releases})
 	}
 	n.faultsAtOpen.Store(int64(n.faults()))
+	n.swallowed.Store(0)
 	d, err := core.Open(ctx, n.host, n.client, n.path, prefix, options)
 	if err != nil {
 		return nil, err
@@ -1231,7 +1235,7 @@ func (r *run) close(ctx context.Context, n *node, d *core.DB) {
 	// open is a local I/O failure, which stops the instance at once, and no task arms a fault while
 	// it is stopped, so one open fails one operation at the most, and the stop is for it. The close
 	// itself may fail an operation too, which is not counted.
-	if failed := int64(n.faults()) - n.faultsAtOpen.Load(); failed > 1 || (failed == 1 && !localFault(n.armedKind(), d.Err())) {
+	if failed := int64(n.faults()) - n.faultsAtOpen.Load() - n.swallowed.Load(); failed > 1 || (failed == 1 && !localFault(n.armedKind(), d.Err())) {
 		r.o.violate(ctx, r.c.world, "the cache of %v failed %v %vs, and the instance did not stop for it: %v", n.name, failed, n.armedKind(), d.Err())
 	}
 	err := d.Close(ctx)

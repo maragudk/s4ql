@@ -96,7 +96,12 @@ jobs:
   # the seeds and counts how many find it, where CI stops at the fourth of at most 200, and its
   # control and its run without the bug run all the seeds too, where CI runs 10. Without the race
   # detector and the sanitizer, which slow the simulation down and change nothing in its trace, in
-  # shards by internal/testshard.
+  # shards by internal/testshard. The shard that took the least time, the fourth, then runs
+  # TestSimulation of the core with S4QL_SIM_SEEDS, each workload on all the seeds, where CI runs 10
+  # to 40 of each, and each seed twice; its workloads then check only that two runs of a seed agree
+  # and that no seed finds anything, since their least numbers are those of CI's seeds, which are
+  # among these. At 1,000 seeds it took 15 minutes on a developer's machine on 2026-12-01, as long as
+  # its longest workload, the late writes, with the workloads in parallel.
   simulation-core:
     runs-on: ubuntu-latest
     timeout-minutes: 180
@@ -119,6 +124,12 @@ jobs:
           S4QL_SIM_SEEDS: ${{ env.SEEDS }}
           S4QL_TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: go test -count=1 -run '^TestSimulation_plantedBugs$' -timeout 150m -v ./internal/core/
+
+      - name: Run the simulation of the core on many seeds of each workload
+        if: ${{ !cancelled() && matrix.shard == 4 }}
+        env:
+          S4QL_SIM_SEEDS: ${{ env.SEEDS }}
+        run: go test -count=1 -run '^TestSimulation$' -timeout 150m ./internal/core/
 
   # TestSimulation_plantedBugs of the engine with S4QL_ENGINE_SIM_SEEDS, under which each planted bug
   # runs all the seeds, where CI stops at the second of at most 100 that finds it by its own
