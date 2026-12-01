@@ -76,7 +76,7 @@ The engine's differential pair accepted any evaluation error of a write that SQL
   - A path that forces only the direction (`Engine.SetPath(engine.Path{Backward: true})`) makes a write read backward, and `Engine.Forced` does not report it. I added `Engine.Directed` to `/internal/engine/export_test.go`, and a forced direction is loose like a forced path.
   - A write whose first failure in the walk was a NOT NULL constraint was counted as judged without being compared. Now the engine must give SQLite's `NOT NULL constraint failed` of the walk's column there, and a success or another error fails.
 - Recounted both `.tsv` files. The floors stay; the tally of a first failure that came now counts NOT NULL too (130 and 101).
-- Ran `go test -count=1 -p 3 -v -run '^TestDifferential$' -timeout 40m ./internal/engine/ -sequences 400`; the result is recorded below.
+- Ran `go test -count=1 -p 3 -v -run '^TestDifferential$' -timeout 40m ./internal/engine/ -sequences 400` with the final code. It passed in 15 minutes 22 seconds of wall time (921 s of test time, on a machine with other runs), more than the 6 minutes the brief expected. No statement failed the rules of order. The tallies: 9,169 writes judged, 1,317 whose due first failure came, 283 loose for a text or a record too long, 16 loose for a new key after a change, and none for an unmodelled access, a forced path, or a walk that SQLite refuses.
 
 ### Why
 

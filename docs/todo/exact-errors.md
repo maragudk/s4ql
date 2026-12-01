@@ -36,7 +36,7 @@ Planted in selects too, (c) and (d) are found by the other checks of selects fir
 
 ### Kept loose, each counted
 
-Each is judged by `pair.justify` and `pair.due` as before, behind a named tally:
+Each is judged by `pair.justify` and `pair.due` as before, behind a named tally. At the nightly's size, 400 sequences of each profile of `TestDifferential`, which passed on 2026-12-01 in 15 minutes, the rules of order judged 9,169 writes, of which 1,317 gave the first failure that was due; 283 wrote a text or a record too long (24 of `mixed`, 23 of `arithmetic`, 5 of `several`, 231 of `textfunctions`), 16 met a new key after a change, and none had an access that the model does not take, a forced path, or a walk that SQLite refuses.
 
 - **A write that gave `string or blob too big`** ("loose, a text or a record too long"): 38 in `TestDifferential` at the default size, 4 of `arithmetic` and 34 of `textfunctions`, and none in `TestConn_differential`. Which text comes first is the rules of text's, which the roadmap marks open; the text checks (`pair.textDifference` and its excuses) are untouched. The walk models no text that is too long, and no record that is too long.
 - **An update that sets the key and gave `UNIQUE constraint failed` after it changed a row before the walk's first evaluation error** ("loose, a new key that may meet another before the evaluation error"): the walk does not look up the new keys. Once in the generated calls of `TestPair_arithmetic` and once in `TestConn_differential` at the default size, below the three times that a floor needs.
