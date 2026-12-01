@@ -893,13 +893,7 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 		if i >= len(runs) || !reaches(src, runs[i]) {
 			continue
 		}
-		var bound []any
-		for _, a := range runs[i] {
-			if v, ok := stmttest.Integers([]any{a}); ok {
-				a = v[0]
-			}
-			bound = append(bound, converted(a))
-		}
+		bound := boundArgs(runs[i])
 		for _, what := range stmttest.NullCases(columns, insert, bound) {
 			count(what + " " + kind(o))
 		}
@@ -1051,13 +1045,7 @@ func (p *pair) reachSubquery(src string, s stmt.Statement, runs [][]any, got out
 	if columns == nil || len(runs) == 0 || len(runs[0]) != s.Parameters() || argumentRefusal(runs[0]) != "" {
 		return
 	}
-	var bound []any
-	for _, a := range runs[0] {
-		if v, ok := stmttest.Integers([]any{a}); ok {
-			a = v[0]
-		}
-		bound = append(bound, converted(a))
-	}
+	bound := boundArgs(runs[0])
 	if p.subqueryRefusal(src, s, bound, o, true) != "" {
 		return
 	}
@@ -1121,15 +1109,7 @@ func (p *pair) reachSubquery(src string, s stmt.Statement, runs [][]any, got out
 		if leading == nil {
 			continue
 		}
-		var by []string
-		for _, c := range sub.OrderBy {
-			term := stmttest.Quote(c.Name.Value)
-			if c.Descending {
-				term += " desc"
-			}
-			by = append(by, term)
-		}
-		text, args := stmttest.SelectText(&stmt.Select{Table: sub.Table, Columns: leading, Where: sub.Where}, bound, " order by "+strings.Join(by, ", ")+" limit 2")
+		text, args := stmttest.SelectText(&stmt.Select{Table: sub.Table, Columns: leading, Where: sub.Where}, bound, orderByClause(sub.OrderBy)+" limit 2")
 		if first := run(tb, o, callQuery, text, [][]any{args}, mattnText); first.failed == "" && len(first.rows) == 2 && first.rows[0] == first.rows[1] {
 			count("subquery of LIMIT 1 whose first two rows tie under its ORDER BY but for the key")
 			count(statement + ": subquery of LIMIT 1 whose first two rows tie under its ORDER BY but for the key")
@@ -1202,13 +1182,7 @@ func (p *pair) reachWhere(sel *stmt.Select, runs [][]any, got outcome, o runner,
 			reachValueFirst(sel, nil, kind(out), -1, count)
 			continue
 		}
-		var bound []any
-		for _, a := range runs[i] {
-			if v, ok := stmttest.Integers([]any{a}); ok {
-				a = v[0]
-			}
-			bound = append(bound, converted(a))
-		}
+		bound := boundArgs(runs[i])
 		for _, what := range stmttest.WhereCases(columns, sel, bound) {
 			count(what + " " + kind(out))
 		}
@@ -1251,13 +1225,7 @@ func (p *pair) reachOrder(sel *stmt.Select, runs [][]any, got outcome, o runner,
 		if !reachesSelect(sel, runs[i]) {
 			continue
 		}
-		var bound []any
-		for _, a := range runs[i] {
-			if v, ok := stmttest.Integers([]any{a}); ok {
-				a = v[0]
-			}
-			bound = append(bound, converted(a))
-		}
+		bound := boundArgs(runs[i])
 		if sel.Limit.Parameter > 0 {
 			if refusal := limitRefusal(columns, sel, bound); refusal != "" {
 				which, _, _ := strings.Cut(refusal[strings.Index(refusal, "which is ")+len("which is "):], ", for LIMIT")
@@ -1338,13 +1306,7 @@ func (p *pair) reachChange(s stmt.Statement, runs [][]any, got outcome, o runner
 			reachValueFirst(&stmt.Select{Where: where, Subqueries: subqueriesIn(s)}, nil, kind(out), -1, count)
 			continue
 		}
-		var bound []any
-		for _, a := range runs[i] {
-			if v, ok := stmttest.Integers([]any{a}); ok {
-				a = v[0]
-			}
-			bound = append(bound, converted(a))
-		}
+		bound := boundArgs(runs[i])
 		sel, selArgs := stmttest.SelectOf(s, bound)
 		rows := -1
 		if affected != "" {
@@ -2486,15 +2448,7 @@ func (p *pair) orderedDiffers(sel *stmt.Select, args []any, got, want []string, 
 		}
 		return ""
 	}
-	var by []string
-	for _, c := range sel.OrderBy {
-		term := stmttest.Quote(c.Name.Value)
-		if c.Descending {
-			term += " desc"
-		}
-		by = append(by, term)
-	}
-	orderBy := " order by " + strings.Join(by, ", ")
+	orderBy := orderByClause(sel.OrderBy)
 	src, bound := stmttest.SelectText(sel, args, orderBy)
 	all := run(tb, o, callQuery, src, [][]any{bound}, mattnText)
 	if all.failed != "" {
@@ -2533,6 +2487,22 @@ func (p *pair) orderedDiffers(sel *stmt.Select, args []any, got, want []string, 
 		start = end
 	}
 	return ""
+}
+
+// orderByClause for cols, prefixed with a space, or "" when cols is empty.
+func orderByClause(cols []stmt.OrderColumn) string {
+	if len(cols) == 0 {
+		return ""
+	}
+	by := make([]string, 0, len(cols))
+	for _, c := range cols {
+		term := stmttest.Quote(c.Name.Value)
+		if c.Descending {
+			term += " desc"
+		}
+		by = append(by, term)
+	}
+	return " order by " + strings.Join(by, ", ")
 }
 
 // checkQuoted s4ql's outcome got of src, which holds the statement s, run where SQLite runs on o,
@@ -3285,19 +3255,7 @@ func (p *pair) subqueryRows(q stmt.Select, args []any, o runner) ([]string, bool
 	if !stmttest.HasExpression(&stmt.Select{Where: q.Where}) && stmttest.WhereRule("t", inner, q.Where, args) != "" {
 		return nil, false
 	}
-	var by []string
-	for _, c := range q.OrderBy {
-		term := stmttest.Quote(c.Name.Value)
-		if c.Descending {
-			term += " desc"
-		}
-		by = append(by, term)
-	}
-	orderBy := ""
-	if by != nil {
-		orderBy = " order by " + strings.Join(by, ", ")
-	}
-	text, bound := stmttest.SelectText(&stmt.Select{Table: q.Table, Columns: q.Columns, Where: q.Where}, args, orderBy)
+	text, bound := stmttest.SelectText(&stmt.Select{Table: q.Table, Columns: q.Columns, Where: q.Where}, args, orderByClause(q.OrderBy))
 	rows := run(tb, o, callQuery, text, [][]any{bound}, mattnText)
 	if rows.failed != "" {
 		return nil, false
@@ -3939,23 +3897,6 @@ func knownGap(src string, got, want outcome) string {
 	return stmttest.KnownGap(src, m, w)
 }
 
-// tables of SQLite's database, by their names as SQLite holds them.
-func (p *pair) tables() []string {
-	tb := p.tb
-	tb.Helper()
-	rows, err := p.sqlite.QueryContext(tb.Context(), "select name from sqlite_schema where type = 'table' order by name collate binary")
-	is.NotError(tb, err)
-	var names []string
-	for rows.Next() {
-		var name string
-		is.NotError(tb, rows.Scan(&name))
-		names = append(names, name)
-	}
-	is.NotError(tb, rows.Err())
-	is.NotError(tb, rows.Close())
-	return names
-}
-
 // compareChanged reads back the table of src, if it holds an update or a delete, after the statement
 // ran on s4ql's runner s and SQLite's o, with s4ql's outcome got, whose outcomes were compared, through
 // a query of it on each, in the transaction where the statement ran, if it ran in one, and gives what
@@ -3995,22 +3936,8 @@ func (p *pair) compareChanged(src string, got outcome, s, o runner) string {
 // sides, through the pool, so that a table that only s4ql has is found too. It gives what differs,
 // or "".
 func (p *pair) compareTables() string {
-	tb := p.tb
-	tb.Helper()
-	names := p.tables()
-	for name := range p.created {
-		if !slices.ContainsFunc(names, func(n string) bool { return stmt.Name{Value: n}.Fold() == stmt.Name{Value: name}.Fold() }) {
-			names = append(names, name)
-		}
-	}
-	for _, name := range names {
-		src := "select * from " + stmttest.Quote(name)
-		got, want := run(tb, p.s4ql, callQuery, src, nil, s4qlText), run(tb, p.sqlite, callQuery, src, nil, mattnText)
-		if got.full() != want.full() {
-			return fmt.Sprintf("the table %q: s4ql holds\n%v\nand SQLite\n%v", name, got.full(), want.full())
-		}
-	}
-	return ""
+	p.tb.Helper()
+	return p.compareIn(p.s4ql, p.sqlite)
 }
 
 // restart the instance of s4ql: close it, and open a new one on the same database, with an empty
