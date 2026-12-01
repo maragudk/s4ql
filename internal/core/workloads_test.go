@@ -1393,6 +1393,37 @@ var plantedBugs = []plantedBug{
 		}(), "noReleaseAfterStop")),
 		symptoms: []string{"and holds the lease, and did not try to release it"},
 	},
+	{
+		// A write transaction meets a stop with its transaction of the cache intact only when it sits
+		// idle while another connection stops the instance, and rolls back before the instance is
+		// closed: a statement of its own that fails for the disk makes SQLite roll the transaction of
+		// the cache back. The control has no idle callers.
+		bug:      "rollbackIgnoresStop",
+		name:     "a rollback after a stop that returns nil while the transaction of the cache is intact",
+		workload: plant(diskIdleWorkload, "rollbackIgnoresStop"),
+		control:  new(plant(diskWorkload, "rollbackIgnoresStop")),
+		symptoms: []string{"rollback of an idle write transaction after a stop gave <nil>", "a rollback after a stop gave <nil>"},
+	},
+	{
+		// The commit must come after the instance ended the transaction for the lease and then
+		// stopped, which only an idle transaction whose instance is cut off and then stops reaches.
+		// The control has no idle callers.
+		bug:      "commitLeaseOverStop",
+		name:     "a commit after a stop that returns the error of the end for the lease",
+		workload: plant(diskIdleWorkload, "commitLeaseOverStop"),
+		control:  new(plant(diskWorkload, "commitLeaseOverStop")),
+		symptoms: []string{"the commit of an idle write transaction after a stop gave"},
+	},
+	{
+		// The scan must sit between two rows while the instance ends its transaction for the lease and
+		// then stops, which only the suspended scan of an idle caller does. The control has no idle
+		// callers.
+		bug:      "scanLeaseOverStop",
+		name:     "a scan after a stop that ends with the error of the end for the lease",
+		workload: plant(diskIdleWorkload, "scanLeaseOverStop"),
+		control:  new(plant(diskWorkload, "scanLeaseOverStop")),
+		symptoms: []string{"the suspended scan of an idle write transaction after a stop gave"},
+	},
 }
 
 // disking is [diskWorkload] whose disk fails only operations of the given kinds of
