@@ -44,14 +44,17 @@ const (
 )
 
 // Open the database file at path for reading and writing, creating it if it does not exist. The path
-// ":memory:" opens a new in-memory database, and "" opens a new temporary database on disk that is
-// deleted when it is closed. Extended result codes are enabled.
+// ":memory:" opens a new in-memory database, and "" opens a new temporary database that is deleted
+// when it is closed, which in the cgo build is on disk. Extended result codes are enabled.
 func Open(path string) (*Conn, error) {
 	return OpenVFS(path, "")
 }
 
 // OpenVFS is [Open] through the VFS registered under the name vfs, or through SQLite's default VFS
-// if vfs is empty.
+// if vfs is empty, which in the browser build is the VFS of browser/vfs.js. In the browser build,
+// opening runs the PRAGMAs for the compile options that the official build lacks, and the PRAGMA for
+// the page cache reads the database's schema, so a file that is not a database fails here and not at
+// the first statement.
 func OpenVFS(path, vfs string) (*Conn, error) {
 	return open(path, vfs, openReadWrite|openCreate|openExtendedResultCode)
 }
@@ -136,6 +139,8 @@ func (t Type) String() string {
 	}
 }
 
+// checkBind refuses a bind to the parameter at index i: on a finalized statement first, with
+// SQLITE_MISUSE, and then for an index out of range, with SQLITE_RANGE. It returns nil otherwise.
 func (s *Stmt) checkBind(i int) error {
 	if s.isFinalized() {
 		return errorFromCode(codeMisuse)

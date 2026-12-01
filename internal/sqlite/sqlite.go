@@ -239,6 +239,8 @@ func errorFromConn(db *C.sqlite3, rc C.int) error {
 	return &Error{Code: ResultCode(rc), Message: C.GoString(C.sqlite3_errmsg(db)), Offset: int(C.sqlite3_error_offset(db))}
 }
 
+// errorFromCode for the result code rc of a call on no connection, with SQLite's description of rc
+// as its message and no offset.
 func errorFromCode(rc int) error {
 	return errorFromConn(nil, C.int(rc))
 }
@@ -463,6 +465,7 @@ type Stmt struct {
 	progress *progress
 }
 
+// isFinalized reports whether [Stmt.Finalize] has freed the statement.
 func (s *Stmt) isFinalized() bool {
 	return s.stmt == nil
 }
