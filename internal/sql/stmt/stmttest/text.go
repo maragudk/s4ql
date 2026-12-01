@@ -102,13 +102,17 @@ func sameSlice(a, b []stmt.Condition) bool {
 	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0])
 }
 
-// textInner gives the WHERE of each subquery that cs references text, as [Sequence.textWhere] draws
-// it for the table of the subquery.
+// textInner gives the WHERE of each subquery that the hooks of the statement gave text, as
+// [Sequence.textWhere] draws it for the table of the subquery. It draws for every subquery, also
+// one that no condition of cs references any more, such as after [Sequence.textKeyWhere], so that
+// the draws do not depend on the conditions, but it records the edges of [Sequence.wroteEdge] only
+// of those that cs references, since the others never reach the statement.
 func (q *Sequence) textInner(cs []stmt.Condition) {
-	for _, c := range cs {
-		if c.Value.Subquery > 0 {
-			sub := &q.inner[c.Value.Subquery-1]
-			sub.Where = q.textWhere(nameOf(sub.Table.Raw, 0), sub.Where)
+	for i := range q.inner {
+		k := len(q.textEdges)
+		q.inner[i].Where = q.textWhere(nameOf(q.inner[i].Table.Raw, 0), q.inner[i].Where)
+		if !slices.ContainsFunc(cs, func(c stmt.Condition) bool { return c.Value.Subquery == i+1 }) {
+			q.textEdges = q.textEdges[:k]
 		}
 	}
 }
@@ -615,10 +619,13 @@ func (q *Sequence) textSet(table stmt.Name, set []stmt.Assignment) []stmt.Assign
 					e = concatNode(columnNode(q.otherText(r, shape, self)), columnNode(self))
 				}
 			case n < 8:
+				// The constant is drawn also where it is replaced, so that the draws stay the same, but
+				// its edge is not recorded then.
+				k := len(q.textEdges)
+				e = q.textEdgeConstant(r)
 				if r.IntN(2) == 0 {
+					q.textEdges = q.textEdges[:k]
 					e = q.textEdge(r, columnNode(self), q.textsOf(table.Fold(), column.Name.Value))
-				} else {
-					e = q.textEdgeConstant(r)
 				}
 			case n < 9:
 				e = []stmt.Expression{concatNode(valueNode(stmt.Null{}), columnNode(self)), hexNode(valueNode(stmt.Null{}))}[r.IntN(2)]
