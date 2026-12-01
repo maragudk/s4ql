@@ -1281,7 +1281,7 @@ func (r *run) endsWithStop(ctx context.Context, call string, cause, err error) {
 	if cause == nil || errors.Is(cause, core.ErrClosed) || errors.Is(err, cause) {
 		return
 	}
-	r.o.violate(ctx, r.c.world, "%v after the instance stopped for %v gave %v, which does not carry the cause", call, cause, err)
+	r.o.violate(ctx, r.c.world, "%v after a stop gave %v, which does not carry the cause of the stop: %v", call, err, cause)
 }
 
 // stopped checks why the database d of n stopped, closes it, and opens it again, as an application
