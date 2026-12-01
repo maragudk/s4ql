@@ -20,9 +20,10 @@ export const page = extract((state) => {
   const r = fig.getBoundingClientRect(), frame = fig.parentElement, fr = frame.getBoundingClientRect();
   const m = new w.DOMMatrix(w.getComputedStyle(fig).transform);
   const svg = $("dancer");
-  // The columns of the grid with a pixel of its pose, as px in the viewport: they stand on the line,
-  // and not the empty margin of its box.
-  const path = svg && svg.firstElementChild, bbox = path && path.getAttribute("d") ? path.getBBox() : { x: 0, width: 15 };
+  // The first and last column of the body of its pose, as the page gives them in data-cols, and as
+  // px in the viewport: they stand on the line, and not the empty margin of its box, nor the dots of
+  // a dizzy pose, which are in the air beside its head.
+  const cols = svg && svg.dataset.cols ? svg.dataset.cols.split(" ").map(Number) : [0, 14];
   const px = r.width / 15;
   return {
     site,
@@ -58,8 +59,8 @@ export const page = extract((state) => {
       aloft: fig.hasAttribute("data-aloft"),
       away: fig.dataset.away || "",
       portals: d.querySelectorAll(".portal").length,
-      left: r.left + px * bbox.x,
-      right: r.left + px * (bbox.x + bbox.width),
+      left: r.left + px * cols[0],
+      right: r.left + px * (cols[1] + 1),
       width: r.width,
       height: r.height,
       // Where its feet are without the lift of a poke, and the top line of its frame.
@@ -87,7 +88,7 @@ export const page = extract((state) => {
 export const watch = extract((state) => {
   const w = state.window, d = state.document;
   if (!w.__s4qlWatch) {
-    const out = { stallFrames: 0, stallMs: 0, restlessFrames: 0, restlessMs: 0 };
+    const out = { stallFrames: 0, stallMs: 0, restlessFrames: 0, restlessMs: 0, strayDrop: "" };
     let t = null, from = null;
     // count adds a frame to the count k while on is true, and starts it over otherwise.
     const count = (k, on, now) => {
@@ -102,7 +103,7 @@ export const watch = extract((state) => {
     const tick = (now) => {
       if (!from) {
         from = { stall: now, restless: now };
-        for (const k of Object.keys(out)) out[k] = 0;
+        for (const k of ["stallFrames", "stallMs", "restlessFrames", "restlessMs"]) out[k] = 0;
       }
       const html = d.documentElement, $ = (id) => d.getElementById(id);
       const fig = $("figure"), play = $("play"), reset = $("reset"), failure = $("failure");
@@ -126,6 +127,41 @@ export const watch = extract((state) => {
     };
     w.__s4qlWatch = out;
     w.requestAnimationFrame(tick);
+    // A drop of the figure, judged in the dispatch of the event that lets it go, so that no clock is
+    // involved: the figure's listener on its own element lands it, between this page's listener of
+    // the capture phase, which sees where its feet are while it is carried, and its listener of the
+    // bubble phase, which sees where it went. It goes away through the portals, or it is in the frame
+    // that it falls to, whose top line is level with its feet or below them, by page.js's 2 px, PX,
+    // and reaches over them.
+    // Only a press that started on the figure at rest and picked it up counts, and not under reduced
+    // motion, where a drop with no line under its feet lands on a line in view at once. The press of
+    // another pointer meanwhile, such as a second finger, does not end the one that is followed.
+    let pressed = null, held = null;
+    w.addEventListener("pointerdown", (e) => {
+      const fig = d.getElementById("figure");
+      if (fig && fig.contains(e.target) && !fig.hasAttribute("data-aloft") && !fig.dataset.away) pressed = e.pointerId;
+    }, true);
+    const up = (e) => {
+      const fig = d.getElementById("figure");
+      held = null;
+      if (!fig || e.pointerId !== pressed) return;
+      pressed = null;
+      if (!fig.hasAttribute("data-aloft") || w.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      const r = fig.getBoundingClientRect();
+      held = { x: r.left + r.width / 2, feet: r.bottom };
+    };
+    const landed = () => {
+      const fig = d.getElementById("figure"), h = held;
+      held = null;
+      if (!fig || !h || fig.dataset.away || out.strayDrop) return;
+      const frame = fig.parentElement, fr = frame.getBoundingClientRect();
+      if (frame.matches(".requests, .node, .box, .s3, .logs, .ask-box") && fr.top >= h.feet - 2.01 && fr.left - 0.5 <= h.x && h.x <= fr.right + 0.5) return;
+      out.strayDrop = `let go with its feet at ${Math.round(h.x)}, ${Math.round(h.feet)}, it went to ${frame.className || frame.tagName} from ${Math.round(fr.left)} to ${Math.round(fr.right)}, with its line at ${Math.round(fr.top)}`;
+    };
+    for (const type of ["pointerup", "pointercancel"]) {
+      w.addEventListener(type, up, true);
+      w.addEventListener(type, landed);
+    }
   }
   const o = w.__s4qlWatch;
   return { ...o };
