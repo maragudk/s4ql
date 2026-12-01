@@ -1189,7 +1189,7 @@ async function landing(p) {
         tried++;
         const d = await drop(x, y);
         if (Math.abs(d.held.x - x) > 0.5 || d.held.under.length || !d.away || Math.abs(d.feet - d.line) > 0.5) {
-          beside.push(`${Math.round(x - r.left)} px from the left of ${name(el)}: ${d.away ? "away" : "on " + name(d.frame)}, feet at ${Math.round(d.held.x)}`);
+          beside.push(`10 px ${x < r.left ? "left" : "right"} of ${name(el)}: ${d.away ? "away" : "on " + name(d.frame)}, feet at ${Math.round(d.held.x)}`);
         }
       }
     }
