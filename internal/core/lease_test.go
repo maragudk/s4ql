@@ -19,6 +19,7 @@ import (
 	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sim"
+	"maragu.dev/s4ql/internal/sqlite/faultvfs"
 	"maragu.dev/s4ql/internal/store"
 	"maragu.dev/s4ql/internal/store/simstore"
 )
@@ -1010,6 +1011,116 @@ func TestLease_openTx(t *testing.T) {
 		})
 	})
 
+	// The stop wins over the end for the lease: a transaction that the instance ended for its lease
+	// gives the error of the stop once the instance has stopped, from its calls, its commit, and its
+	// rollback.
+	for _, end := range []string{"rollback", "commit"} {
+		t.Run(fmt.Sprint("should give the error of the stop, and not that of the end for the lease, once the instance has stopped, from a transaction that it ended, ended by ", end), func(t *testing.T) {
+			bubble(t, func(t *testing.T, w *world) {
+				vfs, err := faultvfs.New()
+				is.NotError(t, err)
+				o := core.Options{}
+				o.VFS = vfs.Name()
+				var tx *core.Tx
+				var rtx *core.ReadTx
+				a, b := idleWhileLost(t, w, o, func(a *core.DB) {
+					var err error
+					tx, err = a.Begin(t.Context())
+					is.NotError(t, err)
+					is.NotError(t, tx.Upsert(t.Context(), "t1", row(3)))
+					rtx, err = startRead(t, a)
+					is.NotError(t, err)
+				})
+				isLeaseEnded(t, tx.Serving(t.Context()))
+
+				// The read transaction is still open, and its read of the table, the first from the file
+				// on its connection, fails and stops the instance.
+				vfs.Fail(faultvfs.Fault{Ops: faultvfs.Read, Files: faultvfs.MainDB | faultvfs.WAL, Times: 1})
+				_, err = rtx.Get(t.Context(), "t1", row(1))
+				vfs.Fail(faultvfs.Fault{})
+				is.Equal(t, 1, vfs.Failures(), "no read failed")
+				is.Error(t, core.ErrLocal, err)
+				is.True(t, isDone(a), "the instance did not stop")
+
+				isStopOf := func(err error) {
+					t.Helper()
+					is.Error(t, core.ErrStopped, err)
+					is.Error(t, core.ErrLocal, err)
+					is.True(t, !errors.Is(err, core.ErrTxLeaseLost), fmt.Sprint(err))
+				}
+				isStopOf(tx.Upsert(t.Context(), "t1", row(4)))
+				isStopOf(onlyErr(t, tx.Scan(t.Context(), "t1")))
+				isStopOf(tx.Release(t.Context()))
+				if end == "rollback" {
+					isStopOf(tx.Rollback(t.Context()))
+					is.Error(t, core.ErrTxDone, tx.Commit(t.Context()))
+				} else {
+					isStopOf(tx.Commit(t.Context()))
+					is.Error(t, core.ErrTxDone, tx.Rollback(t.Context()))
+				}
+				isStopOf(rtx.Close(t.Context()))
+				is.NotError(t, b.Close(t.Context()))
+				is.NotError(t, a.Close(t.Context()))
+				is.NotError(t, vfs.Close())
+			})
+		})
+	}
+
+	// Found by the reviews of 2026-12-01: SQLite rolls the whole transaction of the cache back for an
+	// I/O error of a statement that writes, and the end for the lease then logged SQLite's "no
+	// transaction is active" as a rollback that failed. LoseCacheTx stands in for that error here.
+	t.Run("should log the end of a transaction whose transaction of the cache SQLite rolled back under a call that ran when the lease was lost as rolled back, and roll back with the error of the stop", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			events := &recorder{}
+			var tx *core.Tx
+			var errs []error
+			resume := make(chan struct{})
+			scanned := make(chan struct{})
+			a, b := idleWhileLost(t, w, core.Options{Logger: events.logger()}, func(a *core.DB) {
+				var err error
+				tx, err = a.Begin(t.Context())
+				is.NotError(t, err)
+				is.NotError(t, tx.Upsert(t.Context(), "t1", row(3)))
+				started := make(chan struct{})
+				go func() {
+					defer close(scanned)
+					first := true
+					for _, err := range tx.Scan(t.Context(), "t1") {
+						if err != nil {
+							errs = append(errs, err)
+							continue
+						}
+						if first {
+							first = false
+							close(started)
+							<-resume
+							errs = append(errs, tx.LoseCacheTx())
+						}
+					}
+				}()
+				<-started
+			})
+			close(resume)
+			<-scanned
+			// The scan's next step meets the transaction that SQLite ended, which stops the instance.
+			is.Equal(t, 2, len(errs))
+			is.NotError(t, errs[0])
+			is.Error(t, core.ErrStopped, errs[1])
+
+			ended := events.named(core.EventTxEnded)
+			is.Equal(t, 1, len(ended))
+			is.Equal(t, "rolled_back", at(ended[0], core.AttrOutcome))
+			is.Equal(t, slog.LevelInfo, levelOf(ended[0]))
+			is.True(t, isDone(a), "the instance did not stop")
+			err := tx.Rollback(t.Context())
+			is.Error(t, core.ErrStopped, err)
+			is.Error(t, core.ErrLocal, err)
+			is.True(t, errors.Is(err, a.Err()), fmt.Sprint(err))
+			is.NotError(t, b.Close(t.Context()))
+			is.NotError(t, a.Close(t.Context()))
+		})
+	})
+
 	t.Run("should let a call of the transaction that runs when the lease is lost end first, and end the transaction when it leaves", func(t *testing.T) {
 		bubble(t, func(t *testing.T, w *world) {
 			var tx *core.Tx
@@ -1115,6 +1226,62 @@ func TestLease_openTx(t *testing.T) {
 				})
 			})
 		}
+	})
+
+	// Found by the review of 2026-12-01: the stop wins over the mark of the lease task at each row of
+	// a scan, and nothing checked that order.
+	t.Run("should give the error of the stop, and not that of the end for the lease, at the next row of a scan that is open at the loss of the lease when the instance stops", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			vfs, err := faultvfs.New()
+			is.NotError(t, err)
+			o := core.Options{}
+			o.VFS = vfs.Name()
+			var tx *core.Tx
+			var rtx *core.ReadTx
+			var next func() ([]*s4qlpb.Value, error, bool)
+			var stop func()
+			a, b := idleWhileLost(t, w, o, func(a *core.DB) {
+				var err error
+				tx, err = a.Begin(t.Context())
+				is.NotError(t, err)
+				is.NotError(t, tx.Upsert(t.Context(), "t1", row(3)))
+				rtx, err = startRead(t, a)
+				is.NotError(t, err)
+				next, stop = iter.Pull2(tx.Scan(t.Context(), "t1"))
+				r, err, ok := next()
+				is.True(t, ok)
+				is.NotError(t, err)
+				is.Equal(t, "1", text(r))
+			})
+			defer stop()
+			is.True(t, !serves(t, a), "the instance serves while rows of a scan of the transaction that it ended are open")
+
+			// The read of the table by the read transaction, the first from the file on its connection,
+			// fails and stops the instance while the scan is suspended.
+			vfs.Fail(faultvfs.Fault{Ops: faultvfs.Read, Files: faultvfs.MainDB | faultvfs.WAL, Times: 1})
+			_, err = rtx.Get(t.Context(), "t1", row(1))
+			vfs.Fail(faultvfs.Fault{})
+			is.Equal(t, 1, vfs.Failures(), "no read failed")
+			is.Error(t, core.ErrLocal, err)
+			is.True(t, isDone(a), "the instance did not stop")
+
+			_, err, ok := next()
+			is.True(t, ok)
+			is.Error(t, core.ErrStopped, err)
+			is.Error(t, core.ErrLocal, err)
+			is.True(t, errors.Is(err, a.Err()), fmt.Sprint(err))
+			is.True(t, !errors.Is(err, core.ErrTxLeaseLost), fmt.Sprint(err))
+			_, _, ok = next()
+			is.True(t, !ok)
+
+			err = tx.Rollback(t.Context())
+			is.Error(t, core.ErrStopped, err)
+			is.True(t, !errors.Is(err, core.ErrTxLeaseLost), fmt.Sprint(err))
+			is.Error(t, core.ErrStopped, rtx.Close(t.Context()))
+			is.NotError(t, b.Close(t.Context()))
+			is.NotError(t, a.Close(t.Context()))
+			is.NotError(t, vfs.Close())
+		})
 	})
 
 	t.Run("should keep an open write transaction when the lease only runs out by the clocks, and commit it after the renewal", func(t *testing.T) {

@@ -78,8 +78,9 @@ func (c *conn) Begin() (driver.Tx, error) {
 // large for the store, with one that matches [ErrOutcomeUnknown] if the context ended before the
 // instance knew whether the transaction is committed, and otherwise with an error that means that
 // nothing is committed, such as one that matches [ErrNotServing] or [ErrStopped]. A read-only
-// transaction just ends, and its commit returns nil, also on an instance that has stopped: it has
-// nothing to commit, and each of its statements was refused or answered as the instance was then.
+// transaction just ends: its commit returns nil, but on an instance that has stopped for a cause
+// other than the close of the database, where it ends the transaction all the same and returns an
+// error that matches [ErrStopped] and carries the cause, as every call after a stop does.
 func (t *tx) Commit() error {
 	c := t.conn
 	if c.tx != t {
@@ -98,9 +99,10 @@ func (t *tx) Commit() error {
 }
 
 // Rollback the transaction: nothing that it did is kept, and the place of the writer is free. It
-// returns nil also on an instance that has lost its lease or has stopped, where the transaction ends
-// all the same and nothing is committed, so that a deferred Rollback after a Commit that failed is
-// quiet. It gives another error of the roll back, which is a fault, after it has ended the
+// returns nil also on an instance that has lost its lease, or whose database was closed. On an
+// instance that has stopped for another cause, it returns an error that matches [ErrStopped] and
+// carries the cause, as every call after a stop does, after it has ended the transaction all the
+// same. It gives another error of the roll back, which is a fault, after it has ended the
 // transaction all the same.
 func (t *tx) Rollback() error {
 	c := t.conn
@@ -113,7 +115,7 @@ func (t *tx) Rollback() error {
 	c.enter(ctx)
 	defer c.leave(ctx)
 	err := c.e.Rollback(ctx)
-	if errors.Is(err, core.ErrStopped) || errors.Is(err, core.ErrNoLease) {
+	if errors.Is(err, core.ErrNoLease) {
 		return nil
 	}
 	return c.c.public(ctx, err)

@@ -254,7 +254,9 @@ func (c *Conn) ready(ctx context.Context) error {
 // a commit object that is too large for the store, with one that matches [core.ErrOutcomeUnknown] if
 // ctx ended before the instance knew whether the transaction is committed, and otherwise with the
 // errors of a commit of the core, each of which means that nothing is committed. A read-only
-// transaction just ends, and writes nothing.
+// transaction just ends, and writes nothing; its Commit fails with the error of the stop, which
+// matches [core.ErrStopped] and carries the cause, on an instance that has stopped for a cause other
+// than its close.
 //
 // Rows of a query of the transaction that no loop reads are closed first. Rows that a loop reads end
 // at the next row of the loop with [ErrTxDone], and the transaction ends then; a write transaction
@@ -298,10 +300,12 @@ func (c *Conn) commit(ctx context.Context, t *transaction) error {
 
 // Rollback the transaction of the connection: nothing that it did is kept. It ends the transaction
 // and frees the place of the writer whatever it returns. It returns nil on an instance that has lost
-// its lease or has been closed; on an instance that a local failure has stopped, it can give the
-// error of the roll back in the cache. It treats rows of the transaction as [Conn.Commit]
-// does, and a transaction whose rows a loop reads ends at the next row of the loop. It fails with
-// [ErrNoTx] on a connection without a transaction.
+// its lease or has been closed, and the error of the stop, which matches [core.ErrStopped] and
+// carries the cause, on an instance that has stopped for another cause, whether the stop or the loss
+// of the lease came first. It treats rows of the transaction as [Conn.Commit] does, and a transaction
+// whose rows a loop reads ends at the next row of the loop: Rollback then returns nil, and the end,
+// which those rows make, does not give the stop. It fails with [ErrNoTx] on a connection without a
+// transaction.
 func (c *Conn) Rollback(ctx context.Context) error {
 	t := c.tx
 	if t == nil {

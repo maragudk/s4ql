@@ -492,12 +492,14 @@ func (r *ReadTx) ScanRange(ctx context.Context, name string, lower, upper Bound)
 	return readScanRange(ctx, r, name, lower, upper)
 }
 
-// Close the transaction, so that its reader can start the next.
+// Close the transaction, so that its reader can start the next. It returns the error of the stop
+// once the instance has stopped, but for a stop by [DB.Close], and has ended the transaction all the
+// same. It fails with [ErrTxDone] on a transaction that has ended.
 func (r *ReadTx) Close(ctx context.Context) error {
 	if r.done {
 		return ErrTxDone
 	}
-	return r.end(ctx)
+	return r.d.endError(r.end(ctx))
 }
 
 // end the transaction, and free its reader for the next.

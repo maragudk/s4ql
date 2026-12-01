@@ -30,9 +30,9 @@ import (
 // A transaction is not safe for concurrent use. If the instance stops serving while a transaction
 // is open, every call of the transaction fails, and it is not committed. If the instance has lost
 // its lease, it ends the transaction unless it is committing, so that it can take the lease back:
-// every later call then fails with an error that wraps [ErrTxLeaseLost], and Rollback returns nil.
-// See [DB.endForLease]. After a call fails with an error of the cache, the transaction can only be
-// rolled back.
+// every later call then fails with an error that wraps [ErrTxLeaseLost], and Rollback returns nil,
+// unless the instance has stopped, whose error they all give then. See [DB.endForLease]. After a
+// call fails with an error of the cache, the transaction can only be rolled back.
 type Tx struct {
 	d *DB
 	c *conn
@@ -183,21 +183,32 @@ func (tx *Tx) check(ctx context.Context, operation string) error {
 	return tx.use()
 }
 
-// state of the transaction: [ErrTxDone] if it has ended, the error of the end by the lease task, the
-// error after which it can only be rolled back, or nil.
+// state of the transaction: [ErrTxDone] if it has ended, the error of the stop if the instance has
+// stopped, the error of the end by the lease task, the error after which it can only be rolled back,
+// or nil. The stop comes before the rest, so that every call after it carries its cause, but for the
+// error after which the transaction can only be rolled back if that error carries the stop itself.
 func (tx *Tx) state() error {
 	if tx.done {
 		return ErrTxDone
 	}
-	if err := tx.Lost(); err != nil {
-		return err
+	tx.d.mu.Lock()
+	stopped, lease := tx.d.stopped, tx.lease
+	tx.d.mu.Unlock()
+	switch {
+	case stopped != nil && errors.Is(tx.failed, stopped):
+		return tx.failed
+	case stopped != nil:
+		return stopped
+	case lease != nil:
+		return lease.err
 	}
 	return tx.failed
 }
 
 // Lost is nil unless the instance ended the transaction because it lost its lease. It is then the
-// error that every call of the transaction gives until Commit or Rollback, which wraps
-// [ErrTxLeaseLost], and Lost goes on giving it after them.
+// error that every call of the transaction gives until Commit or Rollback, unless the instance has
+// stopped, whose error they give then; it wraps [ErrTxLeaseLost], and Lost goes on giving it after
+// them.
 func (tx *Tx) Lost() error {
 	tx.d.mu.Lock()
 	defer tx.d.mu.Unlock()
@@ -255,7 +266,15 @@ func (tx *Tx) leave(ctx context.Context) {
 func (tx *Tx) endForLease(ctx context.Context) {
 	d := tx.d
 	tx.c.forget()
-	err := d.cacheError(ctx, "rollback", tx.c.c.Exec("rollback"))
+	var err error
+	if tx.c.c.Autocommit() {
+		// SQLite has rolled the transaction of the cache back for an error, such as an I/O error of a
+		// call that ran, which stopped the instance or stops it now, as in [Tx.Rollback]. The
+		// transaction is rolled back, and there is nothing left to roll back.
+		_ = d.cacheError(ctx, "rollback", errTxEnded)
+	} else {
+		err = d.cacheError(ctx, "rollback", tx.c.c.Exec("rollback"))
+	}
 	d.mu.Lock()
 	d.writing = nil
 	e := *tx.lease
@@ -320,9 +339,9 @@ func (tx *Tx) Savepoint(ctx context.Context) error {
 // Release the savepoint that is open: the transaction keeps what it did since. It does not need the
 // instance to serve, because nothing is read or written then. It fails with an error that wraps
 // [ErrInvalid] if no savepoint is open, with [ErrTxDone] on a transaction that has ended, with the
-// error after which the transaction can only be rolled back, and with the error of the stop once
-// [DB.Close] has closed the connection; on an instance that has stopped and is not closed, it still
-// runs. After an error of the cache, the transaction can only be rolled back.
+// error after which the transaction can only be rolled back, and with the error of the stop on an
+// instance that has stopped, without running. After an error of the cache, the transaction can only
+// be rolled back.
 func (tx *Tx) Release(ctx context.Context) error {
 	const operation = "release"
 	if err := tx.checkOpen(); err != nil {
@@ -405,16 +424,19 @@ func (tx *Tx) conn() *conn      { return tx.c }
 func (tx *Tx) open() bool       { return !tx.done }
 func (tx *Tx) rowsRead() *int64 { return &tx.read }
 
-// aborted reports whether a scan must stop: because the lease task has ended the transaction, or
-// because the instance has stopped.
+// aborted reports whether a scan must stop: because the instance has stopped, or because the lease
+// task has ended the transaction. The stop comes first, as in [Tx.state].
 func (tx *Tx) aborted() error {
+	// A scan that is running when the instance stops is aborted, as one of a read is.
+	if err := tx.d.stoppedError(); err != nil {
+		return err
+	}
 	// A scan is a call that the caller can keep running for long, so it looks at each row
 	// whether the lease task has ended the transaction.
 	if tx.marked.Load() {
 		return tx.Lost()
 	}
-	// A scan that is running when the instance stops is aborted, as one of a read is.
-	return tx.d.stoppedError()
+	return nil
 }
 
 // table with the given name and its indexes, as [conn.lookUp] gives it, or an error that wraps
@@ -904,6 +926,11 @@ func orderColumns(t *table, by []KeyColumn) (terms, keyed string) {
 func (tx *Tx) dropKeys(ctx context.Context, temp string, k *KeySet) error {
 	const operation = "drop keys"
 	if err := tx.checkOpen(); err != nil {
+		// A stop is reported. The rollback of a transaction that can only be rolled back, or that
+		// the lease task ended, drops the set.
+		if stopped := tx.d.stoppedError(); stopped != nil {
+			return stopped
+		}
 		if tx.state() != nil {
 			return nil
 		}
@@ -1171,12 +1198,13 @@ func (tx *Tx) ScanRange(ctx context.Context, name string, lower, upper Bound) it
 	return readScanRange(ctx, tx, name, lower, upper)
 }
 
-// Rollback the transaction: nothing of it is kept. It returns nil on a transaction that the
-// instance ended because it lost its lease, and on one whose connection [DB.Close] closed, and the
-// error of the stop on one whose transaction of the cache SQLite rolled back for an error. On a
-// transaction that the instance ended while a scan of it runs, such as from the body of a loop over
-// the scan, the writer lock is given back only when the scan ends, so a [DB.Begin] in that body waits
-// for itself.
+// Rollback the transaction: nothing of it is kept. Once the instance has stopped for a cause other
+// than [DB.Close], it returns the error of the stop, also on a transaction that the instance ended
+// because it lost its lease, and has ended the transaction all the same. Otherwise it returns nil on
+// a transaction that the instance ended because it lost its lease, and on one whose connection
+// [DB.Close] closed. On a transaction that the instance ended while a scan of it runs, such as from
+// the body of a loop over the scan, the writer lock is given back only when the scan ends, so a
+// [DB.Begin] in that body waits for itself.
 func (tx *Tx) Rollback(ctx context.Context) error {
 	if tx.done {
 		return ErrTxDone
@@ -1185,7 +1213,7 @@ func (tx *Tx) Rollback(ctx context.Context) error {
 	if tx.useToEnd() != nil {
 		// The lease task ended the transaction, or [DB.Close] closed the connection, which rolled the
 		// transaction of the cache back.
-		return nil
+		return tx.d.endError(nil)
 	}
 	defer tx.leave(ctx)
 	if tx.c.c.Autocommit() {
@@ -1193,9 +1221,9 @@ func (tx *Tx) Rollback(ctx context.Context) error {
 		// for, such as an I/O error of a statement that writes, which stopped the instance or stops it
 		// now: the error is that of the stop.
 		tx.c.forget()
-		return tx.d.cacheError(ctx, "rollback", errTxEnded)
+		return tx.d.endError(tx.d.cacheError(ctx, "rollback", errTxEnded))
 	}
-	return tx.rollback(ctx)
+	return tx.d.endError(tx.rollback(ctx))
 }
 
 // rollback the transaction of the cache.
@@ -1549,13 +1577,18 @@ func (tx *Tx) Commit(ctx context.Context) (err error) {
 	// The commit uses the connection until it knows its outcome, also while it finds that out after
 	// a stop, because it then commits or rolls back the transaction of the cache. From here on, the
 	// lease task does not end the transaction for the lease: the manifest swap decides.
+	// The stop comes before the end by the lease task and before the error after which the
+	// transaction can only be rolled back, as in [Tx.state].
 	if err := tx.useToEnd(); err != nil {
+		if stopped := d.stoppedError(); stopped != nil {
+			return stopped
+		}
 		return err
 	}
 	defer tx.leave(ctx)
-	if tx.failed != nil {
+	if err := tx.state(); err != nil {
 		_ = tx.rollback(ctx)
-		return tx.failed
+		return err
 	}
 	if tx.saved != nil {
 		_ = tx.rollback(ctx)

@@ -473,7 +473,8 @@ func watchWait(duration, elapsed, interval time.Duration) time.Duration {
 //
 // The end rolls back the transaction of the cache and gives back the writer lock, and every later
 // call of the transaction fails with an error that wraps [ErrTxLeaseLost], except [Tx.Rollback],
-// which returns nil. Nothing of the transaction is in the log.
+// which returns nil, until the instance stops, whose error they give from then on. Nothing of the
+// transaction is in the log.
 //
 // A call of the transaction that runs at that moment is not cut: it runs to its end, and the end of
 // the transaction comes when the last call that runs leaves the connection ([Tx.leave]), so no two

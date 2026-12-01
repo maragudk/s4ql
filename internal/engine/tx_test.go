@@ -23,6 +23,7 @@ import (
 	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
+	"maragu.dev/s4ql/internal/sqlite/faultvfs"
 	"maragu.dev/s4ql/internal/store/simstore"
 )
 
@@ -1151,6 +1152,97 @@ func TestConn_stop(t *testing.T) {
 		is.Equal(t, "stopped", do(t, i.c, insert1))
 		is.NotError(t, i.c.Commit(t.Context()))
 		is.Error(t, engine.ErrNoTx, i.c.Rollback(t.Context()))
+	})
+
+	t.Run("should end the transactions that are open when a local failure stops the instance with the error of the stop and its cause, and close a connection with a transaction open without it", func(t *testing.T) {
+		vfs, err := faultvfs.New()
+		is.NotError(t, err)
+		t.Cleanup(func() { is.NotError(t, vfs.Close()) })
+		h := sim.NewFree(sim.Buggify{})
+		o := coretest.SyncOff(core.Options{})
+		o.VFS = vfs.Name()
+		d, err := core.Open(t.Context(), h, simstore.New(h, simstore.Options{}).Client("a", nil), filepath.Join(t.TempDir(), "a.db"), "db", o)
+		is.NotError(t, err)
+		t.Cleanup(func() { is.NotError(t, d.Close(context.WithoutCancel(t.Context()))) })
+		is.NotError(t, d.Wait(t.Context()))
+		e := engine.New(d, h, engine.Options{})
+		conns := map[string]*engine.Conn{}
+		for _, name := range []string{"write", "read", "read committed", "read closed", "rows unread", "rows read", "new"} {
+			conns[name] = e.Conn()
+		}
+		is.Equal(t, "", do(t, conns["write"], t1))
+		is.Equal(t, "", do(t, conns["write"], "insert into t1 (v1) values (0)"))
+		// Rows of a query outside a transaction, which hold its read transaction: these are never read.
+		unread, err := conns["rows unread"].Query(t.Context(), selectT)
+		is.NotError(t, err)
+		is.NotError(t, conns["write"].Begin(t.Context()))
+		is.Equal(t, "", do(t, conns["write"], insert1))
+		for _, name := range []string{"read", "read committed", "read closed"} {
+			is.NotError(t, conns[name].BeginReadOnly(t.Context()))
+			is.Equal(t, "rows 0", do(t, conns[name], selectT))
+		}
+
+		isStop := func(err error) {
+			t.Helper()
+			is.Error(t, core.ErrLocal, err)
+			is.True(t, errors.Is(err, d.Err()), fmt.Sprint(err))
+		}
+
+		// The cache cannot be opened for the reader of a new connection, which stops the instance,
+		// while a loop reads the one row of a query outside a transaction: every row was delivered, so
+		// the loop ends without an error, although the end of its read transaction meets the stop.
+		read, err := conns["rows read"].Query(t.Context(), selectT)
+		is.NotError(t, err)
+		var rows int
+		var last error
+		for _, err := range read.All() {
+			if err != nil {
+				last = err
+				continue
+			}
+			rows++
+			vfs.Fail(faultvfs.Fault{Ops: faultvfs.Open, Files: faultvfs.MainDB, Times: 1})
+			is.Equal(t, "stopped", do(t, conns["new"], selectT))
+		}
+		is.Equal(t, 1, vfs.Failures())
+		is.Equal(t, 1, rows)
+		is.NotError(t, last)
+		is.NotError(t, read.Close())
+		is.NotError(t, unread.Close())
+
+		is.Equal(t, "stopped", do(t, conns["write"], insert2))
+		isStop(conns["write"].Rollback(t.Context()))
+		is.Error(t, engine.ErrNoTx, conns["write"].Rollback(t.Context()))
+		isStop(conns["read"].Rollback(t.Context()))
+		isStop(conns["read committed"].Commit(t.Context()))
+		is.Error(t, engine.ErrNoTx, conns["read committed"].Commit(t.Context()))
+		is.NotError(t, conns["read closed"].Close(t.Context()))
+		for _, c := range conns {
+			is.NotError(t, c.Close(t.Context()))
+		}
+	})
+
+	t.Run("should close a connection whose write transaction was open when a local failure stopped the instance without the error of the stop", func(t *testing.T) {
+		vfs, err := faultvfs.New()
+		is.NotError(t, err)
+		t.Cleanup(func() { is.NotError(t, vfs.Close()) })
+		h := sim.NewFree(sim.Buggify{})
+		o := coretest.SyncOff(core.Options{})
+		o.VFS = vfs.Name()
+		d, err := core.Open(t.Context(), h, simstore.New(h, simstore.Options{}).Client("a", nil), filepath.Join(t.TempDir(), "a.db"), "db", o)
+		is.NotError(t, err)
+		t.Cleanup(func() { is.NotError(t, d.Close(context.WithoutCancel(t.Context()))) })
+		is.NotError(t, d.Wait(t.Context()))
+		e := engine.New(d, h, engine.Options{})
+		c := e.Conn()
+		is.Equal(t, "", do(t, c, t1))
+		is.NotError(t, c.Begin(t.Context()))
+		is.Equal(t, "", do(t, c, insert1))
+		vfs.Fail(faultvfs.Fault{Ops: faultvfs.Open, Files: faultvfs.MainDB, Times: 1})
+		other := e.Conn()
+		is.Equal(t, "stopped", do(t, other, selectT))
+		is.NotError(t, c.Close(t.Context()))
+		is.NotError(t, other.Close(t.Context()))
 	})
 
 	for _, end := range []string{"commit", "rollback"} {

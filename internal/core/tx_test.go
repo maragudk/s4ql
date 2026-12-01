@@ -2801,6 +2801,102 @@ func TestTx_readFails(t *testing.T) {
 		})
 	}
 
+	// stopByRead stops the instance d through a read transaction of its own, whose scan fails at a
+	// read of the cache, and returns the read transaction, which is still open.
+	stopByRead := func(t *testing.T, vfs *faultvfs.VFS, d *core.DB) *core.ReadTx {
+		t.Helper()
+		r, err := startRead(t, d)
+		is.NotError(t, err)
+		once := reads
+		once.Times = 1
+		vfs.Fail(once)
+		err = nil
+		for _, e := range r.Scan(t.Context(), "t") {
+			if e != nil {
+				err = e
+				break
+			}
+		}
+		vfs.Fail(faultvfs.Fault{})
+		is.Equal(t, 1, vfs.Failures(), "no read failed")
+		is.Error(t, core.ErrLocal, err)
+		is.True(t, isDone(d), "the instance did not stop")
+		return r
+	}
+
+	// isStop checks that err is the error of the stop of d, which carries its cause.
+	isStop := func(t *testing.T, d *core.DB, err error) {
+		t.Helper()
+		is.Error(t, core.ErrStopped, err)
+		is.Error(t, core.ErrLocal, err)
+		is.True(t, errors.Is(err, d.Err()), "the error does not carry the cause of the stop: "+fmt.Sprint(err))
+	}
+
+	t.Run("should end a write transaction whose transaction of the cache is intact, and a read transaction, with the error of the stop, when a read of another connection stopped the instance", func(t *testing.T) {
+		vfs, _, d := setUp(t)
+		ctx := t.Context()
+		tx, err := d.Begin(ctx)
+		is.NotError(t, err)
+		is.NotError(t, tx.Upsert(ctx, "t", row(key(0), -1)))
+		is.NotError(t, tx.Savepoint(ctx))
+		// The stop comes while a set of keys is open, whose call then fails although f succeeded.
+		var r *core.ReadTx
+		isStop(t, d, tx.Keys(ctx, "t", func(k *core.KeySet) error {
+			if err := k.Add(ctx, row(key(1))); err != nil {
+				return err
+			}
+			r = stopByRead(t, vfs, d)
+			return nil
+		}))
+
+		isStop(t, d, tx.Release(ctx))
+		isStop(t, d, tx.RollbackTo(ctx))
+		isStop(t, d, tx.Rollback(ctx))
+		is.Error(t, core.ErrTxDone, tx.Rollback(ctx))
+		isStop(t, d, r.Close(ctx))
+		is.Error(t, core.ErrTxDone, r.Close(ctx))
+
+		// Both transactions gave back their connections, which the close then closes.
+		is.NotError(t, d.Close(ctx))
+		is.NotError(t, vfs.Close())
+	})
+
+	t.Run("should end a write transaction and a read transaction with the error of the stop when the close of the instance came after the stop and closed their connections", func(t *testing.T) {
+		vfs, _, d := setUp(t)
+		ctx := t.Context()
+		tx, err := d.Begin(ctx)
+		is.NotError(t, err)
+		is.NotError(t, tx.Upsert(ctx, "t", row(key(0), -1)))
+		r := stopByRead(t, vfs, d)
+		is.NotError(t, d.Close(ctx))
+
+		isStop(t, d, tx.Rollback(ctx))
+		is.Error(t, core.ErrTxDone, tx.Rollback(ctx))
+		isStop(t, d, r.Close(ctx))
+		is.NotError(t, vfs.Close())
+	})
+
+	t.Run("should fail the calls and the commit of a write transaction that had failed for another reason with the error of the stop", func(t *testing.T) {
+		vfs, _, d := setUp(t)
+		ctx := t.Context()
+		tx, err := d.Begin(ctx)
+		is.NotError(t, err)
+		is.NotError(t, tx.Savepoint(ctx))
+		is.NotError(t, tx.Annotate(ctx, "select 1"))
+		// A rollback to a savepoint before an annotation leaves a transaction that can only be rolled
+		// back, for a reason that is not the disk.
+		is.Error(t, core.ErrInvalid, tx.RollbackTo(ctx))
+		r := stopByRead(t, vfs, d)
+
+		isStop(t, d, tx.Upsert(ctx, "t", row(key(0), -1)))
+		isStop(t, d, onlyErr(t, tx.Scan(ctx, "t")))
+		isStop(t, d, tx.Commit(ctx))
+		is.Error(t, core.ErrTxDone, tx.Commit(ctx))
+		isStop(t, d, r.Close(ctx))
+		is.NotError(t, d.Close(ctx))
+		is.NotError(t, vfs.Close())
+	})
+
 	t.Run("should fail the commit, and write no commit object, when SQLite cannot read the rows that the transaction touched", func(t *testing.T) {
 		vfs, w, d := setUp(t)
 		ctx := t.Context()
@@ -3837,7 +3933,7 @@ func TestTx_Keys(t *testing.T) {
 		}
 	})
 
-	t.Run("should give no error of its own for a set that f leaves where the transaction can only be rolled back, and the error of an instance that f closes", func(t *testing.T) {
+	t.Run("should give the error of the stop for a set that f leaves after a failure of the disk, and the error of an instance that f closes", func(t *testing.T) {
 		// f gives no error in either case, so what Keys gives is its own.
 		key := func(i int) string { return fmt.Sprintf("%0900d", i) }
 		vfs, err := faultvfs.New()
@@ -3851,7 +3947,7 @@ func TestTx_Keys(t *testing.T) {
 		})
 		tx, err := d.Begin(ctx)
 		is.NotError(t, err)
-		is.NotError(t, tx.Keys(ctx, "t", func(k *core.KeySet) error {
+		is.Error(t, core.ErrStopped, tx.Keys(ctx, "t", func(k *core.KeySet) error {
 			for i := range 4000 {
 				is.NotError(t, k.Add(ctx, row(key(i))))
 			}
