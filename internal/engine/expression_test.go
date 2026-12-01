@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -184,6 +185,12 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 			// error for the write.
 			return excuse, fmt.Sprintf("%q with the arguments %#v: the engine gives %q in a read-only transaction", c.Src, args, got.message)
 		}
+		if decided, why := p.writeOrder(c, s, args, got); decided {
+			if why != "" {
+				return excuse, fmt.Sprintf("%q with the arguments %#v: the engine gives %q, and %v", c.Src, args, got.message, why)
+			}
+			return excuse, ""
+		}
 		if why := p.justify(s, args, got.eval); why != "" {
 			return excuse, fmt.Sprintf("%q with the arguments %#v: the engine gives %q, which %v", c.Src, args, got.message, why)
 		}
@@ -192,8 +199,18 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 		if len(refusals) > 0 {
 			return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and the rules refuse it with one of %q", c.Src, args, got, refusals)
 		}
+		if decided, why := p.writeOrder(c, s, args, got); decided {
+			if why != "" {
+				return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and %v", c.Src, args, got, why)
+			}
+			return "", ""
+		}
 		if due := p.due(s, args, readEvery(s, args, c.Query, got)); due != "" {
 			return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and %v", c.Src, args, got, due)
+		}
+	default:
+		if _, why := p.writeOrder(c, s, args, got); why != "" {
+			return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and %v", c.Src, args, got, why)
 		}
 	}
 	return "", ""
@@ -318,18 +335,35 @@ func (p *pair) writeGuard(s stmt.Statement, args []any) ([]stmt.Condition, bool)
 // from the conditions that may serve the access, as [pair.reducedSelect] gives them, and true; or
 // nil and false where the model does not take it.
 func (p *pair) accessRange(sel *stmt.Select, args []any) ([]stmt.Condition, bool) {
+	a, ok := p.modelAccess(sel, args)
+	return a.Range, ok
+}
+
+// modelAccess of the select s with arithmetic and without subqueries, with the arguments args: the
+// columns and the indexes of its table, the access that [stmttest.ChosenAccess] chooses from the
+// conditions that may serve the access, as [pair.reducedSelect] gives them, and the conditions that
+// hold for a row that it reads, nil for every row, and true; or false where the model does not take
+// it.
+func (p *pair) modelAccess(sel *stmt.Select, args []any) (stmttest.WriteAccess, bool) {
 	t, o := p.t, p.o
 	t.Helper()
 	reduced, ok := p.reducedSelect(sel, args, true)
 	if !ok {
-		return nil, false
+		return stmttest.WriteAccess{}, false
 	}
 	table, columns := o.columns(t, sel.Table.Value)
 	_, indexes := o.tableIndexes(t, table, columns)
 	a, ok := stmttest.ChosenAccess(columns, indexes, reduced, nil)
 	if !ok {
-		return nil, false
+		return stmttest.WriteAccess{}, false
 	}
+	guard, ok := rangeOf(columns, indexes, a)
+	return stmttest.WriteAccess{Columns: columns, Indexes: indexes, Access: a, Range: guard}, ok
+}
+
+// rangeOf the access a of a table of the columns and the indexes: the conditions that hold for a row
+// that it reads, nil for every row, and true; or false for an index that the table does not have.
+func rangeOf(columns []stmttest.TableColumn, indexes []stmttest.TableIndex, a stmttest.Access) ([]stmt.Condition, bool) {
 	var primary []int
 	for i, c := range columns {
 		if c.PrimaryKey {
@@ -499,6 +533,111 @@ func (p *pair) justify(s stmt.Statement, args []any, ee *expr.Error) string {
 		p.count("arithmetic of a write whose evaluation error the model's access judges")
 	}
 	return stmttest.JustifyWithin(s, args, ee.Kind, ee.Op, ee.Span.Start, p.computedTerms(), access, p.rows)
+}
+
+// The kinds of [pair.writeOrder]: a write that the rules of order decide, one whose first failure
+// was due and came, and each case that they leave to [pair.justify] and [pair.due].
+const (
+	writeOrderJudged = "exact write errors: an update or a delete judged by the rules of order"
+	writeOrderCame   = "exact write errors: the first failure by the rules of order, due and given"
+	// writeOrderTooBig is a write that gave SQLite's `string or blob too big`, whose rules are those
+	// of text, where the first failure in the order of the rules is open.
+	writeOrderTooBig = "exact write errors: loose, a text or a record too long"
+	// writeOrderUnmodeled is a write whose access the model does not take.
+	writeOrderUnmodeled = "exact write errors: loose, an access that the model does not take"
+	// writeOrderForced is a write of an instance that reads by a path that the test forces.
+	writeOrderForced = "exact write errors: loose, a path that the test forces"
+	// writeOrderSQLite is a write whose walk SQLite fails, for a text that is too long.
+	writeOrderSQLite = "exact write errors: loose, a walk that SQLite fails"
+	// writeOrderUnique is an update that sets the key and gave `UNIQUE constraint failed`, where a
+	// row that it changed before the first evaluation error may have met the key of another.
+	writeOrderUnique = "exact write errors: loose, a new key that may meet another before the evaluation error"
+)
+
+// writeOrder judges the evaluation error of the update or the delete s without a subquery, with the
+// arguments args, whose answer of the engine is got, by s4ql's rules of order, as
+// [stmttest.FirstFailure] walks its rows by the model's access: an evaluation error of the engine must
+// be the first failure, at its operator, of its kind, and the engine must give that failure where it
+// is an evaluation error, whatever it gives otherwise. It reports whether the rules decide the call,
+// and what is wrong, or "". A select, a statement with a subquery, and a write in a read-only
+// transaction, which computes nothing, are not decided; nor, each counted, a write that gave a text
+// or a record too long, whose order is the rules of text's; one whose access the model does not take;
+// one of an instance that reads by a path that the test forces; one whose walk SQLite fails; and an
+// update that sets the key and gave `UNIQUE constraint failed` after it changed a row before the
+// first evaluation error, whose new key the walk does not look up.
+func (p *pair) writeOrder(c stmttest.Call, s stmt.Statement, args []any, got answer) (bool, string) {
+	switch s.(type) {
+	case *stmt.Update, *stmt.Delete:
+	default:
+		return false, ""
+	}
+	if subqueried(s) || p.readOnly {
+		return false, ""
+	}
+	if got.err == tooBig {
+		p.count(writeOrderTooBig)
+		return false, ""
+	}
+	if p.i.e.Forced() {
+		p.count(writeOrderForced)
+		return false, ""
+	}
+	sel, selArgs := stmttest.SelectOf(s, args)
+	if sel == nil {
+		p.count(writeOrderUnmodeled)
+		return false, ""
+	}
+	a, ok := p.modelAccess(sel, selArgs)
+	if !ok {
+		p.count(writeOrderUnmodeled)
+		return false, ""
+	}
+	f, err := stmttest.FirstFailure(a, s, args, func(src string, args []any) ([]string, error) {
+		answer := p.o.run(p.t, src, args...)
+		if answer.err != "" {
+			return nil, errors.New(answer.err)
+		}
+		return answer.rows, nil
+	})
+	if err != nil {
+		if !strings.HasPrefix(err.Error(), tooBig) {
+			p.t.Fatalf("the walk of %q with %#v: %v", c.Src, args, err)
+		}
+		p.count(writeOrderSQLite)
+		return false, ""
+	}
+	due := f != nil && f.Kind != nil
+	switch got.err {
+	case evaluationError:
+		ee := got.eval
+		switch {
+		case ee == nil:
+			return true, "is no *expr.Error"
+		case f == nil:
+			return true, "by the rules of order the statement fails nowhere"
+		case !due || ee.Kind != f.Kind || ee.Op.String() != f.Op.String() || ee.Span.Start != f.Offset:
+			return true, fmt.Sprintf("by the rules of order the first failure is %v", f)
+		}
+	case "":
+		if due {
+			return true, fmt.Sprintf("by the rules of order %v was due", f)
+		}
+		p.count(writeOrderJudged)
+		return true, ""
+	default:
+		if !due {
+			p.count(writeOrderJudged)
+			return true, ""
+		}
+		if _, isUpdate := s.(*stmt.Update); isUpdate && f.Changed > 0 && !f.InWhere && strings.Contains(got.err, "UNIQUE constraint failed") {
+			p.count(writeOrderUnique)
+			return false, ""
+		}
+		return true, fmt.Sprintf("by the rules of order %v was due", f)
+	}
+	p.count(writeOrderJudged)
+	p.count(writeOrderCame)
+	return true, ""
 }
 
 // changedBefore reports whether the update u, with the arguments args, which failed with the

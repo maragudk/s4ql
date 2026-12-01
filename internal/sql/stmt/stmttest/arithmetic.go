@@ -609,6 +609,434 @@ func JustifyWithin(s stmt.Statement, args []any, kind error, op stmt.ExpressionK
 	return "is at no operator of the statement"
 }
 
+// WriteAccess of an update or a delete to the rows of its table, by which [FirstFailure] walks
+// them: the columns of the table, in its order, its indexes, the access that the rules choose for
+// the select of its WHERE, as [ChosenAccess] gives it, and Range, conditions of the table with
+// literal values that hold for a row exactly where the access reads it, as of the range of its key,
+// or nil where it reads every row.
+type WriteAccess struct {
+	Columns []TableColumn
+	Indexes []TableIndex
+	Access  Access
+	Range   []stmt.Condition
+}
+
+// Failure of an update or a delete, as [FirstFailure] finds it: an evaluation error of the Kind, one
+// of [EvaluationKinds], at the operator Op whose node starts at Offset; or, where Kind is nil, the
+// NOT NULL constraint of the column NotNull, which an update fails on a row that it changes.
+type Failure struct {
+	Kind    error
+	Op      stmt.ExpressionKind
+	Offset  int
+	NotNull string
+	// Constant reports whether the failure is of an expression without a column, which is computed
+	// once, before any row; Row is "" then.
+	Constant bool
+	// Row is the primary key of the row that failed, as the query of [FirstFailure] gives its value.
+	Row string
+	// InWhere reports whether it failed in the WHERE of the row, and not in its change.
+	InWhere bool
+	// Changed is the number of rows that the statement changed before the row that failed.
+	Changed int
+}
+
+// String of the failure, for a message of a test.
+func (f Failure) String() string {
+	what := fmt.Sprintf("NOT NULL constraint of the column %v", f.NotNull)
+	if f.Kind != nil {
+		what = fmt.Sprintf("%v in %v (at offset %v)", f.Kind, f.Op, f.Offset)
+	}
+	switch {
+	case f.Constant:
+		return what + ", before any row"
+	case f.InWhere:
+		return fmt.Sprintf("%v, in the WHERE of the row of the key %v, after %v changed rows", what, f.Row, f.Changed)
+	}
+	return fmt.Sprintf("%v, in the change of the row of the key %v, after %v changed rows", what, f.Row, f.Changed)
+}
+
+// FirstFailure of the update or the delete s without a subquery, with the arguments args, by s4ql's
+// rules of order as the roadmap states them, on the database that query reads: the first evaluation
+// error, or NOT NULL constraint of an update, in that order, or nil where the statement fails on
+// neither. query runs a select with its arguments and gives its rows, each as its values joined by a
+// comma, an integer as its digits and NULL as null, or SQLite's error.
+//
+// The order is this. First each expression without a column, once, those of SET and then those of
+// the WHERE, in the order of the text. Then the rows that the access a reads, forward, in the order of
+// its key: the key of its index, followed by the primary key, or the primary key. On each row the
+// conditions of the WHERE, in the order of the text, each of its two sides in the order of the text
+// and then the comparison, up to the first that is not true. A delete evaluates the WHERE of every
+// row first. An update changes its rows in one pass, where it sets no column of the primary key or
+// of the index that a reads by and has no RETURNING: each row that the WHERE holds for in the order of
+// the key of the access, before the WHERE of the next row. Otherwise it evaluates the WHERE of every
+// row first, and then changes the rows that it holds for in the order of the primary key. To change
+// a row, it computes the values of SET in the order of the text, and then checks NOT NULL of the
+// columns that it sets, in the order of the table, where a value of SET has a column; where none has,
+// a value of SET that is NULL for a column that does not take NULL fails on the first row that the
+// WHERE holds for. Within an expression, each operator computes its left operand, then its right
+// operand, then itself.
+//
+// An operator fails on a row where SQLite's result of it alone, on its operands, shows the quirk that
+// s4ql refuses: a real from two integers, an overflow; a division by an integer or a real 0, a division
+// by zero; and NULL or an infinity from two operands that are not NULL otherwise, a real result that
+// is not finite. A concatenation and a call fail only for a text that is too long, which is not
+// modelled: a statement whose query SQLite fails, as for such a text, gives SQLite's error. Neither
+// the length of a record nor the uniqueness of a new key is modelled either: a row that an update
+// changes may fail them after its values are computed, as [Failure.Changed] lets a caller judge.
+func FirstFailure(a WriteAccess, s stmt.Statement, args []any, query func(src string, args []any) ([]string, error)) (*Failure, error) {
+	var table stmt.Name
+	var where []stmt.Condition
+	var set []stmt.Assignment
+	update, returning := false, false
+	switch s := s.(type) {
+	case *stmt.Update:
+		if s.Subqueries != nil {
+			return nil, errors.New("an update with a subquery")
+		}
+		table, where, set, update, returning = s.Table, s.Where, s.Set, true, s.Returning.Present()
+	case *stmt.Delete:
+		if s.Subqueries != nil {
+			return nil, errors.New("a delete with a subquery")
+		}
+		table, where = s.Table, s.Where
+	default:
+		return nil, fmt.Errorf("a statement of type %T, which is no update or delete", s)
+	}
+	var w walk
+	if f, err := w.constants(set, where, args, query); f != nil || err != nil {
+		return f, err
+	}
+	if a.Access.None {
+		return nil, nil
+	}
+
+	key := -1
+	for i, c := range a.Columns {
+		if c.PrimaryKey {
+			if key >= 0 {
+				return nil, errors.New("a table whose primary key has more than one column")
+			}
+			key = i
+		}
+	}
+	if key < 0 {
+		return nil, errors.New("a table without a primary key")
+	}
+	read := []IndexKeyColumn{{Position: key}}
+	if a.Access.Index != "" {
+		i := slices.IndexFunc(a.Indexes, func(ix TableIndex) bool { return ix.Name == a.Access.Index })
+		if i < 0 {
+			return nil, fmt.Errorf("an access by the index %v, which the table does not have", a.Access.Index)
+		}
+		read = slices.Clone(a.Indexes[i].Columns)
+		if !slices.ContainsFunc(read, func(c IndexKeyColumn) bool { return c.Position == key }) {
+			read = append(read, IndexKeyColumn{Position: key})
+		}
+	}
+	positions := make([]int, len(set))
+	perRow := false
+	for i, as := range set {
+		positions[i] = slices.IndexFunc(a.Columns, func(c TableColumn) bool { return stmt.Name{Value: c.Name}.Fold() == as.Column.Fold() })
+		if positions[i] < 0 {
+			return nil, fmt.Errorf("an assignment of the column %v, which the table does not have", as.Column.Value)
+		}
+		perRow = perRow || as.Value.Expression.HasColumn()
+	}
+	onePass := update && !returning && !slices.ContainsFunc(positions, func(p int) bool {
+		return slices.ContainsFunc(read, func(c IndexKeyColumn) bool { return c.Position == p })
+	})
+	change := []IndexKeyColumn{{Position: key}}
+	if onePass {
+		change = read
+	}
+	// A value of SET without a column, which is NULL, for a column that does not take NULL, where no
+	// value has a column, fails on the first row that the WHERE holds for.
+	nullFor := ""
+	if update && !perRow {
+		for p, c := range a.Columns {
+			i := slices.Index(positions, p)
+			if i < 0 || c.Nullable && p != key {
+				continue
+			}
+			text, bound := TermText(set[i].Value, nil, args)
+			rows, err := query("select ("+text+") is null", bound)
+			if err != nil {
+				return nil, err
+			}
+			if len(rows) == 1 && rows[0] == "1" {
+				nullFor = c.Name
+				break
+			}
+		}
+	}
+
+	conditions, conditionArgs := w.where(where, args)
+	changes, changeArgs := "null", []any(nil)
+	if update {
+		changes, changeArgs = w.set(a.Columns, set, positions, key, perRow, args)
+	}
+	rangeText, rangeArgs := whereText(a.Range, nil, args)
+	order := func(key []IndexKeyColumn) string {
+		var by []string
+		for _, c := range key {
+			term := Quote(a.Columns[c.Position].Name)
+			if c.Descending {
+				term += " desc"
+			}
+			by = append(by, term)
+		}
+		return strings.Join(by, ", ")
+	}
+	name := Quote(table.Value)
+	src := `select "s4ql row", "s4ql where", case when "s4ql where" = 0 then ` + changes + ` end, ` + Quote(a.Columns[key].Name) +
+		` from (select row_number() over (order by ` + order(read) + `) as "s4ql row", ` + conditions + ` as "s4ql where", * from ` + name + rangeText +
+		`) as ` + name + ` order by ` + order(change)
+	rows, err := query(src, slices.Concat(changeArgs, conditionArgs, rangeArgs))
+	if err != nil {
+		return nil, err
+	}
+	type row struct {
+		read          int
+		where, change int // 0 for NULL
+		matched       bool
+		key           string
+	}
+	var walked []row
+	for _, text := range rows {
+		parts := strings.SplitN(text, ",", 4)
+		if len(parts) != 4 {
+			return nil, fmt.Errorf("a row %q of the walk", text)
+		}
+		var r row
+		var err error
+		if r.read, err = strconv.Atoi(parts[0]); err != nil {
+			return nil, fmt.Errorf("a row %q of the walk: %w", text, err)
+		}
+		for i, p := range []*int{&r.where, &r.change} {
+			if parts[i+1] == "null" {
+				continue
+			}
+			if *p, err = strconv.Atoi(parts[i+1]); err != nil {
+				return nil, fmt.Errorf("a row %q of the walk: %w", text, err)
+			}
+		}
+		r.matched, r.key = parts[1] == "0", parts[3]
+		walked = append(walked, r)
+	}
+	// The first row, in the order of the access, whose WHERE fails or, with nullFor, holds.
+	var first *row
+	for i, r := range walked {
+		if (r.where > 0 || nullFor != "" && r.matched) && (first == nil || r.read < first.read) {
+			first = &walked[i]
+		}
+	}
+	whereFailure := func(changed int) *Failure {
+		if first == nil {
+			return nil
+		}
+		if first.matched {
+			return &Failure{NotNull: nullFor, Row: first.key, Changed: changed}
+		}
+		f := w.failure(first.where)
+		f.Row, f.InWhere, f.Changed = first.key, true, changed
+		return &f
+	}
+	if !onePass || nullFor != "" {
+		if f := whereFailure(0); f != nil {
+			return f, nil
+		}
+	}
+	changed := 0
+	for _, r := range walked {
+		if !r.matched || first != nil && r.read >= first.read {
+			continue
+		}
+		if r.change > 0 {
+			f := w.failure(r.change)
+			f.Row, f.Changed = r.key, changed
+			return &f, nil
+		}
+		changed++
+	}
+	return whereFailure(changed), nil
+}
+
+// walk of [FirstFailure]: the steps of its queries, each an operator, or a check of NOT NULL of a
+// column, which a query gives as four times its number from 1, plus 1, 2, or 3 for an operator, the
+// kind of its quirk, as [quirkCode] gives it, or 0 for NOT NULL.
+type walk struct {
+	steps []walkStep
+}
+
+type walkStep struct {
+	op      stmt.Expression
+	notNull string
+}
+
+// failure of the code of a step that a query of the walk gave.
+func (w *walk) failure(code int) Failure {
+	s := w.steps[code/4-1]
+	if code%4 == 0 {
+		return Failure{NotNull: s.notNull}
+	}
+	return Failure{Kind: EvaluationKinds[code%4-1], Op: s.op.Kind, Offset: s.op.Span.Start}
+}
+
+// operators adds a step for each operator of the expression e that may fail, in the order in which
+// it is computed, to a CASE of the walk, as its text and arguments: a WHEN for each, which gives the
+// code of its step where SQLite's result shows its quirk.
+func (w *walk) operators(e stmt.Expression, args []any, text *strings.Builder, bound *[]any) {
+	for _, n := range computed(e) {
+		code, codeArgs := quirkCode(n, args)
+		if code == "" {
+			continue
+		}
+		w.steps = append(w.steps, walkStep{op: n})
+		step := fmt.Sprintf("(%v + %v)", 4*len(w.steps), code)
+		text.WriteString(" when " + step + " is not null then " + step)
+		*bound = slices.Concat(*bound, codeArgs, codeArgs)
+	}
+}
+
+// constants computes each expression without a column of the assignments set and of the conditions
+// where, with the arguments args, in the order of [FirstFailure], in one query, and gives the first
+// failure among them, or nil.
+func (w *walk) constants(set []stmt.Assignment, where []stmt.Condition, args []any, query func(string, []any) ([]string, error)) (*Failure, error) {
+	var text strings.Builder
+	var bound []any
+	add := func(e stmt.Expression) {
+		if e.Present() && !e.HasColumn() {
+			w.operators(e, args, &text, &bound)
+		}
+	}
+	for _, a := range set {
+		add(a.Value.Expression)
+	}
+	for _, c := range where {
+		for _, side := range sidesOf(c) {
+			add(side)
+		}
+	}
+	if text.Len() == 0 {
+		return nil, nil
+	}
+	rows, err := query("select case"+text.String()+" end", bound)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) != 1 || rows[0] == "null" {
+		return nil, nil
+	}
+	code, err := strconv.Atoi(rows[0])
+	if err != nil {
+		return nil, fmt.Errorf("a value %q of the walk: %w", rows[0], err)
+	}
+	f := w.failure(code)
+	f.Constant = true
+	return &f, nil
+}
+
+// where gives a CASE of the conditions where, with the arguments args, for a row: the code of the
+// step of the first operator with a column that fails, as [walk] says, in the order of
+// [FirstFailure]; NULL where a condition is not true before any fails; and 0 where every condition
+// holds.
+func (w *walk) where(where []stmt.Condition, args []any) (string, []any) {
+	var text strings.Builder
+	var bound []any
+	for _, c := range where {
+		for _, side := range sidesOf(c) {
+			if side.HasColumn() {
+				w.operators(side, args, &text, &bound)
+			}
+		}
+		condition, conditionArgs := whereText([]stmt.Condition{c}, nil, args)
+		text.WriteString(" when (" + strings.TrimPrefix(condition, " where ") + ") is not 1 then null")
+		bound = append(bound, conditionArgs...)
+	}
+	if text.Len() == 0 {
+		return "0", nil
+	}
+	return "case" + text.String() + " else 0 end", bound
+}
+
+// set gives a CASE of the assignments set of an update of the table of the columns, whose primary
+// key is the column at the position key, with the arguments args, for a row that it changes: the
+// code of the step of the first operator with a column that fails, and then, if perRow, of the first
+// column that it sets, at its position of positions, in the order of the table, that gets NULL and
+// does not take it, as [walk] says; or NULL.
+func (w *walk) set(columns []TableColumn, set []stmt.Assignment, positions []int, key int, perRow bool, args []any) (string, []any) {
+	var text strings.Builder
+	var bound []any
+	for _, a := range set {
+		if a.Value.Expression.HasColumn() {
+			w.operators(a.Value.Expression, args, &text, &bound)
+		}
+	}
+	for p, c := range columns {
+		i := slices.Index(positions, p)
+		if !perRow || i < 0 || c.Nullable && p != key {
+			continue
+		}
+		value, valueArgs := TermText(set[i].Value, nil, args)
+		w.steps = append(w.steps, walkStep{notNull: c.Name})
+		text.WriteString(fmt.Sprintf(" when (%v) is null then %v", value, 4*len(w.steps)))
+		bound = append(bound, valueArgs...)
+	}
+	if text.Len() == 0 {
+		return "null", nil
+	}
+	return "case" + text.String() + " end", bound
+}
+
+// sidesOf the condition c: the expressions of its two sides, in the order of the text, each the zero
+// Expression where the side is a column, a literal, or a parameter.
+func sidesOf(c stmt.Condition) []stmt.Expression {
+	if c.ValueFirst {
+		return []stmt.Expression{c.Value.Expression, c.Expression}
+	}
+	return []stmt.Expression{c.Expression, c.Value.Expression}
+}
+
+// computed operators of the expression e, in the order in which they are computed: the operands of
+// each before it, the left before the right.
+func computed(e stmt.Expression) []stmt.Expression {
+	var ops []stmt.Expression
+	for _, o := range e.Operands {
+		ops = append(ops, computed(o)...)
+	}
+	if len(e.Operands) > 0 {
+		ops = append(ops, e)
+	}
+	return ops
+}
+
+// quirkCode of the operator n, with the arguments args: an expression that SQLite gives 1, 2, or 3
+// for, the number from 1 of the kind of [EvaluationKinds], where its result of n alone, on its
+// operands, shows the quirk that s4ql refuses with that kind, and NULL otherwise, as [FirstFailure]
+// says, and the arguments of its parameters; or "" for an operator that never fails so, a
+// concatenation and a call.
+func quirkCode(n stmt.Expression, args []any) (string, []any) {
+	if n.Kind == stmt.ExprConcat || n.Kind == stmt.ExprCall {
+		return "", nil
+	}
+	left, leftArgs := ExpressionText(n.Operands[0], args)
+	if n.Kind == stmt.ExprNegate {
+		return "case when typeof(" + left + ") = 'integer' and typeof(-(" + left + ")) = 'real' then 1 end", slices.Concat(leftArgs, leftArgs)
+	}
+	right, rightArgs := ExpressionText(n.Operands[1], args)
+	value := "(" + left + " " + n.Kind.String() + " " + right + ")"
+	valueArgs := slices.Concat(leftArgs, rightArgs)
+	text := "case when " + left + " is null or " + right + " is null then null"
+	bound := slices.Concat(leftArgs, rightArgs)
+	if n.Kind == stmt.ExprDivide {
+		text += " when " + right + " = 0 then 2"
+		bound = slices.Concat(bound, rightArgs)
+	}
+	text += " when typeof(" + left + ") = 'integer' and typeof(" + right + ") = 'integer' and typeof(" + value + ") = 'real' then 1" +
+		" when " + value + " is null or " + value + " in (9e999, -9e999) then 3 end"
+	return text, slices.Concat(bound, leftArgs, rightArgs, valueArgs, valueArgs, valueArgs)
+}
+
 // ErrSubqueryRows is the kind of s4ql's evaluation error of a scalar subquery that finds a second
 // row, as [EvaluationOf] reads it from its message: an error of the engine, which is no
 // [expr.Error], since it is at a subquery and at no operator.
