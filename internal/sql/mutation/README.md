@@ -62,7 +62,7 @@ go run ./internal/sql/mutation -out merged -pkgs . -run filelimit_unix.go -merge
 Before you start a run, know these points:
 
 - **A run continues.** A run with the same `-out` skips the mutants that already have a result. A run that was stopped goes on where it stopped.
-- **Results belong to one state of the code.** The first run records a fingerprint of the files under `internal`, code and tests, without this directory, of `go.mod` and `go.sum`, and of the version of Go. A later run on anything else refuses the directory, and so does `-report`. Remove the directory or use another `-out` then.
+- **Results belong to one state of the code.** The first run records a fingerprint of the `.go` files at the root, of the files under `internal`, code and tests, without this directory, of `go.mod` and `go.sum`, and of the version of Go. A later run on anything else refuses the directory, and so does `-report`. Remove the directory or use another `-out` then.
 - **A run stops on a failure of its own.** If a test binary does not start, or a file changed since its mutants were made, the run stops without a result for that mutant.
 - **Rounds run in CI.** The workflow `.github/workflows/mutation.yml` runs them, started by hand: see [The round in CI](#the-round-in-ci). `make test` and CI's checks of a pull request run no mutants. A feature counts as done before its mutation testing, which follows in a round. A developer's machine runs no round as a step of a feature.
 - **The build cache grows.** Each mutant adds about 3 MB to the Go build cache, which is about 20 GB for a full run. `-gocache` gives the builds a cache of their own, which you can delete afterwards.
