@@ -58,3 +58,50 @@ The engine's differential pair accepted any evaluation error of a write that SQL
 
 - A generator of writes whose rows fail at different operators, so that the generated sequences catch faults of order themselves.
 - The same judgement for selects (with the drawn direction), subqueries, upserts, `ExecAll`, the simulation, and the driver check, which keep `stmttest.Justify`.
+
+## Step 2: self-review and the run at the nightly size
+
+**Author:** builder exact-write-errors
+
+### Prompt Context
+
+**Verbatim prompt:** make the engine's differential check judge which evaluation error an update or a delete gives exactly, by s4ql's written rules of order
+**Interpretation:** review the diff with competing reviewers, fix what matters, and run `TestDifferential` once at the nightly's 400 sequences with the final code.
+**Inferred intent:** hand in a check that is right, not only one that passes.
+
+### What I did
+
+- Ran the `code-review` skill at medium effort over the branch. It reported three findings, and I fixed all three in `/internal/engine/expression_test.go`:
+  - `pair.writeOrder` failed the whole run with `t.Fatalf` on any error of the walk, while its comment said such a write stays loose. The walk repeats each operand's text and arguments in the CASE of its operator, so a long chain of operators could pass SQLite's limit on arguments (32,766) or on the depth of an expression. A walk that SQLite refuses is now loose under "loose, a walk that SQLite refuses"; any other error of the walk still fails the test.
+  - A path that forces only the direction (`Engine.SetPath(engine.Path{Backward: true})`) makes a write read backward, and `Engine.Forced` does not report it. I added `Engine.Directed` to `/internal/engine/export_test.go`, and a forced direction is loose like a forced path.
+  - A write whose first failure in the walk was a NOT NULL constraint was counted as judged without being compared. Now the engine must give SQLite's `NOT NULL constraint failed` of the walk's column there, and a success or another error fails.
+- Recounted both `.tsv` files. The floors stay; the tally of a first failure that came now counts NOT NULL too (130 and 101).
+- Ran `go test -count=1 -p 3 -v -run '^TestDifferential$' -timeout 40m ./internal/engine/ -sequences 400`; the result is recorded below.
+
+### Why
+
+The first finding was a real mismatch between the comment and the code, with an input that s4ql accepts. The other two were cases that the tally counted as judged and the judgement did not check.
+
+### What worked
+
+The review's three points were concrete and each fix was small. `TestDifferential`, `TestConn_differential`, and the `TestPair_*` tests pass after them (157 s together).
+
+### What didn't work
+
+`make lint` failed with `Error: parallel golangci-lint is running`, from another run on the machine. `golangci-lint run --allow-parallel-runners` ran, and found one issue, `QF1012: Use fmt.Fprintf(...) instead of WriteString(fmt.Sprintf(...))` in `/internal/sql/stmt/stmttest/arithmetic.go`, which is fixed.
+
+### What I learned
+
+A worktree-isolated agent cannot run a shell command that writes a heredoc outside the worktree or chains several git restores; edits go through the Edit tool and one command per fault.
+
+### What was tricky
+
+Nothing beyond step 1.
+
+### What warrants review
+
+The NOT NULL comparison reads SQLite's error text: `19/1299: ` and the suffix `.` plus the column's name.
+
+### Future work
+
+As in step 1.
