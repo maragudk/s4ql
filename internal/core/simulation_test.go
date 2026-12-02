@@ -1302,8 +1302,17 @@ func (r *run) stopped(ctx context.Context, n *node, d *core.DB) {
 	// It stops for bytes that do not match their name only after a second download.
 	// An operation of the cache or of a spool file fails only where the workload makes it fail.
 	var kind string
-	if int64(n.faults()) > n.faultsAtOpen.Load() && localFault(n.armedKind(), cause) {
-		kind = n.armedKind()
+	armed := n.armedKind()
+	faults, atOpen, swallowed := int64(n.faults()), n.faultsAtOpen.Load(), n.swallowed.Load()
+	switch {
+	case faults > atOpen && localFault(armed, cause):
+		kind = armed
+	case swallowed > 0 && faults == atOpen+swallowed && localFault("read", cause):
+		// A failed read that SQLite's rollback swallowed can surface at a later step after a newer
+		// fault of another kind was armed without firing.
+		kind = "read"
+	}
+	if kind != "" {
 		r.c.world.Trace(ctx, "%v stopped for the failed %v", n.name, kind)
 		// It stops serving for good: a new write transaction and a new reader fail with an error that
 		// carries the cause.
@@ -1947,7 +1956,11 @@ func (r *run) idleTx(ctx context.Context, n *node, d *core.DB, rt *core.ReadTx, 
 	}
 	closeRead := func() {
 		cause := stopped()
-		r.endsWithStop(ctx, "the close of an idle read", cause, rt.Close(ctx))
+		err := rt.Close(ctx)
+		if err != nil && (errors.Is(err, core.ErrClosed) || !errors.Is(err, core.ErrStopped)) {
+			o.violate(ctx, world, "close of an idle read: %v", err)
+		}
+		r.endsWithStop(ctx, "the close of an idle read", cause, err)
 	}
 	// rollback the transaction, which sat idle if idle, and then met the stop from the idler's own
 	// read if own. Only the rollback of a transaction that sat idle is counted as one.
@@ -2022,7 +2035,9 @@ func (r *run) idleTx(ctx context.Context, n *node, d *core.DB, rt *core.ReadTx, 
 
 	// idle is the idle time, and the stop that the idler then makes itself, if it does. It reports
 	// whether that stop came.
+	var satIdle bool
 	idle := func() bool {
+		satIdle = true
 		wait := time.Duration(intn(h, int(r.w.idle/time.Millisecond))) * time.Millisecond
 		if intn(h, 2) == 0 {
 			cut := time.Duration(30_000+intn(h, 30_000)) * time.Millisecond
@@ -2117,7 +2132,7 @@ func (r *run) idleTx(ctx context.Context, n *node, d *core.DB, rt *core.ReadTx, 
 		r.metStop(ctx, n, call, cause, lost, own, err)
 	}
 	if call != "commit" {
-		rollback(true, own)
+		rollback(satIdle, own)
 	}
 }
 
