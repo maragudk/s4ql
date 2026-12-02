@@ -381,12 +381,26 @@ SQLite's own errors of a parameter are not reproduced, because every such parame
 ### SELECT
 
 ```
-SELECT * FROM table [WHERE condition [AND condition]...] [ORDER BY order-column [, order-column]...] [LIMIT count]
-SELECT column [, column]... FROM table [WHERE condition [AND condition]...] [ORDER BY order-column [, order-column]...] [LIMIT count]
+SELECT result-column [, result-column]... FROM table [WHERE condition [AND condition]...] [ORDER BY order-column [, order-column]...] [LIMIT count]
+```
+
+A `result-column` is one of these:
+
+```
+*
+column [AS alias]
+value [AS alias]
 ```
 
 - `*` is every column, in the order of the table.
 - A `column` is the name of a column alone, without a table before it, as SQLite reads it in the select list. The list can name the columns in any order, and it can name a column more than once.
+- A `value` is a literal as [INSERT](#insert) defines it, of each of the five kinds, NULL too, with the same signs, or a plain `?`, or an arithmetic expression, with `||`, `lower`, and `hex`, as [Arithmetic](#arithmetic) and [Text](#text) define them, as in `v + 1`, `-v`, `? * 2`, `v || 'x'`, and `lower(v)`. Unlike in WHERE, it does not need a column.
+- The list can have any number of result columns of the three forms, in any order, `*` more than once too: `select v + 1 as n, lower(w), v, * from t`.
+- An `alias` is a name after AS, bare or in double quotes, and not empty. A column and a value can each have one. Two result columns can have the same alias, and an alias can have the name of a column.
+- A `?` of the select list is a parameter, numbered before those of WHERE, ORDER BY, and LIMIT, in the order of the text: in `select ? + v from t where w = ?`, the first `?` has the number 1.
+- `Select.Columns` holds a select list of `*` alone, or of columns alone without an alias, as before: `Columns` is nil for `*`. Any other list is in `Select.Results`, one `ResultColumn` for each result column, and `Columns` is nil. A subquery has no `Results`.
+- An unaliased value has its name in `ResultColumn.Text`, the name that SQLite gives its result column: the text from its first token up to the next token after it, without the spaces at its end. So a comment inside it or after it is part of the name: `select v + 1 /* c */, w from t` names the first column `v + 1 /* c */`. Parentheses around it are part of the name too: `(v + 1)`.
+- A name of ORDER BY is an alias where a result column has that alias, as SQLite compares names, and else a column of the table. SQLite takes the alias over a column of the same name: `select v as w, w as v from t order by v` orders by `w`. With two result columns of the alias, it takes the first. `OrderColumn.Result` is the number, from 1, of that result column, and 0 for a column of the table.
 - A keyword that SQLite reads as the name of a column in the select list is a name there, such as `abort`.
 - WHERE, ORDER BY, and LIMIT come in that order, each at most once, and a select can have any of the three without the others. ORDER BY and LIMIT are slice 13, and this section defines them after the WHERE.
 
@@ -421,12 +435,23 @@ The pass does not know the table, so these facts of SQLite are for the engine. `
 - `rowid`, `oid`, and `_rowid_` give `no such column` in a WITHOUT ROWID table, unless the table has a column of that name.
 - Without ORDER BY, the rows come in key order. SQLite searches the primary key for a condition on it, and scans the table in key order otherwise. It searches the key and an index for a comparison with its value on the left as for the other order: `EXPLAIN QUERY PLAN` gives `SEARCH t USING PRIMARY KEY (k>?)` for `5 < k`. This was measured with SQLite's shell only.
 
+SQLite names the result columns, and the engine gives these names. `checkResults` in the tests checks them against SQLite:
+
+- An alias names its result column, as the statement writes it.
+- A column without an alias has its name as the table stores it, as above, and each column of `*` too.
+- A value without an alias has the name of `ResultColumn.Text`.
+
 Not supported as a result column:
 
-- `*` with another result column, as `* and another result column`.
-- Any other result column, such as an expression, a literal, also NULL, `t.v`, or `t.*`, as `result column other than a column or *`.
-- An alias, as `alias`.
+- `*` with the name of a table before it, as `* of a table`: `t.*`.
+- A column with the name of its table before it, as `column with the name of a table`: `t.v` and `main.t.v`.
+- An alias without AS, as `alias without AS`, at the alias: `select v n from t`. SQLite takes it.
+- An alias in single quotes, as `single-quoted name`, in brackets or in backticks, as `name in brackets` and `name in backticks`, and the empty alias `""`, as `empty name`. SQLite takes each of them as the alias.
+- A comparison or a test for NULL, as `comparison as a result column`: `v = 1`, `v < ?`, and `v is null`.
+- A column, a literal, or a `?` in parentheses, as `parentheses`, as in arithmetic: `(v)`. Parentheses around an operator are supported: `(v + 1)`.
+- A subquery, as `subquery`, EXISTS, as `EXISTS`, and a call of a function other than `lower` and `hex`, as `function other than lower or hex`, which takes in every aggregate, such as `count(*)` and `max(v)`.
 - The bare word TRUE or FALSE, as `TRUE or FALSE`. SQLite reads it as 1 or 0 where the table has no column of that name. `"true"` in double quotes is a name.
+- A select list that is not one column in a subquery keeps its refusals: in a subquery, a result column other than a column or `*` is `result column other than a column or *`, and an alias is `alias`.
 
 Not supported: DISTINCT or ALL, no FROM, a second table or a join, an alias of the table, INDEXED BY or NOT INDEXED, a table in parentheses, a subquery in FROM, a table-valued function, ON or USING, GROUP BY, HAVING, WINDOW, a compound, WITH, VALUES. They stay not supported after a WHERE too, and before an ORDER BY or a LIMIT: `select * from t group by v order by v` is `GROUP BY clause`, and `select * from t union select * from t order by v` is `compound SELECT`.
 
@@ -781,7 +806,7 @@ Not supported around a subquery in a WHERE, each at its first token unless the l
 A subquery anywhere but in a comparison of a WHERE is not supported, by the name that its place gives it, at its parenthesis unless the list says otherwise:
 
 - In FROM, as `subquery in FROM`.
-- In the select list and in RETURNING, as `result column other than a column or *`.
+- In the select list, as `subquery`, and in RETURNING, as `result column other than a column or *`.
 - In SET and in VALUES, as `subquery`.
 - In ORDER BY, as `ordering term other than a column`.
 - In LIMIT, as `LIMIT of an expression`.
@@ -825,7 +850,8 @@ Where an expression can stand:
 
 - As the value of an assignment of SET, with a column alone as one form of it: `set v = v + 1`, `set v = 1 + 2`, `set v = w`, and `set v = -?`.
 - As either side of a comparison of the WHERE of a select, an update, a delete, or a scalar subquery, with each of the six operators in each of their eight spellings: `v + 1 = 2`, `5 < v + 1`, `5 + 1 < v`, `-v = 1`, `a = b + 1`, `a + 1 = b`, and `a * 2 < b * 3`. One side has a column; [the typed form](#the-typed-form) says which side the condition tests.
-- Nowhere else. Each other place keeps its refusal, at the first token of the expression: the select list and RETURNING, `select v + 1 from t`, as `result column other than a column or *`; VALUES, `insert into t values (1 + 1)`, as `binary operator`; ORDER BY, `order by v + 1`, as `ordering term other than a column`; LIMIT, `limit 1 + 1`, as `LIMIT of an expression`; DEFAULT, `default (1 + 1)`, as `DEFAULT of an expression`; and the operand of IS, `v + 1 is null`, as `binary operator`, and `-v is null`, as `unary operator`.
+- In the select list, as a value of a result column; see [SELECT](#select).
+- Nowhere else. Each other place keeps its refusal, at the first token of the expression: RETURNING, `returning v + 1`, as `result column other than a column or *`; VALUES, `insert into t values (1 + 1)`, as `binary operator`; ORDER BY, `order by v + 1`, as `ordering term other than a column`; LIMIT, `limit 1 + 1`, as `LIMIT of an expression`; DEFAULT, `default (1 + 1)`, as `DEFAULT of an expression`; and the operand of IS, `v + 1 is null`, as `binary operator`, and `-v is null`, as `unary operator`.
 
 The tree is the one that SQLite builds, which `checkExpressions` checks on every supported text with an expression:
 
@@ -889,7 +915,8 @@ Where an expression of text can stand is where arithmetic can:
 
 - As the value of an assignment of SET: `set v = 'm_' || lower(hex(w))`.
 - As either side of a comparison of the WHERE of a select, an update, a delete, or a scalar subquery, with each of the six operators: `lower(v) = ?`, `hex(v) > 'A'`, `'x' || v < w`, and `k = (select k from u where lower(x) = 'a')`. The condition tests the side with a column, as [the typed form](#the-typed-form) says.
-- Nowhere else. Each other place keeps its refusal, at the first token of the expression: the select list and RETURNING, `select lower(v) from t`, as `result column other than a column or *`; VALUES, `insert into t values (lower('a'))`, as `function call`, and `insert into t values ('a' || 'b')`, as `binary operator`; IS, `lower(v) is null`, as `function call`; and ORDER BY, LIMIT, and DEFAULT as for arithmetic.
+- In the select list, as a value of a result column; see [SELECT](#select).
+- Nowhere else. Each other place keeps its refusal, at the first token of the expression: RETURNING, `returning lower(v)`, as `result column other than a column or *`; VALUES, `insert into t values (lower('a'))`, as `function call`, and `insert into t values ('a' || 'b')`, as `binary operator`; IS, `lower(v) is null`, as `function call`; and ORDER BY, LIMIT, and DEFAULT as for arithmetic.
 
 The tree is the one that SQLite builds, which `checkExpressions` checks on every supported text with an expression:
 
@@ -1174,7 +1201,7 @@ A test checks that every name the pass gives in any test is in these tables.
 | `table without STRICT` | CREATE TABLE has WITHOUT ROWID only. |
 | `table without WITHOUT ROWID` | CREATE TABLE has STRICT only. |
 | `REPLACE` | The statement is REPLACE INTO. |
-| `column named twice` | The column list of INSERT, the SET of UPDATE or of DO UPDATE, the columns of CREATE INDEX, the target of ON CONFLICT, or the ORDER BY of SELECT name a column that they named before, as SQLite compares names. SQLite takes the first value of INSERT for it, the last of SET, makes an index of the column twice, matches no index with the target, and orders by the first of ORDER BY. The offset is that of the later name. A name in brackets or backticks is `name in brackets` or `name in backticks` there, whatever the names before it: SQLite reads `[v]` as `v`, and `"[v]"` as `[v]`. |
+| `column named twice` | The column list of INSERT, the SET of UPDATE or of DO UPDATE, the columns of CREATE INDEX, the target of ON CONFLICT, or the ORDER BY of SELECT name a column that they named before, as SQLite compares names. In ORDER BY, the alias of a column alone orders by that column, and the alias of a value by its result column, so `select v as n from t order by n, v` names `v` twice, and so does `order by n, n` for any alias `n`. SQLite takes the first value of INSERT for it, the last of SET, makes an index of the column twice, matches no index with the target, and orders by the first of ORDER BY. The offset is that of the later name. A name in brackets or backticks is `name in brackets` or `name in backticks` there, whatever the names before it: SQLite reads `[v]` as `v`, and `"[v]"` as `[v]`. |
 | `SET beyond SQLite's limit` | The SET of UPDATE has more than 2,000 assignments, `SQLITE_MAX_COLUMN`. SQLite gives `too many columns in set list`. The offset is that of the 2,001st assignment. |
 | `INSERT with SELECT` | INSERT has a SELECT in place of VALUES. |
 | `+ sign` | The value has a `+` sign, but before NULL, or the count of LIMIT has one, whatever follows it. In arithmetic an operand has one, as in `v + +1` or `+v`. |
@@ -1194,12 +1221,15 @@ A test checks that every name the pass gives in any test is in these tables.
 | `named parameter` | The value or the count of LIMIT is a parameter with a name: `:name`, `@name`, `$name`, or `#name`. |
 | `parameter beyond SQLite's limit` | The value or the count of LIMIT is the 32,767th parameter of the statement, also in a subquery. SQLite gives `too many SQL variables`. |
 | `parameter after a sign` | The value of an INSERT is a parameter after its `-`. In an assignment of UPDATE and in a comparison of WHERE, `-?` is an arithmetic expression. |
-| `result column other than a column or *` | SELECT or RETURNING has a result column that is not the bare name of a column or `*`, such as `1`, `v + 1`, `t.v`, or `t.*`. |
-| `* and another result column` | SELECT or RETURNING has `*` and another result column. |
+| `result column other than a column or *` | RETURNING or the select list of a subquery has a result column that is not the bare name of a column or `*`, such as `1`, `v + 1`, `t.v`, or `t.*`. |
+| `* and another result column` | RETURNING has `*` and another result column. |
+| `* of a table` | The select list has `*` with the name of a table before it, as in `t.*`. |
+| `alias without AS` | A result column of the select list has an alias without AS before it, as in `select v n from t`. |
+| `comparison as a result column` | A result column of the select list is a comparison or a test for NULL, as in `select v = 1 from t` or `select v is null from t`. |
 | `SELECT without FROM` | SELECT has no FROM. |
 | `value compared with a value` | A comparison of WHERE has a literal, a parameter, a subquery, or an arithmetic expression without a column on the left and one of the four on the right, also after a sign, as in `1 = 1`, `? = ?`, `'v' = 1`, `? = (select k from u)`, `-? = ?`, or `1 + 1 = 2`. It is at the value on the right. |
 | `value before IS` | IS has a literal, a parameter, or a subquery on the left, also after a sign, as in `null is null`, `? is not null`, `5 is v`, or `(select k from u) is null`. |
-| `column with the name of a table` | A column of a condition of WHERE, on either side, a column of an arithmetic expression, a column of CREATE INDEX, a column of the target of ON CONFLICT, or a column of ORDER BY has the name of its table before it, as in `t.v = 1`, `v = t.w`, `t.v + 1 = 2`, or `set v = u.v`. In DO UPDATE, `excluded.v` is a column of the row of the insert, and not this, but for an upsert into a table named `excluded`, where SQLite reads it as the column of the table, and with a schema, as in `main.excluded.v`. SQLite gives `the "." operator prohibited in index expressions` for it in CREATE INDEX. |
+| `column with the name of a table` | A column of the select list, a column of a condition of WHERE, on either side, a column of an arithmetic expression, a column of CREATE INDEX, a column of the target of ON CONFLICT, or a column of ORDER BY has the name of its table before it, as in `t.v = 1`, `v = t.w`, `t.v + 1 = 2`, or `set v = u.v`. In DO UPDATE, `excluded.v` is a column of the row of the insert, and not this, but for an upsert into a table named `excluded`, where SQLite reads it as the column of the table, and with a schema, as in `main.excluded.v`. SQLite gives `the "." operator prohibited in index expressions` for it in CREATE INDEX. |
 | `OR` | WHERE has OR. The offset is that of the first OR, after the conditions before it. |
 | `IS DISTINCT FROM` | A condition of WHERE is IS DISTINCT FROM or IS NOT DISTINCT FROM. The offset is that of DISTINCT. |
 | `IS with a value other than NULL` | A condition of WHERE is IS or IS NOT with a literal other than NULL, a parameter, a name, a value after a sign, or a subquery, as in `v is 1`, `v is true`, or `v is (select k from u)`. The offset is that of the value. |
@@ -1433,6 +1463,7 @@ SQLite is the judge, through the oracle in [`internal/sql/oracle`](../oracle/REA
   - With a subquery, the tables of the check: the statement has one table for each name of a table in it, by the fold of the name, so a subquery of the table of the statement reads that table. Each is a table as a select with WHERE has it (`anyTable`), under its name with the case swapped, with the columns that the statement names of it: for the table of the statement those of the select list, of SET, of the conditions, of ORDER BY, and of RETURNING, and for the table of a subquery its result column and those of its conditions and of its ORDER BY. Its rows are those of a select with WHERE for the conditions on it that have no subquery, and three at least. The column of a condition with a subquery and the result column of a subquery hold NULL, the least integer, the empty text, and the empty blob, where no other condition gives them values.
   - With a subquery, what SQLite does: the test computes the value of each subquery itself. It runs the select of the subquery alone, as the `Span` of the select holds it in the text, with the arguments of its own `?`, on the tables as they are before the text runs. The value is that of its column in its first row, or NULL without a row. Then the test writes the text with a `?` in place of each subquery, as its `Term.Span` holds it, and with the value as the argument of that `?`. On the tables, the text must do what that second text does, and so must the canonical statement. A select gives the same rows, under the same names. An update and a delete give the same rows of RETURNING, the same `changes()`, and leave the same rows in the table of the statement. So the parentheses, the span of each select, and the numbers of the parameters are those of the text, and the value of a subquery is that of its first row before the statement changes any. The rows of a result are sorted before they are compared, so this check does not see the order of a select with ORDER BY and a subquery. `subqueryReads` counts the subqueries by whether they gave no row, and so NULL, or a row, and `TestGenerate` logs and requires the counts.
   - With a subquery, the errors: without any table the text gives `no such table: <Value>` for the table of the statement, and without the table of a subquery, where that is another table, `no such table: <Value>` for it. A text with a subquery of `*` on a table of the check of more than one column gives `row value misused` in a select. In an update and a delete it gives `sub-select returns N columns - expected 1`, with the number of the columns of the table, but for `!=` or `<>` with the subquery on the left of its column, where it gives `row value misused` too. The check of such a text ends there.
+  - A select with `Results`, in `checkResults`, which checks such a text in place of every other check of its meaning, also where it has an expression or a subquery in its WHERE. The value of each literal is what SQLite gives for its text. The table has a column of the type ANY for each name of the statement but an alias of ORDER BY, and each table of a subquery one for each name of that subquery. The columns of the conditions hold the values around theirs, those that ORDER BY orders by, also behind an alias, `orderValues`, and the other columns `expressionSamples`. On it, the text reads its result columns by the names that SQLite gives them: each column of `*`, a column by its name in the table, an alias, and the `Text` of an unaliased value. Its rows, in their order, are those of a text that writes each value with `parenthesized`, without the aliases, and orders by the column or the value of the result column that `OrderColumn.Result` names. So SQLite reads the values with the trees of the pass, and resolves an alias of ORDER BY as the pass does, also where a column of the table has its name. The canonical text reads the same rows, and SQLite gives `no such table` without the table and `no such column` without a first result column that is a column. A subtest of `TestCheck` checks that these selects read no row, some, and every row.
   - A select, an update, or a delete with an arithmetic expression, in `checkExpressions`, which checks such a text in place of every other check of its meaning, also where it has a subquery, the values: the value of each literal of an expression is exactly what SQLite gives for `select` and the text of the literal, which the test reads from the `Span` of its node, with its sign. A text of `||`, `lower`, and `hex` is checked the same way: each string and blob literal is what SQLite gives for it, and each tree, call, and statement is checked against SQLite as for arithmetic.
   - With an expression, the tables of the check: the statement has one table for each name of a table in it, by the fold of the name, under its name with the case swapped. Each has a column of the type ANY for each name that the statement says anywhere, so every name is a column of every table, and a primary key of its own. The columns hold the values of `expressionSamples`: small numbers of both types that tell the groupings of the operators apart, zero, the largest integer, NULL, and the text `'12'`, which SQLite reads as a number. Each column starts at a sample of its own, so that two columns differ in a row. The rows are every combination of the values, or 100 at random if they are more, and 20 at least (`whereRows`). The arguments are samples that the length of the text and the number of the parameter pick, and a `?` of a LIMIT is bound as `limitArg` binds it.
   - With an expression, the tree: each expression of the text gives in SQLite, in every row of its table and with the arguments of its own `?`, what a text of its tree gives in which every operator has parentheses of its own (`parenthesized`). So SQLite reads the expression of the text with the tree that the pass built, whatever the precedence and the grouping of its operators, a negation and a literal with its sign among them.

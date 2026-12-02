@@ -367,13 +367,13 @@ func (r Returning) Present() bool {
 	return r.Span != Span{}
 }
 
-// Term of a row, of an [Assignment], or of a [Condition]: the literal Value, the argument of a
-// parameter if Parameter is not 0, the value of a scalar subquery if Subquery is not 0, or the value
-// of an expression if Expression is present.
+// Term of a row, of an [Assignment], of a [Condition], or of a [ResultColumn]: the literal Value, the
+// argument of a parameter if Parameter is not 0, the value of a scalar subquery if Subquery is not 0,
+// or the value of an expression if Expression is present.
 //
 // A Term without an Expression is a plain value, as it was before expressions: a literal, with at
-// most one - before a number, a plain ?, or a subquery. Only the value of an [Assignment] and the
-// value of a comparison of a [Condition] can be an expression.
+// most one - before a number, a plain ?, or a subquery. Only the value of an [Assignment], the value
+// of a comparison of a [Condition], and the value of a [ResultColumn] can be an expression.
 type Term struct {
 	// Value of the literal, and nil for a parameter or a subquery. The literal NULL has the value
 	// [Null], never nil.
@@ -573,8 +573,15 @@ type Select struct {
 	Span  Span
 	Table Name
 	// Columns that the select list names, in the order of the text, each as often as the list names
-	// it, or nil for *, which is every column in the order of the table.
+	// it, or nil for *, which is every column in the order of the table. This holds for a select list
+	// of * alone or of columns alone, none with an alias. Any other select list is in Results, and
+	// Columns is then nil too.
 	Columns []Name
+	// Results holds the select list, in the order of the text, when it is more than * alone or columns
+	// alone without an alias: when it has a literal, a parameter, an expression, an alias, or * beside
+	// another result column. It is nil for every other select list, which Columns holds, and for a
+	// subquery, whose select list is one column or *.
+	Results []ResultColumn
 	// Where holds the conditions of the WHERE clause, in the order of the text, which are joined by
 	// AND, so that a row is read only if it meets every one, or nil if the statement has no WHERE.
 	// Two of them may test one column.
@@ -583,9 +590,12 @@ type Select struct {
 	// if the statement has no ORDER BY. The rows come in the order of the first column, those that
 	// tie there in the order of the second, and so on, each column ordered as SQLite orders its
 	// values: NULL before every other value in ascending order, and after every other in descending
-	// order. The order of rows that tie on every column is unspecified. No two of the columns have
-	// one name, as [Name.Fold] compares names, and a column need not be one that the select list
-	// names. Whether the table has them is not decided here.
+	// order. The order of rows that tie on every column is unspecified. A name of the ORDER BY may
+	// be the alias of a result column, as [OrderColumn.Result] says, which orders by the value of that
+	// result column. No two of the columns order by one column of the table or one result column: not
+	// by one name, as [Name.Fold] compares names, and not by an alias of a column alone and the name
+	// of that column. A column need not be one that the select list names. Whether the table has them
+	// is not decided here.
 	OrderBy []OrderColumn
 	// Limit of the LIMIT clause: the most rows that the select gives, as a literal [Integer] from 0
 	// to the largest of 64 bits, or as a parameter, whose argument is taken after those of the
@@ -618,10 +628,40 @@ func (s *Select) Limited() bool {
 	return s.Limit.Value != nil || s.Limit.Parameter > 0
 }
 
-// OrderColumn of an ORDER BY: a column and its direction.
+// ResultColumn of the select list of a [Select] whose list is in [Select.Results]: *, a column alone,
+// or a value, each but * with an optional alias. Exactly one of Star, Column, and Value is set.
+type ResultColumn struct {
+	// Star reports whether the result column is *, every column of the table in the order of the
+	// table, which has no alias.
+	Star bool
+	// Column alone that the result column gives, bare or in double quotes, or the zero Name. Whether
+	// the table has it is not decided here. SQLite names the result column as the table names the
+	// column, unless it has an alias, and gives it the declared type of the column, also with one.
+	Column Name
+	// Value of a result column that is neither * nor a column alone: a literal, a parameter, or an
+	// expression, as the value of an assignment is, and never a subquery; or the zero Term. SQLite
+	// gives it no declared type.
+	Value Term
+	// Alias after AS, bare or in double quotes, and never empty, which SQLite names the result column
+	// by; or the zero Name. Two result columns may have one alias, and an alias may be the name of a
+	// column of the table.
+	Alias Name
+	// Text that SQLite names a Value without an alias by, as sqlite3_column_name gives it: the text
+	// from the first token of the value up to the next token, the comma or FROM after it, without the
+	// spaces at its end, so with every space and comment inside it, and with a comment after it. It is
+	// "" for * and a column, and for a value with an alias.
+	Text string
+}
+
+// OrderColumn of an ORDER BY: a column, or a result column by its alias, and its direction.
 type OrderColumn struct {
-	// Name of the column.
+	// Name of the column, or the alias of a result column.
 	Name Name
+	// Result is the number, from 1, of the result column of [Select.Results] whose alias is Name, as
+	// [Name.Fold] compares names, and the first such if several are; or 0 where Name is a column of the
+	// table, because no result column has it as an alias. SQLite takes a name of ORDER BY for an alias
+	// before it looks for it in the table.
+	Result int
 	// Descending reports whether the column says DESC. A column that says ASC, or neither, is in
 	// ascending order.
 	Descending bool
@@ -859,11 +899,14 @@ func (s *Insert) Parameters() int {
 	return n + conditionParameters(s.Conflict.Where, nil)
 }
 
-// Parameters of the statement: the number of the values of its conditions that are a parameter, with
-// those of its subqueries, and one more if its LIMIT is a parameter, which comes after them in the
-// text.
+// Parameters of the statement: the number of the parameters of its select list, then of the values
+// of its conditions that are a parameter, with those of its subqueries, and one more if its LIMIT is
+// a parameter, which comes after them in the text.
 func (s *Select) Parameters() int {
 	n := conditionParameters(s.Where, s.Subqueries)
+	for _, r := range s.Results {
+		n += parametersOf(r.Value, nil)
+	}
 	if s.Limit.Parameter > 0 {
 		n++
 	}

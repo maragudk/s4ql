@@ -723,8 +723,8 @@ func unaryName(op ast.Token) string {
 	}
 }
 
-// selectCmd: SELECT, * or the names of one or more columns, FROM table, and an optional WHERE, ORDER
-// BY, and LIMIT, in that order.
+// selectCmd: SELECT, a select list as [recognizer.selectList] reads it, FROM table, and an optional
+// WHERE, ORDER BY, and LIMIT, in that order.
 func (r *recognizer) selectCmd(c *ast.SelectCmd) *Select {
 	r.accept(c)
 	s, _ := r.selectOf(c.Select)
@@ -732,7 +732,7 @@ func (r *recognizer) selectCmd(c *ast.SelectCmd) *Select {
 }
 
 // selectOf sel: a select as [recognizer.selectCmd] reads it, or the select of a subquery, which has
-// one result column. It gives the select with its span from its SELECT to the end of its last
+// one result column, a column or *, as [recognizer.resultColumn] reads it. It gives the select with its span from its SELECT to the end of its last
 // token, and its height as SQLite counts it for a subquery: that of its deepest expression, a WHERE,
 // a LIMIT, which is 2, or a column, which is 1.
 func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
@@ -744,16 +744,21 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	r.accept(core)
 	start := r.take(core.Select).Offset
 	var columns []Name
-	for i, rc := range core.Columns {
-		if i > 0 {
-			r.take(core.Commas[i-1])
+	var results []ResultColumn
+	if r.inner.Present() {
+		for i, rc := range core.Columns {
+			if i > 0 {
+				r.take(core.Commas[i-1])
+			}
+			if i == 1 {
+				// SQLite gives `row value misused` when it prepares the statement, once it has found the
+				// tables.
+				r.reject("subquery of more than one column")
+			}
+			columns = r.resultColumn(rc, len(core.Columns), columns)
 		}
-		if i == 1 && r.inner.Present() {
-			// SQLite gives `row value misused` when it prepares the statement, once it has found the
-			// tables.
-			r.reject("subquery of more than one column")
-		}
-		columns = r.resultColumn(rc, len(core.Columns), columns)
+	} else {
+		columns, results = r.selectList(core)
 	}
 	if core.From == nil {
 		if r.next == len(r.tokens) || r.isNext(r.tree.Semi) || r.isNext(r.inner) {
@@ -770,7 +775,7 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 		r.unexpected()
 	}
 	r.accept(source)
-	s := &Select{Table: r.tableName(source.Name), Columns: columns}
+	s := &Select{Table: r.tableName(source.Name), Columns: columns, Results: results}
 	height := 1
 	if core.Where != nil {
 		if r.inner.Present() {
@@ -780,7 +785,7 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 		}
 	}
 	if core.OrderBy != nil {
-		s.OrderBy = r.orderBy(core.OrderBy)
+		s.OrderBy = r.orderBy(core.OrderBy, results)
 	}
 	if core.Limit != nil {
 		// SQLite's LIMIT is an expression of its own, one deeper than its count.
@@ -814,8 +819,11 @@ func (r *recognizer) subquery(sq *ast.Subquery) (Term, int) {
 	return Term{Subquery: len(r.subqueries), Span: Span{Start: start, End: sq.RParen.End()}}, height + 1
 }
 
-// orderBy: ORDER BY and one or more columns, separated by commas, of which no two are one name.
-func (r *recognizer) orderBy(o *ast.OrderBy) []OrderColumn {
+// orderBy: ORDER BY and one or more columns, separated by commas, of which no two order by one column
+// or one result column, as [orderTarget] tells them apart. A name is the alias of a result column of
+// results, the select list of a select whose list is in [Select.Results], where one has it, as
+// [OrderColumn.Result] says.
+func (r *recognizer) orderBy(o *ast.OrderBy, results []ResultColumn) []OrderColumn {
 	r.accept(o)
 	r.take(o.Order)
 	r.take(o.By)
@@ -825,19 +833,47 @@ func (r *recognizer) orderBy(o *ast.OrderBy) []OrderColumn {
 		if i > 0 {
 			r.take(o.Commas[i-1])
 		}
-		c := r.orderColumn(term, seen)
-		seen[c.Name.Fold()] = true
+		c := r.orderColumn(term, seen, results)
+		c.Result = aliasOf(results, c.Name.Fold())
+		seen[orderTarget(results, c.Name.Fold())] = true
 		columns = append(columns, c)
 	}
 	return columns
 }
 
-// orderColumn o of an ORDER BY, after the columns of seen, by their folds: the bare name of a column,
-// or one in double quotes, that seen does not have, and ASC, DESC, or neither. SQLite reads any
+// aliasOf the fold of a name of ORDER BY among the result columns results: the number, from 1, of the
+// first whose alias has the fold, or 0 if none has.
+func aliasOf(results []ResultColumn, fold string) int {
+	for i, rc := range results {
+		if rc.Alias != (Name{}) && rc.Alias.Fold() == fold {
+			return i + 1
+		}
+	}
+	return 0
+}
+
+// orderTarget of the fold of a name of ORDER BY with the result columns results: what it orders by,
+// as a key that is the same for two names that order by one thing. The alias of a result column
+// orders by that result column, which for a column alone is that column, and any other name by the
+// column of the table that has it.
+func orderTarget(results []ResultColumn, fold string) string {
+	k := aliasOf(results, fold)
+	if k == 0 {
+		return "column " + fold
+	}
+	if c := results[k-1].Column; c != (Name{}) {
+		return "column " + c.Fold()
+	}
+	return fmt.Sprint("result ", k)
+}
+
+// orderColumn o of an ORDER BY, after the columns of seen, by what they order by, as [orderTarget]
+// gives it with the result columns results: the bare name of a column or of an alias, or one in
+// double quotes, that orders by what seen does not have, and ASC, DESC, or neither. SQLite reads any
 // expression there, an integer literal as the position of a result column; the pass supports none.
-// A column that an earlier one names is not supported: SQLite orders by the first, so the later one
-// orders nothing.
-func (r *recognizer) orderColumn(o *ast.OrderingTerm, seen map[string]bool) OrderColumn {
+// A name that orders by what an earlier one orders by is not supported: SQLite orders by the first,
+// so the later one orders nothing.
+func (r *recognizer) orderColumn(o *ast.OrderingTerm, seen map[string]bool, results []ResultColumn) OrderColumn {
 	r.accept(o)
 	switch x := o.X.(type) {
 	case *ast.ColumnRef:
@@ -847,7 +883,7 @@ func (r *recognizer) orderColumn(o *ast.OrderingTerm, seen map[string]bool) Orde
 		case isTrueOrFalse(x):
 			// SQLite reads a bare TRUE or FALSE as 1 or 0 where the table has no column of that name.
 			r.reject("TRUE or FALSE")
-		case r.isNext(x.Column) && quotingName(x.Column) == "" && seen[asciiLower(dequote(x.Column))]:
+		case r.isNext(x.Column) && quotingName(x.Column) == "" && seen[orderTarget(results, asciiLower(dequote(x.Column)))]:
 			r.reject("column named twice")
 		}
 		r.accept(x)
@@ -1630,6 +1666,95 @@ func (r *recognizer) resultColumn(rc *ast.ResultColumn, n int, before []Name) []
 	r.accept(rc)
 	r.accept(ref)
 	return append(before, r.name(ref.Column))
+}
+
+// selectList of a select that is no subquery: one or more result columns, separated by commas, each
+// as [recognizer.result] reads it, in any mix and number. It gives the names of a list of * alone or
+// of columns alone without an alias, as [Select.Columns] holds them, and any other list as
+// [Select.Results] holds it.
+func (r *recognizer) selectList(core *ast.SimpleSelect) ([]Name, []ResultColumn) {
+	var results []ResultColumn
+	for i, rc := range core.Columns {
+		if i > 0 {
+			r.take(core.Commas[i-1])
+		}
+		results = append(results, r.result(rc))
+	}
+	if len(results) == 1 && results[0].Star {
+		return nil, nil
+	}
+	var columns []Name
+	for _, rc := range results {
+		if rc.Column == (Name{}) || rc.Alias != (Name{}) {
+			return nil, results
+		}
+		columns = append(columns, rc.Column)
+	}
+	return columns, nil
+}
+
+// result column rc of a select list: * without the name of a table; the bare name of a column, or
+// one in double quotes; or a value: a literal or a parameter, as [recognizer.term] reads it, or an
+// expression, as [recognizer.expression] reads it at the place that takes every expression, which
+// is deeper than SQLite's limit on its own, as a value of SET is. A column and a value may have an
+// alias: AS and a bare name, or one in double quotes, that is not empty. SQLite takes an alias without
+// AS, and one in single quotes, brackets, or backticks, which the pass supports nowhere.
+func (r *recognizer) result(rc *ast.ResultColumn) ResultColumn {
+	if r.at() != rc.Bounds().Start {
+		// A token before the result column, such as DISTINCT, is next.
+		r.unexpected()
+	}
+	if rc.Star.Present() {
+		if rc.Table.Present() {
+			r.reject("* of a table")
+		}
+		r.accept(rc)
+		r.take(rc.Star)
+		return ResultColumn{Star: true}
+	}
+	var res ResultColumn
+	start := r.at()
+	if ref, ok := rc.Expr.(*ast.ColumnRef); ok {
+		switch {
+		case ref.Table.Present():
+			r.reject("column with the name of a table")
+		case isTrueOrFalse(ref):
+			// SQLite reads a bare TRUE or FALSE as 1 or 0 where the table has no column of that name.
+			r.reject("TRUE or FALSE")
+		}
+		r.accept(rc)
+		r.accept(ref)
+		res.Column = r.name(ref.Column)
+	} else {
+		switch x := rc.Expr.(type) {
+		case *ast.Is:
+			r.reject("comparison as a result column")
+		case *ast.Binary:
+			if comparisons[x.Op.Kind] != 0 {
+				r.reject("comparison as a result column")
+			}
+		}
+		r.accept(rc)
+		if plainValue(rc.Expr) {
+			res.Value = r.term(rc.Expr)
+		} else {
+			x, _ := r.expression(rc.Expr, "expression deeper than SQLite's limit", anywhere)
+			res.Value = Term{Expression: x, Span: spanOf(rc.Expr)}
+		}
+		if !rc.Alias.Present() {
+			// SQLite names the value by the text from its first token to the next token, which its
+			// parser holds as the token after the value, and trims the spaces at its ends.
+			res.Text = strings.TrimRight(r.src[start:r.at()], " \t\n\v\f\r")
+		}
+	}
+	if rc.Alias.Present() {
+		if !rc.As.Present() && r.isNext(rc.Alias) {
+			r.reject("alias without AS")
+		}
+		r.take(rc.As)
+		res.Alias = r.name(rc.Alias)
+	}
+	return res
 }
 
 // drop: DROP TABLE table, or DROP INDEX index, each with an optional IF EXISTS.
