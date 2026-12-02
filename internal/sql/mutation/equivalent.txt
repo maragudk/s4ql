@@ -670,7 +670,7 @@ internal/core/tx.go Tx.dropKeys element: k.next, =>
 	A statement of the set that is not finalized is at rest and reset, which does not keep SQLite from dropping its table; its text names the table, whose number no later table of the transaction has, so it is never prepared again, and forget finalizes it at the end of the transaction.
 internal/core/tx.go Tx.dropKeys element: , k.sort =>
 	A statement of the set that is not finalized is at rest and reset, which does not keep SQLite from dropping its table; its text names the table, whose number no later table of the transaction has, so it is never prepared again, and forget finalizes it at the end of the transaction.
-internal/core/tx.go Tx.dropKeys condition: err != nil => false #2
+internal/core/tx.go Tx.dropKeys condition: err != nil => false
 	A statement at rest has been reset without an error, since conn.rest finalizes one whose reset fails, so its finalize gives no error but for want of memory.
 internal/core/tx.go Tx.dropKeys remove statement: return tx.fail(ctx, operation, err) =>
 	A statement at rest has been reset without an error, since conn.rest finalizes one whose reset fails, so its finalize gives no error but for want of memory.
