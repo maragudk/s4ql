@@ -2286,8 +2286,15 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 	tb := p.tb
 	tb.Helper()
 	if s, err := stmt.Check(src); err == nil && s != nil {
+		if sel, ok := s.(*stmt.Select); ok && !sel.HasTable() && !got.notSupported() && !strings.HasPrefix(got.err, wrongArguments) {
+			if name, ok := missingWithoutFrom(sel); ok {
+				if failure, ok := p.quoted(src, got, name); ok {
+					return failure
+				}
+			}
+		}
 		if sel, ok := s.(*stmt.Select); ok && sel.Results != nil {
-			return p.checkSelectList(src, c, runs, got, o)
+			return p.checkSelectList(src, c, runs, got, o, !sel.HasTable())
 		}
 	}
 	if s, err := stmt.Check(src); err == nil && s != nil && (stmttest.HasExpression(s) || upsertOf(s) != nil || subqueriesIn(s) != nil) && slices.ContainsFunc(got.runs(), evaluated) {
@@ -2440,6 +2447,33 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 	return fmt.Sprintf("%q with the arguments %#v: s4ql gives\n%v\nand SQLite\n%v", src, runs, got.full(), want.full())
 }
 
+// missingWithoutFrom of the select s without FROM: the name of its select list that SQLite gives
+// `no such column` for, the first in the order of the text, where no table has a name, and false
+// where SQLite gives another error first in both builds, `too many columns in result set` or `no
+// tables specified` for a *, or where the list has no name. The build of SQLite with DQS on takes
+// that name, if it is in double quotes, for a string literal, where the pinned build gives its error,
+// as [pair.quoted] checks.
+func missingWithoutFrom(s *stmt.Select) (stmt.Name, bool) {
+	if s.Results == nil {
+		if len(s.Columns) == 0 || len(s.Columns) > 2000 {
+			return stmt.Name{}, false
+		}
+		return s.Columns[0], true
+	}
+	if len(s.Results) > 2000 || slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return r.Star }) {
+		return stmt.Name{}, false
+	}
+	for _, r := range s.Results {
+		if r.Column.Raw != "" {
+			return r.Column, true
+		}
+		if name, missing := stmttest.MissingName(nil, r.Value.Expression); missing {
+			return name, true
+		}
+	}
+	return stmt.Name{}, false
+}
+
 // excusedSelectList is a select with an expression or an alias in its select list, which the
 // generated checks do not write yet, so that only arbitrary texts reach it, and which s4ql refuses or
 // fails to evaluate where SQLite gives rows: a refusal of s4ql's own, such as of a type or of an alias
@@ -2451,16 +2485,16 @@ const excusedSelectList = "a select list with an expression or an alias that s4q
 // checkSelectList judges the outcome got of the call c of the text src, a select whose select list
 // has an expression or an alias, with the runs runs, through the runner o: mattn's outcome, with the
 // rows of each side as a multiset, and for QueryRow without its row, which each side picks by its own
-// order; or, where mattn gives rows, an error of s4ql that is "not supported", an evaluation error,
+// order, unless oneRow, for a select without FROM, which gives one row; or, where mattn gives rows, an error of s4ql that is "not supported", an evaluation error,
 // or `string or blob too big`, as [excusedSelectList].
-func (p *pair) checkSelectList(src string, c call, runs [][]any, got outcome, o runner) string {
+func (p *pair) checkSelectList(src string, c call, runs [][]any, got outcome, o runner, oneRow bool) string {
 	tb := p.tb
 	tb.Helper()
 	p.y.compared()
 	want := run(tb, o, c, firstStatement(src), runs, mattnText)
 	unordered := func(r outcome) string {
 		r.rows, r.scans = slices.Sorted(slices.Values(r.rows)), slices.Sorted(slices.Values(r.scans))
-		if c == callQueryRow {
+		if c == callQueryRow && !oneRow {
 			r.rows, r.scans = nil, nil
 		}
 		r.affected, r.lastID = "", ""
@@ -4432,6 +4466,8 @@ var sequences = map[string][]step{
 		{callQuery, "select 1 / (1 - 1)", `query: rows failed with s4ql: division by zero in / (at offset 7)`},
 		{callQuery, "select *", `query: query failed with 1/1: no tables specified`},
 		{callQuery, "select k", `query: query failed with 1/1: no such column: k`},
+		{callQuery, `select 1, "k" || 'a'`, `query: query failed with 1/1: no such column: "k" - should this be a string literal in single-quotes?`},
+		{callQueryRow, "select 6 * 7", `query row: row ["int64:42"]`},
 		{callQuery, "select 1 where 1", `query: query failed with s4ql: not supported: WHERE without FROM (at offset 9)`},
 		{callBegin, "", `begin`},
 		{callQuery, "select 1 as n", `query: columns "n" of types "", rows ["int64:1"]`},
