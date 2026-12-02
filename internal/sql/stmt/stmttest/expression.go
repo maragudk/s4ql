@@ -203,6 +203,9 @@ func (g *Generator) givenTerm(e stmt.Expression, args []any) (stmt.Term, []any) 
 	case stmt.ExprColumn:
 		x := g.givenColumn(e.Column.Raw)
 		return stmt.Term{Expression: x, Span: x.Span}, args
+	case stmt.ExprExcluded:
+		x := g.givenExcluded(e)
+		return stmt.Term{Expression: x, Span: x.Span}, args
 	}
 	// The pass refuses parentheses around a call, which hold nothing of their own.
 	paren := e.Kind != stmt.ExprCall && g.r.IntN(6) == 0
@@ -241,6 +244,8 @@ func (g *Generator) givenText(e stmt.Expression, place int, args []any) (stmt.Ex
 	switch e.Kind {
 	case stmt.ExprColumn:
 		return g.givenColumn(e.Column.Raw), args
+	case stmt.ExprExcluded:
+		return g.givenExcluded(e), args
 	case stmt.ExprValue:
 		return g.textValue(e.Value, place, args)
 	case stmt.ExprConcat:
@@ -333,6 +338,8 @@ func (g *Generator) given(e stmt.Expression, parent stmt.ExpressionKind, left bo
 	switch e.Kind {
 	case stmt.ExprColumn:
 		return g.givenColumn(e.Column.Raw), args
+	case stmt.ExprExcluded:
+		return g.givenExcluded(e), args
 	case stmt.ExprValue:
 		return g.givenValue(e.Value, parent, left, args)
 	case stmt.ExprConcat, stmt.ExprCall:
@@ -349,7 +356,7 @@ func (g *Generator) given(e stmt.Expression, parent stmt.ExpressionKind, left bo
 		switch x.Kind {
 		case stmt.ExprNegate:
 			panic("stmttest: a negation of a negation, which the statement pass refuses as a second sign")
-		case stmt.ExprColumn, stmt.ExprValue:
+		case stmt.ExprColumn, stmt.ExprExcluded, stmt.ExprValue:
 			y, args = g.given(x, stmt.ExprNegate, false, args)
 		default:
 			g.openParen()
@@ -420,6 +427,16 @@ func (g *Generator) givenColumn(raw string) stmt.Expression {
 	g.open = false
 	n := g.write(raw)
 	return stmt.Expression{Kind: stmt.ExprColumn, Column: n, Span: stmt.Span{Start: n.Offset, End: g.b.Len()}}
+}
+
+// givenExcluded writes the column of the row that an insert proposes, excluded.c, of the raw text of
+// the name excluded in e.Table and of that of its column in e.Column.
+func (g *Generator) givenExcluded(e stmt.Expression) stmt.Expression {
+	g.open = false
+	table := g.write(e.Table.Raw)
+	g.punct(".")
+	column := g.write(e.Column.Raw)
+	return stmt.Expression{Kind: stmt.ExprExcluded, Table: table, Column: column, Span: stmt.Span{Start: table.Offset, End: g.b.Len()}}
 }
 
 // column of an expression, of the raw name, which is drawn again from the pool of [SelectColumn]
