@@ -90,4 +90,16 @@ func TestParseRequest(t *testing.T) {
 		is.True(t, err != nil, "an error")
 		is.True(t, strings.Contains(err.Error(), "instances is 0") && strings.Contains(err.Error(), "latency is -1"), err.Error())
 	})
+
+	t.Run("should not name a bogus instance when instances is zero and an action names an instance", func(t *testing.T) {
+		for _, request := range []string{
+			`{"instances": 0, "schedule": [{"at": 1, "do": "crash", "instance": "a"}]}`,
+			`{"instances": 0, "schedule": [{"at": 1, "do": "loseAnswer", "request": "read", "instance": "a"}]}`,
+		} {
+			_, err := simulator.ParseRequest([]byte(request))
+			is.True(t, err != nil, "an error")
+			is.True(t, !strings.Contains(err.Error(), "`"), err.Error())
+			is.True(t, strings.Contains(err.Error(), "from a to a"), err.Error())
+		}
+	})
 }

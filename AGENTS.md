@@ -156,3 +156,9 @@ Use tests, runners, and agents where the value warrants the energy and resources
 ### Names from Markus's other projects stay out of the conversation
 
 Do not write the names of sessions, Rex labels, or anything else that belongs to Markus's other projects into a message, a brief, or a file here. The conversations are exported and committed to this public repository. Markus on 2026-12-01, after the lead had listed the machine's sessions: "I just don't want names from my other projects there." Names of s4ql's own sessions are fine. When a listing of sessions or Rex tabs is needed, name only the s4ql ones in text, and count the others.
+
+### In the gardening loop, a fix that changes what a caller sees is held for Markus
+
+This applies only to the session that reviews and merges the pull requests labelled `gardening`. Other agents can ignore it.
+
+There, a fix that changes what a caller of the public API sees is held and put to Markus before it is merged, also when the spec already demands the new behaviour. Markus on 2026-12-02, about #278, which that session had merged on its own (after a failure stop, the empty rows of an insert in a transaction return the stop where they returned nil): "It sounds like a good change, but it's borderline between bug fix and behavior change", and "yes" when asked whether the next one like it is held for him. He then limited it: "the memory only applies in the gardening loop and can be ignored by other agents".

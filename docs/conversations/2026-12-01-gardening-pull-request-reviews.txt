@@ -1119,3 +1119,1005 @@ Conversation trace saved by fabrik before a auto compaction, 2026-12-02 09:51 UT
   The builder also retitles the PR to "two" checks and corrects its body. Reviews of #272 and #273 are still running.
 
   (used Bash)
+
+Conversation trace saved by fabrik before a auto compaction, 2026-12-02 13:48 UTC. Session e78ea522-4c60-44f3-9dca-9da742336214.
+
+❯ This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.
+  
+  
+  Summary:
+  1. Primary Request and Intent:
+     - Markus (the user) asked me, as lead in the s4ql repository (`maragudk/s4ql`, working dir `/Users/maragubot/Developer/s4ql`, on `main`), to: "look for PRs in this repo from another session labelled "gardening" (and _only_ those), review them, and merge those that make sense to merge. Use subagents heavily so we keep your main session context lean."
+     - Refinements over the session:
+       - Unlabelled refactor PRs (#229, #231–#234 at the time) belong to a different session: "Only handle new PRs explicitly labelled "gardening", and see also /Volumes/990/s4ql/pr-verdicts-2026-12-01.md" (that file shows the verdict pattern: merge / merge after fix / close, with landers and reviewers).
+       - "You decide and merge on your own, I'm not involved (unless there's a spec change or similar, but there shouldn't be)."
+       - The producing session uses the `garden` skill roughly; use it for approximate scope.
+       - "Spec changes would fall under "behavior is preserved" IMO" → a spec edit in a gardening PR is out of scope: do not merge it, mention it to him in a line.
+       - "Bug fixes are in scope though" → judge a fix on its merits (bug real, fix right, test fails without it).
+       - Reviewer models: "You may judge per-PR, I think Opus is generally fine." (Opus default; Fable for PRs that reshape production code or are hard to judge.)
+       - "Cancel the watch, I'll let you know when we start again."
+       - Latest message after a session restart: "Continue".
+  
+  2. Key Technical Concepts:
+     - Review pipeline per PR: reviewer sub-agent (`general-purpose`, `isolation: "worktree"`, `model: opus` or `fable`) → verdict (merge / merge after fix / close) → wait for CI → merge → verify → delete remote branch → clean leftover worktrees.
+     - Reviewer brief template: read AGENTS.md; `gh pr view/diff N`; record head SHA; `git fetch origin pull/N/head` and detached checkout; scope rules of a gardening PR (one issue per PR; bug fixes in scope; otherwise behaviour preserved; no exported API change; no edits to generated/vendored code, docs/diary, docs/spec.md; removed tests accounted for); prove each tightening by planting a fault that `main`'s test misses and the PR's catches; run only affected tests (`-race -count=N`); no fuzzing/mutation testing/`make test-asan`/nightly sizes locally; report CI check counts per bucket and mergeability; leave worktree clean; report in ≤15–24 lines.
+     - Merge commands (no pipes/`;` between check and merge):
+       - `gh pr checks N --json bucket --jq 'group_by(.bucket) | map("\(.[0].bucket)=\(length)") | join(" ")'` (need 30 checks all `pass`/`skipping` for a code PR; a docs-only PR has 19 checks: 2 pass `changes` + `govulncheck`, 17 skipping)
+       - `gh pr merge N --merge --match-head-commit <full sha>`
+       - `gh pr view N --json state,mergeCommit`
+       - `gh api -X DELETE repos/maragudk/s4ql/git/refs/heads/<branch>`
+     - Waiting for CI: background Bash `gh pr checks N --watch --interval 30 > /dev/null 2>&1; ...count buckets` with `run_in_background: true`.
+     - Watching for new PRs: Monitor tool (30-min max, re-arm with a `seen` list), later a quiet background `until`-style loop (5-min poll, exits on first new labelled PR, timeout 21600000 ms accepted).
+     - Nightly-size rule: a change to generated checks or simulations is run at the nightly's sizes before landing. Done via `gh workflow run nightly.yml --ref <branch> -f fuzztime=1s -f bombadiltime=10s -f seeds=1000` (inputs `fuzztime`, `seeds`, `bombadiltime`; the `report` job only fires on main), then `gh run watch <id> --exit-status`.
+     - Cleanup of agent worktrees: `git worktree unlock <path>; git worktree remove <path>; git branch -D <branches>` (only my own agents' worktrees; others' worktrees exist and must not be touched).
+     - Docs follow-ups after a merge that left notes stale: small sub-agent (Opus or Sonnet, worktree isolation) verifies against code, edits minimal sentence, opens PR without the `gardening` label, waits checks, merges.
+     - Review fix on another session's PR (#255): `fabrik:builder` in isolated worktree checks out the PR branch, merges `origin/main`, applies fix, plain push, edits PR body.
+     - AGENTS.md rules in force (re-read at restart): merge only after checks ran and passed; tests never skip except `-short`; tests not timing-dependent; `encoding/json/v2`; compute is not free; lead delegates heavily and stays on `main`; builders/writers get worktree isolation; README/site/spec not edited as side effects; Bluesky posts skip small fixes; a fabrik plugin hook now warns on disk/swap/`fseventsd`/load (no manual checks); large scratch files in `/Volumes/990/s4ql/<own subdir>`.
+     - New AGENTS.md memory entry (must be honoured): "Names from Markus's other projects stay out of the conversation": do not write names of sessions, Rex labels, or anything from his other projects into a message, brief, or file here; name only s4ql ones, count the others.
+     - Concise output style is active; no attribution lines in commits/PRs.
+  
+  3. Files and Code Sections:
+     - `/Volumes/990/s4ql/pr-verdicts-2026-12-01.md` (read once): the other session's verdict log on refactoring PRs; established the pattern (merge / merge after fix / close; landers; "ask before merging (another session's PRs)" for those PRs, later "You decide on all of these"). Notes the flaky `site` check on #220 ("while paused, Run moves fake time from 8733 to 8733 ms", sitecheck/check.html:1088).
+     - `.github/workflows/nightly.yml`: jobs `asan-fuzz`, `fuzz`, `simulation-core` (4 shards), `simulation-engine` (2 shards), `generated-engine`, `bombadil`, `report`; `workflow_dispatch` inputs `fuzztime` (default 5m), `seeds` (default "1000"), `bombadiltime` (default 5m).
+     - Merged gardening PRs (all via merge commits, remote branches deleted):
+       - #235 `internal/simulator/box_test.go` — fail on ignored SQL actions in `TestEngine_box` → `ad24b54f`
+       - #237 `internal/core/tx_test.go` — tighten `Tx.Commit`/`DB.Begin` assertions → `007047f1`
+       - #239 `internal/store/s3test/s3test_internal_test.go` — secret check without trailing newline → `7dd98813`
+       - #240 `internal/sql/mutation/since_test.go` — exact changed declarations under `diff.mnemonicPrefix` → `8897821a`
+       - #241 `internal/simulator/keys_internal_test.go` — assert `deletable`, drain `pickDelete` → `91279e8d`
+       - #242 `internal/host/host.go`, `host_test.go` — done context wins in `productionTask.Wait`/`production.Sleep` (Fable review) → `6ae705fb`
+       - #243 `internal/sql/mutation/main.go`, `main_test.go`, `README.md` — hash root `.go` files in `checkFingerprint` → `88cb6d5e`
+       - #244 `internal/simulator` run/live — dead setup paths and disk-error handling → `9b0ad408`
+       - #245 `internal/engine/{errors,expression,subquery,telemetry}.go` — dedup `access.describe`/`valueName` → `65d5ae06`
+       - #246 `conn.go` — remove redundant `engine.Check` in `s4ql.check` → `4e693363`
+       - #247 `conn_test.go` — `k` tie-breaker in `TestOrderBy` → `c2e1e711`
+       - #248 `internal/sqlite/crosscheck/drivercheck/drivercheck_test.go` — oracle: upsert refusals in `refusedAlone`, `ErrSubqueryRows` in `severalWalk` (Fable review) → `f45ed6a7`
+       - #250 `internal/store/s3store` tests — tighten `TestClient_connections`/`TestRequest_refusal` → `9ef2e1e9`
+       - #251 `internal/core/{index,read,tx}.go` — dedup read path between `ReadTx` and `Tx` via unexported interface `readTx` (Fable review) → `71151361`
+       - #252 `internal/sql/stmt/stmttest/upsert.go`, `upsert_test.go` — reuse `TypeRule`, guard argument count, narrows oracle per `docs/todo/upserts.md` line 43 → `af17fed3`
+       - #253 `internal/sql/parser/{parser.go,parser_test.go,README.md}` — bound `Tokens` to statement end → `8eccd0fc`
+       - #255 `internal/sql/stmt/stmttest/text.go`, `text_internal_test.go` — phantom `TextEdge` recordings; merged after fix (head `9eba54df`) → `7d52b90c`. The fix as landed:
+         ```go
+         func (q *Sequence) textInner(cs []stmt.Condition) {
+             for i := range q.inner {
+                 k := len(q.textEdges)
+                 q.inner[i].Where = q.textWhere(nameOf(q.inner[i].Table.Raw, 0), q.inner[i].Where)
+                 if !slices.ContainsFunc(cs, func(c stmt.Condition) bool { return c.Value.Subquery == i+1 }) {
+                     q.textEdges = q.textEdges[:k]
+                 }
+             }
+         }
+         // in textSet, case n < 8:
+         k := len(q.textEdges)
+         e = q.textEdgeConstant(r)
+         if r.IntN(2) == 0 {
+             q.textEdges = q.textEdges[:k]
+             e = q.textEdge(r, columnNode(self), q.textsOf(table.Fold(), column.Name.Value))
+         }
+         ```
+       - #256 `internal/store/simstore/client.go` (one line), `simstore_test.go` — re-read faults after held-back write delay in `Store.carry` (Fable review; nightly-size run 46666152211 passed) → `b825200f`
+       - #257 `internal/core/simulation_test.go` — mutex in `damagingStore.Get`, error wrapping in `run.statement` → `21be9eef`
+       - #258 `internal/format/reader.go`, `reader_test.go` — preserve source errors in `CommitReader` → `05da74a0`
+       - #259 `internal/core/cache.go`, `cache_internal_test.go` — setup pragmas via `sqlite.Conn.Exec` → `e1341e29`
+       - #260 `internal/simulator/run.go` + tests — `close` on failed database ignored; download fault order → `56f1c3ba`
+       - #261 `internal/simulator/engine/{simulator.js,worker.js}`, `sitecheck/check.html` — reject queued/later calls on Worker crash or `terminate` → `5095ba7e`
+     - Docs follow-up PRs I initiated (no `gardening` label):
+       - #249 (`00308202`): `docs/todo/subquery-rows.md` and `docs/todo/several-statements.md` updated for #248's oracle.
+       - #254 (`a12d3f5e`): `docs/todo/storage-core.md` line 20 now "A scan looks at the stop only between rows (`ReadTx.aborted`, which asks `DB.stoppedError`, in `readScan`)."
+       - #263 (`8fd34ca6`): `internal/simulator/README.md` line 406 now "The process opens the database again every 2 s on its monotonic clock, until an open succeeds or the process crashes."
+  
+  4. Errors and fixes:
+     - No PR carried the label at first: I did not touch the five unlabelled PRs and asked; user confirmed they belong to another session.
+     - Reviewer brief for #237 used the garden skill's "a bug is mentioned, not fixed" rule; user corrected ("Bug fixes are in scope though"); I sent a correction via SendMessage and used the corrected rule in all later briefs.
+     - `git fetch origin main pull/252/head` then `FETCH_HEAD` resolved to main, giving a wrong ancestry answer; redone with the explicit PR head SHA. Resolved the concern by timing (#252 opened 12 minutes after #248 merged, so its CI ran on the combination).
+     - I told the docs sub-agent to require 30 checks; a docs-only PR has 19 (2 pass, 17 skipping). The agent merged correctly at 19; later briefs said "19 or 30".
+     - #259's `site` job failed with "while paused, Run moves fake time from 5966 to 5966.4 ms…" (flaky check, also seen on #220): re-ran with `gh run rerun 46669738124 --failed` after the run ended; passed; merged.
+     - #255 verdict "merge after fix": the PR shifted the random stream so generated statements changed and the engine's `TestDifferential.tsv` could no longer be recounted; a `fabrik:builder` restored `main`'s draws and dropped only the phantom recordings, reverted the digest and three TSV lines, corrected the PR body; I read the `text.go` diff myself before merging.
+     - #260 verdict "merge after one fix" (README line): merged as it stood and did the README line as follow-up PR #263.
+     - Monitor expires every 30 minutes with a wake-up; after hours of silence I switched to a quiet background loop; then the user cancelled it (TaskStop `bn952qcxm`).
+     - `gh pr merge` once failed with a GraphQL error inside a sub-agent (#263); it retried after confirming state was still OPEN.
+  
+  5. Problem Solving:
+     - Established which PRs need nightly-size runs: #257 no (identical outputs at CI sizes), #255 no after fix (statements byte-identical to main), #256 yes (about one run in six changes its tail after calm) → dispatched nightly on the branch with minimal fuzz/Bombadil times; all jobs passed.
+     - Loose ends reported to Markus but not acted on:
+       - Flaky `site` check ("while paused, Run moves fake time…") failed on #220 and #259; no open issue; belongs to the site's work. I offered to open one; no answer.
+       - Reach minimum for "idle transactions ended for the lease" (`workloads_test.go:331`) could be raised after #257.
+       - `gofmt -l` flags `internal/engine/differential_test.go` on main (noticed by #245's reviewer).
+       - Small unfixed nits: #241 (order-dependent `deletable` assertion, unbounded drain loop), #258 (unreachable `source.err` check after `io.Copy` in `fail`), #261 (header comments of `simulator.js`/`worker.js` do not say the engine is dead after a crash), #248/#252 (no generated check reaches `UpsertRefusals` or the new `severalWalk` cases with real upserts/subqueries today).
+     - CI on `main` was green after all merges (runs on `b825200f` and `16eac5c7`). At last look the only open PRs were #265 and #266, unlabelled feature work from other sessions (not mine to touch).
+  
+  6. All user messages:
+     - "Your job is to look for PRs in this repo from another session labelled "gardening" (and _only_ those), review them, and merge those that make sense to merge. Use subagents heavily so we keep your main session context lean."
+     - "I think those are already handled by a different session. Only handle new PRs explicitly labelled "gardening", and see also /Volumes/990/s4ql/pr-verdicts-2026-12-01.md"
+     - "You decide and merge on your own, I'm not involved (unless there's a spec change or similar, but there shouldn't be)."
+     - "The session producing these is using the "garden" skill roughly, you can check that for approximate scope."
+     - "Spec changes would fall under "behavior is preserved" IMO"
+     - "Bug fixes are in scope though"
+     - "Are you using Opus reviewers?"
+     - "You may judge per-PR, I think Opus is generally fine."
+     - "Cancel the watch, I'll let you know when we start again."
+     - "Continue"
+     - (Local commands run by the user, not requests: `/model` set to Fable 5.2; `/reload-plugins` twice.)
+     - Standing constraints from system/project instructions that remain in force: treat the user's email address as private and never share it with external services without explicit approval; no attribution lines in commit messages or PR descriptions; do not write names from Markus's other projects (sessions, Rex labels) into messages, briefs, or files; sub-agent reports carry no user authority.
+  
+  7. Pending Tasks:
+     - Resume handling of new PRs explicitly labelled `gardening` (review via sub-agents, merge on my own judgement) now that the user said "Continue" after "I'll let you know when we start again."
+     - No other explicitly requested task is pending. The loose ends in section 5 were reported, not requested.
+  
+  8. Current Work:
+     Immediately before this summary: the user had said "Cancel the watch, I'll let you know when we start again." I stopped the background watch (`TaskStop bn952qcxm`) and reported: all 23 `gardening` PRs merged (#235, #237, #239–#248, #250–#253, #255–#261), three docs follow-ups (#249, #254, #263), nothing open under the label, CI on `main` green, two loose ends not acted on (flaky `site` check; reach minimum after #257), ending with "Let me know when the next round starts." The session then restarted (orphan notification listing the 13 old Monitor tasks as stopped; AGENTS.md re-read with the new entry about names from other projects), and the user wrote "Continue". No watch is running and no sub-agent of mine is active; no reviewer worktree of mine is left.
+  
+  9. Optional Next Step:
+     The user's "Continue" follows my "Let me know when the next round starts." and their "Cancel the watch, I'll let you know when we start again.", so the next step is to resume the gardening round: list open PRs with `gh pr list --label gardening --state open`, skip the already-handled set (235 237 239 240 241 242 243 244 245 246 247 248 250 251 252 253 255 256 257 258 259 260 261), spawn a reviewer sub-agent for each new labelled PR as before (Opus by default, Fable for hard ones; bug fixes in scope, spec edits out; nightly-size run where a change alters generated checks or simulations), merge on my own judgement after all checks pass, and re-arm a watch for further labelled PRs. Also read the last nightly runs (`gh run list --workflow nightly.yml --limit 3`) at the start, as AGENTS.md requires at the start of a session, since several simulation and oracle changes landed on 2026-12-01. If no labelled PR is open, say so in a line and keep the watch armed.
+  
+  If you need specific details from before compaction (like exact code snippets, error messages, or content you generated), read the full transcript at: /Users/maragubot/.claude/projects/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214.jsonl
+  Continue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not recap what was happening, do not preface with "I'll continue" or similar. Pick up the last task as if the break never happened.
+  
+  The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was written without seeing them, so something it says has not happened yet may already have happened in them.
+
+  (used Bash ×2)
+
+⏺ I took "continue" as the start of the next round, so the watch is running again. Nothing is open under the `gardening` label right now.
+  
+  It checks every three minutes and only wakes me when a new labelled PR appears, for up to six hours. Each one then gets a reviewer and is merged on the same terms as yesterday.
+  
+  Last night's scheduled nightly on `main` passed, the first with all of yesterday's merges in it, and CI on `main` is green.
+
+❯ <task-notification>
+  <task-id>bbs0m5ndx</task-id>
+  <tool-use-id>toolu_01UF7w25WLiCA4TrXzEc98kN</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/bbs0m5ndx.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait quietly until a new open pull request labelled gardening appears, then print it" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2, Agent ×4)
+
+⏺ The new round has started: four labelled PRs arrived, each has an Opus reviewer, and the watch for further ones is running again.
+  
+  - **#271**, "Remove dead branch in `core.Tx.dropKeys`": +3/-9 in the core and one line of the mutation tool's list of equivalent mutants. The reviewer must prove the branch unreachable, also by putting a panic in it and running the tests that drop tables.
+  - **#272**, "Sync SQLite `changes()` after excused too-long `DO UPDATE` parts": +98/-21 in the engine's differential test and upsert test. The reviewer checks whether the fix brings both sides back in step without excusing a real difference, and runs `TestDifferential` at the nightly's size.
+  - **#273**, "Require due refusals before evaluation and row errors in `drivercheck`": +96/-35, a tightening of the driver check's oracle that encodes an order of s4ql's errors. The reviewer must find the documented rule for that order and check it against #265 from another session, and will say so if a test is settling a rule no document gives.
+  - **#274**, "Fix three disk-idler simulation checks in `internal/core/simulation_test.go`": +19/-4. The reviewer judges each of the three checks separately and says whether a nightly-size run is needed before merging.
+
+❯ /reload-plugins
+
+  (used Bash ×4)
+
+⏺ #271 is merged as `ca208f48`, with all 30 checks passed and its remote branch deleted.
+  
+  The reviewer proved the removed branch in `Tx.dropKeys` unreachable. To enter it, a check that the transaction is open would have to fail while the instance is not stopped and the transaction's state is clean. The only error that fits is "reader closed" on the write connection, and that connection is marked closed only in `DB.Close`, right after the stop. A panic planted in the branch on `main` never fired across the whole core package, simulation included, while the two live branches beside it were hit 103 and 52 times.
+  
+  The one-line change in the mutation tool's `equivalent.txt` was needed. Entries are keyed by their order within a function, so removing the first `err != nil` shifts the others. Left alone, the entry would now have named a different mutant, one that is not equivalent, and hidden a survivor without failing any test.
+  
+  One correction to my own brief: `dropKeys` drops the temporary tables of a key set, not tables or indexes. The reviewer noticed and tested the right thing.
+  
+  Reviews of #272, #273, and #274 are still running.
+
+  (used Agent)
+
+⏺ #274 is sent back for a fix: two of its three changes are right, and the third widens an excuse without a seed that shows the cause, so a builder is reverting that one on the PR's branch.
+  
+  - **`closeRead` (keep):** `main` left an error from `ReadTx.Close` unchecked when there was no stop, including after `DB.Close`. The PR requires nil or a stop error. A planted fault where `ReadTx.Close` returns the stop error after `DB.Close` passes `main`'s test and fails the PR's in 11 of 20 seeds.
+  - **`satIdle` (keep):** a scan that failed before the transaction sat idle no longer counts as an "idle rollback after a stop". It only corrects a count; in 1,000 seeds the traces are identical.
+  - **`run.stopped` (revert):** the PR excuses a late read-error stop in more cases than `main`. `main` could be too strict there only in theory: it passes 1,000 seeds of both disk workloads every night. `docs/todo/storage-core-tests.md` says such an excuse "is not widened without a seed that shows the cause", and the PR gives none. It is also in code the `disk` workload shares, so it is a second issue.
+  
+  No nightly-size run on GitHub is needed: the reviewer ran the disk-idle workload at the nightly's 1,000 seeds on both test files, with identical traces, and at CI's sizes every output matches `main`'s.
+  
+  The builder also retitles the PR to "two" checks and corrects its body. Reviews of #272 and #273 are still running.
+
+  (used Bash ×5, Agent)
+
+⏺ #273 is merged as `9806effb`, with all 30 checks passed and its remote branch deleted.
+  
+  - **The rule is documented:** the order it enforces is `docs/roadmap.md` line 47, "A refusal comes first", which #265 from the other session put into the engine. #265 is merged and already in the PR's base, so no test settles a rule here and nothing needs you.
+  - **What `main` let through:** for `update t4 set v2 = 1 / ?` with 0, the old oracle accepted a division-by-zero error where the type refusal was due. The same held for a `NOT NULL` failure in place of a refusal, and for both inside a text of several statements.
+  - **Proof:** with the `SET` type refusal held back behind evaluation in the engine, `main`'s test passed every statement and failed only on pinned reach counts, which a recount would hide. The PR's test fails at a pinned seed, and catches the fault 28 times at CI's size.
+  - **Larger run:** ten times CI's seeds passed with no false positive.
+  - **Gap:** the upsert branch of the new check is reached only by hand-written cases, because the generators still write no upserts.
+  
+  One sentence in `docs/todo/subquery-rows.md` became false with this merge; a small agent is correcting it in a docs PR of its own.
+  
+  I also committed the pre-compaction export of this conversation as `docs/conversations/2026-12-01-gardening-pull-request-reviews.txt`.
+  
+  Still running: the review of #272 and the fix on #274.
+
+  (used Bash ×10)
+
+⏺ #272 is merged as `651d80ee`, with all 30 checks passed and its remote branch deleted. The docs follow-up to #273 is merged too, as #275 (`177a60e3`).
+  
+  **#272** makes the engine's differential oracle stricter and accepts nothing more than `main` did.
+  
+  - **The fault on `main`:** when a `DO UPDATE` whose text is too long is excused, the test does not run it in SQLite, so SQLite's `changes()` kept its old value while the engine counts 0. The next statement then failed with "SQLite counts 1 changes, and the engine's results 0". The reviewer reproduced that with a three-statement sequence.
+  - **It was latent:** the generators write no upserts, so no seed or nightly ever hit it; only hand-written subtests reach it.
+  - **The fix checks before it syncs:** the engine's result must be 0 changes, as `docs/todo/upserts.md` line 51 says ("sets the count of changes to 0"), and only then is SQLite set to 0.
+  - **Proof:** two faults planted in the engine (one change too many; no count set) pass `main`'s test code and fail the PR's.
+  - **Runs:** `TestDifferential` at the nightly's 400 sequences passed in 13.3 minutes on the PR's head, and a recount left both pinned count files unchanged.
+  
+  The first merge attempt on #272 was refused because #275 had just moved `main`; the retry went through.
+  
+  **#274** has its fix pushed: the `run.stopped` hunk is back to `main`'s, the two idler fixes stay, and the title and body now say "two". I read the diff myself and it matches. It merges when its checks finish.
+
+❯ <task-notification>
+  <task-id>bwzmmxv79</task-id>
+  <tool-use-id>toolu_019W25sj9YypqepUkfp7zAAW</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/bwzmmxv79.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for PR 274's checks to finish, then count them per bucket and read its head and mergeability" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Read, Bash ×5, Agent ×3)
+
+⏺ #274 is merged as `4352f0d7` after its fix, so the first four of this round are all in. Three more labelled PRs arrived; each has a reviewer and the watch is re-armed.
+  
+  - **#276**, "Fix empty-row CTE hoisting and 0-row excuses in `textTooLongWithin` and `partTooLong`": +65/-9 in the engine's differential oracle. Opus reviewer, with a `TestDifferential` run at the nightly's size.
+  - **#277**, "Check due refusals in `engine_test.run.verify` and `engine_test.run.verifyTxs`": +150/-8, a tightening of the engine simulation's oracle. Opus reviewer, who must say whether a nightly-size run on GitHub is needed and whether a stop or a lost lease can legitimately pre-empt a due refusal.
+  - **#278**, "Preserve failure stops on empty transaction `Rows` and closed `s4ql.rows`": +218/-30, production code in `conn.go`, `rows.go`, and the engine, claiming two holes left by #269's strict stop. Fable reviewer, because it changes the driver's behaviour. The reviewer checks it against what `docs/spec.md` says about a stop; if the PR settles a reading the spec does not give, I will not merge it and will bring it to you.
+
+  (used ToolSearch, Bash ×2, SendMessage)
+
+⏺ #277's review says merge, but it waits on one more run: the engine's planted bugs at the nightly's 1,000 seeds.
+  
+  - **What `main` missed:** the simulation never asked whether a refusal was due. With an engine that gives `NOT NULL` before a `SET` type refusal, `main` passes a seed that the PR fails with the new violation.
+  - **No false alarms so far:** the new check judged tens of thousands of statements at CI's size and at the nightly's 100 seeds without firing once on the correct engine.
+  - **Stops and lost leases:** these end as failed or unknown and are never judged, which is consistent with #269.
+  - **Existing results:** the same except one planted bug, now found in 9 of 28 seeds instead of 6.
+  
+  I'm running that last check on this machine, not on GitHub. Dispatching the nightly there would also run the core simulation and the fuzz jobs, which this change cannot touch. The two engine shards took 83 and 63 minutes on GitHub's runners last night, so expect about that here.
+  
+  Reviews of #276 and #278 are still running.
+
+❯ <task-notification>
+  <task-id>ad04b2086a0856922</task-id>
+  <tool-use-id>toolu_01HgoHkhw7DHwWjnFFbkLRzu</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/ad04b2086a0856922.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Review gardening PR #277" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>195528</subagent_tokens><tool_uses>4</tool_uses><duration_ms>31125</duration_ms></usage>
+  </task-notification>
+
+⏺ The nightly-size run for #277 has started on this machine; nothing new to report until it or the reviews of #276 and #278 finish.
+
+  (used Agent)
+
+⏺ #278's review is in: both holes are real by the spec and the fix is right, but it needs three fixes before it can merge, and I'm checking one point against yesterday's conversation first.
+  
+  - **Hole 1, empty rows in a transaction:** after a failure stop, `Err`, `Close`, and `Scan` on the rows of an insert run through `Query` in an open transaction return nil or `sql.ErrNoRows` on `main`. The PR makes them return the stop. Low weight: `Commit` already gave the stop, so nothing was ever taken for committed.
+  - **Hole 2, the wrong cause:** after a failure stop followed by `db.Close`, rows still open report "closed", not the failure. The PR gives the failure. Also low weight.
+  - **Tests:** each new test fails with its fix reverted, and 50 repeated runs under `-race` passed.
+  - **Fixes needed:**
+    - A doc comment on `Conn.Query` that the PR makes false.
+    - Two hunks no test covers: one needs a test, the other is only theoretically reachable and should get a test or be dropped.
+    - Six lines in `docs/todo/` and one comment in `conn.go` that become false.
+  
+  The point I'm checking: `docs/spec.md` line 66 exempts only closing a connection or the database, and rows of "a statement that committed". Hole 1 follows that wording. But #269's notes in `docs/todo/storage-core-tests.md` record the close of empty rows as nil without saying "outside a transaction", so the PR narrows what #269 wrote down. A small agent is searching yesterday's export for whether you agreed to that exemption or an agent chose it as a detail. If you agreed to it, I leave hole 1 out and bring it to you; if not, the fix goes ahead.
+  
+  Still running: the review of #276 and the nightly-size run for #277.
+
+  (used Agent, Bash)
+
+⏺ The check came back clear, so #278's fix goes ahead: a builder is applying the review's three fixes on the PR's branch.
+  
+  Yesterday you chose the strict reading ("I lean strict") and agreed to an exemption only for a statement that committed before the stop. Nothing you said exempts the empty rows of an uncommitted statement in a transaction; an agent chose that as a detail in #269. So hole 1 follows what you agreed, and the builder also corrects the lines in `docs/todo/` that recorded the wider exemption. I confirmed your quoted lines are in the export.
+  
+  The second untested hunk, a check in `QueryContext`, gets a deterministic test or is removed.
+  
+  Still running: the review of #276 and the nightly-size run for #277.
+
+  (used Bash ×5, Agent)
+
+⏺ #276 is merged as `64cb3852`, with all 30 checks passed and its remote branch deleted.
+  
+  - **The rule behind it:** `docs/roadmap.md` line 63 says a text part is computed on each row, not once before the access. Where no row reaches the text, the engine owes no error, while SQLite may still say "string or blob too big".
+  - **Too narrow on `main`:** the oracle failed a correct engine on a statement whose constant text SQLite hoists out of an empty CTE, and gave no excuse for `LIMIT 0`, a subquery never computed, or a site no row reaches. Ten such statements run through the engine all gave no error where SQLite gave "too big".
+  - **Too wide on `main`:** it excused an engine that says "too big" under `LIMIT 0`. With a fault planted in the engine (`LIMIT 0` still reads every row), `main`'s oracle excuses it and the PR's fails at seed 1359.
+  - **Latent so far:** no changed branch is reached by `TestDifferential` at its default size, and no nightly failed on it.
+  - **Runs:** `TestDifferential` at the nightly's 400 sequences passed in 10 minutes, and a recount left the pinned files unchanged.
+  
+  A note in `docs/todo/text-functions.md` is now incomplete; a small agent is adding the missing cases in a docs PR.
+  
+  Still running: the fix on #278 and the nightly-size run for #277.
+
+❯ <task-notification>
+  <task-id>b3csi0sqo</task-id>
+  <tool-use-id>toolu_01A6Y9Yz3f3jwHB4oVyYNnWn</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/b3csi0sqo.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait quietly until a further new open pull request labelled gardening appears, then print it" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3, Agent ×3)
+
+⏺ Three more labelled PRs arrived and each has an Opus reviewer; the watch is re-armed. The docs follow-up to #276 is merged as #281 (`5c8b2966`).
+  
+  - **#279**, "Run `simlint -skiplint` on all modules and lint tagged `internal/sim` tests in CI": +20/-4 in `ci.yml`. The reviewer must show that the new steps catch a planted violation `main`'s steps miss, and measure what they add to each CI run. A workflow change cannot be merged through the API, so I merge this one locally if it passes.
+  - **#280**, "Fix factual drift in package READMEs and `docs/todo/`": 25 changed sentences in 13 files. The reviewer checks each against the code on current `main`. It touches `docs/todo/driver.md`, which the fix on #278 also edits, so I will order those two merges.
+  - **#282**, "Tighten four weak assertions in `internal/core` tests": +32/-9. The reviewer must plant a fault for each of the four that `main`'s assertion misses.
+  
+  Still running from before: the fix on #278 and the nightly-size run for #277.
+
+  (used Bash)
+
+⏺ #279's review says merge; I'm waiting for its last 11 checks, then I merge it locally because it changes a workflow file.
+  
+  - **The gap:** CI ran the project's linter only over the root module, so the five packages of the two nested modules were never checked for tests that skip themselves. Two tagged test files of `internal/sim` were vetted but never linted. `make lint` already covered both, so the PR brings CI in line with the Makefile.
+  - **Proof:** a planted `t.Skip` in each nested module and an ineffectual assignment in a tagged test all pass `main`'s CI commands and fail the PR's.
+  - **Cost:** about 10 seconds of runner time per CI run, on jobs that run in parallel.
+  
+  Still running: the reviews of #280 and #282, the fix on #278, and the nightly-size run for #277.
+
+  (used Agent)
+
+⏺ #280 gets one fix before merging: about 21 of its corrected sentences check out against the code, and one is wrong.
+  
+  The parser's README was changed to say all four checks of the parser are built, with mutation testing as the fourth. The agreed fourth check in `docs/todo/sql-front-end.md` is rows and errors compared with SQLite's, which is only partly built; the same file calls the mutation tester a possible later check. A small agent is putting that sentence back and removing the mutation tool from a list of things that test the parser "against SQLite".
+  
+  It does not overlap with #278: both edit `docs/todo/driver.md`, but different lines, so they merge in either order. It runs the full 30 checks, because Markdown under `internal/` counts as code in CI.
+  
+  Still running: the review of #282, the fix on #278, the checks of #279, and the nightly-size run for #277.
+
+❯ <task-notification>
+  <task-id>bpv6xekua</task-id>
+  <tool-use-id>toolu_013Wv56fuShXkG4GLJxRafSw</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/bpv6xekua.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for PR 279's checks to finish, then count them per bucket and read its head and mergeability" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×8, Agent)
+
+⏺ #279 is merged as `6e532a2f`, locally and pushed because it changes a workflow file; all 30 checks had passed.
+  
+  Two PRs have their review fixes pushed and are waiting on CI:
+  
+  - **#278:** the builder corrected the false comments and the notes in `docs/todo/`, and added a test for each of the two untested hunks. It kept the `QueryContext` check, because it found a way to test it without timing: a log hook stops the instance and starts `db.Close` at the right moment. Both new tests start goroutines, so a second reviewer is checking that they cannot flake or hang on a slow machine before I merge.
+  - **#280:** the parser README's sentence about the four checks is back to "the first three are built", and the mutation tool is out of the list of things that test the parser against SQLite. I read the fixed lines myself.
+  
+  Still running: the review of #282 and the nightly-size run for #277.
+
+❯ <task-notification>
+  <task-id>a446ed937b97403fa</task-id>
+  <tool-use-id>toolu_0117M8QJhubcLQyLSapUVqYk</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/a446ed937b97403fa.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Review gardening PR #282" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>98628</subagent_tokens><tool_uses>54</tool_uses><duration_ms>486248</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a446ed937b97403fa</worktreePath><worktreeBranch>worktree-agent-a446ed937b97403fa</worktreeBranch></worktree>
+  </task-notification>
+
+⏺ The reviewer of #282 is waiting on its own test runs; nothing new yet.
+
+❯ <task-notification>
+  <task-id>a446ed937b97403fa</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/a446ed937b97403fa.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Review gardening PR #282" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>100780</subagent_tokens><tool_uses>58</tool_uses><duration_ms>623166</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a446ed937b97403fa</worktreePath><worktreeBranch>worktree-agent-a446ed937b97403fa</worktreeBranch></worktree>
+  </task-notification>
+
+  (used Bash ×5)
+
+⏺ #282 is merged as `f978a4fa`, with all 30 checks passed and its remote branch deleted.
+  
+  Each of the four tightened assertions catches a planted production fault that `main`'s version passes:
+  
+  - **Commit with every swap refused:** `main` accepted any error, so a commit that gave up at the first refusal passed. The PR requires the deadline error and at least two swaps.
+  - **Commit after a failed call:** `main` checked only for a non-nil error. The PR requires the error of the call that failed, and catches a `%v` in place of `%w` in `Tx.fail`.
+  - **Stop after a local failure (two tests):** `main` checked only `ErrLocal`. The PR also requires `ErrStopped`.
+  - **Panic in a scan's loop body:** `main` accepted any panic value. The PR pins the test's own, and catches an iterator that swallows the panic.
+  
+  None pins something the code does not guarantee, and 50 repeated runs under `-race` passed.
+  
+  Still open: #277 (nightly-size run), #278 (second look at its new tests, plus CI), and #280 (CI).
+
+❯ <task-notification>
+  <task-id>bv3hteuu0</task-id>
+  <tool-use-id>toolu_01BChfLjWhMbMnA5TortvfTA</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/bv3hteuu0.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for PR 278's checks to finish, then count them per bucket, name any that did not pass, and read its head and mergeability" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash)
+
+⏺ #278's 30 checks passed on the fixed head. I'm holding the merge until the second reviewer reports on whether its two new tests can flake or hang.
+
+❯ <task-notification>
+  <task-id>bntax86p7</task-id>
+  <tool-use-id>toolu_01XQpkRerm214AumE2vM6REQ</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/bntax86p7.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for PR 280's checks to finish, then count them per bucket, name any that did not pass, and read its head and mergeability" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4)
+
+⏺ #280 is merged as `1a9eff71`, with all 30 checks passed on the fixed head and its remote branch deleted.
+  
+  Still open: #277 (nightly-size run) and #278 (second look at its new tests; its CI already passed). Both #278 and #280 edit `docs/todo/driver.md`, on different lines, so I'll re-read #278's mergeability before merging it.
+
+  (used Bash ×4)
+
+⏺ #278 is merged as `1d9f0f02`, with all 30 checks passed on the fixed head and its remote branch deleted.
+  
+  The second reviewer found the two new tests sound: every handoff between goroutines goes through a channel or a blocking hook, there are no sleeps, and neither can deadlock on `db.Close`. With either hunk reverted, the matching test fails in a quarter of a second instead of hanging. 200 runs under `-race` and 100 more on a single CPU passed. The fix pushed after the first review changed no production code, only comments.
+  
+  Behaviour change to know about, within what you agreed yesterday: inside a transaction that has not committed, `Close`, `Err`, and `Scan` on the empty rows of an insert run through `Query` now return the failure stop. Outside a transaction they stay quiet, as the spec's exception for committed statements says.
+  
+  Only #277 is still open, waiting on its planted-bugs run at the nightly's size.
+
+❯ <task-notification>
+  <task-id>bs3cs3mvf</task-id>
+  <tool-use-id>toolu_01SXpQrjt5eDXro6pyuDmYz3</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/bs3cs3mvf.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait quietly until a further new open pull request labelled gardening appears, then print it" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2, Agent ×2)
+
+⏺ Two more labelled PRs arrived; each has an Opus reviewer and the watch is re-armed.
+  
+  - **#284**, "Tighten `s4ql_test.TestRows_blob` and `s4ql_test.TestOpen_s3`": +26/-16 in the driver's tests. The reviewer checks that the blob assertion pins only what the driver promises, and that `TestOpen_s3` still fails rather than skips when credentials are missing.
+  - **#285**, "Tighten assertions in four `internal/engine` tests": +54/-22. The reviewer must plant a fault for each assertion that `main`'s version misses. Yesterday's note that the roll-back subtest of `TestEngine_returning` does not notice a roll back that commits may be what this fixes; the reviewer tests exactly that fault.
+  
+  #277 is still waiting on its nightly-size run.
+
+  (used Agent)
+
+⏺ #284 is sent back for a fix: one of its two changes is a real tightening and the other weakens a test, so a small agent is reverting the second on the PR's branch.
+  
+  - **`TestRows_blob` (keep):** `main` only ever looked at `database/sql`'s own copies, never at the driver's slice, so it could not see whether the driver's blob is a copy the application owns. The PR scans into `sql.RawBytes`, which gets the driver's slice uncopied. Three planted faults in `rows.go` (no copy; a buffer reused across rows; one slice shared by equal blobs) all pass `main`'s test and fail the PR's.
+  - **`TestOpen_s3` (revert):** the PR adds a loop that drains the channel of requests after a close and deletes the comment saying none may be left. On `main` the channel is always empty there. With a planted request that outlives the close, `main`'s test fails 10 of 10 and the PR's passes 10 of 10, so the drain only hides the fault the test exists to catch.
+  
+  The agent also retitles the PR and adds a comment explaining why the blob test keeps a `RawBytes` past `Next` on purpose.
+  
+  Still running: the review of #285 and the nightly-size run for #277.
+
+  (used Bash ×2)
+
+⏺ #284's fix is pushed: `s4ql_test.go` is back to `main`'s, the blob test has its explanatory comment, and the PR is retitled "Tighten `s4ql_test.TestRows_blob`". It merges when its checks finish.
+  
+  Still running: the review of #285 and the nightly-size run for #277.
+
+❯ <task-notification>
+  <task-id>a814522c40905e68f</task-id>
+  <tool-use-id>toolu_01Pb36YbXNBVz4WEEF8y7hW8</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/a814522c40905e68f.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Review gardening PR #285" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>107215</subagent_tokens><tool_uses>56</tool_uses><duration_ms>617449</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a814522c40905e68f</worktreePath><worktreeBranch>worktree-agent-a814522c40905e68f</worktreeBranch></worktree>
+  </task-notification>
+
+⏺ The reviewer of #285 is waiting on its own test runs; nothing new yet.
+
+  (used Agent, Bash)
+
+⏺ #285 gets one small fix before merging: four of its tightenings are proven, and two added assertions in the blob test can never fail.
+  
+  Proven, each with a planted engine fault that `main`'s test passes and the PR's fails:
+  
+  - **`TestEngine_noneOpen`:** `main` swallowed any panic value from a loop over `Rows.All`. The PR requires the consumer's own panic.
+  - **`TestEngine_types`:** a later query must still read the stored blob after a returned slice is mutated. It catches rows that alias across queries.
+  - **`TestDropReturns`:** `main` never checked the count of changes when RETURNING was dropped.
+  - **`TestTransaction_span`:** `main` passed a rows loop that never got `ErrTxDone`.
+  
+  The fix: the blob test also asserts that mutating one returned slice leaves another column and another row alone, but the mutated byte could not show up in the values it compares. A small agent is deleting those two lines and narrowing the comment above them.
+  
+  That comment claimed more than the engine does. The reviewer found that `select v, v` at the engine level returns one shared `[]byte` for both columns. The driver copies every blob it hands out, so `database/sql` callers are unaffected, and I have not acted on it.
+  
+  This PR does not address yesterday's note about the roll-back subtest of `TestEngine_returning`; that test is untouched.
+  
+  Still running: #284's checks and the nightly-size run for #277.
+
+  (used Bash ×2)
+
+⏺ #285's fix is pushed: the two assertions that could not fail are gone and the comment is narrowed. It merges when its checks finish.
+  
+  Waiting on: the checks of #284 and #285, and the nightly-size run for #277.
+
+❯ <task-notification>
+  <task-id>b7m09plrg</task-id>
+  <tool-use-id>toolu_016Ea3zhLFwyZd46Qce6vh65</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/b7m09plrg.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for PR 284's checks to finish, then count them per bucket, name any that did not pass, and read its head, mergeability, and changed files" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4)
+
+⏺ #284 is merged as `bdb2c8f2`, with all 30 checks passed on the fixed head and its remote branch deleted. It now changes only `rows_test.go`.
+  
+  Waiting on: #285's checks and the nightly-size run for #277.
+
+❯ <task-notification>
+  <task-id>ad04b2086a0856922</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/ad04b2086a0856922.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Review gardening PR #277" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>197746</subagent_tokens><tool_uses>6</tool_uses><duration_ms>3258250</duration_ms></usage>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>b0jr7smb8</task-id>
+  <tool-use-id>toolu_01SB6zamxgmxv5jQwBAMaCoc</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/b0jr7smb8.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for PR 285's checks to finish, then count them per bucket, name any that did not pass, and read its head, mergeability, and changed files" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4)
+
+⏺ #285 is merged as `729bf323`, with all 30 checks passed on the fixed head and its remote branch deleted.
+  
+  Only #277 is still open under the label. Its planted-bugs run at the nightly's 1,000 seeds is still going on this machine; the watch for new labelled PRs is armed.
+
+❯ <task-notification>
+  <task-id>b5jpknhn6</task-id>
+  <tool-use-id>toolu_01YXc3it1S4DUgFubkS1hBvP</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/b5jpknhn6.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait quietly until a further new open pull request labelled gardening appears, then print it" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2, Agent ×2)
+
+⏺ Two more labelled PRs arrived; each has an Opus reviewer and the watch is re-armed.
+  
+  - **#286**, "Clean up `synctest` tasks on failure in `internal/core`": +493/-200 over four test files of the core. It claims a failed assertion inside a fake-time test left goroutines behind, turning one failure into a deadlock panic or a hang. The reviewer counts assertions and subtests before and after, because the risk in a mechanical change this size is a check that quietly disappears.
+  - **#287**, "Copy `store.Checksum` in `simstore` writes and tighten `simstore` tests": +146/-16, with 31 lines in the simulated store that every simulation runs on. The reviewer compares the simulations' traces between `main` and the PR to say whether a nightly-size run is needed.
+  
+  #277 is still waiting on its nightly-size run.
+
+❯ <task-notification>
+  <task-id>a2d80470056d86f72</task-id>
+  <tool-use-id>toolu_01JMJSKd738dBFfnwGgYMMMf</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/a2d80470056d86f72.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Review gardening PR #286" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>101522</subagent_tokens><tool_uses>35</tool_uses><duration_ms>439759</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a2d80470056d86f72</worktreePath><worktreeBranch>worktree-agent-a2d80470056d86f72</worktreeBranch></worktree>
+  </task-notification>
+
+⏺ The reviewer of #286 is waiting on its own test runs; nothing new yet.
+
+  (used Agent ×2, Bash ×3)
+
+⏺ Both reviews are in: #286 is good to merge once a failed CI job is re-run, and #287 is sent back to be cut down to its one real fix.
+  
+  **#286** (cleanup on failure in the core's fake-time tests): the problem is real and no expectation was lost.
+  
+  - **Before and after:** with one assertion flipped in `TestDB_catchUp`, `main` prints the real message followed by a deadlock panic and a goroutine dump, 33 lines. The PR prints a clean 6-line failure.
+  - **Nothing dropped:** the same 831 tests and subtests run on both sides. Only `is.NotError` counts fall, and each dropped one became an error captured in the task and asserted after the run.
+  - **CI:** its one failed check is in `internal/store/s3store`, which the PR does not touch. I re-ran it.
+  
+  That failed test is `TestClient_connections`, which #250 tightened yesterday, so I have an agent investigating whether that merge introduced a flake.
+  
+  **#287** (simulated store) does three things and should do one:
+  
+  - **Keep:** the checksum copy. `Create` and `Swap` kept the caller's pointer, so a write held back late read whatever the caller's array held by then. No production caller changes a checksum afterwards, so no simulation result was wrong. With the copy alone, every simulation trace is identical to `main`'s.
+  - **Keep:** two test tightenings, each proven with a planted fault and both valid on `main`'s code.
+  - **Remove:** a rewrite of `Store.lose`. It only changes the wording of a trace line, but it shifts the random draws: 5 of the 7 core trace hashes differ and three planted-bug counts move. That would need nightly-size runs for a cosmetic gain.
+  - **Remove:** a change to `TestClient_free` that catches nothing.
+  
+  A builder is making those cuts and will confirm the core's trace hashes match `main`'s.
+  
+  #277 is still waiting on its nightly-size run.
+
+❯ <task-notification>
+  <task-id>bql9k20gz</task-id>
+  <tool-use-id>toolu_01WvsMzYA9sgKw3BJqv4JDTv</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/bql9k20gz.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait quietly until a further new open pull request labelled gardening appears, then print it" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4, Agent ×2)
+
+⏺ #287's fix is pushed and I read what is left in the simulated store: a nil-safe copy of the checksum in `Create` and `Swap`, nothing in `Store.lose`. All 7 of the core simulation's trace hashes match `main`'s. It merges when its checks finish.
+  
+  Two more labelled PRs arrived; each has an Opus reviewer and the watch is re-armed.
+  
+  - **#289**, "Tighten `storetest.endedCause` and `storetest.expect`": +160/-11 in the contract suite every store implementation must pass. The reviewer checks that the stricter helpers demand exactly the documented contract, and whether the real-bucket tests must run before merging.
+  - **#290**, "Fix `chromium` hang helper and skip empty-shard error on skipped/failed tests": +83/-20 in two packages that look unrelated. The second half loosens the guard that fails a CI shard which ran nothing, so the reviewer must show that it cannot let a check pass silently.
+  
+  Also waiting: #286's re-run, the investigation of the flaky `s3store` test, and the nightly-size run for #277.
+
+❯ <task-notification>
+  <task-id>bnip4se1c</task-id>
+  <tool-use-id>toolu_012Et8eE2Mn22fvrnTpDjjsy</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/bnip4se1c.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for PR 286's re-run to finish, then count checks per bucket, name any that did not pass, and read its head and mergeability" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4)
+
+⏺ #286 is merged as `962331e0`; the re-run of its failed job passed, so all 30 checks are green, and its remote branch is deleted.
+  
+  Still running: the investigation of the `s3store` test that failed on that first attempt, the reviews of #289 and #290, #287's checks, and the nightly-size run for #277.
+
+  (used Agent)
+
+⏺ #290 is sent back to be cut to its chromium half; the `testshard` half is being reverted.
+  
+  - **Chromium hang helper (keep):** the old helper did not hang. Its `select {}` with no other goroutine trips Go's deadlock detector, so the process died in 0.16 seconds and the "should stop a running subprocess" test stopped a process that was already dead. Its check that the process was still running passed only by winning a race of about 150 ms. The new helper blocks on a loopback connection until it is killed. With `Stop`'s cancel removed, `main`'s test still passes and the PR's fails.
+  - **Empty-shard guard (revert):** the PR stops the guard from firing when a test skipped or had already failed. It fixes nothing that happens today, since no sharded test skips or fails before taking a case. And it lets a sharded test that skips for a reason other than `-short` pass where `main` fails it, leaving only the linter to forbid that. I'd rather keep the guard strict.
+  
+  The two halves are unrelated: the chromium tests do not use `testshard`.
+  
+  Still running: the review of #289, the `s3store` flake investigation, #287's checks, and the nightly-size run for #277.
+
+  (used Bash ×2)
+
+⏺ #290's fix is pushed: it now changes only `internal/chromium/chromium_test.go` and is retitled "Fix the hang helper of the `chromium` tests". It merges when its checks finish.
+  
+  Waiting on: the checks of #287 and #290, the review of #289, the `s3store` flake investigation, and the nightly-size run for #277.
+
+  (used Agent)
+
+⏺ The `s3store` test that failed on #286's first CI attempt is a real flake, and #250, which I merged yesterday, made it visible. A builder is fixing it at its cause.
+  
+  - **The fault is in the fake, not in production.** When a PUT's body is cut short, the fake S3 server returns from its handler without answering, so `net/http` sends an implicit `200 OK` with no ETag. Real S3 never does that.
+  - **The race:** the client normally sees its own body error first ("a broken disk"). If two stalls coincide on a loaded runner, it reads the fake's 200 first and reports "the answer has no ETag". Both errors are legal for `s3store` by its documented contract.
+  - **Why now:** #250 made the test's content fail before any byte and added the assertion on the error's text.
+  - **Reproduction:** 0 failures in 10,000 plain runs. With both stalls forced, 20 of 20 fail with exactly CI's message, and with the proposed fix 200 of 200 pass.
+  
+  The fix is one line: the fake cuts the connection without an answer when a body is cut short. The builder adds a test of the fake that fails on `main` every time, runs the fake's other users, and takes it through a PR of its own.
+  
+  Still waiting: the checks of #287 and #290, the review of #289, and the nightly-size run for #277.
+
+❯ <task-notification>
+  <task-id>b2nhwrwts</task-id>
+  <tool-use-id>toolu_01DpqDSAA64FyBHTvsBPjHib</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/b2nhwrwts.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for PR 287's checks to finish, then count them per bucket, name any that did not pass, and read its head and mergeability" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4)
+
+⏺ #287 is merged as `425b9847`, with all 30 checks passed on the cut-down head and its remote branch deleted.
+  
+  Waiting on: #290's checks, the review of #289, the fix for the flaky `s3store` test, and the nightly-size run for #277.
+
+❯ <task-notification>
+  <task-id>b3fqm7gw5</task-id>
+  <tool-use-id>toolu_01NjFdSRZXHDqqaAirLd7WMx</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/b3fqm7gw5.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait quietly until a further new open pull request labelled gardening appears, then print it" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2, Agent)
+
+⏺ One more labelled PR arrived, **#292**, "Fix `stderr` data race in `internal/sqlite/browser` and tighten `internal/sqlite` test helpers" (+132/-146). It has an Opus reviewer and the watch is re-armed.
+  
+  It bundles a race fix with test changes that remove 124 lines from the tests of the two commands that update the vendored SQLite. The reviewer lists every removed test and where its check lives now, with coverage numbers before and after, and gives a verdict per part.
+  
+  Waiting on: #290's checks, the review of #289, the fix for the flaky `s3store` test, and the nightly-size run for #277.
+
+❯ <task-notification>
+  <task-id>bgbz3b898</task-id>
+  <tool-use-id>toolu_01Fi5QiysZ97yvVpisWC4r8z</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/bgbz3b898.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait quietly until a further new open pull request labelled gardening appears, then print it" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2, Agent)
+
+⏺ Another labelled PR arrived, **#293**, "Fix dead branch in `oracle.schema.fix` and test helpers in `internal/sql`" (+254/-36 over four files). It has an Opus reviewer and the watch is re-armed.
+  
+  It bundles a dead-branch removal in the SQLite oracle of the parser's tests with 231 new lines in the statement pass's generated tests. The reviewer judges each file separately, must prove the branch dead with a planted panic, and says whether the generated test's output changes.
+  
+  Waiting on: #290's checks, the reviews of #289 and #292, the fix for the flaky `s3store` test, and the nightly-size run for #277.
+
+  (used Agent)
+
+⏺ #289 is sent back for a fix: its tightening of the store contract suite is valuable, but two of its demands go beyond what the store's contract says, so a builder is relaxing those two.
+  
+  - **What it rightly catches:** a store that turns the cause of an ended context into one of the store's own sentinels, and a store that succeeds on a `Get` whose context has already ended. Both pass `main`'s suite; planted in the simulated store and in `s3store`, both fail the PR's.
+  - **Beyond the contract, a truthful `ErrNotFound`:** the PR fails a store that answers `ErrNotFound` for a get of a missing key on an ended context. `store.go` says `Get` fails with `ErrNotFound` if no object is at the key, and forbids only matching the cause.
+  - **Beyond the contract, writes on an ended context:** the PR demands that `Create` and `Swap` fail. No document says so. Our own `s3store` returns a truthful `ErrTooLarge` before it looks at the context, in a path the suite does not reach.
+  - **`expect`:** an empty wanted version no longer skips the version check. That is right, though it catches nothing new.
+  
+  I did not take the other route, adding a sentence to `store.go` that a write on an ended context must fail. That would change the store's contract, which is a design question and not something a maintenance PR settles. If you want that rule, say so and I'll bring wording.
+  
+  Waiting on: #290's checks, the reviews of #292 and #293, the fix for the flaky `s3store` test, and the nightly-size run for #277.
+
+❯ <task-notification>
+  <task-id>b7f2wheyy</task-id>
+  <tool-use-id>toolu_014hMxfmYcv3AdBSDV6XZkoE</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/b7f2wheyy.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for PR 290's checks to finish, then count them per bucket, name any that did not pass, and read its head, mergeability, and changed files" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4)
+
+⏺ #290 is merged as `b3d4d2b1`, with all 30 checks passed on the cut-down head and its remote branch deleted. It changes only the chromium tests' hang helper.
+  
+  Waiting on: the fix on #289, the reviews of #292 and #293, the fix for the flaky `s3store` test, and the nightly-size run for #277.
+
+❯ <task-notification>
+  <task-id>a1e92267f95e5987b</task-id>
+  <tool-use-id>toolu_01Wjd8NBygZVTEUbxqb5hCHM</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/a1e92267f95e5987b.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Fix s3test fake's cut-body answer" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>80468</subagent_tokens><tool_uses>27</tool_uses><duration_ms>521218</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a1e92267f95e5987b</worktreePath><worktreeBranch>worktree-agent-a1e92267f95e5987b</worktreeBranch></worktree>
+  </task-notification>
+
+⏺ The builder fixing the flaky `s3store` test is waiting on its own runs; nothing new yet.
+
+  (used Bash ×3)
+
+⏺ #277's nightly-size run passed: both shards of the engine's planted bugs at 1,000 seeds, in 53.5 and 64.3 minutes on this machine. No bug went unfound, and no seed failed when re-run without its bug, so the new refusal check raised no false alarm.
+  
+  One planted bug, `copyAcross`, is now found in 233 of 1,000 seeds where the code's comment records 171. The extra seeds are the new check catching it; its count by its own violation stays at 78.
+  
+  The run was on `main` as of #274, and nine PRs have landed since. None changes what the engine's simulation does, but the PR's CI results were just as old. I brought the branch up to date with `main` so CI runs on the current combination, and I'll merge when all 30 checks pass.
+  
+  Waiting on: #277's checks, the fix on #289, the reviews of #292 and #293, and the fix for the flaky `s3store` test.
+
+  (used Bash ×2)
+
+⏺ #289's fix is pushed; it merges when its checks finish.
+  
+  - The get of a missing key may now answer a truthful `ErrNotFound` on an ended context.
+  - A create or a swap on an ended context may succeed or fail; an error from it must not carry the cause or a sentinel.
+  - The two gets must still fail.
+  
+  The builder re-proved the tightening with faults planted in the simulated store. A store that turns the cause into `ErrChanged` fails the suite, and a `Get` that ignores an ended context fails it with a single line, without the earlier false positive on the missing key. A store that applies writes on an ended context and answers `ErrNotFound` truthfully now passes, and is kept in the suite's tests as a case that must pass.
+  
+  Waiting on: the checks of #277 and #289, the reviews of #292 and #293, and the fix for the flaky `s3store` test.
+
+  (used Agent)
+
+⏺ #292 needs a one-line fix before merging: all three of its parts are sound, but removing two subtests dropped one check. A small agent is putting it back.
+  
+  - **Race fix:** real but latent. The exit handler wrote to `stderr` without the mutex the output handlers hold. It only races with a writer that is not safe for concurrent use, and both `os.Stderr` in the command and the buffer in the existing tests are safe. The PR's new test against `main`'s code trips the race detector in 4 of 5 runs.
+  - **Removed tests of the two `update` commands:** of their ten checks, seven already existed in the shared vendoring tool's tests and the PR adds the other three there. The union of covered code is unchanged.
+  - **The lost check:** the removed subtest held the only check of the browser target's `ArchiveDescription`, which is the wording of an error message. A wrong text fails `main`'s test and passes the PR's.
+  - **Test helper changes:** they catch nothing new; they turn a nil-error panic into a clean failure.
+  
+  It bundles three issues, but nothing in any part is wrong, so I am not splitting it. The agent also makes the PR body account for the removed checks and say that the race is latent.
+  
+  Waiting on: the checks of #277 and #289, the review of #293, and the fix for the flaky `s3store` test.
+
+  (used Bash ×2)
+
+⏺ #292's fix is pushed: the `ArchiveDescription` check is back as an assertion, and it fails when the text is wrong. It merges when its checks finish.
+  
+  Waiting on: the checks of #277, #289, and #292, the review of #293, and the fix for the flaky `s3store` test.
+
+  (used Agent)
+
+⏺ #293 is sent back to drop one of its four changes; the other three are sound. The reviewer recommended closing and splitting it, but nothing in the three kept parts is wrong, so a small agent is removing the fourth.
+  
+  - **Oracle dead branch (keep):** proven dead. It needs SQLite to say "cannot create BEFORE/AFTER trigger on view", which needs a view in the schema, and a view is only created after the same statement was refused as an INSTEAD OF trigger on a table. A planted panic never fired across six packages, and the logged counts of accepted and rejected statements are identical.
+  - **Mutation tool's test (keep):** one assertion could never fail on `main`. A fault that treats a variable as a constant passes `main`'s test and fails the PR's.
+  - **Statement pass's generated test (keep):** diagnostic only. A helper that labels mutants in a log called a changed expression such as `v + 1` to `v + 2` "the same". What is generated is unchanged, so no nightly-size run is needed.
+  - **`parsetest` (drop):** `main` was not wrong, only 0.4 seconds slower, and the PR's version gives up an incidental check of `parsetest.Oracle`.
+  
+  Waiting on: the checks of #277, #289, and #292, and the fix for the flaky `s3store` test.
+
+  (used Bash ×2)
+
+⏺ #293's fix is pushed: the `parsetest` change is out and the PR now touches three files. It merges when its checks finish.
+  
+  Waiting on: the checks of #277, #289, #292, and #293, and the fix for the flaky `s3store` test.
+
+  (used Bash)
+
+⏺ The flaky `s3store` test is fixed at its cause and merged as #294 (`34c2a9f1`), with all 30 checks passed.
+  
+  The fake S3 server now cuts the connection without an answer when a PUT's body is cut short, where it used to let `net/http` send a `200 OK` with no ETag. A new test of the fake sends a PUT with `Content-Length: 10` and only 3 bytes over a raw connection and expects no answer. On the old code it gets `HTTP/1.1 200 OK` every time; with the fix it passed 200 runs under `-race`. `TestClient_connections` passed 300 runs, and the fake's other users in the root package and the driver check still pass.
+  
+  Waiting on: the checks of #277, #289, #292, and #293.
+
+❯ <task-notification>
+  <task-id>bashpyr7n</task-id>
+  <tool-use-id>toolu_01AiQrZvtdUeJKdAcQLvZLRX</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/bashpyr7n.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for PR 277's checks on the updated branch, then count them per bucket, name any that did not pass, and read its head, mergeability, and changed files" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4)
+
+⏺ #277 is merged as `95409600`, with all 30 checks passed on the branch brought up to date with `main`, and its remote branch deleted. The engine's simulation now checks that a statement due a refusal was in fact refused.
+  
+  Waiting on: the checks of #289, #292, and #293.
+
+❯ <task-notification>
+  <task-id>bdlz69y9m</task-id>
+  <tool-use-id>toolu_01MnyB4Zf1XEdZhZwBTjRgjx</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/bdlz69y9m.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for PR 292's checks to finish, then count them per bucket, name any that did not pass, and read its head and mergeability" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4)
+
+⏺ #292 is merged as `5e87f930`, with all 31 checks passed (the usual 30 plus `sqlite-verify`) and its remote branch deleted.
+  
+  Waiting on: the checks of #289 and #293.
+
+❯ <task-notification>
+  <task-id>bbj7lqc4w</task-id>
+  <tool-use-id>toolu_01CobXzGRKSpyzjwAgDZXC1H</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/bbj7lqc4w.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for PR 289's checks to finish, then count them per bucket, name any that did not pass, and read its head, mergeability, and changed files" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4)
+
+⏺ #289 is merged as `0b2bd6d9`, with all 30 checks passed on the fixed head and its remote branch deleted.
+  
+  Its CI ran before #294 changed the fake S3 server, so that exact combination was not run together. I merged anyway: #289's new demands concern only calls on an ended context, which fail before a request is sent, and #294 changes only what the fake does with a body that is cut short. CI on `main` will confirm it.
+  
+  Waiting on: #293's checks.
+
+❯ <task-notification>
+  <task-id>bn6syzbdg</task-id>
+  <tool-use-id>toolu_01PNtprY17HkKspubz6pomgJ</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/bn6syzbdg.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for PR 293's checks to finish, then count them per bucket, name any that did not pass, and read its head, mergeability, and changed files" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×6)
+
+⏺ #293 is merged as `b63853a5`, with all 30 checks passed and its remote branch deleted. Nothing is open under the `gardening` label now, and the watch is still armed.
+  
+  Today's round, 17 labelled PRs, all merged:
+  
+  | Outcome | PRs |
+  |---|---|
+  | Merged as they stood | #271, #272, #273, #276, #277, #279, #282, #286 |
+  | Merged after a fix on the branch | #274, #278, #280, #284, #285, #287, #289, #290, #292, #293 |
+  
+  Beyond the label, I merged three follow-ups of my own: docs corrections #275 and #281, and #294, which fixes the flaky `s3store` test that yesterday's #250 made visible.
+  
+  The fixes mostly removed one bundled change that was wrong or unproven from an otherwise good PR: a widened excuse without a seed (#274), a drain that hid the fault its test exists to catch (#284), a rewrite that shifted the simulations' random draws for a change of wording (#287), a loosened empty-shard guard (#290), and two demands beyond the store's contract (#289).
+  
+  Things for you:
+  
+  - **Behaviour change from #278:** inside an uncommitted transaction, `Close`, `Err`, and `Scan` on the empty rows of an insert run through `Query` now return a failure stop. That follows the strict reading you chose yesterday; outside a transaction they stay quiet.
+  - **Possible contract question from #289:** nothing in `store.go` says a `Create` or `Swap` on an already-ended context must fail, so the suite does not demand it. If you want that rule, I'll bring wording.
+  - **Engine detail from #285's review, not acted on:** `select v, v` at the engine level returns one shared `[]byte` for both columns. The driver copies blobs, so `database/sql` callers are unaffected.
+  - **Still open from yesterday:** the flaky `site` check has no issue yet, and `gofmt -l` flags `internal/engine/expression_test.go` on `main`.
+
+❯ <command-message>fabrik:one-at-a-time</command-message>
+  <command-name>/fabrik:one-at-a-time</command-name>
+
+⏺ **1 of 5: the behaviour change from #278.**
+  
+  Inside a transaction that has not committed, an insert run through `Query` gives empty rows. After a failure stop, `Close`, `Err`, and `Scan` on those rows used to return nil or `sql.ErrNoRows`; they now return the stop. Outside a transaction nothing changed.
+  
+  This follows the strict reading you chose yesterday, and it is merged. Is that the behaviour you want, or should I revert it?
+
+❯ <task-notification>
+  <task-id>bz981yzl7</task-id>
+  <tool-use-id>toolu_01FjfQcWrZAN4K66FwM5BK2R</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/bz981yzl7.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait quietly until a further new open pull request labelled gardening appears, then print it" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2, Agent ×2)
+
+⏺ Two new labelled PRs arrived, #295 and #296, both about upsert oracles; each has a reviewer and the watch is re-armed.
+  
+  Item 1 of 5 is still open with you: is the new behaviour from #278 what you want, or should I revert it?
+
+❯ <task-notification>
+  <task-id>af8b13d961c1e4cf3</task-id>
+  <tool-use-id>toolu_013dXMgS7xhLW6cX9YojchYz</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/af8b13d961c1e4cf3.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Review gardening PR #295" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>140681</subagent_tokens><tool_uses>74</tool_uses><duration_ms>447502</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-af8b13d961c1e4cf3</worktreePath><worktreeBranch>worktree-agent-af8b13d961c1e4cf3</worktreeBranch></worktree>
+  </task-notification>
+
+⏺ The reviewer of #295 is waiting on its own test runs; nothing new yet. Item 1 of 5, the behaviour change from #278, is still with you.
+
+❯ <task-notification>
+  <task-id>acd9e431957f11493</task-id>
+  <tool-use-id>toolu_016uwJp9J4t1WG2WurbAnf1f</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/acd9e431957f11493.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Review gardening PR #296" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>186130</subagent_tokens><tool_uses>85</tool_uses><duration_ms>682598</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-acd9e431957f11493</worktreePath><worktreeBranch>worktree-agent-acd9e431957f11493</worktreeBranch></worktree>
+  </task-notification>
+
+⏺ Both reviewers (#295 and #296) are waiting on their own test runs. Item 1 of 5 is still with you.
+
+❯ <task-notification>
+  <task-id>acd9e431957f11493</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/acd9e431957f11493.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Review gardening PR #296" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>186526</subagent_tokens><tool_uses>85</tool_uses><duration_ms>689355</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-acd9e431957f11493</worktreePath><worktreeBranch>worktree-agent-acd9e431957f11493</worktreeBranch></worktree>
+  </task-notification>
+
+  (used Bash ×4)
+
+⏺ #295 is merged as `b12e96ed`, with all 30 checks passed; its reviewer also ran `TestDifferential` at the nightly's 400 sequences on the merged head, which passed. #296 is still under review.
+  
+  Item 1 of 5, the behaviour change from #278, is still with you.
+
+  (used Bash ×4, Agent)
+
+⏺ #296 is merged as `3f725573`, with all 30 checks passed. Nothing is open under the label; a small agent is correcting the notes those two upsert PRs left stale.
+  
+  Item 1 of 5, the behaviour change from #278, is still with you.
+
+  (used Agent, Bash)
+
+⏺ The stale upsert notes are corrected and merged as #298 (`865163d4`). One more stale sentence turned up in `docs/todo/upserts.md`, about the order of errors for a proposed row with `DO UPDATE`; a small agent is correcting it to match the roadmap.
+  
+  Item 1 of 5, the behaviour change from #278, is still with you.
+
+  (used Bash)
+
+⏺ That sentence is corrected and merged as #299 (`b68d916a`). Nothing is open under the `gardening` label, no agent of mine is running, and the watch is armed.
+  
+  Item 1 of 5, the behaviour change from #278, is still with you.
+
+❯ /fabrik:one-at-a-time for the items again
+
+⏺ **1 of 5: the behaviour change from #278.**
+  
+  Inside a transaction that has not committed, an insert run through `Query` gives empty rows. After a failure stop, `Close`, `Err`, and `Scan` on those rows used to return nil or `sql.ErrNoRows`; they now return the stop. Outside a transaction nothing changed.
+  
+  It follows the strict reading you chose yesterday and is already merged. Keep it, or revert?
+
+❯ It sounds like a good change, but it's borderline between bug fix and behavior change
+
+⏺ Agreed, it was borderline: the spec already demanded it, but callers see a different result, and I merged it on the spec's wording after checking yesterday's conversation.
+  
+  I'll keep it merged. For the next one like it, where a fix changes what a caller of the public API sees, should I hold the PR and ask you first?
+
+❯ yes
+
+  (used Skill, Bash ×2)
