@@ -4797,7 +4797,7 @@ func orderedText(t *testing.T, db querier, src string, args ...any) string {
 	return strings.Join(rs, "; ")
 }
 
-// preparedQuerier queries the prepared statement s for [rowsText], whatever the text of the query.
+// preparedQuerier queries the prepared statement s, whatever the text of the query.
 type preparedQuerier struct{ s *sql.Stmt }
 
 // QueryContext of the prepared statement with args.

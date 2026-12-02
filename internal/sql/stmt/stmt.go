@@ -660,7 +660,8 @@ type OrderColumn struct {
 	// Result is the number, from 1, of the result column of [Select.Results] whose alias is Name, as
 	// [Name.Fold] compares names, and the first such if several are; or 0 where Name is a column of the
 	// table, because no result column has it as an alias. SQLite takes a name of ORDER BY for an alias
-	// before it looks for it in the table.
+	// before it looks for it in the table; the pass refuses the alias of a result column after *, whose
+	// columns SQLite names as aliases.
 	Result int
 	// Descending reports whether the column says DESC. A column that says ASC, or neither, is in
 	// ascending order.

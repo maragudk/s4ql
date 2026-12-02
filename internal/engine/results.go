@@ -31,8 +31,9 @@ import (
 //     values of the WHERE. A result column needs no type of its own: it gives its value as it is.
 //
 // A result column is computed when its row is given, after the WHERE, the ORDER BY, and the LIMIT
-// have chosen the rows, as SQLite computes a result column that it does not sort by. So `select 1/0
-// from t limit 0` gives no error, and the evaluation error of the third row comes with that row. An
+// have chosen the rows. SQLite does so where it reads the rows in their order, and with a LIMIT; where
+// it sorts without a LIMIT, it computes every result column before the first row, which s4ql does not
+// copy. So `select 12 / (k - 3) from t limit 0` gives no error, and the evaluation error of the third row comes with that row. An
 // expression that the ORDER BY sorts by through its alias is computed for every row that passes the
 // WHERE, before any row is given, as SQLite computes the keys of its sort: see [sortRows]. Its value
 // serves the result column too.
@@ -194,6 +195,11 @@ func (r *resultList) orderKeys(t *s4qlpb.CreateTable, o *Order) (columns, total 
 		keys = append(keys, sortKey{position: position, item: item, descending: c.Descending})
 	}
 	if computed == len(t.GetColumns()) {
+		if len(total) == 0 {
+			// An ORDER BY of literals and parameters alone orders nothing, so the rows come as
+			// without one.
+			return nil, total, nil, nil
+		}
 		return total, total, nil, nil
 	}
 	// The values of the expressions serve their result columns too.
@@ -344,12 +350,12 @@ type sortKey struct {
 }
 
 // sortRows gives the rows of its source in the order of its keys, of an ORDER BY with an alias of an
-// expression, which the cache cannot sort by. It reads every row of its source before it gives the
-// first, and holds them all in memory. For each row it computes the value of each key that is an
-// expression, in the order of the keys, and appends it to the row, where the [resultRows] above
-// takes it: so an evaluation error of a key comes before any row. Rows that are equal in every key
-// come in the order of the primary key of the table, or in its reverse if backward, as the cache
-// orders the rows that tie in a sort.
+// expression, which an access orders by columns only. It reads every row of its source before it
+// gives the first, and holds them all in memory. For each row it computes the value of each key that
+// is an expression, in the order of the keys, and appends it to the row after its columns: so an
+// evaluation error of a key comes before any row. Rows that are equal in every key come in the order
+// of the primary key of the table, or in its reverse if backward, as an access that sorts orders the
+// rows that tie.
 type sortRows struct {
 	src      source
 	keys     []sortKey

@@ -14,31 +14,15 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
-// selectListSetUp is the tables of the tests of the select list, with rows: t of a column of each type,
-// with an index on i, and NULL in each column outside the key, u for subqueries, and e, which is
-// empty.
-var selectListSetUp = []string{
-	"create table t (k int primary key, i int, r real, s text, b blob) strict, without rowid",
-	"create index ti on t (i)",
-	"create table u (k int primary key, x text) strict, without rowid",
-	"create table e (k int primary key, s text) strict, without rowid",
-	"insert into t values (1, 10, 1.5, 'Bb', x'01ff')",
-	"insert into t values (2, -3, -0.5, 'a', x'')",
-	"insert into t values (3, null, null, null, null)",
-	"insert into t values (4, 7, 2.0, 'Ä', x'00')",
-	"insert into t values (5, 10, 1e300, '', x'7f')",
-	"insert into u values (1, 'a')",
-	"insert into u values (2, 'b')",
-}
-
 // selectListTrio is a [whereTrio] for the select list: SQLite, and two engines, which must give
 // the same answers.
 type selectListTrio struct {
 	*whereTrio
 }
 
-// newSelectListTrio of the tables of [selectListSetUp], under the length limit, or SQLite's default for
-// 0.
+// newSelectListTrio of the tables of the tests of the select list, with rows, under the length limit,
+// or SQLite's default for 0: t of a column of each type, with an index on i, and NULL in each column
+// outside the key, u for subqueries, and e, which is empty.
 func newSelectListTrio(t *testing.T, limit int) selectListTrio {
 	t.Helper()
 	var all engine.Options
@@ -47,7 +31,19 @@ func newSelectListTrio(t *testing.T, limit int) selectListTrio {
 	if limit > 0 {
 		w.o.lengthLimit(t, limit)
 	}
-	for _, src := range selectListSetUp {
+	for _, src := range []string{
+		"create table t (k int primary key, i int, r real, s text, b blob) strict, without rowid",
+		"create index ti on t (i)",
+		"create table u (k int primary key, x text) strict, without rowid",
+		"create table e (k int primary key, s text) strict, without rowid",
+		"insert into t values (1, 10, 1.5, 'Bb', x'01ff')",
+		"insert into t values (2, -3, -0.5, 'a', x'')",
+		"insert into t values (3, null, null, null, null)",
+		"insert into t values (4, 7, 2.0, 'Ä', x'00')",
+		"insert into t values (5, 10, 1e300, '', x'7f')",
+		"insert into u values (1, 'a')",
+		"insert into u values (2, 'b')",
+	} {
 		w.exec(src)
 	}
 	return selectListTrio{w}
@@ -162,6 +158,9 @@ func TestEngine_selectList(t *testing.T) {
 			w.same(true, src)
 		}
 		w.same(true, "select ? as n, k from t order by n desc, k", "z")
+		// An alias before * wins over the column of * of its name.
+		w.same(true, "select i * -1 as k, * from t order by k, i")
+		w.same(true, "select k * -1 as i, * from t order by i")
 		// The alias of a column alone orders by the column, which an index can deliver.
 		w.same(true, "select i as n, k from t where i >= 7 order by n, k")
 		w.same(true, "select i as n, k from t order by n desc, k desc")
@@ -194,6 +193,9 @@ func TestEngine_selectList(t *testing.T) {
 		w := newSelectListTrio(t, 0)
 		w.same(false, "select i + 1 as k from t where k = 2")
 		w.same(false, "select i + 1 as k from t where k = (select k from u where x = 'b')")
+		// A column of * of the name of a later alias would win over it, which only the table tells.
+		w.refused("alias after * in ORDER BY", "i limit", "select *, k as i from t order by i limit 2")
+		w.refused("alias after * in ORDER BY", "k desc", "select *, 0 - k as k from t where k > 1 order by k desc")
 		w.refused("alias in WHERE", "n >", "select i + 1 as n, k from t where n > 5")
 		w.refused("alias in WHERE", "key +", "select k as key from t where key + 1 > 2")
 		w.refused("alias in WHERE", "n is", `select i * 2 as "N" from t where n is not null`)

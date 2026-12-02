@@ -732,8 +732,8 @@ func (r *recognizer) selectCmd(c *ast.SelectCmd) *Select {
 }
 
 // selectOf sel: a select as [recognizer.selectCmd] reads it, or the select of a subquery, which has
-// one result column, a column or *, as [recognizer.resultColumn] reads it. It gives the select with its span from its SELECT to the end of its last
-// token, and its height as SQLite counts it for a subquery: that of its deepest expression, a WHERE,
+// one result column, a column or *, as [recognizer.resultColumn] reads it. It gives the select with
+// its span from its SELECT to the end of its last token, and its height as SQLite counts it for a subquery: that of its deepest expression, a WHERE,
 // a LIMIT, which is 2, or a column, which is 1.
 func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	r.accept(sel)
@@ -852,6 +852,17 @@ func aliasOf(results []ResultColumn, fold string) int {
 	return 0
 }
 
+// starBefore reports whether a result column of results before the result column of the number k,
+// from 1, is *; it is false for 0.
+func starBefore(results []ResultColumn, k int) bool {
+	for i := range max(k-1, 0) {
+		if results[i].Star {
+			return true
+		}
+	}
+	return false
+}
+
 // orderTarget of the fold of a name of ORDER BY with the result columns results: what it orders by,
 // as a key that is the same for two names that order by one thing. The alias of a result column
 // orders by that result column, which for a column alone is that column, and any other name by the
@@ -883,6 +894,10 @@ func (r *recognizer) orderColumn(o *ast.OrderingTerm, seen map[string]bool, resu
 		case isTrueOrFalse(x):
 			// SQLite reads a bare TRUE or FALSE as 1 or 0 where the table has no column of that name.
 			r.reject("TRUE or FALSE")
+		case r.isNext(x.Column) && quotingName(x.Column) == "" && starBefore(results, aliasOf(results, asciiLower(dequote(x.Column)))):
+			// SQLite names each column of * by its name, as an alias, so a column of the table with
+			// the name of a later alias would win, which only the table can tell.
+			r.reject("alias after * in ORDER BY")
 		case r.isNext(x.Column) && quotingName(x.Column) == "" && seen[orderTarget(results, asciiLower(dequote(x.Column)))]:
 			r.reject("column named twice")
 		}
@@ -1742,8 +1757,8 @@ func (r *recognizer) result(rc *ast.ResultColumn) ResultColumn {
 			res.Value = Term{Expression: x, Span: spanOf(rc.Expr)}
 		}
 		if !rc.Alias.Present() {
-			// SQLite names the value by the text from its first token to the next token, which its
-			// parser holds as the token after the value, and trims the spaces at its ends.
+			// SQLite names the value by the text from its first token up to the next token after
+			// it, without the spaces at its end.
 			res.Text = strings.TrimRight(r.src[start:r.at()], " \t\n\v\f\r")
 		}
 	}

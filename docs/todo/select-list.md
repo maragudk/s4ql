@@ -12,9 +12,9 @@ select k as key, s || '!' from t1 order by key desc;
 ### What is supported
 
 - A result column is any expression that s4ql evaluates: a literal, `null`, a `?`, a column, arithmetic, `||`, `lower`, and `hex`. Such columns mix with plain columns and `*`, in any number and order.
-- A result column, a plain column included, may have an alias with `as`. A name in double quotes, brackets, or backticks is an alias like any other.
+- A result column, a plain column included, may have an alias with `as`. A name in double quotes is an alias like any other.
 - `?` in the select list is numbered in the order of the text, so before those of the `where`.
-- `order by` may name an alias, by SQLite's rule: an alias wins over a column of the table with the same name, and of two equal aliases the first wins. The alias of a plain column orders by that column, which an index may deliver. The alias of an expression is sorted in memory. The alias of a literal or a `?` orders nothing and is dropped as a key.
+- `order by` may name an alias, by SQLite's rule: an alias wins over a column of the table with the same name, and of two equal aliases the first wins. The alias of a plain column orders by that column, which an index may deliver. The alias of an expression is sorted in memory. The alias of a literal or a `?` orders nothing and is dropped as a key; an `order by` of such aliases alone gives the rows as a select without `order by` does.
 - `Rows.Columns()` gives the alias, the name of the column as the table stores it, or, for an expression without an alias, SQLite's name: the text of the expression as written, from its first token up to the next token, with trailing white space trimmed and comments kept. The declared type is that of the column for a plain column, also with an alias, and empty for an expression, as in SQLite.
 
 ### What is refused
@@ -22,7 +22,8 @@ select k as key, s || '!' from t1 order by key desc;
 Each is refused with s4ql's `not supported` error, at the offset of the refused text, and gives SQLite's syntax error first where the text is one. The refusals of the statement pass come before any value is computed, in the order of the text.
 
 - An alias without `as`, such as `select v1 + 1 n`: "alias without AS".
-- An alias written as a string, such as `select v1 as 'n'`: "single-quoted name".
+- An alias written as a string, such as `select v1 as 'n'`: "single-quoted name"; in brackets or backticks: "name in brackets" and "name in backticks", as before.
+- A name of `order by` that is the alias of a result column after `*`, such as `select *, k as i from t order by i`: "alias after * in ORDER BY". SQLite names each column of `*` by its name, as an alias, so where the table has a column of that name, that column wins over the later alias, and the statement pass, which does not know the table, cannot tell. Found by the self-review, where s4ql gave other rows than SQLite under `limit 2`. An alias before `*` wins, and is supported.
 - An alias used in the `where`, such as `select v1 + 1 as n from t1 where n > 5`: "alias in WHERE". SQLite takes the name for the alias where the table has no column of that name, so s4ql refuses it as not supported and never gives `no such column`. Where the table has a column of that name, the name is the column, as in SQLite. The refusal comes after all of SQLite's errors of names (the select list, then the `where`, then the `order by`). A correlated name and an alias in the `where` are refused in the order of the text, the first one only. In a subquery, an alias of the outer select is a correlated name: "correlated subquery".
 - Every aggregate, `count(*)` included: "function other than lower or hex", as before.
 - `distinct`: "DISTINCT or ALL", as before.
@@ -46,6 +47,7 @@ Accepted by the lead on 2026-12-02 as SQLite's answer or an error:
 - A literal longer than the length limit, alone in the select list, such as `select '<1,001 bytes>' as n from e`, fails in s4ql before any row, also on an empty table, where SQLite computes it only when a row reaches it and gives no error. This is the rule "a text without a column fails before any row" of the roadmap.
 - Without `limit`, SQLite's sorter computes the result columns of every row before it gives the first, so an error of a later row comes before any row. s4ql gives the earlier rows first and then the error, by the rule above. With `limit`, SQLite defers them as s4ql does.
 - SQLite gives `null` for a division by zero, where s4ql gives its evaluation error, as everywhere.
+- A part without a column of an expression with a column, such as `? || ?` in `select ? || ? || s from e`, is computed with it on each row, so on an empty table s4ql gives no error where SQLite computes the part once before any row and gives `string or blob too big` for a text too long. This is the open item of [text-functions.md](text-functions.md) on such parts, now also in the select list.
 
 ### How it is checked
 
@@ -73,3 +75,5 @@ Accepted by the lead on 2026-12-02 as SQLite's answer or an error:
 - **The sort in memory has no bound.** `sortRows` in `internal/engine/results.go` holds every row that passes the `where` before it gives the first, as the rows of `returning` are held; see [operators.md](operators.md).
 - **The generated checks,** the planted bugs of the simulation, the driver's generated test, and mutation testing of this step are not done. The generators of `internal/sql/stmt/stmttest` write no expression or alias in the select list.
 - **The tie-break in reverse** of `sortRows`, for a scan that runs backward, is not observable in a test, since an order that ties gives its rows as a multiset.
+- **The event of a query sorted in memory** has no `statement.order`, since the access orders nothing; the engine's README says that a query with `order by` has it.
+- **Two forms of a select list.** `stmt.Select.Columns` and `Select.Results`, and the plan's `Project.Columns` and `Project.Results`, stand side by side, with two operators and two lookups of `order by`. The models of the generated checks read `Columns == nil` as `*`, which a select with `Results` breaks once the generators write one. Since formats break freely, `Results` could become the only form.
