@@ -1,0 +1,1854 @@
+ ▐▛███▛█   Claude Code v2.1.334
+▝▜██████▀  Fable 5.2 · Claude Ultra
+ ▝▝   ▝▝   ~/Developer/s4ql
+
+
+⏺ Filed and pushed as docs/conversations/2026-12-01-refactoring-reviews-disk-fau
+  lts-and-constant-text.txt. You can compact now; the two builders keep running
+  through it.
+
+❯ /compact                                                                      
+  ⎿  Compacted (ctrl+o to see full summary)
+  ⎿  Referenced file AGENTS.md
+
+⏺ Task "Core: ending calls after a stop carry the cause" still running in 
+  background
+
+⏺ Task "Update refuses set types before computing" still running in background
+  ⎿  Skills restored (fabrik:memory, fabrik:one-at-a-time, fabrik:observability,
+     fabrik:dad-joke, update-config, fabrik:address-code-review, fabrik:git, 
+     fabrik:diary)
+
+⏺ Agent "Update refuses set types before computing" is waiting on its own
+  background work · 46m 4s
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Both builders are still running; neither has reported yet.
+
+  - Refusals before any value is computed: at 39% of its context, waiting on its
+    own long test runs.
+  - Every call after a stop carries the cause: at 32%, writing its notes.
+
+  Both are near the 40% limit. I will hand any review fixes to fresh builders.
+
+⏺ Agent "Update refuses set types before computing" is waiting on its own
+  background work · 47m 26s
+
+› Message from fabrik:builder
+  The update's refusal of a type in `set` now comes before anything is computed,
+  as in `do update`. Branch `refuse-before-compute`, pull request
+  https://github.com/maragudk/s4ql/pull/265 (reviewer markuswustenberg, not
+  merged). The nightly-size runs, the planted bugs, the driver check, the
+  simulator's browser build and `make lint` all pass.
+
+  **What else came after a computed value (requirement 2, listed in
+  `docs/todo/refusals.md`).** I searched every "not supported" the engine builds
+  and ran each behind a failing constant (`? / ?` with 0, or a too-long `? ||
+  ?`), on an empty table and on one with rows. Only two refusals came late, and
+  neither needs a computed value, so both are fixed:
+  1. **The update's type of `set`.** It is now checked when the statement is
+  built, with `update.checkTypes` (the `do update` path), right after
+  `update.bind`. `update.check` keeps only `NOT NULL`. Every form the statement
+  pass accepts in `set` has a type known without computing it
+  (`expr.Program.typeOf`), so no form needed special handling.
+  2. **The type of the row an upsert with `do update` proposes.**
+  `build.doUpdate` used to compute its parts before `insert.check` ran. It now
+  calls `insert.checkTypes` first, after the types of `do update`. I left that
+  row's `NOT NULL` in `insert.check`, because a `NOT NULL` error must set the
+  count of changes to 0 and an error raised while building does not. So in an
+  upsert with `do update` the row's type now comes before its own `NOT NULL`.
+  With `do nothing`, and in a plain insert, the order is unchanged: `NOT NULL`
+  first.
+
+  Every other refusal (types of `where`, subquery refusals, `limit` refusals,
+  argument refusals, create statements) already came before any computing.
+
+  **What the engine gives now for the brief's table:**
+
+  | Statement | `update` now | `do update` |
+  |---|---|---|
+  | `set n = ? \|\| ?` into an `int` column, too long | not supported | not
+  supported (unchanged) |
+  | `set s = ? / ?` into a `text` column, with 0 | not supported | not supported
+  (unchanged) |
+
+  Both hold on an empty table, behind a failing constant of `where`, behind a
+  subquery of more than one row, and with `returning`. Inside a write
+  transaction the statement fails and the transaction goes on.
+
+  **Two order decisions.**
+  - **`set` before `where`.** An update's `set` types now come before its
+  `where` types, as in `do update`. Three older tests pinned the reverse, two of
+  them the `where`-first order (`TestEngine_update`, `TestEngine_valueFirst`)
+  and one the access being chosen first (`TestEngine_report`); they now pin the
+  new order.
+  - **Read-only.** I kept what the engine already did: the read-only error comes
+  before any type of `set` (of an update or `do update`), and the `where`
+  refusals come before the read-only error. Checking `set` there would mean
+  binding it, which can give `string or blob too big` where SQLite refuses the
+  write first. Pinned in `TestEngine_arithmetic`.
+
+  **Planted faults (requirement 6), each tried alone and then removed:**
+  - **Type refusal after the constants:**
+    - Hand tests: `TestEngine_arithmetic` (both new subtests), `TestEngine_text`
+  (constants subtest), `TestEngine_update`.
+    - Generated, at default size: `TestDifferential`, `TestSimulation`, the
+  driver's `TestGenerated`.
+  - **After the subqueries:** the same, plus `TestEngine_subquery` and the
+  driver's `TestPair`.
+  - **`NOT NULL` before the type refusal:**
+    - Hand tests: `TestEngine_update`, `TestEngine_arithmetic`.
+    - Generated: `TestDifferential` ("gives 19/1299: NOT NULL constraint
+  failed..., and the rules refuse it first"), `TestSimulation`, `TestGenerated`.
+  - **How the first two were caught:** the generated checks failed on the
+  swapped `set`/`where` order, because moving the type refusal after the
+  constants also puts it after the `where` types.
+
+  **Checks changed:**
+  - `stmttest.UpdateRule` puts `set` first and lost its `found` parameter.
+  `UpsertRefusals` refuses the proposed row's type even beside a NULL, for `do
+  update`.
+  - `pair.checkArithmetic`, `pair.checkUpsert` and `run.arithmetic` fail any
+  answer but "not supported" when a refusal is due. The one exception is `string
+  or blob too big` from a long literal or argument (`pair.leafTooLong`), which
+  comes before refusals. `FirstFailure` now says in its comment that it walks
+  only statements nothing refuses; it needed no code change.
+  - **Subqueries:** the 2026-11-30 acceptance is now a requirement.
+    - `subqueryRule` puts `set` right after the correlated-name refusal. It lost
+  its values parameter, and `subqueryRuleOf` and `foundQuery` are gone.
+    - The exception in `pair.checkType` is removed, and `run.subqueryRows` holds
+  every statement to the rules.
+    - The driver check's `subqueryRefusal` lost its `set` parameter, and
+  `dueSubqueryRows` no longer treats a refused run as past its subqueries.
+    - `run.flattened` fails a refused statement that has computed subqueries.
+  - **`ArithmeticRefusals`:** not made into an order. The rule allows it, but
+  the engine's order spans several passes (correlated, lengths, binds, `set`
+  classes, `where`, `limit`, order). It is recorded as open in
+  `docs/todo/refusals.md`.
+  - **Counts:** all four `.tsv` files are recounted: refusals up, evaluation
+  errors, `NOT NULL` and subquery errors down. I removed three required kinds,
+  with the reasons written in the files:
+    - "arithmetic with a column in WHERE of a update, an evaluation error: real
+  result that is not finite" from `TestDifferential.kinds`: no profile reaches
+  it three times any more.
+    - The two "refused ... whose values are checked" kinds from
+  `TestSimulation.kinds`: they can no longer happen.
+
+  **Long runs:**
+  - `TestDifferential -sequences 400` passed in 360 s, and
+  `S4QL_ENGINE_SIM_SEEDS=100 TestSimulation` passed in 188 s.
+  - The planted bugs pass at default size and with `-short`.
+  - The browser build passes and no statement in `internal/simulator` changed
+  its outcome.
+
+  **Self-review.** The code-review skill found no fault in the engine and four
+  nits. I fixed three:
+  - `run.arithmetic` now fails an evaluation error where a refusal is due.
+  - The `Exec` doc comment in `engine.go` is split into clear steps.
+  - My step notes moved from `subquery-rows.md` into `refusals.md`, leaving a
+  short pointer, since the brief asked that file to be updated.
+
+  I left the fourth: it said `leafTooLong` excuses too widely, but every literal
+  and argument these generators write is measured before the type refusals.
+
+  **Docs:** the rule is stated in the roadmap's "Order of rows and expressions".
+  The engine's README and both todo files follow, and the open item in
+  `text-functions.md` is deleted. The diary is
+  `docs/diary/2026-12-01-refuse-before-compute.md`, steps 1 to 3.
+
+  **Open:** an order for `ArithmeticRefusals`. I merged `origin/main` before
+  pushing; it only added a conversation file.
+
+  **Context:** I can't measure my own use; I estimate it at about 40 to 50
+  percent. No process of mine is running, and
+  `/Volumes/990/s4ql/refuse-before-compute` is deleted.
+
+⏺ Agent(Review refuse-before-compute PR 265) Opus 5.5
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ Agent "Update refuses set types before computing" finished · 52m 42s
+
+⏺ The first builder is done: pull request #265 makes every "not supported"
+  refusal come before any value is computed. An independent review with planted
+  faults is now running on it; nothing is merged yet.
+
+  - What was late: two refusals, both fixed.
+    - The type of a value in an update's set.
+    - The type of the row that an upsert with do update proposes.
+  - Details I accept as decided:
+    - An update's set types are now refused before its where types, as in do 
+      update.
+    - In an upsert with do update, the row's type refusal now comes before its
+      own NOT NULL error.
+    - The read-only error still comes before any type refusal of set.
+  - Checks: the generated checks now require "not supported" wherever a refusal
+    is due. The runs at the nightly's sizes pass (400 sequences, 100 seeds).
+  - Open: a fixed order among the refusals of arithmetic is not built, and is
+    recorded in the new docs/todo/refusals.md.
+
+  Weekly usage is at 40%, Fable at 46%. The backstop at 50% is not reached.
+
+⏺ Agent "Core: ending calls after a stop carry the cause" is waiting on its own
+  background work · 53m 23s
+
+⏺ The second builder (every call after a stop carries the cause) has not
+  reported yet. It is waiting on its own test runs.
+
+› Message from fabrik:builder
+  After a stop, every call on a transaction now returns the error of the stop,
+  the calls that end it included. It matches `ErrStopped`, and
+  `errors.Is`/`errors.As` find the cause. It is on branch `stop-ending-calls`,
+  PR #266 (https://github.com/maragudk/s4ql/pull/266), reviewer
+  markuswustenberg, not merged. `origin/main` is merged in (only a conversation
+  file came with it). All requested checks pass, including 1,000 seeds of the
+  core simulation.
+
+  **What changed in the core.** The table is in
+  `docs/todo/storage-core-tests.md` under "The calls of a transaction after a
+  stop (2026-12-01)", committed before the code.
+  - **Read-transaction close (`ReadTx.Close`):** was nil after a stop; now gives
+  the stop.
+  - **Write-transaction rollback (`Tx.Rollback`):** was nil when SQLite's cache
+  transaction was intact, and nil when the lease task had ended the transaction
+  (also when that end crossed the I/O error). Now it gives the stop in every
+  case except after `DB.Close`.
+  - **Commit, the statements, and the scans:** gave the lease error if the lease
+  task had ended the transaction. `Commit` and the statements also gave an
+  older `Tx.failed` without the cause. Now the stop wins over both. One
+  exception: a `Tx.failed` that itself wraps the stop is kept, so the "can only
+  be rolled back, after: …" message stays.
+  - **`Tx.Release` and `Tx.RollbackTo`:** used to still run on a stopped
+  instance and return nil or SQLite's error. Now they return the stop without
+  running.
+  - **`Tx.Keys`:** returned nil when `f` succeeded and the stop came before the
+  drop of the set; now it returns the stop.
+  - **Lost lease alone:** `Rollback` stays nil.
+  - **Log line:** `Tx.endForLease` on a connection whose transaction SQLite
+  already rolled back now treats it as `errTxEnded`, as `Tx.Rollback` does. It
+  logs `transaction_ended` with outcome `rolled_back` at Info. SQLite's "no
+  transaction is active" no longer appears as a failed rollback.
+  - **Unchanged:** `Reader.Close`, `Tx.Lost`, and the read transaction's reads.
+
+  **`DB.Close`.** Two decisions:
+  - `DB.Close` after a stop still returns nil, unless the lease release or a
+  connection close fails. The application closes and reopens, and a close that
+  failed for the stop would read as a close that did not happen. The cause stays
+  in `DB.Err()` and in every call.
+  - A stop caused by `DB.Close` itself is not treated as a failure: `Rollback`
+  and `ReadTx.Close` after it stay nil, as all three layers already documented.
+  A failure stop that came first still wins after a later `Close`. `Commit`
+  gives the stop either way, because only nil means committed.
+
+  This exemption is my reading of the brief, since `DB.Close` is itself a stop
+  in the code. Say if you want rollbacks after `Close` to fail too.
+
+  **What the application sees through `database/sql`:**
+  - **Now return the stop with its cause:** `sql.Tx.Rollback` (write or
+  read-only) and `sql.Tx.Commit` of a read-only transaction. The driver's
+  `tx.Rollback` used to drop every `ErrStopped`. The public error mapping to
+  `ErrStopped` is unchanged.
+  - **Stay quiet, as before:** `sql.Rows.Close`, `sql.Stmt.Close`,
+  `sql.Conn.Close`, and `sql.DB.Close`. The engine's `Rows.Close` and
+  `Conn.Close` drop the stop met by their own end or rollback.
+  - **The one path where `database/sql` gives no other ending call:** rows of a
+  query outside a transaction, read to their end when the read transaction ends
+  after the stop. `Rows.Next` returns false and `Rows.Err` gives the stop, where
+  it gave nil before.
+
+  **Design point for you.** A reviewer noticed that the same query can now
+  succeed or fail depending on how the application reads it. `QueryRow` and
+  `Row.Scan` end with the quiet `Rows.Close` and succeed. A `Next` loop to the
+  end gets the stop in `Err`, though every row came from one consistent state.
+  The alternative is to make that end quiet too, so the stop on that read is
+  reported by no call.
+
+  The spec's literal wording ("every later call returns an error that carries
+  the cause") now holds for every call on a transaction. It does not hold for
+  the closes of rows, connections, readers and the database, or for the
+  exemption after `DB.Close`. I did not touch the spec. If you want it to say
+  this, a proposed sentence: "Closing rows, a connection, or the database does
+  not fail for the stop, and a roll back after the application closed the
+  database returns nil."
+
+  **Planted faults, one at a time:**
+  - **`Tx.Rollback` returns nil with the cache transaction intact:** caught by
+  the new `TestTx_readFails` subtest. The simulation misses it at both 20 and
+  200 seeds. An I/O error in a transaction's own statement makes SQLite roll the
+  whole transaction back, so an intact transaction only arises from a stop
+  elsewhere while it sits idle, and the seeds never make that.
+  - **`ReadTx.Close` returns nil:** six hand tests fail, and `TestSimulation`
+  reports seeds 5, 10, 14 and 18.
+  - **The stop without its cause:** eight hand tests fail, and `TestSimulation`
+  reports seeds 0, 2 and 3.
+  - **Rollback after a lost lease alone returns an error:** four
+  `TestLease_openTx` subtests fail. The simulation cannot see it, because it
+  treats `ErrNoLease` as expected.
+
+  **Tests and checks:**
+  - **Tests that failed before the change:** in the core, three new subtests of
+  `TestTx_readFails`, plus a fourth (stop, then `DB.Close`, then rollback) added
+  after review, and three of `TestLease_openTx`. In the engine, two subtests of
+  `TestConn_stop`. In the driver, one subtest of `TestTx_instance`.
+  - **Existing tests updated because they pinned the old returns:**
+  `TestTx_Keys`, `TestDB_Reader`, `TestReader_Close`, and the driver's read-only
+  commit and rollback check.
+  - **Simulation check:** the new `run.endsWithStop` checks the ending calls of
+  transactions that were open at a stop.
+  - **Results:** 1,000 seeds of the core `TestSimulation` passed in 7m56s with
+  no failing seed. The core packages pass plain and under `-race`, and so do
+  `TestEngine_`, the full engine package, the root package with `-short` (plain
+  and `-race`), the engine simulation, and the core's planted bugs (default and
+  `-short`; every bug is still found and the clean runs find nothing). New tests
+  passed `-count=20`, also under `-race`. The browser build ran 24 of the
+  subtests and passed. `make lint` is clean.
+
+  **Self-review.** Two competing reviewers found no serious defect. I fixed
+  everything both of them found:
+  - `endError` could return the `ErrClosed` stop itself instead of nil.
+  - A narrow race in `Tx.dropKeys`.
+  - Stale docs in core, engine, driver and both READMEs.
+  - The driver's concurrent test still encoded "rollback is quiet".
+  - The wording of the engine's `Conn.Rollback` doc.
+  - Untested paths: stop then close, and rows never read.
+
+  **Left as they are:**
+  - The engine's events log a rollback, or rows closed early, after a stop with
+  the stop's outcome `refused`.
+  - A rollback or commit whose end is left to rows a `for` loop is reading
+  returns nil, and those rows do not report the stop. Only the engine API and
+  the driver's own interfaces reach this, and it is now documented.
+
+  **Open:**
+  - The simulation does not reach a rollback with the cache transaction intact
+  after a stop elsewhere. A workload step that stops the instance through a
+  reader while a write transaction sits idle would.
+  - The `Rows.Err` design point above.
+
+  I deleted the scratch directory. No process of mine is left running; the `go
+  test` processes still on the machine belong to another agent's branch. I used
+  roughly a third of my context.
+
+  The diary is `docs/diary/2026-12-01-stop-ending-calls.md`, steps 1 to 3. Main
+  files touched:
+  - `internal/core/core.go`, `internal/core/tx.go`, `internal/core/read.go`
+  - `internal/engine/engine.go`, `internal/engine/tx.go`
+  - `tx.go`, `s4ql.go`
+  - `internal/core/simulation_test.go`
+
+⏺ Agent(Review stop-ending-calls PR 266) Opus 5.5
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ Agent "Core: ending calls after a stop carry the cause" finished · 1h 4m 31s
+
+⏺ The second builder is done too: pull request #266 makes every call on a
+  transaction return the stop's error with its cause after a local I/O failure.
+  An independent review is running; nothing is merged yet.
+
+  - What changed: roll back, commit, the statements, and closing a read
+    transaction all return the stop now. Before, the ending calls returned nil.
+  - Kept as before:
+    - A lost lease alone still gives a nil roll back.
+    - Closing the database after a stop still returns nil, so an application can
+      close and reopen.
+  - Runs: 1,000 seeds of the core's simulation pass, and the browser build
+    passes.
+  - One detail I decided: a query outside a transaction that delivers every row
+    ends without an error, although the stop came meanwhile. The builder made
+    Rows.Err return the stop there, while QueryRow on the same query succeeds. I
+    will have that changed, so a query does not fail or succeed by how it is
+    read. The next call reports the stop.
+
+  One point needs you, and I will bring it as the next message: the spec says
+  "every later call returns an error", and closing rows, a connection, or the
+  database does not.
+
+› Message from general-purpose
+  Verdict: merge after one fix. The engine change is correct, and as far as I
+  could find, no "not supported" comes after a computed value or a row read.
+
+  Must fix before merging:
+  - CI job `test` on PR #265 fails in `TestEquivalent`
+  (`internal/sql/mutation`), and I reproduced it locally. Lines 375 to 399 of
+  `equivalent.txt` name the conversion and type mutants as `insert.check ...`,
+  but that code moved to `insert.checkTypes`. Rename those entries; the code is
+  the same, so they stay equivalent. Line 425 is the NOT NULL check, still in
+  `insert.check`, and stays as is.
+
+  Can stay open or be fixed later:
+  - No generated check reaches an upsert, because `stmttest` has no upsert
+  generator yet (already recorded in `docs/todo/upserts.md`). Only
+  `TestEngine_upsert` and the fixed case list of `TestPair_upsert` guard the
+  `doUpdate` order.
+  - The comment on `pair.leafTooLong`, the comment above `pair.checkArithmetic`,
+  `refusals.md` and the update comment in `engine.go` say a too-long literal
+  comes before the refusals. That is wrong for a literal inside a WHERE
+  expression: `update t set s = 1 where s = lower('<1001 bytes>')` gives "not
+  supported". The check accepts both answers there, which matters little in
+  practice.
+  - In a read-only transaction, the WHERE type refusal of `do update` is not
+  given (you get the read-only error), while an update's is. This was so before
+  the PR, and the roadmap's sentence on read-only transactions mentions only
+  SET.
+  - Nit: the simulation's event labels "refused of their own" and "refused in a
+  transaction" can no longer fire.
+
+  Claims:
+  - Claim 1: I went through every refusal and every computation site, and probed
+  34 statements with and without rows, outside and inside a write transaction.
+  Every one with a refusal due gave "not supported". The only exception is NOT
+  NULL before the type for a plain insert and `do nothing`, which is by design
+  and computes nothing.
+  - Claim 2 and the count of changes: correct. Both build and check leave the
+  count for "not supported".
+  - Claim 4: the reasons for the three removed kinds are true. The arithmetic
+  kind dropped from 3 to 2 because the SET refusal now comes before a SET
+  constant; no generator stopped producing anything.
+
+  Planted faults: 6 planted, all caught by at least one test, none missed.
+  - Fault 1 (constants before `checkTypes`): every check caught it directly.
+  - Fault 2 (`doUpdate` row types after the parts): only the hand tests caught
+  it.
+  - Fault 3 (subqueries before the SET refusal): the hand tests,
+  `TestDifferential`, `TestSimulation` and `TestConn_differential` caught it
+  directly. The driver check did not catch the refined version.
+  - Fault 4 (an answer of `string or blob too big` in place of the refusal): the
+  hand tests caught it, and `TestDifferential` in only one sequence.
+  - Fault 5 (select constants before the LIMIT refusals): the hand tests,
+  `TestDifferential` and the driver check caught it.
+  - Fault 6 (SET types checked in a read-only transaction): caught directly by
+  all but `TestDifferential`, which failed only by accident.
+
+  Nothing of mine is running; the `go test` processes still running belong to
+  another agent's review. My worktree is clean, with every planted fault and
+  probe removed, and my scratch directory is deleted.
+
+  The review, with the table of planted faults, is at
+  `/Volumes/990/s4ql/refuse-before-compute-review-2026-12-01.md`.
+
+⏺ fabrik:builder(Fix review findings on PR 265)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ Agent "Review refuse-before-compute PR 265" finished · 32m 0s
+
+  Ran 3 shell commands (ctrl+o to expand)
+  ⎿  Message queued for delivery to ad6629a800dc61e3b at its next tool 
+     round. Sending this moved nothing it is running to the background just
+     now, so the message waits for that round unless something moves 
+     sooner. If it finishes first, it is resumed with the message and 
+     notifies again, so wait for that notification before resending.
+
+⏺ The review of #265 (refusals before any value is computed) says: merge after
+  one fix. A fresh builder is making the fixes now.
+
+  - Engine: correct. The reviewer probed 34 statements and found no refusal that
+    comes after a computed value.
+  - Planted faults: 6 planted, all caught.
+  - Must fix: CI's test job fails because a list of equivalent mutants still
+    names the function the type check moved out of. It is a rename in a text
+    file.
+  - Also being fixed: four comments that are wrong about where a too-long
+    literal's error comes relative to a refusal.
+  - Recorded as open: no generated check reaches an upsert until the upsert
+    workload exists, so only hand tests guard that order.
+
+  The spec point on #266 is still waiting for you; say "next" and I bring it.
+› Message from general-purpose
+  **Verdict: merge as is.** Nothing must be fixed first. I found no path that
+  returns nil, or an error without the cause, after a failure stop that came
+  before the call. Commit's nil returns are unchanged and only cover a published
+  swap or an empty commit. The errors after the swap are unchanged too. The
+  lease is released as before. The two earlier fixes are sound: `dropKeys` now
+  reads the stop after `checkOpen`, and `endError` no longer returns the
+  `ErrClosed` stop.
+
+  **Open findings (low, record them):**
+  1. The new order in `Tx.aborted` (the stop beats the lease mark at each row of
+  a scan) is checked by nothing. I put the old order back and every core hand
+  test still passed, as did `TestSimulation` at 20 and 200 seeds. In practice a
+  scan gives the temporary lease error once, and the next call gives the stop.
+  One hand test in `TestLease_openTx` would close this: suspend a scan, lose the
+  lease, stop the instance through a reader, resume.
+  2. Three branches are each caught by only one hand test, and the simulation
+  never reaches them:
+     - Commit returning the lease error instead of the stop
+  (`TestLease_openTx`).
+     - A failure stop, then `DB.Close`, then an end call (`TestTx_readFails`).
+     - A rollback with the cache transaction intact (`TestTx_readFails`).
+  3. `Conn.nothingToWrite` (`internal/engine/engine.go`, `return true,
+  rt.end(ctx)`) has the same "answer found, then the end met the stop" shape as
+  decision C. Give it `quiet` together with C.
+  4. Info only:
+     - The engine's `Conn.Rollback` during a loop over rows returns nil after a
+  stop. `database/sql` cannot reach this.
+     - `quiet` also hides a stop that the close itself caused.
+     - The comment of `ErrStopped` is badly rewrapped.
+     - The quiet closes read the spec's "every later call" narrowly. That
+  wording is the spec's, so you may want to confirm the reading with Markus.
+
+  **Planted faults:**
+  - **Caught:**
+    - 1, Commit gives the lease error: `TestLease_openTx`.
+    - 2, Release runs on a stopped instance: `TestLease_openTx` and
+  `TestTx_readFails`.
+    - 3, `Keys` gives nil: `TestTx_readFails` and `TestTx_Keys`.
+    - 4, rollback after Close alone gives the stop: three core tests and root
+  `TestTx_instance`.
+    - 5, failure stop then Close gives nil: `TestTx_readFails` only.
+    - 6, the driver drops `ErrStopped` again: root `TestTx_instance`.
+    - 8 (my own pick), `Rows.Close` without `quiet`: engine `TestConn_stop` and
+  root `TestTx_instance`.
+  - **Not caught:** 7, the order in `aborted` (finding 1).
+  - **Simulation:** it caught none of 1 to 8. I ran 200 seeds for faults 1, 5
+  and 7, and it found nothing.
+  - **Workload step:** worth building in its cheap form. I added one idler to
+  the disk workload with the existing `idlers` knob, and it caught the
+  intact-cache rollback fault in seeds 12 and 14 of 20. But it broke six of that
+  workload's `reaches` minimums, so it belongs in a separate "disk with idlers"
+  variant. It does not reach faults 1, 5 or 7.
+
+  **C. Reads after a stop:**
+  - **Today:** every `ReadTx` call and `Reader.Read` gives the stop with its
+  cause. A scan open at the stop ends with the stop at its next row, so no
+  further rows come from the snapshot; only rows the engine had already buffered
+  still arrive. The end then gives the stop as `Rows.Err`. `QueryRow` is quiet
+  only on a non-empty result: on an empty one it returns the stop instead of
+  `sql.ErrNoRows`.
+  - **Your decision:** I see no reason against it. A read that has delivered
+  every row is complete and came from a valid snapshot, and the core already
+  ends a scan cleanly after its last row.
+  - **Smallest change:** in the engine, `Rows.read` ends with `if err :=
+  quiet(r.end(nil)); err != nil { yield(nil, err) }`, plus the same `quiet` in
+  `nothingToWrite`, plus docs. Two tests pin today's behaviour and would change:
+  engine `TestConn_stop` (`isStop(last)`) and root `TestTx_instance`'s "...read
+  to their end after the stop" subtest (`stopped(whole.Err())`).
+
+  **Tests:** the new tests don't depend on timing, and none skips itself. The
+  changed tests pass with `-count=30`, also under `-race`. `TestSimulation`
+  passes under `-race`. The five changed core tests pass in the browser (43
+  tests and subtests, none skipped).
+
+  Nothing of mine is running (checked with `pgrep`), no planted fault is left
+  (`git status` is clean), and `/Volumes/990/s4ql/stop-ending-calls-review/` is
+  deleted. The full review, with the table of faults and their messages, is at
+  `/Volumes/990/s4ql/stop-ending-calls-review-2026-12-01.md`.
+
+⏺ fabrik:builder(Fix review findings on PR 266)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ Agent "Review stop-ending-calls PR 266" finished · 28m 14s
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ The review of #266 (every call after a stop carries the cause) says: merge as
+  is. A fresh builder is adding my rows decision and one missing test before it
+  lands.
+
+  - Core: no path returns nil, or an error without the cause, after a failure
+    stop. Commit never reports success without having committed.
+  - Planted faults: 8 planted, 7 caught by hand tests. The eighth (the stop must
+    win over a lost lease in the middle of a scan) was checked by nothing; the
+    test for it is being added.
+  - Weak spot: the simulation caught none of the eight. A variant of the disk
+    workload with an idle write transaction would catch one of them. I recorded
+    it as open and will queue it.
+  - My rows decision: the reviewer sees no reason against it. It is a two-line
+    change in the engine.
+
+  The spec point is still waiting; say "next" for it.
+
+› Message from fabrik:builder
+  I fixed all four points on PR #265. The pushed branch passes `make lint`, the
+  `-short` tests of `./internal/sql/... ./internal/engine/ ./`, and
+  `TestDifferential`, `TestSimulation` and the planted-bug test at default size.
+  `pair.leafTooLong` is not exact, so I did not plant the fault. The new CI run
+  has started (`changes` and `govulncheck` pending); I did not wait for it or
+  merge.
+
+  1. **CI fix:** in `internal/sql/mutation/equivalent.txt` the 11 type and
+  conversion entries now say `insert.checkTypes`; the NOT NULL entry stays
+  `insert.check`. The `update.check` entry (line 647) still matches its code;
+  only one prose line needed `update.checkTypes`. `TestEquivalent` passes.
+  2. **Order of a too-long literal**, from a probe of 27 statements at limit
+  1000, also in read-only:
+     - An argument, a literal alone and a `limit` count come before every
+  refusal except the subquery-shape ones and the statement pass's.
+     - A literal inside a `set` expression comes before the types of `set`; in
+  read-only it is never measured.
+     - A literal inside a `where` expression comes after the types of `set`,
+  condition by condition among the `where` refusals in text order.
+     - I fixed the four texts plus the select's doc comment in `engine.go` and
+  the bullet in `upsert_test.go`, which had the same error. `TestEngine_text`
+  now pins `update t set u = 1 where u = lower('<1001>')` as "not supported" and
+  the plain-literal form as `string or blob too big`.
+     - `leafTooLong` stays as it was, recorded as open in
+  `docs/todo/refusals.md`. Making it exact needs the position of each refusal,
+  which `stmttest.ArithmeticRefusals` does not give.
+  3. **Labels:** they are not dead, so I renamed them instead of removing them.
+  `refused[k]` also holds statements that failed with an evaluation error, and a
+  row's error can come after its subqueries were computed. They are now "failed
+  of their own" and "failed in a transaction", with a comment and a note in
+  `TestSimulation.kinds`. The `.tsv` files did not change.
+  4. **Open items:** recorded in `refusals.md` (read-only `do update`, no upsert
+  generator, pointing to `upserts.md`), and its read-only bullet is corrected.
+  The roadmap sentence now says what a read-only transaction does for `set` and
+  `where` of both statements.
+
+  The local branch is `refuse-before-compute-review-fixes`, because
+  `refuse-before-compute` was taken by another worktree when I started. I pushed
+  with `git push origin HEAD:refuse-before-compute`.
+
+  Commits: 6f647126, 1cbbc84c, 16b970af, 7f22005c, c4097b69 (diary at
+  `docs/diary/2026-12-01-refuse-before-compute-review-fixes.md`). A low-effort
+  code review found nothing. `pgrep` shows nothing of mine running.
+
+⏺ Agent(Land PR 265) Sonnet 5.5
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ Agent "Fix review findings on PR 265" finished · 9m 15s
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ The fixes for #265 are pushed, and a lander is waiting for CI to merge it.
+
+  - CI failure: fixed (11 entries renamed in the list of equivalent mutants).
+  - Too-long literal: the builder probed 27 statements and corrected the six
+    texts that had the order wrong; a test now pins it.
+  - Not done: making the check for that order exact. It needs the position of
+    each refusal, which the generator does not give yet. Recorded as open in
+    docs/todo/refusals.md.
+
+› Message from general-purpose
+  PR #265 is merged. State is MERGED, merge commit
+  069308d9dab11998d99be2a6a9fb6f28d1d000a4.
+  - No path in the diff is under `.github/workflows/`.
+  - Checks: 30 pass, 0 pending, 0 fail, 0 skipping.
+  - The last job to finish was `sql`.
+  - I did not check out, edit, or commit anything, and I touched no worktree.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Agent "Land PR 265" is waiting on its own background work · 14m 5s
+
+⏺ Stop Task
+  ⎿  Land PR 265 · stopped
+
+⏺ #265 is merged: all 30 checks passed, main is at 069308d9. Every "not
+  supported" refusal now comes before any value is computed.
+
+  #266 is still with its fix builder.
+
+› Message from fabrik:builder
+  All four changes are pushed to `stop-ending-calls` (b275dc4c..2f1e0964). The
+  pull request is not merged. One thing differs from what you asked: `QueryRow`
+  gives `sql.ErrNoRows` on an empty result, but I could only pin that on the
+  engine, not through `database/sql`.
+
+  1. **Rows read to their end end quietly.** `Rows.read` and
+  `Conn.nothingToWrite` in `internal/engine/engine.go` now end with `quiet`. The
+  rule is stated in the doc comments, `s4ql.go`, two bullets of
+  `internal/engine/README.md`, and the engine and driver decisions in
+  `docs/todo/storage-core-tests.md`. The core README needed nothing, because the
+  core still gives the stop. `TestConn_stop` now expects no error, and the
+  `TestTx_instance` subtest now expects `Err()==nil` and the stop from the next
+  query. I added two subtests on the engine's fake: one in `TestEngine_write`
+  for IF [NOT] EXISTS, one in `TestEngine_query` for rows read to their end and
+  for an empty result.
+  2. **Order in `Tx.aborted`.** New subtest in `TestLease_openTx`: a scan
+  suspended with `iter.Pull2`, the lease lost, the instance stopped by a failing
+  read of an open `ReadTx`, then the next row gives the stop with its cause and
+  not `ErrTxLeaseLost`. Every fake is set up before the code that uses it
+  starts.
+  3. **Comments.** `ErrStopped` is rewrapped, and so are two other badly wrapped
+  comments of the branch: `core.Tx`, and `rows.Close` plus a paragraph of the
+  `s4ql.go` package doc. `quiet` now says it also hides a stop that the end
+  itself caused. That is true: `ReadTx.end` passes a failed rollback to
+  `cacheError`, which stops the instance and returns the stop.
+  4. **Open items.** The "disk with idlers" variant and the engine's
+  `Conn.Rollback` during a loop over rows are recorded under "Open after the
+  review of the change on 2026-12-01" in `docs/todo/storage-core-tests.md`.
+
+  **Planted faults** (each removed afterwards):
+  - `quiet` taken out of `Rows.read`: engine `TestEngine_query` and
+  `TestConn_stop` failed, and root `TestTx_instance` failed.
+  - `quiet` taken out of `nothingToWrite`: `TestEngine_write` failed.
+  - The old order in `Tx.aborted`: the new subtest failed at
+  `lease_test.go:1270` with the lease error ("no valid lease: ... not_holder")
+  instead of the stop.
+
+  **`QueryRow` on an empty result:** `database/sql` scans lazily in `Row.Scan`.
+  Through the driver the scan therefore starts after the stop and is cut off at
+  its start, so it gives the stop, as the rule says it should. Root
+  `TestTx_instance` pins that. When the scan itself ended cleanly, the engine's
+  loop ends with no row and no error, which the driver turns into
+  `sql.ErrNoRows`; `TestEngine_query` pins that. `database/sql` cannot put a
+  stop between a `QueryRow`'s scan and its end without a race, so I did not pin
+  it there.
+
+  **Checks run:** all passed: `make lint`; core and engine tests plain; root
+  with `-short`; `-race` for the core and the changed engine and root tests; the
+  new and changed tests with `-count=30`, plain and under `-race`;
+  `TestSimulation` at default; the planted-bug test with `-short`; and the
+  browser build of `TestLease_openTx`. The code-review skill at low effort found
+  nothing.
+
+  **Pull request:** the description now says rows read to their end stay quiet
+  and mentions the scan-order test. `gh pr checks 266` showed checks pending, so
+  they have started.
+
+  **Commits:** 037bb6bb, 14b50f59, 2f1e0964 (diary
+  `docs/diary/2026-12-01-stop-ending-calls-review-fixes.md`). I used no scratch
+  on `/Volumes/990`, and `pgrep` shows nothing of mine running.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Agent "Fix review findings on PR 266" finished · 16m 20s
+
+⏺ Agent(Land PR 266) Sonnet 5.5
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+⏺ The fixes for #266 are pushed, and a lander is waiting for CI to merge it.
+
+  - Rows read to their end: now end without an error; the next query reports the
+    stop. Planting the old behaviour makes three tests fail.
+  - Missing test: added. With the old order planted, it fails with the lease
+    error instead of the stop.
+  - One limit: QueryRow on an empty result gives sql.ErrNoRows only when its
+    scan ended before the stop. Through database/sql the scan starts lazily, so
+    after a stop it gives the stop. Both are pinned.
+
+  The spec point is still waiting; say "next" for it.
+
+› Message from general-purpose
+  PR #266 NOT merged. Head 2f1e0964 was MERGEABLE, with no workflow files in the
+  diff. Checks: 29 pass, 1 fail, 0 pending.
+  Failing job: `bombadil` ("Test the site with Bombadil", run 46705926413, job
+  142852047362, `make site-bombadil`, Makefile:398).
+  Failing property: violated "figureStandsOnItsLine" in the simulator page. The
+  last action before it was a MouseDrag at step #141, in a 768x1024 viewport on
+  url /simulator/. The log gives no further message.
+  I did not rerun it or merge. No background processes are left running.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Agent "Land PR 266" is waiting on its own background work · 9m 38s
+
+⏺ Stop Task
+  ⎿  Land PR 266 · stopped
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+⏺ Agent(Land PR 266 after rerun) Sonnet 5.5
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ #266 is not merged yet: 29 of 30 checks passed and the bombadil job failed
+  once. I reran that job, and a lander merges if it passes.
+
+  - The failure: Bombadil's random exploration of the simulator page violated
+    the layout property "figureStandsOnItsLine" at 1280x900, after a mouse drag.
+  - Why I reran: #266 touches nothing in site/ or internal/simulator, and main
+    passes the job. So it looks like a rare layout fault in the simulator page,
+    not this change.
+  - For the site session: the failure is in CI run 46705926413, attempt 1. That
+    page is theirs, so I leave it alone. Do you want me to send that session the
+    pointer?
+
+› Message from general-purpose
+  PR #266 is merged. The head was still 2f1e0964 and MERGEABLE.
+  The rerun of run 46705926413 ran as attempt 2 and ended `success`, so
+  `bombadil` passed this time.
+  Checks: 30 total, 30 `pass`, 0 `skipping`, none in any other bucket.
+  Merge commit: 461d3127d5f666047fc70fddd0b3fff15f8b26a4, state MERGED.
+  No background process is left running.
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Agent "Land PR 266 after rerun" is waiting on its own background work · 4m 39s
+
+⏺ Agent "Land PR 266 after rerun" finished · 4m 41s
+
+⏺ 2 background agents launched (↓ to manage)
+   ├ Core sim: disk workload with idlers
+   └ Engine checks: exact judgement of constant texts
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ #266 is merged too: the rerun of bombadil passed, all 30 checks passed, and
+  main is at 461d3127. After a stop, every call on a transaction now carries the
+  cause.
+
+  I have started the next two pieces, both from the queue:
+
+  - Disk faults with idle transactions (storage core): a variant of the
+    simulation's disk workload in which a write transaction sits idle while a
+    reader stops the instance. The review of #266 showed the simulation caught
+    none of its planted faults without it.
+  - Exact judgement of constant texts (engine checks): the generated checks
+    require the engine's exact error for a text without a column, where they now
+    only accept it. Test code only.
+
+  Weekly usage is at 42%, Fable at 46%.
+
+  Still open for you: whether I send the site session the pointer to the
+  Bombadil failure, and then the spec point.
+
+⏺ Agent "Core sim: disk workload with idlers" is waiting on its own background
+  work · 12m 53s
+
+⏺ The builder of the disk workload with idle transactions is waiting on its own
+  test runs and has not reported yet. Nothing new to decide.
+
+❯ Anything I need to decide? I haven't read anything since my last message.     
+
+⏺ Two things, both small. First, what happened since, in three lines:
+
+  - Merged: #265 (every "not supported" refusal comes before any value is
+    computed) and #266 (after a stop for a local I/O failure, every call on a
+    transaction carries the cause). Both had an independent review with planted
+    faults.
+  - Running: two builders, one on disk faults with idle transactions in the
+    core's simulation, one on exact checks for constant texts in the engine.
+  - Usage: weekly 42%, Fable 46%; the backstop at 50% is not reached.
+
+  Decision 1: CI's Bombadil job failed once on #266 and passed on a rerun. Its
+  random exploration of the simulator page violated the layout property
+  "figureStandsOnItsLine" at 1280x900 after a mouse drag. #266 touches nothing
+  of the site, so this looks like a rare fault in the simulator page, which
+  belongs to the site session. Shall I send that session the pointer (CI run
+  46705926413, attempt 1), or do you pass it on yourself?
+
+❯ How do you know about the session?                                            
+
+⏺ From earlier in this conversation: it is in my notes as "s4ql-29", the session
+  that builds the site and the simulator and posts on Bluesky, with the rule
+  that I leave site/ and internal/simulator to it.
+
+  I just checked the live list, and no session of that name is there now. Two
+  other s4ql sessions are: s4ql-c3 and s4ql-45. I do not know which of them, if
+  either, does the site today.
+
+  So I cannot send the pointer without you naming the session. Alternatively I
+  record the failure as an issue in the repository, or you pass it on. Which do
+  you want?
+
+❯ Actually, can you write to the tab in the rex session called "s4ql website"?  
+
+⏺ Skill(rex)
+  ⎿  Loaded skill
+
+  Ran 7 shell commands (ctrl+o to expand)
+
+⏺ Sent. The "s4ql website" session has one tab with a Claude session at an empty
+  prompt; I typed the pointer there and it is working on it now.
+
+  The message says where the failure is (CI run 46705926413, attempt 1; property
+  "figureStandsOnItsLine", /simulator/ at 1280x900, after a mouse drag), that I
+  changed nothing, and asks it to report to you.
+
+  Say "next" for the second decision, the spec point.
+
+❯ Ha, fancy. Rex is nice.                                                       
+
+⏺ It is. It also solves my stale note: I now reach the site session by its Rex
+  label, not by a session name that changes with every restart.
+
+  The spec point waits until you say "next".
+
+❯ I'd like to just quickly export and check that no other session name is in    
+  the export. Could you check that? We don't need to save this export.          
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ No export file is in the repository yet. Run /export and tell me when it is
+  there; I then search it for the names from the session list (the peer sessions
+  and the Rex session labels), report what I find, and delete the file without
+  committing it.
+
+❯ /export                                                                       
+  ⎿  Conversation exported to /Users/maragubot/Developer/s4ql/2026-12-01-192106-
+     this-session-is-being-continued-from-a-previous-c.txt
+
+❯ exported, check without printing any session names                            
+
+  Ran 3 shell commands (ctrl+o to expand)
+
+⏺ The export does contain other session names, in four lines, all from the last
+  few exchanges:
+
+  - Line 4916: the old name of the site session, quoted from my notes.
+  - Line 4921: the two live s4ql sessions I named when I checked the list.
+  - Lines 4928 and 4935: the Rex label you named, and my reply repeating it.
+
+  Nothing else: the session listing itself and the Rex listing are not in the
+  export (tool output is left out), and none of the other Rex labels or peer
+  names occurs. This session's own name occurs in two lines.
+
+  I deleted the export; the repository is clean.
+
+  One caveat for the next real export: those four lines will be in it too, plus
+  this answer. If names must stay out of docs/conversations/, I can strip those
+  lines before committing. Do you want that as a rule?
+
+❯ No that's okay, I just don't want names from my other projects there.         
+
+  Read 1 file, ran 1 shell command (ctrl+o to expand)
+
+⏺ Then the export was clean: no name from another project is in it, only the
+  s4ql ones.
+
+  I saved that as a memory entry in AGENTS.md (24c77bce): names from your other
+  projects stay out of messages, briefs, and files here; when I list sessions I
+  name only the s4ql ones and count the rest.
+
+  The spec point is still waiting; say "next" for it.
+❯ next                                                                          
+
+⏺ Skill(fabrik:spec)
+  ⎿  Loaded skill
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+⏺ Decision 2, the spec. The spec says, under "A local I/O failure stops the
+  instance" (line 66 of docs/spec.md):
+
+  ▎ Running reads and waiting writes fail, and every later call returns an error
+  ▎ that carries the cause.
+
+  Since #266 that holds for every call on a transaction. It does not hold for
+  closing: closing rows, a statement, a connection, or the database returns nil
+  after a stop, as it did before.
+
+  I think the code is right here and the sentence is too wide:
+
+  - An application has to close the database to reopen it. A close that returned
+    the stop would read as a close that did not happen.
+  - The cause is not lost: every other call returns it.
+
+  So I propose one added sentence at the end of that entry, after "It does not
+  retry, and it does not reopen itself.":
+
+  ▎ Closing rows, a statement, a connection, or the database does not fail 
+  ▎ because of the stop.
+
+  Agree to that wording? The alternative is to leave the spec as it is and make
+  the closes fail too.
+
+❯ Would it make sense to return nil on closing the db/connection, but non on    
+  the other types of closing?                                                   
+
+⏺ It can be done, but for rows it has a consequence worth knowing first.
+
+  - Statement: a prepared statement holds no transaction and no snapshot, so its
+    close has nothing to report. Failing it would add nothing.
+  - Rows: closing rows is how a read ends. database/sql returns the error of
+    that close from QueryRow(...).Scan. So if closing rows fails for the stop,
+    QueryRow fails for a row it has delivered correctly.
+
+  That leaves two consistent rules for reads:
+
+  1. Lenient (what is merged): a read that delivered every row succeeds, and
+     closing rows is quiet. The next call reports the stop. Other drivers behave
+     like this when a connection dies after the last row.
+  2. Strict (your idea, taken all the way): any read that ends after the stop
+     fails, also one that delivered every row. Only closing a connection or the
+     database stays quiet. The spec sentence would then need a smaller
+     exception.
+
+  A mix of the two is what I would avoid: then one query fails or succeeds
+  depending on whether the application uses QueryRow or a loop.
+
+  Both are safe: the rows come from a valid snapshot either way, and the
+  instance is dead after it. Strict is the simpler guarantee ("after the stop
+  nothing succeeds"), at the price of reporting some correct answers as
+  failures. I lean lenient, but not strongly.
+
+  Which do you want: lenient with the sentence I proposed, or strict?
+
+❯ I lean strict, because it's an edge case anyway (disk error AND read race)    
+  and it's easier to reason about IMO.                                          
+
+⏺ Strict it is. Then the exception in the spec shrinks to the two closes an
+  application needs in order to reopen. Proposed sentence, at the end of the
+  entry "A local I/O failure stops the instance", after "It does not retry, and
+  it does not reopen itself.":
+
+  ▎ Closing a connection or the database is the exception: it does not fail 
+  ▎ because of the stop.
+
+  Everything else then follows the sentence that is already there ("every later
+  call returns an error that carries the cause"): a read that ends after the
+  stop fails, also one that delivered every row, and so does closing rows or a
+  statement.
+
+  Agree to that wording? On a yes I write it in, and a builder reverts the
+  lenient rows change from #266 and makes the closes of rows and statements
+  return the stop.
+
+❯ yes, agreed                                                                   
+
+  Read 1 file (ctrl+o to expand)
+
+⏺ Update(docs/spec.md)
+  ⎿  Added 1 line, removed 1 line
+      63  - **The cache is never ahead of S3.** A commit swaps the manife
+          st first and commits to the cache second. The cache records the
+           name of the last commit object it has applied, in the same loc
+          al transaction as the rows. An instance whose cache is behind t
+          he manifest applies the missing commit objects before it serves
+           anything. A cache whose recorded position is not in the log is
+           refused loudly, not rebuilt silently.
+      64  - **A commit is acknowledged once S3 has it.** `Commit` returns
+           success if the manifest swap succeeded. Before it returns, the
+           instance commits the transaction to the local cache, or stops
+          if that fails. A read that starts after a commit is acknowledge
+          d therefore always sees it.
+      65  - **An unknown commit outcome is resolved from S3.** If the man
+          ifest swap ends without an answer, the instance asks S3 until i
+          t knows. The transaction is committed if and only if its commit
+           object is in the log. `Commit` returns an "outcome unknown" er
+          ror only if the caller gives up first, or if the instance has t
+          o look for the transaction in a log that it cannot read. The in
+          stance then serves nothing until it knows.
+      66 -- **A local I/O failure stops the instance.** If reading or wri
+         -ting the local cache fails, the instance stops serving for good
+         -. Running reads and waiting writes fail, and every later call r
+         -eturns an error that carries the cause. It then tries once to r
+         -elease the lease. It does not retry, and it does not reopen its
+         -elf.                                                           
+      66 +- **A local I/O failure stops the instance.** If reading or wri
+         +ting the local cache fails, the instance stops serving for good
+         +. Running reads and waiting writes fail, and every later call r
+         +eturns an error that carries the cause. It then tries once to r
+         +elease the lease. It does not retry, and it does not reopen its
+         +elf. Closing a connection or the database is the exception: it 
+         +does not fail because of the stop.                             
+      67  - **Recovery from a stop is a normal start.** The application r
+          eopens the database, and the instance catches the cache up from
+           its recorded position, as after a crash. If the cache cannot b
+          e opened, the start fails, and the cache is not rebuilt automat
+          ically.
+      68  - **One commit at a time.** Commits to a database happen strict
+          ly one after another, and the storage enforces this, not the le
+          ase or a clock. Only the lease holder writes, and any instance
+          can become the holder.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ fabrik:builder(Strict closes after a stop)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ The sentence is in the spec, verbatim, and pushed (ac4efa0c). A builder is now
+  bringing the code in line: reads that end after the stop fail, closing rows
+  or a statement returns the stop, and only closing a connection or the database
+  stays quiet.
+
+  Weekly usage is at 45%, Fable at 51%. Three builders are running; at 50%
+  weekly I start nothing new, as agreed.
+
+  That was the last decision I had for you.
+
+⏺ Agent "Core sim: disk workload with idlers" is waiting on its own background
+  work · 44m 55s
+
+› Message from fabrik:builder
+  Pull request #267 (branch `exact-constant-text`, reviewer markuswustenberg,
+  not merged): https://github.com/maragudk/s4ql/pull/267. Test code and docs
+  only. The engine did not change, and the long runs found no difference between
+  the engine and the rule.
+
+  **What is exact now**
+  - **Writes without a subquery:** `stmttest.FirstFailure` now treats a
+  concatenation or call without a column as a step, in one sequence with
+  arithmetic. A whole one comes before any row; a part inside an expression with
+  a column comes on each row. A too-long literal or argument fails before
+  anything. `WriteWalk.LongText` is gone. At 400 sequences, 9,282 writes were
+  judged and 1,440 gave the due first failure: 164 a text without a column, 68
+  one with a column. No text is left loose (it was 156).
+  - **Selects and writes with a subquery:** the new `pair.constantOrder`
+  requires the first failing constant, or else that of the first subquery the
+  rules compute, whatever SQLite gives. It judged 537 statements at 400
+  sequences. New floors: 16 in `TestDifferential.kinds`, 10 in
+  `TestConn_differential.kinds`.
+  - **Subqueries that are not computed:** `pair.uncomputed` now uses
+  `computesNone`, so it also covers a condition that is never true.
+  `pair.textTooLongWithin` skips subqueries the rules do not compute.
+  - **`do update`:** the new `pair.upsertParts` requires the error of the first
+  failing part before the insert, with a conflict and without one.
+
+  **Excuses**
+  - Removed: `excusedTextServing`, `excusedTextLimitZero`, `excusedTextInPlace`,
+  and the constant branch of `excusedTextOrder`. `excusedTextConstant` takes
+  their place. At default size the same 8 statements are now counted under it,
+  so none was lost.
+  - Kept: `excusedTextSubquery`, pinned by `select k from t where k = 99 and u =
+  (select s from t where s || ? = 'x')`. `excusedTextOrder` now covers only a
+  text with a column.
+
+  **Planted faults** (each planted, caught, and removed)
+  - WHERE constants computed before SET: rejected on `update m set i = 1 / ?
+  where s = ? || ?`, which the old walk left loose.
+  - A too-long constant text swallowed as NULL: `pair.constantOrder` rejected it
+  on `select k from t where k = 99 and s = lower(? || ?)`, and default
+  `TestDifferential` also failed.
+  - The constant's error dropped under LIMIT 0: caught in `TestPair_text` and in
+  default `TestDifferential`. The old pair accepted it, because SQLite also
+  gives no row there.
+  - `do update` parts not computed before the insert: rejected on `... where
+  lower(? || ?) || a = 'x'` without a conflict. There SQLite inserts the row, so
+  the old pair saw nothing.
+
+  **Still loose or open** (recorded in the todo files)
+  - Records that may be too long (56 at 400 sequences) and new keys that may
+  meet another row (16).
+  - The constants of a later subquery.
+  - The driver's `pair.justifyUpsert`: no lowered limit and no upserts there.
+  - A too-long leaf in a select, a write with a subquery, or an upsert still
+  falls back to `pair.justify`.
+  - `pair.bothWays` does not hold the other instance to the constant's error.
+
+  **Self-review** (two reviewers): both found that `pair.constantOrder` and
+  `pair.upsertParts` stopped the test when SQLite refused a walk query (too many
+  variables, reproduced). Such a walk is now counted as loose and pinned by a
+  test. I also added permanent tests for both rejecting branches, made
+  `computesNone` run once per statement, shared one match helper (`gave`), fixed
+  comments, and corrected stale todo text.
+
+  **Runs, all passing:** `TestDifferential -sequences 400` (397 s),
+  `TestSimulation` with 100 seeds, the planted-bug tests at default size and
+  `-short`, the driver check's `TestGenerated` and `TestPair`, `go test -short`
+  on `./`, `./internal/engine/` and `./internal/sql/...`, and `make lint`.
+
+  **Context use:** about 40%, a little over the 35% target. Nothing of mine is
+  running, and `/Volumes/990/s4ql/exact-constant-text/` is deleted. The one
+  `engine.test` still running belongs to worktree `agent-a927adccd375249a1`, not
+  to me.
+
+⏺ Agent(Review exact-constant-text PR 267) Opus 5.5
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ Agent "Engine checks: exact judgement of constant texts" finished · 52m 55s
+
+› Message from fabrik:builder
+  Pull request #268, branch `disk-idlers` (reviewer markuswustenberg; not
+  merged, no workflow change). The 1,000 seeds found no fault in the core.
+
+  - **What the variant does:** it is called "disk with idlers"
+  (`diskIdleWorkload`, `-workload disk-idle`, 20 seeds in CI). It is
+  `diskWorkload` plus one caller per node (`run.diskIdler`/`run.idleTx`) that
+  runs six write transactions. Each sits idle beside a read transaction of its
+  own. Half the time the node is cut off for 30 to 60 s, which loses the lease.
+  Half the time the idler then stops the node itself by a failed read through
+  its idle read transaction. Nothing runs between that stop and its next calls,
+  so the cache transaction is intact unless the lease ended it.
+  - **Calls checked after a stop:** rollback, commit, a statement, a scan,
+  `Release`, `RollbackTo`, `Keys`, a scan suspended between two rows, and keys
+  whose function sits idle. Each must carry the stop's cause, through
+  `run.metStop` on top of `run.endsWithStop`. The idle read transaction's reads
+  and close are checked too. The new `node.arming` makes `run.disk` and the
+  idler arm faults one at a time, so `disk` keeps its draws, traces and
+  minimums.
+  - **Reach over 1,000 seeds:**
+    - 3,197 stops by the idler's own read.
+    - 271 (suspended scan) to 477 (scan) of each call after a stop.
+    - 2,983 rollbacks after a stop, 2,033 of them with the cache transaction
+  intact.
+    - 85 to 119 of each call made after both a lease end and a stop.
+    - Minimums are a quarter of what the 20 seeds reach, plus 1 for releases and
+  suspended scans after the idler's own stop.
+    - The 20 seeds reach no commit after both a lease end and a stop, so that
+  has no minimum. `commitLeaseOverStop` and `scanLeaseOverStop`, which must be
+  found 4 times in 200 seeds, stand in for it.
+  - **Planted bugs:** at 1,000 seeds, each control (`diskWorkload` with the bug)
+  and each clean run found 0. Default size and `-short` give the same seeds.
+    - `rollbackIgnoresStop`: 868 of 1,000; first seeds 1, 2, 3, 4.
+    - `commitLeaseOverStop`: 107 of 1,000; first seeds 29, 32, 41, 45. (b)
+  turned out cheap: the idler's cut-off loses the lease before the stop.
+    - `scanLeaseOverStop`: 85 of 1,000; first seeds 8, 11, 30, 35.
+    - `closeHidesStop` is a fourth bug you didn't ask for: the review's fault 5,
+  a failure stop then `DB.Close` then an ending call. The variant found it at
+  once, so I added it. 170 of 1,000; first seeds 0, 1, 2, 11.
+  - **Runs:**
+    - `S4QL_SIM_SEEDS=1000 ... '^TestSimulation$' ./internal/core/`: passes in
+  579 s.
+    - The four bugs at 1,000 seeds: about 7.7 min.
+    - `go test ./internal/core/...` passes plain and under `-race`, and the
+  changed tests pass with `-count=20`.
+    - `make lint` is clean.
+    - Browser build: the variant and all four bugs pass, after I dropped the
+  "transactions abandoned" minimum, which the browser cannot reach without the
+  small page cache.
+  - **Self-review:** two reviewers. Fixed: early-exit rollbacks were counted as
+  idle ones, `arming` was left set on a failed `Sleep`, the reader was closed on
+  a crashed node, the bug branch in `endError` was read on every call, and some
+  comments and docs were wrong.
+  - **Open (recorded in `docs/todo/storage-core-tests.md`):**
+    - A read that SQLite's rollback swallows inside `Tx.endForLease` is still
+  not excused, and the variant ends transactions for the lease often. No seed
+  showed it, so I did not widen the excuse. If the nightly reports "failed 1
+  reads, and the instance did not stop for it" in this variant, look here first.
+    - Without a stop the idler only rolls back, so `Release`, `RollbackTo`,
+  `Keys` and a scan after a lease end alone are not exercised.
+    - Not made at all: `KeysBy`, `KeySet.Add` and `KeySet.All`, `Serving`,
+  `Annotate`, `Savepoint`, `Tables` and `Index(es)`.
+    - The `disk` controls could in principle find `rollbackIgnoresStop`:
+  `run.write` met 2 such rollbacks in 1,000 seeds.
+    - A rollback after a lost lease alone is still covered only by
+  `TestLease_openTx`.
+  - **Records:** diary `docs/diary/2026-12-01-disk-idlers.md`, three steps. The
+  "disk with idlers" open item is deleted from the todo.
+  - **Context and processes:** my context use is about 30 percent. Nothing of
+  mine is running (`pgrep` is empty). A few small logs remain in
+  `/Volumes/990/s4ql/disk-idlers/`; delete that directory after the merge.
+
+⏺ Agent "Core sim: disk workload with idlers" finished · 53m 2s
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Agent(Review disk-idlers PR 268) Opus 5.5
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Both builders are done and their reviews are running. First one, #267 (exact
+  checks for constant texts in the engine):
+
+  - Result: test code only; the engine did not change, and the long runs found
+    no difference between the engine and the rule.
+  - What is exact now: in writes, no text is left loosely judged (it was 156 of
+    400 sequences). Selects and writes with a subquery, and do update, now
+    require the engine's exact first error.
+  - Excuses: four removed, one takes their place, one kept with a pinned
+    statement.
+  - Planted faults: four, all caught. Two of them the old checks accepted.
+  - Still loose, recorded: records that may be too long (56), new keys that may
+    meet another row (16), and the constants of a later subquery.
+
+  Weekly usage is at 46%. The other result (#268, disk faults with idle
+  transactions) is ready when you say "next".
+
+› Message from general-purpose
+  **Verdict: merge as is.** No finding needs a fix first. The review is at
+  /Volumes/990/s4ql/disk-idlers-review-2026-12-01.md.
+
+  - **Production code:** the only changes are the four planted bugs, each behind
+  its own `bugs` flag. Nothing behaves differently when they are not planted.
+  - **The plain `disk` workload is unchanged by `node.arming`:**
+  `TestSimulation` at default seeds gives the same trace hashes on `origin/main`
+  and the branch for all six existing workloads, `disk` included.
+  - **The checks are tight:** with a stop before the call, `run.metStop` and
+  `run.endsWithStop` take only an error that wraps that exact stop. Neither has
+  a branch that lets nil or any error through. No count of "idle X after a stop"
+  includes an unchecked call, and nothing depends on real time. I found no
+  false alarm when the core is right: the stop wins over the lease end in either
+  order, and the idler's armed read can't be met first by another task.
+  - **The variant's checks agree with the new spec sentence:** it requires nil
+  from `Reader.Close` (closing a connection) and the stop from `ReadTx.Close`.
+
+  **Planted bugs** (default size, 36 subtests, 58 s): all found, every control
+  and clean run 0. `-short` does not change these runs (the simulation never
+  reads `testing.Short`, and the seeds are fixed), so I did not repeat it. All
+  four are found for the right reason, judging by the message of the first
+  finding seed (1, 29, 8 and 0).
+
+  **My planted faults** (variant, 20 seeds):
+  1. `Tx.Release` running on a stopped instance: caught in seeds 8, 10 and 12.
+  Three seeds is a thin margin for CI, but the nightly has plenty.
+  2. `dropKeys` returning nil after a stop: caught in 8 of 20 seeds.
+  3. `Tx.KeysBy` returning nil on a stopped instance: missed, as the builder
+  said. It matters little because `KeysBy` shares `Tx.keys` with `Keys`, but the
+  engine uses it. Adding a "keys by" call over the primary-key columns is
+  cheap; the minimums would then need recomputing.
+
+  **Low findings, can be recorded:**
+  - The calls the idler doesn't make (fault 3).
+  - Some minimums of 1 sit at a count of 2: one in the native build, and a few
+  in the browser build, which I ran once and which passed. The runs are
+  deterministic, so they cannot fail by chance, only after a change that moves
+  the draws.
+  - A docs wording problem: the todo says "2 of 1,000 seeds of
+  `rollbackIgnoresStop` found it in `run.write`" under "the workload `disk`",
+  which reads as if the control found the bug. Those 2 seeds were in the
+  variant's workload.
+  - Optional: "transactions abandoned" could keep its minimum in the native
+  build behind `!pageCachePragma`. Dropping it hides only the disk workload's
+  own reach, not what the variant checks.
+  - The bugs that must be found 4 times in 200 seeds are safe: at 107 and 85 per
+  1,000, missing that is about 1e-5 or less likely.
+
+  **D (swallowed read inside `Tx.endForLease`):** very unlikely, probably
+  impossible. SQLite's rollback re-reads only changed pages that a cursor still
+  holds, and `endForLease` always runs with no statement active: from the lease
+  task when no call is running, or after the scan's statement has been reset. If
+  it ever happens, the close fails with "the cache of nX failed 1 reads, and
+  the instance did not stop for it", after a `transaction_ended`/`rolled_back`
+  event and "the disk of nX failed a read" with no stop.
+
+  **Cost (E):** about +15% on CI's core `TestSimulation`: the variant costs as
+  much as `disk`, about 3 s alone. The four bugs add about 15 s of CPU at
+  default size. In the nightly they add about 2 min to `TestSimulation` at 1,000
+  seeds and 7.8 min for the bugs, spread over four shards. I think it is worth
+  it: no other generated check reaches a stop with the cache's transaction
+  intact.
+
+  Nothing of mine is running; `pgrep -fl` shows only other agents' Chrome and
+  engine processes. No planted fault is left (`git status` is clean), and
+  `/Volumes/990/s4ql/disk-idlers-review/` is deleted. I ran nothing at 1,000
+  seeds.
+
+⏺ Agent(Land PR 268) Sonnet 5.5
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ Agent "Review disk-idlers PR 268" finished · 11m 5s
+
+  Ran 1 shell command (ctrl+o to expand)
+⏺ The review of #268 (disk faults with idle transactions) is back early: merge
+  as is. A lander is waiting for CI.
+
+  - What it adds: a variant of the core simulation's disk workload in which
+    write transactions sit idle while a reader stops the instance. No other
+    generated check reaches a stop with the cache's transaction intact.
+  - Runs: 1,000 seeds pass; no fault in the core.
+  - Planted bugs: the builder's four are all found, and the plain disk workload
+    finds none of them. The reviewer's own: two of three caught. The missed one
+    is a call the workload does not make yet (KeysBy); cheap to add, recorded as
+    open.
+  - Cost: about 15% more on CI's core simulation, and about 10 minutes on the
+    nightly, spread over four shards.
+  - The plain disk workload: unchanged, same traces as on main.
+
+  Still running: the review of #267 and the builder of the strict closes.
+
+› Message from general-purpose
+  PR #268 is merged. Merge commit: b8723a5d7cf4ad8cb22d7353167f04a842844ddb
+  (state MERGED).
+  Before merging: no changed path was under .github/workflows/, and the PR was
+  MERGEABLE (head 411c4a6e).
+  Checks: 30 pass, 0 pending, 0 skipping, 0 failing.
+  No background processes left running.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Agent "Land PR 268" finished · 24s
+
+⏺ #268 is merged: all 30 checks passed, main is at b8723a5d. The nightly now
+  also runs the disk workload with idle transactions at 1,000 seeds.
+
+  Still running: the review of #267 and the builder of the strict closes.
+
+⏺ Agent "Strict closes after a stop" is waiting on its own background work · 39m
+  49s
+
+⏺ The builder of the strict closes is waiting on its own test runs and has not
+  reported yet. Nothing to decide.
+
+❯ Note for later: this may be interesting for us and our testing? not sure      
+  https://antithesis.com/blog/2026/aws-emulator/                                
+
+⏺ web-fetch(Summarize Antithesis AWS emulator post)
+  ⎿  Done (1 tool use · 11.2k tokens · 10s)
+  (ctrl+o to expand)
+
+  Listed 1 directory (ctrl+o to expand)
+
+› Message from web-fetch
+  1. What it is: The post calls the AWS Emulator "high-fidelity mocks of nearly
+  every AWS service in a single container." It does not say which services are
+  covered beyond that, and it says the emulator "doesn't yet fully emulate all
+  of AWS' many services." S3 is not named. Its features (conditional writes,
+  multipart uploads, listing, consistency) are not stated.
+  2. Open source / usable outside Antithesis: The post links the emulator at
+  https://github.com/aws/aws-emulator. Licence, language, and how it runs
+  (container, binary, library) are not stated. The post says it deploys "in a
+  single container" alongside your software on Antithesis, but does not say
+  whether it runs outside Antithesis.
+  3. Differences from LocalStack, MinIO, or moto: Not stated. The post does not
+  mention these tools. It contrasts the emulator with hand-written fakes, mocks,
+  stubs, and "reverse-engineered third-party emulators," which raise "fidelity
+  questions." It also says Antithesis runs without network access, so testing on
+  real infrastructure was not an option. Fault injection and determinism are
+  discussed as Antithesis platform features, not as properties of the emulator.
+  4. Fidelity verification: Not stated. The post only asserts "high-fidelity"
+  and says the emulator "conclusively solves" the fidelity problem. Its evidence
+  is a test in which Kiro used the Antithesis plugin and the emulator to test
+  lakeFS 1.88.0 and found several bugs, which the post links. It does not
+  describe any comparison against real AWS.
+  5. Date: November 29, 2026, by Carl Sverre, Member of Technical Staff.
+
+  Page read: https://antithesis.com/blog/2026/aws-emulator/ (HTTP 200,
+  non-preapproved source, so quotes kept minimal).
+
+  Searched for 1 pattern, ran 1 shell command (ctrl+o to expand)
+
+⏺ Noted in docs/todo/s3-client.md as an open item (3d3d7974), with what a quick
+  read of the post gave:
+
+  - What it is: AWS's own emulator of its services in one container, at
+    github.com/aws/aws-emulator. Antithesis uses it in place of hand-written
+    fakes, because their runs have no network.
+  - What the post does not say: whether S3 is covered and with which features
+    (conditional writes are what we need), whether it runs outside Antithesis,
+    its licence, and how its fidelity is checked.
+  - Why it could matter for us: if it has S3 with conditional writes, we could
+    run the same conformance tests against it and against our own fake store,
+    and so check the fake without a real bucket.
+
+  I have not looked at the repository itself. That is a small research job for a
+  sub-agent when you want it.
+
+› Message from fabrik:builder
+  I opened PR #269 (branch `strict-stop`, reviewer markuswustenberg, not
+  merged). Code and tests now follow the strict rule. One deliberate exception
+  goes beyond the spec and needs Markus's confirmation (Open, below). make lint,
+  engine/core/root (-short) suites (each package's TestSimulation at default),
+  core and engine planted bugs with -short, changed tests at -count=30 plain and
+  under -race, and the simulator tests all pass.
+
+  **What returns the stop now:** the end of a read after the stop, also one that
+  gave every row, in a transaction too. Also `Rows.Close` (decided by state:
+  also during a loop and for rows that ended before the stop) and the driver's
+  `prepared.Close`. Also a statement of IF NOT EXISTS/IF EXISTS that does
+  nothing, whether found in the read or in its own write transaction (a gap that
+  review found). And the engine's open case: `Conn.Rollback`, or `Conn.Commit`
+  of a read-only transaction, whose end is left to rows a loop reads, now
+  returns the stop, not nil. The loop ends with `ErrTxDone` and `Rows.Close`
+  gives the stop. `Conn.Commit` of a write transaction there still gives
+  `ErrRowsOpen` without the cause.
+  **Stays quiet:** engine `Conn.Close` (also over the close of its reader),
+  driver `conn.Close`, `connector.Close`/`DB.Close`, and the core's
+  `Reader.Close`, which stands for a connection. `DB.Close`, a failure stop
+  before a later `Close`, and a lost lease alone behave as in #266.
+  `Prepare`/`Connect` still succeed (text check only).
+  **Core:** no code change, only `Reader.Close`'s doc comment. So the 1000-seed
+  core run and the browser build were not needed. `simulation_test.go`
+  untouched.
+  **database/sql, path by path:**
+  - Loop outside a transaction: `Next` false and `Err` the stop. It comes from
+  `Next`, or from the driver close that `database/sql` makes at `io.EOF`.
+  - `Row.Scan` and `Rows.Close` after a break: the stop.
+  - `Stmt.Close`: the stop for a statement of `Conn.PrepareContext`, or of
+  `Tx.Prepare` before the end of the transaction. Nil for `DB.Prepare`,
+  `Tx.Stmt`, or after the transaction ends: `database/sql` drops the driver's
+  error there.
+  - `Tx.Commit`, `Tx.Rollback`, `DB.Ping`: the stop.
+  - `Conn.Close` and `DB.Close`: nil.
+  - No stop is or wraps `ErrBadConn`, so no retry on another connection.
+  **Planted faults, one at a time (removed):**
+  - `quiet` back in `Rows.read`: `TestEngine_query`, `TestConn_stop`. Root tests
+  do not catch it alone, because the state-based `Rows.Close` covers the same
+  path. With `Rows.Close` quiet too, root `TestTx_instance` fails.
+  - `quiet` back in `nothingToWrite`: `TestEngine_write`.
+  - `Rows.Close` quiet: `TestEngine_query`, `TestConn_stop`, root
+  `TestTx_instance`.
+  - Statement close quiet: root `TestTx_instance`.
+  - Connection close returning the stop: `TestConn_stop`. Over the reader's
+  close: `TestConn`.
+  - Database close returning the stop: root `TestStop`, `TestTx_instance`.
+  - End left to rows returning nil: `TestConn_stop`.
+  - Free rows not exempt: `TestEngine_query`.
+  - Statement that does nothing in its write transaction dropping the stop:
+  `TestEngine_write`.
+  **Open:**
+  - Needs Markus: the rows of a RETURNING outside a transaction (and the
+  driver's `noRows`) stay quiet. Their statement is committed, and every error
+  but `ErrOutcomeUnknown` means "not committed", so a strict close would report
+  a committed insert as failed. The spec is silent. Proposed sentence: "The rows
+  of a statement that is committed are its answer and no read: they are given
+  and closed without the error of the stop."
+  - Related: `stmt.Close` after a committed `stmt.Exec` gives the stop. It
+  follows the brief, but carries the same hazard.
+  - Recorded in `docs/todo/storage-core-tests.md`: query events after a stop are
+  uneven; "stopped and not by the close of the database" is written out in four
+  places.
+  **Self-review:** two reviewers found nothing serious. I fixed every finding
+  both raised: the gap above, missing tests for the exceptions, one false doc on
+  `Conn.Rollback`, and some comment wording.
+  **Context use:** about 18%. **Nothing of mine is running.** `pgrep` shows only
+  a `go test -race` of the simulator that I did not start. I used no scratch on
+  `/Volumes/990`.
+
+  Files are in
+  /Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a927adccd375249a1:
+  - docs/todo/storage-core-tests.md (the table, last section)
+  - docs/diary/2026-12-01-strict-stop.md
+  - internal/engine/engine.go
+  - internal/engine/tx.go
+  - conn.go
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+⏺ Agent "Strict closes after a stop" finished · 41m 32s
+
+⏺ Agent(Review strict-stop PR 269) Opus 5.5
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ The strict closes are built (#269, not merged; its review is running). One
+  point came up that needs you, because the spec is silent on it.
+
+  The case: insert ... returning outside a transaction. The statement commits,
+  and its rows are then handed to the application. If the stop comes between the
+  commit and the reading of those rows, the strict rule would make reading or
+  closing them fail. The application would then take a committed insert for a
+  failed one.
+
+  The builder left exactly these rows quiet, and I think that is right:
+  reporting a commit as a failure is worse than one quiet call after a stop. But
+  it is a second exception to the sentence we just wrote. Proposed addition, at
+  the end of the same entry:
+
+  ▎ The rows that a committed statement returns are the other exception: reading
+  ▎ and closing them does not fail because of the stop.
+
+  Agree to that wording? The alternative is no exception, with a committed
+  returning statement that can report the stop.
+
+› Message from general-purpose
+  **Verdict: merge as is.** Nothing needs fixing before the merge. The full
+  review is in `/Volumes/990/s4ql/exact-constant-text-review-2026-12-01.md`.
+
+  None of the new checks copies the engine's answer. `pair.constantOrder`,
+  `pair.upsertParts` and the walk of `stmttest.FirstFailure` take the first
+  failure from SQLite and compare the engine against it, and the walk follows
+  the roadmap's order. The new floors are a third of what my default run
+  reached, which matched the `.tsv` numbers exactly. The one removed required
+  kind ("loose, a text without a column too long") was renamed to the judged
+  kind, with its reason written in `.kinds`.
+
+  The loose fallbacks at the default size of `TestDifferential`:
+  - A walk that SQLite refuses: 0 times.
+  - A record that may be too long: 13 times. A new key: once.
+  - Not decided and not counted: 10 statements with a literal or argument that
+  is too long, 0 with a later subquery, and `upsertParts` never in generated
+  runs (the generator writes no upsert).
+
+  **Findings, all low, can be recorded as open:**
+  - `excusedTextConstant` (through `pair.constantTooLong`) also accepts a
+  too-long constant of a later subquery, whatever the earlier subqueries' rows
+  give. No hand test of the engine pins that order either. This widens the open
+  item the builder already has on later subqueries.
+  - An engine that computes a subquery the rules do not compute is caught only
+  where SQLite does not compute that constant itself (a constant with a call).
+  Where SQLite also fails, the engine gives SQLite's own error, which the spec
+  allows.
+  - Planted fault 3 was caught in the generated run only by an exact excuse
+  count (8 against 7). The hand tests caught it properly through
+  `constantOrder`.
+  - Docs: the "in this order" list of excuses in `text-functions.md` still has
+  the old order (code: Constant, then Subquery, then Order), and one reworded
+  bullet no longer parses. In `exact-errors.md`, step 3's "Kept loose" list
+  leaves out the statements with a too-long literal or argument.
+
+  **Planted faults** (one at a time, each removed with `git checkout`):
+  - **Caught because of the fault:**
+    - 1: WHERE constants before SET.
+    - 2: a too-long constant text skipped on an empty table.
+    - 5a: DO UPDATE parts after the insert.
+    - 5b: DO UPDATE parts only on a conflict.
+    - 6: the second failing constant's error instead of the first.
+  - **Caught with caveats:**
+    - 3: a computed subquery's constant error after the first outer row. Caught
+  by the hand tests; in the generated run only by accident, as above.
+    - 4: an uncomputed subquery computed anyway. Caught by the engine's direct
+  pins, and by the pair only where the constant has a call.
+  - **Not caught:**
+    - 7: a too-long literal or argument after a constant's evaluation error. The
+  builder already recorded this as open.
+    - 7b: every subquery's constants before the first subquery's rows. Nothing
+  caught it, including the engine's hand tests. It is the later-subquery finding
+  above.
+  - The simulation and the driver's `TestGenerated` caught none, as expected:
+  neither lowers the length limit or generates an upsert.
+
+  Nothing of mine is running (checked with `pgrep`), no planted fault or probe
+  file is left (the worktree is clean at b0bea404), and the scratch directory
+  `/Volumes/990/s4ql/exact-constant-text-review/` is deleted. I fixed, pushed
+  and commented nothing.
+
+⏺ Agent(Land PR 267) Sonnet 5.5
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Agent "Review exact-constant-text PR 267" finished · 32m 8s
+
+⏺ The review of #267 (exact checks for constant texts) says: merge as is. A
+  lander is merging it once CI's checks are confirmed.
+
+  - Checks: none of the new ones copies the engine's answer; they take the first
+    failure from SQLite and hold the engine to it.
+  - Planted faults: nine, seven caught. The two missed are in areas the builder
+    had already recorded as open (a too-long literal after a constant's error,
+    and the constants of a later subquery).
+  - Small things: three stale passages in the todo files; I will have them
+    corrected with the open items.
+
+  The spec question on the rows of a committed returning statement is still
+  waiting for your answer.
+
+› Message from general-purpose
+  PR #267 is merged. Merge commit: ec481c24f54a168b7847c4995c116a055f58d15b.
+  - No paths under `.github/workflows/`. Head b0bea404, mergeable = MERGEABLE.
+  - Checks: 30 pass, 0 pending, 0 fail, 0 skipping.
+  - `gh pr view` shows state MERGED.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Agent "Land PR 267" finished · 21s
+
+⏺ #267 is merged: all 30 checks passed, main is at ec481c24.
+
+  Weekly usage is at 48%, Fable at 55%. The backstop at 50% is close, so I start
+  nothing new now. Only #269 (strict closes) is still in flight: its review is
+  running, and it needs your answer on the returning sentence before it can
+  land.
+
+› Message from general-purpose
+  Verdict: merge after one small fix, which is a test. On every path I tried,
+  the code does what the strict rule says. The full review is in
+  /Volumes/990/s4ql/strict-stop-review-2026-12-01.md.
+
+  Must fix:
+  - **The driver-level exemption for `returning` rows has no test.** Only
+  `TestEngine_query` pins it, and only on the engine's fake. Two planted faults
+  pass every root test:
+    - Fault 3: the exemption removed in the engine.
+    - Fault 7: the driver's `rows.Close` returns `db.Err()` for every rows, the
+  same pattern as `prepared.Close`.
+    The fix is one root subtest: before the stop, `db.QueryContext("insert ...
+  returning v1")`; after the stop, `Next` is true, the scan works, `Err` and
+  `Close` are nil. Add the contrast case: a `returning` inside a `Tx` gives the
+  stop from `Err`. My throwaway test did exactly this and caught both faults.
+
+  B(1), can a commit be misreported:
+  - `Exec` gives nil when the stop comes just after its commit.
+  `Query`/`QueryRow` with `returning` outside a transaction give their rows and
+  nil from `Next`, `Scan`, `Err` and `Close`. Both read as committed, so the
+  application can tell.
+  - The exemption cannot leak to a read. `free` is set in one place only, after
+  a write outside a transaction that succeeded. Select rows and `returning` rows
+  inside a transaction (which then fails its commit) give the stop.
+  - The one ambiguity is `stmt.Close` after a committed `stmt.Exec`. It gives
+  `ErrStopped` on a `Conn` or `Tx` statement and nil on a `DB` statement,
+  because `database/sql` drops it. The PR already records this as open for
+  Markus.
+
+  Low, record as open (engine-only, not reachable through `database/sql`):
+  - Engine `Rows.Close` of a statement without `returning` run through `Query`
+  returns nil after the stop.
+  - Engine `Rows.All` on rows that have ended yields nothing and no error after
+  the stop.
+  - Driver `rows.Next` after the end returns `io.EOF`.
+
+  Part A: about 30 calls through `database/sql`, `Raw` and the engine all match
+  the rule, and the PR's table is accurate. `Tx.Stmt().Close()` returns nil,
+  dropped by `database/sql` as documented. Nothing returns or wraps
+  `driver.ErrBadConn`, so `database/sql` never retries after a stop.
+
+  Part C, planted faults:
+
+  | # | Fault | Result |
+  |---|---|---|
+  | 1 | `Rows.Close` quiet for ended rows | caught by the engine tests |
+  | 2 | exemption widened | caught by the engine tests |
+  | 3 | exemption removed | engine caught it, root tests missed it |
+  | 4 | `Rollback` left to rows returns nil | caught by the engine tests |
+  | 5 | `prepared.Close` without the cause | caught by root `TestTx_instance` |
+  | 6 | `nothingToWrite` without `failed()` | missed by both; harmless, because
+  with the real core the end of the read already gives the stop |
+  | 7 | driver `rows.Close` gives the stop for every rows | missed; this is the
+  must-fix |
+
+  Part D: the new and changed tests pass at `-race -count=30` and depend on no
+  timing. The simulator's tests pass with tag `s4ql_browser`, and its wasm build
+  works.
+
+  One cost to report: by mistake, one `-count=30` run used too wide a `-run`
+  pattern and took 435 s. It passed.
+
+  Nothing of mine is running (`pgrep` is empty). No planted fault is left: the
+  worktree is clean at `origin/strict-stop`, and my temporary test file is
+  deleted. `/Volumes/990/s4ql/strict-stop-review/` is deleted; only the review
+  file remains.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Agent "Review strict-stop PR 269" finished · 25m 37s
+⏺ The review of #269 (strict closes) is back: merge after one small fix, a
+  missing test.
+
+  - Code: about 30 calls through database/sql and the engine all do what the
+    strict rule says. Nothing makes database/sql retry on another connection and
+    hide the stop.
+  - Commits are never misreported: a write that committed just before the stop
+    reads as committed, and the exemption for its returned rows cannot leak to a
+    read.
+  - The missing test: that exemption is pinned only in the engine, not through
+    the driver. Two planted faults pass every driver test. One subtest closes
+    it.
+  - Planted faults: seven, four caught, three missed (the two above, and one
+    harmless).
+
+  The fix waits for your answer, because the test pins the exemption. The
+  proposed spec sentence again:
+
+  ▎ The rows that a committed statement returns are the other exception: reading
+  ▎ and closing them does not fail because of the stop.
+
+  Agree to that wording?
+
+※ recap: We are making s4ql fail strictly after a local I/O failure; pull request 269 is reviewed and needs one test. Next action is yours: agree or not to the spec sentence exempting the rows of a committed returning statement. (turn off recaps in /config)
+
+❯ Give me some context, I haven't read anything since my last message.          
+  ⎿  1 skill available
+
+⏺ One decision is open. First the state, since your note about the AWS emulator:
+
+  - Your note: recorded as an open item in docs/todo/s3-client.md. The post does
+    not say whether the emulator covers S3 with conditional writes, so that is
+    the first thing to find out.
+  - Merged: #268 (disk faults with idle transactions in the core's simulation)
+    and #267 (exact checks for constant texts in the engine). Both were reviewed
+    with planted faults and passed all 30 checks.
+  - Usage: weekly 48%, so I start nothing new. Only #269 is in flight.
+
+  The decision, on #269. Earlier you chose the strict rule: after a stop for a
+  local I/O failure, nothing succeeds except closing a connection or the
+  database. #269 builds that, and its review found the code correct.
+
+  One case does not fit the rule. Take insert ... returning outside a
+  transaction. The insert commits, and its rows are then handed to the
+  application. If the stop comes in between, the strict rule makes reading those
+  rows fail, and the application takes a committed insert for a failed one.
+
+  The builder therefore left exactly those rows quiet. The reviewer confirmed
+  that this exemption cannot leak to an ordinary read. I think it is right, but
+  it is a second exception in the spec, so it needs your agreement on the
+  wording. Proposed, at the end of the entry "A local I/O failure stops the
+  instance":
+
+  ▎ The rows that a committed statement returns are the other exception: reading
+  ▎ and closing them does not fail because of the stop.
+
+  Agree to that wording? The alternative is no exception, and a committed
+  returning statement that can report the stop.
+
+❯ Hm. Will there be other exceptions you think?                                 
+
+⏺ Not a growing list, I think. What I see is one more family, and the returning
+  rows are a member of it:
+
+  - Committed work is reported as committed. A plain Exec or a Commit whose
+    commit got through just before the stop already returns nil, and must. The
+    returning rows are the same case with rows attached.
+
+  Beyond that, three things that are not real exceptions:
+
+  - Answers already in memory: the column names of rows, the count of changed
+    rows. They touch nothing.
+  - What database/sql swallows itself: it drops the error of closing some
+    statements before the application sees it. Outside our control.
+  - Preparing a statement and opening a connection still succeed after a stop
+    today, because they only check text. I will make them fail, so they do not
+    become an exception. That is a detail and mine to decide.
+
+  So I would state the principle once in the spec, not the returning case. A
+  better sentence than my first proposal, at the end of the same entry:
+
+  ▎ A statement that committed before the stop is still reported as committed, 
+  ▎ and the rows it returns are still given.
+
+  Agree to that wording instead?
+
+❯ Yeah, let's try that                                                          
+
+⏺ Update(docs/spec.md)
+  ⎿  Added 1 line, removed 1 line
+      63  - **The cache is never ahead of S3.** A commit swaps the manife
+          st first and commits to the cache second. The cache records the
+           name of the last commit object it has applied, in the same loc
+          al transaction as the rows. An instance whose cache is behind t
+          he manifest applies the missing commit objects before it serves
+           anything. A cache whose recorded position is not in the log is
+           refused loudly, not rebuilt silently.
+      64  - **A commit is acknowledged once S3 has it.** `Commit` returns
+           success if the manifest swap succeeded. Before it returns, the
+           instance commits the transaction to the local cache, or stops
+          if that fails. A read that starts after a commit is acknowledge
+          d therefore always sees it.
+      65  - **An unknown commit outcome is resolved from S3.** If the man
+          ifest swap ends without an answer, the instance asks S3 until i
+          t knows. The transaction is committed if and only if its commit
+           object is in the log. `Commit` returns an "outcome unknown" er
+          ror only if the caller gives up first, or if the instance has t
+          o look for the transaction in a log that it cannot read. The in
+          stance then serves nothing until it knows.
+      66 -- **A local I/O failure stops the instance.** If reading or wri
+         -ting the local cache fails, the instance stops serving for good
+         -. Running reads and waiting writes fail, and every later call r
+         -eturns an error that carries the cause. It then tries once to r
+         -elease the lease. It does not retry, and it does not reopen its
+         -elf. Closing a connection or the database is the exception: it 
+         -does not fail because of the stop.                             
+      66 +- **A local I/O failure stops the instance.** If reading or wri
+         +ting the local cache fails, the instance stops serving for good
+         +. Running reads and waiting writes fail, and every later call r
+         +eturns an error that carries the cause. It then tries once to r
+         +elease the lease. It does not retry, and it does not reopen its
+         +elf. Closing a connection or the database is the exception: it 
+         +does not fail because of the stop. A statement that committed b
+         +efore the stop is still reported as committed, and the rows it 
+         +returns are still given.                                       
+      67  - **Recovery from a stop is a normal start.** The application r
+          eopens the database, and the instance catches the cache up from
+           its recorded position, as after a crash. If the cache cannot b
+          e opened, the start fails, and the cache is not rebuilt automat
+          ically.
+      68  - **One commit at a time.** Commits to a database happen strict
+          ly one after another, and the storage enforces this, not the le
+          ase or a clock. Only the lease holder writes, and any instance
+          can become the holder.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ fabrik:builder(Fix round on strict-stop PR 269)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+⏺ The sentence is in the spec, verbatim, and pushed (ec0d7de5). A builder is
+  finishing #269 with it: the missing test, and preparing a statement or opening
+  a connection now fail after a stop.
+
+  Weekly usage is at 48%. This builder finishes work that was already running;
+  after #269 lands I start nothing new until you say so or the window resets on
+  Friday evening.
+
+❯ New usage limit: 75%.                                                         
+
+  Ran 1 shell command (ctrl+o to expand)
+
+❯ But we should export and compact                                              
+
+⏺ Noted: the backstop is now 75% weekly. Last night's nightly passed, the first
+  with the core's simulation at 1,000 seeds.
+
+  Ready for the export: run /export, I file it in docs/conversations/ and push,
+  then you compact. The one running builder (#269) survives a compact, and my
+  state note is up to date. I start the next pieces after the compact.
+
+❯ BTW: your harness now auto-compacts at 400k tokens (about 40% context usage), 
+  with a new update. I'm building something so we always export before. This    
+  probably also applies to your builders, so we may not need to watch their     
+  context anymore.                                                              
+
+⏺ Good to know. Two consequences on my side:
+
+  - Lead: once your export-before-compact piece is in, I no longer need to
+    announce the context hook or ask for exports by hand.
+  - Builders: I keep sizing tasks so a builder finishes before 400k, because one
+    that compacts mid-task continues from a summary and loses detail. What I
+    can drop is the measuring and the stop message at 40%.
+
+  I have not seen a builder compact itself yet. When one crosses 400k I check
+  that its context really falls, and then update the memory entry in AGENTS.md
+  that tells the lead to watch.
+
+  For now, the export is still by hand: run /export and I file it.
