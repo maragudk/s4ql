@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -179,6 +180,27 @@ func TestServer_PutAndGet(t *testing.T) {
 		body = readBody(t, res)
 		is.Equal(t, http.StatusBadRequest, res.StatusCode)
 		is.True(t, strings.Contains(body, "<Code>BadDigest</Code>"), body)
+	})
+
+	t.Run("should cut the connection without an answer when the body of a PUT is cut short", func(t *testing.T) {
+		srv := s3test.NewServer(t)
+
+		conn, err := net.Dial("tcp", strings.TrimPrefix(srv.URL, "http://"))
+		is.NotError(t, err)
+		defer func() { _ = conn.Close() }()
+
+		// The headers announce ten bytes, and the client sends three and closes its side, so the
+		// server reads an unexpected EOF from the body before it can answer.
+		_, err = io.WriteString(conn, "PUT /bucket/k HTTP/1.1\r\nHost: fake\r\nContent-Length: 10\r\n"+
+			"x-amz-content-sha256: UNSIGNED-PAYLOAD\r\n\r\nabc")
+		is.NotError(t, err)
+		is.NotError(t, conn.(*net.TCPConn).CloseWrite())
+
+		answer, err := io.ReadAll(conn)
+		is.NotError(t, err)
+		is.Equal(t, "", string(answer))
+		_, ok := srv.Object("k")
+		is.True(t, !ok)
 	})
 
 	t.Run("should store and return isolated copies via Put and Object", func(t *testing.T) {
