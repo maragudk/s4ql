@@ -148,6 +148,10 @@ func TestEngine_selectList(t *testing.T) {
 			"select k as i, i as k from t order by k, i",
 			"select i * -1 as i, k from t order by i, k",
 			"select k, i as n, i + 1 as n from t order by n, k",
+			// The first of two equal aliases wins, and the second orders the other way.
+			"select k, i as n, -i as n from t order by n, k",
+			// Reals that share an integer part: 0.375, -0.125, and 0.5.
+			"select k, r / 4 as n from t order by n, k",
 			"select 1 as n, k from t order by n, k",
 			"select k, i + 1 as N from t order by n, k",
 			"select k, i + 1 as n from t where i > 0 order by n desc, k",
@@ -164,6 +168,23 @@ func TestEngine_selectList(t *testing.T) {
 		// The alias of a column alone orders by the column, which an index can deliver.
 		w.same(true, "select i as n, k from t where i >= 7 order by n, k")
 		w.same(true, "select i as n, k from t order by n desc, k desc")
+		// A blob as a key beside an expression, sorted in memory: blobs in another order than their
+		// insertion, one a prefix of another, and the empty blob.
+		w.exec("create table bs (k int primary key, i int, b blob) strict, without rowid")
+		for _, src := range []string{
+			"insert into bs values (1, 1, x'02')",
+			"insert into bs values (2, 2, x'01ff')",
+			"insert into bs values (3, 3, x'01')",
+			"insert into bs values (4, 4, x'')",
+			"insert into bs values (5, 5, x'0100')",
+			"insert into bs values (6, 6, x'01')",
+			"insert into bs values (7, 7, null)",
+		} {
+			w.exec(src)
+		}
+		w.same(true, "select k, i + 1 as n, b from bs order by b, n")
+		w.same(true, "select k, -i as n, b from bs order by b desc, n")
+		w.same(true, "select k, i + 1 as n, b from t order by b, n")
 	})
 
 	t.Run("should give SQLite's errors of the names, in its order: the select list, then the WHERE, then the ORDER BY", func(t *testing.T) {
@@ -255,6 +276,13 @@ func TestEngine_selectList(t *testing.T) {
 			given, err = givenRows(t, i, "select k, 12 / (k - 3) as n from t order by n, k limit 0")
 			is.NotError(t, err)
 			is.Equal(t, 0, len(given))
+		}
+		// Only for the rows that pass the WHERE: the row of k = 3 would divide by zero.
+		for _, src := range []string{
+			"select k, 12 / (k - 3) as n from t where k <> 3 order by n",
+			"select k, 12 / (k - 3) as n from t where k > 3 order by n, k limit 1",
+		} {
+			is.Equal(t, "", w.same(true, src).err, src)
 		}
 	})
 
