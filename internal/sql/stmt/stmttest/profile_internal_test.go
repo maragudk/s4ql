@@ -38,7 +38,7 @@ func TestProfileOf(t *testing.T) {
 			is.True(t, p.Transactions >= 1, p.Name)
 		}
 		for _, area := range []string{areaNames, areaPlan, areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaExists, areaDefaults,
-			areaValueFirst, areaArguments, areaOthers, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaText} {
+			areaValueFirst, areaArguments, areaOthers, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaText} {
 			is.True(t, Mixed.on(area), area)
 		}
 	})
@@ -150,10 +150,11 @@ func TestNewSequence(t *testing.T) {
 	// recounted, with S4QL_RECOUNT=1.
 	t.Run("should give each profile the sequences that its digest pins, which change only with the areas that the profile has on", func(t *testing.T) {
 		want := map[string]string{
-			"mixed": "387bf78ce4d25fec", "tables": "29ebcd8aa183db68", "where": "4bda84f3f43b104a", "changes": "e9ff49a7282d4cf7",
+			"mixed": "6c20ff1dfb78bf53", "tables": "29ebcd8aa183db68", "where": "4bda84f3f43b104a", "changes": "e9ff49a7282d4cf7",
 			"indexes": "414a9a700d02c392", "exists": "2b60aa13e8d46150", "defaults": "7691b53223e1efdf", "valuefirst": "d395629f1c472444",
 			"transactions": "d131350fa1745ac7", "arguments": "8c37d49ea586cc44", "order": "d4a45ffb8c202385",
 			"returning": "cd327a3fc439add9", "subquery": "310173b7635f1aa7", "arithmetic": "6614383404dd6ccf", "several": "eb91183b5a4a5261", "textfunctions": "c060864ede93c4ac",
+			"upserts": "00d660afc343f90c",
 		}
 		is.Equal(t, len(Profiles), len(want))
 		for _, p := range Profiles {
@@ -163,6 +164,34 @@ func TestNewSequence(t *testing.T) {
 			}
 			if got := fmt.Sprintf("%x", h.Sum(nil)[:8]); got != want[p.Name] {
 				t.Errorf("the digest of the profile %v is %q, and the test pins %q", p.Name, got, want[p.Name])
+			}
+		}
+	})
+
+	// The digest of the mixed profile before the area of the upserts, which a sequence without upserts
+	// still writes, since the area draws nothing then.
+	t.Run("should give the sequences of the profile without the area of the upserts, without an upsert, from NewSequenceWithoutUpserts", func(t *testing.T) {
+		h := sha256.New()
+		for k := range uint64(3) {
+			q, err := NewSequenceWithoutUpserts(Mixed.Seed(k))
+			is.NotError(t, err)
+			d := sha256.New()
+			for range 200 {
+				c := q.Next()
+				_, _ = fmt.Fprintf(d, "%q %#v %v %v\n", c.Src, c.Args, c.Query, c.Supported)
+			}
+			_, _ = fmt.Fprintf(h, "%x\n", d.Sum(nil)[:8])
+		}
+		is.Equal(t, "387bf78ce4d25fec", fmt.Sprintf("%x", h.Sum(nil)[:8]))
+		for k := range uint64(5) {
+			q, err := NewSequenceWithoutUpserts(Upserts.Seed(k))
+			is.NotError(t, err)
+			for range 300 {
+				c := q.Next()
+				if s, err := stmt.Check(c.Src); err == nil {
+					insert, ok := s.(*stmt.Insert)
+					is.True(t, !ok || !insert.Conflict.Present(), c.Src)
+				}
 			}
 		}
 	})
@@ -221,6 +250,8 @@ func TestNewSequence(t *testing.T) {
 					return len(s.Where) == 0
 				case *stmt.Delete:
 					return len(s.Where) == 0
+				case *stmt.Insert:
+					return len(s.Conflict.Where) == 0
 				}
 				return true
 			},

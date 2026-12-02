@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -100,16 +101,22 @@ func TestStore_Landings(t *testing.T) {
 		var longer int
 		for seed := range uint64(seeds) {
 			landings, _ := held(t, seed, f)
-			// The first and the last create were lost on their way, and are stuck in the network, and
-			// so are the two writes whose caller gave up, which are lost when they arrive. Which ones
-			// are applied depends on the order in which they land.
-			is.True(t, len(landings) >= 2, fmt.Sprint("seed ", seed, ": ", len(landings), " landings"))
+			// The first and the last create were lost on their way, and are stuck in the network.
+			// The two writes whose caller gave up were held back, then lost when they arrived, and
+			// are never applied.
+			is.Equal(t, 2, len(landings), fmt.Sprint("seed ", seed))
+			var keys []string
 			for _, l := range landings {
+				is.Equal(t, "a", l.Client)
+				is.True(t, l.Create && l.Applied, fmt.Sprint("seed ", seed, ": ", l))
 				is.True(t, l.Landed-l.Sent <= latency+f.LongBy, fmt.Sprint("seed ", seed))
 				if l.Landed-l.Sent > latency+f.LateBy {
 					longer++
 				}
+				keys = append(keys, l.Key)
 			}
+			slices.Sort(keys)
+			is.EqualSlice(t, []string{"k", "other"}, keys, fmt.Sprint("seed ", seed))
 		}
 		is.True(t, longer > 0, "no write that was lost was held back for longer than LateBy")
 	})

@@ -38,18 +38,27 @@ func UpsertRefusals(table string, columns []TableColumn, s *stmt.Insert, args []
 		return nil
 	}
 	var refusals []string
-	if rule := typeRule(table, columns, s, args, s.Conflict.Action != stmt.DoUpdate); rule != "" {
+	if rule := UpsertRowRule(table, columns, s, args); rule != "" {
 		refusals = append(refusals, rule)
 	}
-	both := upsertColumns(columns)
+	both := UpsertColumns(columns)
 	set, where := UpsertClause(s.Conflict)
 	refusals = append(refusals, setRefusals(table, both, set, args)...)
 	return append(refusals, whereRefusals(table, both, where, nil, args, nil)...)
 }
 
-// upsertColumns of DO UPDATE of a table of the columns: the columns, and then a column of each, of
-// its type, under the name that [excludedColumn] gives.
-func upsertColumns(columns []TableColumn) []TableColumn {
+// UpsertRowRule of the upsert s, into the table of the name and of the columns, with the arguments
+// args: the refusal of the proposed row by s4ql's rule of exact types, as [TypeRule] gives it for an
+// insert, or "". With DO UPDATE, the refusal comes also where the row gives NULL to a column that
+// does not take it, since every refusal comes before anything is computed.
+func UpsertRowRule(table string, columns []TableColumn, s *stmt.Insert, args []any) string {
+	return typeRule(table, columns, s, args, s.Conflict.Action != stmt.DoUpdate)
+}
+
+// UpsertColumns of DO UPDATE of a table of the columns: the columns, and then a column of each, of
+// its type, under the name that [excludedColumn] gives, which starts with a NUL byte, so that no name
+// of a text is one of them.
+func UpsertColumns(columns []TableColumn) []TableColumn {
 	both := append([]TableColumn(nil), columns...)
 	for _, c := range columns {
 		both = append(both, TableColumn{Name: excludedColumn(c.Name), Type: c.Type, Nullable: true})
@@ -58,8 +67,8 @@ func upsertColumns(columns []TableColumn) []TableColumn {
 }
 
 // UpsertClause of the clause c of an upsert: its SET and its WHERE with each excluded.c as the column
-// that [excludedColumn] names, and a condition that tests excluded.c alone as one that tests that
-// column, as the rules read them.
+// that [excludedColumn] names, also in its raw text, and a condition that tests excluded.c alone as
+// one that tests that column, as the rules read them.
 func UpsertClause(c stmt.Conflict) ([]stmt.Assignment, []stmt.Condition) {
 	var set []stmt.Assignment
 	for _, a := range c.Set {
@@ -170,4 +179,269 @@ func UpsertConflictQuery(s *stmt.Insert, src, key string, args []any) (string, [
 		}
 	}
 	return src[s.Span.Start:s.Conflict.Span.Start] + "on conflict (" + Quote(key) + ") do nothing", valueArgs
+}
+
+// The upserts that a [Sequence] writes, all of it drawn from the stream of the area of the upserts:
+// one insert in [Profile.Upserts] has an ON CONFLICT clause of its key, as [Sequence.conflict] draws
+// it, with a key that [Sequence.upsertKey] aims.
+
+// upsertKey of an insert into table, whose shape is shape, with the list of columns list, or nil for
+// the order of the shape, and the values, which it changes in place: whether the insert is an upsert,
+// one time in [Profile.Upserts], for [Sequence.conflict]; and for an upsert that gives its key a
+// value, that value five times in eight one that an insert gave the key, as [Sequence.store] keeps
+// them, so that the row meets a row of the table where the table has it, or else one of
+// [keyOfStep], which no row has, two times in eight one of [keyOfStep], and once the value as the
+// insert drew it, also a fault of it.
+func (q *Sequence) upsertKey(table stmt.Name, shape []stmt.Column, list []string, values []stmt.Value) {
+	r := q.rUpserts
+	q.upserting = r.IntN(q.profile.Upserts) == 0
+	if !q.upserting {
+		return
+	}
+	key := slices.IndexFunc(shape, func(c stmt.Column) bool { return c.PrimaryKey })
+	at := -1
+	if list == nil && key < len(values) {
+		at = key
+	}
+	for i, raw := range list {
+		if i < len(values) && nameOf(raw, 0).Fold() == shape[key].Name.Value {
+			at = i
+		}
+	}
+	n := r.IntN(8)
+	if at < 0 {
+		return
+	}
+	stored := q.stored[[2]string{table.Fold(), shape[key].Name.Value}]
+	switch {
+	case n < 5 && len(stored) > 0:
+		values[at] = stored[r.IntN(len(stored))]
+	case n < 7:
+		values[at] = keyOfStep(shape[key].Type, q.step)
+	}
+}
+
+// conflict gives the ON CONFLICT clause of an insert into table that [Sequence.upsertKey] made an
+// upsert, as [Generator.Conflict] gives it, and false for every other insert. Its target is the key,
+// in any of its spellings, but one time in 16 as a fault of the area another column of the shape or a
+// name that the shape does not have, which SQLite refuses. It is DO NOTHING one time in three, and
+// where no column outside the key and the target is left to set; otherwise DO UPDATE of from one to
+// all of those columns, in any order, each with a value as [Sequence.upsertValue] draws it, and one
+// time in 24 as a fault of the area a name that the shape does not have in place of the column, and
+// one time in two a WHERE of one or two conditions, as [Sequence.upsertCondition] draws them.
+func (q *Sequence) conflict(table stmt.Name) (stmt.Conflict, bool) {
+	if !q.upserting {
+		return stmt.Conflict{}, false
+	}
+	q.upserting = false
+	r := q.rUpserts
+	shape := q.shapeOf(table)
+	key := slices.IndexFunc(shape, func(c stmt.Column) bool { return c.PrimaryKey })
+	target, raw := shape[key].Name.Value, q.spell(r, shape[key].Name.Value)
+	if q.fault(r, areaUpserts, 16) {
+		if len(shape) > 1 && r.IntN(2) == 0 {
+			other := shape[(key+1+r.IntN(len(shape)-1))%len(shape)]
+			target, raw = other.Name.Value, q.spell(r, other.Name.Value)
+		} else {
+			raw = q.missing(r, shape)
+			target = nameOf(raw, 0).Fold()
+		}
+	}
+	c := stmt.Conflict{Target: []stmt.Name{{Raw: raw}}, Action: stmt.DoNothing}
+	var settable []stmt.Column
+	for _, col := range shape {
+		if !col.PrimaryKey && col.Name.Value != target {
+			settable = append(settable, col)
+		}
+	}
+	if len(settable) == 0 || r.IntN(3) == 0 {
+		return c, true
+	}
+	c.Action = stmt.DoUpdate
+	shuffle(r, settable)
+	seen := map[string]bool{target: true}
+	for _, col := range settable[:1+r.IntN(len(settable))] {
+		raw := q.spell(r, col.Name.Value)
+		if q.fault(r, areaUpserts, 24) {
+			raw = q.missing(r, shape)
+		}
+		if seen[nameOf(raw, 0).Fold()] {
+			continue
+		}
+		seen[nameOf(raw, 0).Fold()] = true
+		c.Set = append(c.Set, stmt.Assignment{Column: stmt.Name{Raw: raw}, Value: q.upsertValue(r, table, shape, col)})
+	}
+	if len(c.Set) == 0 {
+		c.Action = stmt.DoNothing
+		return c, true
+	}
+	if r.IntN(2) == 0 {
+		for range 1 + r.IntN(2) {
+			c.Where = append(c.Where, q.upsertCondition(r, table, shape))
+		}
+	}
+	return c, true
+}
+
+// excludedNode of the column of the fold, excluded.c, with the name excluded and the name of the
+// column in any of their spellings, drawn from r.
+func (q *Sequence) excludedNode(r Rand, fold string) stmt.Expression {
+	spellings := []string{"excluded", "EXCLUDED", "Excluded", `"excluded"`}
+	return stmt.Expression{Kind: stmt.ExprExcluded, Table: stmt.Name{Raw: spellings[r.IntN(len(spellings))]}, Column: stmt.Name{Raw: q.spell(r, fold)}}
+}
+
+// excludedOf e: e with each column of the row of the table as the column of the row that the insert
+// proposes, excluded.c, as [Sequence.excludedNode] writes it, drawn from r.
+func (q *Sequence) excludedOf(r Rand, e stmt.Expression) stmt.Expression {
+	if e.Kind == stmt.ExprColumn {
+		return q.excludedNode(r, nameOf(e.Column.Raw, 0).Fold())
+	}
+	if len(e.Operands) == 0 {
+		return e
+	}
+	operands := make([]stmt.Expression, len(e.Operands))
+	for i, o := range e.Operands {
+		operands[i] = q.excludedOf(r, o)
+	}
+	e.Operands = operands
+	return e
+}
+
+// upsertValue of an assignment of DO UPDATE of the column col of table, whose shape is shape, drawn
+// from r, in 20 draws: six times excluded.c of the column, the common upsert; once excluded.c of a
+// column of its class, also the column itself, or as a fault of the area one time in two of any
+// column, which s4ql refuses where its class differs; once a column of the row of its class, also
+// the column itself; twice a value as
+// [Sequence.conditionValue] draws one for the column, now and then of another type; once NULL, which a
+// column that does not take NULL refuses on a conflict, and for such a column one time in eight of
+// the rest as a fault of the area; and otherwise an expression of its class.
+// For a number, the column and excluded.c, excluded.c and a small number, each as [Sequence.nested]
+// may nest it, a value without a column, as [Sequence.constantOf] draws it, an expression that fails
+// for some rows or for every row, as [Sequence.failing] draws it, with its own fault of a column of
+// another class, and with its columns of excluded one time in two, excluded.c and a part without a
+// column that fails, and as a fault of the area a text for it. For text, the column or a piece and excluded.c, lower of excluded.c, hex of excluded.c of a
+// blob, excluded.c and a text that takes it past the length limit, two texts without a column whose
+// concatenation is at the length limit, one byte shorter, or one byte longer, NULL and excluded.c,
+// the column and a piece, and as a fault of the area excluded.c of a number in a concatenation. For a blob, excluded.c, and as
+// a fault of the area hex of it, which is a text.
+func (q *Sequence) upsertValue(r Rand, table stmt.Name, shape []stmt.Column, col stmt.Column) stmt.Term {
+	class := classOf(&col, nil)
+	self := q.spell(r, col.Name.Value)
+	same := q.columnsOf(shape, class)
+	term := func(e stmt.Expression) stmt.Term { return stmt.Term{Expression: e} }
+	switch n := r.IntN(20); {
+	case n < 6:
+		return term(q.excludedNode(r, col.Name.Value))
+	case n < 7:
+		of := same
+		if q.fault(r, areaUpserts, 2) {
+			of = shape
+		}
+		return term(q.excludedNode(r, of[r.IntN(len(of))].Name.Value))
+	case n < 8:
+		return term(columnNode(q.spell(r, same[r.IntN(len(same))].Name.Value)))
+	case n < 10:
+		return stmt.Term{Value: q.conditionValue(r, areaUpserts, table, col.Name.Value, col.Type)}
+	case n < 11 || col.NotNull && q.fault(r, areaUpserts, 8):
+		return stmt.Term{Value: stmt.Null{}}
+	}
+	excluded := q.excludedNode(r, col.Name.Value)
+	switch class {
+	case classInteger, classReal:
+		k := []stmt.ExpressionKind{stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply}[r.IntN(3)]
+		switch m := r.IntN(10); {
+		case m < 2:
+			return term(q.nested(r, operatorNode(k, columnNode(self), excluded), class))
+		case m < 4:
+			return term(q.nested(r, operatorNode(k, excluded, valueNode(q.small(r, class))), class))
+		case m < 5:
+			return term(q.constantOf(r, q.valueOf(r, col.Type), class))
+		case m < 8:
+			e := q.failing(r, shape, class, self)
+			if r.IntN(2) == 0 {
+				e = q.excludedOf(r, e)
+			}
+			return term(e)
+		case m < 9 || !q.fault(r, areaUpserts, 2):
+			// A part without a column that fails, whatever the rows are, inside an expression with one.
+			failing := q.failing(r, shape, class, self)
+			for failing.HasColumn() {
+				failing = q.failing(r, shape, class, self)
+			}
+			return term(operatorNode(stmt.ExprAdd, excluded, failing))
+		}
+		texts := q.columnsOf(shape, classText)
+		if len(texts) == 0 {
+			return term(concatNode(excluded, valueNode(stmt.Text("1"))))
+		}
+		return term(lowerNode(q.excludedNode(r, texts[r.IntN(len(texts))].Name.Value)))
+	case classText:
+		piece := valueNode(stmt.Text(textPieces[r.IntN(len(textPieces))]))
+		switch m := r.IntN(10); {
+		case m < 4:
+			return term([]stmt.Expression{concatNode(columnNode(self), excluded), concatNode(excluded, piece), lowerNode(excluded), concatNode(piece, excluded)}[r.IntN(4)])
+		case m < 5:
+			if blobs := q.columnsOf(shape, classBlob); len(blobs) > 0 {
+				return term(hexNode(q.excludedNode(r, blobs[r.IntN(len(blobs))].Name.Value)))
+			}
+			return term(lowerNode(excluded))
+		case m < 6:
+			// excluded.c and a text that takes a value of more than a byte past the length limit.
+			return term(concatNode(excluded, valueNode(stmt.Text(strings.Repeat("u", LengthLimit-1)))))
+		case m < 7:
+			delta := edgeDeltas[r.IntN(len(edgeDeltas))]
+			left := 1 + r.IntN(LengthLimit-1)
+			return term(concatNode(valueNode(stmt.Text(strings.Repeat("c", left))), valueNode(stmt.Text(strings.Repeat("d", LengthLimit+delta-left)))))
+		case m < 8:
+			return term(concatNode(valueNode(stmt.Null{}), excluded))
+		case m < 9 || !q.fault(r, areaUpserts, 2):
+			return term(concatNode(columnNode(self), piece))
+		}
+		of := slices.Concat(q.columnsOf(shape, classInteger), q.columnsOf(shape, classReal))
+		if len(of) == 0 {
+			return term(concatNode(excluded, piece))
+		}
+		return term(concatNode(q.excludedNode(r, of[r.IntN(len(of))].Name.Value), piece))
+	}
+	if q.fault(r, areaUpserts, 2) {
+		return term(hexNode(excluded))
+	}
+	return term(excluded)
+}
+
+// upsertCondition of the WHERE of DO UPDATE of table, whose shape is shape, drawn from r, on a column
+// of the shape at random, in 8 draws: twice the column compared with excluded.c of it, which is false
+// where the insert proposes another value; twice the column compared with a value, and twice
+// excluded.c compared with a value, each as [Sequence.conditionValue] draws one, now and then of
+// another type, which s4ql refuses; once a test for NULL of excluded.c or of the column; and once
+// arithmetic of the column compared with excluded.c for a number, lower of excluded.c compared with a
+// text for text, and a test for NULL of excluded.c for a blob.
+func (q *Sequence) upsertCondition(r Rand, table stmt.Name, shape []stmt.Column) stmt.Condition {
+	col := shape[r.IntN(len(shape))]
+	self := stmt.Name{Raw: q.spell(r, col.Name.Value)}
+	op := operators[r.IntN(6)].op
+	excluded := q.excludedNode(r, col.Name.Value)
+	switch n := r.IntN(8); {
+	case n < 2:
+		return stmt.Condition{Column: self, Operator: op, Value: stmt.Term{Expression: excluded}}
+	case n < 4:
+		return stmt.Condition{Column: self, Operator: op, Value: stmt.Term{Value: q.conditionValue(r, areaUpserts, table, col.Name.Value, col.Type)}}
+	case n < 6:
+		return stmt.Condition{Expression: excluded, Operator: op, Value: stmt.Term{Value: q.conditionValue(r, areaUpserts, table, col.Name.Value, col.Type)}}
+	case n < 7:
+		c := stmt.Condition{Operator: []stmt.Operator{stmt.OpIsNull, stmt.OpIsNotNull}[r.IntN(2)]}
+		if r.IntN(2) == 0 {
+			c.Expression = excluded
+		} else {
+			c.Column = self
+		}
+		return c
+	}
+	switch class := classOf(&col, nil); class {
+	case classInteger, classReal:
+		return stmt.Condition{Expression: operatorNode(stmt.ExprAdd, columnNode(self.Raw), valueNode(q.small(r, class))), Operator: op, Value: stmt.Term{Expression: excluded}}
+	case classText:
+		return stmt.Condition{Expression: lowerNode(excluded), Operator: op, Value: stmt.Term{Value: stmt.Text(textPieces[r.IntN(len(textPieces))])}}
+	}
+	return stmt.Condition{Expression: excluded, Operator: stmt.OpIsNotNull}
 }
