@@ -813,6 +813,7 @@ func TestEngine_subquery(t *testing.T) {
 			"select exists (select * from u), exists (select * from e), exists (select * from u where k = 2)",
 			"select k, exists (select * from u where x = 'a') from t",
 			"select k, exists (select * from e) as none, s from t where k < 3",
+			"select k, exists (select * from u where k = 1), exists (select * from u where k = 9), exists (select * from u where k = 2) from t",
 			"select exists (select * from u) from e",
 			"select k from t where exists (select * from u)",
 			"select k from t where exists (select * from e)",
@@ -937,6 +938,10 @@ func TestEngine_subquery(t *testing.T) {
 			{"select exists (select k = 'x' from u)", nil, "s4ql: not supported: an integer compared with text (at offset 22)"},
 			// The select list of the statement before its WHERE.
 			{"select exists (select * from u where x = 1) from t where exists (select * from u where k = 'a')", nil, "s4ql: not supported: an integer literal compared with the column u.x of type TEXT"},
+			// The refusal of a later result column comes before EXISTS is computed, which would fail with
+			// a division by zero on the row of u of k 1, with and without FROM.
+			{"select exists (select * from u where 10 / (k - 1) > 0), 1 = 1.0", nil, "s4ql: not supported: an integer compared with a real (at offset 56)"},
+			{"select exists (select * from u where 10 / (k - 1) > 0), k = 1.0 from t", nil, "s4ql: not supported: an integer compared with a real (at offset 56)"},
 		} {
 			is.Equal(t, "", w.o.run(t, c.src, oracleArgs(c.args)...).err, c.src)
 			for _, i := range []*instance{w.byKey, w.all} {
@@ -1117,6 +1122,21 @@ func TestEngine_subquery(t *testing.T) {
 			_, err := givenRows(t, i, first)
 			is.True(t, errors.Is(err, expr.ErrOverflow), fmt.Sprint(first, ": ", err))
 			is.Equal(t, w.o.state(t), i.state())
+		}
+		// An EXISTS that gives 0 is a condition that is never true, computed before the access, so the
+		// statement reads no row by the rules, and a condition before it in the text, which would divide
+		// by zero on the row of t of k 1, is evaluated on none, as in SQLite. The engine that reads every
+		// row evaluates it.
+		for _, src := range []string{
+			"select k from t where 10 / (k - 1) > 0 and " + empty,
+			"delete from t where 10 / (k - 1) > 0 and " + empty + " returning k",
+			"update t set s = 'z' where 10 / (k - 1) > 0 and " + empty + " returning k",
+		} {
+			want := w.o.run(t, src)
+			is.Equal(t, "", want.err, src)
+			is.Equal(t, want.String(), w.byKey.queryValues(src, nil).String(), src)
+			_, err := givenRows(t, w.all, src)
+			is.True(t, errors.Is(err, expr.ErrDivisionByZero), fmt.Sprint(src, ": ", err))
 		}
 	})
 
