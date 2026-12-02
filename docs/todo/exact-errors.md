@@ -104,6 +104,7 @@ At the nightly's size, 400 sequences of each profile of `TestDifferential`, whic
 
 - **A record that may be too long** and **a new key that may meet another**, as in steps 1 and 2.
 - **The constants of a later subquery** than the first that the rules compute: the rows of the subqueries before it come first, and the pair does not walk them.
+- **A statement with a literal or an argument that is too long** (`pair.leafTooLong`): `pair.constantOrder` and `pair.upsertParts` decide nothing there, and the statement falls back to `pair.justify`, which accepts a constant's evaluation error. It was 10 statements at the default size of `TestDifferential`: 1 of `mixed`, 1 of arithmetic, 1 of several statements, and 7 of `textfunctions`. A planted engine that gave a leaf's error after the constants' errors passed on `select k from t where n = 1 / ? and u = ?` and on `update t set n = 1 / ? where u = (select s from t where v = ?)`. See the open items of [text-functions.md](text-functions.md).
 
 ### Open
 
