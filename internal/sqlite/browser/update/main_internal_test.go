@@ -28,6 +28,7 @@ func TestBrowserUpdate(t *testing.T) {
 		is.Equal(t, "internal/sqlite/browser/source.json", target.ManifestPath)
 		is.Equal(t, "", target.HeaderPath)
 		is.EqualSlice(t, []string{"sqlite3.js", "sqlite3.wasm"}, target.Files)
+		is.Equal(t, "the WebAssembly build", target.ArchiveDescription)
 
 		root := t.TempDir()
 		t.Chdir(root)
