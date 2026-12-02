@@ -49,6 +49,8 @@ func TestCases(t *testing.T) {
 		is.Equal(t, 0, len(found), fmt.Sprint(found))
 	})
 
+	const endedCause = "should not wrap the cause of the end of a context in the error of a call or of a read of its content"
+
 	for _, wrong := range []wrongStore{
 		{
 			name:  "a swap that ignores the version it is from",
@@ -102,7 +104,47 @@ func TestCases(t *testing.T) {
 		{
 			name:  "errors that wrap the cause of the end of the context",
 			wrap:  func(c store.Store) store.Store { return &wrapsCause{Store: c} },
-			finds: "should not wrap the cause of the end of a context in the error of a call or of a read of its content",
+			finds: endedCause,
+		},
+		{
+			name:  "content reads that wrap the cause of the end of the context",
+			wrap:  func(c store.Store) store.Store { return &wrapsBodyCause{Store: c} },
+			finds: endedCause,
+		},
+		{
+			name:  "calls that succeed on a context that is already canceled",
+			wrap:  func(c store.Store) store.Store { return &ignoresCanceled{Store: c} },
+			finds: endedCause,
+		},
+		{
+			name:  "errors that leak ErrNotFound from the cause of the end of the context",
+			wrap:  func(c store.Store) store.Store { return &leaksSentinel{Store: c, sentinel: store.ErrNotFound} },
+			finds: endedCause,
+		},
+		{
+			name:  "errors that leak ErrExists from the cause of the end of the context",
+			wrap:  func(c store.Store) store.Store { return &leaksSentinel{Store: c, sentinel: store.ErrExists} },
+			finds: endedCause,
+		},
+		{
+			name:  "errors that leak ErrChanged from the cause of the end of the context",
+			wrap:  func(c store.Store) store.Store { return &leaksSentinel{Store: c, sentinel: store.ErrChanged} },
+			finds: endedCause,
+		},
+		{
+			name:  "errors that leak ErrChecksum from the cause of the end of the context",
+			wrap:  func(c store.Store) store.Store { return &leaksSentinel{Store: c, sentinel: store.ErrChecksum} },
+			finds: endedCause,
+		},
+		{
+			name:  "errors that leak ErrTooLarge from the cause of the end of the context",
+			wrap:  func(c store.Store) store.Store { return &leaksSentinel{Store: c, sentinel: store.ErrTooLarge} },
+			finds: endedCause,
+		},
+		{
+			name:  "a swap that returns an empty version",
+			wrap:  func(c store.Store) store.Store { return &emptySwapVersion{Store: c} },
+			finds: "should give each read its own content, unchanged by a later write",
 		},
 	} {
 		t.Run("should fail for "+wrong.name, func(t *testing.T) {
@@ -297,4 +339,92 @@ func (s *wrapsCause) wrap(ctx context.Context, err error) error {
 		return err
 	}
 	return fmt.Errorf("%w: %w", err, context.Cause(ctx))
+}
+
+// wrapsBodyCause wraps the cause of the end of a read's context in the error of reading its
+// content, while leaving the errors of calls alone.
+type wrapsBodyCause struct{ store.Store }
+
+func (s *wrapsBodyCause) Get(ctx context.Context, key string) (io.ReadCloser, store.Version, error) {
+	body, v, err := s.Store.Get(ctx, key)
+	if err != nil {
+		return nil, "", err
+	}
+	return &bodyWithCause{ReadCloser: body, ctx: ctx}, v, nil
+}
+
+type bodyWithCause struct {
+	io.ReadCloser
+	ctx context.Context
+}
+
+func (b *bodyWithCause) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) && b.ctx.Err() != nil {
+		return n, fmt.Errorf("%w: %w", err, context.Cause(b.ctx))
+	}
+	return n, err
+}
+
+// ignoresCanceled succeeds on calls whose context is already canceled instead of failing them.
+// Reads that would fail anyway still fall through with ctx so that only the nil-error check catches
+// this wrapper.
+type ignoresCanceled struct{ store.Store }
+
+func (s *ignoresCanceled) Get(ctx context.Context, key string) (io.ReadCloser, store.Version, error) {
+	if ctx.Err() != nil {
+		if body, v, err := s.Store.Get(context.WithoutCancel(ctx), key); err == nil {
+			return body, v, nil
+		}
+	}
+	return s.Store.Get(ctx, key)
+}
+
+func (s *ignoresCanceled) Create(ctx context.Context, key string, content io.ReadSeeker, checksum *store.Checksum) (store.Version, error) {
+	return s.Store.Create(context.WithoutCancel(ctx), key, content, checksum)
+}
+
+func (s *ignoresCanceled) Swap(ctx context.Context, key string, from store.Version, content io.ReadSeeker, checksum *store.Checksum) (store.Version, error) {
+	return s.Store.Swap(context.WithoutCancel(ctx), key, from, content, checksum)
+}
+
+// leaksSentinel returns sentinel, without wrapping the cause or its text, when the cause of the end
+// of a call's context matches sentinel.
+type leaksSentinel struct {
+	store.Store
+	sentinel error
+}
+
+func (s *leaksSentinel) Get(ctx context.Context, key string) (io.ReadCloser, store.Version, error) {
+	body, v, err := s.Store.Get(ctx, key)
+	return body, v, s.leak(ctx, err)
+}
+
+func (s *leaksSentinel) Create(ctx context.Context, key string, content io.ReadSeeker, checksum *store.Checksum) (store.Version, error) {
+	v, err := s.Store.Create(ctx, key, content, checksum)
+	return v, s.leak(ctx, err)
+}
+
+func (s *leaksSentinel) Swap(ctx context.Context, key string, from store.Version, content io.ReadSeeker, checksum *store.Checksum) (store.Version, error) {
+	v, err := s.Store.Swap(ctx, key, from, content, checksum)
+	return v, s.leak(ctx, err)
+}
+
+func (s *leaksSentinel) leak(ctx context.Context, err error) error {
+	if err == nil || ctx.Err() == nil || !errors.Is(context.Cause(ctx), s.sentinel) {
+		return err
+	}
+	return fmt.Errorf("leaked: %w", s.sentinel)
+}
+
+// emptySwapVersion returns an empty version on a swap that succeeds.
+type emptySwapVersion struct{ store.Store }
+
+func (s *emptySwapVersion) Swap(ctx context.Context, key string, from store.Version, content io.ReadSeeker, checksum *store.Checksum) (store.Version, error) {
+	// simstore panics on a swap from an empty version, so pass a non-empty version onward.
+	if from == "" {
+		from = "empty"
+	}
+	_, err := s.Store.Swap(ctx, key, from, content, checksum)
+	return "", err
 }
