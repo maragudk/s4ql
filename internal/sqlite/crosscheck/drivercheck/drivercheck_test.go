@@ -2646,7 +2646,7 @@ func orderByClause(cols []stmt.OrderColumn) string {
 // run in mattn's SQLite: each run must fail when the statement runs, since Prepare checks only the
 // text, with the pinned build's error, `no such column: "x" - should this be a string literal in
 // single-quotes?`. The same holds for a name of a condition of an update, whose names of SET the
-// table has, of a delete, and of the clause of an upsert, as [upsertMissingName] gives it. It reports
+// table has, of a delete, and of an insert or upsert, as [insertQuotedMissing] gives it. It reports
 // whether s is such a statement, and gives what differs, or "".
 func (p *pair) checkQuoted(src string, s stmt.Statement, got outcome, o runner) (string, bool) {
 	p.tb.Helper()
@@ -2680,21 +2680,10 @@ func (p *pair) checkQuoted(src string, s stmt.Statement, got outcome, o runner) 
 		// The names of the list of an insert and the number of its values get SQLite's errors first, in
 		// both builds, then those of the clause of an upsert, and then the names of its RETURNING.
 		_, columns := p.columnsIn(o, s.Table.Value)
-		if _, ok := stmttest.Positions(columns, s); !ok {
-			return "", false
+		if name, ok := insertQuotedMissing(columns, s); ok {
+			return p.quoted(src, got, name)
 		}
-		if s.Conflict.Present() {
-			if name, missing, quotable := upsertMissingName(columns, s); missing {
-				if !quotable {
-					return "", false
-				}
-				return p.quoted(src, got, name)
-			}
-		}
-		if !s.Returning.Present() {
-			return "", false
-		}
-		sel = &stmt.Select{Table: s.Table}
+		return "", false
 	default:
 		return "", false
 	}
@@ -2765,6 +2754,38 @@ func upsertMissingName(columns []stmttest.TableColumn, s *stmt.Insert) (name stm
 		return n, true, true
 	}
 	return stmt.Name{}, false, false
+}
+
+// insertQuotedMissing of the insert or upsert s into a table of the columns: the first name of s
+// that SQLite's `no such column` names where it is in double quotes, which the pinned build refuses
+// and mattn's SQLite reads as a string literal, and true, or the zero [stmt.Name] and false if the
+// table does not exist, the column list or value count fails first as [stmttest.Positions] checks,
+// an earlier unquoted or unquotable error comes first as [upsertMissingName] reports, or every name
+// is a column of the table.
+func insertQuotedMissing(columns []stmttest.TableColumn, s *stmt.Insert) (stmt.Name, bool) {
+	if columns == nil {
+		return stmt.Name{}, false
+	}
+	if _, ok := stmttest.Positions(columns, s); !ok {
+		return stmt.Name{}, false
+	}
+	if s.Conflict.Present() {
+		if name, missing, quotable := upsertMissingName(columns, s); missing {
+			if !quotable || !strings.HasPrefix(name.Raw, `"`) {
+				return stmt.Name{}, false
+			}
+			return name, true
+		}
+	}
+	if s.Returning.Present() {
+		if at := slices.IndexFunc(s.Returning.Columns, func(n stmt.Name) bool { return stmttest.ColumnOf(columns, n) < 0 }); at >= 0 {
+			name := s.Returning.Columns[at]
+			if strings.HasPrefix(name.Raw, `"`) {
+				return name, true
+			}
+		}
+	}
+	return stmt.Name{}, false
 }
 
 // quoted is [pair.checkQuoted] of the text src, whose outcome of s4ql is got, and whose first name
@@ -3117,16 +3138,19 @@ func (p *pair) dueRefusal(src string, s stmt.Statement, args []any, r outcome, o
 
 // dueEvaluation of the statement s of the text src, with the arguments args, whose run r of s4ql ran
 // the statement, on o, where the call runs, as SQLite has the tables before the run: for an upsert
-// that SQLite prepares, what is wrong if SQLite shows the quirk of an operator of DO UPDATE where the
-// documented rule evaluates it, as [pair.upsertQuirk] asks, so that s4ql's evaluation error was due,
-// or "". SQLite's result may be the same as s4ql's, such as NULL of a division by zero, or the row of
-// an insert where a part without a column fails without a conflict, so the comparison with it cannot
-// show it. A run ran the statement if it succeeded, or if it is of a QueryRow that found no row.
+// that SQLite prepares and that has no double-quoted missing column as [insertQuotedMissing] reports,
+// what is wrong if SQLite shows the quirk of an operator of DO UPDATE where the documented rule
+// evaluates it, as [pair.upsertQuirk] asks, so that s4ql's evaluation error was due, or "". SQLite's
+// result may be the same as s4ql's, such as NULL of a division by zero, a row constraint (`NOT NULL
+// constraint failed`) that masks a DO UPDATE evaluation error or follows a failing constant part, or
+// the row of an insert where a part without a column fails without a conflict, so the comparison with
+// it cannot show it. A run ran the statement if it succeeded, gave no row to a QueryRow, or failed
+// with a row constraint as [isRowConstraint] reports it.
 func (p *pair) dueEvaluation(src string, s stmt.Statement, args []any, r outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
 	u := upsertOf(s)
-	ran := r.failed == "" || r.call == callQueryRow && r.err == "no rows"
+	ran := r.failed == "" || r.call == callQueryRow && r.err == "no rows" || isRowConstraint(r.err)
 	if u == nil || !ran || !reaches(src, args) || p.tx != nil && p.tx.readOnly {
 		return ""
 	}
@@ -3135,16 +3159,21 @@ func (p *pair) dueEvaluation(src string, s stmt.Statement, args []any, r outcome
 		return ""
 	}
 	is.NotError(tb, ps.Close())
-	if quirk, _ := p.upsertQuirk(src, u, args, nil, o); quirk {
+	_, columns := p.columnsIn(o, u.Table.Value)
+	if _, ok := insertQuotedMissing(columns, u); ok {
+		return ""
+	}
+	if quirk, _ := p.upsertQuirk(src, u, columns, args, nil, o); quirk {
 		return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and SQLite shows the quirk of an operator of DO UPDATE where the rule evaluates it", src, args, r)
 	}
 	return ""
 }
 
 // upsertRefusals of the upsert s of the text src, with the arguments args as SQLite binds them, on
-// o, where the call runs: where SQLite prepares the text, every "not supported" that s4ql's rules
-// give for it, as [stmttest.UpsertRefusals] gives them, but those of its types in a read-only
-// transaction, which refuses the write first; and where it does not, none, for SQLite's own error.
+// o, where the call runs: where SQLite prepares the text and s has no double-quoted missing column
+// that gets pinned SQLite's name error first, as [insertQuotedMissing] reports, every "not supported"
+// that s4ql's rules give for it, as [stmttest.UpsertRefusals] gives them, but those of its types in a
+// read-only transaction, which refuses the write first; and otherwise none, for SQLite's own error.
 func (p *pair) upsertRefusals(src string, s *stmt.Insert, args []any, o runner) []string {
 	tb := p.tb
 	tb.Helper()
@@ -3154,6 +3183,9 @@ func (p *pair) upsertRefusals(src string, s *stmt.Insert, args []any, o runner) 
 	}
 	is.NotError(tb, ps.Close())
 	name, columns := p.columnsIn(o, s.Table.Value)
+	if _, ok := insertQuotedMissing(columns, s); ok {
+		return nil
+	}
 	return stmttest.UpsertRefusals(name, columns, s, args, p.tx != nil && p.tx.readOnly)
 }
 
@@ -3545,14 +3577,26 @@ func (p *pair) justify(src string, s stmt.Statement, args []any, text string, o 
 }
 
 // justifyUpsert is [pair.justify] of the upsert s of the text src, with the arguments args, whose
-// evaluation error is e, on o, as SQLite has the tables before the call: SQLite's result of the
-// operator of e alone, on its operands, must show the quirk of its kind, for its one value where the
-// operator has no column, also inside an expression with a column, which the documented rule
-// computes before the insert, and otherwise on the row of the conflict that the documented rule
-// evaluates it on, as [pair.upsertQuirk] asks SQLite.
+// evaluation error is e, on o, as SQLite has the tables before the call: SQLite must prepare the
+// statement, no double-quoted missing column may get pinned SQLite's name error first as
+// [insertQuotedMissing] reports, and SQLite's result of the operator of e alone, on its operands,
+// must show the quirk of its kind, for its one value where the operator has no column, also inside an
+// expression with a column, which the documented rule computes before the insert, and otherwise on
+// the row of the conflict that the documented rule evaluates it on, as [pair.upsertQuirk] asks
+// SQLite.
 func (p *pair) justifyUpsert(src string, s *stmt.Insert, args []any, e *expr.Error, o runner) string {
-	p.tb.Helper()
-	quirk, at := p.upsertQuirk(src, s, args, e, o)
+	tb := p.tb
+	tb.Helper()
+	ps, err := o.PrepareContext(tb.Context(), firstStatement(src))
+	if err != nil {
+		return fmt.Sprintf("is of a statement that SQLite does not prepare: %v", mattnText(tb, err))
+	}
+	is.NotError(tb, ps.Close())
+	_, columns := p.columnsIn(o, s.Table.Value)
+	if name, ok := insertQuotedMissing(columns, s); ok {
+		return fmt.Sprintf("is of a statement whose double-quoted missing column %q gets SQLite's name error first", name.Value)
+	}
+	quirk, at := p.upsertQuirk(src, s, columns, args, e, o)
 	switch {
 	case quirk:
 		return ""
@@ -3563,15 +3607,15 @@ func (p *pair) justifyUpsert(src string, s *stmt.Insert, args []any, e *expr.Err
 }
 
 // upsertQuirk reports whether SQLite shows the quirk of an operator of DO UPDATE of the upsert s of
-// the text src, with the arguments args, on o, as SQLite has the tables before the call, where the
-// documented rule evaluates the operator, as [stmttest.UpsertQuirkQuery] gives the query: of the
-// operator of the evaluation error e, of its kind, or, for a nil e, of any operator, of any kind of
-// [stmttest.EvaluationKinds]; and whether e, if not nil, is at an operator of the statement. The rule
-// evaluates an operator without a column, also inside an expression with one, before the insert,
-// and one with a column only on the row of a conflict. The queries of a row write, so they run as
-// [upsertProbe] runs them, and SQLite's count of changes is set back after them, as [keepChanges]
-// says.
-func (p *pair) upsertQuirk(src string, s *stmt.Insert, args []any, e *expr.Error, o runner) (quirk, at bool) {
+// the text src, into a table of the columns, with the arguments args, on o, as SQLite has the tables
+// before the call, where the documented rule evaluates the operator, as [stmttest.UpsertQuirkQuery]
+// gives the query: of the operator of the evaluation error e, of its kind, or, for a nil e, of any
+// operator, of any kind of [stmttest.EvaluationKinds]; and whether e, if not nil, is at an operator
+// of the statement. The rule evaluates an operator without a column, also inside an expression with
+// one, before the insert, and one with a column only on the row of a conflict. The queries of a row
+// write, so they run as [upsertProbe] runs them, and SQLite's count of changes is set back after
+// them, as [keepChanges] says.
+func (p *pair) upsertQuirk(src string, s *stmt.Insert, columns []stmttest.TableColumn, args []any, e *expr.Error, o runner) (quirk, at bool) {
 	tb := p.tb
 	tb.Helper()
 	sites := stmttest.UpsertSites(s.Conflict)
@@ -3580,7 +3624,6 @@ func (p *pair) upsertQuirk(src string, s *stmt.Insert, args []any, e *expr.Error
 	}
 	defer keepChanges(tb, o)()
 	bound := boundArgs(args)
-	_, columns := p.columnsIn(o, s.Table.Value)
 	key := upsertKey(columns)
 	// The rule evaluates an operator with a column only on a conflict, where SQLite takes the proposed
 	// row, which the rule checks before it computes such an operator.
@@ -5609,11 +5652,20 @@ func TestPair(t *testing.T) {
 		check(refused, [][]any{nil}, refusal, false)
 
 		// A refusal that is none of the rules', of a statement that the rules refuse, and of one that
-		// they take.
+		// they take; and a type refusal where a double-quoted missing column gets pinned SQLite's name
+		// error first, in SET, in WHERE, and in RETURNING.
 		wrong := refusal
 		wrong.err = "s4ql: not supported: the column excluded.v2 of type TEXT for the column t4.v4 of type INT"
 		check(refused, [][]any{nil}, wrong, true)
 		check("insert into t4 (v1, v3) values (1, 0.5) on conflict (v1) do update set v4 = excluded.v4", [][]any{nil}, refusal, true)
+		for _, src := range []string{
+			`insert into t4 (v1, v3) values (1, 0.5) on conflict (v1) do update set v4 = excluded.v3 returning "zz"`,
+			`insert into t4 (v1, v3) values (1, 0.5) on conflict (v1) do update set v4 = excluded.v3, v2 = "zz"`,
+			`insert into t4 (v1, v3) values (1, 0.5) on conflict (v1) do update set v4 = excluded.v3 where "zz" = 'a'`,
+		} {
+			failure := p.compare(src, callExec, false, [][]any{nil}, refusal, p.o)
+			is.True(t, strings.Contains(failure, `where the rule gives "one of []"`), fmt.Sprint(src, ": ", failure))
+		}
 
 		// An evaluation error of an expression with a column, which SQLite justifies on the row of the
 		// conflict and not for another value or where the table has no row of the key, and of a constant.
@@ -5628,6 +5680,29 @@ func TestPair(t *testing.T) {
 		is.True(t, evaluated(overflow), overflow.String())
 		check(constant, [][]any{{int64(math.MaxInt64)}}, overflow, false)
 		check(constant, [][]any{{int64(1)}}, overflow, true)
+
+		// An evaluation error where SQLite does not prepare the statement (missing table, non-key
+		// target with a column-referencing operator, missing unquoted column) or where a double-quoted
+		// missing column gets pinned SQLite's name error first (in SET, WHERE, or RETURNING).
+		for _, c := range []struct {
+			src, needle, want string
+		}{
+			{"insert into missing (v1) values (1) on conflict (v1) do update set v2 = 9223372036854775807 + 1", "9223372036854775807 + 1", "SQLite does not prepare"},
+			{"insert into t4 (v1, v3, v4) values (2, 0.5, 9223372036854775807) on conflict (v2) do update set v4 = v4 + excluded.v4", "v4 + excluded.v4", "SQLite does not prepare"},
+			{"insert into t4 (v1, v3) values (1, 0.5) on conflict (v1) do update set v4 = 9223372036854775807 + 1, v2 = zz", "9223372036854775807 + 1", "SQLite does not prepare"},
+			{`insert into t4 (v1, v3) values (1, 0.5) on conflict (v1) do update set v4 = 9223372036854775807 + 1, v2 = "zz"`, "9223372036854775807 + 1", "double-quoted missing column"},
+			{`insert into t4 (v1, v3) values (1, 0.5) on conflict (v1) do update set v4 = 9223372036854775807 + 1 where "zz" = 'a'`, "9223372036854775807 + 1", "double-quoted missing column"},
+			{`insert into t4 (v1, v3) values (1, 0.5) on conflict (v1) do update set v4 = 9223372036854775807 + 1 returning "zz"`, "9223372036854775807 + 1", "double-quoted missing column"},
+		} {
+			parsed, err := stmt.Check(c.src)
+			is.NotError(t, err, c.src)
+			is.NotNil(t, upsertOf(parsed), c.src)
+			at := strings.Index(c.src, c.needle)
+			is.True(t, at >= 0, c.src)
+			eval := outcome{call: callExec, failed: "exec", err: fmt.Sprintf("s4ql: integer overflow in + (at offset %v)", at)}
+			failure := p.compare(c.src, callExec, false, [][]any{nil}, eval, p.o)
+			is.True(t, strings.Contains(failure, c.want), fmt.Sprint(c.src, ": ", failure))
+		}
 
 		// A refusal of text, by the rules of text in an update, and one that the rules do not give.
 		const text = "insert into t4 (v1, v3) values (1, 0.5) on conflict (v1) do update set v2 = excluded.v4 || v2"
@@ -5649,14 +5724,17 @@ func TestPair(t *testing.T) {
 		is.True(t, strings.Contains(failure, "the rules refuse it"), failure)
 		check("insert into t4 (v1, v3) values (1, 2.0) on conflict (v1) do update set v4 = excluded.v3", [][]any{nil}, done, true)
 		check("insert into t4 (v1, v3, v4) values (9, 0.5, 2.0) on conflict (v1) do nothing", [][]any{nil}, done, true)
-		// No error where an evaluation error was due, where SQLite gives the same outcome: NULL of a
-		// division by zero on the row of the conflict, also in a WHERE that QueryRow finds no row for;
-		// the row that SQLite inserts without a conflict where a part without a column fails; and the
-		// first run of a prepared statement whose second run fails with an evaluation error.
+		// No error (or NOT NULL constraint failed) where an evaluation error was due, where SQLite
+		// gives the same outcome: NULL of a division by zero on the row of the conflict, also in a
+		// WHERE that QueryRow finds no row for, or masked by NOT NULL on the updated row; the row that
+		// SQLite inserts without a conflict, or rejects with proposed-row NOT NULL, where a part
+		// without a column fails; and the first run of a prepared statement whose second run fails
+		// with an evaluation error.
 		const parts = "insert into t4 (v1, v3, v4) values (?, 0.5, 1) on conflict (v1) do update set v4 = (2 / ?) + excluded.v4"
 		second := run(t, p.s, callExec, parts, [][]any{{int64(9), int64(0)}}, s4qlText)
 		is.True(t, evaluated(second), second.String())
 		second.call = ""
+		notNull := outcome{call: callExec, failed: "exec", err: "19/1299: NOT NULL constraint failed: t4.v3"}
 		for _, c := range []struct {
 			src  string
 			call call
@@ -5667,9 +5745,24 @@ func TestPair(t *testing.T) {
 			{"insert into t4 (v1, v3, v4) values (2, 0.5, 0) on conflict (v1) do update set v4 = 1 where v4 / excluded.v4 = 1 returning v1", callQueryRow, [][]any{nil}, outcome{call: callQueryRow, failed: "scan", err: "no rows"}},
 			{parts, callExec, [][]any{{int64(9), int64(0)}}, done},
 			{parts, callPrepareExecRuns, [][]any{{int64(9), int64(0)}, {int64(9), int64(0)}}, outcome{call: callPrepareExecRuns, affected: "1", lastID: "0", next: []outcome{second}}},
+			{"insert into t4 (v1, v3) values (2, 0.0) on conflict (v1) do update set v3 = 1.0 / excluded.v3", callExec, [][]any{nil}, notNull},
+			{"insert into t4 (v1, v3, v4) values (2, 0.5, 0) on conflict (v1) do update set v3 = null, v4 = v4 / excluded.v4", callExec, [][]any{nil}, notNull},
+			{"insert into t4 (v1, v3, v4) values (9, null, 1) on conflict (v1) do update set v4 = 1 / ?", callExec, [][]any{{int64(0)}}, notNull},
+			{"insert into t4 (v1, v3, v4) values (9, null, 1) on conflict (v1) do update set v4 = 9223372036854775807 + 1", callExec, [][]any{nil}, notNull},
 		} {
 			failure := p.compare(c.src, c.call, false, c.runs, c.got, p.o)
 			is.True(t, strings.Contains(failure, "SQLite shows the quirk of an operator of DO UPDATE"), fmt.Sprint(c.src, " ", c.got, ": ", failure))
+		}
+		// Valid NOT NULL outcomes with no due evaluation error still pass: proposed-row NOT NULL before
+		// a column-referencing DO UPDATE operator, and updated-row NOT NULL whose DO UPDATE expressions
+		// succeed.
+		for _, src := range []string{
+			"insert into t4 (v1, v3, v4) values (2, null, 0) on conflict (v1) do update set v4 = v4 / excluded.v4",
+			"insert into t4 (v1, v3, v4) values (2, 0.5, 1) on conflict (v1) do update set v3 = null, v4 = v4 / excluded.v4",
+		} {
+			got := run(t, p.s, callExec, src, [][]any{nil}, s4qlText)
+			is.Equal(t, notNull.String(), got.String(), src)
+			check(src, [][]any{nil}, got, false)
 		}
 		const runsOf = "insert into t4 (v1, v3, v4) values (?, ?, ?) on conflict (v1) do update set v4 = v4 + excluded.v4"
 		runs := [][]any{{int64(2), 0.5, int64(math.MaxInt64)}, {int64(1), 0.5, 2.0}}
