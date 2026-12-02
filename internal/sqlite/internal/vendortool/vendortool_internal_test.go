@@ -159,7 +159,7 @@ func TestTarget_checkVendored(t *testing.T) {
 		}
 		local["shell.c"] = []byte("changed")
 		err := target.checkVendored(m, archive, local, target.header(m))
-		is.Equal(t, "shell.c differs from the archive", err.Error())
+		is.Equal(t, "shell.c differs from the archive", errorString(t, err))
 
 		wrong := manifest{Version: m.Version, Files: map[string]string{}}
 		for name, sum := range m.Files {
@@ -167,10 +167,10 @@ func TestTarget_checkVendored(t *testing.T) {
 		}
 		wrong.Files["sqlite3.c"] = sha256Hex([]byte("other"))
 		err = target.checkVendored(wrong, archive, contents, target.header(wrong))
-		is.True(t, strings.HasPrefix(err.Error(), "SHA-256 of sqlite3.c is"))
+		is.True(t, strings.HasPrefix(errorString(t, err), "SHA-256 of sqlite3.c is"))
 
 		err = target.checkVendored(m, archive, contents, []byte("#define S4QL_SQLITE_VERSION \"3.54.1\"\n"))
-		is.Equal(t, "source.h does not match the manifest; run the update again", err.Error())
+		is.Equal(t, "source.h does not match the manifest; run the update again", errorString(t, err))
 
 		err = target.checkVendored(m, zipOf(t, "other/", contents), contents, target.header(m))
 		is.True(t, err != nil)
@@ -194,7 +194,7 @@ func TestTarget_checkVendored(t *testing.T) {
 		is.NotError(t, target.checkVendored(m, archive, contents, nil))
 
 		err := target.checkVendored(m, zipOf(t, "sqlite-wasm-3540100/", contents), contents, nil)
-		is.Equal(t, "sqlite-wasm-3540100/jswasm/sqlite3.js not in archive", err.Error())
+		is.Equal(t, "sqlite-wasm-3540100/jswasm/sqlite3.js not in archive", errorString(t, err))
 
 		err = target.checkVendored(m, archive, map[string][]byte{"sqlite3.js": contents["sqlite3.js"]}, nil)
 		is.True(t, err != nil)
@@ -286,6 +286,12 @@ func TestRunner_Run(t *testing.T) {
 		stdout.Reset()
 		is.NotError(t, runner.Run([]string{"-verify"}))
 		is.Equal(t, "Verified SQLite 3.54.1 against "+srv.URL+"/2026/sqlite-amalgamation-3540100.zip\n", stdout.String())
+
+		// Tampered and missing source.h during verify.
+		is.NotError(t, os.WriteFile(headerPath, []byte("#define S4QL_SQLITE_VERSION \"3.54.1\"\n"), 0o644))
+		is.Equal(t, "source.h does not match the manifest; run the update again", errorString(t, runner.Run([]string{"-verify"})))
+		is.NotError(t, os.Remove(headerPath))
+		is.True(t, errors.Is(runner.Run([]string{"-verify"}), os.ErrNotExist))
 	})
 
 	t.Run("should vendor and verify the browser jswasm shape without source.h", func(t *testing.T) {
@@ -392,27 +398,27 @@ func TestRunner_Run(t *testing.T) {
 
 		missingRunner := runner
 		missingRunner.Target.Dir = filepath.Join(root, "nope")
-		is.True(t, strings.Contains(missingRunner.Run([]string{"-verify"}).Error(), "run from the repository root"))
+		is.True(t, strings.Contains(errorString(t, missingRunner.Run([]string{"-verify"})), "run from the repository root"))
 
 		is.Error(t, flag.ErrHelp, runner.Run([]string{"-h"}))
 		is.True(t, runner.Run([]string{"-verify", "-version", "3.54.1"}) != nil)
 		is.True(t, runner.Run([]string{}) != nil)
 		is.True(t, runner.Run([]string{"-version", "3.54.1", "-url", srv.URL + "/2026/sqlite-wasm-3540100.zip"}) != nil)
-		is.True(t, runner.Run([]string{"-version", "3.54.1", "-url", "https://evil.example/sqlite-wasm-3540100.zip", "-sha3", sha3Hex(archive)}) != nil)
-		is.True(t, runner.Run([]string{"-version", "3.54.1", "-url", srv.URL + "/2026/sqlite-wasm-3540100.zip", "-sha3", strings.Repeat("0", 64)}) != nil)
+		is.True(t, strings.Contains(errorString(t, runner.Run([]string{"-version", "3.54.1", "-url", "https://evil.example/sqlite-wasm-3540100.zip", "-sha3", sha3Hex(archive)})), "is not the WebAssembly build of SQLite 3.54.1"))
+		is.True(t, strings.Contains(errorString(t, runner.Run([]string{"-version", "3.54.1", "-url", srv.URL + "/2026/sqlite-wasm-3540100.zip", "-sha3", strings.Repeat("0", 64)})), "archive SHA3-256 is"))
 
 		// Wrong size on download page vs served archive.
 		serveArchive = append(bytes.Clone(archive), 'x')
-		is.True(t, strings.Contains(runner.Run([]string{"-version", "3.54.1"}).Error(), "archive size is"))
+		is.True(t, strings.Contains(errorString(t, runner.Run([]string{"-version", "3.54.1"})), "archive size is"))
 
 		// Archive missing an expected file.
 		missingFileArchive := zipOf(t, "sqlite-wasm-3540100/jswasm/", map[string][]byte{"sqlite3.js": []byte("js")})
 		servePage = productPage("3.54.1", "2026/sqlite-wasm-3540100.zip", missingFileArchive)
 		serveArchive = missingFileArchive
-		is.True(t, strings.Contains(runner.Run([]string{"-version", "3.54.1"}).Error(), "not in archive"))
+		is.True(t, strings.Contains(errorString(t, runner.Run([]string{"-version", "3.54.1"})), "not in archive"))
 
 		// Version not on download page without -url/-sha3.
-		is.True(t, strings.Contains(runner.Run([]string{"-version", "3.53.0"}).Error(), "give -url and -sha3"))
+		is.True(t, strings.Contains(errorString(t, runner.Run([]string{"-version", "3.53.0"})), "give -url and -sha3"))
 
 		// Restore valid state for verify failure checks.
 		servePage = page
@@ -428,13 +434,13 @@ func TestRunner_Run(t *testing.T) {
 
 		// Download page mismatch.
 		servePage = []byte("PRODUCT,3.54.1,2026/sqlite-wasm-3540100.zip,1," + strings.Repeat("a", 64) + "\n")
-		is.True(t, strings.Contains(runner.Run([]string{"-verify"}).Error(), "recorded source differs from the download page"))
+		is.True(t, strings.Contains(errorString(t, runner.Run([]string{"-verify"})), "recorded source differs from the download page"))
 		servePage = page
 
 		// HTTP 404 on download page during verify.
 		brokenPageRunner := runner
 		brokenPageRunner.DownloadPage = srv.URL + "/missing.html"
-		is.True(t, strings.Contains(brokenPageRunner.Run([]string{"-verify"}).Error(), "404 Not Found"))
+		is.True(t, strings.Contains(errorString(t, brokenPageRunner.Run([]string{"-verify"})), "404 Not Found"))
 
 		// HTTP 404 on archive during verify when version is no longer on download page.
 		var m manifest
@@ -445,7 +451,7 @@ func TestRunner_Run(t *testing.T) {
 		is.NotError(t, err)
 		is.NotError(t, os.WriteFile(manifestPath, b, 0o644))
 		servePage = []byte{}
-		is.True(t, strings.Contains(runner.Run([]string{"-verify"}).Error(), "404 Not Found"))
+		is.True(t, strings.Contains(errorString(t, runner.Run([]string{"-verify"})), "404 Not Found"))
 
 		// Bad URL in manifest.
 		badURL := m
@@ -453,7 +459,7 @@ func TestRunner_Run(t *testing.T) {
 		b, err = json.Marshal(badURL)
 		is.NotError(t, err)
 		is.NotError(t, os.WriteFile(manifestPath, b, 0o644))
-		is.True(t, strings.Contains(runner.Run([]string{"-verify"}).Error(), "is not the WebAssembly build"))
+		is.True(t, strings.Contains(errorString(t, runner.Run([]string{"-verify"})), "is not the WebAssembly build"))
 
 		// Corrupt SHA-256 of archive in manifest.
 		servePage = page
@@ -462,13 +468,25 @@ func TestRunner_Run(t *testing.T) {
 		b, err = json.Marshal(badHash)
 		is.NotError(t, err)
 		is.NotError(t, os.WriteFile(manifestPath, b, 0o644))
-		is.True(t, strings.Contains(runner.Run([]string{"-verify"}).Error(), "archive SHA-256 is"))
+		is.True(t, strings.Contains(errorString(t, runner.Run([]string{"-verify"})), "archive SHA-256 is"))
 
-		// Restore manifest and check missing vendored file on disk during verify.
+		// Restore manifest and check modified and missing vendored files on disk during verify.
 		is.NotError(t, os.WriteFile(manifestPath, raw, 0o644))
+		is.NotError(t, os.WriteFile(filepath.Join(dir, "sqlite3.js"), []byte("modified"), 0o644))
+		is.Equal(t, "sqlite3.js differs from the archive", errorString(t, runner.Run([]string{"-verify"})))
+		is.NotError(t, os.WriteFile(filepath.Join(dir, "sqlite3.js"), brFiles["sqlite3.js"], 0o644))
 		is.NotError(t, os.Remove(filepath.Join(dir, "sqlite3.wasm")))
 		is.True(t, errors.Is(runner.Run([]string{"-verify"}), os.ErrNotExist))
 	})
+}
+
+// errorString of an error, failing the test if there is none.
+func errorString(t *testing.T, err error) string {
+	t.Helper()
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	return err.Error()
 }
 
 func productPage(version, relPath string, archive []byte) []byte {

@@ -150,6 +150,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPut:
 		data, err := io.ReadAll(r.Body)
 		if err != nil {
+			// A body cut short gets no answer: net/http would answer 200 without an ETag, which S3
+			// never sends, and which the client may read before its own error of the body.
+			Cut(w)
 			return
 		}
 		s.put(w, r, key, data)

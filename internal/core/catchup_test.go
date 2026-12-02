@@ -60,6 +60,9 @@ func TestDB_catchUp(t *testing.T) {
 			// SQLite's busy wait would hold the scheduler, so a wait for the write lock of the cache
 			// fails at once, and catch-up tries again.
 			o.BusyTimeout = time.Millisecond
+			var aSetupErr, aCommitErr, aWaitErr error
+			var bSetupErr, bWaitLeaseErr, bWaitErr error
+			var bState string
 			is.NotError(t, s.Run(func(ctx context.Context) {
 				st := simstore.New(s, simstore.Options{Latency: 10 * time.Millisecond})
 				ia, ib := s.NewInstance("a"), s.NewInstance("b")
@@ -67,59 +70,116 @@ func TestDB_catchUp(t *testing.T) {
 				ha := &stallHost{Instance: ia, site: "core: a commit between the manifest swap and the cache", d: time.Minute,
 					before: func() { sa.on("swap", "manifest", drop, -1) }}
 
-				aErr := make(chan error, 1)
 				aTask := ia.Go(ctx, "a", func(ctx context.Context) {
 					a, err := core.Open(ctx, ha, sa, path, "db", o)
-					is.NotError(t, err)
-					is.NotError(t, a.Wait(ctx))
-					tx, err := a.Begin(ctx)
-					is.NotError(t, err)
-					is.NotError(t, tx.CreateTable(ctx, tableOf("t", 1, "k", "v")))
-					is.NotError(t, tx.Commit(ctx))
-
-					is.NotError(t, ia.Sleep(ctx, 2*time.Second))
-					tx, err = a.Begin(ctx)
-					is.NotError(t, err)
-					is.NotError(t, tx.Upsert(ctx, "t", row(1, 1)))
-					ha.armed = true
-					aErr <- tx.Commit(ctx)
-					cctx, cancel := ia.WithTimeout(ctx, 5*time.Minute)
-					defer cancel()
-					_ = a.Close(cctx)
-				})
-
-				bErr, bState := make(chan error, 1), make(chan string, 1)
-				bTask := ib.Go(ctx, "b", func(ctx context.Context) {
-					is.NotError(t, ib.Sleep(ctx, time.Second))
-					b, err := core.Open(ctx, ib, st.Client("b", ib), path, "db", o)
-					is.NotError(t, err)
-					wctx, cancel := ib.WithTimeout(ctx, 3*time.Minute)
-					err = b.Wait(wctx)
-					cancel()
-					bErr <- err
-					if err == nil {
-						rd, err := b.Reader(ctx)
-						is.NotError(t, err)
-						r, err := rd.Read(ctx)
-						is.NotError(t, err)
-						state, err := dump(ctx, r)
-						is.NotError(t, err)
-						is.NotError(t, rd.Close(ctx))
-						bState <- show(state)
+					if err != nil {
+						aSetupErr = fmt.Errorf("a open: %w", err)
+						return
 					}
-					cctx, cancel := ib.WithTimeout(ctx, 5*time.Minute)
-					defer cancel()
-					_ = b.Close(cctx)
-				})
-				is.NotError(t, aTask.Wait(ctx))
-				is.NotError(t, bTask.Wait(ctx))
+					defer func() {
+						cctx, cancel := ia.WithTimeout(ctx, 5*time.Minute)
+						defer cancel()
+						_ = a.Close(cctx)
+					}()
+					if err := a.Wait(ctx); err != nil {
+						aSetupErr = fmt.Errorf("a wait: %w", err)
+						return
+					}
+					tx, err := a.Begin(ctx)
+					if err != nil {
+						aSetupErr = fmt.Errorf("a begin create: %w", err)
+						return
+					}
+					defer func(tx *core.Tx) { _ = tx.Rollback(ctx) }(tx)
+					if err := tx.CreateTable(ctx, tableOf("t", 1, "k", "v")); err != nil {
+						aSetupErr = fmt.Errorf("a create table: %w", err)
+						return
+					}
+					if err := tx.Commit(ctx); err != nil {
+						aSetupErr = fmt.Errorf("a commit create: %w", err)
+						return
+					}
 
-				// a's commit is in the log, and a acknowledged it.
-				is.NotError(t, <-aErr)
-				// b took over, and serves at a's commit.
-				is.NotError(t, <-bErr)
-				is.Equal(t, "t(k*0,v): 1,1", <-bState)
+					if err := ia.Sleep(ctx, 2*time.Second); err != nil {
+						aSetupErr = fmt.Errorf("a sleep: %w", err)
+						return
+					}
+					tx, err = a.Begin(ctx)
+					if err != nil {
+						aSetupErr = fmt.Errorf("a begin upsert: %w", err)
+						return
+					}
+					defer func(tx *core.Tx) { _ = tx.Rollback(ctx) }(tx)
+					if err := tx.Upsert(ctx, "t", row(1, 1)); err != nil {
+						aSetupErr = fmt.Errorf("a upsert: %w", err)
+						return
+					}
+					ha.armed = true
+					aCommitErr = tx.Commit(ctx)
+				})
+
+				bTask := ib.Go(ctx, "b", func(ctx context.Context) {
+					if err := ib.Sleep(ctx, time.Second); err != nil {
+						bSetupErr = fmt.Errorf("b sleep: %w", err)
+						return
+					}
+					b, err := core.Open(ctx, ib, st.Client("b", ib), path, "db", o)
+					if err != nil {
+						bSetupErr = fmt.Errorf("b open: %w", err)
+						return
+					}
+					defer func() {
+						cctx, cancel := ib.WithTimeout(ctx, 5*time.Minute)
+						defer cancel()
+						_ = b.Close(cctx)
+					}()
+					wctx, cancel := ib.WithTimeout(ctx, 3*time.Minute)
+					bWaitLeaseErr = b.Wait(wctx)
+					cancel()
+					if bWaitLeaseErr != nil {
+						return
+					}
+					rd, err := b.Reader(ctx)
+					if err != nil {
+						bSetupErr = fmt.Errorf("b reader: %w", err)
+						return
+					}
+					rdClosed := false
+					defer func() {
+						if !rdClosed {
+							_ = rd.Close(ctx)
+						}
+					}()
+					r, err := rd.Read(ctx)
+					if err != nil {
+						bSetupErr = fmt.Errorf("b read: %w", err)
+						return
+					}
+					state, err := dump(ctx, r)
+					if err != nil {
+						bSetupErr = fmt.Errorf("b dump: %w", err)
+						return
+					}
+					rdClosed = true
+					if err := rd.Close(ctx); err != nil {
+						bSetupErr = fmt.Errorf("b close reader: %w", err)
+						return
+					}
+					bState = show(state)
+				})
+				aWaitErr = aTask.Wait(ctx)
+				bWaitErr = bTask.Wait(ctx)
 			}))
+
+			is.NotError(t, aWaitErr)
+			is.NotError(t, aSetupErr)
+			is.NotError(t, bWaitErr)
+			is.NotError(t, bSetupErr)
+			// a's commit is in the log, and a acknowledged it.
+			is.NotError(t, aCommitErr)
+			// b took over, and serves at a's commit.
+			is.NotError(t, bWaitLeaseErr)
+			is.Equal(t, "t(k*0,v): 1,1", bState)
 		})
 	})
 }

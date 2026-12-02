@@ -57,6 +57,11 @@ const (
 	high = 2
 )
 
+var (
+	varA int
+	varB int
+)
+
 func f(a, b int, k token.Kind) int {
 	if a < b && k == token.Abort {
 		a++
@@ -68,7 +73,7 @@ func f(a, b int, k token.Kind) int {
 	case token.Add:
 		return max(a, b)
 	}
-	x := []int{a, b}
+	x := []int{a, b, varA, varB}
 	return x[0]
 }
 `)
@@ -98,7 +103,9 @@ func f(a, b int, k token.Kind) int {
 			is.True(t, slices.Contains(keys, want), "missing: "+want+"\n"+strings.Join(keys, "\n"))
 		}
 		is.True(t, slices.ContainsFunc(keys, func(k string) bool { return strings.HasPrefix(k, "parser/p.go f swap cases: ") }))
-		is.True(t, !slices.Contains(keys, "parser/p.go f neighbour: x => "), "a variable is not a constant")
+		is.True(t, !slices.ContainsFunc(keys, func(k string) bool {
+			return strings.Contains(k, " neighbour: ") && (strings.Contains(k, "varA") || strings.Contains(k, "varB"))
+		}), "a variable is not a constant")
 	})
 
 	t.Run("should add each keyword that is missing from the fallback set", func(t *testing.T) {

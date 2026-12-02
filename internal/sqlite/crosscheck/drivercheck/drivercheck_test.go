@@ -865,6 +865,9 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 	if !ok {
 		return
 	}
+	if insert.Conflict.Present() {
+		p.reachUpsert(src, insert, runs, got, o, count)
+	}
 	if insert.Parameters() > 0 {
 		for _, args := range runs {
 			for _, a := range args {
@@ -919,6 +922,109 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 			count("insert with " + faults[0] + ": " + kind(o))
 		default:
 			count("insert with two faults: " + kind(o))
+		}
+	}
+}
+
+// reachUpsert counts what the upsert s of the text src, with the arguments of each run, whose outcome
+// of s4ql is got, reaches on the tables that SQLite has on o before the call, as [pair.reach] says.
+// For its first run: its outcome, if s4ql refuses its arguments or SQLite does not prepare it;
+// otherwise its outcome by whether its row meets a row of the table, as [stmttest.UpsertConflictQuery]
+// asks SQLite in a probe whose count of changes [keepChanges] sets back, SQLite refuses the row, or
+// the call runs in a read-only transaction, and by that and its action and whether its DO UPDATE has
+// a WHERE; a DO UPDATE on a conflict in a write transaction; a DO UPDATE on a conflict that changes no
+// row, whose WHERE is false; and the outcome of one with RETURNING, and whether its query gives a
+// row. For a prepared statement run several times: the outcome of each run after the first, whose
+// table the runs before changed. A refusal is told apart by whether it is of an argument, of the
+// proposed row, as [stmttest.UpsertRowRule] gives it, or of DO UPDATE, and an evaluation error by
+// its kind.
+func (p *pair) reachUpsert(src string, s *stmt.Insert, runs [][]any, got outcome, o runner, count func(string)) {
+	tb := p.tb
+	tb.Helper()
+	outs := got.runs()
+	if len(outs) == 0 || len(runs) == 0 {
+		return
+	}
+	table, columns := p.columnsIn(o, s.Table.Value)
+	outcomeOf := func(r outcome, args []any) string {
+		switch {
+		case r.failed == "":
+			return "ok"
+		case evaluated(r):
+			return "evaluation error: " + strings.TrimPrefix(messageKind(r.err), "s4ql: ")
+		case r.notSupported() && argumentRefusal(args) != "":
+			return "refused for an argument"
+		case r.notSupported() && columns != nil && r.err == stmttest.UpsertRowRule(table, columns, s, boundArgs(args)):
+			return "refused for the proposed row"
+		case r.notSupported():
+			return "refused for DO UPDATE"
+		}
+		return messageKind(r.err)
+	}
+	if got.call == callPrepareExecRuns {
+		for i := 1; i < len(outs) && i < len(runs); i++ {
+			count("upsert prepared and run again " + outcomeOf(outs[i], runs[i]))
+		}
+	}
+	first, args := outs[0], runs[0]
+	outcome := outcomeOf(first, args)
+	if !reaches(src, args) {
+		count("upsert whose arguments s4ql refuses " + outcome)
+		return
+	}
+	if columns == nil {
+		count("upsert that SQLite does not prepare " + outcome)
+		return
+	}
+	ps, err := o.PrepareContext(tb.Context(), firstStatement(src))
+	if err != nil {
+		count("upsert that SQLite does not prepare " + outcome)
+		return
+	}
+	is.NotError(tb, ps.Close())
+	form := "do nothing"
+	if s.Conflict.Action == stmt.DoUpdate {
+		form = "do update"
+		if len(s.Conflict.Where) > 0 {
+			form = "do update with WHERE"
+		}
+	}
+	situation := "in a read-only transaction"
+	conflict := false
+	if p.tx == nil || !p.tx.readOnly {
+		restore := keepChanges(tb, o)
+		q, qArgs := stmttest.UpsertConflictQuery(s, src, upsertKey(columns), boundArgs(args))
+		_, inserted, failed := upsertProbe(tb, o, q, qArgs)
+		restore()
+		switch {
+		case failed != "":
+			situation = "whose row SQLite refuses"
+		case inserted == 0:
+			situation, conflict = "on a conflict", true
+		default:
+			situation = "without a conflict"
+		}
+	}
+	count("upsert " + form + " " + situation + " " + outcome)
+	count("upsert " + situation + " " + outcome)
+	doUpdate := conflict && s.Conflict.Action == stmt.DoUpdate
+	if doUpdate && p.tx != nil {
+		// The row of the key as the write transaction has it.
+		count("upsert do update on a conflict in a write transaction " + outcome)
+	}
+	// A query of RETURNING that ran gives its rows, or, through QueryRow, "no rows" for none.
+	read := first.failed == "" && first.columns != ""
+	none := s.Returning.Present() && (read && len(first.rows) == 0 || first.call == callQueryRow && first.err == "no rows")
+	if doUpdate && (first.failed == "" && first.affected == "0" || none) {
+		count("upsert do update on a conflict whose WHERE is false")
+	}
+	if s.Returning.Present() {
+		count("upsert with RETURNING " + situation + " " + outcome)
+		switch {
+		case none:
+			count("upsert with RETURNING that gives no row")
+		case read:
+			count("upsert with RETURNING that gives a row")
 		}
 	}
 }
@@ -1390,7 +1496,7 @@ func messageKind(err string) string {
 		"already exists", "no such table", "has no column named", "no such column", "values were supplied", " values for ", "duplicate column name",
 		"too many columns on", "UNIQUE constraint failed", "NOT NULL constraint failed", "syntax error", "incomplete input", "unrecognized token", "no rows",
 		"wrong number of arguments", "attempt to write a readonly database", "there is already a table named", "there is already an index named",
-		"no such index", "row value misused", "sub-select returns",
+		"no such index", "row value misused", "sub-select returns", "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint",
 		"s4ql: integer overflow", "s4ql: division by zero", "s4ql: real result that is not finite", "s4ql: subquery used as a value gave more than one row",
 	} {
 		if strings.Contains(err, kind) {
@@ -1405,6 +1511,7 @@ func messageKind(err string) string {
 var prepareKinds = []string{
 	"no such table", "already exists", "has no column named", "no such column", "values were supplied", " values for ", "duplicate column name", "too many columns on",
 	"there is already a table named", "there is already an index named", "no such index", "row value misused", "sub-select returns",
+	"ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint",
 }
 
 // The kinds of the texts that the comparison excuses, under which [tally.excused] counts them.
@@ -1453,11 +1560,11 @@ const (
 	// s4ql's Prepare checks only the text: the statement is compared with mattn's prepared in the
 	// transaction, which database/sql prepares it in, by [pair.compare].
 	excusedOutside = "a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it"
-	// excusedQuoted is a select, an update, or a delete with a name in double quotes that the table does not have, or a
-	// create index whose first column in the order of the text that the table does not have is in double
-	// quotes, which mattn's SQLite reads as a string, and which [pair.checkQuoted] checks against the
-	// pinned build's error instead.
-	excusedQuoted = "a select, an update, a delete, a create index, or an insert with RETURNING with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked against the pinned build's error"
+	// excusedQuoted is a select, an update, a delete, an upsert, or an insert with RETURNING with a name
+	// in double quotes that the table does not have, or a create index whose first column in the order
+	// of the text that the table does not have is in double quotes, which mattn's SQLite reads as a
+	// string, and which [pair.checkQuoted] checks against the pinned build's error instead.
+	excusedQuoted = "a select, an update, a delete, a create index, an upsert, or an insert with RETURNING with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked against the pinned build's error"
 	// excusedQuotedSubquery is a select, an update, or a delete with a scalar subquery, of slice 15,
 	// and a name in double quotes that is no column of the tables that SQLite looks it up in, which
 	// mattn's SQLite reads as a string, where the pinned build refuses the statement when it prepares
@@ -2234,6 +2341,13 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 				}
 			}
 		}
+		// The runs after the first meet the tables that the runs before changed, which SQLite does not
+		// have before the call, so only the first is judged so.
+		if len(runs) > 0 {
+			if failure := p.dueEvaluation(src, s, runs[0], got, o); failure != "" {
+				return failure
+			}
+		}
 	}
 
 	first := firstStatement(src)
@@ -2258,19 +2372,16 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 		slices.Contains(prepareKinds, messageKind(want.err)) {
 		// Through the pool, mattn's Prepare on the sql.DB ran outside the transaction, on another
 		// connection, and failed on the names of the state there, before database/sql prepared the
-		// statement again in the transaction. s4ql's Prepare checks only the text.
-		want = run(tb, t.Tx, c, first, mattnRuns, mattnText)
+		// statement again in the transaction. s4ql's Prepare checks only the text. A statement with
+		// RETURNING runs through Query, as above.
+		if returns(s) {
+			want = execByQuery(tb, t.Tx, c, first, mattnRuns)
+		} else {
+			want = run(tb, t.Tx, c, first, mattnRuns, mattnText)
+		}
 		p.y.excused(excusedOutside)
 	}
-	if !p.pinned {
-		// Through the pool, the count of changes is that of the connection that database/sql takes,
-		// so it is compared only for a statement that sets it: an insert, an update, and a delete.
-		switch s.(type) {
-		case *stmt.Insert, *stmt.Update, *stmt.Delete:
-		default:
-			got.affected, want.affected = "", ""
-		}
-	}
+	got, want = p.poolAffected(s, got), p.poolAffected(s, want)
 	if !byText {
 		if failure := p.checkOrderAccepted(src, s, runs, got, want, o); failure != "" {
 			return failure
@@ -2353,6 +2464,10 @@ func (p *pair) checkSelectList(src string, c call, runs [][]any, got outcome, o 
 			r.rows, r.scans = nil, nil
 		}
 		r.affected, r.lastID = "", ""
+		r.next = slices.Clone(r.next)
+		for i := range r.next {
+			r.next[i].affected = ""
+		}
 		return r.full()
 	}
 	switch {
@@ -2363,6 +2478,26 @@ func (p *pair) checkSelectList(src string, c call, runs [][]any, got outcome, o 
 		return ""
 	}
 	return fmt.Sprintf("%q with the arguments %#v: s4ql gives\n%v\nand SQLite\n%v", src, runs, got.full(), want.full())
+}
+
+// poolAffected of the outcome o of the statement s: o, but through the pool, for a statement that
+// sets no count of changes, without the rows affected of each run. Through the pool, the count of
+// changes is that of the connection that database/sql takes, so it is compared only for a statement
+// that sets it: an insert, an update, and a delete.
+func (p *pair) poolAffected(s stmt.Statement, o outcome) outcome {
+	switch s.(type) {
+	case *stmt.Insert, *stmt.Update, *stmt.Delete:
+		return o
+	}
+	if p.pinned {
+		return o
+	}
+	o.affected = ""
+	o.next = slices.Clone(o.next)
+	for i := range o.next {
+		o.next[i].affected = ""
+	}
+	return o
 }
 
 // returningOf the insert, the update, or the delete s: its RETURNING, or the zero Returning for
@@ -2556,7 +2691,8 @@ func orderByClause(cols []stmt.OrderColumn) string {
 // run in mattn's SQLite: each run must fail when the statement runs, since Prepare checks only the
 // text, with the pinned build's error, `no such column: "x" - should this be a string literal in
 // single-quotes?`. The same holds for a name of a condition of an update, whose names of SET the
-// table has, and of a delete. It reports whether s is such a statement, and gives what differs, or "".
+// table has, of a delete, and of the clause of an upsert, as [upsertMissingName] gives it. It reports
+// whether s is such a statement, and gives what differs, or "".
 func (p *pair) checkQuoted(src string, s stmt.Statement, got outcome, o runner) (string, bool) {
 	p.tb.Helper()
 	var sel *stmt.Select
@@ -2587,9 +2723,20 @@ func (p *pair) checkQuoted(src string, s stmt.Statement, got outcome, o runner) 
 		sel = &stmt.Select{Table: s.Table}
 	case *stmt.Insert:
 		// The names of the list of an insert and the number of its values get SQLite's errors first, in
-		// both builds, and then the names of its RETURNING.
+		// both builds, then those of the clause of an upsert, and then the names of its RETURNING.
 		_, columns := p.columnsIn(o, s.Table.Value)
-		if _, ok := stmttest.Positions(columns, s); !ok || !s.Returning.Present() {
+		if _, ok := stmttest.Positions(columns, s); !ok {
+			return "", false
+		}
+		if s.Conflict.Present() {
+			if name, missing, quotable := upsertMissingName(columns, s); missing {
+				if !quotable {
+					return "", false
+				}
+				return p.quoted(src, got, name)
+			}
+		}
+		if !s.Returning.Present() {
 			return "", false
 		}
 		sel = &stmt.Select{Table: s.Table}
@@ -2627,6 +2774,42 @@ func (p *pair) checkQuoted(src string, s stmt.Statement, got outcome, o runner) 
 		return "", false
 	}
 	return p.quoted(src, got, name)
+}
+
+// upsertMissingName of the upsert s into a table of the columns, whose list of columns and number of
+// values the table takes: the first name of its clause, in SQLite's order, that SQLite's `no such
+// column` names, and true, and whether that error asks about double quotes where the name is in them:
+// a column of the target, then each assignment of SET, the names of its value, walked as
+// [stmttest.MissingName] walks them, before its column, whose error never asks, then the WHERE of DO
+// UPDATE, walked as [stmttest.MissingColumn] walks a WHERE. A target of columns that the table has
+// but that is not its primary key, the one constraint of uniqueness of a table of s4ql, gets SQLite's
+// `ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint` before SET, the WHERE, and
+// RETURNING are looked at: its first column, true, and false. An excluded.c is a column of the
+// columns of [stmttest.UpsertColumns], under a name that starts with a NUL byte, which
+// [stmttest.UpsertClause] gives as its raw text too, so its error never asks.
+func upsertMissingName(columns []stmttest.TableColumn, s *stmt.Insert) (name stmt.Name, missing, quotable bool) {
+	for _, n := range s.Conflict.Target {
+		if stmttest.ColumnOf(columns, n) < 0 {
+			return n, true, true
+		}
+	}
+	if len(s.Conflict.Target) != 1 || !columns[stmttest.ColumnOf(columns, s.Conflict.Target[0])].PrimaryKey {
+		return s.Conflict.Target[0], true, false
+	}
+	both := stmttest.UpsertColumns(columns)
+	set, where := stmttest.UpsertClause(s.Conflict)
+	for _, a := range set {
+		if n, missing := stmttest.MissingName(both, a.Value.Expression); missing {
+			return n, true, true
+		}
+		if stmttest.ColumnOf(columns, a.Column) < 0 {
+			return a.Column, true, false
+		}
+	}
+	if n, missing := stmttest.MissingColumn(both, &stmt.Select{Where: where}); missing {
+		return n, true, true
+	}
+	return stmt.Name{}, false, false
 }
 
 // quoted is [pair.checkQuoted] of the text src, whose outcome of s4ql is got, and whose first name
@@ -2977,6 +3160,32 @@ func (p *pair) dueRefusal(src string, s stmt.Statement, args []any, r outcome, o
 	return ""
 }
 
+// dueEvaluation of the statement s of the text src, with the arguments args, whose run r of s4ql ran
+// the statement, on o, where the call runs, as SQLite has the tables before the run: for an upsert
+// that SQLite prepares, what is wrong if SQLite shows the quirk of an operator of DO UPDATE where the
+// documented rule evaluates it, as [pair.upsertQuirk] asks, so that s4ql's evaluation error was due,
+// or "". SQLite's result may be the same as s4ql's, such as NULL of a division by zero, or the row of
+// an insert where a part without a column fails without a conflict, so the comparison with it cannot
+// show it. A run ran the statement if it succeeded, or if it is of a QueryRow that found no row.
+func (p *pair) dueEvaluation(src string, s stmt.Statement, args []any, r outcome, o runner) string {
+	tb := p.tb
+	tb.Helper()
+	u := upsertOf(s)
+	ran := r.failed == "" || r.call == callQueryRow && r.err == "no rows"
+	if u == nil || !ran || !reaches(src, args) || p.tx != nil && p.tx.readOnly {
+		return ""
+	}
+	ps, err := o.PrepareContext(tb.Context(), firstStatement(src))
+	if err != nil {
+		return ""
+	}
+	is.NotError(tb, ps.Close())
+	if quirk, _ := p.upsertQuirk(src, u, args, nil, o); quirk {
+		return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and SQLite shows the quirk of an operator of DO UPDATE where the rule evaluates it", src, args, r)
+	}
+	return ""
+}
+
 // upsertRefusals of the upsert s of the text src, with the arguments args as SQLite binds them, on
 // o, where the call runs: where SQLite prepares the text, every "not supported" that s4ql's rules
 // give for it, as [stmttest.UpsertRefusals] gives them, but those of its types in a read-only
@@ -3012,8 +3221,8 @@ func evaluated(r outcome) bool {
 // statement run several times, is refused as [pair.checkRefused] says, since the engine gives its
 // refusals and its evaluation errors in an order of its own and a run with other arguments may meet
 // a refusal first, and is not run in SQLite either; or runs in SQLite, in its order, and must give
-// what s4ql gave, after [pair.dueRefusal] and [pair.dueSubqueryRows] judged it. It gives what
-// differs, or "".
+// what s4ql gave, after [pair.dueRefusal], [pair.dueSubqueryRows], and [pair.dueEvaluation] judged
+// it. It gives what differs, or "".
 func (p *pair) checkEvaluation(src string, c call, s stmt.Statement, runs [][]any, got outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
@@ -3043,6 +3252,10 @@ func (p *pair) checkEvaluation(src string, c call, s stmt.Statement, runs [][]an
 				return failure
 			}
 			if failure := p.dueSubqueryRows(src, s, runs[i], r, o); failure != "" {
+				return failure
+			}
+			// SQLite has run the runs before that s4ql ran, so it has the tables of this run.
+			if failure := p.dueEvaluation(src, s, runs[i], r, o); failure != "" {
 				return failure
 			}
 			var w outcome
@@ -3095,7 +3308,7 @@ func (p *pair) checkEvaluation(src string, c call, s stmt.Statement, runs [][]an
 	}
 	want := outs[0]
 	want.call, want.next = c, outs[1:]
-	if want.full() != got.full() {
+	if want, got := p.poolAffected(s, want), p.poolAffected(s, got); want.full() != got.full() {
 		return fmt.Sprintf("%q with the arguments %#v: s4ql gives\n%v\nand SQLite, but for the runs that failed with an evaluation error,\n%v", src, runs, got.full(), want.full())
 	}
 	if arithmetic {
@@ -3376,91 +3589,164 @@ func (p *pair) justify(src string, s stmt.Statement, args []any, text string, o 
 	return stmttest.Justify(s, boundArgs(args), e.Kind, e.Op, e.Span.Start, nil, rows)
 }
 
-// justifyUpsert is [pair.justify] of the upsert s of the text src, with the arguments args, whose evaluation error is
-// e, on o, as SQLite has the tables before the call: SQLite's result of the operator of e alone, on
-// its operands, must show the quirk of its kind, for its one value where the operator has no column,
-// also inside an expression with a column, which the documented rule computes before the insert, and
-// otherwise on the row of the conflict that the documented rule evaluates it on, as
-// [stmttest.UpsertQuirkQuery] gives the query. The queries of a row write, so they run in a
-// transaction of their own, or in a savepoint of the open one, that is rolled back.
+// justifyUpsert is [pair.justify] of the upsert s of the text src, with the arguments args, whose
+// evaluation error is e, on o, as SQLite has the tables before the call: SQLite's result of the
+// operator of e alone, on its operands, must show the quirk of its kind, for its one value where the
+// operator has no column, also inside an expression with a column, which the documented rule
+// computes before the insert, and otherwise on the row of the conflict that the documented rule
+// evaluates it on, as [pair.upsertQuirk] asks SQLite.
 func (p *pair) justifyUpsert(src string, s *stmt.Insert, args []any, e *expr.Error, o runner) string {
-	tb := p.tb
-	tb.Helper()
-	ctx := tb.Context()
-	bound := boundArgs(args)
-	_, columns := p.columnsIn(o, s.Table.Value)
-	var key string
-	for _, c := range columns {
-		if c.PrimaryKey {
-			key = c.Name
-		}
-	}
-	// probe runs q on o, rolled back, and gives whether it gave a row, how many it changed, and
-	// SQLite's error, or "".
-	probe := func(q string, args []any) (bool, int64, string) {
-		r := o
-		var end func()
-		switch o := o.(type) {
-		case queryer:
-			tx, err := o.BeginTx(ctx, nil)
-			is.NotError(tb, err)
-			r, end = tx, func() { is.NotError(tb, tx.Rollback()) }
-		default:
-			_, err := o.ExecContext(ctx, "savepoint s4ql_quirk")
-			is.NotError(tb, err)
-			end = func() {
-				for _, q := range []string{"rollback to s4ql_quirk", "release s4ql_quirk"} {
-					_, err := o.ExecContext(ctx, q)
-					is.NotError(tb, err)
-				}
-			}
-		}
-		defer end()
-		rows, err := r.QueryContext(ctx, q, args...)
-		if err != nil {
-			return false, 0, mattnText(tb, err)
-		}
-		found := rows.Next()
-		for rows.Next() {
-		}
-		if err := rows.Err(); err != nil {
-			is.NotError(tb, rows.Close())
-			return false, 0, mattnText(tb, err)
-		}
-		is.NotError(tb, rows.Close())
-		var changes int64
-		is.NotError(tb, r.QueryRowContext(ctx, "select changes()").Scan(&changes))
-		return found, changes, ""
-	}
-	// The rule evaluates an operator with a column only on a conflict, where SQLite takes the proposed
-	// row, which the engine checks before it computes such an operator.
-	q, qArgs := stmttest.UpsertConflictQuery(s, src, key, bound)
-	_, inserted, failed := probe(q, qArgs)
-	conflict := failed == "" && inserted == 0
-	at := false
-	for _, site := range stmttest.UpsertSites(s.Conflict) {
-		for _, n := range stmttest.Operators(site.Root) {
-			if n.Span.Start != e.Span.Start || n.Kind.String() != e.Op.String() {
-				continue
-			}
-			at = true
-			if !conflict && n.HasColumn() {
-				continue
-			}
-			q, qArgs := stmttest.UpsertQuirkQuery(s, src, key, site, n, e.Kind, bound)
-			found, _, failed := probe(q, qArgs)
-			if failed != "" {
-				tb.Fatalf("%q: SQLite gives %v", q, failed)
-			}
-			if found {
-				return ""
-			}
-		}
-	}
-	if !at {
+	p.tb.Helper()
+	quirk, at := p.upsertQuirk(src, s, args, e, o)
+	switch {
+	case quirk:
+		return ""
+	case !at:
 		return "is at no operator of the statement"
 	}
 	return "SQLite's result of its operator justifies it for no value that the rule evaluates"
+}
+
+// upsertQuirk reports whether SQLite shows the quirk of an operator of DO UPDATE of the upsert s of
+// the text src, with the arguments args, on o, as SQLite has the tables before the call, where the
+// documented rule evaluates the operator, as [stmttest.UpsertQuirkQuery] gives the query: of the
+// operator of the evaluation error e, of its kind, or, for a nil e, of any operator, of any kind of
+// [stmttest.EvaluationKinds]; and whether e, if not nil, is at an operator of the statement. The rule
+// evaluates an operator without a column, also inside an expression with one, before the insert,
+// and one with a column only on the row of a conflict. The queries of a row write, so they run as
+// [upsertProbe] runs them, and SQLite's count of changes is set back after them, as [keepChanges]
+// says.
+func (p *pair) upsertQuirk(src string, s *stmt.Insert, args []any, e *expr.Error, o runner) (quirk, at bool) {
+	tb := p.tb
+	tb.Helper()
+	sites := stmttest.UpsertSites(s.Conflict)
+	if len(sites) == 0 {
+		return false, false
+	}
+	defer keepChanges(tb, o)()
+	bound := boundArgs(args)
+	_, columns := p.columnsIn(o, s.Table.Value)
+	key := upsertKey(columns)
+	// The rule evaluates an operator with a column only on a conflict, where SQLite takes the proposed
+	// row, which the rule checks before it computes such an operator.
+	conflict := false
+	if slices.ContainsFunc(sites, func(site stmttest.ArithmeticSite) bool { return site.Root.HasColumn() }) {
+		q, qArgs := stmttest.UpsertConflictQuery(s, src, key, bound)
+		_, inserted, failed := upsertProbe(tb, o, q, qArgs)
+		conflict = failed == "" && inserted == 0
+	}
+	for _, site := range sites {
+		for _, n := range stmttest.Operators(site.Root) {
+			kinds := stmttest.EvaluationKinds
+			if e != nil {
+				if n.Span.Start != e.Span.Start || n.Kind.String() != e.Op.String() {
+					continue
+				}
+				at, kinds = true, []error{e.Kind}
+			}
+			if !conflict && n.HasColumn() {
+				continue
+			}
+			for _, kind := range kinds {
+				q, qArgs := stmttest.UpsertQuirkQuery(s, src, key, site, n, kind, bound)
+				found, _, failed := upsertProbe(tb, o, q, qArgs)
+				if failed != "" {
+					tb.Fatalf("%q: SQLite gives %v", q, failed)
+				}
+				if found {
+					return true, at
+				}
+			}
+		}
+	}
+	return false, at
+}
+
+// upsertKey of the table of the columns: the name of its primary key, or "".
+func upsertKey(columns []stmttest.TableColumn) string {
+	for _, c := range columns {
+		if c.PrimaryKey {
+			return c.Name
+		}
+	}
+	return ""
+}
+
+// upsertProbe runs the query q with the arguments args on o, in a savepoint that is rolled back, or,
+// through the pool, in a transaction of its own, and gives whether it gave a row, how many rows it
+// changed, as SQLite's count of changes says, and SQLite's error, or "". The savepoint is one of the
+// open transaction where the connection of o has one, also for a call beside the transaction on a
+// pinned connection. It sets SQLite's count of changes, which [keepChanges] sets back.
+func upsertProbe(tb testing.TB, o runner, q string, args []any) (bool, int64, string) {
+	tb.Helper()
+	ctx := tb.Context()
+	r := o
+	var end func()
+	switch o := o.(type) {
+	case *sql.DB:
+		tx, err := o.BeginTx(ctx, nil)
+		is.NotError(tb, err)
+		r, end = tx, func() { is.NotError(tb, tx.Rollback()) }
+	default:
+		_, err := o.ExecContext(ctx, "savepoint s4ql_quirk")
+		is.NotError(tb, err)
+		end = func() {
+			for _, q := range []string{"rollback to s4ql_quirk", "release s4ql_quirk"} {
+				_, err := o.ExecContext(ctx, q)
+				is.NotError(tb, err)
+			}
+		}
+	}
+	defer end()
+	rows, err := r.QueryContext(ctx, q, args...)
+	if err != nil {
+		return false, 0, mattnText(tb, err)
+	}
+	found := rows.Next()
+	for rows.Next() {
+	}
+	if err := rows.Err(); err != nil {
+		is.NotError(tb, rows.Close())
+		return false, 0, mattnText(tb, err)
+	}
+	is.NotError(tb, rows.Close())
+	var changes int64
+	is.NotError(tb, r.QueryRowContext(ctx, "select changes()").Scan(&changes))
+	return found, changes, ""
+}
+
+// keepChanges of SQLite on o, where a probe that writes is to run: a function that sets SQLite's count
+// of changes on the connection of o back to what it is now, which a later statement that sets no
+// count, such as a create table, gives as its rows affected. It sets the count by an insert of as
+// many rows into a temporary table WITHOUT ROWID, which keeps the last insert rowid. On the pool
+// outside a transaction it does nothing: there each statement takes a connection of its own, whose
+// count of changes no later statement need see.
+func keepChanges(tb testing.TB, o runner) func() {
+	tb.Helper()
+	if _, ok := o.(*sql.DB); ok {
+		return func() {}
+	}
+	ctx := tb.Context()
+	changes := func() int64 {
+		var n int64
+		is.NotError(tb, o.QueryRowContext(ctx, "select changes()").Scan(&n))
+		return n
+	}
+	before := changes()
+	return func() {
+		tb.Helper()
+		if changes() == before {
+			return
+		}
+		for _, q := range []string{"create temp table if not exists s4ql_changes (x int primary key) without rowid", "delete from temp.s4ql_changes"} {
+			_, err := o.ExecContext(ctx, q)
+			is.NotError(tb, err)
+		}
+		q := "with recursive c(x) as (select 1 union all select x + 1 from c where x < ?1) insert into temp.s4ql_changes select x from c where ?1 > 0"
+		_, err := o.ExecContext(ctx, q, before)
+		is.NotError(tb, err)
+		is.Equal(tb, before, changes(), "SQLite's count of changes")
+	}
 }
 
 // subqueriesIn the select, the update, or the delete s: its scalar subqueries, of slice 15, in the
@@ -5252,6 +5538,116 @@ func TestPair(t *testing.T) {
 		}
 	})
 
+	t.Run("should take the pinned build's error of a name in double quotes of an upsert's clause, which mattn's SQLite reads as a string, and SQLite's error at prepare of a target that is not the key", func(t *testing.T) {
+		y := tally{}
+		p := newPair(t, newWorld(t), true, y)
+		for _, src := range []string{t4, "insert into t4 values (1, 'a', 1.5, null)"} {
+			_, failure := p.step(src, callExec, false)
+			is.Equal(t, "", failure)
+		}
+		for _, c := range []struct {
+			src, want string
+			call      call
+		}{
+			{`insert into t4 (v1, v3) values (1, 0.5) on conflict ("zz") do nothing`, `no such column: "zz" - should this be a string literal in single-quotes?`, callExec},
+			{`insert into t4 (v1, v3) values (1, 0.5) on conflict (v1) do update set v2 = "zz"`, `no such column: "zz" - should this be a string literal in single-quotes?`, callExec},
+			{`insert into t4 (v1, v3) values (1, 0.5) on conflict (v1) do update set v2 = 'a' where "zz" = 'b'`, `no such column: "zz" - should this be a string literal in single-quotes?`, callExec},
+			{`insert into t4 (v1, v3) values (1, 0.5) on conflict (v1) do update set "zz" = 'a' returning "yy"`, `no such column: zz`, callExec},
+			{`insert into t4 (v1, v3) values (1, 0.5) on conflict (v1) do nothing returning "zz"`, `no such column: "zz" - should this be a string literal in single-quotes?`, callQuery},
+			// The value of an assignment before its column.
+			{`insert into t4 (v1, v3) values (1, 0.5) on conflict (v1) do update set "zz" = "yy"`, `no such column: "yy" - should this be a string literal in single-quotes?`, callExec},
+			// A target that is not the key gets SQLite's error before any later name, in both builds.
+			{`insert into t4 (v1, v3) values (1, 0.5) on conflict (v2) do nothing`, `ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint`, callPrepareExec},
+			{`insert into t4 (v1, v3) values (1, 0.5) on conflict (v2) do nothing returning "zz"`, `ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint`, callQuery},
+			{`insert into t4 (v1, v3) values (1, 0.5) on conflict (v2) do update set v4 = 1 where "zz" = 'b'`, `ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint`, callExec},
+			{`insert into t4 (v1, v3) values (1, 0.5) on conflict (v3) do update set v2 = "zz"`, `ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint`, callExec},
+		} {
+			got, failure := p.step(c.src, c.call, false)
+			is.Equal(t, "", failure, c.src)
+			is.Equal(t, "1/1: "+c.want, got.err, c.src)
+		}
+		is.Equal(t, 5, y["excused: "+excusedQuoted])
+		is.Equal(t, 1, y["excused: "+excusedPrepare])
+	})
+
+	t.Run("should give SQLite's count of changes of a statement with RETURNING prepared outside the transaction through the pool, whose table only the transaction has", func(t *testing.T) {
+		y := tally{}
+		p := newPair(t, newWorld(t), false, y)
+		for _, c := range []struct {
+			src  string
+			call call
+		}{
+			{t4, callExec},
+			{"update t4 set v4 = 0 where v1 = 99", callExec},
+			{"", callBegin},
+			{"create table t9 (v1 int primary key, v2 int) strict, without rowid", callExec},
+			{"insert into t9 values (1, 2) returning *", callStmtExec},
+			{"", callCommit},
+		} {
+			_, failure := p.step(c.src, c.call, false)
+			is.Equal(t, "", failure, c.src)
+		}
+		is.Equal(t, 1, y["excused: "+excusedOutside])
+	})
+
+	t.Run("should leave SQLite's count of changes as it was after it judges and counts an upsert with its probes, outside a transaction, in one, and beside one", func(t *testing.T) {
+		p := newPair(t, newWorld(t), true, tally{})
+		for _, src := range []string{t4, "insert into t4 values (1, 'a', 1.5, 9223372036854775807)"} {
+			_, failure := p.step(src, callExec, false)
+			is.Equal(t, "", failure)
+		}
+		exists := strings.Replace(t4, "table", "table if not exists", 1)
+		for _, inTx := range []bool{false, true} {
+			if inTx {
+				_, failure := p.step("", callBegin, false)
+				is.Equal(t, "", failure)
+			}
+			// The probes of the first and of the refused insert a row where the table has none of the
+			// key, and those of the second change the row of the conflict where SQLite shows the quirk;
+			// each sets SQLite's count of changes to 1, where s4ql leaves it at 0. The last runs beside
+			// the transaction, on the pinned connection, where a probe must not begin a transaction.
+			for _, c := range []struct {
+				src  string
+				args []any
+				call call
+			}{
+				{"insert into t4 (v1, v3, v4) values (7, 0.5, 1) on conflict (v1) do update set v4 = (2 / ?) + excluded.v4", []any{int64(0)}, callExec},
+				{"insert into t4 (v1, v3) values (1, 0.5) on conflict (v1) do update set v4 = v4 + 1", nil, callExec},
+				{"insert into t4 (v1, v3) values (7, 0.5) on conflict (v1) do update set v4 = excluded.v3", nil, callExec},
+				{"insert into t4 (v1, v3) values (1, 0.5) on conflict (v1) do update set v4 = v4 + 1 returning v1", nil, callBeside},
+			} {
+				if c.call == callBeside && !inTx {
+					continue
+				}
+				got, failure := p.step("update t4 set v4 = 0 where v1 = 99", callExec, false)
+				is.Equal(t, "", failure)
+				is.Equal(t, "exec: 0 affected, last insert id 0", got.String())
+				got, failure = p.stepRuns(c.src, c.call, false, [][]any{c.args})
+				is.Equal(t, "", failure, c.src)
+				is.True(t, got.failed != "", got.String())
+				got, failure = p.step(exists, callExec, false)
+				is.Equal(t, "", failure, c.src)
+				is.Equal(t, "exec: 0 affected, last insert id 0", got.String())
+			}
+		}
+		_, failure := p.step("", callCommit, false)
+		is.Equal(t, "", failure)
+		is.Equal(t, "", p.compareTables())
+
+		// Through the pool, where the probes take a connection of their own, and where the count of a
+		// statement that sets none, also of a run after the first, is not compared.
+		p = newPair(t, newWorld(t), false, tally{})
+		for _, src := range []string{t4, "insert into t4 values (1, 'a', 1.5, 9223372036854775807)", "update t4 set v4 = 0 where v1 = 99"} {
+			_, failure := p.step(src, callExec, false)
+			is.Equal(t, "", failure)
+		}
+		got, failure := p.step("insert into t4 (v1, v3) values (1, 0.5) on conflict (v1) do update set v4 = v4 + 1", callExec, false)
+		is.Equal(t, "", failure)
+		is.True(t, evaluated(got), got.String())
+		_, failure = p.stepRuns("select * from t4", callPrepareExecRuns, false, [][]any{nil, nil, nil})
+		is.Equal(t, "", failure)
+	})
+
 	t.Run("should fail an upsert's refusal that is none of the rules', a refusal that was due and not given, and an evaluation error that SQLite does not justify", func(t *testing.T) {
 		p := newPair(t, newWorld(t), true, nil)
 		for _, src := range []string{t4, "insert into t4 values (1, 'a', 1.5, null)", "insert into t4 values (2, 'b', 2.5, 7)"} {
@@ -5310,6 +5706,28 @@ func TestPair(t *testing.T) {
 		is.True(t, strings.Contains(failure, "the rules refuse it"), failure)
 		check("insert into t4 (v1, v3) values (1, 2.0) on conflict (v1) do update set v4 = excluded.v3", [][]any{nil}, done, true)
 		check("insert into t4 (v1, v3, v4) values (9, 0.5, 2.0) on conflict (v1) do nothing", [][]any{nil}, done, true)
+		// No error where an evaluation error was due, where SQLite gives the same outcome: NULL of a
+		// division by zero on the row of the conflict, also in a WHERE that QueryRow finds no row for;
+		// the row that SQLite inserts without a conflict where a part without a column fails; and the
+		// first run of a prepared statement whose second run fails with an evaluation error.
+		const parts = "insert into t4 (v1, v3, v4) values (?, 0.5, 1) on conflict (v1) do update set v4 = (2 / ?) + excluded.v4"
+		second := run(t, p.s, callExec, parts, [][]any{{int64(9), int64(0)}}, s4qlText)
+		is.True(t, evaluated(second), second.String())
+		second.call = ""
+		for _, c := range []struct {
+			src  string
+			call call
+			runs [][]any
+			got  outcome
+		}{
+			{"insert into t4 (v1, v3, v4) values (2, 0.5, 0) on conflict (v1) do update set v4 = v4 / excluded.v4", callExec, [][]any{nil}, done},
+			{"insert into t4 (v1, v3, v4) values (2, 0.5, 0) on conflict (v1) do update set v4 = 1 where v4 / excluded.v4 = 1 returning v1", callQueryRow, [][]any{nil}, outcome{call: callQueryRow, failed: "scan", err: "no rows"}},
+			{parts, callExec, [][]any{{int64(9), int64(0)}}, done},
+			{parts, callPrepareExecRuns, [][]any{{int64(9), int64(0)}, {int64(9), int64(0)}}, outcome{call: callPrepareExecRuns, affected: "1", lastID: "0", next: []outcome{second}}},
+		} {
+			failure := p.compare(c.src, c.call, false, c.runs, c.got, p.o)
+			is.True(t, strings.Contains(failure, "SQLite shows the quirk of an operator of DO UPDATE"), fmt.Sprint(c.src, " ", c.got, ": ", failure))
+		}
 		const runsOf = "insert into t4 (v1, v3, v4) values (?, ?, ?) on conflict (v1) do update set v4 = v4 + excluded.v4"
 		runs := [][]any{{int64(2), 0.5, int64(math.MaxInt64)}, {int64(1), 0.5, 2.0}}
 		failed := run(t, p.s, callExec, runsOf, runs[:1], s4qlText)
@@ -5818,11 +6236,10 @@ func withNils(r stmttest.Rand, args []any) []any {
 // table is compared after each; one that is open at the end commits or rolls back. Of the seeds of
 // a profile, every second sequence runs on pinned connections, and every other one through the
 // pool, and half of them then restart the instance of s4ql, with an empty cache or with its own, and
-// compare every table again. The sequence has no upserts, which the pair does not judge in a
-// generated sequence yet.
+// compare every table again.
 func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	t.Helper()
-	q, err := stmttest.NewSequenceWithoutUpserts(seed)
+	q, err := stmttest.NewSequence(seed)
 	is.NotError(t, err)
 	// What the test draws for itself, its calls, the number of runs of a prepared statement, the nils
 	// of the arguments, and the end of a transaction, draws from a stream of its own, so that it moves
@@ -5919,10 +6336,6 @@ func TestGenerated(t *testing.T) {
 	runs := map[string]map[string]int{}
 	var names []string
 	for _, p := range stmttest.Profiles {
-		if p == stmttest.Upserts {
-			// The sequences run without upserts, which the pair does not judge in a generated sequence yet.
-			continue
-		}
 		y := tally{}
 		runs[p.Name], names = y, append(names, p.Name)
 		n := generatedOf(p)
@@ -6013,7 +6426,8 @@ func TestGenerated(t *testing.T) {
 // 2026-11-25, mixed no longer reaches it. The profile of several statements runs 80 for a text whose
 // last statement has RETURNING and whose result in mattn is the count of the statement before, which
 // [pair.several] excuses, and for an evaluation error after a statement ran, each reached about once
-// in twenty sequences.
+// in twenty sequences. The profile of the upserts runs 60 for its evaluation errors on a conflict
+// and its DO UPDATE whose WHERE is false, each reached a few times in twenty sequences.
 func generatedOf(p *stmttest.Profile) uint64 {
 	switch p {
 	case stmttest.Mixed:
@@ -6042,6 +6456,8 @@ func generatedOf(p *stmttest.Profile) uint64 {
 		return 14
 	case stmttest.Several:
 		return 80
+	case stmttest.Upserts:
+		return 60
 	}
 	return 13
 }
@@ -7099,6 +7515,85 @@ func TestSeveral(t *testing.T) {
 					is.NotError(t, tx.Rollback())
 				}
 			}
+			is.Equal(t, "", p.compareTables())
+		})
+	}
+}
+
+// TestChanges runs, on a pinned connection of each side, an upsert that fails in s4ql, and then twice
+// a create table if not exists of a table that is there, which sets no count of changes, so that its
+// rows affected is SQLite's count of changes after the upsert. No probe of the pair runs: each side
+// is a plain connection. An upsert that fails in both sets SQLite's count to 0, and s4ql's rows
+// affected after it must be the changes() of mattn's SQLite after the same calls. One that fails with
+// s4ql's evaluation error, where SQLite runs the statement, leaves the count as it was, as every
+// evaluation error does, being s4ql's own refusal, so it is not run in SQLite, whose count is then
+// that of the calls before it.
+func TestChanges(t *testing.T) {
+	const (
+		table  = "create table t (k int primary key, n int not null, v int) strict, without rowid"
+		exists = "create table if not exists t (k int primary key) strict, without rowid"
+	)
+	tests := []struct {
+		name  string
+		setup []string
+		src   string
+		args  []any
+		// evaluation is set for an upsert that fails with s4ql's evaluation error, which is not run in
+		// SQLite.
+		evaluation bool
+		// s4ql and mattn are what each gives for the upsert and the two create table if not exists
+		// after it, as severalText gives them, joined by "; ", and mattn's "not run" for an upsert that
+		// is not run in SQLite.
+		s4ql, mattn string
+	}{
+		{name: "an upsert whose DO UPDATE breaks NOT NULL on a conflict", setup: []string{table, "insert into t values (1, 1, 1)"},
+			src:   "insert into t values (1, 2, 3) on conflict (k) do update set n = null",
+			s4ql:  "failed with 19/1299: NOT NULL constraint failed: t.n; affected 0; affected 0",
+			mattn: "failed with 19/1299: NOT NULL constraint failed: t.n, changes() 0; affected 0, changes() 0; affected 0, changes() 0"},
+		{name: "an upsert with DO NOTHING whose proposed row breaks NOT NULL on a conflict", setup: []string{table, "insert into t values (1, 1, 1)"},
+			src:   "insert into t values (1, null, 3) on conflict (k) do nothing",
+			s4ql:  "failed with 19/1299: NOT NULL constraint failed: t.n; affected 0; affected 0",
+			mattn: "failed with 19/1299: NOT NULL constraint failed: t.n, changes() 0; affected 0, changes() 0; affected 0, changes() 0"},
+		{name: "an upsert with DO UPDATE whose proposed row breaks NOT NULL without a conflict", setup: []string{table, "insert into t values (1, 1, 1)"},
+			src:   "insert into t values (5, null, 3) on conflict (k) do update set v = 1",
+			s4ql:  "failed with 19/1299: NOT NULL constraint failed: t.n; affected 0; affected 0",
+			mattn: "failed with 19/1299: NOT NULL constraint failed: t.n, changes() 0; affected 0, changes() 0; affected 0, changes() 0"},
+		{name: "an upsert whose DO UPDATE overflows on a conflict, after a count of 1", setup: []string{table, "insert into t values (1, 1, 9223372036854775807)"},
+			src: "insert into t values (1, 2, 3) on conflict (k) do update set v = v + 1", evaluation: true,
+			s4ql:  "failed with s4ql: integer overflow in + (at offset 65); affected 1; affected 1",
+			mattn: "not run; affected 1, changes() 1; affected 1, changes() 1"},
+		{name: "an upsert whose DO UPDATE overflows on a conflict, after a count of 0", setup: []string{table, "insert into t values (1, 1, 9223372036854775807)", "update t set v = 0 where k = 9"},
+			src: "insert into t values (1, 2, 3) on conflict (k) do update set v = v + 1", evaluation: true,
+			s4ql:  "failed with s4ql: integer overflow in + (at offset 65); affected 0; affected 0",
+			mattn: "not run; affected 0, changes() 0; affected 0, changes() 0"},
+		{name: "an upsert whose part without a column of DO UPDATE divides by zero without a conflict, after a count of 0", setup: []string{table, "insert into t values (1, 1, 1)", "update t set v = 0 where k = 9"},
+			src: "insert into t values (5, 2, 3) on conflict (k) do update set v = (2 / ?) + excluded.v", args: []any{0}, evaluation: true,
+			s4ql:  "failed with s4ql: division by zero in / (at offset 66); affected 0; affected 0",
+			mattn: "not run; affected 0, changes() 0; affected 0, changes() 0"},
+	}
+	w := newWorld(t)
+	for _, test := range tests {
+		t.Run("should give mattn's count of changes after "+test.name, func(t *testing.T) {
+			p := newPair(t, w, true, nil)
+			defer p.close()
+			for _, s := range test.setup {
+				for _, r := range []runner{p.s, p.o} {
+					_, err := r.ExecContext(t.Context(), s)
+					is.NotError(t, err)
+				}
+			}
+			got := []string{severalText(t, p.s, test.src, test.args, false)}
+			want := []string{"not run"}
+			if !test.evaluation {
+				want[0] = severalText(t, p.o, test.src, test.args, true)
+			}
+			for range 2 {
+				s4ql, mattn := severalText(t, p.s, exists, nil, false), severalText(t, p.o, exists, nil, true)
+				got, want = append(got, s4ql), append(want, mattn)
+				is.Equal(t, "affected "+mattn[strings.LastIndex(mattn, "changes() ")+len("changes() "):], s4ql)
+			}
+			is.Equal(t, test.s4ql, strings.Join(got, "; "))
+			is.Equal(t, test.mattn, strings.Join(want, "; "))
 			is.Equal(t, "", p.compareTables())
 		})
 	}

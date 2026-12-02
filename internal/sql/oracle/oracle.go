@@ -552,11 +552,6 @@ func (s *schema) fix(msg string) bool {
 	if name, ok := strings.CutPrefix(msg, "cannot create INSTEAD OF trigger on table: "); ok {
 		return s.change(name, table, view)
 	}
-	for _, prefix := range []string{"cannot create BEFORE trigger on view: ", "cannot create AFTER trigger on view: "} {
-		if name, ok := strings.CutPrefix(msg, prefix); ok {
-			return s.change(name, view, table)
-		}
-	}
 	if raw, ok := strings.CutPrefix(msg, "unknown database "); ok {
 		if len(fedTokens(token.Tokens(raw))) != 1 || strings.IndexByte(raw, 0) >= 0 {
 			return false

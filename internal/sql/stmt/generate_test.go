@@ -192,8 +192,14 @@ func difference(a, b stmt.Statement) string {
 			switch {
 			case (a.Subquery == 0) != (b.Subquery == 0):
 				diffs = append(diffs, "subquery or none")
+			case a.Subquery != b.Subquery:
+				diffs = append(diffs, "subquery")
 			case a.Parameter != b.Parameter:
 				diffs = append(diffs, "parameter")
+			case a.Expression.Present() != b.Expression.Present():
+				diffs = append(diffs, "expression or none")
+			case a.Expression.Present() && !sameExpression(a.Expression, b.Expression):
+				diffs = append(diffs, "expression")
 			case fmt.Sprintf("%T", a.Value) != fmt.Sprintf("%T", b.Value):
 				diffs = append(diffs, "kind of value")
 			case a.Value != nil && show(a.Value) != show(b.Value):
@@ -201,19 +207,40 @@ func difference(a, b stmt.Statement) string {
 			}
 		}
 	}
-	conditions := func(a, b []stmt.Condition) {
+	assignments := func(a, b []stmt.Assignment) {
 		var ac, bc []stmt.Name
-		for _, c := range a {
-			ac = append(ac, c.Column)
+		var av, bv []stmt.Term
+		for _, x := range a {
+			ac, av = append(ac, x.Column), append(av, x.Value)
 		}
-		for _, c := range b {
-			bc = append(bc, c.Column)
+		for _, x := range b {
+			bc, bv = append(bc, x.Column), append(bv, x.Value)
 		}
-		names(ac, bc, "condition")
-		if len(a) != len(b) {
+		names(ac, bc, "assignment")
+		if len(av) == len(bv) {
+			values(av, bv)
+		}
+	}
+	conditions := func(a, b []stmt.Condition) {
+		switch {
+		case (len(a) == 0) != (len(b) == 0):
+			diffs = append(diffs, "condition or none")
+			return
+		case len(a) != len(b):
+			diffs = append(diffs, "number of conditions")
 			return
 		}
 		for i := range a {
+			switch {
+			case a[i].Expression.Present() != b[i].Expression.Present():
+				diffs = append(diffs, "condition expression or none")
+			case a[i].Expression.Present():
+				if !sameExpression(a[i].Expression, b[i].Expression) {
+					diffs = append(diffs, "condition expression")
+				}
+			case a[i].Column.Value != b[i].Column.Value:
+				diffs = append(diffs, "condition name")
+			}
 			if a[i].Operator != b[i].Operator {
 				diffs = append(diffs, "operator")
 				continue
@@ -223,6 +250,24 @@ func difference(a, b stmt.Statement) string {
 			}
 			values([]stmt.Term{a[i].Value}, []stmt.Term{b[i].Value})
 		}
+	}
+	conflict := func(a, b stmt.Conflict) {
+		ap := a.Present() || a.Action != 0 || len(a.Target) > 0 || len(a.Set) > 0 || len(a.Where) > 0
+		bp := b.Present() || b.Action != 0 || len(b.Target) > 0 || len(b.Set) > 0 || len(b.Where) > 0
+		if ap != bp {
+			diffs = append(diffs, "conflict or none")
+			return
+		}
+		if !ap {
+			return
+		}
+		names(a.Target, b.Target, "conflict target")
+		if a.Action != b.Action {
+			diffs = append(diffs, "conflict action")
+			return
+		}
+		assignments(a.Set, b.Set)
+		conditions(a.Where, b.Where)
 	}
 	subqueries := func(a, b []stmt.Select) {
 		if len(a) != len(b) {
@@ -245,6 +290,9 @@ func difference(a, b stmt.Statement) string {
 	switch a := a.(type) {
 	case *stmt.CreateTable:
 		b := b.(*stmt.CreateTable)
+		if a.IfNotExists != b.IfNotExists {
+			diffs = append(diffs, "if not exists")
+		}
 		if a.Table.Value != b.Table.Value {
 			diffs = append(diffs, "table name")
 		}
@@ -276,6 +324,7 @@ func difference(a, b stmt.Statement) string {
 			diffs = append(diffs, "table name")
 		}
 		names(a.Columns, b.Columns, "column")
+		conflict(a.Conflict, b.Conflict)
 		returning(a.Returning, b.Returning)
 		if len(a.Values) != len(b.Values) {
 			diffs = append(diffs, "number of values")
@@ -315,18 +364,7 @@ func difference(a, b stmt.Statement) string {
 		if a.Table.Value != b.Table.Value {
 			diffs = append(diffs, "table name")
 		}
-		var ac, bc []stmt.Name
-		var av, bv []stmt.Term
-		for _, x := range a.Set {
-			ac, av = append(ac, x.Column), append(av, x.Value)
-		}
-		for _, x := range b.Set {
-			bc, bv = append(bc, x.Column), append(bv, x.Value)
-		}
-		names(ac, bc, "assignment")
-		if len(av) == len(bv) {
-			values(av, bv)
-		}
+		assignments(a.Set, b.Set)
 		conditions(a.Where, b.Where)
 		subqueries(a.Subqueries, b.Subqueries)
 		returning(a.Returning, b.Returning)
@@ -339,11 +377,18 @@ func difference(a, b stmt.Statement) string {
 		subqueries(a.Subqueries, b.Subqueries)
 		returning(a.Returning, b.Returning)
 	case *stmt.DropTable:
-		if a.Table.Value != b.(*stmt.DropTable).Table.Value {
+		b := b.(*stmt.DropTable)
+		if a.IfExists != b.IfExists {
+			diffs = append(diffs, "if exists")
+		}
+		if a.Table.Value != b.Table.Value {
 			diffs = append(diffs, "table name")
 		}
 	case *stmt.CreateIndex:
 		b := b.(*stmt.CreateIndex)
+		if a.IfNotExists != b.IfNotExists {
+			diffs = append(diffs, "if not exists")
+		}
 		if a.Index.Value != b.Index.Value {
 			diffs = append(diffs, "index name")
 		}
@@ -366,7 +411,11 @@ func difference(a, b stmt.Statement) string {
 			}
 		}
 	case *stmt.DropIndex:
-		if a.Index.Value != b.(*stmt.DropIndex).Index.Value {
+		b := b.(*stmt.DropIndex)
+		if a.IfExists != b.IfExists {
+			diffs = append(diffs, "if exists")
+		}
+		if a.Index.Value != b.Index.Value {
 			diffs = append(diffs, "index name")
 		}
 	}
@@ -375,6 +424,167 @@ func difference(a, b stmt.Statement) string {
 	}
 	slices.Sort(diffs)
 	return fmt.Sprintf("%T with another %v", a, strings.Join(slices.Compact(diffs), " and "))
+}
+
+// sameExpression reports whether a and b are the same expression, ignoring spans.
+func sameExpression(a, b stmt.Expression) bool {
+	if a.Kind != b.Kind || a.Parameter != b.Parameter || a.Column.Value != b.Column.Value ||
+		a.Table.Value != b.Table.Value || a.Function != b.Function || len(a.Operands) != len(b.Operands) {
+		return false
+	}
+	if (a.Value == nil) != (b.Value == nil) || a.Value != nil && show(a.Value) != show(b.Value) {
+		return false
+	}
+	for i := range a.Operands {
+		if !sameExpression(a.Operands[i], b.Operands[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func TestDifference(t *testing.T) {
+	parse := func(t *testing.T, src string) stmt.Statement {
+		t.Helper()
+		s, err := stmt.Check(src)
+		is.NotError(t, err, src)
+		is.True(t, s != nil, src)
+		return s
+	}
+
+	differs := []struct {
+		name string
+		a, b string
+	}{
+		{
+			name: "Term.Expression in update assignment",
+			a:    "update t set v = v + 1",
+			b:    "update t set v = v + 2",
+		},
+		{
+			name: "Term.Expression in condition value",
+			a:    "select * from t where v = w + 1",
+			b:    "select * from t where v = w * 1",
+		},
+		{
+			name: "Term.Expression vs literal",
+			a:    "update t set v = 1",
+			b:    "update t set v = v + 1",
+		},
+		{
+			name: "Condition.Expression",
+			a:    "select * from t where v + 1 = 2",
+			b:    "select * from t where v + 2 = 2",
+		},
+		{
+			name: "Condition.Expression vs column",
+			a:    "select * from t where v = 2",
+			b:    "select * from t where v + 1 = 2",
+		},
+		{
+			name: "Condition.Expression on excluded in conflict where",
+			a:    "insert into t (k, v) values (1, 2) on conflict (k) do update set v = 3 where excluded.v is null",
+			b:    "insert into t (k, v) values (1, 2) on conflict (k) do update set v = 3 where excluded.k is null",
+		},
+		{
+			name: "CreateTable.IfNotExists",
+			a:    "create table t (k int primary key) strict, without rowid",
+			b:    "create table if not exists t (k int primary key) strict, without rowid",
+		},
+		{
+			name: "DropTable.IfExists",
+			a:    "drop table t",
+			b:    "drop table if exists t",
+		},
+		{
+			name: "CreateIndex.IfNotExists",
+			a:    "create index i on t (v)",
+			b:    "create index if not exists i on t (v)",
+		},
+		{
+			name: "DropIndex.IfExists",
+			a:    "drop index i",
+			b:    "drop index if exists i",
+		},
+		{
+			name: "Insert.Conflict presence",
+			a:    "insert into t (k, v) values (1, 2)",
+			b:    "insert into t (k, v) values (1, 2) on conflict (k) do nothing",
+		},
+		{
+			name: "Insert.Conflict target",
+			a:    "insert into t (k, v) values (1, 2) on conflict (k) do nothing",
+			b:    "insert into t (k, v) values (1, 2) on conflict (v) do nothing",
+		},
+		{
+			name: "Insert.Conflict action",
+			a:    "insert into t (k, v) values (1, 2) on conflict (k) do nothing",
+			b:    "insert into t (k, v) values (1, 2) on conflict (k) do update set v = 3",
+		},
+		{
+			name: "Insert.Conflict set",
+			a:    "insert into t (k, v) values (1, 2) on conflict (k) do update set v = excluded.v + 1",
+			b:    "insert into t (k, v) values (1, 2) on conflict (k) do update set v = excluded.v + 2",
+		},
+		{
+			name: "Insert.Conflict where",
+			a:    "insert into t (k, v) values (1, 2) on conflict (k) do update set v = 3 where v = 1",
+			b:    "insert into t (k, v) values (1, 2) on conflict (k) do update set v = 3 where v = 2",
+		},
+	}
+
+	for _, test := range differs {
+		t.Run("should report a difference for "+test.name, func(t *testing.T) {
+			a, b := parse(t, test.a), parse(t, test.b)
+			got := difference(a, b)
+			is.True(t, !strings.HasPrefix(got, "the same "), got)
+			gotRev := difference(b, a)
+			is.True(t, !strings.HasPrefix(gotRev, "the same "), gotRev)
+		})
+	}
+
+	same := []struct {
+		name string
+		a, b string
+	}{
+		{
+			name: "create table with if not exists",
+			a:    "create table if not exists t (k int primary key) strict, without rowid",
+			b:    "CREATE TABLE IF NOT EXISTS t (k INT PRIMARY KEY) STRICT, WITHOUT ROWID",
+		},
+		{
+			name: "drop table with if exists",
+			a:    "drop table if exists t",
+			b:    "DROP TABLE IF EXISTS t",
+		},
+		{
+			name: "create index with if not exists",
+			a:    "create index if not exists i on t (v)",
+			b:    "CREATE INDEX IF NOT EXISTS i ON t (v)",
+		},
+		{
+			name: "drop index with if exists",
+			a:    "drop index if exists i",
+			b:    "DROP INDEX IF EXISTS i",
+		},
+		{
+			name: "update with expressions",
+			a:    "update t set v = v + 1 where v + 2 = w * 3",
+			b:    "UPDATE t SET v = (v + 1) WHERE (v + 2) = (w * 3)",
+		},
+		{
+			name: "insert with conflict",
+			a:    "insert into t (k, v) values (1, 2) on conflict (k) do update set v = excluded.v + 1 where excluded.v is not null",
+			b:    "INSERT INTO t (k, v) VALUES (1, 2) ON CONFLICT (k) DO UPDATE SET v = (excluded.v + 1) WHERE excluded.v IS NOT NULL",
+		},
+	}
+
+	for _, test := range same {
+		t.Run("should report the same for identical "+test.name, func(t *testing.T) {
+			a, b := parse(t, test.a), parse(t, test.b)
+			is.Equal(t, fmt.Sprintf("the same %T", a), difference(a, b))
+		})
+	}
 }
 
 // FuzzGenerate checks the pass against SQLite on a statement of the generator of slice 1 and a

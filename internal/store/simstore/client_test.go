@@ -280,9 +280,9 @@ func TestClient_Get(t *testing.T) {
 	})
 
 	t.Run("should break off content at its start, in the middle, and at its end, under the fault", func(t *testing.T) {
-		const size = 100
+		const size = 4
 		var start, middle, end int
-		for seed := range uint64(20) {
+		for seed := range uint64(40) {
 			synctest.Test(t, func(t *testing.T) {
 				s := sim.New(seed, sim.Options{})
 				is.NotError(t, s.Run(func(ctx context.Context) {
@@ -307,7 +307,7 @@ func TestClient_Get(t *testing.T) {
 				}))
 			})
 		}
-		is.True(t, middle > 0 && start+end < 20, fmt.Sprint(start, " ", middle, " ", end))
+		is.True(t, start > 0 && middle > 0 && end > 0, fmt.Sprint(start, " ", middle, " ", end))
 	})
 }
 
@@ -324,6 +324,53 @@ func TestClient_Create(t *testing.T) {
 				is.NotError(t, st.Wait(ctx))
 				is.Equal(t, 0, len(st.History()))
 			}))
+		})
+	})
+}
+
+func TestClient_checksum(t *testing.T) {
+	t.Run("should keep the checksum of a write when the caller mutates it after a timed-out call", func(t *testing.T) {
+		run := func(t *testing.T, h simstore.Host, exec func(func(context.Context)) error) {
+			t.Helper()
+			is.NotError(t, exec(func(ctx context.Context) {
+				st := simstore.New(h, simstore.Options{Latency: time.Hour, Faults: simstore.Faults{Late: 1, LateBy: time.Second}})
+				c := st.Client("a", nil)
+
+				sum := sha256.Sum256([]byte("first"))
+				short, cancel := h.WithTimeout(ctx, time.Nanosecond)
+				_, err := c.Create(short, "k", strings.NewReader("first"), &sum)
+				cancel()
+				is.True(t, errors.Is(err, context.DeadlineExceeded), fmt.Sprint(err))
+				sum = sha256.Sum256([]byte("changed"))
+				is.NotError(t, st.Wait(ctx))
+				content, v, ok := st.Object("k")
+				is.True(t, ok, "the late create was not applied")
+				is.Equal(t, "first", string(content))
+
+				sum = sha256.Sum256([]byte("second"))
+				short, cancel = h.WithTimeout(ctx, time.Nanosecond)
+				_, err = c.Swap(short, "k", v, strings.NewReader("second"), &sum)
+				cancel()
+				is.True(t, errors.Is(err, context.DeadlineExceeded), fmt.Sprint(err))
+				sum = sha256.Sum256([]byte("changed"))
+				is.NotError(t, st.Wait(ctx))
+				content, _, ok = st.Object("k")
+				is.True(t, ok)
+				is.Equal(t, "second", string(content))
+				is.Equal(t, 2, len(st.History()))
+			}))
+		}
+		t.Run("under the scheduler", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s := sim.New(0, sim.Options{})
+				run(t, s, s.Run)
+			})
+		})
+		t.Run("under parallel goroutines", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := sim.NewFree(sim.Buggify{})
+				run(t, r, r.Run)
+			})
 		})
 	})
 }
