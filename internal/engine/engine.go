@@ -382,7 +382,9 @@ func (c *Conn) execPlan(ctx context.Context, r *report, p Plan, text string, arg
 // run as Exec runs it, and gives rows with no columns and no rows, and its result in [Rows.Result],
 // also when it fails: Query then gives those rows with the error. An insert, an update, or a delete
 // with RETURNING gives its rows, with its result in Rows.Result, once it has succeeded; see
-// [Conn.write].
+// [Conn.write]. The rows of a statement that is no query hold nothing, and close without the error
+// of a stop of the instance, as do those of a RETURNING outside a transaction, whose statement is
+// committed; see [Rows.All].
 //
 // The rows of a query are read in its read transaction, which is open until the rows end; see
 // [Rows]. Until then, the reader of the connection is taken, and a statement of the connection that
