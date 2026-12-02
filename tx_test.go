@@ -1037,6 +1037,60 @@ func TestTx_instance(t *testing.T) {
 		is.EqualSlice(t, []int64{1}, values(t, w.serve(t, "a"), select1))
 	})
 
+	t.Run("should give the failure stop from a query with RETURNING in a transaction whose rows come after a failure stop and the close of the database", func(t *testing.T) {
+		w := newWorld(t)
+		vfs, err := faultvfs.New()
+		is.NotError(t, err)
+		t.Cleanup(func() { is.NotError(t, vfs.Close()) })
+		co := coreOptions()
+		co.VFS = vfs.Name()
+		log := &panickyLog{}
+		o := w.options("a")
+		o.Logger = slog.New(log.handler())
+		db, err := s4ql.OpenStore(t.Context(), w.host, w.client(), o, co)
+		is.NotError(t, err)
+		t.Cleanup(func() { _ = db.Close() })
+		is.NotError(t, db.PingContext(t.Context()))
+		exec(t, db, t1, insert1)
+		// No loop reads these rows, so the close of the database logs the event of their query on
+		// its goroutine, once it has marked the instance closed.
+		other, err := db.QueryContext(t.Context(), select1)
+		is.NotError(t, err)
+		write := begin(t, db, nil)
+
+		stopped := func(err error) {
+			t.Helper()
+			is.Error(t, s4ql.ErrStopped, failed(t, err))
+			is.True(t, !closedError(err), err.Error())
+			is.True(t, strings.Contains(err.Error(), "the instance has stopped: local I/O failure: open a reader"), err.Error())
+		}
+		// The log holds the insert at its event, after it has run and before its rows are held. There
+		// the cache cannot be opened for the reader of a new connection, which stops the instance, and
+		// then the database closes, up to the close of the other rows.
+		var stop error
+		closedDB, closing := make(chan error, 1), make(chan struct{})
+		log.at(func() {
+			log.at(nil)
+			vfs.Fail(faultvfs.Fault{Ops: faultvfs.Open, Files: faultvfs.MainDB, Times: 1})
+			_, stop = db.QueryContext(t.Context(), select1)
+			log.at(func() {
+				log.at(nil)
+				close(closing)
+			})
+			go func() { closedDB <- db.Close() }()
+			<-closing
+		})
+		_, err = write.QueryContext(t.Context(), "insert into t1 (v1) values (2) returning v1")
+		is.Equal(t, 1, vfs.Failures())
+		stopped(stop)
+		stopped(err)
+		is.NotError(t, <-closedDB)
+
+		stopped(other.Close())
+		stopped(write.Rollback())
+		is.EqualSlice(t, []int64{1}, values(t, w.serve(t, "a"), select1))
+	})
+
 	t.Run("should give the stop and its cause from preparing a statement on a connection, in a transaction, and on the database, from opening a connection, and from closing a statement whose insert committed before the stop, but for a text that the check refuses, and close the connection and the database without it", func(t *testing.T) {
 		w := newWorld(t)
 		vfs, err := faultvfs.New()
