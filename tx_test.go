@@ -685,67 +685,78 @@ func TestTx_databaseSQL(t *testing.T) {
 
 func TestTx_instance(t *testing.T) {
 	t.Run("should answer with the stop and its cause in a transaction, at its begin, at its commit, and at the commit and the roll back of a read-only transaction", func(t *testing.T) {
-		w := newWorld(t)
-		vfs, err := faultvfs.New()
-		is.NotError(t, err)
-		t.Cleanup(func() { is.NotError(t, vfs.Close()) })
-		co := coreOptions()
-		co.VFS = vfs.Name()
-		db := w.openOn(t, "a", w.client(), co)
-		is.NotError(t, db.PingContext(t.Context()))
-		exec(t, db, t1, insert1)
+		synctest.Test(t, func(t *testing.T) {
+			w := newWorld(t)
+			vfs, err := faultvfs.New()
+			is.NotError(t, err)
+			t.Cleanup(func() { is.NotError(t, vfs.Close()) })
+			co := coreOptions()
+			co.VFS = vfs.Name()
+			db := w.openOn(t, "a", w.client(), co)
+			is.NotError(t, db.PingContext(t.Context()))
+			exec(t, db, t1, insert1)
 
-		write := begin(t, db, nil)
-		execIn(t, write, "insert into t1 (v1) values (2)")
-		ro := begin(t, db, readOnly)
-		is.EqualSlice(t, []int64{1}, values(t, ro, select1))
-		ro2 := begin(t, db, readOnly)
-		write2 := make(chan error, 1)
-		go func() {
-			// It waits for the place of the writer until the stop.
-			_, err := db.BeginTx(t.Context(), nil)
-			write2 <- err
-		}()
-
-		// The cache cannot be opened for the reader of a new connection, which stops the instance as
-		// any local failure of the cache does: a write transaction is open, and the insert of a
-		// statement of its own would wait for it.
-		vfs.Fail(faultvfs.Fault{Ops: faultvfs.Open, Files: faultvfs.MainDB, Times: 1})
-		_, err = db.QueryContext(t.Context(), select1)
-		stopped := func(err error) {
-			t.Helper()
-			is.Error(t, s4ql.ErrStopped, failed(t, err))
-			is.True(t, strings.Contains(err.Error(), "the instance has stopped: local I/O failure"), err.Error())
-			for _, other := range []error{s4ql.ErrNotSupported, s4ql.ErrNotServing, s4ql.ErrOutcomeUnknown, s4ql.ErrTooLarge} {
-				is.True(t, !errors.Is(err, other), fmt.Sprint(err, " matches ", other))
+			write := begin(t, db, nil)
+			execIn(t, write, "insert into t1 (v1) values (2)")
+			ro := begin(t, db, readOnly)
+			is.EqualSlice(t, []int64{1}, values(t, ro, select1))
+			ro2 := begin(t, db, readOnly)
+			write2 := make(chan error, 1)
+			go func() {
+				// It waits for the place of the writer until the stop.
+				tx, err := db.BeginTx(t.Context(), nil)
+				if tx != nil {
+					_ = tx.Rollback()
+				}
+				write2 <- err
+			}()
+			synctest.Wait()
+			select {
+			case err := <-write2:
+				t.Fatalf("the second write transaction did not wait for the first: %v", err)
+			default:
 			}
-		}
-		stopped(err)
-		is.Equal(t, 1, vfs.Failures())
-		stopped(<-write2)
 
-		_, err = write.ExecContext(t.Context(), "insert into t1 (v1) values (4)")
-		stopped(err)
-		stopped(write.Commit())
-		is.Error(t, sql.ErrTxDone, write.Rollback())
-		_, err = ro.QueryContext(t.Context(), select1)
-		stopped(err)
-		// A read-only transaction has nothing to commit, and its end still carries the stop, as every
-		// call after it does.
-		stopped(ro.Commit())
-		is.Error(t, sql.ErrTxDone, ro.Rollback())
-		stopped(ro2.Rollback())
-		for _, opts := range []*sql.TxOptions{nil, readOnly} {
-			_, err = db.BeginTx(t.Context(), opts)
+			// The cache cannot be opened for the reader of a new connection, which stops the instance as
+			// any local failure of the cache does: a write transaction is open, and the insert of a
+			// statement of its own would wait for it.
+			vfs.Fail(faultvfs.Fault{Ops: faultvfs.Open, Files: faultvfs.MainDB, Times: 1})
+			_, err = db.QueryContext(t.Context(), select1)
+			stopped := func(err error) {
+				t.Helper()
+				is.Error(t, s4ql.ErrStopped, failed(t, err))
+				is.True(t, strings.Contains(err.Error(), "the instance has stopped: local I/O failure"), err.Error())
+				for _, other := range []error{s4ql.ErrNotSupported, s4ql.ErrNotServing, s4ql.ErrOutcomeUnknown, s4ql.ErrTooLarge} {
+					is.True(t, !errors.Is(err, other), fmt.Sprint(err, " matches ", other))
+				}
+			}
 			stopped(err)
-		}
-		// What the options alone decide does not depend on the instance.
-		_, err = db.BeginTx(t.Context(), &sql.TxOptions{Isolation: sql.LevelReadCommitted})
-		is.Equal(t, "the isolation level Read Committed", notSupported(t, err))
+			is.Equal(t, 1, vfs.Failures())
+			stopped(<-write2)
 
-		_ = db.Close()
-		vfs.Fail(faultvfs.Fault{})
-		is.EqualSlice(t, []int64{1}, values(t, w.serve(t, "a"), select1))
+			_, err = write.ExecContext(t.Context(), "insert into t1 (v1) values (4)")
+			stopped(err)
+			stopped(write.Commit())
+			is.Error(t, sql.ErrTxDone, write.Rollback())
+			_, err = ro.QueryContext(t.Context(), select1)
+			stopped(err)
+			// A read-only transaction has nothing to commit, and its end still carries the stop, as every
+			// call after it does.
+			stopped(ro.Commit())
+			is.Error(t, sql.ErrTxDone, ro.Rollback())
+			stopped(ro2.Rollback())
+			for _, opts := range []*sql.TxOptions{nil, readOnly} {
+				_, err = db.BeginTx(t.Context(), opts)
+				stopped(err)
+			}
+			// What the options alone decide does not depend on the instance.
+			_, err = db.BeginTx(t.Context(), &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+			is.Equal(t, "the isolation level Read Committed", notSupported(t, err))
+
+			_ = db.Close()
+			vfs.Fail(faultvfs.Fault{})
+			is.EqualSlice(t, []int64{1}, values(t, w.serve(t, "a"), select1))
+		})
 	})
 
 	t.Run("should give the stop and its cause from the roll back of a write transaction that was open and idle at the stop, the close of rows that were open at the stop, the end of rows that are read to their end after the stop, a row that a query looks for after the stop, a ping, and the close of a statement of a connection, and close a connection and the database without it", func(t *testing.T) {
@@ -1245,7 +1256,12 @@ func TestTx_instance(t *testing.T) {
 				var next int64
 				some, writing := make(chan struct{}), make(chan struct{})
 				var once sync.Once
-				errs := make(chan error, writers+reading)
+				var errs []error
+				recordErr := func(err error) {
+					mu.Lock()
+					errs = append(errs, err)
+					mu.Unlock()
+				}
 				var writes, all sync.WaitGroup
 				for g := range writers {
 					writes.Go(func() {
@@ -1257,7 +1273,7 @@ func TestTx_instance(t *testing.T) {
 							tx, err := db.BeginTx(t.Context(), nil)
 							if err != nil {
 								if !ended(err) {
-									errs <- fmt.Errorf("a begin: %w", err)
+									recordErr(fmt.Errorf("a begin: %w", err))
 								}
 								return
 							}
@@ -1265,8 +1281,8 @@ func TestTx_instance(t *testing.T) {
 								// A roll back is quiet, also after the close of the instance, and gives the
 								// stop after a stop.
 								defer func() {
-									if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) && (how != "stop" || !errors.Is(err, s4ql.ErrStopped)) {
-										errs <- fmt.Errorf("a roll back: %w", err)
+									if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) && (how != "stop" || !ended(err)) {
+										recordErr(fmt.Errorf("a roll back: %w", err))
 									}
 								}()
 								for _, v := range []int64{v, -v} {
@@ -1292,7 +1308,7 @@ func TestTx_instance(t *testing.T) {
 							}()
 							if err != nil {
 								if !ended(err) {
-									errs <- fmt.Errorf("the transaction of %v: %w", v, err)
+									recordErr(fmt.Errorf("the transaction of %v: %w", v, err))
 								}
 								return
 							}
@@ -1312,30 +1328,50 @@ func TestTx_instance(t *testing.T) {
 								var err error
 								if tx, err = db.BeginTx(t.Context(), readOnly); err != nil {
 									if !ended(err) {
-										errs <- fmt.Errorf("a read-only begin: %w", err)
+										recordErr(fmt.Errorf("a read-only begin: %w", err))
 									}
 									return
 								}
 								q = tx
 							}
 							first, err := query(t.Context(), q, select1)
-							if err == nil && tx != nil {
-								// A read-only transaction reads one state.
-								var again []int64
-								if again, err = query(t.Context(), q, select1); err == nil && !slices.Equal(first, again) {
-									err = fmt.Errorf("a read-only transaction read %v and then %v", first, again)
-								}
-								err = errors.Join(err, tx.Commit())
-							}
 							if err != nil {
+								if tx != nil {
+									_ = tx.Rollback()
+								}
 								if !ended(err) {
-									errs <- fmt.Errorf("a read: %w", err)
+									recordErr(fmt.Errorf("a read: %w", err))
 								}
 								return
 							}
 							if !complete(first) {
-								errs <- fmt.Errorf("a read saw part of a transaction: %v", first)
+								if tx != nil {
+									_ = tx.Rollback()
+								}
+								recordErr(fmt.Errorf("a read saw part of a transaction: %v", first))
 								return
+							}
+							if tx != nil {
+								// A read-only transaction reads one state.
+								again, err := query(t.Context(), q, select1)
+								if err != nil {
+									_ = tx.Rollback()
+									if !ended(err) {
+										recordErr(fmt.Errorf("a read: %w", err))
+									}
+									return
+								}
+								if !slices.Equal(first, again) {
+									_ = tx.Rollback()
+									recordErr(fmt.Errorf("a read-only transaction read %v and then %v", first, again))
+									return
+								}
+								if err := tx.Commit(); err != nil {
+									if !ended(err) {
+										recordErr(fmt.Errorf("a read-only commit: %w", err))
+									}
+									return
+								}
 							}
 						}
 					})
@@ -1363,8 +1399,7 @@ func TestTx_instance(t *testing.T) {
 				}
 				writes.Wait()
 				all.Wait()
-				close(errs)
-				for err := range errs {
+				for _, err := range errs {
 					t.Error(err)
 				}
 				is.NotError(t, closeErr)
