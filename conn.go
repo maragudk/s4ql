@@ -341,8 +341,7 @@ func (c *conn) closeShut(ctx context.Context, shut []*rows) {
 		func(r *rows) {
 			r.mu.Lock()
 			defer r.mu.Unlock()
-			// As in [rows.shut], the error is dropped.
-			_ = r.close()
+			r.shutClose()
 		}(shut[i])
 	}
 }
@@ -450,13 +449,16 @@ func (c *conn) QueryContext(ctx context.Context, query string, args []driver.Nam
 	}
 	if len(r.Columns()) == 0 {
 		// A statement that is no query has run to its end, and holds nothing.
-		return noRows{}, nil
+		return &noRows{ctx: ctx, c: c.c, rows: r}, nil
 	}
 	held := &rows{ctx: ctx, c: c.c, conn: c, rows: r}
 	// The rows of a RETURNING outside a transaction hold nothing, and their statement is committed,
 	// so they are given also when the connector has closed meanwhile, which does not close them.
 	if r.Holds() && !c.c.hold(held) {
 		_ = r.Close()
+		if err := c.c.failed(ctx); err != nil {
+			return nil, err
+		}
 		return nil, c.c.public(ctx, errClosed)
 	}
 	c.mu.Lock()
