@@ -1473,13 +1473,17 @@ async function sqlBox(p) {
   const rows = () => [...p.$("#sql-rows").querySelectorAll("tbody tr")].map((tr) => [...tr.children].map((td) => td.textContent).join(" "));
   const failing = () => p.$("#sql-status").dataset.failing === "true";
 
-  let t0 = p.t;
+  // data-t is in whole ms, and the answer may come at the fake time of Run or less than a ms after it,
+  // so the exact time comes from the page's state.
+  const from = p.win.s4qlPage.t;
   let line = await p.sql(example);
-  const ended = p.win.s4qlPage.box.result;
+  const ended = p.win.s4qlPage.box.result, to = p.win.s4qlPage.t;
   expect(/^a serves \d+ rows?\.$/.test(line) && rows().length > 0 && rows().length <= 5 && rows().every((r) => /^57\d{11}$/.test(r)),
     `Run selects from barcodes: ${line} (${rows().join(", ")})`);
-  expect(!p.win.s4qlPage.playing && p.t > t0 && ended.t <= p.win.s4qlPage.t && p.win.s4qlPage.t - ended.t < 1000,
-    `while paused, Run moves fake time from ${t0} to ${p.win.s4qlPage.t} ms, just past the answer at ${ended.t} ms, and the page stays paused`);
+  expect(!p.win.s4qlPage.playing && ended && from <= ended.t && ended.t <= to && to - ended.t < 1000 && p.t === Math.floor(to),
+    `while paused, Run moves fake time from ${from} to ${to} ms (shown as ${p.t}), just past the answer at ${ended && ended.t} ms, and the page stays paused`);
+  // A statement still on its way keeps Run disabled, and the next one would wait for it forever.
+  if (!ended) throw new Error(`the statement of Run has no answer (${line})`);
 
   line = await p.sql("create table mine (k integer primary key, v text, r real, b blob) strict, without rowid");
   expect(/^a commits [0-9a-f]{8}\.$/.test(line), `the box creates a table of its own: ${line}`);
@@ -1508,7 +1512,7 @@ async function sqlBox(p) {
   // While the connection of a to S3 hangs, a write waits on the paused page, visibly, and fake time
   // stands still until Play.
   await p.press("a", "hang");
-  t0 = p.t;
+  const t0 = p.t;
   line = await p.sql("insert into mine values (4, 'late', null, null)");
   const box = p.$("#sql");
   await p.frames(10);
