@@ -838,3 +838,131 @@ func TestGenerator_Expression(t *testing.T) {
 		}
 	})
 }
+
+func TestGenerator_Conflict(t *testing.T) {
+	t.Run("should write single-column and multi-column conflict targets, DO NOTHING, and DO UPDATE with SET and WHERE", func(t *testing.T) {
+		pools, err := stmttest.NamePools()
+		is.NotError(t, err)
+		g := stmttest.NewGenerator(rand.New(rand.NewPCG(27, 28)), pools)
+		g.Parameters, g.Columns, g.Returning = 2, 3, 2
+		excluded := func(table, col string) stmt.Expression {
+			return stmt.Expression{Kind: stmt.ExprExcluded, Table: stmt.Name{Raw: table}, Column: stmt.Name{Raw: col}}
+		}
+		add := func(a, b stmt.Expression) stmt.Expression {
+			return stmt.Expression{Kind: stmt.ExprAdd, Operands: []stmt.Expression{a, b}}
+		}
+		var tables []string
+		g.Conflict = func(table stmt.Name) (stmt.Conflict, bool) {
+			i := len(tables)
+			tables = append(tables, table.Raw)
+			switch i % 5 {
+			case 0:
+				return stmt.Conflict{}, false
+			case 1:
+				return stmt.Conflict{
+					Target: []stmt.Name{{Raw: "k"}},
+					Action: stmt.DoNothing,
+				}, true
+			case 2:
+				return stmt.Conflict{
+					Target: []stmt.Name{{Raw: "k"}, {Raw: `"v"`}, {Raw: "W"}},
+					Action: stmt.DoNothing,
+				}, true
+			case 3:
+				return stmt.Conflict{
+					Target: []stmt.Name{{Raw: `"k"`}},
+					Action: stmt.DoUpdate,
+					Set: []stmt.Assignment{
+						{Column: stmt.Name{Raw: "v"}, Value: stmt.Term{Expression: add(excluded("excluded", "v"), stmt.Expression{Kind: stmt.ExprValue, Value: stmt.Integer(1)})}},
+						{Column: stmt.Name{Raw: `"s"`}, Value: stmt.Term{Value: stmt.Text("a'b")}},
+					},
+				}, true
+			default:
+				return stmt.Conflict{
+					Target: []stmt.Name{{Raw: "k"}, {Raw: `"k2"`}},
+					Action: stmt.DoUpdate,
+					Set: []stmt.Assignment{
+						{Column: stmt.Name{Raw: "v"}, Value: stmt.Term{Value: stmt.Integer(7)}},
+						{Column: stmt.Name{Raw: "w"}, Value: stmt.Term{Expression: excluded("EXCLUDED", `"w"`)}},
+					},
+					Where: []stmt.Condition{
+						{Column: stmt.Name{Raw: "v"}, Operator: stmt.OpLess, Value: stmt.Term{Value: stmt.Integer(10)}},
+						{Expression: excluded("Excluded", "s"), Operator: stmt.OpIsNotNull},
+					},
+				}, true
+			}
+		}
+		without, singleNothing, multiNothing, updateNoWhere, updateWhere, parameters, doubled := 0, 0, 0, 0, 0, 0, 0
+		for i := range 250 {
+			src, s, args := g.CallOf(stmttest.KindInsert)
+			got, err := stmt.Check(src)
+			is.NotError(t, err, src)
+			is.Equal(t, fmt.Sprintf("%#v", s), fmt.Sprintf("%#v", got), src)
+			ins := s.(*stmt.Insert)
+			is.Equal(t, tables[i], ins.Table.Raw, src)
+			is.Equal(t, len(args), ins.Parameters(), src)
+			switch i % 5 {
+			case 0:
+				without++
+				is.True(t, !ins.Conflict.Present(), src)
+			case 1:
+				singleNothing++
+				is.Equal(t, stmt.DoNothing, ins.Conflict.Action, src)
+				is.Equal(t, 1, len(ins.Conflict.Target), src)
+				is.Equal(t, "k", ins.Conflict.Target[0].Raw, src)
+				is.Equal(t, 0, len(ins.Conflict.Set), src)
+				is.Equal(t, 0, len(ins.Conflict.Where), src)
+			case 2:
+				multiNothing++
+				is.Equal(t, stmt.DoNothing, ins.Conflict.Action, src)
+				is.Equal(t, 3, len(ins.Conflict.Target), src)
+				is.Equal(t, "k", ins.Conflict.Target[0].Raw, src)
+				is.Equal(t, `"v"`, ins.Conflict.Target[1].Raw, src)
+				is.Equal(t, "W", ins.Conflict.Target[2].Raw, src)
+			case 3:
+				updateNoWhere++
+				is.Equal(t, stmt.DoUpdate, ins.Conflict.Action, src)
+				is.Equal(t, 1, len(ins.Conflict.Target), src)
+				is.Equal(t, `"k"`, ins.Conflict.Target[0].Raw, src)
+				is.Equal(t, 2, len(ins.Conflict.Set), src)
+				is.Equal(t, 0, len(ins.Conflict.Where), src)
+				if p := ins.Conflict.Set[1].Value.Parameter; p > 0 {
+					parameters++
+					is.Equal(t, fmt.Sprintf("%#v", stmttest.Argument(stmt.Text("a'b"))), fmt.Sprintf("%#v", args[p-1]), src)
+				} else {
+					is.Equal(t, fmt.Sprintf("%#v", stmt.Text("a'b")), fmt.Sprintf("%#v", ins.Conflict.Set[1].Value.Value), src)
+				}
+				if strings.Contains(src[ins.Conflict.Span.Start:ins.Conflict.Span.End], "==") {
+					doubled++
+				}
+			default:
+				updateWhere++
+				is.Equal(t, stmt.DoUpdate, ins.Conflict.Action, src)
+				is.Equal(t, 2, len(ins.Conflict.Target), src)
+				is.Equal(t, "k", ins.Conflict.Target[0].Raw, src)
+				is.Equal(t, `"k2"`, ins.Conflict.Target[1].Raw, src)
+				is.Equal(t, 2, len(ins.Conflict.Set), src)
+				is.Equal(t, 2, len(ins.Conflict.Where), src)
+				if p := ins.Conflict.Set[0].Value.Parameter; p > 0 {
+					parameters++
+					is.Equal(t, fmt.Sprintf("%#v", stmttest.Argument(stmt.Integer(7))), fmt.Sprintf("%#v", args[p-1]), src)
+				}
+				if p := ins.Conflict.Where[0].Value.Parameter; p > 0 {
+					parameters++
+					is.Equal(t, fmt.Sprintf("%#v", stmttest.Argument(stmt.Integer(10))), fmt.Sprintf("%#v", args[p-1]), src)
+				}
+				is.Equal(t, stmt.OpIsNotNull, ins.Conflict.Where[1].Operator, src)
+				if strings.Contains(src[ins.Conflict.Span.Start:ins.Conflict.Span.End], "==") {
+					doubled++
+				}
+			}
+		}
+		is.Equal(t, 50, without)
+		is.Equal(t, 50, singleNothing)
+		is.Equal(t, 50, multiNothing)
+		is.Equal(t, 50, updateNoWhere)
+		is.Equal(t, 50, updateWhere)
+		is.True(t, parameters > 40, "too few parameters")
+		is.True(t, doubled > 10, "too few ==")
+	})
+}
