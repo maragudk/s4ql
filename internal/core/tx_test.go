@@ -839,80 +839,127 @@ func TestTx_Commit_unknownOutcome(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			s := sim.New(1, sim.Options{})
 			dir := cacheDir(t)
+			var st *simstore.Store
+			var aSetupErr, aCommitErr, aWaitErr, bErr, bWaitErr error
 			is.NotError(t, s.Run(func(ctx context.Context) {
-				st := simstore.New(s, simstore.Options{Latency: 10 * time.Millisecond})
+				st = simstore.New(s, simstore.Options{Latency: 10 * time.Millisecond})
 				ia, ib := s.NewInstance("a"), s.NewInstance("b")
 				sa := newScriptStore(st.Client("a", ia))
+				defer sa.clear()
 
-				aDone := make(chan error, 1)
 				aTask := ia.Go(ctx, "a", func(ctx context.Context) {
 					a, err := core.Open(ctx, ia, sa, filepath.Join(dir, "a.db"), "db", options())
-					is.NotError(t, err)
-					is.NotError(t, a.Wait(ctx))
+					if err != nil {
+						aSetupErr = fmt.Errorf("a open: %w", err)
+						return
+					}
+					defer func() {
+						cctx, cancel := ia.WithTimeout(ctx, 5*time.Minute)
+						defer cancel()
+						_ = a.Close(cctx)
+					}()
+					if err := a.Wait(ctx); err != nil {
+						aSetupErr = fmt.Errorf("a wait: %w", err)
+						return
+					}
 					tx, err := a.Begin(ctx)
-					is.NotError(t, err)
-					is.NotError(t, tx.CreateTable(ctx, tableOf("t", 1, "k", "v")))
-					is.NotError(t, tx.Commit(ctx))
+					if err != nil {
+						aSetupErr = fmt.Errorf("a begin create: %w", err)
+						return
+					}
+					defer func(tx *core.Tx) { _ = tx.Rollback(ctx) }(tx)
+					if err := tx.CreateTable(ctx, tableOf("t", 1, "k", "v")); err != nil {
+						aSetupErr = fmt.Errorf("a create table: %w", err)
+						return
+					}
+					if err := tx.Commit(ctx); err != nil {
+						aSetupErr = fmt.Errorf("a commit create: %w", err)
+						return
+					}
 
 					// The wall clocks of both instances stand at the same instant from here on.
 					ia.StopWall()
 					ib.StopWall()
 
 					tx, err = a.Begin(ctx)
-					is.NotError(t, err)
-					is.NotError(t, tx.Upsert(ctx, "t", row(1, 1)))
+					if err != nil {
+						aSetupErr = fmt.Errorf("a begin upsert: %w", err)
+						return
+					}
+					defer func(tx *core.Tx) { _ = tx.Rollback(ctx) }(tx)
+					if err := tx.Upsert(ctx, "t", row(1, 1)); err != nil {
+						aSetupErr = fmt.Errorf("a upsert: %w", err)
+						return
+					}
 					// The upload of the commit object goes through, and every swap of the manifest is
 					// lost on its way until the test clears the rule.
 					sa.on("swap", "manifest", drop, -1)
-					aDone <- tx.Commit(ctx)
-					cctx, cancel := ia.WithTimeout(ctx, 5*time.Minute)
-					defer cancel()
-					_ = a.Close(cctx)
+					aCommitErr = tx.Commit(ctx)
 				})
 
 				// b takes the lease after a's has run out, begins at the same parent, and makes the
 				// same change.
-				bErr := make(chan error, 1)
 				bTask := ib.Go(ctx, "b", func(ctx context.Context) {
-					is.NotError(t, s.Sleep(ctx, time.Second))
+					if err := s.Sleep(ctx, time.Second); err != nil {
+						bErr = fmt.Errorf("b sleep: %w", err)
+						return
+					}
 					b, err := core.Open(ctx, ib, st.Client("b", ib), filepath.Join(dir, "b.db"), "db", options())
-					is.NotError(t, err)
-					is.NotError(t, b.Wait(ctx))
+					if err != nil {
+						bErr = fmt.Errorf("b open: %w", err)
+						return
+					}
+					defer func() {
+						cctx, cancel := ib.WithTimeout(ctx, 5*time.Minute)
+						defer cancel()
+						_ = b.Close(cctx)
+					}()
+					if err := b.Wait(ctx); err != nil {
+						bErr = fmt.Errorf("b wait: %w", err)
+						return
+					}
 					tx, err := b.Begin(ctx)
-					is.NotError(t, err)
-					is.NotError(t, tx.Upsert(ctx, "t", row(1, 1)))
-					bErr <- tx.Commit(ctx)
-					cctx, cancel := ib.WithTimeout(ctx, 5*time.Minute)
-					defer cancel()
-					_ = b.Close(cctx)
+					if err != nil {
+						bErr = fmt.Errorf("b begin: %w", err)
+						return
+					}
+					defer func(tx *core.Tx) { _ = tx.Rollback(ctx) }(tx)
+					if err := tx.Upsert(ctx, "t", row(1, 1)); err != nil {
+						bErr = fmt.Errorf("b upsert: %w", err)
+						return
+					}
+					bErr = tx.Commit(ctx)
 				})
-				is.NotError(t, bTask.Wait(ctx))
-				is.NotError(t, <-bErr)
+				bWaitErr = bTask.Wait(ctx)
 
 				// a reaches the store again.
 				sa.clear()
-				is.NotError(t, aTask.Wait(ctx))
-				aErr := <-aDone
-
-				// One swap was applied, b's, so a's commit is not acknowledged.
-				is.Error(t, core.ErrNoLease, aErr)
-				is.True(t, !errors.Is(aErr, core.ErrOutcomeUnknown), fmt.Sprint(aErr))
-
-				// The store holds three commit objects: the create of the table, a's, and b's, and the
-				// head of the log is one of them.
-				var commits []string
-				for _, key := range st.Keys() {
-					if strings.Contains(key, "/commits/") {
-						commits = append(commits, key)
-					}
-				}
-				is.Equal(t, 3, len(commits), fmt.Sprint(commits))
-				data, _, ok := st.Object("db/manifest.json")
-				is.True(t, ok, "the store has no manifest")
-				m, err := format.ParseManifest(data)
-				is.NotError(t, err)
-				is.True(t, slices.Contains(commits, commitKey("db", m.Head)), "the head is not among the commit objects")
+				aWaitErr = aTask.Wait(ctx)
 			}))
+
+			is.NotError(t, aWaitErr)
+			is.NotError(t, aSetupErr)
+			is.NotError(t, bWaitErr)
+			is.NotError(t, bErr)
+
+			// One swap was applied, b's, so a's commit is not acknowledged.
+			is.Error(t, core.ErrNoLease, aCommitErr)
+			is.True(t, !errors.Is(aCommitErr, core.ErrOutcomeUnknown), fmt.Sprint(aCommitErr))
+
+			// The store holds three commit objects: the create of the table, a's, and b's, and the
+			// head of the log is one of them.
+			var commits []string
+			for _, key := range st.Keys() {
+				if strings.Contains(key, "/commits/") {
+					commits = append(commits, key)
+				}
+			}
+			is.Equal(t, 3, len(commits), fmt.Sprint(commits))
+			data, _, ok := st.Object("db/manifest.json")
+			is.True(t, ok, "the store has no manifest")
+			m, err := format.ParseManifest(data)
+			is.NotError(t, err)
+			is.True(t, slices.Contains(commits, commitKey("db", m.Head)), "the head is not among the commit objects")
 		})
 	})
 }
@@ -1000,22 +1047,45 @@ func commitObjectsOf(t *testing.T, seed uint64) []string {
 	synctest.Test(t, func(t *testing.T) {
 		s := sim.New(seed, sim.Options{})
 		dir := cacheDir(t)
+		var taskErr, waitErr error
 		is.NotError(t, s.Run(func(ctx context.Context) {
 			st := simstore.New(s, simstore.Options{Latency: 10 * time.Millisecond})
 			inst := s.NewInstance("a")
 			task := inst.Go(ctx, "a", func(ctx context.Context) {
-				d, err := core.Open(ctx, inst, st.Client("a", inst), filepath.Join(dir, "a.db"), "db", options())
-				is.NotError(t, err)
-				is.NotError(t, d.Wait(ctx))
-				for i := range 3 {
-					tx, err := d.Begin(ctx)
-					is.NotError(t, err)
-					is.NotError(t, tx.CreateTable(ctx, tableOf(fmt.Sprint("t", i), 1, "k")))
-					is.NotError(t, tx.Commit(ctx))
-				}
-				is.NotError(t, d.Close(ctx))
+				taskErr = func() error {
+					d, err := core.Open(ctx, inst, st.Client("a", inst), filepath.Join(dir, "a.db"), "db", options())
+					if err != nil {
+						return fmt.Errorf("open: %w", err)
+					}
+					closed := false
+					defer func() {
+						if !closed {
+							cctx, cancel := inst.WithTimeout(ctx, 5*time.Minute)
+							defer cancel()
+							_ = d.Close(cctx)
+						}
+					}()
+					if err := d.Wait(ctx); err != nil {
+						return fmt.Errorf("wait: %w", err)
+					}
+					for i := range 3 {
+						tx, err := d.Begin(ctx)
+						if err != nil {
+							return fmt.Errorf("begin %v: %w", i, err)
+						}
+						defer func(tx *core.Tx) { _ = tx.Rollback(ctx) }(tx)
+						if err := tx.CreateTable(ctx, tableOf(fmt.Sprint("t", i), 1, "k")); err != nil {
+							return fmt.Errorf("create table %v: %w", i, err)
+						}
+						if err := tx.Commit(ctx); err != nil {
+							return fmt.Errorf("commit %v: %w", i, err)
+						}
+					}
+					closed = true
+					return d.Close(ctx)
+				}()
 			})
-			is.NotError(t, task.Wait(ctx))
+			waitErr = task.Wait(ctx)
 			for _, key := range st.Keys() {
 				if strings.Contains(key, "/commits/") {
 					data, _, _ := st.Object(key)
@@ -1023,6 +1093,8 @@ func commitObjectsOf(t *testing.T, seed uint64) []string {
 				}
 			}
 		}))
+		is.NotError(t, waitErr)
+		is.NotError(t, taskErr)
 	})
 	slices.Sort(objects)
 	return objects

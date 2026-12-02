@@ -780,78 +780,188 @@ func fail(t *testing.T, seed uint64) failing {
 	synctest.Test(t, func(t *testing.T) {
 		s := sim.New(seed, sim.Options{Buggify: sim.Buggify{On: true, Activation: 1, Fire: 1}})
 		dir := cacheDir(t)
+		var (
+			waitErr           error
+			taskErr           error
+			done              bool
+			dbErr             error
+			waitStoppedErr    error
+			readStoppedErr    error
+			beginStoppedErr   error
+			man               format.Manifest
+			position          format.Name
+			cacheState        string
+			manAfter          format.Manifest
+			waitAfterSleepErr error
+			againState        string
+			againPos          format.Name
+		)
 		is.NotError(t, s.Run(func(ctx context.Context) {
 			st := simstore.New(s, simstore.Options{Latency: 10 * time.Millisecond})
 			inst := s.NewInstance("a")
-			_ = inst.Go(ctx, "test", func(ctx context.Context) {
-				path := filepath.Join(dir, "a.db")
-				o := options()
-				o.Logger = f.events.logger()
-				d, err := core.Open(ctx, inst, st.Client("a", inst), path, "db", o)
-				is.NotError(t, err)
-				is.NotError(t, d.Wait(ctx))
+			waitErr = inst.Go(ctx, "test", func(ctx context.Context) {
+				taskErr = func() error {
+					path := filepath.Join(dir, "a.db")
+					o := options()
+					o.Logger = f.events.logger()
+					d, err := core.Open(ctx, inst, st.Client("a", inst), path, "db", o)
+					if err != nil {
+						return fmt.Errorf("open: %w", err)
+					}
+					dClosed := false
+					defer func() {
+						if !dClosed {
+							cctx, cancel := inst.WithTimeout(ctx, 5*time.Minute)
+							defer cancel()
+							_ = d.Close(cctx)
+						}
+					}()
+					if err := d.Wait(ctx); err != nil {
+						return fmt.Errorf("wait: %w", err)
+					}
 
-				tx, err := d.Begin(ctx)
-				is.NotError(t, err)
-				is.NotError(t, tx.CreateTable(ctx, tableOf("t1", 1, "k")))
-				is.NotError(t, tx.Upsert(ctx, "t1", row(1)))
-				// The manifest swap is applied, so the commit is acknowledged, whatever the cache does.
-				is.NotError(t, tx.Commit(ctx))
+					tx, err := d.Begin(ctx)
+					if err != nil {
+						return fmt.Errorf("begin: %w", err)
+					}
+					defer func(tx *core.Tx) { _ = tx.Rollback(ctx) }(tx)
+					if err := tx.CreateTable(ctx, tableOf("t1", 1, "k")); err != nil {
+						return fmt.Errorf("create table: %w", err)
+					}
+					if err := tx.Upsert(ctx, "t1", row(1)); err != nil {
+						return fmt.Errorf("upsert: %w", err)
+					}
+					// The manifest swap is applied, so the commit is acknowledged, whatever the cache does.
+					if err := tx.Commit(ctx); err != nil {
+						return fmt.Errorf("commit: %w", err)
+					}
 
-				// By then the instance has stopped: no read starts on a cache that may lack the commit.
-				is.True(t, isDone(d), "the instance has not signalled a stop")
-				for name, err := range map[string]error{"err": d.Err(), "wait": d.Wait(ctx)} {
-					is.Error(t, core.ErrStopped, err, name)
-					is.Error(t, core.ErrLocal, err, name)
-				}
-				is.Error(t, core.ErrLocal, startErr(ctx, d))
-				_, err = d.Begin(ctx)
-				is.Error(t, core.ErrLocal, err)
+					// By then the instance has stopped: no read starts on a cache that may lack the commit.
+					done = isDone(d)
+					dbErr = d.Err()
+					waitStoppedErr = d.Wait(ctx)
+					readStoppedErr = startErr(ctx, d)
+					if tx2, err := d.Begin(ctx); err == nil {
+						_ = tx2.Rollback(ctx)
+					} else {
+						beginStoppedErr = err
+					}
 
-				// The commit is in the log, and the cache has it or not.
-				data, _, _ := st.Object("db/manifest.json")
-				man, err := format.ParseManifest(data)
-				is.NotError(t, err)
-				is.True(t, man.Head != format.EmptyLog, "the log does not have the commit")
-				position, state, err := cacheDump(path)
-				is.NotError(t, err)
-				switch position {
-				case man.Head:
-					f.landed = true
-					is.Equal(t, "t1(k*0): 1", show(state))
-				case format.EmptyLog:
-					is.Equal(t, "", show(state))
-				default:
-					t.Errorf("the cache is at %v", position)
-				}
+					// The commit is in the log, and the cache has it or not.
+					data, _, _ := st.Object("db/manifest.json")
+					man, err = format.ParseManifest(data)
+					if err != nil {
+						return fmt.Errorf("parse manifest: %w", err)
+					}
+					var state map[string][]string
+					position, state, err = cacheDump(path)
+					if err != nil {
+						return fmt.Errorf("cache dump: %w", err)
+					}
+					cacheState = show(state)
 
-				// The instance releases the lease by itself, and does not open itself again.
-				is.NotError(t, inst.Sleep(ctx, 10*time.Second))
-				data, _, _ = st.Object("db/manifest.json")
-				man, err = format.ParseManifest(data)
-				is.NotError(t, err)
-				is.True(t, man.Lease == nil, "the lease is not released")
-				is.Error(t, core.ErrLocal, d.Wait(ctx))
-				is.NotError(t, d.Close(ctx))
+					// The instance releases the lease by itself, and does not open itself again.
+					if err := inst.Sleep(ctx, 10*time.Second); err != nil {
+						return fmt.Errorf("sleep: %w", err)
+					}
+					data, _, _ = st.Object("db/manifest.json")
+					manAfter, err = format.ParseManifest(data)
+					if err != nil {
+						return fmt.Errorf("parse manifest after sleep: %w", err)
+					}
+					waitAfterSleepErr = d.Wait(ctx)
+					dClosed = true
+					if err := d.Close(ctx); err != nil {
+						return fmt.Errorf("close: %w", err)
+					}
 
-				// Opening it again shows the transaction, once, whichever way the cache failed.
-				again, err := core.Open(ctx, inst, st.Client("again", inst), path, "db", options())
-				is.NotError(t, err)
-				is.NotError(t, again.Wait(ctx))
-				rd, err := again.Reader(ctx)
-				is.NotError(t, err)
-				r, err := rd.Read(ctx)
-				is.NotError(t, err)
-				state, err = dump(ctx, r)
-				is.NotError(t, err)
-				is.Equal(t, "t1(k*0): 1", show(state))
-				is.Equal(t, man.Head, r.Position())
-				is.NotError(t, r.Close(ctx))
-				is.NotError(t, rd.Close(ctx))
-				// Under buggify the next commit stops the instance again, so it is closed as it is.
-				is.NotError(t, again.Close(ctx))
+					// Opening it again shows the transaction, once, whichever way the cache failed.
+					again, err := core.Open(ctx, inst, st.Client("again", inst), path, "db", options())
+					if err != nil {
+						return fmt.Errorf("open again: %w", err)
+					}
+					againClosed := false
+					defer func() {
+						if !againClosed {
+							cctx, cancel := inst.WithTimeout(ctx, 5*time.Minute)
+							defer cancel()
+							_ = again.Close(cctx)
+						}
+					}()
+					if err := again.Wait(ctx); err != nil {
+						return fmt.Errorf("wait again: %w", err)
+					}
+					rd, err := again.Reader(ctx)
+					if err != nil {
+						return fmt.Errorf("reader again: %w", err)
+					}
+					rdClosed := false
+					defer func() {
+						if !rdClosed {
+							_ = rd.Close(ctx)
+						}
+					}()
+					r, err := rd.Read(ctx)
+					if err != nil {
+						return fmt.Errorf("read again: %w", err)
+					}
+					rClosed := false
+					defer func() {
+						if !rClosed {
+							_ = r.Close(ctx)
+						}
+					}()
+					state, err = dump(ctx, r)
+					if err != nil {
+						return fmt.Errorf("dump again: %w", err)
+					}
+					againState = show(state)
+					againPos = r.Position()
+					rClosed = true
+					if err := r.Close(ctx); err != nil {
+						return fmt.Errorf("close read: %w", err)
+					}
+					rdClosed = true
+					if err := rd.Close(ctx); err != nil {
+						return fmt.Errorf("close reader: %w", err)
+					}
+					// Under buggify the next commit stops the instance again, so it is closed as it is.
+					againClosed = true
+					if err := again.Close(ctx); err != nil {
+						return fmt.Errorf("close again: %w", err)
+					}
+					return nil
+				}()
 			}).Wait(ctx)
 		}))
+
+		is.NotError(t, waitErr)
+		is.NotError(t, taskErr)
+
+		is.True(t, done, "the instance has not signalled a stop")
+		for name, err := range map[string]error{"err": dbErr, "wait": waitStoppedErr} {
+			is.Error(t, core.ErrStopped, err, name)
+			is.Error(t, core.ErrLocal, err, name)
+		}
+		is.Error(t, core.ErrLocal, readStoppedErr)
+		is.Error(t, core.ErrLocal, beginStoppedErr)
+
+		is.True(t, man.Head != format.EmptyLog, "the log does not have the commit")
+		switch position {
+		case man.Head:
+			f.landed = true
+			is.Equal(t, "t1(k*0): 1", cacheState)
+		case format.EmptyLog:
+			is.Equal(t, "", cacheState)
+		default:
+			t.Errorf("the cache is at %v", position)
+		}
+
+		is.True(t, manAfter.Lease == nil, "the lease is not released")
+		is.Error(t, core.ErrLocal, waitAfterSleepErr)
+
+		is.Equal(t, "t1(k*0): 1", againState)
+		is.Equal(t, manAfter.Head, againPos)
 	})
 	return f
 }

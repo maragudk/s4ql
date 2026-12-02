@@ -40,8 +40,9 @@ type rows struct {
 	mu sync.Mutex
 	// loop over the rows, from the first call of Next on.
 	loop *loop
-	// closed is set once the rows are closed, and panicked if Next raised a panic of the loop.
-	closed, panicked bool
+	// closed is set once the rows are closed, byConnector if the connector closed them before
+	// [rows.Close] was called, and panicked if Next raised a panic of the loop.
+	closed, byConnector, panicked bool
 }
 
 var (
@@ -120,8 +121,9 @@ func (r *rows) ColumnTypeDatabaseTypeName(index int) string {
 }
 
 // Next row into dest, or [io.EOF] after the last. On rows that the connector has closed, it gives
-// the error of an instance that was closed, and never the end of the rows. It raises a panic of the
-// loop over the rows, after it has closed them, and gives an internal error after that.
+// the stop if the instance stopped for a failure before its close, and else the error of an instance
+// that was closed, and never the end of the rows. It raises a panic of the loop over the rows, after
+// it has closed them, and gives an internal error after that.
 func (r *rows) Next(dest []driver.Value) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -129,6 +131,9 @@ func (r *rows) Next(dest []driver.Value) error {
 		return r.c.public(r.ctx, fmt.Errorf("%w: the query panicked", engine.ErrInternal))
 	}
 	if r.closed {
+		if err := r.c.failed(r.ctx); err != nil {
+			return err
+		}
 		return r.c.public(r.ctx, errClosed)
 	}
 
@@ -172,17 +177,23 @@ func (r *rows) Next(dest []driver.Value) error {
 // Close the rows, and end the read transaction of the query, unless it has ended. It gives the
 // error of the end of the transaction, and else, on an instance that has stopped for a cause other
 // than the close of the database, an error that matches [ErrStopped] and carries the cause, as
-// [engine.Rows.Close] says: but for the rows of a RETURNING outside a transaction, whose statement
-// is committed. It gives an internal error if the loop over the rows panicked in that end, or else
-// the error of the close of the connection, if that was left to the rows; see [conn.Close].
+// [engine.Rows.Close] says (also when the connector closed the rows after that failure stop), but
+// for the rows of a RETURNING outside a transaction, whose statement is committed. It gives an
+// internal error if the loop over the rows panicked in that end, or else the error of the close of
+// the connection, if that was left to the rows; see [conn.Close].
 func (r *rows) Close() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.byConnector {
+		r.byConnector = false
+		return r.c.failed(r.ctx)
+	}
 	return r.c.public(r.ctx, r.close())
 }
 
 // shut is the close of the rows by the connector. It drops the error of the close: the task has
-// logged a panic.
+// logged a panic, and [rows.Close] and [rows.Next] ask the connector for a failure stop of the
+// instance afterwards; see [connector.failed].
 //
 // database/sql makes no call of the rows while a call of their connection runs, but the connector
 // closes them from a goroutine of its own, and the close touches the state of the connection of the
@@ -209,6 +220,16 @@ func (r *rows) shut() {
 		c.mu.Lock()
 		c.freeLocked(r.ctx)
 	}()
+	r.shutClose()
+}
+
+// shutClose closes the rows on behalf of the connector, with mu held, unless they are already
+// closed.
+func (r *rows) shutClose() {
+	if r.closed {
+		return
+	}
+	r.byConnector = true
 	_ = r.close()
 }
 
@@ -241,20 +262,36 @@ func (r *rows) close() (err error) {
 }
 
 // noRows are the rows of a statement that is no query: no columns and no rows. They hold nothing,
-// and their statement has run to its end, so their close returns nil also after a stop, as the close
-// of the rows of a RETURNING outside a transaction does.
-type noRows struct{}
+// and their statement has run to its end. Outside a transaction the statement is committed, so
+// [noRows.Close] returns nil also after a stop; in a transaction it delegates to [engine.Rows.Close],
+// which gives the stop after a failure stop.
+type noRows struct {
+	ctx  context.Context
+	c    *connector
+	rows *engine.Rows
 
-func (noRows) Columns() []string {
+	mu     sync.Mutex
+	closed bool
+}
+
+var _ driver.Rows = (*noRows)(nil)
+
+func (*noRows) Columns() []string {
 	return nil
 }
 
-func (noRows) Next([]driver.Value) error {
+func (*noRows) Next([]driver.Value) error {
 	return io.EOF
 }
 
-func (noRows) Close() error {
-	return nil
+func (r *noRows) Close() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return nil
+	}
+	r.closed = true
+	return r.c.public(r.ctx, r.rows.Close())
 }
 
 // value of v for database/sql: an int64, a float64, a string, a []byte, or nil for NULL. A []byte is
