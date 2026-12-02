@@ -385,7 +385,7 @@ type Term struct {
 	// Subquery is the number of the scalar subquery that gives the value, from 1, in the Subqueries
 	// of the statement, or 0 if the value is a literal or a parameter. Only the value of a condition
 	// of the WHERE of a [Select], an [Update], or a [Delete] is one, never the value of a condition
-	// of a subquery itself.
+	// of a subquery itself. The value of a condition of [OpExists] names its subquery so too.
 	Subquery int
 	// Expression that gives the value, or the zero Expression for a plain value; see
 	// [Expression.Present]. With one, Value is nil, Parameter 0, and Subquery 0. It is an operator or
@@ -399,13 +399,16 @@ type Term struct {
 }
 
 // parametersOf the term t of a statement whose subqueries are subqueries: 1 for a parameter, those of
-// its select for a subquery, those of its expression, and 0 for a literal and for the zero Term.
+// its select for a subquery, those of its expression, those of the select of an [ExprExists], and 0
+// for a literal and for the zero Term.
 func parametersOf(t Term, subqueries []Select) int {
 	switch {
 	case t.Parameter > 0:
 		return 1
 	case t.Subquery > 0:
 		return subqueries[t.Subquery-1].Parameters()
+	case t.Expression.Kind == ExprExists:
+		return subqueries[t.Expression.Subquery-1].Parameters()
 	}
 	return t.Expression.parameters()
 }
@@ -422,6 +425,11 @@ func parametersOf(t Term, subqueries []Select) int {
 // negation is never an [ExprConcat] or an [ExprCall], which give text, and an operand of || or the
 // argument of a function is never a number, an operator of arithmetic, or a negation.
 //
+// A comparison, [ExprCompare], a test for NULL, [ExprIsNull], and [ExprExists] give the integer 1 or
+// 0, or NULL, and stand only as the whole value of a [ResultColumn]: never as an operand, so that no
+// operator computes with the value of a condition. An operand of a comparison or of a test for NULL is
+// any other expression, and may be the literal NULL, which is no operand elsewhere.
+//
 // A - directly before a number is part of the literal, as SQLite codes it, so `-5` is the value -5
 // and never the negation of 5, and `-9223372036854775808` is the smallest integer of 64 bits. Every
 // other - before an operand is [ExprNegate].
@@ -429,8 +437,9 @@ type Expression struct {
 	// Kind of the node, or 0 for no expression.
 	Kind ExpressionKind
 	// Value of the literal of [ExprValue]: an [Integer] or a [Real], with its sign, as an operand of
-	// arithmetic; a [Text] as an operand of || or the argument of a function; or a [Blob] as the
-	// argument of [FuncHex]. Never [Null]. Nil for every other kind.
+	// arithmetic; a [Text] as an operand of || or the argument of a function; a [Blob] as the
+	// argument of [FuncHex]; or any of them or [Null] as an operand of [ExprCompare] or [ExprIsNull].
+	// [Null] nowhere else. Nil for every other kind.
 	Value Value
 	// Parameter of [ExprParameter]: its number, from 1, numbered with every other parameter of the
 	// statement in the order of the text. 0 for every other kind.
@@ -443,9 +452,17 @@ type Expression struct {
 	Table Name
 	// Function of [ExprCall], and 0 for every other kind.
 	Function Function
-	// Operands of an operator or a call, in the order of the text: one for [ExprNegate], two, the left
-	// and the right, for [ExprAdd], [ExprSubtract], [ExprMultiply], [ExprDivide], and [ExprConcat], and
-	// the one argument for [ExprCall]. Nil for a literal, a parameter, a column, and excluded.c.
+	// Operator of [ExprCompare], one of [OpEqual] to [OpGreaterOrEqual], as it compares the left
+	// operand with the right one, and of [ExprIsNull], [OpIsNull] or [OpIsNotNull]. 0 for every other
+	// kind.
+	Operator Operator
+	// Subquery of [ExprExists]: the number, from 1, of its select in the Subqueries of the statement.
+	// 0 for every other kind.
+	Subquery int
+	// Operands of an operator or a call, in the order of the text: one for [ExprNegate] and
+	// [ExprIsNull], two, the left and the right, for [ExprAdd], [ExprSubtract], [ExprMultiply],
+	// [ExprDivide], [ExprConcat], and [ExprCompare], and the one argument for [ExprCall]. Nil for a
+	// literal, a parameter, a column, excluded.c, and [ExprExists].
 	Operands []Expression
 	// Span of the node in the text, from its first token to the end of its last, without parentheses
 	// around the node itself and with those around its operands. That of a literal holds its sign.
@@ -480,12 +497,27 @@ const (
 	// ExprExcluded is excluded.c, the value of the column c of the row that an insert proposes, in
 	// the DO UPDATE of its [Conflict].
 	ExprExcluded
+	// ExprCompare is a comparison of its two operands by its Operator: 1 where it holds, 0 where it
+	// does not, and NULL where an operand is NULL.
+	ExprCompare
+	// ExprIsNull is IS NULL or IS NOT NULL of its one operand, by its Operator: 1 or 0, never NULL.
+	ExprIsNull
+	// ExprExists is EXISTS and a select in parentheses, its Subquery: 1 where the select gives a row,
+	// and 0 where it gives none.
+	ExprExists
 )
 
 // String of the kind: the operator as SQL writes it, such as + or - for both a negation and a
-// subtraction, or "value", "parameter", "column", "call", or "excluded", or "" for no kind.
+// subtraction, or "value", "parameter", "column", "call", "excluded", "comparison", "IS NULL", or
+// "EXISTS", or "" for no kind.
 func (k ExpressionKind) String() string {
 	switch k {
+	case ExprCompare:
+		return "comparison"
+	case ExprIsNull:
+		return "IS NULL"
+	case ExprExists:
+		return "EXISTS"
 	case ExprExcluded:
 		return "excluded"
 	case ExprConcat:
@@ -572,9 +604,10 @@ func (e Expression) parameters() int {
 type Select struct {
 	Span Span
 	// Table of the FROM clause, or the zero Name for a select without FROM, as [Select.HasTable]
-	// reports. A select without FROM has no WHERE, no ORDER BY, no LIMIT, and no subqueries, and is
-	// never a subquery. Its select list names no table, so SQLite gives `no tables specified` for a *
-	// in it, and `no such column` for a name, which the pass does not decide.
+	// reports. A select without FROM has no WHERE, no ORDER BY, and no LIMIT, and no subqueries but
+	// those of EXISTS in its select list, and is never a subquery. Its select list names no table, so
+	// SQLite gives `no tables specified` for a * in it, and `no such column` for a name, which the pass
+	// does not decide.
 	Table Name
 	// Columns that the select list names, in the order of the text, each as often as the list names
 	// it, or nil for *, which is every column in the order of the table. This holds for a select list
@@ -584,7 +617,8 @@ type Select struct {
 	// Results holds the select list, in the order of the text, when it is more than * alone or columns
 	// alone without an alias: when it has a literal, a parameter, an expression, an alias, or * beside
 	// another result column. It is nil for every other select list, which Columns holds, and for a
-	// subquery, whose select list is one column or *.
+	// scalar subquery, whose select list is one column or *. The select list of the subquery of EXISTS
+	// is any that a select takes, but that no result column of it has an alias.
 	Results []ResultColumn
 	// Where holds the conditions of the WHERE clause, in the order of the text, which are joined by
 	// AND, so that a row is read only if it meets every one, or nil if the statement has no WHERE.
@@ -606,20 +640,24 @@ type Select struct {
 	// conditions. It is the zero Term, which is neither, if the statement has no LIMIT; see
 	// [Select.Limited].
 	Limit Term
-	// Subqueries holds the scalar subqueries of the WHERE clause, in the order of the text, which the
-	// values of its conditions name by their [Term.Subquery], or nil if it has none.
+	// Subqueries holds the subqueries of the statement, in the order of the text, or nil if it has
+	// none: those of EXISTS in the select list, which an [ExprExists] names by its Subquery, and then
+	// the scalar subqueries and those of EXISTS of the WHERE clause, which the values of its conditions
+	// name by their [Term.Subquery].
 	//
 	// The value of a condition whose Term.Subquery is k is the value that the k-th subquery gives:
 	// the value of its one column in the first row that it gives, or NULL if it gives no row. SQLite
 	// computes it once, from the rows as they are before the statement changes any, also when the
-	// subquery reads the table that an update or a delete changes.
+	// subquery reads the table that an update or a delete changes. A condition of [OpExists] holds
+	// where its subquery gives a row.
 	//
-	// A subquery is a Select of one table, with the WHERE, ORDER BY, and LIMIT of a select, and with
-	// one result column: the name of a column, or *, which SQLite takes only for a table of one
-	// column. Its conditions hold no subquery of their own, so its Subqueries is nil. Its parameters
-	// are numbered with those of the statement, in the order of the text: those before the subquery
-	// come before its own, and those after it after them. Its Span is the bytes from its SELECT to the
-	// end of its last token, without the parentheses, which the Span of the Term holds.
+	// A subquery is a Select of one table, with the WHERE, ORDER BY, and LIMIT of a select. A scalar
+	// subquery has one result column: the name of a column, or *, which SQLite takes only for a table
+	// of one column. The subquery of EXISTS has any select list, as [Select.Results] says, which SQLite
+	// does not compute. Its conditions hold no subquery of their own, so its Subqueries is nil. Its
+	// parameters are numbered with those of the statement, in the order of the text: those before the
+	// subquery come before its own, and those after it after them. Its Span is the bytes from its
+	// SELECT to the end of its last token, without the parentheses, which the Span of the Term holds.
 	//
 	// Whether a name of a subquery is one of its own table, or one of the table of the statement,
 	// which SQLite takes it for when its own table does not have it, depends on the tables, so it is
@@ -648,8 +686,9 @@ type ResultColumn struct {
 	// column, unless it has an alias, and gives it the declared type of the column, also with one.
 	Column Name
 	// Value of a result column that is neither * nor a column alone: a literal, a parameter, or an
-	// expression, as the value of an assignment is, and never a subquery; or the zero Term. SQLite
-	// gives it no declared type.
+	// expression, as the value of an assignment is, or a comparison, a test for NULL, or EXISTS, as an
+	// [Expression] of [ExprCompare], [ExprIsNull], or [ExprExists]; never a scalar subquery; or the zero
+	// Term. SQLite gives it no declared type.
 	Value Term
 	// Alias after AS, bare or in double quotes, and never empty, which SQLite names the result column
 	// by; or the zero Name. Two result columns may have one alias, and an alias may be the name of a
@@ -693,6 +732,10 @@ type OrderColumn struct {
 // where neither side is a column alone. Where both sides are a column alone, the condition tests
 // the left one, and its Value is the right one, an [Expression] of [ExprColumn]. The two sides of a
 // comparison never are both without a column.
+//
+// A condition of [OpExists] is EXISTS and a subquery, which its Value names by its Subquery, with no
+// Column and no Expression; it holds where the subquery gives a row. It stands in the WHERE of a
+// select, an update, or a delete, and not in a subquery or in DO UPDATE.
 type Condition struct {
 	// Column that the condition tests, or the zero Name if Expression is present. Whether the table
 	// has it is not decided here.
@@ -728,6 +771,8 @@ const (
 	OpGreaterOrEqual
 	OpIsNull
 	OpIsNotNull
+	// OpExists is EXISTS of the subquery of the value of a condition.
+	OpExists
 )
 
 // String of the operator as SQL writes it, such as = or IS NOT NULL, or "" for no operator.
@@ -749,13 +794,15 @@ func (o Operator) String() string {
 		return "IS NULL"
 	case OpIsNotNull:
 		return "IS NOT NULL"
+	case OpExists:
+		return "EXISTS"
 	}
 	return ""
 }
 
 // Swapped gives the operator that compares as o does with its two sides swapped: > for <, >= for
-// <=, and = and != themselves. A test for NULL has one side, and gives no operator, as no operator
-// gives.
+// <=, and = and != themselves. A test for NULL and EXISTS have one side, and give no operator, as no
+// operator gives.
 func (o Operator) Swapped() Operator {
 	switch o {
 	case OpEqual, OpNotEqual:
@@ -909,13 +956,13 @@ func (s *Insert) Parameters() int {
 	return n + conditionParameters(s.Conflict.Where, nil)
 }
 
-// Parameters of the statement: the number of the parameters of its select list, then of the values
-// of its conditions that are a parameter, with those of its subqueries, and one more if its LIMIT is
-// a parameter, which comes after them in the text.
+// Parameters of the statement: the number of the parameters of its select list, with those of the
+// subqueries of its EXISTS, then of the values of its conditions that are a parameter, with those of
+// its subqueries, and one more if its LIMIT is a parameter, which comes after them in the text.
 func (s *Select) Parameters() int {
 	n := conditionParameters(s.Where, s.Subqueries)
 	for _, r := range s.Results {
-		n += parametersOf(r.Value, nil)
+		n += parametersOf(r.Value, s.Subqueries)
 	}
 	if s.Limit.Parameter > 0 {
 		n++

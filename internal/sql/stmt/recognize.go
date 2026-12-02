@@ -38,13 +38,18 @@ type recognizer struct {
 	// before it in the text, and the recognizer takes the tokens in the order of the text, inside a
 	// subquery too.
 	parameters int
-	// subqueries of the WHERE of the statement that the recognizer has read so far, in the order of
-	// the text, and the height of the select of each, as [recognizer.selectOf] gives it.
+	// subqueries of the statement that the recognizer has read so far, of EXISTS in its select list
+	// and of its WHERE, in the order of the text, and the height of the select of each, as
+	// [recognizer.selectOf] gives it.
 	subqueries []Select
 	heights    []int
 	// inner is the closing parenthesis of the subquery whose select the recognizer reads, or the
 	// absent token outside a subquery.
 	inner ast.Token
+	// exists reports whether the select that the recognizer is about to read is the subquery of
+	// EXISTS, whose select list is any that a select takes, and inResult whether it reads a result
+	// column of a select list, where a condition gives a value, as [recognizer.result] says.
+	exists, inResult bool
 	// parentheses of an expression that the recognizer reads, which are open at the next token.
 	parentheses int
 	// doUpdate reports whether the recognizer reads the DO UPDATE of an ON CONFLICT clause, where a
@@ -747,7 +752,9 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	start := r.take(core.Select).Offset
 	var columns []Name
 	var results []ResultColumn
-	if r.inner.Present() {
+	exists := r.exists
+	r.exists = false
+	if r.inner.Present() && !exists {
 		for i, rc := range core.Columns {
 			if i > 0 {
 				r.take(core.Commas[i-1])
@@ -797,14 +804,19 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 		s.Limit = r.limit(core.Limit)
 		height = max(height, 2)
 	}
+	if !r.inner.Present() {
+		// Those of EXISTS in the select list too, also without a WHERE.
+		s.Subqueries = r.subqueries
+	}
 	s.Span = Span{Start: start, End: r.tokens[r.next-1].End()}
 	return s, height
 }
 
 // withoutFrom: the select of core without FROM, a statement and no subquery, whose select list the
-// recognizer has read from start as columns and results, as [recognizer.selectList] gives them. It
-// gives one row. SQLite takes WHERE, ORDER BY, and LIMIT after the select list too, which the pass
-// does not support there; any other clause is not taken, so it is not supported by its own name.
+// recognizer has read from start as columns and results, as [recognizer.selectList] gives them, with
+// the subqueries of its EXISTS. It gives one row. SQLite takes WHERE, ORDER BY, and LIMIT after the
+// select list too, which the pass does not support there; any other clause is not taken, so it is
+// not supported by its own name.
 func (r *recognizer) withoutFrom(core *ast.SimpleSelect, start int, columns []Name, results []ResultColumn) *Select {
 	switch {
 	case core.Where != nil && r.isNext(core.Where.Where):
@@ -814,7 +826,33 @@ func (r *recognizer) withoutFrom(core *ast.SimpleSelect, start int, columns []Na
 	case core.Limit != nil && r.isNext(core.Limit.Limit):
 		r.reject("LIMIT without FROM")
 	}
-	return &Select{Columns: columns, Results: results, Span: Span{Start: start, End: r.tokens[r.next-1].End()}}
+	return &Select{Columns: columns, Results: results, Subqueries: r.subqueries, Span: Span{Start: start, End: r.tokens[r.next-1].End()}}
+}
+
+// existsSubquery e, EXISTS and SELECT and its clauses in parentheses, as [recognizer.selectOf] reads
+// them for a select list of any form, as the whole value of a result column or as a condition of the
+// WHERE of a statement, and not in a subquery. It adds the select to the subqueries of the statement,
+// and gives its number, its span from EXISTS to the closing parenthesis, and its height as SQLite
+// counts it, one more than that of its select. deep names what is deeper than SQLite's limit there.
+func (r *recognizer) existsSubquery(e *ast.Exists, deep string) (int, Span, int) {
+	if r.inner.Present() {
+		r.reject("subquery in a subquery")
+	}
+	r.accept(e)
+	start := r.take(e.Exists).Offset
+	r.take(e.LParen)
+	inResult := r.inResult
+	r.inner, r.exists, r.inResult = e.RParen, true, false
+	s, height := r.selectOf(e.Select)
+	r.inner, r.inResult = ast.Token{}, inResult
+	if height+1 > maxDepth && r.isNext(e.RParen) {
+		// SQLite gives `Expression tree is too large (maximum depth 1000)` while it parses.
+		r.reject(deep)
+	}
+	r.take(e.RParen)
+	r.subqueries = append(r.subqueries, *s)
+	r.heights = append(r.heights, height)
+	return len(r.subqueries), Span{Start: start, End: e.RParen.End()}, height + 1
 }
 
 // subquery sq, the value of a comparison: SELECT and its clauses in parentheses, as
@@ -1159,7 +1197,8 @@ var comparisons = map[token.Kind]Operator{
 }
 
 // condition e of a WHERE clause: two operands compared with one of the operators of [comparisons],
-// or a column IS NULL or IS NOT NULL. It gives the condition and its height as SQLite counts it. An
+// a column IS NULL or IS NOT NULL, or EXISTS and a subquery, as [recognizer.existsSubquery] reads it,
+// but in DO UPDATE. It gives the condition and its height as SQLite counts it. An
 // operand is a column, a literal, a parameter, a scalar subquery, or an expression, as
 // [recognizer.operand] reads it, and one of the two has a column.
 //
@@ -1175,6 +1214,13 @@ func (r *recognizer) condition(e ast.Expr) (Condition, int) {
 	switch e := e.(type) {
 	case *ast.Is:
 		return r.isCondition(e)
+	case *ast.Exists:
+		if r.doUpdate {
+			// SQLite takes EXISTS there, whose subquery can name the columns of both rows.
+			r.unexpected()
+		}
+		k, span, height := r.existsSubquery(e, "WHERE deeper than SQLite's limit")
+		return Condition{Operator: OpExists, Value: Term{Subquery: k, Span: span}}, height
 	case *ast.Unary:
 		if e.Op.Kind == token.Not {
 			r.reject("NOT operator")
@@ -1379,6 +1425,25 @@ func (p place) refusal(what string) string {
 // its operand, or after the call, for another. A plain value is read by [recognizer.term], so a
 // literal here is the operand of an operator or the argument of a call.
 func (r *recognizer) expression(e ast.Expr, deep string, p place) (Expression, int) {
+	if r.inResult {
+		// In a result column, a condition that is no operand of anything is a value, which
+		// [recognizer.result] reads; here it is an operand.
+		switch x := e.(type) {
+		case *ast.Binary:
+			switch {
+			case comparisons[x.Op.Kind] != 0:
+				r.reject("comparison as an operand")
+			case x.Op.Kind == token.And:
+				r.reject("AND as a value")
+			case x.Op.Kind == token.Or:
+				r.reject("OR as a value")
+			}
+		case *ast.Is:
+			r.reject("comparison as an operand")
+		case *ast.Exists:
+			r.reject("EXISTS as an operand")
+		}
+	}
 	switch x := e.(type) {
 	case *ast.Paren:
 		return r.parenthesized(x, deep, p)
@@ -1584,6 +1649,15 @@ func (r *recognizer) parenthesized(p *ast.Paren, deep string, at place) (Express
 		if _, ok := x.X.(*ast.Literal); ok && x.Op.Kind == token.Minus {
 			r.reject("parentheses")
 		}
+	case *ast.Is, *ast.Exists:
+		if r.inResult {
+			// Parentheses around a condition, which hold nothing of their own either.
+			r.reject("parentheses")
+		}
+	case *ast.Binary:
+		if r.inResult && (comparisons[x.Op.Kind] != 0 || x.Op.Kind == token.And || x.Op.Kind == token.Or) {
+			r.reject("parentheses")
+		}
 	}
 	r.accept(p)
 	r.take(p.LParen)
@@ -1762,21 +1836,18 @@ func (r *recognizer) result(rc *ast.ResultColumn) ResultColumn {
 		r.accept(ref)
 		res.Column = r.name(ref.Column)
 	} else {
-		switch x := rc.Expr.(type) {
-		case *ast.Is:
-			r.reject("comparison as a result column")
-		case *ast.Binary:
-			if comparisons[x.Op.Kind] != 0 {
-				r.reject("comparison as a result column")
-			}
-		}
+		inResult := r.inResult
+		r.inResult = true
 		r.accept(rc)
-		if plainValue(rc.Expr) {
+		if x, ok := r.conditionValue(rc.Expr); ok {
+			res.Value = Term{Expression: x, Span: spanOf(rc.Expr)}
+		} else if plainValue(rc.Expr) {
 			res.Value = r.term(rc.Expr)
 		} else {
 			x, _ := r.expression(rc.Expr, "expression deeper than SQLite's limit", anywhere)
 			res.Value = Term{Expression: x, Span: spanOf(rc.Expr)}
 		}
+		r.inResult = inResult
 		if !rc.Alias.Present() {
 			// SQLite names the value by the text from its first token up to the next token after
 			// it, without the spaces at its end. The last value of a select without FROM and without
@@ -1793,10 +1864,78 @@ func (r *recognizer) result(rc *ast.ResultColumn) ResultColumn {
 		if !rc.As.Present() && r.isNext(rc.Alias) {
 			r.reject("alias without AS")
 		}
+		if r.inner.Present() {
+			// The select list of the subquery of EXISTS: SQLite takes the alias for its result column in
+			// the WHERE and the ORDER BY of the subquery, which its lookups of names do not know.
+			r.reject("alias in a subquery")
+		}
 		r.take(rc.As)
 		res.Alias = r.name(rc.Alias)
 	}
 	return res
+}
+
+// conditionValue e of a result column, and true, if e is a condition, which gives a value there: a
+// comparison of two operands, as [recognizer.comparisonOperand] reads them, by one of the operators of
+// [comparisons]; an operand IS NULL or IS NOT NULL; or EXISTS and a subquery, as
+// [recognizer.existsSubquery] reads it. A condition as an operand of another is not supported, as
+// [recognizer.expression] says, nor are AND, OR, and NOT between conditions. For any other e, it gives
+// false and takes nothing.
+func (r *recognizer) conditionValue(e ast.Expr) (Expression, bool) {
+	const deep = "expression deeper than SQLite's limit"
+	switch x := e.(type) {
+	case *ast.Exists:
+		k, span, _ := r.existsSubquery(x, deep)
+		return Expression{Kind: ExprExists, Subquery: k, Span: span}, true
+	case *ast.Is:
+		r.accept(x)
+		operand, height := r.comparisonOperand(x.X)
+		if height+1 > maxDepth {
+			r.reject(deep)
+		}
+		op := OpIsNull
+		r.take(x.Is)
+		if x.Not.Present() {
+			r.take(x.Not)
+			op = OpIsNotNull
+		}
+		if x.Distinct.Present() {
+			r.reject("IS DISTINCT FROM")
+		}
+		if !isNull(x.Y) {
+			switch x.Y.(type) {
+			case *ast.Literal, *ast.Variable, *ast.ColumnRef, *ast.Unary, *ast.Subquery:
+				r.reject("IS with a value other than NULL")
+			}
+			r.unexpected()
+		}
+		r.take(x.Y.(*ast.Literal).Value)
+		return Expression{Kind: ExprIsNull, Operator: op, Operands: []Expression{operand}, Span: spanOf(e)}, true
+	case *ast.Binary:
+		op := comparisons[x.Op.Kind]
+		if op == 0 {
+			return Expression{}, false
+		}
+		r.accept(x)
+		left, hl := r.comparisonOperand(x.X)
+		if hl+1 > maxDepth {
+			r.reject(deep)
+		}
+		r.take(x.Op)
+		right, hr := r.comparisonOperand(x.Y)
+		if hr+1 > maxDepth {
+			r.reject(deep)
+		}
+		return Expression{Kind: ExprCompare, Operator: op, Operands: []Expression{left, right}, Span: spanOf(e)}, true
+	}
+	return Expression{}, false
+}
+
+// comparisonOperand e of a comparison or a test for NULL of a result column: an expression, as
+// [recognizer.expression] reads it at the place that takes every expression, a literal NULL among
+// them, and its height. A scalar subquery there is not supported, nor is a condition.
+func (r *recognizer) comparisonOperand(e ast.Expr) (Expression, int) {
+	return r.expression(e, "expression deeper than SQLite's limit", anywhere)
 }
 
 // drop: DROP TABLE table, or DROP INDEX index, each with an optional IF EXISTS.

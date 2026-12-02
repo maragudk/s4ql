@@ -972,10 +972,7 @@ var checkCases = []checkCase{
 	{name: "an empty alias", src: `select v as "" from t`, err: "s4ql: not supported: empty name (at offset 12)"},
 	{name: "an alias without AS of an expression", src: "select v + 1 n from t", err: "s4ql: not supported: alias without AS (at offset 13)"},
 	{name: "AS without an alias", src: "select v as from t", err: `near "from": syntax error`},
-	{name: "a comparison as a result column", src: "select v = 1 from t", err: "s4ql: not supported: comparison as a result column (at offset 7)"},
-	{name: "a test for NULL as a result column", src: "select v is null from t", err: "s4ql: not supported: comparison as a result column (at offset 7)"},
 	{name: "count(*) as a result column", src: "select count(*) from t", err: "s4ql: not supported: function other than lower or hex (at offset 7)"},
-	{name: "EXISTS as a result column", src: "select exists (select k from u) from t", err: "s4ql: not supported: EXISTS (at offset 7)"},
 	{name: "DISTINCT before an expression", src: "select distinct v + 1 from t", err: "s4ql: not supported: DISTINCT or ALL (at offset 7)"},
 	{name: "an expression without FROM", src: "select 1 + 1",
 		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 12}, Results: []stmt.ResultColumn{
@@ -1008,12 +1005,79 @@ var checkCases = []checkCase{
 	{name: "a refused result column without FROM before its WHERE", src: "select count(*) where 1", err: "s4ql: not supported: function other than lower or hex (at offset 7)"},
 	{name: "an alias without AS without FROM", src: "select 1 n", err: "s4ql: not supported: alias without AS (at offset 9)"},
 	{name: "DISTINCT without FROM", src: "select distinct 1", err: "s4ql: not supported: DISTINCT or ALL (at offset 7)"},
-	{name: "a comparison without FROM", src: "select 1 = 1", err: "s4ql: not supported: comparison as a result column (at offset 7)"},
 	{name: "a literal in parentheses without FROM", src: "select (1)", err: "s4ql: not supported: parentheses (at offset 7)"},
-	{name: "EXISTS without FROM", src: "select exists (select 1)", err: "s4ql: not supported: EXISTS (at offset 7)"},
 	{name: "GROUP BY without FROM", src: "select 1 group by 1", err: "s4ql: not supported: GROUP BY clause (at offset 9)"},
 	{name: "a compound of selects without FROM", src: "select 1 union select 2", err: "s4ql: not supported: compound SELECT (at offset 9)"},
 	{name: "WHERE without FROM and without a condition", src: "select 1 where", err: "incomplete input"},
+
+	// The select list, step 3: a comparison and EXISTS as a value.
+	{name: "a comparison as a result column", src: "select v = 1 from t",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 19}, Table: name("t", "t", 18), Results: []stmt.ResultColumn{
+			{Value: ex(ecmp(stmt.OpEqual, 7, 12, ec("v", 7), ev(stmt.Integer(1), 11, 12)), 7, 12), Text: "v = 1"}}}},
+	{name: "a test for NULL as a result column", src: "select v is null from t",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 23}, Table: name("t", "t", 22), Results: []stmt.ResultColumn{
+			{Value: ex(eisnull(stmt.OpIsNull, 7, 16, ec("v", 7)), 7, 16), Text: "v is null"}}}},
+	{name: "EXISTS as a result column", src: "select exists (select k from u) from t",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 38}, Table: name("t", "t", 37), Results: []stmt.ResultColumn{
+			{Value: ex(eexists(1, 7, 31), 7, 31), Text: "exists (select k from u)"}},
+			Subqueries: []stmt.Select{{Span: stmt.Span{Start: 15, End: 30}, Table: name("u", "u", 29), Columns: []stmt.Name{name("k", "k", 22)}}}}},
+	{name: "a comparison without FROM", src: "select 1 = 1",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 12}, Results: []stmt.ResultColumn{
+			{Value: ex(ecmp(stmt.OpEqual, 7, 12, ev(stmt.Integer(1), 7, 8), ev(stmt.Integer(1), 11, 12)), 7, 12), Text: "1 = 1"}}}},
+	{name: "NULL in a test for NULL and in a comparison", src: "select null is not null, ? <> null",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 34}, Results: []stmt.ResultColumn{
+			{Value: ex(eisnull(stmt.OpIsNotNull, 7, 23, ev(stmt.Null{}, 7, 11)), 7, 23), Text: "null is not null"},
+			{Value: ex(ecmp(stmt.OpNotEqual, 25, 34, ep(1, 25), ev(stmt.Null{}, 30, 34)), 25, 34), Text: "? <> null"}}}},
+	{name: "EXISTS of * without FROM, as glue's migrations ask, with an alias and a comparison", src: "select exists (select * from migrations) as e, k < ? from t",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 59}, Table: name("t", "t", 58), Results: []stmt.ResultColumn{
+			{Value: ex(eexists(1, 7, 40), 7, 40), Alias: name("e", "e", 44)},
+			{Value: ex(ecmp(stmt.OpLess, 47, 52, ec("k", 47), ep(1, 51)), 47, 52), Text: "k < ?"}},
+			Subqueries: []stmt.Select{{Span: stmt.Span{Start: 15, End: 39}, Table: name("migrations", "migrations", 29)}}}},
+	{name: "EXISTS in WHERE, with an expression in its select list and parameters", src: "select k from t where exists (select v / ?, x from u where x = ?) and k > ?",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 75}, Table: name("t", "t", 14), Columns: []stmt.Name{name("k", "k", 7)},
+			Where: []stmt.Condition{condExists(1, 22, 65), cond(name("k", "k", 70), stmt.OpGreater, param(3, 74))},
+			Subqueries: []stmt.Select{{Span: stmt.Span{Start: 30, End: 64}, Table: name("u", "u", 51), Results: []stmt.ResultColumn{
+				{Value: ex(eop(stmt.ExprDivide, 37, 42, ec("v", 37), ep(1, 41)), 37, 42), Text: "v / ?"}, {Column: name("x", "x", 44)}},
+				Where: []stmt.Condition{cond(name("x", "x", 59), stmt.OpEqual, param(2, 63))}}}}},
+	{name: "EXISTS in the WHERE of an update", src: "update t set k = 1 where exists (select x from u)",
+		want: &stmt.Update{Span: stmt.Span{Start: 0, End: 49}, Table: name("t", "t", 7), Set: []stmt.Assignment{{Column: name("k", "k", 13), Value: lit(stmt.Integer(1), 17, 18)}},
+			Where:      []stmt.Condition{condExists(1, 25, 49)},
+			Subqueries: []stmt.Select{{Span: stmt.Span{Start: 33, End: 48}, Table: name("u", "u", 47), Columns: []stmt.Name{name("x", "x", 40)}}}}},
+	{name: "EXISTS after a scalar subquery in the WHERE of a delete", src: "delete from t where k = (select x from u) and exists (select * from u where x < ?)",
+		want: &stmt.Delete{Span: stmt.Span{Start: 0, End: 82}, Table: name("t", "t", 12),
+			Where: []stmt.Condition{cond(name("k", "k", 20), stmt.OpEqual, stmt.Term{Subquery: 1, Span: stmt.Span{Start: 24, End: 41}}), condExists(2, 46, 82)},
+			Subqueries: []stmt.Select{{Span: stmt.Span{Start: 25, End: 40}, Table: name("u", "u", 39), Columns: []stmt.Name{name("x", "x", 32)}},
+				{Span: stmt.Span{Start: 54, End: 81}, Table: name("u", "u", 68), Where: []stmt.Condition{cond(name("x", "x", 76), stmt.OpLess, param(1, 80))}}}}},
+	{name: "EXISTS of a select without FROM", src: "select exists (select 1)", err: "s4ql: not supported: SELECT without FROM (at offset 23)"},
+	{name: "NOT EXISTS as a result column", src: "select not exists (select k from u) from t", err: "s4ql: not supported: NOT operator (at offset 7)"},
+	{name: "EXISTS as an operand", src: "select exists (select k from u) + 1 from t", err: "s4ql: not supported: EXISTS as an operand (at offset 7)"},
+	{name: "EXISTS compared", src: "select 1 = exists (select k from u) from t", err: "s4ql: not supported: EXISTS as an operand (at offset 11)"},
+	{name: "a comparison as the argument of a call", src: "select lower(v = 1) from t", err: "s4ql: not supported: comparison as an operand (at offset 13)"},
+	{name: "a comparison compared", src: "select v = 1 = 1 from t", err: "s4ql: not supported: comparison as an operand (at offset 7)"},
+	{name: "a comparison tested for NULL", src: "select v = 1 is null from t", err: "s4ql: not supported: comparison as an operand (at offset 7)"},
+	{name: "a comparison in parentheses", src: "select (v = 1) from t", err: "s4ql: not supported: parentheses (at offset 7)"},
+	{name: "a comparison in parentheses in arithmetic", src: "select (v = 1) + 1 from t", err: "s4ql: not supported: parentheses (at offset 7)"},
+	{name: "EXISTS in parentheses", src: "select (exists (select k from u)) from t", err: "s4ql: not supported: parentheses (at offset 7)"},
+	{name: "AND of comparisons as a value", src: "select v = 1 and w = 2 from t", err: "s4ql: not supported: AND as a value (at offset 7)"},
+	{name: "OR of comparisons as a value", src: "select k, v = 1 or w = 2 from t", err: "s4ql: not supported: OR as a value (at offset 10)"},
+	{name: "IS of a value other than NULL as a result column", src: "select v is 1 from t", err: "s4ql: not supported: IS with a value other than NULL (at offset 12)"},
+	{name: "IS DISTINCT FROM as a result column", src: "select v is distinct from w from t", err: "s4ql: not supported: IS DISTINCT FROM (at offset 12)"},
+	{name: "IN of a subquery as a result column", src: "select v in (select k from u) from t", err: "s4ql: not supported: IN (at offset 7)"},
+	{name: "a scalar subquery compared as a result column", src: "select v = (select k from u) from t", err: "s4ql: not supported: subquery (at offset 11)"},
+	{name: "an alias in the select list of EXISTS", src: "select exists (select k as n from u) from t", err: "s4ql: not supported: alias in a subquery (at offset 24)"},
+	{name: "EXISTS in the subquery of EXISTS", src: "select exists (select k from u where exists (select k from u)) from t", err: "s4ql: not supported: subquery in a subquery (at offset 37)"},
+	{name: "a subquery in the subquery of EXISTS", src: "select exists (select k from u where k = (select k from u)) from t", err: "s4ql: not supported: subquery in a subquery (at offset 41)"},
+	{name: "EXISTS in a scalar subquery", src: "select * from t where v = (select k from u where exists (select k from u))", err: "s4ql: not supported: subquery in a subquery (at offset 49)"},
+	{name: "ORDER BY and LIMIT in EXISTS", src: "select exists (select k from u order by k limit 1) from t",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 57}, Table: name("t", "t", 56), Results: []stmt.ResultColumn{
+			{Value: ex(eexists(1, 7, 50), 7, 50), Text: "exists (select k from u order by k limit 1)"}},
+			Subqueries: []stmt.Select{{Span: stmt.Span{Start: 15, End: 49}, Table: name("u", "u", 29), Columns: []stmt.Name{name("k", "k", 22)},
+				OrderBy: []stmt.OrderColumn{{Name: name("k", "k", 40)}}, Limit: lit(stmt.Integer(1), 48, 49)}}}},
+	{name: "EXISTS in RETURNING", src: "delete from t returning exists (select k from u)", err: "s4ql: not supported: result column other than a column or * (at offset 24)"},
+	{name: "EXISTS in SET", src: "update t set v = exists (select k from u)", err: "s4ql: not supported: EXISTS (at offset 17)"},
+	{name: "EXISTS in VALUES", src: "insert into t values (exists (select k from u))", err: "s4ql: not supported: EXISTS (at offset 22)"},
+	{name: "EXISTS in DO UPDATE", src: "insert into t values (1) on conflict (k) do update set v = 1 where exists (select k from u)", err: "s4ql: not supported: EXISTS (at offset 67)"},
+	{name: "EXISTS in ORDER BY", src: "select k from t order by exists (select k from u)", err: "s4ql: not supported: ordering term other than a column (at offset 25)"},
 	{name: "a column and where", src: "select v from t where v = ?",
 		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 27}, Table: name("t", "t", 14), Columns: []stmt.Name{name("v", "v", 7)}, Where: []stmt.Condition{cond(name("v", "v", 22), stmt.OpEqual, param(1, 26))}}},
 
@@ -1211,7 +1275,7 @@ var checkCases = []checkCase{
 	{name: "a column in backticks in where", src: "select * from t where `v` = 1", err: "s4ql: not supported: name in backticks (at offset 22)"},
 	{name: "an empty name in where", src: `select * from t where "" = 1`, err: "s4ql: not supported: empty name (at offset 22)"},
 	{name: "a subquery of a literal in where", src: "select * from t where v = (select 1)", err: "s4ql: not supported: result column other than a column or * (at offset 34)"},
-	{name: "exists", src: "select * from t where exists (select 1)", err: "s4ql: not supported: EXISTS (at offset 22)"},
+	{name: "exists", src: "select * from t where exists (select 1)", err: "s4ql: not supported: SELECT without FROM (at offset 38)"},
 	{name: "case in where", src: "select * from t where v = case when 1 then 1 end", err: "s4ql: not supported: CASE (at offset 26)"},
 	{name: "a cast in where", src: "select * from t where v = cast(1 as int)", err: "s4ql: not supported: CAST (at offset 26)"},
 	{name: "an in with a parameter after and", src: "select * from t where v = 1 and w in (select v from u where v = ?)", err: "s4ql: not supported: IN (at offset 32)"},
@@ -2521,6 +2585,26 @@ func eneg(start, end int, x stmt.Expression) stmt.Expression {
 // eop is the operator of the kind of x and y, at [start, end).
 func eop(kind stmt.ExpressionKind, start, end int, x, y stmt.Expression) stmt.Expression {
 	return stmt.Expression{Kind: kind, Operands: []stmt.Expression{x, y}, Span: stmt.Span{Start: start, End: end}}
+}
+
+// ecmp is the comparison of x and y by the operator op, at [start, end).
+func ecmp(op stmt.Operator, start, end int, x, y stmt.Expression) stmt.Expression {
+	return stmt.Expression{Kind: stmt.ExprCompare, Operator: op, Operands: []stmt.Expression{x, y}, Span: stmt.Span{Start: start, End: end}}
+}
+
+// eisnull is the test for NULL of x by the operator op, at [start, end).
+func eisnull(op stmt.Operator, start, end int, x stmt.Expression) stmt.Expression {
+	return stmt.Expression{Kind: stmt.ExprIsNull, Operator: op, Operands: []stmt.Expression{x}, Span: stmt.Span{Start: start, End: end}}
+}
+
+// eexists is EXISTS of the subquery k, at [start, end).
+func eexists(k, start, end int) stmt.Expression {
+	return stmt.Expression{Kind: stmt.ExprExists, Subquery: k, Span: stmt.Span{Start: start, End: end}}
+}
+
+// condExists is a condition of a WHERE that is EXISTS of the subquery k, at [start, end).
+func condExists(k, start, end int) stmt.Condition {
+	return stmt.Condition{Operator: stmt.OpExists, Value: stmt.Term{Subquery: k, Span: stmt.Span{Start: start, End: end}}}
 }
 
 // ex is the value of the expression e, at [start, end) with the parentheses around it.

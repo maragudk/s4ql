@@ -378,7 +378,7 @@ func canonical(s stmt.Statement) string {
 			list = quoteNames(s.Columns)
 		}
 		if s.Results != nil {
-			list = resultList(s.Results, canonicalTerm, true)
+			list = resultList(s.Results, func(v stmt.Term) string { return resultTerm(v, s.Subqueries, canonicalExpression) }, true)
 		}
 		if !s.HasTable() {
 			return "select " + list
@@ -454,6 +454,45 @@ func canonicalTerm(v stmt.Term) string {
 	return literal(v.Value)
 }
 
+// resultTerm of the value v of a result column of a statement whose subqueries are subqueries, with
+// each expression as expression writes it: EXISTS and the canonical text of its subquery in
+// parentheses, or as [canonicalTerm] writes it.
+func resultTerm(v stmt.Term, subqueries []stmt.Select, expression func(stmt.Expression) string) string {
+	switch {
+	case v.Expression.Kind == stmt.ExprExists:
+		return "exists (" + canonical(&subqueries[v.Expression.Subquery-1]) + ")"
+	case v.Expression.Present():
+		return expression(v.Expression)
+	}
+	return canonicalTerm(v)
+}
+
+// subqueryNames of the subquery q: the names of its select list, its ORDER BY, and its WHERE, in that
+// order.
+func subqueryNames(q stmt.Select) []stmt.Name {
+	named := slices.Clone(q.Columns)
+	for _, r := range q.Results {
+		if r.Column.Raw != "" {
+			named = append(named, r.Column)
+		}
+		if r.Value.Expression.Present() {
+			named = append(named, expressionColumns(r.Value.Expression)...)
+		}
+	}
+	named = append(named, orderNames(q.OrderBy)...)
+	for _, c := range q.Where {
+		if c.Column.Raw != "" {
+			named = append(named, c.Column)
+		}
+		for _, e := range []stmt.Expression{c.Expression, c.Value.Expression} {
+			if e.Present() {
+				named = append(named, expressionColumns(e)...)
+			}
+		}
+	}
+	return named
+}
+
 // canonicalExpression of e, with every name in double quotes, and parentheses only around an operand
 // that SQLite would otherwise group with another operator: a left operand that binds less tightly than
 // its operator, a right operand that binds less tightly or as tightly, and an operator after a
@@ -478,6 +517,13 @@ func canonicalExpression(e stmt.Expression) string {
 		return "-" + group(e.Operands[0], false)
 	case stmt.ExprCall:
 		return e.Function.String() + "(" + canonicalExpression(e.Operands[0]) + ")"
+	case stmt.ExprCompare:
+		// The operands of a comparison bind more tightly than it, and are no comparison.
+		return canonicalExpression(e.Operands[0]) + " " + e.Operator.String() + " " + canonicalExpression(e.Operands[1])
+	case stmt.ExprIsNull:
+		return canonicalExpression(e.Operands[0]) + " " + e.Operator.String()
+	case stmt.ExprExists:
+		panic("canonicalExpression of EXISTS, whose subquery resultTerm writes")
 	}
 	return group(e.Operands[0], true) + " " + e.Kind.String() + " " + group(e.Operands[1], false)
 }
@@ -510,6 +556,12 @@ func parenthesized(e stmt.Expression) string {
 		return "(-" + parenthesized(e.Operands[0]) + ")"
 	case stmt.ExprCall:
 		return e.Function.String() + "(" + parenthesized(e.Operands[0]) + ")"
+	case stmt.ExprCompare:
+		return "(" + parenthesized(e.Operands[0]) + " " + e.Operator.String() + " " + parenthesized(e.Operands[1]) + ")"
+	case stmt.ExprIsNull:
+		return "(" + parenthesized(e.Operands[0]) + " " + e.Operator.String() + ")"
+	case stmt.ExprExists:
+		panic("parenthesized EXISTS, whose subquery resultTerm writes")
 	}
 	return "(" + parenthesized(e.Operands[0]) + " " + e.Kind.String() + " " + parenthesized(e.Operands[1]) + ")"
 }
@@ -533,6 +585,10 @@ func whereText(where []stmt.Condition, subqueries []stmt.Select, expression func
 	}
 	var conditions []string
 	for _, c := range where {
+		if c.Operator == stmt.OpExists {
+			conditions = append(conditions, "exists ("+canonical(&subqueries[c.Value.Subquery-1])+")")
+			continue
+		}
 		tested := quote(c.Column.Value)
 		if c.Expression.Present() {
 			tested = expression(c.Expression)
@@ -1948,16 +2004,7 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 	}
 	add(s.Table, main, s.Where)
 	for _, q := range s.Subqueries {
-		named := append(slices.Clone(q.Columns), orderNames(q.OrderBy)...)
-		for _, c := range q.Where {
-			named = append(named, c.Column)
-			for _, e := range []stmt.Expression{c.Expression, c.Value.Expression} {
-				if e.Present() {
-					named = append(named, expressionColumns(e)...)
-				}
-			}
-		}
-		add(q.Table, named, q.Where)
+		add(q.Table, subqueryNames(q), q.Where)
 	}
 	type filled struct {
 		a    anyTable
@@ -2016,10 +2063,7 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 	// The text with every operator in parentheses, and ORDER BY by what each column of it orders by. A
 	// value behind an alias is written again, with its ? after those before ORDER BY.
 	term := func(v stmt.Term) string {
-		if v.Expression.Present() {
-			return parenthesized(v.Expression)
-		}
-		return canonicalTerm(v)
+		return resultTerm(v, s.Subqueries, parenthesized)
 	}
 	before := s.Parameters()
 	if s.Limit.Parameter > 0 {
@@ -2128,6 +2172,16 @@ func checkWithoutFrom(t testing.TB, open func(testing.TB) *db, src string, s *st
 			a := newAnyTable("t", named)
 			d.must(a.create(a.names))
 		}
+		// The tables of the subqueries of EXISTS, each with a row of NULL, but where they share a name.
+		made := map[string]bool{"t": named != nil}
+		for _, q := range s.Subqueries {
+			if !made[q.Table.Fold()] {
+				made[q.Table.Fold()] = true
+				a := newAnyTable(swapCase(q.Table.Value), subqueryNames(q))
+				d.must(a.create(a.names))
+				d.must(fmt.Sprintf("insert into %v (%v) values (1)", quote(a.name), quote(a.names[a.key])))
+			}
+		}
 		names, rows, err := d.run(sql, args)
 		if err == nil {
 			is.Equal(t, d.parameters(sql), len(args), sql)
@@ -2157,10 +2211,7 @@ func checkWithoutFrom(t testing.TB, open func(testing.TB) *db, src string, s *st
 		withoutFromReads.Add(1)
 	}
 	term := func(v stmt.Term) string {
-		if v.Expression.Present() {
-			return parenthesized(v.Expression)
-		}
-		return canonicalTerm(v)
+		return resultTerm(v, s.Subqueries, parenthesized)
 	}
 	ref := "select " + resultList(results, term, false)
 	_, want, refErr := runWith(ref)
@@ -2594,10 +2645,7 @@ func checkSubqueries(t testing.TB, open func(testing.TB) *db, src string, s stmt
 	}
 	add(table, named, where)
 	for _, q := range subqueries {
-		named := slices.Clone(q.Columns)
-		for _, c := range q.OrderBy {
-			named = append(named, c.Name)
-		}
+		named := subqueryNames(q)
 		tb := add(q.Table, named, q.Where)
 		tb.selected = append(tb.selected, q.Columns...)
 		terms = append(terms, q.Limit)
@@ -2631,7 +2679,7 @@ func checkSubqueries(t testing.TB, open func(testing.TB) *db, src string, s stmt
 		pools := a.pools(plain, args)
 		others := slices.Clone(tb.selected)
 		for _, c := range tb.where {
-			if c.Value.Subquery > 0 {
+			if c.Value.Subquery > 0 && c.Operator != stmt.OpExists {
 				others = append(others, c.Column)
 			}
 		}
@@ -2655,7 +2703,7 @@ func checkSubqueries(t testing.TB, open func(testing.TB) *db, src string, s stmt
 	}
 	_, isSelect := s.(*stmt.Select)
 	for _, c := range where {
-		if c.Value.Subquery == 0 {
+		if c.Value.Subquery == 0 || c.Operator == stmt.OpExists {
 			continue
 		}
 		q := subqueries[c.Value.Subquery-1]
@@ -2701,7 +2749,9 @@ func checkSubqueries(t testing.TB, open func(testing.TB) *db, src string, s stmt
 			t.Fatalf("%q: the subquery %q: %v", src, src[q.Span.Start:q.Span.End], err)
 		}
 		var v stmt.Value = stmt.Null{}
-		if len(rows) > 0 {
+		if exists := where[slices.IndexFunc(where, func(c stmt.Condition) bool { return c.Value.Subquery == k+1 })].Operator == stmt.OpExists; exists {
+			v = stmt.Integer(min(len(rows), 1))
+		} else if len(rows) > 0 {
 			v = rows[0][0]
 			subqueryReads[1].Add(1)
 		} else {
@@ -3013,7 +3063,7 @@ func checkPositions(t testing.TB, src string, s stmt.Statement) {
 		is.Equal(t, parameters, s.Parameters(), src)
 	case *stmt.Select:
 		parameters := 0
-		names = checkSelectPositions(t, src, b, s, &parameters, &subqueryState{all: s.Subqueries})
+		names = checkSelectPositions(t, src, b, s, &parameters, &subqueryState{all: s.Subqueries}, false)
 	case *stmt.Update:
 		names = []stmt.Name{s.Table}
 		if len(s.Set) == 0 {
@@ -3078,26 +3128,28 @@ func checkPositions(t testing.TB, src string, s stmt.Statement) {
 }
 
 // checkSelectPositions of the select s of src in the bounds b, after as many parameters, whose
-// subqueries are those of subs, or of a subquery, without subqueries of its own, for a nil subs: its
-// conditions come after its table, the columns of ORDER BY after them, each after the one before it,
-// and the LIMIT after them, with a ? numbered after those of the conditions and of their subqueries.
-// It moves parameters past those of s, and gives the names of s, those of its subqueries among them.
-func checkSelectPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select, parameters *int, subs *subqueryState) []stmt.Name {
+// subqueries are those of subs, or of a subquery, without subqueries of its own, for a nil subs, the
+// subquery of EXISTS if exists: its select list comes first, with the subqueries of its EXISTS, its
+// conditions after its table, the columns of ORDER BY after them, each after the one before it, and
+// the LIMIT after them, with a ? numbered after those of the conditions and of their subqueries. A
+// subquery has one column, but that of EXISTS, which has any select list. It moves parameters past
+// those of s, and gives the names of s, those of its subqueries among them.
+func checkSelectPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select, parameters *int, subs *subqueryState, exists bool) []stmt.Name {
 	t.Helper()
 	start := *parameters
 	names := slices.Clone(s.Columns)
 	if s.HasTable() {
 		names = append([]stmt.Name{s.Table}, names...)
-	} else if subs == nil || s.Where != nil || s.OrderBy != nil || s.Limited() || s.Subqueries != nil {
+	} else if subs == nil || s.Where != nil || s.OrderBy != nil || s.Limited() {
 		t.Fatalf("%q: a select without FROM with a clause, or as a subquery", src)
 	}
 	if s.Columns != nil && len(s.Columns) == 0 {
 		t.Fatalf("%q: an empty list of columns", src)
 	}
-	if subs == nil && (len(s.Columns) > 1 || s.Subqueries != nil || s.Results != nil) {
+	if subs == nil && (!exists && (len(s.Columns) > 1 || s.Results != nil) || s.Subqueries != nil) {
 		t.Fatalf("%q: a subquery of %v columns, %v result columns, and %v subqueries", src, len(s.Columns), len(s.Results), len(s.Subqueries))
 	}
-	names = append(names, checkResultPositions(t, src, b, s, parameters)...)
+	names = append(names, checkResultPositions(t, src, b, s, parameters, subs)...)
 	names = append(names, checkConditions(t, src, b, s.Table.Offset+len(s.Table.Raw), parameters, s.Where, subs)...)
 	if subs != nil {
 		subs.done(t, src)
@@ -3133,9 +3185,10 @@ func checkSelectPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select,
 // without an alias. Each result column comes after the one before it and before the table, a column,
 // a value, or *, and its alias after it. A value has its ? numbered before those of the conditions,
 // and an unaliased value has the text of its span, without the spaces at its end, as its Text, and no
-// other result column has one. It moves parameters past those of the select list, and gives the
-// names of the columns and of the aliases.
-func checkResultPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select, parameters *int) []stmt.Name {
+// other result column has one. EXISTS takes the next subquery of subs, and a subquery, which has a nil
+// subs, has no alias. It moves parameters past those of the select list, and gives the names of the
+// columns, of the aliases, and of the subqueries of EXISTS.
+func checkResultPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select, parameters *int, subs *subqueryState) []stmt.Name {
 	t.Helper()
 	if s.Results == nil {
 		return nil
@@ -3170,7 +3223,14 @@ func checkResultPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select,
 			if r.Value.Subquery > 0 {
 				t.Fatalf("%q: a subquery in the select list", src)
 			}
-			names = append(names, checkTerm(t, src, b, &end, parameters, r.Value, nil)...)
+			if e := r.Value.Expression; e.Kind == stmt.ExprExists {
+				if r.Value.Span != e.Span || r.Value.Value != nil || r.Value.Parameter != 0 || e.Operands != nil || e.Operator != 0 {
+					t.Fatalf("%q: EXISTS at %v in the term at %v", src, e.Span, r.Value.Span)
+				}
+				names = append(names, checkExists(t, src, b, &end, parameters, e.Span, e.Subquery, subs)...)
+			} else {
+				names = append(names, checkTerm(t, src, b, &end, parameters, r.Value, nil)...)
+			}
 			if text := strings.TrimRight(src[r.Value.Span.Start:nextToken(src, r.Value.Span.End)], " \t\n\v\f\r"); r.Alias.Raw == "" && r.Text != text {
 				t.Fatalf("%q: the text %q of the value at %v, want %q", src, r.Text, r.Value.Span, text)
 			}
@@ -3179,7 +3239,7 @@ func checkResultPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select,
 			t.Fatalf("%q: the result column %+v", src, r)
 		}
 		if r.Alias.Raw != "" {
-			if r.Star || r.Alias.Offset < end || r.Alias.Value == "" {
+			if r.Star || r.Alias.Offset < end || r.Alias.Value == "" || subs == nil {
 				t.Fatalf("%q: the alias %q at %v", src, r.Alias.Raw, r.Alias.Offset)
 			}
 			end = r.Alias.Offset + len(r.Alias.Raw)
@@ -3404,7 +3464,7 @@ func checkTerm(t testing.TB, src string, b stmt.Span, end, parameters *int, v st
 			!onlySpace(src[v.Span.Start+1:sp.Start]) || !onlySpace(src[sp.End:v.Span.End-1]) || !strings.EqualFold(src[sp.Start:sp.Start+len("select")], "select") {
 			t.Fatalf("%q: the subquery at %v, its select at %v", src, v.Span, sp)
 		}
-		return checkSelectPositions(t, src, sp, q, parameters, nil)
+		return checkSelectPositions(t, src, sp, q, parameters, nil, false)
 	}
 	if v.Expression.Present() {
 		if v.Value != nil || v.Parameter != 0 {
@@ -3430,6 +3490,31 @@ func checkTerm(t testing.TB, src string, b stmt.Span, end, parameters *int, v st
 		t.Fatalf("%q: no value and no parameter", src)
 	}
 	return nil
+}
+
+// checkExists of a statement of src in the bounds b, after the end of what comes before it and after
+// as many parameters, at the span sp, of the subquery k of subs: EXISTS, a parenthesis, the select of
+// the next subquery of subs, and a parenthesis, with only spaces and comments between them. It moves
+// end and parameters past it, and gives the names of its subquery.
+func checkExists(t testing.TB, src string, b stmt.Span, end, parameters *int, sp stmt.Span, k int, subs *subqueryState) []stmt.Name {
+	t.Helper()
+	if sp.Start < *end || sp.End > b.End || sp.Start+len("exists") > sp.End {
+		t.Fatalf("%q: EXISTS at %v, after %v", src, sp, *end)
+	}
+	if subs == nil || k != subs.used+1 || k > len(subs.all) {
+		t.Fatalf("%q: EXISTS of the subquery %v", src, k)
+	}
+	subs.used++
+	q := &subs.all[k-1]
+	open := sp.Start + len("exists")
+	if !strings.EqualFold(src[sp.Start:open], "exists") || q.Span.Start <= open || q.Span.End >= sp.End ||
+		!oneToken(src[open:q.Span.Start], token.LP) || !oneToken(src[q.Span.End:sp.End], token.RP) ||
+		!strings.EqualFold(src[q.Span.Start:q.Span.Start+len("select")], "select") {
+		t.Fatalf("%q: EXISTS at %v, its select at %v", src, sp, q.Span)
+	}
+	names := checkSelectPositions(t, src, q.Span, q, parameters, nil, true)
+	*end = sp.End
+	return names
 }
 
 // checkConditions of a WHERE of a statement of src in the bounds b, after the end of what comes
@@ -3460,6 +3545,14 @@ func checkConditions(t testing.TB, src string, b stmt.Span, end int, parameters 
 		end = c.Column.Offset + len(c.Column.Raw)
 	}
 	for _, c := range where {
+		if c.Operator == stmt.OpExists {
+			v := c.Value
+			if c.Column != (stmt.Name{}) || c.Expression.Present() || c.ValueFirst || v.Value != nil || v.Parameter != 0 || v.Expression.Present() {
+				t.Fatalf("%q: EXISTS with %+v", src, c)
+			}
+			names = append(names, checkExists(t, src, b, &end, parameters, v.Span, v.Subquery, subs)...)
+			continue
+		}
 		// The two sides of a comparison are never both without a column.
 		if c.Operator != stmt.OpIsNull && c.Operator != stmt.OpIsNotNull && !c.Expression.Present() && c.Column == (stmt.Name{}) {
 			t.Fatalf("%q: a comparison without a column", src)
@@ -3500,8 +3593,69 @@ func checkExpression(t testing.TB, src string, b stmt.Span, end, parameters *int
 	if e.Kind != stmt.ExprExcluded && e.Table != (stmt.Name{}) {
 		t.Fatalf("%q: the expression %v with the table %+v", src, e.Kind, e.Table)
 	}
+	if e.Kind != stmt.ExprCompare && e.Kind != stmt.ExprIsNull && e.Operator != 0 || e.Subquery != 0 {
+		t.Fatalf("%q: the expression %v with the operator %v and the subquery %v", src, e.Kind, e.Operator, e.Subquery)
+	}
+	// operand of a comparison or of a test for NULL: any expression but a condition, or NULL.
+	operand := func(x stmt.Expression) []stmt.Name {
+		switch x.Kind {
+		case stmt.ExprCompare, stmt.ExprIsNull, stmt.ExprExists:
+			t.Fatalf("%q: the operand %v of %v", src, x.Kind, e.Kind)
+		}
+		if _, ok := x.Value.(stmt.Null); ok && x.Kind == stmt.ExprValue {
+			if x.Span.Start < *end || x.Operands != nil || x.Parameter != 0 || x.Column != (stmt.Name{}) || x.Function != 0 ||
+				!strings.EqualFold(src[x.Span.Start:x.Span.End], "null") {
+				t.Fatalf("%q: NULL %+v", src, x)
+			}
+			*end = x.Span.End
+			return nil
+		}
+		return checkExpression(t, src, sp, end, parameters, x)
+	}
 	var names []stmt.Name
 	switch e.Kind {
+	case stmt.ExprCompare:
+		if len(e.Operands) != 2 || e.Value != nil || e.Parameter != 0 || e.Column != (stmt.Name{}) || e.Function != 0 ||
+			e.Operator < stmt.OpEqual || e.Operator > stmt.OpGreaterOrEqual {
+			t.Fatalf("%q: the comparison %+v", src, e)
+		}
+		x, y := e.Operands[0], e.Operands[1]
+		var between []string
+		for _, tk := range token.Tokens(src[x.Span.End:y.Span.Start]) {
+			if tk.Kind != token.Space && tk.Kind != token.Comment && tk.Kind != token.LP && tk.Kind != token.RP {
+				between = append(between, tk.Text(src[x.Span.End:y.Span.Start]))
+			}
+		}
+		ops := map[string]stmt.Operator{"=": stmt.OpEqual, "==": stmt.OpEqual, "!=": stmt.OpNotEqual, "<>": stmt.OpNotEqual,
+			"<": stmt.OpLess, "<=": stmt.OpLessOrEqual, ">": stmt.OpGreater, ">=": stmt.OpGreaterOrEqual}
+		if !operatorsOnly(src[sp.Start:x.Span.Start], "") || !operatorsOnly(src[y.Span.End:sp.End], "") || len(between) != 1 ||
+			ops[between[0]] != e.Operator {
+			t.Fatalf("%q: the comparison %v at %v of the operands at %v and %v", src, e.Operator, sp, x.Span, y.Span)
+		}
+		*end = sp.Start
+		names = operand(x)
+		names = append(names, operand(y)...)
+	case stmt.ExprIsNull:
+		if len(e.Operands) != 1 || e.Value != nil || e.Parameter != 0 || e.Column != (stmt.Name{}) || e.Function != 0 ||
+			e.Operator != stmt.OpIsNull && e.Operator != stmt.OpIsNotNull {
+			t.Fatalf("%q: the test for NULL %+v", src, e)
+		}
+		x := e.Operands[0]
+		var words []string
+		for _, tk := range token.Tokens(src[x.Span.End:sp.End]) {
+			if tk.Kind != token.Space && tk.Kind != token.Comment {
+				words = append(words, strings.ToLower(tk.Text(src[x.Span.End:sp.End])))
+			}
+		}
+		want := "[is null]"
+		if e.Operator == stmt.OpIsNotNull {
+			want = "[is not null]"
+		}
+		if !operatorsOnly(src[sp.Start:x.Span.Start], "") || fmt.Sprint(words) != want {
+			t.Fatalf("%q: %v at %v of the operand at %v", src, e.Operator, sp, x.Span)
+		}
+		*end = sp.Start
+		names = operand(x)
 	case stmt.ExprValue:
 		// The place of the literal decides its types, which the parent checks.
 		switch e.Value.(type) {
@@ -3884,10 +4038,10 @@ func TestName_Fold(t *testing.T) {
 func TestOperator_String(t *testing.T) {
 	t.Run("should give each operator as SQL writes it, and nothing for no operator", func(t *testing.T) {
 		var got []string
-		for o := stmt.Operator(0); o <= stmt.OpIsNotNull+1; o++ {
+		for o := stmt.Operator(0); o <= stmt.OpExists+1; o++ {
 			got = append(got, o.String())
 		}
-		is.Equal(t, fmt.Sprint([]string{"", "=", "!=", "<", "<=", ">", ">=", "IS NULL", "IS NOT NULL", ""}), fmt.Sprint(got))
+		is.Equal(t, fmt.Sprint([]string{"", "=", "!=", "<", "<=", ">", ">=", "IS NULL", "IS NOT NULL", "EXISTS", ""}), fmt.Sprint(got))
 	})
 }
 
@@ -3895,10 +4049,11 @@ func TestExpressionKind_String(t *testing.T) {
 	t.Run("should give each kind as SQL writes its operator, or its name, and nothing for no kind", func(t *testing.T) {
 		var got []string
 		for _, k := range []stmt.ExpressionKind{0, stmt.ExprValue, stmt.ExprParameter, stmt.ExprColumn, stmt.ExprNegate, stmt.ExprAdd,
-			stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprConcat, stmt.ExprCall, stmt.ExprExcluded, stmt.ExprExcluded + 1} {
+			stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprConcat, stmt.ExprCall, stmt.ExprExcluded, stmt.ExprCompare,
+			stmt.ExprIsNull, stmt.ExprExists, stmt.ExprExists + 1} {
 			got = append(got, k.String())
 		}
-		is.Equal(t, fmt.Sprint([]string{"", "value", "parameter", "column", "-", "+", "-", "*", "/", "||", "call", "excluded", ""}), fmt.Sprint(got))
+		is.Equal(t, fmt.Sprint([]string{"", "value", "parameter", "column", "-", "+", "-", "*", "/", "||", "call", "excluded", "comparison", "IS NULL", "EXISTS", ""}), fmt.Sprint(got))
 		is.True(t, !stmt.Expression{}.Present())
 	})
 }
@@ -3933,10 +4088,10 @@ func TestConflict_Present(t *testing.T) {
 func TestOperator_Swapped(t *testing.T) {
 	t.Run("should swap < and >, <= and >=, keep = and !=, and give no operator for a test for NULL or no operator", func(t *testing.T) {
 		var got []string
-		for o := stmt.Operator(0); o <= stmt.OpIsNotNull+1; o++ {
+		for o := stmt.Operator(0); o <= stmt.OpExists+1; o++ {
 			got = append(got, o.Swapped().String())
 		}
-		is.Equal(t, fmt.Sprint([]string{"", "=", "!=", ">", ">=", "<", "<=", "", "", ""}), fmt.Sprint(got))
+		is.Equal(t, fmt.Sprint([]string{"", "=", "!=", ">", ">=", "<", "<=", "", "", "", ""}), fmt.Sprint(got))
 	})
 
 	t.Run("should give the operator back when swapped twice", func(t *testing.T) {
