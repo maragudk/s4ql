@@ -21,14 +21,19 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
-// expressed reports whether s is a statement with an arithmetic expression: in the SET of an update,
-// or in a condition of its WHERE or of the WHERE of a subquery.
+// expressed reports whether s is a statement with an arithmetic expression: in the select list of a
+// select, in the SET of an update, or in a condition of its WHERE or of the WHERE of a subquery.
 func expressed(s stmt.Statement) bool {
 	var where []stmt.Condition
 	var subqueries []stmt.Select
 	switch s := s.(type) {
 	case *stmt.Select:
 		where, subqueries = s.Where, s.Subqueries
+		for _, r := range s.Results {
+			if r.Value.Expression.Present() {
+				return true
+			}
+		}
 	case *stmt.Update:
 		where, subqueries = s.Where, s.Subqueries
 		for _, a := range s.Set {
@@ -317,9 +322,9 @@ func (p *pair) rows(src string, args []any) bool {
 
 // quirkRows of the operator n of the site of the statement s, with the arguments args, of the kind:
 // whether SQLite shows the quirk of n, as [stmttest.QuirkQuery] says, for a row that the conditions
-// of [stmttest.SiteGuard] hold for, and, if access.must, that the access reads: the range of the
-// model's access, access.conditions, where access.modeled, and otherwise every condition that may
-// serve the access. A subquery of the statement has the value that the engine computed, where it
+// of [stmttest.SiteGuard] hold for, and, if access.must and the site is of a WHERE, that the access
+// reads: the range of the model's access, access.conditions, where access.modeled, and otherwise every
+// condition that may serve the access. A subquery of the statement has the value that the engine computed, where it
 // computed them.
 func (p *pair) quirkRows(s stmt.Statement, site stmttest.ArithmeticSite, n stmt.Expression, kind error, args []any, access accessGuard) bool {
 	p.t.Helper()
@@ -328,7 +333,7 @@ func (p *pair) quirkRows(s stmt.Statement, site stmttest.ArithmeticSite, n stmt.
 		where = subqueriesIn(s)[site.Sub-1].Where
 	}
 	var guard []stmt.Condition
-	if site.Set < 0 && access.must {
+	if site.Set < 0 && site.Result == 0 && access.must {
 		if access.modeled && site.Sub == 0 {
 			guard = slices.Clone(access.conditions)
 		} else {
@@ -1254,6 +1259,54 @@ func TestPair_arithmetic(t *testing.T) {
 		is.Equal(t, 1, y["reached: "+writeOrderLongRecord])
 	})
 
+	t.Run("should accept an evaluation error of the select list of either order of the rows, where a row shows SQLite's quirk, and no other", func(t *testing.T) {
+		p := newPair(t, newMemoryInstance(t), nil)
+		for _, src := range []string{
+			"create table t (k int primary key) strict, without rowid",
+			"insert into t values (0)",
+			"insert into t values (9223372036854775807)",
+		} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
+		}
+		// Forward, the row k = 0 fails 1 / k first, and backward, the row of the largest k fails k * 2.
+		src := "select 1 / k + k * 2 from t"
+		for _, query := range []bool{true, false} {
+			for range 20 {
+				is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: query}), src)
+			}
+		}
+		s, err := stmt.Check(src)
+		is.NotError(t, err)
+		is.True(t, expressed(s))
+		for _, c := range []struct {
+			kind   error
+			op     stmt.ExpressionKind
+			offset int
+			want   bool
+		}{
+			{kind: expr.ErrDivisionByZero, op: stmt.ExprDivide, offset: 7, want: true},
+			{kind: expr.ErrOverflow, op: stmt.ExprMultiply, offset: 15, want: true},
+			{kind: expr.ErrOverflow, op: stmt.ExprAdd, offset: 7},
+			{kind: expr.ErrDivisionByZero, op: stmt.ExprMultiply, offset: 15},
+			{kind: expr.ErrOverflow, op: stmt.ExprDivide, offset: 9},
+		} {
+			why := p.justify(s, nil, &expr.Error{Kind: c.kind, Op: c.op, Span: stmt.Span{Start: c.offset}})
+			is.Equal(t, c.want, why == "", fmt.Sprint(c.kind, " at ", c.op, " ", c.offset, ": ", why))
+		}
+		// A row that the WHERE rules out justifies nothing.
+		s, err = stmt.Check(src + " where k > 0")
+		is.NotError(t, err)
+		is.True(t, p.justify(s, nil, &expr.Error{Kind: expr.ErrDivisionByZero, Op: stmt.ExprDivide, Span: stmt.Span{Start: 7}}) != "")
+		// An expression without a column of a select from a table is computed only for a row that the
+		// WHERE holds for, and one of a select without FROM for its one row.
+		for src, want := range map[string]bool{"select 1 / (1 - 1) from t": true, "select 1 / (1 - 1) from t where k > 9223372036854775807": false, "select 1 / (1 - 1)": true} {
+			s, err := stmt.Check(src)
+			is.NotError(t, err)
+			why := p.justify(s, nil, &expr.Error{Kind: expr.ErrDivisionByZero, Op: stmt.ExprDivide, Span: stmt.Span{Start: 7}})
+			is.Equal(t, want, why == "", src+": "+why)
+		}
+	})
+
 	t.Run("should give SQLite's answer or a justified error for generated statements with arithmetic", func(t *testing.T) {
 		n := 100
 		if slow() {
@@ -1423,6 +1476,8 @@ func reachArithmetic(s stmt.Statement, got answer, count func(string)) {
 	for _, site := range stmttest.ArithmeticSites(s) {
 		where := "WHERE"
 		switch {
+		case site.Result > 0:
+			where = "the select list"
 		case site.Set >= 0:
 			where = "SET"
 		case site.Sub > 0:
@@ -1466,6 +1521,8 @@ func (p *pair) reachOfArithmetic(c stmttest.Call, s stmt.Statement, got answer) 
 			}
 			where := "WHERE"
 			switch {
+			case site.Result > 0:
+				where = "the select list"
 			case site.Set >= 0:
 				where = "SET"
 			case site.Sub > 0:
