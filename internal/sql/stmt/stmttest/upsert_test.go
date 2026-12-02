@@ -146,3 +146,127 @@ func TestUpsertRefusals(t *testing.T) {
 		is.Equal(t, `insert into t (k, v) values (?, 3) on conflict ("k") do update set "k" = "k" where "v" > ? and typeof(excluded."v") = 'integer' and typeof("v") = 'integer' and typeof((excluded."v" + "v")) = 'real' returning 1`, q)
 	})
 }
+
+func TestUpsertRowRule(t *testing.T) {
+	columns := []stmttest.TableColumn{
+		{Name: "k", Type: "INT", PrimaryKey: true},
+		{Name: "n", Type: "INT"},
+		{Name: "v", Type: "INT", Nullable: true},
+		{Name: "w", Type: "REAL", Nullable: true},
+		{Name: "d", Type: "INT", Default: "7"},
+		{Name: "z", Type: "INT", Default: "null"},
+	}
+
+	tests := []struct {
+		name string
+		src  string
+		args []any
+		want string
+	}{
+		{
+			name: "valid row with DO NOTHING",
+			src:  "insert into t (k, n, v, w, z) values (1, 2, null, 1.5, 3) on conflict (k) do nothing",
+			want: "",
+		},
+		{
+			name: "valid row with DO UPDATE ignores mistyped DO UPDATE SET",
+			src:  "insert into t (k, n, v, w, z) values (1, 2, ?, 1.5, 3) on conflict (k) do update set v = 'bad'",
+			args: []any{int64(4)},
+			want: "",
+		},
+		{
+			name: "mistyped literal with DO NOTHING and no NOT NULL failure",
+			src:  "insert into t (k, n, w, z) values (1, 2, 'bad', 3) on conflict (k) do nothing",
+			want: "s4ql: not supported: a string literal for the column t.w of type REAL",
+		},
+		{
+			name: "mistyped argument with DO UPDATE reports first mistyped column in table order",
+			src:  "insert into t (w, v, k, n, z) values ('bad', ?, 1, 2, 3) on conflict (k) do update set v = excluded.v",
+			args: []any{1.5},
+			want: "s4ql: not supported: argument 1, which is a real, for the column t.v of type INT",
+		},
+		{
+			name: "DO NOTHING suppresses proposed-row refusal when explicit NULL hits NOT NULL column",
+			src:  "insert into t (k, n, w, z) values (1, null, 'bad', 3) on conflict (k) do nothing",
+			want: "",
+		},
+		{
+			name: "DO UPDATE keeps proposed-row refusal when explicit NULL hits NOT NULL column",
+			src:  "insert into t (k, n, w, z) values (1, null, 'bad', 3) on conflict (k) do update set v = 1",
+			want: "s4ql: not supported: a string literal for the column t.w of type REAL",
+		},
+		{
+			name: "DO NOTHING suppresses proposed-row refusal when nil argument hits NOT NULL column",
+			src:  "insert into t (k, n, w, z) values (1, ?, 'bad', 3) on conflict (k) do nothing",
+			args: []any{nil},
+			want: "",
+		},
+		{
+			name: "DO UPDATE keeps proposed-row refusal when nil argument hits NOT NULL column",
+			src:  "insert into t (k, n, w, z) values (1, ?, 'bad', 3) on conflict (k) do update set v = 1",
+			args: []any{nil},
+			want: "s4ql: not supported: a string literal for the column t.w of type REAL",
+		},
+		{
+			name: "DO NOTHING suppresses proposed-row refusal when primary key is NULL",
+			src:  "insert into t (k, n, w, z) values (null, 1, 'bad', 3) on conflict (k) do nothing",
+			want: "",
+		},
+		{
+			name: "DO UPDATE keeps proposed-row refusal when primary key is NULL",
+			src:  "insert into t (k, n, w, z) values (null, 1, 'bad', 3) on conflict (k) do update set v = 1",
+			want: "s4ql: not supported: a string literal for the column t.w of type REAL",
+		},
+		{
+			name: "DO NOTHING suppresses proposed-row refusal when omitted NOT NULL column has no default",
+			src:  "insert into t (k, w, z) values (1, 'bad', 3) on conflict (k) do nothing",
+			want: "",
+		},
+		{
+			name: "DO UPDATE keeps proposed-row refusal when omitted NOT NULL column has no default",
+			src:  "insert into t (k, w, z) values (1, 'bad', 3) on conflict (k) do update set v = 1",
+			want: "s4ql: not supported: a string literal for the column t.w of type REAL",
+		},
+		{
+			name: "DO NOTHING suppresses proposed-row refusal when omitted NOT NULL column has DEFAULT NULL",
+			src:  "insert into t (k, n, w) values (1, 2, 'bad') on conflict (k) do nothing",
+			want: "",
+		},
+		{
+			name: "DO UPDATE keeps proposed-row refusal when omitted NOT NULL column has DEFAULT NULL",
+			src:  "insert into t (k, n, w) values (1, 2, 'bad') on conflict (k) do update set v = 1",
+			want: "s4ql: not supported: a string literal for the column t.w of type REAL",
+		},
+		{
+			name: "omitted NOT NULL column with non-null default does not suppress refusal for DO NOTHING",
+			src:  "insert into t (k, n, w, z) values (1, 2, 1, 3) on conflict (k) do nothing",
+			want: "s4ql: not supported: an integer literal for the column t.w of type REAL",
+		},
+		{
+			name: "too few arguments returns empty string without panicking",
+			src:  "insert into t (k, n, w, z) values (1, 2, ?, 3) on conflict (k) do nothing",
+			args: nil,
+			want: "",
+		},
+		{
+			name: "too few arguments across VALUES and DO UPDATE returns empty string without panicking",
+			src:  "insert into t (k, n, w, z) values (1, 2, 'bad', 3) on conflict (k) do update set v = ? where w = ?",
+			args: []any{int64(1)},
+			want: "",
+		},
+		{
+			name: "too many arguments returns empty string without panicking",
+			src:  "insert into t (k, n, w, z) values (1, 2, 'bad', 3) on conflict (k) do update set v = 1",
+			args: []any{int64(1)},
+			want: "",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			s, err := stmt.Check(test.src)
+			is.NotError(t, err, test.src)
+			is.Equal(t, test.want, stmttest.UpsertRowRule("t", columns, s.(*stmt.Insert), test.args), test.src)
+		})
+	}
+}

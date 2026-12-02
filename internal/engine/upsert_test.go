@@ -33,8 +33,9 @@ import (
 //     before the insert, and otherwise on the row of the conflict that the rule evaluates it on, as
 //     [stmttest.UpsertQuirkQuery] gives the query. In a read-only transaction the engine
 //     computes nothing, so it never has one.
-//   - Where the engine gives no error, no refusal and no evaluation error was due: SQLite's result of
-//     no operator of DO UPDATE may show a quirk where the rule evaluates it.
+//   - Where the engine gives no error, or `NOT NULL constraint failed` outside a read-only
+//     transaction, no refusal and no evaluation error was due: SQLite's result of no operator of DO
+//     UPDATE may show a quirk where the rule evaluates it.
 //
 // It gives the kind of excuse if the rule decides the call, or "", and what differs, or "".
 func (p *pair) checkUpsert(c stmttest.Call, s *stmt.Insert, args []any, got answer) (excuse, failure string) {
@@ -51,13 +52,13 @@ func (p *pair) checkUpsert(c stmttest.Call, s *stmt.Insert, args []any, got answ
 	if kind, failure := p.upsertParts(c, s, args, got, len(refusals) > 0); kind != "" {
 		return kind, failure
 	}
-	switch got.err {
-	case "not supported":
+	switch {
+	case got.err == "not supported":
 		if !slices.Contains(refusals, got.message) {
 			return excusedUpsertType, fmt.Sprintf("%q with the arguments %#v: the engine gives %q, and the rules %q", c.Src, args, got.message, refusals)
 		}
 		return excusedUpsertType, ""
-	case evaluationError:
+	case got.err == evaluationError:
 		if p.readOnly {
 			return excusedEvaluation, fmt.Sprintf("%q with the arguments %#v: the engine gives %q in a read-only transaction", c.Src, args, got.message)
 		}
@@ -65,7 +66,7 @@ func (p *pair) checkUpsert(c stmttest.Call, s *stmt.Insert, args []any, got answ
 			return excusedEvaluation, fmt.Sprintf("%q with the arguments %#v: the engine gives %q, which SQLite's result of its operator justifies for no value that the rule evaluates", c.Src, args, got.message)
 		}
 		return excusedEvaluation, ""
-	case "":
+	case got.err == "", !p.readOnly && strings.Contains(got.err, "NOT NULL constraint failed"):
 		if p.upsertQuirk(c.Src, s, columns, args, nil) {
 			return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and SQLite shows the quirk of an operator of DO UPDATE where the rule evaluates it", c.Src, args, got)
 		}
@@ -1504,5 +1505,83 @@ func TestPair_upsert(t *testing.T) {
 		check("insert into t (k, n) values (1, 1) on conflict (k) do update set s = s || ?", []any{int64(1)}, answer{}, true)
 		check("insert into t (k, n) values (1, 1) on conflict (k) do update set s = s || ?", []any{"a"}, refusal, true)
 		check("insert into t (k, n) values (1, 1) on conflict (k) do update set s = s || ?", []any{"a"}, answer{}, false)
+	})
+
+	t.Run("should fail NOT NULL constraint failed when a per-row evaluation error was due, and accept it otherwise", func(t *testing.T) {
+		i := newMemoryInstance(t)
+		p := newPair(t, i, tally{})
+		for _, src := range upsertSetUp {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
+		}
+		notNull := answer{err: "19/1299: NOT NULL constraint failed: t.n", message: "NOT NULL constraint failed: t.n"}
+		tests := []struct {
+			name     string
+			src      string
+			readOnly bool
+			fails    bool
+		}{
+			{
+				name:  "SET assigns NULL to NOT NULL column alongside a failing per-row expression",
+				src:   "insert into t (k, n, v) values (1, 1, 0) on conflict (k) do update set n = null, v = 1 / excluded.v",
+				fails: true,
+			},
+			{
+				name:  "SET assigns a failing per-row expression directly to a NOT NULL column",
+				src:   "insert into t (k, n, v) values (1, 1, 0) on conflict (k) do update set n = 1 / excluded.v",
+				fails: true,
+			},
+			{
+				name:  "WHERE has a failing per-row expression before SET",
+				src:   "insert into t (k, n, v) values (1, 1, 0) on conflict (k) do update set n = null where v / excluded.v = 1",
+				fails: true,
+			},
+			{
+				name:  "SET has no failing per-row expression",
+				src:   "insert into t (k, n, v) values (1, 1, 2) on conflict (k) do update set n = null, v = 1 / excluded.v",
+				fails: false,
+			},
+			{
+				name:  "proposed row gives explicit NULL to a NOT NULL column",
+				src:   "insert into t (k, n, v) values (1, null, 0) on conflict (k) do update set v = 1 / excluded.v",
+				fails: false,
+			},
+			{
+				name:  "proposed row omits a NOT NULL column",
+				src:   "insert into t (k, v) values (1, 0) on conflict (k) do update set v = 1 / excluded.v",
+				fails: false,
+			},
+			{
+				name:  "WHERE is false so SET does not run",
+				src:   "insert into t (k, n, v) values (1, 1, 0) on conflict (k) do update set n = null, v = 1 / excluded.v where v = 99",
+				fails: false,
+			},
+			{
+				name:  "earlier WHERE condition is false before a failing WHERE expression",
+				src:   "insert into t (k, n, v) values (1, 1, 0) on conflict (k) do update set n = null where v = 99 and v / excluded.v = 1",
+				fails: false,
+			},
+			{
+				name:  "no conflict so DO UPDATE does not run",
+				src:   "insert into t (k, n, v) values (9, 1, 0) on conflict (k) do update set n = null, v = 1 / excluded.v",
+				fails: false,
+			},
+			{
+				name:     "read-only transaction does not probe DO UPDATE",
+				src:      "insert into t (k, n, v) values (1, 1, 0) on conflict (k) do update set n = null, v = 1 / excluded.v",
+				readOnly: true,
+				fails:    false,
+			},
+		}
+		for _, test := range tests {
+			t.Run(test.name, func(t *testing.T) {
+				s, err := stmt.Check(test.src)
+				is.NotError(t, err, test.src)
+				p.readOnly = test.readOnly
+				defer func() { p.readOnly = false }()
+				excuse, failure := p.checkUpsert(stmttest.Call{Src: test.src}, s.(*stmt.Insert), nil, notNull)
+				is.Equal(t, "", excuse, test.src)
+				is.Equal(t, test.fails, failure != "", fmt.Sprint(test.src, ": ", failure))
+			})
+		}
 	})
 }
