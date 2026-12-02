@@ -337,39 +337,24 @@ func (s *Store) carry(ctx context.Context, c *Client, r *request) {
 	trace("%v%v", lost, hangText(hang))
 }
 
-// lose the request r of c on its way to the store: if its caller has already given up or its sender
-// has crashed, it is never applied; otherwise its caller gets err, or no answer at all by
+// lose the request r of c on its way to the store: its caller gets err, or no answer at all by
 // [Faults.Hang], and a write is stuck in the network by [Faults.Late], to arrive later, or is never
 // applied.
 func (s *Store) lose(ctx context.Context, c *Client, r *request, trace func(format string, args ...any), err error) {
-	crashed := c.sender != nil && c.sender.Crashed()
-	s.mu.Lock()
-	if r.gaveUp || crashed {
-		r.err = err
-		s.settle(r)
-		s.mu.Unlock()
-		trace("%v, and is never applied", err)
-		return
-	}
-	s.mu.Unlock()
-
 	f := s.faults()
 	hang := s.chance(f.Hang)
 	stuck := r.kind != get && s.chance(f.Late)
-	crashed = c.sender != nil && c.sender.Crashed()
 	s.mu.Lock()
-	abandoned := r.gaveUp || crashed
-	if abandoned {
-		hang = false
-	}
+	gaveUp := r.gaveUp
 	r.err, r.hang = err, hang
-	if !stuck || abandoned {
+	s.mu.Unlock()
+	if !stuck || gaveUp || (c.sender != nil && c.sender.Crashed()) {
+		s.mu.Lock()
 		s.settle(r)
 		s.mu.Unlock()
 		trace("%v%v, and is never applied", err, hangText(hang))
 		return
 	}
-	s.mu.Unlock()
 
 	// The write that arrives later is a copy, so that what it gets back is not mixed up with what
 	// the caller got. It takes over the place of r among the writes in flight.

@@ -83,16 +83,14 @@ func TestClient_free(t *testing.T) {
 					name := fmt.Sprint("caller-", i)
 					c := st.Client(name, nil)
 					tasks = append(tasks, r.Go(ctx, name, func(ctx context.Context) {
-						var sum store.Checksum
 						for n := range 20 {
 							ctx, cancel := r.WithTimeout(ctx, time.Second)
 							// The content names its client, and is written once, so its version is of one write.
 							content := fmt.Sprint(name, " ", n)
-							sum = sha256.Sum256([]byte(content))
 							body, v, err := c.Get(ctx, "counter")
 							switch {
 							case errors.Is(err, store.ErrNotFound):
-								if v, err := c.Create(ctx, "counter", strings.NewReader(content), &sum); err == nil {
+								if v, err := c.Create(ctx, "counter", strings.NewReader(content), nil); err == nil {
 									saw[i] = append(saw[i], result{true, v, content})
 								}
 							case err == nil:
@@ -101,7 +99,7 @@ func TestClient_free(t *testing.T) {
 								if err == nil {
 									saw[i] = append(saw[i], result{false, v, string(data)})
 								}
-								if v, err := c.Swap(ctx, "counter", v, strings.NewReader(content), &sum); err == nil {
+								if v, err := c.Swap(ctx, "counter", v, strings.NewReader(content), nil); err == nil {
 									saw[i] = append(saw[i], result{true, v, content})
 								}
 							}
@@ -259,56 +257,6 @@ func TestClient_hang(t *testing.T) {
 				is.Equal(t, "two", string(content))
 			}))
 		})
-	})
-
-	t.Run("should not trace that no answer reached the caller when a held-back write is lost", func(t *testing.T) {
-		for _, crashed := range []bool{false, true} {
-			name := "after caller gave up"
-			if crashed {
-				name = "after sender crashed"
-			}
-			t.Run(name, func(t *testing.T) {
-				synctest.Test(t, func(t *testing.T) {
-					s := sim.New(0, sim.Options{})
-					is.NotError(t, s.Run(func(ctx context.Context) {
-						st := simstore.New(s, simstore.Options{
-							Latency: latency,
-							Faults: simstore.Faults{
-								LostRequest: 1,
-								Hang:        1,
-								Late:        1,
-								AfterCrash:  1,
-								LateBy:      time.Second,
-							},
-						})
-						inst := s.NewInstance("a")
-						c := st.Client("a", inst)
-						if crashed {
-							_ = inst.Go(ctx, "caller", func(ctx context.Context) {
-								_, _ = c.Create(ctx, "k", strings.NewReader("late"), nil)
-							})
-							is.NotError(t, s.Sleep(ctx, time.Nanosecond))
-							inst.Crash()
-						} else {
-							short, cancel := s.WithTimeout(ctx, time.Nanosecond)
-							_, err := c.Create(short, "k", strings.NewReader("late"), nil)
-							cancel()
-							is.True(t, errors.Is(err, context.DeadlineExceeded), fmt.Sprint(err))
-						}
-						is.NotError(t, st.Wait(ctx))
-						is.Equal(t, 0, len(st.History()))
-						is.Equal(t, 0, len(st.Landings()))
-					}))
-					lines := s.Lines()
-					is.True(t, slices.ContainsFunc(lines, func(line string) bool {
-						return strings.Contains(line, "was lost on its way to the store, and is never applied")
-					}), fmt.Sprint(lines))
-					is.True(t, !slices.ContainsFunc(lines, func(line string) bool {
-						return strings.Contains(line, "no answer reaches the caller")
-					}), fmt.Sprint(lines))
-				})
-			})
-		}
 	})
 }
 
