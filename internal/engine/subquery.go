@@ -540,7 +540,7 @@ type subqueryRead struct {
 }
 
 // compute the value of each subquery of the statement, scalar or of EXISTS, once every check of the
-// statement is made, once, in the order of the text: those of EXISTS in the select list, and then
+// statement is made, each once, in the order of the text: those of EXISTS in the select list, and then
 // those of the conditions of the filter f of the scan s. It puts the values of the conditions in
 // conditions and those of the select list in the items of the list. A scalar subquery gets its access
 // and its value as [build.value] says: the value of its column in its one row, NULL without a row or
@@ -554,7 +554,8 @@ type subqueryRead struct {
 // says none, with none set, as a query with LIMIT 0 does; and the sink of a write that is built only
 // to look its names up, in a [readOnly] transaction, and is not run.
 //
-// The expressions without a column of the conditions are computed first, as [build.constants] says.
+// The expressions without a column of the conditions are computed before any subquery, also before an
+// EXISTS of the select list, as [build.constants] says.
 func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []condition, none bool) error {
 	if err := b.constants(conditions); err != nil {
 		return err
@@ -593,6 +594,13 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 	for _, it := range listed {
 		items[it.exists.number] = it
 	}
+	for _, in := range b.subs.all() {
+		_, inList := items[in.number]
+		_, inWhere := at[in.number]
+		if !inList && !inWhere {
+			return internalError("the subquery %v in neither the select list nor the WHERE", in.number)
+		}
+	}
 	if _, lookups := b.r.(readOnly); none || lookups {
 		for _, i := range at {
 			conditions[i].value = null()
@@ -608,10 +616,7 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 	var scalars, matches []int
 	for _, in := range b.subs.all() {
 		it, inList := items[in.number]
-		i, inWhere := at[in.number]
-		if !inList && !inWhere {
-			return internalError("the subquery %v in neither the select list nor the WHERE", in.number)
-		}
+		i := at[in.number]
 		if in.exists {
 			v, read, err := b.exists(ctx, in)
 			if err != nil {

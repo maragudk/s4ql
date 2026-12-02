@@ -83,7 +83,9 @@ func (e *Engine) SetPath(p Path) {
 
 // ObserveSubqueries gives f the context of each statement of the engine e from now on and the values
 // of its scalar subqueries, in the order of the text, once the engine has computed them, and the
-// statement uses the values that f gives in their place; nil observes nothing. A test sets it between
+// statement uses the values that f gives in their place; nil observes nothing. The values leave out
+// those of EXISTS, so their index is the number of the subquery less one only in a statement without
+// EXISTS, which is the only kind whose values a test indexes by number. A test sets it between
 // the statements, as for [Engine.SetPath], or once before the first.
 func (e *Engine) ObserveSubqueries(f func(context.Context, []*s4qlpb.Value) []*s4qlpb.Value) {
 	e.observe = f

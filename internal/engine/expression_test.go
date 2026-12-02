@@ -762,7 +762,7 @@ const constantJudged = "exact constant errors: a select or a statement with a su
 // args, whose answer of the engine is got, by s4ql's rules of order for its expressions without a
 // column, which come before any row and whatever the rows: those of the statement, SET and then the
 // WHERE, in the order of the text, and then those of its first subquery that the rules compute, as
-// [pair.uncomputed] says, before the subquery reads a row, as [stmttest.ConstantFailure] gives the
+// [uncomputedOf] says, before the subquery reads a row, as [stmttest.ConstantFailure] gives the
 // first failure among each. Where one fails, the engine must give that failure: `string or blob too
 // big` for a text that is too long, which carries no operator, or the evaluation error at its operator.
 // It reports whether the rules decide the call, and what is wrong, or "". An update or a delete
@@ -794,7 +794,7 @@ func (p *pair) constantOrder(c stmttest.Call, s stmt.Statement, args []any, got 
 	if err != nil {
 		p.t.Fatalf("the constants of %q with %#v: %v", c.Src, args, err)
 	}
-	uncomputed := p.uncomputed(s, args)
+	uncomputed := uncomputedOf(s, args)
 	for _, q := range subqueriesIn(s) {
 		if f != nil {
 			break
@@ -2503,7 +2503,7 @@ func (p *pair) textDifference(c stmttest.Call, got, want answer) string {
 		}
 		// The rules compute each subquery whenever the statement runs, but with LIMIT 0, before any of
 		// its own rows, where SQLite computes it when a row reaches it.
-		uncomputed := p.uncomputed(s, args)
+		uncomputed := uncomputedOf(s, args)
 		for _, q := range subqueriesIn(s) {
 			var bound []any
 			for _, n := range parametersIn(q) {
@@ -2570,7 +2570,7 @@ func (p *pair) laxerText(s stmt.Statement, isSelect bool, wheres [][]stmt.Condit
 			return excusedTextPropagated
 		}
 	}
-	uncomputed := p.uncomputed(s, args)
+	uncomputed := uncomputedOf(s, args)
 	for _, q := range subqueriesIn(s) {
 		// The engine computes no subquery of a select of LIMIT 0. SQLite runs the statement with the
 		// values of the subqueries that the engine computed in their place, so a subquery that the
@@ -2599,7 +2599,7 @@ func (p *pair) laxerText(s stmt.Statement, isSelect bool, wheres [][]stmt.Condit
 // the rules of order compute, which SQLite finds too long alone. The rule computes such a text once,
 // before the access and before any row, so the engine fails the statement whatever the rows.
 func (p *pair) constantTooLong(s stmt.Statement, args []any) bool {
-	subs, uncomputed := subqueriesIn(s), p.uncomputed(s, args)
+	subs, uncomputed := subqueriesIn(s), uncomputedOf(s, args)
 	for _, site := range unlistedSites(s) {
 		if site.Sub > 0 && uncomputed(subs[site.Sub-1]) {
 			continue
@@ -2611,10 +2611,10 @@ func (p *pair) constantTooLong(s stmt.Statement, args []any) bool {
 	return false
 }
 
-// uncomputed gives a function that reports whether the rules of order compute no constant of a
+// uncomputedOf gives a function that reports whether the rules of order compute no constant of a
 // subquery q of the statement s with the arguments args: where q has a LIMIT of 0, which reads
 // nothing, or s computes no subquery, as [computesNone] says, as for a select of LIMIT 0.
-func (p *pair) uncomputed(s stmt.Statement, args []any) func(q stmt.Select) bool {
+func uncomputedOf(s stmt.Statement, args []any) func(q stmt.Select) bool {
 	none := computesNone(s, args)
 	return func(q stmt.Select) bool {
 		return none || limitZero(q.Limit, args)
@@ -2631,7 +2631,7 @@ func (p *pair) partTooLong(s stmt.Statement, args []any) bool {
 	t, o := p.t, p.o
 	t.Helper()
 	table, _ := tableWhere(s)
-	subs, uncomputed := subqueriesIn(s), p.uncomputed(s, args)
+	subs, uncomputed := subqueriesIn(s), uncomputedOf(s, args)
 	sel, isSelect := s.(*stmt.Select)
 	var access []stmt.Condition
 	switch {
@@ -2720,7 +2720,7 @@ func (p *pair) outsideAccess(s stmt.Statement, args []any) bool {
 
 // textTooLong reports whether SQLite finds a text of the select, the update, or the delete s, with the
 // arguments args, too long where the rules of order compute it, in the statement or in a subquery
-// that they compute, as [pair.uncomputed] says: a text without a column alone, which they compute
+// that they compute, as [uncomputedOf] says: a text without a column alone, which they compute
 // before any row; or a text with a column for a row of the table of its site that its
 // conditions before it may let reach it, as [stmttest.SiteGuard] gives them, which SQLite reads into
 // a table of its own before it computes the text on each of its rows, so that it computes the text on
@@ -2737,7 +2737,7 @@ func (p *pair) textTooLongWithin(s stmt.Statement, args []any, access []stmt.Con
 	t, o := p.t, p.o
 	t.Helper()
 	table, _ := tableWhere(s)
-	subs, uncomputed := subqueriesIn(s), p.uncomputed(s, args)
+	subs, uncomputed := subqueriesIn(s), uncomputedOf(s, args)
 	sel, isSelect := s.(*stmt.Select)
 	for _, site := range unlistedSites(s) {
 		if !isTextExpression(site.Root) {

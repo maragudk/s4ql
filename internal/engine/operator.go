@@ -1664,8 +1664,9 @@ func (b build) computeAndReach(ctx context.Context, f *Filter, s *scan, conditio
 // constants computes the value of each condition whose value is an expression without a column, in
 // the order of the text: once for each run of the statement, after its checks, so that its value
 // serves the access as an argument does, and its error comes also where no row is read: a text
-// longer than the length limit gives SQLite's `string or blob too big` here, whatever the rows. The sink of a write that is built only to look its names up, in a [readOnly]
-// transaction, computes none, and each such value is NULL.
+// longer than the length limit gives SQLite's `string or blob too big` here, whatever the rows. The
+// sink of a write that is built only to look its names up, in a [readOnly] transaction, computes
+// none, and each such value is NULL.
 func (b build) constants(conditions []condition) error {
 	_, lookups := b.r.(readOnly)
 	for i := range conditions {

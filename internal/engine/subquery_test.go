@@ -1021,6 +1021,10 @@ func TestEngine_subquery(t *testing.T) {
 				{"update t set i = 1 where " + failing + " and k = " + overflow, "division by zero"},
 				{"delete from t where k = " + overflow + " and " + failing + " returning k", "overflow"},
 				{"delete from t where " + failing + " and k = " + overflow, "division by zero"},
+				// The expressions without a column of the WHERE come before every subquery, also before an
+				// EXISTS of the select list.
+				{"select " + failing + " from t where k = 9223372036854775807 + 1", "overflow"},
+				{"select " + failing + " from t where " + failing + " and i = 9223372036854775807 + 1", "overflow"},
 				// An EXISTS that gives 0 does not stop the subqueries after it.
 				{"select k from t where " + empty + " and k = " + overflow, "overflow"},
 				{"select k from t where " + empty + " and " + failing, "division by zero"},
@@ -1382,7 +1386,8 @@ func newSubqueryCall(t testing.TB, o *oracle, src string, s stmt.Statement, args
 // computesNone reports whether the engine computes no subquery of the select, the update, or the
 // delete s, with the arguments args as SQLite binds them: a select of LIMIT 0. Any other statement
 // computes every subquery, in the order of the text, before any of its own rows, whatever its other
-// conditions. A write in a read-only transaction computes none too, which the callers know.
+// conditions. A write in a read-only transaction computes none too, but it fails before it computes
+// anything, so no statement that succeeds or fails on a subquery is one.
 func computesNone(s stmt.Statement, args []any) bool {
 	sel, ok := s.(*stmt.Select)
 	return ok && sel.Limited() && stmttest.BoundValue(sel.Limit, args) == int64(0)

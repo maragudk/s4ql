@@ -43,11 +43,11 @@ func isText(e stmt.Expression) bool {
 // goes on whatever it found, and in a test for NULL, which does the same, as a condition and as the
 // operand of [stmt.ExprIsNull]. A later missing column replaces a pending one, a column that the
 // table has and a call go on beside it, and any other node that the walk reaches ends it with the
-// pending column. So `hex(nosuch) = nosuch2` gives `no such
-// column: nosuch2`, `hex(nosuch) || s || x = 'a'` gives x, and `lower(nosuch) = s and nosuch2 = 1`
-// gives nosuch, at the comparison after it. A column of excluded, of DO UPDATE, is a column as any
-// other: the row that the insert proposes has the columns of the table, so found reports for it
-// whether the table has its column, and it is missing as [missingExcluded] names it.
+// pending column. So `hex(nosuch) = nosuch2` gives `no such column: nosuch2`, `hex(nosuch) || s || x
+// = 'a'` gives x, and `lower(nosuch) = s and nosuch2 = 1` gives nosuch, at the comparison after it.
+// A column of excluded, of DO UPDATE, is a column as any other: the row that the insert proposes
+// has the columns of the table, so found reports for it whether the table has its column, and it is
+// missing as [missingExcluded] names it.
 type resolver struct {
 	found   func(stmt.Name) bool
 	pending *stmt.Name
