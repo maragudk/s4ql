@@ -3410,7 +3410,7 @@ func (q *Sequence) storedOf(fold string) []stmt.Value {
 // a string, a blob, and NULL as operands, a division by a literal zero and by a real that SQLite reads
 // as zero, an integer literal outside 64 bits, a second sign, a + sign, ~, a binary operator that is
 // not arithmetic, a function, parentheses around a single value, more than 100 open at once,
-// arithmetic in a select list, in an ORDER BY, and before IS, and two sides without a column.
+// arithmetic in RETURNING, in an ORDER BY, and before IS, and two sides without a column.
 var ArithmeticRefused = []string{
 	"select * from %[1]v where %[2]v = 'a' + 1",                      // string in arithmetic
 	"update %[1]v set %[2]v = x'01' * %[2]v",                         // blob in arithmetic
@@ -3426,7 +3426,7 @@ var ArithmeticRefused = []string{
 	"update %[1]v set %[2]v = abs(%[2]v) + 1",                        // function other than lower or hex
 	"select * from %[1]v where %[2]v = (1) + %[2]v",                  // parentheses
 	"select * from %[1]v where %[2]v = " + deepParentheses + "%[2]v", // parentheses deeper than 100
-	"select %[2]v + 1 from %[1]v",                                    // result column other than a column or *
+	"delete from %[1]v returning %[2]v + 1",                          // result column other than a column or *
 	"select * from %[1]v order by %[2]v * 2",                         // ordering term other than a column
 	"select * from %[1]v where %[2]v + 1 is null",                    // binary operator before IS
 	"select * from %[1]v where 1 + 1 = 2 * 2",                        // value compared with a value
