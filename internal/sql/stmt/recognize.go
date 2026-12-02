@@ -724,7 +724,8 @@ func unaryName(op ast.Token) string {
 }
 
 // selectCmd: SELECT, a select list as [recognizer.selectList] reads it, FROM table, and an optional
-// WHERE, ORDER BY, and LIMIT, in that order.
+// WHERE, ORDER BY, and LIMIT, in that order; or SELECT and a select list alone, as
+// [recognizer.withoutFrom] reads it.
 func (r *recognizer) selectCmd(c *ast.SelectCmd) *Select {
 	r.accept(c)
 	s, _ := r.selectOf(c.Select)
@@ -732,9 +733,10 @@ func (r *recognizer) selectCmd(c *ast.SelectCmd) *Select {
 }
 
 // selectOf sel: a select as [recognizer.selectCmd] reads it, or the select of a subquery, which has
-// one result column, a column or *, as [recognizer.resultColumn] reads it. It gives the select with
-// its span from its SELECT to the end of its last token, and its height as SQLite counts it for a
-// subquery: that of its deepest expression, a WHERE, a LIMIT, which is 2, or a column, which is 1.
+// one result column, a column or *, as [recognizer.resultColumn] reads it, and a FROM. It gives the
+// select with its span from its SELECT to the end of its last token, and its height as SQLite counts
+// it for a subquery: that of its deepest expression, a WHERE, a LIMIT, which is 2, or a column, which
+// is 1.
 func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	r.accept(sel)
 	core, ok := sel.First.(*ast.SimpleSelect)
@@ -761,10 +763,13 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 		columns, results = r.selectList(core)
 	}
 	if core.From == nil {
-		if r.next == len(r.tokens) || r.isNext(r.tree.Semi) || r.isNext(r.inner) {
-			r.reject("SELECT without FROM")
+		if r.inner.Present() {
+			if r.isNext(r.inner) {
+				r.reject("SELECT without FROM")
+			}
+			r.unexpected()
 		}
-		r.unexpected()
+		return r.withoutFrom(core, start, columns, results), 1
 	}
 	r.accept(core.From)
 	r.take(core.From.From)
@@ -794,6 +799,22 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	}
 	s.Span = Span{Start: start, End: r.tokens[r.next-1].End()}
 	return s, height
+}
+
+// withoutFrom: the select of core without FROM, a statement and no subquery, whose select list the
+// recognizer has read from start as columns and results, as [recognizer.selectList] gives them. It
+// gives one row. SQLite takes WHERE, ORDER BY, and LIMIT after the select list too, which the pass
+// does not support there; any other clause is not taken, so it is not supported by its own name.
+func (r *recognizer) withoutFrom(core *ast.SimpleSelect, start int, columns []Name, results []ResultColumn) *Select {
+	switch {
+	case core.Where != nil && r.isNext(core.Where.Where):
+		r.reject("WHERE without FROM")
+	case core.OrderBy != nil && r.isNext(core.OrderBy.Order):
+		r.reject("ORDER BY without FROM")
+	case core.Limit != nil && r.isNext(core.Limit.Limit):
+		r.reject("LIMIT without FROM")
+	}
+	return &Select{Columns: columns, Results: results, Span: Span{Start: start, End: r.tokens[r.next-1].End()}}
 }
 
 // subquery sq, the value of a comparison: SELECT and its clauses in parentheses, as
@@ -1758,8 +1779,14 @@ func (r *recognizer) result(rc *ast.ResultColumn) ResultColumn {
 		}
 		if !rc.Alias.Present() {
 			// SQLite names the value by the text from its first token up to the next token after
-			// it, without the spaces at its end.
-			res.Text = strings.TrimRight(r.src[start:r.at()], " \t\n\v\f\r")
+			// it, without the spaces at its end. The last value of a select without FROM and without
+			// a semicolon has no token after it, and its name runs to the end of the text, which then
+			// holds nothing but spaces and comments after it.
+			end := r.at()
+			if r.next == len(r.tokens) {
+				end = len(r.src)
+			}
+			res.Text = strings.TrimRight(r.src[start:end], " \t\n\v\f\r")
 		}
 	}
 	if rc.Alias.Present() {
