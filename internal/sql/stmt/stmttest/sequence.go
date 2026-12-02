@@ -308,8 +308,8 @@ func NewSequence(seed uint64) (*Sequence, error) {
 }
 
 // NewSequenceWithoutUpserts of the seed, as [NewSequence] gives it but with the area of the upserts
-// off: the sequence that the profile of the seed writes with [Profile.Upserts] 0, for a test that does
-// not judge upserts yet. A sequence of [Upserts] then writes inserts without a clause.
+// off: the sequence that the profile of the seed writes with [Profile.Upserts] 0, since the area draws
+// nothing when it is off. A sequence of [Upserts] then writes inserts without a clause.
 func NewSequenceWithoutUpserts(seed uint64) (*Sequence, error) {
 	q, err := newSequence(seed, ProfileOf(seed))
 	if err != nil {

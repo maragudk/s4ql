@@ -823,7 +823,7 @@ func newSequence(t testing.TB, seed uint64) *sequence {
 }
 
 // newSequenceWithoutUpserts of the seed, after [newSequence] has succeeded once, without the upserts,
-// which the simulation does not judge yet, as [stmttest.NewSequenceWithoutUpserts] gives it.
+// as [stmttest.NewSequenceWithoutUpserts] gives it.
 func newSequenceWithoutUpserts(seed uint64) *sequence {
 	q, err := stmttest.NewSequenceWithoutUpserts(seed)
 	if err != nil {

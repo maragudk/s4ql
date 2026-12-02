@@ -271,14 +271,15 @@ var (
 		TextFunctions: 2, TextAgain: 10, TextShapes: 2}
 	// Upserts weighs the upserts: `insert ... on conflict (k) do nothing` and `insert ... on conflict
 	// (k) do update set ...`, with and without a WHERE on DO UPDATE, with and without RETURNING, with
-	// parameters, and with a key that meets a row of the table about half the time and that no row has
-	// a quarter of the time. Its DO UPDATE sets columns to excluded.c of the column, of another column,
+	// parameters, and with a key that is one that an earlier insert gave five times in eight, and that
+	// no row has two times in eight, so that a real share of the upserts meets a row of the table and a
+	// real share does not. Its DO UPDATE sets columns to excluded.c of the column, of another column,
 	// a column of the row, a value, arithmetic and text over both rows, and parts without a column,
 	// and its WHERE compares both rows with each other and with values. Its faults reach the refusals
 	// of the types of SET and WHERE, a NOT NULL that the proposed row or SET breaks, a text longer
 	// than the length limit, an integer overflow, a division by zero, and a conflict target that is
-	// not the key. Its tables have indexes, defaults, and columns of type TEXT, and its test begins
-	// transactions more often, also read-only ones.
+	// not the key. Its tables have indexes, defaults, and columns of type TEXT, and it begins
+	// transactions more often.
 	Upserts = &Profile{Name: "upserts", Faults: []string{areaUpserts}, Aim: 3, Weights: weights(2, 16, 6, 1, 3, 2, 2, 1), Where: 2, Indexes: 1, Columns: 2,
 		Defaults: 1, Parameters: 3, Transactions: 3, Returning: 3, TextShapes: 3, Upserts: 2}
 )
