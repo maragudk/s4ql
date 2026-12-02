@@ -1302,17 +1302,8 @@ func (r *run) stopped(ctx context.Context, n *node, d *core.DB) {
 	// It stops for bytes that do not match their name only after a second download.
 	// An operation of the cache or of a spool file fails only where the workload makes it fail.
 	var kind string
-	armed := n.armedKind()
-	faults, atOpen, swallowed := int64(n.faults()), n.faultsAtOpen.Load(), n.swallowed.Load()
-	switch {
-	case faults > atOpen && localFault(armed, cause):
-		kind = armed
-	case swallowed > 0 && faults == atOpen+swallowed && localFault("read", cause):
-		// A failed read that SQLite's rollback swallowed can surface at a later step after a newer
-		// fault of another kind was armed without firing.
-		kind = "read"
-	}
-	if kind != "" {
+	if int64(n.faults()) > n.faultsAtOpen.Load() && localFault(n.armedKind(), cause) {
+		kind = n.armedKind()
 		r.c.world.Trace(ctx, "%v stopped for the failed %v", n.name, kind)
 		// It stops serving for good: a new write transaction and a new reader fail with an error that
 		// carries the cause.
