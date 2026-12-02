@@ -102,7 +102,7 @@ The second-opinion skill may be used whenever an independent view helps.
 When Markus exports a conversation, move the export into `docs/conversations/` and commit it, without asking.
 
 - **Why:** Markus said on 2026-11-11: "every time I export a conversation, just move it (potentially overwriting another one if it's an update to a conversation) and commit."
-- **How to apply:** name the file by the date the conversation started and a short topic, like `2026-11-10-kickoff.txt`. If the export is a newer version of a conversation that is already there, overwrite that file.
+- **How to apply:** name the file by the date the conversation started and a short topic, like `2026-11-10-kickoff.txt`. If the export is a newer version of a conversation that is already there, overwrite that file. Since 2026-12-02 the harness exports by itself before every compaction, into `docs/conversations/drafts/`, and then sends the lead a message to commit it: move the draft out of `drafts/` under such a name and commit it as before. Nobody exports or compacts by hand any more; Markus: "we can let auto-compaction take over, and our export/compact dance disappears."
 
 ### The lead's conversations with Markus can be read in `docs/conversations/`
 

@@ -3550,6 +3550,25 @@ func TestClose(t *testing.T) {
 		exec(t, second, insert1)
 	})
 
+	t.Run("should prepare a statement on a connection, and close it and the connection, without an error after the close of the database", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		conn, err := db.Conn(t.Context())
+		is.NotError(t, err)
+		s, err := conn.PrepareContext(t.Context(), "select v1 from t1")
+		is.NotError(t, err)
+		is.NotError(t, db.Close())
+		is.NotError(t, s.Close())
+		// The close of the database is no failure: preparing checks the text, and the statement fails
+		// when it runs.
+		later, err := conn.PrepareContext(t.Context(), "select v1 from t1")
+		is.NotError(t, err)
+		_, err = later.ExecContext(t.Context())
+		is.True(t, closedError(err), fmt.Sprint(err))
+		is.NotError(t, later.Close())
+		is.NotError(t, conn.Close())
+	})
+
 	t.Run("should fail when the lease cannot be released, within the close timeout", func(t *testing.T) {
 		w := newWorld(t)
 		s := &faulty{Store: w.client()}
@@ -4221,9 +4240,10 @@ func TestStop(t *testing.T) {
 		is.Equal(t, `near "selec": syntax error`, failed(t, err).Error())
 		_, err = db.ExecContext(t.Context(), "")
 		notSupported(t, err)
-		again, err := db.PrepareContext(t.Context(), select1)
-		is.NotError(t, err)
-		_, err = again.QueryContext(t.Context())
+		_, err = db.PrepareContext(t.Context(), "selec")
+		is.Equal(t, `near "selec": syntax error`, failed(t, err).Error())
+		// A text that passes the check is prepared on the instance, and gets the stop.
+		_, err = db.PrepareContext(t.Context(), select1)
 		stopped(err)
 
 		// What the text and the arguments decide does not either, and a statement with arguments that

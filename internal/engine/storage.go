@@ -83,6 +83,9 @@ type database interface {
 	reader(ctx context.Context) (readConn, error)
 	// lengthLimit is the largest text or blob, in bytes, that the database holds.
 	lengthLimit() int
+	// stopped is nil while the instance has not stopped, and after that the error of the stop, which
+	// matches [core.ErrStopped], and [core.ErrClosed] too for a stop by the close of the database.
+	stopped() error
 }
 
 // readConn is a reader of the database: a connection that runs one read transaction at a time.
@@ -162,6 +165,10 @@ func (c coreDB) reader(ctx context.Context) (readConn, error) {
 
 func (c coreDB) lengthLimit() int {
 	return c.d.LengthLimit()
+}
+
+func (c coreDB) stopped() error {
+	return c.d.Err()
 }
 
 // coreReader is the [readConn] of a [*core.Reader].

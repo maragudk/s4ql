@@ -19,6 +19,7 @@ import (
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/core/coretest"
 	"maragu.dev/s4ql/internal/engine"
+	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sim"
 	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
@@ -1189,8 +1190,8 @@ func TestConn_stop(t *testing.T) {
 		}
 
 		// The cache cannot be opened for the reader of a new connection, which stops the instance,
-		// while a loop reads the one row of a query outside a transaction: every row was delivered, so
-		// the loop ends without an error, although the end of its read transaction meets the stop.
+		// while a loop reads the one row of a query outside a transaction: the read ends after the
+		// stop, so the loop ends with it, although every row was delivered.
 		read, err := conns["rows read"].Query(t.Context(), selectT)
 		is.NotError(t, err)
 		var rows int
@@ -1206,9 +1207,9 @@ func TestConn_stop(t *testing.T) {
 		}
 		is.Equal(t, 1, vfs.Failures())
 		is.Equal(t, 1, rows)
-		is.NotError(t, last)
-		is.NotError(t, read.Close())
-		is.NotError(t, unread.Close())
+		isStop(last)
+		isStop(read.Close())
+		isStop(unread.Close())
 
 		is.Equal(t, "stopped", do(t, conns["write"], insert2))
 		isStop(conns["write"].Rollback(t.Context()))
@@ -1220,6 +1221,80 @@ func TestConn_stop(t *testing.T) {
 		for _, c := range conns {
 			is.NotError(t, c.Close(t.Context()))
 		}
+	})
+
+	t.Run("should give the stop of a local failure from the end of a transaction whose rows a loop reads, and from the end of that loop and the close of its rows", func(t *testing.T) {
+		vfs, err := faultvfs.New()
+		is.NotError(t, err)
+		t.Cleanup(func() { is.NotError(t, vfs.Close()) })
+		h := sim.NewFree(sim.Buggify{})
+		o := coretest.SyncOff(core.Options{})
+		o.VFS = vfs.Name()
+		d, err := core.Open(t.Context(), h, simstore.New(h, simstore.Options{}).Client("a", nil), filepath.Join(t.TempDir(), "a.db"), "db", o)
+		is.NotError(t, err)
+		t.Cleanup(func() { is.NotError(t, d.Close(context.WithoutCancel(t.Context()))) })
+		is.NotError(t, d.Wait(t.Context()))
+		e := engine.New(d, h, engine.Options{})
+		setup := e.Conn()
+		is.Equal(t, "", do(t, setup, t1))
+		is.Equal(t, "", do(t, setup, "insert into t1 (v1) values (0)"))
+		is.NotError(t, setup.Close(t.Context()))
+
+		isStop := func(err error) {
+			t.Helper()
+			is.Error(t, core.ErrLocal, err)
+			is.True(t, errors.Is(err, d.Err()), fmt.Sprint(err))
+		}
+
+		// Each connection has a transaction open and a loop over the rows of a query of it suspended
+		// after the one row.
+		type held struct {
+			c    *engine.Conn
+			rows *engine.Rows
+			next func() ([]*s4qlpb.Value, error, bool)
+		}
+		hold := func(begin func(*engine.Conn, context.Context) error) held {
+			t.Helper()
+			c := e.Conn()
+			is.NotError(t, begin(c, t.Context()))
+			rows, err := c.Query(t.Context(), selectT)
+			is.NotError(t, err)
+			next, stop := iter.Pull2(rows.All())
+			t.Cleanup(stop)
+			_, err, ok := next()
+			is.True(t, ok)
+			is.NotError(t, err)
+			return held{c: c, rows: rows, next: next}
+		}
+		write, readCommit, readRollback, readToEnd := hold((*engine.Conn).Begin), hold((*engine.Conn).BeginReadOnly), hold((*engine.Conn).BeginReadOnly), hold((*engine.Conn).BeginReadOnly)
+
+		vfs.Fail(faultvfs.Fault{Ops: faultvfs.Open, Files: faultvfs.MainDB, Times: 1})
+		is.Equal(t, "stopped", do(t, e.Conn(), selectT))
+		is.Equal(t, 1, vfs.Failures())
+
+		// The end of each transaction is left to its rows, and does not report success.
+		isStop(write.c.Rollback(t.Context()))
+		isStop(readCommit.c.Commit(t.Context()))
+		isStop(readRollback.c.Rollback(t.Context()))
+		for _, x := range []held{write, readCommit, readRollback} {
+			_, err, ok := x.next()
+			is.True(t, ok)
+			is.Error(t, engine.ErrTxDone, err)
+			_, _, ok = x.next()
+			is.True(t, !ok)
+			isStop(x.rows.Close())
+			is.NotError(t, x.c.Close(t.Context()))
+		}
+
+		// A loop over the rows of a transaction that gave every row before the stop ends with it.
+		_, err, ok := readToEnd.next()
+		is.True(t, ok)
+		isStop(err)
+		_, _, ok = readToEnd.next()
+		is.True(t, !ok)
+		isStop(readToEnd.rows.Close())
+		isStop(readToEnd.c.Rollback(t.Context()))
+		is.NotError(t, readToEnd.c.Close(t.Context()))
 	})
 
 	t.Run("should close a connection whose write transaction was open when a local failure stopped the instance without the error of the stop", func(t *testing.T) {

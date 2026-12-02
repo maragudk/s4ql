@@ -748,7 +748,7 @@ func TestTx_instance(t *testing.T) {
 		is.EqualSlice(t, []int64{1}, values(t, w.serve(t, "a"), select1))
 	})
 
-	t.Run("should roll back a write transaction that was open and idle at the stop with the stop and its cause, close rows that were open at the stop without it, end without it the rows that are read to their end after the stop, and give it for a row that a query looks for after the stop", func(t *testing.T) {
+	t.Run("should give the stop and its cause from the roll back of a write transaction that was open and idle at the stop, the close of rows that were open at the stop, the end of rows that are read to their end after the stop, a row that a query looks for after the stop, a ping, and the close of a statement of a connection, and close a connection and the database without it", func(t *testing.T) {
 		w := newWorld(t)
 		vfs, err := faultvfs.New()
 		is.NotError(t, err)
@@ -775,6 +775,15 @@ func TestTx_instance(t *testing.T) {
 		is.True(t, early.Next(), fmt.Sprint(early.Err()))
 		// A query of one row, whose scan starts only when its row is read, after the stop.
 		none := db.QueryRowContext(t.Context(), "select v1 from t1 where v1 = 9")
+		// A statement of a connection, whose close database/sql passes on, a statement of the
+		// database, whose close it does not, and a connection that has read.
+		conn, err := db.Conn(t.Context())
+		is.NotError(t, err)
+		is.EqualSlice(t, []int64{1, 2}, values(t, conn, select1))
+		connStmt, err := conn.PrepareContext(t.Context(), select1)
+		is.NotError(t, err)
+		dbStmt, err := db.PrepareContext(t.Context(), select1)
+		is.NotError(t, err)
 
 		// The cache cannot be opened for the reader of a new connection, which stops the instance.
 		vfs.Fail(faultvfs.Fault{Ops: faultvfs.Open, Files: faultvfs.MainDB, Times: 1})
@@ -789,19 +798,139 @@ func TestTx_instance(t *testing.T) {
 
 		stopped(write.Rollback())
 		is.Error(t, sql.ErrTxDone, write.Rollback())
-		is.NotError(t, early.Close())
-		// Every row was delivered before the stop, so the read is complete, and the end of its read
-		// transaction, which meets the stop, does not fail it.
+		stopped(early.Close())
+		// Every row was delivered before the stop, and the read ends after it, so it fails: Next gives
+		// false and Err the stop, from the end of the rows or, had the end been before the stop, from
+		// the close that database/sql makes at the end.
 		is.True(t, !whole.Next(), "a row after the last")
-		is.NotError(t, whole.Err())
-		is.NotError(t, whole.Close())
+		stopped(whole.Err())
+		is.NotError(t, whole.Close(), "database/sql has closed the rows")
 		// The scan of a query that looks for its row after the stop is interrupted before its end, also
 		// when it would find none, so it gives the stop and not [sql.ErrNoRows].
 		stopped(none.Scan(&v))
 		// The next call that starts anything gives the stop.
 		_, err = db.QueryContext(t.Context(), select1)
 		stopped(err)
+		stopped(db.PingContext(t.Context()))
+		stopped(connStmt.Close())
+		// database/sql closes the statements of the driver of a statement of the database later, and
+		// drops the error.
+		is.NotError(t, dbStmt.Close())
+		is.NotError(t, conn.Close())
 
+		is.NotError(t, db.Close())
+		is.EqualSlice(t, []int64{1, 2}, values(t, w.serve(t, "a"), select1))
+	})
+
+	t.Run("should give the rows of a statement with RETURNING outside a transaction that committed before the stop without the stop, and the stop from the rows of a RETURNING in a transaction and from its commit", func(t *testing.T) {
+		w := newWorld(t)
+		vfs, err := faultvfs.New()
+		is.NotError(t, err)
+		t.Cleanup(func() { is.NotError(t, vfs.Close()) })
+		co := coreOptions()
+		co.VFS = vfs.Name()
+		db := w.openOn(t, "a", w.client(), co)
+		is.NotError(t, db.PingContext(t.Context()))
+		exec(t, db, t1, insert1)
+
+		// The insert outside a transaction comes first: it would wait for the place of the writer.
+		committed, err := db.QueryContext(t.Context(), "insert into t1 (v1) values (10) returning v1")
+		is.NotError(t, err)
+		write := begin(t, db, nil)
+		inTx, err := write.QueryContext(t.Context(), "insert into t1 (v1) values (3) returning v1")
+		is.NotError(t, err)
+
+		// The cache cannot be opened for the reader of a new connection, which stops the instance.
+		vfs.Fail(faultvfs.Fault{Ops: faultvfs.Open, Files: faultvfs.MainDB, Times: 1})
+		_, err = db.QueryContext(t.Context(), select1)
+		is.Equal(t, 1, vfs.Failures())
+		stopped := func(err error) {
+			t.Helper()
+			is.Error(t, s4ql.ErrStopped, failed(t, err))
+			is.True(t, strings.Contains(err.Error(), "the instance has stopped: local I/O failure: open a reader"), err.Error())
+		}
+		stopped(err)
+
+		// The insert is committed, so its rows are its answer, and give no error.
+		is.True(t, committed.Next(), fmt.Sprint(committed.Err()))
+		var v int64
+		is.NotError(t, committed.Scan(&v))
+		is.Equal(t, int64(10), v)
+		is.True(t, !committed.Next(), "a row after the last")
+		is.NotError(t, committed.Err())
+		is.NotError(t, committed.Close())
+
+		// The insert of the transaction is not committed, so its rows and its commit give the stop.
+		for inTx.Next() {
+		}
+		stopped(inTx.Err())
+		stopped(write.Commit())
+
+		is.NotError(t, db.Close())
+		is.EqualSlice(t, []int64{1, 10}, values(t, w.serve(t, "a"), select1))
+	})
+
+	t.Run("should give the stop and its cause from preparing a statement on a connection, in a transaction, and on the database, from opening a connection, and from closing a statement whose insert committed before the stop, but for a text that the check refuses, and close the connection and the database without it", func(t *testing.T) {
+		w := newWorld(t)
+		vfs, err := faultvfs.New()
+		is.NotError(t, err)
+		t.Cleanup(func() { is.NotError(t, vfs.Close()) })
+		co := coreOptions()
+		co.VFS = vfs.Name()
+		db := w.openOn(t, "a", w.client(), co)
+		is.NotError(t, db.PingContext(t.Context()))
+		exec(t, db, t1, insert1)
+
+		conn, err := db.Conn(t.Context())
+		is.NotError(t, err)
+		// A statement of the connection whose insert commits before the stop.
+		committed, err := conn.PrepareContext(t.Context(), "insert into t1 (v1) values (2)")
+		is.NotError(t, err)
+		_, err = committed.ExecContext(t.Context())
+		is.NotError(t, err)
+		tx := begin(t, db, nil)
+		// A statement of the database, which database/sql prepares again on each connection that it
+		// runs on.
+		dbStmt, err := db.PrepareContext(t.Context(), select1)
+		is.NotError(t, err)
+
+		// The cache cannot be opened for the reader of a new connection, which stops the instance.
+		vfs.Fail(faultvfs.Fault{Ops: faultvfs.Open, Files: faultvfs.MainDB, Times: 1})
+		_, err = db.QueryContext(t.Context(), select1)
+		is.Equal(t, 1, vfs.Failures())
+		stopped := func(err error) {
+			t.Helper()
+			is.Error(t, s4ql.ErrStopped, failed(t, err))
+			is.True(t, !errors.Is(err, driver.ErrBadConn), err.Error())
+			is.True(t, strings.Contains(err.Error(), "the instance has stopped: local I/O failure: open a reader"), err.Error())
+		}
+		stopped(err)
+
+		_, err = conn.PrepareContext(t.Context(), select1)
+		stopped(err)
+		// What the text alone decides is answered as before.
+		_, err = conn.PrepareContext(t.Context(), "select v1 from")
+		is.True(t, err != nil && !errors.Is(err, s4ql.ErrStopped), fmt.Sprint(err))
+		_, err = tx.PrepareContext(t.Context(), select1)
+		stopped(err)
+		_, err = db.PrepareContext(t.Context(), select1)
+		stopped(err)
+
+		// Without idle connections, database/sql opens a connection for each of these.
+		db.SetMaxIdleConns(0)
+		_, err = db.Conn(t.Context())
+		stopped(err)
+		_, err = db.PrepareContext(t.Context(), select1)
+		stopped(err)
+		_, err = dbStmt.QueryContext(t.Context())
+		stopped(err)
+		stopped(db.PingContext(t.Context()))
+
+		// The close of a statement is a call after the stop, also when its insert was committed, which
+		// its Exec reported.
+		stopped(committed.Close())
+		stopped(tx.Rollback())
+		is.NotError(t, conn.Close())
 		is.NotError(t, db.Close())
 		is.EqualSlice(t, []int64{1, 2}, values(t, w.serve(t, "a"), select1))
 	})
