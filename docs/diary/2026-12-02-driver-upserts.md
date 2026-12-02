@@ -97,3 +97,54 @@ The kinds are the guard that the workload keeps reaching the shapes; the due eva
 ### Future work
 
 - What stays loose against `pair.checkUpsert` is in `docs/todo/upserts.md` under "Open after the driver check".
+
+## Step 3: self-review, and the fixes it led to
+
+**Author:** builder (driver-upserts)
+
+### Prompt Context
+
+**Verbatim prompt:** "self-review the whole diff (`git diff origin/main...HEAD`) as the `fabrik:code-review` skill describes, fix what you find"
+**Interpretation:** two independent reviewers over the diff, then fix every finding that is real, each with a test that fails with the fault planted back.
+**Inferred intent:** the branch should not land a judgement that fails right answers or lets wrong ones through.
+
+### What I did
+
+- Two reviewers read the diff; both found the same false alarm, and reviewer A also ran 4,840 extra sequences (upserts 160 to 2,999, mixed 128 to 2,127) and found six failures, all of the test.
+- `upsertMissingName`: a target of columns that are not the key gets SQLite's `ON CONFLICT clause does not match ...` before any later name, in both builds, so it is not quotable. Four statements in the quoted subtest.
+- `pair.poolAffected`: through the pool, the rows affected of a statement that sets none are dropped for every run, not only the first, also in `pair.checkEvaluation`. A probe on another pool connection had moved mattn's count.
+- `pair.dueEvaluation` now takes one run, treats a QueryRow's "no rows" as a run of the statement, checks that SQLite prepares the statement, and is also called for each run beside an evaluation error in `pair.checkEvaluation`.
+- `excusedOutside` path: a statement with RETURNING prepared outside the transaction through the pool now runs in mattn through `execByQuery`; through Exec mattn gave the count of the statement before. Older than this branch; the upserts reached it.
+- `pair.upsertQuirk` returns at once without sites and probes the conflict only where a site has a column, as the engine does.
+- Comment fixes (engine internals named in the driver check, a caller named in `upsertProbe`, the pool claim of `keepChanges`).
+- Open items in `docs/todo/upserts.md`: `openWrite` and `severalWalk` are not judged by `dueEvaluation`; the probes are copied from the engine; "WHERE is false" counts NULL too.
+
+### Why
+
+- Each finding was reproduced by hand before it was fixed; none was a fault of s4ql.
+
+### What worked
+
+- Planting each fix's fault back (`/Volumes/990/s4ql/driver-upserts/plant.sh`): every one failed its subtest of `TestPair`.
+- The 4,840 sequences pass after the fixes (180 s, no `-race`).
+
+### What didn't work
+
+- My first `upsertMissingName` walked on past a non-key target; the pinned build stops there.
+
+### What I learned
+
+- Through the pool, `RowsAffected` of a select is the count of whichever connection database/sql takes, so any probe on another connection can move it; only a statement that sets the count can be compared there, and that holds for every run of a prepared statement, not only the first.
+
+### What was tricky
+
+- `pair.reachUpsert` only probes when the pair has a tally, so a test without a tally could not see the count its probe moves. The count subtest now has one.
+
+### What warrants review
+
+- `pair.poolAffected` changes what is compared through the pool for every statement, not only upserts.
+- The `excusedOutside` change touches statements with RETURNING of slice 14.
+
+### Future work
+
+- Moving the probes and `upsertMissingName` into `stmttest`, as recorded in `docs/todo/upserts.md`.
