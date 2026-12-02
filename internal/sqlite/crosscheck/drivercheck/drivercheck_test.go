@@ -6066,8 +6066,7 @@ func withNils(r stmttest.Rand, args []any) []any {
 // table is compared after each; one that is open at the end commits or rolls back. Of the seeds of
 // a profile, every second sequence runs on pinned connections, and every other one through the
 // pool, and half of them then restart the instance of s4ql, with an empty cache or with its own, and
-// compare every table again. The sequence has no upserts, which the pair does not judge in a
-// generated sequence yet.
+// compare every table again.
 func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	t.Helper()
 	q, err := stmttest.NewSequence(seed)
@@ -6257,7 +6256,8 @@ func TestGenerated(t *testing.T) {
 // 2026-11-25, mixed no longer reaches it. The profile of several statements runs 80 for a text whose
 // last statement has RETURNING and whose result in mattn is the count of the statement before, which
 // [pair.several] excuses, and for an evaluation error after a statement ran, each reached about once
-// in twenty sequences.
+// in twenty sequences. The profile of the upserts runs 60 for its evaluation errors on a conflict
+// and its DO UPDATE whose WHERE is false, each reached a few times in twenty sequences.
 func generatedOf(p *stmttest.Profile) uint64 {
 	switch p {
 	case stmttest.Mixed:
