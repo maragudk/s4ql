@@ -4,7 +4,7 @@
 
 The grammar is SQLite's own `src/parse.y`, with the compile options of the binding in [`internal/sqlite`](../../sqlite/README.md). The parser is a hand-written recursive descent for that grammar. Every non-trivial function names the rules of `parse.y` that it reads.
 
-The parser keeps everything as written. It rejects only what SQLite's grammar rejects. The pass after the parser, [`internal/sql/stmt`](../stmt/README.md), rejects what s4ql does not support. It is built for slice 1 of the roadmap. It does not yet raise the errors that SQLite's grammar actions raise. [docs/todo/sql-front-end.md](../../../docs/todo/sql-front-end.md) lists what of that pass is not built, and the four checks of the parser, of which the first three are built: agreement with SQLite, the ownership of every token, and the shape of the tree, which [`internal/sql/shapetest`](../shapetest/README.md) compares with SQLite.
+The parser keeps everything as written. It rejects only what SQLite's grammar rejects. The pass after the parser, [`internal/sql/stmt`](../stmt/README.md), rejects what s4ql does not support; its README defines what it supports. Of the errors that SQLite's grammar actions raise, it reproduces `duplicate column name` and `too many columns on` through `CreateTable.ColumnsError()`, and does not yet raise the rest. [docs/todo/sql-front-end.md](../../../docs/todo/sql-front-end.md) lists what of that pass is open. All four checks of the parser are built: agreement with SQLite, the ownership of every token, the shape of the tree in [`internal/sql/shapetest`](../shapetest/README.md), and mutation testing in [`internal/sql/mutation`](../mutation/README.md).
 
 SQLite's verdicts come from the oracle in [`internal/sql/oracle`](../oracle/README.md), through the harness in [`internal/sql/parsetest`](../parsetest/README.md).
 
@@ -219,7 +219,7 @@ Time is linear in the length and in the nesting. `BenchmarkParse_long` shows a c
 
 SQLite runs the actions of its grammar while it parses, and some actions raise errors that are not syntax errors. The parser accepts every statement whose only fault is such an error. The tree keeps all that the pass needs to raise the error at the moment SQLite does.
 
-The pass, [`internal/sql/stmt`](../stmt/README.md), does not raise these errors yet. None of them can occur in a statement of slice 1, so the pass rejects a statement whose only fault is such an error as "not supported".
+Of these errors, the pass, [`internal/sql/stmt`](../stmt/README.md), reproduces `duplicate column name` and `too many columns on` through `CreateTable.ColumnsError()`. It does not raise the rest, and rejects a statement whose only fault is another of them as "not supported".
 
 This list is researched from SQLite's source and is partly verified against SQLite. The file and line references are to `src/` of SQLite 3.54.1. In a message, `%s`, `%T`, `%d`, and the like are SQLite's format verbs. The marks are:
 
