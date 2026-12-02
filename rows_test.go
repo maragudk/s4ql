@@ -484,10 +484,10 @@ func TestRows_blob(t *testing.T) {
 		exec(t, db, "create table r (k int primary key, b blob, v int) strict, without rowid", "insert into r values (1, x'01', 0)", "insert into r values (2, x'02', 0)")
 		const want = "k INT, b BLOB: 1 [1]; 2 [2]"
 		selectBlobs := func(q querier) (*sql.Rows, error) {
-			return q.QueryContext(t.Context(), "select b, b, b from r order by k")
+			return q.QueryContext(t.Context(), "select b, b, b, b from r order by k")
 		}
 		returnBlobs := func(q querier) (*sql.Rows, error) {
-			return q.QueryContext(t.Context(), "update r set v = v + 1 returning b, b, b")
+			return q.QueryContext(t.Context(), "update r set v = v + 1 returning b, b, b, b")
 		}
 
 		for _, how := range []struct {
@@ -508,32 +508,39 @@ func TestRows_blob(t *testing.T) {
 			}
 			rows, err := how.run(q)
 			is.NotError(t, err, how.name)
-			var firsts [][]byte
+			var saved [][]byte
 			for rows.Next() {
 				var b []byte
-				var raw sql.RawBytes
+				var raw1, raw2 sql.RawBytes
 				var a any
-				is.NotError(t, rows.Scan(&b, &raw, &a), how.name)
-				is.True(t, len(b) == 1 && len(raw) == 1 && len(a.([]byte)) == 1, how.name)
-				is.EqualSlice(t, b, raw, how.name)
+				is.NotError(t, rows.Scan(&b, &raw1, &raw2, &a), how.name)
+				is.True(t, len(b) == 1 && len(raw1) == 1 && len(raw2) == 1 && len(a.([]byte)) == 1, how.name)
+				is.EqualSlice(t, b, raw1, how.name)
+				is.EqualSlice(t, b, raw2, how.name)
 				is.EqualSlice(t, b, a.([]byte), how.name)
-				// The caller's changes of what it was given, which reach nothing of s4ql's.
-				raw[0], a.([]byte)[0] = 9, 9
-				firsts = append(firsts, b)
+				// Mutate one uncloned driver slice and check that the other column of the same row is untouched.
+				raw1[0] = 9
+				is.EqualSlice(t, b, raw2, how.name)
+				a.([]byte)[0] = 9
+				is.EqualSlice(t, b, raw2, how.name)
+				// Keep the uncloned driver slice across later rows, close, and subsequent statements.
+				saved = append(saved, raw2)
 			}
 			is.NotError(t, rows.Err(), how.name)
-			is.Equal(t, 2, len(firsts), how.name)
+			is.Equal(t, 2, len(saved), how.name)
 			is.NotError(t, rows.Close(), how.name)
 			if tx != nil {
 				is.NotError(t, tx.Commit(), how.name)
 			}
+			// Check the stored rows before the updates below overwrite them.
+			is.Equal(t, want, rowsText(t, db, "select k, b from r"), how.name)
 			exec(t, db, "update r set b = x'07'", "update r set b = x'01' where k = 1", "update r set b = x'02' where k = 2")
 
 			// The bytes of a row that is behind, after the next row, the close, and other statements.
 			// An update gives its rows in the order in which it draws them.
-			slices.SortFunc(firsts, bytes.Compare)
-			is.EqualSlice(t, []byte{1}, firsts[0], how.name)
-			is.EqualSlice(t, []byte{2}, firsts[1], how.name)
+			slices.SortFunc(saved, bytes.Compare)
+			is.EqualSlice(t, []byte{1}, saved[0], how.name)
+			is.EqualSlice(t, []byte{2}, saved[1], how.name)
 			is.Equal(t, want, rowsText(t, db, "select k, b from r"), how.name)
 		}
 		is.NotError(t, db.Close())

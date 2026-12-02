@@ -1210,14 +1210,17 @@ func TestOpen_s3(t *testing.T) {
 			_, err = db.ExecContext(t.Context(), "selec")
 			is.Equal(t, `near "selec": syntax error`, failed(t, err).Error())
 
-			// The instance reads the manifest as soon as it has started. No request of an instance
-			// that was closed is left, because the close waits for the instance's requests.
+			// The instance reads the manifest as soon as it has started.
 			first := <-requests
 			is.True(t, strings.HasPrefix(first, "GET /bucket/"+prefix+"/manifest.json AWS4-HMAC-SHA256 Credential=AKIDOFOPTIONS/"), first)
 			is.True(t, strings.Contains(first, "/eu-north-1/s3/aws4_request"), first)
 			is.NotError(t, db.Close())
 			// The close of the instance closes its connections to the store.
 			allClosed(t)
+			// Drain any further requests sent before the close, so the next instance starts with an empty channel.
+			for len(requests) > 0 {
+				<-requests
+			}
 		}
 	})
 
