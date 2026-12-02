@@ -1096,12 +1096,12 @@ const excusedExistsRefusal = "a statement with EXISTS that the engine refuses wh
 // select list: SQLite's answer, columns and rows as a multiset, which Exec drops, or its error, or,
 // where SQLite gives rows, an error of the engine that is "not supported", an evaluation error, or
 // `string or blob too big`, as [excusedExists], and a refusal of the engine where SQLite fails on a
-// row that the statement writes, as [rowFailure] says, since s4ql refuses before it reads a row and
-// SQLite fails only as it writes one, as [excusedExistsRefusal]. A write runs in SQLite in a
-// savepoint, which is rolled back where the engine fails, so that the state of SQLite stays that of
-// the engine. The other
-// instance must give the answer of the instance, or an evaluation error where the instance gives one,
-// by another path. The count of changes is compared, as [pair.step] compares it. It gives what
+// row that the statement writes, as [rowFailure] says or with a value of another type than its
+// column of a strict table (`cannot store`), since s4ql refuses before it reads a row and SQLite
+// fails only as it writes one, as [excusedExistsRefusal]. A write runs in SQLite in a savepoint,
+// which is rolled back where the engine fails, so that the state of SQLite stays that of the engine.
+// The other instance must give the answer of the instance, or an evaluation error where the instance
+// gives one, by another path. The count of changes is compared, as [pair.step] compares it. It gives what
 // differs, or "".
 func (p *pair) checkExists(c stmttest.Call, s stmt.Statement) string {
 	t, i, o := p.t, p.i, p.o
@@ -1132,7 +1132,7 @@ func (p *pair) checkExists(c stmttest.Call, s stmt.Statement) string {
 	}
 	args := oracleArgs(c.Args)
 	want := o.run(t, c.Src, args...)
-	refused := got.err == "not supported" && rowFailure(want.err)
+	refused := got.err == "not supported" && (rowFailure(want.err) || strings.HasPrefix(want.err, "19/3091: "))
 	excused := refused || want.err == "" && (got.err == "not supported" || got.err == evaluationError || got.err == tooBig)
 	if !isSelect {
 		if excused {

@@ -2567,8 +2567,8 @@ const excusedExistsRefusal = "a write with EXISTS that s4ql refuses where SQLite
 // or changes, an error of s4ql that is "not supported", an evaluation error, or `string or blob too
 // big`, as [excusedExists]. A write of which a run fails so in s4ql runs in mattn run by run: a run
 // that s4ql failed in a savepoint that is rolled back, by [upsertProbe], whose error must be s4ql's
-// where it has one, unless s4ql refused it and SQLite fails on a row that it writes, as
-// [excusedExistsRefusal], and every other run as it is, so that both sides keep the same tables, which
+// where it has one, unless s4ql refused it and SQLite fails on a row that it writes, also with
+// `cannot store`, as [excusedExistsRefusal], and every other run as it is, so that both sides keep the same tables, which
 // [pair.compareChanged] compares.
 func (p *pair) checkExists(src string, c call, s stmt.Statement, runs [][]any, got outcome, o runner) string {
 	tb := p.tb
@@ -2598,7 +2598,7 @@ func (p *pair) checkExists(src string, c call, s stmt.Statement, runs [][]any, g
 			restore := keepChanges(tb, o)
 			_, _, err := upsertProbe(tb, o, firstStatement(src), runs[i])
 			restore()
-			if r.notSupported() && (isRowConstraint(err) || strings.HasSuffix(err, "string or blob too big")) {
+			if r.notSupported() && (isRowConstraint(err) || strings.Contains(err, "cannot store ") || strings.HasSuffix(err, "string or blob too big")) {
 				// s4ql refuses before it reads a row, and SQLite fails only as it writes one.
 				p.y.excused(excusedExistsRefusal)
 				continue
