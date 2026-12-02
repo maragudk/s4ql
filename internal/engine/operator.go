@@ -308,6 +308,10 @@ func (f *filter) holds(row []*s4qlpb.Value) (bool, error) {
 // neither true nor false, as in SQLite, and gives false, as a WHERE leaves the row out for both. A
 // test for NULL is always true or false.
 func (c condition) holds(row []*s4qlpb.Value) (bool, error) {
+	if c.op == stmt.OpExists {
+		// The value of EXISTS, 1 or 0, which the statement computes once.
+		return c.value.HasInteger() && c.value.GetInteger() == 1, nil
+	}
 	if c.test != nil || c.per != nil {
 		ok, err := c.computed(row)
 		if err != nil && c.errorSkipsRow && errors.Is(err, expr.ErrEvaluation) {
@@ -1196,7 +1200,7 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 		return b.filter(ctx, n, src)
 	case *Project:
 		if v, ok := n.Source.(*Values); ok {
-			return b.withoutTable(n, v)
+			return b.withoutTable(ctx, n, v)
 		}
 		// SQLite resolves the names of the select list before those of the WHERE, and those before the
 		// names of the ORDER BY, so the nodes below the projection are built after it, in that order.
@@ -1227,7 +1231,7 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 			return nil, err
 		}
 		if n.Results != nil {
-			list, err := newResultList(n, src.(*scan).table)
+			list, err := newResultList(ctx, b, n, src.(*scan).table)
 			if err != nil {
 				return nil, err
 			}
@@ -1316,7 +1320,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	}
 
 	if b.list != nil {
-		if err := b.list.lengths(b.args, b.limit); err != nil {
+		if err := b.list.lengths(b); err != nil {
 			return nil, err
 		}
 	}
@@ -1336,7 +1340,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		}
 	}
 	if b.list != nil {
-		if err := b.list.bind(s.table, b.args, b.limit); err != nil {
+		if err := b.list.bind(b, s.table); err != nil {
 			return nil, err
 		}
 	}
@@ -1357,7 +1361,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	if err := totalOrder(s.table, total, l); err != nil {
 		return nil, err
 	}
-	if f != nil {
+	if f != nil || b.list.existsItems() != nil {
 		if err := b.compute(ctx, f, s, conditions, l != nil && n == 0); err != nil {
 			return nil, err
 		}
@@ -1476,10 +1480,28 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 		// A condition that tests an expression has no column of its own: its names are those of the
 		// expression, which come where the text has them.
 		position, ok := -1, true
-		if !c.Expression.Present() {
+		if !c.Expression.Present() && c.Operator != stmt.OpExists {
 			position, ok = lookup(c.Column)
 		}
 		switch c.Operator {
+		case stmt.OpExists:
+			e, ok := c.Value.(*Exists)
+			if !ok || c.Expression.Present() || c.Column != (stmt.Name{}) {
+				return nil, internalError("EXISTS of a value of type %T", c.Value)
+			}
+			in, err := b.subs.existsAt(e, outer)
+			if err != nil {
+				return nil, err
+			}
+			// SQLite walks the subquery of EXISTS itself, also after a pending column, as it walks a
+			// scalar subquery there, and then ends the walk with the pending column.
+			if n.pending != nil {
+				return nil, b.subs.pendingNames(ctx, b, in, *n.pending)
+			}
+			if err := b.subs.names(ctx, b, in); err != nil {
+				return nil, err
+			}
+			position = -1
 		case stmt.OpIsNull, stmt.OpIsNotNull:
 			if c.Value != nil {
 				return nil, internalError("a test for NULL with a value")
@@ -1686,6 +1708,14 @@ func (b build) values(f *Filter, conditions []condition) error {
 			if err := b.subs.lengths(b, value); err != nil {
 				return err
 			}
+		case *Exists:
+			in, err := b.subs.existsAt(value, nil)
+			if err != nil {
+				return err
+			}
+			if err := b.subs.existsLengths(b, in); err != nil {
+				return err
+			}
 		default:
 			v, err := eval(c.Value, b.args)
 			if err != nil {
@@ -1740,6 +1770,16 @@ func (b build) types(f *Filter, s *scan, conditions []condition) error {
 			if err := b.arithmetic(fc, s.table, c, arithmetic); err != nil {
 				return err
 			}
+		}
+		if e, ok := fc.Value.(*Exists); ok {
+			in, err := b.subs.existsAt(e, nil)
+			if err != nil {
+				return err
+			}
+			if err := b.subs.existsTypes(b, in); err != nil {
+				return err
+			}
+			continue
 		}
 		if sub, ok := fc.Value.(*Subquery); ok {
 			tested := classAny

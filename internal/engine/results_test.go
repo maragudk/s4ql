@@ -423,10 +423,11 @@ func TestEngine_selectList(t *testing.T) {
 		w.refused("function other than lower or hex", "abs", "select 1, abs(-1) where 1")
 		w.refused("alias without AS", "n", "select 1 n")
 		w.refused("DISTINCT or ALL", "distinct", "select distinct 1")
-		w.refused("comparison as a result column", "1 = 1", "select 1 = 1")
-		w.refused("comparison as a result column", "null is", "select null is null")
+		w.refused("parentheses", "(1 = 1)", "select (1 = 1) + 1")
+		w.refused("comparison as an operand", "1 = 1 =", "select 1 = 1 = 1")
+		w.refused("NOT operator", "not", "select not null is null")
 		w.refused("parentheses", "(1)", "select (1)")
-		w.refused("EXISTS", "exists", "select exists (select 1)")
+		w.refused("SELECT without FROM", ")", "select exists (select 1)")
 		w.refused("GROUP BY clause", "group", "select 1 group by 1")
 		// The refusal names the first refused clause in the text.
 		w.refused("GROUP BY clause", "group", "select 1 group by 1 order by 1")
@@ -543,6 +544,79 @@ func TestEngine_selectList(t *testing.T) {
 		}
 	})
 
+	t.Run("should give SQLite's 1, 0, or NULL for each comparison and test for NULL of the select list, on every type, with NULL on either side", func(t *testing.T) {
+		w := newSelectListTrio(t, 0)
+		for _, src := range []string{
+			"select k, i = 10, i == 10, i != 10, i <> 10, i < 7, i <= 7, i > 7, i >= 7, i is null, i is not null from t",
+			"select k, r = 1.5, r == 2.0, r != 1.5, r <> -0.5, r < 1.5, r <= 1.5, r > 1.5, r >= 1.5, r is null, r is not null from t",
+			"select k, s = 'a', s == 'Bb', s != 'a', s <> '', s < 'a', s <= 'a', s > 'a', s >= 'a', s is null, s is not null from t",
+			"select k, b = x'00', b == x'', b != x'00', b <> x'7f', b < x'01', b <= x'01', b > x'01', b >= x'01', b is null, b is not null from t",
+			"select k, i = k, i < k, k <= i, r > r, s >= s, b != b, s = s from t",
+			"select k, i = null, null = i, null < r, s <> null, null >= b, null is null, null is not null from t",
+			"select k, i + 1 = k * 11, s || 'x' = 'ax', lower(s) > 'a', hex(b) < '7F', -r <= 0.5 from t",
+			"select 1 = 1, 1 < 0, 'a' >= 'b', x'01' != x'02', 1.5 <= 2.5, null = 1, 1 <> null, null is null, 1 is not null, 'x' is null",
+			"select k = 1 as one, i is null as missing, s from t",
+			"select i is null, k from e",
+			"select 2 > 1   /* c */ , 3 == 4 -- c\n from t where k = 1",
+			// A test for NULL of a value that is never NULL.
+			"select k is null, 1 + k is not null, lower('a') is null from t",
+		} {
+			w.same(false, src)
+		}
+		for _, args := range [][]any{{int64(10), 1.5, "a", []byte{1, 0xff}}, {nil, nil, nil, nil}, {int64(-3), 1e300, "", []byte{}}} {
+			w.same(false, "select k, i < ?, r >= ?, s = ?, b <= ? from t", args...)
+			w.same(false, "select k, ? = i, ? is null, ? is not null, ? != b from t", args...)
+		}
+		w.same(false, "select ? = ?, ? is null", int64(1), int64(1), nil)
+		w.same(true, "select k, i > 5 as big from t order by big, k")
+		w.same(true, "select k, s is null as n from t order by n desc, k limit 3")
+	})
+
+	t.Run("should refuse a comparison of values of two types before any value is computed, the select list before the WHERE", func(t *testing.T) {
+		w := newSelectListTrio(t, 0)
+		w.refused("an integer compared with text", "i =", "select i = 'x' from t")
+		w.refused("text compared with an integer", "s <", "select k, s < 1 from t")
+		w.refused("a blob compared with text", "b =", "select b = s from t")
+		w.refused("a real compared with an integer", "r >", "select r > k from t")
+		w.refused("an integer compared with a real", "1 =", "select 1 = 1.0")
+		w.refused("text compared with a blob", "'a' <", "select 'a' < x'00'")
+		w.refused("an integer compared with text", "k + 1", "select k + 1 = s || 'x' from t where s = 1")
+		// The refusal comes before any value is computed, also of a row before it.
+		w.refused("an integer compared with text", "i <", "select 9223372036854775807 + k, i < 'x' from t")
+		for _, c := range []struct {
+			src  string
+			args []any
+			want string
+		}{
+			{"select i = ? from t", []any{"x"}, "s4ql: not supported: an integer compared with text (at offset 7)"},
+			{"select ? < s from t", []any{int64(1)}, "s4ql: not supported: an integer compared with text (at offset 7)"},
+			{"select ? = ?", []any{1.5, int64(1)}, "s4ql: not supported: a real compared with an integer (at offset 7)"},
+			{"select k, b >= ? from t where k = ?", []any{"x", int64(1)}, "s4ql: not supported: a blob compared with text (at offset 10)"},
+		} {
+			is.Equal(t, "", w.o.run(t, c.src, oracleArgs(c.args)...).err, c.src)
+			for _, i := range []*instance{w.byKey, w.all} {
+				got := i.queryValues(c.src, values(c.args))
+				is.Equal(t, "not supported", got.err, c.src)
+				is.Equal(t, c.want, got.message, c.src)
+			}
+		}
+	})
+
+	t.Run("should give SQLite's no such column for a name of a comparison or a test for NULL, in its order", func(t *testing.T) {
+		w := newSelectListTrio(t, 0)
+		for _, src := range []string{
+			"select nope = 1 from t",
+			"select 1 = nope from t",
+			"select nope is null, nope2 from t",
+			"select nope is not null, nope2 = 1 from t",
+			"select lower(nope) = nope2 from t",
+			"select nope is null",
+			"select 1 = nope",
+		} {
+			w.same(false, src)
+		}
+	})
+
 	t.Run("should give the plan of the select list", func(t *testing.T) {
 		s, err := stmt.Check("select v + ? as n, lower(w), v, *, 'x' from t order by n desc, v")
 		is.NotError(t, err)
@@ -550,5 +624,11 @@ func TestEngine_selectList(t *testing.T) {
 		s, err = stmt.Check("select ? + 1 as n, lower(?), null")
 		is.NotError(t, err)
 		is.Equal(t, "query\n  project (?1 + 1) as n, lower(?2), null\n    values ()\n", engine.Format(engine.NewPlan(s)))
+		s, err = stmt.Check("select v = ? as e, w is not null, exists (select * from u where x = 1) from t where exists (select k from u)")
+		is.NotError(t, err)
+		is.Equal(t, "query\n  project (v = ?1) as e, w IS NOT NULL, exists (subquery 1)\n    filter exists (subquery 2)\n      scan t\n  subquery 1\n    project *\n      filter x = 1\n        scan u\n  subquery 2\n    project k\n      scan u\n", engine.Format(engine.NewPlan(s)))
+		s, err = stmt.Check("select exists (select * from u), 1 is null")
+		is.NotError(t, err)
+		is.Equal(t, "query\n  project exists (subquery 1), 1 IS NULL\n    values ()\n  subquery 1\n    project *\n      scan u\n", engine.Format(engine.NewPlan(s)))
 	})
 }
