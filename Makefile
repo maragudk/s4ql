@@ -12,12 +12,12 @@ benchmark:
 cover:
 	go tool cover -html cover.out
 
-# fmt formats all Go files except generated ones, because make generate writes those and the CI job
-# proto checks that they stay as it wrote them.
+# fmt formats all Go files in the repository except generated ones, because make generate writes
+# those and the CI job proto checks that they stay as it wrote them, and testdata fixtures.
 .PHONY: fmt
 fmt:
-	grep -rLE '^// Code generated .* DO NOT EDIT\.$$' --include='*.go' . | \
-		xargs goimports -w -local `head -n 1 go.mod | sed 's/^module //'`
+	git grep --no-color --untracked -z -L -E '^// Code generated .* DO NOT EDIT\.$$' -- '*.go' ':!.claude/*' ':!testdata/*' ':!*/testdata/*' | \
+		xargs -0 -r goimports -w -local "$$(head -n 1 go.mod | sed 's/^module //')"
 
 # corpus regenerates the corpus of SQL statements in internal/sql/corpus from the archives of SQLite
 # that internal/sql/corpus/source.json pins, which it downloads from sqlite.org.
@@ -257,7 +257,7 @@ test-sql:
 # BROWSERPKGS are the packages that build for GOOS=js GOARCH=wasm with the tag s4ql_browser, on the
 # official SQLite WebAssembly build in internal/sqlite/browser; see its README.
 BROWSERPKGS ?= ./internal/sqlite ./internal/sqlite/faultvfs ./internal/core ./internal/sim ./internal/store/simstore \
-	./internal/simulator ./internal/simulator/engine
+	./internal/simulator ./internal/simulator/engine ./internal/simulator/handoff
 # SIMULATORPKGS are the packages of the simulator, which build only with the tag s4ql_browser, and
 # natively too; see internal/simulator/README.md.
 SIMULATORPKGS := ./internal/simulator/...

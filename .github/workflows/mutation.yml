@@ -87,7 +87,7 @@ jobs:
 
       - uses: ./.github/actions/go
         with:
-          cache: mutation-plan
+          cache: sql
 
       # The base of round is the commit of round.txt, or the newest commit of a run on main whose
       # round left no work, if it comes after that commit and before this one.
@@ -109,8 +109,9 @@ jobs:
           round)
             base=$(sed -e '/^#/d' -e '/^[[:space:]]*$/d' internal/sql/mutation/round.txt | head -n 1)
             base=$(git rev-parse --verify "$base^{commit}")
-            for c in $(gh api "repos/$GH_REPO/actions/artifacts?name=mutation-round&per_page=50" \
-              --jq '.artifacts[] | select(.expired | not) | select(.workflow_run.head_branch == "main") | .workflow_run.head_sha'); do
+            commits=$(gh api "repos/$GH_REPO/actions/artifacts?name=mutation-round&per_page=50" \
+              --jq '.artifacts[] | select(.expired | not) | select(.workflow_run.head_branch == "main") | .workflow_run.head_sha')
+            for c in $commits; do
               if git merge-base --is-ancestor "$base" "$c" 2>/dev/null && git merge-base --is-ancestor "$c" HEAD; then
                 base=$c
                 break
@@ -204,7 +205,7 @@ jobs:
 
       - uses: ./.github/actions/go
         with:
-          cache: mutation-plan
+          cache: sql
 
       - uses: actions/download-artifact@v8
         if: ${{ needs.plan.outputs.mutants != '0' }}
