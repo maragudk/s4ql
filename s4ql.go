@@ -211,7 +211,8 @@
 // The error of the driver for a statement is one of these:
 //
 //   - SQLite's error, as an [*Error], with SQLite's result code, extended result code, and message.
-//   - An error that matches [ErrNotSupported], for SQL that SQLite accepts and s4ql does not support.
+//   - An error that matches [ErrNotSupported], for SQL that s4ql does not support and that is not a
+//     syntax error in SQLite, also where SQLite would give an error of its own for it.
 //     It carries no result code, and its message starts with "s4ql: not supported: ".
 //   - An error that matches [ErrEvaluation], and [ErrOverflow], [ErrDivisionByZero], [ErrNotFinite],
 //     or [ErrSubqueryRows], for an expression whose value SQLite gives and s4ql refuses: an integer

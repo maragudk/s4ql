@@ -37,8 +37,9 @@ func (e *Error) Error() string {
 // at most one of them, but for an evaluation error, which matches [ErrEvaluation] and one of its
 // kinds. Its message says more, such as what is not supported or why the instance stopped.
 var (
-	// ErrNotSupported is matched by the error of SQL that SQLite accepts and s4ql does not support,
-	// and of a call of database/sql that s4ql does not support. The message starts with
+	// ErrNotSupported is matched by the error of SQL that s4ql does not support and that is not a
+	// syntax error in SQLite, also where SQLite would give an error of its own for it, and of a call
+	// of database/sql that s4ql does not support. The message starts with
 	// "s4ql: not supported: " and names what is not supported. The statement was not run.
 	ErrNotSupported = errors.New("s4ql: not supported")
 
