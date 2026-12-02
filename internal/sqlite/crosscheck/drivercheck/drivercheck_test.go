@@ -1496,7 +1496,8 @@ func messageKind(err string) string {
 		"already exists", "no such table", "has no column named", "no such column", "values were supplied", " values for ", "duplicate column name",
 		"too many columns on", "UNIQUE constraint failed", "NOT NULL constraint failed", "syntax error", "incomplete input", "unrecognized token", "no rows",
 		"wrong number of arguments", "attempt to write a readonly database", "there is already a table named", "there is already an index named",
-		"no such index", "row value misused", "sub-select returns", "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint",
+		"no such index", "row value misused", "sub-select returns", "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", "no tables specified",
+		"too many columns in result set",
 		"s4ql: integer overflow", "s4ql: division by zero", "s4ql: real result that is not finite", "s4ql: subquery used as a value gave more than one row",
 	} {
 		if strings.Contains(err, kind) {
@@ -1506,12 +1507,13 @@ func messageKind(err string) string {
 	return err
 }
 
-// prepareKinds are the kinds of [messageKind] of SQLite's errors that depend on the database and that
-// SQLite gives when it prepares a statement, where s4ql gives them when the statement runs.
+// prepareKinds are the kinds of [messageKind] of SQLite's errors that depend on the database, or that
+// s4ql's Prepare leaves to the run as it does those of a select list, and that SQLite gives when it
+// prepares a statement, where s4ql gives them when the statement runs.
 var prepareKinds = []string{
 	"no such table", "already exists", "has no column named", "no such column", "values were supplied", " values for ", "duplicate column name", "too many columns on",
 	"there is already a table named", "there is already an index named", "no such index", "row value misused", "sub-select returns",
-	"ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint",
+	"ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", "no tables specified", "too many columns in result set",
 }
 
 // The kinds of the texts that the comparison excuses, under which [tally.excused] counts them.
@@ -2429,13 +2431,9 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 	}
 
 	switch {
-	case (c == callPrepareExec || c == callPrepareExecRuns || c == callStmtExec) && got.failed == "exec" || (c == callPrepareQuery || c == callStmtQuery) && got.failed == "query":
-		// SQLite gives the error when it prepares the text, and s4ql in each run of the statement.
-		if want.failed == "prepare" && slices.Contains(prepareKinds, messageKind(got.err)) &&
-			!slices.ContainsFunc(got.runs(), func(o outcome) bool { return o.failed != got.failed || o.err != want.err }) {
-			p.y.excused(excusedPrepare)
-			return ""
-		}
+	case atPrepare(c, got, want):
+		p.y.excused(excusedPrepare)
+		return ""
 	case p.startedTable(src, c, mattnRuns, got, want):
 		p.y.excused(excusedStartedTable)
 		return ""
@@ -2445,6 +2443,15 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 		return ""
 	}
 	return fmt.Sprintf("%q with the arguments %#v: s4ql gives\n%v\nand SQLite\n%v", src, runs, got.full(), want.full())
+}
+
+// atPrepare reports whether s4ql's outcome got of the call c differs from SQLite's, want, only in
+// that SQLite gives its error of [prepareKinds] when it prepares the text, and s4ql the same error
+// in each run of the statement, as [excusedPrepare].
+func atPrepare(c call, got, want outcome) bool {
+	ran := (c == callPrepareExec || c == callPrepareExecRuns || c == callStmtExec) && got.failed == "exec" || (c == callPrepareQuery || c == callStmtQuery) && got.failed == "query"
+	return ran && want.failed == "prepare" && slices.Contains(prepareKinds, messageKind(got.err)) &&
+		!slices.ContainsFunc(got.runs(), func(o outcome) bool { return o.failed != got.failed || o.err != want.err })
 }
 
 // missingWithoutFrom of the select s without FROM: the name of its select list that SQLite gives
@@ -2506,6 +2513,9 @@ func (p *pair) checkSelectList(src string, c call, runs [][]any, got outcome, o 
 	}
 	switch {
 	case unordered(got) == unordered(want):
+		return ""
+	case atPrepare(c, got, want):
+		p.y.excused(excusedPrepare)
 		return ""
 	case want.failed == "" && got.failed != "" && (got.notSupported() || evaluated(got) || strings.HasSuffix(got.err, "string or blob too big")):
 		p.y.excused(excusedSelectList)
@@ -4468,6 +4478,8 @@ var sequences = map[string][]step{
 		{callQuery, "select k", `query: query failed with 1/1: no such column: k`},
 		{callQuery, `select 1, "k" || 'a'`, `query: query failed with 1/1: no such column: "k" - should this be a string literal in single-quotes?`},
 		{callQueryRow, "select 6 * 7", `query row: row ["int64:42"]`},
+		{callPrepareQuery, "select *", `prepare, query: query failed with 1/1: no tables specified`},
+		{callPrepareExec, "select '' || a", `prepare, exec: exec failed with 1/1: no such column: a`},
 		{callQuery, "select 1 where 1", `query: query failed with s4ql: not supported: WHERE without FROM (at offset 9)`},
 		{callBegin, "", `begin`},
 		{callQuery, "select 1 as n", `query: columns "n" of types "", rows ["int64:1"]`},
