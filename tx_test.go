@@ -870,7 +870,7 @@ func TestTx_instance(t *testing.T) {
 		is.EqualSlice(t, []int64{1, 10}, values(t, w.serve(t, "a"), select1))
 	})
 
-	t.Run("should give the stop and its cause from preparing a statement on a connection, in a transaction, and on the database, and from opening a connection, but for a text that the check refuses, and close the connection and the database without it", func(t *testing.T) {
+	t.Run("should give the stop and its cause from preparing a statement on a connection, in a transaction, and on the database, from opening a connection, and from closing a statement whose insert committed before the stop, but for a text that the check refuses, and close the connection and the database without it", func(t *testing.T) {
 		w := newWorld(t)
 		vfs, err := faultvfs.New()
 		is.NotError(t, err)
@@ -882,6 +882,11 @@ func TestTx_instance(t *testing.T) {
 		exec(t, db, t1, insert1)
 
 		conn, err := db.Conn(t.Context())
+		is.NotError(t, err)
+		// A statement of the connection whose insert commits before the stop.
+		committed, err := conn.PrepareContext(t.Context(), "insert into t1 (v1) values (2)")
+		is.NotError(t, err)
+		_, err = committed.ExecContext(t.Context())
 		is.NotError(t, err)
 		tx := begin(t, db, nil)
 		// A statement of the database, which database/sql prepares again on each connection that it
@@ -921,10 +926,13 @@ func TestTx_instance(t *testing.T) {
 		stopped(err)
 		stopped(db.PingContext(t.Context()))
 
+		// The close of a statement is a call after the stop, also when its insert was committed, which
+		// its Exec reported.
+		stopped(committed.Close())
 		stopped(tx.Rollback())
 		is.NotError(t, conn.Close())
 		is.NotError(t, db.Close())
-		is.EqualSlice(t, []int64{1}, values(t, w.serve(t, "a"), select1))
+		is.EqualSlice(t, []int64{1, 2}, values(t, w.serve(t, "a"), select1))
 	})
 
 	t.Run("should refuse a transaction and its statements while the instance does not serve, and commit a transaction whose outcome was unknown once", func(t *testing.T) {
