@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -359,6 +360,10 @@ func TestEngine_selectList(t *testing.T) {
 			"select 1 as a, 2 as a, 3 as \"A b\", 4 as k",
 			"select 1  +  1 /* c */ , 2 -- c\n",
 			"select 4 /* e */ ",
+			"select 4 ;",
+			"select 4 /* e */ ; -- f",
+			"select 1, 'x' -- tail\n;\n",
+			"select 1 /* a */ ;",
 			"SELECT (1 + 1), 2 AS v;",
 		} {
 			w.same(false, src)
@@ -474,6 +479,31 @@ func TestEngine_selectList(t *testing.T) {
 					n++
 				}
 				is.Equal(t, 1, n, c.src)
+			}
+		}
+	})
+
+	t.Run("should give the error of a context that has ended for a select without FROM, from Query before it and from the rows after it", func(t *testing.T) {
+		w := newSelectListTrio(t, 0)
+		for _, src := range []string{"select 1", "select ? + 1 as n, 'x'"} {
+			args := values([]any{int64(1)})[:strings.Count(src, "?")]
+			for _, i := range []*instance{w.byKey, w.all} {
+				ended, cancel := context.WithCancel(t.Context())
+				cancel()
+				_, err := i.c.Query(ended, src, args...)
+				is.True(t, errors.Is(err, context.Canceled), fmt.Sprint(src, err))
+
+				ctx, cancel := context.WithCancel(t.Context())
+				rows, err := i.c.Query(ctx, src, args...)
+				is.NotError(t, err, src)
+				cancel()
+				n := 0
+				for row, err := range rows.All() {
+					is.Equal(t, 0, len(row), src)
+					is.True(t, errors.Is(err, context.Canceled), fmt.Sprint(src, err))
+					n++
+				}
+				is.Equal(t, 1, n, src)
 			}
 		}
 	})
