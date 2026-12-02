@@ -50,3 +50,4 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [subquery-rows.md](todo/subquery-rows.md): the piece of work a scalar subquery that finds more than one row, which fails, and reads forward without a drawn direction.
 - [exact-errors.md](todo/exact-errors.md): the piece of work exact errors, which judges which evaluation error a statement gives by the rules of order.
 - [refusals.md](todo/refusals.md): the piece of work a refusal before any value is computed, which no refusal of the engine comes after.
+- [select-list.md](todo/select-list.md): the piece of work the select list, expressions and `as` aliases as result columns.

@@ -1,0 +1,75 @@
+# The select list
+
+A richer select list, in three steps. Step 1, built on 2026-12-02 on branch `select-list`, is expressions and `as` aliases as result columns of `select ... from <table>`. Markus agreed the step with the words "Leave out count(*) for now, otherwise agreed". The later steps are a `select` without `from` and `exists`, and the aggregates.
+
+## Step 1: expressions and aliases
+
+```sql
+select v1 + 1 as n, lower(v2), v1, * from t1 where v1 > ? order by n, v1 limit 3;
+select k as key, s || '!' from t1 order by key desc;
+```
+
+### What is supported
+
+- A result column is any expression that s4ql evaluates: a literal, `null`, a `?`, a column, arithmetic, `||`, `lower`, and `hex`. Such columns mix with plain columns and `*`, in any number and order.
+- A result column, a plain column included, may have an alias with `as`. A name in double quotes, brackets, or backticks is an alias like any other.
+- `?` in the select list is numbered in the order of the text, so before those of the `where`.
+- `order by` may name an alias, by SQLite's rule: an alias wins over a column of the table with the same name, and of two equal aliases the first wins. The alias of a plain column orders by that column, which an index may deliver. The alias of an expression is sorted in memory. The alias of a literal or a `?` orders nothing and is dropped as a key.
+- `Rows.Columns()` gives the alias, the name of the column as the table stores it, or, for an expression without an alias, SQLite's name: the text of the expression as written, from its first token up to the next token, with trailing white space trimmed and comments kept. The declared type is that of the column for a plain column, also with an alias, and empty for an expression, as in SQLite.
+
+### What is refused
+
+Each is refused with s4ql's `not supported` error, at the offset of the refused text, and gives SQLite's syntax error first where the text is one. The refusals of the statement pass come before any value is computed, in the order of the text.
+
+- An alias without `as`, such as `select v1 + 1 n`: "alias without AS".
+- An alias written as a string, such as `select v1 as 'n'`: "single-quoted name".
+- An alias used in the `where`, such as `select v1 + 1 as n from t1 where n > 5`: "alias in WHERE". SQLite takes the name for the alias where the table has no column of that name, so s4ql refuses it as not supported and never gives `no such column`. Where the table has a column of that name, the name is the column, as in SQLite. The refusal comes after all of SQLite's errors of names (the select list, then the `where`, then the `order by`). A correlated name and an alias in the `where` are refused in the order of the text, the first one only. In a subquery, an alias of the outer select is a correlated name: "correlated subquery".
+- Every aggregate, `count(*)` included: "function other than lower or hex", as before.
+- `distinct`: "DISTINCT or ALL", as before.
+- A comparison or `is` as a result column, such as `select v1 = 1`: "comparison as a result column", since the evaluator has no comparison as a value yet.
+- An expression in parentheses alone, such as `select (v1)`: "parentheses", as in `where`.
+- An expression or alias in `returning`: "result column other than a column or *", as before.
+- A `select` without `from` and `exists` stay refused, as before.
+
+### The rules decided
+
+- **The order of the checks.** The names of the select list, then of the `where`, then of the `order by`, each in the order of the text, with SQLite's `no such column`. Then s4ql's refusals of a name of the `where`, as above. Then SQLite's `string or blob too big` for a result name longer than the length limit, then for a literal or argument of the select list, then of the `where`, then of the `limit`. Then the types of the select list, then of the `where`, then of the `limit`. Then the order under a `limit`, by `totalOrder`. SQLite gives `string or blob too big` for a name of a result column (alias, column name, or text of an expression) longer than the limit when it prepares the statement, after all of its errors of names.
+- **When a value is computed.** A result column is computed when its row is given, after the `where`, the order, and the `limit`. So `select 12 / (k - 3) from t order by k limit 0` gives no error, and the error of the third row comes from the third `Next`, after two rows. The exception: an expression that `order by` sorts by through its alias is computed for every row that passes the `where`, before the first row is given, and its error comes before any row.
+- **A total order.** `totalOrder` stays the one rule. The alias of a plain column of the primary key counts as that column, and an expression never makes an order total. So `select k + 1 as n from t order by n limit 1` is refused as an order that can tie.
+- **Rows that tie** in a sort in memory come in the order of the primary key, or its reverse where the scan runs backward, as the cache's sort orders them.
+- **Plain values.** A literal or a `?` alone as a result column is computed once before the access, with the other values without a column, so a literal that is too long fails before any row.
+
+### Differences from SQLite
+
+Accepted by the lead on 2026-12-02 as SQLite's answer or an error:
+
+- A literal longer than the length limit, alone in the select list, such as `select '<1,001 bytes>' as n from e`, fails in s4ql before any row, also on an empty table, where SQLite computes it only when a row reaches it and gives no error. This is the rule "a text without a column fails before any row" of the roadmap.
+- Without `limit`, SQLite's sorter computes the result columns of every row before it gives the first, so an error of a later row comes before any row. s4ql gives the earlier rows first and then the error, by the rule above. With `limit`, SQLite defers them as s4ql does.
+- SQLite gives `null` for a division by zero, where s4ql gives its evaluation error, as everywhere.
+
+### How it is checked
+
+- The statement pass: `checkCases` and `checkResults` in `internal/sql/stmt` compare each supported text with SQLite, its names, its rows, and its errors, and each refused text with its refusal.
+- The engine: `TestEngine_selectList` in `internal/engine/results_test.go` compares two engines (by key and scanning all) with SQLite: names, declared types, rows, the order of rows under `order by`, the errors of names in their order, the refusals and their offsets, the types, the timing of an evaluation error, `limit 0`, an `order by` key computed before the first row, `totalOrder`, and `string or blob too big` for names, literals, and arguments.
+- The driver: `TestSelectList` in `conn_test.go` through `database/sql`: `Columns()` and `DatabaseTypeName`, scanning each type and `null`, parameters in the select list, directly and prepared, the order by an alias, a later row's error after the earlier rows, `limit 0`, and the refusals.
+- Planted one at a time and taken out, each failing the tests named:
+  - the text of an expression not used as its name: four subtests of `TestEngine_selectList` and the names subtest of `TestSelectList`;
+  - the declared type of an aliased column dropped: five subtests of `TestEngine_selectList` and two of `TestSelectList`;
+  - a column of the table winning over an alias in `order by`: the order subtests of both;
+  - `desc` ignored in the sort in memory: the order subtests of both;
+  - `null` sorted last in ascending order: the order subtest and the `limit` subtest of `TestEngine_selectList`, and the order subtest of `TestSelectList`;
+  - every result column computed before the first row is given: the timing subtests of both;
+  - an error of a sort key ignored, as `null`: the sort timing subtest and the length subtest of `TestEngine_selectList`, and the timing subtest of `TestSelectList`;
+  - the refusal of an alias in the `where` before the names of the `order by`: the names subtest of `TestEngine_selectList` and the refusals subtest of `TestSelectList`;
+  - an alias in the `where` taken as `no such column`: two subtests of `TestEngine_selectList` and the refusals subtest of `TestSelectList`;
+  - the alias of a column of the key not counted by `totalOrder`: the order and `limit` subtests of both;
+  - no `string or blob too big` for a long name: the length subtest of `TestEngine_selectList`;
+  - an outer alias in a subquery not taken as correlated: the `where` subtest of `TestEngine_selectList`;
+  - a type of the select list not refused before those of the `where`: the types subtest of `TestEngine_selectList`.
+- The generated checks do not write expressions or aliases in the select list yet; `stmttest.ArithmeticRefused` and `stmttest.TextRefused` now refuse a result column in `returning` instead of in a select.
+
+### Open
+
+- **The sort in memory has no bound.** `sortRows` in `internal/engine/results.go` holds every row that passes the `where` before it gives the first, as the rows of `returning` are held; see [operators.md](operators.md).
+- **The generated checks,** the planted bugs of the simulation, the driver's generated test, and mutation testing of this step are not done. The generators of `internal/sql/stmt/stmttest` write no expression or alias in the select list.
+- **The tie-break in reverse** of `sortRows`, for a scan that runs backward, is not observable in a test, since an order that ties gives its rows as a multiset.

@@ -102,3 +102,47 @@ The order of checks: the select list's names come first, then WHERE's, then ORDE
 ### Future work
 
 The two lines of stmttest, then the driver's tests, the planted faults of the engine, and the docs.
+
+## Step 3: stmttest, the driver, the planted faults, and the docs
+
+**Author:** builder (select-list)
+
+### Prompt Context
+
+**Verbatim prompt:** "Answer from the lead: yes, you make this change, and your task now includes it. [...] in `internal/sql/stmt/stmttest`, change the entries of refused lists (and their doc comments, and stmttest's own tests of them) that name a select list which the pass now accepts, to forms that the pass still refuses under the same label [...] Then go on with the rest as briefed: driver tests, the fault-and-test pairs, the docs (also a line in `docs/todo/operators.md` and the roadmap's "Limits of the core" that `sortRows` holds its rows in memory without a bound, next to the rows of `returning`) [...]"
+**Interpretation:** fix the two stale entries of the refused lists in a commit of their own, then finish the step as briefed.
+**Inferred intent:** keep the generated checks green with the smallest change, and leave the branch ready for review.
+
+### What I did
+
+A search of every refused list of stmttest (`ArithmeticRefused`, `TextRefused`, `Others`) for a select list with an expression or alias found only the two known entries; both now use `delete from %[1]v returning ...`. The digests of the profiles arithmetic and textfunctions in `profile_internal_test.go` changed with them, so I pinned the new ones and ran the four recounts of the stmttest README (`S4QL_RECOUNT=1` for `TestDifferential`, `TestConn_differential`, `TestSimulation`, and drivercheck's `TestGenerated`); none changed a row of `testdata/reached`. Commit 845b16bb.
+
+`TestSelectList` in `/conn_test.go` tests the step through `database/sql`. Thirteen faults were planted one at a time by `/Volumes/990/s4ql/select-list/plant.sh` (a scratch script), each failing at least one subtest; the pairs are in `/docs/todo/select-list.md`. Then the docs: `/docs/todo/select-list.md` (new), its line in `/docs/todo.md`, a line in `/docs/todo/operators.md`, a section "The select list" in `/internal/engine/README.md`, the roadmap (at a glance, reading, the order rules, limits of the core, and a short entry after slice 15), and three lines of the README's "Status". `internal/zzprobe/` is deleted.
+
+### Why
+
+The pass now accepts `select a + 1 from t` and `select lower(a) from t`, so they could no longer stand as texts that the pass refuses; the engine refused them by type and the generated checks took that as a fault.
+
+### What worked
+
+The planting script, which plants, runs the engine's and the driver's tests, and restores with `git checkout`, made thirteen faults cheap. The recounts confirmed that the change of the refused lists moves no floor.
+
+### What didn't work
+
+My first edit of stmttest was denied by the permission classifier, since the brief had put stmttest out of scope; the lead widened the scope. The driver test's first expectations were wrong in four places: the offset of an evaluation error is the start of its binary expression (`(at offset 10)` for `6 / (k - 2)` after `select k, `), an alias in quotes is "single-quoted name", `distinct` is "DISTINCT or ALL", and `order by nope` beside an alias gives `no such column: nope` in SQLite. Through `database/sql`, the error of a sort key comes from `rows.Err()` after the first `Next`, not from `QueryContext`. Two planted faults first did not apply (wrong indentation in the script) and one did not build (`yield :=` on a parameter: "no new variables on left side of :=").
+
+### What I learned
+
+The driver runs a query lazily, so every error of the rows, also one that comes before any row, reaches the caller through `Rows.Next` and `Rows.Err`.
+
+### What was tricky
+
+Keeping the stmttest edit small enough that a conflict with branch `upsert-workload` is easy: three lines and two digests.
+
+### What warrants review
+
+The reverse tie-break of `sortRows` for a backward scan has no test that can see it, since an order that ties is compared as a multiset. A fault that computes result columns before the LIMIT was not planted; `limit 0` is pinned by the tests but only the "eager" fault covers the timing rule.
+
+### Future work
+
+The generated checks of the select list, the planted bugs of the simulation, the driver's generated test, mutation testing, and a bound on `sortRows`.
