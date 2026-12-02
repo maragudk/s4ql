@@ -50,7 +50,7 @@ func Parse(value string) (Shard, error) {
 
 // Get the shard of S4QL_TEST_SHARD, and log it if the variable is set. A value that [Parse]
 // refuses fails the test, and so does a shard of the variable that has held no subtest by the end
-// of the test.
+// of the test, unless the test has already skipped or failed.
 func Get(t testing.TB) Shard {
 	t.Helper()
 	value := os.Getenv("S4QL_TEST_SHARD")
@@ -62,7 +62,7 @@ func Get(t testing.TB) Shard {
 		t.Logf("S4QL_TEST_SHARD is %v: this run holds the subtests whose index is %v modulo %v, and the other shards the others", s, s.i-1, s.n)
 		s.held = new(atomic.Bool)
 		t.Cleanup(func() {
-			if !s.held.Load() {
+			if !t.Skipped() && !t.Failed() && !s.held.Load() {
 				t.Errorf("S4QL_TEST_SHARD is %v, and the shard held no subtest: there are more shards than subtests", s)
 			}
 		})
