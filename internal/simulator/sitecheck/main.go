@@ -228,8 +228,19 @@ func run(root, version string, timeout time.Duration, s starts, stderr io.Writer
 		_, _ = fmt.Fprintf(stderr, "sitecheck: %v\nsitecheck: starting Chromium again\n", msg)
 	}
 
-	res, ok, timedOut := waitResult(results, c.Stopped(), timeout)
-	if timedOut {
+	select {
+	case res := <-results:
+		c.Stop()
+		mu.Lock()
+		ok, lines := checkRequests(requests, version)
+		mu.Unlock()
+		for _, l := range append(res.Lines, lines...) {
+			fmt.Println(l)
+		}
+		return res.OK && ok, nil
+	case <-c.Stopped():
+		return false, fmt.Errorf("chromium stopped before the check ended: %v\n%s", c.Err(), c.Output())
+	case <-time.After(timeout):
 		// For a hang: the stacks of this program's goroutines, taken before Chromium is stopped, the
 		// requests of the page so far, and the output of Chromium.
 		var stacks strings.Builder
@@ -243,38 +254,6 @@ func run(root, version string, timeout time.Duration, s starts, stderr io.Writer
 		mu.Unlock()
 		return false, fmt.Errorf("the check did not end within %v\n\nthe goroutines of sitecheck:\n%v\nthe requests of the page, in order:\n%v\nthe output of Chromium:\n%v",
 			timeout, stacks.String(), asked.String(), c.Output())
-	}
-	if !ok {
-		return false, fmt.Errorf("chromium stopped before the check ended: %v\n%s", c.Err(), c.Output())
-	}
-	c.Stop()
-	mu.Lock()
-	reqOK, lines := checkRequests(requests, version)
-	mu.Unlock()
-	for _, l := range append(res.Lines, lines...) {
-		fmt.Println(l)
-	}
-	return res.OK && reqOK, nil
-}
-
-// waitResult waits for a result from the page, for stopped to close, or for timeout to pass. If
-// stopped closes after a result is already in results, it returns the result.
-func waitResult(results <-chan result, stopped <-chan struct{}, timeout time.Duration) (res result, ok, timedOut bool) {
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
-	select {
-	case res = <-results:
-		return res, true, false
-	case <-stopped:
-		// It may have posted the result just before it stopped.
-		select {
-		case res = <-results:
-			return res, true, false
-		default:
-			return result{}, false, false
-		}
-	case <-timer.C:
-		return result{}, false, true
 	}
 }
 

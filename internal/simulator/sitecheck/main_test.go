@@ -125,30 +125,6 @@ func TestRun(t *testing.T) {
 	})
 }
 
-func TestWaitResult(t *testing.T) {
-	t.Run("should return a posted result even when stopped is already closed", func(t *testing.T) {
-		stopped := make(chan struct{})
-		close(stopped)
-		for range 100 {
-			results := make(chan result, 1)
-			results <- result{OK: true, Lines: []string{"ok"}}
-			res, ok, timedOut := waitResult(results, stopped, time.Hour)
-			is.True(t, ok, "got result")
-			is.True(t, !timedOut, "did not time out")
-			is.True(t, res.OK, "result ok")
-		}
-	})
-
-	t.Run("should report stopped when stopped is closed without a result", func(t *testing.T) {
-		stopped := make(chan struct{})
-		close(stopped)
-		results := make(chan result, 1)
-		_, ok, timedOut := waitResult(results, stopped, time.Hour)
-		is.True(t, !ok, "no result")
-		is.True(t, !timedOut, "did not time out")
-	})
-}
-
 func TestCheckRequests(t *testing.T) {
 	// at gives the requests for every file of the simulator with the query, and for the page, a
 	// font, and the check's own page, which need none.
