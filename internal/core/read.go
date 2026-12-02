@@ -263,7 +263,8 @@ func (d *DB) caughtUp(at format.Name) {
 }
 
 // Close the reader: end its read transaction, if one is open, and close its connection to the
-// cache. It gives the error of the end of that transaction, and of the close of the connection.
+// cache. It gives the error of the end of that transaction, and of the close of the connection, but
+// not the error of a stop of the instance that came before it: it is the close of a connection.
 // After [DB.Close], which has closed the connection, it has nothing left to close. It fails with
 // [ErrReaderInUse], and closes nothing, while a call of the read transaction of the reader runs,
 // such as a loop over [ReadTx.Scan]. Closing a closed reader does nothing.

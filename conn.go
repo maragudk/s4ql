@@ -131,9 +131,12 @@ func ownedConnector(ctx context.Context, h host.Host, s ownedStore, o Options, c
 }
 
 // Connect gives a connection, which runs its statements on the one instance, through a connection
-// of the engine of its own. It never fails, opens nothing, and does not wait for the instance to
-// serve, which a ping does.
+// of the engine of its own. It opens nothing, and does not wait for the instance to serve, which a
+// ping does. It fails only on an instance that has stopped, as [connector.failed] says.
 func (c *connector) Connect(ctx context.Context) (driver.Conn, error) {
+	if err := c.failed(ctx); err != nil {
+		return nil, err
+	}
 	turn := c.host.NewSemaphore("turn of the connection", 1)
 	// The permit is free, so the wait cannot fail.
 	_ = turn.Acquire(context.WithoutCancel(ctx))
@@ -226,6 +229,17 @@ func (c *connector) release(r *rows) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	delete(c.open, r)
+}
+
+// failed is nil while the instance has not stopped, and after a stop by the close of the database,
+// which is no failure, and else the error of the stop, which matches [ErrStopped] and carries the
+// cause, as every call after a stop gives it.
+func (c *connector) failed(ctx context.Context) error {
+	err := c.db.Err()
+	if errors.Is(err, core.ErrClosed) {
+		return nil
+	}
+	return c.public(ctx, err)
 }
 
 // public error for err, an error of the engine or of the core, or nil: see [publicError].
@@ -461,17 +475,21 @@ func (c *conn) count(res engine.Result) {
 // PrepareContext checks the text query, and gives a statement that runs it. It fails with SQLite's
 // syntax error and with "not supported", which the text alone decides: the check reads no table,
 // and does not need the instance to serve. A text of several statements is not supported, as a
-// second statement: a prepared statement holds one.
-func (c *conn) PrepareContext(_ context.Context, query string) (driver.Stmt, error) {
-	return c.Prepare(query)
-}
-
-// Prepare is [conn.PrepareContext] without a context, which it does not need.
-func (c *conn) Prepare(query string) (driver.Stmt, error) {
+// second statement: a prepared statement holds one. On a text that passes the check, it fails on an
+// instance that has stopped, as [connector.failed] says.
+func (c *conn) PrepareContext(ctx context.Context, query string) (driver.Stmt, error) {
 	if err := check(query); err != nil {
 		return nil, err
 	}
+	if err := c.c.failed(ctx); err != nil {
+		return nil, err
+	}
 	return &prepared{conn: c, query: query}, nil
+}
+
+// Prepare is [conn.PrepareContext] without a context.
+func (c *conn) Prepare(query string) (driver.Stmt, error) {
+	return c.PrepareContext(context.Background(), query)
 }
 
 // check the text query with [stmt.Check]: SQLite's syntax error, "not supported", or nil for a
@@ -682,9 +700,11 @@ func named(args []driver.Value) []driver.NamedValue {
 	return nv
 }
 
-// Close does nothing: a prepared statement holds nothing.
+// Close holds nothing to free, and returns nil, but on an instance that has stopped, as
+// [connector.failed] says.
 func (p *prepared) Close() error {
-	return nil
+	// database/sql gives no context here.
+	return p.conn.c.failed(context.Background())
 }
 
 // result of a statement: the count of changes of its connection after it.

@@ -130,6 +130,11 @@ func (m *memory) lengthLimit() int {
 	return 1_000_000_000
 }
 
+// stopped is nil: the memory never stops.
+func (m *memory) stopped() error {
+	return nil
+}
+
 func (m *memory) close(context.Context) error {
 	return nil
 }

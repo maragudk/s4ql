@@ -170,9 +170,11 @@ func (r *rows) Next(dest []driver.Value) error {
 }
 
 // Close the rows, and end the read transaction of the query, unless it has ended. It gives the
-// error of the end of the transaction, but not the stop of the instance, as [engine.Rows.Close]
-// says, and an internal error if the loop over the rows panicked in that end, or else the error of
-// the close of the connection, if that was left to the rows; see [conn.Close].
+// error of the end of the transaction, and else, on an instance that has stopped for a cause other
+// than the close of the database, an error that matches [ErrStopped] and carries the cause, as
+// [engine.Rows.Close] says: but for the rows of a RETURNING outside a transaction, whose statement
+// is committed. It gives an internal error if the loop over the rows panicked in that end, or else
+// the error of the close of the connection, if that was left to the rows; see [conn.Close].
 func (r *rows) Close() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -238,7 +240,9 @@ func (r *rows) close() (err error) {
 	return err
 }
 
-// noRows are the rows of a statement that is no query: no columns and no rows. They hold nothing.
+// noRows are the rows of a statement that is no query: no columns and no rows. They hold nothing,
+// and their statement has run to its end, so their close returns nil also after a stop, as the close
+// of the rows of a RETURNING outside a transaction does.
 type noRows struct{}
 
 func (noRows) Columns() []string {
