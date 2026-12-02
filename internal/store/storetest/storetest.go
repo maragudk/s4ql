@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -630,7 +631,9 @@ func endedCause(t T, ctx context.Context, env Env) {
 	// wraps them would.
 	notApplied := []error{store.ErrNotFound, store.ErrExists, store.ErrChanged, store.ErrChecksum, store.ErrTooLarge}
 	cause := fmt.Errorf("another call: %w, %w, %w, %w, %w", store.ErrNotFound, store.ErrExists, store.ErrChanged, store.ErrChecksum, store.ErrTooLarge)
-	check := func(op string, err error) {
+	// check the error of an op, if there is one: it does not carry the cause, and it matches none
+	// of the five errors other than those in truthful, which are known to be true of the op.
+	check := func(op string, err error, truthful ...error) {
 		t.Helper()
 		if err == nil {
 			return
@@ -642,18 +645,20 @@ func endedCause(t T, ctx context.Context, env Env) {
 			t.Errorf("%v with a context that ended with a cause: the error %v holds the text of the cause", op, err)
 		}
 		for _, sentinel := range notApplied {
-			if errors.Is(err, sentinel) {
+			if errors.Is(err, sentinel) && !slices.Contains(truthful, sentinel) {
 				t.Errorf("%v with a context that ended with a cause: the error %v matches %v", op, err, sentinel)
 			}
 		}
 	}
-	checkFailed := func(op string, err error) {
+	// checkFailed is check for an op that must fail: the content of a get can be read only until
+	// its context is done.
+	checkFailed := func(op string, err error, truthful ...error) {
 		t.Helper()
 		if err == nil {
 			t.Errorf("%v with a context that ended with a cause: succeeded, want an error", op)
 			return
 		}
-		check(op, err)
+		check(op, err, truthful...)
 	}
 
 	// The content of a read whose context ends after the read has returned. Short content may
@@ -675,11 +680,13 @@ func endedCause(t T, ctx context.Context, env Env) {
 	_, _, err = get(ended, c, "k")
 	checkFailed("a get", err)
 	_, _, err = get(ended, c, "missing")
-	checkFailed("a get of a key with no object", err)
+	checkFailed("a get of a key with no object", err, store.ErrNotFound)
+	// A write whose context has ended may still be applied and report its outcome, so a create and
+	// a swap may succeed. Neither has a refusal that is true of it.
 	_, err = c.Create(ended, "new", content("content"), nil)
-	checkFailed("a create", err)
+	check("a create", err)
 	_, err = c.Swap(ended, "k", v, content("other"), nil)
-	checkFailed("a swap", err)
+	check("a swap", err)
 }
 
 // get the content and version of the object at key, as [read] does, but with the error returned.

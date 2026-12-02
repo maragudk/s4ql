@@ -49,6 +49,11 @@ func TestCases(t *testing.T) {
 		is.Equal(t, 0, len(found), fmt.Sprint(found))
 	})
 
+	t.Run("should pass every case against a store that applies writes on an ended context and fails a get of a missing key with ErrNotFound", func(t *testing.T) {
+		found := failures(t, 5, func(c store.Store) store.Store { return &appliesEnded{Store: c} })
+		is.Equal(t, 0, len(found), fmt.Sprint(found))
+	})
+
 	const endedCause = "should not wrap the cause of the end of a context in the error of a call or of a read of its content"
 
 	for _, wrong := range []wrongStore{
@@ -112,7 +117,7 @@ func TestCases(t *testing.T) {
 			finds: endedCause,
 		},
 		{
-			name:  "calls that succeed on a context that is already canceled",
+			name:  "a get that succeeds on a context that is already canceled",
 			wrap:  func(c store.Store) store.Store { return &ignoresCanceled{Store: c} },
 			finds: endedCause,
 		},
@@ -366,9 +371,9 @@ func (b *bodyWithCause) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// ignoresCanceled succeeds on calls whose context is already canceled instead of failing them.
-// Reads that would fail anyway still fall through with ctx so that only the nil-error check catches
-// this wrapper.
+// ignoresCanceled serves a get whose context is already canceled, with content that can be read,
+// instead of failing it. A get that would fail anyway still falls through with ctx, so that only
+// the demand that such a get fails catches this wrapper.
 type ignoresCanceled struct{ store.Store }
 
 func (s *ignoresCanceled) Get(ctx context.Context, key string) (io.ReadCloser, store.Version, error) {
@@ -380,12 +385,36 @@ func (s *ignoresCanceled) Get(ctx context.Context, key string) (io.ReadCloser, s
 	return s.Store.Get(ctx, key)
 }
 
-func (s *ignoresCanceled) Create(ctx context.Context, key string, content io.ReadSeeker, checksum *store.Checksum) (store.Version, error) {
-	return s.Store.Create(context.WithoutCancel(ctx), key, content, checksum)
+// appliesEnded applies a create or a swap whose context has already ended and reports its outcome,
+// and fails a get of a key with no object with [store.ErrNotFound] whatever its context, all of
+// which the contract allows.
+type appliesEnded struct{ store.Store }
+
+func (s *appliesEnded) Get(ctx context.Context, key string) (io.ReadCloser, store.Version, error) {
+	if ctx.Err() != nil {
+		body, _, err := s.Store.Get(context.WithoutCancel(ctx), key)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, "", err
+		}
+		if err == nil {
+			_ = body.Close()
+		}
+	}
+	return s.Store.Get(ctx, key)
 }
 
-func (s *ignoresCanceled) Swap(ctx context.Context, key string, from store.Version, content io.ReadSeeker, checksum *store.Checksum) (store.Version, error) {
-	return s.Store.Swap(context.WithoutCancel(ctx), key, from, content, checksum)
+func (s *appliesEnded) Create(ctx context.Context, key string, content io.ReadSeeker, checksum *store.Checksum) (store.Version, error) {
+	if ctx.Err() != nil {
+		ctx = context.WithoutCancel(ctx)
+	}
+	return s.Store.Create(ctx, key, content, checksum)
+}
+
+func (s *appliesEnded) Swap(ctx context.Context, key string, from store.Version, content io.ReadSeeker, checksum *store.Checksum) (store.Version, error) {
+	if ctx.Err() != nil {
+		ctx = context.WithoutCancel(ctx)
+	}
+	return s.Store.Swap(ctx, key, from, content, checksum)
 }
 
 // leaksSentinel returns sentinel, without wrapping the cause or its text, when the cause of the end
