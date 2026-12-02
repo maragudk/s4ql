@@ -585,14 +585,17 @@ func TestTransaction_span(t *testing.T) {
 		is.NotError(t, tr.conn.Begin(t.Context()))
 		rows, err := tr.conn.Query(t.Context(), "select * from t")
 		is.NotError(t, err)
+		sawErr := false
 		for _, err := range rows.All() {
 			if err != nil {
 				is.Error(t, ErrTxDone, err)
+				sawErr = true
 				continue
 			}
 			is.NotError(t, tr.conn.Rollback(t.Context()))
 			is.Equal(t, 0, len(tr.named(spanTransaction)))
 		}
+		is.True(t, sawErr)
 		spans := tr.named(spanTransaction)
 		is.Equal(t, 1, len(spans))
 		var e spanEvent
