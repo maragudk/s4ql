@@ -4911,4 +4911,138 @@ func TestSelectList(t *testing.T) {
 		_, err = db.QueryContext(t.Context(), "select n + 1 as m from items where m > 1 order by nope")
 		sqliteError(t, 1, 1, "no such column: nope", err)
 	})
+
+	t.Run("should give one row for a select without FROM, with SQLite's names and no declared types, and scan a value of each type", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		is.Equal(t, "1 : 1", rowsText(t, db, "select 1"))
+		is.Equal(t, "value : test", rowsText(t, db, "select 'test' as value"))
+		is.Equal(t, "n , lower(?) , null , x'00ff' , 1.5 /* c */ : 3 ab <nil> [0 255] 1.5", rowsText(t, db, "select ? + 1 as n, lower(?), null, x'00ff', 1.5 /* c */", 2, "AB"))
+
+		var (
+			one     int64
+			value   string
+			i, p    int64
+			f       float64
+			s       string
+			b, pb   []byte
+			null    sql.NullString
+			ps      string
+			nothing any
+		)
+		is.NotError(t, db.QueryRowContext(t.Context(), "select 1").Scan(&one))
+		is.Equal(t, int64(1), one)
+		is.NotError(t, db.QueryRowContext(t.Context(), "select 'test' as value").Scan(&value))
+		is.Equal(t, "test", value)
+		row := db.QueryRowContext(t.Context(), "select 41 * 2, 1.5 / 2, 'a' || 'b', x'01ff', null, ? + 1, ?, ?, ?, ?", 41, []byte{7}, "q", nil, -2.5)
+		is.NotError(t, row.Scan(&i, &f, &s, &b, &null, &p, &pb, &ps, &nothing, new(float64)))
+		is.Equal(t, "82 0.75 ab false 42 q <nil>\n", fmt.Sprintln(i, f, s, null.Valid, p, ps, nothing))
+		is.EqualSlice(t, []byte{1, 255}, b)
+		is.EqualSlice(t, []byte{7}, pb)
+
+		// Exec runs it, and changes nothing.
+		res, err := db.ExecContext(t.Context(), "select 1")
+		is.Equal(t, int64(0), affected(t, res, err))
+	})
+
+	t.Run("should run a prepared select without FROM again with other arguments, outside a transaction and in both kinds", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, table, one)
+		prepared, err := db.PrepareContext(t.Context(), "select ? + 1 as n, lower(?) as l")
+		is.NotError(t, err)
+		defer func() { is.NotError(t, prepared.Close()) }()
+		is.Equal(t, "n , l : 2 ab", rowsText(t, preparedQuerier{prepared}, "", 1, "AB"))
+		is.Equal(t, "n , l : -9 x", rowsText(t, preparedQuerier{prepared}, "", -10, "X"))
+		is.Equal(t, "n , l : 2.5 <nil>", rowsText(t, preparedQuerier{prepared}, "", 1.5, nil))
+
+		for _, readOnly := range []bool{false, true} {
+			tx, err := db.BeginTx(t.Context(), &sql.TxOptions{ReadOnly: readOnly})
+			is.NotError(t, err)
+			if !readOnly {
+				_, err = tx.ExecContext(t.Context(), "insert into items (k) values (2)")
+				is.NotError(t, err)
+			}
+			is.Equal(t, "1 , v : 1 x", rowsText(t, tx, "select 1, ? as v", "x"))
+			var n int64
+			is.NotError(t, tx.QueryRowContext(t.Context(), "select ? * 2", 21).Scan(&n))
+			is.Equal(t, int64(42), n)
+			inTx := tx.StmtContext(t.Context(), prepared)
+			is.Equal(t, "n , l : 4 y", rowsText(t, preparedQuerier{inTx}, "", 3, "Y"))
+			is.Equal(t, "n , l : 5 z", rowsText(t, preparedQuerier{inTx}, "", 4, "Z"))
+			_, err = tx.ExecContext(t.Context(), "select 1")
+			is.NotError(t, err)
+			_, err = tx.QueryContext(t.Context(), "select *")
+			sqliteError(t, 1, 1, "no tables specified", err)
+			is.NotError(t, tx.Commit())
+		}
+	})
+
+	t.Run("should give the evaluation error of a select without FROM from its first row, through Rows.Err and QueryRow.Scan", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		rows, err := db.QueryContext(t.Context(), "select 1, 6 / (2 - 2)")
+		is.NotError(t, err)
+		is.True(t, !rows.Next(), "a row with a division by zero")
+		is.Error(t, s4ql.ErrDivisionByZero, rows.Err())
+		is.Error(t, s4ql.ErrEvaluation, rows.Err())
+		is.Equal(t, "s4ql: division by zero in / (at offset 10)", rows.Err().Error())
+		is.NotError(t, rows.Close())
+		err = db.QueryRowContext(t.Context(), "select ? + 1", int64(math.MaxInt64)).Scan(new(int64))
+		is.Error(t, s4ql.ErrOverflow, failed(t, err))
+		_, err = db.ExecContext(t.Context(), "select ? / ?", 1, 0)
+		is.Error(t, s4ql.ErrDivisionByZero, failed(t, err))
+	})
+
+	t.Run("should give SQLite's errors of a select without FROM, and refuse WHERE, ORDER BY, LIMIT, and what a select with FROM refuses", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, table)
+		_, err := db.QueryContext(t.Context(), "select *")
+		sqliteError(t, 1, 1, "no tables specified", err)
+		_, err = db.QueryContext(t.Context(), "select k, *")
+		sqliteError(t, 1, 1, "no tables specified", err)
+		_, err = db.QueryContext(t.Context(), "select 1, k")
+		sqliteError(t, 1, 1, "no such column: k", err)
+		err = db.QueryRowContext(t.Context(), "select x").Scan(new(int64))
+		sqliteError(t, 1, 1, "no such column: x", err)
+		_, err = db.ExecContext(t.Context(), "select 1 where")
+		sqliteError(t, 1, 1, "incomplete input", err)
+		for _, c := range []struct{ src, want string }{
+			{"select 1 where 1", "WHERE without FROM (at offset 9)"},
+			{"select 1 as n order by n", "ORDER BY without FROM (at offset 14)"},
+			{"select 1 limit ?", "LIMIT without FROM (at offset 9)"},
+			{"select count(*)", "function other than lower or hex (at offset 7)"},
+			{"select 1 n", "alias without AS (at offset 9)"},
+			{"select distinct 1", "DISTINCT or ALL (at offset 7)"},
+			{"select 1 = 1", "comparison as a result column (at offset 7)"},
+			{"select exists (select 1)", "EXISTS (at offset 7)"},
+			{"select * from items where k = (select k)", "SELECT without FROM (at offset 39)"},
+		} {
+			_, err := db.QueryContext(t.Context(), c.src)
+			is.Equal(t, c.want, notSupported(t, err), c.src)
+		}
+		_, err = db.QueryContext(t.Context(), "select ? + 1", "x")
+		is.Equal(t, "argument 1 in arithmetic, which is text (at offset 7)", notSupported(t, err))
+	})
+
+	t.Run("should prepare a select without FROM on an instance that does not serve, refuse to run it there, and fail it after the database is closed", func(t *testing.T) {
+		w := newWorld(t)
+		s := &faulty{Store: w.client()}
+		s.down(true)
+		spare := w.openOn(t, "b", s, coreOptions())
+		prepared, err := spare.PrepareContext(t.Context(), "select 1")
+		is.NotError(t, err)
+		_, err = prepared.QueryContext(t.Context())
+		is.Error(t, s4ql.ErrNotServing, failed(t, err))
+		is.Error(t, s4ql.ErrNotServing, failed(t, spare.QueryRowContext(t.Context(), "select 'test' as value").Scan(new(string))))
+		_, err = spare.ExecContext(t.Context(), "select 1")
+		is.Error(t, s4ql.ErrNotServing, failed(t, err))
+		is.NotError(t, prepared.Close())
+
+		db := w.serve(t, "a")
+		is.NotError(t, db.Close())
+		_, err = db.QueryContext(t.Context(), "select 1")
+		is.Equal(t, "sql: database is closed", failed(t, err).Error())
+	})
 }
