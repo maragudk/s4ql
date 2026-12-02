@@ -2328,6 +2328,9 @@ func (r *run) verify(ctx context.Context) {
 	defs := map[string]*s4qlpb.CreateTable{}
 	for k := 0; k <= len(log); k++ {
 		for _, a := range seen[k] {
+			if failure := r.dueRefusal(o, a, false); failure != "" {
+				r.violate(ctx, "the statement %v, %q, at commit %v: %v", a.id, a.src, k, failure)
+			}
 			// A write here changed nothing in the engine, so it runs in a savepoint that is rolled back,
 			// and SQLite stays at the state of the log.
 			if a.write {
@@ -2603,14 +2606,8 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 			if a.position == "" || (a.state != succeeded && a.state != sqliteFailed) {
 				continue
 			}
-			if want := typeRule(r.t, o, a.src, oracleValues(a.args)); a.state == succeeded && want != "" {
-				// The check of the log does not see an insert of a transaction that did not commit.
-				r.violate(ctx, "the statement %v, %q, of the transaction %v (%v) succeeded, and stores a value of another type than its column: %v", a.id, a.src, tx.id, kind, want)
-			}
-			if st, _ := stmt.Check(a.src); a.state == succeeded && st != nil && expressed(st) {
-				if refusals := arithmeticRefusals(r.t, o, st, oracleValues(a.args), tx.readOnly); len(refusals) > 0 {
-					r.violate(ctx, "the statement %v, %q, of the transaction %v (%v) succeeded, and the rules of the types of arithmetic refuse it: %q", a.id, a.src, tx.id, kind, refusals)
-				}
+			if failure := r.dueRefusal(o, a, tx.readOnly); failure != "" {
+				r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v: %v", a.id, a.src, tx.id, kind, at, failure)
 			}
 			var stateBefore string
 			if a.nothing {
@@ -2771,6 +2768,42 @@ func (r *run) subqueryRows(o *oracle, a *attempt, readOnly bool) string {
 	}
 	if why := newSubqueryCall(r.t, o, a.src, s, args).rowsError(a.answer.eval.Span.Start); why != "" {
 		return fmt.Sprintf("gives %q, which %v", a.answer.message, why)
+	}
+	return ""
+}
+
+// dueRefusal checks the attempt a, which succeeded or failed with SQLite's error, on the database
+// of o, the state that it saw, in a read-only transaction if readOnly, against the refusals that
+// s4ql's rules require before any row is read or written: [typeRule] (or [readOnlyRule] in a
+// read-only transaction), and for a statement with arithmetic [wideRule] and [arithmeticRefusals].
+// It gives what is wrong, or "".
+func (r *run) dueRefusal(o *oracle, a *attempt, readOnly bool) string {
+	r.t.Helper()
+	s, _ := stmt.Check(a.src)
+	args := oracleValues(a.args)
+	if s == nil || len(args) != s.Parameters() {
+		return ""
+	}
+	if expressed(s) {
+		if err := o.prepare(r.t, a.src); err != nil {
+			if want := wideRule(r.t, o, s, err); want != "" {
+				return fmt.Sprintf("gives %v, and the rule for the type of a value %q comes first", a.answer, want)
+			}
+			return ""
+		}
+		if refusals := arithmeticRefusals(r.t, o, s, args, readOnly); len(refusals) > 0 {
+			return fmt.Sprintf("gives %v, and the rules of the types of arithmetic refuse it first with one of %q", a.answer, refusals)
+		}
+		return ""
+	}
+	var want string
+	if readOnly {
+		want = readOnlyRule(r.t, o, a.src, args)
+	} else {
+		want = typeRule(r.t, o, a.src, args)
+	}
+	if want != "" {
+		return fmt.Sprintf("gives %v, and the rule for the type of a value %q comes first", a.answer, want)
 	}
 	return ""
 }
@@ -4005,6 +4038,115 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			}
 			t.Logf("%v of %v seeds of the profile %v find the bug, %v of them by %q", found, seeds, b.profile.Name, own, b.finds[0])
 			is.True(t, own >= 2, fmt.Sprintf("the bug is found by %q too rarely", b.finds[0]))
+		})
+	}
+}
+
+func TestDueRefusal(t *testing.T) {
+	o := newOracle(t)
+	defer o.close()
+	is.Equal(t, "", o.run(t, "create table t (k int primary key, m int not null, s text) strict, without rowid").err)
+
+	tests := []struct {
+		name     string
+		src      string
+		args     []any
+		ans      answer
+		readOnly bool
+		want     string
+	}{
+		{
+			name: "should report a due type refusal on an update that failed with NOT NULL",
+			src:  "update t set m = null, s = 1",
+			ans:  answer{err: "19/1299: NOT NULL constraint failed: t.m"},
+			want: "and the rule for the type of a value",
+		},
+		{
+			name: "should allow NOT NULL before type check on a plain insert",
+			src:  "insert into t (k, m, s) values (1, null, 1)",
+			ans:  answer{err: "19/1299: NOT NULL constraint failed: t.m"},
+		},
+		{
+			name: "should report a due type refusal on an unchanged update",
+			src:  "update t set s = 1 where k = 99",
+			want: "and the rule for the type of a value",
+		},
+		{
+			name: "should report a due type refusal on a select",
+			src:  "select k from t where s = 1",
+			ans:  answer{columns: "k"},
+			want: "and the rule for the type of a value",
+		},
+		{
+			name:     "should allow readonly before type check on an insert in a read-only transaction",
+			src:      "insert into t (k, m, s) values (1, 1, 1)",
+			ans:      answer{err: "8/8: attempt to write a readonly database"},
+			readOnly: true,
+		},
+		{
+			name:     "should allow readonly before type check on update SET in a read-only transaction",
+			src:      "update t set s = 1 where k = 1",
+			ans:      answer{err: "8/8: attempt to write a readonly database"},
+			readOnly: true,
+		},
+		{
+			name:     "should allow readonly before arithmetic SET check in a read-only transaction",
+			src:      "update t set s = k + 1 where k = 1",
+			ans:      answer{err: "8/8: attempt to write a readonly database"},
+			readOnly: true,
+		},
+		{
+			name:     "should report a due WHERE type refusal on an update in a read-only transaction",
+			src:      "update t set m = 1 where s = 1",
+			ans:      answer{err: "8/8: attempt to write a readonly database"},
+			readOnly: true,
+			want:     "and the rule for the type of a value",
+		},
+		{
+			name:     "should report a due WHERE arithmetic refusal on an update in a read-only transaction",
+			src:      "update t set m = 1 where s = k + 1",
+			ans:      answer{err: "8/8: attempt to write a readonly database"},
+			readOnly: true,
+			want:     "the rules of the types of arithmetic refuse it",
+		},
+		{
+			name: "should report a due arithmetic refusal on an update that failed with NOT NULL",
+			src:  "update t set m = null, s = k + 1",
+			ans:  answer{err: "19/1299: NOT NULL constraint failed: t.m"},
+			want: "the rules of the types of arithmetic refuse it",
+		},
+		{
+			name: "should report a due wide-subquery refusal on an update with arithmetic",
+			src:  "update t set m = k + 1 where k = (select * from t) and m = (select * from t)",
+			ans:  answer{err: "1/1: sub-select returns 3 columns - expected 1"},
+			want: "and the rule for the type of a value",
+		},
+		{
+			name: "should allow an unprepared arithmetic statement for a missing table",
+			src:  "update missing set m = k + 1",
+			ans:  answer{err: "1/1: no such table: missing"},
+		},
+		{
+			name: "should allow a statement with fewer arguments than parameters",
+			src:  "select k from t where k = ? + 1",
+		},
+		{
+			name: "should allow a valid arithmetic update",
+			src:  "update t set m = k + ? where k = 1",
+			args: []any{int64(1)},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			r := &run{t: t}
+			a := &attempt{src: test.src, args: values(test.args), answer: test.ans}
+			got := r.dueRefusal(o, a, test.readOnly)
+			if test.want == "" {
+				is.Equal(t, "", got)
+				return
+			}
+			is.True(t, strings.Contains(got, test.want), got)
 		})
 	}
 }
