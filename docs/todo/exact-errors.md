@@ -108,4 +108,4 @@ At the nightly's size, 400 sequences of each profile of `TestDifferential`, whic
 
 ### Open
 
-- **The driver's check** (`pair.justifyUpsert` and `pair.checkEvaluation`) still justifies an evaluation error by SQLite's result alone. It lowers no length limit and generates no upsert, so the rules of text do not reach it.
+- **The driver's check** (`pair.justifyUpsert` and `pair.checkEvaluation`) still justifies an evaluation error by SQLite's result alone. It lowers no length limit, so the rules of text do not reach it.
