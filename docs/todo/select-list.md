@@ -141,14 +141,14 @@ Each with s4ql's `not supported` error, at the first token of the clause:
 - **When a value is computed.** A literal or a `?` alone with the lengths, before any row; an expression when the row is given, so its evaluation error comes from the first `Next`, through `Rows.Err`, or from `QueryRow.Scan`, and through `Exec`. `select 1 / (1 - 1)` is s4ql's division by zero, where SQLite gives `null`, as everywhere.
 - **A literal or argument too long** gives `string or blob too big` before any row, by the rule for a text without a column; SQLite gives it at its one row, so the answers agree.
 - **Telemetry.** The event has `statement.kind` select and the empty `statement.table`, as a drop index has, and none of the attributes of an access (`statement.access`, `.rows_read`, `.direction`, `.order`), since it reads no table; the span has no collection name.
-- **The plan.** A `Project` over a `Values` of one row of no values, which `Format` prints as `values ()`. `stmt.Select.Table` is the zero `Name`, which `Select.HasTable` reports.
+- **The plan.** A `Project` over a `Values` of one row of no values, which `Format` prints as `values ()`. `stmt.Select.Table` is the zero `Name`, which `Select.HasTable` reports. `engine.NewPlan` panics for a select without a table that has a WHERE, an ORDER BY, a LIMIT, or a subquery, so that a pass that let one through gives no row that ignores it.
 
 ### How it is checked
 
 - The statement pass: cases in `checkCases` and a subtest of `TestCheck`, each accepted text run in SQLite by `checkWithoutFrom` (the error for `*` and a name, else one row with its names and the values of a parenthesized reference text and of the canonical text). The near miss `select v` of `TestGenerate_nearMisses` became `select v where 1`.
 - The engine: five subtests of `TestEngine_selectList` against SQLite on two engines (rows and names with arguments of each type, the errors in their order, the refusals, the types of arguments, the timing of an evaluation error, the length limit), the plan, two cases of `TestEngine_errors`, a subtest of `TestEngine_report` (the read transaction, the refusal without the lease, the event), and `TestBuild` for the plans that no statement gives.
 - The driver: five subtests of `TestSelectList` in `conn_test.go`.
-- The fuzzed pairs: seeds of `FuzzSQL`, and the sequence "a select without FROM" of `drivercheck`, which runs in both kinds of transaction. A select without FROM with `Results` goes through `pair.checkSelectList` and its excuse, which covers the evaluation errors; one with `*` or a name compares SQLite's error exactly.
+- The fuzzed pairs: seeds of `FuzzSQL`, and the sequence "a select without FROM" of `drivercheck`, which runs in both kinds of transaction. A select without FROM with `Results` goes through `pair.checkSelectList` and its excuse, which covers the evaluation errors; one with `*` or a name compares SQLite's error exactly. In `drivercheck`, whose second build of SQLite has DQS on, the first name in double quotes of a select without FROM gets the pinned build's error through `pair.quoted` (`missingWithoutFrom`), and `QueryRow` compares its one row.
 - Planted one at a time and taken out, each failing the tests named:
   - two rows: three subtests of `TestEngine_selectList`, `TestEngine_report`, two subtests of `TestSelectList`;
   - no row: four subtests of `TestEngine_selectList`, `TestEngine_report`, three subtests of `TestSelectList`;
@@ -165,4 +165,6 @@ Each with s4ql's `not supported` error, at the first token of the clause:
 - **The generated checks** do not write a select without FROM; the planted bugs of the simulation, the driver's generated test, and mutation testing of this step are not done.
 - **`where`, `order by`, and `limit` without `from`** stay refused until something needs them; SQLite takes them, and `where` gives zero or one row.
 - **A subquery without `from`**, as above.
-- **The excuse of the fuzzed pairs** (`excusedSelectList`) now also lets through any refusal, evaluation error, or `string or blob too big` of a select without FROM where SQLite gives its row, as it does for step 1.
+- **The excuse of the fuzzed pairs** (`excusedSelectList`) now also lets through any refusal, evaluation error, or `string or blob too big` of a select without FROM where SQLite gives its row, as it does for step 1, without checking that SQLite's own value justifies the error.
+- **A name in double quotes in an expression of a select with FROM** (`select "nope" + 1 from t`) still fails `drivercheck`'s `checkSelectList` against the build with DQS on, from step 1; `pair.quoted` could take it as it now takes a select without FROM.
+- **`FuzzSQL` found `select .2/(1 - v1) as n from t1 order by n`** (input `64c5199df97a24fa`, with `bool(true)`), whose two instances give an overflow and a division by zero, by the rules and by the path; it fails at `origin/main` too, so it is from step 1, not this step.

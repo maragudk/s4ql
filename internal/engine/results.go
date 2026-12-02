@@ -72,7 +72,8 @@ func tooManyResults(p *Project, width int) error {
 // select without FROM. It checks in SQLite's order: `too many columns in result set` above 2,000
 // result columns, a `*` counting as none; then `no tables specified` for a `*` anywhere in the list,
 // which SQLite gives as it expands the list, before it resolves a name; then `no such column` for the
-// first name, as [newResultList] gives it on a table of no columns; then the lengths and the types of
+// first name in the text, of [Project.Columns] or, in [Project.Results], as [newResultList] gives it on
+// a table of no columns; then the lengths and the types of
 // the list, as for a select with FROM. Each value is computed as there: a literal or a parameter
 // alone here, an expression when the row is given.
 func (b build) withoutTable(n *Project, v *Values) (source, error) {
@@ -130,7 +131,8 @@ func (oneRow) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	}
 }
 
-// resultList of a query of [Project.Results], as the build resolves it on the table of its scan.
+// resultList of a query of [Project.Results], as the build resolves it on the table of its scan, or
+// on a table of no columns for a select without FROM.
 type resultList struct {
 	results []ResultColumn
 	// items give the columns of each row, one for each column of the query: `*` has one for each

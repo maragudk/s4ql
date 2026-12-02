@@ -377,11 +377,14 @@ func NewPlan(s stmt.Statement) Plan {
 }
 
 // queryOf the select s, without its subqueries. A select without FROM projects one row of no values,
-// a [*Values].
+// a [*Values], and has no clause after its select list, nor a subquery, which would change its rows.
 func queryOf(s *stmt.Select) *Query {
 	var source Node = &Values{Rows: [][]Expr{{}}}
-	if s.HasTable() {
+	switch {
+	case s.HasTable():
 		source = rowsOf(s.Table, s.Where)
+	case s.Where != nil || s.OrderBy != nil || s.Limited() || s.Subqueries != nil:
+		panic("engine: a select without FROM with a clause after its select list")
 	}
 	if s.OrderBy != nil {
 		o := &Order{Source: source}

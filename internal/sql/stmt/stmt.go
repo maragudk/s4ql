@@ -571,10 +571,10 @@ func (e Expression) parameters() int {
 // many as its LIMIT clause says. A select without FROM has no table, and gives one row.
 type Select struct {
 	Span Span
-	// Table of the FROM clause, or the zero Name for a select without FROM, see [Select.HasTable],
-	// which has no WHERE, no ORDER BY, no LIMIT, and no subqueries, and is never a subquery. Its
-	// select list names no table, so SQLite gives `no tables specified` for a * in it, and `no such
-	// column` for a name, which the pass does not decide.
+	// Table of the FROM clause, or the zero Name for a select without FROM, as [Select.HasTable]
+	// reports. A select without FROM has no WHERE, no ORDER BY, no LIMIT, and no subqueries, and is
+	// never a subquery. Its select list names no table, so SQLite gives `no tables specified` for a *
+	// in it, and `no such column` for a name, which the pass does not decide.
 	Table Name
 	// Columns that the select list names, in the order of the text, each as often as the list names
 	// it, or nil for *, which is every column in the order of the table. This holds for a select list

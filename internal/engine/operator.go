@@ -48,7 +48,8 @@ type source interface {
 	rowSource
 	// columns of each row.
 	columns() []Column
-	// scanned is the scan that reads the rows of the table that the rows of the source come from.
+	// scanned is the scan that reads the rows of the table that the rows of the source come from, or
+	// nil for rows of no table, of a select without FROM.
 	scanned() *scan
 }
 

@@ -991,7 +991,7 @@ var checkCases = []checkCase{
 	{name: "a column without from", src: "select v", want: &stmt.Select{Span: stmt.Span{Start: 0, End: 8}, Columns: []stmt.Name{name("v", "v", 7)}}},
 
 	// The select list, step 2: a select without FROM.
-	{name: "a literal without FROM, as glue's ping", src: "select 1",
+	{name: "a literal without FROM", src: "select 1",
 		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 8}, Results: []stmt.ResultColumn{{Value: lit(stmt.Integer(1), 7, 8), Text: "1"}}}},
 	{name: "a string with an alias without FROM", src: "select 'test' as value;",
 		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 23}, Results: []stmt.ResultColumn{{Value: lit(stmt.Text("test"), 7, 13), Alias: name("value", "value", 17)}}}},

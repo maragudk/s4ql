@@ -84,6 +84,25 @@ func TestNewPlan(t *testing.T) {
 		})
 	}
 
+	t.Run("should panic for a select without a table that has a WHERE, an ORDER BY, a LIMIT, or a subquery, which the statement pass refuses", func(t *testing.T) {
+		for _, src := range []string{
+			"select 1 from t where k = 0",
+			"select 1 as n from t order by n",
+			"select k from t order by k limit 1",
+			"select 1 from t where k = (select k from t)",
+		} {
+			s, err := stmt.Check(src)
+			is.NotError(t, err, src)
+			s.(*stmt.Select).Table = stmt.Name{}
+			got := func() (r any) {
+				defer func() { r = recover() }()
+				engine.NewPlan(s)
+				return nil
+			}()
+			is.Equal(t, any("engine: a select without FROM with a clause after its select list"), got, src)
+		}
+	})
+
 	t.Run("should hold the names as the statement writes them, and the type and key of the column", func(t *testing.T) {
 		s, err := stmt.Check(`create table "a b" (C int primary key) strict, without rowid`)
 		is.NotError(t, err)
