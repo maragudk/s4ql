@@ -194,8 +194,8 @@ func (r *resultList) orderKeys(t *s4qlpb.CreateTable, o *Order) (columns, total 
 	for _, c := range o.Columns {
 		var position int
 		var item *resultItem
-		switch {
-		case c.Result == 0:
+		switch c.Result {
+		case 0:
 			var ok bool
 			if position, ok = of[c.Column.Fold()]; !ok {
 				return nil, nil, nil, noSuchResultColumn(c.Column)
@@ -261,12 +261,12 @@ func (r *resultList) lengths(args []*s4qlpb.Value, limit int) error {
 			it.value = v
 		case it.arithmetic != nil:
 			for _, n := range nodes(it.arithmetic.Expression) {
-				switch {
-				case n.Kind == stmt.ExprParameter:
+				switch n.Kind {
+				case stmt.ExprParameter:
 					if err := argumentLengths(n, args, limit); err != nil {
 						return err
 					}
-				case n.Kind == stmt.ExprValue:
+				case stmt.ExprValue:
 					if err := checkLength(literalValue(n.Value), limit); err != nil {
 						return err
 					}
