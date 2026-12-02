@@ -1029,3 +1029,32 @@
 # that fails, of the statement or of its first subquery that the rules compute: a third of the
 # total that day, 50.
 16	reached: exact constant errors: a select or a statement with a subquery whose constant fails, due and given
+# The upserts of the generated workload, of 2026-12-02, which pair.reachUpsert counts by the
+# action, whether the row of the upsert meets a row of the table, and the outcome: a third of
+# the totals that day.
+33	reached: upsert do nothing on a conflict ok
+59	reached: upsert do nothing without a conflict ok
+23	reached: upsert do update on a conflict ok
+42	reached: upsert do update without a conflict ok
+23	reached: upsert do update with WHERE on a conflict ok
+36	reached: upsert do update with WHERE without a conflict ok
+14	reached: upsert do update on a conflict whose WHERE is false
+5	reached: upsert on a conflict refused for DO UPDATE
+8	reached: upsert without a conflict refused for DO UPDATE
+14	reached: upsert whose row SQLite refuses refused for the proposed row
+3	reached: upsert on a conflict evaluation error: integer overflow
+2	reached: upsert on a conflict evaluation error: division by zero
+3	reached: upsert without a conflict evaluation error: integer overflow
+1	reached: upsert on a conflict NOT NULL constraint failed
+19	reached: upsert whose row SQLite refuses NOT NULL constraint failed
+5	reached: upsert whose row SQLite refuses string or blob too big
+12	reached: upsert that SQLite does not prepare 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
+24	reached: upsert with RETURNING on a conflict ok
+48	reached: upsert with RETURNING without a conflict ok
+12	reached: upsert with RETURNING that gives no row
+33	reached: upsert with a parameter in DO UPDATE ok
+102	reached: upsert with excluded.c in DO UPDATE ok
+28	reached: upsert with arithmetic in DO UPDATE ok
+7	reached: upsert with arithmetic in DO UPDATE evaluation error: integer overflow
+20	reached: upsert with text in DO UPDATE ok
+10	reached: upsert with text in DO UPDATE refused for DO UPDATE

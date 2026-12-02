@@ -119,23 +119,8 @@ func (p *pair) upsertParts(c stmttest.Call, s *stmt.Insert, args []any, got answ
 func (p *pair) upsertQuirk(src string, s *stmt.Insert, columns []stmttest.TableColumn, args []any, ee *expr.Error) bool {
 	t, o := p.t, p.o
 	t.Helper()
-	var key string
-	for _, c := range columns {
-		if c.PrimaryKey {
-			key = c.Name
-		}
-	}
-	// probe runs q in a savepoint that it rolls back, and gives its answer and SQLite's count of
-	// changes.
-	probe := func(q string, args []any) (answer, int64) {
-		t.Helper()
-		is.Equal(t, "", o.run(t, "savepoint s4ql_quirk").err)
-		a := o.run(t, q, args...)
-		changes, _ := o.changes(t)
-		is.Equal(t, "", o.run(t, "rollback to s4ql_quirk").err)
-		is.Equal(t, "", o.run(t, "release s4ql_quirk").err)
-		return a, changes
-	}
+	key := keyName(columns)
+	probe := p.upsertProbe
 	// The probes write, which sets SQLite's count of changes, so the count is set back once they have
 	// run.
 	before, _ := o.changes(t)
@@ -174,6 +159,132 @@ func (p *pair) upsertQuirk(src string, s *stmt.Insert, columns []stmttest.TableC
 		}
 	}
 	return false
+}
+
+// keyName of the table of the columns: the name of its primary key.
+func keyName(columns []stmttest.TableColumn) string {
+	for _, c := range columns {
+		if c.PrimaryKey {
+			return c.Name
+		}
+	}
+	return ""
+}
+
+// upsertProbe runs the statement q with the arguments args on SQLite in a savepoint that it rolls
+// back, and gives its answer and SQLite's count of changes after it. The probe writes, which sets
+// SQLite's count of changes.
+func (p *pair) upsertProbe(q string, args []any) (answer, int64) {
+	t, o := p.t, p.o
+	t.Helper()
+	is.Equal(t, "", o.run(t, "savepoint s4ql_quirk").err)
+	a := o.run(t, q, args...)
+	changes, _ := o.changes(t)
+	is.Equal(t, "", o.run(t, "rollback to s4ql_quirk").err)
+	is.Equal(t, "", o.run(t, "release s4ql_quirk").err)
+	return a, changes
+}
+
+// reachUpsert counts what the call c of the upsert s, whose answer of the engine is got, reaches, on
+// the database of SQLite before the call: for an upsert whose arguments the engine refuses, or that
+// SQLite does not prepare, its outcome; otherwise its outcome by whether its row meets a row of the
+// table, as [stmttest.UpsertConflictQuery] asks SQLite, SQLite refuses the row, or the call runs in a
+// read-only transaction, and by that and its action and whether its DO UPDATE has a WHERE; a DO UPDATE on a
+// conflict that changes no row, whose WHERE is false; the outcome of one with RETURNING, and whether
+// its query gives a row; and the outcome of one with excluded.c, with a parameter, with arithmetic,
+// and with text in DO UPDATE. A refusal is told apart by whether the rule of the proposed row,
+// [stmttest.TypeRule], gives it, and an evaluation error by its kind.
+func (p *pair) reachUpsert(c stmttest.Call, s *stmt.Insert, got answer) {
+	t, o := p.t, p.o
+	t.Helper()
+	outcome := "ok"
+	switch {
+	case got.err == evaluationError && got.eval != nil:
+		outcome = "evaluation error: " + strings.TrimPrefix(got.eval.Kind.Error(), "s4ql: ")
+	case got.err != "":
+		outcome = messageKind(got.err)
+	}
+	args := oracleArgs(c.Args)
+	if len(args) != s.Parameters() || slices.ContainsFunc(args, func(a any) bool { return refusal(a) != "" }) {
+		p.count("upsert whose arguments the engine refuses " + outcome)
+		return
+	}
+	table, columns := o.columns(t, s.Table.Value)
+	if columns == nil || o.prepare(t, c.Src) != nil {
+		p.count("upsert that SQLite does not prepare " + outcome)
+		return
+	}
+	if got.err == "not supported" {
+		outcome = "refused for DO UPDATE"
+		if got.message == stmttest.TypeRule(table, columns, s, args) {
+			outcome = "refused for the proposed row"
+		}
+	}
+	form := "do nothing"
+	if s.Conflict.Action == stmt.DoUpdate {
+		form = "do update"
+		if len(s.Conflict.Where) > 0 {
+			form = "do update with WHERE"
+		}
+	}
+	situation := "in a read-only transaction"
+	conflict := false
+	if !p.readOnly {
+		before, _ := o.changes(t)
+		q, qArgs := stmttest.UpsertConflictQuery(s, c.Src, keyName(columns), args)
+		a, inserted := p.upsertProbe(q, qArgs)
+		o.setChanges(t, before)
+		switch {
+		case a.err != "":
+			situation = "whose row SQLite refuses"
+		case inserted == 0:
+			situation, conflict = "on a conflict", true
+		default:
+			situation = "without a conflict"
+		}
+	}
+	p.count("upsert " + form + " " + situation + " " + outcome)
+	p.count("upsert " + situation + " " + outcome)
+	if conflict && s.Conflict.Action == stmt.DoUpdate && got.err == "" && p.i.changes == 0 {
+		p.count("upsert do update on a conflict whose WHERE is false")
+	}
+	if s.Returning.Present() {
+		p.count("upsert with RETURNING " + situation + " " + outcome)
+		if c.Query && got.err == "" {
+			p.count(map[bool]string{true: "upsert with RETURNING that gives a row", false: "upsert with RETURNING that gives no row"}[len(got.rows) > 0])
+		}
+	}
+	var excluded, parameter, arithmetic, text bool
+	var walk func(e stmt.Expression)
+	walk = func(e stmt.Expression) {
+		switch e.Kind {
+		case stmt.ExprExcluded:
+			excluded = true
+		case stmt.ExprParameter:
+			parameter = true
+		case stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprNegate:
+			arithmetic = true
+		case stmt.ExprConcat, stmt.ExprCall:
+			text = true
+		}
+		for _, o := range e.Operands {
+			walk(o)
+		}
+	}
+	for _, a := range s.Conflict.Set {
+		parameter = parameter || a.Value.Parameter > 0
+		walk(a.Value.Expression)
+	}
+	for _, w := range s.Conflict.Where {
+		parameter = parameter || w.Value.Parameter > 0
+		walk(w.Expression)
+		walk(w.Value.Expression)
+	}
+	for what, ok := range map[string]bool{"excluded.c": excluded, "a parameter": parameter, "arithmetic": arithmetic, "text": text} {
+		if ok {
+			p.count("upsert with " + what + " in DO UPDATE " + outcome)
+		}
+	}
 }
 
 // upsertSetUp is the database of the tests of upserts: a table of a column of each type, one that

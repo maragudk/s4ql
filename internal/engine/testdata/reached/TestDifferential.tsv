@@ -5,31 +5,33 @@
 # Do not edit a number by hand.
 mixed	13	4	createtable duplicate column name
 mixed	2	=	excused: a literal longer than the length limit, checked against s4ql's rule
-mixed	269	=	excused: a value of another type than its column, checked against s4ql's rule
+mixed	241	=	excused: a value of another type than its column, checked against s4ql's rule
 mixed	18	=	excused: already exists after the start of a table, accepted
-mixed	222	=	excused: an argument that no column holds, checked against s4ql's rule
+mixed	223	=	excused: an argument that no column holds, checked against s4ql's rule
 mixed	5	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
-mixed	140	=	excused: arithmetic refused by the rule of exact types
-mixed	17	=	excused: evaluation error that SQLite's result of its operator justifies
+mixed	26	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
+mixed	141	=	excused: arithmetic refused by the rule of exact types
+mixed	16	=	excused: evaluation error that SQLite's result of its operator justifies
+mixed	3	=	excused: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
 mixed	1	=	excused: subquery that found a second row, which s4ql fails
-mixed	3	=	excused: text without a column, too long, which the engine computes before any row and SQLite only when a row reaches it
-mixed	559	=	excused: the wrong number of arguments, checked against s4ql's rule
-mixed	35	11	insert  values for 
-mixed	102	34	insert NOT NULL constraint failed
-mixed	37	12	insert values were supplied
-mixed	89	29	insert with a parameter UNIQUE constraint failed
-mixed	165	55	insert with a parameter not supported
-mixed	335	111	insert with a parameter ok
-mixed	145	48	insert with a parameter wrong number of arguments
-mixed	69	23	insert wrong number of arguments
+mixed	1	=	excused: text without a column, too long, which the engine computes before any row and SQLite only when a row reaches it
+mixed	564	=	excused: the wrong number of arguments, checked against s4ql's rule
+mixed	29	9	insert  values for 
+mixed	91	30	insert NOT NULL constraint failed
+mixed	28	9	insert values were supplied
+mixed	72	24	insert with a parameter UNIQUE constraint failed
+mixed	137	45	insert with a parameter not supported
+mixed	272	90	insert with a parameter ok
+mixed	117	39	insert with a parameter wrong number of arguments
+mixed	62	20	insert wrong number of arguments
 mixed	5	1	reached: != on another column ok
 mixed	3	1	reached: != on the key a value of another type
 mixed	15	5	reached: != on the key ok
-mixed	5	1	reached: -0.0 argument into REAL UNIQUE constraint failed
-mixed	7	2	reached: -0.0 literal into REAL UNIQUE constraint failed
+mixed	4	1	reached: -0.0 argument into REAL UNIQUE constraint failed
+mixed	6	2	reached: -0.0 literal into REAL UNIQUE constraint failed
 mixed	5	1	reached: < on another column ok
-mixed	4	1	reached: < on the key a value of another type
-mixed	40	13	reached: < on the key ok
+mixed	5	1	reached: < on the key a value of another type
+mixed	38	12	reached: < on the key ok
 mixed	9	3	reached: <= on another column ok
 mixed	6	2	reached: <= on the key a value of another type
 mixed	33	11	reached: <= on the key ok
@@ -46,26 +48,26 @@ mixed	14	4	reached: IS NOT NULL on the key ok
 mixed	6	2	reached: IS NULL on another column ok
 mixed	14	4	reached: IS NULL on the key ok
 mixed	9	3	reached: LIMIT 0
-mixed	22	7	reached: LIMIT above the number of rows
+mixed	20	6	reached: LIMIT above the number of rows
 mixed	13	4	reached: LIMIT by an argument ok
 mixed	6	2	reached: LIMIT of the number of rows
 mixed	84	28	reached: LIMIT run by every path
+mixed	3	1	reached: LIMIT that cuts
 mixed	86	28	reached: LIMIT under an ORDER BY that holds the key ok
 mixed	3	1	reached: LIMIT with an argument that is NULL not supported
 mixed	6	2	reached: LIMIT with an argument that is a negative integer not supported
 mixed	4	1	reached: LIMIT with an argument that is a real not supported
 mixed	6	2	reached: LIMIT with an argument that is text not supported
 mixed	8	2	reached: LIMIT without ORDER BY not supported
-mixed	7	2	reached: NULL argument into a column that does not take NULL NOT NULL constraint failed
-mixed	4	1	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
-mixed	19	6	reached: NULL argument into a column that takes NULL ok
-mixed	18	6	reached: NULL argument into the key NOT NULL constraint failed
-mixed	39	13	reached: NULL given for a column with a default, which does not take NULL NOT NULL constraint failed
-mixed	26	8	reached: NULL given for a column with a default, which takes NULL ok
-mixed	23	7	reached: NULL literal into a column that does not take NULL NOT NULL constraint failed
-mixed	7	2	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
-mixed	32	10	reached: NULL literal into a column that takes NULL ok
-mixed	45	15	reached: NULL literal into the key NOT NULL constraint failed
+mixed	5	1	reached: NULL argument into a column that does not take NULL NOT NULL constraint failed
+mixed	11	3	reached: NULL argument into a column that takes NULL ok
+mixed	14	4	reached: NULL argument into the key NOT NULL constraint failed
+mixed	36	12	reached: NULL given for a column with a default, which does not take NULL NOT NULL constraint failed
+mixed	15	5	reached: NULL given for a column with a default, which takes NULL ok
+mixed	19	6	reached: NULL literal into a column that does not take NULL NOT NULL constraint failed
+mixed	8	2	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
+mixed	22	7	reached: NULL literal into a column that takes NULL ok
+mixed	42	14	reached: NULL literal into the key NOT NULL constraint failed
 mixed	80	26	reached: ORDER BY ascending ok
 mixed	68	22	reached: ORDER BY descending ok
 mixed	136	45	reached: ORDER BY of 1 columns ok
@@ -88,33 +90,32 @@ mixed	16	5	reached: SET of NULL for a column that does not take it NOT NULL cons
 mixed	19	6	reached: SET of NULL for a column that does not take it ok, no row found
 mixed	13	4	reached: SET of a column in double quotes that the table does not have no such column
 mixed	29	9	reached: SET of a column that the table does not have no such column
-mixed	20	6	reached: SET of every column ok, rows changed
+mixed	17	5	reached: SET of every column ok, rows changed
 mixed	10	3	reached: SET of the key NOT NULL constraint failed
-mixed	17	5	reached: SET of the key UNIQUE constraint failed
-mixed	27	9	reached: SET of the key ok, rows changed
+mixed	16	5	reached: SET of the key UNIQUE constraint failed
+mixed	25	8	reached: SET of the key ok, rows changed
 mixed	27	9	reached: SET with a value of another type a value of another type
 mixed	9	3	reached: SET with argument []uint8 ok, no row found
 mixed	10	3	reached: SET with argument int64 ok, rows changed
 mixed	3	1	reached: SET with argument nil ok, rows changed
-mixed	3	1	reached: SET with argument string ok, rows changed
 mixed	7	2	reached: SET with literal blob ok, rows changed
-mixed	3	1	reached: SET with literal empty blob ok, rows changed
 mixed	24	8	reached: SET with literal integer ok, rows changed
 mixed	3	1	reached: SET with literal real -0.0 ok, rows changed
-mixed	5	1	reached: SET with literal text ok, rows changed
+mixed	3	1	reached: SET with literal real ok, rows changed
+mixed	3	1	reached: SET with literal text ok, rows changed
 mixed	140	46	reached: WHERE run by a sample of its paths
-mixed	420	140	reached: WHERE run by every path
-mixed	151	50	reached: WHERE run by every path on a table with an index
-mixed	15	5	reached: WHERE that gives every row of a table with rows
-mixed	51	17	reached: WHERE that gives no row of a table with rows
-mixed	17	5	reached: WHERE that gives some rows of a table
-mixed	36	12	reached: WHERE that reads a get of one key ok
-mixed	10	3	reached: WHERE that reads a scan between two bounds ok
-mixed	10	3	reached: WHERE that reads a scan between two bounds that hold no key ok
+mixed	419	139	reached: WHERE run by every path
+mixed	150	50	reached: WHERE run by every path on a table with an index
+mixed	13	4	reached: WHERE that gives every row of a table with rows
+mixed	54	18	reached: WHERE that gives no row of a table with rows
+mixed	15	5	reached: WHERE that gives some rows of a table
+mixed	37	12	reached: WHERE that reads a get of one key ok
+mixed	11	3	reached: WHERE that reads a scan between two bounds ok
+mixed	9	3	reached: WHERE that reads a scan between two bounds that hold no key ok
 mixed	16	5	reached: WHERE that reads a scan from a lower bound ok
 mixed	34	11	reached: WHERE that reads a scan of every row ok
-mixed	17	5	reached: WHERE that reads a scan to an upper bound ok
-mixed	30	10	reached: WHERE that reads no row ok
+mixed	16	5	reached: WHERE that reads a scan to an upper bound ok
+mixed	29	9	reached: WHERE that reads no row ok
 mixed	72	24	reached: WHERE that tests a column more than once ok
 mixed	27	9	reached: WHERE with a column in double quotes that the table does not have no such column
 mixed	12	4	reached: WHERE with a column that the table does not have in a comparison, after other conditions no such column
@@ -123,34 +124,34 @@ mixed	16	5	reached: WHERE with a column that the table does not have in a compar
 mixed	3	1	reached: WHERE with a column that the table does not have under IS NULL or IS NOT NULL, after other conditions no such column
 mixed	5	1	reached: WHERE with a column that the table does not have under IS NULL or IS NOT NULL, before other conditions no such column
 mixed	4	1	reached: WHERE with a literal longer than the length limit
-mixed	21	7	reached: WHERE with a value of another type a value of another type
-mixed	183	61	reached: WHERE with a value on the left run by every path
-mixed	74	24	reached: WHERE with a value on the left run by every path on a table with an index
+mixed	22	7	reached: WHERE with a value of another type a value of another type
+mixed	181	60	reached: WHERE with a value on the left run by every path
+mixed	73	24	reached: WHERE with a value on the left run by every path on a table with an index
 mixed	5	1	reached: WHERE with an argument that no column holds not supported
-mixed	13	4	reached: WHERE with contradicting conditions ok
+mixed	12	4	reached: WHERE with contradicting conditions ok
 mixed	16	5	reached: WHERE with the wrong number of arguments wrong number of arguments
-mixed	7	2	reached: argument NaN
-mixed	202	67	reached: argument []uint8
+mixed	6	2	reached: argument NaN
+mixed	168	56	reached: argument []uint8
 mixed	4	1	reached: argument bool
-mixed	57	19	reached: argument empty []byte
-mixed	31	10	reached: argument empty string
-mixed	10	3	reached: argument float32
+mixed	46	15	reached: argument empty []byte
+mixed	22	7	reached: argument empty string
+mixed	9	3	reached: argument float32
 mixed	6	2	reached: argument float32 that is not finite
-mixed	228	76	reached: argument float64
-mixed	36	12	reached: argument float64 -0.0
-mixed	9	3	reached: argument infinite float64
-mixed	13	4	reached: argument int
-mixed	8	2	reached: argument int32
-mixed	557	185	reached: argument int64
-mixed	68	22	reached: argument named
-mixed	123	41	reached: argument nil
-mixed	31	10	reached: argument nil []byte
-mixed	232	77	reached: argument string
-mixed	17	5	reached: argument string that is not valid UTF-8
-mixed	22	7	reached: argument string with NUL
-mixed	6	2	reached: argument time.Time
-mixed	14	4	reached: argument uint64
-mixed	8	2	reached: argument uint64 above int64
+mixed	188	62	reached: argument float64
+mixed	31	10	reached: argument float64 -0.0
+mixed	8	2	reached: argument infinite float64
+mixed	10	3	reached: argument int
+mixed	7	2	reached: argument int32
+mixed	453	151	reached: argument int64
+mixed	56	18	reached: argument named
+mixed	95	31	reached: argument nil
+mixed	25	8	reached: argument nil []byte
+mixed	185	61	reached: argument string
+mixed	12	4	reached: argument string that is not valid UTF-8
+mixed	18	6	reached: argument string with NUL
+mixed	5	1	reached: argument time.Time
+mixed	13	4	reached: argument uint64
+mixed	7	2	reached: argument uint64 above int64
 mixed	58	19	reached: arithmetic of a select whose due errors the model's access decides
 mixed	3	1	reached: arithmetic with a column in SET of a update, no such column
 mixed	24	8	reached: arithmetic with a column in SET of a update, no such table
@@ -160,17 +161,17 @@ mixed	7	2	reached: arithmetic with a column in SET of a update, wrong number of 
 mixed	33	11	reached: arithmetic with a column in WHERE of a delete, no such table
 mixed	6	2	reached: arithmetic with a column in WHERE of a delete, not supported
 mixed	11	3	reached: arithmetic with a column in WHERE of a delete, ok
-mixed	4	1	reached: arithmetic with a column in WHERE of a select, an evaluation error: s4ql: division by zero
+mixed	3	1	reached: arithmetic with a column in WHERE of a select, an evaluation error: s4ql: division by zero
 mixed	3	1	reached: arithmetic with a column in WHERE of a select, an evaluation error: s4ql: integer overflow
 mixed	8	2	reached: arithmetic with a column in WHERE of a select, no such column
 mixed	73	24	reached: arithmetic with a column in WHERE of a select, no such table
 mixed	36	12	reached: arithmetic with a column in WHERE of a select, not supported
-mixed	34	11	reached: arithmetic with a column in WHERE of a select, ok
+mixed	35	11	reached: arithmetic with a column in WHERE of a select, ok
 mixed	17	5	reached: arithmetic with a column in WHERE of a select, wrong number of arguments
 mixed	11	3	reached: arithmetic with a column in WHERE of a update, no such column
 mixed	17	5	reached: arithmetic with a column in WHERE of a update, no such table
 mixed	20	6	reached: arithmetic with a column in WHERE of a update, not supported
-mixed	7	2	reached: arithmetic with a column in WHERE of a update, ok
+mixed	6	2	reached: arithmetic with a column in WHERE of a update, ok
 mixed	7	2	reached: arithmetic with a column in WHERE of a update, wrong number of arguments
 mixed	3	1	reached: arithmetic with a column in a subquery of a update, ok
 mixed	5	1	reached: arithmetic without a column in SET of a update, no such table
@@ -188,56 +189,56 @@ mixed	6	2	reached: arithmetic without a column in WHERE of a select, wrong numbe
 mixed	8	2	reached: arithmetic without a column in WHERE of a update, no such column
 mixed	15	5	reached: arithmetic without a column in WHERE of a update, no such table
 mixed	12	4	reached: arithmetic without a column in WHERE of a update, not supported
-mixed	12	4	reached: arithmetic without a column in WHERE of a update, ok
+mixed	11	3	reached: arithmetic without a column in WHERE of a update, ok
 mixed	3	1	reached: arithmetic without a column in a subquery of a select, no such table
-mixed	12	4	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
+mixed	13	4	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
 mixed	6	2	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
 mixed	5	1	reached: arithmetic: constant expression that serves a bound of the key
 mixed	8	2	reached: arithmetic: constant expression that serves a get of one key
-mixed	21	7	reached: arithmetic: expression compared with a plain value, ok
+mixed	20	6	reached: arithmetic: expression compared with a plain value, ok
 mixed	11	3	reached: arithmetic: expression compared with a subquery, ok
 mixed	12	4	reached: arithmetic: refused a plain value compared with an expression
 mixed	7	2	reached: arithmetic: refused a subquery compared with an expression
 mixed	4	1	reached: arithmetic: refused an expression of type null compared with a TEXT or BLOB column
-mixed	6	2	reached: arithmetic: s4ql: division by zero in WHERE
-mixed	5	1	reached: arithmetic: s4ql: division by zero in WHERE of an expression with a column
+mixed	5	1	reached: arithmetic: s4ql: division by zero in WHERE
+mixed	4	1	reached: arithmetic: s4ql: division by zero in WHERE of an expression with a column
 mixed	7	2	reached: arithmetic: s4ql: integer overflow in WHERE
 mixed	3	1	reached: arithmetic: s4ql: integer overflow in WHERE of an expression with a column
 mixed	4	1	reached: arithmetic: s4ql: integer overflow in WHERE of an expression without a column
-mixed	4	1	reached: arithmetic: select with LIMIT that failed on a row
-mixed	15	5	reached: arithmetic: select with LIMIT that gave fewer rows than its LIMIT, whose due errors its access decides
+mixed	3	1	reached: arithmetic: select with LIMIT that failed on a row
+mixed	16	5	reached: arithmetic: select with LIMIT that gave fewer rows than its LIMIT, whose due errors its access decides
 mixed	3	1	reached: arithmetic: update that sets a column from itself that changed rows
 mixed	1155	385	reached: changed both ways
-mixed	148	49	reached: chosen a get
+mixed	149	49	reached: chosen a get
 mixed	51	17	reached: chosen a get by a value on the left
 mixed	8	2	reached: chosen a get of a table of several indexes
 mixed	11	3	reached: chosen a get, delivered forward
 mixed	4	1	reached: chosen an index with 1 pinned
 mixed	5	1	reached: chosen an index with 1 pinned and a range
-mixed	4	1	reached: chosen an index with 1 pinned by a value on the left
+mixed	3	1	reached: chosen an index with 1 pinned by a value on the left
 mixed	3	1	reached: chosen an index with 1 pinned of a table of several indexes
 mixed	42	14	reached: chosen every row
 mixed	34	11	reached: chosen every row, delivered backward
 mixed	46	15	reached: chosen every row, delivered forward
 mixed	32	10	reached: chosen every row, sorted
-mixed	68	22	reached: chosen no row
+mixed	67	22	reached: chosen no row
 mixed	16	5	reached: chosen no row, delivered forward
-mixed	107	35	reached: chosen the primary key with 0 pinned and a range
-mixed	37	12	reached: chosen the primary key with 0 pinned and a range by a value on the left
+mixed	105	35	reached: chosen the primary key with 0 pinned and a range
+mixed	36	12	reached: chosen the primary key with 0 pinned and a range by a value on the left
 mixed	11	3	reached: chosen the primary key with 0 pinned and a range, delivered backward
 mixed	11	3	reached: chosen the primary key with 0 pinned and a range, delivered forward
 mixed	18	6	reached: comparison with argument []uint8 ok
-mixed	3	1	reached: comparison with argument empty []byte ok
+mixed	4	1	reached: comparison with argument empty []byte ok
 mixed	13	4	reached: comparison with argument float64 ok
 mixed	38	12	reached: comparison with argument int64 ok
-mixed	19	6	reached: comparison with argument nil ok
+mixed	18	6	reached: comparison with argument nil ok
 mixed	14	4	reached: comparison with argument string ok
-mixed	22	7	reached: comparison with literal blob ok
-mixed	5	1	reached: comparison with literal empty blob ok
+mixed	24	8	reached: comparison with literal blob ok
+mixed	3	1	reached: comparison with literal empty blob ok
 mixed	4	1	reached: comparison with literal empty text ok
-mixed	65	21	reached: comparison with literal integer ok
+mixed	64	21	reached: comparison with literal integer ok
 mixed	4	1	reached: comparison with literal null ok
-mixed	4	1	reached: comparison with literal real -0.0 ok
+mixed	3	1	reached: comparison with literal real -0.0 ok
 mixed	22	7	reached: comparison with literal real ok
 mixed	25	8	reached: comparison with literal text ok
 mixed	78	26	reached: create index already exists
@@ -262,15 +263,15 @@ mixed	88	29	reached: create index of a descending column ok
 mixed	191	63	reached: create index ok
 mixed	151	50	reached: create index that holds the primary key ok
 mixed	116	38	reached: create index there is already a table named
-mixed	173	57	reached: create table if not exists did its work
+mixed	174	58	reached: create table if not exists did its work
 mixed	204	68	reached: create table if not exists did nothing: a table of the name exists
 mixed	4	1	reached: create table if not exists duplicate column name
 mixed	10	3	reached: create table if not exists there is already an index named
 mixed	145	48	reached: create table of 1 columns ok
-mixed	189	63	reached: create table of 2 columns ok
+mixed	190	63	reached: create table of 2 columns ok
 mixed	152	50	reached: create table of 3 columns ok
-mixed	189	63	reached: create table of mixed types ok
-mixed	158	52	reached: create table of which every column outside the key takes NULL ok
+mixed	190	63	reached: create table of mixed types ok
+mixed	159	53	reached: create table of which every column outside the key takes NULL ok
 mixed	144	48	reached: create table of which no column takes NULL ok
 mixed	39	13	reached: create table of which some columns outside the key take NULL ok
 mixed	61	20	reached: create table with DEFAULT NULL on a column that does not take NULL ok
@@ -281,45 +282,45 @@ mixed	116	38	reached: create table with a default of integer ok
 mixed	79	26	reached: create table with a default of real ok
 mixed	57	19	reached: create table with a default of text ok
 mixed	238	79	reached: create table with a default on the key ok
-mixed	315	105	reached: create table with the key at 0 ok
+mixed	316	105	reached: create table with the key at 0 ok
 mixed	123	41	reached: create table with the key at 1 ok
 mixed	48	16	reached: create table with the key at 2 ok
 mixed	227	75	reached: create table with two columns of a type ok
-mixed	18	6	reached: delete WHERE that reads a get of one key ok, rows changed
-mixed	5	1	reached: delete WHERE that reads a scan between two bounds that hold no key ok, no row found
+mixed	19	6	reached: delete WHERE that reads a get of one key ok, rows changed
+mixed	7	2	reached: delete WHERE that reads a scan between two bounds that hold no key ok, no row found
 mixed	5	1	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
 mixed	4	1	reached: delete WHERE that reads a scan of every row ok, rows changed
-mixed	7	2	reached: delete WHERE that reads a scan to an upper bound ok, rows changed
+mixed	6	2	reached: delete WHERE that reads a scan to an upper bound ok, rows changed
 mixed	23	7	reached: delete WHERE that reads no row ok, no row found
 mixed	13	4	reached: delete WHERE with a column in double quotes that the table does not have no such column
-mixed	15	5	reached: delete WHERE with a value of another type a value of another type
+mixed	14	4	reached: delete WHERE with a value of another type a value of another type
 mixed	5	1	reached: delete WHERE with contradicting conditions ok, no row found
 mixed	41	13	reached: delete that changes every row of a table with rows
-mixed	50	16	reached: delete that changes no row of a table with rows
-mixed	22	7	reached: delete that changes some rows of a table
+mixed	52	17	reached: delete that changes no row of a table with rows
+mixed	21	7	reached: delete that changes some rows of a table
 mixed	19	6	reached: delete with RETURNING * ok
 mixed	5	1	reached: delete with RETURNING of a name that the table does not have no such column
 mixed	16	5	reached: delete with RETURNING of a name twice ok
 mixed	9	3	reached: delete with RETURNING of names ok
 mixed	33	11	reached: delete with RETURNING read by the access that the model chooses
 mixed	4	1	reached: delete with RETURNING that gives a column of BLOB
-mixed	4	1	reached: delete with RETURNING that gives a column of INT
+mixed	3	1	reached: delete with RETURNING that gives a column of INT
 mixed	4	1	reached: delete with RETURNING that gives a column of REAL
-mixed	26	8	reached: delete with RETURNING that gives no row
-mixed	7	2	reached: delete with RETURNING that gives one row
+mixed	27	9	reached: delete with RETURNING that gives no row
+mixed	6	2	reached: delete with RETURNING that gives one row
 mixed	4	1	reached: delete with RETURNING that gives several rows
 mixed	7	2	reached: delete with RETURNING through Exec ok
 mixed	37	12	reached: delete with RETURNING through Query ok
 mixed	22	7	reached: delete with WHERE no such column
-mixed	96	32	reached: delete with WHERE ok, no row found
+mixed	97	32	reached: delete with WHERE ok, no row found
 mixed	35	11	reached: delete with WHERE ok, rows changed
 mixed	12	4	reached: delete with a subquery through Exec ok
 mixed	36	12	reached: delete with a value on the left ok, no row found
 mixed	13	4	reached: delete with a value on the left ok, rows changed
 mixed	10	3	reached: delete with arguments that s4ql refuses not supported
 mixed	10	3	reached: delete with arguments that s4ql refuses wrong number of arguments
-mixed	30	10	reached: delete without WHERE ok, no row found
-mixed	28	9	reached: delete without WHERE ok, rows changed
+mixed	31	10	reached: delete without WHERE ok, no row found
+mixed	27	9	reached: delete without WHERE ok, rows changed
 mixed	15	5	reached: drop index if exists did its work
 mixed	47	15	reached: drop index if exists did nothing: no index of the name exists
 mixed	14	4	reached: drop index if exists did nothing: no index of the name exists, and a table has it
@@ -328,158 +329,157 @@ mixed	38	12	reached: drop index ok
 mixed	58	19	reached: drop table if exists did its work
 mixed	53	17	reached: drop table if exists did nothing: no table of the name exists
 mixed	4	1	reached: drop table if exists did nothing: no table of the name exists, and an index has it
-mixed	10	3	reached: exact constant errors: a select or a statement with a subquery whose constant fails, due and given
-mixed	86	28	reached: exact write errors: an update or a delete judged by the rules of order
-mixed	6	2	reached: exact write errors: the first failure by the rules of order, due and given
-mixed	26	8	reached: insert into BLOB UNIQUE constraint failed
-mixed	43	14	reached: insert into BLOB a value of another type
-mixed	115	38	reached: insert into BLOB ok
-mixed	11	3	reached: insert into BLOB string or blob too big
-mixed	40	13	reached: insert into INT UNIQUE constraint failed
-mixed	21	7	reached: insert into INT a value of another type
-mixed	156	52	reached: insert into INT ok
-mixed	46	15	reached: insert into INTEGER UNIQUE constraint failed
-mixed	21	7	reached: insert into INTEGER a value of another type
-mixed	171	57	reached: insert into INTEGER ok
-mixed	46	15	reached: insert into REAL UNIQUE constraint failed
-mixed	42	14	reached: insert into REAL a value of another type
-mixed	159	53	reached: insert into REAL ok
-mixed	23	7	reached: insert into TEXT UNIQUE constraint failed
-mixed	33	11	reached: insert into TEXT a value of another type
-mixed	156	52	reached: insert into TEXT ok
-mixed	8	2	reached: insert into TEXT string or blob too big
+mixed	8	2	reached: exact constant errors: a select or a statement with a subquery whose constant fails, due and given
+mixed	85	28	reached: exact write errors: an update or a delete judged by the rules of order
+mixed	7	2	reached: exact write errors: the first failure by the rules of order, due and given
+mixed	21	7	reached: insert into BLOB UNIQUE constraint failed
+mixed	35	11	reached: insert into BLOB a value of another type
+mixed	95	31	reached: insert into BLOB ok
+mixed	8	2	reached: insert into BLOB string or blob too big
+mixed	30	10	reached: insert into INT UNIQUE constraint failed
+mixed	16	5	reached: insert into INT a value of another type
+mixed	134	44	reached: insert into INT ok
+mixed	35	11	reached: insert into INTEGER UNIQUE constraint failed
+mixed	18	6	reached: insert into INTEGER a value of another type
+mixed	142	47	reached: insert into INTEGER ok
+mixed	39	13	reached: insert into REAL UNIQUE constraint failed
+mixed	36	12	reached: insert into REAL a value of another type
+mixed	138	46	reached: insert into REAL ok
+mixed	20	6	reached: insert into TEXT UNIQUE constraint failed
+mixed	26	8	reached: insert into TEXT a value of another type
+mixed	126	42	reached: insert into TEXT ok
+mixed	7	2	reached: insert into TEXT string or blob too big
 mixed	7	2	reached: insert of NULL beside a value of another type NOT NULL constraint failed
-mixed	4	1	reached: insert of NULL beside a value of another type a value of another type
-mixed	25	8	reached: insert that leaves out a column that does not take NULL with DEFAULT NULL NOT NULL constraint failed
+mixed	3	1	reached: insert of NULL beside a value of another type a value of another type
+mixed	22	7	reached: insert that leaves out a column that does not take NULL with DEFAULT NULL NOT NULL constraint failed
 mixed	10	3	reached: insert that leaves out a column that takes NULL NOT NULL constraint failed
-mixed	13	4	reached: insert that leaves out a column that takes NULL UNIQUE constraint failed
-mixed	6	2	reached: insert that leaves out a column that takes NULL a value of another type
-mixed	53	17	reached: insert that leaves out a column that takes NULL ok
-mixed	16	5	reached: insert that leaves out a column that takes NULL with DEFAULT NULL ok
-mixed	34	11	reached: insert that leaves out a column with a default of blob ok
-mixed	51	17	reached: insert that leaves out a column with a default of integer ok
-mixed	34	11	reached: insert that leaves out a column with a default of real ok
-mixed	28	9	reached: insert that leaves out a column with a default of text ok
-mixed	43	14	reached: insert that leaves out a column with a default that an index holds ok
-mixed	8	2	reached: insert that leaves out a column with a long default string or blob too big
-mixed	10	3	reached: insert that leaves out the key with DEFAULT NULL NOT NULL constraint failed
-mixed	10	3	reached: insert that leaves out the key with a default UNIQUE constraint failed
-mixed	31	10	reached: insert that leaves out the key with a default ok
-mixed	22	7	reached: insert with NULL in a column that does not take it: NOT NULL constraint failed
-mixed	28	9	reached: insert with NULL in the key: NOT NULL constraint failed
-mixed	43	14	reached: insert with RETURNING * ok
-mixed	15	5	reached: insert with RETURNING of a name that the table does not have no such column
-mixed	52	17	reached: insert with RETURNING of a name twice ok
-mixed	48	16	reached: insert with RETURNING of names ok
-mixed	4	1	reached: insert with RETURNING that gives NULL
-mixed	22	7	reached: insert with RETURNING that gives a column of BLOB
-mixed	20	6	reached: insert with RETURNING that gives a column of INT
-mixed	21	7	reached: insert with RETURNING that gives a column of INTEGER
-mixed	21	7	reached: insert with RETURNING that gives a column of REAL
-mixed	24	8	reached: insert with RETURNING that gives a column of TEXT
-mixed	24	8	reached: insert with RETURNING that gives a column that its list leaves out, with a default
-mixed	3	1	reached: insert with RETURNING that gives a column that its list leaves out, without a default
-mixed	94	31	reached: insert with RETURNING that gives one row
-mixed	49	16	reached: insert with RETURNING through Exec ok
-mixed	19	6	reached: insert with RETURNING through Query NOT NULL constraint failed
-mixed	31	10	reached: insert with RETURNING through Query UNIQUE constraint failed
-mixed	94	31	reached: insert with RETURNING through Query ok
-mixed	41	13	reached: insert with a column that the table does not have: has no column named
-mixed	53	17	reached: insert with a column without a value: NOT NULL constraint failed
-mixed	19	6	reached: insert with a list in another order NOT NULL constraint failed
-mixed	18	6	reached: insert with a list in another order UNIQUE constraint failed
-mixed	13	4	reached: insert with a list in another order a value of another type
-mixed	75	25	reached: insert with a list in another order ok
-mixed	273	91	reached: insert with a list in the order of the table ok
-mixed	33	11	reached: insert with a value of another type in another column: a value of another type
-mixed	53	17	reached: insert with a value of another type in the key: a value of another type
-mixed	60	20	reached: insert with the wrong number of values:  values for 
-mixed	60	20	reached: insert with the wrong number of values: values were supplied
-mixed	27	9	reached: insert with two faults: NOT NULL constraint failed
-mixed	11	3	reached: insert with two faults: a value of another type
-mixed	4	1	reached: insert with two faults: has no column named
-mixed	161	53	reached: insert without a list ok
-mixed	450	150	reached: literal blob
-mixed	132	44	reached: literal empty blob
-mixed	85	28	reached: literal empty text
-mixed	1381	460	reached: literal integer
-mixed	313	104	reached: literal null
-mixed	567	189	reached: literal real
-mixed	96	32	reached: literal real -0.0
-mixed	511	170	reached: literal text
-mixed	113	37	reached: long value
-mixed	917	305	reached: path backward
-mixed	993	331	reached: path forward
-mixed	128	42	reached: path of an index of a descending column
-mixed	194	64	reached: path of an index that holds every column
-mixed	177	59	reached: path of an index with 0 pinned
-mixed	36	12	reached: path of an index with 0 pinned and a range
+mixed	11	3	reached: insert that leaves out a column that takes NULL UNIQUE constraint failed
+mixed	4	1	reached: insert that leaves out a column that takes NULL a value of another type
+mixed	41	13	reached: insert that leaves out a column that takes NULL ok
+mixed	13	4	reached: insert that leaves out a column that takes NULL with DEFAULT NULL ok
+mixed	29	9	reached: insert that leaves out a column with a default of blob ok
+mixed	41	13	reached: insert that leaves out a column with a default of integer ok
+mixed	30	10	reached: insert that leaves out a column with a default of real ok
+mixed	21	7	reached: insert that leaves out a column with a default of text ok
+mixed	36	12	reached: insert that leaves out a column with a default that an index holds ok
+mixed	7	2	reached: insert that leaves out a column with a long default string or blob too big
+mixed	8	2	reached: insert that leaves out the key with DEFAULT NULL NOT NULL constraint failed
+mixed	9	3	reached: insert that leaves out the key with a default UNIQUE constraint failed
+mixed	28	9	reached: insert that leaves out the key with a default ok
+mixed	17	5	reached: insert with NULL in a column that does not take it: NOT NULL constraint failed
+mixed	25	8	reached: insert with NULL in the key: NOT NULL constraint failed
+mixed	35	11	reached: insert with RETURNING * ok
+mixed	14	4	reached: insert with RETURNING of a name that the table does not have no such column
+mixed	40	13	reached: insert with RETURNING of a name twice ok
+mixed	44	14	reached: insert with RETURNING of names ok
+mixed	3	1	reached: insert with RETURNING that gives NULL
+mixed	18	6	reached: insert with RETURNING that gives a column of BLOB
+mixed	15	5	reached: insert with RETURNING that gives a column of INT
+mixed	15	5	reached: insert with RETURNING that gives a column of INTEGER
+mixed	16	5	reached: insert with RETURNING that gives a column of REAL
+mixed	21	7	reached: insert with RETURNING that gives a column of TEXT
+mixed	21	7	reached: insert with RETURNING that gives a column that its list leaves out, with a default
+mixed	73	24	reached: insert with RETURNING that gives one row
+mixed	46	15	reached: insert with RETURNING through Exec ok
+mixed	17	5	reached: insert with RETURNING through Query NOT NULL constraint failed
+mixed	28	9	reached: insert with RETURNING through Query UNIQUE constraint failed
+mixed	73	24	reached: insert with RETURNING through Query ok
+mixed	33	11	reached: insert with a column that the table does not have: has no column named
+mixed	47	15	reached: insert with a column without a value: NOT NULL constraint failed
+mixed	16	5	reached: insert with a list in another order NOT NULL constraint failed
+mixed	16	5	reached: insert with a list in another order UNIQUE constraint failed
+mixed	10	3	reached: insert with a list in another order a value of another type
+mixed	63	21	reached: insert with a list in another order ok
+mixed	237	79	reached: insert with a list in the order of the table ok
+mixed	28	9	reached: insert with a value of another type in another column: a value of another type
+mixed	39	13	reached: insert with a value of another type in the key: a value of another type
+mixed	47	15	reached: insert with the wrong number of values:  values for 
+mixed	49	16	reached: insert with the wrong number of values: values were supplied
+mixed	24	8	reached: insert with two faults: NOT NULL constraint failed
+mixed	8	2	reached: insert with two faults: a value of another type
+mixed	3	1	reached: insert with two faults: has no column named
+mixed	129	43	reached: insert without a list ok
+mixed	353	117	reached: literal blob
+mixed	101	33	reached: literal empty blob
+mixed	70	23	reached: literal empty text
+mixed	1172	390	reached: literal integer
+mixed	263	87	reached: literal null
+mixed	466	155	reached: literal real
+mixed	83	27	reached: literal real -0.0
+mixed	432	144	reached: literal text
+mixed	87	29	reached: long value
+mixed	915	305	reached: path backward
+mixed	991	330	reached: path forward
+mixed	127	42	reached: path of an index of a descending column
+mixed	195	65	reached: path of an index that holds every column
+mixed	180	60	reached: path of an index with 0 pinned
+mixed	35	11	reached: path of an index with 0 pinned and a range
 mixed	18	6	reached: path of an index with 0 pinned and a range of a WHERE with a value on the left
-mixed	65	21	reached: path of an index with 1 pinned
+mixed	67	22	reached: path of an index with 1 pinned
 mixed	8	2	reached: path of an index with 1 pinned and a range
 mixed	6	2	reached: path of an index with 1 pinned and a range of a WHERE with a value on the left
 mixed	4	1	reached: path of an index with 2 pinned
-mixed	1023	341	reached: path of every row
-mixed	227	75	reached: path of the primary key with 0 pinned and a range
+mixed	1020	340	reached: path of every row
+mixed	224	74	reached: path of the primary key with 0 pinned and a range
 mixed	99	33	reached: path of the primary key with 0 pinned and a range of a WHERE with a value on the left
 mixed	251	83	reached: path of the primary key with 1 pinned
 mixed	159	53	reached: path that delivers the order
-mixed	118	39	reached: path that reads no row
+mixed	116	38	reached: path that reads no row
 mixed	385	128	reached: path that sorts
 mixed	6	2	reached: path with a pin of NULL
 mixed	13	4	reached: path with a range on a descending column
-mixed	549	183	reached: plan of the cache checked
-mixed	938	312	reached: read both ways
+mixed	546	182	reached: plan of the cache checked
+mixed	937	312	reached: read both ways
 mixed	55	18	reached: replay of indexes into an empty cache
 mixed	46	15	reached: restart with indexes in the cache
 mixed	75	25	reached: select * of 1 columns ok
-mixed	75	25	reached: select * of 2 columns ok
+mixed	74	24	reached: select * of 2 columns ok
 mixed	74	24	reached: select * of 3 columns ok
-mixed	20	6	reached: select * with NULL ok
+mixed	19	6	reached: select * with NULL ok
 mixed	21	7	reached: select of a name in double quotes that the table does not have no such column
 mixed	21	7	reached: select of a name that the table does not have no such column
 mixed	124	41	reached: select of a name twice ok
 mixed	45	15	reached: select of names in another order ok
 mixed	202	67	reached: select of names ok
 mixed	10	3	reached: select of names with NULL ok
-mixed	360	120	reached: select read by the access that the model chooses
+mixed	359	119	reached: select read by the access that the model chooses
 mixed	3	1	reached: select with a subquery refused: LIMIT under an ORDER BY that can tie
 mixed	3	1	reached: select with a subquery refused: compared with the column
 mixed	3	1	reached: select with a subquery refused: for LIMIT
 mixed	4	1	reached: select with a subquery through Exec ok
 mixed	9	3	reached: select with a subquery through Query not supported
 mixed	17	5	reached: select with a subquery through Query ok
-mixed	55	18	reached: select with a value on the left ok, no row found
-mixed	16	5	reached: select with a value on the left ok, rows found
+mixed	56	18	reached: select with a value on the left ok, no row found
+mixed	14	4	reached: select with a value on the left ok, rows found
 mixed	76	25	reached: select with arithmetic read by the access that the model chooses
 mixed	6	2	reached: select with two subqueries ok
-mixed	35	11	reached: select without ORDER BY whose rows came in the order of the key of its access
-mixed	38	12	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
-mixed	33	11	reached: several statements: a commit of each of two statements or more of a text outside a transaction
-mixed	24	8	reached: several statements: a last statement with RETURNING that ran
-mixed	21	7	reached: several statements: a last statement with RETURNING that ran, after another count of changes
-mixed	50	16	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+mixed	31	10	reached: select without ORDER BY whose rows came in the order of the key of its access
+mixed	36	12	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+mixed	34	11	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+mixed	25	8	reached: several statements: a last statement with RETURNING that ran
+mixed	22	7	reached: several statements: a last statement with RETURNING that ran, after another count of changes
+mixed	52	17	reached: several statements: a statement that ran on a table that an earlier statement of the text created
 mixed	8	2	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
 mixed	12	4	reached: several statements: a text of 2 statements that ran to its end
 mixed	15	5	reached: several statements: a text of 3 statements that ran to its end
-mixed	6	2	reached: several statements: a text of 4 statements that ran to its end
+mixed	7	2	reached: several statements: a text of 4 statements that ran to its end
 mixed	4	1	reached: several statements: a text of 5 statements that ran to its end
 mixed	3	1	reached: several statements: fewer arguments than parameters
 mixed	25	8	reached: several statements: more arguments than parameters
-mixed	28	9	reached: several statements: one commit of a text outside a transaction
+mixed	27	9	reached: several statements: one commit of a text outside a transaction
 mixed	12	4	reached: several statements: refused for a space that mattn trims
-mixed	18	6	reached: several statements: stopped at a middle statement: SQLite's error
-mixed	5	1	reached: several statements: stopped at a middle statement: a constraint
+mixed	19	6	reached: several statements: stopped at a middle statement: SQLite's error
+mixed	4	1	reached: several statements: stopped at a middle statement: a constraint
 mixed	3	1	reached: several statements: stopped at a middle statement: not supported
 mixed	89	29	reached: several statements: stopped at the first statement: SQLite's error
-mixed	7	2	reached: several statements: stopped at the first statement: a constraint
+mixed	5	1	reached: several statements: stopped at the first statement: a constraint
 mixed	31	10	reached: several statements: stopped at the first statement: not supported
 mixed	3	1	reached: several statements: stopped at the first statement: too few arguments
-mixed	7	2	reached: several statements: stopped at the last statement: SQLite's error
+mixed	8	2	reached: several statements: stopped at the last statement: SQLite's error
 mixed	3	1	reached: subquery of another table in a select
 mixed	12	4	reached: subquery of the table of the statement in a delete
 mixed	24	8	reached: subquery of the table of the statement in a select
-mixed	18	6	reached: subquery of the table of the statement in a update
+mixed	17	5	reached: subquery of the table of the statement in a update
 mixed	4	1	reached: subquery on the left of != in a update
 mixed	5	1	reached: subquery on the left of = in a delete
 mixed	8	2	reached: subquery on the left of = in a select
@@ -491,13 +491,12 @@ mixed	8	2	reached: subquery that finds no row in a select
 mixed	9	3	reached: subquery that finds no row in a update
 mixed	6	2	reached: subquery that finds one row in a select
 mixed	4	1	reached: subquery that finds one row in a update
+mixed	3	1	reached: subquery that the engine did not compute, of a select that gave no row
 mixed	9	3	reached: subquery that the engine did not compute, of an update or a delete
 mixed	3	1	reached: subquery whose ORDER BY decides the first of several rows in a delete
 mixed	6	2	reached: subquery whose ORDER BY decides the first of several rows in a select
-mixed	3	1	reached: subquery whose ORDER BY puts NULL first of several rows
-mixed	40	13	reached: subquery whose value was NULL
+mixed	39	13	reached: subquery whose value was NULL
 mixed	30	10	reached: subquery whose value was that of its one row
-mixed	3	1	reached: subquery whose value was the NULL of a row
 mixed	8	2	reached: subquery with LIMIT 0
 mixed	14	4	reached: subquery with LIMIT ?
 mixed	5	1	reached: subquery with a LIMIT above 1
@@ -509,7 +508,7 @@ mixed	9	3	reached: text with a column in SET of a update, ok
 mixed	3	1	reached: text with a column in SET of a update, wrong number of arguments
 mixed	27	9	reached: text with a column in WHERE of a delete, no such table
 mixed	26	8	reached: text with a column in WHERE of a delete, not supported
-mixed	8	2	reached: text with a column in WHERE of a delete, ok
+mixed	7	2	reached: text with a column in WHERE of a delete, ok
 mixed	8	2	reached: text with a column in WHERE of a delete, wrong number of arguments
 mixed	16	5	reached: text with a column in WHERE of a select, no such column
 mixed	56	18	reached: text with a column in WHERE of a select, no such table
@@ -528,14 +527,14 @@ mixed	5	1	reached: text without a column in SET of a update, no such column
 mixed	11	3	reached: text without a column in SET of a update, no such table
 mixed	21	7	reached: text without a column in SET of a update, not supported
 mixed	3	1	reached: text without a column in WHERE of a delete, no such column
-mixed	15	5	reached: text without a column in WHERE of a delete, no such table
+mixed	16	5	reached: text without a column in WHERE of a delete, no such table
 mixed	10	3	reached: text without a column in WHERE of a delete, not supported
 mixed	6	2	reached: text without a column in WHERE of a delete, ok
 mixed	4	1	reached: text without a column in WHERE of a select, no such column
 mixed	31	10	reached: text without a column in WHERE of a select, no such table
-mixed	11	3	reached: text without a column in WHERE of a select, not supported
+mixed	13	4	reached: text without a column in WHERE of a select, not supported
 mixed	20	6	reached: text without a column in WHERE of a select, ok
-mixed	6	2	reached: text without a column in WHERE of a select, string or blob too big
+mixed	4	1	reached: text without a column in WHERE of a select, string or blob too big
 mixed	11	3	reached: text without a column in WHERE of a select, wrong number of arguments
 mixed	5	1	reached: text without a column in WHERE of a update, no such column
 mixed	5	1	reached: text without a column in WHERE of a update, no such table
@@ -546,58 +545,79 @@ mixed	8	2	reached: text: a text that is not ASCII in a text, ok
 mixed	7	2	reached: text: a text that runs again, ok
 mixed	6	2	reached: text: constant text that serves a get of one key
 mixed	4	1	reached: text: refused a BLOB column in a concatenation
-mixed	10	3	reached: text: refused a column of a number in a concatenation
+mixed	11	3	reached: text: refused a column of a number in a concatenation
 mixed	24	8	reached: text: refused a column of a number in hex
 mixed	9	3	reached: text: refused text compared with a column of a number or a blob
 mixed	16	5	reached: text: refused text set for a column of a number or a blob
 mixed	4	1	reached: text: text beside arithmetic in one statement, ok
-mixed	10	3	reached: text: the empty text in a text, ok
+mixed	9	3	reached: text: the empty text in a text, ok
 mixed	14	4	reached: text: the key compared with a text, ok
 mixed	19	6	reached: update WHERE that reads a get of one key ok, rows changed
 mixed	5	1	reached: update WHERE that reads a scan between two bounds that hold no key ok, no row found
 mixed	5	1	reached: update WHERE that reads a scan of every row ok, rows changed
-mixed	6	2	reached: update WHERE that reads a scan to an upper bound ok, rows changed
+mixed	5	1	reached: update WHERE that reads a scan to an upper bound ok, rows changed
 mixed	17	5	reached: update WHERE that reads no row ok, no row found
 mixed	5	1	reached: update WHERE with a column in double quotes that the table does not have no such column
-mixed	15	5	reached: update WHERE with a value of another type a value of another type
+mixed	16	5	reached: update WHERE with a value of another type a value of another type
 mixed	8	2	reached: update WHERE with contradicting conditions ok, no row found
-mixed	42	14	reached: update that changes every row of a table with rows
-mixed	33	11	reached: update that changes no row of a table with rows
-mixed	18	6	reached: update that changes some rows of a table
+mixed	3	1	reached: update of a row whose record is too long
+mixed	45	15	reached: update that changes every row of a table with rows
+mixed	34	11	reached: update that changes no row of a table with rows
+mixed	12	4	reached: update that changes some rows of a table
 mixed	3	1	reached: update whose subquery reads what it changes, of one row
-mixed	9	3	reached: update with RETURNING * ok
+mixed	10	3	reached: update with RETURNING * ok
 mixed	19	6	reached: update with RETURNING of a name twice ok
-mixed	13	4	reached: update with RETURNING of names ok
+mixed	12	4	reached: update with RETURNING of names ok
 mixed	3	1	reached: update with RETURNING of the key that moves a row to another key
 mixed	35	11	reached: update with RETURNING read by the access that the model chooses
 mixed	5	1	reached: update with RETURNING that gives a column of BLOB
 mixed	3	1	reached: update with RETURNING that gives a column of INT
 mixed	3	1	reached: update with RETURNING that gives a column of REAL
-mixed	22	7	reached: update with RETURNING that gives no row
+mixed	23	7	reached: update with RETURNING that gives no row
 mixed	9	3	reached: update with RETURNING that gives one row
-mixed	6	2	reached: update with RETURNING that sets a column of an index ok
+mixed	5	1	reached: update with RETURNING that sets a column of an index ok
 mixed	24	8	reached: update with RETURNING that sets the key ok
-mixed	9	3	reached: update with RETURNING through Exec ok
-mixed	4	1	reached: update with RETURNING through Query NOT NULL constraint failed
-mixed	32	10	reached: update with RETURNING through Query ok
+mixed	8	2	reached: update with RETURNING through Exec ok
+mixed	3	1	reached: update with RETURNING through Query NOT NULL constraint failed
+mixed	33	11	reached: update with RETURNING through Query ok
 mixed	9	3	reached: update with WHERE NOT NULL constraint failed
-mixed	9	3	reached: update with WHERE UNIQUE constraint failed
+mixed	8	2	reached: update with WHERE UNIQUE constraint failed
 mixed	30	10	reached: update with WHERE no such column
-mixed	92	30	reached: update with WHERE ok, no row found
-mixed	32	10	reached: update with WHERE ok, rows changed
+mixed	93	31	reached: update with WHERE ok, no row found
+mixed	30	10	reached: update with WHERE ok, rows changed
 mixed	4	1	reached: update with a literal longer than the length limit in SET
 mixed	3	1	reached: update with a subquery and RETURNING through Query ok
 mixed	3	1	reached: update with a subquery through Exec not supported
-mixed	15	5	reached: update with a subquery through Exec ok
+mixed	14	4	reached: update with a subquery through Exec ok
 mixed	4	1	reached: update with a subquery through Query ok
-mixed	35	11	reached: update with a value on the left ok, no row found
-mixed	16	5	reached: update with a value on the left ok, rows changed
+mixed	37	12	reached: update with a value on the left ok, no row found
+mixed	13	4	reached: update with a value on the left ok, rows changed
 mixed	8	2	reached: update with arguments that s4ql refuses not supported
 mixed	15	5	reached: update with arguments that s4ql refuses wrong number of arguments
 mixed	7	2	reached: update without WHERE NOT NULL constraint failed
 mixed	8	2	reached: update without WHERE UNIQUE constraint failed
-mixed	52	17	reached: update without WHERE ok, no row found
-mixed	28	9	reached: update without WHERE ok, rows changed
+mixed	54	18	reached: update without WHERE ok, no row found
+mixed	27	9	reached: update without WHERE ok, rows changed
+mixed	21	7	reached: upsert do nothing on a conflict ok
+mixed	68	22	reached: upsert do nothing without a conflict ok
+mixed	9	3	reached: upsert do update on a conflict ok
+mixed	3	1	reached: upsert do update on a conflict whose WHERE is false
+mixed	5	1	reached: upsert do update with WHERE on a conflict ok
+mixed	17	5	reached: upsert do update with WHERE without a conflict ok
+mixed	21	7	reached: upsert do update without a conflict ok
+mixed	11	3	reached: upsert that SQLite does not prepare 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
+mixed	11	3	reached: upsert whose row SQLite refuses NOT NULL constraint failed
+mixed	13	4	reached: upsert whose row SQLite refuses refused for the proposed row
+mixed	3	1	reached: upsert whose row SQLite refuses string or blob too big
+mixed	4	1	reached: upsert with RETURNING on a conflict ok
+mixed	3	1	reached: upsert with RETURNING that gives no row
+mixed	24	8	reached: upsert with RETURNING without a conflict ok
+mixed	9	3	reached: upsert with a parameter in DO UPDATE ok
+mixed	18	6	reached: upsert with arithmetic in DO UPDATE ok
+mixed	41	13	reached: upsert with excluded.c in DO UPDATE ok
+mixed	7	2	reached: upsert with text in DO UPDATE ok
+mixed	4	1	reached: upsert with text in DO UPDATE refused for DO UPDATE
+mixed	3	1	reached: upsert without a conflict refused for DO UPDATE
 mixed	3	1	reached: value on the left NOT NULL constraint failed
 mixed	3	1	reached: value on the left UNIQUE constraint failed
 mixed	27	9	reached: value on the left compared with NULL finds no row
@@ -605,31 +625,30 @@ mixed	4	1	reached: value on the left of != a value of another type
 mixed	15	5	reached: value on the left of != finds no row
 mixed	4	1	reached: value on the left of != finds rows
 mixed	6	2	reached: value on the left of != no such column
-mixed	6	2	reached: value on the left of < a value of another type
-mixed	13	4	reached: value on the left of < finds no row
-mixed	3	1	reached: value on the left of < finds rows
+mixed	7	2	reached: value on the left of < a value of another type
+mixed	15	5	reached: value on the left of < finds no row
 mixed	14	4	reached: value on the left of < no such column
 mixed	6	2	reached: value on the left of < not supported
 mixed	10	3	reached: value on the left of <= a value of another type
-mixed	20	6	reached: value on the left of <= finds no row
+mixed	22	7	reached: value on the left of <= finds no row
 mixed	3	1	reached: value on the left of <= finds rows
 mixed	10	3	reached: value on the left of <= no such column
 mixed	3	1	reached: value on the left of <= not supported
 mixed	4	1	reached: value on the left of <= wrong number of arguments
 mixed	10	3	reached: value on the left of = a value of another type
-mixed	58	19	reached: value on the left of = finds no row
-mixed	25	8	reached: value on the left of = finds rows
+mixed	57	19	reached: value on the left of = finds no row
+mixed	24	8	reached: value on the left of = finds rows
 mixed	14	4	reached: value on the left of = no such column
 mixed	9	3	reached: value on the left of = not supported
 mixed	4	1	reached: value on the left of = wrong number of arguments
-mixed	9	3	reached: value on the left of > a value of another type
-mixed	29	9	reached: value on the left of > finds no row
-mixed	5	1	reached: value on the left of > finds rows
+mixed	10	3	reached: value on the left of > a value of another type
+mixed	28	9	reached: value on the left of > finds no row
+mixed	4	1	reached: value on the left of > finds rows
 mixed	11	3	reached: value on the left of > no such column
 mixed	3	1	reached: value on the left of > not supported
 mixed	6	2	reached: value on the left of >= a value of another type
 mixed	19	6	reached: value on the left of >= finds no row
-mixed	5	1	reached: value on the left of >= finds rows
+mixed	4	1	reached: value on the left of >= finds rows
 mixed	13	4	reached: value on the left of >= no such column
 mixed	87	29	reached: value on the left on a table that a create table if not exists found
 mixed	6	2	reached: value on the left string or blob too big
@@ -5086,3 +5105,360 @@ textfunctions	8	2	reached: value on the left compared with NULL finds no row
 textfunctions	4	1	reached: value on the left of = finds no row
 textfunctions	3	1	reached: value on the left of > finds no row
 textfunctions	6	2	select no such column
+upserts	3	=	excused: a literal in a condition longer than the length limit, for which SQLite gives rows, checked against s4ql's rule
+upserts	1	=	excused: a literal longer than the length limit, checked against s4ql's rule
+upserts	1	=	excused: a statement with RETURNING, which SQLite refuses for the length of a row of RETURNING, checked against SQLite without the length limit
+upserts	95	=	excused: a value of another type than its column, checked against s4ql's rule
+upserts	4	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
+upserts	81	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
+upserts	1	=	excused: evaluation error that SQLite's result of its operator justifies
+upserts	36	=	excused: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
+upserts	39	13	insert NOT NULL constraint failed
+upserts	7	2	insert values were supplied
+upserts	89	29	insert with a parameter UNIQUE constraint failed
+upserts	29	9	insert with a parameter not supported
+upserts	300	100	insert with a parameter ok
+upserts	28	9	reached: != on another column ok
+upserts	7	2	reached: != on the key a value of another type
+upserts	30	10	reached: != on the key ok
+upserts	5	1	reached: -0.0 literal into REAL UNIQUE constraint failed
+upserts	18	6	reached: < on another column ok
+upserts	8	2	reached: < on the key a value of another type
+upserts	54	18	reached: < on the key ok
+upserts	25	8	reached: <= on another column ok
+upserts	6	2	reached: <= on the key a value of another type
+upserts	56	18	reached: <= on the key ok
+upserts	32	10	reached: = on another column ok
+upserts	64	21	reached: = on the key ok
+upserts	25	8	reached: > on another column ok
+upserts	9	3	reached: > on the key a value of another type
+upserts	45	15	reached: > on the key ok
+upserts	26	8	reached: >= on another column ok
+upserts	5	1	reached: >= on the key a value of another type
+upserts	58	19	reached: >= on the key ok
+upserts	16	5	reached: IS NOT NULL on another column ok
+upserts	28	9	reached: IS NOT NULL on the key ok
+upserts	21	7	reached: IS NULL on another column ok
+upserts	24	8	reached: IS NULL on the key ok
+upserts	4	1	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
+upserts	22	7	reached: NULL argument into a column that takes NULL ok
+upserts	4	1	reached: NULL given for a column with a default, which does not take NULL NOT NULL constraint failed
+upserts	27	9	reached: NULL given for a column with a default, which takes NULL ok
+upserts	7	2	reached: NULL literal into a column that does not take NULL NOT NULL constraint failed
+upserts	14	4	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
+upserts	37	12	reached: NULL literal into a column that takes NULL ok
+upserts	4	1	reached: NULL literal into the key NOT NULL constraint failed
+upserts	15	5	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
+upserts	11	3	reached: SET of NULL for a column that does not take it ok, no row found
+upserts	9	3	reached: SET of every column ok, rows changed
+upserts	11	3	reached: SET of the key NOT NULL constraint failed
+upserts	31	10	reached: SET of the key UNIQUE constraint failed
+upserts	22	7	reached: SET of the key ok, rows changed
+upserts	20	6	reached: SET with a value of another type a value of another type
+upserts	8	2	reached: SET with argument float64 ok, rows changed
+upserts	7	2	reached: SET with argument int64 ok, rows changed
+upserts	18	6	reached: SET with argument string ok, rows changed
+upserts	4	1	reached: SET with literal blob ok, rows changed
+upserts	6	2	reached: SET with literal empty text ok, rows changed
+upserts	23	7	reached: SET with literal integer ok, rows changed
+upserts	3	1	reached: SET with literal null ok, rows changed
+upserts	12	4	reached: SET with literal real ok, rows changed
+upserts	19	6	reached: SET with literal text ok, rows changed
+upserts	186	62	reached: WHERE run by a sample of its paths
+upserts	672	224	reached: WHERE run by every path
+upserts	224	74	reached: WHERE run by every path on a table with an index
+upserts	36	12	reached: WHERE that gives every row of a table with rows
+upserts	112	37	reached: WHERE that gives no row of a table with rows
+upserts	46	15	reached: WHERE that gives some rows of a table
+upserts	55	18	reached: WHERE that reads a get of one key ok
+upserts	25	8	reached: WHERE that reads a scan between two bounds ok
+upserts	14	4	reached: WHERE that reads a scan between two bounds that hold no key ok
+upserts	33	11	reached: WHERE that reads a scan from a lower bound ok
+upserts	89	29	reached: WHERE that reads a scan of every row ok
+upserts	31	10	reached: WHERE that reads a scan to an upper bound ok
+upserts	32	10	reached: WHERE that reads no row ok
+upserts	130	43	reached: WHERE that tests a column more than once ok
+upserts	5	1	reached: WHERE with a column in double quotes that the table does not have no such column
+upserts	3	1	reached: WHERE with a column that the table does not have in a comparison, after other conditions no such column
+upserts	4	1	reached: WHERE with a column that the table does not have in a comparison, before other conditions no such column
+upserts	6	2	reached: WHERE with a literal longer than the length limit
+upserts	21	7	reached: WHERE with a value of another type a value of another type
+upserts	17	5	reached: WHERE with contradicting conditions ok
+upserts	51	17	reached: argument []uint8
+upserts	21	7	reached: argument empty []byte
+upserts	50	16	reached: argument empty string
+upserts	99	33	reached: argument float64
+upserts	13	4	reached: argument float64 -0.0
+upserts	163	54	reached: argument int64
+upserts	35	11	reached: argument nil
+upserts	188	62	reached: argument string
+upserts	439	146	reached: changed both ways
+upserts	222	74	reached: chosen a get
+upserts	10	3	reached: chosen a get of a table of several indexes
+upserts	10	3	reached: chosen an index with 1 pinned
+upserts	5	1	reached: chosen an index with 1 pinned and a range
+upserts	3	1	reached: chosen an index with 1 pinned of a table of several indexes
+upserts	122	40	reached: chosen every row
+upserts	6	2	reached: chosen every row of a table of several indexes
+upserts	42	14	reached: chosen no row
+upserts	223	74	reached: chosen the primary key with 0 pinned and a range
+upserts	8	2	reached: comparison with argument []uint8 ok
+upserts	5	1	reached: comparison with argument empty []byte ok
+upserts	11	3	reached: comparison with argument empty string ok
+upserts	5	1	reached: comparison with argument float64 -0.0 ok
+upserts	27	9	reached: comparison with argument float64 ok
+upserts	40	13	reached: comparison with argument int64 ok
+upserts	4	1	reached: comparison with argument nil ok
+upserts	64	21	reached: comparison with argument string ok
+upserts	23	7	reached: comparison with literal blob ok
+upserts	7	2	reached: comparison with literal empty blob ok
+upserts	24	8	reached: comparison with literal empty text ok
+upserts	74	24	reached: comparison with literal integer ok
+upserts	5	1	reached: comparison with literal null ok
+upserts	6	2	reached: comparison with literal real -0.0 ok
+upserts	51	17	reached: comparison with literal real ok
+upserts	107	35	reached: comparison with literal text ok
+upserts	58	19	reached: create index already exists
+upserts	6	2	reached: create index no such column
+upserts	12	4	reached: create index no such table
+upserts	51	17	reached: create index of 1 columns ok
+upserts	56	18	reached: create index of 2 columns ok
+upserts	13	4	reached: create index of 3 columns ok
+upserts	39	13	reached: create index of a column of type BLOB ok
+upserts	34	11	reached: create index of a column of type INT ok
+upserts	29	9	reached: create index of a column of type INTEGER ok
+upserts	24	8	reached: create index of a column of type REAL ok
+upserts	76	25	reached: create index of a column of type TEXT ok
+upserts	52	17	reached: create index of a column that takes NULL ok
+upserts	62	20	reached: create index of a descending column ok
+upserts	120	40	reached: create index ok
+upserts	84	28	reached: create index that holds the primary key ok
+upserts	20	6	reached: create index there is already a table named
+upserts	143	47	reached: create table of 2 columns ok
+upserts	75	25	reached: create table of 3 columns ok
+upserts	99	33	reached: create table of mixed types ok
+upserts	105	35	reached: create table of which every column outside the key takes NULL ok
+upserts	99	33	reached: create table of which no column takes NULL ok
+upserts	14	4	reached: create table of which some columns outside the key take NULL ok
+upserts	36	12	reached: create table with DEFAULT NULL on a column that does not take NULL ok
+upserts	12	4	reached: create table with DEFAULT NULL on a column that takes NULL ok
+upserts	34	11	reached: create table with a default of 250 bytes or more ok
+upserts	22	7	reached: create table with a default of blob ok
+upserts	62	20	reached: create table with a default of integer ok
+upserts	26	8	reached: create table with a default of real ok
+upserts	67	22	reached: create table with a default of text ok
+upserts	122	40	reached: create table with a default on the key ok
+upserts	83	27	reached: create table with the key at 0 ok
+upserts	105	35	reached: create table with the key at 1 ok
+upserts	30	10	reached: create table with the key at 2 ok
+upserts	151	50	reached: create table with two columns of a type ok
+upserts	31	10	reached: delete WHERE that reads a get of one key ok, rows changed
+upserts	6	2	reached: delete WHERE that reads a scan between two bounds ok, rows changed
+upserts	8	2	reached: delete WHERE that reads a scan between two bounds that hold no key ok, no row found
+upserts	8	2	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
+upserts	8	2	reached: delete WHERE that reads a scan of every row ok, rows changed
+upserts	13	4	reached: delete WHERE that reads a scan to an upper bound ok, rows changed
+upserts	9	3	reached: delete WHERE that reads no row ok, no row found
+upserts	9	3	reached: delete WHERE that tests a column more than once ok, rows changed
+upserts	3	1	reached: delete WHERE with a value of another type a value of another type
+upserts	5	1	reached: delete WHERE with contradicting conditions ok, no row found
+upserts	50	16	reached: delete that changes every row of a table with rows
+upserts	68	22	reached: delete that changes no row of a table with rows
+upserts	48	16	reached: delete that changes some rows of a table
+upserts	22	7	reached: delete with RETURNING * ok
+upserts	20	6	reached: delete with RETURNING of a name twice ok
+upserts	14	4	reached: delete with RETURNING of names ok
+upserts	47	15	reached: delete with RETURNING read by the access that the model chooses
+upserts	7	2	reached: delete with RETURNING that gives NULL
+upserts	4	1	reached: delete with RETURNING that gives a column of BLOB
+upserts	3	1	reached: delete with RETURNING that gives a column of INT
+upserts	5	1	reached: delete with RETURNING that gives a column of INTEGER
+upserts	4	1	reached: delete with RETURNING that gives a column of REAL
+upserts	8	2	reached: delete with RETURNING that gives a column of TEXT
+upserts	30	10	reached: delete with RETURNING that gives no row
+upserts	8	2	reached: delete with RETURNING that gives one row
+upserts	10	3	reached: delete with RETURNING that gives several rows
+upserts	8	2	reached: delete with RETURNING through Exec ok
+upserts	48	16	reached: delete with RETURNING through Query ok
+upserts	8	2	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+upserts	102	34	reached: delete with WHERE ok, no row found
+upserts	66	22	reached: delete with WHERE ok, rows changed
+upserts	8	2	reached: delete without WHERE ok, no row found
+upserts	32	10	reached: delete without WHERE ok, rows changed
+upserts	69	23	reached: drop index no such index
+upserts	36	12	reached: drop index ok
+upserts	6	2	reached: goqite's send: an insert that leaves out a key with a default and gives the key by RETURNING
+upserts	19	6	reached: insert into BLOB UNIQUE constraint failed
+upserts	20	6	reached: insert into BLOB a value of another type
+upserts	40	13	reached: insert into BLOB ok
+upserts	7	2	reached: insert into BLOB string or blob too big
+upserts	22	7	reached: insert into INT UNIQUE constraint failed
+upserts	11	3	reached: insert into INT a value of another type
+upserts	51	17	reached: insert into INT ok
+upserts	30	10	reached: insert into INTEGER UNIQUE constraint failed
+upserts	93	31	reached: insert into INTEGER ok
+upserts	30	10	reached: insert into REAL UNIQUE constraint failed
+upserts	99	33	reached: insert into REAL ok
+upserts	83	27	reached: insert into TEXT UNIQUE constraint failed
+upserts	9	3	reached: insert into TEXT a value of another type
+upserts	256	85	reached: insert into TEXT ok
+upserts	18	6	reached: insert into TEXT string or blob too big
+upserts	32	10	reached: insert that leaves out a column that does not take NULL with DEFAULT NULL NOT NULL constraint failed
+upserts	14	4	reached: insert that leaves out a column that takes NULL UNIQUE constraint failed
+upserts	5	1	reached: insert that leaves out a column that takes NULL a value of another type
+upserts	56	18	reached: insert that leaves out a column that takes NULL ok
+upserts	13	4	reached: insert that leaves out a column that takes NULL with DEFAULT NULL ok
+upserts	26	8	reached: insert that leaves out a column with a default of blob ok
+upserts	35	11	reached: insert that leaves out a column with a default of integer ok
+upserts	17	5	reached: insert that leaves out a column with a default of real ok
+upserts	29	9	reached: insert that leaves out a column with a default of text ok
+upserts	26	8	reached: insert that leaves out a column with a default that an index holds ok
+upserts	8	2	reached: insert that leaves out a column with a long default string or blob too big
+upserts	7	2	reached: insert that leaves out the key with DEFAULT NULL NOT NULL constraint failed
+upserts	14	4	reached: insert that leaves out the key with a default UNIQUE constraint failed
+upserts	22	7	reached: insert that leaves out the key with a default ok
+upserts	8	2	reached: insert with NULL in a column that does not take it: NOT NULL constraint failed
+upserts	6	2	reached: insert with NULL in the key: NOT NULL constraint failed
+upserts	66	22	reached: insert with RETURNING * ok
+upserts	7	2	reached: insert with RETURNING * that gives a row of a table with a column without a default after one with a default
+upserts	3	1	reached: insert with RETURNING of a name that the table does not have no such column
+upserts	83	27	reached: insert with RETURNING of a name twice ok
+upserts	58	19	reached: insert with RETURNING of names ok
+upserts	31	10	reached: insert with RETURNING that gives NULL
+upserts	34	11	reached: insert with RETURNING that gives a column of BLOB
+upserts	45	15	reached: insert with RETURNING that gives a column of INT
+upserts	36	12	reached: insert with RETURNING that gives a column of INTEGER
+upserts	40	13	reached: insert with RETURNING that gives a column of REAL
+upserts	80	26	reached: insert with RETURNING that gives a column of TEXT
+upserts	56	18	reached: insert with RETURNING that gives a column that its list leaves out, with a default
+upserts	14	4	reached: insert with RETURNING that gives a column that its list leaves out, without a default
+upserts	179	59	reached: insert with RETURNING that gives one row
+upserts	28	9	reached: insert with RETURNING through Exec ok
+upserts	15	5	reached: insert with RETURNING through Query NOT NULL constraint failed
+upserts	64	21	reached: insert with RETURNING through Query UNIQUE constraint failed
+upserts	179	59	reached: insert with RETURNING through Query ok
+upserts	6	2	reached: insert with a column that the table does not have: has no column named
+upserts	41	13	reached: insert with a column without a value: NOT NULL constraint failed
+upserts	8	2	reached: insert with a list in another order NOT NULL constraint failed
+upserts	24	8	reached: insert with a list in another order UNIQUE constraint failed
+upserts	5	1	reached: insert with a list in another order a value of another type
+upserts	89	29	reached: insert with a list in another order ok
+upserts	255	85	reached: insert with a list in the order of the table ok
+upserts	22	7	reached: insert with a value of another type in another column: a value of another type
+upserts	18	6	reached: insert with a value of another type in the key: a value of another type
+upserts	12	4	reached: insert with the wrong number of values:  values for 
+upserts	17	5	reached: insert with the wrong number of values: values were supplied
+upserts	3	1	reached: insert with two faults: NOT NULL constraint failed
+upserts	3	1	reached: insert with two faults: a value of another type
+upserts	195	65	reached: insert without a list ok
+upserts	118	39	reached: literal blob
+upserts	30	10	reached: literal empty blob
+upserts	66	22	reached: literal empty text
+upserts	332	110	reached: literal integer
+upserts	74	24	reached: literal null
+upserts	171	57	reached: literal real
+upserts	24	8	reached: literal real -0.0
+upserts	362	120	reached: literal text
+upserts	62	20	reached: long value
+upserts	1238	412	reached: path backward
+upserts	1248	416	reached: path forward
+upserts	164	54	reached: path of an index of a descending column
+upserts	264	88	reached: path of an index that holds every column
+upserts	241	80	reached: path of an index with 0 pinned
+upserts	54	18	reached: path of an index with 0 pinned and a range
+upserts	63	21	reached: path of an index with 1 pinned
+upserts	12	4	reached: path of an index with 1 pinned and a range
+upserts	16	5	reached: path of an index with 2 pinned
+upserts	1195	398	reached: path of every row
+upserts	434	144	reached: path of the primary key with 0 pinned and a range
+upserts	372	124	reached: path of the primary key with 1 pinned
+upserts	98	32	reached: path that reads no row
+upserts	6	2	reached: path with a pin of NULL
+upserts	17	5	reached: path with a range on a descending column
+upserts	707	235	reached: plan of the cache checked
+upserts	329	109	reached: read both ways
+upserts	39	13	reached: replay of indexes into an empty cache
+upserts	33	11	reached: restart with indexes in the cache
+upserts	205	68	reached: select * of 2 columns ok
+upserts	97	32	reached: select * of 3 columns ok
+upserts	45	15	reached: select * with NULL ok
+upserts	186	62	reached: select of a name twice ok
+upserts	85	28	reached: select of names in another order ok
+upserts	296	98	reached: select of names ok
+upserts	30	10	reached: select of names with NULL ok
+upserts	522	174	reached: select read by the access that the model chooses
+upserts	108	36	reached: select without ORDER BY whose rows came in the order of the key of its access
+upserts	96	32	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+upserts	36	12	reached: update WHERE that reads a get of one key ok, rows changed
+upserts	5	1	reached: update WHERE that reads a scan between two bounds ok, rows changed
+upserts	7	2	reached: update WHERE that reads a scan between two bounds that hold no key ok, no row found
+upserts	9	3	reached: update WHERE that reads a scan from a lower bound ok, rows changed
+upserts	4	1	reached: update WHERE that reads a scan of every row ok, rows changed
+upserts	8	2	reached: update WHERE that reads a scan to an upper bound ok, rows changed
+upserts	5	1	reached: update WHERE that reads no row ok, no row found
+upserts	9	3	reached: update WHERE that tests a column more than once ok, rows changed
+upserts	5	1	reached: update WHERE with a column in double quotes that the table does not have no such column
+upserts	12	4	reached: update WHERE with a value of another type a value of another type
+upserts	9	3	reached: update WHERE with contradicting conditions ok, no row found
+upserts	6	2	reached: update of a row whose record is too long
+upserts	41	13	reached: update that changes every row of a table with rows
+upserts	66	22	reached: update that changes no row of a table with rows
+upserts	53	17	reached: update that changes some rows of a table
+upserts	21	7	reached: update with RETURNING * ok
+upserts	32	10	reached: update with RETURNING of a name twice ok
+upserts	16	5	reached: update with RETURNING of names ok
+upserts	3	1	reached: update with RETURNING of the key that moves a row to another key
+upserts	69	23	reached: update with RETURNING read by the access that the model chooses
+upserts	11	3	reached: update with RETURNING that fails on a constraint where its WHERE finds two rows or more
+upserts	3	1	reached: update with RETURNING that gives a column of BLOB
+upserts	4	1	reached: update with RETURNING that gives a column of INT
+upserts	4	1	reached: update with RETURNING that gives a column of INTEGER
+upserts	4	1	reached: update with RETURNING that gives a column of REAL
+upserts	17	5	reached: update with RETURNING that gives a column of TEXT
+upserts	34	11	reached: update with RETURNING that gives no row
+upserts	19	6	reached: update with RETURNING that gives one row
+upserts	7	2	reached: update with RETURNING that gives several rows
+upserts	10	3	reached: update with RETURNING that sets a column of an index ok
+upserts	10	3	reached: update with RETURNING that sets the key UNIQUE constraint failed
+upserts	27	9	reached: update with RETURNING that sets the key ok
+upserts	9	3	reached: update with RETURNING through Exec ok
+upserts	6	2	reached: update with RETURNING through Query NOT NULL constraint failed
+upserts	8	2	reached: update with RETURNING through Query UNIQUE constraint failed
+upserts	60	20	reached: update with RETURNING through Query ok
+upserts	3	1	reached: update with RETURNING whose rows came in the reverse of the order of the key
+upserts	9	3	reached: update with WHERE NOT NULL constraint failed
+upserts	18	6	reached: update with WHERE UNIQUE constraint failed
+upserts	11	3	reached: update with WHERE no such column
+upserts	113	37	reached: update with WHERE ok, no row found
+upserts	62	20	reached: update with WHERE ok, rows changed
+upserts	6	2	reached: update without WHERE NOT NULL constraint failed
+upserts	13	4	reached: update without WHERE UNIQUE constraint failed
+upserts	21	7	reached: update without WHERE ok, no row found
+upserts	32	10	reached: update without WHERE ok, rows changed
+upserts	79	26	reached: upsert do nothing on a conflict ok
+upserts	111	37	reached: upsert do nothing without a conflict ok
+upserts	60	20	reached: upsert do update on a conflict ok
+upserts	39	13	reached: upsert do update on a conflict whose WHERE is false
+upserts	65	21	reached: upsert do update with WHERE on a conflict ok
+upserts	92	30	reached: upsert do update with WHERE without a conflict ok
+upserts	106	35	reached: upsert do update without a conflict ok
+upserts	4	1	reached: upsert on a conflict NOT NULL constraint failed
+upserts	5	1	reached: upsert on a conflict evaluation error: division by zero
+upserts	11	3	reached: upsert on a conflict evaluation error: integer overflow
+upserts	15	5	reached: upsert on a conflict refused for DO UPDATE
+upserts	26	8	reached: upsert that SQLite does not prepare 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
+upserts	47	15	reached: upsert whose row SQLite refuses NOT NULL constraint failed
+upserts	29	9	reached: upsert whose row SQLite refuses refused for the proposed row
+upserts	14	4	reached: upsert whose row SQLite refuses string or blob too big
+upserts	69	23	reached: upsert with RETURNING on a conflict ok
+upserts	35	11	reached: upsert with RETURNING that gives no row
+upserts	121	40	reached: upsert with RETURNING without a conflict ok
+upserts	92	30	reached: upsert with a parameter in DO UPDATE ok
+upserts	21	7	reached: upsert with arithmetic in DO UPDATE evaluation error: integer overflow
+upserts	67	22	reached: upsert with arithmetic in DO UPDATE ok
+upserts	267	89	reached: upsert with excluded.c in DO UPDATE ok
+upserts	55	18	reached: upsert with text in DO UPDATE ok
+upserts	27	9	reached: upsert with text in DO UPDATE refused for DO UPDATE
+upserts	7	2	reached: upsert without a conflict evaluation error: integer overflow
+upserts	21	7	reached: upsert without a conflict refused for DO UPDATE
+upserts	5	1	select no such column

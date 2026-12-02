@@ -210,3 +210,8 @@
 # that fails, of the statement or of its first subquery that the rules compute: a third of the
 # total that day, 31, all of arithmetic, as this test lowers no length limit.
 10	reached: exact constant errors: a select or a statement with a subquery whose constant fails, due and given
+# The upserts of the generated workload in transactions, of 2026-12-02, which pair.reachUpsert
+# counts: a third of the totals that day.
+15	reached: upsert in a read-only transaction attempt to write a readonly database
+17	reached: upsert on a conflict ok
+31	reached: upsert without a conflict ok
