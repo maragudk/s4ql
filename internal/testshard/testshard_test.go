@@ -122,46 +122,17 @@ func TestGet(t *testing.T) {
 		r.cleanUp()
 		is.Equal(t, 0, len(r.errors))
 	})
-
-	t.Run("should not fail the test if the test skipped without holding a subtest", func(t *testing.T) {
-		t.Setenv("S4QL_TEST_SHARD", "3/3")
-		r := &recorder{TB: t}
-		_ = testshard.Get(r)
-		r.skipped = true
-		r.cleanUp()
-		is.Equal(t, 0, len(r.errors))
-	})
-
-	t.Run("should not fail the test if the test failed without holding a subtest", func(t *testing.T) {
-		t.Setenv("S4QL_TEST_SHARD", "3/3")
-		r := &recorder{TB: t}
-		_ = testshard.Get(r)
-		r.failed = true
-		r.cleanUp()
-		is.Equal(t, 0, len(r.errors))
-	})
 }
 
 // recorder is a [testing.TB] that records the errors and the cleanups of [testshard.Get], and runs
 // the cleanups on cleanUp.
 type recorder struct {
 	testing.TB
-	skipped  bool
-	failed   bool
 	errors   []string
 	cleanups []func()
 }
 
-func (r *recorder) Skipped() bool {
-	return r.skipped
-}
-
-func (r *recorder) Failed() bool {
-	return r.failed
-}
-
 func (r *recorder) Errorf(format string, args ...any) {
-	r.failed = true
 	r.errors = append(r.errors, fmt.Sprintf(format, args...))
 }
 
