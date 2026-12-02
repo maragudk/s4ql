@@ -1131,7 +1131,6 @@ var arithmeticCases = slices.Concat([]stmttest.Call{
 	{Src: "update n set r = -0.0 * 1 where k = 2 returning r"},
 	{Src: "update n set r = r * -1 returning r"},
 	{Src: "select k from n where r = 0.0 * -1"},
-
 }, writeOrderCases(), keyChanges())
 
 // writeOrderCases are calls of [arithmeticCases] for the rules of order of a write, on the rows of
@@ -2553,14 +2552,23 @@ func (p *pair) uncomputed(s stmt.Statement, args []any) func(q stmt.Select) bool
 
 // partTooLong reports whether a text with a column of the select, the update, or the delete s, with
 // the arguments args, has a part without a column and without a call that is a text that SQLite
-// finds too long alone, which SQLite computes before any row, where no row of the table of its site
-// holds for the conditions that may let a row reach it, as [stmttest.SiteGuard] gives them, so that
-// the engine computes it on no row.
+// finds too long alone, which SQLite computes before any row, where the engine computes the site on
+// no row: in a subquery that the rules of order do not compute, in a select of LIMIT 0, or where no
+// row of the table of its site holds for the conditions of its access (for the statement, where the
+// model chooses it) and those that may let a row reach it, as [stmttest.SiteGuard] gives them.
 func (p *pair) partTooLong(s stmt.Statement, args []any) bool {
 	t, o := p.t, p.o
 	t.Helper()
 	table, _ := tableWhere(s)
-	subs := subqueriesIn(s)
+	subs, uncomputed := subqueriesIn(s), p.uncomputed(s, args)
+	sel, isSelect := s.(*stmt.Select)
+	var access []stmt.Condition
+	switch {
+	case isSelect && sel.Subqueries == nil && !p.i.e.ScansAll():
+		access, _ = p.accessRange(sel, args)
+	case !isSelect:
+		access, _ = p.writeGuard(s, args)
+	}
 	var part func(e stmt.Expression) bool
 	part = func(e stmt.Expression) bool {
 		if !e.HasColumn() {
@@ -2572,11 +2580,23 @@ func (p *pair) partTooLong(s stmt.Statement, args []any) bool {
 		if !isTextExpression(site.Root) || !site.Root.HasColumn() || !part(site.Root) {
 			continue
 		}
-		of, inner := table, subs
 		if site.Sub > 0 {
-			of, inner = subs[site.Sub-1].Table, nil
+			if p.computed != nil {
+				// SQLite ran the statement with the computed subquery values in their place, so no
+				// site of a subquery ran in SQLite.
+				continue
+			}
+			if uncomputed(subs[site.Sub-1]) {
+				return true
+			}
+		} else if isSelect && limitZero(sel.Limit, args) {
+			return true
 		}
-		rows, bound := stmttest.SelectText(&stmt.Select{Table: of, Where: stmttest.SiteGuard(s, site), Subqueries: inner}, args, "")
+		of, inner, guard := table, subs, slices.Concat(access, stmttest.SiteGuard(s, site))
+		if site.Sub > 0 {
+			of, inner, guard = subs[site.Sub-1].Table, nil, stmttest.SiteGuard(s, site)
+		}
+		rows, bound := stmttest.SelectText(&stmt.Select{Table: of, Where: guard, Subqueries: inner}, args, "")
 		if a := o.unlimited(t, "select count(*) from ("+rows+")", bound...); a.err == "" && len(a.rows) == 1 && a.rows[0] == "0" {
 			return true
 		}
@@ -2647,6 +2667,7 @@ func (p *pair) textTooLongWithin(s stmt.Statement, args []any, access []stmt.Con
 	t.Helper()
 	table, _ := tableWhere(s)
 	subs, uncomputed := subqueriesIn(s), p.uncomputed(s, args)
+	sel, isSelect := s.(*stmt.Select)
 	for _, site := range stmttest.ArithmeticSites(s) {
 		if !isTextExpression(site.Root) {
 			continue
@@ -2661,12 +2682,19 @@ func (p *pair) textTooLongWithin(s stmt.Statement, args []any, access []stmt.Con
 			}
 			continue
 		}
-		// A text with a column, for each row of r.
+		if site.Sub == 0 && isSelect && limitZero(sel.Limit, args) {
+			continue
+		}
+		// A text with a column, for each row of r. Even with `as materialized`, SQLite hoists a
+		// constant concatenation inside site.Root before scanning r, so skip empty r first.
 		of, inner, guard := table, subs, slices.Concat(access, stmttest.SiteGuard(s, site))
 		if site.Sub > 0 {
 			of, inner, guard = subs[site.Sub-1].Table, nil, stmttest.SiteGuard(s, site)
 		}
 		rows, bound := stmttest.SelectText(&stmt.Select{Table: of, Where: guard, Subqueries: inner}, args, "")
+		if a := o.unlimited(t, "select 1 from ("+rows+") limit 1", bound...); a.err != "" || len(a.rows) == 0 {
+			continue
+		}
 		text, textArgs := stmttest.ExpressionText(site.Root, args)
 		if o.run(t, "with r as materialized ("+rows+") select "+text+" from r", append(bound, textArgs...)...).err == tooBig {
 			return true
@@ -2905,6 +2933,10 @@ func TestPair_text(t *testing.T) {
 		{"should excuse a text with a call of SET, which the engine computes before any row and SQLite does not", "update t set u = lower(? || ?) where k = 99", []any{a, b}, tooBig, excusedTextConstant},
 		{"should excuse a part without a column of a text with a column, which SQLite computes before any row", "delete from t where k = 99 and ? || ? || s = 'x'", []any{a, b}, "", excusedTextPart},
 		{"should excuse a part without a column of a value of SET, which SQLite computes before any row", "update t set u = s || (? || ?) where k = 99", []any{a, b}, "", excusedTextPart},
+		{"should excuse a part without a column before an access condition that reads no row", "select k from t where ? || ? || u = 'x' and k = 99", []any{a, b}, "", excusedTextAccess},
+		{"should excuse a part without a column in a select of LIMIT 0", "select k from t where ? || ? || u = 'x' order by k limit 0", []any{a, b}, "", excusedTextPart},
+		{"should excuse a part without a column in a subquery beside a condition that is never true", "select k from t where k is null and u = (select s from t where ? || ? || v = 'x')", []any{a, b}, "", excusedTextPart},
+		{"should excuse a part without a column in a subquery of a select of LIMIT 0", "select k from t where u = (select s from t where ? || ? || v = 'x') order by k limit 0", []any{a, b}, "", excusedTextPart},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			p, y := newSetUp(t)
@@ -3105,6 +3137,30 @@ func TestPair_text(t *testing.T) {
 		s, err = stmt.Check("select k from t where k > 5 and s || ? = 'x'")
 		is.NotError(t, err)
 		is.True(t, !p.textTooLong(s, []any{long}))
+		// A constant concatenation inside a text with a column must not be treated as too long
+		// when no row reaches the site, even though SQLite hoists it past `as materialized`.
+		src := "select k from t where k > 5 and (? || ?) || u = 'x'"
+		s, err = stmt.Check(src)
+		is.NotError(t, err)
+		is.True(t, !p.textTooLong(s, []any{a, b}))
+		is.Equal(t, "", p.textDifference(stmttest.Call{Src: src, Args: []any{a, b}, Query: true, Supported: true}, answer{err: tooBig}, answer{}))
+		// On a non-empty guard, the same expression is genuinely too long on the matching row.
+		s, err = stmt.Check("select k from t where k > 0 and (? || ?) || u = 'x'")
+		is.NotError(t, err)
+		is.True(t, p.textTooLong(s, []any{a, b}))
+		// Under LIMIT 0, no row reaches a text with a column.
+		src = "select k from t where s || ? = 'x' order by k limit 0"
+		s, err = stmt.Check(src)
+		is.NotError(t, err)
+		is.True(t, !p.textTooLong(s, []any{long}))
+		is.Equal(t, "", p.textDifference(stmttest.Call{Src: src, Args: []any{long}, Query: true, Supported: true}, answer{err: tooBig}, answer{}))
+		// partTooLong honors the access range when the part appears before an access condition.
+		s, err = stmt.Check("select k from t where ? || ? || u = 'x' and k = 99")
+		is.NotError(t, err)
+		is.True(t, p.partTooLong(s, []any{a, b}))
+		s, err = stmt.Check("select k from t where ? || ? || u = 'x' and k = 1")
+		is.NotError(t, err)
+		is.True(t, !p.partTooLong(s, []any{a, b}))
 	})
 }
 

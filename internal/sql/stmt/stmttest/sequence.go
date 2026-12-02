@@ -75,8 +75,11 @@ type Sequence struct {
 	step uint64
 	// The streams of the areas that start anew at each statement, as [stepStream] says. The stream
 	// of an area that is off in the profile panics at a draw.
-	rPlan, rTables, rInserts, rSelects, rChanges, rIndexes, rDefaults, rArguments, rOthers, rOrder, rReturning, rSubquery, rArithmetic, rSeveral, rTextFunctions Rand
-	g                                                                                                                                                            *Generator
+	rPlan, rTables, rInserts, rSelects, rChanges, rIndexes, rDefaults, rArguments, rOthers, rOrder, rReturning, rSubquery, rArithmetic, rSeveral, rTextFunctions, rUpserts Rand
+	g                                                                                                                                                                      *Generator
+	// upserting is set by [Sequence.upsertKey] for an insert that is an upsert, and
+	// [Sequence.conflict] clears it when it gives the clause.
+	upserting bool
 	// inner are the selects of the subqueries that the hooks of the statement that the sequence writes
 	// gave, for [Generator.Inner], by their numbers from 1.
 	inner []stmt.Select
@@ -304,6 +307,18 @@ func NewSequence(seed uint64) (*Sequence, error) {
 	return newSequence(seed, ProfileOf(seed))
 }
 
+// NewSequenceWithoutUpserts of the seed, as [NewSequence] gives it but with the area of the upserts
+// off: the sequence that the profile of the seed writes with [Profile.Upserts] 0, since the area draws
+// nothing when it is off. A sequence of [Upserts] then writes inserts without a clause.
+func NewSequenceWithoutUpserts(seed uint64) (*Sequence, error) {
+	q, err := newSequence(seed, ProfileOf(seed))
+	if err != nil {
+		return nil, err
+	}
+	q.rUpserts, q.g.Conflict = offStream{area: areaUpserts, profile: q.profile.Name + " without upserts"}, nil
+	return q, nil
+}
+
 // newSequence of the seed with the profile p.
 func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	common, err := commonPools()
@@ -314,7 +329,7 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	q.rPlan, q.rTables, q.rInserts, q.rSelects, q.rChanges = q.stream(areaPlan), q.stream(areaTables), q.stream(areaInserts), q.stream(areaSelects), q.stream(areaChanges)
 	q.rIndexes, q.rDefaults, q.rArguments, q.rOthers = q.stream(areaIndexes), q.stream(areaDefaults), q.stream(areaArguments), q.stream(areaOthers)
 	q.rOrder, q.rReturning, q.rSubquery, q.rArithmetic = q.stream(areaOrder), q.stream(areaReturning), q.stream(areaSubquery), q.stream(areaArithmetic)
-	q.rSeveral, q.rTextFunctions = q.stream(areaSeveral), q.stream(areaTextFunctions)
+	q.rSeveral, q.rTextFunctions, q.rUpserts = q.stream(areaSeveral), q.stream(areaTextFunctions), q.stream(areaUpserts)
 	r := q.entity(areaNames, "")
 	tableNames, columnNames := common[0], common[1]
 	for range max(1+r.IntN(2), p.TableNames) {
@@ -373,6 +388,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	if p.on(areaTextFunctions) {
 		// After the hooks of arithmetic, whose conditions and assignments the hooks of text leave.
 		q.textHooks()
+	}
+	if p.on(areaUpserts) {
+		q.g.Conflict = q.conflict
 	}
 	return q, nil
 }
@@ -682,6 +700,9 @@ func (q *Sequence) insert(table stmt.Name) ([]string, []stmt.Value) {
 		} else if len(values) > 1 {
 			values = values[:len(values)-1]
 		}
+	}
+	if q.g.Conflict != nil {
+		q.upsertKey(table, shape, list, values)
 	}
 	q.store(table, shape, list, values)
 	if q.profile.Mistyped > 0 && r.IntN(q.profile.Mistyped) == 0 {

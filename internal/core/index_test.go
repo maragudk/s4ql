@@ -1591,13 +1591,15 @@ func TestScanIndex(t *testing.T) {
 		rd := newReader(t, d)
 		r, err := rd.Read(t.Context())
 		is.NotError(t, err)
+		var panicked any
 		func() {
-			defer func() { _ = recover() }()
+			defer func() { panicked = recover() }()
 			for _, err := range r.ScanIndex(t.Context(), "t", core.IndexScan{Index: "i"}) {
 				is.NotError(t, err)
 				panic("in the loop over a scan")
 			}
 		}()
+		is.Equal(t, "in the loop over a scan", panicked)
 		is.NotError(t, r.Close(t.Context()))
 		// The next read of the same reader, on the same connection, sees a later commit.
 		transact(t, d, upsert("t", 8, 0, "z", 0.0))
@@ -2695,7 +2697,8 @@ func TestScanIndex_context(t *testing.T) {
 			for row, err := range s.ScanRange(newFailedContext(t.Context(), vfs), "t2", core.Bound{}, core.Bound{}) {
 				n++
 				is.True(t, row == nil)
-				is.True(t, errors.Is(err, core.ErrLocal), fmt.Sprint(err))
+				is.Error(t, core.ErrStopped, err)
+				is.Error(t, core.ErrLocal, err)
 				is.True(t, !errors.Is(err, context.Canceled), fmt.Sprint(err))
 			}
 			vfs.Fail(faultvfs.Fault{})
@@ -2705,8 +2708,12 @@ func TestScanIndex_context(t *testing.T) {
 			if tx != nil {
 				// No later write of the transaction reaches the cache, and nothing commits.
 				err := tx.Upsert(t.Context(), "t1", row(3, 30))
-				is.True(t, errors.Is(err, core.ErrLocal), fmt.Sprint(err))
-				is.True(t, tx.Commit(t.Context()) != nil)
+				is.Error(t, core.ErrStopped, err)
+				is.Error(t, core.ErrLocal, err)
+				err = tx.Commit(t.Context())
+				is.Error(t, core.ErrStopped, err)
+				is.Error(t, core.ErrLocal, err)
+				is.True(t, !errors.Is(err, core.ErrOutcomeUnknown), fmt.Sprint(err))
 			}
 			_ = d.Close(t.Context())
 

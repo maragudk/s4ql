@@ -929,16 +929,10 @@ func orderColumns(t *table, by []KeyColumn) (terms, keyed string) {
 // drops them then.
 func (tx *Tx) dropKeys(ctx context.Context, temp string, k *KeySet) error {
 	const operation = "drop keys"
-	if err := tx.checkOpen(); err != nil {
+	if tx.checkOpen() != nil {
 		// A stop is reported. The rollback of a transaction that can only be rolled back, or that
 		// the lease task ended, drops the set.
-		if stopped := tx.d.stoppedError(); stopped != nil {
-			return stopped
-		}
-		if tx.state() != nil {
-			return nil
-		}
-		return err
+		return tx.d.stoppedError()
 	}
 	defer tx.leave(ctx)
 	for _, sql := range []string{k.add, k.first, k.next, k.sort} {

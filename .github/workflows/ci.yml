@@ -30,8 +30,8 @@ env:
 # to 2026-11-20, and at least 5. A job whose go test has a -timeout of its own gets more, so that
 # the timeout of go test, which prints the stacks of the goroutines, comes first. Each job that
 # builds Go code sets up Go with the action go, which restores a build cache of its own, and saves
-# it with the action go-save on main: see .github/actions/go. The job browser is the exception to
-# both for now, with setup-go's cache and no timeout-minutes, while its hang is looked into apart.
+# it with the action go-save on main: see .github/actions/go. The jobs browser and browser-test are
+# the exception to the cache, using setup-go's cache instead.
 jobs:
   # Decides what the change touches, so that the other jobs run only where it needs them: with code,
   # every job runs; with documents only, none; with the site and documents only, the jobs site and
@@ -96,6 +96,14 @@ jobs:
         uses: golangci/golangci-lint-action@v9
         with:
           version: latest
+
+      # make sim-speed and make sim-hang build tests with tags of their own, which the default
+      # lint pass does not see.
+      - name: Lint the tests that only a person runs
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: latest
+          args: --build-tags s4ql_speed,s4ql_hang ./internal/sim/
 
       - uses: ./.github/actions/go-save
         if: ${{ !cancelled() }}
@@ -220,6 +228,10 @@ jobs:
       - name: Lint for the simulation
         run: (cd internal/simlint && go build -o "$RUNNER_TEMP/simlint" ./cmd/simlint) && "$RUNNER_TEMP/simlint" ./...
 
+      - name: Lint the lint for skips
+        working-directory: internal/simlint
+        run: '"$RUNNER_TEMP/simlint" -skiplint ./...'
+
       - name: Lint the lint
         uses: golangci/golangci-lint-action@v9
         with:
@@ -229,8 +241,8 @@ jobs:
       - name: Run the free-running mode under the race detector
         run: go test -race -shuffle on -run '^TestFree' ./internal/sim/ ./internal/core/
 
-      # make sim-speed and make sim-hang build tests with tags of their own, which no other job
-      # compiles. They are tools for a person, so they are vetted here and not run.
+      # make sim-speed and make sim-hang build tests with tags of their own, which no test job runs.
+      # They are tools for a person, so each tag is vetted on its own here and not run.
       - name: Vet the tests that only a person runs
         run: go vet -tags s4ql_speed ./internal/sim/ && go vet -tags s4ql_hang ./internal/sim/
 
@@ -320,6 +332,10 @@ jobs:
         with:
           version: latest
           working-directory: internal/sqlite/crosscheck
+
+      - name: Lint for skips
+        working-directory: .
+        run: (cd internal/simlint && go build -o "$RUNNER_TEMP/simlint" ./cmd/simlint) && (cd internal/sqlite/crosscheck && "$RUNNER_TEMP/simlint" -skiplint ./...)
 
       - uses: ./.github/actions/go-save
         if: ${{ !cancelled() }}

@@ -670,7 +670,7 @@ internal/core/tx.go Tx.dropKeys element: k.next, =>
 	A statement of the set that is not finalized is at rest and reset, which does not keep SQLite from dropping its table; its text names the table, whose number no later table of the transaction has, so it is never prepared again, and forget finalizes it at the end of the transaction.
 internal/core/tx.go Tx.dropKeys element: , k.sort =>
 	A statement of the set that is not finalized is at rest and reset, which does not keep SQLite from dropping its table; its text names the table, whose number no later table of the transaction has, so it is never prepared again, and forget finalizes it at the end of the transaction.
-internal/core/tx.go Tx.dropKeys condition: err != nil => false #2
+internal/core/tx.go Tx.dropKeys condition: err != nil => false
 	A statement at rest has been reset without an error, since conn.rest finalizes one whose reset fails, so its finalize gives no error but for want of memory.
 internal/core/tx.go Tx.dropKeys remove statement: return tx.fail(ctx, operation, err) =>
 	A statement at rest has been reset without an error, since conn.rest finalizes one whose reset fails, so its finalize gives no error but for want of memory.
@@ -1148,14 +1148,10 @@ internal/sqlite/sqlite.go Stmt.StepContext remove statement: return false, error
 internal/sqlite/sqlite.go Stmt.StepContext condition: ctx.Done() == nil => false
 	A context without Done cannot end, so its Err is nil at every look of the progress handler, which never stops the step: it runs as Step runs it.
 
-# RETURNING of slice 14 in the engine, internal/engine.
-internal/engine/engine.go Conn.queryText condition: err != nil => false #2
-	Conn.write and Conn.writeIn give a *returned only beside a nil error: each of their returns with an error gives nil for it, also those of the planted bugs rowsOfFailed and ackUnknown, which drop the error. So where err is not nil, ret is nil, and the first operand already holds.
-
 # RETURNING of slice 14 in the driver, the root package.
 conn.go conn.QueryContext condition: len(r.Columns()) == 0 => false
 	The rows of a statement that is no query have ended (done) in the engine, so rows over them are not held (Holds is false), their loop gives io.EOF at once, and their close releases the count of held rows that the query added; database/sql then gives no row and closes them, as for noRows. Only the slice of no names differs, nil or empty, which database/sql passes on and nothing promises.
-conn.go conn.QueryContext remove statement: return noRows{}, nil =>
+conn.go conn.QueryContext remove statement: return &noRows{ctx: ctx, c: c.c, rows: r}, nil =>
 	As for the condition above: without the return, the rows of a statement that is no query go through rows over engine rows that have ended, which give the same.
 
 # The planted bugs of slice 14 in the engine, internal/engine.
