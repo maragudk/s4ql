@@ -44,7 +44,7 @@ These differences remain:
 - The official build has `SQLITE_THREADSAFE=0`, `SQLITE_OMIT_UTF16`, `SQLITE_OMIT_DEPRECATED`, `SQLITE_USE_URI`, and more extensions, such as FTS5 and R*Tree.
 - The VFS is the one in `vfs.js`, where the cgo build uses SQLite's unix VFS.
 - The PRAGMA for the page cache reads the schema, so a file that is not a database fails at `Open`. In the cgo build it fails at the first statement.
-- The API is the subset that the storage core, its tests, and `faultvfs` use. `Tokenize`, `DenyProcessPragmas`, `AddTestFunctions`, `FindVFS`, `RegisterVFS`, and `UnregisterVFS` are missing.
+- The API is the subset that the storage core, its tests, and `faultvfs` use. `Tokenize`, `DenyProcessPragmas`, `AddTestFunctions`, `Stmt.ColumnDeclType`, `FindVFS`, `RegisterVFS`, and `UnregisterVFS` are missing.
 
 `make check-browser` compiles the tests of every package that runs in a browser, so the subset cannot drift from the API of the cgo binding unnoticed.
 

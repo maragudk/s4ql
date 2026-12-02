@@ -84,5 +84,5 @@ A step after the review of the spans, on 2026-11-29; the diary is `docs/diary/20
 
 ## What remains
 
-- **Not built: the spans of the engine,** a statement and a transaction, by another builder; see [tracing.md](tracing.md).
+- **Built: the spans of the engine,** a statement and a transaction, in `internal/engine/trace.go`; see [tracing-engine.md](tracing-engine.md).
 - **Known: a step of the wall clock during a unit.** A span of the core ends at its start by the host's wall clock plus what the monotonic clock measured, so that it agrees with its event; the spans of the requests to S3 end at `time.Now()`. A step of the wall clock during a unit can put a request's span outside its parent's.

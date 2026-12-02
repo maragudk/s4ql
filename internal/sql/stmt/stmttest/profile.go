@@ -156,6 +156,10 @@ type Profile struct {
 	// TextShapes, if not 0, gives one table in TextShapes a key of type TEXT and each other column of
 	// type TEXT one time in two, so that text meets the key, the indexes, and a column beside it.
 	TextShapes int
+	// Upserts, if not 0, makes one insert in Upserts an upsert, with the ON CONFLICT clause that
+	// [Sequence.conflict] draws, and a key that [Sequence.upsertKey] aims at a row of the table or
+	// away from every row; the area of the upserts is off with 0.
+	Upserts int
 }
 
 // Slots is the number of seeds after which the profiles repeat: the profile of a seed is the one at
@@ -169,7 +173,7 @@ var (
 	// Mixed has every area on, with the odds of each as a statement of several features meets them.
 	Mixed = &Profile{Name: "mixed", Faults: allFaults, Weights: weights(4, 10, 5, 1, 3, 2, 3, 1), Others: 12, Where: 2, Indexes: 1, Exists: 3, Defaults: 1,
 		ValueFirst: 3, Parameters: 3, Around: [2]int{4, 20}, Transactions: 4, Order: 1, Limit: 4, Returning: 5, Subquery: 8, Arithmetic: 8, Several: 32,
-		TextFunctions: 8, TextAgain: 40}
+		TextFunctions: 8, TextAgain: 40, Upserts: 6}
 	// Tables weighs the tables themselves, of slices 1, 4, 5, and 6: their columns, types, and keys,
 	// the columns that take NULL, the lists and the faults of an insert, whole reals for a column of
 	// integers, and a select of all rows.
@@ -265,15 +269,28 @@ var (
 	TextFunctions = &Profile{Name: "textfunctions", Faults: []string{areaTextFunctions}, Aim: 3, Weights: weights(3, 12, 12, 1, 11, 4, 4, 1), Where: 3, Indexes: 2,
 		Columns: 3, Parameters: 3, Transactions: 3, Order: 1, Limit: 3, Keys: 2, Returning: 4, ByKey: 4, EveryRow: 3, Subquery: 5, Arithmetic: 6,
 		TextFunctions: 2, TextAgain: 10, TextShapes: 2}
+	// Upserts weighs the upserts: `insert ... on conflict (k) do nothing` and `insert ... on conflict
+	// (k) do update set ...`, with and without a WHERE on DO UPDATE, with and without RETURNING, with
+	// parameters, and with a key that is one that an earlier insert gave five times in eight, and that
+	// no row has two times in eight, so that a real share of the upserts meets a row of the table and a
+	// real share does not. Its DO UPDATE sets columns to excluded.c of the column, of another column,
+	// a column of the row, a value, arithmetic and text over both rows, and parts without a column,
+	// and its WHERE compares both rows with each other and with values. Its faults reach the refusals
+	// of the types of SET and WHERE, a NOT NULL that the proposed row or SET breaks, a text longer
+	// than the length limit, an integer overflow, a division by zero, and a conflict target that is
+	// not the key. Its tables have indexes, defaults, and columns of type TEXT, and it begins
+	// transactions more often.
+	Upserts = &Profile{Name: "upserts", Faults: []string{areaUpserts}, Aim: 3, Weights: weights(2, 16, 6, 1, 3, 2, 2, 1), Where: 2, Indexes: 1, Columns: 2,
+		Defaults: 1, Parameters: 3, Transactions: 3, Returning: 3, TextShapes: 3, Upserts: 2}
 )
 
 // allFaults are the areas whose statements have faults, for [Profile.Faults].
-var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions}
+var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts}
 
 // Profiles, each at the slot of its place in the list. A profile is added at the end, and none is
 // taken out or moved, since the seeds of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts}
 	if len(ps) > Slots {
 		panic("stmttest: more profiles than slots")
 	}
@@ -352,6 +369,8 @@ const (
 	// areaTextFunctions draws whether a comparison of a WHERE or an assignment of SET has text of ||,
 	// lower, and hex, its expressions, a text that runs again, and the texts of [TextRefused].
 	areaTextFunctions = "textfunctions"
+	// areaUpserts draws whether an insert is an upsert, the key of its row, and its ON CONFLICT clause.
+	areaUpserts = "upserts"
 	// areaOthers draws the texts of [Others].
 	areaOthers = "others"
 	// areaText draws how a statement is written: its gaps, the case of its keywords, the spelling of
@@ -392,6 +411,8 @@ func (p *Profile) on(area string) bool {
 		return p.Several > 0
 	case areaTextFunctions:
 		return p.TextFunctions > 0
+	case areaUpserts:
+		return p.Upserts > 0
 	}
 	return true
 }

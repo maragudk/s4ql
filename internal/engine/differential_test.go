@@ -822,9 +822,10 @@ func newSequence(t testing.TB, seed uint64) *sequence {
 	return q
 }
 
-// newSequenceFrom the seed, after [newSequence] has succeeded once.
-func newSequenceFrom(seed uint64) *sequence {
-	q, err := stmttest.NewSequence(seed)
+// newSequenceWithoutUpserts of the seed, after [newSequence] has succeeded once, without the upserts,
+// as [stmttest.NewSequenceWithoutUpserts] gives it.
+func newSequenceWithoutUpserts(seed uint64) *sequence {
+	q, err := stmttest.NewSequenceWithoutUpserts(seed)
 	if err != nil {
 		panic(err)
 	}
@@ -842,6 +843,9 @@ func (y tally) add(src string, a answer) {
 	kind := "other"
 	if s, _ := stmt.Check(src); s != nil {
 		kind = strings.ToLower(strings.TrimPrefix(fmt.Sprintf("%T", s), "*stmt."))
+		if insert, ok := s.(*stmt.Insert); ok && insert.Conflict.Present() {
+			kind = "upsert"
+		}
 		if s.Parameters() > 0 {
 			kind += " with a parameter"
 		}
@@ -2485,7 +2489,13 @@ func (p *pair) reach(c stmttest.Call, got answer) {
 		p.count("statement that succeeded in a write transaction after an evaluation error in it")
 		p.evaluatedInTx = false
 	}
-	if s, _ := stmt.Check(c.Src); p.y != nil && s != nil && expressed(s) {
+	s, _ := stmt.Check(c.Src)
+	if insert, ok := s.(*stmt.Insert); p.y != nil && ok && insert.Conflict.Present() {
+		// What an upsert reaches is counted as an upsert, by [pair.reachUpsert].
+		p.reachUpsert(c, insert, got)
+		return
+	}
+	if p.y != nil && s != nil && expressed(s) {
 		// What a statement with arithmetic reaches is counted as arithmetic, by [pair.reachOfArithmetic],
 		// also in its subqueries.
 		p.reachOfArithmetic(c, s, got)
@@ -2528,7 +2538,6 @@ func (p *pair) reach(c stmttest.Call, got answer) {
 		if kind != "" {
 			p.y["reached: "+kind+" with a literal longer than the length limit in "+in]++
 		}
-		s, _ := stmt.Check(c.Src)
 		if _, ok := s.(*stmt.Update); ok && kind == "" && got.err == tooBig && !slices.ContainsFunc(c.Args, func(a any) bool { return byteLength(a) > p.i.limit }) {
 			p.y["reached: update of a row whose record is too long"]++
 		}
@@ -4320,9 +4329,9 @@ func variantOf(seed uint64) (restarts bool, limit int) {
 
 // sequencesOf the profile p in a test that runs n sequences of each profile: n, twice as many of
 // the profiles of the updates and deletes, the indexes, the clauses of slice 10, the values on the
-// left, the ORDER BY, the RETURNING, the subqueries, the arithmetic, and the several statements in
-// one Exec, whose kinds of outcome are the most and the rarest, and five times as many of the mixed
-// profile. The mixed profile is the only one in which every area meets the others, such as a default
+// left, the ORDER BY, the RETURNING, the subqueries, the arithmetic, the several statements in one
+// Exec, and the upserts, whose kinds of outcome are the most and the rarest, and five times as many
+// of the mixed profile. The mixed profile is the only one in which every area meets the others, such as a default
 // with an index or a clause of slice 10 with a value on the left, and no tally of a focused profile
 // counts what only such a meeting reaches. With the default n, it runs 200 sequences, two thirds of
 // the 300 of the one sequence of all areas before the profiles.
@@ -4330,7 +4339,8 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	switch p {
 	case stmttest.Mixed:
 		n *= 5
-	case stmttest.Changes, stmttest.Indexes, stmttest.Exists, stmttest.ValueFirst, stmttest.Order, stmttest.Returning, stmttest.Subquery, stmttest.Arithmetic, stmttest.Several, stmttest.TextFunctions:
+	case stmttest.Changes, stmttest.Indexes, stmttest.Exists, stmttest.ValueFirst, stmttest.Order, stmttest.Returning, stmttest.Subquery, stmttest.Arithmetic, stmttest.Several, stmttest.TextFunctions,
+		stmttest.Upserts:
 		n *= 2
 	}
 	return uint64(n)
