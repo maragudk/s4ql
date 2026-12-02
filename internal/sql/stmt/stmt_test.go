@@ -380,6 +380,9 @@ func canonical(s stmt.Statement) string {
 		if s.Results != nil {
 			list = resultList(s.Results, canonicalTerm, true)
 		}
+		if !s.HasTable() {
+			return "select " + list
+		}
 		return fmt.Sprintf("select %v from %v%v%v", list, quote(s.Table.Value), canonicalWhere(s.Where, s.Subqueries), canonicalOrder(s))
 	case *stmt.Update:
 		var set []string
@@ -651,6 +654,10 @@ func checkMeaning(t testing.TB, src string, s stmt.Statement) {
 		t.Fatalf("%q: the canonical text %q gives %q", src, canonical(s), canonical(c))
 	}
 
+	if sel, ok := s.(*stmt.Select); ok && !sel.HasTable() {
+		checkWithoutFrom(t, open, src, sel)
+		return
+	}
 	if sel, ok := s.(*stmt.Select); ok && sel.Results != nil {
 		checkResults(t, open, src, sel)
 		return
@@ -2074,6 +2081,96 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 	}
 }
 
+// withoutFromReads counts the selects without FROM that [checkWithoutFrom] ran to a row, so that a
+// test can see that the check compares a row.
+var withoutFromReads atomic.Int64
+
+// checkWithoutFrom is [checkMeaning] of a select without FROM, which reads no table, on a database
+// with a table that has a column of each name of src, which SQLite does not look at. SQLite gives `no
+// tables specified` for a select list with *, and else `no such column` for its first name, in the
+// order of the text. A select list of values alone gives one row, by the names that the statement
+// gives the result columns: an alias or the Text of an unaliased value. With the arguments of
+// [whereArgs], its row is that of a text that writes each value with every operator in parentheses,
+// and of the canonical text, so that SQLite reads the values of src with the trees of s.
+func checkWithoutFrom(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Select) {
+	t.Helper()
+	results := s.Results
+	switch {
+	case s.Columns != nil:
+		for _, c := range s.Columns {
+			results = append(results, stmt.ResultColumn{Column: c})
+		}
+	case results == nil:
+		results = []stmt.ResultColumn{{Star: true}}
+	}
+	var values []stmt.Term
+	var expressions []stmt.Expression
+	var named []stmt.Name
+	star := false
+	for _, r := range results {
+		star = star || r.Star
+		if r.Column.Raw != "" {
+			named = append(named, r.Column)
+		}
+		values = append(values, r.Value)
+		if r.Value.Expression.Present() {
+			expressions = append(expressions, r.Value.Expression)
+			named = append(named, expressionColumns(r.Value.Expression)...)
+		}
+	}
+	checkLiterals(t, open, src, values)
+	checkExprLiterals(t, open, src, expressions)
+
+	args := whereArgs(src, s.Parameters())
+	runWith := func(sql string) ([]string, [][]stmt.Value, error) {
+		d := open(t)
+		if named != nil {
+			a := newAnyTable("t", named)
+			d.must(a.create(a.names))
+		}
+		names, rows, err := d.run(sql, args)
+		if err == nil {
+			is.Equal(t, d.parameters(sql), len(args), sql)
+		}
+		return names, rows, err
+	}
+	gotNames, got, err := runWith(src)
+	switch {
+	case star:
+		sqliteError(t, src, err, 1, "no tables specified")
+		return
+	case named != nil:
+		sqliteError(t, src, err, 1, noSuchColumn(named[0]))
+		return
+	}
+	var wantNames []string
+	for _, r := range results {
+		if r.Alias.Raw != "" {
+			wantNames = append(wantNames, r.Alias.Value)
+		} else {
+			wantNames = append(wantNames, r.Text)
+		}
+	}
+	is.Equal(t, fmt.Sprint(wantNames), fmt.Sprint(gotNames), src)
+	if err == nil {
+		is.Equal(t, 1, len(got), src)
+		withoutFromReads.Add(1)
+	}
+	term := func(v stmt.Term) string {
+		if v.Expression.Present() {
+			return parenthesized(v.Expression)
+		}
+		return canonicalTerm(v)
+	}
+	ref := "select " + resultList(results, term, false)
+	_, want, refErr := runWith(ref)
+	is.Equal(t, fmt.Sprint(refErr), fmt.Sprint(err), src+"\n"+ref)
+	is.Equal(t, showRows(want), showRows(got), src+"\n"+ref)
+	_, canonicalRows, canonicalErr := runWith(canonical(s))
+	is.Equal(t, fmt.Sprint(err), fmt.Sprint(canonicalErr), src)
+	is.Equal(t, showRows(got), showRows(canonicalRows), src)
+}
+
 // expressionColumns of e: the names of its columns, in the order of the text.
 func expressionColumns(e stmt.Expression) []stmt.Name {
 	var names []stmt.Name
@@ -2988,7 +3085,12 @@ func checkPositions(t testing.TB, src string, s stmt.Statement) {
 func checkSelectPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select, parameters *int, subs *subqueryState) []stmt.Name {
 	t.Helper()
 	start := *parameters
-	names := append([]stmt.Name{s.Table}, s.Columns...)
+	names := slices.Clone(s.Columns)
+	if s.HasTable() {
+		names = append([]stmt.Name{s.Table}, names...)
+	} else if subs == nil || s.Where != nil || s.OrderBy != nil || s.Limited() || s.Subqueries != nil {
+		t.Fatalf("%q: a select without FROM with a clause, or as a subquery", src)
+	}
 	if s.Columns != nil && len(s.Columns) == 0 {
 		t.Fatalf("%q: an empty list of columns", src)
 	}
@@ -3084,7 +3186,7 @@ func checkResultPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select,
 			names = append(names, r.Alias)
 		}
 	}
-	if end > s.Table.Offset {
+	if s.HasTable() && end > s.Table.Offset {
 		t.Fatalf("%q: the select list ends at %v, after the table at %v", src, end, s.Table.Offset)
 	}
 	return names

@@ -660,7 +660,8 @@ var checkCases = []checkCase{
 	{name: "a parameter in a second statement", src: "insert into t (v) values (?); insert into t (v) values (?)", err: "s4ql: not supported: second statement (at offset 30)"},
 	{name: "a parameter in an upsert that assigns to its target", src: "insert into t (v) values (?) on conflict (v) do update set v = ?", err: "s4ql: not supported: assignment to a column of the conflict target (at offset 59)"},
 	{name: "a parameter as a table", src: "insert into ? (v) values (1)", err: `near "?": syntax error`},
-	{name: "a parameter in a select", src: "select ?", err: "s4ql: not supported: SELECT without FROM (at offset 8)"},
+	{name: "a parameter in a select", src: "select ?",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 8}, Results: []stmt.ResultColumn{{Value: param(1, 7), Text: "?"}}}},
 	{name: "a parameter in WHERE", src: "select * from t where v = ?",
 		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 27}, Table: name("t", "t", 14), Where: []stmt.Condition{cond(name("v", "v", 22), stmt.OpEqual, param(1, 26))}}},
 	{name: "a parameter in LIMIT", src: "select * from t limit ?",
@@ -813,13 +814,13 @@ var checkCases = []checkCase{
 	{name: "* twice", src: "select *, * from t",
 		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 18}, Table: name("t", "t", 17), Results: []stmt.ResultColumn{{Star: true}, {Star: true}}}},
 	{name: "distinct and a column", src: "select distinct v from t", err: "s4ql: not supported: DISTINCT or ALL (at offset 7)"},
-	{name: "no from and a semicolon", src: "select * ;", err: "s4ql: not supported: SELECT without FROM (at offset 9)"},
+	{name: "no from and a semicolon", src: "select * ;", want: &stmt.Select{Span: stmt.Span{Start: 0, End: 10}}},
 	{name: "a schema before a reserved name", src: "select * from main.sqlite_schema", err: "s4ql: not supported: schema name (at offset 14)"},
 	{name: "a schema before a name in brackets", src: "select * from main.[t]", err: "s4ql: not supported: schema name (at offset 14)"},
 	{name: "distinct", src: "select distinct * from t", err: "s4ql: not supported: DISTINCT or ALL (at offset 7)"},
 	{name: "all", src: "select all * from t", err: "s4ql: not supported: DISTINCT or ALL (at offset 7)"},
-	{name: "no from", src: "select *", err: "s4ql: not supported: SELECT without FROM (at offset 8)"},
-	{name: "no from but a where", src: "select * where 1", err: "s4ql: not supported: WHERE clause (at offset 9)"},
+	{name: "no from", src: "select *", want: &stmt.Select{Span: stmt.Span{Start: 0, End: 8}}},
+	{name: "no from but a where", src: "select * where 1", err: "s4ql: not supported: WHERE without FROM (at offset 9)"},
 	{name: "where", src: "select * from t where v = 1",
 		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 27}, Table: name("t", "t", 14), Where: []stmt.Condition{cond(name("v", "v", 22), stmt.OpEqual, lit(stmt.Integer(1), 26, 27))}}},
 	{name: "order by", src: "select * from t order by v",
@@ -976,7 +977,9 @@ var checkCases = []checkCase{
 	{name: "count(*) as a result column", src: "select count(*) from t", err: "s4ql: not supported: function other than lower or hex (at offset 7)"},
 	{name: "EXISTS as a result column", src: "select exists (select k from u) from t", err: "s4ql: not supported: EXISTS (at offset 7)"},
 	{name: "DISTINCT before an expression", src: "select distinct v + 1 from t", err: "s4ql: not supported: DISTINCT or ALL (at offset 7)"},
-	{name: "an expression without FROM", src: "select 1 + 1", err: "s4ql: not supported: SELECT without FROM (at offset 12)"},
+	{name: "an expression without FROM", src: "select 1 + 1",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 12}, Results: []stmt.ResultColumn{
+			{Value: ex(eop(stmt.ExprAdd, 7, 12, ev(stmt.Integer(1), 7, 8), ev(stmt.Integer(1), 11, 12)), 7, 12), Text: "1 + 1"}}}},
 	{name: "an alias in ORDER BY twice", src: "select v + 1 as n from t order by n, n", err: "s4ql: not supported: column named twice (at offset 37)"},
 	{name: "an alias of a column and the column in ORDER BY", src: "select v as n from t order by n, v", err: "s4ql: not supported: column named twice (at offset 33)"},
 	{name: "a column and its alias in ORDER BY", src: "select v as n from t order by v, N", err: "s4ql: not supported: column named twice (at offset 33)"},
@@ -985,7 +988,32 @@ var checkCases = []checkCase{
 	{name: "an alias in RETURNING", src: "insert into t values (1) returning v as x", err: "s4ql: not supported: alias (at offset 37)"},
 	{name: "an expression in RETURNING", src: "insert into t values (1) returning v + 1", err: "s4ql: not supported: result column other than a column or * (at offset 35)"},
 	{name: "a comma before from", src: "select v, from t", err: `near "from": syntax error`},
-	{name: "a column without from", src: "select v", err: "s4ql: not supported: SELECT without FROM (at offset 8)"},
+	{name: "a column without from", src: "select v", want: &stmt.Select{Span: stmt.Span{Start: 0, End: 8}, Columns: []stmt.Name{name("v", "v", 7)}}},
+
+	// The select list, step 2: a select without FROM.
+	{name: "a literal without FROM", src: "select 1",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 8}, Results: []stmt.ResultColumn{{Value: lit(stmt.Integer(1), 7, 8), Text: "1"}}}},
+	{name: "a string with an alias without FROM", src: "select 'test' as value;",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 23}, Results: []stmt.ResultColumn{{Value: lit(stmt.Text("test"), 7, 13), Alias: name("value", "value", 17)}}}},
+	{name: "parameters, a call, and NULL without FROM", src: "select ? + 1 as n, lower(?), null",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 33}, Results: []stmt.ResultColumn{
+			{Value: ex(eop(stmt.ExprAdd, 7, 12, ep(1, 7), ev(stmt.Integer(1), 11, 12)), 7, 12), Alias: name("n", "n", 16)},
+			{Value: ex(ecall(stmt.FuncLower, 19, 27, ep(2, 25)), 19, 27), Text: "lower(?)"},
+			{Value: lit(stmt.Null{}, 29, 33), Text: "null"}}}},
+	{name: "a column and * without FROM", src: "select v, *", want: &stmt.Select{Span: stmt.Span{Start: 0, End: 11}, Results: []stmt.ResultColumn{{Column: name("v", "v", 7)}, {Star: true}}}},
+	{name: "WHERE without FROM", src: "select 1 where ? > 0", err: "s4ql: not supported: WHERE without FROM (at offset 9)"},
+	{name: "WHERE without FROM of a name that SQLite does not find", src: "select 1 where nope = 1", err: "s4ql: not supported: WHERE without FROM (at offset 9)"},
+	{name: "ORDER BY without FROM", src: "select 1 as n order by n", err: "s4ql: not supported: ORDER BY without FROM (at offset 14)"},
+	{name: "LIMIT without FROM", src: "select 1 limit 1", err: "s4ql: not supported: LIMIT without FROM (at offset 9)"},
+	{name: "a refused result column without FROM before its WHERE", src: "select count(*) where 1", err: "s4ql: not supported: function other than lower or hex (at offset 7)"},
+	{name: "an alias without AS without FROM", src: "select 1 n", err: "s4ql: not supported: alias without AS (at offset 9)"},
+	{name: "DISTINCT without FROM", src: "select distinct 1", err: "s4ql: not supported: DISTINCT or ALL (at offset 7)"},
+	{name: "a comparison without FROM", src: "select 1 = 1", err: "s4ql: not supported: comparison as a result column (at offset 7)"},
+	{name: "a literal in parentheses without FROM", src: "select (1)", err: "s4ql: not supported: parentheses (at offset 7)"},
+	{name: "EXISTS without FROM", src: "select exists (select 1)", err: "s4ql: not supported: EXISTS (at offset 7)"},
+	{name: "GROUP BY without FROM", src: "select 1 group by 1", err: "s4ql: not supported: GROUP BY clause (at offset 9)"},
+	{name: "a compound of selects without FROM", src: "select 1 union select 2", err: "s4ql: not supported: compound SELECT (at offset 9)"},
+	{name: "WHERE without FROM and without a condition", src: "select 1 where", err: "incomplete input"},
 	{name: "a column and where", src: "select v from t where v = ?",
 		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 27}, Table: name("t", "t", 14), Columns: []stmt.Name{name("v", "v", 7)}, Where: []stmt.Condition{cond(name("v", "v", 22), stmt.OpEqual, param(1, 26))}}},
 
@@ -2720,6 +2748,38 @@ func TestCheck(t *testing.T) {
 		for i, which := range []string{"no row", "some rows", "every row"} {
 			is.True(t, resultsReads[i].Load() > before[i], "no select read "+which)
 		}
+	})
+
+	t.Run("should take a select without FROM of values, which gives one row, and a * or a name in it, for which SQLite gives its error", func(t *testing.T) {
+		before := withoutFromReads.Load()
+		for _, src := range []string{
+			"select 1",
+			"select 'test' as value",
+			"select ? + 1 as n, lower(?), null",
+			"select 1, 1.5, 'x', x'ff', x'', null, -1, -0.0, 9223372036854775807, -9223372036854775808",
+			"select 1 + 2 * 3, (1 + 2) * 3, 7 / 2, 7.0 / 2, -(1 - 3), 'a' || 'b' || ?, hex('é'), lower('ÄB')",
+			"select ?, ?, ?, ?, ?, ?, ?, ?",
+			"select 1 as a, 2 as a, 3 as \"A b\"",
+			"select 1  +  1 /* c */ , 2 -- c\n",
+			"select 4 /* e */ ",
+			"select 4 /* e */ ; -- f",
+			"SELECT (1 + 1), ? AS v;",
+			"select 1 / (1 - 1)",
+			"select 9223372036854775807 + 1",
+			"select *",
+			"select 1, *",
+			"select v, *",
+			"select v",
+			"select 1, v + 1",
+			`select "v"`,
+			"select lower(v) as n, w",
+			"select abort",
+		} {
+			o, s := verify(t, src)
+			is.Equal(t, supported, o, src)
+			is.True(t, !s.(*stmt.Select).HasTable(), src)
+		}
+		is.True(t, withoutFromReads.Load() > before, "no select without FROM gave its row")
 	})
 
 	t.Run("should take every keyword of SQLite that SQLite reads as the name of a column in the select list, and NULL, and no other", func(t *testing.T) {

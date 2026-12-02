@@ -243,6 +243,37 @@ func TestEngine_report(t *testing.T) {
 		is.Equal(t, "1", h.events[len(h.events)-1][attrRows])
 	})
 
+	t.Run("should read a select without FROM in a read transaction, refused without the lease, and give its event the empty table and no access", func(t *testing.T) {
+		h := &recorder{}
+		f := newFake().with("t1", []string{"v1"}, []int64{1})
+		conn := newLoggedConn(f, bugs{}, h)
+
+		rows, err := conn.Query(t.Context(), "select 1 as n")
+		is.NotError(t, err)
+		is.Equal(t, 1, f.open)
+		n := 0
+		for _, err := range rows.All() {
+			is.NotError(t, err)
+			n++
+		}
+		is.Equal(t, 1, n)
+		is.Equal(t, 0, f.open)
+		is.Equal(t, fmt.Sprintf("map[msg:statement outcome:ok statement.kind:select statement.position:%v statement.rows:1 statement.table:]", empty), h.last())
+
+		f.readFails = core.ErrNoLease
+		_, err = conn.Query(t.Context(), "select 1")
+		is.True(t, errors.Is(err, core.ErrNoLease))
+		is.Equal(t, "map[error:no valid lease msg:statement outcome:refused statement.kind:select statement.rows:0 statement.table:]", h.last())
+		_, err = conn.Exec(t.Context(), "select 1")
+		is.True(t, errors.Is(err, core.ErrNoLease))
+		f.readFails = nil
+
+		_, err = conn.Exec(t.Context(), "select *")
+		is.Equal(t, "no tables specified", err.Error())
+		is.Equal(t, 0, f.open)
+		is.Equal(t, fmt.Sprintf("map[error:no tables specified msg:statement outcome:sqlite_error sqlite.code:1 sqlite.extended_code:1 statement.kind:select statement.position:%v statement.rows:0 statement.table:]", empty), h.last())
+	})
+
 	t.Run("should give the number of subqueries, those that found a row, their rows read, their access, index, and order in the event, and the rows that they read among those of the statement", func(t *testing.T) {
 		// reading of the event e: its attributes of the reading of its subqueries and of its own.
 		reading := func(e map[string]string) string {

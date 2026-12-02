@@ -1,6 +1,6 @@
 # The select list
 
-A richer select list, in three steps. Step 1, built on 2026-12-02 on branch `select-list`, is expressions and `as` aliases as result columns of `select ... from <table>`. Markus agreed the step with the words "Leave out count(*) for now, otherwise agreed". The later steps are a `select` without `from` and `exists`, and the aggregates.
+A richer select list, in three steps. Step 1, built on 2026-12-02 on branch `select-list`, is expressions and `as` aliases as result columns of `select ... from <table>`. Markus agreed the step with the words "Leave out count(*) for now, otherwise agreed". Step 2, built on 2026-12-02 on branch `select-no-from`, is a `select` without `from`. Step 3 is `exists`, with a comparison as a result column; the aggregates come later.
 
 ## Step 1: expressions and aliases
 
@@ -100,3 +100,89 @@ Of its low findings, `resultList.first` was removed: an ORDER BY of an alias aft
 - **The tie-break in reverse** of `sortRows`, for a scan that runs backward, is not observable in a test, since an order that ties gives its rows as a multiset.
 - **The event of a query sorted in memory** has no `statement.order`, since the access orders nothing; the engine's README says that a query with `order by` has it.
 - **Two forms of a select list.** `stmt.Select.Columns` and `Select.Results`, and the plan's `Project.Columns` and `Project.Results`, stand side by side, with two operators and two lookups of `order by`. The models of the generated checks read `Columns == nil` as `*`, which a select with `Results` breaks once the generators write one. Since formats break freely, `Results` could become the only form.
+
+## Step 2: a select without FROM
+
+```sql
+select 1;
+select 'test' as value;
+select ? + 1 as n, lower(?), null;
+```
+
+glue's ping is `select 1`, and its tests use `select 'test' as value`.
+
+### What is supported
+
+- `select` and a select list without `from` gives exactly one row. A result column is any value that step 1 takes: a literal, `null`, a `?`, arithmetic, `||`, `lower`, and `hex`, each with an alias with `as` or without one.
+- It runs wherever a select runs through the driver: `Query`, `QueryRow`, and `Exec`, prepared and run again with other arguments, outside a transaction, and in a write and a read-only transaction.
+- The names and declared types follow step 1: the alias, or SQLite's name of the expression, and no declared type. The name of the last value of a statement without a semicolon runs to the end of the text, comments included, as SQLite names it: `select 4 /* e */` names its column `4 /* e */`.
+
+### What SQLite gives, and s4ql with it
+
+- A `*` anywhere in the list: `no tables specified`, also after a name that SQLite does not find (`select x, *`).
+- A name: `no such column: x`, for the first in the text, also where a table has a column of that name, and with the question about a string literal for a name in double quotes. An alias is no name there: `select 1 as a, a` gives `no such column: a`.
+- Above 2,000 result columns: `too many columns in result set`, before both, where a `*` counts as no column (`select 1, ..., 1, *` with 2,000 values gives `no tables specified`, with 2,001 the error of the columns).
+- Then the lengths and the types of the list, as in step 1, and SQLite's syntax errors before everything, such as `incomplete input` for `select 1 where`.
+
+### What is refused
+
+Each with s4ql's `not supported` error, at the first token of the clause:
+
+- `where`: "WHERE without FROM", also where SQLite gives `no such column` for a name of the select list (`select k where 0`), since that is no syntax error.
+- `order by`: "ORDER BY without FROM".
+- `limit`: "LIMIT without FROM".
+- Everything step 1 refuses keeps its name: an alias without `as` ("alias without AS"), aggregates and `count(*)` ("function other than lower or hex"), `distinct` ("DISTINCT or ALL"), a comparison or `is` ("comparison as a result column"), `(1)` ("parentheses"), `exists` ("EXISTS"), and so do the other clauses after a select list, such as `group by` ("GROUP BY clause") and `union` ("compound SELECT").
+- **A subquery without `from`** stays refused as "SELECT without FROM", at its closing parenthesis: `where k = (select k)`. Its select list takes only a column or `*`, which without a table is a correlated name (refused) or `no tables specified`; supporting a value there, such as `(select 1)`, needs the select list of a subquery to grow first.
+
+### The rules decided
+
+- **A read like any other.** The engine projects one row of no values (`engine.oneRow`) in the read transaction of every query, so the statement needs the instance to serve, refuses with `ErrNotServing` where it does not, and fails after a stop or a close as any read does. There is no path that answers without the instance.
+- **The order of the checks.** `too many columns in result set`, then `no tables specified`, then `no such column`, then the lengths of the list, then its types (`engine.build.withoutTable`).
+- **When a value is computed.** A literal or a `?` alone with the lengths, before any row; an expression when the row is given, so its evaluation error comes from the first `Next`, through `Rows.Err`, or from `QueryRow.Scan`, and through `Exec`. `select 1 / (1 - 1)` is s4ql's division by zero, where SQLite gives `null`, as everywhere.
+- **A literal or argument too long** gives `string or blob too big` before any row, by the rule for a text without a column; SQLite gives it at its one row, so the answers agree.
+- **Telemetry.** The event has `statement.kind` select and the empty `statement.table`, as a drop index has, and none of the attributes of an access (`statement.access`, `.rows_read`, `.direction`, `.order`), since it reads no table; the span has no collection name.
+- **The plan.** A `Project` over a `Values` of one row of no values, which `Format` prints as `values ()`. `stmt.Select.Table` is the zero `Name`, which `Select.HasTable` reports. `engine.NewPlan` panics for a select without a table that has a WHERE, an ORDER BY, a LIMIT, or a subquery, so that a pass that let one through gives no row that ignores it.
+
+### How it is checked
+
+- The statement pass: cases in `checkCases` and a subtest of `TestCheck`, each accepted text run in SQLite by `checkWithoutFrom` (the error for `*` and a name, else one row with its names and the values of a parenthesized reference text and of the canonical text). The near miss `select v` of `TestGenerate_nearMisses` became `select v where 1`.
+- The engine: seven subtests of `TestEngine_selectList` on two engines (against SQLite: rows and names with arguments of each type, the errors in their order, the refusals, the types of arguments, the timing of an evaluation error, the length limit; and a context that has ended), the plan, three cases of `TestEngine_errors`, a subtest of `TestEngine_report` (the read transaction, the refusal without the lease, the event), and `TestBuild` for the plans that no statement gives.
+- The driver: five subtests of `TestSelectList` in `conn_test.go`.
+- The fuzzed pairs: seeds of `FuzzSQL`, and the sequence "a select without FROM" of `drivercheck`, which runs in both kinds of transaction. A select without FROM with `Results` goes through `pair.checkSelectList` and its excuse, which covers the evaluation errors; one with `*` or a name compares SQLite's error exactly. In `drivercheck`, whose second build of SQLite has DQS on, the first name in double quotes of a select without FROM gets the pinned build's error through `pair.quoted` (`missingWithoutFrom`), and `QueryRow` compares its one row. An error of a select list that SQLite gives when it prepares the text and s4ql when it runs the statement, `no such column`, `no tables specified`, and `too many columns in result set`, is excused there as for every statement (`atPrepare`), and a select list run with another number of arguments than its parameters is judged by `pair.checkArguments`.
+- Planted one at a time and taken out, each failing the tests named:
+  - two rows: three subtests of `TestEngine_selectList`, `TestEngine_report`, two subtests of `TestSelectList`;
+  - no row: four subtests of `TestEngine_selectList`, `TestEngine_report`, three subtests of `TestSelectList`;
+  - `where` read and ignored: three cases of `TestCheck`, the refusals subtests of `TestEngine_selectList` and `TestSelectList`;
+  - the first argument bound twice: three subtests of `TestEngine_selectList`, three of `TestSelectList`;
+  - `no tables specified` replaced by a refusal: `TestEngine_errors`, `TestEngine_report`, the errors subtest of `TestEngine_selectList`, two subtests of `TestSelectList`, and both runs of the `drivercheck` sequence;
+  - `no such column` before `no tables specified`: `TestEngine_errors`, the errors subtests of `TestEngine_selectList` and `TestSelectList`;
+  - expressions computed before the first row: the timing subtests of `TestEngine_selectList` and `TestSelectList`;
+  - the row given without the read transaction: `TestEngine_report` and the subtest of `TestSelectList` on an instance that does not serve;
+  - the name of the last value cut at its last token: a subtest of `TestCheck` and the rows subtest of `TestEngine_selectList`.
+
+### The review of pull request #303
+
+An independent review on 2026-12-02 found no statement where s4ql gives another answer than SQLite, and no reachable panic, in about 230 probes through both engines and 45 through the driver. Of seven faults it planted, four were caught by no test; the fixes added a test for each, each failing under its fault:
+
+- `no such column` naming the last name of a plain list instead of the first: `select k, nope` and `select nope, k` in the errors subtest of `TestEngine_selectList`, and `select v1, nope` in `TestEngine_errors`.
+- The types of the list checked before its lengths: `select ? + 1` and `select 1, ? + 1 as n` with a text argument over the limit in the length subtest, which give `string or blob too big`, not the refusal of text in arithmetic.
+- `engine.oneRow` ignoring a context that has ended: a new subtest cancels the context between `Query` and the rows, and the rows must give `context.Canceled` and no row; a context cancelled before `Query` fails there, in the read transaction.
+- "ORDER BY without FROM" refused also where another clause comes first: `select 1 group by 1 order by 1` ("GROUP BY clause") and `select 1 window w as () order by 1 limit 1` ("WINDOW clause") in the refusals subtest. The code already named the first clause in the text; only the test was missing.
+
+The name of the last value before a semicolon (`select 4 ;`, `select 4 /* e */ ; -- f`, `select 1, 'x' -- tail` and a semicolon on the next line) is now in the rows subtest of `TestEngine_selectList` too, which fails when the name runs to the end of the text before a last semicolon. A statement of several in one text has no engine or driver test of its names: `Query` refuses a second statement, and `ExecAll` gives no columns, so only the statement pass (`TestCheck`) sees them.
+
+Two comments were rewrapped (`withoutTable`, and `checkSelectList` in `drivercheck`).
+
+**The failing `FuzzSQL` input was a bug in the test, from step 1.** `select .2/(1 - v1) as n from t1 order by n` fails two rows of `t1` with an overflow and a division by zero, and which comes first depends on the direction of the scan, which is drawn for each query; the rules allow both. `pair.bothWays` accepts two different evaluation errors only for a statement that `expressed` reports, and neither `expressed` nor `stmttest.ArithmeticSites` looked at `Select.Results`, so the messages were compared exactly. Now `bothWays` takes such a select too (`listed`), and `ArithmeticSites` gives each expression of the select list a site (`ArithmeticSite.Result`), guarded by the whole `where`, as SET is. `pair.justify` then accepts the other run's error only where SQLite's result of that operator shows the quirk for a row that the `where` holds for; an expression without a column in the select list of a select from a table needs such a row too (`QuirkQuery`). Where the select list is the only arithmetic, both paths compute it on the same rows, so an evaluation error by one path and no error by the other fails the pair (`listedBothWays`). `expressed` stays as it was, so the other checks that it gates (`everyPath`, `checkAccess`, the tallies of `reach`) are unchanged, and the checks of text that model SET and the `where` skip the sites of the select list (`unlistedSites`). The engine did not change. The input and `select .2/(1 - v1) from t1` are in the committed corpus of `FuzzSQL`, and a subtest of `TestPair_arithmetic` runs the review's smallest example, `select 1 / k + k * 2 from t` on the rows 0 and 9223372036854775807, with the directions of the scans from a fixed seed, and requires that both errors are accepted, that the pair reached two different errors, and that three wrong ones and an error by one path beside rows by the other are not.
+
+### Open
+
+- **The generated checks** do not write a select without FROM; the planted bugs of the simulation, the driver's generated test, and mutation testing of this step are not done.
+- **`where`, `order by`, and `limit` without `from`** stay refused until something needs them; SQLite takes them, and `where` gives zero or one row.
+- **A subquery without `from`**, as above.
+- **The excuse of the fuzzed pairs** (`excusedSelectList`) now also lets through any refusal, evaluation error, or `string or blob too big` of a select without FROM where SQLite gives its row, as it does for step 1, without checking that SQLite's own value justifies the error.
+- **A name in double quotes in an expression of a select with FROM** (`select "nope" + 1 from t`) still fails `drivercheck`'s `checkSelectList` against the build with DQS on, from step 1; `pair.quoted` could take it as it now takes a select without FROM.
+- **`FuzzSQL` found `select .2/(1 - v1) as n from t1 order by n`** (input `64c5199df97a24fa`, with `bool(true)`), whose two instances give an overflow and a division by zero, by the rules and by the path. It was a bug in the test from step 1, and is fixed; see the review of pull request #303 above.
+- **The judgement of an evaluation error of the select list is looser than the rules in two ways.** A site of the select list is guarded by the whole `where` only, so `justify` accepts an error of a later result column of a row whose earlier result column fails first (`select k * 2, k + k from t` on the largest `k` accepts an overflow at `k + k`), as it does for SET; and it does not leave out the rows past a `limit`. Where one path gives a text too long and the other an evaluation error, of a select whose text and arithmetic are both only in its select list, the pair still compares the messages exactly, since `textIn` does not look at the select list. Each is to be replaced when the generated checks of the select list bring rules, as `pair.checkArithmetic` has for the `where`.
+- **`pair.quoted` in `drivercheck` accepts the pinned build's error at any stage after Prepare.** A wrong s4ql that returned the columns from `Query` and gave `no such column` only from `Rows.Next` would pass. The engine tests fix the stage, so this is low.
+- **`pair.checkArguments` in `drivercheck` lets s4ql's own parameter count judge itself.** Each run of a select list with another number of arguments than its parameters must give `engine.Check`'s error, so a miscount by the statement pass would be repeated by the check and excused. Before step 2 such a select list was compared with mattn's driver. The engine and driver tests that bind arguments in a select without FROM would catch a miscount.

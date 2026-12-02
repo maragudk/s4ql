@@ -850,7 +850,7 @@ var nearMisses = map[string][]string{
 		"select distinct %[2]v from %[1]v",
 		"select %[2]v from %[1]v where 1",
 		"select %[2]v from %[1]v, u",
-		"select %[2]v",
+		"select %[2]v where 1",
 		"select %[2]v, from %[1]v",
 		"select , %[2]v from %[1]v",
 		"select * from main.%[1]v",

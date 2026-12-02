@@ -299,7 +299,8 @@ func PathAccessOf(src string, ct *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIn
 }
 
 // Access of the rows of a query: how its scan reads the rows of its table, with the direction that
-// the engine drew for it, and false for rows of a statement that is no query.
+// the engine drew for it, and false for rows of a statement that is no query or of a select without
+// FROM, which reads no table.
 func (r *Rows) Access() (Access, bool) {
 	scan := scanOf(r.src)
 	if scan == nil {

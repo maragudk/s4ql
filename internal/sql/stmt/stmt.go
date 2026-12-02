@@ -568,9 +568,13 @@ func (e Expression) parameters() int {
 
 // Select of the rows of one table that meet the conditions of its WHERE clause, or of every row, with
 // the columns that it names, or every column, in the order of its ORDER BY clause, and at most as
-// many as its LIMIT clause says.
+// many as its LIMIT clause says. A select without FROM has no table, and gives one row.
 type Select struct {
-	Span  Span
+	Span Span
+	// Table of the FROM clause, or the zero Name for a select without FROM, as [Select.HasTable]
+	// reports. A select without FROM has no WHERE, no ORDER BY, no LIMIT, and no subqueries, and is
+	// never a subquery. Its select list names no table, so SQLite gives `no tables specified` for a *
+	// in it, and `no such column` for a name, which the pass does not decide.
 	Table Name
 	// Columns that the select list names, in the order of the text, each as often as the list names
 	// it, or nil for *, which is every column in the order of the table. This holds for a select list
@@ -621,6 +625,11 @@ type Select struct {
 	// which SQLite takes it for when its own table does not have it, depends on the tables, so it is
 	// not decided here.
 	Subqueries []Select
+}
+
+// HasTable reports whether the select has a FROM clause, and so a table.
+func (s *Select) HasTable() bool {
+	return s.Table.Raw != ""
 }
 
 // Limited reports whether the statement has a LIMIT clause.

@@ -2410,18 +2410,27 @@ func (p *pair) bothWays(c stmttest.Call, got answer) string {
 		otherAnswer := all
 		p.otherOrdered = &otherAnswer
 	}
-	if isSelect && expressed(s) && (got.err == evaluationError || all.err == evaluationError) && all.message != got.message {
+	if isSelect && (expressed(s) || listed(s)) && (got.err == evaluationError || all.err == evaluationError) && all.message != got.message {
 		// Which rows a select with arithmetic computes depends on its access, which may stop an
 		// evaluation error: an error of the other instance must be justified as [pair.justify] says, and
-		// one of the instance is, by [pair.step].
-		if all.err != evaluationError {
+		// one of the instance is, by [pair.step]. A select whose arithmetic is only in its select list
+		// computes it on the same rows by every path, in another order: where one path fails, the other
+		// fails too, maybe with another error, on another row.
+		if failure := listedBothWays(expressed(s), got, all); failure != "" {
+			return fmt.Sprintf("%q with %#v: by the path %+v, %v", c.Src, c.Args, path, failure)
+		}
+		switch {
+		case all.err == evaluationError:
+			if why := p.justify(s, oracleArgs(c.Args), all.eval); why != "" {
+				return fmt.Sprintf("%q with %#v: by the path %+v, the engine gives %q, which %v", c.Src, c.Args, path, all.message, why)
+			}
+			p.count("evaluation error by one path and not by another")
+			return ""
+		case expressed(s):
 			return ""
 		}
-		if why := p.justify(s, oracleArgs(c.Args), all.eval); why != "" {
-			return fmt.Sprintf("%q with %#v: by the path %+v, the engine gives %q, which %v", c.Src, c.Args, path, all.message, why)
-		}
-		p.count("evaluation error by one path and not by another")
-		return ""
+		// Another error of the other instance, of a select whose arithmetic is only in its select
+		// list, is judged below as of any select.
 	}
 	if isSelect && textIn(s) && (got.err == tooBig || all.err == tooBig) && all.err != got.err {
 		// Which rows a select with text computes depends on its access too, and a text that is too
@@ -2497,6 +2506,20 @@ func (p *pair) bothWays(c stmttest.Call, got answer) string {
 			rows, allRows = allRows, rows
 		}
 		return fmt.Sprintf("%q with %#v: after it, the table holds\n%v\nby the key, and\n%v\nwith every row read", c.Src, c.Args, rows, allRows)
+	}
+	return ""
+}
+
+// listedBothWays judges the answers of a select with arithmetic in its select list, got by the rules
+// and all by another path, of which one is an evaluation error and the other not the same, where the
+// select has no arithmetic elsewhere, as whereArithmetic reports: the other must fail too, since both
+// compute the select list on the same rows. It gives what is wrong, or "".
+func listedBothWays(whereArithmetic bool, got, all answer) string {
+	if whereArithmetic {
+		return ""
+	}
+	if got.err == "" || all.err == "" {
+		return fmt.Sprintf("the engine gives %v (%q) as the rules choose and %v (%q) by the path, where the select list is computed on the same rows", got, got.message, all, all.message)
 	}
 	return ""
 }
@@ -5231,6 +5254,16 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select v1 || 'x' from t1",
 		"select 6 / (v1 - v1) as n from t1 order by n",
 		"select v1 + 1 as n from t1 where n > 0",
+		// A select without FROM, which the pair judges by [pair.checkSelectList], or as any other
+		// statement where SQLite gives `no tables specified` or `no such column`.
+		"select 1",
+		"select ? + 1 as n, lower(?), null",
+		"select 'test' as value",
+		"select 1 / (1 - 1)",
+		"select *",
+		"select v1",
+		"select 1 where 1",
+		"select 1 as n order by n limit 1",
 	} {
 		add(src, i%2 == 1)
 	}

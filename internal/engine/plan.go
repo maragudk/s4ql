@@ -150,6 +150,7 @@ type Delete struct {
 
 // Query gives the rows of Root: a [*Project], over a [*Limit] if the select has a LIMIT, over an
 // [*Order] if it has an ORDER BY, over a [*Filter] if it has a WHERE, over the [*Scan] of its table.
+// A select without FROM has a [*Project] over a [*Values] of one row of no values, and nothing else.
 //
 // Subqueries holds the scalar subqueries of its WHERE, in the order of the text, each a Query of the
 // same shape whose Project has one column, or `*`, and whose own Subqueries is nil; a [*Subquery] of
@@ -333,7 +334,8 @@ func (*Arithmetic) expr()  {}
 // their WHERE have the [*Query] of each in their Subqueries, and a [*Subquery] as the value of the
 // condition that compares a column with it. An arithmetic expression of a value is an
 // [*Arithmetic], and one that a condition tests is its Expression. A select list of
-// [stmt.Select.Results] is the Results of its [*Project].
+// [stmt.Select.Results] is the Results of its [*Project], which a select without FROM projects from a
+// [*Values] of one row.
 func NewPlan(s stmt.Statement) Plan {
 	switch s := s.(type) {
 	case *stmt.CreateTable:
@@ -374,9 +376,16 @@ func NewPlan(s stmt.Statement) Plan {
 	panic(fmt.Sprintf("engine: a statement of type %T", s))
 }
 
-// queryOf the select s, without its subqueries.
+// queryOf the select s, without its subqueries. A select without FROM projects one row of no values,
+// a [*Values], and has no clause after its select list, nor a subquery, which would change its rows.
 func queryOf(s *stmt.Select) *Query {
-	source := rowsOf(s.Table, s.Where)
+	var source Node = &Values{Rows: [][]Expr{{}}}
+	switch {
+	case s.HasTable():
+		source = rowsOf(s.Table, s.Where)
+	case s.Where != nil || s.OrderBy != nil || s.Limited() || s.Subqueries != nil:
+		panic("engine: a select without FROM with a clause after its select list")
+	}
 	if s.OrderBy != nil {
 		o := &Order{Source: source}
 		for _, c := range s.OrderBy {

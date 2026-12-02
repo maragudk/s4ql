@@ -422,23 +422,29 @@ func ArithmeticRefusal(message string) bool {
 }
 
 // ArithmeticSite of an arithmetic expression that the evaluator computes, in a statement: its tree,
-// Root, and where it is: the assignment of SET at the index Set, or the condition at the index Where
-// of the WHERE of the statement, if Sub is 0, or of its subquery of the number Sub; Set or Where is
-// -1 for the other.
+// Root, and where it is: the result column of the number Result, from 1, of the select list of a
+// select, the assignment of SET at the index Set, or the condition at the index Where of the WHERE of
+// the statement, if Sub is 0, or of its subquery of the number Sub. Result is 0, and Set or Where is
+// -1, where the site is elsewhere.
 type ArithmeticSite struct {
-	Set, Where, Sub int
-	Root            stmt.Expression
+	Result, Set, Where, Sub int
+	Root                    stmt.Expression
 }
 
-// ArithmeticSites of the select, the update, or the delete s, in the order of the text: SET, the
-// WHERE, and the WHERE of each subquery, but a column alone, which is copied or compared without the
-// evaluator.
+// ArithmeticSites of the select, the update, or the delete s, in the order of the text: the select
+// list, SET, the WHERE, and the WHERE of each subquery, but a column alone, which is copied or
+// compared without the evaluator.
 func ArithmeticSites(s stmt.Statement) []ArithmeticSite {
 	var sites []ArithmeticSite
 	add := func(e stmt.Expression, site ArithmeticSite) {
 		if e.Present() && e.Kind != stmt.ExprColumn {
 			site.Root = e
 			sites = append(sites, site)
+		}
+	}
+	if sel, ok := s.(*stmt.Select); ok {
+		for i, r := range sel.Results {
+			add(r.Value.Expression, ArithmeticSite{Result: i + 1, Set: -1, Where: -1})
 		}
 	}
 	if u, ok := s.(*stmt.Update); ok {
@@ -508,13 +514,14 @@ func Quirk(n stmt.Expression, kind error, args []any) (string, []any) {
 // QuirkQuery of the operator n of the site of the statement s, of the kind, with the arguments args: a
 // select that gives a row where SQLite shows the quirk of n, as [Quirk] says, for a row of the table
 // of the site that every condition of guard holds for, or, where the root of the site has no column,
-// for its one value, which needs no row. The conditions of guard are of the table of the site, those
-// of the statement or of the subquery of the site, and a subquery among their values is written as
-// the subquery of the statement is, unless subqueries gives the value that the engine computed for it,
-// by its number from 1.
+// for its one value, which needs no row; but in the select list of a select from a table, which
+// computes it only for a row that guard holds for, it needs such a row too. The conditions of guard
+// are of the table of the site, those of the statement or of the subquery of the site, and a subquery
+// among their values is written as the subquery of the statement is, unless subqueries gives the
+// value that the engine computed for it, by its number from 1.
 func QuirkQuery(s stmt.Statement, site ArithmeticSite, n stmt.Expression, kind error, guard []stmt.Condition, subqueries []stmt.Term, args []any) (string, []any) {
 	condition, bound := Quirk(n, kind, args)
-	if !site.Root.HasColumn() {
+	if !site.Root.HasColumn() && (site.Result == 0 || !s.(*stmt.Select).HasTable()) {
 		return "select 1 where " + condition, bound
 	}
 	table := tableOf(s)
@@ -556,14 +563,14 @@ func tableOf(s stmt.Statement) stmt.Name {
 // SiteGuard of the site of the statement s: the conditions that a row holds for where the documented
 // rule may evaluate the expression of the site on it, of the table of the site: those before the
 // condition of the site in the order of the text, of the WHERE of the statement or of its subquery,
-// or, for SET, every condition of the WHERE. A row that a condition after it rules out, as a bound of
-// the access may, is such a row too: the rule does not decide it.
+// or, for SET and the select list, every condition of the WHERE. A row that a condition after it
+// rules out, as a bound of the access may, is such a row too: the rule does not decide it.
 func SiteGuard(s stmt.Statement, site ArithmeticSite) []stmt.Condition {
 	where, subs := whereOf(s)
 	if site.Sub > 0 {
 		where = subs[site.Sub-1].Where
 	}
-	if site.Set >= 0 {
+	if site.Set >= 0 || site.Result > 0 {
 		return where
 	}
 	return where[:site.Where]
@@ -582,15 +589,16 @@ func Justify(s stmt.Statement, args []any, kind error, op stmt.ExpressionKind, o
 }
 
 // JustifyWithin is [Justify] for a statement whose access is known: a row of a site of the WHERE of
-// the statement s, not of SET or of a subquery, must also be one that every condition of access holds
-// for, which are conditions of the table of s with literal values, as of the range of the rows that
-// the access of s reads. SET needs no such row, since a row that the whole WHERE holds for is one
-// that the access reads. Without conditions, it is [Justify].
+// the statement s, not of SET, of the select list, or of a subquery, must also be one that every
+// condition of access holds for, which are conditions of the table of s with literal values, as of
+// the range of the rows that the access of s reads. SET and the select list need no such row, since
+// a row that the whole WHERE holds for is one that the access reads. Without conditions, it is
+// [Justify].
 func JustifyWithin(s stmt.Statement, args []any, kind error, op stmt.ExpressionKind, offset int, subqueries []stmt.Term, access []stmt.Condition, rows func(src string, args []any) bool) string {
 	at := false
 	for _, site := range ArithmeticSites(s) {
 		guard := SiteGuard(s, site)
-		if site.Set < 0 && site.Sub == 0 && access != nil {
+		if site.Set < 0 && site.Result == 0 && site.Sub == 0 && access != nil {
 			guard = slices.Concat(access, guard)
 		}
 		for _, n := range Operators(site.Root) {

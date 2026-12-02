@@ -48,7 +48,8 @@ type source interface {
 	rowSource
 	// columns of each row.
 	columns() []Column
-	// scanned is the scan that reads the rows of the table that the rows of the source come from.
+	// scanned is the scan that reads the rows of the table that the rows of the source come from, or
+	// nil for rows of no table, of a select without FROM.
 	scanned() *scan
 }
 
@@ -102,8 +103,14 @@ func (s *scan) scanned() *scan {
 }
 
 func (s *scan) columns() []Column {
-	cs := make([]Column, len(s.table.GetColumns()))
-	for i, c := range s.table.GetColumns() {
+	return tableColumns(s.table)
+}
+
+// tableColumns of the table t: each column, in the order of the table, with its name and its declared
+// type.
+func tableColumns(t *s4qlpb.CreateTable) []Column {
+	cs := make([]Column, len(t.GetColumns()))
+	for i, c := range t.GetColumns() {
 		cs[i] = Column{Name: c.GetName(), DeclType: typeName(c.GetType())}
 	}
 	return cs
@@ -1188,6 +1195,9 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 		}
 		return b.filter(ctx, n, src)
 	case *Project:
+		if v, ok := n.Source.(*Values); ok {
+			return b.withoutTable(n, v)
+		}
 		// SQLite resolves the names of the select list before those of the WHERE, and those before the
 		// names of the ORDER BY, so the nodes below the projection are built after it, in that order.
 		inner := n.Source
@@ -1217,7 +1227,7 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 			return nil, err
 		}
 		if n.Results != nil {
-			list, err := newResultList(n, src.(*scan))
+			list, err := newResultList(n, src.(*scan).table)
 			if err != nil {
 				return nil, err
 			}
