@@ -1,0 +1,455 @@
+package engine
+
+import (
+	"context"
+	"iter"
+	"slices"
+
+	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/expr"
+	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sql/stmt"
+)
+
+// The select list of a query of [Project.Results]: any mix of `*`, columns, literals, parameters,
+// and expressions, each column and value with an alias or without. The build checks it in SQLite's
+// order, each part of it before the same part of the WHERE:
+//
+//   - The names of the select list come first, once the table is found, each result column a walk of
+//     its own, as [resolver] says: SQLite resolves the result columns in their order and stops after
+//     the first with an error. Then come the names of the WHERE, in which a name that the table does
+//     not have and that is an alias is taken, as SQLite takes it for the value of its result column,
+//     and the names of the ORDER BY, in which an alias names its result column, as the statement pass
+//     says ([stmt.OrderColumn.Result]). A name of a subquery that is an alias is correlated.
+//   - Once SQLite would have given every error of the names, s4ql refuses an alias in WHERE and a
+//     correlated subquery, the first in the text, as [build.refusedNames] says.
+//   - Then the lengths: a name of a result column longer than the length limit gives SQLite's `string
+//     or blob too big`, which SQLite gives when it prepares the statement and names its columns. So
+//     does a literal or an argument of the select list longer than the limit, in the order of the
+//     text, and then those of the WHERE.
+//   - Then the types: each expression is checked and bound, as [bindExpression] says, and then the
+//     values of the WHERE. A result column needs no type of its own: it gives its value as it is.
+//
+// A result column is computed when its row is given, after the WHERE, the ORDER BY, and the LIMIT
+// have chosen the rows, as SQLite computes a result column that it does not sort by. So `select 1/0
+// from t limit 0` gives no error, and the evaluation error of the third row comes with that row. An
+// expression that the ORDER BY sorts by through its alias is computed for every row that passes the
+// WHERE, before any row is given, as SQLite computes the keys of its sort: see [sortRows]. Its value
+// serves the result column too.
+
+// resultList of a query of [Project.Results], as the build resolves it on the table of its scan.
+type resultList struct {
+	results []ResultColumn
+	// items give the columns of each row, one for each column of the query: `*` has one for each
+	// column of the table.
+	items   []resultItem
+	columns []Column
+	// first is the index in items of the first item of each result column.
+	first []int
+	// aliases of the result columns, by their folds.
+	aliases map[string]bool
+	// inWhere is the first name of the WHERE that SQLite takes for an alias, or nil.
+	inWhere *stmt.Name
+}
+
+// resultItem gives a column of the rows of a [resultList]: the column of the table at position, or
+// else the value of plain, a literal or a parameter, which the build evaluates, or else the value of
+// arithmetic, which it binds as bound. key is the position in a row of a [sortRows] of the value of
+// the item, which the sort computes, or -1.
+type resultItem struct {
+	position   int
+	plain      Expr
+	value      *s4qlpb.Value
+	arithmetic *Arithmetic
+	bound      *expr.Bound
+	key        int
+}
+
+// newResultList of the select list of p, on the table of the scan s: SQLite's `no such column` for
+// the first result column, in the order of the text, that names a column that the table does not
+// have, as [resolver.all] gives it for an expression. The column of `*` and of a column alone has the
+// name of the column in the table, and its declared type; a column with an alias has the alias as
+// its name, and a value without one its [ResultColumn.Text], with no declared type.
+func newResultList(p *Project, s *scan) (*resultList, error) {
+	t := s.table
+	of := columnPositions(t)
+	columns := s.columns()
+	r := &resultList{results: p.Results, aliases: map[string]bool{}}
+	found := func(name stmt.Name) bool {
+		_, ok := of[name.Fold()]
+		return ok
+	}
+	for _, c := range p.Results {
+		name := c.Alias.Value
+		r.first = append(r.first, len(r.items))
+		switch {
+		case c.Star:
+			for i, column := range columns {
+				r.items = append(r.items, resultItem{position: i, key: -1})
+				r.columns = append(r.columns, column)
+			}
+			continue
+		case c.Value == nil:
+			position, ok := of[c.Column.Fold()]
+			if !ok {
+				return nil, noSuchResultColumn(c.Column)
+			}
+			if c.Alias == (stmt.Name{}) {
+				name = columns[position].Name
+			}
+			r.items = append(r.items, resultItem{position: position, key: -1})
+			r.columns = append(r.columns, Column{Name: name, DeclType: columns[position].DeclType})
+		default:
+			item := resultItem{position: -1, key: -1}
+			switch v := c.Value.(type) {
+			case *Arithmetic:
+				n := &resolver{found: found}
+				if missing, stop := n.all(v.Expression); stop {
+					return nil, noSuchResultColumn(missing)
+				}
+				item.arithmetic = v
+			case *Integer, *Real, *Text, *Blob, *Null, *Parameter:
+				item.plain = v
+			default:
+				return nil, internalError("a result column of a value of type %T", c.Value)
+			}
+			if c.Alias == (stmt.Name{}) {
+				name = c.Text
+			}
+			r.items = append(r.items, item)
+			r.columns = append(r.columns, Column{Name: name})
+		}
+		if c.Alias != (stmt.Name{}) {
+			r.aliases[c.Alias.Fold()] = true
+		}
+	}
+	return r, nil
+}
+
+// item of the result column of the number k, from 1, which is not `*`: the index of its item.
+func (r *resultList) item(k int) (int, error) {
+	if k < 1 || k > len(r.results) || r.results[k-1].Star {
+		return 0, internalError("an ORDER BY of the result column %v of %v", k, len(r.results))
+	}
+	return r.first[k-1], nil
+}
+
+// lookup the name of a condition of the WHERE of the statement in the table whose columns are of:
+// the position of its column and true; or, for a name that the table does not have and that is an
+// alias, -1 and true, as SQLite takes it, and r records the first such name, which
+// [build.refusedNames] refuses; or false.
+func (r *resultList) lookup(of map[string]int, name stmt.Name) (int, bool) {
+	if position, ok := of[name.Fold()]; ok {
+		return position, true
+	}
+	if !r.aliases[name.Fold()] {
+		return 0, false
+	}
+	if r.inWhere == nil {
+		r.inWhere = &name
+	}
+	return -1, true
+}
+
+// orderKeys of the ORDER BY o of the query, on the table t: SQLite's `no such column` for the first
+// name, in the order of the text, that is no alias and that t does not have. An alias of a column
+// alone orders by that column. An alias of a literal or a parameter orders by one value for every
+// row, so it orders nothing and has no key. columns are the keys of the access, which delivers or
+// sorts them, and nil if an alias of an expression is among them, which keys holds then, to be sorted
+// as [sortRows] sorts them. total holds the columns among them, by which [totalOrder] decides
+// whether the order is total.
+func (r *resultList) orderKeys(t *s4qlpb.CreateTable, o *Order) (columns, total []core.KeyColumn, keys []sortKey, err error) {
+	of := columnPositions(t)
+	total = []core.KeyColumn{}
+	// computed is the position in a row of a sort of the value of the next expression, after the
+	// columns of the table.
+	computed := len(t.GetColumns())
+	for _, c := range o.Columns {
+		var position int
+		var item *resultItem
+		switch {
+		case c.Result == 0:
+			var ok bool
+			if position, ok = of[c.Column.Fold()]; !ok {
+				return nil, nil, nil, noSuchResultColumn(c.Column)
+			}
+		default:
+			i, err := r.item(c.Result)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			switch it := &r.items[i]; {
+			case it.position >= 0:
+				position = it.position
+			case it.arithmetic != nil:
+				position, item = computed, it
+				computed++
+			default:
+				continue
+			}
+		}
+		if item == nil {
+			total = append(total, core.KeyColumn{Position: position, Descending: c.Descending})
+		}
+		keys = append(keys, sortKey{position: position, item: item, descending: c.Descending})
+	}
+	if computed == len(t.GetColumns()) {
+		return total, total, nil, nil
+	}
+	// The values of the expressions serve their result columns too.
+	for _, k := range keys {
+		if k.item != nil {
+			k.item.key = k.position
+		}
+	}
+	return nil, total, keys, nil
+}
+
+// lengths of the select list: SQLite's `string or blob too big` for the first name of a result column
+// longer than limit bytes, and then for the first literal or argument, in the order of the text,
+// longer than limit, also of an expression. The value of a literal or a parameter alone is evaluated
+// here.
+func (r *resultList) lengths(args []*s4qlpb.Value, limit int) error {
+	for _, c := range r.columns {
+		if len(c.Name) > limit {
+			return tooBig()
+		}
+	}
+	for i := range r.items {
+		it := &r.items[i]
+		switch {
+		case it.plain != nil:
+			v, err := eval(it.plain, args)
+			if err != nil {
+				return err
+			}
+			if err := checkLength(v, limit); err != nil {
+				return err
+			}
+			it.value = v
+		case it.arithmetic != nil:
+			for _, n := range nodes(it.arithmetic.Expression) {
+				switch {
+				case n.Kind == stmt.ExprParameter:
+					if err := argumentLengths(n, args, limit); err != nil {
+						return err
+					}
+				case n.Kind == stmt.ExprValue:
+					if err := checkLength(literalValue(n.Value), limit); err != nil {
+						return err
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// nodes of the expression e: e and every node under it, each before its operands, so in the order of
+// the text for the leaves.
+func nodes(e stmt.Expression) []stmt.Expression {
+	all := []stmt.Expression{e}
+	for _, o := range e.Operands {
+		all = append(all, nodes(o)...)
+	}
+	return all
+}
+
+// literalValue of a literal of an expression.
+func literalValue(v stmt.Value) *s4qlpb.Value {
+	switch v := v.(type) {
+	case stmt.Text:
+		return s4qlpb.Value_builder{Text: new(string(v))}.Build()
+	case stmt.Blob:
+		return s4qlpb.Value_builder{Blob: []byte(v)}.Build()
+	}
+	return null()
+}
+
+// bind each expression of the select list on the table t, in the order of the text, with args and
+// the length limit, as [bindExpression] does: "not supported" for the first of a type that its place
+// does not take.
+func (r *resultList) bind(t *s4qlpb.CreateTable, args []*s4qlpb.Value, limit int) error {
+	for i := range r.items {
+		it := &r.items[i]
+		if it.arithmetic == nil {
+			continue
+		}
+		bound, err := bindExpression(t, it.arithmetic.Expression, args, limit)
+		if err != nil {
+			return err
+		}
+		it.bound = bound
+	}
+	return nil
+}
+
+// resultRows gives the columns of the select list of its list for each row of its source, in their
+// order. It computes each expression for the row when it gives it, but one that its source has
+// computed for a sort.
+type resultRows struct {
+	src  source
+	list *resultList
+}
+
+func (p *resultRows) scanned() *scan {
+	return p.src.scanned()
+}
+
+func (p *resultRows) columns() []Column {
+	return p.list.columns
+}
+
+func (p *resultRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		for row, err := range p.src.rows(ctx) {
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			out := make([]*s4qlpb.Value, len(p.list.items))
+			for i, it := range p.list.items {
+				switch {
+				case it.key >= 0:
+					out[i] = row[it.key]
+				case it.position >= 0:
+					out[i] = row[it.position]
+				case it.bound != nil:
+					v, err := it.bound.Eval(row)
+					if err != nil {
+						yield(nil, fromExpr(err))
+						return
+					}
+					out[i] = v.Proto()
+				case it.value != nil:
+					out[i] = it.value
+				default:
+					yield(nil, internalError("a result column without a value"))
+					return
+				}
+			}
+			if !yield(out, nil) {
+				return
+			}
+		}
+	}
+}
+
+// sortKey of a [sortRows]: the column of the row at position, or the expression of item, whose value
+// the sort computes for each row; ascending, with NULL first, or descending, with NULL last.
+type sortKey struct {
+	position   int
+	item       *resultItem
+	descending bool
+}
+
+// sortRows gives the rows of its source in the order of its keys, of an ORDER BY with an alias of an
+// expression, which the cache cannot sort by. It reads every row of its source before it gives the
+// first, and holds them all in memory. For each row it computes the value of each key that is an
+// expression, in the order of the keys, and appends it to the row, where the [resultRows] above
+// takes it: so an evaluation error of a key comes before any row. Rows that are equal in every key
+// come in the order of the primary key of the table, or in its reverse if backward, as the cache
+// orders the rows that tie in a sort.
+type sortRows struct {
+	src      source
+	keys     []sortKey
+	primary  []int
+	backward bool
+}
+
+func (s *sortRows) scanned() *scan {
+	return s.src.scanned()
+}
+
+func (s *sortRows) columns() []Column {
+	return s.src.columns()
+}
+
+func (s *sortRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		var all [][]*s4qlpb.Value
+		for row, err := range s.src.rows(ctx) {
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			// The row of the source is not the sort's to change, so the values go to a copy of it.
+			extended := slices.Clip(row)
+			for _, k := range s.keys {
+				if k.item == nil {
+					continue
+				}
+				v, err := k.item.bound.Eval(row)
+				if err != nil {
+					yield(nil, fromExpr(err))
+					return
+				}
+				extended = append(extended, v.Proto())
+			}
+			all = append(all, extended)
+		}
+		var failed error
+		slices.SortStableFunc(all, func(a, b []*s4qlpb.Value) int {
+			c, err := s.compare(a, b)
+			if err != nil && failed == nil {
+				failed = err
+			}
+			return c
+		})
+		if failed != nil {
+			yield(nil, failed)
+			return
+		}
+		for _, row := range all {
+			if err := ctx.Err(); err != nil {
+				yield(nil, err)
+				return
+			}
+			if !yield(row, nil) {
+				return
+			}
+		}
+	}
+}
+
+// compare the rows a and b by the keys, and then by the primary key.
+func (s *sortRows) compare(a, b []*s4qlpb.Value) (int, error) {
+	for _, k := range s.keys {
+		c, err := compareKey(a[k.position], b[k.position])
+		if err != nil {
+			return 0, err
+		}
+		if k.descending {
+			c = -c
+		}
+		if c != 0 {
+			return c, nil
+		}
+	}
+	for _, position := range s.primary {
+		c, err := compareKey(a[position], b[position])
+		if err != nil {
+			return 0, err
+		}
+		if s.backward {
+			c = -c
+		}
+		if c != 0 {
+			return c, nil
+		}
+	}
+	return 0, nil
+}
+
+// compareKey a and b, values of one type or NULL, as an ascending ORDER BY orders them: NULL first.
+func compareKey(a, b *s4qlpb.Value) (int, error) {
+	switch an, bn := a.HasNull(), b.HasNull(); {
+	case an && bn:
+		return 0, nil
+	case an:
+		return -1, nil
+	case bn:
+		return 1, nil
+	}
+	return compare(a, b)
+}

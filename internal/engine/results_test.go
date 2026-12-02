@@ -1,0 +1,310 @@
+package engine_test
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+
+	"maragu.dev/is"
+
+	"maragu.dev/s4ql/internal/engine"
+	"maragu.dev/s4ql/internal/expr"
+	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sql/stmt"
+)
+
+// selectListSetUp is the tables of the tests of the select list, with rows: t of a column of each type,
+// with an index on i, and NULL in each column outside the key, u for subqueries, and e, which is
+// empty.
+var selectListSetUp = []string{
+	"create table t (k int primary key, i int, r real, s text, b blob) strict, without rowid",
+	"create index ti on t (i)",
+	"create table u (k int primary key, x text) strict, without rowid",
+	"create table e (k int primary key, s text) strict, without rowid",
+	"insert into t values (1, 10, 1.5, 'Bb', x'01ff')",
+	"insert into t values (2, -3, -0.5, 'a', x'')",
+	"insert into t values (3, null, null, null, null)",
+	"insert into t values (4, 7, 2.0, 'Ä', x'00')",
+	"insert into t values (5, 10, 1e300, '', x'7f')",
+	"insert into u values (1, 'a')",
+	"insert into u values (2, 'b')",
+}
+
+// selectListTrio is a [whereTrio] for the select list: SQLite, and two engines, which must give
+// the same answers.
+type selectListTrio struct {
+	*whereTrio
+}
+
+// newSelectListTrio of the tables of [selectListSetUp], under the length limit, or SQLite's default for
+// 0.
+func newSelectListTrio(t *testing.T, limit int) selectListTrio {
+	t.Helper()
+	var all engine.Options
+	all.ScanAll()
+	w := &whereTrio{t: t, byKey: newInstanceLimited(t, engine.Options{}, nil, limit), all: newInstanceLimited(t, all, nil, limit), o: newOracle(t)}
+	if limit > 0 {
+		w.o.lengthLimit(t, limit)
+	}
+	for _, src := range selectListSetUp {
+		w.exec(src)
+	}
+	return selectListTrio{w}
+}
+
+// same requires that src with args gives SQLite's answer on both engines: its error, or its columns,
+// each with its name and declared type, and its rows, in their order, if ordered, and as a multiset
+// otherwise. It gives SQLite's answer.
+func (w selectListTrio) same(ordered bool, src string, args ...any) answer {
+	w.t.Helper()
+	want := w.o.run(w.t, src, oracleArgs(args)...)
+	for _, i := range []*instance{w.byKey, w.all} {
+		got := i.queryValues(src, values(args))
+		is.Equal(w.t, want.String(), got.String(), fmt.Sprintf("%v with %#v", src, args))
+		if ordered && want.err == "" {
+			is.Equal(w.t, strings.Join(want.rows, " | "), strings.Join(got.rows, " | "), fmt.Sprintf("the order of %v with %#v", src, args))
+		}
+	}
+	return want
+}
+
+// refused requires that src with args gives rows in SQLite, and "not supported" in both engines with
+// the message of what, at the offset of the first at in src.
+func (w selectListTrio) refused(what, at, src string, args ...any) {
+	w.t.Helper()
+	is.Equal(w.t, "", w.o.run(w.t, src, oracleArgs(args)...).err, src)
+	for _, i := range []*instance{w.byKey, w.all} {
+		got := i.queryValues(src, values(args))
+		is.Equal(w.t, "not supported", got.err, src)
+		is.Equal(w.t, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", what, strings.Index(src, at)), got.message, src)
+	}
+}
+
+// givenRows of src with args on the instance i: the rows that the engine gives, as text, before its
+// error, and the error.
+func givenRows(t *testing.T, i *instance, src string, args ...*s4qlpb.Value) ([]string, error) {
+	t.Helper()
+	rows, err := i.c.Query(t.Context(), src, args...)
+	if err != nil {
+		return nil, err
+	}
+	var given []string
+	for row, err := range rows.All() {
+		if err != nil {
+			return given, err
+		}
+		var texts []string
+		for _, v := range row {
+			texts = append(texts, valueText(t, v))
+		}
+		given = append(given, strings.Join(texts, ","))
+	}
+	return given, nil
+}
+
+func TestEngine_selectList(t *testing.T) {
+	t.Run("should give SQLite's columns and rows for every kind of result column, with NULL, *, duplicate names, and aliases", func(t *testing.T) {
+		w := newSelectListTrio(t, 0)
+		for _, src := range []string{
+			"select i + 1, i - 1, i * 2, i / 2, -i, r * 2, r / 4, -r from t",
+			"select s || 'x', lower(s), hex(s), hex(b), lower(s || s), hex(lower(s)), 'x' || s || 'y' from t",
+			"select 1, 1.5, 'x', x'ff', x'', null, -1, -0.0, 9223372036854775807 from t",
+			"select *, k, i + 1 as n, * from t",
+			"select k as i, i as k, i, k from t",
+			"select i + 1 as n, s as n, k as N from t",
+			"select i as I, s as \"weird name\", (i + 1) * 2 from t",
+			"select i  +  1 /* c */, k -- c\n from t",
+			"select k, i + k, i * k, s || s from t where k > 2",
+			"select k + 1 from e",
+			"select * , * from e",
+		} {
+			w.same(false, src)
+		}
+	})
+
+	t.Run("should take parameters in the select list, numbered before those of the WHERE, of every type", func(t *testing.T) {
+		w := newSelectListTrio(t, 0)
+		for _, args := range [][]any{{int64(5), "a", int64(2)}, {1.5, nil, int64(0)}, {[]byte{1}, "", int64(9)}, {nil, "x", nil}} {
+			w.same(false, "select ?, s || ?, k from t where k > ?", args...)
+		}
+		w.same(false, "select i + ? as n, k from t where i > ?", int64(1), int64(0))
+		w.same(false, "select lower(?) from t where k = 1", "ABC")
+		w.same(true, "select k, ? as n from t order by n, k limit ?", "x", int64(3))
+	})
+
+	t.Run("should order by an alias as SQLite does: of a column, of an expression, ascending and descending, with NULL, with and without LIMIT, and over a column of its name", func(t *testing.T) {
+		w := newSelectListTrio(t, 0)
+		for _, src := range []string{
+			"select k, i + 1 as n from t order by n, k",
+			"select k, i + 1 as n from t order by n desc, k",
+			"select k, i + 1 as n from t order by n desc, k desc",
+			"select k, i + 1 as n from t order by n, k limit 2",
+			"select k, i + 1 as n from t order by n desc, k limit 3",
+			"select k, i + 1 as n from t order by k desc, n limit 1",
+			"select k, s || 'x' as n from t order by n, k",
+			"select k, lower(s) as n from t order by n desc, k",
+			"select k, r * -1 as n from t order by n, k",
+			"select k, hex(b) as n from t order by n, k",
+			"select k as key, s from t order by key desc",
+			"select k as key, s from t order by key desc limit 2",
+			"select k as i, i as k from t order by i",
+			"select k as i, i as k from t order by k, i",
+			"select i * -1 as i, k from t order by i, k",
+			"select k, i as n, i + 1 as n from t order by n, k",
+			"select 1 as n, k from t order by n, k",
+			"select k, i + 1 as N from t order by n, k",
+			"select k, i + 1 as n from t where i > 0 order by n desc, k",
+			"select k, i + 1 as n from t where k = (select k from u where x = 'b') order by n",
+			"select k, i - k as n from t where i is not null order by n",
+			"select k, i - k as n, * from t where i is not null order by n desc, k limit 2",
+		} {
+			w.same(true, src)
+		}
+		w.same(true, "select ? as n, k from t order by n desc, k", "z")
+		// The alias of a column alone orders by the column, which an index can deliver.
+		w.same(true, "select i as n, k from t where i >= 7 order by n, k")
+		w.same(true, "select i as n, k from t order by n desc, k desc")
+	})
+
+	t.Run("should give SQLite's errors of the names, in its order: the select list, then the WHERE, then the ORDER BY", func(t *testing.T) {
+		w := newSelectListTrio(t, 0)
+		for _, src := range []string{
+			"select nope + 1 from t",
+			"select k, nope as n from t",
+			"select nope, nope2 + 1 from t",
+			"select lower(nope), nope2 from t",
+			"select lower(nope) || nope2 from t",
+			"select hex(nope) || s || nope2 from t",
+			"select n, i + 1 as n from t",
+			"select i + 1 as n, n + 1 from t",
+			"select nope + 1 from t where nope2 = 1",
+			"select k + 1 from t where nope = 1 order by nope2",
+			"select k + 1 as n from t order by nope",
+			"select k + 1 as n from t where n = 1 order by nope",
+			"select k + 1 as n from t where k = (select nope from u) and n = 1",
+			"select k + 1 from nope",
+			"select k + 1 as n from t where k = (select k from nope)",
+		} {
+			w.same(false, src)
+		}
+	})
+
+	t.Run("should take a name of the WHERE for the column of the table where the table has one, and refuse it where SQLite takes it for an alias, after SQLite's errors of the names", func(t *testing.T) {
+		w := newSelectListTrio(t, 0)
+		w.same(false, "select i + 1 as k from t where k = 2")
+		w.same(false, "select i + 1 as k from t where k = (select k from u where x = 'b')")
+		w.refused("alias in WHERE", "n >", "select i + 1 as n, k from t where n > 5")
+		w.refused("alias in WHERE", "key +", "select k as key from t where key + 1 > 2")
+		w.refused("alias in WHERE", "n is", `select i * 2 as "N" from t where n is not null`)
+		w.refused("alias in WHERE", "n > 5", "select i + 1 as n from t where k > 0 and n > 5 order by k")
+		w.refused("alias in WHERE", "n = 3", "select i + 1 as n from t where 3 = k and n = 3")
+		// In a subquery, an alias is correlated.
+		w.refused("correlated subquery", "n)", "select s || 'x' as n from t where s = (select x from u where x = n)")
+		w.refused("correlated subquery", "n from u", "select s || 'x' as n from t where s = (select n from u)")
+		// The first in the text of an alias and a correlated name.
+		w.refused("alias in WHERE", "n > 1", "select i + 1 as n from t where n > 1 and k = (select k from u where x = s)")
+		w.refused("correlated subquery", "s)", "select i + 1 as n from t where k = (select k from u where x = s) and n > 1")
+	})
+
+	t.Run("should refuse an expression of a type that its place does not take, after the errors of the names and the lengths, the select list before the WHERE", func(t *testing.T) {
+		w := newSelectListTrio(t, 0)
+		for _, c := range []struct{ src, want string }{
+			{"select s + 1 from t", "s4ql: not supported: column of type TEXT in arithmetic (at offset 7)"},
+			{"select i || 'x' from t", "s4ql: not supported: column of type INT in a concatenation (at offset 7)"},
+			{"select k, lower(b) from t where k = 'x'", "s4ql: not supported: column of type BLOB in a call of lower (at offset 16)"},
+		} {
+			for _, i := range []*instance{w.byKey, w.all} {
+				got := i.query(c.src)
+				is.Equal(t, "not supported", got.err, c.src)
+				is.Equal(t, c.want, got.message, c.src)
+			}
+		}
+		// The argument of a parameter is checked when the statement runs.
+		got := w.byKey.queryValues("select ? + 1 from t", values([]any{"x"}))
+		is.Equal(t, "not supported", got.err)
+		w.same(false, "select nope, s + 1 from t")
+	})
+
+	t.Run("should compute a result column when its row is given, so that LIMIT 0 computes nothing and the error of a later row comes after the rows before it", func(t *testing.T) {
+		w := newSelectListTrio(t, 0)
+		for _, i := range []*instance{w.byKey, w.all} {
+			given, err := givenRows(t, i, "select k, 12 / (k - 3) from t order by k")
+			is.EqualSlice(t, []string{"1,-6", "2,-12"}, given)
+			is.True(t, errors.Is(err, expr.ErrEvaluation), fmt.Sprint(err))
+			given, err = givenRows(t, i, "select k, 12 / (k - 3) from t order by k limit 2")
+			is.NotError(t, err)
+			is.EqualSlice(t, []string{"1,-6", "2,-12"}, given)
+			for _, src := range []string{"select 12 / (k - 3) from t order by k limit 0", "select k / (k - k) from t where k > 9", "select k / (k - k) from e"} {
+				given, err = givenRows(t, i, src)
+				is.NotError(t, err, src)
+				is.Equal(t, 0, len(given), src)
+			}
+		}
+	})
+
+	t.Run("should compute an expression that ORDER BY sorts by through its alias for every row before the first, and its error comes before any row", func(t *testing.T) {
+		w := newSelectListTrio(t, 0)
+		for _, i := range []*instance{w.byKey, w.all} {
+			given, err := givenRows(t, i, "select k, 12 / (k - 3) as n from t order by n")
+			is.Equal(t, 0, len(given))
+			is.True(t, errors.Is(err, expr.ErrEvaluation), fmt.Sprint(err))
+			given, err = givenRows(t, i, "select k, 12 / (k - 3) as n from t order by n, k limit 0")
+			is.NotError(t, err)
+			is.Equal(t, 0, len(given))
+		}
+	})
+
+	t.Run("should refuse a LIMIT under an ORDER BY of an expression that can tie, and take one with the primary key or an alias of it", func(t *testing.T) {
+		w := newSelectListTrio(t, 0)
+		for _, src := range []string{"select i + 1 as n from t order by n limit 1", "select k + 1 as n from t order by n limit 1"} {
+			for _, i := range []*instance{w.byKey, w.all} {
+				got := i.query(src)
+				is.Equal(t, "not supported", got.err, src)
+				is.True(t, strings.Contains(got.message, "LIMIT under an ORDER BY that can tie"), got.message)
+			}
+		}
+		w.same(true, "select i + 1 as n, k from t order by n, k limit 2")
+		w.same(true, "select k as key, i + 1 from t order by key limit 2")
+	})
+
+	t.Run("should give SQLite's string or blob too big for a name, a literal, or an argument of the select list longer than the limit, and for a text that a row makes too long", func(t *testing.T) {
+		w := newSelectListTrio(t, 1000)
+		long := strings.Repeat("a", 1001)
+		sum := "k" + strings.Repeat(" + 1", 250)
+		for _, c := range []struct {
+			src  string
+			args []any
+		}{
+			{src: "select k as " + long[:1000] + " from t"},
+			{src: "select k as " + long + " from t"},
+			{src: "select k as " + long + " from e"},
+			{src: "select " + sum + " from t"},
+			{src: "select " + sum + " as n from t"},
+			{src: "select " + sum + " from e where nope = 1"},
+			{src: "select s || '" + long + "' as n from e"},
+			{src: "select ? as n from e", args: []any{long}},
+			{src: "select s || ? as n from e", args: []any{long}},
+			{src: "select s || ? as n from t order by k", args: []any{long[:999]}},
+			{src: "select k, s || ? as n from t order by k limit 1", args: []any{long[:999]}},
+			{src: "select k, s || ? as n from t order by n", args: []any{long[:999]}},
+			{src: "select k, s || ? as n from t order by n, k limit 0", args: []any{long[:999]}},
+		} {
+			w.same(strings.Contains(c.src, "order by"), c.src, c.args...)
+		}
+		// A literal longer than the limit is too big also where no row is read, which SQLite gives for
+		// a literal alone only when a row computes it, as for a literal of a WHERE.
+		for _, src := range []string{"select '" + long + "' as n from e", "select k, '" + long + "' as n from t where k > 9"} {
+			is.Equal(t, "", w.o.run(t, src).err, src)
+			for _, i := range []*instance{w.byKey, w.all} {
+				is.Equal(t, "18/18: string or blob too big", i.query(src).err, src)
+			}
+		}
+	})
+
+	t.Run("should give the plan of the select list", func(t *testing.T) {
+		s, err := stmt.Check("select v + ? as n, lower(w), v, *, 'x' from t order by n desc, v")
+		is.NotError(t, err)
+		is.Equal(t, "query\n  project (v + ?1) as n, lower(w), v, *, 'x'\n    order by n (result 1) desc, v\n      scan t\n", engine.Format(engine.NewPlan(s)))
+	})
+}

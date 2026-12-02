@@ -49,6 +49,16 @@ type subqueries struct {
 	outer *s4qlpb.CreateTable
 	// correlated is the first name of a subquery that is correlated, or nil.
 	correlated *stmt.Name
+	// aliases of the select list of the statement, by their folds, which SQLite takes in a subquery
+	// for the values of their result columns, or nil.
+	aliases map[string]bool
+}
+
+// outerAliases are the aliases of the select list of the statement, by their folds.
+func (s *subqueries) outerAliases(aliases map[string]bool) {
+	if s != nil {
+		s.aliases = aliases
+	}
 }
 
 // inner is a subquery that is being built: its plan, its parts, and what each step of the build has
@@ -200,15 +210,16 @@ func (s *subqueries) count() int {
 
 // lookup the name, of a condition or an ORDER BY of a table whose columns are of, by its fold: the
 // position of its column and true, or false if the table does not have it. For a subquery, outer is
-// the table of the statement, and a name that the table does not have and outer has is correlated:
-// lookup gives -1 and true, as SQLite takes it, and records the first such name, which
-// [subqueries.uncorrelated] refuses.
+// the table of the statement, and a name that the table does not have and outer has, or that is an
+// alias of the select list of the statement, is correlated: lookup gives -1 and true, as SQLite takes
+// it, and records the first such name, which [subqueries.uncorrelated] refuses.
 func (s *subqueries) lookup(of map[string]int, outer *s4qlpb.CreateTable, name stmt.Name) (int, bool) {
 	position, ok := of[name.Fold()]
 	if ok {
 		return position, ok
 	}
-	if _, ok := columnPositions(outer)[name.Fold()]; !ok {
+	_, inOuter := columnPositions(outer)[name.Fold()]
+	if !inOuter && (outer == nil || !s.aliases[name.Fold()]) {
 		return 0, false
 	}
 	if s.correlated == nil {
