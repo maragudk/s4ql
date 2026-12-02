@@ -110,7 +110,7 @@ func (c *Client) Create(ctx context.Context, key string, content io.ReadSeeker, 
 	if err != nil {
 		return "", err
 	}
-	r := &request{kind: create, key: key, content: data, checksum: checksum}
+	r := &request{kind: create, key: key, content: data, checksum: copyChecksum(checksum)}
 	if err := c.checkSize(ctx, r); err != nil {
 		return "", err
 	}
@@ -131,7 +131,7 @@ func (c *Client) Swap(ctx context.Context, key string, from store.Version, conte
 	if err != nil {
 		return "", err
 	}
-	r := &request{kind: swap, key: key, from: from, content: data, checksum: checksum}
+	r := &request{kind: swap, key: key, from: from, content: data, checksum: copyChecksum(checksum)}
 	if err := c.checkSize(ctx, r); err != nil {
 		return "", err
 	}
@@ -139,6 +139,15 @@ func (c *Client) Swap(ctx context.Context, key string, from store.Version, conte
 		return "", err
 	}
 	return r.version, nil
+}
+
+// copyChecksum of a write, or nil, so that a write carried on after its call returns cannot share
+// the caller's checksum.
+func copyChecksum(checksum *store.Checksum) *store.Checksum {
+	if checksum == nil {
+		return nil
+	}
+	return new(*checksum)
 }
 
 // checkSize of the write r against [Options.MaxSize]: a larger one fails with [store.ErrTooLarge],
@@ -328,24 +337,39 @@ func (s *Store) carry(ctx context.Context, c *Client, r *request) {
 	trace("%v%v", lost, hangText(hang))
 }
 
-// lose the request r of c on its way to the store: its caller gets err, or no answer at all by
+// lose the request r of c on its way to the store: if its caller has already given up or its sender
+// has crashed, it is never applied; otherwise its caller gets err, or no answer at all by
 // [Faults.Hang], and a write is stuck in the network by [Faults.Late], to arrive later, or is never
 // applied.
 func (s *Store) lose(ctx context.Context, c *Client, r *request, trace func(format string, args ...any), err error) {
+	crashed := c.sender != nil && c.sender.Crashed()
+	s.mu.Lock()
+	if r.gaveUp || crashed {
+		r.err = err
+		s.settle(r)
+		s.mu.Unlock()
+		trace("%v, and is never applied", err)
+		return
+	}
+	s.mu.Unlock()
+
 	f := s.faults()
 	hang := s.chance(f.Hang)
 	stuck := r.kind != get && s.chance(f.Late)
+	crashed = c.sender != nil && c.sender.Crashed()
 	s.mu.Lock()
-	gaveUp := r.gaveUp
+	abandoned := r.gaveUp || crashed
+	if abandoned {
+		hang = false
+	}
 	r.err, r.hang = err, hang
-	s.mu.Unlock()
-	if !stuck || gaveUp || (c.sender != nil && c.sender.Crashed()) {
-		s.mu.Lock()
+	if !stuck || abandoned {
 		s.settle(r)
 		s.mu.Unlock()
 		trace("%v%v, and is never applied", err, hangText(hang))
 		return
 	}
+	s.mu.Unlock()
 
 	// The write that arrives later is a copy, so that what it gets back is not mixed up with what
 	// the caller got. It takes over the place of r among the writes in flight.

@@ -83,14 +83,16 @@ func TestClient_free(t *testing.T) {
 					name := fmt.Sprint("caller-", i)
 					c := st.Client(name, nil)
 					tasks = append(tasks, r.Go(ctx, name, func(ctx context.Context) {
+						var sum store.Checksum
 						for n := range 20 {
 							ctx, cancel := r.WithTimeout(ctx, time.Second)
 							// The content names its client, and is written once, so its version is of one write.
 							content := fmt.Sprint(name, " ", n)
+							sum = sha256.Sum256([]byte(content))
 							body, v, err := c.Get(ctx, "counter")
 							switch {
 							case errors.Is(err, store.ErrNotFound):
-								if v, err := c.Create(ctx, "counter", strings.NewReader(content), nil); err == nil {
+								if v, err := c.Create(ctx, "counter", strings.NewReader(content), &sum); err == nil {
 									saw[i] = append(saw[i], result{true, v, content})
 								}
 							case err == nil:
@@ -99,7 +101,7 @@ func TestClient_free(t *testing.T) {
 								if err == nil {
 									saw[i] = append(saw[i], result{false, v, string(data)})
 								}
-								if v, err := c.Swap(ctx, "counter", v, strings.NewReader(content), nil); err == nil {
+								if v, err := c.Swap(ctx, "counter", v, strings.NewReader(content), &sum); err == nil {
 									saw[i] = append(saw[i], result{true, v, content})
 								}
 							}
@@ -258,6 +260,56 @@ func TestClient_hang(t *testing.T) {
 			}))
 		})
 	})
+
+	t.Run("should not trace that no answer reached the caller when a held-back write is lost", func(t *testing.T) {
+		for _, crashed := range []bool{false, true} {
+			name := "after caller gave up"
+			if crashed {
+				name = "after sender crashed"
+			}
+			t.Run(name, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					s := sim.New(0, sim.Options{})
+					is.NotError(t, s.Run(func(ctx context.Context) {
+						st := simstore.New(s, simstore.Options{
+							Latency: latency,
+							Faults: simstore.Faults{
+								LostRequest: 1,
+								Hang:        1,
+								Late:        1,
+								AfterCrash:  1,
+								LateBy:      time.Second,
+							},
+						})
+						inst := s.NewInstance("a")
+						c := st.Client("a", inst)
+						if crashed {
+							_ = inst.Go(ctx, "caller", func(ctx context.Context) {
+								_, _ = c.Create(ctx, "k", strings.NewReader("late"), nil)
+							})
+							is.NotError(t, s.Sleep(ctx, time.Nanosecond))
+							inst.Crash()
+						} else {
+							short, cancel := s.WithTimeout(ctx, time.Nanosecond)
+							_, err := c.Create(short, "k", strings.NewReader("late"), nil)
+							cancel()
+							is.True(t, errors.Is(err, context.DeadlineExceeded), fmt.Sprint(err))
+						}
+						is.NotError(t, st.Wait(ctx))
+						is.Equal(t, 0, len(st.History()))
+						is.Equal(t, 0, len(st.Landings()))
+					}))
+					lines := s.Lines()
+					is.True(t, slices.ContainsFunc(lines, func(line string) bool {
+						return strings.Contains(line, "was lost on its way to the store, and is never applied")
+					}), fmt.Sprint(lines))
+					is.True(t, !slices.ContainsFunc(lines, func(line string) bool {
+						return strings.Contains(line, "no answer reaches the caller")
+					}), fmt.Sprint(lines))
+				})
+			})
+		}
+	})
 }
 
 func TestClient_Get(t *testing.T) {
@@ -280,9 +332,9 @@ func TestClient_Get(t *testing.T) {
 	})
 
 	t.Run("should break off content at its start, in the middle, and at its end, under the fault", func(t *testing.T) {
-		const size = 100
+		const size = 4
 		var start, middle, end int
-		for seed := range uint64(20) {
+		for seed := range uint64(40) {
 			synctest.Test(t, func(t *testing.T) {
 				s := sim.New(seed, sim.Options{})
 				is.NotError(t, s.Run(func(ctx context.Context) {
@@ -307,7 +359,7 @@ func TestClient_Get(t *testing.T) {
 				}))
 			})
 		}
-		is.True(t, middle > 0 && start+end < 20, fmt.Sprint(start, " ", middle, " ", end))
+		is.True(t, start > 0 && middle > 0 && end > 0, fmt.Sprint(start, " ", middle, " ", end))
 	})
 }
 
@@ -324,6 +376,53 @@ func TestClient_Create(t *testing.T) {
 				is.NotError(t, st.Wait(ctx))
 				is.Equal(t, 0, len(st.History()))
 			}))
+		})
+	})
+}
+
+func TestClient_checksum(t *testing.T) {
+	t.Run("should keep the checksum of a write when the caller mutates it after a timed-out call", func(t *testing.T) {
+		run := func(t *testing.T, h simstore.Host, exec func(func(context.Context)) error) {
+			t.Helper()
+			is.NotError(t, exec(func(ctx context.Context) {
+				st := simstore.New(h, simstore.Options{Latency: time.Hour, Faults: simstore.Faults{Late: 1, LateBy: time.Second}})
+				c := st.Client("a", nil)
+
+				sum := sha256.Sum256([]byte("first"))
+				short, cancel := h.WithTimeout(ctx, time.Nanosecond)
+				_, err := c.Create(short, "k", strings.NewReader("first"), &sum)
+				cancel()
+				is.True(t, errors.Is(err, context.DeadlineExceeded), fmt.Sprint(err))
+				sum = sha256.Sum256([]byte("changed"))
+				is.NotError(t, st.Wait(ctx))
+				content, v, ok := st.Object("k")
+				is.True(t, ok, "the late create was not applied")
+				is.Equal(t, "first", string(content))
+
+				sum = sha256.Sum256([]byte("second"))
+				short, cancel = h.WithTimeout(ctx, time.Nanosecond)
+				_, err = c.Swap(short, "k", v, strings.NewReader("second"), &sum)
+				cancel()
+				is.True(t, errors.Is(err, context.DeadlineExceeded), fmt.Sprint(err))
+				sum = sha256.Sum256([]byte("changed"))
+				is.NotError(t, st.Wait(ctx))
+				content, _, ok = st.Object("k")
+				is.True(t, ok)
+				is.Equal(t, "second", string(content))
+				is.Equal(t, 2, len(st.History()))
+			}))
+		}
+		t.Run("under the scheduler", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s := sim.New(0, sim.Options{})
+				run(t, s, s.Run)
+			})
+		})
+		t.Run("under parallel goroutines", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := sim.NewFree(sim.Buggify{})
+				run(t, r, r.Run)
+			})
 		})
 	})
 }
