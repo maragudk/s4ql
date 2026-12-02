@@ -956,6 +956,17 @@ func TestEngine_subquery(t *testing.T) {
 				is.True(t, errors.Is(err, expr.ErrEvaluation), fmt.Sprint(src, err))
 				is.Equal(t, 0, len(given), src)
 			}
+			// The subqueries are computed in the order of the text, those of the select list before those
+			// of the WHERE, so the first that fails gives its error.
+			for _, c := range []struct{ src, want string }{
+				{"select exists (select * from u where 10 / (k - 1) > 0) from t where k = (select k from u where 9223372036854775807 + k > 0)", "division by zero"},
+				{"select k from t where k = (select k from u where 9223372036854775807 + k > 0) and exists (select * from u where 10 / (k - 1) > 0)", "overflow"},
+				{"select k from t where exists (select * from u where 10 / (k - 1) > 0) and k = (select k from u where 9223372036854775807 + k > 0)", "division by zero"},
+				{"select exists (select * from u where 9223372036854775807 + k > 0), exists (select * from u where 10 / (k - 1) > 0)", "overflow"},
+			} {
+				_, err := givenRows(t, i, c.src)
+				is.True(t, errors.Is(err, expr.ErrEvaluation) && strings.Contains(err.Error(), c.want), fmt.Sprint(c.src, err))
+			}
 			// A statement that gives no row whatever EXISTS gives computes none.
 			for _, src := range []string{
 				"select exists (select * from u where 10 / (k - 1) > 0) from t order by k limit 0",
