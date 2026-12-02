@@ -3556,8 +3556,8 @@ func (p *pair) subqueryRowsWrong(src string, s stmt.Statement, args []any, text 
 	if rule := p.subqueryRefusal(src, s, bound, o); rule != "" {
 		return fmt.Sprintf("comes where s4ql's rule refuses the statement first with %q", rule)
 	}
-	if p.computesNone(s, bound, o) {
-		return "is of a statement that can give or change no row whatever its subqueries give, which computes none"
+	if p.computesNone(s, bound) {
+		return "is of a select of LIMIT 0 or a write in a read-only transaction, which computes no subquery"
 	}
 	if _, isSelect := s.(*stmt.Select); isSelect {
 		if want := run(tb, o, callQuery, firstStatement(src), [][]any{args}, mattnText); want.failed != "" {
@@ -3613,7 +3613,7 @@ func (p *pair) checkSubqueries(src string, s stmt.Statement, args []any, o runne
 		return subqueryCheck{}
 	}
 	bound := boundArgs(args)
-	if p.computesNone(s, bound, o) {
+	if p.computesNone(s, bound) {
 		return subqueryCheck{}
 	}
 	for j, q := range subs {
@@ -3679,42 +3679,14 @@ func (p *pair) dueSubqueryRowsOf(src string, s stmt.Statement, runs [][]any, i i
 }
 
 // computesNone reports whether s4ql computes no subquery of the select, the update, or the delete s,
-// with the arguments args as SQLite binds them, on o: a statement that can give or change no row
-// whatever its subqueries give computes none. Such a statement is a select of LIMIT 0, a write in a
-// read-only transaction, and one with another condition that is never true: one of a column of the
-// primary key IS NULL, or one that compares a column alone with NULL, as a literal, an argument, or an
-// expression without a column whose value is NULL. s4ql computes such an expression before the
-// subqueries, and gives SQLite's value or fails, so SQLite's value of it tells.
-func (p *pair) computesNone(s stmt.Statement, args []any, o runner) bool {
-	tb := p.tb
-	tb.Helper()
-	if sel, ok := s.(*stmt.Select); ok && sel.Limited() && stmttest.BoundValue(sel.Limit, args) == int64(0) {
-		return true
+// with the arguments args as SQLite binds them: a select of LIMIT 0, or a write in a read-only
+// transaction. Any other statement computes every subquery, in the order of the text, before any of
+// its own rows, whatever its other conditions.
+func (p *pair) computesNone(s stmt.Statement, args []any) bool {
+	if sel, ok := s.(*stmt.Select); ok {
+		return sel.Limited() && stmttest.BoundValue(sel.Limit, args) == int64(0)
 	}
-	if _, isSelect := s.(*stmt.Select); !isSelect && p.tx != nil && p.tx.readOnly {
-		return true
-	}
-	table, where := tableWhere(s)
-	_, columns := p.columnsIn(o, table.Value)
-	for _, c := range where {
-		switch {
-		case c.Value.Subquery > 0 || c.Expression.Present() || c.Operator == stmt.OpIsNotNull:
-		case c.Operator == stmt.OpIsNull:
-			if i := stmttest.ColumnOf(columns, c.Column); i >= 0 && columns[i].PrimaryKey {
-				return true
-			}
-		case !c.Value.Expression.Present():
-			if stmttest.BoundValue(c.Value, args) == nil {
-				return true
-			}
-		case !c.Value.Expression.HasColumn():
-			text, bound := stmttest.ExpressionText(c.Value.Expression, args)
-			if v := run(tb, o, callQuery, "select "+text+" is null", [][]any{bound}, mattnText); v.failed == "" && len(v.rows) == 1 && v.rows[0] == `["int64:1"]` {
-				return true
-			}
-		}
-	}
-	return false
+	return p.tx != nil && p.tx.readOnly
 }
 
 // subqueryRows of the subquery q of a statement, with the arguments args of the statement as SQLite
@@ -6233,10 +6205,11 @@ func TestPair(t *testing.T) {
 				// second by its rows: the error is that of the first. And the reverse.
 				{src: "select v1 from t4 where v1 = (select v1 from t1 where 10 / (v1 - 1) > 0) and v4 = (select v1 from t1)", c: callQuery, evaluation: "10 /"},
 				{src: "delete from t4 where v1 = (select v1 from t1) and v4 = (select v1 from t1 where 10 / (v1 - 1) > 0)", c: callExec, fails: "(select"},
-				// A statement that can give or change no row computes no subquery.
-				{src: "select v1 from t4 where v1 = (select v1 from t1) and v4 = ?", c: callQuery, args: []any{nil}},
+				// A select of LIMIT 0 computes no subquery, and one beside a condition that is never true
+				// computes them.
 				{src: "select v1 from t4 where v1 = (select v1 from t1) order by v1 limit 0", c: callQuery},
-				{src: "delete from t4 where v1 is null and v1 = (select v1 from t1)", c: callExec},
+				{src: "select v1 from t4 where v1 = (select v1 from t1) and v4 = ?", c: callQuery, args: []any{nil}, fails: "(select"},
+				{src: "delete from t4 where v1 is null and v1 = (select v1 from t1)", c: callExec, fails: "(select"},
 			} {
 				want := ""
 				if c.fails != "" {
@@ -6314,13 +6287,15 @@ func TestPair(t *testing.T) {
 		check(two, callQuery, failed, true, "is not at subquery 2")
 		failed.err = fmt.Sprint("s4ql: subquery used as a value gave more than one row (at offset ", strings.LastIndex(two, "("), ")")
 		check(two, callQuery, failed, false, "")
-		// Where a statement can give no row, and computes no subquery.
-		check("select v1 from t4 where v1 = (select v1 from t1) and v4 = null", callQuery, outcome{call: callQuery, failed: "query", err: "s4ql: subquery used as a value gave more than one row (at offset 29)"}, true, "computes none")
+		// Where a select of LIMIT 0 computes no subquery; beside a condition that is never true it
+		// computes them.
+		check("select v1 from t4 where v1 = (select v1 from t1) order by v1 limit 0", callQuery, outcome{call: callQuery, failed: "query", err: "s4ql: subquery used as a value gave more than one row (at offset 29)"}, true, "computes no subquery")
+		check("select v1 from t4 where v1 = (select v1 from t1) and v4 = null", callQuery, outcome{call: callQuery, failed: "query", err: "s4ql: subquery used as a value gave more than one row (at offset 29)"}, false, "")
 		// Where s4ql's rule refuses the statement first: a subquery of a column of another type.
 		check("select v1 from t4 where v2 = (select v1 from t1)", callQuery, outcome{call: callQuery, failed: "query", err: "s4ql: subquery used as a value gave more than one row (at offset 29)"}, true, "refuses the statement first")
-		// Where a value without a column is NULL, which s4ql computes before the subqueries.
+		// Where a value without a column is NULL, which does not keep s4ql from computing the subqueries.
 		failure := p.compare("select v1 from t4 where v1 = (select v1 from t1) and v4 = ? + 1", callQuery, false, [][]any{{nil}}, outcome{call: callQuery, failed: "query", err: "s4ql: subquery used as a value gave more than one row (at offset 29)"}, p.o)
-		is.True(t, strings.Contains(failure, "computes none"), failure)
+		is.Equal(t, "", failure)
 
 		// The refusal of SET comes before the subqueries, so it is right whether the subquery finds one
 		// row or two. SQLite's error of a row that the update writes comes after them, where one finds two

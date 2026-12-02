@@ -2044,15 +2044,15 @@ func TestEngine_arithmetic(t *testing.T) {
 			{"select k from t where k = 99 and a = 1 + ?", []any{maxInt}, "s4ql: integer overflow in + (at offset 37)"},
 			{"select k from t where k = 1 + ? order by k limit 0", []any{maxInt}, "s4ql: integer overflow in + (at offset 26)"},
 			{"select k from t where k is null and a = ? * 2", []any{maxInt}, "s4ql: integer overflow in * (at offset 40)"},
-			// The key is never NULL, so the subquery is not computed, nor its expression.
-			{"select k from t where k is null and k = (select k from t where a = ? * 2)", []any{maxInt}, "none reads 0 gives "},
+			// A subquery is computed, with its expression, also beside a condition that is never true: a
+			// test for NULL of the key, or a comparison with NULL; with LIMIT 0 it is not.
 			{"select k from t where k = (select k from t where a = ? * 2)", []any{maxInt}, "s4ql: integer overflow in * (at offset 53)"},
-			// A comparison with NULL keeps the subquery from being computed only where it is a constant, or
-			// serves the access, and not where it is computed for each row.
-			{"select k from t where k = ? + 0 and k = (select k from t where k = 1 + ?)", []any{nil, maxInt}, "none reads 0 gives "},
-			{"select k from t where k = ? and k = (select k from t where k = 1 + ?)", []any{nil, maxInt}, "none reads 0 gives "},
-			{"select k from t where b = ? and k = (select k from t where k = 1 + ?)", []any{nil, maxInt}, "none reads 0 gives "},
+			{"select k from t where k is null and k = (select k from t where a = ? * 2)", []any{maxInt}, "s4ql: integer overflow in * (at offset 67)"},
+			{"select k from t where k = ? + 0 and k = (select k from t where k = 1 + ?)", []any{nil, maxInt}, "s4ql: integer overflow in + (at offset 67)"},
+			{"select k from t where k = ? and k = (select k from t where k = 1 + ?)", []any{nil, maxInt}, "s4ql: integer overflow in + (at offset 63)"},
+			{"select k from t where b = ? and k = (select k from t where k = 1 + ?)", []any{nil, maxInt}, "s4ql: integer overflow in + (at offset 63)"},
 			{"select k from t where k + 0 = ? and k = (select k from t where k = 1 + ?)", []any{nil, maxInt}, "s4ql: integer overflow in + (at offset 67)"},
+			{"select k from t where k = (select k from t where a = ? * 2) order by k limit 0", []any{maxInt}, "none reads 0 gives "},
 			// The names, the lengths, and the types come before.
 			{"select k from t where k = 1 + ? and x = 1", []any{maxInt}, "1/1: no such column: x"},
 			{"select k from t where k = 1 + ? and s = 1", []any{maxInt}, "s4ql: not supported: an integer literal compared with the column t.s of type TEXT"},
@@ -2405,8 +2405,8 @@ func TestEngine_arithmetic(t *testing.T) {
 // and SQLite part on whether a text too long is computed. Each rule checks the cause that the notes
 // give, by SQLite's own result of the text that is too long.
 const (
-	// excusedTextSubquery is "a scalar subquery is computed whenever the statement may give a row, as
-	// for arithmetic, where SQLite computes it when a row reaches it".
+	// excusedTextSubquery is "a scalar subquery is computed whenever the statement runs, but with LIMIT
+	// 0, where SQLite computes it when a row reaches it".
 	excusedTextSubquery = "scalar subquery with a text too long, which the engine computes and SQLite does not"
 	// excusedTextAccess is the general case of the three where s4ql is laxer: "more generally, the
 	// rows that a statement evaluates are those of its access, and SQLite evaluates the terms that an
@@ -2428,8 +2428,8 @@ const (
 	excusedTextPropagated = "text that SQLite makes a constant by an equality of its WHERE and finds too long before any row, which the engine computes for each row"
 	// excusedTextHoisted is the third: "the constants of a subquery are computed with the subquery,
 	// where SQLite computes one without a call before any row, also where it does not run the
-	// subquery", for a subquery that the rules of order do not compute, as one of LIMIT 0, in a select
-	// of LIMIT 0, or beside a condition that is never true.
+	// subquery", for a subquery that the rules of order do not compute, as one of LIMIT 0, or in a
+	// select of LIMIT 0.
 	excusedTextHoisted = "text of a subquery without a call, too long, which SQLite computes before any row and the engine with the subquery"
 	// excusedTextConstant is where s4ql is stricter by the rule of order of every expression without
 	// a column: the engine computes a text without a column once, before the access and before any
@@ -2501,8 +2501,8 @@ func (p *pair) textDifference(c stmttest.Call, got, want answer) string {
 		if p.constantTooLong(s, args) {
 			return excusedTextConstant
 		}
-		// The rules compute each subquery whenever the statement may give a row, before any of its own
-		// rows, where SQLite computes it when a row reaches it.
+		// The rules compute each subquery whenever the statement runs, but with LIMIT 0, before any of
+		// its own rows, where SQLite computes it when a row reaches it.
 		uncomputed := p.uncomputed(s, args)
 		for _, q := range subqueriesIn(s) {
 			var bound []any
@@ -2572,8 +2572,7 @@ func (p *pair) laxerText(s stmt.Statement, isSelect bool, wheres [][]stmt.Condit
 	}
 	uncomputed := p.uncomputed(s, args)
 	for _, q := range subqueriesIn(s) {
-		// The engine computes no subquery of a select of LIMIT 0 or of a statement with a condition
-		// that is never true. SQLite runs the statement with the
+		// The engine computes no subquery of a select of LIMIT 0. SQLite runs the statement with the
 		// values of the subqueries that the engine computed in their place, so a subquery that the
 		// engine computed is not here.
 		if p.computed != nil || !uncomputed(q) {
@@ -2614,18 +2613,11 @@ func (p *pair) constantTooLong(s stmt.Statement, args []any) bool {
 
 // uncomputed gives a function that reports whether the rules of order compute no constant of a
 // subquery q of the statement s with the arguments args: where q has a LIMIT of 0, which reads
-// nothing, or s computes no subquery, as [computesNone] says, as for a select of LIMIT 0 or a
-// condition that is never true, which it asks SQLite once, when a subquery first needs it.
+// nothing, or s computes no subquery, as [computesNone] says, as for a select of LIMIT 0.
 func (p *pair) uncomputed(s stmt.Statement, args []any) func(q stmt.Select) bool {
-	none, known := false, false
+	none := computesNone(s, args)
 	return func(q stmt.Select) bool {
-		if limitZero(q.Limit, args) {
-			return true
-		}
-		if !known {
-			none, known = computesNone(p.t, p.o, s, args), true
-		}
-		return none
+		return none || limitZero(q.Limit, args)
 	}
 }
 
@@ -3007,14 +2999,12 @@ func TestPair_text(t *testing.T) {
 		{"should excuse a text that SQLite finds too long on a row that the access of the engine does not read", "update q set v = 'y' where id <= lower(?) || ? and id || ? >= ? and id <= ''", []any{"\U0010ffff", "", strings.Repeat("e", 998), "B"}, "", excusedTextAccess},
 		{"should excuse a text of a subquery that may serve its access, which SQLite computes before any row", "select k from t where u = (select u from t where k = 5 and s = ? || ?) order by k limit 0", []any{a, b}, "", excusedTextHoisted},
 		{"should excuse a text of a subquery that serves no access in a select of LIMIT 0, which SQLite computes before any row and the engine does not compute", "select k from t where u = (select u from t where u = ? || ?) order by k limit 0", []any{a, b}, "", excusedTextHoisted},
-		{"should excuse a text of a subquery beside a condition that is never true, which SQLite computes before any row and the engine does not compute", "select k from t where k is null and u = (select u from t where u = ? || ?)", []any{a, b}, "", excusedTextHoisted},
 		{"should excuse a text with a call compared with !=, which the engine computes before any row and SQLite does not", "select k from t where k = 99 and s <> lower(? || ?)", []any{a, b}, tooBig, excusedTextConstant},
 		{"should excuse a text with a call of SET, which the engine computes before any row and SQLite does not", "update t set u = lower(? || ?) where k = 99", []any{a, b}, tooBig, excusedTextConstant},
 		{"should excuse a part without a column of a text with a column, which SQLite computes before any row", "delete from t where k = 99 and ? || ? || s = 'x'", []any{a, b}, "", excusedTextPart},
 		{"should excuse a part without a column of a value of SET, which SQLite computes before any row", "update t set u = s || (? || ?) where k = 99", []any{a, b}, "", excusedTextPart},
 		{"should excuse a part without a column before an access condition that reads no row", "select k from t where ? || ? || u = 'x' and k = 99", []any{a, b}, "", excusedTextAccess},
 		{"should excuse a part without a column in a select of LIMIT 0", "select k from t where ? || ? || u = 'x' order by k limit 0", []any{a, b}, "", excusedTextPart},
-		{"should excuse a part without a column in a subquery beside a condition that is never true", "select k from t where k is null and u = (select s from t where ? || ? || v = 'x')", []any{a, b}, "", excusedTextPart},
 		{"should excuse a part without a column in a subquery of a select of LIMIT 0", "select k from t where u = (select s from t where ? || ? || v = 'x') order by k limit 0", []any{a, b}, "", excusedTextPart},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -3114,8 +3104,8 @@ func TestPair_text(t *testing.T) {
 			{"select k from t where k = 1 and u || (? || ?) = 'x'", []any{a, b}, answer{}},
 			{"select k from t where u = (select u from t where u = ? || ?)", []any{a, b}, answer{}},
 			{"select k from e where u = (select s from e where v = lower(? || ?) order by k limit 0)", []any{a, b}, answer{err: tooBig}},
-			{"select k from t where k is null and u = (select s from t where v = lower(? || ?))", []any{a, b}, answer{err: tooBig}},
-			{"select k from t where k is null and u = (select s from t where v || ? = 'x')", []any{long}, answer{err: tooBig}},
+			{"select k from t where u = (select s from t where v = lower(? || ?)) order by k limit 0", []any{a, b}, answer{err: tooBig}},
+			{"select k from t where u = (select s from t where v || ? = 'x') order by k limit 0", []any{long}, answer{err: tooBig}},
 			{"select k from t where u = 'b' and v || ? = 'x'", []any{long}, answer{}},
 			// One of the two equalities that would make the comparison a constant, and an equality with a
 			// column alone, whose affinity SQLite does not propagate.
@@ -3524,13 +3514,13 @@ func TestEngine_text(t *testing.T) {
 			{"select k from t where lower(? || ?) || u = 'x'", "", tooBig, "", tooBig},
 			{"select k from t where hex(?) || u = 'x'", "", tooBig, "", tooBig},
 			// The constants of a subquery are computed when the subquery is, which the statement computes
-			// whenever it may give a row, and not with LIMIT 0, in the subquery or in the statement, or
-			// beside a condition that is never true.
+			// also beside a condition that is never true, and not with LIMIT 0, in the subquery or in the
+			// statement.
 			{"select k from t where u = (select s from t where v = lower(? || ?))", tooBig, tooBig, "", tooBig},
 			{"select k from t where k = 99 and u = (select s from t where s = ? || ?)", tooBig, tooBig, "", ""},
-			{"select k from t where k is null and u = (select s from t where v = ? || ?)", "", "", tooBig, tooBig},
-			{"select k from t where k is null and u = (select s from e where s = ? || ?)", "", "", "", ""},
-			{"select k from t where k is null and u = (select s from t where v = lower(? || ?))", "", "", "", ""},
+			{"select k from t where k is null and u = (select s from t where v = ? || ?)", tooBig, tooBig, tooBig, tooBig},
+			{"select k from t where k is null and u = (select s from e where s = ? || ?)", tooBig, tooBig, "", ""},
+			{"select k from t where k is null and u = (select s from t where v = lower(? || ?))", tooBig, tooBig, "", ""},
 			{"select k from t where u = (select s from t where v = ? || ? order by k limit 0)", "", "", tooBig, tooBig},
 			{"select k from t where u = (select s from t where v = ? || ?) order by k limit 0", "", "", tooBig, tooBig},
 		}

@@ -1401,18 +1401,16 @@ func (p *pair) step(c stmttest.Call) string {
 		// decides alone.
 		return fmt.Sprintf("%q with the arguments %v: a literal of a condition is longer than the length limit, and the engine gives %v, and the rule %q", src, args, got, tooBig)
 	}
-	// A select that still has its subqueries here is one whose subqueries the engine did not compute,
-	// as it computes none for a select that can give no row whatever they give: it must give no row,
-	// and SQLite runs its text, so that the rows of SQLite say whether the engine was right to compute
-	// none. The comparisons of its order and its access below read a statement without a subquery, and
+	// A statement that still has its subqueries here and did not fail is one whose subqueries the
+	// engine did not compute, which it may only for a select of LIMIT 0, as [computesNone] says: it
+	// must give no row, and SQLite runs its text, so that the rows of SQLite say whether the engine was
+	// right. The comparisons of its order and its access below read a statement without a subquery, and
 	// a select without a row has nothing for them. It is counted only through Query, where its rows
-	// are compared. An update or a delete that still has its subqueries and did not fail is one that
-	// can change no row, and the count of changes below and the state compare it with SQLite's run of
-	// its text.
+	// are compared. An update or a delete computes its subqueries whenever it does not fail.
 	sel, isSelect := u.(*stmt.Select)
 	uncomputed := isSelect && subqueried(sel) && got.err == ""
-	if u != nil && !isSelect && subqueried(u) && got.err == "" {
-		p.count("subquery that the engine did not compute, of an update or a delete")
+	if u != nil && subqueried(u) && got.err == "" && !computesNone(u, args) {
+		return fmt.Sprintf("%q with the arguments %v: the engine gives %v without computing its subqueries, of a statement that is no select of LIMIT 0", src, args, got)
 	}
 	if uncomputed && c.Query {
 		p.count("subquery that the engine did not compute, of a select that gave no row")

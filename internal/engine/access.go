@@ -255,8 +255,10 @@ func chooseAccess(t *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIndex, conditio
 
 // never reports whether a condition is never true of a row of the table t, as the rules know it: a
 // comparison with NULL, which is neither true nor false, a test for NULL of a column of the primary
-// key, or EXISTS that is not 1, because its subquery found no row or is not computed. A test for
-// NULL of another column that does not take NULL is never true either, and is left to the filter: it pins nothing, as [pinOf] says, so it changes no access.
+// key, or EXISTS that is not 1, because its subquery found no row or is not computed. The subqueries
+// are computed before the access, as [build.compute] says, so their values are known here. A test
+// for NULL of another column that does not take NULL is never true either, and is left to the
+// filter: it pins nothing, as [pinOf] says, so it changes no access.
 func never(t *s4qlpb.CreateTable, conditions []condition) bool {
 	inKey := make([]bool, len(t.GetColumns()))
 	for _, position := range t.GetPrimaryKey() {

@@ -624,7 +624,6 @@
 36	reached: subquery that finds one row in a select
 25	reached: subquery that finds one row in a update
 22	reached: subquery that the engine did not compute, of a select that gave no row
-28	reached: subquery that the engine did not compute, of an update or a delete
 19	reached: subquery whose ORDER BY decides the first of several rows in a delete
 50	reached: subquery whose ORDER BY decides the first of several rows in a select
 27	reached: subquery whose ORDER BY decides the first of several rows in a update

@@ -41,8 +41,9 @@ func isText(e stmt.Expression) bool {
 // missing column ends the walk with SQLite's `no such column`, but in two places, where SQLite goes on
 // and the column is pending: inside the argument of a call, whose node walks its argument itself and
 // goes on whatever it found, and in a test for NULL, which does the same, as a condition and as the
-// operand of [stmt.ExprIsNull]. A later missing column replaces a pending one, a column that the table has and a call go on beside it, and any other node
-// that the walk reaches ends it with the pending column. So `hex(nosuch) = nosuch2` gives `no such
+// operand of [stmt.ExprIsNull]. A later missing column replaces a pending one, a column that the
+// table has and a call go on beside it, and any other node that the walk reaches ends it with the
+// pending column. So `hex(nosuch) = nosuch2` gives `no such
 // column: nosuch2`, `hex(nosuch) || s || x = 'a'` gives x, and `lower(nosuch) = s and nosuch2 = 1`
 // gives nosuch, at the comparison after it. A column of excluded, of DO UPDATE, is a column as any
 // other: the row that the insert proposes has the columns of the table, so found reports for it

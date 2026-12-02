@@ -76,10 +76,10 @@ const (
 	// query without the attribute [attrAccess].
 	attrOrder = "statement.order"
 	// attrRowsRead is the number of rows that the statement read from the cache, whether or not its
-	// conditions held for them: by its scan or its get, by its subqueries, and, for an update, also the row that it reads
-	// to check a NULL for a column that does not take it, and each row again that it changes, and, for
-	// a delete with RETURNING through [Conn.Query], each row again that it deletes, whose values it
-	// gives; through [Conn.Exec], which drops them, it reads none again.
+	// conditions held for them: by its scan or its get, by its subqueries, and, for an update, also
+	// the row that it reads to check a NULL for a column that does not take it, and each row again that
+	// it changes, and, for a delete with RETURNING through [Conn.Query], each row again that it
+	// deletes, whose values it gives; through [Conn.Exec], which drops them, it reads none again.
 	attrRowsRead = "statement.rows_read"
 	// attrSubqueries is the number of subqueries of a select, an update, or a delete, scalar or of
 	// EXISTS, which a statement without one does not have.
@@ -87,9 +87,9 @@ const (
 	// attrSubqueriesFound is the number of the subqueries of the statement that found a row, of
 	// those that it computed: 0 for a subquery whose value is NULL, or of EXISTS 0, because it found
 	// no row. A statement that failed before the choice of its access, as [attrAccess] says, has none
-	// of the attributes of the reading of its subqueries, and so has one that computed none, because
-	// it can give or change no row whatever they give, as [build.compute] says, and a select without
-	// FROM, which has no access.
+	// of the attributes of the reading of its subqueries, and so has a select without FROM, which has
+	// no access. One that computed none, a select of LIMIT 0 or a write in a read-only transaction, as
+	// [build.compute] says, has none of them either.
 	attrSubqueriesFound = "statement.subqueries.found"
 	// attrSubqueriesRowsRead is the number of rows that the subqueries of the statement read
 	// from the cache, together, which [attrRowsRead] counts too.

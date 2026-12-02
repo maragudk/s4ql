@@ -137,7 +137,10 @@
 5	deletes with subqueries that changed rows in a transaction
 1	deletes with subqueries and RETURNING that gave rows
 221	deletes with subqueries with SQLite's error
-37	statements with subqueries that succeeded, whose subqueries the engine did not compute
+# Lowered from 37 to 6 on 2026-12-03, a third of the total of 19 in the recount then, when every
+# subquery came to be computed whatever the other conditions: only a select of LIMIT 0 still
+# computes none, where before a condition that is never true did too.
+6	statements with subqueries that succeeded, whose subqueries the engine did not compute
 26	statements with two subqueries or more that succeeded
 # Lowered from 41 by the random value in the header of each commit object on 2026-11-29: two draws
 # more for each commit, which move the draws of the seeds, and the runs reached 39 that day, with

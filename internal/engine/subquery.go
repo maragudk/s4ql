@@ -536,28 +536,22 @@ type subqueryRead struct {
 	found                bool
 }
 
-// compute the value of each subquery of the statement, once every check of the statement is made, in
-// SQLite's order, each kind in the order of the text: the subqueries of EXISTS in the conditions of
-// the filter f of the scan s, which SQLite computes before its loop of rows; then the scalar
-// subqueries of those conditions, which it computes at the first row; and then the subqueries of
-// EXISTS in the select list, which it computes at the first row that it gives. It puts the values of
-// the conditions in conditions and those of the select list in the items of the list. A scalar
-// subquery gets its access and its value as [build.value] says: the value of its column in its one
-// row, NULL without a row or with a LIMIT of 0, which reads nothing, or the error of a second row.
-// The subquery of EXISTS gets them as [build.exists] says. The first subquery that fails fails the
-// statement, and those after it are not computed. What each read is recorded on s, in the order of
-// the text, for the event of the statement. A query without a WHERE has a nil f.
+// compute the value of each subquery of the statement, scalar or of EXISTS, once every check of the
+// statement is made, once, in the order of the text: those of EXISTS in the select list, and then
+// those of the conditions of the filter f of the scan s. It puts the values of the conditions in
+// conditions and those of the select list in the items of the list. A scalar subquery gets its access
+// and its value as [build.value] says: the value of its column in its one row, NULL without a row or
+// with a LIMIT of 0, which reads nothing, or the error of a second row. The subquery of EXISTS gets
+// them as [build.exists] says. The first subquery that fails fails the statement, and those after it
+// are not computed; none is skipped for the value of another, nor for another condition of the WHERE.
+// What each read is recorded on s, in the order of the text, for the event of the statement. A query
+// without a WHERE has a nil f.
 //
-// A statement that can give or change no row whatever its subqueries give, as SQLite runs no
-// subquery for it, computes none, and each value is NULL, which reads nothing more: one whose
-// statement says none, with none set, as a query with LIMIT 0 does; one with another condition that
-// is never true, as [never] says, but for the EXISTS of the WHERE of a select, which SQLite computes
-// unless the condition is a test for NULL of a column that takes none, which it folds to false; and
-// the sink of a write that is built only to look its names up, in a [readOnly] transaction, and is
-// not run. Where an EXISTS of the WHERE gives 0, no other subquery is computed either.
+// Two statements compute none, and each value is NULL, which reads nothing more: one whose statement
+// says none, with none set, as a query with LIMIT 0 does; and the sink of a write that is built only
+// to look its names up, in a [readOnly] transaction, and is not run.
 //
-// The expressions without a column of the conditions are computed first, as [build.constants] says,
-// so that a value of NULL among them makes the statement give no row too.
+// The expressions without a column of the conditions are computed first, as [build.constants] says.
 func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []condition, none bool) error {
 	if err := b.constants(conditions); err != nil {
 		return err
@@ -569,76 +563,66 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 	if f != nil {
 		where = f.Conditions
 	}
-	var others []condition
-	for i, c := range where {
-		if !ofSubquery(c) {
-			others = append(others, conditions[i])
-		}
-	}
 	listed := b.list.existsItems()
-	// reads are what each subquery read, by its number, which go to s in the order of the text.
-	reads := make([]*subqueryRead, b.subs.count())
-	defer func() {
-		for _, read := range reads {
-			if read != nil {
-				s.subqueries = append(s.subqueries, *read)
+	// at is the condition of each subquery of the WHERE, by its number, offsets the offset of each
+	// scalar one, and items the item of each subquery of the select list.
+	at, offsets := make(map[int]int), make(map[int]int)
+	for i, c := range where {
+		var in *inner
+		var err error
+		switch v := c.Value.(type) {
+		case *Subquery:
+			in, err = b.subs.at(v, nil)
+			if err == nil {
+				offsets[in.number] = v.Offset
 			}
+		case *Exists:
+			in, err = b.subs.existsAt(v, nil)
+		default:
+			continue
 		}
-	}()
-	nulls := func() error {
-		for i, c := range where {
-			if ofSubquery(c) && conditions[i].value == nil {
-				conditions[i].value = null()
-			}
+		if err != nil {
+			return err
+		}
+		at[in.number] = i
+	}
+	items := make(map[int]*resultItem)
+	for _, it := range listed {
+		items[it.exists.number] = it
+	}
+	if _, lookups := b.r.(readOnly); none || lookups {
+		for _, i := range at {
+			conditions[i].value = null()
 		}
 		for _, it := range listed {
 			it.value = null()
 		}
 		return nil
 	}
-	var tests []condition
-	for _, c := range bounds(others) {
-		if c.op == stmt.OpIsNull {
-			tests = append(tests, c)
-		}
-	}
-	nothing := never(s.table, bounds(others))
-	if _, lookups := b.r.(readOnly); none || lookups || nothing && (b.write || never(s.table, tests)) {
-		return nulls()
-	}
-	for i, c := range where {
-		e, ok := c.Value.(*Exists)
-		if !ok {
-			continue
-		}
-		in, err := b.subs.existsAt(e, nil)
-		if err != nil {
-			return err
-		}
-		v, read, err := b.exists(ctx, in)
-		if err != nil {
-			return err
-		}
-		reads[in.number-1] = &read
-		conditions[i].value = v
-		nothing = nothing || v.GetInteger() != 1
-	}
-	if nothing {
-		return nulls()
-	}
 	var values []*s4qlpb.Value
-	// matches are the conditions of the planted bug noRowMatches.
-	var at, matches []int
-	for i, c := range where {
-		sub, ok := c.Value.(*Subquery)
-		if !ok {
+	// scalars are the conditions of the scalar subqueries, in the order of the text, and matches those
+	// of the planted bug noRowMatches.
+	var scalars, matches []int
+	for _, in := range b.subs.all() {
+		it, inList := items[in.number]
+		i, inWhere := at[in.number]
+		if !inList && !inWhere {
+			return internalError("the subquery %v in neither the select list nor the WHERE", in.number)
+		}
+		if in.exists {
+			v, read, err := b.exists(ctx, in)
+			if err != nil {
+				return err
+			}
+			s.subqueries = append(s.subqueries, read)
+			if inList {
+				it.value = v
+			} else {
+				conditions[i].value = v
+			}
 			continue
 		}
-		in, err := b.subs.at(sub, nil)
-		if err != nil {
-			return err
-		}
-		v, read, err := b.value(ctx, in, sub.Offset)
+		v, read, err := b.value(ctx, in, offsets[in.number])
 		if err != nil {
 			return err
 		}
@@ -653,8 +637,8 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 		if b.how.bugs.noRowMatches && !read.found {
 			matches = append(matches, i)
 		}
-		reads[in.number-1] = &read
-		values, at = append(values, v), append(at, i)
+		s.subqueries = append(s.subqueries, read)
+		values, scalars = append(values, v), append(scalars, i)
 	}
 	if b.how.bugs.swapSubqueries && len(values) > 1 {
 		// The planted bug: the first subquery gets the value of the second, and the second that of the
@@ -665,7 +649,7 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 		// The hook of the tests, which may give other values.
 		values = b.how.observe(ctx, values)
 	}
-	for j, i := range at {
+	for j, i := range scalars {
 		conditions[i].value = values[j]
 	}
 	for _, i := range matches {
@@ -676,25 +660,7 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 			conditions[i].op, conditions[i].position = stmt.OpIsNotNull, 0
 		}
 	}
-	for _, it := range listed {
-		v, read, err := b.exists(ctx, it.exists)
-		if err != nil {
-			return err
-		}
-		reads[it.exists.number-1] = &read
-		it.value = v
-	}
 	return nil
-}
-
-// ofSubquery reports whether the value of the condition c is a scalar subquery or EXISTS, which the
-// statement computes once, before its access.
-func ofSubquery(c Condition) bool {
-	switch c.Value.(type) {
-	case *Subquery, *Exists:
-		return true
-	}
-	return false
 }
 
 // exists of the subquery of EXISTS in, and what it read: the integer 1 if a row of its table passes

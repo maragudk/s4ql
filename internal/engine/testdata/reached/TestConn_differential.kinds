@@ -95,7 +95,6 @@
 9	reached: update with a subquery attempt to write a readonly database in a read-only transaction
 5	reached: delete with a subquery attempt to write a readonly database in a read-only transaction
 21	reached: subquery whose value was that of its one row
-5	reached: subquery that the engine did not compute, of an update or a delete
 # The generated checks of arithmetic, of 2026-11-25: a third of the total that day of the cases of
 # pair.reachOfArithmetic, and of a write transaction that stays usable after an evaluation error;
 # raised to a third of the total of the run with 80 sequences of the profile arithmetic, of the
