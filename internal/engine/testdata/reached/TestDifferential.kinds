@@ -1052,9 +1052,11 @@
 24	reached: upsert with RETURNING on a conflict ok
 48	reached: upsert with RETURNING without a conflict ok
 12	reached: upsert with RETURNING that gives no row
-33	reached: upsert with a parameter in DO UPDATE ok
-102	reached: upsert with excluded.c in DO UPDATE ok
-28	reached: upsert with arithmetic in DO UPDATE ok
-7	reached: upsert with arithmetic in DO UPDATE evaluation error: integer overflow
-20	reached: upsert with text in DO UPDATE ok
-10	reached: upsert with text in DO UPDATE refused for DO UPDATE
+11	reached: upsert with a parameter in DO UPDATE ok
+37	reached: upsert with excluded.c in DO UPDATE ok
+10	reached: upsert with arithmetic in DO UPDATE ok
+3	reached: upsert with arithmetic in DO UPDATE evaluation error: integer overflow
+5	reached: upsert with text in DO UPDATE ok
+3	reached: upsert with text in DO UPDATE refused for DO UPDATE
+51	reached: upsert with RETURNING that gives a row
+5	reached: upsert with excluded.c in DO UPDATE refused for DO UPDATE

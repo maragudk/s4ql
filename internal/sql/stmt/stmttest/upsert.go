@@ -38,13 +38,21 @@ func UpsertRefusals(table string, columns []TableColumn, s *stmt.Insert, args []
 		return nil
 	}
 	var refusals []string
-	if rule := typeRule(table, columns, s, args, s.Conflict.Action != stmt.DoUpdate); rule != "" {
+	if rule := UpsertRowRule(table, columns, s, args); rule != "" {
 		refusals = append(refusals, rule)
 	}
 	both := upsertColumns(columns)
 	set, where := UpsertClause(s.Conflict)
 	refusals = append(refusals, setRefusals(table, both, set, args)...)
 	return append(refusals, whereRefusals(table, both, where, nil, args, nil)...)
+}
+
+// UpsertRowRule of the upsert s, into the table of the name and of the columns, with the arguments
+// args: the refusal of the proposed row by s4ql's rule of exact types, as [TypeRule] gives it for an
+// insert, or "". With DO UPDATE, the refusal comes also where the row gives NULL to a column that
+// does not take it, since every refusal comes before anything is computed.
+func UpsertRowRule(table string, columns []TableColumn, s *stmt.Insert, args []any) string {
+	return typeRule(table, columns, s, args, s.Conflict.Action != stmt.DoUpdate)
 }
 
 // upsertColumns of DO UPDATE of a table of the columns: the columns, and then a column of each, of
@@ -274,14 +282,11 @@ func (q *Sequence) conflict(table stmt.Name) (stmt.Conflict, bool) {
 	return c, true
 }
 
-// excludedSpellings are the spellings of the name excluded that a [Sequence] writes before the column
-// of the row that an upsert proposes.
-var excludedSpellings = []string{"excluded", "EXCLUDED", "Excluded", `"excluded"`}
-
 // excludedNode of the column of the fold, excluded.c, with the name excluded and the name of the
 // column in any of their spellings, drawn from r.
 func (q *Sequence) excludedNode(r Rand, fold string) stmt.Expression {
-	return stmt.Expression{Kind: stmt.ExprExcluded, Table: stmt.Name{Raw: excludedSpellings[r.IntN(len(excludedSpellings))]}, Column: stmt.Name{Raw: q.spell(r, fold)}}
+	spellings := []string{"excluded", "EXCLUDED", "Excluded", `"excluded"`}
+	return stmt.Expression{Kind: stmt.ExprExcluded, Table: stmt.Name{Raw: spellings[r.IntN(len(spellings))]}, Column: stmt.Name{Raw: q.spell(r, fold)}}
 }
 
 // excludedOf e: e with each column of the row of the table as the column of the row that the insert
@@ -302,20 +307,21 @@ func (q *Sequence) excludedOf(r Rand, e stmt.Expression) stmt.Expression {
 }
 
 // upsertValue of an assignment of DO UPDATE of the column col of table, whose shape is shape, drawn
-// from r, in 20 draws: six times excluded.c of the column, the common upsert; once excluded.c of
-// another column of its class, or as a fault of the area one time in two of any column, which s4ql
-// refuses where its class differs; once a column of the row of its class; twice a value as
+// from r, in 20 draws: six times excluded.c of the column, the common upsert; once excluded.c of a
+// column of its class, also the column itself, or as a fault of the area one time in two of any
+// column, which s4ql refuses where its class differs; once a column of the row of its class, also
+// the column itself; twice a value as
 // [Sequence.conditionValue] draws one for the column, now and then of another type; once NULL, which a
 // column that does not take NULL refuses on a conflict, and for such a column one time in eight of
 // the rest as a fault of the area; and otherwise an expression of its class.
 // For a number, the column and excluded.c, excluded.c and a small number, each as [Sequence.nested]
 // may nest it, a value without a column, as [Sequence.constantOf] draws it, an expression that fails
-// for some rows or for every row, as [Sequence.failing] draws it, with its columns of excluded one
-// time in two, excluded.c and a part without a column that fails, and as a fault of the area a text
-// for it. For text, the column or a piece and excluded.c, lower of excluded.c, hex of excluded.c of a
+// for some rows or for every row, as [Sequence.failing] draws it, with its own fault of a column of
+// another class, and with its columns of excluded one time in two, excluded.c and a part without a
+// column that fails, and as a fault of the area a text for it. For text, the column or a piece and excluded.c, lower of excluded.c, hex of excluded.c of a
 // blob, excluded.c and a text that takes it past the length limit, two texts without a column whose
 // concatenation is at the length limit, one byte shorter, or one byte longer, NULL and excluded.c,
-// and as a fault of the area excluded.c of a number in a concatenation. For a blob, excluded.c, and as
+// the column and a piece, and as a fault of the area excluded.c of a number in a concatenation. For a blob, excluded.c, and as
 // a fault of the area hex of it, which is a text.
 func (q *Sequence) upsertValue(r Rand, table stmt.Name, shape []stmt.Column, col stmt.Column) stmt.Term {
 	class := classOf(&col, nil)
