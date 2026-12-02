@@ -189,11 +189,11 @@ func (p *pair) upsertProbe(q string, args []any) (answer, int64) {
 // the database of SQLite before the call: for an upsert whose arguments the engine refuses, or that
 // SQLite does not prepare, its outcome; otherwise its outcome by whether its row meets a row of the
 // table, as [stmttest.UpsertConflictQuery] asks SQLite, SQLite refuses the row, or the call runs in a
-// read-only transaction, and by that and its action and whether its DO UPDATE has a WHERE; a DO UPDATE on a
-// conflict that changes no row, whose WHERE is false; the outcome of one with RETURNING, and whether
-// its query gives a row; and the outcome of one with excluded.c, with a parameter, with arithmetic,
-// and with text in DO UPDATE. A refusal is told apart by whether the rule of the proposed row,
-// [stmttest.TypeRule], gives it, and an evaluation error by its kind.
+// read-only transaction, and by that and its action and whether its DO UPDATE has a WHERE; a DO
+// UPDATE on a conflict that changes no row, whose WHERE is false; the outcome of one with RETURNING,
+// and whether its query gives a row; and the outcome of one with excluded.c, with a parameter, with
+// arithmetic, and with text in DO UPDATE. A refusal is told apart by whether the rule of the proposed
+// row, [stmttest.TypeRule], gives it, and an evaluation error by its kind.
 func (p *pair) reachUpsert(c stmttest.Call, s *stmt.Insert, got answer) {
 	t, o := p.t, p.o
 	t.Helper()
