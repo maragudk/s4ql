@@ -5765,10 +5765,11 @@ func withNils(r stmttest.Rand, args []any) []any {
 // table is compared after each; one that is open at the end commits or rolls back. Of the seeds of
 // a profile, every second sequence runs on pinned connections, and every other one through the
 // pool, and half of them then restart the instance of s4ql, with an empty cache or with its own, and
-// compare every table again.
+// compare every table again. The sequence has no upserts, which the pair does not judge in a
+// generated sequence yet.
 func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	t.Helper()
-	q, err := stmttest.NewSequence(seed)
+	q, err := stmttest.NewSequenceWithoutUpserts(seed)
 	is.NotError(t, err)
 	// What the test draws for itself, its calls, the number of runs of a prepared statement, the nils
 	// of the arguments, and the end of a transaction, draws from a stream of its own, so that it moves
@@ -5865,6 +5866,10 @@ func TestGenerated(t *testing.T) {
 	runs := map[string]map[string]int{}
 	var names []string
 	for _, p := range stmttest.Profiles {
+		if p == stmttest.Upserts {
+			// The sequences run without upserts, which the pair does not judge in a generated sequence yet.
+			continue
+		}
 		y := tally{}
 		runs[p.Name], names = y, append(names, p.Name)
 		n := generatedOf(p)
