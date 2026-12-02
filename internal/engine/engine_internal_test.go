@@ -635,8 +635,8 @@ func TestEngine_write(t *testing.T) {
 		rows, err := conn.Query(t.Context(), "insert into t1 (v1) values (2)")
 		is.NotError(t, err)
 		is.True(t, errors.Is(f.stop, core.ErrStopped), "the stop came after the commit")
-		for range rows.All() {
-			t.Fatal("a row")
+		for row, err := range rows.All() {
+			t.Fatal("a row:", row, err)
 		}
 		is.NotError(t, rows.Close())
 
