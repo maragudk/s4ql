@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -35,7 +36,9 @@ func TestMain(m *testing.M) {
 //     create it, and else do as exit;
 //   - fetch-and-hang: fetch the program, and never start it;
 //   - run-and-hang: fetch the program and start it, and it writes that TestA and TestB started and
-//     TestA ended, and then hangs.
+//     TestA ended, and then hangs;
+//   - stderr-race: fetch the program and start it, write to stderr, and then send concurrent
+//     /output?fd=2 and /exit?code=3&error=boom requests.
 func fakeChromium(mode, url string) {
 	post := func(path, body string) {
 		res, err := http.Post(url+path, "text/plain", strings.NewReader(body))
@@ -86,6 +89,36 @@ func fakeChromium(mode, url string) {
 		post("started", "")
 		post("output?fd=1", "=== RUN   TestA\n=== RUN   TestB\n--- PASS: TestA (0.00s)\n")
 		time.Sleep(time.Hour)
+	case "stderr-race":
+		fetch(url + "program.wasm")
+		post("started", "")
+		client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+		send := func(path, body string) {
+			res, err := client.Post(url+path, "text/plain", strings.NewReader(body))
+			if err != nil {
+				return
+			}
+			_, _ = io.Copy(io.Discard, res.Body)
+			_ = res.Body.Close()
+		}
+		send("output?fd=2", "first\n")
+		ready := make(chan struct{})
+		var wg sync.WaitGroup
+		for range 8 {
+			wg.Go(func() {
+				<-ready
+				for range 20 {
+					send("output?fd=2", "stderr\n")
+				}
+			})
+		}
+		wg.Go(func() {
+			<-ready
+			send("exit?code=3&error=boom", "")
+		})
+		close(ready)
+		wg.Wait()
+		os.Exit(0)
 	}
 	os.Exit(2)
 }
@@ -215,6 +248,20 @@ func TestRunner_run(t *testing.T) {
 		is.True(t, err != nil)
 		is.True(t, strings.Contains(err.Error(), "stopped by a signal"), err)
 		is.True(t, strings.Contains(err.Error(), "the tests that had started and not ended: TestB"), err)
+	})
+
+	t.Run("should synchronize concurrent stderr writes from output, exit, and S4QL_CHROMIUM_STEPS", func(t *testing.T) {
+		program := fake(t, "stderr-race")
+		t.Setenv("S4QL_CHROMIUM_STEPS", "1")
+		var stdout, stderr bytes.Buffer
+		r := runner{stdout: &stdout, stderr: &stderr, startup: time.Minute, grace: time.Minute, attempts: 1}
+
+		code, err := r.run(t.Context(), []string{program})
+		is.NotError(t, err)
+		is.Equal(t, 3, code)
+		is.True(t, strings.Contains(stderr.String(), "first\n"), stderr.String())
+		is.True(t, strings.Contains(stderr.String(), "browser: the page failed: boom"), stderr.String())
+		is.True(t, strings.Contains(stderr.String(), "browser: what the runner saw:"), stderr.String())
 	})
 }
 

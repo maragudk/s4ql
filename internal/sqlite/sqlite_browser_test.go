@@ -44,7 +44,9 @@ func open(t *testing.T, path string) *sqlite.Conn {
 func code(t *testing.T, err error) sqlite.ResultCode {
 	t.Helper()
 	var e *sqlite.Error
-	is.True(t, errors.As(err, &e), "not an *sqlite.Error: "+err.Error())
+	if !errors.As(err, &e) {
+		t.Fatalf("expected *sqlite.Error, got %T: %v", err, err)
+	}
 	return e.Code
 }
 
