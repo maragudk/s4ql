@@ -1210,6 +1210,9 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 		if err != nil {
 			return nil, err
 		}
+		if err := tooManyResults(n, len(src.columns())); err != nil {
+			return nil, err
+		}
 		if err := b.subs.tables(ctx, b.r, src.(*scan).table); err != nil {
 			return nil, err
 		}
@@ -1414,6 +1417,9 @@ func (b build) conditions(ctx context.Context, f *Filter, src source) (*scan, []
 // a subquery of `*` of more than one column, as SQLite checks the widths of a comparison before its
 // operands, and then looks the names of the subquery up where the text has it: before the column for
 // a subquery on the left, and after it otherwise, as [subqueries.names] says.
+//
+// For the conditions of a select whose select list has aliases, a name that t does not have and that
+// is an alias is taken as SQLite takes it, and refused later, as [resultList.lookup] says.
 //
 // For the conditions of a subquery, outer is the table of the statement, and a column that t does not
 // have and outer has is correlated: SQLite takes it for the column of outer, so the walk goes on, and

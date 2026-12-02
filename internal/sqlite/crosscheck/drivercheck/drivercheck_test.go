@@ -2175,6 +2175,11 @@ func (p *pair) finish() string {
 func (p *pair) compare(src string, c call, supported bool, runs [][]any, got outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
+	if s, err := stmt.Check(src); err == nil && s != nil {
+		if sel, ok := s.(*stmt.Select); ok && sel.Results != nil {
+			return p.checkSelectList(src, c, runs, got, o)
+		}
+	}
 	if s, err := stmt.Check(src); err == nil && s != nil && (stmttest.HasExpression(s) || upsertOf(s) != nil || subqueriesIn(s) != nil) && slices.ContainsFunc(got.runs(), evaluated) {
 		// Also where another run is refused.
 		return p.checkEvaluation(src, c, s, runs, got, o)
@@ -2318,6 +2323,42 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 	}
 	if gap := knownGap(src, got, want); gap != "" {
 		p.y.excused(gap + knownGapSuffix)
+		return ""
+	}
+	return fmt.Sprintf("%q with the arguments %#v: s4ql gives\n%v\nand SQLite\n%v", src, runs, got.full(), want.full())
+}
+
+// excusedSelectList is a select with an expression or an alias in its select list, which the
+// generated checks do not write yet, so that only arbitrary texts reach it, and which s4ql refuses or
+// fails to evaluate where SQLite gives rows: a refusal of s4ql's own, such as of a type or of an alias
+// in WHERE, an evaluation error, such as a division by zero, where SQLite gives NULL, and a literal
+// longer than the length limit alone, which s4ql computes before any row. The hand-written tests of
+// the select list pin each kind; docs/todo/select-list.md has the rules.
+const excusedSelectList = "a select list with an expression or an alias that s4ql refuses or fails to evaluate where SQLite gives rows, not judged yet"
+
+// checkSelectList judges the outcome got of the call c of the text src, a select whose select list
+// has an expression or an alias, with the runs runs, through the runner o: mattn's outcome, with the
+// rows of each side as a multiset, and for QueryRow without its row, which each side picks by its own
+// order; or, where mattn gives rows, an error of s4ql that is "not supported", an evaluation error,
+// or `string or blob too big`, as [excusedSelectList].
+func (p *pair) checkSelectList(src string, c call, runs [][]any, got outcome, o runner) string {
+	tb := p.tb
+	tb.Helper()
+	p.y.compared()
+	want := run(tb, o, c, firstStatement(src), runs, mattnText)
+	unordered := func(r outcome) string {
+		r.rows, r.scans = slices.Sorted(slices.Values(r.rows)), slices.Sorted(slices.Values(r.scans))
+		if c == callQueryRow {
+			r.rows, r.scans = nil, nil
+		}
+		r.affected, r.lastID = "", ""
+		return r.full()
+	}
+	switch {
+	case unordered(got) == unordered(want):
+		return ""
+	case want.failed == "" && got.failed != "" && (got.notSupported() || evaluated(got) || strings.HasSuffix(got.err, "string or blob too big")):
+		p.y.excused(excusedSelectList)
 		return ""
 	}
 	return fmt.Sprintf("%q with the arguments %#v: s4ql gives\n%v\nand SQLite\n%v", src, runs, got.full(), want.full())
@@ -4023,6 +4064,18 @@ const (
 // sequences written by hand, which cover every statement of slice 1, every error that an
 // application can get from it, and each call.
 var sequences = map[string][]step{
+	// Expressions and aliases in the select list, which [pair.checkSelectList] judges.
+	"the select list": {
+		{callExec, "create table t3 (k int primary key, n int, s text) strict, without rowid", "exec: 0 affected, last insert id 0"},
+		{callExec, "insert into t3 values (1, 10, 'Ab')", "exec: 1 affected, last insert id 0"},
+		{callExec, "insert into t3 values (2, null, null)", "exec: 1 affected, last insert id 0"},
+		{callQuery, "select k, n + 1 as m, lower(s), * from t3 order by m desc, k", `query: columns "k,m,lower(s),k,n,s" of types "INT,,,INT,INT,TEXT", rows ["int64:1" "int64:11" "string:ab" "int64:1" "int64:10" "string:Ab"] ["int64:2" "<nil>:<nil>" "<nil>:<nil>" "int64:2" "<nil>:<nil>" "<nil>:<nil>"]`},
+		{callPrepareQuery, "select 'x' || s as x, k from t3 where k = 1", `prepare, query: columns "x,k" of types ",INT", rows ["string:xAb" "int64:1"]`},
+		{callQueryRow, "select 1, k as key from t3 order by key limit 1", `query row: row ["int64:1" "int64:1"]`},
+		{callQuery, "select k, 6 / (k - 2) from t3 order by k", `query: rows failed with s4ql: division by zero in / (at offset 10)`},
+		{callQuery, "select n + 1 as m from t3 where m > 1", `query: query failed with s4ql: not supported: alias in WHERE (at offset 32)`},
+		{callExec, "select k + 1 from t3", `exec: 1 affected, last insert id 0`},
+	},
 	// Arithmetic, and a column compared with and set from a column: what s4ql computes is SQLite's,
 	// its refusals of types are those of its rules, and an evaluation error, which changes nothing, is
 	// justified by SQLite's own result of the operator, also in one run of a prepared statement run

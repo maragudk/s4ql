@@ -8,6 +8,7 @@ import (
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
@@ -37,6 +38,31 @@ import (
 // expression that the ORDER BY sorts by through its alias is computed for every row that passes the
 // WHERE, before any row is given, as SQLite computes the keys of its sort: see [sortRows]. Its value
 // serves the result column too.
+
+// tooManyResults gives SQLite's `too many columns in result set` for the select list of p, on a
+// table of width columns, if it has more than 2,000 columns, SQLite's limit, each * counting as
+// width. SQLite gives it once it has found the table of the select, before the tables of its
+// subqueries and before any name.
+func tooManyResults(p *Project, width int) error {
+	n := len(p.Columns)
+	switch {
+	case p.Results != nil:
+		n = 0
+		for _, c := range p.Results {
+			if c.Star {
+				n += width
+			} else {
+				n++
+			}
+		}
+	case p.Star:
+		n = width
+	}
+	if n > 2000 {
+		return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "too many columns in result set", Offset: -1}
+	}
+	return nil
+}
 
 // resultList of a query of [Project.Results], as the build resolves it on the table of its scan.
 type resultList struct {
@@ -137,8 +163,8 @@ func (r *resultList) item(k int) (int, error) {
 
 // lookup the name of a condition of the WHERE of the statement in the table whose columns are of:
 // the position of its column and true; or, for a name that the table does not have and that is an
-// alias, -1 and true, as SQLite takes it, and r records the first such name, which
-// [build.refusedNames] refuses; or false.
+// alias, -1 and true, as SQLite takes it, and r records the first such name in the text, whatever the
+// order of the lookups; or false.
 func (r *resultList) lookup(of map[string]int, name stmt.Name) (int, bool) {
 	if position, ok := of[name.Fold()]; ok {
 		return position, true
@@ -146,7 +172,7 @@ func (r *resultList) lookup(of map[string]int, name stmt.Name) (int, bool) {
 	if !r.aliases[name.Fold()] {
 		return 0, false
 	}
-	if r.inWhere == nil {
+	if r.inWhere == nil || name.Offset < r.inWhere.Offset {
 		r.inWhere = &name
 	}
 	return -1, true
@@ -261,7 +287,8 @@ func nodes(e stmt.Expression) []stmt.Expression {
 	return all
 }
 
-// literalValue of a literal of an expression.
+// literalValue of a literal of an expression, for its length: its text or its blob, and NULL for a
+// literal of another type, which has no length to check.
 func literalValue(v stmt.Value) *s4qlpb.Value {
 	switch v := v.(type) {
 	case stmt.Text:

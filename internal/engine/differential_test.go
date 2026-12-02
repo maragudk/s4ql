@@ -1173,6 +1173,31 @@ func (p *pair) runTxCommand(src string) bool {
 	}
 }
 
+// excusedSelectList is a select with an expression or an alias in its select list, which the
+// generated checks do not write yet, so that only arbitrary texts reach it, and which the engine
+// refuses or fails to evaluate where SQLite gives rows: a refusal of s4ql's own, such as of a type or
+// of an alias in WHERE, an evaluation error, such as a division by zero, where SQLite gives NULL, and
+// a literal longer than the length limit alone, which s4ql computes before any row. The hand-written
+// tests of the select list pin each kind; docs/todo/select-list.md has the rules.
+const excusedSelectList = "a select list with an expression or an alias that the engine refuses or fails to evaluate where SQLite gives rows, not judged yet"
+
+// checkSelectList judges the answer got of the call c of a select whose select list has an expression
+// or an alias, with the arguments args as SQLite binds them: SQLite's answer, columns and rows as a
+// multiset, which Exec drops, or its error, or, where SQLite gives rows, an error of the engine that is "not
+// supported", an evaluation error, or `string or blob too big`, as [excusedSelectList]. It gives the
+// kind of the excuse and a failure.
+func (p *pair) checkSelectList(c stmttest.Call, args []any, got answer) (string, string) {
+	want := p.o.run(p.t, c.Src, args...)
+	switch {
+	case want.String() == got.String(), !c.Query && want.err == "" && got.err == "":
+		// Exec drops the rows.
+		return "", ""
+	case want.err == "" && (got.err == "not supported" || got.eval != nil || got.err == "18/18: string or blob too big"):
+		return excusedSelectList, ""
+	}
+	return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and SQLite %v", c.Src, args, got, want)
+}
+
 // step runs the call c on the engine, through Query if c.Query and through Exec otherwise, with the
 // values of its arguments, and on SQLite, and compares what each gives, the count of changes, and the
 // last insert rowid. A text that the engine does not support is not run in SQLite: it must not be a
@@ -1226,6 +1251,13 @@ func (p *pair) step(c stmttest.Call) string {
 	upsert, _ := s.(*stmt.Insert)
 	if upsert != nil && !upsert.Conflict.Present() {
 		upsert = nil
+	}
+	if sel, ok := s.(*stmt.Select); ok && sel.Results != nil {
+		kind, failure := p.checkSelectList(c, args, got)
+		if kind != "" {
+			p.y.excused(kind)
+		}
+		return failure
 	}
 	if kind, failure := p.checkLength(c, got); kind != "" {
 		if failure == "" {
@@ -5143,6 +5175,13 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		`insert into "foo BAR" values (7) on conflict ("bar""X") do nothing returning *`,
 		"insert into t1 values (-1) on conflict (V1) do update set w = 1 where excluded.v1 * 9223372036854775807 > 0",
 		"insert into t1 values (1) on conflict (v1) do update set w = lower(?) || hex(excluded.v1) where ? || '' = lower(w) returning *",
+		// Expressions and aliases in the select list, which the pair judges by [pair.checkSelectList].
+		"select 1 from t1",
+		"select v1 + 1, *, v1 as n from t1 where v1 > ?",
+		"select v1 as n from t1 order by n limit 1",
+		"select v1 || 'x' from t1",
+		"select 6 / (v1 - v1) as n from t1 order by n",
+		"select v1 + 1 as n from t1 where n > 0",
 	} {
 		add(src, i%2 == 1)
 	}

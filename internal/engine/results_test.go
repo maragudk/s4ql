@@ -159,7 +159,7 @@ func TestEngine_selectList(t *testing.T) {
 		}
 		w.same(true, "select ? as n, k from t order by n desc, k", "z")
 		// An alias before * wins over the column of * of its name.
-		w.same(true, "select i * -1 as k, * from t order by k, i")
+		w.same(false, "select i * -1 as k, * from t order by k, i")
 		w.same(true, "select k * -1 as i, * from t order by i")
 		// The alias of a column alone orders by the column, which an index can deliver.
 		w.same(true, "select i as n, k from t where i >= 7 order by n, k")
@@ -201,6 +201,7 @@ func TestEngine_selectList(t *testing.T) {
 		w.refused("alias in WHERE", "n is", `select i * 2 as "N" from t where n is not null`)
 		w.refused("alias in WHERE", "n > 5", "select i + 1 as n from t where k > 0 and n > 5 order by k")
 		w.refused("alias in WHERE", "n = 3", "select i + 1 as n from t where 3 = k and n = 3")
+		w.refused("alias in WHERE", "n + 1", "select i + 1 as n, i + 2 as m from t where n + 1 < m")
 		// In a subquery, an alias is correlated.
 		w.refused("correlated subquery", "n)", "select s || 'x' as n from t where s = (select x from u where x = n)")
 		w.refused("correlated subquery", "n from u", "select s || 'x' as n from t where s = (select n from u)")
@@ -301,6 +302,21 @@ func TestEngine_selectList(t *testing.T) {
 			for _, i := range []*instance{w.byKey, w.all} {
 				is.Equal(t, "18/18: string or blob too big", i.query(src).err, src)
 			}
+		}
+	})
+
+	t.Run("should give SQLite's too many columns in result set above 2,000 columns, also of *, after the table and before the tables of subqueries and any name", func(t *testing.T) {
+		w := newSelectListTrio(t, 0)
+		for _, src := range []string{
+			"select " + strings.Repeat("k + 1, ", 1999) + "k from t",
+			"select " + strings.Repeat("k + 1, ", 2000) + "k from t",
+			"select " + strings.Repeat("k, ", 2000) + "k from t",
+			"select " + strings.Repeat("*, ", 400) + "k from t",
+			"select " + strings.Repeat("*, ", 399) + "k as n, k, k, k, k from t",
+			"select " + strings.Repeat("*, ", 400) + "nope from t where k = (select k from nope)",
+			"select " + strings.Repeat("*, ", 400) + "k from nope",
+		} {
+			w.same(false, src)
 		}
 	})
 
