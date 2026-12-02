@@ -381,6 +381,8 @@ func TestEngine_selectList(t *testing.T) {
 			"select nope + 1, *, 1 as n",
 			"select nope",
 			"select k",
+			"select k, nope",
+			"select nope, k",
 			"select 1, k, nope",
 			"select k + 1",
 			"select 1 + 2 * k",
@@ -498,6 +500,10 @@ func TestEngine_selectList(t *testing.T) {
 			{src: "select hex(?) as n", args: []any{long[:500]}},
 			{src: "select hex(?) as n", args: []any{long[:501]}},
 			{src: "select 1 as n, nope as " + long},
+			// The lengths come before the types: a text argument too long for arithmetic gives
+			// SQLite's error, not the refusal of text in arithmetic.
+			{src: "select ? + 1", args: []any{long}},
+			{src: "select 1, ? + 1 as n", args: []any{long}},
 		} {
 			w.same(false, c.src, c.args...)
 		}

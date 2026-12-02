@@ -163,6 +163,8 @@ func TestEngine_errors(t *testing.T) {
 			src: "select x, *", want: "1/1: no tables specified"},
 		{name: "should give that a column of a select without FROM does not exist, also where a table has it", setup: []string{t3},
 			src: `select 1, "V1"`, want: `1/1: no such column: "V1" - should this be a string literal in single-quotes?`},
+		{name: "should give that a column of a select without FROM does not exist, the first of a list of names", setup: []string{t3},
+			src: "select v1, nope", want: "1/1: no such column: v1"},
 		{name: "should give the columns of a select in its order, with repeats and the names as the table stores them",
 			setup: []string{t3, "insert into t3 values (2, 'b', 2.5)", "insert into t3 (v3, v2, v1) values (1.5, 'a', 1)"},
 			src:   "select V3, v1, v3 from T3", want: `columns v3 REAL, v1 INT, v3 REAL; rows real 1.5,1,real 1.5 real 2.5,2,real 2.5`},
