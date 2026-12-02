@@ -568,23 +568,34 @@ func TestEngine_types(t *testing.T) {
 	})
 
 	t.Run("should give a []byte of the rows of its own, and a blob that is empty and not nil", func(t *testing.T) {
-		// Forward, so that the empty blob, the smallest key, is the first row and "ab" the second.
+		// Forward, so that the rows come in primary-key order: x'', "ab", "cd".
 		i := newInstance(t, forward())
-		is.Equal(t, "", i.exec("create table t (v blob primary key) strict, without rowid").err)
+		is.Equal(t, "", i.exec("create table t (v blob primary key, w blob) strict, without rowid").err)
 		arg := []byte("ab")
-		is.Equal(t, "", i.execValues("insert into t (v) values (?)", values([]any{arg})).err)
+		is.Equal(t, "", i.execValues("insert into t (v, w) values (?, ?)", values([]any{arg, []byte("ef")})).err)
 		arg[0] = 'x'
-		is.Equal(t, "", i.exec("insert into t (v) values (x'')").err)
-		rows, err := i.c.Query(t.Context(), "select * from t")
+		is.Equal(t, "", i.execValues("insert into t (v, w) values (?, ?)", values([]any{[]byte("cd"), []byte("gh")})).err)
+		is.Equal(t, "", i.exec("insert into t (v, w) values (x'', x'')").err)
+		rows, err := i.c.Query(t.Context(), "select v, w from t")
 		is.NotError(t, err)
-		var got [][]byte
+		var got [][2][]byte
 		for row, err := range rows.All() {
 			is.NotError(t, err)
-			got = append(got, row[0].GetBlob())
+			got = append(got, [2][]byte{row[0].GetBlob(), row[1].GetBlob()})
 		}
-		is.Equal(t, 2, len(got))
-		is.True(t, got[0] != nil && len(got[0]) == 0, "the empty blob")
-		is.Equal(t, "ab", string(got[1]))
+		is.Equal(t, 3, len(got))
+		is.True(t, got[0][0] != nil && len(got[0][0]) == 0, "the empty blob")
+		is.True(t, got[0][1] != nil && len(got[0][1]) == 0, "the empty blob")
+		is.Equal(t, "ab", string(got[1][0]))
+		is.Equal(t, "ef", string(got[1][1]))
+		is.Equal(t, "cd", string(got[2][0]))
+		is.Equal(t, "gh", string(got[2][1]))
+
+		// Mutating a returned slice affects neither another column, another row, nor a later query.
+		got[1][0][0] = 'z'
+		is.Equal(t, "ef", string(got[1][1]))
+		is.Equal(t, "cd", string(got[2][0]))
+		is.Equal(t, `columns "v BLOB, w BLOB", rows ["x'',x''" "x'6162',x'6566'" "x'6364',x'6768'"]`, i.query("select v, w from t").String())
 	})
 }
 
@@ -1405,9 +1416,18 @@ func TestEngine_noneOpen(t *testing.T) {
 			is.NotError(t, rows.Close())
 		case 4:
 			func() {
-				defer func() { _ = recover() }()
+				yielded := false
+				defer func() {
+					v := recover()
+					if yielded {
+						is.Equal(t, any("the consumer"), v)
+					} else {
+						is.Equal(t, nil, v)
+					}
+				}()
 				for _, err := range rows.All() {
 					_ = err
+					yielded = true
 					panic("the consumer")
 				}
 			}()
