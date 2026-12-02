@@ -315,6 +315,207 @@ func TestBound_Eval_text(t *testing.T) {
 	}
 }
 
+// valuePrefix of the statement that holds a comparison of the tests, as the value of its select list.
+const valuePrefix = "select "
+
+// parseValue of src, a comparison or a test for NULL, as the select list of a statement after
+// [valuePrefix] reads it: the expression, and the full text.
+func parseValue(src string) (stmt.Expression, string, error) {
+	full := valuePrefix + src + " from t"
+	s, err := stmt.Check(full)
+	if err != nil {
+		return stmt.Expression{}, "", err
+	}
+	sel, ok := s.(*stmt.Select)
+	if !ok || len(sel.Results) != 1 || !sel.Results[0].Value.Expression.Present() {
+		return stmt.Expression{}, "", errNoExpression
+	}
+	return sel.Results[0].Value.Expression, full, nil
+}
+
+// The facts of SQLite 3.54.1 for a comparison and a test for NULL as a value, measured through the
+// binding, and what s4ql gives for each, as for [TestBound_Eval]: the integer 1 or 0, or NULL.
+func TestBound_Eval_comparison(t *testing.T) {
+	const maxInt = math.MaxInt64
+	negZero := math.Copysign(0, -1)
+	ints := func(a, b int64) []*s4qlpb.Value { return row(integer(a), integer(b), float(0), float(0)) }
+	reals := func(c, d float64) []*s4qlpb.Value { return row(integer(0), integer(0), float(c), float(d)) }
+	texts := func(s, u string) []*s4qlpb.Value { return textRow(text(s), null(), text(u), null()) }
+	blobs := func(x, y []byte) []*s4qlpb.Value { return textRow(null(), blob(x), null(), blob(y)) }
+	one, zero := expr.IntegerValue(1), expr.IntegerValue(0)
+	tests := []struct {
+		name   string
+		src    string
+		row    []*s4qlpb.Value
+		args   []*s4qlpb.Value
+		sqlite expr.Value
+		// err is the kind of s4ql's error, at the text of at, where SQLite gives sqlite.
+		err error
+		at  string
+	}{
+		{name: "should give 1 for = of equal integers", src: "a = b", row: ints(3, 3), sqlite: one},
+		{name: "should give 0 for = of different integers", src: "a = b", row: ints(3, 4), sqlite: zero},
+		{name: "should read == as =", src: "a == b", row: ints(-1, -1), sqlite: one},
+		{name: "should give 1 for != of different integers", src: "a != b", row: ints(3, 4), sqlite: one},
+		{name: "should read <> as !=", src: "a <> b", row: ints(3, 3), sqlite: zero},
+		{name: "should give 1 for < of a smaller integer", src: "a < b", row: ints(3, 4), sqlite: one},
+		{name: "should give 0 for < of equal integers", src: "a < b", row: ints(4, 4), sqlite: zero},
+		{name: "should give 1 for <= of equal integers", src: "a <= b", row: ints(4, 4), sqlite: one},
+		{name: "should give 0 for <= of a larger integer", src: "a <= b", row: ints(5, 4), sqlite: zero},
+		{name: "should give 1 for > of a larger integer", src: "a > b", row: ints(maxInt, maxInt-1), sqlite: one},
+		{name: "should give 0 for > of equal integers", src: "a > b", row: ints(4, 4), sqlite: zero},
+		{name: "should give 1 for >= of equal integers", src: "a >= b", row: ints(4, 4), sqlite: one},
+		{name: "should give 0 for >= of a smaller integer", src: "a >= b", row: ints(math.MinInt64, 4), sqlite: zero},
+
+		{name: "should compare reals by their number", src: "c < d", row: reals(-1.5, 2.25), sqlite: one},
+		{name: "should take 0.0 and -0.0 for equal", src: "c = d", row: reals(0, negZero), sqlite: one},
+		{name: "should take -0.0 for not less than 0.0", src: "d < c", row: reals(0, negZero), sqlite: zero},
+		{name: "should compare a real literal with a real column", src: "c >= 2.5", row: reals(2.5, 0), sqlite: one},
+
+		{name: "should compare text by its bytes, upper case first", src: "s < t", row: texts("B", "a"), sqlite: one},
+		{name: "should compare text that is not ASCII by its bytes", src: "s > t", row: texts("é", "z"), sqlite: one},
+		{name: "should put the shorter of two texts first where it begins the other", src: "s < t", row: texts("ab", "abc"), sqlite: one},
+		{name: "should give 1 for = of equal texts", src: "s = t", row: texts("Éa", "Éa"), sqlite: one},
+		{name: "should compare text without folding its case", src: "s = t", row: texts("a", "A"), sqlite: zero},
+		{name: "should compare the empty text as the smallest", src: "'' <= s", row: texts("", "x"), sqlite: one},
+		{name: "should compare a text argument with a column", src: "? != s", row: texts("a", ""), args: []*s4qlpb.Value{text("a")}, sqlite: zero},
+
+		{name: "should compare blobs by their bytes", src: "x < y", row: blobs([]byte{0}, []byte{0, 0xff}), sqlite: one},
+		{name: "should compare a blob of a high byte after one of a low byte", src: "x > y", row: blobs([]byte{0xff}, []byte{0, 0xff}), sqlite: one},
+		{name: "should give 1 for = of the empty blob and a blob literal", src: "x = x''", row: blobs([]byte{}, nil), sqlite: one},
+
+		{name: "should give NULL for a column on the left that is NULL", src: "a = b", row: row(null(), integer(1), float(0), float(0)), sqlite: expr.Value{}},
+		{name: "should give NULL for a column on the right that is NULL", src: "s < t", row: textRow(text("a"), null(), null(), null()), sqlite: expr.Value{}},
+		{name: "should give NULL for a literal NULL on the right", src: "a != null", row: ints(1, 1), sqlite: expr.Value{}},
+		{name: "should give NULL for a literal NULL on the left", src: "null >= c", row: reals(1, 1), sqlite: expr.Value{}},
+		{name: "should give NULL for NULL = NULL", src: "null = null", row: zeros, sqlite: expr.Value{}},
+		{name: "should give NULL for an argument that is NULL", src: "x <= ?", row: blobs([]byte{1}, nil), args: []*s4qlpb.Value{null()}, sqlite: expr.Value{}},
+		{name: "should give NULL for arithmetic that is NULL", src: "a + ? > b", row: ints(1, 1), args: []*s4qlpb.Value{null()}, sqlite: expr.Value{}},
+		{name: "should give NULL for text that is NULL", src: "lower(s) = t", row: textRow(null(), null(), text("a"), null()), sqlite: expr.Value{}},
+		{name: "should compare two arguments of one type", src: "? < ?", row: zeros, args: []*s4qlpb.Value{integer(1), integer(2)}, sqlite: one},
+		{name: "should compare two literals", src: "1 = 1", row: zeros, sqlite: one},
+		{name: "should compare arithmetic", src: "a * 2 > b - 1", row: ints(2, 4), sqlite: one},
+		{name: "should compare a concatenation and hex", src: "s || 'B' = hex(x)", row: textRow(text("0"), blob([]byte{0x0b}), null(), null()), sqlite: one},
+
+		{name: "should give 1 for IS NULL of a column that is NULL", src: "a is null", row: row(null(), integer(0), float(0), float(0)), sqlite: one},
+		{name: "should give 0 for IS NULL of an integer", src: "a is null", row: ints(0, 0), sqlite: zero},
+		{name: "should give 0 for IS NULL of a real", src: "c is null", row: reals(0, 0), sqlite: zero},
+		{name: "should give 0 for IS NULL of the empty text", src: "s is null", row: texts("", ""), sqlite: zero},
+		{name: "should give 0 for IS NULL of the empty blob", src: "x is null", row: blobs([]byte{}, nil), sqlite: zero},
+		{name: "should give 1 for IS NOT NULL of a blob", src: "y is not null", row: blobs(nil, []byte{1}), sqlite: one},
+		{name: "should give 0 for IS NOT NULL of a column that is NULL", src: "t is not null", row: textRow(null(), null(), null(), null()), sqlite: zero},
+		{name: "should give 1 for NULL IS NULL", src: "null is null", row: zeros, sqlite: one},
+		{name: "should give 0 for NULL IS NOT NULL", src: "null is not null", row: zeros, sqlite: zero},
+		{name: "should give 1 for IS NULL of an argument that is NULL", src: "? is null", row: zeros, args: []*s4qlpb.Value{null()}, sqlite: one},
+		{name: "should give 1 for IS NOT NULL of a text argument", src: "? is not null", row: zeros, args: []*s4qlpb.Value{text("")}, sqlite: one},
+		{name: "should give 1 for IS NULL of arithmetic that is NULL", src: "a + 1 is null", row: row(null(), integer(0), float(0), float(0)), sqlite: one},
+		{name: "should give 0 for IS NULL of hex of NULL, which is the empty text", src: "hex(s) is null", row: textRow(null(), null(), null(), null()), sqlite: zero},
+
+		{name: "should refuse an overflow of the left operand, which SQLite gives as a real", src: "a + 1 > b", row: ints(maxInt, 0),
+			sqlite: one, err: expr.ErrOverflow, at: "a + 1"},
+		{name: "should refuse an overflow of the right operand", src: "b < a + 1", row: ints(maxInt, 0),
+			sqlite: one, err: expr.ErrOverflow, at: "a + 1"},
+		{name: "should refuse an error of the left operand before one of the right", src: "a + 1 = 1 / b", row: ints(maxInt, 0),
+			sqlite: expr.Value{}, err: expr.ErrOverflow, at: "a + 1"},
+		{name: "should refuse an error of the right operand also beside NULL", src: "null = 1 / b", row: ints(0, 0),
+			sqlite: expr.Value{}, err: expr.ErrDivisionByZero, at: "1 / b"},
+		{name: "should refuse an error of the operand of IS NULL", src: "1 / b is null", row: ints(0, 0),
+			sqlite: one, err: expr.ErrDivisionByZero, at: "1 / b"},
+	}
+	o := newOracle(t)
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			e, full, err := parseValue(test.src)
+			is.NotError(t, err)
+			sqliteValue, err := o.value(full[e.Span.Start:e.Span.End], test.row, test.args, maxLength)
+			is.NotError(t, err)
+			is.Equal(t, test.sqlite, sqliteValue, "SQLite's value")
+
+			x, err := expr.Check(e, resolve)
+			is.NotError(t, err)
+			b, err := x.Bind(test.args, maxLength)
+			is.NotError(t, err)
+			v, err := b.Eval(test.row)
+			if test.err == nil {
+				is.NotError(t, err)
+				is.Equal(t, test.sqlite, v)
+				is.True(t, v.Null() || v.Type() == b.Type(), "the type of the bound expression")
+				is.True(t, b.Type() == expr.TypeInteger || b.Type() == expr.TypeNull, "the type of a comparison")
+				return
+			}
+			var ee *expr.Error
+			is.True(t, errors.As(err, &ee), "an *expr.Error")
+			is.True(t, errors.Is(err, test.err), "the kind of the error")
+			is.Equal(t, test.at, full[ee.Span.Start:ee.Span.End])
+			is.Equal(t, expr.Value{}, v)
+		})
+	}
+}
+
+// The rule of exact types for a comparison as a value: values of two types are refused, at the
+// comparison, before any value is computed, where SQLite would compare them by its order of the
+// types or convert one of them.
+func TestCheck_comparison(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		args []*s4qlpb.Value
+		// what is refused, at check if atCheck, and when the arguments are bound otherwise.
+		what    string
+		atCheck bool
+	}{
+		{name: "should refuse an INT column compared with a REAL column", src: "a = c", what: "an integer compared with a real", atCheck: true},
+		{name: "should refuse an integer literal compared with a REAL column", src: "c < 1", what: "a real compared with an integer", atCheck: true},
+		{name: "should refuse a TEXT column compared with an integer", src: "s > 1", what: "text compared with an integer", atCheck: true},
+		{name: "should refuse a BLOB column compared with a TEXT column", src: "x = s", what: "a blob compared with text", atCheck: true},
+		{name: "should refuse a string literal compared with a BLOB column", src: "'a' != x", what: "text compared with a blob", atCheck: true},
+		{name: "should refuse a concatenation of NULL compared with an integer", src: "s || ? = a", args: []*s4qlpb.Value{null()}, what: "text compared with an integer"},
+		{name: "should refuse arithmetic of NULL compared with text", src: "a + ? = s", args: []*s4qlpb.Value{null()}, what: "arithmetic of NULL compared with text"},
+		{name: "should refuse an integer argument compared with a TEXT column", src: "? = s", args: []*s4qlpb.Value{integer(1)}, what: "an integer compared with text"},
+		{name: "should refuse two arguments of two types", src: "? < ?", args: []*s4qlpb.Value{integer(1), float(1)}, what: "an integer compared with a real"},
+		{name: "should refuse text compared with a blob argument", src: "lower(s) >= ?", args: []*s4qlpb.Value{blob([]byte("a"))}, what: "text compared with a blob"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			e, _, err := parseValue(test.src)
+			is.NotError(t, err)
+			x, err := expr.Check(e, resolve)
+			if !test.atCheck {
+				is.NotError(t, err)
+				_, err = x.Bind(test.args, maxLength)
+			}
+			var ns *stmt.NotSupportedError
+			is.True(t, errors.As(err, &ns), "a *stmt.NotSupportedError")
+			is.Equal(t, test.what, ns.What)
+			is.Equal(t, len(valuePrefix), ns.Offset)
+		})
+	}
+
+	t.Run("should take NULL and an argument that is NULL beside every type", func(t *testing.T) {
+		for _, src := range []string{"a = null", "null < c", "s != null", "x >= null", "? = s", "x <= ?", "? = ?", "a + ? < c", "lower(?) > s"} {
+			e, _, err := parseValue(src)
+			is.NotError(t, err, src)
+			x, err := expr.Check(e, resolve)
+			is.NotError(t, err, src)
+			b, err := x.Bind([]*s4qlpb.Value{null(), null()}, maxLength)
+			is.NotError(t, err, src)
+			is.Equal(t, expr.TypeNull, b.Type(), src)
+		}
+	})
+
+	t.Run("should give the type integer for a comparison, and for IS NULL also of NULL", func(t *testing.T) {
+		for _, src := range []string{"a = b", "c < 2.5", "s >= t", "x = y", "null is null", "? is not null", "c is null"} {
+			e, _, err := parseValue(src)
+			is.NotError(t, err, src)
+			x, err := expr.Check(e, resolve)
+			is.NotError(t, err, src)
+			b, err := x.Bind([]*s4qlpb.Value{null()}, maxLength)
+			is.NotError(t, err, src)
+			is.Equal(t, expr.TypeInteger, b.Type(), src)
+		}
+	})
+}
+
 // nodeAt the span in e: the node of e or of its operands with that span, and whether one has it.
 func nodeAt(e stmt.Expression, span stmt.Span) (stmt.Expression, bool) {
 	if e.Span == span {
@@ -504,6 +705,16 @@ func TestCheck(t *testing.T) {
 			{stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncHex, Operands: []stmt.Expression{{Kind: stmt.ExprValue, Value: stmt.Real(1)}}}, "a literal of stmt.Real in a call of hex"},
 			{stmt.Expression{Kind: stmt.ExprConcat, Operands: []stmt.Expression{text, {Kind: stmt.ExprValue, Value: stmt.Blob("a")}}}, "a literal of stmt.Blob in a concatenation"},
 			{stmt.Expression{Kind: stmt.ExprValue, Value: stmt.Blob("a")}, "a literal of stmt.Blob in arithmetic"},
+			{stmt.Expression{Kind: stmt.ExprCompare, Operator: stmt.OpLess, Operands: []stmt.Expression{column}}, "comparison with 1 operands"},
+			{stmt.Expression{Kind: stmt.ExprCompare, Operator: stmt.OpIsNull, Operands: []stmt.Expression{column, column}}, "comparison of the operator 7 at the root"},
+			{stmt.Expression{Kind: stmt.ExprIsNull, Operator: stmt.OpEqual, Operands: []stmt.Expression{column}}, "IS NULL of the operator 1 at the root"},
+			{stmt.Expression{Kind: stmt.ExprIsNull, Operator: stmt.OpIsNull, Operands: []stmt.Expression{column, column}}, "IS NULL with 2 operands"},
+			{stmt.Expression{Kind: stmt.ExprNegate, Operands: []stmt.Expression{{Kind: stmt.ExprIsNull, Operator: stmt.OpIsNull, Operands: []stmt.Expression{column}}}},
+				"IS NULL of the operator 7 in arithmetic"},
+			{stmt.Expression{Kind: stmt.ExprCompare, Operator: stmt.OpEqual, Operands: []stmt.Expression{column,
+				{Kind: stmt.ExprCompare, Operator: stmt.OpEqual, Operands: []stmt.Expression{column, column}}}}, "comparison of the operator 1 in a comparison"},
+			{stmt.Expression{Kind: stmt.ExprAdd, Operands: []stmt.Expression{column, {Kind: stmt.ExprValue, Value: stmt.Null{}}}}, "a literal of stmt.Null in arithmetic"},
+			{stmt.Expression{Kind: stmt.ExprExists, Subquery: 1}, "an expression of kind 14"},
 		} {
 			_, err := expr.Check(c.e, resolve)
 			is.True(t, errors.Is(err, expr.ErrInternal), err)
