@@ -694,7 +694,7 @@ var TextRefused = []string{
 	"update %[1]v set %[2]v = (%[2]v || 'a') * 2",                     // text in arithmetic
 	"select * from %[1]v where %[2]v = lower((%[2]v))",                // parentheses
 	"update %[1]v set %[2]v = 'a' || (hex(%[2]v))",                    // parentheses
-	"select lower(%[2]v) from %[1]v",                                  // result column other than a column or *
+	"delete from %[1]v returning lower(%[2]v)",                        // result column other than a column or *
 	"select * from %[1]v where lower(%[2]v) is null",                  // function call
 	"insert into %[1]v values ('a' || 'b')",                           // binary operator
 	"select * from %[1]v where 'a' || 'b' = lower('ab')",              // value compared with a value

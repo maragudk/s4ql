@@ -377,6 +377,9 @@ func canonical(s stmt.Statement) string {
 		if s.Columns != nil {
 			list = quoteNames(s.Columns)
 		}
+		if s.Results != nil {
+			list = resultList(s.Results, canonicalTerm, true)
+		}
 		return fmt.Sprintf("select %v from %v%v%v", list, quote(s.Table.Value), canonicalWhere(s.Where, s.Subqueries), canonicalOrder(s))
 	case *stmt.Update:
 		var set []string
@@ -412,6 +415,28 @@ func canonical(s stmt.Statement) string {
 		return "drop index " + quote(s.Index.Value)
 	}
 	panic(fmt.Sprintf("%T", s))
+}
+
+// resultList of the result columns results, joined by ", ": * for *, a column in double quotes, a
+// value as term writes it, and with aliases each alias after AS, in double quotes.
+func resultList(results []stmt.ResultColumn, term func(stmt.Term) string, aliases bool) string {
+	var list []string
+	for _, r := range results {
+		var c string
+		switch {
+		case r.Star:
+			c = "*"
+		case r.Column.Raw != "":
+			c = quote(r.Column.Value)
+		default:
+			c = term(r.Value)
+		}
+		if aliases && r.Alias.Raw != "" {
+			c += " as " + quote(r.Alias.Value)
+		}
+		list = append(list, c)
+	}
+	return strings.Join(list, ", ")
 }
 
 // canonicalTerm of a value: a ? for a parameter, the canonical expression of an expression, and the
@@ -626,6 +651,10 @@ func checkMeaning(t testing.TB, src string, s stmt.Statement) {
 		t.Fatalf("%q: the canonical text %q gives %q", src, canonical(s), canonical(c))
 	}
 
+	if sel, ok := s.(*stmt.Select); ok && sel.Results != nil {
+		checkResults(t, open, src, sel)
+		return
+	}
 	if checkExpressions(t, open, src, s) || checkSubqueries(t, open, src, s) {
 		return
 	}
@@ -1829,6 +1858,233 @@ func checkWhere(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Sel
 	}
 }
 
+// resultsReads counts the selects with Results that [checkResults] ran, by whether they read no row,
+// some, or every row of the table, so that a test can see that the check compares rows.
+var resultsReads [3]atomic.Int64
+
+// checkResults is [checkSelect] of a select with Results, a select list with an expression, a
+// literal, a ?, an alias, or * with another result column. Each literal has the value that SQLite
+// gives its text. The table has a column of the type ANY for each name that src says, but for an
+// alias of ORDER BY, and each table of a subquery one for each name of that subquery. The values of
+// the columns of the conditions are those around their values, those of the columns of ORDER BY, also
+// behind an alias, [orderValues], and those of the other columns [expressionSamples]. On it, with the
+// arguments of [whereArgs], src reads the result columns by the names that the statement gives them:
+// each column of *, a column by its name in the table, and an alias or the Text of an unaliased value.
+// Its rows are those of a text that writes each value with every operator in parentheses, and orders
+// by the column or the value of the result column whose alias ORDER BY names, or by the column, so
+// that SQLite reads the values of src with the trees of s and resolves ORDER BY as s says. The
+// canonical text reads the same rows. SQLite gives `no such table` without the table, and `no such
+// column` for a first result column that is a column, without it.
+func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Select) {
+	t.Helper()
+	var values []stmt.Term
+	expressions, _ := expressionsOf(s)
+	var listed []stmt.Name // the names of the columns of the select list
+	for _, r := range s.Results {
+		if r.Column.Raw != "" {
+			listed = append(listed, r.Column)
+		}
+		values = append(values, r.Value)
+		if r.Value.Expression.Present() {
+			expressions = append(expressions, r.Value.Expression)
+			listed = append(listed, expressionColumns(r.Value.Expression)...)
+		}
+	}
+	checkLiterals(t, open, src, append(values, conditionValues(s.Where)...))
+	checkExprLiterals(t, open, src, expressions)
+
+	args := whereArgs(src, s.Parameters())
+	if s.Limit.Parameter > 0 {
+		args[s.Limit.Parameter-1] = limitArg(src)
+	}
+	// ordered are the columns that ORDER BY orders by, also behind an alias.
+	var ordered []stmt.Name
+	for _, c := range s.OrderBy {
+		if c.Result == 0 {
+			ordered = append(ordered, c.Name)
+			continue
+		}
+		r := s.Results[c.Result-1]
+		if r.Column.Raw != "" {
+			ordered = append(ordered, r.Column)
+		} else if r.Value.Expression.Present() {
+			ordered = append(ordered, expressionColumns(r.Value.Expression)...)
+		}
+	}
+	// The tables by the folds of their names, that of the statement first, each with the names that its
+	// part of the statement says, and the conditions on it.
+	type tableOf struct {
+		name  stmt.Name
+		named []stmt.Name
+		where []stmt.Condition
+	}
+	var folds []string
+	tables := map[string]*tableOf{}
+	add := func(table stmt.Name, named []stmt.Name, where []stmt.Condition) {
+		f := table.Fold()
+		if tables[f] == nil {
+			folds = append(folds, f)
+			tables[f] = &tableOf{name: table}
+		}
+		tables[f].named = append(tables[f].named, named...)
+		tables[f].where = append(tables[f].where, where...)
+	}
+	main := append(slices.Clone(listed), ordered...)
+	for _, c := range s.Where {
+		main = append(main, c.Column)
+		if c.Expression.Present() {
+			main = append(main, expressionColumns(c.Expression)...)
+		}
+		if c.Value.Expression.Present() {
+			main = append(main, expressionColumns(c.Value.Expression)...)
+		}
+	}
+	add(s.Table, main, s.Where)
+	for _, q := range s.Subqueries {
+		named := append(slices.Clone(q.Columns), orderNames(q.OrderBy)...)
+		for _, c := range q.Where {
+			named = append(named, c.Column)
+			for _, e := range []stmt.Expression{c.Expression, c.Value.Expression} {
+				if e.Present() {
+					named = append(named, expressionColumns(e)...)
+				}
+			}
+		}
+		add(q.Table, named, q.Where)
+	}
+	type filled struct {
+		a    anyTable
+		rows [][]stmt.Value
+	}
+	var all []filled
+	for i, f := range folds {
+		tb := tables[f]
+		a := newAnyTable(swapCase(tb.name.Value), tb.named)
+		pools := a.pools(tb.where, args)
+		least := 3
+		if i == 0 {
+			for _, n := range ordered {
+				if j := a.index[n.Fold()]; pools[j] == nil {
+					pools[j] = orderValues
+				}
+			}
+			for _, n := range listed {
+				if j := a.index[n.Fold()]; pools[j] == nil {
+					pools[j] = expressionSamples
+				}
+			}
+			if s.OrderBy != nil {
+				least = 30
+			}
+		}
+		all = append(all, filled{a: a, rows: whereRows(src, pools, a.key, least)})
+	}
+	a := all[0].a
+	readWith := func(sql string, args []stmt.Value) ([]string, [][]stmt.Value, error) {
+		d := open(t)
+		for _, f := range all {
+			d.must(f.a.create(f.a.names))
+			d.insert(f.a.name, f.rows)
+		}
+		is.Equal(t, d.parameters(sql), len(args), sql)
+		return d.run(sql, args)
+	}
+
+	var wantNames []string
+	for _, r := range s.Results {
+		switch {
+		case r.Star:
+			wantNames = append(wantNames, a.names...)
+		case r.Alias.Raw != "":
+			wantNames = append(wantNames, r.Alias.Value)
+		case r.Column.Raw != "":
+			wantNames = append(wantNames, a.names[a.index[r.Column.Fold()]])
+		default:
+			wantNames = append(wantNames, r.Text)
+		}
+	}
+	gotNames, got, err := readWith(src, args)
+	is.Equal(t, fmt.Sprint(wantNames), fmt.Sprint(gotNames), src)
+
+	// The text with every operator in parentheses, and ORDER BY by what each column of it orders by. A
+	// value behind an alias is written again, with its ? after those before ORDER BY.
+	term := func(v stmt.Term) string {
+		if v.Expression.Present() {
+			return parenthesized(v.Expression)
+		}
+		return canonicalTerm(v)
+	}
+	before := s.Parameters()
+	if s.Limit.Parameter > 0 {
+		before--
+	}
+	refArgs := slices.Clone(args[:before])
+	var order []string
+	for _, c := range s.OrderBy {
+		by := quote(c.Name.Value)
+		if c.Result > 0 {
+			r := s.Results[c.Result-1]
+			switch {
+			case r.Column.Raw != "":
+				by = quote(r.Column.Value)
+			case r.Value.Expression.Present():
+				by = parenthesized(r.Value.Expression)
+				for _, n := range nodesOf(r.Value.Expression) {
+					if n.Kind == stmt.ExprParameter {
+						refArgs = append(refArgs, args[n.Parameter-1])
+					}
+				}
+			case r.Value.Parameter > 0:
+				by = "?"
+				refArgs = append(refArgs, args[r.Value.Parameter-1])
+			default:
+				// An integer would be the number of a result column.
+				by = "cast(" + literal(r.Value.Value) + " as any)"
+			}
+		}
+		if c.Descending {
+			by += " desc"
+		}
+		order = append(order, by)
+	}
+	ref := fmt.Sprintf("select %v from %v%v", resultList(s.Results, term, false), quote(s.Table.Value), whereText(s.Where, s.Subqueries, parenthesized))
+	if order != nil {
+		ref += " order by " + strings.Join(order, ", ")
+	}
+	if s.Limited() {
+		ref += " limit " + canonicalTerm(s.Limit)
+		if s.Limit.Parameter > 0 {
+			refArgs = append(refArgs, args[s.Limit.Parameter-1])
+		}
+	}
+	_, want, refErr := readWith(ref, refArgs)
+	is.Equal(t, fmt.Sprint(refErr), fmt.Sprint(err), src+"\n"+ref)
+	is.Equal(t, showRows(want), showRows(got), src+"\n"+ref)
+	_, canonicalRows, canonicalErr := readWith(canonical(s), args)
+	is.Equal(t, fmt.Sprint(err), fmt.Sprint(canonicalErr), src)
+	is.Equal(t, showRows(got), showRows(canonicalRows), src)
+	if err == nil {
+		count(&resultsReads, len(got), len(all[0].rows))
+	}
+
+	_, _, err = open(t).run(src, args)
+	sqliteError(t, src, err, 1, "no such table: "+s.Table.Value)
+	if c := s.Results[0].Column; c.Raw != "" && len(folds) == 1 {
+		a.noSuchColumn(t, open, src, args, c, map[string]bool{c.Fold(): true})
+	}
+}
+
+// expressionColumns of e: the names of its columns, in the order of the text.
+func expressionColumns(e stmt.Expression) []stmt.Name {
+	var names []stmt.Name
+	for _, n := range nodesOf(e) {
+		if n.Kind == stmt.ExprColumn {
+			names = append(names, n.Column)
+		}
+	}
+	return names
+}
+
 // orderValues of a column of ORDER BY without a condition: NULL and values of every type, two of
 // which compare equal, so that the rows tie on them.
 var orderValues = []stmt.Value{stmt.Null{}, stmt.Integer(math.MinInt64), stmt.Integer(-1), stmt.Integer(2), stmt.Real(-1.5),
@@ -2736,9 +2992,10 @@ func checkSelectPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select,
 	if s.Columns != nil && len(s.Columns) == 0 {
 		t.Fatalf("%q: an empty list of columns", src)
 	}
-	if subs == nil && (len(s.Columns) > 1 || s.Subqueries != nil) {
-		t.Fatalf("%q: a subquery of %v columns and %v subqueries", src, len(s.Columns), len(s.Subqueries))
+	if subs == nil && (len(s.Columns) > 1 || s.Subqueries != nil || s.Results != nil) {
+		t.Fatalf("%q: a subquery of %v columns, %v result columns, and %v subqueries", src, len(s.Columns), len(s.Results), len(s.Subqueries))
 	}
+	names = append(names, checkResultPositions(t, src, b, s, parameters)...)
 	names = append(names, checkConditions(t, src, b, s.Table.Offset+len(s.Table.Raw), parameters, s.Where, subs)...)
 	if subs != nil {
 		subs.done(t, src)
@@ -2767,6 +3024,96 @@ func checkSelectPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select,
 	}
 	is.Equal(t, *parameters-start, s.Parameters(), src)
 	return names
+}
+
+// checkResultPositions of the select list of the select s of src in the bounds b, after as many
+// parameters: a select of Results has no Columns, and has a result column other than a column alone
+// without an alias. Each result column comes after the one before it and before the table, a column,
+// a value, or *, and its alias after it. A value has its ? numbered before those of the conditions,
+// and an unaliased value has the text of its span, without the spaces at its end, as its Text, and no
+// other result column has one. It moves parameters past those of the select list, and gives the
+// names of the columns and of the aliases.
+func checkResultPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select, parameters *int) []stmt.Name {
+	t.Helper()
+	if s.Results == nil {
+		return nil
+	}
+	if s.Columns != nil || len(s.Results) == 0 {
+		t.Fatalf("%q: %v columns and %v result columns", src, len(s.Columns), len(s.Results))
+	}
+	plain := true
+	for _, r := range s.Results {
+		plain = plain && r.Column.Raw != "" && r.Alias.Raw == ""
+	}
+	if plain {
+		t.Fatalf("%q: a select list of columns alone in Results", src)
+	}
+	var names []stmt.Name
+	end := b.Start
+	for _, r := range s.Results {
+		kinds := 0
+		if r.Star {
+			kinds++
+		}
+		if r.Column.Raw != "" {
+			kinds++
+			if r.Column.Offset < end {
+				t.Fatalf("%q: the result column %q at %v", src, r.Column.Raw, r.Column.Offset)
+			}
+			end = r.Column.Offset + len(r.Column.Raw)
+			names = append(names, r.Column)
+		}
+		if r.Value.Span != (stmt.Span{}) {
+			kinds++
+			if r.Value.Subquery > 0 {
+				t.Fatalf("%q: a subquery in the select list", src)
+			}
+			names = append(names, checkTerm(t, src, b, &end, parameters, r.Value, nil)...)
+			if text := strings.TrimRight(src[r.Value.Span.Start:nextToken(src, r.Value.Span.End)], " \t\n\v\f\r"); r.Alias.Raw == "" && r.Text != text {
+				t.Fatalf("%q: the text %q of the value at %v, want %q", src, r.Text, r.Value.Span, text)
+			}
+		}
+		if kinds != 1 || r.Text != "" && (r.Value.Span == (stmt.Span{}) || r.Alias.Raw != "") {
+			t.Fatalf("%q: the result column %+v", src, r)
+		}
+		if r.Alias.Raw != "" {
+			if r.Star || r.Alias.Offset < end || r.Alias.Value == "" {
+				t.Fatalf("%q: the alias %q at %v", src, r.Alias.Raw, r.Alias.Offset)
+			}
+			end = r.Alias.Offset + len(r.Alias.Raw)
+			names = append(names, r.Alias)
+		}
+	}
+	if end > s.Table.Offset {
+		t.Fatalf("%q: the select list ends at %v, after the table at %v", src, end, s.Table.Offset)
+	}
+	return names
+}
+
+// nextToken in src at or after the offset at: the offset of the first byte that is not a space and
+// not in a comment, or the length of src.
+func nextToken(src string, at int) int {
+	for at < len(src) {
+		switch {
+		case strings.ContainsRune(" \t\n\v\f\r", rune(src[at])):
+			at++
+		case strings.HasPrefix(src[at:], "--"):
+			i := strings.IndexByte(src[at:], '\n')
+			if i < 0 {
+				return len(src)
+			}
+			at += i + 1
+		case strings.HasPrefix(src[at:], "/*"):
+			i := strings.Index(src[at+2:], "*/")
+			if i < 0 {
+				return len(src)
+			}
+			at += i + 4
+		default:
+			return at
+		}
+	}
+	return at
 }
 
 // subqueryState of the subqueries of a statement in [checkPositions]: all of them, and how many of

@@ -9,11 +9,11 @@ A piece of work is named by its feature, such as "upserts", and no longer by a n
 | Area | Supported now | Decided next |
 | --- | --- | --- |
 | [Expressions and functions](#expressions-and-functions) | Literals, `null`, and `?`. Arithmetic (`+`, `-`, `*`, `/`, and a unary `-` on integers and reals) and text (`\|\|`, `lower`, and `hex`), in `set` and in `where` (also in `do update`). Arithmetic has generated checks, seven planted bugs, the driver's generated test, and mutation testing; text has generated checks in the evaluator and the engine. | The planted bugs and driver's generated test of text. More operators and functions, and expressions in more places. The evaluator is s4ql's own, in Go. SQLite's answer or an error. Time and randomness from the host. |
-| [Reading](#reading) | `select` from one table, with `where`, `order by`, `limit`, and a scalar subquery in the `where`. | Operators of s4ql's own for grouping and joining. |
+| [Reading](#reading) | `select` from one table, with expressions and `as` aliases in the select list, `where`, `order by` (also of an alias), `limit`, and a scalar subquery in the `where`. | Operators of s4ql's own for grouping and joining. |
 | [Writing](#writing) | `insert` of one row, `update`, `delete`, `returning`, and upserts: `on conflict (key) do nothing` and `do update`, checked against SQLite case by case. | The generated checks of upserts. Several rows per `insert`. |
 | [Schema](#schema) | `strict, without rowid` tables with one key column, defaults, indexes, and `if not exists`. | `strict, without rowid` with a primary key stays required. |
 | [The driver](#the-driver) | `s4ql.Open`, `?`, five kinds of argument, transactions, and several statements in one `Exec`, with hand-written tests, a generated workload, the driver's generated comparison with mattn, the engine's differential tests, the simulation with seven planted bugs, and mutation testing. | Other parameter forms (`$1`, `:name`) and Go types (`time.Time`) when needed. A statement while rows of the same transaction are open stays refused. |
-| [Limits of the core](#limits-of-the-core) | A commit that is too large fails. The rows of a `returning` are held in memory without a bound. | A limit on the memory of an operator, with a clear error. Spooling later. |
+| [Limits of the core](#limits-of-the-core) | A commit that is too large fails. The rows of a `returning`, and of a sort by the alias of an expression, are held in memory without a bound. | A limit on the memory of an operator, with a clear error. Spooling later. |
 
 ## Principles
 
@@ -53,6 +53,7 @@ The rows:
 - **A `select` with `limit`** has an `order by` that holds the primary key, and evaluates its rows in that order up to the last row that it gives, and no further. Where an index delivers the order, the cache reads no row after that one; where the cache sorts, it reads every row of the access's range first, and the engine still evaluates no row after the last one given.
 - **An `update` and a `delete`** read their access forward and draw nothing. A `delete` evaluates the `where` of every row that it reads before it deletes one.
 - **An `update` changes its rows in one pass** where it sets no column of the primary key or of the index that it reads by, and has no subquery and no `returning`: it changes each row in the order of the key of its access, forward, before it evaluates the `where` of the next. Otherwise it evaluates the `where` of every row that it reads first, and then changes the rows in the order of the primary key. Either way it gives the error of the first row that fails in this order, in its `where` or in its change.
+- **A `select` with `order by` the alias of an expression** sorts in memory: it computes the expression for every row that passes the `where`, before it gives the first row, and rows that tie come in the order of the primary key or its reverse, as where the cache sorts. Such an expression never makes an order total; the alias of a column counts as that column.
 - **The rows of `returning`** come in the order of the primary key of the rows that the statement changed, or in its reverse, drawn for each statement.
 - **A scalar subquery** reads forward and stops at its second row, and a statement computes its subqueries in the order of the text, before any of its own rows; both rules are under [Slice 15](#slice-15-a-scalar-subquery-in-where).
 
@@ -60,6 +61,7 @@ The expressions:
 
 - **Within an expression,** each operator computes its left operand, then its right operand, then itself, and the first error ends it. Both sides of a comparison are computed, in the order of the text, also where the first is `null`.
 - **The conditions of a `where`** are evaluated on each row in the order of the text, and the first that is not true stops them, as `&&` does in Go.
+- **A result column of a `select`** is computed when its row is given, after the `where`, the order, and the `limit`, so `limit 0` computes none, and the error of a row comes after the rows before it. The exception is an expression that `order by` sorts by through its alias, above. A literal or a `?` alone is computed once before any row, as an expression without a column.
 - **An expression with a column** is computed for each row that the statement reads, in `where`, or changes, in `set`. It never serves the access and is never rewritten: `k + 1 = 5` does not become `k = 4`. A part without a column inside it, such as `2 / ?` in `(2 / ?) / (k - i)`, is computed with it on each row, not once before the access. In `do update` it is also computed once before the insert, as the rule of an upsert below says.
 - **An expression without a column** is computed once, before the access is chosen and before any row: those of `set` first, then those of `where`, then those of each subquery, each in the order of the text. Its error comes whatever the rows, also on an empty table and with `limit 0`. An `update` or a `delete` in a read-only transaction computes none, and the constants of a subquery are computed only when the subquery is.
 - **Text without a column** follows the same rule. A text that is too long fails with SQLite's `string or blob too big` when it is computed, so a constant one fails before any row, whatever the rows: also on an empty table, with `limit 0`, behind a condition that is false for every row, and whether its condition serves the access or not. Where SQLite's plan computes such a text only when a row reaches it and gives an answer, s4ql gives this error, which is SQLite's answer or an error ([the spec](spec.md)). A literal or an argument that is too long fails before anything is computed. SQLite refuses an argument that is too long when it binds it; a literal it computes where its plan does, so there s4ql may be the stricter one. [The engine's README](../internal/engine/README.md#when-a-text-is-too-long) has the cases.
@@ -111,6 +113,7 @@ A milestone is a goal that several pieces of work lead to. It helps to choose wh
 **Supported now:**
 
 - `select` of named columns, in any order and also more than once, or of `*`, from one table (slice 5).
+- An expression in the select list, of literals, `?`, columns, arithmetic, `||`, `lower`, and `hex`, mixed with columns and `*`, and an alias with `as` on any result column (the select list, step 1, 2026-12-02). `order by` may name an alias, which wins over a column of its name, the first of two equal aliases winning, as in SQLite. A column of the result is named by its alias, its column, or the text of its expression, as SQLite names it. An alias in the `where`, an alias without `as`, an alias in single quotes, brackets, or backticks, and an alias after `*` in `order by` are refused; see [todo/select-list.md](todo/select-list.md).
 - `where` with comparisons of a column, or an expression of arithmetic or text with a column, with a literal, a `?`, a scalar subquery, a column, or an expression of the same type, with either side first, by `=`, `==`, `!=`, `<>`, `<`, `<=`, `>`, and `>=`; `is null` and `is not null`; all joined by `and` (slices 7, 12, and 15, arithmetic, and text).
 - `order by` one or more columns, each `asc` or `desc`, and `limit` with a number or a `?` (slice 13). A `limit`, of a `select` or of a subquery, needs an `order by` that holds every column of the primary key, so that no two of its rows tie, and is refused otherwise, also without `order by`; see [Slice 13](#slice-13-order-by-and-limit-on-select). Built on 2026-11-30, as a trial.
 - The scalar subquery is a `select` of one column from one table, in the `where` of a `select`, an `update`, or a `delete` (slice 15). It is built in the statement pass, the engine, and the driver. Its generated workload, simulation with planted bugs, driver test, and mutation testing are done.
@@ -121,7 +124,9 @@ A milestone is a goal that several pieces of work lead to. It helps to choose wh
 - Grouping and joining get operators of s4ql's own, in Go, on top of the ordered scans and the lookups by key that the cache gives. Sorting stays an ordered scan of the cache. Agreed by Markus on 2026-11-24.
 - An operator that holds rows has a limit on its memory; see [Limits of the core](#limits-of-the-core).
 
-**Undecided:** which shapes come, and in which order. Among them are `count(*)` and the other aggregates, `group by`, the forms of `join`, `distinct`, `offset`, aliases, a `select` without `from`, `exists`, `in (select ...)`, `union`, and `or`, `not`, and parentheses in a `where`.
+**Planned next,** as steps 2 and 3 of the select list: a `select` without `from` and `exists`, and then the aggregates.
+
+**Undecided:** which shapes come, and in which order. Among them are `group by`, the forms of `join`, `distinct`, `offset`, `in (select ...)`, `union`, and `or`, `not`, and parentheses in a `where`.
 
 **Rejected,** for now: comma joins and `natural join` (see [Restrictions](#restrictions)).
 
@@ -189,6 +194,7 @@ A milestone is a goal that several pieces of work lead to. It helps to choose wh
 - A text or a blob holds up to 1,000,000,000 bytes, SQLite's limit (slice 4).
 - A sort that no index gives runs in the cache's SQLite, which spills to a temporary file ([research/memory-bounds.md](research/memory-bounds.md)).
 - The rows of a `returning` are held in memory without a bound ([todo/operators.md](todo/operators.md)).
+- A sort by the alias of an expression, which the cache cannot sort by, holds every row that passes the `where` in memory without a bound before it gives the first ([todo/operators.md](todo/operators.md)).
 - A stop of the instance does not stop a sort that runs ([todo/storage-core.md](todo/storage-core.md)), and the first phase of `db.Close()` has no bound ([todo/driver.md](todo/driver.md)).
 - The core runs the cache's checkpoints itself, a failed sync or checkpoint stops the instance, which then closes without SQLite's checkpoint, and production runs `synchronous = full` (2026-11-26, [todo/cache-checkpoints.md](todo/cache-checkpoints.md)).
 
@@ -200,7 +206,7 @@ A milestone is a goal that several pieces of work lead to. It helps to choose wh
 
 ## What was built, slice by slice
 
-Until 2026-11-24 the work was planned as numbered slices. Slices 1 to 15 below are the record of what was built, in order. A built slice stays here as it was built, and is never removed or folded into another.
+Until 2026-11-24 the work was planned as numbered slices. Slices 1 to 15 below are the record of what was built, in order. A built slice stays here as it was built, and is never removed or folded into another. Some pieces of work after them follow, each in short, with its details in its file of [the todo](todo.md).
 
 ### Slice 1: one integer column
 
@@ -747,3 +753,14 @@ Rejected as not supported, where SQLite would accept it:
 - A `limit` of the subquery without an `order by` that holds the primary key of its table, as for every `limit` (slice 13).
 
 Refused as well, as SQLite refuses them: a subquery with more than one result column, such as `v1 = (select v1, v2 from t2)`, and a subquery in a default. Which error s4ql gives for each is recorded in [the todo of slice 15](todo/slice-15.md).
+
+### The select list, step 1: expressions and aliases
+
+Status: built on 2026-12-02, with hand-written tests in the statement pass, the engine, and the driver; the generated checks are not done. Agreed by Markus: "Leave out count(*) for now, otherwise agreed". [todo/select-list.md](todo/select-list.md) has the rules and the tests.
+
+```sql
+select v1 + 1 as n, lower(v2), v1, * from t1 where v1 > ? order by n, v1 limit 3;
+```
+
+- An expression or an alias with `as` as a result column of `select ... from`, mixed with columns and `*`; `order by` of an alias; SQLite's names and declared types of the columns.
+- Refused: an alias in the `where`, without `as`, in single quotes, brackets, or backticks, or after `*` in `order by`; aggregates, `count(*)` included; `distinct`; a comparison as a result column; and an expression or alias in `returning`.

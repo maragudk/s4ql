@@ -19,8 +19,9 @@ import (
 // columns hold every column of the primary key of the table, in any place and in either direction.
 // A condition that pins the key to one row does not make an order total, and neither does LIMIT 0.
 // The columns of a unique index whose columns cannot be NULL would make it total too, but s4ql has
-// no unique index, so the primary key is the whole rule. A term of an ORDER BY is always a column,
-// since the statement pass refuses an expression there.
+// no unique index, so the primary key is the whole rule. A term of an ORDER BY is a column or the
+// alias of a result column: the alias of a plain column counts as that column, and the alias of an
+// expression counts as no column, so an expression never makes an order total.
 //
 // [totalOrder] is the one place of the rule. The build checks it once SQLite would have given every
 // error of the statement that comes before its rows, and after s4ql's other refusals of the

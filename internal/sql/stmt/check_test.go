@@ -660,7 +660,7 @@ var checkCases = []checkCase{
 	{name: "a parameter in a second statement", src: "insert into t (v) values (?); insert into t (v) values (?)", err: "s4ql: not supported: second statement (at offset 30)"},
 	{name: "a parameter in an upsert that assigns to its target", src: "insert into t (v) values (?) on conflict (v) do update set v = ?", err: "s4ql: not supported: assignment to a column of the conflict target (at offset 59)"},
 	{name: "a parameter as a table", src: "insert into ? (v) values (1)", err: `near "?": syntax error`},
-	{name: "a parameter in a select", src: "select ?", err: "s4ql: not supported: result column other than a column or * (at offset 7)"},
+	{name: "a parameter in a select", src: "select ?", err: "s4ql: not supported: SELECT without FROM (at offset 8)"},
 	{name: "a parameter in WHERE", src: "select * from t where v = ?",
 		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 27}, Table: name("t", "t", 14), Where: []stmt.Condition{cond(name("v", "v", 22), stmt.OpEqual, param(1, 26))}}},
 	{name: "a parameter in LIMIT", src: "select * from t limit ?",
@@ -809,8 +809,9 @@ var checkCases = []checkCase{
 	{name: "a function", src: "insert into t (v) values (abs(1))", err: "s4ql: not supported: function call (at offset 26)"},
 
 	// SELECT.
-	{name: "table.*", src: "select t.* from t", err: "s4ql: not supported: result column other than a column or * (at offset 7)"},
-	{name: "* twice", src: "select *, * from t", err: "s4ql: not supported: * and another result column (at offset 7)"},
+	{name: "table.*", src: "select t.* from t", err: "s4ql: not supported: * of a table (at offset 7)"},
+	{name: "* twice", src: "select *, * from t",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 18}, Table: name("t", "t", 17), Results: []stmt.ResultColumn{{Star: true}, {Star: true}}}},
 	{name: "distinct and a column", src: "select distinct v from t", err: "s4ql: not supported: DISTINCT or ALL (at offset 7)"},
 	{name: "no from and a semicolon", src: "select * ;", err: "s4ql: not supported: SELECT without FROM (at offset 9)"},
 	{name: "a schema before a reserved name", src: "select * from main.sqlite_schema", err: "s4ql: not supported: schema name (at offset 14)"},
@@ -926,22 +927,63 @@ var checkCases = []checkCase{
 		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 19}, Table: name("t", "t", 18), Columns: []stmt.Name{name("abort", "abort", 7)}}},
 	{name: "select of a column named true in quotes", src: `select "true" from t`,
 		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 20}, Table: name("t", "t", 19), Columns: []stmt.Name{name(`"true"`, "true", 7)}}},
-	{name: "a column and *", src: "select v, * from t", err: "s4ql: not supported: * and another result column (at offset 10)"},
-	{name: "* and a column", src: "select *, v from t", err: "s4ql: not supported: * and another result column (at offset 7)"},
+	{name: "a column and *", src: "select v, * from t",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 18}, Table: name("t", "t", 17), Results: []stmt.ResultColumn{{Column: name("v", "v", 7)}, {Star: true}}}},
+	{name: "* and a column", src: "select *, v from t",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 18}, Table: name("t", "t", 17), Results: []stmt.ResultColumn{{Star: true}, {Column: name("v", "v", 10)}}}},
 	{name: "DISTINCT before * and a column", src: "select distinct *, v from t", err: "s4ql: not supported: DISTINCT or ALL (at offset 7)"},
 	{name: "DISTINCT before TRUE", src: "select distinct true from t", err: "s4ql: not supported: DISTINCT or ALL (at offset 7)"},
 	{name: "DISTINCT before a literal", src: "select distinct 1 from t", err: "s4ql: not supported: DISTINCT or ALL (at offset 7)"},
-	{name: "an alias of a column with as", src: "select v as a from t", err: "s4ql: not supported: alias (at offset 9)"},
-	{name: "an alias of a column", src: "select v a from t", err: "s4ql: not supported: alias (at offset 9)"},
-	{name: "a column with its table", src: "select t.v from t", err: "s4ql: not supported: result column other than a column or * (at offset 7)"},
-	{name: "a column with its schema and table", src: "select main.t.v from t", err: "s4ql: not supported: result column other than a column or * (at offset 7)"},
-	{name: "an expression of a column", src: "select v + 1 from t", err: "s4ql: not supported: result column other than a column or * (at offset 7)"},
-	{name: "a string in the select list", src: "select 'v' from t", err: "s4ql: not supported: result column other than a column or * (at offset 7)"},
+	{name: "an alias of a column with as", src: "select v as a from t",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 20}, Table: name("t", "t", 19), Results: []stmt.ResultColumn{{Column: name("v", "v", 7), Alias: name("a", "a", 12)}}}},
+	{name: "an alias of a column", src: "select v a from t", err: "s4ql: not supported: alias without AS (at offset 9)"},
+	{name: "a column with its table", src: "select t.v from t", err: "s4ql: not supported: column with the name of a table (at offset 7)"},
+	{name: "a column with its schema and table", src: "select main.t.v from t", err: "s4ql: not supported: column with the name of a table (at offset 7)"},
+	{name: "an expression of a column", src: "select v + 1 from t",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 19}, Table: name("t", "t", 18), Results: []stmt.ResultColumn{
+			{Value: ex(eop(stmt.ExprAdd, 7, 12, ec("v", 7), ev(stmt.Integer(1), 11, 12)), 7, 12), Text: "v + 1"}}}},
+	{name: "a string in the select list", src: "select 'v' from t",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 17}, Table: name("t", "t", 16), Results: []stmt.ResultColumn{{Value: lit(stmt.Text("v"), 7, 10), Text: "'v'"}}}},
 	{name: "true in the select list", src: "select true from t", err: "s4ql: not supported: TRUE or FALSE (at offset 7)"},
 	{name: "false after a column", src: "select v, FALSE from t", err: "s4ql: not supported: TRUE or FALSE (at offset 10)"},
 	{name: "a column in brackets", src: "select [v] from t", err: "s4ql: not supported: name in brackets (at offset 7)"},
 	{name: "a column in backticks", src: "select `v` from t", err: "s4ql: not supported: name in backticks (at offset 7)"},
 	{name: "an empty column name in select", src: `select "" from t`, err: "s4ql: not supported: empty name (at offset 7)"},
+
+	// The select list: expressions and aliases.
+	{name: "an alias of an expression, ordered by", src: "select v + ? as n, * from t order by n desc",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 43}, Table: name("t", "t", 26), Results: []stmt.ResultColumn{
+			{Value: ex(eop(stmt.ExprAdd, 7, 12, ec("v", 7), ep(1, 11)), 7, 12), Alias: name("n", "n", 16)}, {Star: true}},
+			OrderBy: []stmt.OrderColumn{{Name: name("n", "n", 37), Result: 1, Descending: true}}}},
+	{name: "an alias with the name of a column of another result column, ordered by", src: "select v as w, w as v from t order by v",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 39}, Table: name("t", "t", 27), Results: []stmt.ResultColumn{
+			{Column: name("v", "v", 7), Alias: name("w", "w", 12)}, {Column: name("w", "w", 15), Alias: name("v", "v", 20)}},
+			OrderBy: []stmt.OrderColumn{{Name: name("v", "v", 38), Result: 2}}}},
+	{name: "a column of ORDER BY that is no alias", src: "select v as n, -w from t order by w",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 35}, Table: name("t", "t", 23), Results: []stmt.ResultColumn{
+			{Column: name("v", "v", 7), Alias: name("n", "n", 12)}, {Value: ex(eneg(15, 17, ec("w", 16)), 15, 17), Text: "-w"}},
+			OrderBy: []stmt.OrderColumn{{Name: name("w", "w", 34)}}}},
+	{name: "a parameter and a comment in the text of a result column", src: "select ? /* c */ , v -- c\n from t",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 33}, Table: name("t", "t", 32), Results: []stmt.ResultColumn{
+			{Value: param(1, 7), Text: "? /* c */"}, {Column: name("v", "v", 19)}}}},
+	{name: "a column in parentheses in the select list", src: "select (v) as w from t", err: "s4ql: not supported: parentheses (at offset 7)"},
+	{name: "an alias in single quotes", src: "select v as 'n' from t", err: "s4ql: not supported: single-quoted name (at offset 12)"},
+	{name: "an empty alias", src: `select v as "" from t`, err: "s4ql: not supported: empty name (at offset 12)"},
+	{name: "an alias without AS of an expression", src: "select v + 1 n from t", err: "s4ql: not supported: alias without AS (at offset 13)"},
+	{name: "AS without an alias", src: "select v as from t", err: `near "from": syntax error`},
+	{name: "a comparison as a result column", src: "select v = 1 from t", err: "s4ql: not supported: comparison as a result column (at offset 7)"},
+	{name: "a test for NULL as a result column", src: "select v is null from t", err: "s4ql: not supported: comparison as a result column (at offset 7)"},
+	{name: "count(*) as a result column", src: "select count(*) from t", err: "s4ql: not supported: function other than lower or hex (at offset 7)"},
+	{name: "EXISTS as a result column", src: "select exists (select k from u) from t", err: "s4ql: not supported: EXISTS (at offset 7)"},
+	{name: "DISTINCT before an expression", src: "select distinct v + 1 from t", err: "s4ql: not supported: DISTINCT or ALL (at offset 7)"},
+	{name: "an expression without FROM", src: "select 1 + 1", err: "s4ql: not supported: SELECT without FROM (at offset 12)"},
+	{name: "an alias in ORDER BY twice", src: "select v + 1 as n from t order by n, n", err: "s4ql: not supported: column named twice (at offset 37)"},
+	{name: "an alias of a column and the column in ORDER BY", src: "select v as n from t order by n, v", err: "s4ql: not supported: column named twice (at offset 33)"},
+	{name: "a column and its alias in ORDER BY", src: "select v as n from t order by v, N", err: "s4ql: not supported: column named twice (at offset 33)"},
+	{name: "an alias after * in ORDER BY, which a column of * of its name would win over", src: "select *, v + 1 as w from t order by w", err: "s4ql: not supported: alias after * in ORDER BY (at offset 37)"},
+	{name: "an alias of a column after * in ORDER BY", src: "select *, v as w from t order by v, w", err: "s4ql: not supported: alias after * in ORDER BY (at offset 36)"},
+	{name: "an alias in RETURNING", src: "insert into t values (1) returning v as x", err: "s4ql: not supported: alias (at offset 37)"},
+	{name: "an expression in RETURNING", src: "insert into t values (1) returning v + 1", err: "s4ql: not supported: result column other than a column or * (at offset 35)"},
 	{name: "a comma before from", src: "select v, from t", err: `near "from": syntax error`},
 	{name: "a column without from", src: "select v", err: "s4ql: not supported: SELECT without FROM (at offset 8)"},
 	{name: "a column and where", src: "select v from t where v = ?",
@@ -986,8 +1028,10 @@ var checkCases = []checkCase{
 	{name: "nullif", src: "insert into t (v) values (nullif(1, 1))", err: "s4ql: not supported: function call (at offset 26)"},
 	{name: "null and a second row", src: "insert into t (v) values (null), (null)", err: "s4ql: not supported: second row (at offset 31)"},
 	{name: "null in a select", src: "insert into t (v) select null", err: "s4ql: not supported: INSERT with SELECT (at offset 18)"},
-	{name: "null as a result column", src: "select null from t", err: "s4ql: not supported: result column other than a column or * (at offset 7)"},
-	{name: "null after a column in the select list", src: "select v, NULL from t", err: "s4ql: not supported: result column other than a column or * (at offset 10)"},
+	{name: "null as a result column", src: "select null from t",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 18}, Table: name("t", "t", 17), Results: []stmt.ResultColumn{{Value: lit(stmt.Null{}, 7, 11), Text: "null"}}}},
+	{name: "null after a column in the select list", src: "select v, NULL from t",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 21}, Table: name("t", "t", 20), Results: []stmt.ResultColumn{{Column: name("v", "v", 7)}, {Value: lit(stmt.Null{}, 10, 14), Text: "NULL"}}}},
 	{name: "is null in where", src: "select * from t where v is null",
 		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 31}, Table: name("t", "t", 14), Where: []stmt.Condition{cond(name("v", "v", 22), stmt.OpIsNull, stmt.Term{})}}},
 	{name: "is not null in where", src: "select v from t where v is not null",
@@ -1911,7 +1955,7 @@ var checkCases = []checkCase{
 	{name: "in with a subquery", src: "select * from t where k in (select k from u)", err: "s4ql: not supported: IN (at offset 22)"},
 	{name: "not in with a subquery", src: "select * from t where k not in (select k from u)", err: "s4ql: not supported: IN (at offset 22)"},
 	{name: "not exists", src: "select * from t where not exists (select k from u)", err: "s4ql: not supported: NOT operator (at offset 22)"},
-	{name: "a subquery in the select list", src: "select (select k from u) from t", err: "s4ql: not supported: result column other than a column or * (at offset 7)"},
+	{name: "a subquery in the select list", src: "select (select k from u) from t", err: "s4ql: not supported: subquery (at offset 7)"},
 	{name: "a subquery of a column in set", src: "update t set v = (select k from u)", err: "s4ql: not supported: subquery (at offset 17)"},
 	{name: "a subquery in values", src: "insert into t (v) values ((select k from u))", err: "s4ql: not supported: subquery (at offset 26)"},
 	{name: "a subquery of a column in order by", src: "select * from t order by (select k from u)", err: "s4ql: not supported: ordering term other than a column (at offset 25)"},
@@ -2194,7 +2238,9 @@ var checkCases = []checkCase{
 	{name: "a call in parentheses", src: "update t set v = (lower(w))", err: "s4ql: not supported: parentheses (at offset 17)"},
 	{name: "a call in parentheses in a concatenation", src: "update t set v = 'a' || (hex(w))", err: "s4ql: not supported: parentheses (at offset 24)"},
 	{name: "a call tested for NULL", src: "select * from t where lower(v) is null", err: "s4ql: not supported: function call (at offset 22)"},
-	{name: "a call in the select list", src: "select lower(v) from t", err: "s4ql: not supported: result column other than a column or * (at offset 7)"},
+	{name: "a call in the select list", src: "select lower(v) from t",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 22}, Table: name("t", "t", 21), Results: []stmt.ResultColumn{
+			{Value: ex(ecall(stmt.FuncLower, 7, 15, ec("v", 13)), 7, 15), Text: "lower(v)"}}}},
 	{name: "a call in values", src: "insert into t values (lower('a'))", err: "s4ql: not supported: function call (at offset 22)"},
 	{name: "a concatenation in values", src: "insert into t values ('a' || 'b')", err: "s4ql: not supported: binary operator (at offset 22)"},
 	{name: "a concatenation without a column compared with a value", src: "select * from t where 'a' || 'b' = 'ab'", err: "s4ql: not supported: value compared with a value (at offset 35)"},
@@ -2632,12 +2678,73 @@ func TestCheck(t *testing.T) {
 		is.Equal(t, notSupportedNotSaid, o)
 	})
 
-	t.Run("should take every keyword of SQLite that SQLite reads as the name of a column in the select list, and no other", func(t *testing.T) {
+	t.Run("should take expressions, literals, parameters, aliases, and * with other result columns in the select list, as SQLite reads them", func(t *testing.T) {
+		var before [3]int64
+		for i := range resultsReads {
+			before[i] = resultsReads[i].Load()
+		}
+		for _, src := range []string{
+			"select v1 + 1 as n, lower(v2), v1, * from t1 where v1 > ? order by n limit 3",
+			"select v + 1, v - 1, v * 2, v / 2, -v, v || 'x', lower(v), hex(v) from t",
+			"select ?, ?, v from t where v = ? limit ?",
+			"select null, 1, 1.5, 'x', x'ff', -1, -1.5 from t",
+			"select v as w, w as v from t order by w desc limit 2",
+			"select v + 1 as n from t order by n",
+			"select v + 1 as n from t order by n desc limit 3",
+			"select v + 1 as N, w from t order by n, w desc",
+			"select v * -1 as v from t order by v",
+			"select v as a, v as b from t order by b",
+			"select v + 1 as n, w + 1 as n from t order by n desc",
+			"select *, v from t order by v desc",
+			"select v * -1 as v, * from t order by v",
+			"select *, v * -1 as w from t order by v",
+			"select v, v, v as v, * from t",
+			"select v + ? as n from t where w < ? order by n limit ?",
+			"select ? as n, v from t order by n, v desc",
+			"select 1 as n, v from t order by n, v",
+			"select -1 as n, v from t order by n desc, v",
+			"select 'x' as n, v from t order by n, v",
+			"select v + 1 from t where v = (select k from u where k > ?)",
+			"select v || ? from t where v > (select k from t where k < 3) order by v",
+			`select lower(v) as "N" from t order by n`,
+			"select v1  +  1 /* c */ , v2 -- c\n from t1",
+			"select v + 1\t\n, w + 1 -- c\n, x from t",
+			"select (v + 1), (v || 'x') as w from t",
+			"select v as a from t where a = 1",
+			"select v as a from t where v > 0 order by a limit 0",
+		} {
+			o, s := verify(t, src)
+			is.Equal(t, supported, o, src)
+			is.True(t, s.(*stmt.Select).Results != nil, src)
+		}
+		for i, which := range []string{"no row", "some rows", "every row"} {
+			is.True(t, resultsReads[i].Load() > before[i], "no select read "+which)
+		}
+	})
+
+	t.Run("should take every keyword of SQLite that SQLite reads as the name of a column in the select list, and NULL, and no other", func(t *testing.T) {
 		// SQLite reads a keyword as the name of a column if it gives `no such column` for it on a table
-		// without a column of that name. It reads others as a value, such as NULL and CURRENT_TIME.
+		// without a column of that name. It reads others as a value, such as NULL and CURRENT_TIME, of
+		// which the select list takes NULL, as a literal.
 		d := open(t)
 		d.must("create table t (x int primary key) strict, without rowid")
-		names := keywordNames(t, d, "select %v from t", func(kw string) string { return "no such column: " + kw }, nil)
+		var names []string
+		for _, kw := range keywords(t) {
+			src := fmt.Sprintf("select %v from t", kw)
+			if oracle.Judge(src).Kind != oracle.Parses {
+				continue
+			}
+			var e *sqlite.Error
+			column := errors.As(d.exec(src), &e) && e.Message == "no such column: "+kw
+			if column {
+				names = append(names, kw)
+			}
+			o, s := verify(t, src)
+			is.Equal(t, column || strings.EqualFold(kw, "null"), o == supported, src)
+			if sel, ok := s.(*stmt.Select); ok && !column {
+				is.Equal(t, kw, sel.Results[0].Text, src)
+			}
+		}
 		is.True(t, len(names) > 80, "too few keywords are names")
 		t.Logf("%v keywords are names of columns in the select list: %v", len(names), names)
 	})

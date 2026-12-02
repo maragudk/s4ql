@@ -179,9 +179,12 @@ type Order struct {
 }
 
 // OrderColumn is a column of an [Order], by its name as the statement writes it: ascending, with
-// NULL before every value, or, if Descending, descending, with NULL after every value.
+// NULL before every value, or, if Descending, descending, with NULL after every value. Result is the
+// number, from 1, of the result column of the [Project] above whose alias the name is, which it
+// orders by in place of a column of the table, or 0 for a column of the table.
 type OrderColumn struct {
 	Column     stmt.Name
+	Result     int
 	Descending bool
 }
 
@@ -228,11 +231,26 @@ type Values struct {
 }
 
 // Project gives the columns of each row of Source that a query names: Columns, in their order, each
-// as often as it is named, or, if Star, `*`: every column, in the order of the table.
+// as often as it is named, or, if Star, `*`: every column, in the order of the table. A select list
+// of another form is Results, one for each result column, in their order, and Star and Columns are
+// then false and nil.
 type Project struct {
 	Source  Node
 	Star    bool
 	Columns []stmt.Name
+	Results []ResultColumn
+}
+
+// ResultColumn of a [Project]: `*`, if Star; the column of the name Column, if Value is nil; or else
+// Value, a literal, a [*Parameter], or an [*Arithmetic]. Alias is the name after AS, or the zero Name
+// for a result column without one, and Text is the name that SQLite gives an unaliased Value, as
+// [stmt.ResultColumn] has it.
+type ResultColumn struct {
+	Star   bool
+	Column stmt.Name
+	Value  Expr
+	Alias  stmt.Name
+	Text   string
 }
 
 // Integer is an integer literal.
@@ -314,7 +332,8 @@ func (*Arithmetic) expr()  {}
 // with RETURNING have its [*Returning], and an upsert its [*Conflict]. A select, an update, and a delete with scalar subqueries in
 // their WHERE have the [*Query] of each in their Subqueries, and a [*Subquery] as the value of the
 // condition that compares a column with it. An arithmetic expression of a value is an
-// [*Arithmetic], and one that a condition tests is its Expression.
+// [*Arithmetic], and one that a condition tests is its Expression. A select list of
+// [stmt.Select.Results] is the Results of its [*Project].
 func NewPlan(s stmt.Statement) Plan {
 	switch s := s.(type) {
 	case *stmt.CreateTable:
@@ -361,12 +380,23 @@ func queryOf(s *stmt.Select) *Query {
 	if s.OrderBy != nil {
 		o := &Order{Source: source}
 		for _, c := range s.OrderBy {
-			o.Columns = append(o.Columns, OrderColumn{Column: c.Name, Descending: c.Descending})
+			o.Columns = append(o.Columns, OrderColumn{Column: c.Name, Result: c.Result, Descending: c.Descending})
 		}
 		source = o
 	}
 	if s.Limited() {
 		source = &Limit{Source: source, Count: term(s.Limit), Offset: s.Limit.Span.Start}
+	}
+	if s.Results != nil {
+		p := &Project{Source: source}
+		for _, r := range s.Results {
+			c := ResultColumn{Star: r.Star, Column: r.Column, Alias: r.Alias, Text: r.Text}
+			if !r.Star && r.Column == (stmt.Name{}) {
+				c.Value = term(r.Value)
+			}
+			p.Results = append(p.Results, c)
+		}
+		return &Query{Root: p}
 	}
 	return &Query{Root: &Project{Source: source, Star: s.Columns == nil, Columns: s.Columns}}
 }
@@ -561,6 +591,9 @@ func formatNode(b *strings.Builder, n Node, depth int) {
 				b.WriteString(",")
 			}
 			fmt.Fprint(b, " ", c.Column.Raw)
+			if c.Result > 0 {
+				fmt.Fprint(b, " (result ", c.Result, ")")
+			}
 			if c.Descending {
 				b.WriteString(" desc")
 			}
@@ -577,6 +610,23 @@ func formatNode(b *strings.Builder, n Node, depth int) {
 			b.WriteString(" *")
 		case len(n.Columns) > 0:
 			b.WriteString(" " + names(n.Columns))
+		case n.Results != nil:
+			for i, r := range n.Results {
+				if i > 0 {
+					b.WriteString(",")
+				}
+				switch {
+				case r.Star:
+					b.WriteString(" *")
+				case r.Value == nil:
+					b.WriteString(" " + r.Column.Raw)
+				default:
+					b.WriteString(" " + formatExpr(r.Value))
+				}
+				if r.Alias != (stmt.Name{}) {
+					b.WriteString(" as " + r.Alias.Raw)
+				}
+			}
 		}
 		b.WriteString("\n")
 		formatNode(b, n.Source, depth+1)

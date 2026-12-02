@@ -1165,6 +1165,8 @@ type build struct {
 	order orderBy
 	// subs are the scalar subqueries of the statement, or nil for a statement without one.
 	subs *subqueries
+	// list is the select list of a query of [Project.Results], once its names are resolved, or nil.
+	list *resultList
 }
 
 // node: the source of the rows of the node n of a query.
@@ -1208,8 +1210,24 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 		if err != nil {
 			return nil, err
 		}
+		if err := tooManyResults(n, len(src.columns())); err != nil {
+			return nil, err
+		}
 		if err := b.subs.tables(ctx, b.r, src.(*scan).table); err != nil {
 			return nil, err
+		}
+		if n.Results != nil {
+			list, err := newResultList(n, src.(*scan))
+			if err != nil {
+				return nil, err
+			}
+			b.list = list
+			b.subs.outerAliases(list.aliases)
+			rows, err := b.ordered(ctx, src.(*scan), f, o, l)
+			if err != nil {
+				return nil, err
+			}
+			return &resultRows{src: rows, list: list}, nil
 		}
 		p := &project{}
 		columns := src.columns()
@@ -1245,12 +1263,15 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 
 // ordered rows of the scan s of a query, whose select list is resolved: the rows that pass the
 // filter f, in the order of o, and the first of them that l says; each of the three is nil for a
-// query without its clause. It makes the checks of [buildQuery] after those of the select list, in
-// their order: the names of the conditions and then of the ORDER BY, the lengths of the values of
-// the conditions and then of the argument of the LIMIT, the types of the values of the conditions
-// and then the argument of the LIMIT, and the order under the LIMIT of each subquery and then of the
-// select, as [totalOrder] says. Last it gives the scan its access, for the conditions, the ORDER BY,
-// and the LIMIT.
+// query without its clause. It makes the checks of [buildQuery] after those of the names of the
+// select list, in their order: the names of the conditions and then of the ORDER BY, s4ql's
+// refusals of a name of the conditions (an alias, then a correlated name, whichever comes first in
+// the text), the lengths of the select list, of the values of the conditions, and of the argument
+// of the LIMIT, the types of the select list, of the values of the conditions, and of the argument
+// of the LIMIT, and the order under the LIMIT of each subquery and then of the select, as
+// [totalOrder] says. Last it gives the scan its access, for the conditions, the ORDER BY, and the
+// LIMIT, and sorts the rows in memory where the ORDER BY has the alias of an expression, as
+// [sortRows] does.
 func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Limit) (source, error) {
 	var conditions []condition
 	if f != nil {
@@ -1259,9 +1280,20 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 			return nil, err
 		}
 	}
+	// total are the columns of the ORDER BY that decide whether its order is total, and keys those of
+	// an ORDER BY of an expression, which sortRows sorts by.
+	var total []core.KeyColumn
+	var keys []sortKey
 	if o != nil {
 		// SQLite looks the columns of the ORDER BY up in the order of the text.
-		columns, err := orderColumns(s.table, nil, o, nil)
+		var columns []core.KeyColumn
+		var err error
+		if b.list != nil {
+			columns, total, keys, err = b.list.orderKeys(s.table, o)
+		} else {
+			columns, err = orderColumns(s.table, nil, o, nil)
+			total = columns
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -1269,10 +1301,15 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	}
 	b.order.limited = l != nil
 	b.order.turnMixed, b.order.ascendLast, b.order.skipGap = b.how.bugs.turnMixed, b.how.bugs.ascendLast, b.how.bugs.skipGap
-	if err := b.subs.uncorrelated(); err != nil {
+	if err := b.refusedNames(); err != nil {
 		return nil, err
 	}
 
+	if b.list != nil {
+		if err := b.list.lengths(b.args, b.limit); err != nil {
+			return nil, err
+		}
+	}
 	if f != nil {
 		if err := b.values(f, conditions); err != nil {
 			return nil, err
@@ -1285,6 +1322,11 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 			return nil, err
 		}
 		if err := checkLength(count, b.limit); err != nil {
+			return nil, err
+		}
+	}
+	if b.list != nil {
+		if err := b.list.bind(s.table, b.args, b.limit); err != nil {
 			return nil, err
 		}
 	}
@@ -1302,7 +1344,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	if err := b.subs.total(); err != nil {
 		return nil, err
 	}
-	if err := totalOrder(s.table, b.order.columns, l); err != nil {
+	if err := totalOrder(s.table, total, l); err != nil {
 		return nil, err
 	}
 	if f != nil {
@@ -1319,6 +1361,13 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	}
 	if f != nil {
 		src = &filter{src: s, conditions: conditions}
+	}
+	if keys != nil {
+		var primary []int
+		for _, position := range s.table.GetPrimaryKey() {
+			primary = append(primary, int(position))
+		}
+		src = &sortRows{src: src, keys: keys, primary: primary, backward: b.how.backward}
 	}
 	switch {
 	case l != nil && b.how.bugs.limitFirst && s.access.order == sorted && len(s.access.by) > 0:
@@ -1369,6 +1418,9 @@ func (b build) conditions(ctx context.Context, f *Filter, src source) (*scan, []
 // operands, and then looks the names of the subquery up where the text has it: before the column for
 // a subquery on the left, and after it otherwise, as [subqueries.names] says.
 //
+// For the conditions of a select whose select list has aliases, a name that t does not have and that
+// is an alias is taken as SQLite takes it, and refused later, as [resultList.lookup] says.
+//
 // For the conditions of a subquery, outer is the table of the statement, and a column that t does not
 // have and outer has is correlated: SQLite takes it for the column of outer, so the walk goes on, and
 // the subqueries refuse the statement once SQLite would have given every error of its names, as
@@ -1377,8 +1429,25 @@ func (b build) conditions(ctx context.Context, f *Filter, src source) (*scan, []
 func (b build) walk(ctx context.Context, f *Filter, t, outer *s4qlpb.CreateTable) ([]condition, error) {
 	of := columnPositions(t)
 	return b.walkConditions(ctx, f.Conditions, outer, func(name stmt.Name) (int, bool) {
+		if outer == nil && b.list != nil {
+			return b.list.lookup(of, name)
+		}
 		return b.subs.lookup(of, outer, name)
 	})
+}
+
+// refusedNames refuses a name that SQLite takes and s4ql does not, once SQLite would have given every
+// error of the names of the statement: "not supported" at the first, in the order of the text, of an
+// alias in the WHERE, as [resultList.lookup] records it, and a correlated name of a subquery, as
+// [subqueries.uncorrelated] refuses it.
+func (b build) refusedNames() error {
+	if b.list != nil && b.list.inWhere != nil {
+		alias := b.list.inWhere
+		if b.subs == nil || b.subs.correlated == nil || alias.Offset < b.subs.correlated.Offset {
+			return &stmt.NotSupportedError{What: "alias in WHERE", Offset: alias.Offset}
+		}
+	}
+	return b.subs.uncorrelated()
 }
 
 // walkConditions resolves the column names of where in SQLite's order using lookup, returning the

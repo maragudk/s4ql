@@ -23,8 +23,8 @@ As of 2026-11-26:
   - The column types `int`, `integer`, `real`, `text`, and `blob`. A value must have the exact type of its column.
   - Columns that are `not null`, and columns that take null.
   - `insert` of one row, with literals and arguments, with or without a list of columns. A column that the list leaves out gets its default.
-  - `select` of named columns or `*`, with a `where` of comparisons and of `is null` and `is not null`, joined by `and`. A comparison may have its value on either side. Rows without `order by` come in a varying order.
-  - `order by` of one or more columns, each ascending or descending, and `limit` with a number or `?`, on `select`. A `limit` needs an `order by` that holds the primary key, so that it gives the same rows every time.
+  - `select` of named columns, `*`, and expressions, each with an optional `as` alias, with a `where` of comparisons and of `is null` and `is not null`, joined by `and`. A comparison may have its value on either side. Rows without `order by` come in a varying order.
+  - `order by` of one or more columns or aliases, each ascending or descending, and `limit` with a number or `?`, on `select`. A `limit` needs an `order by` that holds the primary key, so that it gives the same rows every time.
   - A scalar subquery in a `where`, on the right or the left of a comparison, in a `select`, an `update`, and a `delete`. It is not correlated, and runs once before the statement changes anything. It fails when it finds more than one row.
   - Arithmetic: `+`, `-`, `*`, `/`, and a unary `-` on integers and reals, in the `set` of an `update` and in a `where`. An overflow, a division by zero, and an infinite result are errors. A column may be compared with a column of the same type.
   - Text: `||`, `lower`, and `hex`, where arithmetic runs.
@@ -39,7 +39,7 @@ As of 2026-11-26:
   - Storage: a database is a log of commits in S3, with a local SQLite cache. One instance at a time holds a lease on it. Commits, recovery after a crash, and replay of the log work.
   - Observability: structured log events through `log/slog`, and, if the caller passes a tracer provider in the options, OpenTelemetry spans for statements, transactions, commits, the lease, and each request to S3.
 - **How it is checked:** against SQLite with generated statements, in the engine and through `database/sql`, in a deterministic simulation with planted bugs, and with mutation testing and fuzzing. The storage is also tested against a real S3-compatible bucket in CI.
-- **Not built:** `or`, other functions and operators in a `where`, arithmetic and text outside `set` and `where`, `offset`, more than one row per `insert`, and a statement while rows of the same transaction are open.
+- **Not built:** `or`, other functions and operators in a `where`, arithmetic and text in `returning` and `values`, aggregates, `offset`, more than one row per `insert`, and a statement while rows of the same transaction are open.
 - **Next:** what is decided next is in the [roadmap](docs/roadmap.md#at-a-glance) by area: more operators and functions, and expressions in more places, grouping and joining, and a limit on the memory of an operator.
 
 The roadmap by area, and the slices that were built with how each is checked, are in [docs/roadmap.md](docs/roadmap.md). What is open in detail is in [docs/todo.md](docs/todo.md).

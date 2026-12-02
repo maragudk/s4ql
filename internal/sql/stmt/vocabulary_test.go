@@ -13,7 +13,7 @@ import (
 )
 
 // allowed node types and fields of slices 1, 2, 5, 7, 8, 9, 10, 11, 13, 14, and 15, of arithmetic,
-// of text in expressions, and of upserts, as the README defines them: a type by its name, and a field by the name of its type and
+// of text in expressions, of upserts, and of the select list, as the README defines them: a type by its name, and a field by the name of its type and
 // its path, as "CreateTable.Name.Name". A field is present when its token is, when its node is not
 // nil, or when its list is not empty.
 var allowed = map[string]bool{
@@ -81,6 +81,8 @@ var allowed = map[string]bool{
 	"Upsert.Target": true, "Upsert.TargetCommas": true, "Upsert.RParen": true, "Upsert.Do": true, "Upsert.Nothing": true,
 	"Upsert.Update": true, "Upsert.Set": true, "Upsert.Assignments": true, "Upsert.Commas": true, "Upsert.Where": true,
 	"ColumnRef.Table": true, "ColumnRef.Dot2": true,
+
+	"ResultColumn.As": true, "ResultColumn.Alias": true,
 }
 
 // features of the tree from n that are present: the name of the type of every node, and every field
@@ -198,7 +200,7 @@ func TestAllowList(t *testing.T) {
 		if s, err := stmt.Check(sql); err == nil && s != nil {
 			for k := range f {
 				if !allowed[k] {
-					t.Errorf("%q is supported, and has %v, which slices 1 to 15, arithmetic, text, and upserts do not have", sql, k)
+					t.Errorf("%q is supported, and has %v, which slices 1 to 15, arithmetic, text, upserts, and the select list do not have", sql, k)
 				}
 			}
 			maps.Copy(seenSupported, f)
