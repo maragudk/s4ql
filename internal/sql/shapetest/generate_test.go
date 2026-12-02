@@ -3,6 +3,7 @@ package shapetest_test
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -71,13 +72,7 @@ func summary(name string, gs []shapetest.Generated, results []shapetest.Result) 
 	}
 	var byCombo how
 	var neither []string
-	for _, key := range slices.Sorted(func(yield func(string) bool) {
-		for k := range combos {
-			if !yield(k) {
-				return
-			}
-		}
-	}) {
+	for _, key := range slices.Sorted(maps.Keys(combos)) {
 		h := combos[key]
 		switch {
 		case h.both > 0 || (h.bytecode > 0 && h.values > 0):
