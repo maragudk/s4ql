@@ -126,7 +126,7 @@ A milestone is a goal that several pieces of work lead to. It helps to choose wh
 
 **Planned next,** as steps 2 and 3 of the select list: a `select` without `from` and `exists`, and then the aggregates.
 
-**Undecided:** which shapes come, and in which order. Among them are `group by`, the forms of `join`, `distinct`, `offset`, `exists`, `in (select ...)`, `union`, and `or`, `not`, and parentheses in a `where`.
+**Undecided:** which shapes come, and in which order. Among them are `group by`, the forms of `join`, `distinct`, `offset`, `in (select ...)`, `union`, and `or`, `not`, and parentheses in a `where`.
 
 **Rejected,** for now: comma joins and `natural join` (see [Restrictions](#restrictions)).
 

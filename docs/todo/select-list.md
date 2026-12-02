@@ -72,10 +72,30 @@ Accepted by the lead on 2026-12-02 as SQLite's answer or an error:
 - The generated checks do not write expressions or aliases in the select list yet; `stmttest.ArithmeticRefused` and `stmttest.TextRefused` now refuse a result column in `returning` instead of in a select.
 - The pairs of arbitrary texts, `FuzzSQL` and `FuzzSQL_core` in the engine and `FuzzSequence` and `TestSequences` in `drivercheck`, judge a select with `Results` by `pair.checkSelectList`: SQLite's answer, with the rows as a multiset, or, where SQLite gives rows, a refusal, an evaluation error, or `string or blob too big`, excused as `excusedSelectList`. Their models read only `stmt.Select.Columns`, so without it they took such a select for `select *`; a self-review found 17 of 22 such texts failing in the engine's pair. Seeds of `FuzzSQL` and a sequence of `drivercheck` hold select lists.
 
+### The review of pull request #297
+
+An independent review on 2026-12-02 found no statement where s4ql gives another answer than SQLite, and no refusal or error in the wrong place, in about 230 probes through both engines. Of 17 faults it planted, three that matter were caught by no test, and the fixes added a test for each, in `TestEngine_selectList`, each failing under its fault:
+
+- Sort keys computed for rows that the `where` rejects (the `sortRows` under the `filter`): `select k, 12 / (k - 3) as n from t where k <> 3 order by n`, and the same with `where k > 3 ... order by n, k limit 1`, which give SQLite's rows and no division by zero.
+- `compareKey` comparing reals by their integer part, or blobs in reverse: `select k, r / 4 as n from t order by n, k`, where three reals share the integer part 0, and `select k, i + 1 as n, b from bs order by b, n` on a table of blobs out of insertion order, one a prefix of another, the empty blob, and a tie.
+- The last of two equal aliases winning (`aliasOf` in `internal/sql/stmt`): `select k, i as n, -i as n from t order by n, k`, whose two aliases order the other way round. Before, only `TestCheck` in `internal/sql/stmt` caught it.
+
+Of its low findings, `resultList.first` was removed: an ORDER BY of an alias after `*` is refused, so the item of the result column that an ORDER BY names is always its number less one, and `resultList.item` now gives an internal error if a `*` comes before it. The example of a comment that `totalOrder` would refuse (`limit 0` without `order by`) now has its `order by k`, and the roadmap lists `exists` as planned only, no longer also as undecided.
+
 ### Open
 
 - **The sort in memory has no bound.** `sortRows` in `internal/engine/results.go` holds every row that passes the `where` before it gives the first, as the rows of `returning` are held; see [operators.md](operators.md).
-- **The excuse of the fuzzed pairs is loose.** `excusedSelectList` takes every refusal and evaluation error of a select list where SQLite gives rows; the generated checks of this step are to judge them by s4ql's rules, as `pair.checkArithmetic` does for `where`.
+- **The excuse of the fuzzed pairs is loose.** `excusedSelectList` is to be replaced by rules, as `pair.checkArithmetic` does for `where`, when the generated checks of the select list are built. In both pairs (`internal/engine/differential_test.go` and `internal/sqlite/crosscheck/drivercheck/drivercheck_test.go`), the review found that an engine wrong in any of these ways still passes:
+  - any refusal where SQLite gives rows, with any message, at any offset, for any reason, such as a wrong refusal of a `limit` under a total order;
+  - any evaluation error where SQLite gives rows, on any row and at any time, such as keys or result columns computed for rows that should not have them;
+  - any `string or blob too big` where SQLite gives rows, also for a short name or value;
+  - the wrong order of rows, since rows are compared as a multiset: `desc` ignored, `null` placed wrong, keys compared in the wrong order, the wrong comparison of reals or blobs, and a column winning over an alias, wherever no `limit` is involved;
+  - wrong rows before an error, since the rows before an error and the position of the error are not compared;
+  - values that the call never reads: through `Exec`, and in the driver's pair the rows of `QueryRow`, which are dropped on both sides.
+  What the excuse keeps: where SQLite gives an error, the engine must give exactly that error, and where both give rows, the names, declared types, and multiset of rows must match.
+- **A comparison or `is` as a result column** is refused only because neither `stmt.Expression` nor the evaluator in `internal/expr` has a node that yields a value of 0, 1, or `null`; comparisons exist only as conditions of a `where`. Such a node would refuse operands of different types, and `is` and `is not` would never give `null`. `select exists (...)` needs the same node, so building comparisons as values first shares that work.
+- **`(v)` alone stays refused.** SQLite makes no node for parentheses, so `select (k) from t` is named `k`, with the declared type of `k`; named by its text, as other expressions are, it would be `(k)` with no declared type. Supporting it means unwrapping parentheses around a bare column to the column, with its name and declared type, and naming every other expression in parentheses by its text.
+- **The refusal "alias after * in ORDER BY" is stricter than it needs to be.** It refuses also where the table has no column of that name, such as `select *, k + 1 as n from t order by n`, which SQLite orders by the alias. The engine knows the table and could decide this case.
 - **The generated checks,** the planted bugs of the simulation, the driver's generated test, and mutation testing of this step are not done. The generators of `internal/sql/stmt/stmttest` write no expression or alias in the select list.
 - **The tie-break in reverse** of `sortRows`, for a scan that runs backward, is not observable in a test, since an order that ties gives its rows as a multiset.
 - **The event of a query sorted in memory** has no `statement.order`, since the access orders nothing; the engine's README says that a query with `order by` has it.
