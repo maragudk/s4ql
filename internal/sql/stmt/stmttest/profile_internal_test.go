@@ -180,7 +180,7 @@ func TestNewSequence(t *testing.T) {
 				c := q.Next()
 				_, _ = fmt.Fprintf(d, "%q %#v %v %v\n", c.Src, c.Args, c.Query, c.Supported)
 			}
-			_, _ = fmt.Fprintln(h, fmt.Sprintf("%x", d.Sum(nil)[:8]))
+			_, _ = fmt.Fprintf(h, "%x\n", d.Sum(nil)[:8])
 		}
 		is.Equal(t, "387bf78ce4d25fec", fmt.Sprintf("%x", h.Sum(nil)[:8]))
 		for k := range uint64(5) {
