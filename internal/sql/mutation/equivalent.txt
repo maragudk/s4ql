@@ -414,7 +414,7 @@ internal/engine/tx.go Conn.rollback operator: t.writes == 1 => t.writes != 1
 	The planted bug rollbackKeeps: its condition after c.e.bugs.rollbackKeeps, which only the tests set.
 internal/engine/tx.go Conn.rollback constant: t.writes == 1 => t.writes == 2
 	The planted bug rollbackKeeps: its condition after c.e.bugs.rollbackKeeps, which only the tests set.
-internal/engine/tx.go Conn.rollback remove statement: return nil => #2
+internal/engine/tx.go Conn.rollback remove statement: return nil =>
 	The planted bug rollbackKeeps: the roll back after its commit then fails, as it would.
 internal/engine/operator.go buildSink condition: c.GetNullable() => true
 	The planted bug zeroLeftOut: it gives the zero value also to a column left out that does not take NULL, where the insert would fail with NOT NULL, and the bug is still found by a query that differs from SQLite.
@@ -438,7 +438,7 @@ internal/engine/tx.go ending.end swap arguments: first(e.err, e.t.ended(err)) =>
 	Both errors are there only when a commit is refused while a loop reads, and the roll back of the cache then fails, which needs a local failure in a roll back, which no file system that the tests have can make, or the instance has ended the transaction for its lease, where only the event differs. The mutation testing of the end for the lease, a later task, is to decide whether a test pins that event.
 
 # The order of errors that are joined.
-internal/engine/engine.go Conn.Close swap arguments: errors.Join(err, closeErr) => errors.Join(closeErr, err)
+internal/engine/engine.go Conn.Close swap arguments: errors.Join(err, quiet(closeErr)) => errors.Join(quiet(closeErr), err)
 	The order of the two errors in the joined error; errors.Is and errors.As find both either way.
 
 # Scheduling, which the production host ignores.
