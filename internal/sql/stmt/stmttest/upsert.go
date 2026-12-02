@@ -41,7 +41,7 @@ func UpsertRefusals(table string, columns []TableColumn, s *stmt.Insert, args []
 	if rule := UpsertRowRule(table, columns, s, args); rule != "" {
 		refusals = append(refusals, rule)
 	}
-	both := upsertColumns(columns)
+	both := UpsertColumns(columns)
 	set, where := UpsertClause(s.Conflict)
 	refusals = append(refusals, setRefusals(table, both, set, args)...)
 	return append(refusals, whereRefusals(table, both, where, nil, args, nil)...)
@@ -55,9 +55,10 @@ func UpsertRowRule(table string, columns []TableColumn, s *stmt.Insert, args []a
 	return typeRule(table, columns, s, args, s.Conflict.Action != stmt.DoUpdate)
 }
 
-// upsertColumns of DO UPDATE of a table of the columns: the columns, and then a column of each, of
-// its type, under the name that [excludedColumn] gives.
-func upsertColumns(columns []TableColumn) []TableColumn {
+// UpsertColumns of DO UPDATE of a table of the columns: the columns, and then a column of each, of
+// its type, under the name that [excludedColumn] gives, which starts with a NUL byte, so that no name
+// of a text is one of them.
+func UpsertColumns(columns []TableColumn) []TableColumn {
 	both := append([]TableColumn(nil), columns...)
 	for _, c := range columns {
 		both = append(both, TableColumn{Name: excludedColumn(c.Name), Type: c.Type, Nullable: true})
@@ -66,8 +67,8 @@ func upsertColumns(columns []TableColumn) []TableColumn {
 }
 
 // UpsertClause of the clause c of an upsert: its SET and its WHERE with each excluded.c as the column
-// that [excludedColumn] names, and a condition that tests excluded.c alone as one that tests that
-// column, as the rules read them.
+// that [excludedColumn] names, also in its raw text, and a condition that tests excluded.c alone as
+// one that tests that column, as the rules read them.
 func UpsertClause(c stmt.Conflict) ([]stmt.Assignment, []stmt.Condition) {
 	var set []stmt.Assignment
 	for _, a := range c.Set {

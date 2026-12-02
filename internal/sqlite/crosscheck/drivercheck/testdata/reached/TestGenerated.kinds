@@ -674,3 +674,35 @@
 # Their excuse is exact, so its floor is in TestGenerated.
 16	reached: LIMIT without ORDER BY not supported
 2	reached: LIMIT under an ORDER BY that can tie not supported
+# The upserts of the generated workload, which the driver check judges since 2026-12-02, at a third
+# of their totals that day, as pair.reachUpsert counts them: the first run of each by whether its row
+# meets a row of the table, as SQLite says before the call, SQLite refuses the row, or it runs in a
+# read-only transaction, with its action; a DO UPDATE whose WHERE is false; a refusal of DO UPDATE, of
+# the proposed row, and of an argument; an evaluation error on a conflict and without one, of a part
+# without a column; RETURNING; a DO UPDATE on a conflict in a write transaction; and the runs after
+# the first of a prepared statement run several times.
+9	reached: upsert do nothing on a conflict ok
+28	reached: upsert do nothing without a conflict ok
+9	reached: upsert do update on a conflict ok
+21	reached: upsert do update without a conflict ok
+5	reached: upsert do update with WHERE on a conflict ok
+18	reached: upsert do update with WHERE without a conflict ok
+3	reached: upsert do update on a conflict whose WHERE is false
+6	reached: upsert do update on a conflict in a write transaction ok
+24	reached: upsert in a read-only transaction attempt to write a readonly database
+1	reached: upsert on a conflict refused for DO UPDATE
+2	reached: upsert without a conflict refused for DO UPDATE
+5	reached: upsert whose row SQLite refuses refused for the proposed row
+9	reached: upsert whose row SQLite refuses NOT NULL constraint failed
+6	reached: upsert whose arguments s4ql refuses refused for an argument
+1	reached: upsert on a conflict evaluation error: division by zero
+1	reached: upsert on a conflict evaluation error: integer overflow
+1	reached: upsert without a conflict evaluation error: division by zero
+1	reached: upsert without a conflict evaluation error: integer overflow
+6	reached: upsert with RETURNING on a conflict ok
+20	reached: upsert with RETURNING that gives a row
+4	reached: upsert with RETURNING that gives no row
+7	reached: upsert that SQLite does not prepare ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
+15	reached: upsert prepared and run again ok
+2	reached: upsert prepared and run again refused for the proposed row
+2	reached: upsert prepared and run again NOT NULL constraint failed

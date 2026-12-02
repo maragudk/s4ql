@@ -110,7 +110,7 @@ func (c *Client) Create(ctx context.Context, key string, content io.ReadSeeker, 
 	if err != nil {
 		return "", err
 	}
-	r := &request{kind: create, key: key, content: data, checksum: checksum}
+	r := &request{kind: create, key: key, content: data, checksum: copyChecksum(checksum)}
 	if err := c.checkSize(ctx, r); err != nil {
 		return "", err
 	}
@@ -131,7 +131,7 @@ func (c *Client) Swap(ctx context.Context, key string, from store.Version, conte
 	if err != nil {
 		return "", err
 	}
-	r := &request{kind: swap, key: key, from: from, content: data, checksum: checksum}
+	r := &request{kind: swap, key: key, from: from, content: data, checksum: copyChecksum(checksum)}
 	if err := c.checkSize(ctx, r); err != nil {
 		return "", err
 	}
@@ -139,6 +139,15 @@ func (c *Client) Swap(ctx context.Context, key string, from store.Version, conte
 		return "", err
 	}
 	return r.version, nil
+}
+
+// copyChecksum of a write, or nil, so that a write carried on after its call returns cannot share
+// the caller's checksum.
+func copyChecksum(checksum *store.Checksum) *store.Checksum {
+	if checksum == nil {
+		return nil
+	}
+	return new(*checksum)
 }
 
 // checkSize of the write r against [Options.MaxSize]: a larger one fails with [store.ErrTooLarge],

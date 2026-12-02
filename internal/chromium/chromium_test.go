@@ -3,6 +3,8 @@ package chromium_test
 import (
 	"bytes"
 	"fmt"
+	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -48,7 +50,18 @@ func runHelper(mode string) {
 		_, _ = os.Stdout.WriteString("TAIL_MARKER\n")
 		os.Exit(0)
 	case "hang":
-		select {}
+		if len(os.Args) < 2 {
+			fmt.Fprintln(os.Stderr, "missing listen address arg")
+			os.Exit(2)
+		}
+		conn, err := net.Dial("tcp", os.Args[len(os.Args)-1])
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "dial:", err)
+			os.Exit(2)
+		}
+		_, _ = io.Copy(io.Discard, conn)
+		_ = conn.Close()
+		os.Exit(0)
 	}
 	os.Exit(2)
 }
@@ -102,6 +115,22 @@ func TestFlags(t *testing.T) {
 		for _, f := range got {
 			is.True(t, !strings.HasPrefix(f, "--user-data-dir="), f)
 		}
+	})
+
+	t.Run("should preserve extra flags slice without mutating it", func(t *testing.T) {
+		t.Setenv("S4QL_CHROMIUM_FLAGS", "--one --two")
+		extra := make([]string, 1, 4)
+		extra[0] = "--window-size=800,600"
+		origCap := slices.Clone(extra[:4])
+
+		got := chromium.Flags("/p", extra...)
+		is.EqualSlice(t, []string{
+			"--headless", "--no-first-run", "--no-default-browser-check", "--disable-extensions",
+			"--disable-background-timer-throttling", "--disable-renderer-backgrounding",
+			"--disable-backgrounding-occluded-windows", "--user-data-dir=/p",
+			"--window-size=800,600", "--one", "--two",
+		}, got)
+		is.EqualSlice(t, origCap, extra[:4])
 	})
 }
 
@@ -253,8 +282,28 @@ func TestStart(t *testing.T) {
 		t.Setenv("S4QL_CHROMIUM_FLAGS", "")
 		exe := helperExe(t, "hang")
 
-		proc, err := chromium.Start(exe, "http://127.0.0.1/", chromium.Options{})
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
 		is.NotError(t, err)
+		t.Cleanup(func() { _ = ln.Close() })
+
+		proc, err := chromium.Start(exe, ln.Addr().String(), chromium.Options{})
+		is.NotError(t, err)
+		t.Cleanup(proc.Stop)
+
+		acceptDone := make(chan struct{})
+		var acceptWG sync.WaitGroup
+		acceptWG.Go(func() {
+			select {
+			case <-proc.Stopped():
+				_ = ln.Close()
+			case <-acceptDone:
+			}
+		})
+		conn, err := ln.Accept()
+		close(acceptDone)
+		acceptWG.Wait()
+		is.NotError(t, err, proc.Output())
+		t.Cleanup(func() { _ = conn.Close() })
 
 		entries, err := os.ReadDir(tmp)
 		is.NotError(t, err)
@@ -267,6 +316,7 @@ func TestStart(t *testing.T) {
 		proc.Stop()
 		<-proc.Stopped()
 		is.True(t, proc.Err() != nil)
+		is.True(t, !strings.Contains(proc.Output(), "deadlock"), proc.Output())
 
 		entries, err = os.ReadDir(tmp)
 		is.NotError(t, err)
@@ -283,21 +333,5 @@ func TestStart(t *testing.T) {
 		entries, err := os.ReadDir(tmp)
 		is.NotError(t, err)
 		is.Equal(t, 0, len(entries))
-	})
-
-	t.Run("should preserve extra flags slice without mutating it", func(t *testing.T) {
-		t.Setenv("S4QL_CHROMIUM_FLAGS", "--one --two")
-		extra := make([]string, 1, 4)
-		extra[0] = "--window-size=800,600"
-		origCap := slices.Clone(extra[:4])
-
-		got := chromium.Flags("/p", extra...)
-		is.EqualSlice(t, []string{
-			"--headless", "--no-first-run", "--no-default-browser-check", "--disable-extensions",
-			"--disable-background-timer-throttling", "--disable-renderer-backgrounding",
-			"--disable-backgrounding-occluded-windows", "--user-data-dir=/p",
-			"--window-size=800,600", "--one", "--two",
-		}, got)
-		is.EqualSlice(t, origCap, extra[:4])
 	})
 }
