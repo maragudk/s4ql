@@ -1088,12 +1088,18 @@ func hasExists(s stmt.Statement) bool {
 // excusedExists is the excuse of [pair.checkExists].
 const excusedExists = "a statement with EXISTS that the engine refuses or fails to evaluate where SQLite gives rows, not judged yet"
 
+// excusedExistsRefusal is the second excuse of [pair.checkExists].
+const excusedExistsRefusal = "a statement with EXISTS that the engine refuses where SQLite fails on a row that it writes"
+
 // checkExists runs the call c of the statement s with EXISTS, which the models of the pair do not
 // know, on the instance and on the other instance, and judges it as [pair.checkSelectList] judges a
 // select list: SQLite's answer, columns and rows as a multiset, which Exec drops, or its error, or,
 // where SQLite gives rows, an error of the engine that is "not supported", an evaluation error, or
-// `string or blob too big`, as [excusedExists]. A write runs in SQLite in a savepoint, which is
-// rolled back where the engine fails, so that the state of SQLite stays that of the engine. The other
+// `string or blob too big`, as [excusedExists], and a refusal of the engine where SQLite fails on a
+// row that the statement writes, as [rowFailure] says, since s4ql refuses before it reads a row and
+// SQLite fails only as it writes one, as [excusedExistsRefusal]. A write runs in SQLite in a
+// savepoint, which is rolled back where the engine fails, so that the state of SQLite stays that of
+// the engine. The other
 // instance must give the answer of the instance, or an evaluation error where the instance gives one,
 // by another path. The count of changes is compared, as [pair.step] compares it. It gives what
 // differs, or "".
@@ -1126,7 +1132,8 @@ func (p *pair) checkExists(c stmttest.Call, s stmt.Statement) string {
 	}
 	args := oracleArgs(c.Args)
 	want := o.run(t, c.Src, args...)
-	excused := want.err == "" && (got.err == "not supported" || got.err == evaluationError || got.err == tooBig)
+	refused := got.err == "not supported" && rowFailure(want.err)
+	excused := refused || want.err == "" && (got.err == "not supported" || got.err == evaluationError || got.err == tooBig)
 	if !isSelect {
 		if excused {
 			is.Equal(t, "", o.run(t, "rollback to s4ql_exists").err)
@@ -1138,10 +1145,12 @@ func (p *pair) checkExists(c stmttest.Call, s stmt.Statement) string {
 		want.columns, want.rows = "", nil
 	}
 	switch {
+	case refused:
+		p.y.excused(excusedExistsRefusal)
 	case excused:
 		p.y.excused(excusedExists)
 	case want.String() != got.String():
-		return fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and SQLite %v", c.Src, args, got, want)
+		return fmt.Sprintf("%q with the arguments %#v: the engine gives %v (%v), and SQLite %v", c.Src, args, got, got.message, want)
 	}
 	changes, _ := o.changes(t)
 	p.prev = changes

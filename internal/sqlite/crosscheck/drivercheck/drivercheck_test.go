@@ -2556,6 +2556,9 @@ func hasExists(s stmt.Statement) bool {
 // excusedExists is the excuse of [pair.checkExists].
 const excusedExists = "a statement with EXISTS that s4ql refuses or fails to evaluate where SQLite gives rows or changes, not judged yet"
 
+// excusedExistsRefusal is the second excuse of [pair.checkExists].
+const excusedExistsRefusal = "a write with EXISTS that s4ql refuses where SQLite fails on a row that it writes"
+
 // checkExists judges the outcome got of the call c of the text src, the statement s with EXISTS,
 // which the models of the pair do not know, with the runs runs, through the runner o, as
 // [pair.checkSelectList] judges a select list: mattn's outcome, with the rows of each side as a
@@ -2564,7 +2567,8 @@ const excusedExists = "a statement with EXISTS that s4ql refuses or fails to eva
 // or changes, an error of s4ql that is "not supported", an evaluation error, or `string or blob too
 // big`, as [excusedExists]. A write of which a run fails so in s4ql runs in mattn run by run: a run
 // that s4ql failed in a savepoint that is rolled back, by [upsertProbe], whose error must be s4ql's
-// where it has one, and every other run as it is, so that both sides keep the same tables, which
+// where it has one, unless s4ql refused it and SQLite fails on a row that it writes, as
+// [excusedExistsRefusal], and every other run as it is, so that both sides keep the same tables, which
 // [pair.compareChanged] compares.
 func (p *pair) checkExists(src string, c call, s stmt.Statement, runs [][]any, got outcome, o runner) string {
 	tb := p.tb
@@ -2594,6 +2598,11 @@ func (p *pair) checkExists(src string, c call, s stmt.Statement, runs [][]any, g
 			restore := keepChanges(tb, o)
 			_, _, err := upsertProbe(tb, o, firstStatement(src), runs[i])
 			restore()
+			if r.notSupported() && (isRowConstraint(err) || strings.HasSuffix(err, "string or blob too big")) {
+				// s4ql refuses before it reads a row, and SQLite fails only as it writes one.
+				p.y.excused(excusedExistsRefusal)
+				continue
+			}
 			if err != "" && err != r.err {
 				return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and SQLite %q", src, runs[i], r, err)
 			}
