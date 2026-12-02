@@ -611,6 +611,41 @@ func TestEngine_write(t *testing.T) {
 		_, err := conn.Exec(t.Context(), "drop table if exists nosuch")
 		is.Equal(t, "the end fails", err.Error())
 		is.Equal(t, 0, d.begins, "the write transactions")
+
+		// An end that succeeds still gives the stop, which the instance had before it.
+		d.endFails = nil
+		d.stop = fmt.Errorf("%w: local I/O failure", core.ErrStopped)
+		_, err = conn.Exec(t.Context(), "drop table if exists nosuch")
+		is.True(t, errors.Is(err, core.ErrStopped), fmt.Sprint(err))
+		is.Equal(t, 0, d.begins, "the write transactions")
+	})
+
+	t.Run("should report a statement whose commit got through before the stop as committed, of its own and at the commit of its transaction", func(t *testing.T) {
+		stop := fmt.Errorf("%w: local I/O failure", core.ErrStopped)
+		f := newFake().with("t1", []string{"v1"})
+		f.stopAtCommit = stop
+		conn := newTestConn(f, bugs{})
+		res, err := conn.Exec(t.Context(), "insert into t1 (v1) values (1)")
+		is.NotError(t, err)
+		is.Equal(t, int64(1), res.Changes)
+		is.True(t, errors.Is(f.stop, core.ErrStopped), "the stop came after the commit")
+
+		// A statement without RETURNING run as a query gives empty rows, which close without the stop.
+		f.stop = nil
+		rows, err := conn.Query(t.Context(), "insert into t1 (v1) values (2)")
+		is.NotError(t, err)
+		is.True(t, errors.Is(f.stop, core.ErrStopped), "the stop came after the commit")
+		for range rows.All() {
+			t.Fatal("a row")
+		}
+		is.NotError(t, rows.Close())
+
+		f.stop = nil
+		is.NotError(t, conn.Begin(t.Context()))
+		_, err = conn.Exec(t.Context(), "insert into t1 (v1) values (3)")
+		is.NotError(t, err)
+		is.NotError(t, conn.Commit(t.Context()))
+		is.True(t, errors.Is(f.stop, core.ErrStopped), "the stop came after the commit")
 	})
 
 	t.Run("should fail with the stop of the instance for a statement of its own that does nothing in its write transaction", func(t *testing.T) {

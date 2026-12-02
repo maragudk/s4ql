@@ -59,8 +59,9 @@ type fake struct {
 	// is the error of opening one, and closeFails of closing one.
 	readers, opened         int
 	readerFails, closeFails error
-	// stop is what the fake gives as the stop of its instance, or nil.
-	stop error
+	// stop is what the fake gives as the stop of its instance, or nil, and stopAtCommit what a commit
+	// that succeeds sets it to, if it is not nil: a stop right after the commit got through.
+	stop, stopAtCommit error
 	// calls of the transactions, in order.
 	calls []string
 	// rowsGiven counts the rows that the scans and the gets gave.
@@ -495,6 +496,9 @@ func (x fakeTx) annotate(_ context.Context, sql string) error {
 func (x fakeTx) commit(context.Context) error {
 	x.f.calls = append(x.f.calls, "commit")
 	x.f.open--
+	if x.f.commitFails == nil && x.f.stopAtCommit != nil {
+		x.f.stop = x.f.stopAtCommit
+	}
 	return x.f.commitFails
 }
 
