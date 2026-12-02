@@ -511,6 +511,8 @@ func TestRows_blob(t *testing.T) {
 			var saved [][]byte
 			for rows.Next() {
 				var b []byte
+				// database/sql hands a sql.RawBytes the driver's own slice without a copy. That is the only way to see through
+				// database/sql that the driver's blob is a copy the application owns, so the test keeps a RawBytes past Next on purpose.
 				var raw1, raw2 sql.RawBytes
 				var a any
 				is.NotError(t, rows.Scan(&b, &raw1, &raw2, &a), how.name)
