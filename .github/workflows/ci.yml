@@ -529,7 +529,7 @@ jobs:
           GOARCH: wasm
         with:
           version: latest
-          args: --build-tags s4ql_browser ./internal/sqlite ./internal/sqlite/faultvfs ./internal/core ./internal/sim ./internal/store/simstore ./internal/simulator ./internal/simulator/engine
+          args: --build-tags s4ql_browser ./internal/sqlite ./internal/sqlite/faultvfs ./internal/core ./internal/sim ./internal/store/simstore ./internal/simulator ./internal/simulator/engine ./internal/simulator/handoff
 
       # The simulator builds natively too, with the tag, and is linted for the simulation there.
       - name: Test the simulator natively
@@ -551,7 +551,7 @@ jobs:
           GOOS: js
           GOARCH: wasm
           GOFLAGS: -tags=s4ql_browser
-        run: '"$RUNNER_TEMP/simlint" ./internal/sqlite ./internal/sqlite/faultvfs ./internal/core ./internal/sim ./internal/store/simstore ./internal/simulator ./internal/simulator/engine'
+        run: '"$RUNNER_TEMP/simlint" ./internal/sqlite ./internal/sqlite/faultvfs ./internal/core ./internal/sim ./internal/store/simstore ./internal/simulator ./internal/simulator/engine ./internal/simulator/handoff'
 
   # The tests of the packages that run in a browser, in headless Chrome, which the runner image has,
   # in shards that run at the same time: make test-browser puts each test in exactly one shard. The
