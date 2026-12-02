@@ -1196,10 +1196,10 @@ stmt/recognize.go recognizer.selectOf swap arguments: max(height, 2) => max(2, h
 
 # The scalar subquery of slice 15 in the engine, internal/engine.
 internal/engine/operator.go build.ordered condition: f != nil => true #3
-	A query without WHERE has no subqueries, so b.subs is nil and build.compute returns before it reads f.
+	A query without WHERE and without EXISTS in its select list has no subqueries, so b.subs is nil and build.compute returns before it reads f.
 internal/engine/subquery.go build.value condition: in.filter != nil => true #2
 	A filter of no conditions gives every row of its source, in its order, and its errors.
-internal/engine/subquery.go subqueries.lengths condition: err != nil => true #4
+internal/engine/subquery.go inner.lengths condition: err != nil => true #3
 	The check of the length of the argument of LIMIT is the last statement, so returning its error at once returns nil as the end does.
 internal/engine/telemetry.go report.attrs condition: r.access != "" => true #5
 	report.reads sets the reads of the subqueries only together with the access.
