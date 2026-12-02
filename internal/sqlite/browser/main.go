@@ -158,6 +158,7 @@ func (r runner) attempt(ctx context.Context, bin, program string, wasmExec, conf
 	fetchedNow := make(chan struct{})
 
 	var output sync.Mutex
+	var closed bool
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /config", func(w http.ResponseWriter, req *http.Request) {
 		p.mark("the Worker fetched its configuration")
@@ -189,12 +190,18 @@ func (r runner) attempt(ctx context.Context, bin, program string, wasmExec, conf
 		b, _ := io.ReadAll(req.Body)
 		p.output(fd, b)
 		output.Lock()
-		_, _ = out.Write(b)
+		if !closed {
+			_, _ = out.Write(b)
+		}
 		output.Unlock()
 	})
 	mux.HandleFunc("POST /exit", func(w http.ResponseWriter, req *http.Request) {
 		if msg := req.URL.Query().Get("error"); msg != "" {
-			_, _ = fmt.Fprintln(r.stderr, "browser: the page failed:", msg)
+			output.Lock()
+			if !closed {
+				_, _ = fmt.Fprintln(r.stderr, "browser: the page failed:", msg)
+			}
+			output.Unlock()
 		}
 		code, err := strconv.Atoi(req.URL.Query().Get("code"))
 		if err != nil {
@@ -229,7 +236,12 @@ func (r runner) attempt(ctx context.Context, bin, program string, wasmExec, conf
 		ReadHeaderTimeout: time.Minute,
 	}
 	go func() { _ = server.Serve(listener) }()
-	defer func() { _ = server.Close() }()
+	defer func() {
+		_ = server.Close()
+		output.Lock()
+		closed = true
+		output.Unlock()
+	}()
 
 	proc, err := chromium.Start(bin, "http://"+listener.Addr().String()+"/", chromium.Options{ProfilePrefix: "s4ql-browser-"})
 	if err != nil {
@@ -246,7 +258,10 @@ func (r runner) attempt(ctx context.Context, bin, program string, wasmExec, conf
 	done := func(code int) (int, error) {
 		proc.Stop()
 		if os.Getenv("S4QL_CHROMIUM_STEPS") != "" {
-			_, _ = fmt.Fprintln(r.stderr, "browser:", p.report(time.Now()))
+			report := p.report(time.Now())
+			output.Lock()
+			_, _ = fmt.Fprintln(r.stderr, "browser:", report)
+			output.Unlock()
 		}
 		return code, nil
 	}
