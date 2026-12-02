@@ -341,6 +341,10 @@ func TestEngine_report(t *testing.T) {
 			{src: "select * from t where w = (select w from t order by w) order by k limit 0", want: "subqueries:1 access:none rows_read:0 rows:0 outcome:ok"},
 			{src: "select * from t where k = null and w = (select w from t)", want: "subqueries:1 access:none rows_read:0 rows:0 outcome:ok"},
 			{src: "delete from t where k is null and w = (select w from t)", want: "subqueries:1 access:none rows_read:0 rows:0 outcome:ok"},
+			// The subqueries are in the order of the text, though the EXISTS of the select list is
+			// computed after the subqueries of the WHERE.
+			{src: "select exists (select * from t where k = 3) as e from t where k = (select k from t where w = 20 order by k limit 1)",
+				want: "subqueries:2 subqueries.found:2 subqueries.rows_read:2 subqueries.access:primary_key,index subqueries.index:,i subqueries.order:,delivered access:primary_key rows_read:3 rows:1 outcome:ok"},
 			// A statement that failed before its access was chosen has the number of its subqueries only.
 			{src: "select * from t where k = (select x from t)", want: "subqueries:1 rows:0 outcome:sqlite_error"},
 			{src: "select * from t where k = (select k from t limit ?)", want: "subqueries:1 rows:0 outcome:wrong_arguments"},

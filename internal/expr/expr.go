@@ -509,8 +509,9 @@ type Bound struct {
 // arithmetic; "argument 2 in a concatenation, which is an integer", "..., which is a real", or "...,
 // which is a blob" for an operand of ||, and the same "in a call of lower" for the argument of lower;
 // and "argument 2 in a call of hex, which is an integer" or "..., which is a real" for the argument
-// of hex; or the refusal of a comparison of two types, as [Check] gives it. Then it gives an [*Error] of the kind [ErrTooLong] for the first literal, in the order of
-// the text, that is a text or a blob longer than the limit: SQLite fails for such a text with
+// of hex; or the refusal of a comparison of two types, as [Check] gives it. Then it gives an
+// [*Error] of the kind [ErrTooLong] for the first literal, in the order of the text, that is a text or
+// a blob longer than the limit: SQLite fails for such a text with
 // `string or blob too big`, where it computes the literal, and reads such a blob as NULL. Bound holds
 // args, which must not change while it is used. The arguments are not checked otherwise: a real that
 // is not finite gives what the arithmetic gives, an error that the result is not finite or a value,

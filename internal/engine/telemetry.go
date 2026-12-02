@@ -104,8 +104,8 @@ const (
 	attrSubqueriesIndex = "statement.subqueries.index"
 	// attrSubqueriesOrder is how the rows of each subquery of the statement came in the order of
 	// its ORDER BY, in the words of [attrOrder], in the order of the text, joined by commas, empty for
-	// one without ORDER BY and for one of LIMIT 0, which reads nothing. A statement whose subqueries
-	// have no order has none.
+	// one without ORDER BY, for one of EXISTS, whose ORDER BY is not built, and for one of LIMIT 0,
+	// which reads nothing. A statement whose subqueries have no order has none.
 	attrSubqueriesOrder = "statement.subqueries.order"
 	// attrNothing is whether a statement of IF NOT EXISTS or IF EXISTS did nothing because its object
 	// was there, or not there, as SQLite does nothing then: true, or false for one that went on to do

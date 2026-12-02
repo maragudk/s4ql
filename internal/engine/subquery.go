@@ -10,13 +10,17 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
-// The scalar subqueries of slice 15. A subquery stands as the value of a comparison of the WHERE of
-// a select, an update, or a delete. Its value is the value of its one column in the one row that it
+// The subqueries of a statement: the scalar subqueries of slice 15, and those of EXISTS. A scalar
+// subquery stands as the value of a comparison of the WHERE of a select, an update, or a delete. Its value is the value of its one column in the one row that it
 // gives, or NULL if it gives none; a subquery that gives a second row fails with an evaluation error
 // of s4ql's own, [ErrSubqueryRows], where SQLite takes its first row, which no order decides without
 // a LIMIT. The engine computes it once for each run of the statement, in the transaction of the
 // statement, before the statement reads or changes a row of its own table: so an update or a delete on
 // the table that the subquery reads sees the rows as they were before it.
+//
+// The subquery of EXISTS stands as a result column of a select, or as a condition of the WHERE of a
+// select, an update, or a delete. Its value is 1 if a row of its table passes its WHERE, and 0
+// otherwise; it is computed once too, as [build.compute] says, and read as [build.exists] says.
 //
 // Its operators are built as a query's are, by the rules of [chooseAccess] for its conditions, and for
 // its ORDER BY where it has a LIMIT, which then needs a total order. It reads forward, without a draw
@@ -125,8 +129,9 @@ func newSubqueries(qs []*Query) *subqueries {
 }
 
 // tables of the subqueries of a select, whose table is outer: each subquery looks its table up, in
-// the order of the text, and fails with SQLite's `no such table` for one that does not exist. Each
-// then has its width.
+// the order of the text, and fails with SQLite's `no such table` for one that does not exist, or with
+// its `too many columns in result set` for a select list of more than 2,000 columns, as
+// [inner.find] says. Each then has its width.
 func (s *subqueries) tables(ctx context.Context, r reader, outer *s4qlpb.CreateTable) error {
 	if s == nil {
 		return nil
@@ -148,7 +153,8 @@ func (s *subqueries) from(outer *s4qlpb.CreateTable) {
 }
 
 // find the table of the subquery in the transaction of r, unless it is found: SQLite's `no such
-// table` if it does not exist.
+// table` if it does not exist, and then its `too many columns in result set` for a select list of
+// more than 2,000 columns, as [tooManyResults] counts them, which only that of EXISTS can have.
 func (in *inner) find(ctx context.Context, r reader) error {
 	if in.s != nil {
 		return nil
@@ -159,6 +165,9 @@ func (in *inner) find(ctx context.Context, r reader) error {
 	}
 	if t == nil {
 		return noSuchTable(in.table.Table.Value)
+	}
+	if err := tooManyResults(in.project, len(t.GetColumns())); err != nil {
+		return err
 	}
 	in.s = &scan{r: r, table: t}
 	in.width = 1
@@ -527,20 +536,25 @@ type subqueryRead struct {
 	found                bool
 }
 
-// compute the value of each subquery of the statement, once every check of the statement is made: of
-// the subqueries of EXISTS in its select list, which it puts in the items of the list, and then of
-// those of the conditions of the filter f of the scan s, which it puts in conditions, each in the order
-// of the text. A scalar subquery gets its access and its value as [build.value] says: the value of its
-// column in its one row, NULL without a row or with a LIMIT of 0, which reads nothing, or the error
-// of a second row. The subquery of EXISTS gets them as [build.exists] says. The first subquery that
-// fails fails the statement, and those after it are not computed. What each read is recorded on s,
-// for the event of the statement. A query without a WHERE has a nil f.
+// compute the value of each subquery of the statement, once every check of the statement is made, in
+// SQLite's order, each kind in the order of the text: the subqueries of EXISTS in the conditions of
+// the filter f of the scan s, which SQLite computes before its loop of rows; then the scalar
+// subqueries of those conditions, which it computes at the first row; and then the subqueries of
+// EXISTS in the select list, which it computes at the first row that it gives. It puts the values of
+// the conditions in conditions and those of the select list in the items of the list. A scalar
+// subquery gets its access and its value as [build.value] says: the value of its column in its one
+// row, NULL without a row or with a LIMIT of 0, which reads nothing, or the error of a second row.
+// The subquery of EXISTS gets them as [build.exists] says. The first subquery that fails fails the
+// statement, and those after it are not computed. What each read is recorded on s, in the order of
+// the text, for the event of the statement. A query without a WHERE has a nil f.
 //
 // A statement that can give or change no row whatever its subqueries give, as SQLite runs no
 // subquery for it, computes none, and each value is NULL, which reads nothing more: one whose
 // statement says none, with none set, as a query with LIMIT 0 does; one with another condition that
-// is never true, as [never] says; and the sink of a write that is built only to look its names up,
-// in a [readOnly] transaction, and is not run.
+// is never true, as [never] says, but for the EXISTS of the WHERE of a select, which SQLite computes
+// unless the condition is a test for NULL of a column that takes none, which it folds to false; and
+// the sink of a write that is built only to look its names up, in a [readOnly] transaction, and is
+// not run. Where an EXISTS of the WHERE gives 0, no other subquery is computed either.
 //
 // The expressions without a column of the conditions are computed first, as [build.constants] says,
 // so that a value of NULL among them makes the statement give no row too.
@@ -562,9 +576,18 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 		}
 	}
 	listed := b.list.existsItems()
-	if _, lookups := b.r.(readOnly); none || lookups || never(s.table, bounds(others)) {
+	// reads are what each subquery read, by its number, which go to s in the order of the text.
+	reads := make([]*subqueryRead, b.subs.count())
+	defer func() {
+		for _, read := range reads {
+			if read != nil {
+				s.subqueries = append(s.subqueries, *read)
+			}
+		}
+	}()
+	nulls := func() error {
 		for i, c := range where {
-			if ofSubquery(c) {
+			if ofSubquery(c) && conditions[i].value == nil {
 				conditions[i].value = null()
 			}
 		}
@@ -573,31 +596,40 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 		}
 		return nil
 	}
-	for _, it := range listed {
-		v, read, err := b.exists(ctx, it.exists)
+	var tests []condition
+	for _, c := range bounds(others) {
+		if c.op == stmt.OpIsNull {
+			tests = append(tests, c)
+		}
+	}
+	nothing := never(s.table, bounds(others))
+	if _, lookups := b.r.(readOnly); none || lookups || nothing && (b.write || never(s.table, tests)) {
+		return nulls()
+	}
+	for i, c := range where {
+		e, ok := c.Value.(*Exists)
+		if !ok {
+			continue
+		}
+		in, err := b.subs.existsAt(e, nil)
 		if err != nil {
 			return err
 		}
-		s.subqueries = append(s.subqueries, read)
-		it.value = v
+		v, read, err := b.exists(ctx, in)
+		if err != nil {
+			return err
+		}
+		reads[in.number-1] = &read
+		conditions[i].value = v
+		nothing = nothing || v.GetInteger() != 1
+	}
+	if nothing {
+		return nulls()
 	}
 	var values []*s4qlpb.Value
 	// matches are the conditions of the planted bug noRowMatches.
 	var at, matches []int
 	for i, c := range where {
-		if e, ok := c.Value.(*Exists); ok {
-			in, err := b.subs.existsAt(e, nil)
-			if err != nil {
-				return err
-			}
-			v, read, err := b.exists(ctx, in)
-			if err != nil {
-				return err
-			}
-			s.subqueries = append(s.subqueries, read)
-			conditions[i].value = v
-			continue
-		}
 		sub, ok := c.Value.(*Subquery)
 		if !ok {
 			continue
@@ -621,7 +653,7 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 		if b.how.bugs.noRowMatches && !read.found {
 			matches = append(matches, i)
 		}
-		s.subqueries = append(s.subqueries, read)
+		reads[in.number-1] = &read
 		values, at = append(values, v), append(at, i)
 	}
 	if b.how.bugs.swapSubqueries && len(values) > 1 {
@@ -644,6 +676,14 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 			conditions[i].op, conditions[i].position = stmt.OpIsNotNull, 0
 		}
 	}
+	for _, it := range listed {
+		v, read, err := b.exists(ctx, it.exists)
+		if err != nil {
+			return err
+		}
+		reads[it.exists.number-1] = &read
+		it.value = v
+	}
 	return nil
 }
 
@@ -663,7 +703,9 @@ func ofSubquery(c Condition) bool {
 // row in that order up to the first row that passes them, and stops there: so an evaluation error of
 // a row before that one fails the statement, and one of a row after it does not come. Its select
 // list is not computed, and its ORDER BY is looked up and checked, and not built: SQLite drops the
-// ORDER BY of EXISTS, and so does s4ql, also with a LIMIT, which takes no row but the first.
+// ORDER BY of EXISTS, and so does s4ql, since a LIMIT of 1 or more keeps the first row that passes
+// whatever the order. Such a LIMIT is still under an order that cannot tie, as [totalOrder] asks of
+// every LIMIT.
 func (b build) exists(ctx context.Context, in *inner) (*s4qlpb.Value, subqueryRead, error) {
 	if in.limit != nil && in.n == 0 {
 		return truth(false), subqueryRead{access: "none"}, nil

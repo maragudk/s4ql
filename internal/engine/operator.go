@@ -93,8 +93,8 @@ type scan struct {
 	table *s4qlpb.CreateTable
 	// access is how the scan reads the rows of the table.
 	access access
-	// subqueries holds what each scalar subquery of the statement read, in the order of the text, once
-	// it is computed, for the event of the statement.
+	// subqueries holds what each subquery of the statement read, scalar or of EXISTS, in the order of
+	// the text, once it is computed, for the event of the statement.
 	subqueries []subqueryRead
 }
 
@@ -1152,7 +1152,7 @@ func (b build) changeOrder(ctx context.Context, t *s4qlpb.CreateTable, s *scan, 
 // last for a LIMIT whose ORDER BY can tie, of a subquery and then of the select, as [totalOrder]
 // says. Its scan reads the rows as [build.access] says, by the reading how.
 //
-// A query with scalar subqueries looks the tables of its subqueries up after its own, in the order of
+// A query with subqueries looks the tables of its subqueries up after its own, in the order of
 // the text, as SQLite finds every table of a select before any column, and the names of each
 // subquery where the walk over its conditions reaches it, as [build.conditions] says. The lengths and
 // the types of the values of a subquery are checked where its condition is in the text, and the
@@ -1174,10 +1174,13 @@ type build struct {
 	// order is the ORDER BY and the LIMIT of the query whose rows are built, which its access is
 	// chosen for.
 	order orderBy
-	// subs are the scalar subqueries of the statement, or nil for a statement without one.
+	// subs are the subqueries of the statement, scalar or of EXISTS, or nil for a statement without one.
 	subs *subqueries
 	// list is the select list of a query of [Project.Results], once its names are resolved, or nil.
 	list *resultList
+	// write is set for an update and a delete, whose subqueries SQLite computes in its loop of rows,
+	// the EXISTS of the WHERE too.
+	write bool
 }
 
 // node: the source of the rows of the node n of a query.
@@ -1467,7 +1470,7 @@ func (b build) refusedNames() error {
 // walkConditions resolves the column names of where in SQLite's order using lookup, returning the
 // condition metadata (column position, operator, and side order) for each condition. It handles
 // expressions in [stmt.OpIsNull] and [stmt.OpIsNotNull] (such as `excluded.c` in DO UPDATE) as
-// well as scalar subqueries when outer or [build.subs] is present.
+// well as subqueries, scalar or of EXISTS, when outer or [build.subs] is present.
 func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4qlpb.CreateTable, lookup func(stmt.Name) (int, bool)) ([]condition, error) {
 	conditions := make([]condition, len(where))
 	// n.pending is the column that the walk goes on with, of a test for NULL or of the argument of a
@@ -2018,9 +2021,9 @@ func null() *s4qlpb.Value {
 func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bugs, limit int, how reading) (sink, error) {
 	switch p := p.(type) {
 	case *Update:
-		return build{r: w, args: args, limit: limit, how: how, bugs: b, subs: newSubqueries(p.Subqueries)}.change(ctx, w, p.Source, p.Set, p.Returning, true)
+		return build{r: w, args: args, limit: limit, how: how, bugs: b, subs: newSubqueries(p.Subqueries), write: true}.change(ctx, w, p.Source, p.Set, p.Returning, true)
 	case *Delete:
-		return build{r: w, args: args, limit: limit, how: how, bugs: b, subs: newSubqueries(p.Subqueries)}.change(ctx, w, p.Source, nil, p.Returning, false)
+		return build{r: w, args: args, limit: limit, how: how, bugs: b, subs: newSubqueries(p.Subqueries), write: true}.change(ctx, w, p.Source, nil, p.Returning, false)
 	case *CreateIndex:
 		return buildCreateIndex(ctx, w, p, limit)
 	case *DropIndex:

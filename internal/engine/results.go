@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"iter"
 	"slices"
 
@@ -49,6 +50,9 @@ import (
 // at its place in the select list, and its value is computed once, before the first row, as
 // [build.compute] says, and given in every row.
 
+// tooMany is the message of [tooManyResults].
+const tooMany = "too many columns in result set"
+
 // tooManyResults gives SQLite's `too many columns in result set` for the select list of p, on a
 // table of width columns, if it has more than 2,000 columns, SQLite's limit, each * counting as
 // width. SQLite gives it once it has found the table of the select, before the tables of its
@@ -69,16 +73,18 @@ func tooManyResults(p *Project, width int) error {
 		n = width
 	}
 	if n > 2000 {
-		return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "too many columns in result set", Offset: -1}
+		return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: tooMany, Offset: -1}
 	}
 	return nil
 }
 
 // withoutTable: the rows of the projection n of the rows of v, which are one row of no values, of a
 // select without FROM. It checks in SQLite's order: `too many columns in result set` above 2,000
-// result columns, a `*` counting as none; then `no tables specified` for a `*` anywhere in the list,
-// which SQLite gives as it expands the list, before it resolves a name; then `no such table` for the
-// table of a subquery of EXISTS, in the order of the text; then `no such column` for the first name
+// result columns, a `*` counting as none; then the errors of the tables of its subqueries of EXISTS,
+// in the order of the text, as [subqueries.tables] gives them; then `no tables specified` for a `*`
+// anywhere in the list, which SQLite gives as it expands the list, and which its `no such table` of
+// a subquery replaces, since SQLite expands them after it, and its `too many columns in result set`
+// of a subquery does not; then `no such column` for the first name
 // in the text, of [Project.Columns] or, in [Project.Results], as [newResultList] gives it on a table
 // of no columns; then the lengths and the types of the list, as for a select with FROM, and the order
 // under the LIMIT of each subquery, as [totalOrder] says. Each value is computed as there: a literal
@@ -95,6 +101,12 @@ func (b build) withoutTable(ctx context.Context, n *Project, v *Values) (source,
 	for _, c := range n.Results {
 		star = star || c.Star
 	}
+	if err := b.subs.tables(ctx, b.r, nil); err != nil {
+		var e *sqlerr.Error
+		if !star || !errors.As(err, &e) || e.Message != tooMany {
+			return nil, err
+		}
+	}
 	switch {
 	case star:
 		return nil, noTablesSpecified()
@@ -102,9 +114,6 @@ func (b build) withoutTable(ctx context.Context, n *Project, v *Values) (source,
 		return nil, noSuchResultColumn(n.Columns[0])
 	case n.Results == nil:
 		return nil, internalError("a projection of no columns")
-	}
-	if err := b.subs.tables(ctx, b.r, nil); err != nil {
-		return nil, err
 	}
 	none := &s4qlpb.CreateTable{}
 	list, err := newResultList(ctx, b, n, none)

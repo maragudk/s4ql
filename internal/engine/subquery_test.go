@@ -869,6 +869,34 @@ func TestEngine_subquery(t *testing.T) {
 			// An alias of the select list is no name in its subqueries.
 			"select 1 as n, exists (select * from u where x = n) from t",
 			"select exists (select * from u where x = n), 1 as n",
+			// SQLite's `no tables specified` of a select without FROM gives way to a `no such table` of
+			// its subqueries, which it finds after it.
+			"select *, exists (select * from nope)",
+			"select exists (select * from nope), *",
+			"select *, exists (select * from u where nope = 1)",
+		} {
+			w.same(false, src)
+		}
+		// SQLite's limit of 2,000 result columns holds for the select of EXISTS too, a * counting as the
+		// columns of its table, once it has found its table, and before the tables of the subqueries
+		// after it and any name.
+		many := strings.Repeat("1, ", 2000) + "1"
+		stars := strings.Repeat("*, ", 1000) + "*"
+		for _, src := range []string{
+			"select exists (select " + many + " from u)",
+			"select exists (select " + stars + " from u)",
+			"select k from t where exists (select " + many + " from u)",
+			"select k, exists (select " + many + " from u) from t",
+			"delete from t where exists (select " + many + " from u)",
+			"select *, exists (select " + many + " from u)",
+			"select *, exists (select " + many + " from u), exists (select * from nope)",
+			"select exists (select " + many + " from u), *",
+			"select exists (select " + many + " from u), exists (select * from nope)",
+			"select exists (select * from nope), exists (select " + many + " from u)",
+			"select nope, exists (select " + many + " from u) from t",
+			"select exists (select " + many + " from nope)",
+			"select exists (select " + strings.Repeat("1, ", 1999) + "1 from u)",
+			"select exists (select " + strings.Repeat("*, ", 999) + "* from u)",
 		} {
 			w.same(false, src)
 		}
@@ -956,27 +984,60 @@ func TestEngine_subquery(t *testing.T) {
 				is.True(t, errors.Is(err, expr.ErrEvaluation), fmt.Sprint(src, err))
 				is.Equal(t, 0, len(given), src)
 			}
-			// The subqueries are computed in the order of the text, those of the select list before those
-			// of the WHERE, so the first that fails gives its error.
+			// The subqueries are computed in SQLite's order: those of EXISTS in the WHERE, then the scalar
+			// subqueries of the WHERE, then those of EXISTS in the select list, each in the order of the
+			// text, so the first that fails gives its error.
 			for _, c := range []struct{ src, want string }{
-				{"select exists (select * from u where 10 / (k - 1) > 0) from t where k = (select k from u where 9223372036854775807 + k > 0)", "division by zero"},
-				{"select k from t where k = (select k from u where 9223372036854775807 + k > 0) and exists (select * from u where 10 / (k - 1) > 0)", "overflow"},
+				{"select exists (select * from u where 10 / (k - 1) > 0) from t where k = (select k from u where 9223372036854775807 + k > 0)", "overflow"},
+				{"select k from t where k = (select k from u where 9223372036854775807 + k > 0) and exists (select * from u where 10 / (k - 1) > 0)", "division by zero"},
 				{"select k from t where exists (select * from u where 10 / (k - 1) > 0) and k = (select k from u where 9223372036854775807 + k > 0)", "division by zero"},
 				{"select exists (select * from u where 9223372036854775807 + k > 0), exists (select * from u where 10 / (k - 1) > 0)", "overflow"},
+				{"select exists (select * from u where 10 / (k - 1) > 0) from t where exists (select * from u where 9223372036854775807 + k > 0)", "overflow"},
 			} {
 				_, err := givenRows(t, i, c.src)
 				is.True(t, errors.Is(err, expr.ErrEvaluation) && strings.Contains(err.Error(), c.want), fmt.Sprint(c.src, err))
 			}
-			// A statement that gives no row whatever EXISTS gives computes none.
+			// A statement that gives no row whatever its subqueries give computes none, and one whose EXISTS
+			// in the WHERE gives 0 computes no other: a select with LIMIT 0, one with a test for NULL of a
+			// column that takes none, which SQLite folds to false, and an update or a delete with another
+			// condition that is never true.
 			for _, src := range []string{
 				"select exists (select * from u where 10 / (k - 1) > 0) from t order by k limit 0",
 				"select k from t where k is null and exists (select * from u where 10 / (k - 1) > 0)",
-				"select k from t where k = null and exists (select * from u where 10 / (k - 1) > 0)",
+				"select k from t where exists (select * from u where k > 9) and k = (select k from u where 10 / (k - 1) > 0)",
+				"select exists (select * from u where 10 / (k - 1) > 0) from t where exists (select * from u where k > 9)",
+				"select exists (select * from u where 10 / (k - 1) > 0) from t where k = null",
+				"update t set i = 1 where k = null and exists (select * from u where 10 / (k - 1) > 0)",
+				"delete from t where k = null and exists (select * from u where 10 / (k - 1) > 0)",
 			} {
 				given, err := givenRows(t, i, src)
 				is.NotError(t, err, src)
 				is.Equal(t, 0, len(given), src)
 			}
+			// SQLite computes the EXISTS of the WHERE of a select before its loop of rows, also where another
+			// condition compares with NULL.
+			for _, src := range []string{
+				"select k from t where k = null and exists (select * from u where 10 / (k - 1) > 0) and k > ?",
+				"select k from t where exists (select * from u where 10 / (k - 1) > 0) and s = ?",
+			} {
+				_, err := givenRows(t, i, src, values([]any{nil})...)
+				is.True(t, errors.Is(err, expr.ErrEvaluation), fmt.Sprint(src, err))
+			}
+		}
+		// The same order against SQLite, with SQLite's own error of a value that is too long, of the row
+		// of u of k 3, which EXISTS reaches after the rows of k 1 and 2.
+		w = newSelectListTrio(t, 1000)
+		w.exec("insert into u values (3, '" + strings.Repeat("a", 600) + "')")
+		for _, src := range []string{
+			"select exists (select * from u where 10 / (k - 1) > 0) as e from t where exists (select * from u where hex(x) = '')",
+			"select k from t where k = (select k from u where 9223372036854775807 + k > 0) and exists (select * from u where hex(x) = '')",
+			"select k from t where k = null and exists (select * from u where hex(x) = '')",
+			"select k from t where exists (select * from u where hex(x) = '') and i = null",
+			"select k from t where k = 99 and exists (select * from u where hex(x) = '')",
+			"select k from t where k is null and exists (select * from u where hex(x) = '')",
+			"select k from t where exists (select * from u where k > 9) and k = (select k from u where hex(x) = '')",
+		} {
+			w.same(false, src)
 		}
 	})
 

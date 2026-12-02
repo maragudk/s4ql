@@ -835,8 +835,8 @@ type Update struct {
 	// updates, with the values of the row after the update, or the zero Returning if the statement has
 	// none.
 	Returning Returning
-	// Subqueries holds the scalar subqueries of the WHERE clause, as for a [Select], or nil if it has
-	// none. Their parameters come after those of the assignments.
+	// Subqueries holds the subqueries of the WHERE clause, scalar or of EXISTS, as for a [Select], or
+	// nil if it has none. Their parameters come after those of the assignments.
 	Subqueries []Select
 }
 
@@ -859,8 +859,8 @@ type Delete struct {
 	// Returning of the RETURNING clause, after the WHERE, which gives each row that the statement
 	// deletes, with the values that the row had, or the zero Returning if the statement has none.
 	Returning Returning
-	// Subqueries holds the scalar subqueries of the WHERE clause, as for a [Select], or nil if it has
-	// none.
+	// Subqueries holds the subqueries of the WHERE clause, scalar or of EXISTS, as for a [Select], or
+	// nil if it has none.
 	Subqueries []Select
 }
 

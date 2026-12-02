@@ -114,8 +114,8 @@ type Conflict struct {
 
 // Update sets the columns of Set in each row of Source, a [*Scan] of the table, or a [*Filter] of
 // one if the statement has a WHERE. It gives each row that it updates, with the values after the
-// update, if Returning is not nil. Subqueries holds the scalar subqueries of its WHERE, as for a
-// [Query].
+// update, if Returning is not nil. Subqueries holds the subqueries of its WHERE, scalar or of
+// EXISTS, as for a [Query].
 type Update struct {
 	Table      stmt.Name
 	Set        []Assignment
@@ -140,7 +140,7 @@ type Assignment struct {
 
 // Delete deletes each row of Source, a [*Scan] of the table, or a [*Filter] of one if the statement
 // has a WHERE. It gives each row that it deletes, with the values that the row had, if Returning is
-// not nil. Subqueries holds the scalar subqueries of its WHERE, as for a [Query].
+// not nil. Subqueries holds the subqueries of its WHERE, scalar or of EXISTS, as for a [Query].
 type Delete struct {
 	Table      stmt.Name
 	Source     Node
