@@ -4773,3 +4773,140 @@ func TestUpsert(t *testing.T) {
 		is.Equal(t, "key TEXT, value TEXT, version INT: theme dark 1", rowsText(t, db, "select * from settings"))
 	})
 }
+
+// orderedText of the rows of the query src on db with args, which must succeed: each row as its
+// values, in the order that the query gives them.
+func orderedText(t *testing.T, db querier, src string, args ...any) string {
+	t.Helper()
+	rows, err := db.QueryContext(t.Context(), src, args...)
+	is.NotError(t, err, src)
+	columns, err := rows.Columns()
+	is.NotError(t, err)
+	var rs []string
+	for rows.Next() {
+		vs := make([]any, len(columns))
+		dest := make([]any, len(columns))
+		for i := range vs {
+			dest[i] = &vs[i]
+		}
+		is.NotError(t, rows.Scan(dest...))
+		rs = append(rs, strings.TrimSuffix(fmt.Sprintln(vs...), "\n"))
+	}
+	is.NotError(t, rows.Err())
+	is.NotError(t, rows.Close())
+	return strings.Join(rs, "; ")
+}
+
+// preparedQuerier queries the prepared statement s for [rowsText], whatever the text of the query.
+type preparedQuerier struct{ s *sql.Stmt }
+
+// QueryContext of the prepared statement with args.
+func (p preparedQuerier) QueryContext(ctx context.Context, _ string, args ...any) (*sql.Rows, error) {
+	return p.s.QueryContext(ctx, args...)
+}
+
+func TestSelectList(t *testing.T) {
+	const (
+		table = "create table items (k int primary key, n int, r real, s text, b blob) strict, without rowid"
+		one   = "insert into items values (1, 10, 1.5, 'Ab', x'01ff')"
+		two   = "insert into items values (2, -3, -0.5, 'c', x'')"
+		three = "insert into items values (3, null, null, null, null)"
+	)
+
+	t.Run("should give the alias, the name of the column, or SQLite's name of an expression as the name of each column, with the declared type of a column and none of an expression", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, table, one, two, three)
+		is.Equal(t, "m , lower(s) , k INT, key INT, k INT, n INT, r REAL, s TEXT, b BLOB, r  *  2 : "+
+			"11 ab 1 1 1 10 1.5 Ab [1 255] 3; <nil> <nil> 3 3 3 <nil> <nil> <nil> <nil> <nil>",
+			rowsText(t, db, "select n + 1 as m, lower(s), k, k as key, *, r  *  2 from items where k <> ?", 2))
+		is.Equal(t, "n INT, n , N TEXT: -3 -2 c; 10 11 Ab; <nil> <nil> <nil>", rowsText(t, db, "select n, n + 1 as n, s as N from items"))
+		is.Equal(t, "k INT, x : 1 Ab!; 2 c!; 3 <nil>", rowsText(t, db, "select k, s || '!' as x from items"))
+	})
+
+	t.Run("should scan a value of each type, NULL, and a parameter of each type from the select list, numbered before those of the WHERE", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, table, one, two, three)
+		var (
+			i, p    int64
+			f       float64
+			s, h    string
+			b, pb   []byte
+			null    sql.NullString
+			ps      string
+			nothing any
+		)
+		row := db.QueryRowContext(t.Context(), "select n * 2, r / 2, s || 'x', hex(b), b, null, ? + 1, ?, ?, ? from items where k = ?", 41, []byte{7}, "q", nil, 1)
+		is.NotError(t, row.Scan(&i, &f, &s, &h, &b, &null, &p, &pb, &ps, &nothing))
+		is.Equal(t, "20 0.75 Abx 01FF [1 255] false 42 [7] q <nil>", fmt.Sprint(i, " ", f, " ", s, " ", h, " ", b, " ", null.Valid, " ", p, " ", pb, " ", ps, " ", nothing))
+		prepared, err := db.PrepareContext(t.Context(), "select k, n + ? as m from items where k = ?")
+		is.NotError(t, err)
+		defer func() { is.NotError(t, prepared.Close()) }()
+		for _, c := range []struct {
+			args []any
+			want string
+		}{{[]any{1, 1}, "1 11"}, {[]any{-10, 2}, "2 -13"}, {[]any{1, 3}, "3 <nil>"}} {
+			is.Equal(t, "k INT, m : "+c.want, rowsText(t, preparedQuerier{prepared}, "", c.args...))
+		}
+	})
+
+	t.Run("should order by an alias, ascending and descending, with and without LIMIT, where the alias wins over a column of its name", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, table, one, two, three)
+		is.Equal(t, "3 <nil>; 2 -2; 1 11", orderedText(t, db, "select k, n + 1 as m from items order by m, k"))
+		is.Equal(t, "1 11; 2 -2; 3 <nil>", orderedText(t, db, "select k, n + 1 as m from items order by m desc, k"))
+		is.Equal(t, "1 11", orderedText(t, db, "select k, n + 1 as m from items order by m desc, k limit 1"))
+		is.Equal(t, "3 1; 2 2; 1 3", orderedText(t, db, "select k as n, 4 - k as k from items order by k"))
+		is.Equal(t, "3; 2; 1", orderedText(t, db, "select k as key from items order by key desc limit ?", 5))
+	})
+
+	t.Run("should give the rows before a row whose result column fails, then the evaluation error, and none for LIMIT 0", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, table, one, two, three)
+		rows, err := db.QueryContext(t.Context(), "select k, 6 / (k - 2) from items order by k")
+		is.NotError(t, err)
+		var given []string
+		for rows.Next() {
+			var k, v int64
+			is.NotError(t, rows.Scan(&k, &v))
+			given = append(given, fmt.Sprint(k, " ", v))
+		}
+		is.EqualSlice(t, []string{"1 -6"}, given)
+		is.Error(t, s4ql.ErrDivisionByZero, rows.Err())
+		is.Error(t, s4ql.ErrEvaluation, rows.Err())
+		is.Equal(t, "s4ql: division by zero in / (at offset 10)", rows.Err().Error())
+		is.NotError(t, rows.Close())
+		is.Equal(t, "", orderedText(t, db, "select k, 6 / (k - 2) from items order by k limit 0"))
+		is.Equal(t, "1 -6", orderedText(t, db, "select k, 6 / (k - 2) from items order by k limit 1"))
+		// An expression that the ORDER BY sorts by is computed for every row before the first.
+		rows, err = db.QueryContext(t.Context(), "select k, 6 / (k - 2) as m from items order by m, k")
+		is.NotError(t, err)
+		is.True(t, !rows.Next(), "a row before the error of the sort")
+		is.Error(t, s4ql.ErrDivisionByZero, rows.Err())
+		is.NotError(t, rows.Close())
+	})
+
+	t.Run("should refuse an alias in WHERE, an alias without AS, an alias as a string, an aggregate, DISTINCT, and an expression in RETURNING, after SQLite's errors of names", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, table, one)
+		for _, c := range []struct{ src, want string }{
+			{"select n + 1 as m from items where m > 1", "alias in WHERE (at offset 35)"},
+			{"select n + 1 m from items", "alias without AS (at offset 13)"},
+			{"select n + 1 as 'm' from items", "single-quoted name (at offset 16)"},
+			{"select count(*) from items", "function other than lower or hex (at offset 7)"},
+			{"select distinct n from items", "DISTINCT or ALL (at offset 7)"},
+			{"delete from items returning k + 1", "result column other than a column or * (at offset 28)"},
+		} {
+			_, err := db.QueryContext(t.Context(), c.src)
+			is.Equal(t, c.want, notSupported(t, err), c.src)
+		}
+		_, err := db.QueryContext(t.Context(), "select nope + 1 as m from items where m > 1")
+		sqliteError(t, 1, 1, "no such column: nope", err)
+		_, err = db.QueryContext(t.Context(), "select n + 1 as m from items where m > 1 order by nope")
+		sqliteError(t, 1, 1, "no such column: nope", err)
+	})
+}
