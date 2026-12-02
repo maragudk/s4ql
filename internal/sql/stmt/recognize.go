@@ -733,8 +733,8 @@ func (r *recognizer) selectCmd(c *ast.SelectCmd) *Select {
 
 // selectOf sel: a select as [recognizer.selectCmd] reads it, or the select of a subquery, which has
 // one result column, a column or *, as [recognizer.resultColumn] reads it. It gives the select with
-// its span from its SELECT to the end of its last token, and its height as SQLite counts it for a subquery: that of its deepest expression, a WHERE,
-// a LIMIT, which is 2, or a column, which is 1.
+// its span from its SELECT to the end of its last token, and its height as SQLite counts it for a
+// subquery: that of its deepest expression, a WHERE, a LIMIT, which is 2, or a column, which is 1.
 func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	r.accept(sel)
 	core, ok := sel.First.(*ast.SimpleSelect)

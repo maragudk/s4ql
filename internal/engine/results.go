@@ -34,10 +34,10 @@ import (
 // A result column is computed when its row is given, after the WHERE, the ORDER BY, and the LIMIT
 // have chosen the rows. SQLite does so where it reads the rows in their order, and with a LIMIT; where
 // it sorts without a LIMIT, it computes every result column before the first row, which s4ql does not
-// copy. So `select 12 / (k - 3) from t limit 0` gives no error, and the evaluation error of the third row comes with that row. An
-// expression that the ORDER BY sorts by through its alias is computed for every row that passes the
-// WHERE, before any row is given, as SQLite computes the keys of its sort: see [sortRows]. Its value
-// serves the result column too.
+// copy. So `select 12 / (k - 3) from t order by k limit 0` gives no error, and the evaluation error
+// of the third row comes with that row. An expression that the ORDER BY sorts by through its alias
+// is computed for every row that passes the WHERE, before any row is given, as SQLite computes the
+// keys of its sort: see [sortRows]. Its value serves the result column too.
 
 // tooManyResults gives SQLite's `too many columns in result set` for the select list of p, on a
 // table of width columns, if it has more than 2,000 columns, SQLite's limit, each * counting as
@@ -71,8 +71,6 @@ type resultList struct {
 	// column of the table.
 	items   []resultItem
 	columns []Column
-	// first is the index in items of the first item of each result column.
-	first []int
 	// aliases of the result columns, by their folds.
 	aliases map[string]bool
 	// inWhere is the first name of the WHERE that SQLite takes for an alias, or nil.
@@ -108,7 +106,6 @@ func newResultList(p *Project, s *scan) (*resultList, error) {
 	}
 	for _, c := range p.Results {
 		name := c.Alias.Value
-		r.first = append(r.first, len(r.items))
 		switch {
 		case c.Star:
 			for i, column := range columns {
@@ -153,12 +150,19 @@ func newResultList(p *Project, s *scan) (*resultList, error) {
 	return r, nil
 }
 
-// item of the result column of the number k, from 1, which is not `*`: the index of its item.
+// item of the result column of the number k, from 1, which is not `*` and has no `*` before it: the
+// index of its item, which is k-1. The statement pass refuses an ORDER BY of an alias after `*`, so
+// the result column that an ORDER BY names has none.
 func (r *resultList) item(k int) (int, error) {
-	if k < 1 || k > len(r.results) || r.results[k-1].Star {
+	if k < 1 || k > len(r.results) {
 		return 0, internalError("an ORDER BY of the result column %v of %v", k, len(r.results))
 	}
-	return r.first[k-1], nil
+	for _, c := range r.results[:k] {
+		if c.Star {
+			return 0, internalError("an ORDER BY of the result column %v, at or after *", k)
+		}
+	}
+	return k - 1, nil
 }
 
 // lookup the name of a condition of the WHERE of the statement in the table whose columns are of:
