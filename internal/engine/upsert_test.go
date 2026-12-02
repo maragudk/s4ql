@@ -24,6 +24,9 @@ import (
 //     anything is computed, so where one is due nothing else may come but SQLite's `string or blob too
 //     big` of a literal or an argument, which the engine measures before some of the refusals, as
 //     [pair.leafTooLong] says.
+//   - Where no refusal is due, a part without a column of DO UPDATE that fails comes before the
+//     insert, whether or not a row has the key, and the engine must give its failure, as
+//     [pair.upsertParts] says.
 //   - An evaluation error must be justified by SQLite: SQLite's result of the failing operator alone,
 //     on its operands, must show the quirk that s4ql refuses, for its one value where the operator
 //     has no column, also inside an expression with a column, since the documented rule computes it
@@ -45,6 +48,9 @@ func (p *pair) checkUpsert(c stmttest.Call, s *stmt.Insert, args []any, got answ
 	if len(refusals) > 0 && got.err != "not supported" && (got.err != tooBig || !p.leafTooLong(s, args)) {
 		return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and the rules refuse it first with one of %q", c.Src, args, got, refusals)
 	}
+	if kind, failure := p.upsertParts(c, s, args, got, len(refusals) > 0); kind != "" {
+		return kind, failure
+	}
 	switch got.err {
 	case "not supported":
 		if !slices.Contains(refusals, got.message) {
@@ -65,6 +71,44 @@ func (p *pair) checkUpsert(c stmttest.Call, s *stmt.Insert, args []any, got answ
 		}
 	}
 	return "", ""
+}
+
+// excusedUpsertPart is an upsert whose DO UPDATE has a part without a column that fails, which the
+// rules compute before the insert, whether or not a row has the key, and which the engine gave, as
+// [pair.upsertParts] judges it.
+const excusedUpsertPart = "part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule"
+
+// upsertParts judges the call c of the upsert s with DO UPDATE, with the arguments args, whose answer
+// of the engine is got, by s4ql's rule of an upsert: every part without a column of the SET and of the
+// WHERE of DO UPDATE is computed before the insert, in the order of the text, as
+// [stmttest.UpsertPartsFailure] gives the first failure among them. Where one fails, the engine must
+// give that failure, `string or blob too big` for a text that is too long, which carries no operator,
+// or the evaluation error at its operator, whatever SQLite does: SQLite computes such a part only on
+// the row of the conflict, so without a conflict it may insert the row. It gives [excusedUpsertPart]
+// where the rule decides the call, with what is wrong, or "". It decides nothing where a refusal is
+// due, in a read-only transaction, which refuses the write first, and where a literal or an argument
+// is too long, which fails before anything is computed, as [pair.leafTooLong] says; nor, counted,
+// where SQLite refuses a query of the walk.
+func (p *pair) upsertParts(c stmttest.Call, s *stmt.Insert, args []any, got answer, refused bool) (excuse, failure string) {
+	if refused || p.readOnly || s.Conflict.Action != stmt.DoUpdate || p.leafTooLong(s, args) {
+		return "", ""
+	}
+	walkRefused := false
+	f, err := stmttest.UpsertPartsFailure(s, args, p.o.limit, p.walkQuery(&walkRefused))
+	if err != nil && walkRefused {
+		p.count(writeOrderRefused)
+		return "", ""
+	}
+	if err != nil {
+		p.t.Fatalf("the parts of %q with %#v: %v", c.Src, args, err)
+	}
+	switch {
+	case f == nil:
+		return "", ""
+	case !gave(got, f):
+		return excusedUpsertPart, fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and by the rules of order the first failure is %v, before the insert", c.Src, args, got, f)
+	}
+	return excusedUpsertPart, ""
 }
 
 // upsertQuirk reports whether SQLite shows the quirk of an operator of DO UPDATE of the upsert s of
@@ -1101,7 +1145,7 @@ func TestPair_upsert(t *testing.T) {
 		}
 	})
 
-	t.Run("should give SQLite's answer for a text of DO UPDATE longer than the length limit, with a conflict, and without one where the rules of order agree with SQLite, also for a part without a column", func(t *testing.T) {
+	t.Run("should require the rules' error of a text of DO UPDATE longer than the length limit, with a conflict and without one, and give SQLite's answer for a text with a column", func(t *testing.T) {
 		const limit = 1000
 		x, y := strings.Repeat("x", 600), strings.Repeat("y", 600)
 		y2 := tally{}
@@ -1109,38 +1153,38 @@ func TestPair_upsert(t *testing.T) {
 		for _, src := range []string{"create table q (id text primary key, a text, b text) strict, without rowid", "create index q_b on q (b)", "insert into q values ('1', 'x', 'y')"} {
 			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
 		}
-		// Each clause, and whether the engine and SQLite agree on it also without a conflict. Both compute
-		// a part without a column and without a call before the insert. Where they do not agree, the
-		// engine computes a constant or a part with a call of DO UPDATE before the insert, by the rules
-		// of order, where SQLite computes it on the row of the conflict and inserts the row without one,
-		// and the pair has no rule for them; TestEngine_upsert pins them.
+		// Each clause, and whether a part without a column of it fails, which the rules compute before
+		// the insert, whether or not a row has the key: the engine must fail with the rules' error, also
+		// where SQLite computes a constant or a part with a call on the row of the conflict and inserts
+		// the row without one, so that the pair runs no such call in SQLite. A text with a column is
+		// compared with SQLite.
 		for _, key := range []string{"1", "9"} {
 			for _, clause := range []struct {
-				c     stmttest.Call
-				agree bool
+				c    stmttest.Call
+				part bool
 			}{
 				{stmttest.Call{Src: "insert into q (id, a) values (?, 'p') on conflict (id) do update set a = ? || ? || a", Args: []any{key, x, y}}, true},
 				{stmttest.Call{Src: "insert into q (id, a) values (?, 'p') on conflict (id) do update set a = 'q' where excluded.a = ? || ?", Args: []any{key, x, y}}, true},
-				{stmttest.Call{Src: "insert into q (id, a) values (?, 'p') on conflict (id) do update set a = lower(? || ?)", Args: []any{key, x, y}}, false},
-				{stmttest.Call{Src: "insert into q (id, a) values (?, 'p') on conflict (id) do update set a = 'q' where b = lower(? || ?)", Args: []any{key, x, y}}, false},
-				{stmttest.Call{Src: "insert into q (id, a) values (?, 'p') on conflict (id) do update set a = 'q' where id = lower(? || ?)", Args: []any{key, x, y}}, false},
+				{stmttest.Call{Src: "insert into q (id, a) values (?, 'p') on conflict (id) do update set a = lower(? || ?)", Args: []any{key, x, y}}, true},
+				{stmttest.Call{Src: "insert into q (id, a) values (?, 'p') on conflict (id) do update set a = 'q' where b = lower(? || ?)", Args: []any{key, x, y}}, true},
+				{stmttest.Call{Src: "insert into q (id, a) values (?, 'p') on conflict (id) do update set a = 'q' where id = lower(? || ?)", Args: []any{key, x, y}}, true},
 				{stmttest.Call{Src: "insert into q (id, a) values (?, 'p') on conflict (id) do update set a = 'q' where ? || ? || a = 'x'", Args: []any{key, x, y}}, true},
-				{stmttest.Call{Src: "insert into q (id, a, b) values (?, 'p', ?) on conflict (id) do update set a = excluded.b || excluded.b", Args: []any{key, x}}, true},
-				{stmttest.Call{Src: "insert into q (id, a) values (?, 'p') on conflict (id) do update set a = excluded.a || ? returning *", Args: []any{key, x}}, true},
+				{stmttest.Call{Src: "insert into q (id, a) values (?, 'p') on conflict (id) do update set a = 'q' where lower(? || ?) || a = 'x'", Args: []any{key, x, y}}, true},
+				{stmttest.Call{Src: "insert into q (id, a, b) values (?, 'p', ?) on conflict (id) do update set a = excluded.b || excluded.b", Args: []any{key, x}}, false},
+				{stmttest.Call{Src: "insert into q (id, a) values (?, 'p') on conflict (id) do update set a = excluded.a || ? returning *", Args: []any{key, x}}, false},
 			} {
 				c := clause.c
-				if key == "9" && !clause.agree {
-					continue
-				}
 				c.Query = strings.Contains(c.Src, "returning")
+				before := y2["excused: "+excusedUpsertPart]
 				is.Equal(t, "", p.step(c), c.Src)
+				is.Equal(t, clause.part, y2["excused: "+excusedUpsertPart] == before+1, c.Src)
 				is.Equal(t, "", p.step(stmttest.Call{Src: "delete from q where id = '9'"}))
 			}
 		}
 		for kind := range y2 {
-			is.True(t, !strings.HasPrefix(kind, "excused: "), kind)
+			is.True(t, kind == "excused: "+excusedUpsertPart || !strings.HasPrefix(kind, "excused: "), kind)
 		}
-		is.Equal(t, 3+2*8+2*5, y2[comparedWithSQLite])
+		is.Equal(t, 3+2*9+2*2, y2[comparedWithSQLite])
 
 		// A literal longer than the limit inside a call, which the engine refuses when it binds it, where
 		// SQLite computes it with the call: the rule of the pair takes the refusal, of an upsert with a

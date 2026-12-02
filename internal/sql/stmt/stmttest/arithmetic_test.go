@@ -290,9 +290,8 @@ func TestFirstFailure(t *testing.T) {
 		limit int
 		// want of the failure, with the text of its operator and its occurrence, or nil for none.
 		want func(src string) *stmttest.Failure
-		// longText and longRecord are what the walk must report of a text without a column and of a
-		// record that are too long.
-		longText, longRecord bool
+		// longRecord is what the walk must report of a record that may be too long.
+		longRecord bool
 	}{
 		{
 			name:   "should read the rows of a delete forward in the order of the key and give the first that fails",
@@ -458,37 +457,93 @@ func TestFirstFailure(t *testing.T) {
 			},
 		},
 		{
-			name:     "should report a concatenation without a column that is too long, and make it no step",
-			src:      "delete from v where s = ? || ?",
-			args:     []any{strings.Repeat("y", 600), strings.Repeat("y", 600)},
-			access:   &textTable,
-			rows:     []string{"insert into v values (1, 0, 'x')"},
-			limit:    1000,
-			want:     func(string) *stmttest.Failure { return nil },
-			longText: true,
-		},
-		{
-			name:     "should report an argument that is too long",
-			src:      "delete from v where s = ?",
-			args:     []any{strings.Repeat("y", 1001)},
-			access:   &textTable,
-			rows:     []string{"insert into v values (1, 0, 'x')"},
-			limit:    1000,
-			want:     func(string) *stmttest.Failure { return nil },
-			longText: true,
-		},
-		{
-			name:     "should report a concatenation without a column inside one with a column, which fails too",
-			src:      "update v set s = s || (? || ?)",
-			args:     []any{strings.Repeat("y", 600), strings.Repeat("y", 600)},
-			access:   &textTable,
-			rows:     []string{"insert into v values (1, 0, 'x')"},
-			limit:    1000,
-			longText: true,
+			name:   "should fail a concatenation without a column that is too long before any row, also on an empty table",
+			src:    "delete from v where s = ? || ?",
+			args:   []any{strings.Repeat("y", 600), strings.Repeat("y", 600)},
+			access: &textTable,
+			limit:  1000,
 			want: func(src string) *stmttest.Failure {
-				f := at(src, "s || (? || ?)", expr.ErrTooLong, stmt.ExprConcat, "1", false, 0)
+				f := at(src, "? || ?", expr.ErrTooLong, stmt.ExprConcat, "", false, 0)
+				f.Constant = true
 				return &f
 			},
+		},
+		{
+			name:   "should fail a constant text of SET before an arithmetic constant of the WHERE, in one sequence",
+			src:    "update v set s = lower(? || ?) where i = 1 / ?",
+			args:   []any{strings.Repeat("y", 600), strings.Repeat("y", 600), int64(0)},
+			access: &textTable,
+			limit:  1000,
+			want: func(src string) *stmttest.Failure {
+				f := at(src, "? || ?", expr.ErrTooLong, stmt.ExprConcat, "", false, 0)
+				f.Constant = true
+				return &f
+			},
+		},
+		{
+			name:   "should fail an arithmetic constant of SET before a constant text of the WHERE",
+			src:    "update v set i = 1 / ? where s = hex(?)",
+			args:   []any{int64(0), strings.Repeat("y", 600)},
+			access: &textTable,
+			limit:  1000,
+			want: func(src string) *stmttest.Failure {
+				f := at(src, "1 / ?", expr.ErrDivisionByZero, stmt.ExprDivide, "", false, 0)
+				f.Constant = true
+				return &f
+			},
+		},
+		{
+			name:   "should fail hex without a column of the WHERE before the overflow of a row",
+			src:    "delete from v where i + 1 > 0 and s = hex(?)",
+			args:   []any{strings.Repeat("y", 500)},
+			access: &textTable,
+			rows:   []string{"insert into v values (1, 9223372036854775807, 'x')"},
+			limit:  1000,
+			want: func(src string) *stmttest.Failure {
+				f := at(src, "hex(?)", expr.ErrTooLong, stmt.ExprCall, "", false, 0)
+				f.Function, f.Constant = stmt.FuncHex, true
+				return &f
+			},
+		},
+		{
+			name:   "should fail an argument that is too long before any constant",
+			src:    "update v set i = 1 / ? where s = ?",
+			args:   []any{int64(0), strings.Repeat("y", 1001)},
+			access: &textTable,
+			limit:  1000,
+			want: func(src string) *stmttest.Failure {
+				return &stmttest.Failure{Kind: expr.ErrTooLong, Op: stmt.ExprParameter, Offset: strings.LastIndex(src, "?"), Constant: true, Leaf: true}
+			},
+		},
+		{
+			name:   "should fail a literal that is too long inside an expression before any constant",
+			src:    "update v set i = 1 / ? where s = lower('" + strings.Repeat("y", 1001) + "')",
+			args:   []any{int64(0)},
+			access: &textTable,
+			limit:  1000,
+			want: func(src string) *stmttest.Failure {
+				return &stmttest.Failure{Kind: expr.ErrTooLong, Op: stmt.ExprValue, Offset: strings.Index(src, "'"), Constant: true, Leaf: true}
+			},
+		},
+		{
+			name:   "should fail a concatenation without a column inside one with a column on the row, before the one with the column",
+			src:    "update v set s = s || (? || ?)",
+			args:   []any{strings.Repeat("y", 600), strings.Repeat("y", 600)},
+			access: &textTable,
+			rows:   []string{"insert into v values (1, 0, 'x')"},
+			limit:  1000,
+			want: func(src string) *stmttest.Failure {
+				f := at(src, "? || ?", expr.ErrTooLong, stmt.ExprConcat, "1", false, 0)
+				return &f
+			},
+		},
+		{
+			name:   "should not fail a concatenation without a column inside one with a column on an empty table",
+			src:    "update v set s = s || (? || ?)",
+			args:   []any{strings.Repeat("y", 600), strings.Repeat("y", 600)},
+			access: &textTable,
+			limit:  1000,
+			want:   func(string) *stmttest.Failure { return nil },
 		},
 		{
 			name:       "should report a record that may be too long of a row that the update changes before its first failure",
@@ -530,7 +585,6 @@ func TestFirstFailure(t *testing.T) {
 			is.NotError(t, err)
 			want := test.want(test.src)
 			is.Equal(t, fmt.Sprint(want), fmt.Sprint(got.First))
-			is.Equal(t, test.longText, got.LongText, "a text without a column too long")
 			is.Equal(t, test.longRecord, got.LongRecord, "a record too long")
 		})
 	}
@@ -541,6 +595,84 @@ func TestFirstFailure(t *testing.T) {
 		_, err = stmttest.FirstFailure(nil, s, nil, 0, walkQuery(t))
 		is.Error(t, stmttest.ErrNoAccess, err)
 	})
+}
+
+func TestConstantFailure(t *testing.T) {
+	long := strings.Repeat("y", 600)
+	tests := []struct {
+		name string
+		src  string
+		args []any
+		// want of the failure, with the text of its operator, or "" for none.
+		want string
+	}{
+		{name: "should fail a text without a column of a select that is too long", src: "select k from v where s = lower(? || ?)", args: []any{long, long}, want: "? || ?"},
+		{name: "should fail the first constant of a select in the order of the text, text and arithmetic in one sequence", src: "select k from v where i = 1 / ? and s = ? || ?", args: []any{int64(0), long, long}, want: "1 / ?"},
+		{name: "should fail a constant of SET of an update before one of its WHERE", src: "update v set s = hex(?) where i = 1 / ?", args: []any{long, int64(0)}, want: "hex(?)"},
+		{name: "should leave out the constants of a subquery", src: "select k from v where i = (select k from v where s = ? || ?)", args: []any{long, long}},
+		{name: "should leave out a part without a column of an expression with a column", src: "select k from v where s || (? || ?) = 'a'", args: []any{long, long}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			s, err := stmt.Check(test.src)
+			is.NotError(t, err)
+			got, err := stmttest.ConstantFailure(s, test.args, 1000, walkQuery(t))
+			is.NotError(t, err)
+			if test.want == "" {
+				is.Nil(t, got)
+				return
+			}
+			is.NotNil(t, got)
+			is.True(t, got.Constant)
+			is.Equal(t, strings.Index(test.src, test.want), got.Offset)
+		})
+	}
+
+	t.Run("should give the constants of a subquery, with the arguments of its statement", func(t *testing.T) {
+		src := "select k from v where i = (select k from v where i = 2 / ? and s = ? || ?)"
+		s, err := stmt.Check(src)
+		is.NotError(t, err)
+		sel := s.(*stmt.Select)
+		got, err := stmttest.ConstantFailure(&sel.Subqueries[0], []any{int64(1), long, long}, 1000, walkQuery(t))
+		is.NotError(t, err)
+		is.NotNil(t, got)
+		is.Equal(t, expr.ErrTooLong, got.Kind)
+		is.Equal(t, strings.Index(src, "? || ?"), got.Offset)
+	})
+}
+
+func TestUpsertPartsFailure(t *testing.T) {
+	long := strings.Repeat("y", 600)
+	tests := []struct {
+		name string
+		src  string
+		args []any
+		// want of the failure, with the text of its operator, or "" for none.
+		want string
+	}{
+		{name: "should fail a part without a column of SET", src: "insert into v values (1, 0, 'x') on conflict (k) do update set s = ? || ? || excluded.s", args: []any{long, long}, want: "? || ?"},
+		{name: "should fail a part of SET before a constant after it", src: "insert into v values (1, 0, 'x') on conflict (k) do update set s = s || (? || ?), i = 2 / ?", args: []any{long, long, int64(0)}, want: "? || ?"},
+		{name: "should fail a part of SET before a constant of the WHERE", src: "insert into v values (1, 0, 'x') on conflict (k) do update set i = (2 / ?) + excluded.i where s = lower(? || ?)", args: []any{int64(0), long, long}, want: "2 / ?"},
+		{name: "should fail a part with a call of the WHERE", src: "insert into v values (1, 0, 'x') on conflict (k) do update set s = 'q' where lower(? || ?) || s = 'x'", args: []any{long, long}, want: "? || ?"},
+		{name: "should fail a part of the WHERE whose value comes first in the text", src: "insert into v values (1, 0, 'x') on conflict (k) do update set s = 'q' where 'x' = s || (? || ?) and s = hex(?)", args: []any{long, long, long}, want: "? || ?"},
+		{name: "should give nothing without a part without a column", src: "insert into v values (1, 0, 'x') on conflict (k) do update set s = s || excluded.s"},
+		{name: "should give nothing for DO NOTHING", src: "insert into v values (1, 0, 'x') on conflict (k) do nothing"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			s, err := stmt.Check(test.src)
+			is.NotError(t, err)
+			got, err := stmttest.UpsertPartsFailure(s.(*stmt.Insert), test.args, 1000, walkQuery(t))
+			is.NotError(t, err)
+			if test.want == "" {
+				is.Nil(t, got)
+				return
+			}
+			is.NotNil(t, got)
+			is.True(t, got.Constant)
+			is.Equal(t, strings.Index(test.src, test.want), got.Offset)
+		})
+	}
 }
 
 func TestEvaluationOf(t *testing.T) {

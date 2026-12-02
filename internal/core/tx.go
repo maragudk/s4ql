@@ -427,6 +427,10 @@ func (tx *Tx) rowsRead() *int64 { return &tx.read }
 // aborted reports whether a scan must stop: because the instance has stopped, or because the lease
 // task has ended the transaction. The stop comes first, as in [Tx.state].
 func (tx *Tx) aborted() error {
+	if tx.d.bugs.scanLeaseOverStop && tx.marked.Load() {
+		// The planted bug.
+		return tx.Lost()
+	}
 	// A scan that is running when the instance stops is aborted, as one of a read is.
 	if err := tx.d.stoppedError(); err != nil {
 		return err
@@ -1223,6 +1227,10 @@ func (tx *Tx) Rollback(ctx context.Context) error {
 		tx.c.forget()
 		return tx.d.endError(tx.d.cacheError(ctx, "rollback", errTxEnded))
 	}
+	if tx.d.bugs.rollbackIgnoresStop {
+		// The planted bug.
+		return tx.rollback(ctx)
+	}
 	return tx.d.endError(tx.rollback(ctx))
 }
 
@@ -1580,6 +1588,10 @@ func (tx *Tx) Commit(ctx context.Context) (err error) {
 	// The stop comes before the end by the lease task and before the error after which the
 	// transaction can only be rolled back, as in [Tx.state].
 	if err := tx.useToEnd(); err != nil {
+		if d.bugs.commitLeaseOverStop {
+			// The planted bug.
+			return err
+		}
 		if stopped := d.stoppedError(); stopped != nil {
 			return stopped
 		}

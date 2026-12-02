@@ -12,8 +12,7 @@ mixed	5	=	excused: an update or a delete with a literal longer than the length l
 mixed	140	=	excused: arithmetic refused by the rule of exact types
 mixed	17	=	excused: evaluation error that SQLite's result of its operator justifies
 mixed	1	=	excused: subquery that found a second row, which s4ql fails
-mixed	2	=	excused: text without a call that may serve the access, too long, which SQLite computes only where its search uses it and the engine before the search
-mixed	1	=	excused: text without a column, too long, which the engine computes before any row and SQLite only when a row reaches it
+mixed	3	=	excused: text without a column, too long, which the engine computes before any row and SQLite only when a row reaches it
 mixed	559	=	excused: the wrong number of arguments, checked against s4ql's rule
 mixed	35	11	insert  values for 
 mixed	102	34	insert NOT NULL constraint failed
@@ -329,6 +328,7 @@ mixed	38	12	reached: drop index ok
 mixed	58	19	reached: drop table if exists did its work
 mixed	53	17	reached: drop table if exists did nothing: no table of the name exists
 mixed	4	1	reached: drop table if exists did nothing: no table of the name exists, and an index has it
+mixed	10	3	reached: exact constant errors: a select or a statement with a subquery whose constant fails, due and given
 mixed	86	28	reached: exact write errors: an update or a delete judged by the rules of order
 mixed	6	2	reached: exact write errors: the first failure by the rules of order, due and given
 mixed	26	8	reached: insert into BLOB UNIQUE constraint failed
@@ -4004,9 +4004,10 @@ arithmetic	15	5	reached: delete without WHERE ok, no row found
 arithmetic	37	12	reached: delete without WHERE ok, rows changed
 arithmetic	40	13	reached: drop index no such index
 arithmetic	44	14	reached: drop index ok
-arithmetic	304	101	reached: exact write errors: an update or a delete judged by the rules of order
+arithmetic	15	5	reached: exact constant errors: a select or a statement with a subquery whose constant fails, due and given
+arithmetic	305	101	reached: exact write errors: an update or a delete judged by the rules of order
 arithmetic	3	1	reached: exact write errors: loose, a record that may be too long
-arithmetic	75	25	reached: exact write errors: the first failure by the rules of order, due and given
+arithmetic	76	25	reached: exact write errors: the first failure by the rules of order, due and given
 arithmetic	7	2	reached: insert into BLOB UNIQUE constraint failed
 arithmetic	15	5	reached: insert into BLOB a value of another type
 arithmetic	145	48	reached: insert into BLOB ok
@@ -4441,6 +4442,7 @@ several	33	11	reached: drop index ok
 several	40	13	reached: drop table if exists did its work
 several	15	5	reached: drop table if exists did nothing: no table of the name exists
 several	3	1	reached: drop table if exists did nothing: no table of the name exists, and an index has it
+several	6	2	reached: exact constant errors: a select or a statement with a subquery whose constant fails, due and given
 several	178	59	reached: exact write errors: an update or a delete judged by the rules of order
 several	26	8	reached: exact write errors: the first failure by the rules of order, due and given
 several	69	23	reached: insert into BLOB UNIQUE constraint failed
@@ -4613,10 +4615,7 @@ textfunctions	422	=	excused: arithmetic refused by the rule of exact types
 textfunctions	17	=	excused: evaluation error that SQLite's result of its operator justifies
 textfunctions	1	=	excused: scalar subquery with a text too long, which the engine computes and SQLite does not
 textfunctions	9	=	excused: subquery that found a second row, which s4ql fails
-textfunctions	3	=	excused: text with a call that may serve the access, too long, which the engine computes before any row and SQLite does not
-textfunctions	1	=	excused: text with a column that SQLite finds too long on a row of the access of the engine, which SQLite reads otherwise and computes on no row
-textfunctions	2	=	excused: text without a call that may serve the access, too long, which SQLite computes only where its search uses it and the engine before the search
-textfunctions	1	=	excused: text without a column, too long, which the engine computes before any row and SQLite only when a row reaches it
+textfunctions	7	=	excused: text without a column, too long, which the engine computes before any row and SQLite only when a row reaches it
 textfunctions	7	2	insert  values for 
 textfunctions	22	7	insert NOT NULL constraint failed
 textfunctions	3	1	insert values were supplied
@@ -4837,11 +4836,12 @@ textfunctions	27	9	reached: delete without WHERE ok, rows changed
 textfunctions	3	1	reached: delivered select whose rows that tie came in the order of the key of its access
 textfunctions	47	15	reached: drop index no such index
 textfunctions	27	9	reached: drop index ok
+textfunctions	19	6	reached: exact constant errors: a select or a statement with a subquery whose constant fails, due and given
 textfunctions	10	3	reached: exact write errors: a text with a column too long, due and given
-textfunctions	338	112	reached: exact write errors: an update or a delete judged by the rules of order
+textfunctions	15	5	reached: exact write errors: a text without a column too long, due and given
+textfunctions	353	117	reached: exact write errors: an update or a delete judged by the rules of order
 textfunctions	9	3	reached: exact write errors: loose, a record that may be too long
-textfunctions	15	5	reached: exact write errors: loose, a text without a column too long
-textfunctions	23	7	reached: exact write errors: the first failure by the rules of order, due and given
+textfunctions	38	12	reached: exact write errors: the first failure by the rules of order, due and given
 textfunctions	7	2	reached: insert into BLOB UNIQUE constraint failed
 textfunctions	17	5	reached: insert into BLOB a value of another type
 textfunctions	84	28	reached: insert into BLOB ok

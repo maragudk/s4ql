@@ -18,3 +18,12 @@ Built on 2026-11-26. `s3store.New` failed whenever `AWS_CA_BUNDLE` was set, with
 - **A bundle that is missing or holds no certificate fails `New`** with the SDK's error, wrapped as "s3store: configuration: ...".
 - **Changed on the way: the requests for credentials.** The SDK's default chain sends its requests for credentials, such as to a container's endpoint, to IMDS, or to STS, through the HTTP client of its configuration, and that client must now be the `BuildableClient`. Before, they went through the client's own transport. The `BuildableClient` is set to go through no proxy and to speak HTTP/1.1 only, as before, and it has the same roots. It keeps the SDK's other defaults: timeouts of dial and handshake, and redirects of 307 and 308 followed. `Client.Close` does not close its connections, which close after 90 seconds idle. No test shows the settings of that client, because a credential endpoint in a test is on a loopback address, which no proxy of the environment is used for anyway.
 - **Open, from before: the requests for credentials trust only `RootCAs`, when it is set.** With a store behind a private CA in `RootCAs` and credentials from STS or SSO, the call to AWS fails its certificate check. This was so before this change too. If it matters, the `BuildableClient` gets the system's roots and the bundle, and only the store's transport gets `RootCAs`.
+
+## Open: AWS's own emulator as a store for tests
+
+Markus pointed on 2026-12-01 at https://antithesis.com/blog/2026/aws-emulator/ (post of 2026-11-29): AWS publishes an emulator of its services in one container, at https://github.com/aws/aws-emulator, which Antithesis uses in place of hand-written fakes. Not looked into yet. The questions for s4ql, before any use:
+
+- Does it emulate S3 with the features s4ql relies on: conditional writes (`If-Match`, `If-None-Match`), the checksums, and listing?
+- Can it run outside Antithesis, in CI, and under which licence?
+- How is its fidelity to S3 checked? The post only asserts it.
+- What would it replace or check: the tests against a real bucket, or the fidelity of `simstore`, s4ql's own fake store, by running the same conformance tests against both?

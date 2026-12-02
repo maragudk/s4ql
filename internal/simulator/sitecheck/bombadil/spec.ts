@@ -8,7 +8,7 @@
 // documented ones, controls that are switched off exactly when they would do nothing, a Reset that
 // gives the page of a fresh start, no selection outside the text fields, keys that are the box's while
 // the visitor types in it, and a stick figure that always ends up standing on the top line of a frame,
-// in view and in one piece.
+// in view and in one piece, and that falls only straight down when it is let go.
 import { always, next, now } from "@antithesishq/bombadil";
 import { actions, extract, registerCustomAction, weighted } from "@antithesishq/bombadil/browser";
 import { back, clicks, reload, scroll } from "@antithesishq/bombadil/browser/defaults/actions";
@@ -152,6 +152,13 @@ export const figureStandsOnItsLine = always(() => {
     Math.abs(f.feet - f.line) <= 1 && f.left >= f.frameLeft - 1 && f.right <= f.frameRight + 1 &&
     f.left >= -1 && f.right <= p.view.w + 1;
 });
+
+// The figure let go falls only straight down: it goes to a frame whose top line is under its feet,
+// level with them or below, or through the portals, and never onto a line beside its feet. The page
+// judges each drop as the event that lets it go is dispatched (see watch in page.ts), so the property
+// depends on no clock; it sees only the frames, not the stretch of a line clear of buttons, so it
+// does not say that the line is the nearest one under the feet.
+export const figureFallsStraightDown = always(() => watch.current.strayDrop === "");
 
 // Whatever the visitor does with it, the figure comes to rest again: it is not restless for 600
 // animation frames and 10 s in a row.

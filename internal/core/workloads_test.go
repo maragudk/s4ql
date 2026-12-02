@@ -98,6 +98,15 @@ var diskWorkload = func() workload {
 	return w
 }()
 
+// diskIdleWorkload is [diskWorkload] with a caller on each instance whose write transactions sit
+// idle while the instance stops for a failure of the disk, half of the time one that the caller makes
+// itself through a read transaction that it holds open beside: see [run.diskIdler].
+var diskIdleWorkload = func() workload {
+	w := diskWorkload
+	w.diskIdlers, w.idle = 1, time.Minute
+	return w
+}()
+
 // What each workload must reach, at least, in the seeds of the default run of [TestSimulation]:
 // each kind of result, fault, and event, by the names of [tally.reached]. A minimum is a quarter of
 // what the seeds reached on 2026-11-18, for each kind that they reached four times at least. A run
@@ -448,6 +457,123 @@ var (
 		"writes stuck":                                         6,
 	}
 
+	// diskIdleReaches is what the 20 seeds of the default run of [diskIdleWorkload] must reach: a
+	// quarter of what they reached on 2026-12-01, when the workload came, and 1 for the releases and
+	// the suspended scans that met the stop of the idler's own read, which they reached 3 and 2 times.
+	// Over 1000 seeds the idlers then stopped their instance through the read of an idle read
+	// transaction 3,197 times, and the calls after a stop were met 271 (a suspended scan) to 477 (a
+	// scan) times each, and 2,983 rollbacks, of which 2,033 after the idler's own read, with the
+	// transaction of the cache intact, and 824 after the instance had ended the transaction for the
+	// lease; and between 85 (a suspended scan) and 119 (a scan) of the calls but the rollback came
+	// after both the end for the lease and a stop. The 20 seeds reach no commit and 2 suspended scans
+	// after both, which have no minimum: the planted bugs commitLeaseOverStop and scanLeaseOverStop,
+	// which only such calls find, must be found four times in 200 seeds. The transactions abandoned,
+	// which the 20 seeds reached 4 times, have no minimum, because a build of SQLite without the small
+	// page cache reaches none: see [pageCachePragma].
+	diskIdleReaches = map[string]int64{
+		"broken reads":          13,
+		"callers that gave up":  94,
+		"calls with no answer":  58,
+		"commits":               21,
+		"commits of nothing":    6,
+		"conflicts":             9,
+		"crashes":               5,
+		"cut-offs":              60,
+		"deletes of a blob key": 8,
+		"deletes of a text key": 4,
+		"errors of a transaction that SQLite ended":            112,
+		"event catch_up/caught_up":                             14,
+		"event catch_up/failed":                                1,
+		"event checkpoint/checkpointed":                        24,
+		"event checkpoint/failed":                              1,
+		"event commit/committed":                               19,
+		"event commit/committed_and_stopped":                   2,
+		"event commit/empty":                                   6,
+		"event commit/not_committed":                           5,
+		"event lease/lost/lost":                                12,
+		"event lease/released/failed":                          5,
+		"event lease/released/released":                        35,
+		"event lease/renewed/conflict":                         2,
+		"event lease/renewed/renewed":                          78,
+		"event lease/renewed/unknown":                          174,
+		"event lease/taken/taken":                              54,
+		"event refusal/refused":                                318,
+		"event stop/closed":                                    22,
+		"event stop/local_failure":                             29,
+		"event transaction_ended/rolled_back":                  11,
+		"event unknown_outcome/renewal/lease_lost":             12,
+		"event unknown_outcome/renewal/renewed":                15,
+		"failed commits":                                       3,
+		"failed full-disk writes":                              2,
+		"failed reads":                                         4,
+		"failed spool reads":                                   1,
+		"failed spool writes":                                  1,
+		"failed syncs":                                         1,
+		"failed writes":                                        2,
+		"failed writes in a statement":                         1,
+		"faults of the disk that did not fire":                 31,
+		"idle commit after a stop":                             1,
+		"idle commit after its own stop":                       1,
+		"idle keys after a stop":                               2,
+		"idle keys after its own stop":                         1,
+		"idle keys at their end after a stop":                  3,
+		"idle keys at their end after its own stop":            2,
+		"idle release after its own stop":                      1,
+		"idle rollback after a stop":                           19,
+		"idle rollback after its own stop":                     12,
+		"idle rollback after the lease and a stop":             4,
+		"idle rollback to after a stop":                        2,
+		"idle rollback to after its own stop":                  1,
+		"idle scan after a stop":                               3,
+		"idle scan after its own stop":                         2,
+		"idle scan after the lease and a stop":                 1,
+		"idle statement after a stop":                          2,
+		"idle statement after its own stop":                    1,
+		"idle suspended scan after a stop":                     1,
+		"idle suspended scan after its own stop":               1,
+		"indexes created":                                      4,
+		"indexes dropped":                                      1,
+		"indexes refused":                                      3,
+		"instances closed and opened":                          6,
+		"lost requests":                                        20,
+		"lost responses":                                       14,
+		"nodes with a small page cache":                        5,
+		"opens after a failed full-disk write":                 2,
+		"opens after a failed read":                            22,
+		"opens after a failed spool read":                      1,
+		"opens after a failed spool write":                     1,
+		"opens after a failed sync":                            1,
+		"opens after a failed write":                           2,
+		"outages":                                              1,
+		"pinned scans":                                         3,
+		"reads":                                                151,
+		"reads refused by a clock":                             28,
+		"refused reads":                                        206,
+		"refused upserts of NULL":                              3,
+		"restarts after a crash":                               5,
+		"restarts that recovered from WAL":                     3,
+		"rollbacks":                                            3,
+		"scans by an index":                                    5,
+		"scans by the primary key":                             17,
+		"slow ways":                                            41,
+		"stops":                                                29,
+		"stops by the read of an idle read transaction":        18,
+		"stops for a failed full-disk write":                   4,
+		"stops for a failed read":                              40,
+		"stops for a failed spool read":                        2,
+		"stops for a failed spool write":                       2,
+		"stops for a failed sync":                              2,
+		"stops for a failed write":                             4,
+		"timeouts that expired":                                238,
+		"transactions refused at start":                        183,
+		"tries to release the lease after a stop for the disk": 26,
+		"upserts with NULL":                                    7,
+		"upserts with a blob key":                              9,
+		"upserts with a text key":                              11,
+		"writes applied late":                                  2,
+		"writes stuck":                                         87,
+	}
+
 	// lateReaches is what the 10 seeds of the default run of [lateWrites] must reach.
 	lateReaches = map[string]int64{
 		"bounded scans on a descending column":     1,
@@ -595,6 +721,19 @@ var markers = map[string]string{
 	"tries to release the lease after a stop for the disk": "tried to release the lease after it stopped",
 	"lease tasks that did not end after a stop":            "did not end within a minute of its stop",
 	"restarts that recovered a commit whose sync failed":   "whose sync of the write-ahead log failed",
+	// The stops that an idle caller made itself through its read transaction: see [run.idleTx].
+	"stops by the read of an idle read transaction": "the read of the idle read transaction of",
+}
+
+// The markers of the calls of [idleCalls] that met a stop: after a stop by any task, after one by
+// the idler's own read, so that the transaction of the cache was intact, and after the instance had
+// ended the transaction for the lease.
+func init() {
+	for _, call := range idleCalls {
+		markers["idle "+call+" after a stop"] = " at its " + call + ":"
+		markers["idle "+call+" after its own stop"] = "met the stop of its read at its " + call + ":"
+		markers["idle "+call+" after the lease and a stop"] = "after its end for the lease at its " + call + ":"
+	}
 }
 
 func (y *tally) add(seed uint64, s simulation) {
@@ -706,7 +845,7 @@ func (y *tally) log(t *testing.T, w workload) {
 // [TestTx_Savepoint_random], which reads only -replay.
 var (
 	replay         = flag.String("replay", "", "replay this one seed in TestSimulation and TestTx_Savepoint_random, and nothing else, and log its trace or its steps")
-	replayWorkload = flag.String("workload", "single", "workload of the replay: single, full, hammer, late, idle, or disk")
+	replayWorkload = flag.String("workload", "single", "workload of the replay: single, full, hammer, late, idle, disk, or disk-idle")
 	replayBug      = flag.String("bug", "", "planted bug whose workload the replay runs")
 	replayControl  = flag.Bool("control", false, "replay the control of the bug")
 	replayClean    = flag.Bool("clean", false, "replay the workload of the bug without the bug")
@@ -737,6 +876,7 @@ func TestSimulation(t *testing.T) {
 		{name: "should give the same trace when a seed is run twice, and no violations, with writes that land long after they were sent", workload: lateWrites(func(w *workload) {}), replay: "late", seeds: 10, reaches: lateReaches},
 		{name: "should give the same trace when a seed is run twice, and no violations, with write transactions that sit idle while their instance is cut off", workload: idling(func(w *workload) {}), replay: "idle", seeds: 20, reaches: idleReaches},
 		{name: "should give the same trace when a seed is run twice, and no violations, with a disk that fails reads, writes, and syncs of the cache, and of the spool files, and fills up", workload: diskWorkload, replay: "disk", seeds: 20, reaches: diskReaches},
+		{name: "should give the same trace when a seed is run twice, and no violations, with write transactions that sit idle while a disk that fails stops their instance", workload: diskIdleWorkload, replay: "disk-idle", seeds: 20, reaches: diskIdleReaches},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
@@ -843,6 +983,8 @@ func replaySeed(t *testing.T) {
 		w = idling(func(*workload) {})
 	case "disk":
 		w = diskWorkload
+	case "disk-idle":
+		w = diskIdleWorkload
 	default:
 		t.Fatalf("no workload is named %v", *replayWorkload)
 	}
@@ -1361,6 +1503,47 @@ var plantedBugs = []plantedBug{
 			return w
 		}(), "noReleaseAfterStop")),
 		symptoms: []string{"and holds the lease, and did not try to release it"},
+	},
+	{
+		// A write transaction meets a stop with its transaction of the cache intact only when it sits
+		// idle while another connection stops the instance, and rolls back before the instance is
+		// closed: a statement of its own that fails for the disk makes SQLite roll the transaction of
+		// the cache back. The control has no idle callers.
+		bug:      "rollbackIgnoresStop",
+		name:     "a rollback after a stop that returns nil while the transaction of the cache is intact",
+		workload: plant(diskIdleWorkload, "rollbackIgnoresStop"),
+		control:  new(plant(diskWorkload, "rollbackIgnoresStop")),
+		symptoms: []string{"rollback of an idle write transaction after a stop gave <nil>", "a rollback after a stop gave <nil>"},
+	},
+	{
+		// The commit must come after the instance ended the transaction for the lease and then
+		// stopped, which only an idle transaction whose instance is cut off and then stops reaches.
+		// The control has no idle callers.
+		bug:      "commitLeaseOverStop",
+		name:     "an error of the end for the lease, and not of the stop, from a commit after both",
+		workload: plant(diskIdleWorkload, "commitLeaseOverStop"),
+		control:  new(plant(diskWorkload, "commitLeaseOverStop")),
+		symptoms: []string{"the commit of an idle write transaction after a stop gave"},
+	},
+	{
+		// The scan must sit between two rows while the instance ends its transaction for the lease and
+		// then stops, which only the suspended scan of an idle caller does. The control has no idle
+		// callers.
+		bug:      "scanLeaseOverStop",
+		name:     "a scan after a stop that ends with the error of the end for the lease",
+		workload: plant(diskIdleWorkload, "scanLeaseOverStop"),
+		control:  new(plant(diskWorkload, "scanLeaseOverStop")),
+		symptoms: []string{"the suspended scan of an idle write transaction after a stop gave"},
+	},
+	{
+		// A transaction must end after the instance stopped for a failure and was then closed, as one
+		// does that sat idle through the stop while the supervisor closed the instance. The control
+		// has no idle callers.
+		bug:      "closeHidesStop",
+		name:     "an end of a transaction that hides a stop for a failure behind the close that followed it",
+		workload: plant(diskIdleWorkload, "closeHidesStop"),
+		control:  new(plant(diskWorkload, "closeHidesStop")),
+		symptoms: []string{"after a stop gave <nil>"},
 	},
 }
 

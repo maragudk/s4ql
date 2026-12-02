@@ -98,4 +98,16 @@ type bugs struct {
 	// noReleaseAfterStop makes the lease task of an instance that has stopped end without its one
 	// try to release the lease.
 	noReleaseAfterStop bool
+	// rollbackIgnoresStop makes [Tx.Rollback] of a transaction whose transaction of the cache is
+	// intact return the error of its roll back, nil, after a stop, and not the error of the stop.
+	rollbackIgnoresStop bool
+	// commitLeaseOverStop makes [Tx.Commit] of a transaction that the lease task ended return the
+	// error of that end after a stop, and not the error of the stop.
+	commitLeaseOverStop bool
+	// scanLeaseOverStop makes a scan of a write transaction that the lease task ended look at that
+	// end before the stop at each row, so that it ends with the error of the end after a stop.
+	scanLeaseOverStop bool
+	// closeHidesStop makes [Tx.Rollback] and [ReadTx.Close] return nil once [DB.Close] has begun,
+	// also after a stop for another cause before it.
+	closeHidesStop bool
 }
