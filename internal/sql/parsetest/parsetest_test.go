@@ -96,7 +96,7 @@ func TestRun_wrong(t *testing.T) {
 	})
 
 	t.Run("should find a parser that is off by one in the offset", func(t *testing.T) {
-		r := parsetest.Run(wrong(func(v oracle.Verdict, r *parsetest.Result) {
+		r := parsetest.Run(wrong(verdicts, func(v oracle.Verdict, r *parsetest.Result) {
 			if !r.OK && r.Offset >= 0 {
 				r.Offset++
 			}
@@ -115,7 +115,7 @@ func TestRun_wrong(t *testing.T) {
 	})
 
 	t.Run("should find a parser that gives an offset where SQLite gives none", func(t *testing.T) {
-		r := parsetest.Run(wrong(func(v oracle.Verdict, r *parsetest.Result) {
+		r := parsetest.Run(wrong(verdicts, func(v oracle.Verdict, r *parsetest.Result) {
 			if !r.OK && r.Offset == -1 {
 				r.Offset = 0
 			}
@@ -125,7 +125,7 @@ func TestRun_wrong(t *testing.T) {
 	})
 
 	t.Run("should find a parser that differs in one message", func(t *testing.T) {
-		r := parsetest.Run(wrong(func(v oracle.Verdict, r *parsetest.Result) {
+		r := parsetest.Run(wrong(verdicts, func(v oracle.Verdict, r *parsetest.Result) {
 			if r.Message == "incomplete input" {
 				r.Message = "unexpected end of input"
 			}
@@ -145,7 +145,7 @@ func TestRun_wrong(t *testing.T) {
 	})
 
 	t.Run("should find a parser that rejects valid statements", func(t *testing.T) {
-		r := parsetest.Run(wrong(func(v oracle.Verdict, r *parsetest.Result) {
+		r := parsetest.Run(wrong(verdicts, func(v oracle.Verdict, r *parsetest.Result) {
 			if r.OK && strings.HasPrefix(strings.ToLower(v.Message), "no such table") {
 				*r = parsetest.Result{Message: `near "x": syntax error`, Offset: 0}
 			}
@@ -340,11 +340,17 @@ func every(sqls []string, n int) []string {
 	return some
 }
 
-// wrong is SQLite as a parser, changed by change.
-func wrong(change func(v oracle.Verdict, r *parsetest.Result)) parsetest.Parser {
+// wrong is SQLite as a parser, from precomputed verdicts, changed by change.
+func wrong(verdicts map[string]oracle.Verdict, change func(v oracle.Verdict, r *parsetest.Result)) parsetest.Parser {
 	return parsetest.ParserFunc(func(src string) parsetest.Result {
-		v := oracle.Judge(src)
-		r := parsetest.Oracle().Parse(src)
+		v, ok := verdicts[src]
+		if !ok {
+			panic("parsetest_test: missing verdict for " + src)
+		}
+		r := parsetest.Result{Message: v.Message, Offset: v.Offset}
+		if v.Kind == oracle.Parses {
+			r = parsetest.Result{OK: true, Offset: -1, Tail: v.Tail}
+		}
 		change(v, &r)
 		return r
 	})
