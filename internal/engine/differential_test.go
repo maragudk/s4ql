@@ -1242,6 +1242,10 @@ func (p *pair) step(c stmttest.Call) string {
 		return p.several(c)
 	}
 	src := c.Src
+	if s, err := stmt.Check(src); err == nil && hasExists(s) {
+		p.sub, p.computed = nil, nil
+		return p.checkExists(c, s)
+	}
 	// What SQLite gives for the subqueries of the call, before it runs, and the values that the
 	// instance computes for them; see [subqueryCall].
 	p.sub, p.computed = p.subqueriesOf(c), nil
@@ -5264,6 +5268,19 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select v1",
 		"select 1 where 1",
 		"select 1 as n order by n limit 1",
+		// Comparisons, tests for NULL, and EXISTS as values, and EXISTS as a condition.
+		"select v1 = 1, v1 is null, v1 <> ? as n from t1",
+		"select 1 = 1, null is not null, ? < 2",
+		"select v1 > 'a' from t1",
+		"select exists (select * from t1)",
+		"select exists (select v1 + 1 from t1 where v1 > ?) as e, v1 from t1",
+		"select exists (select * from nosuch)",
+		`select exists (select "bar""X" from "foo BAR" where "bar""X" = 7), exists (select * from "T""2")`,
+		"select * from t1 where exists (select * from t1 where v1 = ?)",
+		"select * from t1 where v1 > 0 and exists (select * from t1 where v1 / (v1 - v1) = 1)",
+		"update t1 set v1 = v1 + 1 where exists (select * from t1) returning *",
+		"delete from t1 where exists (select * from t1 where v1 < 0) and v1 = (select v1 from t1 where v1 > 0)",
+		"select not exists (select * from t1)",
 	} {
 		add(src, i%2 == 1)
 	}
