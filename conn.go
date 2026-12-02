@@ -153,8 +153,9 @@ func (c *connector) Driver() driver.Driver {
 //
 // It first closes the rows that are open, but for the rows of a RETURNING outside a transaction,
 // which hold nothing and are not closed. The loop over the rows of a query is a call on the
-// instance, which the close of the instance waits for. The next row of such rows is then the error
-// of an instance that was closed. A panic of a loop that it ends is logged and not raised, so that
+// instance, which the close of the instance waits for. The next row of such rows then gives the
+// stop, if the instance stopped for a failure before its close, and else the error of an instance
+// that was closed. A panic of a loop that it ends is logged and not raised, so that
 // the close goes on. So is a panic of the close of rows itself, which then fails as an internal
 // error with the value of the panic, unless the close of the instance fails, whose error it then
 // gives.
@@ -341,8 +342,7 @@ func (c *conn) closeShut(ctx context.Context, shut []*rows) {
 		func(r *rows) {
 			r.mu.Lock()
 			defer r.mu.Unlock()
-			// As in [rows.shut], the error is dropped.
-			_ = r.close()
+			r.shutClose()
 		}(shut[i])
 	}
 }
@@ -450,13 +450,16 @@ func (c *conn) QueryContext(ctx context.Context, query string, args []driver.Nam
 	}
 	if len(r.Columns()) == 0 {
 		// A statement that is no query has run to its end, and holds nothing.
-		return noRows{}, nil
+		return &noRows{ctx: ctx, c: c.c, rows: r}, nil
 	}
 	held := &rows{ctx: ctx, c: c.c, conn: c, rows: r}
 	// The rows of a RETURNING outside a transaction hold nothing, and their statement is committed,
 	// so they are given also when the connector has closed meanwhile, which does not close them.
 	if r.Holds() && !c.c.hold(held) {
 		_ = r.Close()
+		if err := c.c.failed(ctx); err != nil {
+			return nil, err
+		}
 		return nil, c.c.public(ctx, errClosed)
 	}
 	c.mu.Lock()
