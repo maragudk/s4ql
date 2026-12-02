@@ -124,4 +124,28 @@ func TestStateAt(t *testing.T) {
 		is.True(t, has(started.T), "listed at its start")
 		is.True(t, !has(ended.T), "not listed at its end")
 	})
+
+	t.Run("should keep an unstarted waiting standby instance at zero clocks until it starts", func(t *testing.T) {
+		res := run(t, &e, withClient(`, "end": 30000`, ""))
+		startedB := find(res, func(e simulator.Event) bool { return e.Kind == "process" && e.What == "started" && e.Instance == "b" })
+		is.Equal(t, 1, len(startedB))
+		tStart := startedB[0].T
+		is.True(t, tStart > 10, fmt.Sprint("b starts after a serves: ", tStart))
+
+		before := simulator.StateAt(res, tStart/2).Instances[1]
+		is.Equal(t, "b", before.Instance)
+		is.Equal(t, "waiting", before.State)
+		is.Equal(t, 0.0, before.Wall)
+		is.Equal(t, 0.0, before.Monotonic)
+
+		atStart := simulator.StateAt(res, tStart).Instances[1]
+		is.Equal(t, "b", atStart.Process)
+		is.Equal(t, tStart, atStart.Wall)
+		is.Equal(t, 0.0, atStart.Monotonic)
+		is.True(t, atStart.Monotonic >= before.Monotonic, "monotonic does not jump backward on start")
+
+		after := simulator.StateAt(res, tStart+100).Instances[1]
+		is.Equal(t, tStart+100, after.Wall)
+		is.Equal(t, (tStart+100)-tStart, after.Monotonic)
+	})
 }

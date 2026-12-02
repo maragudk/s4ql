@@ -110,6 +110,11 @@ func TestEngine_box(t *testing.T) {
 		is.Equal(t, 2, e.Count)
 		is.True(t, e.Position != "", "a select has its position")
 
+		e, _ = k.sql("select k, v, r, b from t where k = 1")
+		is.Equal(t, "served", e.What, e.Error)
+		is.EqualSlice(t, []string{"integer:1 text:one real:1.5 blob:00ff"}, values(e.Rows))
+		is.Equal(t, 1, e.Count)
+
 		e, _ = k.sql("update t set v = 'many' where k > 1")
 		is.Equal(t, "committed", e.What, e.Error)
 		is.True(t, e.Affected != nil && *e.Affected == 2, "an update of two rows")
@@ -275,5 +280,46 @@ func TestEngine_box(t *testing.T) {
 		is.True(t, a.Error != "", "a statement goes where the requests go")
 		a = k.try("advance", `{"by": 1, "until": "later"}`)
 		is.Equal(t, `until is "later", and must be sql or missing`, a.Error)
+	})
+
+	t.Run("should cut long text and blob cells and cap the rows of a select while counting them all", func(t *testing.T) {
+		k := served(t, 7)
+
+		e, _ := k.sql("create table big (k integer primary key, v text, b blob) strict, without rowid")
+		is.Equal(t, "committed", e.What, e.Error)
+
+		exactText, longText := strings.Repeat("é", 200), strings.Repeat("é", 201)
+		exactBlob, longBlob := strings.Repeat("ab", 200), strings.Repeat("ab", 201)
+		e, _ = k.sql(fmt.Sprintf("insert into big values (1, '%s', x'%s')", exactText, exactBlob))
+		is.Equal(t, "committed", e.What, e.Error)
+		e, _ = k.sql(fmt.Sprintf("insert into big values (2, '%s', x'%s')", longText, longBlob))
+		is.Equal(t, "committed", e.What, e.Error)
+
+		e, _ = k.sql("select v, b from big order by k")
+		is.Equal(t, "served", e.What, e.Error)
+		is.Equal(t, 2, e.Count)
+		is.Equal(t, 2, len(e.Rows))
+		is.Equal(t, exactText, e.Rows[0][0].Value)
+		is.True(t, !e.Rows[0][0].Cut, "200-rune text is not cut")
+		is.Equal(t, exactBlob, e.Rows[0][1].Value)
+		is.True(t, !e.Rows[0][1].Cut, "200-byte blob is not cut")
+		is.Equal(t, exactText, e.Rows[1][0].Value)
+		is.True(t, e.Rows[1][0].Cut, ">200-rune text is cut")
+		is.Equal(t, exactBlob, e.Rows[1][1].Value)
+		is.True(t, e.Rows[1][1].Cut, ">200-byte blob is cut")
+
+		e, _ = k.sql("create table many (k integer primary key) strict, without rowid")
+		is.Equal(t, "committed", e.What, e.Error)
+		for i := 1; i <= 51; i++ {
+			e, _ = k.sql(fmt.Sprintf("insert into many values (%d)", i))
+			is.Equal(t, "committed", e.What, e.Error)
+		}
+
+		e, _ = k.sql("select k from many order by k")
+		is.Equal(t, "served", e.What, e.Error)
+		is.Equal(t, 51, e.Count)
+		is.Equal(t, 50, len(e.Rows))
+		is.Equal(t, "1", e.Rows[0][0].Value)
+		is.Equal(t, "50", e.Rows[49][0].Value)
 	})
 }

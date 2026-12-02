@@ -427,7 +427,10 @@ func (f *fold) state(t float64, commits int) State {
 	s.Instances = slices.Clone(f.s.Instances)
 	for i := range s.Instances {
 		in := &s.Instances[i]
-		b := f.base[in.Instance]
+		b, ok := f.base[in.Instance]
+		if !ok {
+			continue
+		}
 		in.Wall, in.Monotonic = b.wall, b.monotonic
 		if !in.WallStopped {
 			in.Wall += t - b.t

@@ -472,7 +472,12 @@ func (r *run) supervise(ctx context.Context, p *process) {
 				d := p.current()
 				r.rec.add(Event{Kind: "process", What: "stopped", Instance: p.i.name, Process: p.name, Error: errText(d.Err())})
 				r.closeDB(ctx, p, d)
-				r.open(ctx, p)
+				p.mu.Lock()
+				closed := p.closed
+				p.mu.Unlock()
+				if !closed && !r.isEnding() {
+					r.open(ctx, p)
+				}
 			case r.mustRetry(p):
 				r.open(ctx, p)
 			}
@@ -918,7 +923,12 @@ func (r *run) act(ctx context.Context, i int, a Action) {
 				return
 			}
 			defer p.lifecycle.Release(ctx)
-			r.shutDB(ctx, p)
+			p.mu.Lock()
+			closed := p.closed
+			p.mu.Unlock()
+			if closed {
+				r.shutDB(ctx, p)
+			}
 		})
 	case "open":
 		// A database that a close of an action stopped, that could not be opened, or whose close by
@@ -936,11 +946,14 @@ func (r *run) act(ctx context.Context, i int, a Action) {
 			}
 			defer p.lifecycle.Release(ctx)
 			p.mu.Lock()
-			final := p.final
+			canOpen := !p.final && (p.closed || p.db == nil || p.db == p.shut)
 			p.mu.Unlock()
-			if !final {
+			if canOpen && !r.isEnding() {
 				// The close of the action before may not have run yet.
 				r.shutDB(ctx, p)
+				if r.isEnding() {
+					return
+				}
 				p.mu.Lock()
 				p.closed = false
 				p.mu.Unlock()

@@ -92,6 +92,33 @@ func TestRun_actions(t *testing.T) {
 		is.Equal(t, "running", simulator.StateAt(res, 89_000).Instances[0].State)
 	})
 
+	t.Run("should leave an instance running when close and open are scheduled at the same or close timestamps", func(t *testing.T) {
+		for _, gap := range []int{0, 5, 20} {
+			for seed := 1; seed <= 12; seed++ {
+				res := run(t, &e, fmt.Sprintf(`{"seed": %v, "end": 60000, "instances": 1, "workload": {"on": false}, "schedule": [
+					{"at": 20000, "do": "close", "instance": "a"}, {"at": %v, "do": "open", "instance": "a"}]}`, seed, 20_000+gap))
+				closed := find(res, func(e simulator.Event) bool { return e.Kind == "process" && e.What == "closed" && e.T >= 20_000 })
+				opened := find(res, func(e simulator.Event) bool { return e.Kind == "process" && e.What == "opened" && e.T >= 20_000 })
+				is.Equal(t, 1, len(closed), fmt.Sprintf("seed %v, gap %v ms: closed once", seed, gap))
+				is.Equal(t, 1, len(opened), fmt.Sprintf("seed %v, gap %v ms: opened once", seed, gap))
+				state := simulator.StateAt(res, 59_000).Instances[0].State
+				is.Equal(t, "running", state, fmt.Sprintf("seed %v, gap %v ms", seed, gap))
+			}
+		}
+
+		// Two opens scheduled while a close is pending should open the database once, not tear down
+		// the newly opened database on the second open.
+		for seed := 1; seed <= 12; seed++ {
+			res := run(t, &e, fmt.Sprintf(`{"seed": %v, "end": 60000, "instances": 1, "workload": {"on": false}, "schedule": [
+				{"at": 20000, "do": "close", "instance": "a"},
+				{"at": 20000, "do": "open", "instance": "a"},
+				{"at": 20000, "do": "open", "instance": "a"}]}`, seed))
+			opened := find(res, func(e simulator.Event) bool { return e.Kind == "process" && e.What == "opened" && e.T >= 20_000 })
+			is.Equal(t, 1, len(opened), fmt.Sprintf("seed %v: opened once", seed))
+			is.Equal(t, "running", simulator.StateAt(res, 59_000).Instances[0].State, fmt.Sprintf("seed %v", seed))
+		}
+	})
+
 	t.Run("should cut a process off from the store, so that what it sends does not arrive", func(t *testing.T) {
 		res := run(t, &e, `{"end": 60000, "instances": 1, "schedule": [{"at": 20000, "do": "cutOff", "instance": "a", "for": 20000}]}`)
 		cut := find(res, func(e simulator.Event) bool { return e.Kind == "store" && e.What == "cut_off" })
@@ -118,6 +145,7 @@ func TestRun_actions(t *testing.T) {
 	t.Run("should calm the store, after which no request it sends is lost", func(t *testing.T) {
 		res := run(t, &e, `{"end": 60000, "faults": {"lostRequest": 0.5}, "schedule": [{"at": 20000, "do": "calm"}]}`)
 		is.True(t, len(find(res, func(e simulator.Event) bool { return e.What == "lost" && sentIn(res, e, 0, 20_000) })) > 0, "requests lost before")
+		is.True(t, len(find(res, func(e simulator.Event) bool { return e.Kind == "request" && e.What == "sent" && e.T >= 20_000 })) > 0, "requests sent after")
 		is.Equal(t, 0, len(find(res, func(e simulator.Event) bool { return e.What == "lost" && sentIn(res, e, 20_000, 60_000) })))
 		is.True(t, simulator.StateAt(res, 30_000).Calm, "a calm store")
 	})
@@ -126,7 +154,10 @@ func TestRun_actions(t *testing.T) {
 		res := run(t, &e, `{"end": 120000, "faults": {"damaged": 1}, "schedule": [{"at": 20000, "do": "crash", "instance": "a"},
 			{"at": 20000, "do": "crash", "instance": "b"}, {"at": 60000, "do": "calm"}]}`)
 		is.True(t, len(find(res, func(e simulator.Event) bool { return e.What == "damaged" && e.T < 60_000 })) > 0, "damaged before")
-		is.Equal(t, 0, len(find(res, func(e simulator.Event) bool { return e.What == "damaged" && e.T > 60_000 })))
+		is.True(t, len(find(res, func(e simulator.Event) bool {
+			return e.Kind == "request" && e.What == "sent" && e.Purpose == "download" && e.T >= 60_000
+		})) > 0, "downloads after")
+		is.Equal(t, 0, len(find(res, func(e simulator.Event) bool { return e.What == "damaged" && e.T >= 60_000 })))
 	})
 
 	t.Run("should ignore an open of a database that is open", func(t *testing.T) {
