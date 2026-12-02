@@ -458,30 +458,42 @@ func TestLease_retries(t *testing.T) {
 
 // clocked runs f as a task of one instance under the scheduler, with a calm store, after the
 // instance serves and has been cut off from the store for an hour, so that it can renew nothing.
-func clocked(t *testing.T, f func(ctx context.Context, s *sim.Scheduler, inst *sim.Instance, d *core.DB)) {
+func clocked(t *testing.T, f func(ctx context.Context, s *sim.Scheduler, inst *sim.Instance, d *core.DB) error) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
 		s := sim.New(1, sim.Options{})
 		dir := cacheDir(t)
+		var taskErr, closeCtxErr, waitErr error
 		is.NotError(t, s.Run(func(ctx context.Context) {
 			st := simstore.New(s, simstore.Options{Latency: 10 * time.Millisecond})
 			inst := s.NewInstance("a")
-			_ = inst.Go(ctx, "test", func(ctx context.Context) {
+			waitErr = inst.Go(ctx, "test", func(ctx context.Context) {
 				client := st.Client("a", inst)
 				d, err := core.Open(ctx, inst, client, filepath.Join(dir, "a.db"), "db", options())
-				is.NotError(t, err)
-				is.NotError(t, d.Wait(ctx))
+				if err != nil {
+					taskErr = fmt.Errorf("open: %w", err)
+					return
+				}
+				defer func() {
+					// The client is still cut off, so the release of the lease gives up after the lease's
+					// duration, and only then does Close close the cache. A Close that ends before leaves
+					// the cache open. Its error is that of the release.
+					cctx, cancel := inst.WithTimeout(ctx, 5*time.Minute)
+					defer cancel()
+					_ = d.Close(cctx)
+					closeCtxErr = cctx.Err()
+				}()
+				if err := d.Wait(ctx); err != nil {
+					taskErr = fmt.Errorf("wait: %w", err)
+					return
+				}
 				client.CutOff(ctx, time.Hour)
-				f(ctx, s, inst, d)
-				// The client is still cut off, so the release of the lease gives up after the lease's
-				// duration, and only then does Close close the cache. A Close that ends before leaves
-				// the cache open. Its error is that of the release.
-				cctx, cancel := inst.WithTimeout(ctx, 5*time.Minute)
-				defer cancel()
-				_ = d.Close(cctx)
-				is.NotError(t, cctx.Err())
+				taskErr = f(ctx, s, inst, d)
 			}).Wait(ctx)
 		}))
+		is.NotError(t, waitErr)
+		is.NotError(t, taskErr)
+		is.NotError(t, closeCtxErr)
 	})
 }
 
@@ -494,29 +506,43 @@ func TestLease_clocks(t *testing.T) {
 			"stands still": func(inst *sim.Instance) { inst.StopWall() },
 			"set backward": func(inst *sim.Instance) { inst.ShiftWall(-time.Hour) },
 		} {
-			clocked(t, func(ctx context.Context, s *sim.Scheduler, inst *sim.Instance, d *core.DB) {
+			var beforeErr, afterErr error
+			clocked(t, func(ctx context.Context, s *sim.Scheduler, inst *sim.Instance, d *core.DB) error {
 				move(inst)
-				is.NotError(t, s.Sleep(ctx, 25*time.Second))
-				is.NotError(t, started(ctx, d), name)
-				is.NotError(t, s.Sleep(ctx, 6*time.Second))
-				err := started(ctx, d)
-				is.Error(t, core.ErrNoLease, err, name)
-				is.True(t, strings.Contains(fmt.Sprint(err), "lease_expired_monotonic"), fmt.Sprint(name, ": ", err))
+				if err := s.Sleep(ctx, 25*time.Second); err != nil {
+					return err
+				}
+				beforeErr = started(ctx, d)
+				if err := s.Sleep(ctx, 6*time.Second); err != nil {
+					return err
+				}
+				afterErr = started(ctx, d)
+				return nil
 			})
+			is.NotError(t, beforeErr, name)
+			is.Error(t, core.ErrNoLease, afterErr, name)
+			is.True(t, strings.Contains(fmt.Sprint(afterErr), "lease_expired_monotonic"), fmt.Sprint(name, ": ", afterErr))
 		}
 	})
 
 	t.Run("should refuse a read by the wall clock when the monotonic clock stands still", func(t *testing.T) {
-		clocked(t, func(ctx context.Context, s *sim.Scheduler, inst *sim.Instance, d *core.DB) {
+		var beforeErr, afterErr error
+		clocked(t, func(ctx context.Context, s *sim.Scheduler, inst *sim.Instance, d *core.DB) error {
 			inst.StopMonotonic()
-			is.NotError(t, s.Sleep(ctx, 25*time.Second))
-			is.NotError(t, started(ctx, d))
-			is.NotError(t, s.Sleep(ctx, 6*time.Second))
-			err := started(ctx, d)
-			is.Error(t, core.ErrNoLease, err)
-			is.True(t, strings.Contains(fmt.Sprint(err), "lease_expired_wall"), fmt.Sprint(err))
-			inst.StartMonotonic()
+			defer inst.StartMonotonic()
+			if err := s.Sleep(ctx, 25*time.Second); err != nil {
+				return err
+			}
+			beforeErr = started(ctx, d)
+			if err := s.Sleep(ctx, 6*time.Second); err != nil {
+				return err
+			}
+			afterErr = started(ctx, d)
+			return nil
 		})
+		is.NotError(t, beforeErr)
+		is.Error(t, core.ErrNoLease, afterErr)
+		is.True(t, strings.Contains(fmt.Sprint(afterErr), "lease_expired_wall"), fmt.Sprint(afterErr))
 	})
 
 	t.Run("should fail a call that waits for a lock when the first of the two clocks says that the lease has run out", func(t *testing.T) {
@@ -530,34 +556,59 @@ func TestLease_clocks(t *testing.T) {
 			{shift: 10 * time.Second, after: 21 * time.Second, reason: "lease_expired_wall"},
 			{shift: -10 * time.Second, after: 31 * time.Second, reason: "lease_expired_monotonic"},
 		} {
-			clocked(t, func(ctx context.Context, s *sim.Scheduler, inst *sim.Instance, d *core.DB) {
+			var ready int
+			var waiterErr, rollbackErr, waitErr error
+			clocked(t, func(ctx context.Context, s *sim.Scheduler, inst *sim.Instance, d *core.DB) error {
 				tx, err := d.Begin(ctx)
-				is.NotError(t, err)
+				if err != nil {
+					return fmt.Errorf("begin: %w", err)
+				}
 				inst.ShiftWall(test.shift)
 				done := make(chan error, 1)
 				waiter := inst.Go(ctx, "waiter", func(ctx context.Context) {
-					_, err := d.Begin(ctx)
+					wtx, err := d.Begin(ctx)
+					if err == nil {
+						_ = wtx.Rollback(ctx)
+					}
 					done <- err
 				})
-				is.NotError(t, s.Sleep(ctx, test.after))
-				is.Equal(t, 1, len(done), test.reason)
-				err = <-done
-				is.Error(t, core.ErrNoLease, err, test.reason)
-				is.True(t, strings.Contains(fmt.Sprint(err), test.reason), fmt.Sprint(err))
-				is.NotError(t, tx.Rollback(ctx))
-				is.NotError(t, waiter.Wait(ctx))
+				defer func() {
+					_ = tx.Rollback(ctx)
+					_ = waiter.Wait(ctx)
+				}()
+				if err := s.Sleep(ctx, test.after); err != nil {
+					return err
+				}
+				ready = len(done)
+				rollbackErr = tx.Rollback(ctx)
+				waitErr = waiter.Wait(ctx)
+				waiterErr = <-done
+				return nil
 			})
+			is.Equal(t, 1, ready, test.reason)
+			is.Error(t, core.ErrNoLease, waiterErr, test.reason)
+			is.True(t, strings.Contains(fmt.Sprint(waiterErr), test.reason), fmt.Sprint(waiterErr))
+			is.NotError(t, rollbackErr)
+			is.NotError(t, waitErr)
 		}
 	})
 
 	t.Run("should not refuse a read because the wall clock was set forward by less than the lease has left", func(t *testing.T) {
-		clocked(t, func(ctx context.Context, s *sim.Scheduler, inst *sim.Instance, d *core.DB) {
+		var beforeErr, afterErr error
+		clocked(t, func(ctx context.Context, s *sim.Scheduler, inst *sim.Instance, d *core.DB) error {
 			inst.ShiftWall(10 * time.Second)
-			is.NotError(t, s.Sleep(ctx, 15*time.Second))
-			is.NotError(t, started(ctx, d))
-			is.NotError(t, s.Sleep(ctx, 6*time.Second))
-			is.Error(t, core.ErrNoLease, started(ctx, d))
+			if err := s.Sleep(ctx, 15*time.Second); err != nil {
+				return err
+			}
+			beforeErr = started(ctx, d)
+			if err := s.Sleep(ctx, 6*time.Second); err != nil {
+				return err
+			}
+			afterErr = started(ctx, d)
+			return nil
 		})
+		is.NotError(t, beforeErr)
+		is.Error(t, core.ErrNoLease, afterErr)
 	})
 }
 
