@@ -351,7 +351,7 @@ mixed	6	2	reached: upsert do update without a conflict ok
 mixed	6	2	reached: upsert in a read-only transaction attempt to write a readonly database
 mixed	17	5	reached: upsert prepared and run again ok
 mixed	7	2	reached: upsert that SQLite does not prepare ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
-mixed	19	6	reached: upsert whose arguments s4ql refuses refused for an argument
+mixed	18	6	reached: upsert whose arguments s4ql refuses refused for an argument
 mixed	5	1	reached: upsert whose row SQLite refuses NOT NULL constraint failed
 mixed	8	2	reached: upsert whose row SQLite refuses refused for the proposed row
 mixed	5	1	reached: upsert with RETURNING that gives a row
@@ -4178,7 +4178,7 @@ upserts	24	8	reached: upsert whose row SQLite refuses NOT NULL constraint failed
 upserts	9	3	reached: upsert whose row SQLite refuses refused for the proposed row
 upserts	17	5	reached: upsert with RETURNING on a conflict ok
 upserts	56	18	reached: upsert with RETURNING that gives a row
-upserts	10	3	reached: upsert with RETURNING that gives no row
+upserts	11	3	reached: upsert with RETURNING that gives no row
 upserts	4	1	reached: upsert without a conflict evaluation error: division by zero
 upserts	4	1	reached: upsert without a conflict evaluation error: integer overflow
 upserts	7	2	reached: upsert without a conflict refused for DO UPDATE

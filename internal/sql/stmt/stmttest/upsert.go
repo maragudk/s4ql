@@ -56,7 +56,8 @@ func UpsertRowRule(table string, columns []TableColumn, s *stmt.Insert, args []a
 }
 
 // UpsertColumns of DO UPDATE of a table of the columns: the columns, and then a column of each, of
-// its type, under the name that [excludedColumn] gives.
+// its type, under the name that [excludedColumn] gives, which starts with a NUL byte, so that no name
+// of a text is one of them.
 func UpsertColumns(columns []TableColumn) []TableColumn {
 	both := append([]TableColumn(nil), columns...)
 	for _, c := range columns {
@@ -66,8 +67,8 @@ func UpsertColumns(columns []TableColumn) []TableColumn {
 }
 
 // UpsertClause of the clause c of an upsert: its SET and its WHERE with each excluded.c as the column
-// that [excludedColumn] names, and a condition that tests excluded.c alone as one that tests that
-// column, as the rules read them.
+// that [excludedColumn] names, also in its raw text, and a condition that tests excluded.c alone as
+// one that tests that column, as the rules read them.
 func UpsertClause(c stmt.Conflict) ([]stmt.Assignment, []stmt.Condition) {
 	var set []stmt.Assignment
 	for _, a := range c.Set {
