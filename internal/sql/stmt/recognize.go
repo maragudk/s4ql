@@ -738,10 +738,11 @@ func (r *recognizer) selectCmd(c *ast.SelectCmd) *Select {
 }
 
 // selectOf sel: a select as [recognizer.selectCmd] reads it, or the select of a subquery, which has
-// one result column, a column or *, as [recognizer.resultColumn] reads it, and a FROM. It gives the
-// select with its span from its SELECT to the end of its last token, and its height as SQLite counts
-// it for a subquery: that of its deepest expression, a WHERE, a LIMIT, which is 2, or a column, which
-// is 1.
+// a FROM, and one result column, a column or *, as [recognizer.resultColumn] reads it, or, for
+// EXISTS, a select list as [recognizer.selectList] reads it. It gives the select with its span from
+// its SELECT to the end of its last token, and its height as SQLite counts it for a subquery: that of
+// its deepest expression, of the select list, a WHERE, or a LIMIT, which is 2, or a column, which is
+// 1.
 func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	r.accept(sel)
 	core, ok := sel.First.(*ast.SimpleSelect)
@@ -752,6 +753,7 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	start := r.take(core.Select).Offset
 	var columns []Name
 	var results []ResultColumn
+	height := 1
 	exists := r.exists
 	r.exists = false
 	if r.inner.Present() && !exists {
@@ -767,7 +769,7 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 			columns = r.resultColumn(rc, len(core.Columns), columns)
 		}
 	} else {
-		columns, results = r.selectList(core)
+		columns, results, height = r.selectList(core)
 	}
 	if core.From == nil {
 		if r.inner.Present() {
@@ -776,7 +778,7 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 			}
 			r.unexpected()
 		}
-		return r.withoutFrom(core, start, columns, results), 1
+		return r.withoutFrom(core, start, columns, results), height
 	}
 	r.accept(core.From)
 	r.take(core.From.From)
@@ -788,10 +790,11 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	}
 	r.accept(source)
 	s := &Select{Table: r.tableName(source.Name), Columns: columns, Results: results}
-	height := 1
 	if core.Where != nil {
 		if r.inner.Present() {
-			s.Where, height = r.where(core.Where)
+			var where int
+			s.Where, where = r.where(core.Where)
+			height = max(height, where)
 		} else {
 			s.Where, s.Subqueries = r.statementWhere(core.Where)
 		}
@@ -1778,29 +1781,33 @@ func (r *recognizer) resultColumn(rc *ast.ResultColumn, n int, before []Name) []
 	return append(before, r.name(ref.Column))
 }
 
-// selectList of a select that is no subquery: one or more result columns, separated by commas, each
-// as [recognizer.result] reads it, in any mix and number. It gives the names of a list of * alone or
-// of columns alone without an alias, as [Select.Columns] holds them, and any other list as
-// [Select.Results] holds it.
-func (r *recognizer) selectList(core *ast.SimpleSelect) ([]Name, []ResultColumn) {
+// selectList of a select that is no subquery, or of the subquery of EXISTS: one or more result
+// columns, separated by commas, each as [recognizer.result] reads it, in any mix and number. It gives
+// the names of a list of * alone or of columns alone without an alias, as [Select.Columns] holds
+// them, and any other list as [Select.Results] holds it, and the height of its deepest result column
+// as SQLite counts it.
+func (r *recognizer) selectList(core *ast.SimpleSelect) ([]Name, []ResultColumn, int) {
 	var results []ResultColumn
+	height := 1
 	for i, rc := range core.Columns {
 		if i > 0 {
 			r.take(core.Commas[i-1])
 		}
-		results = append(results, r.result(rc))
+		res, h := r.result(rc)
+		results = append(results, res)
+		height = max(height, h)
 	}
 	if len(results) == 1 && results[0].Star {
-		return nil, nil
+		return nil, nil, height
 	}
 	var columns []Name
 	for _, rc := range results {
 		if rc.Column == (Name{}) || rc.Alias != (Name{}) {
-			return nil, results
+			return nil, results, height
 		}
 		columns = append(columns, rc.Column)
 	}
-	return columns, nil
+	return columns, nil, height
 }
 
 // result column rc of a select list: * without the name of a table; the bare name of a column, or
@@ -1808,8 +1815,9 @@ func (r *recognizer) selectList(core *ast.SimpleSelect) ([]Name, []ResultColumn)
 // expression, as [recognizer.expression] reads it at the place that takes every expression, which
 // is deeper than SQLite's limit on its own, as a value of SET is. A column and a value may have an
 // alias: AS and a bare name, or one in double quotes, that is not empty. SQLite takes an alias without
-// AS, and one in single quotes, brackets, or backticks, which the pass supports nowhere.
-func (r *recognizer) result(rc *ast.ResultColumn) ResultColumn {
+// AS, and one in single quotes, brackets, or backticks, which the pass supports nowhere. It gives the
+// result column and its height as SQLite counts it: 1 for * and a column, and that of its value.
+func (r *recognizer) result(rc *ast.ResultColumn) (ResultColumn, int) {
 	if r.at() != rc.Bounds().Start {
 		// A token before the result column, such as DISTINCT, is next.
 		r.unexpected()
@@ -1820,9 +1828,10 @@ func (r *recognizer) result(rc *ast.ResultColumn) ResultColumn {
 		}
 		r.accept(rc)
 		r.take(rc.Star)
-		return ResultColumn{Star: true}
+		return ResultColumn{Star: true}, 1
 	}
 	var res ResultColumn
+	height := 1
 	start := r.at()
 	if ref, ok := rc.Expr.(*ast.ColumnRef); ok {
 		switch {
@@ -1839,12 +1848,17 @@ func (r *recognizer) result(rc *ast.ResultColumn) ResultColumn {
 		inResult := r.inResult
 		r.inResult = true
 		r.accept(rc)
-		if x, ok := r.conditionValue(rc.Expr); ok {
-			res.Value = Term{Expression: x, Span: spanOf(rc.Expr)}
+		if x, h, ok := r.conditionValue(rc.Expr); ok {
+			res.Value, height = Term{Expression: x, Span: spanOf(rc.Expr)}, h
 		} else if plainValue(rc.Expr) {
+			// SQLite reads a sign as an operator of its own, one deeper than its literal.
+			if _, ok := rc.Expr.(*ast.Unary); ok {
+				height = 2
+			}
 			res.Value = r.term(rc.Expr)
 		} else {
-			x, _ := r.expression(rc.Expr, "expression deeper than SQLite's limit", anywhere)
+			var x Expression
+			x, height = r.expression(rc.Expr, "expression deeper than SQLite's limit", anywhere)
 			res.Value = Term{Expression: x, Span: spanOf(rc.Expr)}
 		}
 		r.inResult = inResult
@@ -1866,27 +1880,33 @@ func (r *recognizer) result(rc *ast.ResultColumn) ResultColumn {
 		}
 		if r.inner.Present() {
 			// The select list of the subquery of EXISTS: SQLite takes the alias for its result column in
-			// the WHERE and the ORDER BY of the subquery, which its lookups of names do not know.
+			// the WHERE and the ORDER BY of the subquery, as a name of its own there.
 			r.reject("alias in a subquery")
 		}
 		r.take(rc.As)
 		res.Alias = r.name(rc.Alias)
 	}
-	return res
+	return res, height
 }
 
 // conditionValue e of a result column, and true, if e is a condition, which gives a value there: a
 // comparison of two operands, as [recognizer.comparisonOperand] reads them, by one of the operators of
 // [comparisons]; an operand IS NULL or IS NOT NULL; or EXISTS and a subquery, as
 // [recognizer.existsSubquery] reads it. A condition as an operand of another is not supported, as
-// [recognizer.expression] says, nor are AND, OR, and NOT between conditions. For any other e, it gives
-// false and takes nothing.
-func (r *recognizer) conditionValue(e ast.Expr) (Expression, bool) {
+// [recognizer.expression] says, nor are AND, OR, and NOT between conditions. It gives the condition
+// and its height as SQLite counts it. When SQLite resolves the names of EXISTS, once it has found the
+// tables, it counts its height and that of its select together, and refuses more than [maxDepth]
+// with `Expression tree is too large (maximum depth 1000)`, which the pass refuses at EXISTS. For
+// any other e, it gives false and takes nothing.
+func (r *recognizer) conditionValue(e ast.Expr) (Expression, int, bool) {
 	const deep = "expression deeper than SQLite's limit"
 	switch x := e.(type) {
 	case *ast.Exists:
-		k, span, _ := r.existsSubquery(x, deep)
-		return Expression{Kind: ExprExists, Subquery: k, Span: span}, true
+		k, span, height := r.existsSubquery(x, deep)
+		if height+r.heights[k-1] > maxDepth {
+			panic(stop{&NotSupportedError{What: deep, Offset: span.Start}})
+		}
+		return Expression{Kind: ExprExists, Subquery: k, Span: span}, height, true
 	case *ast.Is:
 		r.accept(x)
 		operand, height := r.comparisonOperand(x.X)
@@ -1910,11 +1930,11 @@ func (r *recognizer) conditionValue(e ast.Expr) (Expression, bool) {
 			r.unexpected()
 		}
 		r.take(x.Y.(*ast.Literal).Value)
-		return Expression{Kind: ExprIsNull, Operator: op, Operands: []Expression{operand}, Span: spanOf(e)}, true
+		return Expression{Kind: ExprIsNull, Operator: op, Operands: []Expression{operand}, Span: spanOf(e)}, height + 1, true
 	case *ast.Binary:
 		op := comparisons[x.Op.Kind]
 		if op == 0 {
-			return Expression{}, false
+			return Expression{}, 0, false
 		}
 		r.accept(x)
 		left, hl := r.comparisonOperand(x.X)
@@ -1926,9 +1946,9 @@ func (r *recognizer) conditionValue(e ast.Expr) (Expression, bool) {
 		if hr+1 > maxDepth {
 			r.reject(deep)
 		}
-		return Expression{Kind: ExprCompare, Operator: op, Operands: []Expression{left, right}, Span: spanOf(e)}, true
+		return Expression{Kind: ExprCompare, Operator: op, Operands: []Expression{left, right}, Span: spanOf(e)}, max(hl, hr) + 1, true
 	}
-	return Expression{}, false
+	return Expression{}, 0, false
 }
 
 // comparisonOperand e of a comparison or a test for NULL of a result column: an expression, as

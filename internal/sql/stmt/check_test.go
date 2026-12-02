@@ -3850,6 +3850,43 @@ func TestCheck(t *testing.T) {
 		verify(t, src)
 	})
 
+	t.Run("should count the select list of EXISTS in the height of its select, as SQLite does", func(t *testing.T) {
+		// SQLite counts the select list of a subquery in its height, and adds the height of each
+		// expression of the subquery to that of the expression that holds it, once it has found the
+		// tables: the result column of EXISTS, or the WHERE of the statement.
+		ones := func(n int) string {
+			return "1" + strings.Repeat(" + 1", n-1)
+		}
+		tables := open(t)
+		tables.must("create table t (k int primary key, v int) strict, without rowid")
+		tables.must("create table u (k int primary key, a int) strict, without rowid")
+		for _, c := range []struct {
+			name string
+			src  func(n int) string
+			most int
+		}{
+			{"the select list of EXISTS in the select list", func(n int) string { return "select exists (select " + ones(n) + " from u) from t" }, 499},
+			{"the select list of EXISTS without FROM", func(n int) string { return "select exists (select k, " + ones(n) + " from u)" }, 499},
+			{"a comparison in the select list of EXISTS", func(n int) string { return "select exists (select k = " + ones(n) + " from u)" }, 498},
+			{"the WHERE of EXISTS in the select list", func(n int) string { return "select exists (select * from u where k = " + ones(n) + ")" }, 498},
+			{"the select list of EXISTS in the WHERE", func(n int) string { return "select k from t where exists (select " + ones(n) + " from u)" }, 499},
+			{"the select list of EXISTS after an AND", func(n int) string { return "delete from t where v = 1 and exists (select " + ones(n) + " from u)" }, 499},
+		} {
+			src := c.src(c.most)
+			_, err := stmt.Check(src)
+			is.NotError(t, err, c.name)
+			is.NotError(t, tables.exec(src), c.name)
+			verify(t, src)
+
+			src = c.src(c.most + 1)
+			_, err = stmt.Check(src)
+			is.True(t, err != nil && strings.HasPrefix(err.Error(), "s4ql: not supported: ") && strings.Contains(err.Error(), " deeper than SQLite's limit (at offset "), fmt.Sprint(c.name, ": ", err))
+			is.Equal(t, oracle.Parses, oracle.Judge(src).Kind, c.name)
+			sqliteError(t, src, tables.exec(src), 1, "Expression tree is too large (maximum depth 1000)")
+			verify(t, src)
+		}
+	})
+
 	t.Run("should take 100 parentheses open at once, and not 101, of which SQLite's parser takes either", func(t *testing.T) {
 		// Each level holds as many entries of the stack of SQLite's parser as an expression can: an
 		// addition and a multiplication that wait for their right operands, a negation, and a
