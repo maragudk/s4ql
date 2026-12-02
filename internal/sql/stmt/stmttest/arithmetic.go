@@ -563,8 +563,8 @@ func tableOf(s stmt.Statement) stmt.Name {
 // SiteGuard of the site of the statement s: the conditions that a row holds for where the documented
 // rule may evaluate the expression of the site on it, of the table of the site: those before the
 // condition of the site in the order of the text, of the WHERE of the statement or of its subquery,
-// or, for SET and the select list, every condition of the WHERE. A row that a condition after it rules out, as a bound of
-// the access may, is such a row too: the rule does not decide it.
+// or, for SET and the select list, every condition of the WHERE. A row that a condition after it
+// rules out, as a bound of the access may, is such a row too: the rule does not decide it.
 func SiteGuard(s stmt.Statement, site ArithmeticSite) []stmt.Condition {
 	where, subs := whereOf(s)
 	if site.Sub > 0 {
@@ -592,7 +592,8 @@ func Justify(s stmt.Statement, args []any, kind error, op stmt.ExpressionKind, o
 // the statement s, not of SET, of the select list, or of a subquery, must also be one that every
 // condition of access holds for, which are conditions of the table of s with literal values, as of
 // the range of the rows that the access of s reads. SET and the select list need no such row, since
-// a row that the whole WHERE holds for is one that the access reads. Without conditions, it is [Justify].
+// a row that the whole WHERE holds for is one that the access reads. Without conditions, it is
+// [Justify].
 func JustifyWithin(s stmt.Statement, args []any, kind error, op stmt.ExpressionKind, offset int, subqueries []stmt.Term, access []stmt.Condition, rows func(src string, args []any) bool) string {
 	at := false
 	for _, site := range ArithmeticSites(s) {

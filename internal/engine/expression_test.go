@@ -21,19 +21,15 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
-// expressed reports whether s is a statement with an arithmetic expression: in the select list of a
-// select, in the SET of an update, or in a condition of its WHERE or of the WHERE of a subquery.
+// expressed reports whether s is a statement with an arithmetic expression: in the SET of an update,
+// or in a condition of its WHERE or of the WHERE of a subquery. The select list of a select is not
+// counted; see [listed].
 func expressed(s stmt.Statement) bool {
 	var where []stmt.Condition
 	var subqueries []stmt.Select
 	switch s := s.(type) {
 	case *stmt.Select:
 		where, subqueries = s.Where, s.Subqueries
-		for _, r := range s.Results {
-			if r.Value.Expression.Present() {
-				return true
-			}
-		}
 	case *stmt.Update:
 		where, subqueries = s.Where, s.Subqueries
 		for _, a := range s.Set {
@@ -53,6 +49,22 @@ func expressed(s stmt.Statement) bool {
 		}
 	}
 	return false
+}
+
+// listed reports whether s is a select with an arithmetic expression in its select list, which it
+// computes for each row that it gives, or, under an ORDER BY of its alias, for each row that passes
+// its WHERE. The rows that it computes them for are the same by every path, since a LIMIT needs a total
+// order, but their order is not, so two paths may fail on different rows.
+func listed(s stmt.Statement) bool {
+	sel, ok := s.(*stmt.Select)
+	return ok && slices.ContainsFunc(sel.Results, func(r stmt.ResultColumn) bool { return r.Value.Expression.Present() })
+}
+
+// unlistedSites of the statement s: its [stmttest.ArithmeticSites] but those of the select list, which
+// a select computes for the rows that it gives, by rules that the checks of SET and of the WHERE do
+// not model.
+func unlistedSites(s stmt.Statement) []stmttest.ArithmeticSite {
+	return slices.DeleteFunc(stmttest.ArithmeticSites(s), func(site stmttest.ArithmeticSite) bool { return site.Result > 0 })
 }
 
 // conditionTerms of the conditions where: the value of each, and the arithmetic expression that it
@@ -275,7 +287,7 @@ func (p *pair) leafTooLong(s stmt.Statement, args []any) bool {
 		terms = changeTerms(s)
 	}
 	if _, ok := s.(*stmt.Insert); !ok {
-		for _, site := range stmttest.ArithmeticSites(s) {
+		for _, site := range unlistedSites(s) {
 			roots = append(roots, site.Root)
 		}
 	}
@@ -323,9 +335,9 @@ func (p *pair) rows(src string, args []any) bool {
 // quirkRows of the operator n of the site of the statement s, with the arguments args, of the kind:
 // whether SQLite shows the quirk of n, as [stmttest.QuirkQuery] says, for a row that the conditions
 // of [stmttest.SiteGuard] hold for, and, if access.must and the site is of a WHERE, that the access
-// reads: the range of the model's access, access.conditions, where access.modeled, and otherwise every
-// condition that may serve the access. A subquery of the statement has the value that the engine computed, where it
-// computed them.
+// reads: the range of the model's access, access.conditions, where access.modeled, and otherwise
+// every condition that may serve the access. A subquery of the statement has the value that the
+// engine computed, where it computed them.
 func (p *pair) quirkRows(s stmt.Statement, site stmttest.ArithmeticSite, n stmt.Expression, kind error, args []any, access accessGuard) bool {
 	p.t.Helper()
 	_, where := tableWhere(s)
@@ -894,7 +906,7 @@ func (p *pair) due(s stmt.Statement, args []any, everyRow bool) string {
 			p.count(modeledDue)
 		}
 	}
-	for _, site := range stmttest.ArithmeticSites(s) {
+	for _, site := range unlistedSites(s) {
 		switch {
 		case !site.Root.HasColumn() && site.Sub > 0 && (!computed || limitZero(subs[site.Sub-1].Limit, args)):
 			continue
@@ -1260,7 +1272,9 @@ func TestPair_arithmetic(t *testing.T) {
 	})
 
 	t.Run("should accept an evaluation error of the select list of either order of the rows, where a row shows SQLite's quirk, and no other", func(t *testing.T) {
-		p := newPair(t, newMemoryInstance(t), nil)
+		// The directions of the scans come from a fixed seed, so that the run is the same every time.
+		y := tally{}
+		p := newPair(t, sameDirections(t, 1), y)
 		for _, src := range []string{
 			"create table t (k int primary key) strict, without rowid",
 			"insert into t values (0)",
@@ -1275,9 +1289,10 @@ func TestPair_arithmetic(t *testing.T) {
 				is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: query}), src)
 			}
 		}
+		is.True(t, y["reached: evaluation error by one path and not by another"] > 0, fmt.Sprint(y))
 		s, err := stmt.Check(src)
 		is.NotError(t, err)
-		is.True(t, expressed(s))
+		is.True(t, listed(s) && !expressed(s))
 		for _, c := range []struct {
 			kind   error
 			op     stmt.ExpressionKind
@@ -1288,11 +1303,18 @@ func TestPair_arithmetic(t *testing.T) {
 			{kind: expr.ErrOverflow, op: stmt.ExprMultiply, offset: 15, want: true},
 			{kind: expr.ErrOverflow, op: stmt.ExprAdd, offset: 7},
 			{kind: expr.ErrDivisionByZero, op: stmt.ExprMultiply, offset: 15},
-			{kind: expr.ErrOverflow, op: stmt.ExprDivide, offset: 9},
+			{kind: expr.ErrNotFinite, op: stmt.ExprDivide, offset: 7},
 		} {
 			why := p.justify(s, nil, &expr.Error{Kind: c.kind, Op: c.op, Span: stmt.Span{Start: c.offset}})
 			is.Equal(t, c.want, why == "", fmt.Sprint(c.kind, " at ", c.op, " ", c.offset, ": ", why))
 		}
+		// Where the select list is the only arithmetic, both paths compute it on the same rows, so an
+		// evaluation error by one path and no error by the other is wrong.
+		ee := answer{err: evaluationError, message: "s4ql: division by zero in / (at offset 7)"}
+		is.True(t, listedBothWays(false, ee, answer{}) != "")
+		is.True(t, listedBothWays(false, answer{}, ee) != "")
+		is.Equal(t, "", listedBothWays(false, ee, answer{err: evaluationError, message: "s4ql: integer overflow in * (at offset 15)"}))
+		is.Equal(t, "", listedBothWays(true, ee, answer{}))
 		// A row that the WHERE rules out justifies nothing.
 		s, err = stmt.Check(src + " where k > 0")
 		is.NotError(t, err)
@@ -2579,7 +2601,7 @@ func (p *pair) laxerText(s stmt.Statement, isSelect bool, wheres [][]stmt.Condit
 // before the access and before any row, so the engine fails the statement whatever the rows.
 func (p *pair) constantTooLong(s stmt.Statement, args []any) bool {
 	subs, uncomputed := subqueriesIn(s), p.uncomputed(s, args)
-	for _, site := range stmttest.ArithmeticSites(s) {
+	for _, site := range unlistedSites(s) {
 		if site.Sub > 0 && uncomputed(subs[site.Sub-1]) {
 			continue
 		}
@@ -2633,7 +2655,7 @@ func (p *pair) partTooLong(s stmt.Statement, args []any) bool {
 		}
 		return slices.ContainsFunc(e.Operands, part)
 	}
-	for _, site := range stmttest.ArithmeticSites(s) {
+	for _, site := range unlistedSites(s) {
 		if !isTextExpression(site.Root) || !site.Root.HasColumn() || !part(site.Root) {
 			continue
 		}
@@ -2725,7 +2747,7 @@ func (p *pair) textTooLongWithin(s stmt.Statement, args []any, access []stmt.Con
 	table, _ := tableWhere(s)
 	subs, uncomputed := subqueriesIn(s), p.uncomputed(s, args)
 	sel, isSelect := s.(*stmt.Select)
-	for _, site := range stmttest.ArithmeticSites(s) {
+	for _, site := range unlistedSites(s) {
 		if !isTextExpression(site.Root) {
 			continue
 		}
