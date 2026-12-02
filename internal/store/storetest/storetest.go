@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -120,7 +121,7 @@ func read(t T, ctx context.Context, c store.Store, key string) (data []byte, v s
 	return data, v, true
 }
 
-// expect that the object at key has want as content and, unless v is empty, v as version.
+// expect that the object at key has want as content and v as version.
 func expect(t T, ctx context.Context, c store.Store, key string, want string, v store.Version) {
 	t.Helper()
 	data, got, ok := read(t, ctx, c, key)
@@ -130,7 +131,7 @@ func expect(t T, ctx context.Context, c store.Store, key string, want string, v 
 	if string(data) != want {
 		t.Errorf("content of %q is %q, want %q", key, data, want)
 	}
-	if v != "" && got != v {
+	if got != v {
 		t.Errorf("version of %q is %q, want %q", key, got, v)
 	}
 }
@@ -446,7 +447,8 @@ func snapshot(t T, ctx context.Context, env Env) {
 		return
 	}
 	defer func() { _ = body.Close() }()
-	if _, err := c.Swap(ctx, "k", v, content("after"), nil); err != nil {
+	after, err := c.Swap(ctx, "k", v, content("after"), nil)
+	if err != nil {
 		t.Errorf("swap: %v", err)
 		return
 	}
@@ -460,7 +462,7 @@ func snapshot(t T, ctx context.Context, env Env) {
 	if string(data) != "before" {
 		t.Errorf("a read answered before a swap has %q, want %q", data, "before")
 	}
-	expect(t, ctx, c, "k", "after", "")
+	expect(t, ctx, c, "k", "after", after)
 }
 
 // racers is how many tasks race in a test of the suite.
@@ -627,18 +629,40 @@ func endedCause(t T, ctx context.Context, env Env) {
 	}
 	// The cause matches every error that means "not applied", as an error of the caller's that
 	// wraps them would.
+	notApplied := []error{store.ErrNotFound, store.ErrExists, store.ErrChanged, store.ErrChecksum, store.ErrTooLarge}
 	cause := fmt.Errorf("another call: %w, %w, %w, %w, %w", store.ErrNotFound, store.ErrExists, store.ErrChanged, store.ErrChecksum, store.ErrTooLarge)
-	check := func(op string, err error) {
+	// check the error of an op, if there is one: it does not carry the cause, and it matches none
+	// of the five errors other than those in truthful, which are known to be true of the op.
+	check := func(op string, err error, truthful ...error) {
 		t.Helper()
+		if err == nil {
+			return
+		}
 		if errors.Is(err, cause) {
 			t.Errorf("%v with a context that ended with a cause: the error %v wraps the cause", op, err)
 		}
-		if err != nil && strings.Contains(err.Error(), "another call") {
+		if strings.Contains(err.Error(), "another call") {
 			t.Errorf("%v with a context that ended with a cause: the error %v holds the text of the cause", op, err)
 		}
+		for _, sentinel := range notApplied {
+			if errors.Is(err, sentinel) && !slices.Contains(truthful, sentinel) {
+				t.Errorf("%v with a context that ended with a cause: the error %v matches %v", op, err, sentinel)
+			}
+		}
+	}
+	// checkFailed is check for an op that must fail: the content of a get can be read only until
+	// its context is done.
+	checkFailed := func(op string, err error, truthful ...error) {
+		t.Helper()
+		if err == nil {
+			t.Errorf("%v with a context that ended with a cause: succeeded, want an error", op)
+			return
+		}
+		check(op, err, truthful...)
 	}
 
-	// The content of a read whose context ends after the read has returned.
+	// The content of a read whose context ends after the read has returned. Short content may
+	// already be buffered before cancelRead takes effect, so a nil error is allowed here.
 	readCtx, cancelRead := context.WithCancelCause(ctx)
 	body, _, err := c.Get(readCtx, "k")
 	if err != nil {
@@ -654,9 +678,11 @@ func endedCause(t T, ctx context.Context, env Env) {
 	ended, cancel := context.WithCancelCause(ctx)
 	cancel(cause)
 	_, _, err = get(ended, c, "k")
-	check("a get", err)
+	checkFailed("a get", err)
 	_, _, err = get(ended, c, "missing")
-	check("a get of a key with no object", err)
+	checkFailed("a get of a key with no object", err, store.ErrNotFound)
+	// A write whose context has ended may still be applied and report its outcome, so a create and
+	// a swap may succeed. Neither has a refusal that is true of it.
 	_, err = c.Create(ended, "new", content("content"), nil)
 	check("a create", err)
 	_, err = c.Swap(ended, "k", v, content("other"), nil)
