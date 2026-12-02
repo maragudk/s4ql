@@ -191,9 +191,9 @@ func (r *rows) Close() error {
 	return r.c.public(r.ctx, r.close())
 }
 
-// shut is the close of the rows by the connector. It drops any error of the close other than a
-// failure stop of the instance: the task has logged a panic, and a later [rows.Close] or
-// [rows.Next] still reports a failure stop via [connector.failed].
+// shut is the close of the rows by the connector. It drops the error of the close: the task has
+// logged a panic, and [rows.Close] and [rows.Next] ask the connector for a failure stop of the
+// instance afterwards; see [connector.failed].
 //
 // database/sql makes no call of the rows while a call of their connection runs, but the connector
 // closes them from a goroutine of its own, and the close touches the state of the connection of the

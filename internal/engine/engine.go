@@ -382,9 +382,9 @@ func (c *Conn) execPlan(ctx context.Context, r *report, p Plan, text string, arg
 // run as Exec runs it, and gives rows with no columns and no rows, and its result in [Rows.Result],
 // also when it fails: Query then gives those rows with the error. An insert, an update, or a delete
 // with RETURNING gives its rows, with its result in Rows.Result, once it has succeeded; see
-// [Conn.write]. The rows of a statement that is no query hold nothing, and close without the error
-// of a stop of the instance, as do those of a RETURNING outside a transaction, whose statement is
-// committed; see [Rows.All].
+// [Conn.write]. The rows of a statement that is no query hold nothing. Outside a transaction, they
+// close without the error of a stop of the instance, as do those of a RETURNING, whose statement is
+// committed; see [Rows.Close].
 //
 // The rows of a query are read in its read transaction, which is open until the rows end; see
 // [Rows]. Until then, the reader of the connection is taken, and a statement of the connection that
@@ -911,8 +911,8 @@ type Rows struct {
 	cut error
 	// result of a statement that is not a query.
 	result Result
-	// free is set for the rows of a statement outside a transaction, which is committed and holds
-	// nothing.
+	// free is set for the rows of a RETURNING or of a statement that is no query outside a
+	// transaction, whose statement is committed, and which hold nothing.
 	free bool
 }
 
@@ -1006,7 +1006,8 @@ func (r *Rows) read(yield func([]*s4qlpb.Value, error) bool, failed *error) {
 // gives the error of the end of the transaction, also of an end after a loop that stopped early, and
 // else, once the instance has stopped for a cause other than its close, the error of the stop: also
 // during a loop, which ends at its next row, and for rows that ended before the stop. The rows of a
-// statement outside a transaction are the exception, as [Rows.All] says.
+// RETURNING or of a statement that is no query outside a transaction are the exception, as
+// [Rows.stopped] says.
 func (r *Rows) Close() error {
 	if r.reading {
 		r.closing = true
@@ -1026,9 +1027,9 @@ func (r *Rows) Close() error {
 }
 
 // stopped is the error of the stop of the instance, once it has stopped for a cause other than its
-// close, and nil otherwise, and nil for the rows of a statement outside a transaction: they are the
-// answer of a statement that is committed, and no read, so that a committed statement is not
-// reported as failed.
+// close, and nil otherwise, and nil for the rows of a RETURNING or of a statement that is no query
+// outside a transaction: they are the answer of a statement that is committed, and no read, so that
+// a committed statement is not reported as failed.
 func (r *Rows) stopped() error {
 	if r.free || r.report == nil {
 		return nil
