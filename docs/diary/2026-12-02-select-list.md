@@ -146,3 +146,47 @@ The reverse tie-break of `sortRows` for a backward scan has no test that can see
 ### Future work
 
 The generated checks of the select list, the planted bugs of the simulation, the driver's generated test, mutation testing, and a bound on `sortRows`.
+
+## Step 4: self-review, its fixes, the merge, and the long runs
+
+**Author:** builder (select-list)
+
+### Prompt Context
+
+**Verbatim prompt:** the lead's brief: "Self-review with the fabrik:code-review skill (`git diff origin/main...HEAD`). Merge origin/main if it moved."
+**Interpretation:** have two independent reviewers read the diff, fix what is real, merge `main`, and run the long checks.
+**Inferred intent:** a branch that a reviewer can merge without finding the faults first.
+
+### What I did
+
+Two reviewers on the most capable model, competing, read `git diff ac3467db...HEAD` and probed SQLite through `go test -overlay` without touching the worktree. Both found, and measured, that an ORDER BY name that is the alias of a result column after `*` ordered by the alias, where SQLite orders by the column of `*` of that name: `select *, k as i from t order by i limit 2` gave other rows. SQLite names each column of `*` by its name, as an alias, and the first match wins; the pass does not know the table, so it now refuses such a name as "alias after * in ORDER BY" (`starBefore` in `/internal/sql/stmt/recognize.go`). Both also found: the brackets in the docs, the missing `statement.order` of a query sorted in memory, comments that named their callers, the single-use `selectListSetUp`, and the two forms of a select list. One reviewer each found, and I fixed: the fuzzed pairs, which did not know `Select.Results` (`pair.checkSelectList` in the engine's tests and in drivercheck, with seeds and a sequence); no limit of 2,000 result columns (`tooManyResults` in `/internal/engine/results.go`, also for the plain list); the offset of the first of two aliases in one condition; an ORDER BY of literal aliases alone that never varied its order; and stale comments of `walk`, `subqueries`, and `literalValue`. The merge of `origin/main`, which had taken branch `upsert-workload`, conflicted only in the pinned digests of `profile_internal_test.go`.
+
+Long runs, one at a time: `go test -count=1 ./internal/sql/...` passed (TestEquivalent included); `go test -count=1 -run '^TestDifferential$' ./internal/engine/ -sequences 400` passed in 462 s; `S4QL_ENGINE_SIM_SEEDS=100 go test -count=1 -run '^TestSimulation$' ./internal/engine/` passed in 213 s; the planted bugs at 1,000 seeds are below. `make lint`, `make check-browser`, and `make test-browser BROWSERPKGS=./internal/simulator/engine` passed; the new tests passed with `-race -count=30`.
+
+### Why
+
+The rule "SQLite's answer or an error" makes a wrong row the worst fault, and the fuzz jobs of CI would have failed on test faults within seconds of mutating a seed.
+
+### What worked
+
+Asking the reviewers to measure against SQLite rather than read: every serious finding came with a statement and both answers.
+
+### What didn't work
+
+`S4QL_ENGINE_SIM_SEEDS=1000 go test -count=1 -run '^TestSimulation_plantedBugs$' ./internal/engine/` hit Go's default timeout: "FAIL maragu.dev/s4ql/internal/engine 600.226s" with a goroutine dump. The nightly passes `-timeout 150m`, so I ran it again with that. My first case of an alias before `*` (`select i * -1 as k, * from t order by k, i`) ties on two rows, so its order cannot be compared. `fmt.Sprint` of a `[]byte` drew staticcheck's QF1010.
+
+### What I learned
+
+SQLite treats the columns that `*` expands to as aliases when it resolves ORDER BY, but a plain column without AS is not one; so `select i, k as i ... order by i` takes the alias, and `select *, k as i ... order by i` the column.
+
+### What was tricky
+
+The fuzzed pairs: their models are large, and teaching them the select list is the work of the generated checks, so the judge is a narrow one with a counted, named excuse rather than a full model.
+
+### What warrants review
+
+`excusedSelectList` is loose on purpose, and recorded as open. `tooManyResults` runs for every select before the tables of its subqueries, by SQLite's order of expansion.
+
+### Future work
+
+The generated checks of the select list, which should replace `excusedSelectList` with rules; a bound on `sortRows`; one form of a select list.
