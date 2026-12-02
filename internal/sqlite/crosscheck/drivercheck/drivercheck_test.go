@@ -2494,8 +2494,9 @@ const excusedSelectList = "a select list with an expression or an alias that s4q
 // checkSelectList judges the outcome got of the call c of the text src, a select whose select list
 // has an expression or an alias, with the runs runs, through the runner o: mattn's outcome, with the
 // rows of each side as a multiset, and for QueryRow without its row, which each side picks by its own
-// order, unless oneRow, for a select without FROM, which gives one row; or, where mattn gives rows, an error of s4ql that is "not supported", an evaluation error,
-// or `string or blob too big`, as [excusedSelectList].
+// order, unless oneRow, for a select without FROM, which gives one row; or, where mattn gives rows,
+// an error of s4ql that is "not supported", an evaluation error, or `string or blob too big`, as
+// [excusedSelectList].
 func (p *pair) checkSelectList(src string, c call, runs [][]any, got outcome, o runner, oneRow bool) string {
 	tb := p.tb
 	tb.Helper()

@@ -73,9 +73,9 @@ func tooManyResults(p *Project, width int) error {
 // result columns, a `*` counting as none; then `no tables specified` for a `*` anywhere in the list,
 // which SQLite gives as it expands the list, before it resolves a name; then `no such column` for the
 // first name in the text, of [Project.Columns] or, in [Project.Results], as [newResultList] gives it on
-// a table of no columns; then the lengths and the types of
-// the list, as for a select with FROM. Each value is computed as there: a literal or a parameter
-// alone here, an expression when the row is given.
+// a table of no columns; then the lengths and the types of the list, as for a select with FROM. Each
+// value is computed as there: a literal or a parameter alone here, an expression when the row is
+// given.
 func (b build) withoutTable(n *Project, v *Values) (source, error) {
 	if len(v.Rows) != 1 || len(v.Rows[0]) != 0 {
 		return nil, internalError("a projection of values other than one row of none")
