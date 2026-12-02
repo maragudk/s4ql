@@ -191,6 +191,14 @@ type Generator struct {
 	// [Generator.Columns], as the raw text of each name, or nil for an insert without a list, and its
 	// values, in place of a list and values at random. A list that it gives is not empty.
 	Insert func(table stmt.Name) (list []string, values []stmt.Value)
+	// Conflict, if not nil, gives the ON CONFLICT clause of an insert into the table, after its values
+	// and before its RETURNING, and whether it has one: the raw text of the name of each column of its
+	// Target, its Action, and for DO UPDATE its assignments and the conditions of its WHERE, as
+	// [Generator.Update] gives them, whose trees may hold a column of the row that the insert proposes,
+	// an [stmt.ExprExcluded] with the raw text of excluded as its Table and of the name of its column as
+	// its Column. The generator writes = or == in each assignment, and a value as a ? now and then, as
+	// for an update, the ? of the assignments before those of the conditions.
+	Conflict func(table stmt.Name) (stmt.Conflict, bool)
 	// Select, if not nil, gives the select list of a select of the table with [Generator.Columns], as
 	// the raw text of each name, or nil for *, in place of a select list at random.
 	Select func(table stmt.Name) []string
@@ -974,6 +982,65 @@ func (g *Generator) update(c *stmt.Update) []any {
 	return args
 }
 
+// conflict clause of an insert into the table, after its values and the arguments args of their
+// parameters, as [Generator.Conflict] gives it in given: ON CONFLICT, the columns of the target in
+// parentheses, and DO NOTHING, or DO UPDATE SET with the assignments and the WHERE of given. It gives
+// the typed form of the clause and the arguments with those of its parameters.
+func (g *Generator) conflict(table stmt.Name, given stmt.Conflict, args []any) (stmt.Conflict, []any) {
+	g.gap(true)
+	c := stmt.Conflict{Span: stmt.Span{Start: g.b.Len()}, Action: given.Action}
+	g.keyword("on")
+	g.gap(true)
+	g.keyword("conflict")
+	g.gap(false)
+	g.punct("(")
+	for i, n := range given.Target {
+		if i > 0 {
+			g.gap(false)
+			g.punct(",")
+		}
+		g.gap(false)
+		c.Target = append(c.Target, g.write(n.Raw))
+	}
+	g.gap(false)
+	g.punct(")")
+	g.gap(false)
+	g.keyword("do")
+	g.gap(true)
+	if given.Action == stmt.DoNothing {
+		g.keyword("nothing")
+		c.Span.End = g.b.Len()
+		return c, args
+	}
+	g.keyword("update")
+	g.gap(true)
+	g.keyword("set")
+	for i, a := range given.Set {
+		if i > 0 {
+			g.gap(false)
+			g.punct(",")
+		}
+		g.gap(true)
+		w := stmt.Assignment{Column: g.write(a.Column.Raw)}
+		g.gap(false)
+		if g.r.IntN(4) == 0 {
+			g.punct("==")
+		} else {
+			g.punct("=")
+		}
+		g.gap(false)
+		if a.Value.Expression.Present() {
+			w.Value, args = g.givenTerm(a.Value.Expression, args)
+		} else {
+			w.Value, args = g.term(a.Value.Value, args)
+		}
+		c.Set = append(c.Set, w)
+	}
+	c.Where, args = g.conditions(given.Where, false, table, nil, args)
+	c.Span.End = g.b.Len()
+	return c, args
+}
+
 // order of the select s, of slice 13, after its WHERE, after the arguments args of the parameters
 // before it, and the arguments with that of its LIMIT: the ORDER BY and the LIMIT that
 // [Generator.Order] gives, or with [Generator.OrderBy] ones at random, or none, without a draw.
@@ -1344,6 +1411,11 @@ func (g *Generator) statement(k Kind) (string, stmt.Statement, []any) {
 		}
 		g.gap(false)
 		g.punct(")")
+		if g.Conflict != nil {
+			if conflict, ok := g.Conflict(c.Table); ok {
+				c.Conflict, args = g.conflict(c.Table, conflict, args)
+			}
+		}
 		c.Returning = g.returning(c.Table, c.Columns)
 		s, span = c, &c.Span
 	case KindSelect:

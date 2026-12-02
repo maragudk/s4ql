@@ -6,13 +6,6 @@ Guidance for AI agents working in this repository. What the project is and what 
 
 Do not use your harness's internal or automatic memory for this project. Anything about how to work in this repository that is worth remembering between sessions goes in this section, so that it is versioned, visible to Markus, and shared by every agent. Add, update, and remove entries here as things change. Use the `memory` skill before adding, changing, or removing entries.
 
-### The project is named s4ql
-
-The project is named s4ql, short for "simple storage service + structured query language". It was first named sql4s3.
-
-- **Why:** Markus renamed it on 2026-11-10: "I updated the project name from sql4s3 to just s4ql". The module path is `maragu.dev/s4ql` and the repository is `maragudk/s4ql`. Markus also bought the domain s4ql.com that day, and for now it only redirects to the repository on GitHub.
-- **How to apply:** write s4ql in everything new. The notes in `docs/research/` and the kickoff transcript in `docs/conversations/` still say sql4s3, and they mean this project.
-
 ### Be ambitious; do not argue from human effort
 
 Do not use human-team effort or duration ("years of work", comparisons with how long a company took) as a reason to shrink the project's scope or to prefer a less ambitious design.
@@ -97,20 +90,6 @@ The second-opinion skill may be used whenever an independent view helps.
 - **Why:** Markus said on 2026-11-10: "Feel free to use second opinion skill whenever you want, but take results judiciously."
 - **How to apply:** use it for design decisions, stubborn bugs, and reviews. Treat the result as one input: check its claims before acting on them, and do not let it override what was agreed with Markus. The bugs that it reports are often true on paper and do not matter in practice. Markus on 2026-11-18: "be wary of theoretical-only bugs. Codex has a tendency towards that", and: "The bugs are often true, but insignificant. True on paper, but don't really matter. So make a judgment call for each reported issue." Decide for each reported issue whether it matters enough to fix, and leave the ones that do not.
 
-### Exported conversations go in `docs/conversations/`
-
-When Markus exports a conversation, move the export into `docs/conversations/` and commit it, without asking.
-
-- **Why:** Markus said on 2026-11-11: "every time I export a conversation, just move it (potentially overwriting another one if it's an update to a conversation) and commit."
-- **How to apply:** name the file by the date the conversation started and a short topic, like `2026-11-10-kickoff.txt`. If the export is a newer version of a conversation that is already there, overwrite that file. Since 2026-12-02 the harness exports by itself before every compaction, into `docs/conversations/drafts/`, and then sends the lead a message to commit it: move the draft out of `drafts/` under such a name and commit it as before. Nobody exports or compacts by hand any more; Markus: "we can let auto-compaction take over, and our export/compact dance disappears."
-
-### The lead's conversations with Markus can be read in `docs/conversations/`
-
-The exports in `docs/conversations/` are the full record of the lead's conversations with Markus, up to the moment of each export.
-
-- **Why:** a compacted session and a new session start from a summary, and a summary leaves things out. Markus asked on 2026-11-18 for a note that the conversations can always be found there, "in case the compacted session leaves out details".
-- **How to apply:** when a detail is missing after a compaction or in a new session, such as the exact wording of a decision or the reason for it, search the exports before guessing or asking Markus again. Spawn a small sub-agent for the search and have it report only the answer, with the quote that supports it. Do not read an export into your own context, because they are large. Markus on 2026-11-18: "That's also a good use case for a small subagent." What is in `docs/spec.md`, `docs/roadmap.md`, and `docs/todo/` is newer than a conversation where they differ.
-
 ### JSON is handled with `encoding/json/v2`
 
 Use `encoding/json/v2` and `encoding/json/jsontext` from the standard library for all JSON. Do not import `encoding/json`.
@@ -124,13 +103,6 @@ A builder gets a git worktree of its own when it is spawned, through the Agent t
 
 - **Why:** on 2026-11-12 the lead created the worktrees and switched between them while builders ran. One builder's working directory moved with the lead, and its writes and git commands in its own worktree were refused, so it could not commit its last diary step. Markus then said: "From now on maybe let builders create their worktrees?" A builder that got its own worktree the same day ran without friction.
 - **How to apply:** spawn builders and writers with worktree isolation. The builder writes the first step of the feature's diary from the requirements in its brief. The lead reviews a builder's branch from `main` with `git diff main...<branch>`, pushes it, and opens the pull request. After the merge, remove the worktree and the branch.
-
-### The lead delegates heavily, also small jobs
-
-The lead hands off not only building but the routine around it, to keep its own context for the conversation with Markus and for decisions.
-
-- **Why:** on 2026-11-20, after a long session in which the lead itself reviewed diffs, opened pull requests, waited for CI, merged, cleaned up, and checked each deploy of the site, Markus said: "Remember to delegate to subagents heavily to conserve your context. Doesn't have to be whole builders each time."
-- **How to apply:** give a small sub-agent, on a small model where that is enough, each job whose steps are known: taking a finished branch through its pull request, its checks, the merge, the cleanup, and the check of the deploy; a text change of a few lines; a search; reading a log. Its brief names the rules of this file that bind it, and asks for a report of a few lines. The lead keeps what needs judgement: what to build, whether a result is what Markus asked for, and anything that deviates from what was agreed.
 
 ### Large scratch files go on the larger disk of the Mac Mini
 
@@ -171,7 +143,7 @@ A test passes or fails for the same reason on every machine, however slow or loa
 
 ### On the Mac Mini, `fseventsd` grows under heavy file churn
 
-Point the temporary files of long runs that create and delete many files, such as mutation testing, at `/Volumes/990` with `GOTMPDIR` and `TMPDIR`. Since 2026-12-01 a hook of the fabrik plugin warns when `fseventsd`, swap, or free space on `/` crosses its limit (Markus: "It covers that now"), so nobody watches them by hand. On 2026-11-25 macOS's `fseventsd` reached 51 GB after four days of such runs, its swap left 4 GB free on the main disk, and only a restart of the machine gave it back. It is a known bug of macOS without a fix (https://developer.apple.com/forums/thread/849819), so it can be reduced and caught, not avoided. The lead restarts the daemon itself when the hook warns that it has passed about 10 GB (`top -l 1 -stats command,mem | grep fseventsd` shows it), with `sudo -n /usr/bin/killall fseventsd`, and tells Markus afterwards: on 2026-11-26 Markus installed a sudoers rule that allows the user `maragubot` exactly this command without a password ("Can we find a way for you to run that yourself?"), and launchd starts the daemon again at once, without disturbing running tests. No other `sudo` is available. If the restart fails, stop the runs so that they can resume, and tell Markus.
+When the fabrik hook warns that `fseventsd` has passed about 10 GB, the lead restarts it with `sudo -n /usr/bin/killall fseventsd`, the only `sudo` available, and tells Markus afterwards. If the restart fails, stop the runs so that they can resume, and tell Markus. Go's temporary files are on `/Volumes/990` for every project since 2026-12-02 (`go env GOTMPDIR`). A long run that creates and deletes many files of its own, such as with `t.TempDir()`, also gets `TMPDIR` pointed there for that run.
 
 ### Mutation testing runs in CI on demand, not as a step of each feature
 

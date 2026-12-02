@@ -648,6 +648,43 @@ func TestEngine_write(t *testing.T) {
 		is.True(t, errors.Is(f.stop, core.ErrStopped), "the stop came after the commit")
 	})
 
+	t.Run("should fail with the stop of the instance when closing empty rows of an uncommitted statement in a transaction, and succeed outside a transaction", func(t *testing.T) {
+		stop := fmt.Errorf("%w: local I/O failure", core.ErrStopped)
+		f := newFake().with("t1", []string{"v1"})
+		conn := newTestConn(f, bugs{})
+
+		outside, err := conn.Query(t.Context(), "insert into t1 (v1) values (1)")
+		is.NotError(t, err)
+		is.True(t, !outside.Holds())
+		is.Equal(t, 0, len(outside.Columns()))
+
+		is.NotError(t, conn.Begin(t.Context()))
+		inTx, err := conn.Query(t.Context(), "insert into t1 (v1) values (2)")
+		is.NotError(t, err)
+		is.True(t, !inTx.Holds())
+		is.Equal(t, 0, len(inTx.Columns()))
+
+		f.stop = stop
+		for row, err := range inTx.All() {
+			t.Fatal("a row:", row, err)
+		}
+		is.True(t, errors.Is(inTx.Close(), core.ErrStopped), "uncommitted statement in a transaction")
+		is.NotError(t, outside.Close(), "committed statement outside a transaction")
+
+		// A stop by the close of the database is no failure.
+		f.stop = fmt.Errorf("%w: %w", core.ErrStopped, core.ErrClosed)
+		is.NotError(t, inTx.Close())
+
+		// The keepRead planted bug does not hide the stop on empty rows that hold no read transaction.
+		f2 := newFake().with("t1", []string{"v1"})
+		c2 := newTestConn(f2, bugs{keepRead: true})
+		is.NotError(t, c2.Begin(t.Context()))
+		r2, err := c2.Query(t.Context(), "insert into t1 (v1) values (2)")
+		is.NotError(t, err)
+		f2.stop = stop
+		is.True(t, errors.Is(r2.Close(), core.ErrStopped))
+	})
+
 	t.Run("should fail with the stop of the instance for a statement of its own that does nothing in its write transaction", func(t *testing.T) {
 		d := &beginCounter{fake: newFake().with("t1", []string{"v1"})}
 		conn := newEngine(d, host.New(), Options{}).Conn()
