@@ -91,6 +91,9 @@ type answer struct {
 	backward *bool
 	// eval is the engine's evaluation error of arithmetic, or nil. It is not in the text of the answer.
 	eval *expr.Error
+	// result is the engine's result of the statement, or the zero value. It is not in the text of the
+	// answer.
+	result engine.Result
 }
 
 // String of the answer, which is what the tests compare between the engine and SQLite: its error, or
@@ -166,6 +169,21 @@ func (o *oracle) changes(t testing.TB) (changes, rowid int64) {
 	changes, rowid = o.counts.ColumnInt64(0), o.counts.ColumnInt64(1)
 	is.NotError(t, o.counts.Reset())
 	return changes, rowid
+}
+
+// setChanges of SQLite to n without changing its last insert rowid: by an insert of n rows into a
+// temporary table WITHOUT ROWID, after a delete of its rows.
+func (o *oracle) setChanges(t testing.TB, n int64) {
+	t.Helper()
+	if changes, _ := o.changes(t); changes == n {
+		return
+	}
+	is.Equal(t, "", o.unlimited(t, "create temp table if not exists s4ql_changes (x int primary key) without rowid").err)
+	is.Equal(t, "", o.unlimited(t, "delete from temp.s4ql_changes").err)
+	q := "with recursive c(x) as (select 1 union all select x + 1 from c where x < ?1) insert into temp.s4ql_changes select x from c where ?1 > 0"
+	is.Equal(t, "", o.unlimited(t, q, n).err, q)
+	changes, _ := o.changes(t)
+	is.Equal(t, n, changes, "SQLite's count of changes")
 }
 
 // prepare src, and finalize its statement without a step, so that nothing changes. It gives SQLite's
@@ -684,15 +702,19 @@ func (i *instance) query(src string, args ...int64) answer {
 func (i *instance) queryValues(src string, args []*s4qlpb.Value) answer {
 	i.t.Helper()
 	rows, err := i.c.Query(i.t.Context(), src, args...)
+	var res engine.Result
 	if rows != nil {
-		if res := rows.Result(); res.SetsChanges {
+		res = rows.Result()
+		if res.SetsChanges {
 			i.changes = res.Changes
 		}
 	}
 	if err != nil {
-		return i.errAnswer(src, err)
+		a := i.errAnswer(src, err)
+		a.result = res
+		return a
 	}
-	var a answer
+	a := answer{result: res}
 	var columns []string
 	for _, c := range rows.Columns() {
 		columns = append(columns, c.Name+" "+c.DeclType)
@@ -706,7 +728,9 @@ func (i *instance) queryValues(src string, args []*s4qlpb.Value) answer {
 	}
 	for row, err := range rows.All() {
 		if err != nil {
-			return i.errAnswer(src, err)
+			a := i.errAnswer(src, err)
+			a.result = res
+			return a
 		}
 		values := make([]string, len(row))
 		for j, v := range row {
@@ -734,9 +758,11 @@ func (i *instance) execValues(src string, args []*s4qlpb.Value) answer {
 		i.sets++
 	}
 	if err != nil {
-		return i.errAnswer(src, err)
+		a := i.errAnswer(src, err)
+		a.result = res
+		return a
 	}
-	return answer{}
+	return answer{result: res}
 }
 
 // errAnswer of the engine's error err for src, as [errAnswer] gives it, or, for an instance with a
@@ -1238,12 +1264,25 @@ func (p *pair) step(c stmttest.Call) string {
 	check := p.checkType
 	switch {
 	case upsert != nil:
-		check = func(c stmttest.Call, args []any, got answer) (string, string) { return p.checkUpsert(c, upsert, args, got) }
+		check = func(c stmttest.Call, args []any, got answer) (string, string) {
+			return p.checkUpsert(c, upsert, args, got)
+		}
 	case s != nil && expressed(s):
-		check = func(c stmttest.Call, args []any, got answer) (string, string) { return p.checkArithmetic(c, s, args, got) }
+		check = func(c stmttest.Call, args []any, got answer) (string, string) {
+			return p.checkArithmetic(c, s, args, got)
+		}
 	}
 	if kind, failure := check(c, args, got); kind != "" || failure != "" {
 		if failure == "" {
+			if kind == excusedUpsertPart && got.err == tooBig {
+				// A text of DO UPDATE that is too long sets the count of changes to 0 in the engine,
+				// and the call did not run in SQLite, so SQLite's count is set to 0 to match.
+				if !got.result.SetsChanges || got.result.Changes != 0 || i.changes != 0 {
+					return fmt.Sprintf("%q: the engine's result is %+v (changes %v) after a text of DO UPDATE that is too long, and SQLite sets changes to 0", src, got.result, i.changes)
+				}
+				o.setChanges(t, 0)
+				p.prev = 0
+			}
 			p.y.excused(kind)
 		}
 		return failure

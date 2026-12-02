@@ -137,20 +137,9 @@ func (p *pair) upsertQuirk(src string, s *stmt.Insert, columns []stmttest.TableC
 		return a, changes
 	}
 	// The probes write, which sets SQLite's count of changes, so the count is set back once they have
-	// run: by an insert of as many rows into a temporary table WITHOUT ROWID, which has no rowid to
-	// change, after a delete of its rows.
+	// run.
 	before, _ := o.changes(t)
-	defer func() {
-		if changes, _ := o.changes(t); changes == before {
-			return
-		}
-		is.Equal(t, "", o.run(t, "create temp table if not exists s4ql_changes (x int primary key) without rowid").err)
-		is.Equal(t, "", o.run(t, "delete from temp.s4ql_changes").err)
-		q := "with recursive c(x) as (select 1 union all select x + 1 from c where x < ?1) insert into temp.s4ql_changes select x from c where ?1 > 0"
-		is.Equal(t, "", o.run(t, q, before).err, q)
-		changes, _ := o.changes(t)
-		is.Equal(t, before, changes, "SQLite's count of changes after the probes")
-	}()
+	defer o.setChanges(t, before)
 	// The rule evaluates an operator with a column only on a conflict: where the table has a row of
 	// the key of the proposed row, and SQLite takes the row, as the engine has checked it before it
 	// computes such an operator. An operator without a column, also inside an expression with one, is
@@ -1206,6 +1195,55 @@ func TestPair_upsert(t *testing.T) {
 			delete(y2, "excused: "+excusedLong)
 			delete(y2, "excused: "+excusedLongChange)
 		}
+	})
+
+	t.Run("should keep SQLite's count of changes in sync with the engine after an excused too-long part of DO UPDATE", func(t *testing.T) {
+		const limit = 1000
+		x, y := strings.Repeat("x", 600), strings.Repeat("y", 600)
+		counts := tally{}
+		p := newPair(t, newInstanceLimited(t, engine.Options{}, nil, limit), counts)
+		for _, src := range []string{
+			"create table q (id text primary key, a text, b text) strict, without rowid",
+			"insert into q values ('1', 'x', 'y')",
+		} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
+		}
+		is.Equal(t, int64(1), p.i.changes)
+
+		// With a conflict, via Exec: the too-long part of DO UPDATE is excused and sets changes to 0,
+		// so an immediate SELECT and a following error see matching counts of changes.
+		c := stmttest.Call{
+			Src:  "insert into q (id, a) values ('1', 'p') on conflict (id) do update set a = ? || ? || a",
+			Args: []any{x, y},
+		}
+		is.Equal(t, "", p.step(c), c.Src)
+		is.Equal(t, 1, counts["excused: "+excusedUpsertPart])
+		is.Equal(t, int64(0), p.i.changes)
+		is.Equal(t, "", p.step(stmttest.Call{Src: "select * from q", Query: true, Supported: true}))
+		is.Equal(t, int64(0), p.prev)
+		changes, rowid := p.o.changes(t)
+		is.Equal(t, int64(0), changes)
+		is.Equal(t, int64(0), rowid)
+		is.Equal(t, "", p.step(stmttest.Call{Src: "select * from nosuch", Query: true, Supported: true}))
+
+		// Without a conflict, via Query (RETURNING): inserting a row first leaves changes at 1, and an
+		// immediate SELECT after the excused upsert sees matching counts of changes.
+		is.Equal(t, "", p.step(stmttest.Call{Src: "insert into q values ('2', 'x', 'y')", Supported: true}))
+		is.Equal(t, int64(1), p.i.changes)
+		c = stmttest.Call{
+			Src:   "insert into q (id, a) values ('9', 'p') on conflict (id) do update set a = lower(? || ?) returning *",
+			Args:  []any{x, y},
+			Query: true,
+		}
+		is.Equal(t, "", p.step(c), c.Src)
+		is.Equal(t, 2, counts["excused: "+excusedUpsertPart])
+		is.Equal(t, int64(0), p.i.changes)
+		is.Equal(t, "", p.step(stmttest.Call{Src: "select * from q", Query: true, Supported: true}))
+		is.Equal(t, int64(0), p.prev)
+		changes, rowid = p.o.changes(t)
+		is.Equal(t, int64(0), changes)
+		is.Equal(t, int64(0), rowid)
+		is.Equal(t, p.o.state(t), p.i.state())
 	})
 
 	t.Run("should fail a refusal that is none of the rules', a refusal that was due and not given, and an evaluation error that SQLite does not justify", func(t *testing.T) {
