@@ -2287,8 +2287,10 @@ func (p *pair) finish() string {
 func (p *pair) compare(src string, c call, supported bool, runs [][]any, got outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
-	if s, err := stmt.Check(src); err == nil && s != nil {
-		if sel, ok := s.(*stmt.Select); ok && !sel.HasTable() && !got.notSupported() && !strings.HasPrefix(got.err, wrongArguments) {
+	// Another number of arguments than parameters goes to [pair.checkArguments], since SQLite does
+	// not run the statement with them.
+	if s, err := stmt.Check(src); err == nil && s != nil && !strings.HasPrefix(got.err, wrongArguments) {
+		if sel, ok := s.(*stmt.Select); ok && !sel.HasTable() && !got.notSupported() {
 			if name, ok := missingWithoutFrom(sel); ok {
 				if failure, ok := p.quoted(src, got, name); ok {
 					return failure
