@@ -262,11 +262,11 @@ func (a Action) check(instances int) error {
 	case !ok:
 		return fmt.Errorf("no action is called %q", a.Do)
 	case needsInstance && !validInstance(a.Instance, instances):
-		return fmt.Errorf("%v needs an instance from a to %v, and has %q", a.Do, instanceName(instances-1), a.Instance)
+		return fmt.Errorf("%v needs an instance from a to %v, and has %q", a.Do, instanceName(max(0, instances-1)), a.Instance)
 	case !needsInstance && a.Instance != "" && a.Do != "loseAnswer" && a.Do != "failRequest":
 		return fmt.Errorf("%v is for no instance, and has %q", a.Do, a.Instance)
 	case a.Instance != "" && !validInstance(a.Instance, instances):
-		return fmt.Errorf("%v is for an instance from a to %v, and has %q", a.Do, instanceName(instances-1), a.Instance)
+		return fmt.Errorf("%v is for an instance from a to %v, and has %q", a.Do, instanceName(max(0, instances-1)), a.Instance)
 	case a.Do != "sql" && a.SQL != "":
 		return fmt.Errorf("%v takes no sql", a.Do)
 	}
