@@ -348,9 +348,167 @@ func TestEngine_selectList(t *testing.T) {
 		}
 	})
 
+	t.Run("should give one row for a select without FROM, with SQLite's names, no declared types, and its values of every type", func(t *testing.T) {
+		w := newSelectListTrio(t, 0)
+		for _, src := range []string{
+			"select 1",
+			"select 'test' as value",
+			"select 1, 1.5, 'x', x'ff', x'', null, -1, -0.0, 9223372036854775807, -9223372036854775808",
+			"select 1 + 2 * 3, (1 + 2) * 3, 7 / 2, 7.0 / 2, -(1 - 3), 1e300 * 10 / 1e300",
+			"select 'a' || 'b', lower('ÄB'), hex('é'), hex(x'00ff'), lower('x' || 'Y') as l",
+			"select 1 as a, 2 as a, 3 as \"A b\", 4 as k",
+			"select 1  +  1 /* c */ , 2 -- c\n",
+			"select 4 /* e */ ",
+			"SELECT (1 + 1), 2 AS v;",
+		} {
+			w.same(false, src)
+		}
+		for _, args := range [][]any{{int64(5), "a", nil}, {1.5, "", []byte{1}}, {int64(-1), "ÄB", int64(0)}, {nil, "x", 2.5}} {
+			w.same(false, "select ? + 1 as n, lower(?), null, ?", args...)
+			w.same(false, "select ?, ?, ?", args...)
+		}
+		w.same(false, "select ? || 'x' as s, hex(?)", "a", []byte{0, 1})
+	})
+
+	t.Run("should give SQLite's errors of a select without FROM: too many columns, then no tables specified for *, then no such column for the first name", func(t *testing.T) {
+		w := newSelectListTrio(t, 0)
+		for _, src := range []string{
+			"select *",
+			"select * ;",
+			"select 1, *",
+			"select *, *",
+			"select nope, *",
+			"select nope + 1, *, 1 as n",
+			"select nope",
+			"select k",
+			"select 1, k, nope",
+			"select k + 1",
+			"select 1 + 2 * k",
+			"select lower(s)",
+			"select hex(nope) || s",
+			`select "nope"`,
+			`select "k" + 1 as n`,
+			"select 1 as a, a",
+			"select a, 1 as a",
+			"select " + strings.Repeat("1, ", 1999) + "1",
+			"select " + strings.Repeat("1, ", 2000) + "1",
+			"select " + strings.Repeat("nope, ", 2000) + "nope",
+			"select " + strings.Repeat("1, ", 2000) + "*",
+			"select " + strings.Repeat("1, ", 2001) + "*",
+			"select *, " + strings.Repeat("nope, ", 2000) + "nope",
+		} {
+			w.same(false, src)
+		}
+	})
+
+	t.Run("should refuse WHERE, ORDER BY, and LIMIT of a select without FROM, and every result column that a select with FROM refuses", func(t *testing.T) {
+		w := newSelectListTrio(t, 0)
+		w.refused("WHERE without FROM", "where", "select 1 where 1")
+		w.refused("WHERE without FROM", "where", "select ? + 1 as n where ? > 0", int64(1), int64(2))
+		// The pass refuses the WHERE before the engine looks for a name, where SQLite gives `no such
+		// column`, which is no syntax error.
+		for _, i := range []*instance{w.byKey, w.all} {
+			is.Equal(t, "s4ql: not supported: WHERE without FROM (at offset 9)", i.query("select k where 0").message)
+		}
+		w.refused("ORDER BY without FROM", "order", "select 1 as n order by n")
+		w.refused("LIMIT without FROM", "limit", "select 1 limit 1")
+		w.refused("function other than lower or hex", "count", "select count(*)")
+		w.refused("function other than lower or hex", "abs", "select 1, abs(-1) where 1")
+		w.refused("alias without AS", "n", "select 1 n")
+		w.refused("DISTINCT or ALL", "distinct", "select distinct 1")
+		w.refused("comparison as a result column", "1 = 1", "select 1 = 1")
+		w.refused("comparison as a result column", "null is", "select null is null")
+		w.refused("parentheses", "(1)", "select (1)")
+		w.refused("EXISTS", "exists", "select exists (select 1)")
+		w.refused("GROUP BY clause", "group", "select 1 group by 1")
+		w.refused("compound SELECT", "union", "select 1 union select 2")
+		w.refused("SELECT without FROM", ")", "select * from t where k = (select k)")
+		w.refused("result column other than a column or *", "1)", "select * from t where k = (select 1)")
+		w.refused("TRUE or FALSE", "true", "select true")
+		w.refused("string in arithmetic", "'a'", "select 'a' + 1")
+		// SQLite's syntax error comes before any refusal.
+		w.same(false, "select 1 where")
+		w.same(false, "select 1 from")
+	})
+
+	t.Run("should refuse an argument of a type that its place in a select without FROM does not take, when the statement runs", func(t *testing.T) {
+		w := newSelectListTrio(t, 0)
+		for _, c := range []struct {
+			src  string
+			args []any
+			want string
+		}{
+			{"select ? + 1", []any{"x"}, "s4ql: not supported: argument 1 in arithmetic, which is text (at offset 7)"},
+			{"select 1, lower(?)", []any{int64(1)}, "s4ql: not supported: argument 1 in a call of lower, which is an integer (at offset 16)"},
+			{"select ?, ? || 'a'", []any{int64(1), []byte{1}}, "s4ql: not supported: argument 2 in a concatenation, which is a blob (at offset 10)"},
+		} {
+			is.Equal(t, "", w.o.run(t, c.src, oracleArgs(c.args)...).err, c.src)
+			for _, i := range []*instance{w.byKey, w.all} {
+				got := i.queryValues(c.src, values(c.args))
+				is.Equal(t, "not supported", got.err, c.src)
+				is.Equal(t, c.want, got.message, c.src)
+			}
+		}
+	})
+
+	t.Run("should compute an expression of a select without FROM when its row is given, so that its evaluation error comes from the first Next", func(t *testing.T) {
+		w := newSelectListTrio(t, 0)
+		for _, c := range []struct {
+			src  string
+			args []any
+		}{
+			{src: "select 1 / (1 - 1)"},
+			{src: "select 1, 9223372036854775807 + 1 as n"},
+			{src: "select ? / ?", args: []any{int64(1), int64(0)}},
+			{src: "select 'x', -(-9223372036854775807 - 1)"},
+			{src: "select 1e308 * 10"},
+		} {
+			for _, i := range []*instance{w.byKey, w.all} {
+				rows, err := i.c.Query(t.Context(), c.src, values(c.args)...)
+				is.NotError(t, err, c.src)
+				n := 0
+				for _, err := range rows.All() {
+					is.True(t, errors.Is(err, expr.ErrEvaluation), fmt.Sprint(c.src, err))
+					n++
+				}
+				is.Equal(t, 1, n, c.src)
+			}
+		}
+	})
+
+	t.Run("should give SQLite's string or blob too big for a name, a literal, or an argument of a select without FROM longer than the limit", func(t *testing.T) {
+		w := newSelectListTrio(t, 1000)
+		long := strings.Repeat("a", 1001)
+		sum := "1" + strings.Repeat(" + 1", 250)
+		for _, c := range []struct {
+			src  string
+			args []any
+		}{
+			{src: "select 1 as " + long[:1000]},
+			{src: "select 1 as " + long},
+			{src: "select " + sum},
+			{src: "select " + sum + " as n"},
+			{src: "select '" + long[:1000] + "'"},
+			{src: "select '" + long + "' as n"},
+			{src: "select 'b' || '" + long + "' as n"},
+			{src: "select ? as n", args: []any{long}},
+			{src: "select ? as n", args: []any{long[:1000]}},
+			{src: "select ? || 'x' as n", args: []any{long[:999]}},
+			{src: "select ? || 'xy' as n", args: []any{long[:999]}},
+			{src: "select hex(?) as n", args: []any{long[:500]}},
+			{src: "select hex(?) as n", args: []any{long[:501]}},
+			{src: "select 1 as n, nope as " + long},
+		} {
+			w.same(false, c.src, c.args...)
+		}
+	})
+
 	t.Run("should give the plan of the select list", func(t *testing.T) {
 		s, err := stmt.Check("select v + ? as n, lower(w), v, *, 'x' from t order by n desc, v")
 		is.NotError(t, err)
 		is.Equal(t, "query\n  project (v + ?1) as n, lower(w), v, *, 'x'\n    order by n (result 1) desc, v\n      scan t\n", engine.Format(engine.NewPlan(s)))
+		s, err = stmt.Check("select ? + 1 as n, lower(?), null")
+		is.NotError(t, err)
+		is.Equal(t, "query\n  project (?1 + 1) as n, lower(?2), null\n    values ()\n", engine.Format(engine.NewPlan(s)))
 	})
 }

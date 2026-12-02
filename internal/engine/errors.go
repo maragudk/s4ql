@@ -267,6 +267,11 @@ func noSuchColumn(table, column string) error {
 	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: fmt.Sprintf("table %v has no column named %v", table, column), Offset: -1}
 }
 
+// noTablesSpecified is `no tables specified`, for a `*` in the select list of a select without FROM.
+func noTablesSpecified() error {
+	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "no tables specified", Offset: -1}
+}
+
 // noSuchResultColumn is `no such column: %s`, for the name of a column of a select list or of a
 // condition that the table does not have, with the value of the name. For a name in double quotes, SQLite, whose build
 // takes double quotes for names only, adds that it may have been meant as a string: `no such column:

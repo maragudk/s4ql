@@ -5231,6 +5231,16 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select v1 || 'x' from t1",
 		"select 6 / (v1 - v1) as n from t1 order by n",
 		"select v1 + 1 as n from t1 where n > 0",
+		// A select without FROM, which the pair judges by [pair.checkSelectList], or as any other
+		// statement where SQLite gives `no tables specified` or `no such column`.
+		"select 1",
+		"select ? + 1 as n, lower(?), null",
+		"select 'test' as value",
+		"select 1 / (1 - 1)",
+		"select *",
+		"select v1",
+		"select 1 where 1",
+		"select 1 as n order by n limit 1",
 	} {
 		add(src, i%2 == 1)
 	}

@@ -4420,6 +4420,28 @@ var sequences = map[string][]step{
 		{callQuery, "select n + 1 as m from t3 where m > 1", `query: query failed with s4ql: not supported: alias in WHERE (at offset 32)`},
 		{callExec, "select k + 1 from t3", `exec: 1 affected, last insert id 0`},
 	},
+	// A select without FROM, which [pair.checkSelectList] judges, outside a transaction and in both
+	// kinds.
+	"a select without FROM": {
+		{callQuery, "select 1", `query: columns "1" of types "", rows ["int64:1"]`},
+		{callQueryRow, "select 'test' as value", `query row: row ["string:test"]`},
+		{callPrepareQuery, "select 1 + 1 as n, lower('AB'), null, x'00', 1.5", `prepare, query: columns "n,lower('AB'),null,x'00',1.5" of types ",,,,", rows ["int64:2" "string:ab" "<nil>:<nil>" "[]uint8:[0]" "float64:1.5"]`},
+		{callQueryArgument, "select ? + 1 as n", `query with an argument: columns "n" of types "", rows ["int64:2"]`},
+		{callExec, "select 1", `exec: 0 affected, last insert id 0`},
+		{callExecArgument, "select ? / 0.5", `exec with an argument: 0 affected, last insert id 0`},
+		{callQuery, "select 1 / (1 - 1)", `query: rows failed with s4ql: division by zero in / (at offset 7)`},
+		{callQuery, "select *", `query: query failed with 1/1: no tables specified`},
+		{callQuery, "select k", `query: query failed with 1/1: no such column: k`},
+		{callQuery, "select 1 where 1", `query: query failed with s4ql: not supported: WHERE without FROM (at offset 9)`},
+		{callBegin, "", `begin`},
+		{callQuery, "select 1 as n", `query: columns "n" of types "", rows ["int64:1"]`},
+		{callStmtQuery, "select 2 as n", `prepare outside, query in the transaction: columns "n" of types "", rows ["int64:2"]`},
+		{callCommit, "", `commit`},
+		{callBeginReadOnly, "", `begin read-only`},
+		{callQueryRow, "select 3 as n", `query row: row ["int64:3"]`},
+		{callBeside, "select 4 as n", `query beside the transaction: columns "n" of types "", rows ["int64:4"]`},
+		{callRollback, "", `rollback`},
+	},
 	// Arithmetic, and a column compared with and set from a column: what s4ql computes is SQLite's,
 	// its refusals of types are those of its rules, and an evaluation error, which changes nothing, is
 	// justified by SQLite's own result of the operator, also in one run of a prepared statement run

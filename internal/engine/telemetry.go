@@ -48,13 +48,14 @@ const (
 	// attrKind is the kind of the statement: create_table, drop_table, create_index, drop_index,
 	// insert, update, delete, or select.
 	attrKind = "statement.kind"
-	// attrTable is the name of the table that the statement names, as its value. A drop index names
-	// none, and has the empty name.
+	// attrTable is the name of the table that the statement names, as its value. A drop index and a
+	// select without FROM name none, and have the empty name.
 	attrTable = "statement.table"
 	// attrAccess is how a select, an update, or a delete read the rows of its table, as the rules of
 	// [chooseAccess] chose it: none, for no row at all, primary_key, for a get or a scan by the primary
 	// key, index, for a scan by an index, or full_scan. A statement that failed before the choice has
-	// none of the three attributes of its reading.
+	// none of the three attributes of its reading, and nor has a select without FROM, which reads no
+	// table.
 	attrAccess = "statement.access"
 	// attrIndex is the name of the index of an access by an index, as the index was created, and the
 	// name of the index that a create index or a drop index names, as its value.

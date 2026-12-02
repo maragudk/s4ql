@@ -1799,7 +1799,10 @@ func TestBuild(t *testing.T) {
 		}{
 			{name: "a query of VALUES", plan: &Query{Root: &Values{Rows: one}}, err: "a query of a node of type *engine.Values"},
 			{name: "a projection of no columns", plan: &Query{Root: &Project{Source: &Scan{Table: stmt.Name{Value: "t"}}}}, err: "a projection of no columns"},
-			{name: "a projection of VALUES", plan: &Query{Root: &Project{Source: &Values{Rows: one}, Star: true}}, err: "a projection of a node of type *engine.Values"},
+			{name: "a projection of VALUES of a value", plan: &Query{Root: &Project{Source: &Values{Rows: one}, Star: true}}, err: "a projection of values other than one row of none"},
+			{name: "a projection of VALUES of two rows", plan: &Query{Root: &Project{Source: &Values{Rows: [][]Expr{{}, {}}}, Results: []ResultColumn{{Value: &Integer{Value: 1}}}}}, err: "a projection of values other than one row of none"},
+			{name: "a projection of VALUES of no row", plan: &Query{Root: &Project{Source: &Values{}, Results: []ResultColumn{{Value: &Integer{Value: 1}}}}}, err: "a projection of values other than one row of none"},
+			{name: "a projection of no columns of VALUES", plan: &Query{Root: &Project{Source: &Values{Rows: [][]Expr{{}}}}}, err: "a projection of no columns"},
 			{name: "an insert from a table", plan: &Insert{Table: stmt.Name{Value: "t"}, Columns: v, Source: &Scan{Table: stmt.Name{Value: "u"}}}, err: "an insert from a node of type *engine.Scan"},
 			{name: "an insert of two rows", plan: &Insert{Table: stmt.Name{Value: "t"}, Columns: v, Source: &Values{Rows: [][]Expr{{&Integer{Value: 1}}, {&Integer{Value: 2}}}}}, err: "an insert of 2 rows"},
 			{name: "an insert of no rows", plan: &Insert{Table: stmt.Name{Value: "t"}, Columns: v, Source: &Values{}}, err: "an insert of 0 rows"},

@@ -38,6 +38,10 @@ import (
 // of the third row comes with that row. An expression that the ORDER BY sorts by through its alias
 // is computed for every row that passes the WHERE, before any row is given, as SQLite computes the
 // keys of its sort: see [sortRows]. Its value serves the result column too.
+//
+// A select without FROM projects one row of no values, as [build.withoutTable] builds it. It reads
+// no table, but it is a read like any other: it runs in a read transaction, which needs the instance
+// to serve.
 
 // tooManyResults gives SQLite's `too many columns in result set` for the select list of p, on a
 // table of width columns, if it has more than 2,000 columns, SQLite's limit, each * counting as
@@ -62,6 +66,68 @@ func tooManyResults(p *Project, width int) error {
 		return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "too many columns in result set", Offset: -1}
 	}
 	return nil
+}
+
+// withoutTable: the rows of the projection n of the rows of v, which are one row of no values, of a
+// select without FROM. It checks in SQLite's order: `too many columns in result set` above 2,000
+// result columns, a `*` counting as none; then `no tables specified` for a `*` anywhere in the list,
+// which SQLite gives as it expands the list, before it resolves a name; then `no such column` for the
+// first name, as [newResultList] gives it on a table of no columns; then the lengths and the types of
+// the list, as for a select with FROM. Each value is computed as there: a literal or a parameter
+// alone here, an expression when the row is given.
+func (b build) withoutTable(n *Project, v *Values) (source, error) {
+	if len(v.Rows) != 1 || len(v.Rows[0]) != 0 {
+		return nil, internalError("a projection of values other than one row of none")
+	}
+	if err := tooManyResults(n, 0); err != nil {
+		return nil, err
+	}
+	star := n.Star
+	for _, c := range n.Results {
+		star = star || c.Star
+	}
+	switch {
+	case star:
+		return nil, noTablesSpecified()
+	case len(n.Columns) > 0:
+		return nil, noSuchResultColumn(n.Columns[0])
+	case n.Results == nil:
+		return nil, internalError("a projection of no columns")
+	}
+	none := &s4qlpb.CreateTable{}
+	list, err := newResultList(n, none)
+	if err != nil {
+		return nil, err
+	}
+	if err := list.lengths(b.args, b.limit); err != nil {
+		return nil, err
+	}
+	if err := list.bind(none, b.args, b.limit); err != nil {
+		return nil, err
+	}
+	return &resultRows{src: oneRow{}, list: list}, nil
+}
+
+// oneRow gives one row of no values, the row of a select without FROM, unless the context has ended.
+// It reads no table, so it has no scan.
+type oneRow struct{}
+
+func (oneRow) scanned() *scan {
+	return nil
+}
+
+func (oneRow) columns() []Column {
+	return nil
+}
+
+func (oneRow) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		if err := ctx.Err(); err != nil {
+			yield(nil, err)
+			return
+		}
+		yield([]*s4qlpb.Value{}, nil)
+	}
 }
 
 // resultList of a query of [Project.Results], as the build resolves it on the table of its scan.
@@ -90,15 +156,14 @@ type resultItem struct {
 	key        int
 }
 
-// newResultList of the select list of p, on the table of the scan s: SQLite's `no such column` for
-// the first result column, in the order of the text, that names a column that the table does not
-// have, as [resolver.all] gives it for an expression. The column of `*` and of a column alone has the
-// name of the column in the table, and its declared type; a column with an alias has the alias as
-// its name, and a value without one its [ResultColumn.Text], with no declared type.
-func newResultList(p *Project, s *scan) (*resultList, error) {
-	t := s.table
+// newResultList of the select list of p, on the table t: SQLite's `no such column` for the first
+// result column, in the order of the text, that names a column that the table does not have, as
+// [resolver.all] gives it for an expression. The column of `*` and of a column alone has the name of
+// the column in the table, and its declared type; a column with an alias has the alias as its name,
+// and a value without one its [ResultColumn.Text], with no declared type.
+func newResultList(p *Project, t *s4qlpb.CreateTable) (*resultList, error) {
 	of := columnPositions(t)
-	columns := s.columns()
+	columns := tableColumns(t)
 	r := &resultList{results: p.Results, aliases: map[string]bool{}}
 	found := func(name stmt.Name) bool {
 		_, ok := of[name.Fold()]
