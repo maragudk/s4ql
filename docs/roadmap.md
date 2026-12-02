@@ -9,7 +9,7 @@ A piece of work is named by its feature, such as "upserts", and no longer by a n
 | Area | Supported now | Decided next |
 | --- | --- | --- |
 | [Expressions and functions](#expressions-and-functions) | Literals, `null`, and `?`. Arithmetic (`+`, `-`, `*`, `/`, and a unary `-` on integers and reals) and text (`\|\|`, `lower`, and `hex`), in `set` and in `where` (also in `do update`). Arithmetic has generated checks, seven planted bugs, the driver's generated test, and mutation testing; text has generated checks in the evaluator and the engine. | The planted bugs and driver's generated test of text. More operators and functions, and expressions in more places. The evaluator is s4ql's own, in Go. SQLite's answer or an error. Time and randomness from the host. |
-| [Reading](#reading) | `select` from one table, with expressions and `as` aliases in the select list, `where`, `order by` (also of an alias), `limit`, and a scalar subquery in the `where`. | Operators of s4ql's own for grouping and joining. |
+| [Reading](#reading) | `select` from one table, with expressions and `as` aliases in the select list, `where`, `order by` (also of an alias), `limit`, and a scalar subquery in the `where`; and `select` of values without `from`, such as `select 1`. | `exists`, then the aggregates. Operators of s4ql's own for grouping and joining. |
 | [Writing](#writing) | `insert` of one row, `update`, `delete`, `returning`, and upserts: `on conflict (key) do nothing` and `do update`, checked against SQLite case by case. | The generated checks of upserts. Several rows per `insert`. |
 | [Schema](#schema) | `strict, without rowid` tables with one key column, defaults, indexes, and `if not exists`. | `strict, without rowid` with a primary key stays required. |
 | [The driver](#the-driver) | `s4ql.Open`, `?`, five kinds of argument, transactions, and several statements in one `Exec`, with hand-written tests, a generated workload, the driver's generated comparison with mattn, the engine's differential tests, the simulation with seven planted bugs, and mutation testing. | Other parameter forms (`$1`, `:name`) and Go types (`time.Time`) when needed. A statement while rows of the same transaction are open stays refused. |
@@ -114,6 +114,7 @@ A milestone is a goal that several pieces of work lead to. It helps to choose wh
 
 - `select` of named columns, in any order and also more than once, or of `*`, from one table (slice 5).
 - An expression in the select list, of literals, `?`, columns, arithmetic, `||`, `lower`, and `hex`, mixed with columns and `*`, and an alias with `as` on any result column (the select list, step 1, 2026-12-02). `order by` may name an alias, which wins over a column of its name, the first of two equal aliases winning, as in SQLite. A column of the result is named by its alias, its column, or the text of its expression, as SQLite names it. An alias in the `where`, an alias without `as`, an alias in single quotes, brackets, or backticks, and an alias after `*` in `order by` are refused; see [todo/select-list.md](todo/select-list.md).
+- A `select` without `from`, of the values that a select list takes, such as `select 1` and `select ? + 1 as n, lower(?), null`, which gives one row (the select list, step 2, 2026-12-02). It is a read like any other, which needs the instance to serve. SQLite's `no tables specified` for a `*` and `no such column` for a name; `where`, `order by`, and `limit` on it, and a subquery without `from`, are refused; see [todo/select-list.md](todo/select-list.md).
 - `where` with comparisons of a column, or an expression of arithmetic or text with a column, with a literal, a `?`, a scalar subquery, a column, or an expression of the same type, with either side first, by `=`, `==`, `!=`, `<>`, `<`, `<=`, `>`, and `>=`; `is null` and `is not null`; all joined by `and` (slices 7, 12, and 15, arithmetic, and text).
 - `order by` one or more columns, each `asc` or `desc`, and `limit` with a number or a `?` (slice 13). A `limit`, of a `select` or of a subquery, needs an `order by` that holds every column of the primary key, so that no two of its rows tie, and is refused otherwise, also without `order by`; see [Slice 13](#slice-13-order-by-and-limit-on-select). Built on 2026-11-30, as a trial.
 - The scalar subquery is a `select` of one column from one table, in the `where` of a `select`, an `update`, or a `delete` (slice 15). It is built in the statement pass, the engine, and the driver. Its generated workload, simulation with planted bugs, driver test, and mutation testing are done.
@@ -124,7 +125,7 @@ A milestone is a goal that several pieces of work lead to. It helps to choose wh
 - Grouping and joining get operators of s4ql's own, in Go, on top of the ordered scans and the lookups by key that the cache gives. Sorting stays an ordered scan of the cache. Agreed by Markus on 2026-11-24.
 - An operator that holds rows has a limit on its memory; see [Limits of the core](#limits-of-the-core).
 
-**Planned next,** as steps 2 and 3 of the select list: a `select` without `from` and `exists`, and then the aggregates.
+**Planned next,** as step 3 of the select list: `exists`, with a comparison as a result column, and then the aggregates.
 
 **Undecided:** which shapes come, and in which order. Among them are `group by`, the forms of `join`, `distinct`, `offset`, `in (select ...)`, `union`, and `or`, `not`, and parentheses in a `where`.
 
@@ -764,3 +765,17 @@ select v1 + 1 as n, lower(v2), v1, * from t1 where v1 > ? order by n, v1 limit 3
 
 - An expression or an alias with `as` as a result column of `select ... from`, mixed with columns and `*`; `order by` of an alias; SQLite's names and declared types of the columns.
 - Refused: an alias in the `where`, without `as`, in single quotes, brackets, or backticks, or after `*` in `order by`; aggregates, `count(*)` included; `distinct`; a comparison as a result column; and an expression or alias in `returning`.
+
+### The select list, step 2: a select without `from`
+
+Status: built on 2026-12-02, with hand-written tests in the statement pass, the engine, and the driver, and seeds of the fuzzed pairs; the generated checks are not done. [todo/select-list.md](todo/select-list.md) has the rules and the tests.
+
+```sql
+select 1;
+select 'test' as value;
+select ? + 1 as n, lower(?), null;
+```
+
+- A select list of values without `from` gives one row, through every path of a select in the driver, in a read transaction that needs the instance to serve; names and declared types as in step 1.
+- SQLite's errors: `too many columns in result set`, then `no tables specified` for a `*`, then `no such column` for a name.
+- Refused: `where`, `order by`, and `limit` without `from`, each by name, a subquery without `from`, and everything step 1 refuses.
