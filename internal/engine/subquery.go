@@ -11,16 +11,19 @@ import (
 )
 
 // The subqueries of a statement: the scalar subqueries of slice 15, and those of EXISTS. A scalar
-// subquery stands as the value of a comparison of the WHERE of a select, an update, or a delete. Its value is the value of its one column in the one row that it
-// gives, or NULL if it gives none; a subquery that gives a second row fails with an evaluation error
-// of s4ql's own, [ErrSubqueryRows], where SQLite takes its first row, which no order decides without
-// a LIMIT. The engine computes it once for each run of the statement, in the transaction of the
-// statement, before the statement reads or changes a row of its own table: so an update or a delete on
-// the table that the subquery reads sees the rows as they were before it.
+// subquery stands as the value of a comparison of the WHERE of a select, an update, or a delete. Its
+// value is the value of its one column in the one row that it gives, or NULL if it gives none; a
+// subquery that gives a second row fails with an evaluation error of s4ql's own, [ErrSubqueryRows],
+// where SQLite takes its first row, which no order decides without a LIMIT.
 //
 // The subquery of EXISTS stands as a result column of a select, or as a condition of the WHERE of a
 // select, an update, or a delete. Its value is 1 if a row of its table passes its WHERE, and 0
-// otherwise; it is computed once too, as [build.compute] says, and read as [build.exists] says.
+// otherwise, and it is read as [build.exists] says.
+//
+// The engine computes every subquery of a statement once for each run of the statement, in the order
+// of the text, in the transaction of the statement, before the statement reads or changes a row of
+// its own table, as [build.compute] says: so an update or a delete on the table that a subquery reads
+// sees the rows as they were before it.
 //
 // Its operators are built as a query's are, by the rules of [chooseAccess] for its conditions, and for
 // its ORDER BY where it has a LIMIT, which then needs a total order. It reads forward, without a draw

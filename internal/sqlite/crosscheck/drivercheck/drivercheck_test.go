@@ -2568,8 +2568,8 @@ const excusedExistsRefusal = "a write with EXISTS that s4ql refuses where SQLite
 // big`, as [excusedExists]. A write of which a run fails so in s4ql runs in mattn run by run: a run
 // that s4ql failed in a savepoint that is rolled back, by [upsertProbe], whose error must be s4ql's
 // where it has one, unless s4ql refused it and SQLite fails on a row that it writes, also with
-// `cannot store`, as [excusedExistsRefusal], and every other run as it is, so that both sides keep the same tables, which
-// [pair.compareChanged] compares.
+// `cannot store`, as [excusedExistsRefusal], and every other run as it is, so that both sides keep
+// the same tables, which [pair.compareChanged] compares.
 func (p *pair) checkExists(src string, c call, s stmt.Statement, runs [][]any, got outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
