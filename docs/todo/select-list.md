@@ -1,6 +1,6 @@
 # The select list
 
-A richer select list, in three steps. Step 1, built on 2026-12-02 on branch `select-list`, is expressions and `as` aliases as result columns of `select ... from <table>`. Markus agreed the step with the words "Leave out count(*) for now, otherwise agreed". Step 2, built on 2026-12-02 on branch `select-no-from`, is a `select` without `from`. Step 3 is `exists`, with a comparison as a result column; the aggregates come later.
+A richer select list, in three steps. Step 1, built on 2026-12-02 on branch `select-list`, is expressions and `as` aliases as result columns of `select ... from <table>`. Markus agreed the step with the words "Leave out count(*) for now, otherwise agreed". Step 2, built on 2026-12-02 on branch `select-no-from`, is a `select` without `from`. Step 3, built on 2026-12-03 on branch `select-exists`, is a comparison and `exists` as values. The aggregates come later.
 
 ## Step 1: expressions and aliases
 
@@ -93,7 +93,7 @@ Of its low findings, `resultList.first` was removed: an ORDER BY of an alias aft
   - wrong rows before an error, since the rows before an error and the position of the error are not compared;
   - values that the call never reads: through `Exec`, and in the driver's pair the rows of `QueryRow`, which are dropped on both sides.
   What the excuse keeps: where SQLite gives an error, the engine must give exactly that error, and where both give rows, the names, declared types, and multiset of rows must match.
-- **A comparison or `is` as a result column** is refused only because neither `stmt.Expression` nor the evaluator in `internal/expr` has a node that yields a value of 0, 1, or `null`; comparisons exist only as conditions of a `where`. Such a node would refuse operands of different types, and `is` and `is not` would never give `null`. `select exists (...)` needs the same node, so building comparisons as values first shares that work.
+- **A comparison or `is` as a result column** was built in step 3, with `exists`; see [Step 3](#step-3-comparisons-and-exists-as-values).
 - **`(v)` alone stays refused.** SQLite makes no node for parentheses, so `select (k) from t` is named `k`, with the declared type of `k`; named by its text, as other expressions are, it would be `(k)` with no declared type. Supporting it means unwrapping parentheses around a bare column to the column, with its name and declared type, and naming every other expression in parentheses by its text.
 - **The refusal "alias after * in ORDER BY" is stricter than it needs to be.** It refuses also where the table has no column of that name, such as `select *, k + 1 as n from t order by n`, which SQLite orders by the alias. The engine knows the table and could decide this case.
 - **The generated checks,** the planted bugs of the simulation, the driver's generated test, and mutation testing of this step are not done. The generators of `internal/sql/stmt/stmttest` write no expression or alias in the select list.
@@ -119,7 +119,7 @@ glue's ping is `select 1`, and its tests use `select 'test' as value`.
 
 ### What SQLite gives, and s4ql with it
 
-- A `*` anywhere in the list: `no tables specified`, also after a name that SQLite does not find (`select x, *`).
+- A `*` anywhere in the list: `no tables specified`, also after a name that SQLite does not find (`select x, *`). Since step 3, the `no such table` of a subquery of `exists` comes before it; see [Step 3](#step-3-comparisons-and-exists-as-values).
 - A name: `no such column: x`, for the first in the text, also where a table has a column of that name, and with the question about a string literal for a name in double quotes. An alias is no name there: `select 1 as a, a` gives `no such column: a`.
 - Above 2,000 result columns: `too many columns in result set`, before both, where a `*` counts as no column (`select 1, ..., 1, *` with 2,000 values gives `no tables specified`, with 2,001 the error of the columns).
 - Then the lengths and the types of the list, as in step 1, and SQLite's syntax errors before everything, such as `incomplete input` for `select 1 where`.
@@ -131,13 +131,13 @@ Each with s4ql's `not supported` error, at the first token of the clause:
 - `where`: "WHERE without FROM", also where SQLite gives `no such column` for a name of the select list (`select k where 0`), since that is no syntax error.
 - `order by`: "ORDER BY without FROM".
 - `limit`: "LIMIT without FROM".
-- Everything step 1 refuses keeps its name: an alias without `as` ("alias without AS"), aggregates and `count(*)` ("function other than lower or hex"), `distinct` ("DISTINCT or ALL"), a comparison or `is` ("comparison as a result column"), `(1)` ("parentheses"), `exists` ("EXISTS"), and so do the other clauses after a select list, such as `group by` ("GROUP BY clause") and `union` ("compound SELECT").
+- Everything step 1 refuses keeps its name: an alias without `as` ("alias without AS"), aggregates and `count(*)` ("function other than lower or hex"), `distinct` ("DISTINCT or ALL"), a comparison or `is` ("comparison as a result column"), `(1)` ("parentheses"), `exists` ("EXISTS"), and so do the other clauses after a select list, such as `group by` ("GROUP BY clause") and `union` ("compound SELECT"). Step 3 has since taken a comparison, `is null`, `is not null`, and `exists` as result columns; see [Step 3](#step-3-comparisons-and-exists-as-values).
 - **A subquery without `from`** stays refused as "SELECT without FROM", at its closing parenthesis: `where k = (select k)`. Its select list takes only a column or `*`, which without a table is a correlated name (refused) or `no tables specified`; supporting a value there, such as `(select 1)`, needs the select list of a subquery to grow first.
 
 ### The rules decided
 
 - **A read like any other.** The engine projects one row of no values (`engine.oneRow`) in the read transaction of every query, so the statement needs the instance to serve, refuses with `ErrNotServing` where it does not, and fails after a stop or a close as any read does. There is no path that answers without the instance.
-- **The order of the checks.** `too many columns in result set`, then `no tables specified`, then `no such column`, then the lengths of the list, then its types (`engine.build.withoutTable`).
+- **The order of the checks.** `too many columns in result set`, then `no tables specified`, then `no such column`, then the lengths of the list, then its types (`engine.build.withoutTable`). Since step 3, the errors of the tables of its subqueries come after the first of these; see [Step 3](#step-3-comparisons-and-exists-as-values).
 - **When a value is computed.** A literal or a `?` alone with the lengths, before any row; an expression when the row is given, so its evaluation error comes from the first `Next`, through `Rows.Err`, or from `QueryRow.Scan`, and through `Exec`. `select 1 / (1 - 1)` is s4ql's division by zero, where SQLite gives `null`, as everywhere.
 - **A literal or argument too long** gives `string or blob too big` before any row, by the rule for a text without a column; SQLite gives it at its one row, so the answers agree.
 - **Telemetry.** The event has `statement.kind` select and the empty `statement.table`, as a drop index has, and none of the attributes of an access (`statement.access`, `.rows_read`, `.direction`, `.order`), since it reads no table; the span has no collection name.
@@ -186,3 +186,107 @@ Two comments were rewrapped (`withoutTable`, and `checkSelectList` in `driverche
 - **The judgement of an evaluation error of the select list is looser than the rules in two ways.** A site of the select list is guarded by the whole `where` only, so `justify` accepts an error of a later result column of a row whose earlier result column fails first (`select k * 2, k + k from t` on the largest `k` accepts an overflow at `k + k`), as it does for SET; and it does not leave out the rows past a `limit`. Where one path gives a text too long and the other an evaluation error, of a select whose text and arithmetic are both only in its select list, the pair still compares the messages exactly, since `textIn` does not look at the select list. Each is to be replaced when the generated checks of the select list bring rules, as `pair.checkArithmetic` has for the `where`.
 - **`pair.quoted` in `drivercheck` accepts the pinned build's error at any stage after Prepare.** A wrong s4ql that returned the columns from `Query` and gave `no such column` only from `Rows.Next` would pass. The engine tests fix the stage, so this is low.
 - **`pair.checkArguments` in `drivercheck` lets s4ql's own parameter count judge itself.** Each run of a select list with another number of arguments than its parameters must give `engine.Check`'s error, so a miscount by the statement pass would be repeated by the check and excused. Before step 2 such a select list was compared with mattn's driver. The engine and driver tests that bind arguments in a select without FROM would catch a miscount.
+
+## Step 3: comparisons and EXISTS as values
+
+```sql
+select k, v = 1, v is null, v <> ? as n from t;
+select exists (select * from migrations);
+select k from t where exists (select * from u) and k > ?;
+```
+
+glue's migration library checks its state with `select exists (select * from migrations)`.
+
+### What is supported
+
+- A comparison (`=`, `==`, `!=`, `<>`, `<`, `<=`, `>`, `>=`) or `is null` / `is not null` as a whole result column, such as `select k, v = 1, v is null, v <> ? as n from t`, also without `from`: `select 1 = 1, null is not null`. Its value is SQLite's 1, 0, or `null`. A `null` on either side of a comparison gives `null`; `is null` and `is not null` never give `null`. It is computed for each row when the row is given, as the expressions of step 1 are.
+- `exists (select ...)` as a whole result column, with and without `from`: `select exists (select * from migrations)` and `select k, exists (select x from u where x = ?) as e from t`.
+- `exists (select ...)` as a whole condition of a `where`, alone or joined by `and`, also beside a scalar subquery, in a `select`, an `update`, and a `delete`: `select k from t where exists (select * from u) and k > ?` and `delete from t where exists (select * from u where x = 'z') and k = 1`.
+- The select list of the subquery of `exists` may be `*`, columns, or expressions of literals, `?`, arithmetic, text, and comparisons. Its `order by` and `limit` follow the rules of the scalar subquery.
+- The names and declared types follow step 1: the alias, or SQLite's text of the result column, and no declared type. Through the driver, such a column scans into `bool`, `int64`, and `sql.NullBool`.
+
+### What SQLite gives, and s4ql with it
+
+- A table that does not exist: `no such table`, before any `no such column`. SQLite finds the table of the statement and then the tables of all its subqueries, in the order of the text, before it looks up any name.
+- A name in the select list of `exists` that its table does not have: `no such column`. SQLite resolves the names of that list although it never computes it.
+- An alias of the outer select list inside an `exists` of the select list: `no such column`, since an alias is no name there.
+- More than 2,000 result columns in the select list of `exists`, a `*` counting as the columns of its table: `too many columns in result set`, once the table of the subquery is found. So each subquery gives, in the order of the text, the `no such table` of its table and then the error of its columns: `select exists (select * from nope), exists (select 1, ..., 1 from u)` gives `no such table: nope`, and with the two the other way round, `too many columns in result set`.
+- A select without `from`: `too many columns in result set` of its own list; then the errors of its subqueries, in the order of the text, each its `no such table` and then its `too many columns in result set`; then `no tables specified` for a `*`; then `no such column`. So a subquery's `no such table` replaces `no tables specified`: `select *, exists (select * from nope)` gives `no such table: nope`. Its `too many columns in result set` does not: `select *, exists (select 1, ..., 1 from u)` with 2,001 values gives `no tables specified`.
+- SQLite's syntax error, where the text is one, before everything.
+
+### What is refused
+
+Each with s4ql's `not supported` error, at the first token of the refused form unless said:
+
+- `not` before anything, so also `not exists`: "NOT operator".
+- `and` as a value, such as `select v = 1 and w = 2 from t`: "AND as a value", at the start of the result column.
+- `or` as a value, such as `select k, v = 1 or w = 2 from t`: "OR as a value".
+- Parentheses around a comparison or a value, such as `select (v = 1) from t` and `select (1 = 1) + 1`: "parentheses".
+- A comparison as an operand, such as `select 1 = 1 = 1`: "comparison as an operand".
+- `exists` as an operand, such as `select exists (select k from u) + 1 from t`: "EXISTS as an operand".
+- `is` with a value other than `null`: "IS with a value other than NULL"; `is distinct from`: "IS DISTINCT FROM".
+- `in (select ...)`: "IN".
+- A scalar subquery as a result column, such as `select (select k from u) from t`: "subquery".
+- An alias inside the select list of the subquery, such as `exists (select k as x from u)`: "alias in a subquery".
+- A subquery inside the subquery of `exists`: "subquery in a subquery".
+- `exists` in `returning`: "result column other than a column or *"; in `set`, `values`, and `do update`: "EXISTS"; in `order by`: "ordering term other than a column".
+- A subquery of `exists` without `from`, such as `select exists (select 1)`: "SELECT without FROM", at the closing parenthesis, as for every subquery without `from`.
+- An `exists` of the select list whose height and that of its select together pass SQLite's limit of 1000: "expression deeper than SQLite's limit", at `exists`. The statement pass counts the select list of `exists` in the height of its select, as SQLite does, and SQLite gives `Expression tree is too large (maximum depth 1000)` once it resolves the names. `select exists (select 1 + 1 + ... from u)` takes 499 ones and refuses 500. An `exists` of a `where` counts the same way, and is "WHERE deeper than SQLite's limit".
+- Two types compared, such as `select i = 'x' from t`: "an integer compared with text". An integer with a real is refused too ("a real compared with an integer"), as in a `where`. An argument of another type is refused when the statement runs ("text compared with an integer"). A literal `null` meets every type. The refusal comes before any value is computed, the select list's before the `where`'s. In the `where` of the subquery of `exists`, the messages of a `where` hold, such as "an integer literal compared with the column u.x of type TEXT".
+- A correlated name in `exists`, in its select list, its `where`, or its `order by`: "correlated subquery". An alias of the outer select list is a correlated name inside an `exists` of the `where`, as for a scalar subquery.
+- A `limit` in `exists` without an `order by` that leaves no two rows tied, as every `limit` (`totalOrder`, unchanged).
+- Aggregates and `distinct`, as in step 1.
+
+### The rules decided
+
+- **A subquery like the others.** The subquery of `exists` is numbered with the scalar subqueries, in the order of the text. It is not correlated. It runs once, after every check of the statement and before the statement gives or changes a row, in the statement's transaction.
+- **The order of the subqueries** is SQLite's, not that of the text (`build.compute` in `internal/engine/subquery.go`). A statement computes first the subqueries of `exists` in its `where`, which SQLite computes before its loop of rows; then the scalar subqueries of its `where`, which SQLite computes at the first row; then the subqueries of `exists` in its select list, which SQLite computes at the first row that it gives. Each kind comes in the order of the text, and the first subquery that fails gives its error. Where an `exists` of the `where` gives 0, no other subquery is computed, as SQLite skips its loop. The telemetry still lists the subqueries in the order of the text.
+- **When no subquery is computed.** A statement with `limit 0` computes none, and neither does a write in a read-only transaction, or an `update` or a `delete` with another condition that is never true, since SQLite computes their subqueries in its loop of rows. A `select` is different where the other condition is never true because it compares with `null`, as `k = null` does, or `k = ?` bound to `null`: it computes the `exists` of its `where`, since SQLite computes it before its loop, and none of its other subqueries. Only a test for `null` of a column that takes none, such as `k is null` on the primary key, which SQLite folds to false, makes a `select` compute none.
+- **Before the first row, not at it.** SQLite runs a subquery of the select list inside its loop, once, at the first row that it gives, so it never runs it on an empty table or where no row passes the `where`. s4ql computes it before the first row, by the rule of the roadmap. So where no row passes, s4ql may give an error where SQLite gives no row: an evaluation error of its own, or SQLite's own `string or blob too big`. "SQLite's answer or an error" allows that direction.
+- **The value of `exists`** is 1 if a row of its table passes its `where`, and 0 otherwise. With `limit 0` it is 0 and reads nothing.
+- **The rows of `exists`.** It reads forward by the access of its `where`, draws no direction, evaluates its `where` row by row in that order, and stops at the first row that passes. So an evaluation error of a row before that row fails the statement, and one of a row after it does not come.
+- **The select list of `exists`** is looked up, with SQLite's `no such column`, and its types are checked, with s4ql's refusals. It is never computed. The length of a literal there is not checked, since SQLite computes none; the length of an argument is, since SQLite binds it.
+- **The `order by` of `exists`** is looked up and checked, and not built.
+- **In a `where`,** `exists` is a condition of its own (`stmt.OpExists`). Where it is 0, the statement reads by no access (`none`).
+- **A select without `from`** gives its errors in SQLite's order, as above (`build.withoutTable`; `inner.find` gives those of each subquery), and computes its subqueries before its one row. Its event records no access, so nothing of what its subqueries read.
+- **`and` as a value stays refused,** and is open.
+- **A scalar subquery as a result column is not built.** glue does not need it, and its name, its declared type, and its errors in a select list would be rules of its own.
+- **Telemetry.** No new attributes; `statement.subqueries` and its attributes count `exists` too.
+- **The plan.** `engine.Exists`, which `Format` prints as `exists (subquery N)`. A comparison prints as `(v = 1)`, and a test for `null` as `v IS NULL`. `engine.NewPlan` no longer panics for a select without `from` that has subqueries.
+- **The value of a comparison** comes from the evaluator in `internal/expr` (`placeCompare`, `compare`).
+
+### How it is checked
+
+- The statement pass: the cases "The select list, step 3" in `checkCases` of `internal/sql/stmt/check_test.go`, each accepted text run in SQLite by the meaning checks of `TestCheck`. Three near misses of `TestGenerate_nearMisses` changed to forms that stay refused (`isnull`, `not exists`), in a commit of their own. The subtest "should count the select list of EXISTS in the height of its select, as SQLite does" of `TestCheck` runs each edge of the depth in SQLite: the most that is supported runs there, and one more gives SQLite's `Expression tree is too large (maximum depth 1000)`.
+- The evaluator: `TestBound_Eval_comparison`, against SQLite, and `TestCheck_comparison` in `internal/expr`.
+- The engine, each subtest on an engine that reads by key and one that scans all, against SQLite:
+  - in `TestEngine_selectList`, the plan and three subtests: every operator and both forms of `is` on every type, with `null` on either side; the refusals of two types; and the errors of names;
+  - in `TestEngine_subquery`, five subtests: 1 and 0 with and without `from` and in the `where`, with arguments in SQLite's order beside a scalar subquery; the errors of names in SQLite's order, with the column limit of `exists` and the order of a select without `from`, and the correlated names; the refusals and the lengths; the rule of evaluation errors, the order of computation, and when nothing is computed ("should compute EXISTS once, before the first row, ..."), the order also against SQLite by its own `string or blob too big`, of a row of `u` of 600 bytes read with `hex(x)` under a length limit of 1000; and update, delete, and a transaction that changed the table, committed and rolled back.
+- The driver: three subtests of `TestSelectList` in `conn_test.go`: names, declared types, scans into `bool`, `int64`, and `sql.NullBool`, and glue's check before and after a migration; a prepared statement run again after the table changed and in a transaction; and SQLite's errors and the refusals.
+- The fuzzed pairs: 12 seeds of `FuzzSQL`, and the sequence "comparisons and EXISTS as values" of `drivercheck`, of 22 calls, which are also seeds of `FuzzSequence`.
+- The judgement of the fuzzed pairs changed. The models of both pairs knew scalar subqueries only and panicked on a condition of EXISTS, which has no column: `stmttest.BoundValue of the term of subquery 1, which has no value of its own`, and an index out of range in `stmttest.WhereCases` and in `pair.checkQuotedSubquery`. A statement with `exists` is now judged by `pair.checkExists`, as a select list is: SQLite's answer, with the rows as a multiset, or, where SQLite gives rows or changes, a refusal, an evaluation error, or a text too long of s4ql, excused as `excusedExists`. A write that s4ql fails in this way runs in SQLite in a savepoint that is rolled back, in the engine's pair, or is probed without its changes, in `drivercheck`.
+- Both pairs also excuse, as `excusedExistsRefusal`, a write with `exists` that s4ql refuses, for instance with "a real literal for the column t1.v1 of type INT", where SQLite fails on a row that it writes: with `UNIQUE constraint failed`, `NOT NULL constraint failed`, `string or blob too big`, or the `cannot store REAL value in INT column` of a strict table. s4ql refuses before it reads a row, and SQLite fails only as it writes one. `FuzzSQL` found it with `updAte t1 set v1=.000 where eXists(seleCt*from t1)`. That input and one with `.100` are in its corpus, and `exists-refusal-unique` and `exists-refusal-store` are in that of `FuzzSequence`.
+- Planted one at a time and taken out, each failing the tests named:
+  - `exists` always 1: two subtests of `TestEngine_subquery`, two of `TestSelectList`, and the `drivercheck` sequence;
+  - the select list of `exists` computed: two subtests of `TestEngine_subquery`;
+  - `exists` reading every row instead of stopping at the first that passes: the evaluation-error subtest of `TestEngine_subquery`;
+  - a comparison with `null` giving 0: the values subtest of `TestEngine_selectList`, eight cases of `TestBound_Eval_comparison`, `TestSelectList`, and the `drivercheck` sequence;
+  - `<` and `<=` swapped: the values subtest of `TestEngine_selectList` and four cases of `TestBound_Eval_comparison`;
+  - the arguments of `exists` bound from the wrong position: two subtests of `TestEngine_subquery`;
+  - `exists` of the select list run once per row: the evaluation-error subtest of `TestEngine_subquery`;
+  - the subqueries computed in the order of the text, the select list's `exists` first, as the first version of this step did: the same subtest, against s4ql's own errors and against SQLite's `string or blob too big`;
+  - the `exists` of the `where` of a select not computed beside `k = null`, as the first version did: the same subtest, against SQLite;
+  - no column limit in the select list of `exists`, and `no tables specified` before the `no such table` of a subquery, as the first version had them: the names subtest of `TestEngine_subquery`;
+  - the select list of `exists` left out of its height, as the first version had it: the depth subtest of `TestCheck`;
+  - two types compared without a refusal: the refusal subtests of `TestEngine_selectList` and `TestEngine_subquery`, a seed of `FuzzSQL`, nine cases of `TestCheck_comparison`, `TestSelectList`, and the `drivercheck` sequence.
+- The long runs, on the code after the review's fixes: `go test ./internal/sql/...` in 46 s; `TestDifferential -sequences 400` in 408 s; `TestSimulation` with 100 seeds in 179 s; `FuzzSQL` and the `FuzzSequence` of `drivercheck` for 90 s each (491,000 and 6,600 runs), after the first runs of `FuzzSQL` had found the two refused writes above. `TestSimulation_plantedBugs` was not run: the workload writes no `exists` and no comparison as a value, and `build.compute` gives its statements the same values as before.
+
+### Open
+
+- **`and`, `or`, `not`, and parentheses as values,** and `in (select ...)`, stay refused.
+- **A scalar subquery as a result column** is not built, for the reason under the rules above.
+- **The excuse of the fuzzed pairs is loose.** `excusedExists` is as loose as `excusedSelectList`: any refusal, evaluation error, or text too long of s4ql passes where SQLite gives rows. It is to be replaced by rules with the generated checks.
+- **The generated checks** of step 3, the planted bugs of the simulation, the driver's generated test, and mutation testing are not done. The generators of `internal/sql/stmt/stmttest` write no comparison or `exists` as a value.
+- **`totalOrder` is stricter than `exists` needs.** It refuses a `limit` in `exists` without a total order, though the value of `exists` does not depend on which rows a `limit` of 1 or more keeps. It could take any such `limit`.
+- **The type refusals inside `exists` come in another order than the outer select's.** Inside `exists` the order is its `where`, its `limit`, then its select list (`subqueries.existsTypes`); the outer select checks its select list before its `where`. This is a detail of s4ql's own refusals, since SQLite gives none of them.
+- **The event of a select without `from` has nothing of what its `exists` read,** so glue's `select exists (select * from migrations)` has no `statement.rows_read`.
