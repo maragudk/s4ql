@@ -6,6 +6,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"maragu.dev/is"
 
@@ -159,7 +160,7 @@ func TestBound_Eval(t *testing.T) {
 
 			x, err := expr.Check(e, resolve)
 			is.NotError(t, err)
-			b, err := x.Bind(test.args, maxLength)
+			b, err := x.Bind(test.args, maxLength, time.Time{})
 			is.NotError(t, err)
 			v, err := b.Eval(test.row)
 			if test.err == nil {
@@ -290,7 +291,7 @@ func TestBound_Eval_text(t *testing.T) {
 
 			x, err := expr.Check(e, resolve)
 			is.NotError(t, err)
-			b, err := x.Bind(test.args, limit)
+			b, err := x.Bind(test.args, limit, time.Time{})
 			var v expr.Value
 			if err == nil {
 				v, err = b.Eval(test.row)
@@ -433,7 +434,7 @@ func TestBound_Eval_comparison(t *testing.T) {
 
 			x, err := expr.Check(e, resolve)
 			is.NotError(t, err)
-			b, err := x.Bind(test.args, maxLength)
+			b, err := x.Bind(test.args, maxLength, time.Time{})
 			is.NotError(t, err)
 			v, err := b.Eval(test.row)
 			if test.err == nil {
@@ -482,7 +483,7 @@ func TestCheck_comparison(t *testing.T) {
 			x, err := expr.Check(e, resolve)
 			if !test.atCheck {
 				is.NotError(t, err)
-				_, err = x.Bind(test.args, maxLength)
+				_, err = x.Bind(test.args, maxLength, time.Time{})
 			}
 			var ns *stmt.NotSupportedError
 			is.True(t, errors.As(err, &ns), "a *stmt.NotSupportedError")
@@ -497,7 +498,7 @@ func TestCheck_comparison(t *testing.T) {
 			is.NotError(t, err, src)
 			x, err := expr.Check(e, resolve)
 			is.NotError(t, err, src)
-			b, err := x.Bind([]*s4qlpb.Value{null(), null()}, maxLength)
+			b, err := x.Bind([]*s4qlpb.Value{null(), null()}, maxLength, time.Time{})
 			is.NotError(t, err, src)
 			is.Equal(t, expr.TypeNull, b.Type(), src)
 		}
@@ -509,7 +510,7 @@ func TestCheck_comparison(t *testing.T) {
 			is.NotError(t, err, src)
 			x, err := expr.Check(e, resolve)
 			is.NotError(t, err, src)
-			b, err := x.Bind([]*s4qlpb.Value{null()}, maxLength)
+			b, err := x.Bind([]*s4qlpb.Value{null()}, maxLength, time.Time{})
 			is.NotError(t, err, src)
 			is.Equal(t, expr.TypeInteger, b.Type(), src)
 		}
@@ -626,7 +627,7 @@ func TestCheck(t *testing.T) {
 			x, err := expr.Check(e, resolve)
 			if !test.atCheck {
 				is.NotError(t, err)
-				_, err = x.Bind(test.args, maxLength)
+				_, err = x.Bind(test.args, maxLength, time.Time{})
 			}
 			var ns *stmt.NotSupportedError
 			is.True(t, errors.As(err, &ns), "a *stmt.NotSupportedError")
@@ -670,7 +671,7 @@ func TestCheck(t *testing.T) {
 		is.NotError(t, err)
 		x, err := expr.Check(e, resolve)
 		is.NotError(t, err)
-		b, err := x.Bind(nil, maxLength)
+		b, err := x.Bind(nil, maxLength, time.Time{})
 		is.NotError(t, err)
 		v, err := b.Eval(row(integer(3), integer(0), float(0.5), float(0)))
 		is.NotError(t, err)
@@ -780,7 +781,7 @@ func TestProgram_Type(t *testing.T) {
 			typ, ok := x.Type()
 			is.Equal(t, test.typ, typ)
 			is.Equal(t, test.typ != 0, ok)
-			b, err := x.Bind(test.args, maxLength)
+			b, err := x.Bind(test.args, maxLength, time.Time{})
 			is.NotError(t, err)
 			is.Equal(t, test.bound, b.Type())
 		})
@@ -794,7 +795,7 @@ func TestProgram_Bind(t *testing.T) {
 		e.Operands[0].Parameter, e.Operands[1].Parameter = 3, 1
 		x, err := expr.Check(e, resolve)
 		is.NotError(t, err)
-		b, err := x.Bind([]*s4qlpb.Value{integer(10), text("2"), integer(100)}, maxLength)
+		b, err := x.Bind([]*s4qlpb.Value{integer(10), text("2"), integer(100)}, maxLength, time.Time{})
 		is.NotError(t, err)
 		v, err := b.Eval(nil)
 		is.NotError(t, err)
@@ -814,7 +815,7 @@ func TestProgram_Bind(t *testing.T) {
 			{[]*s4qlpb.Value{text("1"), blob([]byte("1"))}, "argument 1 in arithmetic, which is text"},
 			{[]*s4qlpb.Value{blob([]byte("1")), text("1")}, "argument 1 in arithmetic, which is a blob"},
 		} {
-			_, err := x.Bind(c.args, maxLength)
+			_, err := x.Bind(c.args, maxLength, time.Time{})
 			var ns *stmt.NotSupportedError
 			is.True(t, errors.As(err, &ns), "a *stmt.NotSupportedError")
 			is.Equal(t, c.what, ns.What)
@@ -834,7 +835,7 @@ func TestProgram_Bind(t *testing.T) {
 			{nil, "parameter 1 of 0 arguments"},
 			{[]*s4qlpb.Value{{}}, "argument 1 of no kind"},
 		} {
-			_, err := x.Bind(c.args, maxLength)
+			_, err := x.Bind(c.args, maxLength, time.Time{})
 			is.True(t, errors.Is(err, expr.ErrInternal), err)
 			is.Equal(t, "s4ql: internal error: "+c.want, err.Error())
 		}
@@ -853,7 +854,7 @@ func TestProgram_Bind(t *testing.T) {
 			{math.Inf(1), 0, "? * d"},
 			{math.Inf(-1), 1, "? * d"},
 		} {
-			b, err := x.Bind([]*s4qlpb.Value{float(c.arg)}, maxLength)
+			b, err := x.Bind([]*s4qlpb.Value{float(c.arg)}, maxLength, time.Time{})
 			is.NotError(t, err)
 			_, err = b.Eval(row(integer(0), integer(0), float(1), float(c.d)))
 			var ee *expr.Error
@@ -869,14 +870,14 @@ func TestProgram_Bind(t *testing.T) {
 		x, err := expr.Check(e, resolve)
 		is.NotError(t, err)
 		for _, limit := range []int{0, -1} {
-			_, err := x.Bind(nil, limit)
+			_, err := x.Bind(nil, limit, time.Time{})
 			is.True(t, errors.Is(err, expr.ErrInternal), err)
 			is.Equal(t, fmt.Sprint("s4ql: internal error: a length limit of ", limit), err.Error())
 		}
 	})
 
 	t.Run("should give an internal error for the zero Program", func(t *testing.T) {
-		_, err := (&expr.Program{}).Bind(nil, maxLength)
+		_, err := (&expr.Program{}).Bind(nil, maxLength, time.Time{})
 		is.True(t, errors.Is(err, expr.ErrInternal), err)
 		is.Equal(t, "s4ql: internal error: a program that is not checked", err.Error())
 	})
@@ -887,7 +888,7 @@ func TestBound_Eval_faults(t *testing.T) {
 	is.NotError(t, err)
 	x, err := expr.Check(e, resolve)
 	is.NotError(t, err)
-	b, err := x.Bind(nil, maxLength)
+	b, err := x.Bind(nil, maxLength, time.Time{})
 	is.NotError(t, err)
 
 	t.Run("should give an internal error that names the fault for a row without the column", func(t *testing.T) {
@@ -931,7 +932,7 @@ func TestBound_Eval_faults(t *testing.T) {
 			is.NotError(t, err)
 			x, err := expr.Check(e, resolve)
 			is.NotError(t, err)
-			b, err := x.Bind(nil, maxLength)
+			b, err := x.Bind(nil, maxLength, time.Time{})
 			is.NotError(t, err)
 			_, err = b.Eval(c.row)
 			is.True(t, errors.Is(err, expr.ErrInternal), err)
@@ -967,7 +968,7 @@ func TestBound_Eval_allocations(t *testing.T) {
 		is.NotError(t, err)
 		x, err := expr.Check(e, resolve)
 		is.NotError(t, err)
-		b, err := x.Bind([]*s4qlpb.Value{integer(4)}, maxLength)
+		b, err := x.Bind([]*s4qlpb.Value{integer(4)}, maxLength, time.Time{})
 		is.NotError(t, err)
 		r := row(integer(5), integer(3), float(1.5), float(-2))
 		var v expr.Value
@@ -1010,7 +1011,7 @@ func TestBound_Eval_allocations(t *testing.T) {
 			is.NotError(t, err)
 			x, err := expr.Check(e, resolve)
 			is.NotError(t, err)
-			b, err := x.Bind(c.args, maxLength)
+			b, err := x.Bind(c.args, maxLength, time.Time{})
 			is.NotError(t, err)
 			allocations := testing.AllocsPerRun(100, func() {
 				_, err = b.Eval(c.row)
@@ -1029,7 +1030,7 @@ func TestBound_Eval_allocations(t *testing.T) {
 		is.NotError(t, err)
 		var b expr.Bound
 		allocations := testing.AllocsPerRun(100, func() {
-			b, err = x.Bind(nil, maxLength)
+			b, err = x.Bind(nil, maxLength, time.Time{})
 		})
 		is.NotError(t, err)
 		is.Equal(t, expr.TypeReal, b.Type())
@@ -1048,7 +1049,7 @@ func BenchmarkBound_Eval(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	bound, err := x.Bind([]*s4qlpb.Value{integer(4)}, maxLength)
+	bound, err := x.Bind([]*s4qlpb.Value{integer(4)}, maxLength, time.Time{})
 	if err != nil {
 		b.Fatal(err)
 	}

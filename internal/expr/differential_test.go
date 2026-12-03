@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -725,7 +726,7 @@ func (k *checker) check(c exprCase) string {
 	if err != nil {
 		return fmt.Sprintf("%v: the check gives %v", c, err)
 	}
-	b, err := x.Bind(c.args, limit)
+	b, err := x.Bind(c.args, limit, time.Time{})
 	if refusal != nil {
 		var ns *stmt.NotSupportedError
 		if !errors.As(err, &ns) || *ns != *refusal || !errors.Is(err, stmt.ErrNotSupported) {

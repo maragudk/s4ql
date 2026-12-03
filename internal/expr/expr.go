@@ -22,6 +22,7 @@ import (
 	"math"
 	"math/bits"
 	"strings"
+	"time"
 
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/stmt"
@@ -93,6 +94,8 @@ const (
 	placeLower
 	// placeHex is the argument of hex, which takes text or a blob.
 	placeHex
+	// placeStrftime is the format of strftime, which takes text.
+	placeStrftime
 	// placeCompare is an operand of a comparison or of a test for NULL, which takes every type, and a
 	// literal NULL.
 	placeCompare
@@ -107,6 +110,8 @@ func (p place) String() string {
 		return "in a call of lower"
 	case placeHex:
 		return "in a call of hex"
+	case placeStrftime:
+		return "in a call of strftime"
 	case placeCompare:
 		return "in a comparison"
 	case placeRoot:
@@ -118,7 +123,7 @@ func (p place) String() string {
 // takes reports whether a value of the type t may stand in the place p.
 func (p place) takes(t Type) bool {
 	switch p {
-	case placeConcat, placeLower:
+	case placeConcat, placeLower, placeStrftime:
 		return t == TypeText
 	case placeHex:
 		return t == TypeText || t == TypeBlob
@@ -129,13 +134,15 @@ func (p place) takes(t Type) bool {
 }
 
 // placeOf the operands of a node of the kind k and the function f, which [Program.add] has checked
-// to be lower or hex for a call.
+// to be lower, hex, or strftime for a call.
 func placeOf(k stmt.ExpressionKind, f stmt.Function) place {
 	switch {
 	case k == stmt.ExprConcat:
 		return placeConcat
 	case k == stmt.ExprCall && f == stmt.FuncLower:
 		return placeLower
+	case k == stmt.ExprCall && f == stmt.FuncStrftime:
+		return placeStrftime
 	case k == stmt.ExprCall:
 		return placeHex
 	case k == stmt.ExprCompare || k == stmt.ExprIsNull:
@@ -279,7 +286,7 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column) (in
 	case stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprConcat:
 		operands = 2
 	case stmt.ExprCall:
-		if len(e.Operands) != 1 || e.Function != stmt.FuncLower && e.Function != stmt.FuncHex {
+		if len(e.Operands) != 1 || e.Function != stmt.FuncLower && e.Function != stmt.FuncHex && e.Function != stmt.FuncStrftime {
 			return 0, internalError("a call of function %v with %v operands", int(e.Function), len(e.Operands))
 		}
 		n.function = e.Function
@@ -356,8 +363,8 @@ func (x *Program) Type() (Type, bool) {
 // typeOf x with the arguments args: the type of a literal, a column, or an argument is that of its
 // value; that of a negation that of its operand; that of an operator of arithmetic [TypeNull] if an
 // operand is NULL, which only an argument is for every row, or else [TypeReal] if an operand is a
-// real, and [TypeInteger] otherwise; that of a concatenation and of lower [TypeNull] if an operand
-// is NULL, and [TypeText] otherwise; and that of hex [TypeText], since hex(NULL) is the empty
+// real, and [TypeInteger] otherwise; that of a concatenation, of lower, and of strftime [TypeNull]
+// if an operand is NULL, and [TypeText] otherwise; and that of hex [TypeText], since hex(NULL) is the empty
 // text; and that of a comparison [TypeNull] if an operand is NULL, and [TypeInteger] otherwise, and
 // that of a test for NULL [TypeInteger]. The error is a refusal for the first parameter, in the order
 // of the text, whose argument is of a type that its place does not take, or else for a comparison of
@@ -401,7 +408,7 @@ func (x *Program) typeOf(args []*s4qlpb.Value) (Type, error) {
 			}
 		case stmt.ExprCall:
 			types[i] = TypeText
-			if n.function == stmt.FuncLower && types[n.left] == TypeNull {
+			if n.function != stmt.FuncHex && types[n.left] == TypeNull {
 				types[i] = TypeNull
 			}
 		case stmt.ExprIsNull:
@@ -498,12 +505,15 @@ type Bound struct {
 	args  []*s4qlpb.Value
 	typ   Type
 	limit int
+	// now is the time of the statement, as a Julian day number times 86,400,000.
+	now int64
 }
 
 // Bind the arguments args of the statement to x, by the numbers of its parameters, which count from
 // 1, with the length limit, the largest text or blob in bytes that SQLite makes, which must be
 // positive, and which Bind takes as SQLite does: a limit below 30 as 30, and one above 1,000,000,000
-// as 1,000,000,000. It gives the [Bound], or the [stmt.NotSupportedError] for the first parameter of
+// as 1,000,000,000; and with now, the time of the statement, which every call of strftime reads, to
+// the millisecond, rounded down, as SQLite reads the clock of the system. It gives the [Bound], or the [stmt.NotSupportedError] for the first parameter of
 // x, in the order of the text, whose argument is of a type that its place does not take: "argument 2 in
 // arithmetic, which is text" or "argument 2 in arithmetic, which is a blob" for an operand of
 // arithmetic; "argument 2 in a concatenation, which is an integer", "..., which is a real", or "...,
@@ -518,7 +528,7 @@ type Bound struct {
 // and a text or a blob longer than the limit, which SQLite refuses when it binds it, gives the error
 // of the first operation that makes a text longer than the limit, or NULL. An expression without a
 // parameter takes any args, also nil, and allocates nothing.
-func (x *Program) Bind(args []*s4qlpb.Value, limit int) (Bound, error) {
+func (x *Program) Bind(args []*s4qlpb.Value, limit int, now time.Time) (Bound, error) {
 	switch {
 	case len(x.nodes) == 0:
 		return Bound{}, internalError("a program that is not checked")
@@ -538,7 +548,7 @@ func (x *Program) Bind(args []*s4qlpb.Value, limit int) (Bound, error) {
 			return Bound{}, &Error{Kind: ErrTooLong, Op: n.kind, Span: n.span}
 		}
 	}
-	return Bound{x: x, args: args, typ: typ, limit: limit}, nil
+	return Bound{x: x, args: args, typ: typ, limit: limit, now: julianMillis(now)}, nil
 }
 
 // Type of the values of b: [TypeInteger], [TypeReal], [TypeText], [TypeBlob], or [TypeNull].
@@ -607,6 +617,8 @@ func (b Bound) evalNode(i int32, row []*s4qlpb.Value) (Value, error) {
 		switch n.function {
 		case stmt.FuncHex:
 			return b.hex(n, row)
+		case stmt.FuncStrftime:
+			return b.strftime(n, row)
 		case stmt.FuncLower:
 		default:
 			return Value{}, internalError("a call of function %v", int(n.function))
@@ -703,6 +715,30 @@ func (b Bound) hex(n *node, row []*s4qlpb.Value) (Value, error) {
 		return textValue(hexOf(bs)), nil
 	}
 	return textValue(hexOf(s)), nil
+}
+
+// strftime of the format, the argument of the call n, on the row, at the time of the statement: NULL
+// for a format that is NULL; an [ErrTimeRange] for a time outside the range of SQLite's functions of
+// date and time, where SQLite gives NULL for 'now', or a date that it computes from no time at all;
+// NULL for a format that SQLite gives NULL for, as [strftime] says; an [ErrTooLong] for a text as
+// long as the limit or longer, since SQLite allocates a byte more than the text for its result; or
+// else the text.
+func (b Bound) strftime(n *node, row []*s4qlpb.Value) (Value, error) {
+	v, err := b.evalNode(n.left, row)
+	if err != nil || v.kind == kindNull {
+		return v, err
+	}
+	if b.now < minMillis || b.now > maxMillis {
+		return Value{}, &Error{Kind: ErrTimeRange, Op: n.kind, Function: n.function, Span: n.span}
+	}
+	s, ok := strftime(v.text, b.now)
+	switch {
+	case !ok:
+		return Value{}, nil
+	case len(s)+1 > b.limit:
+		return Value{}, &Error{Kind: ErrTooLong, Op: n.kind, Function: n.function, Span: n.span}
+	}
+	return textValue(s), nil
 }
 
 // truth of b as SQLite gives it: the integer 1 for true, and 0 for false.
