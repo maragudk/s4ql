@@ -4559,6 +4559,7 @@ var sequences = map[string][]step{
 		{callExec, "delete from t4 where k = 1 and at <> strftime('%H:%M:%f')", ""},
 		{callExec, "insert into t4 (k, s) values (1, '%Y') on conflict (k) do nothing", ""},
 		{callQuery, "select strftime('%Y', ' now ')", "query: query failed with s4ql: not supported: time value other than 'now' (at offset 22)"},
+		{callQuery, "select k from t4 where s <> strftime('%Y', 'now ')", "query: query failed with s4ql: not supported: time value other than 'now' (at offset 43)"},
 		{callQuery, "select strftime('%Y', 'now', 'utc')", "query: query failed with s4ql: not supported: modifier of strftime (at offset 29)"},
 		{callQuery, "select julianday('now')", "query: query failed with s4ql: not supported: date and time function other than strftime (at offset 7)"},
 		{callQuery, "select strftime(k) from t4", "query: query failed with s4ql: not supported: column of type INT in a call of strftime (at offset 16)"},
