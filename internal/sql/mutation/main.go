@@ -28,8 +28,10 @@ import (
 	"flag"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -63,7 +65,7 @@ func start() error {
 	reportOnly := flag.Bool("report", false, "write the report of the results in -out and exit")
 	factor := flag.Float64("factor", 20, "time limit of each stage, as a multiple of its time on the code as it is")
 	minTime := flag.Duration("min-time", time.Minute, "smallest time limit of a stage")
-	memory := flag.Int64("memory", 4<<30, "limit in bytes of the resident memory of a test binary")
+	memory := flag.Int64("memory", 4<<30, "limit in bytes of the resident memory of a test binary, or 0 for no limit")
 	procs := flag.Int("procs", 2, "GOMAXPROCS of each test binary, or 0 to leave it unset")
 	gocache := flag.String("gocache", "", "GOCACHE for the builds of the mutants, or empty for the usual one; each mutant adds about 3 MB to it")
 	equivalent := flag.String("equivalent", "internal/sql/mutation/equivalent.txt", "the list of equivalent mutants")
@@ -75,13 +77,16 @@ func start() error {
 	seed := flag.Uint64("seed", 1, "the seed of the draw of -sample")
 	flag.Parse()
 
+	if err := validateFlags(*jobs, *factor, *minTime, *memory); err != nil {
+		return err
+	}
 	root, err := moduleRoot()
 	if err != nil {
 		return err
 	}
-	dirs := strings.Split(*pkgs, ",")
-	if *pkgs == "all" {
-		dirs = listedPkgs
+	dirs, err := parsePkgs(*pkgs)
+	if err != nil {
+		return err
 	}
 	u, err := newUniverse(root, append(slices.Clone(listedPkgs), dirs...))
 	if err != nil {
@@ -195,33 +200,9 @@ func start() error {
 	if err != nil {
 		return err
 	}
-	work := make(chan mutant)
-	done := make(chan result)
-	var wg sync.WaitGroup
-	for w := range *jobs {
-		dir := filepath.Join(*out, "work", fmt.Sprint(w))
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return err
-		}
-		wg.Go(func() {
-			for m := range work {
-				done <- r.run(context.Background(), m, dir)
-			}
-		})
-	}
-	go func() {
-		for _, m := range todo {
-			work <- m
-		}
-		close(work)
-		wg.Wait()
-		close(done)
-	}()
+	defer func() { _ = rf.Close() }()
 	n := 0
-	for res := range done {
-		if res.Status == statusError {
-			return fmt.Errorf("%v: %v", res.Key, res.Detail)
-		}
+	err = runMutants(context.Background(), todo, *jobs, filepath.Join(*out, "work"), r.run, func(res result) error {
 		n++
 		results[res.Key] = res
 		line, err := json.Marshal(res)
@@ -235,6 +216,10 @@ func start() error {
 			fmt.Fprintf(os.Stderr, "%v/%v %v: %v %v:%v %v\n", n, len(todo), time.Since(began).Round(time.Second),
 				res.Status, res.File, res.Line, res.Key)
 		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	if err := rf.Close(); err != nil {
 		return err
@@ -245,6 +230,109 @@ func start() error {
 		return err
 	}
 	return writeReportFile()
+}
+
+// validateFlags for numeric bounds before running.
+func validateFlags(jobs int, factor float64, minTime time.Duration, memory int64) error {
+	if jobs < 1 {
+		return fmt.Errorf("-j must be at least 1, got %v", jobs)
+	}
+	if !(factor > 0) || math.IsInf(factor, 0) {
+		return fmt.Errorf("-factor must be positive and finite, got %v", factor)
+	}
+	if minTime < 0 {
+		return fmt.Errorf("-min-time must be non-negative, got %v", minTime)
+	}
+	if memory < 0 {
+		return fmt.Errorf("-memory must be non-negative, got %v", memory)
+	}
+	return nil
+}
+
+// parsePkgs from the comma-separated -pkgs flag, normalizing paths and deduplicating entries.
+func parsePkgs(raw string) ([]string, error) {
+	if strings.TrimSpace(raw) == "all" {
+		return slices.Clone(listedPkgs), nil
+	}
+	var dirs []string
+	seen := map[string]bool{}
+	for p := range strings.SplitSeq(raw, ",") {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		p = path.Clean(p)
+		if !seen[p] {
+			seen[p] = true
+			dirs = append(dirs, p)
+		}
+	}
+	if len(dirs) == 0 {
+		return nil, fmt.Errorf("-pkgs must name at least one package")
+	}
+	return dirs, nil
+}
+
+// runMutants across jobs workers using per-worker directories under workRoot, calling onResult for
+// each completed mutant. On any statusError result or onResult error, it cancels in-flight workers
+// and waits for all workers to exit before returning.
+func runMutants(ctx context.Context, todo []mutant, jobs int, workRoot string, run func(context.Context, mutant, string) result, onResult func(result) error) error {
+	dirs := make([]string, jobs)
+	for w := range jobs {
+		dir := filepath.Join(workRoot, fmt.Sprint(w))
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+		dirs[w] = dir
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	work := make(chan mutant)
+	done := make(chan result)
+	var wg sync.WaitGroup
+	for _, dir := range dirs {
+		wg.Go(func() {
+			for m := range work {
+				if runCtx.Err() != nil {
+					return
+				}
+				res := run(runCtx, m, dir)
+				select {
+				case done <- res:
+				case <-runCtx.Done():
+					return
+				}
+			}
+		})
+	}
+	feederDone := make(chan struct{})
+	go func() {
+		defer close(feederDone)
+		defer close(done)
+		defer wg.Wait()
+		defer close(work)
+		for _, m := range todo {
+			select {
+			case work <- m:
+			case <-runCtx.Done():
+				return
+			}
+		}
+	}()
+	defer func() {
+		cancel()
+		<-feederDone
+	}()
+	for res := range done {
+		if res.Status == statusError {
+			return fmt.Errorf("%v: %v", res.Key, res.Detail)
+		}
+		if err := onResult(res); err != nil {
+			return err
+		}
+	}
+	return ctx.Err()
 }
 
 // moduleRoot is the directory of the go.mod of the module in which the command runs.

@@ -173,5 +173,6 @@ func TestBody(t *testing.T) {
 		is.Equal(t, "exact", string(data))
 		_, err = b.Read(make([]byte, 1))
 		is.True(t, errors.Is(err, io.EOF))
+		is.NotError(t, b.Close())
 	})
 }

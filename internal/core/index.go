@@ -1041,8 +1041,9 @@ func (r *ReadTx) ScanPlan(ctx context.Context, name string, scan IndexScan) (str
 // which is every row within its bounds, however early the loop over it stops: once the scan has
 // given its first row, or has ended without one. When the loop stops early, the cache counts the
 // rows of the scan once more, by the index alone, to know how many those were. It does not count
-// them when the loop ends by a panic, or after the context has ended, which also stops a count that
-// runs: RowsRead then has the rows that the loop stepped to.
+// them when the loop ends by a panic, after the loop ended the transaction, or after the context
+// has ended, which also stops a count that runs: RowsRead then has the rows that the loop stepped
+// to.
 func (r *ReadTx) RowsRead() int64 {
 	return r.read
 }
@@ -1124,8 +1125,13 @@ func readScan(ctx context.Context, tx readTx, name string, plan func(t *table) (
 				stopped = true
 				break
 			}
+			if !tx.open() {
+				// The loop ended the transaction, so do not step the statement again.
+				yield(nil, tx.aborted())
+				return
+			}
 		}
-		if stopped && ctx.Err() == nil {
+		if stopped && tx.open() && ctx.Err() == nil {
 			// The sequence has ended, so an error of the count cannot be given through it. A local
 			// failure still stops the instance, and fails a write transaction, while the error of the
 			// context does not.

@@ -1740,9 +1740,10 @@ func (p *pair) checkAccess(s *stmt.Select, args []any, got answer) string {
 	}
 	_, indexes := o.tableIndexes(t, table, columns)
 	chosen, chosenArgs := s, args
-	if expressed(s) {
-		// The access of a select with arithmetic is that of its conditions that are not computed for
-		// each row, each constant with its value, as [pair.reducedSelect] gives them.
+	if expressed(s) || len(args) != s.Parameters() || s.Results != nil {
+		// The access of a select with arithmetic, with a select list, or whose subqueries were
+		// replaced is that of its conditions that are not computed for each row, each constant with
+		// its value, as [pair.reducedSelect] gives them.
 		reduced, ok := p.reducedSelect(s, args, true)
 		if !ok {
 			return ""

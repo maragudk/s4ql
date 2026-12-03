@@ -150,10 +150,20 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 	if got.err != "" {
 		// SQLite's count of changes after its failure, which one that comes while it steps sets to 0,
 		// stays after the rollback of what it changed, where the engine gives SQLite's error; after an
-		// error of evaluation or a text too long that the rules decide, which SQLite need not give, the
-		// count stays as it was before the statement.
+		// error of evaluation, which leaves the count, it stays as before; and after `string or blob
+		// too big` of a computed text or a long record, which the engine sets to 0 even when SQLite
+		// succeeds, it is 0, while an argument or bare literal too long leaves it as before.
 		changes, _ := o.changes(t)
-		if want.err == "" || got.err == evaluationError || got.err == tooBig && !p.listedTooBig {
+		switch {
+		case got.err == evaluationError:
+			changes = before
+		case got.err == tooBig && !p.listedTooBig:
+			if p.plainTooLong(s, args) {
+				changes = before
+			} else {
+				changes = 0
+			}
+		case want.err == "":
 			changes = before
 		}
 		is.Equal(t, "", o.run(t, "rollback to s4ql_listed").err)
@@ -174,6 +184,32 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 		return fmt.Sprintf("%q: SQLite counts %v changes, and the engine's results %v", c.Src, changes, i.changes)
 	}
 	return ""
+}
+
+// plainTooLong reports whether an argument or a bare literal (outside an expression) of the write s
+// is longer than the length limit of the pair, for which the engine gives `string or blob too big`
+// without changing the count of changes.
+func (p *pair) plainTooLong(s stmt.Statement, args []any) bool {
+	limit := p.i.limit
+	if limit == 0 {
+		return false
+	}
+	if slices.ContainsFunc(args, func(a any) bool { return byteLength(a) > limit }) {
+		return true
+	}
+	for _, v := range changeTerms(s) {
+		if byteLength(v.Value) > limit {
+			return true
+		}
+	}
+	for _, q := range subqueriesIn(s) {
+		for _, r := range q.Results {
+			if byteLength(r.Value.Value) > limit {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // listedAsSQLite judges the answers got of the instance and all of the other instance to the call c,
@@ -292,11 +328,14 @@ func (p *pair) listedOutcome(c stmttest.Call, s stmt.Statement, args []any, a an
 			terms[j] = valueTerm(v)
 			continue
 		case slices.ContainsFunc(failures, func(f stmttest.Failure) bool { return gaveListed(a, f) }):
+		case len(failures) > 0 && failures[0].Kind != stmttest.ErrSubqueryRows:
+			return fmt.Sprintf("by the rules subquery %v fails first, %v", j+1, failures[0])
 		case a.eval != nil && a.eval.Kind != stmttest.ErrSubqueryRows && a.eval.Span.Start >= q.Span.Start && a.eval.Span.Start < q.Span.End:
 			// An evaluation error of the WHERE of a scalar subquery, which the walk does not model.
 			if why := p.justifyListed(s, args, a.eval); why != "" {
 				return why
 			}
+		case a.err == tooBig && p.scalarSubqueryTooBig(c, j, q, args, other):
 		case failures != nil:
 			return fmt.Sprintf("by the rules subquery %v fails first, %v", j+1, failures[0])
 		default:
@@ -322,11 +361,11 @@ func (p *pair) listedOutcome(c stmttest.Call, s stmt.Statement, args []any, a an
 		}
 		return p.listedExec(c, sel, args, a, map[bool]*instance{false: p.i, true: p.other}[other])
 	}
-	decided, why := p.writeOrder(c, flat, args, a, true)
+	decided, longRecord, why := p.writeOrder(c, flat, args, a, true)
 	switch {
 	case decided:
 		return why
-	case a.err == tooBig:
+	case longRecord || a.err == tooBig:
 		// A record that is too long, which the walk does not model, is judged by SQLite's answer.
 		p.listedTooBig = true
 	case a.err == evaluationError:
@@ -370,6 +409,13 @@ func (p *pair) subqueryOutcomes(c stmttest.Call, s stmt.Statement, j int, q stmt
 	t, o := p.t, p.o
 	t.Helper()
 	if !hasExistsAt(s, j) {
+		if !q.Limited() || stmttest.BoundValue(q.Limit, args) != int64(0) {
+			if f, err := stmttest.ConstantFailure(&q, args, o.limit, p.walkQuery(nil)); err != nil {
+				t.Fatalf("%q: the constants of subquery %v: %v", c.Src, j+1, err)
+			} else if f != nil {
+				return nil, []stmttest.Failure{*f}
+			}
+		}
 		found := subqueryFound(t, o, c.Src, q, args)
 		if !found.known {
 			return nil, nil
@@ -400,6 +446,115 @@ func (p *pair) subqueryOutcomes(c stmttest.Call, s stmt.Statement, j int, q stmt
 		return []string{"1"}, nil
 	}
 	return []string{"0"}, nil
+}
+
+// scalarSubqueryTooBig reports whether the scalar subquery q, of the index j, of the call c with
+// the arguments args fails with `string or blob too big` from a text expression with a column in
+// its WHERE before it finds its rows, as the engine reads q by its access.
+func (p *pair) scalarSubqueryTooBig(c stmttest.Call, j int, q stmt.Select, args []any, other bool) bool {
+	t, o := p.t, p.o
+	t.Helper()
+	if o.limit == 0 || q.Limited() && stmttest.BoundValue(q.Limit, args) == int64(0) {
+		return false
+	}
+	table, columns := o.columns(t, q.Table.Value)
+	if columns == nil {
+		return false
+	}
+	_, indexes := o.tableIndexes(t, table, columns)
+	sel := &stmt.Select{Table: q.Table, Where: q.Where}
+	if q.Limited() {
+		sel.OrderBy, sel.Limit = q.OrderBy, q.Limit
+	}
+	access := stmttest.WriteAccess{Columns: columns, Indexes: indexes, Access: stmttest.Access{Full: true}}
+	forced := map[bool]*instance{false: p.i, true: p.other}[other].e.Forced()
+	if a, ok := p.modelAccess(sel, args); ok && !forced {
+		access = a
+	}
+	if access.Access.None {
+		return false
+	}
+	var primary []stmttest.IndexKeyColumn
+	for pos, col := range columns {
+		if col.PrimaryKey {
+			primary = append(primary, stmttest.IndexKeyColumn{Position: pos})
+		}
+	}
+	var order []stmttest.IndexKeyColumn
+	switch {
+	case access.Access.Sorted:
+		for _, ob := range q.OrderBy {
+			order = append(order, stmttest.IndexKeyColumn{Position: stmttest.ColumnOf(columns, ob.Name), Descending: ob.Descending})
+		}
+		order = append(order, primary...)
+	case access.Access.Index != "":
+		ix := indexes[slices.IndexFunc(indexes, func(ix stmttest.TableIndex) bool { return ix.Name == access.Access.Index })]
+		order = slices.Clone(ix.Columns)
+		for _, pk := range primary {
+			if !slices.ContainsFunc(order, func(c stmttest.IndexKeyColumn) bool { return c.Position == pk.Position }) {
+				order = append(order, pk)
+			}
+		}
+	default:
+		order = primary
+	}
+	var by []string
+	for _, col := range order {
+		term := stmttest.Quote(columns[col.Position].Name)
+		if col.Descending != (access.Access.Delivered && access.Access.Backward) {
+			term += " desc"
+		}
+		by = append(by, term)
+	}
+	var rangeConds []string
+	var rangeArgs []any
+	for _, cond := range access.Range {
+		if cond.Operator == stmt.OpIsNull {
+			rangeConds = append(rangeConds, stmttest.Quote(cond.Column.Value)+" is null")
+			continue
+		}
+		text, bound := stmttest.TermText(cond.Value, nil, args)
+		rangeConds = append(rangeConds, stmttest.Quote(cond.Column.Value)+" "+cond.Operator.String()+" "+text)
+		rangeArgs = append(rangeArgs, bound...)
+	}
+	rangeText := ""
+	if len(rangeConds) > 0 {
+		rangeText = " where " + strings.Join(rangeConds, " and ")
+	}
+	rw := stmttest.NewRowWalk(o.limit)
+	where, whereArgs := rw.Where(q.Where, args)
+	walked := o.unlimited(t, "select "+where+" from "+stmttest.Quote(table)+rangeText+" order by "+strings.Join(by, ", "), slices.Concat(whereArgs, rangeArgs)...)
+	if walked.err != "" {
+		t.Fatalf("%q: the walk of subquery %v: %v", c.Src, j+1, walked.err)
+	}
+	stop := 2
+	if q.Limited() && stmttest.BoundValue(q.Limit, args) == int64(1) {
+		stop = 1
+	}
+	found := 0
+	for _, row := range walked.rows {
+		switch row {
+		case "null":
+			continue
+		case "0":
+			found++
+			if !forced && found >= stop {
+				return false
+			}
+			continue
+		}
+		code, err := strconv.Atoi(row)
+		if err != nil {
+			t.Fatalf("%q: a code %q of the walk of subquery %v", c.Src, row, j+1)
+		}
+		if rw.Failure(code).Kind == expr.ErrTooLong {
+			return true
+		}
+		if !forced {
+			return false
+		}
+	}
+	return false
 }
 
 // gaveListed reports whether the answer got is the failure f, as [gave] says, or, for
@@ -786,4 +941,164 @@ func accessRange(a engine.Access, ct *s4qlpb.CreateTable, key []keyColumn) (stri
 		return "", nil
 	}
 	return " where " + strings.Join(conditions, " and "), bound
+}
+
+func TestPair_selectList(t *testing.T) {
+	t.Run("should check access on listed selects with a subquery parameter or a select-list parameter and WHERE expression", func(t *testing.T) {
+		y := tally{}
+		p := newPair(t, newInstance(t, engine.Options{}), y)
+		for _, src := range []string{
+			"create table t (k int primary key, a int) strict, without rowid",
+			"create table u (k int primary key, a int) strict, without rowid",
+			"insert into t values (1, 10)",
+			"insert into t values (3, 30)",
+			"insert into u values (1, 10)",
+		} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
+		}
+
+		// Listed select whose EXISTS subquery has a parameter: flattenListed strips the subquery
+		// while args keeps all original parameters.
+		subSrc := "select 1 from t where exists (select * from u where a = ?) and k = ?"
+		subArgs := []any{int64(10), int64(1)}
+		is.Equal(t, "", p.step(stmttest.Call{Src: subSrc, Args: subArgs, Query: true}))
+		s, err := stmt.Check(subSrc)
+		is.NotError(t, err)
+		flat := flattenListed(s, []stmt.Term{{Value: stmt.Integer(1)}}, p.keyOf(s)).(*stmt.Select)
+		// Positive: matching point get of k = 1.
+		goodGet := answer{access: &engine.Access{Point: []*s4qlpb.Value{s4qlpb.Value_builder{Integer: new(int64(1))}.Build()}}}
+		is.Equal(t, "", p.checkAccess(flat, subArgs, goodGet))
+		// Negative: wrong access (full scan instead of point get) must be rejected.
+		wrongFull := answer{access: &engine.Access{}}
+		is.True(t, strings.Contains(p.checkAccess(flat, subArgs, wrongFull), "and the model chooses"))
+
+		// Listed select with a parameter in the select list and a constant expression in WHERE.
+		t.Run("select-list parameter with WHERE expression", func(t *testing.T) {
+			listSrc := "select ? from t where k = 1 + 2"
+			listArgs := []any{int64(99)}
+			is.Equal(t, "", p.step(stmttest.Call{Src: listSrc, Args: listArgs, Query: true}))
+			ls, err := stmt.Check(listSrc)
+			is.NotError(t, err)
+			listSel := ls.(*stmt.Select)
+			goodListGet := answer{access: &engine.Access{Point: []*s4qlpb.Value{s4qlpb.Value_builder{Integer: new(int64(3))}.Build()}}}
+			is.Equal(t, "", p.checkAccess(listSel, listArgs, goodListGet))
+			is.True(t, strings.Contains(p.checkAccess(listSel, listArgs, wrongFull), "and the model chooses"))
+		})
+	})
+
+	t.Run("should judge write order on listed updates and deletes whose EXISTS subquery has a parameter", func(t *testing.T) {
+		y := tally{}
+		p := newPair(t, newInstance(t, engine.Options{}), y)
+		for _, src := range []string{
+			"create table t (k int primary key, a int) strict, without rowid",
+			"create table u (k int primary key, a int) strict, without rowid",
+			"insert into t values (1, 0)",
+			"insert into t values (2, 1)",
+			"insert into u values (1, 10)",
+		} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
+		}
+
+		// Listed UPDATE whose EXISTS subquery uses a parameter.
+		upSrc := "update t set a = 1 / a where exists (select * from u where a = ?) and k = ?"
+		upArgs := []any{int64(10), int64(1)}
+		upCall := stmttest.Call{Src: upSrc, Args: upArgs}
+		is.Equal(t, "", p.step(upCall))
+		is.Equal(t, 0, y["reached: "+writeOrderUnmodeled])
+		us, err := stmt.Check(upSrc)
+		is.NotError(t, err)
+		upFlat := flattenListed(us, []stmt.Term{{Value: stmt.Integer(1)}}, p.keyOf(us))
+		// Negative: missed evaluation error (bogus ok answer) must be caught.
+		decided, _, why := p.writeOrder(upCall, upFlat, upArgs, answer{}, true)
+		is.True(t, decided, "update writeOrder should decide")
+		is.True(t, why != "", "update writeOrder should reject missed evaluation error")
+		// Negative: wrong error kind / offset must be caught.
+		wrongEval := answer{err: evaluationError, eval: &expr.Error{Kind: expr.ErrOverflow, Op: stmt.ExprAdd}}
+		decided, _, why = p.writeOrder(upCall, upFlat, upArgs, wrongEval, true)
+		is.True(t, decided, "update writeOrder should decide on wrong eval error")
+		is.True(t, why != "", "update writeOrder should reject wrong eval error")
+
+		// Listed DELETE whose EXISTS subquery uses a parameter.
+		delSrc := "delete from t where exists (select * from u where a = ?) and 1 / a = 1"
+		delArgs := []any{int64(10)}
+		delCall := stmttest.Call{Src: delSrc, Args: delArgs}
+		is.Equal(t, "", p.step(delCall))
+		is.Equal(t, 0, y["reached: "+writeOrderUnmodeled])
+		ds, err := stmt.Check(delSrc)
+		is.NotError(t, err)
+		delFlat := flattenListed(ds, []stmt.Term{{Value: stmt.Integer(1)}}, p.keyOf(ds))
+		// Negative: missed evaluation error (bogus ok answer) must be caught.
+		decided, _, why = p.writeOrder(delCall, delFlat, delArgs, answer{}, true)
+		is.True(t, decided, "delete writeOrder should decide")
+		is.True(t, why != "", "delete writeOrder should reject missed evaluation error")
+	})
+
+	t.Run("should accept a real string or blob too big from a scalar subquery WHERE and reject a bogus one", func(t *testing.T) {
+		p := newPair(t, newInstanceLimited(t, engine.Options{}, nil, 1000), tally{})
+		longBlob := strings.Repeat("aa", 600)
+		for _, src := range []string{
+			"create table t (k int primary key) strict, without rowid",
+			"create table u (k int primary key, b blob, s text) strict, without rowid",
+			"create table u2 (k int primary key, b blob, s text) strict, without rowid",
+			"insert into t values (1)",
+			"insert into u values (1, x'" + longBlob + "', 'x')",
+			"insert into u2 values (1, x'01', 'x')",
+		} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
+		}
+
+		// Positive: column text expression in scalar subquery WHERE exceeds the length limit.
+		colSrc := "select 1 from t where k = (select k from u where hex(b) = '')"
+		is.Equal(t, "", p.step(stmttest.Call{Src: colSrc, Query: true}))
+
+		// Positive: constant text expression in scalar subquery WHERE exceeds the length limit.
+		constSrc := "select 1 from t where k = (select k from u2 where s = ? || ?)"
+		constArgs := []any{strings.Repeat("a", 600), strings.Repeat("b", 600)}
+		is.Equal(t, "", p.step(stmttest.Call{Src: constSrc, Args: constArgs, Query: true}))
+
+		// Negative: bogus tooBig when no scalar subquery fails must be rejected.
+		is.Equal(t, "", p.step(stmttest.Call{Src: "insert into u values (0, x'', 'ok')", Supported: true}))
+		for _, bogusSrc := range []string{
+			"select 1 from t where k = (select k from u2 where hex(b) = '')",
+			"select 1 from t where k = (select k from u where hex(b) = '' order by k limit 0)",
+			// Row k = 0 passes hex(b) = '' so LIMIT 1 stops before row k = 1's long blob.
+			"select 1 from t where k = (select k from u where hex(b) = '' order by k limit 1)",
+		} {
+			s, err := stmt.Check(bogusSrc)
+			is.NotError(t, err, bogusSrc)
+			why := p.listedOutcome(stmttest.Call{Src: bogusSrc, Query: true}, s, nil, answer{err: tooBig}, nil, false)
+			is.True(t, why != "", bogusSrc)
+		}
+	})
+
+	t.Run("should latch listedTooBig on a record that is too long", func(t *testing.T) {
+		y := tally{}
+		p := newPair(t, newInstanceLimited(t, engine.Options{}, nil, 1000), y)
+		long := strings.Repeat("y", 600)
+		for _, src := range []string{
+			"create table t (k int primary key, s text) strict, without rowid",
+			"create table u (k int primary key) strict, without rowid",
+			"insert into t values (1, '" + long + "')",
+			"insert into u values (1)",
+		} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
+		}
+
+		// A text too long on a path that the test forces, which the walk does not model, is judged by
+		// SQLite's answer too.
+		p.i.e.SetPath(engine.Path{Forward: true})
+		defer p.i.e.SetPath(engine.Path{})
+		is.Equal(t, "", p.step(stmttest.Call{Src: "update t set s = s || s where exists (select * from u)"}))
+		is.True(t, p.listedTooBig)
+		is.True(t, y["reached: "+writeOrderForced] > 0)
+		p.i.e.SetPath(engine.Path{})
+
+		// A real LongRecord on an unforced path sets listedTooBig.
+		is.Equal(t, "", p.step(stmttest.Call{
+			Src:  "update t set s = s || ? where exists (select * from u) and k = 1",
+			Args: []any{strings.Repeat("z", 398)},
+		}))
+		is.True(t, p.listedTooBig)
+		is.True(t, y["reached: "+writeOrderLongRecord] > 0)
+	})
 }

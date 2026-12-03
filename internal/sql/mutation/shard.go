@@ -77,7 +77,7 @@ type selection struct {
 // and then, if shard is not empty, to the share of that shard.
 func narrow(root string, ms []mutant, eq map[string]string, since, shard string, sample float64, seed uint64) ([]mutant, selection, error) {
 	sel := selection{sample: sample, seed: seed}
-	if sample <= 0 || sample > 1 {
+	if !(sample > 0 && sample <= 1) {
 		return nil, sel, fmt.Errorf("the sample %v is not a fraction above 0 and at most 1", sample)
 	}
 	ms, err := built(root, ms)

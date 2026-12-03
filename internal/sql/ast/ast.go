@@ -141,8 +141,12 @@ func planOf(t reflect.Type) []field {
 		case ft.Kind() == reflect.Slice && ft.Elem().Implements(nodeType):
 			f.kind = fieldNodes
 		case ft.Kind() == reflect.Struct:
+			sub := planOf(ft)
+			if len(sub) == 0 {
+				continue
+			}
 			f.kind = fieldStruct
-			f.plan = planOf(ft)
+			f.plan = sub
 		default:
 			panic(fmt.Sprintf("ast: field %v.%v of type %v holds neither tokens nor nodes", t.Name(), sf.Name, ft))
 		}

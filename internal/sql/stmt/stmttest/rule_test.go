@@ -669,7 +669,13 @@ func TestChosenAccess(t *testing.T) {
 	})
 
 	t.Run("should report false for a select that SQLite or s4ql refuses", func(t *testing.T) {
-		for src, args := range map[string][]any{"select * from t order by x": nil, "select * from t order by a limit ?": {int64(-1)}, "select * from t where a = 1 limit ?": {"2"}} {
+		for src, args := range map[string][]any{
+			"select * from t order by x":                nil,
+			"select * from t order by a limit ?":        {int64(-1)},
+			"select * from t where a = 1 limit ?":       {"2"},
+			"select k + 1 as a from t order by a, nope": nil,
+			"select k + 1 as a from t order by nope, a": nil,
+		} {
 			s, err := stmt.Check(src)
 			is.NotError(t, err)
 			_, ok := stmttest.ChosenAccess(columns, indexes, s.(*stmt.Select), args)
@@ -683,6 +689,12 @@ func TestChosenAccess(t *testing.T) {
 			is.True(t, !ok, src)
 			is.Equal(t, "", stmttest.KeyAccess(columns, s.(*stmt.Select), nil), src)
 		}
+		// A valid non-alias ORDER BY column beside an alias of an expression is still accepted.
+		s, err := stmt.Check("select k + 1 as a from t order by a, k")
+		is.NotError(t, err)
+		a, ok := stmttest.ChosenAccess(columns, indexes, s.(*stmt.Select), nil)
+		is.True(t, ok)
+		is.Equal(t, "a scan of every row", a.String())
 	})
 }
 
