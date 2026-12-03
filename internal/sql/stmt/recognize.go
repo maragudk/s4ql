@@ -1580,30 +1580,40 @@ func (r *recognizer) unary(u *ast.Unary, deep string, p place) (Expression, int)
 	return Expression{Kind: ExprNegate, Operands: []Expression{x}, Span: spanOf(u)}, height + 1
 }
 
-// call c of a function at the place p: lower or hex, by a bare name or one in double quotes in any
-// case of its ASCII letters, as SQLite finds a function, with one argument, an expression at the
-// place of the argument of that function, in parentheses that count to [maxParentheses]. It is one
-// deeper than its argument. Every other function is not supported, at its name, and so is a call in
-// arithmetic, since it gives text; another number of arguments, at the token after the opening
-// parenthesis where no argument is, or at the comma after the first; DISTINCT, ALL, and * in the parentheses, and ORDER BY, FILTER, and OVER, by
-// the names of their fields and nodes; and parentheses around the argument, which hold nothing of
-// their own. SQLite gives `wrong number of arguments to function lower()` for another number or for
-// *, `ORDER BY may not be used with non-aggregate lower()`, `FILTER may not be used with
-// non-aggregate lower()`, and `lower() may not be used as a window function` once it has found the
-// tables, and takes DISTINCT and ALL.
+// call c of a function at the place p: lower, hex, or strftime, by a bare name or one in double
+// quotes in any case of its ASCII letters, as SQLite finds a function, with one argument, an
+// expression at the place of the argument of that function, in parentheses that count to
+// [maxParentheses]. The format of strftime takes what the argument of lower takes, and strftime may
+// have a second argument, the time value 'now' as [isNow] reads it, which the typed form leaves
+// out, since strftime(f) and strftime(f, 'now') are the same call. A call is one deeper than its
+// argument. Every other function is not supported, at its name: the other functions of date and
+// time of SQLite by a name of their own; and so is a call in arithmetic, since it gives text;
+// another number of arguments, at the token after the opening parenthesis where no argument is, or
+// at the comma after the first, but for strftime, whose time value other than 'now' is not
+// supported at the value, and whose modifiers at the first of them; DISTINCT, ALL, and * in the
+// parentheses, and ORDER BY, FILTER, and OVER, by the names of their fields and nodes; and
+// parentheses around the argument, which hold nothing of their own. SQLite gives `wrong number of
+// arguments to function lower()` for another number or for *, `ORDER BY may not be used with
+// non-aggregate lower()`, `FILTER may not be used with non-aggregate lower()`, and `lower() may not
+// be used as a window function` once it has found the tables, and takes DISTINCT and ALL. strftime
+// takes any number of arguments in SQLite, and is NULL without one.
 func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, int) {
 	if what := quotingName(c.Name); what != "" {
 		r.reject(what)
 	}
 	var f Function
 	var argument place
-	switch asciiLower(dequote(c.Name)) {
+	switch name := asciiLower(dequote(c.Name)); name {
 	case "lower":
 		f, argument = FuncLower, inLower
 	case "hex":
 		f, argument = FuncHex, inHex
+	case "strftime":
+		f, argument = FuncStrftime, inLower
+	case "date", "time", "datetime", "julianday", "unixepoch", "timediff":
+		r.reject("date and time function other than strftime")
 	default:
-		r.reject("function other than lower or hex")
+		r.reject("function other than lower, hex, or strftime")
 	}
 	if p == inArithmetic {
 		// SQLite reads the text that the function gives as a number.
@@ -1620,13 +1630,27 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 		r.unexpected()
 	}
 	if len(c.Args) == 0 {
+		if f == FuncStrftime {
+			r.reject("strftime without a format")
+		}
 		r.reject("wrong number of arguments")
 	}
 	if _, ok := c.Args[0].(*ast.Paren); ok {
 		r.reject("parentheses")
 	}
 	x, height := r.expression(c.Args[0], deep, argument)
-	if len(c.Args) > 1 {
+	if len(c.Args) > 1 && f == FuncStrftime {
+		r.take(c.Commas[0])
+		if !isNow(c.Args[1]) {
+			r.reject("time value other than 'now'")
+		}
+		r.accept(c.Args[1])
+		r.take(c.Args[1].(*ast.Literal).Value)
+		if len(c.Args) > 2 {
+			r.take(c.Commas[1])
+			r.reject("modifier of strftime")
+		}
+	} else if len(c.Args) > 1 {
 		r.reject("wrong number of arguments")
 	}
 	r.parentheses--
@@ -1635,6 +1659,14 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 		r.reject(deep)
 	}
 	return Expression{Kind: ExprCall, Function: f, Operands: []Expression{x}, Span: Span{Start: c.Name.Offset, End: c.RParen.End()}}, height + 1
+}
+
+// isNow reports whether e is the string literal 'now' in any case of its ASCII letters, as SQLite
+// reads the time value now, without a space before or after it. SQLite takes ('now') too, which s4ql
+// refuses: the parser keeps the parentheses, so e is no literal then.
+func isNow(e ast.Expr) bool {
+	l, ok := e.(*ast.Literal)
+	return ok && l.Value.Kind == token.String && asciiLower(strings.ReplaceAll(l.Value.Text[1:len(l.Value.Text)-1], "''", "'")) == "now"
 }
 
 // parenthesized expression p at the place at: parentheses around an operator, at most

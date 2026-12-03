@@ -7,8 +7,10 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"maps"
 	"math"
+	"math/rand/v2"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -25,10 +27,14 @@ import (
 	"maragu.dev/s4ql"
 	"maragu.dev/s4ql/internal/engine"
 	"maragu.dev/s4ql/internal/expr"
+	"maragu.dev/s4ql/internal/host"
+	"maragu.dev/s4ql/internal/hostopen"
 	sqloracle "maragu.dev/s4ql/internal/sql/oracle"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 	"maragu.dev/s4ql/internal/sql/token"
+	"maragu.dev/s4ql/internal/sqlite/clockvfs"
+	"maragu.dev/s4ql/internal/sqlite/crosscheck/mattnclock"
 	"maragu.dev/s4ql/internal/store/s3test"
 )
 
@@ -666,11 +672,11 @@ func (w *world) options(prefix, cache string) s4ql.Options {
 	}
 }
 
-// open an instance of s4ql with the options, and wait until it serves. The test closes it, or the
-// cleanup does when the test fails first.
-func open(tb testing.TB, o s4ql.Options) *sql.DB {
+// open an instance of s4ql with the options, as [s4ql.Open] does but on the host h, and wait until it
+// serves. The test closes it, or the cleanup does when the test fails first.
+func open(tb testing.TB, h host.Host, o s4ql.Options) *sql.DB {
 	tb.Helper()
-	db, err := s4ql.Open(tb.Context(), o)
+	db, err := hostopen.Open(tb.Context(), h, o)
 	is.NotError(tb, err)
 	tb.Cleanup(func() { _ = db.Close() })
 	is.NotError(tb, db.PingContext(tb.Context()))
@@ -1676,6 +1682,11 @@ type pair struct {
 	y     tally
 	// tx is the transaction that is open on both sides, or nil.
 	tx *transaction
+	// clock is the one clock of both sides, and ticks counts the calls of [pair.tick] that set it.
+	// While still is set, [pair.tick] leaves the clock where the test set it.
+	clock *clock
+	ticks uint64
+	still bool
 }
 
 // transaction that is open on both sides of a pair, which the calls run in.
@@ -1715,16 +1726,19 @@ func (t *transaction) kind() string {
 func newPair(tb testing.TB, w *world, pinned bool, y tally) *pair {
 	tb.Helper()
 	p := &pair{tb: tb, w: w, prefix: fmt.Sprint("db", w.prefixes.Add(1)), cache: filepath.Join(tb.TempDir(), "cache"), pinned: pinned, created: map[string]bool{}, found: map[string]bool{}, y: y}
-	p.s4ql = open(tb, w.options(p.prefix, p.cache))
+	p.clock = newClock(tb)
+	p.s4ql = open(tb, p.clock, w.options(p.prefix, p.cache))
 	var err error
 	// A file, so that every connection of the pool reaches the same database. Its transactions begin
 	// with `begin immediate`, so that they take the place of the writer when they begin, as those of
 	// s4ql do; mattn's BeginTx ignores ReadOnly, and [pair.begin] sets `pragma query_only` instead.
-	// The name is no URI, whose path would end at a '#' of the name of the test.
-	p.sqlite, err = sql.Open("sqlite3", filepath.Join(tb.TempDir(), "oracle.db")+"?_txlock=immediate")
+	// The name is no URI, whose path would end at a '#' of the name of the test. Both databases are
+	// opened through the VFS of the clock.
+	vfs := "vfs=" + p.clock.vfs.Name()
+	p.sqlite, err = sql.Open("sqlite3", filepath.Join(tb.TempDir(), "oracle.db")+"?_txlock=immediate&"+vfs)
 	is.NotError(tb, err)
 	tb.Cleanup(func() { is.NotError(tb, p.sqlite.Close()) })
-	p.empty, err = sql.Open("sqlite3", ":memory:")
+	p.empty, err = sql.Open("sqlite3", ":memory:?"+vfs)
 	is.NotError(tb, err)
 	tb.Cleanup(func() { is.NotError(tb, p.empty.Close()) })
 	p.s, p.o = p.s4ql, p.sqlite
@@ -1765,9 +1779,13 @@ func (p *pair) step(src string, c call, supported bool) (outcome, string) {
 // A begin, a commit, and a roll back are those of [pair.begin] and [pair.end]. In a transaction, the
 // calls run in it on both sides, but [callBeside], and while rows of the transaction are open, as
 // [pair.whileRowsOpen] says.
+//
+// Both sides read one time for strftime: the clock of the pair, which [pair.tick] sets before the
+// call, and which stands until the next call.
 func (p *pair) stepRuns(src string, c call, supported bool, runs [][]any) (outcome, string) {
 	tb := p.tb
 	tb.Helper()
+	p.tick(src)
 	switch c {
 	case callBegin, callBeginReadOnly:
 		return p.begin(src, c)
@@ -1801,6 +1819,70 @@ func (p *pair) stepRuns(src string, c call, supported bool, runs [][]any) (outco
 		}
 	}
 	return got, failure
+}
+
+// clock of a pair, which both sides read for strftime: the wall clock of the host of the pair's
+// instances of s4ql, which is the production host in all else, and the clock of the VFS that the
+// pair's SQLite opens its databases through.
+type clock struct {
+	host.Host
+	at  atomic.Pointer[time.Time]
+	vfs *clockvfs.VFS
+}
+
+// newClock at a fixed time, whose VFS is closed when the test ends, after the cleanups that were
+// registered later, such as those of the databases opened through it.
+//
+// The clock goes back only, from that time: an instance of s4ql must see no time pass on its wall
+// clock, nor more than on its monotonic clock, which is the production host's. The time is long
+// before the real time of any machine that runs the test, since the deadlines of contexts, such as
+// that of a close, are on the real clock.
+func newClock(tb testing.TB) *clock {
+	tb.Helper()
+	start := time.Date(2001, 2, 3, 4, 5, 6, 789_123_456, time.UTC)
+	vfs, err := mattnclock.New(start)
+	is.NotError(tb, err)
+	tb.Cleanup(func() { is.NotError(tb, vfs.Close()) })
+	c := &clock{Host: host.New(), vfs: vfs}
+	c.set(start)
+	return c
+}
+
+// Wall as [host.Host] describes: the time that the clock stands at.
+func (c *clock) Wall() time.Time {
+	return *c.at.Load()
+}
+
+// set the clock of both sides to at.
+func (c *clock) set(at time.Time) {
+	c.at.Store(&at)
+	c.vfs.Set(at)
+}
+
+// tick sets the clock of the pair back before the call of src, by a span that src and the number of
+// calls before it choose, so that a sequence replays with the same times: by nothing, or by up to a
+// second, a week, or two years, to the nanosecond, and not before the year 1, well inside the range
+// of the date and time functions, where both sides give a time. While rows of the transaction are
+// open, the clock stands, since SQLite reads it again at each step of their statement, and so it
+// does while the pair is still.
+func (p *pair) tick(src string) {
+	if p.still || p.tx != nil && p.tx.sRows != nil {
+		return
+	}
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(src))
+	r := rand.New(rand.NewPCG(p.ticks, h.Sum64()))
+	p.ticks++
+	spans := []time.Duration{0, time.Second, 7 * 24 * time.Hour, 2 * 366 * 24 * time.Hour}
+	var back time.Duration
+	if span := spans[r.IntN(len(spans))]; span > 0 {
+		back = time.Duration(r.Int64N(int64(span)))
+	}
+	at := p.clock.Wall().Add(-back)
+	if floor := time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC); at.Before(floor) {
+		at = floor
+	}
+	p.clock.set(at)
 }
 
 // where the call c of src runs: s4ql's and SQLite's, and the scope that the tally counts it in. It is
@@ -4394,7 +4476,7 @@ func (p *pair) restart(empty bool) {
 	if empty {
 		p.cache = filepath.Join(tb.TempDir(), "cache")
 	}
-	p.s4ql = open(tb, p.w.options(p.prefix, p.cache))
+	p.s4ql = open(tb, p.clock, p.w.options(p.prefix, p.cache))
 	p.s = p.s4ql
 	if p.pinned {
 		// SQLite's connection is pinned again too, so that both counts of changes start at 0.
@@ -4445,11 +4527,51 @@ const (
 	// t5 is the table of the sequences of slice 14: a column of each type, NULL in all but the key and
 	// v3, and a default on v3.
 	t5 = "create table t5 (v1 int primary key, v2 text, v3 real not null default 0.5, v4 blob, v5 integer) strict, without rowid"
+	// everySpecifier is a format of strftime with each of its specifiers.
+	everySpecifier = "%d %e %f %F %G %g %H %k %I %l %j %J %m %M %p %P %R %s %S %T %u %w %U %V %W %Y %%"
 )
 
 // sequences written by hand, which cover every statement of slice 1, every error that an
 // application can get from it, and each call.
 var sequences = map[string][]step{
+	// strftime of 'now', which both sides compute at the time of the clock of the pair, in every place
+	// of a statement, and the forms of date and time that s4ql refuses, which are compared as any
+	// other refusal.
+	"strftime of the time of the statement": {
+		{callExec, "create table t4 (k int primary key, s text, at text not null default '') strict, without rowid", "exec: 0 affected, last insert id 0"},
+		{callExec, "insert into t4 (k, s) values (1, '%Y')", "exec: 1 affected, last insert id 0"},
+		{callExec, "insert into t4 (k, s) values (2, '" + everySpecifier + "')", "exec: 1 affected, last insert id 0"},
+		{callExec, "update t4 set at = strftime('%Y-%m-%dT%H:%M:%fZ')", "exec: 2 affected, last insert id 0"},
+		{callQuery, "select k, strftime(s), strftime('%Y-%m-%dT%H:%M:%fZ', 'now') as now from t4", ""},
+		{callQuery, "select strftime('" + everySpecifier + "') as now", ""},
+		{callQueryRow, "select strftime('" + everySpecifier + "', 'NOW') as now", ""},
+		{callQueryRow, "select k from t4 where k = 1 and at >= strftime('%Y-%m-%dT%H:%M:%fZ')", ""},
+		{callPrepareQuery, "select strftime('%f') as f, lower(strftime('%p'))", ""},
+		{callPrepareExecRuns, "select strftime('%f') as f, 9223372036854775806 + ? as n", ""},
+		{callQueryArgument, "select strftime(?)", "query with an argument: query failed with s4ql: not supported: argument 1 in a call of strftime, which is an integer (at offset 16)"},
+		{callExecArgument, "update t4 set at = strftime(?)", "exec with an argument: exec failed with s4ql: not supported: argument 1 in a call of strftime, which is an integer (at offset 28)"},
+		{callExec, "update t4 set at = strftime('%Y-%m-%dT%H:%M:%fZ'), s = strftime(s) where k = 2 and at <> strftime('%Y-%m-%dT%H:%M:%fZ')", ""},
+		{callExec, "insert into t4 (k, s) values (1, 'x') on conflict (k) do update set at = strftime('%H:%M:%f') where at <> strftime('%H:%M:%f')", ""},
+		{callQuery, "select k, at from t4 where at = (select at from t4 where k = 1 and at = strftime('%H:%M:%f'))", ""},
+		{callQuery, "select k from t4 where exists (select k from t4 where at = strftime('%H:%M:%f'))", ""},
+		{callExec, "delete from t4 where k = 1 and at <> strftime('%H:%M:%f')", ""},
+		{callExec, "insert into t4 (k, s) values (1, '%Y') on conflict (k) do nothing", ""},
+		{callQuery, "select strftime('%Y', ' now ')", "query: query failed with s4ql: not supported: time value other than 'now' (at offset 22)"},
+		{callQuery, "select k from t4 where s <> strftime('%Y', 'now ')", "query: query failed with s4ql: not supported: time value other than 'now' (at offset 43)"},
+		{callQuery, "select strftime('%Y', 'now', 'utc')", "query: query failed with s4ql: not supported: modifier of strftime (at offset 29)"},
+		{callQuery, "select julianday('now')", "query: query failed with s4ql: not supported: date and time function other than strftime (at offset 7)"},
+		{callQuery, "select strftime(k) from t4", "query: query failed with s4ql: not supported: column of type INT in a call of strftime (at offset 16)"},
+		{callQuery, "select strftime('%Y') from nosuch", "query: query failed with 1/1: no such table: nosuch"},
+		{callBegin, "", "begin"},
+		{callExec, "update t4 set at = strftime('%s') where k = 1", "exec: 1 affected, last insert id 0"},
+		{callQuery, "select strftime(s) from t4", ""},
+		{callBeside, "select strftime(at) from t4", ""},
+		{callQueryOpen, "select k, strftime('%f') as f from t4", ""},
+		{callExec, "update t4 set at = strftime('%f') where k = 2", ""},
+		{callCommit, "", "commit"},
+		{callExec, "update t4 set s = '%d'; select strftime(s) from t4", ""},
+		{callQuery, "select k, s from t4", `query: columns "k,s" of types "INT,TEXT", rows ["int64:1" "string:%d"] ["int64:2" "string:%d"]`},
+	},
 	// Expressions and aliases in the select list, which [pair.checkListed] judges.
 	"the select list": {
 		{callExec, "create table t3 (k int primary key, n int, s text) strict, without rowid", "exec: 0 affected, last insert id 0"},
@@ -5543,6 +5665,75 @@ func TestPair(t *testing.T) {
 		_, err = c.ExecContext(t.Context(), "insert into t1 (v1) values (1)")
 		is.Equal(t, "5/5: database is locked", mattnText(t, err))
 		p.close()
+	})
+
+	t.Run("should give what SQLite gives for strftime in every place of a statement, with every specifier, at chosen times on both sides", func(t *testing.T) {
+		const now = "strftime('%Y-%m-%dT%H:%M:%fZ')"
+		// The times go back only, from before the time at which the pair's clock starts, as the clock of
+		// a pair does.
+		times := []time.Time{
+			// A Monday in the first ISO week of the next year, at midnight.
+			time.Date(1996, 12, 30, 0, 0, 0, 0, time.UTC),
+			// A Sunday early in a month, at noon.
+			time.Date(1996, 3, 3, 12, 0, 0, 500_000_000, time.UTC),
+			// The last millisecond of a leap day, and a nanosecond more, which both sides drop.
+			time.Date(1996, 2, 29, 23, 59, 59, 999_999_999, time.UTC),
+			// A Sunday in the last ISO week of the year before.
+			time.Date(1995, 1, 1, 1, 2, 3, 4_000_000, time.UTC),
+			time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC),
+			time.Date(1969, 12, 31, 23, 59, 59, 1_000_000, time.UTC),
+			time.Date(1000, 6, 15, 13, 14, 15, 16_000_000, time.UTC),
+			time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC),
+		}
+		// texts at each time, with the number of rows of a query, and the outcome of an exec on a pinned
+		// connection: every condition holds at the time of the statement.
+		texts := []struct {
+			call call
+			src  string
+			rows int
+			exec string
+		}{
+			{call: callExec, src: "update t4 set at = " + now, exec: "exec: 3 affected, last insert id 0"},
+			{call: callQuery, src: "select k, strftime(s), strftime('" + everySpecifier + "') as now from t4 where at = " + now, rows: 3},
+			{call: callQuery, src: "select k from t4 where exists (select k from t4 where at = " + now + ")", rows: 3},
+			{call: callQuery, src: "select k from t4 where k = (select k from t4 where k = 1 and at = " + now + ")", rows: 1},
+			{call: callExec, src: "update t4 set s = strftime('" + everySpecifier + "') where k = 2 and at = " + now, exec: "exec: 1 affected, last insert id 0"},
+			{call: callExec, src: "insert into t4 (k, s) values (1, 'x') on conflict (k) do update set at = " + now + ", s = strftime('%u %e %w') where at = " + now, exec: "exec: 1 affected, last insert id 0"},
+			{call: callExec, src: "delete from t4 where k = 3 and at = " + now, exec: "exec: 1 affected, last insert id 0"},
+			{call: callQuery, src: "select k, s, at from t4", rows: 2},
+			{call: callExec, src: "insert into t4 (k, s) values (3, '%j %U %W') on conflict (k) do nothing", exec: "exec: 1 affected, last insert id 0"},
+		}
+		w := newWorld(t)
+		for _, pinned := range []bool{true, false} {
+			p := newPair(t, w, pinned, nil)
+			// The clock stands from the start, so that every time that the test sets is before it: the
+			// wall clock of s4ql must never move forward past its lease.
+			p.still = true
+			for _, src := range []string{
+				"create table t4 (k int primary key, s text, at text not null default '') strict, without rowid",
+				"insert into t4 (k, s) values (1, '%Y')",
+				"insert into t4 (k, s) values (2, '" + everySpecifier + "')",
+				"insert into t4 (k, s) values (3, '%j %U %W')",
+			} {
+				got, failure := p.step(src, callExec, false)
+				is.Equal(t, "", failure)
+				is.Equal(t, "", got.failed, src)
+			}
+			for _, at := range times {
+				p.clock.set(at)
+				for _, c := range texts {
+					got, failure := p.step(c.src, c.call, false)
+					is.Equal(t, "", failure, at, c.src)
+					is.Equal(t, "", got.failed, at, c.src)
+					is.Equal(t, c.rows, len(got.rows), at, c.src)
+					if c.exec != "" && pinned {
+						is.Equal(t, c.exec, got.String(), at, c.src)
+					}
+				}
+			}
+			is.Equal(t, "", p.compareTables())
+			p.close()
+		}
 	})
 
 	t.Run("should run goqite's send and receive with RETURNING as far as the slices take them, with arguments and prepared statements, and keep their changes after a restart with an empty cache", func(t *testing.T) {

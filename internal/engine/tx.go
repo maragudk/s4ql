@@ -415,7 +415,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	if t.write == nil {
 		// SQLite looks the names up when it prepares the statement, and refuses the write when it
 		// steps it.
-		s, err := buildSink(ctx, readOnly{t.read}, p, args, bugs{}, c.e.db.lengthLimit(), c.e.reading(false))
+		s, err := buildSink(ctx, readOnly{t.read}, p, args, bugs{}, c.e.db.lengthLimit(), r.moment.now, c.e.reading(false))
 		if err != nil {
 			return Result{}, nil, err
 		}
@@ -467,7 +467,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 		}
 		how.outside = rt
 	}
-	s, err := buildSink(ctx, w, p, args, planted, c.e.db.lengthLimit(), how)
+	s, err := buildSink(ctx, w, p, args, planted, c.e.db.lengthLimit(), r.moment.now, how)
 	if err != nil {
 		return built(p, err), nil, err
 	}
@@ -516,7 +516,7 @@ func (c *Conn) queryIn(ctx context.Context, r *report, q *Query, args []*s4qlpb.
 		return nil, err
 	}
 	how := c.e.reading(true)
-	src, err := buildQuery(ctx, c.e.bugs.reader(t.reader()), q, args, c.e.db.lengthLimit(), how)
+	src, err := buildQuery(ctx, c.e.bugs.reader(t.reader()), q, args, c.e.db.lengthLimit(), r.moment.now, how)
 	if err != nil {
 		r.end(ctx, err)
 		return nil, err
