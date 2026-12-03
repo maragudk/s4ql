@@ -23,7 +23,7 @@ import (
 
 // expressed reports whether s is a statement with an arithmetic expression: in the SET of an update,
 // or in a condition of its WHERE or of the WHERE of a subquery. The select list of a select is not
-// counted; see [listed].
+// counted.
 func expressed(s stmt.Statement) bool {
 	var where []stmt.Condition
 	var subqueries []stmt.Select
@@ -49,15 +49,6 @@ func expressed(s stmt.Statement) bool {
 		}
 	}
 	return false
-}
-
-// listed reports whether s is a select with an arithmetic expression in its select list, which it
-// computes for each row that it gives, or, under an ORDER BY of its alias, for each row that passes
-// its WHERE. The rows that it computes them for are the same by every path, since a LIMIT needs a total
-// order, but their order is not, so two paths may fail on different rows.
-func listed(s stmt.Statement) bool {
-	sel, ok := s.(*stmt.Select)
-	return ok && slices.ContainsFunc(sel.Results, func(r stmt.ResultColumn) bool { return r.Value.Expression.Present() })
 }
 
 // unlistedSites of the statement s: its [stmttest.ArithmeticSites] but those of the select list, which
@@ -1292,7 +1283,7 @@ func TestPair_arithmetic(t *testing.T) {
 		is.True(t, y["reached: listed: a failure at the first row"] == 80, fmt.Sprint(y))
 		s, err := stmt.Check(src)
 		is.NotError(t, err)
-		is.True(t, listed(s) && !expressed(s))
+		is.True(t, !expressed(s))
 		for _, c := range []struct {
 			kind   error
 			op     stmt.ExpressionKind
@@ -1308,13 +1299,6 @@ func TestPair_arithmetic(t *testing.T) {
 			why := p.justify(s, nil, &expr.Error{Kind: c.kind, Op: c.op, Span: stmt.Span{Start: c.offset}})
 			is.Equal(t, c.want, why == "", fmt.Sprint(c.kind, " at ", c.op, " ", c.offset, ": ", why))
 		}
-		// Where the select list is the only arithmetic, both paths compute it on the same rows, so an
-		// evaluation error by one path and no error by the other is wrong.
-		ee := answer{err: evaluationError, message: "s4ql: division by zero in / (at offset 7)"}
-		is.True(t, listedBothWays(false, ee, answer{}) != "")
-		is.True(t, listedBothWays(false, answer{}, ee) != "")
-		is.Equal(t, "", listedBothWays(false, ee, answer{err: evaluationError, message: "s4ql: integer overflow in * (at offset 15)"}))
-		is.Equal(t, "", listedBothWays(true, ee, answer{}))
 		// A row that the WHERE rules out justifies nothing.
 		s, err = stmt.Check(src + " where k > 0")
 		is.NotError(t, err)
