@@ -20,8 +20,9 @@ import (
 // cacheVersion is the version of the layout of the cache that this package makes and reads: the
 // table s4ql_cache, one table for each table of the database, in which every column that does not
 // take NULL is declared "not null" and a column with a default declares it in the form of
-// [defaultSQL], and one index of SQLite for each index of the database.
-const cacheVersion = 4
+// [defaultSQL], a literal or the bytes of a tree, and one index of SQLite for each index of the
+// database.
+const cacheVersion = 5
 
 // maxLength is SQLite's default limit for the length of a text, a blob, and a row, in bytes, which
 // is also the largest that SQLite takes: SQLITE_MAX_LENGTH.
@@ -674,9 +675,10 @@ type column struct {
 	typ  s4qlpb.Type
 	// nullable is whether the column takes NULL. A primary-key column never does.
 	nullable bool
-	// dflt is the default of the column, NULL or a value of its type, or nil if it has none. The
+	// dflt is the default of the column, as a create table of a commit object holds it, or nil if it
+	// has none: a literal alone, NULL or a value of its type, or an operation or a call. The
 	// cache stores nothing by it: every row that it is handed has a value for each column.
-	dflt *s4qlpb.Value
+	dflt *s4qlpb.Expression
 }
 
 // createTable that describes t.
@@ -772,12 +774,13 @@ func typeOf(declared string) (s4qlpb.Type, bool) {
 // rowid, with the names and the columns of the database's table. Every column outside the primary
 // key that does not take NULL is declared "not null", so that SQLite refuses a NULL there too, and
 // [conn.load] tells a column that takes NULL by its lack; a primary-key column of a table without a
-// rowid never takes NULL. A column with a default declares it with DEFAULT and the literal of
-// [defaultSQL], also DEFAULT NULL, and a column without one declares none, which is how
-// [conn.load] tells the two apart. SQLite never stores a default itself, since every row that the
-// cache writes names every column. A primary key of one column is declared with the column, so that
-// its name is not in the text twice, and the text fits in the length limit as often as it can: see
-// [conn.create].
+// rowid never takes NULL. A column with a default declares it with DEFAULT and the text of
+// [declaredDefault], a literal, also DEFAULT NULL, or, for an operation or a call, the bytes of its
+// tree behind a call that SQLite cannot compute, and a column without one declares none, which is
+// how [conn.load] tells the two apart. SQLite never stores a default itself, since every row that
+// the cache writes names every column, with no NULL where the column takes none. A primary key of
+// one column is declared with the column, so that its name is not in the text twice, and the text
+// fits in the length limit as often as it can: see [conn.create].
 func (t *table) createSQL() (string, error) {
 	var b strings.Builder
 	b.WriteString("create table main.")
@@ -801,8 +804,12 @@ func (t *table) createSQL() (string, error) {
 			b.WriteString(" not null")
 		}
 		if c.dflt != nil {
+			dflt, err := declaredDefault(c.dflt)
+			if err != nil {
+				return "", err
+			}
 			b.WriteString(" default ")
-			b.WriteString(defaultSQL(c.dflt))
+			b.WriteString(dflt)
 		}
 	}
 	if len(t.key) > 1 {
@@ -1060,7 +1067,7 @@ func (c *conn) load(name string) (*table, error) {
 			// SQLite reports the key of a table with a rowid as a column that takes NULL.
 			return foreign("the primary-key column %q of its table %q takes NULL", name, t.name)
 		}
-		var dflt *s4qlpb.Value
+		var dflt *s4qlpb.Expression
 		if s.ColumnType(4) != sqlite.TypeNull {
 			if dflt, ok = parseDefault(s.ColumnText(4), typ); !ok {
 				return foreign("the column %q of its table %q has the default %q, which s4ql does not write for a column of type %v", name, t.name, s.ColumnText(4), typeNames[typ])

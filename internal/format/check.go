@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -34,6 +35,30 @@ func CheckCreateIndex(ci *s4qlpb.CreateIndex) error {
 // written as an annotation of a commit object within [MaxRecordSize].
 func CheckAnnotation(a *s4qlpb.Annotation) error {
 	return checkValidAnnotation(a, MaxRecordSize)
+}
+
+// MarshalExpression gives the bytes of the expression e as a commit object holds them, for a
+// caller that keeps an expression outside a commit object. The same expression is the same bytes with
+// the same version of the Protocol Buffers library. It does not check e.
+func MarshalExpression(e *s4qlpb.Expression) ([]byte, error) {
+	return marshalOptions.Marshal(e)
+}
+
+// UnmarshalDefault reads the default of a column of the type typ from b, the bytes of
+// [MarshalExpression], and checks it as a [CommitReader] checks the default of a column of a create
+// table: its error wraps [ErrMalformed] or [ErrNewerVersion].
+func UnmarshalDefault(typ s4qlpb.Type, b []byte) (*s4qlpb.Expression, error) {
+	e := &s4qlpb.Expression{}
+	if err := unmarshalOptions.Unmarshal(b, e); err != nil {
+		return nil, fmt.Errorf("%w: default: %v", ErrMalformed, err)
+	}
+	if err := checkKnown(e.ProtoReflect()); err != nil {
+		return nil, in(err, "default")
+	}
+	if err := checkDefault(typ, e); err != nil {
+		return nil, in(err, "default")
+	}
+	return e, nil
 }
 
 // checkValidChange that [CommitWriter] can write within limit.
@@ -297,31 +322,215 @@ func checkCreateTable(ct *s4qlpb.CreateTable) error {
 	return nil
 }
 
-// checkDefault of a column of the type typ: a value that a column of the type holds, as
-// [checkStored] checks it, of the column's storage class or NULL. NULL is a default of any column,
-// also of one that does not take NULL and of a primary-key column, as SQLite takes it: such a
-// default stores nothing, since a row without a value for the column is refused. A default of
-// another storage class could never be stored in a column of the type by the rule of exact types,
-// and a value longer than the limit of the instance that reads it is the storage core's to refuse.
-func checkDefault(typ s4qlpb.Type, v *s4qlpb.Value) error {
-	if err := checkStoredValue(v); err != nil {
-		return err
+// MaxExpressionNodes is the most nodes, literals, operations, and calls together, that the tree of
+// an [s4qlpb.Expression] of a commit object has. A reader and the writer refuse a larger one as
+// malformed, so that a tree costs whoever computes it a bounded amount of work.
+const MaxExpressionNodes = 10_000
+
+// maxExpressionDepth is the most nodes that the tree of an [s4qlpb.Expression] of a commit object is
+// deep, where a literal alone is 1 deep. It is SQLite's own limit for the depth of an expression,
+// SQLITE_MAX_EXPR_DEPTH, so that a default is never too deep to store where SQLite parses it. A
+// reader and the writer refuse a deeper one as malformed.
+const maxExpressionDepth = 1000
+
+// valueType of the values of an expression, by SQLite's storage classes. The zero value is no type.
+type valueType int
+
+const (
+	typeInteger valueType = iota + 1
+	typeReal
+	typeText
+	typeBlob
+)
+
+// String of the type, as a refusal names it.
+func (t valueType) String() string {
+	switch t {
+	case typeInteger:
+		return "integer"
+	case typeReal:
+		return "real"
+	case typeText:
+		return "text"
+	case typeBlob:
+		return "blob"
 	}
-	want := s4qlpb.Value_Null_case
+	return "none"
+}
+
+// typeOfColumn is the type of the values other than NULL that a column of the declared type typ
+// holds, by the rule of exact types: an integer for INT and INTEGER.
+func typeOfColumn(typ s4qlpb.Type) valueType {
 	switch typ {
 	case s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_INTEGER:
-		want = s4qlpb.Value_Integer_case
+		return typeInteger
 	case s4qlpb.Type_TYPE_REAL:
-		want = s4qlpb.Value_Real_case
+		return typeReal
 	case s4qlpb.Type_TYPE_TEXT:
-		want = s4qlpb.Value_Text_case
+		return typeText
 	case s4qlpb.Type_TYPE_BLOB:
-		want = s4qlpb.Value_Blob_case
+		return typeBlob
 	}
-	if kind := v.WhichKind(); kind != want && kind != s4qlpb.Value_Null_case {
-		return refuse(ErrMalformed, "is a value of kind %v, which a column of type %v does not hold", kind, typ)
+	return 0
+}
+
+// typeOfValue is the type of the value v, or 0 for NULL and for a value of no kind.
+func typeOfValue(v *s4qlpb.Value) valueType {
+	switch v.WhichKind() {
+	case s4qlpb.Value_Integer_case:
+		return typeInteger
+	case s4qlpb.Value_Real_case:
+		return typeReal
+	case s4qlpb.Value_Text_case:
+		return typeText
+	case s4qlpb.Value_Blob_case:
+		return typeBlob
+	}
+	return 0
+}
+
+// signature of a function of an expression: for each of its arguments, in the order of the call,
+// the types that the function takes there, and the type of the values that it gives.
+type signature struct {
+	arguments [][]valueType
+	result    valueType
+}
+
+// functions of [s4qlpb.Function], each with its signature, which is part of what its value means
+// and never changes. Every value of the enumeration but FUNCTION_UNSPECIFIED has one.
+var functions = map[s4qlpb.Function]signature{
+	s4qlpb.Function_FUNCTION_LOWER: {arguments: [][]valueType{{typeText}}, result: typeText},
+	s4qlpb.Function_FUNCTION_HEX:   {arguments: [][]valueType{{typeText, typeBlob}}, result: typeText},
+}
+
+// checkDefault of a column of the type typ, which is one of two things. A literal alone is a value
+// that a column of the type holds, as [checkStoredValue] checks it, of the column's storage class or
+// NULL. NULL is a default of any column, also of one that does not take NULL and of a primary-key
+// column, as SQLite takes it: such a default stores nothing, since a row without a value for the
+// column is refused. An operation or a call is a tree as [checkExpression] checks it, whose type is
+// the column's storage class. A default of another storage class could never be stored in a column
+// of the type by the rule of exact types, and a value longer than the limit of the instance that
+// reads it is the storage core's to refuse.
+func checkDefault(typ s4qlpb.Type, e *s4qlpb.Expression) error {
+	want := typeOfColumn(typ)
+	if e.WhichKind() == s4qlpb.Expression_Literal_case {
+		v := e.GetLiteral()
+		if err := checkStoredValue(v); err != nil {
+			return in(err, "literal")
+		}
+		if kind := v.WhichKind(); kind != s4qlpb.Value_Null_case && typeOfValue(v) != want {
+			return in(refuse(ErrMalformed, "is a value of kind %v, which a column of type %v does not hold", kind, typ), "literal")
+		}
+		return nil
+	}
+	nodes := 0
+	got, err := checkExpression(e, 1, &nodes)
+	if err != nil {
+		return err
+	}
+	if got != want {
+		return refuse(ErrMalformed, "is an expression of type %v, which a column of type %v does not hold", got, typ)
 	}
 	return nil
+}
+
+// checkExpression e, the node at the given depth, from 1, of a tree that has nodes nodes before it,
+// to which it adds its own: it is a literal, an operation, or a call, at most [maxExpressionDepth]
+// deep, and its tree has at most [MaxExpressionNodes] nodes; a literal is an integer, a real, text,
+// or a blob, valid as [checkValue] checks it, and not NULL; and an operator and a function have as
+// many operands as they take, each of a type that they take. It gives the type of the values of e.
+// The caller runs [checkKnown] on the tree first, so an operator or a function that this version
+// does not know is refused there, as from a newer version.
+func checkExpression(e *s4qlpb.Expression, depth int, nodes *int) (valueType, error) {
+	if depth > maxExpressionDepth {
+		return 0, refuse(ErrMalformed, "is deeper than %v nodes", maxExpressionDepth)
+	}
+	if *nodes++; *nodes > MaxExpressionNodes {
+		return 0, refuse(ErrMalformed, "is node %v of its tree, above the limit of %v", *nodes, MaxExpressionNodes)
+	}
+
+	switch e.WhichKind() {
+	case s4qlpb.Expression_Literal_case:
+		v := e.GetLiteral()
+		if err := checkValue(v); err != nil {
+			return 0, in(err, "literal")
+		}
+		if v.WhichKind() == s4qlpb.Value_Null_case {
+			return 0, in(refuse(ErrMalformed, "is NULL, which no operator and no function takes"), "literal")
+		}
+		return typeOfValue(v), nil
+
+	case s4qlpb.Expression_Operation_case:
+		o := e.GetOperation()
+		operator := o.GetOperator()
+		var want int
+		switch operator {
+		case s4qlpb.Operator_OPERATOR_UNSPECIFIED:
+			return 0, in(refuse(ErrMalformed, "has no operator"), "operation")
+		case s4qlpb.Operator_OPERATOR_NEGATE:
+			want = 1
+		case s4qlpb.Operator_OPERATOR_ADD, s4qlpb.Operator_OPERATOR_SUBTRACT, s4qlpb.Operator_OPERATOR_MULTIPLY,
+			s4qlpb.Operator_OPERATOR_DIVIDE, s4qlpb.Operator_OPERATOR_CONCATENATE:
+			want = 2
+		default:
+			// An operator of the schema that this function does not know yet is never taken for
+			// another.
+			return 0, in(refuse(ErrNewerVersion, "is of the operator %v, which this version of s4ql does not check", operator), "operation")
+		}
+		operands := o.GetOperands()
+		if len(operands) != want {
+			return 0, in(refuse(ErrMalformed, "has %v operands, and %v takes %v", len(operands), operator, want), "operation")
+		}
+		// Text for a concatenation, and for arithmetic a real if an operand is one.
+		result := typeInteger
+		for i, operand := range operands {
+			t, err := checkExpression(operand, depth+1, nodes)
+			if err != nil {
+				return 0, in(inElement(err, "operands", i), "operation")
+			}
+			switch concatenation := operator == s4qlpb.Operator_OPERATOR_CONCATENATE; {
+			case concatenation && t == typeText:
+				result = typeText
+			case !concatenation && t == typeReal:
+				result = typeReal
+			case !concatenation && t == typeInteger:
+			default:
+				return 0, in(inElement(refuse(ErrMalformed, "is of type %v, which %v does not take", t, operator), "operands", i), "operation")
+			}
+		}
+		return result, nil
+
+	case s4qlpb.Expression_Call_case:
+		c := e.GetCall()
+		function := c.GetFunction()
+		if function == s4qlpb.Function_FUNCTION_UNSPECIFIED {
+			return 0, in(refuse(ErrMalformed, "has no function"), "call")
+		}
+		// checkKnown has refused a function that the schema does not have, and every function of the
+		// schema has a signature. One without a signature is never taken for another.
+		sig, ok := functions[function]
+		if !ok {
+			return 0, in(refuse(ErrNewerVersion, "is of the function %v, which this version of s4ql does not check", function), "call")
+		}
+		arguments := c.GetArguments()
+		if len(arguments) != len(sig.arguments) {
+			return 0, in(refuse(ErrMalformed, "has %v arguments, and %v takes %v", len(arguments), function, len(sig.arguments)), "call")
+		}
+		for i, argument := range arguments {
+			t, err := checkExpression(argument, depth+1, nodes)
+			if err != nil {
+				return 0, in(inElement(err, "arguments", i), "call")
+			}
+			if !slices.Contains(sig.arguments[i], t) {
+				return 0, in(inElement(refuse(ErrMalformed, "is of type %v, which %v does not take", t, function), "arguments", i), "call")
+			}
+		}
+		return sig.result, nil
+
+	default:
+		// checkKnown found no field it does not know, so the expression holds nothing.
+		return 0, refuse(ErrMalformed, "has no kind")
+	}
 }
 
 // checkCreateIndex has a name, the name of a table, which is another name, as SQLite compares names,

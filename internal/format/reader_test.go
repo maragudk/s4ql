@@ -384,6 +384,37 @@ func TestCommitReader(t *testing.T) {
 		}())},
 		{name: "should refuse a default of a kind it does not know as newer", b: changeRecord(withDefault(createTable("t", []string{"a", "b"}, []uint32{0}), 1, withUnknown(&s4qlpb.Value{}, 6, protowire.BytesType)))},
 		{name: "should refuse a default with a known kind and a field it does not know as newer", b: changeRecord(withDefault(createTable("t", []string{"a", "b"}, []uint32{0}), 1, withUnknown(integer(1), 7, protowire.VarintType)))},
+		{name: "should refuse the default of the drafts before expressions, a value in field 4 of a column, as newer", b: changeRecord(func() *s4qlpb.Change {
+			c := createTable("t", []string{"a", "b"}, []uint32{0})
+			b, err := proto.Marshal(integer(1))
+			if err != nil {
+				panic(err)
+			}
+			r := c.GetCreateTable().GetColumns()[1].ProtoReflect()
+			r.SetUnknown(protowire.AppendBytes(protowire.AppendTag(nil, 4, protowire.BytesType), b))
+			return c
+		}())},
+		{name: "should refuse a node of a default of a kind it does not know as newer", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, withUnknown(&s4qlpb.Expression{}, 4, protowire.BytesType)))},
+		{name: "should refuse a node of a kind it does not know as newer, also as an operand", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1,
+			operation(add, literal(integer(1)), withUnknown(&s4qlpb.Expression{}, 4, protowire.BytesType))))},
+		{name: "should refuse a node of a default with a known kind and a field it does not know as newer", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, withUnknown(chain(2), 5, protowire.VarintType)))},
+		{name: "should refuse an operator it does not know as newer", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, operation(s4qlpb.Operator(7), literal(integer(1)), literal(integer(2)))))},
+		{name: "should refuse an operator it does not know as newer, also deep in a tree", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1,
+			operation(add, literal(integer(1)), operation(negate, operation(s4qlpb.Operator(99), literal(integer(2)))))))},
+		{name: "should refuse a function it does not know as newer", b: changeRecord(withExpression(everyType(), 3, call(s4qlpb.Function(3), literal(text("a")))))},
+		{name: "should refuse a function it does not know as newer, also as an argument", b: changeRecord(withExpression(everyType(), 3, call(lower, call(s4qlpb.Function(1000), literal(text("a"))))))},
+		{name: "should refuse a function it does not know as newer, also with arguments that no known function takes", b: changeRecord(withExpression(everyType(), 3, call(s4qlpb.Function(3))))},
+		{name: "should refuse a field it does not know in an operation as newer", b: changeRecord(func() *s4qlpb.Change {
+			e := chain(2)
+			withUnknown(e.GetOperation(), 3, protowire.VarintType)
+			return withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, e)
+		}())},
+		{name: "should refuse a field it does not know in a call as newer", b: changeRecord(func() *s4qlpb.Change {
+			e := call(lower, literal(text("a")))
+			withUnknown(e.GetCall(), 3, protowire.VarintType)
+			return withExpression(everyType(), 3, e)
+		}())},
+		{name: "should refuse a literal of a kind it does not know in a tree as newer", b: changeRecord(withExpression(everyType(), 3, call(lower, literal(withUnknown(&s4qlpb.Value{}, 6, protowire.BytesType)))))},
 		{name: "should refuse a type it does not know as newer", b: changeRecord(func() *s4qlpb.Change {
 			c := createTable("t", []string{"a"}, []uint32{0})
 			c.GetCreateTable().GetColumns()[0].SetType(s4qlpb.Type(6))
@@ -515,26 +546,106 @@ func TestCommitReader(t *testing.T) {
 			c.GetCreateTable().GetColumns()[1].SetNullable(true)
 			return c
 		}()), why: "primary_key[1] is column 1, which takes NULL"},
-		{name: "should refuse a default without a kind", b: changeRecord(withDefault(createTable("t", []string{"a", "b"}, []uint32{0}), 1, &s4qlpb.Value{})), why: "columns[1].default has no kind"},
-		{name: "should refuse a default that is a real for a column of type INT", b: changeRecord(withDefault(createTable("t", []string{"a", "b"}, []uint32{0}), 1, realValue(1))), why: "columns[1].default is a value of kind real, which a column of type TYPE_INT does not hold"},
-		{name: "should refuse a default that is text for a column of type INTEGER", b: changeRecord(withDefault(createTypedTable("t", []string{"a"}, []s4qlpb.Type{s4qlpb.Type_TYPE_INTEGER}, []uint32{0}), 0, text("1"))), why: "columns[0].default is a value of kind text, which a column of type TYPE_INTEGER does not hold"},
-		{name: "should refuse a default that is an integer for a column of type REAL", b: changeRecord(withDefault(everyType(), 2, integer(1))), why: "columns[2].default is a value of kind integer, which a column of type TYPE_REAL does not hold"},
-		{name: "should refuse a default that is a blob for a column of type TEXT", b: changeRecord(withDefault(everyType(), 3, blob([]byte("a")))), why: "columns[3].default is a value of kind blob, which a column of type TYPE_TEXT does not hold"},
-		{name: "should refuse a default that is text for a column of type BLOB", b: changeRecord(withDefault(everyType(), 4, text("a"))), why: "columns[4].default is a value of kind text, which a column of type TYPE_BLOB does not hold"},
-		{name: "should refuse a default that is a real that is NaN", b: changeRecord(withDefault(everyType(), 2, realValue(math.NaN()))), why: "columns[2].default is a real that is NaN"},
-		{name: "should refuse a default that is a real that is infinite", b: changeRecord(withDefault(everyType(), 2, realValue(math.Inf(1)))), why: "columns[2].default is a real that is infinite"},
-		{name: "should refuse a default that is a real that is -0.0", b: changeRecord(withDefault(everyType(), 2, realValue(math.Copysign(0, -1)))), why: "columns[2].default is a real that is -0.0"},
-		{name: "should refuse a default that is text with the character NUL", b: changeRecord(withDefault(everyType(), 3, text("a\x00b"))), why: "columns[3].default is text that holds the character NUL"},
+		{name: "should refuse a default without a kind", b: changeRecord(withDefault(createTable("t", []string{"a", "b"}, []uint32{0}), 1, &s4qlpb.Value{})), why: "columns[1].default.literal has no kind"},
+		{name: "should refuse a default that is a real for a column of type INT", b: changeRecord(withDefault(createTable("t", []string{"a", "b"}, []uint32{0}), 1, realValue(1))), why: "columns[1].default.literal is a value of kind real, which a column of type TYPE_INT does not hold"},
+		{name: "should refuse a default that is text for a column of type INTEGER", b: changeRecord(withDefault(createTypedTable("t", []string{"a"}, []s4qlpb.Type{s4qlpb.Type_TYPE_INTEGER}, []uint32{0}), 0, text("1"))), why: "columns[0].default.literal is a value of kind text, which a column of type TYPE_INTEGER does not hold"},
+		{name: "should refuse a default that is an integer for a column of type REAL", b: changeRecord(withDefault(everyType(), 2, integer(1))), why: "columns[2].default.literal is a value of kind integer, which a column of type TYPE_REAL does not hold"},
+		{name: "should refuse a default that is a blob for a column of type TEXT", b: changeRecord(withDefault(everyType(), 3, blob([]byte("a")))), why: "columns[3].default.literal is a value of kind blob, which a column of type TYPE_TEXT does not hold"},
+		{name: "should refuse a default that is text for a column of type BLOB", b: changeRecord(withDefault(everyType(), 4, text("a"))), why: "columns[4].default.literal is a value of kind text, which a column of type TYPE_BLOB does not hold"},
+		{name: "should refuse a default that is a real that is NaN", b: changeRecord(withDefault(everyType(), 2, realValue(math.NaN()))), why: "columns[2].default.literal is a real that is NaN"},
+		{name: "should refuse a default that is a real that is infinite", b: changeRecord(withDefault(everyType(), 2, realValue(math.Inf(1)))), why: "columns[2].default.literal is a real that is infinite"},
+		{name: "should refuse a default that is a real that is -0.0", b: changeRecord(withDefault(everyType(), 2, realValue(math.Copysign(0, -1)))), why: "columns[2].default.literal is a real that is -0.0"},
+		{name: "should refuse a default that is text with the character NUL", b: changeRecord(withDefault(everyType(), 3, text("a\x00b"))), why: "columns[3].default.literal is text that holds the character NUL"},
 		{name: "should refuse a default that is text that is not valid UTF-8", b: changeRecord(rawChange(1, join(
 			protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), []byte("t")),
 			protowire.AppendBytes(protowire.AppendTag(nil, 2, protowire.BytesType), join(
 				protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), []byte("a")),
 				protowire.AppendVarint(protowire.AppendTag(nil, 2, protowire.VarintType), uint64(s4qlpb.Type_TYPE_TEXT)),
-				protowire.AppendBytes(protowire.AppendTag(nil, 4, protowire.BytesType),
-					protowire.AppendBytes(protowire.AppendTag(nil, 3, protowire.BytesType), []byte("\xff"))),
+				protowire.AppendBytes(protowire.AppendTag(nil, 5, protowire.BytesType),
+					protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType),
+						protowire.AppendBytes(protowire.AppendTag(nil, 3, protowire.BytesType), []byte("\xff")))),
 			)),
 			protowire.AppendVarint(protowire.AppendTag(nil, 3, protowire.VarintType), 0),
 		))), why: "record 2: string field contains invalid UTF-8"},
+		{name: "should refuse a default without a kind of node", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, &s4qlpb.Expression{})), why: "columns[1].default has no kind"},
+		{name: "should refuse an operand without a kind of node", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, operation(add, literal(integer(1)), &s4qlpb.Expression{}))),
+			why: "columns[1].default.operation.operands[1] has no kind"},
+		{name: "should refuse an operation without an operator", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1,
+			s4qlpb.Expression_builder{Operation: s4qlpb.Operation_builder{Operands: []*s4qlpb.Expression{literal(integer(1)), literal(integer(2))}}.Build()}.Build())),
+			why: "columns[1].default.operation has no operator"},
+		{name: "should refuse an operation of the unspecified operator", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, operation(s4qlpb.Operator_OPERATOR_UNSPECIFIED, literal(integer(1))))),
+			why: "columns[1].default.operation has no operator"},
+		{name: "should refuse a call without a function", b: changeRecord(withExpression(everyType(), 3,
+			s4qlpb.Expression_builder{Call: s4qlpb.Call_builder{Arguments: []*s4qlpb.Expression{literal(text("a"))}}.Build()}.Build())),
+			why: "columns[3].default.call has no function"},
+		{name: "should refuse an empty operation", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, s4qlpb.Expression_builder{Operation: &s4qlpb.Operation{}}.Build())),
+			why: "columns[1].default.operation has no operator"},
+		{name: "should refuse an empty call", b: changeRecord(withExpression(everyType(), 3, s4qlpb.Expression_builder{Call: &s4qlpb.Call{}}.Build())), why: "columns[3].default.call has no function"},
+		{name: "should refuse a negation of two operands", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, operation(negate, literal(integer(1)), literal(integer(2))))),
+			why: "columns[1].default.operation has 2 operands, and OPERATOR_NEGATE takes 1"},
+		{name: "should refuse a negation of no operand", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, operation(negate))),
+			why: "columns[1].default.operation has 0 operands, and OPERATOR_NEGATE takes 1"},
+		{name: "should refuse a sum of one operand", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, operation(add, literal(integer(1))))),
+			why: "columns[1].default.operation has 1 operands, and OPERATOR_ADD takes 2"},
+		{name: "should refuse a quotient of three operands", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, operation(divide, literal(integer(1)), literal(integer(2)), literal(integer(3))))),
+			why: "columns[1].default.operation has 3 operands, and OPERATOR_DIVIDE takes 2"},
+		{name: "should refuse a concatenation of one operand", b: changeRecord(withExpression(everyType(), 3, operation(concatenate, literal(text("a"))))),
+			why: "columns[3].default.operation has 1 operands, and OPERATOR_CONCATENATE takes 2"},
+		{name: "should refuse a call of lower with two arguments", b: changeRecord(withExpression(everyType(), 3, call(lower, literal(text("a")), literal(text("b"))))),
+			why: "columns[3].default.call has 2 arguments, and FUNCTION_LOWER takes 1"},
+		{name: "should refuse a call of hex without an argument", b: changeRecord(withExpression(everyType(), 3, call(hexOf))),
+			why: "columns[3].default.call has 0 arguments, and FUNCTION_HEX takes 1"},
+		{name: "should refuse text as an operand of a sum", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, operation(add, literal(integer(1)), literal(text("1"))))),
+			why: "columns[1].default.operation.operands[1] is of type text, which OPERATOR_ADD does not take"},
+		{name: "should refuse a blob as the operand of a negation", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, operation(negate, literal(blob([]byte{1}))))),
+			why: "columns[1].default.operation.operands[0] is of type blob, which OPERATOR_NEGATE does not take"},
+		{name: "should refuse a call as an operand of a product", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, operation(multiply, call(hexOf, literal(text("1"))), literal(integer(2))))),
+			why: "columns[1].default.operation.operands[0] is of type text, which OPERATOR_MULTIPLY does not take"},
+		{name: "should refuse an integer as an operand of a concatenation", b: changeRecord(withExpression(everyType(), 3, operation(concatenate, literal(integer(1)), literal(text("a"))))),
+			why: "columns[3].default.operation.operands[0] is of type integer, which OPERATOR_CONCATENATE does not take"},
+		{name: "should refuse a blob as an operand of a concatenation", b: changeRecord(withExpression(everyType(), 3, operation(concatenate, literal(text("a")), literal(blob([]byte{1}))))),
+			why: "columns[3].default.operation.operands[1] is of type blob, which OPERATOR_CONCATENATE does not take"},
+		{name: "should refuse a sum as an operand of a concatenation", b: changeRecord(withExpression(everyType(), 3, operation(concatenate, literal(text("a")), chain(2)))),
+			why: "columns[3].default.operation.operands[1] is of type integer, which OPERATOR_CONCATENATE does not take"},
+		{name: "should refuse a blob as the argument of lower", b: changeRecord(withExpression(everyType(), 3, call(lower, literal(blob([]byte{1}))))),
+			why: "columns[3].default.call.arguments[0] is of type blob, which FUNCTION_LOWER does not take"},
+		{name: "should refuse a real as the argument of hex", b: changeRecord(withExpression(everyType(), 3, call(hexOf, literal(realValue(1.5))))),
+			why: "columns[3].default.call.arguments[0] is of type real, which FUNCTION_HEX does not take"},
+		{name: "should refuse NULL as an operand", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, operation(add, literal(null()), literal(integer(1))))),
+			why: "columns[1].default.operation.operands[0].literal is NULL, which no operator and no function takes"},
+		{name: "should refuse NULL as an argument", b: changeRecord(withExpression(everyType(), 3, call(hexOf, literal(null())))),
+			why: "columns[3].default.call.arguments[0].literal is NULL, which no operator and no function takes"},
+		{name: "should refuse a literal without a kind as an operand", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, operation(negate, literal(&s4qlpb.Value{})))),
+			why: "columns[1].default.operation.operands[0].literal has no kind"},
+		{name: "should refuse an operand that is a real that is NaN", b: changeRecord(withExpression(everyType(), 2, operation(add, literal(realValue(1)), literal(realValue(math.NaN()))))),
+			why: "columns[2].default.operation.operands[1].literal is a real that is NaN"},
+		{name: "should refuse an operand that is a real that is infinite", b: changeRecord(withExpression(everyType(), 2, operation(negate, literal(realValue(math.Inf(1)))))),
+			why: "columns[2].default.operation.operands[0].literal is a real that is infinite"},
+		{name: "should refuse an argument that is text with the character NUL", b: changeRecord(withExpression(everyType(), 3, call(lower, literal(text("a\x00"))))),
+			why: "columns[3].default.call.arguments[0].literal is text that holds the character NUL"},
+		{name: "should refuse a tree of integers as the default of a column of type REAL", b: changeRecord(withExpression(everyType(), 2, chain(2))),
+			why: "columns[2].default is an expression of type integer, which a column of type TYPE_REAL does not hold"},
+		{name: "should refuse a tree with a real as the default of a column of type INT", b: changeRecord(withExpression(everyType(), 0, operation(add, literal(integer(1)), literal(realValue(0.5))))),
+			why: "columns[0].default is an expression of type real, which a column of type TYPE_INT does not hold"},
+		{name: "should refuse a tree of text as the default of a column of type INTEGER", b: changeRecord(withExpression(everyType(), 1, goqiteID())),
+			why: "columns[1].default is an expression of type text, which a column of type TYPE_INTEGER does not hold"},
+		{name: "should refuse a tree of text as the default of a column of type BLOB", b: changeRecord(withExpression(everyType(), 4, call(hexOf, literal(blob([]byte{1}))))),
+			why: "columns[4].default is an expression of type text, which a column of type TYPE_BLOB does not hold"},
+		{name: "should refuse a tree of integers as the default of a column of type TEXT", b: changeRecord(withExpression(everyType(), 3, operation(negate, chain(2)))),
+			why: "columns[3].default is an expression of type integer, which a column of type TYPE_TEXT does not hold"},
+		{name: "should refuse a tree that is 1001 nodes deep", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, chain(1001))),
+			why: "is deeper than 1000 nodes"},
+		{name: "should refuse a tree that is 1001 calls deep", b: changeRecord(withExpression(everyType(), 3, func() *s4qlpb.Expression {
+			e := literal(text("a"))
+			for range 1000 {
+				e = call(lower, e)
+			}
+			return e
+		}())), why: "is deeper than 1000 nodes"},
+		{name: "should refuse a tree that is deeper than Protocol Buffers reads", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, chain(1100))),
+			why: "exceeded maximum recursion depth"},
+		{name: "should refuse a tree of 10,001 nodes", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, wide(10_001))),
+			why: "is node 10001 of its tree, above the limit of 10000"},
 		{name: "should refuse a NULL in a primary key", b: changeRecord(deleteRows("t", []*s4qlpb.Value{null()})), why: "primary_keys[0].values[0] is NULL, which no primary-key column takes"},
 		{name: "should refuse a NULL in a primary key of a batch after keys without one", b: changeRecord(deleteRows("t", []*s4qlpb.Value{integer(1), text("a")}, []*s4qlpb.Value{integer(2), null()})), why: "primary_keys[1].values[1] is NULL, which no primary-key column takes"},
 		{name: "should refuse a drop table without a name", b: changeRecord(dropTable("")), why: "drop_table.table is empty"},
@@ -654,6 +765,15 @@ func FuzzCommitReader(f *testing.F) {
 	f.Add(changeRecord(createIndex("i", "t", ascending(0), descending(0))))
 	f.Add(join(record(1, testHeader()), record(3, withUnknown(&s4qlpb.Annotation{}, 2, protowire.BytesType))))
 	f.Add(changeRecord(upsertRows("t", []uint32{0, 1}, []*s4qlpb.Value{integer(1)})))
+	// Defaults that are trees: one of every operator and function, one with a function and one with
+	// an operator that this version does not know, an operand of a type that its operator does not
+	// take, a NULL as an argument, and a tree deeper than the limit.
+	f.Add(changeRecord(everyExpression()))
+	f.Add(changeRecord(withExpression(everyType(), 3, call(s4qlpb.Function(3), literal(text("a"))))))
+	f.Add(changeRecord(withExpression(everyType(), 0, operation(s4qlpb.Operator(7), literal(integer(1)), literal(integer(2))))))
+	f.Add(changeRecord(withExpression(everyType(), 0, operation(add, literal(integer(1)), literal(text("1"))))))
+	f.Add(changeRecord(withExpression(everyType(), 3, call(hexOf, literal(null())))))
+	f.Add(changeRecord(withExpression(everyType(), 0, chain(1001))))
 
 	other := format.Name(sha256.Sum256([]byte("other")))
 
@@ -672,6 +792,24 @@ func FuzzCommitReader(f *testing.F) {
 			for _, item := range items {
 				if item.change != nil {
 					changes++
+				}
+				// A default that the reader accepts is one that is read back from its own bytes,
+				// for a column of its type, as the same default.
+				for _, column := range item.change.GetCreateTable().GetColumns() {
+					if !column.HasDefault() {
+						continue
+					}
+					b, err := format.MarshalExpression(column.GetDefault())
+					if err != nil {
+						t.Fatalf("the default of an accepted column is not marshalled: %v", err)
+					}
+					again, err := format.UnmarshalDefault(column.GetType(), b)
+					if err != nil {
+						t.Fatalf("the default of an accepted column is refused from its own bytes: %v", err)
+					}
+					if !proto.Equal(column.GetDefault(), again) {
+						t.Fatalf("the default of an accepted column differs from its own bytes: %v, %v", column.GetDefault(), again)
+					}
 				}
 			}
 			if changes != len(whole.GetChanges()) {
@@ -779,10 +917,72 @@ func nullable(c *s4qlpb.Change, positions ...int) *s4qlpb.Change {
 	return c
 }
 
-// withDefault gives the column at position of the create table c the default v, and returns c.
+// withDefault gives the column at position of the create table c the default of the literal v
+// alone, and returns c.
 func withDefault(c *s4qlpb.Change, position int, v *s4qlpb.Value) *s4qlpb.Change {
-	c.GetCreateTable().GetColumns()[position].SetDefault(v)
+	return withExpression(c, position, literal(v))
+}
+
+// withExpression gives the column at position of the create table c the default e, and returns c.
+func withExpression(c *s4qlpb.Change, position int, e *s4qlpb.Expression) *s4qlpb.Change {
+	c.GetCreateTable().GetColumns()[position].SetDefault(e)
 	return c
+}
+
+// literal is the expression of the value v.
+func literal(v *s4qlpb.Value) *s4qlpb.Expression {
+	return s4qlpb.Expression_builder{Literal: v}.Build()
+}
+
+// operation is the expression of the operator applied to the operands.
+func operation(operator s4qlpb.Operator, operands ...*s4qlpb.Expression) *s4qlpb.Expression {
+	return s4qlpb.Expression_builder{Operation: s4qlpb.Operation_builder{Operator: &operator, Operands: operands}.Build()}.Build()
+}
+
+// call is the expression of the function called with the arguments.
+func call(function s4qlpb.Function, arguments ...*s4qlpb.Expression) *s4qlpb.Expression {
+	return s4qlpb.Expression_builder{Call: s4qlpb.Call_builder{Function: &function, Arguments: arguments}.Build()}.Build()
+}
+
+// The operators and the functions of an expression, by short names.
+const (
+	negate      = s4qlpb.Operator_OPERATOR_NEGATE
+	add         = s4qlpb.Operator_OPERATOR_ADD
+	subtract    = s4qlpb.Operator_OPERATOR_SUBTRACT
+	multiply    = s4qlpb.Operator_OPERATOR_MULTIPLY
+	divide      = s4qlpb.Operator_OPERATOR_DIVIDE
+	concatenate = s4qlpb.Operator_OPERATOR_CONCATENATE
+	lower       = s4qlpb.Function_FUNCTION_LOWER
+	hexOf       = s4qlpb.Function_FUNCTION_HEX
+)
+
+// chain is a tree of the given depth, from 1: the integer 1 alone, or the sum of a chain one less
+// deep and 1, so that it has 2*depth-1 nodes.
+func chain(depth int) *s4qlpb.Expression {
+	e := literal(integer(1))
+	for range depth - 1 {
+		e = operation(add, e, literal(integer(1)))
+	}
+	return e
+}
+
+// wide is a tree of the given number of nodes, which is odd, and at most as deep as it takes: a
+// balanced tree of sums of the integer 1.
+func wide(nodes int) *s4qlpb.Expression {
+	if nodes == 1 {
+		return literal(integer(1))
+	}
+	left := (nodes - 1) / 2
+	if left%2 == 0 {
+		left++
+	}
+	return operation(add, wide(left), wide(nodes-1-left))
+}
+
+// goqiteID is the tree of `'m_' || lower(hex(x'00ff'))`, the default of the id of goqite's table
+// with a blob literal in place of its random bytes.
+func goqiteID() *s4qlpb.Expression {
+	return operation(concatenate, literal(text("m_")), call(lower, call(hexOf, literal(blob([]byte{0x00, 0xff})))))
 }
 
 func dropTable(table string) *s4qlpb.Change {
@@ -980,6 +1180,7 @@ func commitSamples() []commitSample {
 					w.DeleteRow("kv", []*s4qlpb.Value{text(""), integer(8)}),
 					w.DropTable("users"),
 					w.CreateTable(everyDefault().GetCreateTable()),
+					w.CreateTable(everyExpression().GetCreateTable()),
 					w.UpsertRow("every", []uint32{0, 1, 2, 3, 4}, []*s4qlpb.Value{integer(math.MinInt64), integer(math.MaxInt64), realValue(-math.MaxFloat64), text("é😀"), blob([]byte{})}),
 					w.UpsertRow("every", []uint32{0, 1, 2, 3, 4}, []*s4qlpb.Value{integer(0), integer(-1), realValue(0), text(""), blob([]byte{0})}),
 					w.DeleteRow("every", []*s4qlpb.Value{integer(1)}),
@@ -1000,6 +1201,7 @@ func commitSamples() []commitSample {
 				{change: deleteRows("kv", []*s4qlpb.Value{text("x"), integer(9)}, []*s4qlpb.Value{text(""), integer(8)})},
 				{change: dropTable("users")},
 				{change: everyDefault()},
+				{change: everyExpression()},
 				{change: upsertRows("every", []uint32{0, 1, 2, 3, 4},
 					[]*s4qlpb.Value{integer(math.MinInt64), integer(math.MaxInt64), realValue(-math.MaxFloat64), text("é😀"), blob([]byte{})},
 					[]*s4qlpb.Value{integer(0), integer(-1), realValue(0), text(""), blob([]byte{0})})},
@@ -1017,6 +1219,18 @@ func commitSamples() []commitSample {
 // of NULL for the last, which does not take NULL.
 func everyDefault() *s4qlpb.Change {
 	return withDefault(withDefault(withDefault(withDefault(withDefault(everyType(), 0, integer(-1)), 1, integer(0)), 2, realValue(0.5)), 3, text("it's")), 4, null())
+}
+
+// everyExpression is the create table of a table whose defaults are trees that hold, together,
+// every kind of node, every operator, and every function: goqite's id on its key, arithmetic of
+// integers, arithmetic with a real and an operand that is -0.0, and a concatenation of a call.
+func everyExpression() *s4qlpb.Change {
+	c := createTypedTable("computed", []string{"id", "n", "r", "s"},
+		[]s4qlpb.Type{s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_REAL, s4qlpb.Type_TYPE_TEXT}, []uint32{0})
+	withExpression(c, 0, goqiteID())
+	withExpression(c, 1, operation(add, operation(negate, literal(integer(1))), operation(multiply, literal(integer(2)), operation(subtract, literal(integer(7)), literal(integer(4))))))
+	withExpression(c, 2, operation(divide, operation(add, literal(realValue(math.Copysign(0, -1))), literal(integer(3))), literal(realValue(2))))
+	return nullable(withExpression(c, 3, operation(concatenate, call(hexOf, literal(text("é"))), literal(text("")))), 3)
 }
 
 // everyType is the create table of a table with a column of every type.

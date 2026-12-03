@@ -94,6 +94,11 @@ message CreateTable {
 
 // One column of a table.
 message Column {
+  // The default of the column as a single value, of the drafts from before a
+  // default could be an expression. A writer never writes it, and a reader
+  // refuses a column that holds it, as a field that it does not know.
+  reserved 4;
+
   // The name of the column.
   string name = 1;
   // The declared type of the column.
@@ -102,16 +107,127 @@ message Column {
   // column, and a reader refuses a create table where it is. A column
   // without it does not take NULL.
   bool nullable = 3;
-  // The value that the column was declared with in its DEFAULT, and absent
-  // if it was declared without one, so that no DEFAULT and DEFAULT NULL
-  // differ. It is NULL or a value of the column's type, which is an integer
-  // for INT and INTEGER, as a row holds it: never -0.0, NaN, or infinite,
-  // and text is valid UTF-8 without the character NUL. A reader refuses a
+  // The expression that the column was declared with in its DEFAULT, and
+  // absent if it was declared without one, so that no DEFAULT and DEFAULT NULL
+  // differ. An insert that leaves the column out stores the value of the
+  // expression, computed anew for each such row.
+  //
+  // A default that is a literal alone is an expression of that one literal:
+  // NULL, or a value of the column's type, which is an integer for INT and
+  // INTEGER, as a row holds it, so never -0.0. Every other default is an
+  // operation or a call whose type is the column's type. A reader refuses a
   // create table with another. DEFAULT NULL is allowed on a column that does
-  // not take NULL and on a primary-key column, as SQLite allows it. The
-  // storage core stores nothing by it: the rows of a commit object hold
-  // every value.
-  Value default = 4;
+  // not take NULL and on a primary-key column, as SQLite allows it.
+  //
+  // The text that the statement wrote for the default is not here: it is in
+  // the annotation of the commit, with the statement, and nothing reads it to
+  // learn what the default means. The storage core stores nothing by a
+  // default: the rows of a commit object hold every value, so replay never
+  // computes one.
+  Expression default = 5;
+}
+
+// An expression that a schema holds, which is the DEFAULT of a column: a
+// tree whose leaves are literals, and whose other nodes are an operator
+// applied to its operands or a function called with its arguments. It holds
+// no column, no parameter, and no subquery, which a DEFAULT cannot have.
+//
+// A stored operator or function never changes its meaning. What it means is
+// fixed by its value in Operator or in Function: the number and the types of
+// the operands that it takes, the value that it gives for them, and where it
+// gives an error. A change of any of these is a new value of the
+// enumeration, with a new number, and the old value keeps its meaning for
+// every expression that is stored with it.
+//
+// An Expression holds no field outside `kind`, now or later. A reader
+// refuses an expression with no known kind, as it does a change: if the
+// expression holds an unknown field, a newer version of s4ql wrote it; if it
+// holds nothing, it is malformed. A reader never skips a kind of node, an
+// operator, or a function that it does not know, since the value of the
+// expression goes into rows.
+//
+// Every operand and every argument has a type that its operator or function
+// takes, by the types of the literals and by what each operator and function
+// gives. A tree is at most 1000 nodes deep, where a literal alone is 1 deep,
+// and has at most 10,000 nodes. A reader refuses a tree that breaks any of
+// this.
+message Expression {
+  // What the node is.
+  oneof kind {
+    // A literal. As the whole default of a column, it is what the comment
+    // of that field says. As an operand or an argument, it is an integer, a
+    // real, text, or a blob, and never NULL; a real is never NaN and never
+    // infinite, and may be -0.0, and text is valid UTF-8 without the
+    // character NUL.
+    Value literal = 1;
+    // An operator applied to its operands.
+    Operation operation = 2;
+    // A function called with its arguments.
+    Call call = 3;
+  }
+}
+
+// An operator applied to its operands.
+message Operation {
+  // The operator. A reader refuses an operation without one.
+  Operator operator = 1;
+  // The operands, in the order in which the operator takes them, the left
+  // one first: as many as the operator takes, each of a type that it takes.
+  // A reader refuses another number and another type.
+  repeated Expression operands = 2;
+}
+
+// A function called with its arguments.
+message Call {
+  // The function. A reader refuses a call without one.
+  Function function = 1;
+  // The arguments, in the order of the call: as many as the function takes,
+  // each of a type that it takes. A reader refuses another number and
+  // another type.
+  repeated Expression arguments = 2;
+}
+
+// An operator of an Expression. Each value means what SQLite 3.54.1 gives
+// for the operator of its comment and operands of the types named there, or
+// an error where s4ql refuses SQLite's answer: an integer result outside 64
+// bits, a division by zero, a real result that is not finite, and text
+// longer than the length limit of the instance that computes it. A value
+// never changes this meaning; see Expression. More are added as the roadmap
+// grows. A reader refuses a value it does not know.
+enum Operator {
+  // Never written. A reader refuses it.
+  OPERATOR_UNSPECIFIED = 0;
+  // The negation `-x` of one operand, an integer or a real. It gives the
+  // type of its operand.
+  OPERATOR_NEGATE = 1;
+  // The sum `x + y` of two operands, each an integer or a real. It gives an
+  // integer for two integers, and a real otherwise.
+  OPERATOR_ADD = 2;
+  // The difference `x - y`, with the operands and the type of OPERATOR_ADD.
+  OPERATOR_SUBTRACT = 3;
+  // The product `x * y`, with the operands and the type of OPERATOR_ADD.
+  OPERATOR_MULTIPLY = 4;
+  // The quotient `x / y`, with the operands and the type of OPERATOR_ADD.
+  // The quotient of two integers is cut off toward zero.
+  OPERATOR_DIVIDE = 5;
+  // The concatenation `x || y` of two operands, each text. It gives text.
+  OPERATOR_CONCATENATE = 6;
+}
+
+// A function of an Expression. Each value means what SQLite 3.54.1 gives for
+// the function of its comment and arguments of the types named there, or an
+// error where s4ql refuses SQLite's answer, as for an Operator. A value never
+// changes this meaning; see Expression. More are added as the roadmap grows.
+// A reader refuses a value it does not know.
+enum Function {
+  // Never written. A reader refuses it.
+  FUNCTION_UNSPECIFIED = 0;
+  // `lower(x)` of one argument, text: x with its ASCII letters in lower
+  // case. It gives text.
+  FUNCTION_LOWER = 1;
+  // `hex(x)` of one argument, text or a blob: the bytes of x in upper-case
+  // hexadecimal digits. It gives text.
+  FUNCTION_HEX = 2;
 }
 
 // The declared type of a column, as the column was declared: INT and

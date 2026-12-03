@@ -104,7 +104,7 @@ func TestEngine_defaults(t *testing.T) {
 			for _, ch := range c.changes {
 				for _, column := range ch.GetCreateTable().GetColumns() {
 					if column.HasDefault() {
-						defaults = append(defaults, column.GetName()+"="+valueText(t, column.GetDefault()))
+						defaults = append(defaults, column.GetName()+"="+valueText(t, column.GetDefault().GetLiteral()))
 					}
 				}
 			}

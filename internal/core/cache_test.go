@@ -800,7 +800,8 @@ func randomText(rng *rand.Rand, n int) string {
 
 // randomTable of the given name: one to six columns of random names and types, a primary key of
 // some of them in any order, and columns outside it that take NULL or not, each with a default of
-// its type, a default of NULL, or none.
+// its type, a default of NULL, a default that is an operation or a call of its type, where there is
+// one, or none.
 func randomTable(rng *rand.Rand, name string) *s4qlpb.CreateTable {
 	types := []s4qlpb.Type{s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_REAL, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_BLOB}
 	columns := 1 + rng.IntN(6)
@@ -819,11 +820,15 @@ func randomTable(rng *rand.Rand, name string) *s4qlpb.CreateTable {
 		if !slices.Contains(built.GetPrimaryKey(), uint32(i)) && rng.IntN(2) == 0 {
 			c.SetNullable(true)
 		}
-		switch rng.IntN(4) {
+		switch rng.IntN(5) {
 		case 0:
-			c.SetDefault(row(nil)[0])
+			c.SetDefault(literal(row(nil)[0]))
 		case 1, 2:
-			c.SetDefault(randomValue(rng, c.GetType()))
+			c.SetDefault(literal(randomValue(rng, c.GetType())))
+		case 3:
+			if pool := trees[c.GetType()]; len(pool) > 0 {
+				c.SetDefault(pool[rng.IntN(len(pool))])
+			}
 		}
 	}
 	return built

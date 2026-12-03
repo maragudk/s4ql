@@ -368,7 +368,7 @@ func defaultOf(t testing.TB, c *s4qlpb.Column) string {
 	if !c.HasDefault() {
 		return ""
 	}
-	return valueText(t, c.GetDefault())
+	return valueText(t, c.GetDefault().GetLiteral())
 }
 
 // errText of an error of the engine, as [answer] has it. Any other error fails the test.

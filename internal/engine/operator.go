@@ -1957,7 +1957,7 @@ func buildValues(v *Values, args []*s4qlpb.Value, positions []int, columns []*s4
 			switch c := columns[position]; {
 			case value != nil:
 			case c.HasDefault():
-				data[position] = c.GetDefault()
+				data[position] = c.GetDefault().GetLiteral()
 			default:
 				data[position] = null()
 			}
@@ -2074,7 +2074,7 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 				if err != nil {
 					return nil, err
 				}
-				column.Default = v
+				column.Default = s4qlpb.Expression_builder{Literal: v}.Build()
 			}
 			ct.Columns = append(ct.Columns, column.Build())
 		}

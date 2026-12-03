@@ -1825,9 +1825,9 @@ func checkIndexScans(t *testing.T, in *choices, every bool) scanStats {
 			continue
 		}
 		if pool := simKeys[c.GetType()]; in.intn(4) > 0 {
-			c.SetDefault(pool[in.intn(len(pool))])
+			c.SetDefault(literal(pool[in.intn(len(pool))]))
 		} else {
-			c.SetDefault(row(nil)[0])
+			c.SetDefault(literal(row(nil)[0]))
 		}
 	}
 	value := func(position uint32, null int) *s4qlpb.Value {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -252,8 +253,58 @@ func TestCommitWriter(t *testing.T) {
 			is.True(t, proto.Equal(c, items[i].change), "a create table differs", i)
 		}
 		m := items[2].change.GetCreateTable().GetColumns()
-		is.True(t, m[1].HasDefault() && m[1].GetDefault().HasNull(), "the nullable column with DEFAULT NULL has no default NULL")
+		is.True(t, m[1].HasDefault() && m[1].GetDefault().GetLiteral().HasNull(), "the nullable column with DEFAULT NULL has no default NULL")
 		is.True(t, !m[0].HasDefault() && !m[3].HasDefault(), "a column without a default has one")
+	})
+
+	t.Run("should write and read back a default of every kind of node, every operator, and every function, with the operands in their order, and a tree at each limit", func(t *testing.T) {
+		deepest := literal(text("a"))
+		for range 999 {
+			deepest = call(lower, deepest)
+		}
+		creates := []*s4qlpb.Change{
+			everyExpression(),
+			// The operands of each operator that is not commutative, and of a concatenation, both ways.
+			withExpression(withExpression(createTable("s", []string{"k", "a"}, []uint32{0}), 0, operation(subtract, literal(integer(7)), literal(integer(4)))), 1, operation(subtract, literal(integer(4)), literal(integer(7)))),
+			withExpression(withExpression(createTable("d", []string{"k", "a"}, []uint32{0}), 0, operation(divide, literal(integer(7)), literal(integer(4)))), 1, operation(divide, literal(integer(4)), literal(integer(7)))),
+			withExpression(withExpression(createTypedTable("c", []string{"k", "a"}, []s4qlpb.Type{s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_TEXT}, []uint32{0}), 0, operation(concatenate, literal(text("a")), literal(text("b")))), 1, operation(concatenate, literal(text("b")), literal(text("a")))),
+			// The limits: 1000 nodes deep, of operations and of calls, and 10,000 nodes.
+			withExpression(createTable("deep", []string{"k"}, []uint32{0}), 0, chain(1000)),
+			withExpression(createTypedTable("calls", []string{"k"}, []s4qlpb.Type{s4qlpb.Type_TYPE_TEXT}, []uint32{0}), 0, deepest),
+			withExpression(createTable("wide", []string{"k"}, []uint32{0}), 0, operation(negate, wide(9_999))),
+			// A real with an integer either way, and a negation of a real, each for a column of type REAL.
+			withExpression(withExpression(withExpression(createTypedTable("r", []string{"k", "a", "b"}, []s4qlpb.Type{s4qlpb.Type_TYPE_REAL, s4qlpb.Type_TYPE_REAL, s4qlpb.Type_TYPE_REAL}, []uint32{0}),
+				0, operation(multiply, literal(integer(2)), literal(realValue(0.5)))), 1, operation(multiply, literal(realValue(0.5)), literal(integer(2)))), 2, operation(negate, literal(realValue(math.MaxFloat64)))),
+			// hex of text and of a blob, and of an empty one of each.
+			withExpression(withExpression(withExpression(createTypedTable("h", []string{"k", "a", "b"}, []s4qlpb.Type{s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_TEXT}, []uint32{0}),
+				0, call(hexOf, literal(text("it's")))), 1, call(hexOf, literal(blob(nil)))), 2, call(hexOf, literal(text("")))),
+		}
+		var b bytes.Buffer
+		w, err := format.NewCommitWriter(&b, format.EmptyLog, testCommitTime, testRandom)
+		is.NotError(t, err)
+		for i, c := range creates {
+			is.NotError(t, w.CreateTable(c.GetCreateTable()), fmt.Sprint(i))
+		}
+		name, err := w.Close()
+		is.NotError(t, err)
+
+		_, items, err := readAll(b.Bytes(), name)
+		is.NotError(t, err)
+		is.Equal(t, len(creates), len(items))
+		for i, c := range creates {
+			is.True(t, proto.Equal(c, items[i].change), "a create table differs", i)
+		}
+		// The order of the operands is not left to proto.Equal alone.
+		operands := items[1].change.GetCreateTable().GetColumns()[0].GetDefault().GetOperation().GetOperands()
+		is.Equal(t, 2, len(operands))
+		is.Equal(t, int64(7), operands[0].GetLiteral().GetInteger())
+		is.Equal(t, int64(4), operands[1].GetLiteral().GetInteger())
+		id := items[0].change.GetCreateTable().GetColumns()[0].GetDefault()
+		is.Equal(t, s4qlpb.Operator_OPERATOR_CONCATENATE, id.GetOperation().GetOperator())
+		is.Equal(t, "m_", id.GetOperation().GetOperands()[0].GetLiteral().GetText())
+		is.Equal(t, s4qlpb.Function_FUNCTION_LOWER, id.GetOperation().GetOperands()[1].GetCall().GetFunction())
+		is.Equal(t, s4qlpb.Function_FUNCTION_HEX, id.GetOperation().GetOperands()[1].GetCall().GetArguments()[0].GetCall().GetFunction())
+		is.True(t, math.Signbit(items[0].change.GetCreateTable().GetColumns()[2].GetDefault().GetOperation().GetOperands()[0].GetOperation().GetOperands()[0].GetLiteral().GetReal()), "the operand -0.0 lost its sign")
 	})
 
 	t.Run("should make one call of Write for the header and for each change and annotation", func(t *testing.T) {
@@ -346,18 +397,36 @@ func TestCommitWriter(t *testing.T) {
 			ct.GetColumns()[1].SetNullable(true)
 			return w.CreateTable(ct)
 		}, cause: format.ErrMalformed, why: "primary_key[0] is column 1, which takes NULL"},
+		{name: "should refuse a default that is a tree of another type than its column", write: func(w *format.CommitWriter) error {
+			return w.CreateTable(withExpression(everyType(), 2, chain(2)).GetCreateTable())
+		}, cause: format.ErrMalformed, why: "columns[2].default is an expression of type integer, which a column of type TYPE_REAL does not hold"},
+		{name: "should refuse a default with an operator it does not know", write: func(w *format.CommitWriter) error {
+			return w.CreateTable(withExpression(everyType(), 0, operation(s4qlpb.Operator(7), literal(integer(1)), literal(integer(2)))).GetCreateTable())
+		}, cause: format.ErrNewerVersion, why: "columns[0].default.operation.operator is 7, which this version of s4ql does not know"},
+		{name: "should refuse a default with a function it does not know", write: func(w *format.CommitWriter) error {
+			return w.CreateTable(withExpression(everyType(), 3, call(s4qlpb.Function(3), literal(text("a")))).GetCreateTable())
+		}, cause: format.ErrNewerVersion, why: "columns[3].default.call.function is 3, which this version of s4ql does not know"},
+		{name: "should refuse a default with an operand of a type that its operator does not take", write: func(w *format.CommitWriter) error {
+			return w.CreateTable(withExpression(everyType(), 0, operation(add, literal(integer(1)), literal(text("1")))).GetCreateTable())
+		}, cause: format.ErrMalformed, why: "columns[0].default.operation.operands[1] is of type text, which OPERATOR_ADD does not take"},
+		{name: "should refuse a default that is deeper than 1000 nodes", write: func(w *format.CommitWriter) error {
+			return w.CreateTable(withExpression(everyType(), 0, chain(1001)).GetCreateTable())
+		}, cause: format.ErrMalformed, why: "is deeper than 1000 nodes"},
+		{name: "should refuse a default of more than 10,000 nodes", write: func(w *format.CommitWriter) error {
+			return w.CreateTable(withExpression(everyType(), 0, wide(10_001)).GetCreateTable())
+		}, cause: format.ErrMalformed, why: "is node 10001 of its tree, above the limit of 10000"},
 		{name: "should refuse a default of another type than its column", write: func(w *format.CommitWriter) error {
 			return w.CreateTable(withDefault(everyType(), 1, realValue(1)).GetCreateTable())
-		}, cause: format.ErrMalformed, why: "columns[1].default is a value of kind real, which a column of type TYPE_INTEGER does not hold"},
+		}, cause: format.ErrMalformed, why: "columns[1].default.literal is a value of kind real, which a column of type TYPE_INTEGER does not hold"},
 		{name: "should refuse a default that is -0.0", write: func(w *format.CommitWriter) error {
 			return w.CreateTable(withDefault(everyType(), 2, realValue(math.Copysign(0, -1))).GetCreateTable())
-		}, cause: format.ErrMalformed, why: "columns[2].default is a real that is -0.0"},
+		}, cause: format.ErrMalformed, why: "columns[2].default.literal is a real that is -0.0"},
 		{name: "should refuse a default that is text with the character NUL", write: func(w *format.CommitWriter) error {
 			return w.CreateTable(withDefault(everyType(), 3, text("\x00")).GetCreateTable())
-		}, cause: format.ErrMalformed, why: "columns[3].default is text that holds the character NUL"},
+		}, cause: format.ErrMalformed, why: "columns[3].default.literal is text that holds the character NUL"},
 		{name: "should refuse a default that is infinite", write: func(w *format.CommitWriter) error {
 			return w.CreateTable(withDefault(everyType(), 2, realValue(math.Inf(-1))).GetCreateTable())
-		}, cause: format.ErrMalformed, why: "columns[2].default is a real that is infinite"},
+		}, cause: format.ErrMalformed, why: "columns[2].default.literal is a real that is infinite"},
 		{name: "should refuse a delete with a NULL in its key", write: func(w *format.CommitWriter) error {
 			return w.DeleteRow("t", []*s4qlpb.Value{integer(1), null()})
 		}, cause: format.ErrMalformed, why: "values[1] is NULL, which no primary-key column takes"},
@@ -514,6 +583,16 @@ func FuzzCommitWriter(f *testing.F) {
 	f.Add([]byte{0, 0, 2, 0, 0, 6, 1, 2, 0, 6, 3, 0, 1, 7, 0, 7, 2, 6, 0, 1})
 	f.Add([]byte{2, 0, 0, 1, 2, 0, 0, 2, 3, 1, 0, 3, 1, 1, 4, 0})
 	f.Add(bytes.Repeat([]byte{2, 0, 0, 6, 1, 2, 3}, 40))
+	// A create table of three columns, each with a default that is a tree: a sum of a negation of
+	// an integer, a quotient of a real and a real, and a concatenation of the hex of a blob and the
+	// lower of the hex of text.
+	f.Add(join(
+		make([]byte, 16),
+		[]byte{0, 0, 2, 0, 7},
+		[]byte{0, 0, 0, 0, 0, 0, 0, 0, 5}, []byte{4, 0, 0, 0, 0, 0, 0, 0, 3}, []byte{2, 0, 0, 0, 0, 0, 0, 0, 0}, make([]byte, 9), make([]byte, 9),
+		[]byte{1, 0x3f, 0xf8, 0, 0, 0, 0, 0, 0}, []byte{0x87, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 20}, make([]byte, 9), make([]byte, 9),
+		[]byte{2, 2, 'A', 'b'}, []byte{4, 2, 3, 0},
+	))
 
 	f.Fuzz(func(t *testing.T, input []byte) {
 		in := &fuzzInput{b: input}
@@ -549,8 +628,10 @@ func FuzzCommitWriter(f *testing.F) {
 					if defaults&(1<<i) == 0 {
 						continue
 					}
+					// The default is a tree of the type of the value, with the value as a leaf, or the
+					// value alone, as the next bytes say.
 					v := in.value()
-					column.SetDefault(v)
+					column.SetDefault(in.expression(v, 4))
 					switch v.WhichKind() {
 					case s4qlpb.Value_Integer_case:
 						column.SetType([]s4qlpb.Type{s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_INTEGER}[defaults>>7])
@@ -750,6 +831,48 @@ func (in *fuzzInput) value() *s4qlpb.Value {
 	default:
 		return null()
 	}
+}
+
+// expression of the type of the value v, as the next bytes say: v alone, or, for an integer, a
+// real, or text, a valid tree at most depth operators and calls deep with v as its first leaf,
+// which has the type of v. A blob and NULL are always alone.
+func (in *fuzzInput) expression(v *s4qlpb.Value, depth int) *s4qlpb.Expression {
+	if depth == 0 || !in.more() {
+		return literal(v)
+	}
+	choice := in.byte()
+	switch v.WhichKind() {
+	case s4qlpb.Value_Integer_case, s4qlpb.Value_Real_case:
+		other := integer(int64(in.uint64()))
+		if v.WhichKind() == s4qlpb.Value_Real_case && choice&0x80 != 0 {
+			other = realValue(float64(int64(in.uint64())) / 8)
+		}
+		switch choice % 8 {
+		case 0, 1:
+			return literal(v)
+		case 2:
+			return operation(negate, in.expression(v, depth-1))
+		case 3:
+			// The value on the right.
+			return operation(subtract, in.expression(other, depth-1), in.expression(v, depth-1))
+		default:
+			return operation([]s4qlpb.Operator{add, subtract, multiply, divide}[choice%4], in.expression(v, depth-1), in.expression(other, depth-1))
+		}
+	case s4qlpb.Value_Text_case:
+		switch choice % 8 {
+		case 0, 1:
+			return literal(v)
+		case 2:
+			return call(lower, in.expression(v, depth-1))
+		case 3:
+			return call(hexOf, in.expression(v, depth-1))
+		case 4:
+			return operation(concatenate, call(hexOf, literal(blob([]byte(v.GetText())))), in.expression(v, depth-1))
+		default:
+			return operation(concatenate, in.expression(v, depth-1), in.expression(text(strings.ReplaceAll(strings.ToValidUTF8(in.string(), "?"), "\x00", "?")), depth-1))
+		}
+	}
+	return literal(v)
 }
 
 // keyValue of any kind but NULL, which the writer refuses in a primary key, as [fuzzInput.value]

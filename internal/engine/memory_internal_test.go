@@ -325,8 +325,8 @@ func (x *memTx) dropIndex(_ context.Context, name string) error {
 func (x *memTx) createTable(_ context.Context, ct *s4qlpb.CreateTable) error {
 	ct = proto.CloneOf(ct)
 	for _, c := range ct.GetColumns() {
-		if d := c.GetDefault(); d.HasReal() && d.GetReal() == 0 {
-			c.SetDefault(s4qlpb.Value_builder{Real: new(0.0)}.Build())
+		if d := c.GetDefault().GetLiteral(); d.HasReal() && d.GetReal() == 0 {
+			c.SetDefault(s4qlpb.Expression_builder{Literal: s4qlpb.Value_builder{Real: new(0.0)}.Build()}.Build())
 		}
 	}
 	x.tables[fold(ct.GetTable())] = &memTable{ct: ct, rows: map[string][]*s4qlpb.Value{}}
@@ -464,7 +464,7 @@ func (m *memory) state(text func(*s4qlpb.Value) string) string {
 				column += " NULL"
 			}
 			if c.HasDefault() {
-				column += " DEFAULT " + text(c.GetDefault())
+				column += " DEFAULT " + text(c.GetDefault().GetLiteral())
 			}
 			columns = append(columns, column)
 		}
