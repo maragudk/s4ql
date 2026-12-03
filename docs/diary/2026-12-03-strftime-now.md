@@ -88,7 +88,7 @@ Porting the C arithmetic literally, with Go's int and float64 for C's int and do
 
 ### What was tricky
 
-The planted faults (below) showed that the instants I first picked would have missed a `%V` that skips the Thursday: only the year-edge sweep and the random sample caught it at the first run's instants.
+Telling SQLite's quirks from my own mistakes: each surprise (the limit, the Reset) was checked in the `sqlite3` shell or in the C source before the test was changed. The planted faults of this step (a local time, a truncated `%f`, a `%V` without the Thursday, a clock rounded to the nearest millisecond) each failed several subtests at once, among them the hand-picked instants.
 
 ### What warrants review
 
