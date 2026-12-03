@@ -4430,6 +4430,14 @@ var sequences = map[string][]step{
 	},
 	// A select without FROM, which [pair.checkSelectList] judges, outside a transaction and in both
 	// kinds.
+	// A write with EXISTS that fails with SQLite's NOT NULL error runs in SQLite too, so that the count
+	// of changes after it, which the create index gives, is 0 on both sides, and not the insert's.
+	"a write with EXISTS that fails on NOT NULL": {
+		{callExec, "create table t4 (k int primary key, n int not null) strict, without rowid", "exec: 0 affected, last insert id 0"},
+		{callExec, "insert into t4 values (1, 1)", "exec: 1 affected, last insert id 0"},
+		{callExec, "update t4 set n = null where exists (select * from t4)", "exec: exec failed with 19/1299: NOT NULL constraint failed: t4.n"},
+		{callExec, "create index i4 on t4 (n)", "exec: 0 affected, last insert id 0"},
+	},
 	"a select without FROM": {
 		{callQuery, "select 1", `query: columns "1" of types "", rows ["int64:1"]`},
 		{callQueryRow, "select 'test' as value", `query row: row ["string:test"]`},

@@ -747,13 +747,16 @@ func (p *pair) listedGiven(src string, c call, args, raw []any, r outcome, rw *s
 }
 
 // listedWrite judges the run r, of the call c of src, of the update or the delete s, flat without
-// subqueries, whose subqueries give terms, as [stmttest.Flatten] takes them with the key, with the arguments args as SQLite binds them, and raw as the call gave them, on o, by
-// s4ql's rules of order, as [stmttest.FirstFailure] walks its rows by the access that the rules
-// choose for its WHERE, as [pair.listedAccess] gives it, in two passes, as s4ql reads a write with a
-// subquery: s4ql's evaluation error must be the walk's first failure, and so must a NOT NULL
-// constraint that s4ql gives. Where the walk finds none, the run runs in SQLite, and must give what
-// SQLite gives. An update that sets the key and fails with `UNIQUE constraint failed` after it
-// changed a row before the walk's first failure is not judged: the walk does not look up its new key.
+// subqueries, whose subqueries give terms, as [stmttest.Flatten] takes them with the key, with the
+// arguments args as SQLite binds them, and raw as the call gave them, on o, by s4ql's rules of order,
+// as [stmttest.FirstFailure] walks its rows by the access that the rules choose for its WHERE, as
+// [pair.listedAccess] gives it, in two passes, as s4ql reads a write with a subquery: s4ql's
+// evaluation error must be the walk's first failure, and then the statement does not run in SQLite,
+// whose count of changes stays that before it on both sides. A NOT NULL constraint that s4ql gives
+// must be the walk's first failure too, and the run runs in SQLite, which must give the same error.
+// Where the walk finds no failure, the run runs in SQLite, and must give what SQLite gives. An update
+// that sets the key and fails with `UNIQUE constraint failed` after it changed a row before the
+// walk's first failure is not judged: the walk does not look up its new key.
 func (p *pair) listedWrite(src string, c call, s, flat stmt.Statement, terms []stmt.Term, key stmt.Name, args, raw []any, r outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
@@ -775,6 +778,7 @@ func (p *pair) listedWrite(src string, c call, s, flat stmt.Statement, terms []s
 	is.NotError(tb, err)
 	f := walked.First
 	_, isUpdate := flat.(*stmt.Update)
+	kind := "listed: a write as SQLite runs it"
 	switch {
 	case evaluated(r):
 		if f == nil || f.Kind == nil || !gaveFailure(r, before, *f) {
@@ -783,8 +787,9 @@ func (p *pair) listedWrite(src string, c call, s, flat stmt.Statement, terms []s
 		p.y.reached("listed: a write failed by the rules")
 		return ""
 	case f != nil && f.Kind == nil && r.failed == before && strings.HasPrefix(r.err, "19/1299: ") && strings.HasSuffix(r.err, "."+f.NotNull):
-		p.y.reached("listed: a write failed by the rules")
-		return ""
+		// SQLite's error, which SQLite must give too: the statement runs there, so that the count of
+		// changes after it is SQLite's on both sides.
+		kind = "listed: a write failed by the rules"
 	case f != nil && isUpdate && f.Changed > 0 && r.failed == before && strings.Contains(r.err, "UNIQUE constraint failed"):
 		p.y.reached("listed: loose, an update that changed its key failed with UNIQUE")
 		return ""
@@ -814,6 +819,6 @@ func (p *pair) listedWrite(src string, c call, s, flat stmt.Statement, terms []s
 	if got, want := p.poolAffected(s, r), p.poolAffected(s, w); got.full() != want.full() {
 		return fmt.Sprintf("SQLite gives %v", want.full())
 	}
-	p.y.reached("listed: a write as SQLite runs it")
+	p.y.reached(kind)
 	return ""
 }
