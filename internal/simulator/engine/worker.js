@@ -86,20 +86,8 @@
       postMessage(dead);
       return;
     }
-    if (!e.data || typeof e.data !== 'object') return;
-    const id = Number.isFinite(e.data.id) ? e.data.id : 0;
-    const kind = typeof e.data.kind === 'string' ? e.data.kind : '';
-    let body = '';
-    if (typeof e.data.body === 'string') {
-      body = e.data.body;
-    } else {
-      try {
-        body = JSON.stringify(e.data.body) ?? '';
-      } catch {
-        body = '';
-      }
-    }
-    queue.push({ id, kind, body });
+    const { id, kind, body } = e.data;
+    queue.push({ id, kind, body: typeof body === 'string' ? body : JSON.stringify(body) });
     pump();
   });
 

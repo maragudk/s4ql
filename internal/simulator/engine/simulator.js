@@ -151,7 +151,7 @@ export class Engine {
   async #send(kind, body) {
     await this.#ready;
     if (this.#error) throw this.#error;
-    const text = JSON.stringify(body) ?? '';
+    const text = JSON.stringify(body);
     const id = this.#next++;
     return new Promise((resolve, reject) => {
       this.#pending.set(id, { resolve, reject });
