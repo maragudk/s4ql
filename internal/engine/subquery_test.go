@@ -873,6 +873,21 @@ func TestEngine_subquery(t *testing.T) {
 			"select k from t where exists (select nope2 from u) and nope = 1",
 			"select k from t where lower(nope) = 'a' and exists (select nope2 from u)",
 			"select k from t where nope is null and exists (select nope2 from u)",
+			// With a pending column, SQLite aborts on non-call/non-IS operators in EXISTS, while bare
+			// columns, calls, and IS NULL overwrite pending.
+			"select k from t where nope is null and exists (select nope2 + 1 from u)",
+			"select k from t where nope is null and exists (select nope2 = 1 from u)",
+			"select k from t where nope is null and exists (select nope2 || 'a' from u)",
+			"select k from t where nope is null and exists (select -nope2 from u)",
+			"select k from t where nope is null and exists (select lower(nope2 || 'a') from u)",
+			"select k from t where nope is null and exists (select lower(nope2) from u)",
+			"select k from t where nope is null and exists (select nope2 is null from u)",
+			"select k from t where nope is null and exists (select lower(nope2) is null from u)",
+			"select k from t where nope is null and exists (select lower(x), nope2 from u)",
+			"select k from t where nope is null and exists (select k, nope2 from u)",
+			"select k from t where nope is null and exists (select 1, nope2 from u)",
+			"select k from t where nope is null and exists (select nope2 + 1 from u limit 1)",
+			"select k from t where lower(nope) = 'a' and exists (select nope2 + 1 from u)",
 			"select k from t where exists (select * from u where nope = 1) order by nope2",
 			// An alias of the select list is no name in its subqueries.
 			"select 1 as n, exists (select * from u where x = n) from t",
@@ -896,6 +911,14 @@ func TestEngine_subquery(t *testing.T) {
 			"select k from t where exists (select " + many + " from u)",
 			"select k, exists (select " + many + " from u) from t",
 			"delete from t where exists (select " + many + " from u)",
+			// With a pending column in UPDATE/DELETE, SQLite confirms the table exists and returns the
+			// pending column without checking the column limit of EXISTS.
+			"delete from t where nope is null and exists (select " + many + " from u)",
+			"update t set i = 1 where nope is null and exists (select " + many + " from u)",
+			"delete from t where nope is null and exists (select " + many + " from nope2)",
+			"update t set i = 1 where nope is null and exists (select " + many + " from nope2)",
+			"delete from t where nope is null and exists (select * from nope2)",
+			"delete from t where nope is null and exists (select nope2 from u)",
 			"select *, exists (select " + many + " from u)",
 			"select *, exists (select " + many + " from u), exists (select * from nope)",
 			"select exists (select " + many + " from u), *",
@@ -916,6 +939,11 @@ func TestEngine_subquery(t *testing.T) {
 		w.refused("correlated subquery", "n)", "select s as n from t where exists (select * from u where x = n)")
 		// The first correlated name in the text, of the select list before the WHERE.
 		w.refused("correlated subquery", "s)", "select exists (select * from u where x = s) from t where exists (select * from u where x = r)")
+		// Under ValueFirst, the left expression's correlated column comes before the right column.
+		w.refused("correlated subquery", "i + 1", "select k from t where exists (select * from u where i + 1 = r)")
+		w.refused("correlated subquery", "i + 1", "select k from t where k = (select k from u where i + 1 = r)")
+		w.refused("correlated subquery", "i + 1", "select k from t where exists (select * from u where i + 1 = i)")
+		w.refused("correlated subquery", "s ||", "select k from t where exists (select * from u where s || 'a' = s)")
 	})
 
 	t.Run("should refuse a value of EXISTS of another type than its column, and its LIMIT, before any value is computed, and give SQLite's errors of lengths", func(t *testing.T) {

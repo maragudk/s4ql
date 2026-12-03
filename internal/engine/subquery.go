@@ -212,18 +212,24 @@ func (s *subqueries) all() []*inner {
 // pendingNames of the subquery in, in the transaction of the build b, where SQLite resolves its names
 // with the column pending missing already, as [resolver] says: SQLite's error for the first of its
 // names that SQLite looks up then, or else `no such column` for pending. A subquery whose table is not
-// found yet, as in an update and a delete, finds its table and looks none of its columns up, as SQLite
-// resolves no names after an error; one whose table is found, as in a select, looks the column of its
-// select list up, unless it has a LIMIT, which SQLite resolves before and stops at.
+// found yet, as in an update and a delete, checks only that its table exists (without checking its
+// column limit) and looks none of its columns up, as SQLite resolves no names after an error; one
+// whose table is found, as in a select, looks the column of its select list up with pending set,
+// unless it has a LIMIT, which SQLite resolves before and stops at.
 func (s *subqueries) pendingNames(ctx context.Context, b build, in *inner, pending stmt.Name) error {
 	if in.s == nil {
-		if err := in.find(ctx, b.r); err != nil {
+		name := in.table.Table.Value
+		t, err := b.r.table(ctx, name)
+		if err != nil {
 			return err
+		}
+		if t == nil {
+			return noSuchTable(name)
 		}
 		return noSuchResultColumn(pending)
 	}
 	if in.limit == nil {
-		if missing, ok := s.firstMissing(in); ok {
+		if missing, ok := s.firstMissing(in, pending); ok {
 			return noSuchResultColumn(missing)
 		}
 	}
@@ -231,9 +237,9 @@ func (s *subqueries) pendingNames(ctx context.Context, b build, in *inner, pendi
 }
 
 // firstMissing of the select list of the subquery in, whose table is found: the name that ends
-// SQLite's walk over the first result column, and true, if its table does not have it, as
-// [subqueries.lookup] looks it up, or false. A `*` names columns of the table only.
-func (s *subqueries) firstMissing(in *inner) (stmt.Name, bool) {
+// SQLite's walk over the first result column with pending already missing, and true, as
+// [subqueries.lookup] looks names up, or false. A `*` names columns of the table only.
+func (s *subqueries) firstMissing(in *inner, pending stmt.Name) (stmt.Name, bool) {
 	of := columnPositions(in.s.table)
 	found := func(name stmt.Name) bool {
 		_, ok := s.lookup(of, s.outer, name)
@@ -246,21 +252,22 @@ func (s *subqueries) firstMissing(in *inner) (stmt.Name, bool) {
 			return p.Columns[0], true
 		}
 	case len(p.Results) > 0:
-		return resultMissing(p.Results[0], found)
+		return resultMissing(p.Results[0], found, &pending)
 	}
 	return stmt.Name{}, false
 }
 
-// resultMissing of the result column c of a subquery, with found to look a name up: the name that
-// ends SQLite's walk over it, and true, or false. A literal, a parameter, and `*` name no column.
-func resultMissing(c ResultColumn, found func(stmt.Name) bool) (stmt.Name, bool) {
+// resultMissing of the result column c of a subquery, with found to look a name up and an optional
+// pending missing column: the name that ends SQLite's walk over it, and true, or false. A literal, a
+// parameter, and `*` name no column.
+func resultMissing(c ResultColumn, found func(stmt.Name) bool, pending *stmt.Name) (stmt.Name, bool) {
 	switch v := c.Value.(type) {
 	case nil:
 		if !c.Star && !found(c.Column) {
 			return c.Column, true
 		}
 	case *Arithmetic:
-		n := &resolver{found: found}
+		n := &resolver{found: found, pending: pending}
 		return n.all(v.Expression)
 	}
 	return stmt.Name{}, false
@@ -277,7 +284,8 @@ func (s *subqueries) count() int {
 // position of its column and true, or false if the table does not have it. For a subquery, outer is
 // the table of the statement, and a name that the table does not have and outer has, or that is an
 // alias of the select list of the statement, is correlated: lookup gives -1 and true, as SQLite takes
-// it, and records the first such name, which [subqueries.uncorrelated] refuses.
+// it, and records the first such name in the text, whatever the order of the lookups, which
+// [subqueries.uncorrelated] refuses.
 func (s *subqueries) lookup(of map[string]int, outer *s4qlpb.CreateTable, name stmt.Name) (int, bool) {
 	position, ok := of[name.Fold()]
 	if ok {
@@ -287,7 +295,7 @@ func (s *subqueries) lookup(of map[string]int, outer *s4qlpb.CreateTable, name s
 	if !inOuter && (outer == nil || !s.aliases[name.Fold()]) {
 		return 0, false
 	}
-	if s.correlated == nil {
+	if s.correlated == nil || name.Offset < s.correlated.Offset {
 		s.correlated = &name
 	}
 	return -1, true
@@ -322,7 +330,7 @@ func (s *subqueries) names(ctx context.Context, b build, in *inner) error {
 			}
 		}
 		for _, c := range in.project.Results {
-			if missing, stop := resultMissing(c, found); stop {
+			if missing, stop := resultMissing(c, found, nil); stop {
 				return noSuchResultColumn(missing)
 			}
 		}

@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"errors"
 	"iter"
 	"slices"
 
@@ -50,8 +49,15 @@ import (
 // at its place in the select list, and its value is computed once, before the first row, as
 // [build.compute] says, and given in every row.
 
-// tooMany is the message of [tooManyResults].
-const tooMany = "too many columns in result set"
+// maxResultColumns is SQLite's limit on the number of result columns in a select list and the
+// number of terms in an ORDER BY clause.
+const maxResultColumns = 2000
+
+// tooManyOrderTerms is SQLite's `too many terms in ORDER BY clause`, for an ORDER BY of more than
+// [maxResultColumns] terms.
+func tooManyOrderTerms() error {
+	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "too many terms in ORDER BY clause", Offset: -1}
+}
 
 // tooManyResults gives SQLite's `too many columns in result set` for the select list of p, on a
 // table of width columns, if it has more than 2,000 columns, SQLite's limit, each * counting as
@@ -72,24 +78,24 @@ func tooManyResults(p *Project, width int) error {
 	case p.Star:
 		n = width
 	}
-	if n > 2000 {
-		return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: tooMany, Offset: -1}
+	if n > maxResultColumns {
+		return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "too many columns in result set", Offset: -1}
 	}
 	return nil
 }
 
 // withoutTable: the rows of the projection n of the rows of v, which are one row of no values, of a
 // select without FROM. It checks in SQLite's order: `too many columns in result set` above 2,000
-// result columns, a `*` counting as none; then the errors of the tables of its subqueries of EXISTS,
-// in the order of the text, as [subqueries.tables] gives them; then `no tables specified` for a `*`
-// anywhere in the list, which SQLite gives as it expands the list, and which its `no such table` of
-// a subquery replaces, since SQLite expands them after it, and its `too many columns in result set`
-// of a subquery does not; then `no such column` for the first name
-// in the text, of [Project.Columns] or, in [Project.Results], as [newResultList] gives it on a table
-// of no columns; then the lengths and the types of the list, as for a select with FROM, and the order
-// under the LIMIT of each subquery, as [totalOrder] says. Each value is computed as there: a literal
-// or a parameter alone here, the subqueries of EXISTS here, after every check, and an expression when
-// the row is given. What the subqueries read is not recorded, since the statement has no scan.
+// result columns, a `*` counting as none; then, with a `*` anywhere in the list, the table of the
+// first subquery of EXISTS only (without its column limit), whose `no such table` replaces `no
+// tables specified`, and otherwise `no tables specified`; without a `*`, the errors of the tables of
+// all subqueries of EXISTS, in the order of the text, as [subqueries.tables] gives them; then `no
+// such column` for the first name in the text, of [Project.Columns] or, in [Project.Results], as
+// [newResultList] gives it on a table of no columns; then the lengths and the types of the list, as
+// for a select with FROM, and the order under the LIMIT of each subquery, as [totalOrder] says. Each
+// value is computed as there: a literal or a parameter alone here, the subqueries of EXISTS here,
+// after every check, and an expression when the row is given. What the subqueries read is not
+// recorded, since the statement has no scan.
 func (b build) withoutTable(ctx context.Context, n *Project, v *Values) (source, error) {
 	if len(v.Rows) != 1 || len(v.Rows[0]) != 0 {
 		return nil, internalError("a projection of values other than one row of none")
@@ -101,15 +107,23 @@ func (b build) withoutTable(ctx context.Context, n *Project, v *Values) (source,
 	for _, c := range n.Results {
 		star = star || c.Star
 	}
-	if err := b.subs.tables(ctx, b.r, nil); err != nil {
-		var e *sqlerr.Error
-		if !star || !errors.As(err, &e) || e.Message != tooMany {
-			return nil, err
+	if star {
+		if b.subs != nil && len(b.subs.list) > 0 {
+			name := b.subs.list[0].table.Table.Value
+			t, err := b.r.table(ctx, name)
+			if err != nil {
+				return nil, err
+			}
+			if t == nil {
+				return nil, noSuchTable(name)
+			}
 		}
+		return nil, noTablesSpecified()
+	}
+	if err := b.subs.tables(ctx, b.r, nil); err != nil {
+		return nil, err
 	}
 	switch {
-	case star:
-		return nil, noTablesSpecified()
 	case len(n.Columns) > 0:
 		return nil, noSuchResultColumn(n.Columns[0])
 	case n.Results == nil:
@@ -311,12 +325,13 @@ func (r *resultList) lookup(of map[string]int, name stmt.Name) (int, bool) {
 }
 
 // orderKeys of the ORDER BY o of the query, on the table t: SQLite's `no such column` for the first
-// name, in the order of the text, that is no alias and that t does not have. An alias of a column
-// alone orders by that column. An alias of a literal or a parameter orders by one value for every
-// row, so it orders nothing and has no key. columns are the keys of the access, which delivers or
-// sorts them, and nil if an alias of an expression is among them, which keys holds then, to be sorted
-// as [sortRows] sorts them. total holds the columns among them, by which [totalOrder] decides
-// whether the order is total.
+// name, in the order of the text, that is no alias and that t does not have, and then SQLite's `too
+// many terms in ORDER BY clause` above [maxResultColumns] terms. An alias of a column alone orders
+// by that column. An alias of a literal or a parameter orders by one value for every row, so it
+// orders nothing and has no key. columns are the keys of the access, which delivers or sorts them,
+// and nil if an alias of an expression is among them, which keys holds then, to be sorted as
+// [sortRows] sorts them. total holds the columns among them, by which [totalOrder] decides whether
+// the order is total.
 func (r *resultList) orderKeys(t *s4qlpb.CreateTable, o *Order) (columns, total []core.KeyColumn, keys []sortKey, err error) {
 	of := columnPositions(t)
 	total = []core.KeyColumn{}
@@ -351,6 +366,9 @@ func (r *resultList) orderKeys(t *s4qlpb.CreateTable, o *Order) (columns, total 
 			total = append(total, core.KeyColumn{Position: position, Descending: c.Descending})
 		}
 		keys = append(keys, sortKey{position: position, item: item, descending: c.Descending})
+	}
+	if len(o.Columns) > maxResultColumns {
+		return nil, nil, nil, tooManyOrderTerms()
 	}
 	if computed == len(t.GetColumns()) {
 		if len(total) == 0 {
@@ -394,17 +412,8 @@ func (r *resultList) lengths(b build) error {
 			}
 			it.value = v
 		case it.arithmetic != nil:
-			for _, n := range nodes(it.arithmetic.Expression) {
-				switch n.Kind {
-				case stmt.ExprParameter:
-					if err := argumentLengths(n, args, limit); err != nil {
-						return err
-					}
-				case stmt.ExprValue:
-					if err := checkLength(literalValue(n.Value), limit); err != nil {
-						return err
-					}
-				}
+			if err := expressionLengths(it.arithmetic.Expression, args, limit); err != nil {
+				return err
 			}
 		case it.exists != nil:
 			if err := b.subs.existsLengths(b, it.exists); err != nil {
@@ -415,26 +424,32 @@ func (r *resultList) lengths(b build) error {
 	return nil
 }
 
-// nodes of the expression e: e and every node under it, each before its operands, so in the order of
-// the text for the leaves.
-func nodes(e stmt.Expression) []stmt.Expression {
-	all := []stmt.Expression{e}
+// expressionLengths of the expression e, with the arguments args and the length limit: SQLite's
+// `string or blob too big` for the first literal or argument of its parameters, in the order of the
+// text, that is longer than the limit.
+func expressionLengths(e stmt.Expression, args []*s4qlpb.Value, limit int) error {
+	switch e.Kind {
+	case stmt.ExprParameter:
+		return argumentLengths(e, args, limit)
+	case stmt.ExprValue:
+		switch v := e.Value.(type) {
+		case stmt.Text:
+			if len(v) > limit {
+				return tooBig()
+			}
+		case stmt.Blob:
+			if len(v) > limit {
+				return tooBig()
+			}
+		}
+		return nil
+	}
 	for _, o := range e.Operands {
-		all = append(all, nodes(o)...)
+		if err := expressionLengths(o, args, limit); err != nil {
+			return err
+		}
 	}
-	return all
-}
-
-// literalValue of a literal of an expression, for its length: its text or its blob, and NULL for a
-// literal of another type, which has no length to check.
-func literalValue(v stmt.Value) *s4qlpb.Value {
-	switch v := v.(type) {
-	case stmt.Text:
-		return s4qlpb.Value_builder{Text: new(string(v))}.Build()
-	case stmt.Blob:
-		return s4qlpb.Value_builder{Blob: []byte(v)}.Build()
-	}
-	return null()
+	return nil
 }
 
 // bind each expression of the select list on the table t, in the order of the text, with the
