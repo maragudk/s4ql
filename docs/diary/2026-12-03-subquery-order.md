@@ -63,3 +63,47 @@ Which outcome SQLite gives depends on its planner, so each statement against SQL
 ### Future work
 
 The review's low findings L4 (the column limit recognised by its message), L5 (the comment of `orderKeys`, the side effect of `existsAt`), and L6 (the type `sort` in `internal/expr`) are not touched.
+
+## Step 2: the self-review's fixes, and the long runs
+
+**Author:** builder (select-exists-review-fixes)
+
+### Prompt Context
+
+**Verbatim prompt:** "Self-review with the `fabrik:code-review` skill over your own commits (`git diff origin/select-exists...HEAD`) [...] Address what it finds", and the long runs of the brief, one at a time.
+**Interpretation:** One reviewer on Opus over the four commits, then fix what matters, then the nightly-size runs on the final code.
+**Inferred intent:** Land S1 with its checks at the nightly's sizes, so the first nightly after the merge does not find what no builder ran.
+
+### What I did
+
+The reviewer found no case where s4ql now gives other rows, values, or changes than SQLite, and judged the four models exact. I fixed: the simulation, which only counted a statement that succeeded without computing its subqueries, now fails one that is no select of LIMIT 0 (`run.flattened` in `/internal/engine/simulation_test.go`); `build.compute` checks that every subquery has a place also on its path that computes none; the comment of `compute` and the roadmap's rule say that the expressions without a column of the WHERE come before every subquery, also before an EXISTS of the select list, and two cases of the S1 subtest pin it; the floor of "subquery that the engine did not compute, of a select that gave no row" in `TestDifferential.kinds` fell from 22 to 9; the comment of `Sequence.subqueries` in `stmttest` no longer says that the never-true condition makes the statement compute no subquery; `pair.uncomputed`, which no longer used its pair, became the function `uncomputedOf`; a comment of `computesNone` no longer names its callers; three comments were rewrapped; and `ObserveSubqueries` says that its values leave out those of EXISTS. In the docs, two historical notes got a date, and the roadmap's step 3 lost its sentence of history.
+
+Long runs, one at a time, on the final code but for the first two: `go test -count=1 ./internal/sql/...` passed (TestEquivalent among them; `internal/sql/mutation/equivalent.txt` names no function of the engine); `TestDifferential -sequences 400` in 408 s; `TestSimulation` with 100 seeds in 184 s; `TestSimulation_plantedBugs` with 1,000 seeds in 4,909 s, every planted bug found; `FuzzSQL` 90 s twice (619,000 and 722,000 runs), `FuzzSequence` of the driver check 90 s; the root package with `-short`, and the crosscheck module at CI's size (`TestGenerated` included), passed; the new and changed tests passed 20 times under `-race` in both modules; `make lint` and `make check-browser` passed. `make test-browser` was not run: no test of a browser package changed.
+
+### Why
+
+The brief requires the runs at the nightly's sizes before such a change lands, and the simulation needed the same guard as the differential pair, or the old skip could come back unseen there.
+
+### What worked
+
+Each new check was planted against: computing the expressions without a column after the subqueries failed the new cases (`select exists (...) from t where k = 9223372036854775807 + 1: s4ql: division by zero in / (at offset 37)`), and bringing the skip beside a never-true condition back failed `TestSimulation` on 3 of 20 seeds with "succeeded without computing its subqueries, and is no select of LIMIT 0".
+
+### What didn't work
+
+My first splice of the comment of the resolver in `/internal/engine/expression.go` dropped the sentence "A column of excluded, of DO UPDATE, is a column as any other"; the diff showed it, and I put it back before committing. A compound command that ran a fuzz test in the crosscheck module and then `git status` from the worktree's root was refused by the worktree isolation ("changes directory to a location computed at runtime before running git").
+
+### What I learned
+
+The simulation and the differential pair hold separate copies of the judgement of "the engine computed no subquery"; a change to the rule needs both.
+
+### What was tricky
+
+Nothing beyond the step before.
+
+### What warrants review
+
+The new violation in `run.flattened`: it is reached only for an attempt that succeeded and recorded no values, so an attempt of unknown outcome is not judged by it.
+
+### Future work
+
+None beyond the review's L4 to L6, which stay as they were.
