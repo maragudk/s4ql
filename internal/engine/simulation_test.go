@@ -4133,12 +4133,14 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// changes the row on a conflict through Query, read to its end, to other values than the
 		// proposed ones.
 		{"returnProposed", hammerWorkload, "hammer", stmttest.Upserts, []string{", and in SQLite", "gives the rows of RETURNING"}},
-		// The parts without a column of DO UPDATE left to the row of a conflict: 201 seeds, all by their own
-		// violation, an upsert that inserted its row where the rule fails it at a part.
+		// The parts without a column of DO UPDATE left to the row of a conflict: 244 seeds, all by their own
+		// violation, an upsert that inserted its row where the rule fails it at a part, of its own in the
+		// log or in a transaction, or that failed at another part than the rule's first.
 		{"partsOnConflict", hammerWorkload, "hammer", stmttest.Upserts, []string{"by the rules of order the first failure is"}},
-		// A target that is not the key taken as the key: 452 seeds, 420 of them by an upsert that SQLite
-		// refuses on the state that it saw, and the others by its commit in the log, which fails in SQLite.
-		{"anyTarget", hammerWorkload, "hammer", stmttest.Upserts, []string{", and in SQLite", "fails in SQLite", "for its key after the statements of the commit", "rows in SQLite, and its caller was told",
+		// A target that is not the key taken as the key: 484 seeds, 420 of them by an upsert that SQLite
+		// refuses on the state that it saw, and the others by its commit in the log, which fails in SQLite,
+		// or by a refusal of the engine where SQLite's error of the target comes first, as in seed 464.
+		{"anyTarget", hammerWorkload, "hammer", stmttest.Upserts, []string{", and in SQLite", "and SQLite gives", "fails in SQLite", "for its key after the statements of the commit", "rows in SQLite, and its caller was told",
 			"the replay of the log holds", "gives the rows of RETURNING", "is in no commit, and changes"}},
 	}
 	shard := testshard.Get(t)

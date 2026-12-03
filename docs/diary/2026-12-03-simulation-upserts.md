@@ -52,3 +52,56 @@ The brief demanded certainty on "not in the log": either s4ql drops a write or t
 ### Future work
 
 - `stmttest.NewSequenceWithoutUpserts` has no caller now but its own test.
+
+## Step 2: the planted bugs of the upserts, and the self-review
+
+**Author:** builder (simulation-upserts)
+
+### Prompt Context
+
+**Verbatim prompt:** "3. Planted bugs for upserts, in the way the existing ones are made, each a fault a real change could introduce, each alone found by the simulation: at least [seven, listed] [...] Pick others where you see the code is thinly covered, and drop one of these if it cannot be expressed as a small fault in the code; say which and why. For each: the number of seeds of 1,000 that find it." And: "For self-review, use the `fabrik:code-review` skill over `git diff origin/main...HEAD`; if you spawn reviewers for it, at most two, on Opus, not Fable."
+
+**Interpretation:** a field of `bugs` for each fault, switched on at the place where the right decision is made, also handed to a write transaction in `Conn.writeIn`; an entry in `TestSimulation_plantedBugs` with the violations each bug causes; the count of 1,000 seeds.
+
+**Inferred intent:** show that the simulation finds faults of `upsert.go`, so that its passing means something.
+
+### What I did
+
+- Seven bugs: `nothingWrites`, `whereIgnored`, `excludedOld`, `countNoInsert`, `returnProposed` in `upsert.run`; `partsOnConflict` in `build.doUpdate` (handed through a `bugs` value of its own, so that the bugs of an update stay out of DO UPDATE); `anyTarget` in `conflictNames`, which takes the bugs now. All seven are in `writeIn`'s `planted`.
+- Dropped two of the brief's: an old index entry after DO UPDATE (the cache's indexes are SQLite's, written by `insert or replace` in `core`), and a partial change of a failed upsert in a transaction (an upsert writes one row in one call, last, so it has nothing partial to leave; the savepoint of every statement is `keepFailed`'s).
+- The scratch test ran each bug on 200 seeds of `upserts` in both environments (hammer found each more often), and a script over its output listed the violations each caused; the lists of `finds` hold those. Then each at 1,000 seeds: `-run '^TestSimulation_plantedBugs$/^(nothingWrites|...)$'` with `S4QL_ENGINE_SIM_SEEDS=1000`, 695 s for the seven.
+- Two reviewers on Opus. Both found the same two gaps: an upsert of its own that wrote a row was never judged by `run.upsert` (only by `typeRule` on its note of the log), and a refusal of an upsert that SQLite does not prepare passed, since `pair.checkUpsert` returns nothing there and leaves the comparison to its caller. Both also found that an upsert succeeding in a read-only transaction would reach the probes under `query_only` and stop the run with `t.Fatalf`. Fixed: `run.verify` calls `run.upsert` on each upsert of its own in the log; `run.upsert` reports a refusal or evaluation error of an unprepared text and a success in a read-only transaction; `TestRun_upsert` pins it, and `TestDueRefusal` gets an events map, which `run.upsert` writes. Stale comments of the model, the tally label, and a docs claim fixed.
+
+### Why
+
+The bugs show that the simulation's judgement of upserts finds real faults; the review fixes close the paths where an upsert outcome was excused but not judged.
+
+### What worked
+
+- `TestSimulation` at its own size takes about 30 s, so the recount after each change was cheap.
+- Both reviewers independently found the two judgement gaps, with exact paths.
+
+### What didn't work
+
+- My classification script of violations split seeds wrongly where a violation (the replay of the log) holds raw newlines; the test itself was the reliable judge, so I ran it per bug.
+- The first run of the review fixes failed only on the renamed kind: `testdata/reached/TestSimulation.tsv has no row of "upserts refused by s4ql's rules", which is required`; recounted.
+- `S4QL_ENGINE_SIM_SEEDS=1000 go test -count=1 -timeout 150m -run '^TestSimulation_plantedBugs$' ./internal/engine/` timed out at 150 minutes after the 48 old bugs, each found and none by a foreign violation. The nightly runs the planted bugs in two shards; in one process on this machine the 55 need more. I ran the seven new ones on their own afterwards.
+- That run of the seven failed once: `anyTarget` at seed 464 was found by "and SQLite gives", the check of an unprepared text that the review added (the engine refuses where SQLite's error of the target comes first). Added to its `finds`; rerun at 1,000 seeds: 484 found, 420 by ", and in SQLite", 201 s.
+
+### What I learned
+
+- `partsOnConflict` was found before the fix only through transactions and through statements that changed no row, because an upsert of its own that inserted its row was judged by nothing but the plain insert's rule. The reviewers saw this from the code.
+
+### What was tricky
+
+- `partsOnConflict` leaves the whole values without a column to `update.evalConstants` before the insert, so it changes only parts inside an expression with a column; its comment says so.
+
+### What warrants review
+
+- `run.upsert` and its call on the notes of the log in `run.verify`.
+- The lists of `finds` of the seven bugs.
+
+### Future work
+
+- `stmttest.NewSequenceWithoutUpserts` could go, with its subtest; I left it, since `stmttest` is near another builder's work.
+- Mutation testing will find survivors in the bugs' branches, as for every planted bug before.
