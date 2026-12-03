@@ -107,3 +107,52 @@ The brief asked for each kind and each rule to be shown needed. The wider run is
 ### Future work
 
 - The engine's `TestDifferential` at 400 sequences and `TestSimulation` were not run: `stmttest` changed only by new functions that neither calls.
+
+## Step 3: self-review and the merge of main
+
+**Author:** builder (driver-select-list)
+
+### Prompt Context
+
+**Verbatim prompt:** "Self-review with `fabrik:code-review` skill over `git diff origin/main...HEAD`, at most two reviewers on Opus. ... When done: merge `origin/main` if moved, `git push -u origin driver-select-list`, `gh pr create --reviewer markuswustenberg` ..."
+
+**Interpretation:** Two independent reviews of the diff, fix what is real, then bring in main and open the pull request.
+
+**Inferred intent:** Catch what the builder missed before the lead reviews it.
+
+### What I did
+
+- Two Opus reviewers. Both found: the loose UNIQUE branch of `pair.listedWrite` left SQLite's count of changes stale (the sibling of the NOT NULL fix); an Exec of LIMIT 0 never compared its count; stale comments naming `checkSelectList` and `checkExists`; a comment of `listedAccess` that named the engine; `pair.sqliteParameters` parsed an error text of `database/sql`; the copies in `stmttest` of the engine test's helpers; missing tests of `Flatten` and `AccessRange`; the never-reached `ConstantFailure` branch. One reviewer each found two serious ones, both confirmed: a select without FROM of quoted columns only (`select "k", "j"`) no longer reached the pinned build's error, since `listedStatement` took only selects with `Results` (a `TestSequences` step failed with mattn's row `"k","j"` against s4ql's `no such column`); and an evaluation error in the WHERE of a scalar subquery (`select k + 1 as m from t3 where n = (select n from t3 where 10 / (k - 1) = 1)`, s4ql's `division by zero in / (at offset 60)`) failed the judge with "the select fails nowhere", since the subquery's value came from SQLite.
+- Fixed all of them in `ec58b893`: `listedStatement` takes every select without FROM; a scalar subquery's own error is justified by `stmttest.Justify`; the UNIQUE branch runs in SQLite and requires a constraint error there; `pair.execChanges` serves both Exec paths; the count of parameters comes from the pinned build, by the first parameter that `BindNull` refuses with SQLITE_RANGE; `LiteralTerm` panics on an unknown type. Each new `TestSequences` step was seen to fail without its fix.
+- Left as noted in the todo: the duplicate helpers in the engine's tests (outside this task's files), the walk query near SQLite's depth limit (as in the engine's pair), double counting of a select left open in a transaction, `excusedListedRefusal` as a single-use constant (it follows the convention of the excuses, whose texts are pinned in the TSV).
+- Merged `origin/main`, which had tightened `checkSelectList` and `checkExists` (f15d1e8e, e5f775df) in the code this branch replaces. Kept this branch's judge, kept main's early routing of any run with the wrong number of arguments for the other statements, and adapted main's new subtests of `TestPair` to `pair.checkListed`: a wrong count on a later run now passes where its error is right (SQLite counts 1 parameter, s4ql says so), and a second case with a wrong count in the message fails; a statement prepared outside a transaction needs no excuse; the quoted name reaches "SQLite's error when it prepares the text" in place of `excusedQuoted`.
+
+### Why
+
+The review found two false failures that the nightly's `FuzzSequence` could have hit, and a judge that relied on a message of the standard library.
+
+### What worked
+
+- Writing each finding as a `TestSequences` step first, and watching it fail, separated the real ones from the theoretical.
+
+### What didn't work
+
+- A bare `git stash push -m dsl-notnull-fix` was used once to show a step fails without a fix; it was applied by its SHA and dropped by its tag, but a temporary copy of the file (as later) is the safer way.
+- Main's test asserted the old message "where its check of the text"; the merge needed those assertions rewritten, not only the conflicts.
+
+### What I learned
+
+- `sqlite3_bind_*` past the last parameter gives SQLITE_RANGE, which gives the count without any other API.
+
+### What was tricky
+
+- The merge: main had grown the old oracles by 600 lines in the region this branch deletes, so the conflict was resolved by taking this branch's side and then going through main's new tests one by one.
+
+### What warrants review
+
+- The adapted subtests of `TestPair` in `/internal/sqlite/crosscheck/drivercheck/drivercheck_test.go` (search for "checkListed checks").
+- `pair.pinnedPrepare` now also counts parameters.
+
+### Future work
+
+- Move the engine's judge onto `stmttest.Flatten`, `AccessRange`, and `LiteralTerm`, so the two judges cannot drift.
