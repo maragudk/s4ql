@@ -1223,10 +1223,19 @@ type Access struct {
 // It reports false for a select that SQLite or s4ql refuses, as [KeyAccess] gives "" for one, also
 // for a column of the ORDER BY that the table does not have, and for an argument of the LIMIT that is
 // no int64 from 0, which s4ql refuses, for a select with a scalar subquery of slice 15, and for one
-// with an expression, which [HasExpression] reports. The ORDER BY is the one that [AccessOrder]
-// gives.
+// with an expression, which [HasExpression] reports, and for a name of its select list that is no
+// column of the table. The ORDER BY is the one that [AccessOrder] gives.
 func ChosenAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, args []any) (Access, bool) {
 	if s.Results != nil {
+		for _, r := range s.Results {
+			names := expressionNames(r.Value.Expression)
+			if r.Column.Raw != "" {
+				names = append(names, r.Column)
+			}
+			if slices.ContainsFunc(names, func(n stmt.Name) bool { return ColumnOf(columns, n) < 0 }) {
+				return Access{}, false
+			}
+		}
 		resolved := *s
 		resolved.OrderBy = AccessOrder(s)
 		s = &resolved

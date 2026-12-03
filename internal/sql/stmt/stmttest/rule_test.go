@@ -675,7 +675,8 @@ func TestChosenAccess(t *testing.T) {
 			_, ok := stmttest.ChosenAccess(columns, indexes, s.(*stmt.Select), args)
 			is.True(t, !ok, src)
 		}
-		for _, src := range []string{"select * from t where x = 1", "select * from t where a = 'x'", "select * from t where a = ?"} {
+		for _, src := range []string{"select * from t where x = 1", "select * from t where a = 'x'", "select * from t where a = ?",
+			"select x, 1 as n from t order by a", "select a, x + 1 from t order by a", "select a = x from t"} {
 			s, err := stmt.Check(src)
 			is.NotError(t, err)
 			_, ok := stmttest.ChosenAccess(columns, indexes, s.(*stmt.Select), nil)
