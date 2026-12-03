@@ -3755,7 +3755,6 @@ func checkExpression(t testing.TB, src string, b stmt.Span, end, parameters *int
 	return names
 }
 
-// oneToken reports whether text holds the one token of the kind k, and spaces and comments.
 // nowThenEnd reports whether text, besides spaces and comments, is a comma, the string 'now' in any
 // case of its letters, and a closing parenthesis: the end of a call of strftime with a time value.
 func nowThenEnd(text string) bool {
@@ -3774,6 +3773,7 @@ func nowThenEnd(text string) bool {
 	return slices.Equal(kinds, []token.Kind{token.Comma, token.String, token.RP}) && strings.EqualFold(now, "'now'")
 }
 
+// oneToken reports whether text holds the one token of the kind k, and spaces and comments.
 func oneToken(text string, k token.Kind) bool {
 	n := 0
 	for _, tk := range token.Tokens(text) {

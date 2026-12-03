@@ -1581,21 +1581,22 @@ func (r *recognizer) unary(u *ast.Unary, deep string, p place) (Expression, int)
 }
 
 // call c of a function at the place p: lower, hex, or strftime, by a bare name or one in double
-// quotes in any case of its ASCII letters, as SQLite finds a function, with one argument, an expression
-// at the place of the argument of that function, in parentheses that count to [maxParentheses]. The
-// format of strftime takes what the argument of lower takes, and strftime may have a second argument,
-// the time value 'now' as [isNow] reads it, which the typed form leaves out, since strftime(f) and
-// strftime(f, 'now') are the same call. A call is one deeper than its argument. Every other function
-// is not supported, at its name: the other functions of date and time of SQLite by a name of their
-// own; and so is a call in arithmetic, since it gives text; another number of arguments, at the token
-// after the opening parenthesis where no argument is, or at the comma after the first, but for
-// strftime, whose time value other than 'now' is not supported at the value, and whose modifiers at
-// the first of them; DISTINCT, ALL, and * in the parentheses, and ORDER BY, FILTER, and OVER, by the
-// names of their fields and nodes; and parentheses around the argument, which hold nothing of their
-// own. SQLite gives `wrong number of arguments to function lower()` for another number or for *,
-// `ORDER BY may not be used with non-aggregate lower()`, `FILTER may not be used with non-aggregate
-// lower()`, and `lower() may not be used as a window function` once it has found the tables, and takes
-// DISTINCT and ALL. strftime takes any number of arguments in SQLite, and is NULL without one.
+// quotes in any case of its ASCII letters, as SQLite finds a function, with one argument, an
+// expression at the place of the argument of that function, in parentheses that count to
+// [maxParentheses]. The format of strftime takes what the argument of lower takes, and strftime may
+// have a second argument, the time value 'now' as [isNow] reads it, which the typed form leaves
+// out, since strftime(f) and strftime(f, 'now') are the same call. A call is one deeper than its
+// argument. Every other function is not supported, at its name: the other functions of date and
+// time of SQLite by a name of their own; and so is a call in arithmetic, since it gives text;
+// another number of arguments, at the token after the opening parenthesis where no argument is, or
+// at the comma after the first, but for strftime, whose time value other than 'now' is not
+// supported at the value, and whose modifiers at the first of them; DISTINCT, ALL, and * in the
+// parentheses, and ORDER BY, FILTER, and OVER, by the names of their fields and nodes; and
+// parentheses around the argument, which hold nothing of their own. SQLite gives `wrong number of
+// arguments to function lower()` for another number or for *, `ORDER BY may not be used with
+// non-aggregate lower()`, `FILTER may not be used with non-aggregate lower()`, and `lower() may not
+// be used as a window function` once it has found the tables, and takes DISTINCT and ALL. strftime
+// takes any number of arguments in SQLite, and is NULL without one.
 func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, int) {
 	if what := quotingName(c.Name); what != "" {
 		r.reject(what)

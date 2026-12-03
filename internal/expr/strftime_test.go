@@ -16,18 +16,6 @@ import (
 	"maragu.dev/s4ql/internal/sqlite/clockvfs"
 )
 
-// specifiers of strftime in SQLite 3.54.1, as strftimeFunc in internal/sqlite/c/sqlite3.c has them.
-const specifiers = "dfFGgHkIljJmMpPRsSTuwUVWYe%"
-
-// everySpecifier is a format with every specifier, each between two bytes that are no specifier.
-var everySpecifier = func() string {
-	var b strings.Builder
-	for _, c := range specifiers {
-		fmt.Fprintf(&b, "<%%%c>", c)
-	}
-	return b.String()
-}()
-
 // clockOracle gives SQLite's strftime at an instant, which it passes as a Julian day number, a real,
 // and, on a connection through a VFS whose clock it sets, as 'now'.
 type clockOracle struct {
@@ -124,6 +112,15 @@ func instant(jd int64) time.Time {
 }
 
 func TestBound_Eval_strftime(t *testing.T) {
+	// The specifiers of strftime in SQLite 3.54.1, as strftimeFunc in internal/sqlite/c/sqlite3.c has
+	// them, and a format with every one, each between two bytes that are no specifier.
+	const specifiers = "dfFGgHkIljJmMpPRsSTuwUVWYe%"
+	var b strings.Builder
+	for _, c := range specifiers {
+		fmt.Fprintf(&b, "<%%%c>", c)
+	}
+	everySpecifier := b.String()
+
 	ms := time.Millisecond
 	instants := []time.Time{
 		time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC),
