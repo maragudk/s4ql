@@ -20,10 +20,10 @@ import (
 const excusedListedRefusal = "a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules"
 
 // listedStatement reports whether s is one that [pair.checkListed] judges: a select whose select list
-// has a value or an alias, or a select, an update, or a delete with EXISTS.
+// has a value or an alias, a select without FROM, or a select, an update, or a delete with EXISTS.
 func listedStatement(s stmt.Statement) bool {
 	sel, ok := s.(*stmt.Select)
-	return ok && sel.Results != nil || hasExists(s)
+	return ok && (sel.Results != nil || sel.Table.Raw == "") || hasExists(s)
 }
 
 // stages of the call c: the step that fails where a run fails before it gives a row, and the one that
@@ -108,7 +108,7 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 		return ""
 	}
 	bound := boundArgs(args)
-	if want := p.pinnedPrepare(src, o); want != "" {
+	if want, _ := p.pinnedPrepare(src, o); want != "" {
 		if r.failed != before || r.err != want {
 			return fmt.Sprintf("the pinned build of SQLite gives %q when it prepares the text", want)
 		}
@@ -177,6 +177,11 @@ func (p *pair) listedOutcome(src string, c call, s stmt.Statement, args, raw []a
 		if !empty {
 			return "a select of LIMIT 0 computes nothing and gives no row"
 		}
+		if r.affected != "" {
+			if why := p.execChanges(r, o); why != "" {
+				return why
+			}
+		}
 		p.y.reached("listed: a select of LIMIT 0")
 		return p.listedColumns(src, c, args, raw, r, o)
 	}
@@ -184,6 +189,15 @@ func (p *pair) listedOutcome(src string, c call, s stmt.Statement, args, raw []a
 	terms := make([]stmt.Term, len(subqueriesIn(s)))
 	for j, q := range subqueriesIn(s) {
 		if !hasExistsAt(s, j) {
+			// An evaluation error of the WHERE of a scalar subquery, whose rows SQLite gives without it, is
+			// not walked: it must be one that SQLite's own result of its operator justifies.
+			if e, ok := stmttest.EvaluationOf(r.err); ok && r.failed == before && e.Kind != stmttest.ErrSubqueryRows && e.Span.Start >= q.Span.Start && e.Span.Start < q.Span.End {
+				if why := p.justify(src, s, raw, r.err, o); why != "" {
+					return fmt.Sprintf("subquery %v fails, and the error %v", j+1, why)
+				}
+				p.y.reached("listed: loose, a scalar subquery failed by its own WHERE")
+				return ""
+			}
 			term, many, known := p.scalarOf(q, args, o)
 			if !known {
 				return fmt.Sprintf("SQLite does not give the rows of subquery %v alone", j+1)
@@ -280,8 +294,8 @@ func (p *pair) scalarOf(q stmt.Select, args []any, o runner) (stmt.Term, bool, b
 // listedAccess of the select s, with the arguments args as SQLite binds them, on o: the access that
 // [stmttest.ChosenAccess] chooses for its table, its indexes, its ORDER BY as [stmttest.AccessOrder]
 // resolves its aliases, and those of its conditions that may serve an access, each with a literal
-// value, an expression without a column with the value that SQLite gives it, as the engine reads a
-// condition that is not computed for each row; or false where the rules choose none.
+// value, an expression without a column with the value that SQLite gives it, since by the rules of
+// order such an expression is computed once, before any row; or false where the rules choose none.
 func (p *pair) listedAccess(s *stmt.Select, args []any, o runner) (stmttest.Access, bool) {
 	tb := p.tb
 	tb.Helper()
@@ -385,9 +399,9 @@ func (p *pair) walkQuery(o runner) func(src string, args []any) ([]string, error
 
 // pinnedPrepare of the first statement of src in the pinned build of SQLite, which s4ql runs, on an
 // empty database with the schema of o: its error, as [mattnText] writes one, or "" where it prepares
-// the statement. mattn's build reads a name in double quotes that is no column as a string, where the
-// pinned build gives `no such column`.
-func (p *pair) pinnedPrepare(src string, o runner) string {
+// the statement, and then the number of its parameters. mattn's build reads a name in double quotes
+// that is no column as a string, where the pinned build gives `no such column`.
+func (p *pair) pinnedPrepare(src string, o runner) (string, int) {
 	tb := p.tb
 	tb.Helper()
 	conn, err := sqlite.Open(":memory:")
@@ -412,30 +426,28 @@ func (p *pair) pinnedPrepare(src string, o runner) string {
 	}
 	s, _, err := conn.PrepareFirst(firstStatement(src))
 	if e, ok := errors.AsType[*sqlite.Error](err); ok {
-		return fmt.Sprint(int(e.Code)&0xff, "/", int(e.Code), ": ", e.Message)
+		return fmt.Sprint(int(e.Code)&0xff, "/", int(e.Code), ": ", e.Message), 0
 	}
 	is.NotError(tb, err)
-	is.NotError(tb, s.Finalize())
-	return ""
+	defer func() { is.NotError(tb, s.Finalize()) }()
+	// SQLite refuses to bind a parameter past the last with SQLITE_RANGE, 25.
+	for i := 1; ; i++ {
+		err := s.BindNull(i)
+		if err == nil {
+			continue
+		}
+		if e, ok := errors.AsType[*sqlite.Error](err); !ok || int(e.Code)&0xff != 25 {
+			tb.Fatalf("%q: SQLite gives %v when it binds parameter %v", src, err, i)
+		}
+		return "", i - 1
+	}
 }
 
-// sqliteParameters of the first statement of src, as SQLite counts them on o, and whether SQLite
-// prepares it there: database/sql gives the count of mattn's statement in its error of another number
-// of arguments, before it runs the statement.
+// sqliteParameters of the first statement of src, as the pinned build of SQLite counts them on the
+// schema of o, and whether it prepares the statement, as [pair.pinnedPrepare] says.
 func (p *pair) sqliteParameters(src string, o runner) (int, bool) {
-	tb := p.tb
-	tb.Helper()
-	ps, err := o.PrepareContext(tb.Context(), firstStatement(src))
-	if err != nil {
-		return 0, false
-	}
-	defer func() { is.NotError(tb, ps.Close()) }()
-	_, err = ps.QueryContext(tb.Context(), make([]any, 1001)...)
-	var n, given int
-	if _, scanned := fmt.Sscanf(fmt.Sprint(err), "sql: expected %d arguments, got %d", &n, &given); scanned != nil || given != 1001 {
-		tb.Fatalf("%q: database/sql gives %v for 1001 arguments", src, err)
-	}
-	return n, true
+	text, n := p.pinnedPrepare(src, o)
+	return n, text == ""
 }
 
 // listedColumns judges the names and the database types of the columns of the run r of a query of
@@ -727,12 +739,8 @@ func (p *pair) listedGiven(src string, c call, args, raw []any, r outcome, rw *s
 		if r.failed != "" {
 			return "", "by the rules of order the select fails nowhere"
 		}
-		if _, ok := o.(inTx); ok || p.pinned {
-			var changes, id int64
-			is.NotError(p.tb, o.QueryRowContext(p.tb.Context(), "select changes(), last_insert_rowid()").Scan(&changes, &id))
-			if r.affected != fmt.Sprint(changes) || r.lastID != fmt.Sprint(id) {
-				return "", fmt.Sprintf("SQLite counts %v changes and the last insert id %v", changes, id)
-			}
+		if why := p.execChanges(r, o); why != "" {
+			return "", why
 		}
 		p.y.reached("listed: a select through Exec")
 		return kind, ""
@@ -746,6 +754,21 @@ func (p *pair) listedGiven(src string, c call, args, raw []any, r outcome, rw *s
 	return kind, p.listedColumns(src, c, args, raw, r, o)
 }
 
+// execChanges judges the count of changes and the last insert id of the run r of an Exec of a select,
+// which changes nothing: SQLite's, on a pinned connection or in a transaction, and not checked through
+// the pool, whose connection for the Exec need not be the one that SQLite's count is read on.
+func (p *pair) execChanges(r outcome, o runner) string {
+	if _, ok := o.(inTx); !ok && !p.pinned {
+		return ""
+	}
+	var changes, id int64
+	is.NotError(p.tb, o.QueryRowContext(p.tb.Context(), "select changes(), last_insert_rowid()").Scan(&changes, &id))
+	if r.affected != fmt.Sprint(changes) || r.lastID != fmt.Sprint(id) {
+		return fmt.Sprintf("SQLite counts %v changes and the last insert id %v", changes, id)
+	}
+	return ""
+}
+
 // listedWrite judges the run r, of the call c of src, of the update or the delete s, flat without
 // subqueries, whose subqueries give terms, as [stmttest.Flatten] takes them with the key, with the
 // arguments args as SQLite binds them, and raw as the call gave them, on o, by s4ql's rules of order,
@@ -756,7 +779,8 @@ func (p *pair) listedGiven(src string, c call, args, raw []any, r outcome, rw *s
 // must be the walk's first failure too, and the run runs in SQLite, which must give the same error.
 // Where the walk finds no failure, the run runs in SQLite, and must give what SQLite gives. An update
 // that sets the key and fails with `UNIQUE constraint failed` after it changed a row before the
-// walk's first failure is not judged: the walk does not look up its new key.
+// walk's first failure is judged loosely, since the walk does not look up its new key: it runs in
+// SQLite, which must fail with a constraint too.
 func (p *pair) listedWrite(src string, c call, s, flat stmt.Statement, terms []stmt.Term, key stmt.Name, args, raw []any, r outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
@@ -791,8 +815,9 @@ func (p *pair) listedWrite(src string, c call, s, flat stmt.Statement, terms []s
 		// changes after it is SQLite's on both sides.
 		kind = "listed: a write failed by the rules"
 	case f != nil && isUpdate && f.Changed > 0 && r.failed == before && strings.Contains(r.err, "UNIQUE constraint failed"):
-		p.y.reached("listed: loose, an update that changed its key failed with UNIQUE")
-		return ""
+		// Loose, as the walk does not look up a new key: it runs in SQLite, which must fail with a
+		// constraint of its own, so that the count of changes after it is 0 on both sides.
+		kind = "listed: loose, an update that changed its key failed with UNIQUE"
 	case f != nil:
 		return fmt.Sprintf("by the rules of order %v was due", f)
 	}
@@ -815,6 +840,13 @@ func (p *pair) listedWrite(src string, c call, s, flat stmt.Statement, terms []s
 	w.call, r.call = "", ""
 	if c == callQueryRow && r.failed == "" && w.failed == "" && len(r.rows) == 1 && slices.Contains(w.rows, r.rows[0]) {
 		w.rows = r.rows
+	}
+	if strings.HasPrefix(kind, "listed: loose") {
+		if w.failed == "" || !strings.HasPrefix(w.err, "19/") {
+			return fmt.Sprintf("by the rules of order %v was due, and SQLite gives %v", f, w.full())
+		}
+		p.y.reached(kind)
+		return ""
 	}
 	if got, want := p.poolAffected(s, r), p.poolAffected(s, w); got.full() != want.full() {
 		return fmt.Sprintf("SQLite gives %v", want.full())

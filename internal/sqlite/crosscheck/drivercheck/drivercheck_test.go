@@ -776,7 +776,7 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 		return
 	}
 	if s, err := stmt.Check(src); err == nil && hasExists(s) {
-		// The models of what a statement reaches do not know EXISTS; see [pair.checkExists].
+		// The models of what a statement reaches do not know EXISTS; see [pair.checkListed].
 		p.y["reached: statement with EXISTS"]++
 		return
 	}
@@ -2329,8 +2329,8 @@ func (p *pair) finish() string {
 func (p *pair) compare(src string, c call, supported bool, runs [][]any, got outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
-	// Another number of arguments than parameters goes to [pair.checkArguments], since SQLite does
-	// not run the statement with them.
+	// A select list, a select without FROM, and EXISTS are judged by the rules, also for another
+	// number of arguments than parameters.
 	if s, err := stmt.Check(src); err == nil && s != nil && listedStatement(s) {
 		return p.checkListed(src, c, s, runs, got, o)
 	}
@@ -4269,7 +4269,11 @@ func (p *pair) checkArguments(src string, runs [][]any, got outcome, o runner) s
 			}
 		}
 		if want == nil || !strings.HasPrefix(want.Error(), wrongArguments) || r.err != want.Error() || r.failed == "prepare" || r.failed == "" {
-			return fmt.Sprintf("%q: s4ql gives %v, where SQLite counts %v parameters for %v arguments, and s4ql's error of the wrong number is %v", src, got, parameters, n, want)
+			counted := fmt.Sprint("SQLite counts ", parameters, " parameters")
+			if !known {
+				counted = "SQLite does not prepare the text"
+			}
+			return fmt.Sprintf("%q: s4ql gives %v, where %v, for %v arguments, and the error of the wrong number is %v", src, got, counted, n, want)
 		}
 	}
 	p.y.excused(excusedArguments)
@@ -4416,7 +4420,7 @@ const (
 // sequences written by hand, which cover every statement of slice 1, every error that an
 // application can get from it, and each call.
 var sequences = map[string][]step{
-	// Expressions and aliases in the select list, which [pair.checkSelectList] judges.
+	// Expressions and aliases in the select list, which [pair.checkListed] judges.
 	"the select list": {
 		{callExec, "create table t3 (k int primary key, n int, s text) strict, without rowid", "exec: 0 affected, last insert id 0"},
 		{callExec, "insert into t3 values (1, 10, 'Ab')", "exec: 1 affected, last insert id 0"},
@@ -4427,9 +4431,10 @@ var sequences = map[string][]step{
 		{callQuery, "select k, 6 / (k - 2) from t3 order by k", `query: rows failed with s4ql: division by zero in / (at offset 10)`},
 		{callQuery, "select n + 1 as m from t3 where m > 1", `query: query failed with s4ql: not supported: alias in WHERE (at offset 32)`},
 		{callExec, "select k + 1 from t3", `exec: 1 affected, last insert id 0`},
+		// A scalar subquery whose WHERE fails at a row, before any row of the select, where SQLite gives
+		// NULL for the division and so no row of the subquery.
+		{callQuery, "select k + 1 as m from t3 where n = (select n from t3 where 10 / (k - 1) = 1)", `query: query failed with s4ql: division by zero in / (at offset 60)`},
 	},
-	// A select without FROM, which [pair.checkSelectList] judges, outside a transaction and in both
-	// kinds.
 	// A write with EXISTS that fails with SQLite's NOT NULL error runs in SQLite too, so that the count
 	// of changes after it, which the create index gives, is 0 on both sides, and not the insert's.
 	"a write with EXISTS that fails on NOT NULL": {
@@ -4438,6 +4443,8 @@ var sequences = map[string][]step{
 		{callExec, "update t4 set n = null where exists (select * from t4)", "exec: exec failed with 19/1299: NOT NULL constraint failed: t4.n"},
 		{callExec, "create index i4 on t4 (n)", "exec: 0 affected, last insert id 0"},
 	},
+	// A select without FROM, which [pair.checkListed] judges, outside a transaction and in both
+	// kinds.
 	"a select without FROM": {
 		{callQuery, "select 1", `query: columns "1" of types "", rows ["int64:1"]`},
 		{callQueryRow, "select 'test' as value", `query row: row ["string:test"]`},
@@ -4449,6 +4456,7 @@ var sequences = map[string][]step{
 		{callQuery, "select *", `query: query failed with 1/1: no tables specified`},
 		{callQuery, "select k", `query: query failed with 1/1: no such column: k`},
 		{callQuery, `select 1, "k" || 'a'`, `query: query failed with 1/1: no such column: "k" - should this be a string literal in single-quotes?`},
+		{callQuery, `select "k", "j"`, `query: query failed with 1/1: no such column: "k" - should this be a string literal in single-quotes?`},
 		{callQueryRow, "select 6 * 7", `query row: row ["int64:42"]`},
 		{callPrepareQuery, "select *", `prepare, query: query failed with 1/1: no tables specified`},
 		{callPrepareExec, "select '' || a", `prepare, exec: exec failed with 1/1: no such column: a`},

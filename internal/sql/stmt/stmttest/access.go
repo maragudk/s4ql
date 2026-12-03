@@ -1,14 +1,16 @@
 package stmttest
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
-// LiteralTerm of the value v as SQLite binds it, an int64, a float64, a string, a []byte, or nil for
-// NULL, as a literal of the statement pass.
+// LiteralTerm of the value v as SQLite binds it, an int64, a float64, a string, a []byte, also nil
+// for an empty blob, or nil for NULL, as a literal of the statement pass. It panics for a value of
+// another type, which is no bound value.
 func LiteralTerm(v any) stmt.Term {
 	switch v := v.(type) {
 	case int64:
@@ -19,8 +21,10 @@ func LiteralTerm(v any) stmt.Term {
 		return stmt.Term{Value: stmt.Text(v)}
 	case []byte:
 		return stmt.Term{Value: stmt.Blob(v)}
+	case nil:
+		return stmt.Term{Value: stmt.Null{}}
 	}
-	return stmt.Term{Value: stmt.Null{}}
+	panic(fmt.Sprintf("a bound value of the type %T", v))
 }
 
 // Flatten the select, the update, or the delete s, whose subqueries give the values terms, in their

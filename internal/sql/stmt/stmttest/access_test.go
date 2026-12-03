@@ -26,6 +26,13 @@ func TestLiteralTerm(t *testing.T) {
 		})
 	}
 
+	t.Run("should panic for a value of another type", func(t *testing.T) {
+		defer func() {
+			is.True(t, recover() != nil)
+		}()
+		stmttest.LiteralTerm(1)
+	})
+
 	t.Run("should give a blob of a []byte", func(t *testing.T) {
 		b, ok := stmttest.LiteralTerm([]byte{1, 2}).Value.(stmt.Blob)
 		is.True(t, ok)
@@ -60,6 +67,8 @@ func TestAccessText(t *testing.T) {
 			where: ` where "k" IS NULL`, order: ` order by "k"`},
 		{name: "should read a range of the primary key, its bounds open or closed", a: stmttest.Access{Lower: int64(2), LowerOpen: true, Upper: int64(5)},
 			where: ` where "k" > ? and "k" <= ?`, args: []any{int64(2), int64(5)}, order: ` order by "k"`},
+		{name: "should read a range of the primary key backward, from a closed lower bound", a: stmttest.Access{Lower: int64(2)}, backward: true,
+			where: ` where "k" >= ?`, args: []any{int64(2)}, order: ` order by "k" desc`},
 		{name: "should read the index by its key and the primary key, a column pinned to NULL", a: stmttest.Access{Index: "i", Pins: []any{nil}, Upper: 1.5, UpperOpen: true},
 			where: ` where "a" IS NULL and "b" < ?`, args: []any{1.5}, order: ` order by "a" desc, "b", "k"`},
 		{name: "should read the index backward, each column in the other direction", a: stmttest.Access{Index: "i", Pins: []any{"x"}}, backward: true,
@@ -90,6 +99,32 @@ func TestAccessText(t *testing.T) {
 	})
 }
 
+func TestAccessRange(t *testing.T) {
+	columns := []stmttest.TableColumn{{Name: "a", Type: "TEXT", Nullable: true}, {Name: "k", Type: "INT", PrimaryKey: true}}
+
+	t.Run("should give no condition for every row", func(t *testing.T) {
+		guard, ok := stmttest.AccessRange(columns, nil, stmttest.Access{Full: true})
+		is.True(t, ok)
+		is.Equal(t, 0, len(guard))
+	})
+
+	t.Run("should give a test of the primary key for NULL for no row, and leave out the index", func(t *testing.T) {
+		guard, ok := stmttest.AccessRange(columns, []stmttest.TableIndex{{Name: "i", Columns: []stmttest.IndexKeyColumn{{Position: 0}}}}, stmttest.Access{None: true, Index: "i"})
+		is.True(t, ok)
+		is.Equal(t, 1, len(guard))
+		is.Equal(t, "k", guard[0].Column.Value)
+		is.Equal(t, stmt.OpIsNull, guard[0].Operator)
+	})
+
+	t.Run("should pin the primary key for the row of a get", func(t *testing.T) {
+		guard, ok := stmttest.AccessRange(columns, nil, stmttest.Access{Get: true, Pins: []any{int64(7)}})
+		is.True(t, ok)
+		is.Equal(t, 1, len(guard))
+		is.Equal(t, stmt.OpEqual, guard[0].Operator)
+		is.Equal(t, stmt.Value(stmt.Integer(7)), guard[0].Value.Value)
+	})
+}
+
 func TestFlatten(t *testing.T) {
 	check := func(t *testing.T, src string) stmt.Statement {
 		t.Helper()
@@ -117,6 +152,18 @@ func TestFlatten(t *testing.T) {
 		is.Equal(t, 1, len(f.Where))
 		is.Equal(t, stmt.Value(stmt.Text("x")), f.Where[0].Value.Value)
 		is.Equal(t, 0, f.Where[0].Value.Subquery)
+	})
+
+	t.Run("should flatten the WHERE of an update, and keep its SET", func(t *testing.T) {
+		s := check(t, "update t set a = 1 where exists (select * from t where b = 2) and b = (select b from t where k = 1)").(*stmt.Update)
+		f := stmttest.Flatten(s, []stmt.Term{{Value: stmt.Integer(1)}, {Value: stmt.Integer(5)}}, key).(*stmt.Update)
+		is.Equal(t, 0, len(f.Subqueries))
+		is.Equal(t, 1, len(f.Where))
+		is.Equal(t, "b", f.Where[0].Column.Value)
+		is.Equal(t, stmt.Value(stmt.Integer(5)), f.Where[0].Value.Value)
+		is.Equal(t, 1, len(f.Set))
+		is.Equal(t, 2, len(s.Where))
+		is.Equal(t, 2, len(s.Subqueries))
 	})
 
 	t.Run("should replace an EXISTS of the select list by its value, and keep the statement given", func(t *testing.T) {
