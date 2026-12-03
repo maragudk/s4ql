@@ -24,9 +24,22 @@ linters:
         clockvfs:
           files:
             - "!$test"
+            # The same VFS in the copy of SQLite of github.com/mattn/go-sqlite3, for the tests of the
+            # module of cross-checks, which is never part of the library.
+            - "!**/internal/sqlite/crosscheck/mattnclock/*.go"
           deny:
             - pkg: maragu.dev/s4ql/internal/sqlite/clockvfs
               desc: it gives SQLite a clock that a test sets, which only tests may do
+        hostopen:
+          files:
+            - "!$test"
+            # The package s4ql sets the function that opens a database on a host of the caller's, in
+            # s4ql.go. The pattern takes any file of that name, since the root of the repository has
+            # no fixed name to anchor it to.
+            - "!**/s4ql.go"
+          deny:
+            - pkg: maragu.dev/s4ql/internal/hostopen
+              desc: it opens s4ql on a host that the caller gives, which only tests may do
         coretest:
           files:
             - "!$test"

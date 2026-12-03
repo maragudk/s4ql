@@ -6,7 +6,9 @@
 // statement whose steps run while the clock stands sees one time.
 //
 // The C code needs only the types of sqlite3.h, and reaches SQLite through the function pointers of
-// the default VFS, so it links no second copy of SQLite.
+// the default VFS, so it links no second copy of SQLite. [New] wraps the default VFS of the copy of
+// SQLite in [maragu.dev/s4ql/internal/sqlite], and [NewIn] that of another copy in the program,
+// which a [Library] reaches.
 package clockvfs
 
 /*
@@ -109,15 +111,40 @@ import (
 )
 
 // VFS of SQLite's default VFS with a clock that [VFS.Set] sets. It is registered under its own name,
-// and a connection uses it only when it is opened through that name, with [sqlite.OpenVFS]. Its
-// methods are safe for concurrent use, except [VFS.Close].
+// and a connection uses it only when it is opened through that name, such as with [sqlite.OpenVFS]
+// for a VFS of [New]. Its methods are safe for concurrent use, except [VFS.Close].
 type VFS struct {
-	v *C.s4ql_clock
+	v          *C.s4ql_clock
+	unregister func(vfs unsafe.Pointer) error
 }
 
-// New VFS, registered, whose clock is at now. [VFS.Close] frees it.
+// Library is a copy of SQLite in the program, of the version of the sqlite3.h of
+// [maragu.dev/s4ql/internal/sqlite], so that its sqlite3_vfs has the same layout.
+type Library struct {
+	// Default gives the default VFS, an sqlite3_vfs, or nil if there is none, as sqlite3_vfs_find
+	// does for no name.
+	Default func() unsafe.Pointer
+	// Register the VFS, an sqlite3_vfs, under its name, and not as the default VFS, as
+	// sqlite3_vfs_register does.
+	Register func(vfs unsafe.Pointer) error
+	// Unregister the VFS that Register registered, as sqlite3_vfs_unregister does.
+	Unregister func(vfs unsafe.Pointer) error
+}
+
+// New VFS of the copy of SQLite in [maragu.dev/s4ql/internal/sqlite], registered, whose clock is at
+// now. [VFS.Close] frees it.
 func New(now time.Time) (*VFS, error) {
-	base := sqlite.FindVFS("")
+	return NewIn(Library{
+		Default:    func() unsafe.Pointer { return sqlite.FindVFS("") },
+		Register:   sqlite.RegisterVFS,
+		Unregister: sqlite.UnregisterVFS,
+	}, now)
+}
+
+// NewIn is [New] in the copy of SQLite that l reaches: the VFS wraps its default VFS, and is
+// registered with it.
+func NewIn(l Library, now time.Time) (*VFS, error) {
+	base := l.Default()
 	if base == nil {
 		return nil, errors.New("clockvfs: SQLite has no default VFS")
 	}
@@ -128,11 +155,11 @@ func New(now time.Time) (*VFS, error) {
 	if v == nil {
 		return nil, errors.New("clockvfs: out of memory")
 	}
-	if err := sqlite.RegisterVFS(unsafe.Pointer(&v.base)); err != nil {
+	if err := l.Register(unsafe.Pointer(&v.base)); err != nil {
 		C.free(unsafe.Pointer(v))
 		return nil, err
 	}
-	return &VFS{v: v}, nil
+	return &VFS{v: v, unregister: l.Unregister}, nil
 }
 
 // JulianMillis of the time t, as SQLite's VFS for Unix gives the time of the system's clock: the
@@ -168,7 +195,7 @@ func (c *VFS) Close() error {
 	if c.v == nil {
 		return nil
 	}
-	if err := sqlite.UnregisterVFS(unsafe.Pointer(&c.v.base)); err != nil {
+	if err := c.unregister(unsafe.Pointer(&c.v.base)); err != nil {
 		return err
 	}
 	C.free(unsafe.Pointer(c.v))
