@@ -3877,6 +3877,23 @@ func TestEngine_strftime(t *testing.T) {
 		}
 	})
 
+	t.Run("should refuse a format with NUL, at which SQLite's format ends and the evaluator's does not, before it reads the clock", func(t *testing.T) {
+		i := newMemoryInstance(t)
+		for _, src := range setUp {
+			is.Equal(t, "", i.exec(src).err, src)
+		}
+		reads := i.clock.count()
+		format := s4qlpb.Value_builder{Text: new("%Y\x00%d")}.Build()
+		for _, src := range []string{"select strftime(?)", "select strftime(? || s, 'now') from t", "update t set updated = strftime(?)"} {
+			_, err := i.c.Query(t.Context(), src, format)
+			is.True(t, errors.Is(err, stmt.ErrNotSupported), src)
+			is.Equal(t, "s4ql: not supported: argument 1, which is text that holds the character NUL", fmt.Sprint(err), src)
+			_, err = i.c.Exec(t.Context(), src, format)
+			is.Equal(t, "s4ql: not supported: argument 1, which is text that holds the character NUL", fmt.Sprint(err), src)
+		}
+		is.Equal(t, reads, i.clock.count())
+	})
+
 	t.Run("should fail with an evaluation error for a time outside the range of SQLite's date and time functions, where SQLite gives NULL", func(t *testing.T) {
 		d := newDuo(t, 0, setUp...)
 		for _, at := range []time.Time{time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(-4714, 11, 24, 12, 0, 0, 0, time.UTC)} {

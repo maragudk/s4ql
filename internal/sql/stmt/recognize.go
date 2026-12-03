@@ -1662,7 +1662,8 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 }
 
 // isNow reports whether e is the string literal 'now' in any case of its ASCII letters, as SQLite
-// reads the time value now: without a space before or after it, and without parentheses.
+// reads the time value now, without a space before or after it. SQLite takes ('now') too, which s4ql
+// refuses: the parser keeps the parentheses, so e is no literal then.
 func isNow(e ast.Expr) bool {
 	l, ok := e.(*ast.Literal)
 	return ok && l.Value.Kind == token.String && asciiLower(strings.ReplaceAll(l.Value.Text[1:len(l.Value.Text)-1], "''", "'")) == "now"
