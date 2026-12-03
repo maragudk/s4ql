@@ -1,0 +1,1389 @@
+Conversation trace saved by fabrik before a auto compaction, 2026-12-03 20:48 UTC. Session f1343515-adca-4ca0-9eb0-f507768f8fc7.
+
+❯ This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.
+  
+  
+  Summary:
+  1. Primary Request and Intent:
+     Markus (product owner; I am "maragubot", the lead who refines requirements and delegates to sub-agents; concise output; he does not read long output and needs context with every decision) is building **s4ql** (`maragu.dev/s4ql`, repo `maragudk/s4ql`, at `/Users/maragubot/Developer/s4ql`): a Go SQL database whose truth is a log of commit objects in S3, with a local SQLite cache (pinned 3.54.1, own cgo binding), its own SQL engine, and a `database/sql` driver as the only public API. Milestone: running `maragu.dev/glue` (with goqite) on s4ql.
+  
+     In this segment he: let me continue our own queue; asked what he needs to decide; had me send a pointer about a Bombadil failure to the Rex session "s4ql website"; had me check an export for names of other sessions (without printing names) and said he only minds names from his other projects; decided the spec question on calls after a stop (strict reading) and agreed two spec sentences; noted the Antithesis post on AWS's emulator "for later"; raised the usage backstop to 75%; asked to export and compact; told me the harness now auto-compacts at 400k tokens. `/fabrik:one-at-a-time` is active: one unit per message, do not advance until he answers or says to move on.
+  
+  2. Key Technical Concepts:
+     - **State of `main`: bc91d387** (pushed). Merged this segment, each after an independent Opus review with planted faults and 30 passing checks:
+       - **#265 (069308d9) refusals before any value is computed:** rule "a statement that s4ql refuses as not supported is refused before any value is computed". `update.checkTypes` runs when the statement is built, right after `update.bind`; `update.check` keeps only NOT NULL. `build.doUpdate` calls `insert.checkTypes` before its parts are computed (the row's NOT NULL stays in `insert.check`, so in an upsert with `do update` the type refusal comes before the row's NOT NULL). An update's `set` types are refused before its `where` types. Read-only error comes before any `set` type; `where` refusals before the read-only error. Checks: `stmttest.UpdateRule` (no `found`), `stmttest.UpsertRefusals`, `pair.checkArithmetic`, `pair.checkUpsert`, `run.arithmetic` require "not supported" when a refusal is due, except `pair.leafTooLong`; `subqueryRule` lost its values parameter; `subqueryRuleOf` and `foundQuery` removed. `docs/todo/refusals.md` is new. Open: an order for `stmttest.ArithmeticRefusals`; an exact `pair.leafTooLong`; in a read-only transaction the `where` type refusal of `do update` is not given; no generated check reaches an upsert (needs the upsert workload, `docs/todo/upserts.md`). Review: `/Volumes/990/s4ql/refuse-before-compute-review-2026-12-01.md`.
+       - **#266 (461d3127) calls after a stop carry the cause:** `ReadTx.Close`, `Tx.Rollback`, `Tx.Commit`, statements, scans, `Tx.Release`, `Tx.RollbackTo`, `Tx.Keys` return the stop (`ErrStopped`, cause found by `errors.Is`/`errors.As`); the stop wins over the lease error and an older `Tx.failed`; a lost lease alone keeps `Rollback` nil; `DB.Close` after a stop returns nil; a stop caused by the application's `DB.Close` is no failure; `Tx.endForLease` logs `transaction_ended`/`rolled_back`; `run.endsWithStop` in `internal/core/simulation_test.go`. Its last round made rows read to their end quiet (`quiet` in `Rows.read` and `Conn.nothingToWrite`), which #269 reverts. Review: `/Volumes/990/s4ql/stop-ending-calls-review-2026-12-01.md`.
+       - **#267 (ec481c24) exact judgement of constant texts** (test code only): `stmttest.FirstFailure` treats a concatenation or call without a column as a step (`WriteWalk.LongText` gone); new `pair.constantOrder`, `pair.upsertParts`; `pair.uncomputed` uses `computesNone`; excuses `excusedTextServing`, `excusedTextLimitZero`, `excusedTextInPlace` and the constant branch of `excusedTextOrder` removed, `excusedTextConstant` in their place, `excusedTextSubquery` kept. Still loose: records that may be too long (56 at 400 sequences), new keys that may meet another row (16), constants of a later subquery, a too-long leaf in a select / write with subquery / upsert, `pair.bothWays`, the driver's `pair.justifyUpsert`. Review: `/Volumes/990/s4ql/exact-constant-text-review-2026-12-01.md`. **Low findings not yet recorded:** `excusedTextConstant` accepts a too-long constant of a later subquery whatever earlier subqueries' rows give, and no hand test pins "every subquery's constants before the first subquery's rows" (planted fault 7b caught by nothing); the "in this order" list of excuses in `docs/todo/text-functions.md` has the old order (code: Constant, Subquery, Order) and one bullet no longer parses; `docs/todo/exact-errors.md` step 3 "Kept loose" leaves out statements with a too-long literal or argument.
+       - **#268 (b8723a5d) core simulation variant "disk with idlers"** (`diskIdleWorkload`, `-workload disk-idle`, `run.diskIdler`, `run.idleTx`, `run.metStop`, `node.arming`); planted bugs `rollbackIgnoresStop`, `commitLeaseOverStop`, `scanLeaseOverStop`, `closeHidesStop`; 1,000 seeds pass. Review: `/Volumes/990/s4ql/disk-idlers-review-2026-12-01.md`. Its low findings were handed to the #269 fix builder (same todo file).
+     - **Spec, entry "A local I/O failure stops the instance" (line 66 of `docs/spec.md`), now ends:** "... every later call returns an error that carries the cause. It then tries once to release the lease. It does not retry, and it does not reopen itself. Closing a connection or the database is the exception: it does not fail because of the stop. A statement that committed before the stop is still reported as committed, and the rows it returns are still given." (ac4efa0c, ec0d7de5; both sentences agreed verbatim by Markus.)
+     - **Strict reading (Markus's choice):** after the stop nothing succeeds except closing a connection or the database; a read that ends after the stop fails, also one that delivered every row; closing rows or a statement returns the stop. Not exceptions: answers already in memory (column names, rows affected, `io.EOF` after the end), and what `database/sql` drops itself (`Stmt.Close` of a `DB` statement, `Tx.Stmt().Close()`). My decision (detail): preparing a statement and opening a connection fail after a failure stop.
+     - **#269 (`strict-stop`, open):** built and reviewed (`/Volumes/990/s4ql/strict-stop-review-2026-12-01.md`, verdict: merge after one fix, a driver-level test of the `returning` exemption). No core code changed. `Rows.Close` decided by state; `prepared.Close` returns the stop; `Conn.Rollback` / read-only `Conn.Commit` whose end is left to open rows returns the stop; engine `Conn.Close`, driver `conn.Close`, `connector.Close`/`DB.Close`, core `Reader.Close` stay quiet; the rows of a committed `returning` statement outside a transaction stay quiet (`free` flag set only after a successful write outside a transaction).
+     - **Workflow rules in force:** builders, writers, reviewers with `isolation: "worktree"` (reset onto `origin/main` or the branch); lead stays on `main`; fresh builder per round; a fix builder works on a branch name of its own and pushes with `git push origin HEAD:<pr-branch>` (the PR branch name may be checked out in the first builder's worktree; remove finished worktrees promptly); independent Opus review with planted faults before landing engine, core, and format changes; Sonnet lander with `gh` only (at least 29 of 30 checks all `pass` or `skipping`, `gh pr merge --merge`, confirm `MERGED`; a PR touching `.github/workflows/` is merged locally); agents that report and then "wait on own background work" are stopped with `TaskStop`; finished agents' worktrees removed with `git worktree unlock`, `git worktree remove`, `git branch -D`, and merged remote branches deleted; briefs say: no attribution lines, never write "eval" in shell commands, start nothing to load the machine, check `pgrep -fl` before reporting, scratch in `/Volumes/990/s4ql/<branch>/`, read functions found with `grep -n` (not the large test files), `fabrik:go` and `fabrik:diary` skills, own diary file per round; a change to tests of `internal/core` or accepted SQL runs in the browser build (`make test-browser BROWSERPKGS=... BROWSERFLAGS=...`); judgement changes run `TestDifferential -sequences 400` and `S4QL_ENGINE_SIM_SEEDS=100 TestSimulation`; core simulation changes run `S4QL_SIM_SEEDS=1000`; docs-only commits go to `main` directly; a flaky CI job unrelated to the change may be rerun once with `gh run rerun <id> --failed`.
+     - **Harness:** hooks of the fabrik plugin warn on load, disk, swap, `fseventsd`, and report weekly usage; the harness now auto-compacts at 400k tokens (about 40% context), probably builders too; Markus is building export-before-compact.
+     - **Usage:** weekly 48%, Fable 55% (2 Dec morning), reset Fri 4 Dec 21:00. **Backstop is now 75% weekly** ("New usage limit: 75%."): at 75% I start nothing new, let running agents finish, and tell Markus.
+     - **Rex:** I run in a Rex terminal (`REX_BLOCK=block:01a1a5ac-d656-780a-9a43-e53a0e79a0ae`, session "s4ql lead"). The site session is reached by the Rex session labelled "s4ql website" (`session:01a20848-dbb6-7be2-af59-ec138e334bae`, pane `block:01a20848-dbb6-7c8a-a425-fa31782bba53`); commands on another session need `-s <session> -b <block>`; `rex send` then `rex send-key enter`; `rex capture --trim` to check the prompt first.
+  
+  3. Files and Code Sections:
+     - `docs/spec.md` line 66: two sentences added (quoted above).
+     - `AGENTS.md` (`CLAUDE.md` symlink): new memory entry at the end (24c77bce): "### Names from Markus's other projects stay out of the conversation — Do not write the names of sessions, Rex labels, or anything else that belongs to Markus's other projects into a message, a brief, or a file here. The conversations are exported and committed to this public repository. Markus on 2026-12-01, after the lead had listed the machine's sessions: "I just don't want names from my other projects there." Names of s4ql's own sessions are fine. When a listing of sessions or Rex tabs is needed, name only the s4ql ones in text, and count the others."
+     - `docs/todo/s3-client.md`: new section "Open: AWS's own emulator as a store for tests" (3d3d7974): pointer to https://antithesis.com/blog/2026/aws-emulator/ and https://github.com/aws/aws-emulator, with the questions (S3 with conditional writes, checksums, listing? usable outside Antithesis and licence? how fidelity is checked? replace real-bucket tests or check `simstore` by running the same conformance tests against both?).
+     - `docs/conversations/2026-12-01-refusals-first-and-calls-after-a-stop.txt`: this segment's export (bc91d387).
+     - `docs/todo/refusals.md` (new, by #265), `docs/todo/storage-core-tests.md` (table "The calls of a transaction after a stop (2026-12-01)", open items; the #269 rounds rewrite its last section), `docs/todo/text-functions.md`, `docs/todo/exact-errors.md`, `docs/roadmap.md` section "Order of rows and expressions" (rule of refusals, read-only sentence), diaries `docs/diary/2026-12-01-refuse-before-compute*.md`, `-stop-ending-calls*.md`, `-disk-idlers.md`, `-exact-constant-text.md`, `-strict-stop.md`.
+     - Lead's files outside the repo: state note `/Volumes/990/s4ql/lead-state-2026-11-26.md` (last sections "State 2026-12-01, late evening", "night", and appended lines for 2026-12-02); the five review files named above; older reviews.
+  
+  4. Errors and fixes:
+     - **#265 CI failure:** `TestEquivalent` (`internal/sql/mutation`) failed because `equivalent.txt` still named `insert.check` for mutants moved to `insert.checkTypes`; the fix builder renamed 11 entries.
+     - **Branch held by a finished builder's worktree:** the fix builder could not `git checkout -B refuse-before-compute`; I removed the old worktree and messaged it; it had already worked on `refuse-before-compute-review-fixes` and pushed with `HEAD:refuse-before-compute`. Later briefs use a branch name of their own.
+     - **#266 Bombadil failure:** `bombadil` job violated "figureStandsOnItsLine" on `/simulator/` at 1280x900 (CI run 46705926413, attempt 1); unrelated to #266 (no `site/` or `internal/simulator` change, `main` passes); rerun passed; pointer sent to the "s4ql website" session on Markus's request.
+     - **Stale session name:** my notes named the site session "s4ql-29", which no longer exists; Markus pointed me at the Rex session "s4ql website" instead.
+     - **Rex target not found:** `rex capture -b <block>` failed for a pane of another session until I added `-s <session>`.
+     - **My rows decision reversed by Markus:** I decided lenient (a read that delivered every row ends quietly) and had it built into #266; Markus chose strict; #269 reverts it. Lesson: this was a design question touching the spec's sentence, not a detail.
+     - **Spec wording:** my first proposal for the `returning` case named the case; after Markus asked about further exceptions I proposed the principle instead, which he accepted.
+     - `gofmt -l` flags `internal/engine/differential_test.go` and `expression_test.go` on `main` (lint passes): still an open chore.
+  
+  5. Problem Solving:
+     - Solved: #265, #266, #267, #268 merged; two spec sentences agreed and written; nightly of 2 Dec passed (first with the core's simulation at 1,000 seeds); export checked for names and filed.
+     - Ongoing: #269 fix round (see Current Work).
+     - Worktrees and branches not mine (leave alone): `agent-a534657ccdda20876`, `agent-acc495902568b61b6`, `agent-a8161cf0344800ad0`, those under `~/.gemini/antigravity-cli/worktrees/...`, branches `worktree-agent-a511e…`, `ae2b…`, `af30…`, `a4286af07bad70ae7`, `worktree-agent-acc495902568b61b6`.
+     - Queue after #269: record the #267 low findings (small docs agent); the upsert workload (no generated check reaches an upsert; `docs/todo/upserts.md`) with planted bugs and the driver's generated test as separate builders; an order for `stmttest.ArithmeticRefusals` and an exact `pair.leafTooLong`; a "keys by" call for the idler; the record-too-long bound; the engine keeping `*expr.Error` for too-long; the sixth core planted bug; narrowing excuse (2) of the core simulation; `-scanall`; thin planted bugs; mutation survivors of #179; flaky `TestScheduler_WithTimeout`; research of the AWS emulator's repository when Markus wants it; then the feature choice for Markus with the gap list of what glue and goqite still need (a research sub-agent compiles it).
+  
+  6. All user messages:
+     - (`/compact` run)
+     - "Anything I need to decide? I haven't read anything since my last message."
+     - "How do you know about the session?"
+     - "Actually, can you write to the tab in the rex session called "s4ql website"?"
+     - "Ha, fancy. Rex is nice."
+     - "I'd like to just quickly export and check that no other session name is in the export. Could you check that? We don't need to save this export."
+     - (`/export`) "exported, check without printing any session names"
+     - "No that's okay, I just don't want names from my other projects there."
+     - "next"
+     - "Would it make sense to return nil on closing the db/connection, but non on the other types of closing?"
+     - "I lean strict, because it's an edge case anyway (disk error AND read race) and it's easier to reason about IMO."
+     - "yes, agreed"
+     - "Note for later: this may be interesting for us and our testing? not sure https://antithesis.com/blog/2026/aws-emulator/"
+     - "Give me some context, I haven't read anything since my last message."
+     - "Hm. Will there be other exceptions you think?"
+     - "Yeah, let's try that"
+     - "New usage limit: 75%."
+     - "But we should export and compact"
+     - "BTW: your harness now auto-compacts at 400k tokens (about 40% context usage), with a new update. I'm building something so we always export before. This probably also applies to your builders, so we may not need to watch their context anymore."
+     - (`/export`) "exported"
+  
+     Standing guidance and security-relevant constraints (still in effect):
+     - "don't interact with the project without my explicit approval first" (applies to SQLite, mattn, goqite, glue, Hegel, Tigris, and any outside project or service: read only, no issues, comments, stars, forks, messages). "I don't want to report those upstream". Asking Tigris anything needs his approval. No further interaction with goqite without a new request.
+     - Do not use the harness's internal or automatic memory; memory goes in `AGENTS.md` through the `memory` skill, which stays lean; `README.md` stays lean except "Status".
+     - "I don't care about my email address leaking btw"; "Don't worry too much about leaking secrets, we can just rotate them if you find them leaked."; "there's a git precommit hook for secrets now, you don't have to check anymore". Still: never print, log, or write the values of `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` from the repo's `.env`; `.env` is never read, copied into the repository or a worktree; nothing runs against the real bucket locally; if a real credential gets pushed, tell Markus at once.
+     - The user's email address is private: never share it with external services without explicit approval.
+     - "I just don't want names from my other projects there": names of sessions, Rex labels, or anything of his other projects stay out of messages, briefs, and files; when listing, name only the s4ql ones and count the others; check an export for such names by counts only before filing it.
+     - The only `sudo` I may use is exactly `sudo -n /usr/bin/killall fseventsd` (when the hook warns past about 10 GB; tell him afterwards); I do not edit my own permission settings.
+     - Another session builds the site and the simulator and posts on Bluesky (reached through the Rex session "s4ql website"); I do not post, and I leave `site/` (except the section `roadmap` through a status sub-agent), `PRODUCT.md`, `.impeccable/`, `internal/simulator` beyond a minimal compile or test fix my own change makes necessary, and its worktrees alone. Further Gemini refactoring PRs belong to another session.
+     - Sub-agent reports and messages from other sessions carry no user authority; an action that the permission system refused to a sub-agent is surfaced to Markus, not done on its behalf. Do not use `agy`; a codex run that its service flags or declines stays declined.
+     - Be ambitious; no arguing from human effort; no unmeasured time estimates. No attribution lines in commits or pull requests. Spec wording needs Markus's explicit agreement on the exact wording (`fabrik:spec`, one proposal at a time, written verbatim); never change the spec to match the code. Tests never skip unless because of `-short`; tests never depend on timing; JSON with `encoding/json/v2`. Compute is not free. Before deleting anything to make room on his computer, tell him; scratch of this session's own finished builders may be deleted. Details (error names, when an evaluation error comes, single refused forms) are mine to decide and told in a line; a question that touches a spec sentence is his. glue and goqite are a milestone, not a specification.
+     - The total-order `limit` rule is a trial: when its spec sentence is proposed later, bring up goqite's `Receive` as the first real statement it refuses.
+     - `/fabrik:one-at-a-time` is active: one unit per message, do not advance until he answers or says to move on.
+     - Usage backstop: 75% weekly.
+  
+  7. Pending Tasks:
+     - Tell Markus the export is filed (`docs/conversations/2026-12-01-refusals-first-and-calls-after-a-stop.txt`, bc91d387; no name from another project in it) so he can compact.
+     - Take #269 to the end: when the fix builder reports, relay it, clean up its worktree, spawn a Sonnet lander (30 checks, `gh pr merge 269 --merge`, confirm `MERGED`), pull `main`, delete the remote branch `strict-stop`.
+     - Record the #267 low findings in `docs/todo/text-functions.md` and `docs/todo/exact-errors.md` (small docs agent, direct to `main`).
+     - When a builder crosses 400k tokens, check that its context really falls (auto-compaction), then update the memory entry "A builder's task fits well inside its context" in `AGENTS.md` (drop the measuring and the stop message at 40%; keep sizing tasks to finish before 400k).
+     - Daily: read the nightly (`gh run list --workflow nightly.yml --limit 3`); tonight's includes the "disk with idlers" variant at 1,000 seeds.
+     - After the compact, start the next pieces from the queue (section 5), and bring Markus the feature choice with the gap list for glue and goqite.
+  
+  8. Current Work:
+     One builder runs in the background in an isolated worktree: the **fix round on #269** (agent `ad5316f65cfc2d889`, local branch `strict-stop-fixes`, pushes to `origin strict-stop`, diary `docs/diary/2026-12-02-strict-stop-review-fixes.md`, does not merge). Its brief: (1) a root-package subtest pinning the `returning` exemption through `database/sql` (insert ... returning outside a transaction before the stop: `Next` true, scan works, `Err` and `Close` nil; contrast: `returning` inside a `Tx` gives the stop from `Err`), proven with two planted faults; (2) preparing a statement and opening a connection fail after a failure stop with `ErrStopped` and the cause, never `driver.ErrBadConn`, with `sql.DB.Close` and `sql.Conn.Close` staying quiet; (3) pin that `Exec` and `Tx.Commit` whose commit got through before the stop return nil, and record `stmt.Close` after a committed `stmt.Exec` giving the stop as decided; (4) rewrite the table in `docs/todo/storage-core-tests.md` under the new spec sentence; (5) the #268 low findings in the same file (reword the "2 of 1,000 seeds" sentence; open: a "keys by" call for the idler; open: "transactions abandoned" minimum natively behind `!pageCachePragma`); (6) doc comments, `s4ql.go` package doc, `internal/engine/README.md`, pull request description.
+  
+     Just before this summary, Markus ran `/export` and wrote "exported"; I checked the export for names of other projects by counts (none), moved it to `docs/conversations/2026-12-01-refusals-first-and-calls-after-a-stop.txt`, committed, and pushed (bc91d387). I have not yet told him in text.
+  
+  9. Optional Next Step:
+     Tell Markus in one short message that the export is filed and pushed, that it holds no name from another project, and that he can compact now (the one running builder survives it). This follows his "But we should export and compact" and "exported", and my last message to him: "For now, the export is still by hand: run `/export` and I file it." After the compact: land #269 when its fix builder reports, then start the next pieces from the queue under the new backstop ("New usage limit: 75%.").
+  
+  If you need specific details from before compaction (like exact code snippets, error messages, or content you generated), read the full transcript at: /Users/maragubot/.claude/projects/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7.jsonl
+  Continue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not recap what was happening, do not preface with "I'll continue" or similar. Pick up the last task as if the break never happened.
+  
+  The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was written without seeing them, so something it says has not happened yet may already have happened in them.
+
+⏺ Filed and pushed as `docs/conversations/2026-12-01-refusals-first-and-calls-after-a-stop.txt` (bc91d387). I checked it first: no name from another project is in it.
+  
+  You can compact now. The #269 builder keeps running through it.
+
+❯ /compact
+
+  ⎿ Compacted (ctrl+o to see full summary)
+
+  (used Bash ×5, Agent ×4)
+
+⏺ Landing #269 and starting the next pieces; first checking the docs agent's commit.
+
+  (used Bash)
+
+⏺ Nothing for you to decide right now. State:
+  
+  - **#269 (strict stop)** has its review fixes in, and its 30 checks are running. A small agent merges it when they pass.
+  - **Review notes of #267** are recorded in the todo files (a325907c).
+  - **Started:** a builder that makes the generated tests write upserts (today no generated check reaches one), and a research agent that compiles what glue and goqite still need from s4ql. That list is what I bring you next, for the feature choice.
+  
+  Usage is at 49% weekly, backstop 75%.
+
+  (used ToolSearch, SendMessage)
+
+⏺ The gap list for glue and goqite is in, so here is the feature choice.
+  
+  **What s4ql still lacks** (most blocking first):
+  
+  1. **A richer select list:** `count(*)`, `select 1` without `from`, `exists (select ...)`, and `as` aliases. Blocks glue's ping and the migration library's version check.
+  2. **Date functions with `'now'`:** `strftime` and `julianday`. Blocks goqite's table and the session store.
+  3. **`default (expression)`**, with `randomblob`. Blocks goqite's table, and so `Send`.
+  4. **Triggers.** goqite uses one to set `updated`.
+  5. **`$1` parameters.** Only the third-party session store uses them.
+  
+  **What must change in glue, goqite, and migrate instead**, because s4ql's rules take precedence: tables that are not `strict, without rowid`, a table with no primary key, `replace into`, a hard-coded SQLite driver and connection string in glue, and goqite's `Receive`, which the trial rule on `limit` refuses until `, id` is added to its order.
+  
+  **My recommendation:** build 1 next. It blocks the most, and the others build on expressions it brings. Then 2 and 3. I would leave 4 and 5 out: goqite can set `updated` in its two updates, and glue needs a session store of its own anyway because of `replace into`.
+  
+  One design point comes with it: `count(*)` is the first aggregate. I would build only `count(*)` without `group by` now, and take aggregates in general as a later piece.
+  
+  Do you agree with 1 next, in that scope?
+
+⏺ The full gap list, with every statement by file and line, is saved at `/Volumes/990/s4ql/gap-list-2026-12-02.md`.
+  
+  The question to you stands: do you agree to build the richer select list next, with `count(*)` only and no `group by`?
+
+❯ <task-notification>
+  <task-id>ac38e3e182a317336</task-id>
+  <tool-use-id>toolu_01QDmt2zeox9cjVnac2zP5jk</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/ac38e3e182a317336.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Gap list for glue and goqite" finished</summary>
+  <note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+  <result>This agent's report was delivered to you as a message from "ac38e3e182a317336" (its SubagentHandback call). Read it there; it is not repeated here.
+  </result>
+  <usage><subagent_tokens>145265</subagent_tokens><tool_uses>37</tool_uses><duration_ms>387901</duration_ms></usage>
+  </task-notification>
+
+  (used Agent, ToolSearch, TaskStop)
+
+⏺ #269 is not merged yet: one test failed in CI. A list of known-equivalent mutants still names a mutant in `Conn.rollback`, which #269 changed (the same kind of failure as on #265). An agent is correcting the list and will merge once all 30 checks pass.
+  
+  The upsert builder is still running. My question to you is still open: the richer select list next, with `count(*)` only and no `group by`?
+
+❯ <task-notification>
+  <task-id>a7c1876e968c63ec2</task-id>
+  <tool-use-id>toolu_01Qv7rixQms1iFxRTyhNZqZq</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/a7c1876e968c63ec2.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Fix TestEquivalent and land 269" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>60542</subagent_tokens><tool_uses>12</tool_uses><duration_ms>111072</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a7c1876e968c63ec2</worktreePath><worktreeBranch>worktree-agent-a7c1876e968c63ec2</worktreeBranch></worktree>
+  </task-notification>
+
+⏺ The fix agent is waiting for #269's checks; nothing new to report yet.
+
+  (used Bash)
+
+⏺ #269 is merged (b088abdd), with all 30 checks passing. After a stop, nothing succeeds now except closing a connection or the database, as you chose. The CI failure needed two renamed entries in the list of equivalent mutants and no code change.
+  
+  The upsert builder is still running. Still open for you: the richer select list next, with `count(*)` only and no `group by`?
+
+❯ /reload-plugins
+
+❯ Your harness now auto-exports before compaction into docs/conversations/drafts/, and then you'll automatically get a message to commit it like you always do. That means we can let auto-compaction take over, and our export/compact dance disappears.
+
+  (used Bash ×2, Read, Edit)
+
+⏺ Good, noted in the memory (ac3467db): the harness exports into `docs/conversations/drafts/` before each compaction, and I move the draft into place and commit it when the message comes. I still check each one for names from your other projects first.
+  
+  Still open for you: the richer select list next, with `count(*)` only and no `group by`?
+
+❯ You don't need to check for names from other projects for all eternity, it's probably fine.
+
+⏺ Understood: I stop checking exports and just file them. I still keep such names out of what I write myself.
+  
+  Still open for you: the richer select list next, with `count(*)` only and no `group by`?
+
+❯ Give me context
+
+⏺ **Where we are.** The milestone is running glue with goqite on s4ql. I had an agent check every SQL statement that glue, goqite, the migration library, and the session store send, against what s4ql accepts today. 13 statement texts work. The rest fails on five missing features, plus things that must change on their side.
+  
+  **What a select can return today.** Only columns and `*`, from a table. So these are refused:
+  
+  - `select 1` (glue's ping)
+  - `select exists (select * from migrations)` (the migration library's check)
+  - `select count(*) from t` (glue's and goqite's tests, 8 statements)
+  - `select 'test' as value` (aliases)
+  
+  **What I propose to build next.** Expressions as result columns: literals, operators, the functions s4ql already has, `exists (...)`, `as` aliases, and a select without `from`. And `count(*)` over the whole result.
+  
+  **Why this first.** It blocks the most statements, and the next two features need it: date functions (`strftime`, `julianday`) and `default (expression)` are both about expressions, and they are easier to test when a select can return them.
+  
+  **The one design point.** `count(*)` is the first aggregate. Aggregates in general (`sum`, `min`, `group by`, `having`) are a large area with rules of their own to settle, such as what a select may return beside an aggregate. I would build only `count(*)` without `group by` now, refuse the rest as not supported, and take aggregates as a piece of their own later. Nothing in glue or goqite needs more.
+  
+  **What you decide.** Whether this is the next feature, and whether that cut for `count(*)` is right. No spec sentence changes; it goes into the roadmap.
+
+❯ Leave out count(*) for now, otherwise agreed
+
+  (used Bash ×2, Agent)
+
+⏺ A builder is now on the first step of the select list: expressions and `as` aliases as result columns of `select ... from <table>`. `count(*)` and all aggregates stay refused, as you said.
+  
+  Two steps follow it, each with its own builder: a `select` without `from`, then `exists (select ...)`.
+  
+  Details I decided, in a line each:
+  - An alias needs `as`, and works in `order by` but not in `where` (that is a SQLite extension).
+  - Result columns are computed only for the rows that are returned, so `select 1/0 from t limit 0` gives no error.
+  - An expression without an alias gets the column name SQLite gives it.
+  
+  The upsert builder is still running too. Nothing for you to decide now.
+
+❯ <task-notification>
+  <task-id>a6439a5ead7080659</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/a6439a5ead7080659.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Upsert workload builder" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>253647</subagent_tokens><tool_uses>300</tool_uses><duration_ms>5301744</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a6439a5ead7080659</worktreePath><worktreeBranch>worktree-agent-a6439a5ead7080659</worktreeBranch></worktree>
+  </task-notification>
+
+⏺ The upsert builder is waiting on one of its long test runs and has not reported yet. Nothing new otherwise.
+
+  (used SendMessage)
+
+⏺ The select-list builder has the engine part done and stopped on a question, which I answered so it continues.
+  
+  - **What it asked:** its change makes two entries in the generated tests' lists of refused statements wrong, because `select v1 + 1 from t` is now accepted. Fixing them meant editing files my brief had put out of its scope, and the permission system refused the edit for that reason.
+  - **What I did:** the boundary was mine, set only to avoid merge conflicts with the upsert builder, so I widened its scope by exactly those entries. Telling you because a refused action was involved.
+  
+  Two differences from SQLite that follow from our rules, both recorded:
+  - A select sorted by an expression gives its earlier rows before an evaluation error of a later row. SQLite's sorter fails before the first row.
+  - A too-long literal in the select list fails also on an empty table. SQLite gives no error there.
+  
+  Usage is at 58% weekly (Fable 69%), backstop 75%. I start nothing new beyond the two running builders until I see where they end.
+
+  (used Bash ×3, TaskStop, Agent, Read, Edit ×2)
+
+⏺ The upsert workload is built and open as #283; an agent merges it when its checks pass.
+  
+  - **What it does:** the generated tests now write upserts in both forms (`do nothing`, `do update`), with `where`, `excluded.`, parameters, `returning`, and the shapes that lead to refusals and errors. At the nightly's size that is about 8,000 upserts per run, 2,900 of them on a real conflict.
+  - **What it found:** no difference from SQLite, so no engine fix and no loosened judgement. The builder's own review found two bugs in how it counted, both fixed with a test.
+  - **Open, recorded:** the simulation and the driver's generated test still run without upserts. Switching them on showed failures in the tests' own judgement, which the next two builders take. One of them deserves a look: after a failed upsert, a `create table if not exists` reported 0 rows affected where SQLite reported 1. The builder suspects the test's probe, not s4ql, but has not checked.
+  
+  It is test code only and the builder ran two reviewers on it, so I land it without a further independent review.
+  
+  Also: both builders were compacted once by the harness and carried on from their diaries, so I updated the memory (363d1174): I no longer measure builders' context.
+  
+  The select-list builder is still running.
+
+❯ Did you drop the memory about builder context entirely? I think that would be good. We want to keep our memory list lean as well.
+
+  (used Bash)
+
+⏺ No, I had only shortened it. It is dropped entirely now (b4c4236d).
+
+❯ Any other memories we should prune? I've made a lot of changes in fabrik recently
+
+  (used Bash)
+
+⏺ Yes. I count six candidates that fabrik's lead definition, skills, or hooks now cover. One at a time; the first:
+  
+  **"The lead delegates heavily, also small jobs."** fabrik's lead definition now says the same: hand off searches, small edits, and taking a branch through its pull request, checks, merge, and cleanup to small sub-agents. The entry adds nothing beyond it.
+  
+  Drop it?
+
+❯ drop
+
+  (used Bash)
+
+⏺ Dropped (not yet committed; I commit once at the end).
+  
+  Second: **"The lead's conversations with Markus can be read in `docs/conversations/`."** fabrik's lead definition now says it: when a detail is missing after a compaction, a small sub-agent searches the exports, drafts included, and reports the answer with its quote, and no export is read into the lead's context. The one thing the entry adds is that the spec, roadmap, and todo files are newer than a conversation where they differ, and the memory skill says that too.
+  
+  Drop it?
+
+❯ drop
+
+  (used Bash)
+
+⏺ Dropped.
+  
+  Third: **"Exported conversations go in `docs/conversations/`."** fabrik's hook now saves a draft before each compaction and asks me to commit it, and the lead definition says how: move it out of `drafts/`, name it by the start date and a topic, replace or append to an earlier export of the same session. That is the whole entry, including the line I added to it today.
+  
+  Drop it?
+
+❯ drop
+
+  (used Bash)
+
+⏺ Dropped.
+  
+  Fourth: **"Be ambitious; do not argue from human effort."** fabrik's lead definition now has both halves: no unmeasured time estimates, and no shrinking of scope because of what the work would cost a human team; argue from correctness, verifiability, and risk. What the entry adds is your quote from 2026-11-10 and the word "ambitious" itself.
+  
+  One caution: the lead definition binds only the lead. Builders and writers read `AGENTS.md`, not the lead definition, so with the entry gone nothing tells them this.
+  
+  Drop it, or keep it for the builders?
+
+❯ Keep it. And I specifically like the "be ambitious" line for this project.
+
+⏺ Kept as it is.
+  
+  Fifth: **"The project is named s4ql."** It records the rename from sql4s3 on 2026-11-10 and that you bought the domain. Everything written since says s4ql. Its only remaining use is that the early notes in `docs/research/` and the kickoff transcript still say sql4s3, and an agent reading them could be puzzled.
+  
+  fabrik does not cover this one; I propose it because it has aged out. Drop it?
+
+❯ drop
+
+  (used Bash)
+
+⏺ Dropped.
+  
+  Sixth and last: **"On the Mac Mini, `fseventsd` grows under heavy file churn."** fabrik's hook now does the watching, so most of the entry is history: the 51 GB incident, the Apple forum link, how the sudoers rule came about. Two things still change what an agent does, and I would keep only those:
+  
+  > ### On the Mac Mini, `fseventsd` grows under heavy file churn
+  >
+  > Point the temporary files of long runs that create and delete many files at `/Volumes/990` with `GOTMPDIR` and `TMPDIR`. When the fabrik hook warns that `fseventsd` has passed about 10 GB, the lead restarts it with `sudo -n /usr/bin/killall fseventsd`, the only `sudo` available, and tells Markus afterwards. If the restart fails, stop the runs so that they can resume, and tell Markus.
+  
+  Shorten it to that?
+
+❯ maybe we should change the GOTMPDIR and TMPDIR globally? Does that make sense? Or will there be conflicts among Go projects?
+
+  (used Bash)
+
+⏺ It makes sense for `GOTMPDIR`, and less so for `TMPDIR`.
+  
+  **`GOTMPDIR` globally: yes.** `go env -w GOTMPDIR=/Volumes/990/go/tmp` sets it for this user and every Go project, the same way the build and module caches already point at that disk. Projects do not conflict: each `go` command makes a randomly named work directory of its own under it. The one catch is that every `go` command fails if the disk is not mounted, which already holds today because of the caches.
+  
+  **`TMPDIR` globally: I would not.** It covers what `GOTMPDIR` does not, namely the files tests make with `t.TempDir()`, which is most of the churn in mutation runs. But it changes every program started from the shell, not only Go, and macOS cleans its own temp directory while nothing would clean ours. I would keep setting it per run, in the briefs of the runs that churn.
+  
+  Since mutation testing moved to CI on 2026-11-26, such runs are rare here anyway. So my proposal: set `GOTMPDIR` globally, and cut the entry down to the restart rule alone.
+  
+  That is a change to your machine's configuration, so I ask first: shall I run the `go env -w`?
+
+❯ yes, go ahead
+
+  (used Bash ×4)
+
+⏺ The pruning is pushed (de8c2fc7): four entries dropped, one shortened, 23 left. `GOTMPDIR` is set for every Go project on this machine, and a build works with it.
+  
+  On your question: yes, but only for one sentence. I checked fabrik's hook: it warns when `fseventsd` grows, and says nothing about what to do. Without the entry, no agent knows that it may restart the daemon with `sudo -n /usr/bin/killall fseventsd`, or that this is the only `sudo` it has.
+  
+  Two ways to get rid of it anyway:
+  - Move the sentence into the entry on scratch files, which is about the same machine. One entry less, same content.
+  - Put the command into the hook's warning text in fabrik. Then the memory is not needed at all, but the hook carries something specific to this machine.
+  
+  I would do the first. Shall I?
+
+❯ Leave it
+
+⏺ Left as it is. That was the last candidate; the memory pruning is done.
+  
+  Running now: the select-list builder, and the agent that merges #283 (upsert workload) when its checks pass.
+
+  (used Bash, TaskStop, Agent)
+
+⏺ #283 is merged (02c95c86), all 30 checks passing: the generated tests now write upserts.
+  
+  I started the next builder on it: the driver's generated test with upserts. Its first job is the rows-affected difference from the last report (after a failed upsert, `create table if not exists` gave 0 in s4ql and 1 in SQLite). It has to show with a hand-written test whether that is the test's probe or a fault in s4ql.
+  
+  Running: that builder and the select-list builder. Usage is at 60% weekly, backstop 75%.
+
+❯ <task-notification>
+  <task-id>ad162e55e2bb4cee9</task-id>
+  <tool-use-id>toolu_01FV3HEmKFxk3WC2Df4WXH2h</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/ad162e55e2bb4cee9.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Driver generated test with upserts" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>286991</subagent_tokens><tool_uses>139</tool_uses><duration_ms>1674239</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-ad162e55e2bb4cee9</worktreePath><worktreeBranch>worktree-agent-ad162e55e2bb4cee9</worktreeBranch></worktree>
+  </task-notification>
+
+⏺ The driver-upserts builder is waiting on one of its long test runs and has not reported yet. Nothing new.
+
+❯ <task-notification>
+  <task-id>ad162e55e2bb4cee9</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/ad162e55e2bb4cee9.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Driver generated test with upserts" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>287250</subagent_tokens><tool_uses>139</tool_uses><duration_ms>1680254</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-ad162e55e2bb4cee9</worktreePath><worktreeBranch>worktree-agent-ad162e55e2bb4cee9</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>ad162e55e2bb4cee9</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/ad162e55e2bb4cee9.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Driver generated test with upserts" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>287513</subagent_tokens><tool_uses>139</tool_uses><duration_ms>1726224</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-ad162e55e2bb4cee9</worktreePath><worktreeBranch>worktree-agent-ad162e55e2bb4cee9</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>ad162e55e2bb4cee9</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/ad162e55e2bb4cee9.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Driver generated test with upserts" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>287765</subagent_tokens><tool_uses>139</tool_uses><duration_ms>1796707</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-ad162e55e2bb4cee9</worktreePath><worktreeBranch>worktree-agent-ad162e55e2bb4cee9</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>ad162e55e2bb4cee9</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/ad162e55e2bb4cee9.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Driver generated test with upserts" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>288018</subagent_tokens><tool_uses>139</tool_uses><duration_ms>1870192</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-ad162e55e2bb4cee9</worktreePath><worktreeBranch>worktree-agent-ad162e55e2bb4cee9</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>af1a47ac7b5d006e1</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/af1a47ac7b5d006e1.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Select list expressions builder" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>289597</subagent_tokens><tool_uses>421</tool_uses><duration_ms>6315434</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-af1a47ac7b5d006e1</worktreePath><worktreeBranch>worktree-agent-af1a47ac7b5d006e1</worktreeBranch></worktree>
+  </task-notification>
+
+⏺ Both builders are waiting on their long test runs; neither has reported. Usage is at 63% weekly, backstop 75%.
+
+❯ <task-notification>
+  <task-id>ad162e55e2bb4cee9</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/ad162e55e2bb4cee9.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Driver generated test with upserts" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>288271</subagent_tokens><tool_uses>139</tool_uses><duration_ms>1937682</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-ad162e55e2bb4cee9</worktreePath><worktreeBranch>worktree-agent-ad162e55e2bb4cee9</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>ad162e55e2bb4cee9</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/ad162e55e2bb4cee9.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Driver generated test with upserts" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>288524</subagent_tokens><tool_uses>139</tool_uses><duration_ms>1995121</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-ad162e55e2bb4cee9</worktreePath><worktreeBranch>worktree-agent-ad162e55e2bb4cee9</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>ad162e55e2bb4cee9</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/ad162e55e2bb4cee9.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Driver generated test with upserts" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>288782</subagent_tokens><tool_uses>139</tool_uses><duration_ms>2067850</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-ad162e55e2bb4cee9</worktreePath><worktreeBranch>worktree-agent-ad162e55e2bb4cee9</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>af1a47ac7b5d006e1</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/af1a47ac7b5d006e1.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Select list expressions builder" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>299434</subagent_tokens><tool_uses>435</tool_uses><duration_ms>6583979</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-af1a47ac7b5d006e1</worktreePath><worktreeBranch>worktree-agent-af1a47ac7b5d006e1</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>ad162e55e2bb4cee9</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/ad162e55e2bb4cee9.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Driver generated test with upserts" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>297435</subagent_tokens><tool_uses>149</tool_uses><duration_ms>2359294</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-ad162e55e2bb4cee9</worktreePath><worktreeBranch>worktree-agent-ad162e55e2bb4cee9</worktreeBranch></worktree>
+  </task-notification>
+
+  (used Bash, Agent)
+
+⏺ The rows-affected difference is settled: **not a fault in s4ql.** The test's own probe caused it. It writes on SQLite's connection and rolls back, and a rolled-back write still counts in SQLite's `changes()`. A new test without any probe shows s4ql and SQLite agreeing, and the probe now restores the count.
+  
+  The driver's generated test now runs with upserts (#291, an agent merges it when its checks pass):
+  
+  - **Faults found in s4ql:** none.
+  - **Faults found in the test:** six, each fixed with a subtest that fails when the fault is put back. One was older than the upserts: a prepared statement with `returning` got the previous statement's count on the SQLite side.
+  - **Tightened:** the driver test now requires, as the engine's already did, that SQLite shows its known quirk wherever s4ql gives an evaluation error in `do update`.
+  - **Open, recorded:** the driver's judgement of upserts is still looser than the engine's in three points, such as judging only the first run of a prepared statement.
+  
+  Still running: the select-list builder, on its long runs. Usage 63% weekly.
+
+  (used Bash, TaskStop)
+
+⏺ #291 is merged (93732ecd), all 32 checks passing: the driver's generated test now runs with upserts.
+  
+  Usage is at 66% weekly, 9 points under the backstop. I keep the rest for the select list (its builder is still on its long runs, then an independent review and the merge) and start nothing else until then. The planted bugs of upserts in the simulation wait.
+
+❯ <task-notification>
+  <task-id>af1a47ac7b5d006e1</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/af1a47ac7b5d006e1.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Select list expressions builder" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>301726</subagent_tokens><tool_uses>439</tool_uses><duration_ms>12228163</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-af1a47ac7b5d006e1</worktreePath><worktreeBranch>worktree-agent-af1a47ac7b5d006e1</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>af1a47ac7b5d006e1</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/af1a47ac7b5d006e1.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Select list expressions builder" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>305966</subagent_tokens><tool_uses>444</tool_uses><duration_ms>12570374</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-af1a47ac7b5d006e1</worktreePath><worktreeBranch>worktree-agent-af1a47ac7b5d006e1</worktreeBranch></worktree>
+  </task-notification>
+
+  (used Bash, Agent)
+
+⏺ The first step of the select list is built and open as #297. An independent review with planted faults runs now; I merge after it.
+  
+  **What works now:**
+  - `select v1 + 1 as n, lower(v2), v1, * from t1 where v1 > ? order by n, v1 limit 3`
+  - Any expression as a result column, mixed with columns and `*`; `as` aliases; `order by` an alias.
+  
+  **Worth knowing:**
+  - The builder's own reviewers caught a real wrong answer before it left: with `select *, k as i from t order by i`, SQLite sorts by the table's column `i`, and s4ql sorted by the alias. That form is now refused.
+  - A comparison as a result column (`select v1 > 2 from t`) is refused for now. I asked the reviewer why, because `select exists (...)` in the third step gives the same kind of value.
+  - The fuzz tests got a loose excuse for the select list, until the generated checks for it are built. The reviewer checks how loose.
+  
+  **Open, recorded:** the generated checks of the select list (three builders, as for every feature), and a memory bound for the new in-memory sort.
+  
+  Usage is at 68% weekly, backstop 75%. After this review and merge I expect to be close to it, so the next steps (a `select` without `from`, `exists`) probably start after the reset on Friday evening, unless you raise the limit.
+
+  (used Agent, Bash)
+
+⏺ The independent review of #297 is in: **merge after three small test fixes; the code is correct.**
+  
+  - **No wrong answer found.** About 230 probe statements against SQLite, across aliases against columns in `order by`, nulls, ties, text, reals, blobs, and parameters. Every one gave SQLite's answer, a refusal, or an allowed error.
+  - **Three test gaps**, each shown with a planted fault that no test caught: sort keys computed for rows the `where` rejects, the sort's comparison of reals and blobs, and which of two equal aliases wins. A builder is adding the tests now and merges when the checks pass.
+  - **On the refused comparison** (`select v1 > 2 from t`): it was left out, not forced. The engine has no expression that yields 0, 1, or null outside a `where`. `exists` needs the same thing, so the third step brings both.
+  - **On the loose excuse in the fuzz tests:** it accepts any refusal or evaluation error where SQLite gives rows, and ignores row order. It is recorded to be replaced when the generated checks of the select list are built.
+
+❯ <task-notification>
+  <task-id>ab0f99f3d82ac0ae8</task-id>
+  <tool-use-id>toolu_01AePKY2QijPQkCzm31LKSiV</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/ab0f99f3d82ac0ae8.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Review fixes and landing of 297" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>107124</subagent_tokens><tool_uses>48</tool_uses><duration_ms>825151</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-ab0f99f3d82ac0ae8</worktreePath><worktreeBranch>worktree-agent-ab0f99f3d82ac0ae8</worktreeBranch></worktree>
+  </task-notification>
+
+⏺ The fix builder is waiting on #297's checks; nothing new yet.
+
+  (used Bash, Agent)
+
+⏺ #297 is merged (77203e27), all 30 checks passing: expressions and `as` aliases in the select list work. The three test gaps from the review are closed, each proven with its planted fault.
+  
+  Usage is at 69% weekly, so there was room for one more piece, and I started the second step: a `select` without `from` (`select 1`, `select 'test' as value`), which is glue's ping.
+  
+  Details I decided for it, a line each:
+  - It gives exactly one row, and is a read like any other: it needs the lease and fails after a stop.
+  - `where`, `order by`, and `limit` on a `select` without `from` are refused. SQLite accepts them, and nothing needs them.
+  
+  If usage reaches 75% while it runs, it finishes, and its review and merge wait for the reset on Friday evening.
+
+❯ Do the review and merge either way.
+
+⏺ Understood: when the builder finishes, I run the independent review and merge, also past 75%.
+
+❯ <task-notification>
+  <task-id>ad416d4080c5ae01d</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/ad416d4080c5ae01d.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Select without from builder" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>164357</subagent_tokens><tool_uses>318</tool_uses><duration_ms>3292542</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-ad416d4080c5ae01d</worktreePath><worktreeBranch>worktree-agent-ad416d4080c5ae01d</worktreeBranch></worktree>
+  </task-notification>
+
+⏺ The builder of the `select` without `from` is waiting on one of its long test runs and has not reported yet. Nothing new.
+
+❯ <task-notification>
+  <task-id>ad416d4080c5ae01d</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/ad416d4080c5ae01d.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Select without from builder" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>170248</subagent_tokens><tool_uses>326</tool_uses><duration_ms>3350792</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-ad416d4080c5ae01d</worktreePath><worktreeBranch>worktree-agent-ad416d4080c5ae01d</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>ad416d4080c5ae01d</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/ad416d4080c5ae01d.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Select without from builder" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>184273</subagent_tokens><tool_uses>346</tool_uses><duration_ms>3508458</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-ad416d4080c5ae01d</worktreePath><worktreeBranch>worktree-agent-ad416d4080c5ae01d</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>ad416d4080c5ae01d</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/ad416d4080c5ae01d.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Select without from builder" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>184581</subagent_tokens><tool_uses>346</tool_uses><duration_ms>3809126</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-ad416d4080c5ae01d</worktreePath><worktreeBranch>worktree-agent-ad416d4080c5ae01d</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>ad416d4080c5ae01d</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/ad416d4080c5ae01d.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Select without from builder" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>184864</subagent_tokens><tool_uses>346</tool_uses><duration_ms>3886122</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-ad416d4080c5ae01d</worktreePath><worktreeBranch>worktree-agent-ad416d4080c5ae01d</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>ad416d4080c5ae01d</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/ad416d4080c5ae01d.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Select without from builder" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>185149</subagent_tokens><tool_uses>346</tool_uses><duration_ms>3909562</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-ad416d4080c5ae01d</worktreePath><worktreeBranch>worktree-agent-ad416d4080c5ae01d</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>ad416d4080c5ae01d</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/ad416d4080c5ae01d.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Select without from builder" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>185467</subagent_tokens><tool_uses>346</tool_uses><duration_ms>3916965</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-ad416d4080c5ae01d</worktreePath><worktreeBranch>worktree-agent-ad416d4080c5ae01d</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>ad416d4080c5ae01d</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/ad416d4080c5ae01d.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Select without from builder" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>187832</subagent_tokens><tool_uses>348</tool_uses><duration_ms>4228665</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-ad416d4080c5ae01d</worktreePath><worktreeBranch>worktree-agent-ad416d4080c5ae01d</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>ad416d4080c5ae01d</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/ad416d4080c5ae01d.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Select without from builder" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>194452</subagent_tokens><tool_uses>360</tool_uses><duration_ms>4316314</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-ad416d4080c5ae01d</worktreePath><worktreeBranch>worktree-agent-ad416d4080c5ae01d</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>ad416d4080c5ae01d</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/ad416d4080c5ae01d.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Select without from builder" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>196769</subagent_tokens><tool_uses>363</tool_uses><duration_ms>4442195</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-ad416d4080c5ae01d</worktreePath><worktreeBranch>worktree-agent-ad416d4080c5ae01d</worktreeBranch></worktree>
+  </task-notification>
+
+  (used Bash, TaskStop, Agent)
+
+⏺ The second step is built and open as #303: `select 1`, `select 'test' as value`, and the like give one row. The independent review runs now, and I merge after it, as you said.
+  
+  Two things from the builder's report:
+  
+  - **A fuzz failure that is already on `main`, from step 1.** For `select .2/(1 - v1) as n from t1 order by n`, the fuzz test runs the engine two ways and gets two different evaluation errors: an overflow one way, a division by zero the other. Two rows fail for different reasons, and the two runs meet them in a different order. Either the engine computes sort keys in an order our rule does not allow, or the test expects too much. I gave the reviewer the job of finding out which. CI's fuzz job could hit this by chance on any pull request until it is fixed.
+  - **A subquery without `from`** (`where v = (select 1)`) stays refused. It needs more than this step brings, and is recorded as open.
+  
+  Usage is at 74% weekly. After this review, the fixes, and the merge, I start nothing new until the reset on Friday evening.
+
+  (used Bash, Agent)
+
+⏺ The review of #303 is in: **merge after two small test fixes; the code is correct.** A builder is making them now and merges when the checks pass.
+  
+  - **No wrong answer found** in about 275 probe statements against SQLite, through the engine and through `database/sql`. The new internal panic cannot be reached from any SQL text.
+  - **Two test gaps**, each shown with a planted fault no test caught: which name a "no such column" error names, and that the length check comes before the type check.
+  - **The fuzz failure on `main` is a bug in the test, not in the engine.** Two rows fail with different errors, the scan order is drawn per query as the spec requires, so either error is right. The test's judgement did not know about expressions in the select list. The same builder fixes it, keeping the judgement exact: only an error that some row really gives is accepted.
+  
+  One point the reviewer raised that I settled myself: `select k where 0` is refused as not supported, where SQLite says "no such column: k". The spec allows that. It requires SQLite's error for a statement s4ql runs and for a syntax error, and this is neither.
+
+❯ <task-notification>
+  <task-id>a42aca17b555c08bd</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/a42aca17b555c08bd.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Review fixes and landing of 303" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>208964</subagent_tokens><tool_uses>122</tool_uses><duration_ms>1599325</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a42aca17b555c08bd</worktreePath><worktreeBranch>worktree-agent-a42aca17b555c08bd</worktreeBranch></worktree>
+  </task-notification>
+
+⏺ The fix builder for #303 is waiting on one of its test runs; nothing new yet.
+
+❯ <task-notification>
+  <task-id>a42aca17b555c08bd</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/a42aca17b555c08bd.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Review fixes and landing of 303" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>210028</subagent_tokens><tool_uses>124</tool_uses><duration_ms>1976235</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a42aca17b555c08bd</worktreePath><worktreeBranch>worktree-agent-a42aca17b555c08bd</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>a42aca17b555c08bd</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/a42aca17b555c08bd.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Review fixes and landing of 303" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>223683</subagent_tokens><tool_uses>147</tool_uses><duration_ms>2462079</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a42aca17b555c08bd</worktreePath><worktreeBranch>worktree-agent-a42aca17b555c08bd</worktreeBranch></worktree>
+  </task-notification>
+
+  (used Bash, Skill)
+
+⏺ #303 is merged (57749093), all 30 checks passing: `select 1` works, and the fuzz failure on `main` is fixed in the test. Usage has reached the 75% backstop, so I start nothing new until Friday evening.
+  
+  One spec question came out of it, raised by two reviewers independently.
+  
+  **The gap.** `select k where 0` is valid syntax, s4ql does not support it (`where` without `from`), and SQLite rejects it with "no such column: k". s4ql refuses it as not supported, as it does everywhere in this situation. But the spec covers only two cases: SQLite's error for a statement s4ql runs or a syntax error, and s4ql's refusal for a statement "that SQLite accepts". This one is neither.
+  
+  **Proposal.** Under **SQL**, in **What is not supported is rejected**, replace the first sentence, and add one after it:
+  
+  > **What is not supported is rejected.** A statement that s4ql does not support, and that is not a syntax error in SQLite, fails with an error of s4ql's own, which says what is not supported and cannot be taken for an error of SQLite's. This holds also where SQLite would give an error of its own for the statement, such as for a table that does not exist. SQL text that holds a NUL byte or is not valid UTF-8 is rejected in the same way, also when SQLite would give a syntax error for it.
+  
+  The last sentence is unchanged. This writes down what s4ql already does; no code changes.
+  
+  Agree to that wording?
+
+❯ Yes
+
+  (used Edit, Bash ×3)
+
+⏺ Written into the spec verbatim (fba19054). Two doc comments on `ErrNotSupported` restated the old sentence, and I brought them into line (bf4063f3).
+  
+  Usage is at the 75% backstop, so nothing runs now. Ready for after the reset on Friday evening, in this order:
+  
+  1. The third step of the select list: `exists (select ...)`, and with it a comparison as a result column.
+  2. The generated checks of the select list, which replace the loose excuse in the fuzz tests.
+  3. The planted bugs of upserts in the simulation.
+  4. Date functions (`strftime`, `julianday`), then `default (expression)`.
+  
+  I keep reading the nightly each day until then.
+
+❯ New usage limit: 85%
+
+  (used Agent)
+
+⏺ Noted: backstop is now 85%. Usage is at 76%.
+  
+  I started the third step of the select list: `exists (select ...)` and comparisons as result columns, for the migration library's `select exists (select * from migrations)`.
+  
+  Details I decided, a line each:
+  - The subquery of `exists` runs once before the first row, stops at the first row that passes, and never computes its own select list.
+  - `not exists`, `or`, and `in (select ...)` stay refused.
+  - `where exists (...)` comes with it if it needs no new rules; otherwise it is refused and recorded.
+  
+  I hold the planted bugs of upserts until I see what this step, its review, and its merge cost.
+
+❯ <task-notification>
+  <task-id>aaaf01b64565bc1ac</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/aaaf01b64565bc1ac.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Exists and comparison values builder" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>236123</subagent_tokens><tool_uses>510</tool_uses><duration_ms>5215877</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-aaaf01b64565bc1ac</worktreePath><worktreeBranch>worktree-agent-aaaf01b64565bc1ac</worktreeBranch></worktree>
+  </task-notification>
+
+⏺ The builder of the third step is waiting on one of its long test runs and has not reported yet. Nothing new.
+
+❯ <task-notification>
+  <task-id>aaaf01b64565bc1ac</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/aaaf01b64565bc1ac.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Exists and comparison values builder" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>241852</subagent_tokens><tool_uses>515</tool_uses><duration_ms>5551306</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-aaaf01b64565bc1ac</worktreePath><worktreeBranch>worktree-agent-aaaf01b64565bc1ac</worktreeBranch></worktree>
+  </task-notification>
+
+  (used Bash, Agent)
+
+⏺ The third step is built and open as #305. The independent review runs now.
+  
+  **What works:**
+  - `select exists (select * from migrations)`, with or without `from`, scanning into a Go `bool`.
+  - `where exists (...)` in `select`, `update`, and `delete`, alone or joined by `and`.
+  - Comparisons and `is null` as result columns: `select k, v = 1, v is null from t`.
+  
+  **One thing I am having checked before the merge.** The builder first ran a statement's subqueries in the order of the text. Its own reviewers changed that to follow what SQLite does: `exists` of the `where` first, then scalar subqueries, then `exists` of the select list, with special cases such as "`k is null` on the key, which SQLite folds to false". That makes more errors match SQLite's exactly, but it reads like copying SQLite's planner, which the spec says we do not do. I asked the reviewer whether the rule can be stated in s4ql's own terms, and what a simpler rule would cost. If it comes down to a choice between the two, I bring it to you.
+  
+  Usage is at 79%, backstop 85%.
+
+  (used Bash, Agent)
+
+⏺ The review of #305 is in: **no wrong row or value found, but the rule for the order of subqueries has to change before the merge.** It confirmed my concern, and I decided the question myself, since it is about when an error comes and the spec already settles the direction.
+  
+  **What the reviewer found.** The rule as built copies SQLite's planner: different orders for selects and writes, `k = null` treated differently from `k is null`. Nobody can predict it from the statement's text, the code did not match its own description in two places, and in writes it gave "nothing changed" where SQLite gives an error.
+  
+  **What I decided.** One rule in s4ql's own terms:
+  
+  > Every subquery of a statement, scalar or `exists`, is computed once, in the order of the text, before the statement reads or changes a row. None is computed with `limit 0`, or for a write in a read-only transaction.
+  
+  - **Gained:** s4ql never gives rows, or changes rows, where SQLite fails inside a subquery. That also removes one such case that has been on `main` since slice 15.
+  - **Cost:** s4ql sometimes gives an error where SQLite gives rows, which our rule "SQLite's answer or an error" allows. One shortcut from slice 15 goes: a `where` that can never be true no longer skips its subqueries.
+  
+  A builder is making the change, running the long generated checks again (scalar subqueries are in the generated workload), and merges when everything passes. If it finds a case where the simple rule gives a different answer, not just an error, it stops and I bring it to you.
+
+❯ <task-notification>
+  <task-id>a8c107ce255d46e8b</task-id>
+  <tool-use-id>toolu_01Y7toxQWX1BAPRsg4DN6Z7L</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/a8c107ce255d46e8b.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Simplify subquery order, land 305" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>158054</subagent_tokens><tool_uses>295</tool_uses><duration_ms>2791722</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a8c107ce255d46e8b</worktreePath><worktreeBranch>worktree-agent-a8c107ce255d46e8b</worktreeBranch></worktree>
+  </task-notification>
+
+  (used Bash)
+
+⏺ The builder for #305 is waiting on one of its long test runs; no report yet. Tonight's nightly has not run yet; the last one, of 2 Dec, passed. Usage is at 80%, backstop 85%.
+
+❯ <task-notification>
+  <task-id>a8c107ce255d46e8b</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/a8c107ce255d46e8b.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Simplify subquery order, land 305" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>160147</subagent_tokens><tool_uses>297</tool_uses><duration_ms>2824375</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a8c107ce255d46e8b</worktreePath><worktreeBranch>worktree-agent-a8c107ce255d46e8b</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>a8c107ce255d46e8b</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/a8c107ce255d46e8b.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Simplify subquery order, land 305" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>161169</subagent_tokens><tool_uses>299</tool_uses><duration_ms>3014538</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a8c107ce255d46e8b</worktreePath><worktreeBranch>worktree-agent-a8c107ce255d46e8b</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>a8c107ce255d46e8b</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/a8c107ce255d46e8b.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Simplify subquery order, land 305" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>166219</subagent_tokens><tool_uses>308</tool_uses><duration_ms>8250362</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a8c107ce255d46e8b</worktreePath><worktreeBranch>worktree-agent-a8c107ce255d46e8b</worktreeBranch></worktree>
+  </task-notification>
+
+  (used Bash, Agent)
+
+⏺ The builder for the select list's generated workload is running. It is the last thing I start before the reset on Friday evening, unless you raise the limit again.
+
+  (used Bash, Agent)
+
+⏺ The workload builder stopped partway at a clean commit, and a fresh builder is finishing it. This is the same piece of work, not a new one.
+  
+  **Done so far:**
+  - The generated tests write the select list's forms: expressions, aliases, `order by` an alias, a `select` without `from`, comparisons as values, and `exists` in select, update, and delete.
+  - The engine's differential test judges them by exact rules. The three loose excuses are gone from the engine's test.
+  - **No fault found in the engine.** Every failure the new judgement raised was in the test itself.
+  - Two planted engine faults were caught at CI's size.
+  
+  **Left for the fresh builder:** eight more planted faults, the proofs that each new kind is really reached, the long runs at the nightly's size, a fuzz run without the excuses, then the merge.
+  
+  Usage is at 82%, backstop 85%.
+
+  (used Bash, TaskStop)
+
+⏺ #306 is merged (93c605ec), all 30 checks passing: the generated tests now write the select list's forms, and the engine's differential test judges them by exact rules.
+  
+  - **Faults found in the engine: none.**
+  - **All ten planted engine faults were caught at CI's size**, among them result columns computed before `limit`, a subquery skipped beside a never-true condition, and the last of two equal aliases winning.
+  - **The stricter judgement found seven slips in the tests themselves**, all fixed. The most serious: a scalar subquery that should fail on two rows was accepted when the engine computed a value.
+  - **At the nightly's size** a run now holds about 14,000 `exists`, 1,300 selects without `from`, and 1,000 selects sorted by an alias. Tonight's nightly is the first with them; it was still running when I looked, and I read its result when it is done.
+  - **Open, recorded:** the simulation and the driver's generated test do not run these forms yet, and a few points of the judgement are still loose, each with its cause written down.
+  
+  Usage is at 83%, backstop 85%. Nothing runs now, and I start nothing new until the reset on Friday evening. Next then: the simulation's planted bugs for upserts and for the select list, the driver's generated test for the select list, then date functions.
+
+❯ What's new since my last message?
+
+  (used Bash)
+
+⏺ Since you raised the limit to 85%, two pull requests merged and nothing is running now.
+  
+  **#305: `exists` and comparisons as values** (7f69af8b)
+  - `select exists (select * from migrations)` works, with or without `from`, and scans into a Go `bool`. So does `where exists (...)` in select, update, and delete, and `select v = 1, v is null from t`.
+  - The independent review found no wrong row or value, but one design fault: the builder had copied SQLite's planner for the order in which subqueries run. I replaced it with one rule of our own: every subquery runs once, in the order of the text, before the statement reads or changes a row. The cost is an error in some cases where SQLite gives rows, which our rules allow. No answer differs.
+  
+  **#306: generated tests for the select list** (93c605ec)
+  - The generated workload now writes all the new forms, and the engine's differential test judges them by exact rules. The loose excuses are gone from the engine's tests.
+  - No fault found in the engine. All ten planted engine faults were caught.
+  
+  **Nightly of 3 Dec:** passed. It ran on #305, before #306 merged, so tonight's is the first with the new generated forms.
+  
+  **The select list is done**, all three steps. From the gap list for glue and goqite, what s4ql still lacks is date functions (`strftime`, `julianday`) and `default (expression)`.
+  
+  **Usage:** 84%, backstop 85%, reset tomorrow evening. I start nothing until then. Nothing needs a decision from you.
+
+❯ New limit: 90%
+
+  (used Bash, Agent ×2)
+
+⏺ Noted: backstop is 95%. Usage is at 84%. I started two builders.
+  
+  **1. `strftime` of the current time**, which goqite needs for its timestamps: `strftime('%Y-%m-%dT%H:%M:%fZ')`. My scope decisions:
+  - Only `strftime`, with `'now'` or no time value, and every format specifier SQLite has. Other date functions, other time values, and modifiers stay refused. Nothing in glue or goqite needs them.
+  - The clock is read once per statement, as the spec says.
+  - To judge `'now'` exactly, tests set the oracle's clock to the same instant as s4ql's. That may need a small addition to our SQLite binding, used only in tests.
+  
+  **2. The simulation with upserts, and planted bugs for them.** Its first job is a failure the earlier builder saw and did not trace: "committed statement is not in the log" for an upsert that changes nothing. It has to show whether that is the test's model or the engine.
+  
+  My own model, Fable, is at 94% of its separate weekly budget, so I keep my messages short until the reset.
+
+❯ <task-notification>
+  <task-id>ae9c6191a76434080</task-id>
+  <tool-use-id>toolu_01DNTMxgJLKyzsDvqfhZmxYq</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/ae9c6191a76434080.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Simulation with upserts builder" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>280372</subagent_tokens><tool_uses>154</tool_uses><duration_ms>1186611</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-ae9c6191a76434080</worktreePath><worktreeBranch>worktree-agent-ae9c6191a76434080</worktreeBranch></worktree>
+  </task-notification>
+
+⏺ Both builders are running; the simulation builder is waiting on a test run. No report yet.
+
+❯ <task-notification>
+  <task-id>ae9c6191a76434080</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/ae9c6191a76434080.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Simulation with upserts builder" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>280690</subagent_tokens><tool_uses>154</tool_uses><duration_ms>1250810</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-ae9c6191a76434080</worktreePath><worktreeBranch>worktree-agent-ae9c6191a76434080</worktreeBranch></worktree>
+  </task-notification>
+
+❯ Ive used my last Fable reset, make it count. Usage limit 90%
+
+⏺ Understood: backstop 90%, and the Fable budget is for where depth pays. Usage is at 85%.
+  
+  My plan within that:
+  - The two running builders (`strftime`, the simulation with upserts) finish. They run on Opus.
+  - Fable goes to my own turns and to one thing: the independent review of `strftime`, because date formatting is full of edge cases where a wrong answer hides.
+  - At 90% I start nothing new. If the `strftime` review would fall past it, the pull request waits for the reset tomorrow evening, unless you say otherwise.
+
+❯ check usage through the CLI
+
+  (used Bash ×2, Agent)
+
+⏺ The CLI shows the reset took both windows: **weekly 38%, Fable 0%**, both resetting tomorrow evening. With the backstop at 90% there is room for much more than I had planned, so I started a third builder: the driver's generated test for the select list.
+  
+  The next feature after `strftime` is `default (expression)`, which goqite needs for its `id` and its timestamps. It needs one decision from you first, because it changes the commit format.
+  
+  **The question.** Today a column's default is stored in the commit object as a value (`Value default = 4`). An expression such as `'m_' || lower(hex(randomblob(16)))` is not a value. How should it be stored?
+  
+  - **A. As SQL text**, in a new string field. The engine parses it when it loads the schema. Small, readable, and it is what SQLite itself does. An older version that cannot parse it refuses the table, which is what our compatibility rule asks.
+  - **B. As a structured tree** in Protocol Buffers. Nothing is parsed again, but every new kind of expression then needs an addition to the format.
+  
+  Replay is not affected either way: rows in a commit object hold every value, so replay never computes a default.
+  
+  I recommend A. Which do you want?
+
+❯ <task-notification>
+  <task-id>ae9c6191a76434080</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/ae9c6191a76434080.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Simulation with upserts builder" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>281316</subagent_tokens><tool_uses>154</tool_uses><duration_ms>1467483</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-ae9c6191a76434080</worktreePath><worktreeBranch>worktree-agent-ae9c6191a76434080</worktreeBranch></worktree>
+  </task-notification>
+
+❯ Note that there's a fix/refactor session running as well, you can ignore its work
+
+⏺ Noted: I leave the fix and refactor session's branches, worktrees, and pull requests alone, and my builders merge `main` when it moves under them.
+  
+  Three builders are running: `strftime`, the simulation with upserts, and the driver's generated test for the select list.
+  
+  Still open for you: how to store a default expression in the commit object, as SQL text (A, my recommendation) or as a structured tree (B)?
+
+❯ <task-notification>
+  <task-id>ae9c6191a76434080</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/ae9c6191a76434080.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Simulation with upserts builder" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>281642</subagent_tokens><tool_uses>154</tool_uses><duration_ms>1553817</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-ae9c6191a76434080</worktreePath><worktreeBranch>worktree-agent-ae9c6191a76434080</worktreeBranch></worktree>
+  </task-notification>
+
+❯ No idea, subagent-research what our inspirations or others do?
+
+  (used Agent)
+
+⏺ A research agent is on it: how SQLite, PostgreSQL, MySQL, CockroachDB, DuckDB, Dolt, Iceberg, Delta Lake, and the systems from our inspiration notes store a default expression, what trouble each choice caused on upgrades, and what that means for s4ql. I bring you its findings with a recommendation when it reports.
+
+❯ <task-notification>
+  <task-id>ae9c6191a76434080</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/ae9c6191a76434080.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Simulation with upserts builder" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>337341</subagent_tokens><tool_uses>194</tool_uses><duration_ms>2384579</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-ae9c6191a76434080</worktreePath><worktreeBranch>worktree-agent-ae9c6191a76434080</worktreeBranch></worktree>
+  </task-notification>
+
+⏺ The research is in, and it changed my recommendation: **store a small expression tree (B), not SQL text.**
+  
+  **What others do**
+  - **Text:** SQLite, MySQL, CockroachDB, TiDB, Dolt, Delta Lake. Their reason: the parser exists, and their grammar is already their compatibility promise.
+  - **Tree:** PostgreSQL, DuckDB, and Iceberg's next version, which stores exactly literal, reference, and function call.
+  - **Literals only, by design:** Avro, Protocol Buffers, Iceberg today.
+  
+  **What went wrong with text elsewhere**
+  - MySQL broke upgrades twice when a function changed or was removed, because stored defaults no longer parsed.
+  - CockroachDB has had to rewrite stored text in migrations.
+  - SQLite keeps a lenient legacy mode in its parser only to read old schema text.
+  
+  **Why a tree fits s4ql better**
+  1. With text, every later version of our parser becomes part of the storage format. A parser fix could silently change the meaning of a committed schema. Our SQL is a growing subset with refusals of our own, not a frozen grammar, so this risk is larger for us than for SQLite.
+  2. Our compatibility rule says an older version refuses what it does not know. With a tree that is one mechanical check in the format layer, as for everything else in the commit object. With text, the storage core would have to parse SQL to know, and today it imports nothing of the SQL code.
+  3. The rest of the format is structured, and check constraints and index expressions will need the same tree later.
+  
+  **The cost:** each new kind of expression is a visible addition to `commit.proto`, and we need a printer from tree to SQL for the cache's own `create table`. The user's original text is kept anyway, as the statement's annotation.
+  
+  Either way we need one more rule, which I would bring as a spec sentence later: a stored function never changes its meaning without a new identity.
+  
+  Full findings with sources: `/Volumes/990/s4ql/research-default-expressions-2026-12-03.md`.
+  
+  Do you agree to the tree?
+
+❯ <task-notification>
+  <task-id>a3556f001b9ebec5f</task-id>
+  <tool-use-id>toolu_01Dm1fSpPVkt1tsfBCwRnAYy</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/a3556f001b9ebec5f.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Research: storing default expressions" finished</summary>
+  <note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+  <result>This agent's report was delivered to you as a message from "a3556f001b9ebec5f" (its SubagentHandback call). Read it there; it is not repeated here.
+  </result>
+  <usage><subagent_tokens>229441</subagent_tokens><tool_uses>81</tool_uses><duration_ms>801687</duration_ms></usage>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>ae9c6191a76434080</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/ae9c6191a76434080.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Simulation with upserts builder" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>343793</subagent_tokens><tool_uses>203</tool_uses><duration_ms>2921860</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-ae9c6191a76434080</worktreePath><worktreeBranch>worktree-agent-ae9c6191a76434080</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>ae9c6191a76434080</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/ae9c6191a76434080.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Simulation with upserts builder" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>344093</subagent_tokens><tool_uses>203</tool_uses><duration_ms>2978272</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-ae9c6191a76434080</worktreePath><worktreeBranch>worktree-agent-ae9c6191a76434080</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>ae9c6191a76434080</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/ae9c6191a76434080.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Simulation with upserts builder" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>345508</subagent_tokens><tool_uses>206</tool_uses><duration_ms>3056094</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-ae9c6191a76434080</worktreePath><worktreeBranch>worktree-agent-ae9c6191a76434080</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>a246f35f5a6527551</task-id>
+  <tool-use-id>toolu_01PWyttzE7KU9yc9kasATuBQ</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/a246f35f5a6527551.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Driver generated test, select list" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>188220</subagent_tokens><tool_uses>209</tool_uses><duration_ms>2008950</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a246f35f5a6527551</worktreePath><worktreeBranch>worktree-agent-a246f35f5a6527551</worktreeBranch></worktree>
+  </task-notification>
+
+⏺ The three builders are still running, two of them waiting on test runs. No reports yet.
+  
+  Still open for you: do you agree to store a default expression as a small tree in the commit format?
+
+❯ <task-notification>
+  <task-id>a246f35f5a6527551</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/a246f35f5a6527551.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Driver generated test, select list" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>189753</subagent_tokens><tool_uses>211</tool_uses><duration_ms>2058009</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a246f35f5a6527551</worktreePath><worktreeBranch>worktree-agent-a246f35f5a6527551</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>a26ad4a07a9ed994e</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/a26ad4a07a9ed994e.output</output-file>
+  <status>completed</status>
+  <summary>Agent "strftime with now builder" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>131848</subagent_tokens><tool_uses>418</tool_uses><duration_ms>4248490</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a26ad4a07a9ed994e</worktreePath><worktreeBranch>worktree-agent-a26ad4a07a9ed994e</worktreeBranch></worktree>
+  </task-notification>
+
+⏺ All three builders are waiting on test runs. No reports yet.
+  
+  Still open for you: do you agree to store a default expression as a small tree in the commit format?
+
+❯ <task-notification>
+  <task-id>a26ad4a07a9ed994e</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/a26ad4a07a9ed994e.output</output-file>
+  <status>completed</status>
+  <summary>Agent "strftime with now builder" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>133034</subagent_tokens><tool_uses>420</tool_uses><duration_ms>4285774</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a26ad4a07a9ed994e</worktreePath><worktreeBranch>worktree-agent-a26ad4a07a9ed994e</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>a26ad4a07a9ed994e</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/a26ad4a07a9ed994e.output</output-file>
+  <status>completed</status>
+  <summary>Agent "strftime with now builder" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>133520</subagent_tokens><tool_uses>420</tool_uses><duration_ms>4291516</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a26ad4a07a9ed994e</worktreePath><worktreeBranch>worktree-agent-a26ad4a07a9ed994e</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>a246f35f5a6527551</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/a246f35f5a6527551.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Driver generated test, select list" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>224476</subagent_tokens><tool_uses>255</tool_uses><duration_ms>2937897</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a246f35f5a6527551</worktreePath><worktreeBranch>worktree-agent-a246f35f5a6527551</worktreeBranch></worktree>
+  </task-notification>
+
+❯ Remember to keep research in the repo as well
+
+  (used Bash)
+
+⏺ Done (e046e2cb): the research on default expressions is in `docs/research/default-expressions.md`, and the gap list for glue and goqite, which I had also kept outside, is in `docs/research/glue-on-s4ql-2026-12-02.md`. From now on research goes into the repository directly.
+  
+  The reviews with planted faults are still outside, under `/Volumes/990/s4ql/`. Tell me if you want those in the repository too.
+  
+  Still open for you: do you agree to store a default expression as a small tree in the commit format?
+
+❯ save the research location to memory
+
+  (used Bash)
+
+⏺ Saved to memory (493d4675): the findings of a research sub-agent are written to `docs/research/` and committed, and its brief names the file.
+  
+  Still open for you: do you agree to store a default expression as a small tree in the commit format?
+
+❯ sure
+
+  (used Agent)
+
+⏺ Agreed and started: a builder on Fable builds `default (expression)`, with the default stored as a small tree in the commit format.
+  
+  What I fixed in its brief:
+  - **The tree:** literal, operator, function call. Operators and functions are values of an enumeration in the format, never names in a string, and a reader refuses any it does not know.
+  - **The rule that goes with it:** a stored operator or function never changes its meaning; a change of meaning is a new value. I bring that to you as a spec sentence when the format is built.
+  - **Scope:** defaults with the expressions s4ql has today. `strftime` and `randomblob` in a default join in a small follow-up once all three pieces are merged.
+  
+  When its pull request is up, I show you the new part of `commit.proto` before it merges, since you read format changes yourself.
+  
+  Four builders are running now: `strftime`, the simulation with upserts, the driver's generated test for the select list, and this one.
+
+❯ why a fable builder?
+
+⏺ Two reasons, one about the task and one about the budget.
+  
+  **The task.** It designs a piece of the storage format, the one thing in s4ql that is expensive to change later. The builder has to decide the tree's node kinds, how an unknown node is refused, the limits on depth and size, and how the schema travels through the core, the cache, and replay on a second instance. A weak choice there costs more than in any of the other three builders, which add a function or tests.
+  
+  **The budget.** Fable was at 3% with one day until its window resets, and you said to make the reset count. Unused Fable budget expires tomorrow evening.
+  
+  The other three builders run on Opus, as usual. If you would rather keep Fable for my own turns and reviews, say so, and I use Opus for builders from here on. This one has already started, so stopping it now would waste what it has read.
+
+❯ sounds good, good choice
+
+⏺ Thanks. Four builders are running; I report as each one finishes.
+
+❯ Looking forward to it.
+
+⏺ Good. The first report will probably be `strftime` or the simulation with upserts.
+
+❯ I'm going to bed, keep working as much as you can within the new limit.
+
+⏺ Good night. I keep going up to 90%: reviews and merges as the four builders finish, then `randomblob`, the follow-up that puts both functions into defaults, and the simulation's planted bugs for the select list.
+  
+  When you are back, I will have one thing for you to read: the new part of `commit.proto`. I will not merge the format change before you have seen it.
+
+❯ <task-notification>
+  <task-id>ae9c6191a76434080</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/ae9c6191a76434080.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Simulation with upserts builder" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>346252</subagent_tokens><tool_uses>208</tool_uses><duration_ms>4861983</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-ae9c6191a76434080</worktreePath><worktreeBranch>worktree-agent-ae9c6191a76434080</worktreeBranch></worktree>
+  </task-notification>
+
+❯ Let me know if the auto-export before auto-compact doesn't work. Due in 2%
+
+⏺ Will do. After the compaction I look for the draft in `docs/conversations/drafts/` and for the message asking me to commit it, and I tell you if either is missing.
+
+❯ /export
+
+  ⎿ Conversation exported to /Users/maragubot/Developer/s4ql/2026-12-03-213444-this-session-is-being-continued-from-a-previous-c.txt
+
+❯ exported manually just this once just in case
+
+  (used Bash)
+
+⏺ Filed and pushed as `docs/conversations/2026-12-02-select-list-upsert-checks-and-default-expressions.txt` (7ae21478).
+  
+  When the automatic export comes at the compaction, it will cover the same conversation, so I replace this file with it, or append, whichever the draft calls for.
+
+❯ Good bot!
+
+⏺ Thanks. Sleep well.
+
+❯ <task-notification>
+  <task-id>a26ad4a07a9ed994e</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/a26ad4a07a9ed994e.output</output-file>
+  <status>completed</status>
+  <summary>Agent "strftime with now builder" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>141058</subagent_tokens><tool_uses>436</tool_uses><duration_ms>5448701</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a26ad4a07a9ed994e</worktreePath><worktreeBranch>worktree-agent-a26ad4a07a9ed994e</worktreeBranch></worktree>
+  </task-notification>
+
+  (used Bash)
