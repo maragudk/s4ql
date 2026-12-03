@@ -83,11 +83,13 @@ func TestVFS(t *testing.T) {
 		}
 	})
 
-	t.Run("should keep the time of a statement until its run ends, and give a new run the time of the clock", func(t *testing.T) {
+	t.Run("should give each step of a statement the time of the clock at that step, for a format from a column", func(t *testing.T) {
 		at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 		v := newVFS(t, at)
 		c := open(t, v)
-		s, err := c.Prepare("with recursive n(i) as (select 1 union all select i + 1 from n where i < 3) select strftime('%f') from n")
+		is.NotError(t, c.Exec("create table t (k integer primary key, f text)"))
+		is.NotError(t, c.Exec("insert into t values (1, '%f'), (2, '%f'), (3, '%f')"))
+		s, err := c.Prepare("select strftime(f) from t order by k")
 		is.NotError(t, err)
 		defer func() { is.NotError(t, s.Finalize()) }()
 		var got []string
@@ -98,7 +100,9 @@ func TestVFS(t *testing.T) {
 			got = append(got, s.ColumnText(0))
 			v.Set(at.Add(time.Duration(i+1) * time.Millisecond))
 		}
-		is.EqualSlice(t, []string{"00.000", "00.000", "00.000"}, got)
+		// SQLite reads its clock at the first call of a date and time function in each step, not once in
+		// a run of the statement.
+		is.EqualSlice(t, []string{"00.000", "00.001", "00.002"}, got)
 		is.NotError(t, s.Reset())
 		ok, err := s.Step()
 		is.NotError(t, err)

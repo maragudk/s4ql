@@ -1,8 +1,9 @@
 // Package clockvfs is an SQLite VFS whose clock a test sets. It wraps SQLite's default VFS and
 // passes every method on to it but the two that give the current time, which give the time that
 // [VFS.Set] set. SQLite reads the time for 'now' of its date and time functions from the VFS of
-// the connection, once for each run of a statement, so a connection that is opened through the VFS
-// sees 'now' as the time that the test set, to the millisecond.
+// the connection, at the first call that needs it in each step of a statement, so a connection that
+// is opened through the VFS sees 'now' as the time that the test set, to the millisecond, and a
+// statement whose steps run while the clock stands sees one time.
 //
 // The C code needs only the types of sqlite3.h, and reaches SQLite through the function pointers of
 // the default VFS, so it links no second copy of SQLite.
@@ -67,8 +68,8 @@ static int s4ql_current_time(sqlite3_vfs *vfs, double *now) {
 
 // s4ql_clock_new VFS that wraps base, which has a version of 2 at the least, and is named by its
 // address, with the clock at now. It returns NULL if memory runs out. The VFS has no methods of
-// version 3, so SQLite looks no system call up through it, and none of loading a library, which
-// SQLite, built with SQLITE_OMIT_LOAD_EXTENSION, never calls.
+// version 3, so SQLite looks no system call up through it. Its methods of loading a library are
+// NULL, which SQLite calls only to load an extension, so a connection through the VFS must load none.
 static s4ql_clock *s4ql_clock_new(sqlite3_vfs *base, sqlite3_int64 now) {
 	s4ql_clock *v = calloc(1, sizeof(s4ql_clock));
 	if (v == 0) {
@@ -153,8 +154,8 @@ func (c *VFS) mustBeOpen() {
 	}
 }
 
-// Set the clock to t, which a statement that runs after it sees as 'now', to the millisecond. A
-// statement that is running keeps the time that it read.
+// Set the clock to t, which the next step of a statement that reads 'now' sees, to the millisecond.
+// A step that is running keeps the time that it read.
 func (c *VFS) Set(t time.Time) {
 	c.mustBeOpen()
 	C.s4ql_clock_set(c.v, C.sqlite3_int64(JulianMillis(t)))
