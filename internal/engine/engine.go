@@ -210,14 +210,13 @@ func (e *Engine) Conn() *Conn {
 	return &Conn{e: e}
 }
 
-// Close the connection, and its reader, if it has one, and roll back its transaction, if one is
-// open. It does not fail for the stop of the instance, which the roll back of the transaction or the
-// close of the reader meets, or causes; the statements, the rows, and the transaction of the
-// connection give it, as their docs say. It fails,
+// Close the connection, and its reader, if it has one, roll back its transaction, if one is open,
+// and end any rows of its queries that no loop reads. It does not fail for the stop of the
+// instance, which the roll back of the transaction or the close of the reader meets, or causes; the
+// statements, the rows, and the transaction of the connection give it, as their docs say. It fails,
 // with an error that matches [core.ErrReaderInUse], and closes nothing, while a loop over the rows
-// of a query of the connection runs. Rows of the connection that have not ended must not be used
-// after its close: their read transaction has ended with the reader, and what they give then is an
-// internal error. A statement on a connection that is closed fails with an internal error too.
+// of a query of the connection runs. Rows of the connection that no loop reads end with its close,
+// and then give nothing. A statement on a connection that is closed fails with an internal error.
 // Closing a closed connection does nothing.
 func (c *Conn) Close(ctx context.Context) error {
 	if c.rows != nil && c.rows.reading {
@@ -226,6 +225,9 @@ func (c *Conn) Close(ctx context.Context) error {
 	var err error
 	if c.tx != nil {
 		err = quiet(c.Rollback(ctx))
+	}
+	if c.rowsOpen() {
+		_ = c.rows.end(nil)
 	}
 	if c.rd != nil {
 		closeErr := c.rd.close(ctx)
