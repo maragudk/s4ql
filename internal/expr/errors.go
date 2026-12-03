@@ -30,7 +30,8 @@ var (
 	// ErrTooLong is the kind of an [*Error] of a concatenation or a call whose text is longer than
 	// the length limit of [Program.Bind], where SQLite fails with SQLITE_TOOBIG, `string or blob too
 	// big`, and of a literal longer than the limit, which SQLite refuses as well, or reads as NULL
-	// for a blob.
+	// for a blob. For strftime it comes also for a shorter text, where SQLite asks for room for the
+	// number of a %f or a %J beyond the limit.
 	ErrTooLong = errors.New("s4ql: text or blob longer than the length limit")
 
 	// ErrTimeRange is the kind of an [*Error] of a call of strftime at a time before the first

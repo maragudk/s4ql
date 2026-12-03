@@ -742,9 +742,10 @@ func (b Bound) hex(n *node, row []*s4qlpb.Value) (Value, error) {
 // for a format that is NULL; an [ErrTimeRange] for a time outside the range of SQLite's functions of
 // date and time, from 1 to 464269060799999 as a Julian day number times 86,400,000, where SQLite
 // gives NULL, but for strftime(format) after 9999, which it computes from a date of no time at all;
-// NULL for a format that SQLite gives NULL for, as [strftime] says; an [ErrTooLong] for a text as
-// long as the limit or longer, since SQLite allocates a byte more than the text for its result; or
-// else the text.
+// NULL for a format that SQLite gives NULL for, as [strftime] says; an [ErrTooLong] where SQLite's
+// buffer of the text must hold a byte more than the limit, for a text as long as the limit or
+// longer, since SQLite allocates a byte more than the text, or for the room that SQLite asks for at
+// a %f or a %J, as [strftime] says; or else the text.
 func (b Bound) strftime(n *node, row []*s4qlpb.Value) (Value, error) {
 	v, err := b.evalNode(n.left, row)
 	if err != nil || v.kind == kindNull {

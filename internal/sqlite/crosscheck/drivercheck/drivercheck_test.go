@@ -5706,6 +5706,9 @@ func TestPair(t *testing.T) {
 		w := newWorld(t)
 		for _, pinned := range []bool{true, false} {
 			p := newPair(t, w, pinned, nil)
+			// The clock stands from the start, so that every time that the test sets is before it: the
+			// wall clock of s4ql must never move forward past its lease.
+			p.still = true
 			for _, src := range []string{
 				"create table t4 (k int primary key, s text, at text not null default '') strict, without rowid",
 				"insert into t4 (k, s) values (1, '%Y')",
@@ -5716,7 +5719,6 @@ func TestPair(t *testing.T) {
 				is.Equal(t, "", failure)
 				is.Equal(t, "", got.failed, src)
 			}
-			p.still = true
 			for _, at := range times {
 				p.clock.set(at)
 				for _, c := range texts {

@@ -9,8 +9,7 @@ import (
 // moment of a statement: the time of the statement on the host's wall clock, which every call of
 // strftime of the statement, and of its subqueries, reads, over all its rows. The statement is one
 // Exec or Query, a statement of a text of several, or a statement of a transaction, and each has a
-// moment of its own. The moment reads the clock at its first call, after the refusals of the
-// expression that calls it and before any value of it is computed, and gives that time at every
+// moment of its own. The moment reads the clock at its first call, and gives that time at every
 // later call. SQLite reads its clock again at each step of a statement; s4ql gives the statement one
 // time. A statement that computes no strftime does not read the clock for its moment.
 type moment struct {
@@ -19,8 +18,7 @@ type moment struct {
 	read bool
 }
 
-// newMoment of a statement that starts, which calls the hook of the tests [Options.started], if it
-// is set.
+// newMoment of a statement that starts, which calls [Options.started], if it is set.
 func (e *Engine) newMoment() moment {
 	if e.started != nil {
 		(*e.started)()

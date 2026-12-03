@@ -94,7 +94,8 @@ func (e *Engine) ObserveSubqueries(f func(context.Context, []*s4qlpb.Value) []*s
 
 // OnStatement calls f as each statement of the engine starts, before it can read the time of the
 // statement: an Exec, a Query, each statement of a text of several, and each statement of a
-// transaction.
+// transaction; and also for the whole of a text of several and for a refused statement, which read
+// no time.
 func (o *Options) OnStatement(f func()) {
 	o.started = &f
 }

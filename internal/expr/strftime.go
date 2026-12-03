@@ -222,9 +222,9 @@ func strftime(format string, jd int64, limit int) (text string, long, ok bool) {
 
 // julianDay of the instant jd, from 1 to 464269060799999, the double jd/86,400,000, as SQLite writes
 // it with "%.16g", and the room in bytes that SQLite's printf asks for before it writes it.
-// sqlite3FpDecode takes the first 17 digits of the double, cut off, which are its exact digits, since
-// for such a jd it multiplies by a power of ten from 10^10 to 10^24, which its table holds exactly.
-// It rounds them to 16 by the 17th alone, up from 5, so that a tie goes up, where
+// sqlite3FpDecode takes the first 17 digits of the double, cut off, which are its exact digits,
+// since for such a jd it multiplies by a power of ten no greater than 10^25, which its table holds
+// exactly. It rounds them to 16 by the 17th alone, up from 5, so that a tie goes up, where
 // [strconv.FormatFloat] would round it to even. "%.16g" then writes them as %e for a number below
 // 10^-4, and as %f otherwise, without zeros at the end of the fraction, nor a point without one. The
 // room is the precision, 15 digits after the point of %e, and 15 less the exponent for %f; the digits
@@ -240,12 +240,9 @@ func julianDay(jd int64) (string, int) {
 	var digits uint64
 	for {
 		hi, lo := bits.Mul64(m, pow5(p))
+		// The shift is from 19 to 56 for every such jd.
 		shift := uint(-(e + p))
-		if shift >= 64 {
-			digits = hi >> (shift - 64)
-		} else {
-			digits = lo>>shift | hi<<(64-shift)
-		}
+		digits = lo>>shift | hi<<(64-shift)
 		if digits < 1e16 {
 			p++
 			continue

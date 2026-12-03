@@ -81,8 +81,9 @@ type Options struct {
 	// path makes every statement read the rows of its table by one access, where the rules would
 	// choose one. The tests of this package set it, to show that every access gives the same rows.
 	path path
-	// started is the hook of the tests that is called as each statement starts, before it can read
-	// the time of the statement, or nil. It is a pointer, so that options stay comparable.
+	// started is called as each moment of a statement is made, before the statement can read its
+	// time, or nil: for each statement, and also for a text of several and for a refused statement,
+	// which read no time. It is a pointer, so that options stay comparable.
 	started *func()
 	// Directions, if not nil, is the seed of the directions in which the queries of the engine read
 	// their rows, forward or backward: see [Engine.reading]. With it the engine draws nothing from its

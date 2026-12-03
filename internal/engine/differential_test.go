@@ -252,7 +252,7 @@ func (o *oracle) close() {
 	}
 }
 
-// setClock of SQLite to at, which its 'now' gives from the next run of a statement.
+// setClock of SQLite to at, which its 'now' gives from the next step of a statement.
 func (o *oracle) setClock(at time.Time) {
 	o.vfs.Set(at)
 }
