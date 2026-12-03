@@ -135,6 +135,9 @@ type outcome struct {
 	null bool
 	// next are the outcomes of the runs after the first of [callPrepareExecRuns], without a call.
 	next []outcome
+	// before are the rows of a query that failed at Next, each with its scan, as [outcome.pairs]
+	// gives them, that came before its error, which the text of the outcome does not hold.
+	before []string
 }
 
 // String of the outcome, with the rows of a query as a multiset. SQLite leaves the order of the rows
@@ -415,7 +418,7 @@ func read(tb testing.TB, o outcome, rows *sql.Rows, errText func(testing.TB, err
 		o.rows, o.scans, o.null = append(o.rows, row), append(o.scans, scan), o.null || null
 	}
 	if err := rows.Err(); err != nil {
-		o.failed, o.err = "rows", errText(tb, err)
+		o.failed, o.err, o.before = "rows", errText(tb, err), o.pairs()
 		o.columns, o.types, o.rows, o.scans, o.null = "", "", nil, nil, false
 	}
 	return o
@@ -774,7 +777,7 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 		return
 	}
 	if s, err := stmt.Check(src); err == nil && hasExists(s) {
-		// The models of what a statement reaches do not know EXISTS; see [pair.checkExists].
+		// The models of what a statement reaches do not know EXISTS; see [pair.checkListed].
 		p.y["reached: statement with EXISTS"]++
 		return
 	}
@@ -1536,7 +1539,7 @@ const (
 	// excusedArguments is a call with another number of arguments than its statement has
 	// parameters, which s4ql refuses by its rule, where SQLite binds NULL to a parameter without an
 	// argument and database/sql refuses an argument too many for mattn: it is checked against the
-	// rule by [pair.checkArguments], and not run in SQLite.
+	// rule and SQLite's count of parameters by [pair.checkArguments], and not run in SQLite.
 	excusedArguments = "the wrong number of arguments, checked against s4ql's rule"
 	// excusedArgument is a call with an argument that s4ql does not support, a named one or one of
 	// a type or a value that no column holds, which SQLite binds: it is checked against s4ql's rule
@@ -1682,8 +1685,11 @@ type transaction struct {
 	readOnly bool
 	// sRows and oRows are the rows that [callQueryOpen] left open, or nil, opened is the text of their
 	// query, and sFirst and oFirst are the first row of each, which is read, as [firstRow] gives it.
+	// sFirstRow and sFirstScan are s4ql's first row and its scan, as [typedRow] gives them, where
+	// [pair.openRows] read it.
 	sRows, oRows           *sql.Rows
 	opened, sFirst, oFirst string
+	sFirstRow, sFirstScan  string
 	// openedArgs are the arguments of the query of the rows that are left open.
 	openedArgs []any
 	// oAll are SQLite's rows, each with its scan, of an insert, an update, or a delete with RETURNING
@@ -1958,7 +1964,13 @@ func (p *pair) openRows(src string, args []any, compared outcome) string {
 		t.sRows = nil
 		return p.reopened(src, args, err, "before their first row")
 	}
-	got, found, err := nextRow(tb, t.sRows)
+	var got, row, scan string
+	found := t.sRows.Next()
+	err = t.sRows.Err()
+	if found {
+		row, scan = typedRow(tb, t.sRows)
+		got = pairText(row, scan)
+	}
 	if err != nil {
 		// database/sql closes rows whose Next found no row.
 		is.NotError(tb, t.sRows.Close())
@@ -1968,7 +1980,7 @@ func (p *pair) openRows(src string, args []any, compared outcome) string {
 	t.oRows, err = t.o.QueryContext(tb.Context(), firstStatement(src), args...)
 	is.NotError(tb, err)
 	want, wanted := firstRow(tb, t.oRows)
-	t.opened, t.sFirst, t.oFirst = src, got, want
+	t.opened, t.sFirst, t.oFirst, t.sFirstRow, t.sFirstScan = src, got, want, row, scan
 	if !found || !wanted {
 		// database/sql closes rows whose Next found no row.
 		is.NotError(tb, t.sRows.Close())
@@ -2125,8 +2137,21 @@ func (p *pair) closeRows() string {
 		return ""
 	}
 	got, want := []string{t.sFirst}, []string{t.oFirst}
+	// listed are s4ql's rows of a statement that [pair.checkListed] judges, as a query gives them.
+	listed := outcome{call: callQuery, rows: []string{t.sFirstRow}, scans: []string{t.sFirstScan}}
+	if names, err := t.sRows.Columns(); err == nil {
+		types, err := t.sRows.ColumnTypes()
+		is.NotError(tb, err)
+		var typeNames []string
+		for _, ct := range types {
+			typeNames = append(typeNames, ct.DatabaseTypeName())
+		}
+		listed.columns, listed.types = strings.Join(names, ","), strings.Join(typeNames, ",")
+	}
 	for t.sRows.Next() {
-		got = append(got, pairText(typedRow(tb, t.sRows)))
+		row, scan := typedRow(tb, t.sRows)
+		got = append(got, pairText(row, scan))
+		listed.rows, listed.scans = append(listed.rows, row), append(listed.scans, scan)
 	}
 	sErr := t.sRows.Err()
 	write := t.oRows == nil
@@ -2141,6 +2166,18 @@ func (p *pair) closeRows() string {
 	}
 	is.NotError(tb, t.sRows.Close())
 	t.sRows, t.oRows, t.oAll = nil, nil, nil
+	if s, err := stmt.Check(t.opened); err == nil && listedStatement(s) && !write {
+		// The rows of a select that s4ql's rules judge, read again on the state of the call that left
+		// them open, in a direction that s4ql draws again.
+		if sErr != nil {
+			listed.failed, listed.err, listed.before = "rows", s4qlText(tb, sErr), listed.pairs()
+			listed.columns, listed.types, listed.rows, listed.scans = "", "", nil, nil
+		}
+		if why := p.listedRun(t.opened, callQuery, s, t.openedArgs, listed, inTx{Tx: t.o, outer: p.o}); why != "" {
+			return fmt.Sprintf("%q with the arguments %#v: s4ql's rows that were left open, the first and then the rest, are %v, and %v", t.opened, t.openedArgs, listed.full(), why)
+		}
+		return ""
+	}
 	if sErr != nil && !write {
 		return p.reopened(t.opened, t.openedArgs, sErr, "in their rest")
 	}
@@ -2393,34 +2430,15 @@ func (p *pair) finish() string {
 func (p *pair) compare(src string, c call, supported bool, runs [][]any, got outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
+	// A select list, a select without FROM, and EXISTS are judged by the rules, also for another
+	// number of arguments than parameters.
+	if s, err := stmt.Check(src); err == nil && s != nil && listedStatement(s) {
+		return p.checkListed(src, c, s, runs, got, o)
+	}
 	// Another number of arguments than parameters goes to [pair.checkArguments], since SQLite does
 	// not run the statement with them.
-	if s, err := stmt.Check(src); err == nil && s != nil {
-		if slices.ContainsFunc(got.runs(), func(r outcome) bool { return strings.HasPrefix(r.err, wrongArguments) }) {
-			return p.checkArguments(src, runs, got)
-		}
-		sel, isSelect := s.(*stmt.Select)
-		if hasExists(s) || isSelect && (!sel.HasTable() || sel.Results != nil) {
-			if slices.ContainsFunc(runs, func(args []any) bool { return len(args) != s.Parameters() }) {
-				return p.checkArguments(src, runs, got)
-			}
-			if slices.ContainsFunc(runs, func(args []any) bool { return argumentRefusal(args) != "" }) {
-				return p.checkRefused(src, s, runs, got, o)
-			}
-			if hasExists(s) {
-				return p.checkExists(src, c, s, runs, got, o)
-			}
-			if !sel.HasTable() && !got.notSupported() {
-				if name, ok := missingWithoutFrom(sel); ok {
-					if failure, ok := p.quoted(src, got, name); ok {
-						return failure
-					}
-				}
-			}
-			if sel.Results != nil {
-				return p.checkSelectList(src, c, sel, runs, got, o)
-			}
-		}
+	if slices.ContainsFunc(got.runs(), func(r outcome) bool { return strings.HasPrefix(r.err, wrongArguments) }) {
+		return p.checkArguments(src, runs, got, o)
 	}
 	if s, err := stmt.Check(src); err == nil && s != nil && (stmttest.HasExpression(s) || upsertOf(s) != nil || subqueriesIn(s) != nil) && slices.ContainsFunc(got.runs(), evaluated) {
 		// Also where another run is refused.
@@ -2440,7 +2458,7 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 		return p.checkNotSupported(src, c, supported, runs, got, o)
 	}
 	if slices.ContainsFunc(got.runs(), func(r outcome) bool { return strings.HasPrefix(r.err, wrongArguments) }) {
-		return p.checkArguments(src, runs, got)
+		return p.checkArguments(src, runs, got, o)
 	}
 	// Every other outcome is compared with SQLite's. It is the syntax error of a text, which SQLite
 	// gives before it binds the arguments, so that it runs there without them, or the outcome of a
@@ -2601,94 +2619,6 @@ func atPrepare(c call, got, want outcome) bool {
 		!slices.ContainsFunc(got.runs(), func(o outcome) bool { return o.failed != got.failed || o.err != want.err })
 }
 
-// missingWithoutFrom of the select s without FROM: the name of its select list that SQLite gives
-// `no such column` for, the first in the order of the text, where no table has a name, and false
-// where SQLite gives another error first in both builds, `too many columns in result set` or `no
-// tables specified` for a *, or where the list has no name. The build of SQLite with DQS on takes
-// that name, if it is in double quotes, for a string literal, where the pinned build gives its error,
-// as [pair.quoted] checks.
-func missingWithoutFrom(s *stmt.Select) (stmt.Name, bool) {
-	if s.Results == nil {
-		if len(s.Columns) == 0 || len(s.Columns) > 2000 {
-			return stmt.Name{}, false
-		}
-		return s.Columns[0], true
-	}
-	if len(s.Results) > 2000 || slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return r.Star }) {
-		return stmt.Name{}, false
-	}
-	for _, r := range s.Results {
-		if r.Column.Raw != "" {
-			return r.Column, true
-		}
-		if name, missing := stmttest.MissingName(nil, r.Value.Expression); missing {
-			return name, true
-		}
-	}
-	return stmt.Name{}, false
-}
-
-// excusedSelectList is a select with an expression or an alias in its select list, which the
-// generated checks do not write yet, so that only arbitrary texts reach it, and which s4ql refuses or
-// fails to evaluate where SQLite gives rows: a refusal of s4ql's own, such as of a type or of an alias
-// in WHERE, an evaluation error, such as a division by zero, where SQLite gives NULL, and a literal
-// longer than the length limit alone, which s4ql computes before any row. The hand-written tests of
-// the select list pin each kind; docs/todo/select-list.md has the rules.
-const excusedSelectList = "a select list with an expression or an alias that s4ql refuses or fails to evaluate where SQLite gives rows, not judged yet"
-
-// checkSelectList judges the outcome got of the call c of the text src, the select sel whose
-// select list has an expression or an alias, with the runs runs, through the runner o: mattn's
-// outcome, with the rows of each side as a multiset, and for QueryRow matching one of the rows
-// SQLite gives; an error mattn gives at prepare, as [atPrepare] says; or, run by run where mattn
-// succeeds, an error of s4ql that is "not supported", an evaluation error, or `string or blob too
-// big`, as [excusedSelectList].
-func (p *pair) checkSelectList(src string, c call, sel *stmt.Select, runs [][]any, got outcome, o runner) string {
-	tb := p.tb
-	tb.Helper()
-	first := firstStatement(src)
-	p.y.compared()
-	want := p.runSQLite(o, c, sel, first, runs)
-	got, want = p.poolAffected(sel, got), p.poolAffected(sel, want)
-	if failure := p.matchQueryRow(src, c, sel, first, runs, runs, got, &want, o); failure != "" {
-		return failure
-	}
-	if got.full() == want.full() {
-		return ""
-	}
-	if atPrepare(c, got, want) {
-		p.y.excused(excusedPrepare)
-		return ""
-	}
-	excusable := func(r outcome) bool {
-		return r.failed != "" && r.failed != "prepare" && (r.notSupported() || evaluated(r) || strings.HasSuffix(r.err, "string or blob too big"))
-	}
-	gotRuns, wantRuns := got.runs(), want.runs()
-	if len(gotRuns) == len(wantRuns) {
-		matched, excused := true, false
-		for i := range gotRuns {
-			g, w := gotRuns[i], wantRuns[i]
-			g.call, g.next, w.call, w.next = "", nil, "", nil
-			switch {
-			case g.full() == w.full():
-			case w.failed == "" && excusable(g):
-				excused = true
-			default:
-				matched = false
-			}
-			if !matched {
-				break
-			}
-		}
-		if matched {
-			if excused {
-				p.y.excused(excusedSelectList)
-			}
-			return ""
-		}
-	}
-	return fmt.Sprintf("%q with the arguments %#v: s4ql gives\n%v\nand SQLite\n%v", src, runs, got.full(), want.full())
-}
-
 // hasExists reports whether s is a select, an update, or a delete with EXISTS, in its select list or
 // its WHERE.
 func hasExists(s stmt.Statement) bool {
@@ -2705,254 +2635,6 @@ func hasExists(s stmt.Statement) bool {
 		where = s.Where
 	}
 	return slices.ContainsFunc(where, func(c stmt.Condition) bool { return c.Operator == stmt.OpExists })
-}
-
-// existsQuotedErrors gives the pinned build's `no such column` errors for the double-quoted
-// identifiers of the statement s (outer statement and subqueries) that no table of their scope on o
-// has. SET target columns are excluded because their error never asks about quotes, and outer
-// select-list aliases resolve in subqueries of the WHERE, but not in those of the select list, when
-// s has an outer table.
-func (p *pair) existsQuotedErrors(s stmt.Statement, o runner) []string {
-	var outer []stmttest.TableColumn
-	var aliases map[string]bool
-	// inList[k] is true if the k-th subquery, from 1, is the EXISTS of a result column.
-	inList := map[int]bool{}
-	var outerNames []stmt.Name
-	var where []stmt.Condition
-	switch s := s.(type) {
-	case *stmt.Select:
-		if s.HasTable() {
-			_, outer = p.columnsIn(o, s.Table.Value)
-			if outer == nil {
-				return nil
-			}
-		}
-		outerNames = append(outerNames, s.Columns...)
-		for _, r := range s.Results {
-			if outer != nil && r.Alias.Raw != "" {
-				if aliases == nil {
-					aliases = map[string]bool{}
-				}
-				aliases[r.Alias.Fold()] = true
-			}
-			if r.Column.Raw != "" {
-				outerNames = append(outerNames, r.Column)
-			}
-			if r.Value.Expression.Present() && r.Value.Expression.Kind != stmt.ExprExists {
-				outerNames = append(outerNames, expressionNames(r.Value.Expression)...)
-			}
-			if r.Value.Expression.Kind == stmt.ExprExists {
-				inList[r.Value.Expression.Subquery] = true
-			}
-		}
-		for _, oc := range s.OrderBy {
-			if oc.Result == 0 {
-				outerNames = append(outerNames, oc.Name)
-			}
-		}
-		where = s.Where
-	case *stmt.Update:
-		_, outer = p.columnsIn(o, s.Table.Value)
-		if outer == nil {
-			return nil
-		}
-		for _, a := range s.Set {
-			outerNames = append(outerNames, expressionNames(a.Value.Expression)...)
-		}
-		outerNames = append(outerNames, s.Returning.Columns...)
-		where = s.Where
-	case *stmt.Delete:
-		_, outer = p.columnsIn(o, s.Table.Value)
-		if outer == nil {
-			return nil
-		}
-		outerNames = append(outerNames, s.Returning.Columns...)
-		where = s.Where
-	default:
-		return nil
-	}
-	for _, c := range where {
-		if c.Operator == stmt.OpExists {
-			continue
-		}
-		outerNames = append(outerNames, conditionNames(c)...)
-	}
-	var errs []string
-	addMissing := func(n stmt.Name, inner []stmttest.TableColumn, inSubquery bool) {
-		if len(n.Raw) == 0 || n.Raw[0] != '"' {
-			return
-		}
-		if inner != nil && stmttest.ColumnOf(inner, n) >= 0 {
-			return
-		}
-		if outer != nil && stmttest.ColumnOf(outer, n) >= 0 {
-			return
-		}
-		if inSubquery && outer != nil && aliases[n.Fold()] {
-			return
-		}
-		errs = append(errs, fmt.Sprintf(`1/1: no such column: "%v" - should this be a string literal in single-quotes?`, n.Value))
-	}
-	for _, n := range outerNames {
-		addMissing(n, nil, false)
-	}
-	for i, q := range subqueriesIn(s) {
-		_, inner := p.columnsIn(o, q.Table.Value)
-		if inner == nil {
-			continue
-		}
-		subNames := slices.Clone(q.Columns)
-		for _, r := range q.Results {
-			if r.Column.Raw != "" {
-				subNames = append(subNames, r.Column)
-			}
-			if r.Value.Expression.Present() {
-				subNames = append(subNames, expressionNames(r.Value.Expression)...)
-			}
-		}
-		for _, c := range q.Where {
-			if c.Operator == stmt.OpExists {
-				continue
-			}
-			subNames = append(subNames, conditionNames(c)...)
-		}
-		for _, oc := range q.OrderBy {
-			subNames = append(subNames, oc.Name)
-		}
-		for _, n := range subNames {
-			addMissing(n, inner, !inList[i+1])
-		}
-	}
-	return errs
-}
-
-// excusedExists is the excuse of [pair.checkExists].
-const excusedExists = "a statement with EXISTS that s4ql refuses or fails to evaluate where SQLite gives rows or changes, not judged yet"
-
-// excusedExistsRefusal is the second excuse of [pair.checkExists].
-const excusedExistsRefusal = "a write with EXISTS that s4ql refuses where SQLite fails on a row that it writes"
-
-// checkExists judges the outcome got of the call c of the text src, the statement s with EXISTS,
-// which the models of the pair do not know, with the runs runs, through the runner o, as
-// [pair.checkSelectList] judges a select list: mattn's outcome, with the rows of each side as a
-// multiset; an error that mattn gives when it prepares the text, as [atPrepare] says; the pinned
-// build's error of a missing name in double quotes, as [pair.existsQuotedErrors] gives it, which
-// mattn reads as a string; or, run by run where mattn gives rows or changes, an error of s4ql that
-// is "not supported", an evaluation error, or `string or blob too big`, as [excusedExists]. A write
-// of which a run fails so in s4ql runs in mattn run by run: a run that s4ql failed in a savepoint
-// that is rolled back, by [upsertProbe] (or directly under read-only `pragma query_only = 1`),
-// whose error must be s4ql's where it has one, unless s4ql refused it and SQLite fails on a row
-// that it writes, with `cannot store`, or on a read-only transaction, as [excusedExistsRefusal],
-// and every other run through [pair.runSQLite] so that both sides keep the same tables and match
-// full outcomes, including `RowsAffected`, `LastInsertId`, and `RETURNING`.
-func (p *pair) checkExists(src string, c call, s stmt.Statement, runs [][]any, got outcome, o runner) string {
-	tb := p.tb
-	tb.Helper()
-	first := firstStatement(src)
-	p.y.compared()
-	excusable := func(r outcome) bool {
-		return r.failed != "" && r.failed != "prepare" && (r.notSupported() || evaluated(r) || strings.HasSuffix(r.err, "string or blob too big"))
-	}
-	quotedErrs := p.existsQuotedErrors(s, o)
-	quoted := func(r outcome) bool {
-		return r.failed != "" && r.failed != "prepare" && slices.Contains(quotedErrs, r.err)
-	}
-	if _, isSelect := s.(*stmt.Select); !isSelect && len(got.runs()) == len(runs) && slices.ContainsFunc(got.runs(), func(r outcome) bool { return excusable(r) || quoted(r) }) {
-		runCall := c
-		if c == callPrepareExecRuns {
-			runCall = callExec
-		}
-		for i, r := range got.runs() {
-			if !excusable(r) && !quoted(r) {
-				// s4ql ran it, or gave SQLite's error, which mattn gives as it runs it.
-				w := p.runSQLite(o, runCall, s, first, runs[i:i+1])
-				rc, wc := p.poolAffected(s, r), p.poolAffected(s, w)
-				if failure := p.matchQueryRow(src, runCall, s, first, runs[i:i+1], runs[i:i+1], rc, &wc, o); failure != "" {
-					return failure
-				}
-				rc.call, rc.next, wc.call, wc.next = "", nil, "", nil
-				if rc.full() != wc.full() {
-					return fmt.Sprintf("%q with the arguments %#v: s4ql gives\n%v\nand SQLite\n%v", src, runs[i], rc.full(), wc.full())
-				}
-				continue
-			}
-			var err string
-			if p.tx != nil && p.tx.readOnly {
-				// Under `pragma query_only = 1`, SQLite refuses every write without changing any
-				// table or count of changes, and refuses the savepoint/temp table of [upsertProbe]
-				// and [keepChanges].
-				if _, e := o.ExecContext(tb.Context(), first, runs[i]...); e != nil {
-					err = mattnText(tb, e)
-				}
-			} else {
-				restore := keepChanges(tb, o)
-				_, _, err = upsertProbe(tb, o, first, runs[i])
-				restore()
-			}
-			if r.notSupported() && (isRowConstraint(err) || strings.Contains(err, "cannot store ") || strings.HasSuffix(err, "string or blob too big") ||
-				p.tx != nil && p.tx.readOnly && strings.Contains(err, "attempt to write a readonly database") && strings.Contains(r.err, " compared with the column ")) {
-				// s4ql refuses before it reads a row, and SQLite fails only as it writes one, or, on
-				// read-only, refuses a type of the where before the error of the write.
-				p.y.excused(excusedExistsRefusal)
-				continue
-			}
-			if quoted(r) && p.tx != nil && p.tx.readOnly && strings.Contains(err, "attempt to write a readonly database") {
-				p.y.excused(excusedQuoted)
-				continue
-			}
-			if err != "" && err != r.err {
-				return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and SQLite %q", src, runs[i], r, err)
-			}
-			if err == "" && quoted(r) {
-				p.y.excused(excusedQuoted)
-			} else if err == "" {
-				p.y.excused(excusedExists)
-			}
-		}
-		return ""
-	}
-	want := p.runSQLite(o, c, s, first, runs)
-	got, want = p.poolAffected(s, got), p.poolAffected(s, want)
-	if failure := p.matchQueryRow(src, c, s, first, runs, runs, got, &want, o); failure != "" {
-		return failure
-	}
-	if got.full() == want.full() {
-		return ""
-	}
-	if atPrepare(c, got, want) {
-		p.y.excused(excusedPrepare)
-		return ""
-	}
-	gotRuns, wantRuns := got.runs(), want.runs()
-	if len(gotRuns) == len(wantRuns) {
-		matched, excusedQ, excusedE := true, false, false
-		for i := range gotRuns {
-			g, w := gotRuns[i], wantRuns[i]
-			g.call, g.next, w.call, w.next = "", nil, "", nil
-			switch {
-			case g.full() == w.full():
-			case w.failed == "" && quoted(g):
-				excusedQ = true
-			case w.failed == "" && excusable(g):
-				excusedE = true
-			default:
-				matched = false
-			}
-			if !matched {
-				break
-			}
-		}
-		if matched {
-			if excusedQ {
-				p.y.excused(excusedQuoted)
-			}
-			if excusedE {
-				p.y.excused(excusedExists)
-			}
-			return ""
-		}
-	}
-	return fmt.Sprintf("%q with the arguments %#v: s4ql gives\n%v\nand SQLite\n%v", src, runs, got.full(), want.full())
 }
 
 // poolAffected of the outcome o of the statement s: o, but through the pool, for a statement that
@@ -4695,20 +4377,33 @@ func (p *pair) reachExists(src string, s stmt.Statement, runs [][]any, got outco
 	count(what + " " + outcome)
 }
 
-// checkArguments of the outcome got of src, with the arguments of each run, which is s4ql's error
-// of another number of arguments than the statement has parameters: an error of s4ql's own, where
-// SQLite binds NULL to a parameter without an argument and mattn refuses an argument too many itself.
-// In each run, it must be the error that [engine.Check] gives for the text with the arguments of the
-// run, and come when the statement runs, since Prepare checks only the text.
-func (p *pair) checkArguments(src string, runs [][]any, got outcome) string {
+// checkArguments of the outcome got of src, on o, with the arguments of each run, which is s4ql's
+// error of another number of arguments than the statement has parameters: an error of s4ql's own,
+// where SQLite binds NULL to a parameter without an argument and mattn refuses an argument too many
+// itself. In each run, the number of arguments must differ from the parameters that SQLite counts, as
+// [pair.sqliteParameters] counts them, the error must name both numbers, and come when the statement
+// runs, since Prepare checks only the text. Where SQLite does not prepare the text, the count is that
+// of [engine.Check].
+func (p *pair) checkArguments(src string, runs [][]any, got outcome, o runner) string {
 	if len(got.runs()) != len(runs) {
 		return fmt.Sprintf("%q with %v runs: s4ql gives %v", src, len(runs), got)
 	}
-	for i, o := range got.runs() {
+	parameters, known := p.sqliteParameters(src, o)
+	for i, r := range got.runs() {
 		n := len(runs[i])
 		want := engine.Check(src, n)
-		if !errors.Is(want, engine.ErrArguments) || o.err != want.Error() || o.failed == "prepare" || o.failed == "" {
-			return fmt.Sprintf("%q: s4ql gives %v, where its check of the text with %v arguments gives %v", src, got, n, want)
+		if known {
+			want = nil
+			if n != parameters {
+				want = fmt.Errorf("%v: %v for a statement with %v %v", wrongArguments[:len(wrongArguments)-2], n, parameters, parameterNoun(parameters))
+			}
+		}
+		if want == nil || !strings.HasPrefix(want.Error(), wrongArguments) || r.err != want.Error() || r.failed == "prepare" || r.failed == "" {
+			counted := fmt.Sprint("SQLite counts ", parameters, " parameters")
+			if !known {
+				counted = "SQLite does not prepare the text"
+			}
+			return fmt.Sprintf("%q: s4ql gives %v, where %v, for %v arguments, and the error of the wrong number is %v", src, got, counted, n, want)
 		}
 	}
 	p.y.excused(excusedArguments)
@@ -4878,7 +4573,7 @@ var sequences = map[string][]step{
 		{callExec, "update t4 set s = '%d'; select strftime(s) from t4", "exec"},
 		{callQuery, "select k, s from t4", `query: columns "k,s" of types "INT,TEXT", rows ["int64:1" "string:%Y"]`},
 	},
-	// Expressions and aliases in the select list, which [pair.checkSelectList] judges.
+	// Expressions and aliases in the select list, which [pair.checkListed] judges.
 	"the select list": {
 		{callExec, "create table t3 (k int primary key, n int, s text) strict, without rowid", "exec: 0 affected, last insert id 0"},
 		{callExec, "insert into t3 values (1, 10, 'Ab')", "exec: 1 affected, last insert id 0"},
@@ -4889,8 +4584,19 @@ var sequences = map[string][]step{
 		{callQuery, "select k, 6 / (k - 2) from t3 order by k", `query: rows failed with s4ql: division by zero in / (at offset 10)`},
 		{callQuery, "select n + 1 as m from t3 where m > 1", `query: query failed with s4ql: not supported: alias in WHERE (at offset 32)`},
 		{callExec, "select k + 1 from t3", `exec: 1 affected, last insert id 0`},
+		// A scalar subquery whose WHERE fails at a row, before any row of the select, where SQLite gives
+		// NULL for the division and so no row of the subquery.
+		{callQuery, "select k + 1 as m from t3 where n = (select n from t3 where 10 / (k - 1) = 1)", `query: query failed with s4ql: division by zero in / (at offset 60)`},
 	},
-	// A select without FROM, which [pair.checkSelectList] judges, outside a transaction and in both
+	// A write with EXISTS that fails with SQLite's NOT NULL error runs in SQLite too, so that the count
+	// of changes after it, which the create index gives, is 0 on both sides, and not the insert's.
+	"a write with EXISTS that fails on NOT NULL": {
+		{callExec, "create table t4 (k int primary key, n int not null) strict, without rowid", "exec: 0 affected, last insert id 0"},
+		{callExec, "insert into t4 values (1, 1)", "exec: 1 affected, last insert id 0"},
+		{callExec, "update t4 set n = null where exists (select * from t4)", "exec: exec failed with 19/1299: NOT NULL constraint failed: t4.n"},
+		{callExec, "create index i4 on t4 (n)", "exec: 0 affected, last insert id 0"},
+	},
+	// A select without FROM, which [pair.checkListed] judges, outside a transaction and in both
 	// kinds.
 	"a select without FROM": {
 		{callQuery, "select 1", `query: columns "1" of types "", rows ["int64:1"]`},
@@ -4903,6 +4609,7 @@ var sequences = map[string][]step{
 		{callQuery, "select *", `query: query failed with 1/1: no tables specified`},
 		{callQuery, "select k", `query: query failed with 1/1: no such column: k`},
 		{callQuery, `select 1, "k" || 'a'`, `query: query failed with 1/1: no such column: "k" - should this be a string literal in single-quotes?`},
+		{callQuery, `select "k", "j"`, `query: query failed with 1/1: no such column: "k" - should this be a string literal in single-quotes?`},
 		{callQueryRow, "select 6 * 7", `query row: row ["int64:42"]`},
 		{callPrepareQuery, "select *", `prepare, query: query failed with 1/1: no tables specified`},
 		{callPrepareExec, "select '' || a", `prepare, exec: exec failed with 1/1: no such column: a`},
@@ -6725,7 +6432,7 @@ func TestPair(t *testing.T) {
 	t.Run("should judge select lists and EXISTS writes, QueryRow, multi-run calls, arguments, read-only refusals, runner dispatch, and double-quoted columns", func(t *testing.T) {
 		w := newWorld(t)
 
-		t.Run("checkExists checks RowsAffected and LastInsertId on single-run and multi-run writes", func(t *testing.T) {
+		t.Run("checkListed checks RowsAffected and LastInsertId of writes with EXISTS on single-run and multi-run calls", func(t *testing.T) {
 			p := newPair(t, w, true, nil)
 			defer p.close()
 			for _, src := range []string{t1, t4, "insert into t1 values (1)", "insert into t4 values (1, 'a', 1.5, 1)", "insert into t4 values (2, 'b', 2.5, 2)"} {
@@ -6775,7 +6482,7 @@ func TestPair(t *testing.T) {
 			is.Equal(t, "", p3.compareTables())
 		})
 
-		t.Run("checkExists checks QueryRow value on selects without and with FROM", func(t *testing.T) {
+		t.Run("checkListed checks the QueryRow value of EXISTS on selects without and with FROM", func(t *testing.T) {
 			p := newPair(t, w, true, nil)
 			defer p.close()
 			for _, src := range []string{
@@ -6802,7 +6509,7 @@ func TestPair(t *testing.T) {
 			is.True(t, failure != "", "expected wrong QueryRow value on select exists with FROM to fail")
 		})
 
-		t.Run("multi-run callPrepareExecRuns and unsupported Go arguments in compare, checkSelectList, and checkExists", func(t *testing.T) {
+		t.Run("multi-run callPrepareExecRuns and unsupported Go arguments in compare and checkListed", func(t *testing.T) {
 			y := tally{}
 			p := newPair(t, w, true, y)
 			defer p.close()
@@ -6811,7 +6518,7 @@ func TestPair(t *testing.T) {
 				is.Equal(t, "", failure)
 			}
 
-			// checkSelectList: run 0 excused (division by zero), run 1 wrong must fail.
+			// A select list: run 0 fails by the rules (division by zero), run 1 wrong must fail.
 			const selExpr = "select 10 / ?"
 			selDivZero := run(t, p.s, callExec, selExpr, [][]any{{int64(0)}}, s4qlText)
 			is.True(t, evaluated(selDivZero), selDivZero.String())
@@ -6822,15 +6529,15 @@ func TestPair(t *testing.T) {
 				next:   []outcome{{failed: "exec", err: "1/1: bogus error"}},
 			}
 			failure := p.compare(selExpr, callPrepareExecRuns, false, [][]any{{int64(0)}, {int64(2)}}, wrongRun1, p.o)
-			is.True(t, failure != "", "expected checkSelectList to fail when run 0 is excused and run 1 is wrong")
+			is.True(t, failure != "", "expected checkListed to fail when run 0 fails by the rules and run 1 is wrong")
 
-			// checkSelectList: run 0 ok, run 1 evaluation error must pass.
+			// A select list: run 0 ok, run 1 evaluation error must pass.
 			got, failure := p.stepRuns(selExpr, callPrepareExecRuns, false, [][]any{{int64(2)}, {int64(0)}})
 			is.Equal(t, "", failure)
 			is.Equal(t, "", got.failed, got.String())
 			is.True(t, evaluated(got.next[0]), got.String())
 
-			// checkExists (select): run 0 excused (division by zero), run 1 wrong must fail.
+			// EXISTS: run 0 fails by the rules (division by zero), run 1 wrong must fail.
 			const existsExpr = "select exists (select * from t4 where v1 = 10 / ?)"
 			exDivZero := run(t, p.s, callExec, existsExpr, [][]any{{int64(0)}}, s4qlText)
 			is.True(t, evaluated(exDivZero), exDivZero.String())
@@ -6841,25 +6548,30 @@ func TestPair(t *testing.T) {
 				next:   []outcome{{failed: "exec", err: "1/1: bogus error"}},
 			}
 			failure = p.compare(existsExpr, callPrepareExecRuns, false, [][]any{{int64(0)}, {int64(2)}}, wrongExistsRun1, p.o)
-			is.True(t, failure != "", "expected checkExists to fail when run 0 is excused and run 1 is wrong")
+			is.True(t, failure != "", "expected checkListed to fail on EXISTS when run 0 fails by the rules and run 1 is wrong")
 
-			// checkExists (select): run 0 ok, run 1 evaluation error must pass.
+			// EXISTS: run 0 ok, run 1 evaluation error must pass.
 			got, failure = p.stepRuns(existsExpr, callPrepareExecRuns, false, [][]any{{int64(2)}, {int64(0)}})
 			is.Equal(t, "", failure)
 			is.Equal(t, "", got.failed, got.String())
 			is.True(t, evaluated(got.next[0]), got.String())
 
-			// wrongArguments on run 1 (not run 0) must route to checkArguments and fail.
-			wrongArgRun1 := outcome{
+			// wrongArguments on run 1 (not run 0) is judged by SQLite's count of parameters: s4ql's error
+			// with both numbers passes, and one with another count fails.
+			rightArgRun1 := outcome{
 				call:     callPrepareExecRuns,
 				affected: "1",
 				lastID:   "0",
 				next:     []outcome{{failed: "exec", err: wrongArguments + "2 for a statement with 1 parameter"}},
 			}
+			failure = p.compare(existsExpr, callPrepareExecRuns, false, [][]any{{int64(2)}, {int64(2), int64(3)}}, rightArgRun1, p.o)
+			is.Equal(t, "", failure)
+			wrongArgRun1 := rightArgRun1
+			wrongArgRun1.next = []outcome{{failed: "exec", err: wrongArguments + "2 for a statement with 2 parameters"}}
 			failure = p.compare(existsExpr, callPrepareExecRuns, false, [][]any{{int64(2)}, {int64(2), int64(3)}}, wrongArgRun1, p.o)
-			is.True(t, strings.Contains(failure, "where its check of the text"), failure)
+			is.True(t, strings.Contains(failure, "SQLite counts 1 parameters"), failure)
 
-			// Unsupported Go arguments (NaN, overflowing uint64) route to checkRefused before checkSelectList/checkExists.
+			// Unsupported Go arguments (NaN, overflowing uint64) are refused by the rule before anything else.
 			for _, tc := range []struct {
 				src  string
 				args []any
@@ -6877,7 +6589,7 @@ func TestPair(t *testing.T) {
 				// Accepting an unsupported Go argument instead of refusing it must fail.
 				bogusOk := outcome{call: callQuery, columns: "c", types: "", rows: []string{`["int64:1"]`}}
 				failure = p.compare(tc.src, callQuery, false, [][]any{tc.args}, bogusOk, p.o)
-				is.True(t, strings.Contains(failure, "where the rule gives"), failure)
+				is.True(t, strings.Contains(failure, "the rule refuses the arguments"), failure)
 			}
 		})
 
@@ -6896,18 +6608,18 @@ func TestPair(t *testing.T) {
 				"delete from t4 where exists (select * from t1 where v1 = 'a')",
 				"update t4 set v2 = 'z' where exists (select * from t1 where v1 = 'a')",
 			} {
-				before := y["excused: "+excusedExistsRefusal]
+				before := y["excused: "+excusedListedRefusal]
 				got, failure := p.step(src, callExec, false)
 				is.Equal(t, "", failure, src)
 				is.True(t, got.notSupported(), got.String())
-				is.Equal(t, before+1, y["excused: "+excusedExistsRefusal], src)
+				is.Equal(t, before+1, y["excused: "+excusedListedRefusal], src)
 			}
 			// A write whose where has no type to refuse gets SQLite's error of the write, and no excuse.
-			before := y["excused: "+excusedExistsRefusal]
+			before := y["excused: "+excusedListedRefusal]
 			got, failure := p.step("update t4 set v2 = 1 where exists (select * from t1)", callExec, false)
 			is.Equal(t, "", failure)
 			is.Equal(t, "8/8: attempt to write a readonly database", got.err)
-			is.Equal(t, before, y["excused: "+excusedExistsRefusal])
+			is.Equal(t, before, y["excused: "+excusedListedRefusal])
 			// Negative: a refusal that is no refusal of a type of where, in a read-only transaction, must fail.
 			bogusType := outcome{call: callExec, failed: "exec", err: "s4ql: not supported: bogus"}
 			failure = p.compare("update t4 set v2 = 1 where exists (select * from t1)", callExec, false, [][]any{nil}, bogusType, inTx{Tx: p.tx.o, outer: p.o})
@@ -6924,7 +6636,7 @@ func TestPair(t *testing.T) {
 			is.Equal(t, "", failure)
 		})
 
-		t.Run("shared inTx, RETURNING, and unpinned pool runner dispatch in checkSelectList and checkExists", func(t *testing.T) {
+		t.Run("shared inTx, RETURNING, and unpinned pool runner dispatch in checkListed", func(t *testing.T) {
 			// RETURNING through callExec after a prior statement with a different RowsAffected count.
 			p := newPair(t, w, true, nil)
 			defer p.close()
@@ -6963,17 +6675,18 @@ func TestPair(t *testing.T) {
 			is.Equal(t, "", failure)
 			_, failure = pu.step("insert into tx_only values (1)", callExec, false)
 			is.Equal(t, "", failure)
+			// They are judged by the rules on the tables of the transaction, and need no excuse.
 			beforeOutside := y["excused: "+excusedOutside]
 			_, failure = pu.step("select k + 1 from tx_only", callStmtQuery, false)
 			is.Equal(t, "", failure)
 			_, failure = pu.step("select exists (select * from tx_only)", callStmtQuery, false)
 			is.Equal(t, "", failure)
-			is.Equal(t, beforeOutside+2, y["excused: "+excusedOutside])
+			is.Equal(t, beforeOutside, y["excused: "+excusedOutside])
 			_, failure = pu.step("", callRollback, false)
 			is.Equal(t, "", failure)
 		})
 
-		t.Run("checkExists verifies actual missing double-quoted column", func(t *testing.T) {
+		t.Run("checkListed gives the pinned build's error of a missing double-quoted column", func(t *testing.T) {
 			y := tally{}
 			p := newPair(t, w, true, y)
 			defer p.close()
@@ -7016,12 +6729,13 @@ func TestPair(t *testing.T) {
 				{src: `delete from t4 where "nope" = 1 and exists (select * from t1)`, c: callExec},
 				{src: `update t4 set v2 = 'z' where exists (select "nope" + 1 from t1)`, c: callExec},
 			} {
-				before := y["excused: "+excusedQuoted]
+				const pinned = "reached: listed: SQLite's error when it prepares the text"
+				before := y[pinned]
 				got, failure := pPos.step(tc.src, tc.c, false)
 				is.Equal(t, "", failure, tc.src)
 				name := cmp.Or(tc.name, "nope")
 				is.Equal(t, fmt.Sprintf(`1/1: no such column: "%v" - should this be a string literal in single-quotes?`, name), got.err, tc.src)
-				is.Equal(t, before+1, y["excused: "+excusedQuoted], tc.src)
+				is.Equal(t, before+1, y[pinned], tc.src)
 			}
 		})
 	})
@@ -7259,10 +6973,6 @@ func TestGenerated(t *testing.T) {
 	runs := map[string]map[string]int{}
 	var names []string
 	for _, p := range stmttest.Profiles {
-		if p == stmttest.SelectList {
-			// The comparison does not judge the select list of its sequences yet.
-			continue
-		}
 		y := tally{}
 		runs[p.Name], names = y, append(names, p.Name)
 		n := generatedOf(p)
@@ -7299,8 +7009,10 @@ func TestGenerated(t *testing.T) {
 	// profile of the WHERE reaches about 3 times in 100; an insert of NULL beside a value of another
 	// type in a column that does not take NULL, which the profiles reach 6 times in all, mixed twice;
 	// and an insert with two faults, one a value of another type, which mixed, order, arithmetic, and
-	// several reach twice each.
+	// several reach twice each; and a write with EXISTS that fails by the rules, which the profile of
+	// the select list reaches twice.
 	for _, kind := range []string{
+		"reached: listed: a write failed by the rules",
 		"reached: value on the left of != finds rows",
 		"reached: WHERE with a column that the table does not have under IS NULL or IS NOT NULL, alone no such column",
 		"reached: insert of NULL beside a value of another type NOT NULL constraint failed",
@@ -7354,7 +7066,9 @@ func TestGenerated(t *testing.T) {
 // last statement has RETURNING and whose result in mattn is the count of the statement before, which
 // [pair.several] excuses, and for an evaluation error after a statement ran, each reached about once
 // in twenty sequences. The profile of the upserts runs 60 for its evaluation errors on a conflict
-// and its DO UPDATE whose WHERE is false, each reached a few times in twenty sequences.
+// and its DO UPDATE whose WHERE is false, each reached a few times in twenty sequences. The profile
+// of the select list runs 120 for a failure at a later row, a key of a sort that fails, and a write
+// with EXISTS that fails by the rules, each reached a few times in twenty sequences.
 func generatedOf(p *stmttest.Profile) uint64 {
 	switch p {
 	case stmttest.Mixed:
@@ -7385,6 +7099,8 @@ func generatedOf(p *stmttest.Profile) uint64 {
 		return 80
 	case stmttest.Upserts:
 		return 60
+	case stmttest.SelectList:
+		return 120
 	}
 	return 13
 }
