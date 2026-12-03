@@ -2203,6 +2203,7 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		}
 		u := &upsert{insert: i, nothing: p.Conflict.Action == stmt.DoNothing, bugs: b}
 		if !u.nothing {
+			// Of the planted bugs, DO UPDATE takes only its own, and none of those of an update.
 			planted := bugs{partsOnConflict: b.partsOnConflict}
 			if u.set, u.where, err = (build{r: w, args: args, limit: limit, how: how, bugs: planted}).doUpdate(ctx, w, t, p.Conflict, conflictPositions, u.checkTypes); err != nil {
 				return nil, err

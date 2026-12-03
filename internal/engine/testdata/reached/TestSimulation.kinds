@@ -271,9 +271,10 @@
 5	upserts with DO UPDATE that succeeded and changed no row
 214	upserts with SQLite's error
 5	upserts with an evaluation error
-38	upserts refused by the rule of exact types
+38	upserts refused by s4ql's rules
 12	upserts that change no row, compared with SQLite
 33	upserts of their own whose count of changes is compared with SQLite
 72	upserts in a transaction whose count of changes is compared with SQLite
 38	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
 5	upserts judged by the rules: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
+33	upserts of their own in the log, checked by the rules
