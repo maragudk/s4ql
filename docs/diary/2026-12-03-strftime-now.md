@@ -1,0 +1,145 @@
+# Diary: `strftime` of the current time
+
+goqite sets its timestamps with `strftime('%Y-%m-%dT%H:%M:%fZ')`, in column defaults and in updates. This piece of work makes s4ql compute `strftime(format)` and `strftime(format, 'now')` from the host's clock, read once per statement, with every format specifier of SQLite 3.54.1, wherever `lower` and `hex` work. `default (expression)` is the next builder's.
+
+## Step 1: the statement pass and a VFS with a clock for the oracle
+
+**Author:** builder (strftime-now)
+
+### Prompt Context
+
+**Verbatim prompt:** The lead's brief "`strftime` of the current time", which opens: "You build one piece of the Go project s4ql ... The milestone is to run the web framework glue with the queue goqite on s4ql. goqite's table sets its timestamps with `strftime('%Y-%m-%dT%H:%M:%fZ')`, in column defaults and in updates. ... The product owner, Markus, agreed on 2026-12-02 that after the select list come date functions and then `default (expression)`." The lead had proposed "build 1 next ... Then 2 and 3", where 2 was "Date functions with 'now': strftime and julianday", and Markus answered: "Leave out count(*) for now, otherwise agreed". The brief narrows it to `strftime(format)` and `strftime(format, 'now')`, with every specifier, the clock read once per statement through `host.Host`, refusals with messages of their own, and judging 'now' against the oracle exactly, not by timing.
+**Interpretation:** accept the two forms of strftime in the pass, evaluate them in `internal/expr` from an instant that the engine reads once per statement from `host.Host.Wall`, and give the oracle of the tests the same instant, preferably through a VFS whose clock a test sets.
+**Inferred intent:** goqite's timestamps work on s4ql, and the answer is SQLite's to the byte for the same instant, which tests can check exactly.
+
+### What I did
+
+Read the spec, `docs/todo/expressions.md`, `docs/todo/text-functions.md`, `docs/todo/refusals.md`, and the roadmap's sections. Read `strftimeFunc`, `isDate`, `parseDateOrTime`, `setDateTimeToCurrent`, `computeJD`, `computeYMD`, `computeHMS`, and the `daysAfter...` helpers in `/internal/sqlite/c/sqlite3.c`.
+
+- `/internal/sqlite/clockvfs`: a VFS that wraps SQLite's default VFS, passes every method to it with the real VFS as its argument, and answers `xCurrentTimeInt64` and `xCurrentTime` from a value that `VFS.Set` stores atomically. It is a package of its own beside `faultvfs`; the binding `internal/sqlite` is unchanged. `clockvfs.JulianMillis` is SQLite's own conversion of the Unix VFS: `24405875*8640000 + t.UnixMilli()`.
+- `/internal/sql/stmt`: `FuncStrftime`, read by `recognizer.call` with one argument or with a second that is the string literal 'now' in any case of its ASCII letters (`isNow`). The typed form drops the 'now'. New refusals: `strftime without a format`, `time value other than 'now'`, `modifier of strftime`, `date and time function other than strftime`; the old `function other than lower or hex` is now `function other than lower, hex, or strftime`. 41 cases in `TestCheck`, the README's vocabulary, and the allow list (`FuncCall.Commas`).
+- The pass's tests open SQLite through one `clockvfs` VFS whose clock stands still (`clock` in `stmt_test.go`), since `checkMeaning` runs a supported text twice and compares.
+
+### Why
+
+The engine reads the instant from the host, and the oracle must see the same instant for any pair to compare `strftime` exactly. A VFS is the only seam SQLite offers for its clock (`sqlite3StmtCurrentTime` calls `sqlite3OsCurrentTimeInt64` of the connection's VFS, once per run of a statement, cached in `Vdbe.iCurrentTime`).
+
+### What worked
+
+Copying faultvfs's pattern: C that sees only `sqlite3.h` and reaches SQLite through function pointers. Passing the real VFS to every delegated method avoids any question of whether the Unix VFS depends on the identity of its `sqlite3_vfs`.
+
+### What didn't work
+
+- `go test ./internal/sql/stmt/` failed in `FuzzCheck` once the pass took strftime: `Expected "text "2026-12-03T19:21:41.178Z"; ", but got "text "2026-12-03T19:21:41.179Z"; "` for `select strftime('%Y-%m-%dT%H:%M:%fZ')`, because `checkMeaning` runs a text twice on SQLite's real clock. Fixed with the standing clock.
+- `TestAllowList`: `"update t set v = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where k = ?" is supported, and has FuncCall.Commas, which slices 1 to 15, ... do not have`. Allowed now.
+- My first test of the VFS compared `julianday('now') * 86400000` with the instant's milliseconds, which fails at 9999-12-31 23:59:59.999 because the product does not round back exactly; it compares `julianday('now')` with the bound real now.
+- Heredocs with quotes in a Bash call are refused by the sandbox's worktree check ("this command is too complex to verify"); scripts go in the scratchpad and run as plain commands.
+
+### What I learned
+
+- SQLite reads 'now' as `sqlite3StrICmp(zDate, "now")`: any case of the ASCII letters, no space before or after (`' now'` and `'now '` give NULL). `strftime()` with no argument is NULL, not an error, since strftime takes any number of arguments.
+- `strftime(f)` goes through `isDate` with no argument, which returns after `setDateTimeToCurrent` without checking the range; `strftime(f, 'now')` checks `validJulianDay`. So outside years -4713 to 9999 they differ in SQLite (the first computes from a cleared date); s4ql treats both alike (see the next step).
+- Passing an instant explicitly as the real `iJD/86400000.0` gives the same text as 'now' at that instant for every specifier, at the five instants of `TestVFS` (epoch, year 0001, year 0000, 9999-12-31 23:59:59.999, and one with 5 ms).
+
+### What was tricky
+
+Where a test of the pass runs a statement twice: `checkMeaning` compares two runs, so any non-deterministic function would fail it; a standing clock makes 'now' deterministic there without excusing anything.
+
+### What warrants review
+
+`recognizer.call` in `/internal/sql/stmt/recognize.go`: the order of refusals inside a strftime (format first, then the time value at its first token, then the first modifier after its comma), and `isNow`.
+
+### Future work
+
+The evaluator, the engine, the driver, and the checks follow in the next steps.
+
+## Step 2: the evaluator
+
+**Author:** builder (strftime-now)
+
+### Prompt Context
+
+**Verbatim prompt:** (the brief of Step 1) "Every specifier of SQLite 3.54.1 gives SQLite's exact text. An unknown specifier gives NULL. The format may be any supported text expression; a null format gives null; a non-text format is refused before computing. The length limit holds."
+**Interpretation:** compute strftime in `internal/expr` from the statement's time, byte for byte as `strftimeFunc` does, and check it against SQLite for the instant passed explicitly and for 'now' through `clockvfs`.
+**Inferred intent:** no specifier, instant, or limit where s4ql's text differs from SQLite's.
+
+### What I did
+
+- `/internal/expr/strftime.go`: `julianMillis` (SQLite's iJD from the Unix milliseconds, rounded down), `dateOf` and `ymd` (computeYMD with the same int and double arithmetic), `daysAfterJan01` (computeJD of January 1 at the same time of day, done in integers), and `strftime`, one case per specifier. `%f` is written from the integer milliseconds, `%J` with `strconv.FormatFloat(..., 'g', 16, 64)`.
+- `/internal/expr/expr.go`: `placeStrftime`, `Bind(args, limit, now func() time.Time)`, which calls `now` once, after every refusal, and only if the program has a strftime (`readsTime`); a NULL format gives NULL before the time is looked at; a time outside SQLite's range (iJD from 1 to 464269060799999) is the new `expr.ErrTimeRange`, an evaluation error; a text as long as the limit is `ErrTooLong`.
+- `/internal/expr/strftime_test.go`: every specifier and combined formats at 34 instants (epoch, the millisecond before it, 1900, leap days 2000 and 2024, 1900-02-28, 2100-03-01, the last millisecond of 2026, the ISO week edges 2008/2009, 2020/2021, 2024/2025, 2009/2010, years 0001, 0000, -0001, 9999, iJD 1, 8640000, 8640001, milliseconds with no exact double, the hours that turn %I and %p, sub-millisecond times before and after 1970, a time in CET), each compared with SQLite's 'now' and with SQLite at the instant passed as a real; every millisecond of one minute; every minute of one day; eight days around January 1 of every year from -4712 to 9999; 100,000 random instants over the whole range; the out-of-range instants; NULL formats; the length limit at 30, 100, and 1000; refused types; and the reads of the clock.
+
+### Why
+
+goqite's `%f` and the week specifiers are where a hand port goes wrong (rounding of a double, the Thursday of the ISO week, `daysAfterJan01` through `computeJD`), so the tests sweep where those edges are rather than sample them.
+
+### What worked
+
+Porting the C arithmetic literally, with Go's int and float64 for C's int and double: the year-edge sweep over 14,712 years and the random 100,000 agree with SQLite on the first run.
+
+### What didn't work
+
+- My first length test expected SQLite's error for a text exactly as long as the limit: `Expected "string or blob too big", but got "2026-12-032026-12-032026-12-03"` for `%F%F%F` under a limit of 30. `sqlite3StrAccumEnlarge` fails only when it has to grow past the limit for the terminating byte, and macOS's allocator had given room for it already; `sqlite3 :memory:` with `.limit length 30` gives `length(strftime('%F%F%F'))` = 30 too. s4ql gives `ErrTooLong` there, as for lower and ||, and the test accepts either answer from SQLite at exactly the limit, and only the error beyond it.
+- `Reset` of the binding repeats the step's error, so the oracle helper's `is.NotError(t, s.Reset())` failed with `sqlite: string or blob too big (code 18)`.
+
+### What I learned
+
+- SQLite's `'now'` reading is `sqlite3StrICmp`, so ASCII case only; `strftime(f)` without a time value skips `validJulianDay`, `strftime(f, 'now')` checks it: at iJD 0 and beyond 9999 SQLite gives NULL for 'now'. s4ql gives `ErrTimeRange` for both forms there, since NULL for a clock that is wrong would hide the fault.
+
+### What was tricky
+
+The planted faults (below) showed that the instants I first picked would have missed a `%V` that skips the Thursday: only the year-edge sweep and the random sample caught it at the first run's instants.
+
+### What warrants review
+
+`daysAfterJan01` in `/internal/expr/strftime.go`: SQLite computes January 1 with a double; the integer form `(2*(x1+x2+1+b)-3049) * 43200000` equals `(x1+x2+1+b-1524.5) * 86400000` exactly. The year-edge sweep is the evidence.
+
+### Future work
+
+None for the evaluator.
+
+## Step 3: the engine's clock
+
+**Author:** builder (strftime-now)
+
+### Prompt Context
+
+**Verbatim prompt:** (the brief of Step 1) "It is read once per statement at its start, from `host.Host`. Every strftime in the statement and its subqueries sees that one instant, also over many rows. Each run of a prepared statement and each statement of a transaction re-reads it."
+**Interpretation:** the report of each statement run holds the time; every bind of an expression of the statement takes it from there.
+**Inferred intent:** one statement, one instant, as in SQLite; a new instant for every statement run.
+
+### What I did
+
+- `/internal/engine/telemetry.go`: `report.clock`, which reads `host.Wall` at its first call and gives the same time afterwards. It is not an attribute of the span or the event.
+- `/internal/engine/operator.go`, `expression.go`, `results.go`, `subquery.go`, `upsert.go`, `engine.go`, `tx.go`: `buildQuery`, `buildSink`, `build`, `update.bind`, and `bindExpression` carry `now func() time.Time`, which `expr.Program.Bind` calls.
+- Tests: the instances of `/internal/engine` get a `clock` that stands at `standing` (2026-12-03 12:34:56.789 UTC) and can tick by a step at each read (`instance.clocked`); every `oracle` opens SQLite through its own `clockvfs` VFS at the same time (`oracle.setClock`). `TestEngine_strftime` in `/internal/engine/expression_test.go`; strftime seeds in `fuzzSQL`.
+
+### Why
+
+SQLite reads its clock at the first use in a statement run and caches it in `Vdbe.iCurrentTime`; reading at the first bind does the same, and a statement without strftime reads nothing.
+
+### What worked
+
+The standing clocks made every existing pair exact without excuses: a plant that moves the oracle's clock by one millisecond fails FuzzSQL and FuzzSQL_core at once.
+
+### What didn't work
+
+- Reading the clock unconditionally at the start of each statement failed `TestReport_span`: `trace_internal_test.go:497: the wall clock is read`, which holds that an engine without a tracer never reads the wall clock. The clock is read lazily now, which is also what SQLite does.
+- Reading it in `bindExpression` before `Bind` meant that a refused argument (`strftime(?)` with an integer) had read the clock; `Bind` takes the function and calls it after its refusals.
+- Several shapes I first wrote in the engine test are not supported, and the test said so: `OR`, a subquery whose result is not a column, `value compared with a value`, `DISTINCT`, an ordering term other than a column.
+
+### What I learned
+
+The pass gives no SQLite error for a wrong number of arguments of strftime: SQLite has none below 1,001 arguments, and with 1,001 the pass refuses the third (`modifier of strftime`) before SQLite's `too many arguments on function strftime` could apply.
+
+### What was tricky
+
+The engine's tests build engines in three places (`instance.open`, `newMemoryInstance`, `sameDirections`); all go through `instance.clocked`. `TestSimulation` builds its own and is left alone; it generates no strftime.
+
+### What warrants review
+
+That every place that binds an expression gets the report's clock: `grep -n "bindExpression(" internal/engine/*.go`.
+
+### Future work
+
+The driver's tests and the crosscheck module follow.
