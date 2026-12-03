@@ -204,10 +204,14 @@ var aliases = []string{"n", "e", "x1", `"n"`, "N", `"two words"`}
 // list has from one to four result columns: * one time in sixteen, a column of the shape three times
 // in sixteen, an earlier result column again one time in sixteen, and otherwise a value, as
 // [Sequence.listValue] draws it. One result column in two that is not * has an alias, as
-// [Sequence.alias] draws it. The select list is kept in listed, for the ORDER BY and the WHERE.
+// [Sequence.alias] draws it. One select in three of a table with a column of a number gets, at the
+// end, a division that fails at the row of a value that an insert gave the column, as
+// [Sequence.divisionAtRow] draws it, with an alias one time in two, kept in atRow, and then one time
+// in two no WHERE but its EXISTS, as [Sequence.existsHooks] says. The select list is
+// kept in listed, for the ORDER BY and the WHERE.
 func (q *Sequence) results(table stmt.Name) ([]stmt.ResultColumn, bool) {
 	r, p := q.rSelectList, q.profile
-	q.listed = nil
+	q.listed, q.divided, q.atRow = nil, false, ""
 	if r.IntN(4) >= p.SelectList {
 		return nil, false
 	}
@@ -237,14 +241,23 @@ func (q *Sequence) results(table stmt.Name) ([]stmt.ResultColumn, bool) {
 		}
 		list = append(list, rc)
 	}
-	if numbers := append(q.columnsOf(shape, classInteger), q.columnsOf(shape, classReal)...); !without && len(numbers) > 0 && r.IntN(3) == 0 {
+	if numbers := append(q.columnsOf(shape, classInteger), q.columnsOf(shape, classReal)...); !without && len(numbers) > 0 && r.IntN(3) != 0 {
 		// A value that fails at a row that may come after others, more often than arithmetic draws
 		// one.
-		if e, ok := q.divisionAtRow(r, numbers[r.IntN(len(numbers))]); ok {
-			list = append(list, stmt.ResultColumn{Value: stmt.Term{Expression: e}})
+		if e, ok := q.divisionAtRow(r, table, numbers[r.IntN(len(numbers))]); ok {
+			rc := stmt.ResultColumn{Value: stmt.Term{Expression: e}}
+			q.divided = true
+			if r.IntN(2) == 0 {
+				// An alias, which the ORDER BY may sort by, so that the key fails before any row.
+				rc.Alias.Raw = q.alias(r, shape, list)
+				q.atRow = rc.Alias.Raw
+			}
+			list = append(list, rc)
 		}
 	}
-	if !without {
+	if without {
+		q.divided, q.atRow = false, ""
+	} else {
 		q.listed = list
 	}
 	return list, without
@@ -287,7 +300,7 @@ func (q *Sequence) listValue(r Rand, table stmt.Name, shape []stmt.Column) stmt.
 		}
 		return stmt.Term{Value: q.valueOf(r, Types[1+r.IntN(len(Types)-1)])}
 	case 1, 6:
-		return stmt.Term{Expression: q.listArithmetic(r, shape)}
+		return stmt.Term{Expression: q.listArithmetic(r, table, shape)}
 	case 2:
 		return stmt.Term{Expression: q.listText(r, table, shape)}
 	case 3:
@@ -299,8 +312,9 @@ func (q *Sequence) listValue(r Rand, table stmt.Name, shape []stmt.Column) stmt.
 	return stmt.Term{Expression: stmt.Expression{Kind: stmt.ExprExists, Subquery: q.existsSelect(r, table)}}
 }
 
-// listArithmetic of the shape, or without a column for none: as [Sequence.listValue] says.
-func (q *Sequence) listArithmetic(r Rand, shape []stmt.Column) stmt.Expression {
+// listArithmetic of a select of table of the shape, or without a column for none: as
+// [Sequence.listValue] says.
+func (q *Sequence) listArithmetic(r Rand, table stmt.Name, shape []stmt.Column) stmt.Expression {
 	numbers := append(q.columnsOf(shape, classInteger), q.columnsOf(shape, classReal)...)
 	if len(numbers) == 0 || r.IntN(4) == 0 {
 		class := []string{classInteger, classReal}[r.IntN(2)]
@@ -323,7 +337,7 @@ func (q *Sequence) listArithmetic(r Rand, shape []stmt.Column) stmt.Expression {
 	case 0, 1:
 		return q.failing(r, shape, class, raw)
 	case 5, 6:
-		if e, ok := q.divisionAtRow(r, c); ok {
+		if e, ok := q.divisionAtRow(r, table, c); ok {
 			return e
 		}
 	case 2:
@@ -334,9 +348,10 @@ func (q *Sequence) listArithmetic(r Rand, shape []stmt.Column) stmt.Expression {
 	return operatorNode(stmt.ExprNegate, x)
 }
 
-// divisionAtRow of the column c, of a number: a division by zero at the row of a value that an insert
-// gave the column, which may come after other rows, and false where no insert gave it one.
-func (q *Sequence) divisionAtRow(r Rand, c stmt.Column) (stmt.Expression, bool) {
+// divisionAtRow of the column c, of a number, of table: a division by zero at the row of a value that
+// an insert gave the column of table, which may come after other rows, and false where no insert gave
+// it one.
+func (q *Sequence) divisionAtRow(r Rand, table stmt.Name, c stmt.Column) (stmt.Expression, bool) {
 	class := classOf(&c, nil)
 	names := []string{c.Name.Value}
 	if fold := c.Name.Fold(); fold != c.Name.Value {
@@ -346,7 +361,7 @@ func (q *Sequence) divisionAtRow(r Rand, c stmt.Column) (stmt.Expression, bool) 
 	// its name.
 	var stored []stmt.Value
 	for _, name := range names {
-		for _, v := range q.storedOf(name) {
+		for _, v := range q.stored[[2]string{table.Fold(), name}] {
 			// A value far from 0 would overflow the subtraction at other rows than its own.
 			switch v := v.(type) {
 			case stmt.Integer:
@@ -430,7 +445,7 @@ func (q *Sequence) listOperand(r Rand, table stmt.Name, shape []stmt.Column) stm
 	case n < 2 && len(shape) > 0:
 		return columnNode(q.spell(r, shape[r.IntN(len(shape))].Name.Value))
 	case n == 2:
-		return q.listArithmetic(r, shape)
+		return q.listArithmetic(r, table, shape)
 	case n == 3:
 		return q.listText(r, table, shape)
 	}
@@ -571,19 +586,26 @@ func (q *Sequence) existsWhere(table stmt.Name, cs []stmt.Condition) []stmt.Cond
 }
 
 // existsHooks wraps the hooks of the WHERE of a select, an update, and a delete, so that they give
-// the conditions of EXISTS that [Sequence.existsWhere] adds.
+// the conditions of EXISTS that [Sequence.existsWhere] adds, and for a select with a division of
+// [Sequence.divisionAtRow] one time in two those alone.
 func (q *Sequence) existsHooks() {
 	where, update, del := q.g.Where, q.g.Update, q.g.Delete
 	q.g.Where = func(table stmt.Name) []stmt.Condition {
-		return q.existsWhere(table, where(table))
+		cs := where(table)
+		if q.divided && q.rSelectList.IntN(2) == 0 {
+			// A select with a division that fails at a row reads every row one time in two, so that the
+			// row may come after others.
+			cs = nil
+		}
+		return q.existsWhere(table, cs)
 	}
 	q.g.Update = func(table stmt.Name) ([]stmt.Assignment, []stmt.Condition) {
 		set, cs := update(table)
-		q.listed = nil
+		q.listed, q.divided, q.atRow = nil, false, ""
 		return set, q.existsWhere(table, cs)
 	}
 	q.g.Delete = func(table stmt.Name) []stmt.Condition {
-		q.listed = nil
+		q.listed, q.divided, q.atRow = nil, false, ""
 		return q.existsWhere(table, del(table))
 	}
 	order := q.g.Order
@@ -594,8 +616,9 @@ func (q *Sequence) existsHooks() {
 }
 
 // aliasOrder gives the ORDER BY columns of a select of table with a LIMIT or none, whose select list
-// is listed: one time in two, where an alias of a result column before any * is there, with one or
-// two such aliases first, each ascending or descending, and then the columns, but those of a name of
+// is listed: one time in two, where there is atRow, that alias first; one time in two, where an alias
+// of a result column before any * is there, one or two such aliases next, each ascending or
+// descending; and then the columns, but those of a name of
 // one of the aliases, and then, if it has a LIMIT and the key is not among them, the key, which
 // [Sequence.keyed] gave too; an alias of a column of the key counts as the key.
 func (q *Sequence) aliasOrder(table stmt.Name, columns []stmt.OrderColumn, limit stmt.Term) []stmt.OrderColumn {
@@ -610,6 +633,10 @@ func (q *Sequence) aliasOrder(table stmt.Name, columns []stmt.OrderColumn, limit
 		}
 	}
 	var by []stmt.OrderColumn
+	if q.atRow != "" && len(q.atRow) <= LengthLimit && r.IntN(2) == 0 {
+		// The alias of a division that fails at a row, so that a key of the sort fails.
+		by = append(by, stmt.OrderColumn{Name: stmt.Name{Raw: q.atRow}, Descending: r.IntN(2) == 0})
+	}
 	if len(named) > 0 && r.IntN(2) == 0 {
 		for range 1 + r.IntN(2) {
 			rc := named[r.IntN(len(named))]

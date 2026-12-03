@@ -2,6 +2,7 @@ package stmttest
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -166,6 +167,28 @@ func TestSequence_selectList(t *testing.T) {
 			"EXISTS alone in the WHERE of an update", "EXISTS beside conditions in the WHERE of an update",
 			"EXISTS alone in the WHERE of a delete", "EXISTS beside conditions in the WHERE of a delete"} {
 			is.True(t, counts[kind] >= 10, kind)
+		}
+	})
+
+	t.Run("should write a text of SelectListRefused without a verb as it is, which the pass refuses", func(t *testing.T) {
+		seen := map[string]bool{}
+		for k := range uint64(40) {
+			q, err := newSequence(SelectList.Seed(k), SelectList)
+			is.NotError(t, err)
+			for range 400 {
+				c := q.Next()
+				is.True(t, !strings.Contains(c.Src, "%!"), c.Src)
+				if slices.Contains(SelectListRefused, c.Src) {
+					seen[c.Src] = true
+					_, err := stmt.Check(c.Src)
+					is.True(t, err != nil && strings.Contains(err.Error(), "not supported"), c.Src)
+				}
+			}
+		}
+		for _, form := range SelectListRefused {
+			if !strings.Contains(form, "%") {
+				is.True(t, seen[form], form)
+			}
 		}
 	})
 }

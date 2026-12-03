@@ -86,6 +86,10 @@ type Sequence struct {
 	// listed is the select list that [Sequence.results] gave the select that the sequence writes, or
 	// nil.
 	listed []stmt.ResultColumn
+	// divided reports whether [Sequence.results] put a division of [Sequence.divisionAtRow] at the end
+	// of listed, and atRow is its alias, or "".
+	divided bool
+	atRow   string
 	// refused reports whether [Sequence.aliasOrder] wrote a fault that the statement pass refuses, so
 	// that the statement is not [Call.Supported].
 	refused bool
@@ -2686,7 +2690,14 @@ func (q *Sequence) next() Call {
 		// A text that the statement pass refuses in or around its select list.
 		r := q.rSelectList
 		form := SelectListRefused[r.IntN(len(SelectListRefused))]
-		return Call{Src: fmt.Sprintf(form, q.tables[r.IntN(len(q.tables))], q.columns[r.IntN(len(q.columns))]), Query: r.IntN(2) == 0}
+		c := Call{Src: form}
+		table, column := q.tables[r.IntN(len(q.tables))], q.columns[r.IntN(len(q.columns))]
+		// Sprintf would add the arguments that a form without a verb does not use to its text.
+		if strings.Contains(form, "%") {
+			c.Src = fmt.Sprintf(form, table, column)
+		}
+		c.Query = r.IntN(2) == 0
+		return c
 	}
 	if p.Others > 0 && q.rOthers.IntN(p.Others) == 0 {
 		r := q.rOthers

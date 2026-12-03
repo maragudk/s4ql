@@ -1064,17 +1064,17 @@
 5	reached: upsert with excluded.c in DO UPDATE refused for DO UPDATE
 # The select list and EXISTS of the generated workload, of 2026-12-03, which pair.listedOutcome
 # counts by the outcome that the rules give, on the instance and on the other instance: a third of
-# the totals that day.
+# the totals that day, after the generator drew more failures at a later row and of a key of a sort.
 26	reached: listed: EXISTS failed before any row
-286	reached: listed: EXISTS gave 0
-207	reached: listed: EXISTS gave 1
-2	reached: listed: a failure at a later row
-18	reached: listed: a failure at the first row
-1	reached: listed: a key of the sort failed
-8	reached: listed: a literal or an argument too long
+280	reached: listed: EXISTS gave 0
+209	reached: listed: EXISTS gave 1
+10	reached: listed: a failure at a later row
+37	reached: listed: a failure at the first row
+6	reached: listed: a key of the sort failed
+7	reached: listed: a literal or an argument too long
 4	reached: listed: a scalar subquery failed before any row
-11	reached: listed: a select of LIMIT 0
-28	reached: listed: a select sorted by an alias of an expression
+14	reached: listed: a select of LIMIT 0
+30	reached: listed: a select sorted by an alias of an expression
 52	reached: listed: a select without FROM
-179	reached: listed: no row
-103	reached: listed: rows
+171	reached: listed: no row
+98	reached: listed: rows
