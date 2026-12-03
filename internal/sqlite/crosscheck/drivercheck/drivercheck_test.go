@@ -6523,8 +6523,10 @@ func TestGenerated(t *testing.T) {
 	// profile of the WHERE reaches about 3 times in 100; an insert of NULL beside a value of another
 	// type in a column that does not take NULL, which the profiles reach 6 times in all, mixed twice;
 	// and an insert with two faults, one a value of another type, which mixed, order, arithmetic, and
-	// several reach twice each.
+	// several reach twice each; and a write with EXISTS that fails by the rules, which the profile of
+	// the select list reaches twice.
 	for _, kind := range []string{
+		"reached: listed: a write failed by the rules",
 		"reached: value on the left of != finds rows",
 		"reached: WHERE with a column that the table does not have under IS NULL or IS NOT NULL, alone no such column",
 		"reached: insert of NULL beside a value of another type NOT NULL constraint failed",
@@ -6578,7 +6580,9 @@ func TestGenerated(t *testing.T) {
 // last statement has RETURNING and whose result in mattn is the count of the statement before, which
 // [pair.several] excuses, and for an evaluation error after a statement ran, each reached about once
 // in twenty sequences. The profile of the upserts runs 60 for its evaluation errors on a conflict
-// and its DO UPDATE whose WHERE is false, each reached a few times in twenty sequences.
+// and its DO UPDATE whose WHERE is false, each reached a few times in twenty sequences. The profile
+// of the select list runs 120 for a failure at a later row, a key of a sort that fails, and a write
+// with EXISTS that fails by the rules, each reached a few times in twenty sequences.
 func generatedOf(p *stmttest.Profile) uint64 {
 	switch p {
 	case stmttest.Mixed:
@@ -6609,6 +6613,8 @@ func generatedOf(p *stmttest.Profile) uint64 {
 		return 80
 	case stmttest.Upserts:
 		return 60
+	case stmttest.SelectList:
+		return 120
 	}
 	return 13
 }

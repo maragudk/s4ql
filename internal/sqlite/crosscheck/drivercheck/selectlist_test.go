@@ -53,10 +53,17 @@ func (p *pair) checkListed(src string, c call, s stmt.Statement, runs [][]any, g
 		return fmt.Sprintf("%q with %v runs: s4ql gives %v", src, len(runs), got)
 	}
 	p.y.compared()
+	_, inTransaction := o.(inTx)
 	for i, r := range got.runs() {
 		r.next = nil
 		if why := p.listedRun(src, c, s, runs[i], r, o); why != "" {
 			return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and %v", src, runs[i], r.full(), why)
+		}
+		if i > 0 {
+			p.y.reached("listed: a prepared statement run again")
+		}
+		if p.tx != nil && (inTransaction || p.pinned) {
+			p.y.reached("listed: in a " + p.tx.kind())
 		}
 	}
 	return ""
