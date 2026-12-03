@@ -106,6 +106,25 @@ func TestVFS(t *testing.T) {
 		is.Equal(t, "00.003", s.ColumnText(0))
 	})
 
+	t.Run("should read the time as the default VFS reads the system's clock", func(t *testing.T) {
+		real, err := sqlite.Open(":memory:")
+		is.NotError(t, err)
+		t.Cleanup(func() { _ = real.Close() })
+		v := newVFS(t, time.Time{})
+		c := open(t, v)
+		const now = "select strftime('%Y-%m-%d %H:%M:%f')"
+
+		before := time.Now()
+		got := texts(t, real, now)[0]
+		after := time.Now()
+
+		v.Set(before)
+		low := texts(t, c, now)[0]
+		v.Set(after)
+		high := texts(t, c, now)[0]
+		is.True(t, low <= got && got <= high, low, got, high)
+	})
+
 	t.Run("should keep the clocks of two VFS apart", func(t *testing.T) {
 		a := open(t, newVFS(t, time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)))
 		b := open(t, newVFS(t, time.Date(2002, 1, 1, 0, 0, 0, 0, time.UTC)))

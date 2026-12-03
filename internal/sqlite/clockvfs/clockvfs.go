@@ -5,8 +5,7 @@
 // sees 'now' as the time that the test set, to the millisecond.
 //
 // The C code needs only the types of sqlite3.h, and reaches SQLite through the function pointers of
-// the default VFS, so it links no second copy of SQLite. Only tests use it, as an oracle whose clock
-// is that of s4ql's side of a comparison; the cache never does.
+// the default VFS, so it links no second copy of SQLite.
 package clockvfs
 
 /*
@@ -68,7 +67,8 @@ static int s4ql_current_time(sqlite3_vfs *vfs, double *now) {
 
 // s4ql_clock_new VFS that wraps base, which has a version of 2 at the least, and is named by its
 // address, with the clock at now. It returns NULL if memory runs out. The VFS has no methods of
-// version 3, so SQLite looks no system call up through it.
+// version 3, so SQLite looks no system call up through it, and none of loading a library, which
+// SQLite, built with SQLITE_OMIT_LOAD_EXTENSION, never calls.
 static s4ql_clock *s4ql_clock_new(sqlite3_vfs *base, sqlite3_int64 now) {
 	s4ql_clock *v = calloc(1, sizeof(s4ql_clock));
 	if (v == 0) {
@@ -107,10 +107,6 @@ import (
 	"maragu.dev/s4ql/internal/sqlite"
 )
 
-// unixEpoch is the Unix epoch, 1970-01-01 00:00:00 UTC, as a Julian day number times 86,400,000,
-// as SQLite's VFS for Unix computes the time from the system's clock.
-const unixEpoch = 24405875 * 8640000
-
 // VFS of SQLite's default VFS with a clock that [VFS.Set] sets. It is registered under its own name,
 // and a connection uses it only when it is opened through that name, with [sqlite.OpenVFS]. Its
 // methods are safe for concurrent use, except [VFS.Close].
@@ -141,7 +137,8 @@ func New(now time.Time) (*VFS, error) {
 // JulianMillis of the time t, as SQLite's VFS for Unix gives the time of the system's clock: the
 // Julian day number times 86,400,000, from the milliseconds since the Unix epoch, rounded down.
 func JulianMillis(t time.Time) int64 {
-	return unixEpoch + t.UnixMilli()
+	// The Unix epoch, 1970-01-01 00:00:00 UTC, as unixCurrentTimeInt64 of SQLite writes it.
+	return 24405875*8640000 + t.UnixMilli()
 }
 
 // Name under which the VFS is registered. It panics after [VFS.Close], as [VFS.Set] does.
