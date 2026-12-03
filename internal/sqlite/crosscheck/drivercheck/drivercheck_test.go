@@ -1538,7 +1538,7 @@ const (
 	// excusedArguments is a call with another number of arguments than its statement has
 	// parameters, which s4ql refuses by its rule, where SQLite binds NULL to a parameter without an
 	// argument and database/sql refuses an argument too many for mattn: it is checked against the
-	// rule by [pair.checkArguments], and not run in SQLite.
+	// rule and SQLite's count of parameters by [pair.checkArguments], and not run in SQLite.
 	excusedArguments = "the wrong number of arguments, checked against s4ql's rule"
 	// excusedArgument is a call with an argument that s4ql does not support, a named one or one of
 	// a type or a value that no column holds, which SQLite binds: it is checked against s4ql's rule
@@ -2352,7 +2352,7 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 		return p.checkNotSupported(src, c, supported, runs, got, o)
 	}
 	if strings.HasPrefix(got.err, wrongArguments) {
-		return p.checkArguments(src, runs, got)
+		return p.checkArguments(src, runs, got, o)
 	}
 	// Every other outcome is compared with SQLite's. It is the syntax error of a text, which SQLite
 	// gives before it binds the arguments, so that it runs there without them, or the outcome of a
@@ -4247,20 +4247,29 @@ func (p *pair) reachExists(src string, s stmt.Statement, runs [][]any, got outco
 	count(what + " " + outcome)
 }
 
-// checkArguments of the outcome got of src, with the arguments of each run, which is s4ql's error
-// of another number of arguments than the statement has parameters: an error of s4ql's own, where
-// SQLite binds NULL to a parameter without an argument and mattn refuses an argument too many itself.
-// In each run, it must be the error that [engine.Check] gives for the text with the arguments of the
-// run, and come when the statement runs, since Prepare checks only the text.
-func (p *pair) checkArguments(src string, runs [][]any, got outcome) string {
+// checkArguments of the outcome got of src, on o, with the arguments of each run, which is s4ql's
+// error of another number of arguments than the statement has parameters: an error of s4ql's own,
+// where SQLite binds NULL to a parameter without an argument and mattn refuses an argument too many
+// itself. In each run, the number of arguments must differ from the parameters that SQLite counts, as
+// [pair.sqliteParameters] counts them, the error must name both numbers, and come when the statement
+// runs, since Prepare checks only the text. Where SQLite does not prepare the text, the count is that
+// of [engine.Check].
+func (p *pair) checkArguments(src string, runs [][]any, got outcome, o runner) string {
 	if len(got.runs()) != len(runs) {
 		return fmt.Sprintf("%q with %v runs: s4ql gives %v", src, len(runs), got)
 	}
-	for i, o := range got.runs() {
+	parameters, known := p.sqliteParameters(src, o)
+	for i, r := range got.runs() {
 		n := len(runs[i])
 		want := engine.Check(src, n)
-		if !errors.Is(want, engine.ErrArguments) || o.err != want.Error() || o.failed == "prepare" || o.failed == "" {
-			return fmt.Sprintf("%q: s4ql gives %v, where its check of the text with %v arguments gives %v", src, got, n, want)
+		if known {
+			want = nil
+			if n != parameters {
+				want = fmt.Errorf("%v: %v for a statement with %v %v", wrongArguments[:len(wrongArguments)-2], n, parameters, parameterNoun(parameters))
+			}
+		}
+		if want == nil || !strings.HasPrefix(want.Error(), wrongArguments) || r.err != want.Error() || r.failed == "prepare" || r.failed == "" {
+			return fmt.Sprintf("%q: s4ql gives %v, where SQLite counts %v parameters for %v arguments, and s4ql's error of the wrong number is %v", src, got, parameters, n, want)
 		}
 	}
 	p.y.excused(excusedArguments)
