@@ -4439,7 +4439,7 @@ selectlist	35	11	reached: listed: EXISTS failed before any row
 selectlist	476	158	reached: listed: EXISTS gave 0
 selectlist	300	100	reached: listed: EXISTS gave 1
 selectlist	557	185	reached: listed: SQLite's error when it prepares the text
-selectlist	15	5	reached: listed: a failure at a later row
+selectlist	14	4	reached: listed: a failure at a later row
 selectlist	53	17	reached: listed: a failure at the first row
 selectlist	9	3	reached: listed: a key of the sort failed
 selectlist	145	48	reached: listed: a prepared statement run again
@@ -4454,7 +4454,7 @@ selectlist	201	67	reached: listed: in a read-only transaction
 selectlist	525	175	reached: listed: in a write transaction
 selectlist	294	98	reached: listed: no row
 selectlist	286	95	reached: listed: refused by the rules
-selectlist	187	62	reached: listed: rows
+selectlist	112	37	reached: listed: rows
 selectlist	326	108	reached: literal blob
 selectlist	63	21	reached: literal empty blob
 selectlist	56	18	reached: literal empty text

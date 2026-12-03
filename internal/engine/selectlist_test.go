@@ -147,11 +147,13 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 		return fmt.Sprintf("%q with %#v: the instance gives %v, and the other instance %v", c.Src, c.Args, got, all)
 	}
 	want := o.run(t, c.Src, args...)
+	flattened := false
 	if want.err == tooBig && got.err != tooBig && got.err != evaluationError && p.i.limit > 0 {
 		is.Equal(t, "", o.run(t, "rollback to s4ql_listed").err)
 		o.setChanges(t, before)
 		if flatSrc, flatArgs, ok := p.listedFlatten(c, s, args, computed); ok {
 			want = o.run(t, flatSrc, flatArgs...)
+			flattened = true
 		}
 	}
 	if got.err != "" {
@@ -189,6 +191,9 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 	p.prev = changes
 	if changes != i.changes {
 		return fmt.Sprintf("%q: SQLite counts %v changes, and the engine's results %v", c.Src, changes, i.changes)
+	}
+	if flattened {
+		p.count("listed: a write with a sorted subquery run with its values, as SQLite gives string or blob too big")
 	}
 	return ""
 }
@@ -1164,7 +1169,8 @@ func TestPair_selectList(t *testing.T) {
 	})
 
 	t.Run("should handle SQLite sorter string or blob too big on an unflattened sorted subquery in checkListed", func(t *testing.T) {
-		p := newPair(t, newInstanceLimited(t, engine.Options{}, nil, 1000), tally{})
+		y := tally{}
+		p := newPair(t, newInstanceLimited(t, engine.Options{}, nil, 1000), y)
 		bigA := strings.Repeat("a", 990)
 		bigB := strings.Repeat("b", 990)
 		for _, src := range []string{
@@ -1198,6 +1204,7 @@ func TestPair_selectList(t *testing.T) {
 		is.Equal(t, int64(1), p.i.changes)
 		is.Equal(t, "", p.step(stmttest.Call{Src: "select c from t where k = 2", Query: true}))
 		is.EqualSlice(t, []string{"real 6"}, p.last.rows)
+		is.Equal(t, 2, y["reached: listed: a write with a sorted subquery run with its values, as SQLite gives string or blob too big"])
 	})
 
 	t.Run("should count listed sort-key failures, expression-alias sorts, and selects without FROM accurately", func(t *testing.T) {
