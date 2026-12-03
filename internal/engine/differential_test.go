@@ -221,8 +221,10 @@ func newOracle(t testing.TB) *oracle {
 // close the database of the oracle. Closing it again does nothing.
 func (o *oracle) close() {
 	_ = o.counts.Finalize()
-	_ = o.c.Close()
-	_ = o.vfs.Close()
+	// A connection that does not close may still read the clock of its VFS, which is then kept.
+	if o.c.Close() == nil {
+		_ = o.vfs.Close()
+	}
 }
 
 // setClock of SQLite to at, which its 'now' gives from the next run of a statement.

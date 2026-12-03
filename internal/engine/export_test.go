@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"iter"
 	"math"
+	"time"
 
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/format"
@@ -264,6 +265,8 @@ func PathAccessOf(src string, ct *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIn
 	}
 	how := reading{path: p.path()}
 	how.backward = how.path.direction == directionBackward
+	// The access does not depend on the time, which strftime alone reads.
+	now := func() time.Time { return time.Unix(0, 0) }
 	var built any
 	// The access of an update or a delete does not depend on its RETURNING, so a column of RETURNING
 	// that ct does not have does not keep it from one.
@@ -272,21 +275,21 @@ func PathAccessOf(src string, ct *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIn
 		if s.Where == nil && s.OrderBy == nil {
 			return Access{}, false
 		}
-		built, err = buildQuery(context.Background(), tableOf{ct, indexes}, NewPlan(s).(*Query), args, math.MaxInt, nil, how)
+		built, err = buildQuery(context.Background(), tableOf{ct, indexes}, NewPlan(s).(*Query), args, math.MaxInt, now, how)
 	case *stmt.Update:
 		if s.Where == nil {
 			return Access{}, false
 		}
 		without := *s
 		without.Returning = stmt.Returning{}
-		built, err = buildSink(context.Background(), readOnly{tableOf{ct, indexes}}, NewPlan(&without), args, bugs{}, math.MaxInt, nil, how)
+		built, err = buildSink(context.Background(), readOnly{tableOf{ct, indexes}}, NewPlan(&without), args, bugs{}, math.MaxInt, now, how)
 	case *stmt.Delete:
 		if s.Where == nil {
 			return Access{}, false
 		}
 		without := *s
 		without.Returning = stmt.Returning{}
-		built, err = buildSink(context.Background(), readOnly{tableOf{ct, indexes}}, NewPlan(&without), args, bugs{}, math.MaxInt, nil, how)
+		built, err = buildSink(context.Background(), readOnly{tableOf{ct, indexes}}, NewPlan(&without), args, bugs{}, math.MaxInt, now, how)
 	default:
 		return Access{}, false
 	}

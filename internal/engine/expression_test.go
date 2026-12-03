@@ -3782,6 +3782,16 @@ func TestEngine_strftime(t *testing.T) {
 			is.Equal(t, "", a.err, a.message)
 			is.Equal(t, `columns "updated TEXT", rows ["\"2026-12-03T12:34:56.790Z\"" "\"2026-12-03T12:34:56.790Z\"" "\"2026-12-03T12:34:56.790Z\"" "\"2026-12-03T12:34:56.790Z\""]`, a.String())
 			is.Equal(t, 0, read(), "a statement without strftime reads no clock")
+			a = i.query("select exists (select strftime('%f') from t)")
+			is.Equal(t, "", a.err, a.message)
+			is.Equal(t, 0, read(), "nor does the select list of EXISTS, which is never computed")
+
+			// Each statement of a text of several reads the clock again.
+			_, err := i.execAll("update t set updated = strftime('%Y-%m-%dT%H:%M:%fZ') where k = 1; update t set updated = strftime('%Y-%m-%dT%H:%M:%fZ') where k = 2")
+			is.NotError(t, err)
+			is.Equal(t, 2, read())
+			a = i.query("select k, updated from t where k <= 2")
+			is.Equal(t, `columns "k INT, updated TEXT", rows ["1,\"2026-12-03T12:34:56.791Z\"" "2,\"2026-12-03T12:34:56.792Z\""]`, a.String())
 
 			is.NotError(t, i.c.Begin(t.Context()))
 			for k := range int64(4) {
@@ -3791,9 +3801,9 @@ func TestEngine_strftime(t *testing.T) {
 			is.NotError(t, i.c.Commit(t.Context()))
 			is.Equal(t, 4, read())
 			a = i.query("select k, updated from t")
-			is.Equal(t, `columns "k INT, updated TEXT", rows ["1,\"2026-12-03T12:34:56.791Z\"" "2,\"2026-12-03T12:34:56.792Z\"" "3,\"2026-12-03T12:34:56.793Z\"" "4,\"2026-12-03T12:34:56.794Z\""]`, a.String())
+			is.Equal(t, `columns "k INT, updated TEXT", rows ["1,\"2026-12-03T12:34:56.793Z\"" "2,\"2026-12-03T12:34:56.794Z\"" "3,\"2026-12-03T12:34:56.795Z\"" "4,\"2026-12-03T12:34:56.796Z\""]`, a.String())
 
-			for _, want := range []string{"56.795", "56.796"} {
+			for _, want := range []string{"56.797", "56.798"} {
 				a = i.query("select strftime('%f')")
 				is.Equal(t, `columns "strftime('%f') ", rows ["\"`+want+`\""]`, a.String())
 			}
@@ -3885,8 +3895,9 @@ func TestEngine_strftime(t *testing.T) {
 				}
 			}
 		}
-		for _, text := range []string{"1987", "549864182", "2446951"} {
-			is.True(t, !strings.Contains(b.String(), text), text)
+		// Texts of the time that no seed or identifier of the log holds by chance.
+		for _, text := range []string{"1987-06-05", "04:03:02", "549864182", "2446951.66"} {
+			is.True(t, !strings.Contains(b.String(), text), text, b.String())
 		}
 	})
 }
