@@ -2,15 +2,15 @@ package expr
 
 import (
 	"fmt"
+	"math"
+	"math/bits"
 	"strconv"
 	"strings"
 	"time"
 )
 
-// The instants that SQLite's date and time functions take, as a Julian day number times 86,400,000,
-// which SQLite calls iJD: from the first millisecond after noon of -4713-11-24, Julian day 0, to the
-// last of 9999-12-31. SQLite's 'now' is NULL at and before Julian day 0, and strftime of 'now' after
-// the last is NULL too.
+// SQLite's date and time functions hold an instant as a Julian day number times 86,400,000, which
+// SQLite calls iJD, and so do these constants and the functions of this file.
 const (
 	// unixEpochMillis is 1970-01-01 00:00:00 UTC.
 	unixEpochMillis = 24405875 * 8640000
@@ -97,21 +97,31 @@ func (d date) thursday() date {
 	return dateOf(d.jd + int64(3-d.daysAfterMonday())*dayMillis)
 }
 
-// strftime of the format at the instant jd, as strftimeFunc of SQLite writes it, whether the text
-// is as long as limit or longer, and true, or false where SQLite gives NULL: for a % before a byte
-// that is no specifier, or at the end of the format, also after a text that is too long. A text that
-// is too long is not kept, so the text never grows much past limit.
+// strftime of the format at the instant jd, from 1 to 464269060799999, as strftimeFunc of SQLite
+// writes it; whether SQLite's buffer of the text fails for the length limit, limit, as it does where
+// its allocator gives no more room than it asks for; and true, or false where SQLite gives NULL: for
+// a % before a byte that is no specifier, or at the end of the format, also after a text that is too
+// long. The buffer fails where it must hold a byte more than limit: for a text as long as limit or
+// longer, since it holds the NUL after the text, and at a %f or a %J, before which SQLite's printf
+// asks for room for the longest number it may write, and a byte more, also where the number would
+// fit. A text that is too long is not kept, so the text never grows much past limit.
 // The specifiers, each as SQLite writes it, are %d, %e, %f, %F, %G, %g, %H, %k, %I, %l, %j, %J, %m,
-// %M, %p, %P, %R, %s, %S, %T, %u, %w, %U, %V, %W, %Y, and %%. Every other byte is copied.
+// %M, %p, %P, %R, %s, %S, %T, %u, %w, %U, %V, %W, %Y, and %%. Every other byte is copied, also NUL,
+// at which SQLite's format ends, since SQLite reads it as a C string: a format must hold no NUL.
 func strftime(format string, jd int64, limit int) (text string, long, ok bool) {
 	d := dateOf(jd)
 	var s strings.Builder
 	s.Grow(min(len(format)+16, limit))
-	for i := 0; i < len(format); i++ {
-		if s.Len()+1 > limit {
+	// room fails the text, and drops it, where SQLite's buffer cannot hold n bytes more than it holds,
+	// and the NUL after them.
+	room := func(n int) {
+		if s.Len()+n+1 > limit {
 			long = true
 			s.Reset()
 		}
+	}
+	for i := 0; i < len(format); i++ {
+		room(0)
 		if format[i] != '%' {
 			s.WriteByte(format[i])
 			continue
@@ -127,7 +137,13 @@ func strftime(format string, jd int64, limit int) (text string, long, ok bool) {
 			fmt.Fprintf(&s, "%2d", d.day)
 		case 'f':
 			// SQLite writes the seconds, a double of whole milliseconds, with "%06.3f", which gives
-			// the milliseconds exactly.
+			// the milliseconds exactly. Its printf asks for room for the digits before the point but
+			// one, the precision, the width, and 10 bytes: 19 below 10 seconds, and 20 from 10.
+			if d.millis < 10000 {
+				room(19)
+			} else {
+				room(20)
+			}
 			fmt.Fprintf(&s, "%02d.%03d", d.millis/1000, d.millis%1000)
 		case 'F':
 			fmt.Fprintf(&s, "%04d-%02d-%02d", d.year, d.month, d.day)
@@ -155,9 +171,9 @@ func strftime(format string, jd int64, limit int) (text string, long, ok bool) {
 		case 'j':
 			fmt.Fprintf(&s, "%03d", d.daysAfterJan01()+1)
 		case 'J':
-			// SQLite writes the Julian day number with "%.16g", which Go's 'g' with a precision of 16
-			// writes alike: the shortest of %e and %f, without zeros at the end.
-			s.WriteString(strconv.FormatFloat(float64(jd)/dayMillis, 'g', 16, 64))
+			text, reserve := julianDay(jd)
+			room(reserve)
+			s.WriteString(text)
 		case 'm':
 			fmt.Fprintf(&s, "%02d", d.month)
 		case 'M':
@@ -202,4 +218,75 @@ func strftime(format string, jd int64, limit int) (text string, long, ok bool) {
 		}
 	}
 	return s.String(), long || s.Len()+1 > limit, true
+}
+
+// julianDay of the instant jd, from 1 to 464269060799999, the double jd/86,400,000, as SQLite writes
+// it with "%.16g", and the room in bytes that SQLite's printf asks for before it writes it.
+// sqlite3FpDecode takes the first 17 digits of the double, cut off, which are its exact digits, since
+// for such a jd it multiplies by a power of ten from 10^10 to 10^24, which its table holds exactly.
+// It rounds them to 16 by the 17th alone, up from 5, so that a tie goes up, where
+// [strconv.FormatFloat] would round it to even. "%.16g" then writes them as %e for a number below
+// 10^-4, and as %f otherwise, without zeros at the end of the fraction, nor a point without one. The
+// room is the precision, 15 digits after the point of %e, and 15 less the exponent for %f; the digits
+// before the point of %f but one; and 10 bytes.
+func julianDay(jd int64) (string, int) {
+	x := float64(jd) / dayMillis
+	// x is m*2^e exactly, and its first 17 digits are those of m*10^p*2^e, rounded down, for the p at
+	// which that has 17 digits before the point: m*5^p shifted right by -(e+p), which is positive for
+	// every such jd.
+	frac, e2 := math.Frexp(x)
+	m, e := uint64(math.Ldexp(frac, 53)), e2-53
+	p := 16 - int(math.Floor(math.Log10(x)))
+	var digits uint64
+	for {
+		hi, lo := bits.Mul64(m, pow5(p))
+		shift := uint(-(e + p))
+		if shift >= 64 {
+			digits = hi >> (shift - 64)
+		} else {
+			digits = lo>>shift | hi<<(64-shift)
+		}
+		if digits < 1e16 {
+			p++
+			continue
+		}
+		if digits >= 1e17 {
+			p--
+			continue
+		}
+		break
+	}
+	// exp is the exponent of the first digit, which a carry of the rounding raises.
+	exp := 16 - p
+	up := digits%10 >= 5
+	digits /= 10
+	if up {
+		digits++
+	}
+	if digits == 1e16 {
+		digits, exp = 1e15, exp+1
+	}
+	sig := strings.TrimRight(strconv.FormatUint(digits, 10), "0")
+	switch {
+	case exp < -4:
+		text := sig[:1]
+		if len(sig) > 1 {
+			text += "." + sig[1:]
+		}
+		return fmt.Sprintf("%ve-%02d", text, -exp), 25
+	case exp < 0:
+		return "0." + strings.Repeat("0", -exp-1) + sig, 25 - exp
+	case len(sig) <= exp+1:
+		return sig + strings.Repeat("0", exp+1-len(sig)), 25
+	}
+	return sig[:exp+1] + "." + sig[exp+1:], 25
+}
+
+// pow5 is 5^p, for p from 0 to 27, which a uint64 holds.
+func pow5(p int) uint64 {
+	n := uint64(1)
+	for range p {
+		n *= 5
+	}
+	return n
 }
