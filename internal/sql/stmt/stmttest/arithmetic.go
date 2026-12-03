@@ -80,6 +80,9 @@ func plainName(t stmt.Term, args []any) string {
 	case stmt.Null:
 		return "NULL"
 	}
+	if t.Parameter <= 0 || t.Parameter > len(args) {
+		return ""
+	}
 	kind := map[string]string{"integer": "an integer", "real": "a real", "text": "text", "blob": "a blob", "null": "NULL"}[ArgumentClass(args[t.Parameter-1])]
 	return fmt.Sprintf("argument %v, which is %v,", t.Parameter, kind)
 }
@@ -99,8 +102,12 @@ func plainName(t stmt.Term, args []any) string {
 // another class than their columns. columnsOf gives the name
 // and the columns of the table of a subquery, as for the table of s, or nil columns for a table that
 // SQLite does not have. A condition of a subquery with a column that its table does not have, which
-// is correlated, has no refusal of its types.
+// is correlated, has no refusal of its types. With another number of arguments than parameters,
+// there are none.
 func ArithmeticRefusals(table string, columns []TableColumn, s stmt.Statement, args []any, readOnly bool, columnsOf func(name string) (string, []TableColumn)) []string {
+	if len(args) != s.Parameters() {
+		return nil
+	}
 	where, subs := whereOf(s)
 	refusals := whereRefusals(table, columns, where, subs, args, columnsOf)
 	for _, q := range subs {
@@ -136,10 +143,13 @@ func ArithmeticRefusals(table string, columns []TableColumn, s stmt.Statement, a
 func CorrelatedRefusal(where []stmt.Condition, subs []stmt.Select, columnsOf func(name string) (string, []TableColumn)) string {
 	for _, c := range where {
 		q := c.Value.Subquery
-		if q == 0 {
+		if c.Operator == stmt.OpExists || q == 0 {
 			continue
 		}
 		_, inner := columnsOf(subs[q-1].Table.Value)
+		if inner == nil {
+			continue
+		}
 		names := slices.Clone(subs[q-1].Columns)
 		for _, c := range subs[q-1].Where {
 			names = append(names, conditionNames(c)...)
@@ -159,9 +169,10 @@ func CorrelatedRefusal(where []stmt.Condition, subs []stmt.Select, columnsOf fun
 // LimitRefusal of the argument of the parameter of the number parameter of a LIMIT, of a select or
 // of a scalar subquery, among the arguments args, each as SQLite binds it: s4ql's "not supported" for
 // one that is no integer from 0, which SQLite would convert, take for no limit, or refuse with
-// `datatype mismatch`; or "", also for a LIMIT without a parameter, of the number 0.
+// `datatype mismatch`; or "", also for a LIMIT without a parameter, of the number 0, or a parameter
+// out of range of args.
 func LimitRefusal(parameter int, args []any) string {
-	if parameter == 0 {
+	if parameter <= 0 || parameter > len(args) {
 		return ""
 	}
 	var which string
@@ -203,6 +214,9 @@ func whereOf(s stmt.Statement) ([]stmt.Condition, []stmt.Select) {
 func whereRefusals(name string, columns []TableColumn, where []stmt.Condition, subs []stmt.Select, args []any, columnsOf func(string) (string, []TableColumn)) []string {
 	var refusals []string
 	for _, c := range where {
+		if c.Operator == stmt.OpExists {
+			continue
+		}
 		if slices.ContainsFunc(conditionNames(c), func(n stmt.Name) bool { return ColumnOf(columns, n) < 0 }) {
 			continue
 		}
@@ -270,6 +284,9 @@ func setRefusals(name string, columns []TableColumn, set []stmt.Assignment, args
 		if position < 0 {
 			continue
 		}
+		if slices.ContainsFunc(expressionNames(a.Value.Expression), func(n stmt.Name) bool { return ColumnOf(columns, n) < 0 }) {
+			continue
+		}
 		into := columnNamed(name, columns[position])
 		var value, valueName string
 		switch v := a.Value; {
@@ -324,6 +341,9 @@ func expressionClass(e stmt.Expression, columns []TableColumn, args []any) (stri
 	case stmt.ExprValue:
 		return ArgumentClass(BoundValue(stmt.Term{Value: e.Value}, args)), nil
 	case stmt.ExprParameter:
+		if e.Parameter <= 0 || e.Parameter > len(args) {
+			return "", nil
+		}
 		switch args[e.Parameter-1].(type) {
 		case string:
 			return "", []string{fmt.Sprintf("s4ql: not supported: argument %v in arithmetic, which is text (at offset %v)", e.Parameter, e.Span.Start)}
@@ -332,7 +352,11 @@ func expressionClass(e stmt.Expression, columns []TableColumn, args []any) (stri
 		}
 		return ArgumentClass(args[e.Parameter-1]), nil
 	case stmt.ExprColumn:
-		typ := columns[ColumnOf(columns, e.Column)].Type
+		i := ColumnOf(columns, e.Column)
+		if i < 0 {
+			return "", nil
+		}
+		typ := columns[i].Type
 		if c := ColumnClass(typ); c == "text" || c == "blob" {
 			return "", []string{fmt.Sprintf("s4ql: not supported: column of type %v in arithmetic (at offset %v)", typ, e.Span.Start)}
 		}
@@ -345,6 +369,8 @@ func expressionClass(e stmt.Expression, columns []TableColumn, args []any) (stri
 	switch {
 	case len(refusals) > 0 || len(more) > 0:
 		return "", append(refusals, more...)
+	case left == "" || right == "":
+		return "", nil
 	case left == "null" || right == "null":
 		return "null", append(refusals, more...)
 	case left == "real" || right == "real":
@@ -365,12 +391,19 @@ func textRefusals(e stmt.Expression, place string, columns []TableColumn, args [
 	case stmt.ExprCall:
 		return textRefusals(e.Operands[0], "in a call of "+e.Function.String(), columns, args)
 	case stmt.ExprColumn:
-		typ := columns[ColumnOf(columns, e.Column)].Type
+		i := ColumnOf(columns, e.Column)
+		if i < 0 {
+			return nil
+		}
+		typ := columns[i].Type
 		if c := ColumnClass(typ); c == "text" || hex && c == "blob" {
 			return nil
 		}
 		return []string{fmt.Sprintf("s4ql: not supported: column of type %v %v (at offset %v)", typ, place, e.Span.Start)}
 	case stmt.ExprParameter:
+		if e.Parameter <= 0 || e.Parameter > len(args) {
+			return nil
+		}
 		which := map[string]string{"integer": "an integer", "real": "a real", "blob": "a blob"}[ArgumentClass(args[e.Parameter-1])]
 		if which == "" || hex && which == "a blob" {
 			return nil
@@ -384,7 +417,7 @@ func textRefusals(e stmt.Expression, place string, columns []TableColumn, args [
 // it tests, and the columns of its value, in the order of the text.
 func conditionNames(c stmt.Condition) []stmt.Name {
 	var names []stmt.Name
-	if !c.Expression.Present() {
+	if !c.Expression.Present() && c.Column.Raw != "" {
 		names = append(names, c.Column)
 	}
 	names = append(names, expressionNames(c.Expression)...)
@@ -487,10 +520,12 @@ var EvaluationKinds = []error{expr.ErrOverflow, expr.ErrDivisionByZero, expr.Err
 // operands, is the quirk that s4ql refuses with the error: a real from two integers for an overflow,
 // NULL from two operands that are not NULL for a division by zero, and an infinity for a real result
 // that is not finite; and the arguments of its parameters. SQLite's negation has no quirk but the
-// overflow, and a concatenation and a call have none: their one error, of a text longer than the
-// length limit, is SQLite's own.
+// overflow, and any other expression (such as a concatenation, a call, a comparison, or a test for
+// NULL) has none, giving "0" and nil.
 func Quirk(n stmt.Expression, kind error, args []any) (string, []any) {
-	if n.Kind == stmt.ExprConcat || n.Kind == stmt.ExprCall {
+	switch n.Kind {
+	case stmt.ExprNegate, stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide:
+	default:
 		return "0", nil
 	}
 	left, leftArgs := ExpressionText(n.Operands[0], args)
@@ -1231,8 +1266,8 @@ func (w *walk) tooLong(n stmt.Expression, args []any) (string, []any) {
 		}
 		return arg + " + 1 > " + limit, argArgs
 	case stmt.ExprValue, stmt.ExprParameter:
-		value, valueArgs := bytes(n)
-		return value + " > " + limit, valueArgs
+		text, bound := ExpressionText(n, args)
+		return "typeof((" + text + ")) in ('text', 'blob') and length(cast((" + text + ") as blob)) > " + limit, slices.Concat(bound, bound)
 	}
 	return "", nil
 }
@@ -1266,14 +1301,11 @@ func (w *walk) leaves(set []stmt.Assignment, where []stmt.Condition, args []any,
 		case t.Expression.Present():
 			add(t.Expression)
 		case t.Value != nil || t.Parameter > 0:
-			value, valueArgs := TermText(t, nil, args)
-			kind := stmt.ExprValue
+			e := stmt.Expression{Kind: stmt.ExprValue, Value: t.Value, Span: t.Span}
 			if t.Parameter > 0 {
-				kind = stmt.ExprParameter
+				e = stmt.Expression{Kind: stmt.ExprParameter, Parameter: t.Parameter, Span: t.Span}
 			}
-			found = append(found, Failure{Kind: expr.ErrTooLong, Op: kind, Offset: t.Span.Start, Constant: true, Leaf: true})
-			fmt.Fprintf(&text, " when length(cast((%v) as blob)) > %v then %v", value, w.limit, len(found))
-			bound = append(bound, valueArgs...)
+			add(e)
 		}
 	}
 	for _, a := range set {

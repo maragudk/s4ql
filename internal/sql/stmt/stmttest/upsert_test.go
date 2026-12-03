@@ -58,6 +58,12 @@ func TestUpsertRefusals(t *testing.T) {
 				"s4ql: not supported: an expression of type integer compared with an expression of type text",
 			}},
 			{"insert into t (k) values (1) on conflict (k) do update set s = lower(excluded.v)", nil, true, nil},
+			// Missing RHS columns in DO UPDATE SET are skipped without panicking.
+			{"insert into t (k) values (1) on conflict (k) do update set v = excluded.missing", nil, false, nil},
+			{"insert into t (k) values (1) on conflict (k) do update set v = missing + 1, w = excluded.v + 1", nil, false, []string{
+				"s4ql: not supported: an expression of type integer for the column t.w of type REAL",
+			}},
+			{"insert into t (k) values (1) on conflict (k) do update set s = lower(excluded.missing)", nil, false, nil},
 		} {
 			s, err := stmt.Check(c.src)
 			is.NotError(t, err, c.src)
@@ -269,4 +275,37 @@ func TestUpsertRowRule(t *testing.T) {
 			is.Equal(t, test.want, stmttest.UpsertRowRule("t", columns, s.(*stmt.Insert), test.args), test.src)
 		})
 	}
+}
+
+func TestUpsertConflictQuery(t *testing.T) {
+	t.Run("should rewrite an upsert with its VALUES arguments as DO NOTHING", func(t *testing.T) {
+		src := "insert into t (k, v) values (?, ?) on conflict (k) do update set v = ?"
+		s, err := stmt.Check(src)
+		is.NotError(t, err)
+		q, args := stmttest.UpsertConflictQuery(s.(*stmt.Insert), src, "k", []any{int64(1), int64(2), int64(3)})
+		is.Equal(t, `insert into t (k, v) values (?, ?) on conflict ("k") do nothing`, q)
+		is.EqualSlice(t, []any{int64(1), int64(2)}, args)
+	})
+
+	t.Run("should return empty without panicking on a plain insert without ON CONFLICT", func(t *testing.T) {
+		for _, src := range []string{
+			"insert into t (k, v) values (1, 2)",
+			"  insert into t (k, v) values (1, 2)",
+		} {
+			s, err := stmt.Check(src)
+			is.NotError(t, err, src)
+			q, args := stmttest.UpsertConflictQuery(s.(*stmt.Insert), src, "k", nil)
+			is.Equal(t, "", q, src)
+			is.True(t, args == nil, src)
+		}
+	})
+
+	t.Run("should return empty without panicking when args are shorter than the VALUES parameters", func(t *testing.T) {
+		src := "insert into t (k, v) values (?, ?) on conflict (k) do nothing"
+		s, err := stmt.Check(src)
+		is.NotError(t, err)
+		q, args := stmttest.UpsertConflictQuery(s.(*stmt.Insert), src, "k", []any{int64(1)})
+		is.Equal(t, "", q)
+		is.True(t, args == nil)
+	})
 }
