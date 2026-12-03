@@ -1031,8 +1031,8 @@ func subqueriesOf(s stmt.Statement) []stmt.Select {
 // the key one time in two, as goqite's receive is, and else on any column of the shape, with = one
 // time in two and else any comparison. The value is on the left one time in three. Its select is the
 // one that [Sequence.innerSelect] draws for the column. One time in ten the WHERE then has one more
-// condition that is never true, a comparison with NULL or a test for NULL of the key, so that the
-// statement computes no subquery. Of an update, one in [Profile.Receive] of those with subqueries is
+// condition that is never true, a comparison with NULL or a test for NULL of the key, so that no
+// row passes whatever the subqueries give. Of an update, one in [Profile.Receive] of those with subqueries is
 // goqite's receive, as [Sequence.receive] draws it, in place of cs. All draws are from the stream of
 // the area, which a profile without [Profile.Subquery] has off, and nothing is drawn there.
 func (q *Sequence) subqueries(table stmt.Name, cs []stmt.Condition, update bool) []stmt.Condition {

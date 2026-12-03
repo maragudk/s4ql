@@ -13,7 +13,7 @@ mixed	1	=	excused: part without a column of DO UPDATE that fails before the inse
 mixed	116	=	excused: the wrong number of arguments, checked against s4ql's rule
 mixed	6	2	reached: LIMIT by an argument ok
 mixed	4	1	reached: ORDER BY that gives rows in a write transaction after a change of rows
-mixed	31	10	reached: WHERE run by every path on a table with an index
+mixed	32	10	reached: WHERE run by every path on a table with an index
 mixed	4	1	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
 mixed	3	1	reached: arithmetic: constant expression that serves a get of one key
 mixed	8	2	reached: arithmetic: expression compared with a plain value, ok
@@ -48,13 +48,13 @@ mixed	3	1	reached: insert that leaves out a column with a default of integer ok 
 mixed	7	2	reached: insert that leaves out a column with a default that an index holds ok
 mixed	15	5	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
 mixed	10	3	reached: insert with RETURNING through Query ok in a write transaction
-mixed	21	7	reached: path that delivers the order
-mixed	61	20	reached: path that sorts
+mixed	24	8	reached: path that delivers the order
+mixed	62	20	reached: path that sorts
 mixed	231	77	reached: read both ways
 mixed	60	20	reached: read both ways in a read-only transaction
 mixed	3	1	reached: roll back of a transaction whose update or delete changed rows
 mixed	6	2	reached: roll back of a transaction with a create index or a drop index
-mixed	71	23	reached: select read by the access that the model chooses
+mixed	72	24	reached: select read by the access that the model chooses
 mixed	4	1	reached: select with a subquery ok in a write transaction
 mixed	8	2	reached: select with a value on the left ok, no row found in a write transaction
 mixed	22	7	reached: select with arithmetic read by the access that the model chooses
@@ -77,8 +77,7 @@ mixed	5	1	reached: several statements: roll back of a write transaction in which
 mixed	3	1	reached: several statements: stopped at a middle statement: SQLite's error
 mixed	23	7	reached: several statements: stopped at the first statement: SQLite's error
 mixed	10	3	reached: several statements: stopped at the first statement: not supported
-mixed	4	1	reached: subquery that the engine did not compute, of an update or a delete
-mixed	8	2	reached: subquery whose value was NULL
+mixed	13	4	reached: subquery whose value was NULL
 mixed	3	1	reached: subquery whose value was that of its one row
 mixed	7	2	reached: upsert in a read-only transaction attempt to write a readonly database
 mixed	7	2	reached: upsert on a conflict ok
@@ -307,10 +306,10 @@ returning	129	43	update attempt to write a readonly database
 returning	136	45	update with a parameter attempt to write a readonly database
 subquery	7	2	delete attempt to write a readonly database
 subquery	135	=	excused: a value of another type than its column, checked against s4ql's rule
-subquery	15	=	excused: subquery that found a second row, which s4ql fails
+subquery	16	=	excused: subquery that found a second row, which s4ql fails
 subquery	21	7	reached: LIMIT by an argument ok
-subquery	72	24	reached: WHERE run by every path on a table with an index
-subquery	8	2	reached: arithmetic: table read back after an evaluation error in a write transaction
+subquery	80	26	reached: WHERE run by every path on a table with an index
+subquery	9	3	reached: arithmetic: table read back after an evaluation error in a write transaction
 subquery	544	181	reached: changed both ways
 subquery	140	46	reached: changed both ways in a read-only transaction
 subquery	15	5	reached: commit of a transaction whose statement with RETURNING gave rows
@@ -320,26 +319,26 @@ subquery	11	3	reached: create index attempt to write a readonly database
 subquery	7	2	reached: delete with RETURNING through Query attempt to write a readonly database in a read-only transaction
 subquery	24	8	reached: delete with RETURNING through Query ok in a write transaction
 subquery	15	5	reached: delete with a subquery attempt to write a readonly database in a read-only transaction
-subquery	55	18	reached: delete with a subquery ok in a write transaction
+subquery	54	18	reached: delete with a subquery ok in a write transaction
 subquery	3	1	reached: delete with a value on the left attempt to write a readonly database in a read-only transaction
 subquery	6	2	reached: goqite's receive by id: an update of the row of a key by an argument that gives the row by RETURNING
 subquery	17	5	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
 subquery	36	12	reached: insert with RETURNING through Query ok in a write transaction
-subquery	119	39	reached: path that delivers the order
-subquery	132	44	reached: path that sorts
+subquery	144	48	reached: path that delivers the order
+subquery	151	50	reached: path that sorts
 subquery	184	61	reached: read both ways
 subquery	41	13	reached: read both ways in a read-only transaction
 subquery	8	2	reached: roll back of a transaction whose statement with RETURNING gave rows
 subquery	6	2	reached: roll back of a transaction whose update or delete changed rows
 subquery	7	2	reached: roll back of a transaction with a create index or a drop index
-subquery	57	19	reached: select read by the access that the model chooses
+subquery	3	1	reached: roll back of a transaction with an evaluation error
+subquery	66	22	reached: select read by the access that the model chooses
 subquery	10	3	reached: select with a subquery ok in a read-only transaction
 subquery	47	15	reached: select with a subquery ok in a write transaction
 subquery	13	4	reached: select with a value on the left ok, no row found in a write transaction
-subquery	15	5	reached: subquery that gave ErrSubqueryRows
-subquery	10	3	reached: subquery that the engine did not compute, of an update or a delete
-subquery	195	65	reached: subquery whose value was NULL
-subquery	105	35	reached: subquery whose value was that of its one row
+subquery	16	5	reached: subquery that gave ErrSubqueryRows
+subquery	207	69	reached: subquery whose value was NULL
+subquery	113	37	reached: subquery whose value was that of its one row
 subquery	22	7	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
 subquery	73	24	reached: update with RETURNING through Query ok in a write transaction
 subquery	43	14	reached: update with a subquery attempt to write a readonly database in a read-only transaction
@@ -350,21 +349,21 @@ subquery	32	10	update with a parameter attempt to write a readonly database
 arithmetic	32	10	delete attempt to write a readonly database
 arithmetic	111	=	excused: a value of another type than its column, checked against s4ql's rule
 arithmetic	358	=	excused: arithmetic refused by the rule of exact types
-arithmetic	134	=	excused: evaluation error that SQLite's result of its operator justifies
+arithmetic	136	=	excused: evaluation error that SQLite's result of its operator justifies
 arithmetic	3	=	excused: subquery that found a second row, which s4ql fails
 arithmetic	30	10	reached: LIMIT by an argument ok
 arithmetic	11	3	reached: LIMIT that cuts
 arithmetic	15	5	reached: ORDER BY that gives rows in a write transaction after a change of rows
-arithmetic	183	61	reached: WHERE run by every path on a table with an index
+arithmetic	185	61	reached: WHERE run by every path on a table with an index
 arithmetic	41	13	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
 arithmetic	28	9	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
 arithmetic	4	1	reached: arithmetic: constant expression that serves a bound of an index
 arithmetic	19	6	reached: arithmetic: constant expression that serves a bound of the key
 arithmetic	29	9	reached: arithmetic: constant expression that serves a get of one key
 arithmetic	4	1	reached: arithmetic: constant expression that serves the pins of an index
-arithmetic	69	23	reached: arithmetic: evaluation error in a write transaction
+arithmetic	70	23	reached: arithmetic: evaluation error in a write transaction
 arithmetic	31	10	reached: arithmetic: expression compared with a plain value, ok
-arithmetic	83	27	reached: arithmetic: expression compared with a subquery, ok
+arithmetic	81	27	reached: arithmetic: expression compared with a subquery, ok
 arithmetic	27	9	reached: arithmetic: refused a plain value compared with an expression
 arithmetic	67	22	reached: arithmetic: refused a subquery compared with an expression
 arithmetic	12	4	reached: arithmetic: refused an expression of type integer for a REAL column
@@ -387,7 +386,7 @@ arithmetic	8	2	reached: arithmetic: s4ql: real result that is not finite in WHER
 arithmetic	42	14	reached: arithmetic: select with LIMIT that failed on a row
 arithmetic	126	42	reached: arithmetic: select with LIMIT that gave fewer rows than its LIMIT, whose due errors its access decides
 arithmetic	8	2	reached: arithmetic: select with LIMIT that gave rows where a row that it did not read fails
-arithmetic	71	23	reached: arithmetic: table read back after an evaluation error in a write transaction
+arithmetic	72	24	reached: arithmetic: table read back after an evaluation error in a write transaction
 arithmetic	5	1	reached: arithmetic: update that computes its key from its row that changed rows
 arithmetic	10	3	reached: arithmetic: update that copies another column alone that changed rows
 arithmetic	38	12	reached: arithmetic: update that sets a column from itself that changed rows
@@ -402,34 +401,33 @@ arithmetic	31	10	reached: commit of a transaction with an evaluation error
 arithmetic	50	16	reached: create index attempt to write a readonly database
 arithmetic	9	3	reached: delete with RETURNING through Query attempt to write a readonly database in a read-only transaction
 arithmetic	18	6	reached: delete with RETURNING through Query ok in a write transaction
-arithmetic	3	1	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+arithmetic	4	1	reached: delete with RETURNING whose rows came in the reverse of the order of the key
 arithmetic	3	1	reached: delete with a subquery attempt to write a readonly database in a read-only transaction
 arithmetic	4	1	reached: drop index attempt to write a readonly database
-arithmetic	25	8	reached: exact constant errors: a select or a statement with a subquery whose constant fails, due and given
+arithmetic	26	8	reached: exact constant errors: a select or a statement with a subquery whose constant fails, due and given
 arithmetic	275	91	reached: exact write errors: an update or a delete judged by the rules of order
 arithmetic	60	20	reached: exact write errors: the first failure by the rules of order, due and given
 arithmetic	52	17	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
 arithmetic	73	24	reached: insert with RETURNING through Query ok in a write transaction
-arithmetic	163	54	reached: path that delivers the order
-arithmetic	453	151	reached: path that sorts
+arithmetic	167	55	reached: path that delivers the order
+arithmetic	460	153	reached: path that sorts
 arithmetic	868	289	reached: read both ways
 arithmetic	250	83	reached: read both ways in a read-only transaction
 arithmetic	22	7	reached: roll back of a transaction whose statement with RETURNING gave rows
 arithmetic	25	8	reached: roll back of a transaction whose update or delete changed rows
 arithmetic	31	10	reached: roll back of a transaction with a create index or a drop index
-arithmetic	14	4	reached: roll back of a transaction with an evaluation error
-arithmetic	243	81	reached: select read by the access that the model chooses
+arithmetic	15	5	reached: roll back of a transaction with an evaluation error
+arithmetic	247	82	reached: select read by the access that the model chooses
 arithmetic	7	2	reached: select with a subquery ok in a read-only transaction
 arithmetic	9	3	reached: select with a subquery ok in a write transaction
 arithmetic	3	1	reached: select with a value on the left ok, no row found in a read-only transaction
-arithmetic	233	77	reached: select with arithmetic read by the access that the model chooses
+arithmetic	238	79	reached: select with arithmetic read by the access that the model chooses
 arithmetic	6	2	reached: select without ORDER BY whose rows came in the order of the key of its access
 arithmetic	6	2	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
 arithmetic	50	16	reached: statement that succeeded in a write transaction after an evaluation error in it
 arithmetic	3	1	reached: subquery that gave ErrSubqueryRows
-arithmetic	7	2	reached: subquery that the engine did not compute, of an update or a delete
-arithmetic	77	25	reached: subquery whose value was NULL
-arithmetic	33	11	reached: subquery whose value was that of its one row
+arithmetic	86	28	reached: subquery whose value was NULL
+arithmetic	39	13	reached: subquery whose value was that of its one row
 arithmetic	22	7	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
 arithmetic	17	5	reached: update with RETURNING through Query ok in a write transaction
 arithmetic	4	1	reached: update with RETURNING whose rows came in the order of the key
@@ -573,20 +571,20 @@ textfunctions	7	2	reached: create index attempt to write a readonly database
 textfunctions	65	21	reached: exact write errors: an update or a delete judged by the rules of order
 textfunctions	12	4	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
 textfunctions	16	5	reached: insert with RETURNING through Query ok in a write transaction
-textfunctions	15	5	reached: path that delivers the order
-textfunctions	59	19	reached: path that sorts
+textfunctions	16	5	reached: path that delivers the order
+textfunctions	58	19	reached: path that sorts
 textfunctions	249	83	reached: read both ways
 textfunctions	70	23	reached: read both ways in a read-only transaction
 textfunctions	9	3	reached: roll back of a transaction whose statement with RETURNING gave rows
 textfunctions	10	3	reached: roll back of a transaction whose update or delete changed rows
 textfunctions	9	3	reached: roll back of a transaction with a create index or a drop index
-textfunctions	47	15	reached: select read by the access that the model chooses
-textfunctions	82	27	reached: select with arithmetic read by the access that the model chooses
+textfunctions	48	16	reached: select read by the access that the model chooses
+textfunctions	83	27	reached: select with arithmetic read by the access that the model chooses
 textfunctions	3	1	reached: select without ORDER BY whose rows came in the order of the key of its access
 textfunctions	3	1	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
 textfunctions	4	1	reached: subquery that gave ErrSubqueryRows
-textfunctions	26	8	reached: subquery whose value was NULL
-textfunctions	11	3	reached: subquery whose value was that of its one row
+textfunctions	29	9	reached: subquery whose value was NULL
+textfunctions	13	4	reached: subquery whose value was that of its one row
 textfunctions	12	4	update attempt to write a readonly database
 textfunctions	30	10	update with a parameter attempt to write a readonly database
 upserts	8	2	delete attempt to write a readonly database

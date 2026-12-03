@@ -72,6 +72,7 @@ var allowed = map[string]bool{
 	"Returning.Columns": true, "Returning.Commas": true,
 
 	"Subquery": true, "Subquery.LParen": true, "Subquery.Select": true, "Subquery.RParen": true,
+	"Exists": true, "Exists.Exists": true, "Exists.LParen": true, "Exists.Select": true, "Exists.RParen": true,
 
 	"Paren": true, "Paren.LParen": true, "Paren.X": true, "Paren.RParen": true,
 

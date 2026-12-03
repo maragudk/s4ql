@@ -93,8 +93,8 @@ type scan struct {
 	table *s4qlpb.CreateTable
 	// access is how the scan reads the rows of the table.
 	access access
-	// subqueries holds what each scalar subquery of the statement read, in the order of the text, once
-	// it is computed, for the event of the statement.
+	// subqueries holds what each subquery of the statement read, scalar or of EXISTS, in the order of
+	// the text, once it is computed, for the event of the statement.
 	subqueries []subqueryRead
 }
 
@@ -308,6 +308,10 @@ func (f *filter) holds(row []*s4qlpb.Value) (bool, error) {
 // neither true nor false, as in SQLite, and gives false, as a WHERE leaves the row out for both. A
 // test for NULL is always true or false.
 func (c condition) holds(row []*s4qlpb.Value) (bool, error) {
+	if c.op == stmt.OpExists {
+		// The value of EXISTS, 1 or 0, which the statement computes once.
+		return c.value.HasInteger() && c.value.GetInteger() == 1, nil
+	}
 	if c.test != nil || c.per != nil {
 		ok, err := c.computed(row)
 		if err != nil && c.errorSkipsRow && errors.Is(err, expr.ErrEvaluation) {
@@ -1148,7 +1152,7 @@ func (b build) changeOrder(ctx context.Context, t *s4qlpb.CreateTable, s *scan, 
 // last for a LIMIT whose ORDER BY can tie, of a subquery and then of the select, as [totalOrder]
 // says. Its scan reads the rows as [build.access] says, by the reading how.
 //
-// A query with scalar subqueries looks the tables of its subqueries up after its own, in the order of
+// A query with subqueries looks the tables of its subqueries up after its own, in the order of
 // the text, as SQLite finds every table of a select before any column, and the names of each
 // subquery where the walk over its conditions reaches it, as [build.conditions] says. The lengths and
 // the types of the values of a subquery are checked where its condition is in the text, and the
@@ -1170,7 +1174,7 @@ type build struct {
 	// order is the ORDER BY and the LIMIT of the query whose rows are built, which its access is
 	// chosen for.
 	order orderBy
-	// subs are the scalar subqueries of the statement, or nil for a statement without one.
+	// subs are the subqueries of the statement, scalar or of EXISTS, or nil for a statement without one.
 	subs *subqueries
 	// list is the select list of a query of [Project.Results], once its names are resolved, or nil.
 	list *resultList
@@ -1196,7 +1200,7 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 		return b.filter(ctx, n, src)
 	case *Project:
 		if v, ok := n.Source.(*Values); ok {
-			return b.withoutTable(n, v)
+			return b.withoutTable(ctx, n, v)
 		}
 		// SQLite resolves the names of the select list before those of the WHERE, and those before the
 		// names of the ORDER BY, so the nodes below the projection are built after it, in that order.
@@ -1227,7 +1231,7 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 			return nil, err
 		}
 		if n.Results != nil {
-			list, err := newResultList(n, src.(*scan).table)
+			list, err := newResultList(ctx, b, n, src.(*scan).table)
 			if err != nil {
 				return nil, err
 			}
@@ -1316,7 +1320,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	}
 
 	if b.list != nil {
-		if err := b.list.lengths(b.args, b.limit); err != nil {
+		if err := b.list.lengths(b); err != nil {
 			return nil, err
 		}
 	}
@@ -1336,7 +1340,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		}
 	}
 	if b.list != nil {
-		if err := b.list.bind(s.table, b.args, b.limit); err != nil {
+		if err := b.list.bind(b, s.table); err != nil {
 			return nil, err
 		}
 	}
@@ -1357,7 +1361,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	if err := totalOrder(s.table, total, l); err != nil {
 		return nil, err
 	}
-	if f != nil {
+	if f != nil || b.list.existsItems() != nil {
 		if err := b.compute(ctx, f, s, conditions, l != nil && n == 0); err != nil {
 			return nil, err
 		}
@@ -1463,7 +1467,7 @@ func (b build) refusedNames() error {
 // walkConditions resolves the column names of where in SQLite's order using lookup, returning the
 // condition metadata (column position, operator, and side order) for each condition. It handles
 // expressions in [stmt.OpIsNull] and [stmt.OpIsNotNull] (such as `excluded.c` in DO UPDATE) as
-// well as scalar subqueries when outer or [build.subs] is present.
+// well as subqueries, scalar or of EXISTS, when outer or [build.subs] is present.
 func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4qlpb.CreateTable, lookup func(stmt.Name) (int, bool)) ([]condition, error) {
 	conditions := make([]condition, len(where))
 	// n.pending is the column that the walk goes on with, of a test for NULL or of the argument of a
@@ -1476,10 +1480,28 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 		// A condition that tests an expression has no column of its own: its names are those of the
 		// expression, which come where the text has them.
 		position, ok := -1, true
-		if !c.Expression.Present() {
+		if !c.Expression.Present() && c.Operator != stmt.OpExists {
 			position, ok = lookup(c.Column)
 		}
 		switch c.Operator {
+		case stmt.OpExists:
+			e, ok := c.Value.(*Exists)
+			if !ok || c.Expression.Present() || c.Column != (stmt.Name{}) {
+				return nil, internalError("EXISTS of a value of type %T", c.Value)
+			}
+			in, err := b.subs.existsAt(e, outer)
+			if err != nil {
+				return nil, err
+			}
+			// SQLite walks the subquery of EXISTS itself, also after a pending column, as it walks a
+			// scalar subquery there, and then ends the walk with the pending column.
+			if n.pending != nil {
+				return nil, b.subs.pendingNames(ctx, b, in, *n.pending)
+			}
+			if err := b.subs.names(ctx, b, in); err != nil {
+				return nil, err
+			}
+			position = -1
 		case stmt.OpIsNull, stmt.OpIsNotNull:
 			if c.Value != nil {
 				return nil, internalError("a test for NULL with a value")
@@ -1642,8 +1664,9 @@ func (b build) computeAndReach(ctx context.Context, f *Filter, s *scan, conditio
 // constants computes the value of each condition whose value is an expression without a column, in
 // the order of the text: once for each run of the statement, after its checks, so that its value
 // serves the access as an argument does, and its error comes also where no row is read: a text
-// longer than the length limit gives SQLite's `string or blob too big` here, whatever the rows. The sink of a write that is built only to look its names up, in a [readOnly]
-// transaction, computes none, and each such value is NULL.
+// longer than the length limit gives SQLite's `string or blob too big` here, whatever the rows. The
+// sink of a write that is built only to look its names up, in a [readOnly] transaction, computes
+// none, and each such value is NULL.
 func (b build) constants(conditions []condition) error {
 	_, lookups := b.r.(readOnly)
 	for i := range conditions {
@@ -1684,6 +1707,14 @@ func (b build) values(f *Filter, conditions []condition) error {
 			}
 		case *Subquery:
 			if err := b.subs.lengths(b, value); err != nil {
+				return err
+			}
+		case *Exists:
+			in, err := b.subs.existsAt(value, nil)
+			if err != nil {
+				return err
+			}
+			if err := b.subs.existsLengths(b, in); err != nil {
 				return err
 			}
 		default:
@@ -1740,6 +1771,16 @@ func (b build) types(f *Filter, s *scan, conditions []condition) error {
 			if err := b.arithmetic(fc, s.table, c, arithmetic); err != nil {
 				return err
 			}
+		}
+		if e, ok := fc.Value.(*Exists); ok {
+			in, err := b.subs.existsAt(e, nil)
+			if err != nil {
+				return err
+			}
+			if err := b.subs.existsTypes(b, in); err != nil {
+				return err
+			}
+			continue
 		}
 		if sub, ok := fc.Value.(*Subquery); ok {
 			tested := classAny

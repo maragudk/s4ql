@@ -1,19 +1,22 @@
 // Package expr evaluates a [stmt.Expression] over the values of a row and the arguments of a
 // statement: the arithmetic +, -, *, and / on integers and reals, and - before an operand; the
-// concatenation || of text; and the functions lower and hex. For every expression it gives the value
-// that SQLite gives, bit for bit and of the same type, or an error, and never another value.
+// concatenation || of text; the functions lower and hex; and, as the whole expression, a comparison
+// and a test for NULL, which give the integer 1 or 0, or NULL. For every expression it gives the
+// value that SQLite gives, bit for bit and of the same type, or an error, and never another value.
 //
 // An expression is checked once, before any row is read, by [Check], which finds its columns and
 // refuses one of a type that its place does not take: text or a blob in arithmetic, a number or a
-// blob in a concatenation or as the argument of lower, and a number as the argument of hex. Once the
-// arguments of the statement are known, [Program.Bind] refuses an argument of such a type in the same
-// way, and gives the type of the result. [Bound.Eval] then computes the value for a row, or gives an
+// blob in a concatenation or as the argument of lower, and a number as the argument of hex; and
+// operands of two types in a comparison, by the rule of exact types. Once the arguments of the
+// statement are known, [Program.Bind] refuses an argument of such a type in the same way, and gives
+// the type of the result. [Bound.Eval] then computes the value for a row, or gives an
 // [*Error]: for an integer overflow, a division by zero, or a real result that is not finite, where
 // SQLite gives a real, NULL, or an infinity; and for a text longer than the length limit, where
 // SQLite fails too. Arithmetic allocates nothing; an operation that makes new text allocates it.
 package expr
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -90,9 +93,12 @@ const (
 	placeLower
 	// placeHex is the argument of hex, which takes text or a blob.
 	placeHex
+	// placeCompare is an operand of a comparison or of a test for NULL, which takes every type, and a
+	// literal NULL.
+	placeCompare
 )
 
-// String of the place, as a refusal names it: "in arithmetic".
+// String of the place, as a refusal or an internal error names it: "in arithmetic".
 func (p place) String() string {
 	switch p {
 	case placeConcat:
@@ -101,6 +107,10 @@ func (p place) String() string {
 		return "in a call of lower"
 	case placeHex:
 		return "in a call of hex"
+	case placeCompare:
+		return "in a comparison"
+	case placeRoot:
+		return "at the root"
 	}
 	return "in arithmetic"
 }
@@ -112,7 +122,7 @@ func (p place) takes(t Type) bool {
 		return t == TypeText
 	case placeHex:
 		return t == TypeText || t == TypeBlob
-	case placeRoot:
+	case placeRoot, placeCompare:
 		return true
 	}
 	return t == TypeInteger || t == TypeReal
@@ -128,6 +138,8 @@ func placeOf(k stmt.ExpressionKind, f stmt.Function) place {
 		return placeLower
 	case k == stmt.ExprCall:
 		return placeHex
+	case k == stmt.ExprCompare || k == stmt.ExprIsNull:
+		return placeCompare
 	}
 	return placeArithmetic
 }
@@ -137,6 +149,8 @@ type node struct {
 	kind stmt.ExpressionKind
 	// function of a call.
 	function stmt.Function
+	// op of a comparison or a test for NULL.
+	op stmt.Operator
 	// place of the node.
 	place place
 	// value of a literal.
@@ -159,7 +173,9 @@ type node struct {
 // in arithmetic" for an operand of arithmetic; "column of type INT in a concatenation" for one of ||,
 // of a type other than TEXT; "column of type REAL in a call of lower" for the argument of lower, of a
 // type other than TEXT; and "column of type INTEGER in a call of hex" for the argument of hex, of a
-// type other than TEXT and BLOB. Every name is resolved before any type is looked at, so that an
+// type other than TEXT and BLOB. Then it refuses a comparison of operands of two types, at the
+// comparison, as "an integer compared with a real", for an expression without a parameter, by the
+// sorts that [Program.typeOf] gives. Every name is resolved before any type is looked at, so that an
 // error of resolve, such as SQLite's for a column that the table does not have, comes before a
 // refusal for the type of another column, as in SQLite, which finds the names when it prepares the
 // statement. A column alone, as in `set a = b`, is an expression too, of the type of its column.
@@ -237,7 +253,7 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column) (in
 		case stmt.Blob:
 			n.value = blobValue(string(v))
 		}
-		if n.value.Null() || !p.takes(n.value.Type()) {
+		if _, null := e.Value.(stmt.Null); null != (p == placeCompare && n.value.Null()) || !p.takes(n.value.Type()) {
 			return 0, internalError("a literal of %T %v", e.Value, p)
 		}
 	case stmt.ExprParameter:
@@ -268,6 +284,17 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column) (in
 		}
 		n.function = e.Function
 		operands = 1
+	case stmt.ExprCompare, stmt.ExprIsNull:
+		// The pass gives a comparison and a test for NULL as the whole value of a result column only.
+		if p != placeRoot || e.Kind == stmt.ExprCompare && (e.Operator < stmt.OpEqual || e.Operator > stmt.OpGreaterOrEqual) ||
+			e.Kind == stmt.ExprIsNull && e.Operator != stmt.OpIsNull && e.Operator != stmt.OpIsNotNull {
+			return 0, internalError("%v of the operator %v %v", e.Kind, int(e.Operator), p)
+		}
+		n.op = e.Operator
+		operands = 2
+		if e.Kind == stmt.ExprIsNull {
+			operands = 1
+		}
 	default:
 		return 0, internalError("an expression of kind %v", int(e.Kind))
 	}
@@ -277,7 +304,7 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column) (in
 	if operands > 0 {
 		// The pass never puts text in arithmetic, nor arithmetic in a concatenation or a call.
 		text := e.Kind == stmt.ExprConcat || e.Kind == stmt.ExprCall
-		if text && p == placeArithmetic || !text && p != placeArithmetic && p != placeRoot {
+		if text && p == placeArithmetic || !text && p != placeArithmetic && p != placeRoot && p != placeCompare {
 			return 0, internalError("%v %v", nodeName(e.Kind, e.Function), p)
 		}
 	}
@@ -331,8 +358,10 @@ func (x *Program) Type() (Type, bool) {
 // operand is NULL, which only an argument is for every row, or else [TypeReal] if an operand is a
 // real, and [TypeInteger] otherwise; that of a concatenation and of lower [TypeNull] if an operand
 // is NULL, and [TypeText] otherwise; and that of hex [TypeText], since hex(NULL) is the empty
-// text. The error is a refusal for the first parameter, in the order of the text, whose argument is
-// of a type that its place does not take.
+// text; and that of a comparison [TypeNull] if an operand is NULL, and [TypeInteger] otherwise, and
+// that of a test for NULL [TypeInteger]. The error is a refusal for the first parameter, in the order
+// of the text, whose argument is of a type that its place does not take, or else for a comparison of
+// operands of two sorts that do not meet, as [sort.meets] says: "text compared with an integer".
 func (x *Program) typeOf(args []*s4qlpb.Value) (Type, error) {
 	types := make([]Type, len(x.nodes))
 	for i, n := range x.nodes {
@@ -375,6 +404,17 @@ func (x *Program) typeOf(args []*s4qlpb.Value) (Type, error) {
 			if n.function == stmt.FuncLower && types[n.left] == TypeNull {
 				types[i] = TypeNull
 			}
+		case stmt.ExprIsNull:
+			types[i] = TypeInteger
+		case stmt.ExprCompare:
+			l, r := x.sortOf(n.left, types), x.sortOf(n.right, types)
+			if !l.meets(r) {
+				return 0, &stmt.NotSupportedError{What: fmt.Sprintf("%v compared with %v", l, r), Offset: n.span.Start}
+			}
+			types[i] = TypeInteger
+			if types[n.left] == TypeNull || types[n.right] == TypeNull {
+				types[i] = TypeNull
+			}
 		default:
 			switch l, r := types[n.left], types[n.right]; {
 			case l == TypeNull || r == TypeNull:
@@ -387,6 +427,68 @@ func (x *Program) typeOf(args []*s4qlpb.Value) (Type, error) {
 		}
 	}
 	return types[len(types)-1], nil
+}
+
+// sort of the values of an operand of a comparison, for the rule of exact types: the type of its
+// values, and for an operand whose every value is NULL what it is. A literal NULL and an argument
+// that is NULL meet every sort, arithmetic whose every value is NULL every number, and text whose
+// every value is NULL text only.
+type sort uint8
+
+const (
+	sortAny sort = iota
+	sortInteger
+	sortReal
+	sortText
+	sortBlob
+	sortNumber
+)
+
+// String of the sort s, as a refusal names it: "an integer", "a real", "text", "a blob", "arithmetic
+// of NULL", or "NULL".
+func (s sort) String() string {
+	switch s {
+	case sortInteger:
+		return "an integer"
+	case sortReal:
+		return "a real"
+	case sortText:
+		return "text"
+	case sortBlob:
+		return "a blob"
+	case sortNumber:
+		return "arithmetic of NULL"
+	}
+	return "NULL"
+}
+
+// meets reports whether values of the sorts s and o may be compared: where they are the same, or
+// either is NULL, or one is arithmetic of NULL and the other a number. So an integer never meets a
+// real, and a number never meets text or a blob.
+func (s sort) meets(o sort) bool {
+	number := func(s sort) bool { return s == sortInteger || s == sortReal || s == sortNumber }
+	return s == o || s == sortAny || o == sortAny || s == sortNumber && number(o) || o == sortNumber && number(s)
+}
+
+// sortOf the node at the index i of x, whose type is in types.
+func (x *Program) sortOf(i int32, types []Type) sort {
+	switch types[i] {
+	case TypeInteger:
+		return sortInteger
+	case TypeReal:
+		return sortReal
+	case TypeText:
+		return sortText
+	case TypeBlob:
+		return sortBlob
+	}
+	switch x.nodes[i].kind {
+	case stmt.ExprValue, stmt.ExprParameter:
+		return sortAny
+	case stmt.ExprConcat, stmt.ExprCall:
+		return sortText
+	}
+	return sortNumber
 }
 
 // Bound is a [Program] with the arguments of its statement and the length limit, from
@@ -407,8 +509,9 @@ type Bound struct {
 // arithmetic; "argument 2 in a concatenation, which is an integer", "..., which is a real", or "...,
 // which is a blob" for an operand of ||, and the same "in a call of lower" for the argument of lower;
 // and "argument 2 in a call of hex, which is an integer" or "..., which is a real" for the argument
-// of hex. Then it gives an [*Error] of the kind [ErrTooLong] for the first literal, in the order of
-// the text, that is a text or a blob longer than the limit: SQLite fails for such a text with
+// of hex; or the refusal of a comparison of two types, as [Check] gives it. Then it gives an
+// [*Error] of the kind [ErrTooLong] for the first literal, in the order of the text, that is a text or
+// a blob longer than the limit: SQLite fails for such a text with
 // `string or blob too big`, where it computes the literal, and reads such a blob as NULL. Bound holds
 // args, which must not change while it is used. The arguments are not checked otherwise: a real that
 // is not finite gives what the arithmetic gives, an error that the result is not finite or a value,
@@ -453,6 +556,10 @@ func (b Bound) Type() Type {
 // Integers give an integer, and / truncates toward zero; an operand that is a real makes the
 // operation real, and an integer operand is converted to the nearest real. A - before an operand is
 // 0 minus the operand, as SQLite computes it, so that the negation of the real 0.0 or -0.0 is 0.0.
+//
+// A comparison is an operator too: NULL if an operand is NULL, and else the integer 1 or 0, with
+// numbers compared by their value and text and blobs by their bytes. A test for NULL computes its
+// operand, and is 1 or 0, never NULL.
 //
 // || joins the bytes of its operands; lower changes the ASCII letters A to Z to a to z and leaves
 // every other byte as it is, as SQLite does without ICU; and hex writes each byte of a blob, or of
@@ -514,6 +621,12 @@ func (b Bound) evalNode(i int32, row []*s4qlpb.Value) (Value, error) {
 			return Value{}, &Error{Kind: ErrTooLong, Op: n.kind, Function: n.function, Span: n.span}
 		}
 		return textValue(lower(v.text)), nil
+	case stmt.ExprIsNull:
+		v, err := b.evalNode(n.left, row)
+		if err != nil {
+			return Value{}, err
+		}
+		return truth(v.Null() == (n.op == stmt.OpIsNull)), nil
 	}
 	l, err := b.evalNode(n.left, row)
 	if err != nil {
@@ -525,6 +638,9 @@ func (b Bound) evalNode(i int32, row []*s4qlpb.Value) (Value, error) {
 	}
 	if l.kind == kindNull || r.kind == kindNull {
 		return Value{}, nil
+	}
+	if n.kind == stmt.ExprCompare {
+		return compare(n, l, r)
 	}
 	if n.kind == stmt.ExprConcat {
 		if len(l.text)+len(r.text) > b.limit {
@@ -587,6 +703,47 @@ func (b Bound) hex(n *node, row []*s4qlpb.Value) (Value, error) {
 		return textValue(hexOf(bs)), nil
 	}
 	return textValue(hexOf(s)), nil
+}
+
+// truth of b as SQLite gives it: the integer 1 for true, and 0 for false.
+func truth(b bool) Value {
+	if b {
+		return integerValue(1)
+	}
+	return integerValue(0)
+}
+
+// compare the values l and r of the comparison n, which are not NULL and of the same type, as the rule
+// of exact types makes them, as SQLite compares them: integers and reals by their number, with 0.0
+// the same as -0.0, and text and blobs by their bytes, the shorter first where it begins the other,
+// as the collation BINARY compares text. It gives [truth] of the comparison.
+func compare(n *node, l, r Value) (Value, error) {
+	var c int
+	switch {
+	case l.kind != r.kind:
+		return Value{}, internalError("a comparison of %v with %v", l.Type(), r.Type())
+	case l.kind == kindInteger:
+		c = cmp.Compare(int64(l.bits), int64(r.bits))
+	case l.kind == kindReal:
+		c = cmp.Compare(math.Float64frombits(l.bits), math.Float64frombits(r.bits))
+	default:
+		c = strings.Compare(l.text, r.text)
+	}
+	switch n.op {
+	case stmt.OpEqual:
+		return truth(c == 0), nil
+	case stmt.OpNotEqual:
+		return truth(c != 0), nil
+	case stmt.OpLess:
+		return truth(c < 0), nil
+	case stmt.OpLessOrEqual:
+		return truth(c <= 0), nil
+	case stmt.OpGreater:
+		return truth(c > 0), nil
+	case stmt.OpGreaterOrEqual:
+		return truth(c >= 0), nil
+	}
+	return Value{}, internalError("a comparison of the operator %v", int(n.op))
 }
 
 // lower of s: s with the ASCII letters A to Z as a to z, and every other byte as it is. It is s

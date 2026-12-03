@@ -114,8 +114,8 @@ type Conflict struct {
 
 // Update sets the columns of Set in each row of Source, a [*Scan] of the table, or a [*Filter] of
 // one if the statement has a WHERE. It gives each row that it updates, with the values after the
-// update, if Returning is not nil. Subqueries holds the scalar subqueries of its WHERE, as for a
-// [Query].
+// update, if Returning is not nil. Subqueries holds the subqueries of its WHERE, scalar or of
+// EXISTS, as for a [Query].
 type Update struct {
 	Table      stmt.Name
 	Set        []Assignment
@@ -140,7 +140,7 @@ type Assignment struct {
 
 // Delete deletes each row of Source, a [*Scan] of the table, or a [*Filter] of one if the statement
 // has a WHERE. It gives each row that it deletes, with the values that the row had, if Returning is
-// not nil. Subqueries holds the scalar subqueries of its WHERE, as for a [Query].
+// not nil. Subqueries holds the subqueries of its WHERE, scalar or of EXISTS, as for a [Query].
 type Delete struct {
 	Table      stmt.Name
 	Source     Node
@@ -152,11 +152,12 @@ type Delete struct {
 // [*Order] if it has an ORDER BY, over a [*Filter] if it has a WHERE, over the [*Scan] of its table.
 // A select without FROM has a [*Project] over a [*Values] of one row of no values, and nothing else.
 //
-// Subqueries holds the scalar subqueries of its WHERE, in the order of the text, each a Query of the
-// same shape whose Project has one column, or `*`, and whose own Subqueries is nil; a [*Subquery] of
-// a condition names one by its number, from 1. A subquery gives the value of its column in the first
-// row that it gives, or NULL if it gives none. It reads the state that the statement reads, once,
-// before the statement changes any row.
+// Subqueries holds the subqueries of its select list and its WHERE, in the order of the text, each a
+// Query of the same shape whose own Subqueries is nil: a scalar subquery, whose Project has one
+// column, or `*`, and which a [*Subquery] of a condition names by its number, from 1, and the
+// subquery of EXISTS, of any Project, which an [*Exists] names. A scalar subquery gives the value of
+// its column in the first row that it gives, or NULL if it gives none. A subquery reads the state that
+// the statement reads, once, before the statement gives or changes any row.
 type Query struct {
 	Root       Node
 	Subqueries []*Query
@@ -300,6 +301,17 @@ type Subquery struct {
 	Offset int
 }
 
+// Exists is EXISTS of the subquery of the number Number, which counts from 1, in the Subqueries of
+// the statement, whose EXISTS is at Offset in the text: the integer 1 if the subquery gives a row, and
+// 0 if it gives none. It is a result column, or a condition of a [Filter] of the Operator
+// [stmt.OpExists], without a Column and an Expression, which holds where it is 1. It reads the state
+// that the statement reads, once, before the statement gives or changes any row, and does not compute
+// the select list of its subquery. [Format] does not print the offset.
+type Exists struct {
+	Number int
+	Offset int
+}
+
 func (*CreateTable) plan() {}
 func (*DropTable) plan()   {}
 func (*CreateIndex) plan() {}
@@ -321,6 +333,7 @@ func (*Blob) expr()        {}
 func (*Null) expr()        {}
 func (*Parameter) expr()   {}
 func (*Subquery) expr()    {}
+func (*Exists) expr()      {}
 func (*Arithmetic) expr()  {}
 
 // NewPlan of the statement s, which [stmt.Check] gives. It panics for a statement of another type. A
@@ -335,7 +348,8 @@ func (*Arithmetic) expr()  {}
 // condition that compares a column with it. An arithmetic expression of a value is an
 // [*Arithmetic], and one that a condition tests is its Expression. A select list of
 // [stmt.Select.Results] is the Results of its [*Project], which a select without FROM projects from a
-// [*Values] of one row.
+// [*Values] of one row. EXISTS is an [*Exists], as a result column and as the value of a condition,
+// and its subquery is in Subqueries beside the scalar ones, in the order of the text.
 func NewPlan(s stmt.Statement) Plan {
 	switch s := s.(type) {
 	case *stmt.CreateTable:
@@ -377,13 +391,14 @@ func NewPlan(s stmt.Statement) Plan {
 }
 
 // queryOf the select s, without its subqueries. A select without FROM projects one row of no values,
-// a [*Values], and has no clause after its select list, nor a subquery, which would change its rows.
+// a [*Values], and has no clause after its select list, which would change its rows; its subqueries
+// are those of EXISTS in its select list.
 func queryOf(s *stmt.Select) *Query {
 	var source Node = &Values{Rows: [][]Expr{{}}}
 	switch {
 	case s.HasTable():
 		source = rowsOf(s.Table, s.Where)
-	case s.Where != nil || s.OrderBy != nil || s.Limited() || s.Subqueries != nil:
+	case s.Where != nil || s.OrderBy != nil || s.Limited():
 		panic("engine: a select without FROM with a clause after its select list")
 	}
 	if s.OrderBy != nil {
@@ -446,7 +461,11 @@ func conditionsOf(where []stmt.Condition) []Condition {
 	var conditions []Condition
 	for _, c := range where {
 		condition := Condition{Column: c.Column, Expression: c.Expression, Operator: c.Operator, ValueFirst: c.ValueFirst}
-		if c.Operator != stmt.OpIsNull && c.Operator != stmt.OpIsNotNull {
+		switch c.Operator {
+		case stmt.OpIsNull, stmt.OpIsNotNull:
+		case stmt.OpExists:
+			condition.Value = &Exists{Number: c.Value.Subquery, Offset: c.Value.Span.Start}
+		default:
 			condition.Value = term(c.Value)
 		}
 		conditions = append(conditions, condition)
@@ -463,9 +482,13 @@ func assignmentsOf(set []stmt.Assignment) []Assignment {
 	return assignments
 }
 
-// term of a row of an insert, of an assignment, of a condition, or of a LIMIT, as an expression: its
-// literal, NULL among them, its parameter, its subquery, or its arithmetic.
+// term of a row of an insert, of an assignment, of a condition, of a LIMIT, or of a result column, as
+// an expression: its literal, NULL among them, its parameter, its subquery, its EXISTS, or its
+// arithmetic, a comparison and a test for NULL among them.
 func term(t stmt.Term) Expr {
+	if t.Expression.Kind == stmt.ExprExists {
+		return &Exists{Number: t.Expression.Subquery, Offset: t.Expression.Span.Start}
+	}
 	if t.Expression.Present() {
 		return &Arithmetic{Expression: t.Expression}
 	}
@@ -665,6 +688,10 @@ func formatConditions(conditions []Condition) string {
 		if i > 0 {
 			b.WriteString(" and ")
 		}
+		if c.Operator == stmt.OpExists {
+			b.WriteString(formatExpr(c.Value))
+			continue
+		}
 		tested := c.Column.Raw
 		if c.Expression.Present() {
 			tested = formatArithmetic(c.Expression)
@@ -737,6 +764,8 @@ func formatExpr(e Expr) string {
 		return fmt.Sprint("?", e.Number)
 	case *Subquery:
 		return fmt.Sprint("(subquery ", e.Number, ")")
+	case *Exists:
+		return fmt.Sprint("exists (subquery ", e.Number, ")")
 	case *Arithmetic:
 		return formatArithmetic(e.Expression)
 	}
@@ -745,8 +774,8 @@ func formatExpr(e Expr) string {
 
 // formatArithmetic of the expression e: a literal as [formatExpr] prints it, a parameter by its
 // number, a column as the statement writes it, excluded.c as it writes its two names, a negation
-// with a - before its operand, a call with its argument, and every binary operator in parentheses,
-// so that the text shows the tree.
+// with a - before its operand, a call with its argument, and every binary operator and comparison in
+// parentheses, so that the text shows the tree, and a test for NULL after its operand.
 func formatArithmetic(e stmt.Expression) string {
 	switch e.Kind {
 	case stmt.ExprValue:
@@ -763,6 +792,10 @@ func formatArithmetic(e stmt.Expression) string {
 		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Kind, " ", formatArithmetic(e.Operands[1]), ")")
 	case stmt.ExprCall:
 		return fmt.Sprint(e.Function, "(", formatArithmetic(e.Operands[0]), ")")
+	case stmt.ExprCompare:
+		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Operator, " ", formatArithmetic(e.Operands[1]), ")")
+	case stmt.ExprIsNull:
+		return fmt.Sprint(formatArithmetic(e.Operands[0]), " ", e.Operator)
 	}
 	panic(fmt.Sprintf("engine: an expression of kind %v", int(e.Kind)))
 }

@@ -337,10 +337,21 @@ func TestEngine_report(t *testing.T) {
 				want: "subqueries:1 subqueries.found:1 subqueries.rows_read:1 subqueries.access:index subqueries.index:i subqueries.order:delivered access:primary_key rows_read:3 rows:1 outcome:ok"},
 			{src: "delete from t where k = (select k from t where w = 30)",
 				want: "subqueries:1 subqueries.found:1 subqueries.rows_read:1 subqueries.access:index subqueries.index:i access:primary_key rows_read:2 rows:1 outcome:ok"},
-			// A statement that can give no row whatever its subqueries give computes none, as SQLite.
+			// A select with LIMIT 0 computes no subquery.
 			{src: "select * from t where w = (select w from t order by w) order by k limit 0", want: "subqueries:1 access:none rows_read:0 rows:0 outcome:ok"},
-			{src: "select * from t where k = null and w = (select w from t)", want: "subqueries:1 access:none rows_read:0 rows:0 outcome:ok"},
-			{src: "delete from t where k is null and w = (select w from t)", want: "subqueries:1 access:none rows_read:0 rows:0 outcome:ok"},
+			// Beside a condition that is never true, the subqueries are computed, and the statement then
+			// reads no row.
+			{src: "select * from t where k = null and w = (select w from t where k = 2)",
+				want: "subqueries:1 subqueries.found:1 subqueries.rows_read:1 subqueries.access:primary_key access:none rows_read:1 rows:0 outcome:ok"},
+			{src: "delete from t where k is null and w = (select w from t where k = 3)",
+				want: "subqueries:1 subqueries.found:1 subqueries.rows_read:1 subqueries.access:primary_key access:none rows_read:1 rows:0 outcome:ok"},
+			// The subqueries are computed and listed in the order of the text, scalar and of EXISTS, the
+			// select list before the WHERE, also after an EXISTS that gives 0, which then makes the
+			// statement read no row.
+			{src: "select exists (select * from t where k = 3) as e from t where k = (select k from t where w = 20 order by k limit 1)",
+				want: "subqueries:2 subqueries.found:2 subqueries.rows_read:2 subqueries.access:primary_key,index subqueries.index:,i subqueries.order:,delivered access:primary_key rows_read:3 rows:1 outcome:ok"},
+			{src: "select * from t where exists (select * from t where k = 9) and k = (select k from t where w = 30)",
+				want: "subqueries:2 subqueries.found:1 subqueries.rows_read:1 subqueries.access:primary_key,index subqueries.index:,i access:none rows_read:1 rows:0 outcome:ok"},
 			// A statement that failed before its access was chosen has the number of its subqueries only.
 			{src: "select * from t where k = (select x from t)", want: "subqueries:1 rows:0 outcome:sqlite_error"},
 			{src: "select * from t where k = (select k from t limit ?)", want: "subqueries:1 rows:0 outcome:wrong_arguments"},

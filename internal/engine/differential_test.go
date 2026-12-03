@@ -1242,6 +1242,10 @@ func (p *pair) step(c stmttest.Call) string {
 		return p.several(c)
 	}
 	src := c.Src
+	if s, err := stmt.Check(src); err == nil && hasExists(s) {
+		p.sub, p.computed = nil, nil
+		return p.checkExists(c, s)
+	}
 	// What SQLite gives for the subqueries of the call, before it runs, and the values that the
 	// instance computes for them; see [subqueryCall].
 	p.sub, p.computed = p.subqueriesOf(c), nil
@@ -1397,18 +1401,16 @@ func (p *pair) step(c stmttest.Call) string {
 		// decides alone.
 		return fmt.Sprintf("%q with the arguments %v: a literal of a condition is longer than the length limit, and the engine gives %v, and the rule %q", src, args, got, tooBig)
 	}
-	// A select that still has its subqueries here is one whose subqueries the engine did not compute,
-	// as it computes none for a select that can give no row whatever they give: it must give no row,
-	// and SQLite runs its text, so that the rows of SQLite say whether the engine was right to compute
-	// none. The comparisons of its order and its access below read a statement without a subquery, and
+	// A statement that still has its subqueries here and did not fail is one whose subqueries the
+	// engine did not compute, which it may only for a select of LIMIT 0, as [computesNone] says: it
+	// must give no row, and SQLite runs its text, so that the rows of SQLite say whether the engine was
+	// right. The comparisons of its order and its access below read a statement without a subquery, and
 	// a select without a row has nothing for them. It is counted only through Query, where its rows
-	// are compared. An update or a delete that still has its subqueries and did not fail is one that
-	// can change no row, and the count of changes below and the state compare it with SQLite's run of
-	// its text.
+	// are compared. An update or a delete computes its subqueries whenever it does not fail.
 	sel, isSelect := u.(*stmt.Select)
 	uncomputed := isSelect && subqueried(sel) && got.err == ""
-	if u != nil && !isSelect && subqueried(u) && got.err == "" {
-		p.count("subquery that the engine did not compute, of an update or a delete")
+	if u != nil && subqueried(u) && got.err == "" && !computesNone(u, args) {
+		return fmt.Sprintf("%q with the arguments %v: the engine gives %v without computing its subqueries, of a statement that is no select of LIMIT 0", src, args, got)
 	}
 	if uncomputed && c.Query {
 		p.count("subquery that the engine did not compute, of a select that gave no row")
@@ -5264,6 +5266,19 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select v1",
 		"select 1 where 1",
 		"select 1 as n order by n limit 1",
+		// Comparisons, tests for NULL, and EXISTS as values, and EXISTS as a condition.
+		"select v1 = 1, v1 is null, v1 <> ? as n from t1",
+		"select 1 = 1, null is not null, ? < 2",
+		"select v1 > 'a' from t1",
+		"select exists (select * from t1)",
+		"select exists (select v1 + 1 from t1 where v1 > ?) as e, v1 from t1",
+		"select exists (select * from nosuch)",
+		`select exists (select "bar""X" from "foo BAR" where "bar""X" = 7), exists (select * from "T""2")`,
+		"select * from t1 where exists (select * from t1 where v1 = ?)",
+		"select * from t1 where v1 > 0 and exists (select * from t1 where v1 / (v1 - v1) = 1)",
+		"update t1 set v1 = v1 + 1 where exists (select * from t1) returning *",
+		"delete from t1 where exists (select * from t1 where v1 < 0) and v1 = (select v1 from t1 where v1 > 0)",
+		"select not exists (select * from t1)",
 	} {
 		add(src, i%2 == 1)
 	}

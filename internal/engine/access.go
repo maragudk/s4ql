@@ -254,9 +254,11 @@ func chooseAccess(t *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIndex, conditio
 }
 
 // never reports whether a condition is never true of a row of the table t, as the rules know it: a
-// comparison with NULL, which is neither true nor false, or a test for NULL of a column of the
-// primary key. A test for NULL of another column that does not take NULL is never true either, and
-// is left to the filter: it pins nothing, as [pinOf] says, so it changes no access.
+// comparison with NULL, which is neither true nor false, a test for NULL of a column of the primary
+// key, or EXISTS that is not 1, because its subquery found no row or is not computed. The subqueries
+// are computed before the access, as [build.compute] says, so their values are known here. A test
+// for NULL of another column that does not take NULL is never true either, and is left to the
+// filter: it pins nothing, as [pinOf] says, so it changes no access.
 func never(t *s4qlpb.CreateTable, conditions []condition) bool {
 	inKey := make([]bool, len(t.GetColumns()))
 	for _, position := range t.GetPrimaryKey() {
@@ -269,6 +271,10 @@ func never(t *s4qlpb.CreateTable, conditions []condition) bool {
 				return true
 			}
 		case stmt.OpIsNotNull:
+		case stmt.OpExists:
+			if !c.value.HasInteger() || c.value.GetInteger() != 1 {
+				return true
+			}
 		default:
 			if c.value.HasNull() {
 				return true
@@ -502,8 +508,8 @@ func (p path) place(o orderBy, t *s4qlpb.CreateTable, key []core.KeyColumn, cond
 // nothing for it. An update and a delete read forward, since the order in which they find their rows
 // shows nowhere.
 //
-// A scalar subquery of the statement reads by a reading of its own, which [reading.inner] gives:
-// forward, without a draw.
+// A subquery of the statement, scalar or of EXISTS, reads by a reading of its own, which
+// [reading.inner] gives: forward, without a draw.
 type reading struct {
 	path     path
 	backward bool
@@ -524,9 +530,10 @@ type reading struct {
 	outside reader
 }
 
-// inner is the reading of a scalar subquery of the statement: by the path that the tests force, and
+// inner is the reading of a subquery of the statement: by the path that the tests force, and
 // forward, whatever direction the path says. The engine draws nothing for it, since the order of its
-// rows decides no value of it: it gives its one row, or fails at its second, as [build.value] says.
+// rows decides no value of it: a scalar subquery gives its one row, or fails at its second, as
+// [build.value] says, and that of EXISTS gives whether a row passes, as [build.exists] says.
 func (r reading) inner() reading {
 	if r.e == nil {
 		return reading{}

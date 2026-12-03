@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"iter"
 	"slices"
 
@@ -42,6 +43,15 @@ import (
 // A select without FROM projects one row of no values, as [build.withoutTable] builds it. It reads
 // no table, but it is a read like any other: it runs in a read transaction, which needs the instance
 // to serve.
+//
+// A comparison and a test for NULL in the select list are expressions, which the evaluator computes
+// for each row as any other. EXISTS is a subquery of the statement: its names are looked up where the
+// select list has it, as [subqueries.names] says, the lengths and the types of its values are checked
+// at its place in the select list, and its value is computed once, before the first row, as
+// [build.compute] says, and given in every row.
+
+// tooMany is the message of [tooManyResults].
+const tooMany = "too many columns in result set"
 
 // tooManyResults gives SQLite's `too many columns in result set` for the select list of p, on a
 // table of width columns, if it has more than 2,000 columns, SQLite's limit, each * counting as
@@ -63,20 +73,24 @@ func tooManyResults(p *Project, width int) error {
 		n = width
 	}
 	if n > 2000 {
-		return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "too many columns in result set", Offset: -1}
+		return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: tooMany, Offset: -1}
 	}
 	return nil
 }
 
 // withoutTable: the rows of the projection n of the rows of v, which are one row of no values, of a
 // select without FROM. It checks in SQLite's order: `too many columns in result set` above 2,000
-// result columns, a `*` counting as none; then `no tables specified` for a `*` anywhere in the list,
-// which SQLite gives as it expands the list, before it resolves a name; then `no such column` for the
-// first name in the text, of [Project.Columns] or, in [Project.Results], as [newResultList] gives it on
-// a table of no columns; then the lengths and the types of the list, as for a select with FROM. Each
-// value is computed as there: a literal or a parameter alone here, an expression when the row is
-// given.
-func (b build) withoutTable(n *Project, v *Values) (source, error) {
+// result columns, a `*` counting as none; then the errors of the tables of its subqueries of EXISTS,
+// in the order of the text, as [subqueries.tables] gives them; then `no tables specified` for a `*`
+// anywhere in the list, which SQLite gives as it expands the list, and which its `no such table` of
+// a subquery replaces, since SQLite expands them after it, and its `too many columns in result set`
+// of a subquery does not; then `no such column` for the first name
+// in the text, of [Project.Columns] or, in [Project.Results], as [newResultList] gives it on a table
+// of no columns; then the lengths and the types of the list, as for a select with FROM, and the order
+// under the LIMIT of each subquery, as [totalOrder] says. Each value is computed as there: a literal
+// or a parameter alone here, the subqueries of EXISTS here, after every check, and an expression when
+// the row is given. What the subqueries read is not recorded, since the statement has no scan.
+func (b build) withoutTable(ctx context.Context, n *Project, v *Values) (source, error) {
 	if len(v.Rows) != 1 || len(v.Rows[0]) != 0 {
 		return nil, internalError("a projection of values other than one row of none")
 	}
@@ -87,6 +101,12 @@ func (b build) withoutTable(n *Project, v *Values) (source, error) {
 	for _, c := range n.Results {
 		star = star || c.Star
 	}
+	if err := b.subs.tables(ctx, b.r, nil); err != nil {
+		var e *sqlerr.Error
+		if !star || !errors.As(err, &e) || e.Message != tooMany {
+			return nil, err
+		}
+	}
 	switch {
 	case star:
 		return nil, noTablesSpecified()
@@ -96,15 +116,28 @@ func (b build) withoutTable(n *Project, v *Values) (source, error) {
 		return nil, internalError("a projection of no columns")
 	}
 	none := &s4qlpb.CreateTable{}
-	list, err := newResultList(n, none)
+	list, err := newResultList(ctx, b, n, none)
 	if err != nil {
 		return nil, err
 	}
-	if err := list.lengths(b.args, b.limit); err != nil {
+	b.list = list
+	if err := b.refusedNames(); err != nil {
 		return nil, err
 	}
-	if err := list.bind(none, b.args, b.limit); err != nil {
+	if err := list.lengths(b); err != nil {
 		return nil, err
+	}
+	if err := list.bind(b, none); err != nil {
+		return nil, err
+	}
+	if err := b.subs.total(); err != nil {
+		return nil, err
+	}
+	for _, it := range list.existsItems() {
+		var err error
+		if it.value, _, err = b.exists(ctx, it.exists); err != nil {
+			return nil, err
+		}
 	}
 	return &resultRows{src: oneRow{}, list: list}, nil
 }
@@ -147,23 +180,28 @@ type resultList struct {
 
 // resultItem gives a column of the rows of a [resultList]: the column of the table at position, or
 // else the value of plain, a literal or a parameter, which the build evaluates, or else the value of
-// arithmetic, which it binds as bound. key is the position in a row of a [sortRows] of the value of
-// the item, which the sort computes, or -1.
+// arithmetic, which it binds as bound, or else the value of the subquery of EXISTS exists, which the
+// build computes. key is the position in a row of a [sortRows] of the value of the item, which the
+// sort computes, or -1.
 type resultItem struct {
 	position   int
 	plain      Expr
 	value      *s4qlpb.Value
 	arithmetic *Arithmetic
 	bound      *expr.Bound
+	exists     *inner
 	key        int
 }
 
-// newResultList of the select list of p, on the table t: SQLite's `no such column` for the first
-// result column, in the order of the text, that names a column that the table does not have, as
-// [resolver.all] gives it for an expression. The column of `*` and of a column alone has the name of
-// the column in the table, and its declared type; a column with an alias has the alias as its name,
-// and a value without one its [ResultColumn.Text], with no declared type.
-func newResultList(p *Project, t *s4qlpb.CreateTable) (*resultList, error) {
+// newResultList of the select list of p, on the table t, in the transaction of the build b: SQLite's
+// `no such column` for the first result column, in the order of the text, that names a column that
+// the table does not have, as [resolver.all] gives it for an expression, or whose subquery of EXISTS
+// names one that its table does not have, as [subqueries.names] gives it. The column of `*` and of a
+// column alone has the name of the column in the table, and its declared type; a column with an
+// alias has the alias as its name, and a value without one its [ResultColumn.Text], with no declared
+// type. The aliases of the list are not known to the subqueries of EXISTS in it, as SQLite does not
+// take them there.
+func newResultList(ctx context.Context, b build, p *Project, t *s4qlpb.CreateTable) (*resultList, error) {
 	of := columnPositions(t)
 	columns := tableColumns(t)
 	r := &resultList{results: p.Results, aliases: map[string]bool{}}
@@ -201,6 +239,15 @@ func newResultList(p *Project, t *s4qlpb.CreateTable) (*resultList, error) {
 				item.arithmetic = v
 			case *Integer, *Real, *Text, *Blob, *Null, *Parameter:
 				item.plain = v
+			case *Exists:
+				in, err := b.subs.existsAt(v, nil)
+				if err != nil {
+					return nil, err
+				}
+				if err := b.subs.names(ctx, b, in); err != nil {
+					return nil, err
+				}
+				item.exists = in
 			default:
 				return nil, internalError("a result column of a value of type %T", c.Value)
 			}
@@ -215,6 +262,20 @@ func newResultList(p *Project, t *s4qlpb.CreateTable) (*resultList, error) {
 		}
 	}
 	return r, nil
+}
+
+// existsItems of the list: the items of EXISTS, in the order of the text, or none for a nil list.
+func (r *resultList) existsItems() []*resultItem {
+	if r == nil {
+		return nil
+	}
+	var items []*resultItem
+	for i := range r.items {
+		if r.items[i].exists != nil {
+			items = append(items, &r.items[i])
+		}
+	}
+	return items
 }
 
 // item of the result column of the number k, from 1, which is not `*` and has no `*` before it: the
@@ -308,11 +369,13 @@ func (r *resultList) orderKeys(t *s4qlpb.CreateTable, o *Order) (columns, total 
 	return nil, total, keys, nil
 }
 
-// lengths of the select list: SQLite's `string or blob too big` for the first name of a result column
-// longer than limit bytes, and then for the first literal or argument, in the order of the text,
-// longer than limit, also of an expression. The value of a literal or a parameter alone is evaluated
-// here.
-func (r *resultList) lengths(args []*s4qlpb.Value, limit int) error {
+// lengths of the select list, with the arguments and the length limit of the build b: SQLite's
+// `string or blob too big` for the first name of a result column longer than the limit, and then for
+// the first literal or argument, in the order of the text, longer than the limit, also of an
+// expression, and those of a subquery of EXISTS as [subqueries.existsLengths] checks them. The value
+// of a literal or a parameter alone is evaluated here.
+func (r *resultList) lengths(b build) error {
+	args, limit := b.args, b.limit
 	for _, c := range r.columns {
 		if len(c.Name) > limit {
 			return tooBig()
@@ -343,6 +406,10 @@ func (r *resultList) lengths(args []*s4qlpb.Value, limit int) error {
 					}
 				}
 			}
+		case it.exists != nil:
+			if err := b.subs.existsLengths(b, it.exists); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -370,16 +437,23 @@ func literalValue(v stmt.Value) *s4qlpb.Value {
 	return null()
 }
 
-// bind each expression of the select list on the table t, in the order of the text, with args and
-// the length limit, as [bindExpression] does: "not supported" for the first of a type that its place
-// does not take.
-func (r *resultList) bind(t *s4qlpb.CreateTable, args []*s4qlpb.Value, limit int) error {
+// bind each expression of the select list on the table t, in the order of the text, with the
+// arguments and the length limit of the build b, as [bindExpression] does: "not supported" for the
+// first of a type that its place does not take, also of a comparison of two types, and for those of a
+// subquery of EXISTS as [subqueries.existsTypes] refuses them.
+func (r *resultList) bind(b build, t *s4qlpb.CreateTable) error {
 	for i := range r.items {
 		it := &r.items[i]
+		if it.exists != nil {
+			if err := b.subs.existsTypes(b, it.exists); err != nil {
+				return err
+			}
+			continue
+		}
 		if it.arithmetic == nil {
 			continue
 		}
-		bound, err := bindExpression(t, it.arithmetic.Expression, args, limit)
+		bound, err := bindExpression(t, it.arithmetic.Expression, b.args, b.limit)
 		if err != nil {
 			return err
 		}

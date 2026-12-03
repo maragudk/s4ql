@@ -311,7 +311,7 @@ mixed	11	3	reached: several statements: update that ran
 mixed	4	1	reached: several statements: update with a parameter that ran
 mixed	52	17	reached: several statements: with arguments failed
 mixed	3	1	reached: several statements: with arguments ok
-mixed	19	6	reached: statement whose subqueries each found one row or none, judged
+mixed	24	8	reached: statement whose subqueries each found one row or none, judged
 mixed	6	2	reached: subquery compared by != on either side ok
 mixed	14	4	reached: subquery compared by = on either side ok
 mixed	6	2	reached: subquery compared by = with its value on the left ok
@@ -2872,7 +2872,7 @@ subquery	16	=	excused: a statement prepared outside the transaction, whose names
 subquery	16	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
 subquery	26	=	excused: a statement with a subquery with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked to fail on its names
 subquery	30	=	excused: a subquery of a column of another type than the column that it is compared with, checked against s4ql's rule
-subquery	15	=	excused: a subquery that found a second row, which s4ql fails, checked against SQLite's rows of the subquery
+subquery	19	=	excused: a subquery that found a second row, which s4ql fails, checked against SQLite's rows of the subquery
 subquery	88	=	excused: a value of another type than its column, checked against s4ql's rule
 subquery	31	=	excused: an argument of the LIMIT of a subquery that is no integer from 0, checked against s4ql's rule
 subquery	29	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
@@ -2886,21 +2886,21 @@ subquery	101	33	insert with a parameter no such table
 subquery	188	62	insert with a parameter ok
 subquery	3	1	reached: != on another column ok
 subquery	6	2	reached: != on the key ok
-subquery	13	4	reached: < on another column ok
+subquery	12	4	reached: < on another column ok
 subquery	18	6	reached: < on the key ok
 subquery	20	6	reached: <= on another column ok
 subquery	17	5	reached: <= on the key ok
-subquery	108	36	reached: = on another column ok
-subquery	110	36	reached: = on the key ok
+subquery	107	35	reached: = on another column ok
+subquery	108	36	reached: = on the key ok
 subquery	7	2	reached: > on another column ok
 subquery	17	5	reached: > on the key ok
-subquery	11	3	reached: >= on another column ok
+subquery	10	3	reached: >= on another column ok
 subquery	19	6	reached: >= on the key ok
 subquery	4	1	reached: IS NOT NULL on another column ok
 subquery	9	3	reached: IS NOT NULL on the key ok
 subquery	13	4	reached: IS NULL on another column ok
-subquery	17	5	reached: IS NULL on the key ok
-subquery	67	22	reached: LIMIT by an argument ok
+subquery	16	5	reached: IS NULL on the key ok
+subquery	66	22	reached: LIMIT by an argument ok
 subquery	7	2	reached: LIMIT that cuts
 subquery	28	9	reached: LIMIT under an ORDER BY that can tie not supported
 subquery	33	11	reached: LIMIT without ORDER BY not supported
@@ -2920,13 +2920,12 @@ subquery	9	3	reached: SET of the key ok, rows changed
 subquery	29	9	reached: SET with a value of another type a value of another type
 subquery	8	2	reached: SET with argument nil ok, no row found
 subquery	4	1	reached: WHERE that gives every row of a table with rows
-subquery	65	21	reached: WHERE that gives no row of a table with rows
+subquery	63	21	reached: WHERE that gives no row of a table with rows
 subquery	18	6	reached: WHERE that gives some rows of a table
-subquery	64	21	reached: WHERE that tests a column more than once ok
+subquery	63	21	reached: WHERE that tests a column more than once ok
 subquery	6	2	reached: WHERE with a column in double quotes that the table does not have no such column
 subquery	15	5	reached: WHERE with a column that the table does not have in a comparison, before other conditions no such column
 subquery	8	2	reached: WHERE with a value of another type a value of another type
-subquery	3	1	reached: WHERE with contradicting conditions ok
 subquery	3	1	reached: argument NULL as *[]uint8
 subquery	4	1	reached: argument NULL as *float64
 subquery	5	1	reached: argument NULL as *int64
@@ -2942,30 +2941,30 @@ subquery	113	37	reached: argument float64
 subquery	198	66	reached: argument int64
 subquery	6	2	reached: argument nil
 subquery	123	41	reached: argument string
-subquery	219	73	reached: comparison with a subquery ok
+subquery	217	72	reached: comparison with a subquery ok
 subquery	4	1	reached: comparison with argument []uint8 ok
 subquery	11	3	reached: comparison with argument float64 ok
 subquery	20	6	reached: comparison with argument int64 ok
-subquery	7	2	reached: comparison with argument string ok
+subquery	6	2	reached: comparison with argument string ok
 subquery	13	4	reached: comparison with literal blob ok
 subquery	3	1	reached: comparison with literal empty text ok
 subquery	43	14	reached: comparison with literal integer ok
-subquery	5	1	reached: comparison with literal null ok
+subquery	4	1	reached: comparison with literal null ok
 subquery	7	2	reached: comparison with literal real ok
-subquery	13	4	reached: comparison with literal text ok
+subquery	12	4	reached: comparison with literal text ok
 subquery	16	5	reached: delete WHERE with a column in double quotes that the table does not have no such column
 subquery	14	4	reached: delete WHERE with a value of another type a value of another type
-subquery	3	1	reached: delete whose subquery gave ErrSubqueryRows
+subquery	5	1	reached: delete whose subquery gave ErrSubqueryRows
 subquery	29	9	reached: delete with RETURNING * ok
-subquery	24	8	reached: delete with RETURNING of a name twice ok
-subquery	41	13	reached: delete with RETURNING that gives no row
+subquery	23	7	reached: delete with RETURNING of a name twice ok
+subquery	40	13	reached: delete with RETURNING that gives no row
 subquery	4	1	reached: delete with RETURNING through exec ok
 subquery	13	4	reached: delete with RETURNING through prepare, query ok
-subquery	30	10	reached: delete with RETURNING through query ok
+subquery	29	9	reached: delete with RETURNING through query ok
 subquery	10	3	reached: delete with RETURNING through query, rows left open ok
-subquery	30	10	reached: delete with RETURNING with a subquery through query ok
+subquery	29	9	reached: delete with RETURNING with a subquery through query ok
 subquery	30	10	reached: delete with WHERE attempt to write a readonly database
-subquery	152	50	reached: delete with WHERE ok, no row found
+subquery	151	50	reached: delete with WHERE ok, no row found
 subquery	7	2	reached: delete with WHERE ok, rows changed
 subquery	40	13	reached: delete with a subquery through exec ok
 subquery	23	7	reached: delete with a subquery through prepare, exec several times ok
@@ -3019,34 +3018,35 @@ subquery	60	20	reached: literal null
 subquery	203	67	reached: literal real
 subquery	7	2	reached: literal real -0.0
 subquery	192	64	reached: literal text
-subquery	108	36	reached: select * of 3 columns ok
+subquery	106	35	reached: select * of 3 columns ok
 subquery	6	2	reached: select * with NULL ok
 subquery	87	29	reached: select of names ok
-subquery	8	2	reached: select whose subquery gave ErrSubqueryRows
+subquery	10	3	reached: select whose subquery gave ErrSubqueryRows
 subquery	6	2	reached: select with a subquery through prepare, exec several times ok
-subquery	51	17	reached: select with a subquery through prepare, query ok
+subquery	49	16	reached: select with a subquery through prepare, query ok
 subquery	68	22	reached: select with a subquery through query ok
 subquery	17	5	reached: select with a subquery through query row no rows
 subquery	27	9	reached: select with a subquery through query, rows left open ok
 subquery	24	8	reached: select with a subquery with two subqueries ok
 subquery	61	20	reached: select with a subquery: subquery of several rows
-subquery	588	196	reached: statement whose subqueries each found one row or none, judged
+subquery	652	217	reached: statement whose subqueries each found one row or none, judged
 subquery	26	8	reached: subquery compared by != on either side ok
 subquery	29	9	reached: subquery compared by < on either side ok
 subquery	35	11	reached: subquery compared by <= on either side ok
-subquery	516	172	reached: subquery compared by = on either side ok
+subquery	513	171	reached: subquery compared by = on either side ok
 subquery	135	45	reached: subquery compared by = with its value on the left ok
 subquery	29	9	reached: subquery compared by > on either side ok
 subquery	36	12	reached: subquery compared by >= on either side ok
 subquery	70	23	reached: subquery of LIMIT 0
 subquery	46	15	reached: subquery of LIMIT 1 whose first two rows tie under its ORDER BY but for the key
 subquery	66	22	reached: subquery of another table ok
-subquery	605	201	reached: subquery of the table of its statement ok
+subquery	602	200	reached: subquery of the table of its statement ok
 subquery	494	164	reached: subquery that finds no row
-subquery	15	5	reached: subquery that gave ErrSubqueryRows
+subquery	19	6	reached: subquery that gave ErrSubqueryRows
 subquery	39	13	reached: subquery whose first row has NULL
 subquery	281	93	reached: subquery whose first row has a value
 subquery	6	2	reached: table read back after an evaluation error of an update or a delete, in a transaction
+subquery	3	1	reached: table read back after an evaluation error of an update or a delete, outside a transaction
 subquery	980	326	reached: table read back after an update or a delete
 subquery	8	2	reached: update WHERE with a value of another type a value of another type
 subquery	4	1	reached: update whose subquery gave ErrSubqueryRows
@@ -3329,7 +3329,7 @@ arithmetic	3	1	reached: select whose subquery gave ErrSubqueryRows
 arithmetic	5	1	reached: select with a subquery through prepare, query ok
 arithmetic	7	2	reached: select with a subquery through query ok
 arithmetic	6	2	reached: select with a subquery: subquery of several rows
-arithmetic	39	13	reached: statement whose subqueries each found one row or none, judged
+arithmetic	46	15	reached: statement whose subqueries each found one row or none, judged
 arithmetic	6	2	reached: subquery compared by != on either side ok
 arithmetic	6	2	reached: subquery compared by < on either side ok
 arithmetic	3	1	reached: subquery compared by <= on either side ok
@@ -3860,7 +3860,7 @@ textfunctions	36	12	reached: select * of 3 columns ok
 textfunctions	34	11	reached: select of names ok
 textfunctions	3	1	reached: select of names with NULL ok
 textfunctions	3	1	reached: select with a subquery through prepare, query ok
-textfunctions	17	5	reached: statement whose subqueries each found one row or none, judged
+textfunctions	19	6	reached: statement whose subqueries each found one row or none, judged
 textfunctions	6	2	reached: subquery compared by < on either side ok
 textfunctions	3	1	reached: subquery compared by <= on either side ok
 textfunctions	13	4	reached: subquery compared by = on either side ok

@@ -450,11 +450,11 @@ Not supported as a result column:
 - A column with the name of its table before it, as `column with the name of a table`: `t.v` and `main.t.v`.
 - An alias without AS, as `alias without AS`, at the alias: `select v n from t`. SQLite takes it.
 - An alias in single quotes, as `single-quoted name`, in brackets or in backticks, as `name in brackets` and `name in backticks`, and the empty alias `""`, as `empty name`. SQLite takes each of them as the alias.
-- A comparison or a test for NULL, as `comparison as a result column`: `v = 1`, `v < ?`, and `v is null`.
-- A column, a literal, or a `?` in parentheses, as `parentheses`, as in arithmetic: `(v)`. Parentheses around an operator are supported: `(v + 1)`.
-- A subquery, as `subquery`, EXISTS, as `EXISTS`, and a call of a function other than `lower` and `hex`, as `function other than lower or hex`, which takes in every aggregate, such as `count(*)` and `max(v)`.
+- A column, a literal, or a `?` in parentheses, as `parentheses`, as in arithmetic: `(v)`. Parentheses around an operator are supported: `(v + 1)`. Parentheses around a comparison, a test for NULL, or EXISTS are `parentheses` too: `(v = 1)`.
+- A scalar subquery, as `subquery`, also as an operand of a comparison, and a call of a function other than `lower` and `hex`, as `function other than lower or hex`, which takes in every aggregate, such as `count(*)` and `max(v)`.
 - The bare word TRUE or FALSE, as `TRUE or FALSE`. SQLite reads it as 1 or 0 where the table has no column of that name. `"true"` in double quotes is a name.
-- A select list that is not one column in a subquery keeps its refusals: in a subquery, a result column other than a column or `*` is `result column other than a column or *`, and an alias is `alias`.
+- A select list that is not one column in a subquery keeps its refusals: in a scalar subquery, a result column other than a column or `*` is `result column other than a column or *`, and an alias is `alias`. The subquery of EXISTS takes any select list; see [EXISTS and comparisons as values](#exists-and-comparisons-as-values).
+- A comparison, a test for NULL, and EXISTS as anything but the whole value of a result column, and AND, OR, and NOT between them; see [EXISTS and comparisons as values](#exists-and-comparisons-as-values).
 
 Not supported: DISTINCT or ALL, a subquery without FROM, a second table or a join, an alias of the table, INDEXED BY or NOT INDEXED, a table in parentheses, a subquery in FROM, a table-valued function, ON or USING, GROUP BY, HAVING, WINDOW, a compound, WITH, VALUES. They stay not supported after a WHERE too, and before an ORDER BY or a LIMIT: `select * from t group by v order by v` is `GROUP BY clause`, and `select * from t union select * from t order by v` is `compound SELECT`.
 
@@ -803,7 +803,7 @@ Not supported around a subquery in a WHERE, each at its first token unless the l
 - A subquery before IS, as `value before IS`, and a subquery after IS, as `IS with a value other than NULL`, at the subquery. `v is (select k from u)` was `subquery` before slice 15.
 - A subquery alone as a condition, `where (select k from u)`, as `subquery`.
 - A comparison of a comparison with a subquery, `k = (select k from u) = 1`, as `binary operator`, at the first token of the condition.
-- `in (select ...)` and `not in (select ...)`, as `IN`, at the first token of the condition. `exists (select ...)` is `EXISTS`, and `not exists (select ...)` is `NOT operator`.
+- `in (select ...)` and `not in (select ...)`, as `IN`, at the first token of the condition. `not exists (select ...)` is `NOT operator`. `exists (select ...)` is a condition of its own; see [EXISTS and comparisons as values](#exists-and-comparisons-as-values).
 - A subquery that makes the WHERE deeper than SQLite's limit, as `WHERE deeper than SQLite's limit`; see [the errors that SQLite raises in grammar actions](#the-errors-that-sqlite-raises-in-grammar-actions).
 
 A subquery anywhere but in a comparison of a WHERE is not supported, by the name that its place gives it, at its parenthesis unless the list says otherwise:
@@ -815,7 +815,34 @@ A subquery anywhere but in a comparison of a WHERE is not supported, by the name
 - In LIMIT, as `LIMIT of an expression`.
 - In a DEFAULT, which only `default ((select 1))` can write, as `DEFAULT of an expression`, at the first parenthesis. SQLite gives `default value of column [v] is not constant` for it while it parses.
 
-Every form that SQLite takes and the slice does not name stays not supported: IN, EXISTS, a subquery outside a comparison of a WHERE, a subquery in a subquery, a compound select, and a subquery after a sign.
+Every form that SQLite takes and the slice does not name stays not supported: IN, a subquery outside a comparison of a WHERE and outside EXISTS, a subquery in a subquery, a compound select, and a subquery after a sign.
+
+### EXISTS and comparisons as values
+
+Step 3 of the select list makes a condition give a value, as glue's migrations ask with `select exists (select * from migrations)`:
+
+```
+select_list_value = comparison | operand IS [NOT] NULL | EXISTS ( select )
+condition        += EXISTS ( select )
+```
+
+- A comparison is two operands and one of the operators of a condition, `=`, `==`, `!=`, `<>`, `<`, `<=`, `>`, and `>=`, as in `select v = 1 from t`, `select k < ? from t`, and `select 1 = 1`. A test for NULL is an operand and IS NULL or IS NOT NULL, as in `select v is null from t` and `select null is not null`. Each operand is a value of the select list, as [SELECT](#select) defines it, a column or NULL too, without a column needed on either side. `Expression.Kind` is `ExprCompare`, with the operator in `Expression.Operator`, or `ExprIsNull`, with `OpIsNull` or `OpIsNotNull`. A literal NULL is an operand of these two only.
+- `exists (select ...)` is a value of the select list, `ExprExists`, also in a select without FROM, and a condition of the WHERE of a select, an update, and a delete, `OpExists`, alone or with AND. `Expression.Subquery` and `Term.Subquery` give the number of its subquery in `Subqueries`, which holds the subqueries of the select list first and then those of the WHERE, in the order of the text, and its span runs from EXISTS to the closing parenthesis. Its parameters have their numbers in the order of the text, as every parameter.
+- The select of EXISTS has a FROM, and any select list that a select with FROM takes, with WHERE, ORDER BY, and LIMIT as in a scalar subquery: `exists (select * from u)`, `exists (select 1, k + 1 from u where x = ?)`, and `exists (select k from u order by k limit 1)`. SQLite does not compute its select list.
+- These are the whole value of a result column or a whole condition, and nothing else. The value of a condition is no operand.
+
+Not supported, each at its first token unless the list says otherwise:
+
+- A comparison, a test for NULL, or IS as an operand of an operator, of a call, or of another comparison, as `comparison as an operand`, at the operand: `lower(v = 1)`, `v = 1 = 1`, and `v = 1 is null`. In parentheses it is `parentheses`: `(v = 1)` and `(v = 1) + 1`.
+- EXISTS as an operand, as `EXISTS as an operand`: `exists (select k from u) + 1` and `1 = exists (select k from u)`. In parentheses it is `parentheses`.
+- AND and OR between values, as `AND as a value` and `OR as a value`: `select v = 1 and w = 2 from t`. NOT is `NOT operator`, as `select not exists (select k from u)`, also in WHERE.
+- IS with a value other than NULL, as `IS with a value other than NULL`, and IS DISTINCT FROM, as `IS DISTINCT FROM`, at the value and at DISTINCT, as in WHERE.
+- A scalar subquery as an operand of a comparison of the select list, as `subquery`: `select v = (select k from u) from t`.
+- An alias in the select list of the subquery of EXISTS, as `alias in a subquery`, at its AS. SQLite takes it for a name of the WHERE and the ORDER BY of the subquery.
+- A subquery or EXISTS in the subquery of EXISTS, and EXISTS in a scalar subquery, as `subquery in a subquery`, at the parenthesis of the inner subquery or at its EXISTS.
+- A subquery without FROM, as `SELECT without FROM`, at its closing parenthesis: `exists (select 1)`.
+- EXISTS of the select list whose height and that of its select are together more than SQLite's limit of 1,000, as `expression deeper than SQLite's limit`, at EXISTS. The select list of EXISTS counts in the height of its select, as SQLite counts it, and SQLite gives `Expression tree is too large (maximum depth 1000)` when it resolves the names, once it has found the tables. `select exists (select 1 + 1 + ... from u)` takes 499 ones, and not 500. In a WHERE, EXISTS counts the same way, as `WHERE deeper than SQLite's limit`. The subtest "should count the select list of EXISTS in the height of its select, as SQLite does" of `TestCheck` checks each edge against SQLite.
+- EXISTS in RETURNING, as `result column other than a column or *`; in SET and in VALUES, as `EXISTS`; in the WHERE of DO UPDATE, as `EXISTS`; and in ORDER BY, as `ordering term other than a column`.
 
 The first token that is not supported decides the name, so a text whose first such token is inside a subquery has the name for that token. `select * from t where v = (select 1)` is `result column other than a column or *`, at the `1`. Before slice 15 it was `subquery`, at the parenthesis.
 
@@ -1229,7 +1256,11 @@ A test checks that every name the pass gives in any test is in these tables.
 | `* of a table` | The select list has `*` with the name of a table before it, as in `t.*`. |
 | `alias without AS` | A result column of the select list has an alias without AS before it, as in `select v n from t`. |
 | `alias after * in ORDER BY` | A name of ORDER BY is the alias of a result column after `*`, as in `select *, v + 1 as w from t order by w`. SQLite names each column of `*` by its name, so a column of the table of that name would come first. |
-| `comparison as a result column` | A result column of the select list is a comparison or a test for NULL, as in `select v = 1 from t` or `select v is null from t`. |
+| `comparison as an operand` | A comparison, a test for NULL, or IS of the select list is an operand of another operator, of a call, or of another comparison, as in `select lower(v = 1) from t`, `select v = 1 = 1 from t`, or `select v = 1 is null from t`. In parentheses it is `parentheses`, as in `select (v = 1) + 1 from t`. The offset is that of the operand. |
+| `EXISTS as an operand` | EXISTS in the select list is an operand of an operator, of a call, or of a comparison, as in `select exists (select k from u) + 1`. The offset is that of the EXISTS. |
+| `AND as a value` | A result column of the select list has AND, as in `select v = 1 and w = 2 from t`. The offset is that of the result column, or of the operand that has the AND. |
+| `OR as a value` | A result column of the select list has OR, as in `select v = 1 or w = 2 from t`. The offset is that of the result column, or of the operand that has the OR. |
+| `alias in a subquery` | A result column of the select list of the subquery of EXISTS has an alias, as in `exists (select k as n from u)`. The offset is that of the AS. |
 | `SELECT without FROM` | The select of a subquery has no FROM, as in `(select k)`. The offset is that of the closing parenthesis. |
 | `WHERE without FROM` | A select without FROM has a WHERE, as in `select 1 where ? > 0`. SQLite takes it. The offset is that of the WHERE. |
 | `ORDER BY without FROM` | A select without FROM has an ORDER BY, as in `select 1 as n order by n`. SQLite takes it. The offset is that of the ORDER. |
@@ -1259,7 +1290,7 @@ A test checks that every name the pass gives in any test is in these tables.
 | `blob in arithmetic` | An operand of `+`, `-`, `*`, or `/` is a blob, as in `a * x'01'`. SQLite reads the blob as a number. A blob after a `-` is `blob after a sign`. |
 | `NULL in arithmetic` | An operand of `+`, `-`, `*`, or `/` is NULL, as in `a + null`, which SQLite gives as NULL. NULL after a sign is `NULL after a sign`. |
 | `division by zero` | The right operand of `/` is the literal 0 or 0.0, with or without a sign, or a real literal that SQLite reads as 0.0, such as `1e-400`. SQLite gives NULL. The offset is that of the literal. |
-| `expression deeper than SQLite's limit` | The value of an assignment of SET is an expression deeper than 1,000, `SQLITE_MAX_EXPR_DEPTH`. SQLite gives `Expression tree is too large (maximum depth 1000)` while it parses. The offset is that of the operator that makes it too deep, or of the token after an operand that makes it too deep. In WHERE, such an expression is `WHERE deeper than SQLite's limit`. |
+| `expression deeper than SQLite's limit` | The value of an assignment of SET is an expression deeper than 1,000, `SQLITE_MAX_EXPR_DEPTH`. SQLite gives `Expression tree is too large (maximum depth 1000)` while it parses. The offset is that of the operator that makes it too deep, or of the token after an operand that makes it too deep. In WHERE, such an expression is `WHERE deeper than SQLite's limit`. It is also the name for an EXISTS of the select list whose height and that of its select are together higher than 1,000, which SQLite refuses when it resolves the names; the offset is that of EXISTS. |
 | `parentheses deeper than 100` | An expression has a 101st parenthesis open inside 100 others, the parenthesis of a call included. SQLite has no such limit, but its parser refuses an expression nested deeper than its stack holds, with `Recursion limit`, from 831 levels of `(1 + (1 + ...))`. The offset is that of the 101st parenthesis. |
 | `function other than lower or hex` | An expression calls a function other than `lower` and `hex`, such as `abs(v)` or `upper(v)`. It is the name in SET and in a comparison, where `function call` was the name before the piece of work text functions; after IS, in VALUES, and in the select list the old names stay. The offset is that of the name of the function. |
 | `wrong number of arguments` | A call of `lower` or `hex` has no argument or more than one. SQLite gives `wrong number of arguments to function lower()` once it has found the tables. The offset is that of the token after the opening parenthesis where no argument is, the closing parenthesis or the ORDER of `lower(order by v)`, or of the comma after the first argument. |

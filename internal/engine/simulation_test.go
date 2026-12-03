@@ -2821,12 +2821,12 @@ func (r *run) computed(a *attempt) []*s4qlpb.Value {
 // note of the log of it, and "" or a violation. Where the engine computed the scalar subqueries of
 // the statement, as [attempt.subqueries] holds them, each value must be the one that SQLite finds on
 // the database of o, as [subqueryCall.check] says, and SQLite runs the text with each subquery
-// replaced by a parameter bound to that value, as [subqueryCall.flatten] gives it. A
-// statement whose subqueries the engine did not compute, and one of no attempt, runs as it is. A
-// statement that the engine refused computed none, since a refusal comes before anything is computed,
-// so values of one are a violation. What
-// the values reach is counted as events after where, and not for an empty where, as for the log that
-// a transaction began from, whose values [run.verify] counts.
+// replaced by a parameter bound to that value, as [subqueryCall.flatten] gives it. A statement whose
+// subqueries the engine did not compute, and one of no attempt, runs as it is; one of them that
+// succeeded must be a select of LIMIT 0, the only one that computes none and succeeds. A statement
+// that the engine refused computed none, since a refusal comes before anything is computed, so values
+// of one are a violation. What the values reach is counted as events after where, and not for an
+// empty where, as for the log that a transaction began from, whose values [run.verify] counts.
 func (r *run) flattened(o *oracle, a *attempt, src string, args []any, where string) (string, []any, string) {
 	if a == nil {
 		return src, args, ""
@@ -2835,6 +2835,13 @@ func (r *run) flattened(o *oracle, a *attempt, src string, args []any, where str
 	computed := a.subqueries
 	r.mu.Unlock()
 	if computed == nil {
+		if a.state != succeeded {
+			return src, args, ""
+		}
+		// A statement that succeeded computed its subqueries, but a select of LIMIT 0.
+		if s, err := stmt.Check(src); err == nil && s != nil && subqueried(s) && !computesNone(s, args) {
+			return src, args, fmt.Sprintf("the statement %v, %q with the arguments %v, succeeded without computing its subqueries, and is no select of LIMIT 0", a.id, src, args)
+		}
 		return src, args, ""
 	}
 	if a.answer.err == "not supported" {

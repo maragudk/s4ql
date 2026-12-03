@@ -5015,8 +5015,8 @@ func TestSelectList(t *testing.T) {
 			{"select count(*)", "function other than lower or hex (at offset 7)"},
 			{"select 1 n", "alias without AS (at offset 9)"},
 			{"select distinct 1", "DISTINCT or ALL (at offset 7)"},
-			{"select 1 = 1", "comparison as a result column (at offset 7)"},
-			{"select exists (select 1)", "EXISTS (at offset 7)"},
+			{"select (1 = 1)", "parentheses (at offset 7)"},
+			{"select exists (select 1)", "SELECT without FROM (at offset 23)"},
 			{"select * from items where k = (select k)", "SELECT without FROM (at offset 39)"},
 		} {
 			_, err := db.QueryContext(t.Context(), c.src)
@@ -5044,5 +5044,104 @@ func TestSelectList(t *testing.T) {
 		is.NotError(t, db.Close())
 		_, err = db.QueryContext(t.Context(), "select 1")
 		is.Equal(t, "sql: database is closed", failed(t, err).Error())
+	})
+
+	t.Run("should give 1, 0, or NULL for a comparison, a test for NULL, and EXISTS, with SQLite's names and no declared type, which scan into bool, int64, and sql.NullBool", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, table, one, two, three, "create table migrations (version text primary key) strict, without rowid")
+		is.Equal(t, "k INT, n = 10 , missing , exists (select * from items where n > 5) , e : "+
+			"1 1 0 1 0; 2 0 0 1 0; 3 <nil> 1 1 0",
+			rowsText(t, db, "select k, n = 10, s is null as missing, exists (select * from items where n > 5), exists (select * from migrations) as e from items"))
+		is.Equal(t, "1 >= ? : 1", rowsText(t, db, "select 1 >= ?", 1))
+
+		// glue's check for a table of migrations.
+		var found bool
+		is.NotError(t, db.QueryRowContext(t.Context(), "select exists (select * from migrations)").Scan(&found))
+		is.True(t, !found)
+		exec(t, db, "insert into migrations values ('1')")
+		is.NotError(t, db.QueryRowContext(t.Context(), "select exists (select * from migrations)").Scan(&found))
+		is.True(t, found)
+
+		var (
+			equal, less    bool
+			count          int64
+			nullBool, none sql.NullBool
+		)
+		is.NotError(t, db.QueryRowContext(t.Context(), "select n = 10, r < 0.0, k is not null, s = 'Ab', n < ? from items where k = 1", nil).Scan(&equal, &less, &count, &nullBool, &none))
+		is.True(t, equal && !less)
+		is.Equal(t, int64(1), count)
+		is.True(t, nullBool.Valid && nullBool.Bool)
+		is.True(t, !none.Valid)
+		err := db.QueryRowContext(t.Context(), "select k from items where exists (select * from migrations where version = ?) order by k limit 1", "2").Scan(&count)
+		is.Error(t, sql.ErrNoRows, err)
+		is.NotError(t, db.QueryRowContext(t.Context(), "select k from items where exists (select * from migrations where version = ?) order by k limit 1", "1").Scan(&count))
+		is.Equal(t, int64(1), count)
+	})
+
+	t.Run("should run a prepared statement with EXISTS again on the table as it changed, in and out of a transaction", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, table, "create table migrations (version text primary key) strict, without rowid")
+		prepared, err := db.PrepareContext(t.Context(), "select exists (select * from migrations where version > ?)")
+		is.NotError(t, err)
+		defer func() { is.NotError(t, prepared.Close()) }()
+		var found bool
+		is.NotError(t, prepared.QueryRowContext(t.Context(), "").Scan(&found))
+		is.True(t, !found)
+		exec(t, db, "insert into migrations values ('1')")
+		is.NotError(t, prepared.QueryRowContext(t.Context(), "").Scan(&found))
+		is.True(t, found)
+		is.NotError(t, prepared.QueryRowContext(t.Context(), "1").Scan(&found))
+		is.True(t, !found)
+
+		tx, err := db.BeginTx(t.Context(), nil)
+		is.NotError(t, err)
+		_, err = tx.ExecContext(t.Context(), "insert into migrations values ('2')")
+		is.NotError(t, err)
+		is.NotError(t, tx.StmtContext(t.Context(), prepared).QueryRowContext(t.Context(), "1").Scan(&found))
+		is.True(t, found)
+		is.NotError(t, tx.Rollback())
+		is.NotError(t, prepared.QueryRowContext(t.Context(), "1").Scan(&found))
+		is.True(t, !found)
+
+		deleted, err := db.PrepareContext(t.Context(), "delete from items where exists (select * from migrations)")
+		is.NotError(t, err)
+		defer func() { is.NotError(t, deleted.Close()) }()
+		exec(t, db, one)
+		_, err = deleted.ExecContext(t.Context())
+		is.NotError(t, err)
+		is.Equal(t, "k INT: ", rowsText(t, db, "select k from items"))
+		exec(t, db, "delete from migrations", one)
+		_, err = deleted.ExecContext(t.Context())
+		is.NotError(t, err)
+		is.Equal(t, "k INT: 1", rowsText(t, db, "select k from items"))
+	})
+
+	t.Run("should give SQLite's errors of EXISTS and refuse what s4ql does not support", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, table)
+		_, err := db.QueryContext(t.Context(), "select exists (select * from migrations)")
+		sqliteError(t, 1, 1, "no such table: migrations", err)
+		_, err = db.QueryContext(t.Context(), "select k from items where exists (select nope from items)")
+		sqliteError(t, 1, 1, "no such column: nope", err)
+		for _, c := range []struct {
+			src  string
+			args []any
+			want string
+		}{
+			{"select not exists (select * from items)", nil, "NOT operator (at offset 7)"},
+			{"select n = 1 and s = 'a' from items", nil, "AND as a value (at offset 7)"},
+			{"select k in (select k from items) from items", nil, "IN (at offset 7)"},
+			{"select n = 'a' from items", nil, "an integer compared with text (at offset 7)"},
+			{"select ? = n from items", []any{"a"}, "text compared with an integer (at offset 7)"},
+			{"select exists (select * from items where n = s)", nil, "the column items.s of type TEXT compared with the column items.n of type INT"},
+			{"select exists (select * from items where s = k) from items", nil, "the column items.k of type INT compared with the column items.s of type TEXT"},
+			{"select k from items where exists (select * from items where n = k + s)", nil, "column of type TEXT in arithmetic (at offset 68)"},
+		} {
+			_, err := db.QueryContext(t.Context(), c.src, c.args...)
+			is.Equal(t, c.want, notSupported(t, err), c.src)
+		}
 	})
 }

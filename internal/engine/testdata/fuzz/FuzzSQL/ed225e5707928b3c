@@ -1,0 +1,3 @@
+go test fuzz v1
+string("updAte t1 set v1=.000 where eXists(seleCt*from t1)")
+bool(true)

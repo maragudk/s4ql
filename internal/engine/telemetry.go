@@ -76,35 +76,36 @@ const (
 	// query without the attribute [attrAccess].
 	attrOrder = "statement.order"
 	// attrRowsRead is the number of rows that the statement read from the cache, whether or not its
-	// conditions held for them: by its scan or its get, by its scalar subqueries, and, for an update, also the row that it reads
-	// to check a NULL for a column that does not take it, and each row again that it changes, and, for
-	// a delete with RETURNING through [Conn.Query], each row again that it deletes, whose values it
-	// gives; through [Conn.Exec], which drops them, it reads none again.
+	// conditions held for them: by its scan or its get, by its subqueries, and, for an update, also
+	// the row that it reads to check a NULL for a column that does not take it, and each row again that
+	// it changes, and, for a delete with RETURNING through [Conn.Query], each row again that it
+	// deletes, whose values it gives; through [Conn.Exec], which drops them, it reads none again.
 	attrRowsRead = "statement.rows_read"
-	// attrSubqueries is the number of scalar subqueries of a select, an update, or a delete, which a
-	// statement without one does not have.
+	// attrSubqueries is the number of subqueries of a select, an update, or a delete, scalar or of
+	// EXISTS, which a statement without one does not have.
 	attrSubqueries = "statement.subqueries"
-	// attrSubqueriesFound is the number of the scalar subqueries of the statement that found a row, of
-	// those that it computed: 0 for a subquery whose value is NULL because it found no row. A
-	// statement that failed before the choice of its access, as [attrAccess] says, has none of the
-	// attributes of the reading of its subqueries, and so has one that computed none, because it can
-	// give or change no row whatever they give, as [build.compute] says.
+	// attrSubqueriesFound is the number of the subqueries of the statement that found a row, of
+	// those that it computed: 0 for a subquery whose value is NULL, or of EXISTS 0, because it found
+	// no row. A statement that failed before the choice of its access, as [attrAccess] says, has none
+	// of the attributes of the reading of its subqueries, and so has a select without FROM, which has
+	// no access. One that computed none, a select of LIMIT 0 or a write in a read-only transaction, as
+	// [build.compute] says, has none of them either.
 	attrSubqueriesFound = "statement.subqueries.found"
-	// attrSubqueriesRowsRead is the number of rows that the scalar subqueries of the statement read
+	// attrSubqueriesRowsRead is the number of rows that the subqueries of the statement read
 	// from the cache, together, which [attrRowsRead] counts too.
 	attrSubqueriesRowsRead = "statement.subqueries.rows_read"
-	// attrSubqueriesAccess is how each scalar subquery of the statement read the rows of its table, in
+	// attrSubqueriesAccess is how each subquery of the statement read the rows of its table, in
 	// the words of [attrAccess], in the order of the text, joined by commas: none also for a subquery
 	// of LIMIT 0, which reads nothing.
 	attrSubqueriesAccess = "statement.subqueries.access"
-	// attrSubqueriesIndex is the name of the index that each scalar subquery of the statement read by,
+	// attrSubqueriesIndex is the name of the index that each subquery of the statement read by,
 	// in the order of the text, joined by commas, empty for one that read by no index. A statement
 	// whose subqueries read by none has none.
 	attrSubqueriesIndex = "statement.subqueries.index"
-	// attrSubqueriesOrder is how the rows of each scalar subquery of the statement came in the order of
+	// attrSubqueriesOrder is how the rows of each subquery of the statement came in the order of
 	// its ORDER BY, in the words of [attrOrder], in the order of the text, joined by commas, empty for
-	// one without ORDER BY and for one of LIMIT 0, which reads nothing. A statement whose subqueries
-	// have no order has none.
+	// one without ORDER BY, for one of EXISTS, whose ORDER BY is not built, and for one of LIMIT 0,
+	// which reads nothing. A statement whose subqueries have no order has none.
 	attrSubqueriesOrder = "statement.subqueries.order"
 	// attrNothing is whether a statement of IF NOT EXISTS or IF EXISTS did nothing because its object
 	// was there, or not there, as SQLite does nothing then: true, or false for one that went on to do
@@ -225,7 +226,7 @@ type report struct {
 	// order is how the rows of a query with ORDER BY came in its order, delivered or sorted, or empty
 	// for a statement without ORDER BY.
 	order string
-	// subqueries is the number of scalar subqueries of the statement, and read what each read, once
+	// subqueries is the number of subqueries, scalar or of EXISTS, of the statement, and read what each read, once
 	// they are computed.
 	subqueries int
 	read       []subqueryRead
@@ -270,7 +271,7 @@ func (r *report) of(s stmt.Statement) {
 
 // reads records how the statement reads the rows of its table in the transaction of rd: the access
 // of the scan of built, the operators of the statement, a source or a sink, if it has one, and what
-// its scalar subqueries read, whose rows count as rows that the statement read.
+// its subqueries read, whose rows count as rows that the statement read.
 func (r *report) reads(rd reader, built any) {
 	s := scanOf(built)
 	if s == nil {
@@ -341,7 +342,7 @@ func scanOf(built any) *scan {
 	return nil
 }
 
-// subqueryAttrs of what the scalar subqueries of the statement read: [attrSubqueriesFound],
+// subqueryAttrs of what the subqueries of the statement read: [attrSubqueriesFound],
 // [attrSubqueriesRowsRead], [attrSubqueriesAccess], and [attrSubqueriesIndex] and
 // [attrSubqueriesOrder] where a subquery has an index or an order.
 func (r *report) subqueryAttrs() []slog.Attr {
