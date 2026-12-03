@@ -49,7 +49,7 @@ Each refusal below has a message of its own and comes before any value is comput
 
 ### How it is checked
 
-`'now'` is judged exactly, never by timing: each test gives s4ql and SQLite the same time, or leaves the time out of the comparison.
+`'now'` is judged exactly, never by timing: each test gives s4ql and SQLite the same time.
 
 - **`internal/sqlite/clockvfs`** is a new package for tests: a VFS that wraps SQLite's default VFS and answers `xCurrentTimeInt64` and `xCurrentTime` from a time that a test sets. An oracle opened through it sees `'now'` as s4ql's time. The binding `internal/sqlite` is unchanged.
 - **The pass.** `TestCheck` pins each form and each refusal with its offset. The tests of the pass open SQLite through a `clockvfs` whose clock stands still, since `checkMeaning` runs a supported text twice and compares the answers.
@@ -57,7 +57,7 @@ Each refusal below has a message of its own and comes before any value is comput
 - **The evaluator's differential test.** Every sixth case of `TestDifferential` in `internal/expr` is a call of `strftime`, at a time that the case draws, often a tie of `%J`, a second below 10, or a time outside the range, with a format that puts the room of `%f` or `%J` next to the limit. Its oracle opens SQLite through `clockvfs` at the case's time, and the reference computes `strftime` from SQLite's text of each specifier alone. `FuzzExpr` fuzzes the time as an `int64`.
 - **The engine.** `TestEngine_strftime` and the fuzz targets `FuzzSQL` and `FuzzSQL_core` give the engine and SQLite clocks that stand at the same time, so every pair compares exactly, with no excuse. In `FuzzSQL` and `FuzzSQL_core` the engine's clock moves within a statement: its first read gives the time at which SQLite's stands, and each later read a millisecond more, so a second read of a statement differs from SQLite. A subtest of `TestEngine_strftime` counts one read for each statement on that clock, in each place of `strftime`.
 - **The driver.** `TestStrftime` in `conn_test.go` runs `strftime` through `database/sql` on a host whose clock the test sets: directly, prepared, in a transaction, and after a replay into an empty cache.
-- **The driver check.** `TestSequences` and `FuzzSequence` of `internal/sqlite/crosscheck/drivercheck` cannot set the clock of `s4ql.Open` or of mattn. A select with `strftime` runs on both sides and is compared without its rows: by its errors, its column names, and its declared types. A write, or a text of several statements, with `strftime` runs on neither side. Refusals and evaluation errors are compared as any other.
+- **The driver check.** `TestSequences`, `TestGenerated`, and `FuzzSequence` of `internal/sqlite/crosscheck/drivercheck` give s4ql and SQLite one clock. s4ql runs on the production host with a wall clock that the test sets, through `internal/hostopen`, which the root package sets up when it is initialized and which only tests import (a rule of depguard). mattn's SQLite opens its databases through a `clockvfs` in its own copy of SQLite, `internal/sqlite/crosscheck/mattnclock`, so SQLite's own `strftime` computes the answer. The clock stands during each call, and while rows of a transaction are open, since SQLite reads it again at each step of a statement whose format is not a constant. Between calls it goes back by a span that the text and the number of calls choose, so that a sequence replays with the same times. Every statement with `strftime` is compared as any other: selects with their rows, writes and the tables after them, several statements in one text, and refusals and evaluation errors. `TestPair` also runs `strftime` in every place of a statement, with every specifier, at eight chosen times. A fault of the pass in a term of a select list is seen only by the hand-written outcomes and by the same term in a `where`, since the judge of select lists runs the typed statement.
 
 ### Open
 
@@ -67,4 +67,22 @@ Each refusal below has a message of its own and comes before any value is comput
 - `current_timestamp`, `current_date`, and `current_time`.
 - `strftime` in a `default`, which is the next piece of work, `default` of an expression; in `values`; and in an index.
 - Randomness, `randomblob`, which stays agreed and not built ([expressions.md](expressions.md)).
-- The generated workload of `stmttest` writes no `strftime` yet.
+- The generated workload of `stmttest` writes no `strftime` yet. The driver check now compares it exactly, so `TestGenerated` could take it.
+- `core.leftLocked` (`internal/core/core.go`) subtracts two wall times with `time.Time.Sub`, which saturates at about -292 years, and then subtracts from the lease, which overflows. The driver check's clock reaches it, going back from 2001 to the year 1; the result falls to `retrySoon`, so it does nothing today.
+
+## The review of strftime of the current time
+
+On 2026-12-03 an independent review of the first step found two wrong answers and tests that could not see a fault. All were fixed on branch `strftime-fixes` before the pull request landed, each with a planted fault that the new test catches.
+
+- **`%J` rounded a tie to even**, where SQLite rounds up: `strftime` now takes 17 digits exactly and rounds by the 17th. A subtest checks over 10,000 ties.
+- **SQLite fails for the room that `printf` asks for at `%f` and `%J`**: s4ql now fails there too, and the docs no longer call the limit exact at the text. The one difference left is the window where SQLite's allocator rounds up to 8 bytes and gives the text, pinned by a model of SQLite's buffer.
+- **`FuzzExpr` and the evaluator's `TestDifferential` dropped `strftime`**: both compare it exactly now, at a time of each case, through `clockvfs`. `FuzzExpr` found the missing room of `%J` from its seeds when it was planted.
+- **One read for a statement was guarded for a few shapes**: the clock of `FuzzSQL` and `FuzzSQL_core` moves within a statement, and a subtest of `TestEngine_strftime` counts one read in every place. The five second reads of the review are each caught by both.
+- **The test of `clockvfs` passed for SQLite computing a constant once**: it now reads a format from a column over three steps, and the docs say that SQLite reads its clock at each step.
+- **The driver check compared `strftime` without rows**: it now gives both sides one clock and compares every statement in full (see "How it is checked").
+- **The comment of `s4ql.ErrEvaluation`** now says that a time outside the range matches it and no kind.
+- **"A statement without `strftime` does not read the clock"** now says that the start of a span reads it with a tracer.
+- **The statement's instant** moved from the telemetry report to a `moment` of its own, which the report carries.
+- **Comments** of the constants of `strftime.go`, of `stmt.isNow`, and of the library methods of `clockvfs` were corrected, and the single-use `clock` of `stmt_test.go` was inlined.
+- **NUL in a format**: the evaluator copies it, where SQLite's format ends. The engine refuses a text argument with NUL before it reads the clock, which an engine test pins, and no function makes one; `strftime`'s comment says so.
+- **A refused write in a read-only transaction reads the clock**, once, before SQLite's error. It is harmless and stays.
