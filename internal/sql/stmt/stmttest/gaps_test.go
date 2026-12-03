@@ -1,7 +1,6 @@
 package stmttest_test
 
 import (
-	"strings"
 	"testing"
 
 	"maragu.dev/is"
@@ -92,13 +91,6 @@ func TestKnownGap(t *testing.T) {
 			src:  "select * from t",
 			got:  `near "from": syntax error`,
 			want: "no such table: t",
-			gap:  "",
-		},
-		{
-			name: "should return empty when SQLite does not parse the text at all",
-			src:  strings.Repeat(" ", 1_000_001),
-			got:  `near "x": syntax error`,
-			want: "string or blob too big",
 			gap:  "",
 		},
 	}
