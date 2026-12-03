@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -53,8 +54,9 @@ type connector struct {
 	queries atomic.Uint64
 
 	mu sync.Mutex
-	// closed is set when Close starts.
-	closed bool
+	// closed is set when Close starts, and drained once Close has shut all open rows.
+	closed  bool
+	drained bool
 	// open are the rows of the queries that are not closed, which Close closes.
 	open map[*rows]struct{}
 }
@@ -167,18 +169,26 @@ func (c *connector) Driver() driver.Driver {
 // Last, it closes the store that it made, which closes the connections to the store once the last
 // request of the instance has ended, also after a close that failed.
 func (c *connector) Close() error {
-	c.mu.Lock()
-	c.closed = true
-	open := make([]*rows, 0, len(c.open))
-	for r := range c.open {
-		open = append(open, r)
-	}
-	c.mu.Unlock()
 	// database/sql gives no context here.
 	var panicked error
-	for _, r := range open {
-		if err := c.shut(context.Background(), r); err != nil && panicked == nil {
-			panicked = err
+	for {
+		c.mu.Lock()
+		c.closed = true
+		if len(c.open) == 0 {
+			c.drained = true
+			c.mu.Unlock()
+			break
+		}
+		open := make([]*rows, 0, len(c.open))
+		for r := range c.open {
+			open = append(open, r)
+			delete(c.open, r)
+		}
+		c.mu.Unlock()
+		for _, r := range open {
+			if err := c.shut(context.Background(), r); err != nil && panicked == nil {
+				panicked = err
+			}
 		}
 	}
 
@@ -211,6 +221,13 @@ func (c *connector) shut(ctx context.Context, r *rows) (err error) {
 	return nil
 }
 
+// isClosed reports whether [connector.Close] has started.
+func (c *connector) isClosed() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.closed
+}
+
 // hold the rows r until they are closed, and report whether the connector is open. The rows of a
 // connector that is closed are not held, and their query fails: a query that comes after the close
 // has taken the rows that it closes, and before the instance has stopped, would hold a read that
@@ -223,6 +240,16 @@ func (c *connector) hold(r *rows) bool {
 	}
 	c.open[r] = struct{}{}
 	return true
+}
+
+// holdClosing records the rows r on a closing connector while [connector.Close] is still draining
+// open rows, for rows of an in-transaction RETURNING whose write has already applied.
+func (c *connector) holdClosing(r *rows) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.drained {
+		c.open[r] = struct{}{}
+	}
 }
 
 // release the rows r, which are closed.
@@ -441,14 +468,24 @@ func (c *conn) QueryContext(ctx context.Context, query string, args []driver.Nam
 	}
 	c.enter(ctx)
 	defer c.leave(ctx)
-	r, err := c.e.Query(ctx, query, values...)
-	if r != nil {
-		c.count(r.Result())
+	if c.c.isClosed() {
+		if err := publicError(engine.Check(query, len(args))); err != nil {
+			return nil, err
+		}
+		if err := c.c.failed(ctx); err != nil {
+			return nil, err
+		}
+		return nil, c.c.public(ctx, errClosed)
 	}
+	r, err := c.e.Query(ctx, query, values...)
 	if err != nil {
+		if r != nil {
+			c.count(r.Result())
+		}
 		return nil, c.c.public(ctx, err)
 	}
 	if len(r.Columns()) == 0 {
+		c.count(r.Result())
 		// A statement that is no query has run to its end, and holds nothing.
 		return &noRows{ctx: ctx, c: c.c, rows: r}, nil
 	}
@@ -456,12 +493,19 @@ func (c *conn) QueryContext(ctx context.Context, query string, args []driver.Nam
 	// The rows of a RETURNING outside a transaction hold nothing, and their statement is committed,
 	// so they are given also when the connector has closed meanwhile, which does not close them.
 	if r.Holds() && !c.c.hold(held) {
-		_ = r.Close()
 		if err := c.c.failed(ctx); err != nil {
+			_ = r.Close()
 			return nil, err
 		}
-		return nil, c.c.public(ctx, errClosed)
+		if !r.Result().SetsChanges {
+			_ = r.Close()
+			return nil, c.c.public(ctx, errClosed)
+		}
+		// An in-transaction RETURNING has already applied its write to the transaction while Close
+		// began; keep its rows so QueryContext does not return errClosed for an applied mutation.
+		c.c.holdClosing(held)
 	}
+	c.count(r.Result())
 	c.mu.Lock()
 	c.held++
 	c.mu.Unlock()
@@ -479,13 +523,17 @@ func (c *conn) count(res engine.Result) {
 // syntax error and with "not supported", which the text alone decides: the check reads no table,
 // and does not need the instance to serve. A text of several statements is not supported, as a
 // second statement: a prepared statement holds one. On a text that passes the check, it fails on an
-// instance that has stopped, as [connector.failed] says.
+// instance that has stopped, as [connector.failed] says, and then with the error of ctx if ctx has
+// ended.
 func (c *conn) PrepareContext(ctx context.Context, query string) (driver.Stmt, error) {
 	if err := check(query); err != nil {
 		return nil, err
 	}
 	if err := c.c.failed(ctx); err != nil {
 		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, c.c.public(ctx, err)
 	}
 	return &prepared{conn: c, query: query}, nil
 }
@@ -585,15 +633,35 @@ type unconverted struct {
 // errOverflow is the error of an unsigned integer above the largest int64.
 var errOverflow = errors.New("s4ql: an unsigned integer that does not fit a signed 64-bit integer")
 
-// overflows reports whether v is an unsigned integer above the largest int64, or a pointer to one,
-// which [driver.DefaultParameterConverter] would turn into a negative int64 for every unsigned kind
-// but uint64. A [driver.Valuer] gives its own value, and is not one.
+// isSQLNull reports whether t is an instantiation of [database/sql.Null].
+func isSQLNull(t reflect.Type) bool {
+	return t.Kind() == reflect.Struct && t.PkgPath() == "database/sql" && strings.HasPrefix(t.Name(), "Null[")
+}
+
+// overflows reports whether v is an unsigned integer above the largest int64, or a pointer or
+// [database/sql.Null] wrapping one, which [driver.DefaultParameterConverter] would turn into a
+// negative int64 for every unsigned kind but uint64. Another [driver.Valuer] gives its own value,
+// and is not one.
 func overflows(v any) bool {
 	for {
+		rv := reflect.ValueOf(v)
+		if !rv.IsValid() {
+			return false
+		}
+		if isSQLNull(rv.Type()) {
+			if !rv.FieldByName("Valid").Bool() {
+				return false
+			}
+			v = rv.FieldByName("V").Interface()
+			continue
+		}
+		if rv.Kind() == reflect.Pointer && !rv.IsNil() && isSQLNull(rv.Elem().Type()) {
+			v = rv.Elem().Interface()
+			continue
+		}
 		if _, ok := v.(driver.Valuer); ok {
 			return false
 		}
-		rv := reflect.ValueOf(v)
 		switch rv.Kind() {
 		case reflect.Pointer:
 			if rv.IsNil() {

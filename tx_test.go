@@ -1102,6 +1102,162 @@ func TestTx_instance(t *testing.T) {
 		is.EqualSlice(t, []int64{1}, values(t, w.serve(t, "a"), select1))
 	})
 
+	t.Run("should refuse a query with RETURNING in a transaction that starts while the close closes open rows, without mutating the transaction or its count of changes", func(t *testing.T) {
+		w := newWorld(t)
+		h := &rowHost{Free: w.host}
+		db, err := s4ql.OpenStore(t.Context(), h, w.client(), w.options("a"), coreOptions())
+		is.NotError(t, err)
+		t.Cleanup(func() { _ = db.Close() })
+		is.NotError(t, db.PingContext(t.Context()))
+		exec(t, db, t1, insert1, "insert into t1 (v1) values (2)")
+
+		probe, err := db.Conn(t.Context())
+		is.NotError(t, err)
+		defer func() { is.NotError(t, probe.Close()) }()
+		tx := begin(t, db, nil)
+		// Set changes on the transaction's connection to 2 so a mutated count of 1 stands out.
+		res, err := tx.ExecContext(t.Context(), "delete from t1 where v1 <= 2")
+		is.Equal(t, int64(2), affected(t, res, err))
+
+		// Hold an active rows.Next on another connection so db.Close sets closed and waits there
+		// before stopping the core instance.
+		other, err := db.QueryContext(t.Context(), select1)
+		is.NotError(t, err)
+		is.True(t, other.Next())
+		reached, gate := make(chan struct{}), make(chan struct{})
+		h.at(func() {
+			h.at(nil)
+			close(reached)
+			<-gate
+		})
+		read := make(chan error, 1)
+		go func() {
+			for other.Next() {
+			}
+			read <- errors.Join(other.Err(), other.Close())
+		}()
+		<-reached
+		closed := make(chan error, 1)
+		go func() { closed <- db.Close() }()
+
+		// Wait until db.Close has marked the connector closed.
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		for {
+			r, err := probe.QueryContext(ctx, select1)
+			if err != nil {
+				is.Equal(t, "s4ql: the instance has stopped: closed", failed(t, err).Error())
+				break
+			}
+			is.NotError(t, r.Close())
+		}
+
+		// The RETURNING statement is refused without running, mutating tx, or changing its count.
+		_, err = tx.QueryContext(ctx, "insert into t1 (v1) values (3) returning v1")
+		is.Error(t, s4ql.ErrStopped, failed(t, err))
+		is.Equal(t, "s4ql: the instance has stopped: closed", err.Error())
+		res, err = tx.ExecContext(ctx, select1)
+		is.Equal(t, int64(2), affected(t, res, err))
+		// Committing before the core instance stops must not commit the refused insert.
+		is.NotError(t, tx.Commit())
+
+		close(gate)
+		is.NotError(t, <-closed)
+		if err := <-read; err != nil {
+			is.Error(t, s4ql.ErrStopped, failed(t, err))
+		}
+		is.EqualSlice(t, []int64{}, values(t, w.serve(t, "b"), select1))
+	})
+
+	t.Run("should keep an in-transaction RETURNING that applied while the close began, and shut its rows when the close drains open rows", func(t *testing.T) {
+		for _, commit := range []bool{true, false} {
+			w := newWorld(t)
+			h := &rowHost{Free: w.host}
+			log := &panickyLog{}
+			o := w.options("a")
+			o.Logger = slog.New(log.handler())
+			db, err := s4ql.OpenStore(t.Context(), h, w.client(), o, coreOptions())
+			is.NotError(t, err)
+			t.Cleanup(func() { _ = db.Close() })
+			is.NotError(t, db.PingContext(t.Context()))
+			exec(t, db, t1, insert1, "insert into t1 (v1) values (2)")
+
+			probe, err := db.Conn(t.Context())
+			is.NotError(t, err)
+			defer func() { is.NotError(t, probe.Close()) }()
+			tx := begin(t, db, nil)
+
+			other, err := db.QueryContext(t.Context(), select1)
+			is.NotError(t, err)
+			is.True(t, other.Next())
+			reached, gate := make(chan struct{}), make(chan struct{})
+			h.at(func() {
+				h.at(nil)
+				close(reached)
+				<-gate
+			})
+			read := make(chan error, 1)
+			go func() {
+				for other.Next() {
+				}
+				read <- errors.Join(other.Err(), other.Close())
+			}()
+			<-reached
+
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+			closed := make(chan error, 1)
+			// Hold the RETURNING statement at its event, after its write has already applied to tx
+			// and before its rows are held on the connector, while db.Close marks the connector
+			// closed and blocks on the other connection's rows.
+			log.at(func() {
+				log.at(nil)
+				go func() { closed <- db.Close() }()
+				for {
+					r, err := probe.QueryContext(ctx, select1)
+					if err != nil {
+						is.Equal(t, "s4ql: the instance has stopped: closed", failed(t, err).Error())
+						break
+					}
+					is.NotError(t, r.Close())
+				}
+			})
+
+			rows, err := tx.QueryContext(ctx, "insert into t1 (v1) values (3) returning v1")
+			is.NotError(t, err)
+			if commit {
+				is.True(t, rows.Next())
+				var v int64
+				is.NotError(t, rows.Scan(&v))
+				is.Equal(t, int64(3), v)
+				is.True(t, !rows.Next())
+				is.NotError(t, rows.Err())
+				is.NotError(t, rows.Close())
+				res, err := tx.ExecContext(ctx, select1)
+				is.Equal(t, int64(1), affected(t, res, err))
+				is.NotError(t, tx.Commit())
+
+				close(gate)
+				is.NotError(t, <-closed)
+				if err := <-read; err != nil {
+					is.Error(t, s4ql.ErrStopped, failed(t, err))
+				}
+				is.EqualSlice(t, []int64{1, 2, 3}, values(t, w.serve(t, "b"), select1))
+			} else {
+				close(gate)
+				is.NotError(t, <-closed)
+				if err := <-read; err != nil {
+					is.Error(t, s4ql.ErrStopped, failed(t, err))
+				}
+				is.True(t, !rows.Next())
+				is.Equal(t, "s4ql: the instance has stopped: closed", failed(t, rows.Err()).Error())
+				is.NotError(t, rows.Close())
+				is.True(t, closedError(failed(t, tx.Commit())))
+				is.EqualSlice(t, []int64{1, 2}, values(t, w.serve(t, "b"), select1))
+			}
+		}
+	})
+
 	t.Run("should give the stop and its cause from preparing a statement on a connection, in a transaction, and on the database, from opening a connection, and from closing a statement whose insert committed before the stop, but for a text that the check refuses, and close the connection and the database without it", func(t *testing.T) {
 		w := newWorld(t)
 		vfs, err := faultvfs.New()
