@@ -2159,7 +2159,7 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		var conflictPositions []int
 		if p.Conflict != nil {
 			var err error
-			if conflictPositions, err = conflictNames(ctx, t, key, p.Conflict); err != nil {
+			if conflictPositions, err = conflictNames(ctx, t, key, p.Conflict, b); err != nil {
 				return nil, err
 			}
 		}
@@ -2201,9 +2201,10 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		if p.Conflict == nil {
 			return &i, nil
 		}
-		u := &upsert{insert: i, nothing: p.Conflict.Action == stmt.DoNothing}
+		u := &upsert{insert: i, nothing: p.Conflict.Action == stmt.DoNothing, bugs: b}
 		if !u.nothing {
-			if u.set, u.where, err = (build{r: w, args: args, limit: limit, how: how}).doUpdate(ctx, w, t, p.Conflict, conflictPositions, u.checkTypes); err != nil {
+			planted := bugs{partsOnConflict: b.partsOnConflict}
+			if u.set, u.where, err = (build{r: w, args: args, limit: limit, how: how, bugs: planted}).doUpdate(ctx, w, t, p.Conflict, conflictPositions, u.checkTypes); err != nil {
 				return nil, err
 			}
 		}

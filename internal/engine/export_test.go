@@ -409,6 +409,13 @@ var plantable = map[string]func(b *bugs){
 	"annotateText":          func(b *bugs) { b.annotateText = true },
 	"undoInTx":              func(b *bugs) { b.undoInTx = true },
 	"firstResult":           func(b *bugs) { b.firstResult = true },
+	"nothingWrites":         func(b *bugs) { b.nothingWrites = true },
+	"whereIgnored":          func(b *bugs) { b.whereIgnored = true },
+	"excludedOld":           func(b *bugs) { b.excludedOld = true },
+	"countNoInsert":         func(b *bugs) { b.countNoInsert = true },
+	"returnProposed":        func(b *bugs) { b.returnProposed = true },
+	"partsOnConflict":       func(b *bugs) { b.partsOnConflict = true },
+	"anyTarget":             func(b *bugs) { b.anyTarget = true },
 }
 
 // The names of the event and of its attributes, for the tests of the telemetry.

@@ -4075,6 +4075,46 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The result of the first statement that sets the count of changes: 983 seeds, all by their own
 		// violation, 976 before the result of a call that failed was checked too.
 		{"firstResult", hammerWorkload, "hammer", stmttest.Several, []string{"and the events of its statements"}},
+		// The bugs of the upserts, on the profile of the upserts in the hammer environment, which runs
+		// more statements on one instance than the default one, of 1000 seeds on 2026-12-03, each bug in
+		// a process of its own; on 200 seeds, the default environment found each less often. A row that
+		// a bug writes wrongly shows as in the bugs of arithmetic: a commit of the log whose rows differ
+		// from SQLite's run of its statements, the replay of the log, the rows and the count of changes of
+		// later statements, of their own and in a transaction, and an evaluation error that no row of
+		// SQLite justifies, on the rows that differ.
+		//
+		// DO NOTHING that writes its row over the row of its key: 625 seeds, 618 of them by their own
+		// violation, a commit that holds a row that SQLite's run of the upsert does not write.
+		{"nothingWrites", hammerWorkload, "hammer", stmttest.Upserts, []string{"for its key after the statements of the commit", ", and in SQLite", "the replay of the log holds",
+			"rows in SQLite, and its caller was told", "gives the rows of RETURNING", "is in no commit, and changes", "which SQLite's result of its operator justifies"}},
+		// DO UPDATE that changes the row where its WHERE does not hold: 590 seeds, 544 of them by their own
+		// violation, the count of changes of the upsert, of its own in the log or in a transaction.
+		{"whereIgnored", hammerWorkload, "hammer", stmttest.Upserts, []string{"rows in SQLite, and its caller was told", ", and in SQLite", "for its key after the statements of the commit",
+			"gives the rows of RETURNING", "the replay of the log holds", "is in no commit, and changes", "which SQLite's result of its operator justifies"}},
+		// excluded.c read from the row of the table: 596 seeds, 503 of them by their own violation. Where
+		// the value of the row avoids an overflow that the proposed one gives, SQLite shows the quirk where
+		// the engine succeeded.
+		{"excludedOld", hammerWorkload, "hammer", stmttest.Upserts, []string{"for its key after the statements of the commit", ", and in SQLite", "rows in SQLite, and its caller was told",
+			"the replay of the log holds", "gives the rows of RETURNING", "is in no commit, and changes", "which SQLite's result of its operator justifies", "and SQLite shows the quirk",
+			"fails in SQLite", "for it after the statements of the commit"}},
+		// A row that meets no row of its key counted and not inserted: 992 seeds, 983 of them by their own
+		// violation, an upsert of its own that succeeded with one change and is in no commit.
+		{"countNoInsert", hammerWorkload, "hammer", stmttest.Upserts, []string{"is not in the log", ", and in SQLite", "rows in SQLite, and its caller was told", "the replay of the log holds",
+			"fails in SQLite", "for its key after the statements of the commit", "for it after the statements of the commit", "is in no commit, and changes", "gives the rows of RETURNING",
+			"and SQLite shows the quirk"}},
+		// RETURNING of DO UPDATE that gives the proposed row: 178 seeds, 123 of them by the rows of a
+		// statement in a transaction, and the others by those of a statement of its own, compared with
+		// the log. The bug changes no row, so nothing else shows it, and it shows only where DO UPDATE
+		// changes the row on a conflict through Query, read to its end, to other values than the
+		// proposed ones.
+		{"returnProposed", hammerWorkload, "hammer", stmttest.Upserts, []string{", and in SQLite", "gives the rows of RETURNING"}},
+		// The parts without a column of DO UPDATE left to the row of a conflict: 201 seeds, all by their own
+		// violation, an upsert that inserted its row where the rule fails it at a part.
+		{"partsOnConflict", hammerWorkload, "hammer", stmttest.Upserts, []string{"by the rules of order the first failure is"}},
+		// A target that is not the key taken as the key: 452 seeds, 420 of them by an upsert that SQLite
+		// refuses on the state that it saw, and the others by its commit in the log, which fails in SQLite.
+		{"anyTarget", hammerWorkload, "hammer", stmttest.Upserts, []string{", and in SQLite", "fails in SQLite", "for its key after the statements of the commit", "rows in SQLite, and its caller was told",
+			"the replay of the log holds", "gives the rows of RETURNING", "is in no commit, and changes"}},
 	}
 	shard := testshard.Get(t)
 	for i, b := range bugs {
