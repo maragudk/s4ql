@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"math"
 	"math/rand/v2"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"hegel.dev/go/hegel"
+	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/engine"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
@@ -52,8 +54,8 @@ func runSeries(t *testing.T, tc hegel.TestCase, options engine.Options) (failure
 	ct := &seriesT{T: t, tc: tc}
 	defer func() {
 		ct.close()
-		if failure == "" && len(ct.errors) > 0 {
-			failure = strings.Join(ct.errors, "\n")
+		if failure == "" {
+			failure = ct.failure()
 		}
 	}()
 	// The directions in which the queries of both instances read, which the flag -directions sets for
@@ -157,6 +159,17 @@ func (c *seriesT) TempDir() string {
 	return dir
 }
 
+// failure of the series recorded on c, or "" if it did not fail.
+func (c *seriesT) failure() string {
+	if !c.failed {
+		return ""
+	}
+	if s := strings.Join(c.errors, "\n"); s != "" {
+		return s
+	}
+	return "series failed"
+}
+
 // close runs the cleanups of the series, the last first, and removes its temporary directories.
 func (c *seriesT) close() {
 	defer func() {
@@ -166,9 +179,56 @@ func (c *seriesT) close() {
 			}
 		}
 	}()
-	for i := len(c.cleanups) - 1; i >= 0; i-- {
-		c.cleanups[i]()
+	for _, f := range c.cleanups {
+		defer f()
 	}
+}
+
+func TestSeriesT(t *testing.T) {
+	t.Run("should report a failure from Fail without Error", func(t *testing.T) {
+		ct := &seriesT{T: t}
+		is.Equal(t, "", ct.failure())
+		ct.Fail()
+		is.True(t, ct.Failed())
+		is.Equal(t, "series failed", ct.failure())
+
+		withErr := &seriesT{T: t}
+		withErr.Error("first")
+		withErr.Errorf("second %d", 2)
+		is.Equal(t, "first\nsecond 2", withErr.failure())
+	})
+
+	t.Run("should run every remaining cleanup in LIFO order before removing temporary directories when a cleanup panics", func(t *testing.T) {
+		ct := &seriesT{T: t}
+		dir := ct.TempDir()
+		_, err := os.Stat(dir)
+		is.NotError(t, err)
+
+		var order []string
+		ct.Cleanup(func() {
+			order = append(order, "first")
+			_, statErr := os.Stat(dir)
+			is.NotError(t, statErr, "temp dir should still exist while cleanups run")
+		})
+		ct.Cleanup(func() {
+			order = append(order, "second")
+			panic("cleanup boom")
+		})
+		ct.Cleanup(func() {
+			order = append(order, "third")
+		})
+
+		var caught any
+		func() {
+			defer func() { caught = recover() }()
+			ct.close()
+		}()
+
+		is.Equal(t, any("cleanup boom"), caught)
+		is.EqualSlice(t, []string{"third", "second", "first"}, order)
+		_, err = os.Stat(dir)
+		is.True(t, errors.Is(err, os.ErrNotExist), "temp dir should be removed after cleanups")
+	})
 }
 
 // seriesOutcome of the statement src with the engine's answer a, for the statistics of a run: the kind of
