@@ -3887,11 +3887,11 @@ func TestEngine_strftime(t *testing.T) {
 		b.WriteString(log.String())
 		for _, s := range sr.Ended() {
 			for _, kv := range s.Attributes() {
-				b.WriteString(kv.Value.Emit())
+				b.WriteString(kv.Value.String())
 			}
 			for _, ev := range s.Events() {
 				for _, kv := range ev.Attributes {
-					b.WriteString(kv.Value.Emit())
+					b.WriteString(kv.Value.String())
 				}
 			}
 		}
