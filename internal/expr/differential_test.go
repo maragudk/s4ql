@@ -700,6 +700,12 @@ func (k *checker) check(c exprCase) string {
 		k.tally["not a case: no such column"]++
 		return ""
 	}
+	if callsStrftime(e) {
+		// The reference has no clock; TestBound_Eval_strftime compares strftime with SQLite at times
+		// that both are given.
+		k.tally["not a case: strftime"]++
+		return ""
+	}
 
 	limit := c.limit
 	if limit == 0 {
@@ -866,6 +872,11 @@ func walkColumns(e stmt.Expression, f func(stmt.Name)) {
 	}
 }
 
+// callsStrftime reports whether e or an operand of it is a call of strftime.
+func callsStrftime(e stmt.Expression) bool {
+	return e.Kind == stmt.ExprCall && e.Function == stmt.FuncStrftime || slices.ContainsFunc(e.Operands, callsStrftime)
+}
+
 // The number of seeds of [TestDifferential], and of cases of each.
 const (
 	differentialSeeds = 8
@@ -934,6 +945,7 @@ func FuzzExpr(f *testing.F) {
 	}
 	f.Add("'m_' || lower(hex(x))", encode([]*s4qlpb.Value{null(), null(), null(), null(), null(), blob([]byte("\x00\x01\xfeZ"))}), []byte(nil), uint16(0))
 	f.Add("hex(? || s)", []byte(nil), encode([]*s4qlpb.Value{text("aÀ")}), uint16(0))
+	f.Add("lower(strftime(s || ?, 'now'))", []byte(nil), encode([]*s4qlpb.Value{text("%Y")}), uint16(0))
 	f.Fuzz(func(t *testing.T, src string, row, args []byte, limit uint16) {
 		c := exprCase{src: src, row: make([]*s4qlpb.Value, len(schema)), args: decode(args)}
 		values := decode(row)
