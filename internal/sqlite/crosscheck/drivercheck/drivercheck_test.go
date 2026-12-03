@@ -1956,10 +1956,14 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 		return got, failure
 	}
 	if st, _ := stmt.Check(src); st != nil {
-		if failure := p.dueRefusal(src, st, runs[0], got, o); failure != "" {
-			return got, failure
+		var failure string
+		if listedStatement(st) {
+			failure = p.listedOpenWrite(src, st, runs[0], got, o)
+		} else if failure = p.dueRefusal(src, st, runs[0], got, o); failure == "" {
+			failure = p.dueSubqueryRows(src, st, runs[0], got, o)
 		}
-		if failure := p.dueSubqueryRows(src, st, runs[0], got, o); failure != "" {
+		if failure != "" {
+			is.NotError(tb, rows.Close())
 			return got, failure
 		}
 	}
@@ -2356,9 +2360,6 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 	}
 	if got.notSupported() {
 		return p.checkNotSupported(src, c, supported, runs, got, o)
-	}
-	if slices.ContainsFunc(got.runs(), func(r outcome) bool { return strings.HasPrefix(r.err, wrongArguments) }) {
-		return p.checkArguments(src, runs, got, o)
 	}
 	// Every other outcome is compared with SQLite's. It is the syntax error of a text, which SQLite
 	// gives before it binds the arguments, so that it runs there without them, or the outcome of a
@@ -3510,7 +3511,12 @@ func (p *pair) checkSubqueries(src string, s stmt.Statement, args []any, o runne
 	if p.computesNone(s, bound) {
 		return subqueryCheck{}
 	}
+	checked := false
 	for j, q := range subs {
+		if hasExistsAt(s, j) {
+			continue
+		}
+		checked = true
 		rows, known := p.subqueryRows(q, bound, o)
 		if !known {
 			return subqueryCheck{}
@@ -3519,7 +3525,7 @@ func (p *pair) checkSubqueries(src string, s stmt.Statement, args []any, o runne
 			return subqueryCheck{src: src, args: args, index: j + 1, rows: rows}
 		}
 	}
-	return subqueryCheck{src: src, args: args, judged: true}
+	return subqueryCheck{src: src, args: args, judged: checked}
 }
 
 // judge reports what is wrong if a run with outcome r came past the subqueries checked by c and one
@@ -3900,6 +3906,9 @@ func (p *pair) namesOf(s stmt.Statement, o runner) ([]scopeName, bool) {
 		names = append(names, s.Returning.Columns...)
 	}
 	for _, c := range where {
+		if c.Operator == stmt.OpExists {
+			continue
+		}
 		names = append(names, conditionNames(c)...)
 	}
 	var scoped []scopeName
@@ -3914,11 +3923,19 @@ func (p *pair) namesOf(s stmt.Statement, o runner) ([]scopeName, bool) {
 			continue
 		}
 		names := slices.Clone(q.Columns)
+		for _, rc := range q.Results {
+			if rc.Column.Raw != "" {
+				names = append(names, rc.Column)
+			}
+			names = append(names, expressionNames(rc.Value.Expression)...)
+		}
 		for _, c := range q.Where {
 			names = append(names, conditionNames(c)...)
 		}
 		for _, c := range q.OrderBy {
-			names = append(names, c.Name)
+			if c.Result == 0 {
+				names = append(names, c.Name)
+			}
 		}
 		for _, n := range names {
 			scoped = append(scoped, scopeName{name: n, inner: inner, outer: outer})
@@ -3942,7 +3959,7 @@ func (p *pair) namesOf(s stmt.Statement, o runner) ([]scopeName, bool) {
 func (p *pair) checkQuotedSubquery(src string, s stmt.Statement, got outcome, o runner) (string, bool) {
 	p.tb.Helper()
 	names, _ := p.namesOf(s, o)
-	if !slices.ContainsFunc(names, func(n scopeName) bool { return n.name.Raw[0] == '"' && n.missing() }) {
+	if !slices.ContainsFunc(names, func(n scopeName) bool { return len(n.name.Raw) > 0 && n.name.Raw[0] == '"' && n.missing() }) {
 		return "", false
 	}
 	for _, r := range got.runs() {
@@ -3990,7 +4007,7 @@ func (p *pair) subqueryRefusal(src string, s stmt.Statement, args []any, o runne
 		}
 		var wide []stmt.Term
 		for _, c := range where {
-			if q := c.Value.Subquery; q > 0 {
+			if q := c.Value.Subquery; q > 0 && c.Operator != stmt.OpExists {
 				if _, columns := p.columnsIn(o, subs[q-1].Table.Value); subs[q-1].Columns == nil && len(columns) > 1 {
 					wide = append(wide, c.Value)
 				}
@@ -4052,6 +4069,9 @@ func (p *pair) subqueryRefusal(src string, s stmt.Statement, args []any, o runne
 		}
 		if rule := limitArgument(sub.Limit.Parameter, args); rule != "" {
 			return rule
+		}
+		if c.Operator == stmt.OpExists {
+			continue
 		}
 		position := 0
 		if sub.Columns != nil {
@@ -6615,6 +6635,287 @@ func TestPair(t *testing.T) {
 				is.Equal(t, before+1, y[pinned], tc.src)
 			}
 		})
+
+		t.Run("openWrite handles writes with EXISTS and RETURNING", func(t *testing.T) {
+			p := newPair(t, w, true, nil)
+			defer p.close()
+			for _, src := range []string{
+				t1, t4,
+				"insert into t1 values (1)",
+				"insert into t1 values (2)",
+				"insert into t4 values (1, 'a', 1.5, 1)",
+				"insert into t4 values (2, 'b', 2.5, 2)",
+			} {
+				_, failure := p.step(src, callExec, false)
+				is.Equal(t, "", failure)
+			}
+			_, failure := p.step("", callBegin, false)
+			is.Equal(t, "", failure)
+			got, failure := p.step("delete from t4 where exists (select * from t1) returning v1", callQueryOpen, false)
+			is.Equal(t, "", failure, "callQueryOpen on DELETE with EXISTS and 2 rows in t1")
+			is.Equal(t, "", got.failed)
+			is.Equal(t, 1, len(got.rows))
+			_, failure = p.step("", callCommit, false)
+			is.Equal(t, "", failure)
+			is.Equal(t, "", p.compareTables())
+
+			// Negative: listedOpenWrite must catch missed prepare errors, SelectListRefusals, constant/EXISTS/row eval errors, and scalar ErrSubqueryRows.
+			pNeg := newPair(t, w, true, nil)
+			defer pNeg.close()
+			for _, src := range []string{
+				t1, t4,
+				"insert into t1 values (1)",
+				"insert into t1 values (2)",
+				"insert into t4 values (1, 'a', 1.5, 1)",
+			} {
+				_, failure := pNeg.step(src, callExec, false)
+				is.Equal(t, "", failure)
+			}
+			bogusRow := outcome{call: callQueryOpen, columns: "v1", types: "INT", rows: []string{`["int64:1"]`}, scans: []string{`["int64:1"]`}}
+			for _, tc := range []struct {
+				src  string
+				args []any
+				want string
+			}{
+				{src: `delete from t4 where "nope" = 1 and exists (select * from t1) returning v1`, want: "the pinned build of SQLite gives"},
+				{src: "delete from t4 where exists (select v2 + 1 from t4) returning v1", want: "the rules refuse it"},
+				{src: "delete from t4 where exists (select v2 from t1) returning v1", want: "the rules refuse it"},
+				{src: "delete from t4 where v1 = 1 / ? and exists (select * from t1) returning v1", args: []any{int64(0)}, want: "an expression without a column fails first"},
+				{src: "delete from t4 where exists (select * from t1 where 1 / (v1 - 1) = 0) returning v1", want: "subquery 1 fails first"},
+				{src: "delete from t4 where v1 = (select v1 from t1) and exists (select * from t1) returning v1", want: "subquery 1 fails first, as it finds two rows"},
+				{src: "update t4 set v4 = 1 / (v1 - 1) where exists (select * from t1) returning v1", want: "was due"},
+			} {
+				st, err := stmt.Check(tc.src)
+				is.NotError(t, err, tc.src)
+				failure := pNeg.listedOpenWrite(tc.src, st, tc.args, bogusRow, pNeg.o)
+				is.True(t, strings.Contains(failure, tc.want), tc.src+": "+failure)
+			}
+		})
+
+		t.Run("severalWalk and refusedAlone handle EXISTS, select lists, and double-quoted missing columns", func(t *testing.T) {
+			p := newPair(t, w, true, nil)
+			defer p.close()
+			for _, src := range []string{
+				t1, t4,
+				"insert into t1 values (1)",
+				"insert into t1 values (2)",
+				"insert into t4 values (1, 'a', 1.5, 1)",
+			} {
+				_, failure := p.step(src, callExec, false)
+				is.Equal(t, "", failure)
+			}
+
+			// Multi-statement Exec with EXISTS followed by a double-quoted missing column.
+			got, failure := p.step(`select v1 from t4 where exists (select * from t1); select "nope"`, callExec, false)
+			is.Equal(t, "", failure)
+			is.Equal(t, `1/1: no such column: "nope" - should this be a string literal in single-quotes?`, got.err)
+
+			// Multi-statement Exec starting with a double-quoted missing column without FROM.
+			got, failure = p.step(`select "nope"; select 1`, callExec, false)
+			is.Equal(t, "", failure)
+			is.Equal(t, `1/1: no such column: "nope" - should this be a string literal in single-quotes?`, got.err)
+
+			// Multi-statement Exec with EXISTS over a 2-row table must not falsely fail with ErrSubqueryRows.
+			got, failure = p.step("select exists (select * from t1); select 1", callExec, false)
+			is.Equal(t, "", failure)
+			is.Equal(t, "", got.failed)
+
+			// Refused select-list in multi-statement Exec: real s4ql refuses and passes.
+			got, failure = p.step("select v2 + 1 from t4; select 1", callExec, false)
+			is.Equal(t, "", failure)
+			is.True(t, got.notSupported(), got.String())
+
+			// Negative: s4ql wrongly succeeding on a refused select-list in multi-statement Exec must fail.
+			for _, src := range []string{
+				"select v2 + 1 from t4; select 1",
+				"select v1 as a from t4 where a = 1; select 1",
+				"select exists (select v2 + 1 from t4); select 1",
+				`select "nope"; select 1`,
+			} {
+				parts, splitErr := stmt.Split(src)
+				is.NotError(t, splitErr, src)
+				_, _, failure := p.severalWalk(src, false, parts, splitErr, nil, outcome{call: callExec, affected: "0", lastID: "0"}, p.o)
+				is.True(t, failure != "", src)
+			}
+
+			// Negative: wrong error on select "nope"; select 1 must fail.
+			src := `select "nope"; select 1`
+			parts, splitErr := stmt.Split(src)
+			is.NotError(t, splitErr)
+			_, _, failure = p.severalWalk(src, false, parts, splitErr, nil, outcome{call: callExec, failed: "exec", err: "1/1: no such table: bogus"}, p.o)
+			is.True(t, failure != "", "wrong error on select \"nope\"; select 1")
+		})
+
+		t.Run("listedWrite rejects non-key UPDATE or non-PRIMARYKEY UNIQUE excuse on NOT NULL collision", func(t *testing.T) {
+			p := newPair(t, w, true, nil)
+			defer p.close()
+			for _, src := range []string{
+				t1,
+				"create table t_nn (v1 int primary key, v2 int not null) strict, without rowid",
+				"insert into t1 values (1)",
+				"insert into t_nn values (1, 10)",
+				"insert into t_nn values (2, 20)",
+			} {
+				_, failure := p.step(src, callExec, false)
+				is.Equal(t, "", failure)
+			}
+			// Non-key UPDATE where row 1 changes and row 2 divides by zero (SQLite gives NOT NULL 19/1299).
+			// A buggy s4ql returning UNIQUE (19/1555) must FAIL because the statement does not assign the primary key.
+			nonKeySrc := "update t_nn set v2 = 1 / (v1 - 2) where exists (select * from t1)"
+			bogusPK := outcome{call: callExec, failed: "exec", err: "19/1555: UNIQUE constraint failed: t_nn.v1"}
+			failure := p.compare(nonKeySrc, callExec, false, [][]any{nil}, bogusPK, p.o)
+			is.True(t, failure != "", "non-key UPDATE returning UNIQUE must fail")
+
+			// Key-updating UPDATE returning non-PRIMARYKEY UNIQUE (19/2067) must FAIL too.
+			keySrc := "update t_nn set v1 = v1 + 1, v2 = 1 / (v1 - 2) where exists (select * from t1)"
+			bogusUnique := outcome{call: callExec, failed: "exec", err: "19/2067: UNIQUE constraint failed: t_nn.v1"}
+			failure = p.compare(keySrc, callExec, false, [][]any{nil}, bogusUnique, p.o)
+			is.True(t, failure != "", "key UPDATE returning 19/2067 instead of 19/1555 must fail")
+		})
+
+		t.Run("listedRun checks two-wide-star subquery refusal before SQLite's prepare error", func(t *testing.T) {
+			p := newPair(t, w, true, nil)
+			defer p.close()
+			for _, src := range []string{
+				t1, t3, t4, t5,
+				"insert into t1 values (1)",
+				"insert into t3 values (1, 'a', 1.5)",
+				"insert into t4 values (1, 'a', 1.5, 1)",
+				"insert into t5 values (1, 'a', 1.5, x'01', 1)",
+			} {
+				_, failure := p.step(src, callExec, false)
+				is.Equal(t, "", failure)
+			}
+			// Two wide scalar * subqueries beside EXISTS: s4ql refuses the second before SQLite's sub-select error.
+			twoWide := "update t4 set v2 = 'z' where exists (select * from t1) and v1 = (select * from t5) and v4 = (select * from t3)"
+			got, failure := p.step(twoWide, callExec, false)
+			is.Equal(t, "", failure, twoWide)
+			is.True(t, strings.Contains(got.err, "second subquery of * of more than one column"), got.String())
+
+			// Negative: returning SQLite's sub-select error instead of the refusal must fail.
+			wrongErr := outcome{call: callExec, failed: "exec", err: "1/1: sub-select returns 3 columns - expected 1"}
+			failure = p.compare(twoWide, callExec, false, [][]any{nil}, wrongErr, p.o)
+			is.True(t, failure != "", "expected two-wide-star refusal to be required")
+
+			// Control: one wide EXISTS (*) + one wide scalar (*) is only one wide scalar subquery, so SQLite's error applies.
+			oneWide := "update t4 set v2 = 'z' where exists (select * from t5) and v1 = (select * from t3)"
+			got, failure = p.step(oneWide, callExec, false)
+			is.Equal(t, "", failure, oneWide)
+			is.Equal(t, "1/1: sub-select returns 3 columns - expected 1", got.err)
+		})
+
+		t.Run("negative checkListed oracle checks", func(t *testing.T) {
+			p := newPair(t, w, true, nil)
+			defer p.close()
+			for _, src := range []string{
+				t1, t4,
+				"insert into t1 values (1)",
+				"insert into t1 values (2)",
+				"insert into t4 values (1, 'a', 1.5, 10)",
+				"insert into t4 values (2, 'b', 2.5, 20)",
+			} {
+				_, failure := p.step(src, callExec, false)
+				is.Equal(t, "", failure)
+			}
+
+			// listedColumns: wrong column name and wrong column type must fail.
+			colSrc := "select v1 + 1 as total from t4 where v1 = 1"
+			realCol := run(t, p.s, callQuery, colSrc, [][]any{nil}, s4qlText)
+			is.Equal(t, "", realCol.failed)
+			wrongName := realCol
+			wrongName.columns = "wrong"
+			failure := p.compare(colSrc, callQuery, false, [][]any{nil}, wrongName, p.o)
+			is.True(t, strings.Contains(failure, "the columns are"), failure)
+			wrongType := realCol
+			wrongType.types = "INT"
+			failure = p.compare(colSrc, callQuery, false, [][]any{nil}, wrongType, p.o)
+			is.True(t, strings.Contains(failure, "the columns are"), failure)
+
+			// listedSorted: wrong row order must fail.
+			sortSrc := "select v1, v1 * -1 as neg from t4 order by neg"
+			realSort := run(t, p.s, callQuery, sortSrc, [][]any{nil}, s4qlText)
+			is.Equal(t, "", realSort.failed)
+			is.Equal(t, 2, len(realSort.rows))
+			swapped := realSort
+			swapped.rows = []string{realSort.rows[1], realSort.rows[0]}
+			swapped.scans = []string{realSort.scans[1], realSort.scans[0]}
+			failure = p.compare(sortSrc, callQuery, false, [][]any{nil}, swapped, p.o)
+			is.True(t, strings.Contains(failure, "in their order"), failure)
+
+			// listedGiven: wrong failure stage and wrong r.before must fail.
+			failSrc := "select 10 / (v1 - 2) from t4 order by v1"
+			realFail := run(t, p.s, callQuery, failSrc, [][]any{nil}, s4qlText)
+			is.Equal(t, "rows", realFail.failed)
+			is.Equal(t, 1, len(realFail.before))
+			wrongStage := realFail
+			wrongStage.failed = "query"
+			failure = p.compare(failSrc, callQuery, false, [][]any{nil}, wrongStage, p.o)
+			is.True(t, strings.Contains(failure, "by the rules of order the first failure is"), failure)
+			missingBefore := realFail
+			missingBefore.before = nil
+			failure = p.compare(failSrc, callQuery, false, [][]any{nil}, missingBefore, p.o)
+			is.True(t, strings.Contains(failure, "before its failure"), failure)
+			wrongBefore := realFail
+			wrongBefore.before = []string{`["int64:999"]`}
+			failure = p.compare(failSrc, callQuery, false, [][]any{nil}, wrongBefore, p.o)
+			is.True(t, strings.Contains(failure, "before its failure"), failure)
+
+			// listedOutcome: missed ErrSubqueryRows must fail.
+			subRowsSrc := "select v1 + 1 from t4 where v1 = (select v1 from t1)"
+			bogusOk := outcome{call: callQuery, columns: "v1 + 1", types: "", rows: []string{`["int64:2"]`}, scans: []string{`["int64:2"]`}}
+			failure = p.compare(subRowsSrc, callQuery, false, [][]any{nil}, bogusOk, p.o)
+			is.True(t, strings.Contains(failure, "fails first, as it finds two rows"), failure)
+
+			// listedRun: missed SelectListRefusals must fail.
+			for _, refusedSrc := range []string{
+				"select v2 + 1 from t4",
+				"select v1 as a from t4 where a = 1",
+				"select exists (select v2 + 1 from t4)",
+			} {
+				failure = p.compare(refusedSrc, callQuery, false, [][]any{nil}, bogusOk, p.o)
+				is.True(t, strings.Contains(failure, "the rules refuse it"), refusedSrc+": "+failure)
+			}
+
+			// checkArguments: wrong parameter count in error message must fail (both listed and non-listed).
+			wrongCountListed := outcome{call: callQuery, failed: "query", err: wrongArguments + "2 for a statement with 9 parameters"}
+			failure = p.compare("select ? + 1", callQuery, false, [][]any{{int64(1), int64(2)}}, wrongCountListed, p.o)
+			is.True(t, strings.Contains(failure, "SQLite counts 1 parameters"), failure)
+			wrongCountPlain := outcome{call: callQuery, failed: "query", err: wrongArguments + "2 for a statement with 9 parameters"}
+			failure = p.compare("select v1 from t4 where v1 = ?", callQuery, false, [][]any{{int64(1), int64(2)}}, wrongCountPlain, p.o)
+			is.True(t, strings.Contains(failure, "SQLite counts 1 parameters"), failure)
+		})
+
+		t.Run("listedSelect and listedSorted reach counters do not mask rows or sort-key failures", func(t *testing.T) {
+			y := tally{}
+			p := newPair(t, w, true, y)
+			defer p.close()
+			for _, src := range []string{t4, "insert into t4 values (1, 'a', 1.5, 10)"} {
+				_, failure := p.step(src, callExec, false)
+				is.Equal(t, "", failure)
+			}
+			// Select without FROM succeeding must count "listed: a select without FROM" and NOT "listed: rows".
+			_, failure := p.step("select 1 + 2", callQuery, false)
+			is.Equal(t, "", failure)
+			is.Equal(t, 1, y["reached: listed: a select without FROM"])
+			is.Equal(t, 0, y["reached: listed: rows"])
+
+			// Select without FROM failing must still count "listed: a failure at the first row".
+			_, failure = p.stepRuns("select 1 / ?", callQuery, false, [][]any{{int64(0)}})
+			is.Equal(t, "", failure)
+			is.Equal(t, 2, y["reached: listed: a select without FROM"])
+			is.Equal(t, 1, y["reached: listed: a failure at the first row"])
+
+			// Select sorted by an alias of an expression: WHERE failure counts as first-row failure, NOT sort-key failure.
+			_, failure = p.step("select v1 + 1 as k from t4 where 1 / (v1 - 1) = 0 order by k", callQuery, false)
+			is.Equal(t, "", failure)
+			is.Equal(t, 2, y["reached: listed: a failure at the first row"])
+			is.Equal(t, 0, y["reached: listed: a key of the sort failed"])
+
+			// Actual sort-key failure counts as "listed: a key of the sort failed".
+			_, failure = p.step("select 1 / (v1 - 1) as k from t4 order by k", callQuery, false)
+			is.Equal(t, "", failure)
+			is.Equal(t, 1, y["reached: listed: a key of the sort failed"])
+		})
 	})
 }
 
@@ -7404,6 +7705,7 @@ func (p *pair) severalWalk(src string, supported bool, parts []stmt.Part, failed
 		part := got
 		part.err = shifted(got.err, span.Start)
 		at, ok := errorOffset(got.err)
+		checkedListed := false
 		switch {
 		case got.failed == "":
 		case ok && (at < span.Start || at >= span.End):
@@ -7425,6 +7727,19 @@ func (p *pair) severalWalk(src string, supported bool, parts []stmt.Part, failed
 			if st == nil {
 				break
 			}
+			if listedStatement(st) {
+				checkedListed = true
+				if want, refused := p.listedPrepare(text, st, boundArgs(a), o); want != "" {
+					if refused {
+						return i, outcome{}, fmt.Sprintf("s4ql gives %v, and the rules refuse %q with %q", got, text, want)
+					}
+					if part.failed == "prepare" || part.err != want {
+						return i, outcome{}, fmt.Sprintf("s4ql gives %v, and the pinned build of SQLite fails at the statement %q with %q", got, text, want)
+					}
+					return i, outcome{}, ""
+				}
+				break
+			}
 			check := p.checkQuoted
 			if subqueriesIn(st) != nil {
 				check = p.checkQuotedSubquery
@@ -7441,6 +7756,14 @@ func (p *pair) severalWalk(src string, supported bool, parts []stmt.Part, failed
 				// Not run in SQLite, where a statement of a transaction, such as a COMMIT, would end the
 				// savepoint of the walk.
 				return i, outcome{}, fmt.Sprintf("s4ql gives %v, and runs the statement %q, whose check alone refuses it with %v", got, text, err)
+			}
+			if st != nil && listedStatement(st) && !checkedListed {
+				if want, refused := p.listedPrepare(text, st, boundArgs(a), o); want != "" {
+					if refused {
+						return i, outcome{}, fmt.Sprintf("s4ql gives %v, and the rules refuse %q with %q", got, text, want)
+					}
+					return i, outcome{}, fmt.Sprintf("s4ql gives %v, and the pinned build of SQLite fails at the statement %q with %q", got, text, want)
+				}
 			}
 			refusal = p.refusedAlone(text, a, o)
 			if st != nil {
@@ -7505,6 +7828,18 @@ func (p *pair) refusedAlone(src string, args []any, o runner) string {
 		return argumentRefusal(args)
 	case upsertOf(s) != nil:
 		if refusals := p.upsertRefusals(src, upsertOf(s), boundArgs(args), o); len(refusals) > 0 {
+			return refusals[0]
+		}
+		return ""
+	case listedStatement(s):
+		bound := boundArgs(args)
+		if want, refused := p.listedPrepare(src, s, bound, o); want != "" {
+			if refused {
+				return want
+			}
+			return ""
+		}
+		if refusals := p.listedRefusals(src, s, bound, o); len(refusals) > 0 {
 			return refusals[0]
 		}
 		return ""
