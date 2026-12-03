@@ -27,7 +27,7 @@ goqite's table declares `id text primary key default ('m_' || lower(hex(randombl
 
 - **A default that is not constant.** A default with a column name, a parameter, or a subquery, `exists` among them, gives SQLite's `default value of column [v] is not constant`, with the code 1: `default (k)`, `default (?)`, `default (nosuch + 1)`, `default (lower(k))`, `default ((select k from e))`, and `default (exists (select * from e))`. The statement pass marks such a default `Default.NotConstant`, and `CreateTable.ColumnsError` gives the error, since SQLite gives it only on a database without a table of the name.
 - **Its place.** It comes after `table t already exists` and `there is already an index named t`, and in the order of the text with `duplicate column name`: of the two, the first in the text wins.
-- **`if not exists` on a table that exists** gives nothing, as SQLite reads no column then. The parameters of such a default are still counted (`Default.Parameters`), so the statement takes its arguments.
+- **`if not exists` on a table that exists** gives nothing, as SQLite reads no column then. The parameters of such a default are still counted (`Default.Parameters`), so the statement takes its arguments, and SQLite binds them: an argument longer than the length limit gives `string or blob too big`, also in s4ql. It is the only `create table` that reaches its arguments, since every other one with a parameter fails when SQLite prepares it.
 - **A syntax error** is SQLite's: `default ()`, `default (1 +)`, and `default (select 1)`, which needs a second pair of parentheses to be a subquery.
 
 ## What is refused
@@ -64,7 +64,7 @@ Each with s4ql's `not supported` error, by a name of its own. The names are rows
 - **What the order changes.** For an insert that computes a default, the refusal of a type now comes before `NOT NULL constraint failed`, as it already does for an upsert with `do update`. An insert that computes no default keeps its order, `NOT NULL` and then the types.
 - **An upsert with `do update`** computes the defaults after the types of the proposed row and before the parts of `do update`.
 - **In a read-only transaction** nothing is computed, and `attempt to write a readonly database` comes.
-- **What cannot be judged until it is computed.** An integer overflow, a division by a zero that is no literal, and a real result that is not finite give s4ql's evaluation error, as an `engine.DefaultError` with `Table`, `Column`, and `Err`, an `*expr.Error`. Its message is such as `s4ql: integer overflow in + in the DEFAULT of the column t.v`. It names the operator and the column and no offset, since the expression is in no text of the statement that fails. It matches `ErrEvaluation` and its kind, `ErrOverflow`, `ErrDivisionByZero`, or `ErrNotFinite`, with `errors.Is`, also through the driver (`errors.go` of the root package).
+- **What cannot be judged until it is computed.** An integer overflow, a division by a zero that is no literal, and a real result that is not finite give s4ql's evaluation error, as an `engine.DefaultError` with `Table`, `Column`, and `Err`, an `*expr.Error`. Its message is such as `s4ql: integer overflow in + in the DEFAULT of the column t.v`. It is the message of the evaluator with the column in the place of the offset, so it names the operator, or the function, and the column and no offset, since the expression is in no text of the statement that fails. It matches `ErrEvaluation` and its kind, `ErrOverflow`, `ErrDivisionByZero`, or `ErrNotFinite`, with `errors.Is`, also through the driver (`errors.go` of the root package).
 - **A tree never gives NULL.** It gives a value of the type of its column, or it fails.
 - **Once for each row.** "Once per row" and "once per statement" are the same today, since an insert has one row and no function is non-deterministic. `insert.compute` evaluates inside its loop over the rows, which is what `strftime`, with the statement's one clock value, and `randomblob`, with new bytes for each call and row, will need.
 - **Telemetry.** Nothing new.
@@ -80,9 +80,12 @@ Each with s4ql's `not supported` error, by a name of its own. The names are rows
 - **The format:** round trips of every kind of node, operator, and function, the refusals of a reader, and trees at each bound, in `internal/format`; both fuzz tests of the format write and read trees.
 - **The core:** `TestTx_CreateTable_defaults`, `TestOpen_cache_defaults`, and `TestDefaultSQL`: tables of trees through a commit, a close and an open, and a replay into an empty cache, the exact statement of the cache, and SQLite failing where it would compute the default.
 - **The statement pass:** the cases "DEFAULT in parentheses" of `TestCheck`, each checked against SQLite, and `TestTypeOf`, `TestDefault_Present`, `TestCreateTable_ColumnsError`, and `TestRecognize_defaultFunctions`.
-- **The engine:** `TestEngine_defaultExpressions` in `internal/engine/defaults_test.go` runs each kind of expression against SQLite: the trees in the log, the values after a replay and a restart, an upsert, a default of the key, `returning`, the error of a default that is not constant, the refusals, the evaluation errors, and the order of the errors.
+- **The engine:** `TestEngine_defaultExpressions` in `internal/engine/defaults_test.go` runs each kind of expression against SQLite: the trees in the log, the values after a replay and a restart, an upsert, a default of the key, `returning`, the error of a default that is not constant, the refusals, the evaluation errors, the order of the errors, and a default of 10,000 nodes, the most that the pass and the format take, with one of 10,001 refused.
+- **The stored meanings:** `TestDefault_meanings` in `internal/engine/default_internal_test.go` computes trees that are built from the numbers of the enumerations, and pins the value or the error of each operator and each function at its edges: the division of integers toward zero, the overflows, the reals that are not finite, the ASCII letters of `lower`, the upper-case digits of `hex`, and a text at and over the length limit. It fails when a value of an enumeration has no line. A change of a line there is a change of a stored meaning. `TestDefault_bound` holds `stmt.MaxDefaultNodes` to `format.MaxExpressionNodes`.
 - **The driver:** three subtests of `TestDefaults` in `conn_test.go`.
-- **The fuzzed pair** judges an insert that computes a default by `pair.checkDefault`, which `TestPair_defaults` pins. `FuzzSQL` has two tables with such defaults in its set-up.
+- **The rule of the pairs** is in `stmttest`, for both pairs: `ComputedTypeRule` is the refusal of a type, also where the row gives NULL to a column that does not take it; `DefaultFailure` is the first default that fails, in the order of the table, from SQLite's own results of the operands; `DefaultMessage` is the message of its error; and `DefaultExpression` reads a default from the text that SQLite keeps, with its comments.
+- **The engine's pair** judges an insert that computes a default by `pair.checkDefault`, which `TestPair_defaults` pins. `FuzzSQL` has two tables with such defaults in its set-up, and seeds for each form.
+- **The driver's pair,** in `internal/sqlite/crosscheck/drivercheck`, judges it by its own `pair.checkDefault`, before every other rule of an insert, also for the statements of a text of several and for the runs of a prepared statement. Where the rule decides, the call is excused as `an insert that computes a default, checked against s4ql's rule` and not run in SQLite. A subtest of `TestPair` pins it, and the sequence "a default that is an expression" is a seed of `TestSequences` and `FuzzSequence`.
 
 ## The follow-up for `strftime` and `randomblob`
 
@@ -94,10 +97,21 @@ The function itself, in the statement pass (`function other than lower or hex`) 
 4. One entry in `defaultFunctions` of `internal/sql/stmt/recognize.go`, and a case in `stmt.TypeOf`.
 5. The statement's clock, or the host's randomness, handed to `insert.compute` where it calls `bindExpression`. The branch `strftime-now` adds a clock parameter to `bindExpression`, so this call stops compiling until it is given.
 6. The test helpers that write a tree as text: `engine.TreeText` in `internal/engine/memory_internal_test.go` and `treeOf` in `internal/engine/differential_test.go`.
-7. Its tests.
+7. Its tests: its lines in `TestDefault_meanings`, which fails until the new value has one, and the pin of the list in `TestRecognize_defaultFunctions`.
+
+What the two functions need beyond a line in each table, found in the review of this work:
+
+- **The number of arguments.** `defaultExpression` in the engine takes exactly one argument for a call, and `signature` in the format one list of arguments. goqite's forms, `strftime('%Y-%m-%dT%H:%M:%fZ')` and `randomblob(16)`, have one argument each, so only other forms need more.
+- **NULL.** A tree never gives NULL today, and `insert.compute` makes a NULL an internal error. SQLite's `strftime` gives NULL for a time that it cannot read, so the step of `strftime` decides what s4ql gives there.
+- **The judgement of the pairs.** `stmttest.DefaultFailure`, the state that the pairs compare, and the rows after an insert all rest on what SQLite computes for the same expression. A value of the clock or of the randomness differs by construction, so each function needs a judgement of its own, as it does outside a default.
+- **Three places hold the types of a function** and must agree: `functions` in the format, `stmt.TypeOf`, and the evaluator's check.
+- **`defaultFunctions` and `storedFunctions` are in two packages.** A function in the first and not in the second is an internal error at `create table`. `TestStoredDefault` holds every function of the second to the first, and nothing holds the first to the second, since the list of the pass is not exported.
 
 ## Open
 
+- **A prepared statement whose runs are refused by turns.** The driver's pair decides an insert that computes a default only where every run fails by the rule. A call whose first run is refused for a type before NOT NULL and whose second run succeeds goes to the other rules, which expect NOT NULL first. The same gap is recorded for upserts in [upserts.md](upserts.md).
+- **A default whose walk SQLite refuses,** such as one of 200 operands, each a variable of the walk: the pairs judge its refusals and nothing more, counted in the engine's pair as `exact write errors: loose, a walk that SQLite refuses`.
+- **The declaration in the state of the engine's pair is read by s4ql's own pass on both sides:** from the tree on the one, and from SQLite's text of the default on the other. A wrong reading of the text would show only at an insert that leaves the column out, which compares the value with SQLite's.
 - **No test can judge "once per row"** until an insert has several rows or a function is non-deterministic.
 - **The generated workload writes no default that is an expression** (`stmttest`), and the simulations have no planted bug of one.
 - **Mutation testing** has not run over this work.

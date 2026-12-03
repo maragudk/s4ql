@@ -2088,7 +2088,13 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		case replace:
 			// The planted bug: the table that exists is replaced below.
 		case existing != nil && p.IfNotExists:
-			// SQLite stops at the table of the name, before it reads the columns of the statement.
+			// SQLite stops at the table of the name, before it reads the columns of the statement. It still
+			// binds the arguments of the parameters that its defaults hold, and checks the length of each.
+			for _, v := range args {
+				if err := checkLength(v, limit); err != nil {
+					return nil, err
+				}
+			}
 			return nothing{}, nil
 		case existing != nil:
 			return nil, tableExists(p.Table.Raw, p.Table.Offset)

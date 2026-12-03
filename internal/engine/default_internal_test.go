@@ -3,11 +3,16 @@ package engine
 import (
 	"errors"
 	"fmt"
+	"math"
+	"strconv"
+	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
 	"maragu.dev/is"
 
+	"maragu.dev/s4ql/internal/expr"
+	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
@@ -133,4 +138,143 @@ func TestDefaultExpression(t *testing.T) {
 			is.True(t, errors.Is(err, ErrInternal), fmt.Sprint(name, ": ", err))
 		}
 	})
+}
+
+// TestDefault_meanings pins what each stored operator and each stored function computes, by its
+// number in the commit format: a tree that is stored with a number computes the same value, or
+// fails with the same error, in every later version. A change of a line of this test is a change of
+// a stored meaning, which takes a new value of the enumeration, and a new line here, instead.
+func TestDefault_meanings(t *testing.T) {
+	integer := func(v int64) *s4qlpb.Expression {
+		return s4qlpb.Expression_builder{Literal: s4qlpb.Value_builder{Integer: new(v)}.Build()}.Build()
+	}
+	real := func(v float64) *s4qlpb.Expression {
+		return s4qlpb.Expression_builder{Literal: s4qlpb.Value_builder{Real: new(v)}.Build()}.Build()
+	}
+	text := func(v string) *s4qlpb.Expression {
+		return s4qlpb.Expression_builder{Literal: s4qlpb.Value_builder{Text: new(v)}.Build()}.Build()
+	}
+	blob := func(v ...byte) *s4qlpb.Expression {
+		return s4qlpb.Expression_builder{Literal: s4qlpb.Value_builder{Blob: append([]byte{}, v...)}.Build()}.Build()
+	}
+	operation := func(number int32, operands ...*s4qlpb.Expression) *s4qlpb.Expression {
+		return s4qlpb.Expression_builder{Operation: s4qlpb.Operation_builder{Operator: new(s4qlpb.Operator(number)), Operands: operands}.Build()}.Build()
+	}
+	call := func(number int32, arguments ...*s4qlpb.Expression) *s4qlpb.Expression {
+		return s4qlpb.Expression_builder{Call: s4qlpb.Call_builder{Function: new(s4qlpb.Function(number)), Arguments: arguments}.Build()}.Build()
+	}
+	const smallest, largest = math.MinInt64, math.MaxInt64
+	// The length limit of the computation, under which a text of 1001 bytes is too long.
+	const limit = 1000
+	long := strings.Repeat("a", limit)
+
+	// compute the tree as an insert computes the default of a column: the kind of the value and the
+	// value, or the error.
+	compute := func(t *testing.T, tree *s4qlpb.Expression) (string, error) {
+		t.Helper()
+		e, err := defaultExpression(tree)
+		is.NotError(t, err)
+		bound, err := bindExpression(s4qlpb.CreateTable_builder{Table: new("t")}.Build(), e, nil, limit)
+		is.NotError(t, err)
+		v, err := bound.Eval(nil)
+		if err != nil {
+			return "", err
+		}
+		switch value := v.Proto(); value.WhichKind() {
+		case s4qlpb.Value_Integer_case:
+			return fmt.Sprint("integer ", value.GetInteger()), nil
+		case s4qlpb.Value_Real_case:
+			return "real " + strconv.FormatFloat(value.GetReal(), 'g', -1, 64), nil
+		case s4qlpb.Value_Text_case:
+			return fmt.Sprintf("text %q", value.GetText()), nil
+		default:
+			return fmt.Sprint("kind ", value.WhichKind()), nil
+		}
+	}
+
+	operators, functions := map[int32]bool{}, map[int32]bool{}
+	for _, c := range []struct {
+		name string
+		tree *s4qlpb.Expression
+		want string
+		fail error
+	}{
+		// OPERATOR_NEGATE = 1.
+		{name: "-(5)", tree: operation(1, integer(5)), want: "integer -5"},
+		{name: "-(1.5)", tree: operation(1, real(1.5)), want: "real -1.5"},
+		// A real of -0.0 is stored as 0.0.
+		{name: "-(0.0)", tree: operation(1, real(0)), want: "real 0"},
+		{name: "-(largest)", tree: operation(1, integer(largest)), want: "integer -9223372036854775807"},
+		{name: "-(smallest)", tree: operation(1, integer(smallest)), fail: expr.ErrOverflow},
+		// OPERATOR_ADD = 2.
+		{name: "1 + 2", tree: operation(2, integer(1), integer(2)), want: "integer 3"},
+		{name: "1 + 2.5", tree: operation(2, integer(1), real(2.5)), want: "real 3.5"},
+		{name: "2.5 + 1", tree: operation(2, real(2.5), integer(1)), want: "real 3.5"},
+		{name: "0.1 + 0.2", tree: operation(2, real(0.1), real(0.2)), want: "real 0.30000000000000004"},
+		{name: "largest + 1", tree: operation(2, integer(largest), integer(1)), fail: expr.ErrOverflow},
+		{name: "1e308 + 1e308", tree: operation(2, real(1e308), real(1e308)), fail: expr.ErrNotFinite},
+		// OPERATOR_SUBTRACT = 3.
+		{name: "7 - 4", tree: operation(3, integer(7), integer(4)), want: "integer 3"},
+		{name: "4 - 7.5", tree: operation(3, integer(4), real(7.5)), want: "real -3.5"},
+		{name: "smallest - 1", tree: operation(3, integer(smallest), integer(1)), fail: expr.ErrOverflow},
+		{name: "-1e308 - 1e308", tree: operation(3, real(-1e308), real(1e308)), fail: expr.ErrNotFinite},
+		// OPERATOR_MULTIPLY = 4.
+		{name: "3 * 4", tree: operation(4, integer(3), integer(4)), want: "integer 12"},
+		{name: "1.5 * 2", tree: operation(4, real(1.5), integer(2)), want: "real 3"},
+		{name: "4611686018427387904 * 2", tree: operation(4, integer(4611686018427387904), integer(2)), fail: expr.ErrOverflow},
+		{name: "smallest * -1", tree: operation(4, integer(smallest), integer(-1)), fail: expr.ErrOverflow},
+		{name: "1e308 * 10.0", tree: operation(4, real(1e308), real(10)), fail: expr.ErrNotFinite},
+		// OPERATOR_DIVIDE = 5.
+		{name: "7 / 2", tree: operation(5, integer(7), integer(2)), want: "integer 3"},
+		{name: "-7 / 2", tree: operation(5, integer(-7), integer(2)), want: "integer -3"},
+		{name: "7 / -2", tree: operation(5, integer(7), integer(-2)), want: "integer -3"},
+		{name: "7 / 2.0", tree: operation(5, integer(7), real(2)), want: "real 3.5"},
+		{name: "1 / 0", tree: operation(5, integer(1), integer(0)), fail: expr.ErrDivisionByZero},
+		{name: "1.5 / 0.0", tree: operation(5, real(1.5), real(0)), fail: expr.ErrDivisionByZero},
+		{name: "1 / 0.0", tree: operation(5, integer(1), real(0)), fail: expr.ErrDivisionByZero},
+		{name: "smallest / -1", tree: operation(5, integer(smallest), integer(-1)), fail: expr.ErrOverflow},
+		// OPERATOR_CONCATENATE = 6.
+		{name: "'a' || 'b'", tree: operation(6, text("a"), text("b")), want: `text "ab"`},
+		{name: "'' || 'Å'", tree: operation(6, text(""), text("Å")), want: `text "Å"`},
+		{name: "a text of the limit", tree: operation(6, text(long[:limit-1]), text("b")), want: fmt.Sprintf("text %q", long[:limit-1]+"b")},
+		{name: "a text over the limit", tree: operation(6, text(long), text("b")), fail: expr.ErrTooLong},
+		// FUNCTION_LOWER = 1: the ASCII letters only.
+		{name: "lower('AbÅZ@[')", tree: call(1, text("AbÅZ@[")), want: `text "abÅz@["`},
+		// FUNCTION_HEX = 2: the bytes in upper-case digits.
+		{name: "hex(x'00ff1a')", tree: call(2, blob(0, 0xff, 0x1a)), want: `text "00FF1A"`},
+		{name: "hex('aÅ')", tree: call(2, text("aÅ")), want: `text "61C385"`},
+		{name: "hex(x'')", tree: call(2, blob()), want: `text ""`},
+		{name: "hex of a text over half the limit", tree: call(2, text(long[:limit/2+1])), fail: expr.ErrTooLong},
+		// The operands in their order, and a tree of several levels.
+		{name: "(9 - 10) - 1", tree: operation(3, operation(3, integer(9), integer(10)), integer(1)), want: "integer -2"},
+		{name: "9 - (10 - 1)", tree: operation(3, integer(9), operation(3, integer(10), integer(1))), want: "integer 0"},
+		{name: "'m_' || lower(hex(x'ab'))", tree: operation(6, text("m_"), call(1, call(2, blob(0xab)))), want: `text "m_ab"`},
+	} {
+		if o := c.tree.GetOperation(); c.tree.HasOperation() {
+			operators[int32(o.GetOperator())] = true
+		}
+		if f := c.tree.GetCall(); c.tree.HasCall() {
+			functions[int32(f.GetFunction())] = true
+		}
+		got, err := compute(t, c.tree)
+		if c.fail != nil {
+			is.True(t, errors.Is(err, c.fail), fmt.Sprint(c.name, ": ", got, ", ", err))
+			continue
+		}
+		is.NotError(t, err, c.name)
+		is.Equal(t, c.want, got, c.name)
+	}
+	// Each value of the enumerations has its lines above.
+	for number, name := range s4qlpb.Operator_name {
+		is.Equal(t, number != 0, operators[number], name)
+	}
+	for number, name := range s4qlpb.Function_name {
+		is.Equal(t, number != 0, functions[number], name)
+	}
+}
+
+// TestDefault_bound holds the bound of the statement pass on the nodes of a default to that of the
+// commit format, so that the pass takes no default that a commit object does not hold.
+func TestDefault_bound(t *testing.T) {
+	is.Equal(t, format.MaxExpressionNodes, stmt.MaxDefaultNodes)
 }

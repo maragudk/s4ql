@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
@@ -85,6 +86,65 @@ func TypeRule(table string, columns []TableColumn, insert *stmt.Insert, args []a
 // default is computed before SQLite's `NOT NULL constraint failed`.
 func ComputedTypeRule(table string, columns []TableColumn, insert *stmt.Insert, args []any) string {
 	return typeRule(table, columns, insert, args, false)
+}
+
+// DefaultExpression of a column of the declared type typ whose default SQLite keeps as the text
+// dflt, which is what the parentheses of a DEFAULT hold, with its comments: the expression that the
+// statement pass reads from it, and true; or false for no default, for one that is a literal, and for
+// a text that the pass does not take as the default of a column of the type.
+func DefaultExpression(typ, dflt string) (stmt.Expression, bool) {
+	if dflt == "" {
+		return stmt.Expression{}, false
+	}
+	// The line ends before the closing parenthesis, since the text may end in a comment.
+	s, err := stmt.Check("create table t (k int primary key, v " + typ + " default (" + dflt + "\n)) strict, without rowid")
+	if err != nil {
+		return stmt.Expression{}, false
+	}
+	e := s.(*stmt.CreateTable).Columns[1].Default.Expression
+	return e, e.Present()
+}
+
+// DefaultFailure of the insert into the table of the columns, in the order of the table, by s4ql's
+// rule of an insert that computes a default, under the length limit of limit bytes, or none where it
+// is 0. computes reports whether the insert leaves out a column whose default is an expression, as
+// [DefaultExpression] reads it. Such an insert computes each such default in the order of the table,
+// after its refusals, which [ComputedTypeRule] gives, and before the NOT NULL of its row; f is the
+// first failure, as [ConstantFailure] finds it from SQLite's results of the operands, through query,
+// in the default of the column of the name column, or nil where none fails. It is false and nil for
+// an insert that SQLite does not prepare for its names or its number of values.
+func DefaultFailure(columns []TableColumn, insert *stmt.Insert, limit int, query func(src string, args []any) ([]string, error)) (computes bool, column string, f *Failure, err error) {
+	positions, ok := Positions(columns, insert)
+	if !ok {
+		return false, "", nil, nil
+	}
+	for position, c := range columns {
+		e, ok := DefaultExpression(c.Type, c.Default)
+		if !ok || slices.Contains(positions, position) {
+			continue
+		}
+		computes = true
+		if f, err = ConstantFailure(&stmt.Update{Set: []stmt.Assignment{{Value: stmt.Term{Expression: e}}}}, nil, limit, query); f != nil || err != nil {
+			return true, c.Name, f, err
+		}
+	}
+	return computes, "", nil, nil
+}
+
+// DefaultMessage of s4ql's evaluation error of the failure f of the default of the column of the
+// table, each by its name as the table stores it, such as "s4ql: integer overflow in + in the DEFAULT
+// of the column t.v": it names the kind, the operator or the function, and the column, and no offset,
+// since the expression is in no text of the statement that fails.
+func DefaultMessage(table, column string, f Failure) string {
+	e := &expr.Error{Kind: f.Kind, Op: f.Op, Function: f.Function}
+	return fmt.Sprintf("%v in the DEFAULT of the column %v.%v", strings.TrimSuffix(e.Error(), " (at offset 0)"), table, column)
+}
+
+// IsDefaultMessage reports whether message is that of s4ql's evaluation error of the default of some
+// column, as [DefaultMessage] writes it.
+func IsDefaultMessage(message string) bool {
+	_, column, ok := strings.Cut(message, " in the DEFAULT of the column ")
+	return ok && column != "" && slices.ContainsFunc(EvaluationKinds, func(kind error) bool { return strings.HasPrefix(message, kind.Error()+" in ") })
 }
 
 // typeRule is [TypeRule], which gives "" for NULL in a column that does not take it only if

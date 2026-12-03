@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"slices"
 	"strings"
 	"testing"
 
@@ -628,6 +627,48 @@ func TestEngine_defaultExpressions(t *testing.T) {
 		is.Equal(t, "e (k INT): \n\"e\": \"x\" (\"k\")\n", d.same())
 	})
 
+	t.Run("should give string or blob too big for an argument of a default that is too long, where IF NOT EXISTS finds a table of the name, and SQLite's other errors before it", func(t *testing.T) {
+		d := newDuo(t, 1000, "create table e (k int primary key) strict, without rowid")
+		long := strings.Repeat("a", 1001)
+		// SQLite prepares the statement, which does nothing, and refuses the argument when it binds it.
+		d.run("create table if not exists e (k int primary key, v text default (?)) strict, without rowid", long).is("18/18: string or blob too big")
+		d.run("create table if not exists e (k int primary key, v blob default (? || ?)) strict, without rowid", "a", []byte(long)).is("18/18: string or blob too big")
+		d.run("create table if not exists e (k int primary key, v text default ((select k from e where k = ?))) strict, without rowid", long).is("18/18: string or blob too big")
+		d.run("create table if not exists e (k int primary key, v text default (?)) strict, without rowid", long[:1000]).ok()
+		// The errors of the names come when SQLite prepares the statement, before it binds.
+		d.run("create table e (k int primary key, v text default (?)) strict, without rowid", long).is("1/1: table e already exists")
+		d.run("create table t (k int primary key, v text default (?)) strict, without rowid", long).is("1/1: default value of column [v] is not constant")
+		d.run("create table if not exists t (k int primary key, v text default (?)) strict, without rowid", long).is("1/1: default value of column [v] is not constant")
+		is.NotError(t, d.i.c.Begin(t.Context()))
+		is.Equal(t, "", d.o.run(t, "begin").err)
+		d.run("create table if not exists e (k int primary key, v text default (?)) strict, without rowid", long).is("18/18: string or blob too big")
+		is.NotError(t, d.i.c.Rollback(t.Context()))
+		is.Equal(t, "", d.o.run(t, "rollback").err)
+		is.Equal(t, "e (k INT): \n", d.same())
+	})
+
+	t.Run("should take a default of the most nodes that a default has, compute it after a replay and a restart, and refuse one of a node more", func(t *testing.T) {
+		// A sum of n ones as a tree of even depth, which SQLite takes, where a chain is too deep for it.
+		var sum func(n int) string
+		sum = func(n int) string {
+			if n == 1 {
+				return "1"
+			}
+			return "(" + sum(n/2) + " + " + sum(n-n/2) + ")"
+		}
+		d := newDuo(t, 0)
+		// 5,000 literals, 4,999 additions, and the negation.
+		d.run("create table t (k int primary key, v int default (-" + sum(stmt.MaxDefaultNodes/2) + ")) strict, without rowid").ok()
+		d.run("insert into t (k) values (1)").ok()
+		for key, empty := range map[int64]bool{2: true, 3: false} {
+			d.i.restart(empty, engine.Options{})
+			d.run("insert into t (k) values (?)", key).ok()
+		}
+		is.True(t, strings.HasSuffix(d.same(), "): 1,-5000 2,-5000 3,-5000\n"), "the rows of the table")
+		_, err := d.i.c.Exec(t.Context(), "create table u (k int primary key, v int default ("+sum(stmt.MaxDefaultNodes/2+1)+")) strict, without rowid")
+		is.Equal(t, "s4ql: not supported: DEFAULT of more than 10,000 literals, operators, and calls (at offset 49)", fmt.Sprint(err))
+	})
+
 	t.Run("should refuse as not supported, when the table is created, a default of another type than its column and an expression that s4ql does not have", func(t *testing.T) {
 		d := newDuo(t, 0)
 		for _, c := range []struct {
@@ -877,22 +918,6 @@ func TestEngine_defaultExpressions(t *testing.T) {
 	})
 }
 
-// defaultExpressionOf a column of the declared type typ whose default SQLite keeps as the text dflt:
-// the expression that the statement pass reads from the text in parentheses, and true; or false for
-// no default, for one that is a literal, and for a text that the pass does not take as the default of
-// a column of the type.
-func defaultExpressionOf(typ, dflt string) (stmt.Expression, bool) {
-	if dflt == "" {
-		return stmt.Expression{}, false
-	}
-	s, err := stmt.Check("create table t (k int primary key, v " + typ + " default (" + dflt + ")) strict, without rowid")
-	if err != nil {
-		return stmt.Expression{}, false
-	}
-	e := s.(*stmt.CreateTable).Columns[1].Default.Expression
-	return e, e.Present()
-}
-
 // excusedDefault is an insert that leaves out a column whose default is an expression that fails
 // when it is computed, which SQLite computes to a real, NULL, or an infinity, and the engine's
 // refusal of a value of another type than its column that comes before a default is computed and
@@ -905,9 +930,11 @@ const excusedDefault = "insert that computes a default, checked against s4ql's r
 //
 //   - Its refusals come before anything is computed: "not supported" for a value of another type than
 //     its column, as [stmttest.ComputedTypeRule] gives it, also where the row gives NULL to a column
-//     that does not take it. Those of DO UPDATE are left to [pair.checkUpsert], which has that order.
+//     that does not take it. An upsert with DO UPDATE that has a refusal, of its row or of a part, as
+//     [stmttest.UpsertRefusals] gives them, is left to [pair.checkUpsert], which has their order, and
+//     must give no error of a default.
 //   - Then each such default is computed, in the order of the table. The first operator or call that
-//     fails, in the order in which the evaluator computes it, as [stmttest.ConstantFailure] finds it
+//     fails, in the order in which the evaluator computes it, as [stmttest.DefaultFailure] finds it
 //     from SQLite's results, decides the call: the engine must give SQLite's `string or blob too big`
 //     for a text that is too long, which SQLite gives too, before `NOT NULL constraint failed`, the
 //     key, and DO UPDATE, so the statement is run in SQLite for it; and for every other failure the
@@ -918,7 +945,8 @@ const excusedDefault = "insert that computes a default, checked against s4ql's r
 //     the pair judges the call.
 //
 // In a read-only transaction nothing is computed, and where SQLite does not prepare the statement,
-// its error comes first. It gives [excusedDefault] if the rule decides the call, or "", and what
+// its error comes first. Where SQLite refuses a query of the walk of a default, the rule decides
+// nothing after the refusals. It gives [excusedDefault] if the rule decides the call, or "", and what
 // differs from the rule, or "".
 func (p *pair) checkDefault(c stmttest.Call, s *stmt.Insert, args []any, got answer) (excuse, failure string) {
 	t, o := p.t, p.o
@@ -933,30 +961,15 @@ func (p *pair) checkDefault(c stmttest.Call, s *stmt.Insert, args []any, got ans
 		return none()
 	}
 	table, columns := o.columns(t, s.Table.Value)
-	positions, ok := stmttest.Positions(columns, s)
-	if !ok {
-		return none()
-	}
-	// The first default that fails, of the columns that the insert leaves out, in the order of the table.
-	computes, column := false, ""
-	var due *stmttest.Failure
-	for position, col := range columns {
-		e, ok := defaultExpressionOf(col.Type, col.Default)
-		if !ok || slices.Contains(positions, position) {
-			continue
-		}
-		computes = true
-		if due != nil {
-			continue
-		}
-		refused := false
-		f, err := stmttest.ConstantFailure(&stmt.Update{Set: []stmt.Assignment{{Value: stmt.Term{Expression: e}}}}, nil, o.limit, p.walkQuery(&refused))
-		if err != nil {
-			t.Fatalf("the default %q of the column %v.%v: %v", col.Default, table, col.Name, err)
-		}
-		due, column = f, col.Name
+	refused := false
+	computes, column, due, err := stmttest.DefaultFailure(columns, s, o.limit, p.walkQuery(&refused))
+	if err != nil && !refused {
+		t.Fatalf("the defaults of the table %v for %q: %v", table, c.Src, err)
 	}
 	if !computes {
+		return none()
+	}
+	if s.Conflict.Action == stmt.DoUpdate && len(stmttest.UpsertRefusals(table, columns, s, args, false)) > 0 {
 		return none()
 	}
 	if rule := stmttest.ComputedTypeRule(table, columns, s, args); rule != "" {
@@ -965,8 +978,10 @@ func (p *pair) checkDefault(c stmttest.Call, s *stmt.Insert, args []any, got ans
 		}
 		return excusedDefault, ""
 	}
-	if s.Conflict.Action == stmt.DoUpdate && len(stmttest.UpsertRefusals(table, columns, s, args, false)) > 0 {
-		return none()
+	if err != nil {
+		// SQLite refuses a query of the walk, so the rule does not say whether a default fails.
+		p.count(writeOrderRefused)
+		return "", ""
 	}
 	switch {
 	case due == nil:
@@ -980,7 +995,7 @@ func (p *pair) checkDefault(c stmttest.Call, s *stmt.Insert, args []any, got ans
 		}
 		return excusedDefault, ""
 	}
-	if got.dflt == nil || got.dflt.Table != table || got.dflt.Column != column || got.dflt.Err.Kind != due.Kind || got.dflt.Err.Op.String() != due.Op.String() {
+	if got.dflt == nil || got.dflt.Table != table || got.dflt.Column != column || got.dflt.Err.Kind != due.Kind || got.dflt.Err.Op.String() != due.Op.String() || got.dflt.Error() != stmttest.DefaultMessage(table, column, *due) {
 		return excusedDefault, fmt.Sprintf("%q with the arguments %#v: the engine gives %v (%q), and by the rules the default of the column %v.%v fails first: %v in %v", c.Src, args, got, got.message, table, column, due.Kind, due.Op)
 	}
 	return excusedDefault, ""
@@ -1047,6 +1062,13 @@ func TestPair_defaults(t *testing.T) {
 			{Src: "insert into o (k, n) values (3, 1) returning nosuch"},
 			{Src: "insert into o (k, n, nosuch) values (3, 1, 2)"},
 			{Src: "insert into l (k, a, n) values (2, 'a', null)"},
+			// An upsert with DO UPDATE gives the refusals of its parts and of its row in an order of its own,
+			// before a default is computed.
+			{Src: "insert into d (k, n, c) values (4, 1, 3) on conflict (k) do update set n = 'x'"},
+			{Src: "insert into d (k, n, c) values (4, 1, 3) on conflict (k) do update set n = 1 where c = 5"},
+			{Src: "insert into d (k, n, c) values (4, null, 3) on conflict (k) do update set n = 'x'"},
+			{Src: "insert into o (k, n, c) values (4, 1, 3) on conflict (k) do update set n = 'x'"},
+			{Src: "insert into o (k, n) values (4, 1) on conflict (k) do update set n = 'x'"},
 		} {
 			c.Supported = true
 			is.Equal(t, "", p.step(c), c.Src)
@@ -1057,6 +1079,28 @@ func TestPair_defaults(t *testing.T) {
 		p.endTx(true)
 		is.Equal(t, 0, y["excused: "+excusedDefault])
 		is.Equal(t, p.o.state(t), p.i.state())
+	})
+
+	t.Run("should read a default that ends in a comment, as SQLite keeps it, and decide nothing of a default whose walk SQLite refuses", func(t *testing.T) {
+		y := tally{}
+		p := newPair(t, newInstance(t, engine.Options{}), y)
+		ones := strings.TrimSuffix(strings.Repeat("1 + ", 200), " + ")
+		for _, src := range []string{
+			"create table m (k int primary key, v int default (9223372036854775807 + 1 -- c\n), s text default ('a' || 'b' /* c */ -- d\n)) strict, without rowid",
+			"create table w (k int primary key, v int default (" + ones + ")) strict, without rowid",
+			"insert into w (k) values (1)",
+		} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
+		}
+		is.Equal(t, 0, y["excused: "+excusedDefault])
+		is.Equal(t, 1, y["reached: "+writeOrderRefused])
+		is.Equal(t, "", p.step(stmttest.Call{Src: "insert into m (k) values (1)", Supported: true}))
+		is.Equal(t, "s4ql: integer overflow in + in the DEFAULT of the column m.v", p.last.message)
+		is.Equal(t, 1, y["excused: "+excusedDefault])
+		is.Equal(t, "", p.step(stmttest.Call{Src: "insert into m (k, v) values (1, 2)", Supported: true}))
+		is.Equal(t, p.o.state(t), p.i.state())
+		is.True(t, strings.Contains(p.i.state(), `DEFAULT ("a" || "b")`), p.i.state())
+		is.True(t, strings.Contains(p.i.state(), "1,2,\"ab\""), p.i.state())
 	})
 
 	t.Run("should fail for an answer that the rule does not allow", func(t *testing.T) {

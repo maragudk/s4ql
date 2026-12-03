@@ -3,6 +3,7 @@ package engine
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
@@ -18,9 +19,16 @@ import (
 // computes it with the evaluator that computes every other expression of a statement, for each row
 // that it builds, as [insert.compute] says. So a second instance, which has only the tree, computes
 // what the first computes.
+//
+// A stored operator or function never changes its meaning: what a value of [s4qlpb.Operator] or of
+// [s4qlpb.Function] gives for its operands, and where it gives an error, is fixed for every tree that
+// is stored with it. The evaluator computes the stored values, so a change of what it gives for one of
+// the kinds and functions below, or of where it fails, is a change of a stored meaning, and needs a
+// new value of the enumeration, with a line of its own here, beside the old one, which keeps what it
+// computes.
 
 // storedOperators are the operators of an expression of a default as a commit object has them, by
-// the kind of the node of the statement pass.
+// the kind of the node of the statement pass. What each computes never changes; see above.
 var storedOperators = map[stmt.ExpressionKind]s4qlpb.Operator{
 	stmt.ExprNegate:   s4qlpb.Operator_OPERATOR_NEGATE,
 	stmt.ExprAdd:      s4qlpb.Operator_OPERATOR_ADD,
@@ -31,7 +39,8 @@ var storedOperators = map[stmt.ExpressionKind]s4qlpb.Operator{
 }
 
 // storedFunctions are the functions of an expression of a default as a commit object has them, by
-// the function of the statement pass. A function that the pass takes in a default is here.
+// the function of the statement pass. A function that the pass takes in a default is here. What each
+// computes never changes; see above.
 var storedFunctions = map[stmt.Function]s4qlpb.Function{
 	stmt.FuncLower: s4qlpb.Function_FUNCTION_LOWER,
 	stmt.FuncHex:   s4qlpb.Function_FUNCTION_HEX,
@@ -94,8 +103,9 @@ func storedDefault(e stmt.Expression) (*s4qlpb.Expression, error) {
 
 // defaultExpression of the tree e of the DEFAULT of a column, which is no literal alone: the
 // expression of the statement pass that [storedDefault] wrote it from, without its spans, for the
-// evaluator. The storage gives only trees that the format has checked, so every other tree is an
-// internal error: one with an operator or a function that the engine does not know, or with a NULL.
+// evaluator. A table holds only a tree that [storedDefault] gives, so every other tree is an internal
+// error: one with an operator or a function that the engine does not know, with another number of
+// operands or arguments than it takes, or with a NULL.
 func defaultExpression(e *s4qlpb.Expression) (stmt.Expression, error) {
 	operands := func(stored []*s4qlpb.Expression) ([]stmt.Expression, error) {
 		operands := make([]stmt.Expression, len(stored))
@@ -133,7 +143,11 @@ func defaultExpression(e *s4qlpb.Expression) (stmt.Expression, error) {
 		if err != nil {
 			return stmt.Expression{}, err
 		}
-		if want := map[bool]int{true: 1, false: 2}[kind == stmt.ExprNegate]; len(of) != want {
+		want := 2
+		if kind == stmt.ExprNegate {
+			want = 1
+		}
+		if len(of) != want {
 			return stmt.Expression{}, internalError("a default with %v operands of the operator %v", len(of), e.GetOperation().GetOperator())
 		}
 		return stmt.Expression{Kind: kind, Operands: of}, nil
@@ -155,8 +169,9 @@ func defaultExpression(e *s4qlpb.Expression) (stmt.Expression, error) {
 }
 
 // DefaultError is the evaluation error of the DEFAULT of a column that an insert leaves out, such as
-// "s4ql: integer overflow in + in the DEFAULT of the column t.v". It names the operator and the
-// column, and no offset, since the expression is in no text of the statement that fails. It matches
+// "s4ql: integer overflow in + in the DEFAULT of the column t.v". It names the operator or the
+// function and the column, and no offset, since the expression is in no text of the statement that
+// fails. It matches
 // [expr.ErrEvaluation] and the kind of its error with [errors.Is], as the [*expr.Error] that it wraps
 // does.
 type DefaultError struct {
@@ -167,7 +182,10 @@ type DefaultError struct {
 }
 
 func (e *DefaultError) Error() string {
-	return fmt.Sprintf("%v in %v in the DEFAULT of the column %v.%v", e.Err.Kind, e.Err.Op, e.Table, e.Column)
+	// The message of the evaluator, which names the kind and the operator or the function, without
+	// the offset at its end.
+	what := strings.TrimSuffix(e.Err.Error(), fmt.Sprintf(" (at offset %v)", e.Err.Span.Start))
+	return fmt.Sprintf("%v in the DEFAULT of the column %v.%v", what, e.Table, e.Column)
 }
 
 func (e *DefaultError) Unwrap() error {
@@ -192,7 +210,7 @@ func (i *insert) computes() bool {
 // under the length limit of the database, so it fails with what the same expression gives in a
 // statement: SQLite's `string or blob too big` for a text that is too long, as [fromExpr] says, and
 // an evaluation error, as a [*DefaultError], for an overflow, a division by zero, or a real that is
-// not finite. A value has the type of its column, which the storage has checked of the tree.
+// not finite. A value has the type of its column, and one of another type is an internal error.
 //
 // It runs after every refusal of the statement and before the NOT NULL of the row, as SQLite computes
 // the values of a row before it checks them; see [insert.check].

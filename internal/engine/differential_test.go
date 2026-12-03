@@ -351,14 +351,14 @@ func columnText(name, typ string, nullable bool, dflt string) string {
 // for none: the value that SQLite gives the literal, as [oracle.run] writes it, which is what an
 // insert that leaves the column out stores, but for -0.0, which a REAL column of a STRICT table
 // stores as 0.0. A default that is an expression, which SQLite keeps as the text between its
-// parentheses, is the tree that the statement pass reads from that text, as [defaultExpressionOf] gives it and [expressionTree] writes
+// parentheses, is the tree that the statement pass reads from that text, as [stmttest.DefaultExpression] gives it and [expressionTree] writes
 // it, and not its value: the values that it gives are those of the rows of a state.
 func (o *oracle) defaultText(t testing.TB, typ, dflt string) string {
 	t.Helper()
 	if dflt == "" {
 		return ""
 	}
-	if e, ok := defaultExpressionOf(typ, dflt); ok {
+	if e, ok := stmttest.DefaultExpression(typ, dflt); ok {
 		return expressionTree(t, e)
 	}
 	a := o.run(t, "select "+dflt)
@@ -5377,6 +5377,12 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"insert into d2 (k, o) values (1, 2) on conflict (k) do update set c = 1 / (k - k)",
 		"insert into d2 (k, o) values (1, 2) on conflict (k) do update set o = 1 / (2 - 2)",
 		"insert into d2 (k, o, z) values (1, 2, 3) on conflict (k) do update set o = 1 / (2 - 2)",
+		"insert into d1 (k, c) values (2, 3) on conflict (k) do update set n = 'x'",
+		"insert into d1 (k, c) values (2, 3) on conflict (k) do update set n = 1 where c = 5",
+		"insert into d1 (k, n, c) values (2, null, 3) on conflict (k) do update set n = 'x'",
+		"insert into d2 (k, c) values (2, 3) on conflict (k) do update set o = 'x'",
+		"create table t (k int primary key, v int default (9223372036854775807 + 1 -- c\n), s text default ('a' || 'b' /* c */ -- d\n)) strict, without rowid",
+		"create table if not exists d1 (k int primary key, v text default (?)) strict, without rowid",
 	} {
 		add(src, i%2 == 0)
 	}

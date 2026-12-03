@@ -1,6 +1,7 @@
 package stmttest_test
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	"maragu.dev/is"
 
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
@@ -811,4 +813,162 @@ func TestOrderRule(t *testing.T) {
 		is.Equal(t, c.want, stmttest.OrderRule(s, columnsOf), c.src)
 		is.Equal(t, c.want != "", stmttest.OrderRefusal(c.want), c.src)
 	}
+}
+
+func TestComputedTypeRule(t *testing.T) {
+	// The table t (k int primary key, s text default ('a' || 'b'), n int not null, c text).
+	columns := []stmttest.TableColumn{
+		{Name: "k", Type: "INT", PrimaryKey: true},
+		{Name: "s", Type: "TEXT", Nullable: true, Default: "'a' || 'b'"},
+		{Name: "n", Type: "INT"},
+		{Name: "c", Type: "TEXT", Nullable: true},
+	}
+
+	t.Run("should refuse a value of another type also where NOT NULL comes first for an insert that computes no default", func(t *testing.T) {
+		for _, c := range []struct {
+			src            string
+			args           []any
+			want, computed string
+		}{
+			{src: "insert into t (k, n) values (1, 1)"},
+			{src: "insert into t (k, n) values (1, null)"},
+			{src: "insert into t (k, n, c) values (1, 1, 3)", want: "s4ql: not supported: an integer literal for the column t.c of type TEXT", computed: "s4ql: not supported: an integer literal for the column t.c of type TEXT"},
+			{src: "insert into t (k, n, c) values (1, null, 3)", computed: "s4ql: not supported: an integer literal for the column t.c of type TEXT"},
+			{src: "insert into t (n, c) values (1, 3)", computed: "s4ql: not supported: an integer literal for the column t.c of type TEXT"},
+			{src: "insert into t (k, n, c) values (?, ?, ?)", args: []any{nil, "x", int64(3)}, computed: "s4ql: not supported: argument 2, which is text, for the column t.n of type INT"},
+			{src: "insert into t (k, n, nosuch) values (1, 1, 3)"},
+			{src: "insert into t (k, n) values (1, ?)", args: []any{}},
+		} {
+			s, err := stmt.Check(c.src)
+			is.NotError(t, err, c.src)
+			is.Equal(t, c.want, stmttest.TypeRule("t", columns, s.(*stmt.Insert), c.args), c.src)
+			is.Equal(t, c.computed, stmttest.ComputedTypeRule("t", columns, s.(*stmt.Insert), c.args), c.src)
+		}
+	})
+}
+
+func TestDefaultExpression(t *testing.T) {
+	t.Run("should read the expression of a default from the text that SQLite keeps for it, also with comments, and no literal", func(t *testing.T) {
+		for _, c := range []struct {
+			typ, dflt string
+			want      stmt.ExpressionKind
+			ok        bool
+		}{
+			{typ: "INT", dflt: "1 + 2", want: stmt.ExprAdd, ok: true},
+			{typ: "TEXT", dflt: "'m_' || lower(hex(x'00ff'))", want: stmt.ExprConcat, ok: true},
+			{typ: "TEXT", dflt: "lower('A')", want: stmt.ExprCall, ok: true},
+			{typ: "INT", dflt: "-(1 + 2)", want: stmt.ExprNegate, ok: true},
+			// SQLite keeps the text with its comments, and a comment to the end of the line may end it.
+			{typ: "INT", dflt: "9223372036854775807 + 1 -- c\n", want: stmt.ExprAdd, ok: true},
+			{typ: "INT", dflt: "9223372036854775807 + 1 -- c", want: stmt.ExprAdd, ok: true},
+			{typ: "TEXT", dflt: "'a' /* c */ || 'b' -- d", want: stmt.ExprConcat, ok: true},
+			// No default, a literal, and a text that is no default of a column of the type.
+			{typ: "INT", dflt: ""},
+			{typ: "INT", dflt: "1"},
+			{typ: "INT", dflt: "-1"},
+			{typ: "TEXT", dflt: "'a'"},
+			{typ: "INT", dflt: "null"},
+			{typ: "REAL", dflt: "1 + 2"},
+			{typ: "INT", dflt: "1 +"},
+			{typ: "INT", dflt: "1 = 1"},
+			{typ: "TEXT", dflt: "upper('a')"},
+		} {
+			e, ok := stmttest.DefaultExpression(c.typ, c.dflt)
+			is.Equal(t, c.ok, ok, c.dflt)
+			if ok {
+				is.Equal(t, c.want, e.Kind, c.dflt)
+			}
+		}
+	})
+}
+
+func TestDefaultFailure(t *testing.T) {
+	// The table t (k int primary key, s text default ('a' || 'b'), o int default (largest + 1),
+	// z int not null default (1 / (2 - 2)), l int default 7, n int not null).
+	columns := []stmttest.TableColumn{
+		{Name: "k", Type: "INT", PrimaryKey: true},
+		{Name: "s", Type: "TEXT", Nullable: true, Default: "'a' || 'b'"},
+		{Name: "o", Type: "INT", Nullable: true, Default: "9223372036854775807 + 1"},
+		{Name: "z", Type: "INT", Default: "1 / (2 - 2) -- c"},
+		{Name: "l", Type: "INT", Nullable: true, Default: "7"},
+		{Name: "n", Type: "INT"},
+	}
+	insert := func(t *testing.T, src string) *stmt.Insert {
+		t.Helper()
+		s, err := stmt.Check(src)
+		is.NotError(t, err, src)
+		return s.(*stmt.Insert)
+	}
+
+	t.Run("should give the first default that fails, in the order of the table, of the columns that the insert leaves out, and its message", func(t *testing.T) {
+		for _, c := range []struct {
+			src      string
+			computes bool
+			column   string
+			message  string
+		}{
+			{src: "insert into t (k, n) values (1, 1)", computes: true, column: "o", message: "s4ql: integer overflow in + in the DEFAULT of the column t.o"},
+			{src: "insert into t (n, k) values (1, null)", computes: true, column: "o", message: "s4ql: integer overflow in + in the DEFAULT of the column t.o"},
+			{src: "insert into t (k, n, o) values (1, 1, 2)", computes: true, column: "z", message: "s4ql: division by zero in / in the DEFAULT of the column t.z"},
+			{src: "insert into t (k, n, o, s) values (1, 1, null, null) on conflict (k) do nothing", computes: true, column: "z", message: "s4ql: division by zero in / in the DEFAULT of the column t.z"},
+			// No default fails, and the insert leaves no default out that is an expression.
+			{src: "insert into t (k, n, o, z) values (1, 1, 2, 3)", computes: true},
+			{src: "insert into t (k, s, o, z, n) values (1, 'x', 2, 3, 4)"},
+			{src: "insert into t values (1, 'x', 2, 3, 4, 5)"},
+			// SQLite does not prepare the insert.
+			{src: "insert into t (k, nosuch) values (1, 2)"},
+			{src: "insert into t values (1, 2)"},
+		} {
+			computes, column, f, err := stmttest.DefaultFailure(columns, insert(t, c.src), 0, walkQuery(t))
+			is.NotError(t, err, c.src)
+			is.Equal(t, c.computes, computes, c.src)
+			is.Equal(t, c.column, column, c.src)
+			is.Equal(t, c.message != "", f != nil, c.src)
+			if f != nil {
+				is.Equal(t, c.message, stmttest.DefaultMessage("t", column, *f), c.src)
+				is.True(t, stmttest.IsDefaultMessage(c.message), c.message)
+			}
+		}
+	})
+
+	t.Run("should give a text that is too long under a length limit, and none without one", func(t *testing.T) {
+		long := []stmttest.TableColumn{
+			{Name: "k", Type: "INT", PrimaryKey: true},
+			{Name: "a", Type: "TEXT", Nullable: true, Default: "hex(hex('" + strings.Repeat("a", 300) + "'))"},
+		}
+		computes, column, f, err := stmttest.DefaultFailure(long, insert(t, "insert into t (k) values (1)"), 1000, walkQuery(t))
+		is.NotError(t, err)
+		is.True(t, computes)
+		is.Equal(t, "a", column)
+		is.True(t, f != nil && f.Kind == expr.ErrTooLong, fmt.Sprint(f))
+		computes, _, f, err = stmttest.DefaultFailure(long, insert(t, "insert into t (k) values (1)"), 0, walkQuery(t))
+		is.NotError(t, err)
+		is.True(t, computes)
+		is.True(t, f == nil)
+	})
+
+	t.Run("should give the error of a query that SQLite refuses", func(t *testing.T) {
+		computes, _, _, err := stmttest.DefaultFailure(columns, insert(t, "insert into t (k, n) values (1, 1)"), 0, func(string, []any) ([]string, error) {
+			return nil, errors.New("refused")
+		})
+		is.True(t, computes)
+		is.True(t, err != nil)
+	})
+}
+
+func TestIsDefaultMessage(t *testing.T) {
+	t.Run("should take the message of an evaluation error of a default, and no other", func(t *testing.T) {
+		for message, want := range map[string]bool{
+			"s4ql: integer overflow in + in the DEFAULT of the column t.v":               true,
+			"s4ql: division by zero in / in the DEFAULT of the column a b.c d":           true,
+			"s4ql: real result that is not finite in * in the DEFAULT of the column t.v": true,
+			"s4ql: integer overflow in + (at offset 17)":                                 false,
+			"s4ql: integer overflow in + in the DEFAULT of the column ":                  false,
+			"s4ql: not supported: x in the DEFAULT of the column t.v":                    false,
+			"19/1299: NOT NULL constraint failed: t.v":                                   false,
+			"": false,
+		} {
+			is.Equal(t, want, stmttest.IsDefaultMessage(message), message)
+		}
+	})
 }
