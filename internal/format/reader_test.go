@@ -398,12 +398,12 @@ func TestCommitReader(t *testing.T) {
 		{name: "should refuse a node of a kind it does not know as newer, also as an operand", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1,
 			operation(add, literal(integer(1)), withUnknown(&s4qlpb.Expression{}, 4, protowire.BytesType))))},
 		{name: "should refuse a node of a default with a known kind and a field it does not know as newer", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, withUnknown(chain(2), 5, protowire.VarintType)))},
-		{name: "should refuse an operator it does not know as newer", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, operation(s4qlpb.Operator(7), literal(integer(1)), literal(integer(2)))))},
+		{name: "should refuse an operator it does not know as newer", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, operation(unknownOperator, literal(integer(1)), literal(integer(2)))))},
 		{name: "should refuse an operator it does not know as newer, also deep in a tree", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1,
 			operation(add, literal(integer(1)), operation(negate, operation(s4qlpb.Operator(99), literal(integer(2)))))))},
-		{name: "should refuse a function it does not know as newer", b: changeRecord(withExpression(everyType(), 3, call(s4qlpb.Function(3), literal(text("a")))))},
+		{name: "should refuse a function it does not know as newer", b: changeRecord(withExpression(everyType(), 3, call(unknownFunction, literal(text("a")))))},
 		{name: "should refuse a function it does not know as newer, also as an argument", b: changeRecord(withExpression(everyType(), 3, call(lower, call(s4qlpb.Function(1000), literal(text("a"))))))},
-		{name: "should refuse a function it does not know as newer, also with arguments that no known function takes", b: changeRecord(withExpression(everyType(), 3, call(s4qlpb.Function(3))))},
+		{name: "should refuse a function it does not know as newer, also with arguments that no known function takes", b: changeRecord(withExpression(everyType(), 3, call(unknownFunction)))},
 		{name: "should refuse a field it does not know in an operation as newer", b: changeRecord(func() *s4qlpb.Change {
 			e := chain(2)
 			withUnknown(e.GetOperation(), 3, protowire.VarintType)
@@ -769,8 +769,8 @@ func FuzzCommitReader(f *testing.F) {
 	// an operator that this version does not know, an operand of a type that its operator does not
 	// take, a NULL as an argument, and a tree deeper than the limit.
 	f.Add(changeRecord(everyExpression()))
-	f.Add(changeRecord(withExpression(everyType(), 3, call(s4qlpb.Function(3), literal(text("a"))))))
-	f.Add(changeRecord(withExpression(everyType(), 0, operation(s4qlpb.Operator(7), literal(integer(1)), literal(integer(2))))))
+	f.Add(changeRecord(withExpression(everyType(), 3, call(unknownFunction, literal(text("a"))))))
+	f.Add(changeRecord(withExpression(everyType(), 0, operation(unknownOperator, literal(integer(1)), literal(integer(2))))))
 	f.Add(changeRecord(withExpression(everyType(), 0, operation(add, literal(integer(1)), literal(text("1"))))))
 	f.Add(changeRecord(withExpression(everyType(), 3, call(hexOf, literal(null())))))
 	f.Add(changeRecord(withExpression(everyType(), 0, chain(1001))))
@@ -928,6 +928,13 @@ func withExpression(c *s4qlpb.Change, position int, e *s4qlpb.Expression) *s4qlp
 	c.GetCreateTable().GetColumns()[position].SetDefault(e)
 	return c
 }
+
+// unknownOperator and unknownFunction are the first numbers after the values of their enumerations,
+// which a newer version of the format would use.
+var (
+	unknownOperator = s4qlpb.Operator(len(s4qlpb.Operator_name))
+	unknownFunction = s4qlpb.Function(len(s4qlpb.Function_name))
+)
 
 // literal is the expression of the value v.
 func literal(v *s4qlpb.Value) *s4qlpb.Expression {

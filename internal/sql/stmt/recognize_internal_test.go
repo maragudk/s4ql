@@ -255,7 +255,8 @@ func TestRecognize(t *testing.T) {
 }
 
 // TestRecognize_defaultFunctions checks that the expression of a DEFAULT calls only the functions of
-// [defaultFunctions], which today are all that an expression has.
+// [defaultFunctions]. A function that an expression has joins them by a decision of its own, so the
+// list is pinned here, and a function outside it is taken out of it for the test.
 func TestRecognize_defaultFunctions(t *testing.T) {
 	check := func(src string) (Statement, *NotSupportedError) {
 		tree, _, err := parser.Parse(src)
@@ -263,11 +264,10 @@ func TestRecognize_defaultFunctions(t *testing.T) {
 		return recognize(src, tree)
 	}
 
-	t.Run("should take every function that an expression has, each of which the commit format has a value for", func(t *testing.T) {
-		for f := FuncLower; f.String() != ""; f++ {
-			is.True(t, defaultFunctions[f], f.String())
-		}
+	t.Run("should take lower and hex in a DEFAULT, and no other function", func(t *testing.T) {
 		is.Equal(t, 2, len(defaultFunctions))
+		is.True(t, defaultFunctions[FuncLower])
+		is.True(t, defaultFunctions[FuncHex])
 	})
 
 	t.Run("should not support a function in a DEFAULT that is not among them, and support it elsewhere", func(t *testing.T) {

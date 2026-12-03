@@ -199,7 +199,7 @@ func (d Default) Present() bool {
 }
 
 // MaxDefaultNodes is the most nodes, literals, operators, and calls together, that the expression of
-// a [Default] has, which is the most that a commit object holds for one.
+// a [Default] has. A default of more is not supported, so that the work of computing one is bounded.
 const MaxDefaultNodes = 10_000
 
 // TypeOf the values of the expression e, by what its text shows, or 0 where the text does not show

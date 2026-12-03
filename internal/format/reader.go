@@ -45,11 +45,11 @@ func fieldNumber(m proto.Message, name protoreflect.Name) protowire.Number {
 }
 
 // unmarshalOptions for the records of a commit object. Unknown fields are kept, because they are
-// how a reader finds what a newer version wrote. Without the default of a column, the schema is at
-// most three messages deep, and a default adds two for each level of its tree, which is at most
-// [maxExpressionDepth] deep, and three for its last literal. So a deeper message is from a newer
-// version or malformed; the limit leaves room of 100 for newer versions and keeps crafted input from
-// going deeper.
+// how a reader finds what a newer version wrote. The deepest message is the default of a column: a
+// change, its table, and the column, then two messages for each level of the tree, which is at most
+// [maxExpressionDepth] deep, and the value of its last literal. Every other message of the schema is
+// at most five deep. So a deeper message is from a newer version or malformed; the limit leaves room
+// of about 100 for newer versions and keeps crafted input from going deeper.
 // Lazy decoding is off, so that a message never refers to the bytes it was decoded from.
 var unmarshalOptions = proto.UnmarshalOptions{RecursionLimit: 2*maxExpressionDepth + 100, NoLazyDecoding: true}
 

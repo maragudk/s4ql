@@ -299,9 +299,10 @@ func (r *recognizer) defaultValue(d *ast.DefaultConstraint, typ Type) Default {
 	return Default{Value: v, Span: span}
 }
 
-// defaultFunctions are the functions that the expression of a DEFAULT may call: those that a commit
-// object has a value for, in the enumeration of the functions of its expressions. A function that
-// expressions have elsewhere is not supported in a DEFAULT until it is here.
+// defaultFunctions are the functions that the expression of a DEFAULT may call. A function that
+// expressions have elsewhere is not supported in a DEFAULT until it is here: a default is kept with
+// its table, and what a function of a default gives must never change, which is decided for each
+// function on its own.
 var defaultFunctions = map[Function]bool{FuncLower: true, FuncHex: true}
 
 // defaultExpression of the DEFAULT d of a column of the type typ, whose expression is in parentheses,
@@ -315,7 +316,8 @@ var defaultFunctions = map[Function]bool{FuncLower: true, FuncHex: true}
 //     function outside [defaultFunctions]; and it has at most [MaxDefaultNodes] nodes.
 //   - A parameter, an expression with a column or a parameter, a subquery, or EXISTS, each as the pass
 //     reads it elsewhere. SQLite refuses each while it parses, once it has added the column, so the
-//     default is [Default.NotConstant], and the statement is supported, for the engine to refuse.
+//     default is [Default.NotConstant], and the statement is supported: SQLite's error for it is what
+//     [CreateTable.ColumnsError] gives.
 //
 // A comparison, IS, AND, OR, and NOT, which SQLite takes in a DEFAULT, are no value of an assignment
 // either, and are not supported, each by the name that it has there.

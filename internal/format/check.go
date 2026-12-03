@@ -37,8 +37,8 @@ func CheckAnnotation(a *s4qlpb.Annotation) error {
 	return checkValidAnnotation(a, MaxRecordSize)
 }
 
-// MarshalExpression gives the bytes of the expression e as a commit object holds them, for a
-// caller that keeps an expression outside a commit object. The same expression is the same bytes with
+// MarshalExpression gives the bytes of the expression e as a commit object holds them, to keep an
+// expression outside a commit object. The same expression is the same bytes with
 // the same version of the Protocol Buffers library. It does not check e.
 func MarshalExpression(e *s4qlpb.Expression) ([]byte, error) {
 	return marshalOptions.Marshal(e)
@@ -324,7 +324,7 @@ func checkCreateTable(ct *s4qlpb.CreateTable) error {
 
 // MaxExpressionNodes is the most nodes, literals, operations, and calls together, that the tree of
 // an [s4qlpb.Expression] of a commit object has. A reader and the writer refuse a larger one as
-// malformed, so that a tree costs whoever computes it a bounded amount of work.
+// malformed, so that the work of computing a tree is bounded.
 const MaxExpressionNodes = 10_000
 
 // maxExpressionDepth is the most nodes that the tree of an [s4qlpb.Expression] of a commit object is
@@ -439,8 +439,8 @@ func checkDefault(typ s4qlpb.Type, e *s4qlpb.Expression) error {
 // deep, and its tree has at most [MaxExpressionNodes] nodes; a literal is an integer, a real, text,
 // or a blob, valid as [checkValue] checks it, and not NULL; and an operator and a function have as
 // many operands as they take, each of a type that they take. It gives the type of the values of e.
-// The caller runs [checkKnown] on the tree first, so an operator or a function that this version
-// does not know is refused there, as from a newer version.
+// [checkKnown] runs on the tree first, so an operator or a function that this version does not know
+// is refused there, as from a newer version.
 func checkExpression(e *s4qlpb.Expression, depth int, nodes *int) (valueType, error) {
 	if depth > maxExpressionDepth {
 		return 0, refuse(ErrMalformed, "is deeper than %v nodes", maxExpressionDepth)

@@ -94,9 +94,9 @@ message CreateTable {
 
 // One column of a table.
 message Column {
-  // The default of the column as a single value, of the drafts from before a
-  // default could be an expression. A writer never writes it, and a reader
-  // refuses a column that holds it, as a field that it does not know.
+  // A default as a single value, which is no field of this format. A writer
+  // never writes it, and a reader refuses a column that holds it, as a field
+  // that it does not know.
   reserved 4;
 
   // The name of the column.
