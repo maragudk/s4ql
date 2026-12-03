@@ -270,6 +270,11 @@ func (p *pair) leafTooLong(s stmt.Statement, args []any) bool {
 			terms, roots = append(terms, c.Value), append(roots, c.Expression)
 		}
 	case *stmt.Select:
+		// The engine measures the literals of the select list, alone and in an expression, before
+		// its refusals of types.
+		for _, r := range s.Results {
+			terms = append(terms, r.Value)
+		}
 		for _, c := range s.Where {
 			terms = append(terms, c.Value)
 		}
