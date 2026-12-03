@@ -103,9 +103,9 @@ func TestTotalOrder(t *testing.T) {
 			var built any
 			switch p := NewPlan(s).(type) {
 			case *Query:
-				built, err = buildQuery(t.Context(), fakeTx{f}, p, args, 1_000_000_000, reading{})
+				built, err = buildQuery(t.Context(), fakeTx{f}, p, args, 1_000_000_000, nil, reading{})
 			default:
-				built, err = buildSink(t.Context(), readOnly{fakeTx{f}}, p, args, bugs{}, 1_000_000_000, reading{})
+				built, err = buildSink(t.Context(), readOnly{fakeTx{f}}, p, args, bugs{}, 1_000_000_000, nil, reading{})
 			}
 			if test.want == "" {
 				is.NotError(t, err, test.src)

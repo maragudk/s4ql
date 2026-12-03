@@ -418,7 +418,7 @@ func TestConn_ExecAll(t *testing.T) {
 func sameDirections(t *testing.T, seed uint64) *instance {
 	t.Helper()
 	i := &instance{t: t, seed: seed}
-	i.e, i.memory = engine.NewMemory(sim.NewFree(sim.Buggify{}), i.directed(engine.Options{}))
+	i.e, i.memory = engine.NewMemory(i.clocked(sim.NewFree(sim.Buggify{})), i.directed(engine.Options{}))
 	i.c = i.e.Conn()
 	return i
 }
