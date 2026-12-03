@@ -160,6 +160,12 @@ type Profile struct {
 	// [Sequence.conflict] draws, and a key that [Sequence.upsertKey] aims at a row of the table or
 	// away from every row; the area of the upserts is off with 0.
 	Upserts int
+	// SelectList, if not 0, makes SelectList selects in four have the select list of the piece of
+	// work the select list, as [Sequence.results] draws it, with ORDER BY an alias, as
+	// [Sequence.aliasOrder] draws it, and SelectList selects, updates, and deletes in four one or two
+	// conditions of EXISTS, as [Sequence.existsWhere] draws them, and one call in 8*SelectList a text of
+	// [SelectListRefused]; the area of the select list is off with 0.
+	SelectList int
 }
 
 // Slots is the number of seeds after which the profiles repeat: the profile of a seed is the one at
@@ -282,15 +288,28 @@ var (
 	// transactions more often.
 	Upserts = &Profile{Name: "upserts", Faults: []string{areaUpserts}, Aim: 3, Weights: weights(2, 16, 6, 1, 3, 2, 2, 1), Where: 2, Indexes: 1, Columns: 2,
 		Defaults: 1, Parameters: 3, Transactions: 3, Returning: 3, TextShapes: 3, Upserts: 2}
+	// SelectList weighs the select list: result columns of *, columns, literals, parameters,
+	// arithmetic, text, comparisons and tests for NULL of every type and of NULL, and EXISTS, mixed and
+	// twice, with aliases and without, also two of one name, an ORDER BY of an alias of a column and of
+	// a value, ascending and descending, with and without LIMIT, and a select without FROM; and EXISTS in
+	// the WHERE of a select, an update, and a delete, alone, beside other conditions and a scalar
+	// subquery, twice, of an empty table and of none, with a WHERE that no row passes and one that fails
+	// for some rows, with parameters, ORDER BY, and LIMIT. Its values fail for some rows and for all,
+	// with an integer overflow, a division by zero, a real that is not finite, and text at the length
+	// limit and a byte either side, in a result column and in a sort key. Its faults are the refusals
+	// of the types, a name longer than the length limit, a column that the table lacks, an alias in
+	// WHERE, a LIMIT without the key, and the texts of [SelectListRefused].
+	SelectList = &Profile{Name: "selectlist", Faults: []string{areaSelectList}, Aim: 3, Weights: weights(2, 12, 14, 1, 5, 3, 2, 1), Where: 2, Indexes: 1,
+		Columns: 3, Parameters: 3, Transactions: 3, Order: 2, Limit: 2, Keys: 2, Subquery: 4, SelectList: 2}
 )
 
 // allFaults are the areas whose statements have faults, for [Profile.Faults].
-var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts}
+var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList}
 
 // Profiles, each at the slot of its place in the list. A profile is added at the end, and none is
 // taken out or moved, since the seeds of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList}
 	if len(ps) > Slots {
 		panic("stmttest: more profiles than slots")
 	}
@@ -371,6 +390,9 @@ const (
 	areaTextFunctions = "textfunctions"
 	// areaUpserts draws whether an insert is an upsert, the key of its row, and its ON CONFLICT clause.
 	areaUpserts = "upserts"
+	// areaSelectList draws the select list of a select, its ORDER BY of an alias, the conditions of
+	// EXISTS, and the texts of [SelectListRefused].
+	areaSelectList = "selectlist"
 	// areaOthers draws the texts of [Others].
 	areaOthers = "others"
 	// areaText draws how a statement is written: its gaps, the case of its keywords, the spelling of
@@ -413,6 +435,8 @@ func (p *Profile) on(area string) bool {
 		return p.TextFunctions > 0
 	case areaUpserts:
 		return p.Upserts > 0
+	case areaSelectList:
+		return p.SelectList > 0
 	}
 	return true
 }
