@@ -143,7 +143,7 @@ func ArithmeticRefusals(table string, columns []TableColumn, s stmt.Statement, a
 func CorrelatedRefusal(where []stmt.Condition, subs []stmt.Select, columnsOf func(name string) (string, []TableColumn)) string {
 	for _, c := range where {
 		q := c.Value.Subquery
-		if c.Operator == stmt.OpExists || q == 0 {
+		if q == 0 {
 			continue
 		}
 		_, inner := columnsOf(subs[q-1].Table.Value)

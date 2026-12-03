@@ -174,7 +174,6 @@ func TestCorrelatedRefusal(t *testing.T) {
 		src  string
 		want string
 	}{
-		{name: "should skip OpExists with correlated column", src: "select * from t where exists (select * from u where x = 1)", want: ""},
 		{name: "should skip OpExists on missing table", src: "select * from t where exists (select k from missing)", want: ""},
 		{name: "should skip scalar subquery on missing table", src: "select * from t where k = (select k from missing)", want: ""},
 		{name: "should report correlated scalar subquery", src: "select * from t where k = (select k from u where x = 1)", want: "s4ql: not supported: correlated subquery (at offset 49)"},
