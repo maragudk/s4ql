@@ -45,7 +45,8 @@ const maxQueryText = 1000
 
 // startSpan with the name and the kind, as a child of the span of ctx, at the time start on the
 // monotonic clock of the host, and give the context that carries it, and the time on the wall clock
-// that start is.
+// that start is. It reads the host's wall clock for each span, also of a statement without strftime;
+// the time of the statement is its [moment], which is read apart.
 func (e *Engine) startSpan(ctx context.Context, name string, kind trace.SpanKind, start time.Duration) (context.Context, trace.Span, time.Time) {
 	wall := e.host.Wall().Add(start - e.host.Monotonic())
 	ctx, span := e.tracer.Start(ctx, name, trace.WithSpanKind(kind), trace.WithTimestamp(wall),

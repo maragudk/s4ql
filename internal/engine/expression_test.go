@@ -3811,6 +3811,70 @@ func TestEngine_strftime(t *testing.T) {
 		}
 	})
 
+	t.Run("should give every call of strftime of a statement one time, where the clock moves at every read within the statement, in each place that takes an expression", func(t *testing.T) {
+		for _, i := range []*instance{newInstance(t, engine.Options{}), newMemoryInstance(t)} {
+			for _, src := range append(setUp, "update t set updated = 'a'") {
+				is.Equal(t, "", i.exec(src).err, src)
+			}
+			i.clock.set(standing)
+			i.clock.moveWithin()
+			reads := i.clock.count()
+			// statements checks that the clock was read once for each of n statements since it was last
+			// called, as the first read of each gives standing, and a second read a later time.
+			statements := func(n int, what string) {
+				t.Helper()
+				got := i.clock.count() - reads
+				reads += got
+				is.Equal(t, n, got, what)
+			}
+			// rows checks that a gives the rows of want, in any order, since the engine draws the direction
+			// of its scans.
+			rows := func(a answer, want ...string) {
+				t.Helper()
+				is.Equal(t, "", a.err, a.message)
+				got := slices.Sorted(slices.Values(a.rows))
+				is.Equal(t, fmt.Sprintf("%q", want), fmt.Sprintf("%q", got))
+			}
+			const f = `"56.789"`
+
+			rows(i.query("select strftime('%f'), lower(strftime('%f', 'now')), k from t"), f+","+f+",1", f+","+f+",2", f+","+f+",3", f+","+f+",4")
+			statements(1, "the select list over four rows")
+			rows(i.query("select k from t where strftime('%f') || '' < updated and k <= (select k from t where updated <> strftime('%f') order by k desc limit 1)"), "1", "2", "3", "4")
+			statements(1, "an expression on the left of a comparison in WHERE, and a scalar subquery")
+			rows(i.query("select strftime('%f'), k from t where exists (select k from t where updated <> strftime('%f')) and k = 1"), f+",1")
+			statements(1, "the WHERE of EXISTS")
+
+			rows(i.query("update t set updated = strftime('%f') where updated >= strftime('%f') and k <= 2 returning updated"), f, f)
+			statements(1, "the SET of an update against its WHERE, with RETURNING")
+			rows(i.query("update t set updated = strftime('%f') || '' where updated = strftime('%f') returning k"), "1", "2")
+			statements(1, "the SET of an update against its WHERE, where WHERE meets SET's time")
+
+			a := i.exec("insert into t (k, s) values (3, 'x') on conflict (k) do update set updated = strftime('%f')")
+			is.Equal(t, "", a.err, a.message)
+			statements(1, "the DO UPDATE of an upsert")
+			rows(i.query("insert into t (k, s) values (3, 'x') on conflict (k) do update set updated = strftime('%f') || '' where updated = strftime('%f') and excluded.s <> strftime('%f') returning updated"), f)
+			statements(1, "the SET and the WHERE of a DO UPDATE")
+			rows(i.query("select updated from t order by k"), f, f, f, `"a"`)
+			statements(0, "a statement without strftime")
+
+			_, err := i.execAll("update t set updated = strftime('%f') where k = 4; update t set s = strftime('%f') where updated = strftime('%f')")
+			is.NotError(t, err)
+			statements(2, "two statements of a text of several")
+			rows(i.query("select s from t order by k"), f, f, f, f)
+			for range 2 {
+				rows(i.query("select strftime('%f') from t where k = 1 and updated = strftime('%f')"), f)
+			}
+			statements(2, "one text run twice")
+			is.NotError(t, i.c.Begin(t.Context()))
+			for range 2 {
+				rows(i.query("update t set updated = strftime('%f') || 'x' where updated <= strftime('%f') returning k"), "1", "2", "3", "4")
+				rows(i.query("update t set updated = strftime('%f') where updated > strftime('%f') returning k"), "1", "2", "3", "4")
+			}
+			is.NotError(t, i.c.Commit(t.Context()))
+			statements(4, "four statements of a transaction")
+		}
+	})
+
 	t.Run("should fail with an evaluation error for a time outside the range of SQLite's date and time functions, where SQLite gives NULL", func(t *testing.T) {
 		d := newDuo(t, 0, setUp...)
 		for _, at := range []time.Time{time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(-4714, 11, 24, 12, 0, 0, 0, time.UTC)} {

@@ -122,12 +122,33 @@ func (a answer) String() string {
 var standing = time.Date(2026, 12, 3, 12, 34, 56, 789_000_000, time.UTC)
 
 // clock of the tests, which stands at the time that a test sets, or moves by step after each read,
-// and counts its reads.
+// and counts its reads. A clock that moves within statements gives at at the first read of each
+// statement, and a millisecond more at each later read of the statement, without moving at, so that
+// a statement that reads the clock twice gives two times where SQLite, whose clock stands at at,
+// gives one.
 type clock struct {
 	mu    sync.Mutex
 	at    time.Time
 	step  time.Duration
 	reads int
+	// within makes the clock move within statements, and later counts the reads of the statement
+	// after its first, or is -1 before its first.
+	within bool
+	later  int
+}
+
+// moveWithin statements from now on: see [clock].
+func (c *clock) moveWithin() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.within, c.later = true, -1
+}
+
+// statement starts, which [engine.Options.OnStatement] calls.
+func (c *clock) statement() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.later = -1
 }
 
 // tick the clock by step after each read from now on.
@@ -149,6 +170,10 @@ func (c *clock) read() time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.reads++
+	if c.within {
+		c.later++
+		return c.at.Add(time.Duration(c.later) * time.Millisecond)
+	}
 	at := c.at
 	c.at = c.at.Add(c.step)
 	return at
@@ -654,11 +679,16 @@ func (i *instance) seeded() {
 }
 
 // directed is options with the seed of the next engine of the instance, unless they have one, and
-// with the logger of [instance.events], unless they have one.
+// with the logger of [instance.events], unless they have one, and with the start of each statement
+// given to the clock of the instance.
 func (i *instance) directed(options engine.Options) engine.Options {
 	if !options.Seeded() {
 		options.Seed(i.seed + i.opens)
 	}
+	if i.clock == nil {
+		i.clock = &clock{at: standing}
+	}
+	options.OnStatement(i.clock.statement)
 	if options.Logger == nil {
 		if i.events == nil {
 			i.events = &recorder{}
@@ -5202,6 +5232,9 @@ var fuzzSetUp = []string{
 	`insert into "foo BAR" ("bar""X") values (7)`,
 	"create table Été (abort int primary key) strict, without rowid",
 	`create table "T""2" (v int primary key) strict, without rowid`,
+	"create table ts (k int primary key, s text) strict, without rowid",
+	"insert into ts (k, s) values (1, '56.789')",
+	"insert into ts (k, s) values (2, '%f')",
 }
 
 // shardedAdd gives a function that adds a seed of f, as f.Add does, if the shard of the test holds
@@ -5234,7 +5267,9 @@ func FuzzSQL_core(f *testing.F) {
 
 // fuzzSQL is [FuzzSQL] on the instances of newInstance. Its seeds are statements of a sequence of
 // the mixed profile, the texts of [stmttest.Others] and [fuzzSetUp], every 500th text of the corpus,
-// and texts with arithmetic, with text, and of upserts.
+// and texts with arithmetic, with text, of upserts, and of strftime. The clock of the instance moves
+// within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
+// statement whose calls of strftime read more than one time differs from SQLite.
 func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 	add := shardedAdd(f)
 	q := newSequence(f, stmttest.Mixed.Seed(1))
@@ -5320,11 +5355,22 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"delete from t1 where strftime('%s') < ''",
 		"select strftime('%Y', '2026-12-03'), strftime('%Y', 'now', 'utc')",
 		"select date('now'), current_timestamp from t1",
+		// Two calls of strftime in one statement, of which the second would read a later time than
+		// the first if it read the clock again, as the clock of the instance moves within a statement.
+		"select strftime('%f'), k from ts where strftime('%f') || '' <= s",
+		"select k from ts where k <= (select k from ts where strftime('%f') = s) and strftime(s) = s",
+		"select strftime(s), exists (select k from ts where s = strftime('%f')) from ts",
+		"update ts set s = strftime('%f') where s = strftime('%f') returning *",
+		"update ts set s = strftime('%Y-%m-%dT%H:%M:%fZ') where s <= strftime('%Y-%m-%dT%H:%M:%fZ') returning *",
+		"insert into ts (k, s) values (1, 'x') on conflict (k) do update set s = strftime('%f') || excluded.s where s = strftime('%f') returning s",
+		"insert into ts (k, s) values (2, 'x') on conflict (k) do update set s = strftime(s) || strftime('%f')",
+		"delete from ts where s = strftime('%f') and k = (select k from ts where s = strftime('%f')) returning *",
 	} {
 		add(src, i%2 == 1)
 	}
 	f.Fuzz(func(t *testing.T, src string, exec bool) {
 		i := newInstance(t)
+		i.clock.moveWithin()
 		p := newPair(t, i, nil)
 		for _, s := range fuzzSetUp {
 			if failure := p.step(stmttest.Call{Src: s, Supported: true}); failure != "" {
