@@ -202,6 +202,14 @@ type Generator struct {
 	// Select, if not nil, gives the select list of a select of the table with [Generator.Columns], as
 	// the raw text of each name, or nil for *, in place of a select list at random.
 	Select func(table stmt.Name) []string
+	// Results, if not nil, gives the select list of a select of the table in place of
+	// [Generator.Select], or nil to leave it to Select: each result column as *, a column by the raw
+	// text of its name, or a value, as Value.Value or as a tree in Value.Expression, which
+	// [Generator.given] writes and which may hold at its root a comparison, a test for NULL, or EXISTS
+	// of the select that [Generator.Inner] gives by the number of its Subquery; each with the raw text
+	// of an alias, which the generator writes after AS, or none. It also reports whether the select
+	// has no FROM, and then no WHERE, ORDER BY, or LIMIT either.
+	Results func(table stmt.Name) (results []stmt.ResultColumn, without bool)
 	// Nulls, if not 0, makes the generator write the forms of slice 6: one column in Nulls of a create
 	// table with [Generator.Columns] that is not the primary key, and that [Generator.Create] does not
 	// give, is without NOT NULL, and takes NULL, and one value in Nulls of an insert that does not come from [Generator.Insert] is NULL, as a
@@ -337,6 +345,9 @@ type Generator struct {
 	// reports whether it writes the select of one.
 	subqueries []stmt.Select
 	inner      bool
+	// last is the start of the last value of the select list that [Generator.results] wrote, where it
+	// has no alias and SQLite names it by its text, or -1.
+	last int
 	// open reports whether the last token of an expression is an opening parenthesis.
 	open bool
 	b    strings.Builder
@@ -697,14 +708,14 @@ func (g *Generator) spelling(op stmt.Operator) string {
 	panic(fmt.Sprintf("stmttest: no operator %v", op))
 }
 
-// where of the select s, of slice 7, after the name of its table, and the arguments of its
-// parameters: the conditions that [Generator.Where] gives, or with [Generator.Conditions] one time in
+// where of the select s, of slice 7, after the name of its table, after the arguments args of the
+// parameters before it, and the arguments with those of its own: the conditions that [Generator.Where] gives, or with [Generator.Conditions] one time in
 // two conditions at random, or none.
-func (g *Generator) where(s *stmt.Select) ([]stmt.Condition, []any) {
+func (g *Generator) where(s *stmt.Select, args []any) ([]stmt.Condition, []any) {
 	if g.Where != nil {
-		return g.conditions(g.Where(s.Table), false, s.Table, s.Columns, nil)
+		return g.conditions(g.Where(s.Table), false, s.Table, s.Columns, args)
 	}
-	return g.conditions(g.randomConditions(), true, s.Table, s.Columns, nil)
+	return g.conditions(g.randomConditions(), true, s.Table, s.Columns, args)
 }
 
 // randomConditions of a WHERE: with [Generator.Conditions] one time in two from 1 to Conditions of
@@ -734,6 +745,18 @@ func (g *Generator) conditions(given []stmt.Condition, random bool, table stmt.N
 			g.keyword("and")
 		}
 		g.gap(true)
+		if !random && c.Operator == stmt.OpExists {
+			// EXISTS and the select that [Generator.Inner] gives.
+			q := g.Inner(c.Value.Subquery)
+			start := g.b.Len()
+			g.keyword("exists")
+			g.gap(false)
+			w := stmt.Condition{Operator: stmt.OpExists}
+			w.Value, args = g.subquery(table, &q, args)
+			w.Value.Span.Start = start
+			conditions = append(conditions, w)
+			continue
+		}
 		if random {
 			c = g.condition(columns, conditions)
 		}
@@ -840,11 +863,17 @@ func (g *Generator) subquery(table stmt.Name, given *stmt.Select, args []any) (s
 	g.gap(false)
 	q := stmt.Select{Span: stmt.Span{Start: g.b.Len()}}
 	g.keyword("select")
-	if given != nil && given.Columns == nil || given == nil && g.r.IntN(8) == 0 {
+	switch {
+	case given != nil && given.Results != nil:
+		// The select list of the subquery of EXISTS, which has no alias.
+		last := g.last
+		q.Columns, q.Results, args = g.results(given.Results, args, false)
+		g.last = last
+	case given != nil && given.Columns == nil || given == nil && g.r.IntN(8) == 0:
 		g.gap(false)
 		g.punct("*")
 		g.gap(false)
-	} else {
+	default:
 		g.gap(true)
 		if given != nil {
 			q.Columns = []stmt.Name{g.write(given.Columns[0].Raw)}
@@ -1100,6 +1129,8 @@ func (g *Generator) order(s *stmt.Select, args []any) ([]stmt.OrderColumn, stmt.
 		}
 		w := stmt.OrderColumn{Name: g.write(c.Name.Raw), Descending: c.Descending}
 		seen[w.Name.Fold()] = true
+		// SQLite takes a name for the first alias of the select list that it is before a column.
+		w.Result = 1 + slices.IndexFunc(s.Results, func(r stmt.ResultColumn) bool { return r.Alias.Raw != "" && r.Alias.Fold() == w.Name.Fold() })
 		switch {
 		case w.Descending:
 			g.gap(true)
@@ -1293,7 +1324,7 @@ func (g *Generator) CallOf(k Kind) (string, stmt.Statement, []any) {
 // parameters.
 func (g *Generator) statement(k Kind) (string, stmt.Statement, []any) {
 	g.b.Reset()
-	g.subqueries = nil
+	g.subqueries, g.last = nil, -1
 	switch g.r.IntN(4) {
 	case 1:
 		g.b.WriteString(";")
@@ -1424,9 +1455,27 @@ func (g *Generator) statement(k Kind) (string, stmt.Statement, []any) {
 		// table is the raw text of the name of the table when it is picked before the select list, for
 		// [Generator.Select], or "".
 		var table string
-		switch {
-		case g.Columns > 0 && g.Select != nil:
+		var results []stmt.ResultColumn
+		without := false
+		if g.Columns > 0 && g.Results != nil {
 			table = g.pick(SelectTable)
+			results, without = g.Results(nameOf(table, 0))
+		}
+		if results != nil && without {
+			// A select without FROM, whose last value [Generator.statement] names by the text up to the
+			// end of the statement.
+			c.Columns, c.Results, args = g.results(results, args, true)
+			c.Subqueries = g.subqueries
+			s, span = c, &c.Span
+			break
+		}
+		switch {
+		case results != nil:
+			c.Columns, c.Results, args = g.results(results, args, false)
+		case g.Columns > 0 && g.Select != nil:
+			if table == "" {
+				table = g.pick(SelectTable)
+			}
 			if names := g.Select(nameOf(table, 0)); names != nil {
 				c.Columns = g.resultColumnsOf(names)
 				break
@@ -1448,7 +1497,7 @@ func (g *Generator) statement(k Kind) (string, stmt.Statement, []any) {
 		} else {
 			c.Table = g.name(SelectTable)
 		}
-		c.Where, args = g.where(c)
+		c.Where, args = g.where(c, args)
 		c.Subqueries = g.subqueries
 		c.OrderBy, c.Limit, args = g.order(c, args)
 		s, span = c, &c.Span
@@ -1551,6 +1600,14 @@ func (g *Generator) statement(k Kind) (string, stmt.Statement, []any) {
 		g.gap(true)
 	}
 	src := g.b.String()
+	if c, ok := s.(*stmt.Select); ok && !c.HasTable() && g.last >= 0 {
+		// SQLite names the last value of a select without FROM by the text up to the semicolon, or to
+		// the end of the text without one.
+		if kept < 0 {
+			kept = len(src)
+		}
+		c.Results[len(c.Results)-1].Text = strings.TrimRight(src[g.last:kept], " \t\n\v\f\r")
+	}
 	if c, ok := s.(*stmt.CreateTable); ok {
 		if kept < 0 {
 			kept = len(src)

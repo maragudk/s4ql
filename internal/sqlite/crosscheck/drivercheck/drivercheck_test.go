@@ -6620,6 +6620,10 @@ func TestGenerated(t *testing.T) {
 	runs := map[string]map[string]int{}
 	var names []string
 	for _, p := range stmttest.Profiles {
+		if p == stmttest.SelectList {
+			// The comparison does not judge the select list of its sequences yet.
+			continue
+		}
 		y := tally{}
 		runs[p.Name], names = y, append(names, p.Name)
 		n := generatedOf(p)

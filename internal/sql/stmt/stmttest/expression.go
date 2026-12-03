@@ -3,6 +3,7 @@ package stmttest
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"maragu.dev/s4ql/internal/sql/stmt"
@@ -468,4 +469,124 @@ func (g *Generator) parameter(args []any) (stmt.Expression, []any) {
 	at := g.b.Len()
 	g.punct("?")
 	return stmt.Expression{Kind: stmt.ExprParameter, Parameter: len(args) + 1, Span: stmt.Span{Start: at, End: at + 1}}, append(args, Argument(stmt.Integer(Integer(g.r))))
+}
+
+// results writes the select list given, after the arguments args, as [Generator.Results] gives it,
+// with a gap before each result column and, unless the list is last in its statement, a gap after
+// the last, before the next token: * with an
+// optional gap, a column by the raw text of its name, a value as [Generator.resultValue] writes it,
+// and AS and the alias after one that has it. It gives the typed form, as the statement pass holds
+// it: the names of a list of columns alone without an alias, nil for * alone, and otherwise the
+// result columns, each value without an alias named by its text up to the next token, which
+// [Generator.statement] sets for the last value of a select without FROM; and the arguments with
+// those of its parameters.
+func (g *Generator) results(given []stmt.ResultColumn, args []any, last bool) ([]stmt.Name, []stmt.ResultColumn, []any) {
+	var results []stmt.ResultColumn
+	// named is the index of the value whose name is the text from start up to the next token, or -1.
+	named, start := -1, 0
+	name := func() {
+		if named >= 0 {
+			results[named].Text = strings.TrimRight(g.b.String()[start:], " \t\n\v\f\r")
+		}
+	}
+	g.last = -1
+	for i, rc := range given {
+		if i > 0 {
+			g.gap(false)
+			name()
+			g.punct(",")
+		}
+		named = -1
+		var w stmt.ResultColumn
+		switch {
+		case rc.Star:
+			g.gap(false)
+			g.punct("*")
+			w.Star = true
+		case rc.Column.Raw != "":
+			g.gap(true)
+			w.Column = g.write(rc.Column.Raw)
+		default:
+			g.gap(true)
+			start = g.b.Len()
+			w.Value, args = g.resultValue(rc.Value, args)
+			g.last = -1
+			if rc.Alias.Raw == "" {
+				named, g.last = i, start
+			}
+		}
+		if rc.Alias.Raw != "" {
+			g.gap(true)
+			g.keyword("as")
+			g.gap(true)
+			w.Alias = g.write(rc.Alias.Raw)
+		}
+		results = append(results, w)
+	}
+	if !last {
+		g.gap(true)
+		name()
+	}
+	valued := func(r stmt.ResultColumn) bool {
+		return r.Value.Value != nil || r.Value.Parameter > 0 || r.Value.Expression.Present() || r.Alias.Raw != "" || r.Star
+	}
+	switch {
+	case len(results) == 1 && results[0].Star:
+		return nil, nil, args
+	case !slices.ContainsFunc(results, valued):
+		var names []stmt.Name
+		for _, r := range results {
+			names = append(names, r.Column)
+		}
+		return names, nil, args
+	}
+	return nil, results, args
+}
+
+// resultValue writes the value v of a result column, after the arguments args: a literal or a ?, as
+// [Generator.term] writes it; a comparison of its two operands with the operator in any of its
+// spellings; a test for NULL of its operand, with IS NULL or IS NOT NULL; EXISTS and the select that
+// [Generator.Inner] gives; and any other expression as [Generator.givenTerm] writes it, an operand of
+// a comparison or a test for NULL as [Generator.given] writes it. It gives the typed form and the
+// arguments with those of its parameters.
+func (g *Generator) resultValue(v stmt.Term, args []any) (stmt.Term, []any) {
+	start := g.b.Len()
+	e := v.Expression
+	var x stmt.Expression
+	switch e.Kind {
+	case 0:
+		return g.term(v.Value, args)
+	case stmt.ExprCompare:
+		var l, r stmt.Expression
+		l, args = g.given(e.Operands[0], 0, false, args)
+		g.gap(false)
+		g.punct(g.spelling(e.Operator))
+		g.gap(false)
+		r, args = g.given(e.Operands[1], 0, false, args)
+		x = stmt.Expression{Kind: stmt.ExprCompare, Operator: e.Operator, Operands: []stmt.Expression{l, r}}
+	case stmt.ExprIsNull:
+		var o stmt.Expression
+		o, args = g.given(e.Operands[0], 0, false, args)
+		g.gap(true)
+		g.keyword("is")
+		if e.Operator == stmt.OpIsNotNull {
+			g.gap(true)
+			g.keyword("not")
+		}
+		g.gap(true)
+		g.keyword("null")
+		x = stmt.Expression{Kind: stmt.ExprIsNull, Operator: e.Operator, Operands: []stmt.Expression{o}}
+	case stmt.ExprExists:
+		q := g.Inner(e.Subquery)
+		g.open = false
+		g.keyword("exists")
+		g.gap(false)
+		var sub stmt.Term
+		sub, args = g.subquery(stmt.Name{}, &q, args)
+		x = stmt.Expression{Kind: stmt.ExprExists, Subquery: sub.Subquery}
+	default:
+		return g.givenTerm(e, args)
+	}
+	x.Span = stmt.Span{Start: start, End: g.b.Len()}
+	return stmt.Term{Expression: x, Span: x.Span}, args
 }

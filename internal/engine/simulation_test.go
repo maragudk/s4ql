@@ -3561,8 +3561,9 @@ func TestSimulation(t *testing.T) {
 		return
 	}
 	for _, p := range stmttest.Profiles {
-		if p == stmttest.Upserts {
-			// The simulation runs its sequences without upserts, which it does not judge yet.
+		if p == stmttest.Upserts || p == stmttest.SelectList {
+			// The simulation runs its sequences without upserts and without the select list, which it
+			// does not judge yet.
 			continue
 		}
 		if !slices.ContainsFunc(simEnvironments, func(e simEnvironment) bool {

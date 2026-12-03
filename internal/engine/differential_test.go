@@ -94,6 +94,9 @@ type answer struct {
 	// result is the engine's result of the statement, or the zero value. It is not in the text of the
 	// answer.
 	result engine.Result
+	// before holds the rows that a query of the engine gave before it failed, each as its values, and
+	// is nil for every other answer. It is not in the text of the answer.
+	before []string
 }
 
 // String of the answer, which is what the tests compare between the engine and SQLite: its error, or
@@ -728,9 +731,9 @@ func (i *instance) queryValues(src string, args []*s4qlpb.Value) answer {
 	}
 	for row, err := range rows.All() {
 		if err != nil {
-			a := i.errAnswer(src, err)
-			a.result = res
-			return a
+			failed := i.errAnswer(src, err)
+			failed.result, failed.access, failed.backward, failed.before = res, a.access, a.backward, a.rows
+			return failed
 		}
 		values := make([]string, len(row))
 		for j, v := range row {
@@ -1084,8 +1087,12 @@ type pair struct {
 	readOnly bool
 	// other is a second instance of the engine, of the kind of i, that runs every call of the pair and
 	// reads the rows another way: by a path that [otherPaths] gives where the engine of i reads as the
-	// rules choose, and as the rules choose where it reads every row. See [pair.bothWays].
+	// rules choose, and as the rules choose where it reads every row. See [pair.bothWays]. A statement
+	// that [pair.checkListed] judges runs on it by the rules' path.
 	other *instance
+	// listedTooBig is set by [pair.listedOutcome] where a write gave `string or blob too big` that the
+	// walk does not decide, which [pair.checkListed] then compares with SQLite's answer.
+	listedTooBig bool
 	// ways counts the calls of [pair.bothWays], which takes the paths of the other instance in turn.
 	ways int
 	// last is the engine's answer of the last call of [pair.step].
@@ -1203,31 +1210,6 @@ func (p *pair) runTxCommand(src string) bool {
 	}
 }
 
-// excusedSelectList is a select with an expression or an alias in its select list, which the
-// generated checks do not write yet, so that only arbitrary texts reach it, and which the engine
-// refuses or fails to evaluate where SQLite gives rows: a refusal of s4ql's own, such as of a type or
-// of an alias in WHERE, an evaluation error, such as a division by zero, where SQLite gives NULL, and
-// a literal longer than the length limit alone, which s4ql computes before any row. The hand-written
-// tests of the select list pin each kind; docs/todo/select-list.md has the rules.
-const excusedSelectList = "a select list with an expression or an alias that the engine refuses or fails to evaluate where SQLite gives rows, not judged yet"
-
-// checkSelectList judges the answer got of the call c of a select whose select list has an expression
-// or an alias, with the arguments args as SQLite binds them: SQLite's answer, columns and rows as a
-// multiset, which Exec drops, or its error, or, where SQLite gives rows, an error of the engine that is "not
-// supported", an evaluation error, or `string or blob too big`, as [excusedSelectList]. It gives the
-// kind of the excuse and a failure.
-func (p *pair) checkSelectList(c stmttest.Call, args []any, got answer) (string, string) {
-	want := p.o.run(p.t, c.Src, args...)
-	switch {
-	case want.String() == got.String(), !c.Query && want.err == "" && got.err == "":
-		// Exec drops the rows.
-		return "", ""
-	case want.err == "" && (got.err == "not supported" || got.eval != nil || got.err == "18/18: string or blob too big"):
-		return excusedSelectList, ""
-	}
-	return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and SQLite %v", c.Src, args, got, want)
-}
-
 // step runs the call c on the engine, through Query if c.Query and through Exec otherwise, with the
 // values of its arguments, and on SQLite, and compares what each gives, the count of changes, and the
 // last insert rowid. A text that the engine does not support is not run in SQLite: it must not be a
@@ -1242,9 +1224,8 @@ func (p *pair) step(c stmttest.Call) string {
 		return p.several(c)
 	}
 	src := c.Src
-	if s, err := stmt.Check(src); err == nil && hasExists(s) {
-		p.sub, p.computed = nil, nil
-		return p.checkExists(c, s)
+	if s, err := stmt.Check(src); err == nil && listedStatement(s) {
+		return p.checkListed(c, s)
 	}
 	// What SQLite gives for the subqueries of the call, before it runs, and the values that the
 	// instance computes for them; see [subqueryCall].
@@ -1285,13 +1266,6 @@ func (p *pair) step(c stmttest.Call) string {
 	upsert, _ := s.(*stmt.Insert)
 	if upsert != nil && !upsert.Conflict.Present() {
 		upsert = nil
-	}
-	if sel, ok := s.(*stmt.Select); ok && sel.Results != nil {
-		kind, failure := p.checkSelectList(c, args, got)
-		if kind != "" {
-			p.y.excused(kind)
-		}
-		return failure
 	}
 	if kind, failure := p.checkLength(c, got); kind != "" {
 		if failure == "" {
@@ -2412,27 +2386,17 @@ func (p *pair) bothWays(c stmttest.Call, got answer) string {
 		otherAnswer := all
 		p.otherOrdered = &otherAnswer
 	}
-	if isSelect && (expressed(s) || listed(s)) && (got.err == evaluationError || all.err == evaluationError) && all.message != got.message {
+	if isSelect && expressed(s) && (got.err == evaluationError || all.err == evaluationError) && all.message != got.message {
 		// Which rows a select with arithmetic computes depends on its access, which may stop an
 		// evaluation error: an error of the other instance must be justified as [pair.justify] says, and
-		// one of the instance is, by [pair.step]. A select whose arithmetic is only in its select list
-		// computes it on the same rows by every path, in another order: where one path fails, the other
-		// fails too, maybe with another error, on another row.
-		if failure := listedBothWays(expressed(s), got, all); failure != "" {
-			return fmt.Sprintf("%q with %#v: by the path %+v, %v", c.Src, c.Args, path, failure)
-		}
-		switch {
-		case all.err == evaluationError:
+		// one of the instance is, by [pair.step].
+		if all.err == evaluationError {
 			if why := p.justify(s, oracleArgs(c.Args), all.eval); why != "" {
 				return fmt.Sprintf("%q with %#v: by the path %+v, the engine gives %q, which %v", c.Src, c.Args, path, all.message, why)
 			}
 			p.count("evaluation error by one path and not by another")
-			return ""
-		case expressed(s):
-			return ""
 		}
-		// Another error of the other instance, of a select whose arithmetic is only in its select
-		// list, is judged below as of any select.
+		return ""
 	}
 	if isSelect && textIn(s) && (got.err == tooBig || all.err == tooBig) && all.err != got.err {
 		// Which rows a select with text computes depends on its access too, and a text that is too
@@ -2508,20 +2472,6 @@ func (p *pair) bothWays(c stmttest.Call, got answer) string {
 			rows, allRows = allRows, rows
 		}
 		return fmt.Sprintf("%q with %#v: after it, the table holds\n%v\nby the key, and\n%v\nwith every row read", c.Src, c.Args, rows, allRows)
-	}
-	return ""
-}
-
-// listedBothWays judges the answers of a select with arithmetic in its select list, got by the rules
-// and all by another path, of which one is an evaluation error and the other not the same, where the
-// select has no arithmetic elsewhere, as whereArithmetic reports: the other must fail too, since both
-// compute the select list on the same rows. It gives what is wrong, or "".
-func listedBothWays(whereArithmetic bool, got, all answer) string {
-	if whereArithmetic {
-		return ""
-	}
-	if got.err == "" || all.err == "" {
-		return fmt.Sprintf("the engine gives %v (%q) as the rules choose and %v (%q) by the path, where the select list is computed on the same rows", got, got.message, all, all.message)
 	}
 	return ""
 }
@@ -4387,9 +4337,9 @@ func variantOf(seed uint64) (restarts bool, limit int) {
 // sequencesOf the profile p in a test that runs n sequences of each profile: n, twice as many of
 // the profiles of the updates and deletes, the indexes, the clauses of slice 10, the values on the
 // left, the ORDER BY, the RETURNING, the subqueries, the arithmetic, the several statements in one
-// Exec, and the upserts, whose kinds of outcome are the most and the rarest, and five times as many
-// of the mixed profile. The mixed profile is the only one in which every area meets the others, such as a default
-// with an index or a clause of slice 10 with a value on the left, and no tally of a focused profile
+// Exec, the upserts, and the select list, whose kinds of outcome are the most and the rarest, and five
+// times as many of the mixed profile. The mixed profile is the only one in which every area meets
+// the others, such as a default with an index or a clause of slice 10 with a value on the left, and no tally of a focused profile
 // counts what only such a meeting reaches. With the default n, it runs 200 sequences, two thirds of
 // the 300 of the one sequence of all areas before the profiles.
 func sequencesOf(p *stmttest.Profile, n int) uint64 {
@@ -4397,7 +4347,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Mixed:
 		n *= 5
 	case stmttest.Changes, stmttest.Indexes, stmttest.Exists, stmttest.ValueFirst, stmttest.Order, stmttest.Returning, stmttest.Subquery, stmttest.Arithmetic, stmttest.Several, stmttest.TextFunctions,
-		stmttest.Upserts:
+		stmttest.Upserts, stmttest.SelectList:
 		n *= 2
 	}
 	return uint64(n)
@@ -5249,14 +5199,14 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		`insert into "foo BAR" values (7) on conflict ("bar""X") do nothing returning *`,
 		"insert into t1 values (-1) on conflict (V1) do update set w = 1 where excluded.v1 * 9223372036854775807 > 0",
 		"insert into t1 values (1) on conflict (v1) do update set w = lower(?) || hex(excluded.v1) where ? || '' = lower(w) returning *",
-		// Expressions and aliases in the select list, which the pair judges by [pair.checkSelectList].
+		// Expressions and aliases in the select list, which the pair judges by [pair.checkListed].
 		"select 1 from t1",
 		"select v1 + 1, *, v1 as n from t1 where v1 > ?",
 		"select v1 as n from t1 order by n limit 1",
 		"select v1 || 'x' from t1",
 		"select 6 / (v1 - v1) as n from t1 order by n",
 		"select v1 + 1 as n from t1 where n > 0",
-		// A select without FROM, which the pair judges by [pair.checkSelectList], or as any other
+		// A select without FROM, which the pair judges by [pair.checkListed], or as any other
 		// statement where SQLite gives `no tables specified` or `no such column`.
 		"select 1",
 		"select ? + 1 as n, lower(?), null",

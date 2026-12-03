@@ -75,14 +75,24 @@ type Sequence struct {
 	step uint64
 	// The streams of the areas that start anew at each statement, as [stepStream] says. The stream
 	// of an area that is off in the profile panics at a draw.
-	rPlan, rTables, rInserts, rSelects, rChanges, rIndexes, rDefaults, rArguments, rOthers, rOrder, rReturning, rSubquery, rArithmetic, rSeveral, rTextFunctions, rUpserts Rand
-	g                                                                                                                                                                      *Generator
+	rPlan, rTables, rInserts, rSelects, rChanges, rIndexes, rDefaults, rArguments, rOthers, rOrder, rReturning, rSubquery, rArithmetic, rSeveral, rTextFunctions, rUpserts, rSelectList Rand
+	g                                                                                                                                                                                   *Generator
 	// upserting is set by [Sequence.upsertKey] for an insert that is an upsert, and
 	// [Sequence.conflict] clears it when it gives the clause.
 	upserting bool
 	// inner are the selects of the subqueries that the hooks of the statement that the sequence writes
 	// gave, for [Generator.Inner], by their numbers from 1.
 	inner []stmt.Select
+	// listed is the select list that [Sequence.results] gave the select that the sequence writes, or
+	// nil.
+	listed []stmt.ResultColumn
+	// divided reports whether [Sequence.results] put a division of [Sequence.divisionAtRow] at the end
+	// of listed, and atRow is its alias, or "".
+	divided bool
+	atRow   string
+	// refused reports whether [Sequence.aliasOrder] wrote a fault that the statement pass refuses, so
+	// that the statement is not [Call.Supported].
+	refused bool
 	// kept are the numbers of the subqueries of inner whose WHERE [Sequence.matching] leaves as
 	// [Sequence.innerSelect] drew it.
 	kept []int
@@ -329,7 +339,7 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	q.rPlan, q.rTables, q.rInserts, q.rSelects, q.rChanges = q.stream(areaPlan), q.stream(areaTables), q.stream(areaInserts), q.stream(areaSelects), q.stream(areaChanges)
 	q.rIndexes, q.rDefaults, q.rArguments, q.rOthers = q.stream(areaIndexes), q.stream(areaDefaults), q.stream(areaArguments), q.stream(areaOthers)
 	q.rOrder, q.rReturning, q.rSubquery, q.rArithmetic = q.stream(areaOrder), q.stream(areaReturning), q.stream(areaSubquery), q.stream(areaArithmetic)
-	q.rSeveral, q.rTextFunctions, q.rUpserts = q.stream(areaSeveral), q.stream(areaTextFunctions), q.stream(areaUpserts)
+	q.rSeveral, q.rTextFunctions, q.rUpserts, q.rSelectList = q.stream(areaSeveral), q.stream(areaTextFunctions), q.stream(areaUpserts), q.stream(areaSelectList)
 	r := q.entity(areaNames, "")
 	tableNames, columnNames := common[0], common[1]
 	for range max(1+r.IntN(2), p.TableNames) {
@@ -379,7 +389,7 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	if p.on(areaReturning) {
 		q.g.Return = q.returning
 	}
-	if p.on(areaSubquery) {
+	if p.on(areaSubquery) || p.on(areaSelectList) {
 		q.g.Inner = func(n int) stmt.Select { return q.inner[n-1] }
 	}
 	if p.on(areaArithmetic) {
@@ -391,6 +401,11 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	if p.on(areaUpserts) {
 		q.g.Conflict = q.conflict
+	}
+	if p.on(areaSelectList) {
+		// After the other hooks, whose conditions the conditions of EXISTS join.
+		q.g.Results = q.results
+		q.existsHooks()
 	}
 	return q, nil
 }
@@ -2671,6 +2686,19 @@ func (q *Sequence) next() Call {
 		form := TextRefused[r.IntN(len(TextRefused))]
 		return Call{Src: fmt.Sprintf(form, q.tables[r.IntN(len(q.tables))], q.columns[r.IntN(len(q.columns))]), Query: r.IntN(2) == 0}
 	}
+	if p.on(areaSelectList) && q.rSelectList.IntN(8*p.SelectList) == 0 {
+		// A text that the statement pass refuses in or around its select list.
+		r := q.rSelectList
+		form := SelectListRefused[r.IntN(len(SelectListRefused))]
+		c := Call{Src: form}
+		table, column := q.tables[r.IntN(len(q.tables))], q.columns[r.IntN(len(q.columns))]
+		// Sprintf would add the arguments that a form without a verb does not use to its text.
+		if strings.Contains(form, "%") {
+			c.Src = fmt.Sprintf(form, table, column)
+		}
+		c.Query = r.IntN(2) == 0
+		return c
+	}
 	if p.Others > 0 && q.rOthers.IntN(p.Others) == 0 {
 		r := q.rOthers
 		form := Others[r.IntN(len(Others))]
@@ -2706,7 +2734,7 @@ func (q *Sequence) statement() Call {
 		k++
 	}
 	k = q.aim(r, k, p.Aim > 0 && r.IntN(4) < p.Aim)
-	q.inner, q.kept, q.textEdges = nil, nil, nil
+	q.inner, q.kept, q.textEdges, q.listed, q.refused = nil, nil, nil, nil, false
 	src, s, args := q.g.CallOf(k)
 	if p.on(areaSubquery) {
 		// An argument of the LIMIT of a subquery that s4ql refuses, as for that of a select below.
@@ -2736,7 +2764,7 @@ func (q *Sequence) statement() Call {
 	}
 	// A query, and an insert, an update, or a delete with RETURNING, of slice 14, runs through Exec
 	// one time in eight, and every other statement through Query one time in eight.
-	c := Call{Src: src, Args: args, Query: (k == KindSelect || returns(s)) != (r.IntN(8) == 0), Supported: true, TextEdges: q.textEdges}
+	c := Call{Src: src, Args: args, Query: (k == KindSelect || returns(s)) != (r.IntN(8) == 0), Supported: !q.refused, TextEdges: q.textEdges}
 	if p.on(areaTextFunctions) && hasText(s) {
 		q.textAgain, q.textLimits = &c, nil
 		if sel, ok := s.(*stmt.Select); ok && sel.Limit.Parameter > 0 {

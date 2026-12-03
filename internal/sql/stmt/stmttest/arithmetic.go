@@ -621,12 +621,15 @@ func JustifyWithin(s stmt.Statement, args []any, kind error, op stmt.ExpressionK
 // them: the columns of the table, in its order, its indexes, the access that the rules choose for
 // the select of its WHERE, as [ChosenAccess] gives it, and Range, conditions of the table with
 // literal values that hold for a row exactly where the access reads it, as of the range of its key,
-// or nil where it reads every row.
+// or nil where it reads every row; and TwoPass, set where an update evaluates the WHERE of every row
+// before it changes any, whatever it sets, as one whose subqueries have been replaced by their
+// values does.
 type WriteAccess struct {
 	Columns []TableColumn
 	Indexes []TableIndex
 	Access  Access
 	Range   []stmt.Condition
+	TwoPass bool
 }
 
 // Failure of an update or a delete, as [FirstFailure] finds it: an evaluation error of the Kind, one
@@ -701,9 +704,9 @@ type WriteWalk struct {
 // conditions of the WHERE, in the order of the text, each of its two sides in the order of the text
 // and then the comparison, up to the first that is not true. A delete evaluates the WHERE of every
 // row first. An update changes its rows in one pass, where it sets no column of the primary key or
-// of the index that a reads by and has no RETURNING: each row that the WHERE holds for in the order of
-// the key of the access, before the WHERE of the next row. Otherwise it evaluates the WHERE of every
-// row first, and then changes the rows that it holds for in the order of the primary key. To change
+// of the index that a reads by, has no RETURNING, and a is not TwoPass: each row that the WHERE
+// holds for in the order of the key of the access, before the WHERE of the next row. Otherwise it
+// evaluates the WHERE of every row first, and then changes the rows that it holds for in the order of the primary key. To change
 // a row, it computes the values of SET in the order of the text, and then checks NOT NULL of the
 // columns that it sets, in the order of the table, where a value of SET has a column; where none has,
 // a value of SET that is NULL for a column that does not take NULL fails on the first row that the
@@ -841,7 +844,7 @@ func (w *walk) rows(a *WriteAccess, table stmt.Name, where []stmt.Condition, set
 		}
 		perRow = perRow || as.Value.Expression.HasColumn()
 	}
-	onePass := update && !returning && !slices.ContainsFunc(positions, func(p int) bool {
+	onePass := update && !returning && !a.TwoPass && !slices.ContainsFunc(positions, func(p int) bool {
 		return slices.ContainsFunc(read, func(c IndexKeyColumn) bool { return c.Position == p })
 	})
 	change := []IndexKeyColumn{{Position: key}}
@@ -1171,8 +1174,11 @@ func computed(e stmt.Expression) []stmt.Expression {
 // operands, shows the quirk that s4ql refuses with that kind, and NULL otherwise, as [FirstFailure]
 // says, and the arguments of its parameters. For a concatenation and a call, it gives 0 where the
 // text is longer than the limit, as [walk.tooLong] says, and NULL otherwise; and "" where the walk
-// has no limit.
+// has no limit, and for a comparison and a test for NULL, which never fail.
 func (w *walk) quirkCode(n stmt.Expression, args []any) (string, []any) {
+	if n.Kind == stmt.ExprCompare || n.Kind == stmt.ExprIsNull {
+		return "", nil
+	}
 	if n.Kind == stmt.ExprConcat || n.Kind == stmt.ExprCall {
 		long, longArgs := w.tooLong(n, args)
 		if long == "" {
