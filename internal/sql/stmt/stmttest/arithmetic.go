@@ -1208,8 +1208,9 @@ func (w *walk) quirkCode(n stmt.Expression, args []any) (string, []any) {
 // text or the blob of n is longer than the limit of the walk, in bytes, and 0 or NULL otherwise, and
 // the arguments of its parameters; or "" where the walk has no limit, or where n is no concatenation,
 // call, literal, or parameter. A concatenation is too long where its result is longer than the limit,
-// `lower` where its argument is not shorter than it, and `hex` where twice its argument is not, as
-// SQLite allocates a byte more for both; a literal and a parameter where the value is longer.
+// `lower` where its argument is not shorter than it, `hex` where twice its argument is not, and
+// `strftime` where its text, at the time of the statement that judges it, is not, as SQLite
+// allocates a byte more for each; a literal and a parameter where the value is longer.
 func (w *walk) tooLong(n stmt.Expression, args []any) (string, []any) {
 	if w.limit <= 0 {
 		return "", nil
@@ -1225,6 +1226,12 @@ func (w *walk) tooLong(n stmt.Expression, args []any) (string, []any) {
 		right, rightArgs := bytes(n.Operands[1])
 		return left + " + " + right + " > " + limit, slices.Concat(leftArgs, rightArgs)
 	case stmt.ExprCall:
+		if n.Function == stmt.FuncStrftime {
+			// The length of strftime's text depends on its format and its time, which SQLite has
+			// for the statement that judges it.
+			text, textArgs := bytes(n)
+			return text + " + 1 > " + limit, textArgs
+		}
 		arg, argArgs := bytes(n.Operands[0])
 		if n.Function == stmt.FuncHex {
 			return "2 * " + arg + " + 1 > " + limit, argArgs
