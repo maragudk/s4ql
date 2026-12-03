@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -42,15 +43,20 @@ func open(t testing.TB) *db {
 	return d
 }
 
-// openUnmanaged opens a new in-memory database, which the caller closes before the test ends. It
-// opens it through a VFS whose clock stands still, so that a statement that reads 'now' gives the
-// same value whenever it runs, and which is closed when the test ends.
+// clock of every database of the tests: the name of a VFS whose clock stands still, so that a
+// statement that reads 'now' gives the same value whenever it runs. It is never closed.
+var clock = sync.OnceValue(func() string {
+	v, err := clockvfs.New(time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC))
+	if err != nil {
+		panic(err)
+	}
+	return v.Name()
+})
+
+// openUnmanaged opens a new in-memory database, which the caller closes.
 func openUnmanaged(t testing.TB) *db {
 	t.Helper()
-	v, err := clockvfs.New(time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC))
-	is.NotError(t, err)
-	t.Cleanup(func() { is.NotError(t, v.Close()) })
-	c, err := sqlite.OpenVFS(":memory:", v.Name())
+	c, err := sqlite.OpenVFS(":memory:", clock())
 	is.NotError(t, err)
 	return &db{t: t, c: c}
 }
