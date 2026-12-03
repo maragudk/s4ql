@@ -608,10 +608,12 @@ func (q *Sequence) existsHooks() {
 		q.listed, q.divided, q.atRow = nil, false, ""
 		return q.existsWhere(table, del(table))
 	}
-	order := q.g.Order
-	q.g.Order = func(table stmt.Name) ([]stmt.OrderColumn, stmt.Term) {
-		columns, limit := order(table)
-		return q.aliasOrder(table, columns, limit), limit
+	// Without a hook of the ORDER BY, the generator draws it, and no alias is put in it.
+	if order := q.g.Order; order != nil {
+		q.g.Order = func(table stmt.Name) ([]stmt.OrderColumn, stmt.Term) {
+			columns, limit := order(table)
+			return q.aliasOrder(table, columns, limit), limit
+		}
 	}
 }
 
