@@ -728,7 +728,8 @@ type Select struct {
 	// name by their [Term.Subquery].
 	//
 	// The value of a condition whose Term.Subquery is k is the value that the k-th subquery gives:
-	// the value of its one column in the first row that it gives, or NULL if it gives no row. SQLite
+	// the value of its one column in the first row that it gives, or NULL if it gives no row. If it gives
+	// more than one row, the engine fails with engine.ErrSubqueryRows. SQLite
 	// computes it once, from the rows as they are before the statement changes any, also when the
 	// subquery reads the table that an update or a delete changes. A condition of [OpExists] holds
 	// where its subquery gives a row.

@@ -287,6 +287,32 @@ func difference(a, b stmt.Statement) string {
 		}
 		names(a.Columns, b.Columns, "returned column")
 	}
+	results := func(a, b []stmt.ResultColumn) {
+		switch {
+		case (a == nil) != (b == nil):
+			diffs = append(diffs, "results or none")
+			return
+		case len(a) != len(b):
+			diffs = append(diffs, "number of results")
+			return
+		}
+		for i := range a {
+			ar, br := a[i], b[i]
+			if ar.Star != br.Star {
+				diffs = append(diffs, "result star")
+			}
+			if ar.Column.Value != br.Column.Value {
+				diffs = append(diffs, "result column name")
+			}
+			values([]stmt.Term{ar.Value}, []stmt.Term{br.Value})
+			if ar.Alias.Value != br.Alias.Value {
+				diffs = append(diffs, "result alias")
+			}
+			if ar.Text != br.Text {
+				diffs = append(diffs, "result text")
+			}
+		}
+	}
 	switch a := a.(type) {
 	case *stmt.CreateTable:
 		b := b.(*stmt.CreateTable)
@@ -337,6 +363,7 @@ func difference(a, b stmt.Statement) string {
 			diffs = append(diffs, "table name")
 		}
 		names(a.Columns, b.Columns, "result column")
+		results(a.Results, b.Results)
 		conditions(a.Where, b.Where)
 		var ao, bo []stmt.Name
 		for _, c := range a.OrderBy {
@@ -350,6 +377,9 @@ func difference(a, b stmt.Statement) string {
 			for i := range a.OrderBy {
 				if a.OrderBy[i].Descending != b.OrderBy[i].Descending {
 					diffs = append(diffs, "direction")
+				}
+				if a.OrderBy[i].Result != b.OrderBy[i].Result {
+					diffs = append(diffs, "ordering result")
 				}
 			}
 		}
@@ -429,7 +459,8 @@ func difference(a, b stmt.Statement) string {
 // sameExpression reports whether a and b are the same expression, ignoring spans.
 func sameExpression(a, b stmt.Expression) bool {
 	if a.Kind != b.Kind || a.Parameter != b.Parameter || a.Column.Value != b.Column.Value ||
-		a.Table.Value != b.Table.Value || a.Function != b.Function || len(a.Operands) != len(b.Operands) {
+		a.Table.Value != b.Table.Value || a.Function != b.Function ||
+		a.Operator != b.Operator || a.Subquery != b.Subquery || len(a.Operands) != len(b.Operands) {
 		return false
 	}
 	if (a.Value == nil) != (b.Value == nil) || a.Value != nil && show(a.Value) != show(b.Value) {
@@ -531,6 +562,51 @@ func TestDifference(t *testing.T) {
 			a:    "insert into t (k, v) values (1, 2) on conflict (k) do update set v = 3 where v = 1",
 			b:    "insert into t (k, v) values (1, 2) on conflict (k) do update set v = 3 where v = 2",
 		},
+		{
+			name: "Select.Results presence",
+			a:    "select * from t",
+			b:    "select *, * from t",
+		},
+		{
+			name: "Select.Results length",
+			a:    "select 1 from t",
+			b:    "select 1, 2 from t",
+		},
+		{
+			name: "Select.Results star vs value",
+			a:    "select *, 1 from t",
+			b:    "select 1, * from t",
+		},
+		{
+			name: "Select.Results column name",
+			a:    "select v as n from t",
+			b:    "select w as n from t",
+		},
+		{
+			name: "Select.Results value",
+			a:    "select 1 as n from t",
+			b:    "select 2 as n from t",
+		},
+		{
+			name: "Select.Results alias",
+			a:    "select v as n from t",
+			b:    "select v as m from t",
+		},
+		{
+			name: "Select.Results text",
+			a:    "select v + 1 from t",
+			b:    "select (v + 1) from t",
+		},
+		{
+			name: "ExprCompare operator",
+			a:    "select v = 1 as n from t",
+			b:    "select v < 1 as n from t",
+		},
+		{
+			name: "ExprIsNull vs IS NOT NULL",
+			a:    "select v is null as n from t",
+			b:    "select v is not null as n from t",
+		},
 	}
 
 	for _, test := range differs {
@@ -542,6 +618,29 @@ func TestDifference(t *testing.T) {
 			is.True(t, !strings.HasPrefix(gotRev, "the same "), gotRev)
 		})
 	}
+
+	t.Run("should report a difference for OrderColumn.Result", func(t *testing.T) {
+		a := parse(t, "select v + 1 as n from t order by n").(*stmt.Select)
+		b := *a
+		b.OrderBy = slices.Clone(a.OrderBy)
+		b.OrderBy[0].Result = 0
+		got := difference(a, &b)
+		is.True(t, !strings.HasPrefix(got, "the same "), got)
+		gotRev := difference(&b, a)
+		is.True(t, !strings.HasPrefix(gotRev, "the same "), gotRev)
+	})
+
+	t.Run("should report a difference for ExprExists subquery index", func(t *testing.T) {
+		a := parse(t, "select exists (select k from u) as a, exists (select k from w) as b").(*stmt.Select)
+		b := *a
+		b.Results = slices.Clone(a.Results)
+		b.Results[0].Value.Expression.Subquery = 2
+		b.Results[1].Value.Expression.Subquery = 1
+		got := difference(a, &b)
+		is.True(t, !strings.HasPrefix(got, "the same "), got)
+		gotRev := difference(&b, a)
+		is.True(t, !strings.HasPrefix(gotRev, "the same "), gotRev)
+	})
 
 	same := []struct {
 		name string
@@ -576,6 +675,11 @@ func TestDifference(t *testing.T) {
 			name: "insert with conflict",
 			a:    "insert into t (k, v) values (1, 2) on conflict (k) do update set v = excluded.v + 1 where excluded.v is not null",
 			b:    "INSERT INTO t (k, v) VALUES (1, 2) ON CONFLICT (k) DO UPDATE SET v = (excluded.v + 1) WHERE excluded.v IS NOT NULL",
+		},
+		{
+			name: "select with results, order by alias, and exists",
+			a:    "select v + 1 as n, v is not null as b, exists (select k from u) as e from t order by n",
+			b:    "SELECT (v + 1) AS n, v IS NOT NULL AS b, EXISTS (SELECT k FROM u) AS e FROM t ORDER BY n",
 		},
 	}
 
@@ -839,6 +943,7 @@ var nearMisses = map[string][]string{
 		"select %[2]v x from %[1]v",
 		"select %[1]v.%[2]v from %[1]v",
 		"select main.%[1]v.%[2]v from %[1]v",
+		"select (%[2]v) from %[1]v",
 		"select %[2]v collate nocase from %[1]v",
 		"select %[2]v isnull from %[1]v",
 		"select * from %[1]v where %[2]v isnull",

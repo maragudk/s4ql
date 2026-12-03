@@ -1724,6 +1724,9 @@ type anyTable struct {
 func newAnyTable(name string, names []stmt.Name) anyTable {
 	a := anyTable{name: name, index: map[string]int{}}
 	for _, n := range names {
+		if n.Value == "" {
+			panic("newAnyTable: empty column name")
+		}
 		if _, ok := a.index[n.Fold()]; !ok {
 			a.index[n.Fold()] = len(a.names)
 			a.names = append(a.names, swapCase(n.Value))
@@ -1765,6 +1768,9 @@ func (a anyTable) rows(src string, where []stmt.Condition, args []stmt.Value, le
 func (a anyTable) pools(where []stmt.Condition, args []stmt.Value) [][]stmt.Value {
 	pools := make([][]stmt.Value, len(a.names))
 	for _, c := range where {
+		if c.Column.Raw == "" {
+			continue
+		}
 		i := a.index[c.Column.Fold()]
 		if pools[i] == nil {
 			pools[i] = []stmt.Value{stmt.Null{}, stmt.Integer(math.MinInt64), stmt.Text(""), stmt.Blob{}}
@@ -1773,7 +1779,7 @@ func (a anyTable) pools(where []stmt.Condition, args []stmt.Value) [][]stmt.Valu
 		case c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull:
 		case c.Value.Parameter > 0:
 			pools[i] = append(pools[i], around(args[c.Value.Parameter-1])...)
-		default:
+		case c.Value.Value != nil:
 			pools[i] = append(pools[i], around(c.Value.Value)...)
 		}
 	}
@@ -1982,12 +1988,26 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 			listed = append(listed, expressionColumns(r.Value.Expression)...)
 		}
 	}
-	checkLiterals(t, open, src, append(values, conditionValues(s.Where)...))
+	values = append(values, conditionValues(s.Where)...)
+	values = append(values, s.Limit)
+	for _, q := range s.Subqueries {
+		for _, r := range q.Results {
+			values = append(values, r.Value)
+		}
+		values = append(values, conditionValues(q.Where)...)
+		values = append(values, q.Limit)
+	}
+	checkLiterals(t, open, src, values)
 	checkExprLiterals(t, open, src, expressions)
 
 	args := whereArgs(src, s.Parameters())
 	if s.Limit.Parameter > 0 {
 		args[s.Limit.Parameter-1] = limitArg(src)
+	}
+	for _, q := range s.Subqueries {
+		if q.Limit.Parameter > 0 {
+			args[q.Limit.Parameter-1] = limitArg(src)
+		}
 	}
 	// ordered are the columns that ORDER BY orders by, also behind an alias.
 	var ordered []stmt.Name
@@ -2023,7 +2043,9 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 	}
 	main := append(slices.Clone(listed), ordered...)
 	for _, c := range s.Where {
-		main = append(main, c.Column)
+		if c.Column.Raw != "" {
+			main = append(main, c.Column)
+		}
 		if c.Expression.Present() {
 			main = append(main, expressionColumns(c.Expression)...)
 		}
@@ -2040,6 +2062,7 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 		rows [][]stmt.Value
 	}
 	var all []filled
+	byFold := map[string]filled{}
 	for i, f := range folds {
 		tb := tables[f]
 		a := newAnyTable(swapCase(tb.name.Value), tb.named)
@@ -2060,16 +2083,31 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 				least = 30
 			}
 		}
-		all = append(all, filled{a: a, rows: whereRows(src, pools, a.key, least)})
+		item := filled{a: a, rows: whereRows(src, pools, a.key, least)}
+		all = append(all, item)
+		byFold[f] = item
 	}
 	a := all[0].a
+	starScalar := false
+	for _, c := range s.Where {
+		if c.Value.Subquery == 0 || c.Operator == stmt.OpExists {
+			continue
+		}
+		q := s.Subqueries[c.Value.Subquery-1]
+		if q.Columns == nil && len(byFold[q.Table.Fold()].a.names) > 1 {
+			starScalar = true
+			break
+		}
+	}
 	readWith := func(sql string, args []stmt.Value) ([]string, [][]stmt.Value, error) {
 		d := open(t)
 		for _, f := range all {
 			d.must(f.a.create(f.a.names))
 			d.insert(f.a.name, f.rows)
 		}
-		is.Equal(t, d.parameters(sql), len(args), sql)
+		if !starScalar {
+			is.Equal(t, d.parameters(sql), len(args), sql)
+		}
 		return d.run(sql, args)
 	}
 
@@ -2087,7 +2125,12 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 		}
 	}
 	gotNames, got, err := readWith(src, args)
-	is.Equal(t, fmt.Sprint(wantNames), fmt.Sprint(gotNames), src)
+	if starScalar {
+		sqliteError(t, src, err, 1, "row value misused")
+	} else {
+		is.NotError(t, err, src)
+		is.Equal(t, fmt.Sprint(wantNames), fmt.Sprint(gotNames), src)
+	}
 
 	// The text with every operator in parentheses, and ORDER BY by what each column of it orders by. A
 	// value behind an alias is written again, with its ? after those before ORDER BY.
@@ -2107,6 +2150,11 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 			switch {
 			case r.Column.Raw != "":
 				by = quote(r.Column.Value)
+			case r.Value.Expression.Kind == stmt.ExprExists:
+				by = term(r.Value)
+				for _, p := range selectParameters(s.Subqueries[r.Value.Expression.Subquery-1]) {
+					refArgs = append(refArgs, args[p-1])
+				}
 			case r.Value.Expression.Present():
 				by = parenthesized(r.Value.Expression)
 				for _, n := range nodesOf(r.Value.Expression) {
@@ -2154,6 +2202,43 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 	}
 }
 
+// selectParameters of the subquery q, in the order in which [canonical] writes its ?.
+func selectParameters(q stmt.Select) []int {
+	var params []int
+	addTerm := func(v stmt.Term) {
+		if v.Parameter > 0 {
+			params = append(params, v.Parameter)
+		}
+		if v.Expression.Present() {
+			for _, n := range nodesOf(v.Expression) {
+				if n.Kind == stmt.ExprParameter {
+					params = append(params, n.Parameter)
+				}
+			}
+		}
+	}
+	for _, r := range q.Results {
+		addTerm(r.Value)
+	}
+	for _, c := range q.Where {
+		if c.ValueFirst {
+			addTerm(c.Value)
+			if c.Expression.Present() {
+				addTerm(stmt.Term{Expression: c.Expression})
+			}
+		} else {
+			if c.Expression.Present() {
+				addTerm(stmt.Term{Expression: c.Expression})
+			}
+			addTerm(c.Value)
+		}
+	}
+	if q.Limit.Parameter > 0 {
+		params = append(params, q.Limit.Parameter)
+	}
+	return params
+}
+
 // withoutFromReads counts the selects without FROM that [checkWithoutFrom] ran to a row, so that a
 // test can see that the check compares a row.
 var withoutFromReads atomic.Int64
@@ -2177,7 +2262,7 @@ func checkWithoutFrom(t testing.TB, open func(testing.TB) *db, src string, s *st
 		results = []stmt.ResultColumn{{Star: true}}
 	}
 	var values []stmt.Term
-	var expressions []stmt.Expression
+	expressions, _ := expressionsOf(s)
 	var named []stmt.Name
 	star := false
 	for _, r := range results {
@@ -2191,25 +2276,55 @@ func checkWithoutFrom(t testing.TB, open func(testing.TB) *db, src string, s *st
 			named = append(named, expressionColumns(r.Value.Expression)...)
 		}
 	}
+	for _, q := range s.Subqueries {
+		for _, r := range q.Results {
+			values = append(values, r.Value)
+		}
+		values = append(values, conditionValues(q.Where)...)
+		values = append(values, q.Limit)
+	}
 	checkLiterals(t, open, src, values)
 	checkExprLiterals(t, open, src, expressions)
 
 	args := whereArgs(src, s.Parameters())
+	for _, q := range s.Subqueries {
+		if q.Limit.Parameter > 0 {
+			args[q.Limit.Parameter-1] = limitArg(src)
+		}
+	}
+	type tableOf struct {
+		name  stmt.Name
+		named []stmt.Name
+	}
+	var folds []string
+	tables := map[string]*tableOf{}
+	for _, q := range s.Subqueries {
+		f := q.Table.Fold()
+		if tables[f] == nil {
+			folds = append(folds, f)
+			tables[f] = &tableOf{name: q.Table}
+		}
+		tables[f].named = append(tables[f].named, subqueryNames(q)...)
+	}
 	runWith := func(sql string) ([]string, [][]stmt.Value, error) {
 		d := open(t)
 		if named != nil {
-			a := newAnyTable("t", named)
+			cols := slices.Clone(named)
+			if tb := tables["t"]; tb != nil {
+				cols = append(cols, tb.named...)
+			}
+			a := newAnyTable("t", cols)
 			d.must(a.create(a.names))
 		}
-		// The tables of the subqueries of EXISTS, each with a row of NULL, but where they share a name.
-		made := map[string]bool{"t": named != nil}
-		for _, q := range s.Subqueries {
-			if !made[q.Table.Fold()] {
-				made[q.Table.Fold()] = true
-				a := newAnyTable(swapCase(q.Table.Value), subqueryNames(q))
-				d.must(a.create(a.names))
-				d.must(fmt.Sprintf("insert into %v (%v) values (1)", quote(a.name), quote(a.names[a.key])))
+		// The tables of the subqueries of EXISTS, each with a row of NULL.
+		for _, f := range folds {
+			if named != nil && f == "t" {
+				continue
 			}
+			tb := tables[f]
+			a := newAnyTable(swapCase(tb.name.Value), tb.named)
+			d.must(a.create(a.names))
+			d.must(fmt.Sprintf("insert into %v (%v) values (1)", quote(a.name), quote(a.names[a.key])))
 		}
 		names, rows, err := d.run(sql, args)
 		if err == nil {
@@ -2226,6 +2341,7 @@ func checkWithoutFrom(t testing.TB, open func(testing.TB) *db, src string, s *st
 		sqliteError(t, src, err, 1, noSuchColumn(named[0]))
 		return
 	}
+	is.NotError(t, err, src)
 	var wantNames []string
 	for _, r := range results {
 		if r.Alias.Raw != "" {
@@ -2667,7 +2783,9 @@ func checkSubqueries(t testing.TB, open func(testing.TB) *db, src string, s stmt
 		}
 		tb.named = append(tb.named, named...)
 		for _, c := range where {
-			tb.named = append(tb.named, c.Column)
+			if c.Column.Raw != "" {
+				tb.named = append(tb.named, c.Column)
+			}
 		}
 		tb.where = append(tb.where, where...)
 		return tb
@@ -2677,6 +2795,9 @@ func checkSubqueries(t testing.TB, open func(testing.TB) *db, src string, s stmt
 		named := subqueryNames(q)
 		tb := add(q.Table, named, q.Where)
 		tb.selected = append(tb.selected, q.Columns...)
+		for _, r := range q.Results {
+			terms = append(terms, r.Value)
+		}
 		terms = append(terms, q.Limit)
 		terms = append(terms, conditionValues(q.Where)...)
 	}
@@ -2949,6 +3070,8 @@ func bind(s *sqlite.Stmt, values []stmt.Value) error {
 			err = s.BindBlob(i+1, v)
 		case stmt.Null:
 			err = s.BindNull(i + 1)
+		default:
+			panic(fmt.Sprintf("bind: %T", v))
 		}
 		if err != nil {
 			return err
@@ -3196,6 +3319,29 @@ func checkSelectPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select,
 			t.Fatalf("%q: ORDER BY %q at %v", src, c.Name.Raw, c.Name.Offset)
 		}
 		end = c.Name.Offset + len(c.Name.Raw)
+		if c.Result < 0 || c.Result > len(s.Results) {
+			t.Fatalf("%q: ORDER BY %q has Result %v for %v result columns", src, c.Name.Raw, c.Result, len(s.Results))
+		}
+		want := 0
+		for i, r := range s.Results {
+			if r.Alias.Raw != "" && r.Alias.Fold() == c.Name.Fold() {
+				want = i + 1
+				break
+			}
+		}
+		if c.Result != want {
+			t.Fatalf("%q: ORDER BY %q has Result %v, want %v", src, c.Name.Raw, c.Result, want)
+		}
+		if c.Result > 0 {
+			if s.Results[c.Result-1].Star {
+				t.Fatalf("%q: ORDER BY %q points to *", src, c.Name.Raw)
+			}
+			for _, r := range s.Results[:c.Result-1] {
+				if r.Star {
+					t.Fatalf("%q: ORDER BY %q has Result %v after *", src, c.Name.Raw, c.Result)
+				}
+			}
+		}
 		columns = append(columns, c.Name)
 	}
 	checkOnce(t, src, columns)
@@ -3964,6 +4110,11 @@ func expressionsOf(s stmt.Statement) ([]stmt.Expression, []stmt.Name) {
 	}
 	add(table, where)
 	for _, q := range subqueries {
+		for _, r := range q.Results {
+			if r.Value.Expression.Present() {
+				expressions, tables = append(expressions, r.Value.Expression), append(tables, q.Table)
+			}
+		}
 		add(q.Table, q.Where)
 	}
 	return expressions, tables
@@ -4018,7 +4169,7 @@ func checkExpressions(t testing.TB, open func(testing.TB) *db, src string, s stm
 	conditions := slices.Clone(where)
 	for _, q := range subqueries {
 		all = append(all, q.Table)
-		named = append(append(named, q.Columns...), orderNames(q.OrderBy)...)
+		named = append(named, subqueryNames(q)...)
 		conditions = append(conditions, q.Where...)
 	}
 	for _, c := range conditions {
@@ -4346,5 +4497,99 @@ func TestCreateTable_ColumnsError(t *testing.T) {
 	t.Run("should count the parameters of the defaults that are not constant", func(t *testing.T) {
 		is.Equal(t, 0, check("create table t (k int primary key, v int default (k), w int default (1 + 1)) strict, without rowid").Parameters())
 		is.Equal(t, 4, check("create table t (k int primary key default (?), v int default (? + ?), w int default (exists (select * from u where a = ?))) strict, without rowid").Parameters())
+	})
+}
+
+func TestCheckMeaning_selectList(t *testing.T) {
+	check := func(t *testing.T, sqls ...string) {
+		t.Helper()
+		for _, sql := range sqls {
+			o, s := verify(t, sql)
+			is.Equal(t, supported, o, sql)
+			is.True(t, s != nil, sql)
+		}
+	}
+
+	t.Run("should check SELECT with EXISTS alias in ORDER BY", func(t *testing.T) {
+		check(t,
+			"select exists (select * from u) as e from t order by e",
+			"select exists (select k from u where x = ?) as e from t order by e",
+			"select exists (select k from u where x = ? limit ?) as e from t order by e",
+		)
+	})
+
+	t.Run("should check SELECT with ORDER BY alias invariants", func(t *testing.T) {
+		check(t,
+			"select v + 1 as n, w + 1 as n from t order by n",
+			"select v + 1 as n, * from t order by n, w",
+			"select *, v + 1 as n from t order by w",
+		)
+	})
+
+	t.Run("should check SELECT with Results and star scalar subquery", func(t *testing.T) {
+		check(t,
+			"select v + 1 from t where v = (select * from u where x = 1)",
+			"select v, 1 from t where v = (select * from t)",
+			"select v + 1 from t where v = (select * from u)",
+		)
+	})
+
+	t.Run("should check SELECT with Results and expression or EXISTS WHERE", func(t *testing.T) {
+		check(t,
+			"select v + 1 from t where v + 1 = 2",
+			"select *, 1 from t where v + 1 = 2",
+			"select v + 1 from t where v = w + 1",
+			"select v + 1 from t where exists (select k from u)",
+			"select * from t where exists (select k from u)",
+			"select * from t where exists (select w, v + 1 from u)",
+		)
+	})
+
+	t.Run("should check SELECT with Results and subquery LIMIT parameter", func(t *testing.T) {
+		check(t,
+			"select v + 1 from t where v = (select k from u limit ?)",
+			"select v + 1 from t where v = (select kkk from u123 limit ?)",
+			"select exists (select k from u where x = 1 limit ?)",
+			"select exists (select kk from uu where x = 1 limit ?)",
+		)
+	})
+
+	t.Run("should check SELECT without FROM with two EXISTS subqueries on one table", func(t *testing.T) {
+		check(t,
+			"select exists (select a from u), exists (select b from u)",
+			"select exists (select a from u), exists (select b from U)",
+		)
+	})
+
+	t.Run("should skip conditions without a column or literal in anyTable.pools", func(t *testing.T) {
+		a := newAnyTable("T", []stmt.Name{{Raw: "v", Value: "v"}})
+		where := []stmt.Condition{
+			{Operator: stmt.OpExists, Value: stmt.Term{Subquery: 1}},
+			{
+				Expression: stmt.Expression{Kind: stmt.ExprAdd, Operands: []stmt.Expression{
+					{Kind: stmt.ExprColumn, Column: stmt.Name{Raw: "v", Value: "v"}},
+					{Kind: stmt.ExprValue, Value: stmt.Integer(1)},
+				}},
+				Operator: stmt.OpEqual,
+				Value:    stmt.Term{Value: stmt.Integer(2)},
+			},
+			{Column: stmt.Name{Raw: "v", Value: "v"}, Operator: stmt.OpEqual, Value: stmt.Term{Subquery: 1}},
+			{
+				Column:   stmt.Name{Raw: "v", Value: "v"},
+				Operator: stmt.OpEqual,
+				Value: stmt.Term{Expression: stmt.Expression{Kind: stmt.ExprAdd, Operands: []stmt.Expression{
+					{Kind: stmt.ExprColumn, Column: stmt.Name{Raw: "v", Value: "v"}},
+					{Kind: stmt.ExprValue, Value: stmt.Integer(1)},
+				}}},
+			},
+		}
+		pools := a.pools(where, nil)
+		is.True(t, pools[a.key] == nil)
+		for _, pool := range pools {
+			for _, v := range pool {
+				is.True(t, v != nil)
+				_ = literal(v)
+			}
+		}
 	})
 }
