@@ -204,7 +204,7 @@ var aliases = []string{"n", "e", "x1", `"n"`, "N", `"two words"`}
 // list has from one to four result columns: * one time in sixteen, a column of the shape three times
 // in sixteen, an earlier result column again one time in sixteen, and otherwise a value, as
 // [Sequence.listValue] draws it. One result column in two that is not * has an alias, as
-// [Sequence.alias] draws it. One select in three of a table with a column of a number gets, at the
+// [Sequence.alias] draws it. Two selects in three of a table with a column of a number get, at the
 // end, a division that fails at the row of a value that an insert gave the column, as
 // [Sequence.divisionAtRow] draws it, with an alias one time in two, kept in atRow, and then one time
 // in two no WHERE but its EXISTS, as [Sequence.existsHooks] says. The select list is
@@ -501,9 +501,9 @@ func (q *Sequence) listComparison(r Rand, table stmt.Name, shape []stmt.Column) 
 // existsSelect draws the select of an EXISTS of a statement of table, which it adds to the selects of
 // the subqueries of the statement, and gives its number there: of table one time in two, and
 // otherwise of any name of a table of the sequence, which may name no table or an empty one; with a
-// select list of *, a column, or a value; one time in two a WHERE as [Sequence.conditions] draws it,
-// one time in eight one that no row passes, and one time in six one that fails for some rows, as
-// [Sequence.failing] draws it; and one time in eight an ORDER BY of the key and a LIMIT from 0 to 2,
+// select list of *, a column, or a value; three times in eight a WHERE as [Sequence.conditions] draws
+// it, one time in eight one that no row passes, and one time in eight one that fails for some rows,
+// as [Sequence.failing] draws it; and one time in eight an ORDER BY of the key and a LIMIT from 0 to 2,
 // or one time in four of those, as a fault of the area, an ORDER BY that lacks the key.
 func (q *Sequence) existsSelect(r Rand, table stmt.Name) int {
 	name := table

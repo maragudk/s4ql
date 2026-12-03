@@ -268,6 +268,8 @@ func walkQuery(t *testing.T, rows ...string) func(src string, args []any) ([]str
 func TestFirstFailure(t *testing.T) {
 	full := walkTable
 	full.Access = stmttest.Access{Full: true}
+	twoPass := full
+	twoPass.TwoPass = true
 	positiveA := walkTable
 	positiveA.Access = stmttest.Access{Index: "u_a", Lower: int64(0), LowerOpen: true}
 	positiveA.Range = []stmt.Condition{{Column: stmt.Name{Value: "a"}, Operator: stmt.OpGreater, Value: stmt.Term{Value: stmt.Integer(0)}}}
@@ -357,6 +359,16 @@ func TestFirstFailure(t *testing.T) {
 			name:   "should evaluate the WHERE of every row first for an update with RETURNING",
 			src:    "update u set b = 10 / b where 100 / a > 0 returning *",
 			access: &full,
+			rows:   []string{"(1, 10, 1, 0)", "(2, 10, 0, 0)", "(3, 0, 0, 0)"},
+			want: func(src string) *stmttest.Failure {
+				f := at(src, "100 / a", expr.ErrDivisionByZero, stmt.ExprDivide, "3", true, 0)
+				return &f
+			},
+		},
+		{
+			name:   "should evaluate the WHERE of every row first for an update read in two passes",
+			src:    "update u set b = 10 / b where 100 / a > 0",
+			access: &twoPass,
 			rows:   []string{"(1, 10, 1, 0)", "(2, 10, 0, 0)", "(3, 0, 0, 0)"},
 			want: func(src string) *stmttest.Failure {
 				f := at(src, "100 / a", expr.ErrDivisionByZero, stmt.ExprDivide, "3", true, 0)

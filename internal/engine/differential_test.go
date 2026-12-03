@@ -1087,7 +1087,8 @@ type pair struct {
 	readOnly bool
 	// other is a second instance of the engine, of the kind of i, that runs every call of the pair and
 	// reads the rows another way: by a path that [otherPaths] gives where the engine of i reads as the
-	// rules choose, and as the rules choose where it reads every row. See [pair.bothWays].
+	// rules choose, and as the rules choose where it reads every row. See [pair.bothWays]. A statement
+	// that [pair.checkListed] judges runs on it by the rules' path.
 	other *instance
 	// listedTooBig is set by [pair.listedOutcome] where a write gave `string or blob too big` that the
 	// walk does not decide, which [pair.checkListed] then compares with SQLite's answer.
@@ -5198,14 +5199,14 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		`insert into "foo BAR" values (7) on conflict ("bar""X") do nothing returning *`,
 		"insert into t1 values (-1) on conflict (V1) do update set w = 1 where excluded.v1 * 9223372036854775807 > 0",
 		"insert into t1 values (1) on conflict (v1) do update set w = lower(?) || hex(excluded.v1) where ? || '' = lower(w) returning *",
-		// Expressions and aliases in the select list, which the pair judges by [pair.checkSelectList].
+		// Expressions and aliases in the select list, which the pair judges by [pair.checkListed].
 		"select 1 from t1",
 		"select v1 + 1, *, v1 as n from t1 where v1 > ?",
 		"select v1 as n from t1 order by n limit 1",
 		"select v1 || 'x' from t1",
 		"select 6 / (v1 - v1) as n from t1 order by n",
 		"select v1 + 1 as n from t1 where n > 0",
-		// A select without FROM, which the pair judges by [pair.checkSelectList], or as any other
+		// A select without FROM, which the pair judges by [pair.checkListed], or as any other
 		// statement where SQLite gives `no tables specified` or `no such column`.
 		"select 1",
 		"select ? + 1 as n, lower(?), null",

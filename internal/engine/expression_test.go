@@ -212,7 +212,7 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 		if constant {
 			return excuse, ""
 		}
-		if decided, why := p.writeOrder(c, s, args, got); decided {
+		if decided, why := p.writeOrder(c, s, args, got, false); decided {
 			if why != "" {
 				return excuse, fmt.Sprintf("%q with the arguments %#v: the engine gives %q, and %v", c.Src, args, got.message, why)
 			}
@@ -223,7 +223,7 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 		}
 		return excuse, ""
 	case "":
-		if decided, why := p.writeOrder(c, s, args, got); decided {
+		if decided, why := p.writeOrder(c, s, args, got, false); decided {
 			if why != "" {
 				return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and %v", c.Src, args, got, why)
 			}
@@ -233,7 +233,7 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 			return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and %v", c.Src, args, got, due)
 		}
 	default:
-		if _, why := p.writeOrder(c, s, args, got); why != "" {
+		if _, why := p.writeOrder(c, s, args, got, false); why != "" {
 			return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and %v", c.Src, args, got, why)
 		}
 	}
@@ -648,16 +648,17 @@ const (
 // be the first failure, at its operator, of its kind, and the engine must give the first failure,
 // an evaluation error, `string or blob too big` for a text that is too long, which carries no
 // operator, or a NOT NULL constraint of its column, where the walk finds one. It reports
-// whether the rules decide the call, and what is wrong, or "". A select, a statement with a
-// subquery, and a write in a read-only transaction, which computes nothing, are not decided; nor,
-// each counted, a write that gave `string or blob too big` where the walk's first failure is no text
-// that is too long, but the new record of a row that it changes before that failure may be, whose
-// length the walk does not model exactly; one whose access the model does not take; one of an
-// instance that reads by a path or in a
+// whether the rules decide the call, and what is wrong, or "". Where twoPass, s is an update whose
+// subqueries have been replaced by their values, which the engine reads in two passes, as
+// [stmttest.WriteAccess] says. A select, a statement with a subquery, and a write in a read-only
+// transaction, which computes nothing, are not decided; nor, each counted, a write that gave `string
+// or blob too big` where the walk's first failure is no text that is too long, but the new record of
+// a row that it changes before that failure may be, whose length the walk does not model exactly;
+// one whose access the model does not take; one of an instance that reads by a path or in a
 // direction that the test forces; one whose walk SQLite refuses, as for more arguments or a deeper
 // expression than it takes; and an update that sets the key and gave `UNIQUE constraint failed`
 // after it changed a row before the walk's first failure, whose new key the walk does not look up.
-func (p *pair) writeOrder(c stmttest.Call, s stmt.Statement, args []any, got answer) (bool, string) {
+func (p *pair) writeOrder(c stmttest.Call, s stmt.Statement, args []any, got answer, twoPass bool) (bool, string) {
 	switch s.(type) {
 	case *stmt.Update, *stmt.Delete:
 	default:
@@ -672,6 +673,7 @@ func (p *pair) writeOrder(c stmttest.Call, s stmt.Statement, args []any, got ans
 	var access *stmttest.WriteAccess
 	if sel, selArgs := stmttest.SelectOf(s, args); sel != nil && !forced {
 		if a, ok := p.modelAccess(sel, selArgs); ok {
+			a.TwoPass = twoPass
 			access = &a
 		}
 	}

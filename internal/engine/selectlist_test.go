@@ -28,9 +28,9 @@ func listedStatement(s stmt.Statement) bool {
 	return ok && sel.Results != nil || hasExists(s)
 }
 
-// checkListed runs the call c of the statement s, as [listedStatement] says, on the instance and on
-// the other instance, both by the rules, and judges each by s4ql's rules, independently of the
-// engine, with what SQLite gives on the state before the call:
+// checkListed runs the call c of the statement s, as [listedStatement] says, on the instance, by its
+// path, and on the other instance, by the rules' path, and judges each by s4ql's rules,
+// independently of the engine, with what SQLite gives on the state before the call:
 //
 //   - The arguments are judged as [checkArguments] says. A text that SQLite does not prepare must
 //     give SQLite's error, and so must a write in a read-only transaction.
@@ -85,7 +85,7 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 	_, isSelect := s.(*stmt.Select)
 	if se := o.prepare(t, c.Src); se != nil || len(args) != s.Parameters() {
 		if se != nil && se.Message == "string or blob too big" && len(args) == s.Parameters() {
-			if named := namedRefusals(listedRefusals(t, o, s, args)); len(named) > 0 {
+			if named := namedRefusals(slices.Concat(arithmeticRefusals(t, o, s, args, p.readOnly), listedRefusals(t, o, s, args))); len(named) > 0 {
 				// s4ql's refusals of a name of the WHERE come before a name of a result column longer than the
 				// length limit, which SQLite refuses as it prepares the statement.
 				for _, a := range []answer{got, all} {
@@ -209,8 +209,8 @@ func listedRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any) []str
 	return stmttest.SelectListRefusals(name, columns, s, args, func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) })
 }
 
-// namedRefusals of refusals, as [listedRefusals] gives them: those of a name, an alias in the WHERE or
-// a correlated name of a subquery, which s4ql gives after SQLite's errors of names and before
+// namedRefusals of refusals, as [listedRefusals] and [arithmeticRefusals] give them: those of a name,
+// an alias in the WHERE or a correlated name of a subquery, of EXISTS or scalar, which s4ql gives after SQLite's errors of names and before
 // SQLite's `string or blob too big` of a name of a result column.
 func namedRefusals(refusals []string) []string {
 	return slices.DeleteFunc(refusals, func(r string) bool {
@@ -283,6 +283,9 @@ func (p *pair) listedOutcome(c stmttest.Call, s stmt.Statement, args []any, a an
 		case computed != nil:
 			v := computed[scalars]
 			scalars++
+			if failures != nil {
+				return fmt.Sprintf("the engine computes %v for subquery %v, and by the rules it fails, %v", valueText(t, v), j+1, failures[0])
+			}
 			if values != nil && !slices.Contains(values, valueText(t, v)) {
 				return fmt.Sprintf("the engine computes %v for subquery %v, and the rules %v", valueText(t, v), j+1, values)
 			}
@@ -314,23 +317,22 @@ func (p *pair) listedOutcome(c stmttest.Call, s stmt.Statement, args []any, a an
 		}
 		return p.listedExec(c, sel, args, a, map[bool]*instance{false: p.i, true: p.other}[other])
 	}
-	if a.err != evaluationError && a.err != tooBig {
-		return ""
-	}
 	if other {
 		saved := p.i
 		p.i = p.other
 		defer func() { p.i = saved }()
 	}
-	if decided, why := p.writeOrder(c, flat, args, a); decided {
+	decided, why := p.writeOrder(c, flat, args, a, true)
+	switch {
+	case decided:
 		return why
-	}
-	if a.err == tooBig {
+	case a.err == tooBig:
 		// A record that is too long, which the walk does not model, is judged by SQLite's answer.
 		p.listedTooBig = true
-		return ""
+	case a.err == evaluationError:
+		return p.justifyListed(flat, args, a.eval)
 	}
-	return p.justifyListed(flat, args, a.eval)
+	return ""
 }
 
 // justifyListed is [pair.justify] for a statement without a scalar subquery in the model of the
@@ -359,8 +361,9 @@ func hasExistsAt(s stmt.Statement, j int) bool {
 // subqueryOutcomes of the subquery q, of the index j, of the statement s of the call c with the
 // arguments args, on SQLite's state before the call: the texts of the values that it may give, as
 // [oracle.run] writes them, and the failures that it may give instead. An EXISTS gives 1, 0, or a
-// failure, as [stmttest.ExistsWalk] walks it forward, as every subquery reads, by the access that the model chooses
-// for its select, or by every row for the other instance and where the model chooses none. A scalar
+// failure, as [stmttest.ExistsWalk] walks it forward, as every subquery reads, by the access that the
+// model chooses for its select, or by every row where the instance's path is forced or the model
+// chooses none. A scalar
 // subquery gives what [subqueryFound] finds, or [engine.ErrSubqueryRows] where it finds two rows;
 // where that is not known, nil for both, which judges nothing.
 func (p *pair) subqueryOutcomes(c stmttest.Call, s stmt.Statement, j int, q stmt.Select, args []any, other bool) ([]string, []stmttest.Failure) {
