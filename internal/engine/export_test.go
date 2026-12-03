@@ -92,6 +92,13 @@ func (e *Engine) ObserveSubqueries(f func(context.Context, []*s4qlpb.Value) []*s
 	e.observe = f
 }
 
+// OnStatement calls f as each statement of the engine starts, before it can read the time of the
+// statement: an Exec, a Query, each statement of a text of several, and each statement of a
+// transaction.
+func (o *Options) OnStatement(f func()) {
+	o.started = &f
+}
+
 // Forced reports whether the engine e forces its statements to read by a path, as [Engine.SetPath]
 // and [Options.ScanAll] force one, other than the one that the rules choose, or to sort. A path that
 // forces only the direction of the scan reads as the rules choose.

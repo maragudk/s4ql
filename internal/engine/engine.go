@@ -81,6 +81,9 @@ type Options struct {
 	// path makes every statement read the rows of its table by one access, where the rules would
 	// choose one. The tests of this package set it, to show that every access gives the same rows.
 	path path
+	// started is the hook of the tests that is called as each statement starts, before it can read
+	// the time of the statement, or nil. It is a pointer, so that options stay comparable.
+	started *func()
 	// Directions, if not nil, is the seed of the directions in which the queries of the engine read
 	// their rows, forward or backward: see [Engine.reading]. With it the engine draws nothing from its
 	// host for a query, and two engines with one seed read their n-th queries in the same direction,
@@ -108,6 +111,8 @@ type Engine struct {
 	// observe is the hook of the tests that is given the values of the scalar subqueries of each
 	// statement, as [reading] says, or nil.
 	observe func(context.Context, []*s4qlpb.Value) []*s4qlpb.Value
+	// started is the hook of the tests of [Options.started], or nil.
+	started *func()
 	// kept holds the values of the subqueries of the planted bug keepValue, by the plan of each.
 	kept sync.Map
 }
@@ -127,7 +132,7 @@ func newEngine(d database, h host.Host, options Options) *Engine {
 	if _, off := tracer.(noop.Tracer); off {
 		tracer = nil
 	}
-	e := &Engine{db: d, host: h, log: log, tracer: tracer, bugs: options.bugs, path: options.path}
+	e := &Engine{db: d, host: h, log: log, tracer: tracer, bugs: options.bugs, path: options.path, started: options.started}
 	if options.Directions != nil {
 		e.seeded = true
 		e.draws.Store(*options.Directions)
@@ -561,7 +566,7 @@ func (c *Conn) write(ctx context.Context, r *report, p Plan, sql string, args []
 		// The planted bug: the statement runs with each integer argument plus one.
 		args = nextArgs(args)
 	}
-	s, err := buildSink(ctx, tx, p, args, b, e.db.lengthLimit(), r.clock, e.reading(false))
+	s, err := buildSink(ctx, tx, p, args, b, e.db.lengthLimit(), r.moment.now, e.reading(false))
 	if err != nil {
 		return built(p, err), nil, err
 	}
@@ -756,7 +761,7 @@ func (c *Conn) nothingToWrite(ctx context.Context, r *report, p Plan, args []*s4
 		}
 	}()
 	// The planted bug replaceExisting must reach the write transaction, where it replaces the table.
-	s, err := buildSink(ctx, readOnly{rt}, p, args, bugs{replaceExisting: c.e.bugs.replaceExisting}, c.e.db.lengthLimit(), r.clock, c.e.reading(false))
+	s, err := buildSink(ctx, readOnly{rt}, p, args, bugs{replaceExisting: c.e.bugs.replaceExisting}, c.e.db.lengthLimit(), r.moment.now, c.e.reading(false))
 	if _, ok := s.(nothing); err != nil || !ok {
 		return false, nil
 	}
@@ -797,7 +802,7 @@ func (c *Conn) checkOutside(ctx context.Context, r *report, p Plan, args []*s4ql
 	}
 	defer func() { _ = rt.end(ctx) }()
 	r.at(rt.position(), true)
-	s, err := buildSink(ctx, readOnly{rt}, p, args, bugs{}, c.e.db.lengthLimit(), r.clock, c.e.reading(false))
+	s, err := buildSink(ctx, readOnly{rt}, p, args, bugs{}, c.e.db.lengthLimit(), r.moment.now, c.e.reading(false))
 	if err != nil {
 		return err
 	}
@@ -869,7 +874,7 @@ func (c *Conn) query(ctx context.Context, r *report, q *Query, args []*s4qlpb.Va
 		}
 	}()
 	how := c.e.reading(true)
-	src, err := buildQuery(ctx, c.e.bugs.reader(tx), q, args, c.e.db.lengthLimit(), r.clock, how)
+	src, err := buildQuery(ctx, c.e.bugs.reader(tx), q, args, c.e.db.lengthLimit(), r.moment.now, how)
 	if err != nil {
 		return nil, err
 	}
