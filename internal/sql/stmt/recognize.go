@@ -56,6 +56,9 @@ type recognizer struct {
 	// subquery is not supported, and excluded whether excluded.c names a column of the row that the
 	// insert proposes there, which it does unless the table of the insert is named excluded.
 	doUpdate, excluded bool
+	// inDefault reports whether the recognizer reads the expression of a DEFAULT, which calls only the
+	// functions of [defaultFunctions].
+	inDefault bool
 }
 
 // stop is the panic with which the recognizer unwinds when the statement is not supported.
@@ -254,7 +257,7 @@ func (r *recognizer) column(d *ast.ColumnDef, key bool) Column {
 			r.take(k.Null)
 			c.NotNull = true
 		case *ast.DefaultConstraint:
-			if c.Default.Value != nil && r.isNext(k.Default) {
+			if c.Default.Present() && r.isNext(k.Default) {
 				// SQLite keeps the last DEFAULT of the column, and the text of the others.
 				r.reject("second DEFAULT")
 			}
@@ -273,7 +276,7 @@ func (r *recognizer) column(d *ast.ColumnDef, key bool) Column {
 // there, and converts it or refuses it when an insert stores it; by the exact types of an insert,
 // s4ql could never store a literal of another type than its column, so the declaration is not
 // supported. SQLite reads a name after DEFAULT, also one in quotes, as a string, and TRUE and FALSE
-// as 1 and 0; a DEFAULT in parentheses is an expression.
+// as 1 and 0; a DEFAULT in parentheses is an expression, as [recognizer.defaultExpression] reads it.
 func (r *recognizer) defaultValue(d *ast.DefaultConstraint, typ Type) Default {
 	start := r.at()
 	// A name is the token after DEFAULT, which the caller has taken, and an absent one has no text.
@@ -281,8 +284,7 @@ func (r *recognizer) defaultValue(d *ast.DefaultConstraint, typ Type) Default {
 		r.reject("TRUE or FALSE")
 	}
 	if d.LParen.Present() {
-		// Before value reads the expression inside, which may be a literal that it refuses for itself.
-		r.unexpected()
+		return r.defaultExpression(d, typ)
 	}
 	// Any other name is no literal, and value names it, the next token.
 	negative := false
@@ -295,6 +297,95 @@ func (r *recognizer) defaultValue(d *ast.DefaultConstraint, typ Type) Default {
 		panic(stop{&NotSupportedError{What: "DEFAULT of another type than its column", Offset: start}})
 	}
 	return Default{Value: v, Span: span}
+}
+
+// defaultFunctions are the functions that the expression of a DEFAULT may call: those that a commit
+// object has a value for, in the enumeration of the functions of its expressions. A function that
+// expressions have elsewhere is not supported in a DEFAULT until it is here.
+var defaultFunctions = map[Function]bool{FuncLower: true, FuncHex: true}
+
+// defaultExpression of the DEFAULT d of a column of the type typ, whose expression is in parentheses,
+// which count to [maxParentheses], at the opening one. What they hold is one of three things:
+//
+//   - A literal, with at most one - before a number, which is the default that the literal alone is,
+//     as [recognizer.defaultValue] reads it: SQLite keeps `default ('x')` as `'x'`.
+//   - An expression without a column and without a parameter, as [recognizer.expression] reads it
+//     for the value of an assignment, which is the [Default.Expression]. Its type, as [TypeOf] gives
+//     it, is that of the column, or the declaration is not supported, as for a literal; it calls no
+//     function outside [defaultFunctions]; and it has at most [MaxDefaultNodes] nodes.
+//   - A parameter, an expression with a column or a parameter, a subquery, or EXISTS, each as the pass
+//     reads it elsewhere. SQLite refuses each while it parses, once it has added the column, so the
+//     default is [Default.NotConstant], and the statement is supported, for the engine to refuse.
+//
+// A comparison, IS, AND, OR, and NOT, which SQLite takes in a DEFAULT, are no value of an assignment
+// either, and are not supported, each by the name that it has there.
+func (r *recognizer) defaultExpression(d *ast.DefaultConstraint, typ Type) Default {
+	start := r.at()
+	if r.parentheses == maxParentheses {
+		r.reject("parentheses deeper than 100")
+	}
+	r.take(d.LParen)
+	r.parentheses++
+	r.inDefault = true
+	before := r.parameters
+	var def Default
+	switch x := d.X.(type) {
+	case *ast.Subquery:
+		r.subquery(x)
+		def.NotConstant = true
+	case *ast.Exists:
+		r.existsSubquery(x, "expression deeper than SQLite's limit")
+		def.NotConstant = true
+	default:
+		if plainValue(d.X) {
+			t := r.term(d.X)
+			def.Value, def.NotConstant = t.Value, t.Parameter > 0
+			break
+		}
+		e, _ := r.expression(d.X, "expression deeper than SQLite's limit", anywhere)
+		if e.HasColumn() || e.parameters() > 0 {
+			def.NotConstant = true
+			break
+		}
+		def.Expression = e
+	}
+	r.inDefault = false
+	r.parentheses--
+	if def.NotConstant {
+		def.Parameters = r.parameters - before
+	}
+	// SQLite keeps the text between the parentheses, without the spaces at its ends, and with its
+	// comments.
+	def.Span = Span{Start: d.LParen.End(), End: d.RParen.Offset}
+	for def.Span.Start < def.Span.End && isSpace(r.src[def.Span.Start]) {
+		def.Span.Start++
+	}
+	for def.Span.Start < def.Span.End && isSpace(r.src[def.Span.End-1]) {
+		def.Span.End--
+	}
+	switch {
+	case def.Value != nil && !takes(typ, def.Value), def.Expression.Present() && !holds(typ, TypeOf(def.Expression)):
+		panic(stop{&NotSupportedError{What: "DEFAULT of another type than its column", Offset: start}})
+	case def.Expression.Present() && def.Expression.nodes() > MaxDefaultNodes:
+		panic(stop{&NotSupportedError{What: "DEFAULT of more than 10,000 literals, operators, and calls", Offset: start}})
+	}
+	r.take(d.RParen)
+	return def
+}
+
+// holds reports whether a column of the type typ holds the values of an expression of the type of,
+// as [TypeOf] gives it: integers for INT and INTEGER, and else its own type.
+func holds(typ, of Type) bool {
+	if typ == TypeInt {
+		typ = TypeInteger
+	}
+	return typ == of
+}
+
+// isSpace reports whether c is a space as SQLite's tokenizer has them: a space, a tab, a line feed,
+// a form feed, or a carriage return.
+func isSpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r'
 }
 
 // takes reports whether a column of the type typ takes the value v by the exact types of an insert:
@@ -1461,6 +1552,13 @@ func (r *recognizer) expression(e ast.Expr, deep string, p place) (Expression, i
 			r.reject("text in arithmetic")
 		case x.Op.Kind == token.Concat:
 			kind, operands = ExprConcat, inConcat
+		case r.inDefault && comparisons[x.Op.Kind] != 0:
+			// SQLite takes a condition in a DEFAULT, and stores its 1 or 0.
+			r.reject("comparison in a DEFAULT")
+		case r.inDefault && x.Op.Kind == token.And:
+			r.reject("AND in a DEFAULT")
+		case r.inDefault && x.Op.Kind == token.Or:
+			r.reject("OR in a DEFAULT")
 		case kind == 0:
 			r.unexpected()
 		}
@@ -1583,8 +1681,8 @@ func (r *recognizer) unary(u *ast.Unary, deep string, p place) (Expression, int)
 // call c of a function at the place p: lower or hex, by a bare name or one in double quotes in any
 // case of its ASCII letters, as SQLite finds a function, with one argument, an expression at the
 // place of the argument of that function, in parentheses that count to [maxParentheses]. It is one
-// deeper than its argument. Every other function is not supported, at its name, and so is a call in
-// arithmetic, since it gives text; another number of arguments, at the token after the opening
+// deeper than its argument. Every other function is not supported, at its name, and so is a function
+// outside [defaultFunctions] in a DEFAULT, and a call in arithmetic, since it gives text; another number of arguments, at the token after the opening
 // parenthesis where no argument is, or at the comma after the first; DISTINCT, ALL, and * in the parentheses, and ORDER BY, FILTER, and OVER, by
 // the names of their fields and nodes; and parentheses around the argument, which hold nothing of
 // their own. SQLite gives `wrong number of arguments to function lower()` for another number or for
@@ -1604,6 +1702,9 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 		f, argument = FuncHex, inHex
 	default:
 		r.reject("function other than lower or hex")
+	}
+	if r.inDefault && !defaultFunctions[f] {
+		r.reject("function that a DEFAULT does not take")
 	}
 	if p == inArithmetic {
 		// SQLite reads the text that the function gives as a number.

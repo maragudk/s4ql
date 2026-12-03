@@ -1224,7 +1224,12 @@ A test checks that every name the pass gives in any test is in these tables.
 | `NULL constraint` | A column says NULL, without NOT before it. SQLite reads it as no constraint. |
 | `second PRIMARY KEY` | A column says PRIMARY KEY after an earlier one did, or says it twice. SQLite gives `table "t" has more than one primary key`. |
 | `second DEFAULT` | A column says DEFAULT after an earlier DEFAULT of the column. SQLite keeps the last one. The offset is that of the later DEFAULT. |
-| `DEFAULT of another type than its column` | The literal of a DEFAULT is not of the type of its column, and not NULL: an integer for a column that is not INT or INTEGER, a real for one that is not REAL, a string for one that is not TEXT, or a blob for one that is not BLOB. SQLite takes the declaration, and converts the value or refuses it when an insert stores it; by the exact types of an insert, s4ql could never store it. The offset is that of the literal, its sign included. |
+| `DEFAULT of another type than its column` | The literal of a DEFAULT is not of the type of its column, and not NULL: an integer for a column that is not INT or INTEGER, a real for one that is not REAL, a string for one that is not TEXT, or a blob for one that is not BLOB. SQLite takes the declaration, and converts the value or refuses it when an insert stores it; by the exact types of an insert, s4ql could never store it. The offset is that of the literal, its sign included. For a DEFAULT in parentheses, it is also an expression whose type, as its text shows it, is not that of its column: integers for a column that is not INT or INTEGER, arithmetic with a real for one that is not REAL, and `\|\|`, `lower`, or `hex` for one that is not TEXT, as in `v real default (1 + 1)`. The offset is then that of the opening parenthesis. |
+| `DEFAULT of more than 10,000 literals, operators, and calls` | The expression of a DEFAULT has more than 10,000 nodes, which is the most that a commit object holds for one. SQLite takes it. The offset is that of the opening parenthesis. |
+| `function that a DEFAULT does not take` | The expression of a DEFAULT calls a function that expressions have elsewhere, and that the commit format has no value for. No function is refused so today: `lower` and `hex` are both taken. The offset is that of the name of the function. |
+| `comparison in a DEFAULT` | The expression of a DEFAULT has a comparison, as in `default (1 = 1)`. SQLite takes it, and stores its 1 or 0. IS is `IS` there, and NOT is `NOT operator`. The offset is that of the comparison. |
+| `AND in a DEFAULT` | The expression of a DEFAULT has AND, as in `default (1 and 1)`. The offset is that of its left operand. |
+| `OR in a DEFAULT` | The expression of a DEFAULT has OR, as in `default (1 or 1)`. The offset is that of its left operand. |
 | `table without PRIMARY KEY` | No column says PRIMARY KEY. SQLite gives `PRIMARY KEY missing on table t` after it has parsed the statement. |
 | `table option` | An option is not STRICT or WITHOUT ROWID, or comes again, or is a third. |
 | `table without STRICT and WITHOUT ROWID` | CREATE TABLE has no options. |
@@ -1321,7 +1326,6 @@ These are the tokens of a node that the recognizer accepted, in a field that no 
 | `CREATE TABLE AS` | `CreateTable.As` |
 | `ASC or DESC` | `PrimaryKeyConstraint.Order` |
 | `AUTOINCREMENT` | `PrimaryKeyConstraint.Autoincrement` |
-| `DEFAULT of an expression` | `DefaultConstraint.LParen`, for a DEFAULT in parentheses, such as `default (1)` |
 | `name after DEFAULT` | `DefaultConstraint.Name`, for a name after DEFAULT, bare or in quotes, which SQLite reads as a string |
 | `UNIQUE INDEX` | `CreateIndex.Unique` |
 | `NULLS FIRST or NULLS LAST` | `OrderingTerm.Nulls`, in a column of CREATE INDEX or of ORDER BY |
