@@ -96,6 +96,9 @@ type ReadTx struct {
 	c        *conn
 	position format.Name
 	done     bool
+	// waitRelease is set when [ReadTx.end] ran while a call still used the connection, so the last
+	// call to leave frees the reader. [DB.mu] guards it.
+	waitRelease bool
 	// read counts the rows that the transaction has read from the cache.
 	read int64
 }
@@ -355,9 +358,29 @@ func (r *ReadTx) check(_ context.Context, _ string) error {
 	return r.d.use(r.c)
 }
 
-// leave a call of the transaction, which [ReadTx.check] began.
+// leave a call of the transaction, which [ReadTx.check] began. If the transaction ended while the
+// call ran, the last call to leave forgets its statements and frees the reader for the next
+// transaction.
 func (r *ReadTx) leave(_ context.Context) {
-	r.d.unuse(r.c)
+	d := r.d
+	d.mu.Lock()
+	release := r.waitRelease && r.c.users == 1
+	if release {
+		r.waitRelease = false
+	}
+	d.mu.Unlock()
+	if release {
+		r.c.forget()
+		d.mu.Lock()
+		r.rd.tx = nil
+		r.c.users--
+		if d.closing {
+			d.closeIdleLocked()
+		}
+		d.mu.Unlock()
+		return
+	}
+	d.unuse(r.c)
 }
 
 // fail turns an error of the cache during the given operation into the error to return.
@@ -369,8 +392,12 @@ func (r *ReadTx) conn() *conn      { return r.c }
 func (r *ReadTx) open() bool       { return !r.done }
 func (r *ReadTx) rowsRead() *int64 { return &r.read }
 
-// aborted reports whether the instance has stopped while a scan runs.
+// aborted reports whether a scan must stop: because the transaction has ended, or because the
+// instance has stopped.
 func (r *ReadTx) aborted() error {
+	if r.done {
+		return ErrTxDone
+	}
 	return r.d.stoppedError()
 }
 
@@ -493,9 +520,10 @@ func (r *ReadTx) ScanRange(ctx context.Context, name string, lower, upper Bound)
 	return readScanRange(ctx, r, name, lower, upper)
 }
 
-// Close the transaction, so that its reader can start the next. It returns the error of the stop
-// once the instance has stopped, but for a stop by [DB.Close], and has ended the transaction all the
-// same. It fails with [ErrTxDone] on a transaction that has ended.
+// Close the transaction, so that its reader can start the next. If it is called while a scan of
+// the transaction runs, the reader stays busy until the scan ends. It returns the error of the
+// stop once the instance has stopped, but for a stop by [DB.Close], and has ended the transaction
+// all the same. It fails with [ErrTxDone] on a transaction that has ended.
 func (r *ReadTx) Close(ctx context.Context) error {
 	if r.done {
 		return ErrTxDone
@@ -503,7 +531,7 @@ func (r *ReadTx) Close(ctx context.Context) error {
 	return r.d.endError(r.end(ctx))
 }
 
-// end the transaction, and free its reader for the next.
+// end the transaction, and free its reader for the next once no call still uses its connection.
 func (r *ReadTx) end(ctx context.Context) error {
 	if r.done {
 		return nil
@@ -511,7 +539,8 @@ func (r *ReadTx) end(ctx context.Context) error {
 	r.done = true
 	var err error
 	// [DB.Close] may have closed the connection, which ended the transaction of the cache.
-	if r.d.use(r.c) == nil {
+	used := r.d.use(r.c) == nil
+	if used {
 		r.c.forget()
 		// A transaction that only read loses nothing when it is rolled back. If it never began,
 		// there is nothing to roll back, and SQLite says so with an error that is no failure of the
@@ -521,10 +550,19 @@ func (r *ReadTx) end(ctx context.Context) error {
 			err = nil
 		}
 		err = r.d.cacheError(ctx, "read", err)
-		r.leave(ctx)
 	}
 	r.d.mu.Lock()
-	r.rd.tx = nil
+	if used {
+		r.c.users--
+		if r.d.closing {
+			r.d.closeIdleLocked()
+		}
+	}
+	if r.c.users > 0 {
+		r.waitRelease = true
+	} else {
+		r.rd.tx = nil
+	}
 	r.d.mu.Unlock()
 	return err
 }

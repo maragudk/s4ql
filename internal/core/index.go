@@ -836,7 +836,7 @@ func (t *table) countSQL(ix *index, scan IndexScan, bugs bugs) (string, []any) {
 // SQLite stops the first step of the scan once ctx has ended, as [conn.step] says, and the sequence
 // then ends with the error of ctx. The steps after the first each read one row, from the index or
 // from the sort, and run to their end.
-func (c *conn) scanIndex(ctx context.Context, t *table, ix *index, scan IndexScan, read *int64) iter.Seq2[[]*s4qlpb.Value, error] {
+func (c *conn) scanIndex(ctx context.Context, t *table, ix *index, scan IndexScan, read *int64, open ...func() bool) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
 		sql, args, sorting, err := t.scanSQL(ix, scan, c.bugs)
 		if err != nil {
@@ -856,7 +856,11 @@ func (c *conn) scanIndex(ctx context.Context, t *table, ix *index, scan IndexSca
 		// s is nil once it is given back.
 		defer func() {
 			if s != nil {
-				_ = c.rest(sql, s)
+				if len(open) > 0 && !open[0]() {
+					_ = s.Finalize()
+				} else {
+					_ = c.rest(sql, s)
+				}
 			}
 		}()
 		first := true
@@ -1041,8 +1045,9 @@ func (r *ReadTx) ScanPlan(ctx context.Context, name string, scan IndexScan) (str
 // which is every row within its bounds, however early the loop over it stops: once the scan has
 // given its first row, or has ended without one. When the loop stops early, the cache counts the
 // rows of the scan once more, by the index alone, to know how many those were. It does not count
-// them when the loop ends by a panic, or after the context has ended, which also stops a count that
-// runs: RowsRead then has the rows that the loop stepped to.
+// them when the loop ends by a panic, after the loop ended the transaction, or after the context
+// has ended, which also stops a count that runs: RowsRead then has the rows that the loop stepped
+// to.
 func (r *ReadTx) RowsRead() int64 {
 	return r.read
 }
@@ -1099,7 +1104,7 @@ func readScan(ctx context.Context, tx readTx, name string, plan func(t *table) (
 		read := tx.rowsRead()
 		var given int64
 		stopped := false
-		for row, err := range c.scanIndex(ctx, t, ix, scan, read) {
+		for row, err := range c.scanIndex(ctx, t, ix, scan, read, tx.open) {
 			ok, err := c.harmless(ctx, tx.open(), err)
 			if ok {
 				// SQLite stopped a read for the context, which left the transaction as it was.
@@ -1124,8 +1129,13 @@ func readScan(ctx context.Context, tx readTx, name string, plan func(t *table) (
 				stopped = true
 				break
 			}
+			if !tx.open() {
+				// The loop ended the transaction, so do not step the statement again.
+				yield(nil, tx.aborted())
+				return
+			}
 		}
-		if stopped && ctx.Err() == nil {
+		if stopped && tx.open() && ctx.Err() == nil {
 			// The sequence has ended, so an error of the count cannot be given through it. A local
 			// failure still stops the instance, and fails a write transaction, while the error of the
 			// context does not.
