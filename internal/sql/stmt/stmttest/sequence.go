@@ -617,10 +617,7 @@ func (q *Sequence) insert(table stmt.Name) ([]string, []stmt.Value) {
 	withList := r.IntN(3) != 0
 	if withList {
 		if r.IntN(3) != 0 {
-			for i := len(order) - 1; i > 0; i-- {
-				j := r.IntN(i + 1)
-				order[i], order[j] = order[j], order[i]
-			}
+			shuffle(r, order)
 		}
 		// A column that takes NULL is left out one time in three, and gets NULL or its default; a
 		// column with a default is left out one time in two, and the key with a default one time in
@@ -2083,10 +2080,7 @@ func (q *Sequence) update(table stmt.Name) ([]stmt.Assignment, []stmt.Condition)
 	for i := range order {
 		order[i] = i
 	}
-	for i := len(order) - 1; i > 0; i-- {
-		j := r.IntN(i + 1)
-		order[i], order[j] = order[j], order[i]
-	}
+	shuffle(r, order)
 	switch {
 	case byKey, everyRow:
 		// The columns outside the key, as many as for another update.
@@ -2766,28 +2760,27 @@ func (q *Sequence) statement() Call {
 	// one time in eight, and every other statement through Query one time in eight.
 	c := Call{Src: src, Args: args, Query: (k == KindSelect || returns(s)) != (r.IntN(8) == 0), Supported: !q.refused, TextEdges: q.textEdges}
 	if p.on(areaTextFunctions) && hasText(s) {
-		q.textAgain, q.textLimits = &c, nil
-		if sel, ok := s.(*stmt.Select); ok && sel.Limit.Parameter > 0 {
-			q.textLimits = append(q.textLimits, sel.Limit.Parameter)
-		}
-		for _, sub := range subqueriesOf(s) {
-			if sub.Limit.Parameter > 0 {
-				q.textLimits = append(q.textLimits, sub.Limit.Parameter)
-			}
-		}
+		q.textAgain, q.textLimits = &c, limitParameters(s)
 	}
 	if subqueriesOf(s) != nil {
-		q.again, q.limits = &c, nil
-		if sel, ok := s.(*stmt.Select); ok && sel.Limit.Parameter > 0 {
-			q.limits = append(q.limits, sel.Limit.Parameter)
-		}
-		for _, sub := range subqueriesOf(s) {
-			if sub.Limit.Parameter > 0 {
-				q.limits = append(q.limits, sub.Limit.Parameter)
-			}
-		}
+		q.again, q.limits = &c, limitParameters(s)
 	}
 	return c
+}
+
+// limitParameters of the statement s: the parameter numbers of the LIMIT of s and of its
+// subqueries, or nil.
+func limitParameters(s stmt.Statement) []int {
+	var limits []int
+	if sel, ok := s.(*stmt.Select); ok && sel.Limit.Parameter > 0 {
+		limits = append(limits, sel.Limit.Parameter)
+	}
+	for _, sub := range subqueriesOf(s) {
+		if sub.Limit.Parameter > 0 {
+			limits = append(limits, sub.Limit.Parameter)
+		}
+	}
+	return limits
 }
 
 // The classes of the values of arithmetic, by the rule of exact types: INT and INTEGER hold one.

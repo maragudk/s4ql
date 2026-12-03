@@ -966,3 +966,340 @@ func TestGenerator_Conflict(t *testing.T) {
 		is.True(t, doubled > 10, "too few ==")
 	})
 }
+
+func TestGenerator_Return(t *testing.T) {
+	t.Run("should write the RETURNING clause that the hook gives across inserts, updates, and deletes, whatever Returning is", func(t *testing.T) {
+		pools, err := stmttest.NamePools()
+		is.NotError(t, err)
+		g := stmttest.NewGenerator(rand.New(rand.NewPCG(29, 30)), pools)
+		g.Parameters, g.Columns = 2, 3
+		var tables []string
+		g.Return = func(table stmt.Name) (bool, []string) {
+			i := len(tables)
+			tables = append(tables, table.Raw)
+			switch i % 3 {
+			case 0:
+				return false, nil
+			case 1:
+				return true, nil
+			default:
+				return true, []string{"k", `"v"`, "k"}
+			}
+		}
+		without, star, columns := 0, 0, 0
+		for _, k := range []stmttest.Kind{stmttest.KindInsert, stmttest.KindUpdate, stmttest.KindDelete} {
+			for range 90 {
+				i := len(tables)
+				src, s, args := g.CallOf(k)
+				got, err := stmt.Check(src)
+				is.NotError(t, err, src)
+				is.Equal(t, fmt.Sprintf("%#v", s), fmt.Sprintf("%#v", got), src)
+				is.Equal(t, len(args), s.Parameters(), src)
+				var table stmt.Name
+				var r stmt.Returning
+				switch s := s.(type) {
+				case *stmt.Insert:
+					table, r = s.Table, s.Returning
+				case *stmt.Update:
+					table, r = s.Table, s.Returning
+				case *stmt.Delete:
+					table, r = s.Table, s.Returning
+				}
+				is.Equal(t, tables[i], table.Raw, src)
+				switch i % 3 {
+				case 0:
+					without++
+					is.True(t, !r.Present(), src)
+					is.True(t, !strings.Contains(strings.ToLower(src), "returning"), src)
+				case 1:
+					star++
+					is.True(t, r.Present(), src)
+					is.True(t, r.Columns == nil, src)
+				default:
+					columns++
+					is.True(t, r.Present(), src)
+					is.Equal(t, 3, len(r.Columns), src)
+					is.Equal(t, "k", r.Columns[0].Raw, src)
+					is.Equal(t, `"v"`, r.Columns[1].Raw, src)
+					is.Equal(t, "k", r.Columns[2].Raw, src)
+				}
+			}
+		}
+		is.Equal(t, 270, len(tables))
+		is.Equal(t, 90, without)
+		is.Equal(t, 90, star)
+		is.Equal(t, 90, columns)
+	})
+}
+
+func TestGenerator_Inner(t *testing.T) {
+	pools, err := stmttest.NamePools()
+	is.NotError(t, err)
+
+	t.Run("should write scalar subqueries that Inner gives in WHERE, renumbered in text order with parameters across outer and inner", func(t *testing.T) {
+		g := stmttest.NewGenerator(rand.New(rand.NewPCG(31, 32)), pools)
+		g.Parameters = 2
+		where := func(stmt.Name) []stmt.Condition {
+			return []stmt.Condition{
+				{Column: stmt.Name{Raw: "a"}, Operator: stmt.OpEqual, Value: stmt.Term{Subquery: 10}},
+				{Column: stmt.Name{Raw: `"b"`}, Operator: stmt.OpLess, Value: stmt.Term{Subquery: 20}, ValueFirst: true},
+			}
+		}
+		g.Where = where
+		g.Update = func(table stmt.Name) ([]stmt.Assignment, []stmt.Condition) {
+			return []stmt.Assignment{{Column: stmt.Name{Raw: "c"}, Value: stmt.Term{Value: stmt.Integer(3)}}}, where(table)
+		}
+		g.Delete = where
+		var asked []int
+		g.Inner = func(n int) stmt.Select {
+			asked = append(asked, n)
+			switch n {
+			case 10:
+				return stmt.Select{
+					Table:   stmt.Name{Raw: "inner1"},
+					Columns: []stmt.Name{{Raw: "v"}},
+					Where:   []stmt.Condition{{Column: stmt.Name{Raw: "k"}, Operator: stmt.OpEqual, Value: stmt.Term{Value: stmt.Integer(7)}}},
+					OrderBy: []stmt.OrderColumn{{Name: stmt.Name{Raw: "v"}, Descending: true}},
+					Limit:   stmt.Term{Value: stmt.Integer(1)},
+				}
+			case 20:
+				return stmt.Select{
+					Table: stmt.Name{Raw: `"inner 2"`},
+					Where: []stmt.Condition{{Column: stmt.Name{Raw: "w"}, Operator: stmt.OpIsNotNull}},
+				}
+			default:
+				t.Fatalf("unexpected subquery number %v", n)
+				return stmt.Select{}
+			}
+		}
+		whereParams, limitParams := 0, 0
+		for _, k := range []stmttest.Kind{stmttest.KindSelect, stmttest.KindUpdate, stmttest.KindDelete} {
+			for range 50 {
+				src, s, args := g.CallOf(k)
+				got, err := stmt.Check(src)
+				is.NotError(t, err, src)
+				is.Equal(t, fmt.Sprintf("%#v", s), fmt.Sprintf("%#v", got), src)
+				is.Equal(t, len(args), s.Parameters(), src)
+				var cs []stmt.Condition
+				var subs []stmt.Select
+				switch s := s.(type) {
+				case *stmt.Select:
+					cs, subs = s.Where, s.Subqueries
+				case *stmt.Update:
+					cs, subs = s.Where, s.Subqueries
+				case *stmt.Delete:
+					cs, subs = s.Where, s.Subqueries
+				}
+				is.Equal(t, 2, len(cs), src)
+				is.Equal(t, 1, cs[0].Value.Subquery, src)
+				is.True(t, !cs[0].ValueFirst, src)
+				is.Equal(t, 2, cs[1].Value.Subquery, src)
+				is.True(t, cs[1].ValueFirst, src)
+				is.Equal(t, 2, len(subs), src)
+				is.Equal(t, "inner1", subs[0].Table.Raw, src)
+				is.Equal(t, 1, len(subs[0].Columns), src)
+				is.Equal(t, "v", subs[0].Columns[0].Raw, src)
+				is.Equal(t, 1, len(subs[0].Where), src)
+				if p := subs[0].Where[0].Value.Parameter; p > 0 {
+					whereParams++
+					is.Equal(t, fmt.Sprintf("%#v", int64(7)), fmt.Sprintf("%#v", args[p-1]), src)
+				}
+				is.Equal(t, 1, len(subs[0].OrderBy), src)
+				is.True(t, subs[0].OrderBy[0].Name.Raw == "v" && subs[0].OrderBy[0].Descending, src)
+				is.True(t, subs[0].Limited(), src)
+				if p := subs[0].Limit.Parameter; p > 0 {
+					limitParams++
+					is.Equal(t, fmt.Sprintf("%#v", int64(1)), fmt.Sprintf("%#v", args[p-1]), src)
+				}
+				is.Equal(t, `"inner 2"`, subs[1].Table.Raw, src)
+				is.True(t, subs[1].Columns == nil, src)
+				is.Equal(t, 1, len(subs[1].Where), src)
+				is.Equal(t, stmt.OpIsNotNull, subs[1].Where[0].Operator, src)
+				is.True(t, subs[1].OrderBy == nil && !subs[1].Limited(), src)
+			}
+		}
+		is.Equal(t, 300, len(asked))
+		is.True(t, whereParams > 30, "too few inner WHERE parameters")
+		is.True(t, limitParams > 30, "too few inner LIMIT parameters")
+	})
+
+	t.Run("should write EXISTS in WHERE using the select that Inner gives", func(t *testing.T) {
+		g := stmttest.NewGenerator(rand.New(rand.NewPCG(33, 34)), pools)
+		g.Parameters = 2
+		g.Where = func(stmt.Name) []stmt.Condition {
+			return []stmt.Condition{{Operator: stmt.OpExists, Value: stmt.Term{Subquery: 5}}}
+		}
+		g.Inner = func(n int) stmt.Select {
+			is.Equal(t, 5, n)
+			return stmt.Select{
+				Table:   stmt.Name{Raw: "inner_exists"},
+				Results: []stmt.ResultColumn{{Value: stmt.Term{Value: stmt.Integer(1)}}},
+				Where:   []stmt.Condition{{Column: stmt.Name{Raw: "a"}, Operator: stmt.OpEqual, Value: stmt.Term{Value: stmt.Integer(3)}}},
+				Limit:   stmt.Term{Value: stmt.Integer(1)},
+			}
+		}
+		for range 50 {
+			src, s, args := g.CallOf(stmttest.KindSelect)
+			got, err := stmt.Check(src)
+			is.NotError(t, err, src)
+			is.Equal(t, fmt.Sprintf("%#v", s), fmt.Sprintf("%#v", got), src)
+			is.Equal(t, len(args), s.Parameters(), src)
+			sel := s.(*stmt.Select)
+			is.Equal(t, 1, len(sel.Where), src)
+			is.Equal(t, stmt.OpExists, sel.Where[0].Operator, src)
+			is.Equal(t, 1, sel.Where[0].Value.Subquery, src)
+			is.Equal(t, 1, len(sel.Subqueries), src)
+			is.Equal(t, "inner_exists", sel.Subqueries[0].Table.Raw, src)
+			is.Equal(t, 1, len(sel.Subqueries[0].Results), src)
+		}
+	})
+}
+
+func TestGenerator_Results(t *testing.T) {
+	pools, err := stmttest.NamePools()
+	is.NotError(t, err)
+
+	col := func(raw string) stmt.Expression {
+		return stmt.Expression{Kind: stmt.ExprColumn, Column: stmt.Name{Raw: raw}}
+	}
+	val := func(v stmt.Value) stmt.Expression {
+		return stmt.Expression{Kind: stmt.ExprValue, Value: v}
+	}
+
+	t.Run("should write mixed columns, *, aliases, expressions, and EXISTS, and fall back to Select when nil", func(t *testing.T) {
+		g := stmttest.NewGenerator(rand.New(rand.NewPCG(35, 36)), pools)
+		g.Columns, g.Parameters = 3, 2
+		g.Select = func(stmt.Name) []string { return []string{"fallback"} }
+		g.Inner = func(n int) stmt.Select {
+			is.Equal(t, 7, n)
+			return stmt.Select{
+				Table: stmt.Name{Raw: "sub_t"},
+				Where: []stmt.Condition{{Column: stmt.Name{Raw: "k"}, Operator: stmt.OpEqual, Value: stmt.Term{Value: stmt.Integer(9)}}},
+			}
+		}
+		call := 0
+		g.Results = func(stmt.Name) ([]stmt.ResultColumn, bool) {
+			i := call
+			call++
+			switch i % 4 {
+			case 0:
+				return nil, false
+			case 1:
+				return []stmt.ResultColumn{{Star: true}}, false
+			case 2:
+				return []stmt.ResultColumn{
+					{Column: stmt.Name{Raw: "a"}},
+					{Column: stmt.Name{Raw: `"b"`}},
+				}, false
+			default:
+				return []stmt.ResultColumn{
+					{Column: stmt.Name{Raw: "a"}},
+					{Column: stmt.Name{Raw: `"b"`}, Alias: stmt.Name{Raw: "b_alias"}},
+					{Star: true},
+					{Value: stmt.Term{Value: stmt.Integer(42)}, Alias: stmt.Name{Raw: `"num"`}},
+					{Value: stmt.Term{Expression: stmt.Expression{Kind: stmt.ExprAdd, Operands: []stmt.Expression{col("a"), val(stmt.Integer(1))}}}},
+					{Value: stmt.Term{Expression: stmt.Expression{Kind: stmt.ExprConcat, Operands: []stmt.Expression{
+						{Kind: stmt.ExprCall, Function: stmt.FuncLower, Operands: []stmt.Expression{col("s")}},
+						val(stmt.Text("!")),
+					}}}, Alias: stmt.Name{Raw: "msg"}},
+					{Value: stmt.Term{Expression: stmt.Expression{Kind: stmt.ExprCompare, Operator: stmt.OpEqual, Operands: []stmt.Expression{col("a"), val(stmt.Integer(5))}}}},
+					{Value: stmt.Term{Expression: stmt.Expression{Kind: stmt.ExprIsNull, Operator: stmt.OpIsNotNull, Operands: []stmt.Expression{col("b")}}}, Alias: stmt.Name{Raw: "has_b"}},
+					{Value: stmt.Term{Expression: stmt.Expression{Kind: stmt.ExprExists, Subquery: 7}}, Alias: stmt.Name{Raw: "found"}},
+				}, false
+			}
+		}
+		g.Order = func(stmt.Name) ([]stmt.OrderColumn, stmt.Term) {
+			if (call-1)%4 != 3 {
+				return nil, stmt.Term{}
+			}
+			return []stmt.OrderColumn{{Name: stmt.Name{Raw: "b_alias"}, Descending: true}}, stmt.Term{}
+		}
+		for i := range 200 {
+			src, s, args := g.CallOf(stmttest.KindSelect)
+			got, err := stmt.Check(src)
+			is.NotError(t, err, src)
+			is.Equal(t, fmt.Sprintf("%#v", s), fmt.Sprintf("%#v", got), src)
+			sel := s.(*stmt.Select)
+			is.Equal(t, len(args), sel.Parameters(), src)
+			is.True(t, sel.HasTable(), src)
+			switch i % 4 {
+			case 0:
+				is.Equal(t, 1, len(sel.Columns), src)
+				is.Equal(t, "fallback", sel.Columns[0].Raw, src)
+				is.True(t, sel.Results == nil, src)
+			case 1:
+				is.True(t, sel.Columns == nil && sel.Results == nil, src)
+			case 2:
+				is.Equal(t, 2, len(sel.Columns), src)
+				is.Equal(t, "a", sel.Columns[0].Raw, src)
+				is.Equal(t, `"b"`, sel.Columns[1].Raw, src)
+				is.True(t, sel.Results == nil, src)
+			default:
+				is.True(t, sel.Columns == nil, src)
+				is.Equal(t, 9, len(sel.Results), src)
+				is.Equal(t, "a", sel.Results[0].Column.Raw, src)
+				is.Equal(t, "b_alias", sel.Results[1].Alias.Raw, src)
+				is.True(t, sel.Results[2].Star, src)
+				is.Equal(t, `"num"`, sel.Results[3].Alias.Raw, src)
+				is.True(t, sel.Results[4].Text != "", src)
+				is.Equal(t, "msg", sel.Results[5].Alias.Raw, src)
+				is.Equal(t, "", sel.Results[5].Text, src)
+				is.Equal(t, stmt.ExprCompare, sel.Results[6].Value.Expression.Kind, src)
+				is.True(t, sel.Results[6].Text != "", src)
+				is.Equal(t, stmt.ExprIsNull, sel.Results[7].Value.Expression.Kind, src)
+				is.Equal(t, stmt.OpIsNotNull, sel.Results[7].Value.Expression.Operator, src)
+				is.Equal(t, stmt.ExprExists, sel.Results[8].Value.Expression.Kind, src)
+				is.Equal(t, 1, sel.Results[8].Value.Expression.Subquery, src)
+				is.Equal(t, 1, len(sel.Subqueries), src)
+				is.Equal(t, "sub_t", sel.Subqueries[0].Table.Raw, src)
+				is.Equal(t, 1, len(sel.OrderBy), src)
+				is.Equal(t, 2, sel.OrderBy[0].Result, src)
+			}
+		}
+	})
+
+	t.Run("should write a SELECT without FROM when Results reports without", func(t *testing.T) {
+		g := stmttest.NewGenerator(rand.New(rand.NewPCG(37, 38)), pools)
+		g.Columns, g.Parameters = 2, 2
+		g.Where = func(stmt.Name) []stmt.Condition {
+			t.Fatal("Where should not be called for a SELECT without FROM")
+			return nil
+		}
+		g.Order = func(stmt.Name) ([]stmt.OrderColumn, stmt.Term) {
+			t.Fatal("Order should not be called for a SELECT without FROM")
+			return nil, stmt.Term{}
+		}
+		g.Inner = func(n int) stmt.Select {
+			is.Equal(t, 9, n)
+			return stmt.Select{
+				Table: stmt.Name{Raw: "other"},
+				Where: []stmt.Condition{{Column: stmt.Name{Raw: "k"}, Operator: stmt.OpEqual, Value: stmt.Term{Value: stmt.Integer(1)}}},
+			}
+		}
+		g.Results = func(stmt.Name) ([]stmt.ResultColumn, bool) {
+			return []stmt.ResultColumn{
+				{Value: stmt.Term{Value: stmt.Text("hi")}, Alias: stmt.Name{Raw: "greeting"}},
+				{Value: stmt.Term{Expression: stmt.Expression{Kind: stmt.ExprCompare, Operator: stmt.OpLess, Operands: []stmt.Expression{val(stmt.Integer(1)), val(stmt.Integer(2))}}}},
+				{Value: stmt.Term{Expression: stmt.Expression{Kind: stmt.ExprIsNull, Operator: stmt.OpIsNull, Operands: []stmt.Expression{val(stmt.Null{})}}}},
+				{Value: stmt.Term{Expression: stmt.Expression{Kind: stmt.ExprExists, Subquery: 9}}},
+			}, true
+		}
+		for range 100 {
+			src, s, args := g.CallOf(stmttest.KindSelect)
+			got, err := stmt.Check(src)
+			is.NotError(t, err, src)
+			is.Equal(t, fmt.Sprintf("%#v", s), fmt.Sprintf("%#v", got), src)
+			sel := s.(*stmt.Select)
+			is.Equal(t, len(args), sel.Parameters(), src)
+			is.True(t, !sel.HasTable(), src)
+			is.True(t, sel.Where == nil && sel.OrderBy == nil && !sel.Limited(), src)
+			is.Equal(t, 4, len(sel.Results), src)
+			is.Equal(t, "greeting", sel.Results[0].Alias.Raw, src)
+			is.True(t, sel.Results[1].Text != "", src)
+			is.True(t, sel.Results[2].Text != "", src)
+			is.True(t, sel.Results[3].Text != "", src)
+			is.Equal(t, 1, len(sel.Subqueries), src)
+			is.Equal(t, "other", sel.Subqueries[0].Table.Raw, src)
+		}
+	})
+}
