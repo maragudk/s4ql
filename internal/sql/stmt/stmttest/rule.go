@@ -1246,6 +1246,9 @@ func ChosenAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, a
 		return Access{}, false
 	}
 	if s.Results != nil {
+		if slices.ContainsFunc(s.OrderBy, func(o stmt.OrderColumn) bool { return o.Result == 0 && ColumnOf(columns, o.Name) < 0 }) {
+			return Access{}, false
+		}
 		resolved := *s
 		resolved.OrderBy = AccessOrder(s)
 		s = &resolved
