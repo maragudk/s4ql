@@ -1821,15 +1821,6 @@ func (p *pair) stepRuns(src string, c call, supported bool, runs [][]any) (outco
 	return got, failure
 }
 
-// clockStart is the time of the clock of a new pair, at which its instance of s4ql takes the lease.
-// [pair.tick] only sets the clock back from it, so that the lease, which the instance also checks by
-// its wall clock, never runs out by that clock.
-var clockStart = time.Date(2026, 12, 3, 12, 34, 56, 789_123_456, time.UTC)
-
-// clockFloor is the earliest time of the clock of a pair, well inside the range of the date and time
-// functions, where both sides give a time.
-var clockFloor = time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC)
-
 // clock of a pair, which both sides read for strftime: the wall clock of the host of the pair's
 // instances of s4ql, which is the production host in all else, and the clock of the VFS that the
 // pair's SQLite opens its databases through.
@@ -1839,15 +1830,18 @@ type clock struct {
 	vfs *clockvfs.VFS
 }
 
-// newClock at [clockStart], whose VFS is closed when the test ends, after the cleanups that were
-// registered later, such as those of the databases opened through it.
+// newClock at a fixed time, at which the pair's instance of s4ql takes the lease, whose VFS is closed
+// when the test ends, after the cleanups that were registered later, such as those of the databases
+// opened through it. [pair.tick] only sets the clock back from that time, so that the lease, which
+// the instance also checks by its wall clock, never runs out by that clock.
 func newClock(tb testing.TB) *clock {
 	tb.Helper()
-	vfs, err := mattnclock.New(clockStart)
+	start := time.Date(2026, 12, 3, 12, 34, 56, 789_123_456, time.UTC)
+	vfs, err := mattnclock.New(start)
 	is.NotError(tb, err)
 	tb.Cleanup(func() { is.NotError(tb, vfs.Close()) })
 	c := &clock{Host: host.New(), vfs: vfs}
-	c.set(clockStart)
+	c.set(start)
 	return c
 }
 
@@ -1864,7 +1858,8 @@ func (c *clock) set(at time.Time) {
 
 // tick sets the clock of the pair back before the call of src, by a span that src and the number of
 // calls before it choose, so that a sequence replays with the same times: by nothing, or by up to a
-// second, a week, or two years, to the nanosecond, and not before [clockFloor]. While rows of the
+// second, a week, or two years, to the nanosecond, and not before the year 1, well inside the range
+// of the date and time functions, where both sides give a time. While rows of the
 // transaction are open, the clock stands, since SQLite reads it again at each step of their
 // statement, and so it does while the pair is still.
 func (p *pair) tick(src string) {
@@ -1881,8 +1876,8 @@ func (p *pair) tick(src string) {
 		back = time.Duration(r.Int64N(int64(span)))
 	}
 	at := p.clock.Wall().Add(-back)
-	if at.Before(clockFloor) {
-		at = clockFloor
+	if floor := time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC); at.Before(floor) {
+		at = floor
 	}
 	p.clock.set(at)
 }
