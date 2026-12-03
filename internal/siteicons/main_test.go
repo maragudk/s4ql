@@ -75,6 +75,7 @@ func TestDraw(t *testing.T) {
 			}
 			is.Equal(t, len(rs), len(got))
 			for i := range rs {
+				is.Equal(t, (rs[i].start-rs[0].start)*l.unit, got[i].start-got[0].start, "bar", i)
 				is.Equal(t, (rs[i].end-rs[i].start)*l.unit, got[i].end-got[i].start, "bar", i)
 			}
 
