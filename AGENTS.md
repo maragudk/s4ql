@@ -162,3 +162,7 @@ Do not write the names of sessions, Rex labels, or anything else that belongs to
 This applies only to the session that reviews and merges the pull requests labelled `gardening`. Other agents can ignore it.
 
 There, a fix that changes what a caller of the public API sees is held and put to Markus before it is merged, also when the spec already demands the new behaviour. Markus on 2026-12-02, about #278, which that session had merged on its own (after a failure stop, the empty rows of an insert in a transaction return the stop where they returned nil): "It sounds like a good change, but it's borderline between bug fix and behavior change", and "yes" when asked whether the next one like it is held for him. He then limited it: "the memory only applies in the gardening loop and can be ignored by other agents".
+
+### Research is kept in `docs/research/`
+
+The findings of a research sub-agent are a file in `docs/research/`, committed, not a file outside the repository. On 2026-12-03 the lead had kept a gap list and a study of how other systems store default expressions under `/Volumes/990/s4ql/`; Markus: "Remember to keep research in the repo as well". The brief of a research agent names the file to write, and the lead commits it when the report is in.
