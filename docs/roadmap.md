@@ -11,7 +11,7 @@ A piece of work is named by its feature, such as "upserts", and no longer by a n
 | [Expressions and functions](#expressions-and-functions) | Literals, `null`, and `?`. Arithmetic (`+`, `-`, `*`, `/`, and a unary `-` on integers and reals) and text (`\|\|`, `lower`, and `hex`), in `set` and in `where` (also in `do update`). Arithmetic has generated checks, seven planted bugs, the driver's generated test, and mutation testing; text has generated checks in the evaluator and the engine. | The planted bugs and driver's generated test of text. More operators and functions, and expressions in more places. The evaluator is s4ql's own, in Go. SQLite's answer or an error. Time and randomness from the host. |
 | [Reading](#reading) | `select` from one table, with expressions, comparisons, tests for `null`, and `exists` as result columns, `as` aliases, `where`, `order by` (also of an alias), `limit`, and a scalar subquery or `exists` in the `where`; and `select` of values without `from`, such as `select 1`. | The aggregates. Operators of s4ql's own for grouping and joining. |
 | [Writing](#writing) | `insert` of one row, `update`, `delete`, `returning`, and upserts: `on conflict (key) do nothing` and `do update`, checked against SQLite case by case. | The generated checks of upserts. Several rows per `insert`. |
-| [Schema](#schema) | `strict, without rowid` tables with one key column, defaults, indexes, and `if not exists`. | `strict, without rowid` with a primary key stays required. |
+| [Schema](#schema) | `strict, without rowid` tables with one key column, defaults that are a literal or an expression in parentheses, indexes, and `if not exists`. | `strict, without rowid` with a primary key stays required. |
 | [The driver](#the-driver) | `s4ql.Open`, `?`, five kinds of argument, transactions, and several statements in one `Exec`, with hand-written tests, a generated workload, the driver's generated comparison with mattn, the engine's differential tests, the simulation with seven planted bugs, and mutation testing. | Other parameter forms (`$1`, `:name`) and Go types (`time.Time`) when needed. A statement while rows of the same transaction are open stays refused. |
 | [Limits of the core](#limits-of-the-core) | A commit that is too large fails. The rows of a `returning`, and of a sort by the alias of an expression, are held in memory without a bound. | A limit on the memory of an operator, with a clear error. Spooling later. |
 
@@ -158,7 +158,8 @@ A milestone is a goal that several pieces of work lead to. It helps to choose wh
 
 **Supported now:**
 
-- `create table` of a `strict, without rowid` table, with one primary-key column at any position, and columns of the types `int`, `integer`, `real`, `text`, and `blob`, each `not null` or taking null, with or without a `default` that is a literal (slices 1, 4, 5, 6, and 11).
+- `create table` of a `strict, without rowid` table, with one primary-key column at any position, and columns of the types `int`, `integer`, `real`, `text`, and `blob`, each `not null` or taking null, with or without a `default` that is a literal or an expression in parentheses (slices 1, 4, 5, 6, and 11, and default expressions).
+- A `default` in parentheses holds a literal alone or an expression of literals, arithmetic, `||`, `lower`, and `hex`, without a column, a parameter, or a subquery, such as `default ('m_' || lower(hex(x'00ff')))` (default expressions, 2026-12-03). Its type is that of its column, and an `insert` that leaves the column out computes it for its row. A default with a column, a parameter, or a subquery gives SQLite's `default value of column [v] is not constant`. Every other function, `strftime` and `randomblob` among them, `current_timestamp` and the like, and a comparison, `and`, `or`, `not`, or `is` in a default are refused; see [todo/default-expressions.md](todo/default-expressions.md).
 - `drop table`; `create index` on one or more columns, each `asc` or `desc`, and `drop index`. An index is not unique (slices 1 and 9).
 - `if not exists` and `if exists` on all four (slice 10).
 
@@ -618,7 +619,7 @@ Further details are decided when the slice is built, and recorded here.
 
 Rejected as not supported, where SQLite would accept it:
 
-- A default that is an expression, such as `default (1 + 1)`.
+- A default that is an expression, such as `default (1 + 1)` (it came with [default expressions](#default-expressions-default-expression-on-a-column)).
 - `current_time`, `current_date`, and `current_timestamp`.
 - `insert ... default values`.
 
@@ -800,3 +801,21 @@ select k from t where exists (select * from u) and k > ?;
 - A statement computes every subquery, scalar or `exists`, once, in the order of the text, before it reads or changes a row: the `exists` of its select list, then the subqueries of its `where`. The first that fails gives its error. An `exists` that gives 0 and another condition that is never true do not stop the others. With `limit 0`, and in a write in a read-only transaction, none is computed. The rule is s4ql's own, under [Order of rows and expressions](#order-of-rows-and-expressions).
 - SQLite's errors: `too many columns in result set` also for more than 2,000 columns in the select list of `exists`, after the `no such table` of its table. In a select without `from`: `too many columns in result set` of its own list, then the errors of its subqueries, then `no tables specified` for a `*`, then `no such column`.
 - Refused: `not`; `and` and `or` as values; parentheses around a comparison; a comparison or `exists` as an operand; `in (select ...)`; a scalar subquery as a result column; two types compared; a correlated name; `exists` in `returning`, `set`, `values`, `do update`, and `order by`; and an `exists` whose height and that of its select, its select list included, together pass SQLite's limit of 1000.
+
+### Default expressions: `default (expression)` on a column
+
+Status: built on 2026-12-03, with hand-written tests in the commit format, the storage core, the statement pass, the engine, and the driver, and seeds of the fuzzed pair; the generated checks are not done. Markus agreed to store the default as a tree in the commit format: "sure". [todo/default-expressions.md](todo/default-expressions.md) has the rules and the tests.
+
+```sql
+create table q (id text primary key default ('m_' || lower(hex(x'00ff'))), n int not null default (1 + 2), s text) strict, without rowid;
+
+insert into q (s) values ('x');
+```
+
+- A `default` in parentheses: a literal alone, which is the literal, or an expression of literals, `+`, `-`, `*`, `/`, a unary `-`, `||`, `lower`, and `hex`, of the type of its column, also on the primary key.
+- An `insert` that leaves the column out computes the default once for each row, also for the row that an upsert proposes, and `returning` gives it. An explicit `null` is not replaced.
+- The commit format stores the default as a small tree of literals, operators, and calls, and never its text. Operators and functions are values of enumerations, and a stored one never changes its meaning. The cache's layout version rises to 5, and an older cache is refused, with no upgrade.
+- SQLite's error `default value of column [v] is not constant` for a default with a column, a parameter, or a subquery, in the order of the text with `duplicate column name`.
+- An overflow, a division by zero, and a real result that is not finite fail the insert with s4ql's evaluation error, which names the column. Such an insert gives its errors in this order: a value of another type than its column, the defaults, `NOT NULL`, the length of the record, and `UNIQUE`.
+- Refused: a default of another type than its column; `strftime`, `randomblob`, and every other function; `current_timestamp` and the like; a comparison, `and`, `or`, `not`, and `is`; and an expression of more than 10,000 literals, operators, and calls.
+- Not done: defaults that are expressions in the generated workload and in the planted bugs of the simulations, and mutation testing. `strftime` and `randomblob` join through a small follow-up.
