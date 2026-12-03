@@ -1841,16 +1841,17 @@ func callsStrftime(v reflect.Value) bool {
 // withoutClock runs src, a text with a call of strftime, as [readsClock] says, through the call c.
 // s4ql, opened with [s4ql.Open], reads the clock of the system for strftime, and SQLite through mattn
 // reads it too, at another moment, so the two give other texts for one call, and neither clock can be
-// set from here. The texts of strftime are compared with SQLite's in the tests of the engine and of
-// the evaluator, at times that both clocks are set to.
+// set from here.
 //
 // Here a select alone, outside of rows that a transaction left open, runs on both sides, and the
 // outcomes are compared without their rows: their errors, their columns, and their types, as
-// [timeless] gives them. If a run of s4ql fails with an error of its own, which holds no time, such
-// as a refusal or an evaluation error, withoutClock gives false, and the call goes the way of any
-// other. Every other text with strftime, a write or several statements, runs on neither side, and is
-// counted as excused, so that both hold the same rows after it. withoutClock gives s4ql's outcome,
-// what differs or "", and whether it ran the call.
+// [timeless] gives them. If every run of s4ql fails with an error of its own, which holds no time,
+// such as a refusal or an evaluation error, withoutClock gives false, and the call goes the way of
+// any other. If only some do, as an overflow may for one of its arguments, the call is counted as
+// excused, since the way of any other would compare the rows of the runs that do not fail. Every
+// other text with strftime, a write or several statements, runs on neither side, and is counted as
+// excused, so that both hold the same rows after it. withoutClock gives s4ql's outcome, what
+// differs or "", and whether it ran the call.
 func (p *pair) withoutClock(src string, c call, runs [][]any) (outcome, string, bool) {
 	tb := p.tb
 	tb.Helper()
@@ -1861,8 +1862,14 @@ func (p *pair) withoutClock(src string, c call, runs [][]any) (outcome, string, 
 	}
 	s, o, scope := p.where(c, src)
 	got := run(tb, s, c, src, runs, s4qlText)
-	if slices.ContainsFunc(got.runs(), func(r outcome) bool { return strings.HasPrefix(r.err, "s4ql: ") }) {
+	own := func(r outcome) bool { return strings.HasPrefix(r.err, "s4ql: ") }
+	switch {
+	case !slices.ContainsFunc(got.runs(), own):
+	case !slices.ContainsFunc(got.runs(), func(r outcome) bool { return !own(r) }):
 		return outcome{}, "", false
+	default:
+		p.y.excused("strftime in a select whose runs fail in s4ql for some arguments only")
+		return got, "", true
 	}
 	want := run(tb, o, c, src, runs, mattnText)
 	p.y.add(scope, src, got, runs)
@@ -4645,6 +4652,7 @@ var sequences = map[string][]step{
 		{callQuery, "select k, strftime(s), strftime('%Y-%m-%dT%H:%M:%fZ', 'now') as now from t4", ""},
 		{callQueryRow, "select k from t4 where at <= strftime('%Y-%m-%dT%H:%M:%fZ')", ""},
 		{callPrepareQuery, "select strftime('%f') as f, lower(strftime('%p'))", ""},
+		{callPrepareExecRuns, "select strftime('%f') as f, 9223372036854775806 + ? as n", ""},
 		{callQueryArgument, "select strftime(?)", "query with an argument: query failed with s4ql: not supported: argument 1 in a call of strftime, which is an integer (at offset 16)"},
 		{callQuery, "select strftime('%Y', 'now', 'utc')", "query: query failed with s4ql: not supported: modifier of strftime (at offset 29)"},
 		{callQuery, "select julianday('now')", "query: query failed with s4ql: not supported: date and time function other than strftime (at offset 7)"},
