@@ -311,16 +311,16 @@ func (p *pair) listedOutcome(c stmttest.Call, s stmt.Statement, args []any, a an
 		return "the engine computed no scalar subquery, and none fails by the rules"
 	}
 	flat := flattenListed(s, terms, p.keyOf(s))
+	if other {
+		saved := p.i
+		p.i = p.other
+		defer func() { p.i = saved }()
+	}
 	if sel, ok := flat.(*stmt.Select); ok {
 		if a.access != nil || c.Query || !sel.HasTable() {
 			return p.listedRows(c, sel, args, a)
 		}
 		return p.listedExec(c, sel, args, a, map[bool]*instance{false: p.i, true: p.other}[other])
-	}
-	if other {
-		saved := p.i
-		p.i = p.other
-		defer func() { p.i = saved }()
 	}
 	decided, why := p.writeOrder(c, flat, args, a, true)
 	switch {
@@ -390,7 +390,7 @@ func (p *pair) subqueryOutcomes(c stmttest.Call, s stmt.Statement, j int, q stmt
 	if a, ok := p.modelAccess(&stmt.Select{Table: q.Table, Where: q.Where}, args); ok && !forced {
 		access = a
 	}
-	found, f, err := stmttest.ExistsWalk(&access, &stmt.Select{Table: q.Table, Where: q.Where, Limit: q.Limit}, args, o.limit, false, p.walkQuery(nil))
+	found, f, err := stmttest.ExistsWalk(&access, &stmt.Select{Table: q.Table, Where: q.Where, Limit: q.Limit}, args, o.limit, p.walkQuery(nil))
 	switch {
 	case err != nil:
 		t.Fatalf("%q: the walk of subquery %v: %v", c.Src, j+1, err)
@@ -501,7 +501,7 @@ func (o *oracle) columnNames(t testing.TB, src string) string {
 // select, flat, without subqueries, with the arguments args, which reads every row that it gives and
 // reports no access: as [pair.listedRows] does with the access of the same call through
 // [engine.Conn.Query] on i, which changes nothing, read forward or backward, either of which i may
-// draw for each call.
+// draw for each call, or, where the access delivers an ORDER BY, in its one direction.
 func (p *pair) listedExec(c stmttest.Call, f *stmt.Select, args []any, a answer, i *instance) string {
 	p.t.Helper()
 	queried := i.queryValues(c.Src, values(c.Args))
@@ -509,8 +509,12 @@ func (p *pair) listedExec(c stmttest.Call, f *stmt.Select, args []any, a answer,
 		return fmt.Sprintf("the query of the same call reports no access, and gives %v", queried)
 	}
 	access := *queried.access
+	directions := []bool{false, true}
+	if access.Delivered {
+		directions = []bool{access.Backward}
+	}
 	var why string
-	for _, backward := range []bool{false, true} {
+	for _, backward := range directions {
 		access.Backward = backward
 		read := a
 		read.access = &access
@@ -595,6 +599,10 @@ func (p *pair) listedRows(c stmttest.Call, f *stmt.Select, args []any, a answer)
 	}
 	if a.access == nil {
 		return "the engine reports no access of a query that failed on no subquery"
+	}
+	// The rows are judged by the access that the engine reports, which must be the model's choice.
+	if failure := p.checkAccess(f, args, a); failure != "" {
+		return failure
 	}
 	table, columns := o.columns(t, f.Table.Value)
 	ct := createTableOf(table, columns)

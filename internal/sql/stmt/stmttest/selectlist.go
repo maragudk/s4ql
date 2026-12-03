@@ -740,11 +740,11 @@ func (r *RowWalk) Failure(code int) Failure {
 // its statement, by s4ql's rules of order, under the length limit of limit bytes, or none where it is
 // 0, on the database that query reads, as [FirstFailure] says: whether it finds a row, or the first
 // failure. Its expressions without a column come first, once, as [ConstantFailure] computes them.
-// Then the rows that the access a reads, in the order of its key, or in its reverse if backward, up
-// to the first that its WHERE holds for, which ends the walk: on each, its conditions in the order of
-// [FirstFailure]. Its select list is never computed, and its ORDER BY changes nothing of what it
-// finds, nor does a LIMIT but one of 0, which computes and reads nothing and finds no row.
-func ExistsWalk(a *WriteAccess, q *stmt.Select, args []any, limit int, backward bool, query func(src string, args []any) ([]string, error)) (bool, *Failure, error) {
+// Then the rows that the access a reads, forward, in the order of its key, up to the first that its
+// WHERE holds for, which ends the walk: on each, its conditions in the order of [FirstFailure]. Its
+// select list is never computed, and its ORDER BY changes nothing of what it finds, nor does a LIMIT
+// but one of 0, which computes and reads nothing and finds no row.
+func ExistsWalk(a *WriteAccess, q *stmt.Select, args []any, limit int, query func(src string, args []any) ([]string, error)) (bool, *Failure, error) {
 	if q.Limited() && BoundValue(q.Limit, args) == int64(0) {
 		return false, nil, nil
 	}
@@ -773,7 +773,7 @@ func ExistsWalk(a *WriteAccess, q *stmt.Select, args []any, limit int, backward 
 	var by []string
 	for _, c := range read {
 		term := Quote(a.Columns[c.Position].Name)
-		if c.Descending != backward {
+		if c.Descending {
 			term += " desc"
 		}
 		by = append(by, term)
