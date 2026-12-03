@@ -706,3 +706,31 @@
 15	reached: upsert prepared and run again ok
 2	reached: upsert prepared and run again refused for the proposed row
 2	reached: upsert prepared and run again NOT NULL constraint failed
+# The select list and EXISTS of the generated workload, which the driver check judges by s4ql's rules
+# since 2026-12-03, at a third of their totals that day, as pair.checkListed counts them: SQLite's
+# error at prepare, a refusal by the rules, a write in a read-only transaction; an EXISTS that fails,
+# gives 0, and gives 1, and a scalar subquery that fails; a select of LIMIT 0, without FROM, sorted by
+# an alias of an expression, through Exec; its rows, no row, a failure at the first row, at a later
+# row, and of a key of the sort; a write with EXISTS that SQLite runs; a prepared statement run
+# again; and each in a read-only and in a write transaction. A write with EXISTS that fails by the
+# rules is reached twice in the profile, too rarely for a row here, so its floor is in TestGenerated.
+190	reached: listed: SQLite's error when it prepares the text
+98	reached: listed: refused by the rules
+14	reached: listed: a write in a read-only transaction
+13	reached: listed: EXISTS failed before any row
+163	reached: listed: EXISTS gave 0
+108	reached: listed: EXISTS gave 1
+1	reached: listed: a scalar subquery failed before any row
+12	reached: listed: a select of LIMIT 0
+35	reached: listed: a select without FROM
+18	reached: listed: a select sorted by an alias of an expression
+23	reached: listed: a select through Exec
+66	reached: listed: rows
+96	reached: listed: no row
+11	reached: listed: a failure at the first row
+4	reached: listed: a failure at a later row
+3	reached: listed: a key of the sort failed
+73	reached: listed: a write as SQLite runs it
+54	reached: listed: a prepared statement run again
+73	reached: listed: in a read-only transaction
+175	reached: listed: in a write transaction
