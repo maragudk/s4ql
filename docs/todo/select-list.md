@@ -91,7 +91,7 @@ Of its low findings, `resultList.first` was removed: an ORDER BY of an alias aft
   - any `string or blob too big` where SQLite gives rows, also for a short name or value;
   - the wrong order of rows, since rows are compared as a multiset: `desc` ignored, `null` placed wrong, keys compared in the wrong order, the wrong comparison of reals or blobs, and a column winning over an alias, wherever no `limit` is involved;
   - wrong rows before an error, since the rows before an error and the position of the error are not compared;
-  - values that the call never reads: through `Exec`, and in the driver's pair the rows of `QueryRow`, which are dropped on both sides.
+  - values that the call never reads: through `Exec`.
   What the excuse keeps: where SQLite gives an error, the engine must give exactly that error, and where both give rows, the names, declared types, and multiset of rows must match.
 - **A comparison or `is` as a result column** was built in step 3, with `exists`; see [Step 3](#step-3-comparisons-and-exists-as-values).
 - **`(v)` alone stays refused.** SQLite makes no node for parentheses, so `select (k) from t` is named `k`, with the declared type of `k`; named by its text, as other expressions are, it would be `(k)` with no declared type. Supporting it means unwrapping parentheses around a bare column to the column, with its name and declared type, and naming every other expression in parentheses by its text.
