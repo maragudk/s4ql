@@ -11,7 +11,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/engine"
@@ -3682,5 +3685,208 @@ func TestEngine_text(t *testing.T) {
 		s, err := stmt.Check("update t set s = 'm_' || lower(hex(b)) where lower(s) = ?")
 		is.NotError(t, err)
 		is.Equal(t, "update t set s = ('m_' || lower(hex(b)))\n  filter lower(s) = ?1\n    scan t\n", engine.Format(engine.NewPlan(s)))
+	})
+}
+
+// setClock of the instance and of SQLite to at.
+func (d *duo) setClock(at time.Time) {
+	d.i.clock.set(at)
+	d.o.setClock(at)
+}
+
+func TestEngine_strftime(t *testing.T) {
+	const goqite = "%Y-%m-%dT%H:%M:%fZ"
+	setUp := []string{
+		"create table t (k int primary key, s text, n int, updated text not null default '') strict, without rowid",
+		"create index t_updated on t (updated)",
+		"insert into t (k, s, n) values (1, '%Y', 1)",
+		"insert into t (k, s, n) values (2, '%f', 2)",
+		"insert into t (k, s, n) values (3, null, 3)",
+		"insert into t (k, s, n) values (4, '%H:%M %q', 4)",
+	}
+	instants := []time.Time{
+		standing,
+		time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(1969, 12, 31, 23, 59, 59, 999_000_000, time.UTC),
+		time.Date(2024, 2, 29, 23, 59, 59, 999_000_000, time.UTC),
+		time.Date(2020, 12, 31, 23, 59, 59, 999_000_000, time.UTC),
+		time.Date(2021, 1, 3, 12, 0, 0, 5_000_000, time.UTC),
+		time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(9999, 12, 31, 23, 59, 59, 999_000_000, time.UTC),
+	}
+
+	t.Run("should give SQLite's text in each place that takes an expression, at each instant, and the same rows after a replay", func(t *testing.T) {
+		d := newDuo(t, 0, setUp...)
+		for _, at := range instants {
+			d.setClock(at)
+			for _, c := range []struct {
+				src  string
+				args []any
+			}{
+				{"select strftime(?)", []any{goqite}},
+				{"select strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%s %J %G-W%V-%u %j %U %W %w', 'NOW')", nil},
+				{"select k, strftime(s), strftime(s, 'now'), lower(strftime('%p ' || s)), hex(strftime('%e')) from t", nil},
+				{"update t set updated = strftime('%Y-%m-%dT%H:%M:%fZ') where k = 1", nil},
+				{"update t set updated = strftime(s, 'Now') where k >= 2", nil},
+				{"select k, updated from t where updated <= strftime(?)", []any{goqite}},
+				{"select k from t where updated = strftime('%Y-%m-%dT%H:%M:%fZ') and k = 1", nil},
+				{"select k from t where updated = strftime(s)", nil},
+				{"select k from t where k = (select k from t where updated <= strftime(?) order by updated desc, k limit 1)", []any{goqite}},
+				{"select k from t where exists (select k from t where updated = strftime(?))", []any{goqite}},
+				{"insert into t (k, s) values (1, 'x') on conflict (k) do update set updated = strftime(?) || excluded.s", []any{goqite}},
+				{"insert into t (k, s) values (5, '%d') on conflict (k) do update set s = strftime('%f')", nil},
+				{"update t set s = strftime(s) where k = 5 returning s", nil},
+				{"delete from t where k = 5 and updated < strftime(?)", []any{goqite}},
+			} {
+				got := d.run(c.src, c.args...)
+				is.True(t, got.got.err != "not supported", fmt.Sprint(c.src, ": ", got.got.message))
+			}
+			d.same()
+		}
+		d.i.restart(true, engine.Options{})
+		d.same()
+	})
+
+	t.Run("should read the clock once for a statement, for every call, subquery, and row, and again for each statement, also in a transaction", func(t *testing.T) {
+		for _, i := range []*instance{newInstance(t, engine.Options{}), newMemoryInstance(t)} {
+			for _, src := range setUp {
+				is.Equal(t, "", i.exec(src).err, src)
+			}
+			i.clock.set(standing)
+			i.clock.tick(time.Millisecond)
+			reads := i.clock.count()
+			// reads gives the reads of the clock since it was last called.
+			read := func() int {
+				n := i.clock.count() - reads
+				reads += n
+				return n
+			}
+
+			a := i.query("select strftime('%f'), strftime('%f') || '', k from t where k >= (select k from t where updated <= strftime('%f') order by k limit 1)")
+			is.Equal(t, "", a.err, a.message)
+			is.Equal(t, 4, len(a.rows), fmt.Sprint(a.rows))
+			for _, row := range a.rows {
+				is.True(t, strings.HasPrefix(row, `"56.789","56.789",`), row)
+			}
+			is.Equal(t, 1, read())
+
+			a = i.exec("update t set updated = strftime(?)")
+			is.Equal(t, wrongArguments, a.err, "an error of the arguments comes before the clock is read")
+			a = i.exec("update t set updated = strftime(?)", 1)
+			is.Equal(t, "not supported", a.err, "and so does the refusal of the type of an argument")
+			is.Equal(t, 0, read())
+			a = i.execValues("update t set updated = strftime(?)", values([]any{goqite}))
+			is.Equal(t, "", a.err, a.message)
+			is.Equal(t, 1, read())
+			a = i.query("select updated from t")
+			is.Equal(t, "", a.err, a.message)
+			is.Equal(t, `columns "updated TEXT", rows ["\"2026-12-03T12:34:56.790Z\"" "\"2026-12-03T12:34:56.790Z\"" "\"2026-12-03T12:34:56.790Z\"" "\"2026-12-03T12:34:56.790Z\""]`, a.String())
+			is.Equal(t, 0, read(), "a statement without strftime reads no clock")
+
+			is.NotError(t, i.c.Begin(t.Context()))
+			for k := range int64(4) {
+				a = i.exec("update t set updated = strftime('%Y-%m-%dT%H:%M:%fZ') where k = ?", k+1)
+				is.Equal(t, "", a.err, a.message)
+			}
+			is.NotError(t, i.c.Commit(t.Context()))
+			is.Equal(t, 4, read())
+			a = i.query("select k, updated from t")
+			is.Equal(t, `columns "k INT, updated TEXT", rows ["1,\"2026-12-03T12:34:56.791Z\"" "2,\"2026-12-03T12:34:56.792Z\"" "3,\"2026-12-03T12:34:56.793Z\"" "4,\"2026-12-03T12:34:56.794Z\""]`, a.String())
+
+			for _, want := range []string{"56.795", "56.796"} {
+				a = i.query("select strftime('%f')")
+				is.Equal(t, `columns "strftime('%f') ", rows ["\"`+want+`\""]`, a.String())
+			}
+			is.Equal(t, 2, read())
+		}
+	})
+
+	t.Run("should fail with an evaluation error for a time outside the range of SQLite's date and time functions, where SQLite gives NULL", func(t *testing.T) {
+		d := newDuo(t, 0, setUp...)
+		for _, at := range []time.Time{time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(-4714, 11, 24, 12, 0, 0, 0, time.UTC)} {
+			d.setClock(at)
+			want := d.o.run(t, "select strftime('%Y', 'now')")
+			is.Equal(t, `columns "strftime('%Y', 'now') ", rows ["null"]`, want.String())
+			for _, src := range []string{"select strftime('%Y', 'now')", "select strftime('%Y')", "update t set updated = strftime('%Y')"} {
+				got := d.i.exec(src)
+				if strings.HasPrefix(src, "select") {
+					got = d.i.query(src)
+				}
+				is.Equal(t, evaluationError, got.err, src)
+				is.True(t, errors.Is(got.eval, expr.ErrTimeRange), got.message)
+				is.Equal(t, "s4ql: time outside the range of the date and time functions in strftime (at offset 7)", strings.Replace(got.message, "offset 23", "offset 7", 1), src)
+			}
+		}
+		d.setClock(standing)
+		d.same()
+	})
+
+	t.Run("should refuse each form that s4ql does not take, with its own message, before it reads the clock, and give SQLite's errors for the others", func(t *testing.T) {
+		d := newDuo(t, 0, setUp...)
+		reads := d.i.clock.count()
+		for src, want := range map[string]string{
+			"select strftime('%Y', 'now', 'utc')":                "modifier of strftime",
+			"select strftime('%Y', 'now', '+1 day', 'start of')": "modifier of strftime",
+			"select strftime('%Y', '2026-12-03')":                "time value other than 'now'",
+			"select strftime('%Y', ' now')":                      "time value other than 'now'",
+			"select strftime('%Y', ?)":                           "time value other than 'now'",
+			"select strftime('%Y', 1764763200)":                  "time value other than 'now'",
+			"select strftime()":                                  "strftime without a format",
+			"select strftime(1)":                                 "number as an argument",
+			"select strftime(n) from t":                          "column of type INT in a call of strftime",
+			"select date('now')":                                 "date and time function other than strftime",
+			"select julianday('now')":                            "date and time function other than strftime",
+			"select unixepoch()":                                 "date and time function other than strftime",
+			"select current_timestamp":                           "current date or time",
+			"update t set updated = current_date":                "current date or time",
+			"create table u (k int primary key, c text default (strftime('%s'))) strict, without rowid": "DEFAULT of an expression",
+			"create index t_now on t (strftime('%Y'))":                                                  "index on an expression",
+			"insert into t (k, updated) values (9, strftime('%s'))":                                     "function call",
+		} {
+			got := d.run(src)
+			is.Equal(t, "not supported", got.got.err, src)
+			is.True(t, strings.Contains(got.got.message, want), fmt.Sprint(src, ": ", got.got.message))
+		}
+		d.run("select strftime(?)", int64(1)).is("not supported")
+		is.Equal(t, reads, d.i.clock.count(), "no refusal reads the clock")
+		d.run("select strftime(").is("1/1: incomplete input")
+		d.run("select strftime('%Y', 'now'").is("1/1: incomplete input")
+		d.run("select strftime(k) from nosuch").is("1/1: no such table: nosuch")
+		d.run("select strftime(x) from t").is("1/1: no such column: x")
+		// SQLite's only error of the number of arguments of strftime is for more than 1,000, where s4ql
+		// has refused the second already.
+		got := d.run("select strftime('%Y', 'now'" + strings.Repeat(", 'now'", 999) + ")")
+		is.Equal(t, "s4ql: not supported: modifier of strftime (at offset 29)", got.got.message)
+		is.Equal(t, "1/1: too many arguments on function strftime", d.o.run(t, "select strftime('%Y', 'now'"+strings.Repeat(", 'now'", 999)+")").err)
+		d.same()
+	})
+
+	t.Run("should put the time of the statement on neither its span nor its event", func(t *testing.T) {
+		sr := tracetest.NewSpanRecorder()
+		var log strings.Builder
+		i := newInstance(t, engine.Options{Tracer: sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sr)).Tracer("maragu.dev/s4ql"), Logger: slog.New(slog.NewTextHandler(&log, nil))})
+		at := time.Date(1987, 6, 5, 4, 3, 2, 1_000_000, time.UTC)
+		i.clock.set(at)
+		for _, src := range setUp {
+			is.Equal(t, "", i.exec(src).err, src)
+		}
+		is.Equal(t, "", i.exec("update t set updated = strftime('%Y-%m-%dT%H:%M:%fZ')").err)
+		a := i.query("select strftime('%s %J'), updated from t where k = 1")
+		is.Equal(t, `columns "strftime('%s %J') , updated TEXT", rows ["\"549864182 2446951.66877316\",\"1987-06-05T04:03:02.001Z\""]`, a.String())
+		var b strings.Builder
+		b.WriteString(log.String())
+		for _, s := range sr.Ended() {
+			for _, kv := range s.Attributes() {
+				b.WriteString(kv.Value.Emit())
+			}
+			for _, ev := range s.Events() {
+				for _, kv := range ev.Attributes {
+					b.WriteString(kv.Value.Emit())
+				}
+			}
+		}
+		for _, text := range []string{"1987", "549864182", "2446951"} {
+			is.True(t, !strings.Contains(b.String(), text), text)
+		}
 	})
 }

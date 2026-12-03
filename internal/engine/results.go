@@ -453,7 +453,7 @@ func (r *resultList) bind(b build, t *s4qlpb.CreateTable) error {
 		if it.arithmetic == nil {
 			continue
 		}
-		bound, err := bindExpression(t, it.arithmetic.Expression, b.args, b.limit)
+		bound, err := bindExpression(t, it.arithmetic.Expression, b.args, b.limit, b.now)
 		if err != nil {
 			return err
 		}

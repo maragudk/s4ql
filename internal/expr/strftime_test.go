@@ -94,7 +94,7 @@ func strftimeOf(t testing.TB, format string, at time.Time, limit int) string {
 	is.NotError(t, err)
 	x, err := expr.Check(e, resolve)
 	is.NotError(t, err)
-	b, err := x.Bind([]*s4qlpb.Value{text(format)}, limit, at)
+	b, err := x.Bind([]*s4qlpb.Value{text(format)}, limit, clockAt(at))
 	is.NotError(t, err)
 	is.Equal(t, expr.TypeText, b.Type())
 	v, err := b.Eval(nil)
@@ -106,6 +106,11 @@ func strftimeOf(t testing.TB, format string, at time.Time, limit int) string {
 	}
 	text, _ := v.Text()
 	return text
+}
+
+// clockAt gives a clock that stands at t.
+func clockAt(t time.Time) func() time.Time {
+	return func() time.Time { return t }
 }
 
 // julian of the instant t, as SQLite reads it from the clock.
@@ -235,12 +240,12 @@ func TestBound_Eval_strftime(t *testing.T) {
 		is.NotError(t, err)
 		x, err := expr.Check(e, resolve)
 		is.NotError(t, err)
-		b, err := x.Bind([]*s4qlpb.Value{text("%Y")}, 1000, instant(0))
+		b, err := x.Bind([]*s4qlpb.Value{text("%Y")}, 1000, clockAt(instant(0)))
 		is.NotError(t, err)
 		_, err = b.Eval(nil)
 		is.True(t, errors.Is(err, expr.ErrTimeRange))
 		is.True(t, errors.Is(err, expr.ErrEvaluation))
-		b, err = x.Bind([]*s4qlpb.Value{null()}, 1000, instant(0))
+		b, err = x.Bind([]*s4qlpb.Value{null()}, 1000, clockAt(instant(0)))
 		is.NotError(t, err)
 		v, err := b.Eval(nil)
 		is.NotError(t, err)
@@ -258,7 +263,7 @@ func TestBound_Eval_strftime(t *testing.T) {
 			is.NotError(t, err)
 			x, err := expr.Check(e, resolve)
 			is.NotError(t, err)
-			b, err := x.Bind([]*s4qlpb.Value{null()}, 1000, at)
+			b, err := x.Bind([]*s4qlpb.Value{null()}, 1000, clockAt(at))
 			is.NotError(t, err)
 			is.Equal(t, typ, b.Type(), src)
 			v, err := b.Eval(textRow(null(), null(), null(), null()))
@@ -299,8 +304,11 @@ func TestBound_Eval_strftime(t *testing.T) {
 		}
 	})
 
-	t.Run("should refuse a format of a type other than text, from a column or an argument, where SQLite writes it as text", func(t *testing.T) {
-		at := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
+	t.Run("should refuse a format of a type other than text, from a column or an argument, where SQLite writes it as text, before it reads the clock", func(t *testing.T) {
+		unread := func() time.Time {
+			t.Error("the clock is read")
+			return time.Time{}
+		}
 		for _, c := range []struct {
 			src  string
 			args []*s4qlpb.Value
@@ -317,10 +325,36 @@ func TestBound_Eval_strftime(t *testing.T) {
 			is.NotError(t, err)
 			x, err := expr.Check(e, resolve)
 			if err == nil {
-				_, err = x.Bind(c.args, 1000, at)
+				_, err = x.Bind(c.args, 1000, unread)
 			}
 			is.True(t, err != nil, c.src)
 			is.Equal(t, c.want, err.Error(), c.src)
 		}
+	})
+
+	t.Run("should read the clock once in Bind for an expression with strftime, and never for one without", func(t *testing.T) {
+		for src, want := range map[string]int{"strftime(s) || strftime(?, 'now') || lower(strftime(t))": 1, "lower(s) || ?": 0} {
+			e, _, err := parse(src)
+			is.NotError(t, err)
+			x, err := expr.Check(e, resolve)
+			is.NotError(t, err)
+			reads := 0
+			b, err := x.Bind([]*s4qlpb.Value{text("%f")}, 1000, func() time.Time {
+				reads++
+				return time.Date(2026, 12, 3, 0, 0, 1, 2_000_000, time.UTC)
+			})
+			is.NotError(t, err)
+			for range 3 {
+				_, err := b.Eval(textRow(text("%S"), null(), text("%f"), null()))
+				is.NotError(t, err)
+			}
+			is.Equal(t, want, reads, src)
+		}
+		e, _, err := parse("strftime(s)")
+		is.NotError(t, err)
+		x, err := expr.Check(e, resolve)
+		is.NotError(t, err)
+		_, err = x.Bind(nil, 1000, nil)
+		is.True(t, errors.Is(err, expr.ErrInternal), fmt.Sprint(err))
 	})
 }

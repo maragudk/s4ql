@@ -272,21 +272,21 @@ func PathAccessOf(src string, ct *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIn
 		if s.Where == nil && s.OrderBy == nil {
 			return Access{}, false
 		}
-		built, err = buildQuery(context.Background(), tableOf{ct, indexes}, NewPlan(s).(*Query), args, math.MaxInt, how)
+		built, err = buildQuery(context.Background(), tableOf{ct, indexes}, NewPlan(s).(*Query), args, math.MaxInt, nil, how)
 	case *stmt.Update:
 		if s.Where == nil {
 			return Access{}, false
 		}
 		without := *s
 		without.Returning = stmt.Returning{}
-		built, err = buildSink(context.Background(), readOnly{tableOf{ct, indexes}}, NewPlan(&without), args, bugs{}, math.MaxInt, how)
+		built, err = buildSink(context.Background(), readOnly{tableOf{ct, indexes}}, NewPlan(&without), args, bugs{}, math.MaxInt, nil, how)
 	case *stmt.Delete:
 		if s.Where == nil {
 			return Access{}, false
 		}
 		without := *s
 		without.Returning = stmt.Returning{}
-		built, err = buildSink(context.Background(), readOnly{tableOf{ct, indexes}}, NewPlan(&without), args, bugs{}, math.MaxInt, how)
+		built, err = buildSink(context.Background(), readOnly{tableOf{ct, indexes}}, NewPlan(&without), args, bugs{}, math.MaxInt, nil, how)
 	default:
 		return Access{}, false
 	}

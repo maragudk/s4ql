@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -26,6 +27,7 @@ import (
 	"maragu.dev/s4ql/internal/core/coretest"
 	"maragu.dev/s4ql/internal/engine"
 	"maragu.dev/s4ql/internal/expr"
+	"maragu.dev/s4ql/internal/host"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sim"
 	"maragu.dev/s4ql/internal/sql/corpus"
@@ -34,6 +36,7 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 	"maragu.dev/s4ql/internal/sqlite"
+	"maragu.dev/s4ql/internal/sqlite/clockvfs"
 	"maragu.dev/s4ql/internal/store/simstore"
 	"maragu.dev/s4ql/internal/testshard"
 )
@@ -114,9 +117,65 @@ func (a answer) String() string {
 	return fmt.Sprintf("columns %q, rows %q", a.columns, slices.Sorted(slices.Values(a.rows)))
 }
 
+// standing is the time at which the clock of every instance and of every oracle of the tests stands
+// until a test sets it, so that strftime of 'now' gives one text in both.
+var standing = time.Date(2026, 12, 3, 12, 34, 56, 789_000_000, time.UTC)
+
+// clock of the tests, which stands at the time that a test sets, or moves by step after each read,
+// and counts its reads.
+type clock struct {
+	mu    sync.Mutex
+	at    time.Time
+	step  time.Duration
+	reads int
+}
+
+// tick the clock by step after each read from now on.
+func (c *clock) tick(step time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.step = step
+}
+
+// set the clock to at.
+func (c *clock) set(at time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.at = at
+}
+
+// read the clock.
+func (c *clock) read() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.reads++
+	at := c.at
+	c.at = c.at.Add(c.step)
+	return at
+}
+
+// count of the reads of the clock.
+func (c *clock) count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.reads
+}
+
+// clocked is a host whose wall clock is c.
+type clocked struct {
+	host.Host
+	c *clock
+}
+
+func (h clocked) Wall() time.Time {
+	return h.c.read()
+}
+
 // oracle is SQLite, on a database in memory, which runs the statements that the engine runs.
 type oracle struct {
 	c *sqlite.Conn
+	// vfs of c, whose clock gives SQLite's 'now', which stands at [standing] until a test sets it.
+	vfs *clockvfs.VFS
 	// counts gives SQLite's count of changes and its last insert rowid.
 	counts *sqlite.Stmt
 	// limit is the length limit of c, 0 for SQLite's default.
@@ -148,11 +207,13 @@ func (o *oracle) unlimited(t testing.TB, src string, args ...any) answer {
 
 func newOracle(t testing.TB) *oracle {
 	t.Helper()
-	c, err := sqlite.Open(":memory:")
+	vfs, err := clockvfs.New(standing)
+	is.NotError(t, err)
+	c, err := sqlite.OpenVFS(":memory:", vfs.Name())
 	is.NotError(t, err)
 	counts, err := c.Prepare("select changes(), last_insert_rowid()")
 	is.NotError(t, err)
-	o := &oracle{c: c, counts: counts}
+	o := &oracle{c: c, vfs: vfs, counts: counts}
 	t.Cleanup(o.close)
 	return o
 }
@@ -161,6 +222,12 @@ func newOracle(t testing.TB) *oracle {
 func (o *oracle) close() {
 	_ = o.counts.Finalize()
 	_ = o.c.Close()
+	_ = o.vfs.Close()
+}
+
+// setClock of SQLite to at, which its 'now' gives from the next run of a statement.
+func (o *oracle) setClock(at time.Time) {
+	o.vfs.Set(at)
 }
 
 // changes is SQLite's count of changes, and rowid its last insert rowid.
@@ -535,8 +602,10 @@ func declType(t s4qlpb.Type) string {
 // instance of the engine on a database of the storage core: a store in memory, and an instance on
 // a host with real goroutines.
 type instance struct {
-	t     testing.TB
-	host  *sim.Free
+	t    testing.TB
+	host *sim.Free
+	// clock is the wall clock of the engines of the instance, which [instance.clocked] makes.
+	clock *clock
 	store *simstore.Store
 	dir   string
 	// caches counts the caches made, each a file of its own.
@@ -602,9 +671,18 @@ func (i *instance) directed(options engine.Options) engine.Options {
 func newMemoryInstance(t testing.TB) *instance {
 	i := &instance{t: t}
 	i.seeded()
-	i.e, i.memory = engine.NewMemory(sim.NewFree(sim.Buggify{}), i.directed(engine.Options{}))
+	i.e, i.memory = engine.NewMemory(i.clocked(sim.NewFree(sim.Buggify{})), i.directed(engine.Options{}))
 	i.c = i.e.Conn()
 	return i
+}
+
+// clocked gives h with the wall clock of the instance, which stands at [standing] until a test sets
+// it, for the engine of the instance: the core keeps the clock of h.
+func (i *instance) clocked(h host.Host) host.Host {
+	if i.clock == nil {
+		i.clock = &clock{at: standing}
+	}
+	return clocked{Host: h, c: i.clock}
 }
 
 func newInstance(t testing.TB, options engine.Options) *instance {
@@ -672,7 +750,7 @@ func (i *instance) open(empty bool, options engine.Options) {
 	if i.c != nil {
 		is.NotError(i.t, i.c.Close(ctx))
 	}
-	i.d, i.e = d, engine.New(d, i.host, i.directed(options))
+	i.d, i.e = d, engine.New(d, i.clocked(i.host), i.directed(options))
 	i.c = i.e.Conn()
 }
 
@@ -5229,6 +5307,17 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"update t1 set v1 = v1 + 1 where exists (select * from t1) returning *",
 		"delete from t1 where exists (select * from t1 where v1 < 0) and v1 = (select v1 from t1 where v1 > 0)",
 		"select not exists (select * from t1)",
+		// strftime of 'now', which the instance and SQLite compute at the time at which both clocks
+		// stand, and the forms of date and time that the statement pass refuses.
+		"select strftime('%Y-%m-%dT%H:%M:%fZ')",
+		"select strftime('%s %J %G-W%V-%u %j %U %W %w %e %k %l %I %p %P %R %T %F %%', 'NOW') as n, strftime('%q')",
+		"select lower(strftime(?)) || hex(strftime('%f', 'now'))",
+		"select * from t1 where v1 = (select v1 from t1 where strftime('%Y') > '2000')",
+		"update t1 set v1 = v1 where strftime('%J') || '' <> 'x' returning *",
+		"insert into t1 values (5) on conflict (v1) do update set v1 = 6 where strftime('%Y') > '1'",
+		"delete from t1 where strftime('%s') < ''",
+		"select strftime('%Y', '2026-12-03'), strftime('%Y', 'now', 'utc')",
+		"select date('now'), current_timestamp from t1",
 	} {
 		add(src, i%2 == 1)
 	}

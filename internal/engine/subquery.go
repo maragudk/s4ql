@@ -513,7 +513,7 @@ func (s *subqueries) existsTypes(b build, in *inner) error {
 	}
 	for _, c := range in.project.Results {
 		if a, ok := c.Value.(*Arithmetic); ok {
-			if _, err := bindExpression(in.s.table, a.Expression, b.args, math.MaxInt); err != nil {
+			if _, err := bindExpression(in.s.table, a.Expression, b.args, math.MaxInt, b.now); err != nil {
 				return err
 			}
 		}

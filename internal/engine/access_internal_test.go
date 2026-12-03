@@ -170,7 +170,7 @@ func textAccess(t *testing.T, ct *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIn
 	t.Helper()
 	s, err := stmt.Check(src)
 	is.NotError(t, err, src)
-	built, err := buildQuery(t.Context(), tableOf{ct, indexes}, NewPlan(s).(*Query), nil, math.MaxInt, reading{bugs: b})
+	built, err := buildQuery(t.Context(), tableOf{ct, indexes}, NewPlan(s).(*Query), nil, math.MaxInt, nil, reading{bugs: b})
 	is.NotError(t, err, src)
 	scan := scanOf(built)
 	is.True(t, scan != nil, src)

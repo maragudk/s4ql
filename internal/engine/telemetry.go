@@ -204,9 +204,13 @@ func outcomeOf(err error) (string, slog.Level) {
 type report struct {
 	e     *Engine
 	start time.Duration
-	sql   string
-	kind  string
-	table string
+	// now is the time of the statement on the host's wall clock, once [report.clock] has read it. It
+	// is no attribute of the span or of the event.
+	now     time.Time
+	nowRead bool
+	sql     string
+	kind    string
+	table   string
 	// position is set once the statement has a transaction, and write once it is a write.
 	position *format.Name
 	write    bool
@@ -245,6 +249,17 @@ type report struct {
 // host.
 func (e *Engine) newReportFrom(sql string, start time.Duration) *report {
 	return &report{e: e, start: start, sql: sql}
+}
+
+// clock gives the time of the statement on the host's wall clock, which it reads at its first call,
+// before the statement computes a value that reads it, and gives at every later call: every call of
+// strftime of a statement, and of its subqueries, reads one time, as SQLite reads its clock once in
+// each run of a statement. A statement that reads no time does not read the clock.
+func (r *report) clock() time.Time {
+	if !r.nowRead {
+		r.now, r.nowRead = r.e.host.Wall(), true
+	}
+	return r.now
 }
 
 // of the statement s, whose kind and table it records.
