@@ -935,16 +935,6 @@ func newSequence(t testing.TB, seed uint64) *sequence {
 	return q
 }
 
-// newSequenceWithoutUpserts of the seed, after [newSequence] has succeeded once, without the upserts,
-// as [stmttest.NewSequenceWithoutUpserts] gives it.
-func newSequenceWithoutUpserts(seed uint64) *sequence {
-	q, err := stmttest.NewSequenceWithoutUpserts(seed)
-	if err != nil {
-		panic(err)
-	}
-	return q
-}
-
 // tally of the outcomes of the statements of a differential test, which counts nothing if it is
 // nil.
 type tally map[string]int

@@ -199,6 +199,29 @@ type bugs struct {
 	// firstResult makes ExecAll give the result of the first statement of the text that sets the count
 	// of changes, and not of the last.
 	firstResult bool
+	// nothingWrites makes an upsert with DO NOTHING whose row meets a row of its key write its row over
+	// that row, with a count of 0 and no row of RETURNING, as if it did nothing.
+	nothingWrites bool
+	// whereIgnored makes an upsert with DO UPDATE whose row meets a row of its key change that row
+	// also where the WHERE of DO UPDATE does not hold for it.
+	whereIgnored bool
+	// excludedOld makes DO UPDATE read excluded.c from the row of the table, and not from the row that
+	// the insert proposes.
+	excludedOld bool
+	// countNoInsert makes an upsert whose row meets no row of its key look for the key first, and give
+	// its row in RETURNING and a count of 1 without inserting it.
+	countNoInsert bool
+	// returnProposed makes the RETURNING of an upsert whose DO UPDATE changes a row give the row that
+	// the insert proposes, and not the row as DO UPDATE wrote it.
+	returnProposed bool
+	// partsOnConflict makes DO UPDATE leave out the computation of its parts without a column before
+	// the insert, so that a part inside an expression with a column fails only on the row of a
+	// conflict, with its expression, and an upsert whose row meets no row of its key inserts it where
+	// the rule fails it. A whole value without a column is still computed before the insert.
+	partsOnConflict bool
+	// anyTarget makes an upsert take a target of other columns than the primary key as if it were the
+	// key, where SQLite refuses it.
+	anyTarget bool
 }
 
 // ofText reports whether a bug is planted that needs the text of several statements that
