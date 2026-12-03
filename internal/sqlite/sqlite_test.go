@@ -31,6 +31,7 @@ import (
 	"maragu.dev/s4ql/internal/ctxtest"
 	"maragu.dev/s4ql/internal/sqlite"
 	"maragu.dev/s4ql/internal/sqlite/faultvfs"
+	"maragu.dev/s4ql/internal/sqlite/fixedrandom"
 )
 
 // Result codes from https://sqlite.org/rescode.html that several tests use.
@@ -676,6 +677,81 @@ func TestConn_AddTestFunctions(t *testing.T) {
 		is.NotError(t, err)
 		is.NotError(t, closed.Close())
 		is.Equal(t, codeMisuse, code(t, closed.AddTestFunctions()))
+	})
+}
+
+func TestConn_AddTestRandomblob(t *testing.T) {
+	// shape of randomblob(n) on c: "blob of 16 bytes", or the code and the message of its error.
+	shape := func(t *testing.T, c *sqlite.Conn, n string) string {
+		t.Helper()
+		s := prepare(t, c, "select randomblob("+n+")")
+		ok, err := s.Step()
+		if err != nil {
+			return fmt.Sprintf("error %v: %v", code(t, err), message(t, err))
+		}
+		is.True(t, ok)
+		if s.ColumnType(0) != sqlite.TypeBlob {
+			return fmt.Sprintf("a value of type %v", s.ColumnType(0))
+		}
+		return fmt.Sprintf("blob of %v bytes", len(s.ColumnBlob(0)))
+	}
+
+	t.Run("should give SQLite's type and length, or SQLite's error, for every kind of length", func(t *testing.T) {
+		// Some lengths with what SQLite gives for them, under a length limit of 1,000 bytes.
+		pinned := map[string]string{
+			"null": "blob of 1 bytes", "0": "blob of 1 bytes", "-1": "blob of 1 bytes", "16": "blob of 16 bytes",
+			"'16'": "blob of 16 bytes", "'abc'": "blob of 1 bytes", "2.7": "blob of 2 bytes", "x'3136'": "blob of 16 bytes",
+			"1000": "blob of 1000 bytes", "1001": "error 18: string or blob too big", "1e300": "error 18: string or blob too big",
+			"9223372036854775807": "error 18: string or blob too big",
+		}
+		for _, limit := range []int{0, 1000} {
+			real, fixed := memory(t), memory(t)
+			is.NotError(t, fixed.AddTestRandomblob())
+			if limit > 0 {
+				is.NotError(t, real.SetLengthLimit(limit))
+				is.NotError(t, fixed.SetLengthLimit(limit))
+			}
+			for _, n := range []string{"null", "0", "-1", "-9223372036854775808", "1", "7", "8", "9", "16", "'16'", "' 16 '", "'abc'",
+				"2.7", "-2.7", "0.5", "x'3136'", "x''", "999", "1000", "1001", "1000000001", "9223372036854775807", "1e300", "-1e300", "?"} {
+				want := shape(t, real, n)
+				is.Equal(t, want, shape(t, fixed, n), n)
+				if p, ok := pinned[n]; ok && limit > 0 {
+					is.Equal(t, p, want, n)
+				}
+			}
+		}
+	})
+
+	t.Run("should give the bytes of fixedrandom.Fill, the same at every call", func(t *testing.T) {
+		c := memory(t)
+		is.NotError(t, c.AddTestRandomblob())
+		for _, n := range []int{1, 7, 8, 9, 16, 100} {
+			want := make([]byte, n)
+			fixedrandom.Fill(want)
+			is.EqualSlice(t, []string{fmt.Sprintf("blob:%x,blob:%x", want, want)}, query(t, c, fmt.Sprintf("select randomblob(%v), randomblob(%v)", n, n)))
+		}
+	})
+
+	t.Run("should compute it at each call, as SQLite computes its own, and not once before the rows", func(t *testing.T) {
+		for _, fixed := range []bool{false, true} {
+			c := memory(t)
+			if fixed {
+				is.NotError(t, c.AddTestRandomblob())
+			}
+			is.NotError(t, c.SetLengthLimit(1000))
+			is.NotError(t, c.Exec("create table t (k int primary key) strict, without rowid"))
+			// A constant that SQLite computes once is computed before the first row, also of an empty
+			// table, and fails there.
+			is.Equal(t, 0, len(query(t, c, "select randomblob(1001) from t")))
+			is.Equal(t, "error 18: string or blob too big", shape(t, c, "1001"))
+		}
+	})
+
+	t.Run("should refuse a closed connection", func(t *testing.T) {
+		closed, err := sqlite.Open(":memory:")
+		is.NotError(t, err)
+		is.NotError(t, closed.Close())
+		is.Equal(t, codeMisuse, code(t, closed.AddTestRandomblob()))
 	})
 }
 
