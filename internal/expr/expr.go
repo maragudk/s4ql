@@ -374,8 +374,8 @@ func (x *Program) Type() (Type, bool) {
 // value; that of a negation that of its operand; that of an operator of arithmetic [TypeNull] if an
 // operand is NULL, which only an argument is for every row, or else [TypeReal] if an operand is a
 // real, and [TypeInteger] otherwise; that of a concatenation, of lower, and of strftime [TypeNull]
-// if an operand is NULL, and [TypeText] otherwise; and that of hex [TypeText], since hex(NULL) is the empty
-// text; and that of a comparison [TypeNull] if an operand is NULL, and [TypeInteger] otherwise, and
+// if an operand is NULL, and [TypeText] otherwise; and that of hex [TypeText], since hex(NULL) is
+// the empty text; and that of a comparison [TypeNull] if an operand is NULL, and [TypeInteger] otherwise, and
 // that of a test for NULL [TypeInteger]. The error is a refusal for the first parameter, in the order
 // of the text, whose argument is of a type that its place does not take, or else for a comparison of
 // operands of two sorts that do not meet, as [sort.meets] says: "text compared with an integer".
@@ -523,14 +523,15 @@ type Bound struct {
 // 1, with the length limit, the largest text or blob in bytes that SQLite makes, which must be
 // positive, and which Bind takes as SQLite does: a limit below 30 as 30, and one above 1,000,000,000
 // as 1,000,000,000; and with now, which gives the time of the statement that every call of strftime
-// reads, to the millisecond, rounded down, as SQLite reads the clock of the system. It gives the [Bound], or
-// the [stmt.NotSupportedError] for the first parameter of x, in the order of the text, whose argument
-// is of a type that its place does not take: "argument 2 in arithmetic, which is text" or "argument
-// 2 in arithmetic, which is a blob" for an operand of arithmetic; "argument 2 in a concatenation,
-// which is an integer", "..., which is a real", or "..., which is a blob" for an operand of ||, and
-// the same "in a call of lower" or "in a call of strftime" for the argument of lower or the format of
-// strftime; and "argument 2 in a call of hex, which is an integer" or "..., which is a real" for the
-// argument of hex; or the refusal of a comparison of two types, as [Check] gives it. Then it gives an
+// reads, to the millisecond, rounded down, as SQLite reads the clock of the system. It gives the
+// [Bound], or the [stmt.NotSupportedError] for the first parameter of x, in the order of the text,
+// whose argument is of a type that its place does not take: "argument 2 in arithmetic, which is
+// text" or "argument 2 in arithmetic, which is a blob" for an operand of arithmetic; "argument 2 in
+// a concatenation, which is an integer", "..., which is a real", or "..., which is a blob" for an
+// operand of ||, and the same "in a call of lower" or "in a call of strftime" for the argument of
+// lower or the format of strftime; and "argument 2 in a call of hex, which is an integer" or "...,
+// which is a real" for the argument of hex; or the refusal of a comparison of two types, as [Check]
+// gives it. Then it gives an
 // [*Error] of the kind [ErrTooLong] for the first literal, in the order of the text, that is a text or
 // a blob longer than the limit: SQLite fails for such a text with
 // `string or blob too big`, where it computes the literal, and reads such a blob as NULL. Bound holds
