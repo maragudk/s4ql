@@ -188,4 +188,47 @@ The driver's host is shared by the core, whose lease reads the wall clock; the t
 
 ### Future work
 
-Documentation and the long runs follow.
+Documentation, self-review, and the long runs follow.
+
+## Step 5: self-review and the long runs
+
+Two Opus reviewers read `git diff origin/main...HEAD` with the code-review skill. Both found the port of `strftimeFunc` true to SQLite's C. Reviewer A found one serious issue; everything else from both was minor. Fixed:
+
+- **`FuzzExpr` would fail on any input with `strftime`** (serious, A). It binds with no clock, and its reference has none, so a fuzzed `strftime('a')` gave `ErrInternal`. It now counts such a case as "not a case: strftime", with a seed of its own. Planting the old line back made the seed fail: `the binding gives s4ql: internal error: a call of strftime without the time of the statement`.
+- **The fallback of `pair.withoutClock` for selects** (A) took the normal path when any run of `callPrepareExecRuns` failed in s4ql, so `select strftime('%f'), 9223372036854775806 + ?` compared the rows of the runs that did not overflow against mattn's clock. Now the normal path is taken only when every run fails in s4ql, and a mix is excused. The sequence has that step now, and planting the old fallback makes `TestSequences` fail.
+- **The select list of `EXISTS` read the clock** (B), although it is bound only for its refusals. It gets a clock that reads nothing, and the engine test checks that `select exists (select strftime('%f') from t)` reads no clock.
+- **No test of the clock across a text of several statements** (B). `TestEngine_strftime` now runs two updates in one text and checks two reads and two times.
+- **`walk.tooLong` in `stmttest`** (B) treated `strftime` as `lower` and measured the format. It now measures the text of the call at the statement's own time.
+- **The whole text of `strftime` was built before the length check** (A): a format of 100 MB of `%J` would allocate about 850 MB. `strftime` now takes the limit, and drops the text once it is too long, but still reads the format to the end for a NULL.
+- **A wrong claim about SQLite out of range** (A): it gives NULL there for both forms, except `strftime(format)` after 9999, which `isDate` computes before `validJulianDay` runs. The claim is fixed in `errors.go`, `expr.go`, the README of `expr`, and `docs/todo/date-functions.md`.
+- **`AccessOf` and `PathAccessOf` passed no clock** (A), so a statement with `strftime` would silently have no access. They pass a fixed clock.
+- **Nothing tied `clockvfs.JulianMillis` to SQLite's real clock** (A). `TestVFS` now reads `strftime` through the default VFS between two reads of `time.Now`, and the clock VFS at those two times must bracket it. A clock planted an hour off fails.
+- **Smaller fixes:**
+  - `oneToken`'s doc comment, which had landed above `nowThenEnd`, is back in place.
+  - The doc comments of `typeOf`, `Program.Bind`, and `call` are rewrapped.
+  - `minMillis`, `maxMillis`, and `unixEpoch` are inlined, and the specifiers of the test moved into it.
+  - The package doc of `clockvfs` no longer names its callers.
+  - `oracle.close` keeps the VFS if the connection did not close.
+  - `clockvfs` says why it has no `xDl*` methods: options.h defines `SQLITE_OMIT_LOAD_EXTENSION`.
+
+Left as they are:
+
+- **drivercheck runs a write with `strftime`, or a text of several statements with one, on neither side** (A, B). A write cannot be tried on s4ql first without the two sides drifting apart. Texts that s4ql's pass refuses never reach the rule, because `readsClock` needs a statement that the pass took. What remains excused is a write that the evaluator refuses or fails, which the engine's tests cover.
+- **`EvaluationKinds` has no `ErrTimeRange`.** The generated workload writes no `strftime`, and the seeds of `FuzzSQL` run at 2026.
+- **The README sentence of `expr` that "a caller can read its clock there"** describes the contract of `Bind`, not a caller, so it stays.
+
+### Long runs
+
+- **`TestDifferential -sequences 400 -timeout 40m`:** ok in 1199 s. The first try failed at go test's default timeout of 10 minutes, not on a fault: `panic: test timed out after 10m0s`.
+- **`S4QL_ENGINE_SIM_SEEDS=100 TestSimulation`:** ok in 488 s.
+- **The fuzz runs:**
+  - `FuzzSQL`, 90 s: 246,542 runs, 31 new interesting.
+  - drivercheck's `FuzzSequence`, 90 s: 3,562 runs, 14 new interesting.
+  - `FuzzExpr`, 60 s after its fix: 2,558,210 runs.
+- **`-short`:** the root package and the crosscheck module are ok.
+- **`-race -count=30`:** `TestStrftime`, `TestVFS`, and `TestEngine_strftime` are ok, and `TestBound_Eval_strftime` with `-short` is ok in 472 s.
+
+I did not run `TestSimulation_plantedBugs` at 1000 seeds, because the statements it generates hold no `strftime`, and no planted bug changed.
+
+The machine was shared with another builder's simulation runs, so the times are long.
+- **`make lint` and `make check-browser`:** both pass. Lint found two calls of the deprecated `attribute.Value.Emit` in `TestEngine_strftime`, which now call `String`.
