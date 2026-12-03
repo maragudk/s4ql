@@ -38,6 +38,13 @@ func TestLiteralTerm(t *testing.T) {
 		is.True(t, ok)
 		is.EqualSlice(t, []byte{1, 2}, []byte(b))
 	})
+
+	t.Run("should give a non-nil empty blob of a nil []byte", func(t *testing.T) {
+		b, ok := stmttest.LiteralTerm([]byte(nil)).Value.(stmt.Blob)
+		is.True(t, ok)
+		is.True(t, b != nil)
+		is.Equal(t, 0, len(b))
+	})
 }
 
 func TestAccessText(t *testing.T) {

@@ -236,7 +236,7 @@ func (i *insert) compute() error {
 				if err != nil {
 					return err
 				}
-				if bound[position], err = bindExpression(i.table, e, nil, i.limit); err != nil {
+				if bound[position], err = bindExpression(i.table, e, nil, i.limit, i.now); err != nil {
 					return i.defaultError(position, err)
 				}
 			}

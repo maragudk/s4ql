@@ -28,6 +28,7 @@ As of 2026-11-26:
   - A scalar subquery in a `where`, on the right or the left of a comparison, in a `select`, an `update`, and a `delete`. It is not correlated, and runs once before the statement changes anything. It fails when it finds more than one row.
   - Arithmetic: `+`, `-`, `*`, `/`, and a unary `-` on integers and reals, in the `set` of an `update` and in a `where`. An overflow, a division by zero, and an infinite result are errors. A column may be compared with a column of the same type.
   - Text: `||`, `lower`, and `hex`, where arithmetic runs.
+  - `strftime` of the current time, which is read once for each statement.
   - Upserts: `insert ... on conflict (key) do nothing` and `do update set ... [where ...]`, with `excluded.<column>`, also in arithmetic and text.
   - `update` and `delete`, with or without that `where`. An update may change the primary key, and `RowsAffected` is what SQLite reports.
   - `returning` at the end of an `insert`, an `update`, and a `delete`, with column names or `*`. Outside a transaction, the statement commits before it gives its first row.

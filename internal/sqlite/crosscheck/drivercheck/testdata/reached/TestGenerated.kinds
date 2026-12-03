@@ -725,7 +725,9 @@
 35	reached: listed: a select without FROM
 18	reached: listed: a select sorted by an alias of an expression
 23	reached: listed: a select through Exec
-66	reached: listed: rows
+# Lowered on 2026-12-03 after listedSelect stopped counting selects without FROM under listed: rows:
+#   66 to 36	reached: listed: rows
+36	reached: listed: rows
 96	reached: listed: no row
 11	reached: listed: a failure at the first row
 4	reached: listed: a failure at a later row

@@ -16,6 +16,9 @@ import (
 	"testing"
 	"time"
 
+	"go.opentelemetry.io/otel/codes"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/core"
@@ -1610,6 +1613,47 @@ func TestConn(t *testing.T) {
 		is.True(t, errors.Is(err, core.ErrStopped), fmt.Sprint(err))
 		is.NotError(t, c.Close(ctx))
 		is.NotError(t, c.Close(ctx))
+	})
+
+	t.Run("should end unread standalone rows on close, ending their span and letting a later Rows.Close succeed without core_error", func(t *testing.T) {
+		sr := tracetest.NewSpanRecorder()
+		tracer := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sr)).Tracer("maragu.dev/s4ql")
+		h := &events{}
+		i := newInstance(t, engine.Options{Logger: slog.New(h), Tracer: tracer})
+		_, err := i.c.Exec(t.Context(), t1)
+		is.NotError(t, err)
+		_, err = i.c.Exec(t.Context(), "insert into t1 (v1) values (1)")
+		is.NotError(t, err)
+
+		c := i.e.Conn()
+		rows, err := c.Query(t.Context(), query)
+		is.NotError(t, err)
+		is.True(t, rows.Holds())
+		startedBeforeClose := len(sr.Started())
+		endedBeforeClose := len(sr.Ended())
+		is.Equal(t, startedBeforeClose-1, endedBeforeClose, "the query span is still open before Conn.Close")
+
+		is.NotError(t, c.Close(t.Context()))
+		is.Equal(t, startedBeforeClose, len(sr.Ended()), "Conn.Close should end the unread query span with zero leaked spans")
+		is.True(t, !rows.Holds())
+
+		lastSpan := sr.Ended()[len(sr.Ended())-1]
+		is.Equal(t, "s4ql.statement", lastSpan.Name())
+		is.Equal(t, codes.Unset, lastSpan.Status().Code)
+
+		ev, level := h.last(t)
+		is.Equal(t, "statement", ev["msg"])
+		is.Equal(t, "select", ev["statement.kind"])
+		is.Equal(t, "ok", ev["outcome"])
+		is.Equal(t, slog.LevelDebug, level)
+		countAfterConnClose := len(h.records)
+
+		is.NotError(t, rows.Close())
+		is.Equal(t, countAfterConnClose, len(h.records), "a later Rows.Close should not log another event")
+		for _, err := range rows.All() {
+			t.Fatalf("unexpected row or error after Conn.Close: %v", err)
+		}
+		noneOpen(t, i)
 	})
 }
 

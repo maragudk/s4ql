@@ -174,7 +174,7 @@ func TestDefault_meanings(t *testing.T) {
 		t.Helper()
 		e, err := defaultExpression(tree)
 		is.NotError(t, err)
-		bound, err := bindExpression(s4qlpb.CreateTable_builder{Table: new("t")}.Build(), e, nil, limit)
+		bound, err := bindExpression(s4qlpb.CreateTable_builder{Table: new("t")}.Build(), e, nil, limit, nil)
 		is.NotError(t, err)
 		v, err := bound.Eval(nil)
 		if err != nil {

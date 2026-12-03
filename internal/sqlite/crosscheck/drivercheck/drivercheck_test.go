@@ -7,8 +7,10 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"maps"
 	"math"
+	"math/rand/v2"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -25,10 +27,14 @@ import (
 	"maragu.dev/s4ql"
 	"maragu.dev/s4ql/internal/engine"
 	"maragu.dev/s4ql/internal/expr"
+	"maragu.dev/s4ql/internal/host"
+	"maragu.dev/s4ql/internal/hostopen"
 	sqloracle "maragu.dev/s4ql/internal/sql/oracle"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 	"maragu.dev/s4ql/internal/sql/token"
+	"maragu.dev/s4ql/internal/sqlite/clockvfs"
+	"maragu.dev/s4ql/internal/sqlite/crosscheck/mattnclock"
 	"maragu.dev/s4ql/internal/store/s3test"
 )
 
@@ -672,11 +678,11 @@ func (w *world) options(prefix, cache string) s4ql.Options {
 	}
 }
 
-// open an instance of s4ql with the options, and wait until it serves. The test closes it, or the
-// cleanup does when the test fails first.
-func open(tb testing.TB, o s4ql.Options) *sql.DB {
+// open an instance of s4ql with the options, as [s4ql.Open] does but on the host h, and wait until it
+// serves. The test closes it, or the cleanup does when the test fails first.
+func open(tb testing.TB, h host.Host, o s4ql.Options) *sql.DB {
 	tb.Helper()
-	db, err := s4ql.Open(tb.Context(), o)
+	db, err := hostopen.Open(tb.Context(), h, o)
 	is.NotError(tb, err)
 	tb.Cleanup(func() { _ = db.Close() })
 	is.NotError(tb, db.PingContext(tb.Context()))
@@ -1682,6 +1688,11 @@ type pair struct {
 	y     tally
 	// tx is the transaction that is open on both sides, or nil.
 	tx *transaction
+	// clock is the one clock of both sides, and ticks counts the calls of [pair.tick] that set it.
+	// While still is set, [pair.tick] leaves the clock where the test set it.
+	clock *clock
+	ticks uint64
+	still bool
 }
 
 // transaction that is open on both sides of a pair, which the calls run in.
@@ -1721,16 +1732,19 @@ func (t *transaction) kind() string {
 func newPair(tb testing.TB, w *world, pinned bool, y tally) *pair {
 	tb.Helper()
 	p := &pair{tb: tb, w: w, prefix: fmt.Sprint("db", w.prefixes.Add(1)), cache: filepath.Join(tb.TempDir(), "cache"), pinned: pinned, created: map[string]bool{}, found: map[string]bool{}, y: y}
-	p.s4ql = open(tb, w.options(p.prefix, p.cache))
+	p.clock = newClock(tb)
+	p.s4ql = open(tb, p.clock, w.options(p.prefix, p.cache))
 	var err error
 	// A file, so that every connection of the pool reaches the same database. Its transactions begin
 	// with `begin immediate`, so that they take the place of the writer when they begin, as those of
 	// s4ql do; mattn's BeginTx ignores ReadOnly, and [pair.begin] sets `pragma query_only` instead.
-	// The name is no URI, whose path would end at a '#' of the name of the test.
-	p.sqlite, err = sql.Open("sqlite3", filepath.Join(tb.TempDir(), "oracle.db")+"?_txlock=immediate")
+	// The name is no URI, whose path would end at a '#' of the name of the test. Both databases are
+	// opened through the VFS of the clock.
+	vfs := "vfs=" + p.clock.vfs.Name()
+	p.sqlite, err = sql.Open("sqlite3", filepath.Join(tb.TempDir(), "oracle.db")+"?_txlock=immediate&"+vfs)
 	is.NotError(tb, err)
 	tb.Cleanup(func() { is.NotError(tb, p.sqlite.Close()) })
-	p.empty, err = sql.Open("sqlite3", ":memory:")
+	p.empty, err = sql.Open("sqlite3", ":memory:?"+vfs)
 	is.NotError(tb, err)
 	tb.Cleanup(func() { is.NotError(tb, p.empty.Close()) })
 	p.s, p.o = p.s4ql, p.sqlite
@@ -1771,9 +1785,13 @@ func (p *pair) step(src string, c call, supported bool) (outcome, string) {
 // A begin, a commit, and a roll back are those of [pair.begin] and [pair.end]. In a transaction, the
 // calls run in it on both sides, but [callBeside], and while rows of the transaction are open, as
 // [pair.whileRowsOpen] says.
+//
+// Both sides read one time for strftime: the clock of the pair, which [pair.tick] sets before the
+// call, and which stands until the next call.
 func (p *pair) stepRuns(src string, c call, supported bool, runs [][]any) (outcome, string) {
 	tb := p.tb
 	tb.Helper()
+	p.tick(src)
 	switch c {
 	case callBegin, callBeginReadOnly:
 		return p.begin(src, c)
@@ -1807,6 +1825,70 @@ func (p *pair) stepRuns(src string, c call, supported bool, runs [][]any) (outco
 		}
 	}
 	return got, failure
+}
+
+// clock of a pair, which both sides read for strftime: the wall clock of the host of the pair's
+// instances of s4ql, which is the production host in all else, and the clock of the VFS that the
+// pair's SQLite opens its databases through.
+type clock struct {
+	host.Host
+	at  atomic.Pointer[time.Time]
+	vfs *clockvfs.VFS
+}
+
+// newClock at a fixed time, whose VFS is closed when the test ends, after the cleanups that were
+// registered later, such as those of the databases opened through it.
+//
+// The clock goes back only, from that time: an instance of s4ql must see no time pass on its wall
+// clock, nor more than on its monotonic clock, which is the production host's. The time is long
+// before the real time of any machine that runs the test, since the deadlines of contexts, such as
+// that of a close, are on the real clock.
+func newClock(tb testing.TB) *clock {
+	tb.Helper()
+	start := time.Date(2001, 2, 3, 4, 5, 6, 789_123_456, time.UTC)
+	vfs, err := mattnclock.New(start)
+	is.NotError(tb, err)
+	tb.Cleanup(func() { is.NotError(tb, vfs.Close()) })
+	c := &clock{Host: host.New(), vfs: vfs}
+	c.set(start)
+	return c
+}
+
+// Wall as [host.Host] describes: the time that the clock stands at.
+func (c *clock) Wall() time.Time {
+	return *c.at.Load()
+}
+
+// set the clock of both sides to at.
+func (c *clock) set(at time.Time) {
+	c.at.Store(&at)
+	c.vfs.Set(at)
+}
+
+// tick sets the clock of the pair back before the call of src, by a span that src and the number of
+// calls before it choose, so that a sequence replays with the same times: by nothing, or by up to a
+// second, a week, or two years, to the nanosecond, and not before the year 1, well inside the range
+// of the date and time functions, where both sides give a time. While rows of the transaction are
+// open, the clock stands, since SQLite reads it again at each step of their statement, and so it
+// does while the pair is still.
+func (p *pair) tick(src string) {
+	if p.still || p.tx != nil && p.tx.sRows != nil {
+		return
+	}
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(src))
+	r := rand.New(rand.NewPCG(p.ticks, h.Sum64()))
+	p.ticks++
+	spans := []time.Duration{0, time.Second, 7 * 24 * time.Hour, 2 * 366 * 24 * time.Hour}
+	var back time.Duration
+	if span := spans[r.IntN(len(spans))]; span > 0 {
+		back = time.Duration(r.Int64N(int64(span)))
+	}
+	at := p.clock.Wall().Add(-back)
+	if floor := time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC); at.Before(floor) {
+		at = floor
+	}
+	p.clock.set(at)
 }
 
 // where the call c of src runs: s4ql's and SQLite's, and the scope that the tally counts it in. It is
@@ -1962,10 +2044,14 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 		return got, failure
 	}
 	if st, _ := stmt.Check(src); st != nil {
-		if failure := p.dueRefusal(src, st, runs[0], got, o); failure != "" {
-			return got, failure
+		var failure string
+		if listedStatement(st) {
+			failure = p.listedOpenWrite(src, st, runs[0], got, o)
+		} else if failure = p.dueRefusal(src, st, runs[0], got, o); failure == "" {
+			failure = p.dueSubqueryRows(src, st, runs[0], got, o)
 		}
-		if failure := p.dueSubqueryRows(src, st, runs[0], got, o); failure != "" {
+		if failure != "" {
+			is.NotError(tb, rows.Close())
 			return got, failure
 		}
 	}
@@ -2370,9 +2456,6 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 	}
 	if got.notSupported() {
 		return p.checkNotSupported(src, c, supported, runs, got, o)
-	}
-	if slices.ContainsFunc(got.runs(), func(r outcome) bool { return strings.HasPrefix(r.err, wrongArguments) }) {
-		return p.checkArguments(src, runs, got, o)
 	}
 	// Every other outcome is compared with SQLite's. It is the syntax error of a text, which SQLite
 	// gives before it binds the arguments, so that it runs there without them, or the outcome of a
@@ -3612,7 +3695,12 @@ func (p *pair) checkSubqueries(src string, s stmt.Statement, args []any, o runne
 	if p.computesNone(s, bound) {
 		return subqueryCheck{}
 	}
+	checked := false
 	for j, q := range subs {
+		if hasExistsAt(s, j) {
+			continue
+		}
+		checked = true
 		rows, known := p.subqueryRows(q, bound, o)
 		if !known {
 			return subqueryCheck{}
@@ -3621,7 +3709,7 @@ func (p *pair) checkSubqueries(src string, s stmt.Statement, args []any, o runne
 			return subqueryCheck{src: src, args: args, index: j + 1, rows: rows}
 		}
 	}
-	return subqueryCheck{src: src, args: args, judged: true}
+	return subqueryCheck{src: src, args: args, judged: checked}
 }
 
 // judge reports what is wrong if a run with outcome r came past the subqueries checked by c and one
@@ -4002,6 +4090,9 @@ func (p *pair) namesOf(s stmt.Statement, o runner) ([]scopeName, bool) {
 		names = append(names, s.Returning.Columns...)
 	}
 	for _, c := range where {
+		if c.Operator == stmt.OpExists {
+			continue
+		}
 		names = append(names, conditionNames(c)...)
 	}
 	var scoped []scopeName
@@ -4016,11 +4107,19 @@ func (p *pair) namesOf(s stmt.Statement, o runner) ([]scopeName, bool) {
 			continue
 		}
 		names := slices.Clone(q.Columns)
+		for _, rc := range q.Results {
+			if rc.Column.Raw != "" {
+				names = append(names, rc.Column)
+			}
+			names = append(names, expressionNames(rc.Value.Expression)...)
+		}
 		for _, c := range q.Where {
 			names = append(names, conditionNames(c)...)
 		}
 		for _, c := range q.OrderBy {
-			names = append(names, c.Name)
+			if c.Result == 0 {
+				names = append(names, c.Name)
+			}
 		}
 		for _, n := range names {
 			scoped = append(scoped, scopeName{name: n, inner: inner, outer: outer})
@@ -4044,7 +4143,7 @@ func (p *pair) namesOf(s stmt.Statement, o runner) ([]scopeName, bool) {
 func (p *pair) checkQuotedSubquery(src string, s stmt.Statement, got outcome, o runner) (string, bool) {
 	p.tb.Helper()
 	names, _ := p.namesOf(s, o)
-	if !slices.ContainsFunc(names, func(n scopeName) bool { return n.name.Raw[0] == '"' && n.missing() }) {
+	if !slices.ContainsFunc(names, func(n scopeName) bool { return len(n.name.Raw) > 0 && n.name.Raw[0] == '"' && n.missing() }) {
 		return "", false
 	}
 	for _, r := range got.runs() {
@@ -4092,7 +4191,7 @@ func (p *pair) subqueryRefusal(src string, s stmt.Statement, args []any, o runne
 		}
 		var wide []stmt.Term
 		for _, c := range where {
-			if q := c.Value.Subquery; q > 0 {
+			if q := c.Value.Subquery; q > 0 && c.Operator != stmt.OpExists {
 				if _, columns := p.columnsIn(o, subs[q-1].Table.Value); subs[q-1].Columns == nil && len(columns) > 1 {
 					wide = append(wide, c.Value)
 				}
@@ -4154,6 +4253,9 @@ func (p *pair) subqueryRefusal(src string, s stmt.Statement, args []any, o runne
 		}
 		if rule := limitArgument(sub.Limit.Parameter, args); rule != "" {
 			return rule
+		}
+		if c.Operator == stmt.OpExists {
+			continue
 		}
 		position := 0
 		if sub.Columns != nil {
@@ -4496,7 +4598,7 @@ func (p *pair) restart(empty bool) {
 	if empty {
 		p.cache = filepath.Join(tb.TempDir(), "cache")
 	}
-	p.s4ql = open(tb, p.w.options(p.prefix, p.cache))
+	p.s4ql = open(tb, p.clock, p.w.options(p.prefix, p.cache))
 	p.s = p.s4ql
 	if p.pinned {
 		// SQLite's connection is pinned again too, so that both counts of changes start at 0.
@@ -4547,6 +4649,8 @@ const (
 	// t5 is the table of the sequences of slice 14: a column of each type, NULL in all but the key and
 	// v3, and a default on v3.
 	t5 = "create table t5 (v1 int primary key, v2 text, v3 real not null default 0.5, v4 blob, v5 integer) strict, without rowid"
+	// everySpecifier is a format of strftime with each of its specifiers.
+	everySpecifier = "%d %e %f %F %G %g %H %k %I %l %j %J %m %M %p %P %R %s %S %T %u %w %U %V %W %Y %%"
 )
 
 // sequences written by hand, which cover every statement of slice 1, every error that an
@@ -4578,6 +4682,44 @@ var sequences = map[string][]step{
 		{callQuery, "select * from o3", `query: columns "k,a,z,n" of types "INT,INT,INT,INT", rows ["int64:1" "int64:2" "int64:3" "int64:4"]`},
 		// A default that is not constant, which SQLite refuses when it prepares the statement.
 		{callExec, "create table x3 (k int primary key, v int default (k)) strict, without rowid", "exec: exec failed with 1/1: default value of column [v] is not constant"},
+	},
+	// strftime of 'now', which both sides compute at the time of the clock of the pair, in every place
+	// of a statement, and the forms of date and time that s4ql refuses, which are compared as any
+	// other refusal.
+	"strftime of the time of the statement": {
+		{callExec, "create table t4 (k int primary key, s text, at text not null default '') strict, without rowid", "exec: 0 affected, last insert id 0"},
+		{callExec, "insert into t4 (k, s) values (1, '%Y')", "exec: 1 affected, last insert id 0"},
+		{callExec, "insert into t4 (k, s) values (2, '" + everySpecifier + "')", "exec: 1 affected, last insert id 0"},
+		{callExec, "update t4 set at = strftime('%Y-%m-%dT%H:%M:%fZ')", "exec: 2 affected, last insert id 0"},
+		{callQuery, "select k, strftime(s), strftime('%Y-%m-%dT%H:%M:%fZ', 'now') as now from t4", ""},
+		{callQuery, "select strftime('" + everySpecifier + "') as now", ""},
+		{callQueryRow, "select strftime('" + everySpecifier + "', 'NOW') as now", ""},
+		{callQueryRow, "select k from t4 where k = 1 and at >= strftime('%Y-%m-%dT%H:%M:%fZ')", ""},
+		{callPrepareQuery, "select strftime('%f') as f, lower(strftime('%p'))", ""},
+		{callPrepareExecRuns, "select strftime('%f') as f, 9223372036854775806 + ? as n", ""},
+		{callQueryArgument, "select strftime(?)", "query with an argument: query failed with s4ql: not supported: argument 1 in a call of strftime, which is an integer (at offset 16)"},
+		{callExecArgument, "update t4 set at = strftime(?)", "exec with an argument: exec failed with s4ql: not supported: argument 1 in a call of strftime, which is an integer (at offset 28)"},
+		{callExec, "update t4 set at = strftime('%Y-%m-%dT%H:%M:%fZ'), s = strftime(s) where k = 2 and at <> strftime('%Y-%m-%dT%H:%M:%fZ')", ""},
+		{callExec, "insert into t4 (k, s) values (1, 'x') on conflict (k) do update set at = strftime('%H:%M:%f') where at <> strftime('%H:%M:%f')", ""},
+		{callQuery, "select k, at from t4 where at = (select at from t4 where k = 1 and at = strftime('%H:%M:%f'))", ""},
+		{callQuery, "select k from t4 where exists (select k from t4 where at = strftime('%H:%M:%f'))", ""},
+		{callExec, "delete from t4 where k = 1 and at <> strftime('%H:%M:%f')", ""},
+		{callExec, "insert into t4 (k, s) values (1, '%Y') on conflict (k) do nothing", ""},
+		{callQuery, "select strftime('%Y', ' now ')", "query: query failed with s4ql: not supported: time value other than 'now' (at offset 22)"},
+		{callQuery, "select k from t4 where s <> strftime('%Y', 'now ')", "query: query failed with s4ql: not supported: time value other than 'now' (at offset 43)"},
+		{callQuery, "select strftime('%Y', 'now', 'utc')", "query: query failed with s4ql: not supported: modifier of strftime (at offset 29)"},
+		{callQuery, "select julianday('now')", "query: query failed with s4ql: not supported: date and time function other than strftime (at offset 7)"},
+		{callQuery, "select strftime(k) from t4", "query: query failed with s4ql: not supported: column of type INT in a call of strftime (at offset 16)"},
+		{callQuery, "select strftime('%Y') from nosuch", "query: query failed with 1/1: no such table: nosuch"},
+		{callBegin, "", "begin"},
+		{callExec, "update t4 set at = strftime('%s') where k = 1", "exec: 1 affected, last insert id 0"},
+		{callQuery, "select strftime(s) from t4", ""},
+		{callBeside, "select strftime(at) from t4", ""},
+		{callQueryOpen, "select k, strftime('%f') as f from t4", ""},
+		{callExec, "update t4 set at = strftime('%f') where k = 2", ""},
+		{callCommit, "", "commit"},
+		{callExec, "update t4 set s = '%d'; select strftime(s) from t4", ""},
+		{callQuery, "select k, s from t4", `query: columns "k,s" of types "INT,TEXT", rows ["int64:1" "string:%d"] ["int64:2" "string:%d"]`},
 	},
 	// Expressions and aliases in the select list, which [pair.checkListed] judges.
 	"the select list": {
@@ -5674,6 +5816,75 @@ func TestPair(t *testing.T) {
 		p.close()
 	})
 
+	t.Run("should give what SQLite gives for strftime in every place of a statement, with every specifier, at chosen times on both sides", func(t *testing.T) {
+		const now = "strftime('%Y-%m-%dT%H:%M:%fZ')"
+		// The times go back only, from before the time at which the pair's clock starts, as the clock of
+		// a pair does.
+		times := []time.Time{
+			// A Monday in the first ISO week of the next year, at midnight.
+			time.Date(1996, 12, 30, 0, 0, 0, 0, time.UTC),
+			// A Sunday early in a month, at noon.
+			time.Date(1996, 3, 3, 12, 0, 0, 500_000_000, time.UTC),
+			// The last millisecond of a leap day, and a nanosecond more, which both sides drop.
+			time.Date(1996, 2, 29, 23, 59, 59, 999_999_999, time.UTC),
+			// A Sunday in the last ISO week of the year before.
+			time.Date(1995, 1, 1, 1, 2, 3, 4_000_000, time.UTC),
+			time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC),
+			time.Date(1969, 12, 31, 23, 59, 59, 1_000_000, time.UTC),
+			time.Date(1000, 6, 15, 13, 14, 15, 16_000_000, time.UTC),
+			time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC),
+		}
+		// texts at each time, with the number of rows of a query, and the outcome of an exec on a pinned
+		// connection: every condition holds at the time of the statement.
+		texts := []struct {
+			call call
+			src  string
+			rows int
+			exec string
+		}{
+			{call: callExec, src: "update t4 set at = " + now, exec: "exec: 3 affected, last insert id 0"},
+			{call: callQuery, src: "select k, strftime(s), strftime('" + everySpecifier + "') as now from t4 where at = " + now, rows: 3},
+			{call: callQuery, src: "select k from t4 where exists (select k from t4 where at = " + now + ")", rows: 3},
+			{call: callQuery, src: "select k from t4 where k = (select k from t4 where k = 1 and at = " + now + ")", rows: 1},
+			{call: callExec, src: "update t4 set s = strftime('" + everySpecifier + "') where k = 2 and at = " + now, exec: "exec: 1 affected, last insert id 0"},
+			{call: callExec, src: "insert into t4 (k, s) values (1, 'x') on conflict (k) do update set at = " + now + ", s = strftime('%u %e %w') where at = " + now, exec: "exec: 1 affected, last insert id 0"},
+			{call: callExec, src: "delete from t4 where k = 3 and at = " + now, exec: "exec: 1 affected, last insert id 0"},
+			{call: callQuery, src: "select k, s, at from t4", rows: 2},
+			{call: callExec, src: "insert into t4 (k, s) values (3, '%j %U %W') on conflict (k) do nothing", exec: "exec: 1 affected, last insert id 0"},
+		}
+		w := newWorld(t)
+		for _, pinned := range []bool{true, false} {
+			p := newPair(t, w, pinned, nil)
+			// The clock stands from the start, so that every time that the test sets is before it: the
+			// wall clock of s4ql must never move forward past its lease.
+			p.still = true
+			for _, src := range []string{
+				"create table t4 (k int primary key, s text, at text not null default '') strict, without rowid",
+				"insert into t4 (k, s) values (1, '%Y')",
+				"insert into t4 (k, s) values (2, '" + everySpecifier + "')",
+				"insert into t4 (k, s) values (3, '%j %U %W')",
+			} {
+				got, failure := p.step(src, callExec, false)
+				is.Equal(t, "", failure)
+				is.Equal(t, "", got.failed, src)
+			}
+			for _, at := range times {
+				p.clock.set(at)
+				for _, c := range texts {
+					got, failure := p.step(c.src, c.call, false)
+					is.Equal(t, "", failure, at, c.src)
+					is.Equal(t, "", got.failed, at, c.src)
+					is.Equal(t, c.rows, len(got.rows), at, c.src)
+					if c.exec != "" && pinned {
+						is.Equal(t, c.exec, got.String(), at, c.src)
+					}
+				}
+			}
+			is.Equal(t, "", p.compareTables())
+			p.close()
+		}
+	})
+
 	t.Run("should run goqite's send and receive with RETURNING as far as the slices take them, with arguments and prepared statements, and keep their changes after a restart with an empty cache", func(t *testing.T) {
 		w := newWorld(t)
 		for _, pinned := range []bool{true, false} {
@@ -6744,6 +6955,287 @@ func TestPair(t *testing.T) {
 				is.Equal(t, before+1, y[pinned], tc.src)
 			}
 		})
+
+		t.Run("openWrite handles writes with EXISTS and RETURNING", func(t *testing.T) {
+			p := newPair(t, w, true, nil)
+			defer p.close()
+			for _, src := range []string{
+				t1, t4,
+				"insert into t1 values (1)",
+				"insert into t1 values (2)",
+				"insert into t4 values (1, 'a', 1.5, 1)",
+				"insert into t4 values (2, 'b', 2.5, 2)",
+			} {
+				_, failure := p.step(src, callExec, false)
+				is.Equal(t, "", failure)
+			}
+			_, failure := p.step("", callBegin, false)
+			is.Equal(t, "", failure)
+			got, failure := p.step("delete from t4 where exists (select * from t1) returning v1", callQueryOpen, false)
+			is.Equal(t, "", failure, "callQueryOpen on DELETE with EXISTS and 2 rows in t1")
+			is.Equal(t, "", got.failed)
+			is.Equal(t, 1, len(got.rows))
+			_, failure = p.step("", callCommit, false)
+			is.Equal(t, "", failure)
+			is.Equal(t, "", p.compareTables())
+
+			// Negative: listedOpenWrite must catch missed prepare errors, SelectListRefusals, constant/EXISTS/row eval errors, and scalar ErrSubqueryRows.
+			pNeg := newPair(t, w, true, nil)
+			defer pNeg.close()
+			for _, src := range []string{
+				t1, t4,
+				"insert into t1 values (1)",
+				"insert into t1 values (2)",
+				"insert into t4 values (1, 'a', 1.5, 1)",
+			} {
+				_, failure := pNeg.step(src, callExec, false)
+				is.Equal(t, "", failure)
+			}
+			bogusRow := outcome{call: callQueryOpen, columns: "v1", types: "INT", rows: []string{`["int64:1"]`}, scans: []string{`["int64:1"]`}}
+			for _, tc := range []struct {
+				src  string
+				args []any
+				want string
+			}{
+				{src: `delete from t4 where "nope" = 1 and exists (select * from t1) returning v1`, want: "the pinned build of SQLite gives"},
+				{src: "delete from t4 where exists (select v2 + 1 from t4) returning v1", want: "the rules refuse it"},
+				{src: "delete from t4 where exists (select v2 from t1) returning v1", want: "the rules refuse it"},
+				{src: "delete from t4 where v1 = 1 / ? and exists (select * from t1) returning v1", args: []any{int64(0)}, want: "an expression without a column fails first"},
+				{src: "delete from t4 where exists (select * from t1 where 1 / (v1 - 1) = 0) returning v1", want: "subquery 1 fails first"},
+				{src: "delete from t4 where v1 = (select v1 from t1) and exists (select * from t1) returning v1", want: "subquery 1 fails first, as it finds two rows"},
+				{src: "update t4 set v4 = 1 / (v1 - 1) where exists (select * from t1) returning v1", want: "was due"},
+			} {
+				st, err := stmt.Check(tc.src)
+				is.NotError(t, err, tc.src)
+				failure := pNeg.listedOpenWrite(tc.src, st, tc.args, bogusRow, pNeg.o)
+				is.True(t, strings.Contains(failure, tc.want), tc.src+": "+failure)
+			}
+		})
+
+		t.Run("severalWalk and refusedAlone handle EXISTS, select lists, and double-quoted missing columns", func(t *testing.T) {
+			p := newPair(t, w, true, nil)
+			defer p.close()
+			for _, src := range []string{
+				t1, t4,
+				"insert into t1 values (1)",
+				"insert into t1 values (2)",
+				"insert into t4 values (1, 'a', 1.5, 1)",
+			} {
+				_, failure := p.step(src, callExec, false)
+				is.Equal(t, "", failure)
+			}
+
+			// Multi-statement Exec with EXISTS followed by a double-quoted missing column.
+			got, failure := p.step(`select v1 from t4 where exists (select * from t1); select "nope"`, callExec, false)
+			is.Equal(t, "", failure)
+			is.Equal(t, `1/1: no such column: "nope" - should this be a string literal in single-quotes?`, got.err)
+
+			// Multi-statement Exec starting with a double-quoted missing column without FROM.
+			got, failure = p.step(`select "nope"; select 1`, callExec, false)
+			is.Equal(t, "", failure)
+			is.Equal(t, `1/1: no such column: "nope" - should this be a string literal in single-quotes?`, got.err)
+
+			// Multi-statement Exec with EXISTS over a 2-row table must not falsely fail with ErrSubqueryRows.
+			got, failure = p.step("select exists (select * from t1); select 1", callExec, false)
+			is.Equal(t, "", failure)
+			is.Equal(t, "", got.failed)
+
+			// Refused select-list in multi-statement Exec: real s4ql refuses and passes.
+			got, failure = p.step("select v2 + 1 from t4; select 1", callExec, false)
+			is.Equal(t, "", failure)
+			is.True(t, got.notSupported(), got.String())
+
+			// Negative: s4ql wrongly succeeding on a refused select-list in multi-statement Exec must fail.
+			for _, src := range []string{
+				"select v2 + 1 from t4; select 1",
+				"select v1 as a from t4 where a = 1; select 1",
+				"select exists (select v2 + 1 from t4); select 1",
+				`select "nope"; select 1`,
+			} {
+				parts, splitErr := stmt.Split(src)
+				is.NotError(t, splitErr, src)
+				_, _, failure := p.severalWalk(src, false, parts, splitErr, nil, outcome{call: callExec, affected: "0", lastID: "0"}, p.o)
+				is.True(t, failure != "", src)
+			}
+
+			// Negative: wrong error on select "nope"; select 1 must fail.
+			src := `select "nope"; select 1`
+			parts, splitErr := stmt.Split(src)
+			is.NotError(t, splitErr)
+			_, _, failure = p.severalWalk(src, false, parts, splitErr, nil, outcome{call: callExec, failed: "exec", err: "1/1: no such table: bogus"}, p.o)
+			is.True(t, failure != "", "wrong error on select \"nope\"; select 1")
+		})
+
+		t.Run("listedWrite rejects non-key UPDATE or non-PRIMARYKEY UNIQUE excuse on NOT NULL collision", func(t *testing.T) {
+			p := newPair(t, w, true, nil)
+			defer p.close()
+			for _, src := range []string{
+				t1,
+				"create table t_nn (v1 int primary key, v2 int not null) strict, without rowid",
+				"insert into t1 values (1)",
+				"insert into t_nn values (1, 10)",
+				"insert into t_nn values (2, 20)",
+			} {
+				_, failure := p.step(src, callExec, false)
+				is.Equal(t, "", failure)
+			}
+			// Non-key UPDATE where row 1 changes and row 2 divides by zero (SQLite gives NOT NULL 19/1299).
+			// A buggy s4ql returning UNIQUE (19/1555) must FAIL because the statement does not assign the primary key.
+			nonKeySrc := "update t_nn set v2 = 1 / (v1 - 2) where exists (select * from t1)"
+			bogusPK := outcome{call: callExec, failed: "exec", err: "19/1555: UNIQUE constraint failed: t_nn.v1"}
+			failure := p.compare(nonKeySrc, callExec, false, [][]any{nil}, bogusPK, p.o)
+			is.True(t, failure != "", "non-key UPDATE returning UNIQUE must fail")
+
+			// Key-updating UPDATE returning non-PRIMARYKEY UNIQUE (19/2067) must FAIL too.
+			keySrc := "update t_nn set v1 = v1 + 1, v2 = 1 / (v1 - 2) where exists (select * from t1)"
+			bogusUnique := outcome{call: callExec, failed: "exec", err: "19/2067: UNIQUE constraint failed: t_nn.v1"}
+			failure = p.compare(keySrc, callExec, false, [][]any{nil}, bogusUnique, p.o)
+			is.True(t, failure != "", "key UPDATE returning 19/2067 instead of 19/1555 must fail")
+		})
+
+		t.Run("listedRun checks two-wide-star subquery refusal before SQLite's prepare error", func(t *testing.T) {
+			p := newPair(t, w, true, nil)
+			defer p.close()
+			for _, src := range []string{
+				t1, t3, t4, t5,
+				"insert into t1 values (1)",
+				"insert into t3 values (1, 'a', 1.5)",
+				"insert into t4 values (1, 'a', 1.5, 1)",
+				"insert into t5 values (1, 'a', 1.5, x'01', 1)",
+			} {
+				_, failure := p.step(src, callExec, false)
+				is.Equal(t, "", failure)
+			}
+			// Two wide scalar * subqueries beside EXISTS: s4ql refuses the second before SQLite's sub-select error.
+			twoWide := "update t4 set v2 = 'z' where exists (select * from t1) and v1 = (select * from t5) and v4 = (select * from t3)"
+			got, failure := p.step(twoWide, callExec, false)
+			is.Equal(t, "", failure, twoWide)
+			is.True(t, strings.Contains(got.err, "second subquery of * of more than one column"), got.String())
+
+			// Negative: returning SQLite's sub-select error instead of the refusal must fail.
+			wrongErr := outcome{call: callExec, failed: "exec", err: "1/1: sub-select returns 3 columns - expected 1"}
+			failure = p.compare(twoWide, callExec, false, [][]any{nil}, wrongErr, p.o)
+			is.True(t, failure != "", "expected two-wide-star refusal to be required")
+
+			// Control: one wide EXISTS (*) + one wide scalar (*) is only one wide scalar subquery, so SQLite's error applies.
+			oneWide := "update t4 set v2 = 'z' where exists (select * from t5) and v1 = (select * from t3)"
+			got, failure = p.step(oneWide, callExec, false)
+			is.Equal(t, "", failure, oneWide)
+			is.Equal(t, "1/1: sub-select returns 3 columns - expected 1", got.err)
+		})
+
+		t.Run("negative checkListed oracle checks", func(t *testing.T) {
+			p := newPair(t, w, true, nil)
+			defer p.close()
+			for _, src := range []string{
+				t1, t4,
+				"insert into t1 values (1)",
+				"insert into t1 values (2)",
+				"insert into t4 values (1, 'a', 1.5, 10)",
+				"insert into t4 values (2, 'b', 2.5, 20)",
+			} {
+				_, failure := p.step(src, callExec, false)
+				is.Equal(t, "", failure)
+			}
+
+			// listedColumns: wrong column name and wrong column type must fail.
+			colSrc := "select v1 + 1 as total from t4 where v1 = 1"
+			realCol := run(t, p.s, callQuery, colSrc, [][]any{nil}, s4qlText)
+			is.Equal(t, "", realCol.failed)
+			wrongName := realCol
+			wrongName.columns = "wrong"
+			failure := p.compare(colSrc, callQuery, false, [][]any{nil}, wrongName, p.o)
+			is.True(t, strings.Contains(failure, "the columns are"), failure)
+			wrongType := realCol
+			wrongType.types = "INT"
+			failure = p.compare(colSrc, callQuery, false, [][]any{nil}, wrongType, p.o)
+			is.True(t, strings.Contains(failure, "the columns are"), failure)
+
+			// listedSorted: wrong row order must fail.
+			sortSrc := "select v1, v1 * -1 as neg from t4 order by neg"
+			realSort := run(t, p.s, callQuery, sortSrc, [][]any{nil}, s4qlText)
+			is.Equal(t, "", realSort.failed)
+			is.Equal(t, 2, len(realSort.rows))
+			swapped := realSort
+			swapped.rows = []string{realSort.rows[1], realSort.rows[0]}
+			swapped.scans = []string{realSort.scans[1], realSort.scans[0]}
+			failure = p.compare(sortSrc, callQuery, false, [][]any{nil}, swapped, p.o)
+			is.True(t, strings.Contains(failure, "in their order"), failure)
+
+			// listedGiven: wrong failure stage and wrong r.before must fail.
+			failSrc := "select 10 / (v1 - 2) from t4 order by v1"
+			realFail := run(t, p.s, callQuery, failSrc, [][]any{nil}, s4qlText)
+			is.Equal(t, "rows", realFail.failed)
+			is.Equal(t, 1, len(realFail.before))
+			wrongStage := realFail
+			wrongStage.failed = "query"
+			failure = p.compare(failSrc, callQuery, false, [][]any{nil}, wrongStage, p.o)
+			is.True(t, strings.Contains(failure, "by the rules of order the first failure is"), failure)
+			missingBefore := realFail
+			missingBefore.before = nil
+			failure = p.compare(failSrc, callQuery, false, [][]any{nil}, missingBefore, p.o)
+			is.True(t, strings.Contains(failure, "before its failure"), failure)
+			wrongBefore := realFail
+			wrongBefore.before = []string{`["int64:999"]`}
+			failure = p.compare(failSrc, callQuery, false, [][]any{nil}, wrongBefore, p.o)
+			is.True(t, strings.Contains(failure, "before its failure"), failure)
+
+			// listedOutcome: missed ErrSubqueryRows must fail.
+			subRowsSrc := "select v1 + 1 from t4 where v1 = (select v1 from t1)"
+			bogusOk := outcome{call: callQuery, columns: "v1 + 1", types: "", rows: []string{`["int64:2"]`}, scans: []string{`["int64:2"]`}}
+			failure = p.compare(subRowsSrc, callQuery, false, [][]any{nil}, bogusOk, p.o)
+			is.True(t, strings.Contains(failure, "fails first, as it finds two rows"), failure)
+
+			// listedRun: missed SelectListRefusals must fail.
+			for _, refusedSrc := range []string{
+				"select v2 + 1 from t4",
+				"select v1 as a from t4 where a = 1",
+				"select exists (select v2 + 1 from t4)",
+			} {
+				failure = p.compare(refusedSrc, callQuery, false, [][]any{nil}, bogusOk, p.o)
+				is.True(t, strings.Contains(failure, "the rules refuse it"), refusedSrc+": "+failure)
+			}
+
+			// checkArguments: wrong parameter count in error message must fail (both listed and non-listed).
+			wrongCountListed := outcome{call: callQuery, failed: "query", err: wrongArguments + "2 for a statement with 9 parameters"}
+			failure = p.compare("select ? + 1", callQuery, false, [][]any{{int64(1), int64(2)}}, wrongCountListed, p.o)
+			is.True(t, strings.Contains(failure, "SQLite counts 1 parameters"), failure)
+			wrongCountPlain := outcome{call: callQuery, failed: "query", err: wrongArguments + "2 for a statement with 9 parameters"}
+			failure = p.compare("select v1 from t4 where v1 = ?", callQuery, false, [][]any{{int64(1), int64(2)}}, wrongCountPlain, p.o)
+			is.True(t, strings.Contains(failure, "SQLite counts 1 parameters"), failure)
+		})
+
+		t.Run("listedSelect and listedSorted reach counters do not mask rows or sort-key failures", func(t *testing.T) {
+			y := tally{}
+			p := newPair(t, w, true, y)
+			defer p.close()
+			for _, src := range []string{t4, "insert into t4 values (1, 'a', 1.5, 10)"} {
+				_, failure := p.step(src, callExec, false)
+				is.Equal(t, "", failure)
+			}
+			// Select without FROM succeeding must count "listed: a select without FROM" and NOT "listed: rows".
+			_, failure := p.step("select 1 + 2", callQuery, false)
+			is.Equal(t, "", failure)
+			is.Equal(t, 1, y["reached: listed: a select without FROM"])
+			is.Equal(t, 0, y["reached: listed: rows"])
+
+			// Select without FROM failing must still count "listed: a failure at the first row".
+			_, failure = p.stepRuns("select 1 / ?", callQuery, false, [][]any{{int64(0)}})
+			is.Equal(t, "", failure)
+			is.Equal(t, 2, y["reached: listed: a select without FROM"])
+			is.Equal(t, 1, y["reached: listed: a failure at the first row"])
+
+			// Select sorted by an alias of an expression: WHERE failure counts as first-row failure, NOT sort-key failure.
+			_, failure = p.step("select v1 + 1 as k from t4 where 1 / (v1 - 1) = 0 order by k", callQuery, false)
+			is.Equal(t, "", failure)
+			is.Equal(t, 2, y["reached: listed: a failure at the first row"])
+			is.Equal(t, 0, y["reached: listed: a key of the sort failed"])
+
+			// Actual sort-key failure counts as "listed: a key of the sort failed".
+			_, failure = p.step("select 1 / (v1 - 1) as k from t4 order by k", callQuery, false)
+			is.Equal(t, "", failure)
+			is.Equal(t, 1, y["reached: listed: a key of the sort failed"])
+		})
 	})
 
 	t.Run("should judge an insert that computes a default by s4ql's rule: the refusal of a type before the default, the first default that fails, and no error of a default where none is due", func(t *testing.T) {
@@ -7642,6 +8134,7 @@ func (p *pair) severalWalk(src string, supported bool, parts []stmt.Part, failed
 		part := got
 		part.err = shifted(got.err, span.Start)
 		at, ok := errorOffset(got.err)
+		checkedListed := false
 		switch {
 		case got.failed == "":
 		case ok && (at < span.Start || at >= span.End):
@@ -7663,6 +8156,19 @@ func (p *pair) severalWalk(src string, supported bool, parts []stmt.Part, failed
 			if st == nil {
 				break
 			}
+			if listedStatement(st) {
+				checkedListed = true
+				if want, refused := p.listedPrepare(text, st, boundArgs(a), o); want != "" {
+					if refused {
+						return i, outcome{}, fmt.Sprintf("s4ql gives %v, and the rules refuse %q with %q", got, text, want)
+					}
+					if part.failed == "prepare" || part.err != want {
+						return i, outcome{}, fmt.Sprintf("s4ql gives %v, and the pinned build of SQLite fails at the statement %q with %q", got, text, want)
+					}
+					return i, outcome{}, ""
+				}
+				break
+			}
 			check := p.checkQuoted
 			if subqueriesIn(st) != nil {
 				check = p.checkQuotedSubquery
@@ -7679,6 +8185,14 @@ func (p *pair) severalWalk(src string, supported bool, parts []stmt.Part, failed
 				// Not run in SQLite, where a statement of a transaction, such as a COMMIT, would end the
 				// savepoint of the walk.
 				return i, outcome{}, fmt.Sprintf("s4ql gives %v, and runs the statement %q, whose check alone refuses it with %v", got, text, err)
+			}
+			if st != nil && listedStatement(st) && !checkedListed {
+				if want, refused := p.listedPrepare(text, st, boundArgs(a), o); want != "" {
+					if refused {
+						return i, outcome{}, fmt.Sprintf("s4ql gives %v, and the rules refuse %q with %q", got, text, want)
+					}
+					return i, outcome{}, fmt.Sprintf("s4ql gives %v, and the pinned build of SQLite fails at the statement %q with %q", got, text, want)
+				}
 			}
 			refusal = p.refusedAlone(text, a, o)
 			if st != nil {
@@ -7743,6 +8257,18 @@ func (p *pair) refusedAlone(src string, args []any, o runner) string {
 		return argumentRefusal(args)
 	case upsertOf(s) != nil:
 		if refusals := p.upsertRefusals(src, upsertOf(s), boundArgs(args), o); len(refusals) > 0 {
+			return refusals[0]
+		}
+		return ""
+	case listedStatement(s):
+		bound := boundArgs(args)
+		if want, refused := p.listedPrepare(src, s, bound, o); want != "" {
+			if refused {
+				return want
+			}
+			return ""
+		}
+		if refusals := p.listedRefusals(src, s, bound, o); len(refusals) > 0 {
 			return refusals[0]
 		}
 		return ""

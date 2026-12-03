@@ -37,8 +37,8 @@ Each with s4ql's `not supported` error, by a name of its own. The names are rows
 - A default whose type is not its column's, such as `v real default (1 + 1)` and `v int default ('x')`: `DEFAULT of another type than its column`, at the opening parenthesis.
 - An expression of more than 10,000 literals, operators, and calls (`stmt.MaxDefaultNodes`, the format's bound): `DEFAULT of more than 10,000 literals, operators, and calls`.
 - An expression that is more than 100 literals, operators, and calls deep (`stmt.MaxDefaultDepth`, which is the format's `format.MaxExpressionDepth`): `DEFAULT deeper than 100`. A literal is 1 deep and an operator or a call one deeper than its deepest operand, so a sum of 100 terms is the deepest. SQLite takes 1,000. The bound is for the browser: `make test-browser` showed that reading a tree of 801 nodes of depth overflows the call stack of WebAssembly in headless Chromium (`RangeError: Maximum call stack size exceeded`, which ends the program), and that one of 701 does not. With the format's first bound of 1,000, a `create table` typed into the simulator could have ended its engine.
-- A function that s4ql does not have, so `strftime(...)`, `randomblob(...)`, `upper(...)`, and every other: `function other than lower or hex`.
-- A function that expressions have and that `defaultFunctions` does not list: `function that a DEFAULT does not take`. No function is refused so today, since `lower` and `hex` are both listed.
+- A function that s4ql does not have, so `randomblob(...)`, `upper(...)`, and every other: `function other than lower, hex, or strftime`.
+- A function that expressions have and that `defaultFunctions` does not list: `function that a DEFAULT does not take`. `strftime` is refused so, since the piece of work [date functions](date-functions.md) gave it to expressions and no decision has put it among the functions of a default.
 - `current_timestamp`, `current_date`, and `current_time`, alone or as an operand: `current date or time`.
 - A comparison, such as `default (1 = 1)`: `comparison in a DEFAULT`. `and`: `AND in a DEFAULT`. `or`: `OR in a DEFAULT`. `is null` and `is not null`: `IS`. `not`, so also `not exists`: `NOT operator`.
 - What an expression refuses anywhere keeps its name: `parentheses` for `((1))`, `+ sign`, `hex literal`, `division by zero` for a literal zero as the divisor, `string in arithmetic`, `number in a concatenation`, `number as an argument`, `numbered parameter`, `named parameter`, and `subquery` for a subquery as an operand.
@@ -90,21 +90,23 @@ Each with s4ql's `not supported` error, by a name of its own. The names are rows
 
 ## The follow-up for `strftime` and `randomblob`
 
-The function itself, in the statement pass (`function other than lower or hex`) and in the evaluator, is another piece of work. To take it in a default, the follow-up touches exactly these:
+`strftime` of the current time is in the statement pass and in the evaluator since the piece of work [date functions](date-functions.md), which landed while this one was built, and the pass refuses it in a default as `function that a DEFAULT does not take`. `randomblob` is in neither, so the function itself is another piece of work. To take either in a default, the follow-up touches exactly these:
 
-1. A new value of `Function`, with its comment, in `proto/s4ql/v1/commit.proto`, and `make generate`.
-2. One line in `functions`, the table of signatures in `internal/format/check.go`. A function with a variable number of arguments needs `signature` to hold more than one list of arguments. `randomblob` needs a blob as the type of its result, which the table has.
+1. A new value of `Function`, with its comment, in `proto/s4ql/v1/commit.proto`, and `make generate`. For `strftime` the comment says which of SQLite's specifiers the value stands for, since a specifier that a later SQLite adds would change what a stored format gives.
+2. One line in `functions`, the table of signatures in `internal/format/check.go`. `randomblob` needs a blob as the type of its result, which the table has.
 3. One line in `storedFunctions` of `internal/engine/default.go`.
 4. One entry in `defaultFunctions` of `internal/sql/stmt/recognize.go`, and a case in `stmt.TypeOf`.
-5. The statement's clock, or the host's randomness, handed to `insert.compute` where it calls `bindExpression`. The branch `strftime-now` adds a clock parameter to `bindExpression`, so this call stops compiling until it is given.
-6. The test helpers that write a tree as text: `engine.TreeText` in `internal/engine/memory_internal_test.go` and `treeOf` in `internal/engine/differential_test.go`.
-7. Its tests: its lines in `TestDefault_meanings`, which fails until the new value has one, and the pin of the list in `TestRecognize_defaultFunctions`.
+5. The test helpers that write a tree as text: `engine.TreeText` in `internal/engine/memory_internal_test.go` and `treeOf` in `internal/engine/differential_test.go`.
+6. Its tests: its lines in `TestDefault_meanings`, which fails until the new value has one, and the pin of the list in `TestRecognize_defaultFunctions`.
+
+The statement's clock is at hand already: an insert holds `now`, the clock of its statement, and `insert.compute` gives it to `bindExpression`, as every other expression of the statement gets it, so a default and the parts of a DO UPDATE of one statement read the same time. The host's randomness will be handed over the same way when `randomblob` exists.
 
 What the two functions need beyond a line in each table, found in the review of this work:
 
-- **The number of arguments.** `defaultExpression` in the engine takes exactly one argument for a call, and `signature` in the format one list of arguments. goqite's forms, `strftime('%Y-%m-%dT%H:%M:%fZ')` and `randomblob(16)`, have one argument each, so only other forms need more.
-- **NULL.** A tree never gives NULL today, and `insert.compute` makes a NULL an internal error. SQLite's `strftime` gives NULL for a time that it cannot read, so the step of `strftime` decides what s4ql gives there.
-- **The judgement of the pairs.** `stmttest.DefaultFailure`, the state that the pairs compare, and the rows after an insert all rest on what SQLite computes for the same expression. A value of the clock or of the randomness differs by construction, so each function needs a judgement of its own, as it does outside a default.
+- **NULL.** A tree never gives NULL today, and `insert.compute` makes a NULL an internal error. `strftime` gives NULL for a specifier that it does not know, so a default of `strftime('%Q')` would give NULL at every insert. The step either refuses such a format when the table is created, which it can since the format is a literal, or lets the NULL into the row, where NOT NULL judges it.
+- **An evaluation error of the clock.** A time outside the range of SQLite's date functions is an evaluation error of `strftime`, which a default would give as a `DefaultError` at the insert.
+- **The number of arguments.** `defaultExpression` in the engine takes exactly one argument for a call, and `signature` in the format one list of arguments. The pass's form of `strftime` has one operand, the format, with or without `'now'` in the text, and `randomblob(16)` has one, so neither needs more.
+- **The judgement of the pairs.** `stmttest.DefaultFailure`, the state that the pairs compare, and the rows after an insert all rest on what SQLite computes for the same expression. For `strftime` the pairs give SQLite the time of s4ql through `internal/sqlite/clockvfs`, so a default of it compares exactly, once the walk of `stmttest.ConstantFailure` knows the function. A random value differs by construction, so `randomblob` needs a judgement of its own: its length and its type, and that two rows differ.
 - **Three places hold the types of a function** and must agree: `functions` in the format, `stmt.TypeOf`, and the evaluator's check.
 - **`defaultFunctions` and `storedFunctions` are in two packages.** A function in the first and not in the second is an internal error at `create table`. `TestStoredDefault` holds every function of the second to the first, and nothing holds the first to the second, since the list of the pass is not exported.
 

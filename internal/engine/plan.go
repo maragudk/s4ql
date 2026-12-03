@@ -14,8 +14,9 @@ import (
 // the statement writes them, and nothing of the catalogue: the operators look the names up in the
 // transaction that runs the plan, which is where SQLite's errors about names come from.
 //
-// A plan is a [*CreateTable], a [*DropTable], an [*Insert], an [*Update], a [*Delete], or a
-// [*Query]. An insert, an update, a delete, and a query read their rows from a tree of [Node]s.
+// A plan is a [*CreateTable], a [*DropTable], a [*CreateIndex], a [*DropIndex], an [*Insert], an
+// [*Update], a [*Delete], or a [*Query]. An insert, an update, a delete, and a query read their
+// rows from a tree of [Node]s.
 type Plan interface {
 	plan()
 }
@@ -27,8 +28,9 @@ type Node interface {
 }
 
 // Expr is an expression that gives a value: an [*Integer], a [*Real], a [*Text], a [*Blob], a
-// [*Null], a [*Parameter], as the value of a condition, a [*Subquery], or, as the value of an
-// assignment or of a condition, an [*Arithmetic].
+// [*Null], a [*Parameter], as the value of a condition, a [*Subquery], as the value of a condition
+// or of a result column, an [*Exists], or, as the value of an assignment, of a condition, or of a
+// result column, an [*Arithmetic].
 type Expr interface {
 	expr()
 }
@@ -222,8 +224,10 @@ type Filter struct {
 // nothing may turn Operator round again from ValueFirst.
 type Condition struct {
 	Column stmt.Name
-	// Expression is what the condition tests in place of Column, an operator with a column, as in `a
-	// + 1 = 5`, or the zero Expression if it tests Column, which is then the zero Name.
+	// Expression is what the condition tests in place of Column, an operator or call with a column,
+	// as in `a + 1 = 5`, or excluded.c in DO UPDATE; Column is then the zero Name (and for
+	// [stmt.OpExists], both Column and Expression are zero). Otherwise Expression is the zero
+	// Expression and the condition tests Column.
 	Expression stmt.Expression
 	Operator   stmt.Operator
 	Value      Expr
@@ -247,9 +251,9 @@ type Project struct {
 }
 
 // ResultColumn of a [Project]: `*`, if Star; the column of the name Column, if Value is nil; or else
-// Value, a literal, a [*Parameter], or an [*Arithmetic]. Alias is the name after AS, or the zero Name
-// for a result column without one, and Text is the name that SQLite gives an unaliased Value, as
-// [stmt.ResultColumn] has it.
+// Value, a literal, a [*Parameter], an [*Exists], or an [*Arithmetic]. Alias is the name after AS, or
+// the zero Name for a result column without one, and Text is the name that SQLite gives an
+// unaliased Value, as [stmt.ResultColumn] has it.
 type ResultColumn struct {
 	Star   bool
 	Column stmt.Name

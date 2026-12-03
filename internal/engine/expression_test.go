@@ -11,7 +11,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/engine"
@@ -212,7 +215,7 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 		if constant {
 			return excuse, ""
 		}
-		if decided, why := p.writeOrder(c, s, args, got, false); decided {
+		if decided, _, why := p.writeOrder(c, s, args, got, false); decided {
 			if why != "" {
 				return excuse, fmt.Sprintf("%q with the arguments %#v: the engine gives %q, and %v", c.Src, args, got.message, why)
 			}
@@ -223,7 +226,7 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 		}
 		return excuse, ""
 	case "":
-		if decided, why := p.writeOrder(c, s, args, got, false); decided {
+		if decided, _, why := p.writeOrder(c, s, args, got, false); decided {
 			if why != "" {
 				return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and %v", c.Src, args, got, why)
 			}
@@ -233,7 +236,7 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 			return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and %v", c.Src, args, got, due)
 		}
 	default:
-		if _, why := p.writeOrder(c, s, args, got, false); why != "" {
+		if _, _, why := p.writeOrder(c, s, args, got, false); why != "" {
 			return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and %v", c.Src, args, got, why)
 		}
 	}
@@ -430,6 +433,9 @@ func (p *pair) modelAccess(sel *stmt.Select, args []any) (stmttest.WriteAccess, 
 		return stmttest.WriteAccess{}, false
 	}
 	table, columns := o.columns(t, sel.Table.Value)
+	if columns == nil {
+		return stmttest.WriteAccess{}, false
+	}
 	_, indexes := o.tableIndexes(t, table, columns)
 	a, ok := stmttest.ChosenAccess(columns, indexes, reduced, nil)
 	if !ok {
@@ -502,18 +508,51 @@ func (p *pair) reducedSelect(s *stmt.Select, args []any, constants bool) (*stmt.
 }
 
 // reducedSelectOf is [pair.reducedSelect] with the conditions whose value is an expression without a
-// column for which keep reports true, and without the others.
+// column for which keep reports true, and without the others. Where s has a select list, it verifies
+// that no result or non-alias ORDER BY column is missing, resolves ORDER BY through
+// [stmttest.AccessOrder], and clears Results so the reduced select holds no parameters.
 func (p *pair) reducedSelectOf(s *stmt.Select, args []any, keep func(stmt.Expression) bool) (*stmt.Select, bool) {
 	t, o := p.t, p.o
 	t.Helper()
 	reduced := *s
 	reduced.Where = nil
+	if s.Results != nil {
+		_, columns := o.columns(t, s.Table.Value)
+		if columns == nil {
+			return nil, false
+		}
+		for _, r := range s.Results {
+			if r.Column.Raw != "" && stmttest.ColumnOf(columns, r.Column) < 0 {
+				return nil, false
+			}
+			if _, missing := stmttest.MissingName(columns, r.Value.Expression); missing {
+				return nil, false
+			}
+		}
+		for _, ob := range s.OrderBy {
+			if ob.Result == 0 && stmttest.ColumnOf(columns, ob.Name) < 0 {
+				return nil, false
+			}
+		}
+		reduced.OrderBy = stmttest.AccessOrder(s)
+		reduced.Results = nil
+	}
 	if s.Limit.Parameter > 0 {
-		reduced.Limit = literalTerm(args[s.Limit.Parameter-1])
+		if s.Limit.Parameter > len(args) {
+			return nil, false
+		}
+		n, ok := args[s.Limit.Parameter-1].(int64)
+		if !ok || n < 0 {
+			return nil, false
+		}
+		reduced.Limit = literalTerm(n)
 	}
 	for _, c := range s.Where {
 		if c.Expression.Present() || c.Value.Expression.HasColumn() || c.Value.Expression.Present() && !keep(c.Value.Expression) {
 			continue
+		}
+		if slices.ContainsFunc(termParameters(c.Value), func(p int) bool { return p < 1 || p > len(args) }) {
+			return nil, false
 		}
 		switch {
 		case c.Value.Expression.Present():
@@ -648,7 +687,8 @@ const (
 // be the first failure, at its operator, of its kind, and the engine must give the first failure,
 // an evaluation error, `string or blob too big` for a text that is too long, which carries no
 // operator, or a NOT NULL constraint of its column, where the walk finds one. It reports
-// whether the rules decide the call, and what is wrong, or "". Where twoPass, s is an update whose
+// whether the rules decide the call, whether the call was left loose for a changed row whose new
+// record may be too long, and what is wrong, or "". Where twoPass, s is an update whose
 // subqueries have been replaced by their values, which the engine reads in two passes, as
 // [stmttest.WriteAccess] says. A select, a statement with a subquery, and a write in a read-only
 // transaction, which computes nothing, are not decided; nor, each counted, a write that gave `string
@@ -658,21 +698,21 @@ const (
 // direction that the test forces; one whose walk SQLite refuses, as for more arguments or a deeper
 // expression than it takes; and an update that sets the key and gave `UNIQUE constraint failed`
 // after it changed a row before the walk's first failure, whose new key the walk does not look up.
-func (p *pair) writeOrder(c stmttest.Call, s stmt.Statement, args []any, got answer, twoPass bool) (bool, string) {
+func (p *pair) writeOrder(c stmttest.Call, s stmt.Statement, args []any, got answer, twoPass bool) (bool, bool, string) {
 	switch s.(type) {
 	case *stmt.Update, *stmt.Delete:
 	default:
-		return false, ""
+		return false, false, ""
 	}
 	if subqueried(s) || p.readOnly {
-		return false, ""
+		return false, false, ""
 	}
 	// Without the model's access, or with a path or a direction that the test forces, the walk decides
 	// an expression without a column that fails, which comes before any row, and nothing else.
 	forced := p.i.e.Forced() || p.i.e.Directed()
 	var access *stmttest.WriteAccess
-	if sel, selArgs := stmttest.SelectOf(s, args); sel != nil && !forced {
-		if a, ok := p.modelAccess(sel, selArgs); ok {
+	if table, where := tableWhere(s); table.Raw != "" && !forced && whereParamsInBounds(where, len(args)) {
+		if a, ok := p.modelAccess(&stmt.Select{Table: table, Where: where}, args); ok {
 			a.TwoPass = twoPass
 			access = &a
 		}
@@ -684,13 +724,13 @@ func (p *pair) writeOrder(c stmttest.Call, s stmt.Statement, args []any, got ans
 	switch {
 	case errors.Is(err, stmttest.ErrNoAccess) && forced:
 		p.count(writeOrderForced)
-		return false, ""
+		return false, false, ""
 	case errors.Is(err, stmttest.ErrNoAccess):
 		p.count(writeOrderUnmodeled)
-		return false, ""
+		return false, false, ""
 	case err != nil && refused:
 		p.count(writeOrderRefused)
-		return false, ""
+		return false, false, ""
 	case err != nil:
 		p.t.Fatalf("the walk of %q with %#v: %v", c.Src, args, err)
 	}
@@ -705,20 +745,20 @@ func (p *pair) writeOrder(c stmttest.Call, s stmt.Statement, args []any, got ans
 		p.count(writeOrderCame)
 	case got.err == tooBig && walked.LongRecord:
 		p.count(writeOrderLongRecord)
-		return false, ""
+		return false, true, ""
 	case got.err == tooBig && f == nil:
-		return true, "by the rules of order the statement fails nowhere"
+		return true, false, "by the rules of order the statement fails nowhere"
 	case got.err == tooBig:
-		return true, fmt.Sprintf("by the rules of order the first failure is %v", f)
+		return true, false, fmt.Sprintf("by the rules of order the first failure is %v", f)
 	case got.err == evaluationError:
 		ee := got.eval
 		switch {
 		case ee == nil:
-			return true, "is no *expr.Error"
+			return true, false, "is no *expr.Error"
 		case f == nil:
-			return true, "by the rules of order the statement fails nowhere"
+			return true, false, "by the rules of order the statement fails nowhere"
 		case f.Kind == nil || ee.Kind != f.Kind || ee.Op.String() != f.Op.String() || ee.Span.Start != f.Offset:
-			return true, fmt.Sprintf("by the rules of order the first failure is %v", f)
+			return true, false, fmt.Sprintf("by the rules of order the first failure is %v", f)
 		}
 		p.count(writeOrderCame)
 	case f == nil:
@@ -726,12 +766,22 @@ func (p *pair) writeOrder(c stmttest.Call, s stmt.Statement, args []any, got ans
 		p.count(writeOrderCame)
 	case isUpdate && f.Changed > 0 && strings.Contains(got.err, "UNIQUE constraint failed"):
 		p.count(writeOrderUnique)
-		return false, ""
+		return false, false, ""
 	default:
-		return true, fmt.Sprintf("by the rules of order %v was due", f)
+		return true, false, fmt.Sprintf("by the rules of order %v was due", f)
 	}
 	p.count(writeOrderJudged)
-	return true, ""
+	return true, false, ""
+}
+
+// whereParamsInBounds reports whether every parameter referenced in where is within 1..n.
+func whereParamsInBounds(where []stmt.Condition, n int) bool {
+	for _, c := range where {
+		if slices.ContainsFunc(conditionParameters(c), func(p int) bool { return p < 1 || p > n }) {
+			return false
+		}
+	}
+	return true
 }
 
 // walkQuery gives the query of the walks of [stmttest.FirstFailure] and the functions beside it: a
@@ -3682,5 +3732,302 @@ func TestEngine_text(t *testing.T) {
 		s, err := stmt.Check("update t set s = 'm_' || lower(hex(b)) where lower(s) = ?")
 		is.NotError(t, err)
 		is.Equal(t, "update t set s = ('m_' || lower(hex(b)))\n  filter lower(s) = ?1\n    scan t\n", engine.Format(engine.NewPlan(s)))
+	})
+}
+
+// setClock of the instance and of SQLite to at.
+func (d *duo) setClock(at time.Time) {
+	d.i.clock.set(at)
+	d.o.setClock(at)
+}
+
+func TestEngine_strftime(t *testing.T) {
+	const goqite = "%Y-%m-%dT%H:%M:%fZ"
+	setUp := []string{
+		"create table t (k int primary key, s text, n int, updated text not null default '') strict, without rowid",
+		"create index t_updated on t (updated)",
+		"insert into t (k, s, n) values (1, '%Y', 1)",
+		"insert into t (k, s, n) values (2, '%f', 2)",
+		"insert into t (k, s, n) values (3, null, 3)",
+		"insert into t (k, s, n) values (4, '%H:%M %q', 4)",
+	}
+	instants := []time.Time{
+		standing,
+		time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(1969, 12, 31, 23, 59, 59, 999_000_000, time.UTC),
+		time.Date(2024, 2, 29, 23, 59, 59, 999_000_000, time.UTC),
+		time.Date(2020, 12, 31, 23, 59, 59, 999_000_000, time.UTC),
+		time.Date(2021, 1, 3, 12, 0, 0, 5_000_000, time.UTC),
+		time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(9999, 12, 31, 23, 59, 59, 999_000_000, time.UTC),
+	}
+
+	t.Run("should give SQLite's text in each place that takes an expression, at each instant, and the same rows after a replay", func(t *testing.T) {
+		d := newDuo(t, 0, setUp...)
+		for _, at := range instants {
+			d.setClock(at)
+			for _, c := range []struct {
+				src  string
+				args []any
+			}{
+				{"select strftime(?)", []any{goqite}},
+				{"select strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%s %J %G-W%V-%u %j %U %W %w', 'NOW')", nil},
+				{"select k, strftime(s), strftime(s, 'now'), lower(strftime('%p ' || s)), hex(strftime('%e')) from t", nil},
+				{"update t set updated = strftime('%Y-%m-%dT%H:%M:%fZ') where k = 1", nil},
+				{"update t set updated = strftime(s, 'Now') where k >= 2", nil},
+				{"select k, updated from t where updated <= strftime(?)", []any{goqite}},
+				{"select k from t where updated = strftime('%Y-%m-%dT%H:%M:%fZ') and k = 1", nil},
+				{"select k from t where updated = strftime(s)", nil},
+				{"select k from t where k = (select k from t where updated <= strftime(?) order by updated desc, k limit 1)", []any{goqite}},
+				{"select k from t where exists (select k from t where updated = strftime(?))", []any{goqite}},
+				{"insert into t (k, s) values (1, 'x') on conflict (k) do update set updated = strftime(?) || excluded.s", []any{goqite}},
+				{"insert into t (k, s) values (5, '%d') on conflict (k) do update set s = strftime('%f')", nil},
+				{"update t set s = strftime(s) where k = 5 returning s", nil},
+				{"delete from t where k = 5 and updated < strftime(?)", []any{goqite}},
+			} {
+				got := d.run(c.src, c.args...)
+				is.True(t, got.got.err != "not supported", fmt.Sprint(c.src, ": ", got.got.message))
+			}
+			d.same()
+		}
+		d.i.restart(true, engine.Options{})
+		d.same()
+	})
+
+	t.Run("should read the clock once for a statement, for every call, subquery, and row, and again for each statement, also in a transaction", func(t *testing.T) {
+		for _, i := range []*instance{newInstance(t, engine.Options{}), newMemoryInstance(t)} {
+			for _, src := range setUp {
+				is.Equal(t, "", i.exec(src).err, src)
+			}
+			i.clock.set(standing)
+			i.clock.tick(time.Millisecond)
+			reads := i.clock.count()
+			// reads gives the reads of the clock since it was last called.
+			read := func() int {
+				n := i.clock.count() - reads
+				reads += n
+				return n
+			}
+
+			a := i.query("select strftime('%f'), strftime('%f') || '', k from t where k >= (select k from t where updated <= strftime('%f') order by k limit 1)")
+			is.Equal(t, "", a.err, a.message)
+			is.Equal(t, 4, len(a.rows), fmt.Sprint(a.rows))
+			for _, row := range a.rows {
+				is.True(t, strings.HasPrefix(row, `"56.789","56.789",`), row)
+			}
+			is.Equal(t, 1, read())
+
+			a = i.exec("update t set updated = strftime(?)")
+			is.Equal(t, wrongArguments, a.err, "an error of the arguments comes before the clock is read")
+			a = i.exec("update t set updated = strftime(?)", 1)
+			is.Equal(t, "not supported", a.err, "and so does the refusal of the type of an argument")
+			is.Equal(t, 0, read())
+			a = i.execValues("update t set updated = strftime(?)", values([]any{goqite}))
+			is.Equal(t, "", a.err, a.message)
+			is.Equal(t, 1, read())
+			a = i.query("select updated from t")
+			is.Equal(t, "", a.err, a.message)
+			is.Equal(t, `columns "updated TEXT", rows ["\"2026-12-03T12:34:56.790Z\"" "\"2026-12-03T12:34:56.790Z\"" "\"2026-12-03T12:34:56.790Z\"" "\"2026-12-03T12:34:56.790Z\""]`, a.String())
+			is.Equal(t, 0, read(), "a statement without strftime reads no clock")
+			a = i.query("select exists (select strftime('%f') from t)")
+			is.Equal(t, "", a.err, a.message)
+			is.Equal(t, 0, read(), "nor does the select list of EXISTS, which is never computed")
+
+			// Each statement of a text of several reads the clock again.
+			_, err := i.execAll("update t set updated = strftime('%Y-%m-%dT%H:%M:%fZ') where k = 1; update t set updated = strftime('%Y-%m-%dT%H:%M:%fZ') where k = 2")
+			is.NotError(t, err)
+			is.Equal(t, 2, read())
+			a = i.query("select k, updated from t where k <= 2")
+			is.Equal(t, `columns "k INT, updated TEXT", rows ["1,\"2026-12-03T12:34:56.791Z\"" "2,\"2026-12-03T12:34:56.792Z\""]`, a.String())
+
+			is.NotError(t, i.c.Begin(t.Context()))
+			for k := range int64(4) {
+				a = i.exec("update t set updated = strftime('%Y-%m-%dT%H:%M:%fZ') where k = ?", k+1)
+				is.Equal(t, "", a.err, a.message)
+			}
+			is.NotError(t, i.c.Commit(t.Context()))
+			is.Equal(t, 4, read())
+			a = i.query("select k, updated from t")
+			is.Equal(t, `columns "k INT, updated TEXT", rows ["1,\"2026-12-03T12:34:56.793Z\"" "2,\"2026-12-03T12:34:56.794Z\"" "3,\"2026-12-03T12:34:56.795Z\"" "4,\"2026-12-03T12:34:56.796Z\""]`, a.String())
+
+			for _, want := range []string{"56.797", "56.798"} {
+				a = i.query("select strftime('%f')")
+				is.Equal(t, `columns "strftime('%f') ", rows ["\"`+want+`\""]`, a.String())
+			}
+			is.Equal(t, 2, read())
+		}
+	})
+
+	t.Run("should give every call of strftime of a statement one time, where the clock moves at every read within the statement, in each place that takes an expression", func(t *testing.T) {
+		for _, i := range []*instance{newInstance(t, engine.Options{}), newMemoryInstance(t)} {
+			for _, src := range append(setUp, "update t set updated = 'a'") {
+				is.Equal(t, "", i.exec(src).err, src)
+			}
+			i.clock.set(standing)
+			i.clock.moveWithin()
+			reads := i.clock.count()
+			// statements checks that the clock was read once for each of n statements since it was last
+			// called, as the first read of each gives standing, and a second read a later time.
+			statements := func(n int, what string) {
+				t.Helper()
+				got := i.clock.count() - reads
+				reads += got
+				is.Equal(t, n, got, what)
+			}
+			// rows checks that a gives the rows of want, in any order, since the engine draws the direction
+			// of its scans.
+			rows := func(a answer, want ...string) {
+				t.Helper()
+				is.Equal(t, "", a.err, a.message)
+				got := slices.Sorted(slices.Values(a.rows))
+				is.Equal(t, fmt.Sprintf("%q", want), fmt.Sprintf("%q", got))
+			}
+			const f = `"56.789"`
+
+			rows(i.query("select strftime('%f'), lower(strftime('%f', 'now')), k from t"), f+","+f+",1", f+","+f+",2", f+","+f+",3", f+","+f+",4")
+			statements(1, "the select list over four rows")
+			rows(i.query("select k from t where strftime('%f') || '' < updated and k <= (select k from t where updated <> strftime('%f') order by k desc limit 1)"), "1", "2", "3", "4")
+			statements(1, "an expression on the left of a comparison in WHERE, and a scalar subquery")
+			rows(i.query("select k from t where strftime(s) = strftime('%f')"), "2")
+			statements(1, "an expression with a column compared with one without")
+			rows(i.query("select strftime('%f'), k from t where exists (select k from t where updated <> strftime('%f')) and k = 1"), f+",1")
+			statements(1, "the WHERE of EXISTS")
+
+			rows(i.query("update t set updated = strftime('%f') where updated >= strftime('%f') and k <= 2 returning updated"), f, f)
+			statements(1, "the SET of an update against its WHERE, with RETURNING")
+			rows(i.query("update t set updated = strftime('%f') || '' where updated = strftime('%f') returning k"), "1", "2")
+			statements(1, "the SET of an update against its WHERE, where WHERE meets SET's time")
+
+			a := i.exec("insert into t (k, s) values (3, 'x') on conflict (k) do update set updated = strftime('%f')")
+			is.Equal(t, "", a.err, a.message)
+			statements(1, "the DO UPDATE of an upsert")
+			rows(i.query("insert into t (k, s) values (3, 'x') on conflict (k) do update set updated = strftime('%f') || '' where updated = strftime('%f') and excluded.s <> strftime('%f') returning updated"), f)
+			statements(1, "the SET and the WHERE of a DO UPDATE")
+			rows(i.query("select updated from t order by k"), f, f, f, `"a"`)
+			statements(0, "a statement without strftime")
+
+			_, err := i.execAll("update t set updated = strftime('%f') where k = 4; update t set s = strftime('%f') where updated = strftime('%f')")
+			is.NotError(t, err)
+			statements(2, "two statements of a text of several")
+			rows(i.query("select s from t order by k"), f, f, f, f)
+			for range 2 {
+				rows(i.query("select strftime('%f') from t where k = 1 and updated = strftime('%f')"), f)
+			}
+			statements(2, "one text run twice")
+			is.NotError(t, i.c.Begin(t.Context()))
+			for range 2 {
+				rows(i.query("update t set updated = strftime('%f') || 'x' where updated <= strftime('%f') returning k"), "1", "2", "3", "4")
+				rows(i.query("update t set updated = strftime('%f') where updated > strftime('%f') returning k"), "1", "2", "3", "4")
+			}
+			is.NotError(t, i.c.Commit(t.Context()))
+			statements(4, "four statements of a transaction")
+		}
+	})
+
+	t.Run("should refuse a format with NUL, at which SQLite's format ends and the evaluator's does not, before it reads the clock", func(t *testing.T) {
+		i := newMemoryInstance(t)
+		for _, src := range setUp {
+			is.Equal(t, "", i.exec(src).err, src)
+		}
+		reads := i.clock.count()
+		format := s4qlpb.Value_builder{Text: new("%Y\x00%d")}.Build()
+		for _, src := range []string{"select strftime(?)", "select strftime(? || s, 'now') from t", "update t set updated = strftime(?)"} {
+			_, err := i.c.Query(t.Context(), src, format)
+			is.True(t, errors.Is(err, stmt.ErrNotSupported), src)
+			is.Equal(t, "s4ql: not supported: argument 1, which is text that holds the character NUL", fmt.Sprint(err), src)
+			_, err = i.c.Exec(t.Context(), src, format)
+			is.Equal(t, "s4ql: not supported: argument 1, which is text that holds the character NUL", fmt.Sprint(err), src)
+		}
+		is.Equal(t, reads, i.clock.count())
+	})
+
+	t.Run("should fail with an evaluation error for a time outside the range of SQLite's date and time functions, where SQLite gives NULL", func(t *testing.T) {
+		d := newDuo(t, 0, setUp...)
+		for _, at := range []time.Time{time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(-4714, 11, 24, 12, 0, 0, 0, time.UTC)} {
+			d.setClock(at)
+			want := d.o.run(t, "select strftime('%Y', 'now')")
+			is.Equal(t, `columns "strftime('%Y', 'now') ", rows ["null"]`, want.String())
+			for _, src := range []string{"select strftime('%Y', 'now')", "select strftime('%Y')", "update t set updated = strftime('%Y')"} {
+				got := d.i.exec(src)
+				if strings.HasPrefix(src, "select") {
+					got = d.i.query(src)
+				}
+				is.Equal(t, evaluationError, got.err, src)
+				is.True(t, errors.Is(got.eval, expr.ErrTimeRange), got.message)
+				is.Equal(t, "s4ql: time outside the range of the date and time functions in strftime (at offset 7)", strings.Replace(got.message, "offset 23", "offset 7", 1), src)
+			}
+		}
+		d.setClock(standing)
+		d.same()
+	})
+
+	t.Run("should refuse each form that s4ql does not take, with its own message, before it reads the clock, and give SQLite's errors for the others", func(t *testing.T) {
+		d := newDuo(t, 0, setUp...)
+		reads := d.i.clock.count()
+		for src, want := range map[string]string{
+			"select strftime('%Y', 'now', 'utc')":                "modifier of strftime",
+			"select strftime('%Y', 'now', '+1 day', 'start of')": "modifier of strftime",
+			"select strftime('%Y', '2026-12-03')":                "time value other than 'now'",
+			"select strftime('%Y', ' now')":                      "time value other than 'now'",
+			"select strftime('%Y', ?)":                           "time value other than 'now'",
+			"select strftime('%Y', 1764763200)":                  "time value other than 'now'",
+			"select strftime()":                                  "strftime without a format",
+			"select strftime(1)":                                 "number as an argument",
+			"select strftime(n) from t":                          "column of type INT in a call of strftime",
+			"select date('now')":                                 "date and time function other than strftime",
+			"select julianday('now')":                            "date and time function other than strftime",
+			"select unixepoch()":                                 "date and time function other than strftime",
+			"select current_timestamp":                           "current date or time",
+			"update t set updated = current_date":                "current date or time",
+			"create table u (k int primary key, c text default (strftime('%s'))) strict, without rowid": "function that a DEFAULT does not take",
+			"create index t_now on t (strftime('%Y'))":                                                  "index on an expression",
+			"insert into t (k, updated) values (9, strftime('%s'))":                                     "function call",
+		} {
+			got := d.run(src)
+			is.Equal(t, "not supported", got.got.err, src)
+			is.True(t, strings.Contains(got.got.message, want), fmt.Sprint(src, ": ", got.got.message))
+		}
+		d.run("select strftime(?)", int64(1)).is("not supported")
+		is.Equal(t, reads, d.i.clock.count(), "no refusal reads the clock")
+		d.run("select strftime(").is("1/1: incomplete input")
+		d.run("select strftime('%Y', 'now'").is("1/1: incomplete input")
+		d.run("select strftime(k) from nosuch").is("1/1: no such table: nosuch")
+		d.run("select strftime(x) from t").is("1/1: no such column: x")
+		// SQLite's only error of the number of arguments of strftime is for more than 1,000, where s4ql
+		// has refused the second already.
+		got := d.run("select strftime('%Y', 'now'" + strings.Repeat(", 'now'", 999) + ")")
+		is.Equal(t, "s4ql: not supported: modifier of strftime (at offset 29)", got.got.message)
+		is.Equal(t, "1/1: too many arguments on function strftime", d.o.run(t, "select strftime('%Y', 'now'"+strings.Repeat(", 'now'", 999)+")").err)
+		d.same()
+	})
+
+	t.Run("should put the time of the statement on neither its span nor its event", func(t *testing.T) {
+		sr := tracetest.NewSpanRecorder()
+		var log strings.Builder
+		i := newInstance(t, engine.Options{Tracer: sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sr)).Tracer("maragu.dev/s4ql"), Logger: slog.New(slog.NewTextHandler(&log, nil))})
+		at := time.Date(1987, 6, 5, 4, 3, 2, 1_000_000, time.UTC)
+		i.clock.set(at)
+		for _, src := range setUp {
+			is.Equal(t, "", i.exec(src).err, src)
+		}
+		is.Equal(t, "", i.exec("update t set updated = strftime('%Y-%m-%dT%H:%M:%fZ')").err)
+		a := i.query("select strftime('%s %J'), updated from t where k = 1")
+		is.Equal(t, `columns "strftime('%s %J') , updated TEXT", rows ["\"549864182 2446951.66877316\",\"1987-06-05T04:03:02.001Z\""]`, a.String())
+		var b strings.Builder
+		b.WriteString(log.String())
+		for _, s := range sr.Ended() {
+			for _, kv := range s.Attributes() {
+				b.WriteString(kv.Value.String())
+			}
+			for _, ev := range s.Events() {
+				for _, kv := range ev.Attributes {
+					b.WriteString(kv.Value.String())
+				}
+			}
+		}
+		// Texts of the time that no seed or identifier of the log holds by chance.
+		for _, text := range []string{"1987-06-05", "04:03:02", "549864182", "2446951.66"} {
+			is.True(t, !strings.Contains(b.String(), text), text, b.String())
+		}
 	})
 }

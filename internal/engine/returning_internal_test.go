@@ -42,7 +42,7 @@ func TestDropReturns(t *testing.T) {
 				f := newFake().with("t", []string{"k", "v"}, []int64{1, 10}, []int64{2, 20})
 				s, err := stmt.Check(c.src)
 				is.NotError(t, err, c.src)
-				k, err := buildSink(t.Context(), fakeTx{f}, NewPlan(s), nil, bugs{}, 1_000_000_000, reading{})
+				k, err := buildSink(t.Context(), fakeTx{f}, NewPlan(s), nil, bugs{}, 1_000_000_000, nil, reading{})
 				is.NotError(t, err, c.src)
 				is.True(t, returnsOf(k) != nil, c.src)
 				if drop {
