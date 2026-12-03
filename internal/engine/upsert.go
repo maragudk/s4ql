@@ -275,6 +275,9 @@ func (u *upsert) run(ctx context.Context) (int64, error) {
 	if len(u.src.data) != 1 {
 		return 0, internalError("an upsert of %v rows", len(u.src.data))
 	}
+	if u.computes() {
+		return 0, internalError("an upsert that runs before it has computed its defaults")
+	}
 	name, row := u.table.GetTable(), u.src.data[0]
 	inserted, err := u.w.insertNew(ctx, name, row)
 	if err != nil {

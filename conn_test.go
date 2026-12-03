@@ -1941,14 +1941,129 @@ func TestDefaults(t *testing.T) {
 		w := newWorld(t)
 		db := w.serve(t, "a")
 		for src, want := range map[string]string{
-			"create table d (k int primary key, v real default 1) strict, without rowid":            "DEFAULT of another type than its column (at offset 50)",
-			"create table d (k int primary key, v int default (1)) strict, without rowid":           "DEFAULT of an expression (at offset 49)",
-			"create table d (k int primary key, v text default current_time) strict, without rowid": "current date or time (at offset 50)",
+			"create table d (k int primary key, v real default 1) strict, without rowid":                   "DEFAULT of another type than its column (at offset 50)",
+			"create table d (k int primary key, v real default (1 + 1)) strict, without rowid":             "DEFAULT of another type than its column (at offset 50)",
+			"create table d (k int primary key, v text default (strftime('%Y'))) strict, without rowid":    "function other than lower or hex (at offset 51)",
+			"create table d (k text primary key default (hex(randomblob(16)))) strict, without rowid":      "function other than lower or hex (at offset 48)",
+			"create table d (k int primary key, v int default (1 = 1)) strict, without rowid":              "comparison in a DEFAULT (at offset 50)",
+			"create table d (k int primary key, v text default current_time) strict, without rowid":        "current date or time (at offset 50)",
+			"create table d (k int primary key, v text default (current_timestamp)) strict, without rowid": "current date or time (at offset 51)",
 			"insert into d default values": "DEFAULT VALUES (at offset 14)",
 		} {
 			_, err := db.PrepareContext(t.Context(), src)
 			is.Equal(t, want, notSupported(t, err), src)
 		}
+	})
+
+	// expressions is a table whose defaults are expressions, of each type that an expression gives,
+	// with the form of goqite's id on its key.
+	const expressions = "create table e (id text primary key default ('m_' || lower(hex(x'00FF'))), n integer not null default (2 * 3 + 1), " +
+		"r real default (1 / 2.0), s text default (lower('A') || 'b'), v int default (1), u text) strict, without rowid"
+
+	t.Run("should create a table whose defaults are expressions and compute them for the columns that an insert leaves out, directly, prepared, in a transaction, in RETURNING, and for the row that an upsert proposes", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		res, err := db.ExecContext(t.Context(), expressions)
+		affected(t, res, err)
+		res, err = db.ExecContext(t.Context(), "insert into e (u) values (?)", "first")
+		is.Equal(t, int64(1), affected(t, res, err))
+		_, err = db.ExecContext(t.Context(), "insert into e (u) values (?)", "second")
+		sqliteError(t, 19, 1555, "UNIQUE constraint failed: e.id", err)
+		p, err := db.PrepareContext(t.Context(), "insert into e (id, s, n) values (?, ?, ?) returning id, n, r, s, v")
+		is.NotError(t, err)
+		var id string
+		var n int64
+		var r float64
+		var s, v any
+		is.NotError(t, p.QueryRowContext(t.Context(), "a", nil, 5).Scan(&id, &n, &r, &s, &v))
+		is.Equal(t, "a 5 0.5 <nil> 1\n", fmt.Sprintln(id, n, r, s, v))
+		_, err = p.ExecContext(t.Context(), "b", "x", nil)
+		sqliteError(t, 19, 1299, "NOT NULL constraint failed: e.n", err)
+		is.NotError(t, p.Close())
+		tx, err := db.BeginTx(t.Context(), nil)
+		is.NotError(t, err)
+		is.Equal(t, "id TEXT, n INTEGER, s TEXT: c 7 ab", rowsText(t, tx, "insert into e (id) values ('c') returning id, n, s"))
+		// The row that the upsert proposes has its defaults: excluded reads them.
+		res, err = tx.ExecContext(t.Context(), "insert into e (u) values ('again') on conflict (id) do update set u = excluded.u || excluded.s, n = n + excluded.n")
+		is.Equal(t, int64(1), affected(t, res, err))
+		res, err = tx.ExecContext(t.Context(), "insert into e (u) values ('never') on conflict (id) do nothing")
+		is.Equal(t, int64(0), affected(t, res, err))
+		is.NotError(t, tx.Commit())
+		const want = "id TEXT, n INTEGER, r REAL, s TEXT, v INT, u TEXT: a 5 0.5 <nil> 1 <nil>; c 7 0.5 ab 1 <nil>; m_00ff 14 0.5 ab 1 againab"
+		is.Equal(t, want, rowsText(t, db, "select * from e"))
+
+		// Another instance has the table from the log, with the trees of its defaults and no text of
+		// them, and computes the same values.
+		is.NotError(t, db.Close())
+		db = w.serve(t, "b")
+		is.Equal(t, want, rowsText(t, db, "select * from e"))
+		is.Equal(t, "id TEXT, n INTEGER, r REAL, s TEXT, v INT, u TEXT: d 7 0.5 ab 1 <nil>", rowsText(t, db, "insert into e (id) values ('d') returning *"))
+		_, err = db.ExecContext(t.Context(), "insert into e (u) values ('third')")
+		sqliteError(t, 19, 1555, "UNIQUE constraint failed: e.id", err)
+	})
+
+	t.Run("should give SQLite's error for a default that is not constant when the statement runs, after a table of the name, and nothing with if not exists where the table exists", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, "create table d (k int primary key) strict, without rowid")
+		for src, args := range map[string][]any{
+			"create table e (k int primary key, v int default (k)) strict, without rowid":                       nil,
+			"create table e (k int primary key, v int default (?)) strict, without rowid":                       {1},
+			"create table e (k int primary key, v int default (v + ?)) strict, without rowid":                   {1},
+			"create table if not exists e (k int primary key, v text default (lower(k))) strict, without rowid": nil,
+		} {
+			p, err := db.PrepareContext(t.Context(), src)
+			is.NotError(t, err, src)
+			_, err = p.ExecContext(t.Context(), args...)
+			sqliteError(t, 1, 1, "default value of column [v] is not constant", err)
+			is.NotError(t, p.Close())
+		}
+		_, err := db.ExecContext(t.Context(), "create table d (k int primary key, v int default (k)) strict, without rowid")
+		sqliteError(t, 1, 1, "table d already exists", err)
+		exec(t, db, "create table if not exists d (k int primary key, v int default (k)) strict, without rowid")
+		res, err := db.ExecContext(t.Context(), "create table if not exists d (k int primary key, v int default (?)) strict, without rowid", 1)
+		affected(t, res, err)
+		is.Equal(t, "k INT: ", rowsText(t, db, "select * from d"))
+	})
+
+	t.Run("should give an evaluation error that names the column for a default that s4ql cannot compute, with its kind, change nothing, and leave a transaction usable", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, "create table e (k int primary key, o int default (9223372036854775807 + 1), d int default (1 / (1 - 1)), f real default (1e308 * 10.0)) strict, without rowid")
+		for _, c := range []struct {
+			src  string
+			kind error
+			msg  string
+		}{
+			{"insert into e (k) values (1)", s4ql.ErrOverflow, "s4ql: integer overflow in + in the DEFAULT of the column e.o"},
+			{"insert into e (k, o) values (1, 1) returning d", s4ql.ErrDivisionByZero, "s4ql: division by zero in / in the DEFAULT of the column e.d"},
+			{"insert into e (k, o, d) values (1, 1, 1) on conflict (k) do update set o = excluded.o", s4ql.ErrNotFinite, "s4ql: real result that is not finite in * in the DEFAULT of the column e.f"},
+		} {
+			check := func(err error) {
+				t.Helper()
+				is.Error(t, s4ql.ErrEvaluation, failed(t, err), c.src)
+				is.Error(t, c.kind, err, c.src)
+				is.Equal(t, c.msg, err.Error(), c.src)
+				_, isSQLite := errors.AsType[*s4ql.Error](err)
+				is.True(t, !isSQLite, c.src)
+				for _, other := range []error{s4ql.ErrNotSupported, s4ql.ErrOverflow, s4ql.ErrDivisionByZero, s4ql.ErrNotFinite, s4ql.ErrSubqueryRows} {
+					is.True(t, other == c.kind || !errors.Is(err, other), c.src)
+				}
+			}
+			_, err := db.ExecContext(t.Context(), c.src)
+			check(err)
+			tx, err := db.BeginTx(t.Context(), nil)
+			is.NotError(t, err)
+			_, err = tx.ExecContext(t.Context(), c.src)
+			check(err)
+			// The transaction goes on after the error.
+			res, err := tx.ExecContext(t.Context(), "insert into e values (9, 1, 1, 1.5)")
+			is.Equal(t, int64(1), affected(t, res, err))
+			is.NotError(t, tx.Rollback())
+		}
+		is.Equal(t, "k INT, o INT, d INT, f REAL: ", rowsText(t, db, "select * from e"))
+		exec(t, db, "insert into e values (1, 2, 3, 4.5)", "insert into e (k, o, d, f) values (2, null, null, null)")
+		is.Equal(t, "k INT, o INT, d INT, f REAL: 1 2 3 4.5; 2 <nil> <nil> <nil>", rowsText(t, db, "select * from e"))
 	})
 }
 

@@ -501,11 +501,12 @@ func (l *limit) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 // insert writes each row of its source into a table whose primary key is one column, as a new row,
 // and fails with SQLite's error for a row whose key the table has, also one that an earlier row of
 // the source wrote. Each row of the source has a value for each column of the table, in the order
-// of the table, and NULL for a column that the statement leaves out.
+// of the table, and for a column that the statement leaves out the literal of its default, or NULL
+// without one, or no value yet where its default is an expression, which the insert computes.
 //
 // Its check fails, in SQLite's order, with SQLite's error for NULL in a column that does not take
 // it, the key among them, and then with "not supported" for a value of another type than its
-// column.
+// column; an insert that computes a default has another order, as [insert.check] says.
 type insert struct {
 	w     writer
 	table *s4qlpb.CreateTable
@@ -516,6 +517,14 @@ type insert struct {
 	// the table, with nil for a column that the statement leaves out, for the messages of the errors
 	// of the check.
 	exprs [][]Expr
+	// defaults holds, at the position of its column, the default of each column that the statement
+	// leaves out and whose default is an expression, and nil for every other column. A row of the
+	// source has nil for such a column until [insert.compute] has computed it, and computed says
+	// whether it has.
+	defaults []*s4qlpb.Expression
+	computed bool
+	// limit is the length limit of the database, which no text that a default computes passes.
+	limit int
 	// ret holds the rows of its RETURNING, or is nil for an insert without one.
 	ret *returning
 	// skipUnique is the planted bug that writes a row without the check of its key, so that it
@@ -532,7 +541,32 @@ type insert struct {
 // key. A NULL that the statement gives and one of a column that it leaves out are the same to both
 // checks. An upsert with DO UPDATE checks the types before, when it is built, as [build.doUpdate]
 // says, so that they come before anything is computed.
+//
+// An insert that computes a default, as [insert.computes] says, checks the types first, so that every
+// refusal comes before a value is computed; then it computes its defaults, as [insert.compute] says;
+// and then it checks the NOT NULL of each column. SQLite computes the values of the row before it
+// checks them too, so its `string or blob too big` for a default that is too long comes before `NOT
+// NULL constraint failed`, whatever the order of the columns.
 func (i *insert) check(context.Context) error {
+	if i.computes() {
+		if err := i.checkTypes(); err != nil {
+			return err
+		}
+		if err := i.compute(); err != nil {
+			return err
+		}
+		return i.checkNotNull()
+	}
+	if err := i.checkNotNull(); err != nil {
+		return err
+	}
+	return i.checkTypes()
+}
+
+// checkNotNull of each row, in the order of the table: SQLite's error for the first NULL in a column
+// that does not take it, the key among them. A default that is not computed yet is no NULL: the
+// expression of a default gives a value of the type of its column or fails.
+func (i *insert) checkNotNull() error {
 	if len(i.src.data) != len(i.exprs) {
 		return internalError("an insert of %v rows from %v rows of expressions", len(i.src.data), len(i.exprs))
 	}
@@ -542,6 +576,9 @@ func (i *insert) check(context.Context) error {
 			return internalError("an insert of %v values from %v expressions into %v columns", len(row), len(i.exprs[n]), len(columns))
 		}
 		for position, v := range row {
+			if v == nil && i.pending(position) {
+				continue
+			}
 			if v == nil {
 				return internalError("an insert without a value for the column %v", columns[position].GetName())
 			}
@@ -550,11 +587,17 @@ func (i *insert) check(context.Context) error {
 			}
 		}
 	}
-	return i.checkTypes()
+	return nil
+}
+
+// pending reports whether the column at position has a default that the insert has yet to compute.
+func (i *insert) pending(position int) bool {
+	return !i.computed && position < len(i.defaults) && i.defaults[position] != nil
 }
 
 // checkTypes of each row, in the order of the table: "not supported" for the first value other than
-// NULL of another type than its column. It reads no row and computes nothing.
+// NULL of another type than its column. It reads no row and computes nothing, and a default that is
+// not computed yet has the type of its column.
 func (i *insert) checkTypes() error {
 	if len(i.src.data) != len(i.exprs) {
 		return internalError("an insert of %v rows from %v rows of expressions", len(i.src.data), len(i.exprs))
@@ -565,6 +608,9 @@ func (i *insert) checkTypes() error {
 			return internalError("an insert of %v values from %v expressions into %v columns", len(row), len(i.exprs[n]), len(columns))
 		}
 		for position, v := range row {
+			if v == nil && i.pending(position) {
+				continue
+			}
 			if v == nil {
 				return internalError("an insert without a value for the column %v", columns[position].GetName())
 			}
@@ -584,6 +630,9 @@ func (i *insert) checkTypes() error {
 }
 
 func (i *insert) run(ctx context.Context) (int64, error) {
+	if i.computes() {
+		return 0, internalError("an insert that runs before it has computed its defaults")
+	}
 	name, key := i.table.GetTable(), i.key
 	var n int64
 	for row, err := range i.src.rows(ctx) {
@@ -1936,7 +1985,8 @@ func (b build) access(ctx context.Context, t *s4qlpb.CreateTable, conditions []c
 // the columns, and each row that it gives has a value for each column of the table, in the order of
 // the table, with the default of a column that positions do not name, as SQLite gives a column that
 // an insert leaves out, or NULL if the column has none. Its expression is nil. A NULL that the
-// statement gives is NULL, whatever the default of its column.
+// statement gives is NULL, whatever the default of its column. A default that is an expression is
+// not computed here: the row has nil for its column, which [insert.compute] fills.
 func buildValues(v *Values, args []*s4qlpb.Value, positions []int, columns []*s4qlpb.Column) (*values, [][]Expr, error) {
 	src := &values{}
 	var exprs [][]Expr
@@ -1956,8 +2006,9 @@ func buildValues(v *Values, args []*s4qlpb.Value, positions []int, columns []*s4
 		for position, value := range data {
 			switch c := columns[position]; {
 			case value != nil:
-			case c.HasDefault():
+			case c.GetDefault().HasLiteral():
 				data[position] = c.GetDefault().GetLiteral()
+			case c.HasDefault():
 			default:
 				data[position] = null()
 			}
@@ -2000,7 +2051,8 @@ func null() *s4qlpb.Value {
 // buildSink: the sink of the plan p, in the transaction of w, with args for the parameters of p, and
 // with the planted bugs of b. It makes the checks that SQLite makes when it prepares the statement,
 // in SQLite's order, and fails with SQLite's error: for CREATE TABLE, a table of the name, and then
-// a column named twice or more columns than SQLite allows, as [stmt.CreateTable.ColumnsError] says,
+// a column named twice, more columns than SQLite allows, or a default that is not constant, as
+// [stmt.CreateTable.ColumnsError] says,
 // and then a table that SQLite cannot write into its schema under limit, as [schemaTooBig] says;
 // for DROP TABLE, no table of the name. With IF NOT EXISTS and a table of the name, or with IF
 // EXISTS and none, the sink is [nothing], as SQLite does nothing there, so a CREATE TABLE then
@@ -2067,7 +2119,17 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 				// Only when it is true, as the storage gives the table back.
 				column.Nullable = new(true)
 			}
-			if c.Default != nil {
+			switch d := c.Default.(type) {
+			case nil:
+			case *Arithmetic:
+				// The expression of the DEFAULT, which the pass gives only of the type of its column,
+				// as the tree that the commit format holds for it.
+				tree, err := storedDefault(d.Expression)
+				if err != nil {
+					return nil, err
+				}
+				column.Default = tree
+			default:
 				// The literal of the DEFAULT, which the pass gives only of the type of its column, or
 				// NULL. The storage keeps a -0.0 as 0.0, which is what SQLite stores for it.
 				v, err := eval(c.Default, nil)
@@ -2197,13 +2259,29 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 				}
 			}
 		}
-		i := insert{w: w, table: t, key: key, src: src, exprs: exprs, ret: ret, skipUnique: b.skipUnique, convertReal: b.convertReal}
+		// The defaults that are expressions, of the columns that still have no value: the insert
+		// computes them when it builds its rows, after its refusals.
+		defaults := make([]*s4qlpb.Expression, width)
+		for position, c := range t.GetColumns() {
+			if src.data[0][position] == nil {
+				defaults[position] = c.GetDefault()
+			}
+		}
+		i := insert{w: w, table: t, key: key, src: src, exprs: exprs, defaults: defaults, limit: limit, ret: ret, skipUnique: b.skipUnique, convertReal: b.convertReal}
 		if p.Conflict == nil {
 			return &i, nil
 		}
 		u := &upsert{insert: i, nothing: p.Conflict.Action == stmt.DoNothing}
 		if !u.nothing {
-			if u.set, u.where, err = (build{r: w, args: args, limit: limit, how: how}).doUpdate(ctx, w, t, p.Conflict, conflictPositions, u.checkTypes); err != nil {
+			// The row that the upsert proposes: its types, and then its defaults, which SQLite computes
+			// before the parts of DO UPDATE too.
+			row := func() error {
+				if err := u.checkTypes(); err != nil {
+					return err
+				}
+				return u.compute()
+			}
+			if u.set, u.where, err = (build{r: w, args: args, limit: limit, how: how}).doUpdate(ctx, w, t, p.Conflict, conflictPositions, row); err != nil {
 				return nil, err
 			}
 		}
@@ -2517,12 +2595,13 @@ func buildDropIndex(ctx context.Context, w writer, p *DropIndex) (sink, error) {
 	return &dropIndex{w: w, name: ix.GetIndex()}, nil
 }
 
-// columnsError of the plan p of a table that does not exist: SQLite's error for a column named twice
-// or for more columns than SQLite allows, as [stmt.CreateTable.ColumnsError] gives it, or nil.
+// columnsError of the plan p of a table that does not exist: SQLite's error for a column named twice,
+// for more columns than SQLite allows, or for a default that is not constant, as
+// [stmt.CreateTable.ColumnsError] gives it, or nil.
 func columnsError(p *CreateTable) error {
 	s := &stmt.CreateTable{Table: p.Table}
 	for _, c := range p.Columns {
-		s.Columns = append(s.Columns, stmt.Column{Name: c.Name})
+		s.Columns = append(s.Columns, stmt.Column{Name: c.Name, Default: stmt.Default{NotConstant: c.NotConstant}})
 	}
 	if err := s.ColumnsError(); err != nil {
 		return err

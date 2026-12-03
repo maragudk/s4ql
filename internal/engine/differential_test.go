@@ -26,6 +26,7 @@ import (
 	"maragu.dev/s4ql/internal/core/coretest"
 	"maragu.dev/s4ql/internal/engine"
 	"maragu.dev/s4ql/internal/expr"
+	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sim"
 	"maragu.dev/s4ql/internal/sql/corpus"
@@ -91,6 +92,9 @@ type answer struct {
 	backward *bool
 	// eval is the engine's evaluation error of arithmetic, or nil. It is not in the text of the answer.
 	eval *expr.Error
+	// dflt is the engine's evaluation error of the default of a column that an insert leaves out, or
+	// nil. It is not in the text of the answer.
+	dflt *engine.DefaultError
 	// result is the engine's result of the statement, or the zero value. It is not in the text of the
 	// answer.
 	result engine.Result
@@ -316,7 +320,7 @@ func (o *oracle) state(t testing.TB) string {
 		_, columns := o.columns(t, name)
 		var cs, key []string
 		for _, c := range columns {
-			cs = append(cs, columnText(c.Name, c.Type, c.Nullable, o.defaultText(t, c.Default)))
+			cs = append(cs, columnText(c.Name, c.Type, c.Nullable, o.defaultText(t, c.Type, c.Default)))
 			if c.PrimaryKey {
 				key = append(key, stmttest.Quote(c.Name))
 			}
@@ -343,13 +347,19 @@ func columnText(name, typ string, nullable bool, dflt string) string {
 	return text
 }
 
-// defaultText of a column whose default SQLite keeps as the text dflt, or "" for none: the value
-// that SQLite gives the literal, as [oracle.run] writes it, which is what an insert that leaves the
-// column out stores, but for -0.0, which a REAL column of a STRICT table stores as 0.0.
-func (o *oracle) defaultText(t testing.TB, dflt string) string {
+// defaultText of a column of the declared type typ whose default SQLite keeps as the text dflt, or ""
+// for none: the value that SQLite gives the literal, as [oracle.run] writes it, which is what an
+// insert that leaves the column out stores, but for -0.0, which a REAL column of a STRICT table
+// stores as 0.0. A default that is an expression, which SQLite keeps as the text between its
+// parentheses, is the tree that the statement pass reads from that text, as [defaultExpressionOf] gives it and [expressionTree] writes
+// it, and not its value: the values that it gives are those of the rows of a state.
+func (o *oracle) defaultText(t testing.TB, typ, dflt string) string {
 	t.Helper()
 	if dflt == "" {
 		return ""
+	}
+	if e, ok := defaultExpressionOf(typ, dflt); ok {
+		return expressionTree(t, e)
 	}
 	a := o.run(t, "select "+dflt)
 	if a.err != "" || len(a.rows) != 1 {
@@ -361,14 +371,39 @@ func (o *oracle) defaultText(t testing.TB, dflt string) string {
 	return a.rows[0]
 }
 
-// defaultOf a column of the commit format: the text of its default, as [valueText] writes it, or ""
-// if it has none.
+// defaultOf a column of the commit format: the text of its default, a literal as [valueText] writes
+// it and the tree of an expression as [engine.TreeText] does, or "" if it has none.
 func defaultOf(t testing.TB, c *s4qlpb.Column) string {
 	t.Helper()
-	if !c.HasDefault() {
-		return ""
+	return engine.DefaultText(c, func(v *s4qlpb.Value) string { return valueText(t, v) })
+}
+
+// expressionTree of the expression e of a default, as the statement pass gives it, in the text that
+// [engine.TreeText] gives the tree of the commit format for it.
+func expressionTree(t testing.TB, e stmt.Expression) string {
+	t.Helper()
+	switch e.Kind {
+	case stmt.ExprValue:
+		switch v := e.Value.(type) {
+		case stmt.Integer:
+			return fmt.Sprint(int64(v))
+		case stmt.Real:
+			return realText(float64(v))
+		case stmt.Text:
+			return strconv.Quote(string(v))
+		case stmt.Blob:
+			return blobText(v)
+		}
+		t.Fatalf("a default with a literal of type %T", e.Value)
+	case stmt.ExprNegate:
+		return "-(" + expressionTree(t, e.Operands[0]) + ")"
+	case stmt.ExprCall:
+		return e.Function.String() + "(" + expressionTree(t, e.Operands[0]) + ")"
+	case stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprConcat:
+		return "(" + expressionTree(t, e.Operands[0]) + " " + e.Kind.String() + " " + expressionTree(t, e.Operands[1]) + ")"
 	}
-	return valueText(t, c.GetDefault().GetLiteral())
+	t.Fatalf("a default with a node of kind %v", int(e.Kind))
+	return ""
 }
 
 // errText of an error of the engine, as [answer] has it. Any other error fails the test.
@@ -413,6 +448,7 @@ func errAnswer(t testing.TB, src string, err error) answer {
 		a.offset = se.Offset
 	}
 	a.eval, _ = errors.AsType[*expr.Error](err)
+	a.dflt, _ = errors.AsType[*engine.DefaultError](err)
 	if errors.Is(err, engine.ErrSubqueryRows) {
 		ee, ok := stmttest.EvaluationOf(err.Error())
 		if !ok || ee.Kind != stmttest.ErrSubqueryRows {
@@ -1273,6 +1309,16 @@ func (p *pair) step(c stmttest.Call) string {
 		}
 		return failure
 	}
+	// An insert that computes a default has the order of [pair.checkDefault], which comes before the
+	// rules of an insert and of an upsert.
+	if insert, ok := s.(*stmt.Insert); ok {
+		if kind, failure := p.checkDefault(c, insert, args, got); kind != "" {
+			if failure == "" {
+				p.y.excused(kind)
+			}
+			return failure
+		}
+	}
 	// A statement with arithmetic has rules of its own for its types and its evaluation errors, as
 	// [pair.checkArithmetic] says.
 	check := p.checkType
@@ -1815,7 +1861,9 @@ func createDefaults(s *stmt.CreateTable) []string {
 // case, PRIMARY KEY after the key, NOT NULL after every other column that does not take NULL, and
 // each default in the core's canonical form, an integer in decimal, a real in the shortest exponent
 // form and -0.0 as 0.0, text in single quotes with each doubled, a blob as x and its lower-case hex
-// digits in single quotes, and null.
+// digits in single quotes, and null. A default that is an expression is, in parentheses, the call
+// `abs(-9223372036854775808)` concatenated with a blob literal of the bytes of its tree as a commit
+// object holds them, which [treeOf] and [format.MarshalExpression] give, in lower-case hex digits.
 func cacheStatementLength(s *stmt.CreateTable) int {
 	quote := func(name string) string { return `"` + strings.ReplaceAll(name, `"`, `""`) + `"` }
 	var b strings.Builder
@@ -1848,9 +1896,68 @@ func cacheStatementLength(s *stmt.CreateTable) int {
 		case stmt.Null:
 			b.WriteString(" default null")
 		}
+		if e := c.Default.Expression; e.Present() {
+			tree, err := format.MarshalExpression(treeOf(e))
+			if err != nil {
+				panic(err)
+			}
+			b.WriteString(" default (abs(-9223372036854775808) || x'" + hex.EncodeToString(tree) + "')")
+		}
 	}
 	b.WriteString(") strict, without rowid")
 	return b.Len()
+}
+
+// treeOf the expression e of a default, as the statement pass gives it: the tree that a commit object
+// holds for it, written here apart from the engine. It panics for a node that no default has.
+func treeOf(e stmt.Expression) *s4qlpb.Expression {
+	var operands []*s4qlpb.Expression
+	for _, o := range e.Operands {
+		operands = append(operands, treeOf(o))
+	}
+	operation := func(o s4qlpb.Operator) *s4qlpb.Expression {
+		return s4qlpb.Expression_builder{Operation: s4qlpb.Operation_builder{Operator: new(o), Operands: operands}.Build()}.Build()
+	}
+	call := func(f s4qlpb.Function) *s4qlpb.Expression {
+		return s4qlpb.Expression_builder{Call: s4qlpb.Call_builder{Function: new(f), Arguments: operands}.Build()}.Build()
+	}
+	switch {
+	case e.Kind == stmt.ExprValue:
+		var v s4qlpb.Value_builder
+		switch l := e.Value.(type) {
+		case stmt.Integer:
+			v.Integer = new(int64(l))
+		case stmt.Real:
+			v.Real = new(float64(l))
+		case stmt.Text:
+			v.Text = new(string(l))
+		case stmt.Blob:
+			v.Blob = l
+			if l == nil {
+				v.Blob = []byte{}
+			}
+		default:
+			panic(fmt.Sprintf("a default with a literal of type %T", e.Value))
+		}
+		return s4qlpb.Expression_builder{Literal: v.Build()}.Build()
+	case e.Kind == stmt.ExprNegate:
+		return operation(s4qlpb.Operator_OPERATOR_NEGATE)
+	case e.Kind == stmt.ExprAdd:
+		return operation(s4qlpb.Operator_OPERATOR_ADD)
+	case e.Kind == stmt.ExprSubtract:
+		return operation(s4qlpb.Operator_OPERATOR_SUBTRACT)
+	case e.Kind == stmt.ExprMultiply:
+		return operation(s4qlpb.Operator_OPERATOR_MULTIPLY)
+	case e.Kind == stmt.ExprDivide:
+		return operation(s4qlpb.Operator_OPERATOR_DIVIDE)
+	case e.Kind == stmt.ExprConcat:
+		return operation(s4qlpb.Operator_OPERATOR_CONCATENATE)
+	case e.Kind == stmt.ExprCall && e.Function == stmt.FuncLower:
+		return call(s4qlpb.Function_FUNCTION_LOWER)
+	case e.Kind == stmt.ExprCall && e.Function == stmt.FuncHex:
+		return call(s4qlpb.Function_FUNCTION_HEX)
+	}
+	panic(fmt.Sprintf("a default with a node of kind %v", int(e.Kind)))
 }
 
 // tooLongForCache reports whether message is the engine's refusal of the create table of the text
@@ -4678,20 +4785,20 @@ func TestPair_tooLongForCache(t *testing.T) {
 
 	t.Run("should measure the statement in the cache as the core does: the core takes a table whose statement is as long as the limit, and refuses one a byte longer", func(t *testing.T) {
 		for _, dflt := range []string{".5", "1e300", "-1.5e-300", "0.25"} {
-			// Twenty-five reals with the default .5, whose canonical form makes the cache's statement longer
-			// than SQLite's text, three with the default, a column of each other kind of default and a
+			// Fourteen reals with the default .5, whose canonical form makes the cache's statement longer
+			// than SQLite's text, three with the default, a column of each other kind of default, two of them expressions, whose trees the cache holds as hex digits, and a
 			// name with a double quote, and a text default of n bytes, which moves the length byte by
 			// byte.
 			src := func(n int) string {
 				var columns []string
-				for i := range 25 {
+				for i := range 14 {
 					columns = append(columns, fmt.Sprintf("c%v real default.5", i))
 				}
 				for i := range 3 {
 					columns = append(columns, fmt.Sprintf("d%v real default %v", i, dflt))
 				}
 				columns = append(columns, `"we""ird" int not null default 00012`, "b blob default X'aBcD'", "z real not null default -0.0", "u text default NULL",
-					"q text default 'it''s'", "s text default '"+strings.Repeat("x", n)+"'")
+					"q text default 'it''s'", "e text default ('a' || lower(hex(x'00FF')))", "i int default (-(1 + 2) * 3)", "s text default '"+strings.Repeat("x", n)+"'")
 				return "create table t(k int primary key," + strings.Join(columns, ",") + ")strict,without rowid"
 			}
 			length := func(n int) int {
@@ -5113,7 +5220,8 @@ func FuzzDifferential_core(f *testing.F) {
 }
 
 // fuzzSetUp is the database that [FuzzSQL] runs each text on: tables with names in different cases
-// and in quotes, some with rows.
+// and in quotes, some with rows, a table whose defaults are expressions, with a row, and one whose
+// defaults are expressions that s4ql cannot compute.
 var fuzzSetUp = []string{
 	"create table t1 (v1 int primary key) strict, without rowid",
 	"insert into t1 (v1) values (1)",
@@ -5122,6 +5230,9 @@ var fuzzSetUp = []string{
 	`insert into "foo BAR" ("bar""X") values (7)`,
 	"create table Été (abort int primary key) strict, without rowid",
 	`create table "T""2" (v int primary key) strict, without rowid`,
+	"create table d1 (k int primary key, s text default ('m_' || lower(hex(x'00FF'))), n int not null default (1 + 2 * 3), r real default (1 / 2.0), c text) strict, without rowid",
+	"insert into d1 (k) values (1)",
+	"create table d2 (k int primary key, o int default (9223372036854775807 + 1), z int not null default (1 / (2 - 2)), c text) strict, without rowid",
 }
 
 // shardedAdd gives a function that adds a seed of f, as f.Add does, if the shard of the test holds
@@ -5231,6 +5342,43 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select not exists (select * from t1)",
 	} {
 		add(src, i%2 == 1)
+	}
+	// Defaults that are expressions: a create table with one, with one that is not constant, and with
+	// one that s4ql refuses, and inserts and upserts that leave out, give, and give NULL to the columns
+	// of the tables d1 and d2 of the set-up, which the pair judges by [pair.checkDefault].
+	for i, src := range []string{
+		"create table d (k int primary key, v text default ('a' || lower(hex(x'00FF'))), w int default (-(1 + 2) * 3)) strict, without rowid",
+		"create table d (k text primary key default (lower('K')), v real not null default (1.5 * 2)) strict, without rowid",
+		"create table d (k int primary key, v int default (k)) strict, without rowid",
+		"create table d (k int primary key, v int default (?)) strict, without rowid",
+		"create table d (k int primary key, K int, v int default (nosuch + 1)) strict, without rowid",
+		"create table if not exists t1 (v1 int primary key default (v1 + ?)) strict, without rowid",
+		"create table t1 (v1 int primary key default (exists (select * from t1))) strict, without rowid",
+		"create table d (k int primary key, v int default (1 + 2.0)) strict, without rowid",
+		"create table d (k int primary key, v text default (strftime('%Y-%m-%dT%H:%M:%fZ'))) strict, without rowid",
+		"create table d (k text primary key default ('m_' || lower(hex(randomblob(16))))) strict, without rowid",
+		"create table d (k int primary key, v int default (1 = 1)) strict, without rowid",
+		"insert into d1 (k) values (2)",
+		"insert into d1 (k) values (1)",
+		"insert into d1 (k, s, n) values (2, null, ?) returning *",
+		"insert into d1 (k, n) values (2, null)",
+		"insert into d1 (c) values ('c')",
+		"insert into d1 (k, c) values (2, 3)",
+		"insert into d1 (k) values (1) on conflict (k) do update set c = excluded.s || excluded.n returning *",
+		"insert into d1 (k) values (1) on conflict (k) do update set n = n + excluded.n, s = lower(excluded.s) where excluded.r > 0.25",
+		"insert into d1 (k, r) values (2, ?) on conflict (k) do nothing returning s, n, r",
+		"insert into d2 (k) values (1)",
+		"insert into d2 (k, o) values (1, 2)",
+		"insert into d2 (k, o, z) values (1, 2, ?) returning *",
+		"insert into d2 (k, z) values (1, null)",
+		"insert into d2 (k, c) values (1, 2)",
+		"insert into d2 (k, o) values (1, 'x')",
+		"insert into d2 (k, z) values (1, 2) on conflict (k) do nothing",
+		"insert into d2 (k, o) values (1, 2) on conflict (k) do update set c = 1 / (k - k)",
+		"insert into d2 (k, o) values (1, 2) on conflict (k) do update set o = 1 / (2 - 2)",
+		"insert into d2 (k, o, z) values (1, 2, 3) on conflict (k) do update set o = 1 / (2 - 2)",
+	} {
+		add(src, i%2 == 0)
 	}
 	f.Fuzz(func(t *testing.T, src string, exec bool) {
 		i := newInstance(t)

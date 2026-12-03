@@ -79,6 +79,14 @@ func TypeRule(table string, columns []TableColumn, insert *stmt.Insert, args []a
 	return typeRule(table, columns, insert, args, true)
 }
 
+// ComputedTypeRule is [TypeRule] for an insert that computes the default of a column that its list
+// leaves out, a default that is an expression: the refusal comes also where the row gives NULL to a
+// column that does not take it, since every refusal comes before anything is computed, and the
+// default is computed before SQLite's `NOT NULL constraint failed`.
+func ComputedTypeRule(table string, columns []TableColumn, insert *stmt.Insert, args []any) string {
+	return typeRule(table, columns, insert, args, false)
+}
+
 // typeRule is [TypeRule], which gives "" for NULL in a column that does not take it only if
 // notNullFirst.
 func typeRule(table string, columns []TableColumn, insert *stmt.Insert, args []any, notNullFirst bool) string {
