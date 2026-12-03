@@ -149,3 +149,108 @@ The new part of `/proto/s4ql/v1/commit.proto`, read as a format: is every senten
 ### Future work
 
 A function with a variable number of arguments, such as `strftime` with and without a time value, needs the `signature` type in `/internal/format/check.go` to hold more than one list of arguments.
+
+## Step 2: The statement pass takes a default in parentheses
+
+**Author:** builder (fabrik:builder, branch `default-expression`)
+
+### Prompt Context
+
+**Verbatim prompt:** the brief of step 1, above; no new message.
+**Interpretation:** `stmt.Check` has to give the expression of a `default (expression)`, refuse what s4ql does not have in a default by a name of its own, and say where SQLite's `default value of column [x] is not constant` is due.
+**Inferred intent:** the engine gets a tree that it can store without looking at the text again, and every refusal of a default is decided before the database is read.
+
+### What I did
+
+In `/internal/sql/stmt/stmt.go`, `Default` now holds `Value`, `Expression`, `NotConstant`, `Parameters`, and `Span`, with `Present()`. `TypeOf` reads the type of an expression from its text, `MaxDefaultNodes` is 10,000, as the format's bound, and `CreateTable.ColumnsError` has a third case for a default that is not constant, in the order of the text with a column named twice. In `/internal/sql/stmt/recognize.go`, `defaultExpression` reads what the parentheses hold: a literal alone is the literal (`default (1)`, `default (null)`, `default ('x')`), a subquery, an EXISTS, a column, or a parameter makes the default `NotConstant`, and everything else is an expression that is checked for its type against the column. `defaultFunctions` is the one line where a function is allowed in a default. The tests are a block of about 80 cases in `/internal/sql/stmt/check_test.go`, each verified against SQLite by `verify`, and `TestTypeOf`, `TestDefault_Present`, `TestCreateTable_ColumnsError`, and `TestRecognize_defaultFunctions`.
+
+### Why
+
+SQLite gives "not constant" when it prepares the statement, after `table t already exists`, so it is an error of the database and not of the text. The pass can only mark the default, and the engine gives the error where it gives that of a column named twice.
+
+### What worked
+
+Measuring SQLite's order with the shell before writing a rule: one file of statements, one line each, showed that "not constant" comes in the order of the text with `duplicate column name`, and that `if not exists` on a table that exists gives nothing and still counts the parameters.
+
+### What didn't work
+
+Every `End` offset of my accepted cases was one too small, because I forgot the default's own closing parenthesis. `go test -run TestCheck ./internal/sql/stmt/` printed `%#v` differences of several thousand characters, so I found it with a scratch test that printed the first differing field. `TestGenerate_nearMisses` failed with "is supported" for four near misses that the pass now takes (`default (1)` and the like), so they became forms that are still refused: `default ((1))`, `default (+null)`, `default (?1)`, `default (1 = 1)`. `TestAllowList` failed until `DefaultConstraint.LParen` and `RParen` were allowed, and the vocabulary test of the README until each new name had a row.
+
+### What I learned
+
+SQLite gives "not constant" even where a syntax error follows later in the text, and s4ql gives the syntax error there. That is the gap that `duplicate column name` has already, and `stmttest.KnownGap` excuses both. Where s4ql refuses a form of an expression as not supported (a numbered parameter, `t.k`, a subquery as an operand, a second pair of parentheses), the refusal stays, also where SQLite would say "not constant".
+
+### What was tricky
+
+`default (select 1)` is a syntax error in SQLite, and `default ((select 1))` is the subquery. A literal alone in parentheses must stay the literal, or `default (null)` would be a tree with a NULL, which the format refuses.
+
+### What warrants review
+
+The names of the refusals in `/internal/sql/stmt/README.md`, and that `function that a DEFAULT does not take` can be reached today only by the test that takes `hex` out of `defaultFunctions`: every function of an expression is in the list.
+
+### Future work
+
+`strftime` and `randomblob` join by an entry in `defaultFunctions` and a case in `TypeOf`.
+
+## Step 3: The engine stores the tree and computes it, and the driver gives its errors
+
+**Author:** builder (fabrik:builder, branch `default-expression`)
+
+### Prompt Context
+
+**Verbatim prompt:** the brief of step 1, above; no new message.
+**Interpretation:** a `create table` writes the tree, an insert that leaves the column out computes it for each row, also for the row that an upsert proposes, and the errors come in an order that is recorded.
+**Inferred intent:** a second instance computes the same default from the tree alone, and nothing is computed before a refusal.
+
+### What I did
+
+`/internal/engine/default.go` is new: `storedOperators` and `storedFunctions` pair the operators and functions of the pass with those of the format, one line each, `storedDefault` writes the tree, `defaultExpression` reads it back, `insert.compute` computes each default with `bindExpression` and the evaluator, and `DefaultError` is the evaluation error, which names the column and no offset. In `/internal/engine/operator.go`, `buildValues` leaves a column whose default is an expression without a value, the insert gets `defaults` and `limit`, and `insert.check` has two orders: an insert that computes nothing keeps NOT NULL and then types, and one that computes a default has types, then the defaults, then NOT NULL. An upsert with DO UPDATE computes them in the callback of `build.doUpdate`, after the types of the row and before the parts of DO UPDATE. `/internal/engine/plan.go` carries `NotConstant`, and `columnsError` gives SQLite's error for it. `/errors.go` uses the message of the `DefaultError`.
+
+The tests: `TestEngine_defaultExpressions` in `/internal/engine/defaults_test.go`, against SQLite, `TestStoredDefault` and `TestDefaultExpression` in `/internal/engine/default_internal_test.go`, three subtests of `TestDefaults` in `/conn_test.go`, and a line of `TestNewPlan`. The state of the tests writes a tree as text on both sides: `engine.TreeText` from the commit format, and `expressionTree` from the text that SQLite keeps as `dflt_value`, read by the pass. The pair of the differential tests got `pair.checkDefault`, pinned by `TestPair_defaults`, and `cacheStatementLength` measures the cache's form of a tree, pinned byte for byte by `TestPair_tooLongForCache`. `FuzzSQL` got two tables with such defaults in its set-up and 30 seeds.
+
+### Why
+
+SQLite computes the values of a row before it checks them, so its `string or blob too big` for a default comes before `NOT NULL constraint failed`, whatever the order of the columns. To give the same error, the engine has to compute before NOT NULL, and `docs/todo/refusals.md` wants every refusal before a value is computed, so the types of the given values move before both. An upsert with DO UPDATE has had that order since it was built.
+
+### What worked
+
+Calling `bindExpression` with explicit arguments in `insert.compute`: when `strftime-now` adds the clock to its parameters, the call stops compiling, and whoever merges has to hand the statement's clock to the insert.
+
+Planting each fault of the brief after the commit, and reverting with `git checkout`: an explicit NULL replaced by the default, operands swapped when the tree is read, a function that the reader does not know taken as text, the type check at `create table` left out, an upsert's proposed row without its defaults, an upsert that computes after the parts of DO UPDATE, and an instance that computes from the expression that the creating instance parsed. Each failed at least one test.
+
+### What didn't work
+
+The first plant of "explicit NULL replaced" changed `buildValues` (`case value != nil && !value.HasNull():`), and only the literal defaults were replaced: the NULL stayed in the row for a column with a tree. The plant had to be in the loop of `buildSink` that collects the defaults.
+
+`go test -count=1 -short -run TestDefaults .` did not come back within 120 s: my test began a transaction and then ran a write on `db`, which waits for the transaction's lease. The write on `db` now comes before `BeginTx`.
+
+The first run of the seeds of `FuzzSQL` failed as expected before the pair had its rule:
+
+    "insert into d2 (k) values (1)" with the arguments []: the engine gives
+    evaluation error
+    and SQLite
+    19/1299: NOT NULL constraint failed: d2.z
+
+and, for an upsert, "by the rules of order the first failure is s4ql: division by zero in / (at offset 70), before any row, before the insert", where the default fails first.
+
+`TestEquivalent` failed with "no such mutant: internal/engine/operator.go insert.check condition: position == i.key => false": the condition is in `insert.checkNotNull` now, and the entry follows it.
+
+### What I learned
+
+The length limit of the core is at least 1,000, so a test under a limit needs a default of more than that: `hex(hex('a' * 300))` is 1,200 bytes from a statement of about 400.
+
+An insert has one row (`second row` is refused by the pass), so "once per row" and "once per statement" are the same today, and no test can tell a default computed once per statement from one computed per row. `insert.compute` loops over the rows and evaluates inside the loop, which is what a non-deterministic function will need.
+
+The text of a Protocol Buffers message from `fmt.Sprint` is not stable by design, so the unit test writes its literals itself.
+
+### What was tricky
+
+The rule of the pair. An insert that computes a default has another order than `stmttest.TypeRule` describes (a type refusal now comes before NOT NULL), so `pair.checkDefault` runs before the rules of an insert and of an upsert, and decides three things: the refusal of a type by `stmttest.ComputedTypeRule`, the first default that fails, found from SQLite's results by `stmttest.ConstantFailure` in the order of the table, and that the engine gives no error of a default where none is due. For a default that is too long it runs the statement in SQLite, which must give the same error.
+
+### What warrants review
+
+`insert.check` in `/internal/engine/operator.go` and the callback in `buildSink`: the two orders. `pair.checkDefault` in `/internal/engine/defaults_test.go`: that it decides nothing more than the rule says. The message of `DefaultError`.
+
+### Future work
+
+The fuzzed pairs of the crosscheck module, the documents, and the long runs are the next step.
