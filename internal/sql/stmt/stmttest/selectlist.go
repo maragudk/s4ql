@@ -1,9 +1,11 @@
 package stmttest
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 
 	"maragu.dev/s4ql/internal/sql/stmt"
@@ -11,7 +13,153 @@ import (
 
 // The select list of the piece of work the select list: expressions, comparisons, tests for NULL,
 // and EXISTS as result columns, aliases, an ORDER BY of an alias, a select without FROM, and EXISTS
-// in the WHERE of a select, an update, and a delete. Every draw is from [Sequence.rSelectList].
+// in the WHERE of a select, an update, and a delete. Every draw of the generator is from
+// [Sequence.rSelectList]. The rules of its refusals are [SelectListRefusals].
+
+// SelectListRefusals of the select, the update, or the delete s, of the table of the name and of the
+// columns, which SQLite prepares, with the arguments args as SQLite binds them, one for each
+// parameter: the "not supported" that s4ql's rules give for its select list and its EXISTS, besides
+// those of [ArithmeticRefusals], whatever their order. They are, for each value of the select list of
+// s and of the select of each EXISTS, the refusals of its operands, as [expressionClass] gives them,
+// and of a comparison whose operands are of sorts that do not meet, as [compareRefusals] says; the
+// refusals of the WHERE of the select of each EXISTS are among [ArithmeticRefusals]; a correlated
+// name of the select of an EXISTS, one that its table does not have, which SQLite reads as one of the
+// table of s; and a name of the WHERE of s that is no column of its table and so an alias of its
+// select list, which SQLite takes and s4ql refuses. columnsOf is as for [ArithmeticRefusals].
+func SelectListRefusals(table string, columns []TableColumn, s stmt.Statement, args []any, columnsOf func(name string) (string, []TableColumn)) []string {
+	where, subs := whereOf(s)
+	var refusals []string
+	if sel, ok := s.(*stmt.Select); ok {
+		refusals = append(refusals, listRefusals(sel.Results, columns, args)...)
+		for _, c := range where {
+			if c.Operator == stmt.OpExists {
+				continue
+			}
+			for _, n := range conditionNames(c) {
+				if ColumnOf(columns, n) < 0 {
+					refusals = append(refusals, fmt.Sprintf("s4ql: not supported: alias in WHERE (at offset %v)", n.Offset))
+				}
+			}
+		}
+	}
+	// The select of an EXISTS with a correlated name has no refusal of its types.
+	for _, q := range existsOf(s) {
+		_, inner := columnsOf(subs[q-1].Table.Value)
+		if inner == nil {
+			continue
+		}
+		sub := subs[q-1]
+		names := slices.Clone(sub.Columns)
+		for _, r := range sub.Results {
+			names = append(names, expressionNames(r.Value.Expression)...)
+			if r.Column.Raw != "" {
+				names = append(names, r.Column)
+			}
+		}
+		for _, c := range sub.Where {
+			names = append(names, conditionNames(c)...)
+		}
+		for _, c := range sub.OrderBy {
+			names = append(names, c.Name)
+		}
+		for _, n := range names {
+			if ColumnOf(inner, n) < 0 {
+				refusals = append(refusals, fmt.Sprintf("s4ql: not supported: correlated subquery (at offset %v)", n.Offset))
+			}
+		}
+		refusals = append(refusals, listRefusals(sub.Results, inner, args)...)
+	}
+	return refusals
+}
+
+// existsOf the select, the update, or the delete s: the numbers of its subqueries that are of EXISTS,
+// in the select list or in the WHERE, in the order of the text.
+func existsOf(s stmt.Statement) []int {
+	var numbers []int
+	if sel, ok := s.(*stmt.Select); ok {
+		for _, r := range sel.Results {
+			if r.Value.Expression.Kind == stmt.ExprExists {
+				numbers = append(numbers, r.Value.Expression.Subquery)
+			}
+		}
+	}
+	where, _ := whereOf(s)
+	for _, c := range where {
+		if c.Operator == stmt.OpExists {
+			numbers = append(numbers, c.Value.Subquery)
+		}
+	}
+	return numbers
+}
+
+// listRefusals of the values of the select list results over the columns, with the arguments args,
+// as [SelectListRefusals] gives them.
+func listRefusals(results []stmt.ResultColumn, columns []TableColumn, args []any) []string {
+	var refusals []string
+	for _, r := range results {
+		e := r.Value.Expression
+		if slices.ContainsFunc(expressionNames(e), func(n stmt.Name) bool { return ColumnOf(columns, n) < 0 }) {
+			// A name that SQLite reads as one of another table, which is refused as correlated.
+			continue
+		}
+		switch e.Kind {
+		case 0, stmt.ExprExists:
+		case stmt.ExprCompare:
+			refusals = append(refusals, compareRefusals(e, columns, args)...)
+		case stmt.ExprIsNull:
+			_, refused := operandSort(e.Operands[0], columns, args)
+			refusals = append(refusals, refused...)
+		default:
+			_, refused := expressionClass(e, columns, args)
+			refusals = append(refusals, refused...)
+		}
+	}
+	return refusals
+}
+
+// compareRefusals of the comparison e over the columns, with the arguments args: the refusals of the
+// operands of its operands, and where there are none, s4ql's refusal of operands whose sorts do not
+// meet, at the offset of e. The sort of an operand is the class of its values, as
+// [operandSort] gives it. A literal NULL and an argument that is NULL meet every sort, arithmetic
+// whose every value is NULL every number, and the other sorts only themselves: so an integer never
+// meets a real.
+func compareRefusals(e stmt.Expression, columns []TableColumn, args []any) []string {
+	left, refusals := operandSort(e.Operands[0], columns, args)
+	right, more := operandSort(e.Operands[1], columns, args)
+	if refusals = append(refusals, more...); len(refusals) > 0 {
+		return refusals
+	}
+	number := func(s string) bool { return s == "an integer" || s == "a real" || s == "arithmetic of NULL" }
+	if left == right || left == "NULL" || right == "NULL" || left == "arithmetic of NULL" && number(right) || right == "arithmetic of NULL" && number(left) {
+		return nil
+	}
+	return []string{fmt.Sprintf("s4ql: not supported: %v compared with %v (at offset %v)", left, right, e.Span.Start)}
+}
+
+// operandSort of the operand e of a comparison or of a test for NULL over the columns, with the
+// arguments args, as a refusal of a comparison names it: "an integer", "a real", "text", "a blob",
+// "arithmetic of NULL" for arithmetic whose every value is NULL, or "NULL" for a literal NULL and an
+// argument that is NULL; text, a concatenation or a call, is "text" also where it is NULL. It also
+// gives the refusals of the operands of e, as [expressionClass] gives them.
+func operandSort(e stmt.Expression, columns []TableColumn, args []any) (string, []string) {
+	names := map[string]string{"integer": "an integer", "real": "a real", "text": "text", "blob": "a blob", "null": "arithmetic of NULL"}
+	switch e.Kind {
+	case stmt.ExprValue:
+		if _, ok := e.Value.(stmt.Null); ok {
+			return "NULL", nil
+		}
+		return names[ArgumentClass(BoundValue(stmt.Term{Value: e.Value}, args))], nil
+	case stmt.ExprParameter:
+		if args[e.Parameter-1] == nil {
+			return "NULL", nil
+		}
+		return names[ArgumentClass(args[e.Parameter-1])], nil
+	case stmt.ExprColumn:
+		return names[ColumnClass(columns[ColumnOf(columns, e.Column)].Type)], nil
+	}
+	class, refusals := expressionClass(e, columns, args)
+	return names[class], refusals
+}
 
 // SelectListRefused are texts that the statement pass refuses in the select list, or around it, each
 // with the name of a table for %[1]v and of a column for %[2]v.
@@ -436,6 +584,8 @@ func (q *Sequence) aliasOrder(table stmt.Name, columns []stmt.OrderColumn, limit
 		switch {
 		case (seen[id] || afterStar) && !q.fault(r, areaSelectList, 8):
 			continue
+		case seen[id] || afterStar:
+			q.refused = true
 		case i == len(by)-1 && len(by) > len(columns) && strings.HasPrefix(id, "alias ") && nameOf(c.Name.Raw, 0).Fold() == key && !q.fault(r, areaSelectList, 4):
 			continue
 		}
@@ -465,4 +615,112 @@ func orderIdentity(listed []stmt.ResultColumn, raw string) (string, bool) {
 		return fmt.Sprint("alias ", i), star
 	}
 	return fold, false
+}
+
+// RowWalk computes, by s4ql's rules of order, where the rows of a select fail, as [FirstFailure]
+// does for those of a write: as CASE expressions that a query of SQLite computes for each row, each
+// giving the code of the step of the first operator that fails, which [RowWalk.Failure] reads, under
+// the length limit of the walk.
+type RowWalk struct {
+	w walk
+}
+
+// NewRowWalk under the length limit of limit bytes, or none where it is 0.
+func NewRowWalk(limit int) *RowWalk {
+	return &RowWalk{w: walk{limit: limit}}
+}
+
+// Where gives a CASE of the conditions where, without subqueries, with the arguments args, for a row:
+// the code of the first operator with a column that fails, in the order of [FirstFailure], NULL
+// where a condition is not true before any fails, and 0 where every condition holds; and the
+// arguments of its parameters.
+func (r *RowWalk) Where(where []stmt.Condition, args []any) (string, []any) {
+	return r.w.where(where, args)
+}
+
+// Values gives a CASE of the expressions es, with the arguments args, for a row: the code of the
+// first operator that fails, each expression in turn, and within one its operands before each
+// operator, the left before the right, also of an expression without a column, which a result column
+// computes for each row; or NULL where none fails. It gives "null" for expressions without operators,
+// and the arguments of its parameters.
+func (r *RowWalk) Values(es []stmt.Expression, args []any) (string, []any) {
+	var text strings.Builder
+	var bound []any
+	for _, e := range es {
+		r.w.operators(e, args, &text, &bound)
+	}
+	if text.Len() == 0 {
+		return "null", nil
+	}
+	return "case" + text.String() + " end", bound
+}
+
+// Failure of the code that a CASE of the walk gave.
+func (r *RowWalk) Failure(code int) Failure {
+	return r.w.failure(code)
+}
+
+// ExistsWalk of the select q of an EXISTS, without subqueries of its own, with the arguments args of
+// its statement, by s4ql's rules of order, under the length limit of limit bytes, or none where it is
+// 0, on the database that query reads, as [FirstFailure] says: whether it finds a row, or the first
+// failure. Its expressions without a column come first, once, as [ConstantFailure] computes them.
+// Then the rows that the access a reads, in the order of its key, or in its reverse if backward, up
+// to the first that its WHERE holds for, which ends the walk: on each, its conditions in the order of
+// [FirstFailure]. Its select list is never computed, and its ORDER BY changes nothing of what it
+// finds, nor does a LIMIT but one of 0, which computes and reads nothing and finds no row.
+func ExistsWalk(a *WriteAccess, q *stmt.Select, args []any, limit int, backward bool, query func(src string, args []any) ([]string, error)) (bool, *Failure, error) {
+	if q.Limited() && BoundValue(q.Limit, args) == int64(0) {
+		return false, nil, nil
+	}
+	w := walk{limit: limit}
+	if f, err := w.constants(nil, q.Where, args, query); f != nil || err != nil {
+		return false, f, err
+	}
+	if a.Access.None {
+		return false, nil, nil
+	}
+	key := slices.IndexFunc(a.Columns, func(c TableColumn) bool { return c.PrimaryKey })
+	if key < 0 {
+		return false, nil, errors.New("a table without a primary key")
+	}
+	read := []IndexKeyColumn{{Position: key}}
+	if a.Access.Index != "" {
+		i := slices.IndexFunc(a.Indexes, func(ix TableIndex) bool { return ix.Name == a.Access.Index })
+		if i < 0 {
+			return false, nil, fmt.Errorf("an access by the index %v, which the table does not have", a.Access.Index)
+		}
+		read = slices.Clone(a.Indexes[i].Columns)
+		if !slices.ContainsFunc(read, func(c IndexKeyColumn) bool { return c.Position == key }) {
+			read = append(read, IndexKeyColumn{Position: key})
+		}
+	}
+	var by []string
+	for _, c := range read {
+		term := Quote(a.Columns[c.Position].Name)
+		if c.Descending != backward {
+			term += " desc"
+		}
+		by = append(by, term)
+	}
+	conditions, conditionArgs := w.where(q.Where, args)
+	rangeText, rangeArgs := whereText(a.Range, nil, args)
+	rows, err := query("select "+conditions+" from "+Quote(q.Table.Value)+rangeText+" order by "+strings.Join(by, ", "), slices.Concat(conditionArgs, rangeArgs))
+	if err != nil {
+		return false, nil, err
+	}
+	for _, row := range rows {
+		switch row {
+		case "null":
+			continue
+		case "0":
+			return true, nil, nil
+		}
+		code, err := strconv.Atoi(row)
+		if err != nil {
+			return false, nil, fmt.Errorf("a row %q of the walk: %w", row, err)
+		}
+		f := w.failure(code)
+		return false, &f, nil
+	}
+	return false, nil, nil
 }

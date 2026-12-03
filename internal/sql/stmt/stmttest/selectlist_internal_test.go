@@ -11,9 +11,10 @@ import (
 )
 
 func TestSequence_selectList(t *testing.T) {
-	// refused reports whether err is a refusal of the pass that the faults of the area give.
+	// refused reports whether err is a refusal of the pass that the faults of the area give, which
+	// the sequence does not mark as supported.
 	refused := func(err error) bool {
-		for _, s := range []string{"too long", "column named twice", "alias after * in ORDER BY"} {
+		for _, s := range []string{"column named twice", "alias after * in ORDER BY"} {
 			if strings.Contains(err.Error(), s) {
 				return true
 			}
@@ -70,13 +71,15 @@ func TestSequence_selectList(t *testing.T) {
 			is.NotError(t, err)
 			for range 400 {
 				c := q.Next()
-				if !c.Supported {
-					continue
-				}
 				got, err := stmt.Check(c.Src)
-				if err != nil {
-					is.True(t, refused(err), c.Src+": "+err.Error())
+				switch {
+				case !c.Supported && err != nil && refused(err):
 					counts["refused by the pass"]++
+					continue
+				case !c.Supported:
+					continue
+				case err != nil:
+					is.True(t, strings.Contains(err.Error(), "too long"), c.Src+": "+err.Error())
 					continue
 				}
 				switch s := got.(type) {

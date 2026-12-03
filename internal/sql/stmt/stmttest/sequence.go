@@ -86,6 +86,9 @@ type Sequence struct {
 	// listed is the select list that [Sequence.results] gave the select that the sequence writes, or
 	// nil.
 	listed []stmt.ResultColumn
+	// refused reports whether [Sequence.aliasOrder] wrote a fault that the statement pass refuses, so
+	// that the statement is not [Call.Supported].
+	refused bool
 	// kept are the numbers of the subqueries of inner whose WHERE [Sequence.matching] leaves as
 	// [Sequence.innerSelect] drew it.
 	kept []int
@@ -2720,7 +2723,7 @@ func (q *Sequence) statement() Call {
 		k++
 	}
 	k = q.aim(r, k, p.Aim > 0 && r.IntN(4) < p.Aim)
-	q.inner, q.kept, q.textEdges, q.listed = nil, nil, nil, nil
+	q.inner, q.kept, q.textEdges, q.listed, q.refused = nil, nil, nil, nil, false
 	src, s, args := q.g.CallOf(k)
 	if p.on(areaSubquery) {
 		// An argument of the LIMIT of a subquery that s4ql refuses, as for that of a select below.
@@ -2750,7 +2753,7 @@ func (q *Sequence) statement() Call {
 	}
 	// A query, and an insert, an update, or a delete with RETURNING, of slice 14, runs through Exec
 	// one time in eight, and every other statement through Query one time in eight.
-	c := Call{Src: src, Args: args, Query: (k == KindSelect || returns(s)) != (r.IntN(8) == 0), Supported: true, TextEdges: q.textEdges}
+	c := Call{Src: src, Args: args, Query: (k == KindSelect || returns(s)) != (r.IntN(8) == 0), Supported: !q.refused, TextEdges: q.textEdges}
 	if p.on(areaTextFunctions) && hasText(s) {
 		q.textAgain, q.textLimits = &c, nil
 		if sel, ok := s.(*stmt.Select); ok && sel.Limit.Parameter > 0 {

@@ -1171,8 +1171,11 @@ func computed(e stmt.Expression) []stmt.Expression {
 // operands, shows the quirk that s4ql refuses with that kind, and NULL otherwise, as [FirstFailure]
 // says, and the arguments of its parameters. For a concatenation and a call, it gives 0 where the
 // text is longer than the limit, as [walk.tooLong] says, and NULL otherwise; and "" where the walk
-// has no limit.
+// has no limit, and for a comparison and a test for NULL, which never fail.
 func (w *walk) quirkCode(n stmt.Expression, args []any) (string, []any) {
+	if n.Kind == stmt.ExprCompare || n.Kind == stmt.ExprIsNull {
+		return "", nil
+	}
 	if n.Kind == stmt.ExprConcat || n.Kind == stmt.ExprCall {
 		long, longArgs := w.tooLong(n, args)
 		if long == "" {

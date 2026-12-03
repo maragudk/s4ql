@@ -94,6 +94,9 @@ type answer struct {
 	// result is the engine's result of the statement, or the zero value. It is not in the text of the
 	// answer.
 	result engine.Result
+	// before holds the rows that a query of the engine gave before it failed, each as its values, and
+	// is nil for every other answer. It is not in the text of the answer.
+	before []string
 }
 
 // String of the answer, which is what the tests compare between the engine and SQLite: its error, or
@@ -728,9 +731,9 @@ func (i *instance) queryValues(src string, args []*s4qlpb.Value) answer {
 	}
 	for row, err := range rows.All() {
 		if err != nil {
-			a := i.errAnswer(src, err)
-			a.result = res
-			return a
+			failed := i.errAnswer(src, err)
+			failed.result, failed.access, failed.backward, failed.before = res, a.access, a.backward, a.rows
+			return failed
 		}
 		values := make([]string, len(row))
 		for j, v := range row {
@@ -1086,6 +1089,9 @@ type pair struct {
 	// reads the rows another way: by a path that [otherPaths] gives where the engine of i reads as the
 	// rules choose, and as the rules choose where it reads every row. See [pair.bothWays].
 	other *instance
+	// listedTooBig is set by [pair.listedOutcome] where a write gave `string or blob too big` that the
+	// walk does not decide, which [pair.checkListed] then compares with SQLite's answer.
+	listedTooBig bool
 	// ways counts the calls of [pair.bothWays], which takes the paths of the other instance in turn.
 	ways int
 	// last is the engine's answer of the last call of [pair.step].
@@ -1203,31 +1209,6 @@ func (p *pair) runTxCommand(src string) bool {
 	}
 }
 
-// excusedSelectList is a select with an expression or an alias in its select list, which the
-// generated checks do not write yet, so that only arbitrary texts reach it, and which the engine
-// refuses or fails to evaluate where SQLite gives rows: a refusal of s4ql's own, such as of a type or
-// of an alias in WHERE, an evaluation error, such as a division by zero, where SQLite gives NULL, and
-// a literal longer than the length limit alone, which s4ql computes before any row. The hand-written
-// tests of the select list pin each kind; docs/todo/select-list.md has the rules.
-const excusedSelectList = "a select list with an expression or an alias that the engine refuses or fails to evaluate where SQLite gives rows, not judged yet"
-
-// checkSelectList judges the answer got of the call c of a select whose select list has an expression
-// or an alias, with the arguments args as SQLite binds them: SQLite's answer, columns and rows as a
-// multiset, which Exec drops, or its error, or, where SQLite gives rows, an error of the engine that is "not
-// supported", an evaluation error, or `string or blob too big`, as [excusedSelectList]. It gives the
-// kind of the excuse and a failure.
-func (p *pair) checkSelectList(c stmttest.Call, args []any, got answer) (string, string) {
-	want := p.o.run(p.t, c.Src, args...)
-	switch {
-	case want.String() == got.String(), !c.Query && want.err == "" && got.err == "":
-		// Exec drops the rows.
-		return "", ""
-	case want.err == "" && (got.err == "not supported" || got.eval != nil || got.err == "18/18: string or blob too big"):
-		return excusedSelectList, ""
-	}
-	return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and SQLite %v", c.Src, args, got, want)
-}
-
 // step runs the call c on the engine, through Query if c.Query and through Exec otherwise, with the
 // values of its arguments, and on SQLite, and compares what each gives, the count of changes, and the
 // last insert rowid. A text that the engine does not support is not run in SQLite: it must not be a
@@ -1242,9 +1223,8 @@ func (p *pair) step(c stmttest.Call) string {
 		return p.several(c)
 	}
 	src := c.Src
-	if s, err := stmt.Check(src); err == nil && hasExists(s) {
-		p.sub, p.computed = nil, nil
-		return p.checkExists(c, s)
+	if s, err := stmt.Check(src); err == nil && listedStatement(s) {
+		return p.checkListed(c, s)
 	}
 	// What SQLite gives for the subqueries of the call, before it runs, and the values that the
 	// instance computes for them; see [subqueryCall].
@@ -1285,13 +1265,6 @@ func (p *pair) step(c stmttest.Call) string {
 	upsert, _ := s.(*stmt.Insert)
 	if upsert != nil && !upsert.Conflict.Present() {
 		upsert = nil
-	}
-	if sel, ok := s.(*stmt.Select); ok && sel.Results != nil {
-		kind, failure := p.checkSelectList(c, args, got)
-		if kind != "" {
-			p.y.excused(kind)
-		}
-		return failure
 	}
 	if kind, failure := p.checkLength(c, got); kind != "" {
 		if failure == "" {

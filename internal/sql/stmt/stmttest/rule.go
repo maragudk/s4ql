@@ -316,20 +316,36 @@ func FoundQuery(table stmt.Name, where []stmt.Condition, subs []stmt.Select, arg
 }
 
 // SelectText of the select s with the arguments args of its parameters: the select again, with its
-// select list, or *, its table, and its WHERE, each name in double quotes, a ? for each value of a
+// select list, each value of it as [TermText] writes it and without its alias, or *, its table, and its WHERE, each name in double quotes, a ? for each value of a
 // condition, a subquery of slice 15 as [subqueryText] writes it, and orderBy after it, and the
 // arguments of its parameters, as [FoundQuery] gives them.
 func SelectText(s *stmt.Select, args []any, orderBy string) (string, []any) {
 	list := "*"
-	if s.Columns != nil {
+	var bound []any
+	switch {
+	case s.Results != nil:
+		var items []string
+		for _, r := range s.Results {
+			switch {
+			case r.Star:
+				items = append(items, "*")
+			case r.Column.Raw != "":
+				items = append(items, Quote(r.Column.Value))
+			default:
+				text, textArgs := TermText(r.Value, s.Subqueries, args)
+				items, bound = append(items, text), append(bound, textArgs...)
+			}
+		}
+		list = strings.Join(items, ", ")
+	case s.Columns != nil:
 		var names []string
 		for _, c := range s.Columns {
 			names = append(names, Quote(c.Value))
 		}
 		list = strings.Join(names, ", ")
 	}
-	conditions, bound := whereText(s.Where, s.Subqueries, args)
-	return "select " + list + " from " + Quote(s.Table.Value) + conditions + orderBy, bound
+	conditions, whereArgs := whereText(s.Where, s.Subqueries, args)
+	return "select " + list + " from " + Quote(s.Table.Value) + conditions + orderBy, append(bound, whereArgs...)
 }
 
 // whereText of the conditions of a WHERE, whose scalar subqueries are subs, with a ? for each value,
@@ -342,6 +358,11 @@ func whereText(where []stmt.Condition, subs []stmt.Select, args []any) (string, 
 	var conditions []string
 	var bound []any
 	for _, c := range where {
+		if c.Operator == stmt.OpExists {
+			text, textArgs := subqueryText(subs[c.Value.Subquery-1], args)
+			conditions, bound = append(conditions, "exists "+text), append(bound, textArgs...)
+			continue
+		}
 		tested, testedArgs := Quote(c.Column.Value), []any(nil)
 		if c.Expression.Present() {
 			tested, testedArgs = ExpressionText(c.Expression, args)
@@ -364,10 +385,13 @@ func whereText(where []stmt.Condition, subs []stmt.Select, args []any) (string, 
 }
 
 // TermText of the term t of a statement whose scalar subqueries are subs, with the arguments args of
-// the statement: a ? for a literal or a parameter, a subquery as [subqueryText] writes it, and an
-// arithmetic expression as [ExpressionText] writes it, and the arguments of its parameters.
+// the statement: a ? for a literal or a parameter, a subquery as [subqueryText] writes it, also after
+// EXISTS, and an expression as [ExpressionText] writes it, and the arguments of its parameters.
 func TermText(t stmt.Term, subs []stmt.Select, args []any) (string, []any) {
 	switch {
+	case t.Expression.Kind == stmt.ExprExists:
+		text, bound := subqueryText(subs[t.Expression.Subquery-1], args)
+		return "exists " + text, bound
 	case t.Expression.Present():
 		return ExpressionText(t.Expression, args)
 	case t.Subquery > 0:
@@ -378,8 +402,8 @@ func TermText(t stmt.Term, subs []stmt.Select, args []any) (string, []any) {
 
 // ExpressionText of the expression e with the arguments args of the statement that holds it: every
 // column in double quotes, excluded.c with its column so, a ? for every literal and parameter, a
-// negation as -( ), a call with its argument, and every binary operator in parentheses, so that
-// SQLite reads the tree of e, and the arguments of its ?, each literal as SQLite binds it, in the
+// negation as -( ), a call with its argument, a test for NULL and every binary operator, also a
+// comparison, in parentheses, so that SQLite reads the tree of e, and the arguments of its ?, each literal as SQLite binds it, in the
 // order of the text.
 func ExpressionText(e stmt.Expression, args []any) (string, []any) {
 	switch e.Kind {
@@ -397,10 +421,19 @@ func ExpressionText(e stmt.Expression, args []any) (string, []any) {
 	case stmt.ExprNegate:
 		text, bound := ExpressionText(e.Operands[0], args)
 		return "-(" + text + ")", bound
+	case stmt.ExprIsNull:
+		text, bound := ExpressionText(e.Operands[0], args)
+		return "(" + text + " " + e.Operator.String() + ")", bound
+	case stmt.ExprExists:
+		panic("stmttest: EXISTS has no text without the subqueries of its statement, which TermText takes")
+	}
+	op := e.Kind.String()
+	if e.Kind == stmt.ExprCompare {
+		op = e.Operator.String()
 	}
 	left, leftArgs := ExpressionText(e.Operands[0], args)
 	right, rightArgs := ExpressionText(e.Operands[1], args)
-	return "(" + left + " " + e.Kind.String() + " " + right + ")", append(leftArgs, rightArgs...)
+	return "(" + left + " " + op + " " + right + ")", append(leftArgs, rightArgs...)
 }
 
 // subqueryText of the scalar subquery q, of slice 15, with the arguments args of the statement that
@@ -419,7 +452,7 @@ func subqueryText(q stmt.Select, args []any) (string, []any) {
 	if by != nil {
 		orderBy = " order by " + strings.Join(by, ", ")
 	}
-	text, bound := SelectText(&stmt.Select{Table: q.Table, Columns: q.Columns, Where: q.Where}, args, orderBy)
+	text, bound := SelectText(&stmt.Select{Table: q.Table, Columns: q.Columns, Results: q.Results, Where: q.Where}, args, orderBy)
 	switch {
 	case q.Limit.Parameter > 0:
 		text += " limit ?"
@@ -1190,8 +1223,14 @@ type Access struct {
 // It reports false for a select that SQLite or s4ql refuses, as [KeyAccess] gives "" for one, also
 // for a column of the ORDER BY that the table does not have, and for an argument of the LIMIT that is
 // no int64 from 0, which s4ql refuses, for a select with a scalar subquery of slice 15, and for one
-// with an expression, which [HasExpression] reports.
+// with an expression, which [HasExpression] reports. The ORDER BY is the one that [AccessOrder]
+// gives.
 func ChosenAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, args []any) (Access, bool) {
+	if s.Results != nil {
+		resolved := *s
+		resolved.OrderBy = AccessOrder(s)
+		s = &resolved
+	}
 	if _, missing := MissingColumn(columns, s); HasExpression(s) || missing || len(args) != s.Parameters() || ConditionRule("t", columns, s, args) != "" || s.Subqueries != nil {
 		return Access{}, false
 	}
@@ -1572,7 +1611,7 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select) string {
 			continue
 		}
 		key = append(key, c.Name)
-		if !slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool { return ColumnOf(columns, o.Name) == position }) {
+		if !slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool { return ColumnOf(columns, OrderedName(q, o)) == position }) {
 			total = false
 		}
 	}
@@ -1587,6 +1626,39 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select) string {
 		return fmt.Sprintf("s4ql: not supported: LIMIT without ORDER BY; add an ORDER BY that holds the columns of a unique key of %v, such as its primary key %v (at offset %v)", name, named, q.Limit.Span.Start)
 	}
 	return fmt.Sprintf("s4ql: not supported: LIMIT under an ORDER BY that can tie; add the columns of a unique key of %v to the ORDER BY, such as its primary key %v (at offset %v)", name, named, q.Limit.Span.Start)
+}
+
+// AccessOrder of the select q: the terms of its ORDER BY by which its access delivers or sorts its
+// rows, each as of the column that it orders by. A term of an alias of a column orders by that column,
+// and one of an alias of a literal, a parameter, or EXISTS by one value for every row, so it is left
+// out. With an alias of another expression, the rows are sorted after the access, which reads them as
+// for no ORDER BY, so there are none.
+func AccessOrder(q *stmt.Select) []stmt.OrderColumn {
+	var order []stmt.OrderColumn
+	for _, o := range q.OrderBy {
+		if o.Result == 0 {
+			order = append(order, o)
+			continue
+		}
+		r := q.Results[o.Result-1]
+		switch e := r.Value.Expression; {
+		case r.Column.Raw != "":
+			order = append(order, stmt.OrderColumn{Name: r.Column, Descending: o.Descending})
+		case e.Present() && e.Kind != stmt.ExprExists:
+			return nil
+		}
+	}
+	return order
+}
+
+// OrderedName of the term o of the ORDER BY of the select q: the name of the column that it orders
+// by, its own, or that of the column of the result column whose alias it is; or the zero Name for an
+// alias of a value, an expression, a literal, or a parameter, which orders by no column.
+func OrderedName(q *stmt.Select, o stmt.OrderColumn) stmt.Name {
+	if o.Result == 0 {
+		return o.Name
+	}
+	return q.Results[o.Result-1].Column
 }
 
 // OrderRefusal reports whether message is of a kind of refusal that [OrderRule] gives.
