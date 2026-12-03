@@ -1,6 +1,8 @@
 package sim_test
 
 import (
+	"bytes"
+	"encoding/binary"
 	"context"
 	"errors"
 	"fmt"
@@ -86,6 +88,28 @@ func TestScheduler_Run(t *testing.T) {
 		}
 		t.Logf("%v distinct traces from 200 seeds", len(traces))
 		is.True(t, len(traces) > 150)
+	})
+
+	t.Run("should give the same random bytes for the same seed, from the numbers of Uint64", func(t *testing.T) {
+		var drawn [][]byte
+		for seed := range uint64(2) {
+			for range 2 {
+				s := sim.New(seed, sim.Options{})
+				b := make([]byte, 21)
+				s.Random(b)
+				var want []byte
+				other := sim.New(seed, sim.Options{})
+				for range 3 {
+					want = binary.LittleEndian.AppendUint64(want, other.Uint64())
+				}
+				is.EqualSlice(t, want[:21], b)
+				// The next number of each comes after the third.
+				is.Equal(t, other.Uint64(), s.Uint64())
+				drawn = append(drawn, b)
+			}
+		}
+		is.EqualSlice(t, drawn[0], drawn[1])
+		is.True(t, !bytes.Equal(drawn[0], drawn[2]))
 	})
 
 	// The scheduler cannot make a task deterministic that is not. Running a seed twice is what
