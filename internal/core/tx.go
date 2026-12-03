@@ -68,9 +68,12 @@ type Tx struct {
 	done   bool
 
 	// ending is set when [Tx.Commit] or [Tx.Rollback] begins, after which the lease task leaves the
-	// transaction alone, and lease when the lease task has ended it. Both are guarded by [DB.mu].
-	ending bool
-	lease  *leaseEnd
+	// transaction alone, lease when the lease task has ended it, and waitRelease when [Tx.end] ran
+	// while a call still used the connection so the last call to leave gives back the writer lock.
+	// [DB.mu] guards all three.
+	ending      bool
+	lease       *leaseEnd
+	waitRelease bool
 	// marked is set when lease is, so that a scan looks at each row without the mutex.
 	marked atomic.Bool
 }
@@ -242,19 +245,32 @@ func (tx *Tx) useToEnd() error {
 	return tx.d.useLocked(tx.c)
 }
 
-// leave a call of the transaction, which [Tx.check] began. If the lease task has ended the
-// transaction while the call ran, the last call to leave rolls it back in the cache and gives back
-// the writer lock.
+// leave a call of the transaction, which [Tx.check] began. If the lease task or the caller has
+// ended the transaction while the call ran, the last call to leave cleans up the connection and
+// gives back the writer lock.
 func (tx *Tx) leave(ctx context.Context) {
 	d := tx.d
 	d.mu.Lock()
-	last := tx.lease != nil && !tx.lease.done && tx.c.users == 1
-	if last {
-		tx.lease.done = true
+	var lease, release bool
+	if tx.c.users == 1 {
+		switch {
+		case tx.lease != nil && !tx.lease.done:
+			tx.lease.done = true
+			lease = true
+		case tx.waitRelease:
+			tx.waitRelease = false
+			release = true
+		}
 	}
 	d.mu.Unlock()
-	if last {
+	if lease {
 		tx.endForLease(ctx)
+		return
+	}
+	if release {
+		tx.c.forget()
+		d.unuse(tx.c)
+		d.writerLock.Release(ctx)
 		return
 	}
 	d.unuse(tx.c)
@@ -424,9 +440,13 @@ func (tx *Tx) conn() *conn      { return tx.c }
 func (tx *Tx) open() bool       { return !tx.done }
 func (tx *Tx) rowsRead() *int64 { return &tx.read }
 
-// aborted reports whether a scan must stop: because the instance has stopped, or because the lease
-// task has ended the transaction. The stop comes first, as in [Tx.state].
+// aborted reports whether a scan must stop: because the transaction has ended, because the
+// instance has stopped, or because the lease task has ended the transaction. The stop comes before
+// the lease, as in [Tx.state].
 func (tx *Tx) aborted() error {
+	if tx.done {
+		return ErrTxDone
+	}
 	if tx.d.bugs.scanLeaseOverStop && tx.marked.Load() {
 		// The planted bug.
 		return tx.Lost()
@@ -1200,9 +1220,9 @@ func (tx *Tx) ScanRange(ctx context.Context, name string, lower, upper Bound) it
 // than [DB.Close], it returns the error of the stop, also on a transaction that the instance ended
 // because it lost its lease, and has ended the transaction all the same. Otherwise it returns nil on
 // a transaction that the instance ended because it lost its lease, and on one whose connection
-// [DB.Close] closed. On a transaction that the instance ended while a scan of it runs, such as from
-// the body of a loop over the scan, the writer lock is given back only when the scan ends, so a
-// [DB.Begin] in that body waits for itself.
+// [DB.Close] closed. On a transaction ended while a scan of it runs, such as from the body of a
+// loop over the scan, the writer lock is given back only when the scan ends, so a [DB.Begin] in
+// that body waits for itself.
 func (tx *Tx) Rollback(ctx context.Context) error {
 	if tx.done {
 		return ErrTxDone
@@ -1234,7 +1254,8 @@ func (tx *Tx) rollback(ctx context.Context) error {
 	return tx.d.cacheError(ctx, "rollback", tx.c.c.Exec("rollback"))
 }
 
-// end the transaction: give back what it holds, and let the next one in.
+// end the transaction: give back what it holds, and let the next one in once no call still uses
+// its connection.
 func (tx *Tx) end(ctx context.Context) {
 	if tx.done {
 		return
@@ -1247,10 +1268,14 @@ func (tx *Tx) end(ctx context.Context) {
 	if !lost {
 		d.writing = nil
 	}
+	wait := !lost && tx.c.users > 0
+	if wait {
+		tx.waitRelease = true
+	}
 	d.mu.Unlock()
-	if lost {
-		// The end by the lease task gives back the connection and the writer lock, now or when the
-		// last call that runs leaves.
+	if lost || wait {
+		// The end by the lease task, or the last call that still uses the connection, gives back
+		// the connection and the writer lock.
 		return
 	}
 	if d.use(tx.c) == nil {
