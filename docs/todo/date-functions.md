@@ -83,6 +83,6 @@ On 2026-12-03 an independent review of the first step found two wrong answers an
 - **The comment of `s4ql.ErrEvaluation`** now says that a time outside the range matches it and no kind.
 - **"A statement without `strftime` does not read the clock"** now says that the start of a span reads it with a tracer.
 - **The statement's instant** moved from the telemetry report to a `moment` of its own, which the report carries.
-- **Comments** of the constants of `strftime.go`, of `stmt.isNow`, and of the library methods of `clockvfs` were corrected, and the single-use `clock` of `stmt_test.go` was inlined.
+- **Comments** of the constants of `strftime.go`, of `stmt.isNow`, and of the library methods of `clockvfs` were corrected. The single-use `clock` of `stmt_test.go` stays: a VFS for each database made the tests of `stmt` about nine times slower, since SQLite walks its list of VFS at each registration.
 - **NUL in a format**: the evaluator copies it, where SQLite's format ends. The engine refuses a text argument with NUL before it reads the clock, which an engine test pins, and no function makes one; `strftime`'s comment says so.
 - **A refused write in a read-only transaction reads the clock**, once, before SQLite's error. It is harmless and stays.
