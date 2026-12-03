@@ -212,7 +212,7 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 		if constant {
 			return excuse, ""
 		}
-		if decided, why := p.writeOrder(c, s, args, got, false); decided {
+		if decided, _, why := p.writeOrder(c, s, args, got, false); decided {
 			if why != "" {
 				return excuse, fmt.Sprintf("%q with the arguments %#v: the engine gives %q, and %v", c.Src, args, got.message, why)
 			}
@@ -223,7 +223,7 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 		}
 		return excuse, ""
 	case "":
-		if decided, why := p.writeOrder(c, s, args, got, false); decided {
+		if decided, _, why := p.writeOrder(c, s, args, got, false); decided {
 			if why != "" {
 				return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and %v", c.Src, args, got, why)
 			}
@@ -233,7 +233,7 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 			return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and %v", c.Src, args, got, due)
 		}
 	default:
-		if _, why := p.writeOrder(c, s, args, got, false); why != "" {
+		if _, _, why := p.writeOrder(c, s, args, got, false); why != "" {
 			return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and %v", c.Src, args, got, why)
 		}
 	}
@@ -430,6 +430,9 @@ func (p *pair) modelAccess(sel *stmt.Select, args []any) (stmttest.WriteAccess, 
 		return stmttest.WriteAccess{}, false
 	}
 	table, columns := o.columns(t, sel.Table.Value)
+	if columns == nil {
+		return stmttest.WriteAccess{}, false
+	}
 	_, indexes := o.tableIndexes(t, table, columns)
 	a, ok := stmttest.ChosenAccess(columns, indexes, reduced, nil)
 	if !ok {
@@ -502,18 +505,51 @@ func (p *pair) reducedSelect(s *stmt.Select, args []any, constants bool) (*stmt.
 }
 
 // reducedSelectOf is [pair.reducedSelect] with the conditions whose value is an expression without a
-// column for which keep reports true, and without the others.
+// column for which keep reports true, and without the others. Where s has a select list, it verifies
+// that no result or non-alias ORDER BY column is missing, resolves ORDER BY through
+// [stmttest.AccessOrder], and clears Results so the reduced select holds no parameters.
 func (p *pair) reducedSelectOf(s *stmt.Select, args []any, keep func(stmt.Expression) bool) (*stmt.Select, bool) {
 	t, o := p.t, p.o
 	t.Helper()
 	reduced := *s
 	reduced.Where = nil
+	if s.Results != nil {
+		_, columns := o.columns(t, s.Table.Value)
+		if columns == nil {
+			return nil, false
+		}
+		for _, r := range s.Results {
+			if r.Column.Raw != "" && stmttest.ColumnOf(columns, r.Column) < 0 {
+				return nil, false
+			}
+			if _, missing := stmttest.MissingName(columns, r.Value.Expression); missing {
+				return nil, false
+			}
+		}
+		for _, ob := range s.OrderBy {
+			if ob.Result == 0 && stmttest.ColumnOf(columns, ob.Name) < 0 {
+				return nil, false
+			}
+		}
+		reduced.OrderBy = stmttest.AccessOrder(s)
+		reduced.Results = nil
+	}
 	if s.Limit.Parameter > 0 {
-		reduced.Limit = literalTerm(args[s.Limit.Parameter-1])
+		if s.Limit.Parameter > len(args) {
+			return nil, false
+		}
+		n, ok := args[s.Limit.Parameter-1].(int64)
+		if !ok || n < 0 {
+			return nil, false
+		}
+		reduced.Limit = literalTerm(n)
 	}
 	for _, c := range s.Where {
 		if c.Expression.Present() || c.Value.Expression.HasColumn() || c.Value.Expression.Present() && !keep(c.Value.Expression) {
 			continue
+		}
+		if slices.ContainsFunc(termParameters(c.Value), func(p int) bool { return p < 1 || p > len(args) }) {
+			return nil, false
 		}
 		switch {
 		case c.Value.Expression.Present():
@@ -648,7 +684,8 @@ const (
 // be the first failure, at its operator, of its kind, and the engine must give the first failure,
 // an evaluation error, `string or blob too big` for a text that is too long, which carries no
 // operator, or a NOT NULL constraint of its column, where the walk finds one. It reports
-// whether the rules decide the call, and what is wrong, or "". Where twoPass, s is an update whose
+// whether the rules decide the call, whether the call was left loose for a changed row whose new
+// record may be too long, and what is wrong, or "". Where twoPass, s is an update whose
 // subqueries have been replaced by their values, which the engine reads in two passes, as
 // [stmttest.WriteAccess] says. A select, a statement with a subquery, and a write in a read-only
 // transaction, which computes nothing, are not decided; nor, each counted, a write that gave `string
@@ -658,21 +695,21 @@ const (
 // direction that the test forces; one whose walk SQLite refuses, as for more arguments or a deeper
 // expression than it takes; and an update that sets the key and gave `UNIQUE constraint failed`
 // after it changed a row before the walk's first failure, whose new key the walk does not look up.
-func (p *pair) writeOrder(c stmttest.Call, s stmt.Statement, args []any, got answer, twoPass bool) (bool, string) {
+func (p *pair) writeOrder(c stmttest.Call, s stmt.Statement, args []any, got answer, twoPass bool) (bool, bool, string) {
 	switch s.(type) {
 	case *stmt.Update, *stmt.Delete:
 	default:
-		return false, ""
+		return false, false, ""
 	}
 	if subqueried(s) || p.readOnly {
-		return false, ""
+		return false, false, ""
 	}
 	// Without the model's access, or with a path or a direction that the test forces, the walk decides
 	// an expression without a column that fails, which comes before any row, and nothing else.
 	forced := p.i.e.Forced() || p.i.e.Directed()
 	var access *stmttest.WriteAccess
-	if sel, selArgs := stmttest.SelectOf(s, args); sel != nil && !forced {
-		if a, ok := p.modelAccess(sel, selArgs); ok {
+	if table, where := tableWhere(s); table.Raw != "" && !forced && whereParamsInBounds(where, len(args)) {
+		if a, ok := p.modelAccess(&stmt.Select{Table: table, Where: where}, args); ok {
 			a.TwoPass = twoPass
 			access = &a
 		}
@@ -684,13 +721,13 @@ func (p *pair) writeOrder(c stmttest.Call, s stmt.Statement, args []any, got ans
 	switch {
 	case errors.Is(err, stmttest.ErrNoAccess) && forced:
 		p.count(writeOrderForced)
-		return false, ""
+		return false, false, ""
 	case errors.Is(err, stmttest.ErrNoAccess):
 		p.count(writeOrderUnmodeled)
-		return false, ""
+		return false, false, ""
 	case err != nil && refused:
 		p.count(writeOrderRefused)
-		return false, ""
+		return false, false, ""
 	case err != nil:
 		p.t.Fatalf("the walk of %q with %#v: %v", c.Src, args, err)
 	}
@@ -705,20 +742,20 @@ func (p *pair) writeOrder(c stmttest.Call, s stmt.Statement, args []any, got ans
 		p.count(writeOrderCame)
 	case got.err == tooBig && walked.LongRecord:
 		p.count(writeOrderLongRecord)
-		return false, ""
+		return false, true, ""
 	case got.err == tooBig && f == nil:
-		return true, "by the rules of order the statement fails nowhere"
+		return true, false, "by the rules of order the statement fails nowhere"
 	case got.err == tooBig:
-		return true, fmt.Sprintf("by the rules of order the first failure is %v", f)
+		return true, false, fmt.Sprintf("by the rules of order the first failure is %v", f)
 	case got.err == evaluationError:
 		ee := got.eval
 		switch {
 		case ee == nil:
-			return true, "is no *expr.Error"
+			return true, false, "is no *expr.Error"
 		case f == nil:
-			return true, "by the rules of order the statement fails nowhere"
+			return true, false, "by the rules of order the statement fails nowhere"
 		case f.Kind == nil || ee.Kind != f.Kind || ee.Op.String() != f.Op.String() || ee.Span.Start != f.Offset:
-			return true, fmt.Sprintf("by the rules of order the first failure is %v", f)
+			return true, false, fmt.Sprintf("by the rules of order the first failure is %v", f)
 		}
 		p.count(writeOrderCame)
 	case f == nil:
@@ -726,12 +763,22 @@ func (p *pair) writeOrder(c stmttest.Call, s stmt.Statement, args []any, got ans
 		p.count(writeOrderCame)
 	case isUpdate && f.Changed > 0 && strings.Contains(got.err, "UNIQUE constraint failed"):
 		p.count(writeOrderUnique)
-		return false, ""
+		return false, false, ""
 	default:
-		return true, fmt.Sprintf("by the rules of order %v was due", f)
+		return true, false, fmt.Sprintf("by the rules of order %v was due", f)
 	}
 	p.count(writeOrderJudged)
-	return true, ""
+	return true, false, ""
+}
+
+// whereParamsInBounds reports whether every parameter referenced in where is within 1..n.
+func whereParamsInBounds(where []stmt.Condition, n int) bool {
+	for _, c := range where {
+		if slices.ContainsFunc(conditionParameters(c), func(p int) bool { return p < 1 || p > n }) {
+			return false
+		}
+	}
+	return true
 }
 
 // walkQuery gives the query of the walks of [stmttest.FirstFailure] and the functions beside it: a
