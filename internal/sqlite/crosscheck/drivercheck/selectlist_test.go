@@ -108,17 +108,22 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 		return ""
 	}
 	bound := boundArgs(args)
-	if want, _ := p.pinnedPrepare(src, o); want != "" {
+	if want, refused := p.listedPrepare(src, s, bound, o); want != "" {
+		if refused {
+			if r.failed != before || r.err != want {
+				return fmt.Sprintf("the rules refuse it with %q", want)
+			}
+			p.y.excused(excusedListedRefusal)
+			p.y.reached("listed: refused by the rules")
+			return ""
+		}
 		if r.failed != before || r.err != want {
 			return fmt.Sprintf("the pinned build of SQLite gives %q when it prepares the text", want)
 		}
 		p.y.reached("listed: SQLite's error when it prepares the text")
 		return ""
 	}
-	table, _ := tableWhere(s)
-	name, columns := p.columnsIn(o, table.Value)
-	refusals := slices.Concat(p.arithmeticRefusals(src, s, bound, o),
-		stmttest.SelectListRefusals(name, columns, s, bound, func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) }))
+	refusals := p.listedRefusals(src, s, bound, o)
 	if len(refusals) > 0 || r.notSupported() {
 		if r.failed != before || !slices.Contains(refusals, r.err) {
 			return fmt.Sprintf("the rules refuse it with one of %q", refusals)
@@ -137,6 +142,134 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 		return ""
 	}
 	return p.listedOutcome(src, c, s, bound, args, r, o)
+}
+
+// listedPrepare checks whether the pinned build of SQLite fails to prepare src on o, or whether
+// s4ql's two-wide-`*` subquery refusal takes precedence for an update or a delete. It returns the
+// error of SQLite or the refusal, and whether it is a refusal.
+func (p *pair) listedPrepare(src string, s stmt.Statement, bound []any, o runner) (want string, refused bool) {
+	p.tb.Helper()
+	want, _ = p.pinnedPrepare(src, o)
+	if want == "" {
+		return "", false
+	}
+	_, isSelect := s.(*stmt.Select)
+	if !isSelect && (want == "1/1: row value misused" || strings.HasPrefix(want, "1/1: sub-select returns ")) {
+		if rule := p.subqueryRefusal(src, s, bound, o); rule != "" {
+			return rule, true
+		}
+	}
+	return want, false
+}
+
+// listedRefusals of the statement s of src, with the bound arguments on o: the refusals of
+// [pair.arithmeticRefusals] and [stmttest.SelectListRefusals].
+func (p *pair) listedRefusals(src string, s stmt.Statement, bound []any, o runner) []string {
+	p.tb.Helper()
+	table, _ := tableWhere(s)
+	name, columns := p.columnsIn(o, table.Value)
+	return slices.Concat(p.arithmeticRefusals(src, s, bound, o),
+		stmttest.SelectListRefusals(name, columns, s, bound, func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) }))
+}
+
+// listedExists walks the EXISTS subquery q with bound arguments on o, returning whether a row passes
+// and any first evaluation failure.
+func (p *pair) listedExists(q stmt.Select, bound []any, o runner) (bool, *stmttest.Failure) {
+	p.tb.Helper()
+	access := stmttest.WriteAccess{Access: stmttest.Access{Full: true}}
+	access.Columns, access.Indexes = p.tableOf(q.Table.Value, o)
+	if a, ok := p.listedAccess(&stmt.Select{Table: q.Table, Where: q.Where}, bound, o); ok {
+		access.Access = a
+		access.Range, _ = stmttest.AccessRange(access.Columns, access.Indexes, a)
+	}
+	found, f, err := stmttest.ExistsWalk(&access, &stmt.Select{Table: q.Table, Where: q.Where, Limit: q.Limit}, bound, 0, p.walkQuery(o))
+	is.NotError(p.tb, err)
+	return found, f
+}
+
+// listedPrimaryKey of the table of s on o, or the zero Name where s has no table or primary key.
+func (p *pair) listedPrimaryKey(s stmt.Statement, o runner) stmt.Name {
+	if table, _ := tableWhere(s); table.Raw != "" {
+		_, columns := p.columnsIn(o, table.Value)
+		if k := slices.IndexFunc(columns, func(c stmttest.TableColumn) bool { return c.PrimaryKey }); k >= 0 {
+			return stmt.Name{Raw: stmttest.Quote(columns[k].Name), Value: columns[k].Name}
+		}
+	}
+	return stmt.Name{}
+}
+
+// listedWriteWalk runs [stmttest.FirstFailure] on the flattened write flat of s with terms, key,
+// and bound arguments on o.
+func (p *pair) listedWriteWalk(s, flat stmt.Statement, terms []stmt.Term, key stmt.Name, bound []any, o runner) (stmttest.WriteWalk, error) {
+	p.tb.Helper()
+	var access *stmttest.WriteAccess
+	// The select of the WHERE of s, whose parameters are numbered with those of its subqueries, which
+	// flat leaves out, with their values in their places.
+	if sel, selArgs := stmttest.SelectOf(s, bound); sel != nil {
+		if a, ok := p.listedAccess(stmttest.Flatten(sel, terms, key).(*stmt.Select), selArgs, o); ok {
+			columns, indexes := p.tableOf(sel.Table.Value, o)
+			guard, _ := stmttest.AccessRange(columns, indexes, a)
+			access = &stmttest.WriteAccess{Columns: columns, Indexes: indexes, Access: a, Range: guard, TwoPass: true}
+		}
+	}
+	return stmttest.FirstFailure(access, flat, bound, 0, p.walkQuery(o))
+}
+
+// listedOpenWrite checks the rules of [pair.listedRun], [pair.listedOutcome], and [pair.listedWrite]
+// for a write with EXISTS and RETURNING whose [callQueryOpen] returned a first row r, before SQLite
+// runs it. It gives what is wrong, or "".
+func (p *pair) listedOpenWrite(src string, s stmt.Statement, args []any, r outcome, o runner) string {
+	tb := p.tb
+	tb.Helper()
+	bound := boundArgs(args)
+	if want, refused := p.listedPrepare(src, s, bound, o); want != "" {
+		if refused {
+			return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and the rules refuse it with %q", src, args, r, want)
+		}
+		return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and the pinned build of SQLite gives %q when it prepares the text", src, args, r, want)
+	}
+	if refusals := p.listedRefusals(src, s, bound, o); len(refusals) > 0 {
+		return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and the rules refuse it with one of %q", src, args, r, refusals)
+	}
+	if p.tx != nil && p.tx.readOnly {
+		return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v in a read-only transaction", src, args, r)
+	}
+	f, err := stmttest.ConstantFailure(s, bound, 0, p.walkQuery(o))
+	is.NotError(tb, err)
+	if f != nil {
+		return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and by the rules of order an expression without a column fails first, %v", src, args, r, f)
+	}
+	subs := subqueriesIn(s)
+	terms := make([]stmt.Term, len(subs))
+	for j, q := range subs {
+		if !hasExistsAt(s, j) {
+			term, many, known := p.scalarOf(q, bound, o)
+			if !known {
+				return fmt.Sprintf("%q with the arguments %#v: SQLite does not give the rows of subquery %v alone", src, args, j+1)
+			}
+			if many {
+				return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and by the rules subquery %v fails first, as it finds two rows", src, args, r, j+1)
+			}
+			terms[j] = term
+			continue
+		}
+		found, f := p.listedExists(q, bound, o)
+		if f != nil {
+			return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and by the rules of order subquery %v fails first, %v", src, args, r, j+1, f)
+		}
+		terms[j] = stmt.Term{Value: stmt.Integer(map[bool]int64{false: 0, true: 1}[found])}
+	}
+	key := p.listedPrimaryKey(s, o)
+	flat := stmttest.Flatten(s, terms, key)
+	walked, err := p.listedWriteWalk(s, flat, terms, key, bound, o)
+	if errors.Is(err, stmttest.ErrNoAccess) {
+		return fmt.Sprintf("%q with the arguments %#v: the rules choose no access for its WHERE", src, args)
+	}
+	is.NotError(tb, err)
+	if walked.First != nil {
+		return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and by the rules of order %v was due", src, args, r, walked.First)
+	}
+	return ""
 }
 
 // listedOutcome judges the outcome r of a run of the call c of the text src, the statement s, with
@@ -213,14 +346,7 @@ func (p *pair) listedOutcome(src string, c call, s stmt.Statement, args, raw []a
 			terms[j] = term
 			continue
 		}
-		access := stmttest.WriteAccess{Access: stmttest.Access{Full: true}}
-		access.Columns, access.Indexes = p.tableOf(q.Table.Value, o)
-		if a, ok := p.listedAccess(&stmt.Select{Table: q.Table, Where: q.Where}, args, o); ok {
-			access.Access = a
-			access.Range, _ = stmttest.AccessRange(access.Columns, access.Indexes, a)
-		}
-		found, f, err := stmttest.ExistsWalk(&access, &stmt.Select{Table: q.Table, Where: q.Where, Limit: q.Limit}, args, 0, walk)
-		is.NotError(tb, err)
+		found, f := p.listedExists(q, args, o)
 		if f != nil {
 			if !gaveFailure(r, before, *f) {
 				return fmt.Sprintf("by the rules of order subquery %v fails first, %v", j+1, f)
@@ -231,13 +357,7 @@ func (p *pair) listedOutcome(src string, c call, s stmt.Statement, args, raw []a
 		terms[j] = stmt.Term{Value: stmt.Integer(map[bool]int64{false: 0, true: 1}[found])}
 		p.y.reached(fmt.Sprint("listed: EXISTS gave ", map[bool]int{false: 0, true: 1}[found]))
 	}
-	var key stmt.Name
-	if table, _ := tableWhere(s); table.Raw != "" {
-		_, columns := p.columnsIn(o, table.Value)
-		if k := slices.IndexFunc(columns, func(c stmttest.TableColumn) bool { return c.PrimaryKey }); k >= 0 {
-			key = stmt.Name{Raw: stmttest.Quote(columns[k].Name), Value: columns[k].Name}
-		}
-	}
+	key := p.listedPrimaryKey(s, o)
 	flat := stmttest.Flatten(s, terms, key)
 	if sel, ok := flat.(*stmt.Select); ok {
 		return p.listedSelect(src, c, sel, args, raw, r, o)
@@ -539,7 +659,9 @@ func (p *pair) listedSelect(src string, c call, f *stmt.Select, args, raw []any,
 		kind, why := p.listedGiven(src, c, args, raw, r, rw, codes, want, limit, o)
 		if why == "" {
 			p.y.reached("listed: a select without FROM")
-			p.y.reached(kind)
+			if kind != "listed: rows" {
+				p.y.reached(kind)
+			}
 		}
 		return why
 	}
@@ -649,11 +771,13 @@ func (p *pair) listedSorted(src string, c call, f *stmt.Select, args, raw []any,
 	is.NotError(tb, err)
 	for _, row := range walked {
 		w, k, _ := strings.Cut(row, ",")
-		for _, code := range []string{w, k} {
-			if code != "null" && code != "0" {
-				_, why := p.listedGiven(src, c, args, raw, r, rw, []string{code}, outcome{}, -1, o)
-				return "listed: a key of the sort failed", why
-			}
+		if w != "null" && w != "0" {
+			kind, why := p.listedGiven(src, c, args, raw, r, rw, []string{w}, outcome{}, -1, o)
+			return kind, why
+		}
+		if k != "null" && k != "0" {
+			_, why := p.listedGiven(src, c, args, raw, r, rw, []string{k}, outcome{}, -1, o)
+			return "listed: a key of the sort failed", why
 		}
 	}
 	var by []string
@@ -785,23 +909,14 @@ func (p *pair) listedWrite(src string, c call, s, flat stmt.Statement, terms []s
 	tb := p.tb
 	tb.Helper()
 	before, _ := stages(c)
-	var access *stmttest.WriteAccess
-	// The select of the WHERE of s, whose parameters are numbered with those of its subqueries, which
-	// flat leaves out, with their values in their places.
-	if sel, selArgs := stmttest.SelectOf(s, args); sel != nil {
-		if a, ok := p.listedAccess(stmttest.Flatten(sel, terms, key).(*stmt.Select), selArgs, o); ok {
-			columns, indexes := p.tableOf(sel.Table.Value, o)
-			guard, _ := stmttest.AccessRange(columns, indexes, a)
-			access = &stmttest.WriteAccess{Columns: columns, Indexes: indexes, Access: a, Range: guard, TwoPass: true}
-		}
-	}
-	walked, err := stmttest.FirstFailure(access, flat, args, 0, p.walkQuery(o))
+	walked, err := p.listedWriteWalk(s, flat, terms, key, args, o)
 	if errors.Is(err, stmttest.ErrNoAccess) {
 		return "the rules choose no access for its WHERE"
 	}
 	is.NotError(tb, err)
 	f := walked.First
-	_, isUpdate := flat.(*stmt.Update)
+	u, isUpdate := flat.(*stmt.Update)
+	setsKey := isUpdate && key.Raw != "" && slices.ContainsFunc(u.Set, func(a stmt.Assignment) bool { return a.Column.Fold() == key.Fold() })
 	kind := "listed: a write as SQLite runs it"
 	switch {
 	case evaluated(r):
@@ -814,7 +929,7 @@ func (p *pair) listedWrite(src string, c call, s, flat stmt.Statement, terms []s
 		// SQLite's error, which SQLite must give too: the statement runs there, so that the count of
 		// changes after it is SQLite's on both sides.
 		kind = "listed: a write failed by the rules"
-	case f != nil && isUpdate && f.Changed > 0 && r.failed == before && strings.Contains(r.err, "UNIQUE constraint failed"):
+	case f != nil && setsKey && f.Changed > 0 && r.failed == before && strings.HasPrefix(r.err, "19/1555: "):
 		// Loose, as the walk does not look up a new key: it runs in SQLite, which must fail with a
 		// constraint of its own, so that the count of changes after it is 0 on both sides.
 		kind = "listed: loose, an update that changed its key failed with UNIQUE"

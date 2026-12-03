@@ -4453,7 +4453,7 @@ selectlist	221	73	reached: listed: in a read-only transaction
 selectlist	527	175	reached: listed: in a write transaction
 selectlist	289	96	reached: listed: no row
 selectlist	294	98	reached: listed: refused by the rules
-selectlist	199	66	reached: listed: rows
+selectlist	109	36	reached: listed: rows
 selectlist	330	110	reached: literal blob
 selectlist	64	21	reached: literal empty blob
 selectlist	56	18	reached: literal empty text
