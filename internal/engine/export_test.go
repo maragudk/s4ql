@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/stmt"
@@ -273,8 +274,8 @@ func PathAccessOf(src string, ct *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIn
 	}
 	how := reading{path: p.path()}
 	how.backward = how.path.direction == directionBackward
-	// The access does not depend on the time, which strftime alone reads.
-	now := func() time.Time { return time.Unix(0, 0) }
+	// The access does not depend on the time, which strftime alone reads, nor on random bytes.
+	now := expr.Env{Now: func() time.Time { return time.Unix(0, 0) }, Random: func([]byte) {}}
 	var built any
 	// The access of an update or a delete does not depend on its RETURNING, so a column of RETURNING
 	// that ct does not have does not keep it from one.

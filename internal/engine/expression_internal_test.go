@@ -111,7 +111,7 @@ func TestExpressionClass(t *testing.T) {
 			s, err := stmt.Check("select * from t where k = " + src)
 			is.NotError(t, err, src)
 			e := s.(*stmt.Select).Where[0].Value.Expression
-			b, err := bindExpression(table, e, slices.Repeat(null, strings.Count(src, "?")), 1000, nil)
+			b, err := bindExpression(table, e, slices.Repeat(null, strings.Count(src, "?")), 1000, expr.Env{})
 			is.NotError(t, err, src)
 			is.Equal(t, want, expressionClass(e, b), src)
 		}
@@ -163,7 +163,7 @@ func TestBindExpression(t *testing.T) {
 			{Kind: stmt.ExprColumn, Column: stmt.Name{Value: "a"}},
 			{Kind: stmt.ExprColumn, Column: stmt.Name{Value: "b"}},
 		}}
-		_, err := bindExpression(table, e, nil, 1000, nil)
+		_, err := bindExpression(table, e, nil, 1000, expr.Env{})
 		is.Equal(t, "s4ql: internal error: an expression of the column b, which the table t does not have", err.Error())
 	})
 }

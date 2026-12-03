@@ -10,8 +10,8 @@ import (
 var (
 	// ErrEvaluation is matched by every [*Error]: an operation of an expression whose operands give
 	// no value in s4ql, where SQLite gives a value that s4ql refuses, a real for an integer overflow,
-	// NULL for a division by zero, or an infinity; or where SQLite fails too, for a text longer than
-	// the length limit.
+	// NULL for a division by zero, an infinity, NULL for a time out of range, or one byte for a length
+	// of randomblob; or where SQLite fails too, for a text or a blob longer than the length limit.
 	ErrEvaluation = errors.New("s4ql: evaluation error")
 
 	// ErrOverflow is the kind of an [*Error] of an operation on integers whose result does not fit a
@@ -40,6 +40,10 @@ var (
 	// 9999, which it computes from a date of no time at all.
 	ErrTimeRange = errors.New("s4ql: time outside the range of the date and time functions")
 
+	// ErrRandomLength is the kind of an [*Error] of a call of randomblob whose length is NULL or below
+	// 1, where SQLite gives a blob of one byte.
+	ErrRandomLength = errors.New("s4ql: length of randomblob that is NULL or below 1")
+
 	// ErrInternal is matched by the error of a fault of s4ql: something happened that the evaluator
 	// rules out, such as a value of another type than its column in a row.
 	ErrInternal = errors.New("s4ql: internal error")
@@ -49,8 +53,8 @@ var (
 // [ErrEvaluation] and its Kind with [errors.Is]. Its message names no value, since a value may come
 // from a row or an argument.
 type Error struct {
-	// Kind of the error: [ErrOverflow], [ErrDivisionByZero], [ErrNotFinite], [ErrTooLong], or
-	// [ErrTimeRange].
+	// Kind of the error: [ErrOverflow], [ErrDivisionByZero], [ErrNotFinite], [ErrTooLong],
+	// [ErrTimeRange], or [ErrRandomLength].
 	Kind error
 	// Op is the operator that failed, [stmt.ExprCall] for a call, or [stmt.ExprValue] for a literal.
 	Op stmt.ExpressionKind

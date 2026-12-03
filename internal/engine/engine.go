@@ -569,7 +569,7 @@ func (c *Conn) write(ctx context.Context, r *report, p Plan, sql string, args []
 		// The planted bug: the statement runs with each integer argument plus one.
 		args = nextArgs(args)
 	}
-	s, err := buildSink(ctx, tx, p, args, b, e.db.lengthLimit(), r.moment.now, e.reading(false))
+	s, err := buildSink(ctx, tx, p, args, b, e.db.lengthLimit(), r.moment.env(), e.reading(false))
 	if err != nil {
 		return built(p, err), nil, err
 	}
@@ -764,7 +764,7 @@ func (c *Conn) nothingToWrite(ctx context.Context, r *report, p Plan, args []*s4
 		}
 	}()
 	// The planted bug replaceExisting must reach the write transaction, where it replaces the table.
-	s, err := buildSink(ctx, readOnly{rt}, p, args, bugs{replaceExisting: c.e.bugs.replaceExisting}, c.e.db.lengthLimit(), r.moment.now, c.e.reading(false))
+	s, err := buildSink(ctx, readOnly{rt}, p, args, bugs{replaceExisting: c.e.bugs.replaceExisting}, c.e.db.lengthLimit(), r.moment.env(), c.e.reading(false))
 	if _, ok := s.(nothing); err != nil || !ok {
 		return false, nil
 	}
@@ -805,7 +805,7 @@ func (c *Conn) checkOutside(ctx context.Context, r *report, p Plan, args []*s4ql
 	}
 	defer func() { _ = rt.end(ctx) }()
 	r.at(rt.position(), true)
-	s, err := buildSink(ctx, readOnly{rt}, p, args, bugs{}, c.e.db.lengthLimit(), r.moment.now, c.e.reading(false))
+	s, err := buildSink(ctx, readOnly{rt}, p, args, bugs{}, c.e.db.lengthLimit(), r.moment.env(), c.e.reading(false))
 	if err != nil {
 		return err
 	}
@@ -877,7 +877,7 @@ func (c *Conn) query(ctx context.Context, r *report, q *Query, args []*s4qlpb.Va
 		}
 	}()
 	how := c.e.reading(true)
-	src, err := buildQuery(ctx, c.e.bugs.reader(tx), q, args, c.e.db.lengthLimit(), r.moment.now, how)
+	src, err := buildQuery(ctx, c.e.bugs.reader(tx), q, args, c.e.db.lengthLimit(), r.moment.env(), how)
 	if err != nil {
 		return nil, err
 	}

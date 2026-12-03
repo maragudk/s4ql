@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math"
 	"strings"
-	"time"
 
 	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
@@ -157,7 +156,7 @@ func argumentLengths(e stmt.Expression, args []*s4qlpb.Value, limit int) error {
 // concatenation or a call of lower. A literal longer than the limit gives SQLite's `string or blob
 // too big`, as [fromExpr] says. A fault of the evaluator is an internal error. Every call of strftime
 // of e reads the time of the statement, which now gives, as [expr.Program.Bind] says.
-func bindExpression(t *s4qlpb.CreateTable, e stmt.Expression, args []*s4qlpb.Value, limit int, now func() time.Time) (*expr.Bound, error) {
+func bindExpression(t *s4qlpb.CreateTable, e stmt.Expression, args []*s4qlpb.Value, limit int, env expr.Env) (*expr.Bound, error) {
 	of := columnPositions(t)
 	columns := t.GetColumns()
 	program, err := expr.Check(e, func(name stmt.Name) (expr.Column, error) {
@@ -170,7 +169,7 @@ func bindExpression(t *s4qlpb.CreateTable, e stmt.Expression, args []*s4qlpb.Val
 	if err != nil {
 		return nil, fromExpr(err)
 	}
-	bound, err := program.Bind(args, limit, now)
+	bound, err := program.Bind(args, limit, env)
 	if err != nil {
 		return nil, fromExpr(err)
 	}

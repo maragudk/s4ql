@@ -6,6 +6,7 @@ import (
 	"math"
 	"time"
 
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
@@ -513,8 +514,9 @@ func (s *subqueries) existsTypes(b build, in *inner) error {
 		}
 	}
 	// The select list of EXISTS is bound for its refusals only, and never computed, so it reads no
-	// clock: the time it gets is never looked at.
-	never := func() time.Time { return time.Time{} }
+	// clock and draws no random bytes: the time it gets is never looked at, and its randomblob never
+	// called.
+	never := expr.Env{Now: func() time.Time { return time.Time{} }, Random: func([]byte) {}}
 	for _, c := range in.project.Results {
 		if a, ok := c.Value.(*Arithmetic); ok {
 			if _, err := bindExpression(in.s.table, a.Expression, b.args, math.MaxInt, never); err != nil {

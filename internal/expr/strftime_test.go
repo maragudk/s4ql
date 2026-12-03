@@ -84,7 +84,7 @@ func strftimeOf(t testing.TB, format string, at time.Time, limit int) string {
 	is.NotError(t, err)
 	x, err := expr.Check(e, resolve)
 	is.NotError(t, err)
-	b, err := x.Bind([]*s4qlpb.Value{text(format)}, limit, clockAt(at))
+	b, err := x.Bind([]*s4qlpb.Value{text(format)}, limit, expr.Env{Now: clockAt(at)})
 	is.NotError(t, err)
 	is.Equal(t, expr.TypeText, b.Type())
 	v, err := b.Eval(nil)
@@ -440,12 +440,12 @@ func TestBound_Eval_strftime(t *testing.T) {
 		is.NotError(t, err)
 		x, err := expr.Check(e, resolve)
 		is.NotError(t, err)
-		b, err := x.Bind([]*s4qlpb.Value{text("%Y")}, 1000, clockAt(instant(0)))
+		b, err := x.Bind([]*s4qlpb.Value{text("%Y")}, 1000, expr.Env{Now: clockAt(instant(0))})
 		is.NotError(t, err)
 		_, err = b.Eval(nil)
 		is.True(t, errors.Is(err, expr.ErrTimeRange))
 		is.True(t, errors.Is(err, expr.ErrEvaluation))
-		b, err = x.Bind([]*s4qlpb.Value{null()}, 1000, clockAt(instant(0)))
+		b, err = x.Bind([]*s4qlpb.Value{null()}, 1000, expr.Env{Now: clockAt(instant(0))})
 		is.NotError(t, err)
 		v, err := b.Eval(nil)
 		is.NotError(t, err)
@@ -463,7 +463,7 @@ func TestBound_Eval_strftime(t *testing.T) {
 			is.NotError(t, err)
 			x, err := expr.Check(e, resolve)
 			is.NotError(t, err)
-			b, err := x.Bind([]*s4qlpb.Value{null()}, 1000, clockAt(at))
+			b, err := x.Bind([]*s4qlpb.Value{null()}, 1000, expr.Env{Now: clockAt(at)})
 			is.NotError(t, err)
 			is.Equal(t, typ, b.Type(), src)
 			v, err := b.Eval(textRow(null(), null(), null(), null()))
@@ -605,7 +605,7 @@ func TestBound_Eval_strftime(t *testing.T) {
 			is.NotError(t, err)
 			x, err := expr.Check(e, resolve)
 			if err == nil {
-				_, err = x.Bind(c.args, 1000, unread)
+				_, err = x.Bind(c.args, 1000, expr.Env{Now: unread})
 			}
 			is.True(t, err != nil, c.src)
 			is.Equal(t, c.want, err.Error(), c.src)
@@ -619,10 +619,10 @@ func TestBound_Eval_strftime(t *testing.T) {
 			x, err := expr.Check(e, resolve)
 			is.NotError(t, err)
 			reads := 0
-			b, err := x.Bind([]*s4qlpb.Value{text("%f")}, 1000, func() time.Time {
+			b, err := x.Bind([]*s4qlpb.Value{text("%f")}, 1000, expr.Env{Now: func() time.Time {
 				reads++
 				return time.Date(2026, 12, 3, 0, 0, 1, 2_000_000, time.UTC)
-			})
+			}})
 			is.NotError(t, err)
 			for range 3 {
 				_, err := b.Eval(textRow(text("%S"), null(), text("%f"), null()))
@@ -634,7 +634,7 @@ func TestBound_Eval_strftime(t *testing.T) {
 		is.NotError(t, err)
 		x, err := expr.Check(e, resolve)
 		is.NotError(t, err)
-		_, err = x.Bind(nil, 1000, nil)
+		_, err = x.Bind(nil, 1000, expr.Env{})
 		is.True(t, errors.Is(err, expr.ErrInternal), fmt.Sprint(err))
 	})
 }
