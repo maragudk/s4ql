@@ -4438,8 +4438,8 @@ selectlist	40	13	reached: listed: EXISTS failed before any row
 selectlist	491	163	reached: listed: EXISTS gave 0
 selectlist	324	108	reached: listed: EXISTS gave 1
 selectlist	571	190	reached: listed: SQLite's error when it prepares the text
-selectlist	13	4	reached: listed: a failure at a later row
-selectlist	36	12	reached: listed: a failure at the first row
+selectlist	14	4	reached: listed: a failure at a later row
+selectlist	35	11	reached: listed: a failure at the first row
 selectlist	9	3	reached: listed: a key of the sort failed
 selectlist	163	54	reached: listed: a prepared statement run again
 selectlist	5	1	reached: listed: a scalar subquery failed before any row
