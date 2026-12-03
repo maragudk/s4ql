@@ -31,6 +31,15 @@
 # than 900" is a case of text whose tree is deeper than 900 levels. The refusals of an argument of
 # lower or hex, and of a column of type INTEGER in a call of lower, are too rare in the seeds to
 # require, since a case has one planted refusal.
+#
+# The kinds of strftime came on 2026-12-03, at a third of their totals that day, with every sixth
+# case a case of strftime: "strftime of text" and "strftime of null" a call of a format that is
+# text or NULL; "strftime: NULL" one that SQLite gives NULL for; "strftime: %J at a tie" one with %J
+# at a time whose 17th digit is a 5 that ends it; "strftime: time outside the range" one at a time
+# outside SQLite's range, and "case: time outside ..." its case; "strftime: text longer than the
+# length limit" one whose text fails for the limit, "strftime: fails for the room of %f or %J" one
+# that fails although its text would fit, and "strftime: fails where SQLite's allocator gives
+# room" one that s4ql fails and SQLite gives, and "case: strftime fails ..." its case.
 406	* with null
 392	+ with null
 765	- of integer
@@ -143,3 +152,13 @@
 54	||: an error on the right of null
 95	||: at the limit
 106	||: text longer than the length limit
+1352	strftime of text
+223	strftime of null
+117	strftime: NULL
+82	strftime: text longer than the length limit
+102	strftime: fails for the room of %f or %J
+18	strftime: fails where SQLite's allocator gives room
+126	strftime: time outside the range
+37	strftime: %J at a tie
+18	case: strftime fails where SQLite's allocator gives room
+126	case: time outside the range of the date and time functions

@@ -20,8 +20,8 @@ seed 1	16	5	case: deeper than 900
 seed 1	136	45	case: division by zero
 seed 1	291	97	case: integer
 seed 1	425	141	case: integer overflow
-seed 1	8	2	case: literal longer than the limit, text true
-seed 1	373	124	case: null
+seed 1	40	13	case: literal longer than the limit, text true
+seed 1	512	170	case: null
 seed 1	811	270	case: real
 seed 1	37	12	case: real -0.0
 seed 1	219	73	case: real 0.0
@@ -37,15 +37,17 @@ seed 1	3	1	case: refused, column of type INTEGER in a call of hex
 seed 1	4	1	case: refused, column of type REAL in a call of hex
 seed 1	3	1	case: refused, column of type REAL in a concatenation
 seed 1	40	13	case: refused, column of type TEXT in arithmetic
-seed 1	871	290	case: text
-seed 1	78	26	case: text or blob longer than the length limit
+seed 1	11	3	case: strftime fails where SQLite's allocator gives room
+seed 1	1289	429	case: text
+seed 1	154	51	case: text or blob longer than the length limit
+seed 1	44	14	case: time outside the range of the date and time functions
 seed 1	560	186	hex of a blob
 seed 1	116	38	hex of a blob that is empty
-seed 1	83	27	hex of null
-seed 1	1656	552	hex of text
-seed 1	297	99	hex of text that is empty
+seed 1	90	30	hex of null
+seed 1	1699	566	hex of text
+seed 1	298	99	hex of text that is empty
 seed 1	12	4	hex: at the limit
-seed 1	26	8	hex: text longer than the length limit
+seed 1	35	11	hex: text longer than the length limit
 seed 1	355	118	integer * integer
 seed 1	6	2	integer * integer: exactly the largest integer
 seed 1	20	6	integer * integer: exactly the smallest integer
@@ -74,12 +76,12 @@ seed 1	728	242	integer converted to real inexactly
 seed 1	733	244	integer converted to real on the left
 seed 1	713	237	integer converted to real on the right
 seed 1	1390	463	lower of a letter that is not ASCII and has a lower case in Unicode
-seed 1	79	26	lower of null
-seed 1	879	293	lower of text, ASCII false, changed false
-seed 1	1013	337	lower of text, ASCII false, changed true
-seed 1	1769	589	lower of text, ASCII true, changed false
-seed 1	245	81	lower of text, ASCII true, changed true
-seed 1	28	9	lower: at the limit
+seed 1	92	30	lower of null
+seed 1	895	298	lower of text, ASCII false, changed false
+seed 1	1019	339	lower of text, ASCII false, changed true
+seed 1	1795	598	lower of text, ASCII true, changed false
+seed 1	258	86	lower of text, ASCII true, changed true
+seed 1	30	10	lower: at the limit
 seed 1	17	5	lower: text longer than the length limit
 seed 1	205	68	real * integer
 seed 1	7	2	real * integer: real result that is not finite
@@ -101,14 +103,22 @@ seed 1	162	54	real / real
 seed 1	61	20	real / real: division by zero
 seed 1	16	5	real / real: real result that is not finite
 seed 1	7	2	real / real: subnormal, not zero
+seed 1	99	33	strftime of null
+seed 1	504	168	strftime of text
+seed 1	13	4	strftime: %J at a tie
+seed 1	47	15	strftime: NULL
+seed 1	33	11	strftime: fails for the room of %f or %J
+seed 1	11	3	strftime: fails where SQLite's allocator gives room
+seed 1	28	9	strftime: text longer than the length limit
+seed 1	44	14	strftime: time outside the range
 seed 1	29	9	the smallest integer / a negative integer other than -1
-seed 1	24	8	|| of two empty texts
-seed 1	18654	6218	|| of two texts
-seed 1	3733	1244	|| with an empty text
-seed 1	357	119	|| with null
+seed 1	34	11	|| of two empty texts
+seed 1	18770	6256	|| of two texts
+seed 1	3773	1257	|| with an empty text
+seed 1	370	123	|| with null
 seed 1	13	4	||: an error on the right of null
-seed 1	29	9	||: at the limit
-seed 1	35	11	||: text longer than the length limit
+seed 1	32	10	||: at the limit
+seed 1	41	13	||: text longer than the length limit
 seed 2	163	54	* with null
 seed 2	151	50	+ with null
 seed 2	278	92	- of integer
@@ -126,8 +136,8 @@ seed 2	20	6	case: deeper than 900
 seed 2	131	43	case: division by zero
 seed 2	278	92	case: integer
 seed 2	421	140	case: integer overflow
-seed 2	19	6	case: literal longer than the limit, text true
-seed 2	403	134	case: null
+seed 2	54	18	case: literal longer than the limit, text true
+seed 2	528	176	case: null
 seed 2	859	286	case: real
 seed 2	29	9	case: real -0.0
 seed 2	201	67	case: real 0.0
@@ -144,15 +154,17 @@ seed 2	3	1	case: refused, column of type REAL in a call of hex
 seed 2	4	1	case: refused, column of type REAL in a call of lower
 seed 2	6	2	case: refused, column of type REAL in a concatenation
 seed 2	27	9	case: refused, column of type TEXT in arithmetic
-seed 2	872	290	case: text
-seed 2	86	28	case: text or blob longer than the length limit
+seed 2	7	2	case: strftime fails where SQLite's allocator gives room
+seed 2	1295	431	case: text
+seed 2	173	57	case: text or blob longer than the length limit
+seed 2	43	14	case: time outside the range of the date and time functions
 seed 2	864	288	hex of a blob
 seed 2	167	55	hex of a blob that is empty
-seed 2	66	22	hex of null
-seed 2	2012	670	hex of text
-seed 2	353	117	hex of text that is empty
+seed 2	73	24	hex of null
+seed 2	2064	688	hex of text
+seed 2	354	118	hex of text that is empty
 seed 2	18	6	hex: at the limit
-seed 2	20	6	hex: text longer than the length limit
+seed 2	31	10	hex: text longer than the length limit
 seed 2	395	131	integer * integer
 seed 2	8	2	integer * integer: exactly the largest integer
 seed 2	17	5	integer * integer: exactly the smallest integer
@@ -180,12 +192,12 @@ seed 2	778	259	integer converted to real inexactly
 seed 2	793	264	integer converted to real on the left
 seed 2	775	258	integer converted to real on the right
 seed 2	1795	598	lower of a letter that is not ASCII and has a lower case in Unicode
-seed 2	78	26	lower of null
-seed 2	1049	349	lower of text, ASCII false, changed false
-seed 2	1311	437	lower of text, ASCII false, changed true
-seed 2	1887	629	lower of text, ASCII true, changed false
-seed 2	383	127	lower of text, ASCII true, changed true
-seed 2	21	7	lower: at the limit
+seed 2	85	28	lower of null
+seed 2	1059	353	lower of text, ASCII false, changed false
+seed 2	1319	439	lower of text, ASCII false, changed true
+seed 2	1918	639	lower of text, ASCII true, changed false
+seed 2	393	131	lower of text, ASCII true, changed true
+seed 2	22	7	lower: at the limit
 seed 2	21	7	lower: text longer than the length limit
 seed 2	210	70	real * integer
 seed 2	14	4	real * integer: real result that is not finite
@@ -207,14 +219,22 @@ seed 2	166	55	real / real
 seed 2	46	15	real / real: division by zero
 seed 2	21	7	real / real: real result that is not finite
 seed 2	6	2	real / real: subnormal, not zero
+seed 2	88	29	strftime of null
+seed 2	498	166	strftime of text
+seed 2	15	5	strftime: %J at a tie
+seed 2	44	14	strftime: NULL
+seed 2	38	12	strftime: fails for the room of %f or %J
+seed 2	7	2	strftime: fails where SQLite's allocator gives room
+seed 2	30	10	strftime: text longer than the length limit
+seed 2	43	14	strftime: time outside the range
 seed 2	18	6	the smallest integer / a negative integer other than -1
-seed 2	28	9	|| of two empty texts
-seed 2	23504	7834	|| of two texts
-seed 2	4803	1601	|| with an empty text
-seed 2	361	120	|| with null
+seed 2	34	11	|| of two empty texts
+seed 2	23639	7879	|| of two texts
+seed 2	4833	1611	|| with an empty text
+seed 2	370	123	|| with null
 seed 2	17	5	||: an error on the right of null
-seed 2	39	13	||: at the limit
-seed 2	45	15	||: text longer than the length limit
+seed 2	43	14	||: at the limit
+seed 2	53	17	||: text longer than the length limit
 seed 3	129	43	* with null
 seed 3	121	40	+ with null
 seed 3	288	96	- of integer
@@ -232,8 +252,8 @@ seed 3	16	5	case: deeper than 900
 seed 3	150	50	case: division by zero
 seed 3	275	91	case: integer
 seed 3	428	142	case: integer overflow
-seed 3	14	4	case: literal longer than the limit, text true
-seed 3	348	116	case: null
+seed 3	43	14	case: literal longer than the limit, text true
+seed 3	461	153	case: null
 seed 3	811	270	case: real
 seed 3	34	11	case: real -0.0
 seed 3	220	73	case: real 0.0
@@ -249,15 +269,17 @@ seed 3	5	1	case: refused, column of type REAL in a call of hex
 seed 3	3	1	case: refused, column of type REAL in a call of lower
 seed 3	5	1	case: refused, column of type REAL in a concatenation
 seed 3	38	12	case: refused, column of type TEXT in arithmetic
-seed 3	925	308	case: text
-seed 3	68	22	case: text or blob longer than the length limit
+seed 3	7	2	case: strftime fails where SQLite's allocator gives room
+seed 3	1349	449	case: text
+seed 3	165	55	case: text or blob longer than the length limit
+seed 3	50	16	case: time outside the range of the date and time functions
 seed 3	691	230	hex of a blob
 seed 3	103	34	hex of a blob that is empty
-seed 3	94	31	hex of null
-seed 3	1766	588	hex of text
-seed 3	357	119	hex of text that is empty
+seed 3	102	34	hex of null
+seed 3	1816	605	hex of text
+seed 3	359	119	hex of text that is empty
 seed 3	12	4	hex: at the limit
-seed 3	22	7	hex: text longer than the length limit
+seed 3	34	11	hex: text longer than the length limit
 seed 3	399	133	integer * integer
 seed 3	4	1	integer * integer: exactly the largest integer
 seed 3	14	4	integer * integer: exactly the smallest integer
@@ -285,13 +307,13 @@ seed 3	9	3	integer / real: real result that is not finite
 seed 3	694	231	integer converted to real inexactly
 seed 3	730	243	integer converted to real on the left
 seed 3	735	245	integer converted to real on the right
-seed 3	1525	508	lower of a letter that is not ASCII and has a lower case in Unicode
-seed 3	70	23	lower of null
-seed 3	926	308	lower of text, ASCII false, changed false
-seed 3	1029	343	lower of text, ASCII false, changed true
-seed 3	1895	631	lower of text, ASCII true, changed false
-seed 3	320	106	lower of text, ASCII true, changed true
-seed 3	33	11	lower: at the limit
+seed 3	1526	508	lower of a letter that is not ASCII and has a lower case in Unicode
+seed 3	78	26	lower of null
+seed 3	933	311	lower of text, ASCII false, changed false
+seed 3	1042	347	lower of text, ASCII false, changed true
+seed 3	1915	638	lower of text, ASCII true, changed false
+seed 3	332	110	lower of text, ASCII true, changed true
+seed 3	35	11	lower: at the limit
 seed 3	19	6	lower: text longer than the length limit
 seed 3	172	57	real * integer
 seed 3	15	5	real * integer: real result that is not finite
@@ -312,14 +334,22 @@ seed 3	161	53	real / real
 seed 3	53	17	real / real: division by zero
 seed 3	23	7	real / real: real result that is not finite
 seed 3	10	3	real / real: subnormal, not zero
+seed 3	68	22	strftime of null
+seed 3	516	172	strftime of text
+seed 3	12	4	strftime: %J at a tie
+seed 3	53	17	strftime: NULL
+seed 3	42	14	strftime: fails for the room of %f or %J
+seed 3	7	2	strftime: fails where SQLite's allocator gives room
+seed 3	32	10	strftime: text longer than the length limit
+seed 3	50	16	strftime: time outside the range
 seed 3	14	4	the smallest integer / a negative integer other than -1
-seed 3	28	9	|| of two empty texts
-seed 3	18145	6048	|| of two texts
-seed 3	3726	1242	|| with an empty text
-seed 3	287	95	|| with null
+seed 3	34	11	|| of two empty texts
+seed 3	18297	6099	|| of two texts
+seed 3	3765	1255	|| with an empty text
+seed 3	300	100	|| with null
 seed 3	19	6	||: an error on the right of null
-seed 3	28	9	||: at the limit
-seed 3	27	9	||: text longer than the length limit
+seed 3	29	9	||: at the limit
+seed 3	38	12	||: text longer than the length limit
 seed 4	140	46	* with null
 seed 4	145	48	+ with null
 seed 4	311	103	- of integer
@@ -337,8 +367,8 @@ seed 4	16	5	case: deeper than 900
 seed 4	151	50	case: division by zero
 seed 4	283	94	case: integer
 seed 4	440	146	case: integer overflow
-seed 4	10	3	case: literal longer than the limit, text true
-seed 4	391	130	case: null
+seed 4	35	11	case: literal longer than the limit, text true
+seed 4	513	171	case: null
 seed 4	830	276	case: real
 seed 4	23	7	case: real -0.0
 seed 4	179	59	case: real 0.0
@@ -352,15 +382,17 @@ seed 4	6	2	case: refused, column of type REAL in a call of hex
 seed 4	3	1	case: refused, column of type REAL in a call of lower
 seed 4	6	2	case: refused, column of type REAL in a concatenation
 seed 4	37	12	case: refused, column of type TEXT in arithmetic
-seed 4	890	296	case: text
-seed 4	82	27	case: text or blob longer than the length limit
+seed 4	7	2	case: strftime fails where SQLite's allocator gives room
+seed 4	1325	441	case: text
+seed 4	176	58	case: text or blob longer than the length limit
+seed 4	37	12	case: time outside the range of the date and time functions
 seed 4	603	201	hex of a blob
 seed 4	114	38	hex of a blob that is empty
-seed 4	83	27	hex of null
-seed 4	1537	512	hex of text
-seed 4	260	86	hex of text that is empty
+seed 4	89	29	hex of null
+seed 4	1579	526	hex of text
+seed 4	262	87	hex of text that is empty
 seed 4	13	4	hex: at the limit
-seed 4	25	8	hex: text longer than the length limit
+seed 4	33	11	hex: text longer than the length limit
 seed 4	394	131	integer * integer
 seed 4	7	2	integer * integer: exactly the largest integer
 seed 4	15	5	integer * integer: exactly the smallest integer
@@ -388,13 +420,13 @@ seed 4	12	4	integer / real: real result that is not finite
 seed 4	767	255	integer converted to real inexactly
 seed 4	754	251	integer converted to real on the left
 seed 4	778	259	integer converted to real on the right
-seed 4	1388	462	lower of a letter that is not ASCII and has a lower case in Unicode
-seed 4	83	27	lower of null
-seed 4	813	271	lower of text, ASCII false, changed false
-seed 4	977	325	lower of text, ASCII false, changed true
-seed 4	2225	741	lower of text, ASCII true, changed false
-seed 4	287	95	lower of text, ASCII true, changed true
-seed 4	31	10	lower: at the limit
+seed 4	1389	463	lower of a letter that is not ASCII and has a lower case in Unicode
+seed 4	86	28	lower of null
+seed 4	821	273	lower of text, ASCII false, changed false
+seed 4	988	329	lower of text, ASCII false, changed true
+seed 4	2242	747	lower of text, ASCII true, changed false
+seed 4	294	98	lower of text, ASCII true, changed true
+seed 4	33	11	lower: at the limit
 seed 4	14	4	lower: text longer than the length limit
 seed 4	214	71	real * integer
 seed 4	11	3	real * integer: real result that is not finite
@@ -416,14 +448,22 @@ seed 4	156	52	real / real
 seed 4	60	20	real / real: division by zero
 seed 4	18	6	real / real: real result that is not finite
 seed 4	7	2	real / real: subnormal, not zero
+seed 4	89	29	strftime of null
+seed 4	523	174	strftime of text
+seed 4	17	5	strftime: %J at a tie
+seed 4	39	13	strftime: NULL
+seed 4	40	13	strftime: fails for the room of %f or %J
+seed 4	7	2	strftime: fails where SQLite's allocator gives room
+seed 4	33	11	strftime: text longer than the length limit
+seed 4	37	12	strftime: time outside the range
 seed 4	26	8	the smallest integer / a negative integer other than -1
-seed 4	28	9	|| of two empty texts
-seed 4	19449	6483	|| of two texts
-seed 4	4063	1354	|| with an empty text
-seed 4	314	104	|| with null
+seed 4	31	10	|| of two empty texts
+seed 4	19592	6530	|| of two texts
+seed 4	4105	1368	|| with an empty text
+seed 4	324	108	|| with null
 seed 4	19	6	||: an error on the right of null
-seed 4	29	9	||: at the limit
-seed 4	43	14	||: text longer than the length limit
+seed 4	30	10	||: at the limit
+seed 4	56	18	||: text longer than the length limit
 seed 5	166	55	* with null
 seed 5	162	54	+ with null
 seed 5	289	96	- of integer
@@ -441,8 +481,8 @@ seed 5	14	4	case: deeper than 900
 seed 5	124	41	case: division by zero
 seed 5	283	94	case: integer
 seed 5	411	137	case: integer overflow
-seed 5	19	6	case: literal longer than the limit, text true
-seed 5	388	129	case: null
+seed 5	58	19	case: literal longer than the limit, text true
+seed 5	502	167	case: null
 seed 5	831	277	case: real
 seed 5	35	11	case: real -0.0
 seed 5	195	65	case: real 0.0
@@ -459,15 +499,17 @@ seed 5	4	1	case: refused, column of type REAL in a call of hex
 seed 5	3	1	case: refused, column of type REAL in a call of lower
 seed 5	4	1	case: refused, column of type REAL in a concatenation
 seed 5	55	18	case: refused, column of type TEXT in arithmetic
-seed 5	868	289	case: text
-seed 5	85	28	case: text or blob longer than the length limit
+seed 5	5	1	case: strftime fails where SQLite's allocator gives room
+seed 5	1294	431	case: text
+seed 5	171	57	case: text or blob longer than the length limit
+seed 5	50	16	case: time outside the range of the date and time functions
 seed 5	576	192	hex of a blob
 seed 5	104	34	hex of a blob that is empty
-seed 5	76	25	hex of null
-seed 5	1610	536	hex of text
-seed 5	275	91	hex of text that is empty
+seed 5	85	28	hex of null
+seed 5	1652	550	hex of text
+seed 5	279	93	hex of text that is empty
 seed 5	17	5	hex: at the limit
-seed 5	31	10	hex: text longer than the length limit
+seed 5	43	14	hex: text longer than the length limit
 seed 5	415	138	integer * integer
 seed 5	10	3	integer * integer: exactly the smallest integer
 seed 5	211	70	integer * integer: integer overflow
@@ -495,12 +537,12 @@ seed 5	815	271	integer converted to real inexactly
 seed 5	812	270	integer converted to real on the left
 seed 5	771	257	integer converted to real on the right
 seed 5	1545	515	lower of a letter that is not ASCII and has a lower case in Unicode
-seed 5	67	22	lower of null
-seed 5	917	305	lower of text, ASCII false, changed false
-seed 5	1023	341	lower of text, ASCII false, changed true
-seed 5	2027	675	lower of text, ASCII true, changed false
-seed 5	293	97	lower of text, ASCII true, changed true
-seed 5	51	17	lower: at the limit
+seed 5	71	23	lower of null
+seed 5	920	306	lower of text, ASCII false, changed false
+seed 5	1033	344	lower of text, ASCII false, changed true
+seed 5	2053	684	lower of text, ASCII true, changed false
+seed 5	301	100	lower of text, ASCII true, changed true
+seed 5	53	17	lower: at the limit
 seed 5	14	4	lower: text longer than the length limit
 seed 5	202	67	real * integer
 seed 5	13	4	real * integer: real result that is not finite
@@ -522,14 +564,22 @@ seed 5	178	59	real / real
 seed 5	53	17	real / real: division by zero
 seed 5	30	10	real / real: real result that is not finite
 seed 5	10	3	real / real: subnormal, not zero
+seed 5	74	24	strftime of null
+seed 5	521	173	strftime of text
+seed 5	12	4	strftime: %J at a tie
+seed 5	49	16	strftime: NULL
+seed 5	30	10	strftime: fails for the room of %f or %J
+seed 5	5	1	strftime: fails where SQLite's allocator gives room
+seed 5	34	11	strftime: text longer than the length limit
+seed 5	50	16	strftime: time outside the range
 seed 5	18	6	the smallest integer / a negative integer other than -1
-seed 5	35	11	|| of two empty texts
-seed 5	18486	6162	|| of two texts
-seed 5	3817	1272	|| with an empty text
-seed 5	372	124	|| with null
+seed 5	42	14	|| of two empty texts
+seed 5	18606	6202	|| of two texts
+seed 5	3855	1285	|| with an empty text
+seed 5	386	128	|| with null
 seed 5	24	8	||: an error on the right of null
-seed 5	33	11	||: at the limit
-seed 5	40	13	||: text longer than the length limit
+seed 5	36	12	||: at the limit
+seed 5	50	16	||: text longer than the length limit
 seed 6	183	61	* with null
 seed 6	160	53	+ with null
 seed 6	297	99	- of integer
@@ -547,8 +597,8 @@ seed 6	12	4	case: deeper than 900
 seed 6	120	40	case: division by zero
 seed 6	293	97	case: integer
 seed 6	424	141	case: integer overflow
-seed 6	20	6	case: literal longer than the limit, text true
-seed 6	402	134	case: null
+seed 6	51	17	case: literal longer than the limit, text true
+seed 6	513	171	case: null
 seed 6	851	283	case: real
 seed 6	25	8	case: real -0.0
 seed 6	195	65	case: real 0.0
@@ -564,15 +614,17 @@ seed 6	3	1	case: refused, column of type INTEGER in a concatenation
 seed 6	5	1	case: refused, column of type REAL in a call of lower
 seed 6	6	2	case: refused, column of type REAL in a concatenation
 seed 6	42	14	case: refused, column of type TEXT in arithmetic
-seed 6	833	277	case: text
-seed 6	98	32	case: text or blob longer than the length limit
+seed 6	5	1	case: strftime fails where SQLite's allocator gives room
+seed 6	1261	420	case: text
+seed 6	198	66	case: text or blob longer than the length limit
+seed 6	45	15	case: time outside the range of the date and time functions
 seed 6	562	187	hex of a blob
 seed 6	85	28	hex of a blob that is empty
-seed 6	91	30	hex of null
-seed 6	1445	481	hex of text
-seed 6	240	80	hex of text that is empty
+seed 6	95	31	hex of null
+seed 6	1504	501	hex of text
+seed 6	243	81	hex of text that is empty
 seed 6	17	5	hex: at the limit
-seed 6	28	9	hex: text longer than the length limit
+seed 6	37	12	hex: text longer than the length limit
 seed 6	433	144	integer * integer
 seed 6	5	1	integer * integer: exactly the largest integer
 seed 6	18	6	integer * integer: exactly the smallest integer
@@ -599,13 +651,13 @@ seed 6	7	2	integer / real: real result that is not finite
 seed 6	782	260	integer converted to real inexactly
 seed 6	753	251	integer converted to real on the left
 seed 6	806	268	integer converted to real on the right
-seed 6	1415	471	lower of a letter that is not ASCII and has a lower case in Unicode
-seed 6	94	31	lower of null
-seed 6	966	322	lower of text, ASCII false, changed false
-seed 6	846	282	lower of text, ASCII false, changed true
-seed 6	2177	725	lower of text, ASCII true, changed false
-seed 6	272	90	lower of text, ASCII true, changed true
-seed 6	22	7	lower: at the limit
+seed 6	1416	472	lower of a letter that is not ASCII and has a lower case in Unicode
+seed 6	100	33	lower of null
+seed 6	976	325	lower of text, ASCII false, changed false
+seed 6	855	285	lower of text, ASCII false, changed true
+seed 6	2194	731	lower of text, ASCII true, changed false
+seed 6	281	93	lower of text, ASCII true, changed true
+seed 6	26	8	lower: at the limit
 seed 6	23	7	lower: text longer than the length limit
 seed 6	199	66	real * integer
 seed 6	16	5	real * integer: real result that is not finite
@@ -626,14 +678,22 @@ seed 6	201	67	real / real
 seed 6	58	19	real / real: division by zero
 seed 6	17	5	real / real: real result that is not finite
 seed 6	8	2	real / real: subnormal, not zero
+seed 6	77	25	strftime of null
+seed 6	515	171	strftime of text
+seed 6	15	5	strftime: %J at a tie
+seed 6	38	12	strftime: NULL
+seed 6	51	17	strftime: fails for the room of %f or %J
+seed 6	5	1	strftime: fails where SQLite's allocator gives room
+seed 6	31	10	strftime: text longer than the length limit
+seed 6	45	15	strftime: time outside the range
 seed 6	26	8	the smallest integer / a negative integer other than -1
-seed 6	29	9	|| of two empty texts
-seed 6	19692	6564	|| of two texts
-seed 6	3977	1325	|| with an empty text
-seed 6	358	119	|| with null
+seed 6	33	11	|| of two empty texts
+seed 6	19829	6609	|| of two texts
+seed 6	4010	1336	|| with an empty text
+seed 6	370	123	|| with null
 seed 6	25	8	||: an error on the right of null
-seed 6	41	13	||: at the limit
-seed 6	47	15	||: text longer than the length limit
+seed 6	42	14	||: at the limit
+seed 6	56	18	||: text longer than the length limit
 seed 7	139	46	* with null
 seed 7	138	46	+ with null
 seed 7	258	86	- of integer
@@ -651,8 +711,8 @@ seed 7	25	8	case: deeper than 900
 seed 7	120	40	case: division by zero
 seed 7	287	95	case: integer
 seed 7	420	140	case: integer overflow
-seed 7	16	5	case: literal longer than the limit, text true
-seed 7	350	116	case: null
+seed 7	52	17	case: literal longer than the limit, text true
+seed 7	476	158	case: null
 seed 7	809	269	case: real
 seed 7	31	10	case: real -0.0
 seed 7	201	67	case: real 0.0
@@ -668,15 +728,17 @@ seed 7	3	1	case: refused, column of type REAL in a call of hex
 seed 7	3	1	case: refused, column of type REAL in a call of lower
 seed 7	5	1	case: refused, column of type REAL in a concatenation
 seed 7	45	15	case: refused, column of type TEXT in arithmetic
-seed 7	921	307	case: text
-seed 7	104	34	case: text or blob longer than the length limit
+seed 7	7	2	case: strftime fails where SQLite's allocator gives room
+seed 7	1329	443	case: text
+seed 7	194	64	case: text or blob longer than the length limit
+seed 7	53	17	case: time outside the range of the date and time functions
 seed 7	971	323	hex of a blob
 seed 7	185	61	hex of a blob that is empty
-seed 7	68	22	hex of null
-seed 7	2307	769	hex of text
-seed 7	442	147	hex of text that is empty
+seed 7	73	24	hex of null
+seed 7	2365	788	hex of text
+seed 7	444	148	hex of text that is empty
 seed 7	11	3	hex: at the limit
-seed 7	20	6	hex: text longer than the length limit
+seed 7	28	9	hex: text longer than the length limit
 seed 7	384	128	integer * integer
 seed 7	6	2	integer * integer: exactly the largest integer
 seed 7	21	7	integer * integer: exactly the smallest integer
@@ -704,12 +766,12 @@ seed 7	746	248	integer converted to real inexactly
 seed 7	713	237	integer converted to real on the left
 seed 7	762	254	integer converted to real on the right
 seed 7	2260	753	lower of a letter that is not ASCII and has a lower case in Unicode
-seed 7	81	27	lower of null
-seed 7	1406	468	lower of text, ASCII false, changed false
-seed 7	1513	504	lower of text, ASCII false, changed true
-seed 7	1981	660	lower of text, ASCII true, changed false
-seed 7	409	136	lower of text, ASCII true, changed true
-seed 7	32	10	lower: at the limit
+seed 7	95	31	lower of null
+seed 7	1415	471	lower of text, ASCII false, changed false
+seed 7	1521	507	lower of text, ASCII false, changed true
+seed 7	2005	668	lower of text, ASCII true, changed false
+seed 7	421	140	lower of text, ASCII true, changed true
+seed 7	35	11	lower: at the limit
 seed 7	29	9	lower: text longer than the length limit
 seed 7	210	70	real * integer
 seed 7	15	5	real * integer: real result that is not finite
@@ -730,14 +792,22 @@ seed 7	168	56	real / real
 seed 7	45	15	real / real: division by zero
 seed 7	21	7	real / real: real result that is not finite
 seed 7	8	2	real / real: subnormal, not zero
+seed 7	89	29	strftime of null
+seed 7	483	161	strftime of text
+seed 7	14	4	strftime: %J at a tie
+seed 7	42	14	strftime: NULL
+seed 7	39	13	strftime: fails for the room of %f or %J
+seed 7	7	2	strftime: fails where SQLite's allocator gives room
+seed 7	32	10	strftime: text longer than the length limit
+seed 7	53	17	strftime: time outside the range
 seed 7	20	6	the smallest integer / a negative integer other than -1
-seed 7	32	10	|| of two empty texts
-seed 7	26936	8978	|| of two texts
-seed 7	5572	1857	|| with an empty text
-seed 7	311	103	|| with null
+seed 7	45	15	|| of two empty texts
+seed 7	27052	9017	|| of two texts
+seed 7	5593	1864	|| with an empty text
+seed 7	319	106	|| with null
 seed 7	22	7	||: an error on the right of null
-seed 7	55	18	||: at the limit
-seed 7	55	18	||: text longer than the length limit
+seed 7	60	20	||: at the limit
+seed 7	66	22	||: text longer than the length limit
 seed 8	143	47	* with null
 seed 8	158	52	+ with null
 seed 8	292	97	- of integer
@@ -755,8 +825,8 @@ seed 8	19	6	case: deeper than 900
 seed 8	127	42	case: division by zero
 seed 8	283	94	case: integer
 seed 8	460	153	case: integer overflow
-seed 8	21	7	case: literal longer than the limit, text true
-seed 8	394	131	case: null
+seed 8	62	20	case: literal longer than the limit, text true
+seed 8	511	170	case: null
 seed 8	817	272	case: real
 seed 8	26	8	case: real -0.0
 seed 8	204	68	case: real 0.0
@@ -773,15 +843,17 @@ seed 8	4	1	case: refused, column of type INTEGER in a concatenation
 seed 8	3	1	case: refused, column of type REAL in a call of lower
 seed 8	7	2	case: refused, column of type REAL in a concatenation
 seed 8	27	9	case: refused, column of type TEXT in arithmetic
-seed 8	856	285	case: text
-seed 8	82	27	case: text or blob longer than the length limit
+seed 8	5	1	case: strftime fails where SQLite's allocator gives room
+seed 8	1276	425	case: text
+seed 8	161	53	case: text or blob longer than the length limit
+seed 8	58	19	case: time outside the range of the date and time functions
 seed 8	840	280	hex of a blob
 seed 8	148	49	hex of a blob that is empty
-seed 8	87	29	hex of null
-seed 8	1946	648	hex of text
-seed 8	326	108	hex of text that is empty
+seed 8	94	31	hex of null
+seed 8	1990	663	hex of text
+seed 8	329	109	hex of text that is empty
 seed 8	8	2	hex: at the limit
-seed 8	26	8	hex: text longer than the length limit
+seed 8	33	11	hex: text longer than the length limit
 seed 8	398	132	integer * integer
 seed 8	8	2	integer * integer: exactly the largest integer
 seed 8	15	5	integer * integer: exactly the smallest integer
@@ -809,13 +881,13 @@ seed 8	14	4	integer / real: real result that is not finite
 seed 8	743	247	integer converted to real inexactly
 seed 8	750	250	integer converted to real on the left
 seed 8	759	253	integer converted to real on the right
-seed 8	1740	580	lower of a letter that is not ASCII and has a lower case in Unicode
-seed 8	78	26	lower of null
-seed 8	1046	348	lower of text, ASCII false, changed false
-seed 8	1189	396	lower of text, ASCII false, changed true
-seed 8	2230	743	lower of text, ASCII true, changed false
-seed 8	336	112	lower of text, ASCII true, changed true
-seed 8	25	8	lower: at the limit
+seed 8	1741	580	lower of a letter that is not ASCII and has a lower case in Unicode
+seed 8	83	27	lower of null
+seed 8	1058	352	lower of text, ASCII false, changed false
+seed 8	1198	399	lower of text, ASCII false, changed true
+seed 8	2260	753	lower of text, ASCII true, changed false
+seed 8	343	114	lower of text, ASCII true, changed true
+seed 8	28	9	lower: at the limit
 seed 8	28	9	lower: text longer than the length limit
 seed 8	209	69	real * integer
 seed 8	14	4	real * integer: real result that is not finite
@@ -834,11 +906,19 @@ seed 8	194	64	real / real
 seed 8	54	18	real / real: division by zero
 seed 8	17	5	real / real: real result that is not finite
 seed 8	8	2	real / real: subnormal, not zero
+seed 8	85	28	strftime of null
+seed 8	496	165	strftime of text
+seed 8	13	4	strftime: %J at a tie
+seed 8	39	13	strftime: NULL
+seed 8	33	11	strftime: fails for the room of %f or %J
+seed 8	5	1	strftime: fails where SQLite's allocator gives room
+seed 8	28	9	strftime: text longer than the length limit
+seed 8	58	19	strftime: time outside the range
 seed 8	19	6	the smallest integer / a negative integer other than -1
-seed 8	32	10	|| of two empty texts
-seed 8	22890	7630	|| of two texts
-seed 8	4655	1551	|| with an empty text
-seed 8	366	122	|| with null
+seed 8	36	12	|| of two empty texts
+seed 8	23018	7672	|| of two texts
+seed 8	4692	1564	|| with an empty text
+seed 8	375	125	|| with null
 seed 8	25	8	||: an error on the right of null
-seed 8	32	10	||: at the limit
-seed 8	28	9	||: text longer than the length limit
+seed 8	33	11	||: at the limit
+seed 8	39	13	||: text longer than the length limit
