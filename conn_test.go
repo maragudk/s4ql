@@ -5145,3 +5145,127 @@ func TestSelectList(t *testing.T) {
 		}
 	})
 }
+
+// clockHost is the host of the world whose wall clock stands at the time that a test sets.
+type clockHost struct {
+	*sim.Free
+	at atomic.Pointer[time.Time]
+}
+
+// set the wall clock to at.
+func (h *clockHost) set(at time.Time) {
+	h.at.Store(&at)
+}
+
+func (h *clockHost) Wall() time.Time {
+	return *h.at.Load()
+}
+
+func TestStrftime(t *testing.T) {
+	const (
+		table  = "create table goqite (id text primary key, created text not null default '', updated text not null default '', received int not null default 0) strict, without rowid"
+		goqite = "%Y-%m-%dT%H:%M:%fZ"
+	)
+	// The wall clock stands, or goes back, from the time at which the instance takes its lease, so
+	// that the lease never runs out.
+	start := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	ms := time.Millisecond
+	// open an instance of the world w on h with the cache directory of the given name, and wait
+	// until it serves.
+	open := func(t *testing.T, w *world, h *clockHost, cache string) *sql.DB {
+		t.Helper()
+		db, err := s4ql.OpenStore(t.Context(), h, w.client(), w.options(cache), coreOptions())
+		is.NotError(t, err)
+		t.Cleanup(func() { _ = db.Close() })
+		is.NotError(t, db.PingContext(t.Context()))
+		return db
+	}
+
+	t.Run("should compute strftime at the time of each statement, directly, prepared, in a transaction, and after a replay into an empty cache", func(t *testing.T) {
+		w := newWorld(t)
+		h := &clockHost{Free: w.host}
+		h.set(start)
+		db := open(t, w, h, "a")
+		exec(t, db, table, "insert into goqite (id) values ('m_1')", "insert into goqite (id) values ('m_2')")
+
+		h.set(start.Add(-1 * ms))
+		exec(t, db, "update goqite set created = strftime('%Y-%m-%dT%H:%M:%fZ'), updated = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')")
+		is.Equal(t, "id TEXT, created TEXT, updated TEXT: m_1 2026-12-03T11:59:59.999Z 2026-12-03T11:59:59.999Z; m_2 2026-12-03T11:59:59.999Z 2026-12-03T11:59:59.999Z",
+			rowsText(t, db, "select id, created, updated from goqite"))
+		h.set(start.Add(-2 * ms))
+		is.Equal(t, "strftime(?) , n : 2026-12-03T11:59:59.998Z 1796299199", rowsText(t, db, "select strftime(?), strftime('%s') as n", goqite))
+		is.Equal(t, "id TEXT: m_1; m_2", rowsText(t, db, "select id from goqite where updated > strftime(?, 'now') || ? order by id", "%Y", "-"))
+
+		// A prepared statement reads the clock at each run.
+		p, err := db.PrepareContext(t.Context(), "update goqite set updated = strftime(?), received = received + 1 where id = ? returning updated")
+		is.NotError(t, err)
+		for _, c := range []struct {
+			at   time.Time
+			id   string
+			want string
+		}{
+			{start.Add(-10 * ms), "m_1", "2026-12-03T11:59:59.990Z"},
+			{start.Add(-20 * ms), "m_1", "2026-12-03T11:59:59.980Z"},
+			{start.Add(-30 * ms), "m_2", "2026-12-03T11:59:59.970Z"},
+		} {
+			h.set(c.at)
+			var got string
+			is.NotError(t, p.QueryRowContext(t.Context(), goqite, c.id).Scan(&got))
+			is.Equal(t, c.want, got)
+		}
+		is.NotError(t, p.Close())
+
+		// Each statement of a transaction reads it again.
+		tx := begin(t, db, nil)
+		for i, id := range []string{"m_1", "m_2"} {
+			h.set(start.Add(time.Duration(-100-i) * ms))
+			_, err := tx.ExecContext(t.Context(), "update goqite set created = strftime(?) where id = ?", goqite, id)
+			is.NotError(t, err)
+		}
+		h.set(start.Add(-200 * ms))
+		var now string
+		is.NotError(t, tx.QueryRowContext(t.Context(), "select strftime('%f')").Scan(&now))
+		is.Equal(t, "59.800", now)
+		is.NotError(t, tx.Commit())
+		want := "id TEXT, created TEXT, updated TEXT, received INT: m_1 2026-12-03T11:59:59.900Z 2026-12-03T11:59:59.980Z 2; m_2 2026-12-03T11:59:59.899Z 2026-12-03T11:59:59.970Z 1"
+		is.Equal(t, want, rowsText(t, db, "select * from goqite"))
+
+		// The commits hold the texts, which another instance replays into an empty cache at another
+		// time.
+		is.NotError(t, db.Close())
+		h.set(start.Add(-time.Hour))
+		is.Equal(t, want, rowsText(t, open(t, w, h, "b"), "select * from goqite"))
+	})
+
+	t.Run("should fail with ErrEvaluation for a time before the date and time functions of SQLite, and refuse each other form with ErrNotSupported", func(t *testing.T) {
+		w := newWorld(t)
+		h := &clockHost{Free: w.host}
+		h.set(start)
+		db := open(t, w, h, "a")
+		exec(t, db, table, "insert into goqite (id) values ('m_1')")
+
+		h.set(time.Date(-4714, 11, 24, 11, 59, 59, 999_000_000, time.UTC))
+		_, err := db.ExecContext(t.Context(), "update goqite set updated = strftime(?)", goqite)
+		is.Error(t, s4ql.ErrEvaluation, err)
+		is.Equal(t, "s4ql: time outside the range of the date and time functions in strftime (at offset 28)", err.Error())
+		_, err = rowsInOrder(t, db, "select strftime('%Y', 'now')")
+		is.Error(t, s4ql.ErrEvaluation, err)
+		h.set(start)
+		is.Equal(t, "updated TEXT: ", rowsText(t, db, "select updated from goqite"))
+
+		for src, want := range map[string]string{
+			"select strftime('%Y', 'now', 'localtime')":     "modifier of strftime (at offset 29)",
+			"select strftime('%Y', '2026-12-03 12:00:00')":  "time value other than 'now' (at offset 22)",
+			"select strftime('%Y', 'now ')":                 "time value other than 'now' (at offset 22)",
+			"select datetime('now')":                        "date and time function other than strftime (at offset 7)",
+			"select timediff('now', 'now')":                 "date and time function other than strftime (at offset 7)",
+			"update goqite set created = current_timestamp": "current date or time (at offset 28)",
+			"select strftime(received) from goqite":         "column of type INT in a call of strftime (at offset 16)",
+		} {
+			_, err := db.ExecContext(t.Context(), src)
+			is.Equal(t, want, notSupported(t, err), src)
+		}
+		_, err = db.ExecContext(t.Context(), "update goqite set updated = strftime(?)", 1)
+		is.Equal(t, "argument 1 in a call of strftime, which is an integer (at offset 37)", notSupported(t, err))
+	})
+}
