@@ -4899,7 +4899,7 @@ func TestSelectList(t *testing.T) {
 			{"select n + 1 as m from items where m > 1", "alias in WHERE (at offset 35)"},
 			{"select n + 1 m from items", "alias without AS (at offset 13)"},
 			{"select n + 1 as 'm' from items", "single-quoted name (at offset 16)"},
-			{"select count(*) from items", "function other than lower, hex, or strftime (at offset 7)"},
+			{"select count(*) from items", "function other than lower, hex, strftime, or randomblob (at offset 7)"},
 			{"select distinct n from items", "DISTINCT or ALL (at offset 7)"},
 			{"delete from items returning k + 1", "result column other than a column or * (at offset 28)"},
 		} {
@@ -5012,7 +5012,7 @@ func TestSelectList(t *testing.T) {
 			{"select 1 where 1", "WHERE without FROM (at offset 9)"},
 			{"select 1 as n order by n", "ORDER BY without FROM (at offset 14)"},
 			{"select 1 limit ?", "LIMIT without FROM (at offset 9)"},
-			{"select count(*)", "function other than lower, hex, or strftime (at offset 7)"},
+			{"select count(*)", "function other than lower, hex, strftime, or randomblob (at offset 7)"},
 			{"select 1 n", "alias without AS (at offset 9)"},
 			{"select distinct 1", "DISTINCT or ALL (at offset 7)"},
 			{"select (1 = 1)", "parentheses (at offset 7)"},
