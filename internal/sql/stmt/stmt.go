@@ -553,6 +553,10 @@ const (
 	// FuncHex is hex(x), the bytes of x in upper-case hexadecimal digits. Its argument is never a
 	// number or NULL where the text shows its type, as for a literal.
 	FuncHex
+	// FuncStrftime is strftime(format) of the current time, which SQL also writes strftime(format,
+	// 'now'): the format with each of its specifiers replaced by a part of the time of the statement in
+	// UTC, as SQLite writes it. Its argument, the format, takes what the argument of [FuncLower] takes.
+	FuncStrftime
 )
 
 // String of the function: its name as SQL writes it, such as lower, or "" for no function.
@@ -562,6 +566,8 @@ func (f Function) String() string {
 		return "lower"
 	case FuncHex:
 		return "hex"
+	case FuncStrftime:
+		return "strftime"
 	}
 	return ""
 }

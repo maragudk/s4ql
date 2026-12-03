@@ -362,7 +362,7 @@ func (g *Generator) given(e stmt.Expression, parent stmt.ExpressionKind, left bo
 		default:
 			g.openParen()
 			g.gap(false)
-			y, args = g.given(x, 0, false, args)
+			y, args = g.given(x, stmt.ExprNegate, false, args)
 			g.gap(false)
 			g.punct(")")
 		}
@@ -388,7 +388,7 @@ func (g *Generator) givenOperand(parent stmt.ExpressionKind, left bool, e stmt.E
 		g.openParen()
 		g.gap(false)
 	}
-	x, args := g.given(e, 0, false, args)
+	x, args := g.given(e, parent, false, args)
 	if paren {
 		g.gap(false)
 		g.punct(")")

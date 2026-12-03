@@ -170,11 +170,19 @@ func UpsertQuirkQuery(s *stmt.Insert, src, key string, site ArithmeticSite, n st
 // UpsertConflictQuery of the upsert s of the text src, into a table whose key is the column of the
 // name key, with the arguments args: the insert of the row of s with DO NOTHING, and its arguments,
 // which changes a row, as SQLite's count of changes says, where the table has no row of the key of
-// the proposed row, and none where it has one. The caller runs it in a savepoint that it rolls back.
+// the proposed row, and none where it has one. It returns "" and nil when s has no ON CONFLICT
+// clause or args is shorter than a parameter of VALUES. The caller runs it in a savepoint that it
+// rolls back.
 func UpsertConflictQuery(s *stmt.Insert, src, key string, args []any) (string, []any) {
+	if !s.Conflict.Present() || s.Span.Start < 0 || s.Span.Start > s.Conflict.Span.Start || s.Conflict.Span.Start > len(src) {
+		return "", nil
+	}
 	var valueArgs []any
 	for _, v := range s.Values {
 		if v.Parameter > 0 {
+			if v.Parameter > len(args) {
+				return "", nil
+			}
 			valueArgs = append(valueArgs, args[v.Parameter-1])
 		}
 	}

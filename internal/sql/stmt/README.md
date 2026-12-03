@@ -99,7 +99,7 @@ A `stmt.Expression` is one node of an expression tree: the value of an assignmen
 - `Parameter` is the number of the parameter of an `ExprParameter`, from 1, numbered with every other parameter of the statement in the order of the text. It is 0 for every other kind.
 - `Column` is the name of the column of an `ExprColumn` or of an `ExprExcluded`, bare or in double quotes. Whether the table has it is not decided here. It is the zero `Name` for every other kind.
 - `Table` is the name `excluded` before the dot of an `ExprExcluded`, as the text writes it, bare or in double quotes, in any case of its letters, so that the engine can print SQLite's `no such column: EXCLUDED.x`. It is the zero `Name` for every other kind.
-- `Function` is the function of an `ExprCall`, a `stmt.Function`: `FuncLower` or `FuncHex`. Its `String` is the name as SQL writes it, `lower` or `hex`. It is 0 for every other kind.
+- `Function` is the function of an `ExprCall`, a `stmt.Function`: `FuncLower`, `FuncHex`, or `FuncStrftime`. Its `String` is the name as SQL writes it, `lower`, `hex`, or `strftime`. It is 0 for every other kind.
 - `Operator` is the operator of an `ExprCompare` (one of `OpEqual` to `OpGreaterOrEqual`, comparing the left operand with the right one) or of an `ExprIsNull` (`OpIsNull` or `OpIsNotNull`). It is 0 for every other kind.
 - `Subquery` is the number of the subquery of an `ExprExists`, from 1, in the `Subqueries` of the statement. It is 0 for every other kind.
 - `Operands` holds the operands of an operator or call in the order of the text: one for `ExprNegate` and `ExprIsNull`, two, the left and the right, for `ExprAdd`, `ExprSubtract`, `ExprMultiply`, `ExprDivide`, `ExprConcat`, and `ExprCompare`, and the one argument for `ExprCall`. It is nil for a literal, a parameter, a column, a column of excluded, and `ExprExists`.
@@ -406,7 +406,7 @@ value [AS alias]
 
 - `*` is every column, in the order of the table.
 - A `column` is the name of a column alone, without a table before it, as SQLite reads it in the select list. The list can name the columns in any order, and it can name a column more than once.
-- A `value` is a literal as [INSERT](#insert) defines it, of each of the five kinds, NULL too, with the same signs, or a plain `?`, or an arithmetic expression, with `||`, `lower`, and `hex`, as [Arithmetic](#arithmetic) and [Text](#text) define them, as in `v + 1`, `-v`, `? * 2`, `v || 'x'`, and `lower(v)`. Unlike in WHERE, it does not need a column.
+- A `value` is a literal as [INSERT](#insert) defines it, of each of the five kinds, NULL too, with the same signs, or a plain `?`, or an arithmetic expression, with `||`, `lower`, `hex`, and `strftime`, as [Arithmetic](#arithmetic), [Text](#text), and [strftime](#strftime) define them, as in `v + 1`, `-v`, `? * 2`, `v || 'x'`, and `lower(v)`. Unlike in WHERE, it does not need a column.
 - The list can have any number of result columns of the three forms, in any order, `*` more than once too: `select v + 1 as n, lower(w), v, * from t`.
 - An `alias` is a name after AS, bare or in double quotes, and not empty. A column and a value can each have one. Two result columns can have the same alias, and an alias can have the name of a column.
 - A `?` of the select list is a parameter, numbered before those of WHERE, ORDER BY, and LIMIT, in the order of the text: in `select ? + v from t where w = ?`, the first `?` has the number 1.
@@ -462,7 +462,7 @@ Not supported as a result column:
 - An alias without AS, as `alias without AS`, at the alias: `select v n from t`. SQLite takes it.
 - An alias in single quotes, as `single-quoted name`, in brackets or in backticks, as `name in brackets` and `name in backticks`, and the empty alias `""`, as `empty name`. SQLite takes each of them as the alias.
 - A column, a literal, or a `?` in parentheses, as `parentheses`, as in arithmetic: `(v)`. Parentheses around an operator are supported: `(v + 1)`. Parentheses around a comparison, a test for NULL, or EXISTS are `parentheses` too: `(v = 1)`.
-- A scalar subquery, as `subquery`, also as an operand of a comparison, and a call of a function other than `lower` and `hex`, as `function other than lower or hex`, which takes in every aggregate, such as `count(*)` and `max(v)`.
+- A scalar subquery, as `subquery`, also as an operand of a comparison, and a call of a function other than `lower`, `hex`, and `strftime`, as `function other than lower, hex, or strftime`, which takes in every aggregate, such as `count(*)` and `max(v)`.
 - The bare word TRUE or FALSE, as `TRUE or FALSE`. SQLite reads it as 1 or 0 where the table has no column of that name. `"true"` in double quotes is a name.
 - A select list that is not one column in a subquery keeps its refusals: in a scalar subquery, a result column other than a column or `*` is `result column other than a column or *`, and an alias is `alias`. The subquery of EXISTS takes any select list; see [EXISTS and comparisons as values](#exists-and-comparisons-as-values).
 - A comparison, a test for NULL, and EXISTS as anything but the whole value of a result column, and AND, OR, and NOT between them; see [EXISTS and comparisons as values](#exists-and-comparisons-as-values).
@@ -477,7 +477,7 @@ Not supported in WHERE:
 - OR, as `OR`. The offset is that of the first OR, after the conditions before it.
 - NOT before a condition, as `NOT operator`.
 - Parentheses, around a condition, around a value, or around a column, as `parentheses`: `(v = 1)`, `(5) < v`, and `5 < (v)`. Parentheses around an operator of arithmetic are supported; see [Arithmetic](#arithmetic).
-- An expression or a function on either side that arithmetic does not define, by the name of its node: `binary operator` for `%`, `&`, and the other binary operators, `function other than lower or hex` for a function other than `lower` and `hex`, `CAST`, `CASE`, and `EXISTS`, as in `v % 2 = 1`, `abs(v) = 1`, and `v = cast(1 as int) + 1`. `||`, `lower`, and `hex` are defined; see [Text](#text). A `-` before a name, in a test for NULL, as in `-v is null`, is `unary operator`. A subquery was `subquery` there before slice 15. It is the value of a comparison now, and [Subqueries](#subqueries) lists the forms of one that are not supported.
+- An expression or a function on either side that arithmetic does not define, by the name of its node: `binary operator` for `%`, `&`, and the other binary operators, `function other than lower, hex, or strftime` for a function other than `lower`, `hex`, and `strftime`, `CAST`, `CASE`, and `EXISTS`, as in `v % 2 = 1`, `abs(v) = 1`, and `v = cast(1 as int) + 1`. `||`, `lower`, `hex`, and `strftime` are defined; see [Text](#text) and [strftime](#strftime). A `-` before a name, in a test for NULL, as in `-v is null`, is `unary operator`. A subquery was `subquery` there before slice 15. It is the value of a comparison now, and [Subqueries](#subqueries) lists the forms of one that are not supported.
 - `IN`, `BETWEEN`, LIKE, GLOB, REGEXP, and MATCH, and COLLATE on either side.
 - IS or IS NOT with anything but NULL. With a literal other than NULL, a parameter, a name, a value after a sign, or a subquery, it is `IS with a value other than NULL`, at the value: `v is 1`, `v is true`, `v is ?`, `v is w`, `v is -1`, and `v is (select k from u)`. Any other expression after IS has the name of its node: `v is (null)` is `parentheses`, and `v is 1 + 1` is `binary operator`. An expression before IS has it too: `v + 1 is null` is `binary operator`, at the expression. IS DISTINCT FROM is `IS DISTINCT FROM`, at the DISTINCT, also after NOT.
 - `isnull`, `notnull`, and `not null` after a column, as `NULL test`. SQLite reads them as IS NULL and IS NOT NULL, and the roadmap lists only `is null` and `is not null`.
@@ -626,7 +626,7 @@ Not supported:
 Not supported as the value of an assignment:
 
 - Every form of a value that INSERT does not support, by the name that it has there, such as `+ sign`, `second sign`, `~ operator`, `numbered parameter`, `named parameter`, `TRUE or FALSE`, `hex literal`, `infinite real number`, `current date or time`, and `NULL after a sign`. A `-` before a `?` is no such form: `set v = -?` is an expression, and `parameter after a sign` names only the value of an insert.
-- An expression that arithmetic does not define, by the name of its node: `v = v % 2` and `v = v & 1` are `binary operator`, `v = (1)` is `parentheses`, `v = abs(1)` is `function other than lower or hex`, and `v = (select 1)`, `v = (select k from u)`, and `v = v + (select k from u)` are `subquery`, at the parenthesis. A subquery is a value only in a comparison of a WHERE. [Arithmetic](#arithmetic) lists the names.
+- An expression that arithmetic does not define, by the name of its node: `v = v % 2` and `v = v & 1` are `binary operator`, `v = (1)` is `parentheses`, `v = abs(1)` is `function other than lower, hex, or strftime`, and `v = (select 1)`, `v = (select k from u)`, and `v = v + (select k from u)` are `subquery`, at the parenthesis. A subquery is a value only in a comparison of a WHERE. [Arithmetic](#arithmetic) lists the names.
 - The first token that is not supported decides the name: `update t set v = u.v from u` is `column with the name of a table`, at the value, before the FROM.
 
 Not supported in the WHERE: everything that is not supported in the WHERE of a select, by the same names, with `WHERE deeper than SQLite's limit` and the names of [Subqueries](#subqueries) among them.
@@ -912,7 +912,7 @@ Not supported, each at the token that the list names, by the rule of [Not suppor
 - A second sign, `- -v`, `- - ?`, and `- - 5`, as `second sign`, at the second sign. SQLite negates twice.
 - A `+` before an operand, as `+ sign`, at the `+`: `+v`, `v + +1`, and `+?`. A `~` before an operand, as `~ operator`, at the `~`: `~v`, `-~v`, and `~1 < v`. A NOT before an operand, as `NOT operator`: `not v`. `- -5 = v` is `second sign`, at its second `-`.
 - Every other binary operator, as `binary operator`, at the first token of the operand that holds it: `v % 2` at the `v`, `v + 1 % 2` at the `1`, and `v & 1`, `v << 2`, `v = v = 1`, `v and 1`, and `v = 1 + 2 = 3`. An IS inside an operand is `IS`.
-- A function other than `lower` and `hex` in an operand, as `function other than lower or hex`, at its name: `v + abs(v)` and `-abs(v)`. `lower` and `hex` in arithmetic give text, and are `text in arithmetic`, at the first token of the operand that holds them: `v + lower(w)`. So is `||`: `v + (w || 'a')`. A function was `function call`, and `||` was `binary operator`, before the piece of work text functions.
+- A function other than `lower`, `hex`, and `strftime` in an operand, as `function other than lower, hex, or strftime`, at its name: `v + abs(v)` and `-abs(v)`. `lower`, `hex`, and `strftime` in arithmetic give text, and are `text in arithmetic`, at the first token of the operand that holds them: `v + lower(w)` and `strftime('%s') + 1`. So is `||`: `v + (w || 'a')`. A function was `function call`, and `||` was `binary operator`, before the piece of work text functions.
 - CAST, CASE, and COLLATE on or in an operand, as `CAST`, `CASE`, and `COLLATE`, at the first token of the operand that holds it: `cast(v as int)`, `case when v then 1 end`, and `v + 1 collate nocase`.
 - A subquery as an operand, as `subquery`, at its parenthesis: `v + (select k from u)`.
 - A column with the name of its table, `t.v + 1`, as `column with the name of a table`, at the column. `update t set v = u.v from u where t.w = u.w` is this too, at the `u` of `u.v`, before the FROM. It was `column reference`, at the same token, before the piece of work arithmetic.
@@ -940,7 +940,7 @@ lower ( operand )
 hex ( operand )
 ```
 
-Text in expressions, which is the piece of work text functions and comes after [arithmetic](#arithmetic), is the first step of the text that expressions will hold: the operator `||` and the functions `lower` and `hex`. The id of goqite's queue is the milestone, and not the specification: `id text primary key default ('m_' || lower(hex(randomblob(16))))`. `randomblob`, `strftime`, and a DEFAULT of an expression are later pieces of work. [docs/todo/text-functions.md](../../../docs/todo/text-functions.md) has the decisions and the facts of SQLite for the evaluator.
+Text in expressions, which is the piece of work text functions and comes after [arithmetic](#arithmetic), is the first step of the text that expressions will hold: the operator `||` and the functions `lower` and `hex`. The id of goqite's queue is the milestone, and not the specification: `id text primary key default ('m_' || lower(hex(randomblob(16))))`. `randomblob` and a DEFAULT of an expression are later pieces of work, and `strftime` has [a section of its own](#strftime). [docs/todo/text-functions.md](../../../docs/todo/text-functions.md) has the decisions and the facts of SQLite for the evaluator.
 
 An `operand` of `||`, and the argument of a function, is one of these:
 
@@ -948,7 +948,7 @@ An `operand` of `||`, and the argument of a function, is one of these:
 - A plain `?`, with its number in the order of the text.
 - A column: a bare name or a name in double quotes, without a table before it.
 - Another concatenation, which the precedence groups, as in `'a' || 'b' || ?`, or which stands in parentheses, as in `'a' || (w || 'b')`.
-- A call of `lower` or `hex`: `'m_' || lower(w)` and `lower(hex(w))`.
+- A call of `lower`, `hex`, or [`strftime`](#strftime): `'m_' || lower(w)`, `lower(hex(w))`, and `'x' || strftime(w)`.
 
 The name of a function is bare or in double quotes, in any case of its ASCII letters, as SQLite finds a function, with any spaces and comments before its parenthesis: `LOWER("w")`, `"hex"(w)`, and `lower /* c */ ( w )`.
 
@@ -970,7 +970,7 @@ The depth is SQLite's: a concatenation is an operator, one level more than its d
 
 Not supported, each at the token that the list names, by the rule of [Not supported](#not-supported):
 
-- A function other than `lower` and `hex`, as `function other than lower or hex`, at its name: `abs(v)`, `upper(v)`, and `randomblob(16)`. This name replaces `function call` in SET, in a comparison, and in the select list. In VALUES and after IS the old name stays.
+- A function other than `lower`, `hex`, and `strftime`, as `function other than lower, hex, or strftime`, at its name: `abs(v)`, `upper(v)`, and `randomblob(16)`. The name was `function other than lower or hex` before `strftime`, and `function call` before the piece of work text functions. It is the name in SET, in a comparison, and in the select list. In VALUES and after IS the old name `function call` stays. The other functions of date and time have a name of their own; see [strftime](#strftime).
 - Another number of arguments, as `wrong number of arguments`, at the closing parenthesis of `lower()`, or at the comma after the first argument of `lower(v, w)`. SQLite gives `wrong number of arguments to function lower()` once it has found the tables, and `no such table` first on a database without the table, so the pass cannot give SQLite's error and refuses the text. `hex(*)` is `* as an argument`, at the `*`, for the same reason.
 - `DISTINCT` and `ALL` in a call, as `DISTINCT or ALL`, at the keyword: `lower(distinct v)` and `hex(all v)`. SQLite takes both, and they change nothing.
 - `lower(v order by v)`, `lower(v) filter (where 1)`, and `hex(v) over ()`, as `ORDER BY clause`, `FILTER clause`, and `OVER clause`, at the keyword. SQLite gives `ORDER BY may not be used with non-aggregate lower()`, `FILTER may not be used with non-aggregate lower()`, and `hex() may not be used as a window function` once it has found the tables.
@@ -991,6 +991,34 @@ The pass does not know the tables or the arguments, so the type of a column or a
 - `NULL || 'a'` and `'a' || NULL` are NULL. The result of `||`, `lower`, and `hex` is text.
 - SQLite converts a number or a blob that comes from a column or an argument as it does for a literal: `k || 'a'` is `'1a'` for `k = 1`, `lower(k)` is `'1'`, `hex(k)` is `'31'`, and `'a' || x'4243'` is `'aBC'`. s4ql refuses what the text shows, so the engine must refuse these by the types of the columns and the arguments.
 - `update t set k = lower(v)` into an INT column gives `cannot store TEXT value in INT column t.k`.
+
+### strftime
+
+```
+strftime ( operand )
+strftime ( operand , 'now' )
+```
+
+`strftime` of the current time is the first step of the piece of work date functions, and comes after [text](#text). goqite sets its timestamps with `strftime('%Y-%m-%dT%H:%M:%fZ')`. [docs/todo/date-functions.md](../../../docs/todo/date-functions.md) has the decisions, the specifiers, and the clock, which are for the evaluator and the engine.
+
+- **The two forms are the same call.** The typed form is an `ExprCall` of `FuncStrftime` with one operand, the format, and drops the `'now'`: `strftime(f)` and `strftime(f, 'now')` give the same `Expression`, but for the `Span`, which runs to the closing parenthesis.
+- **The format** is an `operand` as the argument of `lower` takes it: a string literal, a plain `?`, a column, a concatenation, or a call of `lower`, `hex`, or `strftime`. A number, NULL, or a blob as the format has the names of [Text](#text): `strftime(1)` is `number as an argument`.
+- **`'now'`** is a string literal in any case of its ASCII letters, as SQLite's `sqlite3StrICmp` reads the time value, with no space before or after it and no parentheses around it: `'now'`, `'NOW'`, and `'nOw'`.
+- **The name** is found as that of `lower`: bare or in double quotes, in any case of its ASCII letters.
+- **The places** are those of text: SET, either side of a comparison of a WHERE, and the select list. A call of `strftime` is text, so it may be an operand of `||` and the argument of `lower` and `hex`, and in arithmetic it is `text in arithmetic`.
+
+Not supported, in this order inside a call: the format first, then the time value at its token, then the first modifier after its comma.
+
+- No argument, as `strftime without a format`, at the closing parenthesis: `strftime()`. SQLite takes any number of arguments, and gives NULL for none.
+- A second argument other than `'now'`, as `time value other than 'now'`, at the argument: `strftime('%Y', '2024-01-01')`, `strftime('%Y', ?)`, `strftime('%s', w)`, `strftime('%Y', 1700000000)`, `strftime('%Y', ' now')`, `strftime('%Y', 'now ')`, `strftime('%Y', ('now'))`, and `strftime('%Y', "now")`.
+- A third argument, a modifier, as `modifier of strftime`, at the first modifier: `strftime('%Y', 'now', 'utc')` and `strftime('%Y', 'now', '+1 day', 'localtime')`. A time value that is refused comes first: `strftime('%Y', 'now()', 'utc')` is `time value other than 'now'`.
+- The other functions of date and time, as `date and time function other than strftime`, at the name: `date`, `time`, `datetime`, `julianday`, `unixepoch`, and `timediff`, with any arguments.
+- `current_timestamp`, `current_date`, and `current_time` keep `current date or time`.
+- DISTINCT, ALL, parentheses around the format, and the clauses after a call keep the names that they have for `lower`.
+- The other places keep their refusals: `insert into t values (strftime('%Y'))` is `function call`, `returning strftime('%Y')` is `result column other than a column or *`, `default (strftime('%Y'))` is `DEFAULT of an expression`, and `create index i on t (strftime('%Y', 'now'))` is `index on an expression`.
+- Syntax errors are SQLite's: `strftime('%Y', 'now'` is `incomplete input`, and `strftime('%Y', 'now',)` is `near ")": syntax error`. SQLite has no error for the number of arguments of `strftime` below 1,001 arguments, and the pass refuses the third before SQLite's `too many arguments on function strftime` could come.
+
+The tests of the pass open SQLite through a VFS of [`internal/sqlite/clockvfs`](../../sqlite/clockvfs) whose clock stands still, since they run a supported text twice and compare the answers.
 
 ### DROP TABLE
 
@@ -1303,7 +1331,11 @@ A test checks that every name the pass gives in any test is in these tables.
 | `division by zero` | The right operand of `/` is the literal 0 or 0.0, with or without a sign, or a real literal that SQLite reads as 0.0, such as `1e-400`. SQLite gives NULL. The offset is that of the literal. |
 | `expression deeper than SQLite's limit` | The value of an assignment of SET or a result column of the select list is an expression deeper than 1,000, `SQLITE_MAX_EXPR_DEPTH`. SQLite gives `Expression tree is too large (maximum depth 1000)` while it parses. The offset is that of the operator that makes it too deep, or of the token after an operand that makes it too deep. In WHERE, such an expression is `WHERE deeper than SQLite's limit`. It is also the name for an EXISTS of the select list whose height and that of its select are together higher than 1,000, which SQLite refuses when it resolves the names; the offset is that of EXISTS. |
 | `parentheses deeper than 100` | An expression has a 101st parenthesis open inside 100 others, the parenthesis of a call included. SQLite has no such limit, but its parser refuses an expression nested deeper than its stack holds, with `Recursion limit`, from 831 levels of `(1 + (1 + ...))`. The offset is that of the 101st parenthesis. |
-| `function other than lower or hex` | An expression calls a function other than `lower` and `hex`, such as `abs(v)` or `upper(v)`. It is the name in SET, in a comparison, and in the select list, where `function call` was the name before the pieces of work text functions and select list; after IS and in VALUES the old name stays. The offset is that of the name of the function. |
+| `function other than lower, hex, or strftime` | An expression calls a function other than `lower`, `hex`, and `strftime`, and other than the functions of date and time of SQLite, such as `abs(v)` or `upper(v)`. It is the name in SET, in a comparison, and in the select list, where `function call` was the name before the pieces of work text functions and select list, and `function other than lower or hex` before `strftime`; after IS and in VALUES the old names stay. The offset is that of the name of the function. |
+| `date and time function other than strftime` | An expression calls `date`, `time`, `datetime`, `julianday`, `unixepoch`, or `timediff`. The offset is that of the name of the function. |
+| `strftime without a format` | A call of `strftime` has no argument, which SQLite takes and gives NULL for. The offset is that of the closing parenthesis. |
+| `time value other than 'now'` | The second argument of `strftime` is not the string literal `'now'` in some case of its letters: a date, a number, a parameter, a column, `'subsec'`, `' now'`, or `('now')`. The offset is that of the argument. |
+| `modifier of strftime` | A call of `strftime` has a third argument, a modifier, such as `'utc'`, `'localtime'`, `'+1 day'`, or `'subsec'`. The offset is that of the first modifier. |
 | `wrong number of arguments` | A call of `lower` or `hex` has no argument or more than one. SQLite gives `wrong number of arguments to function lower()` once it has found the tables. The offset is that of the token after the opening parenthesis where no argument is, the closing parenthesis or the ORDER of `lower(order by v)`, or of the comma after the first argument. |
 | `* as an argument` | A call of `lower` or `hex` has `*` in its parentheses, as in `hex(*)`. SQLite gives `wrong number of arguments to function hex()` once it has found the tables. The offset is that of the `*`. |
 | `text in arithmetic` | An operand of `+`, `-`, `*`, `/`, or of a `-` before it, is a concatenation or a call of `lower` or `hex`, which give text, as in `v + lower(w)`, `-hex(v)`, or `v + 1 \|\| 'a'`, which is `v + (1 \|\| 'a')`. SQLite reads the text as a number. The place decides first: `lower(1) + 2` is this, and not `number as an argument`. The offset is that of the first token of the operand, inside its parentheses. |

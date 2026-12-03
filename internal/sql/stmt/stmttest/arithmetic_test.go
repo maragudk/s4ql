@@ -1,7 +1,9 @@
 package stmttest_test
 
 import (
+	"bytes"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 
@@ -97,6 +99,15 @@ func TestArithmeticRefusals(t *testing.T) {
 		// A column beside an expression is the column of the condition, on either side.
 		{"select * from t where k + 1 = s", nil, false, []string{"s4ql: not supported: an expression of type integer compared with the column t.s of type TEXT"}},
 		{"select * from t where k + 1 = i", nil, false, nil},
+		// Missing RHS columns in SET are skipped without panicking.
+		{"update t set i = missing", nil, false, nil},
+		{"update t set i = missing + 1", nil, false, nil},
+		{"update t set s = lower(missing)", nil, false, nil},
+		{"update t set i = missing, r = k + 1", nil, false, []string{"s4ql: not supported: an expression of type integer for the column t.r of type REAL"}},
+		// EXISTS and missing subquery tables do not panic or report false correlated subqueries.
+		{"select * from t where exists (select * from u) and k = r + 1", nil, false, []string{"s4ql: not supported: an expression of type real compared with the column t.k of type INT"}},
+		{"select * from t where exists (select * from missing) and k = r + 1", nil, false, []string{"s4ql: not supported: an expression of type real compared with the column t.k of type INT"}},
+		{"select * from t where k = (select k from missing) and k = r + 1", nil, false, []string{"s4ql: not supported: an expression of type real compared with the column t.k of type INT"}},
 	}
 	for _, test := range tests {
 		t.Run(fmt.Sprintf("should give %q for %q with %v", test.want, test.src, test.args), func(t *testing.T) {
@@ -110,6 +121,118 @@ func TestArithmeticRefusals(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("should return nil without panicking when the argument count does not match the parameters", func(t *testing.T) {
+		for _, c := range []struct {
+			src  string
+			args []any
+		}{
+			{"select * from t where k = ? + 1", nil},
+			{"select * from t where k = ? + 1", []any{int64(1), int64(2)}},
+			{"select * from t where s = lower(?)", nil},
+			{"select * from t where k + 1 = ?", nil},
+			{"select * from t where k + 0 = 1 order by k limit ?", nil},
+			{"update t set i = ? + 1", nil},
+			{"update t set r = k + 1", []any{int64(1)}},
+		} {
+			s, err := stmt.Check(c.src)
+			is.NotError(t, err, c.src)
+			got := stmttest.ArithmeticRefusals("t", arithmeticColumns, s, c.args, false, arithmeticColumnsOf)
+			is.True(t, got == nil, c.src)
+		}
+	})
+}
+
+func TestLimitRefusal(t *testing.T) {
+	tests := []struct {
+		name      string
+		parameter int
+		args      []any
+		want      string
+	}{
+		{name: "should return empty for parameter 0", parameter: 0, args: nil, want: ""},
+		{name: "should return empty without panicking for negative parameter", parameter: -1, args: []any{"x"}, want: ""},
+		{name: "should return empty without panicking when parameter exceeds args length", parameter: 2, args: []any{int64(1)}, want: ""},
+		{name: "should return empty without panicking for nil args", parameter: 1, args: nil, want: ""},
+		{name: "should allow non-negative integer", parameter: 1, args: []any{int64(0)}, want: ""},
+		{name: "should refuse negative integer", parameter: 1, args: []any{int64(-1)}, want: "s4ql: not supported: argument 1, which is a negative integer, for LIMIT, which takes an integer from 0"},
+		{name: "should refuse NULL", parameter: 1, args: []any{nil}, want: "s4ql: not supported: argument 1, which is NULL, for LIMIT, which takes an integer from 0"},
+		{name: "should refuse real", parameter: 1, args: []any{1.5}, want: "s4ql: not supported: argument 1, which is a real, for LIMIT, which takes an integer from 0"},
+		{name: "should refuse text", parameter: 1, args: []any{"1"}, want: "s4ql: not supported: argument 1, which is text, for LIMIT, which takes an integer from 0"},
+		{name: "should refuse blob", parameter: 1, args: []any{[]byte{1}}, want: "s4ql: not supported: argument 1, which is a blob, for LIMIT, which takes an integer from 0"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			is.Equal(t, test.want, stmttest.LimitRefusal(test.parameter, test.args))
+		})
+	}
+}
+
+func TestCorrelatedRefusal(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{name: "should skip OpExists on missing table", src: "select * from t where exists (select k from missing)", want: ""},
+		{name: "should skip scalar subquery on missing table", src: "select * from t where k = (select k from missing)", want: ""},
+		{name: "should report correlated scalar subquery", src: "select * from t where k = (select k from u where x = 1)", want: "s4ql: not supported: correlated subquery (at offset 49)"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			s, err := stmt.Check(test.src)
+			is.NotError(t, err, test.src)
+			sel := s.(*stmt.Select)
+			is.Equal(t, test.want, stmttest.CorrelatedRefusal(sel.Where, sel.Subqueries, arithmeticColumnsOf), test.src)
+		})
+	}
+}
+
+func TestQuirk(t *testing.T) {
+	t.Run("should return 0 without panicking for non-arithmetic expressions", func(t *testing.T) {
+		for _, src := range []string{
+			"select k is null from t",
+			"select k is not null from t",
+			"select k = 1 from t",
+			"select s || 'a' from t",
+			"select lower(s) from t",
+		} {
+			s, err := stmt.Check(src)
+			is.NotError(t, err, src)
+			e := s.(*stmt.Select).Results[0].Value.Expression
+			for _, kind := range stmttest.EvaluationKinds {
+				got, args := stmttest.Quirk(e, kind, nil)
+				is.Equal(t, "0", got, src)
+				is.True(t, args == nil, src)
+			}
+		}
+	})
+
+	t.Run("should return SQLite quirk predicates for arithmetic operators", func(t *testing.T) {
+		s, err := stmt.Check("select -k, k + 1, k / 2 from t")
+		is.NotError(t, err)
+		res := s.(*stmt.Select).Results
+
+		q, args := stmttest.Quirk(res[0].Value.Expression, expr.ErrOverflow, nil)
+		is.Equal(t, `typeof("k") = 'integer' and typeof(-("k")) = 'real'`, q)
+		is.Equal(t, 0, len(args))
+
+		q, args = stmttest.Quirk(res[0].Value.Expression, expr.ErrDivisionByZero, nil)
+		is.Equal(t, "0", q)
+		is.True(t, args == nil)
+
+		q, args = stmttest.Quirk(res[1].Value.Expression, expr.ErrOverflow, nil)
+		is.Equal(t, `typeof("k") = 'integer' and typeof(?) = 'integer' and typeof(("k" + ?)) = 'real'`, q)
+		is.EqualSlice(t, []any{int64(1), int64(1)}, args)
+
+		q, args = stmttest.Quirk(res[2].Value.Expression, expr.ErrDivisionByZero, nil)
+		is.Equal(t, `"k" is not null and ? is not null and ("k" / ?) is null`, q)
+		is.EqualSlice(t, []any{int64(2), int64(2)}, args)
+
+		q, args = stmttest.Quirk(res[2].Value.Expression, expr.ErrNotFinite, nil)
+		is.Equal(t, `("k" / ?) in (9e999, -9e999)`, q)
+		is.EqualSlice(t, []any{int64(2)}, args)
+	})
 }
 
 func TestJustify(t *testing.T) {
@@ -227,8 +350,12 @@ func walkQuery(t *testing.T, rows ...string) func(src string, args []any) ([]str
 			switch a := a.(type) {
 			case int64:
 				err = s.BindInt64(i+1, a)
+			case float64:
+				err = s.BindDouble(i+1, a)
 			case string:
 				err = s.BindText(i+1, a)
+			case []byte:
+				err = s.BindBlob(i+1, a)
 			case nil:
 				err = s.BindNull(i + 1)
 			default:
@@ -588,6 +715,72 @@ func TestFirstFailure(t *testing.T) {
 			limit:  1000,
 			want:   func(string) *stmttest.Failure { return nil },
 		},
+		{
+			name:       "should not report ErrTooLong for a large integer literal under a small length limit",
+			src:        "update u set a = 9223372036854775807 where k = 1",
+			access:     &full,
+			rows:       []string{"(1, 0, 0, 0)"},
+			limit:      10,
+			longRecord: true,
+			want:       func(string) *stmttest.Failure { return nil },
+		},
+		{
+			name:       "should not report ErrTooLong for a large integer literal inside an expression under a small length limit",
+			src:        "update u set a = a + 9223372036854775807 where k = 1",
+			access:     &full,
+			rows:       []string{"(1, 0, 0, 0)"},
+			limit:      10,
+			longRecord: true,
+			want:       func(string) *stmttest.Failure { return nil },
+		},
+		{
+			name:       "should not report ErrTooLong for a large integer argument under a small length limit",
+			src:        "update u set a = ? where k = 1",
+			args:       []any{int64(math.MaxInt64)},
+			access:     &full,
+			rows:       []string{"(1, 0, 0, 0)"},
+			limit:      10,
+			longRecord: true,
+			want:       func(string) *stmttest.Failure { return nil },
+		},
+		{
+			name:       "should not report ErrTooLong for a large integer argument inside an expression under a small length limit",
+			src:        "update u set a = a + ? where k = 1",
+			args:       []any{int64(math.MaxInt64)},
+			access:     &full,
+			rows:       []string{"(1, 0, 0, 0)"},
+			limit:      10,
+			longRecord: true,
+			want:       func(string) *stmttest.Failure { return nil },
+		},
+		{
+			name:   "should not report ErrTooLong for a real argument under a small length limit",
+			src:    "delete from u where a = ?",
+			args:   []any{-math.MaxFloat64},
+			access: &full,
+			limit:  10,
+			want:   func(string) *stmttest.Failure { return nil },
+		},
+		{
+			name:   "should report ErrTooLong for a text argument longer than a small length limit",
+			src:    "update v set s = ? where k = 1",
+			args:   []any{"0123456789a"},
+			access: &textTable,
+			limit:  10,
+			want: func(src string) *stmttest.Failure {
+				return &stmttest.Failure{Kind: expr.ErrTooLong, Op: stmt.ExprParameter, Offset: strings.Index(src, "?"), Constant: true, Leaf: true}
+			},
+		},
+		{
+			name:   "should report ErrTooLong for a blob argument longer than a small length limit",
+			src:    "delete from v where s = ?",
+			args:   []any{[]byte("0123456789a")},
+			access: &textTable,
+			limit:  10,
+			want: func(src string) *stmttest.Failure {
+				return &stmttest.Failure{Kind: expr.ErrTooLong, Op: stmt.ExprParameter, Offset: strings.Index(src, "?"), Constant: true, Leaf: true}
+			},
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -616,11 +809,16 @@ func TestConstantFailure(t *testing.T) {
 		src  string
 		args []any
 		// want of the failure, with the text of its operator, or "" for none.
-		want string
+		want     string
+		kind     error
+		op       stmt.ExpressionKind
+		function stmt.Function
 	}{
-		{name: "should fail a text without a column of a select that is too long", src: "select k from v where s = lower(? || ?)", args: []any{long, long}, want: "? || ?"},
-		{name: "should fail the first constant of a select in the order of the text, text and arithmetic in one sequence", src: "select k from v where i = 1 / ? and s = ? || ?", args: []any{int64(0), long, long}, want: "1 / ?"},
-		{name: "should fail a constant of SET of an update before one of its WHERE", src: "update v set s = hex(?) where i = 1 / ?", args: []any{long, int64(0)}, want: "hex(?)"},
+		{name: "should fail a text without a column of a select that is too long", src: "select k from v where s = lower(? || ?)", args: []any{long, long}, want: "? || ?", kind: expr.ErrTooLong, op: stmt.ExprConcat},
+		{name: "should fail the first constant of a select in the order of the text, text and arithmetic in one sequence", src: "select k from v where i = 1 / ? and s = ? || ?", args: []any{int64(0), long, long}, want: "1 / ?", kind: expr.ErrDivisionByZero, op: stmt.ExprDivide},
+		{name: "should fail a constant of SET of an update before one of its WHERE", src: "update v set s = hex(?) where i = 1 / ?", args: []any{long, int64(0)}, want: "hex(?)", kind: expr.ErrTooLong, op: stmt.ExprCall, function: stmt.FuncHex},
+		{name: "should fail hex of a blob argument without a column that is too long", src: "select k from v where s = hex(?)", args: []any{bytes.Repeat([]byte{0xab}, 500)}, want: "hex(?)", kind: expr.ErrTooLong, op: stmt.ExprCall, function: stmt.FuncHex},
+		{name: "should fail a real arithmetic constant that is not finite", src: "select k from v where i = ? * 10.0", args: []any{1e308}, want: "? * 10.0", kind: expr.ErrNotFinite, op: stmt.ExprMultiply},
 		{name: "should leave out the constants of a subquery", src: "select k from v where i = (select k from v where s = ? || ?)", args: []any{long, long}},
 		{name: "should leave out a part without a column of an expression with a column", src: "select k from v where s || (? || ?) = 'a'", args: []any{long, long}},
 	}
@@ -636,6 +834,9 @@ func TestConstantFailure(t *testing.T) {
 			}
 			is.NotNil(t, got)
 			is.True(t, got.Constant)
+			is.Equal(t, test.kind, got.Kind)
+			is.Equal(t, test.op, got.Op)
+			is.Equal(t, test.function, got.Function)
 			is.Equal(t, strings.Index(test.src, test.want), got.Offset)
 		})
 	}
@@ -648,7 +849,10 @@ func TestConstantFailure(t *testing.T) {
 		got, err := stmttest.ConstantFailure(&sel.Subqueries[0], []any{int64(1), long, long}, 1000, walkQuery(t))
 		is.NotError(t, err)
 		is.NotNil(t, got)
+		is.True(t, got.Constant)
 		is.Equal(t, expr.ErrTooLong, got.Kind)
+		is.Equal(t, stmt.ExprConcat, got.Op)
+		is.Equal(t, stmt.Function(0), got.Function)
 		is.Equal(t, strings.Index(src, "? || ?"), got.Offset)
 	})
 }
@@ -660,13 +864,18 @@ func TestUpsertPartsFailure(t *testing.T) {
 		src  string
 		args []any
 		// want of the failure, with the text of its operator, or "" for none.
-		want string
+		want     string
+		kind     error
+		op       stmt.ExpressionKind
+		function stmt.Function
 	}{
-		{name: "should fail a part without a column of SET", src: "insert into v values (1, 0, 'x') on conflict (k) do update set s = ? || ? || excluded.s", args: []any{long, long}, want: "? || ?"},
-		{name: "should fail a part of SET before a constant after it", src: "insert into v values (1, 0, 'x') on conflict (k) do update set s = s || (? || ?), i = 2 / ?", args: []any{long, long, int64(0)}, want: "? || ?"},
-		{name: "should fail a part of SET before a constant of the WHERE", src: "insert into v values (1, 0, 'x') on conflict (k) do update set i = (2 / ?) + excluded.i where s = lower(? || ?)", args: []any{int64(0), long, long}, want: "2 / ?"},
-		{name: "should fail a part with a call of the WHERE", src: "insert into v values (1, 0, 'x') on conflict (k) do update set s = 'q' where lower(? || ?) || s = 'x'", args: []any{long, long}, want: "? || ?"},
-		{name: "should fail a part of the WHERE whose value comes first in the text", src: "insert into v values (1, 0, 'x') on conflict (k) do update set s = 'q' where 'x' = s || (? || ?) and s = hex(?)", args: []any{long, long, long}, want: "? || ?"},
+		{name: "should fail a part without a column of SET", src: "insert into v values (1, 0, 'x') on conflict (k) do update set s = ? || ? || excluded.s", args: []any{long, long}, want: "? || ?", kind: expr.ErrTooLong, op: stmt.ExprConcat},
+		{name: "should fail a part of SET before a constant after it", src: "insert into v values (1, 0, 'x') on conflict (k) do update set s = s || (? || ?), i = 2 / ?", args: []any{long, long, int64(0)}, want: "? || ?", kind: expr.ErrTooLong, op: stmt.ExprConcat},
+		{name: "should fail a part of SET before a constant of the WHERE", src: "insert into v values (1, 0, 'x') on conflict (k) do update set i = (2 / ?) + excluded.i where s = lower(? || ?)", args: []any{int64(0), long, long}, want: "2 / ?", kind: expr.ErrDivisionByZero, op: stmt.ExprDivide},
+		{name: "should fail a part with a call of the WHERE", src: "insert into v values (1, 0, 'x') on conflict (k) do update set s = 'q' where lower(? || ?) || s = 'x'", args: []any{long, long}, want: "? || ?", kind: expr.ErrTooLong, op: stmt.ExprConcat},
+		{name: "should fail a part of the WHERE whose value comes first in the text", src: "insert into v values (1, 0, 'x') on conflict (k) do update set s = 'q' where 'x' = s || (? || ?) and s = hex(?)", args: []any{long, long, long}, want: "? || ?", kind: expr.ErrTooLong, op: stmt.ExprConcat},
+		{name: "should fail hex of a blob argument in a part of SET", src: "insert into v values (1, 0, 'x') on conflict (k) do update set s = excluded.s || hex(?)", args: []any{bytes.Repeat([]byte{0xcd}, 500)}, want: "hex(?)", kind: expr.ErrTooLong, op: stmt.ExprCall, function: stmt.FuncHex},
+		{name: "should fail a real arithmetic part that is not finite", src: "insert into v values (1, 0, 'x') on conflict (k) do update set i = excluded.i + (? * 10.0)", args: []any{1e308}, want: "? * 10.0", kind: expr.ErrNotFinite, op: stmt.ExprMultiply},
 		{name: "should give nothing without a part without a column", src: "insert into v values (1, 0, 'x') on conflict (k) do update set s = s || excluded.s"},
 		{name: "should give nothing for DO NOTHING", src: "insert into v values (1, 0, 'x') on conflict (k) do nothing"},
 	}
@@ -682,6 +891,9 @@ func TestUpsertPartsFailure(t *testing.T) {
 			}
 			is.NotNil(t, got)
 			is.True(t, got.Constant)
+			is.Equal(t, test.kind, got.Kind)
+			is.Equal(t, test.op, got.Op)
+			is.Equal(t, test.function, got.Function)
 			is.Equal(t, strings.Index(test.src, test.want), got.Offset)
 		})
 	}
