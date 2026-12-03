@@ -1217,7 +1217,7 @@ async function landing(p) {
     const r = await see(p.$(".s3"), true);
     const edge = carry(doc.clientWidth - 1, r.top - 40);
     pointer("pointerup", doc.clientWidth - 1, r.top - 40);
-    await until(() => fig.dataset.aloft === undefined);
+    await until(() => fig.dataset.aloft === undefined && !p.win.document.querySelector(".portal"));
     expect(edge.wide <= 0 && doc.scrollWidth <= doc.clientWidth, `at ${width} px, the stick figure carried to the right edge does not make the page wider (${edge.wide} px wider)`);
   }
   // A resize while the figure falls after a drop, as at a turn of a phone, lands it on its line, with
@@ -1231,7 +1231,7 @@ async function landing(p) {
     pointer("pointerup", x, y - 34);
     if (fig.dataset.aloft === undefined) turned.push(`${name(el)}: no fall`);
     p.win.frameElement.style.width = "390px";
-    await until(() => fig.dataset.aloft === undefined);
+    await until(() => fig.dataset.aloft === undefined && !p.win.document.querySelector(".portal"));
     await p.frames(2);
     const f = fig.getBoundingClientRect(), on = fig.parentElement.getBoundingClientRect(), d = fig.querySelector("path").getBBox(), px = f.width / 15;
     const left = f.left + px * d.x, right = f.left + px * (d.x + d.width);

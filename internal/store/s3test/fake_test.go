@@ -11,7 +11,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"maragu.dev/is"
@@ -228,10 +230,14 @@ func TestServer_PutAndGet(t *testing.T) {
 func TestServer_HookAndCounts(t *testing.T) {
 	t.Run("should count requests, allow Hook overrides, and clone Requests", func(t *testing.T) {
 		srv := s3test.NewServer(t)
+		var mu sync.Mutex
 		var keys []string
 		srv.SetHook(func(w http.ResponseWriter, r *http.Request) bool {
-			keys = append(keys, srv.Key(r))
-			if srv.Key(r) == "intercept" {
+			key := srv.Key(r)
+			mu.Lock()
+			keys = append(keys, key)
+			mu.Unlock()
+			if key == "intercept" {
 				s3test.Fail(w, http.StatusServiceUnavailable, "SlowDown")
 				return true
 			}
@@ -261,7 +267,10 @@ func TestServer_HookAndCounts(t *testing.T) {
 		_ = readBody(t, res)
 		is.Equal(t, http.StatusNotFound, res.StatusCode)
 
-		is.EqualSlice(t, []string{"intercept", "pass"}, keys)
+		mu.Lock()
+		gotKeys := slices.Clone(keys)
+		mu.Unlock()
+		is.EqualSlice(t, []string{"intercept", "pass"}, gotKeys)
 		is.Equal(t, 2, srv.Count(http.MethodGet, "intercept"))
 		is.Equal(t, 1, srv.Count(http.MethodGet, "pass"))
 
