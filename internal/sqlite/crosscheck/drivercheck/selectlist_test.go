@@ -1,0 +1,812 @@
+package drivercheck_test
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	"maragu.dev/is"
+
+	"maragu.dev/s4ql/internal/expr"
+	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
+	"maragu.dev/s4ql/internal/sqlite"
+)
+
+// excusedListedRefusal is a statement with a select list of values or aliases, or with EXISTS, that
+// s4ql refuses as its rules say, which SQLite would run: see [pair.checkListed].
+const excusedListedRefusal = "a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules"
+
+// listedStatement reports whether s is one that [pair.checkListed] judges: a select whose select list
+// has a value or an alias, or a select, an update, or a delete with EXISTS.
+func listedStatement(s stmt.Statement) bool {
+	sel, ok := s.(*stmt.Select)
+	return ok && sel.Results != nil || hasExists(s)
+}
+
+// stages of the call c: the step that fails where a run fails before it gives a row, and the one that
+// fails where it fails at a row: the Exec of an exec, the Scan of a QueryRow, and the Query and then
+// Next, through [sql.Rows.Err], of a query.
+func stages(c call) (before, at string) {
+	switch c {
+	case callExec, callExecArgument, callPrepareExec, callPrepareExecRuns, callStmtExec:
+		return "exec", "exec"
+	case callQueryRow:
+		return "scan", "scan"
+	}
+	return "query", "rows"
+}
+
+// checkListed judges the outcome got of the call c of the text src, the statement s that
+// [listedStatement] reports, with the arguments of each run, on o, where the call runs in SQLite, by
+// s4ql's rules, independently of s4ql, with what SQLite gives on o before each run, as
+// [pair.listedRun] says. A run of a write that s4ql ran runs in SQLite too, so that both sides keep
+// the same tables. It gives what is wrong, or "".
+func (p *pair) checkListed(src string, c call, s stmt.Statement, runs [][]any, got outcome, o runner) string {
+	p.tb.Helper()
+	if got.failed == "prepare" {
+		return fmt.Sprintf("%q: s4ql's Prepare gives %v, for a text whose statement its check takes", src, got)
+	}
+	if len(got.runs()) != len(runs) {
+		return fmt.Sprintf("%q with %v runs: s4ql gives %v", src, len(runs), got)
+	}
+	p.y.compared()
+	for i, r := range got.runs() {
+		r.next = nil
+		if why := p.listedRun(src, c, s, runs[i], r, o); why != "" {
+			return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and %v", src, runs[i], r.full(), why)
+		}
+	}
+	return ""
+}
+
+// listedRun judges the outcome r of one run of the call c of the text src, the statement s, with the
+// arguments args, on o, as SQLite has the tables before the run, in this order, as s4ql gives its
+// errors:
+//
+//   - Another number of arguments than SQLite counts parameters, as [pair.sqliteParameters] counts
+//     them, gives s4ql's error of the wrong number of arguments with both numbers, and an argument
+//     that s4ql does not support its refusal, as [argumentRefusal] gives it.
+//   - A text that the pinned build of SQLite does not prepare on the tables of o gives its error, as
+//     [pair.pinnedPrepare] gives it, when the statement runs.
+//   - Where s4ql's rules refuse it, as [stmttest.ArithmeticRefusals] and
+//     [stmttest.SelectListRefusals] say, it gives one of their refusals, in an order of s4ql's own,
+//     and where they do not, none.
+//   - A write in a read-only transaction gives SQLite's error.
+//   - Otherwise it fails or gives what [pair.listedOutcome] says.
+//
+// It gives what is wrong, or "".
+func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r outcome, o runner) string {
+	tb := p.tb
+	tb.Helper()
+	before, _ := stages(c)
+	if n, known := p.sqliteParameters(src, o); known && n != len(args) || !known && len(args) != s.Parameters() {
+		if !known {
+			n = s.Parameters()
+		}
+		want := fmt.Sprintf("%v: %v for a statement with %v %v", wrongArguments[:len(wrongArguments)-2], len(args), n, parameterNoun(n))
+		if r.failed != before || r.err != want {
+			return fmt.Sprintf("SQLite counts %v parameters, and s4ql's error of the wrong number is %q", n, want)
+		}
+		p.y.excused(excusedArguments)
+		return ""
+	}
+	if want := argumentRefusal(args); want != "" {
+		if r.failed != before || r.err != want {
+			return fmt.Sprintf("the rule refuses the arguments with %q", want)
+		}
+		p.y.excused(excusedArgument)
+		return ""
+	}
+	bound := boundArgs(args)
+	if want := p.pinnedPrepare(src, o); want != "" {
+		if r.failed != before || r.err != want {
+			return fmt.Sprintf("the pinned build of SQLite gives %q when it prepares the text", want)
+		}
+		p.y.reached("listed: SQLite's error when it prepares the text")
+		return ""
+	}
+	table, _ := tableWhere(s)
+	name, columns := p.columnsIn(o, table.Value)
+	refusals := slices.Concat(p.arithmeticRefusals(src, s, bound, o),
+		stmttest.SelectListRefusals(name, columns, s, bound, func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) }))
+	if len(refusals) > 0 || r.notSupported() {
+		if r.failed != before || !slices.Contains(refusals, r.err) {
+			return fmt.Sprintf("the rules refuse it with one of %q", refusals)
+		}
+		p.y.excused(excusedListedRefusal)
+		p.y.reached("listed: refused by the rules")
+		return ""
+	}
+	_, isSelect := s.(*stmt.Select)
+	if p.tx != nil && p.tx.readOnly && !isSelect {
+		_, err := o.ExecContext(tb.Context(), firstStatement(src), args...)
+		if err == nil || r.failed != before || r.err != mattnText(tb, err) {
+			return fmt.Sprintf("SQLite gives %v in the read-only transaction", err)
+		}
+		p.y.reached("listed: a write in a read-only transaction")
+		return ""
+	}
+	return p.listedOutcome(src, c, s, bound, args, r, o)
+}
+
+// listedOutcome judges the outcome r of a run of the call c of the text src, the statement s, with
+// the arguments args as SQLite binds them, and as the call gave them, raw, which s4ql's rules refuse
+// nothing of, on o, by s4ql's rules of order:
+//
+//   - The expressions without a column of the WHERE are computed first, once, as
+//     [stmttest.ConstantFailure] says.
+//   - A select of LIMIT 0 computes no subquery and gives no row.
+//   - Every other statement computes each subquery once, in the order of the text, before any row:
+//     an EXISTS as [stmttest.ExistsWalk] says, forward, by the access that the rules choose for its
+//     select, as [pair.listedAccess] gives it, and a scalar subquery as SQLite finds its rows, as
+//     [pair.subqueryRows] gives them, which fails where it finds two.
+//   - Then the rows of the statement with the values of its subqueries in their places, as
+//     [stmttest.Flatten] gives it: those of a select as [pair.listedSelect] says, and those of an
+//     update or a delete as [pair.listedWrite] says.
+//
+// It gives what is wrong, or "".
+func (p *pair) listedOutcome(src string, c call, s stmt.Statement, args, raw []any, r outcome, o runner) string {
+	tb := p.tb
+	tb.Helper()
+	before, _ := stages(c)
+	walk := p.walkQuery(o)
+	f, err := stmttest.ConstantFailure(s, args, 0, walk)
+	is.NotError(tb, err)
+	if f != nil {
+		if !gaveFailure(r, before, *f) {
+			return fmt.Sprintf("by the rules of order an expression without a column fails first, %v", f)
+		}
+		p.y.reached("listed: an expression without a column failed first")
+		return ""
+	}
+	if sel, ok := s.(*stmt.Select); ok && sel.Limited() && stmttest.BoundValue(sel.Limit, args) == int64(0) {
+		empty := r.failed == "" && len(r.rows) == 0
+		if c == callQueryRow {
+			empty = r.failed == "scan" && r.err == "no rows"
+		}
+		if !empty {
+			return "a select of LIMIT 0 computes nothing and gives no row"
+		}
+		p.y.reached("listed: a select of LIMIT 0")
+		return p.listedColumns(src, c, args, raw, r, o)
+	}
+	_, where := tableWhere(s)
+	terms := make([]stmt.Term, len(subqueriesIn(s)))
+	for j, q := range subqueriesIn(s) {
+		if !hasExistsAt(s, j) {
+			term, many, known := p.scalarOf(q, args, o)
+			if !known {
+				return fmt.Sprintf("SQLite does not give the rows of subquery %v alone", j+1)
+			}
+			if many {
+				at := where[slices.IndexFunc(where, func(c stmt.Condition) bool { return c.Value.Subquery == j+1 })].Value.Span.Start
+				if !gaveFailure(r, before, stmttest.Failure{Kind: stmttest.ErrSubqueryRows, Offset: at}) {
+					return fmt.Sprintf("by the rules subquery %v fails first, as it finds two rows", j+1)
+				}
+				p.y.reached("listed: a scalar subquery failed before any row")
+				return ""
+			}
+			terms[j] = term
+			continue
+		}
+		access := stmttest.WriteAccess{Access: stmttest.Access{Full: true}}
+		access.Columns, access.Indexes = p.tableOf(q.Table.Value, o)
+		if a, ok := p.listedAccess(&stmt.Select{Table: q.Table, Where: q.Where}, args, o); ok {
+			access.Access = a
+			access.Range, _ = stmttest.AccessRange(access.Columns, access.Indexes, a)
+		}
+		found, f, err := stmttest.ExistsWalk(&access, &stmt.Select{Table: q.Table, Where: q.Where, Limit: q.Limit}, args, 0, walk)
+		is.NotError(tb, err)
+		if f != nil {
+			if !gaveFailure(r, before, *f) {
+				return fmt.Sprintf("by the rules of order subquery %v fails first, %v", j+1, f)
+			}
+			p.y.reached("listed: EXISTS failed before any row")
+			return ""
+		}
+		terms[j] = stmt.Term{Value: stmt.Integer(map[bool]int64{false: 0, true: 1}[found])}
+		p.y.reached(fmt.Sprint("listed: EXISTS gave ", map[bool]int{false: 0, true: 1}[found]))
+	}
+	var key stmt.Name
+	if table, _ := tableWhere(s); table.Raw != "" {
+		_, columns := p.columnsIn(o, table.Value)
+		if k := slices.IndexFunc(columns, func(c stmttest.TableColumn) bool { return c.PrimaryKey }); k >= 0 {
+			key = stmt.Name{Raw: stmttest.Quote(columns[k].Name), Value: columns[k].Name}
+		}
+	}
+	flat := stmttest.Flatten(s, terms, key)
+	if sel, ok := flat.(*stmt.Select); ok {
+		return p.listedSelect(src, c, sel, args, raw, r, o)
+	}
+	return p.listedWrite(src, c, s, flat, terms, key, args, raw, r, o)
+}
+
+// hasExistsAt reports whether the subquery of the index j of s is of EXISTS.
+func hasExistsAt(s stmt.Statement, j int) bool {
+	if sel, ok := s.(*stmt.Select); ok && slices.ContainsFunc(sel.Results, func(r stmt.ResultColumn) bool {
+		return r.Value.Expression.Kind == stmt.ExprExists && r.Value.Expression.Subquery == j+1
+	}) {
+		return true
+	}
+	_, where := tableWhere(s)
+	return slices.ContainsFunc(where, func(c stmt.Condition) bool { return c.Operator == stmt.OpExists && c.Value.Subquery == j+1 })
+}
+
+// gaveFailure reports whether the run r failed at the step stage with the failure f, as the rules of
+// order find it: `string or blob too big` for a text that is too long, and otherwise s4ql's evaluation
+// error of the kind of f at its offset, at its operator, but for a subquery that found two rows.
+func gaveFailure(r outcome, stage string, f stmttest.Failure) bool {
+	if r.failed != stage {
+		return false
+	}
+	if f.Kind == expr.ErrTooLong {
+		return strings.HasSuffix(r.err, "string or blob too big")
+	}
+	e, ok := stmttest.EvaluationOf(r.err)
+	return ok && e.Kind == f.Kind && e.Span.Start == f.Offset && (f.Kind == stmttest.ErrSubqueryRows || e.Op.String() == f.Op.String())
+}
+
+// scalarOf the scalar subquery q, with the arguments args of its statement as SQLite binds them, on
+// o: the value that SQLite finds for it, NULL where it finds no row, as a literal, whether it finds
+// two rows or more, after its LIMIT, and whether its rows are known, as [pair.subqueryRows] says.
+func (p *pair) scalarOf(q stmt.Select, args []any, o runner) (stmt.Term, bool, bool) {
+	tb := p.tb
+	tb.Helper()
+	rows, known := p.subqueryRows(q, args, o)
+	switch {
+	case !known:
+		return stmt.Term{}, false, false
+	case len(rows) > 1:
+		return stmt.Term{}, true, true
+	case len(rows) == 0:
+		return stmt.Term{Value: stmt.Null{}}, false, true
+	}
+	text, bound := stmttest.SelectText(&stmt.Select{Table: q.Table, Columns: q.Columns, Where: q.Where}, args, orderByClause(q.OrderBy))
+	var v any
+	is.NotError(tb, o.QueryRowContext(tb.Context(), text, bound...).Scan(&v))
+	return stmttest.LiteralTerm(v), false, true
+}
+
+// listedAccess of the select s, with the arguments args as SQLite binds them, on o: the access that
+// [stmttest.ChosenAccess] chooses for its table, its indexes, its ORDER BY as [stmttest.AccessOrder]
+// resolves its aliases, and those of its conditions that may serve an access, each with a literal
+// value, an expression without a column with the value that SQLite gives it, as the engine reads a
+// condition that is not computed for each row; or false where the rules choose none.
+func (p *pair) listedAccess(s *stmt.Select, args []any, o runner) (stmttest.Access, bool) {
+	tb := p.tb
+	tb.Helper()
+	chosen := &stmt.Select{Table: s.Table, OrderBy: s.OrderBy}
+	if s.Results != nil {
+		chosen.OrderBy = stmttest.AccessOrder(s)
+	}
+	if s.Limited() {
+		chosen.Limit = stmttest.LiteralTerm(stmttest.BoundValue(s.Limit, args))
+	}
+	for _, c := range s.Where {
+		if c.Expression.Present() || c.Value.Expression.HasColumn() {
+			continue
+		}
+		switch {
+		case c.Value.Expression.Present():
+			text, bound := stmttest.ExpressionText(c.Value.Expression, args)
+			var v any
+			if err := o.QueryRowContext(tb.Context(), "select "+text, bound...).Scan(&v); err != nil {
+				return stmttest.Access{}, false
+			}
+			c.Value = stmttest.LiteralTerm(v)
+		case c.Operator != stmt.OpIsNull && c.Operator != stmt.OpIsNotNull:
+			c.Value = stmttest.LiteralTerm(stmttest.BoundValue(c.Value, args))
+		}
+		chosen.Where = append(chosen.Where, c)
+	}
+	columns, indexes := p.tableOf(s.Table.Value, o)
+	return stmttest.ChosenAccess(columns, indexes, chosen, nil)
+}
+
+// tableOf the name on o: the columns of the table, in its order, and its indexes, in the order in
+// which they were created, each with the directions of its columns; or nil for a table that o does
+// not have.
+func (p *pair) tableOf(name string, o runner) ([]stmttest.TableColumn, []stmttest.TableIndex) {
+	tb := p.tb
+	tb.Helper()
+	table, columns := p.columnsIn(o, name)
+	rows, err := o.QueryContext(tb.Context(), `select m.name, x.cid, x."desc" from sqlite_schema m, pragma_index_xinfo(m.name) x
+		where m.type = 'index' and m.sql is not null and m.tbl_name = ? and x.key order by m.rowid, x.seqno`, table)
+	is.NotError(tb, err)
+	defer func() { is.NotError(tb, rows.Close()) }()
+	var indexes []stmttest.TableIndex
+	for rows.Next() {
+		var index string
+		var c stmttest.IndexKeyColumn
+		is.NotError(tb, rows.Scan(&index, &c.Position, &c.Descending))
+		if len(indexes) == 0 || indexes[len(indexes)-1].Name != index {
+			indexes = append(indexes, stmttest.TableIndex{Name: index})
+		}
+		indexes[len(indexes)-1].Columns = append(indexes[len(indexes)-1].Columns, c)
+	}
+	is.NotError(tb, rows.Err())
+	return columns, indexes
+}
+
+// walkQuery gives the query of the walks of [stmttest]: a select on o, whose rows it gives each as
+// its values joined by a comma, an integer as its digits, NULL as null, a real as "real" and its
+// digits, a text in quotes, and a blob in hex, or SQLite's error.
+func (p *pair) walkQuery(o runner) func(src string, args []any) ([]string, error) {
+	return func(src string, args []any) ([]string, error) {
+		tb := p.tb
+		rows, err := o.QueryContext(tb.Context(), src, args...)
+		if err != nil {
+			return nil, errors.New(mattnText(tb, err))
+		}
+		defer func() { is.NotError(tb, rows.Close()) }()
+		names, err := rows.Columns()
+		is.NotError(tb, err)
+		var out []string
+		for rows.Next() {
+			values := make([]any, len(names))
+			dest := make([]any, len(names))
+			for i := range values {
+				dest[i] = &values[i]
+			}
+			is.NotError(tb, rows.Scan(dest...))
+			texts := make([]string, len(values))
+			for i, v := range values {
+				switch v := v.(type) {
+				case nil:
+					texts[i] = "null"
+				case int64:
+					texts[i] = fmt.Sprint(v)
+				case float64:
+					texts[i] = "real " + strconv.FormatFloat(v, 'g', -1, 64)
+				case []byte:
+					texts[i] = fmt.Sprintf("x'%X'", v)
+				default:
+					texts[i] = strconv.Quote(fmt.Sprint(v))
+				}
+			}
+			out = append(out, strings.Join(texts, ","))
+		}
+		if err := rows.Err(); err != nil {
+			return nil, errors.New(mattnText(tb, err))
+		}
+		return out, nil
+	}
+}
+
+// pinnedPrepare of the first statement of src in the pinned build of SQLite, which s4ql runs, on an
+// empty database with the schema of o: its error, as [mattnText] writes one, or "" where it prepares
+// the statement. mattn's build reads a name in double quotes that is no column as a string, where the
+// pinned build gives `no such column`.
+func (p *pair) pinnedPrepare(src string, o runner) string {
+	tb := p.tb
+	tb.Helper()
+	conn, err := sqlite.Open(":memory:")
+	is.NotError(tb, err)
+	defer func() { is.NotError(tb, conn.Close()) }()
+	rows, err := o.QueryContext(tb.Context(), "select sql from sqlite_schema where sql is not null order by rowid")
+	is.NotError(tb, err)
+	var schema []string
+	for rows.Next() {
+		var text string
+		is.NotError(tb, rows.Scan(&text))
+		schema = append(schema, text)
+	}
+	is.NotError(tb, rows.Err())
+	is.NotError(tb, rows.Close())
+	for _, text := range schema {
+		s, _, err := conn.PrepareFirst(text)
+		is.NotError(tb, err)
+		_, err = s.Step()
+		is.NotError(tb, err)
+		is.NotError(tb, s.Finalize())
+	}
+	s, _, err := conn.PrepareFirst(firstStatement(src))
+	if e, ok := errors.AsType[*sqlite.Error](err); ok {
+		return fmt.Sprint(int(e.Code)&0xff, "/", int(e.Code), ": ", e.Message)
+	}
+	is.NotError(tb, err)
+	is.NotError(tb, s.Finalize())
+	return ""
+}
+
+// sqliteParameters of the first statement of src, as SQLite counts them on o, and whether SQLite
+// prepares it there: database/sql gives the count of mattn's statement in its error of another number
+// of arguments, before it runs the statement.
+func (p *pair) sqliteParameters(src string, o runner) (int, bool) {
+	tb := p.tb
+	tb.Helper()
+	ps, err := o.PrepareContext(tb.Context(), firstStatement(src))
+	if err != nil {
+		return 0, false
+	}
+	defer func() { is.NotError(tb, ps.Close()) }()
+	_, err = ps.QueryContext(tb.Context(), make([]any, 1001)...)
+	var n, given int
+	if _, scanned := fmt.Sscanf(fmt.Sprint(err), "sql: expected %d arguments, got %d", &n, &given); scanned != nil || given != 1001 {
+		tb.Fatalf("%q: database/sql gives %v for 1001 arguments", src, err)
+	}
+	return n, true
+}
+
+// listedColumns judges the names and the database types of the columns of the run r of a query of
+// the call c of src, with the arguments args, raw as the call gave them, that succeeded: SQLite's.
+func (p *pair) listedColumns(src string, c call, args, raw []any, r outcome, o runner) string {
+	if c == callQueryRow || r.failed != "" || r.columns == "" && r.types == "" && r.affected != "" {
+		return ""
+	}
+	want := run(p.tb, o, callQuery, firstStatement(src), [][]any{raw}, mattnText)
+	if want.failed != "" {
+		p.tb.Fatalf("%q with %#v: SQLite gives %v", src, args, want)
+	}
+	if r.columns != want.columns || r.types != want.types {
+		return fmt.Sprintf("the columns are %q of types %q, and SQLite's %q of types %q", r.columns, r.types, want.columns, want.types)
+	}
+	return ""
+}
+
+// listedSelect judges the run r, of the call c of src, of the select f, flat, without subqueries,
+// with the arguments args as SQLite binds them, and raw as the call gave them, on o, by s4ql's rules
+// of order, on the access that the rules choose for it, as [pair.listedAccess] gives it, read in each
+// direction that s4ql may draw for it: in the one of an access that delivers the ORDER BY, and either
+// otherwise.
+//
+//   - The access reads the rows of its range in the order of its key, or in its reverse, or, where it
+//     sorts them, in the order of the ORDER BY and then of the primary key, or of its reverse. On each
+//     row the WHERE is computed, as [stmttest.RowWalk.Where] says.
+//   - Without an ORDER BY of an alias of an expression, each row that the WHERE holds for is given as
+//     it is read, and its result columns are computed then, in the order of the text, as
+//     [stmttest.RowWalk.Values] says, until the LIMIT has as many rows.
+//   - With one, the key of each such expression is computed for every row that the WHERE holds for,
+//     in the order of the ORDER BY, before any row is given; the rows are sorted by the ORDER BY, and
+//     then by the primary key, or its reverse, and the other result columns are computed as each row
+//     is given, until the LIMIT has as many rows.
+//
+// The rows that come before a failure, or all of them, must be SQLite's, in that order, each with
+// its values of their Go types, and the failure the first that the walk finds, as
+// [pair.listedGiven] says. A select without FROM gives its one row so.
+func (p *pair) listedSelect(src string, c call, f *stmt.Select, args, raw []any, r outcome, o runner) string {
+	tb := p.tb
+	tb.Helper()
+	limit := int64(-1)
+	if f.Limited() {
+		limit = stmttest.BoundValue(f.Limit, args).(int64)
+	}
+	rw := stmttest.NewRowWalk(0)
+	walk := p.walkQuery(o)
+	// keyed are the items of the select list that the ORDER BY sorts by through their alias, and keys
+	// their expressions, in the order of the ORDER BY.
+	keyed := map[int]bool{}
+	var keys []stmt.Expression
+	for _, ob := range f.OrderBy {
+		if ob.Result > 0 && f.Results[ob.Result-1].Value.Expression.Present() {
+			keyed[ob.Result-1] = true
+			keys = append(keys, f.Results[ob.Result-1].Value.Expression)
+		}
+	}
+	var listed []stmt.Expression
+	var texts []string
+	var textArgs []any
+	for k, rc := range f.Results {
+		switch {
+		case rc.Star:
+			texts = append(texts, "*")
+		case rc.Column.Raw != "":
+			texts = append(texts, stmttest.Quote(rc.Column.Value))
+		default:
+			text, bound := stmttest.TermText(rc.Value, nil, args)
+			texts, textArgs = append(texts, text), append(textArgs, bound...)
+			if !keyed[k] {
+				listed = append(listed, rc.Value.Expression)
+			}
+		}
+	}
+	if f.Results == nil {
+		texts = []string{"*"}
+		if f.Columns != nil {
+			texts = nil
+			for _, n := range f.Columns {
+				texts = append(texts, stmttest.Quote(n.Value))
+			}
+		}
+	}
+	results, resultArgs := rw.Values(listed, args)
+	if !f.HasTable() {
+		codes, err := walk("select "+results, resultArgs)
+		is.NotError(tb, err)
+		want := run(tb, o, callQuery, "select "+strings.Join(texts, ", "), [][]any{textArgs}, mattnText)
+		kind, why := p.listedGiven(src, c, args, raw, r, rw, codes, want, limit, o)
+		if why == "" {
+			p.y.reached("listed: a select without FROM")
+			p.y.reached(kind)
+		}
+		return why
+	}
+	columns, indexes := p.tableOf(f.Table.Value, o)
+	a, ok := p.listedAccess(f, args, o)
+	if !ok {
+		return "the rules choose no access for it"
+	}
+	directions := []bool{false, true}
+	if a.Delivered || a.Get || a.None {
+		directions = []bool{a.Backward}
+	}
+	var primary []string
+	for _, col := range columns {
+		if col.PrimaryKey {
+			primary = append(primary, stmttest.Quote(col.Name))
+		}
+	}
+	where, whereArgs := rw.Where(f.Where, args)
+	from := " from " + stmttest.Quote(f.Table.Value)
+	var whys []string
+	for _, backward := range directions {
+		rangeText, rangeArgs, read, ok := stmttest.AccessText(columns, indexes, a, backward)
+		if !ok {
+			tb.Fatalf("%q: the access %v of the rules", src, a)
+		}
+		tie := slices.Clone(primary)
+		if backward {
+			for i := range tie {
+				tie[i] += " desc"
+			}
+		}
+		if keys == nil && a.Sorted {
+			var by []string
+			for _, ob := range f.OrderBy {
+				name := stmttest.OrderedName(f, ob)
+				if name.Raw == "" {
+					continue
+				}
+				term := stmttest.Quote(name.Value)
+				if ob.Descending {
+					term += " desc"
+				}
+				by = append(by, term)
+			}
+			read = " order by " + strings.Join(append(by, tie...), ", ")
+		}
+		passing, passingArgs := " where ("+where+") = 0", whereArgs
+		if rangeText != "" {
+			passing, passingArgs = rangeText+" and ("+where+") = 0", slices.Concat(rangeArgs, whereArgs)
+		}
+		var kind, why string
+		if keys == nil {
+			// The WHERE and then the select list of each row, in the order of the access, as it is given.
+			walked, err := walk("select "+where+", "+results+from+rangeText+read, slices.Concat(whereArgs, resultArgs, rangeArgs))
+			is.NotError(tb, err)
+			var codes []string
+			for _, row := range walked {
+				w, rest, _ := strings.Cut(row, ",")
+				if w == "null" {
+					continue
+				}
+				if w != "0" {
+					codes = append(codes, w)
+					break
+				}
+				codes = append(codes, rest)
+			}
+			want := run(tb, o, callQuery, "select "+strings.Join(texts, ", ")+from+passing+read, [][]any{slices.Concat(textArgs, passingArgs)}, mattnText)
+			kind, why = p.listedGiven(src, c, args, raw, r, rw, codes, want, limit, o)
+		} else {
+			kind, why = p.listedSorted(src, c, f, args, raw, r, rw, o, sorted{
+				where: where, whereArgs: whereArgs, from: from, rangeText: rangeText, rangeArgs: rangeArgs, read: read,
+				passing: passing, passingArgs: passingArgs, keys: keys, tie: tie, results: results, resultArgs: resultArgs,
+				texts: texts, textArgs: textArgs, limit: limit,
+			})
+		}
+		if why == "" {
+			p.y.reached(kind)
+			return ""
+		}
+		whys = append(whys, fmt.Sprintf("read %v by %v: %v", map[bool]string{false: "forward", true: "backward"}[backward], a, why))
+	}
+	return strings.Join(whys, "; and ")
+}
+
+// sorted holds the texts of the queries of [pair.listedSorted], as [pair.listedSelect] builds them.
+type sorted struct {
+	where, from, rangeText, read, passing, results string
+	whereArgs, rangeArgs, passingArgs, resultArgs  []any
+	keys                                           []stmt.Expression
+	tie, texts                                     []string
+	textArgs                                       []any
+	limit                                          int64
+}
+
+// listedSorted is [pair.listedSelect] of a select f with an ORDER BY of an alias of an expression,
+// with the texts of q, whose keys are computed for every row that the WHERE holds for, in the order of
+// the access, before any row is given. It gives the kind of the outcome and what is wrong, or "".
+func (p *pair) listedSorted(src string, c call, f *stmt.Select, args, raw []any, r outcome, rw *stmttest.RowWalk, o runner, q sorted) (string, string) {
+	tb := p.tb
+	tb.Helper()
+	walk := p.walkQuery(o)
+	keyCodes, keyArgs := rw.Values(q.keys, args)
+	walked, err := walk("select "+q.where+", case when ("+q.where+") = 0 then "+keyCodes+" end"+q.from+q.rangeText+q.read,
+		slices.Concat(q.whereArgs, q.whereArgs, keyArgs, q.rangeArgs))
+	is.NotError(tb, err)
+	for _, row := range walked {
+		w, k, _ := strings.Cut(row, ",")
+		for _, code := range []string{w, k} {
+			if code != "null" && code != "0" {
+				_, why := p.listedGiven(src, c, args, raw, r, rw, []string{code}, outcome{}, -1, o)
+				return "listed: a key of the sort failed", why
+			}
+		}
+	}
+	var by []string
+	var orderArgs []any
+	for _, ob := range f.OrderBy {
+		var term string
+		switch name := stmttest.OrderedName(f, ob); {
+		case ob.Result > 0 && f.Results[ob.Result-1].Value.Expression.Present():
+			text, bound := stmttest.ExpressionText(f.Results[ob.Result-1].Value.Expression, args)
+			term, orderArgs = text, append(orderArgs, bound...)
+		case name.Raw == "":
+			continue
+		default:
+			term = stmttest.Quote(name.Value)
+		}
+		if ob.Descending {
+			term += " desc"
+		}
+		by = append(by, term)
+	}
+	given := " order by " + strings.Join(append(by, q.tie...), ", ")
+	codes, err := walk("select "+q.results+q.from+q.passing+given, slices.Concat(q.resultArgs, q.passingArgs, orderArgs))
+	is.NotError(tb, err)
+	want := run(tb, o, callQuery, "select "+strings.Join(q.texts, ", ")+q.from+q.passing+given, [][]any{slices.Concat(q.textArgs, q.passingArgs, orderArgs)}, mattnText)
+	kind, why := p.listedGiven(src, c, args, raw, r, rw, codes, want, q.limit, o)
+	if why == "" {
+		p.y.reached("listed: a select sorted by an alias of an expression")
+	}
+	return kind, why
+}
+
+// listedGiven judges the run r of the call c of src, with the arguments args as SQLite binds them,
+// and raw as the call gave them, of a select whose rows, in the order in which they are given, have
+// the codes of the walk rw, "null" for a row whose result columns all succeed, and otherwise the code
+// of its first failure, which ends the walk, and are SQLite's rows of want, up to the LIMIT of limit
+// rows, or none where it is negative. A query gives the rows before the failure, each with its values
+// of their Go types, and fails at Next; a QueryRow computes its first row only, and gives it, its
+// failure, or no rows; an Exec computes every row and gives SQLite's count of changes on a pinned
+// connection or in a transaction. It gives the kind of the outcome and what is wrong, or "".
+func (p *pair) listedGiven(src string, c call, args, raw []any, r outcome, rw *stmttest.RowWalk, codes []string, want outcome, limit int64, o runner) (string, string) {
+	if want.failed != "" {
+		p.tb.Fatalf("%q with %#v: the rows of the rules: %v", src, args, want)
+	}
+	_, at := stages(c)
+	if c == callQueryRow && (limit < 0 || limit > 1) && want.columns != "" {
+		limit = 1
+	}
+	wanted := want.pairs()
+	for n, code := range codes {
+		if limit >= 0 && int64(n) >= limit {
+			break
+		}
+		if code == "null" {
+			continue
+		}
+		number, err := strconv.Atoi(code)
+		if err != nil {
+			p.tb.Fatalf("%q: a code %q of the walk", src, code)
+		}
+		f := rw.Failure(number)
+		if !gaveFailure(r, at, f) {
+			return "", fmt.Sprintf("by the rules of order the first failure is %v, after %v rows", f, n)
+		}
+		if at == "rows" && !slices.Equal(r.before, wanted[:min(n, len(wanted))]) {
+			return "", fmt.Sprintf("s4ql gives the rows %v before its failure, and the rules %v", r.before, wanted[:min(n, len(wanted))])
+		}
+		return fmt.Sprint("listed: a failure ", map[bool]string{true: "at the first row", false: "at a later row"}[n == 0]), ""
+	}
+	if limit >= 0 && int64(len(wanted)) > limit {
+		wanted, want.rows = wanted[:limit], want.rows[:limit]
+	}
+	kind := map[bool]string{true: "listed: no row", false: "listed: rows"}[len(wanted) == 0]
+	switch c {
+	case callQueryRow:
+		switch {
+		case len(want.rows) == 0 && (r.failed != "scan" || r.err != "no rows"):
+			return "", "by the rules it gives no row"
+		case len(want.rows) > 0 && (r.failed != "" || !slices.Equal(r.rows, want.rows[:1])):
+			return "", fmt.Sprintf("by the rules it gives the row %v", want.rows[0])
+		}
+		return kind, ""
+	case callExec, callExecArgument, callPrepareExec, callPrepareExecRuns, callStmtExec:
+		if r.failed != "" {
+			return "", "by the rules of order the select fails nowhere"
+		}
+		if _, ok := o.(inTx); ok || p.pinned {
+			var changes, id int64
+			is.NotError(p.tb, o.QueryRowContext(p.tb.Context(), "select changes(), last_insert_rowid()").Scan(&changes, &id))
+			if r.affected != fmt.Sprint(changes) || r.lastID != fmt.Sprint(id) {
+				return "", fmt.Sprintf("SQLite counts %v changes and the last insert id %v", changes, id)
+			}
+		}
+		p.y.reached("listed: a select through Exec")
+		return kind, ""
+	}
+	if r.failed != "" {
+		return "", "by the rules of order the select fails nowhere"
+	}
+	if got := r.pairs(); !slices.Equal(got, wanted) {
+		return "", fmt.Sprintf("s4ql gives the rows %v, and the rules, in their order, %v", got, wanted)
+	}
+	return kind, p.listedColumns(src, c, args, raw, r, o)
+}
+
+// listedWrite judges the run r, of the call c of src, of the update or the delete s, flat without
+// subqueries, whose subqueries give terms, as [stmttest.Flatten] takes them with the key, with the arguments args as SQLite binds them, and raw as the call gave them, on o, by
+// s4ql's rules of order, as [stmttest.FirstFailure] walks its rows by the access that the rules
+// choose for its WHERE, as [pair.listedAccess] gives it, in two passes, as s4ql reads a write with a
+// subquery: s4ql's evaluation error must be the walk's first failure, and so must a NOT NULL
+// constraint that s4ql gives. Where the walk finds none, the run runs in SQLite, and must give what
+// SQLite gives. An update that sets the key and fails with `UNIQUE constraint failed` after it
+// changed a row before the walk's first failure is not judged: the walk does not look up its new key.
+func (p *pair) listedWrite(src string, c call, s, flat stmt.Statement, terms []stmt.Term, key stmt.Name, args, raw []any, r outcome, o runner) string {
+	tb := p.tb
+	tb.Helper()
+	before, _ := stages(c)
+	var access *stmttest.WriteAccess
+	// The select of the WHERE of s, whose parameters are numbered with those of its subqueries, which
+	// flat leaves out, with their values in their places.
+	if sel, selArgs := stmttest.SelectOf(s, args); sel != nil {
+		if a, ok := p.listedAccess(stmttest.Flatten(sel, terms, key).(*stmt.Select), selArgs, o); ok {
+			columns, indexes := p.tableOf(sel.Table.Value, o)
+			guard, _ := stmttest.AccessRange(columns, indexes, a)
+			access = &stmttest.WriteAccess{Columns: columns, Indexes: indexes, Access: a, Range: guard, TwoPass: true}
+		}
+	}
+	walked, err := stmttest.FirstFailure(access, flat, args, 0, p.walkQuery(o))
+	if errors.Is(err, stmttest.ErrNoAccess) {
+		return "the rules choose no access for its WHERE"
+	}
+	is.NotError(tb, err)
+	f := walked.First
+	_, isUpdate := flat.(*stmt.Update)
+	switch {
+	case evaluated(r):
+		if f == nil || f.Kind == nil || !gaveFailure(r, before, *f) {
+			return fmt.Sprintf("by the rules of order the first failure is %v", f)
+		}
+		p.y.reached("listed: a write failed by the rules")
+		return ""
+	case f != nil && f.Kind == nil && r.failed == before && strings.HasPrefix(r.err, "19/1299: ") && strings.HasSuffix(r.err, "."+f.NotNull):
+		p.y.reached("listed: a write failed by the rules")
+		return ""
+	case f != nil && isUpdate && f.Changed > 0 && r.failed == before && strings.Contains(r.err, "UNIQUE constraint failed"):
+		p.y.reached("listed: loose, an update that changed its key failed with UNIQUE")
+		return ""
+	case f != nil:
+		return fmt.Sprintf("by the rules of order %v was due", f)
+	}
+	// One run, prepared where it runs: mattn's Prepare outside a transaction would look the names up
+	// in the tables there, and s4ql's Prepare looks up none.
+	single := c
+	switch c {
+	case callPrepareExecRuns, callStmtExec:
+		single = callPrepareExec
+	case callStmtQuery:
+		single = callPrepareQuery
+	}
+	first := firstStatement(src)
+	var w outcome
+	if returns(s) {
+		w = execByQuery(tb, o, single, first, [][]any{raw})
+	} else {
+		w = run(tb, o, single, first, [][]any{raw}, mattnText)
+	}
+	w.call, r.call = "", ""
+	if c == callQueryRow && r.failed == "" && w.failed == "" && len(r.rows) == 1 && slices.Contains(w.rows, r.rows[0]) {
+		w.rows = r.rows
+	}
+	if got, want := p.poolAffected(s, r), p.poolAffected(s, w); got.full() != want.full() {
+		return fmt.Sprintf("SQLite gives %v", want.full())
+	}
+	p.y.reached("listed: a write as SQLite runs it")
+	return ""
+}
