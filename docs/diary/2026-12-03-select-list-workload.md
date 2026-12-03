@@ -47,3 +47,54 @@ Numbering: the hooks number the subqueries in the order they draw them (`Sequenc
 ### Future work
 
 The judgement of `TestDifferential`, the next step.
+
+## Step 2: the judgement by rules
+
+**Author:** builder (select-list-workload)
+
+### Prompt Context
+
+**Verbatim prompt:** (as in step 1) "`TestDifferential` judges every form exactly, by rules and not by the loose excuses", tighten the fuzzed pair, add kinds, prove each kind and rule by removing shapes and planting faults, and run the long runs.
+**Interpretation:** Replace the engine pair's loose routes for the select list and EXISTS with one judge that computes, from SQLite's state and s4ql's rules alone, what each instance must give.
+**Inferred intent:** Trust in correctness of the new select list: every outcome justified by a rule, not by "SQLite gives rows and s4ql some error".
+
+### What I did
+
+- `/internal/engine/selectlist_test.go`: `pair.checkListed` and its helpers (`listedOutcome`, `subqueryOutcomes`, `flattenListed`, `listedRows`, `listedExec`, `listedGiven`, `accessRange`, `oracle.columnNames`). `pair.step` sends every statement with a select list or EXISTS there; `checkSelectList`, `checkExists`, and the three excuses are gone.
+- `/internal/sql/stmt/stmttest/selectlist.go`: `SelectListRefusals`, `RowWalk`, `ExistsWalk` (with LIMIT 0), and `Sequence.divisionAtRow`, a value that fails at the row of a stored value. `/internal/sql/stmt/stmttest/rule.go`: the texts of comparisons, tests for NULL, and EXISTS; `OrderedName`; `AccessOrder`, which `ChosenAccess` now uses.
+- `/internal/engine/differential_test.go`: `answer.before`, the rows given before an iteration error; `pair.listedTooBig`; the profile runs twice as many sequences. Kinds of `listed:` outcomes in `/internal/engine/testdata/reached/TestDifferential.kinds`, a third of their totals; both `.tsv` files recounted.
+- Planted two faults in the engine and saw `TestDifferential` fail at the default size, then took them out: rows of a sort given in scan order (`sortRows`, seed 273: "the engine gives the rows [...], and the rules, in their order, [...]"), and `exists` reading past its first passing row (`build.exists`, seed 369: "by the rules of order subquery 2 fails first, s4ql: division by zero").
+
+### Why
+
+Each excuse let any refusal, evaluation error, or text too long pass where SQLite gave rows; the judge now names the one failure the rules allow, and the rows before it.
+
+### What worked
+
+The walk queries of `stmttest` (`FirstFailure`, `ConstantFailure`) carried over to rows of a select with small additions; the engine's reported access made the order of a select's rows exact.
+
+### What didn't work
+
+- The first runs panicked in `stmttest.WhereCases` (`index out of range [0] with length 0`, `/internal/sql/stmt/stmttest/rule.go:836`): `pair.reach` does not know EXISTS or the refusals of a select list, so the judge calls it only for statements with neither.
+- `differential_test.go:3319`: "the engine chooses a scan, and the model a scan of the index ... sorted": the access model read an `order by` of an alias as a column. Fixed with `AccessOrder`.
+- "the engine reports no access of a select that failed on no subquery": an exec of a select reports none; `engine.AccessOf` then panicked ("engine: a scan of a table of AccessOf") on a statement with EXISTS, so the judge re-runs the call as a query instead.
+- "SQLite counts 1 changes, and the engine's results 0" after `UPDATE ... SET abort = NULL` on a NOT NULL column: the judge had restored the count from before the statement after its rollback, where SQLite sets it to 0 on a broken constraint.
+- `TestConn_differential`: `Expected "", but got "8/8: attempt to write a readonly database"`: `oracle.setChanges` writes a temporary table, which a read-only transaction refuses; the judge of a read-only write no longer runs in a savepoint.
+- "the engine does not support a statement that the pass supports: s4ql: not supported: column named twice": the area's faults of ORDER BY were marked supported.
+- `FuzzSQL/seed#427` panicked in `expressionClass` on a parameter without an argument; `SelectListRefusals` gives none for another number of arguments.
+
+### What I learned
+
+The tally file of `TestDifferential` holds only the kinds listed in its `.kinds` file, besides the excuses.
+
+### What was tricky
+
+A failure at a later row is rare: most selects of the area meet empty or one-row tables, and stored values far from 0 overflowed the subtraction at every row.
+
+### What warrants review
+
+`listedRows`: the read order for a sorted access without keys, and the argument order of the walk queries. The counting of changes in `checkListed`.
+
+### Future work
+
+See the Open items of step 4 in `/docs/todo/select-list.md`: the remaining planted faults, the long runs, `FuzzSQL` for 90 s, and the self-review.
