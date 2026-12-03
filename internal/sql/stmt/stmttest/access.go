@@ -20,6 +20,9 @@ func LiteralTerm(v any) stmt.Term {
 	case string:
 		return stmt.Term{Value: stmt.Text(v)}
 	case []byte:
+		if v == nil {
+			return stmt.Term{Value: stmt.Blob{}}
+		}
 		return stmt.Term{Value: stmt.Blob(v)}
 	case nil:
 		return stmt.Term{Value: stmt.Null{}}
