@@ -142,6 +142,22 @@ func walkNames(columns []TableColumn, e stmt.Expression, missing **stmt.Name) (s
 	return stmt.Name{}, false
 }
 
+// resultMissing reports whether a result column of the select s names a column that the table of the
+// columns does not have, alone or in an expression, which SQLite refuses with `no such column`.
+// [MissingColumn] looks at [stmt.Select.Columns] only.
+func resultMissing(columns []TableColumn, s *stmt.Select) bool {
+	for _, r := range s.Results {
+		names := expressionNames(r.Value.Expression)
+		if r.Column.Raw != "" {
+			names = append(names, r.Column)
+		}
+		if slices.ContainsFunc(names, func(n stmt.Name) bool { return ColumnOf(columns, n) < 0 }) {
+			return true
+		}
+	}
+	return false
+}
+
 // MissingColumn of the select s of the table of the columns, in the order of the table: the name
 // that SQLite's `no such column` names, and true, or false if the table has every column that s
 // names. SQLite looks the select list up first, in its order, and then the conditions, in the order
@@ -1065,7 +1081,7 @@ func SetCases(columns []TableColumn, u *stmt.Update, args []any) []string {
 // on the value that the subquery gives, and for one with an expression, which [HasExpression]
 // reports.
 func KeyAccess(columns []TableColumn, s *stmt.Select, args []any) string {
-	if _, missing := MissingColumn(columns, s); HasExpression(s) || missing || len(args) != s.Parameters() || ConditionRule("t", columns, s, args) != "" || s.Subqueries != nil {
+	if _, missing := MissingColumn(columns, s); HasExpression(s) || missing || resultMissing(columns, s) || len(args) != s.Parameters() || ConditionRule("t", columns, s, args) != "" || s.Subqueries != nil {
 		return ""
 	}
 	type bound struct {
@@ -1226,16 +1242,10 @@ type Access struct {
 // with an expression, which [HasExpression] reports, and for a name of its select list that is no
 // column of the table. The ORDER BY is the one that [AccessOrder] gives.
 func ChosenAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, args []any) (Access, bool) {
+	if resultMissing(columns, s) {
+		return Access{}, false
+	}
 	if s.Results != nil {
-		for _, r := range s.Results {
-			names := expressionNames(r.Value.Expression)
-			if r.Column.Raw != "" {
-				names = append(names, r.Column)
-			}
-			if slices.ContainsFunc(names, func(n stmt.Name) bool { return ColumnOf(columns, n) < 0 }) {
-				return Access{}, false
-			}
-		}
 		resolved := *s
 		resolved.OrderBy = AccessOrder(s)
 		s = &resolved

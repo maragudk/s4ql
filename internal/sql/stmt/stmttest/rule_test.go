@@ -676,11 +676,12 @@ func TestChosenAccess(t *testing.T) {
 			is.True(t, !ok, src)
 		}
 		for _, src := range []string{"select * from t where x = 1", "select * from t where a = 'x'", "select * from t where a = ?",
-			"select x, 1 as n from t order by a", "select a, x + 1 from t order by a", "select a = x from t"} {
+			"select x, 1 as n from t order by a", "select a, x + 1 from t order by a", "select a = x from t", "select *, x from t where k = 1"} {
 			s, err := stmt.Check(src)
 			is.NotError(t, err)
 			_, ok := stmttest.ChosenAccess(columns, indexes, s.(*stmt.Select), nil)
 			is.True(t, !ok, src)
+			is.Equal(t, "", stmttest.KeyAccess(columns, s.(*stmt.Select), nil), src)
 		}
 	})
 }
