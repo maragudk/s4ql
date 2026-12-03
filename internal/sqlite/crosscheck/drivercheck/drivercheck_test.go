@@ -6484,9 +6484,6 @@ func TestGenerated(t *testing.T) {
 	runs := map[string]map[string]int{}
 	var names []string
 	for _, p := range stmttest.Profiles {
-		if only := os.Getenv("S4QL_ONLY"); only != "" && only != p.Name {
-			continue
-		}
 		y := tally{}
 		runs[p.Name], names = y, append(names, p.Name)
 		n := generatedOf(p)
