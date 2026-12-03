@@ -222,7 +222,7 @@ func (q *Sequence) results(table stmt.Name) ([]stmt.ResultColumn, bool) {
 		var rc stmt.ResultColumn
 		switch k := r.IntN(16); {
 		case without:
-			rc.Value = q.listValue(r, table, nil)
+			rc.Value = q.listValue(r, table, nil, false)
 		case k == 0:
 			rc.Star = true
 		case k < 4:
@@ -234,7 +234,7 @@ func (q *Sequence) results(table stmt.Name) ([]stmt.ResultColumn, bool) {
 		case k == 4 && i > 0:
 			rc = list[r.IntN(i)]
 		default:
-			rc.Value = q.listValue(r, table, shape)
+			rc.Value = q.listValue(r, table, shape, false)
 		}
 		if !rc.Star && r.IntN(2) == 0 {
 			rc.Alias.Raw = q.alias(r, shape, list)
@@ -284,22 +284,27 @@ func (q *Sequence) alias(r Rand, shape []stmt.Column, list []stmt.ResultColumn) 
 }
 
 // listValue of a result column of a select of table, whose columns are those of the shape, or none
-// for a select without FROM: a literal or a ?, arithmetic, text, a comparison, a test for NULL, or
-// EXISTS, each about as often but arithmetic, twice as often. Arithmetic is of a column of a number,
-// or without a column, and about one time in two it fails for some rows or for all, of an integer
-// overflow, a division by zero, or a real result that is not finite: also at the row of a value that
-// an insert gave the column, which may come after other rows. Text is of a column of text or of a blob, or without a column, and
-// one time in six at the edge of the length limit. A comparison compares a column or an expression
-// with a value of its type or NULL, or with another column. As faults of the area, an operand is of
-// another type than its place takes, which s4ql refuses.
-func (q *Sequence) listValue(r Rand, table stmt.Name, shape []stmt.Column) stmt.Term {
-	switch r.IntN(7) {
+// for a select without FROM: a literal or a ?, arithmetic, text, a comparison, a test for NULL, or,
+// when nested is false, EXISTS, each about as often but arithmetic, twice as often. Arithmetic is of
+// a column of a number, or without a column, and about one time in two it fails for some rows or for
+// all, of an integer overflow, a division by zero, or a real result that is not finite: also at the
+// row of a value that an insert gave the column, which may come after other rows. Text is of a
+// column of text or of a blob, or without a column, and one time in six at the edge of the length
+// limit. A comparison compares a column or an expression with a value of its type or NULL, or with
+// another column. As faults of the area, an operand is of another type than its place takes, which
+// s4ql refuses.
+func (q *Sequence) listValue(r Rand, table stmt.Name, shape []stmt.Column, nested bool) stmt.Term {
+	n := 7
+	if nested {
+		n = 6
+	}
+	switch r.IntN(n) {
 	case 0:
 		if r.IntN(4) == 0 {
 			return stmt.Term{Value: stmt.Null{}}
 		}
 		return stmt.Term{Value: q.valueOf(r, Types[1+r.IntN(len(Types)-1)])}
-	case 1, 6:
+	case 1, 5:
 		return stmt.Term{Expression: q.listArithmetic(r, table, shape)}
 	case 2:
 		return stmt.Term{Expression: q.listText(r, table, shape)}
@@ -519,11 +524,7 @@ func (q *Sequence) existsSelect(r Rand, table stmt.Name) int {
 	case 2:
 		sel.Results = []stmt.ResultColumn{{Column: stmt.Name{Raw: q.spell(r, shape[r.IntN(len(shape))].Name.Value)}}}
 	default:
-		var v stmt.Term
-		for v.Expression.Kind == 0 || v.Expression.Kind == stmt.ExprExists {
-			v = q.listValue(r, name, shape)
-		}
-		sel.Results = []stmt.ResultColumn{{Value: v}}
+		sel.Results = []stmt.ResultColumn{{Value: q.listValue(r, name, shape, true)}}
 	}
 	switch n := r.IntN(16); {
 	case n < 6:
@@ -647,7 +648,7 @@ func (q *Sequence) aliasOrder(table stmt.Name, columns []stmt.OrderColumn, limit
 	}
 	by = append(by, columns...)
 	shape := q.shapeOf(table)
-	key := shape[slices.IndexFunc(shape, func(c stmt.Column) bool { return c.PrimaryKey })].Name.Value
+	key := shape[slices.IndexFunc(shape, func(c stmt.Column) bool { return c.PrimaryKey })].Name.Fold()
 	if len(by) > len(columns) && limit.Value != nil && !q.fault(r, areaSelectList, 8) {
 		// The key at the end, which an alias of an expression with the name of the key does not make.
 		by = append(by, stmt.OrderColumn{Name: stmt.Name{Raw: q.spell(r, key)}, Descending: r.IntN(2) == 0})
