@@ -35,8 +35,8 @@ var (
 
 	// ErrTimeRange is the kind of an [*Error] of a call of strftime at a time before the first
 	// millisecond after noon of -4713-11-24 or after the last of 9999-12-31, outside the range of
-	// SQLite's functions of date and time, where SQLite gives NULL for 'now', or a date that it
-	// computes from no time at all.
+	// SQLite's functions of date and time, where SQLite gives NULL, but for strftime(format) after
+	// 9999, which it computes from a date of no time at all.
 	ErrTimeRange = errors.New("s4ql: time outside the range of the date and time functions")
 
 	// ErrInternal is matched by the error of a fault of s4ql: something happened that the evaluator

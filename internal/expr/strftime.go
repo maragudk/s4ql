@@ -14,8 +14,6 @@ import (
 const (
 	// unixEpochMillis is 1970-01-01 00:00:00 UTC.
 	unixEpochMillis = 24405875 * 8640000
-	minMillis       = 1
-	maxMillis       = 464269060799999
 	dayMillis       = 86400000
 )
 
@@ -99,22 +97,28 @@ func (d date) thursday() date {
 	return dateOf(d.jd + int64(3-d.daysAfterMonday())*dayMillis)
 }
 
-// strftime of the format at the instant jd, as strftimeFunc of SQLite writes it, and true, or false
-// where SQLite gives NULL: for a % before a byte that is no specifier, or at the end of the format.
+// strftime of the format at the instant jd, as strftimeFunc of SQLite writes it, whether the text
+// is as long as limit or longer, and true, or false where SQLite gives NULL: for a % before a byte
+// that is no specifier, or at the end of the format, also after a text that is too long. A text that
+// is too long is not kept, so the text never grows much past limit.
 // The specifiers, each as SQLite writes it, are %d, %e, %f, %F, %G, %g, %H, %k, %I, %l, %j, %J, %m,
 // %M, %p, %P, %R, %s, %S, %T, %u, %w, %U, %V, %W, %Y, and %%. Every other byte is copied.
-func strftime(format string, jd int64) (string, bool) {
+func strftime(format string, jd int64, limit int) (text string, long, ok bool) {
 	d := dateOf(jd)
 	var s strings.Builder
-	s.Grow(len(format) + 16)
+	s.Grow(min(len(format)+16, limit))
 	for i := 0; i < len(format); i++ {
+		if s.Len()+1 > limit {
+			long = true
+			s.Reset()
+		}
 		if format[i] != '%' {
 			s.WriteByte(format[i])
 			continue
 		}
 		i++
 		if i == len(format) {
-			return "", false
+			return "", false, false
 		}
 		switch format[i] {
 		case 'd':
@@ -194,8 +198,8 @@ func strftime(format string, jd int64) (string, bool) {
 		case '%':
 			s.WriteByte('%')
 		default:
-			return "", false
+			return "", false, false
 		}
 	}
-	return s.String(), true
+	return s.String(), long || s.Len()+1 > limit, true
 }

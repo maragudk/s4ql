@@ -375,10 +375,11 @@ func (x *Program) Type() (Type, bool) {
 // operand is NULL, which only an argument is for every row, or else [TypeReal] if an operand is a
 // real, and [TypeInteger] otherwise; that of a concatenation, of lower, and of strftime [TypeNull]
 // if an operand is NULL, and [TypeText] otherwise; and that of hex [TypeText], since hex(NULL) is
-// the empty text; and that of a comparison [TypeNull] if an operand is NULL, and [TypeInteger] otherwise, and
-// that of a test for NULL [TypeInteger]. The error is a refusal for the first parameter, in the order
-// of the text, whose argument is of a type that its place does not take, or else for a comparison of
-// operands of two sorts that do not meet, as [sort.meets] says: "text compared with an integer".
+// the empty text; and that of a comparison [TypeNull] if an operand is NULL, and [TypeInteger]
+// otherwise, and that of a test for NULL [TypeInteger]. The error is a refusal for the first
+// parameter, in the order of the text, whose argument is of a type that its place does not take, or
+// else for a comparison of operands of two sorts that do not meet, as [sort.meets] says: "text
+// compared with an integer".
 func (x *Program) typeOf(args []*s4qlpb.Value) (Type, error) {
 	types := make([]Type, len(x.nodes))
 	for i, n := range x.nodes {
@@ -521,26 +522,26 @@ type Bound struct {
 
 // Bind the arguments args of the statement to x, by the numbers of its parameters, which count from
 // 1, with the length limit, the largest text or blob in bytes that SQLite makes, which must be
-// positive, and which Bind takes as SQLite does: a limit below 30 as 30, and one above 1,000,000,000
-// as 1,000,000,000; and with now, which gives the time of the statement that every call of strftime
-// reads, to the millisecond, rounded down, as SQLite reads the clock of the system. It gives the
-// [Bound], or the [stmt.NotSupportedError] for the first parameter of x, in the order of the text,
-// whose argument is of a type that its place does not take: "argument 2 in arithmetic, which is
-// text" or "argument 2 in arithmetic, which is a blob" for an operand of arithmetic; "argument 2 in
-// a concatenation, which is an integer", "..., which is a real", or "..., which is a blob" for an
-// operand of ||, and the same "in a call of lower" or "in a call of strftime" for the argument of
-// lower or the format of strftime; and "argument 2 in a call of hex, which is an integer" or "...,
-// which is a real" for the argument of hex; or the refusal of a comparison of two types, as [Check]
-// gives it. Then it gives an
-// [*Error] of the kind [ErrTooLong] for the first literal, in the order of the text, that is a text or
-// a blob longer than the limit: SQLite fails for such a text with
-// `string or blob too big`, where it computes the literal, and reads such a blob as NULL. Bound holds
-// args, which must not change while it is used. The arguments are not checked otherwise: a real that
-// is not finite gives what the arithmetic gives, an error that the result is not finite or a value,
-// and a text or a blob longer than the limit, which SQLite refuses when it binds it, gives the error
-// of the first operation that makes a text longer than the limit, or NULL. An expression without a
-// parameter takes any args, also nil, and allocates nothing. Bind calls now once, after every refusal
-// and error, if x has a call of strftime, and not otherwise; now may be nil for an x without one.
+// positive, and which Bind takes as SQLite does: a limit below 30 as 30, and one above
+// 1,000,000,000 as 1,000,000,000; and with now, which gives the time of the statement that every
+// call of strftime reads, to the millisecond, rounded down, as SQLite reads the clock of the
+// system. It gives the [Bound], or the [stmt.NotSupportedError] for the first parameter of x, in
+// the order of the text, whose argument is of a type that its place does not take: "argument 2 in
+// arithmetic, which is text" or "argument 2 in arithmetic, which is a blob" for an operand of
+// arithmetic; "argument 2 in a concatenation, which is an integer", "..., which is a real", or
+// "..., which is a blob" for an operand of ||, and the same "in a call of lower" or "in a call of
+// strftime" for the argument of lower or the format of strftime; and "argument 2 in a call of hex,
+// which is an integer" or "..., which is a real" for the argument of hex; or the refusal of a
+// comparison of two types, as [Check] gives it. Then it gives an [*Error] of the kind [ErrTooLong]
+// for the first literal, in the order of the text, that is a text or a blob longer than the limit:
+// SQLite fails for such a text with `string or blob too big`, where it computes the literal, and
+// reads such a blob as NULL. Bound holds args, which must not change while it is used. The
+// arguments are not checked otherwise: a real that is not finite gives what the arithmetic gives,
+// an error that the result is not finite or a value, and a text or a blob longer than the limit,
+// which SQLite refuses when it binds it, gives the error of the first operation that makes a text
+// longer than the limit, or NULL. An expression without a parameter takes any args, also nil, and
+// allocates nothing. Bind calls now once, after every refusal and error, if x has a call of
+// strftime, and not otherwise; now may be nil for an x without one.
 func (x *Program) Bind(args []*s4qlpb.Value, limit int, now func() time.Time) (Bound, error) {
 	switch {
 	case len(x.nodes) == 0:
@@ -739,7 +740,8 @@ func (b Bound) hex(n *node, row []*s4qlpb.Value) (Value, error) {
 
 // strftime of the format, the argument of the call n, on the row, at the time of the statement: NULL
 // for a format that is NULL; an [ErrTimeRange] for a time outside the range of SQLite's functions of
-// date and time, where SQLite gives NULL for 'now', or a date that it computes from no time at all;
+// date and time, from 1 to 464269060799999 as a Julian day number times 86,400,000, where SQLite
+// gives NULL, but for strftime(format) after 9999, which it computes from a date of no time at all;
 // NULL for a format that SQLite gives NULL for, as [strftime] says; an [ErrTooLong] for a text as
 // long as the limit or longer, since SQLite allocates a byte more than the text for its result; or
 // else the text.
@@ -748,14 +750,14 @@ func (b Bound) strftime(n *node, row []*s4qlpb.Value) (Value, error) {
 	if err != nil || v.kind == kindNull {
 		return v, err
 	}
-	if b.now < minMillis || b.now > maxMillis {
+	if b.now < 1 || b.now > 464269060799999 {
 		return Value{}, &Error{Kind: ErrTimeRange, Op: n.kind, Function: n.function, Span: n.span}
 	}
-	s, ok := strftime(v.text, b.now)
+	s, long, ok := strftime(v.text, b.now, b.limit)
 	switch {
 	case !ok:
 		return Value{}, nil
-	case len(s)+1 > b.limit:
+	case long:
 		return Value{}, &Error{Kind: ErrTooLong, Op: n.kind, Function: n.function, Span: n.span}
 	}
 	return textValue(s), nil
