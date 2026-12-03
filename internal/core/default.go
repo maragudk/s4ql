@@ -93,7 +93,7 @@ func declaredDefault(e *s4qlpb.Expression) (string, error) {
 func parseDefault(sql string, typ s4qlpb.Type) (*s4qlpb.Expression, bool) {
 	var v *s4qlpb.Value
 	switch {
-	case strings.HasPrefix(sql, storedDefault) && strings.HasSuffix(sql, "'"):
+	case len(sql) > len(storedDefault) && strings.HasPrefix(sql, storedDefault) && strings.HasSuffix(sql, "'"):
 		b, err := hex.DecodeString(sql[len(storedDefault) : len(sql)-len("'")])
 		if err != nil {
 			return nil, false

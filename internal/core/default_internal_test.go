@@ -94,6 +94,7 @@ func TestDefaultSQL(t *testing.T) {
 			"the blob alone":                      "x'" + sum + "'",
 			"the blob first":                      "x'" + sum + "' || abs(-9223372036854775808)",
 			"no bytes":                            stored(""),
+			"no closing quote":                    "abs(-9223372036854775808) || x'",
 			"half a byte":                         stored(sum[:len(sum)-1]),
 			"what is not hexadecimal":             stored("zz"),
 			"bytes that are not Protocol Buffers": stored("0a05"),
