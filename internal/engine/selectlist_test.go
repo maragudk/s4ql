@@ -83,7 +83,20 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 	}
 	args := oracleArgs(c.Args)
 	_, isSelect := s.(*stmt.Select)
-	if o.prepare(t, c.Src) != nil || len(args) != s.Parameters() {
+	if se := o.prepare(t, c.Src); se != nil || len(args) != s.Parameters() {
+		if se != nil && se.Message == "string or blob too big" && len(args) == s.Parameters() {
+			if named := namedRefusals(listedRefusals(t, o, s, args)); len(named) > 0 {
+				// s4ql's refusals of a name of the WHERE come before a name of a result column longer than the
+				// length limit, which SQLite refuses as it prepares the statement.
+				for _, a := range []answer{got, all} {
+					if a.err != "not supported" || !slices.Contains(named, a.message) {
+						return fmt.Sprintf("%q with the arguments %#v: the engine gives %v (%v), and the rules %q", c.Src, args, a, a.message, named)
+					}
+				}
+				p.y.excused(excusedListedRefusal)
+				return ""
+			}
+		}
 		return p.listedAsSQLite(c, args, got, all)
 	}
 	refusals := slices.Concat(arithmeticRefusals(t, o, s, args, p.readOnly), listedRefusals(t, o, s, args))
@@ -194,6 +207,15 @@ func listedRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any) []str
 		name, columns = o.columns(t, table.Value)
 	}
 	return stmttest.SelectListRefusals(name, columns, s, args, func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) })
+}
+
+// namedRefusals of refusals, as [listedRefusals] gives them: those of a name, an alias in the WHERE or
+// a correlated name of a subquery, which s4ql gives after SQLite's errors of names and before
+// SQLite's `string or blob too big` of a name of a result column.
+func namedRefusals(refusals []string) []string {
+	return slices.DeleteFunc(refusals, func(r string) bool {
+		return !strings.Contains(r, ": alias in WHERE ") && !strings.Contains(r, ": correlated subquery ")
+	})
 }
 
 // listedOutcome judges the answer a, of the instance of the pair or of the other instance, to the
