@@ -1767,6 +1767,11 @@ func (p *pair) stepRuns(src string, c call, supported bool, runs [][]any) (outco
 	case callCommit, callRollback:
 		return p.end(c)
 	}
+	if readsClock(src) {
+		if got, failure, ok := p.withoutClock(src, c, runs); ok {
+			return got, failure
+		}
+	}
 	if c == callExec || c == callExecArgument {
 		if got, failure, ok := p.several(src, c, supported, runs); ok {
 			return got, failure
@@ -1794,6 +1799,94 @@ func (p *pair) stepRuns(src string, c call, supported bool, runs [][]any) (outco
 		}
 	}
 	return got, failure
+}
+
+// readsClock reports whether src holds a statement that s4ql supports with a call of strftime, alone
+// or among the statements that [stmt.Split] reads before the first that it refuses.
+func readsClock(src string) bool {
+	parts, _ := stmt.Split(src)
+	for _, p := range parts {
+		if callsStrftime(reflect.ValueOf(p.Statement)) {
+			return true
+		}
+	}
+	return false
+}
+
+// callsStrftime reports whether v, a statement or a part of one, holds an expression that is a call
+// of strftime.
+func callsStrftime(v reflect.Value) bool {
+	switch v.Kind() {
+	case reflect.Pointer, reflect.Interface:
+		return !v.IsNil() && callsStrftime(v.Elem())
+	case reflect.Slice, reflect.Array:
+		for i := range v.Len() {
+			if callsStrftime(v.Index(i)) {
+				return true
+			}
+		}
+	case reflect.Struct:
+		if e, ok := v.Interface().(stmt.Expression); ok && e.Kind == stmt.ExprCall && e.Function == stmt.FuncStrftime {
+			return true
+		}
+		for i := range v.NumField() {
+			if v.Type().Field(i).IsExported() && callsStrftime(v.Field(i)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// withoutClock runs src, a text with a call of strftime, as [readsClock] says, through the call c.
+// s4ql, opened with [s4ql.Open], reads the clock of the system for strftime, and SQLite through mattn
+// reads it too, at another moment, so the two give other texts for one call, and neither clock can be
+// set from here. The texts of strftime are compared with SQLite's in the tests of the engine and of
+// the evaluator, at times that both clocks are set to.
+//
+// Here a select alone, outside of rows that a transaction left open, runs on both sides, and the
+// outcomes are compared without their rows: their errors, their columns, and their types, as
+// [timeless] gives them. If a run of s4ql fails with an error of its own, which holds no time, such
+// as a refusal or an evaluation error, withoutClock gives false, and the call goes the way of any
+// other. Every other text with strftime, a write or several statements, runs on neither side, and is
+// counted as excused, so that both hold the same rows after it. withoutClock gives s4ql's outcome,
+// what differs or "", and whether it ran the call.
+func (p *pair) withoutClock(src string, c call, runs [][]any) (outcome, string, bool) {
+	tb := p.tb
+	tb.Helper()
+	st, err := stmt.Check(src)
+	if _, ok := st.(*stmt.Select); err != nil || !ok || (p.tx != nil && p.tx.sRows != nil) {
+		p.y.excused("strftime of a write or of several statements, which runs on neither side")
+		return outcome{call: c}, "", true
+	}
+	s, o, scope := p.where(c, src)
+	got := run(tb, s, c, src, runs, s4qlText)
+	if slices.ContainsFunc(got.runs(), func(r outcome) bool { return strings.HasPrefix(r.err, "s4ql: ") }) {
+		return outcome{}, "", false
+	}
+	want := run(tb, o, c, src, runs, mattnText)
+	p.y.add(scope, src, got, runs)
+	p.y.compared()
+	p.y.excused("strftime in a select, whose rows are not compared")
+	if timeless(got).String() != timeless(want).String() {
+		return got, fmt.Sprintf("%q, which reads the clock, gives\n%v\nand SQLite gives\n%v\nwithout their rows", src, got, want), true
+	}
+	return got, "", true
+}
+
+// timeless gives the outcome o without its rows, and without the error "no rows" of a QueryRow,
+// since the rows of a select may depend on the time that strftime reads.
+func timeless(o outcome) outcome {
+	o.rows, o.scans, o.null = nil, nil, false
+	if o.err == "no rows" {
+		o.failed, o.err = "", ""
+	}
+	next := make([]outcome, len(o.next))
+	for i, n := range o.next {
+		next[i] = timeless(n)
+	}
+	o.next = next
+	return o
 }
 
 // where the call c of src runs: s4ql's and SQLite's, and the scope that the tally counts it in. It is
@@ -4543,6 +4636,28 @@ const (
 // sequences written by hand, which cover every statement of slice 1, every error that an
 // application can get from it, and each call.
 var sequences = map[string][]step{
+	// strftime of 'now', whose texts [pair.withoutClock] leaves out of the comparison, and the forms
+	// of date and time that s4ql refuses, which are compared as any other refusal.
+	"strftime of the time of the statement": {
+		{callExec, "create table t4 (k int primary key, s text, at text not null default '') strict, without rowid", "exec: 0 affected, last insert id 0"},
+		{callExec, "insert into t4 (k, s) values (1, '%Y')", "exec: 1 affected, last insert id 0"},
+		{callExec, "update t4 set at = strftime('%Y-%m-%dT%H:%M:%fZ')", "exec"},
+		{callQuery, "select k, strftime(s), strftime('%Y-%m-%dT%H:%M:%fZ', 'now') as now from t4", ""},
+		{callQueryRow, "select k from t4 where at <= strftime('%Y-%m-%dT%H:%M:%fZ')", ""},
+		{callPrepareQuery, "select strftime('%f') as f, lower(strftime('%p'))", ""},
+		{callQueryArgument, "select strftime(?)", "query with an argument: query failed with s4ql: not supported: argument 1 in a call of strftime, which is an integer (at offset 16)"},
+		{callQuery, "select strftime('%Y', 'now', 'utc')", "query: query failed with s4ql: not supported: modifier of strftime (at offset 29)"},
+		{callQuery, "select julianday('now')", "query: query failed with s4ql: not supported: date and time function other than strftime (at offset 7)"},
+		{callQuery, "select strftime(k) from t4", "query: query failed with s4ql: not supported: column of type INT in a call of strftime (at offset 16)"},
+		{callQuery, "select strftime('%Y') from nosuch", "query: query failed with 1/1: no such table: nosuch"},
+		{callBegin, "", "begin"},
+		{callExec, "update t4 set at = strftime('%s') where k = 1", "exec"},
+		{callQuery, "select strftime(s) from t4", ""},
+		{callBeside, "select strftime(at) from t4", ""},
+		{callCommit, "", "commit"},
+		{callExec, "update t4 set s = '%d'; select strftime(s) from t4", "exec"},
+		{callQuery, "select k, s from t4", `query: columns "k,s" of types "INT,TEXT", rows ["int64:1" "string:%Y"]`},
+	},
 	// Expressions and aliases in the select list, which [pair.checkSelectList] judges.
 	"the select list": {
 		{callExec, "create table t3 (k int primary key, n int, s text) strict, without rowid", "exec: 0 affected, last insert id 0"},
