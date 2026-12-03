@@ -3841,6 +3841,8 @@ func TestEngine_strftime(t *testing.T) {
 			statements(1, "the select list over four rows")
 			rows(i.query("select k from t where strftime('%f') || '' < updated and k <= (select k from t where updated <> strftime('%f') order by k desc limit 1)"), "1", "2", "3", "4")
 			statements(1, "an expression on the left of a comparison in WHERE, and a scalar subquery")
+			rows(i.query("select k from t where strftime(s) = strftime('%f')"), "2")
+			statements(1, "an expression with a column compared with one without")
 			rows(i.query("select strftime('%f'), k from t where exists (select k from t where updated <> strftime('%f')) and k = 1"), f+",1")
 			statements(1, "the WHERE of EXISTS")
 

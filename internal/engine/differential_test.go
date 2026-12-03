@@ -5355,9 +5355,15 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"delete from t1 where strftime('%s') < ''",
 		"select strftime('%Y', '2026-12-03'), strftime('%Y', 'now', 'utc')",
 		"select date('now'), current_timestamp from t1",
-		// Two calls of strftime in one statement, of which the second would read a later time than
-		// the first if it read the clock again, as the clock of the instance moves within a statement.
+	} {
+		add(src, i%2 == 1)
+	}
+	// Two calls of strftime in one statement, of which the second would read a later time than the
+	// first if it read the clock again, as the clock of the instance moves within a statement; each
+	// through Query, which gives its rows, and through Exec.
+	for _, src := range []string{
 		"select strftime('%f'), k from ts where strftime('%f') || '' <= s",
+		"select k, strftime('%f') from ts where strftime(s) || '' = strftime('%f')",
 		"select k from ts where k <= (select k from ts where strftime('%f') = s) and strftime(s) = s",
 		"select strftime(s), exists (select k from ts where s = strftime('%f')) from ts",
 		"update ts set s = strftime('%f') where s = strftime('%f') returning *",
@@ -5366,7 +5372,8 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"insert into ts (k, s) values (2, 'x') on conflict (k) do update set s = strftime(s) || strftime('%f')",
 		"delete from ts where s = strftime('%f') and k = (select k from ts where s = strftime('%f')) returning *",
 	} {
-		add(src, i%2 == 1)
+		add(src, false)
+		add(src, true)
 	}
 	f.Fuzz(func(t *testing.T, src string, exec bool) {
 		i := newInstance(t)
