@@ -419,8 +419,8 @@ func TestEngine_selectList(t *testing.T) {
 		}
 		w.refused("ORDER BY without FROM", "order", "select 1 as n order by n")
 		w.refused("LIMIT without FROM", "limit", "select 1 limit 1")
-		w.refused("function other than lower or hex", "count", "select count(*)")
-		w.refused("function other than lower or hex", "abs", "select 1, abs(-1) where 1")
+		w.refused("function other than lower, hex, or strftime", "count", "select count(*)")
+		w.refused("function other than lower, hex, or strftime", "abs", "select 1, abs(-1) where 1")
 		w.refused("alias without AS", "n", "select 1 n")
 		w.refused("DISTINCT or ALL", "distinct", "select distinct 1")
 		w.refused("parentheses", "(1 = 1)", "select (1 = 1) + 1")

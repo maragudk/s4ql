@@ -12,8 +12,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"maragu.dev/is"
@@ -24,6 +26,7 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 	"maragu.dev/s4ql/internal/sql/token"
 	"maragu.dev/s4ql/internal/sqlite"
+	"maragu.dev/s4ql/internal/sqlite/clockvfs"
 )
 
 // db is a new in-memory database of SQLite, for one check.
@@ -40,10 +43,20 @@ func open(t testing.TB) *db {
 	return d
 }
 
+// clock of every database of the tests: the name of a VFS whose clock stands still, so that a
+// statement that reads 'now' gives the same value whenever it runs. It is never closed.
+var clock = sync.OnceValue(func() string {
+	v, err := clockvfs.New(time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC))
+	if err != nil {
+		panic(err)
+	}
+	return v.Name()
+})
+
 // openUnmanaged opens a new in-memory database, which the caller closes.
 func openUnmanaged(t testing.TB) *db {
 	t.Helper()
-	c, err := sqlite.Open(":memory:")
+	c, err := sqlite.OpenVFS(":memory:", clock())
 	is.NotError(t, err)
 	return &db{t: t, c: c}
 }
@@ -3711,7 +3724,8 @@ func checkExpression(t testing.TB, src string, b stmt.Span, end, parameters *int
 			}
 		}
 		if !strings.EqualFold(strings.Trim(name, `"`), e.Function.String()) || src[sp.Start:sp.Start+len(name)] != name ||
-			!oneToken(src[sp.Start+len(name):x.Span.Start], token.LP) || !oneToken(src[x.Span.End:sp.End], token.RP) {
+			!oneToken(src[sp.Start+len(name):x.Span.Start], token.LP) ||
+			!oneToken(src[x.Span.End:sp.End], token.RP) && (e.Function != stmt.FuncStrftime || !nowThenEnd(src[x.Span.End:sp.End])) {
 			t.Fatalf("%q: the call of %v at %v of the argument at %v", src, e.Function, sp, x.Span)
 		}
 		*end = sp.Start
@@ -3742,6 +3756,24 @@ func checkExpression(t testing.TB, src string, b stmt.Span, end, parameters *int
 }
 
 // oneToken reports whether text holds the one token of the kind k, and spaces and comments.
+// nowThenEnd reports whether text, besides spaces and comments, is a comma, the string 'now' in any
+// case of its letters, and a closing parenthesis: the end of a call of strftime with a time value.
+func nowThenEnd(text string) bool {
+	var kinds []token.Kind
+	var now string
+	for _, tk := range token.Tokens(text) {
+		switch tk.Kind {
+		case token.Space, token.Comment:
+		case token.String:
+			now = tk.Text(text)
+			kinds = append(kinds, tk.Kind)
+		default:
+			kinds = append(kinds, tk.Kind)
+		}
+	}
+	return slices.Equal(kinds, []token.Kind{token.Comma, token.String, token.RP}) && strings.EqualFold(now, "'now'")
+}
+
 func oneToken(text string, k token.Kind) bool {
 	n := 0
 	for _, tk := range token.Tokens(text) {
@@ -4061,10 +4093,10 @@ func TestExpressionKind_String(t *testing.T) {
 func TestFunction_String(t *testing.T) {
 	t.Run("should give each function by its name, and nothing for no function", func(t *testing.T) {
 		var got []string
-		for f := stmt.Function(0); f <= stmt.FuncHex+1; f++ {
+		for f := stmt.Function(0); f <= stmt.FuncStrftime+1; f++ {
 			got = append(got, f.String())
 		}
-		is.Equal(t, fmt.Sprint([]string{"", "lower", "hex", ""}), fmt.Sprint(got))
+		is.Equal(t, fmt.Sprint([]string{"", "lower", "hex", "strftime", ""}), fmt.Sprint(got))
 	})
 }
 
