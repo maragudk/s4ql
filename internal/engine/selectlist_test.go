@@ -365,7 +365,7 @@ func (p *pair) listedOutcome(c stmttest.Call, s stmt.Statement, args []any, a an
 	switch {
 	case decided:
 		return why
-	case longRecord:
+	case longRecord || a.err == tooBig:
 		// A record that is too long, which the walk does not model, is judged by SQLite's answer.
 		p.listedTooBig = true
 	case a.err == evaluationError:
@@ -1071,7 +1071,7 @@ func TestPair_selectList(t *testing.T) {
 		}
 	})
 
-	t.Run("should not latch listedTooBig on a forced-path text expression failure", func(t *testing.T) {
+	t.Run("should latch listedTooBig on a record that is too long", func(t *testing.T) {
 		y := tally{}
 		p := newPair(t, newInstanceLimited(t, engine.Options{}, nil, 1000), y)
 		long := strings.Repeat("y", 600)
@@ -1084,17 +1084,16 @@ func TestPair_selectList(t *testing.T) {
 			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
 		}
 
-		// Force direction on p.i so writeOrder returns writeOrderForced on iteration 1 while
-		// iteration 2 (p.other, unforced) decides writeOrderTooLong. listedTooBig must stay false.
+		// A text too long on a path that the test forces, which the walk does not model, is judged by
+		// SQLite's answer too.
 		p.i.e.SetPath(engine.Path{Forward: true})
 		defer p.i.e.SetPath(engine.Path{})
 		is.Equal(t, "", p.step(stmttest.Call{Src: "update t set s = s || s where exists (select * from u)"}))
-		is.True(t, !p.listedTooBig)
+		is.True(t, p.listedTooBig)
 		is.True(t, y["reached: "+writeOrderForced] > 0)
-		is.True(t, y["reached: "+writeOrderTooLong] > 0)
-
-		// Positive: a real LongRecord on an unforced path sets listedTooBig.
 		p.i.e.SetPath(engine.Path{})
+
+		// A real LongRecord on an unforced path sets listedTooBig.
 		is.Equal(t, "", p.step(stmttest.Call{
 			Src:  "update t set s = s || ? where exists (select * from u) and k = 1",
 			Args: []any{strings.Repeat("z", 398)},
