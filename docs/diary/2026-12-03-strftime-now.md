@@ -143,3 +143,49 @@ That every place that binds an expression gets the report's clock: `grep -n "bin
 ### Future work
 
 The driver's tests and the crosscheck module follow.
+
+## Step 4: the driver, the crosscheck module, and the planted faults
+
+**Author:** builder (strftime-now)
+
+### Prompt Context
+
+**Verbatim prompt:** (the brief of Step 1) "The fuzzed pairs (FuzzSQL, FuzzSQL_core, and the crosscheck module's FuzzSequence/TestSequences on mattn) must not fail from two clocks and must not get excuses that accept any value. Where the clock can't be set (mattn), compare with SQLite at the explicit instant, or else leave strftime statements out of the value comparison while comparing errors, names, and types, and record exactly what and why."
+**Interpretation:** test through `database/sql` with a host whose clock the test sets, and give drivercheck a rule for the texts with strftime.
+**Inferred intent:** no pair compares two clocks, and nothing is excused that could hide a wrong text.
+
+### What I did
+
+- `TestStrftime` in `/conn_test.go`: a `clockHost` (the world's `sim.Free` with a wall clock the test sets) through `s4ql.OpenStore`; goqite's format in SET, the select list, and WHERE; a prepared update with RETURNING run three times at three times; two updates and a select in one transaction at three times; a replay into an empty cache by a second instance; a time before Julian day 0 as `s4ql.ErrEvaluation`; the refusals with their offsets.
+- `/internal/sqlite/crosscheck/drivercheck/drivercheck_test.go`: `readsClock` finds a call of strftime in the typed statements that `stmt.Split` reads (by reflection over the statement), and `pair.withoutClock` runs a select with strftime on both sides and compares it without its rows (`timeless`), or leaves a write or a text of several statements out on both sides, counted as excused. A run that s4ql fails with its own error goes the usual way. A hand-written sequence "strftime of the time of the statement" seeds TestSequences and FuzzSequence.
+
+### Why
+
+`s4ql.Open` takes no host, and mattn's SQLite reads the system clock; the instant s4ql used is not known outside it, so comparing with SQLite at the explicit instant is not possible from the module. The texts themselves are judged exactly in the evaluator's and the engine's tests.
+
+### What worked
+
+The planted faults, each failing the tests named in the report: the clock read at every call (TestEngine_strftime, "56.789","56.790"), the first run's clock kept (TestEngine_strftime, TestStrftime), a modifier accepted and ignored (TestCheck, TestEngine_strftime, FuzzSQL's seed, drivercheck's sequence), local time (TestBound_Eval_strftime), a truncated %f, a %V without the Thursday, and a clock rounded to the nearest millisecond (all TestBound_Eval_strftime).
+
+### What didn't work
+
+- `s4ql: no valid lease: not_holder` from my first `TestStrftime`, which did not wait until the instance served: it pings now.
+- I expected `1764763199` for `%s` at 2026-12-03 11:59:59; it is `1796299199` (`date -u -r 1796299199`).
+- drivercheck ran a text of several statements through `pair.several` before my rule saw it: `"update t4 set s = '%d'; select strftime(s) from t4" gives exec: 1 affected`. The rule comes before `several` now.
+- Removing the rows from the drivercheck rule did not make FuzzSequence fail: both sides mostly run in the same millisecond, so the difference is flaky rather than certain, which is the reason for the rule rather than evidence of it.
+
+### What I learned
+
+Under the plant that kept the first clock, the update at a time before Julian day 0 reached the core, which refused the commit: `header.commit_time is not valid: proto: timestamp (seconds:-210898296001 nanos:999000000) before 0001-01-01`. The core takes its commit time from the same host clock; strftime's own error comes first without the plant.
+
+### What was tricky
+
+The driver's host is shared by the core, whose lease reads the wall clock; the test only moves its clock back or keeps it, so the lease never runs out.
+
+### What warrants review
+
+`pair.withoutClock` in drivercheck: what it leaves out, and that it gives false for s4ql's own errors so that refusals keep their usual checks.
+
+### Future work
+
+Documentation and the long runs follow.

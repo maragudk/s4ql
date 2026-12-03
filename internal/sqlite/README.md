@@ -5,7 +5,7 @@
 The binding covers only what slice 1 of [docs/roadmap.md](../../docs/roadmap.md), the cache of the storage core in `internal/core`, and the tests of that cache need:
 
 - open and close a database, in a file or `:memory:`, through the default VFS or one by its name
-- find, register, and unregister a VFS, which the tests of the cache need for `faultvfs/`
+- find, register, and unregister a VFS, which the tests of the cache need for `faultvfs/`, and the tests of `strftime` for `clockvfs/`
 - prepare one statement, and, for the oracle of the parser, prepare the first statement of any text and say where it ends
 - deny the PRAGMAs that change settings for the whole process, which the oracle needs because it prepares any SQL
 - keep the write-ahead log at the close of the last connection, without the checkpoint that SQLite runs there (`NoCheckpointOnClose`), which the storage core needs once it has stopped for a local I/O failure
@@ -47,6 +47,7 @@ The API fits the engine, not `database/sql`, and stays small. It can change shap
 - `sqlite.go` is the binding. All C calls are in this one file. `progress.go` holds the Go function that the progress handler calls. `asan.go` and `noasan.go` tell it whether it is built with `-asan`. `shared.go` holds the part of the API that the cgo build and the browser build (`sqlite_browser.go`, described in [browser/README.md](browser/README.md)) have in identical form: the types `ResultCode`, `Error`, and `Type`, the opens, `Prepare`, `Exec`, and the checks that the binds and the reads of columns make. Both builds compile it, and it calls SQLite only through the functions that each build defines.
 - `update/` is the tool that vendors and verifies the amalgamation.
 - `faultvfs/` is a VFS for tests, which wraps the default VFS and makes file operations fail on demand. Its C code uses only the types of `sqlite3.h` and the function pointers of the default VFS and its files, and calls no function of SQLite by its symbol, so it holds no second copy of SQLite, and the rules under "Symbols" below hold. It registers itself through `RegisterVFS`. A rule of `depguard` in `.golangci.yml` lets only test files import it. Its types `Op`, `File`, and `Fault` are in `faultvfs/shared.go`, which the cgo build and the browser build both use.
+- `clockvfs/` is a VFS for tests whose clock a test sets. It wraps the default VFS and passes every method on to it but `xCurrentTimeInt64` and `xCurrentTime`, so a connection opened through it sees `'now'` as the time that `VFS.Set` set, to the millisecond. The tests of `strftime` use it as an oracle whose clock is that of s4ql's side. Its C code reaches SQLite only through function pointers, as that of `faultvfs/` does, and it registers itself through `RegisterVFS`.
 - `crosscheck/` is a separate Go module with the tests against `github.com/mattn/go-sqlite3`, and in `crosscheck/drivercheck` the differential test of the `database/sql` driver against it.
 
 ## Symbols
