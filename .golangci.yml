@@ -21,6 +21,12 @@ linters:
           deny:
             - pkg: maragu.dev/s4ql/internal/sqlite/faultvfs
               desc: it makes the files of SQLite fail on demand, which only tests may do
+        clockvfs:
+          files:
+            - "!$test"
+          deny:
+            - pkg: maragu.dev/s4ql/internal/sqlite/clockvfs
+              desc: it gives SQLite a clock that a test sets, which only tests may do
         coretest:
           files:
             - "!$test"
