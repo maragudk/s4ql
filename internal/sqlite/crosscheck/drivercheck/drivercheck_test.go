@@ -1,6 +1,7 @@
 package drivercheck_test
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"database/sql/driver"
@@ -2609,10 +2610,13 @@ func hasExists(s stmt.Statement) bool {
 // existsQuotedErrors gives the pinned build's `no such column` errors for the double-quoted
 // identifiers of the statement s (outer statement and subqueries) that no table of their scope on o
 // has. SET target columns are excluded because their error never asks about quotes, and outer
-// select-list aliases resolve in subqueries when s has an outer table.
+// select-list aliases resolve in subqueries of the WHERE, but not in those of the select list, when
+// s has an outer table.
 func (p *pair) existsQuotedErrors(s stmt.Statement, o runner) []string {
 	var outer []stmttest.TableColumn
 	var aliases map[string]bool
+	// inList[k] is true if the k-th subquery, from 1, is the EXISTS of a result column.
+	inList := map[int]bool{}
 	var outerNames []stmt.Name
 	var where []stmt.Condition
 	switch s := s.(type) {
@@ -2636,6 +2640,9 @@ func (p *pair) existsQuotedErrors(s stmt.Statement, o runner) []string {
 			}
 			if r.Value.Expression.Present() && r.Value.Expression.Kind != stmt.ExprExists {
 				outerNames = append(outerNames, expressionNames(r.Value.Expression)...)
+			}
+			if r.Value.Expression.Kind == stmt.ExprExists {
+				inList[r.Value.Expression.Subquery] = true
 			}
 		}
 		for _, oc := range s.OrderBy {
@@ -2689,7 +2696,7 @@ func (p *pair) existsQuotedErrors(s stmt.Statement, o runner) []string {
 	for _, n := range outerNames {
 		addMissing(n, nil, false)
 	}
-	for _, q := range subqueriesIn(s) {
+	for i, q := range subqueriesIn(s) {
 		_, inner := p.columnsIn(o, q.Table.Value)
 		if inner == nil {
 			continue
@@ -2713,7 +2720,7 @@ func (p *pair) existsQuotedErrors(s stmt.Statement, o runner) []string {
 			subNames = append(subNames, oc.Name)
 		}
 		for _, n := range subNames {
-			addMissing(n, inner, true)
+			addMissing(n, inner, !inList[i+1])
 		}
 	}
 	return errs
@@ -2783,8 +2790,9 @@ func (p *pair) checkExists(src string, c call, s stmt.Statement, runs [][]any, g
 				restore()
 			}
 			if r.notSupported() && (isRowConstraint(err) || strings.Contains(err, "cannot store ") || strings.HasSuffix(err, "string or blob too big") ||
-				p.tx != nil && p.tx.readOnly && strings.Contains(err, "attempt to write a readonly database")) {
-				// s4ql refuses before it reads a row, and SQLite fails only as it writes one or on read-only.
+				p.tx != nil && p.tx.readOnly && strings.Contains(err, "attempt to write a readonly database") && strings.Contains(r.err, " compared with the column ")) {
+				// s4ql refuses before it reads a row, and SQLite fails only as it writes one, or, on
+				// read-only, refuses a type of the where before the error of the write.
 				p.y.excused(excusedExistsRefusal)
 				continue
 			}
@@ -6771,6 +6779,16 @@ func TestPair(t *testing.T) {
 				is.True(t, got.notSupported(), got.String())
 				is.Equal(t, before+1, y["excused: "+excusedExistsRefusal], src)
 			}
+			// A write whose where has no type to refuse gets SQLite's error of the write, and no excuse.
+			before := y["excused: "+excusedExistsRefusal]
+			got, failure := p.step("update t4 set v2 = 1 where exists (select * from t1)", callExec, false)
+			is.Equal(t, "", failure)
+			is.Equal(t, "8/8: attempt to write a readonly database", got.err)
+			is.Equal(t, before, y["excused: "+excusedExistsRefusal])
+			// Negative: a refusal that is no refusal of a type of where, in a read-only transaction, must fail.
+			bogusType := outcome{call: callExec, failed: "exec", err: "s4ql: not supported: bogus"}
+			failure = p.compare("update t4 set v2 = 1 where exists (select * from t1)", callExec, false, [][]any{nil}, bogusType, inTx{Tx: p.tx.o, outer: p.o})
+			is.True(t, failure != "", "expected a refusal that is no refusal of a type of where in a read-only tx to fail")
 			// Negative: a refusal where SQLite fails on a missing table (not readonly) must still fail.
 			bogusRefusal := outcome{call: callExec, failed: "exec", err: "s4ql: not supported: bogus"}
 			failure = p.compare("delete from t4 where exists (select * from nosuch)", callExec, false, [][]any{nil}, bogusRefusal, inTx{Tx: p.tx.o, outer: p.o})
@@ -6864,11 +6882,13 @@ func TestPair(t *testing.T) {
 				is.Equal(t, "", failure)
 			}
 			for _, tc := range []struct {
-				src string
-				c   call
+				src  string
+				c    call
+				name string // the missing name, "nope" if empty
 			}{
 				{src: `select "nope", exists (select * from t1)`, c: callQuery},
 				{src: `select exists (select "nope" from t1)`, c: callQuery},
+				{src: `select v1 as "x", exists (select * from t1 where "x" = 1) from t4`, c: callQuery, name: "x"},
 				{src: `select v1 from t4 where "nope" = 1 and exists (select * from t1)`, c: callQuery},
 				{src: `delete from t4 where "nope" = 1 and exists (select * from t1)`, c: callExec},
 				{src: `update t4 set v2 = 'z' where exists (select "nope" + 1 from t1)`, c: callExec},
@@ -6876,7 +6896,8 @@ func TestPair(t *testing.T) {
 				before := y["excused: "+excusedQuoted]
 				got, failure := pPos.step(tc.src, tc.c, false)
 				is.Equal(t, "", failure, tc.src)
-				is.Equal(t, `1/1: no such column: "nope" - should this be a string literal in single-quotes?`, got.err, tc.src)
+				name := cmp.Or(tc.name, "nope")
+				is.Equal(t, fmt.Sprintf(`1/1: no such column: "%v" - should this be a string literal in single-quotes?`, name), got.err, tc.src)
 				is.Equal(t, before+1, y["excused: "+excusedQuoted], tc.src)
 			}
 		})
