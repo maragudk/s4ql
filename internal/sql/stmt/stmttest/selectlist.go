@@ -25,8 +25,12 @@ import (
 // refusals of the WHERE of the select of each EXISTS are among [ArithmeticRefusals]; a correlated
 // name of the select of an EXISTS, one that its table does not have, which SQLite reads as one of the
 // table of s; and a name of the WHERE of s that is no column of its table and so an alias of its
-// select list, which SQLite takes and s4ql refuses. columnsOf is as for [ArithmeticRefusals].
+// select list, which SQLite takes and s4ql refuses. columnsOf is as for [ArithmeticRefusals]. With
+// another number of arguments than parameters, which SQLite refuses first, there are none.
 func SelectListRefusals(table string, columns []TableColumn, s stmt.Statement, args []any, columnsOf func(name string) (string, []TableColumn)) []string {
+	if len(args) != s.Parameters() {
+		return nil
+	}
 	where, subs := whereOf(s)
 	var refusals []string
 	if sel, ok := s.(*stmt.Select); ok {
@@ -233,6 +237,13 @@ func (q *Sequence) results(table stmt.Name) ([]stmt.ResultColumn, bool) {
 		}
 		list = append(list, rc)
 	}
+	if numbers := append(q.columnsOf(shape, classInteger), q.columnsOf(shape, classReal)...); !without && len(numbers) > 0 && r.IntN(3) == 0 {
+		// A value that fails at a row that may come after others, more often than arithmetic draws
+		// one.
+		if e, ok := q.divisionAtRow(r, numbers[r.IntN(len(numbers))]); ok {
+			list = append(list, stmt.ResultColumn{Value: stmt.Term{Expression: e}})
+		}
+	}
 	if !without {
 		q.listed = list
 	}
@@ -261,20 +272,21 @@ func (q *Sequence) alias(r Rand, shape []stmt.Column, list []stmt.ResultColumn) 
 
 // listValue of a result column of a select of table, whose columns are those of the shape, or none
 // for a select without FROM: a literal or a ?, arithmetic, text, a comparison, a test for NULL, or
-// EXISTS, each about as often. Arithmetic is of a column of a number, or without a column, and one
-// time in three it fails for some rows or for all, of an integer overflow, a division by zero, or a
-// real result that is not finite. Text is of a column of text or of a blob, or without a column, and
+// EXISTS, each about as often but arithmetic, twice as often. Arithmetic is of a column of a number,
+// or without a column, and about one time in two it fails for some rows or for all, of an integer
+// overflow, a division by zero, or a real result that is not finite: also at the row of a value that
+// an insert gave the column, which may come after other rows. Text is of a column of text or of a blob, or without a column, and
 // one time in six at the edge of the length limit. A comparison compares a column or an expression
 // with a value of its type or NULL, or with another column. As faults of the area, an operand is of
 // another type than its place takes, which s4ql refuses.
 func (q *Sequence) listValue(r Rand, table stmt.Name, shape []stmt.Column) stmt.Term {
-	switch r.IntN(6) {
+	switch r.IntN(7) {
 	case 0:
 		if r.IntN(4) == 0 {
 			return stmt.Term{Value: stmt.Null{}}
 		}
 		return stmt.Term{Value: q.valueOf(r, Types[1+r.IntN(len(Types)-1)])}
-	case 1:
+	case 1, 6:
 		return stmt.Term{Expression: q.listArithmetic(r, shape)}
 	case 2:
 		return stmt.Term{Expression: q.listText(r, table, shape)}
@@ -307,15 +319,52 @@ func (q *Sequence) listArithmetic(r Rand, shape []stmt.Column) stmt.Expression {
 	class := classOf(&c, nil)
 	raw := q.spell(r, c.Name.Value)
 	x := columnNode(raw)
-	switch r.IntN(5) {
+	switch r.IntN(7) {
 	case 0, 1:
 		return q.failing(r, shape, class, raw)
+	case 5, 6:
+		if e, ok := q.divisionAtRow(r, c); ok {
+			return e
+		}
 	case 2:
 		return q.nested(r, operatorNode(stmt.ExprAdd, x, valueNode(q.small(r, class))), class)
 	case 3:
 		return operatorNode(stmt.ExprMultiply, x, columnNode(q.otherColumn(r, shape, class)))
 	}
 	return operatorNode(stmt.ExprNegate, x)
+}
+
+// divisionAtRow of the column c, of a number: a division by zero at the row of a value that an insert
+// gave the column, which may come after other rows, and false where no insert gave it one.
+func (q *Sequence) divisionAtRow(r Rand, c stmt.Column) (stmt.Expression, bool) {
+	class := classOf(&c, nil)
+	names := []string{c.Name.Value}
+	if fold := c.Name.Fold(); fold != c.Name.Value {
+		names = append(names, fold)
+	}
+	// An insert of a list of columns keeps the values of each by its fold, and one without a list by
+	// its name.
+	var stored []stmt.Value
+	for _, name := range names {
+		for _, v := range q.storedOf(name) {
+			// A value far from 0 would overflow the subtraction at other rows than its own.
+			switch v := v.(type) {
+			case stmt.Integer:
+				if class == classInteger && v > -1<<40 && v < 1<<40 {
+					stored = append(stored, v)
+				}
+			case stmt.Real:
+				if class == classReal && math.Abs(float64(v)) < 1e300 {
+					stored = append(stored, v)
+				}
+			}
+		}
+	}
+	if len(stored) == 0 {
+		return stmt.Expression{}, false
+	}
+	x := columnNode(q.spell(r, c.Name.Value))
+	return operatorNode(stmt.ExprDivide, valueNode(q.small(r, class)), operatorNode(stmt.ExprSubtract, x, valueNode(stored[r.IntN(len(stored))]))), true
 }
 
 // failingConstant of the class: an expression without a column that fails, of an integer overflow,

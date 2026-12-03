@@ -5458,3 +5458,362 @@ upserts	11	3	reached: upsert with text in DO UPDATE refused for DO UPDATE
 upserts	7	2	reached: upsert without a conflict evaluation error: integer overflow
 upserts	21	7	reached: upsert without a conflict refused for DO UPDATE
 upserts	5	1	select no such column
+selectlist	2	=	excused: a literal longer than the length limit, checked against s4ql's rule
+selectlist	243	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+selectlist	118	=	excused: a value of another type than its column, checked against s4ql's rule
+selectlist	4	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
+selectlist	2	=	excused: subquery that found a second row, which s4ql fails
+selectlist	6	2	insert  values for 
+selectlist	18	6	insert NOT NULL constraint failed
+selectlist	40	13	insert with a parameter UNIQUE constraint failed
+selectlist	60	20	insert with a parameter not supported
+selectlist	495	165	insert with a parameter ok
+selectlist	8	2	reached: != on another column ok
+selectlist	16	5	reached: != on the key ok
+selectlist	19	6	reached: < on another column ok
+selectlist	4	1	reached: < on the key a value of another type
+selectlist	39	13	reached: < on the key ok
+selectlist	17	5	reached: <= on another column ok
+selectlist	4	1	reached: <= on the key a value of another type
+selectlist	20	6	reached: <= on the key ok
+selectlist	36	12	reached: = on another column ok
+selectlist	3	1	reached: = on the key a value of another type
+selectlist	47	15	reached: = on the key ok
+selectlist	12	4	reached: > on another column ok
+selectlist	26	8	reached: > on the key ok
+selectlist	11	3	reached: >= on another column ok
+selectlist	7	2	reached: >= on the key a value of another type
+selectlist	39	13	reached: >= on the key ok
+selectlist	10	3	reached: IS NOT NULL on another column ok
+selectlist	7	2	reached: IS NOT NULL on the key ok
+selectlist	9	3	reached: IS NULL on another column ok
+selectlist	16	5	reached: IS NULL on the key ok
+selectlist	15	5	reached: LIMIT 0
+selectlist	41	13	reached: LIMIT above the number of rows
+selectlist	54	18	reached: LIMIT by an argument ok
+selectlist	3	1	reached: LIMIT of the number of rows
+selectlist	114	38	reached: LIMIT run by every path
+selectlist	17	5	reached: LIMIT that cuts
+selectlist	5	1	reached: LIMIT under an ORDER BY that can tie not supported
+selectlist	156	52	reached: LIMIT under an ORDER BY that holds the key ok
+selectlist	3	1	reached: LIMIT with an argument that is NULL not supported
+selectlist	9	3	reached: LIMIT without ORDER BY not supported
+selectlist	7	2	reached: NULL argument into a column that does not take NULL NOT NULL constraint failed
+selectlist	6	2	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
+selectlist	45	15	reached: NULL argument into a column that takes NULL ok
+selectlist	9	3	reached: NULL literal into a column that does not take NULL NOT NULL constraint failed
+selectlist	10	3	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
+selectlist	88	29	reached: NULL literal into a column that takes NULL ok
+selectlist	9	3	reached: NULL literal into the key NOT NULL constraint failed
+selectlist	86	28	reached: ORDER BY ascending ok
+selectlist	86	28	reached: ORDER BY descending ok
+selectlist	127	42	reached: ORDER BY of 1 columns ok
+selectlist	71	23	reached: ORDER BY of 2 columns ok
+selectlist	26	8	reached: ORDER BY of 3 columns ok
+selectlist	67	22	reached: ORDER BY of a column of type BLOB ok
+selectlist	70	23	reached: ORDER BY of a column of type INT ok
+selectlist	46	15	reached: ORDER BY of a column of type INTEGER ok
+selectlist	75	25	reached: ORDER BY of a column of type REAL ok
+selectlist	89	29	reached: ORDER BY of a column of type TEXT ok
+selectlist	64	21	reached: ORDER BY of a column that takes NULL ok
+selectlist	48	16	reached: ORDER BY of a column that the WHERE pins ok
+selectlist	5	1	reached: ORDER BY of a column that the table does not have no such column
+selectlist	52	17	reached: ORDER BY of mixed directions ok
+selectlist	11	3	reached: ORDER BY over rows with NULL in its columns
+selectlist	172	57	reached: ORDER BY run by every path
+selectlist	104	34	reached: ORDER BY without WHERE ok
+selectlist	11	3	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
+selectlist	14	4	reached: SET of NULL for a column that does not take it ok, no row found
+selectlist	4	1	reached: SET of a column that the table does not have no such column
+selectlist	8	2	reached: SET of the key NOT NULL constraint failed
+selectlist	12	4	reached: SET of the key UNIQUE constraint failed
+selectlist	11	3	reached: SET of the key ok, rows changed
+selectlist	6	2	reached: SET with a value of another type a value of another type
+selectlist	9	3	reached: SET with argument []uint8 ok, no row found
+selectlist	3	1	reached: SET with argument float64 ok, rows changed
+selectlist	7	2	reached: SET with argument int64 ok, rows changed
+selectlist	3	1	reached: SET with argument nil ok, rows changed
+selectlist	5	1	reached: SET with argument string ok, rows changed
+selectlist	11	3	reached: SET with literal blob ok, rows changed
+selectlist	21	7	reached: SET with literal integer ok, rows changed
+selectlist	6	2	reached: SET with literal real -0.0 ok, rows changed
+selectlist	10	3	reached: SET with literal real ok, rows changed
+selectlist	7	2	reached: SET with literal text ok, rows changed
+selectlist	98	32	reached: WHERE run by a sample of its paths
+selectlist	357	119	reached: WHERE run by every path
+selectlist	134	44	reached: WHERE run by every path on a table with an index
+selectlist	12	4	reached: WHERE that gives every row of a table with rows
+selectlist	75	25	reached: WHERE that gives no row of a table with rows
+selectlist	26	8	reached: WHERE that gives some rows of a table
+selectlist	26	8	reached: WHERE that reads a get of one key ok
+selectlist	14	4	reached: WHERE that reads a scan between two bounds ok
+selectlist	8	2	reached: WHERE that reads a scan between two bounds that hold no key ok
+selectlist	10	3	reached: WHERE that reads a scan from a lower bound ok
+selectlist	46	15	reached: WHERE that reads a scan of every row ok
+selectlist	8	2	reached: WHERE that reads a scan to an upper bound ok
+selectlist	44	14	reached: WHERE that reads no row ok
+selectlist	75	25	reached: WHERE that tests a column more than once ok
+selectlist	3	1	reached: WHERE with a literal longer than the length limit
+selectlist	7	2	reached: WHERE with a value of another type a value of another type
+selectlist	44	14	reached: WHERE with a value on the left run by every path
+selectlist	14	4	reached: WHERE with a value on the left run by every path on a table with an index
+selectlist	6	2	reached: WHERE with contradicting conditions ok
+selectlist	153	51	reached: argument []uint8
+selectlist	32	10	reached: argument empty []byte
+selectlist	26	8	reached: argument empty string
+selectlist	176	58	reached: argument float64
+selectlist	21	7	reached: argument float64 -0.0
+selectlist	312	104	reached: argument int64
+selectlist	69	23	reached: argument nil
+selectlist	167	55	reached: argument string
+selectlist	288	96	reached: changed both ways
+selectlist	92	30	reached: chosen a get
+selectlist	5	1	reached: chosen a get of a table of several indexes
+selectlist	18	6	reached: chosen a get, delivered forward
+selectlist	4	1	reached: chosen an index with 0 pinned, delivered backward
+selectlist	4	1	reached: chosen an index with 0 pinned, delivered forward
+selectlist	4	1	reached: chosen an index with 1 pinned
+selectlist	4	1	reached: chosen an index with 1 pinned, delivered forward
+selectlist	44	14	reached: chosen every row
+selectlist	3	1	reached: chosen every row of a table of several indexes, sorted
+selectlist	35	11	reached: chosen every row, delivered backward
+selectlist	33	11	reached: chosen every row, delivered forward
+selectlist	48	16	reached: chosen every row, sorted
+selectlist	69	23	reached: chosen no row
+selectlist	38	12	reached: chosen no row, delivered forward
+selectlist	68	22	reached: chosen the primary key with 0 pinned and a range
+selectlist	3	1	reached: chosen the primary key with 0 pinned and a range by a value on the left
+selectlist	4	1	reached: chosen the primary key with 0 pinned and a range, delivered backward
+selectlist	8	2	reached: chosen the primary key with 0 pinned and a range, delivered forward
+selectlist	18	6	reached: chosen the primary key with 0 pinned and a range, sorted
+selectlist	17	5	reached: comparison with argument []uint8 ok
+selectlist	3	1	reached: comparison with argument empty []byte ok
+selectlist	26	8	reached: comparison with argument float64 ok
+selectlist	28	9	reached: comparison with argument int64 ok
+selectlist	34	11	reached: comparison with argument nil ok
+selectlist	25	8	reached: comparison with argument string ok
+selectlist	21	7	reached: comparison with literal blob ok
+selectlist	7	2	reached: comparison with literal empty blob ok
+selectlist	6	2	reached: comparison with literal empty text ok
+selectlist	49	16	reached: comparison with literal integer ok
+selectlist	7	2	reached: comparison with literal real -0.0 ok
+selectlist	31	10	reached: comparison with literal real ok
+selectlist	30	10	reached: comparison with literal text ok
+selectlist	42	14	reached: create index already exists
+selectlist	8	2	reached: create index no such table
+selectlist	42	14	reached: create index of 1 columns ok
+selectlist	39	13	reached: create index of 2 columns ok
+selectlist	28	9	reached: create index of 3 columns ok
+selectlist	35	11	reached: create index of a column of type BLOB ok
+selectlist	46	15	reached: create index of a column of type INT ok
+selectlist	32	10	reached: create index of a column of type INTEGER ok
+selectlist	33	11	reached: create index of a column of type REAL ok
+selectlist	58	19	reached: create index of a column of type TEXT ok
+selectlist	56	18	reached: create index of a column that takes NULL ok
+selectlist	69	23	reached: create index of a descending column ok
+selectlist	109	36	reached: create index ok
+selectlist	70	23	reached: create index that holds the primary key ok
+selectlist	17	5	reached: create index there is already a table named
+selectlist	178	59	reached: create table of 3 columns ok
+selectlist	112	37	reached: create table of mixed types ok
+selectlist	75	25	reached: create table of which every column outside the key takes NULL ok
+selectlist	68	22	reached: create table of which no column takes NULL ok
+selectlist	36	12	reached: create table of which some columns outside the key take NULL ok
+selectlist	59	19	reached: create table with the key at 0 ok
+selectlist	55	18	reached: create table with the key at 1 ok
+selectlist	66	22	reached: create table with the key at 2 ok
+selectlist	157	52	reached: create table with two columns of a type ok
+selectlist	11	3	reached: delete WHERE that reads a get of one key ok, rows changed
+selectlist	3	1	reached: delete WHERE that reads a scan between two bounds that hold no key ok, no row found
+selectlist	6	2	reached: delete WHERE that reads a scan of every row ok, rows changed
+selectlist	5	1	reached: delete WHERE that reads a scan to an upper bound ok, rows changed
+selectlist	20	6	reached: delete WHERE that reads no row ok, no row found
+selectlist	7	2	reached: delete WHERE that tests a column more than once ok, rows changed
+selectlist	3	1	reached: delete WHERE with a column in double quotes that the table does not have no such column
+selectlist	5	1	reached: delete WHERE with contradicting conditions ok, no row found
+selectlist	26	8	reached: delete that changes every row of a table with rows
+selectlist	46	15	reached: delete that changes no row of a table with rows
+selectlist	15	5	reached: delete that changes some rows of a table
+selectlist	5	1	reached: delete with WHERE no such column
+selectlist	69	23	reached: delete with WHERE ok, no row found
+selectlist	26	8	reached: delete with WHERE ok, rows changed
+selectlist	19	6	reached: delete with a subquery through Exec ok
+selectlist	4	1	reached: delete with a subquery through Query ok
+selectlist	7	2	reached: delete with a value on the left ok, no row found
+selectlist	5	1	reached: delete with two subqueries ok
+selectlist	9	3	reached: delete without WHERE ok, no row found
+selectlist	15	5	reached: delete without WHERE ok, rows changed
+selectlist	54	18	reached: drop index no such index
+selectlist	25	8	reached: drop index ok
+selectlist	4	1	reached: exact write errors: loose, a record that may be too long
+selectlist	5	1	reached: insert into BLOB UNIQUE constraint failed
+selectlist	17	5	reached: insert into BLOB a value of another type
+selectlist	123	41	reached: insert into BLOB ok
+selectlist	10	3	reached: insert into BLOB string or blob too big
+selectlist	10	3	reached: insert into INT UNIQUE constraint failed
+selectlist	12	4	reached: insert into INT a value of another type
+selectlist	134	44	reached: insert into INT ok
+selectlist	9	3	reached: insert into INTEGER UNIQUE constraint failed
+selectlist	6	2	reached: insert into INTEGER a value of another type
+selectlist	126	42	reached: insert into INTEGER ok
+selectlist	25	8	reached: insert into REAL UNIQUE constraint failed
+selectlist	13	4	reached: insert into REAL a value of another type
+selectlist	222	74	reached: insert into REAL ok
+selectlist	13	4	reached: insert into TEXT UNIQUE constraint failed
+selectlist	25	8	reached: insert into TEXT a value of another type
+selectlist	152	50	reached: insert into TEXT ok
+selectlist	9	3	reached: insert into TEXT string or blob too big
+selectlist	4	1	reached: insert of NULL beside a value of another type a value of another type
+selectlist	8	2	reached: insert that leaves out a column that takes NULL NOT NULL constraint failed
+selectlist	11	3	reached: insert that leaves out a column that takes NULL UNIQUE constraint failed
+selectlist	6	2	reached: insert that leaves out a column that takes NULL a value of another type
+selectlist	130	43	reached: insert that leaves out a column that takes NULL ok
+selectlist	16	5	reached: insert with NULL in a column that does not take it: NOT NULL constraint failed
+selectlist	10	3	reached: insert with NULL in the key: NOT NULL constraint failed
+selectlist	8	2	reached: insert with a column that the table does not have: has no column named
+selectlist	15	5	reached: insert with a column without a value: NOT NULL constraint failed
+selectlist	17	5	reached: insert with a list in another order NOT NULL constraint failed
+selectlist	23	7	reached: insert with a list in another order UNIQUE constraint failed
+selectlist	23	7	reached: insert with a list in another order a value of another type
+selectlist	251	83	reached: insert with a list in another order ok
+selectlist	261	87	reached: insert with a list in the order of the table ok
+selectlist	57	19	reached: insert with a value of another type in another column: a value of another type
+selectlist	9	3	reached: insert with a value of another type in the key: a value of another type
+selectlist	16	5	reached: insert with the wrong number of values:  values for 
+selectlist	7	2	reached: insert with the wrong number of values: values were supplied
+selectlist	5	1	reached: insert with two faults: NOT NULL constraint failed
+selectlist	7	2	reached: insert with two faults: a value of another type
+selectlist	245	81	reached: insert without a list ok
+selectlist	80	26	reached: listed: EXISTS failed before any row
+selectlist	858	286	reached: listed: EXISTS gave 0
+selectlist	622	207	reached: listed: EXISTS gave 1
+selectlist	6	2	reached: listed: a failure at a later row
+selectlist	56	18	reached: listed: a failure at the first row
+selectlist	4	1	reached: listed: a key of the sort failed
+selectlist	26	8	reached: listed: a literal or an argument too long
+selectlist	14	4	reached: listed: a scalar subquery failed before any row
+selectlist	34	11	reached: listed: a select of LIMIT 0
+selectlist	84	28	reached: listed: a select sorted by an alias of an expression
+selectlist	158	52	reached: listed: a select without FROM
+selectlist	538	179	reached: listed: no row
+selectlist	310	103	reached: listed: rows
+selectlist	308	102	reached: literal blob
+selectlist	59	19	reached: literal empty blob
+selectlist	43	14	reached: literal empty text
+selectlist	622	207	reached: literal integer
+selectlist	135	45	reached: literal null
+selectlist	414	138	reached: literal real
+selectlist	43	14	reached: literal real -0.0
+selectlist	322	107	reached: literal text
+selectlist	56	18	reached: long value
+selectlist	761	253	reached: path backward
+selectlist	813	271	reached: path forward
+selectlist	129	43	reached: path of an index of a descending column
+selectlist	77	25	reached: path of an index that holds every column
+selectlist	184	61	reached: path of an index with 0 pinned
+selectlist	23	7	reached: path of an index with 0 pinned and a range
+selectlist	42	14	reached: path of an index with 1 pinned
+selectlist	6	2	reached: path of an index with 1 pinned and a range
+selectlist	848	282	reached: path of every row
+selectlist	172	57	reached: path of the primary key with 0 pinned and a range
+selectlist	14	4	reached: path of the primary key with 0 pinned and a range of a WHERE with a value on the left
+selectlist	166	55	reached: path of the primary key with 1 pinned
+selectlist	142	47	reached: path that delivers the order
+selectlist	132	44	reached: path that reads no row
+selectlist	444	148	reached: path that sorts
+selectlist	3	1	reached: path with a pin of NULL
+selectlist	10	3	reached: path with a range on a descending column
+selectlist	393	131	reached: plan of the cache checked
+selectlist	167	55	reached: read both ways
+selectlist	35	11	reached: replay of indexes into an empty cache
+selectlist	38	12	reached: restart with indexes in the cache
+selectlist	197	65	reached: select * of 3 columns ok
+selectlist	31	10	reached: select * with NULL ok
+selectlist	55	18	reached: select of a name twice ok
+selectlist	37	12	reached: select of names in another order ok
+selectlist	101	33	reached: select of names ok
+selectlist	12	4	reached: select of names with NULL ok
+selectlist	198	66	reached: select read by the access that the model chooses
+selectlist	5	1	reached: select with a subquery refused: LIMIT under an ORDER BY that can tie
+selectlist	4	1	reached: select with a subquery refused: LIMIT without ORDER BY
+selectlist	3	1	reached: select with a subquery refused: compared with the column
+selectlist	4	1	reached: select with a subquery through Exec ok
+selectlist	13	4	reached: select with a subquery through Query not supported
+selectlist	40	13	reached: select with a subquery through Query ok
+selectlist	15	5	reached: select with a value on the left ok, no row found
+selectlist	3	1	reached: select with two subqueries not supported
+selectlist	6	2	reached: select with two subqueries ok
+selectlist	4	1	reached: select without ORDER BY whose rows came in the order of the key of its access
+selectlist	8	2	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+selectlist	4	1	reached: subquery of another table in a select
+selectlist	6	2	reached: subquery of another table in a update
+selectlist	26	8	reached: subquery of the table of the statement in a delete
+selectlist	46	15	reached: subquery of the table of the statement in a select
+selectlist	33	11	reached: subquery of the table of the statement in a update
+selectlist	4	1	reached: subquery on the left of != in a update
+selectlist	6	2	reached: subquery on the left of = in a delete
+selectlist	10	3	reached: subquery on the left of = in a select
+selectlist	6	2	reached: subquery on the left of = in a update
+selectlist	3	1	reached: subquery on the left of > in a update
+selectlist	5	1	reached: subquery on the right of != in a delete
+selectlist	3	1	reached: subquery on the right of < in a update
+selectlist	3	1	reached: subquery on the right of <= in a delete
+selectlist	5	1	reached: subquery on the right of <= in a select
+selectlist	9	3	reached: subquery on the right of = in a delete
+selectlist	22	7	reached: subquery on the right of = in a select
+selectlist	9	3	reached: subquery on the right of = in a update
+selectlist	6	2	reached: subquery on the right of > in a update
+selectlist	10	3	reached: subquery that finds no row in a delete
+selectlist	17	5	reached: subquery that finds no row in a select
+selectlist	12	4	reached: subquery that finds no row in a update
+selectlist	8	2	reached: subquery that finds one row in a delete
+selectlist	14	4	reached: subquery that finds one row in a select
+selectlist	18	6	reached: subquery that finds one row in a update
+selectlist	5	1	reached: subquery whose ORDER BY decides the first of several rows in a delete
+selectlist	10	3	reached: subquery whose ORDER BY decides the first of several rows in a select
+selectlist	6	2	reached: subquery whose ORDER BY decides the first of several rows in a update
+selectlist	4	1	reached: subquery whose ORDER BY puts NULL first of several rows
+selectlist	6	2	reached: subquery whose order an index delivers
+selectlist	53	17	reached: subquery whose value was NULL
+selectlist	64	21	reached: subquery whose value was that of its one row
+selectlist	13	4	reached: subquery whose value was the NULL of a row
+selectlist	16	5	reached: subquery with LIMIT 0
+selectlist	30	10	reached: subquery with LIMIT ?
+selectlist	26	8	reached: subquery with a parameter before it
+selectlist	58	19	reached: subquery with a parameter in it
+selectlist	16	5	reached: update WHERE that reads a get of one key ok, rows changed
+selectlist	10	3	reached: update WHERE that reads a scan between two bounds that hold no key ok, no row found
+selectlist	5	1	reached: update WHERE that reads a scan of every row ok, rows changed
+selectlist	7	2	reached: update WHERE that reads a scan to an upper bound ok, rows changed
+selectlist	21	7	reached: update WHERE that reads no row ok, no row found
+selectlist	8	2	reached: update WHERE with a value of another type a value of another type
+selectlist	6	2	reached: update WHERE with contradicting conditions ok, no row found
+selectlist	3	1	reached: update of a row whose record is too long
+selectlist	36	12	reached: update that changes every row of a table with rows
+selectlist	54	18	reached: update that changes no row of a table with rows
+selectlist	18	6	reached: update that changes some rows of a table
+selectlist	6	2	reached: update whose subquery reads what it changes, of one row
+selectlist	8	2	reached: update with WHERE NOT NULL constraint failed
+selectlist	5	1	reached: update with WHERE no such column
+selectlist	92	30	reached: update with WHERE ok, no row found
+selectlist	31	10	reached: update with WHERE ok, rows changed
+selectlist	3	1	reached: update with a literal longer than the length limit in SET
+selectlist	4	1	reached: update with a subquery of * of more than one column: sub-select returns
+selectlist	4	1	reached: update with a subquery refused: compared with the column
+selectlist	8	2	reached: update with a subquery through Exec not supported
+selectlist	28	9	reached: update with a subquery through Exec ok
+selectlist	5	1	reached: update with a subquery through Query ok
+selectlist	11	3	reached: update with a value on the left ok, no row found
+selectlist	6	2	reached: update with a value on the left ok, rows changed
+selectlist	6	2	reached: update with two subqueries ok
+selectlist	3	1	reached: update without WHERE NOT NULL constraint failed
+selectlist	10	3	reached: update without WHERE UNIQUE constraint failed
+selectlist	9	3	reached: update without WHERE ok, no row found
+selectlist	23	7	reached: update without WHERE ok, rows changed
+selectlist	23	7	reached: value on the left compared with NULL finds no row
+selectlist	4	1	reached: value on the left of != finds rows
+selectlist	19	6	reached: value on the left of = finds no row
+selectlist	3	1	reached: value on the left of = finds rows
+selectlist	4	1	reached: value on the left of > finds no row
+selectlist	5	1	reached: value on the left of >= finds no row
+selectlist	14	4	select no such column

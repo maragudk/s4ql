@@ -627,3 +627,31 @@ upserts	44	14	reached: upsert on a conflict ok
 upserts	69	23	reached: upsert without a conflict ok
 upserts	10	3	update attempt to write a readonly database
 upserts	10	3	update with a parameter attempt to write a readonly database
+selectlist	3	1	delete attempt to write a readonly database
+selectlist	61	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+selectlist	35	=	excused: a value of another type than its column, checked against s4ql's rule
+selectlist	12	4	reached: LIMIT by an argument ok
+selectlist	5	1	reached: ORDER BY that gives rows in a write transaction after a change of rows
+selectlist	38	12	reached: WHERE run by every path on a table with an index
+selectlist	7	2	reached: arithmetic: table read back after an evaluation error in a write transaction
+selectlist	99	33	reached: changed both ways
+selectlist	27	9	reached: changed both ways in a read-only transaction
+selectlist	14	4	reached: chosen every row, sorted
+selectlist	8	2	reached: commit of a transaction whose update or delete changed rows
+selectlist	10	3	reached: commit of a transaction with a create index or a drop index
+selectlist	7	2	reached: commit of a transaction with an evaluation error
+selectlist	4	1	reached: create index attempt to write a readonly database
+selectlist	3	1	reached: delete with a subquery ok in a write transaction
+selectlist	23	7	reached: path that delivers the order
+selectlist	86	28	reached: path that sorts
+selectlist	45	15	reached: read both ways
+selectlist	11	3	reached: read both ways in a read-only transaction
+selectlist	7	2	reached: roll back of a transaction with a create index or a drop index
+selectlist	44	14	reached: select read by the access that the model chooses
+selectlist	5	1	reached: select with a subquery ok in a write transaction
+selectlist	3	1	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+selectlist	10	3	reached: subquery whose value was NULL
+selectlist	12	4	reached: subquery whose value was that of its one row
+selectlist	4	1	reached: update with a subquery ok in a write transaction
+selectlist	3	1	update attempt to write a readonly database
+selectlist	10	3	update with a parameter attempt to write a readonly database

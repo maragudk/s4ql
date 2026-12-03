@@ -4360,9 +4360,9 @@ func variantOf(seed uint64) (restarts bool, limit int) {
 // sequencesOf the profile p in a test that runs n sequences of each profile: n, twice as many of
 // the profiles of the updates and deletes, the indexes, the clauses of slice 10, the values on the
 // left, the ORDER BY, the RETURNING, the subqueries, the arithmetic, the several statements in one
-// Exec, and the upserts, whose kinds of outcome are the most and the rarest, and five times as many
-// of the mixed profile. The mixed profile is the only one in which every area meets the others, such as a default
-// with an index or a clause of slice 10 with a value on the left, and no tally of a focused profile
+// Exec, the upserts, and the select list, whose kinds of outcome are the most and the rarest, and five
+// times as many of the mixed profile. The mixed profile is the only one in which every area meets
+// the others, such as a default with an index or a clause of slice 10 with a value on the left, and no tally of a focused profile
 // counts what only such a meeting reaches. With the default n, it runs 200 sequences, two thirds of
 // the 300 of the one sequence of all areas before the profiles.
 func sequencesOf(p *stmttest.Profile, n int) uint64 {
@@ -4370,7 +4370,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Mixed:
 		n *= 5
 	case stmttest.Changes, stmttest.Indexes, stmttest.Exists, stmttest.ValueFirst, stmttest.Order, stmttest.Returning, stmttest.Subquery, stmttest.Arithmetic, stmttest.Several, stmttest.TextFunctions,
-		stmttest.Upserts:
+		stmttest.Upserts, stmttest.SelectList:
 		n *= 2
 	}
 	return uint64(n)

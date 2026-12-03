@@ -83,7 +83,7 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 	}
 	args := oracleArgs(c.Args)
 	_, isSelect := s.(*stmt.Select)
-	if o.prepare(t, c.Src) != nil || len(args) != s.Parameters() || p.readOnly && !isSelect {
+	if o.prepare(t, c.Src) != nil || len(args) != s.Parameters() {
 		return p.listedAsSQLite(c, args, got, all)
 	}
 	refusals := slices.Concat(arithmeticRefusals(t, o, s, args, p.readOnly), listedRefusals(t, o, s, args))
@@ -99,6 +99,10 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 		}
 		p.y.excused(excusedListedRefusal)
 		return ""
+	}
+	if p.readOnly && !isSelect {
+		// A write in a read-only transaction, which SQLite refuses after s4ql's refusals.
+		return p.listedAsSQLite(c, args, got, all)
 	}
 	before := p.prev
 	if !isSelect {
@@ -132,10 +136,11 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 	want := o.run(t, c.Src, args...)
 	if got.err != "" {
 		// SQLite's count of changes after its failure, which one that comes while it steps sets to 0,
-		// stays after the rollback of what it changed; where SQLite does not fail, as for an error of
-		// evaluation that it does not give, the count stays as it was before the statement.
+		// stays after the rollback of what it changed, where the engine gives SQLite's error; after an
+		// error of evaluation or a text too long that the rules decide, which SQLite need not give, the
+		// count stays as it was before the statement.
 		changes, _ := o.changes(t)
-		if want.err == "" {
+		if want.err == "" || got.err == evaluationError || got.err == tooBig && !p.listedTooBig {
 			changes = before
 		}
 		is.Equal(t, "", o.run(t, "rollback to s4ql_listed").err)
@@ -160,20 +165,20 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 
 // listedAsSQLite judges the answers got of the instance and all of the other instance to the call c,
 // with the arguments args as SQLite binds them, as SQLite's answer, an error that SQLite gives before
-// it reads a row. A write runs in a savepoint, which is rolled back.
+// it changes or reads a row, and SQLite's count of changes after it.
 func (p *pair) listedAsSQLite(c stmttest.Call, args []any, got, all answer) string {
 	t, o := p.t, p.o
 	t.Helper()
-	before := p.prev
-	is.Equal(t, "", o.run(t, "savepoint s4ql_listed").err)
 	want := o.run(t, c.Src, args...)
-	is.Equal(t, "", o.run(t, "rollback to s4ql_listed").err)
-	is.Equal(t, "", o.run(t, "release s4ql_listed").err)
-	o.setChanges(t, before)
 	for _, a := range []answer{got, all} {
 		if want.err == "" || a.String() != want.String() {
 			return fmt.Sprintf("%q with the arguments %#v: the engine gives %v (%v), and SQLite %v", c.Src, args, a, a.message, want)
 		}
+	}
+	changes, _ := o.changes(t)
+	p.prev = changes
+	if changes != p.i.changes {
+		return fmt.Sprintf("%q: SQLite counts %v changes, and the engine's results %v", c.Src, changes, p.i.changes)
 	}
 	return ""
 }

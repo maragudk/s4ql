@@ -1289,7 +1289,7 @@ func TestPair_arithmetic(t *testing.T) {
 				is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: query}), src)
 			}
 		}
-		is.True(t, y["reached: evaluation error by one path and not by another"] > 0, fmt.Sprint(y))
+		is.True(t, y["reached: listed: a failure at the first row"] == 80, fmt.Sprint(y))
 		s, err := stmt.Check(src)
 		is.NotError(t, err)
 		is.True(t, listed(s) && !expressed(s))
