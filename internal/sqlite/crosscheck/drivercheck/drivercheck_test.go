@@ -1830,13 +1830,16 @@ type clock struct {
 	vfs *clockvfs.VFS
 }
 
-// newClock at a fixed time, at which the pair's instance of s4ql takes the lease, whose VFS is closed
-// when the test ends, after the cleanups that were registered later, such as those of the databases
-// opened through it. [pair.tick] only sets the clock back from that time, so that the lease, which
-// the instance also checks by its wall clock, never runs out by that clock.
+// newClock at a fixed time, whose VFS is closed when the test ends, after the cleanups that were
+// registered later, such as those of the databases opened through it.
+//
+// The clock goes back only, from that time: an instance of s4ql must see no time pass on its wall
+// clock, nor more than on its monotonic clock, which is the production host's. The time is long
+// before the real time of any machine that runs the test, since the deadlines of contexts, such as
+// that of a close, are on the real clock.
 func newClock(tb testing.TB) *clock {
 	tb.Helper()
-	start := time.Date(2026, 12, 3, 12, 34, 56, 789_123_456, time.UTC)
+	start := time.Date(2001, 2, 3, 4, 5, 6, 789_123_456, time.UTC)
 	vfs, err := mattnclock.New(start)
 	is.NotError(tb, err)
 	tb.Cleanup(func() { is.NotError(tb, vfs.Close()) })
@@ -1859,9 +1862,9 @@ func (c *clock) set(at time.Time) {
 // tick sets the clock of the pair back before the call of src, by a span that src and the number of
 // calls before it choose, so that a sequence replays with the same times: by nothing, or by up to a
 // second, a week, or two years, to the nanosecond, and not before the year 1, well inside the range
-// of the date and time functions, where both sides give a time. While rows of the
-// transaction are open, the clock stands, since SQLite reads it again at each step of their
-// statement, and so it does while the pair is still.
+// of the date and time functions, where both sides give a time. While rows of the transaction are
+// open, the clock stands, since SQLite reads it again at each step of their statement, and so it
+// does while the pair is still.
 func (p *pair) tick(src string) {
 	if p.still || p.tx != nil && p.tx.sRows != nil {
 		return
@@ -5666,36 +5669,39 @@ func TestPair(t *testing.T) {
 
 	t.Run("should give what SQLite gives for strftime in every place of a statement, with every specifier, at chosen times on both sides", func(t *testing.T) {
 		const now = "strftime('%Y-%m-%dT%H:%M:%fZ')"
-		// The times go back only, as the clock of a pair does, so that the lease never runs out by the
-		// wall clock.
+		// The times go back only, from before the time at which the pair's clock starts, as the clock of
+		// a pair does.
 		times := []time.Time{
 			// A Monday in the first ISO week of the next year, at midnight.
-			time.Date(2024, 12, 30, 0, 0, 0, 0, time.UTC),
+			time.Date(1996, 12, 30, 0, 0, 0, 0, time.UTC),
 			// A Sunday early in a month, at noon.
-			time.Date(2024, 3, 3, 12, 0, 0, 500_000_000, time.UTC),
+			time.Date(1996, 3, 3, 12, 0, 0, 500_000_000, time.UTC),
 			// The last millisecond of a leap day, and a nanosecond more, which both sides drop.
-			time.Date(2024, 2, 29, 23, 59, 59, 999_999_999, time.UTC),
+			time.Date(1996, 2, 29, 23, 59, 59, 999_999_999, time.UTC),
 			// A Sunday in the last ISO week of the year before.
-			time.Date(2021, 1, 3, 1, 2, 3, 4_000_000, time.UTC),
+			time.Date(1995, 1, 1, 1, 2, 3, 4_000_000, time.UTC),
 			time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC),
 			time.Date(1969, 12, 31, 23, 59, 59, 1_000_000, time.UTC),
 			time.Date(1000, 6, 15, 13, 14, 15, 16_000_000, time.UTC),
 			time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC),
 		}
+		// texts at each time, with the number of rows of a query, and the outcome of an exec on a pinned
+		// connection: every condition holds at the time of the statement.
 		texts := []struct {
 			call call
 			src  string
 			rows int
+			exec string
 		}{
-			{callExec, "update t4 set at = " + now, 0},
-			{callQuery, "select k, strftime(s), strftime('" + everySpecifier + "') as now from t4 where at = " + now, 3},
-			{callQuery, "select k from t4 where exists (select k from t4 where at = " + now + ")", 3},
-			{callQuery, "select k from t4 where k = (select k from t4 where k = 1 and at = " + now + ")", 1},
-			{callExec, "update t4 set s = strftime('" + everySpecifier + "') where k = 2 and at = " + now, 0},
-			{callExec, "insert into t4 (k, s) values (1, 'x') on conflict (k) do update set at = " + now + ", s = strftime('%u %e %w') where at = " + now, 0},
-			{callExec, "delete from t4 where k = 3 and at = " + now, 0},
-			{callQuery, "select k, s, at from t4", 2},
-			{callExec, "insert into t4 (k, s) values (3, '%j %U %W') on conflict (k) do nothing", 0},
+			{call: callExec, src: "update t4 set at = " + now, exec: "exec: 3 affected, last insert id 0"},
+			{call: callQuery, src: "select k, strftime(s), strftime('" + everySpecifier + "') as now from t4 where at = " + now, rows: 3},
+			{call: callQuery, src: "select k from t4 where exists (select k from t4 where at = " + now + ")", rows: 3},
+			{call: callQuery, src: "select k from t4 where k = (select k from t4 where k = 1 and at = " + now + ")", rows: 1},
+			{call: callExec, src: "update t4 set s = strftime('" + everySpecifier + "') where k = 2 and at = " + now, exec: "exec: 1 affected, last insert id 0"},
+			{call: callExec, src: "insert into t4 (k, s) values (1, 'x') on conflict (k) do update set at = " + now + ", s = strftime('%u %e %w') where at = " + now, exec: "exec: 1 affected, last insert id 0"},
+			{call: callExec, src: "delete from t4 where k = 3 and at = " + now, exec: "exec: 1 affected, last insert id 0"},
+			{call: callQuery, src: "select k, s, at from t4", rows: 2},
+			{call: callExec, src: "insert into t4 (k, s) values (3, '%j %U %W') on conflict (k) do nothing", exec: "exec: 1 affected, last insert id 0"},
 		}
 		w := newWorld(t)
 		for _, pinned := range []bool{true, false} {
@@ -5718,6 +5724,9 @@ func TestPair(t *testing.T) {
 					is.Equal(t, "", failure, at, c.src)
 					is.Equal(t, "", got.failed, at, c.src)
 					is.Equal(t, c.rows, len(got.rows), at, c.src)
+					if c.exec != "" && pinned {
+						is.Equal(t, c.exec, got.String(), at, c.src)
+					}
 				}
 			}
 			is.Equal(t, "", p.compareTables())

@@ -53,20 +53,21 @@ func TestNew(t *testing.T) {
 		is.Equal(t, "1969-12-31T23:59:59.001Z", text(t, db, "select strftime('%Y-%m-%dT%H:%M:%fZ')"))
 	})
 
-	t.Run("should keep the time of a run of a statement until its step ends", func(t *testing.T) {
+	t.Run("should read the clock again at each row that mattn reads, since SQLite reads it at each step for a format that is no constant", func(t *testing.T) {
 		at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 		v := newVFS(t, at)
 		db := open(t, v, ":memory:")
-		rows, err := db.QueryContext(t.Context(), "with recursive n(i) as (select 1 union all select i + 1 from n where i < 3) select strftime('%f') from n")
+		rows, err := db.QueryContext(t.Context(), "with recursive n(i, f) as (select 1, '%f' union all select i + 1, f from n where i < 3) select strftime(f) from n")
 		is.NotError(t, err)
 		var got []string
-		for rows.Next() {
+		for i := 1; rows.Next(); i++ {
 			var s string
 			is.NotError(t, rows.Scan(&s))
 			got = append(got, s)
+			v.Set(at.Add(time.Duration(i) * time.Millisecond))
 		}
 		is.NotError(t, rows.Err())
-		is.EqualSlice(t, []string{"00.000", "00.000", "00.000"}, got)
+		is.EqualSlice(t, []string{"00.000", "00.001", "00.002"}, got)
 	})
 
 	t.Run("should register the VFS with mattn's copy of SQLite and not with the binding's", func(t *testing.T) {

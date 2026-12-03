@@ -120,9 +120,9 @@ type VFS struct {
 // Library is a copy of SQLite in the program, of the version of the sqlite3.h of
 // [maragu.dev/s4ql/internal/sqlite], so that its sqlite3_vfs has the same layout.
 type Library struct {
-	// Find gives the VFS of the name, an sqlite3_vfs, the default VFS for "", or nil if there is
-	// none, as sqlite3_vfs_find does.
-	Find func(name string) unsafe.Pointer
+	// Default gives the default VFS, an sqlite3_vfs, or nil if there is none, as sqlite3_vfs_find
+	// does for no name.
+	Default func() unsafe.Pointer
 	// Register the VFS, an sqlite3_vfs, under its name, and not as the default VFS, as
 	// sqlite3_vfs_register does.
 	Register func(vfs unsafe.Pointer) error
@@ -133,13 +133,17 @@ type Library struct {
 // New VFS of the copy of SQLite in [maragu.dev/s4ql/internal/sqlite], registered, whose clock is at
 // now. [VFS.Close] frees it.
 func New(now time.Time) (*VFS, error) {
-	return NewIn(Library{Find: sqlite.FindVFS, Register: sqlite.RegisterVFS, Unregister: sqlite.UnregisterVFS}, now)
+	return NewIn(Library{
+		Default:    func() unsafe.Pointer { return sqlite.FindVFS("") },
+		Register:   sqlite.RegisterVFS,
+		Unregister: sqlite.UnregisterVFS,
+	}, now)
 }
 
 // NewIn is [New] in the copy of SQLite that l reaches: the VFS wraps its default VFS, and is
 // registered with it.
 func NewIn(l Library, now time.Time) (*VFS, error) {
-	base := l.Find("")
+	base := l.Default()
 	if base == nil {
 		return nil, errors.New("clockvfs: SQLite has no default VFS")
 	}

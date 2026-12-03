@@ -33,7 +33,9 @@ linters:
         hostopen:
           files:
             - "!$test"
-            # The package s4ql sets the function that opens a database on a host of the caller's.
+            # The package s4ql sets the function that opens a database on a host of the caller's, in
+            # s4ql.go. The pattern takes any file of that name, since the root of the repository has
+            # no fixed name to anchor it to.
             - "!**/s4ql.go"
           deny:
             - pkg: maragu.dev/s4ql/internal/hostopen

@@ -392,9 +392,7 @@ func Register(name string, options Options) {
 	sql.Register(name, &opener{connect: options.connector})
 }
 
-// init sets the function of [hostopen.Open], which opens a database of the options on a host that
-// its caller gives, for the tests of the other modules of the repository. Only code under
-// maragu.dev/s4ql can import package hostopen, and no production code calls it.
+// init sets the function of [hostopen.Open]: [Open] on a host that its caller gives, for tests.
 func init() {
 	hostopen.Set(func(ctx context.Context, h host.Host, options any) (*sql.DB, error) {
 		o, ok := options.(Options)
