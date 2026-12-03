@@ -178,7 +178,8 @@ type Default struct {
 	// Expression of the default, an operator or a call, or the zero Expression. It has no column and
 	// no parameter, so it has no kind but [ExprValue], [ExprNegate], [ExprAdd], [ExprSubtract],
 	// [ExprMultiply], [ExprDivide], [ExprConcat], and [ExprCall], each call of a function that a
-	// default takes, and it has at most [MaxDefaultNodes] nodes.
+	// default takes, and it is at most [MaxDefaultDepth] nodes deep and has at most
+	// [MaxDefaultNodes] nodes.
 	Expression Expression
 	// NotConstant reports whether the expression in the parentheses names a column, is or holds a
 	// parameter, or is a subquery or EXISTS, for which SQLite gives `default value of column [v1] is
@@ -201,6 +202,12 @@ func (d Default) Present() bool {
 // MaxDefaultNodes is the most nodes, literals, operators, and calls together, that the expression of
 // a [Default] has. A default of more is not supported, so that the work of computing one is bounded.
 const MaxDefaultNodes = 10_000
+
+// MaxDefaultDepth is the most nodes that the expression of a [Default] is deep, where a literal is 1
+// deep and an operator or a call is one deeper than its deepest operand. A deeper default is not
+// supported: a default is kept with its table and computed by recursion wherever a row is inserted,
+// also where the call stack is small, as that of WebAssembly in a browser is.
+const MaxDefaultDepth = 100
 
 // TypeOf the values of the expression e, by what its text shows, or 0 where the text does not show
 // it: [TypeInteger], [TypeReal], [TypeText], or [TypeBlob] for a literal; that of its operand for a
@@ -248,6 +255,16 @@ func (e Expression) nodes() int {
 		n += o.nodes()
 	}
 	return n
+}
+
+// depth of e in nodes: 1 for a node without operands, and else one more than that of its deepest
+// operand.
+func (e Expression) depth() int {
+	d := 0
+	for _, o := range e.Operands {
+		d = max(d, o.depth())
+	}
+	return d + 1
 }
 
 // maxColumns of a table in SQLite, SQLITE_MAX_COLUMN, which the binding in internal/sqlite keeps at

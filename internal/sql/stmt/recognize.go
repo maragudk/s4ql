@@ -313,7 +313,8 @@ var defaultFunctions = map[Function]bool{FuncLower: true, FuncHex: true}
 //   - An expression without a column and without a parameter, as [recognizer.expression] reads it
 //     for the value of an assignment, which is the [Default.Expression]. Its type, as [TypeOf] gives
 //     it, is that of the column, or the declaration is not supported, as for a literal; it calls no
-//     function outside [defaultFunctions]; and it has at most [MaxDefaultNodes] nodes.
+//     function outside [defaultFunctions]; and it is at most [MaxDefaultDepth] nodes deep and has
+//     at most [MaxDefaultNodes] nodes.
 //   - A parameter, an expression with a column or a parameter, a subquery, or EXISTS, each as the pass
 //     reads it elsewhere. SQLite refuses each while it parses, once it has added the column, so the
 //     default is [Default.NotConstant], and the statement is supported: SQLite's error for it is what
@@ -368,6 +369,8 @@ func (r *recognizer) defaultExpression(d *ast.DefaultConstraint, typ Type) Defau
 	switch {
 	case def.Value != nil && !takes(typ, def.Value), def.Expression.Present() && !holds(typ, TypeOf(def.Expression)):
 		panic(stop{&NotSupportedError{What: "DEFAULT of another type than its column", Offset: start}})
+	case def.Expression.Present() && def.Expression.depth() > MaxDefaultDepth:
+		panic(stop{&NotSupportedError{What: "DEFAULT deeper than 100", Offset: start}})
 	case def.Expression.Present() && def.Expression.nodes() > MaxDefaultNodes:
 		panic(stop{&NotSupportedError{What: "DEFAULT of more than 10,000 literals, operators, and calls", Offset: start}})
 	}

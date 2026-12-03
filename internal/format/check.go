@@ -327,11 +327,13 @@ func checkCreateTable(ct *s4qlpb.CreateTable) error {
 // malformed, so that the work of computing a tree is bounded.
 const MaxExpressionNodes = 10_000
 
-// maxExpressionDepth is the most nodes that the tree of an [s4qlpb.Expression] of a commit object is
-// deep, where a literal alone is 1 deep. It is SQLite's own limit for the depth of an expression,
-// SQLITE_MAX_EXPR_DEPTH, so that a default is never too deep to store where SQLite parses it. A
-// reader and the writer refuse a deeper one as malformed.
-const maxExpressionDepth = 1000
+// MaxExpressionDepth is the most nodes that the tree of an [s4qlpb.Expression] of a commit object is
+// deep, where a literal alone is 1 deep. A reader and the writer refuse a deeper one as malformed.
+// A tree is read, checked, and computed by recursion, so its depth is the depth of a call stack,
+// and a stack is small where a program runs as WebAssembly in a browser: there, reading a tree of
+// 801 nodes of depth overflowed it, which ends the program, and one of 701 did not. The bound is
+// far below that.
+const MaxExpressionDepth = 100
 
 // valueType of the values of an expression, by SQLite's storage classes. The zero value is no type.
 type valueType int
@@ -435,15 +437,15 @@ func checkDefault(typ s4qlpb.Type, e *s4qlpb.Expression) error {
 }
 
 // checkExpression e, the node at the given depth, from 1, of a tree that has nodes nodes before it,
-// to which it adds its own: it is a literal, an operation, or a call, at most [maxExpressionDepth]
+// to which it adds its own: it is a literal, an operation, or a call, at most [MaxExpressionDepth]
 // deep, and its tree has at most [MaxExpressionNodes] nodes; a literal is an integer, a real, text,
 // or a blob, valid as [checkValue] checks it, and not NULL; and an operator and a function have as
 // many operands as they take, each of a type that they take. It gives the type of the values of e.
 // [checkKnown] runs on the tree first, so an operator or a function that this version does not know
 // is refused there, as from a newer version.
 func checkExpression(e *s4qlpb.Expression, depth int, nodes *int) (valueType, error) {
-	if depth > maxExpressionDepth {
-		return 0, refuse(ErrMalformed, "is deeper than %v nodes", maxExpressionDepth)
+	if depth > MaxExpressionDepth {
+		return 0, refuse(ErrMalformed, "is deeper than %v nodes", MaxExpressionDepth)
 	}
 	if *nodes++; *nodes > MaxExpressionNodes {
 		return 0, refuse(ErrMalformed, "is node %v of its tree, above the limit of %v", *nodes, MaxExpressionNodes)

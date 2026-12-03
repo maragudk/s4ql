@@ -669,6 +669,29 @@ func TestEngine_defaultExpressions(t *testing.T) {
 		is.Equal(t, "s4ql: not supported: DEFAULT of more than 10,000 literals, operators, and calls (at offset 49)", fmt.Sprint(err))
 	})
 
+	t.Run("should take a default of the most depth that a default has, compute it after a replay and a restart, and refuse one that is a node deeper", func(t *testing.T) {
+		// A sum of n ones is n nodes deep, and a concatenation of n texts under a call is n + 1.
+		ones := func(n int) string { return strings.TrimSuffix(strings.Repeat("1 + ", n), " + ") }
+		texts := func(n int) string { return "lower(" + strings.TrimSuffix(strings.Repeat("'A' || ", n), " || ") + ")" }
+		d := newDuo(t, 0)
+		d.run("create table t (k int primary key, v int default (" + ones(stmt.MaxDefaultDepth) + "), s text default (" + texts(stmt.MaxDefaultDepth-1) + ")) strict, without rowid").ok()
+		d.run("insert into t (k) values (1)").ok()
+		for key, empty := range map[int64]bool{2: true, 3: false} {
+			d.i.restart(empty, engine.Options{})
+			d.run("insert into t (k) values (?)", key).ok()
+		}
+		row := `,100,"` + strings.Repeat("a", 99) + `"`
+		is.True(t, strings.HasSuffix(d.same(), "): 1"+row+" 2"+row+" 3"+row+"\n"), "the rows of the table")
+		for _, src := range []string{
+			"create table u (k int primary key, v int default (" + ones(stmt.MaxDefaultDepth+1) + ")) strict, without rowid",
+			"create table u (k int primary key, v text default (" + texts(stmt.MaxDefaultDepth) + ")) strict, without rowid",
+		} {
+			_, err := d.i.c.Exec(t.Context(), src)
+			is.Equal(t, "s4ql: not supported: DEFAULT deeper than 100 (at offset "+fmt.Sprint(strings.Index(src, "default (")+len("default "))+")", fmt.Sprint(err))
+		}
+		is.True(t, !strings.Contains(d.same(), "u ("), "no table u")
+	})
+
 	t.Run("should refuse as not supported, when the table is created, a default of another type than its column and an expression that s4ql does not have", func(t *testing.T) {
 		d := newDuo(t, 0)
 		for _, c := range []struct {
@@ -1084,7 +1107,9 @@ func TestPair_defaults(t *testing.T) {
 	t.Run("should read a default that ends in a comment, as SQLite keeps it, and decide nothing of a default whose walk SQLite refuses", func(t *testing.T) {
 		y := tally{}
 		p := newPair(t, newInstance(t, engine.Options{}), y)
-		ones := strings.TrimSuffix(strings.Repeat("1 + ", 200), " + ")
+		// 200 ones in four sums, each no deeper than a default may be.
+		fifty := "(" + strings.TrimSuffix(strings.Repeat("1 + ", 50), " + ") + ")"
+		ones := strings.TrimSuffix(strings.Repeat(fifty+" + ", 4), " + ")
 		for _, src := range []string{
 			"create table m (k int primary key, v int default (9223372036854775807 + 1 -- c\n), s text default ('a' || 'b' /* c */ -- d\n)) strict, without rowid",
 			"create table w (k int primary key, v int default (" + ones + ")) strict, without rowid",

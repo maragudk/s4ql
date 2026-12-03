@@ -47,11 +47,11 @@ func fieldNumber(m proto.Message, name protoreflect.Name) protowire.Number {
 // unmarshalOptions for the records of a commit object. Unknown fields are kept, because they are
 // how a reader finds what a newer version wrote. The deepest message is the default of a column: a
 // change, its table, and the column, then two messages for each level of the tree, which is at most
-// [maxExpressionDepth] deep, and the value of its last literal. Every other message of the schema is
+// [MaxExpressionDepth] deep, and the value of its last literal. Every other message of the schema is
 // at most five deep. So a deeper message is from a newer version or malformed; the limit leaves room
 // of about 100 for newer versions and keeps crafted input from going deeper.
 // Lazy decoding is off, so that a message never refers to the bytes it was decoded from.
-var unmarshalOptions = proto.UnmarshalOptions{RecursionLimit: 2*maxExpressionDepth + 100, NoLazyDecoding: true}
+var unmarshalOptions = proto.UnmarshalOptions{RecursionLimit: 2*MaxExpressionDepth + 100, NoLazyDecoding: true}
 
 // CommitReader of one commit object, which reads it as a stream: the header first, then the changes
 // and the annotations one at a time, so that it never holds more than one record of the commit
@@ -71,7 +71,7 @@ var unmarshalOptions = proto.UnmarshalOptions{RecursionLimit: 2*maxExpressionDep
 //   - a default that is an operation or a call whose tree has a node with no known kind, an
 //     operation without an operator, a call without a function, an operator or a function with
 //     another number of operands than it takes or with an operand of a type that it does not take,
-//     a NULL, more than 1000 nodes of depth or more than [MaxExpressionNodes] nodes, or another
+//     a NULL, more than [MaxExpressionDepth] nodes of depth or more than [MaxExpressionNodes] nodes, or another
 //     type than its column
 //   - an upsert rows with no table name, no columns, a column listed twice, no rows, or a row with
 //     a number of values that differs from the number of its columns

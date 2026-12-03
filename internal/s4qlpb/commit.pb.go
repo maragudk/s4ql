@@ -1205,7 +1205,7 @@ func (b0 Column_builder) Build() *Column {
 //
 // Every operand and every argument has a type that its operator or function
 // takes, by the types of the literals and by what each operator and function
-// gives. A tree is at most 1000 nodes deep, where a literal alone is 1 deep,
+// gives. A tree is at most 100 nodes deep, where a literal alone is 1 deep,
 // and has at most 10,000 nodes. A reader refuses a tree that breaks any of
 // this.
 type Expression struct {

@@ -633,16 +633,16 @@ func TestCommitReader(t *testing.T) {
 			why: "columns[4].default is an expression of type text, which a column of type TYPE_BLOB does not hold"},
 		{name: "should refuse a tree of integers as the default of a column of type TEXT", b: changeRecord(withExpression(everyType(), 3, operation(negate, chain(2)))),
 			why: "columns[3].default is an expression of type integer, which a column of type TYPE_TEXT does not hold"},
-		{name: "should refuse a tree that is 1001 nodes deep", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, chain(1001))),
-			why: "is deeper than 1000 nodes"},
-		{name: "should refuse a tree that is 1001 calls deep", b: changeRecord(withExpression(everyType(), 3, func() *s4qlpb.Expression {
+		{name: "should refuse a tree that is 101 nodes deep", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, chain(format.MaxExpressionDepth+1))),
+			why: "is deeper than 100 nodes"},
+		{name: "should refuse a tree that is 101 calls deep", b: changeRecord(withExpression(everyType(), 3, func() *s4qlpb.Expression {
 			e := literal(text("a"))
-			for range 1000 {
+			for range format.MaxExpressionDepth {
 				e = call(lower, e)
 			}
 			return e
-		}())), why: "is deeper than 1000 nodes"},
-		{name: "should refuse a tree that is deeper than Protocol Buffers reads", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, chain(1100))),
+		}())), why: "is deeper than 100 nodes"},
+		{name: "should refuse a tree that is deeper than Protocol Buffers reads", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, chain(2*format.MaxExpressionDepth))),
 			why: "exceeded maximum recursion depth"},
 		{name: "should refuse a tree of 10,001 nodes", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, wide(10_001))),
 			why: "is node 10001 of its tree, above the limit of 10000"},
@@ -773,7 +773,7 @@ func FuzzCommitReader(f *testing.F) {
 	f.Add(changeRecord(withExpression(everyType(), 0, operation(unknownOperator, literal(integer(1)), literal(integer(2))))))
 	f.Add(changeRecord(withExpression(everyType(), 0, operation(add, literal(integer(1)), literal(text("1"))))))
 	f.Add(changeRecord(withExpression(everyType(), 3, call(hexOf, literal(null())))))
-	f.Add(changeRecord(withExpression(everyType(), 0, chain(1001))))
+	f.Add(changeRecord(withExpression(everyType(), 0, chain(format.MaxExpressionDepth+1))))
 
 	other := format.Name(sha256.Sum256([]byte("other")))
 

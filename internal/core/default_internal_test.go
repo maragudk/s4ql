@@ -8,9 +8,11 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"maragu.dev/is"
 
+	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/s4qlpb"
 )
 
@@ -119,9 +121,9 @@ func TestDefaultSQL(t *testing.T) {
 			"a field that this version does not know":              unknownField,
 			"an operand of a type that the operator does not take": operation(s4qlpb.Operator_OPERATOR_ADD, one, literal(text("1"))),
 			"a tree of another type than the column":               call(s4qlpb.Function_FUNCTION_HEX, literal(text("1"))),
-			"a tree deeper than the limit": func() *s4qlpb.Expression {
+			"a tree a node deeper than the limit": func() *s4qlpb.Expression {
 				e := one
-				for range 1000 {
+				for range format.MaxExpressionDepth {
 					e = operation(s4qlpb.Operator_OPERATOR_NEGATE, e)
 				}
 				return e
@@ -132,6 +134,26 @@ func TestDefaultSQL(t *testing.T) {
 			_, ok := parseDefault(stored(hex.EncodeToString(b)), s4qlpb.Type_TYPE_INT)
 			is.True(t, !ok, name)
 		}
+
+		// The bytes of a tree of 1,000 negations, written from the inside out without a call for each
+		// level. They are refused before anything goes down the tree that they hold: a walk of every
+		// level overflows a small stack, as that of WebAssembly in a browser, which ends the program.
+		negations := func(n int) []byte {
+			b, err := proto.MarshalOptions{Deterministic: true}.Marshal(one)
+			is.NotError(t, err)
+			for range n {
+				negation := protowire.AppendVarint([]byte{0x08, byte(s4qlpb.Operator_OPERATOR_NEGATE), 0x12}, uint64(len(b)))
+				negation = append(negation, b...)
+				b = append(protowire.AppendVarint([]byte{0x12}, uint64(len(negation))), negation...)
+			}
+			return b
+		}
+		_, ok = parseDefault(stored(hex.EncodeToString(negations(1000))), s4qlpb.Type_TYPE_INT)
+		is.True(t, !ok, "a tree of 1,000 negations")
+		// Two negations written so are the bytes that this package writes for them.
+		twice, err := proto.MarshalOptions{Deterministic: true}.Marshal(operation(s4qlpb.Operator_OPERATOR_NEGATE, operation(s4qlpb.Operator_OPERATOR_NEGATE, one)))
+		is.NotError(t, err)
+		is.Equal(t, hex.EncodeToString(twice), hex.EncodeToString(negations(2)))
 
 		// The same tree with its two fields in the other order, the operands before the operator, is
 		// the same expression in other bytes, and not what this package writes.

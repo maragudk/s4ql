@@ -84,7 +84,7 @@ func defaultTables() []*s4qlpb.CreateTable {
 // has, with every operator and every function, an operand of -0.0, which stays, each of the odd
 // texts as an operand, and a blob of every byte value as an argument, beside a literal default and
 // a column without one; one whose key of two columns has a tree on both; and one with a tree at
-// each limit of the commit format, 1000 nodes deep and of 10,000 nodes.
+// each limit of the commit format, 100 nodes deep and of 10,000 nodes.
 func expressionTables() []*s4qlpb.CreateTable {
 	add, subtract, multiply, divide := s4qlpb.Operator_OPERATOR_ADD, s4qlpb.Operator_OPERATOR_SUBTRACT, s4qlpb.Operator_OPERATOR_MULTIPLY, s4qlpb.Operator_OPERATOR_DIVIDE
 	negate, concatenate := s4qlpb.Operator_OPERATOR_NEGATE, s4qlpb.Operator_OPERATOR_CONCATENATE
@@ -111,7 +111,7 @@ func expressionTables() []*s4qlpb.CreateTable {
 	withExpression(withExpression(keyed, 0, operation(subtract, constant(4), constant(7))), 1, operation(concatenate, constant("b"), constant("a")))
 
 	deep := constant(1)
-	for range 999 {
+	for range 99 {
 		deep = operation(add, deep, constant(1))
 	}
 	var wide func(nodes int) *s4qlpb.Expression
@@ -268,7 +268,7 @@ func TestTx_CreateTable_defaults(t *testing.T) {
 		d := w.serve(t, "a", core.Options{})
 		add, hexOf := s4qlpb.Operator_OPERATOR_ADD, s4qlpb.Function_FUNCTION_HEX
 		deep := constant(1)
-		for range 1000 {
+		for range 100 {
 			deep = operation(s4qlpb.Operator_OPERATOR_NEGATE, deep)
 		}
 		newer := operation(add, constant(1), constant(2))
@@ -279,22 +279,22 @@ func TestTx_CreateTable_defaults(t *testing.T) {
 			e   *s4qlpb.Expression
 			why string
 		}{
-			"an integer tree for REAL":      {s4qlpb.Type_TYPE_REAL, operation(add, constant(1), constant(2)), "is an expression of type integer, which a column of type TYPE_REAL does not hold"},
-			"a real tree for INT":           {s4qlpb.Type_TYPE_INT, operation(add, constant(1), constant(0.5)), "is an expression of type real"},
-			"a text tree for BLOB":          {s4qlpb.Type_TYPE_BLOB, call(hexOf, constant([]byte{1})), "is an expression of type text"},
-			"a text tree for INTEGER":       {s4qlpb.Type_TYPE_INTEGER, goqiteID(), "is an expression of type text"},
-			"an operator of a newer s4ql":   {s4qlpb.Type_TYPE_INT, operation(s4qlpb.Operator(99), constant(1), constant(2)), "operator is 99, which this version of s4ql does not know"},
-			"a function of a newer s4ql":    {s4qlpb.Type_TYPE_TEXT, call(s4qlpb.Function(99), constant("a")), "function is 99, which this version of s4ql does not know"},
-			"a field of a newer s4ql":       {s4qlpb.Type_TYPE_INT, newer, "holds field 4, which this version of s4ql does not know"},
-			"no operator":                   {s4qlpb.Type_TYPE_INT, operation(s4qlpb.Operator_OPERATOR_UNSPECIFIED, constant(1)), "has no operator"},
-			"no kind":                       {s4qlpb.Type_TYPE_INT, &s4qlpb.Expression{}, "default has no kind"},
-			"text as an operand of a sum":   {s4qlpb.Type_TYPE_INT, operation(add, constant(1), constant("1")), "is of type text, which OPERATOR_ADD does not take"},
-			"an integer as an argument":     {s4qlpb.Type_TYPE_TEXT, call(hexOf, constant(1)), "is of type integer, which FUNCTION_HEX does not take"},
-			"three operands":                {s4qlpb.Type_TYPE_INT, operation(add, constant(1), constant(2), constant(3)), "has 3 operands, and OPERATOR_ADD takes 2"},
-			"NULL as an operand":            {s4qlpb.Type_TYPE_INT, operation(add, constant(1), constant(nil)), "is NULL, which no operator and no function takes"},
-			"NaN as an operand":             {s4qlpb.Type_TYPE_REAL, operation(add, constant(1.5), constant(math.NaN())), "is a real that is NaN"},
-			"text with NUL as an argument":  {s4qlpb.Type_TYPE_TEXT, call(hexOf, constant("a\x00")), "is text that holds the character NUL"},
-			"a tree of 1001 nodes of depth": {s4qlpb.Type_TYPE_INT, deep, "is deeper than 1000 nodes"},
+			"an integer tree for REAL":     {s4qlpb.Type_TYPE_REAL, operation(add, constant(1), constant(2)), "is an expression of type integer, which a column of type TYPE_REAL does not hold"},
+			"a real tree for INT":          {s4qlpb.Type_TYPE_INT, operation(add, constant(1), constant(0.5)), "is an expression of type real"},
+			"a text tree for BLOB":         {s4qlpb.Type_TYPE_BLOB, call(hexOf, constant([]byte{1})), "is an expression of type text"},
+			"a text tree for INTEGER":      {s4qlpb.Type_TYPE_INTEGER, goqiteID(), "is an expression of type text"},
+			"an operator of a newer s4ql":  {s4qlpb.Type_TYPE_INT, operation(s4qlpb.Operator(99), constant(1), constant(2)), "operator is 99, which this version of s4ql does not know"},
+			"a function of a newer s4ql":   {s4qlpb.Type_TYPE_TEXT, call(s4qlpb.Function(99), constant("a")), "function is 99, which this version of s4ql does not know"},
+			"a field of a newer s4ql":      {s4qlpb.Type_TYPE_INT, newer, "holds field 4, which this version of s4ql does not know"},
+			"no operator":                  {s4qlpb.Type_TYPE_INT, operation(s4qlpb.Operator_OPERATOR_UNSPECIFIED, constant(1)), "has no operator"},
+			"no kind":                      {s4qlpb.Type_TYPE_INT, &s4qlpb.Expression{}, "default has no kind"},
+			"text as an operand of a sum":  {s4qlpb.Type_TYPE_INT, operation(add, constant(1), constant("1")), "is of type text, which OPERATOR_ADD does not take"},
+			"an integer as an argument":    {s4qlpb.Type_TYPE_TEXT, call(hexOf, constant(1)), "is of type integer, which FUNCTION_HEX does not take"},
+			"three operands":               {s4qlpb.Type_TYPE_INT, operation(add, constant(1), constant(2), constant(3)), "has 3 operands, and OPERATOR_ADD takes 2"},
+			"NULL as an operand":           {s4qlpb.Type_TYPE_INT, operation(add, constant(1), constant(nil)), "is NULL, which no operator and no function takes"},
+			"NaN as an operand":            {s4qlpb.Type_TYPE_REAL, operation(add, constant(1.5), constant(math.NaN())), "is a real that is NaN"},
+			"text with NUL as an argument": {s4qlpb.Type_TYPE_TEXT, call(hexOf, constant("a\x00")), "is text that holds the character NUL"},
+			"a tree of 101 nodes of depth": {s4qlpb.Type_TYPE_INT, deep, "is deeper than 100 nodes"},
 		} {
 			write(t, d, func(tx *core.Tx) {
 				ct := withExpression(typedTable("t", s4qlpb.Type_TYPE_INT, test.typ), 1, test.e)

@@ -4076,9 +4076,11 @@ func TestCheck(t *testing.T) {
 	})
 
 	t.Run("should count the parentheses of a DEFAULT among the 100 that are open at once", func(t *testing.T) {
+		// Each call is one node deeper than its argument, so that 99 of them around a literal are the
+		// deepest default that is supported; see the depth of a DEFAULT below.
 		for _, c := range []struct{ typ, open, inner string }{
-			{"int", "1 + 2 * -(", "1 + 1"},
-			{"text", "'a' || lower(", "'a'"},
+			{"text", "lower(", "'a'"},
+			{"text", "lower(", "'A'"},
 		} {
 			start := "create table t (k int primary key, v " + c.typ + " default ("
 			nested := func(n int) string {
@@ -4096,13 +4098,31 @@ func TestCheck(t *testing.T) {
 			is.Equal(t, oracle.Parses, oracle.Judge(src).Kind)
 			verify(t, src)
 		}
+
+		// Parentheses of arithmetic hold an operator, which is two nodes deep, so a default with 100 of
+		// them open is deeper than a default may be, and the parentheses are refused first, where they
+		// are read.
+		const start = "create table t (k int primary key, v int default ("
+		nested := func(n int) string {
+			return start + strings.Repeat("-(", n) + "1 + 1" + strings.Repeat(")", n) + ")) strict, without rowid"
+		}
+		_, err := stmt.Check(nested(98))
+		is.NotError(t, err)
+		_, err = stmt.Check(nested(99))
+		is.True(t, err != nil)
+		is.Equal(t, "s4ql: not supported: DEFAULT deeper than 100 (at offset 49)", err.Error())
+		_, err = stmt.Check(nested(100))
+		is.True(t, err != nil)
+		is.Equal(t, fmt.Sprintf("s4ql: not supported: parentheses deeper than 100 (at offset %v)", len(start)+99*len("-(")+1), err.Error())
 	})
 
 	t.Run("should take a DEFAULT of 10,000 literals, operators, and calls, and not one of 10,001", func(t *testing.T) {
-		// Ten sums of 500 literals each, which are 999 nodes each and 500 deep, with a + between them:
-		// 9,999 nodes. A negation of all of it is the 10,000th node.
-		sum := "(" + strings.Repeat("1 + ", 499) + "1)"
-		sums := strings.Repeat(sum+" + ", 9) + sum
+		// A sum of 50 literals is 99 nodes and 50 deep. Ten of them with a + between them are 999 nodes
+		// and 59 deep, and ten of those are 9,999 nodes and 68 deep. A negation of all of it is the
+		// 10,000th node.
+		sum := "(" + strings.Repeat("1 + ", 49) + "1)"
+		tens := "(" + strings.Repeat(sum+" + ", 9) + sum + ")"
+		sums := strings.Repeat(tens+" + ", 9) + tens
 		create := func(expression string) string {
 			return "create table t (k int primary key, v int default (" + expression + ")) strict, without rowid"
 		}
@@ -4124,6 +4144,42 @@ func TestCheck(t *testing.T) {
 			is.Equal(t, oracle.Parses, oracle.Judge(src).Kind)
 			verify(t, src)
 		}
+	})
+
+	t.Run("should take a DEFAULT that is 100 literals, operators, and calls deep, and not one that is 101 deep", func(t *testing.T) {
+		create := func(typ, expression string) string {
+			return "create table t (k int primary key, v " + typ + " default (" + expression + ")) strict, without rowid"
+		}
+		for _, c := range []struct {
+			name, typ string
+			// expression that is n nodes deep.
+			expression func(n int) string
+		}{
+			{"a sum, which is one deeper for each +", "int", func(n int) string { return strings.Repeat("1 + ", n-1) + "1" }},
+			{"a sum that begins with a negative literal, which is one node", "int", func(n int) string { return "-1" + strings.Repeat(" - 1", n-1) }},
+			{"a concatenation", "text", func(n int) string { return strings.Repeat("'a' || ", n-1) + "'a'" }},
+			{"a sum of reals under a negation", "real", func(n int) string { return "-(" + strings.Repeat("1.5 * ", n-2) + "1.5)" }},
+			{"a sum whose right operand is the deep one", "int", func(n int) string { return "2 * (" + strings.Repeat("1 + ", n-2) + "1)" }},
+			{"a call of a concatenation", "text", func(n int) string { return "lower(" + strings.Repeat("'a' || ", n-2) + "'a')" }},
+		} {
+			src := create(c.typ, c.expression(stmt.MaxDefaultDepth))
+			s, err := stmt.Check(src)
+			is.NotError(t, err, c.name)
+			is.Equal(t, stmt.MaxDefaultDepth, depthOf(s.(*stmt.CreateTable).Columns[1].Default.Expression), c.name)
+			o, _ := verify(t, src)
+			is.Equal(t, supported, o, c.name)
+
+			src = create(c.typ, c.expression(stmt.MaxDefaultDepth+1))
+			_, err = stmt.Check(src)
+			is.True(t, err != nil, c.name)
+			is.Equal(t, "s4ql: not supported: DEFAULT deeper than 100 (at offset 49)", strings.Replace(err.Error(), "offset 50", "offset 49", 1), c.name)
+			is.Equal(t, oracle.Parses, oracle.Judge(src).Kind, c.name)
+			verify(t, src)
+		}
+		// The type of the default is judged first.
+		_, err := stmt.Check(create("text", strings.Repeat("1 + ", 100)+"1"))
+		is.True(t, err != nil)
+		is.Equal(t, "s4ql: not supported: DEFAULT of another type than its column (at offset 50)", err.Error())
 	})
 
 	t.Run("should take the receive of goqite's queue with the arithmetic in set", func(t *testing.T) {

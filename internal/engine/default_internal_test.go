@@ -273,8 +273,10 @@ func TestDefault_meanings(t *testing.T) {
 	}
 }
 
-// TestDefault_bound holds the bound of the statement pass on the nodes of a default to that of the
-// commit format, so that the pass takes no default that a commit object does not hold.
+// TestDefault_bound holds the bounds of the statement pass on the nodes and on the depth of a default
+// to those of the commit format, so that the pass takes no default that a commit object does not
+// hold.
 func TestDefault_bound(t *testing.T) {
 	is.Equal(t, format.MaxExpressionNodes, stmt.MaxDefaultNodes)
+	is.Equal(t, format.MaxExpressionDepth, stmt.MaxDefaultDepth)
 }

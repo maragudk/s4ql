@@ -3761,7 +3761,8 @@ func checkConditions(t testing.TB, src string, b stmt.Span, end int, parameters 
 // expression, not constant, or none, and only one of them, and has parameters only if it is not
 // constant. Its span comes after the name of the column, in b. An expression is an operator or a
 // call, as [checkExpression] checks it, inside the span, with only parentheses, spaces, and comments
-// around it; it has no column and no parameter, at most [stmt.MaxDefaultNodes] nodes, and the type of
+// around it; it has no column and no parameter, at most [stmt.MaxDefaultNodes] nodes, is at most
+// [stmt.MaxDefaultDepth] deep, and has the type of
 // the column, as [stmt.TypeOf] gives it. A literal has the type of the column or is NULL.
 func checkDefault(t testing.TB, src string, b stmt.Span, c stmt.Column) {
 	t.Helper()
@@ -3808,8 +3809,8 @@ func checkDefault(t testing.TB, src string, b stmt.Span, c stmt.Column) {
 		t.Fatalf("%q: the default of %v at %v, its expression at %v", src, c.Name.Value, sp, e.Span)
 	}
 	nodes := nodesOf(e)
-	if len(nodes) > stmt.MaxDefaultNodes || e.Kind == stmt.ExprValue {
-		t.Fatalf("%q: the default of %v has %v nodes, and is of the kind %v", src, c.Name.Value, len(nodes), e.Kind)
+	if len(nodes) > stmt.MaxDefaultNodes || depthOf(e) > stmt.MaxDefaultDepth || e.Kind == stmt.ExprValue {
+		t.Fatalf("%q: the default of %v has %v nodes, is %v deep, and is of the kind %v", src, c.Name.Value, len(nodes), depthOf(e), e.Kind)
 	}
 	for _, n := range nodes {
 		switch n.Kind {
@@ -4127,6 +4128,16 @@ func nodesOf(e stmt.Expression) []stmt.Expression {
 		nodes = append(nodes, nodesOf(o)...)
 	}
 	return nodes
+}
+
+// depthOf e in nodes: 1 for a node without operands, and else one more than that of its deepest
+// operand.
+func depthOf(e stmt.Expression) int {
+	d := 0
+	for _, o := range e.Operands {
+		d = max(d, depthOf(o))
+	}
+	return d + 1
 }
 
 // expressionSamples are the values of the columns and the parameters in [checkExpressions]: small

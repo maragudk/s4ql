@@ -268,7 +268,7 @@ func TestUnmarshalDefault(t *testing.T) {
 			e   *s4qlpb.Expression
 		}{
 			{typ: s4qlpb.Type_TYPE_TEXT, e: goqiteID()},
-			{typ: s4qlpb.Type_TYPE_INT, e: chain(1000)},
+			{typ: s4qlpb.Type_TYPE_INT, e: chain(format.MaxExpressionDepth)},
 			{typ: s4qlpb.Type_TYPE_INTEGER, e: operation(negate, wide(9_999))},
 			{typ: s4qlpb.Type_TYPE_REAL, e: operation(divide, literal(realValue(math.Copysign(0, -1))), literal(integer(3)))},
 			{typ: s4qlpb.Type_TYPE_BLOB, e: literal(blob([]byte{0, 0xff}))},
@@ -316,7 +316,7 @@ func TestUnmarshalDefault(t *testing.T) {
 			why: "default.operation.operator is 7, which this version of s4ql does not know"},
 		{name: "should refuse a node of a kind it does not know as newer", typ: s4qlpb.Type_TYPE_INT, b: marshal(withUnknown(&s4qlpb.Expression{}, 4, protowire.BytesType)), cause: format.ErrNewerVersion,
 			why: "default holds field 4, which this version of s4ql does not know"},
-		{name: "should refuse a tree of 1001 nodes of depth", typ: s4qlpb.Type_TYPE_INT, b: marshal(chain(1001)), cause: format.ErrMalformed, why: "is deeper than 1000 nodes"},
+		{name: "should refuse a tree of 101 nodes of depth", typ: s4qlpb.Type_TYPE_INT, b: marshal(chain(format.MaxExpressionDepth + 1)), cause: format.ErrMalformed, why: "is deeper than 100 nodes"},
 		{name: "should refuse a tree of 10,001 nodes", typ: s4qlpb.Type_TYPE_INT, b: marshal(wide(10_001)), cause: format.ErrMalformed, why: "is node 10001 of its tree, above the limit of 10000"},
 		{name: "should refuse a tree for a column without a type", typ: s4qlpb.Type_TYPE_UNSPECIFIED, b: marshal(chain(2)), cause: format.ErrMalformed, why: "which a column of type TYPE_UNSPECIFIED does not hold"},
 	}

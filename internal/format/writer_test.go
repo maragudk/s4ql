@@ -259,7 +259,7 @@ func TestCommitWriter(t *testing.T) {
 
 	t.Run("should write and read back a default of every kind of node, every operator, and every function, with the operands in their order, and a tree at each limit", func(t *testing.T) {
 		deepest := literal(text("a"))
-		for range 999 {
+		for range format.MaxExpressionDepth - 1 {
 			deepest = call(lower, deepest)
 		}
 		creates := []*s4qlpb.Change{
@@ -268,8 +268,8 @@ func TestCommitWriter(t *testing.T) {
 			withExpression(withExpression(createTable("s", []string{"k", "a"}, []uint32{0}), 0, operation(subtract, literal(integer(7)), literal(integer(4)))), 1, operation(subtract, literal(integer(4)), literal(integer(7)))),
 			withExpression(withExpression(createTable("d", []string{"k", "a"}, []uint32{0}), 0, operation(divide, literal(integer(7)), literal(integer(4)))), 1, operation(divide, literal(integer(4)), literal(integer(7)))),
 			withExpression(withExpression(createTypedTable("c", []string{"k", "a"}, []s4qlpb.Type{s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_TEXT}, []uint32{0}), 0, operation(concatenate, literal(text("a")), literal(text("b")))), 1, operation(concatenate, literal(text("b")), literal(text("a")))),
-			// The limits: 1000 nodes deep, of operations and of calls, and 10,000 nodes.
-			withExpression(createTable("deep", []string{"k"}, []uint32{0}), 0, chain(1000)),
+			// The limits: 100 nodes deep, of operations and of calls, and 10,000 nodes.
+			withExpression(createTable("deep", []string{"k"}, []uint32{0}), 0, chain(format.MaxExpressionDepth)),
 			withExpression(createTypedTable("calls", []string{"k"}, []s4qlpb.Type{s4qlpb.Type_TYPE_TEXT}, []uint32{0}), 0, deepest),
 			withExpression(createTable("wide", []string{"k"}, []uint32{0}), 0, operation(negate, wide(9_999))),
 			// A real with an integer either way, and a negation of a real, each for a column of type REAL.
@@ -409,9 +409,9 @@ func TestCommitWriter(t *testing.T) {
 		{name: "should refuse a default with an operand of a type that its operator does not take", write: func(w *format.CommitWriter) error {
 			return w.CreateTable(withExpression(everyType(), 0, operation(add, literal(integer(1)), literal(text("1")))).GetCreateTable())
 		}, cause: format.ErrMalformed, why: "columns[0].default.operation.operands[1] is of type text, which OPERATOR_ADD does not take"},
-		{name: "should refuse a default that is deeper than 1000 nodes", write: func(w *format.CommitWriter) error {
-			return w.CreateTable(withExpression(everyType(), 0, chain(1001)).GetCreateTable())
-		}, cause: format.ErrMalformed, why: "is deeper than 1000 nodes"},
+		{name: "should refuse a default that is deeper than 100 nodes", write: func(w *format.CommitWriter) error {
+			return w.CreateTable(withExpression(everyType(), 0, chain(format.MaxExpressionDepth+1)).GetCreateTable())
+		}, cause: format.ErrMalformed, why: "is deeper than 100 nodes"},
 		{name: "should refuse a default of more than 10,000 nodes", write: func(w *format.CommitWriter) error {
 			return w.CreateTable(withExpression(everyType(), 0, wide(10_001)).GetCreateTable())
 		}, cause: format.ErrMalformed, why: "is node 10001 of its tree, above the limit of 10000"},
