@@ -89,6 +89,22 @@ func TestPlanOf(t *testing.T) {
 			_ = planOf(v.Elem().Type())
 		}
 	})
+
+	t.Run("should omit empty struct sub-plans such as exprBase and cmdBase", func(t *testing.T) {
+		var check func(name string, fs []field)
+		check = func(name string, fs []field) {
+			for _, f := range fs {
+				if f.kind == fieldStruct {
+					is.True(t, len(f.plan) > 0, name+" has empty fieldStruct entry")
+					check(name, f.plan)
+				}
+			}
+		}
+		for _, n := range allNodes {
+			typ := reflect.ValueOf(n).Elem().Type()
+			check(typ.Name(), planOf(typ))
+		}
+	})
 }
 
 // allNodes holds one of every node type, so that a test can go through them all.

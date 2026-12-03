@@ -24,6 +24,9 @@ func TestRunner_run(t *testing.T) {
 		"internal/sql/parser/p_test.go":    "package parser\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) {\n\tif got := Add(1, 2); got != 3 {\n\t\tt.Errorf(\"Add(1, 2) = %v\", got)\n\t}\n}\n",
 		"internal/sql/loop/loop.go":        "package loop\n\nfunc Sum(n int) int {\n\ts := 0\n\tfor i := 0; i < n; i++ {\n\t\ts += i\n\t}\n\treturn s\n}\n",
 		"internal/sql/loop/loop_test.go":   "package loop\n\nimport \"testing\"\n\nfunc TestSum(t *testing.T) {\n\tif got := Sum(4); got != 6 {\n\t\tt.Errorf(\"Sum(4) = %v\", got)\n\t}\n}\n",
+		"internal/sql/loud/loud.go":        "package loud\n\nimport (\n\t\"fmt\"\n\t\"strings\"\n\t\"time\"\n)\n\nfunc Hang(stop bool) {\n\tif stop {\n\t\treturn\n\t}\n\tfmt.Println(strings.Repeat(\"x\", 80<<10))\n\t<-time.After(time.Hour)\n}\n",
+		"internal/sql/loud/loud_test.go":   "package loud\n\nimport \"testing\"\n\nfunc TestHang(t *testing.T) {\n\tHang(true)\n}\n",
+		"internal/sql/notests/notests.go":  "package notests\n\nfunc Value() int { return 1 }\n",
 		"internal/sql/other/other.go":      "package other\n\nimport \"maragu.dev/s4ql/internal/sql/parser\"\n\nfunc Three() int {\n\treturn parser.Add(1, 2)\n}\n",
 		"internal/sql/other/other_test.go": "package other\n\nimport \"testing\"\n\nfunc TestThree(t *testing.T) {\n\tif Three() != 3 {\n\t\tt.Error(\"not 3\")\n\t}\n}\n",
 		// The package at the root, with a test that needs a real bucket, which fails here.
@@ -42,7 +45,16 @@ func TestRunner_run(t *testing.T) {
 
 	// The time limit of a stage is never reached by a mutant that ends, however slow the machine.
 	r := &runner{root: root, out: t.TempDir(), factor: 1, minTime: time.Hour, memory: 4 << 30, procs: 1}
-	is.NotError(t, r.plan([]string{"internal/sql/parser", "internal/sql/loop", "."}))
+	is.NotError(t, r.plan([]string{"internal/sql/parser", "internal/sql/loop", "internal/sql/loud", "."}))
+
+	t.Run("should fail to plan a package with no test stages", func(t *testing.T) {
+		r2 := &runner{root: root, out: t.TempDir(), factor: 1, minTime: time.Hour, memory: 4 << 30, procs: 1}
+		err := r2.plan([]string{"internal/sql/notests"})
+		is.True(t, err != nil && strings.Contains(err.Error(), "no test stages"), "expected 0-stage error, got: "+fmt.Sprint(err))
+
+		err = r2.plan([]string{"./internal/sql/parser"})
+		is.True(t, err != nil && strings.Contains(err.Error(), "no test stages"), "expected 0-stage error for uncleaned path, got: "+fmt.Sprint(err))
+	})
 
 	t.Run("should plan a stage for the tests of the package and one for each package that depends on it", func(t *testing.T) {
 		var got []string
@@ -65,6 +77,7 @@ func TestRunner_run(t *testing.T) {
 	// A mutant that loops for good is over any time limit, so a short one tells it apart without
 	// depending on the speed of the machine.
 	r.stages["internal/sql/loop"][0].timeout = time.Second
+	r.stages["internal/sql/loud"][0].timeout = time.Second
 
 	tests := []struct {
 		name, file, from, to string
@@ -79,6 +92,8 @@ func TestRunner_run(t *testing.T) {
 			from: "a + b", to: `a + "b"`, status: statusUncompiled, detail: "mismatched types"},
 		{name: "should give a mutant that runs over the time limit as timed out, in its layer", file: "internal/sql/loop/loop.go",
 			from: "i++", to: "i--", status: statusTimeout, layer: layerHand, detail: "over the time limit of 1s"},
+		{name: "should classify a timeout after more than 64 KiB of output as timed out", file: "internal/sql/loud/loud.go",
+			from: "if stop {", to: "if false {", status: statusTimeout, layer: layerHand, detail: "over the time limit of 1s"},
 		{name: "should kill a mutant of the package at the root that its tests notice", file: "r.go",
 			from: "2, 2", to: "2, 3", status: statusKilled, layer: layerHand, detail: "TestFour: r_test.go:7: not 4"},
 		{name: "should kill a mutant of the package at the root that only the driver check notices, in its layer", file: "r.go",
@@ -109,6 +124,65 @@ func TestRunner_run(t *testing.T) {
 		res := r.run(t.Context(), m, t.TempDir())
 		is.Equal(t, statusError, res.Status)
 		is.True(t, strings.Contains(res.Detail, "changed since its mutants were made"), res.Detail)
+	})
+
+	t.Run("should run stages normally when memory limit is 0", func(t *testing.T) {
+		noMem := *r
+		noMem.memory = 0
+		m := mutantOf(t, root, "internal/sql/parser/p.go", "a + b", "a - b")
+		res := noMem.run(t.Context(), m, t.TempDir())
+		is.Equal(t, statusKilled, res.Status, res.Detail)
+	})
+}
+
+func TestHead(t *testing.T) {
+	t.Run("should detect timeout past 64 KiB even when followed by more than 16 KiB of stack traces", func(t *testing.T) {
+		var h head
+		_, err := h.Write([]byte(strings.Repeat("a", 80<<10)))
+		is.NotError(t, err)
+		_, err = h.Write([]byte("panic: test timed out after 1s\n"))
+		is.NotError(t, err)
+		_, err = h.Write([]byte(strings.Repeat("b", 32<<10)))
+		is.NotError(t, err)
+
+		is.Equal(t, 64<<10, len(h.String()))
+		is.Equal(t, 16<<10, len(h.Tail()))
+		is.True(t, h.timedOut)
+	})
+
+	t.Run("should detect timeout split across write boundaries", func(t *testing.T) {
+		var h head
+		_, err := h.Write([]byte(strings.Repeat("x", 70<<10)))
+		is.NotError(t, err)
+		msg := "panic: test timed out after 5s\n"
+		for i := range len(msg) {
+			_, err = h.Write([]byte{msg[i]})
+			is.NotError(t, err)
+		}
+		is.True(t, h.timedOut)
+	})
+
+	t.Run("should retain trailing failLine past 64 KiB", func(t *testing.T) {
+		var h head
+		_, err := h.Write([]byte(strings.Repeat("log line\n", 10<<10)))
+		is.NotError(t, err)
+		_, err = h.Write([]byte("--- FAIL: TestLateFailure (0.10s)\n\tlate_test.go:9: bad\nFAIL\n"))
+		is.NotError(t, err)
+
+		is.True(t, !h.timedOut)
+		matches := failLine.FindAllStringSubmatch(h.Tail(), -1)
+		is.True(t, len(matches) == 1 && matches[0][1] == "TestLateFailure")
+	})
+}
+
+func TestWatchMemory(t *testing.T) {
+	t.Run("should return false immediately when memory limit is disabled", func(t *testing.T) {
+		for _, limit := range []int64{0, -1} {
+			r := &runner{memory: limit}
+			// An unclosed done channel verifies watchMemory does not block or wait for a tick.
+			done := make(chan struct{})
+			is.True(t, !r.watchMemory(nil, done))
+		}
 	})
 }
 
