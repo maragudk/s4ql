@@ -879,7 +879,7 @@ insert into goqite (body) values (x'01');
 ```
 
 - A `default` may call `strftime(format)`, with or without `'now'`, and `randomblob(N)`, with a format and a length that have no column and no parameter. goqite's defaults of `id`, `created`, `updated`, and `timeout` work as goqite declares them.
-- The commit format gets two functions, `FUNCTION_STRFTIME` and `FUNCTION_RANDOMBLOB`, each with a meaning that never changes. A stored expression may now give `null`: only `strftime` makes one, for a format with an unknown specifier. A column that takes `null` stores it, and one that does not gives `NOT NULL constraint failed`.
+- The commit format gets two functions, `FUNCTION_STRFTIME` and `FUNCTION_RANDOMBLOB`, each with a meaning that never changes. A stored expression may now give `null`: only `strftime` makes one, for a format with an unknown specifier or with a `%` at its end. A column that takes `null` stores it, and one that does not gives `NOT NULL constraint failed`.
 - A default is computed for each row, when the row is built. `strftime` sees the one instant of its statement, and `randomblob` draws anew for each column, each row, and each statement. A replay never computes a default. The rule is under [Order of rows and expressions](#order-of-rows-and-expressions).
 - A time outside the range of SQLite's date functions, and a length below 1 that arithmetic gives, fail the insert with s4ql's evaluation error, which names the column.
 - The tests give s4ql and SQLite one clock and one stream of bytes, so an insert that computes such a default is compared exactly, and a host that counts checks the draws. No test can tell "once for each row" from "once for each statement" while an `insert` has one row.
