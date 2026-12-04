@@ -35,10 +35,11 @@ const (
 // An operator of an Expression. Each value means what SQLite 3.54.1 gives
 // for the operator of its comment and operands of the types named there, or
 // an error where s4ql refuses SQLite's answer: an integer result outside 64
-// bits, a division by zero, a real result that is not finite, and text
-// longer than the length limit of the instance that computes it. A value
-// never changes this meaning; see Expression. More are added as the roadmap
-// grows. A reader refuses a value it does not know.
+// bits, a division by zero, and a real result that is not finite. It also
+// gives SQLite's own error `string or blob too big` where SQLite gives it,
+// under the length limit of the instance that computes it. A value never
+// changes this meaning; see Expression. More are added as the roadmap grows.
+// A reader refuses a value it does not know.
 type Operator int32
 
 const (
@@ -107,9 +108,9 @@ func (x Operator) Number() protoreflect.EnumNumber {
 
 // A function of an Expression. Each value means what SQLite 3.54.1 gives for
 // the function of its comment and arguments of the types named there, or an
-// error where s4ql refuses SQLite's answer, as for an Operator. A value never
-// changes this meaning; see Expression. More are added as the roadmap grows.
-// A reader refuses a value it does not know.
+// error, as for an Operator. A value never changes this meaning; see
+// Expression. More are added as the roadmap grows. A reader refuses a value
+// it does not know.
 type Function int32
 
 const (
