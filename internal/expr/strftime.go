@@ -18,9 +18,18 @@ const (
 )
 
 // julianMillis of the instant t, as SQLite's VFS for Unix reads the clock of the system: the Julian
-// day number times 86,400,000, from the milliseconds since the Unix epoch, rounded down.
+// day number times 86,400,000, from the milliseconds since the Unix epoch, rounded down, or a value
+// outside 1 to 464,269,060,799,999 if t is outside that range.
 func julianMillis(t time.Time) int64 {
-	return unixEpochMillis + t.UnixMilli()
+	const maxJulianMillis = 464269060799999
+	sec := t.Unix()
+	if sec < -unixEpochMillis/1000 {
+		return 0
+	}
+	if sec > (maxJulianMillis-unixEpochMillis)/1000 {
+		return maxJulianMillis + 1
+	}
+	return unixEpochMillis + sec*1000 + int64(t.Nanosecond())/1_000_000
 }
 
 // date of an instant, as SQLite's DateTime has it once it has computed the date and the time of
@@ -112,16 +121,18 @@ func strftime(format string, jd int64, limit int) (text string, long, ok bool) {
 	d := dateOf(jd)
 	var s strings.Builder
 	s.Grow(min(len(format)+16, limit))
-	// room fails the text, and drops it, where SQLite's buffer cannot hold n bytes more than it holds,
-	// and the NUL after them.
-	room := func(n int) {
-		if s.Len()+n+1 > limit {
-			long = true
-			s.Reset()
+	// tooLong stops formatting once SQLite's buffer cannot hold more, scanning the rest of format
+	// only for a trailing % or an unknown specifier, which still give NULL.
+	tooLong := func(rest string) (string, bool, bool) {
+		if !validStrftimeFormat(rest) {
+			return "", false, false
 		}
+		return "", true, true
 	}
 	for i := 0; i < len(format); i++ {
-		room(0)
+		if s.Len()+1 > limit {
+			return tooLong(format[i:])
+		}
 		if format[i] != '%' {
 			s.WriteByte(format[i])
 			continue
@@ -139,10 +150,12 @@ func strftime(format string, jd int64, limit int) (text string, long, ok bool) {
 			// SQLite writes the seconds, a double of whole milliseconds, with "%06.3f", which gives
 			// the milliseconds exactly. Its printf asks for room for the digits before the point but
 			// one, the precision, the width, and 10 bytes: 19 below 10 seconds, and 20 from 10.
-			if d.millis < 10000 {
-				room(19)
-			} else {
-				room(20)
+			reserve := 19
+			if d.millis >= 10000 {
+				reserve = 20
+			}
+			if s.Len()+reserve+1 > limit {
+				return tooLong(format[i+1:])
 			}
 			fmt.Fprintf(&s, "%02d.%03d", d.millis/1000, d.millis%1000)
 		case 'F':
@@ -172,7 +185,9 @@ func strftime(format string, jd int64, limit int) (text string, long, ok bool) {
 			fmt.Fprintf(&s, "%03d", d.daysAfterJan01()+1)
 		case 'J':
 			text, reserve := julianDay(jd)
-			room(reserve)
+			if s.Len()+reserve+1 > limit {
+				return tooLong(format[i+1:])
+			}
 			s.WriteString(text)
 		case 'm':
 			fmt.Fprintf(&s, "%02d", d.month)
@@ -217,7 +232,29 @@ func strftime(format string, jd int64, limit int) (text string, long, ok bool) {
 			return "", false, false
 		}
 	}
-	return s.String(), long || s.Len()+1 > limit, true
+	if s.Len()+1 > limit {
+		return "", true, true
+	}
+	return s.String(), false, true
+}
+
+// validStrftimeFormat reports whether every % in format is followed by a specifier of [strftime].
+func validStrftimeFormat(format string) bool {
+	for i := 0; i < len(format); i++ {
+		if format[i] != '%' {
+			continue
+		}
+		i++
+		if i == len(format) {
+			return false
+		}
+		switch format[i] {
+		case 'd', 'e', 'f', 'F', 'G', 'g', 'H', 'k', 'I', 'l', 'j', 'J', 'm', 'M', 'p', 'P', 'R', 's', 'S', 'T', 'u', 'w', 'U', 'V', 'W', 'Y', '%':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // julianDay of the instant jd, from 1 to 464269060799999, the double jd/86,400,000, as SQLite writes
