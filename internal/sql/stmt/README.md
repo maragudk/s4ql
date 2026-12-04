@@ -814,7 +814,7 @@ Not supported around a subquery in a WHERE, each at its first token unless the l
 - A subquery before IS, as `value before IS`, and a subquery after IS, as `IS with a value other than NULL`, at the subquery. `v is (select k from u)` was `subquery` before slice 15.
 - A subquery alone as a condition, `where (select k from u)`, as `subquery`.
 - A comparison of a comparison with a subquery, `k = (select k from u) = 1`, as `binary operator`, at the first token of the condition.
-- `in (select ...)` and `not in (select ...)`, as `IN`, at the first token of the condition. `not exists (select ...)` is `NOT operator`. `exists (select ...)` is a condition of its own; see [EXISTS and comparisons as values](#exists-and-comparisons-as-values).
+- `in (select ...)` and `not in (select ...)`, as `IN of a subquery`, at the first token of the condition, and a subquery in the list of IN, as `subquery in an IN list`; see [IN of a list](#in-of-a-list). `not exists (select ...)` is `NOT operator`. `exists (select ...)` is a condition of its own; see [EXISTS and comparisons as values](#exists-and-comparisons-as-values).
 - A subquery that makes the WHERE deeper than SQLite's limit, as `WHERE deeper than SQLite's limit`; see [the errors that SQLite raises in grammar actions](#the-errors-that-sqlite-raises-in-grammar-actions).
 
 A subquery anywhere but in a comparison of a WHERE is not supported, by the name that its place gives it, at its parenthesis unless the list says otherwise:
@@ -826,7 +826,7 @@ A subquery anywhere but in a comparison of a WHERE is not supported, by the name
 - In LIMIT, as `LIMIT of an expression`.
 - In a DEFAULT, which only `default ((select 1))` can write, as `DEFAULT of an expression`, at the first parenthesis. SQLite gives `default value of column [v] is not constant` for it while it parses.
 
-Every form that SQLite takes and the slice does not name stays not supported: IN, a subquery outside a comparison of a WHERE and outside EXISTS, a subquery in a subquery, a compound select, and a subquery after a sign.
+Every form that SQLite takes and the slice does not name stays not supported: IN of a subquery, a subquery outside a comparison of a WHERE and outside EXISTS, a subquery in a subquery, a compound select, and a subquery after a sign.
 
 ### EXISTS and comparisons as values
 
@@ -863,6 +863,23 @@ Syntax errors of a subquery, which the pass gives as SQLite gives them:
 - A closing parenthesis too many, `where k = (select k from u))`, which is `near ")": syntax error`.
 - Empty parentheses as a value, `where k = ()`, and SELECT alone in them, `where k = (select)`, which are `near ")": syntax error`.
 - A select in the parentheses of a DEFAULT, `default (select 1)`, which is `near "select": syntax error`.
+
+### IN of a list
+
+The piece of work IN of a list, after randomblob, takes IN and NOT IN with a list, as glue's helpers write `select name from users where id in (?, ?)`:
+
+```
+condition        += operand_with_column [NOT] IN ( element { , element } )
+element          = literal | ? | expression
+select_list_value += operand [NOT] IN ( operand { , operand } )
+```
+
+- In a WHERE, of a select, an update, a delete, DO UPDATE, a scalar subquery, and the subquery of EXISTS, alone or with AND: a condition of `OpIn` or `OpNotIn`. The operand before IN is the side that the condition tests, a column alone in `Condition.Column` or an expression with a column in `Condition.Expression`, as for a comparison; in DO UPDATE it may be `excluded.c`. Its elements are in `Condition.List`, in the order of the text, each a `Term` as the value of a comparison is: a literal, NULL among them, a `?`, or an expression, with a column or without one. `Condition.Value` is the zero `Term`, and `ValueFirst` is never set.
+- In the select list, also without FROM, as the whole value of a result column: `ExprIn`, with `OpIn` or `OpNotIn` in `Expression.Operator`, and the operand before IN and then the elements in `Expression.Operands`. Each is an operand of a comparison of the select list, without a column needed anywhere, as in `select k in (1, ?), 1 in (2, null)`.
+- The parameters have their numbers in the order of the text: the operand's first, then those of the elements.
+- The height is one more than that of the deepest of the operand and the elements, and one more for NOT IN, which SQLite reads as NOT of IN. A list of one element without a column and without a call of randomblob, which SQLite takes for a constant, SQLite reads as `x == +element`, so that element counts one deeper. The longest list is that of SQLite's limits of parameters and of the length of the text; it has no limit of its own.
+
+Not supported, each at its first token unless the list says otherwise: `value before IN`, `empty IN list`, `subquery in an IN list`, and `IN as an operand`, from [the names of the checks](#names-of-the-checks); IN of a subquery as `IN of a subquery` and IN of a table or a table-valued function as `IN of a table`, both at the operand; a row value before IN or in the list, as `row value`; IN in SET and in VALUES, as `IN`; and IN in parentheses, as `parentheses`.
 
 ### Arithmetic
 
@@ -1332,6 +1349,10 @@ A test checks that every name the pass gives in any test is in these tables.
 | `ORDER BY without FROM` | A select without FROM has an ORDER BY, as in `select 1 as n order by n`. SQLite takes it. The offset is that of the ORDER. |
 | `LIMIT without FROM` | A select without FROM has a LIMIT, as in `select 1 limit 1`. SQLite takes it. The offset is that of the LIMIT. |
 | `value compared with a value` | A comparison of WHERE has a literal, a parameter, a subquery, or an arithmetic expression without a column on the left and one of the four on the right, also after a sign, as in `1 = 1`, `? = ?`, `'v' = 1`, `? = (select k from u)`, `-? = ?`, or `1 + 1 = 2`. It is at the value on the right. |
+| `value before IN` | IN or NOT IN of a WHERE has a literal, a parameter, a subquery, or an expression without a column before it, also after a sign, as in `? in (k, v)`, `1 + 1 in (k)`, or `(select k from u) in (1)`. The offset is that of the operand. In the select list any operand is taken. |
+| `empty IN list` | IN or NOT IN has an empty list, `in ()`. SQLite replaces `x IN ()` by 0 and `x NOT IN ()` by 1 while it parses, and drops x unless it calls a function, so that a name in it that no table has is no error. The offset is that of the closing parenthesis. |
+| `subquery in an IN list` | An element of the list of IN or NOT IN is a subquery, also after a sign, as in `k in ((select x from u), 1)`. SQLite reads a list of one subquery as IN of that subquery, whose rows it all takes. The offset is that of the element. |
+| `IN as an operand` | IN or NOT IN, of a list, a subquery, or a table, is an operand of an operator, of a call, or of a comparison, in the select list or in WHERE, as in `select k in (1) + 1 from t`, `where k in (1) = 1`, or `where (k in (1, 2)) + 1 = 3`. In parentheses in the select list it is `parentheses`, as for a comparison. The offset is that of the IN's operand. |
 | `value before IS` | IS has a literal, a parameter, or a subquery on the left, also after a sign, as in `null is null`, `? is not null`, `5 is v`, or `(select k from u) is null`. |
 | `column with the name of a table` | A column of the select list, a column of a condition of WHERE, on either side, a column of an arithmetic expression, a column of CREATE INDEX, a column of the target of ON CONFLICT, or a column of ORDER BY has the name of its table before it, as in `t.v = 1`, `v = t.w`, `t.v + 1 = 2`, or `set v = u.v`. In DO UPDATE, `excluded.v` is a column of the row of the insert, and not this, but for an upsert into a table named `excluded`, where SQLite reads it as the column of the table, and with a schema, as in `main.excluded.v`. SQLite gives `the "." operator prohibited in index expressions` for it in CREATE INDEX. |
 | `OR` | WHERE has OR. The offset is that of the first OR, after the conditions before it. |
@@ -1429,7 +1450,9 @@ Any other field of an accepted node has the name of the node's type.
 | `NULL test` | `NullTest` |
 | `LIKE, GLOB, REGEXP, or MATCH` | `Like` |
 | `BETWEEN` | `Between` |
-| `IN` | `InList`, `InSelect`, `InTable` |
+| `IN` | `InList` |
+| `IN of a subquery` | `InSelect` |
+| `IN of a table` | `InTable` |
 | `COLLATE` | `Collate`, `CollateConstraint` |
 | `CAST` | `Cast` |
 | `function call` | `FuncCall` |

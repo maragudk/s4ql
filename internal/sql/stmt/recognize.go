@@ -1217,6 +1217,8 @@ func (r *recognizer) condition(e ast.Expr) (Condition, int) {
 	switch e := e.(type) {
 	case *ast.Is:
 		return r.isCondition(e)
+	case *ast.InList:
+		return r.inCondition(e)
 	case *ast.Exists:
 		if r.doUpdate {
 			// SQLite takes EXISTS there, whose subquery can name the columns of both rows.
@@ -1277,6 +1279,100 @@ func (r *recognizer) condition(e ast.Expr) (Condition, int) {
 		c.Operator, c.ValueFirst = op.Swapped(), true
 	}
 	return c, height
+}
+
+// inCondition e of a WHERE clause: an operand with a column, as [recognizer.operand] reads it, IN or
+// NOT IN, and a list of elements in parentheses, as [recognizer.inList] reads it. It gives the
+// condition and its height as SQLite counts it, as [inHeight] says. An operand without a column is not
+// supported, as "value before IN": the condition tests the operand before IN, as a comparison tests its
+// side with a column.
+func (r *recognizer) inCondition(e *ast.InList) (Condition, int) {
+	r.accept(e)
+	if isValue(e.X) {
+		r.reject("value before IN")
+	}
+	x := r.operand(e.X)
+	if !x.hasColumn() {
+		panic(stop{&NotSupportedError{What: "value before IN", Offset: e.X.Bounds().Start}})
+	}
+	op, list, heights := r.inList(e, func(x ast.Expr) (Term, int) {
+		if plainValue(x) {
+			// SQLite reads a sign as an operator of its own, one deeper than its literal.
+			if _, ok := x.(*ast.Unary); ok {
+				return r.term(x), 2
+			}
+			return r.term(x), 1
+		}
+		ex, height := r.expression(x, "WHERE deeper than SQLite's limit", anywhere)
+		return Term{Expression: ex, Span: spanOf(x)}, height
+	})
+	height := inHeight(op, x.height, list, heights)
+	if height > maxDepth {
+		// SQLite refuses the condition once it has read it, at the token after it.
+		r.reject("WHERE deeper than SQLite's limit")
+	}
+	c := Condition{Operator: op, List: list}
+	if x.column {
+		c.Column = x.name
+	} else {
+		c.Expression = x.term.Expression
+	}
+	return c, height
+}
+
+// inList of e, after its operand: NOT if it has one, IN, and the elements in parentheses, separated by
+// commas, one or more, each read by element in the order of the text. It gives the operator, [OpIn]
+// or [OpNotIn], the elements, and the height of each. The empty list, which SQLite takes, is not
+// supported: SQLite replaces `x IN ()` by 0 and `x NOT IN ()` by 1 while it parses, and leaves x out
+// unless it calls a function, so that a name in x that no table has is no error there. An element that
+// is a subquery is not supported: SQLite reads a list of one subquery as IN of that subquery.
+func (r *recognizer) inList(e *ast.InList, element func(ast.Expr) (Term, int)) (Operator, []Term, []int) {
+	op := OpIn
+	if e.Not.Present() {
+		r.take(e.Not)
+		op = OpNotIn
+	}
+	r.take(e.In)
+	r.take(e.LParen)
+	if len(e.List) == 0 {
+		r.reject("empty IN list")
+	}
+	var list []Term
+	var heights []int
+	for i, x := range e.List {
+		if i > 0 {
+			r.take(e.Commas[i-1])
+		}
+		if u, ok := x.(*ast.Unary); ok && (u.Op.Kind == token.Minus || u.Op.Kind == token.Plus) {
+			x = u.X
+		}
+		if _, ok := x.(*ast.Subquery); ok {
+			r.reject("subquery in an IN list")
+		}
+		t, height := element(e.List[i])
+		list, heights = append(list, t), append(heights, height)
+	}
+	r.take(e.RParen)
+	return op, list, heights
+}
+
+// inHeight of IN or NOT IN, op, of an operand of the height x and a list of elements of the heights:
+// one more than the deepest of them, and one more again for NOT IN, which SQLite reads as NOT of IN.
+// SQLite reads IN of one element without a column and without a call of randomblob, which it takes for
+// a constant, as `x == +element`: the + makes that element one deeper.
+func inHeight(op Operator, x int, list []Term, heights []int) int {
+	height := x
+	for i, h := range heights {
+		if len(list) == 1 && !list[i].Expression.PerRow() {
+			h++
+		}
+		height = max(height, h)
+	}
+	height++
+	if op == OpNotIn {
+		height++
+	}
+	return height
 }
 
 // comparand is an operand of a comparison, as [recognizer.operand] reads it: a column alone, with
@@ -1344,6 +1440,11 @@ func spanOf(e ast.Expr) Span {
 func (r *recognizer) setValue(e ast.Expr) Term {
 	if plainValue(e) {
 		return r.term(e)
+	}
+	switch e.(type) {
+	case *ast.InList, *ast.InSelect, *ast.InTable:
+		// IN as the whole value, which is no operand: named for what it is.
+		r.unexpected()
 	}
 	x, _ := r.expression(e, "expression deeper than SQLite's limit", anywhere)
 	return Term{Expression: x, Span: spanOf(e)}
@@ -1456,6 +1557,10 @@ func (r *recognizer) expression(e ast.Expr, deep string, p place) (Expression, i
 		}
 	}
 	switch x := e.(type) {
+	case *ast.InList, *ast.InSelect, *ast.InTable:
+		// IN is a condition, which [recognizer.condition] and [recognizer.conditionValue] read where it
+		// stands alone; here it is an operand.
+		r.reject("IN as an operand")
 	case *ast.Paren:
 		return r.parenthesized(x, deep, p)
 	case *ast.Binary:
@@ -1737,7 +1842,7 @@ func (r *recognizer) parenthesized(p *ast.Paren, deep string, at place) (Express
 		if _, ok := x.X.(*ast.Literal); ok && x.Op.Kind == token.Minus {
 			r.reject("parentheses")
 		}
-	case *ast.Is, *ast.Exists:
+	case *ast.Is, *ast.Exists, *ast.InList, *ast.InSelect, *ast.InTable:
 		if r.inResult {
 			// Parentheses around a condition, which hold nothing of their own either.
 			r.reject("parentheses")
@@ -1976,8 +2081,8 @@ func (r *recognizer) result(rc *ast.ResultColumn) (ResultColumn, int) {
 
 // conditionValue e of a result column, and true, if e is a condition, which gives a value there: a
 // comparison of two operands, as [recognizer.comparisonOperand] reads them, by one of the operators of
-// [comparisons]; an operand IS NULL or IS NOT NULL; or EXISTS and a subquery, as
-// [recognizer.existsSubquery] reads it. A condition as an operand of another is not supported, as
+// [comparisons]; an operand IS NULL or IS NOT NULL; an operand IN or NOT IN a list of operands, as
+// [recognizer.inList] reads it; or EXISTS and a subquery, as [recognizer.existsSubquery] reads it. A condition as an operand of another is not supported, as
 // [recognizer.expression] says, nor are AND, OR, and NOT between conditions. It gives the condition
 // and its height as SQLite counts it. When SQLite resolves the names of EXISTS, once it has found the
 // tables, it counts its height and that of its select together, and refuses more than [maxDepth]
@@ -2032,6 +2137,24 @@ func (r *recognizer) conditionValue(e ast.Expr) (Expression, int, bool) {
 			r.reject(deep)
 		}
 		return Expression{Kind: ExprCompare, Operator: op, Operands: []Expression{left, right}, Span: spanOf(e)}, max(hl, hr) + 1, true
+	case *ast.InList:
+		r.accept(x)
+		left, hl := r.comparisonOperand(x.X)
+		op, list, heights := r.inList(x, func(e ast.Expr) (Term, int) {
+			ex, height := r.comparisonOperand(e)
+			return Term{Expression: ex, Span: spanOf(e)}, height
+		})
+		operands := []Expression{left}
+		for _, t := range list {
+			operands = append(operands, t.Expression)
+		}
+		height := inHeight(op, hl, list, heights)
+		if height > maxDepth {
+			r.reject(deep)
+		}
+		return Expression{Kind: ExprIn, Operator: op, Operands: operands, Span: spanOf(e)}, height, true
+	case *ast.InSelect, *ast.InTable:
+		r.unexpected()
 	}
 	return Expression{}, 0, false
 }
