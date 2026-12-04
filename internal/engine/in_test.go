@@ -179,6 +179,20 @@ func TestEngine_in(t *testing.T) {
 			is.Equal(t, fmt.Sprintf("s4ql: integer overflow in + (at offset %v)", strings.Index(src, "9223372036854775807")), got.message, src)
 			is.Equal(t, "", dd.o.run(t, src).err, "SQLite: "+src)
 		}
+
+		// An element that calls randomblob is computed for each row, so one above the length limit on an
+		// empty table gives no row. SQLite computes the list before it looks the key up, and gives
+		// `string or blob too big`: an outcome of its plan, which the oracle does not judge.
+		blobs := newDuo(t, 0, "create table eb (k blob primary key, b blob) strict, without rowid")
+		for _, c := range []struct{ src, sqlite string }{
+			{"select k from eb where k in (x'01', randomblob(2000000000))", "18/18: string or blob too big"},
+			{"select k from eb where b in (x'01', randomblob(2000000000))", ""},
+		} {
+			a := blobs.i.query(c.src)
+			is.Equal(t, "", a.err, a.message)
+			is.Equal(t, 0, len(a.rows))
+			is.Equal(t, c.sqlite, blobs.o.run(t, c.src).err, "SQLite: "+c.src)
+		}
 	})
 
 	t.Run("should fail for an element with a column that fails, before and after an equal one, where SQLite stops at the equal one", func(t *testing.T) {
@@ -353,7 +367,9 @@ func TestEngine_in(t *testing.T) {
 			{"select k from t where (k, a) in ((1, 2))", "s4ql: not supported: row value (at offset 22)"},
 			{"select k from t where k in (1) = 1", "s4ql: not supported: IN as an operand (at offset 22)"},
 			{"select k from t where ? in (k)", "s4ql: not supported: value before IN (at offset 22)"},
+			{"select k from t where k in (1) is null", "s4ql: not supported: IN as an operand (at offset 22)"},
 			{"update t set a = k in (1)", "s4ql: not supported: IN (at offset 17)"},
+			{"update t set a = (k in (1))", "s4ql: not supported: IN (at offset 18)"},
 		} {
 			got := d.run(c.src)
 			is.Equal(t, "not supported", got.got.err, c.src)
