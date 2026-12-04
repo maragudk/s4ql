@@ -819,7 +819,7 @@ select k from t where exists (select * from u) and k > ?;
 
 ### Default expressions: `default (expression)` on a column
 
-Status: built on 2026-12-03, with hand-written tests in the commit format, the storage core, the statement pass, the engine, and the driver, and seeds of the fuzzed pair; the generated checks are not done. Markus agreed to store the default as a tree in the commit format: "sure". [todo/default-expressions.md](todo/default-expressions.md) has the rules and the tests.
+Status: built on 2026-12-03, with hand-written tests in the commit format, the storage core, the statement pass, the engine, and the driver, seeds of the fuzzed pair, and the generated check `TestDifferential_defaults`, added in the round after its review. Markus agreed to store the default as a tree in the commit format: "sure". [todo/default-expressions.md](todo/default-expressions.md) has the rules and the tests.
 
 ```sql
 create table q (id text primary key default ('m_' || lower(hex(x'00ff'))), n int not null default (1 + 2), s text) strict, without rowid;
