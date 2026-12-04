@@ -45,11 +45,13 @@ func fieldNumber(m proto.Message, name protoreflect.Name) protowire.Number {
 }
 
 // unmarshalOptions for the records of a commit object. Unknown fields are kept, because they are
-// how a reader finds what a newer version wrote. The schema is at most six messages deep, so a
-// deeper message is from a newer version or malformed; the limit of 100 leaves room for newer
-// versions and keeps crafted input from going deep.
+// how a reader finds what a newer version wrote. The deepest message is the default of a column: a
+// change, its table, and the column, then two messages for each level of the tree, which is at most
+// [MaxExpressionDepth] deep, and the value of its last literal. Every other message of the schema is
+// at most five deep. So a deeper message is from a newer version or malformed; the limit leaves room
+// of about 100 for newer versions and keeps crafted input from going deeper.
 // Lazy decoding is off, so that a message never refers to the bytes it was decoded from.
-var unmarshalOptions = proto.UnmarshalOptions{RecursionLimit: 100, NoLazyDecoding: true}
+var unmarshalOptions = proto.UnmarshalOptions{RecursionLimit: 2*MaxExpressionDepth + 100, NoLazyDecoding: true}
 
 // CommitReader of one commit object, which reads it as a stream: the header first, then the changes
 // and the annotations one at a time, so that it never holds more than one record of the commit
@@ -64,8 +66,13 @@ var unmarshalOptions = proto.UnmarshalOptions{RecursionLimit: 100, NoLazyDecodin
 //   - a change or a value with no known kind, and a column with no type
 //   - a create table with no name, no columns, columns without names, two columns with the same
 //     name, or a primary key that is empty, lists a column twice, points outside its columns, or
-//     holds a column that takes NULL, and a column whose default is neither NULL nor a value of its
-//     type
+//     holds a column that takes NULL, and a column whose default is a literal alone that is neither
+//     NULL nor a value of its type
+//   - a default that is an operation or a call whose tree has a node with no known kind, an
+//     operation without an operator, a call without a function, an operator or a function with
+//     another number of operands than it takes or with an operand of a type that it does not take,
+//     a NULL, more than [MaxExpressionDepth] nodes of depth or more than [MaxExpressionNodes] nodes, or another
+//     type than its column
 //   - an upsert rows with no table name, no columns, a column listed twice, no rows, or a row with
 //     a number of values that differs from the number of its columns
 //   - a delete rows with no table name, no keys, a key with no values or with a NULL, or keys

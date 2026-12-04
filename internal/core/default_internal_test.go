@@ -1,15 +1,18 @@
 package core
 
 import (
+	"encoding/hex"
 	"math"
 	"math/rand/v2"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"maragu.dev/is"
 
+	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/s4qlpb"
 )
 
@@ -19,6 +22,149 @@ func TestDefaultSQL(t *testing.T) {
 	text := func(s string) *s4qlpb.Value { return s4qlpb.Value_builder{Text: new(s)}.Build() }
 	blob := func(b []byte) *s4qlpb.Value { return s4qlpb.Value_builder{Blob: b}.Build() }
 	null := s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()
+	literal := func(v *s4qlpb.Value) *s4qlpb.Expression { return s4qlpb.Expression_builder{Literal: v}.Build() }
+	operation := func(operator s4qlpb.Operator, operands ...*s4qlpb.Expression) *s4qlpb.Expression {
+		return s4qlpb.Expression_builder{Operation: s4qlpb.Operation_builder{Operator: &operator, Operands: operands}.Build()}.Build()
+	}
+	call := func(function s4qlpb.Function, arguments ...*s4qlpb.Expression) *s4qlpb.Expression {
+		return s4qlpb.Expression_builder{Call: s4qlpb.Call_builder{Function: &function, Arguments: arguments}.Build()}.Build()
+	}
+	// written is the text of the default e, which is always written.
+	written := func(e *s4qlpb.Expression) string {
+		sql, err := defaultSQL(e)
+		is.NotError(t, err)
+		return sql
+	}
+	// stored is the text of a default that is a tree, from the hexadecimal of its bytes.
+	stored := func(hexadecimal string) string { return "abs(-9223372036854775808) || x'" + hexadecimal + "'" }
+
+	t.Run("should write a default that is a tree as a call that SQLite cannot compute and a blob of its bytes of the commit format, and read it back for a column of its type only", func(t *testing.T) {
+		id := operation(s4qlpb.Operator_OPERATOR_CONCATENATE, literal(text("m_")), call(s4qlpb.Function_FUNCTION_LOWER, call(s4qlpb.Function_FUNCTION_HEX, literal(blob([]byte{0x00, 0xff})))))
+		for _, test := range []struct {
+			e   *s4qlpb.Expression
+			typ s4qlpb.Type
+			sql string
+		}{
+			// 1 + 2: an operation (field 2) of the operator 2 with two operands, each a literal (field 1)
+			// that is an integer (field 1, in zigzag).
+			{operation(s4qlpb.Operator_OPERATOR_ADD, literal(integer(1)), literal(integer(2))), s4qlpb.Type_TYPE_INT, stored("120e080212040a02080212040a020804")},
+			{operation(s4qlpb.Operator_OPERATOR_ADD, literal(integer(2)), literal(integer(1))), s4qlpb.Type_TYPE_INTEGER, stored("120e080212040a02080412040a020802")},
+			{operation(s4qlpb.Operator_OPERATOR_NEGATE, literal(realValue(math.Copysign(0, -1)))), s4qlpb.Type_TYPE_REAL, ""},
+			{id, s4qlpb.Type_TYPE_TEXT, ""},
+			{call(s4qlpb.Function_FUNCTION_HEX, literal(text("it's"))), s4qlpb.Type_TYPE_TEXT, ""},
+		} {
+			sql := written(test.e)
+			if test.sql != "" {
+				is.Equal(t, test.sql, sql)
+			}
+			is.True(t, strings.HasPrefix(sql, "abs(-9223372036854775808) || x'") && strings.HasSuffix(sql, "'"), sql)
+			is.Equal(t, sql, strings.ToLower(sql))
+			declared, err := declaredDefault(test.e)
+			is.NotError(t, err)
+			is.Equal(t, "("+sql+")", declared)
+
+			got, ok := parseDefault(sql, test.typ)
+			is.True(t, ok, sql)
+			is.True(t, proto.Equal(test.e, got), sql)
+			for _, other := range []s4qlpb.Type{s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_REAL, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_BLOB, s4qlpb.Type_TYPE_UNSPECIFIED} {
+				integers := func(typ s4qlpb.Type) bool { return typ == s4qlpb.Type_TYPE_INT || typ == s4qlpb.Type_TYPE_INTEGER }
+				_, ok := parseDefault(sql, other)
+				is.Equal(t, other == test.typ || integers(other) && integers(test.typ), ok, sql, typeNames[other])
+			}
+		}
+
+		// The operands keep their order.
+		got, ok := parseDefault(stored("120e080312040a02080e12040a020808"), s4qlpb.Type_TYPE_INT)
+		is.True(t, ok)
+		is.Equal(t, s4qlpb.Operator_OPERATOR_SUBTRACT, got.GetOperation().GetOperator())
+		is.Equal(t, int64(7), got.GetOperation().GetOperands()[0].GetLiteral().GetInteger())
+		is.Equal(t, int64(4), got.GetOperation().GetOperands()[1].GetLiteral().GetInteger())
+	})
+
+	t.Run("should not read a default of the form of a tree that it does not write", func(t *testing.T) {
+		sum := "120e080212040a02080212040a020804"
+		_, ok := parseDefault(stored(sum), s4qlpb.Type_TYPE_INT)
+		is.True(t, ok)
+		for name, sql := range map[string]string{
+			"uppercase hexadecimal":               stored(strings.ToUpper(sum)),
+			"an uppercase X":                      "abs(-9223372036854775808) || X'" + sum + "'",
+			"an uppercase name":                   "ABS(-9223372036854775808) || x'" + sum + "'",
+			"another integer":                     "abs(-9223372036854775807) || x'" + sum + "'",
+			"a space less":                        "abs(-9223372036854775808) ||x'" + sum + "'",
+			"a space more":                        "abs( -9223372036854775808) || x'" + sum + "'",
+			"parentheses around it":               "(" + stored(sum) + ")",
+			"the blob alone":                      "x'" + sum + "'",
+			"the blob first":                      "x'" + sum + "' || abs(-9223372036854775808)",
+			"no bytes":                            stored(""),
+			"no closing quote":                    "abs(-9223372036854775808) || x'",
+			"half a byte":                         stored(sum[:len(sum)-1]),
+			"what is not hexadecimal":             stored("zz"),
+			"bytes that are not Protocol Buffers": stored("0a05"),
+			"a second blob after it":              stored(sum) + " || x'" + sum + "'",
+			"text in place of a blob":             "abs(-9223372036854775808) || '" + sum + "'",
+			"a function of the cache's own":       "s4ql_default(x'" + sum + "')",
+		} {
+			_, ok := parseDefault(sql, s4qlpb.Type_TYPE_INT)
+			is.True(t, !ok, name, sql)
+		}
+
+		// Bytes that are an expression for any reader of Protocol Buffers, and no default that this
+		// package writes for a column of type INT.
+		one, two := literal(integer(1)), literal(integer(2))
+		unknownField := operation(s4qlpb.Operator_OPERATOR_ADD, one, two)
+		unknownField.ProtoReflect().SetUnknown([]byte{0x20, 0x01})
+		for name, e := range map[string]*s4qlpb.Expression{
+			"a literal alone, which is declared as the literal": one,
+			"NULL alone": literal(null),
+			"an operator that this version does not know":          operation(s4qlpb.Operator(99), one, two),
+			"a function that this version does not know":           call(s4qlpb.Function(99), one),
+			"a field that this version does not know":              unknownField,
+			"an operand of a type that the operator does not take": operation(s4qlpb.Operator_OPERATOR_ADD, one, literal(text("1"))),
+			"a tree of another type than the column":               call(s4qlpb.Function_FUNCTION_HEX, literal(text("1"))),
+			"a tree a node deeper than the limit": func() *s4qlpb.Expression {
+				e := one
+				for range format.MaxExpressionDepth {
+					e = operation(s4qlpb.Operator_OPERATOR_NEGATE, e)
+				}
+				return e
+			}(),
+		} {
+			b, err := proto.MarshalOptions{Deterministic: true}.Marshal(e)
+			is.NotError(t, err)
+			_, ok := parseDefault(stored(hex.EncodeToString(b)), s4qlpb.Type_TYPE_INT)
+			is.True(t, !ok, name)
+		}
+
+		// The bytes of a tree of 1,000 negations, written from the inside out without a call for each
+		// level. They are refused before anything goes down the tree that they hold: a walk of every
+		// level overflows a small stack, as that of WebAssembly in a browser, which ends the program.
+		negations := func(n int) []byte {
+			b, err := proto.MarshalOptions{Deterministic: true}.Marshal(one)
+			is.NotError(t, err)
+			for range n {
+				negation := protowire.AppendVarint([]byte{0x08, byte(s4qlpb.Operator_OPERATOR_NEGATE), 0x12}, uint64(len(b)))
+				negation = append(negation, b...)
+				b = append(protowire.AppendVarint([]byte{0x12}, uint64(len(negation))), negation...)
+			}
+			return b
+		}
+		_, ok = parseDefault(stored(hex.EncodeToString(negations(1000))), s4qlpb.Type_TYPE_INT)
+		is.True(t, !ok, "a tree of 1,000 negations")
+		// Two negations written so are the bytes that this package writes for them.
+		twice, err := proto.MarshalOptions{Deterministic: true}.Marshal(operation(s4qlpb.Operator_OPERATOR_NEGATE, operation(s4qlpb.Operator_OPERATOR_NEGATE, one)))
+		is.NotError(t, err)
+		is.Equal(t, hex.EncodeToString(twice), hex.EncodeToString(negations(2)))
+
+		// The same tree with its two fields in the other order, the operands before the operator, is
+		// the same expression in other bytes, and not what this package writes.
+		other, err := hex.DecodeString("120e12040a02080212040a0208040802")
+		is.NotError(t, err)
+		e := &s4qlpb.Expression{}
+		is.NotError(t, proto.Unmarshal(other, e))
+		is.True(t, proto.Equal(operation(s4qlpb.Operator_OPERATOR_ADD, one, two), e), "the other encoding is another tree")
+		_, ok = parseDefault(stored(hex.EncodeToString(other)), s4qlpb.Type_TYPE_INT)
+		is.True(t, !ok, "another encoding of the same tree")
+	})
 
 	t.Run("should write each value in its one form, and read that form back as the value for a column of its type, and as NULL for null", func(t *testing.T) {
 		for _, test := range []struct {
@@ -48,10 +194,10 @@ func TestDefaultSQL(t *testing.T) {
 			{null, s4qlpb.Type_TYPE_TEXT, "null"},
 			{null, s4qlpb.Type_TYPE_BLOB, "null"},
 		} {
-			is.Equal(t, test.sql, defaultSQL(test.v))
+			is.Equal(t, test.sql, written(literal(test.v)))
 			got, ok := parseDefault(test.sql, test.typ)
 			is.True(t, ok, test.sql)
-			is.True(t, proto.Equal(test.v, got), test.sql)
+			is.True(t, proto.Equal(literal(test.v), got), test.sql)
 		}
 	})
 
@@ -95,11 +241,11 @@ func TestDefaultSQL(t *testing.T) {
 		for range 20_000 {
 			for typ, value := range kinds {
 				v := value()
-				sql := defaultSQL(v)
+				sql := written(literal(v))
 				got, ok := parseDefault(sql, typ)
 				is.True(t, ok, sql)
-				is.True(t, proto.Equal(v, got), sql)
-				is.True(t, v.WhichKind() != s4qlpb.Value_Real_case || math.Float64bits(v.GetReal()) == math.Float64bits(got.GetReal()), sql)
+				is.True(t, proto.Equal(literal(v), got), sql)
+				is.True(t, v.WhichKind() != s4qlpb.Value_Real_case || math.Float64bits(v.GetReal()) == math.Float64bits(got.GetLiteral().GetReal()), sql)
 				for other := range kinds {
 					// INT and INTEGER hold the same values.
 					same := other == typ || v.HasInteger() && (other == s4qlpb.Type_TYPE_INT || other == s4qlpb.Type_TYPE_INTEGER)
@@ -136,21 +282,28 @@ func TestDefaultSQL(t *testing.T) {
 
 func TestWithoutNegativeZero(t *testing.T) {
 	t.Run("should give the table it is handed when no default is -0.0, and a copy with 0.0 where one is", func(t *testing.T) {
-		column := func(typ s4qlpb.Type, v *s4qlpb.Value) *s4qlpb.Column {
-			return s4qlpb.Column_builder{Name: new("c"), Type: new(typ), Default: v}.Build()
+		literal := func(v *s4qlpb.Value) *s4qlpb.Expression { return s4qlpb.Expression_builder{Literal: v}.Build() }
+		column := func(typ s4qlpb.Type, e *s4qlpb.Expression) *s4qlpb.Column {
+			return s4qlpb.Column_builder{Name: new("c"), Type: new(typ), Default: e}.Build()
 		}
 		zero := s4qlpb.Value_builder{Real: new(0.0)}.Build()
+		// The operand -0.0 of an operation is no default that is -0.0, and stays.
+		negated := s4qlpb.Expression_builder{Operation: s4qlpb.Operation_builder{Operator: new(s4qlpb.Operator_OPERATOR_NEGATE), Operands: []*s4qlpb.Expression{
+			literal(s4qlpb.Value_builder{Real: new(math.Copysign(0, -1))}.Build()),
+		}}.Build()}.Build()
 		ct := s4qlpb.CreateTable_builder{Table: new("t"), Columns: []*s4qlpb.Column{
-			column(s4qlpb.Type_TYPE_REAL, zero), column(s4qlpb.Type_TYPE_REAL, nil), column(s4qlpb.Type_TYPE_INT, s4qlpb.Value_builder{Integer: new(int64(0))}.Build()),
+			column(s4qlpb.Type_TYPE_REAL, literal(zero)), column(s4qlpb.Type_TYPE_REAL, nil), column(s4qlpb.Type_TYPE_INT, literal(s4qlpb.Value_builder{Integer: new(int64(0))}.Build())),
+			column(s4qlpb.Type_TYPE_REAL, negated),
 		}, PrimaryKey: []uint32{0}}.Build()
+		is.True(t, !ct.GetColumns()[1].HasDefault(), "the column without a default has one")
 		is.True(t, withoutNegativeZero(ct) == ct, "a table without -0.0 is copied")
 
-		ct.GetColumns()[1].SetDefault(s4qlpb.Value_builder{Real: new(math.Copysign(0, -1))}.Build())
+		ct.GetColumns()[1].SetDefault(literal(s4qlpb.Value_builder{Real: new(math.Copysign(0, -1))}.Build()))
 		got := withoutNegativeZero(ct)
 		is.True(t, got != ct, "the table with -0.0 is changed in place")
-		is.True(t, math.Signbit(ct.GetColumns()[1].GetDefault().GetReal()), "the table that was handed in changed")
-		is.True(t, !math.Signbit(got.GetColumns()[1].GetDefault().GetReal()), "the copy holds -0.0")
-		ct.GetColumns()[1].SetDefault(zero)
+		is.True(t, math.Signbit(ct.GetColumns()[1].GetDefault().GetLiteral().GetReal()), "the table that was handed in changed")
+		is.True(t, !math.Signbit(got.GetColumns()[1].GetDefault().GetLiteral().GetReal()), "the copy holds -0.0")
+		ct.GetColumns()[1].SetDefault(literal(zero))
 		is.True(t, proto.Equal(ct, got), "the copy differs in another way")
 	})
 }

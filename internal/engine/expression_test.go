@@ -3979,7 +3979,7 @@ func TestEngine_strftime(t *testing.T) {
 			"select unixepoch()":                                 "date and time function other than strftime",
 			"select current_timestamp":                           "current date or time",
 			"update t set updated = current_date":                "current date or time",
-			"create table u (k int primary key, c text default (strftime('%s'))) strict, without rowid": "DEFAULT of an expression",
+			"create table u (k int primary key, c text default (strftime('%s'))) strict, without rowid": "function that a DEFAULT does not take",
 			"create index t_now on t (strftime('%Y'))":                                                  "index on an expression",
 			"insert into t (k, updated) values (9, strftime('%s'))":                                     "function call",
 		} {

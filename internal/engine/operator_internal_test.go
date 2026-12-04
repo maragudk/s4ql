@@ -1740,9 +1740,9 @@ func TestBuild(t *testing.T) {
 			for _, position := range []int{0, 2, 3} {
 				ct.GetColumns()[position].SetNullable(true)
 			}
-			ct.GetColumns()[0].SetDefault(integer(7))
+			ct.GetColumns()[0].SetDefault(s4qlpb.Expression_builder{Literal: integer(7)}.Build())
 			ct.GetColumns()[3].SetType(s4qlpb.Type_TYPE_TEXT)
-			ct.GetColumns()[3].SetDefault(s4qlpb.Value_builder{Text: new("d")}.Build())
+			ct.GetColumns()[3].SetDefault(s4qlpb.Expression_builder{Literal: s4qlpb.Value_builder{Text: new("d")}.Build()}.Build())
 			s, err := buildSink(t.Context(), fakeTx{f}, plan(c.src), nil, c.b, 1_000_000_000, nil, reading{})
 			is.NotError(t, err, c.src)
 			is.NotError(t, s.check(t.Context()), c.src)

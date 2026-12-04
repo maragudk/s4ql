@@ -163,6 +163,10 @@ func publicError(err error) error {
 	}
 	if ee, ok := errors.AsType[*expr.Error](err); ok {
 		f := &failure{is: ErrEvaluation, message: ee.Error(), cause: err}
+		if de, ok := errors.AsType[*engine.DefaultError](err); ok {
+			// The error of the default of a column, which names the column and no offset.
+			f.message = de.Error()
+		}
 		switch {
 		case errors.Is(ee, expr.ErrOverflow):
 			f.kind = ErrOverflow

@@ -2134,7 +2134,7 @@ func (r *run) verifyRows(ctx context.Context, log []logCommit) {
 						r.wide++
 					}
 					for i, v := range values {
-						if d := columns[i].GetDefault(); columns[i].HasDefault() && !d.HasNull() && proto.Equal(d, v) {
+						if d := columns[i].GetDefault().GetLiteral(); columns[i].GetDefault().HasLiteral() && !d.HasNull() && proto.Equal(d, v) {
 							r.defaults++
 						}
 						if v.HasNull() {
@@ -3343,7 +3343,7 @@ func coreState(ctx context.Context, d *core.DB) (string, error) {
 		for _, c := range ct.GetColumns() {
 			var dflt string
 			if c.HasDefault() {
-				text, ok := valueString(c.GetDefault())
+				text, ok := valueString(c.GetDefault().GetLiteral())
 				if !ok {
 					return "", fmt.Errorf("the column %v.%v has the default %v", ct.GetTable(), c.GetName(), text)
 				}

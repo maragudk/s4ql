@@ -761,12 +761,126 @@ var checkCases = []checkCase{
 	{name: "a default of a keyword that is a name", src: "create table t (k int primary key, v text default abort) strict, without rowid", err: "s4ql: not supported: name after DEFAULT (at offset 50)"},
 	{name: "a default of a name in brackets", src: "create table t (k int primary key, v text default [abc]) strict, without rowid", err: "s4ql: not supported: name after DEFAULT (at offset 50)"},
 	{name: "a default of a name in backticks", src: "create table t (k int primary key, v text default `abc`) strict, without rowid", err: "s4ql: not supported: name after DEFAULT (at offset 50)"},
-	{name: "a default in parentheses", src: "create table t (k int primary key, v int default (1)) strict, without rowid", err: "s4ql: not supported: DEFAULT of an expression (at offset 49)"},
-	{name: "a default of an expression", src: "create table t (k int primary key, v int default (1+1)) strict, without rowid", err: "s4ql: not supported: DEFAULT of an expression (at offset 49)"},
-	{name: "a default of NULL in parentheses", src: "create table t (k int primary key, v int default (null)) strict, without rowid", err: "s4ql: not supported: DEFAULT of an expression (at offset 49)"},
-	{name: "a default of a hex literal in parentheses", src: "create table t (k int primary key, v int default (0x10)) strict, without rowid", err: "s4ql: not supported: DEFAULT of an expression (at offset 49)"},
-	{name: "a default of current_time in parentheses", src: "create table t (k int primary key, v text default (current_time)) strict, without rowid", err: "s4ql: not supported: DEFAULT of an expression (at offset 50)"},
-	{name: "a default of a parameter in parentheses", src: "create table t (k int primary key, v int default (?)) strict, without rowid", err: "s4ql: not supported: DEFAULT of an expression (at offset 49)"},
+
+	// DEFAULT in parentheses: a literal, which is the literal alone, an expression, or what SQLite
+	// refuses as not constant.
+	{name: "a default of a literal in parentheses", src: "create table t (k int primary key, v int default (1)) strict, without rowid",
+		want: defaulted(75, stmt.TypeInt, dvalue(stmt.Integer(1), 50, 51))},
+	{name: "a default of a negative literal in parentheses, with spaces", src: "create table t (k int primary key, v int default ( - 1 )) strict, without rowid",
+		want: defaulted(79, stmt.TypeInt, dvalue(stmt.Integer(-1), 51, 54))},
+	{name: "a default of NULL in parentheses", src: "create table t (k int primary key, v int default (null)) strict, without rowid",
+		want: defaulted(78, stmt.TypeInt, dvalue(stmt.Null{}, 50, 54))},
+	{name: "a default of a string in parentheses", src: "create table t (k int primary key, v text default ('x')) strict, without rowid",
+		want: defaulted(78, stmt.TypeText, dvalue(stmt.Text("x"), 51, 54))},
+	{name: "a default of an expression", src: "create table t (k int primary key, v int default (1+1)) strict, without rowid",
+		want: defaulted(77, stmt.TypeInt, dexpr(eop(stmt.ExprAdd, 50, 53, ev(stmt.Integer(1), 50, 51), ev(stmt.Integer(1), 52, 53)), 50, 53))},
+	{name: "a default of an expression with comments and spaces at its ends", src: "create table t (k int primary key, v int default (/* a */ 1 + 2 * 3 /* b */ )) strict, without rowid",
+		want: defaulted(100, stmt.TypeInt, dexpr(eop(stmt.ExprAdd, 58, 67, ev(stmt.Integer(1), 58, 59),
+			eop(stmt.ExprMultiply, 62, 67, ev(stmt.Integer(2), 62, 63), ev(stmt.Integer(3), 66, 67))), 50, 75))},
+	{name: "a default of an integer and a real, for a REAL column", src: "create table t (k int primary key, v real default (1+1.0)) strict, without rowid",
+		want: defaulted(80, stmt.TypeReal, dexpr(eop(stmt.ExprAdd, 51, 56, ev(stmt.Integer(1), 51, 52), ev(stmt.Real(1), 53, 56)), 51, 56))},
+	{name: "a default of a negative real times an integer", src: "create table t (k int primary key, v real default (-1.5 * 2)) strict, without rowid",
+		want: defaulted(83, stmt.TypeReal, dexpr(eop(stmt.ExprMultiply, 51, 59, ev(stmt.Real(-1.5), 51, 55), ev(stmt.Integer(2), 58, 59)), 51, 59))},
+	{name: "a default of a concatenation", src: "create table t (k int primary key, v text default ('a' || 'b')) strict, without rowid",
+		want: defaulted(85, stmt.TypeText, dexpr(eop(stmt.ExprConcat, 51, 61, ev(stmt.Text("a"), 51, 54), ev(stmt.Text("b"), 58, 61)), 51, 61))},
+	{name: "a default of lower", src: "create table t (k int primary key, v text default (lower('A'))) strict, without rowid",
+		want: defaulted(85, stmt.TypeText, dexpr(ecall(stmt.FuncLower, 51, 61, ev(stmt.Text("A"), 57, 60)), 51, 61))},
+	{name: "a default of hex of a blob", src: "create table t (k int primary key, v text default (hex(x'00ff'))) strict, without rowid",
+		want: defaulted(87, stmt.TypeText, dexpr(ecall(stmt.FuncHex, 51, 63, ev(stmt.Blob{0, 0xff}, 55, 62)), 51, 63))},
+	{name: "a default on the primary key of the form of goqite's id", src: "create table t (k text primary key default ('m_' || lower(hex(x'00ff')))) strict, without rowid",
+		want: &stmt.CreateTable{Span: stmt.Span{Start: 0, End: 95}, Table: name("t", "t", 13), Columns: []stmt.Column{{Name: name("k", "k", 16), Type: stmt.TypeText, PrimaryKey: true,
+			Default: dexpr(eop(stmt.ExprConcat, 44, 71, ev(stmt.Text("m_"), 44, 48),
+				ecall(stmt.FuncLower, 52, 71, ecall(stmt.FuncHex, 58, 70, ev(stmt.Blob{0, 0xff}, 62, 69)))), 44, 71)}}}},
+	{name: "a default of a negation", src: "create table t (k int primary key, v int default (-(1+2))) strict, without rowid",
+		want: defaulted(80, stmt.TypeInt, dexpr(eneg(50, 56, eop(stmt.ExprAdd, 52, 55, ev(stmt.Integer(1), 52, 53), ev(stmt.Integer(2), 54, 55))), 50, 56))},
+	{name: "a default of an operator in parentheses of its own", src: "create table t (k int primary key, v int default ((1+2))) strict, without rowid",
+		want: defaulted(79, stmt.TypeInt, dexpr(eop(stmt.ExprAdd, 51, 54, ev(stmt.Integer(1), 51, 52), ev(stmt.Integer(2), 53, 54)), 50, 55))},
+	{name: "a default that divides by a zero that is no literal", src: "create table t (k int primary key, v int default (1/(1-1))) strict, without rowid",
+		want: defaulted(81, stmt.TypeInt, dexpr(eop(stmt.ExprDivide, 50, 57, ev(stmt.Integer(1), 50, 51),
+			eop(stmt.ExprSubtract, 53, 56, ev(stmt.Integer(1), 53, 54), ev(stmt.Integer(1), 55, 56))), 50, 57))},
+	{name: "a default whose integers overflow", src: "create table t (k int primary key, v int default (9223372036854775807 + 1)) strict, without rowid",
+		want: defaulted(97, stmt.TypeInt, dexpr(eop(stmt.ExprAdd, 50, 73, ev(stmt.Integer(math.MaxInt64), 50, 69), ev(stmt.Integer(1), 72, 73)), 50, 73))},
+	{name: "a default of an expression before NOT NULL", src: "create table t (k int primary key, v int default (1 + 1) not null) strict, without rowid",
+		want: &stmt.CreateTable{Span: stmt.Span{Start: 0, End: 88}, Table: name("t", "t", 13), Columns: []stmt.Column{column("k", "k", 16, stmt.TypeInt, true, false),
+			{Name: name("v", "v", 35), Type: stmt.TypeInt, NotNull: true,
+				Default: dexpr(eop(stmt.ExprAdd, 50, 55, ev(stmt.Integer(1), 50, 51), ev(stmt.Integer(1), 54, 55)), 50, 55)}}}},
+	{name: "a default of a parameter in parentheses", src: "create table t (k int primary key, v int default (?)) strict, without rowid",
+		want: defaulted(75, stmt.TypeInt, dnot(1, 50, 51))},
+	{name: "a default of a column", src: "create table t (k int primary key, v int default (k)) strict, without rowid",
+		want: defaulted(75, stmt.TypeInt, dnot(0, 50, 51))},
+	{name: "a default of a name in double quotes in parentheses", src: "create table t (k int primary key, v int default (\"k\")) strict, without rowid",
+		want: defaulted(77, stmt.TypeInt, dnot(0, 50, 53))},
+	{name: "a default with a name that no column has", src: "create table t (k int primary key, v int default (nosuch + 1)) strict, without rowid",
+		want: defaulted(84, stmt.TypeInt, dnot(0, 50, 60))},
+	{name: "a default of a negated parameter", src: "create table t (k int primary key, v int default (-?)) strict, without rowid",
+		want: defaulted(76, stmt.TypeInt, dnot(1, 50, 52))},
+	{name: "two defaults with parameters", src: "create table t (k int primary key, v int default (? + ?), w int default (?)) strict, without rowid",
+		want: &stmt.CreateTable{Span: stmt.Span{Start: 0, End: 98}, Table: name("t", "t", 13), Columns: []stmt.Column{column("k", "k", 16, stmt.TypeInt, true, false),
+			{Name: name("v", "v", 35), Type: stmt.TypeInt, Default: dnot(2, 50, 55)}, {Name: name("w", "w", 58), Type: stmt.TypeInt, Default: dnot(1, 73, 74)}}}},
+	{name: "a default that calls a function on a column", src: "create table t (k int primary key, v text default (lower(k))) strict, without rowid",
+		want: defaulted(83, stmt.TypeText, dnot(0, 51, 59))},
+	{name: "a default of a column and a parameter of another type than its column", src: "create table t (k int primary key, v blob default (k || ?)) strict, without rowid",
+		want: defaulted(81, stmt.TypeBlob, dnot(1, 51, 57))},
+	{name: "a default of a subquery with a parameter", src: "create table t (k int primary key, v int default ((select v from u where w = ?))) strict, without rowid",
+		want: defaulted(103, stmt.TypeInt, dnot(1, 50, 79))},
+	{name: "a default of EXISTS", src: "create table t (k int primary key, v int default (exists (select * from u))) strict, without rowid",
+		want: defaulted(98, stmt.TypeInt, dnot(0, 50, 74))},
+	{name: "a default of EXISTS with two parameters", src: "create table t (k int primary key, v int default (exists (select * from u where w = ? and x = ?))) strict, without rowid",
+		want: defaulted(120, stmt.TypeInt, dnot(2, 50, 96))},
+	{name: "a default of a column on the primary key", src: "create table t (k int primary key default (k)) strict, without rowid",
+		want: &stmt.CreateTable{Span: stmt.Span{Start: 0, End: 68}, Table: name("t", "t", 13), Columns: []stmt.Column{{Name: name("k", "k", 16), Type: stmt.TypeInt, PrimaryKey: true, Default: dnot(0, 43, 44)}}}},
+	{name: "a default of a parameter with IF NOT EXISTS", src: "create table if not exists t (k int primary key, v int default (?)) strict, without rowid",
+		want: &stmt.CreateTable{Span: stmt.Span{Start: 0, End: 89}, IfNotExists: true, Table: name("t", "t", 27), Columns: []stmt.Column{column("k", "k", 30, stmt.TypeInt, true, false),
+			{Name: name("v", "v", 49), Type: stmt.TypeInt, Default: dnot(1, 64, 65)}}}},
+	{name: "a default of a column after a column of the same name", src: "create table t (k int primary key, k int default (k)) strict, without rowid",
+		want: &stmt.CreateTable{Span: stmt.Span{Start: 0, End: 75}, Table: name("t", "t", 13), Columns: []stmt.Column{column("k", "k", 16, stmt.TypeInt, true, false),
+			{Name: name("k", "k", 35), Type: stmt.TypeInt, Default: dnot(0, 50, 51)}}}},
+	{name: "a default of a column before a column of the same name", src: "create table t (k int primary key, v int default (k), v int) strict, without rowid",
+		want: &stmt.CreateTable{Span: stmt.Span{Start: 0, End: 82}, Table: name("t", "t", 13), Columns: []stmt.Column{column("k", "k", 16, stmt.TypeInt, true, false),
+			{Name: name("v", "v", 35), Type: stmt.TypeInt, Default: dnot(0, 50, 51)}, column("v", "v", 54, stmt.TypeInt, false, false)}}},
+	{name: "a string default of an INT column in parentheses", src: "create table t (k int primary key, v int default ('x')) strict, without rowid", err: "s4ql: not supported: DEFAULT of another type than its column (at offset 49)"},
+	{name: "a default of integers for a REAL column", src: "create table t (k int primary key, v real default (1+1)) strict, without rowid", err: "s4ql: not supported: DEFAULT of another type than its column (at offset 50)"},
+	{name: "a default with a real for an INT column", src: "create table t (k int primary key, v int default (1+1.0)) strict, without rowid", err: "s4ql: not supported: DEFAULT of another type than its column (at offset 49)"},
+	{name: "a default with a real for an INTEGER column", src: "create table t (k int primary key, v integer default (2 * 1.5)) strict, without rowid", err: "s4ql: not supported: DEFAULT of another type than its column (at offset 53)"},
+	{name: "a default of arithmetic for a TEXT column", src: "create table t (k int primary key, v text default (1+1)) strict, without rowid", err: "s4ql: not supported: DEFAULT of another type than its column (at offset 50)"},
+	{name: "a default of a concatenation for a BLOB column", src: "create table t (k int primary key, v blob default ('a' || 'b')) strict, without rowid", err: "s4ql: not supported: DEFAULT of another type than its column (at offset 50)"},
+	{name: "a default of a concatenation for an INT column", src: "create table t (k int primary key, v int default ('1' || '2')) strict, without rowid", err: "s4ql: not supported: DEFAULT of another type than its column (at offset 49)"},
+	{name: "a default of a call for a REAL column", src: "create table t (k int primary key, v real default (lower('1.5'))) strict, without rowid", err: "s4ql: not supported: DEFAULT of another type than its column (at offset 50)"},
+	{name: "a default of a literal in two pairs of parentheses", src: "create table t (k int primary key, v int default ((1))) strict, without rowid", err: "s4ql: not supported: parentheses (at offset 50)"},
+	{name: "a default with a + sign in parentheses", src: "create table t (k int primary key, v int default (+1)) strict, without rowid", err: "s4ql: not supported: + sign (at offset 50)"},
+	{name: "a default of a hex literal in parentheses", src: "create table t (k int primary key, v int default (0x10)) strict, without rowid", err: "s4ql: not supported: hex literal (at offset 50)"},
+	{name: "a default that divides by the literal zero", src: "create table t (k int primary key, v int default (1/0)) strict, without rowid", err: "s4ql: not supported: division by zero (at offset 52)"},
+	{name: "a default of current_time in parentheses", src: "create table t (k int primary key, v text default (current_time)) strict, without rowid", err: "s4ql: not supported: current date or time (at offset 51)"},
+	{name: "a default that concatenates current_timestamp", src: "create table t (k int primary key, v text default (current_timestamp || 'a')) strict, without rowid", err: "s4ql: not supported: current date or time (at offset 51)"},
+	{name: "a default of TRUE in parentheses", src: "create table t (k int primary key, v int default (true)) strict, without rowid", err: "s4ql: not supported: TRUE or FALSE (at offset 50)"},
+	{name: "a default of a numbered parameter", src: "create table t (k int primary key, v int default (?1)) strict, without rowid", err: "s4ql: not supported: numbered parameter (at offset 50)"},
+	{name: "a default of a named parameter", src: "create table t (k int primary key, v int default (:a)) strict, without rowid", err: "s4ql: not supported: named parameter (at offset 50)"},
+	{name: "a default of a column with the name of its table", src: "create table t (k int primary key, v int default (t.k)) strict, without rowid", err: "s4ql: not supported: column with the name of a table (at offset 50)"},
+	{name: "a default of a column in parentheses of its own", src: "create table t (k int primary key, v int default ((k))) strict, without rowid", err: "s4ql: not supported: parentheses (at offset 50)"},
+	{name: "a default with a subquery as an operand", src: "create table t (k int primary key, v int default (1 + (select v from u))) strict, without rowid", err: "s4ql: not supported: subquery (at offset 54)"},
+	{name: "a default of NOT EXISTS", src: "create table t (k int primary key, v int default (not exists (select * from u))) strict, without rowid", err: "s4ql: not supported: NOT operator (at offset 50)"},
+	{name: "a default of strftime", src: "create table t (k int primary key, v text default (strftime('%Y-%m-%dT%H:%M:%fZ'))) strict, without rowid", err: "s4ql: not supported: function that a DEFAULT does not take (at offset 51)"},
+	{name: "a default of randomblob", src: "create table t (k int primary key, v blob default (randomblob(16))) strict, without rowid", err: "s4ql: not supported: function other than lower, hex, or strftime (at offset 51)"},
+	{name: "a default of the form of goqite's id with randomblob", src: "create table t (k text primary key default ('m_' || lower(hex(randomblob(16))))) strict, without rowid", err: "s4ql: not supported: function other than lower, hex, or strftime (at offset 62)"},
+	{name: "a default of another function", src: "create table t (k int primary key, v text default (upper('a'))) strict, without rowid", err: "s4ql: not supported: function other than lower, hex, or strftime (at offset 51)"},
+	{name: "a default of a comparison", src: "create table t (k int primary key, v int default (1 = 1)) strict, without rowid", err: "s4ql: not supported: comparison in a DEFAULT (at offset 50)"},
+	{name: "a default with a comparison as an operand", src: "create table t (k int primary key, v int default (1 + (1 < 2))) strict, without rowid", err: "s4ql: not supported: comparison in a DEFAULT (at offset 55)"},
+	{name: "a default of IS NULL", src: "create table t (k int primary key, v int default (1 is null)) strict, without rowid", err: "s4ql: not supported: IS (at offset 50)"},
+	{name: "a default of IS NOT NULL", src: "create table t (k int primary key, v int default (null is not null)) strict, without rowid", err: "s4ql: not supported: IS (at offset 50)"},
+	{name: "a default of AND", src: "create table t (k int primary key, v int default (1 and 1)) strict, without rowid", err: "s4ql: not supported: AND in a DEFAULT (at offset 50)"},
+	{name: "a default of OR", src: "create table t (k int primary key, v int default (1 or 1)) strict, without rowid", err: "s4ql: not supported: OR in a DEFAULT (at offset 50)"},
+	{name: "a default of NOT", src: "create table t (k int primary key, v int default (not 1)) strict, without rowid", err: "s4ql: not supported: NOT operator (at offset 50)"},
+	{name: "a default with a string in arithmetic", src: "create table t (k int primary key, v int default (1 + 'a')) strict, without rowid", err: "s4ql: not supported: string in arithmetic (at offset 54)"},
+	{name: "a default with a number in a concatenation", src: "create table t (k int primary key, v text default ('a' || 1)) strict, without rowid", err: "s4ql: not supported: number in a concatenation (at offset 58)"},
+	{name: "a default of hex of a number", src: "create table t (k int primary key, v text default (hex(1))) strict, without rowid", err: "s4ql: not supported: number as an argument (at offset 55)"},
+	{name: "a default of RAISE", src: "create table t (k int primary key, v int default (raise(abort, 'x'))) strict, without rowid", err: "s4ql: not supported: RAISE (at offset 50)"},
+	{name: "a second default after one in parentheses", src: "create table t (k int primary key, v int default (1) default (2)) strict, without rowid", err: "s4ql: not supported: second DEFAULT (at offset 53)"},
+	{name: "a second default after an expression", src: "create table t (k int primary key, v int default (1 + 1) default 2) strict, without rowid", err: "s4ql: not supported: second DEFAULT (at offset 57)"},
+	{name: "a second default after a column", src: "create table t (k int primary key, v int default (k) default (2)) strict, without rowid", err: "s4ql: not supported: second DEFAULT (at offset 53)"},
+	{name: "a default of an expression on a generated column", src: "create table t (k int primary key, v int default (1 + 1) generated always as (1)) strict, without rowid", err: "s4ql: not supported: generated column (at offset 57)"},
+	{name: "a default of an operator without its right operand", src: "create table t (k int primary key, v int default (1 +)) strict, without rowid", err: `near ")": syntax error`},
+	{name: "a default of two expressions", src: "create table t (k int primary key, v int default (1, 2)) strict, without rowid", err: `near ",": syntax error`},
+	{name: "a default of a column before a syntax error", src: "create table t (k int primary key, v int default (k), ) strict, without rowid", err: `near ")": syntax error`},
 	{name: "a default of current_timestamp", src: "create table t (k int primary key, v text default current_timestamp) strict, without rowid", err: "s4ql: not supported: current date or time (at offset 50)"},
 	{name: "a default of current_date", src: "create table t (k int primary key, v text default CURRENT_DATE) strict, without rowid", err: "s4ql: not supported: current date or time (at offset 50)"},
 	{name: "a default of current_time after a sign", src: "create table t (k int primary key, v text default -current_time) strict, without rowid", err: "s4ql: not supported: current date or time (at offset 51)"},
@@ -2053,7 +2167,7 @@ var checkCases = []checkCase{
 	{name: "a subquery of a column in order by", src: "select * from t order by (select k from u)", err: "s4ql: not supported: ordering term other than a column (at offset 25)"},
 	{name: "a subquery in limit", src: "select * from t limit (select 1)", err: "s4ql: not supported: LIMIT of an expression (at offset 22)"},
 	{name: "a subquery in returning", src: "delete from t returning (select k from u)", err: "s4ql: not supported: result column other than a column or * (at offset 24)"},
-	{name: "a subquery in a default", src: "create table t (v int primary key default ((select 1))) strict, without rowid", err: "s4ql: not supported: DEFAULT of an expression (at offset 42)"},
+	{name: "a subquery without a table in a default", src: "create table t (v int primary key default ((select 1))) strict, without rowid", err: "s4ql: not supported: result column other than a column or * (at offset 51)"},
 	{name: "a select in the parentheses of a default", src: "create table t (v int primary key default (select 1)) strict, without rowid", err: `near "select": syntax error`},
 	{name: "a subquery in the limit of a subquery", src: "select * from t where k = (select k from u limit (select 1))", err: "s4ql: not supported: LIMIT of an expression (at offset 49)"},
 	{name: "a subquery in the order by of a subquery", src: "select * from t where k = (select k from u order by (select 1))", err: "s4ql: not supported: ordering term other than a column (at offset 52)"},
@@ -2245,7 +2359,6 @@ var checkCases = []checkCase{
 	{name: "an expression tested for NULL", src: "select * from t where v + 1 is null", err: "s4ql: not supported: binary operator (at offset 22)"},
 	{name: "an expression in values", src: "insert into t values (1 + 1)", err: "s4ql: not supported: binary operator (at offset 22)"},
 	{name: "an expression in returning", src: "update t set v = 1 returning v + 1", err: "s4ql: not supported: result column other than a column or * (at offset 29)"},
-	{name: "an expression in a default", src: "create table t (k int primary key default (1 + 1)) strict, without rowid", err: "s4ql: not supported: DEFAULT of an expression (at offset 42)"},
 	{name: "an operator without a right operand", src: "update t set v = v +", err: "incomplete input"},
 	{name: "two operators", src: "update t set v = v * * 2", err: `near "*": syntax error`},
 
@@ -2326,7 +2439,7 @@ var checkCases = []checkCase{
 	{name: "current_timestamp in set", src: "update t set v = current_timestamp", err: "s4ql: not supported: current date or time (at offset 17)"},
 	{name: "current_date compared", src: "select * from t where v = current_date", err: "s4ql: not supported: current date or time (at offset 26)"},
 	{name: "current_time without FROM", src: "select current_time", err: "s4ql: not supported: current date or time (at offset 7)"},
-	{name: "strftime in a default", src: "create table t (k int primary key, v text default (strftime('%Y-%m-%dT%H:%M:%fZ'))) strict, without rowid", err: "s4ql: not supported: DEFAULT of an expression (at offset 50)"},
+	{name: "strftime in a default", src: "create table t (k int primary key, v text default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))) strict, without rowid", err: "s4ql: not supported: function that a DEFAULT does not take (at offset 51)"},
 	{name: "strftime in an index", src: "create index i on t (strftime('%Y', 'now'))", err: "s4ql: not supported: index on an expression (at offset 21)"},
 	{name: "strftime in values", src: "insert into t values (strftime('%Y'))", err: "s4ql: not supported: function call (at offset 22)"},
 	{name: "strftime in returning", src: "update t set v = 1 returning strftime('%Y')", err: "s4ql: not supported: result column other than a column or * (at offset 29)"},
@@ -2594,6 +2707,31 @@ func column(raw, value string, offset int, typ stmt.Type, primaryKey, notNull bo
 func withDefault(c stmt.Column, v stmt.Value, start, end int) stmt.Column {
 	c.Default = stmt.Default{Value: v, Span: stmt.Span{Start: start, End: end}}
 	return c
+}
+
+// defaulted is the CREATE TABLE of a text of the length end that starts `create table t (k int
+// primary key, v`: the table t with the primary key k and the column v of the type typ, which has
+// the default d.
+func defaulted(end int, typ stmt.Type, d stmt.Default) *stmt.CreateTable {
+	return &stmt.CreateTable{Span: stmt.Span{Start: 0, End: end}, Table: name("t", "t", 13), Columns: []stmt.Column{
+		column("k", "k", 16, stmt.TypeInt, true, false), {Name: name("v", "v", 35), Type: typ, Default: d}}}
+}
+
+// dvalue is the DEFAULT of the literal of the value v, at [start, end).
+func dvalue(v stmt.Value, start, end int) stmt.Default {
+	return stmt.Default{Value: v, Span: stmt.Span{Start: start, End: end}}
+}
+
+// dexpr is the DEFAULT of the expression e, whose parentheses hold [start, end) between the spaces
+// at its ends.
+func dexpr(e stmt.Expression, start, end int) stmt.Default {
+	return stmt.Default{Expression: e, Span: stmt.Span{Start: start, End: end}}
+}
+
+// dnot is a DEFAULT that is not constant, with as many parameters, whose parentheses hold [start,
+// end) between the spaces at its ends.
+func dnot(parameters, start, end int) stmt.Default {
+	return stmt.Default{NotConstant: true, Parameters: parameters, Span: stmt.Span{Start: start, End: end}}
 }
 
 // lit is a value of an INSERT that is a literal of the value v, at [start, end).
@@ -3984,6 +4122,113 @@ func TestCheck(t *testing.T) {
 		is.Equal(t, fmt.Sprintf("s4ql: not supported: parentheses deeper than 100 (at offset %v)", len("update t set v = ")+100*len("(1 + ")), err.Error())
 		is.Equal(t, "Recursion limit", oracle.Judge(src).Message)
 		verify(t, src)
+	})
+
+	t.Run("should count the parentheses of a DEFAULT among the 100 that are open at once", func(t *testing.T) {
+		// Each call is one node deeper than its argument, so that 99 of them around a literal are the
+		// deepest default that is supported; see the depth of a DEFAULT below.
+		for _, c := range []struct{ typ, open, inner string }{
+			{"text", "lower(", "'a'"},
+			{"text", "lower(", "'A'"},
+		} {
+			start := "create table t (k int primary key, v " + c.typ + " default ("
+			nested := func(n int) string {
+				return start + strings.Repeat(c.open, n) + c.inner + strings.Repeat(")", n) + ")) strict, without rowid"
+			}
+			src := nested(99)
+			_, err := stmt.Check(src)
+			is.NotError(t, err)
+			o, _ := verify(t, src)
+			is.Equal(t, supported, o)
+
+			src = nested(100)
+			_, err = stmt.Check(src)
+			is.Equal(t, fmt.Sprintf("s4ql: not supported: parentheses deeper than 100 (at offset %v)", len(start)+99*len(c.open)+strings.Index(c.open, "(")), err.Error())
+			is.Equal(t, oracle.Parses, oracle.Judge(src).Kind)
+			verify(t, src)
+		}
+
+		// Parentheses of arithmetic hold an operator, which is two nodes deep, so a default with 100 of
+		// them open is deeper than a default may be, and the parentheses are refused first, where they
+		// are read.
+		const start = "create table t (k int primary key, v int default ("
+		nested := func(n int) string {
+			return start + strings.Repeat("-(", n) + "1 + 1" + strings.Repeat(")", n) + ")) strict, without rowid"
+		}
+		_, err := stmt.Check(nested(98))
+		is.NotError(t, err)
+		_, err = stmt.Check(nested(99))
+		is.True(t, err != nil)
+		is.Equal(t, "s4ql: not supported: DEFAULT deeper than 100 (at offset 49)", err.Error())
+		_, err = stmt.Check(nested(100))
+		is.True(t, err != nil)
+		is.Equal(t, fmt.Sprintf("s4ql: not supported: parentheses deeper than 100 (at offset %v)", len(start)+99*len("-(")+1), err.Error())
+	})
+
+	t.Run("should take a DEFAULT of 10,000 literals, operators, and calls, and not one of 10,001", func(t *testing.T) {
+		// A sum of 50 literals is 99 nodes and 50 deep. Ten of them with a + between them are 999 nodes
+		// and 59 deep, and ten of those are 9,999 nodes and 68 deep. A negation of all of it is the
+		// 10,000th node.
+		sum := "(" + strings.Repeat("1 + ", 49) + "1)"
+		tens := "(" + strings.Repeat(sum+" + ", 9) + sum + ")"
+		sums := strings.Repeat(tens+" + ", 9) + tens
+		create := func(expression string) string {
+			return "create table t (k int primary key, v int default (" + expression + ")) strict, without rowid"
+		}
+		for _, expression := range []string{sums, "-(" + sums + ")"} {
+			src := create(expression)
+			s, err := stmt.Check(src)
+			is.NotError(t, err)
+			is.Equal(t, strings.Count(expression, "1")+strings.Count(expression, "+")+strings.Count(expression, "-"), len(nodesOf(s.(*stmt.CreateTable).Columns[1].Default.Expression)))
+			o, _ := verify(t, src)
+			is.Equal(t, supported, o)
+		}
+		is.Equal(t, stmt.MaxDefaultNodes, strings.Count(sums, "1")+strings.Count(sums, "+")+1)
+
+		for _, expression := range []string{sums + " + 1", "-(" + sums + ") + 1", "-(" + sums + " + 1)"} {
+			src := create(expression)
+			_, err := stmt.Check(src)
+			is.True(t, err != nil, expression[len(expression)-10:])
+			is.Equal(t, "s4ql: not supported: DEFAULT of more than 10,000 literals, operators, and calls (at offset 49)", err.Error())
+			is.Equal(t, oracle.Parses, oracle.Judge(src).Kind)
+			verify(t, src)
+		}
+	})
+
+	t.Run("should take a DEFAULT that is 100 literals, operators, and calls deep, and not one that is 101 deep", func(t *testing.T) {
+		create := func(typ, expression string) string {
+			return "create table t (k int primary key, v " + typ + " default (" + expression + ")) strict, without rowid"
+		}
+		for _, c := range []struct {
+			name, typ string
+			// expression that is n nodes deep.
+			expression func(n int) string
+		}{
+			{"a sum, which is one deeper for each +", "int", func(n int) string { return strings.Repeat("1 + ", n-1) + "1" }},
+			{"a sum that begins with a negative literal, which is one node", "int", func(n int) string { return "-1" + strings.Repeat(" - 1", n-1) }},
+			{"a concatenation", "text", func(n int) string { return strings.Repeat("'a' || ", n-1) + "'a'" }},
+			{"a sum of reals under a negation", "real", func(n int) string { return "-(" + strings.Repeat("1.5 * ", n-2) + "1.5)" }},
+			{"a sum whose right operand is the deep one", "int", func(n int) string { return "2 * (" + strings.Repeat("1 + ", n-2) + "1)" }},
+			{"a call of a concatenation", "text", func(n int) string { return "lower(" + strings.Repeat("'a' || ", n-2) + "'a')" }},
+		} {
+			src := create(c.typ, c.expression(stmt.MaxDefaultDepth))
+			s, err := stmt.Check(src)
+			is.NotError(t, err, c.name)
+			is.Equal(t, stmt.MaxDefaultDepth, depthOf(s.(*stmt.CreateTable).Columns[1].Default.Expression), c.name)
+			o, _ := verify(t, src)
+			is.Equal(t, supported, o, c.name)
+
+			src = create(c.typ, c.expression(stmt.MaxDefaultDepth+1))
+			_, err = stmt.Check(src)
+			is.True(t, err != nil, c.name)
+			is.Equal(t, "s4ql: not supported: DEFAULT deeper than 100 (at offset 49)", strings.Replace(err.Error(), "offset 50", "offset 49", 1), c.name)
+			is.Equal(t, oracle.Parses, oracle.Judge(src).Kind, c.name)
+			verify(t, src)
+		}
+		// The type of the default is judged first.
+		_, err := stmt.Check(create("text", strings.Repeat("1 + ", 100)+"1"))
+		is.True(t, err != nil)
+		is.Equal(t, "s4ql: not supported: DEFAULT of another type than its column (at offset 50)", err.Error())
 	})
 
 	t.Run("should take the receive of goqite's queue with the arithmetic in set", func(t *testing.T) {

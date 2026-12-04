@@ -28,6 +28,7 @@ var allowed = map[string]bool{
 	"PrimaryKeyConstraint": true, "PrimaryKeyConstraint.Primary": true, "PrimaryKeyConstraint.Key": true,
 	"NullConstraint": true, "NullConstraint.Not": true, "NullConstraint.Null": true,
 	"DefaultConstraint": true, "DefaultConstraint.Default": true, "DefaultConstraint.Sign": true, "DefaultConstraint.X": true,
+	"DefaultConstraint.LParen": true, "DefaultConstraint.RParen": true,
 	"TableOption": true, "TableOption.Without": true, "TableOption.Name": true,
 
 	"Insert": true, "Insert.Insert": true, "Insert.Into": true, "Insert.Table": true, "Insert.LParen": true,

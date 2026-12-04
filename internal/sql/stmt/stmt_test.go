@@ -244,7 +244,9 @@ func createTyped(table, column string, typ stmt.Type) string {
 
 // createColumns of a table named table with the columns, by the values of their names, in the
 // canonical form: every name in double quotes, NOT NULL after PRIMARY KEY, and DEFAULT after both,
-// with the canonical literal of its value.
+// with the canonical literal of its value, or with its expression in parentheses, as
+// [canonicalExpression] writes it. A default that is not constant is a column that no table has, and
+// || ? for each of its parameters, which is not constant either and has as many parameters.
 func createColumns(table string, columns []stmt.Column) string {
 	var defs []string
 	for _, c := range columns {
@@ -255,8 +257,13 @@ func createColumns(table string, columns []stmt.Column) string {
 		if c.NotNull {
 			def += " not null"
 		}
-		if c.Default.Value != nil {
+		switch {
+		case c.Default.Value != nil:
 			def += " default " + literal(c.Default.Value)
+		case c.Default.Expression.Present():
+			def += " default (" + canonicalExpression(c.Default.Expression) + ")"
+		case c.Default.NotConstant:
+			def += ` default ("s4ql no column"` + strings.Repeat(" || ?", c.Default.Parameters) + ")"
 		}
 		defs = append(defs, def)
 	}
@@ -938,7 +945,6 @@ func checkDropIndex(t testing.TB, open func(testing.TB) *db, src string, s *stmt
 // already an index named <Value>` on a database with an index of the name.
 func checkCreateTable(t testing.TB, open func(testing.TB) *db, src string, s *stmt.CreateTable) {
 	t.Helper()
-	is.Equal(t, 0, s.Parameters(), src)
 	// already gives SQLite's answer for a table of the name on d.
 	already := func(d *db) {
 		if s.IfNotExists {
@@ -964,6 +970,10 @@ func checkCreateTable(t testing.TB, open func(testing.TB) *db, src string, s *st
 		sqliteError(t, src, open(t).exec(canonical(s)), 1, e.Message)
 		d := open(t)
 		d.must(createFor(swapCase(s.Table.Value), "v"))
+		if s.IfNotExists {
+			// SQLite prepares the statement where the table exists, with the parameters of its defaults.
+			is.Equal(t, d.parameters(src), s.Parameters(), src)
+		}
 		already(d)
 		return
 	}
@@ -991,9 +1001,10 @@ func checkCreateTable(t testing.TB, open func(testing.TB) *db, src string, s *st
 		if c.PrimaryKey || c.NotNull {
 			notNull = "integer:1"
 		}
-		// SQLite keeps the text of the literal of a DEFAULT, with its sign, as the default.
+		// SQLite keeps the text of the literal of a DEFAULT, with its sign, as the default, and of a
+		// DEFAULT in parentheses what they hold, without the spaces at its ends.
 		dflt := "null:"
-		if c.Default.Value != nil {
+		if c.Default.Present() {
 			dflt = "text:" + src[c.Default.Span.Start:c.Default.Span.End]
 		}
 		columns = append(columns, []string{fmt.Sprint("integer:", i), "text:" + c.Name.Value, "text:" + c.Type.String(), notNull, dflt, pk, "integer:0"})
@@ -1017,15 +1028,33 @@ func checkCreateTable(t testing.TB, open func(testing.TB) *db, src string, s *st
 // integer. For DEFAULT NULL, the insert stores NULL, or gives `NOT NULL constraint failed` for a
 // column that is NOT NULL or the primary key, as for a column without a DEFAULT; and for a primary
 // key with a DEFAULT that is not NULL, a second insert gives `UNIQUE constraint failed`.
+//
+// The value of a DEFAULT that is an expression is the one that SQLite gives the expression with
+// every operator in parentheses of its own, so that SQLite reads the text of src with the tree of s,
+// and each of its literals has the value that SQLite gives its text. Where that value is not of the
+// type that [stmt.TypeOf] gives the expression, as where SQLite gives a real for integers that
+// overflow, or NULL for a division by zero, no insert is checked: SQLite converts or refuses the
+// value, which s4ql does not copy.
 func checkDefaults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.CreateTable) {
 	t.Helper()
 	values := map[stmt.Type]string{stmt.TypeInt: "7", stmt.TypeInteger: "8", stmt.TypeReal: "2.5", stmt.TypeText: "'b'", stmt.TypeBlob: "x'02'"}
 	for i, c := range s.Columns {
-		if c.Default.Value == nil {
+		if c.Default.Value == nil && !c.Default.Expression.Present() {
 			continue
 		}
-		if got, want := show(open(t).value("select "+src[c.Default.Span.Start:c.Default.Span.End])), show(c.Default.Value); got != want {
-			t.Fatalf("%q: the default of %v is %v, SQLite gives %v for its text", src, c.Name.Value, want, got)
+		stored := c.Default.Value
+		if e := c.Default.Expression; e.Present() {
+			checkExprLiterals(t, open, src, []stmt.Expression{e})
+			stored = open(t).value("select " + parenthesized(e))
+			if !sameType(stmt.TypeOf(e), stored) {
+				stored = nil
+			}
+		}
+		if got := open(t).value("select " + src[c.Default.Span.Start:c.Default.Span.End]); stored != nil && show(got) != show(stored) {
+			t.Fatalf("%q: the default of %v is %v, SQLite gives %v for its text", src, c.Name.Value, show(stored), show(got))
+		}
+		if stored == nil {
+			continue
 		}
 		var names, given []string
 		for j, o := range s.Columns {
@@ -1040,13 +1069,13 @@ func checkDefaults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.
 		for _, create := range []string{src, canonical(s)} {
 			d := open(t)
 			d.must(create)
-			_, null := c.Default.Value.(stmt.Null)
+			_, null := stored.(stmt.Null)
 			if null && (c.PrimaryKey || c.NotNull) {
 				sqliteError(t, src, d.exec(insert), 1299, "NOT NULL constraint failed: "+s.Table.Value+"."+c.Name.Value)
 				continue
 			}
 			d.must(insert)
-			want := c.Default.Value
+			want := stored
 			if r, ok := want.(stmt.Real); ok && r == 0 {
 				want = stmt.Real(0)
 			}
@@ -3173,16 +3202,19 @@ func checkPositions(t testing.TB, src string, s stmt.Statement) {
 		if len(s.Columns) == 0 {
 			t.Fatalf("%q: no column", src)
 		}
-		keys := 0
+		keys, parameters := 0, 0
 		for _, c := range s.Columns {
 			names = append(names, c.Name)
 			if c.PrimaryKey {
 				keys++
 			}
+			checkDefault(t, src, b, c)
+			parameters += c.Default.Parameters
 		}
 		if keys != 1 {
 			t.Fatalf("%q: %v primary keys", src, keys)
 		}
+		is.Equal(t, parameters, s.Parameters(), src)
 	case *stmt.Insert:
 		names = append([]stmt.Name{s.Table}, s.Columns...)
 		if s.Columns != nil && len(s.Columns) == 0 || len(s.Values) == 0 {
@@ -3738,6 +3770,94 @@ func checkConditions(t testing.TB, src string, b stmt.Span, end int, parameters 
 	return names
 }
 
+// checkDefault of the column c of a CREATE TABLE of src in the bounds b: it is a literal, an
+// expression, not constant, or none, and only one of them, and has parameters only if it is not
+// constant. Its span comes after the name of the column, in b. An expression is an operator or a
+// call, as [checkExpression] checks it, inside the span, with only parentheses, spaces, and comments
+// around it; it has no column and no parameter, at most [stmt.MaxDefaultNodes] nodes, is at most
+// [stmt.MaxDefaultDepth] deep, and has the type of
+// the column, as [stmt.TypeOf] gives it. A literal has the type of the column or is NULL.
+func checkDefault(t testing.TB, src string, b stmt.Span, c stmt.Column) {
+	t.Helper()
+	d := c.Default
+	set := 0
+	for _, is := range []bool{d.Value != nil, d.Expression.Present(), d.NotConstant} {
+		if is {
+			set++
+		}
+	}
+	if set > 1 || (set == 1) != d.Present() || set == 0 && d.Span != (stmt.Span{}) || !d.NotConstant && d.Parameters != 0 || d.Parameters < 0 {
+		t.Fatalf("%q: the default %+v of %v", src, d, c.Name.Value)
+	}
+	if set == 0 {
+		return
+	}
+	sp := d.Span
+	if sp.Start < c.Name.Offset+len(c.Name.Raw) || sp.End > b.End || sp.Start >= sp.End {
+		t.Fatalf("%q: the default of %v at %v", src, c.Name.Value, sp)
+	}
+	integers := c.Type == stmt.TypeInt || c.Type == stmt.TypeInteger
+	switch v := d.Value.(type) {
+	case stmt.Integer:
+		is.True(t, integers, src)
+	case stmt.Real:
+		is.Equal(t, stmt.TypeReal, c.Type, src)
+	case stmt.Text:
+		is.Equal(t, stmt.TypeText, c.Type, src)
+	case stmt.Blob:
+		is.Equal(t, stmt.TypeBlob, c.Type, src)
+	case stmt.Null, nil:
+	default:
+		t.Fatalf("%q: the default %T of %v", src, v, c.Name.Value)
+	}
+	e := d.Expression
+	if !e.Present() {
+		return
+	}
+	end, parameters := sp.Start, 0
+	if names := checkExpression(t, src, sp, &end, &parameters, e); names != nil || parameters != 0 {
+		t.Fatalf("%q: the default of %v has the columns %v and %v parameters", src, c.Name.Value, names, parameters)
+	}
+	if !operatorsOnly(src[sp.Start:e.Span.Start], "") || !operatorsOnly(src[e.Span.End:sp.End], "") {
+		t.Fatalf("%q: the default of %v at %v, its expression at %v", src, c.Name.Value, sp, e.Span)
+	}
+	nodes := nodesOf(e)
+	if len(nodes) > stmt.MaxDefaultNodes || depthOf(e) > stmt.MaxDefaultDepth || e.Kind == stmt.ExprValue {
+		t.Fatalf("%q: the default of %v has %v nodes, is %v deep, and is of the kind %v", src, c.Name.Value, len(nodes), depthOf(e), e.Kind)
+	}
+	for _, n := range nodes {
+		switch n.Kind {
+		case stmt.ExprValue, stmt.ExprNegate, stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprConcat:
+		case stmt.ExprCall:
+			if n.Function != stmt.FuncLower && n.Function != stmt.FuncHex {
+				t.Fatalf("%q: the default of %v calls %v", src, c.Name.Value, n.Function)
+			}
+		default:
+			t.Fatalf("%q: the default of %v has a node of the kind %v", src, c.Name.Value, n.Kind)
+		}
+	}
+	switch of := stmt.TypeOf(e); {
+	case of == 0, integers != (of == stmt.TypeInteger), !integers && of != c.Type:
+		t.Fatalf("%q: the default of the %v column %v is of the type %v", src, c.Type, c.Name.Value, of)
+	}
+}
+
+// sameType reports whether the value v is of the type typ, as [stmt.TypeOf] gives the type of an
+// expression: an integer for [stmt.TypeInteger], and else the value of the type.
+func sameType(typ stmt.Type, v stmt.Value) bool {
+	switch v.(type) {
+	case stmt.Integer:
+		return typ == stmt.TypeInteger
+	case stmt.Real:
+		return typ == stmt.TypeReal
+	case stmt.Text:
+		return typ == stmt.TypeText
+	case stmt.Blob:
+		return typ == stmt.TypeBlob
+	}
+	return false
+}
+
 // checkExpression e of a statement of src in the bounds b, after the end of what comes before it and
 // after as many parameters: its span is after end and in b, its operands come in the order of the
 // text inside its span, with only parentheses, spaces, and comments around them and its operator
@@ -4042,6 +4162,16 @@ func nodesOf(e stmt.Expression) []stmt.Expression {
 	return nodes
 }
 
+// depthOf e in nodes: 1 for a node without operands, and else one more than that of its deepest
+// operand.
+func depthOf(e stmt.Expression) int {
+	d := 0
+	for _, o := range e.Operands {
+		d = max(d, depthOf(o))
+	}
+	return d + 1
+}
+
 // expressionSamples are the values of the columns and the parameters in [checkExpressions]: small
 // numbers of both types that tell the groupings of the operators apart, zero, an edge of 64 bits,
 // NULL, and a text that SQLite reads as a number.
@@ -4296,6 +4426,120 @@ func TestCreateTable_Key(t *testing.T) {
 		}()
 		(&stmt.CreateTable{Columns: []stmt.Column{{NotNull: true}}}).Key()
 		t.Fatal("no panic")
+	})
+}
+
+func TestTypeOf(t *testing.T) {
+	value := func(v stmt.Value) stmt.Expression { return stmt.Expression{Kind: stmt.ExprValue, Value: v} }
+	op := func(k stmt.ExpressionKind, operands ...stmt.Expression) stmt.Expression {
+		return stmt.Expression{Kind: k, Operands: operands}
+	}
+	call := func(f stmt.Function, x stmt.Expression) stmt.Expression {
+		return stmt.Expression{Kind: stmt.ExprCall, Function: f, Operands: []stmt.Expression{x}}
+	}
+	integer, real, text, blob := value(stmt.Integer(1)), value(stmt.Real(1.5)), value(stmt.Text("a")), value(stmt.Blob{1})
+
+	t.Run("should give the type that the text of an expression shows", func(t *testing.T) {
+		for _, c := range []struct {
+			name string
+			e    stmt.Expression
+			want stmt.Type
+		}{
+			{"an integer", integer, stmt.TypeInteger},
+			{"a real", real, stmt.TypeReal},
+			{"a text", text, stmt.TypeText},
+			{"a blob", blob, stmt.TypeBlob},
+			{"a negated integer", op(stmt.ExprNegate, integer), stmt.TypeInteger},
+			{"a negated real", op(stmt.ExprNegate, real), stmt.TypeReal},
+			{"a negated sum of a real", op(stmt.ExprNegate, op(stmt.ExprAdd, integer, real)), stmt.TypeReal},
+			{"integers added", op(stmt.ExprAdd, integer, integer), stmt.TypeInteger},
+			{"integers subtracted", op(stmt.ExprSubtract, integer, integer), stmt.TypeInteger},
+			{"integers multiplied", op(stmt.ExprMultiply, integer, integer), stmt.TypeInteger},
+			{"integers divided", op(stmt.ExprDivide, integer, integer), stmt.TypeInteger},
+			{"a real on the left", op(stmt.ExprAdd, real, integer), stmt.TypeReal},
+			{"a real on the right", op(stmt.ExprDivide, integer, real), stmt.TypeReal},
+			{"two reals", op(stmt.ExprMultiply, real, real), stmt.TypeReal},
+			{"a real deep on the left", op(stmt.ExprSubtract, op(stmt.ExprMultiply, integer, real), integer), stmt.TypeReal},
+			{"a concatenation", op(stmt.ExprConcat, text, text), stmt.TypeText},
+			{"lower", call(stmt.FuncLower, text), stmt.TypeText},
+			{"hex of a blob", call(stmt.FuncHex, blob), stmt.TypeText},
+		} {
+			is.Equal(t, c.want, stmt.TypeOf(c.e), c.name)
+		}
+	})
+
+	t.Run("should give no type where the text does not show one", func(t *testing.T) {
+		column := stmt.Expression{Kind: stmt.ExprColumn, Column: stmt.Name{Raw: "v", Value: "v"}}
+		parameter := stmt.Expression{Kind: stmt.ExprParameter, Parameter: 1}
+		for _, c := range []struct {
+			name string
+			e    stmt.Expression
+		}{
+			{"no expression", stmt.Expression{}},
+			{"NULL", value(stmt.Null{})},
+			{"a column", column},
+			{"a parameter", parameter},
+			{"a negated column", op(stmt.ExprNegate, column)},
+			{"a column on the left", op(stmt.ExprAdd, column, integer)},
+			{"a parameter on the right", op(stmt.ExprAdd, real, parameter)},
+			{"a text in arithmetic", op(stmt.ExprAdd, text, integer)},
+			{"a blob in arithmetic", op(stmt.ExprAdd, integer, blob)},
+			{"a function without a type", call(stmt.FuncHex+1, text)},
+			{"a comparison", stmt.Expression{Kind: stmt.ExprCompare, Operator: stmt.OpEqual, Operands: []stmt.Expression{integer, integer}}},
+			{"EXISTS", stmt.Expression{Kind: stmt.ExprExists, Subquery: 1}},
+		} {
+			is.Equal(t, stmt.Type(0), stmt.TypeOf(c.e), c.name)
+		}
+	})
+}
+
+func TestDefault_Present(t *testing.T) {
+	t.Run("should be present for a literal, an expression, and a default that is not constant, and not for none", func(t *testing.T) {
+		is.True(t, !stmt.Default{}.Present())
+		is.True(t, stmt.Default{Value: stmt.Null{}}.Present())
+		is.True(t, stmt.Default{Value: stmt.Integer(0)}.Present())
+		is.True(t, stmt.Default{Expression: stmt.Expression{Kind: stmt.ExprNegate}}.Present())
+		is.True(t, stmt.Default{NotConstant: true}.Present())
+	})
+}
+
+func TestCreateTable_ColumnsError(t *testing.T) {
+	check := func(src string) *stmt.CreateTable {
+		t.Helper()
+		s, err := stmt.Check(src)
+		is.NotError(t, err)
+		return s.(*stmt.CreateTable)
+	}
+	message := func(src string) string {
+		t.Helper()
+		e := check(src).ColumnsError()
+		is.True(t, e != nil, src)
+		is.Equal(t, sqlerr.CodeError, e.Code)
+		is.Equal(t, sqlerr.CodeError, e.ExtendedCode)
+		is.Equal(t, -1, e.Offset)
+		return e.Message
+	}
+
+	t.Run("should give no error for a default that is a literal or an expression", func(t *testing.T) {
+		is.True(t, check("create table t (k int primary key, v int default 1, w int default (1), x int default (1 + 1), y text default (lower('A'))) strict, without rowid").ColumnsError() == nil)
+	})
+
+	t.Run("should give SQLite's error for a default that is not constant, with the value of the name of its column", func(t *testing.T) {
+		is.Equal(t, "default value of column [v] is not constant", message("create table t (k int primary key, v int default (k)) strict, without rowid"))
+		is.Equal(t, "default value of column [V w] is not constant", message(`create table t (k int primary key, "V w" int default (?)) strict, without rowid`))
+		is.Equal(t, "default value of column [k] is not constant", message("create table t (k int primary key default (exists (select * from u))) strict, without rowid"))
+	})
+
+	t.Run("should give the error that comes first in the text, of a column before that of its default", func(t *testing.T) {
+		is.Equal(t, "default value of column [v] is not constant", message("create table t (k int primary key, v int default (k), w int default (?)) strict, without rowid"))
+		is.Equal(t, "default value of column [v] is not constant", message("create table t (k int primary key, v int default (k), K int) strict, without rowid"))
+		is.Equal(t, "duplicate column name: K", message("create table t (k int primary key, K int, v int default (k)) strict, without rowid"))
+		is.Equal(t, "duplicate column name: K", message("create table t (k int primary key, K int default (k)) strict, without rowid"))
+	})
+
+	t.Run("should count the parameters of the defaults that are not constant", func(t *testing.T) {
+		is.Equal(t, 0, check("create table t (k int primary key, v int default (k), w int default (1 + 1)) strict, without rowid").Parameters())
+		is.Equal(t, 4, check("create table t (k int primary key default (?), v int default (? + ?), w int default (exists (select * from u where a = ?))) strict, without rowid").Parameters())
 	})
 }
 

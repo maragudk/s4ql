@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"iter"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -247,8 +248,62 @@ func nullableTable(ct *s4qlpb.CreateTable, positions ...int) *s4qlpb.CreateTable
 // withDefault gives the column of ct at position the default v, as [row] makes a value of it, and
 // returns ct.
 func withDefault(ct *s4qlpb.CreateTable, position int, v any) *s4qlpb.CreateTable {
-	ct.GetColumns()[position].SetDefault(row(v)[0])
+	ct.GetColumns()[position].SetDefault(literal(row(v)[0]))
 	return ct
+}
+
+// withExpression gives the column of ct at position the default e, and returns ct.
+func withExpression(ct *s4qlpb.CreateTable, position int, e *s4qlpb.Expression) *s4qlpb.CreateTable {
+	ct.GetColumns()[position].SetDefault(e)
+	return ct
+}
+
+// literal is the expression of the value v alone.
+func literal(v *s4qlpb.Value) *s4qlpb.Expression {
+	return s4qlpb.Expression_builder{Literal: v}.Build()
+}
+
+// constant is the expression of the value v alone, as [row] makes a value of it.
+func constant(v any) *s4qlpb.Expression {
+	return literal(row(v)[0])
+}
+
+// operation is the expression of the operator applied to the operands.
+func operation(operator s4qlpb.Operator, operands ...*s4qlpb.Expression) *s4qlpb.Expression {
+	return s4qlpb.Expression_builder{Operation: s4qlpb.Operation_builder{Operator: &operator, Operands: operands}.Build()}.Build()
+}
+
+// call is the expression of the function called with the arguments.
+func call(function s4qlpb.Function, arguments ...*s4qlpb.Expression) *s4qlpb.Expression {
+	return s4qlpb.Expression_builder{Call: s4qlpb.Call_builder{Function: &function, Arguments: arguments}.Build()}.Build()
+}
+
+// goqiteID is the tree of `'m_' || lower(hex(x'00ff'))`.
+func goqiteID() *s4qlpb.Expression {
+	return operation(s4qlpb.Operator_OPERATOR_CONCATENATE, constant("m_"), call(s4qlpb.Function_FUNCTION_LOWER, call(s4qlpb.Function_FUNCTION_HEX, constant([]byte{0x00, 0xff}))))
+}
+
+// trees are, for each type, defaults of the type that are an operation or a call. No tree is a
+// blob, so a column of type BLOB has none.
+var trees = map[s4qlpb.Type][]*s4qlpb.Expression{
+	s4qlpb.Type_TYPE_INT: {
+		operation(s4qlpb.Operator_OPERATOR_ADD, constant(1), constant(2)),
+		operation(s4qlpb.Operator_OPERATOR_NEGATE, operation(s4qlpb.Operator_OPERATOR_SUBTRACT, constant(7), constant(4))),
+		operation(s4qlpb.Operator_OPERATOR_MULTIPLY, operation(s4qlpb.Operator_OPERATOR_DIVIDE, constant(math.MinInt64), constant(-1)), constant(3)),
+	},
+	s4qlpb.Type_TYPE_INTEGER: {
+		operation(s4qlpb.Operator_OPERATOR_SUBTRACT, constant(4), constant(7)),
+		operation(s4qlpb.Operator_OPERATOR_DIVIDE, constant(1), constant(0)),
+	},
+	s4qlpb.Type_TYPE_REAL: {
+		operation(s4qlpb.Operator_OPERATOR_DIVIDE, operation(s4qlpb.Operator_OPERATOR_ADD, constant(math.Copysign(0, -1)), constant(3)), constant(2.0)),
+		operation(s4qlpb.Operator_OPERATOR_NEGATE, constant(1.5)),
+	},
+	s4qlpb.Type_TYPE_TEXT: {
+		goqiteID(),
+		call(s4qlpb.Function_FUNCTION_LOWER, call(s4qlpb.Function_FUNCTION_HEX, constant("it's é"))),
+		operation(s4qlpb.Operator_OPERATOR_CONCATENATE, constant(""), constant("'")),
+	},
 }
 
 // reader is what a write transaction and a read transaction both read with.
@@ -261,8 +316,8 @@ type reader interface {
 
 // describe a table: its name, its columns, each with a star if it is in the primary key and the
 // position there, with its type after a colon unless it is int, with a question mark if it takes
-// NULL, and with its default after an equals sign, as [text] writes a value, if it has one, as in
-// "t1(a*0,b:text=\"x\",c?,d?=null)".
+// NULL, and with its default after an equals sign, as [expressionText] writes it, if it has one, as
+// in "t1(a*0,b:text=\"x\",c?,d?=null,e=add(1,negate(2)))".
 func describe(ct *s4qlpb.CreateTable) string {
 	columns := make([]string, len(ct.GetColumns()))
 	for i, c := range ct.GetColumns() {
@@ -279,10 +334,34 @@ func describe(ct *s4qlpb.CreateTable) string {
 			columns[i] += "?"
 		}
 		if c.HasDefault() {
-			columns[i] += "=" + text([]*s4qlpb.Value{c.GetDefault()})
+			columns[i] += "=" + expressionText(c.GetDefault())
 		}
 	}
 	return fmt.Sprint(ct.GetTable(), "(", strings.Join(columns, ","), ")")
+}
+
+// expressionText of an expression: a literal as [text] writes a value, and an operation and a call
+// as the name of the operator or the function, in lowercase without its prefix, with the operands
+// in parentheses, in their order, so that two expressions have the same text only if they are the
+// same.
+func expressionText(e *s4qlpb.Expression) string {
+	var name string
+	var operands []*s4qlpb.Expression
+	switch e.WhichKind() {
+	case s4qlpb.Expression_Literal_case:
+		return text([]*s4qlpb.Value{e.GetLiteral()})
+	case s4qlpb.Expression_Operation_case:
+		name, operands = strings.TrimPrefix(e.GetOperation().GetOperator().String(), "OPERATOR_"), e.GetOperation().GetOperands()
+	case s4qlpb.Expression_Call_case:
+		name, operands = strings.TrimPrefix(e.GetCall().GetFunction().String(), "FUNCTION_"), e.GetCall().GetArguments()
+	default:
+		return "nothing"
+	}
+	parts := make([]string, len(operands))
+	for i, operand := range operands {
+		parts[i] = expressionText(operand)
+	}
+	return strings.ToLower(name) + "(" + strings.Join(parts, ",") + ")"
 }
 
 // describeIndex describes an index: its name, its table, and its columns as positions in the
@@ -1218,6 +1297,17 @@ func TestDB_stop_cache(t *testing.T) {
 			"t9 (k int primary key, v blob default 'ab') strict, without rowid":         `the column "v" of its table "t9" has the default "'ab'"`,
 			"t9 (k int primary key, v int default NULL) strict, without rowid":          `the column "v" of its table "t9" has the default "NULL"`,
 			"t9 (k int primary key, v text default current_time) strict, without rowid": `the column "v" of its table "t9" has the default "current_time"`,
+			// An expression, which s4ql declares only as the bytes of its tree: the expression itself,
+			// and the form of a tree with bytes of a tree for another type, of a literal alone, of a
+			// function that this version does not know, in capitals, and with bytes that are no tree.
+			"t9 (k int primary key, v int default (1 + 2)) strict, without rowid":                                                                   `the column "v" of its table "t9" has the default "1 + 2"`,
+			"t9 (k int primary key, v text default (lower('A'))) strict, without rowid":                                                             `the column "v" of its table "t9" has the default "lower('A')"`,
+			"t9 (k int primary key, v text default (abs(-9223372036854775808) || x'120e080212040a02080212040a020804')) strict, without rowid":       `which s4ql does not write for a column of type text`,
+			"t9 (k int primary key, v int default (abs(-9223372036854775808) || x'0a020802')) strict, without rowid":                                `the column "v" of its table "t9" has the default "abs(-9223372036854775808) || x'0a020802'"`,
+			"t9 (k int primary key, v int default (abs(-9223372036854775808) || x'120e086312040a02080212040a020804')) strict, without rowid":        `which s4ql does not write for a column of type int`,
+			"t9 (k int primary key, v int default (abs(-9223372036854775808) || X'120E080212040A02080212040A020804')) strict, without rowid":        `which s4ql does not write for a column of type int`,
+			"t9 (k int primary key default (abs(-9223372036854775808) || x'00'), v int) strict, without rowid":                                      `the column "k" of its table "t9" has the default "abs(-9223372036854775808) || x'00'"`,
+			"t9 (k int primary key, v int default (abs(-9223372036854775808) || x'120e080212040a02080212040a020804' || x'')) strict, without rowid": `which s4ql does not write for a column of type int`,
 		} {
 			// A read looks the table up, and so does a create table of its name.
 			for _, write := range []bool{false, true} {

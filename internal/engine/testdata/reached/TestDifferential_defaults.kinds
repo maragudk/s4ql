@@ -1,0 +1,41 @@
+# What TestDifferential_defaults of the engine must reach: see stmttest.Reached.
+# A line is the least number of the total of a kind over both runs, a tab, and the kind.
+# The numbers are written by hand, and a recount does not change them. They start from a third
+# of the totals of the full run of 400 seeds on 2026-12-04. A total below its number fails the
+# test, and so does a kind that no run reaches three times.
+23	reached: create table with a default expression of integer on the key
+35	reached: create table with a default expression of integer on a column that takes NULL
+13	reached: create table with a default expression of integer on a column that does not take NULL
+26	reached: create table with a default expression of real on the key
+27	reached: create table with a default expression of real on a column that takes NULL
+14	reached: create table with a default expression of real on a column that does not take NULL
+27	reached: create table with a default expression of text on the key
+33	reached: create table with a default expression of text on a column that takes NULL
+16	reached: create table with a default expression of text on a column that does not take NULL
+79	reached: insert that computes a default expression of integer: ok
+250	reached: insert that computes a default expression of integer: evaluation error
+96	reached: insert that computes a default expression of real: ok
+207	reached: insert that computes a default expression of real: evaluation error
+201	reached: insert that computes a default expression of text: ok
+29	reached: default that is too long, where SQLite gives string or blob too big too
+290	reached: insert whose default expression fails: integer overflow
+146	reached: insert whose default expression fails: division by zero
+21	reached: insert whose default expression fails: real result that is not finite
+50	reached: insert that computes a default expression: ok
+87	reached: insert that computes a default expression: evaluation error
+43	reached: insert and RETURNING that computes a default expression: ok
+83	reached: insert and RETURNING that computes a default expression: evaluation error
+43	reached: upsert with DO NOTHING that computes a default expression: ok
+44	reached: upsert with DO NOTHING that computes a default expression: evaluation error
+49	reached: upsert with DO NOTHING and RETURNING that computes a default expression: ok
+48	reached: upsert with DO NOTHING and RETURNING that computes a default expression: evaluation error
+80	reached: upsert with DO UPDATE that computes a default expression: ok
+97	reached: upsert with DO UPDATE that computes a default expression: evaluation error
+86	reached: upsert with DO UPDATE and RETURNING that computes a default expression: ok
+96	reached: upsert with DO UPDATE and RETURNING that computes a default expression: evaluation error
+89	reached: insert that computes a default expression after a restart on the cache: ok
+107	reached: insert that computes a default expression after a restart on the cache: evaluation error
+75	reached: insert that computes a default expression after a replay into an empty cache: ok
+115	reached: insert that computes a default expression after a replay into an empty cache: evaluation error
+6	reached: upsert with DO UPDATE that sets a column to excluded of a default expression on a row that exists: ok
+4	reached: upsert with DO UPDATE that sets a column to excluded of a default expression on a row that exists: evaluation error

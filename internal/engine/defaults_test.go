@@ -1,15 +1,26 @@
 package engine_test
 
 import (
+	"encoding/hex"
 	"errors"
+	"flag"
 	"fmt"
+	"math"
+	"math/rand/v2"
+	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/engine"
+	"maragu.dev/s4ql/internal/expr"
+	"maragu.dev/s4ql/internal/format"
+	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
 // duo is an instance of the engine and SQLite, which run the same statements.
@@ -104,7 +115,7 @@ func TestEngine_defaults(t *testing.T) {
 			for _, ch := range c.changes {
 				for _, column := range ch.GetCreateTable().GetColumns() {
 					if column.HasDefault() {
-						defaults = append(defaults, column.GetName()+"="+valueText(t, column.GetDefault()))
+						defaults = append(defaults, column.GetName()+"="+valueText(t, column.GetDefault().GetLiteral()))
 					}
 				}
 			}
@@ -432,4 +443,1874 @@ func TestEngine_defaults(t *testing.T) {
 		d.run(ifNotExists).ok()
 		d.same()
 	})
+}
+
+// everyExpression is a table with a default in parentheses of each kind of expression that s4ql has,
+// for each type of column that the expression gives: arithmetic of integers for INT and INTEGER,
+// arithmetic with a real for REAL, a concatenation and the calls of the text functions for TEXT,
+// also on a column that does not take NULL, and a literal alone, which is a literal and no tree,
+// for each type, BLOB among them, which no expression gives.
+const everyExpression = "create table t (k int primary key, i int default (1 + 2), g integer not null default (-(3 * 4)), " +
+	"j int default (7 / 2), h int default (9 - 10 - 1), r real default (1.5 * 2), z real not null default (1 / 2.0), " +
+	"q real default (-(0.5 - 1)), s text default ('a' || 'b'), l text default (lower('ABC')), x text not null default (hex(x'00ff')), " +
+	"m text default ('m_' || lower(hex(x'00FF'))), p text default ('a' || ('b' || 'c')), n text default ('x'), " +
+	"b blob default (x'ab'), c int default (-1), u int default (null), w int) strict, without rowid"
+
+// everyExpressionColumns is the text of the columns of [everyExpression] in a state.
+const everyExpressionColumns = `t (k INT, i INT NULL DEFAULT (1 + 2), g INTEGER DEFAULT -((3 * 4)), j INT NULL DEFAULT (7 / 2), ` +
+	`h INT NULL DEFAULT ((9 - 10) - 1), r REAL NULL DEFAULT (real 1.5 * 2), z REAL DEFAULT (1 / real 2), ` +
+	`q REAL NULL DEFAULT -((real 0.5 - 1)), s TEXT NULL DEFAULT ("a" || "b"), l TEXT NULL DEFAULT lower("ABC"), ` +
+	`x TEXT DEFAULT hex(x'00ff'), m TEXT NULL DEFAULT ("m_" || lower(hex(x'00ff'))), p TEXT NULL DEFAULT ("a" || ("b" || "c")), ` +
+	`n TEXT NULL DEFAULT "x", b BLOB NULL DEFAULT x'ab', c INT NULL DEFAULT -1, u INT NULL DEFAULT null, w INT NULL): `
+
+// everyExpressionRow is the text of the values that the defaults of [everyExpression] give, after the key.
+const everyExpressionRow = `3,-12,3,-2,real 3,real 0.5,real 0.5,"ab","abc","00FF","m_00ff","abc","x",x'ab',-1,null,null`
+
+func TestEngine_defaultExpressions(t *testing.T) {
+	// both runs src on the engine and on SQLite, as a query, which gives the rows of a RETURNING, and
+	// fails the test unless both give the same answer.
+	both := func(t *testing.T, d *duo, src string, args ...any) answer {
+		t.Helper()
+		got := d.i.queryValues(src, values(args))
+		is.Equal(t, d.o.run(t, src, oracleArgs(args)...).String(), got.String(), src)
+		return got
+	}
+	// refused runs src on the engine alone and gives the message of its refusal as not supported.
+	refused := func(t *testing.T, d *duo, src string, args ...any) string {
+		t.Helper()
+		got := d.i.execValues(src, values(args))
+		is.Equal(t, "not supported", got.err, src)
+		return got.message
+	}
+
+	t.Run("should create a table with a default of each kind of expression, hand the trees to the log, and compute the same values after a replay and a restart on the same cache", func(t *testing.T) {
+		d := newDuo(t, 0, everyExpression)
+		want := d.same()
+		is.Equal(t, everyExpressionColumns+"\n", want)
+		var defaults []string
+		for _, c := range readLog(d.i.store) {
+			for _, ch := range c.changes {
+				for _, column := range ch.GetCreateTable().GetColumns() {
+					if column.HasDefault() {
+						defaults = append(defaults, column.GetName()+"="+defaultOf(t, column))
+					}
+				}
+			}
+		}
+		is.Equal(t, `[i=(1 + 2) g=-((3 * 4)) j=(7 / 2) h=((9 - 10) - 1) r=(real 1.5 * 2) z=(1 / real 2) q=-((real 0.5 - 1)) `+
+			`s=("a" || "b") l=lower("ABC") x=hex(x'00ff') m=("m_" || lower(hex(x'00ff'))) p=("a" || ("b" || "c")) n="x" b=x'ab' c=-1 u=null]`, fmt.Sprint(defaults))
+		insert := "insert into t (k) values (?)"
+		d.run(insert, int64(1)).ok()
+		is.Equal(t, everyExpressionColumns+"1,"+everyExpressionRow+"\n", d.same())
+		// The log holds the row with the values that the insert computed, so that a replay computes
+		// nothing.
+		var rows []string
+		for _, c := range readLog(d.i.store) {
+			for _, ch := range c.changes {
+				for _, row := range ch.GetUpsertRows().GetRows() {
+					var values []string
+					for _, v := range row.GetValues() {
+						values = append(values, valueText(t, v))
+					}
+					rows = append(rows, strings.Join(values, ","))
+				}
+			}
+		}
+		is.Equal(t, "1,"+everyExpressionRow, strings.Join(rows, " "))
+		for n, empty := range []bool{true, false} {
+			// The instance after the restart has the tree alone, from the log or from its cache, and
+			// computes the same values from it.
+			d.i.restart(empty, engine.Options{})
+			is.Equal(t, d.o.state(t), d.i.state(), fmt.Sprint("after a restart, with an empty cache: ", empty))
+			d.run(insert, int64(2+n)).ok()
+			d.same()
+		}
+		is.Equal(t, everyExpressionColumns+"1,"+everyExpressionRow+" 2,"+everyExpressionRow+" 3,"+everyExpressionRow+"\n", d.same())
+	})
+
+	t.Run("should compute the default of each column that an insert leaves out, for each insert, store a value that it gives, and an explicit NULL as NULL", func(t *testing.T) {
+		d := newDuo(t, 0, everyExpression)
+		d.run("insert into t (k) values (1)").ok()
+		d.run("insert into t (k, i, s, m, r) values (2, null, null, ?, ?)", nil, nil).ok()
+		d.run("insert into t (m, k, i, x, q) values ('given', 3, 7, ?, ?)", "X", 1.5).ok()
+		d.run("insert into t values (4, 1, 2, 3, 4, 5.5, 6.5, 7.5, 's', 'l', 'x', 'm', 'p', 'n', x'01', 8, 9, 10)").ok()
+		d.run("insert into t (k, w, j, h, z, l, p, n, b, c, u) values (5, null, null, null, 2.5, null, null, null, null, null, null)").ok()
+		d.run("select * from t").ok()
+		d.run("select k from t where i = 3 and g = -12 and j = 3 and h = -2 and r = 3.0 and z = 0.5 and q = 0.5").ok()
+		d.run("select k from t where s = 'ab' and l = 'abc' and x = '00FF' and m = 'm_00ff' and p = 'abc'").ok()
+		is.Equal(t, everyExpressionColumns+
+			"1,"+everyExpressionRow+" "+
+			`2,null,-12,3,-2,null,real 0.5,real 0.5,null,"abc","00FF",null,"abc","x",x'ab',-1,null,null `+
+			`3,7,-12,3,-2,real 3,real 0.5,real 1.5,"ab","abc","X","given","abc","x",x'ab',-1,null,null `+
+			`4,1,2,3,4,real 5.5,real 6.5,real 7.5,"s","l","x","m","p","n",x'01',8,9,10 `+
+			`5,3,-12,null,null,real 3,real 2.5,real 0.5,"ab",null,"00FF","m_00ff",null,null,null,null,null,null`+"\n", d.same())
+	})
+
+	t.Run("should give the row with its computed defaults to RETURNING, and an explicit NULL as NULL", func(t *testing.T) {
+		d := newDuo(t, 0, everyExpression)
+		is.Equal(t, "1,"+everyExpressionRow, strings.Join(both(t, d, "insert into t (k) values (1) returning *").rows, " "))
+		is.Equal(t, `"m_00ff","m_00ff",2,3`, strings.Join(both(t, d, "insert into t (k) values (2) returning m, m, k, i").rows, " "))
+		is.Equal(t, `null,"ab",null`, strings.Join(both(t, d, "insert into t (k, m, i) values (3, ?, null) returning m, s, i", nil).rows, " "))
+		is.Equal(t, `"given",-12`, strings.Join(both(t, d, "insert into t (k, m) values (4, 'given') returning m, g").rows, " "))
+		d.same()
+	})
+
+	t.Run("should store a default that computes -0.0 as the table stores a -0.0 that an insert gives, and give it to RETURNING so", func(t *testing.T) {
+		d := newDuo(t, 0, "create table z (k int primary key, r real default (0.0 * -1.0), q real not null default (-(0.0 * 1))) strict, without rowid")
+		computed := both(t, d, "insert into z (k) values (1) returning r, q")
+		given := both(t, d, "insert into z (k, r, q) values (2, -0.0, ?) returning r, q", math.Copysign(0, -1))
+		is.Equal(t, strings.Join(given.rows, " "), strings.Join(computed.rows, " "))
+		d.run("select k from z where r = 0.0 and q = -0.0").ok()
+		is.Equal(t, "z (k INT, r REAL NULL DEFAULT (real 0 * real -1), q REAL DEFAULT -((real 0 * 1))): 1,real 0,real 0 2,real 0,real 0\n", d.same())
+	})
+
+	t.Run("should compute the defaults of the row that an upsert proposes, for its insert, for excluded, and for its RETURNING", func(t *testing.T) {
+		d := newDuo(t, 0, everyExpression)
+		// No row of the key: the row with its defaults is inserted.
+		d.run("insert into t (k) values (1) on conflict (k) do nothing").ok()
+		d.run("insert into t (k, s) values (2, 'two') on conflict (k) do update set s = excluded.m").ok()
+		is.Equal(t, everyExpressionColumns+"1,"+everyExpressionRow+` 2,3,-12,3,-2,real 3,real 0.5,real 0.5,"two","abc","00FF","m_00ff","abc","x",x'ab',-1,null,null`+"\n", d.same())
+		// A row of the key: DO NOTHING leaves it, and DO UPDATE reads the defaults of the proposed row
+		// in excluded, in SET and in WHERE.
+		d.run("update t set m = 'old', i = 100, s = 'old' where k = 1").ok()
+		d.run("insert into t (k) values (1) on conflict (k) do nothing").ok()
+		d.run("select m, i, s from t where k = 1").ok()
+		d.run("insert into t (k, s) values (1, 'new') on conflict (k) do update set m = excluded.m || '!', i = i + excluded.i, s = excluded.s where excluded.x = '00FF' and excluded.g = -12").ok()
+		d.run("select m, i, s from t where k = 1").ok()
+		d.run("insert into t (k) values (1) on conflict (k) do update set s = 'never' where excluded.l = 'ABC'").ok()
+		d.run("insert into t (k, m) values (1, null) on conflict (k) do update set l = excluded.m, p = excluded.p || excluded.s").ok()
+		is.Equal(t, `"m_00ff!",103,"new",null,"abcab"`, strings.Join(both(t, d, "select m, i, s, l, p from t where k = 1").rows, " "))
+		is.Equal(t, `1,"m_00ff","00FF"`, strings.Join(both(t, d, "insert into t (k) values (1) on conflict (k) do update set m = excluded.m returning k, m, x").rows, " "))
+		is.Equal(t, `7,"m_00ff"`, strings.Join(both(t, d, "insert into t (k) values (7) on conflict (k) do update set m = 'no' returning k, m").rows, " "))
+		d.same()
+	})
+
+	t.Run("should compute a default of the key, also goqite's form of an id, and give UNIQUE constraint failed the second time that an insert leaves the key out", func(t *testing.T) {
+		d := newDuo(t, 0,
+			"create table t (v text, k int primary key default (3 + 4)) strict, without rowid",
+			"create table g (id text primary key default ('m_' || lower(hex(x'0123456789ABCDEF'))), body blob not null) strict, without rowid")
+		d.run("insert into t (v) values ('a')").ok()
+		d.run("insert into t (v) values ('b')").is("19/1555: UNIQUE constraint failed: t.k")
+		d.run("insert into t (k, v) values (8, 'b')").ok()
+		d.run("insert into t (v) values ('c') on conflict (k) do update set v = v || excluded.v").ok()
+		d.run("insert into t (v) values ('d') on conflict (k) do nothing").ok()
+		is.Equal(t, `"m_0123456789abcdef"`, strings.Join(both(t, d, "insert into g (body) values (x'01') returning id").rows, " "))
+		d.run("insert into g (body) values (x'02')").is("19/1555: UNIQUE constraint failed: g.id")
+		d.run("insert into g (id, body) values (null, x'02')").is("19/1299: NOT NULL constraint failed: g.id")
+		d.run("select body from g where id = 'm_0123456789abcdef'").ok()
+		is.Equal(t, `g (id TEXT DEFAULT ("m_" || lower(hex(x'0123456789abcdef'))), body BLOB): "m_0123456789abcdef",x'01'`+"\n"+
+			`t (v TEXT NULL, k INT DEFAULT (3 + 4)): "ac",7 "b",8`+"\n", d.same())
+	})
+
+	t.Run("should give SQLite's error for a default that is not constant, after a table of the name and in the order of the text with a column named twice", func(t *testing.T) {
+		d := newDuo(t, 0, "create table e (k int primary key) strict, without rowid", "create index x on e (k)")
+		for _, c := range []struct {
+			src  string
+			args []any
+			want string
+		}{
+			{src: "create table t (k int primary key, v int default (k)) strict, without rowid", want: "default value of column [v] is not constant"},
+			{src: `create table t (k int primary key, "V w" text default ("k")) strict, without rowid`, want: "default value of column [V w] is not constant"},
+			{src: "create table t (k int primary key, v int default (nosuch + 1)) strict, without rowid", want: "default value of column [v] is not constant"},
+			{src: "create table t (k int primary key, v text default (lower(k))) strict, without rowid", want: "default value of column [v] is not constant"},
+			{src: "create table t (k int primary key, v int default (?)) strict, without rowid", args: []any{int64(1)}, want: "default value of column [v] is not constant"},
+			{src: "create table t (k int primary key default (-?), v int default (? + ?)) strict, without rowid", args: []any{int64(1), int64(2), int64(3)}, want: "default value of column [k] is not constant"},
+			{src: "create table t (k int primary key, v int default ((select k from e where k = ?))) strict, without rowid", args: []any{int64(1)}, want: "default value of column [v] is not constant"},
+			{src: "create table t (k int primary key, v int default (exists (select * from e))) strict, without rowid", want: "default value of column [v] is not constant"},
+			// In the order of the text: the first of a column named twice and a default that is not constant.
+			{src: "create table t (k int primary key, v int default (k), K int) strict, without rowid", want: "default value of column [v] is not constant"},
+			{src: "create table t (k int primary key, K int, v int default (k)) strict, without rowid", want: "duplicate column name: K"},
+			{src: "create table t (k int primary key, K int default (k)) strict, without rowid", want: "duplicate column name: K"},
+			{src: "create table t (k int primary key, v int default (k), w int default (v)) strict, without rowid", want: "default value of column [v] is not constant"},
+			// After a table and an index of the name.
+			{src: "create table e (k int primary key, v int default (k)) strict, without rowid", want: "table e already exists"},
+			{src: "create table x (k int primary key, v int default (k)) strict, without rowid", want: "there is already an index named x"},
+			{src: "create table if not exists t (k int primary key, v int default (k)) strict, without rowid", want: "default value of column [v] is not constant"},
+		} {
+			d.run(c.src, c.args...).is("1/1: " + c.want)
+		}
+		// With IF NOT EXISTS and a table of the name, SQLite does not read the columns.
+		d.run("create table if not exists e (k int primary key, v int default (k)) strict, without rowid").ok()
+		d.run("create table if not exists E (k int primary key, v int default (?)) strict, without rowid", int64(1)).ok()
+		is.Equal(t, "e (k INT): \n\"e\": \"x\" (\"k\")\n", d.same())
+	})
+
+	t.Run("should give string or blob too big for an argument of a default that is too long, where IF NOT EXISTS finds a table of the name, and SQLite's other errors before it", func(t *testing.T) {
+		d := newDuo(t, 1000, "create table e (k int primary key) strict, without rowid")
+		long := strings.Repeat("a", 1001)
+		// SQLite prepares the statement, which does nothing, and refuses the argument when it binds it.
+		d.run("create table if not exists e (k int primary key, v text default (?)) strict, without rowid", long).is("18/18: string or blob too big")
+		d.run("create table if not exists e (k int primary key, v blob default (? || ?)) strict, without rowid", "a", []byte(long)).is("18/18: string or blob too big")
+		d.run("create table if not exists e (k int primary key, v text default ((select k from e where k = ?))) strict, without rowid", long).is("18/18: string or blob too big")
+		d.run("create table if not exists e (k int primary key, v text default (?)) strict, without rowid", long[:1000]).ok()
+		// The errors of the names come when SQLite prepares the statement, before it binds.
+		d.run("create table e (k int primary key, v text default (?)) strict, without rowid", long).is("1/1: table e already exists")
+		d.run("create table t (k int primary key, v text default (?)) strict, without rowid", long).is("1/1: default value of column [v] is not constant")
+		d.run("create table if not exists t (k int primary key, v text default (?)) strict, without rowid", long).is("1/1: default value of column [v] is not constant")
+		is.NotError(t, d.i.c.Begin(t.Context()))
+		is.Equal(t, "", d.o.run(t, "begin").err)
+		d.run("create table if not exists e (k int primary key, v text default (?)) strict, without rowid", long).is("18/18: string or blob too big")
+		is.NotError(t, d.i.c.Rollback(t.Context()))
+		is.Equal(t, "", d.o.run(t, "rollback").err)
+		is.Equal(t, "e (k INT): \n", d.same())
+	})
+
+	t.Run("should take a default of the most nodes that a default has, compute it after a replay and a restart, and refuse one of a node more", func(t *testing.T) {
+		// A sum of n ones as a tree of even depth, which SQLite takes, where a chain is too deep for it.
+		var sum func(n int) string
+		sum = func(n int) string {
+			if n == 1 {
+				return "1"
+			}
+			return "(" + sum(n/2) + " + " + sum(n-n/2) + ")"
+		}
+		d := newDuo(t, 0)
+		// 5,000 literals, 4,999 additions, and the negation.
+		d.run("create table t (k int primary key, v int default (-" + sum(stmt.MaxDefaultNodes/2) + ")) strict, without rowid").ok()
+		d.run("insert into t (k) values (1)").ok()
+		for key, empty := range map[int64]bool{2: true, 3: false} {
+			d.i.restart(empty, engine.Options{})
+			d.run("insert into t (k) values (?)", key).ok()
+		}
+		is.True(t, strings.HasSuffix(d.same(), "): 1,-5000 2,-5000 3,-5000\n"), "the rows of the table")
+		_, err := d.i.c.Exec(t.Context(), "create table u (k int primary key, v int default ("+sum(stmt.MaxDefaultNodes/2+1)+")) strict, without rowid")
+		is.Equal(t, "s4ql: not supported: DEFAULT of more than 10,000 literals, operators, and calls (at offset 49)", fmt.Sprint(err))
+	})
+
+	t.Run("should take a default of the most depth that a default has, compute it after a replay and a restart, and refuse one that is a node deeper", func(t *testing.T) {
+		// A sum of n ones is n nodes deep, and a concatenation of n texts under a call is n + 1.
+		ones := func(n int) string { return strings.TrimSuffix(strings.Repeat("1 + ", n), " + ") }
+		texts := func(n int) string { return "lower(" + strings.TrimSuffix(strings.Repeat("'A' || ", n), " || ") + ")" }
+		d := newDuo(t, 0)
+		d.run("create table t (k int primary key, v int default (" + ones(stmt.MaxDefaultDepth) + "), s text default (" + texts(stmt.MaxDefaultDepth-1) + ")) strict, without rowid").ok()
+		d.run("insert into t (k) values (1)").ok()
+		for key, empty := range map[int64]bool{2: true, 3: false} {
+			d.i.restart(empty, engine.Options{})
+			d.run("insert into t (k) values (?)", key).ok()
+		}
+		row := `,100,"` + strings.Repeat("a", 99) + `"`
+		is.True(t, strings.HasSuffix(d.same(), "): 1"+row+" 2"+row+" 3"+row+"\n"), "the rows of the table")
+		for _, src := range []string{
+			"create table u (k int primary key, v int default (" + ones(stmt.MaxDefaultDepth+1) + ")) strict, without rowid",
+			"create table u (k int primary key, v text default (" + texts(stmt.MaxDefaultDepth) + ")) strict, without rowid",
+		} {
+			_, err := d.i.c.Exec(t.Context(), src)
+			is.Equal(t, "s4ql: not supported: DEFAULT deeper than 100 (at offset "+fmt.Sprint(strings.Index(src, "default (")+len("default "))+")", fmt.Sprint(err))
+		}
+		is.True(t, !strings.Contains(d.same(), "u ("), "no table u")
+	})
+
+	t.Run("should refuse as not supported, when the table is created, a default of another type than its column and an expression that s4ql does not have", func(t *testing.T) {
+		d := newDuo(t, 0)
+		for _, c := range []struct {
+			src, want string
+		}{
+			{"create table t (k int primary key, v real default (1 + 2)) strict, without rowid", "DEFAULT of another type than its column (at offset 50)"},
+			{"create table t (k int primary key, v int default (1 + 2.0)) strict, without rowid", "DEFAULT of another type than its column (at offset 49)"},
+			{"create table t (k int primary key, v integer default (1.5)) strict, without rowid", "DEFAULT of another type than its column (at offset 53)"},
+			{"create table t (k int primary key, v text default (1 + 2)) strict, without rowid", "DEFAULT of another type than its column (at offset 50)"},
+			{"create table t (k int primary key, v blob default ('a' || 'b')) strict, without rowid", "DEFAULT of another type than its column (at offset 50)"},
+			{"create table t (k int primary key, v blob default (hex(x'00'))) strict, without rowid", "DEFAULT of another type than its column (at offset 50)"},
+			{"create table t (k int primary key, v int default (lower('1'))) strict, without rowid", "DEFAULT of another type than its column (at offset 49)"},
+			{"create table t (k int primary key, v text default (upper('a'))) strict, without rowid", "function other than lower, hex, or strftime (at offset 51)"},
+			{"create table t (k int primary key, v text default (strftime('%Y'))) strict, without rowid", "function that a DEFAULT does not take (at offset 51)"},
+			{"create table t (k int primary key, v blob default (randomblob(16))) strict, without rowid", "function other than lower, hex, or strftime (at offset 51)"},
+			{"create table t (k int primary key, v text default (current_timestamp)) strict, without rowid", "current date or time (at offset 51)"},
+			{"create table t (k int primary key, v int default (1 = 1)) strict, without rowid", "comparison in a DEFAULT (at offset 50)"},
+			{"create table t (k int primary key, v int default (1 and 2)) strict, without rowid", "AND in a DEFAULT (at offset 50)"},
+			{"create table t (k int primary key, v int default (1 or 2)) strict, without rowid", "OR in a DEFAULT (at offset 50)"},
+			{"create table t (k int primary key, v int default (not 1)) strict, without rowid", "NOT operator (at offset 50)"},
+			{"create table t (k int primary key, v int default (1 is null)) strict, without rowid", "IS (at offset 50)"},
+			{"create table t (k int primary key, v int default (1 / 0)) strict, without rowid", "division by zero (at offset 54)"},
+			{"create table t (k int primary key, v int default ('a' + 1)) strict, without rowid", "string in arithmetic (at offset 50)"},
+			{"create table t (k int primary key, v text default ('a' || 1)) strict, without rowid", "number in a concatenation (at offset 58)"},
+		} {
+			is.Equal(t, "s4ql: not supported: "+c.want, refused(t, d, c.src), c.src)
+			// SQLite takes each of them: the refusal is s4ql's own.
+			is.Equal(t, "", d.o.run(t, c.src).err, c.src)
+			is.Equal(t, "", d.o.run(t, "drop table t").err, c.src)
+		}
+		is.Equal(t, "", d.i.state())
+		// The refusal comes before SQLite's errors of the database, as every refusal of the pass does.
+		d.run("create table t (k int primary key) strict, without rowid").ok()
+		is.Equal(t, "s4ql: not supported: DEFAULT of another type than its column (at offset 50)",
+			refused(t, d, "create table t (k int primary key, v real default (1 + 2)) strict, without rowid"))
+	})
+
+	t.Run("should give s4ql's evaluation error for a default that it cannot compute, naming the column, where the insert leaves the column out, and store nothing", func(t *testing.T) {
+		const table = "create table t (k int primary key, o int default (9223372036854775807 + 1), n int default (-(-9223372036854775807 - 1)), " +
+			"d int default (1 / (1 - 1)), z real default (1.5 / (2 - 2)), f real default (1e308 * 10.0), w int) strict, without rowid"
+		for _, c := range []struct {
+			columns, values string
+			kind            error
+			want            string
+		}{
+			{"k", "1", expr.ErrOverflow, "s4ql: integer overflow in + in the DEFAULT of the column t.o"},
+			{"k, o", "1, 2", expr.ErrOverflow, "s4ql: integer overflow in - in the DEFAULT of the column t.n"},
+			{"k, o, n", "1, null, null", expr.ErrDivisionByZero, "s4ql: division by zero in / in the DEFAULT of the column t.d"},
+			{"d, k, o, n", "3, 1, 2, 3", expr.ErrDivisionByZero, "s4ql: division by zero in / in the DEFAULT of the column t.z"},
+			{"k, o, n, d, z", "1, 2, 3, 4, 5.5", expr.ErrNotFinite, "s4ql: real result that is not finite in * in the DEFAULT of the column t.f"},
+		} {
+			d := newDuo(t, 0, table)
+			for _, rest := range []string{"", " on conflict (k) do nothing", " on conflict (k) do update set w = 1", " returning k"} {
+				src := "insert into t (" + c.columns + ") values (" + c.values + ")" + rest
+				_, err := d.i.c.Exec(t.Context(), src)
+				is.True(t, errors.Is(err, expr.ErrEvaluation), src)
+				is.True(t, errors.Is(err, c.kind), src)
+				is.Equal(t, c.want, err.Error(), src)
+				de, ok := errors.AsType[*engine.DefaultError](err)
+				is.True(t, ok, src)
+				is.Equal(t, "t", de.Table)
+				is.Equal(t, c.want[strings.LastIndex(c.want, ".")+1:], de.Column)
+			}
+			is.Equal(t, "", d.i.execValues("insert into t (k, o, n, d, z, f) values (1, 2, 3, 4, 5.5, 6.5)", nil).err)
+			is.Equal(t, "", d.i.execValues("insert into t (k, o, n, d, z, f) values (2, null, null, null, null, null)", nil).err)
+			is.True(t, strings.HasSuffix(d.i.state(), "): 1,2,3,4,real 5.5,real 6.5,null 2,null,null,null,null,null,null\n"), d.i.state())
+		}
+		// SQLite computes each of them: a real for the overflow, which its column refuses, NULL for the
+		// division by zero, and an infinity.
+		o := newOracle(t)
+		is.Equal(t, "", o.run(t, table).err)
+		is.Equal(t, "19/3091: cannot store REAL value in INT column t.o", o.run(t, "insert into t (k) values (1)").err)
+		is.Equal(t, "19/3091: cannot store REAL value in INT column t.n", o.run(t, "insert into t (k, o) values (1, 2)").err)
+		is.Equal(t, "", o.run(t, "insert into t (k, o, n) values (1, 2, 3)").err)
+		is.Equal(t, "1,2,3,null,null,real +Inf,null", strings.Join(o.run(t, "select * from t").rows, " "))
+	})
+
+	t.Run("should give the errors of an insert that computes a default in their order: its refusals, the default, NOT NULL, the record, and UNIQUE", func(t *testing.T) {
+		// The default of a is a text of 1,200 bytes, which is too long under the limit of 1,000, and that of
+		// o overflows.
+		long := "hex(hex('" + strings.Repeat("a", 300) + "'))"
+		d := newDuo(t, 1000,
+			"create table t (k int primary key, n int not null, a text default ("+long+"), c text) strict, without rowid",
+			"create table u (k int primary key, n int not null, o int default (9223372036854775807 + 1), c text) strict, without rowid",
+			"create table r (k int primary key, n int not null, a text default (hex('"+strings.Repeat("a", 240)+"')), c text) strict, without rowid",
+			"insert into t (k, n, a) values (1, 1, 'a')",
+			"insert into u (k, n, o) values (1, 1, 1)",
+			"insert into r (k, n) values (1, 1)")
+		tooLong := strings.Repeat("x", 1001)
+		for _, c := range []struct {
+			name, src string
+			args      []any
+			want      string
+		}{
+			{name: "the number of values before a default that is too long", src: "insert into t (k, n) values (2)", want: "1/1: 1 values for 2 columns"},
+			{name: "a column that RETURNING does not find before a default that is too long", src: "insert into t (k, n) values (2, 1) returning zz", want: "1/1: no such column: zz"},
+			{name: "a value that is too long before a default that is too long", src: "insert into t (k, n, c) values (2, 1, ?)", args: []any{tooLong}, want: "18/18: string or blob too big"},
+			{name: "a default that is too long before NOT NULL, of a column before it", src: "insert into t (k, n) values (2, null)", want: "18/18: string or blob too big"},
+			{name: "a default that is too long before NOT NULL of the key", src: "insert into t (n) values (1)", want: "18/18: string or blob too big"},
+			{name: "a default that is too long before UNIQUE", src: "insert into t (k, n) values (1, 1)", want: "18/18: string or blob too big"},
+			{name: "a default that is too long before DO NOTHING", src: "insert into t (k, n) values (1, 1) on conflict (k) do nothing", want: "18/18: string or blob too big"},
+			{name: "a default that is too long before DO UPDATE", src: "insert into t (k, n) values (1, 1) on conflict (k) do update set c = 'c'", want: "18/18: string or blob too big"},
+			{name: "a default that is too long without a conflict", src: "insert into t (k, n) values (2, 1) on conflict (k) do update set c = 'c'", want: "18/18: string or blob too big"},
+			{name: "NOT NULL where the insert gives the column of the default", src: "insert into t (k, n, a) values (2, null, 'a')", want: "19/1299: NOT NULL constraint failed: t.n"},
+			{name: "NOT NULL before the record that a default makes too long", src: "insert into r (k, n, c) values (2, null, ?)", args: []any{strings.Repeat("c", 600)}, want: "19/1299: NOT NULL constraint failed: r.n"},
+			{name: "the record that a default makes too long before UNIQUE", src: "insert into r (k, n, c) values (1, 1, ?)", args: []any{strings.Repeat("c", 600)}, want: "18/18: string or blob too big"},
+			{name: "UNIQUE after a default that is computed", src: "insert into r (k, n) values (1, 1)", want: "19/1555: UNIQUE constraint failed: r.k"},
+		} {
+			d.run(c.src, c.args...).is(c.want)
+		}
+		// s4ql's refusal of a value of another type comes before the default is computed, and its
+		// evaluation error of the default before NOT NULL and UNIQUE.
+		for _, c := range []struct {
+			name, src, err, want string
+		}{
+			{"the type of a value before a default that is too long", "insert into t (k, n) values (2, 'x')", "not supported",
+				"s4ql: not supported: a string literal for the column t.n of type INT"},
+			{"the type of a value before a default that overflows", "insert into u (k, n) values (2, 'x')", "not supported",
+				"s4ql: not supported: a string literal for the column u.n of type INT"},
+			{"the type of a value of DO UPDATE before a default that overflows", "insert into u (k, n) values (2, 1) on conflict (k) do update set c = 1", "not supported", ""},
+			{"a default that overflows before NOT NULL", "insert into u (k, n) values (2, null)", evaluationError,
+				"s4ql: integer overflow in + in the DEFAULT of the column u.o"},
+			{"a default that overflows before UNIQUE", "insert into u (k, n) values (1, 1)", evaluationError,
+				"s4ql: integer overflow in + in the DEFAULT of the column u.o"},
+			{"a default that overflows before the parts of DO UPDATE", "insert into u (k, n) values (1, 1) on conflict (k) do update set n = 1 / (2 - 2)", evaluationError,
+				"s4ql: integer overflow in + in the DEFAULT of the column u.o"},
+			{"the parts of DO UPDATE where the insert gives the column of the default", "insert into u (k, n, o) values (1, 1, 1) on conflict (k) do update set n = 1 / (2 - 2)", evaluationError,
+				"s4ql: division by zero in / (at offset 75)"},
+		} {
+			got := d.i.execValues(c.src, nil)
+			is.Equal(t, c.err, got.err, c.name)
+			if c.want != "" {
+				is.Equal(t, c.want, got.message, c.name)
+			}
+		}
+		d.same()
+	})
+
+	t.Run("should give attempt to write a readonly database before it computes a default in a read-only transaction", func(t *testing.T) {
+		d := newDuo(t, 1000,
+			"create table t (k int primary key, a text default (hex(hex('"+strings.Repeat("a", 300)+"'))), o int default (9223372036854775807 + 1)) strict, without rowid")
+		is.NotError(t, d.i.c.BeginReadOnly(t.Context()))
+		d.o.run(t, "pragma query_only = 1")
+		for _, src := range []string{
+			"insert into t (k) values (1)",
+			"insert into t (k, a) values (1, 'a')",
+			"insert into t (k, o) values (1, 1) on conflict (k) do nothing",
+			"insert into t (k) values (1) on conflict (k) do update set o = excluded.o",
+			"insert into t (k) values (1) returning a",
+		} {
+			got := d.i.execValues(src, nil)
+			is.Equal(t, "8/8: attempt to write a readonly database", got.err, src)
+			is.Equal(t, got.err, d.o.run(t, src).err, src)
+		}
+		is.NotError(t, d.i.c.Commit(t.Context()))
+		d.o.run(t, "pragma query_only = 0")
+		d.same()
+	})
+
+	t.Run("should compute the default of the table as it is in a transaction, also after a roll back, a drop, and a create with another default", func(t *testing.T) {
+		d := newDuo(t, 0)
+		begin := func() {
+			is.NotError(t, d.i.c.Begin(t.Context()))
+			is.Equal(t, "", d.o.run(t, "begin").err)
+		}
+		end := func(commit bool) {
+			if commit {
+				is.NotError(t, d.i.c.Commit(t.Context()))
+				is.Equal(t, "", d.o.run(t, "commit").err)
+				return
+			}
+			is.NotError(t, d.i.c.Rollback(t.Context()))
+			is.Equal(t, "", d.o.run(t, "rollback").err)
+		}
+		begin()
+		d.run("create table t (k int primary key, v int default (1 + 1), s text default ('a' || 'b')) strict, without rowid").ok()
+		d.run("insert into t (k) values (1)").ok()
+		d.run("insert into t (v) values (2)").is("19/1299: NOT NULL constraint failed: t.k")
+		d.run("insert into t (k, s) values (3, null)").ok()
+		end(true)
+		begin()
+		d.run("drop table t").ok()
+		d.run("create table t (k int primary key, v int default (2 * 3), w text not null default (lower('W'))) strict, without rowid").ok()
+		d.run("insert into t (k) values (4)").ok()
+		d.run("select * from t").ok()
+		end(false)
+		d.run("insert into t (k) values (5)").ok()
+		begin()
+		d.run("drop table t").ok()
+		d.run("create table t (k int primary key, v int default (3 - 4)) strict, without rowid").ok()
+		d.run("insert into t (k) values (6)").ok()
+		end(true)
+		want := d.same()
+		is.Equal(t, "t (k INT, v INT NULL DEFAULT (3 - 4)): 6,-1\n", want)
+		d.i.restart(true, engine.Options{})
+		is.Equal(t, want, d.i.state(), "after a replay of the log")
+		d.run("insert into t (k) values (7)").ok()
+		d.same()
+	})
+
+	t.Run("should do nothing for a create table if not exists with a default that is an expression when the table exists, and keep it out of the log", func(t *testing.T) {
+		d := newDuo(t, 0, "create table if not exists t (k int primary key, v int default (1 + 1)) strict, without rowid")
+		d.run("create table if not exists t (k int primary key, v int default (2 + 2), w text not null default ('x' || 'y')) strict, without rowid").ok()
+		d.run("create table if not exists T (k int primary key default (5 * 5)) strict, without rowid").ok()
+		d.run("insert into t (k) values (1)").ok()
+		d.run("drop table t").ok()
+		d.run("create table if not exists t (k int primary key, v text default (lower('V'))) strict, without rowid").ok()
+		d.run("insert into t (k) values (1)").ok()
+		want := d.same()
+		is.Equal(t, `t (k INT, v TEXT NULL DEFAULT lower("V")): 1,"v"`+"\n", want)
+		is.Equal(t, fmt.Sprint([][]string{
+			{"create table if not exists t (k int primary key, v int default (1 + 1)) strict, without rowid"},
+			{"insert into t (k) values (1)"},
+			{"drop table t"},
+			{"create table if not exists t (k int primary key, v text default (lower('V'))) strict, without rowid"},
+			{"insert into t (k) values (1)"},
+		}), fmt.Sprint(logAnnotations(t, d.i.store)))
+		d.i.restart(true, engine.Options{})
+		is.Equal(t, want, d.i.state(), "after a replay of the log")
+	})
+
+	t.Run("should refuse as not supported a table that SQLite takes under the length limit and whose statement in the cache, which holds the tree of a default, is longer than the limit", func(t *testing.T) {
+		// The cache holds the tree as the hexadecimal digits of its bytes, which is longer than the text.
+		src := "create table t (k int primary key, v text default (" + strings.Repeat("'a' || ", 60) + "'a')) strict, without rowid"
+		d := newDuo(t, 1000)
+		is.Equal(t, "", d.o.run(t, src).err, "SQLite takes the table")
+		is.Equal(t, "", d.o.run(t, "drop table t").err)
+		is.Equal(t, "s4ql: not supported: the table t, whose statement in the cache is longer than the length limit", refused(t, d, src))
+		d.run("create table t (k int primary key, v text default ('a' || 'a')) strict, without rowid").ok()
+		d.run("insert into t (k) values (1)").ok()
+		d.same()
+	})
+
+	t.Run("should check a create table with defaults that are expressions and an insert at once, without the database", func(t *testing.T) {
+		for _, src := range []string{everyExpression, "insert into t (k) values (?)"} {
+			s, err := stmt.Check(src)
+			is.NotError(t, err)
+			is.NotError(t, engine.Check(src, s.Parameters()), src)
+		}
+		// A default that is not constant is SQLite's error of the database, which the check does not give.
+		is.NotError(t, engine.Check("create table t (k int primary key, v int default (k)) strict, without rowid", 0))
+		is.NotError(t, engine.Check("create table t (k int primary key, v int default (?)) strict, without rowid", 1))
+		is.True(t, errors.Is(engine.Check("create table t (k int primary key, v int default (?)) strict, without rowid", 0), engine.ErrArguments))
+		err := engine.Check("create table t (k int primary key, v real default (1 + 1)) strict, without rowid", 0)
+		is.True(t, errors.Is(err, stmt.ErrNotSupported))
+		is.Equal(t, "s4ql: not supported: DEFAULT of another type than its column (at offset 50)", err.Error())
+	})
+}
+
+// excusedDefault is an insert that leaves out a column whose default is an expression that fails
+// when it is computed, which SQLite computes to a real, NULL, or an infinity, and the engine's
+// refusal of a value of another type than its column that comes before a default is computed and
+// before SQLite's `NOT NULL constraint failed`, as [pair.checkDefault] judges them.
+const excusedDefault = "insert that computes a default, checked against s4ql's rule"
+
+// checkDefault judges the call c of the insert s, with the arguments args as SQLite binds them, whose
+// answer of the engine is got, by s4ql's rule of an insert that computes a default: an insert that
+// leaves out a column whose default is an expression, by the table of SQLite.
+//
+//   - Its refusals come before anything is computed: "not supported" for a value of another type than
+//     its column, as [stmttest.ComputedTypeRule] gives it, also where the row gives NULL to a column
+//     that does not take it. An upsert with DO UPDATE that has a refusal, of its row or of a part, as
+//     [stmttest.UpsertRefusals] gives them, is left to [pair.checkUpsert], which has their order, and
+//     must give no error of a default.
+//   - Then each such default is computed, in the order of the table. The first operator or call that
+//     fails, in the order in which the evaluator computes it, as [stmttest.DefaultFailure] finds it
+//     from SQLite's results, decides the call: the engine must give SQLite's `string or blob too big`
+//     for a text that is too long, which SQLite gives too, before `NOT NULL constraint failed`, the
+//     key, and DO UPDATE, so the statement is run in SQLite for it; and for every other failure the
+//     evaluation error of that kind and operator, naming that column, whatever the parts of DO UPDATE
+//     and whatever SQLite does, which stores a real, NULL, or an infinity, or fails with an error of
+//     their type. SQLite's own value of the text of the default must justify it, as
+//     [stmttest.JustifyDefault] says: SQLite reads the text as the pass does, and computes it to a
+//     value that s4ql refuses.
+//   - Where no default fails, the engine must give no error of a default, and every other rule of
+//     the pair judges the call.
+//
+// In a read-only transaction nothing is computed, and where SQLite does not prepare the statement,
+// its error comes first. Where SQLite refuses a query of the walk of a default, the rule decides
+// nothing after the refusals. It gives [excusedDefault] if the rule decides the call, or "", and what
+// differs from the rule, or "".
+func (p *pair) checkDefault(c stmttest.Call, s *stmt.Insert, args []any, got answer) (excuse, failure string) {
+	t, o := p.t, p.o
+	t.Helper()
+	none := func() (string, string) {
+		if got.dflt != nil {
+			return excusedDefault, fmt.Sprintf("%q with the arguments %#v: the engine gives %q, and the rules compute no default that fails", c.Src, args, got.message)
+		}
+		return "", ""
+	}
+	if p.readOnly || len(args) != s.Parameters() || o.prepare(t, c.Src) != nil || p.leafTooLong(s, args) {
+		return none()
+	}
+	table, columns := o.columns(t, s.Table.Value)
+	refused := false
+	computes, column, due, err := stmttest.DefaultFailure(columns, s, o.limit, p.walkQuery(&refused))
+	if err != nil && !refused {
+		t.Fatalf("the defaults of the table %v for %q: %v", table, c.Src, err)
+	}
+	if !computes {
+		return none()
+	}
+	if s.Conflict.Action == stmt.DoUpdate && len(stmttest.UpsertRefusals(table, columns, s, args, false)) > 0 {
+		return none()
+	}
+	if rule := stmttest.ComputedTypeRule(table, columns, s, args); rule != "" {
+		if got.err != "not supported" || got.message != rule {
+			return excusedDefault, fmt.Sprintf("%q with the arguments %#v: the engine gives %v (%q), and the rule of an insert that computes a default refuses it first with %q", c.Src, args, got, got.message, rule)
+		}
+		return excusedDefault, ""
+	}
+	if err != nil {
+		// SQLite refuses a query of the walk, so the rule does not say whether a default fails.
+		p.count(writeOrderRefused)
+		return "", ""
+	}
+	switch {
+	case due == nil:
+		return none()
+	case due.Kind == expr.ErrTooLong:
+		want := o.run(t, c.Src, args...)
+		changes, _ := o.changes(t)
+		p.prev = changes
+		if got.err != tooBig || want.err != tooBig || changes != p.i.changes {
+			return excusedDefault, fmt.Sprintf("%q with the arguments %#v: the default of the column %v.%v is too long, and the engine gives %v (changes %v), and SQLite %v (changes %v)", c.Src, args, table, column, got, p.i.changes, want, changes)
+		}
+		p.count("default that is too long, where SQLite gives string or blob too big too")
+		return excusedDefault, ""
+	}
+	// The failure is SQLite's: it reads the text of the default as the pass does, and computes it to a
+	// value that s4ql refuses.
+	at := slices.IndexFunc(columns, func(c stmttest.TableColumn) bool { return c.Name == column })
+	e, _ := stmttest.DefaultExpression(columns[at].Type, columns[at].Default)
+	why, err := stmttest.JustifyDefault(columns[at], e, *due, p.walkQuery(nil))
+	switch {
+	case err != nil:
+		p.count(writeOrderRefused)
+		return "", ""
+	case why != "":
+		return excusedDefault, fmt.Sprintf("%q with the arguments %#v: the engine gives %v (%q), and %v", c.Src, args, got, got.message, why)
+	}
+	if got.dflt == nil || got.dflt.Table != table || got.dflt.Column != column || got.dflt.Err.Kind != due.Kind || got.dflt.Err.Op.String() != due.Op.String() || got.dflt.Error() != stmttest.DefaultMessage(table, column, *due) {
+		return excusedDefault, fmt.Sprintf("%q with the arguments %#v: the engine gives %v (%q), and by the rules the default of the column %v.%v fails first: %v in %v", c.Src, args, got, got.message, table, column, due.Kind, due.Op)
+	}
+	return excusedDefault, ""
+}
+
+// TestPair_defaults pins the rule of [pair.checkDefault]: what it decides, with what the engine
+// gives today, and that it fails for an answer that the rule does not allow.
+func TestPair_defaults(t *testing.T) {
+	long := "hex(hex('" + strings.Repeat("a", 300) + "'))"
+	setUp := []string{
+		"create table d (k int primary key, s text default ('a' || lower('B')), n int not null, c text) strict, without rowid",
+		"create table o (k int primary key, a int default (9223372036854775807 + 1), z int not null default (1 / (2 - 2)), n int not null, c text) strict, without rowid",
+		"create table l (k int primary key, a text default (" + long + "), n int not null, c text) strict, without rowid",
+		// The smallest integer, which no evaluation error of the default may give, whatever the pass
+		// reads.
+		"create table s (k int primary key, v int default (-9223372036854775807 - 1), n int not null) strict, without rowid",
+		"insert into d (k, n) values (1, 1)",
+		"insert into l (k, a, n) values (1, 'a', 1)",
+	}
+	newSetUp := func(t *testing.T) (*pair, tally) {
+		t.Helper()
+		y := tally{}
+		p := newPair(t, newInstanceLimited(t, engine.Options{}, nil, 1000), y)
+		for _, src := range setUp {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
+		}
+		return p, y
+	}
+
+	t.Run("should decide an insert whose default fails, by the first default in the order of the table and its first operator, and one that s4ql refuses before it computes", func(t *testing.T) {
+		p, y := newSetUp(t)
+		for n, c := range []struct {
+			src     string
+			args    []any
+			message string
+		}{
+			{src: "insert into o (k, n) values (1, 1)", message: "s4ql: integer overflow in + in the DEFAULT of the column o.a"},
+			{src: "insert into o (k, n, a) values (1, 1, 2)", message: "s4ql: division by zero in / in the DEFAULT of the column o.z"},
+			{src: "insert into o (k, n) values (1, null) returning *", message: "s4ql: integer overflow in + in the DEFAULT of the column o.a"},
+			{src: "insert into o (k, n) values (1, 1) on conflict (k) do nothing", message: "s4ql: integer overflow in + in the DEFAULT of the column o.a"},
+			{src: "insert into o (k, n) values (1, 1) on conflict (k) do update set n = 1 / (3 - 3)", message: "s4ql: integer overflow in + in the DEFAULT of the column o.a"},
+			{src: "insert into o (k, n) values (1, ?)", args: []any{"x"}, message: "s4ql: not supported: argument 1, which is text, for the column o.n of type INT"},
+			{src: "insert into d (k, n, c) values (2, null, 3)", message: "s4ql: not supported: an integer literal for the column d.c of type TEXT"},
+			{src: "insert into d (k, n, c) values (2, null, 3) on conflict (k) do nothing", message: "s4ql: not supported: an integer literal for the column d.c of type TEXT"},
+			{src: "insert into l (k, n) values (2, null)", message: ""},
+			{src: "insert into l (k, n) values (1, 1) on conflict (k) do update set n = 1 / (3 - 3)", message: ""},
+		} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: c.src, Args: c.args, Supported: true}), c.src)
+			is.Equal(t, n+1, y["excused: "+excusedDefault], c.src)
+			if c.message == "" {
+				is.Equal(t, tooBig, p.last.err, c.src)
+				continue
+			}
+			is.Equal(t, c.message, p.last.message, c.src)
+		}
+		is.Equal(t, p.o.state(t), p.i.state())
+	})
+
+	t.Run("should decide nothing where no default fails, where the insert gives the column, in a read-only transaction, and where SQLite's error of the statement comes first", func(t *testing.T) {
+		p, y := newSetUp(t)
+		for _, c := range []stmttest.Call{
+			{Src: "insert into d (k, n) values (2, 2)"},
+			{Src: "insert into d (k, n) values (3, null)"},
+			{Src: "insert into d (k, n) values (1, 1) on conflict (k) do update set c = excluded.s"},
+			{Src: "insert into o (k, a, z, n) values (1, 2, 3, 4)"},
+			{Src: "insert into o (k, a, z, n) values (2, 2, 3, 'x')"},
+			{Src: "insert into o (k, n) values (3, 1) returning nosuch"},
+			{Src: "insert into o (k, n, nosuch) values (3, 1, 2)"},
+			{Src: "insert into l (k, a, n) values (2, 'a', null)"},
+			{Src: "insert into s (k) values (1)"},
+			{Src: "insert into s (k, n) values (1, 1) returning v"},
+			// An upsert with DO UPDATE gives the refusals of its parts and of its row in an order of its own,
+			// before a default is computed.
+			{Src: "insert into d (k, n, c) values (4, 1, 3) on conflict (k) do update set n = 'x'"},
+			{Src: "insert into d (k, n, c) values (4, 1, 3) on conflict (k) do update set n = 1 where c = 5"},
+			{Src: "insert into d (k, n, c) values (4, null, 3) on conflict (k) do update set n = 'x'"},
+			{Src: "insert into o (k, n, c) values (4, 1, 3) on conflict (k) do update set n = 'x'"},
+			{Src: "insert into o (k, n) values (4, 1) on conflict (k) do update set n = 'x'"},
+		} {
+			c.Supported = true
+			is.Equal(t, "", p.step(c), c.Src)
+		}
+		p.beginTx(true)
+		is.Equal(t, "", p.step(stmttest.Call{Src: "insert into o (k, n) values (5, 1)", Supported: true}))
+		is.Equal(t, "", p.step(stmttest.Call{Src: "insert into l (k, n) values (5, 1)", Supported: true}))
+		p.endTx(true)
+		is.Equal(t, 0, y["excused: "+excusedDefault])
+		is.Equal(t, p.o.state(t), p.i.state())
+	})
+
+	t.Run("should read a default that ends in a comment, as SQLite keeps it, and decide nothing of a default whose walk SQLite refuses", func(t *testing.T) {
+		y := tally{}
+		p := newPair(t, newInstance(t, engine.Options{}), y)
+		// 200 ones in four sums, each no deeper than a default may be.
+		fifty := "(" + strings.TrimSuffix(strings.Repeat("1 + ", 50), " + ") + ")"
+		ones := strings.TrimSuffix(strings.Repeat(fifty+" + ", 4), " + ")
+		for _, src := range []string{
+			"create table m (k int primary key, v int default (9223372036854775807 + 1 -- c\n), s text default ('a' || 'b' /* c */ -- d\n)) strict, without rowid",
+			"create table w (k int primary key, v int default (" + ones + ")) strict, without rowid",
+			"insert into w (k) values (1)",
+		} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
+		}
+		is.Equal(t, 0, y["excused: "+excusedDefault])
+		is.Equal(t, 1, y["reached: "+writeOrderRefused])
+		is.Equal(t, "", p.step(stmttest.Call{Src: "insert into m (k) values (1)", Supported: true}))
+		is.Equal(t, "s4ql: integer overflow in + in the DEFAULT of the column m.v", p.last.message)
+		is.Equal(t, 1, y["excused: "+excusedDefault])
+		is.Equal(t, "", p.step(stmttest.Call{Src: "insert into m (k, v) values (1, 2)", Supported: true}))
+		is.Equal(t, p.o.state(t), p.i.state())
+		is.True(t, strings.Contains(p.i.state(), `DEFAULT ("a" || "b")`), p.i.state())
+		is.True(t, strings.Contains(p.i.state(), "1,2,\"ab\""), p.i.state())
+	})
+
+	t.Run("should fail for an answer that the rule does not allow", func(t *testing.T) {
+		p, _ := newSetUp(t)
+		s := func(src string) *stmt.Insert {
+			t.Helper()
+			s, err := stmt.Check(src)
+			is.NotError(t, err)
+			return s.(*stmt.Insert)
+		}
+		overflow := &engine.DefaultError{Table: "o", Column: "a", Err: &expr.Error{Kind: expr.ErrOverflow, Op: stmt.ExprAdd}}
+		for _, c := range []struct {
+			name, src string
+			got       answer
+		}{
+			{"no error where a default fails", "insert into o (k, n) values (1, 1)", answer{}},
+			{"SQLite's error where a default fails", "insert into o (k, n) values (1, null)", answer{err: "19/1299: NOT NULL constraint failed: o.n"}},
+			{"the error of a later default", "insert into o (k, n) values (1, 1)",
+				answer{err: evaluationError, dflt: &engine.DefaultError{Table: "o", Column: "z", Err: &expr.Error{Kind: expr.ErrDivisionByZero, Op: stmt.ExprDivide}}}},
+			{"another kind of error of the default", "insert into o (k, n) values (1, 1)",
+				answer{err: evaluationError, dflt: &engine.DefaultError{Table: "o", Column: "a", Err: &expr.Error{Kind: expr.ErrNotFinite, Op: stmt.ExprAdd}}}},
+			{"another operator of the default", "insert into o (k, n) values (1, 1)",
+				answer{err: evaluationError, dflt: &engine.DefaultError{Table: "o", Column: "a", Err: &expr.Error{Kind: expr.ErrOverflow, Op: stmt.ExprSubtract}}}},
+			{"the error of a part of DO UPDATE where a default fails", "insert into o (k, n) values (1, 1) on conflict (k) do update set n = 1 / (3 - 3)",
+				answer{err: evaluationError, eval: &expr.Error{Kind: expr.ErrDivisionByZero, Op: stmt.ExprDivide, Span: stmt.Span{Start: 67}}}},
+			{"the error of a default where the insert gives its column", "insert into o (k, a, z, n) values (1, 2, 3, 4)", answer{err: evaluationError, dflt: overflow}},
+			{"the error of a default where none fails", "insert into d (k, n) values (2, 2)", answer{err: evaluationError, dflt: overflow}},
+			{"the error of a default where a refusal comes first", "insert into o (k, n) values (1, 'x')", answer{err: evaluationError, dflt: overflow}},
+			{"NOT NULL where a refusal comes first", "insert into d (k, n, c) values (2, null, 3)", answer{err: "19/1299: NOT NULL constraint failed: d.n"}},
+			{"NOT NULL where a default is too long", "insert into l (k, n) values (2, null)", answer{err: "19/1299: NOT NULL constraint failed: l.n"}},
+			{"no error where a default is too long", "insert into l (k, n) values (2, 1)", answer{}},
+		} {
+			_, failure := p.checkDefault(stmttest.Call{Src: c.src}, s(c.src), nil, c.got)
+			is.True(t, failure != "", c.name)
+		}
+	})
+}
+
+// vectorsFile holds the recorded meanings of the stored operators and functions of a default, which
+// [TestDefault_vectors] computes and [TestDefault_vectorsOfSQLite] writes.
+const vectorsFile = "testdata/default-vectors.txt"
+
+var writeVectors = flag.Bool("vectors", false, "write "+vectorsFile+" again from the sections of TestDefault_vectorsOfSQLite, which only adds lines to it")
+
+// vectorsHeader is the header of [vectorsFile].
+const vectorsHeader = `# The meanings of the stored operators and functions of a default, as vectors: trees of the commit
+# format, each with the value or the error that it gives. A stored operator or function never
+# changes its meaning, so a line of this file never changes. A new value of the enumeration Operator
+# or Function adds lines, in a section of its own at the end.
+#
+# TestDefault_vectorsOfSQLite in internal/engine draws the sections from generators with fixed
+# seeds, checks each vector against SQLite 3.54.1, and writes the file with the flag -vectors,
+# which it refuses to do where a line before would change. The file is never edited by hand: the
+# test fails where it differs from what the sections draw. TestDefault_vectors computes each tree
+# and compares.
+#
+# A line holds, separated by tabs: the length limit of the computation, the type of the tree, the
+# bytes of the tree as format.MarshalExpression gives them, in hexadecimal, and the value (an
+# integer, a real as Go's shortest text of it, or text, quoted as Go quotes it) or the error of the
+# evaluator, by its kind and its operator or function.
+`
+
+// vector of [vectorsFile]: a tree of the type typ, "integer", "real", or "text", computed under the
+// length limit.
+type vector struct {
+	limit int
+	typ   string
+	tree  *s4qlpb.Expression
+}
+
+// vectorSection of [vectorsFile]: its name, which is a comment line before its vectors, and its
+// vectors. Each section draws from its own generator and seed, so that a section added later
+// changes no line of an earlier one.
+type vectorSection struct {
+	name    string
+	vectors func() []vector
+}
+
+// vectorSections in the order of [vectorsFile]. A new value of an enumeration adds a section at the
+// end, and the sections before never change.
+var vectorSections = []vectorSection{
+	{name: "OPERATOR_NEGATE to OPERATOR_CONCATENATE (1 to 6), FUNCTION_LOWER and FUNCTION_HEX (1 and 2)", vectors: vectorsOfLowerAndHex},
+}
+
+// The trees of the vectors, written from the numbers of the enumerations.
+func vLiteral(v any) *s4qlpb.Expression {
+	var value *s4qlpb.Value
+	switch v := v.(type) {
+	case int64:
+		value = s4qlpb.Value_builder{Integer: new(v)}.Build()
+	case float64:
+		value = s4qlpb.Value_builder{Real: new(v)}.Build()
+	case string:
+		value = s4qlpb.Value_builder{Text: new(v)}.Build()
+	case []byte:
+		value = s4qlpb.Value_builder{Blob: append([]byte{}, v...)}.Build()
+	default:
+		panic(fmt.Sprintf("a literal of type %T", v))
+	}
+	return s4qlpb.Expression_builder{Literal: value}.Build()
+}
+
+func vOperation(number int32, operands ...*s4qlpb.Expression) *s4qlpb.Expression {
+	return s4qlpb.Expression_builder{Operation: s4qlpb.Operation_builder{Operator: new(s4qlpb.Operator(number)), Operands: operands}.Build()}.Build()
+}
+
+func vCall(number int32, argument *s4qlpb.Expression) *s4qlpb.Expression {
+	return s4qlpb.Expression_builder{Call: s4qlpb.Call_builder{Function: new(s4qlpb.Function(number)), Arguments: []*s4qlpb.Expression{argument}}.Build()}.Build()
+}
+
+const (
+	vNegate      = 1
+	vAdd         = 2
+	vSubtract    = 3
+	vMultiply    = 4
+	vDivide      = 5
+	vConcatenate = 6
+	vLower       = 1
+	vHex         = 2
+	// vDefaultLimit is SQLite's default length limit, which s4ql takes too.
+	vDefaultLimit = 1_000_000_000
+)
+
+// vectorsOfLowerAndHex of the first section: every operator on the edges of its operands, in each
+// order of a failing operand before another, and lower, hex, and || at, one below, and one above
+// lowered length limits; and random trees of them.
+func vectorsOfLowerAndHex() []vector {
+	var vs []vector
+	add := func(limit int, typ string, tree *s4qlpb.Expression) {
+		vs = append(vs, vector{limit: limit, typ: typ, tree: tree})
+	}
+	ints := []int64{math.MinInt64, math.MinInt64 + 1, -4611686018427387904, -3037000500, -2, -1, 0, 1, 2, 3037000499, 3037000500,
+		4611686018427387904, math.MaxInt64 - 1, math.MaxInt64}
+	someInts := []int64{math.MinInt64, -1, 0, 1, 3037000500, math.MaxInt64}
+	reals := []float64{0, math.Copysign(0, -1), 0.5, 1, -1, 0.1, 1.5, 9007199254740992, 9223372036854775808, -9223372036854775808, 1e308,
+		math.MaxFloat64, -math.MaxFloat64, math.SmallestNonzeroFloat64, 2.2250738585072014e-308}
+	arithmetic := []int32{vAdd, vSubtract, vMultiply, vDivide}
+
+	// Arithmetic on the edges of its operands, at the default limit.
+	for _, v := range ints {
+		add(vDefaultLimit, "integer", vOperation(vNegate, vLiteral(v)))
+	}
+	for _, v := range reals {
+		add(vDefaultLimit, "real", vOperation(vNegate, vLiteral(v)))
+	}
+	for _, op := range arithmetic {
+		for _, a := range ints {
+			for _, b := range ints {
+				add(vDefaultLimit, "integer", vOperation(op, vLiteral(a), vLiteral(b)))
+			}
+		}
+		for _, a := range reals {
+			for _, b := range reals {
+				add(vDefaultLimit, "real", vOperation(op, vLiteral(a), vLiteral(b)))
+			}
+		}
+		for _, a := range someInts {
+			for _, b := range reals {
+				add(vDefaultLimit, "real", vOperation(op, vLiteral(a), vLiteral(b)))
+				add(vDefaultLimit, "real", vOperation(op, vLiteral(b), vLiteral(a)))
+			}
+		}
+	}
+
+	// The order of two operands that fail: the left fails first.
+	failing := []struct {
+		typ  string
+		tree *s4qlpb.Expression
+	}{
+		{"integer", vOperation(vAdd, vLiteral(int64(math.MaxInt64)), vLiteral(int64(1)))},
+		{"integer", vOperation(vSubtract, vLiteral(int64(math.MinInt64)), vLiteral(int64(1)))},
+		{"integer", vOperation(vMultiply, vLiteral(int64(math.MinInt64)), vLiteral(int64(-1)))},
+		{"integer", vOperation(vDivide, vLiteral(int64(1)), vLiteral(int64(0)))},
+		{"integer", vOperation(vNegate, vLiteral(int64(math.MinInt64)))},
+		{"real", vOperation(vMultiply, vLiteral(1e308), vLiteral(10.0))},
+		{"real", vOperation(vAdd, vLiteral(math.MaxFloat64), vLiteral(math.MaxFloat64))},
+		{"real", vOperation(vDivide, vLiteral(1.5), vLiteral(0.0))},
+	}
+	for _, op := range arithmetic {
+		for _, a := range failing {
+			for _, b := range failing {
+				typ := "integer"
+				if a.typ == "real" || b.typ == "real" {
+					typ = "real"
+				}
+				add(vDefaultLimit, typ, vOperation(op, a.tree, b.tree))
+			}
+			add(vDefaultLimit, a.typ, vOperation(op, a.tree, vLiteral(int64(1))))
+			add(vDefaultLimit, a.typ, vOperation(op, vLiteral(int64(1)), a.tree))
+		}
+	}
+	for _, a := range failing {
+		add(vDefaultLimit, a.typ, vOperation(vNegate, a.tree))
+	}
+
+	// lower, hex, and || at the default limit.
+	texts := []string{"", "a", "A", "Az", "AbC", "ÀÉÎ", "àéî", "ß", "ẞ", "İ", "ǅ", "Σσς", "日本語", "😀", "\t\n\r", `'"`, "x'00'",
+		"MiXeD 123 @[`{", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "Ω≈ç√"}
+	every := make([]byte, 256)
+	for i := range every {
+		every[i] = byte(i)
+	}
+	blobs := [][]byte{{}, {0}, {0xff}, every, {0x7f, 0x80}, {0, 'a', 0}}
+	for _, s := range texts {
+		add(vDefaultLimit, "text", vCall(vLower, vLiteral(s)))
+		add(vDefaultLimit, "text", vCall(vHex, vLiteral(s)))
+		add(vDefaultLimit, "text", vCall(vLower, vCall(vHex, vLiteral(s))))
+		add(vDefaultLimit, "text", vCall(vHex, vCall(vLower, vLiteral(s))))
+	}
+	for _, b := range blobs {
+		add(vDefaultLimit, "text", vCall(vHex, vLiteral(b)))
+		add(vDefaultLimit, "text", vCall(vLower, vCall(vHex, vLiteral(b))))
+		add(vDefaultLimit, "text", vOperation(vConcatenate, vLiteral("m_"), vCall(vLower, vCall(vHex, vLiteral(b)))))
+	}
+	for i, a := range texts {
+		for _, b := range texts[i%3:] {
+			add(vDefaultLimit, "text", vOperation(vConcatenate, vLiteral(a), vLiteral(b)))
+		}
+	}
+
+	// lower, hex, and || at, one below, and one above lowered limits: lower fails for a text as long as
+	// the limit, hex for one at least half as long, and || for a result longer than the limit; a
+	// literal longer than the limit fails before anything is computed.
+	for _, limit := range []int{32, 100} {
+		text := func(n int) string { return "A" + strings.Repeat("b", n-1) }
+		for n := limit - 2; n <= limit+1; n++ {
+			add(limit, "text", vCall(vLower, vLiteral(text(n))))
+			add(limit, "text", vOperation(vConcatenate, vLiteral(text(n/2)), vLiteral(text(n-n/2))))
+			add(limit, "text", vCall(vLower, vOperation(vConcatenate, vLiteral(text(n/2)), vLiteral(text(n-n/2)))))
+			add(limit, "text", vOperation(vConcatenate, vLiteral(""), vLiteral(text(n))))
+		}
+		// Two bytes for each É.
+		for n := limit/2 - 1; n <= limit/2+1; n++ {
+			add(limit, "text", vCall(vLower, vLiteral(strings.Repeat("É", n))))
+		}
+		for n := (limit-1)/2 - 1; n <= (limit-1)/2+2; n++ {
+			add(limit, "text", vCall(vHex, vLiteral(text(n))))
+			add(limit, "text", vCall(vHex, vLiteral(every[:n])))
+			add(limit, "text", vCall(vLower, vCall(vHex, vLiteral(every[256-n:]))))
+		}
+		add(limit, "text", vCall(vHex, vLiteral(every[:limit+1])))
+		// Two operands that are too long: the left fails first.
+		long, longer := vCall(vLower, vLiteral(text(limit))), vCall(vHex, vLiteral(text(limit)))
+		add(limit, "text", vOperation(vConcatenate, long, longer))
+		add(limit, "text", vOperation(vConcatenate, longer, long))
+		add(limit, "text", vOperation(vConcatenate, vOperation(vConcatenate, vLiteral(text(limit)), vLiteral("a")), long))
+	}
+
+	// Random trees of every operator and function on the edges, under the default limit and lowered
+	// ones.
+	r := rand.New(rand.NewPCG(1, 1))
+	var tree func(typ string, depth int) *s4qlpb.Expression
+	tree = func(typ string, depth int) *s4qlpb.Expression {
+		if depth <= 1 || r.IntN(5) == 0 {
+			switch typ {
+			case "integer":
+				return vLiteral(ints[r.IntN(len(ints))])
+			case "real":
+				return vLiteral(reals[r.IntN(len(reals))])
+			case "blob":
+				return vLiteral(blobs[r.IntN(len(blobs))])
+			}
+			return vLiteral(texts[r.IntN(len(texts))])
+		}
+		switch typ {
+		case "integer":
+			if r.IntN(5) == 0 {
+				return vOperation(vNegate, tree("integer", depth-1))
+			}
+			return vOperation(arithmetic[r.IntN(4)], tree("integer", depth-1), tree("integer", depth-1))
+		case "real":
+			if r.IntN(5) == 0 {
+				return vOperation(vNegate, tree("real", depth-1))
+			}
+			left, right := "real", "real"
+			switch r.IntN(4) {
+			case 0:
+				left = "integer"
+			case 1:
+				right = "integer"
+			}
+			return vOperation(arithmetic[r.IntN(4)], tree(left, depth-1), tree(right, depth-1))
+		case "blob":
+			return vLiteral(blobs[r.IntN(len(blobs))])
+		}
+		switch r.IntN(4) {
+		case 0:
+			return vCall(vLower, tree("text", depth-1))
+		case 1:
+			if r.IntN(2) == 0 {
+				return vCall(vHex, tree("blob", depth-1))
+			}
+			return vCall(vHex, tree("text", depth-1))
+		}
+		return vOperation(vConcatenate, tree("text", depth-1), tree("text", depth-1))
+	}
+	for len(vs) < 6000 {
+		typ := []string{"integer", "real", "text"}[r.IntN(3)]
+		t := tree(typ, 2+r.IntN(4))
+		if t.HasLiteral() {
+			continue
+		}
+		add([]int{vDefaultLimit, 32, 100}[r.IntN(3)], typ, t)
+	}
+	return vs
+}
+
+// vectorLine of the vector, with what the engine computes for it.
+func vectorLine(t *testing.T, v vector) string {
+	t.Helper()
+	b, err := format.MarshalExpression(v.tree)
+	is.NotError(t, err)
+	return fmt.Sprintf("%v\t%v\t%x\t%v", v.limit, v.typ, b, vectorResult(t, v.tree, v.limit))
+}
+
+// vectorResult of the tree under the limit, as the engine computes it: "integer", "real", or "text"
+// and the value, as [vectorValue] writes it, or "error" and the error of the evaluator, without its
+// offset, which a tree has none of.
+func vectorResult(t *testing.T, tree *s4qlpb.Expression, limit int) string {
+	t.Helper()
+	v, err := engine.ComputeDefault(tree, limit)
+	if err != nil {
+		ee, ok := errors.AsType[*expr.Error](err)
+		if !ok {
+			t.Fatalf("the engine computes the tree %v with an error that is not of the evaluator: %v", engine.TreeText(tree, vectorText), err)
+		}
+		return "error " + strings.TrimSuffix(ee.Error(), fmt.Sprintf(" (at offset %v)", ee.Span.Start))
+	}
+	return vectorValue(v)
+}
+
+// vectorValue of a value of a tree: its kind and its value, an integer in decimal, a real as Go's
+// shortest text of it, which reads back as the same bits, and text quoted as Go quotes it.
+func vectorValue(v *s4qlpb.Value) string {
+	switch v.WhichKind() {
+	case s4qlpb.Value_Integer_case:
+		return fmt.Sprint("integer ", v.GetInteger())
+	case s4qlpb.Value_Real_case:
+		return realText(v.GetReal())
+	case s4qlpb.Value_Text_case:
+		return "text " + strconv.Quote(v.GetText())
+	}
+	return fmt.Sprint("kind ", v.WhichKind())
+}
+
+// vectorText of a literal of a tree, for a message.
+func vectorText(v *s4qlpb.Value) string {
+	switch v.WhichKind() {
+	case s4qlpb.Value_Blob_case:
+		return blobText(v.GetBlob())
+	}
+	return vectorValue(v)
+}
+
+// vectorTypes are the types of the columns that hold the values of a tree of each type.
+var vectorTypes = map[string]s4qlpb.Type{"integer": s4qlpb.Type_TYPE_INTEGER, "real": s4qlpb.Type_TYPE_REAL, "text": s4qlpb.Type_TYPE_TEXT}
+
+// The operators and the functions of the enumerations, by their numbers, as SQLite's expressions
+// have them. This is the meaning of each number, written once, apart from the tables of the engine.
+var (
+	vectorOperators = map[s4qlpb.Operator]stmt.ExpressionKind{
+		vNegate: stmt.ExprNegate, vAdd: stmt.ExprAdd, vSubtract: stmt.ExprSubtract, vMultiply: stmt.ExprMultiply, vDivide: stmt.ExprDivide,
+		vConcatenate: stmt.ExprConcat,
+	}
+	vectorFunctions = map[s4qlpb.Function]stmt.Function{vLower: stmt.FuncLower, vHex: stmt.FuncHex}
+)
+
+// vectorExpression of the tree, by [vectorOperators] and [vectorFunctions].
+func vectorExpression(t *testing.T, tree *s4qlpb.Expression) stmt.Expression {
+	t.Helper()
+	var operands []stmt.Expression
+	var of []*s4qlpb.Expression
+	switch {
+	case tree.HasLiteral():
+		var v stmt.Value
+		switch l := tree.GetLiteral(); l.WhichKind() {
+		case s4qlpb.Value_Integer_case:
+			v = stmt.Integer(l.GetInteger())
+		case s4qlpb.Value_Real_case:
+			v = stmt.Real(l.GetReal())
+		case s4qlpb.Value_Text_case:
+			v = stmt.Text(l.GetText())
+		case s4qlpb.Value_Blob_case:
+			v = stmt.Blob(l.GetBlob())
+		}
+		return stmt.Expression{Kind: stmt.ExprValue, Value: v}
+	case tree.HasOperation():
+		of = tree.GetOperation().GetOperands()
+	default:
+		of = tree.GetCall().GetArguments()
+	}
+	for _, o := range of {
+		operands = append(operands, vectorExpression(t, o))
+	}
+	if tree.HasCall() {
+		f, ok := vectorFunctions[tree.GetCall().GetFunction()]
+		is.True(t, ok, fmt.Sprint("no meaning for the function ", tree.GetCall().GetFunction()))
+		return stmt.Expression{Kind: stmt.ExprCall, Function: f, Operands: operands}
+	}
+	kind, ok := vectorOperators[tree.GetOperation().GetOperator()]
+	is.True(t, ok, fmt.Sprint("no meaning for the operator ", tree.GetOperation().GetOperator()))
+	return stmt.Expression{Kind: kind, Operands: operands}
+}
+
+// vectorOfSQLite checks the result that the engine gives for the vector v, as [vectorResult]
+// writes it, against SQLite, on oracles under the limit of v, without one for the walk of
+// [stmttest.ConstantFailure]: what is wrong, or "". A value must be SQLite's value of the
+// expression of the tree, as [vectorExpression] reads it and [stmttest.ExpressionText] writes it,
+// of the same kind and the same bits, of the type of the tree, and the walk must find no quirk on
+// the way to it. A text that is too long must be SQLite's `string or blob too big`, and, unless a
+// literal of the tree is longer than the limit, which fails before anything is computed, at the
+// call or the concatenation where the walk finds it, from SQLite's lengths of its operands.
+// An evaluation error must be the first operator, in s4ql's order, whose result in SQLite shows the
+// quirk of its kind, as the walk finds it, and SQLite's value of the whole tree must be one that
+// s4ql refuses: of a tree of integers a real or NULL, and NULL for a division by zero.
+func vectorOfSQLite(t *testing.T, v vector, result string, o *oracle, walk func(src string, args []any) ([]string, error)) string {
+	t.Helper()
+	e := vectorExpression(t, v.tree)
+	text, args := stmttest.ExpressionText(e, nil)
+	// The name of the column is its alias, and not the text of the expression, which SQLite refuses
+	// as too big where it is longer than the limit.
+	a := o.run(t, "select "+text+" as v", args...)
+	var value string
+	if a.err == "" {
+		is.Equal(t, 1, len(a.rows))
+		switch row := a.rows[0]; {
+		case row == "null", strings.HasPrefix(row, "real "):
+			value = row
+		case strings.HasPrefix(row, `"`):
+			value = "text " + row
+		default:
+			value = "integer " + row
+		}
+	}
+	failure := func(limit int) *stmttest.Failure {
+		t.Helper()
+		f, err := stmttest.ConstantFailure(&stmt.Update{Set: []stmt.Assignment{{Value: stmt.Term{Expression: e}}}}, nil, limit, walk)
+		is.NotError(t, err)
+		return f
+	}
+	message, failed := strings.CutPrefix(result, "error ")
+	if !failed {
+		switch f := failure(v.limit); {
+		case a.err != "" || value != result:
+			return fmt.Sprintf("SQLite gives %v%v", a.err, value)
+		case !strings.HasPrefix(result, v.typ+" "):
+			return "the value is not of the type of the tree"
+		case f != nil:
+			// SQLite's value passes through a result that s4ql refuses, such as an overflow that a later
+			// operator makes a real, or an infinity that a division makes 0.
+			return fmt.Sprintf("SQLite shows the quirk of %v in %v on the way", f.Kind, f.Op)
+		}
+		return ""
+	}
+	if strings.HasPrefix(message, expr.ErrTooLong.Error()) {
+		if a.err != tooBig {
+			return fmt.Sprintf("SQLite gives %v%v, and not %v", a.err, value, tooBig)
+		}
+		if strings.HasSuffix(message, " in a literal") {
+			if !vectorLongLiteral(v.tree, v.limit) {
+				return "no literal of the tree is longer than the limit"
+			}
+			return ""
+		}
+	}
+	limit := 0
+	if strings.HasPrefix(message, expr.ErrTooLong.Error()) {
+		limit = v.limit
+	}
+	f := failure(limit)
+	if f == nil {
+		return "SQLite shows no quirk of an operator"
+	}
+	if due := strings.TrimSuffix((&expr.Error{Kind: f.Kind, Op: f.Op, Function: f.Function}).Error(), " (at offset 0)"); due != message {
+		return fmt.Sprintf("SQLite shows the quirk of %q first", due)
+	}
+	if f.Kind == expr.ErrTooLong {
+		return ""
+	}
+	switch {
+	case a.err != "":
+		return fmt.Sprintf("SQLite gives %v", a.err)
+	case v.typ == "integer" && value != "null" && !strings.HasPrefix(value, "real "),
+		f.Kind == expr.ErrDivisionByZero && value != "null":
+		return fmt.Sprintf("SQLite computes the tree to %v, which s4ql does not refuse", value)
+	}
+	return ""
+}
+
+// vectorLongLiteral reports whether a text or a blob literal of the tree is longer than limit bytes.
+func vectorLongLiteral(tree *s4qlpb.Expression, limit int) bool {
+	if l := tree.GetLiteral(); l != nil {
+		return len(l.GetText()) > limit || len(l.GetBlob()) > limit
+	}
+	return slices.ContainsFunc(slices.Concat(tree.GetOperation().GetOperands(), tree.GetCall().GetArguments()), func(o *s4qlpb.Expression) bool {
+		return vectorLongLiteral(o, limit)
+	})
+}
+
+// vectorLines of the file at path, each as it is, and the lines that are vectors.
+func vectorLines(t *testing.T, path string) (all, vectors []string) {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	is.NotError(t, err)
+	all = strings.SplitAfter(string(b), "\n")
+	for _, line := range all {
+		if line != "" && !strings.HasPrefix(line, "#") {
+			vectors = append(vectors, strings.TrimSuffix(line, "\n"))
+		}
+	}
+	return all, vectors
+}
+
+// TestDefault_vectors computes every tree of [vectorsFile], which a reader takes for a column of its
+// type, and compares with the value or the error that the line records: a line that fails is a
+// change of the meaning of a stored operator or function.
+func TestDefault_vectors(t *testing.T) {
+	t.Run("should compute every tree of the vectors to the value or the error that it records", func(t *testing.T) {
+		_, lines := vectorLines(t, vectorsFile)
+		is.True(t, len(lines) > 1000, fmt.Sprint(len(lines), " vectors"))
+		operators, functions := map[s4qlpb.Operator]bool{}, map[s4qlpb.Function]bool{}
+		var walk func(e *s4qlpb.Expression)
+		walk = func(e *s4qlpb.Expression) {
+			for _, o := range slices.Concat(e.GetOperation().GetOperands(), e.GetCall().GetArguments()) {
+				walk(o)
+			}
+			if e.HasOperation() {
+				operators[e.GetOperation().GetOperator()] = true
+			}
+			if e.HasCall() {
+				functions[e.GetCall().GetFunction()] = true
+			}
+		}
+		failed := 0
+		for n, line := range lines {
+			fields := strings.Split(line, "\t")
+			is.Equal(t, 4, len(fields), line)
+			limit, err := strconv.Atoi(fields[0])
+			is.NotError(t, err, line)
+			b, err := hex.DecodeString(fields[2])
+			is.NotError(t, err, line)
+			tree, err := format.UnmarshalDefault(vectorTypes[fields[1]], b)
+			is.NotError(t, err, line)
+			walk(tree)
+			if got := vectorResult(t, tree, limit); got != fields[3] {
+				failed++
+				if failed <= 20 {
+					t.Errorf("vector %v, %v under the limit %v: the engine gives %v, and the vector records %v", n+1, engine.TreeText(tree, vectorText), limit, got, fields[3])
+				}
+			}
+		}
+		is.Equal(t, 0, failed, "vectors whose meaning changed")
+		// Each value of the enumerations has vectors.
+		for number, name := range s4qlpb.Operator_name {
+			is.Equal(t, number != 0, operators[s4qlpb.Operator(number)], name)
+		}
+		for number, name := range s4qlpb.Function_name {
+			is.Equal(t, number != 0, functions[s4qlpb.Function(number)], name)
+		}
+	})
+}
+
+// TestDefault_vectorsOfSQLite draws the vectors of [vectorSections], checks the result that the
+// engine computes for each against SQLite, as [vectorOfSQLite] says, and compares them with
+// [vectorsFile], which must be exactly what they draw. With -vectors it writes the file again, which
+// it refuses where a line that the file holds would change or go: a section is only added at the end.
+func TestDefault_vectorsOfSQLite(t *testing.T) {
+	oracles := map[int]*oracle{}
+	unlimited := newOracle(t)
+	walk := func(src string, args []any) ([]string, error) {
+		a := unlimited.run(t, src, args...)
+		if a.err != "" {
+			return nil, errors.New(a.err)
+		}
+		return a.rows, nil
+	}
+	lines := []string{vectorsHeader}
+	counts := map[string]int{}
+	for _, s := range vectorSections {
+		lines = append(lines, "#\n", "# "+s.name+"\n")
+		for _, v := range s.vectors() {
+			o, ok := oracles[v.limit]
+			if !ok {
+				o = newOracleLimited(t, v.limit)
+				oracles[v.limit] = o
+			}
+			line := vectorLine(t, v)
+			result := line[strings.LastIndex(line, "\t")+1:]
+			if why := vectorOfSQLite(t, v, result, o, walk); why != "" {
+				t.Errorf("%v under the limit %v: the engine gives %v, and %v", engine.TreeText(v.tree, vectorText), v.limit, result, why)
+			}
+			counts[strings.Fields(result)[0]+" "+v.typ]++
+			lines = append(lines, line+"\n")
+		}
+	}
+	t.Log("vectors by their result and the type of their tree:", counts)
+	if t.Failed() {
+		return
+	}
+	want := strings.Join(lines, "")
+	if !*writeVectors {
+		all, _ := vectorLines(t, vectorsFile)
+		is.True(t, strings.Join(all, "") == want, vectorsFile+" is not what the sections draw: write it again with -vectors, which only adds lines")
+		return
+	}
+	// The vectors before stay, each as it is and in its place, and new sections follow them. Only the
+	// first writing of the file finds none.
+	var before []string
+	if _, err := os.Stat(vectorsFile); err == nil {
+		_, before = vectorLines(t, vectorsFile)
+	}
+	after := strings.Split(strings.TrimSuffix(want, "\n"), "\n")
+	after = slices.DeleteFunc(after, func(line string) bool { return strings.HasPrefix(line, "#") })
+	for i, line := range before {
+		if i >= len(after) || after[i] != line {
+			t.Fatalf("vector %v of %v would change or go, %q: a stored meaning never changes", i+1, vectorsFile, line)
+		}
+	}
+	is.NotError(t, os.WriteFile(vectorsFile, []byte(want), 0o644))
+}
+
+var (
+	defaultSeed  = flag.Uint64("defaultseed", 0, "first seed of TestDifferential_defaults, in place of its own seeds; it then checks no count")
+	defaultSeeds = flag.Int("defaultseeds", 400, "seeds of TestDifferential_defaults, a tenth under -short, the race detector, or the address sanitizer")
+)
+
+// dnode is a node of the text of a default that [defaultGenerator] writes: a literal, of the kind
+// "integer", "real", "text", or "blob", with its text, or an operator or a function, of the kind
+// "neg", "+", "-", "*", "/", "||", "lower", or "hex", of its operands.
+type dnode struct {
+	kind  string
+	src   string
+	zero  bool
+	kids  []*dnode
+	paren bool
+}
+
+// precedence of the node as an operand, by SQLite's grammar: a literal and a call bind tightest.
+func (n *dnode) precedence() int {
+	switch n.kind {
+	case "+", "-":
+		return 1
+	case "*", "/":
+		return 2
+	case "||":
+		return 3
+	case "neg":
+		return 4
+	}
+	return 5
+}
+
+// text of the node in SQL, with the parentheses that its operands need, and those that it asks for.
+func (n *dnode) text() string {
+	switch n.kind {
+	case "integer", "real", "text", "blob":
+		return n.src
+	case "neg":
+		// The operand of a negation is an operator, which needs parentheses after the -.
+		return "-(" + n.kids[0].text() + ")"
+	case "lower", "hex":
+		return n.kind + "(" + n.kids[0].text() + ")"
+	}
+	l, r := n.kids[0], n.kids[1]
+	ls, rs := l.text(), r.text()
+	if l.precedence() < n.precedence() || l.paren && l.precedence() < 5 {
+		ls = "(" + ls + ")"
+	}
+	if r.precedence() <= n.precedence() || r.paren && r.precedence() < 5 {
+		rs = "(" + rs + ")"
+	}
+	return ls + " " + n.kind + " " + rs
+}
+
+// defaultGenerator writes the defaults and the statements of [TestDifferential_defaults] from its
+// random numbers. With long, it writes texts long enough for a length limit of
+// [stmttest.LengthLimit] now and then.
+type defaultGenerator struct {
+	r    *rand.Rand
+	long bool
+}
+
+// Edges of the literals of a default, beside those of [stmttest.ValueOf]: the integers at the limits
+// of 64 bits and of their products, the reals at the edges of finite and of 2⁶³, and texts with
+// letters outside ASCII, in both cases.
+var (
+	defaultIntegers = []int64{math.MinInt64, math.MinInt64 + 1, -3037000500, -1, 1, 2, 3037000499, 3037000500, 4611686018427387904, math.MaxInt64 - 1, math.MaxInt64}
+	defaultReals    = []string{"1e308", "1.7976931348623157e308", "5e-324", "0.5", ".5", "5.", "1E2", "9223372036854775808.0", "9007199254740993.0", "0.1"}
+	defaultTexts    = []string{"", "AbC", "ÆØÅ", "ß", "İ", "ǅ", "Σσς", "日本語", "it's", "x'00'", "--", "/*"}
+)
+
+// literal of the type, which is not NULL.
+func (g *defaultGenerator) literal(typ string) *dnode {
+	r := g.r
+	var v stmt.Value
+	switch typ {
+	case "integer":
+		switch r.IntN(3) {
+		case 0:
+			v = stmt.Integer(defaultIntegers[r.IntN(len(defaultIntegers))])
+		case 1:
+			v = stmttest.ValueOf(r, stmt.TypeInteger)
+		default:
+			v = stmt.Integer(r.IntN(2000) - 1000)
+		}
+	case "real":
+		if r.IntN(3) == 0 {
+			src := defaultReals[r.IntN(len(defaultReals))]
+			if r.IntN(4) == 0 {
+				src = "-" + src
+			}
+			return &dnode{kind: "real", src: src}
+		}
+		v = stmttest.ValueOf(r, stmt.TypeReal)
+	case "text":
+		v = stmt.Text(defaultTexts[r.IntN(len(defaultTexts))])
+		switch {
+		case g.long && r.IntN(4) == 0:
+			v = stmt.Text(strings.Repeat("Ab", 25+r.IntN(100)))
+		case r.IntN(2) == 0:
+			v = stmttest.ValueOf(r, stmt.TypeText)
+		}
+	case "blob":
+		v = stmttest.ValueOf(r, stmt.TypeBlob)
+	}
+	src, value := stmttest.Literal(r, v)
+	zero := false
+	switch value := value.(type) {
+	case stmt.Integer:
+		zero = value == 0
+	case stmt.Real:
+		zero = value == 0
+	}
+	return &dnode{kind: typ, src: src, zero: zero}
+}
+
+// expression of the type, at most depth deep, of the grammar of a default: arithmetic of integers,
+// and of reals with integers among them, and ||, lower, and hex of texts and of blobs. A divisor is
+// never a literal zero, which the statement pass refuses, and is now and then a difference that is
+// zero.
+func (g *defaultGenerator) expression(typ string, depth int) *dnode {
+	r := g.r
+	if depth <= 1 || r.IntN(5) == 0 || typ == "blob" {
+		return g.literal(typ)
+	}
+	paren := r.IntN(3) == 0
+	switch typ {
+	case "integer", "real":
+		if r.IntN(6) == 0 {
+			// A - before a number is the number, and before a second sign or before parentheses around a
+			// number the statement pass refuses it.
+			x := g.expression(typ, depth-1)
+			if x.kids == nil {
+				return x
+			}
+			return &dnode{kind: "neg", kids: []*dnode{x}, paren: paren}
+		}
+		left, right := typ, typ
+		if typ == "real" {
+			switch r.IntN(4) {
+			case 0:
+				left = "integer"
+			case 1:
+				right = "integer"
+			}
+		}
+		op := []string{"+", "-", "*", "/"}[r.IntN(4)]
+		n := &dnode{kind: op, kids: []*dnode{g.expression(left, depth-1), g.expression(right, depth-1)}, paren: paren}
+		if op == "/" && (n.kids[1].zero || r.IntN(8) == 0) {
+			x := g.literal(right)
+			n.kids[1] = &dnode{kind: "-", kids: []*dnode{x, x}, paren: true}
+		}
+		return n
+	}
+	switch r.IntN(4) {
+	case 0:
+		return &dnode{kind: "lower", kids: []*dnode{g.expression("text", depth-1)}}
+	case 1:
+		of := "text"
+		if r.IntN(2) == 0 {
+			of = "blob"
+		}
+		return &dnode{kind: "hex", kids: []*dnode{g.expression(of, depth-1)}}
+	}
+	switch {
+	case g.long && r.IntN(8) == 0:
+		// Eight times the bytes of a text around an eighth of the length limit, at its edge: a default
+		// that is short in the cache, and too long now and then.
+		src, _ := stmttest.Literal(r, stmt.Text(strings.Repeat("a", stmttest.LengthLimit/8-8+r.IntN(16))))
+		n := &dnode{kind: "text", src: src}
+		for range 3 {
+			n = &dnode{kind: "hex", kids: []*dnode{n}}
+		}
+		return n
+	case g.long && r.IntN(3) == 0:
+		return &dnode{kind: "hex", kids: []*dnode{g.expression("text", depth-1)}}
+	}
+	return &dnode{kind: "||", kids: []*dnode{g.expression("text", depth-1), g.expression("text", depth-1)}, paren: paren}
+}
+
+// dcolumn of the table of [TestDifferential_defaults].
+type dcolumn struct {
+	name, typ, decl string
+	notNull, key    bool
+	// dflt is the default, or nil for none, and literal reports whether it is written without
+	// parentheses, and null whether it is DEFAULT NULL.
+	dflt          *dnode
+	literal, null bool
+}
+
+// table of 2 to 5 columns of every type, one of them the key, each with a default that is an
+// expression, a literal, NULL, or none, and the create table that makes it.
+func (g *defaultGenerator) table() ([]*dcolumn, string) {
+	r := g.r
+	decls := map[string][]string{"integer": {"int", "integer"}, "real": {"real"}, "text": {"text"}, "blob": {"blob"}}
+	types := []string{"integer", "real", "text", "blob"}
+	n := 2 + r.IntN(4)
+	key := r.IntN(n)
+	var columns []*dcolumn
+	var defs []string
+	for k := range n {
+		c := &dcolumn{name: fmt.Sprint("c", k), typ: types[r.IntN(4)], key: k == key, notNull: r.IntN(3) == 0}
+		if c.key {
+			c.typ = types[r.IntN(3)]
+		}
+		c.decl = decls[c.typ][r.IntN(len(decls[c.typ]))]
+		switch r.IntN(10) {
+		case 0:
+		case 1:
+			if !c.key && !c.notNull && r.IntN(2) == 0 {
+				c.null = true
+			} else {
+				c.dflt, c.literal = g.literal(c.typ), true
+			}
+		default:
+			c.dflt = g.expression(c.typ, 2+r.IntN(7))
+		}
+		def := c.name + " " + c.decl
+		if c.key {
+			def += " primary key"
+		}
+		if c.notNull {
+			def += " not null"
+		}
+		switch {
+		case c.null:
+			def += " default null"
+		case c.literal:
+			def += " default " + c.dflt.src
+		case c.dflt != nil:
+			def += " default (" + c.dflt.text() + ")"
+		}
+		columns = append(columns, c)
+		defs = append(defs, def)
+	}
+	return columns, "create table t (" + strings.Join(defs, ", ") + ") strict, without rowid"
+}
+
+// dinsert is an insert that [defaultGenerator.insert] writes.
+type dinsert struct {
+	call stmttest.Call
+	// computed are the types of the defaults that are expressions of the columns that it leaves out.
+	computed []string
+	// key is the argument of the key that it gives, or nil.
+	key any
+	// excluded reports whether it is an upsert with DO UPDATE that sets a column whose default it
+	// computes to excluded of it.
+	excluded bool
+}
+
+// insert into the table of the columns: each column left out, given, or given NULL, a key given from
+// keys, a new one or one that the table may hold; now and then an upsert with DO NOTHING or with DO
+// UPDATE that sets columns to excluded ones; and now and then RETURNING.
+func (g *defaultGenerator) insert(columns []*dcolumn, keys *int) dinsert {
+	r := g.r
+	var d dinsert
+	var names, values []string
+	var out []*dcolumn
+	var key *dcolumn
+	for _, c := range columns {
+		if c.key {
+			key = c
+		}
+		how := r.IntN(3)
+		switch {
+		case c.key && c.dflt == nil && !c.null:
+			how = 1
+		case how == 2 && (c.key || c.notNull) && r.IntN(4) > 0:
+			// NULL for a column that does not take it, now and then.
+			how = r.IntN(2)
+		}
+		switch how {
+		case 0:
+			out = append(out, c)
+			continue
+		case 2:
+			names, values = append(names, c.name), append(values, "null")
+			continue
+		}
+		names = append(names, c.name)
+		var v stmt.Value
+		if c.key {
+			k := *keys
+			if r.IntN(4) > 0 {
+				*keys++
+				k = *keys
+			} else {
+				k = r.IntN(k + 1)
+			}
+			v = map[string]stmt.Value{"integer": stmt.Integer(k), "real": stmt.Real(float64(k) + 0.5), "text": stmt.Text(fmt.Sprint("k", k))}[c.typ]
+			d.key = stmttest.Argument(v)
+		} else {
+			v = stmttest.ValueOf(r, map[string]stmt.Type{"integer": stmt.TypeInteger, "real": stmt.TypeReal, "text": stmt.TypeText, "blob": stmt.TypeBlob}[c.typ])
+		}
+		if r.IntN(3) == 0 {
+			values, d.call.Args = append(values, "?"), append(d.call.Args, stmttest.Argument(v))
+			continue
+		}
+		src, _ := stmttest.Literal(r, v)
+		values = append(values, src)
+	}
+	if len(names) == 0 {
+		// An insert names a column at least, so the last one that is not the key is given NULL.
+		c := columns[len(columns)-1]
+		if c.key {
+			c = columns[0]
+		}
+		names, values = []string{c.name}, []string{"null"}
+		out = slices.DeleteFunc(out, func(o *dcolumn) bool { return o == c })
+	}
+	computes := func(c *dcolumn) bool {
+		return slices.Contains(out, c) && c.dflt != nil && !c.literal && c.dflt.kids != nil
+	}
+	for _, c := range out {
+		if computes(c) {
+			d.computed = append(d.computed, c.typ)
+		}
+	}
+	src := "insert into t (" + strings.Join(names, ", ") + ") values (" + strings.Join(values, ", ") + ")"
+	switch r.IntN(5) {
+	case 0:
+		src += " on conflict (" + key.name + ") do nothing"
+	case 1, 2:
+		var set []string
+		for _, c := range columns {
+			if c.key || len(set) > 0 && r.IntN(2) == 0 {
+				continue
+			}
+			// The column, excluded of it, or arithmetic or || of excluded of it and an expression of its
+			// type, which may fail, after the defaults of the row.
+			value := "excluded." + c.name
+			switch {
+			case c.typ == "blob" || r.IntN(3) > 0:
+				d.excluded = d.excluded || computes(c)
+			case r.IntN(2) == 0:
+				value = g.expression(c.typ, 3).text()
+			default:
+				op := "||"
+				if c.typ != "text" {
+					op = []string{"+", "-", "*", "/"}[r.IntN(4)]
+				}
+				n := &dnode{kind: op, kids: []*dnode{{kind: c.typ, src: value}, g.expression(c.typ, 3)}}
+				if n.kids[1].zero {
+					n.kids[1] = &dnode{kind: "-", kids: []*dnode{n.kids[1], n.kids[1]}}
+				}
+				value = n.text()
+			}
+			set = append(set, c.name+" = "+value)
+		}
+		if len(set) > 0 {
+			src += " on conflict (" + key.name + ") do update set " + strings.Join(set, ", ")
+		}
+	}
+	d.call.Query = r.IntN(2) == 0
+	if d.call.Query {
+		src += " returning *"
+	}
+	d.call.Src, d.call.Supported = src, true
+	return d
+}
+
+// differentialDefaults runs the statements that [defaultGenerator] writes from the seed on the pair
+// of the engine and SQLite, as [pair.step] judges them, and gives the first failure, with the
+// statements before it, or "": a create table, eight inserts, a restart of the instance on its
+// cache, four inserts, a replay of the log into an empty cache, and four inserts, with the state of
+// the instance compared with SQLite's after each restart and at the end, and that of the pair's
+// other instance at the end. A create table that fails is drawn again, up to three times. A seed
+// that is odd runs under the length limit [stmttest.LengthLimit], with long texts. It counts in the
+// tally y, under "reached: ", each default that is an expression of a create table that succeeds,
+// by its type and its column, and each insert that computes one, by its outcome and the types of
+// the defaults, by its kind, by the restart before it, and an upsert that sets a column to excluded
+// of a default that it computes on a row that exists.
+func differentialDefaults(t *testing.T, seed uint64, y tally) string {
+	t.Helper()
+	g := &defaultGenerator{r: rand.New(rand.NewPCG(seed, 0xdef))}
+	limit := 0
+	if seed%2 == 1 {
+		limit, g.long = stmttest.LengthLimit, true
+	}
+	i := newInstanceDirected(t, generatedOptions(), limit, seed)
+	defer i.close()
+	p := newPair(t, i, y)
+	defer p.other.close()
+	var log []string
+	fail := func(format string, args ...any) string {
+		return fmt.Sprintf("seed %v, after\n%v\n%v", seed, strings.Join(log, "\n"), fmt.Sprintf(format, args...))
+	}
+	var columns []*dcolumn
+	for range 3 {
+		var create string
+		columns, create = g.table()
+		log = append(log, create)
+		if _, err := stmt.Check(create); err != nil {
+			return fail("the statement pass refuses the create table: %v", err)
+		}
+		if failure := p.step(stmttest.Call{Src: create, Supported: true}); failure != "" {
+			return fail("%v", failure)
+		}
+		if p.last.err == "" {
+			break
+		}
+		p.count("create table that fails: " + messageKind(p.last.err))
+	}
+	if p.last.err != "" {
+		return ""
+	}
+	for _, c := range columns {
+		if c.dflt != nil && !c.literal && c.dflt.kids != nil {
+			p.count(fmt.Sprintf("create table with a default expression of %v on %v", c.typ, map[bool]string{true: "the key", false: map[bool]string{true: "a column that does not take NULL", false: "a column that takes NULL"}[c.notNull]}[c.key]))
+		}
+	}
+	var key string
+	for _, c := range columns {
+		if c.key {
+			key = c.name
+		}
+	}
+	keys := 0
+	for round, inserts := range []int{8, 4, 4} {
+		after := ""
+		if round > 0 {
+			empty := round == 2
+			after = map[bool]string{false: " after a restart on the cache", true: " after a replay into an empty cache"}[empty]
+			log = append(log, fmt.Sprint("-- restart, with an empty cache: ", empty))
+			i.restart(empty, generatedOptions())
+			if got, want := i.state(), p.o.state(t); got != want {
+				return fail("after the restart the engine holds\n%v\nand SQLite\n%v", got, want)
+			}
+		}
+		for range inserts {
+			d := g.insert(columns, &keys)
+			log = append(log, fmt.Sprintf("%v -- with %#v", d.call.Src, d.call.Args))
+			exists := false
+			if d.excluded && d.key != nil {
+				exists = slices.Equal(p.o.run(t, "select count(*) from t where "+key+" = ?", d.key).rows, []string{"1"})
+			}
+			if failure := p.step(d.call); failure != "" {
+				return fail("%v", failure)
+			}
+			if len(d.computed) == 0 {
+				continue
+			}
+			outcome := "ok"
+			switch got := p.last; {
+			case got.dflt != nil:
+				outcome = "evaluation error"
+				p.count("insert whose default expression fails: " + strings.TrimPrefix(got.dflt.Err.Kind.Error(), "s4ql: "))
+			case got.err != "":
+				outcome = "fails with " + messageKind(got.err)
+			}
+			kind := "insert"
+			switch s, _ := stmt.Check(d.call.Src); {
+			case s.(*stmt.Insert).Conflict.Action == stmt.DoUpdate:
+				kind = "upsert with DO UPDATE"
+			case s.(*stmt.Insert).Conflict.Present():
+				kind = "upsert with DO NOTHING"
+			}
+			if d.call.Query {
+				kind += " and RETURNING"
+			}
+			// An evaluation error is counted by the type of the column whose default fails, and every other
+			// outcome by the type of each default that the insert computes.
+			types := d.computed
+			if p.last.dflt != nil {
+				at := slices.IndexFunc(columns, func(c *dcolumn) bool { return c.name == p.last.dflt.Column })
+				types = []string{columns[at].typ}
+			}
+			slices.Sort(types)
+			for _, typ := range slices.Compact(types) {
+				p.count(fmt.Sprintf("insert that computes a default expression of %v: %v", typ, outcome))
+			}
+			p.count(fmt.Sprintf("%v that computes a default expression: %v", kind, outcome))
+			if after != "" {
+				p.count(fmt.Sprintf("insert that computes a default expression%v: %v", after, outcome))
+			}
+			if exists {
+				p.count("upsert with DO UPDATE that sets a column to excluded of a default expression on a row that exists: " + outcome)
+			}
+		}
+	}
+	want := p.o.state(t)
+	if got := i.state(); got != want {
+		return fail("at the end the engine holds\n%v\nand SQLite\n%v", got, want)
+	}
+	if got := p.other.state(); got != want {
+		return fail("at the end the other engine holds\n%v\nand SQLite\n%v", got, want)
+	}
+	return ""
+}
+
+// TestDifferential_defaults runs tables with random defaults of the grammar of a default, and
+// inserts into them that compute the defaults, on the engine and on SQLite, as
+// [differentialDefaults] says, for each of -defaultseeds seeds. The pair compares every answer with
+// SQLite's, and judges an insert whose default fails by [pair.checkDefault]: from SQLite's results
+// for the operators of the default, apart from the engine's evaluator.
+//
+// What the run reaches with the default flags is in testdata/reached/TestDifferential_defaults.tsv,
+// for the kinds of testdata/reached/TestDifferential_defaults.kinds, as for [TestDifferential]: each
+// kind at least a third as often as when the file was written, the excuses exactly, and the totals
+// at least the numbers of the kinds, which are written by hand. After a change of the generator,
+// S4QL_RECOUNT=1 writes the counts again. With more -defaultseeds, the run checks the least numbers
+// alone. With -defaultseed, the run replays -defaultseeds seeds from that one, and checks no count.
+func TestDifferential_defaults(t *testing.T) {
+	replayed := flagSet("defaultseed")
+	n := *defaultSeeds
+	if slow() && !replayed {
+		n /= 10
+	}
+	runs := map[string]tally{"default limit": {}, "lowered limit": {}}
+	failed := 0
+	for s := range uint64(n) {
+		s += *defaultSeed
+		if failure := differentialDefaults(t, s, runs[map[bool]string{false: "default limit", true: "lowered limit"}[s%2 == 1]]); failure != "" {
+			t.Error(failure)
+			if failed++; failed == 10 {
+				t.Fatal("ten seeds failed, and the run stops")
+			}
+		}
+	}
+	for name, y := range runs {
+		var lines []string
+		for kind, count := range y {
+			lines = append(lines, fmt.Sprintf("%v\t%v", count, kind))
+		}
+		slices.Sort(lines)
+		t.Logf("%v:\n%v", name, strings.Join(lines, "\n"))
+	}
+	if failed > 0 {
+		return
+	}
+	const doc = "What TestDifferential_defaults of the engine reaches in its full run, by the length limit."
+	switch full := !slow() && !replayed; {
+	case full && atDefault("defaultseeds"):
+		checkReached(t, doc, []string{"default limit", "lowered limit"}, runs, false)
+	case full && n > flagDefault("defaultseeds"):
+		checkReached(t, doc, []string{"default limit", "lowered limit"}, runs, true)
+	default:
+		noRecount(t)
+	}
 }

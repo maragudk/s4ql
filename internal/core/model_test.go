@@ -534,9 +534,9 @@ func (m *mtx) create(ct *s4qlpb.CreateTable) bool {
 		return false
 	}
 	for i, c := range ct.GetColumns() {
-		if d := c.GetDefault(); d.HasReal() && d.GetReal() == 0 && math.Signbit(d.GetReal()) {
+		if d := c.GetDefault().GetLiteral(); d.HasReal() && d.GetReal() == 0 && math.Signbit(d.GetReal()) {
 			ct = proto.CloneOf(ct)
-			ct.GetColumns()[i].SetDefault(row(0.0)[0])
+			ct.GetColumns()[i].SetDefault(literal(row(0.0)[0]))
 		}
 	}
 	m.now.tables[foldName(ct.GetTable())] = &mtable{create: ct, rows: map[string][]*s4qlpb.Value{}}
@@ -876,8 +876,24 @@ func cacheDump(path string) (position format.Name, state map[string][]string, er
 				column.Nullable = new(true)
 			}
 			if s.ColumnType(4) != sqlite.TypeNull {
-				if qerr := query("select "+s.ColumnText(4), func(s *sqlite.Stmt) { column.Default = columnValue(s, 0) }); qerr != nil {
-					err = fmt.Errorf("the default %v of the column %v of the table %v: %w", s.ColumnText(4), s.ColumnText(0), name, qerr)
+				// A default that is an operation or a call is declared as a call that SQLite cannot compute and the
+				// bytes of the tree as a blob literal, which SQLite reads here without the call, and
+				// which are read as the Protocol Buffers message that they are. No other default holds a
+				// call, so for any other text the prefix is not there to trim.
+				dflt := s.ColumnText(4)
+				blob := strings.TrimPrefix(dflt, "abs(-9223372036854775808) || ")
+				if qerr := query("select "+blob, func(s *sqlite.Stmt) {
+					if blob == dflt {
+						column.Default = s4qlpb.Expression_builder{Literal: columnValue(s, 0)}.Build()
+						return
+					}
+					e := &s4qlpb.Expression{}
+					if uerr := proto.Unmarshal(columnValue(s, 0).GetBlob(), e); uerr != nil || e.WhichKind() == s4qlpb.Expression_Literal_case || s.ColumnType(0) != sqlite.TypeBlob {
+						err = fmt.Errorf("the default %v of the column %v of the table %v is no tree: %v", dflt, *column.Name, name, uerr)
+					}
+					column.Default = e
+				}); qerr != nil {
+					err = fmt.Errorf("the default %v of the column %v of the table %v: %w", dflt, s.ColumnText(0), name, qerr)
 				}
 			}
 			ct.Columns = append(ct.Columns, column.Build())

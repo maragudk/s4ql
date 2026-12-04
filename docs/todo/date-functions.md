@@ -44,7 +44,7 @@ Each refusal below has a message of its own and comes before any value is comput
 - `function other than lower, hex, or strftime` for every other function. It was `function other than lower or hex`.
 - **Inside a call,** the format is refused first, then the time value, then the first modifier: `strftime(1, 'x')` is `number as an argument`, and `strftime('%Y', 'now()', 'utc')` is `time value other than 'now'`.
 - **A format of another type** is refused as for `lower`. The pass gives `number as an argument`, `NULL as an argument`, and `blob as an argument` for a literal. The evaluator gives `argument 1 in a call of strftime, which is an integer`, and the same for a real and a blob, and `column of type INT in a call of strftime`, and the same for INTEGER, REAL, and BLOB. SQLite writes such a format as text.
-- **The other places keep their refusals:** `function call` in `values`, `result column other than a column or *` in `returning`, `DEFAULT of an expression` in a `default`, and `index on an expression` in an index.
+- **The other places keep their refusals:** `function call` in `values`, `result column other than a column or *` in `returning`, `function that a DEFAULT does not take` in a `default`, and `index on an expression` in an index.
 - **SQLite's errors.** A syntax error is SQLite's, such as `incomplete input` for `select strftime('%Y', 'now'`. SQLite has no error for the number of arguments of `strftime` below 1,001. With 1,001 it gives `too many arguments on function strftime`, but the pass has refused the third argument first.
 
 ### How it is checked
