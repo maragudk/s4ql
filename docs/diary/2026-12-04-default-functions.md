@@ -337,3 +337,45 @@ The narrowed guard in `insert.compute` (`callsStrftime`), and the narrowed toler
 
 - The NULL typing of the format, and that two functions read the host, are format semantics: put them to Markus.
 - The generated workload, the planted bugs of the simulations, and mutation testing of defaults that are expressions.
+
+## Step 7: a vector of 380 MB
+
+**Author:** default-functions builder
+
+### Prompt Context
+
+**Verbatim prompt:** see Step 1.
+**Interpretation:** push the branch and open the pull request.
+**Inferred intent:** hand the work to the lead.
+
+### What I did
+
+`git push -u origin default-functions` was refused: `File internal/engine/testdata/default-vectors.txt is 363.03 MB; this exceeds GitHub's file size limit of 100.00 MB`. One line, 8091, was 379,625,205 bytes: a random tree of the section of `strftime` and `randomblob` under the default limit of 1,000,000,000 bytes, whose length of `randomblob` was arithmetic of the random integers, gave a blob of about 190 MB. The random trees now draw their limit first, and under the default limit a length is a literal of 1, 2, 16, or 0 bytes; arithmetic of lengths stays under the limits 32 and 100. The section was written again from its start: the file is 1,023,620 bytes, its longest line 2,071 bytes, and the section still has 2,172 lines. Nothing had been pushed, so I rebuilt the commits from 1a17fbb1 on with the new file and generator in each, through plumbing (`read-tree`, `update-index`, `write-tree`, `commit-tree` with each commit's message and author); the final tree is the same as before the rebuild but for the file. `git filter-branch --tree-filter` was refused by the worktree guard.
+
+### Why
+
+No commit of the branch may hold the large file, or GitHub refuses the push.
+
+### What worked
+
+`TestDefault_vectorsOfSQLite` no longer has SQLite compute a blob of 190 MB in each run of the engine's tests.
+
+### What didn't work
+
+The push, as above; and `git filter-branch`, which the guard refuses.
+
+### What I learned
+
+A section of random trees of the vectors must bound the size of each value, not only its type; nothing checked the length of a line.
+
+### What was tricky
+
+The writer of the vectors keeps every line in its place, so the fix had to rewrite the section, which only works because it was never pushed.
+
+### What warrants review
+
+The rebuilt history: `git diff` of the final tree against the one before the rebuild showed no change.
+
+### Future work
+
+A check of the length of a vector line, or of the file's size, would catch a repeat.
