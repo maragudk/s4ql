@@ -1458,8 +1458,6 @@ internal/engine/operator.go condition.holds condition: c.value.HasNull() => !c.v
 	The planted bug nullCompares then true where the second column is not NULL, another wrong answer, which the tests of the planted bugs find.
 internal/engine/operator.go condition.holds boolean: true => false
 	nullCompares left out of a comparison of two columns: the NULL comparison is then false, as without the bug, and its comparisons of arithmetic find it.
-internal/engine/operator.go condition.computed condition: !c.valueFirst => true
-	A value written first is then computed a second time, after the tested side; the evaluation is pure, and an error of it came the first time.
 internal/engine/operator.go update.newRow remove statement: return row, nil => #2
 	The check of NOT NULL then runs also for an update of plain values, where update.check has refused every such NULL before the update reads a row.
 internal/engine/operator.go update.checkNotNull condition: position == u.key => false

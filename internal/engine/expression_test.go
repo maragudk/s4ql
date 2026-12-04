@@ -4225,6 +4225,8 @@ func TestEngine_randomblob(t *testing.T) {
 			drawn(1, 4, "the WHERE of the one row of the key")
 			is.Equal(t, 0, len(i.query("select k from t where n > 1 and b = randomblob(4)").rows))
 			drawn(2, 8, "the WHERE of the rows that the conditions before it hold for")
+			is.Equal(t, 0, len(i.query("select k from t where randomblob(4) = b").rows))
+			drawn(4, 16, "a value written first, once for each row")
 			is.Equal(t, 4, len(i.query("select k from t where k >= (select k from t where k = 1 and b <> randomblob(4))").rows))
 			drawn(1, 4, "a scalar subquery, once")
 			is.Equal(t, 4, len(i.query("select k from t where exists (select k from t where k = 1 and b <> randomblob(4))").rows))
