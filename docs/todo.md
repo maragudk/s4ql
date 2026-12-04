@@ -52,3 +52,4 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [refusals.md](todo/refusals.md): the piece of work a refusal before any value is computed, which no refusal of the engine comes after.
 - [select-list.md](todo/select-list.md): the piece of work the select list, expressions and `as` aliases as result columns, a select without `from`, and comparisons and `exists` as values.
 - [date-functions.md](todo/date-functions.md): the piece of work date functions, `strftime` of the current time, read from the host's clock once for each statement.
+- [randomness.md](todo/randomness.md): the piece of work randomness, `randomblob` with the host's random bytes, computed anew for each row and each call.
