@@ -37,8 +37,8 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 	"maragu.dev/s4ql/internal/sqlite"
-	"maragu.dev/s4ql/internal/sqlite/fixedrandom"
 	"maragu.dev/s4ql/internal/sqlite/clockvfs"
+	"maragu.dev/s4ql/internal/sqlite/fixedrandom"
 	"maragu.dev/s4ql/internal/store/simstore"
 	"maragu.dev/s4ql/internal/testshard"
 )
@@ -717,8 +717,8 @@ type instance struct {
 	// random their random bytes.
 	clock  *clock
 	random *randomness
-	store *simstore.Store
-	dir   string
+	store  *simstore.Store
+	dir    string
 	// caches counts the caches made, each a file of its own.
 	caches int
 	path   string
@@ -2109,6 +2109,10 @@ func treeOf(e stmt.Expression) *s4qlpb.Expression {
 		return call(s4qlpb.Function_FUNCTION_LOWER)
 	case e.Kind == stmt.ExprCall && e.Function == stmt.FuncHex:
 		return call(s4qlpb.Function_FUNCTION_HEX)
+	case e.Kind == stmt.ExprCall && e.Function == stmt.FuncStrftime:
+		return call(s4qlpb.Function_FUNCTION_STRFTIME)
+	case e.Kind == stmt.ExprCall && e.Function == stmt.FuncRandomblob:
+		return call(s4qlpb.Function_FUNCTION_RANDOMBLOB)
 	}
 	panic(fmt.Sprintf("a default with a node of kind %v", int(e.Kind)))
 }

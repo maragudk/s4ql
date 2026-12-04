@@ -988,7 +988,7 @@ func TestUpsertPartsFailure(t *testing.T) {
 func TestEvaluationOf(t *testing.T) {
 	t.Run("should read the kind, the operator, and the offset of the message of an evaluation error, and nothing of another", func(t *testing.T) {
 		for _, c := range []struct {
-			message string
+			message  string
 			kind     error
 			op       stmt.ExpressionKind
 			function stmt.Function

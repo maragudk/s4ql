@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 	"maragu.dev/is"
@@ -15,6 +16,7 @@ import (
 	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sqlite/fixedrandom"
 )
 
 func TestStoredDefault(t *testing.T) {
@@ -54,6 +56,9 @@ func TestStoredDefault(t *testing.T) {
 			{op(stmt.ExprConcat, value(stmt.Text("a")), value(stmt.Text("b"))), `(text:"a" || text:"b")`},
 			{call(stmt.FuncLower, value(stmt.Text("A"))), `lower(text:"A")`},
 			{call(stmt.FuncHex, value(stmt.Blob{0, 255})), `hex(blob:"\x00\xff")`},
+			{call(stmt.FuncStrftime, value(stmt.Text("%Y-%m-%dT%H:%M:%fZ"))), `strftime(text:"%Y-%m-%dT%H:%M:%fZ")`},
+			{call(stmt.FuncRandomblob, value(stmt.Integer(16))), "randomblob(integer:16)"},
+			{op(stmt.ExprConcat, value(stmt.Text("m_")), call(stmt.FuncLower, call(stmt.FuncHex, call(stmt.FuncRandomblob, value(stmt.Integer(16)))))), `(text:"m_" || lower(hex(randomblob(integer:16))))`},
 			{op(stmt.ExprSubtract, op(stmt.ExprSubtract, value(stmt.Integer(9)), value(stmt.Integer(10))), value(stmt.Integer(1))), "((integer:9 - integer:10) - integer:1)"},
 			{op(stmt.ExprSubtract, value(stmt.Integer(9)), op(stmt.ExprSubtract, value(stmt.Integer(10)), value(stmt.Integer(1)))), "(integer:9 - (integer:10 - integer:1))"},
 			{op(stmt.ExprConcat, value(stmt.Text("m_")), call(stmt.FuncLower, call(stmt.FuncHex, value(stmt.Blob{1})))), `(text:"m_" || lower(hex(blob:"\x01")))`},
@@ -75,9 +80,23 @@ func TestStoredDefault(t *testing.T) {
 		is.Equal(t, len(storedFunctions), len(passFunctions))
 		is.Equal(t, len(storedOperators), len(passOperators))
 		for f := range storedFunctions {
-			_, err := stmt.Check("create table t (k int primary key, v text default (" + f.String() + "('a'))) strict, without rowid")
+			typ, argument := "text", "'a'"
+			if f == stmt.FuncRandomblob {
+				typ, argument = "blob", "1"
+			}
+			_, err := stmt.Check("create table t (k int primary key, v " + typ + " default (" + f.String() + "(" + argument + "))) strict, without rowid")
 			is.NotError(t, err, f.String())
 		}
+		// Every function of the pass, which numbers them from 1 and names each, is stored exactly where
+		// the pass takes it in a default, so that no create table that the pass takes fails at the
+		// tree.
+		functions := 0
+		for f := stmt.Function(1); f.String() != ""; f++ {
+			_, ok := storedFunctions[f]
+			is.Equal(t, f.InDefault(), ok, f.String())
+			functions++
+		}
+		is.True(t, functions >= len(storedFunctions), "the functions of the pass")
 		for name := range s4qlpb.Operator_value {
 			o := s4qlpb.Operator(s4qlpb.Operator_value[name])
 			_, ok := passOperators[o]
@@ -97,7 +116,7 @@ func TestStoredDefault(t *testing.T) {
 			{Kind: stmt.ExprColumn, Column: stmt.Name{Raw: "v", Value: "v"}},
 			op(stmt.ExprAdd, value(stmt.Integer(1)), stmt.Expression{Kind: stmt.ExprParameter, Parameter: 1}),
 			{Kind: stmt.ExprCompare, Operator: stmt.OpEqual, Operands: []stmt.Expression{value(stmt.Integer(1)), value(stmt.Integer(1))}},
-			call(stmt.FuncHex+1, value(stmt.Text("a"))),
+			call(stmt.FuncRandomblob+1, value(stmt.Text("a"))),
 		} {
 			_, err := storedDefault(e)
 			is.True(t, errors.Is(err, ErrInternal), fmt.Sprintf("%#v: %v", e, err))
@@ -168,25 +187,38 @@ func TestDefault_meanings(t *testing.T) {
 	const limit = 1000
 	long := strings.Repeat("a", limit)
 
-	// compute the tree as an insert computes the default of a column: the kind of the value and the
-	// value, or the error.
-	compute := func(t *testing.T, tree *s4qlpb.Expression) (string, error) {
+	// The instant of the statement that computes a tree, and one after the range of strftime.
+	instant := time.Date(2026, 12, 4, 13, 14, 15, 678_999_999, time.UTC)
+	after := time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
+	fixed := func(n int) string {
+		p := make([]byte, n)
+		fixedrandom.Fill(p)
+		return fmt.Sprintf("%x", p)
+	}
+
+	// compute the tree as an insert computes the default of a column, at the instant at, with the
+	// bytes of fixedrandom.Fill: the kind of the value and the value, or the error.
+	compute := func(t *testing.T, tree *s4qlpb.Expression, at time.Time) (string, error) {
 		t.Helper()
 		e, err := defaultExpression(tree)
 		is.NotError(t, err)
-		bound, err := bindExpression(s4qlpb.CreateTable_builder{Table: new("t")}.Build(), e, nil, limit, expr.Env{})
+		bound, err := bindExpression(s4qlpb.CreateTable_builder{Table: new("t")}.Build(), e, nil, limit, expr.Env{Now: func() time.Time { return at }, Random: fixedrandom.Fill})
 		is.NotError(t, err)
 		v, err := bound.Eval(nil)
 		if err != nil {
 			return "", err
 		}
 		switch value := v.Proto(); value.WhichKind() {
+		case s4qlpb.Value_Null_case:
+			return "null", nil
 		case s4qlpb.Value_Integer_case:
 			return fmt.Sprint("integer ", value.GetInteger()), nil
 		case s4qlpb.Value_Real_case:
 			return "real " + strconv.FormatFloat(value.GetReal(), 'g', -1, 64), nil
 		case s4qlpb.Value_Text_case:
 			return fmt.Sprintf("text %q", value.GetText()), nil
+		case s4qlpb.Value_Blob_case:
+			return fmt.Sprintf("blob %x", value.GetBlob()), nil
 		default:
 			return fmt.Sprint("kind ", value.WhichKind()), nil
 		}
@@ -196,6 +228,7 @@ func TestDefault_meanings(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		tree *s4qlpb.Expression
+		at   time.Time
 		want string
 		fail error
 	}{
@@ -249,6 +282,32 @@ func TestDefault_meanings(t *testing.T) {
 		{name: "(9 - 10) - 1", tree: operation(3, operation(3, integer(9), integer(10)), integer(1)), want: "integer -2"},
 		{name: "9 - (10 - 1)", tree: operation(3, integer(9), operation(3, integer(10), integer(1))), want: "integer 0"},
 		{name: "'m_' || lower(hex(x'ab'))", tree: operation(6, text("m_"), call(1, call(2, blob(0xab)))), want: `text "m_ab"`},
+		// FUNCTION_STRFTIME = 3: the instant of the statement, to the millisecond, rounded down, in UTC.
+		{name: "goqite's strftime", tree: call(3, text("%Y-%m-%dT%H:%M:%fZ")), want: `text "2026-12-04T13:14:15.678Z"`},
+		{name: "strftime('%j %s %% %H')", tree: call(3, text("%j %s %% %H")), want: `text "338 1796390055 % 13"`},
+		{name: "strftime('')", tree: call(3, text("")), want: `text ""`},
+		{name: "strftime of an unknown specifier", tree: call(3, text("%Y %Q")), want: "null"},
+		{name: "strftime of a % at the end", tree: call(3, text("%Y %")), want: "null"},
+		{name: "strftime after 9999", tree: call(3, text("%Y")), at: after, fail: expr.ErrTimeRange},
+		{name: "strftime of a text as long as the limit", tree: call(3, text(long)), fail: expr.ErrTooLong},
+		{name: "strftime of a text one shorter than the limit", tree: call(3, text(long[1:])), want: fmt.Sprintf("text %q", long[1:])},
+		{name: "strftime of a format of strftime", tree: call(3, operation(6, text("%"), call(3, text("%m")))), want: "null"},
+		// NULL through the functions of text, as SQLite gives it.
+		{name: "'a' || NULL", tree: operation(6, text("a"), call(3, text("%Q"))), want: "null"},
+		{name: "NULL || 'a'", tree: operation(6, call(3, text("%Q")), text("a")), want: "null"},
+		{name: "lower(NULL)", tree: call(1, call(3, text("%Q"))), want: "null"},
+		{name: "hex(NULL)", tree: call(2, call(3, text("%Q"))), want: `text ""`},
+		{name: "strftime(NULL)", tree: call(3, call(3, text("%Q"))), want: "null"},
+		// FUNCTION_RANDOMBLOB = 4: the bytes of the host, here those of fixedrandom.Fill.
+		{name: "randomblob(16)", tree: call(4, integer(16)), want: "blob " + fixed(16)},
+		{name: "randomblob(1)", tree: call(4, integer(1)), want: "blob " + fixed(1)},
+		{name: "randomblob of the limit", tree: call(4, integer(limit)), want: "blob " + fixed(limit)},
+		{name: "randomblob over the limit", tree: call(4, integer(limit+1)), fail: expr.ErrTooLong},
+		{name: "randomblob(0)", tree: call(4, integer(0)), fail: expr.ErrRandomLength},
+		{name: "randomblob(1 - 2)", tree: call(4, operation(3, integer(1), integer(2))), fail: expr.ErrRandomLength},
+		{name: "randomblob(smallest)", tree: call(4, integer(smallest)), fail: expr.ErrRandomLength},
+		{name: "goqite's id", tree: operation(6, text("m_"), call(1, call(2, call(4, integer(16))))), want: `text "m_` + fixed(16) + `"`},
+		{name: "hex(randomblob(4))", tree: call(2, call(4, integer(4))), want: fmt.Sprintf("text %q", strings.ToUpper(fixed(4)))},
 	} {
 		if o := c.tree.GetOperation(); c.tree.HasOperation() {
 			operators[int32(o.GetOperator())] = true
@@ -256,7 +315,11 @@ func TestDefault_meanings(t *testing.T) {
 		if f := c.tree.GetCall(); c.tree.HasCall() {
 			functions[int32(f.GetFunction())] = true
 		}
-		got, err := compute(t, c.tree)
+		at := c.at
+		if at.IsZero() {
+			at = instant
+		}
+		got, err := compute(t, c.tree, at)
 		if c.fail != nil {
 			is.True(t, errors.Is(err, c.fail), fmt.Sprint(c.name, ": ", got, ", ", err))
 			continue
@@ -275,12 +338,13 @@ func TestDefault_meanings(t *testing.T) {
 
 // ComputeDefault the tree e of the DEFAULT of a column, which no literal alone is, by the steps of
 // [insert.compute] and [bindExpression], written again here: [defaultExpression], then the check,
-// the binding under the length limit, and the evaluation of the evaluator, without a clock. It
-// gives the value, of any class, or the error of the evaluator before [fromExpr]: an [*expr.Error]
-// for an evaluation error and for a text or a blob that is too long, also a literal, and an internal
-// error for a tree that the engine does not read. A change of the steps of insert.compute does not
-// show here.
-func ComputeDefault(e *s4qlpb.Expression, limit int) (*s4qlpb.Value, error) {
+// the binding under the length limit and with the env of the statement, which gives the time of
+// strftime and the bytes of randomblob, and the evaluation of the evaluator. It gives the value, of
+// any class, or NULL, or the error of the evaluator before [fromExpr]: an [*expr.Error] for an
+// evaluation error and for a text or a blob that is too long, also a literal, and an internal error
+// for a tree that the engine does not read. A change of the steps of insert.compute does not show
+// here.
+func ComputeDefault(e *s4qlpb.Expression, limit int, env expr.Env) (*s4qlpb.Value, error) {
 	x, err := defaultExpression(e)
 	if err != nil {
 		return nil, err
@@ -291,7 +355,7 @@ func ComputeDefault(e *s4qlpb.Expression, limit int) (*s4qlpb.Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	bound, err := program.Bind(nil, limit, expr.Env{})
+	bound, err := program.Bind(nil, limit, env)
 	if err != nil {
 		return nil, err
 	}
@@ -300,6 +364,88 @@ func ComputeDefault(e *s4qlpb.Expression, limit int) (*s4qlpb.Value, error) {
 		return nil, err
 	}
 	return v.Proto(), nil
+}
+
+// TestDefault_typings holds the three places that know the types of a stored function to each other:
+// the signatures of the commit format, which a reader checks a tree by; [stmt.TypeOf] and the
+// refusals of the statement pass, which take a default when its table is created; and the check of
+// the evaluator, which computes it. For each function of [storedFunctions], with a literal of each
+// type as its argument, as the default of a column of each type, the format takes the tree exactly
+// where the pass takes the text and the evaluator checks the expression to the type of the column,
+// so that no change of one alone lets a default through that another refuses, or refuses one that
+// the others take.
+func TestDefault_typings(t *testing.T) {
+	arguments := []struct {
+		text  string
+		value stmt.Value
+	}{
+		{"16", stmt.Integer(16)},
+		{"1.5", stmt.Real(1.5)},
+		{"'%Y'", stmt.Text("%Y")},
+		{"x'01'", stmt.Blob{1}},
+	}
+	types := []struct {
+		name  string
+		typ   s4qlpb.Type
+		class expr.Type
+	}{
+		{"int", s4qlpb.Type_TYPE_INT, expr.TypeInteger},
+		{"real", s4qlpb.Type_TYPE_REAL, expr.TypeReal},
+		{"text", s4qlpb.Type_TYPE_TEXT, expr.TypeText},
+		{"blob", s4qlpb.Type_TYPE_BLOB, expr.TypeBlob},
+	}
+	taken := 0
+	for f, function := range storedFunctions {
+		for _, a := range arguments {
+			x := stmt.Expression{Kind: stmt.ExprCall, Function: f, Operands: []stmt.Expression{{Kind: stmt.ExprValue, Value: a.value}}}
+			literal, err := eval(term(stmt.Term{Value: a.value}), nil)
+			is.NotError(t, err)
+			tree := s4qlpb.Expression_builder{Call: s4qlpb.Call_builder{Function: new(function), Arguments: []*s4qlpb.Expression{
+				s4qlpb.Expression_builder{Literal: literal}.Build()}}.Build()}.Build()
+			for _, c := range types {
+				name := fmt.Sprintf("%v(%v) as the default of a column of type %v", f, a.text, c.name)
+				ct := s4qlpb.CreateTable_builder{Table: new("t"), Columns: []*s4qlpb.Column{
+					s4qlpb.Column_builder{Name: new("k"), Type: new(s4qlpb.Type_TYPE_INT)}.Build(),
+					s4qlpb.Column_builder{Name: new("v"), Type: new(c.typ), Nullable: new(true), Default: tree}.Build(),
+				}, PrimaryKey: []uint32{0}}.Build()
+				inFormat := format.CheckCreateTable(ct) == nil
+
+				s, err := stmt.Check("create table t (k int primary key, v " + c.name + " default (" + f.String() + "(" + a.text + "))) strict, without rowid")
+				inPass := err == nil && s.(*stmt.CreateTable).Columns[1].Default.Expression.Present()
+				if inPass {
+					is.Equal(t, fmt.Sprintf("%#v", x), fmt.Sprintf("%#v", withoutSpans(s.(*stmt.CreateTable).Columns[1].Default.Expression)), name)
+				}
+
+				program, err := expr.Check(x, func(stmt.Name) (expr.Column, error) { return expr.Column{}, errors.New("a column") })
+				inEvaluator := false
+				if err == nil {
+					typ, ok := program.Type()
+					inEvaluator = ok && typ == c.class
+				}
+
+				is.Equal(t, inFormat, inPass, name+": the format and the pass")
+				is.Equal(t, inFormat, inEvaluator, name+": the format and the evaluator")
+				if inFormat {
+					taken++
+				}
+			}
+		}
+	}
+	// lower and strftime of text, hex of text and of a blob, and randomblob of an integer.
+	is.Equal(t, 5, taken)
+}
+
+// withoutSpans is the expression e with the spans of its nodes cleared.
+func withoutSpans(e stmt.Expression) stmt.Expression {
+	e.Span = stmt.Span{}
+	operands := make([]stmt.Expression, len(e.Operands))
+	for i, o := range e.Operands {
+		operands[i] = withoutSpans(o)
+	}
+	if e.Operands != nil {
+		e.Operands = operands
+	}
+	return e
 }
 
 // TestDefault_bound holds the bounds of the statement pass on the nodes and on the depth of a default
