@@ -158,8 +158,9 @@ func DefaultMessage(table, column string, f Failure) string {
 //     the operator of f, which SQLite showed on e, justifies it. The arithmetic of a default of text
 //     or a blob is in the length of a randomblob, and randomblob turns the quirk of its length into
 //     a blob of one byte, for NULL or a length below 1, or of the integer part of a real, so the
-//     quirk of the operator of f, which SQLite showed on e, justifies any value of such a default;
-//     a default of text or a blob without randomblob has no evaluation error.
+//     quirk of the operator of f, which SQLite showed on e, justifies any value of such a default,
+//     and SQLite's `string or blob too big` for it, where the length of a real is too long, in place
+//     of the query; a default of text or a blob without randomblob has no evaluation error.
 //
 // Two readings that SQLite computes to NULL are the same value, so a misreading that only changes
 // which error comes first, where both give NULL, is not found here.
@@ -170,13 +171,17 @@ func JustifyDefault(c TableColumn, e stmt.Expression, f Failure, query func(src 
 	// The text of the default may end in a line comment, so its line ends before the parenthesis.
 	rows, err := query("select case when not (typeof(a) = typeof(b) and a is b) then 0 when a is null then 1 when typeof(a) = 'real' then 2 else 3 end"+
 		" from (select ("+c.Default+"\n) as a, ("+text+") as b)", args)
+	class := ColumnClass(c.Type)
+	random := (class == "text" || class == "blob") && e.Random()
+	if err != nil && random && strings.Contains(err.Error(), "string or blob too big") && f.Kind != expr.ErrTooLong {
+		return "", nil
+	}
 	if err != nil {
 		return "", err
 	}
 	if len(rows) != 1 {
 		return "", fmt.Errorf("the rows %q of the value of a default", rows)
 	}
-	class := ColumnClass(c.Type)
 	switch rows[0] {
 	case "0":
 		return fmt.Sprintf("SQLite reads the default (%v) of the column %v otherwise than the statement pass, as %v", c.Default, c.Name, text), nil
@@ -189,7 +194,7 @@ func JustifyDefault(c TableColumn, e stmt.Expression, f Failure, query func(src 
 			return "", nil
 		}
 	}
-	if (class == "text" || class == "blob") && e.Random() {
+	if random {
 		return "", nil
 	}
 	what := map[string]string{"1": "NULL", "2": "a real", "3": "a value that is neither NULL nor a real"}[rows[0]]

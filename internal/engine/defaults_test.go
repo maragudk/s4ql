@@ -2343,7 +2343,7 @@ var (
 
 // dnode is a node of the text of a default that [defaultGenerator] writes: a literal, of the kind
 // "integer", "real", "text", or "blob", with its text, or an operator or a function, of the kind
-// "neg", "+", "-", "*", "/", "||", "lower", or "hex", of its operands.
+// "neg", "+", "-", "*", "/", "||", "lower", "hex", "strftime", or "randomblob", of its operands.
 type dnode struct {
 	kind  string
 	src   string
@@ -2375,7 +2375,7 @@ func (n *dnode) text() string {
 	case "neg":
 		// The operand of a negation is an operator, which needs parentheses after the -.
 		return "-(" + n.kids[0].text() + ")"
-	case "lower", "hex":
+	case "lower", "hex", "strftime", "randomblob":
 		return n.kind + "(" + n.kids[0].text() + ")"
 	}
 	l, r := n.kids[0], n.kids[1]
@@ -2387,6 +2387,11 @@ func (n *dnode) text() string {
 		rs = "(" + rs + ")"
 	}
 	return ls + " " + n.kind + " " + rs
+}
+
+// calls reports whether the node or one below it is a call of the function f.
+func (n *dnode) calls(f string) bool {
+	return n.kind == f || slices.ContainsFunc(n.kids, func(k *dnode) bool { return k.calls(f) })
 }
 
 // defaultGenerator writes the defaults and the statements of [TestDifferential_defaults] from its
@@ -2404,6 +2409,10 @@ var (
 	defaultIntegers = []int64{math.MinInt64, math.MinInt64 + 1, -3037000500, -1, 1, 2, 3037000499, 3037000500, 4611686018427387904, math.MaxInt64 - 1, math.MaxInt64}
 	defaultReals    = []string{"1e308", "1.7976931348623157e308", "5e-324", "0.5", ".5", "5.", "1E2", "9223372036854775808.0", "9007199254740993.0", "0.1"}
 	defaultTexts    = []string{"", "AbC", "ÆØÅ", "ß", "İ", "ǅ", "Σσς", "日本語", "it's", "x'00'", "--", "/*"}
+	// defaultFormats of strftime: goqite's, specifiers alone and together, no specifier, and formats
+	// that give NULL, of an unknown specifier or a % at the end.
+	defaultFormats = []string{"%Y-%m-%dT%H:%M:%fZ", "%Y", "%s", "%J", "%f", "%j %H:%M", "%G-W%V-%u", "%e|%k|%l|%I|%p|%P", "%%", "",
+		"no specifier", "%Q", "%", "%Y %E", "%y"}
 )
 
 // literal of the type, which is not NULL.
@@ -2451,12 +2460,74 @@ func (g *defaultGenerator) literal(typ string) *dnode {
 	return &dnode{kind: typ, src: src, zero: zero}
 }
 
+// strftime of a format: one of [defaultFormats], || of two, lower of one, which may turn a
+// specifier into one that gives NULL, or any text; and with long, now and then %Y over and over,
+// whose text is at the length limit, one below, or above it.
+func (g *defaultGenerator) strftime(depth int) *dnode {
+	r := g.r
+	format := func() *dnode {
+		src, _ := stmttest.Literal(r, stmt.Text(defaultFormats[r.IntN(len(defaultFormats))]))
+		return &dnode{kind: "text", src: src}
+	}
+	var f *dnode
+	switch r.IntN(6) {
+	case 0:
+		f = &dnode{kind: "||", kids: []*dnode{format(), format()}}
+	case 1:
+		f = &dnode{kind: "lower", kids: []*dnode{format()}}
+	case 2:
+		f = g.expression("text", depth-1)
+	default:
+		f = format()
+	}
+	if g.long && r.IntN(6) == 0 {
+		src, _ := stmttest.Literal(r, stmt.Text(strings.Repeat("%Y", stmttest.LengthLimit/4-2+r.IntN(4))))
+		f = &dnode{kind: "text", src: src}
+	}
+	return &dnode{kind: "strftime", kids: []*dnode{f}}
+}
+
+// randomblob of a length: small, of arithmetic, below 1 from arithmetic, which the evaluator refuses
+// and SQLite gives a byte for, the overflow of arithmetic, and with long, now and then at the length
+// limit, one below, or above it. A length is never one that SQLite would allocate a large blob for
+// in the walk, which runs without the limit.
+func (g *defaultGenerator) randomblob() *dnode {
+	r := g.r
+	integer := func(n int64) *dnode { return &dnode{kind: "integer", src: fmt.Sprint(n), zero: n == 0} }
+	var length *dnode
+	switch r.IntN(10) {
+	case 0:
+		a := int64(r.IntN(4))
+		length = &dnode{kind: "-", kids: []*dnode{integer(a), integer(a + int64(r.IntN(4)))}}
+	case 1:
+		length = &dnode{kind: "+", kids: []*dnode{integer(math.MaxInt64), integer(1 + int64(r.IntN(3)))}}
+	case 2:
+		length = &dnode{kind: "*", kids: []*dnode{integer(1 + int64(r.IntN(6))), integer(1 + int64(r.IntN(6)))}}
+	case 3, 4:
+		if g.long {
+			length = integer(int64(stmttest.LengthLimit - 1 + r.IntN(3)))
+			if r.IntN(2) == 0 {
+				length = integer(int64(stmttest.LengthLimit/2 - 1 + r.IntN(3)))
+			}
+			break
+		}
+		fallthrough
+	default:
+		length = integer([]int64{1, 2, 4, 8, 16, 16, 32, 40}[r.IntN(8)])
+	}
+	return &dnode{kind: "randomblob", kids: []*dnode{length}}
+}
+
 // expression of the type, at most depth deep, of the grammar of a default: arithmetic of integers,
-// and of reals with integers among them, and ||, lower, and hex of texts and of blobs. A divisor is
-// never a literal zero, which the statement pass refuses, and is now and then a difference that is
+// and of reals with integers among them, ||, lower, hex, and strftime of texts and of blobs, and
+// randomblob, as [defaultGenerator.strftime] and [defaultGenerator.randomblob] write them. A divisor
+// is never a literal zero, which the statement pass refuses, and is now and then a difference that is
 // zero.
 func (g *defaultGenerator) expression(typ string, depth int) *dnode {
 	r := g.r
+	if typ == "blob" && depth > 1 && r.IntN(2) == 0 {
+		return g.randomblob()
+	}
 	if depth <= 1 || r.IntN(5) == 0 || typ == "blob" {
 		return g.literal(typ)
 	}
@@ -2489,7 +2560,7 @@ func (g *defaultGenerator) expression(typ string, depth int) *dnode {
 		}
 		return n
 	}
-	switch r.IntN(4) {
+	switch r.IntN(5) {
 	case 0:
 		return &dnode{kind: "lower", kids: []*dnode{g.expression("text", depth-1)}}
 	case 1:
@@ -2498,6 +2569,8 @@ func (g *defaultGenerator) expression(typ string, depth int) *dnode {
 			of = "blob"
 		}
 		return &dnode{kind: "hex", kids: []*dnode{g.expression(of, depth-1)}}
+	case 2:
+		return g.strftime(depth)
 	}
 	switch {
 	case g.long && r.IntN(8) == 0:
@@ -2576,8 +2649,9 @@ func (g *defaultGenerator) table() ([]*dcolumn, string) {
 // dinsert is an insert that [defaultGenerator.insert] writes.
 type dinsert struct {
 	call stmttest.Call
-	// computed are the types of the defaults that are expressions of the columns that it leaves out.
-	computed []string
+	// computed are the types of the defaults that are expressions of the columns that it leaves out,
+	// and calls the functions strftime and randomblob that they call.
+	computed, calls []string
 	// key is the argument of the key that it gives, or nil.
 	key any
 	// excluded reports whether it is an upsert with DO UPDATE that sets a column whose default it
@@ -2651,6 +2725,11 @@ func (g *defaultGenerator) insert(columns []*dcolumn, keys *int) dinsert {
 	for _, c := range out {
 		if computes(c) {
 			d.computed = append(d.computed, c.typ)
+			for _, f := range []string{"strftime", "randomblob"} {
+				if c.dflt.calls(f) && !slices.Contains(d.calls, f) {
+					d.calls = append(d.calls, f)
+				}
+			}
 		}
 	}
 	src := "insert into t (" + strings.Join(names, ", ") + ") values (" + strings.Join(values, ", ") + ")"
@@ -2743,7 +2822,13 @@ func differentialDefaults(t *testing.T, seed uint64, y tally) string {
 	}
 	for _, c := range columns {
 		if c.dflt != nil && !c.literal && c.dflt.kids != nil {
-			p.count(fmt.Sprintf("create table with a default expression of %v on %v", c.typ, map[bool]string{true: "the key", false: map[bool]string{true: "a column that does not take NULL", false: "a column that takes NULL"}[c.notNull]}[c.key]))
+			where := map[bool]string{true: "the key", false: map[bool]string{true: "a column that does not take NULL", false: "a column that takes NULL"}[c.notNull]}[c.key]
+			p.count(fmt.Sprintf("create table with a default expression of %v on %v", c.typ, where))
+			for _, f := range []string{"strftime", "randomblob"} {
+				if c.dflt.calls(f) {
+					p.count(fmt.Sprintf("create table with a default expression that calls %v on %v", f, where))
+				}
+			}
 		}
 	}
 	var key string
@@ -2805,6 +2890,9 @@ func differentialDefaults(t *testing.T, seed uint64, y tally) string {
 			slices.Sort(types)
 			for _, typ := range slices.Compact(types) {
 				p.count(fmt.Sprintf("insert that computes a default expression of %v: %v", typ, outcome))
+			}
+			for _, f := range d.calls {
+				p.count(fmt.Sprintf("insert that computes a default expression that calls %v: %v", f, outcome))
 			}
 			p.count(fmt.Sprintf("%v that computes a default expression: %v", kind, outcome))
 			if after != "" {

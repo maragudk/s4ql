@@ -1028,6 +1028,8 @@ func TestJustifyDefault(t *testing.T) {
 			{stmttest.TableColumn{Name: "v", Type: "BLOB", Default: "randomblob(16 / (2 - 2))"}, zero},
 			{stmttest.TableColumn{Name: "v", Type: "TEXT", Default: "'m_' || lower(hex(randomblob(1 - 2)))"}, stmttest.Failure{Kind: expr.ErrRandomLength, Op: stmt.ExprCall, Function: stmt.FuncRandomblob}},
 			{stmttest.TableColumn{Name: "v", Type: "BLOB", Default: "randomblob((9223372036854775807 + 1) / 9223372036854775807)"}, overflow},
+			// SQLite's string or blob too big, for a length that the overflow makes a real.
+			{stmttest.TableColumn{Name: "v", Type: "TEXT", Default: "hex(randomblob(9223372036854775807 + 1))"}, overflow},
 		} {
 			why, err := stmttest.JustifyDefault(c.column, read(t, c.column), c.f, walkQuery(t))
 			is.NotError(t, err, c.column.Default)
