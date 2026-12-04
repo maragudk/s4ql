@@ -1764,23 +1764,6 @@ type dnode struct {
 	paren bool
 }
 
-// typ of the value of the node: "integer", "real", "text", or "blob", as SQLite and the statement
-// pass type it.
-func (n *dnode) typ() string {
-	switch n.kind {
-	case "integer", "real", "text", "blob":
-		return n.kind
-	case "neg":
-		return n.kids[0].typ()
-	case "+", "-", "*", "/":
-		if n.kids[0].typ() == "integer" && n.kids[1].typ() == "integer" {
-			return "integer"
-		}
-		return "real"
-	}
-	return "text"
-}
-
 // precedence of the node as an operand, by SQLite's grammar: a literal and a call bind tightest.
 func (n *dnode) precedence() int {
 	switch n.kind {
