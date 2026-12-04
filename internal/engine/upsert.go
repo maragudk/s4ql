@@ -82,6 +82,13 @@ func combinedConditions(where []Condition) []Condition {
 		if c.Value != nil {
 			c.Value = combinedValue(c.Value)
 		}
+		if c.List != nil {
+			list := make([]Expr, len(c.List))
+			for i, e := range c.List {
+				list[i] = combinedValue(e)
+			}
+			c.List = list
+		}
 		if c.Expression.Present() {
 			e := combinedExpression(c.Expression)
 			c.Expression = e
@@ -240,8 +247,10 @@ func (b build) parts(both *s4qlpb.CreateTable, set []Assignment, f *Filter) erro
 	if f != nil {
 		for _, c := range f.Conditions {
 			add(c.Expression)
-			if value, ok := c.Value.(*Arithmetic); ok {
-				add(value.Expression)
+			for _, v := range append([]Expr{c.Value}, c.List...) {
+				if value, ok := v.(*Arithmetic); ok {
+					add(value.Expression)
+				}
 			}
 		}
 	}
