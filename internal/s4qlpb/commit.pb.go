@@ -108,9 +108,10 @@ func (x Operator) Number() protoreflect.EnumNumber {
 
 // A function of an Expression. Each value means what SQLite 3.54.1 gives for
 // the function of its comment and arguments of the types named there, or an
-// error, as for an Operator. A value never changes this meaning; see
-// Expression. More are added as the roadmap grows. A reader refuses a value
-// it does not know.
+// error, as for an Operator. Some read what the host that computes them
+// gives, the time or random bytes, as their comments say. A value never
+// changes this meaning; see Expression. More are added as the roadmap grows.
+// A reader refuses a value it does not know.
 type Function int32
 
 const (
@@ -122,6 +123,34 @@ const (
 	// `hex(x)` of one argument, text or a blob: the bytes of x in upper-case
 	// hexadecimal digits. It gives text.
 	Function_FUNCTION_HEX Function = 2
+	// `strftime(f)` of one argument, the format f, text: f with each of its
+	// specifiers replaced by a part of the instant of the statement that
+	// computes it, as SQLite 3.54.1's `strftime(f, 'now')` writes it. The
+	// instant is the time of the host's clock, read once for that statement,
+	// in UTC and to the millisecond, rounded down, and every call of the
+	// statement sees it. SQL's `strftime(f)` and `strftime(f, 'now')` are both
+	// this call. The specifiers are those of SQLite 3.54.1: %d %e %f %F %G %g
+	// %H %k %I %l %j %J %m %M %p %P %R %s %S %T %u %w %U %V %W %Y %%. It gives
+	// text; NULL for a format with any other specifier or with a % at its
+	// end, and for NULL. It gives s4ql's error for an instant outside the
+	// range of SQLite's date and time functions, a Julian day number times
+	// 86,400,000 from 1 to 464269060799999, where SQLite gives NULL; and
+	// SQLite's own `string or blob too big` where SQLite's buffer of the text
+	// must hold a byte more than the length limit, if its allocator gives no
+	// more room than SQLite asks for: for a text as long as the limit or
+	// longer, and at a %f or a %J, before which SQLite asks for room for the
+	// longest number that it may write there (19 bytes for %f below 10
+	// seconds and 20 from 10, and 25 for %J, or more before day 1). A
+	// specifier that a later SQLite adds, or another text of one, would change
+	// what a stored format gives, and is a new value.
+	Function_FUNCTION_STRFTIME Function = 3
+	// `randomblob(n)` of one argument, the length n, an integer: a blob of n
+	// bytes from the host's source of randomness, drawn anew at each
+	// computation, so that two calls of one row and the calls of two rows get
+	// bytes of their own. It gives a blob. It gives s4ql's error for n below
+	// 1, where SQLite gives one byte, and SQLite's own `string or blob too
+	// big` for n above the length limit; neither draws.
+	Function_FUNCTION_RANDOMBLOB Function = 4
 )
 
 // Enum value maps for Function.
@@ -130,11 +159,15 @@ var (
 		0: "FUNCTION_UNSPECIFIED",
 		1: "FUNCTION_LOWER",
 		2: "FUNCTION_HEX",
+		3: "FUNCTION_STRFTIME",
+		4: "FUNCTION_RANDOMBLOB",
 	}
 	Function_value = map[string]int32{
 		"FUNCTION_UNSPECIFIED": 0,
 		"FUNCTION_LOWER":       1,
 		"FUNCTION_HEX":         2,
+		"FUNCTION_STRFTIME":    3,
+		"FUNCTION_RANDOMBLOB":  4,
 	}
 )
 
@@ -1209,6 +1242,14 @@ func (b0 Column_builder) Build() *Column {
 // gives. A tree is at most 100 nodes deep, where a literal alone is 1 deep,
 // and has at most 10,000 nodes. A reader refuses a tree that breaks any of
 // this.
+//
+// A type here is that of the values other than NULL. A call of
+// FUNCTION_STRFTIME is text, and may give NULL when it is computed; no
+// other node gives NULL of itself. An operator or a function that gets NULL
+// gives what SQLite 3.54.1 gives for it: OPERATOR_CONCATENATE,
+// FUNCTION_LOWER, and FUNCTION_STRFTIME give NULL, and FUNCTION_HEX the
+// empty text. A default that gives NULL stores NULL, which a column that
+// does not take NULL refuses, as it refuses NULL from anywhere else.
 type Expression struct {
 	state           protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_Kind isExpression_Kind      `protobuf_oneof:"kind"`
@@ -3058,11 +3099,13 @@ const file_s4ql_v1_commit_proto_rawDesc = "" +
 	"\x11OPERATOR_SUBTRACT\x10\x03\x12\x15\n" +
 	"\x11OPERATOR_MULTIPLY\x10\x04\x12\x13\n" +
 	"\x0fOPERATOR_DIVIDE\x10\x05\x12\x18\n" +
-	"\x14OPERATOR_CONCATENATE\x10\x06*J\n" +
+	"\x14OPERATOR_CONCATENATE\x10\x06*z\n" +
 	"\bFunction\x12\x18\n" +
 	"\x14FUNCTION_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eFUNCTION_LOWER\x10\x01\x12\x10\n" +
-	"\fFUNCTION_HEX\x10\x02*i\n" +
+	"\fFUNCTION_HEX\x10\x02\x12\x15\n" +
+	"\x11FUNCTION_STRFTIME\x10\x03\x12\x17\n" +
+	"\x13FUNCTION_RANDOMBLOB\x10\x04*i\n" +
 	"\x04Type\x12\x14\n" +
 	"\x10TYPE_UNSPECIFIED\x10\x00\x12\f\n" +
 	"\bTYPE_INT\x10\x01\x12\x10\n" +
