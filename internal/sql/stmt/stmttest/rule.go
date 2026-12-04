@@ -149,13 +149,16 @@ func DefaultMessage(table, column string, f Failure) string {
 //   - SQLite reads the text as the pass reads it: its value of the text and its value of e, as
 //     [ExpressionText] writes it, are the same, of the same type.
 //   - SQLite's value of the text is one that s4ql refuses, by the rule of SQLite's answer or an
-//     error. Of a column of integers it is a real or NULL, since an integer result that leaves 64
-//     bits becomes a real in SQLite, a division by zero is NULL, and no later operator of integers
-//     makes either an integer again. Of a column of reals it is NULL for a division by zero; for an
-//     overflow or a real result that is not finite it may be any real, since a later operator can
-//     make the real of the quirk finite again, as `1 / (1e308 * 10.0)` is 0.0, so the quirk of the
-//     operator of f, which SQLite showed on e, justifies it. A default of text has no arithmetic,
-//     and none of a blob is an expression, so neither has an evaluation error.
+//     error. A division by zero is NULL, which every later operator keeps. Of a column of integers
+//     an overflow is a real or NULL, since an integer result that leaves 64 bits becomes a real in
+//     SQLite, and no later operator of integers makes it an integer again. Of a column of reals an
+//     overflow or a real result that is not finite may be any real or NULL, since a later operator
+//     can make the real of the quirk finite again, as `1 / (1e308 * 10.0)` is 0.0, so the quirk of
+//     the operator of f, which SQLite showed on e, justifies it. A default of text has no
+//     arithmetic, and none of a blob is an expression, so neither has an evaluation error.
+//
+// Two readings that SQLite computes to NULL are the same value, so a misreading that only changes
+// which error comes first, where both give NULL, is not found here.
 //
 // query is that of [FirstFailure].
 func JustifyDefault(c TableColumn, e stmt.Expression, f Failure, query func(src string, args []any) ([]string, error)) (string, error) {
@@ -178,7 +181,7 @@ func JustifyDefault(c TableColumn, e stmt.Expression, f Failure, query func(src 
 			return "", nil
 		}
 	case "2":
-		if class == "integer" || class == "real" && f.Kind != expr.ErrDivisionByZero {
+		if (class == "integer" || class == "real") && f.Kind != expr.ErrDivisionByZero {
 			return "", nil
 		}
 	}

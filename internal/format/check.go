@@ -40,8 +40,8 @@ func CheckAnnotation(a *s4qlpb.Annotation) error {
 // MarshalExpression gives the bytes of the expression e as a commit object holds them, to keep an
 // expression outside a commit object. The same expression is the same bytes with
 // the same version of the Protocol Buffers library. It does not check e, and follows its tree down
-// by recursion, so e is the default of a column of a create table that [CheckCreateTable] has
-// taken, which bounds its depth.
+// by recursion, so e must be no deeper than [MaxExpressionDepth], as [CheckCreateTable] ensures of
+// the defaults of a create table.
 func MarshalExpression(e *s4qlpb.Expression) ([]byte, error) {
 	return marshalOptions.Marshal(e)
 }

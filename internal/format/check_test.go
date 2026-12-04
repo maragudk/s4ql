@@ -330,7 +330,9 @@ func TestUnmarshalDefault(t *testing.T) {
 	t.Run("should refuse a tree built in memory that is nested deeper than a reader decodes, before it follows it down, and never such a tree that it decodes", func(t *testing.T) {
 		err := format.CheckCreateTable(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, chain(100_000)).GetCreateTable())
 		assertRefusal(t, err, format.ErrMalformed, "is nested deeper than 300 messages")
-		for depth := format.MaxExpressionDepth + 1; depth < 2*format.MaxExpressionDepth; depth++ {
+		// A chain of depth d is 2d messages deep, with the Value of its literal, so 150 is the deepest
+		// that the decoder takes.
+		for depth := format.MaxExpressionDepth + 1; depth <= 150; depth++ {
 			_, err := format.UnmarshalDefault(s4qlpb.Type_TYPE_INT, marshal(chain(depth)))
 			is.Error(t, format.ErrMalformed, err)
 			is.True(t, !strings.Contains(err.Error(), "nested deeper"), err.Error())
