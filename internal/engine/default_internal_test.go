@@ -273,11 +273,13 @@ func TestDefault_meanings(t *testing.T) {
 	}
 }
 
-// ComputeDefault the tree e of the DEFAULT of a column, which no literal alone is, as
-// [insert.compute] computes it, under the length limit: its value, or the error of the evaluator,
-// as [bindExpression] and [expr.Bound.Eval] give it before [fromExpr]: an [*expr.Error] for an
-// evaluation error and for a text or a blob that is too long, also a literal, and an internal error
-// for a tree that the engine does not read.
+// ComputeDefault the tree e of the DEFAULT of a column, which no literal alone is, by the steps of
+// [insert.compute] and [bindExpression], written again here: [defaultExpression], then the check,
+// the binding under the length limit, and the evaluation of the evaluator, without a clock. It
+// gives the value, of any class, or the error of the evaluator before [fromExpr]: an [*expr.Error]
+// for an evaluation error and for a text or a blob that is too long, also a literal, and an internal
+// error for a tree that the engine does not read. A change of the steps of insert.compute does not
+// show here.
 func ComputeDefault(e *s4qlpb.Expression, limit int) (*s4qlpb.Value, error) {
 	x, err := defaultExpression(e)
 	if err != nil {

@@ -3,40 +3,39 @@
 # The numbers are written by hand, and a recount does not change them. They start from a third
 # of the totals of the full run of 400 seeds on 2026-12-04. A total below its number fails the
 # test, and so does a kind that no run reaches three times.
-24	reached: create table with a default expression of integer on the key
-34	reached: create table with a default expression of integer on a column that takes NULL
-12	reached: create table with a default expression of integer on a column that does not take NULL
+23	reached: create table with a default expression of integer on the key
+35	reached: create table with a default expression of integer on a column that takes NULL
+13	reached: create table with a default expression of integer on a column that does not take NULL
 26	reached: create table with a default expression of real on the key
 27	reached: create table with a default expression of real on a column that takes NULL
 14	reached: create table with a default expression of real on a column that does not take NULL
-25	reached: create table with a default expression of text on the key
-29	reached: create table with a default expression of text on a column that takes NULL
-17	reached: create table with a default expression of text on a column that does not take NULL
-85	reached: insert that computes a default expression of integer: ok
-267	reached: insert that computes a default expression of integer: evaluation error
-102	reached: insert that computes a default expression of real: ok
-245	reached: insert that computes a default expression of real: evaluation error
-205	reached: insert that computes a default expression of text: ok
-79	reached: insert that computes a default expression of text: evaluation error
-2	reached: insert that computes a default expression of text: fails with string or blob too big
-282	reached: insert whose default expression fails: integer overflow
-148	reached: insert whose default expression fails: division by zero
-29	reached: insert whose default expression fails: real result that is not finite
-48	reached: insert that computes a default expression: ok
-91	reached: insert that computes a default expression: evaluation error
-40	reached: insert and RETURNING that computes a default expression: ok
-85	reached: insert and RETURNING that computes a default expression: evaluation error
-46	reached: upsert with DO NOTHING that computes a default expression: ok
-45	reached: upsert with DO NOTHING that computes a default expression: evaluation error
-53	reached: upsert with DO NOTHING and RETURNING that computes a default expression: ok
-47	reached: upsert with DO NOTHING and RETURNING that computes a default expression: evaluation error
-86	reached: upsert with DO UPDATE that computes a default expression: ok
-98	reached: upsert with DO UPDATE that computes a default expression: evaluation error
-89	reached: upsert with DO UPDATE and RETURNING that computes a default expression: ok
-93	reached: upsert with DO UPDATE and RETURNING that computes a default expression: evaluation error
+27	reached: create table with a default expression of text on the key
+33	reached: create table with a default expression of text on a column that takes NULL
+16	reached: create table with a default expression of text on a column that does not take NULL
+79	reached: insert that computes a default expression of integer: ok
+250	reached: insert that computes a default expression of integer: evaluation error
+96	reached: insert that computes a default expression of real: ok
+207	reached: insert that computes a default expression of real: evaluation error
+201	reached: insert that computes a default expression of text: ok
+29	reached: default that is too long, where SQLite gives string or blob too big too
+290	reached: insert whose default expression fails: integer overflow
+146	reached: insert whose default expression fails: division by zero
+21	reached: insert whose default expression fails: real result that is not finite
+50	reached: insert that computes a default expression: ok
+87	reached: insert that computes a default expression: evaluation error
+43	reached: insert and RETURNING that computes a default expression: ok
+83	reached: insert and RETURNING that computes a default expression: evaluation error
+43	reached: upsert with DO NOTHING that computes a default expression: ok
+44	reached: upsert with DO NOTHING that computes a default expression: evaluation error
+49	reached: upsert with DO NOTHING and RETURNING that computes a default expression: ok
+48	reached: upsert with DO NOTHING and RETURNING that computes a default expression: evaluation error
+80	reached: upsert with DO UPDATE that computes a default expression: ok
+97	reached: upsert with DO UPDATE that computes a default expression: evaluation error
+86	reached: upsert with DO UPDATE and RETURNING that computes a default expression: ok
+96	reached: upsert with DO UPDATE and RETURNING that computes a default expression: evaluation error
 89	reached: insert that computes a default expression after a restart on the cache: ok
-113	reached: insert that computes a default expression after a restart on the cache: evaluation error
-78	reached: insert that computes a default expression after a replay into an empty cache: ok
-111	reached: insert that computes a default expression after a replay into an empty cache: evaluation error
-5	reached: upsert with DO UPDATE that sets a column to excluded of a default expression on a row that exists: ok
-3	reached: upsert with DO UPDATE that sets a column to excluded of a default expression on a row that exists: evaluation error
+107	reached: insert that computes a default expression after a restart on the cache: evaluation error
+75	reached: insert that computes a default expression after a replay into an empty cache: ok
+115	reached: insert that computes a default expression after a replay into an empty cache: evaluation error
+6	reached: upsert with DO UPDATE that sets a column to excluded of a default expression on a row that exists: ok
+4	reached: upsert with DO UPDATE that sets a column to excluded of a default expression on a row that exists: evaluation error

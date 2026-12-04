@@ -1026,6 +1026,7 @@ func (p *pair) checkDefault(c stmttest.Call, s *stmt.Insert, args []any, got ans
 		if got.err != tooBig || want.err != tooBig || changes != p.i.changes {
 			return excusedDefault, fmt.Sprintf("%q with the arguments %#v: the default of the column %v.%v is too long, and the engine gives %v (changes %v), and SQLite %v (changes %v)", c.Src, args, table, column, got, p.i.changes, want, changes)
 		}
+		p.count("default that is too long, where SQLite gives string or blob too big too")
 		return excusedDefault, ""
 	}
 	// The failure is SQLite's: it reads the text of the default as the pass does, and computes it to a
@@ -1561,9 +1562,10 @@ func vectorExpression(t *testing.T, tree *s4qlpb.Expression) stmt.Expression {
 // writes it, against SQLite, on oracles under the limit of v, without one for the walk of
 // [stmttest.ConstantFailure]: what is wrong, or "". A value must be SQLite's value of the
 // expression of the tree, as [vectorExpression] reads it and [stmttest.ExpressionText] writes it,
-// of the same kind and the same bits. A text that is too long must be SQLite's `string or blob too
-// big`, and, unless a literal is longer than the limit, which fails before anything is computed,
-// at the call or the concatenation where the walk finds it, from SQLite's lengths of its operands.
+// of the same kind and the same bits, of the type of the tree, and the walk must find no quirk on
+// the way to it. A text that is too long must be SQLite's `string or blob too big`, and, unless a
+// literal of the tree is longer than the limit, which fails before anything is computed, at the
+// call or the concatenation where the walk finds it, from SQLite's lengths of its operands.
 // An evaluation error must be the first operator, in s4ql's order, whose result in SQLite shows the
 // quirk of its kind, as the walk finds it, and SQLite's value of the whole tree must be one that
 // s4ql refuses: of a tree of integers a real or NULL, and NULL for a division by zero.
@@ -1586,10 +1588,23 @@ func vectorOfSQLite(t *testing.T, v vector, result string, o *oracle, walk func(
 			value = "integer " + row
 		}
 	}
+	failure := func(limit int) *stmttest.Failure {
+		t.Helper()
+		f, err := stmttest.ConstantFailure(&stmt.Update{Set: []stmt.Assignment{{Value: stmt.Term{Expression: e}}}}, nil, limit, walk)
+		is.NotError(t, err)
+		return f
+	}
 	message, failed := strings.CutPrefix(result, "error ")
 	if !failed {
-		if a.err != "" || value != result {
+		switch f := failure(v.limit); {
+		case a.err != "" || value != result:
 			return fmt.Sprintf("SQLite gives %v%v", a.err, value)
+		case !strings.HasPrefix(result, v.typ+" "):
+			return "the value is not of the type of the tree"
+		case f != nil:
+			// SQLite's value passes through a result that s4ql refuses, such as an overflow that a later
+			// operator makes a real, or an infinity that a division makes 0.
+			return fmt.Sprintf("SQLite shows the quirk of %v in %v on the way", f.Kind, f.Op)
 		}
 		return ""
 	}
@@ -1598,6 +1613,9 @@ func vectorOfSQLite(t *testing.T, v vector, result string, o *oracle, walk func(
 			return fmt.Sprintf("SQLite gives %v%v, and not %v", a.err, value, tooBig)
 		}
 		if strings.HasSuffix(message, " in a literal") {
+			if !vectorLongLiteral(v.tree, v.limit) {
+				return "no literal of the tree is longer than the limit"
+			}
 			return ""
 		}
 	}
@@ -1605,8 +1623,7 @@ func vectorOfSQLite(t *testing.T, v vector, result string, o *oracle, walk func(
 	if strings.HasPrefix(message, expr.ErrTooLong.Error()) {
 		limit = v.limit
 	}
-	f, err := stmttest.ConstantFailure(&stmt.Update{Set: []stmt.Assignment{{Value: stmt.Term{Expression: e}}}}, nil, limit, walk)
-	is.NotError(t, err)
+	f := failure(limit)
 	if f == nil {
 		return "SQLite shows no quirk of an operator"
 	}
@@ -1624,6 +1641,16 @@ func vectorOfSQLite(t *testing.T, v vector, result string, o *oracle, walk func(
 		return fmt.Sprintf("SQLite computes the tree to %v, which s4ql does not refuse", value)
 	}
 	return ""
+}
+
+// vectorLongLiteral reports whether a text or a blob literal of the tree is longer than limit bytes.
+func vectorLongLiteral(tree *s4qlpb.Expression, limit int) bool {
+	if l := tree.GetLiteral(); l != nil {
+		return len(l.GetText()) > limit || len(l.GetBlob()) > limit
+	}
+	return slices.ContainsFunc(slices.Concat(tree.GetOperation().GetOperands(), tree.GetCall().GetArguments()), func(o *s4qlpb.Expression) bool {
+		return vectorLongLiteral(o, limit)
+	})
 }
 
 // vectorLines of the file at path, each as it is, and the lines that are vectors.
@@ -1911,7 +1938,17 @@ func (g *defaultGenerator) expression(typ string, depth int) *dnode {
 		}
 		return &dnode{kind: "hex", kids: []*dnode{g.expression(of, depth-1)}}
 	}
-	if g.long && r.IntN(3) == 0 {
+	switch {
+	case g.long && r.IntN(8) == 0:
+		// Eight times the bytes of a text around an eighth of the length limit, at its edge: a default
+		// that is short in the cache, and too long now and then.
+		src, _ := stmttest.Literal(r, stmt.Text(strings.Repeat("a", stmttest.LengthLimit/8-8+r.IntN(16))))
+		n := &dnode{kind: "text", src: src}
+		for range 3 {
+			n = &dnode{kind: "hex", kids: []*dnode{n}}
+		}
+		return n
+	case g.long && r.IntN(3) == 0:
 		return &dnode{kind: "hex", kids: []*dnode{g.expression("text", depth-1)}}
 	}
 	return &dnode{kind: "||", kids: []*dnode{g.expression("text", depth-1), g.expression("text", depth-1)}, paren: paren}
@@ -2197,8 +2234,15 @@ func differentialDefaults(t *testing.T, seed uint64, y tally) string {
 			if d.call.Query {
 				kind += " and RETURNING"
 			}
-			slices.Sort(d.computed)
-			for _, typ := range slices.Compact(d.computed) {
+			// An evaluation error is counted by the type of the column whose default fails, and every other
+			// outcome by the type of each default that the insert computes.
+			types := d.computed
+			if p.last.dflt != nil {
+				at := slices.IndexFunc(columns, func(c *dcolumn) bool { return c.name == p.last.dflt.Column })
+				types = []string{columns[at].typ}
+			}
+			slices.Sort(types)
+			for _, typ := range slices.Compact(types) {
 				p.count(fmt.Sprintf("insert that computes a default expression of %v: %v", typ, outcome))
 			}
 			p.count(fmt.Sprintf("%v that computes a default expression: %v", kind, outcome))
