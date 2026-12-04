@@ -4310,58 +4310,62 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// or by a refusal of the engine where SQLite's error of the target comes first, as in seed 464.
 		{"anyTarget", hammerWorkload, "hammer", stmttest.Upserts, []string{", and in SQLite", "and SQLite gives", "fails in SQLite", "for its key after the statements of the commit", "rows in SQLite, and its caller was told",
 			"the replay of the log holds", "gives the rows of RETURNING", "is in no commit, and changes"}},
-		// The bugs of the select list, on its profile, which the hammer environment finds in more seeds
-		// than the default one, each judged by the rules of the select list (run.listed). The counts are of
-		// the first 1,000 seeds of the profile. A sort by an alias that gives its rows in another order
-		// than the rules' is found by the rows, and, under a LIMIT, also by the rows that the LIMIT keeps,
-		// whose result columns fail where the rules' rows do not, or the reverse.
+		// The bugs of the select list, on its profile, which the hammer environment finds in more seeds than
+		// the default one, each judged by the rules of the select list (run.listed). The counts are of the
+		// first 1,000 seeds of the profile. A sort by an alias that gives its rows in another order than the
+		// rules' is found by the rows, and, under a LIMIT, also by the rows that the LIMIT keeps, whose result
+		// columns fail where the rules' rows do not, or the reverse.
 		//
-		// Rows sorted by an alias of an expression left in the order of the access: SEEDS_unsortedAlias.
+		// Rows sorted by an alias of an expression left in the order of the access: 162 seeds, 120 of them by
+		// its own violation.
 		{"unsortedAlias", hammerWorkload, "hammer", stmttest.SelectList, sortedFinds},
-		// A descending key of such a sort taken ascending: SEEDS_descAscends.
+		// A descending key of such a sort taken ascending: 116 seeds, 89 of them by its own violation.
 		{"descAscends", hammerWorkload, "hammer", stmttest.SelectList, sortedFinds},
-		// Rows that tie in such a sort given in the order of the primary key where the scan runs backward:
-		// SEEDS_tiesForward. It needs two rows that tie on every key of the ORDER BY, and a backward scan,
-		// which the engine draws for half of the queries.
+		// Rows that tie in such a sort given in the order of the primary key where the scan runs backward: 37
+		// seeds, 24 of them by its own violation. It needs two rows that tie on every key of the ORDER BY, and
+		// a backward scan, which the engine draws for half of the queries.
 		{"tiesForward", hammerWorkload, "hammer", stmttest.SelectList, sortedFinds},
-		// The select list of every row computed before the LIMIT cuts the rows: SEEDS_listBeforeLimit, by a
-		// failure of a row that the LIMIT leaves out, before the rows that the rules give.
+		// The select list of every row computed before the LIMIT cuts the rows: 151 seeds, 105 of them by its
+		// own violation, by a failure of a row that the LIMIT leaves out, before the rows that the rules give.
 		{"listBeforeLimit", hammerWorkload, "hammer", stmttest.SelectList, []string{"before its failure, and the rules", "by the rules of order the select fails nowhere"}},
-		// A key of the sort that fails given after the other rows: SEEDS_keyFailsLate.
+		// A key of the sort that fails given after the other rows: 132 seeds, 82 of them by its own violation.
 		{"keyFailsLate", hammerWorkload, "hammer", stmttest.SelectList, []string{"before a key of the sort fails", "by the rules of order a key of the sort fails first"}},
-		// A comparison with NULL as a result column that gives 0: SEEDS_nullComparesZero, by the rows, or by
-		// a sort by its alias that puts other rows before a failure.
+		// A comparison with NULL as a result column that gives 0: 271 seeds, 249 of them by its own violation,
+		// by the rows, or by a sort by its alias that puts other rows before a failure.
 		{"nullComparesZero", hammerWorkload, "hammer", stmttest.SelectList, []string{"and the rules, in their order", "before its failure, and the rules"}},
-		// IS NOT NULL as a result column that gives what IS NULL gives: SEEDS_notNullIsNull, by the rows,
-		// or by the rows before a failure.
+		// IS NOT NULL as a result column that gives what IS NULL gives: 359 seeds, 337 of them by its own
+		// violation, by the rows, or by the rows before a failure.
 		{"notNullIsNull", hammerWorkload, "hammer", stmttest.SelectList, []string{"and the rules, in their order", "before its failure, and the rules"}},
-		// EXISTS that gives 1 where no row passes: SEEDS_existsAlways, by the access of a select whose WHERE
-		// the model finds false, by the rows, and by every write with EXISTS in its WHERE that changes rows
-		// that SQLite does not change, and what follows from those rows.
+		// EXISTS that gives 1 where no row passes: 945 seeds, 903 of them by its own violation, by the access
+		// of a select whose WHERE the model finds false, by the rows, and by every write with EXISTS in its
+		// WHERE that changes rows that SQLite does not change, and what follows from those rows.
 		{"existsAlways", hammerWorkload, "hammer", stmttest.SelectList, []string{"and the model chooses no row", "rows in SQLite, and its caller was told", "and the rules, in their order", ", and in SQLite",
 			"for its key after the statements of the commit", "for it after the statements of the commit", "the replay of the log holds", "by the rules of order the select fails nowhere",
 			"before its failure, and the rules", "fails in SQLite", "is in no commit, and changes", ", and the engine computes ", "the engine reports no access of a query that failed on no subquery",
 			"by the rules of order the first failure is", "by the rules of order subquery", "is not in the log", "gives the subquery", "by the rules of order a key of the sort fails first",
 			"the engine computed no scalar subquery"}},
-		// EXISTS that computes its select list on the row that it finds: SEEDS_existsComputesList, by a
-		// statement that fails where the rules fail nowhere or later, at a subquery that EXISTS precedes.
+		// EXISTS that computes its select list on the row that it finds: 228 seeds, 125 of them by its own
+		// violation, by a statement that fails where the rules fail nowhere or later, at a subquery that
+		// EXISTS precedes.
 		{"existsComputesList", hammerWorkload, "hammer", stmttest.SelectList, existsFinds},
-		// EXISTS that reads past the first row that passes: SEEDS_existsReadsOn, as existsComputesList.
+		// EXISTS that reads past the first row that passes: 121 seeds, 60 of them by its own violation, as
+		// existsComputesList.
 		{"existsReadsOn", hammerWorkload, "hammer", stmttest.SelectList, existsFinds},
-		// A select of LIMIT 0 that computes its subqueries: SEEDS_limitZeroComputes.
+		// A select of LIMIT 0 that computes its subqueries: 174 seeds, 164 of them by its own violation.
 		{"limitZeroComputes", hammerWorkload, "hammer", stmttest.SelectList, []string{"a select of LIMIT 0 computes nothing", "which is of a select of LIMIT 0, which computes no subquery"}},
-		// Subqueries computed in the reverse of the order of the text: SEEDS_subqueriesReversed, by the
-		// error of a later subquery where an earlier one fails too.
+		// Subqueries computed in the reverse of the order of the text: 49 seeds, 34 of them by its own
+		// violation, by the error of a later subquery where an earlier one fails too.
 		{"subqueriesReversed", hammerWorkload, "hammer", stmttest.SelectList, []string{"by the rules of order subquery", "by the rules subquery", "the first that finds more than one row"}},
-		// EXISTS in the WHERE of an update or a delete computed again after each row that it changes:
-		// SEEDS_existsAgain, by the count of changes, and by the rows that differ after it.
+		// EXISTS in the WHERE of an update or a delete computed again after each row that it changes: 72
+		// seeds, 58 of them by its own violation, by the count of changes, and by the rows that differ after
+		// it.
 		{"existsAgain", hammerWorkload, "hammer", stmttest.SelectList, []string{"rows in SQLite, and its caller was told", "and the rules, in their order", "the replay of the log holds",
 			"for it after the statements of the commit", ", and in SQLite", "for its key after the statements of the commit", ", and the engine computes ", "fails in SQLite",
 			"by the rules of order the statement fails nowhere", "by the rules of order the select fails nowhere", "is in no commit, and changes", "before its failure, and the rules", "gives the subquery",
 			"the engine computed no scalar subquery", "and the model chooses no row"}},
-		// A select without FROM that gives its row twice: SEEDS_noFromTwice.
+		// A select without FROM that gives its row twice: 755 seeds, each by its own violation.
 		{"noFromTwice", hammerWorkload, "hammer", stmttest.SelectList, []string{"and the rules, in their order"}},
-		// An alias lost from the names of the columns: SEEDS_aliasLost.
+		// An alias lost from the names of the columns: 983 seeds, each by its own violation.
 		{"aliasLost", hammerWorkload, "hammer", stmttest.SelectList, []string{"and the columns are"}},
 	}
 	// wider holds the least number of seeds that the run takes for a bug that its profile finds too
