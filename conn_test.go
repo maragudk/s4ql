@@ -13,6 +13,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -5267,5 +5268,100 @@ func TestStrftime(t *testing.T) {
 		}
 		_, err = db.ExecContext(t.Context(), "update goqite set updated = strftime(?)", 1)
 		is.Equal(t, "argument 1 in a call of strftime, which is an integer (at offset 37)", notSupported(t, err))
+	})
+}
+
+func TestRandomblob(t *testing.T) {
+	const table = "create table goqite (id text primary key, body blob, received int not null default 0) strict, without rowid"
+	// ids gives the ids of the rows of goqite in the order of the key.
+	ids := func(t *testing.T, db querier) []string {
+		t.Helper()
+		rows, err := db.QueryContext(t.Context(), "select id from goqite order by id")
+		is.NotError(t, err)
+		var got []string
+		for rows.Next() {
+			var id string
+			is.NotError(t, rows.Scan(&id))
+			got = append(got, id)
+		}
+		is.NotError(t, rows.Err())
+		return got
+	}
+	// distinct checks that the values vs are as many distinct ones as there are.
+	distinct := func(t *testing.T, vs []string) {
+		t.Helper()
+		is.Equal(t, len(vs), len(slices.Compact(slices.Sorted(slices.Values(vs)))), fmt.Sprint(vs))
+	}
+
+	t.Run("should give each row and each call new bytes of the host, directly, prepared, and in a transaction, and keep them after a replay into an empty cache", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, table, "insert into goqite (id) values ('1')", "insert into goqite (id) values ('2')", "insert into goqite (id) values ('3')")
+
+		exec(t, db, "update goqite set id = 'm_' || lower(hex(randomblob(16))), body = randomblob(4)")
+		got := ids(t, db)
+		is.Equal(t, 3, len(got))
+		distinct(t, got)
+		for _, id := range got {
+			is.True(t, regexp.MustCompile(`^m_[0-9a-f]{32}$`).MatchString(id), id)
+		}
+
+		var a, b []byte
+		is.NotError(t, db.QueryRowContext(t.Context(), "select randomblob(8), randomblob(?)", 8).Scan(&a, &b))
+		is.Equal(t, 8, len(a))
+		is.True(t, string(a) != string(b))
+
+		p, err := db.PrepareContext(t.Context(), "update goqite set body = randomblob(?), received = received + 1 where id = ? returning body")
+		is.NotError(t, err)
+		var bodies []string
+		for range 2 {
+			var body []byte
+			is.NotError(t, p.QueryRowContext(t.Context(), 16, got[0]).Scan(&body))
+			is.Equal(t, 16, len(body))
+			bodies = append(bodies, string(body))
+		}
+		is.NotError(t, p.Close())
+		distinct(t, bodies)
+
+		tx := begin(t, db, nil)
+		_, err = tx.ExecContext(t.Context(), "update goqite set id = 'm_' || lower(hex(randomblob(16))) where received = 0")
+		is.NotError(t, err)
+		is.NotError(t, tx.Commit())
+		after := ids(t, db)
+		is.Equal(t, 3, len(after))
+		// The row that the prepared statement received keeps its id, and the two others get new ones.
+		is.True(t, slices.Contains(after, got[0]))
+		distinct(t, append(slices.Clone(got), slices.DeleteFunc(slices.Clone(after), func(id string) bool { return id == got[0] })...))
+
+		want := rowsText(t, db, "select hex(id), hex(body), received from goqite")
+		is.NotError(t, db.Close())
+		is.Equal(t, want, rowsText(t, w.serve(t, "b"), "select hex(id), hex(body), received from goqite"))
+	})
+
+	t.Run("should fail with ErrEvaluation for a length of NULL or below 1, and refuse each other form with ErrNotSupported", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, table, "insert into goqite (id) values ('m_1')")
+
+		_, err := db.ExecContext(t.Context(), "update goqite set body = randomblob(received)")
+		is.Error(t, s4ql.ErrEvaluation, err)
+		is.Equal(t, "s4ql: length of randomblob that is NULL or below 1 in randomblob (at offset 25)", err.Error())
+		_, err = rowsInOrder(t, db, "select randomblob(?)", nil)
+		is.Error(t, s4ql.ErrEvaluation, err)
+		is.Equal(t, "body BLOB: <nil>", rowsText(t, db, "select body from goqite"))
+
+		for src, want := range map[string]string{
+			"select randomblob(0)":                           "length of randomblob below 1 (at offset 18)",
+			"select randomblob(16.0)":                        "real as the length of randomblob (at offset 18)",
+			"select randomblob(id) from goqite":              "column of type TEXT as the length of randomblob (at offset 18)",
+			"select random()":                                "random other than randomblob (at offset 7)",
+			"select randomblob(4) || 'x'":                    "blob in a concatenation (at offset 7)",
+			"insert into goqite (id) values (randomblob(4))": "function call (at offset 32)",
+		} {
+			_, err := db.ExecContext(t.Context(), src)
+			is.Equal(t, want, notSupported(t, err), src)
+		}
+		_, err = db.ExecContext(t.Context(), "select randomblob(?)", "16")
+		is.Equal(t, "argument 1 as the length of randomblob, which is text (at offset 18)", notSupported(t, err))
 	})
 }
