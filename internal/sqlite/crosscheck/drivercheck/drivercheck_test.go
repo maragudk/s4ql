@@ -3317,7 +3317,9 @@ const excusedDefault = "an insert that computes a default, checked against s4ql'
 //     column that does not take it.
 //   - Then each such default is computed, in the order of the table, and the first that fails gives
 //     its evaluation error, as [stmttest.DefaultMessage] writes it, whatever the row and the parts of
-//     DO UPDATE are, and for every run alike, since a default reads no row.
+//     DO UPDATE are, and for every run alike, since a default reads no row. SQLite's own value of the
+//     text of that default must justify it, as [stmttest.JustifyDefault] says: SQLite reads the text
+//     as the pass does, and computes it to a value that s4ql refuses.
 //
 // It reports whether the rule decides the call, which it does where every run fails by it, and then
 // what differs from the rule, or "". It decides nothing, and every other rule judges the call, for
@@ -3377,6 +3379,19 @@ func (p *pair) checkDefault(src string, s *stmt.Insert, runs [][]any, got outcom
 		// Without a default that fails, a run that the rule does not refuse is judged by the other rules,
 		// and with it the call.
 		return none()
+	}
+	if due != nil && slices.Contains(wants, stmttest.DefaultMessage(name, column, *due)) {
+		// The failure is SQLite's: it reads the text of the default as the pass does, and computes it to
+		// a value that s4ql refuses.
+		at := slices.IndexFunc(columns, func(c stmttest.TableColumn) bool { return c.Name == column })
+		e, _ := stmttest.DefaultExpression(columns[at].Type, columns[at].Default)
+		why, err := stmttest.JustifyDefault(columns[at], e, *due, p.walkQuery(o))
+		switch {
+		case err != nil:
+			return "", false
+		case why != "":
+			return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and %v", src, runs, got, why), true
+		}
 	}
 	for i, r := range got.runs() {
 		if r.failed == "prepare" || r.failed == "" || r.err != wants[i] {
@@ -7244,6 +7259,9 @@ func TestPair(t *testing.T) {
 		for _, src := range []string{
 			"create table d (k int primary key, s text default ('a' || lower('B')), n int not null, c text) strict, without rowid",
 			"create table o (k int primary key, a int default (9223372036854775807 + 1), z int not null default (1 / (2 - 2) -- c\n), n int not null, c text) strict, without rowid",
+			// The smallest integer, which no evaluation error of the default may give, whatever the pass
+			// reads.
+			"create table s (k int primary key, v int default (-9223372036854775807 - 1), n int not null) strict, without rowid",
 			"insert into d (k, n) values (1, 1)",
 		} {
 			_, failure := p.step(src, callExec, false)
@@ -7298,6 +7316,8 @@ func TestPair(t *testing.T) {
 			"insert into d (k, n, c) values (4, null, 3) on conflict (k) do update set n = 'x'",
 			"insert into o (k, n, c) values (4, 1, 3) on conflict (k) do update set n = 'x'",
 			"insert into o (k, n) values (4, 1) on conflict (k) do update set n = 'x'",
+			"insert into s (k) values (1)",
+			"insert into s (k, n) values (1, 1)",
 		} {
 			_, failure := p.step(src, callExec, false)
 			is.Equal(t, "", failure, src)
