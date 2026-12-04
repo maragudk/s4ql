@@ -273,3 +273,67 @@ The tolerance in `JustifyDefault`; the counts that `TestDifferential_defaults` p
 ### Future work
 
 The docs and the long runs follow.
+
+## Step 6: the docs, the long runs, and the review
+
+**Author:** default-functions builder
+
+### Prompt Context
+
+**Verbatim prompt:** see Step 1.
+**Interpretation:** the docs of the brief, the final runs, and a self-review with at most two reviewers on Opus.
+**Inferred intent:** hand the lead a branch that is documented, run at the nightly's sizes, and reviewed.
+
+### What I did
+
+- A writer sub-agent wrote the docs from this diary and the diff: `/docs/todo/default-expressions.md` (a section "`strftime` and `randomblob` in a default", the open items rewritten), `/docs/todo/storage-formats.md`, `/docs/todo/date-functions.md`, `/docs/todo/randomness.md`, `/docs/roadmap.md` (At a glance, Schema, the rule under "Order of rows and expressions", What was built), the Status of `/README.md`, and the READMEs of `internal/sql/stmt`, `internal/engine`, and `internal/format`. I read the diff and committed it (a7d2ae59). The stmttest README describes the generator only, so it is unchanged. The doc comment of `stmt.TypeOf` I wrote myself (d29256cd).
+- The long runs, one at a time, at a7d2ae59 or later:
+  - `go test -count=1 ./internal/sql/... ./internal/format/... ./internal/core/... ./internal/expr/...`: ok (core 79 s, stmt 49 s).
+  - `go test -count=1 -timeout 30m ./internal/engine/`: ok in 234 s.
+  - `go test -count=1 -run '^TestDifferential_defaults$' ./internal/engine/ -defaultseeds 4000`: ok in 63 s, and again in 62 s after the review's fixes.
+  - `go test -count=1 -timeout 40m -run '^TestDifferential$' ./internal/engine/ -sequences 400`: ok in 430 s.
+  - `S4QL_ENGINE_SIM_SEEDS=100 go test -count=1 -run '^TestSimulation$' ./internal/engine/`: ok in 209 s.
+  - `FuzzSQL` 90 s: 191,035 executions, 37 new interesting. `FuzzSequence` 90 s from `internal/sqlite/crosscheck`: 3,397 executions, 13 new. `FuzzCommitReader` 90 s: 6,092,111 executions, 32 new. No failure.
+  - `go test -short` of the root package and of the crosscheck module: ok.
+  - The new tests with `-race -count=30`: ok (engine 222 s).
+  - `make lint` and `make check-browser`: ok. `make test-browser BROWSERSHARD=4/6`, the shard of `internal/core` with `default_test.go`: ok in 64 s.
+  - Not run: the planted bugs `skipUnique|checkOutside|convertReal|listOrder|zeroLeftOut|nullDefault|replaceExisting`. The simulation's generator writes only literal defaults (`Sequence.defaultOf` sets `Default.Value`), and every line that this work changed in the insert runs only for a default that is an expression, so no seed reaches it. `make test-asan`: the binding's cgo did not change.
+- The review: two Claude reviewers on Opus over `git diff a5d4ca38..HEAD`. Both found no serious bug. What both found, and I fixed (5406b2cd):
+  - The comment of `checkNotNull` said a default gives no NULL.
+  - `insert.compute` took NULL from every tree; it now takes it only where the tree calls `strftime`.
+  - `JustifyDefault` took SQLite's `string or blob too big` for any kind but `ErrTooLong`, skipping the check of SQLite's reading; it takes it now for an overflow only, the one failure that makes a length a real.
+  - Nothing pinned the order of `strftime`'s range error against an error of its format. The proto comment says it now (after the format, before the specifiers), and 10 vectors at the end of the file pin it; with the two swapped in the evaluator, `TestDefault_vectors` fails.
+  - `IsDefaultMessage` did not know the range error; it does, and `DefaultFailure` says the walk runs in range.
+  - Comments of `internal/expr` and `internal/sql/stmt` described their callers; `defaultFormats` was a package-level variable of one function; a comment line was 121 columns.
+  - One reviewer alone: the file comment of `default.go` said a second instance computes what the first does (fixed), and the doc of `defaultExpression` did not name the refusal of a real length (fixed). Not changed: the clause of the proto on SQLite's allocator, which says when SQLite agrees.
+
+### Why
+
+The brief's final runs and review, before the hand-off.
+
+### What worked
+
+The planted swap of the range check fails the new vectors at once.
+
+### What didn't work
+
+- The first try of the new vectors put them in the middle of the section: `vector 7004 of testdata/default-vectors.txt would change or go ... a stored meaning never changes`. The writer adds lines only at the end, so they went after the random trees.
+- `strftime(strftime('%Q'))` out of range gives the range error, not NULL: the inner call fails first at the same instant. A NULL format out of range cannot be stored, so the proto comment does not claim it.
+- `make proto` does nothing; the code of the proto is written by `make generate`.
+
+### What I learned
+
+The writer of the vectors refuses any line that moves, which is the point of the file; new cases of an existing section go at its end.
+
+### What was tricky
+
+One reviewer saw `belowOne` in `internal/sql/stmt/recognize.go` without its body for a moment. No agent of mine edited that file then, and `git status` was clean before and after; the runs of that window covered `internal/core` only.
+
+### What warrants review
+
+The narrowed guard in `insert.compute` (`callsStrftime`), and the narrowed tolerance of `JustifyDefault`.
+
+### Future work
+
+- The NULL typing of the format, and that two functions read the host, are format semantics: put them to Markus.
+- The generated workload, the planted bugs of the simulations, and mutation testing of defaults that are expressions.
