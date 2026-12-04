@@ -211,3 +211,65 @@ The vectors' judge for `randomblob`: SQLite turns a failing length into a blob o
 ### Future work
 
 The generated check of defaults, the fuzz seeds, the driver check, the core, the driver, and the docs follow.
+
+## Step 5: the generated check, the seeds, the drivercheck, the core, and the driver
+
+**Author:** default-functions builder
+
+### Prompt Context
+
+**Verbatim prompt:** see Step 1.
+**Interpretation:** every pair that judges a DEFAULT compares one that calls `strftime` or `randomblob` exactly; the core keeps the trees through a restart and a replay; goqite's table works through `database/sql`.
+**Inferred intent:** the oracles see both functions, and goqite's declarations run end to end.
+
+### What I did
+
+- `stmttest.JustifyDefault` (`/internal/sql/stmt/stmttest/rule.go`): SQLite's `string or blob too big` in place of its reading of a DEFAULT of text or a blob that calls `randomblob` justifies s4ql's evaluation error of any kind but `expr.ErrTooLong`. `randomblob(9223372036854775807 + 1)` is the case: SQLite computes the length as a real, too long for any blob, where s4ql gives an integer overflow.
+- `TestDifferential_defaults` (`/internal/engine/defaults_test.go`): `defaultGenerator.strftime` writes `strftime` of goqite's format, of specifiers alone and together, of formats that give NULL (`%Q`, a `%` at the end, `%E`, and `lower` of a format, which turns `%Y` into `%y`), of `||` of two formats, of any text expression, and with the long profile of `%Y` repeated up to the length limit and past it; `defaultGenerator.randomblob` writes small lengths, products, differences below 1, `math.MaxInt64 + k`, and with the long profile lengths at the limit and at half of it. A blob column now gets `randomblob` half the time. New counts by function: a create table with a default that calls each, by where, and an insert that computes one, by outcome. The `.tsv` file is written again with `S4QL_RECOUNT=1`; 18 kinds were added to `.kinds` at a third of the full run's counts.
+- `FuzzSQL` (`/internal/engine/differential_test.go`): the set-up gets a table `d3` with goqite's id, a time, `strftime('%Q')`, `randomblob(4)`, and `strftime('%f') || strftime('%f')`, with a row; seeds insert, upsert, give NULL, and create tables with refused and failing defaults.
+- The binding (`/internal/sqlite/sqlite_test.go`) and mattn (`/internal/sqlite/crosscheck/mattnrandom/mattnrandom_test.go`): the fixed `randomblob` runs in a DEFAULT on the connection that creates the table and on another. Both have `trusted_schema` at 1. With `pragma trusted_schema = 0` the binding's SQLite refuses it with `unsafe use of randomblob()`, since the function is registered without `SQLITE_INNOCUOUS`.
+- The drivercheck (`/internal/sqlite/crosscheck/drivercheck/drivercheck_test.go`): a sequence "a default that calls strftime and randomblob" (goqite's id, a time, `randomblob(4)`, `strftime('%Q')`, upserts, a transaction, NOT NULL from `strftime('%Q')`, a length below 1, and three refusals); a `TestPair` subtest that the pair judges a length below 1 by s4ql's rule and refuses another time or other bytes in a table; a `FuzzSequence` seed of goqite's table.
+- The core (`/internal/core/core_test.go`, `/internal/core/default_test.go`): `trees` gets goqite's id and time for TEXT and `randomblob(4)` for BLOB, and `expressionTables` a table `x_goqite`, with `randomblob(math.MaxInt64)` and `strftime('%Q')` on columns that take NULL; `TestTx_CreateTable_defaults` gives them back exactly in the transaction, after a close and an open, and after a replay into an empty cache.
+- The engine: after the restart in the goqite subtest, an insert computes its defaults with the instance's new clock and draws twice.
+- The driver (`/conn_test.go`): a `TestStrftime` subtest declares goqite's table verbatim, inserts directly, prepared, and in a transaction at clocks that go back, and checks the times, the shape `^m_[0-9a-f]{32}$`, four distinct ids, and that an instance that replays into an empty cache an hour earlier keeps them and computes its own. `TestDefaults` refuses `abs`, a modifier of `strftime`, and `random()` where it refused `strftime` and `randomblob`.
+- `TestEquivalent` passes unchanged: `equivalent.txt` names no line that this work moved.
+
+### Why
+
+Each pair compares a computed default exactly, as the brief asks, and each fault of the brief's list has a test that fails.
+
+### What worked
+
+More planted faults, each taken out again:
+
+| Fault | Test that failed |
+|---|---|
+| NULL from a default skips NOT NULL | `TestDifferential_defaults` (seeds 11, 12, 27) and the drivercheck sequence (the core's internal error) |
+| one draw shared by the columns of a row | `TestDifferential_defaults` |
+| the default's `strftime` reads a new time at each bind | 556 seeds of `FuzzSQL` |
+| after a restart, the values of the first life in place of a new computation | the goqite subtest of the engine, at the insert after the restart |
+| a stream of zeros for defaults | the driver's goqite subtest (UNIQUE on the second id) |
+
+### What didn't work
+
+- `TestDifferential_defaults` after the generator change: the pinned `excused` counts moved ("insert that computes a default, checked against s4ql's rule" 768 to 933, and others), as expected of new trees; recounted.
+- The drivercheck sequence: a `create table` after a commit gives `exec: 1 affected` on the pinned connection, mattn's count of the last change, so that line is compared and not pinned. A modifier's offset is 73, not 69.
+- The binding test first wanted `int:1`; the helper writes `integer:1`.
+- `TestDefaults` wanted "function that a DEFAULT does not take" for `abs`; that message is unreachable now that every function of the pass is a default function, and `abs` gives "function other than lower, hex, strftime, or randomblob".
+
+### What I learned
+
+- SQLite and mattn both trust the schema by default, so the fixed `randomblob`, a function of the application, runs in a DEFAULT on every connection; the oracle needs no `SQLITE_INNOCUOUS`.
+- `pair.checkDefault` of the drivercheck walks with the default limit of SQLite, 1,000,000,000, so the generator never writes a length that SQLite would allocate: the largest is `math.MaxInt64 + k`, which SQLite turns into a real that is too big.
+
+### What was tricky
+
+`defaultGenerator` with `randomblob` at the length limit: `hex` of it is twice as long, and goqite's id at the limit is `||` of it, so the lowered limit gives `string or blob too big` before or after the draw, which the counting host does not see in this check; the engine subtest of the limit pins the draws.
+
+### What warrants review
+
+The tolerance in `JustifyDefault`; the counts that `TestDifferential_defaults` pins.
+
+### Future work
+
+The docs and the long runs follow.
