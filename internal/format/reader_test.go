@@ -595,6 +595,12 @@ func TestCommitReader(t *testing.T) {
 			why: "columns[3].default.call has 2 arguments, and FUNCTION_LOWER takes 1"},
 		{name: "should refuse a call of hex without an argument", b: changeRecord(withExpression(everyType(), 3, call(hexOf))),
 			why: "columns[3].default.call has 0 arguments, and FUNCTION_HEX takes 1"},
+		{name: "should refuse a call of strftime with two arguments", b: changeRecord(withExpression(everyType(), 3, call(strftime, literal(text("%Y")), literal(text("now"))))),
+			why: "columns[3].default.call has 2 arguments, and FUNCTION_STRFTIME takes 1"},
+		{name: "should refuse a call of strftime without an argument", b: changeRecord(withExpression(everyType(), 3, call(strftime))),
+			why: "columns[3].default.call has 0 arguments, and FUNCTION_STRFTIME takes 1"},
+		{name: "should refuse a call of randomblob with two arguments", b: changeRecord(withExpression(everyType(), 4, call(randomblob, literal(integer(16)), literal(integer(1))))),
+			why: "columns[4].default.call has 2 arguments, and FUNCTION_RANDOMBLOB takes 1"},
 		{name: "should refuse text as an operand of a sum", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, operation(add, literal(integer(1)), literal(text("1"))))),
 			why: "columns[1].default.operation.operands[1] is of type text, which OPERATOR_ADD does not take"},
 		{name: "should refuse a blob as the operand of a negation", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, operation(negate, literal(blob([]byte{1}))))),
@@ -611,6 +617,24 @@ func TestCommitReader(t *testing.T) {
 			why: "columns[3].default.call.arguments[0] is of type blob, which FUNCTION_LOWER does not take"},
 		{name: "should refuse a real as the argument of hex", b: changeRecord(withExpression(everyType(), 3, call(hexOf, literal(realValue(1.5))))),
 			why: "columns[3].default.call.arguments[0] is of type real, which FUNCTION_HEX does not take"},
+		{name: "should refuse a blob as the argument of strftime", b: changeRecord(withExpression(everyType(), 3, call(strftime, literal(blob([]byte("%Y")))))),
+			why: "columns[3].default.call.arguments[0] is of type blob, which FUNCTION_STRFTIME does not take"},
+		{name: "should refuse an integer as the argument of strftime", b: changeRecord(withExpression(everyType(), 3, call(strftime, literal(integer(1))))),
+			why: "columns[3].default.call.arguments[0] is of type integer, which FUNCTION_STRFTIME does not take"},
+		{name: "should refuse text as the argument of randomblob", b: changeRecord(withExpression(everyType(), 4, call(randomblob, literal(text("16"))))),
+			why: "columns[4].default.call.arguments[0] is of type text, which FUNCTION_RANDOMBLOB does not take"},
+		{name: "should refuse a real as the argument of randomblob", b: changeRecord(withExpression(everyType(), 4, call(randomblob, literal(realValue(16))))),
+			why: "columns[4].default.call.arguments[0] is of type real, which FUNCTION_RANDOMBLOB does not take"},
+		{name: "should refuse a blob as the argument of randomblob", b: changeRecord(withExpression(everyType(), 4, call(randomblob, call(randomblob, literal(integer(1)))))),
+			why: "columns[4].default.call.arguments[0] is of type blob, which FUNCTION_RANDOMBLOB does not take"},
+		{name: "should refuse a call of randomblob as the argument of lower", b: changeRecord(withExpression(everyType(), 3, call(lower, call(randomblob, literal(integer(1)))))),
+			why: "columns[3].default.call.arguments[0] is of type blob, which FUNCTION_LOWER does not take"},
+		{name: "should refuse a call of strftime as an operand of a sum", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, operation(add, call(strftime, literal(text("%s"))), literal(integer(1))))),
+			why: "columns[1].default.operation.operands[0] is of type text, which OPERATOR_ADD does not take"},
+		{name: "should refuse a call of randomblob as the default of a column of type TEXT", b: changeRecord(withExpression(everyType(), 3, call(randomblob, literal(integer(16))))),
+			why: "columns[3].default is an expression of type blob, which a column of type TYPE_TEXT does not hold"},
+		{name: "should refuse a call of strftime as the default of a column of type BLOB", b: changeRecord(withExpression(everyType(), 4, call(strftime, literal(text("%Y"))))),
+			why: "columns[4].default is an expression of type text, which a column of type TYPE_BLOB does not hold"},
 		{name: "should refuse NULL as an operand", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, operation(add, literal(null()), literal(integer(1))))),
 			why: "columns[1].default.operation.operands[0].literal is NULL, which no operator and no function takes"},
 		{name: "should refuse NULL as an argument", b: changeRecord(withExpression(everyType(), 3, call(hexOf, literal(null())))),
@@ -769,6 +793,9 @@ func FuzzCommitReader(f *testing.F) {
 	// an operator that this version does not know, an operand of a type that its operator does not
 	// take, a NULL as an argument, and a tree deeper than the limit.
 	f.Add(changeRecord(everyExpression()))
+	f.Add(changeRecord(goqiteTable()))
+	f.Add(changeRecord(withExpression(everyType(), 3, call(strftime, literal(text("%Y")), literal(text("now"))))))
+	f.Add(changeRecord(withExpression(everyType(), 4, call(randomblob, literal(text("16"))))))
 	f.Add(changeRecord(withExpression(everyType(), 3, call(unknownFunction, literal(text("a"))))))
 	f.Add(changeRecord(withExpression(everyType(), 0, operation(unknownOperator, literal(integer(1)), literal(integer(2))))))
 	f.Add(changeRecord(withExpression(everyType(), 0, operation(add, literal(integer(1)), literal(text("1"))))))
@@ -961,6 +988,8 @@ const (
 	concatenate = s4qlpb.Operator_OPERATOR_CONCATENATE
 	lower       = s4qlpb.Function_FUNCTION_LOWER
 	hexOf       = s4qlpb.Function_FUNCTION_HEX
+	strftime    = s4qlpb.Function_FUNCTION_STRFTIME
+	randomblob  = s4qlpb.Function_FUNCTION_RANDOMBLOB
 )
 
 // chain is a tree of the given depth, from 1: the integer 1 alone, or the sum of a chain one less
@@ -1188,6 +1217,7 @@ func commitSamples() []commitSample {
 					w.DropTable("users"),
 					w.CreateTable(everyDefault().GetCreateTable()),
 					w.CreateTable(everyExpression().GetCreateTable()),
+					w.CreateTable(goqiteTable().GetCreateTable()),
 					w.UpsertRow("every", []uint32{0, 1, 2, 3, 4}, []*s4qlpb.Value{integer(math.MinInt64), integer(math.MaxInt64), realValue(-math.MaxFloat64), text("é😀"), blob([]byte{})}),
 					w.UpsertRow("every", []uint32{0, 1, 2, 3, 4}, []*s4qlpb.Value{integer(0), integer(-1), realValue(0), text(""), blob([]byte{0})}),
 					w.DeleteRow("every", []*s4qlpb.Value{integer(1)}),
@@ -1209,6 +1239,7 @@ func commitSamples() []commitSample {
 				{change: dropTable("users")},
 				{change: everyDefault()},
 				{change: everyExpression()},
+				{change: goqiteTable()},
 				{change: upsertRows("every", []uint32{0, 1, 2, 3, 4},
 					[]*s4qlpb.Value{integer(math.MinInt64), integer(math.MaxInt64), realValue(-math.MaxFloat64), text("é😀"), blob([]byte{})},
 					[]*s4qlpb.Value{integer(0), integer(-1), realValue(0), text(""), blob([]byte{0})})},
@@ -1238,6 +1269,19 @@ func everyExpression() *s4qlpb.Change {
 	withExpression(c, 1, operation(add, operation(negate, literal(integer(1))), operation(multiply, literal(integer(2)), operation(subtract, literal(integer(7)), literal(integer(4))))))
 	withExpression(c, 2, operation(divide, operation(add, literal(realValue(math.Copysign(0, -1))), literal(integer(3))), literal(realValue(2))))
 	return nullable(withExpression(c, 3, operation(concatenate, call(hexOf, literal(text("é"))), literal(text("")))), 3)
+}
+
+// goqiteTable is the create table of goqite's table with its defaults, as trees: the id of
+// `'m_' || lower(hex(randomblob(16)))`, and the timestamps of `strftime('%Y-%m-%dT%H:%M:%fZ')`, the
+// second with a format of strftime, on a column that takes NULL, and a blob of `randomblob(1 + 15)`.
+func goqiteTable() *s4qlpb.Change {
+	c := createTypedTable("goqite", []string{"id", "created", "updated", "body"},
+		[]s4qlpb.Type{s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_BLOB}, []uint32{0})
+	withExpression(c, 0, operation(concatenate, literal(text("m_")), call(lower, call(hexOf, call(randomblob, literal(integer(16)))))))
+	withExpression(c, 1, call(strftime, literal(text("%Y-%m-%dT%H:%M:%fZ"))))
+	withExpression(c, 2, call(strftime, operation(concatenate, literal(text("%Y-%m-%dT")), call(strftime, literal(text("%H:%M:%fZ"))))))
+	withExpression(c, 3, call(randomblob, operation(add, literal(integer(1)), literal(integer(15)))))
+	return nullable(c, 2)
 }
 
 // everyType is the create table of a table with a column of every type.

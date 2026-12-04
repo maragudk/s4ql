@@ -26,6 +26,7 @@ package sqlite
 #include "options.h"
 #include "source.h"
 #include "c/sqlite3.c"
+#include "fixedrandom.h"
 
 #cgo !darwin LDFLAGS: -lm
 
@@ -414,6 +415,22 @@ func (c *Conn) AddTestFunctions() error {
 		return errorFromConn(nil, C.SQLITE_MISUSE)
 	}
 	if rc := C.s4ql_add_test_functions(c.db); rc != C.SQLITE_OK {
+		return errorFromConn(c.db, rc)
+	}
+	return nil
+}
+
+// AddTestRandomblob registers, on the connection, randomblob of one argument in place of SQLite's
+// own: a function that behaves as SQLite's does, but whose bytes are a pure function of their
+// number, as [maragu.dev/s4ql/internal/sqlite/fixedrandom.Fill] gives them, where SQLite's are
+// random. The length is the argument as an integer, 1 below 1, and a length above the length limit
+// fails with SQLITE_TOOBIG, `string or blob too big`, before anything is allocated, as in SQLite. Only
+// a test's connection may have it. Like SQLite's, it is not deterministic, so SQLite computes it at each call.
+func (c *Conn) AddTestRandomblob() error {
+	if c.db == nil {
+		return errorFromConn(nil, C.SQLITE_MISUSE)
+	}
+	if rc := C.s4ql_add_fixed_randomblob(c.db); rc != C.SQLITE_OK {
 		return errorFromConn(c.db, rc)
 	}
 	return nil

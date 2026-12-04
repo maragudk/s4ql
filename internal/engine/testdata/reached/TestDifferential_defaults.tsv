@@ -3,82 +3,115 @@
 # required of it, a third, or = for a count that is pinned exactly, and the kind. The kinds are
 # those of testdata/reached/TestDifferential_defaults.kinds. Written with S4QL_RECOUNT=1 in a full run: see stmttest.Reached.
 # Do not edit a number by hand.
-default limit	6	=	excused: evaluation error that SQLite's result of its operator justifies
-default limit	768	=	excused: insert that computes a default, checked against s4ql's rule
-default limit	70	=	excused: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
-default limit	23	7	reached: create table with a default expression of integer on a column that does not take NULL
+default limit	1	=	excused: evaluation error that SQLite's result of its operator justifies
+default limit	933	=	excused: insert that computes a default, checked against s4ql's rule
+default limit	43	=	excused: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
+default limit	13	4	reached: create table with a default expression of blob on a column that does not take NULL
+default limit	36	12	reached: create table with a default expression of blob on a column that takes NULL
+default limit	30	10	reached: create table with a default expression of integer on a column that does not take NULL
 default limit	60	20	reached: create table with a default expression of integer on a column that takes NULL
-default limit	39	13	reached: create table with a default expression of integer on the key
-default limit	28	9	reached: create table with a default expression of real on a column that does not take NULL
-default limit	52	17	reached: create table with a default expression of real on a column that takes NULL
-default limit	38	12	reached: create table with a default expression of real on the key
-default limit	30	10	reached: create table with a default expression of text on a column that does not take NULL
-default limit	55	18	reached: create table with a default expression of text on a column that takes NULL
-default limit	42	14	reached: create table with a default expression of text on the key
-default limit	123	41	reached: insert and RETURNING that computes a default expression: evaluation error
-default limit	69	23	reached: insert and RETURNING that computes a default expression: ok
-default limit	191	63	reached: insert that computes a default expression after a replay into an empty cache: evaluation error
-default limit	125	41	reached: insert that computes a default expression after a replay into an empty cache: ok
-default limit	185	61	reached: insert that computes a default expression after a restart on the cache: evaluation error
-default limit	138	46	reached: insert that computes a default expression after a restart on the cache: ok
-default limit	427	142	reached: insert that computes a default expression of integer: evaluation error
-default limit	141	47	reached: insert that computes a default expression of integer: ok
-default limit	341	113	reached: insert that computes a default expression of real: evaluation error
-default limit	156	52	reached: insert that computes a default expression of real: ok
-default limit	330	110	reached: insert that computes a default expression of text: ok
-default limit	143	47	reached: insert that computes a default expression: evaluation error
-default limit	81	27	reached: insert that computes a default expression: ok
-default limit	227	75	reached: insert whose default expression fails: division by zero
-default limit	505	168	reached: insert whose default expression fails: integer overflow
-default limit	36	12	reached: insert whose default expression fails: real result that is not finite
-default limit	83	27	reached: upsert with DO NOTHING and RETURNING that computes a default expression: evaluation error
-default limit	76	25	reached: upsert with DO NOTHING and RETURNING that computes a default expression: ok
-default limit	88	29	reached: upsert with DO NOTHING that computes a default expression: evaluation error
-default limit	62	20	reached: upsert with DO NOTHING that computes a default expression: ok
-default limit	170	56	reached: upsert with DO UPDATE and RETURNING that computes a default expression: evaluation error
-default limit	150	50	reached: upsert with DO UPDATE and RETURNING that computes a default expression: ok
-default limit	161	53	reached: upsert with DO UPDATE that computes a default expression: evaluation error
-default limit	144	48	reached: upsert with DO UPDATE that computes a default expression: ok
-default limit	8	2	reached: upsert with DO UPDATE that sets a column to excluded of a default expression on a row that exists: evaluation error
-default limit	9	3	reached: upsert with DO UPDATE that sets a column to excluded of a default expression on a row that exists: ok
-lowered limit	26	=	excused: a create table whose statement in the cache is longer than the length limit, checked against the length of that statement
+default limit	42	14	reached: create table with a default expression of integer on the key
+default limit	33	11	reached: create table with a default expression of real on a column that does not take NULL
+default limit	47	15	reached: create table with a default expression of real on a column that takes NULL
+default limit	29	9	reached: create table with a default expression of real on the key
+default limit	31	10	reached: create table with a default expression of text on a column that does not take NULL
+default limit	58	19	reached: create table with a default expression of text on a column that takes NULL
+default limit	45	15	reached: create table with a default expression of text on the key
+default limit	16	5	reached: create table with a default expression that calls randomblob on a column that does not take NULL
+default limit	45	15	reached: create table with a default expression that calls randomblob on a column that takes NULL
+default limit	6	2	reached: create table with a default expression that calls randomblob on the key
+default limit	15	5	reached: create table with a default expression that calls strftime on a column that does not take NULL
+default limit	34	11	reached: create table with a default expression that calls strftime on a column that takes NULL
+default limit	25	8	reached: create table with a default expression that calls strftime on the key
+default limit	157	52	reached: insert and RETURNING that computes a default expression: evaluation error
+default limit	79	26	reached: insert and RETURNING that computes a default expression: ok
+default limit	218	72	reached: insert that computes a default expression after a replay into an empty cache: evaluation error
+default limit	140	46	reached: insert that computes a default expression after a replay into an empty cache: ok
+default limit	235	78	reached: insert that computes a default expression after a restart on the cache: evaluation error
+default limit	129	43	reached: insert that computes a default expression after a restart on the cache: ok
+default limit	44	14	reached: insert that computes a default expression of blob: evaluation error
+default limit	98	32	reached: insert that computes a default expression of blob: ok
+default limit	527	175	reached: insert that computes a default expression of integer: evaluation error
+default limit	96	32	reached: insert that computes a default expression of integer: ok
+default limit	353	117	reached: insert that computes a default expression of real: evaluation error
+default limit	91	30	reached: insert that computes a default expression of real: ok
+default limit	316	105	reached: insert that computes a default expression of text: ok
+default limit	147	49	reached: insert that computes a default expression that calls randomblob: evaluation error
+default limit	37	12	reached: insert that computes a default expression that calls randomblob: fails with UNIQUE constraint failed
+default limit	145	48	reached: insert that computes a default expression that calls randomblob: ok
+default limit	135	45	reached: insert that computes a default expression that calls strftime: fails with NOT NULL constraint failed
+default limit	144	48	reached: insert that computes a default expression that calls strftime: ok
+default limit	160	53	reached: insert that computes a default expression: evaluation error
+default limit	82	27	reached: insert that computes a default expression: ok
+default limit	241	80	reached: insert whose default expression fails: division by zero
+default limit	599	199	reached: insert whose default expression fails: integer overflow
+default limit	35	11	reached: insert whose default expression fails: length of randomblob that is NULL or below 1
+default limit	58	19	reached: insert whose default expression fails: real result that is not finite
+default limit	95	31	reached: upsert with DO NOTHING and RETURNING that computes a default expression: evaluation error
+default limit	61	20	reached: upsert with DO NOTHING and RETURNING that computes a default expression: ok
+default limit	98	32	reached: upsert with DO NOTHING that computes a default expression: evaluation error
+default limit	67	22	reached: upsert with DO NOTHING that computes a default expression: ok
+default limit	207	69	reached: upsert with DO UPDATE and RETURNING that computes a default expression: evaluation error
+default limit	129	43	reached: upsert with DO UPDATE and RETURNING that computes a default expression: ok
+default limit	216	72	reached: upsert with DO UPDATE that computes a default expression: evaluation error
+default limit	123	41	reached: upsert with DO UPDATE that computes a default expression: ok
+default limit	10	3	reached: upsert with DO UPDATE that sets a column to excluded of a default expression on a row that exists: evaluation error
+default limit	15	5	reached: upsert with DO UPDATE that sets a column to excluded of a default expression on a row that exists: ok
+lowered limit	42	=	excused: a create table whose statement in the cache is longer than the length limit, checked against the length of that statement
 lowered limit	2	=	excused: a literal longer than the length limit, checked against s4ql's rule
-lowered limit	2	=	excused: evaluation error that SQLite's result of its operator justifies
-lowered limit	690	=	excused: insert that computes a default, checked against s4ql's rule
+lowered limit	3	=	excused: evaluation error that SQLite's result of its operator justifies
+lowered limit	729	=	excused: insert that computes a default, checked against s4ql's rule
 lowered limit	64	=	excused: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
-lowered limit	18	6	reached: create table with a default expression of integer on a column that does not take NULL
-lowered limit	45	15	reached: create table with a default expression of integer on a column that takes NULL
-lowered limit	31	10	reached: create table with a default expression of integer on the key
-lowered limit	16	5	reached: create table with a default expression of real on a column that does not take NULL
-lowered limit	31	10	reached: create table with a default expression of real on a column that takes NULL
-lowered limit	41	13	reached: create table with a default expression of real on the key
+lowered limit	14	4	reached: create table with a default expression of blob on a column that does not take NULL
+lowered limit	41	13	reached: create table with a default expression of blob on a column that takes NULL
+lowered limit	22	7	reached: create table with a default expression of integer on a column that does not take NULL
+lowered limit	40	13	reached: create table with a default expression of integer on a column that takes NULL
+lowered limit	25	8	reached: create table with a default expression of integer on the key
+lowered limit	18	6	reached: create table with a default expression of real on a column that does not take NULL
+lowered limit	30	10	reached: create table with a default expression of real on a column that takes NULL
+lowered limit	42	14	reached: create table with a default expression of real on the key
 lowered limit	18	6	reached: create table with a default expression of text on a column that does not take NULL
 lowered limit	46	15	reached: create table with a default expression of text on a column that takes NULL
-lowered limit	39	13	reached: create table with a default expression of text on the key
-lowered limit	87	29	reached: default that is too long, where SQLite gives string or blob too big too
-lowered limit	127	42	reached: insert and RETURNING that computes a default expression: evaluation error
-lowered limit	60	20	reached: insert and RETURNING that computes a default expression: ok
-lowered limit	156	52	reached: insert that computes a default expression after a replay into an empty cache: evaluation error
-lowered limit	102	34	reached: insert that computes a default expression after a replay into an empty cache: ok
-lowered limit	136	45	reached: insert that computes a default expression after a restart on the cache: evaluation error
-lowered limit	130	43	reached: insert that computes a default expression after a restart on the cache: ok
-lowered limit	323	107	reached: insert that computes a default expression of integer: evaluation error
-lowered limit	98	32	reached: insert that computes a default expression of integer: ok
-lowered limit	280	93	reached: insert that computes a default expression of real: evaluation error
-lowered limit	132	44	reached: insert that computes a default expression of real: ok
-lowered limit	273	91	reached: insert that computes a default expression of text: ok
-lowered limit	120	40	reached: insert that computes a default expression: evaluation error
-lowered limit	69	23	reached: insert that computes a default expression: ok
-lowered limit	211	70	reached: insert whose default expression fails: division by zero
-lowered limit	365	121	reached: insert whose default expression fails: integer overflow
-lowered limit	27	9	reached: insert whose default expression fails: real result that is not finite
-lowered limit	62	20	reached: upsert with DO NOTHING and RETURNING that computes a default expression: evaluation error
-lowered limit	72	24	reached: upsert with DO NOTHING and RETURNING that computes a default expression: ok
-lowered limit	45	15	reached: upsert with DO NOTHING that computes a default expression: evaluation error
-lowered limit	69	23	reached: upsert with DO NOTHING that computes a default expression: ok
-lowered limit	119	39	reached: upsert with DO UPDATE and RETURNING that computes a default expression: evaluation error
-lowered limit	108	36	reached: upsert with DO UPDATE and RETURNING that computes a default expression: ok
-lowered limit	130	43	reached: upsert with DO UPDATE that computes a default expression: evaluation error
-lowered limit	96	32	reached: upsert with DO UPDATE that computes a default expression: ok
-lowered limit	4	1	reached: upsert with DO UPDATE that sets a column to excluded of a default expression on a row that exists: evaluation error
-lowered limit	10	3	reached: upsert with DO UPDATE that sets a column to excluded of a default expression on a row that exists: ok
+lowered limit	38	12	reached: create table with a default expression of text on the key
+lowered limit	18	6	reached: create table with a default expression that calls randomblob on a column that does not take NULL
+lowered limit	49	16	reached: create table with a default expression that calls randomblob on a column that takes NULL
+lowered limit	5	1	reached: create table with a default expression that calls strftime on a column that does not take NULL
+lowered limit	15	5	reached: create table with a default expression that calls strftime on a column that takes NULL
+lowered limit	17	5	reached: create table with a default expression that calls strftime on the key
+lowered limit	81	27	reached: default that is too long, where SQLite gives string or blob too big too
+lowered limit	118	39	reached: insert and RETURNING that computes a default expression: evaluation error
+lowered limit	79	26	reached: insert and RETURNING that computes a default expression: ok
+lowered limit	170	56	reached: insert that computes a default expression after a replay into an empty cache: evaluation error
+lowered limit	140	46	reached: insert that computes a default expression after a replay into an empty cache: ok
+lowered limit	157	52	reached: insert that computes a default expression after a restart on the cache: evaluation error
+lowered limit	139	46	reached: insert that computes a default expression after a restart on the cache: ok
+lowered limit	36	12	reached: insert that computes a default expression of blob: evaluation error
+lowered limit	120	40	reached: insert that computes a default expression of blob: ok
+lowered limit	318	106	reached: insert that computes a default expression of integer: evaluation error
+lowered limit	93	31	reached: insert that computes a default expression of integer: ok
+lowered limit	286	95	reached: insert that computes a default expression of real: evaluation error
+lowered limit	174	58	reached: insert that computes a default expression of real: ok
+lowered limit	260	86	reached: insert that computes a default expression of text: ok
+lowered limit	83	27	reached: insert that computes a default expression that calls randomblob: evaluation error
+lowered limit	27	9	reached: insert that computes a default expression that calls randomblob: fails with UNIQUE constraint failed
+lowered limit	59	19	reached: insert that computes a default expression that calls randomblob: fails with string or blob too big
+lowered limit	145	48	reached: insert that computes a default expression that calls randomblob: ok
+lowered limit	39	13	reached: insert that computes a default expression that calls strftime: fails with NOT NULL constraint failed
+lowered limit	22	7	reached: insert that computes a default expression that calls strftime: fails with string or blob too big
+lowered limit	103	34	reached: insert that computes a default expression that calls strftime: ok
+lowered limit	135	45	reached: insert that computes a default expression: evaluation error
+lowered limit	86	28	reached: insert that computes a default expression: ok
+lowered limit	190	63	reached: insert whose default expression fails: division by zero
+lowered limit	362	120	reached: insert whose default expression fails: integer overflow
+lowered limit	30	10	reached: insert whose default expression fails: length of randomblob that is NULL or below 1
+lowered limit	66	22	reached: insert whose default expression fails: real result that is not finite
+lowered limit	76	25	reached: upsert with DO NOTHING and RETURNING that computes a default expression: evaluation error
+lowered limit	76	25	reached: upsert with DO NOTHING and RETURNING that computes a default expression: ok
+lowered limit	70	23	reached: upsert with DO NOTHING that computes a default expression: evaluation error
+lowered limit	55	18	reached: upsert with DO NOTHING that computes a default expression: ok
+lowered limit	116	38	reached: upsert with DO UPDATE and RETURNING that computes a default expression: evaluation error
+lowered limit	151	50	reached: upsert with DO UPDATE and RETURNING that computes a default expression: ok
+lowered limit	133	44	reached: upsert with DO UPDATE that computes a default expression: evaluation error
+lowered limit	138	46	reached: upsert with DO UPDATE that computes a default expression: ok
+lowered limit	6	2	reached: upsert with DO UPDATE that sets a column to excluded of a default expression on a row that exists: evaluation error
+lowered limit	13	4	reached: upsert with DO UPDATE that sets a column to excluded of a default expression on a row that exists: ok

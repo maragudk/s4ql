@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"maragu.dev/is"
 
@@ -21,6 +22,8 @@ import (
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
+	"maragu.dev/s4ql/internal/sqlite/clockvfs"
+	"maragu.dev/s4ql/internal/sqlite/fixedrandom"
 )
 
 // duo is an instance of the engine and SQLite, which run the same statements.
@@ -387,9 +390,9 @@ func TestEngine_defaults(t *testing.T) {
 	})
 
 	// goqiteTable is the create table of goqite v0.4.0's schema_sqlite.sql, with its columns in its order,
-	// cut where a later slice is needed: the defaults of id, created, updated, and timeout are expressions,
-	// `('m_' || lower(hex(randomblob(16))))` and `(strftime('%Y-%m-%dT%H:%M:%fZ'))`, which slice 11
-	// rejects, so those columns have none and the inserts give them; and goqite's table is STRICT only,
+	// without the defaults of id, created, updated, and timeout, which are expressions,
+	// `('m_' || lower(hex(randomblob(16))))` and `(strftime('%Y-%m-%dT%H:%M:%fZ'))`, so that the inserts
+	// give those columns, as an application may; [goqiteFull] has them. goqite's table is STRICT only,
 	// where s4ql needs WITHOUT ROWID too. The two literal defaults, `default 0` of received and of
 	// priority, are as goqite has them. goqite's trigger, which sets updated after an update, is left out;
 	// its index, goqiteIndex, is as goqite has it.
@@ -712,9 +715,16 @@ func TestEngine_defaultExpressions(t *testing.T) {
 			{"create table t (k int primary key, v blob default ('a' || 'b')) strict, without rowid", "DEFAULT of another type than its column (at offset 50)"},
 			{"create table t (k int primary key, v blob default (hex(x'00'))) strict, without rowid", "DEFAULT of another type than its column (at offset 50)"},
 			{"create table t (k int primary key, v int default (lower('1'))) strict, without rowid", "DEFAULT of another type than its column (at offset 49)"},
-			{"create table t (k int primary key, v text default (upper('a'))) strict, without rowid", "function other than lower, hex, or strftime (at offset 51)"},
-			{"create table t (k int primary key, v text default (strftime('%Y'))) strict, without rowid", "function that a DEFAULT does not take (at offset 51)"},
-			{"create table t (k int primary key, v blob default (randomblob(16))) strict, without rowid", "function other than lower, hex, or strftime (at offset 51)"},
+			{"create table t (k int primary key, v text default (upper('a'))) strict, without rowid", "function other than lower, hex, strftime, or randomblob (at offset 51)"},
+			{"create table t (k int primary key, v text default (strftime('%Y', 'now', 'utc'))) strict, without rowid", "modifier of strftime (at offset 73)"},
+			{"create table t (k int primary key, v text default (strftime('%Y', '2026-12-04'))) strict, without rowid", "time value other than 'now' (at offset 66)"},
+			{"create table t (k int primary key, v blob default (strftime('%Y'))) strict, without rowid", "DEFAULT of another type than its column (at offset 50)"},
+			{"create table t (k int primary key, v blob default (randomblob(0))) strict, without rowid", "length of randomblob below 1 (at offset 62)"},
+			{"create table t (k int primary key, v blob default (randomblob(2.5))) strict, without rowid", "real as the length of randomblob (at offset 62)"},
+			{"create table t (k int primary key, v blob default (randomblob(1 + 1.5))) strict, without rowid", "real as the length of randomblob (at offset 62)"},
+			{"create table t (k int primary key, v text default (randomblob(16))) strict, without rowid", "DEFAULT of another type than its column (at offset 50)"},
+			{"create table t (k int primary key, v text default (date('now'))) strict, without rowid", "date and time function other than strftime (at offset 51)"},
+			{"create table t (k int primary key, v int default (random())) strict, without rowid", "random other than randomblob (at offset 50)"},
 			{"create table t (k int primary key, v text default (current_timestamp)) strict, without rowid", "current date or time (at offset 51)"},
 			{"create table t (k int primary key, v int default (1 = 1)) strict, without rowid", "comparison in a DEFAULT (at offset 50)"},
 			{"create table t (k int primary key, v int default (1 and 2)) strict, without rowid", "AND in a DEFAULT (at offset 50)"},
@@ -947,6 +957,327 @@ func TestEngine_defaultExpressions(t *testing.T) {
 		is.True(t, errors.Is(err, stmt.ErrNotSupported))
 		is.Equal(t, "s4ql: not supported: DEFAULT of another type than its column (at offset 50)", err.Error())
 	})
+
+	t.Run("should compute strftime and randomblob in a default as SQLite does, at the clock of the insert and with the same stream, in each statement that inserts, and keep the rows after a replay and a restart", func(t *testing.T) {
+		d := newDuo(t, 0, goqiteFull,
+			"create table v (k int primary key, b blob default (randomblob(4)), h text default (hex(randomblob(2)) || '-' || strftime('%s')), "+
+				"y text not null default (strftime(lower('%M-%J'))), j text default (strftime('%J')), n text default (strftime('%Q'))) strict, without rowid")
+		goqite := "%Y-%m-%dT%H:%M:%fZ"
+		// The tree of each default is in the log, and the table in SQLite has the same.
+		is.Equal(t, `q (id TEXT DEFAULT ("m_" || lower(hex(randomblob(16)))), created TEXT DEFAULT strftime("`+goqite+`"), updated TEXT DEFAULT strftime("`+goqite+`"), `+
+			`queue TEXT, body BLOB, timeout TEXT DEFAULT strftime("`+goqite+`"), received INTEGER DEFAULT 0, priority INTEGER DEFAULT 0): `+"\n"+
+			`v (k INT, b BLOB NULL DEFAULT randomblob(4), h TEXT NULL DEFAULT ((hex(randomblob(2)) || "-") || strftime("%s")), y TEXT DEFAULT strftime(lower("%M-%J")), `+
+			`j TEXT NULL DEFAULT strftime("%J"), n TEXT NULL DEFAULT strftime("%Q")): `+"\n", d.same())
+		created := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
+		d.setClock(created)
+		is.Equal(t, `"m_`+strings.ToLower(fixedHex(16))+`","2026-12-04T09:00:00.000Z","2026-12-04T09:00:00.000Z","2026-12-04T09:00:00.000Z"`,
+			strings.Join(both(t, d, "insert into q (queue, body) values ('jobs', x'01') returning id, created, updated, timeout").rows, " "))
+		// The same stream gives the same id to the second row, which SQLite and s4ql refuse as the key that exists.
+		d.run("insert into q (queue, body) values ('jobs', x'02')").is("19/1555: UNIQUE constraint failed: q.id")
+		for n, at := range []time.Time{
+			time.Date(2026, 12, 4, 9, 0, 1, 500_000_000, time.UTC),
+			time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC),
+			time.Date(2024, 2, 29, 23, 59, 59, 999_000_000, time.UTC),
+			time.Date(9999, 12, 31, 23, 59, 59, 999_000_000, time.UTC),
+		} {
+			d.setClock(at)
+			d.run("insert into q (id, queue, body) values (?, 'jobs', x'03')", fmt.Sprint("m_", n)).ok()
+			d.run("insert into q (id, queue, body, created) values (?, 'jobs', x'03', 'given')", fmt.Sprint("g_", n)).ok()
+			d.run("insert into v (k) values (?)", int64(n)).ok()
+			d.run("insert into v (k, b, h) values (?, null, 'given')", int64(10+n)).ok()
+			both(t, d, "insert into v (k, y) values (?, 'given') returning *", int64(20+n))
+			// An upsert computes the defaults of the row that it proposes, for excluded too, at the time
+			// of the statement, as DO UPDATE computes its own strftime.
+			both(t, d, "insert into q (id, queue, body) values ('m_0', 'retry', x'04') on conflict (id) do update set updated = excluded.updated, "+
+				"timeout = strftime('%Y-%m-%dT%H:%M:%fZ'), queue = excluded.queue || excluded.created returning *")
+			both(t, d, "insert into v (k) values (?) on conflict (k) do update set h = excluded.h || excluded.y, b = excluded.b returning *", int64(n))
+			d.run("insert into v (k) values (?) on conflict (k) do nothing", int64(n)).ok()
+		}
+		d.run("select * from q where updated = timeout").ok()
+		want := d.same()
+		for _, empty := range []bool{true, false} {
+			// The rows of the log hold the values that the inserts computed, so that a replay computes
+			// nothing, at another time too.
+			d.i.clock.set(time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC))
+			d.i.restart(empty, engine.Options{})
+			is.Equal(t, want, d.i.state(), fmt.Sprint("after a restart, with an empty cache: ", empty))
+		}
+		// After the restart, the instance computes a later default from its tree, with its own clock and
+		// its own stream, as a second instance that replays the log does.
+		later := time.Date(2031, 6, 7, 8, 9, 10, 11_000_000, time.UTC)
+		d.setClock(later)
+		drawn, _ := d.i.random.drawn()
+		is.Equal(t, `"m_9","2031-06-07T08:09:10.011Z","2031-06-07T08:09:10.011Z"`, strings.Join(both(t, d, "insert into q (id, queue, body) values ('m_9', 'jobs', x'05') returning id, created, timeout").rows, " "))
+		both(t, d, "insert into v (k) values (100) returning *")
+		got, _ := d.i.random.drawn()
+		is.Equal(t, drawn+2, got, "the defaults after the restart draw anew")
+	})
+
+	t.Run("should store NULL that strftime gives in a column that takes it, and give NOT NULL constraint failed for one that does not, also of an upsert, before UNIQUE", func(t *testing.T) {
+		d := newDuo(t, 0, "create table n (k int primary key, a text default (strftime('%Q')), b text not null default ('<' || strftime('%Y %')), "+
+			"c text not null default (hex(strftime('%Q'))), e text default (lower(strftime('%E')))) strict, without rowid")
+		is.Equal(t, `1,null,"given","",null`, strings.Join(both(t, d, "insert into n (k, b) values (1, 'given') returning *").rows, " "))
+		d.run("insert into n (k) values (2)").is("19/1299: NOT NULL constraint failed: n.b")
+		d.run("insert into n (k) values (1)").is("19/1299: NOT NULL constraint failed: n.b")
+		d.run("insert into n (k) values (1) on conflict (k) do update set a = 'x'").is("19/1299: NOT NULL constraint failed: n.b")
+		d.run("insert into n (k, b) values (1, 'x')").is("19/1555: UNIQUE constraint failed: n.k")
+		d.run("insert into n (k, b) values (1, 'x') on conflict (k) do update set a = 'was null' where excluded.a is null").ok()
+		d.run("select k from n where a is null").ok()
+		is.Equal(t, `n (k INT, a TEXT NULL DEFAULT strftime("%Q"), b TEXT DEFAULT ("<" || strftime("%Y %")), c TEXT DEFAULT hex(strftime("%Q")), `+
+			`e TEXT NULL DEFAULT lower(strftime("%E"))): 1,"was null","given","",null`+"\n", d.same())
+	})
+
+	t.Run("should give s4ql's evaluation error for a time outside the range of strftime and a length of randomblob below 1 or of an overflow, naming the column, and SQLite's string or blob too big for a value that is too long", func(t *testing.T) {
+		d := newDuo(t, 1000, goqiteFull,
+			"create table r (k int primary key, s text default (strftime('%Y')), z blob default (randomblob(1 - 2)), "+
+				"o blob default (randomblob(9223372036854775807 + 1)), l blob default (randomblob(1001)), x text default (hex(randomblob(500))), "+
+				"f text default (strftime('"+strings.Repeat("%J", 64)+"')), w int) strict, without rowid",
+			"create table n (k int primary key, t text not null default (strftime('%Y', 'now'))) strict, without rowid",
+			"create table u (k text primary key default (strftime('%Y')), w int) strict, without rowid")
+		drawn, _ := d.i.random.drawn()
+		d.setClock(time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC))
+		for _, c := range []struct {
+			src  string
+			kind error
+			want string
+		}{
+			{"insert into q (queue, body) values ('jobs', x'01')", expr.ErrTimeRange, "s4ql: time outside the range of the date and time functions in strftime in the DEFAULT of the column q.created"},
+			{"insert into r (k) values (1)", expr.ErrTimeRange, "s4ql: time outside the range of the date and time functions in strftime in the DEFAULT of the column r.s"},
+			{"insert into r (k, s) values (1, 'x')", expr.ErrRandomLength, "s4ql: length of randomblob that is NULL or below 1 in randomblob in the DEFAULT of the column r.z"},
+			{"insert into r (k, s, z) values (1, 'x', null)", expr.ErrOverflow, "s4ql: integer overflow in + in the DEFAULT of the column r.o"},
+			// Where SQLite fails at NOT NULL or UNIQUE, below.
+			{"insert into n (k) values (1)", expr.ErrTimeRange, "s4ql: time outside the range of the date and time functions in strftime in the DEFAULT of the column n.t"},
+			{"insert into u (w) values (1)", expr.ErrTimeRange, "s4ql: time outside the range of the date and time functions in strftime in the DEFAULT of the column u.k"},
+		} {
+			got := d.i.execValues(c.src, nil)
+			is.Equal(t, evaluationError, got.err, c.src)
+			is.True(t, errors.Is(got.eval, c.kind), got.message)
+			is.Equal(t, c.want, got.message, c.src)
+		}
+		got, _ := d.i.random.drawn()
+		is.Equal(t, drawn+1, got, "goqite's id draws before its created fails, in the order of the table, and a default that fails draws nothing")
+		d.setClock(standing)
+		for _, src := range []string{
+			"insert into r (k, s, z, o) values (1, 'x', null, null)",
+			"insert into r (k, s, z, o, l) values (1, 'x', null, null, null)",
+			"insert into r (k, s, z, o, l, x) values (1, 'x', null, null, null, null)",
+		} {
+			d.run(src).is(tooBig)
+		}
+		is.Equal(t, drawn+2, func() int { n, _ := d.i.random.drawn(); return n }(), "randomblob(500) draws, and hex of it is too long")
+		d.run("insert into r (k, s, z, o, l, x, f) values (1, 'x', null, null, null, null, null)").ok()
+		// SQLite computes strftime after 9999, randomblob of a length below 1, and the overflow, which
+		// s4ql refuses.
+		d.o.setClock(time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC))
+		is.Equal(t, "", d.o.run(t, "insert into r (k, z, o, l, x, f) values (2, null, null, null, null, null)").err)
+		is.Equal(t, "", d.o.run(t, "insert into r (k, s, o, l, x, f) values (3, 'x', null, null, null, null)").err)
+		is.Equal(t, tooBig, d.o.run(t, "insert into r (k, s, z, l, x, f) values (4, 'x', null, null, null, null)").err)
+		is.Equal(t, `2,"0000",null 3,"x",1`, strings.Join(d.o.run(t, "select k, s, length(z) from r where k > 1 order by k").rows, " "))
+		// SQLite computes strftime with 'now' after 9999 to NULL, and the form without it to 0000, so it
+		// fails at NOT NULL and at UNIQUE where s4ql gives its error of the range.
+		is.Equal(t, "19/1299: NOT NULL constraint failed: n.t", d.o.run(t, "insert into n (k) values (1)").err)
+		is.Equal(t, "", d.o.run(t, "insert into u (w) values (1)").err)
+		is.Equal(t, "19/1555: UNIQUE constraint failed: u.k", d.o.run(t, "insert into u (w) values (2)").err)
+	})
+
+	t.Run("should compute strftime of a default at the one time of the statement, which every default, every row, DO UPDATE, and RETURNING of the statement see, read once, and the time of each insert, not that of create table", func(t *testing.T) {
+		for _, i := range []*instance{newInstance(t, engine.Options{}), newMemoryInstance(t)} {
+			i.clock.set(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+			is.Equal(t, "", i.exec(goqiteFull).err)
+			is.Equal(t, "", i.exec("create table s (k int primary key, f text default (strftime('%f')), g text default (strftime('%f') || strftime('%f'))) strict, without rowid").err)
+			i.clock.set(standing)
+			// Each read of the clock within a statement gives a millisecond more than the first.
+			i.clock.moveWithin()
+			reads := i.clock.count()
+			a := i.query("insert into q (queue, body) values ('jobs', x'01') returning created, updated, timeout")
+			is.Equal(t, "", a.err, a.message)
+			is.Equal(t, `["\"2026-12-03T12:34:56.789Z\",\"2026-12-03T12:34:56.789Z\",\"2026-12-03T12:34:56.789Z\""]`, fmt.Sprintf("%q", a.rows))
+			is.Equal(t, 1, i.clock.count()-reads)
+			a = i.query("insert into s (k) values (1) returning f, g")
+			is.Equal(t, `["\"56.789\",\"56.78956.789\""]`, fmt.Sprintf("%q", a.rows))
+			a = i.query("insert into s (k) values (1) on conflict (k) do update set f = excluded.f || '|' || strftime('%f') where excluded.g = strftime('%f') || strftime('%f') returning f")
+			is.Equal(t, `["\"56.789|56.789\""]`, fmt.Sprintf("%q", a.rows))
+			is.Equal(t, 3, i.clock.count()-reads, "one read for each statement")
+			// The rows hold the time of their inserts, and not that of create table, whose %f is 00.000.
+			a = i.query("select f, g from s")
+			is.Equal(t, `["\"56.789|56.789\",\"56.78956.789\""]`, fmt.Sprintf("%q", a.rows))
+			// A statement that computes no default with strftime reads no clock.
+			a = i.exec("insert into q (id, created, updated, timeout, queue, body) values ('x', 'a', 'b', 'c', 'jobs', x'02')")
+			is.Equal(t, "", a.err, a.message)
+			is.Equal(t, 3, i.clock.count()-reads)
+		}
+	})
+
+	t.Run("should draw the bytes of randomblob anew at each computation: for each column, each row, each statement, in a transaction, and for the row that an upsert proposes, and nothing for a statement that is refused", func(t *testing.T) {
+		for _, i := range []*instance{newInstance(t, engine.Options{}), newMemoryInstance(t)} {
+			is.Equal(t, "", i.exec(goqiteFull).err)
+			is.Equal(t, "", i.exec("create table r (k int primary key, a blob default (randomblob(4)), b text default (hex(randomblob(2))), w int) strict, without rowid").err)
+			// From now on the bytes of each draw are its number.
+			i.random.count()
+			drawn := func() int {
+				n, _ := i.random.drawn()
+				return n
+			}
+			start := drawn()
+			// Draw n of the counting host: its number, little-endian, over length bytes, as hex writes them.
+			bytes := func(n, length int) string {
+				b := make([]byte, length)
+				for j := range b {
+					b[j] = byte(uint64(start+n) >> (8 * (j % 8)))
+				}
+				return fmt.Sprintf("%X", b)
+			}
+			// blob of draw n, as a state writes it.
+			blob := func(n, length int) string {
+				return "x'" + strings.ToLower(bytes(n, length)) + "'"
+			}
+			// Two columns of one row draw twice, in the order of the table.
+			a := i.query("insert into r (k) values (1) returning a, b")
+			is.Equal(t, "", a.err, a.message)
+			is.Equal(t, fmt.Sprintf("[%q]", blob(1, 4)+`,"`+bytes(2, 2)+`"`), fmt.Sprintf("%q", a.rows))
+			is.Equal(t, start+2, drawn())
+			// The same statement again draws again.
+			for k := range int64(2) {
+				a = i.exec("insert into r (k) values (?)", k+2)
+				is.Equal(t, "", a.err, a.message)
+			}
+			is.Equal(t, start+6, drawn())
+			// In a transaction.
+			is.NotError(t, i.c.Begin(t.Context()))
+			for k := range int64(2) {
+				a = i.exec("insert into r (k, b) values (?, 'given')", k+4)
+				is.Equal(t, "", a.err, a.message)
+			}
+			is.NotError(t, i.c.Commit(t.Context()))
+			is.Equal(t, start+8, drawn())
+			a = i.query("select k, a, b from r")
+			is.Equal(t, "", a.err, a.message)
+			is.Equal(t, fmt.Sprintf(`[%q %q %q %q %q]`,
+				`1,`+blob(1, 4)+`,"`+bytes(2, 2)+`"`, `2,`+blob(3, 4)+`,"`+bytes(4, 2)+`"`, `3,`+blob(5, 4)+`,"`+bytes(6, 2)+`"`,
+				`4,`+blob(7, 4)+`,"given"`, `5,`+blob(8, 4)+`,"given"`), fmt.Sprintf("%q", slices.Sorted(slices.Values(a.rows))))
+			// An upsert draws for the row that it proposes, whether or not a row has the key, and DO
+			// UPDATE reads those bytes in excluded.
+			a = i.query("insert into r (k) values (1) on conflict (k) do update set a = excluded.a, b = excluded.b returning a, b")
+			is.Equal(t, "", a.err, a.message)
+			is.Equal(t, fmt.Sprintf("[%q]", blob(9, 4)+`,"`+bytes(10, 2)+`"`), fmt.Sprintf("%q", a.rows))
+			a = i.exec("insert into r (k) values (1) on conflict (k) do nothing")
+			is.Equal(t, "", a.err, a.message)
+			is.Equal(t, start+12, drawn())
+			// UNIQUE comes after the defaults, so a key that exists draws too, and stores nothing.
+			a = i.exec("insert into r (k) values (1)")
+			is.Equal(t, "19/1555: UNIQUE constraint failed: r.k", a.err)
+			is.Equal(t, start+14, drawn())
+			// goqite's id draws 16 bytes for each message.
+			a = i.query("insert into q (queue, body) values ('jobs', x'01') returning id")
+			is.Equal(t, fmt.Sprintf("[%q]", `"m_`+strings.ToLower(bytes(15, 16))+`"`), fmt.Sprintf("%q", a.rows))
+			a = i.query("insert into q (queue, body) values ('jobs', x'02') returning id")
+			is.Equal(t, fmt.Sprintf("[%q]", `"m_`+strings.ToLower(bytes(16, 16))+`"`), fmt.Sprintf("%q", a.rows))
+			is.Equal(t, start+16, drawn())
+			// A statement that is refused, or fails before its row is built, draws nothing.
+			for _, c := range []struct{ src, err string }{
+				{"insert into r (k, nosuch) values (9, 1)", "1/1: table r has no column named nosuch"},
+				{"insert into r (k, w) values (9, 'text')", "not supported"},
+				{"insert into r (k, a) values (9, 1.5)", "not supported"},
+				{"insert into r (k) values (9) on conflict (nosuch) do nothing", "1/1: no such column: nosuch"},
+				{"insert into r (k) values (9, 10)", "1/1: 2 values for 1 columns"},
+			} {
+				a = i.exec(c.src)
+				is.Equal(t, c.err, a.err, c.src)
+			}
+			is.NotError(t, i.c.BeginReadOnly(t.Context()))
+			a = i.exec("insert into r (k) values (9)")
+			is.Equal(t, "8/8: attempt to write a readonly database", a.err)
+			is.NotError(t, i.c.Commit(t.Context()))
+			is.Equal(t, start+16, drawn())
+		}
+	})
+
+	t.Run("should draw for the row of an insert that fails at NOT NULL or UNIQUE or in DO UPDATE, and nothing for an upsert in a read-only transaction or whose DO UPDATE is refused for a type", func(t *testing.T) {
+		for _, i := range []*instance{newInstance(t, engine.Options{}), newMemoryInstance(t)} {
+			is.Equal(t, "", i.exec("create table r (k int primary key, a blob default (randomblob(4)), m text not null default (strftime('%Q')), "+
+				"w int, b text default (hex(randomblob(2)) || strftime('%s'))) strict, without rowid").err)
+			is.Equal(t, "", i.exec("create table s (k int primary key, a blob default (randomblob(4)), m text not null, w int) strict, without rowid").err)
+			i.random.count()
+			drawn := func() int {
+				n, _ := i.random.drawn()
+				return n
+			}
+			for _, c := range []struct {
+				src, err string
+				draws    int
+			}{
+				// NOT NULL of a default that strftime makes NULL comes after both draws of the row.
+				{"insert into r (k) values (1)", "19/1299: NOT NULL constraint failed: r.m", 2},
+				// NOT NULL of a value that the statement gives NULL comes after the draws too.
+				{"insert into s (k, m) values (1, null)", "19/1299: NOT NULL constraint failed: s.m", 1},
+				{"insert into r (k, m) values (1, null)", "19/1299: NOT NULL constraint failed: r.m", 2},
+				{"insert into r (k, m) values (1, 'x')", "", 2},
+				// UNIQUE comes after the draws.
+				{"insert into r (k, m) values (1, 'y')", "19/1555: UNIQUE constraint failed: r.k", 2},
+				// Given values, also NULL, draw nothing for their columns.
+				{"insert into r (k, m, a, b) values (2, 'x', null, null)", "", 0},
+				{"insert into r (k, m, a, b) values (3, 'x', x'00', 'b')", "", 0},
+				// A refusal of the type of a value of DO UPDATE comes before the defaults of the proposed row.
+				{"insert into r (k, m, w) values (1, 'x', 'text') on conflict (k) do update set w = 1", "not supported", 0},
+				{"insert into r (k, m) values (1, 'x') on conflict (k) do update set w = 'text'", "not supported", 0},
+				{"insert into r (k, m) values (1, 'x') on conflict (k) do update set w = 1 where w = 'text'", "not supported", 0},
+				{"insert into r (k, m) values (1, 'x') on conflict (k) do update set w = 1", "", 2},
+				// A part of DO UPDATE that fails comes after the draws.
+				{"insert into r (k, m) values (1, 'x') on conflict (k) do update set w = 1 / (3 - 3)", "evaluation error", 2},
+				// DO NOTHING on a conflict draws.
+				{"insert into r (k, m) values (1, 'x') on conflict (k) do nothing", "", 2},
+			} {
+				before := drawn()
+				a := i.exec(c.src)
+				is.Equal(t, c.err, a.err, c.src+" "+a.message)
+				is.Equal(t, c.draws, drawn()-before, "draws of "+c.src)
+			}
+			// In a read-only transaction an upsert draws nothing, with DO UPDATE and with DO NOTHING.
+			is.NotError(t, i.c.BeginReadOnly(t.Context()))
+			before := drawn()
+			a := i.exec("insert into r (k, m) values (1, 'x') on conflict (k) do update set w = 2")
+			is.Equal(t, "8/8: attempt to write a readonly database", a.err)
+			a = i.exec("insert into r (k, m) values (9, 'x') on conflict (k) do nothing")
+			is.Equal(t, "8/8: attempt to write a readonly database", a.err)
+			is.NotError(t, i.c.Commit(t.Context()))
+			is.Equal(t, 0, drawn()-before, "draws of upserts in a read-only transaction")
+		}
+	})
+
+	t.Run("should compute strftime of every default of a row and of DO UPDATE at one instant under a clock that moves at every read", func(t *testing.T) {
+		for _, i := range []*instance{newInstance(t, engine.Options{}), newMemoryInstance(t)} {
+			i.clock.set(time.Date(2026, 1, 2, 3, 4, 5, 6_000_000, time.UTC))
+			i.clock.tick(time.Millisecond)
+			is.Equal(t, "", i.exec("create table c (k int primary key, f text default (strftime('%f')), g text default (strftime('%f') || '|' || strftime('%f')), n text) strict, without rowid").err)
+			a := i.query("insert into c (k) values (1) returning f, g")
+			is.Equal(t, "", a.err, a.message)
+			is.Equal(t, `["\"05.006\",\"05.006|05.006\""]`, fmt.Sprintf("%q", a.rows))
+			a = i.query("insert into c (k) values (1) on conflict (k) do update set n = excluded.f || '|' || excluded.g || '|' || strftime('%f') returning n")
+			is.Equal(t, "", a.err, a.message)
+			is.Equal(t, `["\"05.007|05.007|05.007|05.007\""]`, fmt.Sprintf("%q", a.rows))
+		}
+	})
+}
+
+// goqiteFull is the create table of goqite v0.4.0's schema_sqlite.sql, with its columns in its order
+// and its defaults, those of id, created, updated, and timeout expressions with randomblob and
+// strftime, and WITHOUT ROWID, which s4ql needs where goqite's table is STRICT only; named q.
+const goqiteFull = "create table q (\n" +
+	"  id text primary key default ('m_' || lower(hex(randomblob(16)))),\n" +
+	"  created text not null default (strftime('%Y-%m-%dT%H:%M:%fZ')),\n" +
+	"  updated text not null default (strftime('%Y-%m-%dT%H:%M:%fZ')),\n" +
+	"  queue text not null,\n" +
+	"  body blob not null,\n" +
+	"  timeout text not null default (strftime('%Y-%m-%dT%H:%M:%fZ')),\n" +
+	"  received integer not null default 0,\n" +
+	"  priority integer not null default 0\n" +
+	") strict, without rowid"
+
+// fixedHex of the bytes that [fixedrandom.Fill] gives for a blob of n bytes, as hex writes them.
+func fixedHex(n int) string {
+	p := make([]byte, n)
+	fixedrandom.Fill(p)
+	return fmt.Sprintf("%X", p)
 }
 
 // excusedDefault is an insert that leaves out a column whose default is an expression that fails
@@ -1196,6 +1527,25 @@ func TestPair_defaults(t *testing.T) {
 // [TestDefault_vectors] computes and [TestDefault_vectorsOfSQLite] writes.
 const vectorsFile = "testdata/default-vectors.txt"
 
+// vectorsLineBound and vectorsFileBound are the most bytes of a line of [vectorsFile] and of the
+// file, which keep it fit for git and a review: 64 KiB and 4 MiB, when its longest line had 2,071
+// bytes and the file 1,023,944.
+const vectorsLineBound, vectorsFileBound = 64 << 10, 4 << 20
+
+// vectorsTooLarge says what of the content of [vectorsFile] is too large, by [vectorsLineBound] and
+// [vectorsFileBound], the lines first, or "".
+func vectorsTooLarge(content string) string {
+	for n, l := range strings.Split(content, "\n") {
+		if len(l) > vectorsLineBound {
+			return fmt.Sprintf("line %v of %v has %v bytes, more than %v: draw its tree smaller, such as a randomblob of a few bytes or under a lowered limit, before the line is written", n+1, vectorsFile, len(l), vectorsLineBound)
+		}
+	}
+	if len(content) > vectorsFileBound {
+		return fmt.Sprintf("%v has %v bytes, more than %v: draw new sections with fewer or shorter trees, or raise the bound if the file must grow, since a line is never taken out", vectorsFile, len(content), vectorsFileBound)
+	}
+	return ""
+}
+
 var writeVectors = flag.Bool("vectors", false, "write "+vectorsFile+" again from the sections of TestDefault_vectorsOfSQLite, which only adds lines to it")
 
 // vectorsHeader is the header of [vectorsFile].
@@ -1214,14 +1564,22 @@ const vectorsHeader = `# The meanings of the stored operators and functions of a
 # bytes of the tree as format.MarshalExpression gives them, in hexadecimal, and the value (an
 # integer, a real as Go's shortest text of it, or text, quoted as Go quotes it) or the error of the
 # evaluator, by its kind and its operator or function.
+#
+# A tree that reads the host, with a call of FUNCTION_STRFTIME or FUNCTION_RANDOMBLOB, has a field
+# more before the value: what it reads, separated by spaces, "now=" and the instant of the statement
+# as a Julian day number times 86,400,000, for a tree with FUNCTION_STRFTIME, and "random=fixed", the
+# bytes of fixedrandom.Fill in internal/sqlite/fixedrandom at each draw, for a tree with
+# FUNCTION_RANDOMBLOB. Its value may also be a blob, in hexadecimal, or NULL.
 `
 
-// vector of [vectorsFile]: a tree of the type typ, "integer", "real", or "text", computed under the
-// length limit.
+// vector of [vectorsFile]: a tree of the type typ, "integer", "real", "text", or "blob", computed
+// under the length limit, at the instant now, a Julian day number times 86,400,000, where it calls
+// strftime, and with the bytes of [fixedrandom.Fill] where it calls randomblob.
 type vector struct {
 	limit int
 	typ   string
 	tree  *s4qlpb.Expression
+	now   int64
 }
 
 // vectorSection of [vectorsFile]: its name, which is a comment line before its vectors, and its
@@ -1236,6 +1594,7 @@ type vectorSection struct {
 // end, and the sections before never change.
 var vectorSections = []vectorSection{
 	{name: "OPERATOR_NEGATE to OPERATOR_CONCATENATE (1 to 6), FUNCTION_LOWER and FUNCTION_HEX (1 and 2)", vectors: vectorsOfLowerAndHex},
+	{name: "FUNCTION_STRFTIME and FUNCTION_RANDOMBLOB (3 and 4)", vectors: vectorsOfStrftimeAndRandomblob},
 }
 
 // The trees of the vectors, written from the numbers of the enumerations.
@@ -1273,6 +1632,8 @@ const (
 	vConcatenate = 6
 	vLower       = 1
 	vHex         = 2
+	vStrftime    = 3
+	vRandomblob  = 4
 	// vDefaultLimit is SQLite's default length limit, which s4ql takes too.
 	vDefaultLimit = 1_000_000_000
 )
@@ -1461,20 +1822,302 @@ func vectorsOfLowerAndHex() []vector {
 	return vs
 }
 
+// vInstant of the Julian day number jd times 86,400,000, as SQLite reads it from the clock.
+func vInstant(jd int64) time.Time {
+	return time.UnixMilli(jd - clockvfs.JulianMillis(time.Unix(0, 0))).UTC()
+}
+
+// vJulian of the instant t, a Julian day number times 86,400,000.
+func vJulian(t time.Time) int64 {
+	return clockvfs.JulianMillis(t)
+}
+
+// vectorsOfStrftimeAndRandomblob of the second section: strftime of every specifier, alone and in
+// formats of several, at the edges of the calendar and of the range of SQLite's date and time
+// functions, a time outside that range, unknown specifiers and a % at the end, formats that ||,
+// lower, hex, and strftime make, and texts at, one below, and one above lowered length limits;
+// randomblob of lengths at their edges, alone and through hex, lower, and ||, at lowered limits; NULL
+// through each function of text; and random trees of every operator and function.
+func vectorsOfStrftimeAndRandomblob() []vector {
+	var vs []vector
+	standing := vJulian(time.Date(2026, 12, 4, 13, 14, 15, 678_000_000, time.UTC))
+	add := func(limit int, typ string, now int64, tree *s4qlpb.Expression) {
+		vs = append(vs, vector{limit: limit, typ: typ, tree: tree, now: now})
+	}
+	text := func(s string) *s4qlpb.Expression { return vLiteral(s) }
+	integer := func(n int64) *s4qlpb.Expression { return vLiteral(n) }
+	strftime := func(format *s4qlpb.Expression) *s4qlpb.Expression { return vCall(vStrftime, format) }
+	randomblob := func(n *s4qlpb.Expression) *s4qlpb.Expression { return vCall(vRandomblob, n) }
+
+	// The specifiers of SQLite 3.54.1, alone, each between two bytes that are no specifier, and all
+	// of them in one format, at the edges of the calendar: the epoch, leap days, the turns of years,
+	// centuries, and the first weeks of a year, hours that %I, %l, and %p turn, milliseconds whose
+	// seconds have no exact double, and the first and last instants that SQLite takes.
+	const specifiers = "dfFGgHkIljJmMpPRsSTuwUVWYe%"
+	var every strings.Builder
+	for _, c := range specifiers {
+		fmt.Fprintf(&every, "<%%%c>", c)
+	}
+	formats := []string{every.String(), "%Y-%m-%dT%H:%M:%fZ", "%F %T", "%Y%m%d%H%M%S", "%G-W%V-%u", "%g %U %W %w %j",
+		"%e|%k|%l|%I|%p|%P|%R", "", "no specifier", "100%%", "%%%Y%%", "é%dé", "%%Y"}
+	for _, c := range specifiers {
+		formats = append(formats, "%"+string(c))
+	}
+	instants := []int64{
+		vJulian(time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC)),
+		vJulian(time.Date(1969, 12, 31, 23, 59, 59, 999_000_000, time.UTC)),
+		vJulian(time.Date(1900, 2, 28, 23, 59, 59, 999_000_000, time.UTC)),
+		vJulian(time.Date(2000, 2, 29, 0, 0, 0, 1_000_000, time.UTC)),
+		vJulian(time.Date(2024, 2, 29, 12, 0, 0, 0, time.UTC)),
+		vJulian(time.Date(2100, 3, 1, 0, 0, 0, 0, time.UTC)),
+		vJulian(time.Date(2026, 12, 31, 23, 59, 59, 999_000_000, time.UTC)),
+		vJulian(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)),
+		vJulian(time.Date(2020, 12, 31, 12, 0, 0, 0, time.UTC)),
+		vJulian(time.Date(2021, 1, 3, 23, 59, 59, 999_000_000, time.UTC)),
+		vJulian(time.Date(2021, 1, 4, 0, 0, 0, 0, time.UTC)),
+		vJulian(time.Date(2024, 12, 30, 0, 0, 0, 0, time.UTC)),
+		vJulian(time.Date(2010, 1, 3, 18, 0, 0, 0, time.UTC)),
+		vJulian(time.Date(2026, 6, 1, 0, 0, 1, 5_000_000, time.UTC)),
+		vJulian(time.Date(2026, 6, 1, 11, 59, 0, 335_000_000, time.UTC)),
+		vJulian(time.Date(2026, 6, 1, 12, 0, 59, 999_000_000, time.UTC)),
+		vJulian(time.Date(2026, 6, 1, 23, 0, 0, 1_000_000, time.UTC)),
+		vJulian(time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC)),
+		vJulian(time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC)),
+		vJulian(time.Date(9999, 12, 31, 23, 59, 59, 999_000_000, time.UTC)),
+		1, 8_640_000, 8_640_001, 464269060799999,
+		standing,
+	}
+	for _, at := range instants {
+		for _, f := range formats {
+			add(vDefaultLimit, "text", at, strftime(text(f)))
+		}
+	}
+
+	// A time outside the range of SQLite's date and time functions, where SQLite gives NULL. The error
+	// comes before the specifiers are read, so a format that gives NULL for them fails too.
+	for _, at := range []int64{0, -1, 464269060800000, vJulian(time.Date(-5000, 1, 1, 0, 0, 0, 0, time.UTC))} {
+		add(vDefaultLimit, "text", at, strftime(text("%Y")))
+		add(vDefaultLimit, "text", at, strftime(text("no specifier")))
+		add(vDefaultLimit, "text", at, strftime(text("%Q")))
+	}
+
+	// Formats that give NULL, and NULL through each function of text.
+	for _, f := range []string{"%Q", "%", "%Y%", "%y", "%E", "%c", "%D", "%Z", "%z", "%n", "%t", "%a", "%A", "%b", "%B", "%h", "%x", "%X", "%C", "%r", "%%%"} {
+		add(vDefaultLimit, "text", standing, strftime(text(f)))
+	}
+	null := strftime(text("%Q"))
+	for _, tree := range []*s4qlpb.Expression{
+		vCall(vLower, null), vCall(vHex, null), vCall(vLower, vCall(vHex, null)), strftime(null), strftime(vCall(vHex, null)),
+		vOperation(vConcatenate, null, text("a")), vOperation(vConcatenate, text("a"), null), vOperation(vConcatenate, null, null),
+		vOperation(vConcatenate, text("m_"), vCall(vLower, vCall(vHex, null))),
+	} {
+		add(vDefaultLimit, "text", standing, tree)
+	}
+
+	// Formats that other functions make: lower turns %Y to %y, which is no specifier, and a format of
+	// strftime reads the instant twice.
+	for _, tree := range []*s4qlpb.Expression{
+		strftime(vOperation(vConcatenate, text("%"), text("Y"))),
+		strftime(vCall(vLower, text("%Y-%M"))),
+		strftime(vCall(vLower, text("%H:%S"))),
+		strftime(vOperation(vConcatenate, text("%"), strftime(text("%m")))),
+		strftime(strftime(text("%%Y"))),
+		strftime(vCall(vHex, text("%"))),
+		vOperation(vConcatenate, text("m_"), strftime(text("%s"))),
+		vCall(vHex, strftime(text("%Y-%m-%d"))),
+		vCall(vLower, strftime(text("%p %P"))),
+		vOperation(vConcatenate, strftime(text("%Y")), strftime(text("%j"))),
+	} {
+		add(vDefaultLimit, "text", standing, tree)
+	}
+
+	// strftime at, one below, and one above lowered limits: it fails for a text as long as the limit,
+	// counting the byte after it, and for a literal longer than the limit. A %f or a %J near the limit,
+	// before which SQLite asks for room for the longest number, is pinned against SQLite where the
+	// evaluator's model of it is, in internal/expr.
+	for _, limit := range []int{32, 100} {
+		for n := limit - 2; n <= limit+1; n++ {
+			add(limit, "text", standing, strftime(text("A"+strings.Repeat("b", n-1))))
+			// %Y writes 4 bytes for 2 of its format.
+			add(limit, "text", standing, strftime(text("%Y"+strings.Repeat("b", n-4))))
+			add(limit, "text", standing, strftime(text(strings.Repeat("%%", n/2)+strings.Repeat("c", n%2))))
+			add(limit, "text", standing, vOperation(vConcatenate, strftime(text("%Y")), text(strings.Repeat("d", n-4))))
+		}
+	}
+
+	// randomblob of lengths at their edges, alone and through hex, lower, and ||.
+	for _, n := range []int64{1, 2, 7, 8, 9, 16, 255, 256, 1000, 0, -1, -16, math.MinInt64, math.MaxInt64} {
+		add(vDefaultLimit, "blob", 0, randomblob(integer(n)))
+		add(vDefaultLimit, "text", 0, vCall(vHex, randomblob(integer(n))))
+	}
+	for _, tree := range []*s4qlpb.Expression{
+		randomblob(vOperation(vMultiply, integer(8), integer(2))),
+		randomblob(vOperation(vSubtract, integer(1), integer(2))),
+		randomblob(vOperation(vNegate, integer(-3))),
+		randomblob(vOperation(vAdd, integer(math.MaxInt64), integer(1))),
+		randomblob(vOperation(vDivide, integer(1), integer(0))),
+		randomblob(vOperation(vDivide, integer(7), integer(2))),
+	} {
+		add(vDefaultLimit, "blob", 0, tree)
+	}
+	overflow := vOperation(vAdd, integer(math.MaxInt64), integer(1))
+	for _, tree := range []*s4qlpb.Expression{
+		vOperation(vConcatenate, text("m_"), vCall(vLower, vCall(vHex, randomblob(integer(16))))),
+		vCall(vLower, vCall(vHex, randomblob(integer(16)))),
+		vOperation(vConcatenate, vCall(vHex, randomblob(integer(2))), vCall(vHex, randomblob(integer(2)))),
+		vOperation(vConcatenate, vCall(vHex, randomblob(integer(2))), vCall(vHex, randomblob(integer(3)))),
+		vCall(vHex, randomblob(overflow)),
+		vOperation(vConcatenate, vCall(vHex, randomblob(integer(0))), vCall(vHex, randomblob(overflow))),
+		vOperation(vConcatenate, vCall(vHex, randomblob(overflow)), vCall(vHex, randomblob(integer(0)))),
+	} {
+		add(vDefaultLimit, "text", 0, tree)
+	}
+	// At, one below, and one above lowered limits: randomblob fails for a length above the limit, hex
+	// for a blob at least half as long, and || for a result longer than the limit.
+	for _, limit := range []int{32, 100} {
+		for n := int64(limit - 1); n <= int64(limit+1); n++ {
+			add(limit, "blob", 0, randomblob(integer(n)))
+		}
+		for n := int64((limit-1)/2 - 1); n <= int64((limit-1)/2+2); n++ {
+			add(limit, "text", 0, vCall(vHex, randomblob(integer(n))))
+			add(limit, "text", 0, vCall(vLower, vCall(vHex, randomblob(integer(n)))))
+			add(limit, "text", 0, vOperation(vConcatenate, text("m_"), vCall(vLower, vCall(vHex, randomblob(integer(n))))))
+		}
+		// Two that fail: the left fails first.
+		add(limit, "text", 0, vOperation(vConcatenate, vCall(vHex, randomblob(integer(int64(limit)+1))), vCall(vHex, randomblob(integer(0)))))
+		add(limit, "text", 0, vOperation(vConcatenate, vCall(vHex, randomblob(integer(0))), vCall(vHex, randomblob(integer(int64(limit)+1)))))
+	}
+
+	// Both functions in one tree.
+	for _, tree := range []*s4qlpb.Expression{
+		strftime(vCall(vHex, randomblob(integer(4)))),
+		vOperation(vConcatenate, strftime(text("%s-")), vCall(vLower, vCall(vHex, randomblob(integer(8))))),
+		vOperation(vConcatenate, vCall(vHex, randomblob(integer(0))), strftime(text("%Y"))),
+	} {
+		add(vDefaultLimit, "text", standing, tree)
+	}
+
+	// Random trees of every operator and function, at instants of the list, under the default limit
+	// and lowered ones. Under the default limit a length of randomblob is a literal of a few bytes, as
+	// arithmetic of the integers would give blobs of up to the limit, of a gigabyte, in the file.
+	r := rand.New(rand.NewPCG(2, 2))
+	var limit int
+	ints := []int64{math.MinInt64, -1, 0, 1, 2, 16, 3037000500, math.MaxInt64}
+	texts := []string{"", "a", "AbC", "ÀÉÎ", "%", "%Y", "%%", "%Q", "%s", "%j %H", "%f", "m_"}
+	var tree func(typ string, depth int) *s4qlpb.Expression
+	tree = func(typ string, depth int) *s4qlpb.Expression {
+		if depth <= 1 || r.IntN(5) == 0 {
+			switch typ {
+			case "integer":
+				return integer(ints[r.IntN(len(ints))])
+			case "blob":
+				return randomblob(integer([]int64{1, 2, 16, 0}[r.IntN(4)]))
+			}
+			return text(texts[r.IntN(len(texts))])
+		}
+		switch typ {
+		case "integer":
+			if r.IntN(5) == 0 {
+				return vOperation(vNegate, tree("integer", depth-1))
+			}
+			return vOperation([]int32{vAdd, vSubtract, vMultiply, vDivide}[r.IntN(4)], tree("integer", depth-1), tree("integer", depth-1))
+		case "blob":
+			if limit == vDefaultLimit {
+				return randomblob(integer([]int64{1, 2, 16, 0}[r.IntN(4)]))
+			}
+			return randomblob(tree("integer", depth-1))
+		}
+		switch r.IntN(5) {
+		case 0:
+			return vCall(vLower, tree("text", depth-1))
+		case 1:
+			if r.IntN(2) == 0 {
+				return vCall(vHex, tree("blob", depth-1))
+			}
+			return vCall(vHex, tree("text", depth-1))
+		case 2:
+			return strftime(tree("text", depth-1))
+		}
+		return vOperation(vConcatenate, tree("text", depth-1), tree("text", depth-1))
+	}
+	for added := 0; added < 1000; {
+		typ := []string{"text", "blob"}[r.IntN(2)]
+		limit = []int{vDefaultLimit, 32, 100}[r.IntN(3)]
+		t := tree(typ, 2+r.IntN(4))
+		if t.HasLiteral() {
+			continue
+		}
+		add(limit, typ, instants[r.IntN(len(instants))], t)
+		added++
+	}
+
+	// A time outside the range again: the error comes after the format is computed, so an error of the
+	// format comes first. A format that is NULL is one of strftime, which fails first at that time.
+	for _, at := range []int64{0, 464269060800000} {
+		add(vDefaultLimit, "text", at, strftime(strftime(text("%Q"))))
+		add(vDefaultLimit, "text", at, strftime(vCall(vHex, randomblob(integer(0)))))
+		add(vDefaultLimit, "text", at, strftime(vCall(vHex, randomblob(vOperation(vAdd, integer(math.MaxInt64), integer(1))))))
+		add(vDefaultLimit, "text", at, strftime(vOperation(vConcatenate, vCall(vHex, randomblob(integer(500))), text("x"))))
+		add(32, "text", at, strftime(vCall(vHex, randomblob(integer(16)))))
+	}
+
+	// NULL comes before string or blob too big: a format with an unknown specifier or a % at its end
+	// gives NULL also where the text before it has grown past the limit, by specifiers that write more
+	// than their format and by the room that SQLite asks for before a %J. The format itself is shorter
+	// than the limit, since a literal that is longer fails before strftime reads it.
+	for _, format := range []string{
+		"%J%J%Q",
+		"%J%J%",
+		strings.Repeat("%Y", 10) + "%Q",
+		strings.Repeat("%Y", 10) + "%",
+	} {
+		add(32, "text", standing, strftime(text(format)))
+	}
+	return vs
+}
+
+// vectorReads of the tree: what it reads of the host, as the field of a line of [vectorsFile]
+// writes it, at the instant now, or "" for a tree that reads nothing.
+func vectorReads(tree *s4qlpb.Expression, now int64) string {
+	var reads []string
+	if vectorCalls(tree, vStrftime) {
+		reads = append(reads, fmt.Sprint("now=", now))
+	}
+	if vectorCalls(tree, vRandomblob) {
+		reads = append(reads, "random=fixed")
+	}
+	return strings.Join(reads, " ")
+}
+
+// vectorCalls reports whether the tree calls the function of the number.
+func vectorCalls(tree *s4qlpb.Expression, number int32) bool {
+	if tree.HasCall() && tree.GetCall().GetFunction() == s4qlpb.Function(number) {
+		return true
+	}
+	return slices.ContainsFunc(slices.Concat(tree.GetOperation().GetOperands(), tree.GetCall().GetArguments()), func(o *s4qlpb.Expression) bool {
+		return vectorCalls(o, number)
+	})
+}
+
 // vectorLine of the vector, with what the engine computes for it.
 func vectorLine(t *testing.T, v vector) string {
 	t.Helper()
 	b, err := format.MarshalExpression(v.tree)
 	is.NotError(t, err)
-	return fmt.Sprintf("%v\t%v\t%x\t%v", v.limit, v.typ, b, vectorResult(t, v.tree, v.limit))
+	result := vectorResult(t, v.tree, v.limit, v.now)
+	if reads := vectorReads(v.tree, v.now); reads != "" {
+		return fmt.Sprintf("%v\t%v\t%x\t%v\t%v", v.limit, v.typ, b, reads, result)
+	}
+	return fmt.Sprintf("%v\t%v\t%x\t%v", v.limit, v.typ, b, result)
 }
 
-// vectorResult of the tree under the limit, as the engine computes it: "integer", "real", or "text"
-// and the value, as [vectorValue] writes it, or "error" and the error of the evaluator, without its
-// offset, which a tree has none of.
-func vectorResult(t *testing.T, tree *s4qlpb.Expression, limit int) string {
+// vectorResult of the tree under the limit, at the instant now, with the bytes of
+// [fixedrandom.Fill], as the engine computes it: the kind of the value and the value, as
+// [vectorValue] writes it, or "error" and the error of the evaluator, without its offset, which a
+// tree has none of.
+func vectorResult(t *testing.T, tree *s4qlpb.Expression, limit int, now int64) string {
 	t.Helper()
-	v, err := engine.ComputeDefault(tree, limit)
+	v, err := engine.ComputeDefault(tree, limit, expr.Env{Now: func() time.Time { return vInstant(now) }, Random: fixedrandom.Fill})
 	if err != nil {
 		ee, ok := errors.AsType[*expr.Error](err)
 		if !ok {
@@ -1486,9 +2129,14 @@ func vectorResult(t *testing.T, tree *s4qlpb.Expression, limit int) string {
 }
 
 // vectorValue of a value of a tree: its kind and its value, an integer in decimal, a real as Go's
-// shortest text of it, which reads back as the same bits, and text quoted as Go quotes it.
+// shortest text of it, which reads back as the same bits, text quoted as Go quotes it, and a blob in
+// hexadecimal; or "null".
 func vectorValue(v *s4qlpb.Value) string {
 	switch v.WhichKind() {
+	case s4qlpb.Value_Null_case:
+		return "null"
+	case s4qlpb.Value_Blob_case:
+		return "blob " + hex.EncodeToString(v.GetBlob())
 	case s4qlpb.Value_Integer_case:
 		return fmt.Sprint("integer ", v.GetInteger())
 	case s4qlpb.Value_Real_case:
@@ -1509,7 +2157,8 @@ func vectorText(v *s4qlpb.Value) string {
 }
 
 // vectorTypes are the types of the columns that hold the values of a tree of each type.
-var vectorTypes = map[string]s4qlpb.Type{"integer": s4qlpb.Type_TYPE_INTEGER, "real": s4qlpb.Type_TYPE_REAL, "text": s4qlpb.Type_TYPE_TEXT}
+var vectorTypes = map[string]s4qlpb.Type{"integer": s4qlpb.Type_TYPE_INTEGER, "real": s4qlpb.Type_TYPE_REAL, "text": s4qlpb.Type_TYPE_TEXT,
+	"blob": s4qlpb.Type_TYPE_BLOB}
 
 // The operators and the functions of the enumerations, by their numbers, as SQLite's expressions
 // have them. This is the meaning of each number, written once, apart from the tables of the engine.
@@ -1518,7 +2167,7 @@ var (
 		vNegate: stmt.ExprNegate, vAdd: stmt.ExprAdd, vSubtract: stmt.ExprSubtract, vMultiply: stmt.ExprMultiply, vDivide: stmt.ExprDivide,
 		vConcatenate: stmt.ExprConcat,
 	}
-	vectorFunctions = map[s4qlpb.Function]stmt.Function{vLower: stmt.FuncLower, vHex: stmt.FuncHex}
+	vectorFunctions = map[s4qlpb.Function]stmt.Function{vLower: stmt.FuncLower, vHex: stmt.FuncHex, vStrftime: stmt.FuncStrftime, vRandomblob: stmt.FuncRandomblob}
 )
 
 // vectorExpression of the tree, by [vectorOperators] and [vectorFunctions].
@@ -1568,7 +2217,9 @@ func vectorExpression(t *testing.T, tree *s4qlpb.Expression) stmt.Expression {
 // call or the concatenation where the walk finds it, from SQLite's lengths of its operands.
 // An evaluation error must be the first operator, in s4ql's order, whose result in SQLite shows the
 // quirk of its kind, as the walk finds it, and SQLite's value of the whole tree must be one that
-// s4ql refuses: of a tree of integers a real or NULL, and NULL for a division by zero.
+// s4ql refuses: of a tree of integers a real or NULL, and NULL for a division by zero. A time
+// outside the range of strftime must be one where SQLite's 'now' is NULL. The clocks of the oracles
+// must stand at the instant of v, and their randomblob give the bytes of [fixedrandom.Fill].
 func vectorOfSQLite(t *testing.T, v vector, result string, o *oracle, walk func(src string, args []any) ([]string, error)) string {
 	t.Helper()
 	e := vectorExpression(t, v.tree)
@@ -1584,13 +2235,15 @@ func vectorOfSQLite(t *testing.T, v vector, result string, o *oracle, walk func(
 			value = row
 		case strings.HasPrefix(row, `"`):
 			value = "text " + row
+		case strings.HasPrefix(row, "x'"):
+			value = "blob " + strings.TrimSuffix(strings.TrimPrefix(row, "x'"), "'")
 		default:
 			value = "integer " + row
 		}
 	}
 	failure := func(limit int) *stmttest.Failure {
 		t.Helper()
-		f, err := stmttest.ConstantFailure(&stmt.Update{Set: []stmt.Assignment{{Value: stmt.Term{Expression: e}}}}, nil, limit, walk)
+		f, err := stmttest.ExpressionFailure(e, nil, limit, walk)
 		is.NotError(t, err)
 		return f
 	}
@@ -1599,12 +2252,23 @@ func vectorOfSQLite(t *testing.T, v vector, result string, o *oracle, walk func(
 		switch f := failure(v.limit); {
 		case a.err != "" || value != result:
 			return fmt.Sprintf("SQLite gives %v%v", a.err, value)
-		case !strings.HasPrefix(result, v.typ+" "):
+		case result == "null" && !vectorCalls(v.tree, vStrftime):
+			return "a tree without strftime gives NULL"
+		case result != "null" && !strings.HasPrefix(result, v.typ+" "):
 			return "the value is not of the type of the tree"
 		case f != nil:
 			// SQLite's value passes through a result that s4ql refuses, such as an overflow that a later
 			// operator makes a real, or an infinity that a division makes 0.
 			return fmt.Sprintf("SQLite shows the quirk of %v in %v on the way", f.Kind, f.Op)
+		}
+		return ""
+	}
+	if strings.HasPrefix(message, expr.ErrTimeRange.Error()) {
+		if now := o.run(t, "select strftime('%Y', 'now')"); now.err != "" || len(now.rows) != 1 || now.rows[0] != "null" {
+			return fmt.Sprintf("SQLite's 'now' is %v%v, within the range", now.err, now.rows)
+		}
+		if a.err != "" {
+			return fmt.Sprintf("SQLite gives %v", a.err)
 		}
 		return ""
 	}
@@ -1634,6 +2298,14 @@ func vectorOfSQLite(t *testing.T, v vector, result string, o *oracle, walk func(
 		return ""
 	}
 	switch {
+	case v.typ == "text" || v.typ == "blob":
+		// The arithmetic of a tree of text or a blob is in the length of a randomblob, which turns the
+		// quirk that the walk shows into a blob of one byte, for NULL or a length below 1, or of the
+		// integer part of a real, which may be too long: SQLite's value of the whole tree is any.
+		if !vectorCalls(v.tree, vRandomblob) {
+			return "a tree of text without randomblob fails with an evaluation error"
+		}
+		return ""
 	case a.err != "":
 		return fmt.Sprintf("SQLite gives %v", a.err)
 	case v.typ == "integer" && value != "null" && !strings.HasPrefix(value, "real "),
@@ -1690,7 +2362,7 @@ func TestDefault_vectors(t *testing.T) {
 		failed := 0
 		for n, line := range lines {
 			fields := strings.Split(line, "\t")
-			is.Equal(t, 4, len(fields), line)
+			is.True(t, len(fields) == 4 || len(fields) == 5, line)
 			limit, err := strconv.Atoi(fields[0])
 			is.NotError(t, err, line)
 			b, err := hex.DecodeString(fields[2])
@@ -1698,10 +2370,24 @@ func TestDefault_vectors(t *testing.T) {
 			tree, err := format.UnmarshalDefault(vectorTypes[fields[1]], b)
 			is.NotError(t, err, line)
 			walk(tree)
-			if got := vectorResult(t, tree, limit); got != fields[3] {
+			// The field of what the tree reads is there exactly where it reads the host, and names
+			// exactly what it reads.
+			var now int64
+			reads := ""
+			if len(fields) == 5 {
+				reads = fields[3]
+				for _, read := range strings.Fields(reads) {
+					if n, ok := strings.CutPrefix(read, "now="); ok {
+						now, err = strconv.ParseInt(n, 10, 64)
+						is.NotError(t, err, line)
+					}
+				}
+			}
+			is.Equal(t, vectorReads(tree, now), reads, line)
+			if got := vectorResult(t, tree, limit, now); got != fields[len(fields)-1] {
 				failed++
 				if failed <= 20 {
-					t.Errorf("vector %v, %v under the limit %v: the engine gives %v, and the vector records %v", n+1, engine.TreeText(tree, vectorText), limit, got, fields[3])
+					t.Errorf("vector %v, %v under the limit %v: the engine gives %v, and the vector records %v", n+1, engine.TreeText(tree, vectorText), limit, got, fields[len(fields)-1])
 				}
 			}
 		}
@@ -1713,6 +2399,28 @@ func TestDefault_vectors(t *testing.T) {
 		for number, name := range s4qlpb.Function_name {
 			is.Equal(t, number != 0, functions[s4qlpb.Function(number)], name)
 		}
+	})
+
+	t.Run("should hold no line longer than 64 KiB and be at most 4 MiB", func(t *testing.T) {
+		b, err := os.ReadFile(vectorsFile)
+		is.NotError(t, err)
+		is.Equal(t, "", vectorsTooLarge(string(b)))
+	})
+
+	t.Run("should find a drawn line longer than 64 KiB and a file larger than 4 MiB too large", func(t *testing.T) {
+		// hex of 40,000 bytes of randomblob writes a value of 80,000 bytes.
+		long := vectorLine(t, vector{limit: vDefaultLimit, typ: "text", tree: vCall(vHex, vCall(vRandomblob, vLiteral(int64(40_000))))})
+		is.True(t, len(long) > vectorsLineBound, fmt.Sprint(len(long), " bytes"))
+		is.True(t, strings.HasPrefix(vectorsTooLarge("# a header\n"+long+"\n"), "line 2 of "+vectorsFile+" has "))
+		// At the bounds, and a byte over them.
+		is.Equal(t, "", vectorsTooLarge("# a header\n"+long[:vectorsLineBound]+"\n"))
+		is.True(t, strings.HasPrefix(vectorsTooLarge("# a header\n"+long[:vectorsLineBound+1]+"\n"), "line 2 of "+vectorsFile+" has 65537 bytes"))
+		short := "1000000000\ttext\t1a0e0803120a0a081a06254a254a2551\tnow=0\tnull\n"
+		file := strings.Repeat(short, vectorsFileBound/len(short))
+		file += strings.Repeat("#", vectorsFileBound-len(file)-1) + "\n"
+		is.Equal(t, vectorsFileBound, len(file))
+		is.Equal(t, "", vectorsTooLarge(file))
+		is.True(t, strings.HasPrefix(vectorsTooLarge(file+"\n"), vectorsFile+" has 4194305 bytes"))
 	})
 }
 
@@ -1740,6 +2448,8 @@ func TestDefault_vectorsOfSQLite(t *testing.T) {
 				o = newOracleLimited(t, v.limit)
 				oracles[v.limit] = o
 			}
+			o.vfs.Set(vInstant(v.now))
+			unlimited.vfs.Set(vInstant(v.now))
 			line := vectorLine(t, v)
 			result := line[strings.LastIndex(line, "\t")+1:]
 			if why := vectorOfSQLite(t, v, result, o, walk); why != "" {
@@ -1754,6 +2464,9 @@ func TestDefault_vectorsOfSQLite(t *testing.T) {
 		return
 	}
 	want := strings.Join(lines, "")
+	if why := vectorsTooLarge(want); why != "" {
+		t.Fatal(why)
+	}
 	if !*writeVectors {
 		all, _ := vectorLines(t, vectorsFile)
 		is.True(t, strings.Join(all, "") == want, vectorsFile+" is not what the sections draw: write it again with -vectors, which only adds lines")
@@ -1782,7 +2495,7 @@ var (
 
 // dnode is a node of the text of a default that [defaultGenerator] writes: a literal, of the kind
 // "integer", "real", "text", or "blob", with its text, or an operator or a function, of the kind
-// "neg", "+", "-", "*", "/", "||", "lower", or "hex", of its operands.
+// "neg", "+", "-", "*", "/", "||", "lower", "hex", "strftime", or "randomblob", of its operands.
 type dnode struct {
 	kind  string
 	src   string
@@ -1814,7 +2527,7 @@ func (n *dnode) text() string {
 	case "neg":
 		// The operand of a negation is an operator, which needs parentheses after the -.
 		return "-(" + n.kids[0].text() + ")"
-	case "lower", "hex":
+	case "lower", "hex", "strftime", "randomblob":
 		return n.kind + "(" + n.kids[0].text() + ")"
 	}
 	l, r := n.kids[0], n.kids[1]
@@ -1826,6 +2539,11 @@ func (n *dnode) text() string {
 		rs = "(" + rs + ")"
 	}
 	return ls + " " + n.kind + " " + rs
+}
+
+// calls reports whether the node or one below it is a call of the function f.
+func (n *dnode) calls(f string) bool {
+	return n.kind == f || slices.ContainsFunc(n.kids, func(k *dnode) bool { return k.calls(f) })
 }
 
 // defaultGenerator writes the defaults and the statements of [TestDifferential_defaults] from its
@@ -1890,12 +2608,77 @@ func (g *defaultGenerator) literal(typ string) *dnode {
 	return &dnode{kind: typ, src: src, zero: zero}
 }
 
+// strftime of a format: goqite's, specifiers alone and together, no specifier, or one that gives NULL,
+// of an unknown specifier or a % at the end; || of two, lower of one, which may turn a specifier into
+// one that gives NULL, or any text; and with long, now and then %Y over and over, whose text is at
+// the length limit, one below, or above it.
+func (g *defaultGenerator) strftime(depth int) *dnode {
+	r := g.r
+	formats := []string{"%Y-%m-%dT%H:%M:%fZ", "%Y", "%s", "%J", "%f", "%j %H:%M", "%G-W%V-%u", "%e|%k|%l|%I|%p|%P", "%%", "",
+		"no specifier", "%Q", "%", "%Y %E", "%y"}
+	format := func() *dnode {
+		src, _ := stmttest.Literal(r, stmt.Text(formats[r.IntN(len(formats))]))
+		return &dnode{kind: "text", src: src}
+	}
+	var f *dnode
+	switch r.IntN(6) {
+	case 0:
+		f = &dnode{kind: "||", kids: []*dnode{format(), format()}}
+	case 1:
+		f = &dnode{kind: "lower", kids: []*dnode{format()}}
+	case 2:
+		f = g.expression("text", depth-1)
+	default:
+		f = format()
+	}
+	if g.long && r.IntN(6) == 0 {
+		src, _ := stmttest.Literal(r, stmt.Text(strings.Repeat("%Y", stmttest.LengthLimit/4-2+r.IntN(4))))
+		f = &dnode{kind: "text", src: src}
+	}
+	return &dnode{kind: "strftime", kids: []*dnode{f}}
+}
+
+// randomblob of a length: small, of arithmetic, below 1 from arithmetic, which the evaluator refuses
+// and SQLite gives a byte for, the overflow of arithmetic, and with long, now and then at the length
+// limit, one below, or above it. A length is never one that SQLite would allocate a large blob for
+// in the walk, which runs without the limit.
+func (g *defaultGenerator) randomblob() *dnode {
+	r := g.r
+	integer := func(n int64) *dnode { return &dnode{kind: "integer", src: fmt.Sprint(n), zero: n == 0} }
+	var length *dnode
+	switch r.IntN(10) {
+	case 0:
+		a := int64(r.IntN(4))
+		length = &dnode{kind: "-", kids: []*dnode{integer(a), integer(a + int64(r.IntN(4)))}}
+	case 1:
+		length = &dnode{kind: "+", kids: []*dnode{integer(math.MaxInt64), integer(1 + int64(r.IntN(3)))}}
+	case 2:
+		length = &dnode{kind: "*", kids: []*dnode{integer(1 + int64(r.IntN(6))), integer(1 + int64(r.IntN(6)))}}
+	case 3, 4:
+		if g.long {
+			length = integer(int64(stmttest.LengthLimit - 1 + r.IntN(3)))
+			if r.IntN(2) == 0 {
+				length = integer(int64(stmttest.LengthLimit/2 - 1 + r.IntN(3)))
+			}
+			break
+		}
+		fallthrough
+	default:
+		length = integer([]int64{1, 2, 4, 8, 16, 16, 32, 40}[r.IntN(8)])
+	}
+	return &dnode{kind: "randomblob", kids: []*dnode{length}}
+}
+
 // expression of the type, at most depth deep, of the grammar of a default: arithmetic of integers,
-// and of reals with integers among them, and ||, lower, and hex of texts and of blobs. A divisor is
-// never a literal zero, which the statement pass refuses, and is now and then a difference that is
+// and of reals with integers among them, ||, lower, hex, and strftime of texts and of blobs, and
+// randomblob, as [defaultGenerator.strftime] and [defaultGenerator.randomblob] write them. A divisor
+// is never a literal zero, which the statement pass refuses, and is now and then a difference that is
 // zero.
 func (g *defaultGenerator) expression(typ string, depth int) *dnode {
 	r := g.r
+	if typ == "blob" && depth > 1 && r.IntN(2) == 0 {
+		return g.randomblob()
+	}
 	if depth <= 1 || r.IntN(5) == 0 || typ == "blob" {
 		return g.literal(typ)
 	}
@@ -1928,7 +2711,7 @@ func (g *defaultGenerator) expression(typ string, depth int) *dnode {
 		}
 		return n
 	}
-	switch r.IntN(4) {
+	switch r.IntN(5) {
 	case 0:
 		return &dnode{kind: "lower", kids: []*dnode{g.expression("text", depth-1)}}
 	case 1:
@@ -1937,6 +2720,8 @@ func (g *defaultGenerator) expression(typ string, depth int) *dnode {
 			of = "blob"
 		}
 		return &dnode{kind: "hex", kids: []*dnode{g.expression(of, depth-1)}}
+	case 2:
+		return g.strftime(depth)
 	}
 	switch {
 	case g.long && r.IntN(8) == 0:
@@ -2015,8 +2800,9 @@ func (g *defaultGenerator) table() ([]*dcolumn, string) {
 // dinsert is an insert that [defaultGenerator.insert] writes.
 type dinsert struct {
 	call stmttest.Call
-	// computed are the types of the defaults that are expressions of the columns that it leaves out.
-	computed []string
+	// computed are the types of the defaults that are expressions of the columns that it leaves out,
+	// and calls the functions strftime and randomblob that they call.
+	computed, calls []string
 	// key is the argument of the key that it gives, or nil.
 	key any
 	// excluded reports whether it is an upsert with DO UPDATE that sets a column whose default it
@@ -2090,6 +2876,11 @@ func (g *defaultGenerator) insert(columns []*dcolumn, keys *int) dinsert {
 	for _, c := range out {
 		if computes(c) {
 			d.computed = append(d.computed, c.typ)
+			for _, f := range []string{"strftime", "randomblob"} {
+				if c.dflt.calls(f) && !slices.Contains(d.calls, f) {
+					d.calls = append(d.calls, f)
+				}
+			}
 		}
 	}
 	src := "insert into t (" + strings.Join(names, ", ") + ") values (" + strings.Join(values, ", ") + ")"
@@ -2182,7 +2973,13 @@ func differentialDefaults(t *testing.T, seed uint64, y tally) string {
 	}
 	for _, c := range columns {
 		if c.dflt != nil && !c.literal && c.dflt.kids != nil {
-			p.count(fmt.Sprintf("create table with a default expression of %v on %v", c.typ, map[bool]string{true: "the key", false: map[bool]string{true: "a column that does not take NULL", false: "a column that takes NULL"}[c.notNull]}[c.key]))
+			where := map[bool]string{true: "the key", false: map[bool]string{true: "a column that does not take NULL", false: "a column that takes NULL"}[c.notNull]}[c.key]
+			p.count(fmt.Sprintf("create table with a default expression of %v on %v", c.typ, where))
+			for _, f := range []string{"strftime", "randomblob"} {
+				if c.dflt.calls(f) {
+					p.count(fmt.Sprintf("create table with a default expression that calls %v on %v", f, where))
+				}
+			}
 		}
 	}
 	var key string
@@ -2244,6 +3041,9 @@ func differentialDefaults(t *testing.T, seed uint64, y tally) string {
 			slices.Sort(types)
 			for _, typ := range slices.Compact(types) {
 				p.count(fmt.Sprintf("insert that computes a default expression of %v: %v", typ, outcome))
+			}
+			for _, f := range d.calls {
+				p.count(fmt.Sprintf("insert that computes a default expression that calls %v: %v", f, outcome))
 			}
 			p.count(fmt.Sprintf("%v that computes a default expression: %v", kind, outcome))
 			if after != "" {

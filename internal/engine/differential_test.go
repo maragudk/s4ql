@@ -38,6 +38,7 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 	"maragu.dev/s4ql/internal/sqlite"
 	"maragu.dev/s4ql/internal/sqlite/clockvfs"
+	"maragu.dev/s4ql/internal/sqlite/fixedrandom"
 	"maragu.dev/s4ql/internal/store/simstore"
 	"maragu.dev/s4ql/internal/testshard"
 )
@@ -190,14 +191,58 @@ func (c *clock) count() int {
 	return c.reads
 }
 
-// clocked is a host whose wall clock is c.
+// randomness of the tests, which gives the bytes of [fixedrandom.Fill], those of the randomblob of
+// every oracle, until it counts: then the bytes of each draw are its number, little-endian, over and
+// over, so that two draws differ. It counts its draws and the bytes that they gave.
+type randomness struct {
+	mu       sync.Mutex
+	counting bool
+	draws    int
+	bytes    int
+}
+
+// count the draws from now on, with bytes of their number: see [randomness].
+func (r *randomness) count() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.counting = true
+}
+
+// fill p with the bytes of the next draw.
+func (r *randomness) fill(p []byte) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.draws++
+	r.bytes += len(p)
+	if !r.counting {
+		fixedrandom.Fill(p)
+		return
+	}
+	for i := range p {
+		p[i] = byte(uint64(r.draws) >> (8 * (i % 8)))
+	}
+}
+
+// drawn is the number of draws and of their bytes.
+func (r *randomness) drawn() (int, int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.draws, r.bytes
+}
+
+// clocked is a host whose wall clock is c, and whose random bytes r gives.
 type clocked struct {
 	host.Host
 	c *clock
+	r *randomness
 }
 
 func (h clocked) Wall() time.Time {
 	return h.c.read()
+}
+
+func (h clocked) Random(p []byte) {
+	h.r.fill(p)
 }
 
 // oracle is SQLite, on a database in memory, which runs the statements that the engine runs.
@@ -240,6 +285,7 @@ func newOracle(t testing.TB) *oracle {
 	is.NotError(t, err)
 	c, err := sqlite.OpenVFS(":memory:", vfs.Name())
 	is.NotError(t, err)
+	is.NotError(t, c.AddTestRandomblob())
 	counts, err := c.Prepare("select changes(), last_insert_rowid()")
 	is.NotError(t, err)
 	o := &oracle{c: c, vfs: vfs, counts: counts}
@@ -667,10 +713,12 @@ func declType(t s4qlpb.Type) string {
 type instance struct {
 	t    testing.TB
 	host *sim.Free
-	// clock is the wall clock of the engines of the instance, which [instance.clocked] makes.
-	clock *clock
-	store *simstore.Store
-	dir   string
+	// clock is the wall clock of the engines of the instance, which [instance.clocked] makes, and
+	// random their random bytes.
+	clock  *clock
+	random *randomness
+	store  *simstore.Store
+	dir    string
 	// caches counts the caches made, each a file of its own.
 	caches int
 	path   string
@@ -745,12 +793,16 @@ func newMemoryInstance(t testing.TB) *instance {
 }
 
 // clocked gives h with the wall clock of the instance, which stands at [standing] until a test sets
-// it, for the engine of the instance: the core keeps the clock of h.
+// it, and its random bytes, those of SQLite's randomblob of the oracle until a test counts them, for
+// the engine of the instance: the core keeps the clock of h.
 func (i *instance) clocked(h host.Host) host.Host {
 	if i.clock == nil {
 		i.clock = &clock{at: standing}
 	}
-	return clocked{Host: h, c: i.clock}
+	if i.random == nil {
+		i.random = &randomness{}
+	}
+	return clocked{Host: h, c: i.clock, r: i.random}
 }
 
 func newInstance(t testing.TB, options engine.Options) *instance {
@@ -2057,6 +2109,10 @@ func treeOf(e stmt.Expression) *s4qlpb.Expression {
 		return call(s4qlpb.Function_FUNCTION_LOWER)
 	case e.Kind == stmt.ExprCall && e.Function == stmt.FuncHex:
 		return call(s4qlpb.Function_FUNCTION_HEX)
+	case e.Kind == stmt.ExprCall && e.Function == stmt.FuncStrftime:
+		return call(s4qlpb.Function_FUNCTION_STRFTIME)
+	case e.Kind == stmt.ExprCall && e.Function == stmt.FuncRandomblob:
+		return call(s4qlpb.Function_FUNCTION_RANDOMBLOB)
 	}
 	panic(fmt.Sprintf("a default with a node of kind %v", int(e.Kind)))
 }
@@ -5321,8 +5377,9 @@ func FuzzDifferential_core(f *testing.F) {
 }
 
 // fuzzSetUp is the database that [FuzzSQL] runs each text on: tables with names in different cases
-// and in quotes, some with rows, a table whose defaults are expressions, with a row, and one whose
-// defaults are expressions that s4ql cannot compute.
+// and in quotes, some with rows, a table whose defaults are expressions, with a row, one whose
+// defaults are expressions that s4ql cannot compute, and one whose defaults call strftime and
+// randomblob, with a row.
 var fuzzSetUp = []string{
 	"create table t1 (v1 int primary key) strict, without rowid",
 	"insert into t1 (v1) values (1)",
@@ -5334,6 +5391,9 @@ var fuzzSetUp = []string{
 	"create table d1 (k int primary key, s text default ('m_' || lower(hex(x'00FF'))), n int not null default (1 + 2 * 3), r real default (1 / 2.0), c text) strict, without rowid",
 	"insert into d1 (k) values (1)",
 	"create table d2 (k int primary key, o int default (9223372036854775807 + 1), z int not null default (1 / (2 - 2)), c text) strict, without rowid",
+	"create table d3 (k int primary key, id text default ('m_' || lower(hex(randomblob(16)))), c text not null default (strftime('%Y-%m-%dT%H:%M:%fZ')), " +
+		"n text default (strftime('%Q')), b blob default (randomblob(4)), f text default (strftime('%f') || strftime('%f'))) strict, without rowid",
+	"insert into d3 (k) values (1)",
 	"create table ts (k int primary key, s text) strict, without rowid",
 	"insert into ts (k, s) values (1, '56.789')",
 	"insert into ts (k, s) values (2, '%f')",
@@ -5369,7 +5429,7 @@ func FuzzSQL_core(f *testing.F) {
 
 // fuzzSQL is [FuzzSQL] on the instances of newInstance. Its seeds are statements of a sequence of
 // the mixed profile, the texts of [stmttest.Others] and [fuzzSetUp], every 500th text of the corpus,
-// and texts with arithmetic, with text, of upserts, and of strftime. The clock of the instance moves
+// and texts with arithmetic, with text, of upserts, of strftime, and of randomblob. The clock of the instance moves
 // within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
 // statement whose calls of strftime read more than one time differs from SQLite.
 func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
@@ -5502,6 +5562,17 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"create table if not exists d1 (k int primary key, v text default (?)) strict, without rowid",
 		"insert into d1 (k) values (1) on conflict (k) do update set s = strftime('%f') || excluded.s where excluded.s <> strftime('%f') returning s",
 		"insert into d2 (k) values (1) on conflict (k) do update set c = strftime('%Y')",
+		// Defaults that call strftime and randomblob, which the clock that moves within a statement
+		// and the stream of fixed bytes judge exactly.
+		"insert into d3 (k) values (2) returning *",
+		"insert into d3 (k, c) values (2, null)",
+		"insert into d3 (k, n) values (2, 'x') returning n, f",
+		"insert into d3 (k) values (1) on conflict (k) do update set c = excluded.c || strftime('%f'), b = excluded.b, n = excluded.f returning *",
+		"insert into d3 (k, id) values (1, 'x') on conflict (k) do nothing returning id",
+		"create table d (k int primary key, v text not null default (strftime('%Q'))) strict, without rowid",
+		"create table d (k int primary key, v blob default (randomblob(1 - 2)), w text default (hex(randomblob(9223372036854775807 + 1)))) strict, without rowid",
+		"create table d (k int primary key, v text default (strftime('%Y', 'now', 'localtime'))) strict, without rowid",
+		"create table d (k int primary key, v blob default (randomblob(1.5))) strict, without rowid",
 	} {
 		add(src, i%2 == 0)
 	}
@@ -5518,6 +5589,24 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"insert into ts (k, s) values (1, 'x') on conflict (k) do update set s = strftime('%f') || excluded.s where s = strftime('%f') returning s",
 		"insert into ts (k, s) values (2, 'x') on conflict (k) do update set s = strftime(s) || strftime('%f')",
 		"delete from ts where s = strftime('%f') and k = (select k from ts where s = strftime('%f')) returning *",
+	} {
+		add(src, false)
+		add(src, true)
+	}
+	// randomblob, whose bytes the instance and SQLite take from one stream, [fixedrandom.Fill], so that
+	// a blob of a length is the same in both however often each draws; and lengths of NULL and below
+	// 1, which s4ql fails with an evaluation error where SQLite gives one byte.
+	for _, src := range []string{
+		"select randomblob(16), 'm_' || lower(hex(randomblob(?)))",
+		"select k, hex(randomblob(k + 1)) from ts where s <> lower(hex(randomblob(k)))",
+		"select hex(randomblob(v1)) from t1",
+		"select hex(randomblob(?)) as a, k from ts order by a desc",
+		"update ts set s = lower(hex(randomblob(k))) where k = 1 returning *",
+		"update ts set s = hex(randomblob(k - 1)) where s = hex(randomblob(2))",
+		"select k from ts where s = lower(hex(randomblob(k))) and k = (select k from ts where s <> hex(randomblob(4)) order by k limit 1)",
+		"insert into ts (k, s) values (1, 'x') on conflict (k) do update set s = hex(randomblob(k + ?)) where s <> hex(randomblob(excluded.k)) returning s",
+		"delete from ts where s = lower(hex(randomblob(k))) returning k",
+		"select exists (select k from ts where s = hex(randomblob(k + 2))), k from ts",
 	} {
 		add(src, false)
 		add(src, true)

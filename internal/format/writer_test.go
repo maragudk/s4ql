@@ -278,6 +278,8 @@ func TestCommitWriter(t *testing.T) {
 			// hex of text and of a blob, and of an empty one of each.
 			withExpression(withExpression(withExpression(createTypedTable("h", []string{"k", "a", "b"}, []s4qlpb.Type{s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_TEXT}, []uint32{0}),
 				0, call(hexOf, literal(text("it's")))), 1, call(hexOf, literal(blob(nil)))), 2, call(hexOf, literal(text("")))),
+			// strftime and randomblob, as goqite's table has them, and each at its place in the others.
+			goqiteTable(),
 		}
 		var b bytes.Buffer
 		w, err := format.NewCommitWriter(&b, format.EmptyLog, testCommitTime, testRandom)
@@ -405,7 +407,7 @@ func TestCommitWriter(t *testing.T) {
 		}, cause: format.ErrNewerVersion, why: "columns[0].default.operation.operator is 7, which this version of s4ql does not know"},
 		{name: "should refuse a default with a function it does not know", write: func(w *format.CommitWriter) error {
 			return w.CreateTable(withExpression(everyType(), 3, call(unknownFunction, literal(text("a")))).GetCreateTable())
-		}, cause: format.ErrNewerVersion, why: "columns[3].default.call.function is 3, which this version of s4ql does not know"},
+		}, cause: format.ErrNewerVersion, why: "columns[3].default.call.function is 5, which this version of s4ql does not know"},
 		{name: "should refuse a default with an operand of a type that its operator does not take", write: func(w *format.CommitWriter) error {
 			return w.CreateTable(withExpression(everyType(), 0, operation(add, literal(integer(1)), literal(text("1")))).GetCreateTable())
 		}, cause: format.ErrMalformed, why: "columns[0].default.operation.operands[1] is of type text, which OPERATOR_ADD does not take"},
@@ -835,7 +837,8 @@ func (in *fuzzInput) value() *s4qlpb.Value {
 
 // expression of the type of the value v, as the next bytes say: v alone, or, for an integer, a
 // real, or text, a valid tree at most depth operators and calls deep with v as its first leaf,
-// which has the type of v. A blob and NULL are always alone.
+// which has the type of v; or, for a blob, a call of randomblob of a tree of integers. NULL is
+// always alone.
 func (in *fuzzInput) expression(v *s4qlpb.Value, depth int) *s4qlpb.Expression {
 	if depth == 0 || !in.more() {
 		return literal(v)
@@ -868,8 +871,14 @@ func (in *fuzzInput) expression(v *s4qlpb.Value, depth int) *s4qlpb.Expression {
 			return call(hexOf, in.expression(v, depth-1))
 		case 4:
 			return operation(concatenate, call(hexOf, literal(blob([]byte(v.GetText())))), in.expression(v, depth-1))
+		case 5:
+			return call(strftime, in.expression(v, depth-1))
 		default:
 			return operation(concatenate, in.expression(v, depth-1), in.expression(text(strings.ReplaceAll(strings.ToValidUTF8(in.string(), "?"), "\x00", "?")), depth-1))
+		}
+	case s4qlpb.Value_Blob_case:
+		if choice%4 == 0 {
+			return call(randomblob, in.expression(integer(int64(in.uint64())), depth-1))
 		}
 	}
 	return literal(v)

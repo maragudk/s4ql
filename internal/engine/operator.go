@@ -10,7 +10,6 @@ import (
 	"math"
 	"slices"
 	"strings"
-	"time"
 
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/expr"
@@ -526,9 +525,9 @@ type insert struct {
 	computed bool
 	// limit is the length limit of the database, which no text that a default computes passes.
 	limit int
-	// now gives the time of the statement, which a default is computed with as every other
-	// expression of the statement is.
-	now func() time.Time
+	// env gives the time of the statement and the host's random bytes, which a default is computed
+	// with as every other expression of the statement is.
+	env expr.Env
 	// ret holds the rows of its RETURNING, or is nil for an insert without one.
 	ret *returning
 	// skipUnique is the planted bug that writes a row without the check of its key, so that it
@@ -568,8 +567,9 @@ func (i *insert) check(context.Context) error {
 }
 
 // checkNotNull of each row, in the order of the table: SQLite's error for the first NULL in a column
-// that does not take it, the key among them. A default that is not computed yet is no NULL: the
-// expression of a default gives a value of the type of its column or fails.
+// that does not take it, the key among them. A default that is not computed yet is passed over; once
+// computed, it is checked as any other value, NULL that strftime gives among them; see
+// [insert.compute].
 func (i *insert) checkNotNull() error {
 	if len(i.src.data) != len(i.exprs) {
 		return internalError("an insert of %v rows from %v rows of expressions", len(i.src.data), len(i.exprs))
@@ -769,8 +769,13 @@ type update struct {
 	// order holds the indexes of positions in the order of the table.
 	order []int
 	// changes is the order in which SQLite changes the rows, as [changeOrder] says, which the update
-	// follows in its run where it is the order of the key, and otherwise in a replay.
+	// follows in its run where it is the order of the key or the update draws, and otherwise in a
+	// replay.
 	changes changeOrder
+	// draws reports whether the update calls randomblob in SET or in its WHERE, whose values are new
+	// at each call: it reads its rows once, in SQLite's order, and never again, since another read
+	// would draw other values.
+	draws bool
 	// ret holds the rows of its RETURNING, or is nil for an update without one.
 	ret *returning
 	// bugs planted in the update, for the tests of this package.
@@ -781,10 +786,11 @@ type update struct {
 // that the update sets, in the order of the table, the key among them. SQLite checks NOT NULL on each
 // row that it changes, so NULL for a column that does not take it fails only an update that finds a
 // row, as check reads it from the source. An update with a value that is computed for each row checks
-// the NOT NULL of every column that it sets on each row that it changes, in [update.newRow], instead.
+// the NOT NULL of every column that it sets on each row that it changes, in [update.newRow], instead,
+// and so does an update that draws, whose rows a second read would not find again.
 // The types of the values come before, when the statement is built, as [update.checkTypes] says.
 func (u *update) check(ctx context.Context) error {
-	if u.perRow() {
+	if u.perRow() || u.draws {
 		return nil
 	}
 	columns := u.table.GetColumns()
@@ -855,7 +861,7 @@ func (u *update) perRow() bool {
 // NULL and does not take it.
 func (u *update) newRow(old []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
 	row := slices.Clone(old)
-	perRow := false
+	perRow := u.draws
 	if u.bugs.setFromNew {
 		// The planted bug: each value from the row as the assignments before it left it.
 		old = row
@@ -907,10 +913,11 @@ func (u *update) checkNotNull(row []*s4qlpb.Value) error {
 
 // run the update in the order of the key, or in SQLite's order where that is the order of the key
 // too. Which rows fail does not depend on the order, so a run that changes every row is SQLite's,
-// and one that fails for a row is replayed in SQLite's order, as [update.replays] says.
+// and one that fails for a row is replayed in SQLite's order, as [update.replays] says. An update
+// that draws runs in SQLite's order, and is never replayed.
 func (u *update) run(ctx context.Context) (int64, error) {
 	o := u.changes
-	if o.by != nil {
+	if o.by != nil && !u.draws {
 		o = changeOrder{}
 	}
 	n, err := u.runIn(ctx, o)
@@ -920,7 +927,7 @@ func (u *update) run(ctx context.Context) (int64, error) {
 	return n, err
 }
 
-func (u *update) mayReplay() bool { return u.changes.by != nil }
+func (u *update) mayReplay() bool { return u.changes.by != nil && !u.draws }
 
 // replays reports whether the update, whose run failed with err, changes its rows in SQLite's order
 // in another order than its run, and whether err is that of a row, as [failsRow] says: then another
@@ -1051,6 +1058,29 @@ func (r *remove) run(ctx context.Context) (int64, error) {
 		}
 		return nil
 	})
+}
+
+// draws reports whether an expression of the assignments set or of the conditions of the filter f, if
+// there is one, calls randomblob. A subquery is computed once, so its own conditions do not count.
+func draws(set []Assignment, f *Filter) bool {
+	random := func(e Expr) bool {
+		a, ok := e.(*Arithmetic)
+		return ok && a.Expression.Random()
+	}
+	for _, a := range set {
+		if random(a.Value) {
+			return true
+		}
+	}
+	if f == nil {
+		return false
+	}
+	for _, c := range f.Conditions {
+		if c.Expression.Random() || random(c.Value) {
+			return true
+		}
+	}
+	return false
 }
 
 // finds reports whether src gives a row, which it reads no further than the first.
@@ -1211,8 +1241,8 @@ func (b build) changeOrder(ctx context.Context, t *s4qlpb.CreateTable, s *scan, 
 // the types of the values of a subquery are checked where its condition is in the text, and the
 // value of each is computed after every check, before the access of the query is chosen; see
 // [subqueries].
-func buildQuery(ctx context.Context, r reader, q *Query, args []*s4qlpb.Value, limit int, now func() time.Time, how reading) (source, error) {
-	b := build{r: r, args: args, limit: limit, now: now, how: how, subs: newSubqueries(q.Subqueries)}
+func buildQuery(ctx context.Context, r reader, q *Query, args []*s4qlpb.Value, limit int, env expr.Env, how reading) (source, error) {
+	b := build{r: r, args: args, limit: limit, env: env, how: how, subs: newSubqueries(q.Subqueries)}
 	return b.node(ctx, q.Root)
 }
 
@@ -1221,8 +1251,9 @@ type build struct {
 	r     reader
 	args  []*s4qlpb.Value
 	limit int
-	// now gives the time of the statement, which every call of strftime of it reads.
-	now func() time.Time
+	// env of the statement: its time, which every call of strftime of it reads, and the host's
+	// random bytes, which every call of randomblob reads.
+	env expr.Env
 	how reading
 	// bugs planted in an update and a delete, for the tests of this package.
 	bugs bugs
@@ -1417,7 +1448,8 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		return nil, err
 	}
 	if f != nil || b.list.existsItems() != nil {
-		if err := b.compute(ctx, f, s, conditions, l != nil && n == 0); err != nil {
+		// The planted bug limitZeroComputes computes them also with LIMIT 0.
+		if err := b.compute(ctx, f, s, conditions, l != nil && n == 0 && !b.how.bugs.limitZeroComputes); err != nil {
 			return nil, err
 		}
 	}
@@ -1436,7 +1468,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		for _, position := range s.table.GetPrimaryKey() {
 			primary = append(primary, int(position))
 		}
-		src = &sortRows{src: src, keys: keys, primary: primary, backward: b.how.backward}
+		src = &sortRows{src: src, keys: keys, primary: primary, backward: b.how.backward, bugs: b.how.bugs}
 	}
 	switch {
 	case l != nil && b.how.bugs.limitFirst && s.access.order == sorted && len(s.access.by) > 0:
@@ -1444,6 +1476,9 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		by := s.access.by
 		s.access.by = nil
 		src = &sortedAfter{src: &limit{src: src, n: n}, by: by}
+	case l != nil && b.how.bugs.listBeforeLimit && b.list != nil:
+		// The planted bug: the select list of every row is computed before the LIMIT.
+		src = &limit{src: &listedAll{src: src, list: b.list}, n: n}
 	case l != nil:
 		src = &limit{src: src, n: n}
 	}
@@ -1704,7 +1739,7 @@ func (b build) computeAndReach(ctx context.Context, f *Filter, s *scan, conditio
 		return nil, err
 	}
 	filtered := &filter{src: s, conditions: conditions}
-	if b.how.bugs.ownChanges && b.subs != nil {
+	if b.how.bugs.ownChanges && b.subs != nil || b.how.bugs.existsAgain && b.subs.ofExists() {
 		// The planted bug: the subqueries are computed again, on the rows as the statement left them.
 		filtered.again = func(ctx context.Context) error {
 			if err := b.compute(ctx, f, s, conditions, false); err != nil {
@@ -1878,11 +1913,13 @@ func (b build) arithmetic(fc Condition, t *s4qlpb.CreateTable, c *condition, val
 		if value == nil {
 			return nil
 		}
-		bound, err := bindExpression(t, value.Expression, b.args, b.limit, b.now)
+		bound, err := bindExpression(t, value.Expression, b.args, b.limit, b.env)
 		if err != nil {
 			return err
 		}
-		if value.Expression.HasColumn() {
+		// An expression with a call of randomblob is computed for each row, also without a column, and
+		// is never a bound of the access.
+		if value.Expression.PerRow() {
 			c.per = bound
 		} else {
 			c.constant = bound
@@ -1895,7 +1932,7 @@ func (b build) arithmetic(fc Condition, t *s4qlpb.CreateTable, c *condition, val
 		}
 	}
 	if fc.Expression.Present() {
-		if c.test, err = bindExpression(t, fc.Expression, b.args, b.limit, b.now); err != nil {
+		if c.test, err = bindExpression(t, fc.Expression, b.args, b.limit, b.env); err != nil {
 			return err
 		}
 	}
@@ -2074,12 +2111,12 @@ func null() *s4qlpb.Value {
 // meets in its text only with a limit below the length of the text: see the README. For UPDATE and
 // DELETE, see [build.change]; their scan reads the rows as [build.access] says, by the reading how.
 // For CREATE INDEX and DROP INDEX, see [buildCreateIndex] and [buildDropIndex].
-func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bugs, limit int, now func() time.Time, how reading) (sink, error) {
+func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bugs, limit int, env expr.Env, how reading) (sink, error) {
 	switch p := p.(type) {
 	case *Update:
-		return build{r: w, args: args, limit: limit, now: now, how: how, bugs: b, subs: newSubqueries(p.Subqueries)}.change(ctx, w, p.Source, p.Set, p.Returning, true)
+		return build{r: w, args: args, limit: limit, env: env, how: how, bugs: b, subs: newSubqueries(p.Subqueries)}.change(ctx, w, p.Source, p.Set, p.Returning, true)
 	case *Delete:
-		return build{r: w, args: args, limit: limit, now: now, how: how, bugs: b, subs: newSubqueries(p.Subqueries)}.change(ctx, w, p.Source, nil, p.Returning, false)
+		return build{r: w, args: args, limit: limit, env: env, how: how, bugs: b, subs: newSubqueries(p.Subqueries)}.change(ctx, w, p.Source, nil, p.Returning, false)
 	case *CreateIndex:
 		return buildCreateIndex(ctx, w, p, limit)
 	case *DropIndex:
@@ -2279,7 +2316,7 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 				defaults[position] = c.GetDefault()
 			}
 		}
-		i := insert{w: w, table: t, key: key, src: src, exprs: exprs, defaults: defaults, limit: limit, now: now, ret: ret, skipUnique: b.skipUnique, convertReal: b.convertReal}
+		i := insert{w: w, table: t, key: key, src: src, exprs: exprs, defaults: defaults, limit: limit, env: env, ret: ret, skipUnique: b.skipUnique, convertReal: b.convertReal}
 		if p.Conflict == nil {
 			return &i, nil
 		}
@@ -2295,7 +2332,7 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 			}
 			// Of the planted bugs, DO UPDATE takes only its own, and none of those of an update.
 			planted := bugs{partsOnConflict: b.partsOnConflict}
-			if u.set, u.where, err = (build{r: w, args: args, limit: limit, now: now, how: how, bugs: planted}).doUpdate(ctx, w, t, p.Conflict, conflictPositions, row); err != nil {
+			if u.set, u.where, err = (build{r: w, args: args, limit: limit, env: env, how: how, bugs: planted}).doUpdate(ctx, w, t, p.Conflict, conflictPositions, row); err != nil {
 				return nil, err
 			}
 		}
@@ -2369,6 +2406,7 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 	if err != nil {
 		return nil, err
 	}
+	u.draws = draws(set, f)
 	if filtered {
 		if err := b.values(f, conditions); err != nil {
 			return nil, err
@@ -2380,7 +2418,7 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 	// before it looks at a value of SET, so the values of SET are neither checked nor computed there.
 	_, lookups := w.(readOnly)
 	if !lookups {
-		if err := u.bind(of, set, b.args, b.limit, b.now); err != nil {
+		if err := u.bind(of, set, b.args, b.limit, b.env); err != nil {
 			return nil, err
 		}
 		if err := u.checkTypes(); err != nil {
@@ -2479,11 +2517,13 @@ func (b build) newUpdate(w writer, t *s4qlpb.CreateTable, key int, positions []i
 	return u, nil
 }
 
-// evalConstants computes each expression of SET without a column, once, in the order of the text:
-// the first error, also SQLite's `string or blob too big` for a text longer than the length limit.
+// evalConstants computes each expression of SET without a column and without a call of randomblob,
+// once, in the order of the text: the first error, also SQLite's `string or blob too big` for a text
+// longer than the length limit. An expression with a call of randomblob is computed for each row, as
+// one with a column is.
 func (u *update) evalConstants() error {
 	for i, bound := range u.computed {
-		if bound == nil || u.exprs[i].(*Arithmetic).Expression.HasColumn() {
+		if bound == nil || u.exprs[i].(*Arithmetic).Expression.PerRow() {
 			continue
 		}
 		v, err := bound.Eval(nil)
@@ -2499,7 +2539,7 @@ func (u *update) evalConstants() error {
 // whose columns are of, that are expressions, in the order of the text: a column alone, as in `set a
 // = b`, is copied from the row, and every other expression is checked and bound to the arguments args
 // under the length limit, as [bindExpression] says.
-func (u *update) bind(of map[string]int, set []Assignment, args []*s4qlpb.Value, limit int, now func() time.Time) error {
+func (u *update) bind(of map[string]int, set []Assignment, args []*s4qlpb.Value, limit int, env expr.Env) error {
 	for i, a := range set {
 		arithmetic, ok := a.Value.(*Arithmetic)
 		if !ok {
@@ -2513,7 +2553,7 @@ func (u *update) bind(of map[string]int, set []Assignment, args []*s4qlpb.Value,
 			u.copied[i] = position
 			continue
 		}
-		bound, err := bindExpression(u.table, arithmetic.Expression, args, limit, now)
+		bound, err := bindExpression(u.table, arithmetic.Expression, args, limit, env)
 		if err != nil {
 			return err
 		}

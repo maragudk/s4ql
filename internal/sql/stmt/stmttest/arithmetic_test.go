@@ -108,6 +108,19 @@ func TestArithmeticRefusals(t *testing.T) {
 		{"select * from t where exists (select * from u) and k = r + 1", nil, false, []string{"s4ql: not supported: an expression of type real compared with the column t.k of type INT"}},
 		{"select * from t where exists (select * from missing) and k = r + 1", nil, false, []string{"s4ql: not supported: an expression of type real compared with the column t.k of type INT"}},
 		{"select * from t where k = (select k from missing) and k = r + 1", nil, false, []string{"s4ql: not supported: an expression of type real compared with the column t.k of type INT"}},
+		// randomblob is a blob, and refuses a length that is not an integer, also from arithmetic.
+		{"update t set b = randomblob(k)", nil, false, nil},
+		{"update t set b = randomblob(i * 2 + ?)", []any{nil}, false, nil},
+		{"update t set s = randomblob(4)", nil, false, []string{"s4ql: not supported: an expression of type blob for the column t.s of type TEXT"}},
+		{"update t set s = hex(randomblob(4))", nil, false, nil},
+		{"select * from t where b = randomblob(r)", nil, false, []string{"s4ql: not supported: column of type REAL as the length of randomblob (at offset 37)"}},
+		{"select * from t where b = randomblob(s)", nil, false, []string{"s4ql: not supported: column of type TEXT as the length of randomblob (at offset 37)"}},
+		{"select * from t where b = randomblob(?)", []any{1.5}, false, []string{"s4ql: not supported: argument 1 as the length of randomblob, which is a real (at offset 37)"}},
+		{"select * from t where b = randomblob(?)", []any{"16"}, false, []string{"s4ql: not supported: argument 1 as the length of randomblob, which is text (at offset 37)"}},
+		{"select * from t where b = randomblob(?)", []any{nil}, false, nil},
+		{"select * from t where b = randomblob(k + r)", nil, false, []string{"s4ql: not supported: real as the length of randomblob (at offset 37)"}},
+		{"select * from t where k = randomblob(4)", nil, false, []string{"s4ql: not supported: an expression of type blob compared with the column t.k of type INT"}},
+		{"update t set b = randomblob(missing)", nil, false, nil},
 	}
 	for _, test := range tests {
 		t.Run(fmt.Sprintf("should give %q for %q with %v", test.want, test.src, test.args), func(t *testing.T) {
@@ -132,6 +145,7 @@ func TestArithmeticRefusals(t *testing.T) {
 			{"select * from t where s = lower(?)", nil},
 			{"select * from t where k + 1 = ?", nil},
 			{"select * from t where k + 0 = 1 order by k limit ?", nil},
+			{"select * from t where b = randomblob(?)", nil},
 			{"update t set i = ? + 1", nil},
 			{"update t set r = k + 1", []any{int64(1)}},
 		} {
@@ -232,6 +246,28 @@ func TestQuirk(t *testing.T) {
 		q, args = stmttest.Quirk(res[2].Value.Expression, expr.ErrNotFinite, nil)
 		is.Equal(t, `("k" / ?) in (9e999, -9e999)`, q)
 		is.EqualSlice(t, []any{int64(2)}, args)
+
+		for _, e := range res {
+			q, args = stmttest.Quirk(e.Value.Expression, expr.ErrRandomLength, nil)
+			is.Equal(t, "0", q)
+			is.True(t, args == nil)
+		}
+	})
+
+	t.Run("should return SQLite's one byte for a length of randomblob that is NULL or below 1, and none for another kind", func(t *testing.T) {
+		s, err := stmt.Check("select randomblob(k - ?) from t")
+		is.NotError(t, err)
+		e := s.(*stmt.Select).Results[0].Value.Expression
+
+		q, args := stmttest.Quirk(e, expr.ErrRandomLength, []any{int64(3)})
+		is.Equal(t, `(("k" - ?)) is null or (("k" - ?)) < 1`, q)
+		is.EqualSlice(t, []any{int64(3), int64(3)}, args)
+
+		for _, kind := range []error{expr.ErrOverflow, expr.ErrDivisionByZero, expr.ErrNotFinite} {
+			q, args = stmttest.Quirk(e, kind, []any{int64(3)})
+			is.Equal(t, "0", q)
+			is.True(t, args == nil)
+		}
 	})
 }
 
@@ -330,6 +366,9 @@ func walkQuery(t *testing.T, rows ...string) func(src string, args []any) ([]str
 	c, err := sqlite.Open(":memory:")
 	is.NotError(t, err)
 	t.Cleanup(func() { _ = c.Close() })
+	// The bytes of randomblob are a function of its length, so that two readings of one text of
+	// randomblob give the same value.
+	is.NotError(t, c.AddTestRandomblob())
 	is.NotError(t, c.Exec("create table u (k int primary key, a int, b int, c int not null) strict, without rowid"))
 	is.NotError(t, c.Exec("create index u_a on u (a desc)"))
 	is.NotError(t, c.Exec("create table v (k int primary key, i int, s text) strict, without rowid"))
@@ -857,6 +896,53 @@ func TestConstantFailure(t *testing.T) {
 	})
 }
 
+func TestExpressionFailure(t *testing.T) {
+	expression := func(t *testing.T, src string) stmt.Expression {
+		t.Helper()
+		s, err := stmt.Check("select " + src)
+		is.NotError(t, err, src)
+		return s.(*stmt.Select).Results[0].Value.Expression
+	}
+
+	t.Run("should give the first failure of an expression without a column, also one with randomblob, which ConstantFailure leaves to its rows", func(t *testing.T) {
+		for _, c := range []struct {
+			src   string
+			args  []any
+			limit int
+			kind  error
+			op    stmt.ExpressionKind
+			at    string
+		}{
+			{src: "randomblob(9223372036854775807 + 1)", kind: expr.ErrOverflow, op: stmt.ExprAdd, at: "9223372036854775807 + 1"},
+			{src: "hex(randomblob(?)) || hex(randomblob(2 - 2))", args: []any{int64(0)}, kind: expr.ErrRandomLength, op: stmt.ExprCall, at: "randomblob(?)"},
+			{src: "hex(randomblob(2)) || hex(randomblob(2 - 2))", kind: expr.ErrRandomLength, op: stmt.ExprCall, at: "randomblob(2 - 2)"},
+			{src: "hex(randomblob(?))", args: []any{int64(500)}, limit: 1000, kind: expr.ErrTooLong, op: stmt.ExprCall, at: "hex("},
+			{src: "1 / (2 - 2)", kind: expr.ErrDivisionByZero, op: stmt.ExprDivide, at: "1 / (2 - 2)"},
+			{src: "'m_' || lower(hex(randomblob(16)))"},
+			{src: "hex(randomblob(?))", args: []any{int64(500)}},
+		} {
+			e := expression(t, c.src)
+			got, err := stmttest.ExpressionFailure(e, c.args, c.limit, walkQuery(t))
+			is.NotError(t, err, c.src)
+			if c.kind == nil {
+				is.True(t, got == nil, fmt.Sprint(c.src, ": ", got))
+				continue
+			}
+			is.NotNil(t, got, c.src)
+			is.Equal(t, c.kind, got.Kind, c.src)
+			is.Equal(t, c.op, got.Op, c.src)
+			is.Equal(t, strings.Index("select "+c.src, c.at), got.Offset, c.src)
+		}
+	})
+
+	t.Run("should refuse an expression with a column", func(t *testing.T) {
+		s, err := stmt.Check("update t set b = randomblob(k)")
+		is.NotError(t, err)
+		_, err = stmttest.ExpressionFailure(s.(*stmt.Update).Set[0].Value.Expression, nil, 0, walkQuery(t))
+		is.True(t, err != nil)
+	})
+}
+
 func TestUpsertPartsFailure(t *testing.T) {
 	long := strings.Repeat("y", 600)
 	tests := []struct {
@@ -902,22 +988,25 @@ func TestUpsertPartsFailure(t *testing.T) {
 func TestEvaluationOf(t *testing.T) {
 	t.Run("should read the kind, the operator, and the offset of the message of an evaluation error, and nothing of another", func(t *testing.T) {
 		for _, c := range []struct {
-			message string
-			kind    error
-			op      stmt.ExpressionKind
-			offset  int
+			message  string
+			kind     error
+			op       stmt.ExpressionKind
+			function stmt.Function
+			offset   int
 		}{
-			{"s4ql: integer overflow in + (at offset 17)", expr.ErrOverflow, stmt.ExprAdd, 17},
-			{"s4ql: division by zero in / (at offset 3)", expr.ErrDivisionByZero, stmt.ExprDivide, 3},
-			{"s4ql: real result that is not finite in * (at offset 0)", expr.ErrNotFinite, stmt.ExprMultiply, 0},
-			{"s4ql: integer overflow in - (at offset 9)", expr.ErrOverflow, stmt.ExprSubtract, 9},
+			{"s4ql: integer overflow in + (at offset 17)", expr.ErrOverflow, stmt.ExprAdd, 0, 17},
+			{"s4ql: division by zero in / (at offset 3)", expr.ErrDivisionByZero, stmt.ExprDivide, 0, 3},
+			{"s4ql: real result that is not finite in * (at offset 0)", expr.ErrNotFinite, stmt.ExprMultiply, 0, 0},
+			{"s4ql: integer overflow in - (at offset 9)", expr.ErrOverflow, stmt.ExprSubtract, 0, 9},
+			{"s4ql: length of randomblob that is NULL or below 1 in randomblob (at offset 21)", expr.ErrRandomLength, stmt.ExprCall, stmt.FuncRandomblob, 21},
 		} {
 			e, ok := stmttest.EvaluationOf(c.message)
 			is.True(t, ok, c.message)
 			is.Equal(t, c.kind, e.Kind)
 			is.Equal(t, c.op, e.Op)
+			is.Equal(t, c.function, e.Function)
 			is.Equal(t, c.offset, e.Span.Start)
-			is.Equal(t, c.message, (&expr.Error{Kind: c.kind, Op: c.op, Span: stmt.Span{Start: c.offset}}).Error())
+			is.Equal(t, c.message, (&expr.Error{Kind: c.kind, Op: c.op, Function: c.function, Span: stmt.Span{Start: c.offset}}).Error())
 		}
 		_, ok := stmttest.EvaluationOf("s4ql: not supported: column of type TEXT in arithmetic (at offset 3)")
 		is.True(t, !ok)

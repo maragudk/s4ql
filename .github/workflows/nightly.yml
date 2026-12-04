@@ -133,14 +133,16 @@ jobs:
 
   # TestSimulation_plantedBugs of the engine with S4QL_ENGINE_SIM_SEEDS, under which each planted bug
   # runs all the seeds, where CI stops at the second of at most 100 that finds it by its own
-  # violation, and each seed that finds it runs again without the bug.
+  # violation, and each seed that finds it runs again without the bug. In three shards since
+  # 2026-12-04: two took 70 and 84 minutes for 48 bugs, and the bugs of the upserts and of the select
+  # list brought the longer one near the 150 minutes of its run.
   simulation-engine:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
 
     steps:
       - uses: actions/checkout@v7

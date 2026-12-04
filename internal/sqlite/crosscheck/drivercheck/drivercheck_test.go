@@ -35,6 +35,8 @@ import (
 	"maragu.dev/s4ql/internal/sql/token"
 	"maragu.dev/s4ql/internal/sqlite/clockvfs"
 	"maragu.dev/s4ql/internal/sqlite/crosscheck/mattnclock"
+	"maragu.dev/s4ql/internal/sqlite/crosscheck/mattnrandom"
+	"maragu.dev/s4ql/internal/sqlite/fixedrandom"
 	"maragu.dev/s4ql/internal/store/s3test"
 )
 
@@ -1829,15 +1831,22 @@ func (p *pair) stepRuns(src string, c call, supported bool, runs [][]any) (outco
 
 // clock of a pair, which both sides read for strftime: the wall clock of the host of the pair's
 // instances of s4ql, which is the production host in all else, and the clock of the VFS that the
-// pair's SQLite opens its databases through.
+// pair's SQLite opens its databases through. Its random bytes are those of [fixedrandom.Fill], which
+// mattn's randomblob gives too, as [mattnrandom.Register] makes it.
 type clock struct {
 	host.Host
 	at  atomic.Pointer[time.Time]
 	vfs *clockvfs.VFS
 }
 
+// Random as [host.Host] describes, with the bytes of [fixedrandom.Fill].
+func (c *clock) Random(p []byte) {
+	fixedrandom.Fill(p)
+}
+
 // newClock at a fixed time, whose VFS is closed when the test ends, after the cleanups that were
-// registered later, such as those of the databases opened through it.
+// registered later, such as those of the databases opened through it. It registers the randomblob of
+// [mattnrandom] for every connection of mattn.
 //
 // The clock goes back only, from that time: an instance of s4ql must see no time pass on its wall
 // clock, nor more than on its monotonic clock, which is the production host's. The time is long
@@ -1848,6 +1857,7 @@ func newClock(tb testing.TB) *clock {
 	start := time.Date(2001, 2, 3, 4, 5, 6, 789_123_456, time.UTC)
 	vfs, err := mattnclock.New(start)
 	is.NotError(tb, err)
+	is.NotError(tb, mattnrandom.Register())
 	tb.Cleanup(func() { is.NotError(tb, vfs.Close()) })
 	c := &clock{Host: host.New(), vfs: vfs}
 	c.set(start)
@@ -3890,8 +3900,9 @@ func (p *pair) justifyUpsert(src string, s *stmt.Insert, args []any, e *expr.Err
 // before the call, where the documented rule evaluates the operator, as [stmttest.UpsertQuirkQuery]
 // gives the query: of the operator of the evaluation error e, of its kind, or, for a nil e, of any
 // operator, of any kind of [stmttest.EvaluationKinds]; and whether e, if not nil, is at an operator
-// of the statement. The rule evaluates an operator without a column, also inside an expression with
-// one, before the insert, and one with a column only on the row of a conflict. The queries of a row
+// of the statement. The rule evaluates an operator without a column and without a call of
+// randomblob, also inside an expression with one, before the insert, and any other only on the row
+// of a conflict. The queries of a row
 // write, so they run as [upsertProbe] runs them, and SQLite's count of changes is set back after
 // them, as [keepChanges] says.
 func (p *pair) upsertQuirk(src string, s *stmt.Insert, columns []stmttest.TableColumn, args []any, e *expr.Error, o runner) (quirk, at bool) {
@@ -3904,10 +3915,10 @@ func (p *pair) upsertQuirk(src string, s *stmt.Insert, columns []stmttest.TableC
 	defer keepChanges(tb, o)()
 	bound := boundArgs(args)
 	key := upsertKey(columns)
-	// The rule evaluates an operator with a column only on a conflict, where SQLite takes the proposed
-	// row, which the rule checks before it computes such an operator.
+	// The rule evaluates an operator with a column or a call of randomblob only on a conflict, where
+	// SQLite takes the proposed row, which the rule checks before it computes such an operator.
 	conflict := false
-	if slices.ContainsFunc(sites, func(site stmttest.ArithmeticSite) bool { return site.Root.HasColumn() }) {
+	if slices.ContainsFunc(sites, func(site stmttest.ArithmeticSite) bool { return site.Root.PerRow() }) {
 		q, qArgs := stmttest.UpsertConflictQuery(s, src, key, bound)
 		_, inserted, failed := upsertProbe(tb, o, q, qArgs)
 		conflict = failed == "" && inserted == 0
@@ -3921,7 +3932,7 @@ func (p *pair) upsertQuirk(src string, s *stmt.Insert, columns []stmttest.TableC
 				}
 				at, kinds = true, []error{e.Kind}
 			}
-			if !conflict && n.HasColumn() {
+			if !conflict && n.PerRow() {
 				continue
 			}
 			for _, kind := range kinds {
@@ -4698,6 +4709,33 @@ var sequences = map[string][]step{
 		// A default that is not constant, which SQLite refuses when it prepares the statement.
 		{callExec, "create table x3 (k int primary key, v int default (k)) strict, without rowid", "exec: exec failed with 1/1: default value of column [v] is not constant"},
 	},
+	// A DEFAULT that calls strftime and randomblob, as goqite declares its tables: both sides compute it
+	// for each row, with the time of the clock of the pair and the bytes of the stream of the pair, which
+	// are a pure function of their length, so that two ids of goqite are equal and the second insert
+	// that computes one fails with UNIQUE. A format that gives NULL fails NOT NULL, and a length below 1
+	// fails by s4ql's rule, which [pair.checkDefault] judges.
+	"a default that calls strftime and randomblob": {
+		{callExec, "create table q (id text primary key default ('m_' || lower(hex(randomblob(16)))), created text not null default (strftime('%Y-%m-%dT%H:%M:%fZ')), " +
+			"b blob default (randomblob(4)), n text default (strftime('%Q'))) strict, without rowid", "exec: 0 affected, last insert id 0"},
+		{callExec, "insert into q (b) values (null)", "exec: 1 affected, last insert id 0"},
+		{callExec, "insert into q (b) values (x'00')", "exec: exec failed with 19/1555: UNIQUE constraint failed: q.id"},
+		{callQuery, "insert into q (id) values ('x') returning *", ""},
+		{callPrepareExec, "insert into q (id, created) values ('y', null)", "prepare, exec: exec failed with 19/1299: NOT NULL constraint failed: q.created"},
+		{callQuery, "insert into q (id) values ('x') on conflict (id) do update set created = excluded.created, b = excluded.b, n = excluded.n returning *", ""},
+		{callExecArgument, "insert into q (id) values (?) on conflict (id) do nothing", ""},
+		{callBegin, "", "begin"},
+		{callExec, "insert into q (id) values ('z')", "exec: 1 affected, last insert id 0"},
+		{callQuery, "select id, created, hex(b), n from q order by id", ""},
+		{callCommit, "", "commit"},
+		{callExec, "create table r (k int primary key, v text not null default (strftime('%Q')), w blob default (randomblob(1 - 2))) strict, without rowid", ""},
+		{callExec, "insert into r (k, w) values (1, x'00')", "exec: exec failed with 19/1299: NOT NULL constraint failed: r.v"},
+		{callExec, "insert into r (k, v) values (1, 'v')", "exec: exec failed with s4ql: length of randomblob that is NULL or below 1 in randomblob in the DEFAULT of the column r.w"},
+		{callExec, "insert into r (k, v, w) values (1, 'v', x'01')", "exec: 1 affected, last insert id 0"},
+		{callQuery, "select * from q order by id", ""},
+		{callExec, "create table x (k int primary key, v text default (strftime('%Y', 'now', 'utc'))) strict, without rowid", "exec: exec failed with s4ql: not supported: modifier of strftime (at offset 73)"},
+		{callExec, "create table x (k int primary key, v text default (current_timestamp)) strict, without rowid", "exec: exec failed with s4ql: not supported: current date or time (at offset 51)"},
+		{callExec, "create table x (k int primary key, v int default (random())) strict, without rowid", "exec: exec failed with s4ql: not supported: random other than randomblob (at offset 50)"},
+	},
 	// strftime of 'now', which both sides compute at the time of the clock of the pair, in every place
 	// of a statement, and the forms of date and time that s4ql refuses, which are compared as any
 	// other refusal.
@@ -4735,6 +4773,41 @@ var sequences = map[string][]step{
 		{callCommit, "", "commit"},
 		{callExec, "update t4 set s = '%d'; select strftime(s) from t4", ""},
 		{callQuery, "select k, s from t4", `query: columns "k,s" of types "INT,TEXT", rows ["int64:1" "string:%d"] ["int64:2" "string:%d"]`},
+	},
+	// randomblob, whose bytes both sides take from one stream, a pure function of the length of the
+	// blob, in every place of a statement, the lengths of NULL and below 1, which s4ql fails where
+	// SQLite gives one byte, and the forms that s4ql refuses.
+	"randomblob": {
+		{callExec, "create table t5 (k int primary key, n int, b blob, h text not null default '') strict, without rowid", "exec: 0 affected, last insert id 0"},
+		{callExec, "create index t5_b on t5 (b)", "exec: 0 affected, last insert id 0"},
+		{callExec, "insert into t5 (k, n) values (1, 4)", "exec: 1 affected, last insert id 0"},
+		{callExec, "insert into t5 (k, n) values (2, null)", "exec: 1 affected, last insert id 0"},
+		{callExec, "insert into t5 (k, n) values (3, 16)", "exec: 1 affected, last insert id 0"},
+		{callQuery, "select randomblob(16) as b, 'm_' || lower(hex(randomblob(16))) as id", ""},
+		{callExec, "update t5 set b = randomblob(n), h = 'm_' || lower(hex(randomblob(16))) where n is not null", "exec: 2 affected, last insert id 0"},
+		{callQuery, "select k, hex(b) from t5 where b = randomblob(n)", ""},
+		{callQueryRow, "select k from t5 where k = 1 and b = randomblob(4)", `query row: row ["int64:1"]`},
+		{callQueryArgument, "select hex(randomblob(?)) as x", ""},
+		{callPrepareQuery, "select hex(randomblob(k)) as x, k from t5 order by x desc", ""},
+		{callPrepareExecRuns, "update t5 set b = randomblob(? + 1) where k = 1", ""},
+		{callExecArgument, "update t5 set b = randomblob(?) where k = 3", "exec with an argument: 1 affected, last insert id 0"},
+		{callExec, "insert into t5 (k, n) values (1, 0) on conflict (k) do update set b = randomblob(excluded.n + 2) where b <> randomblob(4)", "exec: 1 affected, last insert id 0"},
+		{callQuery, "select k from t5 where k = (select k from t5 where b = randomblob(2))", `query: columns "k" of types "INT", rows ["int64:1"]`},
+		{callQuery, "select k from t5 where exists (select k from t5 where b = randomblob(1))", ""},
+		{callQuery, "select k, randomblob(n) from t5 order by k", ""},
+		{callExec, "update t5 set b = randomblob(n - 4)", ""},
+		{callQuery, "select randomblob(0)", "query: query failed with s4ql: not supported: length of randomblob below 1 (at offset 18)"},
+		{callQuery, "select random()", "query: query failed with s4ql: not supported: random other than randomblob (at offset 7)"},
+		{callQuery, "select randomblob(2.5)", "query: query failed with s4ql: not supported: real as the length of randomblob (at offset 18)"},
+		{callQuery, "select randomblob(h) from t5", "query: query failed with s4ql: not supported: column of type TEXT as the length of randomblob (at offset 18)"},
+		{callExec, "insert into t5 (k, b) values (4, randomblob(4))", "exec: exec failed with s4ql: not supported: function call (at offset 33)"},
+		{callBegin, "", "begin"},
+		{callExec, "update t5 set b = randomblob(8) where k = 2", "exec: 1 affected, last insert id 0"},
+		{callBeside, "select hex(b) from t5", ""},
+		{callQueryOpen, "select k, randomblob(4) as r from t5", ""},
+		{callExec, "delete from t5 where b = randomblob(8)", ""},
+		{callCommit, "", "commit"},
+		{callQuery, "select k, hex(b), h from t5", ""},
 	},
 	// Expressions and aliases in the select list, which [pair.checkListed] judges.
 	"the select list": {
@@ -7366,6 +7439,40 @@ func TestPair(t *testing.T) {
 		is.Equal(t, "", p.compareTables())
 		p.close()
 	})
+
+	t.Run("should judge a default that calls randomblob with a length below 1 by s4ql's rule, which SQLite's byte justifies, and the values of strftime and randomblob exactly", func(t *testing.T) {
+		y := tally{}
+		p := newPair(t, newWorld(t), true, y)
+		for _, src := range []string{
+			"create table r (k int primary key, w blob default (randomblob(1 - 2)), n int not null) strict, without rowid",
+			"create table q (k int primary key, c text not null default (strftime('%Y-%m-%dT%H:%M:%fZ')), b blob default (randomblob(4))) strict, without rowid",
+		} {
+			_, failure := p.step(src, callExec, false)
+			is.Equal(t, "", failure, src)
+		}
+		const below = "exec: exec failed with s4ql: length of randomblob that is NULL or below 1 in randomblob in the DEFAULT of the column r.w"
+		src := "insert into r (k, n) values (1, 1)"
+		got := run(t, p.s, callExec, src, [][]any{nil}, s4qlText)
+		is.Equal(t, below, got.String())
+		is.Equal(t, "", p.compare(src, callExec, false, [][]any{nil}, got, p.o))
+		is.Equal(t, 1, y["excused: "+excusedDefault])
+		ok := outcome{call: callExec, affected: "1", lastID: "0"}
+		is.True(t, p.compare(src, callExec, false, [][]any{nil}, ok, p.o) != "", "no error where the length is below 1")
+
+		// SQLite and s4ql store the same time and the same bytes, which compareTables checks.
+		for _, src := range []string{"insert into q (k) values (1)", "insert into q (k, b) values (2, null)", "insert into r (k, n, w) values (1, 1, x'00')"} {
+			_, failure := p.step(src, callExec, false)
+			is.Equal(t, "", failure, src)
+		}
+		is.Equal(t, "", p.compareTables())
+		_, err := p.sqlite.ExecContext(t.Context(), "update q set c = strftime('%Y-%m-%dT%H:%M:%fZ', c, '+1 second') where k = 1")
+		is.NotError(t, err)
+		is.True(t, p.compareTables() != "", "another time")
+		_, err = p.sqlite.ExecContext(t.Context(), "update q set c = (select c from q where k = 2), b = randomblob(5) where k = 1")
+		is.NotError(t, err)
+		is.True(t, p.compareTables() != "", "other bytes")
+		p.close()
+	})
 }
 
 // pick the call of a text of a sequence, which is a query if query, from r, in a transaction if inTx:
@@ -7759,6 +7866,15 @@ func FuzzSequence(f *testing.F) {
 		}
 		f.Add(t1+fuzzSeparator+src, []byte{0, byte(i)}, i%2 == 0)
 	}
+	// goqite's table, whose defaults call strftime and randomblob, with an insert in a transaction and
+	// one that fails, which the sequences hold beyond the statements that one input runs.
+	f.Add(strings.Join([]string{
+		"create table q (id text primary key default ('m_' || lower(hex(randomblob(16)))), created text not null default (strftime('%Y-%m-%dT%H:%M:%fZ')), " +
+			"timeout text not null default (strftime('%Y-%m-%dT%H:%M:%fZ')), b blob default (randomblob(1 - 2))) strict, without rowid",
+		"insert into q (b) values (x'00') returning id, created",
+		"", "insert into q (b) values (null)", "insert into q (id) values ('x')", "",
+	}, fuzzSeparator), []byte{byte(slices.Index(calls, callExec)), byte(slices.Index(calls, callQuery)), byte(slices.Index(calls, callBegin)),
+		byte(slices.Index(calls, callExec)), byte(slices.Index(calls, callExec)), byte(slices.Index(calls, callCommit))}, true)
 	w := newWorld(f)
 	f.Fuzz(func(t *testing.T, texts string, cs []byte, pinned bool) {
 		p := newPair(t, w, pinned, nil)

@@ -264,10 +264,14 @@ func TestRecognize_defaultFunctions(t *testing.T) {
 		return recognize(src, tree)
 	}
 
-	t.Run("should take lower and hex in a DEFAULT, and no other function", func(t *testing.T) {
-		is.Equal(t, 2, len(defaultFunctions))
-		is.True(t, defaultFunctions[FuncLower])
-		is.True(t, defaultFunctions[FuncHex])
+	t.Run("should take lower, hex, strftime, and randomblob in a DEFAULT, and no other function", func(t *testing.T) {
+		is.Equal(t, 4, len(defaultFunctions))
+		for _, f := range []Function{FuncLower, FuncHex, FuncStrftime, FuncRandomblob} {
+			is.True(t, defaultFunctions[f], f.String())
+			is.True(t, f.InDefault(), f.String())
+		}
+		is.True(t, !Function(0).InDefault())
+		is.True(t, !(FuncRandomblob + 1).InDefault())
 	})
 
 	t.Run("should not support a function in a DEFAULT that is not among them, and support it elsewhere", func(t *testing.T) {

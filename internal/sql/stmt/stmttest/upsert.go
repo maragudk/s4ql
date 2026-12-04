@@ -149,7 +149,7 @@ func UpsertSites(c stmt.Conflict) []ArithmeticSite {
 // it in a savepoint that it rolls back.
 func UpsertQuirkQuery(s *stmt.Insert, src, key string, site ArithmeticSite, n stmt.Expression, kind error, args []any) (string, []any) {
 	condition, bound := Quirk(n, kind, args)
-	if !n.HasColumn() {
+	if !n.PerRow() {
 		return "select 1 where " + condition, bound
 	}
 	guard := s.Conflict.Where

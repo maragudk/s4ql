@@ -151,6 +151,14 @@ message Column {
 // gives. A tree is at most 100 nodes deep, where a literal alone is 1 deep,
 // and has at most 10,000 nodes. A reader refuses a tree that breaks any of
 // this.
+//
+// A type here is that of the values other than NULL. A call of
+// FUNCTION_STRFTIME is text, and may give NULL when it is computed; no
+// other node gives NULL of itself. An operator or a function that gets NULL
+// gives what SQLite 3.54.1 gives for it: OPERATOR_CONCATENATE,
+// FUNCTION_LOWER, and FUNCTION_STRFTIME give NULL, and FUNCTION_HEX the
+// empty text. A default that gives NULL stores NULL, which a column that
+// does not take NULL refuses, as it refuses NULL from anywhere else.
 message Expression {
   // What the node is.
   oneof kind {
@@ -217,9 +225,10 @@ enum Operator {
 
 // A function of an Expression. Each value means what SQLite 3.54.1 gives for
 // the function of its comment and arguments of the types named there, or an
-// error, as for an Operator. A value never changes this meaning; see
-// Expression. More are added as the roadmap grows. A reader refuses a value
-// it does not know.
+// error, as for an Operator. Some read what the host that computes them
+// gives, the time or random bytes, as their comments say. A value never
+// changes this meaning; see Expression. More are added as the roadmap grows.
+// A reader refuses a value it does not know.
 enum Function {
   // Never written. A reader refuses it.
   FUNCTION_UNSPECIFIED = 0;
@@ -229,6 +238,39 @@ enum Function {
   // `hex(x)` of one argument, text or a blob: the bytes of x in upper-case
   // hexadecimal digits. It gives text.
   FUNCTION_HEX = 2;
+  // `strftime(f)` of one argument, the format f, text: f with each of its
+  // specifiers replaced by a part of the instant of the statement that
+  // computes it, as SQLite 3.54.1's `strftime(f, 'now')` writes it. The
+  // instant is the time of the host's clock, read once for that statement,
+  // in UTC and to the millisecond, rounded down, and every call of the
+  // statement sees it. SQL's `strftime(f)` and `strftime(f, 'now')` are both
+  // this call. The specifiers are those of SQLite 3.54.1: %d %e %f %F %G %g
+  // %H %k %I %l %j %J %m %M %p %P %R %s %S %T %u %w %U %V %W %Y %%. It gives
+  // text; NULL for a format with any other specifier or with a % at its
+  // end, and for NULL. It gives s4ql's error for an instant outside the
+  // range of SQLite's date and time functions, a Julian day number times
+  // 86,400,000 from 1 to 464269060799999, where SQLite gives NULL: after
+  // the format is computed, so that its error comes first, and before its
+  // specifiers are read, so that a format that would give NULL for them
+  // gives the error; and SQLite's own `string or blob too big` where
+  // SQLite's buffer of the text must hold a byte more than the length
+  // limit, if its allocator gives no more room than SQLite asks for: for a
+  // text as long as the limit or longer, and at a %f or a %J, before which
+  // SQLite asks for room for the longest number that it may write there (19
+  // bytes for %f below 10 seconds and 20 from 10, and 25 for %J, or more
+  // before day 1). NULL comes before that error: a format with a specifier
+  // that SQLite 3.54.1 does not have, or with a % at its end that is not
+  // part of a %%, gives NULL also where the text before it is too long. A
+  // specifier that a later SQLite adds, or another text of one, would change
+  // what a stored format gives, and is a new value.
+  FUNCTION_STRFTIME = 3;
+  // `randomblob(n)` of one argument, the length n, an integer: a blob of n
+  // bytes from the host's source of randomness, drawn anew at each
+  // computation, so that two calls of one row and the calls of two rows get
+  // bytes of their own. It gives a blob. It gives s4ql's error for n below
+  // 1, where SQLite gives one byte, and SQLite's own `string or blob too
+  // big` for n above the length limit; neither draws.
+  FUNCTION_RANDOMBLOB = 4;
 }
 
 // The declared type of a column, as the column was declared: INT and

@@ -13,6 +13,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -1941,13 +1942,14 @@ func TestDefaults(t *testing.T) {
 		w := newWorld(t)
 		db := w.serve(t, "a")
 		for src, want := range map[string]string{
-			"create table d (k int primary key, v real default 1) strict, without rowid":                   "DEFAULT of another type than its column (at offset 50)",
-			"create table d (k int primary key, v real default (1 + 1)) strict, without rowid":             "DEFAULT of another type than its column (at offset 50)",
-			"create table d (k int primary key, v text default (strftime('%Y'))) strict, without rowid":    "function that a DEFAULT does not take (at offset 51)",
-			"create table d (k text primary key default (hex(randomblob(16)))) strict, without rowid":      "function other than lower, hex, or strftime (at offset 48)",
-			"create table d (k int primary key, v int default (1 = 1)) strict, without rowid":              "comparison in a DEFAULT (at offset 50)",
-			"create table d (k int primary key, v text default current_time) strict, without rowid":        "current date or time (at offset 50)",
-			"create table d (k int primary key, v text default (current_timestamp)) strict, without rowid": "current date or time (at offset 51)",
+			"create table d (k int primary key, v real default 1) strict, without rowid":                              "DEFAULT of another type than its column (at offset 50)",
+			"create table d (k int primary key, v real default (1 + 1)) strict, without rowid":                        "DEFAULT of another type than its column (at offset 50)",
+			"create table d (k int primary key, v int default (abs(1))) strict, without rowid":                        "function other than lower, hex, strftime, or randomblob (at offset 50)",
+			"create table d (k int primary key, v text default (strftime('%Y', 'now', 'utc'))) strict, without rowid": "modifier of strftime (at offset 73)",
+			"create table d (k int primary key, v int default (random())) strict, without rowid":                      "random other than randomblob (at offset 50)",
+			"create table d (k int primary key, v int default (1 = 1)) strict, without rowid":                         "comparison in a DEFAULT (at offset 50)",
+			"create table d (k int primary key, v text default current_time) strict, without rowid":                   "current date or time (at offset 50)",
+			"create table d (k int primary key, v text default (current_timestamp)) strict, without rowid":            "current date or time (at offset 51)",
 			"insert into d default values": "DEFAULT VALUES (at offset 14)",
 		} {
 			_, err := db.PrepareContext(t.Context(), src)
@@ -5014,7 +5016,7 @@ func TestSelectList(t *testing.T) {
 			{"select n + 1 as m from items where m > 1", "alias in WHERE (at offset 35)"},
 			{"select n + 1 m from items", "alias without AS (at offset 13)"},
 			{"select n + 1 as 'm' from items", "single-quoted name (at offset 16)"},
-			{"select count(*) from items", "function other than lower, hex, or strftime (at offset 7)"},
+			{"select count(*) from items", "function other than lower, hex, strftime, or randomblob (at offset 7)"},
 			{"select distinct n from items", "DISTINCT or ALL (at offset 7)"},
 			{"delete from items returning k + 1", "result column other than a column or * (at offset 28)"},
 		} {
@@ -5127,7 +5129,7 @@ func TestSelectList(t *testing.T) {
 			{"select 1 where 1", "WHERE without FROM (at offset 9)"},
 			{"select 1 as n order by n", "ORDER BY without FROM (at offset 14)"},
 			{"select 1 limit ?", "LIMIT without FROM (at offset 9)"},
-			{"select count(*)", "function other than lower, hex, or strftime (at offset 7)"},
+			{"select count(*)", "function other than lower, hex, strftime, or randomblob (at offset 7)"},
 			{"select 1 n", "alias without AS (at offset 9)"},
 			{"select distinct 1", "DISTINCT or ALL (at offset 7)"},
 			{"select (1 = 1)", "parentheses (at offset 7)"},
@@ -5382,5 +5384,174 @@ func TestStrftime(t *testing.T) {
 		}
 		_, err = db.ExecContext(t.Context(), "update goqite set updated = strftime(?)", 1)
 		is.Equal(t, "argument 1 in a call of strftime, which is an integer (at offset 37)", notSupported(t, err))
+	})
+
+	t.Run("should take goqite's table, give each row an id of its own and the time of its insert, directly, prepared, in a transaction, and after a replay into an empty cache", func(t *testing.T) {
+		w := newWorld(t)
+		h := &clockHost{Free: w.host}
+		h.set(start)
+		db := open(t, w, h, "a")
+		exec(t, db, `create table goqite (
+			id text primary key default ('m_' || lower(hex(randomblob(16)))),
+			created text not null default (strftime('%Y-%m-%dT%H:%M:%fZ')),
+			updated text not null default (strftime('%Y-%m-%dT%H:%M:%fZ')),
+			queue text not null,
+			body blob not null,
+			timeout text not null default (strftime('%Y-%m-%dT%H:%M:%fZ')),
+			received integer not null default 0,
+			priority integer not null default 0
+		) strict, without rowid`)
+
+		// Each insert reads the clock at its own time, which goes back here.
+		var id, created, updated, timeout string
+		is.NotError(t, db.QueryRowContext(t.Context(), "insert into goqite (queue, body) values ('jobs', x'01') returning id, created, updated, timeout").Scan(&id, &created, &updated, &timeout))
+		is.Equal(t, "2026-12-03T12:00:00.000Z 2026-12-03T12:00:00.000Z 2026-12-03T12:00:00.000Z", strings.Join([]string{created, updated, timeout}, " "))
+		h.set(start.Add(-1 * ms))
+		p, err := db.PrepareContext(t.Context(), "insert into goqite (queue, body, priority) values (?, ?, ?)")
+		is.NotError(t, err)
+		_, err = p.ExecContext(t.Context(), "jobs", []byte{2}, 1)
+		is.NotError(t, err)
+		h.set(start.Add(-2 * ms))
+		_, err = p.ExecContext(t.Context(), "jobs", []byte{3}, 2)
+		is.NotError(t, err)
+		is.NotError(t, p.Close())
+		tx, err := db.BeginTx(t.Context(), nil)
+		is.NotError(t, err)
+		h.set(start.Add(-3 * ms))
+		_, err = tx.ExecContext(t.Context(), "insert into goqite (queue, body, priority, timeout) values ('jobs', x'04', 3, ?)", "given")
+		is.NotError(t, err)
+		is.NotError(t, tx.Commit())
+
+		want := "priority INTEGER, created TEXT, updated TEXT, timeout TEXT, received INTEGER: " +
+			"0 2026-12-03T12:00:00.000Z 2026-12-03T12:00:00.000Z 2026-12-03T12:00:00.000Z 0; " +
+			"1 2026-12-03T11:59:59.999Z 2026-12-03T11:59:59.999Z 2026-12-03T11:59:59.999Z 0; " +
+			"2 2026-12-03T11:59:59.998Z 2026-12-03T11:59:59.998Z 2026-12-03T11:59:59.998Z 0; " +
+			"3 2026-12-03T11:59:59.997Z 2026-12-03T11:59:59.997Z given 0"
+		is.Equal(t, want, rowsText(t, db, "select priority, created, updated, timeout, received from goqite order by priority"))
+		ids := func(db *sql.DB) []string {
+			t.Helper()
+			rows, err := db.QueryContext(t.Context(), "select id from goqite order by priority")
+			is.NotError(t, err)
+			var got []string
+			for rows.Next() {
+				var id string
+				is.NotError(t, rows.Scan(&id))
+				got = append(got, id)
+			}
+			is.NotError(t, rows.Err())
+			return got
+		}
+		got := ids(db)
+		is.Equal(t, id, got[0])
+		is.Equal(t, 4, len(slices.Compact(slices.Sorted(slices.Values(got)))), fmt.Sprint(got))
+		for _, id := range got {
+			is.True(t, regexp.MustCompile(`^m_[0-9a-f]{32}$`).MatchString(id), id)
+		}
+
+		// The commits hold the values that the inserts computed, which another instance replays into an
+		// empty cache at another time, and then computes its own.
+		is.NotError(t, db.Close())
+		h.set(start.Add(-time.Hour))
+		again := open(t, w, h, "b")
+		is.Equal(t, want, rowsText(t, again, "select priority, created, updated, timeout, received from goqite order by priority"))
+		is.EqualSlice(t, got, ids(again))
+		exec(t, again, "insert into goqite (queue, body, priority) values ('jobs', x'05', 4)")
+		is.Equal(t, "created TEXT: 2026-12-03T11:00:00.000Z", rowsText(t, again, "select created from goqite where priority = 4"))
+		is.Equal(t, 5, len(slices.Compact(slices.Sorted(slices.Values(ids(again))))))
+	})
+}
+
+func TestRandomblob(t *testing.T) {
+	const table = "create table goqite (id text primary key, body blob, received int not null default 0) strict, without rowid"
+	// ids gives the ids of the rows of goqite in the order of the key.
+	ids := func(t *testing.T, db querier) []string {
+		t.Helper()
+		rows, err := db.QueryContext(t.Context(), "select id from goqite order by id")
+		is.NotError(t, err)
+		var got []string
+		for rows.Next() {
+			var id string
+			is.NotError(t, rows.Scan(&id))
+			got = append(got, id)
+		}
+		is.NotError(t, rows.Err())
+		return got
+	}
+	// distinct checks that the values vs are as many distinct ones as there are.
+	distinct := func(t *testing.T, vs []string) {
+		t.Helper()
+		is.Equal(t, len(vs), len(slices.Compact(slices.Sorted(slices.Values(vs)))), fmt.Sprint(vs))
+	}
+
+	t.Run("should give each row and each call new bytes of the host, directly, prepared, and in a transaction, and keep them after a replay into an empty cache", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, table, "insert into goqite (id) values ('1')", "insert into goqite (id) values ('2')", "insert into goqite (id) values ('3')")
+
+		exec(t, db, "update goqite set id = 'm_' || lower(hex(randomblob(16))), body = randomblob(4)")
+		got := ids(t, db)
+		is.Equal(t, 3, len(got))
+		distinct(t, got)
+		for _, id := range got {
+			is.True(t, regexp.MustCompile(`^m_[0-9a-f]{32}$`).MatchString(id), id)
+		}
+
+		var a, b []byte
+		is.NotError(t, db.QueryRowContext(t.Context(), "select randomblob(8), randomblob(?)", 8).Scan(&a, &b))
+		is.Equal(t, 8, len(a))
+		is.True(t, string(a) != string(b))
+
+		p, err := db.PrepareContext(t.Context(), "update goqite set body = randomblob(?), received = received + 1 where id = ? returning body")
+		is.NotError(t, err)
+		var bodies []string
+		for range 2 {
+			var body []byte
+			is.NotError(t, p.QueryRowContext(t.Context(), 16, got[0]).Scan(&body))
+			is.Equal(t, 16, len(body))
+			bodies = append(bodies, string(body))
+		}
+		is.NotError(t, p.Close())
+		distinct(t, bodies)
+
+		tx := begin(t, db, nil)
+		_, err = tx.ExecContext(t.Context(), "update goqite set id = 'm_' || lower(hex(randomblob(16))) where received = 0")
+		is.NotError(t, err)
+		is.NotError(t, tx.Commit())
+		after := ids(t, db)
+		is.Equal(t, 3, len(after))
+		// The row that the prepared statement received keeps its id, and the two others get new ones.
+		is.True(t, slices.Contains(after, got[0]))
+		distinct(t, append(slices.Clone(got), slices.DeleteFunc(slices.Clone(after), func(id string) bool { return id == got[0] })...))
+
+		want := rowsText(t, db, "select hex(id), hex(body), received from goqite")
+		is.NotError(t, db.Close())
+		is.Equal(t, want, rowsText(t, w.serve(t, "b"), "select hex(id), hex(body), received from goqite"))
+	})
+
+	t.Run("should fail with ErrEvaluation for a length of NULL or below 1, and refuse each other form with ErrNotSupported", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, table, "insert into goqite (id) values ('m_1')")
+
+		_, err := db.ExecContext(t.Context(), "update goqite set body = randomblob(received)")
+		is.Error(t, s4ql.ErrEvaluation, err)
+		is.Equal(t, "s4ql: length of randomblob that is NULL or below 1 in randomblob (at offset 25)", err.Error())
+		_, err = rowsInOrder(t, db, "select randomblob(?)", nil)
+		is.Error(t, s4ql.ErrEvaluation, err)
+		is.Equal(t, "body BLOB: <nil>", rowsText(t, db, "select body from goqite"))
+
+		for src, want := range map[string]string{
+			"select randomblob(0)":                           "length of randomblob below 1 (at offset 18)",
+			"select randomblob(16.0)":                        "real as the length of randomblob (at offset 18)",
+			"select randomblob(id) from goqite":              "column of type TEXT as the length of randomblob (at offset 18)",
+			"select random()":                                "random other than randomblob (at offset 7)",
+			"select randomblob(4) || 'x'":                    "blob in a concatenation (at offset 7)",
+			"insert into goqite (id) values (randomblob(4))": "function call (at offset 32)",
+		} {
+			_, err := db.ExecContext(t.Context(), src)
+			is.Equal(t, want, notSupported(t, err), src)
+		}
+		_, err = db.ExecContext(t.Context(), "select randomblob(?)", "16")
+		is.Equal(t, "argument 1 as the length of randomblob, which is text (at offset 18)", notSupported(t, err))
 	})
 }

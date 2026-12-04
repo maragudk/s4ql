@@ -959,6 +959,35 @@ func TestDefaultFailure(t *testing.T) {
 		is.True(t, f == nil)
 	})
 
+	t.Run("should give the failure of a default that calls randomblob, in its length or of the length, and of strftime that is too long", func(t *testing.T) {
+		for _, c := range []struct {
+			typ, dflt string
+			limit     int
+			want      string
+		}{
+			{"BLOB", "randomblob(9223372036854775807 + 1)", 0, "s4ql: integer overflow in + in the DEFAULT of the column t.v"},
+			{"BLOB", "randomblob(16 / (2 - 2))", 0, "s4ql: division by zero in / in the DEFAULT of the column t.v"},
+			{"TEXT", "'m_' || lower(hex(randomblob(1 - 2)))", 0, "s4ql: length of randomblob that is NULL or below 1 in randomblob in the DEFAULT of the column t.v"},
+			{"BLOB", "randomblob(1001)", 1000, "s4ql: text or blob longer than the length limit in randomblob in the DEFAULT of the column t.v"},
+			{"TEXT", "hex(randomblob(500))", 1000, "s4ql: text or blob longer than the length limit in hex in the DEFAULT of the column t.v"},
+			{"TEXT", "strftime('%Y' || '" + strings.Repeat("a", 996) + "')", 1000, "s4ql: text or blob longer than the length limit in strftime in the DEFAULT of the column t.v"},
+			{"BLOB", "randomblob(1000)", 1000, ""},
+			{"TEXT", "'m_' || lower(hex(randomblob(16)))", 0, ""},
+			{"TEXT", "strftime('%Y-%m-%dT%H:%M:%fZ')", 1000, ""},
+			{"TEXT", "strftime('%Q')", 0, ""},
+		} {
+			columns := []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "v", Type: c.typ, Nullable: true, Default: c.dflt}}
+			computes, column, f, err := stmttest.DefaultFailure(columns, insert(t, "insert into t (k) values (1)"), c.limit, walkQuery(t))
+			is.NotError(t, err, c.dflt)
+			is.True(t, computes, c.dflt)
+			is.Equal(t, c.want != "", f != nil, c.dflt)
+			if f != nil {
+				is.Equal(t, "v", column)
+				is.Equal(t, c.want, stmttest.DefaultMessage("t", column, *f), c.dflt)
+			}
+		}
+	})
+
 	t.Run("should give the error of a query that SQLite refuses", func(t *testing.T) {
 		computes, _, _, err := stmttest.DefaultFailure(columns, insert(t, "insert into t (k, n) values (1, 1)"), 0, func(string, []any) ([]string, error) {
 			return nil, errors.New("refused")
@@ -994,6 +1023,13 @@ func TestJustifyDefault(t *testing.T) {
 			{stmttest.TableColumn{Name: "v", Type: "REAL", Default: "1 / (1e308 * 10.0)"}, infinite},
 			{stmttest.TableColumn{Name: "v", Type: "REAL", Default: "1e308 * 10.0 - 1e308 * 10.0"}, infinite},
 			{stmttest.TableColumn{Name: "v", Type: "REAL", Default: "(9223372036854775807 + 1) * 0.5"}, overflow},
+			// randomblob gives one byte for a length that is NULL or below 1, and of the integer part of
+			// a real.
+			{stmttest.TableColumn{Name: "v", Type: "BLOB", Default: "randomblob(16 / (2 - 2))"}, zero},
+			{stmttest.TableColumn{Name: "v", Type: "TEXT", Default: "'m_' || lower(hex(randomblob(1 - 2)))"}, stmttest.Failure{Kind: expr.ErrRandomLength, Op: stmt.ExprCall, Function: stmt.FuncRandomblob}},
+			{stmttest.TableColumn{Name: "v", Type: "BLOB", Default: "randomblob((9223372036854775807 + 1) / 9223372036854775807)"}, overflow},
+			// SQLite's string or blob too big, for a length that the overflow makes a real.
+			{stmttest.TableColumn{Name: "v", Type: "TEXT", Default: "hex(randomblob(9223372036854775807 + 1))"}, overflow},
 		} {
 			why, err := stmttest.JustifyDefault(c.column, read(t, c.column), c.f, walkQuery(t))
 			is.NotError(t, err, c.column.Default)
@@ -1006,6 +1042,11 @@ func TestJustifyDefault(t *testing.T) {
 		// The pass's reading of the subtraction with its operands the other way around.
 		turned := read(t, smallest)
 		turned.Operands[0], turned.Operands[1] = turned.Operands[1], turned.Operands[0]
+		// A length of randomblob read the other way around has another length, so other bytes.
+		randomLength := stmttest.TableColumn{Name: "v", Type: "TEXT", Default: "hex(randomblob(5 - 2))"}
+		turnedLength := read(t, randomLength)
+		length := &turnedLength.Operands[0].Operands[0]
+		length.Operands = []stmt.Expression{length.Operands[1], length.Operands[0]}
 		for _, c := range []struct {
 			column stmttest.TableColumn
 			e      stmt.Expression
@@ -1017,6 +1058,8 @@ func TestJustifyDefault(t *testing.T) {
 			{stmttest.TableColumn{Name: "v", Type: "REAL", Default: "1.5 * 2"}, stmt.Expression{}, zero, "to a real"},
 			{stmttest.TableColumn{Name: "v", Type: "REAL", Default: "(9223372036854775807 + 1) * 0.5"}, stmt.Expression{}, zero, "to a real"},
 			{stmttest.TableColumn{Name: "v", Type: "TEXT", Default: "'a' || 'b'"}, stmt.Expression{}, overflow, "to a value that is neither NULL nor a real"},
+			{stmttest.TableColumn{Name: "v", Type: "TEXT", Default: "strftime('%Y')"}, stmt.Expression{}, overflow, "to a value that is neither NULL nor a real"},
+			{randomLength, turnedLength, zero, "otherwise than the statement pass"},
 		} {
 			e := c.e
 			if !e.Present() {
@@ -1038,13 +1081,15 @@ func TestJustifyDefault(t *testing.T) {
 func TestIsDefaultMessage(t *testing.T) {
 	t.Run("should take the message of an evaluation error of a default, and no other", func(t *testing.T) {
 		for message, want := range map[string]bool{
-			"s4ql: integer overflow in + in the DEFAULT of the column t.v":               true,
-			"s4ql: division by zero in / in the DEFAULT of the column a b.c d":           true,
-			"s4ql: real result that is not finite in * in the DEFAULT of the column t.v": true,
-			"s4ql: integer overflow in + (at offset 17)":                                 false,
-			"s4ql: integer overflow in + in the DEFAULT of the column ":                  false,
-			"s4ql: not supported: x in the DEFAULT of the column t.v":                    false,
-			"19/1299: NOT NULL constraint failed: t.v":                                   false,
+			"s4ql: integer overflow in + in the DEFAULT of the column t.v":                                                   true,
+			"s4ql: division by zero in / in the DEFAULT of the column a b.c d":                                               true,
+			"s4ql: real result that is not finite in * in the DEFAULT of the column t.v":                                     true,
+			"s4ql: length of randomblob that is NULL or below 1 in randomblob in the DEFAULT of the column t.v":              true,
+			"s4ql: time outside the range of the date and time functions in strftime in the DEFAULT of the column q.created": true,
+			"s4ql: integer overflow in + (at offset 17)":                                                                     false,
+			"s4ql: integer overflow in + in the DEFAULT of the column ":                                                      false,
+			"s4ql: not supported: x in the DEFAULT of the column t.v":                                                        false,
+			"19/1299: NOT NULL constraint failed: t.v":                                                                       false,
 			"": false,
 		} {
 			is.Equal(t, want, stmttest.IsDefaultMessage(message), message)

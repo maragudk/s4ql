@@ -278,3 +278,25 @@
 38	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
 5	upserts judged by the rules: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
 33	upserts of their own in the log, checked by the rules
+# The select list, since 2026-12-04, when the simulation runs the profile of the select list in the
+# default and the hammer environment and judges its statements by the rules of run.listed: a third of
+# their totals then. A write that fails where the rules of order make a failure due is reached about
+# twice in a run, too rarely for a floor; TestDifferential counts it.
+37	statements of the select list judged by the rules, listed: rows
+87	statements of the select list judged by the rules, listed: no row
+20	statements of the select list judged by the rules, listed: a failure at the first row
+6	statements of the select list judged by the rules, listed: a failure at a later row
+3	statements of the select list judged by the rules, listed: a key of the sort failed
+3	statements of the select list judged by the rules, listed: a scalar subquery failed before any row
+8	statements of the select list judged by the rules, listed: a select of LIMIT 0
+19	statements of the select list judged by the rules, listed: a select sorted by an alias of an expression
+32	statements of the select list judged by the rules, listed: a select without FROM
+19	statements of the select list judged by the rules, listed: EXISTS failed before any row
+135	statements of the select list judged by the rules, listed: EXISTS gave 0
+128	statements of the select list judged by the rules, listed: EXISTS gave 1
+124	statements of the select list judged by the rules, refused by the rules
+135	statements of the select list judged by the rules, select read by the access that the model chooses
+60	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
+4	statements of the select list of their own in the log, checked by the rules
+64	statements of the select list of their own refused or failed, checked by the rules
+112	statements of the select list refused or failed in a transaction, checked by the rules
