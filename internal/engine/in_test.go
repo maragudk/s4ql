@@ -182,7 +182,8 @@ func TestEngine_in(t *testing.T) {
 
 		// An element that calls randomblob is computed for each row, so one above the length limit on an
 		// empty table gives no row. SQLite computes the list before it looks the key up, and gives
-		// `string or blob too big`: an outcome of its plan, which the oracle does not judge.
+		// `string or blob too big` there, and scans a column without an index and gives no row: outcomes
+		// of its plan, which the oracle does not judge.
 		blobs := newDuo(t, 0, "create table eb (k blob primary key, b blob) strict, without rowid")
 		for _, c := range []struct{ src, sqlite string }{
 			{"select k from eb where k in (x'01', randomblob(2000000000))", "18/18: string or blob too big"},
