@@ -8,6 +8,7 @@ linters:
     rules:
       # A method that only tests may call is forbidden in the code of the library, and tests call it.
       - path: _test\.go$
+        text: AddTestRandomblob
         linters:
           - forbidigo
   settings:

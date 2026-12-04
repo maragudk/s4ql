@@ -4406,15 +4406,22 @@ func TestEngine_randomblob(t *testing.T) {
 	}
 
 	t.Run("should read the rows of an update that calls randomblob on the side of a condition with the column once, and not replay it", func(t *testing.T) {
-		for _, src := range []string{
-			"update t set m = 1 / (n - 4) where n >= 1 and randomblob(k) > x''",
-			"update t set m = 1 / (n - 4) where n >= 1 and x'' < randomblob(k)",
-			"update t set m = 1 / (n - 4) where n >= 1 and hex(randomblob(k)) <> u",
-			"update t set m = 1 / (n - 4) where n >= 1 and u <> hex(randomblob(k))",
-			"update t set m = 1 / (n - 4) where n >= 1 and u <> hex(randomblob(2))",
-			"update t set h = null where n >= 1 and randomblob(k) > x''",
-			"update t set h = null where n >= 1 and u <> hex(randomblob(2))",
+		const notNull = "19/1299: NOT NULL constraint failed: t.h"
+		for _, c := range []struct {
+			src  string
+			want string
+		}{
+			{"update t set m = 1 / (n - 4) where n >= 1 and randomblob(k) > x''", evaluationError},
+			{"update t set m = 1 / (n - 4) where n >= 1 and x'' < randomblob(k)", evaluationError},
+			{"update t set m = 1 / (n - 4) where n >= 1 and hex(randomblob(k)) <> u", evaluationError},
+			{"update t set m = 1 / (n - 4) where n >= 1 and u <> hex(randomblob(k))", evaluationError},
+			{"update t set h = null where n >= 1 and randomblob(k) > x''", notNull},
+			// The call as the value of the condition, which the planted fault of the tested side does
+			// not reach.
+			{"update t set m = 1 / (n - 4) where n >= 1 and u <> hex(randomblob(2))", evaluationError},
+			{"update t set h = null where n >= 1 and u <> hex(randomblob(2))", notNull},
 		} {
+			src := c.src
 			for _, i := range []*instance{newInstance(t, engine.Options{}), newMemoryInstance(t)} {
 				for _, s := range tested {
 					is.Equal(t, "", i.exec(s).err, s)
@@ -4422,7 +4429,7 @@ func TestEngine_randomblob(t *testing.T) {
 				before := i.state()
 				i.random.count()
 				got := i.exec(src)
-				is.True(t, got.err != "", src)
+				is.Equal(t, c.want, got.err, src+": "+got.message)
 				draws, _ := i.random.drawn()
 				// The WHERE of each of the four rows of n >= 1, once; a replay would draw for them again.
 				is.Equal(t, 4, draws, src+": "+got.message)
@@ -4540,7 +4547,7 @@ func TestEngine_randomblob(t *testing.T) {
 		d.same()
 	})
 
-	t.Run("should give each row its own value of a call two levels down, in SET and in the select list", func(t *testing.T) {
+	t.Run("should give each row its own value of a call inside two others, in SET and in the select list", func(t *testing.T) {
 		for _, i := range []*instance{newInstance(t, engine.Options{}), newMemoryInstance(t)} {
 			for _, src := range setUp {
 				is.Equal(t, "", i.exec(src).err, src)
