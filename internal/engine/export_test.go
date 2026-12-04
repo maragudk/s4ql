@@ -100,6 +100,18 @@ func (o *Options) OnStatement(f func()) {
 	o.started = &f
 }
 
+// ForcedPath is the path that every statement of the engine e reads its rows by, as [Engine.SetPath]
+// and [Options.ScanAll] force it, or the zero Path.
+func (e *Engine) ForcedPath() Path {
+	q := e.path
+	p := Path{Full: q.kind == pathFull, Primary: q.kind == pathPrimary, Limited: q.limited, Pins: q.pins, Sort: q.sort,
+		Forward: q.direction == directionForward, Backward: q.direction == directionBackward}
+	if q.kind == pathIndex {
+		p.Index = q.index
+	}
+	return p
+}
+
 // Forced reports whether the engine e forces its statements to read by a path, as [Engine.SetPath]
 // and [Options.ScanAll] force one, other than the one that the rules choose, or to sort. A path that
 // forces only the direction of the scan reads as the rules choose.

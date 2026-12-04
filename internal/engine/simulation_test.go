@@ -385,6 +385,9 @@ type run struct {
 	// ways in which the engines read their rows, by the node and the generation of each engine: "rules",
 	// "every row", or "index" and the name of the index of its path, as [run.open] chooses them.
 	ways map[string]string
+	// engines by the node and the generation of each, as for ways, for the judgement of a statement by
+	// its engine's path: see [run.listed].
+	engines map[string]*engine.Engine
 	// events of the run that are not statements: crashes, closes, and restarts, by kind.
 	events map[string]int
 	// wide is the number of rows of tables of several columns in the log, nulls the number of NULL
@@ -561,6 +564,9 @@ func (r *run) open(ctx context.Context, n *node) error {
 	r.mu.Unlock()
 	options.Logger = slog.New(handler{r})
 	e := engine.New(d, n.inst, options)
+	r.mu.Lock()
+	r.engines[key] = e
+	r.mu.Unlock()
 	// The values that the engine computes for the subqueries of a statement, by the attempt of its
 	// context, which [run.flattened] checks against the rows that SQLite finds for each subquery, and
 	// SQLite then runs with.
@@ -1008,7 +1014,8 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 		// result of its operator on the state that the statement saw. The error of a subquery that found
 		// a second row does nothing either, and [run.subqueryRows] checks it against SQLite's rows of
 		// the subqueries on that state.
-		a.state, a.answer = skipped, answer{err: evaluationError, message: err.Error()}
+		// The rows that a query gave before the error, and its access, which [run.listed] judges.
+		a.state, a.answer = skipped, answer{err: evaluationError, message: err.Error(), access: got.access, before: got.before}
 		a.answer.eval, _ = errors.AsType[*expr.Error](err)
 		if errors.Is(err, engine.ErrSubqueryRows) {
 			ee, ok := stmttest.EvaluationOf(err.Error())
@@ -1036,13 +1043,14 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 		s, _ := stmt.Check(a.src)
 		supported := call.Supported || s != nil
 		if kind == "" && supported && a.answer.err == "not supported" && (typeRefusal(a.src, a.answer.message) || strings.Contains(a.answer.message, ", for LIMIT, which takes ") || subqueryRefused(s, a.answer.message) ||
-			stmttest.OrderRefusal(a.answer.message) || s != nil && expressed(s) && stmttest.ArithmeticRefusal(a.answer.message) || isUpsert(s)) {
+			stmttest.OrderRefusal(a.answer.message) || s != nil && expressed(s) && stmttest.ArithmeticRefusal(a.answer.message) || isUpsert(s) || listedStatement(s)) {
 			// The refusal of a value of another type than its column, after the insert or the select
 			// found its table and its columns, or of an argument of LIMIT, of slice 13, after those, or of
 			// a scalar subquery, of slice 15, as [subqueryRefused] says, or of a LIMIT whose ORDER BY can
 			// tie, after all of those, which [run.verify] checks against SQLite on the state that it saw,
 			// by [typeRule], or of the types of arithmetic, which it checks by [run.arithmetic], or any
-			// refusal of an upsert, which it checks against [stmttest.UpsertRefusals] by [run.upsert].
+			// refusal of an upsert, which it checks against [stmttest.UpsertRefusals] by [run.upsert], or
+			// of a statement of the select list, which it checks by [run.listed].
 			kind, a.typeRefused = excusedType, true
 		}
 		if kind == "" && (supported || a.answer.err == wrongArguments) {
@@ -1461,7 +1469,8 @@ func (r *run) dropUnder(ctx context.Context, n *node, gen int, rows *engine.Rows
 }
 
 // readRows of a query to their end, and call open, if it is not nil, before the first row, while the
-// rows are open.
+// rows are open. The answer has the access of the rows, as [engine.Rows.Access] gives it, and, where
+// the rows fail, the access and the rows given before the failure in before, and nothing else.
 func readRows(rows *engine.Rows, open func()) (answer, error) {
 	if open != nil {
 		open()
@@ -1472,9 +1481,12 @@ func readRows(rows *engine.Rows, open func()) (answer, error) {
 		columns = append(columns, c.Name+" "+c.DeclType)
 	}
 	a.columns = strings.Join(columns, ", ")
+	if access, ok := rows.Access(); ok {
+		a.access = &access
+	}
 	for row, err := range rows.All() {
 		if err != nil {
-			return answer{}, err
+			return answer{access: a.access, before: a.rows}, err
 		}
 		values := make([]string, len(row))
 		for j, v := range row {
@@ -1828,7 +1840,7 @@ func integrityCheck(path string) (faults []string, err error) {
 
 // do the workload, and check what happened: see [run.verify].
 func (w workload) do(ctx context.Context, world *sim.Scheduler, seed uint64, dir string, t testing.TB) *run {
-	r := &run{t: t, w: w, world: world, seed: seed, dir: dir, attempts: map[uint64]*attempt{}, events: map[string]int{}, endedForLease: map[string][]uint64{}, ways: map[string]string{},
+	r := &run{t: t, w: w, world: world, seed: seed, dir: dir, attempts: map[uint64]*attempt{}, events: map[string]int{}, endedForLease: map[string][]uint64{}, ways: map[string]string{}, engines: map[string]*engine.Engine{},
 		store: simstore.New(world, simstore.Options{Latency: 50 * time.Millisecond, Faults: w.faults}), q: newSequence(t, seed)}
 	var tasks []host.Task
 	for i := range w.instances {
@@ -2307,7 +2319,7 @@ func (r *run) verify(ctx context.Context) {
 		// SQLite's error, the queries that succeeded and were read to their end, the updates, deletes,
 		// and upserts that succeeded and changed no row by the engine's count, and the statements that
 		// did nothing, which are in no commit object.
-		if a.state != sqliteFailed && (a.state != succeeded || !a.query || a.write || a.partial) && (a.state != succeeded || !a.unchanged && !a.nothing) {
+		if a.state != sqliteFailed && (a.state != succeeded || !a.query || a.write || a.partial) && (a.state != succeeded || !a.unchanged && !a.nothing) && !r.listedExec(a) {
 			continue
 		}
 		if a.position == "" {
@@ -2339,7 +2351,13 @@ func (r *run) verify(ctx context.Context) {
 	defs := map[string]*s4qlpb.CreateTable{}
 	for k := 0; k <= len(log); k++ {
 		for _, a := range seen[k] {
-			if failure := r.dueRefusal(o, a, false); failure != "" {
+			s, _ := stmt.Check(a.src)
+			listed := s != nil && listedStatement(s)
+			if listed {
+				if failure := r.listed(o, a, s, false); failure != "" {
+					r.violate(ctx, "the statement %v, %q, at commit %v: %v", a.id, a.src, k, failure)
+				}
+			} else if failure := r.dueRefusal(o, a, false); failure != "" {
 				r.violate(ctx, "the statement %v, %q, at commit %v: %v", a.id, a.src, k, failure)
 			}
 			// A write here changed nothing in the engine, so it runs in a savepoint that is rolled back,
@@ -2351,9 +2369,14 @@ func (r *run) verify(ctx context.Context) {
 			if a.nothing {
 				before = o.state(r.t)
 			}
-			src, args, failure := r.flattened(o, a, a.src, oracleValues(a.args), "of their own")
-			if failure != "" {
-				r.violate(ctx, "the statement %v at commit %v: %v", a.id, k, failure)
+			// A statement of the select list runs as it is: [run.listed] judged the values that the
+			// engine computed for its subqueries.
+			src, args := a.src, oracleValues(a.args)
+			if !listed {
+				var failure string
+				if src, args, failure = r.flattened(o, a, a.src, oracleValues(a.args), "of their own"); failure != "" {
+					r.violate(ctx, "the statement %v at commit %v: %v", a.id, k, failure)
+				}
 			}
 			want := o.run(r.t, src, args...)
 			changes, _ := o.changes(r.t)
@@ -2372,7 +2395,9 @@ func (r *run) verify(ctx context.Context) {
 				// compared by its error alone.
 				want.columns, want.rows = "", nil
 			}
-			if got := a.answer.String(); differs(r.t, o, a, src, args, want) {
+			// The rows of a select of the select list that succeeded are judged by [run.listed], in the
+			// order of the rules.
+			if got := a.answer.String(); (!listed || a.write || a.state != succeeded) && differs(r.t, o, a, src, args, want) {
 				r.violate(ctx, "the statement %v, %q, at commit %v gives %v, and in SQLite %v", a.id, a.src, k, got, want)
 			}
 			if a.unchanged && want.err == "" && changes != 0 {
@@ -2385,6 +2410,14 @@ func (r *run) verify(ctx context.Context) {
 			r.countWhere(a, "of their own")
 		}
 		for _, a := range refused[k] {
+			if s, _ := stmt.Check(a.src); s != nil && listedStatement(s) {
+				// A statement of the select list that was refused or failed did nothing.
+				if failure := r.listed(o, a, s, false); failure != "" {
+					r.violate(ctx, "the statement %v, %q, at commit %v: %v", a.id, a.src, k, failure)
+				}
+				r.event("statements of the select list of their own refused or failed, checked by the rules")
+				continue
+			}
 			if subqueryRowsOf(a.answer) {
 				if failure := r.subqueryRows(o, a, false); failure != "" {
 					r.violate(ctx, "the statement %v, %q, at commit %v: %v", a.id, a.src, k, failure)
@@ -2438,9 +2471,25 @@ func (r *run) verify(ctx context.Context) {
 					}
 					r.event("upserts of their own in the log, checked by the rules")
 				}
-				src, args, failure := r.flattened(o, of, note, oracleValues(given), "of the log")
-				if failure != "" {
-					r.violate(ctx, "commit %v: %v", k+1, failure)
+				s, _ := stmt.Check(note)
+				listed := s != nil && listedStatement(s)
+				if listed && of != nil && of.tx == nil {
+					// A statement of the select list of its own in the log succeeded, or has an unknown
+					// outcome and is committed, so no refusal and no failure was due on the state before it.
+					// Those of a transaction are judged with their transaction, by [run.verifyTxs].
+					judged := *of
+					judged.answer = answer{}
+					if failure := r.listed(o, &judged, s, false); failure != "" {
+						r.violate(ctx, "commit %v, %q: %v", k+1, note, failure)
+					}
+					r.event("statements of the select list of their own in the log, checked by the rules")
+				}
+				src, args := note, oracleValues(given)
+				if !listed {
+					var failure string
+					if src, args, failure = r.flattened(o, of, note, oracleValues(given), "of the log"); failure != "" {
+						r.violate(ctx, "commit %v: %v", k+1, failure)
+					}
 				}
 				ran := o.run(r.t, src, args...)
 				if ran.err != "" {
@@ -2598,6 +2647,17 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 		}
 		before, beforeState := o.tables(r.t), o.state(r.t)
 		for _, a := range tx.stmts {
+			s, _ := stmt.Check(a.src)
+			listed := s != nil && listedStatement(s)
+			if listed && (a.typeRefused || a.answer.err == evaluationError) {
+				// A statement of the select list that was refused or failed did nothing, and the
+				// transaction goes on with the state before it.
+				if failure := r.listed(o, a, s, tx.readOnly); failure != "" {
+					r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v: %v", a.id, a.src, tx.id, kind, at, failure)
+				}
+				r.event("statements of the select list refused or failed in a transaction, checked by the rules")
+				continue
+			}
 			if subqueryRowsOf(a.answer) {
 				// It did nothing, and the transaction goes on with the state before it.
 				if failure := r.subqueryRows(o, a, tx.readOnly); failure != "" {
@@ -2642,16 +2702,23 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 			if a.position == "" || (a.state != succeeded && a.state != sqliteFailed) {
 				continue
 			}
-			if failure := r.dueRefusal(o, a, tx.readOnly); failure != "" {
+			if listed {
+				if failure := r.listed(o, a, s, tx.readOnly); failure != "" {
+					r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v: %v", a.id, a.src, tx.id, kind, at, failure)
+				}
+			} else if failure := r.dueRefusal(o, a, tx.readOnly); failure != "" {
 				r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v: %v", a.id, a.src, tx.id, kind, at, failure)
 			}
 			var stateBefore string
 			if a.nothing {
 				stateBefore = o.state(r.t)
 			}
-			src, args, failure := r.flattened(o, a, a.src, oracleValues(a.args), "in a transaction")
-			if failure != "" {
-				r.violate(ctx, "the statement %v of the transaction %v (%v), which began at commit %v: %v", a.id, tx.id, kind, at, failure)
+			src, args := a.src, oracleValues(a.args)
+			if !listed {
+				var failure string
+				if src, args, failure = r.flattened(o, a, a.src, oracleValues(a.args), "in a transaction"); failure != "" {
+					r.violate(ctx, "the statement %v of the transaction %v (%v), which began at commit %v: %v", a.id, tx.id, kind, at, failure)
+				}
 			}
 			want := o.run(r.t, src, args...)
 			changes, _ := o.changes(r.t)
@@ -2667,7 +2734,7 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 			if !a.query {
 				want.columns, want.rows = "", nil
 			}
-			if got := a.answer.String(); differs(r.t, o, a, src, args, want) {
+			if got := a.answer.String(); (!listed || a.write || a.state != succeeded) && differs(r.t, o, a, src, args, want) {
 				r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v, gives %v, and in SQLite %v", a.id, a.src, tx.id, kind, at, got, want)
 			}
 			if a.query && a.state == succeeded && hasReturning(a.src) {
@@ -2876,6 +2943,98 @@ func (r *run) upsert(o *oracle, a *attempt, s *stmt.Insert, readOnly bool) strin
 		r.event("upserts judged by the rules: " + excuse)
 	}
 	return failure
+}
+
+// listed checks the attempt a of the statement s, which [listedStatement] reports, a select with a
+// value or an alias in its select list, or a select, an update, or a delete with EXISTS, on the
+// database of o, the state that it saw, in a read-only transaction if readOnly, by s4ql's rules, as
+// [pair.checkListed] judges a call of the differential test, with the engine that ran it, by its path:
+//
+//   - A refusal or an evaluation error of a text that SQLite does not prepare is wrong, since
+//     SQLite's errors come first, but for s4ql's refusals of a name before SQLite's `string or blob
+//     too big` of a name of a result column. Another answer to such a text is compared with SQLite's
+//     error by its caller.
+//   - Where the rules refuse it, as [stmttest.ArithmeticRefusals] and [stmttest.SelectListRefusals]
+//     say, the engine must refuse it with one of their refusals, and where they do not, it must not.
+//   - A write in a read-only transaction gives SQLite's error, which its caller compares, and nothing
+//     else.
+//   - Otherwise the answer must be what [pair.listedOutcome] says: the expressions without a column,
+//     then the subqueries in the order of the text, with the values that the engine computed for its
+//     scalar ones, and then, for a select read to its end or failed, its rows and columns in the order
+//     of its access, and for an update or a delete the first failure of its walk.
+//
+// A write that succeeded, or failed with SQLite's error, is compared with SQLite by its caller. It
+// gives what is wrong, or "".
+func (r *run) listed(o *oracle, a *attempt, s stmt.Statement, readOnly bool) string {
+	r.t.Helper()
+	args := oracleValues(a.args)
+	refusedOrFailed := a.answer.err == "not supported" || a.answer.err == evaluationError
+	if len(args) != s.Parameters() {
+		// [checkArguments] judges the call when it ends.
+		if refusedOrFailed {
+			return fmt.Sprintf("gives %q, and has another number of arguments than parameters", a.answer.message)
+		}
+		return ""
+	}
+	r.mu.Lock()
+	e := r.engines[fmt.Sprint(a.node, "/", a.gen)]
+	r.mu.Unlock()
+	if e == nil {
+		r.t.Fatalf("the statement %v, %q, ran on no engine of the run", a.id, a.src)
+	}
+	y := tally{}
+	p := &pair{t: r.t, i: &instance{e: e}, o: o, readOnly: readOnly, y: y}
+	defer func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		for kind, n := range y {
+			r.events["statements of the select list judged by the rules, "+strings.TrimPrefix(kind, "reached: ")] += n
+		}
+	}()
+	c := stmttest.Call{Src: a.src, Args: args, Query: a.query}
+	if se := o.prepare(r.t, a.src); se != nil {
+		if !refusedOrFailed {
+			return ""
+		}
+		if se.Message == "string or blob too big" && a.answer.err == "not supported" &&
+			slices.Contains(namedRefusals(slices.Concat(arithmeticRefusals(r.t, o, s, args, readOnly), listedRefusals(r.t, o, s, args))), a.answer.message) {
+			y["reached: refused by a name before SQLite's error of a long name"]++
+			return ""
+		}
+		return fmt.Sprintf("gives %q, and SQLite gives %v", a.answer.message, sqliteText(r.t, se))
+	}
+	refusals := slices.Concat(arithmeticRefusals(r.t, o, s, args, readOnly), listedRefusals(r.t, o, s, args))
+	if len(refusals) > 0 || a.answer.err == "not supported" {
+		if a.answer.err != "not supported" || !slices.Contains(refusals, a.answer.message) {
+			return fmt.Sprintf("gives %v (%q), and the rules %q", a.answer, a.answer.message, refusals)
+		}
+		y["reached: refused by the rules"]++
+		return ""
+	}
+	if a.partial {
+		// A query whose rows were not read to their end is judged by its refusal alone.
+		return ""
+	}
+	if _, isSelect := s.(*stmt.Select); readOnly && !isSelect {
+		if a.answer.err == "" || refusedOrFailed {
+			return fmt.Sprintf("gives %v (%q) in a read-only transaction, where SQLite refuses the write", a.answer, a.answer.message)
+		}
+		return ""
+	}
+	if why := p.listedOutcome(c, s, args, a.answer, r.computed(a), false); why != "" {
+		return fmt.Sprintf("with the arguments %#v, on an engine that reads by %v, gives %v (%q), and %v", args, r.way(a), a.answer, a.answer.message, why)
+	}
+	return ""
+}
+
+// listedExec reports whether the attempt a is a select of the select list, as [listedStatement] says,
+// that succeeded through [engine.Conn.Exec], which [run.listed] judges as a query.
+func (r *run) listedExec(a *attempt) bool {
+	if a.state != succeeded || a.query || a.write {
+		return false
+	}
+	s, _ := stmt.Check(a.src)
+	return s != nil && listedStatement(s)
 }
 
 // computed are the values that the engine computed for the subqueries of the attempt a, as its hook
@@ -3614,11 +3773,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 20}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 60}}, 0.06},
 }
 
 // TestSimulation runs each environment of [simEnvironments], the default, the idle, and the hammer
@@ -3647,10 +3806,6 @@ func TestSimulation(t *testing.T) {
 		return
 	}
 	for _, p := range stmttest.Profiles {
-		if p == stmttest.SelectList {
-			// The simulation runs no sequence of the select list, which it does not judge yet.
-			continue
-		}
 		if !slices.ContainsFunc(simEnvironments, func(e simEnvironment) bool {
 			return slices.ContainsFunc(e.cells, func(c simCell) bool { return c.profile == p })
 		}) {

@@ -401,8 +401,8 @@ func hasExistsAt(s stmt.Statement, j int) bool {
 // arguments args, on SQLite's state before the call: the texts of the values that it may give, as
 // [oracle.run] writes them, and the failures that it may give instead. An EXISTS gives 1, 0, or a
 // failure, as [stmttest.ExistsWalk] walks it forward, as every subquery reads, by the access that the
-// model chooses for its select, or by every row where the instance's path is forced or the model
-// chooses none. A scalar
+// model chooses for its select, or, where the instance's path is forced, by the access of that path,
+// as [pair.forcedAccess] gives it, and by every row where neither gives one. A scalar
 // subquery gives what [subqueryFound] finds, or [engine.ErrSubqueryRows] where it finds two rows;
 // where that is not known, nil for both, which judges nothing.
 func (p *pair) subqueryOutcomes(c stmttest.Call, s stmt.Statement, j int, q stmt.Select, args []any, other bool) ([]string, []stmttest.Failure) {
@@ -432,8 +432,13 @@ func (p *pair) subqueryOutcomes(c stmttest.Call, s stmt.Statement, j int, q stmt
 	table, columns := o.columns(t, q.Table.Value)
 	_, indexes := o.tableIndexes(t, table, columns)
 	access := stmttest.WriteAccess{Columns: columns, Indexes: indexes, Access: stmttest.Access{Full: true}}
-	forced := map[bool]*instance{false: p.i, true: p.other}[other].e.Forced()
-	if a, ok := p.modelAccess(&stmt.Select{Table: q.Table, Where: q.Where}, args); ok && !forced {
+	e := map[bool]*instance{false: p.i, true: p.other}[other].e
+	sel := &stmt.Select{Table: q.Table, Where: q.Where}
+	if e.Forced() {
+		if a, ok := p.forcedAccess(sel, args, e.ForcedPath()); ok {
+			access = a
+		}
+	} else if a, ok := p.modelAccess(sel, args); ok {
 		access = a
 	}
 	found, f, err := stmttest.ExistsWalk(&access, &stmt.Select{Table: q.Table, Where: q.Where, Limit: q.Limit}, args, o.limit, p.walkQuery(nil))
@@ -446,6 +451,28 @@ func (p *pair) subqueryOutcomes(c stmttest.Call, s stmt.Statement, j int, q stmt
 		return []string{"1"}, nil
 	}
 	return []string{"0"}, nil
+}
+
+// forcedAccess of the select sel, of a table and a WHERE, with the arguments args, on an engine that
+// forces the path: the access that the engine's path gives it, as [engine.PathAccessOf] says, forward,
+// and true; or false where it gives none, as for a select without WHERE, which reads every row.
+func (p *pair) forcedAccess(sel *stmt.Select, args []any, path engine.Path) (stmttest.WriteAccess, bool) {
+	t, o := p.t, p.o
+	t.Helper()
+	table, columns := o.columns(t, sel.Table.Value)
+	if columns == nil {
+		return stmttest.WriteAccess{}, false
+	}
+	cis, indexes := o.tableIndexes(t, table, columns)
+	text, bound := stmttest.SelectText(sel, args, "")
+	path.Forward, path.Backward = true, false
+	got, ok := engine.PathAccessOf(text, createTableOf(table, columns), cis, values(bound), path)
+	if !ok {
+		return stmttest.WriteAccess{}, false
+	}
+	a := accessOf(got)
+	guard, ok := rangeOf(columns, indexes, a)
+	return stmttest.WriteAccess{Columns: columns, Indexes: indexes, Access: a, Range: guard}, ok
 }
 
 // scalarSubqueryTooBig reports whether the scalar subquery q, of the index j, of the call c with
@@ -657,13 +684,37 @@ func (o *oracle) columnNames(t testing.TB, src string) string {
 // reports no access: as [pair.listedRows] does with the access of the same call through
 // [engine.Conn.Query] on i, which changes nothing, read forward or backward, either of which i may
 // draw for each call, or, where the access delivers an ORDER BY, in its one direction.
+//
+// An instance without a connection, the judge of a call that ran elsewhere, as in the simulation,
+// takes the model's access in place of the query's, where its engine reads by the rules' path; where
+// it forces another, an evaluation error must be one that SQLite's rows show, and a success is taken.
 func (p *pair) listedExec(c stmttest.Call, f *stmt.Select, args []any, a answer, i *instance) string {
 	p.t.Helper()
-	queried := i.queryValues(c.Src, values(c.Args))
-	if queried.access == nil {
-		return fmt.Sprintf("the query of the same call reports no access, and gives %v", queried)
+	var access engine.Access
+	switch {
+	case i.c == nil && i.e.Forced():
+		p.count("listed: loose, an exec of a select on a forced path")
+		if a.err == evaluationError {
+			return p.justifyListed(f, args, a.eval)
+		}
+		return ""
+	case i.c == nil:
+		modelled, ok := p.modelEngineAccess(f, args)
+		if !ok {
+			p.count("listed: loose, an exec of a select whose access the model does not take")
+			if a.err == evaluationError {
+				return p.justifyListed(f, args, a.eval)
+			}
+			return ""
+		}
+		access = modelled
+	default:
+		queried := i.queryValues(c.Src, values(c.Args))
+		if queried.access == nil {
+			return fmt.Sprintf("the query of the same call reports no access, and gives %v", queried)
+		}
+		access = *queried.access
 	}
-	access := *queried.access
 	directions := []bool{false, true}
 	if access.Delivered {
 		directions = []bool{access.Backward}
@@ -678,6 +729,38 @@ func (p *pair) listedExec(c stmttest.Call, f *stmt.Select, args []any, a answer,
 		}
 	}
 	return why
+}
+
+// modelEngineAccess of the select f, flat, without subqueries, with the arguments args: the access
+// that the model chooses for it, as [pair.modelAccess] gives it, as [engine.Rows.Access] would give
+// it, forward where it does not deliver an ORDER BY; or every row of a select without WHERE and
+// ORDER BY; and false where the model takes neither.
+func (p *pair) modelEngineAccess(f *stmt.Select, args []any) (engine.Access, bool) {
+	p.t.Helper()
+	if f.Where == nil && f.OrderBy == nil {
+		return engine.Access{Full: true}, true
+	}
+	modelled, ok := p.modelAccess(f, args)
+	if !ok {
+		return engine.Access{}, false
+	}
+	m := modelled.Access
+	bound := func(v any) *s4qlpb.Value {
+		if v == nil {
+			return nil
+		}
+		return values([]any{v})[0]
+	}
+	access := engine.Access{None: m.None, Full: m.Full, Index: m.Index, Lower: bound(m.Lower), Upper: bound(m.Upper), LowerOpen: m.LowerOpen, UpperOpen: m.UpperOpen,
+		Backward: m.Delivered && m.Backward, Delivered: m.Delivered, Sorted: m.Sorted}
+	// A pin of NULL, by IS NULL, is a value of NULL, as [values] gives it.
+	pins := values(m.Pins)
+	if m.Get {
+		access.Point = pins
+	} else {
+		access.Equal = pins
+	}
+	return access, true
 }
 
 // listedRows judges the answer a to the call c of a select, flat, without subqueries, with the
