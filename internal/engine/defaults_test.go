@@ -1798,8 +1798,8 @@ func vectorsOfStrftimeAndRandomblob() []vector {
 		}
 	}
 
-	// A time outside the range of SQLite's date and time functions, where SQLite gives NULL, and a
-	// format that gives NULL before the time matters.
+	// A time outside the range of SQLite's date and time functions, where SQLite gives NULL. The error
+	// comes before the specifiers are read, so a format that gives NULL for them fails too.
 	for _, at := range []int64{0, -1, 464269060800000, vJulian(time.Date(-5000, 1, 1, 0, 0, 0, 0, time.UTC))} {
 		add(vDefaultLimit, "text", at, strftime(text("%Y")))
 		add(vDefaultLimit, "text", at, strftime(text("no specifier")))
@@ -1954,6 +1954,16 @@ func vectorsOfStrftimeAndRandomblob() []vector {
 		}
 		add(limit, typ, instants[r.IntN(len(instants))], t)
 		added++
+	}
+
+	// A time outside the range again: the error comes after the format is computed, so an error of the
+	// format comes first. A format that is NULL is one of strftime, which fails first at that time.
+	for _, at := range []int64{0, 464269060800000} {
+		add(vDefaultLimit, "text", at, strftime(strftime(text("%Q"))))
+		add(vDefaultLimit, "text", at, strftime(vCall(vHex, randomblob(integer(0)))))
+		add(vDefaultLimit, "text", at, strftime(vCall(vHex, randomblob(vOperation(vAdd, integer(math.MaxInt64), integer(1))))))
+		add(vDefaultLimit, "text", at, strftime(vOperation(vConcatenate, vCall(vHex, randomblob(integer(500))), text("x"))))
+		add(32, "text", at, strftime(vCall(vHex, randomblob(integer(16)))))
 	}
 	return vs
 }
@@ -2418,10 +2428,6 @@ var (
 	defaultIntegers = []int64{math.MinInt64, math.MinInt64 + 1, -3037000500, -1, 1, 2, 3037000499, 3037000500, 4611686018427387904, math.MaxInt64 - 1, math.MaxInt64}
 	defaultReals    = []string{"1e308", "1.7976931348623157e308", "5e-324", "0.5", ".5", "5.", "1E2", "9223372036854775808.0", "9007199254740993.0", "0.1"}
 	defaultTexts    = []string{"", "AbC", "ÆØÅ", "ß", "İ", "ǅ", "Σσς", "日本語", "it's", "x'00'", "--", "/*"}
-	// defaultFormats of strftime: goqite's, specifiers alone and together, no specifier, and formats
-	// that give NULL, of an unknown specifier or a % at the end.
-	defaultFormats = []string{"%Y-%m-%dT%H:%M:%fZ", "%Y", "%s", "%J", "%f", "%j %H:%M", "%G-W%V-%u", "%e|%k|%l|%I|%p|%P", "%%", "",
-		"no specifier", "%Q", "%", "%Y %E", "%y"}
 )
 
 // literal of the type, which is not NULL.
@@ -2469,13 +2475,16 @@ func (g *defaultGenerator) literal(typ string) *dnode {
 	return &dnode{kind: typ, src: src, zero: zero}
 }
 
-// strftime of a format: one of [defaultFormats], || of two, lower of one, which may turn a
-// specifier into one that gives NULL, or any text; and with long, now and then %Y over and over,
-// whose text is at the length limit, one below, or above it.
+// strftime of a format: goqite's, specifiers alone and together, no specifier, or one that gives NULL,
+// of an unknown specifier or a % at the end; || of two, lower of one, which may turn a specifier into
+// one that gives NULL, or any text; and with long, now and then %Y over and over, whose text is at
+// the length limit, one below, or above it.
 func (g *defaultGenerator) strftime(depth int) *dnode {
 	r := g.r
+	formats := []string{"%Y-%m-%dT%H:%M:%fZ", "%Y", "%s", "%J", "%f", "%j %H:%M", "%G-W%V-%u", "%e|%k|%l|%I|%p|%P", "%%", "",
+		"no specifier", "%Q", "%", "%Y %E", "%y"}
 	format := func() *dnode {
-		src, _ := stmttest.Literal(r, stmt.Text(defaultFormats[r.IntN(len(defaultFormats))]))
+		src, _ := stmttest.Literal(r, stmt.Text(formats[r.IntN(len(formats))]))
 		return &dnode{kind: "text", src: src}
 	}
 	var f *dnode

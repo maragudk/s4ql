@@ -8185,3 +8185,13 @@
 32	blob	1a08080412040a020820	random=fixed	blob ab801d97973fbb84ae8ced3b3e54471a
 32	blob	1a08080412040a020820	random=fixed	blob ab801d97973fbb84ae8ced3b3e54471a
 1000000000	text	120f080612040a021a0012050a031a0161	text "a"
+1000000000	text	1a100803120c1a0a080312060a041a022551	now=0	error s4ql: time outside the range of the date and time functions in strftime
+1000000000	text	1a14080312101a0e0802120a1a08080412040a020800	now=0 random=fixed	error s4ql: length of randomblob that is NULL or below 1 in randomblob
+1000000000	text	1a29080312251a230802121f1a1d0804121912170802120d0a0b08feffffffffffffffff0112040a020802	now=0 random=fixed	error s4ql: integer overflow in +
+1000000000	text	1a220803121e121c080612111a0f0802120b1a09080412050a0308e80712050a031a0178	now=0 random=fixed	error s4ql: time outside the range of the date and time functions in strftime
+32	text	1a14080312101a0e0802120a1a08080412040a020820	now=0 random=fixed	error s4ql: text or blob longer than the length limit in hex
+1000000000	text	1a100803120c1a0a080312060a041a022551	now=464269060800000	error s4ql: time outside the range of the date and time functions in strftime
+1000000000	text	1a14080312101a0e0802120a1a08080412040a020800	now=464269060800000 random=fixed	error s4ql: length of randomblob that is NULL or below 1 in randomblob
+1000000000	text	1a29080312251a230802121f1a1d0804121912170802120d0a0b08feffffffffffffffff0112040a020802	now=464269060800000 random=fixed	error s4ql: integer overflow in +
+1000000000	text	1a220803121e121c080612111a0f0802120b1a09080412050a0308e80712050a031a0178	now=464269060800000 random=fixed	error s4ql: time outside the range of the date and time functions in strftime
+32	text	1a14080312101a0e0802120a1a08080412040a020820	now=464269060800000 random=fixed	error s4ql: text or blob longer than the length limit in hex

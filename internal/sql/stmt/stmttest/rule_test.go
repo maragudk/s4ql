@@ -1081,13 +1081,15 @@ func TestJustifyDefault(t *testing.T) {
 func TestIsDefaultMessage(t *testing.T) {
 	t.Run("should take the message of an evaluation error of a default, and no other", func(t *testing.T) {
 		for message, want := range map[string]bool{
-			"s4ql: integer overflow in + in the DEFAULT of the column t.v":               true,
-			"s4ql: division by zero in / in the DEFAULT of the column a b.c d":           true,
-			"s4ql: real result that is not finite in * in the DEFAULT of the column t.v": true,
-			"s4ql: integer overflow in + (at offset 17)":                                 false,
-			"s4ql: integer overflow in + in the DEFAULT of the column ":                  false,
-			"s4ql: not supported: x in the DEFAULT of the column t.v":                    false,
-			"19/1299: NOT NULL constraint failed: t.v":                                   false,
+			"s4ql: integer overflow in + in the DEFAULT of the column t.v":                                                   true,
+			"s4ql: division by zero in / in the DEFAULT of the column a b.c d":                                               true,
+			"s4ql: real result that is not finite in * in the DEFAULT of the column t.v":                                     true,
+			"s4ql: length of randomblob that is NULL or below 1 in randomblob in the DEFAULT of the column t.v":              true,
+			"s4ql: time outside the range of the date and time functions in strftime in the DEFAULT of the column q.created": true,
+			"s4ql: integer overflow in + (at offset 17)":                                                                     false,
+			"s4ql: integer overflow in + in the DEFAULT of the column ":                                                      false,
+			"s4ql: not supported: x in the DEFAULT of the column t.v":                                                        false,
+			"19/1299: NOT NULL constraint failed: t.v":                                                                       false,
 			"": false,
 		} {
 			is.Equal(t, want, stmttest.IsDefaultMessage(message), message)

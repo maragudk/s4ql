@@ -274,8 +274,8 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column) (in
 		case stmt.Blob:
 			n.value = blobValue(string(v))
 		}
-		// An integer literal below 1 as the length of randomblob, which the statement pass refuses,
-		// is computed to [ErrRandomLength], as the tree of a DEFAULT of the commit format may hold it.
+		// An integer literal below 1 as the length of randomblob is computed to [ErrRandomLength], as
+		// any other length below 1 is.
 		if _, null := e.Value.(stmt.Null); null != (p == placeCompare && n.value.Null()) || !p.takes(n.value.Type()) {
 			return 0, internalError("a literal of %T %v", e.Value, p)
 		}

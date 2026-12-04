@@ -302,8 +302,7 @@ func (r *recognizer) defaultValue(d *ast.DefaultConstraint, typ Type) Default {
 // defaultFunctions are the functions that the expression of a DEFAULT may call. A function that
 // expressions have elsewhere is not supported in a DEFAULT until it is here: a default is kept with
 // its table, and what a function of a default gives must never change, which is decided for each
-// function on its own. strftime gives the time of the statement that computes the default, and
-// randomblob new bytes at each computation.
+// function on its own.
 var defaultFunctions = map[Function]bool{FuncLower: true, FuncHex: true, FuncStrftime: true, FuncRandomblob: true}
 
 // InDefault reports whether the expression of a DEFAULT may call the function f, as
@@ -320,8 +319,9 @@ func (f Function) InDefault() bool {
 //   - An expression without a column and without a parameter, as [recognizer.expression] reads it
 //     for the value of an assignment, which is the [Default.Expression]. Its type, as [TypeOf] gives
 //     it, is that of the column, or the declaration is not supported, as for a literal; it calls no
-//     function outside [defaultFunctions]; and it is at most [MaxDefaultDepth] nodes deep and has
-//     at most [MaxDefaultNodes] nodes.
+//     function outside [defaultFunctions], and no randomblob whose length is arithmetic of a real, as
+//     [realLength] refuses it, before the type; and it is at most [MaxDefaultDepth] nodes deep and has at most
+//     [MaxDefaultNodes] nodes.
 //   - A parameter, an expression with a column or a parameter, a subquery, or EXISTS, each as the pass
 //     reads it elsewhere. SQLite refuses each while it parses, once it has added the column, so the
 //     default is [Default.NotConstant], and the statement is supported: SQLite's error for it is what
@@ -389,9 +389,8 @@ func (r *recognizer) defaultExpression(d *ast.DefaultConstraint, typ Type) Defau
 }
 
 // realLength refuses the first call of randomblob in e, in the order of the text, whose length is
-// arithmetic of a real, as "real as the length of randomblob", at the length, as the evaluator
-// refuses it elsewhere, when it checks the expression: a DEFAULT is refused when its table is
-// created, and not at an insert. SQLite takes the integer part of the real.
+// arithmetic of a real, as "real as the length of randomblob", at the length, so that a DEFAULT is
+// refused when its table is created. SQLite takes the integer part of the real.
 func realLength(e Expression) {
 	for _, o := range e.Operands {
 		realLength(o)
