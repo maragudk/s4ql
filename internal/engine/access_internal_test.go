@@ -10,6 +10,7 @@ import (
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/host"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/stmt"
@@ -170,7 +171,7 @@ func textAccess(t *testing.T, ct *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIn
 	t.Helper()
 	s, err := stmt.Check(src)
 	is.NotError(t, err, src)
-	built, err := buildQuery(t.Context(), tableOf{ct, indexes}, NewPlan(s).(*Query), nil, math.MaxInt, nil, reading{bugs: b})
+	built, err := buildQuery(t.Context(), tableOf{ct, indexes}, NewPlan(s).(*Query), nil, math.MaxInt, expr.Env{}, reading{bugs: b})
 	is.NotError(t, err, src)
 	scan := scanOf(built)
 	is.True(t, scan != nil, src)

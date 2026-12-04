@@ -53,11 +53,14 @@ var clock = sync.OnceValue(func() string {
 	return v.Name()
 })
 
-// openUnmanaged opens a new in-memory database, which the caller closes.
+// openUnmanaged opens a new in-memory database, which the caller closes. Its randomblob gives bytes
+// that are a function of their number, so that a statement and its canonical text give the same
+// value.
 func openUnmanaged(t testing.TB) *db {
 	t.Helper()
 	c, err := sqlite.OpenVFS(":memory:", clock())
 	is.NotError(t, err)
+	is.NotError(t, c.AddTestRandomblob())
 	return &db{t: t, c: c}
 }
 
@@ -2354,7 +2357,10 @@ func checkWithoutFrom(t testing.TB, open func(testing.TB) *db, src string, s *st
 		sqliteError(t, src, err, 1, noSuchColumn(named[0]))
 		return
 	}
-	is.NotError(t, err, src)
+	if !slices.ContainsFunc(expressions, stmt.Expression.Random) {
+		// A length of randomblob may be above the limit, and the texts below give the same error.
+		is.NotError(t, err, src)
+	}
 	var wantNames []string
 	for _, r := range results {
 		if r.Alias.Raw != "" {
@@ -4056,14 +4062,25 @@ func oneToken(text string, k token.Kind) bool {
 
 // checkPlace of the operand x of a node of the kind k, of the function f for a call: arithmetic and
 // text never meet. An operand of arithmetic is no concatenation and no call, and its literal is a
-// number; an operand of || and the argument of a function are no arithmetic, and their literal is a
-// string, or a blob for hex.
+// number; an operand of || and the argument of a function but randomblob are no arithmetic, and
+// their literal is a string, or a blob for hex. The length of randomblob is an operand of
+// arithmetic whose literal is an integer from 1, and randomblob is an operand of hex only.
 func checkPlace(t testing.TB, src string, k stmt.ExpressionKind, f stmt.Function, x stmt.Expression) {
 	t.Helper()
-	text := k == stmt.ExprConcat || k == stmt.ExprCall
+	length := k == stmt.ExprCall && f == stmt.FuncRandomblob
+	text := k == stmt.ExprConcat || k == stmt.ExprCall && !length
+	if x.Kind == stmt.ExprCall && x.Function == stmt.FuncRandomblob && (k != stmt.ExprCall || f != stmt.FuncHex) {
+		t.Fatalf("%q: randomblob as an operand of %v %v", src, k, f)
+	}
+	if i, ok := x.Value.(stmt.Integer); ok && length && i < 1 {
+		t.Fatalf("%q: the length %v of randomblob", src, i)
+	}
+	if _, ok := x.Value.(stmt.Real); ok && length {
+		t.Fatalf("%q: the real length %v of randomblob", src, x.Value)
+	}
 	switch x.Kind {
 	case stmt.ExprConcat, stmt.ExprCall:
-		if !text {
+		if !text && (x.Kind != stmt.ExprCall || x.Function != stmt.FuncRandomblob) {
 			t.Fatalf("%q: the operand %v of %v", src, x.Kind, k)
 		}
 	case stmt.ExprNegate, stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide:
@@ -4192,6 +4209,9 @@ func checkExpressions(t testing.TB, open func(testing.TB) *db, src string, s stm
 		return false
 	}
 	checkExprLiterals(t, open, src, expressions)
+	// A length of randomblob of a sample, such as the largest integer, is above the limit, and the
+	// texts give the same error for it.
+	random := slices.ContainsFunc(expressions, stmt.Expression.Random)
 
 	// A table for each table that the statement reads, with a column of the type ANY for each name
 	// that the statement says anywhere, so that each name is a column of each table.
@@ -4284,6 +4304,15 @@ func checkExpressions(t testing.TB, open func(testing.TB) *db, src string, s stm
 		}
 		sql := fmt.Sprintf("select %v, %v from %v", src[e.Span.Start:e.Span.End], parenthesized(e), quote(byFold[tables[i].Fold()].a.name))
 		_, rows, err := d.run(sql, slices.Concat(own, own))
+		if err != nil && random {
+			from := quote(byFold[tables[i].Fold()].a.name)
+			_, _, text := d.run(fmt.Sprintf("select %v from %v", src[e.Span.Start:e.Span.End], from), own)
+			_, _, tree := d.run(fmt.Sprintf("select %v from %v", parenthesized(e), from), own)
+			if text == nil || tree == nil || text.Error() != tree.Error() {
+				t.Fatalf("%q: %q: %v for the text and %v for the tree", src, sql, text, tree)
+			}
+			continue
+		}
 		if err != nil {
 			t.Fatalf("%q: %q: %v", src, sql, err)
 		}
@@ -4306,8 +4335,9 @@ func checkExpressions(t testing.TB, open func(testing.TB) *db, src string, s stm
 			is.Equal(t, d.parameters(sql), len(args), sql)
 		}
 		names, rows, err := d.run(sql, args)
-		if err != nil && star {
-			// A subquery of * reads a table of more than one column here.
+		if err != nil && (star || random) {
+			// A subquery of * reads a table of more than one column here, and a length of randomblob
+			// may be above the limit.
 			return err.Error()
 		}
 		if err != nil {
@@ -4374,10 +4404,32 @@ func TestExpressionKind_String(t *testing.T) {
 func TestFunction_String(t *testing.T) {
 	t.Run("should give each function by its name, and nothing for no function", func(t *testing.T) {
 		var got []string
-		for f := stmt.Function(0); f <= stmt.FuncStrftime+1; f++ {
+		for f := stmt.Function(0); f <= stmt.FuncRandomblob+1; f++ {
 			got = append(got, f.String())
 		}
-		is.Equal(t, fmt.Sprint([]string{"", "lower", "hex", "strftime", ""}), fmt.Sprint(got))
+		is.Equal(t, fmt.Sprint([]string{"", "lower", "hex", "strftime", "randomblob", ""}), fmt.Sprint(got))
+	})
+}
+
+func TestExpression_Random(t *testing.T) {
+	t.Run("should report a call of randomblob at any depth, and say that it is computed for each row", func(t *testing.T) {
+		tests := []struct {
+			src            string
+			random, perRow bool
+		}{
+			{src: "update t set v = 'm_' || lower(hex(randomblob(16)))", random: true, perRow: true},
+			{src: "update t set v = randomblob(w)", random: true, perRow: true},
+			{src: "update t set v = hex(strftime('%s'))"},
+			{src: "update t set v = w + 1", perRow: true},
+			{src: "update t set v = ? + 1"},
+		}
+		for _, test := range tests {
+			s, err := stmt.Check(test.src)
+			is.NotError(t, err, test.src)
+			e := s.(*stmt.Update).Set[0].Value.Expression
+			is.Equal(t, test.random, e.Random(), test.src)
+			is.Equal(t, test.perRow, e.PerRow(), test.src)
+		}
 	})
 }
 

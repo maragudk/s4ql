@@ -176,7 +176,7 @@ var SelectListRefused = []string{
 	"select 1 limit 1",                                               // LIMIT without FROM
 	"select (%[2]v) from %[1]v",                                      // parentheses
 	"select (%[2]v = 1) from %[1]v",                                  // parentheses
-	"select count(*) from %[1]v",                                     // function other than lower, hex, or strftime
+	"select count(*) from %[1]v",                                     // function other than lower, hex, strftime, or randomblob
 	"select distinct %[2]v from %[1]v",                               // DISTINCT or ALL
 	"select not exists (select * from %[1]v)",                        // NOT operator
 	"select %[2]v = 1 and %[2]v = 2 from %[1]v",                      // AND as a value

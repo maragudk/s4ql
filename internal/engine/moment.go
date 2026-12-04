@@ -3,6 +3,7 @@ package engine
 import (
 	"time"
 
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/host"
 )
 
@@ -24,6 +25,12 @@ func (e *Engine) newMoment() moment {
 		(*e.started)()
 	}
 	return moment{host: e.host}
+}
+
+// env of the statement for its expressions: [moment.now] for its time, and the host's random bytes,
+// which every call of randomblob draws anew.
+func (m *moment) env() expr.Env {
+	return expr.Env{Now: m.now, Random: m.host.Random}
 }
 
 // now gives the time of the statement, which it reads from the host at its first call.

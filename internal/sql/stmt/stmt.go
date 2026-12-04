@@ -656,6 +656,10 @@ const (
 	// 'now'): the format with each of its specifiers replaced by a part of the time of the statement in
 	// UTC, as SQLite writes it. Its argument, the format, takes what the argument of [FuncLower] takes.
 	FuncStrftime
+	// FuncRandomblob is randomblob(n), a blob of n random bytes, which are new at each call, for each
+	// row. Its argument, the length, is arithmetic, a column, or a parameter, never text, a blob,
+	// NULL, a real, or an integer below 1 where the text shows it, as for a literal.
+	FuncRandomblob
 )
 
 // String of the function: its name as SQL writes it, such as lower, or "" for no function.
@@ -667,6 +671,8 @@ func (f Function) String() string {
 		return "hex"
 	case FuncStrftime:
 		return "strftime"
+	case FuncRandomblob:
+		return "randomblob"
 	}
 	return ""
 }
@@ -677,8 +683,9 @@ func (e Expression) Present() bool {
 }
 
 // HasColumn reports whether a node of e is a column, of the row of the table or, as excluded.c, of
-// the row that an insert proposes. An expression without a column has one value for each run of its
-// statement, which its literals and its arguments decide, whatever the row.
+// the row that an insert proposes. An expression without a column and without a call of randomblob,
+// as [Expression.Random] says, has one value for each run of its statement, which its literals and
+// its arguments decide, whatever the row.
 func (e Expression) HasColumn() bool {
 	if e.Kind == ExprColumn || e.Kind == ExprExcluded {
 		return true
@@ -689,6 +696,26 @@ func (e Expression) HasColumn() bool {
 		}
 	}
 	return false
+}
+
+// Random reports whether a node of e is a call of randomblob, whose bytes are new at each call: such
+// an expression is never a value of one run of its statement, also without a column.
+func (e Expression) Random() bool {
+	if e.Kind == ExprCall && e.Function == FuncRandomblob {
+		return true
+	}
+	for _, o := range e.Operands {
+		if o.Random() {
+			return true
+		}
+	}
+	return false
+}
+
+// PerRow reports whether e is computed for each row and each call, and not once for a run of its
+// statement: whether it has a column or calls randomblob.
+func (e Expression) PerRow() bool {
+	return e.HasColumn() || e.Random()
 }
 
 // parameters of e: how many of its nodes are a parameter.

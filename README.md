@@ -16,7 +16,7 @@ Made with ✨sparkles✨ by [maragu](https://www.maragu.dev/): independent softw
 
 ## Status
 
-As of 2026-11-26:
+As of 2026-12-04:
 
 - **Works now,** through `database/sql`, with the package `maragu.dev/s4ql` as the driver:
   - `create table` and `drop table` of a strict table with one or more columns, exactly one of them the primary key, and a `default` on a column that is a literal or an expression in parentheses.
@@ -29,6 +29,7 @@ As of 2026-11-26:
   - Arithmetic: `+`, `-`, `*`, `/`, and a unary `-` on integers and reals, in the `set` of an `update` and in a `where`. An overflow, a division by zero, and an infinite result are errors. A column may be compared with a column of the same type.
   - Text: `||`, `lower`, and `hex`, where arithmetic runs.
   - `strftime` of the current time, which is read once for each statement.
+  - `randomblob` of the host's random bytes, which are new for each row and each call.
   - Upserts: `insert ... on conflict (key) do nothing` and `do update set ... [where ...]`, with `excluded.<column>`, also in arithmetic and text.
   - `update` and `delete`, with or without that `where`. An update may change the primary key, and `RowsAffected` is what SQLite reports.
   - `returning` at the end of an `insert`, an `update`, and a `delete`, with column names or `*`. Outside a transaction, the statement commits before it gives its first row.

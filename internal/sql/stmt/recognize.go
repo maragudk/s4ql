@@ -1500,11 +1500,15 @@ const (
 	inLower
 	// inHex is the argument of hex, which takes no number or NULL.
 	inHex
+	// inLength is the argument of randomblob, its length, which takes arithmetic and no text, blob,
+	// NULL, real, or integer below 1.
+	inLength
 )
 
-// refusal of a literal, an operator of arithmetic, or a negation, by what the text shows of its type,
-// what, as an operand at the place p: "number", "NULL", or "blob". It gives the name of the refusal,
-// or "" where p takes it.
+// refusal of a literal, an operator of arithmetic, a negation, or a call, by what the text shows of
+// its type, what, as an operand at the place p: "number", "real", "NULL", "blob", or "text". It gives
+// the name of the refusal, or "" where p takes it. The length of randomblob takes a number but a
+// real, and arithmetic takes no blob.
 func (p place) refusal(what string) string {
 	switch {
 	case p == inConcat:
@@ -1513,6 +1517,10 @@ func (p place) refusal(what string) string {
 		return ""
 	case p == inLower, p == inHex:
 		return what + " as an argument"
+	case p == inLength && what != "number":
+		return what + " as the length of randomblob"
+	case p == inArithmetic && what == "blob":
+		return "blob in arithmetic"
 	}
 	return ""
 }
@@ -1555,6 +1563,8 @@ func (r *recognizer) expression(e ast.Expr, deep string, p place) (Expression, i
 		case x.Op.Kind == token.Concat && p == inArithmetic:
 			// SQLite reads the text that || gives as a number.
 			r.reject("text in arithmetic")
+		case x.Op.Kind == token.Concat && p == inLength:
+			r.reject(p.refusal("text"))
 		case x.Op.Kind == token.Concat:
 			kind, operands = ExprConcat, inConcat
 		case r.inDefault && comparisons[x.Op.Kind] != 0:
@@ -1604,6 +1614,9 @@ func (r *recognizer) expression(e ast.Expr, deep string, p place) (Expression, i
 	case *ast.Literal:
 		r.operandLiteral(x, p)
 		v, span := r.value(x, false, r.at())
+		if p == inLength {
+			belowOne(v, span)
+		}
 		return Expression{Kind: ExprValue, Value: v, Span: span}, 1
 	}
 	r.unexpected()
@@ -1629,8 +1642,19 @@ func (r *recognizer) operandLiteral(l *ast.Literal, p place) {
 	}
 	what := ""
 	switch l.Value.Kind {
-	case token.Integer, token.Float, token.QNumber:
+	case token.Float:
 		what = "number"
+		if p == inLength {
+			// SQLite takes the integer part of a real as the length.
+			what = "real"
+		}
+	case token.Integer, token.QNumber:
+		what = "number"
+	case token.String:
+		if p == inLength {
+			// SQLite reads text as a number for the length, and as 0 where it is none.
+			what = "text"
+		}
 	case token.Blob:
 		what = "blob"
 	case token.Null:
@@ -1655,8 +1679,14 @@ func (r *recognizer) unary(u *ast.Unary, deep string, p place) (Expression, int)
 				if what := p.refusal("number"); what != "" {
 					r.reject(what)
 				}
+				if p == inLength && l.Value.Kind == token.Float {
+					r.reject(p.refusal("real"))
+				}
 			}
 			v, span := r.literal(u)
+			if p == inLength {
+				belowOne(v, span)
+			}
 			return Expression{Kind: ExprValue, Value: v, Span: span}, 2
 		}
 	}
@@ -1683,15 +1713,18 @@ func (r *recognizer) unary(u *ast.Unary, deep string, p place) (Expression, int)
 	return Expression{Kind: ExprNegate, Operands: []Expression{x}, Span: spanOf(u)}, height + 1
 }
 
-// call c of a function at the place p: lower, hex, or strftime, by a bare name or one in double
-// quotes in any case of its ASCII letters, as SQLite finds a function, with one argument, an
+// call c of a function at the place p: lower, hex, strftime, or randomblob, by a bare name or one in
+// double quotes in any case of its ASCII letters, as SQLite finds a function, with one argument, an
 // expression at the place of the argument of that function, in parentheses that count to
 // [maxParentheses]. The format of strftime takes what the argument of lower takes, and strftime may
 // have a second argument, the time value 'now' as [isNow] reads it, which the typed form leaves
-// out, since strftime(f) and strftime(f, 'now') are the same call. A call is one deeper than its
-// argument. Every other function is not supported, at its name: the other functions of date and
-// time of SQLite by a name of their own; and so is a function outside [defaultFunctions] in a
-// DEFAULT; a call in arithmetic, since it gives text;
+// out, since strftime(f) and strftime(f, 'now') are the same call. The length of randomblob is
+// arithmetic, as an operand of arithmetic is, but no literal of a real or of an integer below 1,
+// and no text or blob. A call is one deeper than its argument. Every other function is not
+// supported, at its name: the other functions of date and time of SQLite and random by a name of
+// their own; and so is a function outside [defaultFunctions] in a DEFAULT; a call of lower, hex,
+// or strftime in arithmetic or as the length of randomblob, since it gives text, and a call of
+// randomblob where a blob is not taken, as [place.refusal] says;
 // another number of arguments, at the token after the opening parenthesis where no argument is, or
 // at the comma after the first, but for strftime, whose time value other than 'now' is not
 // supported at the value, and whose modifiers at the first of them; DISTINCT, ALL, and * in the
@@ -1714,17 +1747,28 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 		f, argument = FuncHex, inHex
 	case "strftime":
 		f, argument = FuncStrftime, inLower
+	case "randomblob":
+		f, argument = FuncRandomblob, inLength
 	case "date", "time", "datetime", "julianday", "unixepoch", "timediff":
 		r.reject("date and time function other than strftime")
+	case "random":
+		r.reject("random other than randomblob")
 	default:
-		r.reject("function other than lower, hex, or strftime")
+		r.reject("function other than lower, hex, strftime, or randomblob")
 	}
 	if r.inDefault && !defaultFunctions[f] {
 		r.reject("function that a DEFAULT does not take")
 	}
-	if p == inArithmetic {
+	switch {
+	case f == FuncRandomblob && p.refusal("blob") != "":
+		// SQLite reads a blob as a number in arithmetic and for the length, and as text for || and
+		// lower.
+		r.reject(p.refusal("blob"))
+	case f != FuncRandomblob && p == inArithmetic:
 		// SQLite reads the text that the function gives as a number.
 		r.reject("text in arithmetic")
+	case f != FuncRandomblob && p == inLength:
+		r.reject(p.refusal("text"))
 	}
 	r.accept(c)
 	r.take(c.Name)
@@ -1766,6 +1810,14 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 		r.reject(deep)
 	}
 	return Expression{Kind: ExprCall, Function: f, Operands: []Expression{x}, Span: Span{Start: c.Name.Offset, End: c.RParen.End()}}, height + 1
+}
+
+// belowOne refuses the value v of a literal, at its span, as the length of randomblob, where it is
+// an integer below 1. SQLite gives one random byte for such a length.
+func belowOne(v Value, span Span) {
+	if i, ok := v.(Integer); ok && i < 1 {
+		panic(stop{&NotSupportedError{What: "length of randomblob below 1", Offset: span.Start}})
+	}
 }
 
 // isNow reports whether e is the string literal 'now' in any case of its ASCII letters, as SQLite

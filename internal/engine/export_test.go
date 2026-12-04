@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/stmt"
@@ -98,6 +99,18 @@ func (e *Engine) ObserveSubqueries(f func(context.Context, []*s4qlpb.Value) []*s
 // no time.
 func (o *Options) OnStatement(f func()) {
 	o.started = &f
+}
+
+// ForcedPath is the path that every statement of the engine e reads its rows by, as [Engine.SetPath]
+// and [Options.ScanAll] force it, or the zero Path.
+func (e *Engine) ForcedPath() Path {
+	q := e.path
+	p := Path{Full: q.kind == pathFull, Primary: q.kind == pathPrimary, Limited: q.limited, Pins: q.pins, Sort: q.sort,
+		Forward: q.direction == directionForward, Backward: q.direction == directionBackward}
+	if q.kind == pathIndex {
+		p.Index = q.index
+	}
+	return p
 }
 
 // Forced reports whether the engine e forces its statements to read by a path, as [Engine.SetPath]
@@ -273,8 +286,8 @@ func PathAccessOf(src string, ct *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIn
 	}
 	how := reading{path: p.path()}
 	how.backward = how.path.direction == directionBackward
-	// The access does not depend on the time, which strftime alone reads.
-	now := func() time.Time { return time.Unix(0, 0) }
+	// The access does not depend on the time, which strftime alone reads, nor on random bytes.
+	now := expr.Env{Now: func() time.Time { return time.Unix(0, 0) }, Random: func([]byte) {}}
 	var built any
 	// The access of an update or a delete does not depend on its RETURNING, so a column of RETURNING
 	// that ct does not have does not keep it from one.
@@ -427,6 +440,21 @@ var plantable = map[string]func(b *bugs){
 	"returnProposed":        func(b *bugs) { b.returnProposed = true },
 	"partsOnConflict":       func(b *bugs) { b.partsOnConflict = true },
 	"anyTarget":             func(b *bugs) { b.anyTarget = true },
+	"unsortedAlias":         func(b *bugs) { b.unsortedAlias = true },
+	"descAscends":           func(b *bugs) { b.descAscends = true },
+	"tiesForward":           func(b *bugs) { b.tiesForward = true },
+	"listBeforeLimit":       func(b *bugs) { b.listBeforeLimit = true },
+	"keyFailsLate":          func(b *bugs) { b.keyFailsLate = true },
+	"nullComparesZero":      func(b *bugs) { b.nullComparesZero = true },
+	"notNullIsNull":         func(b *bugs) { b.notNullIsNull = true },
+	"existsAlways":          func(b *bugs) { b.existsAlways = true },
+	"existsComputesList":    func(b *bugs) { b.existsComputesList = true },
+	"existsReadsOn":         func(b *bugs) { b.existsReadsOn = true },
+	"limitZeroComputes":     func(b *bugs) { b.limitZeroComputes = true },
+	"subqueriesReversed":    func(b *bugs) { b.subqueriesReversed = true },
+	"existsAgain":           func(b *bugs) { b.existsAgain = true },
+	"noFromTwice":           func(b *bugs) { b.noFromTwice = true },
+	"aliasLost":             func(b *bugs) { b.aliasLost = true },
 }
 
 // The names of the event and of its attributes, for the tests of the telemetry.

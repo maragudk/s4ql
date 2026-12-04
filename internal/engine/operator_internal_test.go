@@ -688,7 +688,7 @@ func TestFilter(t *testing.T) {
 		s, err := stmt.Check(src)
 		is.NotError(t, err, src)
 		f.calls, f.scanned = nil, 0
-		q, err := buildQuery(t.Context(), fakeTx{f}, NewPlan(s).(*Query), args, 1_000_000_000, nil, readingOf(scanAll))
+		q, err := buildQuery(t.Context(), fakeTx{f}, NewPlan(s).(*Query), args, 1_000_000_000, expr.Env{}, readingOf(scanAll))
 		is.NotError(t, err, src)
 		rows, err := collect(t.Context(), q)
 		is.NotError(t, err, src)
@@ -803,7 +803,7 @@ func TestFilter(t *testing.T) {
 			f.tables["t"].ct.SetPrimaryKey([]uint32{1})
 			s, err := stmt.Check(src)
 			is.NotError(t, err)
-			q, err := buildQuery(t.Context(), fakeTx{f}, NewPlan(s).(*Query), nil, 1_000_000_000, nil, reading{})
+			q, err := buildQuery(t.Context(), fakeTx{f}, NewPlan(s).(*Query), nil, 1_000_000_000, expr.Env{}, reading{})
 			is.NotError(t, err)
 			_, err = collect(ctx, q)
 			is.True(t, errors.Is(err, context.Canceled), src)
@@ -814,7 +814,7 @@ func TestFilter(t *testing.T) {
 		f := newTable().index("i", "t", 1)
 		s, err := stmt.Check("select * from t where k = 2")
 		is.NotError(t, err)
-		q, err := buildQuery(t.Context(), fakeTx{f}, NewPlan(s).(*Query), nil, 1_000_000_000, nil, reading{path: path{kind: pathIndex, index: "nosuch"}})
+		q, err := buildQuery(t.Context(), fakeTx{f}, NewPlan(s).(*Query), nil, 1_000_000_000, expr.Env{}, reading{path: path{kind: pathIndex, index: "nosuch"}})
 		is.NotError(t, err)
 		rows, err := collect(t.Context(), q)
 		is.NotError(t, err)
@@ -825,7 +825,7 @@ func TestFilter(t *testing.T) {
 	t.Run("should give the one row of a subquery of a reading without an engine, and fail one at its second row", func(t *testing.T) {
 		s, err := stmt.Check("select * from t where k = (select k from t where w = 30)")
 		is.NotError(t, err)
-		q, err := buildQuery(t.Context(), fakeTx{newTable()}, NewPlan(s).(*Query), nil, 1_000_000_000, nil, reading{})
+		q, err := buildQuery(t.Context(), fakeTx{newTable()}, NewPlan(s).(*Query), nil, 1_000_000_000, expr.Env{}, reading{})
 		is.NotError(t, err)
 		rows, err := collect(t.Context(), q)
 		is.NotError(t, err)
@@ -833,7 +833,7 @@ func TestFilter(t *testing.T) {
 
 		s, err = stmt.Check("select * from t where k = (select k from t)")
 		is.NotError(t, err)
-		_, err = buildQuery(t.Context(), fakeTx{newTable()}, NewPlan(s).(*Query), nil, 1_000_000_000, nil, reading{})
+		_, err = buildQuery(t.Context(), fakeTx{newTable()}, NewPlan(s).(*Query), nil, 1_000_000_000, expr.Env{}, reading{})
 		is.True(t, errors.Is(err, ErrSubqueryRows))
 		is.True(t, errors.Is(err, expr.ErrEvaluation))
 		is.Equal(t, "s4ql: subquery used as a value gave more than one row (at offset 26)", fmt.Sprint(err))
@@ -859,9 +859,9 @@ func TestFilter(t *testing.T) {
 			is.NotError(t, err)
 			switch p := NewPlan(s).(type) {
 			case *Query:
-				_, err = buildQuery(t.Context(), fakeTx{f}, p, nil, 1_000_000_000, nil, reading{})
+				_, err = buildQuery(t.Context(), fakeTx{f}, p, nil, 1_000_000_000, expr.Env{}, reading{})
 			default:
-				_, err = buildSink(t.Context(), fakeTx{f}, p, nil, bugs{}, 1_000_000_000, nil, reading{})
+				_, err = buildSink(t.Context(), fakeTx{f}, p, nil, bugs{}, 1_000_000_000, expr.Env{}, reading{})
 			}
 			is.True(t, errors.Is(err, f.indexesFails), src)
 			is.Equal(t, "[table t indexes t]", fmt.Sprint(f.calls), src)
@@ -876,7 +876,7 @@ func TestFilter(t *testing.T) {
 			f.indexesFails = errors.New("the indexes fail")
 			s, err := stmt.Check(src)
 			is.NotError(t, err)
-			built, err := buildSink(t.Context(), readOnly{fakeTx{f}}, NewPlan(s), nil, bugs{}, 1_000_000_000, nil, reading{})
+			built, err := buildSink(t.Context(), readOnly{fakeTx{f}}, NewPlan(s), nil, bugs{}, 1_000_000_000, expr.Env{}, reading{})
 			is.NotError(t, err, src)
 			is.True(t, scanOf(built).access.none, src)
 			is.Equal(t, "[table t]", fmt.Sprint(f.calls), src)
@@ -889,7 +889,7 @@ func TestFilter(t *testing.T) {
 			f.indexesFails = errors.New("the indexes fail")
 			s, err := stmt.Check(src)
 			is.NotError(t, err)
-			_, err = buildQuery(t.Context(), fakeTx{f}, NewPlan(s).(*Query), nil, 1_000_000_000, nil, reading{})
+			_, err = buildQuery(t.Context(), fakeTx{f}, NewPlan(s).(*Query), nil, 1_000_000_000, expr.Env{}, reading{})
 			is.NotError(t, err, src)
 			is.Equal(t, "[table t]", fmt.Sprint(f.calls), src)
 		}
@@ -902,7 +902,7 @@ func TestFilter(t *testing.T) {
 		for _, src := range []string{"select * from t where k > 0", "select * from t where w > 0"} {
 			s, err := stmt.Check(src)
 			is.NotError(t, err)
-			q, err := buildQuery(t.Context(), fakeTx{f}, NewPlan(s).(*Query), nil, 1_000_000_000, nil, reading{})
+			q, err := buildQuery(t.Context(), fakeTx{f}, NewPlan(s).(*Query), nil, 1_000_000_000, expr.Env{}, reading{})
 			is.NotError(t, err)
 			rows, err := collect(t.Context(), q)
 			is.Equal(t, "the scan fails", fmt.Sprint(err), src)
@@ -916,7 +916,7 @@ func TestFilter(t *testing.T) {
 		f.getFails = errors.New("the get fails")
 		s, err := stmt.Check("select * from t where k = 1")
 		is.NotError(t, err)
-		q, err := buildQuery(t.Context(), fakeTx{f}, NewPlan(s).(*Query), nil, 1_000_000_000, nil, reading{})
+		q, err := buildQuery(t.Context(), fakeTx{f}, NewPlan(s).(*Query), nil, 1_000_000_000, expr.Env{}, reading{})
 		is.NotError(t, err)
 		rows, err := collect(t.Context(), q)
 		is.Equal(t, "the get fails", fmt.Sprint(err))
@@ -940,7 +940,7 @@ func TestFilter(t *testing.T) {
 			{name: "a comparison with a subquery that the statement does not have", root: &Filter{Source: scanT, Conditions: []Condition{{Column: k, Operator: stmt.OpLess, Value: &Subquery{Number: 1}}}}, err: "the subquery 1 of a statement with 0"},
 		}
 		for _, c := range cases {
-			_, err := buildQuery(t.Context(), fakeTx{newTable()}, &Query{Root: c.root}, nil, 1_000_000_000, nil, reading{})
+			_, err := buildQuery(t.Context(), fakeTx{newTable()}, &Query{Root: c.root}, nil, 1_000_000_000, expr.Env{}, reading{})
 			is.True(t, errors.Is(err, ErrInternal), c.name)
 			is.Equal(t, "s4ql: internal error: "+c.err, fmt.Sprint(err), c.name)
 		}
@@ -959,7 +959,7 @@ func TestFilter(t *testing.T) {
 			is.Equal(t, "s4ql: internal error: "+c.err, fmt.Sprint(err))
 		}
 		// A filter without a projection checks the types of its values as a select does.
-		_, err := buildQuery(t.Context(), fakeTx{newTable()}, &Query{Root: &Filter{Source: scanT, Conditions: []Condition{{Column: k, Operator: stmt.OpEqual, Value: &Text{Value: "a"}}}}}, nil, 1_000_000_000, nil, reading{})
+		_, err := buildQuery(t.Context(), fakeTx{newTable()}, &Query{Root: &Filter{Source: scanT, Conditions: []Condition{{Column: k, Operator: stmt.OpEqual, Value: &Text{Value: "a"}}}}}, nil, 1_000_000_000, expr.Env{}, reading{})
 		is.True(t, errors.Is(err, stmt.ErrNotSupported))
 		is.Equal(t, "s4ql: not supported: a string literal compared with the column t.k of type INT", fmt.Sprint(err))
 		text := s4qlpb.Value_builder{Text: new("a")}.Build()
@@ -996,7 +996,7 @@ func TestFilter(t *testing.T) {
 		plus := func(v stmt.Value) *expr.Bound {
 			t.Helper()
 			e := stmt.Expression{Kind: stmt.ExprAdd, Operands: []stmt.Expression{{Kind: stmt.ExprColumn, Column: stmt.Name{Value: "w"}}, {Kind: stmt.ExprValue, Value: v}}}
-			b, err := bindExpression(ct, e, nil, 1000, nil)
+			b, err := bindExpression(ct, e, nil, 1000, expr.Env{})
 			is.NotError(t, err)
 			return b
 		}
@@ -1009,7 +1009,7 @@ func TestFilter(t *testing.T) {
 			{c: condition{position: 2, op: stmt.OpEqual, per: plus(stmt.Integer(1))}, row: []*s4qlpb.Value{integer(1), integer(2)}, err: "a condition of the column at 2 of a row of 2 values"},
 			{c: condition{position: -1, op: stmt.OpEqual, per: plus(stmt.Integer(1))}, row: []*s4qlpb.Value{integer(1), integer(2)}, err: "a condition of the column at -1 of a row of 2 values"},
 			{c: condition{position: 1, op: stmt.OpEqual, per: plus(stmt.Integer(1))}, row: []*s4qlpb.Value{integer(1), text}, err: "a comparison of values of the classes text and integer"},
-			{c: condition{position: 1, op: stmt.OpEqual, per: plus(stmt.Integer(1))}, row: []*s4qlpb.Value{integer(1), s4qlpb.Value_builder{Blob: []byte{1}}.Build()}, err: "a value of kind blob in a comparison of an expression"},
+			{c: condition{position: 1, op: stmt.OpEqual, per: plus(stmt.Integer(1))}, row: []*s4qlpb.Value{integer(1), s4qlpb.Value_builder{Blob: []byte{1}}.Build()}, err: "a comparison of values of the classes blob and integer"},
 			{c: condition{position: 1, op: stmt.OpEqual, per: plus(stmt.Real(0.5))}, row: []*s4qlpb.Value{integer(1), integer(2)}, err: "a comparison of values of the classes integer and real"},
 			{c: condition{op: stmt.Operator(99), test: plus(stmt.Integer(1)), value: integer(2)}, row: []*s4qlpb.Value{integer(1), integer(2)}, err: "a computed condition with the operator 99"},
 		} {
@@ -1211,7 +1211,7 @@ func TestChangeRows(t *testing.T) {
 		s, err := stmt.Check(src)
 		is.NotError(t, err, src)
 		f.calls = nil
-		k, err := buildSink(t.Context(), fakeTx{f}, NewPlan(s), nil, bugs{}, 1_000_000_000, nil, readingOf(scanAll))
+		k, err := buildSink(t.Context(), fakeTx{f}, NewPlan(s), nil, bugs{}, 1_000_000_000, expr.Env{}, readingOf(scanAll))
 		is.NotError(t, err, src)
 		if err := k.check(t.Context()); err != nil {
 			return err.Error(), 0, fmt.Sprint(f.calls)
@@ -1338,7 +1338,7 @@ func TestChangeRows(t *testing.T) {
 			f.scanFails = 0
 			s, err := stmt.Check(src)
 			is.NotError(t, err, src)
-			_, err = buildSink(t.Context(), fakeTx{f}, NewPlan(s), nil, bugs{}, 1_000_000_000, nil, readingOf(false))
+			_, err = buildSink(t.Context(), fakeTx{f}, NewPlan(s), nil, bugs{}, 1_000_000_000, expr.Env{}, readingOf(false))
 			is.Equal(t, "the scan fails", fmt.Sprint(err), src)
 		}
 	})
@@ -1427,7 +1427,7 @@ func TestChangeRows(t *testing.T) {
 			f := newTable()
 			s, err := stmt.Check(c.src)
 			is.NotError(t, err)
-			k, err := buildSink(t.Context(), fakeTx{f}, NewPlan(s), nil, c.bugs, 1_000_000_000, nil, reading{})
+			k, err := buildSink(t.Context(), fakeTx{f}, NewPlan(s), nil, c.bugs, 1_000_000_000, expr.Env{}, reading{})
 			is.NotError(t, err)
 			is.NotError(t, k.check(t.Context()))
 			n, err := k.run(t.Context())
@@ -1456,7 +1456,7 @@ func TestChangeRows(t *testing.T) {
 		} {
 			f := newTable()
 			f.tables["t"].ct.SetPrimaryKey(c.key)
-			_, err := buildSink(t.Context(), fakeTx{f}, c.plan, nil, bugs{}, 1_000_000_000, nil, reading{})
+			_, err := buildSink(t.Context(), fakeTx{f}, c.plan, nil, bugs{}, 1_000_000_000, expr.Env{}, reading{})
 			is.True(t, errors.Is(err, ErrInternal), fmt.Sprint(err))
 			is.Equal(t, "s4ql: internal error: "+c.want, err.Error())
 		}
@@ -1519,7 +1519,7 @@ func TestUpdate_bind(t *testing.T) {
 	t.Run("should give the internal error of a copy of a column that the table does not have, which the names of SET rule out", func(t *testing.T) {
 		u := &update{table: newFake().with("t", []string{"k", "a"}).tables["t"].ct, computed: []*expr.Bound{nil}, copied: []int{-1}}
 		set := []Assignment{{Column: stmt.Name{Value: "a"}, Value: &Arithmetic{Expression: stmt.Expression{Kind: stmt.ExprColumn, Column: stmt.Name{Value: "z"}}}}}
-		err := u.bind(map[string]int{"k": 0, "a": 1}, set, nil, 1000, nil)
+		err := u.bind(map[string]int{"k": 0, "a": 1}, set, nil, 1000, expr.Env{})
 		is.Equal(t, "s4ql: internal error: an assignment of the column z, which the table does not have", fmt.Sprint(err))
 	})
 }
@@ -1537,7 +1537,7 @@ func TestBuild(t *testing.T) {
 		for _, a := range args {
 			values = append(values, integer(a))
 		}
-		s, err := buildSink(t.Context(), fakeTx{f}, plan(src), values, bugs{}, 1_000_000_000, nil, reading{})
+		s, err := buildSink(t.Context(), fakeTx{f}, plan(src), values, bugs{}, 1_000_000_000, expr.Env{}, reading{})
 		if err != nil {
 			return err
 		}
@@ -1599,7 +1599,7 @@ func TestBuild(t *testing.T) {
 		for _, src := range []string{"insert into t (c, k, a) values (3, ?, 1)", "insert into t values (1, ?, 3)"} {
 			f := newFake().with("t", []string{"a", "k", "c"})
 			f.tables["t"].ct.SetPrimaryKey([]uint32{1})
-			s, err := buildSink(t.Context(), fakeTx{f}, plan(src), []*s4qlpb.Value{integer(2)}, bugs{}, 1_000_000_000, nil, reading{})
+			s, err := buildSink(t.Context(), fakeTx{f}, plan(src), []*s4qlpb.Value{integer(2)}, bugs{}, 1_000_000_000, expr.Env{}, reading{})
 			is.NotError(t, err, src)
 			is.NotError(t, s.check(t.Context()), src)
 			_, err = s.run(t.Context())
@@ -1640,7 +1640,7 @@ func TestBuild(t *testing.T) {
 		f := newFake().with("t", []string{"k", "v"})
 		p := &CreateIndex{Index: stmt.Name{Raw: "i", Value: "i"}, Table: stmt.Name{Raw: "t", Value: "t"},
 			Columns: []stmt.IndexColumn{{Name: stmt.Name{Raw: "v", Value: "v"}}, {Name: stmt.Name{Raw: "V", Value: "V"}}}, SQL: "CREATE INDEX i on t (v, V)"}
-		_, err := buildSink(t.Context(), fakeTx{f}, p, nil, bugs{}, 1_000_000_000, nil, reading{})
+		_, err := buildSink(t.Context(), fakeTx{f}, p, nil, bugs{}, 1_000_000_000, expr.Env{}, reading{})
 		is.True(t, errors.Is(err, ErrInternal))
 		is.True(t, strings.Contains(err.Error(), "an index that names the column v twice"), err.Error())
 	})
@@ -1648,7 +1648,7 @@ func TestBuild(t *testing.T) {
 	t.Run("should place the values of a list in the order of the list with the planted bug listOrder", func(t *testing.T) {
 		f := newFake().with("t", []string{"a", "k", "c"})
 		f.tables["t"].ct.SetPrimaryKey([]uint32{1})
-		s, err := buildSink(t.Context(), fakeTx{f}, plan("insert into t (c, k, a) values (3, ?, 1)"), []*s4qlpb.Value{integer(2)}, bugs{listOrder: true}, 1_000_000_000, nil, reading{})
+		s, err := buildSink(t.Context(), fakeTx{f}, plan("insert into t (c, k, a) values (3, ?, 1)"), []*s4qlpb.Value{integer(2)}, bugs{listOrder: true}, 1_000_000_000, expr.Env{}, reading{})
 		is.NotError(t, err)
 		is.NotError(t, s.check(t.Context()))
 		_, err = s.run(t.Context())
@@ -1668,7 +1668,7 @@ func TestBuild(t *testing.T) {
 			ct.SetPrimaryKey([]uint32{1})
 			ct.GetColumns()[0].SetNullable(true)
 			ct.GetColumns()[2].SetNullable(true)
-			s, err := buildSink(t.Context(), fakeTx{f}, plan(src), []*s4qlpb.Value{arg}, bugs{}, 1_000_000_000, nil, reading{})
+			s, err := buildSink(t.Context(), fakeTx{f}, plan(src), []*s4qlpb.Value{arg}, bugs{}, 1_000_000_000, expr.Env{}, reading{})
 			is.NotError(t, err, src)
 			is.NotError(t, s.check(t.Context()), src)
 			_, err = s.run(t.Context())
@@ -1712,7 +1712,7 @@ func TestBuild(t *testing.T) {
 					ct.GetColumns()[position].SetNullable(true)
 					ct.GetColumns()[position].SetType(typ)
 				}
-				s, err := buildSink(t.Context(), fakeTx{f}, plan(src), nil, bugs{zeroLeftOut: true}, 1_000_000_000, nil, reading{})
+				s, err := buildSink(t.Context(), fakeTx{f}, plan(src), nil, bugs{zeroLeftOut: true}, 1_000_000_000, expr.Env{}, reading{})
 				is.NotError(t, err, src)
 				is.NotError(t, s.check(t.Context()), src)
 				is.Equal(t, want, text(s.(*insert).src.data[0]), src)
@@ -1743,7 +1743,7 @@ func TestBuild(t *testing.T) {
 			ct.GetColumns()[0].SetDefault(s4qlpb.Expression_builder{Literal: integer(7)}.Build())
 			ct.GetColumns()[3].SetType(s4qlpb.Type_TYPE_TEXT)
 			ct.GetColumns()[3].SetDefault(s4qlpb.Expression_builder{Literal: s4qlpb.Value_builder{Text: new("d")}.Build()}.Build())
-			s, err := buildSink(t.Context(), fakeTx{f}, plan(c.src), nil, c.b, 1_000_000_000, nil, reading{})
+			s, err := buildSink(t.Context(), fakeTx{f}, plan(c.src), nil, c.b, 1_000_000_000, expr.Env{}, reading{})
 			is.NotError(t, err, c.src)
 			is.NotError(t, s.check(t.Context()), c.src)
 			var values []string
@@ -1770,7 +1770,7 @@ func TestBuild(t *testing.T) {
 			"insert into t (c, a, k) values (1, 'y', 'x')": "s4ql: not supported: a string literal for the column t.a of type INT",
 		} {
 			f.calls = nil
-			s, err := buildSink(t.Context(), fakeTx{f}, plan(src), nil, bugs{}, 1_000_000_000, nil, reading{})
+			s, err := buildSink(t.Context(), fakeTx{f}, plan(src), nil, bugs{}, 1_000_000_000, expr.Env{}, reading{})
 			is.NotError(t, err, src)
 			is.Equal(t, want, s.check(t.Context()).Error(), src)
 			is.Equal(t, "[table t]", fmt.Sprint(f.calls), src)
@@ -1779,12 +1779,12 @@ func TestBuild(t *testing.T) {
 
 	t.Run("should build a query of a table that exists, and give SQLite's error for one that does not", func(t *testing.T) {
 		f := newFake().with("t", []string{"v"}, []int64{2}, []int64{1})
-		src, err := buildQuery(t.Context(), fakeTx{f}, plan("select * from T").(*Query), nil, 1_000_000_000, nil, reading{})
+		src, err := buildQuery(t.Context(), fakeTx{f}, plan("select * from T").(*Query), nil, 1_000_000_000, expr.Env{}, reading{})
 		is.NotError(t, err)
 		rows, err := collect(t.Context(), src)
 		is.NotError(t, err)
 		is.Equal(t, "[1 2]", fmt.Sprint(rows))
-		_, err = buildQuery(t.Context(), fakeTx{f}, plan("select * from u").(*Query), nil, 1_000_000_000, nil, reading{})
+		_, err = buildQuery(t.Context(), fakeTx{f}, plan("select * from u").(*Query), nil, 1_000_000_000, expr.Env{}, reading{})
 		is.Equal(t, "no such table: u", err.Error())
 	})
 
@@ -1831,9 +1831,9 @@ func TestBuild(t *testing.T) {
 				f.tables["far"].ct.SetPrimaryKey([]uint32{1})
 				var err error
 				if q, ok := c.plan.(*Query); ok {
-					_, err = buildQuery(t.Context(), fakeTx{f}, q, nil, 1_000_000_000, nil, reading{})
+					_, err = buildQuery(t.Context(), fakeTx{f}, q, nil, 1_000_000_000, expr.Env{}, reading{})
 				} else {
-					_, err = buildSink(t.Context(), fakeTx{f}, c.plan, nil, bugs{}, 1_000_000_000, nil, reading{})
+					_, err = buildSink(t.Context(), fakeTx{f}, c.plan, nil, bugs{}, 1_000_000_000, expr.Env{}, reading{})
 				}
 				is.True(t, errors.Is(err, ErrInternal))
 				is.Equal(t, "s4ql: internal error: "+c.err, err.Error())
@@ -1845,9 +1845,9 @@ func TestBuild(t *testing.T) {
 		for _, src := range []string{t1, "drop table t", "insert into t (v) values (1)", "select * from t"} {
 			var err error
 			if q, ok := plan(src).(*Query); ok {
-				_, err = buildQuery(t.Context(), failingLookUp{}, q, nil, 1_000_000_000, nil, reading{})
+				_, err = buildQuery(t.Context(), failingLookUp{}, q, nil, 1_000_000_000, expr.Env{}, reading{})
 			} else {
-				_, err = buildSink(t.Context(), failingLookUp{}, plan(src), nil, bugs{}, 1_000_000_000, nil, reading{})
+				_, err = buildSink(t.Context(), failingLookUp{}, plan(src), nil, bugs{}, 1_000_000_000, expr.Env{}, reading{})
 			}
 			is.Equal(t, "the lookup fails", err.Error(), src)
 		}
