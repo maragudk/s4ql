@@ -568,6 +568,16 @@ func TestFirstFailure(t *testing.T) {
 			},
 		},
 		{
+			name:   "should compute the WHERE of every row before NULL fails for a column that does not take it, where an element of IN calls randomblob",
+			src:    "update v set k = null where s in (hex(randomblob(1)), s) and i + 1 > 0",
+			access: &textTable,
+			rows:   []string{"insert into v values (1, 0, 'a')", "insert into v values (2, 9223372036854775807, 'b')"},
+			want: func(src string) *stmttest.Failure {
+				f := at(src, "i + 1", expr.ErrOverflow, stmt.ExprAdd, "2", true, 0)
+				return &f
+			},
+		},
+		{
 			name:   "should compute an expression without a column before any row, those of SET first",
 			src:    "update u set b = 1 + ? where a = 2 * ?",
 			args:   []any{int64(9223372036854775807), int64(9223372036854775807)},

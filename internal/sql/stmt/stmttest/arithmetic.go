@@ -940,9 +940,11 @@ func (w *walk) rows(a *WriteAccess, table stmt.Name, where []stmt.Condition, set
 		}
 		perRow = perRow || as.Value.Expression.PerRow()
 	}
-	// An update that calls randomblob in its WHERE checks NOT NULL on each row that it changes, as one
-	// with a value computed for each row does.
-	perRow = perRow || slices.ContainsFunc(where, func(c stmt.Condition) bool { return c.Expression.Random() || c.Value.Expression.Random() })
+	// An update that calls randomblob in its WHERE, also in an element of IN, checks NOT NULL on each
+	// row that it changes, as one with a value computed for each row does.
+	perRow = perRow || slices.ContainsFunc(where, func(c stmt.Condition) bool {
+		return c.Expression.Random() || c.Value.Expression.Random() || slices.ContainsFunc(c.List, func(e stmt.Term) bool { return e.Expression.Random() })
+	})
 	onePass := update && !returning && !a.TwoPass && !slices.ContainsFunc(positions, func(p int) bool {
 		return slices.ContainsFunc(read, func(c IndexKeyColumn) bool { return c.Position == p })
 	})
