@@ -297,6 +297,53 @@ func TestExpressionText(t *testing.T) {
 		is.Equal(t, `((? || lower(hex(?))) || ("a" || ?))`, text)
 		is.Equal(t, fmt.Sprint([]any{"m_", "y", "x"}), fmt.Sprint(args))
 	})
+
+	t.Run("should write IN and NOT IN of a list in parentheses, with each element", func(t *testing.T) {
+		s, err := stmt.Check("select a + 1 in (2, ?, a), 'x' not in (null) from t")
+		is.NotError(t, err)
+		sel := s.(*stmt.Select)
+		text, args := stmttest.ExpressionText(sel.Results[0].Value.Expression, []any{int64(5)})
+		is.Equal(t, `(("a" + ?) IN (?, ?, "a"))`, text)
+		is.Equal(t, fmt.Sprint([]any{int64(1), int64(2), int64(5)}), fmt.Sprint(args))
+		text, args = stmttest.ExpressionText(sel.Results[1].Value.Expression, []any{int64(5)})
+		is.Equal(t, `(? NOT IN (?))`, text)
+		is.Equal(t, fmt.Sprint([]any{"x", nil}), fmt.Sprint(args))
+	})
+}
+
+func TestFoundQuery_in(t *testing.T) {
+	t.Run("should write a condition of IN and NOT IN of a list with each element", func(t *testing.T) {
+		s, err := stmt.Check("select * from t where a in (?, 2) and a * 2 not in (a, null)")
+		is.NotError(t, err)
+		sel := s.(*stmt.Select)
+		text, args := stmttest.FoundQuery(sel.Table, sel.Where, nil, []any{int64(7)})
+		is.Equal(t, `select 1 from "t" where "a" IN (?, ?) and ("a" * ?) NOT IN ("a", ?) limit 1`, text)
+		is.Equal(t, fmt.Sprint([]any{int64(7), int64(2), int64(2), nil}), fmt.Sprint(args))
+	})
+}
+
+func TestSelectListRefusals_in(t *testing.T) {
+	columns := []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "r", Type: "REAL", Nullable: true}, {Name: "s", Type: "TEXT", Nullable: true}}
+	columnsOf := func(string) (string, []stmttest.TableColumn) { return "t", columns }
+
+	tests := []struct {
+		src  string
+		args []any
+		want []string
+	}{
+		{"select k in (1, ?, null) from t", []any{int64(2)}, nil},
+		{"select k in (1, r, 2.5) from t", nil, []string{"s4ql: not supported: an integer compared with a real (at offset 7)"}},
+		{"select s not in ('a', ?) from t", []any{int64(1)}, []string{"s4ql: not supported: text compared with an integer (at offset 7)"}},
+		{"select null in (k, s) from t", nil, nil},
+		{"select k in (1, lower(k)) from t", nil, []string{"s4ql: not supported: column of type INT in a call of lower (at offset 22)"}},
+	}
+	for _, test := range tests {
+		t.Run("should refuse an element whose sort does not meet the side's, first in the text: "+test.src, func(t *testing.T) {
+			s, err := stmt.Check(test.src)
+			is.NotError(t, err)
+			is.Equal(t, fmt.Sprint(test.want), fmt.Sprint(stmttest.SelectListRefusals("t", columns, s, test.args, columnsOf)))
+		})
+	}
 }
 
 func TestBoundValue(t *testing.T) {

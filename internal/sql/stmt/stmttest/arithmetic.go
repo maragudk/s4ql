@@ -1267,11 +1267,11 @@ func computed(e stmt.Expression) []stmt.Expression {
 // operands, shows the quirk that s4ql refuses with that kind, and NULL otherwise, as [FirstFailure]
 // says, and the arguments of its parameters. For a concatenation and a call, it gives 0 where the
 // text is longer than the limit, as [walk.tooLong] says, and NULL otherwise; and "" where the walk
-// has no limit, and for a comparison and a test for NULL, which never fail. randomblob gives 4, of
+// has no limit, and for a comparison, a test for NULL, and IN of a list, which never fail. randomblob gives 4, of
 // [expr.ErrRandomLength], where its length is NULL or below 1, before it gives 0 for a length above
 // the limit, as the evaluator checks them.
 func (w *walk) quirkCode(n stmt.Expression, args []any) (string, []any) {
-	if n.Kind == stmt.ExprCompare || n.Kind == stmt.ExprIsNull {
+	if n.Kind == stmt.ExprCompare || n.Kind == stmt.ExprIsNull || n.Kind == stmt.ExprIn {
 		return "", nil
 	}
 	if n.Kind == stmt.ExprCall && n.Function == stmt.FuncRandomblob {

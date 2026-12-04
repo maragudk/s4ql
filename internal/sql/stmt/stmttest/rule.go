@@ -311,9 +311,10 @@ func HasExpression(s stmt.Statement) bool {
 	return false
 }
 
-// conditionExpressed reports whether the condition c tests an expression or has one as its value.
+// conditionExpressed reports whether the condition c tests an expression or has one as its value, or
+// as an element of IN of a list.
 func conditionExpressed(c stmt.Condition) bool {
-	return c.Expression.Present() || c.Value.Expression.Present()
+	return c.Expression.Present() || c.Value.Expression.Present() || slices.ContainsFunc(c.List, func(e stmt.Term) bool { return e.Expression.Present() })
 }
 
 // DeleteRule of the delete d of the table of the name and the columns, with the arguments args, as
@@ -387,6 +388,16 @@ func whereText(where []stmt.Condition, subs []stmt.Select, args []any) (string, 
 			conditions, bound = append(conditions, tested+" "+c.Operator.String()), append(bound, testedArgs...)
 			continue
 		}
+		if c.Operator == stmt.OpIn || c.Operator == stmt.OpNotIn {
+			bound = append(bound, testedArgs...)
+			var elements []string
+			for _, e := range c.List {
+				text, textArgs := TermText(e, subs, args)
+				elements, bound = append(elements, text), append(bound, textArgs...)
+			}
+			conditions = append(conditions, tested+" "+c.Operator.String()+" ("+strings.Join(elements, ", ")+")")
+			continue
+		}
 		value, valueArgs := TermText(c.Value, subs, args)
 		if c.ValueFirst {
 			conditions, bound = append(conditions, value+" "+c.Operator.Swapped().String()+" "+tested), append(append(bound, valueArgs...), testedArgs...)
@@ -418,8 +429,8 @@ func TermText(t stmt.Term, subs []stmt.Select, args []any) (string, []any) {
 
 // ExpressionText of the expression e with the arguments args of the statement that holds it: every
 // column in double quotes, excluded.c with its column so, a ? for every literal and parameter, a
-// negation as -( ), a call with its argument, a test for NULL and every binary operator, also a
-// comparison, in parentheses, so that SQLite reads the tree of e, and the arguments of its ?, each literal as SQLite binds it, in the
+// negation as -( ), a call with its argument, a test for NULL, IN of a list, and every binary
+// operator, also a comparison, in parentheses, so that SQLite reads the tree of e, and the arguments of its ?, each literal as SQLite binds it, in the
 // order of the text.
 func ExpressionText(e stmt.Expression, args []any) (string, []any) {
 	switch e.Kind {
@@ -442,6 +453,14 @@ func ExpressionText(e stmt.Expression, args []any) (string, []any) {
 		return "(" + text + " " + e.Operator.String() + ")", bound
 	case stmt.ExprExists:
 		panic("stmttest: EXISTS has no text without the subqueries of its statement, which TermText takes")
+	case stmt.ExprIn:
+		text, bound := ExpressionText(e.Operands[0], args)
+		var elements []string
+		for _, o := range e.Operands[1:] {
+			element, elementArgs := ExpressionText(o, args)
+			elements, bound = append(elements, element), append(bound, elementArgs...)
+		}
+		return "(" + text + " " + e.Operator.String() + " (" + strings.Join(elements, ", ") + "))", bound
 	}
 	op := e.Kind.String()
 	if e.Kind == stmt.ExprCompare {
