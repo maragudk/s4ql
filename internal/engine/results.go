@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"iter"
@@ -139,12 +140,14 @@ func (b build) withoutTable(ctx context.Context, n *Project, v *Values) (source,
 			return nil, err
 		}
 	}
-	return &resultRows{src: oneRow{}, list: list}, nil
+	return &resultRows{src: oneRow{twice: b.how.bugs.noFromTwice}, list: list}, nil
 }
 
 // oneRow gives one row of no values, the row of a select without FROM, unless the context has ended.
-// It reads no table, so it has no scan.
-type oneRow struct{}
+// It reads no table, so it has no scan. twice is the planted bug noFromTwice.
+type oneRow struct {
+	twice bool
+}
 
 func (oneRow) scanned() *scan {
 	return nil
@@ -154,12 +157,16 @@ func (oneRow) columns() []Column {
 	return nil
 }
 
-func (oneRow) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+func (o oneRow) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
 		if err := ctx.Err(); err != nil {
 			yield(nil, err)
 			return
 		}
+		if !yield([]*s4qlpb.Value{}, nil) || !o.twice {
+			return
+		}
+		// The planted bug: the row again.
 		yield([]*s4qlpb.Value{}, nil)
 	}
 }
@@ -176,6 +183,8 @@ type resultList struct {
 	aliases map[string]bool
 	// inWhere is the first name of the WHERE that SQLite takes for an alias, or nil.
 	inWhere *stmt.Name
+	// bugs planted in the engine, for the tests of this package.
+	bugs bugs
 }
 
 // resultItem gives a column of the rows of a [resultList]: the column of the table at position, or
@@ -204,7 +213,7 @@ type resultItem struct {
 func newResultList(ctx context.Context, b build, p *Project, t *s4qlpb.CreateTable) (*resultList, error) {
 	of := columnPositions(t)
 	columns := tableColumns(t)
-	r := &resultList{results: p.Results, aliases: map[string]bool{}}
+	r := &resultList{results: p.Results, aliases: map[string]bool{}, bugs: b.how.bugs}
 	found := func(name stmt.Name) bool {
 		_, ok := of[name.Fold()]
 		return ok
@@ -223,7 +232,8 @@ func newResultList(ctx context.Context, b build, p *Project, t *s4qlpb.CreateTab
 			if !ok {
 				return nil, noSuchResultColumn(c.Column)
 			}
-			if c.Alias == (stmt.Name{}) {
+			if c.Alias == (stmt.Name{}) || r.bugs.aliasLost {
+				// With the planted bug aliasLost, also with an alias.
 				name = columns[position].Name
 			}
 			r.items = append(r.items, resultItem{position: position, key: -1})
@@ -251,7 +261,8 @@ func newResultList(ctx context.Context, b build, p *Project, t *s4qlpb.CreateTab
 			default:
 				return nil, internalError("a result column of a value of type %T", c.Value)
 			}
-			if c.Alias == (stmt.Name{}) {
+			if c.Alias == (stmt.Name{}) || r.bugs.aliasLost {
+				// With the planted bug aliasLost, also with an alias.
 				name = c.Text
 			}
 			r.items = append(r.items, item)
@@ -453,7 +464,12 @@ func (r *resultList) bind(b build, t *s4qlpb.CreateTable) error {
 		if it.arithmetic == nil {
 			continue
 		}
-		bound, err := bindExpression(t, it.arithmetic.Expression, b.args, b.limit, b.now)
+		e := it.arithmetic.Expression
+		if r.bugs.notNullIsNull && e.Kind == stmt.ExprIsNull {
+			// The planted bug: IS NOT NULL as IS NULL.
+			e.Operator = stmt.OpIsNull
+		}
+		bound, err := bindExpression(t, e, b.args, b.limit, b.now)
 		if err != nil {
 			return err
 		}
@@ -499,6 +515,10 @@ func (p *resultRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
 						return
 					}
 					out[i] = v.Proto()
+					if p.list.bugs.nullComparesZero && out[i].HasNull() && it.arithmetic.Expression.Kind == stmt.ExprCompare {
+						// The planted bug: NULL of a comparison as false.
+						out[i] = truth(false)
+					}
 				case it.value != nil:
 					out[i] = it.value
 				default:
@@ -533,6 +553,8 @@ type sortRows struct {
 	keys     []sortKey
 	primary  []int
 	backward bool
+	// bugs planted in the engine, for the tests of this package.
+	bugs bugs
 }
 
 func (s *sortRows) scanned() *scan {
@@ -546,6 +568,9 @@ func (s *sortRows) columns() []Column {
 func (s *sortRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
 		var all [][]*s4qlpb.Value
+		// late is the error of a key that the planted bug keyFailsLate gives after the rows.
+		var late error
+	rows:
 		for row, err := range s.src.rows(ctx) {
 			if err != nil {
 				yield(nil, err)
@@ -558,6 +583,11 @@ func (s *sortRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 					continue
 				}
 				v, err := k.item.bound.Eval(row)
+				if err != nil && s.bugs.keyFailsLate {
+					// The planted bug: the row is left out, and its error comes after the others.
+					late = cmp.Or(late, fromExpr(err))
+					continue rows
+				}
 				if err != nil {
 					yield(nil, fromExpr(err))
 					return
@@ -568,6 +598,10 @@ func (s *sortRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 		}
 		var failed error
 		slices.SortStableFunc(all, func(a, b []*s4qlpb.Value) int {
+			if s.bugs.unsortedAlias {
+				// The planted bug: the rows stay in the order of the access.
+				return 0
+			}
 			c, err := s.compare(a, b)
 			if err != nil && failed == nil {
 				failed = err
@@ -587,6 +621,9 @@ func (s *sortRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 				return
 			}
 		}
+		if late != nil {
+			yield(nil, late)
+		}
 	}
 }
 
@@ -597,7 +634,8 @@ func (s *sortRows) compare(a, b []*s4qlpb.Value) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		if k.descending {
+		if k.descending && !s.bugs.descAscends {
+			// The planted bug descAscends takes a descending key ascending.
 			c = -c
 		}
 		if c != 0 {
@@ -609,7 +647,8 @@ func (s *sortRows) compare(a, b []*s4qlpb.Value) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		if s.backward {
+		if s.backward && !s.bugs.tiesForward {
+			// The planted bug tiesForward breaks ties forward.
 			c = -c
 		}
 		if c != 0 {
