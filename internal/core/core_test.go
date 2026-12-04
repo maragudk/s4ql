@@ -283,8 +283,18 @@ func goqiteID() *s4qlpb.Expression {
 	return operation(s4qlpb.Operator_OPERATOR_CONCATENATE, constant("m_"), call(s4qlpb.Function_FUNCTION_LOWER, call(s4qlpb.Function_FUNCTION_HEX, constant([]byte{0x00, 0xff}))))
 }
 
-// trees are, for each type, defaults of the type that are an operation or a call. No tree is a
-// blob, so a column of type BLOB has none.
+// goqiteRandomID is the tree of goqite's id, `'m_' || lower(hex(randomblob(16)))`.
+func goqiteRandomID() *s4qlpb.Expression {
+	return operation(s4qlpb.Operator_OPERATOR_CONCATENATE, constant("m_"), call(s4qlpb.Function_FUNCTION_LOWER, call(s4qlpb.Function_FUNCTION_HEX,
+		call(s4qlpb.Function_FUNCTION_RANDOMBLOB, constant(16)))))
+}
+
+// goqiteTime is the tree of goqite's time, `strftime('%Y-%m-%dT%H:%M:%fZ')`.
+func goqiteTime() *s4qlpb.Expression {
+	return call(s4qlpb.Function_FUNCTION_STRFTIME, constant("%Y-%m-%dT%H:%M:%fZ"))
+}
+
+// trees are, for each type, defaults of the type that are an operation or a call.
 var trees = map[s4qlpb.Type][]*s4qlpb.Expression{
 	s4qlpb.Type_TYPE_INT: {
 		operation(s4qlpb.Operator_OPERATOR_ADD, constant(1), constant(2)),
@@ -303,6 +313,11 @@ var trees = map[s4qlpb.Type][]*s4qlpb.Expression{
 		goqiteID(),
 		call(s4qlpb.Function_FUNCTION_LOWER, call(s4qlpb.Function_FUNCTION_HEX, constant("it's é"))),
 		operation(s4qlpb.Operator_OPERATOR_CONCATENATE, constant(""), constant("'")),
+		goqiteRandomID(),
+		goqiteTime(),
+	},
+	s4qlpb.Type_TYPE_BLOB: {
+		call(s4qlpb.Function_FUNCTION_RANDOMBLOB, constant(4)),
 	},
 }
 

@@ -1002,6 +1002,15 @@ func TestEngine_defaultExpressions(t *testing.T) {
 			d.i.restart(empty, engine.Options{})
 			is.Equal(t, want, d.i.state(), fmt.Sprint("after a restart, with an empty cache: ", empty))
 		}
+		// After the restart, the instance computes a later default from its tree, with its own clock and
+		// its own stream, as a second instance that replays the log does.
+		later := time.Date(2031, 6, 7, 8, 9, 10, 11_000_000, time.UTC)
+		d.setClock(later)
+		drawn, _ := d.i.random.drawn()
+		is.Equal(t, `"m_9","2031-06-07T08:09:10.011Z","2031-06-07T08:09:10.011Z"`, strings.Join(both(t, d, "insert into q (id, queue, body) values ('m_9', 'jobs', x'05') returning id, created, timeout").rows, " "))
+		both(t, d, "insert into v (k) values (100) returning *")
+		got, _ := d.i.random.drawn()
+		is.Equal(t, drawn+2, got, "the defaults after the restart draw anew")
 	})
 
 	t.Run("should store NULL that strftime gives in a column that takes it, and give NOT NULL constraint failed for one that does not, also of an upsert, before UNIQUE", func(t *testing.T) {
