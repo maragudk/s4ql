@@ -143,10 +143,11 @@ const (
 	// text as long as the limit or longer, and at a %f or a %J, before which
 	// SQLite asks for room for the longest number that it may write there (19
 	// bytes for %f below 10 seconds and 20 from 10, and 25 for %J, or more
-	// before day 1). NULL comes before that error: a format with another
-	// specifier or with a % at its end gives NULL also where the text before
-	// it is too long. A specifier that a later SQLite adds, or another text of
-	// one, would change what a stored format gives, and is a new value.
+	// before day 1). NULL comes before that error: a format with a specifier
+	// that SQLite 3.54.1 does not have, or with a % at its end that is not
+	// part of a %%, gives NULL also where the text before it is too long. A
+	// specifier that a later SQLite adds, or another text of one, would change
+	// what a stored format gives, and is a new value.
 	Function_FUNCTION_STRFTIME Function = 3
 	// `randomblob(n)` of one argument, the length n, an integer: a blob of n
 	// bytes from the host's source of randomness, drawn anew at each
