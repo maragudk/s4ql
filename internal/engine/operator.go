@@ -2233,7 +2233,7 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		var conflictPositions []int
 		if p.Conflict != nil {
 			var err error
-			if conflictPositions, err = conflictNames(ctx, t, key, p.Conflict); err != nil {
+			if conflictPositions, err = conflictNames(ctx, t, key, p.Conflict, b); err != nil {
 				return nil, err
 			}
 		}
@@ -2283,7 +2283,7 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		if p.Conflict == nil {
 			return &i, nil
 		}
-		u := &upsert{insert: i, nothing: p.Conflict.Action == stmt.DoNothing}
+		u := &upsert{insert: i, nothing: p.Conflict.Action == stmt.DoNothing, bugs: b}
 		if !u.nothing {
 			// The row that the upsert proposes: its types, and then its defaults, which SQLite computes
 			// before the parts of DO UPDATE too.
@@ -2293,7 +2293,9 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 				}
 				return u.compute()
 			}
-			if u.set, u.where, err = (build{r: w, args: args, limit: limit, now: now, how: how}).doUpdate(ctx, w, t, p.Conflict, conflictPositions, row); err != nil {
+			// Of the planted bugs, DO UPDATE takes only its own, and none of those of an update.
+			planted := bugs{partsOnConflict: b.partsOnConflict}
+			if u.set, u.where, err = (build{r: w, args: args, limit: limit, now: now, how: how, bugs: planted}).doUpdate(ctx, w, t, p.Conflict, conflictPositions, row); err != nil {
 				return nil, err
 			}
 		}

@@ -799,14 +799,7 @@ func (g *Generator) conditions(given []stmt.Condition, random bool, table stmt.N
 		default:
 			w.Column = g.write(c.Column.Raw)
 		}
-		var spellings []string
-		for _, o := range operators {
-			if o.op == c.Operator {
-				spellings = o.spellings
-			}
-		}
-		switch {
-		case c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull:
+		if test {
 			g.gap(true)
 			g.keyword("is")
 			if c.Operator == stmt.OpIsNotNull {
@@ -815,11 +808,9 @@ func (g *Generator) conditions(given []stmt.Condition, random bool, table stmt.N
 			}
 			g.gap(true)
 			g.keyword("null")
-		case spellings == nil:
-			panic(fmt.Sprintf("stmttest: no operator %v", c.Operator))
-		default:
+		} else {
 			g.gap(false)
-			g.punct(spellings[g.r.IntN(len(spellings))])
+			g.punct(g.spelling(c.Operator))
 			g.gap(false)
 			w.Value, args = g.conditionValue(random, table, c.Value, !subject, args)
 		}

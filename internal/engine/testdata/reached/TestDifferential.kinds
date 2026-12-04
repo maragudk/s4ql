@@ -1077,4 +1077,7 @@
 30	reached: listed: a select sorted by an alias of an expression
 52	reached: listed: a select without FROM
 171	reached: listed: no row
-98	reached: listed: rows
+# Lowered from 98 to 58 on 2026-12-04, a third of the total of 176 in the recount then, when
+# selects without FROM stopped counting under "listed: rows" (they still count under "listed: a
+# select without FROM").
+58	reached: listed: rows

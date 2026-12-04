@@ -147,6 +147,15 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 		return fmt.Sprintf("%q with %#v: the instance gives %v, and the other instance %v", c.Src, c.Args, got, all)
 	}
 	want := o.run(t, c.Src, args...)
+	flattened := false
+	if want.err == tooBig && got.err != tooBig && got.err != evaluationError && p.i.limit > 0 {
+		is.Equal(t, "", o.run(t, "rollback to s4ql_listed").err)
+		o.setChanges(t, before)
+		if flatSrc, flatArgs, ok := p.listedFlatten(c, s, args, computed); ok {
+			want = o.run(t, flatSrc, flatArgs...)
+			flattened = true
+		}
+	}
 	if got.err != "" {
 		// SQLite's count of changes after its failure, which one that comes while it steps sets to 0,
 		// stays after the rollback of what it changed, where the engine gives SQLite's error; after an
@@ -183,7 +192,40 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 	if changes != i.changes {
 		return fmt.Sprintf("%q: SQLite counts %v changes, and the engine's results %v", c.Src, changes, i.changes)
 	}
+	if flattened {
+		p.count("listed: a write with a sorted subquery run with its values, as SQLite gives string or blob too big")
+	}
 	return ""
+}
+
+// listedFlatten replaces every subquery of the write s in c.Src with its verified value (EXISTS
+// from [pair.subqueryOutcomes], scalar from computed) through [subqueryCall.flatten], where s has a
+// sorted subquery. SQLite can then run the outer write under its length limit when an unflattened
+// sorted subquery hits SQLite's sorter record limit.
+func (p *pair) listedFlatten(c stmttest.Call, s stmt.Statement, args []any, computed []*s4qlpb.Value) (string, []any, bool) {
+	subs := subqueriesIn(s)
+	if !slices.ContainsFunc(subs, func(q stmt.Select) bool { return q.OrderBy != nil }) {
+		return "", nil, false
+	}
+	vals := make([]*s4qlpb.Value, len(subs))
+	scalars := 0
+	for j, q := range subs {
+		if hasExistsAt(s, j) {
+			vs, failures := p.subqueryOutcomes(c, s, j, q, args, false)
+			if failures != nil || len(vs) != 1 {
+				return "", nil, false
+			}
+			vals[j] = s4qlpb.Value_builder{Integer: new(map[string]int64{"0": 0, "1": 1}[vs[0]])}.Build()
+			continue
+		}
+		if computed == nil || scalars >= len(computed) {
+			return "", nil, false
+		}
+		vals[j] = computed[scalars]
+		scalars++
+	}
+	flatSrc, flatArgs := (&subqueryCall{s: s, src: c.Src, args: args}).flatten(vals)
+	return flatSrc, flatArgs, true
 }
 
 // plainTooLong reports whether an argument or a bare literal (outside an expression) of the write s
@@ -749,8 +791,11 @@ func (p *pair) listedRows(c stmttest.Call, f *stmt.Select, args []any, a answer)
 		if rows.err != "" || want.err != "" {
 			t.Fatalf("%q: the walk of the select list: %v%v", c.Src, rows.err, want.err)
 		}
+		if why := p.listedGiven(c, a, rw, rows.rows, want.rows, limit, false); why != "" {
+			return why
+		}
 		p.count("listed: a select without FROM")
-		return p.listedGiven(c, a, rw, rows.rows, want.rows, limit)
+		return ""
 	}
 	if a.access == nil {
 		return "the engine reports no access of a query that failed on no subquery"
@@ -820,7 +865,7 @@ func (p *pair) listedRows(c stmttest.Call, f *stmt.Select, args []any, a answer)
 		if want.err != "" {
 			t.Fatalf("%q: the rows of the select list: %v", c.Src, want.err)
 		}
-		return p.listedGiven(c, a, rw, codes, want.rows, limit)
+		return p.listedGiven(c, a, rw, codes, want.rows, limit, true)
 	}
 	// The keys of every row that the WHERE holds for, in the order of the access, before any row.
 	keyCodes, keyArgs := rw.Values(keys, args)
@@ -830,11 +875,23 @@ func (p *pair) listedRows(c stmttest.Call, f *stmt.Select, args []any, a answer)
 	}
 	for _, row := range walked.rows {
 		w, k, _ := strings.Cut(row, ",")
-		for _, code := range []string{w, k} {
-			if code != "null" && code != "0" {
-				p.count("listed: a key of the sort failed")
-				return p.listedGiven(c, a, rw, []string{code}, nil, -1)
+		if w != "null" && w != "0" {
+			return p.listedGiven(c, a, rw, []string{w}, nil, -1, true)
+		}
+		if k != "null" && k != "0" {
+			number, err := strconv.Atoi(k)
+			if err != nil {
+				t.Fatalf("%q: a code %q of the walk", c.Src, k)
 			}
+			f := rw.Failure(number)
+			if !gave(a, &f) {
+				return fmt.Sprintf("by the rules of order a key of the sort fails first, %v", f)
+			}
+			if c.Query && len(a.before) > 0 {
+				return fmt.Sprintf("the engine gives the rows %v before a key of the sort fails", a.before)
+			}
+			p.count("listed: a key of the sort failed")
+			return ""
 		}
 	}
 	var by []string
@@ -864,15 +921,19 @@ func (p *pair) listedRows(c stmttest.Call, f *stmt.Select, args []any, a answer)
 	if want.err != "" {
 		t.Fatalf("%q: the rows of the select list: %v", c.Src, want.err)
 	}
+	if why := p.listedGiven(c, a, rw, rows.rows, want.rows, limit, true); why != "" {
+		return why
+	}
 	p.count("listed: a select sorted by an alias of an expression")
-	return p.listedGiven(c, a, rw, rows.rows, want.rows, limit)
+	return ""
 }
 
 // listedGiven judges the answer a to the call c of a select whose rows, in the order in which they
 // are given, have the codes of the walk rw, "null" for a row whose result columns all succeed, and
 // otherwise the code of its first failure, which ends the walk, and the texts want, up to the LIMIT
-// of limit rows, or none where it is negative.
-func (p *pair) listedGiven(c stmttest.Call, a answer, rw *stmttest.RowWalk, codes, want []string, limit int64) string {
+// of limit rows, or none where it is negative. When hasTable is true, a succeeding select is counted
+// under "listed: no row" or "listed: rows".
+func (p *pair) listedGiven(c stmttest.Call, a answer, rw *stmttest.RowWalk, codes, want []string, limit int64, hasTable bool) string {
 	for n, code := range codes {
 		if limit >= 0 && int64(n) >= limit {
 			break
@@ -903,8 +964,13 @@ func (p *pair) listedGiven(c stmttest.Call, a answer, rw *stmttest.RowWalk, code
 	if c.Query && !slices.Equal(a.rows, want) {
 		return fmt.Sprintf("the engine gives the rows %v, and the rules, in their order, %v", a.rows, want)
 	}
-	p.count(map[bool]string{true: "listed: no row", false: "listed: rows"}[len(want) == 0])
-	return p.listedColumns(c, a)
+	if why := p.listedColumns(c, a); why != "" {
+		return why
+	}
+	if hasTable {
+		p.count(map[bool]string{true: "listed: no row", false: "listed: rows"}[len(want) == 0])
+	}
+	return ""
 }
 
 // accessRange of the access a, whose key is key, of the table ct: the conditions, after " where ",
@@ -1100,5 +1166,98 @@ func TestPair_selectList(t *testing.T) {
 		}))
 		is.True(t, p.listedTooBig)
 		is.True(t, y["reached: "+writeOrderLongRecord] > 0)
+	})
+
+	t.Run("should handle SQLite sorter string or blob too big on an unflattened sorted subquery in checkListed", func(t *testing.T) {
+		y := tally{}
+		p := newPair(t, newInstanceLimited(t, engine.Options{}, nil, 1000), y)
+		bigA := strings.Repeat("a", 990)
+		bigB := strings.Repeat("b", 990)
+		for _, src := range []string{
+			"create table t (k int primary key, b text, c real) strict, without rowid",
+			"insert into t values (1, '" + bigA + "', 4.0)",
+			"insert into t values (2, '" + bigB + "', 5.0)",
+		} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
+		}
+
+		// Confirm SQLite itself hits sorter string or blob too big on the unflattened DELETE.
+		delSrc := "delete from t where exists (select '' from t) and k <= (select k from t order by b asc, c desc, k desc limit ?)"
+		is.Equal(t, "", p.o.run(t, "savepoint check_sobig").err)
+		is.Equal(t, tooBig, p.o.run(t, delSrc, int64(1)).err)
+		is.Equal(t, "", p.o.run(t, "rollback to check_sobig").err)
+		is.Equal(t, "", p.o.run(t, "release check_sobig").err)
+
+		// s4ql sorts in Go and succeeds; checkListed must accept it and keep SQLite's table and changes in sync.
+		is.Equal(t, "", p.step(stmttest.Call{Src: delSrc, Args: []any{int64(1)}}))
+		is.Equal(t, int64(1), p.i.changes)
+		is.Equal(t, "", p.step(stmttest.Call{Src: "select k from t order by k", Query: true}))
+		is.EqualSlice(t, []string{"2"}, p.last.rows)
+
+		// UPDATE with a sorted subquery exceeding SQLite's sorter limit also succeeds and stays in sync.
+		upSrc := "update t set c = 6.0 where exists (select '' from t) and k = (select k from t order by b asc, c desc, k desc limit ?)"
+		is.Equal(t, "", p.o.run(t, "savepoint check_up_sobig").err)
+		is.Equal(t, tooBig, p.o.run(t, upSrc, int64(1)).err)
+		is.Equal(t, "", p.o.run(t, "rollback to check_up_sobig").err)
+		is.Equal(t, "", p.o.run(t, "release check_up_sobig").err)
+		is.Equal(t, "", p.step(stmttest.Call{Src: upSrc, Args: []any{int64(1)}}))
+		is.Equal(t, int64(1), p.i.changes)
+		is.Equal(t, "", p.step(stmttest.Call{Src: "select c from t where k = 2", Query: true}))
+		is.EqualSlice(t, []string{"real 6"}, p.last.rows)
+		is.Equal(t, 2, y["reached: listed: a write with a sorted subquery run with its values, as SQLite gives string or blob too big"])
+	})
+
+	t.Run("should count listed sort-key failures, expression-alias sorts, and selects without FROM accurately", func(t *testing.T) {
+		newSetUp := func(t *testing.T) (*pair, tally) {
+			t.Helper()
+			y := tally{}
+			p := newPair(t, newInstance(t, engine.Options{}), y)
+			for _, src := range []string{
+				"create table t (k int primary key, a int, b int) strict, without rowid",
+				"insert into t values (1, 1, 0)",
+				"insert into t values (2, 1, 1)",
+			} {
+				is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
+			}
+			return p, y
+		}
+
+		t.Run("select without FROM does not count under listed: rows", func(t *testing.T) {
+			p, y := newSetUp(t)
+			is.Equal(t, "", p.step(stmttest.Call{Src: "select 1", Query: true, Supported: true}))
+			is.Equal(t, 2, y["reached: listed: a select without FROM"])
+			is.Equal(t, 0, y["reached: listed: rows"])
+			is.Equal(t, "", p.step(stmttest.Call{Src: "select 7 / (2 - 2)", Query: true, Supported: true}))
+			is.Equal(t, 4, y["reached: listed: a select without FROM"])
+			is.Equal(t, 2, y["reached: listed: a failure at the first row"])
+			is.Equal(t, 0, y["reached: listed: rows"])
+		})
+
+		t.Run("WHERE failure on an expression-alias sort is not counted as a sort-key failure", func(t *testing.T) {
+			p, y := newSetUp(t)
+			is.Equal(t, "", p.step(stmttest.Call{Src: "select a + 1 as e from t where 1 / b = 1 order by e", Query: true, Supported: true}))
+			is.Equal(t, 0, y["reached: listed: a key of the sort failed"])
+			is.Equal(t, 2, y["reached: listed: a failure at the first row"])
+		})
+
+		t.Run("sort-key failure is not double-counted under a failure at the first row", func(t *testing.T) {
+			p, y := newSetUp(t)
+			is.Equal(t, "", p.step(stmttest.Call{Src: "select 1 / b as e from t order by e", Query: true, Supported: true}))
+			is.Equal(t, 2, y["reached: listed: a key of the sort failed"])
+			is.Equal(t, 0, y["reached: listed: a failure at the first row"])
+		})
+
+		t.Run("listedExec does not double-count expression-alias sort on a failing first direction", func(t *testing.T) {
+			p, y := newSetUp(t)
+			execSrc := "select a + 0 as e, 1 / b, 9223372036854775807 + b from t order by e"
+			p.i.e.SetPath(engine.Path{Backward: true})
+			defer p.i.e.SetPath(engine.Path{})
+			execAns := p.i.execValues(execSrc, nil)
+			is.Equal(t, evaluationError, execAns.err)
+			s, err := stmt.Check(execSrc)
+			is.NotError(t, err)
+			is.Equal(t, "", p.listedExec(stmttest.Call{Src: execSrc}, s.(*stmt.Select), nil, execAns, p.i))
+			is.Equal(t, 1, y["reached: listed: a select sorted by an alias of an expression"])
+		})
 	})
 }
