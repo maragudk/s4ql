@@ -222,6 +222,51 @@ type bugs struct {
 	// anyTarget makes an upsert take a target of other columns than the primary key as if it were the
 	// key, where SQLite refuses it.
 	anyTarget bool
+	// unsortedAlias makes a query with an ORDER BY of an alias of an expression compute the keys of its
+	// rows and give the rows in the order of its access, without the sort.
+	unsortedAlias bool
+	// descAscends makes the sort of a query by an alias of an expression take each key of its ORDER BY
+	// ascending, also where it is descending.
+	descAscends bool
+	// tiesForward makes the sort of a query by an alias of an expression give the rows that tie in the
+	// order of the primary key, also where the scan runs backward, where they come in its reverse.
+	tiesForward bool
+	// listBeforeLimit makes a query with a LIMIT and expressions in its select list compute the
+	// expressions of every row that its access gives before the LIMIT cuts the rows, so that an
+	// expression that fails on a row after the last that it gives fails the query, before its first
+	// row.
+	listBeforeLimit bool
+	// keyFailsLate makes the sort of a query by an alias of an expression leave out a row whose key
+	// fails, give the other rows sorted, and give the error of the key after them, where it comes
+	// before the first row.
+	keyFailsLate bool
+	// nullComparesZero makes a comparison as a result column give 0 where a side is NULL, as a
+	// condition that is not true, where it gives NULL.
+	nullComparesZero bool
+	// notNullIsNull makes IS NOT NULL as a result column give what IS NULL gives.
+	notNullIsNull bool
+	// existsAlways makes EXISTS give 1 also where no row of its table passes its WHERE.
+	existsAlways bool
+	// existsComputesList makes EXISTS compute its select list on the first row that passes its WHERE,
+	// so that an expression of it that fails there fails the statement, where SQLite computes none.
+	existsComputesList bool
+	// existsReadsOn makes EXISTS read every row of its access, past the first that passes its WHERE, so
+	// that an evaluation error of a row after that one fails the statement.
+	existsReadsOn bool
+	// limitZeroComputes makes a select with LIMIT 0 compute its subqueries, where it computes none.
+	limitZeroComputes bool
+	// subqueriesReversed makes a statement compute its subqueries in the reverse of the order of the
+	// text, so that of two that fail the last in the text gives its error.
+	subqueriesReversed bool
+	// existsAgain makes an update or a delete with EXISTS in its WHERE compute its subqueries again after
+	// each row that it changes, so that an EXISTS sees the rows as the statement left them, where it is
+	// computed once, before the statement changes a row.
+	existsAgain bool
+	// noFromTwice makes a select without FROM give its one row twice.
+	noFromTwice bool
+	// aliasLost makes a result column with an alias take the name that it has without one: the name of
+	// its column, or the text of its value.
+	aliasLost bool
 }
 
 // ofText reports whether a bug is planted that needs the text of several statements that
@@ -428,6 +473,49 @@ func (s *sortedAfter) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error
 			}
 			return 0
 		})
+		for _, row := range rows {
+			if !yield(row, nil) {
+				return
+			}
+		}
+	}
+}
+
+// listedAll gives the rows of its source, which it reads to their end first, after it computes the
+// expressions of the select list of its list on each, and fails at the first that fails: the planted
+// bug listBeforeLimit, whose source is that of a [limit].
+type listedAll struct {
+	src  source
+	list *resultList
+}
+
+func (l *listedAll) columns() []Column {
+	return l.src.columns()
+}
+
+func (l *listedAll) scanned() *scan {
+	return l.src.scanned()
+}
+
+func (l *listedAll) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		var rows [][]*s4qlpb.Value
+		for row, err := range l.src.rows(ctx) {
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			for _, it := range l.list.items {
+				if it.bound == nil || it.key >= 0 {
+					continue
+				}
+				if _, err := it.bound.Eval(row); err != nil {
+					yield(nil, fromExpr(err))
+					return
+				}
+			}
+			rows = append(rows, row)
+		}
 		for _, row := range rows {
 			if !yield(row, nil) {
 				return

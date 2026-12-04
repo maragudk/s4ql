@@ -439,6 +439,21 @@ var plantable = map[string]func(b *bugs){
 	"returnProposed":        func(b *bugs) { b.returnProposed = true },
 	"partsOnConflict":       func(b *bugs) { b.partsOnConflict = true },
 	"anyTarget":             func(b *bugs) { b.anyTarget = true },
+	"unsortedAlias":         func(b *bugs) { b.unsortedAlias = true },
+	"descAscends":           func(b *bugs) { b.descAscends = true },
+	"tiesForward":           func(b *bugs) { b.tiesForward = true },
+	"listBeforeLimit":       func(b *bugs) { b.listBeforeLimit = true },
+	"keyFailsLate":          func(b *bugs) { b.keyFailsLate = true },
+	"nullComparesZero":      func(b *bugs) { b.nullComparesZero = true },
+	"notNullIsNull":         func(b *bugs) { b.notNullIsNull = true },
+	"existsAlways":          func(b *bugs) { b.existsAlways = true },
+	"existsComputesList":    func(b *bugs) { b.existsComputesList = true },
+	"existsReadsOn":         func(b *bugs) { b.existsReadsOn = true },
+	"limitZeroComputes":     func(b *bugs) { b.limitZeroComputes = true },
+	"subqueriesReversed":    func(b *bugs) { b.subqueriesReversed = true },
+	"existsAgain":           func(b *bugs) { b.existsAgain = true },
+	"noFromTwice":           func(b *bugs) { b.noFromTwice = true },
+	"aliasLost":             func(b *bugs) { b.aliasLost = true },
 }
 
 // The names of the event and of its attributes, for the tests of the telemetry.
