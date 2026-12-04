@@ -140,6 +140,52 @@ func DefaultMessage(table, column string, f Failure) string {
 	return fmt.Sprintf("%v in the DEFAULT of the column %v.%v", strings.TrimSuffix(e.Error(), " (at offset 0)"), table, column)
 }
 
+// JustifyDefault the evaluation error of the failure f of the default of the column c, which SQLite
+// keeps as the text c.Default, and from which the statement pass reads the expression e, as
+// [DefaultExpression] reads it and [DefaultFailure] finds f from SQLite's results of the operators
+// of e: what is wrong with it, or "". It ties the failure to SQLite's own reading of the text, in
+// one query, which SQLite may refuse with the error:
+//
+//   - SQLite reads the text as the pass reads it: its value of the text and its value of e, as
+//     [ExpressionText] writes it, are the same, of the same type.
+//   - SQLite's value of the text is one that s4ql refuses, by the rule of SQLite's answer or an
+//     error. Of a column of integers it is a real or NULL, since an integer result that leaves 64
+//     bits becomes a real in SQLite, a division by zero is NULL, and no later operator of integers
+//     makes either an integer again. Of a column of reals it is NULL for a division by zero; for an
+//     overflow or a real result that is not finite it may be any real, since a later operator can
+//     make the real of the quirk finite again, as `1 / (1e308 * 10.0)` is 0.0, so the quirk of the
+//     operator of f, which SQLite showed on e, justifies it. A default of text has no arithmetic,
+//     and none of a blob is an expression, so neither has an evaluation error.
+//
+// query is that of [FirstFailure].
+func JustifyDefault(c TableColumn, e stmt.Expression, f Failure, query func(src string, args []any) ([]string, error)) (string, error) {
+	text, args := ExpressionText(e, nil)
+	// The text of the default may end in a line comment, so its line ends before the parenthesis.
+	rows, err := query("select case when not (typeof(a) = typeof(b) and a is b) then 0 when a is null then 1 when typeof(a) = 'real' then 2 else 3 end"+
+		" from (select ("+c.Default+"\n) as a, ("+text+") as b)", args)
+	if err != nil {
+		return "", err
+	}
+	if len(rows) != 1 {
+		return "", fmt.Errorf("the rows %q of the value of a default", rows)
+	}
+	class := ColumnClass(c.Type)
+	switch rows[0] {
+	case "0":
+		return fmt.Sprintf("SQLite reads the default (%v) of the column %v otherwise than the statement pass, as %v", c.Default, c.Name, text), nil
+	case "1":
+		if class == "integer" || class == "real" {
+			return "", nil
+		}
+	case "2":
+		if class == "integer" || class == "real" && f.Kind != expr.ErrDivisionByZero {
+			return "", nil
+		}
+	}
+	what := map[string]string{"1": "NULL", "2": "a real", "3": "a value that is neither NULL nor a real"}[rows[0]]
+	return fmt.Sprintf("SQLite computes the default (%v) of the column %v of type %v to %v, which s4ql does not refuse with %v", c.Default, c.Name, c.Type, what, f.Kind), nil
+}
+
 // IsDefaultMessage reports whether message is that of s4ql's evaluation error of the default of some
 // column, as [DefaultMessage] writes it.
 func IsDefaultMessage(message string) bool {

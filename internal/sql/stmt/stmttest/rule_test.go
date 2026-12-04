@@ -968,6 +968,73 @@ func TestDefaultFailure(t *testing.T) {
 	})
 }
 
+func TestJustifyDefault(t *testing.T) {
+	read := func(t *testing.T, c stmttest.TableColumn) stmt.Expression {
+		t.Helper()
+		e, ok := stmttest.DefaultExpression(c.Type, c.Default)
+		is.True(t, ok, c.Default)
+		return e
+	}
+	overflow := stmttest.Failure{Kind: expr.ErrOverflow, Op: stmt.ExprAdd}
+	zero := stmttest.Failure{Kind: expr.ErrDivisionByZero, Op: stmt.ExprDivide}
+	infinite := stmttest.Failure{Kind: expr.ErrNotFinite, Op: stmt.ExprMultiply}
+
+	t.Run("should justify an evaluation error where SQLite computes the text of the default to a value that s4ql refuses", func(t *testing.T) {
+		for _, c := range []struct {
+			column stmttest.TableColumn
+			f      stmttest.Failure
+		}{
+			{stmttest.TableColumn{Name: "v", Type: "INT", Default: "9223372036854775807 + 1"}, overflow},
+			{stmttest.TableColumn{Name: "v", Type: "INTEGER", Default: "1 / (9223372036854775807 + 1) -- c"}, overflow},
+			{stmttest.TableColumn{Name: "v", Type: "INT", Default: "(9223372036854775807 + 1) / (1 - 1)"}, overflow},
+			{stmttest.TableColumn{Name: "v", Type: "INT", Default: "1 / (2 - 2)"}, zero},
+			{stmttest.TableColumn{Name: "v", Type: "REAL", Default: "1.5 / (1 - 1)"}, zero},
+			{stmttest.TableColumn{Name: "v", Type: "REAL", Default: "1e308 * 10.0"}, infinite},
+			// A later operator makes the infinity finite, and NULL of a NaN.
+			{stmttest.TableColumn{Name: "v", Type: "REAL", Default: "1 / (1e308 * 10.0)"}, infinite},
+			{stmttest.TableColumn{Name: "v", Type: "REAL", Default: "1e308 * 10.0 - 1e308 * 10.0"}, infinite},
+			{stmttest.TableColumn{Name: "v", Type: "REAL", Default: "(9223372036854775807 + 1) * 0.5"}, overflow},
+		} {
+			why, err := stmttest.JustifyDefault(c.column, read(t, c.column), c.f, walkQuery(t))
+			is.NotError(t, err, c.column.Default)
+			is.Equal(t, "", why, c.column.Default)
+		}
+	})
+
+	t.Run("should not justify it where SQLite computes a value that s4ql does not refuse, or reads the text otherwise than the pass", func(t *testing.T) {
+		smallest := stmttest.TableColumn{Name: "v", Type: "INT", Default: "-9223372036854775807 - 1"}
+		// The pass's reading of the subtraction with its operands the other way around.
+		turned := read(t, smallest)
+		turned.Operands[0], turned.Operands[1] = turned.Operands[1], turned.Operands[0]
+		for _, c := range []struct {
+			column stmttest.TableColumn
+			e      stmt.Expression
+			f      stmttest.Failure
+			why    string
+		}{
+			{smallest, read(t, smallest), overflow, "to a value that is neither NULL nor a real"},
+			{smallest, turned, overflow, "otherwise than the statement pass"},
+			{stmttest.TableColumn{Name: "v", Type: "REAL", Default: "1.5 * 2"}, stmt.Expression{}, zero, "to a real"},
+			{stmttest.TableColumn{Name: "v", Type: "REAL", Default: "(9223372036854775807 + 1) * 0.5"}, stmt.Expression{}, zero, "to a real"},
+			{stmttest.TableColumn{Name: "v", Type: "TEXT", Default: "'a' || 'b'"}, stmt.Expression{}, overflow, "to a value that is neither NULL nor a real"},
+		} {
+			e := c.e
+			if !e.Present() {
+				e = read(t, c.column)
+			}
+			why, err := stmttest.JustifyDefault(c.column, e, c.f, walkQuery(t))
+			is.NotError(t, err, c.column.Default)
+			is.True(t, why != "" && strings.Contains(why, c.why), c.column.Default+": "+why)
+		}
+	})
+
+	t.Run("should give the error of a query that SQLite refuses", func(t *testing.T) {
+		c := stmttest.TableColumn{Name: "v", Type: "INT", Default: "1 / (1 - 1)"}
+		_, err := stmttest.JustifyDefault(c, read(t, c), zero, func(string, []any) ([]string, error) { return nil, errors.New("refused") })
+		is.True(t, err != nil)
+	})
+}
+
 func TestIsDefaultMessage(t *testing.T) {
 	t.Run("should take the message of an evaluation error of a default, and no other", func(t *testing.T) {
 		for message, want := range map[string]bool{

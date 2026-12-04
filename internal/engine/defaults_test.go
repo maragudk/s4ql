@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -963,7 +964,9 @@ const excusedDefault = "insert that computes a default, checked against s4ql's r
 //     key, and DO UPDATE, so the statement is run in SQLite for it; and for every other failure the
 //     evaluation error of that kind and operator, naming that column, whatever the parts of DO UPDATE
 //     and whatever SQLite does, which stores a real, NULL, or an infinity, or fails with an error of
-//     their type.
+//     their type. SQLite's own value of the text of the default must justify it, as
+//     [stmttest.JustifyDefault] says: SQLite reads the text as the pass does, and computes it to a
+//     value that s4ql refuses.
 //   - Where no default fails, the engine must give no error of a default, and every other rule of
 //     the pair judges the call.
 //
@@ -1018,6 +1021,18 @@ func (p *pair) checkDefault(c stmttest.Call, s *stmt.Insert, args []any, got ans
 		}
 		return excusedDefault, ""
 	}
+	// The failure is SQLite's: it reads the text of the default as the pass does, and computes it to a
+	// value that s4ql refuses.
+	at := slices.IndexFunc(columns, func(c stmttest.TableColumn) bool { return c.Name == column })
+	e, _ := stmttest.DefaultExpression(columns[at].Type, columns[at].Default)
+	why, err := stmttest.JustifyDefault(columns[at], e, *due, p.walkQuery(nil))
+	switch {
+	case err != nil:
+		p.count(writeOrderRefused)
+		return "", ""
+	case why != "":
+		return excusedDefault, fmt.Sprintf("%q with the arguments %#v: the engine gives %v (%q), and %v", c.Src, args, got, got.message, why)
+	}
 	if got.dflt == nil || got.dflt.Table != table || got.dflt.Column != column || got.dflt.Err.Kind != due.Kind || got.dflt.Err.Op.String() != due.Op.String() || got.dflt.Error() != stmttest.DefaultMessage(table, column, *due) {
 		return excusedDefault, fmt.Sprintf("%q with the arguments %#v: the engine gives %v (%q), and by the rules the default of the column %v.%v fails first: %v in %v", c.Src, args, got, got.message, table, column, due.Kind, due.Op)
 	}
@@ -1032,6 +1047,9 @@ func TestPair_defaults(t *testing.T) {
 		"create table d (k int primary key, s text default ('a' || lower('B')), n int not null, c text) strict, without rowid",
 		"create table o (k int primary key, a int default (9223372036854775807 + 1), z int not null default (1 / (2 - 2)), n int not null, c text) strict, without rowid",
 		"create table l (k int primary key, a text default (" + long + "), n int not null, c text) strict, without rowid",
+		// The smallest integer, which no evaluation error of the default may give, whatever the pass
+		// reads.
+		"create table s (k int primary key, v int default (-9223372036854775807 - 1), n int not null) strict, without rowid",
 		"insert into d (k, n) values (1, 1)",
 		"insert into l (k, a, n) values (1, 'a', 1)",
 	}
@@ -1085,6 +1103,8 @@ func TestPair_defaults(t *testing.T) {
 			{Src: "insert into o (k, n) values (3, 1) returning nosuch"},
 			{Src: "insert into o (k, n, nosuch) values (3, 1, 2)"},
 			{Src: "insert into l (k, a, n) values (2, 'a', null)"},
+			{Src: "insert into s (k) values (1)"},
+			{Src: "insert into s (k, n) values (1, 1) returning v"},
 			// An upsert with DO UPDATE gives the refusals of its parts and of its row in an order of its own,
 			// before a default is computed.
 			{Src: "insert into d (k, n, c) values (4, 1, 3) on conflict (k) do update set n = 'x'"},
