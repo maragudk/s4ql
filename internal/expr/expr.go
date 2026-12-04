@@ -541,7 +541,8 @@ func (x *Program) sortOf(i int32, types []Type) sort {
 type Env struct {
 	// Now gives the time of the statement, which every call of strftime reads.
 	Now func() time.Time
-	// Random fills p with random bytes, at each call of randomblob, for each row.
+	// Random fills p with random bytes, at each call of randomblob, for each row. It keeps no
+	// reference to p after it returns, since the blob of the call is p.
 	Random func(p []byte)
 }
 

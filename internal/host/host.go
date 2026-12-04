@@ -53,6 +53,7 @@ type Host interface {
 	Uint64() uint64
 
 	// Random fills p with random bytes. In production they are unpredictable, as for [Host.Uint64].
+	// It keeps no reference to p after it returns.
 	Random(p []byte)
 
 	// Buggify reports whether to do something legal but unusual at the point named site, such as

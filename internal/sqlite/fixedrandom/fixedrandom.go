@@ -1,17 +1,11 @@
-// Package fixedrandom gives the bytes of randomblob as a pure function of their number, for tests that
-// compare a statement with randomblob exactly: in Go, by [Fill] and a host whose random bytes they
-// are, [Host]; and in C, in the fixedrandom.h of the binding, as a function that the oracles of the
-// tests register as randomblob in place of SQLite's, which
-// [maragu.dev/s4ql/internal/sqlite.Conn.AddTestRandomblob] does for the binding. Both give the same bytes for the same number, so s4ql and SQLite give one
-// value for every call. The function mixes the number into every byte, so that blobs of two lengths
-// differ, and is no source of randomness.
+// Package fixedrandom gives the bytes of a blob of randomblob as a pure function of its length, for
+// tests that compare a statement with randomblob exactly. The fixedrandom.h of
+// [maragu.dev/s4ql/internal/sqlite] gives the same bytes in C, and the two must stay the same. The
+// function mixes the length into every byte, so that blobs of two lengths differ, and is no source of
+// randomness.
 package fixedrandom
 
-import (
-	"encoding/binary"
-
-	"maragu.dev/s4ql/internal/host"
-)
+import "encoding/binary"
 
 // Fill p with the bytes of a blob of len(p) bytes, as s4ql_fixed_bytes of fixedrandom.h gives them:
 // byte i is byte i % 8, the least significant first, of the number of the chunk i / 8, which mixes
@@ -27,15 +21,4 @@ func Fill(p []byte) {
 		binary.LittleEndian.PutUint64(b[:], z)
 		copy(p[chunk*8:], b[:])
 	}
-}
-
-// Host is a [host.Host] whose random bytes are those of [Fill], and whose other methods are those of
-// the host that it holds.
-type Host struct {
-	host.Host
-}
-
-// Random fills p as [Fill] does.
-func (Host) Random(p []byte) {
-	Fill(p)
 }

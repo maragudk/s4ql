@@ -34,12 +34,3 @@ func TestFill(t *testing.T) {
 		is.True(t, !bytes.Equal(p[8:], make([]byte, 5)))
 	})
 }
-
-func TestHost_Random(t *testing.T) {
-	t.Run("should fill as Fill does", func(t *testing.T) {
-		want, got := make([]byte, 16), make([]byte, 16)
-		fixedrandom.Fill(want)
-		fixedrandom.Host{}.Random(got)
-		is.True(t, bytes.Equal(want, got))
-	})
-}
