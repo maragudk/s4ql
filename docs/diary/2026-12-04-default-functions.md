@@ -1,0 +1,213 @@
+# Diary: `strftime` and `randomblob` in a DEFAULT
+
+The follow-up of `default (expression)` (pull request #323, branch `default-expression`) that joins it with `strftime` (#311) and `randomblob` (#324), so that goqite's declarations work as written: `id text primary key default ('m_' || lower(hex(randomblob(16))))` and `created`, `updated`, and `timeout` as `text not null default (strftime('%Y-%m-%dT%H:%M:%fZ'))`. The branch `default-functions` is stacked on `default-expression`.
+
+## Step 1: the merge of main
+
+**Author:** default-functions builder
+
+### Prompt Context
+
+**Verbatim prompt:** the lead's brief, quoted here where it says what to build; the parts on how to work, the docs to read, and the report are abridged.
+
+"**Your branch is stacked on an open pull request.** Pull request #323 (branch `default-expression`: `default (expression)` on a column, stored as a tree in the commit format) is reviewed and ready, and waits only for the product owner to read its format change. Your work builds on it. First: `git fetch origin`, then `git checkout -B default-functions origin/default-expression`, then `git merge origin/main` (`main` has since got the functions `strftime` in #311 and `randomblob` in #324, the simulation's planted bugs in #320 and #325, and more; resolve the conflicts so that both sides hold completely, reading both before you choose). Commit that merge on its own, check it ...
+
+The milestone is to run the web framework glue with the queue goqite on s4ql. ... All three parts exist now: defaults that are expressions, `strftime` of the current time, and `randomblob`. Today both functions are refused in a default ("function that a DEFAULT does not take"). You join them. For the diary's prompt context: the product owner, Markus, agreed on 2026-12-02 to the order of features: "Leave out count(*) for now, otherwise agreed"; and on 2026-12-03, asked whether a default expression is stored as a small tree in the commit format and not as SQL text: "sure".
+
+## Your task: `strftime` and `randomblob` in a `default`
+
+1. **The format.** Two new values of the enumeration `Function` in `commit.proto`, each with a comment that fixes its meaning ... `strftime` of one argument, the format, a text: the instant of the statement that computes the default, as the host's clock gives it once for that statement, in UTC and to the millisecond ... `randomblob` of one argument, an integer: that many new bytes from the host's source of randomness, drawn anew at every computation ... decide how the tree's typing treats "text or null", since a tree gave no null until now, and what a column that does not take null does with it: SQLite's `NOT NULL constraint failed` at the insert ...
+2. **The pass and the engine.** The five places that `docs/todo/default-expressions.md` lists for a new function, and what it says must be decided beyond them: a tree that gives null; that the typing lives in three places that must agree (add the test that ties them ...); that nothing ties the pass's list of a default's functions to the engine's (close that ...) ...
+3. **When it is computed.** A default is computed for each row that an insert leaves the column out of, when the row is built, as today. `strftime` in a default sees the one instant of its statement ... `randomblob` in a default draws anew for every computation ... A statement that is refused, or fails before its row's defaults are due, draws nothing and need not read the clock. Replay never computes a default; a second instance and a restart on the cache compute later defaults from the tree, with their own clock and randomness. Write the rule into the roadmap's "Order of rows and expressions" where it belongs.
+4. **goqite's declarations work as written** ... A hand-written test through `database/sql` ...
+5. **Telemetry:** none new.
+
+## Judging against the oracle ... **The recorded vectors** ... Extend the vectors' form so that a line can carry what the function reads (an instant; the fixed stream), without changing any existing line ... **Freshness and the count of draws** by the counting host ... The review of #323 recorded that "computed once for each row" cannot be told from "once for each statement" while an insert has one row (its planted fault F10). Find out whether it can be told now ..., plant F10, and either show a test that fails or record precisely why none can yet."
+
+**Interpretation:** take both functions in a DEFAULT through every layer: two values of the format's `Function` with fixed meanings, the pass's list, the engine's stored functions, NULL from a default, and the judges of every pair; pin the meanings in the recorded vectors with what each function reads; and test freshness and the instant with the counting host and the moving clock.
+
+**Inferred intent:** goqite's table must run on s4ql as goqite declares it, and Markus reads format changes himself, so the two new enum values must say exactly what they mean, for good.
+
+### What I did
+
+`git fetch origin`, `git checkout -B default-functions origin/default-expression`, `git merge origin/main`. The conflicts:
+
+- `/internal/engine/operator.go`: the branch gave the insert a field `now func() time.Time` for the defaults, and main had replaced the argument `now` of `expr.Program.Bind` with an `expr.Env{Now, Random}` for `randomblob`. The insert now holds `env expr.Env`, `bindExpression` takes it, and `doUpdate` gets the same env.
+- `/internal/engine/operator_internal_test.go`: the same field.
+- `/internal/sql/stmt/recognize.go`: both sides changed the check of a call in a DEFAULT. The branch's `defaultFunctions` check comes first, then main's switch of the places of `randomblob`; the doc comments are joined.
+
+After the merge, `/internal/engine/default.go` bound with `i.env`, `/internal/engine/default_internal_test.go` passed `expr.Env{}` for nil, and the expectations of `TestCheck` (`/internal/sql/stmt/check_test.go`), `/internal/engine/defaults_test.go`, `TestEngine_randomblob`, `/internal/driver` `conn_test.go`, and the stmt README took the merged messages: `randomblob` in a DEFAULT gave "function that a DEFAULT does not take", and `upper` "function other than lower, hex, strftime, or randomblob". Commit a5d4ca38.
+
+### Why
+
+The brief asks for the merge alone first, so that the review of the branch's own commits can leave it aside.
+
+### What worked
+
+`go build ./...` and the tests of the conflicting packages passed after the merge.
+
+### What didn't work
+
+The first build after the merge: `undefined: time` and `undefined: now` in `operator.go`, and a nil `expr.Env` in `default_internal_test.go`. `TestOpen_realBucket` of the root package fails without credentials, as it must; the root package runs with `-short` here.
+
+### What I learned
+
+The worktree's guard refuses long compound shell commands (a sed over several lines, a here-doc into `python3 -`): scripts go to the session's scratchpad and run with `python3 <path>`.
+
+### What was tricky
+
+`recognize.go`: both sides were right; the order of the checks decides which message a DEFAULT of `randomblob` gets.
+
+### What warrants review
+
+`git show a5d4ca38 -- internal/engine/operator.go internal/sql/stmt/recognize.go`.
+
+### Future work
+
+None from the merge.
+
+## Step 2: the format
+
+**Author:** default-functions builder
+
+### Prompt Context
+
+**Verbatim prompt:** see Step 1.
+**Interpretation:** two values of `Function`, their checks in the reader and writer, and the typing of NULL.
+**Inferred intent:** a stored tree keeps its meaning forever.
+
+### What I did
+
+`/proto/s4ql/v1/commit.proto`: `FUNCTION_STRFTIME = 3` and `FUNCTION_RANDOMBLOB = 4`, each with a comment that fixes its meaning (arguments, result, errors, and that a later SQLite's change is a new value), and a paragraph in the comment of `Expression` on NULL: a type of the format is that of the values other than NULL; `FUNCTION_STRFTIME` may give NULL; `||`, `lower`, and `strftime` of NULL give NULL and `hex` the empty text, as SQLite does; a NULL stored by a default meets NOT NULL as any other. `make generate`. `/internal/format/check.go`: `functions` gets `strftime` of text giving text, and `randomblob` of an integer giving a blob. Tests in `/internal/format/reader_test.go` and `writer_test.go`: the reader refuses `strftime` of two arguments and of none, `randomblob` of two, a blob or an integer as the format, text, a real, or a blob as the length, `randomblob` as the argument of `lower`, `strftime` in a sum, and each on a column of another type; a goqite table round-trips, is in the sample `commit-v0-all.bin` (written again with `-update`), and seeds `FuzzCommitReader`; the fuzz writer's expressions get both functions. Commit 9a7f5c9f.
+
+### Why
+
+Typing by the class of the values other than NULL keeps every earlier tree's typing as it was: no tree before could give NULL, so the extension of `||`, `lower`, and `hex` at NULL input changes nothing that a stored tree computes.
+
+### What worked
+
+The planted faults: `strftime` taking two arguments and `randomblob` taking text in `functions` each failed `TestCommitReader`.
+
+### What didn't work
+
+The writer's round-trip test indexed its list of creates (`items[1]`), which the inserted goqite table shifted; the table went to the end. `TestCommitSamples` wanted a sample with `FUNCTION_STRFTIME`, so the goqite table went into `commit-v0-all.bin`.
+
+### What I learned
+
+SQLite gives NULL for `strftime(f, 'now')` outside its range, but for `strftime(f)` after year 9999 it gives a text of no date ("0000" for `%Y`): `isDate` returns before its range check when there is no time value. s4ql gives its error for both; `/internal/expr/README.md` already said so, and the vectors pin it (Step 4).
+
+### What was tricky
+
+The meaning of NULL in the format: the brief left "text or null" to me. Recorded in the comment of `Expression`, and to be put to Markus with the format.
+
+### What warrants review
+
+The new text of `commit.proto`, read as a contract.
+
+### Future work
+
+None.
+
+## Step 3: the pass
+
+**Author:** default-functions builder
+
+### Prompt Context
+
+**Verbatim prompt:** see Step 1.
+**Interpretation:** the pass takes both functions in a DEFAULT with the refusals they have elsewhere.
+**Inferred intent:** what the pass takes, the engine stores and computes.
+
+### What I did
+
+`/internal/sql/stmt/recognize.go`: `defaultFunctions` holds `lower`, `hex`, `strftime`, and `randomblob`, and `stmt.Function.InDefault` reports it, for the engine's tie test. `realLength` refuses a real as the length of `randomblob` in a DEFAULT, also from arithmetic such as `randomblob(1 + 0.5)`, which the pass took before. `stmt.TypeOf` gives `strftime` text and `randomblob` a blob. Tests in `/internal/sql/stmt/check_test.go` for every accepted form (goqite's id on the key, `strftime` with `'now'`, a format from `||`, `hex(strftime(...))`, `randomblob(8 * 2)`) and every refusal with its message and offset: a modifier, a time value other than `'now'`, no format, a number or a blob as the format, `strftime` on a BLOB column, `strftime` in arithmetic, `date('now')`, `randomblob` on a TEXT column, a length below 1, a real, text, or NULL as the length, `randomblob` in `||` and in `lower`, and `random()`. Commit d58d0e0d.
+
+### Why
+
+A real length that arithmetic makes is refused elsewhere by the evaluator's check; a DEFAULT must be refused when its table is created, not at an insert.
+
+### What worked
+
+The checks of the pass for a call outside a DEFAULT applied as they were.
+
+### What didn't work
+
+`TestCheck` wanted offset 59, not 58, for `'m_' || randomblob(4)`. `randomblob(1000000001)` as a DEFAULT case failed its own verification, which runs a select of the expression in SQLite: the case went.
+
+### What I learned
+
+A parameter or a column in a DEFAULT is refused as `dnot` before the function is looked at.
+
+### What was tricky
+
+Nothing more.
+
+### What warrants review
+
+`realLength` in `recognize.go`, and that `stmt.TypeOf`'s doc comment still names the functions (updated in the docs step).
+
+### Future work
+
+None.
+
+## Step 4: the evaluator, the engine, the vectors, and the walk
+
+**Author:** default-functions builder
+
+### Prompt Context
+
+**Verbatim prompt:** see Step 1.
+**Interpretation:** the engine stores and computes both, NULL included; the vectors pin both meanings with what each reads; the judges of a DEFAULT understand `randomblob`.
+**Inferred intent:** every pair compares such an insert exactly.
+
+### What I did
+
+- `/internal/engine/default.go`: `storedFunctions` gets both; `insert.compute` stores NULL that a default gives (the NOT NULL check of the row judges it) and keeps refusing a value of another class as an internal error.
+- `/internal/expr/expr.go`: an integer literal below 1 as the length of `randomblob` was an internal error of `expr.Check`; it now computes to `expr.ErrRandomLength`, because the format may hold such a tree and `FUNCTION_RANDOMBLOB` gives that error (commit c16ecc99). The pass still refuses the literal.
+- `/internal/engine/default_internal_test.go`: `TestStoredDefault` holds every `stmt.Function` (counted from 1 while it has a name) to `InDefault` exactly where `storedFunctions` has it; `TestDefault_typings` computes, for each stored function, a literal of each type, and a column of each type, whether the format's reader takes the tree, whether the pass takes the text, and whether the evaluator checks it to the column's type, and wants the three to agree (five combinations are taken); `TestDefault_meanings` gets lines for both functions at a fixed instant with `fixedrandom.Fill`, NULL through each function, the range, and the limit; `engine.ComputeDefault` takes an `expr.Env`.
+- The vectors (`/internal/engine/testdata/default-vectors.txt`): a line of a tree that reads the host has a fifth field before the result: `now=<Julian day number times 86,400,000>` for a tree with `strftime`, `random=fixed` for one with `randomblob`, both separated by a space where it has both. A paragraph appended to the header says so. `TestDefault_vectors` wants the field exactly where the tree reads the host. A new section, "FUNCTION_STRFTIME and FUNCTION_RANDOMBLOB (3 and 4)", of 2,165 lines: every specifier alone and the combined formats at 25 edge instants (the epoch, leap days, turns of years and centuries, first weeks, the hours of `%I` and `%p`, milliseconds without an exact double, the first and last instants SQLite takes), times outside the range, 21 formats that give NULL, NULL through each function, formats that other functions make, `strftime` at the edges of limits 32 and 100, `randomblob` lengths from `math.MinInt64` to `math.MaxInt64` alone and through `hex`, `lower`, and `||`, at limits 32 and 100, both functions in one tree, and 1,000 random trees. `go test -run TestDefault_vectorsOfSQLite ./internal/engine/ -vectors` wrote it; `git diff` showed only added lines.
+- `/internal/sql/stmt/stmttest`: `ConstantFailure` skips an expression that calls `randomblob` (it is computed per row), so `DefaultFailure` found no failure in a DEFAULT such as `randomblob(9223372036854775807 + 1)`. `stmttest.ExpressionFailure` walks an expression without a column, `randomblob` included, since the walk reads the length of a blob and never its bytes; `DefaultFailure` and the vectors use it. `JustifyDefault` takes any value of SQLite for a DEFAULT of text or a blob that calls `randomblob`, whose arithmetic is in a length. The walk's SQLite in the stmttest tests gets the fixed `randomblob`, so that two readings of one text agree (commit 5c0ee1c7).
+- `/internal/engine/defaults_test.go`, five subtests of `TestEngine_defaultExpressions`: goqite's table and a table of every form against SQLite at four clocks, with upserts, RETURNING, and a replay and a restart at another clock; NULL from `strftime` in a column that takes it and NOT NULL for one that does not, before UNIQUE; the range, the length of `randomblob`, an overflow in it, and `string or blob too big`; the instant under a clock that moves at every read within a statement; and the draws of the counting host. Commit 1a17fbb1.
+
+### Why
+
+The fixed stream is a function of the length alone, so with it two rows of goqite's id collide in both SQLite and s4ql; the freshness of `randomblob` is told by the counting host only.
+
+### What worked
+
+The planted faults, each taken out again (backups in `/Volumes/990/s4ql/default-functions/`):
+
+| Fault | Test that failed |
+|---|---|
+| a default's `strftime` reads a new time at each bind | the duo subtest of goqite at four clocks, and the subtest of the one instant |
+| an instant from an earlier statement (as that of `create table` would be) | the duo subtest, the subtest of the range, and the subtest of the one instant |
+| one draw shared by the columns of a row | the duo subtest (the fixed bytes of 64 differ from those of 4) and the counting subtest |
+| NULL from a default skips NOT NULL | the subtest of NULL |
+| `stmt.FuncRandomblob` missing from `storedFunctions` | `TestStoredDefault` and `TestDefault_typings` |
+| `randomblob` takes a real in the format's `functions` | `TestDefault_typings` ("the format and the pass") |
+| `stmt.TypeOf` gives no type for `strftime` | `TestDefault_typings` |
+| the evaluator types `randomblob` as text | `TestDefault_typings` ("the format and the evaluator") |
+| `%j` one day early; each `randomblob` byte flipped | `TestDefault_vectors` |
+
+### What didn't work
+
+- The first run of the new vectors against SQLite: six time-range lines failed with "SQLite's 'now' is ["0000"]" at 464269060800000. The judge ran `select strftime('%Y')`, the form without `'now'` that SQLite answers outside its range; it now runs `strftime('%Y', 'now')`. The instant of 10000-01-01 was the same number, replaced by one in year -5000.
+- Every vector of a failing `randomblob` failed with "SQLite shows no quirk of an operator": the walk skipped the tree as computed per row. Hence `ExpressionFailure`.
+- The engine's new tests, first run: `coalesce`, `LIKE`, and expressions in RETURNING are not supported; `strftime(lower('%Y-%M'))` is `%y`, which gives NULL; a create table with a literal of 1,000 bytes is too long under a limit of 1,000; the rows of a scan come in either direction.
+
+### What I learned
+
+- F10, "computed once for each row" against "once for each statement", still cannot be told: an insert has one row (the build gives an internal error for `len(v.Rows) != 1`, and there is no `insert ... select`), so the two compute the same. Planted as "the rows after the first copy the first row's values": every test of `Default|default|Randomblob|Strftime|Upsert` in `internal/engine` passed. What can be told, and is pinned by the counting subtest: a second statement draws again, in and out of a transaction, an upsert draws for its proposed row, and two columns draw separately.
+- An insert that fails at UNIQUE draws: the defaults are computed before UNIQUE, as SQLite computes them. goqite's id draws before its `created` fails for a time out of range.
+
+### What was tricky
+
+The vectors' judge for `randomblob`: SQLite turns a failing length into a blob of one byte or `string or blob too big`, so the whole tree's value proves nothing; the quirk that the walk shows on the operands decides.
+
+### What warrants review
+
+`stmttest.ExpressionFailure` and the change to `JustifyDefault`; the vectors' field and its check in `TestDefault_vectors`.
+
+### Future work
+
+The generated check of defaults, the fuzz seeds, the driver check, the core, the driver, and the docs follow.
