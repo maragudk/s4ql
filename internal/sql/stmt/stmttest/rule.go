@@ -110,8 +110,9 @@ func DefaultExpression(typ, dflt string) (stmt.Expression, bool) {
 // is 0. computes reports whether the insert leaves out a column whose default is an expression, as
 // [DefaultExpression] reads it. Such an insert computes each such default in the order of the table,
 // after its refusals, which [ComputedTypeRule] gives, and before the NOT NULL of its row; f is the
-// first failure, as [ConstantFailure] finds it from SQLite's results of the operands, through query,
-// in the default of the column of the name column, or nil where none fails. It is false and nil for
+// first failure, as [ExpressionFailure] finds it from SQLite's results of the operands, through query,
+// in the default of the column of the name column, or nil where none fails. A default with strftime
+// is judged at the instant of SQLite's statement of the query, which must be that of the insert. It is false and nil for
 // an insert that SQLite does not prepare for its names or its number of values.
 func DefaultFailure(columns []TableColumn, insert *stmt.Insert, limit int, query func(src string, args []any) ([]string, error)) (computes bool, column string, f *Failure, err error) {
 	positions, ok := Positions(columns, insert)
@@ -124,7 +125,7 @@ func DefaultFailure(columns []TableColumn, insert *stmt.Insert, limit int, query
 			continue
 		}
 		computes = true
-		if f, err = ConstantFailure(&stmt.Update{Set: []stmt.Assignment{{Value: stmt.Term{Expression: e}}}}, nil, limit, query); f != nil || err != nil {
+		if f, err = ExpressionFailure(e, nil, limit, query); f != nil || err != nil {
 			return true, c.Name, f, err
 		}
 	}
@@ -154,8 +155,11 @@ func DefaultMessage(table, column string, f Failure) string {
 //     SQLite, and no later operator of integers makes it an integer again. Of a column of reals an
 //     overflow or a real result that is not finite may be any real or NULL, since a later operator
 //     can make the real of the quirk finite again, as `1 / (1e308 * 10.0)` is 0.0, so the quirk of
-//     the operator of f, which SQLite showed on e, justifies it. A default of text has no
-//     arithmetic, and none of a blob is an expression, so neither has an evaluation error.
+//     the operator of f, which SQLite showed on e, justifies it. The arithmetic of a default of text
+//     or a blob is in the length of a randomblob, and randomblob turns the quirk of its length into
+//     a blob of one byte, for NULL or a length below 1, or of the integer part of a real, so the
+//     quirk of the operator of f, which SQLite showed on e, justifies any value of such a default;
+//     a default of text or a blob without randomblob has no evaluation error.
 //
 // Two readings that SQLite computes to NULL are the same value, so a misreading that only changes
 // which error comes first, where both give NULL, is not found here.
@@ -184,6 +188,9 @@ func JustifyDefault(c TableColumn, e stmt.Expression, f Failure, query func(src 
 		if (class == "integer" || class == "real") && f.Kind != expr.ErrDivisionByZero {
 			return "", nil
 		}
+	}
+	if (class == "text" || class == "blob") && e.Random() {
+		return "", nil
 	}
 	what := map[string]string{"1": "NULL", "2": "a real", "3": "a value that is neither NULL nor a real"}[rows[0]]
 	return fmt.Sprintf("SQLite computes the default (%v) of the column %v of type %v to %v, which s4ql does not refuse with %v", c.Default, c.Name, c.Type, what, f.Kind), nil
