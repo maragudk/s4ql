@@ -241,13 +241,18 @@ type condition struct {
 	pair   int
 	// bugs planted in the conditions of arithmetic, for the tests of this package: see [bugs].
 	nullCompares, errorSkipsRow, unserved bool
+	// list of IN and NOT IN: for each element, in the order of the text, the condition `x = element`
+	// that [elements] gives, with the value of the element, or the column or the expression that
+	// computes it for each row. The side that the condition tests is its own, position or test, which
+	// it computes once for each row. Nil for every other operator.
+	list []condition
 }
 
 // perRow reports whether the condition has a side that is computed for each row, or compares two
-// columns of the row.
+// columns of the row, or is IN or NOT IN, which serves no access.
 func (c condition) perRow() bool {
 	// With the planted bug constantsServeNothing, unserved is set for a constant.
-	return c.test != nil || c.per != nil || c.paired || c.unserved
+	return c.test != nil || c.per != nil || c.paired || c.unserved || c.list != nil
 }
 
 // bounds of the conditions: those that may serve the access, which are those that compare a column
@@ -311,6 +316,9 @@ func (c condition) holds(row []*s4qlpb.Value) (bool, error) {
 	if c.op == stmt.OpExists {
 		// The value of EXISTS, 1 or 0, which the statement computes once.
 		return c.value.HasInteger() && c.value.GetInteger() == 1, nil
+	}
+	if c.list != nil {
+		return c.in(row)
 	}
 	if c.test != nil || c.per != nil {
 		ok, err := c.computed(row)
@@ -423,6 +431,78 @@ func (c condition) computed(row []*s4qlpb.Value) (bool, error) {
 		return n >= 0, nil
 	}
 	return false, internalError("a computed condition with the operator %v", int(c.op))
+}
+
+// in reports whether the condition of IN or NOT IN is true of the row. It computes the side that it
+// tests, and then every element, in the order of the text, also after one that is equal and beside a
+// NULL, so that the error of any of them comes, as the evaluator computes IN; the first error ends
+// it. IN is true where the side equals an element, as = compares them, and NOT IN where it equals none
+// and neither it nor an element is NULL. Otherwise IN is false or NULL, and a WHERE leaves the row out
+// for both. The types of the side and of each element are one, which the checks of the statement made
+// sure of.
+func (c condition) in(row []*s4qlpb.Value) (bool, error) {
+	var tested scalar
+	if c.test != nil {
+		v, err := c.test.Eval(row)
+		if err != nil {
+			return false, fromExpr(err)
+		}
+		if tested, err = scalarOf(v); err != nil {
+			return false, err
+		}
+	} else {
+		if c.position < 0 || c.position >= len(row) {
+			return false, internalError("a condition of the column at %v of a row of %v values", c.position, len(row))
+		}
+		var err error
+		if tested, err = protoScalar(row[c.position]); err != nil {
+			return false, err
+		}
+	}
+	found, null := false, tested.class == classAny
+	for _, e := range c.list {
+		v, err := e.element(row)
+		switch {
+		case err != nil:
+			return false, err
+		case v.class == classAny:
+			null = true
+		case !found && tested.class != classAny:
+			n, err := compareScalars(tested, v)
+			if err != nil {
+				return false, err
+			}
+			found = n == 0
+		}
+	}
+	if c.op == stmt.OpIn {
+		return found, nil
+	}
+	return !found && !null, nil
+}
+
+// element of IN or NOT IN, the condition e of [condition.list], for the row: the column at its pair,
+// or the value that it computes, or its value.
+func (e condition) element(row []*s4qlpb.Value) (scalar, error) {
+	if !e.paired {
+		return e.valueOf(row)
+	}
+	if e.pair < 0 || e.pair >= len(row) {
+		return scalar{}, internalError("an element of IN of the column at %v of a row of %v values", e.pair, len(row))
+	}
+	return protoScalar(row[e.pair])
+}
+
+// elements of the condition fc of IN or NOT IN: the condition `x = element` of each element, in the
+// order of the text, which the walk, the values, the types, and the constants of a condition check
+// and compute as those of a comparison, so that each element meets the refusals and the errors that
+// the comparison of the side with it meets, at the same time.
+func elements(fc Condition) []Condition {
+	es := make([]Condition, len(fc.List))
+	for i, e := range fc.List {
+		es[i] = Condition{Column: fc.Column, Expression: fc.Expression, Operator: stmt.OpEqual, Value: e}
+	}
+	return es
 }
 
 // valueOf the condition for the row: the value of per, or the value of the condition.
@@ -1023,7 +1103,7 @@ func draws(set []Assignment, f *Filter) bool {
 		return false
 	}
 	for _, c := range f.Conditions {
-		if c.Expression.Random() || random(c.Value) {
+		if c.Expression.Random() || random(c.Value) || slices.ContainsFunc(c.List, random) {
 			return true
 		}
 	}
@@ -1622,6 +1702,37 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 				// A literal or a parameter after a pending column ends the walk.
 				return nil, noSuchResultColumn(*n.pending)
 			}
+		case stmt.OpIn, stmt.OpNotIn:
+			// SQLite resolves the side that IN tests and then each element, in the order of the text,
+			// as the two sides of a comparison.
+			if c.Value != nil || len(c.List) == 0 || c.ValueFirst {
+				return nil, internalError("IN with a value or without a list")
+			}
+			if n.pending != nil {
+				return nil, noSuchResultColumn(*n.pending)
+			}
+			if c.Expression.Present() {
+				if name, stop := n.resolve(c.Expression); stop {
+					return nil, noSuchResultColumn(name)
+				}
+			}
+			if !ok {
+				return nil, noSuchResultColumn(c.Column)
+			}
+			list := make([]condition, len(c.List))
+			for j, e := range c.List {
+				if arithmetic, ok := e.(*Arithmetic); ok {
+					if name, stop := n.resolve(arithmetic.Expression); stop {
+						return nil, noSuchResultColumn(name)
+					}
+				} else if n.pending != nil {
+					// A literal or a parameter after a pending column ends the walk.
+					return nil, noSuchResultColumn(*n.pending)
+				}
+				list[j] = condition{position: position, op: stmt.OpEqual}
+			}
+			conditions[i] = condition{position: position, op: c.Operator, list: list}
+			continue
 		default:
 			return nil, internalError("a condition with the operator %v", int(c.Operator))
 		}
@@ -1708,6 +1819,12 @@ func (b build) constants(conditions []condition) error {
 	_, lookups := b.r.(readOnly)
 	for i := range conditions {
 		c := &conditions[i]
+		if c.list != nil {
+			if err := b.constants(c.list); err != nil {
+				return err
+			}
+			continue
+		}
 		if c.constant == nil {
 			continue
 		}
@@ -1731,6 +1848,13 @@ func (b build) constants(conditions []condition) error {
 // parameters are checked here, on either side of the condition, as [argumentLengths] says.
 func (b build) values(f *Filter, conditions []condition) error {
 	for i, c := range f.Conditions {
+		if c.List != nil {
+			// Each element as the value of `x = element`, in the order of the text.
+			if err := b.values(&Filter{Conditions: elements(c)}, conditions[i].list); err != nil {
+				return err
+			}
+			continue
+		}
 		if !c.ValueFirst {
 			if err := argumentLengths(c.Expression, b.args, b.limit); err != nil {
 				return err
@@ -1786,6 +1910,15 @@ func (b build) values(f *Filter, conditions []condition) error {
 func (b build) types(f *Filter, s *scan, conditions []condition) error {
 	for i := range conditions {
 		c, fc := &conditions[i], f.Conditions[i]
+		if fc.List != nil {
+			// Each element as the value of `x = element`, in the order of the text; the side that IN
+			// tests is bound with each, and computed once for each row, by the binding of the first.
+			if err := b.types(&Filter{Conditions: elements(fc)}, s, c.list); err != nil {
+				return err
+			}
+			c.test = c.list[0].test
+			continue
+		}
 		arithmetic, _ := fc.Value.(*Arithmetic)
 		if arithmetic != nil && arithmetic.Expression.Kind == stmt.ExprColumn && !fc.Expression.Present() {
 			// A column compared with a column alone, of the same class, compares them as SQLite does,

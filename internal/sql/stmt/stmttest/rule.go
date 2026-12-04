@@ -168,8 +168,9 @@ func resultMissing(columns []TableColumn, s *stmt.Select) bool {
 // of each side, whose every node it reaches before the nodes under it: a missing column inside the
 // argument of a call does not stop the walk either, as for a test for NULL, and a later missing
 // column replaces it, but any node other than a column or a call ends the walk with it, and a
-// literal, a parameter, or a subquery after it too. Then come the columns of the ORDER BY, of slice
-// 13, in their order.
+// literal, a parameter, or a subquery after it too. IN or NOT IN of a list is one such walk, of the
+// side that it tests and then each element, in the order of the text. Then come the columns of the
+// ORDER BY, of slice 13, in their order.
 func MissingColumn(columns []TableColumn, s *stmt.Select) (stmt.Name, bool) {
 	for _, name := range s.Columns {
 		if ColumnOf(columns, name) < 0 {
@@ -178,10 +179,11 @@ func MissingColumn(columns []TableColumn, s *stmt.Select) (stmt.Name, bool) {
 	}
 	var missing *stmt.Name
 	walk := func(e stmt.Expression) (stmt.Name, bool) { return walkNames(columns, e, &missing) }
-	for i, c := range s.Where {
+	where := s.Where
+	for i, c := range where {
 		if c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull {
 			if ColumnOf(columns, c.Column) < 0 {
-				missing = &s.Where[i].Column
+				missing = &where[i].Column
 			}
 			continue
 		}
@@ -195,6 +197,12 @@ func MissingColumn(columns []TableColumn, s *stmt.Select) (stmt.Name, bool) {
 		sides := []stmt.Expression{tested, c.Value.Expression}
 		if c.ValueFirst {
 			sides[0], sides[1] = sides[1], sides[0]
+		}
+		if isIn(c) {
+			sides = sides[:1]
+			for _, e := range c.List {
+				sides = append(sides, e.Expression)
+			}
 		}
 		for _, e := range sides {
 			if !e.Present() {
@@ -311,9 +319,36 @@ func HasExpression(s stmt.Statement) bool {
 	return false
 }
 
-// conditionExpressed reports whether the condition c tests an expression or has one as its value.
+// isIn reports whether the condition c is IN or NOT IN of a list.
+func isIn(c stmt.Condition) bool {
+	return c.Operator == stmt.OpIn || c.Operator == stmt.OpNotIn
+}
+
+// inComparisons of the conditions where, in the order of the text: each condition, and for IN or NOT
+// IN of a list the comparison `x = element` of each of its elements in its place, whose types and
+// refusals are those of IN, as the engine checks IN. The names of IN are one walk, which
+// [MissingColumn] makes.
+func inComparisons(where []stmt.Condition) []stmt.Condition {
+	if !slices.ContainsFunc(where, isIn) {
+		return where
+	}
+	var cs []stmt.Condition
+	for _, c := range where {
+		if !isIn(c) {
+			cs = append(cs, c)
+			continue
+		}
+		for _, e := range c.List {
+			cs = append(cs, stmt.Condition{Column: c.Column, Expression: c.Expression, Operator: stmt.OpEqual, Value: e})
+		}
+	}
+	return cs
+}
+
+// conditionExpressed reports whether the condition c tests an expression or has one as its value, or
+// as an element of IN of a list.
 func conditionExpressed(c stmt.Condition) bool {
-	return c.Expression.Present() || c.Value.Expression.Present()
+	return c.Expression.Present() || c.Value.Expression.Present() || slices.ContainsFunc(c.List, func(e stmt.Term) bool { return e.Expression.Present() })
 }
 
 // DeleteRule of the delete d of the table of the name and the columns, with the arguments args, as
@@ -387,6 +422,16 @@ func whereText(where []stmt.Condition, subs []stmt.Select, args []any) (string, 
 			conditions, bound = append(conditions, tested+" "+c.Operator.String()), append(bound, testedArgs...)
 			continue
 		}
+		if c.Operator == stmt.OpIn || c.Operator == stmt.OpNotIn {
+			bound = append(bound, testedArgs...)
+			var elements []string
+			for _, e := range c.List {
+				text, textArgs := TermText(e, subs, args)
+				elements, bound = append(elements, text), append(bound, textArgs...)
+			}
+			conditions = append(conditions, tested+" "+c.Operator.String()+" ("+strings.Join(elements, ", ")+")")
+			continue
+		}
 		value, valueArgs := TermText(c.Value, subs, args)
 		if c.ValueFirst {
 			conditions, bound = append(conditions, value+" "+c.Operator.Swapped().String()+" "+tested), append(append(bound, valueArgs...), testedArgs...)
@@ -418,8 +463,8 @@ func TermText(t stmt.Term, subs []stmt.Select, args []any) (string, []any) {
 
 // ExpressionText of the expression e with the arguments args of the statement that holds it: every
 // column in double quotes, excluded.c with its column so, a ? for every literal and parameter, a
-// negation as -( ), a call with its argument, a test for NULL and every binary operator, also a
-// comparison, in parentheses, so that SQLite reads the tree of e, and the arguments of its ?, each literal as SQLite binds it, in the
+// negation as -( ), a call with its argument, a test for NULL, IN of a list, and every binary
+// operator, also a comparison, in parentheses, so that SQLite reads the tree of e, and the arguments of its ?, each literal as SQLite binds it, in the
 // order of the text.
 func ExpressionText(e stmt.Expression, args []any) (string, []any) {
 	switch e.Kind {
@@ -442,6 +487,14 @@ func ExpressionText(e stmt.Expression, args []any) (string, []any) {
 		return "(" + text + " " + e.Operator.String() + ")", bound
 	case stmt.ExprExists:
 		panic("stmttest: EXISTS has no text without the subqueries of its statement, which TermText takes")
+	case stmt.ExprIn:
+		text, bound := ExpressionText(e.Operands[0], args)
+		var elements []string
+		for _, o := range e.Operands[1:] {
+			element, elementArgs := ExpressionText(o, args)
+			elements, bound = append(elements, element), append(bound, elementArgs...)
+		}
+		return "(" + text + " " + e.Operator.String() + " (" + strings.Join(elements, ", ") + "))", bound
 	}
 	op := e.Kind.String()
 	if e.Kind == stmt.ExprCompare {
@@ -558,7 +611,7 @@ func WhereRule(table string, columns []TableColumn, where []stmt.Condition, args
 	if slices.ContainsFunc(where, conditionExpressed) {
 		panic("stmttest: WhereRule of a condition with an arithmetic expression or a column alone, whose refusals come in the engine's own order: see ArithmeticRefusals")
 	}
-	for _, c := range where {
+	for _, c := range inComparisons(where) {
 		if c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull || c.Value.Subquery > 0 {
 			continue
 		}
@@ -863,7 +916,7 @@ func WhereCases(columns []TableColumn, s *stmt.Select, args []any) []string {
 		}
 		cases = append(cases, fmt.Sprint(c.Operator, " ", on))
 		switch {
-		case c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull:
+		case c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull || isIn(c):
 		case c.Value.Subquery > 0:
 			cases = append(cases, "comparison with a subquery")
 		case c.Value.Parameter > 0:
@@ -878,6 +931,9 @@ func WhereCases(columns []TableColumn, s *stmt.Select, args []any) []string {
 	tested := map[int]bool{}
 	twice, contradicts := false, false
 	for i, c := range s.Where {
+		if isIn(c) {
+			continue
+		}
 		position := ColumnOf(columns, c.Column)
 		twice = twice || tested[position]
 		tested[position] = true
@@ -962,6 +1018,10 @@ func SelectOf(s stmt.Statement, args []any) (*stmt.Select, []any) {
 		for i := range q.Where {
 			q.Where[i] = renumbered(q.Where[i], offset)
 		}
+		q.Results = slices.Clone(q.Results)
+		for i := range q.Results {
+			q.Results[i].Value = renumberedTerm(q.Results[i].Value, offset)
+		}
 		if q.Limit.Parameter > 0 {
 			q.Limit.Parameter -= offset
 		}
@@ -970,13 +1030,27 @@ func SelectOf(s stmt.Statement, args []any) (*stmt.Select, []any) {
 	return sel, args[offset:]
 }
 
-// renumbered condition c, whose parameters, also those of its arithmetic, come offset earlier.
+// renumbered condition c, whose parameters, also those of its arithmetic and of the elements of
+// IN, come offset earlier.
 func renumbered(c stmt.Condition, offset int) stmt.Condition {
-	if c.Value.Parameter > 0 {
-		c.Value.Parameter -= offset
+	c.Expression, c.Value = renumberedExpression(c.Expression, offset), renumberedTerm(c.Value, offset)
+	if c.List != nil {
+		list := make([]stmt.Term, len(c.List))
+		for i, e := range c.List {
+			list[i] = renumberedTerm(e, offset)
+		}
+		c.List = list
 	}
-	c.Expression, c.Value.Expression = renumberedExpression(c.Expression, offset), renumberedExpression(c.Value.Expression, offset)
 	return c
+}
+
+// renumberedTerm t, whose parameter, or those of its expression, come offset earlier.
+func renumberedTerm(t stmt.Term, offset int) stmt.Term {
+	if t.Parameter > 0 {
+		t.Parameter -= offset
+	}
+	t.Expression = renumberedExpression(t.Expression, offset)
+	return t
 }
 
 // renumberedExpression e, whose parameters come offset earlier.
@@ -1105,6 +1179,10 @@ func KeyAccess(columns []TableColumn, s *stmt.Select, args []any) string {
 	var lower, upper *bound
 	get := false
 	for _, c := range s.Where {
+		if isIn(c) {
+			// IN and NOT IN of a list serve no access.
+			continue
+		}
 		isNull := c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull
 		if !isNull && BoundValue(c.Value, args) == nil {
 			return "no row"
@@ -1269,6 +1347,10 @@ func ChosenAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, a
 	}
 	var terms []term
 	for _, c := range s.Where {
+		if isIn(c) {
+			// IN and NOT IN of a list serve no access.
+			continue
+		}
 		terms = append(terms, term{position: ColumnOf(columns, c.Column), op: c.Operator, value: BoundValue(c.Value, args)})
 	}
 	for _, t := range terms {

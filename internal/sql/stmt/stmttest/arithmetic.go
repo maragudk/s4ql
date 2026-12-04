@@ -213,7 +213,7 @@ func whereOf(s stmt.Statement) ([]stmt.Condition, []stmt.Select) {
 // subqueries are subs, with the arguments args, as [ArithmeticRefusals] gives them.
 func whereRefusals(name string, columns []TableColumn, where []stmt.Condition, subs []stmt.Select, args []any, columnsOf func(string) (string, []TableColumn)) []string {
 	var refusals []string
-	for _, c := range where {
+	for _, c := range inComparisons(where) {
 		if c.Operator == stmt.OpExists {
 			continue
 		}
@@ -468,7 +468,11 @@ func conditionNames(c stmt.Condition) []stmt.Name {
 		names = append(names, c.Column)
 	}
 	names = append(names, expressionNames(c.Expression)...)
-	return append(names, expressionNames(c.Value.Expression)...)
+	names = append(names, expressionNames(c.Value.Expression)...)
+	for _, e := range c.List {
+		names = append(names, expressionNames(e.Expression)...)
+	}
+	return names
 }
 
 // expressionNames of the columns of the expression e, in the order of the text.
@@ -534,13 +538,15 @@ func ArithmeticSites(s stmt.Statement) []ArithmeticSite {
 	}
 	where, subs := whereOf(s)
 	for j, c := range where {
-		add(c.Expression, ArithmeticSite{Set: -1, Where: j})
-		add(c.Value.Expression, ArithmeticSite{Set: -1, Where: j})
+		for _, side := range sidesOf(c) {
+			add(side, ArithmeticSite{Set: -1, Where: j})
+		}
 	}
 	for k, q := range subs {
 		for j, c := range q.Where {
-			add(c.Expression, ArithmeticSite{Set: -1, Where: j, Sub: k + 1})
-			add(c.Value.Expression, ArithmeticSite{Set: -1, Where: j, Sub: k + 1})
+			for _, side := range sidesOf(c) {
+				add(side, ArithmeticSite{Set: -1, Where: j, Sub: k + 1})
+			}
 		}
 	}
 	return sites
@@ -934,9 +940,11 @@ func (w *walk) rows(a *WriteAccess, table stmt.Name, where []stmt.Condition, set
 		}
 		perRow = perRow || as.Value.Expression.PerRow()
 	}
-	// An update that calls randomblob in its WHERE checks NOT NULL on each row that it changes, as one
-	// with a value computed for each row does.
-	perRow = perRow || slices.ContainsFunc(where, func(c stmt.Condition) bool { return c.Expression.Random() || c.Value.Expression.Random() })
+	// An update that calls randomblob in its WHERE, also in an element of IN, checks NOT NULL on each
+	// row that it changes, as one with a value computed for each row does.
+	perRow = perRow || slices.ContainsFunc(where, func(c stmt.Condition) bool {
+		return c.Expression.Random() || c.Value.Expression.Random() || slices.ContainsFunc(c.List, func(e stmt.Term) bool { return e.Expression.Random() })
+	})
 	onePass := update && !returning && !a.TwoPass && !slices.ContainsFunc(positions, func(p int) bool {
 		return slices.ContainsFunc(read, func(c IndexKeyColumn) bool { return c.Position == p })
 	})
@@ -1241,8 +1249,17 @@ func (w *walk) set(columns []TableColumn, set []stmt.Assignment, positions []int
 }
 
 // sidesOf the condition c: the expressions of its two sides, in the order of the text, each the zero
-// Expression where the side is a column, a literal, or a parameter.
+// Expression where the side is a column, a literal, or a parameter; for IN or NOT IN of a list, the
+// side that it tests and then each element, which the rule computes for a row that reaches IN, every
+// one of them.
 func sidesOf(c stmt.Condition) []stmt.Expression {
+	if isIn(c) {
+		sides := []stmt.Expression{c.Expression}
+		for _, e := range c.List {
+			sides = append(sides, e.Expression)
+		}
+		return sides
+	}
 	if c.ValueFirst {
 		return []stmt.Expression{c.Value.Expression, c.Expression}
 	}
@@ -1267,11 +1284,11 @@ func computed(e stmt.Expression) []stmt.Expression {
 // operands, shows the quirk that s4ql refuses with that kind, and NULL otherwise, as [FirstFailure]
 // says, and the arguments of its parameters. For a concatenation and a call, it gives 0 where the
 // text is longer than the limit, as [walk.tooLong] says, and NULL otherwise; and "" where the walk
-// has no limit, and for a comparison and a test for NULL, which never fail. randomblob gives 4, of
+// has no limit, and for a comparison, a test for NULL, and IN of a list, which never fail. randomblob gives 4, of
 // [expr.ErrRandomLength], where its length is NULL or below 1, before it gives 0 for a length above
 // the limit, as the evaluator checks them.
 func (w *walk) quirkCode(n stmt.Expression, args []any) (string, []any) {
-	if n.Kind == stmt.ExprCompare || n.Kind == stmt.ExprIsNull {
+	if n.Kind == stmt.ExprCompare || n.Kind == stmt.ExprIsNull || n.Kind == stmt.ExprIn {
 		return "", nil
 	}
 	if n.Kind == stmt.ExprCall && n.Function == stmt.FuncRandomblob {
@@ -1399,6 +1416,9 @@ func (w *walk) leaves(set []stmt.Assignment, where []stmt.Condition, args []any,
 		} else {
 			add(c.Expression)
 			term(c.Value)
+			for _, e := range c.List {
+				term(e)
+			}
 		}
 	}
 	if text.Len() == 0 {
