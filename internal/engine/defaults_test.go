@@ -1218,6 +1218,7 @@ func TestEngine_defaultExpressions(t *testing.T) {
 				{"insert into r (k, m, a, b) values (2, 'x', null, null)", "", 0},
 				{"insert into r (k, m, a, b) values (3, 'x', x'00', 'b')", "", 0},
 				// A refusal of the type of a value of DO UPDATE comes before the defaults of the proposed row.
+				{"insert into r (k, m, w) values (1, 'x', 'text') on conflict (k) do update set w = 1", "not supported", 0},
 				{"insert into r (k, m) values (1, 'x') on conflict (k) do update set w = 'text'", "not supported", 0},
 				{"insert into r (k, m) values (1, 'x') on conflict (k) do update set w = 1 where w = 'text'", "not supported", 0},
 				{"insert into r (k, m) values (1, 'x') on conflict (k) do update set w = 1", "", 2},
@@ -1532,15 +1533,15 @@ const vectorsFile = "testdata/default-vectors.txt"
 const vectorsLineBound, vectorsFileBound = 64 << 10, 4 << 20
 
 // vectorsTooLarge says what of the content of [vectorsFile] is too large, by [vectorsLineBound] and
-// [vectorsFileBound], or "".
+// [vectorsFileBound], the lines first, or "".
 func vectorsTooLarge(content string) string {
-	if len(content) > vectorsFileBound {
-		return fmt.Sprintf("%v has %v bytes, more than %v: draw new sections with fewer or shorter trees, or raise the bound if the file must grow, since a line is never taken out", vectorsFile, len(content), vectorsFileBound)
-	}
 	for n, l := range strings.Split(content, "\n") {
 		if len(l) > vectorsLineBound {
 			return fmt.Sprintf("line %v of %v has %v bytes, more than %v: draw its tree smaller, such as a randomblob of a few bytes or under a lowered limit, before the line is written", n+1, vectorsFile, len(l), vectorsLineBound)
 		}
+	}
+	if len(content) > vectorsFileBound {
+		return fmt.Sprintf("%v has %v bytes, more than %v: draw new sections with fewer or shorter trees, or raise the bound if the file must grow, since a line is never taken out", vectorsFile, len(content), vectorsFileBound)
 	}
 	return ""
 }
