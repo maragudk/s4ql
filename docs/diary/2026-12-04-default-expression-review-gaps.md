@@ -140,7 +140,7 @@ The pinned excuses: "insert that computes a default, checked against s4ql's rule
 
 ### What warrants review
 
-The kinds of the `.kinds` file: whether they are the ones worth a floor. "string or blob too big" at a default is rare (5 in the lowered run), so its floor is 1.
+The kinds of the `.kinds` file: whether they are the ones worth a floor. Step 5 changed how some of them count.
 
 ### Future work
 
@@ -187,3 +187,57 @@ Whether "the format promises no canonical bytes" is a decision Markus wants to s
 ### Future work
 
 None.
+
+## Step 5: Self-review
+
+**Author:** builder of the branch `default-expression-gaps`
+
+### Prompt Context
+
+**Verbatim prompt:** as in step 1: a self-review with the code-review skill, at most one reviewer, on Opus.
+**Interpretation:** one Claude reviewer on Opus over `git diff origin/default-expression...HEAD` without the vectors file, with the question whether any new test can pass while what it guards is broken.
+**Inferred intent:** find the checks that cannot fail before the lead reads them.
+
+### What I did
+
+The reviewer gave thirteen findings. What I did with each:
+
+- **The SQLite check of a vector that is a value was too weak** (serious, checked: true). `vectorOfSQLite` compared only SQLite's value, so an evaluator that gave SQLite's real for an integer overflow would have written vectors that pass it. It now requires the value to be of the type of the tree and the walk of `stmttest.ConstantFailure` to find no quirk on the way. With an overflow of `+` planted as SQLite's real, 103 vectors fail by "the value is not of the type of the tree", 21 by "SQLite shows the quirk of s4ql: integer overflow in + on the way", and 48 by the order of the quirks; the first 124 passed the check before.
+- **"in a literal" was taken on the engine's word:** now a literal of the tree must be longer than the limit (`vectorLongLiteral`).
+- **`JustifyDefault` cannot tell two readings that are both NULL apart,** and **nothing permanent fails without its call in a pair:** recorded under "Open" in `/docs/todo/default-expressions.md`, with a sentence in its comment.
+- **Kinds that counted something else:** an evaluation error counts now by the type of the column whose default fails, so "of text: evaluation error" is gone from the floors; and `pair.checkDefault` counts "default that is too long, where SQLite gives string or blob too big too" where it decides that case. The generated check reached that branch zero times: the long texts made the create table too long for the cache before a default was. The generator now writes, under the lowered limit, `hex(hex(hex(<text of 117 to 132 bytes>)))`, around the edge, which reaches it 87 times in 400 seeds. With the defaults computed under twice the limit, two seeds fail where they passed.
+- **`ComputeDefault` repeats `insert.compute`'s steps:** its comment says so, and the todo records that a change of those steps does not show in the vectors.
+- **`JustifyDefault` accepted a real for a division by zero in a column of integers:** it requires NULL for every division by zero now, as its comment says.
+- **The storage-formats line claimed that the test refuses a new section elsewhere:** it says now what the test refuses, and that the section is the builder's.
+- **Half of the depth loop of the format test checked nothing:** it stops at 150, the deepest chain that the decoder takes.
+- **`MarshalExpression`'s comment named where its trees come from:** it states the requirement, no deeper than `MaxExpressionDepth`.
+- **The diary's count of the too-long floor** was out of date; fixed in step 3.
+- **Constants used in one function** (`maxPath`, `vDefaultLimit`, the lists of the vectors and of the generator): kept, since each names data that the line it is used on would not, and most are used several times there.
+
+### Why
+
+The brief asks for a self-review, and the first finding is a hole in the check that vouches for a record that never changes.
+
+### What worked
+
+The plants show each fix doing work.
+
+### What didn't work
+
+A plant of `hex` failing one byte later (`2n > limit`) is not found by the generated check: at that edge the row's record is over the limit anyway, so SQLite and the engine both give `string or blob too big`. The vectors find it.
+
+### What I learned
+
+A floor on a kind says nothing if the kind is named for one thing and counts another; a count at the place where the rule decides is the honest one.
+
+### What was tricky
+
+Getting a default that is too long through a create table under the same limit: the cache keeps the tree in hexadecimal, twice its bytes.
+
+### What warrants review
+
+`vectorOfSQLite` after the fix, and the new kind in `pair.checkDefault`.
+
+### Future work
+
+None beyond the items under "Open".
