@@ -280,7 +280,8 @@
 33	upserts of their own in the log, checked by the rules
 # The select list, since 2026-12-04, when the simulation runs the profile of the select list in the
 # default and the hammer environment and judges its statements by the rules of run.listed: a third of
-# their totals then.
+# their totals then. A write that fails where the rules of order make a failure due is reached about
+# twice in a run, too rarely for a floor; TestDifferential counts it.
 115	statements of the select list judged by the rules, listed: rows
 189	statements of the select list judged by the rules, listed: no row
 40	statements of the select list judged by the rules, listed: a failure at the first row
@@ -296,7 +297,6 @@
 243	statements of the select list judged by the rules, refused by the rules
 276	statements of the select list judged by the rules, select read by the access that the model chooses
 120	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
-1	statements of the select list judged by the rules, exact write errors: the first failure by the rules of order, due and given
 8	statements of the select list of their own in the log, checked by the rules
 122	statements of the select list of their own refused or failed, checked by the rules
 216	statements of the select list refused or failed in a transaction, checked by the rules
