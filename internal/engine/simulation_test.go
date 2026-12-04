@@ -4320,7 +4320,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// failure of a row that the LIMIT leaves out, before the rows that the rules give.
 		{"listBeforeLimit", hammerWorkload, "hammer", stmttest.SelectList, []string{"before its failure, and the rules", "by the rules of order the select fails nowhere"}},
 		// A key of the sort that fails given after the other rows: SEEDS_keyFailsLate.
-		{"keyFailsLate", hammerWorkload, "hammer", stmttest.SelectList, []string{"before its failure, and the rules", "by the rules of order the first failure is"}},
+		{"keyFailsLate", hammerWorkload, "hammer", stmttest.SelectList, []string{"before a key of the sort fails", "by the rules of order a key of the sort fails first"}},
 		// A comparison with NULL as a result column that gives 0: SEEDS_nullComparesZero, by the rows, or by
 		// a sort by its alias that puts other rows before a failure.
 		{"nullComparesZero", hammerWorkload, "hammer", stmttest.SelectList, []string{"and the rules, in their order", "before its failure, and the rules"}},
@@ -4333,7 +4333,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"existsAlways", hammerWorkload, "hammer", stmttest.SelectList, []string{"and the model chooses no row", "rows in SQLite, and its caller was told", "and the rules, in their order", ", and in SQLite",
 			"for its key after the statements of the commit", "for it after the statements of the commit", "the replay of the log holds", "by the rules of order the select fails nowhere",
 			"before its failure, and the rules", "fails in SQLite", "is in no commit, and changes", ", and the engine computes ", "the engine reports no access of a query that failed on no subquery",
-			"by the rules of order the first failure is", "by the rules of order subquery", "is not in the log", "gives the subquery", "was due"}},
+			"by the rules of order the first failure is", "by the rules of order subquery", "is not in the log", "gives the subquery", "by the rules of order a key of the sort fails first",
+			"the engine computed no scalar subquery"}},
 		// EXISTS that computes its select list on the row that it finds: SEEDS_existsComputesList, by a
 		// statement that fails where the rules fail nowhere or later, at a subquery that EXISTS precedes.
 		{"existsComputesList", hammerWorkload, "hammer", stmttest.SelectList, existsFinds},
@@ -4343,12 +4344,13 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"limitZeroComputes", hammerWorkload, "hammer", stmttest.SelectList, []string{"a select of LIMIT 0 computes nothing", "which is of a select of LIMIT 0, which computes no subquery"}},
 		// Subqueries computed in the reverse of the order of the text: SEEDS_subqueriesReversed, by the
 		// error of a later subquery where an earlier one fails too.
-		{"subqueriesReversed", hammerWorkload, "hammer", stmttest.SelectList, []string{"by the rules of order subquery", "by the rules subquery"}},
+		{"subqueriesReversed", hammerWorkload, "hammer", stmttest.SelectList, []string{"by the rules of order subquery", "by the rules subquery", "the first that finds more than one row"}},
 		// EXISTS in the WHERE of an update or a delete computed again after each row that it changes:
 		// SEEDS_existsAgain, by the count of changes, and by the rows that differ after it.
 		{"existsAgain", hammerWorkload, "hammer", stmttest.SelectList, []string{"rows in SQLite, and its caller was told", "and the rules, in their order", "the replay of the log holds",
 			"for it after the statements of the commit", ", and in SQLite", "for its key after the statements of the commit", ", and the engine computes ", "fails in SQLite",
-			"by the rules of order the statement fails nowhere"}},
+			"by the rules of order the statement fails nowhere", "by the rules of order the select fails nowhere", "is in no commit, and changes", "before its failure, and the rules", "gives the subquery",
+			"the engine computed no scalar subquery", "and the model chooses no row"}},
 		// A select without FROM that gives its row twice: SEEDS_noFromTwice.
 		{"noFromTwice", hammerWorkload, "hammer", stmttest.SelectList, []string{"and the rules, in their order"}},
 		// An alias lost from the names of the columns: SEEDS_aliasLost.
