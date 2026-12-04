@@ -1,6 +1,8 @@
 package hostopen_test
 
 import (
+	"context"
+	"database/sql"
 	"strings"
 	"testing"
 	"time"
@@ -70,5 +72,18 @@ func TestOpen(t *testing.T) {
 	t.Run("should fail for options of another type than s4ql's", func(t *testing.T) {
 		_, err := hostopen.Open(t.Context(), host.New(), &s4ql.Options{})
 		is.Equal(t, "s4ql: open: options of type *s4ql.Options", err.Error())
+	})
+}
+
+func TestSet(t *testing.T) {
+	t.Run("should panic when called again", func(t *testing.T) {
+		var recovered any
+		func() {
+			defer func() { recovered = recover() }()
+			hostopen.Set(func(context.Context, host.Host, any) (*sql.DB, error) {
+				return nil, nil
+			})
+		}()
+		is.Equal(t, "hostopen: set again", recovered)
 	})
 }
