@@ -12,6 +12,8 @@ import (
 
 	"maragu.dev/s4ql/internal/engine"
 	"maragu.dev/s4ql/internal/expr"
+	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
 // inSetUp is the table of [TestEngine_in]: a column of each type beside the key, with an index
@@ -274,4 +276,252 @@ func TestEngine_in(t *testing.T) {
 			is.Equal(t, c.want, got.got.message, c.src)
 		}
 	})
+}
+
+// The kinds of [pair.checkIn].
+const (
+	excusedInRefusal    = "IN of a list refused as the comparisons of its elements"
+	excusedInEvaluation = "evaluation error of IN of a list that SQLite's result of its operator justifies"
+)
+
+// inConditions gives the WHERE of the select, the update, or the delete s, of each of its subqueries,
+// and of the DO UPDATE of the upsert s, each to be read or replaced.
+func inConditions(s stmt.Statement) []*[]stmt.Condition {
+	var ws []*[]stmt.Condition
+	var subs []stmt.Select
+	switch s := s.(type) {
+	case *stmt.Select:
+		ws, subs = append(ws, &s.Where), s.Subqueries
+	case *stmt.Update:
+		ws, subs = append(ws, &s.Where), s.Subqueries
+	case *stmt.Delete:
+		ws, subs = append(ws, &s.Where), s.Subqueries
+	case *stmt.Insert:
+		ws = append(ws, &s.Conflict.Where)
+	}
+	for i := range subs {
+		ws = append(ws, &subs[i].Where)
+	}
+	return ws
+}
+
+// isIn reports whether the condition c is IN or NOT IN of a list.
+func isIn(c stmt.Condition) bool {
+	return c.Operator == stmt.OpIn || c.Operator == stmt.OpNotIn
+}
+
+// hasIn reports whether the statement s has IN or NOT IN of a list in a condition, as
+// [inConditions] gives them.
+func hasIn(s stmt.Statement) bool {
+	for _, w := range inConditions(s) {
+		if slices.ContainsFunc(*w, isIn) {
+			return true
+		}
+	}
+	return false
+}
+
+// comparisonsOf the condition c of IN or NOT IN: the comparison `x = element` of each element, in the
+// order of the text, which the engine checks as it checks the comparison, as the roadmap says.
+func comparisonsOf(c stmt.Condition) []stmt.Condition {
+	cs := make([]stmt.Condition, len(c.List))
+	for i, e := range c.List {
+		cs[i] = stmt.Condition{Column: c.Column, Expression: c.Expression, Operator: stmt.OpEqual, Value: e}
+	}
+	return cs
+}
+
+// inComparisons of the text src: its statement with each condition of IN or NOT IN of a list
+// replaced by its comparisons, as [comparisonsOf] gives them, whose refusals are those that s4ql's
+// rules give for the conditions of IN, in the same order, with the same spans.
+func inComparisons(src string) stmt.Statement {
+	s, _ := stmt.Check(src)
+	for _, w := range inConditions(s) {
+		var cs []stmt.Condition
+		for _, c := range *w {
+			if isIn(c) {
+				cs = append(cs, comparisonsOf(c)...)
+				continue
+			}
+			cs = append(cs, c)
+		}
+		*w = cs
+	}
+	return s
+}
+
+// inSite of the text src for the offset of an operator: its statement with the condition of IN or
+// NOT IN whose element holds the offset replaced by the comparison of the side that it tests with
+// that element, and one whose tested side holds it by the comparison with its first element. The
+// rule computes the side and every element of IN for a row that the conditions before IN hold for,
+// which are the conditions before the comparison, so [stmttest.JustifyWithin] judges an evaluation
+// error of an element of IN by it. Every other condition of IN is kept.
+func inSite(src string, offset int) stmt.Statement {
+	s, _ := stmt.Check(src)
+	within := func(span stmt.Span) bool { return span.Start <= offset && offset < span.End }
+	for _, w := range inConditions(s) {
+		for i, c := range *w {
+			if !isIn(c) {
+				continue
+			}
+			cs := comparisonsOf(c)
+			if c.Expression.Present() && within(c.Expression.Span) {
+				(*w)[i] = cs[0]
+				continue
+			}
+			for j, e := range c.List {
+				if within(e.Span) {
+					(*w)[i] = cs[j]
+				}
+			}
+		}
+	}
+	return s
+}
+
+// checkIn of the call c of the statement s with IN or NOT IN of a list in a condition, as [hasIn]
+// says, with the arguments args as SQLite binds them, whose answer of the engine is got, by s4ql's
+// rules for IN, independently of the engine. A statement that SQLite does not prepare gets SQLite's
+// error, which the caller compares, and so does any other answer but those below, which the caller
+// compares with SQLite's:
+//
+//   - "Not supported" must be a refusal that the rules give for the statement with each condition of
+//     IN replaced by its comparisons, as [inComparisons] gives it: [stmttest.ArithmeticRefusals] for
+//     a select, an update, or a delete, and [stmttest.UpsertRefusals] for an upsert, and for a select
+//     also the rules of its LIMIT. Where the rules refuse it, the engine must refuse it, or give
+//     SQLite's `string or blob too big` for a literal or an argument that is too long.
+//   - An evaluation error must be justified by SQLite's result of its operator for a row that the
+//     rule may evaluate it on, as [stmttest.JustifyWithin] says of the statement of [inSite], and for
+//     an upsert, as [pair.upsertQuirk] says. Nothing is run in SQLite then.
+//
+// The checks of the order of the errors, and of the access, are not made for IN: where the engine
+// gives no error, its answer must be SQLite's. It gives the kind of excuse if the rule decides the
+// call, or "", and what differs, or "".
+func (p *pair) checkIn(c stmttest.Call, s stmt.Statement, args []any, got answer) (excuse, failure string) {
+	t, o := p.t, p.o
+	t.Helper()
+	if len(args) != s.Parameters() || o.prepare(t, c.Src) != nil {
+		return "", ""
+	}
+	compared := inComparisons(c.Src)
+	var refusals []string
+	upsert, isUpsert := compared.(*stmt.Insert)
+	if isUpsert {
+		table, columns := o.columns(t, upsert.Table.Value)
+		refusals = stmttest.UpsertRefusals(table, columns, upsert, args, p.readOnly)
+	} else {
+		refusals = arithmeticRefusals(t, o, compared, args, p.readOnly)
+		if sel, ok := compared.(*stmt.Select); ok && len(refusals) == 0 {
+			if rule := limitRule(sel, args); rule != "" {
+				refusals = append(refusals, strings.TrimPrefix(rule, "s4ql: not supported: "))
+			}
+		}
+	}
+	if len(refusals) > 0 && got.err != "not supported" && (got.err != tooBig || !p.leafTooLong(s, args)) {
+		return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and the rules refuse it first with one of %q", c.Src, args, got, refusals)
+	}
+	switch got.err {
+	case "not supported":
+		if !slices.Contains(refusals, got.message) {
+			return excusedInRefusal, fmt.Sprintf("%q with the arguments %#v: the engine gives %q, and the rules %q", c.Src, args, got.message, refusals)
+		}
+		return excusedInRefusal, ""
+	case evaluationError:
+		if _, isSelect := s.(*stmt.Select); p.readOnly && !isSelect {
+			return excusedInEvaluation, fmt.Sprintf("%q with the arguments %#v: the engine gives %q in a read-only transaction", c.Src, args, got.message)
+		}
+		if got.eval == nil {
+			return excusedInEvaluation, fmt.Sprintf("%q with the arguments %#v: the engine gives %q, which is no *expr.Error", c.Src, args, got.message)
+		}
+		if got.eval.Kind == stmttest.ErrSubqueryRows {
+			if why := p.sub.rowsError(got.eval.Span.Start); why != "" {
+				return excusedInEvaluation, fmt.Sprintf("%q with the arguments %#v: the engine gives %q, which %v", c.Src, args, got.message, why)
+			}
+			return excusedInEvaluation, ""
+		}
+		site := inSite(c.Src, got.eval.Span.Start)
+		if isUpsert {
+			_, columns := o.columns(t, upsert.Table.Value)
+			if !p.upsertQuirk(c.Src, site.(*stmt.Insert), columns, args, got.eval) {
+				return excusedInEvaluation, fmt.Sprintf("%q with the arguments %#v: the engine gives %q, which SQLite's result of its operator justifies for no value that the rule evaluates", c.Src, args, got.message)
+			}
+			return excusedInEvaluation, ""
+		}
+		if why := stmttest.JustifyWithin(site, args, got.eval.Kind, got.eval.Op, got.eval.Span.Start, p.computedTerms(), nil, p.rows); why != "" {
+			return excusedInEvaluation, fmt.Sprintf("%q with the arguments %#v: the engine gives %q, which %v", c.Src, args, got.message, why)
+		}
+		return excusedInEvaluation, ""
+	case "":
+		if isUpsert {
+			return "", ""
+		}
+		if due := p.dueIn(c, s, args, got); due != "" {
+			return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and %v", c.Src, args, got, due)
+		}
+	}
+	return "", ""
+}
+
+// dueIn is what evaluation error was due for the select, the update, or the delete s of the call c
+// with IN of a list, with the arguments args, which the engine ran without one, as got, or "": what
+// [pair.due] says of s, and of each element of each condition of IN, which the rule computes for a
+// row that the access reads and that every condition before IN holds for, also after an element
+// that is equal. An element is judged in the statement of [inElement], whose comparison with it has
+// the conditions before IN before it, by the access of s.
+func (p *pair) dueIn(c stmttest.Call, s stmt.Statement, args []any, got answer) string {
+	everyRow := readEvery(s, args, c.Query, got)
+	if why := p.due(s, args, everyRow); why != "" {
+		return why
+	}
+	sel, isSelect := s.(*stmt.Select)
+	limited := isSelect && sel.Limited() && !everyRow
+	computed := !subqueried(s) || p.computed != nil
+	subs := subqueriesIn(s)
+	access := accessGuard{must: true}
+	switch {
+	case isSelect && sel.Limited() && everyRow:
+		if sel.Subqueries == nil {
+			access.conditions, access.modeled = p.accessRange(sel, args)
+		}
+	default:
+		access.conditions, access.modeled = p.modelGuard(s, args)
+	}
+	for w, where := range inConditions(s) {
+		for j, cond := range *where {
+			if !isIn(cond) {
+				continue
+			}
+			for k, e := range cond.List {
+				if !e.Expression.Present() || e.Expression.Kind == stmt.ExprColumn {
+					continue
+				}
+				site := stmttest.ArithmeticSite{Set: -1, Where: j, Sub: w, Root: e.Expression}
+				switch {
+				case !site.Root.PerRow() && site.Sub > 0 && (!computed || limitZero(subs[site.Sub-1].Limit, args)):
+					continue
+				case site.Root.PerRow() && (site.Sub > 0 || !computed || limited):
+					continue
+				}
+				element := inElement(c.Src, w, j, k)
+				for _, n := range stmttest.Operators(site.Root) {
+					for _, kind := range stmttest.EvaluationKinds {
+						if p.quirkRows(element, site, n, kind, args, access) {
+							return fmt.Sprintf("SQLite shows the quirk of %v of %v at offset %v of an element of IN for a row that the rule evaluates", kind, n.Kind, n.Span.Start)
+						}
+					}
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// inElement of the text src: its statement with the condition at the index j of the WHERE at the
+// index w of [inConditions], which is IN or NOT IN of a list, replaced by the comparison of the side
+// that it tests with its element at the index k, as [comparisonsOf] gives it.
+func inElement(src string, w, j, k int) stmt.Statement {
+	s, _ := stmt.Check(src)
+	where := inConditions(s)[w]
+	(*where)[j] = comparisonsOf((*where)[j])[k]
+	return s
 }

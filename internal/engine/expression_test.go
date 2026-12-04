@@ -25,8 +25,8 @@ import (
 )
 
 // expressed reports whether s is a statement with an arithmetic expression: in the SET of an update,
-// or in a condition of its WHERE or of the WHERE of a subquery. The select list of a select is not
-// counted.
+// or in a condition of its WHERE or of the WHERE of a subquery, also as an element of IN of a list.
+// The select list of a select is not counted.
 func expressed(s stmt.Statement) bool {
 	var where []stmt.Condition
 	var subqueries []stmt.Select
@@ -47,7 +47,7 @@ func expressed(s stmt.Statement) bool {
 		where = append(where[:len(where):len(where)], q.Where...)
 	}
 	for _, c := range where {
-		if c.Expression.Present() || c.Value.Expression.Present() {
+		if c.Expression.Present() || c.Value.Expression.Present() || slices.ContainsFunc(c.List, func(e stmt.Term) bool { return e.Expression.Present() }) {
 			return true
 		}
 	}
@@ -499,7 +499,7 @@ func rangeOf(columns []stmttest.TableColumn, indexes []stmttest.TableIndex, a st
 
 // reducedSelect of the select s with arithmetic and without subqueries, with the arguments args: the
 // select of the conditions of s that may serve the access, as the rule of the engine says, those that
-// are not computed for each row, in their order, and its ORDER BY and LIMIT, with no parameter: each
+// are not computed for each row and are not IN of a list, in their order, and its ORDER BY and LIMIT, with no parameter: each
 // value a literal, and, if constants, each expression without a column the literal of the value that
 // SQLite gives it, or without those conditions otherwise. It reports false where SQLite gives an
 // expression no value of one row.
@@ -548,7 +548,8 @@ func (p *pair) reducedSelectOf(s *stmt.Select, args []any, keep func(stmt.Expres
 		reduced.Limit = literalTerm(n)
 	}
 	for _, c := range s.Where {
-		if c.Expression.Present() || c.Value.Expression.PerRow() || c.Value.Expression.Present() && !keep(c.Value.Expression) {
+		if isIn(c) || c.Expression.Present() || c.Value.Expression.PerRow() || c.Value.Expression.Present() && !keep(c.Value.Expression) {
+			// IN and NOT IN of a list serve no access, as a condition computed for each row does not.
 			continue
 		}
 		if slices.ContainsFunc(termParameters(c.Value), func(p int) bool { return p < 1 || p > len(args) }) {

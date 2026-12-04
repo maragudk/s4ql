@@ -83,9 +83,15 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 	}
 	args := oracleArgs(c.Args)
 	_, isSelect := s.(*stmt.Select)
+	// The refusals of a condition of IN of a list are those of its comparisons, as [inComparisons]
+	// gives them.
+	refused := s
+	if hasIn(s) {
+		refused = inComparisons(c.Src)
+	}
 	if se := o.prepare(t, c.Src); se != nil || len(args) != s.Parameters() {
 		if se != nil && se.Message == "string or blob too big" && len(args) == s.Parameters() {
-			if named := namedRefusals(slices.Concat(arithmeticRefusals(t, o, s, args, p.readOnly), listedRefusals(t, o, s, args))); len(named) > 0 {
+			if named := namedRefusals(slices.Concat(arithmeticRefusals(t, o, refused, args, p.readOnly), listedRefusals(t, o, refused, args))); len(named) > 0 {
 				// s4ql's refusals of a name of the WHERE come before a name of a result column longer than the
 				// length limit, which SQLite refuses as it prepares the statement.
 				for _, a := range []answer{got, all} {
@@ -99,7 +105,7 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 		}
 		return p.listedAsSQLite(c, args, got, all)
 	}
-	refusals := slices.Concat(arithmeticRefusals(t, o, s, args, p.readOnly), listedRefusals(t, o, s, args))
+	refusals := slices.Concat(arithmeticRefusals(t, o, refused, args, p.readOnly), listedRefusals(t, o, refused, args))
 	if len(refusals) > 0 || got.err == "not supported" || all.err == "not supported" {
 		for _, a := range []answer{got, all} {
 			switch {
