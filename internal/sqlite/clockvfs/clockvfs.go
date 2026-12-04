@@ -164,9 +164,23 @@ func NewIn(l Library, now time.Time) (*VFS, error) {
 
 // JulianMillis of the time t, as SQLite's VFS for Unix gives the time of the system's clock: the
 // Julian day number times 86,400,000, from the milliseconds since the Unix epoch, rounded down.
+// Outside SQLite's range [-4713-11-24 12:00:00.000 UTC, 9999-12-31 23:59:59.999 UTC], it returns
+// an out-of-range value (-1 below, 464269060800000 above) rather than wrapping in int64.
 func JulianMillis(t time.Time) int64 {
 	// The Unix epoch, 1970-01-01 00:00:00 UTC, as unixCurrentTimeInt64 of SQLite writes it.
-	return 24405875*8640000 + t.UnixMilli()
+	const (
+		unixEpochSec = 24405875 * 8640
+		maxJD        = 464269060799999
+		maxUnixSec   = maxJD/1000 - unixEpochSec
+	)
+	sec := t.Unix()
+	if sec < -unixEpochSec {
+		return -1
+	}
+	if sec > maxUnixSec {
+		return maxJD + 1
+	}
+	return unixEpochSec*1000 + t.UnixMilli()
 }
 
 // Name under which the VFS is registered. It panics after [VFS.Close], as [VFS.Set] does.

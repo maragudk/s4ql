@@ -43,8 +43,9 @@ static void s4ql_fixed_randomblob(sqlite3_context *ctx, int argc, sqlite3_value 
 }
 
 // s4ql_add_fixed_randomblob registers s4ql_fixed_randomblob as randomblob of one argument on db, in
-// place of SQLite's own. It is not deterministic, as SQLite's is not, so that SQLite computes it at
-// each call, where its own would be computed, and never once for a statement.
+// place of SQLite's own. It is innocuous and not deterministic, as SQLite's is, so that it works
+// with trusted_schema off and SQLite computes it at each call, where its own would be computed, and
+// never once for a statement.
 static int s4ql_add_fixed_randomblob(sqlite3 *db) {
-	return sqlite3_create_function_v2(db, "randomblob", 1, SQLITE_UTF8, 0, s4ql_fixed_randomblob, 0, 0, 0);
+	return sqlite3_create_function_v2(db, "randomblob", 1, SQLITE_UTF8 | SQLITE_INNOCUOUS, 0, s4ql_fixed_randomblob, 0, 0, 0);
 }
