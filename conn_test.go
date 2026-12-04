@@ -5365,3 +5365,88 @@ func TestRandomblob(t *testing.T) {
 		is.Equal(t, "argument 1 as the length of randomblob, which is text (at offset 18)", notSupported(t, err))
 	})
 }
+
+func TestIn(t *testing.T) {
+	setUp := []string{
+		"create table users (id int primary key, name text not null, score real, avatar blob) strict, without rowid",
+		"insert into users values (1, 'ada', 1.5, x'01')",
+		"insert into users values (2, 'bob', null, x'02')",
+		"insert into users values (3, 'cy', 3.5, null)",
+	}
+
+	t.Run("should run glue's IN of arguments of each kind, directly, prepared again with other arguments, and in a transaction", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, setUp...)
+
+		// glue's helpers write the list of a slice as one ? for each element.
+		is.Equal(t, "name TEXT: ada; cy", rowsText(t, db, "select name from users where id in (?, ?)", 1, int64(3)))
+		is.Equal(t, "id INT: 2", rowsText(t, db, "select id from users where name in (?, ?, ?)", "bob", "dan", "Bob"))
+		is.Equal(t, "id INT: 1", rowsText(t, db, "select id from users where score in (?)", 1.5))
+		is.Equal(t, "id INT: 2", rowsText(t, db, "select id from users where avatar in (?, ?)", []byte{2}, []byte{9}))
+		is.Equal(t, "id INT: ", rowsText(t, db, "select id from users where id in (?, ?)", nil, nil))
+		is.Equal(t, "id INT: 3", rowsText(t, db, "select id from users where id not in (?, ?)", 1, 2))
+		is.Equal(t, "id INT: ", rowsText(t, db, "select id from users where id not in (?, ?)", 1, nil))
+		is.Equal(t, "id INT, id in (1, ?) , name not in ('ada', ?) : 1 1 0; 2 0 <nil>; 3 0 <nil>",
+			rowsText(t, db, "select id, id in (1, ?), name not in ('ada', ?) from users", 5, nil))
+
+		p, err := db.PrepareContext(t.Context(), "select name from users where id in (?, ?) order by id")
+		is.NotError(t, err)
+		for _, c := range []struct {
+			args []any
+			want string
+		}{
+			{[]any{1, 2}, "ada bob"},
+			{[]any{3, 3}, "cy"},
+			{[]any{nil, 2}, "bob"},
+			{[]any{7, 8}, ""},
+		} {
+			rows, err := p.QueryContext(t.Context(), c.args...)
+			is.NotError(t, err)
+			var names []string
+			for rows.Next() {
+				var name string
+				is.NotError(t, rows.Scan(&name))
+				names = append(names, name)
+			}
+			is.NotError(t, rows.Err())
+			is.Equal(t, c.want, strings.Join(names, " "), fmt.Sprint(c.args))
+		}
+		_, err = p.QueryContext(t.Context(), "1", 2)
+		is.Equal(t, "argument 1, which is text, compared with the column users.id of type INT", notSupported(t, err))
+		is.NotError(t, p.Close())
+
+		tx, err := db.BeginTx(t.Context(), nil)
+		is.NotError(t, err)
+		res, err := tx.ExecContext(t.Context(), "update users set score = 0.0 where id in (?, ?) and name not in (?)", 1, 2, "bob")
+		is.Equal(t, int64(1), affected(t, res, err))
+		res, err = tx.ExecContext(t.Context(), "delete from users where id in (2, 3)")
+		is.Equal(t, int64(2), affected(t, res, err))
+		is.Equal(t, "id INT, score REAL: 1 0", rowsText(t, tx, "select id, score from users where id in (1, 2, 3)"))
+		is.NotError(t, tx.Rollback())
+		is.Equal(t, "id INT, score REAL: 1 1.5; 2 <nil>; 3 3.5", rowsText(t, db, "select id, score from users where id in (1, 2, 3)"))
+	})
+
+	t.Run("should give an element's evaluation error, also after an element that is equal, and refuse the forms that are not supported", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, setUp...)
+
+		_, err := rowsInOrder(t, db, "select id from users where id in (1, ? + 1)", int64(math.MaxInt64))
+		is.Error(t, s4ql.ErrEvaluation, err)
+		is.Error(t, s4ql.ErrOverflow, err)
+		is.Equal(t, "s4ql: integer overflow in + (at offset 37)", err.Error())
+
+		for _, c := range []struct{ src, want string }{
+			{"select id from users where id in ()", "empty IN list (at offset 34)"},
+			{"select id from users where id in (select id from users)", "IN of a subquery (at offset 27)"},
+			{"select id from users where id in users", "IN of a table (at offset 27)"},
+			{"select id from users where (id, name) in ((1, 'ada'))", "row value (at offset 27)"},
+			{"select id from users where id in (1) = 1", "IN as an operand (at offset 27)"},
+			{"select id from users where id in (1, 'ada')", "a string literal compared with the column users.id of type INT"},
+		} {
+			_, err := db.ExecContext(t.Context(), c.src)
+			is.Equal(t, c.want, notSupported(t, err), c.src)
+		}
+	})
+}
