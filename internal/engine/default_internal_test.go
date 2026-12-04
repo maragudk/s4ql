@@ -273,6 +273,33 @@ func TestDefault_meanings(t *testing.T) {
 	}
 }
 
+// ComputeDefault the tree e of the DEFAULT of a column, which no literal alone is, as
+// [insert.compute] computes it, under the length limit: its value, or the error of the evaluator,
+// as [bindExpression] and [expr.Bound.Eval] give it before [fromExpr]: an [*expr.Error] for an
+// evaluation error and for a text or a blob that is too long, also a literal, and an internal error
+// for a tree that the engine does not read.
+func ComputeDefault(e *s4qlpb.Expression, limit int) (*s4qlpb.Value, error) {
+	x, err := defaultExpression(e)
+	if err != nil {
+		return nil, err
+	}
+	program, err := expr.Check(x, func(name stmt.Name) (expr.Column, error) {
+		return expr.Column{}, internalError("a default of the column %v", name.Value)
+	})
+	if err != nil {
+		return nil, err
+	}
+	bound, err := program.Bind(nil, limit, nil)
+	if err != nil {
+		return nil, err
+	}
+	v, err := bound.Eval(nil)
+	if err != nil {
+		return nil, err
+	}
+	return v.Proto(), nil
+}
+
 // TestDefault_bound holds the bounds of the statement pass on the nodes and on the depth of a default
 // to those of the commit format, so that the pass takes no default that a commit object does not
 // hold.

@@ -1,10 +1,15 @@
 package engine_test
 
 import (
+	"encoding/hex"
 	"errors"
+	"flag"
 	"fmt"
 	"math"
+	"math/rand/v2"
+	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -12,6 +17,8 @@ import (
 
 	"maragu.dev/s4ql/internal/engine"
 	"maragu.dev/s4ql/internal/expr"
+	"maragu.dev/s4ql/internal/format"
+	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
@@ -1182,4 +1189,561 @@ func TestPair_defaults(t *testing.T) {
 			is.True(t, failure != "", c.name)
 		}
 	})
+}
+
+// vectorsFile holds the recorded meanings of the stored operators and functions of a default, which
+// [TestDefault_vectors] computes and [TestDefault_vectorsOfSQLite] writes.
+const vectorsFile = "testdata/default-vectors.txt"
+
+var writeVectors = flag.Bool("vectors", false, "write "+vectorsFile+" again from the sections of TestDefault_vectorsOfSQLite, which only adds lines to it")
+
+// vectorsHeader is the header of [vectorsFile].
+const vectorsHeader = `# The meanings of the stored operators and functions of a default, as vectors: trees of the commit
+# format, each with the value or the error that it gives. A stored operator or function never
+# changes its meaning, so a line of this file never changes. A new value of the enumeration Operator
+# or Function adds lines, in a section of its own at the end.
+#
+# TestDefault_vectorsOfSQLite in internal/engine draws the sections from generators with fixed
+# seeds, checks each vector against SQLite 3.54.1, and writes the file with the flag -vectors,
+# which it refuses to do where a line before would change. The file is never edited by hand: the
+# test fails where it differs from what the sections draw. TestDefault_vectors computes each tree
+# and compares.
+#
+# A line holds, separated by tabs: the length limit of the computation, the type of the tree, the
+# bytes of the tree as format.MarshalExpression gives them, in hexadecimal, and the value (an
+# integer, a real as Go's shortest text of it, or text, quoted as Go quotes it) or the error of the
+# evaluator, by its kind and its operator or function.
+`
+
+// vector of [vectorsFile]: a tree of the type typ, "integer", "real", or "text", computed under the
+// length limit.
+type vector struct {
+	limit int
+	typ   string
+	tree  *s4qlpb.Expression
+}
+
+// vectorSection of [vectorsFile]: its name, which is a comment line before its vectors, and its
+// vectors. Each section draws from its own generator and seed, so that a section added later
+// changes no line of an earlier one.
+type vectorSection struct {
+	name    string
+	vectors func() []vector
+}
+
+// vectorSections in the order of [vectorsFile]. A new value of an enumeration adds a section at the
+// end, and the sections before never change.
+var vectorSections = []vectorSection{
+	{name: "OPERATOR_NEGATE to OPERATOR_CONCATENATE (1 to 6), FUNCTION_LOWER and FUNCTION_HEX (1 and 2)", vectors: vectorsOfLowerAndHex},
+}
+
+// The trees of the vectors, written from the numbers of the enumerations.
+func vLiteral(v any) *s4qlpb.Expression {
+	var value *s4qlpb.Value
+	switch v := v.(type) {
+	case int64:
+		value = s4qlpb.Value_builder{Integer: new(v)}.Build()
+	case float64:
+		value = s4qlpb.Value_builder{Real: new(v)}.Build()
+	case string:
+		value = s4qlpb.Value_builder{Text: new(v)}.Build()
+	case []byte:
+		value = s4qlpb.Value_builder{Blob: append([]byte{}, v...)}.Build()
+	default:
+		panic(fmt.Sprintf("a literal of type %T", v))
+	}
+	return s4qlpb.Expression_builder{Literal: value}.Build()
+}
+
+func vOperation(number int32, operands ...*s4qlpb.Expression) *s4qlpb.Expression {
+	return s4qlpb.Expression_builder{Operation: s4qlpb.Operation_builder{Operator: new(s4qlpb.Operator(number)), Operands: operands}.Build()}.Build()
+}
+
+func vCall(number int32, argument *s4qlpb.Expression) *s4qlpb.Expression {
+	return s4qlpb.Expression_builder{Call: s4qlpb.Call_builder{Function: new(s4qlpb.Function(number)), Arguments: []*s4qlpb.Expression{argument}}.Build()}.Build()
+}
+
+const (
+	vNegate      = 1
+	vAdd         = 2
+	vSubtract    = 3
+	vMultiply    = 4
+	vDivide      = 5
+	vConcatenate = 6
+	vLower       = 1
+	vHex         = 2
+	// vDefaultLimit is SQLite's default length limit, which s4ql takes too.
+	vDefaultLimit = 1_000_000_000
+)
+
+// vectorsOfLowerAndHex of the first section: every operator on the edges of its operands, in each
+// order of a failing operand before another, and lower, hex, and || at, one below, and one above
+// lowered length limits; and random trees of them.
+func vectorsOfLowerAndHex() []vector {
+	var vs []vector
+	add := func(limit int, typ string, tree *s4qlpb.Expression) {
+		vs = append(vs, vector{limit: limit, typ: typ, tree: tree})
+	}
+	ints := []int64{math.MinInt64, math.MinInt64 + 1, -4611686018427387904, -3037000500, -2, -1, 0, 1, 2, 3037000499, 3037000500,
+		4611686018427387904, math.MaxInt64 - 1, math.MaxInt64}
+	someInts := []int64{math.MinInt64, -1, 0, 1, 3037000500, math.MaxInt64}
+	reals := []float64{0, math.Copysign(0, -1), 0.5, 1, -1, 0.1, 1.5, 9007199254740992, 9223372036854775808, -9223372036854775808, 1e308,
+		math.MaxFloat64, -math.MaxFloat64, math.SmallestNonzeroFloat64, 2.2250738585072014e-308}
+	arithmetic := []int32{vAdd, vSubtract, vMultiply, vDivide}
+
+	// Arithmetic on the edges of its operands, at the default limit.
+	for _, v := range ints {
+		add(vDefaultLimit, "integer", vOperation(vNegate, vLiteral(v)))
+	}
+	for _, v := range reals {
+		add(vDefaultLimit, "real", vOperation(vNegate, vLiteral(v)))
+	}
+	for _, op := range arithmetic {
+		for _, a := range ints {
+			for _, b := range ints {
+				add(vDefaultLimit, "integer", vOperation(op, vLiteral(a), vLiteral(b)))
+			}
+		}
+		for _, a := range reals {
+			for _, b := range reals {
+				add(vDefaultLimit, "real", vOperation(op, vLiteral(a), vLiteral(b)))
+			}
+		}
+		for _, a := range someInts {
+			for _, b := range reals {
+				add(vDefaultLimit, "real", vOperation(op, vLiteral(a), vLiteral(b)))
+				add(vDefaultLimit, "real", vOperation(op, vLiteral(b), vLiteral(a)))
+			}
+		}
+	}
+
+	// The order of two operands that fail: the left fails first.
+	failing := []struct {
+		typ  string
+		tree *s4qlpb.Expression
+	}{
+		{"integer", vOperation(vAdd, vLiteral(int64(math.MaxInt64)), vLiteral(int64(1)))},
+		{"integer", vOperation(vSubtract, vLiteral(int64(math.MinInt64)), vLiteral(int64(1)))},
+		{"integer", vOperation(vMultiply, vLiteral(int64(math.MinInt64)), vLiteral(int64(-1)))},
+		{"integer", vOperation(vDivide, vLiteral(int64(1)), vLiteral(int64(0)))},
+		{"integer", vOperation(vNegate, vLiteral(int64(math.MinInt64)))},
+		{"real", vOperation(vMultiply, vLiteral(1e308), vLiteral(10.0))},
+		{"real", vOperation(vAdd, vLiteral(math.MaxFloat64), vLiteral(math.MaxFloat64))},
+		{"real", vOperation(vDivide, vLiteral(1.5), vLiteral(0.0))},
+	}
+	for _, op := range arithmetic {
+		for _, a := range failing {
+			for _, b := range failing {
+				typ := "integer"
+				if a.typ == "real" || b.typ == "real" {
+					typ = "real"
+				}
+				add(vDefaultLimit, typ, vOperation(op, a.tree, b.tree))
+			}
+			add(vDefaultLimit, a.typ, vOperation(op, a.tree, vLiteral(int64(1))))
+			add(vDefaultLimit, a.typ, vOperation(op, vLiteral(int64(1)), a.tree))
+		}
+	}
+	for _, a := range failing {
+		add(vDefaultLimit, a.typ, vOperation(vNegate, a.tree))
+	}
+
+	// lower, hex, and || at the default limit.
+	texts := []string{"", "a", "A", "Az", "AbC", "ÀÉÎ", "àéî", "ß", "ẞ", "İ", "ǅ", "Σσς", "日本語", "😀", "\t\n\r", `'"`, "x'00'",
+		"MiXeD 123 @[`{", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "Ω≈ç√"}
+	every := make([]byte, 256)
+	for i := range every {
+		every[i] = byte(i)
+	}
+	blobs := [][]byte{{}, {0}, {0xff}, every, {0x7f, 0x80}, {0, 'a', 0}}
+	for _, s := range texts {
+		add(vDefaultLimit, "text", vCall(vLower, vLiteral(s)))
+		add(vDefaultLimit, "text", vCall(vHex, vLiteral(s)))
+		add(vDefaultLimit, "text", vCall(vLower, vCall(vHex, vLiteral(s))))
+		add(vDefaultLimit, "text", vCall(vHex, vCall(vLower, vLiteral(s))))
+	}
+	for _, b := range blobs {
+		add(vDefaultLimit, "text", vCall(vHex, vLiteral(b)))
+		add(vDefaultLimit, "text", vCall(vLower, vCall(vHex, vLiteral(b))))
+		add(vDefaultLimit, "text", vOperation(vConcatenate, vLiteral("m_"), vCall(vLower, vCall(vHex, vLiteral(b)))))
+	}
+	for i, a := range texts {
+		for _, b := range texts[i%3:] {
+			add(vDefaultLimit, "text", vOperation(vConcatenate, vLiteral(a), vLiteral(b)))
+		}
+	}
+
+	// lower, hex, and || at, one below, and one above lowered limits: lower fails for a text as long as
+	// the limit, hex for one at least half as long, and || for a result longer than the limit; a
+	// literal longer than the limit fails before anything is computed.
+	for _, limit := range []int{32, 100} {
+		text := func(n int) string { return "A" + strings.Repeat("b", n-1) }
+		for n := limit - 2; n <= limit+1; n++ {
+			add(limit, "text", vCall(vLower, vLiteral(text(n))))
+			add(limit, "text", vOperation(vConcatenate, vLiteral(text(n/2)), vLiteral(text(n-n/2))))
+			add(limit, "text", vCall(vLower, vOperation(vConcatenate, vLiteral(text(n/2)), vLiteral(text(n-n/2)))))
+			add(limit, "text", vOperation(vConcatenate, vLiteral(""), vLiteral(text(n))))
+		}
+		// Two bytes for each É.
+		for n := limit/2 - 1; n <= limit/2+1; n++ {
+			add(limit, "text", vCall(vLower, vLiteral(strings.Repeat("É", n))))
+		}
+		for n := (limit-1)/2 - 1; n <= (limit-1)/2+2; n++ {
+			add(limit, "text", vCall(vHex, vLiteral(text(n))))
+			add(limit, "text", vCall(vHex, vLiteral(every[:n])))
+			add(limit, "text", vCall(vLower, vCall(vHex, vLiteral(every[256-n:]))))
+		}
+		add(limit, "text", vCall(vHex, vLiteral(every[:limit+1])))
+		// Two operands that are too long: the left fails first.
+		long, longer := vCall(vLower, vLiteral(text(limit))), vCall(vHex, vLiteral(text(limit)))
+		add(limit, "text", vOperation(vConcatenate, long, longer))
+		add(limit, "text", vOperation(vConcatenate, longer, long))
+		add(limit, "text", vOperation(vConcatenate, vOperation(vConcatenate, vLiteral(text(limit)), vLiteral("a")), long))
+	}
+
+	// Random trees of every operator and function on the edges, under the default limit and lowered
+	// ones.
+	r := rand.New(rand.NewPCG(1, 1))
+	var tree func(typ string, depth int) *s4qlpb.Expression
+	tree = func(typ string, depth int) *s4qlpb.Expression {
+		if depth <= 1 || r.IntN(5) == 0 {
+			switch typ {
+			case "integer":
+				return vLiteral(ints[r.IntN(len(ints))])
+			case "real":
+				return vLiteral(reals[r.IntN(len(reals))])
+			case "blob":
+				return vLiteral(blobs[r.IntN(len(blobs))])
+			}
+			return vLiteral(texts[r.IntN(len(texts))])
+		}
+		switch typ {
+		case "integer":
+			if r.IntN(5) == 0 {
+				return vOperation(vNegate, tree("integer", depth-1))
+			}
+			return vOperation(arithmetic[r.IntN(4)], tree("integer", depth-1), tree("integer", depth-1))
+		case "real":
+			if r.IntN(5) == 0 {
+				return vOperation(vNegate, tree("real", depth-1))
+			}
+			left, right := "real", "real"
+			switch r.IntN(4) {
+			case 0:
+				left = "integer"
+			case 1:
+				right = "integer"
+			}
+			return vOperation(arithmetic[r.IntN(4)], tree(left, depth-1), tree(right, depth-1))
+		case "blob":
+			return vLiteral(blobs[r.IntN(len(blobs))])
+		}
+		switch r.IntN(4) {
+		case 0:
+			return vCall(vLower, tree("text", depth-1))
+		case 1:
+			if r.IntN(2) == 0 {
+				return vCall(vHex, tree("blob", depth-1))
+			}
+			return vCall(vHex, tree("text", depth-1))
+		}
+		return vOperation(vConcatenate, tree("text", depth-1), tree("text", depth-1))
+	}
+	for len(vs) < 6000 {
+		typ := []string{"integer", "real", "text"}[r.IntN(3)]
+		t := tree(typ, 2+r.IntN(4))
+		if t.HasLiteral() {
+			continue
+		}
+		add([]int{vDefaultLimit, 32, 100}[r.IntN(3)], typ, t)
+	}
+	return vs
+}
+
+// vectorLine of the vector, with what the engine computes for it.
+func vectorLine(t *testing.T, v vector) string {
+	t.Helper()
+	b, err := format.MarshalExpression(v.tree)
+	is.NotError(t, err)
+	return fmt.Sprintf("%v\t%v\t%x\t%v", v.limit, v.typ, b, vectorResult(t, v.tree, v.limit))
+}
+
+// vectorResult of the tree under the limit, as the engine computes it: "integer", "real", or "text"
+// and the value, as [vectorValue] writes it, or "error" and the error of the evaluator, without its
+// offset, which a tree has none of.
+func vectorResult(t *testing.T, tree *s4qlpb.Expression, limit int) string {
+	t.Helper()
+	v, err := engine.ComputeDefault(tree, limit)
+	if err != nil {
+		ee, ok := errors.AsType[*expr.Error](err)
+		if !ok {
+			t.Fatalf("the engine computes the tree %v with an error that is not of the evaluator: %v", engine.TreeText(tree, vectorText), err)
+		}
+		return "error " + strings.TrimSuffix(ee.Error(), fmt.Sprintf(" (at offset %v)", ee.Span.Start))
+	}
+	return vectorValue(v)
+}
+
+// vectorValue of a value of a tree: its kind and its value, an integer in decimal, a real as Go's
+// shortest text of it, which reads back as the same bits, and text quoted as Go quotes it.
+func vectorValue(v *s4qlpb.Value) string {
+	switch v.WhichKind() {
+	case s4qlpb.Value_Integer_case:
+		return fmt.Sprint("integer ", v.GetInteger())
+	case s4qlpb.Value_Real_case:
+		return realText(v.GetReal())
+	case s4qlpb.Value_Text_case:
+		return "text " + strconv.Quote(v.GetText())
+	}
+	return fmt.Sprint("kind ", v.WhichKind())
+}
+
+// vectorText of a literal of a tree, for a message.
+func vectorText(v *s4qlpb.Value) string {
+	switch v.WhichKind() {
+	case s4qlpb.Value_Blob_case:
+		return blobText(v.GetBlob())
+	}
+	return vectorValue(v)
+}
+
+// vectorTypes are the types of the columns that hold the values of a tree of each type.
+var vectorTypes = map[string]s4qlpb.Type{"integer": s4qlpb.Type_TYPE_INTEGER, "real": s4qlpb.Type_TYPE_REAL, "text": s4qlpb.Type_TYPE_TEXT}
+
+// The operators and the functions of the enumerations, by their numbers, as SQLite's expressions
+// have them. This is the meaning of each number, written once, apart from the tables of the engine.
+var (
+	vectorOperators = map[s4qlpb.Operator]stmt.ExpressionKind{
+		vNegate: stmt.ExprNegate, vAdd: stmt.ExprAdd, vSubtract: stmt.ExprSubtract, vMultiply: stmt.ExprMultiply, vDivide: stmt.ExprDivide,
+		vConcatenate: stmt.ExprConcat,
+	}
+	vectorFunctions = map[s4qlpb.Function]stmt.Function{vLower: stmt.FuncLower, vHex: stmt.FuncHex}
+)
+
+// vectorExpression of the tree, by [vectorOperators] and [vectorFunctions].
+func vectorExpression(t *testing.T, tree *s4qlpb.Expression) stmt.Expression {
+	t.Helper()
+	var operands []stmt.Expression
+	var of []*s4qlpb.Expression
+	switch {
+	case tree.HasLiteral():
+		var v stmt.Value
+		switch l := tree.GetLiteral(); l.WhichKind() {
+		case s4qlpb.Value_Integer_case:
+			v = stmt.Integer(l.GetInteger())
+		case s4qlpb.Value_Real_case:
+			v = stmt.Real(l.GetReal())
+		case s4qlpb.Value_Text_case:
+			v = stmt.Text(l.GetText())
+		case s4qlpb.Value_Blob_case:
+			v = stmt.Blob(l.GetBlob())
+		}
+		return stmt.Expression{Kind: stmt.ExprValue, Value: v}
+	case tree.HasOperation():
+		of = tree.GetOperation().GetOperands()
+	default:
+		of = tree.GetCall().GetArguments()
+	}
+	for _, o := range of {
+		operands = append(operands, vectorExpression(t, o))
+	}
+	if tree.HasCall() {
+		f, ok := vectorFunctions[tree.GetCall().GetFunction()]
+		is.True(t, ok, fmt.Sprint("no meaning for the function ", tree.GetCall().GetFunction()))
+		return stmt.Expression{Kind: stmt.ExprCall, Function: f, Operands: operands}
+	}
+	kind, ok := vectorOperators[tree.GetOperation().GetOperator()]
+	is.True(t, ok, fmt.Sprint("no meaning for the operator ", tree.GetOperation().GetOperator()))
+	return stmt.Expression{Kind: kind, Operands: operands}
+}
+
+// vectorOfSQLite checks the result that the engine gives for the vector v, as [vectorResult]
+// writes it, against SQLite, on oracles under the limit of v, without one for the walk of
+// [stmttest.ConstantFailure]: what is wrong, or "". A value must be SQLite's value of the
+// expression of the tree, as [vectorExpression] reads it and [stmttest.ExpressionText] writes it,
+// of the same kind and the same bits. A text that is too long must be SQLite's `string or blob too
+// big`, and, unless a literal is longer than the limit, which fails before anything is computed,
+// at the call or the concatenation where the walk finds it, from SQLite's lengths of its operands.
+// An evaluation error must be the first operator, in s4ql's order, whose result in SQLite shows the
+// quirk of its kind, as the walk finds it, and SQLite's value of the whole tree must be one that
+// s4ql refuses: of a tree of integers a real or NULL, and NULL for a division by zero.
+func vectorOfSQLite(t *testing.T, v vector, result string, o *oracle, walk func(src string, args []any) ([]string, error)) string {
+	t.Helper()
+	e := vectorExpression(t, v.tree)
+	text, args := stmttest.ExpressionText(e, nil)
+	// The name of the column is its alias, and not the text of the expression, which SQLite refuses
+	// as too big where it is longer than the limit.
+	a := o.run(t, "select "+text+" as v", args...)
+	var value string
+	if a.err == "" {
+		is.Equal(t, 1, len(a.rows))
+		switch row := a.rows[0]; {
+		case row == "null", strings.HasPrefix(row, "real "):
+			value = row
+		case strings.HasPrefix(row, `"`):
+			value = "text " + row
+		default:
+			value = "integer " + row
+		}
+	}
+	message, failed := strings.CutPrefix(result, "error ")
+	if !failed {
+		if a.err != "" || value != result {
+			return fmt.Sprintf("SQLite gives %v%v", a.err, value)
+		}
+		return ""
+	}
+	if strings.HasPrefix(message, expr.ErrTooLong.Error()) {
+		if a.err != tooBig {
+			return fmt.Sprintf("SQLite gives %v%v, and not %v", a.err, value, tooBig)
+		}
+		if strings.HasSuffix(message, " in a literal") {
+			return ""
+		}
+	}
+	limit := 0
+	if strings.HasPrefix(message, expr.ErrTooLong.Error()) {
+		limit = v.limit
+	}
+	f, err := stmttest.ConstantFailure(&stmt.Update{Set: []stmt.Assignment{{Value: stmt.Term{Expression: e}}}}, nil, limit, walk)
+	is.NotError(t, err)
+	if f == nil {
+		return "SQLite shows no quirk of an operator"
+	}
+	if due := strings.TrimSuffix((&expr.Error{Kind: f.Kind, Op: f.Op, Function: f.Function}).Error(), " (at offset 0)"); due != message {
+		return fmt.Sprintf("SQLite shows the quirk of %q first", due)
+	}
+	if f.Kind == expr.ErrTooLong {
+		return ""
+	}
+	switch {
+	case a.err != "":
+		return fmt.Sprintf("SQLite gives %v", a.err)
+	case v.typ == "integer" && value != "null" && !strings.HasPrefix(value, "real "),
+		f.Kind == expr.ErrDivisionByZero && value != "null":
+		return fmt.Sprintf("SQLite computes the tree to %v, which s4ql does not refuse", value)
+	}
+	return ""
+}
+
+// vectorLines of the file at path, each as it is, and the lines that are vectors.
+func vectorLines(t *testing.T, path string) (all, vectors []string) {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	is.NotError(t, err)
+	all = strings.SplitAfter(string(b), "\n")
+	for _, line := range all {
+		if line != "" && !strings.HasPrefix(line, "#") {
+			vectors = append(vectors, strings.TrimSuffix(line, "\n"))
+		}
+	}
+	return all, vectors
+}
+
+// TestDefault_vectors computes every tree of [vectorsFile], which a reader takes for a column of its
+// type, and compares with the value or the error that the line records: a line that fails is a
+// change of the meaning of a stored operator or function.
+func TestDefault_vectors(t *testing.T) {
+	t.Run("should compute every tree of the vectors to the value or the error that it records", func(t *testing.T) {
+		_, lines := vectorLines(t, vectorsFile)
+		is.True(t, len(lines) > 1000, fmt.Sprint(len(lines), " vectors"))
+		operators, functions := map[s4qlpb.Operator]bool{}, map[s4qlpb.Function]bool{}
+		var walk func(e *s4qlpb.Expression)
+		walk = func(e *s4qlpb.Expression) {
+			for _, o := range slices.Concat(e.GetOperation().GetOperands(), e.GetCall().GetArguments()) {
+				walk(o)
+			}
+			if e.HasOperation() {
+				operators[e.GetOperation().GetOperator()] = true
+			}
+			if e.HasCall() {
+				functions[e.GetCall().GetFunction()] = true
+			}
+		}
+		failed := 0
+		for n, line := range lines {
+			fields := strings.Split(line, "\t")
+			is.Equal(t, 4, len(fields), line)
+			limit, err := strconv.Atoi(fields[0])
+			is.NotError(t, err, line)
+			b, err := hex.DecodeString(fields[2])
+			is.NotError(t, err, line)
+			tree, err := format.UnmarshalDefault(vectorTypes[fields[1]], b)
+			is.NotError(t, err, line)
+			walk(tree)
+			if got := vectorResult(t, tree, limit); got != fields[3] {
+				failed++
+				if failed <= 20 {
+					t.Errorf("vector %v, %v under the limit %v: the engine gives %v, and the vector records %v", n+1, engine.TreeText(tree, vectorText), limit, got, fields[3])
+				}
+			}
+		}
+		is.Equal(t, 0, failed, "vectors whose meaning changed")
+		// Each value of the enumerations has vectors.
+		for number, name := range s4qlpb.Operator_name {
+			is.Equal(t, number != 0, operators[s4qlpb.Operator(number)], name)
+		}
+		for number, name := range s4qlpb.Function_name {
+			is.Equal(t, number != 0, functions[s4qlpb.Function(number)], name)
+		}
+	})
+}
+
+// TestDefault_vectorsOfSQLite draws the vectors of [vectorSections], checks the result that the
+// engine computes for each against SQLite, as [vectorOfSQLite] says, and compares them with
+// [vectorsFile], which must be exactly what they draw. With -vectors it writes the file again, which
+// it refuses where a line that the file holds would change or go: a section is only added at the end.
+func TestDefault_vectorsOfSQLite(t *testing.T) {
+	oracles := map[int]*oracle{}
+	unlimited := newOracle(t)
+	walk := func(src string, args []any) ([]string, error) {
+		a := unlimited.run(t, src, args...)
+		if a.err != "" {
+			return nil, errors.New(a.err)
+		}
+		return a.rows, nil
+	}
+	lines := []string{vectorsHeader}
+	counts := map[string]int{}
+	for _, s := range vectorSections {
+		lines = append(lines, "#\n", "# "+s.name+"\n")
+		for _, v := range s.vectors() {
+			o, ok := oracles[v.limit]
+			if !ok {
+				o = newOracleLimited(t, v.limit)
+				oracles[v.limit] = o
+			}
+			line := vectorLine(t, v)
+			result := line[strings.LastIndex(line, "\t")+1:]
+			if why := vectorOfSQLite(t, v, result, o, walk); why != "" {
+				t.Errorf("%v under the limit %v: the engine gives %v, and %v", engine.TreeText(v.tree, vectorText), v.limit, result, why)
+			}
+			counts[strings.Fields(result)[0]+" "+v.typ]++
+			lines = append(lines, line+"\n")
+		}
+	}
+	t.Log("vectors by their result and the type of their tree:", counts)
+	if t.Failed() {
+		return
+	}
+	want := strings.Join(lines, "")
+	if !*writeVectors {
+		all, _ := vectorLines(t, vectorsFile)
+		is.True(t, strings.Join(all, "") == want, vectorsFile+" is not what the sections draw: write it again with -vectors, which only adds lines")
+		return
+	}
+	// The vectors before stay, each as it is and in its place, and new sections follow them. Only the
+	// first writing of the file finds none.
+	var before []string
+	if _, err := os.Stat(vectorsFile); err == nil {
+		_, before = vectorLines(t, vectorsFile)
+	}
+	after := strings.Split(strings.TrimSuffix(want, "\n"), "\n")
+	after = slices.DeleteFunc(after, func(line string) bool { return strings.HasPrefix(line, "#") })
+	for i, line := range before {
+		if i >= len(after) || after[i] != line {
+			t.Fatalf("vector %v of %v would change or go, %q: a stored meaning never changes", i+1, vectorsFile, line)
+		}
+	}
+	is.NotError(t, os.WriteFile(vectorsFile, []byte(want), 0o644))
 }
