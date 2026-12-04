@@ -168,8 +168,9 @@ func resultMissing(columns []TableColumn, s *stmt.Select) bool {
 // of each side, whose every node it reaches before the nodes under it: a missing column inside the
 // argument of a call does not stop the walk either, as for a test for NULL, and a later missing
 // column replaces it, but any node other than a column or a call ends the walk with it, and a
-// literal, a parameter, or a subquery after it too. Then come the columns of the ORDER BY, of slice
-// 13, in their order.
+// literal, a parameter, or a subquery after it too. IN or NOT IN of a list is one such walk, of the
+// side that it tests and then each element, in the order of the text. Then come the columns of the
+// ORDER BY, of slice 13, in their order.
 func MissingColumn(columns []TableColumn, s *stmt.Select) (stmt.Name, bool) {
 	for _, name := range s.Columns {
 		if ColumnOf(columns, name) < 0 {
@@ -178,7 +179,7 @@ func MissingColumn(columns []TableColumn, s *stmt.Select) (stmt.Name, bool) {
 	}
 	var missing *stmt.Name
 	walk := func(e stmt.Expression) (stmt.Name, bool) { return walkNames(columns, e, &missing) }
-	where := inComparisons(s.Where)
+	where := s.Where
 	for i, c := range where {
 		if c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull {
 			if ColumnOf(columns, c.Column) < 0 {
@@ -196,6 +197,12 @@ func MissingColumn(columns []TableColumn, s *stmt.Select) (stmt.Name, bool) {
 		sides := []stmt.Expression{tested, c.Value.Expression}
 		if c.ValueFirst {
 			sides[0], sides[1] = sides[1], sides[0]
+		}
+		if isIn(c) {
+			sides = sides[:1]
+			for _, e := range c.List {
+				sides = append(sides, e.Expression)
+			}
 		}
 		for _, e := range sides {
 			if !e.Present() {
@@ -318,8 +325,9 @@ func isIn(c stmt.Condition) bool {
 }
 
 // inComparisons of the conditions where, in the order of the text: each condition, and for IN or NOT
-// IN of a list the comparison `x = element` of each of its elements in its place, whose names, types,
-// and refusals are those of IN, as the engine checks IN.
+// IN of a list the comparison `x = element` of each of its elements in its place, whose types and
+// refusals are those of IN, as the engine checks IN. The names of IN are one walk, which
+// [MissingColumn] makes.
 func inComparisons(where []stmt.Condition) []stmt.Condition {
 	if !slices.ContainsFunc(where, isIn) {
 		return where
@@ -1018,13 +1026,27 @@ func SelectOf(s stmt.Statement, args []any) (*stmt.Select, []any) {
 	return sel, args[offset:]
 }
 
-// renumbered condition c, whose parameters, also those of its arithmetic, come offset earlier.
+// renumbered condition c, whose parameters, also those of its arithmetic and of the elements of
+// IN, come offset earlier.
 func renumbered(c stmt.Condition, offset int) stmt.Condition {
-	if c.Value.Parameter > 0 {
-		c.Value.Parameter -= offset
+	c.Expression, c.Value = renumberedExpression(c.Expression, offset), renumberedTerm(c.Value, offset)
+	if c.List != nil {
+		list := make([]stmt.Term, len(c.List))
+		for i, e := range c.List {
+			list[i] = renumberedTerm(e, offset)
+		}
+		c.List = list
 	}
-	c.Expression, c.Value.Expression = renumberedExpression(c.Expression, offset), renumberedExpression(c.Value.Expression, offset)
 	return c
+}
+
+// renumberedTerm t, whose parameter, or those of its expression, come offset earlier.
+func renumberedTerm(t stmt.Term, offset int) stmt.Term {
+	if t.Parameter > 0 {
+		t.Parameter -= offset
+	}
+	t.Expression = renumberedExpression(t.Expression, offset)
+	return t
 }
 
 // renumberedExpression e, whose parameters come offset earlier.

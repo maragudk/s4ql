@@ -322,6 +322,30 @@ func TestFoundQuery_in(t *testing.T) {
 	})
 }
 
+func TestSelectOf_in(t *testing.T) {
+	tests := []struct {
+		src      string
+		args     []any
+		want     string
+		wantArgs []any
+	}{
+		{"update t set a = ? where k in (?, ?)", []any{int64(1), int64(2), int64(3)}, `select * from "t" where "k" IN (?, ?)`, []any{int64(2), int64(3)}},
+		{"update t set a = ?, b = ? + 1 where k in (?, ?, ?)", []any{int64(1), int64(2), int64(3), int64(4), int64(5)}, `select * from "t" where "k" IN (?, ?, ?)`, []any{int64(3), int64(4), int64(5)}},
+		{"update t set a = ? where k + ? not in (?, k * ?) and b = ?", []any{int64(1), int64(2), int64(3), int64(4), int64(5)}, `select * from "t" where ("k" + ?) NOT IN (?, ("k" * ?)) and "b" = ?`, []any{int64(2), int64(3), int64(4), int64(5)}},
+		{"delete from t where k in (?, ?)", []any{int64(1), int64(2)}, `select * from "t" where "k" IN (?, ?)`, []any{int64(1), int64(2)}},
+	}
+	for _, test := range tests {
+		t.Run("should renumber the parameters of the elements of IN after those of SET: "+test.src, func(t *testing.T) {
+			s, err := stmt.Check(test.src)
+			is.NotError(t, err)
+			sel, args := stmttest.SelectOf(s, test.args)
+			text, textArgs := stmttest.SelectText(sel, args, "")
+			is.Equal(t, test.want, text)
+			is.Equal(t, fmt.Sprint(test.wantArgs), fmt.Sprint(textArgs))
+		})
+	}
+}
+
 func TestWhereRule_in(t *testing.T) {
 	columns := []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "s", Type: "TEXT", Nullable: true}}
 

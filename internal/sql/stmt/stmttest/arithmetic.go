@@ -1414,6 +1414,9 @@ func (w *walk) leaves(set []stmt.Assignment, where []stmt.Condition, args []any,
 		} else {
 			add(c.Expression)
 			term(c.Value)
+			for _, e := range c.List {
+				term(e)
+			}
 		}
 	}
 	if text.Len() == 0 {

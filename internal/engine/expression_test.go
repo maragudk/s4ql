@@ -61,8 +61,8 @@ func unlistedSites(s stmt.Statement) []stmttest.ArithmeticSite {
 	return slices.DeleteFunc(stmttest.ArithmeticSites(s), func(site stmttest.ArithmeticSite) bool { return site.Result > 0 })
 }
 
-// conditionTerms of the conditions where: the value of each, and the arithmetic expression that it
-// tests, as a term, where it tests one, in the order of the text.
+// conditionTerms of the conditions where: the value of each, or the elements of IN, and the
+// arithmetic expression that it tests, as a term, where it tests one, in the order of the text.
 func conditionTerms(where []stmt.Condition) []stmt.Term {
 	var terms []stmt.Term
 	for _, c := range where {
@@ -75,6 +75,8 @@ func conditionTerms(where []stmt.Condition) []stmt.Term {
 		default:
 			terms = append(terms, tested, c.Value)
 		}
+		// The elements of IN, after the side that it tests; its Value is the zero Term.
+		terms = append(terms, c.List...)
 	}
 	return terms
 }
@@ -2818,7 +2820,7 @@ func (p *pair) textTooLongWithin(s stmt.Statement, args []any, access []stmt.Con
 }
 
 // textIn reports whether the statement s has text of ||, lower, or hex: in the SET of an update, or on
-// a side of a condition of its WHERE or of the WHERE of a subquery.
+// a side or an element of IN of a condition of its WHERE or of the WHERE of a subquery.
 func textIn(s stmt.Statement) bool {
 	var es []stmt.Expression
 	if u, ok := s.(*stmt.Update); ok {
@@ -2832,6 +2834,9 @@ func textIn(s stmt.Statement) bool {
 	}
 	for _, c := range where {
 		es = append(es, c.Expression, c.Value.Expression)
+		for _, e := range c.List {
+			es = append(es, e.Expression)
+		}
 	}
 	return slices.ContainsFunc(es, isTextExpression)
 }

@@ -324,6 +324,11 @@ func TestEngine_in(t *testing.T) {
 			"select k from t where nosuch in (1, 2)",
 			"select k from t where a in (1, nosuch)",
 			"select k from t where a in (nosuch1, nosuch2)",
+			"select k from t where a in (lower(nosuch1), lower(nosuch2))",
+			"select k from t where lower(nosuch0) in (lower(nosuch1), lower(nosuch2))",
+			"select k from t where a in (lower(nosuch1), nosuch2)",
+			"select k from t where a in (lower(nosuch1), 1)",
+			"select k from t where a in (k, lower(nosuch1)) and nosuch2 = 1",
 			"select k from t where nosuch1 in (nosuch2)",
 			"select k from t where lower(nosuch1) in (nosuch2)",
 			"select k from t where a in (lower(nosuch1), 1) and nosuch2 is null",
@@ -353,6 +358,54 @@ func TestEngine_in(t *testing.T) {
 			got := d.run(c.src)
 			is.Equal(t, "not supported", got.got.err, c.src)
 			is.Equal(t, c.want, got.got.message, c.src)
+		}
+	})
+}
+
+func TestPair_in(t *testing.T) {
+	check := func(t *testing.T, src string) stmt.Statement {
+		t.Helper()
+		s, err := stmt.Check(src)
+		is.NotError(t, err, src)
+		return s
+	}
+
+	t.Run("should give the parameters and the columns of the side that IN tests and then of each element, in the order of the text", func(t *testing.T) {
+		for _, c := range []struct{ src, parameters, columns string }{
+			{"select * from t where k + ? in (?, a * ?, b)", "[1 2 3]", "[k a b]"},
+			{"select * from t where k not in (?, a, ? - b)", "[1 2]", "[k a b]"},
+			{"select * from t where a = ? and k in (1, ?)", "[2]", "[k]"},
+		} {
+			w := check(t, c.src).(*stmt.Select).Where
+			in := w[len(w)-1]
+			is.Equal(t, c.parameters, fmt.Sprint(conditionParameters(in)), c.src)
+			var names []string
+			for _, n := range conditionColumns(in) {
+				names = append(names, n.Value)
+			}
+			is.Equal(t, c.columns, fmt.Sprint(names), c.src)
+		}
+	})
+
+	t.Run("should find text of ||, lower, or hex in an element of IN", func(t *testing.T) {
+		is.True(t, textIn(check(t, "select * from t where s in ('x', lower(s))")))
+		is.True(t, textIn(check(t, "delete from t where s not in (s || 'x')")))
+		is.True(t, textIn(check(t, "select * from t where k = (select k from u where s in (hex(b)))")))
+		is.True(t, !textIn(check(t, "select * from t where s in ('x', s)")))
+	})
+
+	t.Run("should know no rows of a sorted subquery with a literal of an element of IN longer than the length limit, as for the value of a comparison", func(t *testing.T) {
+		o := newOracle(t)
+		for _, src := range []string{"create table t (k int primary key) strict, without rowid", "create table u (k int primary key, s text) strict, without rowid", "insert into u values (1, 'a')"} {
+			is.Equal(t, "", o.run(t, src).err, src)
+		}
+		o.lengthLimit(t, 200)
+		for _, src := range []string{
+			"select k from t where k = (select k from u where s = '" + strings.Repeat("a", 201) + "' order by k)",
+			"select k from t where k = (select k from u where s in ('a', '" + strings.Repeat("a", 201) + "') order by k)",
+		} {
+			q := check(t, src).(*stmt.Select).Subqueries[0]
+			is.True(t, !subqueryFound(t, o, src, q, nil).known, src)
 		}
 	})
 }

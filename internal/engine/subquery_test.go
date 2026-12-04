@@ -1366,20 +1366,26 @@ func subqueryFound(t testing.TB, o *oracle, src string, q stmt.Select, args []an
 	// of slice 13, as for a select, see [pair.sortTooBig]. So they run without the limit then, unless
 	// a literal or an argument of the subquery is longer than the limit, which s4ql refuses.
 	long := func(v any) bool { return o.limit > 0 && byteLength(v) > o.limit }
+	// The values of the conditions, and the elements of IN, which s4ql measures as it measures a value.
+	var valueTerms []stmt.Term
+	for _, c := range q.Where {
+		valueTerms = append(append(valueTerms, c.Value), c.List...)
+	}
+	longLiteral := slices.ContainsFunc(valueTerms, func(v stmt.Term) bool { return long(v.Value) })
 	run := o.run
-	if q.OrderBy != nil && !long(q.Limit.Value) && !slices.ContainsFunc(bound, long) && !slices.ContainsFunc(q.Where, func(c stmt.Condition) bool { return long(c.Value.Value) }) {
+	if q.OrderBy != nil && !long(q.Limit.Value) && !slices.ContainsFunc(bound, long) && !longLiteral {
 		run = o.unlimited
 	}
 	alone := run(t, src[q.Span.Start:q.Span.End], bound...)
-	constantTooLong := slices.ContainsFunc(q.Where, func(c stmt.Condition) bool {
-		e := c.Value.Expression
+	constantTooLong := slices.ContainsFunc(valueTerms, func(v stmt.Term) bool {
+		e := v.Expression
 		if e.Kind != stmt.ExprConcat && e.Kind != stmt.ExprCall || e.PerRow() {
 			return false
 		}
 		text, textArgs := stmttest.ExpressionText(e, args)
 		return o.run(t, "select "+text, textArgs...).err == tooBig
 	})
-	if alone.err == tooBig && q.OrderBy == nil && !constantTooLong && !long(q.Limit.Value) && !slices.ContainsFunc(bound, long) && !slices.ContainsFunc(q.Where, func(c stmt.Condition) bool { return long(c.Value.Value) }) {
+	if alone.err == tooBig && q.OrderBy == nil && !constantTooLong && !long(q.Limit.Value) && !slices.ContainsFunc(bound, long) && !longLiteral {
 		// A text with a column of the subquery that is too long for a row that SQLite reads before it
 		// finds its first row, which an engine that reads by another path may not read: its rows are
 		// those that SQLite gives without the limit. A text without a column that is too long fails on
