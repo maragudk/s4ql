@@ -1735,6 +1735,11 @@ var checkCases = []checkCase{
 	{name: "a value on both sides after a condition", src: "select * from t where 5 < v and 1 = 1", err: "s4ql: not supported: value compared with a value (at offset 36)"},
 	{name: "a value on both sides in an update", src: "update t set v = 1 where 2 = 2", err: "s4ql: not supported: value compared with a value (at offset 29)"},
 	{name: "a value on both sides in a delete", src: "delete from t where 1 = 1", err: "s4ql: not supported: value compared with a value (at offset 24)"},
+	// A call of randomblob is computed for each row, but has no column, so it is a value too.
+	{name: "randomblob on both sides", src: "select * from t where randomblob(1) = randomblob(1)", err: "s4ql: not supported: value compared with a value (at offset 38)"},
+	{name: "randomblob and a blob", src: "select * from t where randomblob(1) = x'00'", err: "s4ql: not supported: value compared with a value (at offset 38)"},
+	{name: "a blob and randomblob", src: "select * from t where x'00' < randomblob(1)", err: "s4ql: not supported: value compared with a value (at offset 30)"},
+	{name: "randomblob in hex on both sides in an update", src: "update t set v = 1 where hex(randomblob(1)) <> hex(randomblob(2))", err: "s4ql: not supported: value compared with a value (at offset 47)"},
 	// A value on the right of a value is refused before what it holds is read.
 	{name: "a string after a sign on the right of a value", src: "select * from t where 1 = -'a'", err: "s4ql: not supported: value compared with a value (at offset 26)"},
 	{name: "a string after a sign on the right of an expression without a column", src: "select * from t where 1 + 1 = -'a'", err: "s4ql: not supported: value compared with a value (at offset 30)"},
