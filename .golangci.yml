@@ -3,7 +3,22 @@ version: "2"
 linters:
   enable:
     - depguard
+    - forbidigo
+  exclusions:
+    rules:
+      # A method that only tests may call is forbidden in the code of the library, and tests call it.
+      - path: _test\.go$
+        linters:
+          - forbidigo
   settings:
+    forbidigo:
+      analyze-types: true
+      forbid:
+        # A method of the binding, which no rule of depguard can reach, since its package is the
+        # binding itself.
+        - pattern: ^sqlite\.Conn\.AddTestRandomblob$
+          pkg: ^maragu\.dev/s4ql/internal/sqlite$
+          msg: it gives randomblob bytes that are no random bytes, which only tests may do
     depguard:
       rules:
         json:
