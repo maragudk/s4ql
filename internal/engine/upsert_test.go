@@ -126,18 +126,18 @@ func (p *pair) upsertQuirk(src string, s *stmt.Insert, columns []stmttest.TableC
 	// run.
 	before, _ := o.changes(t)
 	defer o.setChanges(t, before)
-	// The rule evaluates an operator with a column only on a conflict: where the table has a row of
+	// The rule evaluates an operator with a column or a call of randomblob only on a conflict: where the table has a row of
 	// the key of the proposed row, and SQLite takes the row, as the engine has checked it before it
 	// computes such an operator. An operator without a column, also inside an expression with one, is
 	// computed before the row is checked, also of a row that SQLite refuses.
 	conflict := false
-	if slices.ContainsFunc(stmttest.UpsertSites(s.Conflict), func(site stmttest.ArithmeticSite) bool { return site.Root.HasColumn() }) {
+	if slices.ContainsFunc(stmttest.UpsertSites(s.Conflict), func(site stmttest.ArithmeticSite) bool { return site.Root.PerRow() }) {
 		a, inserted := probe(stmttest.UpsertConflictQuery(s, src, key, args))
 		conflict = a.err == "" && inserted == 0
 	}
 	for _, site := range stmttest.UpsertSites(s.Conflict) {
 		for _, n := range stmttest.Operators(site.Root) {
-			if !conflict && n.HasColumn() {
+			if !conflict && n.PerRow() {
 				continue
 			}
 			kinds := stmttest.EvaluationKinds

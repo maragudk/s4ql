@@ -36,6 +36,7 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 	"maragu.dev/s4ql/internal/sqlite"
+	"maragu.dev/s4ql/internal/sqlite/fixedrandom"
 	"maragu.dev/s4ql/internal/sqlite/clockvfs"
 	"maragu.dev/s4ql/internal/store/simstore"
 	"maragu.dev/s4ql/internal/testshard"
@@ -186,14 +187,58 @@ func (c *clock) count() int {
 	return c.reads
 }
 
-// clocked is a host whose wall clock is c.
+// randomness of the tests, which gives the bytes of [fixedrandom.Fill], those of the randomblob of
+// every oracle, until it counts: then the bytes of each draw are its number, little-endian, over and
+// over, so that two draws differ. It counts its draws and the bytes that they gave.
+type randomness struct {
+	mu       sync.Mutex
+	counting bool
+	draws    int
+	bytes    int
+}
+
+// count the draws from now on, with bytes of their number: see [randomness].
+func (r *randomness) count() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.counting = true
+}
+
+// fill p with the bytes of the next draw.
+func (r *randomness) fill(p []byte) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.draws++
+	r.bytes += len(p)
+	if !r.counting {
+		fixedrandom.Fill(p)
+		return
+	}
+	for i := range p {
+		p[i] = byte(uint64(r.draws) >> (8 * (i % 8)))
+	}
+}
+
+// drawn is the number of draws and of their bytes.
+func (r *randomness) drawn() (int, int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.draws, r.bytes
+}
+
+// clocked is a host whose wall clock is c, and whose random bytes r gives.
 type clocked struct {
 	host.Host
 	c *clock
+	r *randomness
 }
 
 func (h clocked) Wall() time.Time {
 	return h.c.read()
+}
+
+func (h clocked) Random(p []byte) {
+	h.r.fill(p)
 }
 
 // oracle is SQLite, on a database in memory, which runs the statements that the engine runs.
@@ -236,6 +281,7 @@ func newOracle(t testing.TB) *oracle {
 	is.NotError(t, err)
 	c, err := sqlite.OpenVFS(":memory:", vfs.Name())
 	is.NotError(t, err)
+	is.NotError(t, c.AddTestRandomblob())
 	counts, err := c.Prepare("select changes(), last_insert_rowid()")
 	is.NotError(t, err)
 	o := &oracle{c: c, vfs: vfs, counts: counts}
@@ -631,8 +677,10 @@ func declType(t s4qlpb.Type) string {
 type instance struct {
 	t    testing.TB
 	host *sim.Free
-	// clock is the wall clock of the engines of the instance, which [instance.clocked] makes.
-	clock *clock
+	// clock is the wall clock of the engines of the instance, which [instance.clocked] makes, and
+	// random their random bytes.
+	clock  *clock
+	random *randomness
 	store *simstore.Store
 	dir   string
 	// caches counts the caches made, each a file of its own.
@@ -709,12 +757,16 @@ func newMemoryInstance(t testing.TB) *instance {
 }
 
 // clocked gives h with the wall clock of the instance, which stands at [standing] until a test sets
-// it, for the engine of the instance: the core keeps the clock of h.
+// it, and its random bytes, those of SQLite's randomblob of the oracle until a test counts them, for
+// the engine of the instance: the core keeps the clock of h.
 func (i *instance) clocked(h host.Host) host.Host {
 	if i.clock == nil {
 		i.clock = &clock{at: standing}
 	}
-	return clocked{Host: h, c: i.clock}
+	if i.random == nil {
+		i.random = &randomness{}
+	}
+	return clocked{Host: h, c: i.clock, r: i.random}
 }
 
 func newInstance(t testing.TB, options engine.Options) *instance {
@@ -5268,7 +5320,7 @@ func FuzzSQL_core(f *testing.F) {
 
 // fuzzSQL is [FuzzSQL] on the instances of newInstance. Its seeds are statements of a sequence of
 // the mixed profile, the texts of [stmttest.Others] and [fuzzSetUp], every 500th text of the corpus,
-// and texts with arithmetic, with text, of upserts, and of strftime. The clock of the instance moves
+// and texts with arithmetic, with text, of upserts, of strftime, and of randomblob. The clock of the instance moves
 // within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
 // statement whose calls of strftime read more than one time differs from SQLite.
 func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
@@ -5372,6 +5424,24 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"insert into ts (k, s) values (1, 'x') on conflict (k) do update set s = strftime('%f') || excluded.s where s = strftime('%f') returning s",
 		"insert into ts (k, s) values (2, 'x') on conflict (k) do update set s = strftime(s) || strftime('%f')",
 		"delete from ts where s = strftime('%f') and k = (select k from ts where s = strftime('%f')) returning *",
+	} {
+		add(src, false)
+		add(src, true)
+	}
+	// randomblob, whose bytes the instance and SQLite take from one stream, [fixedrandom.Fill], so that
+	// a blob of a length is the same in both however often each draws; and lengths of NULL and below
+	// 1, which s4ql fails with an evaluation error where SQLite gives one byte.
+	for _, src := range []string{
+		"select randomblob(16), 'm_' || lower(hex(randomblob(?)))",
+		"select k, hex(randomblob(k + 1)) from ts where s <> lower(hex(randomblob(k)))",
+		"select hex(randomblob(v1)) from t1",
+		"select hex(randomblob(?)) as a, k from ts order by a desc",
+		"update ts set s = lower(hex(randomblob(k))) where k = 1 returning *",
+		"update ts set s = hex(randomblob(k - 1)) where s = hex(randomblob(2))",
+		"select k from ts where s = lower(hex(randomblob(k))) and k = (select k from ts where s <> hex(randomblob(4)) order by k limit 1)",
+		"insert into ts (k, s) values (1, 'x') on conflict (k) do update set s = hex(randomblob(k + ?)) where s <> hex(randomblob(excluded.k)) returning s",
+		"delete from ts where s = lower(hex(randomblob(k))) returning k",
+		"select exists (select k from ts where s = hex(randomblob(k + 2))), k from ts",
 	} {
 		add(src, false)
 		add(src, true)

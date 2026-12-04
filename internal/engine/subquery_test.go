@@ -1373,7 +1373,7 @@ func subqueryFound(t testing.TB, o *oracle, src string, q stmt.Select, args []an
 	alone := run(t, src[q.Span.Start:q.Span.End], bound...)
 	constantTooLong := slices.ContainsFunc(q.Where, func(c stmt.Condition) bool {
 		e := c.Value.Expression
-		if e.Kind != stmt.ExprConcat && e.Kind != stmt.ExprCall || e.HasColumn() {
+		if e.Kind != stmt.ExprConcat && e.Kind != stmt.ExprCall || e.PerRow() {
 			return false
 		}
 		text, textArgs := stmttest.ExpressionText(e, args)
