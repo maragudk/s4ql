@@ -1,8 +1,9 @@
 // The function randomblob of SQLite, with bytes that are a pure function of their number in place of
-// random ones, for the oracles of tests: see fixedrandom.go, which gives the same bytes in Go. It is
-// included after the declarations of sqlite3.h, by the binding of internal/sqlite, whose copy of
-// SQLite has file-local symbols, and by internal/sqlite/crosscheck/mattnrandom, for the copy of
-// github.com/mattn/go-sqlite3. Every function here is static, so each includer has its own.
+// random ones, for the oracles of tests: see fixedrandom/fixedrandom.go, which gives the same bytes in
+// Go. It is included after the declarations of sqlite3.h, by the binding of internal/sqlite, whose
+// copy of SQLite has file-local symbols, and by internal/sqlite/crosscheck/mattnrandom, for the copy
+// of github.com/mattn/go-sqlite3. Every function here is static, so each includer has its own. It is
+// in the directory of the binding, so that the go command rebuilds the binding when it changes.
 
 // s4ql_fixed_bytes fills the n bytes at p with the bytes of a blob of n bytes: byte i is byte i % 8,
 // the least significant first, of the number of chunk i / 8, which mixes n and the chunk as

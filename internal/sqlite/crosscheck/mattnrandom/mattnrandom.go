@@ -8,12 +8,15 @@
 // automatic extension of SQLite, which SQLite calls for each connection that it opens. As in
 // [maragu.dev/s4ql/internal/sqlite/crosscheck/mattnclock], the C code calls SQLite by name, so the
 // program must link exactly one copy of SQLite whose symbols are global, mattn's, of the version of
-// the sqlite3.h of [maragu.dev/s4ql/internal/sqlite].
+// the sqlite3.h of [maragu.dev/s4ql/internal/sqlite]. The C of the function is the binding's
+// fixedrandom.h, outside the directory of this package, so the go command does not rebuild this
+// package when it changes, and a test of a stale build fails against the bytes of Go until the build
+// cache is cleaned.
 package mattnrandom
 
 /*
 #include "../../c/sqlite3.h"
-#include "../../fixedrandom/fixedrandom.h"
+#include "../../fixedrandom.h"
 
 // s4ql_mattnrandom_init is the entry point of the automatic extension: it adds the fixed randomblob
 // to the connection db.

@@ -26,7 +26,7 @@ package sqlite
 #include "options.h"
 #include "source.h"
 #include "c/sqlite3.c"
-#include "fixedrandom/fixedrandom.h"
+#include "fixedrandom.h"
 
 #cgo !darwin LDFLAGS: -lm
 

@@ -1,8 +1,8 @@
 // Package fixedrandom gives the bytes of randomblob as a pure function of their number, for tests that
 // compare a statement with randomblob exactly: in Go, by [Fill] and a host whose random bytes they
-// are, [Host]; and in C, in fixedrandom.h, as a function that the oracles of the tests register as
-// randomblob in place of SQLite's, which [maragu.dev/s4ql/internal/sqlite.Conn.AddTestRandomblob]
-// does for the binding. Both give the same bytes for the same number, so s4ql and SQLite give one
+// are, [Host]; and in C, in the fixedrandom.h of the binding, as a function that the oracles of the
+// tests register as randomblob in place of SQLite's, which
+// [maragu.dev/s4ql/internal/sqlite.Conn.AddTestRandomblob] does for the binding. Both give the same bytes for the same number, so s4ql and SQLite give one
 // value for every call. The function mixes the number into every byte, so that blobs of two lengths
 // differ, and is no source of randomness.
 package fixedrandom
