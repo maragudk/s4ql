@@ -254,3 +254,103 @@ The rule of the pair. An insert that computes a default has another order than `
 ### Future work
 
 The fuzzed pairs of the crosscheck module, the documents, and the long runs are the next step.
+
+## Step 4: The review, the driver's pair, the depth that a browser takes, and the merge of `strftime`
+
+**Author:** builder (fabrik:builder, branch `default-expression`)
+
+### Prompt Context
+
+**Verbatim prompt:** the brief of step 1, above; no new message.
+**Interpretation:** the fuzzed pairs of the crosscheck module judge an insert that computes a default by the recorded rule, the documents are written, the work is reviewed by two competing reviewers and their findings are addressed, and the long runs pass on the state that is pushed.
+**Inferred intent:** nothing that the nightly or the browser runs can fail on what this work does by its rule, and the report says what the follow-up for `strftime` and `randomblob` has to touch.
+
+### What I did
+
+A writer sub-agent wrote `/docs/todo/default-expressions.md` and the lines in `/docs/todo.md`, `/docs/todo/storage-formats.md`, `/docs/roadmap.md`, `/README.md`, and the READMEs of `/internal/format`, `/internal/core`, `/internal/sql/stmt`, and `/internal/engine`. I checked them against the code and committed them.
+
+The code-review skill sent two reviewers over `git diff origin/main...HEAD`. What both found, and what I did:
+
+- The driver's pair in `/internal/sqlite/crosscheck/drivercheck/drivercheck_test.go` still judged every insert by `stmttest.TypeRule`. The rule moved into `/internal/sql/stmt/stmttest/rule.go` for both pairs (`DefaultExpression`, `DefaultFailure`, `DefaultMessage`, `IsDefaultMessage`), the driver's pair got `pair.checkDefault` and the excuse `excusedDefault`, `evaluated` takes the error of a default, a subtest of `TestPair` pins the judge, and the sequence "a default that is an expression" is a seed of `TestSequences` and `FuzzSequence`.
+- `create table if not exists` on a table that exists, with a parameter in a default and an argument longer than the length limit, gave no error where SQLite gives `18/18: string or blob too big`. `buildSink` checks the lengths of the arguments in that branch now.
+- The rule that a stored operator or function never changes its meaning stood only in the comment of the proto. `TestDefault_meanings` in `/internal/engine/default_internal_test.go` builds trees from the numbers of the enumerations and pins what each gives at its edges, and the two tables of `/internal/engine/default.go` say the rule.
+- `core.parseDefault` panicked on the bare prefix of the cache's form, `abs(-9223372036854775808) || x'`.
+- The two bounds of 10,000 nodes, of the pass and of the format, were tied by nothing: `TestDefault_bound`, and a default of 10,000 nodes through a replay and a restart in `TestEngine_defaultExpressions`.
+- Comments that named callers, importing packages, or history, in `format`, `stmt`, and the proto.
+
+What one reviewer found and I took for serious: the engine's `pair.checkDefault` applied `stmttest.ComputedTypeRule` before the refusals of DO UPDATE, a false alarm on `insert ... on conflict (k) do update set n = 'x'`; it failed the test where SQLite refuses the walk of a default; and it broke on a default that ends in a line comment, since SQLite keeps the comment in the text. All three are fixed and pinned in `TestPair_defaults`.
+
+Left as they are, each found by one reviewer and minor: a dead check of `maxParentheses` in `recognizer.defaultExpression` and a dead guard `if i.computed` in `insert.compute`, the slice `defaults` that every insert allocates, and test constants used in one test.
+
+`make test-browser BROWSERSHARD=4/6`, the last of the final runs, failed, and that became the largest change of the step: the commit format's depth bound of 1000 is more than the call stack of WebAssembly in a browser takes. `format.MaxExpressionDepth` is 100 now, the pass refuses a deeper default as `DEFAULT deeper than 100` by `stmt.MaxDefaultDepth`, and `TestDefault_bound` ties the two.
+
+`origin/main` had moved by 74 commits, with `strftime` of the current time among them (#311). In the merge, the insert got the clock of its statement (`insert.now`), which `insert.compute` hands to `bindExpression`; `strftime` in a default is `function that a DEFAULT does not take` now; and the follow-up section of `/docs/todo/default-expressions.md` is rewritten for what is left.
+
+The long runs, each alone, on the merged state `c44dfbc5` unless said otherwise:
+
+- `go test -count=1 ./internal/sql/... ./internal/format/... ./internal/core/... ./internal/expr/...`: ok.
+- `go test -count=1 ./internal/engine/`: ok in 208 s.
+- `go test -count=1 -run '^TestDifferential$' ./internal/engine/ -sequences 400`: ok in 583 s. Before the review fixes and the merge it took 1096 s, beside other agents' runs.
+- `S4QL_ENGINE_SIM_SEEDS=100 go test -count=1 -run '^TestSimulation$' ./internal/engine/`: ok in 254 s.
+- `S4QL_ENGINE_SIM_SEEDS=1000 go test -count=1 -run '^TestSimulation_plantedBugs$/^(skipUnique|checkOutside|convertReal|listOrder|zeroLeftOut|nullDefault|replaceExisting)$' ./internal/engine/`, before the merge, at `2f5999d3`: ok in 901 s. The seven are the planted bugs on the path that this work changed, `buildValues`, `insert.check`, and the `create table` that finds its table. They found their bugs in 912, 433, 618, 668, 364, 676, and 901 of 1000 seeds, as often as their comments record for 200 seeds. The other planted bugs are on paths that no generated statement reaches differently, since the generator writes no default that is an expression, so I did not run all 46.
+- Fuzzing for 90 s each: `FuzzCommitReader` 3,510,731 executions, `FuzzCommitWriter` 1,055,457, `FuzzSQL` 209,765, `FuzzSequence` 1,726; no failure. `FuzzParseManifest` did not run, since nothing of the manifest changed.
+- The root package and the crosscheck module with `-short`: ok. The new tests with `-race -count=30`: ok.
+- `make lint`, `make check-browser`: ok. `make test-browser BROWSERSHARD=4/6`, the core's tests without its simulations: ok in 66 s. `BROWSERSHARD=3/6`, the core's simulations, before the merge: ok in 68 s.
+
+### Why
+
+The driver's pair runs in `FuzzSequence` every night, and an insert that computes a default has another order of errors than the one it knew, so the first input with such a table would have failed the nightly on what the engine does by its rule. The depth bound is a matter of soundness: a `create table` typed into the simulator, or a commit object written by another instance, could have ended the engine in a browser with no error to catch.
+
+### What worked
+
+Planting each fix's fault and seeing a test fail:
+
+- The driver's pair without `pair.checkDefault`: `TestSequences` ("the rule gives \"\"" for `insert into d3 (k, n, c) values (4, null, 3)`) and the new subtest of `TestPair`.
+- No length check of the arguments where the table exists: `TestEngine_defaultExpressions`, `Expected "18/18: string or blob too big", but got "columns "", rows []"`.
+- The engine's pair judging the types of an upsert before its own refusals: `TestPair_defaults` and `FuzzSQL/seed#476`.
+- The reader's recursion limit at 2100 again: `TestDefaultSQL` in `/internal/core` in the browser, `RangeError: Maximum call stack size exceeded`.
+
+Measuring the browser's stack with a scratch test instead of guessing a bound: trees of 50 to 1000 negations through `core.parseDefault` in headless Chromium. 701 nodes of depth were read, 801 overflowed.
+
+### What didn't work
+
+The browser run, as it first failed:
+
+    browser: RangeError: Maximum call stack size exceeded
+        at http://127.0.0.1:63012/program.wasm:wasm-function[4843]:0x548538
+    FAIL	maragu.dev/s4ql/internal/core	5.506s
+
+from `make test-browser BROWSERSHARD=4/6`, in the subtest "should not read a default of the form of a tree that it does not write", on a tree of 1001 negations.
+
+My first test of bytes that are too deep used 2,000 negations, and passed in the browser with the recursion limit planted back to 2100: Protocol Buffers refuses 4,000 nested messages by the limit itself, and its decoding does not overflow the stack. The overflow is in the walks of the decoded message that follow, `format.checkKnown` first. With 1,000 negations, which the planted limit lets through to that walk, the browser's run fails as it should.
+
+With the depth bound at 100, three older tests of mine built deeper trees: the test of 10,000 nodes in `/internal/sql/stmt/check_test.go` used sums of 500 terms, the test of the 100 parentheses nested `1 + 2 * -(` 99 times, and `TestPair_defaults` used a sum of 200 ones for a walk that SQLite refuses. Each has a shape of small depth now. A fourth attempt, 99 nested calls of `hex`, failed in `verify`, since each `hex` doubles its text.
+
+The merge had conflicts in eight files. Three were more than "keep both": `buildSink` (main's `now` in the builder, and my callback that computes the defaults of an upsert's row), the comment of `recognizer.call`, and main's test case "strftime in a default", which had the same text as mine and expected `DEFAULT of an expression`.
+
+The harness refused several compound shell commands ("this command is too complex to verify that it stays inside the worktree"), mostly `sed` with quoted text next to other commands; I split them or used the edit tool.
+
+### What I learned
+
+A depth bound of a stored format is a bound on the call stack of every reader, and the smallest reader decides it. The engine in a browser runs as WebAssembly, where a stack overflow is a `RangeError` that ends the program, and no error value.
+
+The driver's pair reads a statement of several as its parts, so `evaluated`, which the paths of several statements and of open rows use, was the one place to teach the error of a default.
+
+SQLite binds the arguments of a `create table if not exists` that does nothing, so the length limit holds for them. It is the only `create table` that reaches its arguments.
+
+### What was tricky
+
+`pair.checkDefault` of the driver's pair has to decide a whole call of several runs or none of it. It decides only where every run fails by the rule, and where it does not decide, no run may give the error of a default. A prepared insert whose runs are refused by turns stays with the older rules, which is recorded as open.
+
+In the merge, `strftime` moved between two refusals: it is a function of expressions now, so the pass gives `function that a DEFAULT does not take` for it, and `function other than lower, hex, or strftime` for `randomblob`.
+
+### What warrants review
+
+- `format.MaxExpressionDepth = 100` and `stmt.MaxDefaultDepth`: the number is mine, from the measurement above, with a margin of seven. An ordinary expression of a statement may still be 1000 deep; what the browser takes there I did not measure, since it is outside this work.
+- `pair.checkDefault` in `/internal/sqlite/crosscheck/drivercheck/drivercheck_test.go`: that it excuses nothing but an insert that the rule decides.
+- `insert.now` in `/internal/engine/operator.go` and its use in `/internal/engine/default.go`.
+- The message of `engine.DefaultError`, which is the evaluator's message with the column in the place of the offset.
+
+### Future work
+
+The follow-up for `strftime` and `randomblob` in a default, as `/docs/todo/default-expressions.md` lists it: an enumeration value, a signature, a line in `storedFunctions`, an entry in `defaultFunctions`, a case in `stmt.TypeOf`, and the decision on a default that gives NULL. Defaults that are expressions in the generated workload and in the planted bugs of the simulations, and a mutation round, are not done.
