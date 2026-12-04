@@ -427,7 +427,7 @@ func (p *pair) listedAccess(s *stmt.Select, args []any, o runner) (stmttest.Acce
 		chosen.Limit = stmttest.LiteralTerm(stmttest.BoundValue(s.Limit, args))
 	}
 	for _, c := range s.Where {
-		if c.Expression.Present() || c.Value.Expression.HasColumn() {
+		if c.Expression.Present() || c.Value.Expression.PerRow() {
 			continue
 		}
 		switch {

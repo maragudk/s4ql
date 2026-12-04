@@ -469,7 +469,7 @@ func (r *resultList) bind(b build, t *s4qlpb.CreateTable) error {
 			// The planted bug: IS NOT NULL as IS NULL.
 			e.Operator = stmt.OpIsNull
 		}
-		bound, err := bindExpression(t, e, b.args, b.limit, b.now)
+		bound, err := bindExpression(t, e, b.args, b.limit, b.env)
 		if err != nil {
 			return err
 		}

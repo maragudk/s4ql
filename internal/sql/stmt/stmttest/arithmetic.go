@@ -328,9 +328,16 @@ func isArithmetic(e stmt.Expression) bool {
 // Text, a concatenation or a call at its root, is "text", also where an argument is NULL, since it
 // never meets a number; a concatenation and lower refuse a column of another type than TEXT and an
 // argument that is a number or a blob, and hex refuses a column of type INT, INTEGER, or REAL and an
-// argument that is a number. Where there are refusals, the expression has no class, and the class is
-// "".
+// argument that is a number. randomblob is "blob", with the refusals of its length, as
+// [lengthRefusals] gives them. Where there are refusals, the expression has no class, and the class
+// is "".
 func expressionClass(e stmt.Expression, columns []TableColumn, args []any) (string, []string) {
+	if e.Kind == stmt.ExprCall && e.Function == stmt.FuncRandomblob {
+		if refusals := lengthRefusals(e.Operands[0], columns, args); len(refusals) > 0 {
+			return "", refusals
+		}
+		return "blob", nil
+	}
 	if e.Kind == stmt.ExprConcat || e.Kind == stmt.ExprCall {
 		if refusals := textRefusals(e, "", columns, args); len(refusals) > 0 {
 			return "", refusals
@@ -389,6 +396,9 @@ func textRefusals(e stmt.Expression, place string, columns []TableColumn, args [
 	case stmt.ExprConcat:
 		return append(textRefusals(e.Operands[0], "in a concatenation", columns, args), textRefusals(e.Operands[1], "in a concatenation", columns, args)...)
 	case stmt.ExprCall:
+		if e.Function == stmt.FuncRandomblob {
+			return lengthRefusals(e.Operands[0], columns, args)
+		}
 		return textRefusals(e.Operands[0], "in a call of "+e.Function.String(), columns, args)
 	case stmt.ExprColumn:
 		i := ColumnOf(columns, e.Column)
@@ -411,6 +421,43 @@ func textRefusals(e stmt.Expression, place string, columns []TableColumn, args [
 		return []string{fmt.Sprintf("s4ql: not supported: argument %v %v, which is %v (at offset %v)", e.Parameter, place, which, e.Span.Start)}
 	}
 	return nil
+}
+
+// lengthRefusals of the expression e, the length of a call of randomblob, which takes an integer: a
+// column of another type than INT or INTEGER, an argument that is a real, text, or a blob, and
+// arithmetic whose class is real, each as the length of randomblob, or the refusals of the arithmetic.
+// A literal that is no integer from 1 the statement pass refuses, and an argument that is NULL gives
+// NULL, a length that the evaluator fails.
+func lengthRefusals(e stmt.Expression, columns []TableColumn, args []any) []string {
+	const place = "as the length of randomblob"
+	switch e.Kind {
+	case stmt.ExprValue:
+		return nil
+	case stmt.ExprColumn:
+		i := ColumnOf(columns, e.Column)
+		if i < 0 {
+			return nil
+		}
+		typ := columns[i].Type
+		if ColumnClass(typ) == "integer" {
+			return nil
+		}
+		return []string{fmt.Sprintf("s4ql: not supported: column of type %v %v (at offset %v)", typ, place, e.Span.Start)}
+	case stmt.ExprParameter:
+		if e.Parameter <= 0 || e.Parameter > len(args) {
+			return nil
+		}
+		which := map[string]string{"real": "a real", "text": "text", "blob": "a blob"}[ArgumentClass(args[e.Parameter-1])]
+		if which == "" {
+			return nil
+		}
+		return []string{fmt.Sprintf("s4ql: not supported: argument %v %v, which is %v (at offset %v)", e.Parameter, place, which, e.Span.Start)}
+	}
+	class, refusals := expressionClass(e, columns, args)
+	if class == "real" {
+		refusals = append(refusals, fmt.Sprintf("s4ql: not supported: real %v (at offset %v)", place, e.Span.Start))
+	}
+	return refusals
 }
 
 // conditionNames of the condition c: the column that it tests, or the columns of the expression that
@@ -446,7 +493,7 @@ func ArithmeticRefusal(message string) bool {
 	for _, part := range []string{" in arithmetic (at offset ", " in arithmetic, which is ", " compared with an expression of type ", "s4ql: not supported: an expression of type ",
 		" compared with the column ", " for the column ", "s4ql: not supported: correlated subquery (at offset ", ", for LIMIT, which takes an integer from 0",
 		" in a concatenation (at offset ", " in a concatenation, which is ", " in a call of lower (at offset ", " in a call of lower, which is ",
-		" in a call of hex (at offset ", " in a call of hex, which is "} {
+		" in a call of hex (at offset ", " in a call of hex, which is ", " as the length of randomblob (at offset ", " as the length of randomblob, which is "} {
 		if strings.Contains(message, part) {
 			return true
 		}
@@ -513,7 +560,7 @@ func Operators(e stmt.Expression) []stmt.Expression {
 }
 
 // EvaluationKinds are the kinds of an evaluation error of the evaluator.
-var EvaluationKinds = []error{expr.ErrOverflow, expr.ErrDivisionByZero, expr.ErrNotFinite}
+var EvaluationKinds = []error{expr.ErrOverflow, expr.ErrDivisionByZero, expr.ErrNotFinite, expr.ErrRandomLength}
 
 // Quirk of the operator n of arithmetic, of the kind of evaluation error, one of [EvaluationKinds],
 // with the arguments args: a condition that SQLite makes true where its own result of n alone, on its
@@ -521,10 +568,18 @@ var EvaluationKinds = []error{expr.ErrOverflow, expr.ErrDivisionByZero, expr.Err
 // NULL from two operands that are not NULL for a division by zero, and an infinity for a real result
 // that is not finite; and the arguments of its parameters. SQLite's negation has no quirk but the
 // overflow, and any other expression (such as a concatenation, a call, a comparison, or a test for
-// NULL) has none, giving "0" and nil.
+// NULL) has none, giving "0" and nil, but randomblob: it shows the quirk of [expr.ErrRandomLength]
+// where its length is NULL or below 1, for which SQLite gives one byte; no arithmetic shows it.
 func Quirk(n stmt.Expression, kind error, args []any) (string, []any) {
+	if n.Kind == stmt.ExprCall && n.Function == stmt.FuncRandomblob && kind == expr.ErrRandomLength {
+		length, lengthArgs := ExpressionText(n.Operands[0], args)
+		return "(" + length + ") is null or (" + length + ") < 1", slices.Concat(lengthArgs, lengthArgs)
+	}
 	switch n.Kind {
 	case stmt.ExprNegate, stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide:
+		if kind == expr.ErrRandomLength {
+			return "0", nil
+		}
 	default:
 		return "0", nil
 	}
@@ -548,15 +603,15 @@ func Quirk(n stmt.Expression, kind error, args []any) (string, []any) {
 
 // QuirkQuery of the operator n of the site of the statement s, of the kind, with the arguments args: a
 // select that gives a row where SQLite shows the quirk of n, as [Quirk] says, for a row of the table
-// of the site that every condition of guard holds for, or, where the root of the site has no column,
-// for its one value, which needs no row; but in the select list of a select from a table, which
+// of the site that every condition of guard holds for, or, where the root of the site has no column
+// and no call of randomblob, as [stmt.Expression.PerRow] says, for its one value, which needs no row; but in the select list of a select from a table, which
 // computes it only for a row that guard holds for, it needs such a row too. The conditions of guard
 // are of the table of the site, those of the statement or of the subquery of the site, and a subquery
 // among their values is written as the subquery of the statement is, unless subqueries gives the
 // value that the engine computed for it, by its number from 1.
 func QuirkQuery(s stmt.Statement, site ArithmeticSite, n stmt.Expression, kind error, guard []stmt.Condition, subqueries []stmt.Term, args []any) (string, []any) {
 	condition, bound := Quirk(n, kind, args)
-	if !site.Root.HasColumn() && (site.Result == 0 || !s.(*stmt.Select).HasTable()) {
+	if !site.Root.PerRow() && (site.Result == 0 || !s.(*stmt.Select).HasTable()) {
 		return "select 1 where " + condition, bound
 	}
 	table := tableOf(s)
@@ -877,8 +932,11 @@ func (w *walk) rows(a *WriteAccess, table stmt.Name, where []stmt.Condition, set
 		if positions[i] < 0 {
 			return nil, false, fmt.Errorf("an assignment of the column %v, which the table does not have", as.Column.Value)
 		}
-		perRow = perRow || as.Value.Expression.HasColumn()
+		perRow = perRow || as.Value.Expression.PerRow()
 	}
+	// An update that calls randomblob in its WHERE checks NOT NULL on each row that it changes, as one
+	// with a value computed for each row does.
+	perRow = perRow || slices.ContainsFunc(where, func(c stmt.Condition) bool { return c.Expression.Random() || c.Value.Expression.Random() })
 	onePass := update && !returning && !a.TwoPass && !slices.ContainsFunc(positions, func(p int) bool {
 		return slices.ContainsFunc(read, func(c IndexKeyColumn) bool { return c.Position == p })
 	})
@@ -1038,8 +1096,8 @@ func (w *walk) rows(a *WriteAccess, table stmt.Name, where []stmt.Condition, set
 var ErrNoAccess = errors.New("no access to walk the rows by")
 
 // walk of [FirstFailure], under the length limit of limit bytes, or none where it is 0: the steps of
-// its queries, each an operator, or a check of NOT NULL of a column, which a query gives as four times
-// its number from 1, plus 1, 2, or 3 for an arithmetic operator, the kind of its quirk, as
+// its queries, each an operator, or a check of NOT NULL of a column, which a query gives as eight
+// times its number from 1, plus the number from 1 of the kind of its quirk in [EvaluationKinds], as
 // [walk.quirkCode] gives it, and 0 for a text that is too long or for NOT NULL.
 type walk struct {
 	limit int
@@ -1053,14 +1111,14 @@ type walkStep struct {
 
 // failure of the code of a step that a query of the walk gave.
 func (w *walk) failure(code int) Failure {
-	s := w.steps[code/4-1]
+	s := w.steps[code/8-1]
 	switch {
 	case s.notNull != "":
 		return Failure{NotNull: s.notNull}
-	case code%4 == 0:
+	case code%8 == 0:
 		return Failure{Kind: expr.ErrTooLong, Op: s.op.Kind, Function: s.op.Function, Offset: s.op.Span.Start}
 	}
-	return Failure{Kind: EvaluationKinds[code%4-1], Op: s.op.Kind, Offset: s.op.Span.Start}
+	return Failure{Kind: EvaluationKinds[code%8-1], Op: s.op.Kind, Function: s.op.Function, Offset: s.op.Span.Start}
 }
 
 // operators adds a step for each operator of the expression e that may fail, in the order in which
@@ -1073,7 +1131,7 @@ func (w *walk) operators(e stmt.Expression, args []any, text *strings.Builder, b
 			continue
 		}
 		w.steps = append(w.steps, walkStep{op: n})
-		step := fmt.Sprintf("(%v + %v)", 4*len(w.steps), code)
+		step := fmt.Sprintf("(%v + %v)", 8*len(w.steps), code)
 		text.WriteString(" when " + step + " is not null then " + step)
 		*bound = slices.Concat(*bound, codeArgs, codeArgs)
 	}
@@ -1095,7 +1153,7 @@ func (w *walk) computedOnce(set []stmt.Assignment, where []stmt.Condition, parts
 	add = func(e stmt.Expression) {
 		switch {
 		case !e.Present():
-		case !e.HasColumn():
+		case !e.PerRow():
 			w.operators(e, args, &text, &bound)
 		case parts:
 			for _, o := range e.Operands {
@@ -1139,7 +1197,7 @@ func (w *walk) where(where []stmt.Condition, args []any) (string, []any) {
 	var bound []any
 	for _, c := range where {
 		for _, side := range sidesOf(c) {
-			if side.HasColumn() {
+			if side.PerRow() {
 				w.operators(side, args, &text, &bound)
 			}
 		}
@@ -1162,7 +1220,7 @@ func (w *walk) set(columns []TableColumn, set []stmt.Assignment, positions []int
 	var text strings.Builder
 	var bound []any
 	for _, a := range set {
-		if a.Value.Expression.HasColumn() {
+		if a.Value.Expression.PerRow() {
 			w.operators(a.Value.Expression, args, &text, &bound)
 		}
 	}
@@ -1173,7 +1231,7 @@ func (w *walk) set(columns []TableColumn, set []stmt.Assignment, positions []int
 		}
 		value, valueArgs := TermText(set[i].Value, nil, args)
 		w.steps = append(w.steps, walkStep{notNull: c.Name})
-		fmt.Fprintf(&text, " when (%v) is null then %v", value, 4*len(w.steps))
+		fmt.Fprintf(&text, " when (%v) is null then %v", value, 8*len(w.steps))
 		bound = append(bound, valueArgs...)
 	}
 	if text.Len() == 0 {
@@ -1209,10 +1267,20 @@ func computed(e stmt.Expression) []stmt.Expression {
 // operands, shows the quirk that s4ql refuses with that kind, and NULL otherwise, as [FirstFailure]
 // says, and the arguments of its parameters. For a concatenation and a call, it gives 0 where the
 // text is longer than the limit, as [walk.tooLong] says, and NULL otherwise; and "" where the walk
-// has no limit, and for a comparison and a test for NULL, which never fail.
+// has no limit, and for a comparison and a test for NULL, which never fail. randomblob gives 4, of
+// [expr.ErrRandomLength], where its length is NULL or below 1, before it gives 0 for a length above
+// the limit, as the evaluator checks them.
 func (w *walk) quirkCode(n stmt.Expression, args []any) (string, []any) {
 	if n.Kind == stmt.ExprCompare || n.Kind == stmt.ExprIsNull {
 		return "", nil
+	}
+	if n.Kind == stmt.ExprCall && n.Function == stmt.FuncRandomblob {
+		length, lengthArgs := ExpressionText(n.Operands[0], args)
+		text, bound := "case when ("+length+") is null or ("+length+") < 1 then 4", slices.Concat(lengthArgs, lengthArgs)
+		if long, longArgs := w.tooLong(n, args); long != "" {
+			text, bound = text+" when "+long+" then 0", slices.Concat(bound, longArgs)
+		}
+		return text + " end", bound
 	}
 	if n.Kind == stmt.ExprConcat || n.Kind == stmt.ExprCall {
 		long, longArgs := w.tooLong(n, args)
@@ -1243,7 +1311,8 @@ func (w *walk) quirkCode(n stmt.Expression, args []any) (string, []any) {
 // text or the blob of n is longer than the limit of the walk, in bytes, and 0 or NULL otherwise, and
 // the arguments of its parameters; or "" where the walk has no limit, or where n is no concatenation,
 // call, literal, or parameter. A concatenation is too long where its result is longer than the limit,
-// `lower` where its argument is not shorter than it, `hex` where twice its argument is not, and
+// `randomblob` where its length is, `lower` where its argument is not shorter than it, `hex` where
+// twice its argument is not, and
 // `strftime` where its text, at the time of the statement that judges it, is not, as SQLite
 // allocates a byte more for each; a literal and a parameter where the value is longer.
 func (w *walk) tooLong(n stmt.Expression, args []any) (string, []any) {
@@ -1261,6 +1330,11 @@ func (w *walk) tooLong(n stmt.Expression, args []any) (string, []any) {
 		right, rightArgs := bytes(n.Operands[1])
 		return left + " + " + right + " > " + limit, slices.Concat(leftArgs, rightArgs)
 	case stmt.ExprCall:
+		if n.Function == stmt.FuncRandomblob {
+			// SQLite asks for the bytes of the blob alone.
+			length, lengthArgs := ExpressionText(n.Operands[0], args)
+			return "(" + length + ") > " + limit, lengthArgs
+		}
 		if n.Function == stmt.FuncStrftime {
 			// The length of strftime's text depends on its format and its time, which SQLite has
 			// for the statement that judges it.
@@ -1374,7 +1448,7 @@ var ErrSubqueryRows = errors.New("s4ql: subquery used as a value gave more than 
 
 // evaluationPattern of the message of an evaluation error, as [expr.Error] writes it, or of the
 // error of a subquery that finds a second row.
-var evaluationPattern = regexp.MustCompile(`^s4ql: (?:(integer overflow|division by zero|real result that is not finite) in ([-+*/])|(subquery used as a value gave more than one row)) \(at offset (\d+)\)$`)
+var evaluationPattern = regexp.MustCompile(`^s4ql: (?:(integer overflow|division by zero|real result that is not finite|length of randomblob that is NULL or below 1) in ([-+*/]|randomblob)|(subquery used as a value gave more than one row)) \(at offset (\d+)\)$`)
 
 // EvaluationOf the message of an evaluation error, as [expr.Error] writes it, such as "s4ql: integer
 // overflow in + (at offset 17)": the error with its kind, of [EvaluationKinds], its operator, and
@@ -1392,7 +1466,10 @@ func EvaluationOf(message string) (*expr.Error, bool) {
 	if m[3] != "" {
 		return &expr.Error{Kind: ErrSubqueryRows, Span: stmt.Span{Start: offset}}, err == nil
 	}
-	e := &expr.Error{Op: map[string]stmt.ExpressionKind{"+": stmt.ExprAdd, "-": stmt.ExprSubtract, "*": stmt.ExprMultiply, "/": stmt.ExprDivide}[m[2]]}
+	e := &expr.Error{Op: map[string]stmt.ExpressionKind{"+": stmt.ExprAdd, "-": stmt.ExprSubtract, "*": stmt.ExprMultiply, "/": stmt.ExprDivide, "randomblob": stmt.ExprCall}[m[2]]}
+	if m[2] == "randomblob" {
+		e.Function = stmt.FuncRandomblob
+	}
 	for _, k := range EvaluationKinds {
 		if strings.HasSuffix(k.Error(), m[1]) {
 			e.Kind = k

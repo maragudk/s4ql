@@ -27,5 +27,8 @@
 // the test sets, through [maragu.dev/s4ql/internal/hostopen], which is the only seam, and mattn's
 // SQLite opens its databases through a VFS of [maragu.dev/s4ql/internal/sqlite/crosscheck/mattnclock]
 // with the same clock, so its own strftime computes the answer. The clock stands during each call,
-// and moves back between calls, so a statement with strftime is compared as any other.
+// and moves back between calls, so a statement with strftime is compared as any other. Both sides
+// take the bytes of randomblob from one stream, a pure function of the length of the blob: the host
+// of s4ql gives those of [maragu.dev/s4ql/internal/sqlite/fixedrandom], and mattn's SQLite has the
+// randomblob of [maragu.dev/s4ql/internal/sqlite/crosscheck/mattnrandom].
 package drivercheck

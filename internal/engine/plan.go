@@ -290,9 +290,10 @@ type Parameter struct {
 
 // Arithmetic is the value of an arithmetic expression of the statement pass: an operator with its
 // operands, or, as the value of an assignment, a column alone, as in `set a = b`. An expression
-// without a column, [stmt.Expression.HasColumn], has one value for each run of the statement; one
-// with a column has one for each row, and its columns are those of the row as it was before the
-// statement.
+// without a column and without a call of randomblob, as [stmt.Expression.PerRow] says, has one value
+// for each run of the statement; one with a column has one for each row, and its columns are those
+// of the row as it was before the statement; and one with a call of randomblob has new bytes at each
+// call, for each row.
 type Arithmetic struct {
 	Expression stmt.Expression
 }

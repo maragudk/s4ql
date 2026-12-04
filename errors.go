@@ -47,13 +47,15 @@ var (
 	// gives, where SQLite would give a value that s4ql refuses as a quirk: an integer overflow, where
 	// SQLite gives a real; a division by zero, where SQLite gives NULL; and a real result that is not
 	// finite, where SQLite gives an infinity. It is matched too by the error of a scalar subquery that
-	// finds more than one row, where SQLite gives the first, and by that of strftime at a time of the
-	// statement outside the range of SQLite's date and time functions, where SQLite gives NULL. The
-	// error also matches the kind: [ErrOverflow], [ErrDivisionByZero], [ErrNotFinite], or
-	// [ErrSubqueryRows]; that of strftime matches no kind, and its message is "s4ql: time outside the
-	// range of the date and time functions in strftime (at offset 7)". Its message names the kind and
+	// finds more than one row, where SQLite gives the first, by that of strftime at a time of the
+	// statement outside the range of SQLite's date and time functions, where SQLite gives NULL, and by
+	// that of randomblob of a length that is NULL or below 1, where SQLite gives one byte. The error
+	// also matches the kind: [ErrOverflow], [ErrDivisionByZero], [ErrNotFinite], or [ErrSubqueryRows];
+	// those of strftime and randomblob match no kind, and their messages are "s4ql: time outside the
+	// range of the date and time functions in strftime (at offset 7)" and "s4ql: length of randomblob
+	// that is NULL or below 1 in randomblob (at offset 7)". Its message names the kind and
 	// its offset in the text, that of the operator of arithmetic, such as "s4ql: integer overflow in +
-	// (at offset 42)", that of the opening parenthesis of the subquery, or that of strftime, and no
+	// (at offset 42)", that of the opening parenthesis of the subquery, or that of the function, and no
 	// value. The statement changed nothing, and a transaction that it ran in stays open, as after
 	// SQLite's error of a constraint.
 	ErrEvaluation = errors.New("s4ql: evaluation error")
