@@ -241,8 +241,10 @@ func TypeOf(e Expression) Type {
 		return TypeText
 	case ExprCall:
 		switch e.Function {
-		case FuncLower, FuncHex:
+		case FuncLower, FuncHex, FuncStrftime:
 			return TypeText
+		case FuncRandomblob:
+			return TypeBlob
 		}
 	}
 	return 0

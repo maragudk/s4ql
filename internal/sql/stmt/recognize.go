@@ -302,8 +302,15 @@ func (r *recognizer) defaultValue(d *ast.DefaultConstraint, typ Type) Default {
 // defaultFunctions are the functions that the expression of a DEFAULT may call. A function that
 // expressions have elsewhere is not supported in a DEFAULT until it is here: a default is kept with
 // its table, and what a function of a default gives must never change, which is decided for each
-// function on its own.
-var defaultFunctions = map[Function]bool{FuncLower: true, FuncHex: true}
+// function on its own. strftime gives the time of the statement that computes the default, and
+// randomblob new bytes at each computation.
+var defaultFunctions = map[Function]bool{FuncLower: true, FuncHex: true, FuncStrftime: true, FuncRandomblob: true}
+
+// InDefault reports whether the expression of a DEFAULT may call the function f, as
+// [Default.Expression] does only for such functions.
+func (f Function) InDefault() bool {
+	return defaultFunctions[f]
+}
 
 // defaultExpression of the DEFAULT d of a column of the type typ, whose expression is in parentheses,
 // which count to [maxParentheses], at the opening one. What they hold is one of three things:
@@ -366,6 +373,9 @@ func (r *recognizer) defaultExpression(d *ast.DefaultConstraint, typ Type) Defau
 	for def.Span.Start < def.Span.End && isSpace(r.src[def.Span.End-1]) {
 		def.Span.End--
 	}
+	if def.Expression.Present() {
+		realLength(def.Expression)
+	}
 	switch {
 	case def.Value != nil && !takes(typ, def.Value), def.Expression.Present() && !holds(typ, TypeOf(def.Expression)):
 		panic(stop{&NotSupportedError{What: "DEFAULT of another type than its column", Offset: start}})
@@ -376,6 +386,19 @@ func (r *recognizer) defaultExpression(d *ast.DefaultConstraint, typ Type) Defau
 	}
 	r.take(d.RParen)
 	return def
+}
+
+// realLength refuses the first call of randomblob in e, in the order of the text, whose length is
+// arithmetic of a real, as "real as the length of randomblob", at the length, as the evaluator
+// refuses it elsewhere, when it checks the expression: a DEFAULT is refused when its table is
+// created, and not at an insert. SQLite takes the integer part of the real.
+func realLength(e Expression) {
+	for _, o := range e.Operands {
+		realLength(o)
+	}
+	if e.Kind == ExprCall && e.Function == FuncRandomblob && TypeOf(e.Operands[0]) == TypeReal {
+		panic(stop{&NotSupportedError{What: "real as the length of randomblob", Offset: e.Operands[0].Span.Start}})
+	}
 }
 
 // holds reports whether a column of the type typ holds the values of an expression of the type of,
