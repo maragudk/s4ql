@@ -5134,7 +5134,7 @@ func TestSelectList(t *testing.T) {
 		}{
 			{"select not exists (select * from items)", nil, "NOT operator (at offset 7)"},
 			{"select n = 1 and s = 'a' from items", nil, "AND as a value (at offset 7)"},
-			{"select k in (select k from items) from items", nil, "IN (at offset 7)"},
+			{"select k in (select k from items) from items", nil, "IN of a subquery (at offset 7)"},
 			{"select n = 'a' from items", nil, "an integer compared with text (at offset 7)"},
 			{"select ? = n from items", []any{"a"}, "text compared with an integer (at offset 7)"},
 			{"select exists (select * from items where n = s)", nil, "the column items.s of type TEXT compared with the column items.n of type INT"},
