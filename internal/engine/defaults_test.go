@@ -2029,6 +2029,19 @@ func vectorsOfStrftimeAndRandomblob() []vector {
 		add(vDefaultLimit, "text", at, strftime(vOperation(vConcatenate, vCall(vHex, randomblob(integer(500))), text("x"))))
 		add(32, "text", at, strftime(vCall(vHex, randomblob(integer(16)))))
 	}
+
+	// NULL comes before string or blob too big: a format with an unknown specifier or a % at its end
+	// gives NULL also where the text before it has grown past the limit, by specifiers that write more
+	// than their format and by the room that SQLite asks for before a %J. The format itself is shorter
+	// than the limit, since a literal that is longer fails before strftime reads it.
+	for _, format := range []string{
+		"%J%J%Q",
+		"%J%J%",
+		strings.Repeat("%Y", 10) + "%Q",
+		strings.Repeat("%Y", 10) + "%",
+	} {
+		add(32, "text", standing, strftime(text(format)))
+	}
 	return vs
 }
 
