@@ -1441,10 +1441,19 @@ func (r *recognizer) setValue(e ast.Expr) Term {
 	if plainValue(e) {
 		return r.term(e)
 	}
-	switch e.(type) {
+	switch e := e.(type) {
 	case *ast.InList, *ast.InSelect, *ast.InTable:
 		// IN as the whole value, which is no operand: named for what it is.
 		r.unexpected()
+	case *ast.Paren:
+		switch e.X.(type) {
+		case *ast.InList, *ast.InSelect, *ast.InTable:
+			// IN in parentheses as the whole value is no operand either, and named as without them, as
+			// IS and EXISTS are.
+			r.accept(e)
+			r.take(e.LParen)
+			r.unexpected()
+		}
 	}
 	x, _ := r.expression(e, "expression deeper than SQLite's limit", anywhere)
 	return Term{Expression: x, Span: spanOf(e)}
@@ -1884,6 +1893,11 @@ func (r *recognizer) isCondition(e *ast.Is) (Condition, int) {
 		c.Expression, height = r.excludedColumn(e.X)
 		height++
 	} else {
+		switch e.X.(type) {
+		case *ast.InList, *ast.InSelect, *ast.InTable:
+			// IN as the operand of IS, as of any other operator.
+			r.reject("IN as an operand")
+		}
 		c.Column = r.conditionColumn(e.X, "value before IS")
 	}
 	c.Operator = OpIsNull
