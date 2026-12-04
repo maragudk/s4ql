@@ -1018,6 +1018,10 @@ func SelectOf(s stmt.Statement, args []any) (*stmt.Select, []any) {
 		for i := range q.Where {
 			q.Where[i] = renumbered(q.Where[i], offset)
 		}
+		q.Results = slices.Clone(q.Results)
+		for i := range q.Results {
+			q.Results[i].Value = renumberedTerm(q.Results[i].Value, offset)
+		}
 		if q.Limit.Parameter > 0 {
 			q.Limit.Parameter -= offset
 		}

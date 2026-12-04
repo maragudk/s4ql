@@ -333,9 +333,11 @@ func TestSelectOf_in(t *testing.T) {
 		{"update t set a = ?, b = ? + 1 where k in (?, ?, ?)", []any{int64(1), int64(2), int64(3), int64(4), int64(5)}, `select * from "t" where "k" IN (?, ?, ?)`, []any{int64(3), int64(4), int64(5)}},
 		{"update t set a = ? where k + ? not in (?, k * ?) and b = ?", []any{int64(1), int64(2), int64(3), int64(4), int64(5)}, `select * from "t" where ("k" + ?) NOT IN (?, ("k" * ?)) and "b" = ?`, []any{int64(2), int64(3), int64(4), int64(5)}},
 		{"delete from t where k in (?, ?)", []any{int64(1), int64(2)}, `select * from "t" where "k" IN (?, ?)`, []any{int64(1), int64(2)}},
+		// The select list of the select of EXISTS, which the WHERE holds, though it is never computed.
+		{"update t set a = ? where exists (select -? from u where k = ?)", []any{int64(1), int64(2), int64(3)}, `select * from "t" where exists (select -(?) from "u" where "k" = ?)`, []any{int64(2), int64(3)}},
 	}
 	for _, test := range tests {
-		t.Run("should renumber the parameters of the elements of IN after those of SET: "+test.src, func(t *testing.T) {
+		t.Run("should renumber the parameters of the WHERE, the elements of IN among them, after those of SET: "+test.src, func(t *testing.T) {
 			s, err := stmt.Check(test.src)
 			is.NotError(t, err)
 			sel, args := stmttest.SelectOf(s, test.args)
