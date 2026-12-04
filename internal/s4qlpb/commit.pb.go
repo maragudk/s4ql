@@ -137,13 +137,13 @@ const (
 	// 86,400,000 from 1 to 464269060799999, where SQLite gives NULL: after
 	// the format is computed, so that its error comes first, and before its
 	// specifiers are read, so that a format that would give NULL for them
-	// gives the error; and
-	// SQLite's own `string or blob too big` where SQLite's buffer of the text
-	// must hold a byte more than the length limit, if its allocator gives no
-	// more room than SQLite asks for: for a text as long as the limit or
-	// longer, and at a %f or a %J, before which SQLite asks for room for the
-	// longest number that it may write there (19 bytes for %f below 10
-	// seconds and 20 from 10, and 25 for %J, or more before day 1). A
+	// gives the error; and SQLite's own `string or blob too big` where
+	// SQLite's buffer of the text must hold a byte more than the length
+	// limit, if its allocator gives no more room than SQLite asks for: for a
+	// text as long as the limit or longer, and at a %f or a %J, before which
+	// SQLite asks for room for the longest number that it may write there (19
+	// bytes for %f below 10 seconds and 20 from 10, and 25 for %J, or more
+	// before day 1). A
 	// specifier that a later SQLite adds, or another text of one, would change
 	// what a stored format gives, and is a new value.
 	Function_FUNCTION_STRFTIME Function = 3
