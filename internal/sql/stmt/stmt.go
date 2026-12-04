@@ -212,9 +212,11 @@ const MaxDefaultDepth = 100
 // TypeOf the values of the expression e, by what its text shows, or 0 where the text does not show
 // it: [TypeInteger], [TypeReal], [TypeText], or [TypeBlob] for a literal; that of its operand for a
 // negation; [TypeReal] for +, -, *, and / with an operand that is real, and [TypeInteger] with two
-// integers; and [TypeText] for || and for a call of lower or hex. A parameter, a column, a comparison,
-// and an expression with one of them where it decides the type have none. [TypeInteger] stands for both
-// INT and INTEGER, which hold the same values.
+// integers; [TypeText] for || and for a call of lower, hex, or strftime; and [TypeBlob] for a call of
+// randomblob. The type is that of the values that are not NULL: strftime gives NULL for some formats,
+// which ||, lower, and strftime pass on. A parameter, a column, a comparison, and an expression with
+// one of them where it decides the type have none. [TypeInteger] stands for both INT and INTEGER,
+// which hold the same values.
 func TypeOf(e Expression) Type {
 	switch e.Kind {
 	case ExprValue:
