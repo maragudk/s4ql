@@ -4250,6 +4250,8 @@ func TestEngine_randomblob(t *testing.T) {
 			drawn(0, 0, "a DO UPDATE whose WHERE fails before it draws")
 			is.Equal(t, "", i.exec("insert into t (k, n) values (5, 0) on conflict (k) do update set b = randomblob(4) where b is null and h <> hex(randomblob(4))").err)
 			drawn(2, 8, "a DO UPDATE whose WHERE holds")
+			is.Equal(t, "", i.exec("update t set h = null where b = randomblob(4)").err)
+			drawn(5, 20, "an update of NULL for a column that does not take it, whose WHERE draws, which reads its rows once")
 
 			// The alias of ORDER BY sorts by the value that its column shows, computed once for each row.
 			for _, c := range []struct {
