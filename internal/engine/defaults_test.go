@@ -1031,7 +1031,9 @@ func TestEngine_defaultExpressions(t *testing.T) {
 		d := newDuo(t, 1000, goqiteFull,
 			"create table r (k int primary key, s text default (strftime('%Y')), z blob default (randomblob(1 - 2)), "+
 				"o blob default (randomblob(9223372036854775807 + 1)), l blob default (randomblob(1001)), x text default (hex(randomblob(500))), "+
-				"f text default (strftime('"+strings.Repeat("%J", 64)+"')), w int) strict, without rowid")
+				"f text default (strftime('"+strings.Repeat("%J", 64)+"')), w int) strict, without rowid",
+			"create table n (k int primary key, t text not null default (strftime('%Y', 'now'))) strict, without rowid",
+			"create table u (k text primary key default (strftime('%Y')), w int) strict, without rowid")
 		drawn, _ := d.i.random.drawn()
 		d.setClock(time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC))
 		for _, c := range []struct {
@@ -1043,6 +1045,9 @@ func TestEngine_defaultExpressions(t *testing.T) {
 			{"insert into r (k) values (1)", expr.ErrTimeRange, "s4ql: time outside the range of the date and time functions in strftime in the DEFAULT of the column r.s"},
 			{"insert into r (k, s) values (1, 'x')", expr.ErrRandomLength, "s4ql: length of randomblob that is NULL or below 1 in randomblob in the DEFAULT of the column r.z"},
 			{"insert into r (k, s, z) values (1, 'x', null)", expr.ErrOverflow, "s4ql: integer overflow in + in the DEFAULT of the column r.o"},
+			// Where SQLite fails at NOT NULL or UNIQUE, below.
+			{"insert into n (k) values (1)", expr.ErrTimeRange, "s4ql: time outside the range of the date and time functions in strftime in the DEFAULT of the column n.t"},
+			{"insert into u (w) values (1)", expr.ErrTimeRange, "s4ql: time outside the range of the date and time functions in strftime in the DEFAULT of the column u.k"},
 		} {
 			got := d.i.execValues(c.src, nil)
 			is.Equal(t, evaluationError, got.err, c.src)
@@ -1068,6 +1073,11 @@ func TestEngine_defaultExpressions(t *testing.T) {
 		is.Equal(t, "", d.o.run(t, "insert into r (k, s, o, l, x, f) values (3, 'x', null, null, null, null)").err)
 		is.Equal(t, tooBig, d.o.run(t, "insert into r (k, s, z, l, x, f) values (4, 'x', null, null, null, null)").err)
 		is.Equal(t, `2,"0000",null 3,"x",1`, strings.Join(d.o.run(t, "select k, s, length(z) from r where k > 1 order by k").rows, " "))
+		// SQLite computes strftime with 'now' after 9999 to NULL, and the form without it to 0000, so it
+		// fails at NOT NULL and at UNIQUE where s4ql gives its error of the range.
+		is.Equal(t, "19/1299: NOT NULL constraint failed: n.t", d.o.run(t, "insert into n (k) values (1)").err)
+		is.Equal(t, "", d.o.run(t, "insert into u (w) values (1)").err)
+		is.Equal(t, "19/1555: UNIQUE constraint failed: u.k", d.o.run(t, "insert into u (w) values (2)").err)
 	})
 
 	t.Run("should compute strftime of a default at the one time of the statement, which every default, every row, DO UPDATE, and RETURNING of the statement see, read once, and the time of each insert, not that of create table", func(t *testing.T) {
@@ -1209,6 +1219,7 @@ func TestEngine_defaultExpressions(t *testing.T) {
 				{"insert into r (k, m, a, b) values (3, 'x', x'00', 'b')", "", 0},
 				// A refusal of the type of a value of DO UPDATE comes before the defaults of the proposed row.
 				{"insert into r (k, m) values (1, 'x') on conflict (k) do update set w = 'text'", "not supported", 0},
+				{"insert into r (k, m) values (1, 'x') on conflict (k) do update set w = 1 where w = 'text'", "not supported", 0},
 				{"insert into r (k, m) values (1, 'x') on conflict (k) do update set w = 1", "", 2},
 				// A part of DO UPDATE that fails comes after the draws.
 				{"insert into r (k, m) values (1, 'x') on conflict (k) do update set w = 1 / (3 - 3)", "evaluation error", 2},
@@ -1515,16 +1526,20 @@ func TestPair_defaults(t *testing.T) {
 // [TestDefault_vectors] computes and [TestDefault_vectorsOfSQLite] writes.
 const vectorsFile = "testdata/default-vectors.txt"
 
-// vectorsTooLarge says what of the content of [vectorsFile] is too large for git and a review: a line
-// longer than 64 KiB or a file larger than 4 MiB, about 30 and 4 times what the file has, or "".
+// vectorsLineBound and vectorsFileBound are the most bytes of a line of [vectorsFile] and of the
+// file, which keep it fit for git and a review: 64 KiB and 4 MiB, when its longest line had 2,071
+// bytes and the file 1,023,944.
+const vectorsLineBound, vectorsFileBound = 64 << 10, 4 << 20
+
+// vectorsTooLarge says what of the content of [vectorsFile] is too large, by [vectorsLineBound] and
+// [vectorsFileBound], or "".
 func vectorsTooLarge(content string) string {
-	const line, file = 64 << 10, 4 << 20
-	if len(content) > file {
-		return fmt.Sprintf("%v has %v bytes, more than %v: draw new sections with fewer or shorter trees, or raise the bound if the file must grow, since a line is never taken out", vectorsFile, len(content), file)
+	if len(content) > vectorsFileBound {
+		return fmt.Sprintf("%v has %v bytes, more than %v: draw new sections with fewer or shorter trees, or raise the bound if the file must grow, since a line is never taken out", vectorsFile, len(content), vectorsFileBound)
 	}
 	for n, l := range strings.Split(content, "\n") {
-		if len(l) > line {
-			return fmt.Sprintf("line %v of %v has %v bytes, more than %v: draw its tree smaller, such as a randomblob of a few bytes or under a lowered limit, before the line is written", n+1, vectorsFile, len(l), line)
+		if len(l) > vectorsLineBound {
+			return fmt.Sprintf("line %v of %v has %v bytes, more than %v: draw its tree smaller, such as a randomblob of a few bytes or under a lowered limit, before the line is written", n+1, vectorsFile, len(l), vectorsLineBound)
 		}
 	}
 	return ""
@@ -2386,19 +2401,25 @@ func TestDefault_vectors(t *testing.T) {
 	})
 
 	t.Run("should hold no line longer than 64 KiB and be at most 4 MiB", func(t *testing.T) {
-		all, _ := vectorLines(t, vectorsFile)
-		is.Equal(t, "", vectorsTooLarge(strings.Join(all, "")))
+		b, err := os.ReadFile(vectorsFile)
+		is.NotError(t, err)
+		is.Equal(t, "", vectorsTooLarge(string(b)))
 	})
 
 	t.Run("should find a drawn line longer than 64 KiB and a file larger than 4 MiB too large", func(t *testing.T) {
 		// hex of 40,000 bytes of randomblob writes a value of 80,000 bytes.
 		long := vectorLine(t, vector{limit: vDefaultLimit, typ: "text", tree: vCall(vHex, vCall(vRandomblob, vLiteral(int64(40_000))))})
-		is.True(t, len(long) > 64<<10, fmt.Sprint(len(long), " bytes"))
+		is.True(t, len(long) > vectorsLineBound, fmt.Sprint(len(long), " bytes"))
 		is.True(t, strings.HasPrefix(vectorsTooLarge("# a header\n"+long+"\n"), "line 2 of "+vectorsFile+" has "))
-		is.Equal(t, "", vectorsTooLarge("# a header\n"+long[:64<<10]+"\n"))
+		// At the bounds, and a byte over them.
+		is.Equal(t, "", vectorsTooLarge("# a header\n"+long[:vectorsLineBound]+"\n"))
+		is.True(t, strings.HasPrefix(vectorsTooLarge("# a header\n"+long[:vectorsLineBound+1]+"\n"), "line 2 of "+vectorsFile+" has 65537 bytes"))
 		short := "1000000000\ttext\t1a0e0803120a0a081a06254a254a2551\tnow=0\tnull\n"
-		is.True(t, strings.HasPrefix(vectorsTooLarge(strings.Repeat(short, (4<<20)/len(short)+1)), vectorsFile+" has "))
-		is.Equal(t, "", vectorsTooLarge(strings.Repeat(short, (4<<20)/len(short))))
+		file := strings.Repeat(short, vectorsFileBound/len(short))
+		file += strings.Repeat("#", vectorsFileBound-len(file)-1) + "\n"
+		is.Equal(t, vectorsFileBound, len(file))
+		is.Equal(t, "", vectorsTooLarge(file))
+		is.True(t, strings.HasPrefix(vectorsTooLarge(file+"\n"), vectorsFile+" has 4194305 bytes"))
 	})
 }
 
