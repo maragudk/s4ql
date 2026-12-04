@@ -424,9 +424,8 @@ func (c *Conn) AddTestFunctions() error {
 // own: a function that behaves as SQLite's does, but whose bytes are a pure function of their
 // number, as [maragu.dev/s4ql/internal/sqlite/fixedrandom.Fill] gives them, where SQLite's are
 // random. The length is the argument as an integer, 1 below 1, and a length above the length limit
-// fails with SQLITE_TOOBIG, `string or blob too big`, before anything is allocated, as in SQLite. It
-// is for the oracles of tests that compare a statement with randomblob exactly, and only a test's
-// connection may have it. Like SQLite's, it is not deterministic, so SQLite computes it at each call.
+// fails with SQLITE_TOOBIG, `string or blob too big`, before anything is allocated, as in SQLite. Only
+// a test's connection may have it. Like SQLite's, it is not deterministic, so SQLite computes it at each call.
 func (c *Conn) AddTestRandomblob() error {
 	if c.db == nil {
 		return errorFromConn(nil, C.SQLITE_MISUSE)
