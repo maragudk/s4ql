@@ -326,4 +326,21 @@ func TestUnmarshalDefault(t *testing.T) {
 			assertRefusal(t, err, test.cause, test.why)
 		})
 	}
+
+	t.Run("should refuse a tree built in memory that is nested deeper than a reader decodes, before it follows it down, and never such a tree that it decodes", func(t *testing.T) {
+		err := format.CheckCreateTable(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, chain(100_000)).GetCreateTable())
+		assertRefusal(t, err, format.ErrMalformed, "is nested deeper than 300 messages")
+		for depth := format.MaxExpressionDepth + 1; depth < 2*format.MaxExpressionDepth; depth++ {
+			_, err := format.UnmarshalDefault(s4qlpb.Type_TYPE_INT, marshal(chain(depth)))
+			is.Error(t, format.ErrMalformed, err)
+			is.True(t, !strings.Contains(err.Error(), "nested deeper"), err.Error())
+		}
+	})
+
+	t.Run("should name the outer and the inner fields of the path of a refusal deep in a tree, and count those between", func(t *testing.T) {
+		_, err := format.UnmarshalDefault(s4qlpb.Type_TYPE_INT, marshal(chain(format.MaxExpressionDepth+1)))
+		step := ".operation.operands[0]"
+		want := "malformed: default" + strings.Repeat(step, 3) + ".operation.<185 more>" + strings.Repeat(step, 4) + " is deeper than 100 nodes"
+		is.Equal(t, want, errorString(err))
+	})
 }

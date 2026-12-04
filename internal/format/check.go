@@ -39,7 +39,9 @@ func CheckAnnotation(a *s4qlpb.Annotation) error {
 
 // MarshalExpression gives the bytes of the expression e as a commit object holds them, to keep an
 // expression outside a commit object. The same expression is the same bytes with
-// the same version of the Protocol Buffers library. It does not check e.
+// the same version of the Protocol Buffers library. It does not check e, and follows its tree down
+// by recursion, so e is the default of a column of a create table that [CheckCreateTable] has
+// taken, which bounds its depth.
 func MarshalExpression(e *s4qlpb.Expression) ([]byte, error) {
 	return marshalOptions.Marshal(e)
 }
@@ -101,11 +103,20 @@ type checkError struct {
 	what  string
 }
 
+// maxPath is the most fields and elements of its path that the message of a [checkError] names. Of
+// a longer path, as of a refusal deep in the tree of an expression, it names the outermost and the
+// innermost halves and the count of those between them, so that the message stays short.
+const maxPath = 16
+
 func (e *checkError) Error() string {
 	var b strings.Builder
 	b.WriteString(e.kind.Error())
 	b.WriteString(": ")
 	for i := len(e.where) - 1; i >= 0; i-- {
+		if len(e.where) > maxPath && i == len(e.where)-maxPath/2-1 {
+			fmt.Fprintf(&b, "<%v more>.", len(e.where)-maxPath)
+			i = maxPath/2 - 1
+		}
 		b.WriteString(e.where[i])
 		if i > 0 {
 			b.WriteByte('.')
@@ -145,8 +156,18 @@ func inElement(err error, field string, i int) error {
 
 // checkKnown that m and every message in it hold only fields and enum values that this version
 // knows. A field or an enum value it does not know is from a newer version of s4ql, and the error
-// wraps [ErrNewerVersion].
+// wraps [ErrNewerVersion]. It follows messages no deeper than a reader decodes them, with m as the
+// first, and refuses a deeper message as malformed, so that a tree built in memory, which no
+// decoder has bounded, is not walked deeper than one that is read.
 func checkKnown(m protoreflect.Message) error {
+	return checkKnownAt(m, 1)
+}
+
+// checkKnownAt is [checkKnown] of the message m, which is depth messages deep, counting m.
+func checkKnownAt(m protoreflect.Message, depth int) error {
+	if depth > unmarshalOptions.RecursionLimit {
+		return refuse(ErrMalformed, "is nested deeper than %v messages", unmarshalOptions.RecursionLimit)
+	}
 	if unknown := m.GetUnknown(); len(unknown) > 0 {
 		num, _, _ := protowire.ConsumeTag(unknown)
 		return refuse(ErrNewerVersion, "holds field %v, which this version of s4ql does not know", num)
@@ -157,14 +178,14 @@ func checkKnown(m protoreflect.Message) error {
 		if fd.IsList() {
 			list := v.List()
 			for i := 0; i < list.Len(); i++ {
-				if err = checkKnownValue(fd, list.Get(i)); err != nil {
+				if err = checkKnownValue(fd, list.Get(i), depth); err != nil {
 					err = inElement(err, string(fd.Name()), i)
 					return false
 				}
 			}
 			return true
 		}
-		if err = checkKnownValue(fd, v); err != nil {
+		if err = checkKnownValue(fd, v, depth); err != nil {
 			err = in(err, string(fd.Name()))
 			return false
 		}
@@ -174,11 +195,11 @@ func checkKnown(m protoreflect.Message) error {
 }
 
 // checkKnownValue of the field fd, which is a single value: of a field that is not repeated, or one
-// element of a repeated field.
-func checkKnownValue(fd protoreflect.FieldDescriptor, v protoreflect.Value) error {
+// element of a repeated field, of a message that is depth messages deep.
+func checkKnownValue(fd protoreflect.FieldDescriptor, v protoreflect.Value, depth int) error {
 	switch fd.Kind() {
 	case protoreflect.MessageKind, protoreflect.GroupKind:
-		return checkKnown(v.Message())
+		return checkKnownAt(v.Message(), depth+1)
 	case protoreflect.EnumKind:
 		if fd.Enum().Values().ByNumber(v.Enum()) == nil {
 			return refuse(ErrNewerVersion, "is %v, which this version of s4ql does not know", v.Enum())
