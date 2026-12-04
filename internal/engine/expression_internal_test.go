@@ -142,7 +142,8 @@ func TestCompareScalars(t *testing.T) {
 			{a: scalar{class: classReal, f: 1}, b: scalar{class: classInteger, i: 1}, err: "a comparison of values of the classes real and integer"},
 			{a: scalar{class: classText, s: "1"}, b: scalar{class: classInteger, i: 1}, err: "a comparison of values of the classes text and integer"},
 			{a: scalar{}, b: scalar{}, err: "a comparison of values of class null"},
-			{a: scalar{class: classBlob}, b: scalar{class: classBlob}, err: "a comparison of values of class blob"},
+			{a: scalar{class: classNumber}, b: scalar{class: classNumber}, err: "a comparison of values of class null"},
+			{a: scalar{class: classBlob, s: "\x01"}, b: scalar{class: classText, s: "\x01"}, err: "a comparison of values of the classes blob and text"},
 		} {
 			n, err := compareScalars(c.a, c.b)
 			is.Equal(t, 0, n, c.err)
@@ -150,9 +151,35 @@ func TestCompareScalars(t *testing.T) {
 		}
 	})
 
-	t.Run("should give the internal error of a blob, which no expression that a condition compares gives", func(t *testing.T) {
-		_, err := protoScalar(s4qlpb.Value_builder{Blob: []byte{1}}.Build())
-		is.Equal(t, "s4ql: internal error: a value of kind blob in a comparison of an expression", fmt.Sprint(err))
+	t.Run("should compare blobs by their bytes, as randomblob gives them, the shorter first where it begins the other", func(t *testing.T) {
+		for _, c := range []struct {
+			a, b []byte
+			want int
+		}{{[]byte{1}, []byte{2}, -1}, {[]byte{0xff}, []byte{1, 0}, 1}, {[]byte{1}, []byte{1, 0}, -1}, {[]byte{}, []byte{}, 0}} {
+			a, err := protoScalar(s4qlpb.Value_builder{Blob: c.a}.Build())
+			is.NotError(t, err)
+			b, err := protoScalar(s4qlpb.Value_builder{Blob: c.b}.Build())
+			is.NotError(t, err)
+			n, err := compareScalars(a, b)
+			is.NotError(t, err)
+			is.Equal(t, c.want, n)
+		}
+	})
+
+	t.Run("should give the blob of randomblob as a scalar of its bytes", func(t *testing.T) {
+		e := stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncRandomblob, Operands: []stmt.Expression{{Kind: stmt.ExprValue, Value: stmt.Integer(3)}}}
+		b, err := bindExpression(newFake().with("t", []string{"k", "a"}).tables["t"].ct, e, nil, 1000, expr.Env{Random: func(p []byte) { copy(p, "abc") }})
+		is.NotError(t, err)
+		v, err := b.Eval(nil)
+		is.NotError(t, err)
+		sc, err := scalarOf(v)
+		is.NotError(t, err)
+		is.Equal(t, scalar{class: classBlob, s: "abc"}, sc)
+	})
+
+	t.Run("should give the internal error of a value of no kind", func(t *testing.T) {
+		_, err := protoScalar(&s4qlpb.Value{})
+		is.Equal(t, "s4ql: internal error: a value of kind not set in a comparison of an expression", fmt.Sprint(err))
 	})
 }
 

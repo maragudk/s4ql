@@ -320,8 +320,8 @@ func columnName(t *s4qlpb.CreateTable, position int) string {
 	return fmt.Sprintf("the column %v.%v of type %v", t.GetTable(), c.GetName(), typeName(c.GetType()))
 }
 
-// scalar is a value of a side of a comparison of an expression, an integer, a real, text, or NULL,
-// which it compares without an allocation of its own.
+// scalar is a value of a side of a comparison of an expression, an integer, a real, text, a blob, or
+// NULL, which it compares without an allocation of its own but for a blob.
 type scalar struct {
 	class class
 	i     int64
@@ -329,8 +329,8 @@ type scalar struct {
 	s     string
 }
 
-// scalarOf the value v of an expression. A blob, which no expression that a condition compares gives,
-// is an internal error.
+// scalarOf the value v of an expression: an integer, a real, text, a blob, which only randomblob
+// gives, or NULL.
 func scalarOf(v expr.Value) (scalar, error) {
 	if i, ok := v.Integer(); ok {
 		return scalar{class: classInteger, i: i}, nil
@@ -341,14 +341,17 @@ func scalarOf(v expr.Value) (scalar, error) {
 	if s, ok := v.Text(); ok {
 		return scalar{class: classText, s: s}, nil
 	}
+	if b, ok := v.Blob(); ok {
+		return scalar{class: classBlob, s: string(b)}, nil
+	}
 	if v.Null() {
 		return scalar{}, nil
 	}
 	return scalar{}, internalError("a value of type %v in a comparison of an expression", v.Type())
 }
 
-// protoScalar of the value v of a column or of a constant: an integer, a real, text, or NULL. Any
-// other is an internal error, which the checks of the types rule out.
+// protoScalar of the value v of a column or of a constant: an integer, a real, text, a blob, or NULL.
+// Any other is an internal error, which the checks of the types rule out.
 func protoScalar(v *s4qlpb.Value) (scalar, error) {
 	switch v.WhichKind() {
 	case s4qlpb.Value_Integer_case:
@@ -357,6 +360,8 @@ func protoScalar(v *s4qlpb.Value) (scalar, error) {
 		return scalar{class: classReal, f: v.GetReal()}, nil
 	case s4qlpb.Value_Text_case:
 		return scalar{class: classText, s: v.GetText()}, nil
+	case s4qlpb.Value_Blob_case:
+		return scalar{class: classBlob, s: string(v.GetBlob())}, nil
 	case s4qlpb.Value_Null_case:
 		return scalar{}, nil
 	}
@@ -364,7 +369,8 @@ func protoScalar(v *s4qlpb.Value) (scalar, error) {
 }
 
 // compareScalars a and b, which are of one class and not NULL, as SQLite compares them: numbers by
-// their number, with 0.0 the same as -0.0, and text by its bytes, as the collation BINARY does.
+// their number, with 0.0 the same as -0.0, and text and blobs by their bytes, as the collation BINARY
+// and memcmp do.
 func compareScalars(a, b scalar) (int, error) {
 	switch {
 	case a.class != b.class:
@@ -373,7 +379,7 @@ func compareScalars(a, b scalar) (int, error) {
 		return cmp.Compare(a.i, b.i), nil
 	case a.class == classReal:
 		return cmp.Compare(a.f, b.f), nil
-	case a.class == classText:
+	case a.class == classText, a.class == classBlob:
 		return strings.Compare(a.s, b.s), nil
 	}
 	return 0, internalError("a comparison of values of class %v", a.class)

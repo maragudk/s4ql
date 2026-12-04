@@ -1009,7 +1009,7 @@ func TestFilter(t *testing.T) {
 			{c: condition{position: 2, op: stmt.OpEqual, per: plus(stmt.Integer(1))}, row: []*s4qlpb.Value{integer(1), integer(2)}, err: "a condition of the column at 2 of a row of 2 values"},
 			{c: condition{position: -1, op: stmt.OpEqual, per: plus(stmt.Integer(1))}, row: []*s4qlpb.Value{integer(1), integer(2)}, err: "a condition of the column at -1 of a row of 2 values"},
 			{c: condition{position: 1, op: stmt.OpEqual, per: plus(stmt.Integer(1))}, row: []*s4qlpb.Value{integer(1), text}, err: "a comparison of values of the classes text and integer"},
-			{c: condition{position: 1, op: stmt.OpEqual, per: plus(stmt.Integer(1))}, row: []*s4qlpb.Value{integer(1), s4qlpb.Value_builder{Blob: []byte{1}}.Build()}, err: "a value of kind blob in a comparison of an expression"},
+			{c: condition{position: 1, op: stmt.OpEqual, per: plus(stmt.Integer(1))}, row: []*s4qlpb.Value{integer(1), s4qlpb.Value_builder{Blob: []byte{1}}.Build()}, err: "a comparison of values of the classes blob and integer"},
 			{c: condition{position: 1, op: stmt.OpEqual, per: plus(stmt.Real(0.5))}, row: []*s4qlpb.Value{integer(1), integer(2)}, err: "a comparison of values of the classes integer and real"},
 			{c: condition{op: stmt.Operator(99), test: plus(stmt.Integer(1)), value: integer(2)}, row: []*s4qlpb.Value{integer(1), integer(2)}, err: "a computed condition with the operator 99"},
 		} {

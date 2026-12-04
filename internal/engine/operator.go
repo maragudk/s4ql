@@ -716,8 +716,13 @@ type update struct {
 	// order holds the indexes of positions in the order of the table.
 	order []int
 	// changes is the order in which SQLite changes the rows, as [changeOrder] says, which the update
-	// follows in its run where it is the order of the key, and otherwise in a replay.
+	// follows in its run where it is the order of the key or the update draws, and otherwise in a
+	// replay.
 	changes changeOrder
+	// draws reports whether the update calls randomblob in SET or in its WHERE, whose values are new
+	// at each call: it reads its rows once, in SQLite's order, and never again, since another read
+	// would draw other values.
+	draws bool
 	// ret holds the rows of its RETURNING, or is nil for an update without one.
 	ret *returning
 	// bugs planted in the update, for the tests of this package.
@@ -728,10 +733,11 @@ type update struct {
 // that the update sets, in the order of the table, the key among them. SQLite checks NOT NULL on each
 // row that it changes, so NULL for a column that does not take it fails only an update that finds a
 // row, as check reads it from the source. An update with a value that is computed for each row checks
-// the NOT NULL of every column that it sets on each row that it changes, in [update.newRow], instead.
+// the NOT NULL of every column that it sets on each row that it changes, in [update.newRow], instead,
+// and so does an update that draws, whose rows a second read would not find again.
 // The types of the values come before, when the statement is built, as [update.checkTypes] says.
 func (u *update) check(ctx context.Context) error {
-	if u.perRow() {
+	if u.perRow() || u.draws {
 		return nil
 	}
 	columns := u.table.GetColumns()
@@ -802,7 +808,7 @@ func (u *update) perRow() bool {
 // NULL and does not take it.
 func (u *update) newRow(old []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
 	row := slices.Clone(old)
-	perRow := false
+	perRow := u.draws
 	if u.bugs.setFromNew {
 		// The planted bug: each value from the row as the assignments before it left it.
 		old = row
@@ -854,10 +860,11 @@ func (u *update) checkNotNull(row []*s4qlpb.Value) error {
 
 // run the update in the order of the key, or in SQLite's order where that is the order of the key
 // too. Which rows fail does not depend on the order, so a run that changes every row is SQLite's,
-// and one that fails for a row is replayed in SQLite's order, as [update.replays] says.
+// and one that fails for a row is replayed in SQLite's order, as [update.replays] says. An update
+// that draws runs in SQLite's order, and is never replayed.
 func (u *update) run(ctx context.Context) (int64, error) {
 	o := u.changes
-	if o.by != nil {
+	if o.by != nil && !u.draws {
 		o = changeOrder{}
 	}
 	n, err := u.runIn(ctx, o)
@@ -867,7 +874,7 @@ func (u *update) run(ctx context.Context) (int64, error) {
 	return n, err
 }
 
-func (u *update) mayReplay() bool { return u.changes.by != nil }
+func (u *update) mayReplay() bool { return u.changes.by != nil && !u.draws }
 
 // replays reports whether the update, whose run failed with err, changes its rows in SQLite's order
 // in another order than its run, and whether err is that of a row, as [failsRow] says: then another
@@ -998,6 +1005,29 @@ func (r *remove) run(ctx context.Context) (int64, error) {
 		}
 		return nil
 	})
+}
+
+// draws reports whether an expression of the assignments set or of the conditions of the filter f, if
+// there is one, calls randomblob. A subquery is computed once, so its own conditions do not count.
+func draws(set []Assignment, f *Filter) bool {
+	random := func(e Expr) bool {
+		a, ok := e.(*Arithmetic)
+		return ok && a.Expression.Random()
+	}
+	for _, a := range set {
+		if random(a.Value) {
+			return true
+		}
+	}
+	if f == nil {
+		return false
+	}
+	for _, c := range f.Conditions {
+		if c.Expression.Random() || random(c.Value) {
+			return true
+		}
+	}
+	return false
 }
 
 // finds reports whether src gives a row, which it reads no further than the first.
@@ -1830,7 +1860,9 @@ func (b build) arithmetic(fc Condition, t *s4qlpb.CreateTable, c *condition, val
 		if err != nil {
 			return err
 		}
-		if value.Expression.HasColumn() {
+		// An expression with a call of randomblob is computed for each row, also without a column, and
+		// is never a bound of the access.
+		if value.Expression.PerRow() {
 			c.per = bound
 		} else {
 			c.constant = bound
@@ -2280,6 +2312,7 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 	if err != nil {
 		return nil, err
 	}
+	u.draws = draws(set, f)
 	if filtered {
 		if err := b.values(f, conditions); err != nil {
 			return nil, err
@@ -2390,11 +2423,13 @@ func (b build) newUpdate(w writer, t *s4qlpb.CreateTable, key int, positions []i
 	return u, nil
 }
 
-// evalConstants computes each expression of SET without a column, once, in the order of the text:
-// the first error, also SQLite's `string or blob too big` for a text longer than the length limit.
+// evalConstants computes each expression of SET without a column and without a call of randomblob,
+// once, in the order of the text: the first error, also SQLite's `string or blob too big` for a text
+// longer than the length limit. An expression with a call of randomblob is computed for each row, as
+// one with a column is.
 func (u *update) evalConstants() error {
 	for i, bound := range u.computed {
-		if bound == nil || u.exprs[i].(*Arithmetic).Expression.HasColumn() {
+		if bound == nil || u.exprs[i].(*Arithmetic).Expression.PerRow() {
 			continue
 		}
 		v, err := bound.Eval(nil)
