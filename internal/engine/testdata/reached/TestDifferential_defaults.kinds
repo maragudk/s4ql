@@ -12,31 +12,31 @@
 25	reached: create table with a default expression of text on the key
 29	reached: create table with a default expression of text on a column that takes NULL
 17	reached: create table with a default expression of text on a column that does not take NULL
-80	reached: insert that computes a default expression of integer: ok
-275	reached: insert that computes a default expression of integer: evaluation error
-95	reached: insert that computes a default expression of real: ok
-237	reached: insert that computes a default expression of real: evaluation error
-214	reached: insert that computes a default expression of text: ok
-77	reached: insert that computes a default expression of text: evaluation error
-1	reached: insert that computes a default expression of text: fails with string or blob too big
-286	reached: insert whose default expression fails: integer overflow
-143	reached: insert whose default expression fails: division by zero
-30	reached: insert whose default expression fails: real result that is not finite
-47	reached: insert that computes a default expression: ok
-99	reached: insert that computes a default expression: evaluation error
-41	reached: insert and RETURNING that computes a default expression: ok
-81	reached: insert and RETURNING that computes a default expression: evaluation error
-47	reached: upsert with DO NOTHING that computes a default expression: ok
-44	reached: upsert with DO NOTHING that computes a default expression: evaluation error
-41	reached: upsert with DO NOTHING and RETURNING that computes a default expression: ok
+85	reached: insert that computes a default expression of integer: ok
+267	reached: insert that computes a default expression of integer: evaluation error
+102	reached: insert that computes a default expression of real: ok
+245	reached: insert that computes a default expression of real: evaluation error
+205	reached: insert that computes a default expression of text: ok
+79	reached: insert that computes a default expression of text: evaluation error
+2	reached: insert that computes a default expression of text: fails with string or blob too big
+282	reached: insert whose default expression fails: integer overflow
+148	reached: insert whose default expression fails: division by zero
+29	reached: insert whose default expression fails: real result that is not finite
+48	reached: insert that computes a default expression: ok
+91	reached: insert that computes a default expression: evaluation error
+40	reached: insert and RETURNING that computes a default expression: ok
+85	reached: insert and RETURNING that computes a default expression: evaluation error
+46	reached: upsert with DO NOTHING that computes a default expression: ok
+45	reached: upsert with DO NOTHING that computes a default expression: evaluation error
+53	reached: upsert with DO NOTHING and RETURNING that computes a default expression: ok
 47	reached: upsert with DO NOTHING and RETURNING that computes a default expression: evaluation error
-94	reached: upsert with DO UPDATE that computes a default expression: ok
-94	reached: upsert with DO UPDATE that computes a default expression: evaluation error
-93	reached: upsert with DO UPDATE and RETURNING that computes a default expression: ok
+86	reached: upsert with DO UPDATE that computes a default expression: ok
+98	reached: upsert with DO UPDATE that computes a default expression: evaluation error
+89	reached: upsert with DO UPDATE and RETURNING that computes a default expression: ok
 93	reached: upsert with DO UPDATE and RETURNING that computes a default expression: evaluation error
-84	reached: insert that computes a default expression after a restart on the cache: ok
-109	reached: insert that computes a default expression after a restart on the cache: evaluation error
-83	reached: insert that computes a default expression after a replay into an empty cache: ok
-115	reached: insert that computes a default expression after a replay into an empty cache: evaluation error
-10	reached: upsert with DO UPDATE that sets a column to excluded of a default expression on a row that exists: ok
+89	reached: insert that computes a default expression after a restart on the cache: ok
+113	reached: insert that computes a default expression after a restart on the cache: evaluation error
+78	reached: insert that computes a default expression after a replay into an empty cache: ok
+111	reached: insert that computes a default expression after a replay into an empty cache: evaluation error
+5	reached: upsert with DO UPDATE that sets a column to excluded of a default expression on a row that exists: ok
 3	reached: upsert with DO UPDATE that sets a column to excluded of a default expression on a row that exists: evaluation error

@@ -2079,10 +2079,29 @@ func (g *defaultGenerator) insert(columns []*dcolumn, keys *int) dinsert {
 	case 1, 2:
 		var set []string
 		for _, c := range columns {
-			if !c.key && (len(set) == 0 || r.IntN(2) == 0) {
-				set = append(set, c.name+" = excluded."+c.name)
-				d.excluded = d.excluded || computes(c)
+			if c.key || len(set) > 0 && r.IntN(2) == 0 {
+				continue
 			}
+			// The column, excluded of it, or arithmetic or || of excluded of it and an expression of its
+			// type, which may fail, after the defaults of the row.
+			value := "excluded." + c.name
+			switch {
+			case c.typ == "blob" || r.IntN(3) > 0:
+				d.excluded = d.excluded || computes(c)
+			case r.IntN(2) == 0:
+				value = g.expression(c.typ, 3).text()
+			default:
+				op := "||"
+				if c.typ != "text" {
+					op = []string{"+", "-", "*", "/"}[r.IntN(4)]
+				}
+				n := &dnode{kind: op, kids: []*dnode{{kind: c.typ, src: value}, g.expression(c.typ, 3)}}
+				if n.kids[1].zero {
+					n.kids[1] = &dnode{kind: "-", kids: []*dnode{n.kids[1], n.kids[1]}}
+				}
+				value = n.text()
+			}
+			set = append(set, c.name+" = "+value)
 		}
 		if len(set) > 0 {
 			src += " on conflict (" + key.name + ") do update set " + strings.Join(set, ", ")
