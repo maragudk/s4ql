@@ -101,8 +101,9 @@ func combinedConditions(where []Condition) []Condition {
 // constraint` for a target that is not the key. Then come the assignments of SET, in the order of the
 // text, each its value before its column, as [checkSetNames] checks them, and then the conditions of
 // WHERE, one walk, as [build.walkConditions] says. The walks are those of [resolver], with a column
-// of excluded as a column, so one that the table does not have is `no such column: excluded.c`.
-func conflictNames(ctx context.Context, t *s4qlpb.CreateTable, key int, c *Conflict) ([]int, error) {
+// of excluded as a column, so one that the table does not have is `no such column: excluded.c`. The
+// bugs b are those planted in it.
+func conflictNames(ctx context.Context, t *s4qlpb.CreateTable, key int, c *Conflict, b bugs) ([]int, error) {
 	of := columnPositions(t)
 	var target []int
 	for _, name := range c.Target {
@@ -112,7 +113,8 @@ func conflictNames(ctx context.Context, t *s4qlpb.CreateTable, key int, c *Confl
 		}
 		target = append(target, position)
 	}
-	if len(target) != 1 || target[0] != key {
+	// The planted bug anyTarget takes any target as the key.
+	if (len(target) != 1 || target[0] != key) && !b.anyTarget {
 		return nil, conflictTarget()
 	}
 	positions, err := checkSetNames(t, of, c.Set)
@@ -193,8 +195,11 @@ func (b build) doUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, c 
 	// Every part without a column of SET and of WHERE, in the order of the text, also where the table
 	// has no row of the key; then, with their values, the values of SET without a column and the
 	// constants of WHERE, as for an update, which computes nothing new.
-	if err := b.parts(both, set, f); err != nil {
-		return nil, nil, err
+	if !b.bugs.partsOnConflict {
+		// The planted bug partsOnConflict leaves the parts to SET and WHERE, on the row of a conflict.
+		if err := b.parts(both, set, f); err != nil {
+			return nil, nil, err
+		}
 	}
 	if err := u.evalConstants(); err != nil {
 		return nil, nil, err
@@ -271,6 +276,8 @@ type upsert struct {
 	set *update
 	// where holds the conditions of the WHERE of DO UPDATE on such a row, or is nil without a WHERE.
 	where *filter
+	// bugs planted in the upsert, for the tests of this package.
+	bugs bugs
 }
 
 func (u *upsert) run(ctx context.Context) (int64, error) {
@@ -278,6 +285,17 @@ func (u *upsert) run(ctx context.Context) (int64, error) {
 		return 0, internalError("an upsert of %v rows", len(u.src.data))
 	}
 	name, row := u.table.GetTable(), u.src.data[0]
+	if u.bugs.countNoInsert {
+		// The planted bug: a row that meets no row of its key is counted and given, and not inserted.
+		old, err := u.w.get(ctx, name, []*s4qlpb.Value{row[u.key]})
+		if err != nil {
+			return 0, err
+		}
+		if old == nil {
+			u.ret.add(row)
+			return 1, nil
+		}
+	}
 	inserted, err := u.w.insertNew(ctx, name, row)
 	if err != nil {
 		return 0, err
@@ -287,6 +305,10 @@ func (u *upsert) run(ctx context.Context) (int64, error) {
 		return 1, nil
 	}
 	if u.nothing {
+		if u.bugs.nothingWrites {
+			// The planted bug: DO NOTHING writes the row over the row of its key.
+			return 0, u.w.upsert(ctx, name, row)
+		}
 		return 0, nil
 	}
 	old, err := u.w.get(ctx, name, []*s4qlpb.Value{row[u.key]})
@@ -296,10 +318,16 @@ func (u *upsert) run(ctx context.Context) (int64, error) {
 	if old == nil {
 		return 0, internalError("the row of a key that an upsert did not insert is gone")
 	}
-	both := slices.Concat(old, row)
+	proposed := row
+	if u.bugs.excludedOld {
+		// The planted bug: excluded.c is the column of the row of the table.
+		proposed = old
+	}
+	both := slices.Concat(old, proposed)
 	if u.where != nil {
 		holds, err := u.where.holds(both)
-		if err != nil || !holds {
+		// The planted bug whereIgnored changes the row where the WHERE does not hold.
+		if err != nil || !holds && !u.bugs.whereIgnored {
 			return 0, err
 		}
 	}
@@ -315,6 +343,10 @@ func (u *upsert) run(ctx context.Context) (int64, error) {
 	}
 	if err := u.w.upsert(ctx, name, changed); err != nil {
 		return 0, err
+	}
+	if u.bugs.returnProposed {
+		// The planted bug: RETURNING gives the row that the insert proposes.
+		changed = row
 	}
 	u.ret.add(changed)
 	return 1, nil
