@@ -1515,6 +1515,21 @@ func TestPair_defaults(t *testing.T) {
 // [TestDefault_vectors] computes and [TestDefault_vectorsOfSQLite] writes.
 const vectorsFile = "testdata/default-vectors.txt"
 
+// vectorsTooLarge says what of the content of [vectorsFile] is too large for git and a review: a line
+// longer than 64 KiB or a file larger than 4 MiB, about 30 and 4 times what the file has, or "".
+func vectorsTooLarge(content string) string {
+	const line, file = 64 << 10, 4 << 20
+	if len(content) > file {
+		return fmt.Sprintf("%v has %v bytes, more than %v: draw new sections with fewer or shorter trees, or raise the bound if the file must grow, since a line is never taken out", vectorsFile, len(content), file)
+	}
+	for n, l := range strings.Split(content, "\n") {
+		if len(l) > line {
+			return fmt.Sprintf("line %v of %v has %v bytes, more than %v: draw its tree smaller, such as a randomblob of a few bytes or under a lowered limit, before the line is written", n+1, vectorsFile, len(l), line)
+		}
+	}
+	return ""
+}
+
 var writeVectors = flag.Bool("vectors", false, "write "+vectorsFile+" again from the sections of TestDefault_vectorsOfSQLite, which only adds lines to it")
 
 // vectorsHeader is the header of [vectorsFile].
@@ -2369,6 +2384,22 @@ func TestDefault_vectors(t *testing.T) {
 			is.Equal(t, number != 0, functions[s4qlpb.Function(number)], name)
 		}
 	})
+
+	t.Run("should hold no line longer than 64 KiB and be at most 4 MiB", func(t *testing.T) {
+		all, _ := vectorLines(t, vectorsFile)
+		is.Equal(t, "", vectorsTooLarge(strings.Join(all, "")))
+	})
+
+	t.Run("should find a drawn line longer than 64 KiB and a file larger than 4 MiB too large", func(t *testing.T) {
+		// hex of 40,000 bytes of randomblob writes a value of 80,000 bytes.
+		long := vectorLine(t, vector{limit: vDefaultLimit, typ: "text", tree: vCall(vHex, vCall(vRandomblob, vLiteral(int64(40_000))))})
+		is.True(t, len(long) > 64<<10, fmt.Sprint(len(long), " bytes"))
+		is.True(t, strings.HasPrefix(vectorsTooLarge("# a header\n"+long+"\n"), "line 2 of "+vectorsFile+" has "))
+		is.Equal(t, "", vectorsTooLarge("# a header\n"+long[:64<<10]+"\n"))
+		short := "1000000000\ttext\t1a0e0803120a0a081a06254a254a2551\tnow=0\tnull\n"
+		is.True(t, strings.HasPrefix(vectorsTooLarge(strings.Repeat(short, (4<<20)/len(short)+1)), vectorsFile+" has "))
+		is.Equal(t, "", vectorsTooLarge(strings.Repeat(short, (4<<20)/len(short))))
+	})
 }
 
 // TestDefault_vectorsOfSQLite draws the vectors of [vectorSections], checks the result that the
@@ -2411,6 +2442,9 @@ func TestDefault_vectorsOfSQLite(t *testing.T) {
 		return
 	}
 	want := strings.Join(lines, "")
+	if why := vectorsTooLarge(want); why != "" {
+		t.Fatal(why)
+	}
 	if !*writeVectors {
 		all, _ := vectorLines(t, vectorsFile)
 		is.True(t, strings.Join(all, "") == want, vectorsFile+" is not what the sections draw: write it again with -vectors, which only adds lines")
