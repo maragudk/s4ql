@@ -210,6 +210,86 @@ func TestEngine_in(t *testing.T) {
 		}
 	})
 
+	t.Run("should compute the elements with a column in the order of the text, and give the error of the first that fails", func(t *testing.T) {
+		d := newDuo(t, 0, inSetUp...)
+		// On the row of k = 1, a + 9223372036854775800 overflows and a / (k - 1) divides by zero; SQLite
+		// gives a real and NULL for them, and an answer.
+		for _, c := range []struct{ src, at, want string }{
+			{"select k from t where a in (a + 9223372036854775800, a / (k - 1)) and k = 1", "a + 9223372036854775800", "integer overflow in +"},
+			{"select k from t where a in (a / (k - 1), a + 9223372036854775800) and k = 1", "a / (k - 1)", "division by zero in /"},
+			{"select k from t where a not in (a / (k - 1), a + 9223372036854775800) and k = 1", "a / (k - 1)", "division by zero in /"},
+			{"select k, a in (a + 9223372036854775800, a / (k - 1)) from t where k = 1", "a + 9223372036854775800", "integer overflow in +"},
+		} {
+			got := d.i.queryValues(c.src, nil)
+			is.Equal(t, evaluationError, got.err, c.src)
+			is.Equal(t, fmt.Sprintf("s4ql: %v (at offset %v)", c.want, strings.Index(c.src, c.at)), got.message, c.src)
+			is.Equal(t, "", d.o.run(t, c.src).err, "SQLite: "+c.src)
+		}
+	})
+
+	t.Run("should give the refusal of a later condition before it computes an element without a column", func(t *testing.T) {
+		d := newDuo(t, 0, inSetUp...)
+		for _, c := range []struct{ src, refused string }{
+			{"select k from t where a in (? + 9223372036854775807) and s in (1)", "an integer literal compared with the column t.s of type TEXT"},
+			{"select k from t where a in (1, ? + 9223372036854775807) and s = 1", "an integer literal compared with the column t.s of type TEXT"},
+			{"delete from t where a in (? + 9223372036854775807) and b in ('x')", "a string literal compared with the column t.b of type BLOB"},
+			{"update t set r = 1.0 where a not in (? + 9223372036854775807) and k in (2.5)", "a real literal compared with the column t.k of type INT"},
+		} {
+			got := d.run(c.src, int64(1))
+			is.Equal(t, "not supported", got.got.err, c.src)
+			is.Equal(t, "s4ql: not supported: "+c.refused, got.got.message, c.src)
+		}
+		d.same()
+	})
+
+	t.Run("should compute the part without a column of an element of DO UPDATE before the insert, with or without a conflict", func(t *testing.T) {
+		d := newDuo(t, 0, inSetUp...)
+		before := d.same()
+		for _, src := range []string{
+			// No row has the key 8, so SQLite inserts the row.
+			"insert into t values (8, 7, 1.0, 'p', x'04', 1) on conflict (k) do update set a = 1 where a in (excluded.a + (? + 9223372036854775807))",
+			"insert into t values (8, 7, 1.0, 'p', x'04', 1) on conflict (k) do update set a = 1 where a in (7, excluded.a * (? + 9223372036854775807))",
+			"insert into t values (3, 7, 1.0, 'p', x'04', 1) on conflict (k) do update set a = 1 where a in (excluded.a + (? + 9223372036854775807))",
+		} {
+			got := d.i.execValues(src, values([]any{int64(1)}))
+			is.Equal(t, evaluationError, got.err, src)
+			is.Equal(t, fmt.Sprintf("s4ql: integer overflow in + (at offset %v)", strings.Index(src, "? + 9223372036854775807")), got.message, src)
+			is.Equal(t, before, d.i.state(), src)
+		}
+	})
+
+	t.Run("should evaluate the WHERE of every row of an update with randomblob in an IN list before it changes the first, and not replay it", func(t *testing.T) {
+		for _, i := range []*instance{newInstance(t, engine.Options{}), newMemoryInstance(t)} {
+			for _, src := range inSetUp {
+				is.Equal(t, "", i.exec(src).err, src)
+			}
+			before := i.state()
+			i.random.count()
+			// The first draw is x'01', the blob of the row of k = 1, so the first row read holds; the update
+			// still draws for the WHERE of each of the five rows before NOT NULL fails.
+			got := i.exec("update t set n = null where b in (randomblob(1), x'01')")
+			is.Equal(t, "19/1299: NOT NULL constraint failed: t.n", got.err, got.message)
+			draws, bytes := i.random.drawn()
+			is.Equal(t, 5, draws)
+			is.Equal(t, 5, bytes)
+			is.Equal(t, before, i.state())
+		}
+	})
+
+	t.Run("should give SQLite's answer for excluded columns as elements of IN in DO UPDATE", func(t *testing.T) {
+		d := newDuo(t, 0, inSetUp...)
+		for _, src := range []string{
+			"insert into t values (5, 7, 1.0, 'p', x'04', 1) on conflict (k) do update set a = 99 where a in (excluded.a, 7)",
+			"insert into t values (3, 30, 1.0, 'p', x'04', 1) on conflict (k) do update set a = 98 where a in (excluded.a, 7)",
+			"insert into t values (1, 9, 1.0, 'p', x'04', 1) on conflict (k) do update set a = 97 where a in (excluded.a + 1, excluded.n)",
+			"insert into t values (2, 9, 1.0, 'y', x'04', 1) on conflict (k) do update set s = 'w' where s not in (excluded.s, 'q')",
+			"insert into t values (4, 9, 1.0, 'y', x'04', 1) on conflict (k) do update set a = 96 where k in (excluded.k) and b in (excluded.b, null)",
+		} {
+			d.run(src).ok()
+			d.same()
+		}
+	})
+
 	t.Run("should refuse an element of another type than the side that IN tests, as the comparison of the two, before any row", func(t *testing.T) {
 		d := newDuo(t, 0, inSetUp...)
 		// Each IN with the comparison of its side with the element of another type, whose refusal it
