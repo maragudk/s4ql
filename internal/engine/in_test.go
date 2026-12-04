@@ -80,6 +80,9 @@ func TestEngine_in(t *testing.T) {
 			{"select k from t where a in (10, 20, 30) order by a desc, k limit 2", nil},
 			{"select k from t where a in (10, 20, 30) order by k limit 0", nil},
 			{"select k, a from t where a in (30, 10) order by k desc limit 1", nil},
+			// The LIMIT counts the rows that IN keeps, not the rows that the access reads.
+			{"select k from t where a in (20, 30) order by k limit 2", nil},
+			{"select k from t where a in (10) and k > 0 order by k desc limit 2", nil},
 			// In a subquery.
 			{"select k from t where exists (select * from u where a in (10, ?)) order by k", []any{int64(5)}},
 			{"select k from t where exists (select * from u where a not in (10, 20)) order by k", nil},
