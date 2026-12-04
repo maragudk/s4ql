@@ -16,7 +16,7 @@ select strftime('%s', 'now') as now;
 - **The forms.** `strftime(format)` and `strftime(format, 'now')` are the same call. The typed form of the pass is one `ExprCall` of `stmt.FuncStrftime` with the format as its operand, and drops the `'now'`.
 - **`'now'`** is a string literal in any case of its ASCII letters, as SQLite's `sqlite3StrICmp` reads it, with no space before or after it. `'NOW'` and `'nOw'` are taken. `' now'` and `'now '` are refused, where SQLite gives NULL.
 - **The format** is any text expression that the argument of `lower` takes: a text literal, a parameter bound to text, a TEXT column, `||`, `lower`, `hex`, or `strftime`.
-- **The places** are those of `lower` and `hex`: the `set` of an update, a `where` and its comparisons, the select list, also of a select without `from`, `do update set` and its `where`, and the `where` of a scalar subquery and of an `exists`.
+- **The places** are those of `lower` and `hex`: the `set` of an update, a `where` and its comparisons, the select list, also of a select without `from`, `do update set` and its `where`, and the `where` of a scalar subquery and of an `exists`. Since 2026-12-04 also the `default` of a column, where it sees the instant of the insert that computes it; see [default-expressions.md](default-expressions.md#strftime-and-randomblob-in-a-default).
 - **The specifiers** are all of SQLite 3.54.1, each with SQLite's exact text: `%d %e %f %F %G %g %H %k %I %l %j %J %m %M %p %P %R %s %S %T %u %w %U %V %W %Y %%`. `%J` takes the first 17 digits of the double, cut off, and rounds them to 16 by the 17th alone, up from 5, as `sqlite3FpDecode` does.
 - **NULL.** An unknown specifier, or a `%` at the end of the format, gives NULL, also after a part that is too long. A NULL format gives NULL.
 - **The length limit.** `strftime` fails with SQLite's `string or blob too big` where SQLite's buffer of the text must hold a byte more than the limit, if its allocator gives no more room than SQLite asks for: for a result as long as the limit or longer, as `lower` does, and at a `%f` or a `%J`, before which SQLite's `printf` asks for room for the longest number that it may write, also where the number would fit (19 bytes for `%f` below 10 seconds, 20 from 10, and 25 for `%J`, or more below day 1). SQLite's allocator rounds each size up to 8 bytes, and where that extra room holds the text, SQLite gives it and s4ql fails. Everywhere else the two agree: the window is pinned in `TestBound_Eval_strftime` by a model of SQLite's buffer.
@@ -41,10 +41,10 @@ Each refusal below has a message of its own and comes before any value is comput
 - `modifier of strftime` for a third argument or more, at the first of them: `'utc'`, `'localtime'`, `'+1 day'`, and `'subsec'`.
 - `date and time function other than strftime` for `date`, `time`, `datetime`, `julianday`, `unixepoch`, and `timediff`, at the name.
 - `current date or time` for `current_timestamp`, `current_date`, and `current_time`, which is the message that they had before.
-- `function other than lower, hex, or strftime` for every other function. It was `function other than lower or hex`.
+- `function other than lower, hex, strftime, or randomblob` for every other function. It was `function other than lower or hex` before this step, and `randomblob` joined the name with [randomness](randomness.md).
 - **Inside a call,** the format is refused first, then the time value, then the first modifier: `strftime(1, 'x')` is `number as an argument`, and `strftime('%Y', 'now()', 'utc')` is `time value other than 'now'`.
 - **A format of another type** is refused as for `lower`. The pass gives `number as an argument`, `NULL as an argument`, and `blob as an argument` for a literal. The evaluator gives `argument 1 in a call of strftime, which is an integer`, and the same for a real and a blob, and `column of type INT in a call of strftime`, and the same for INTEGER, REAL, and BLOB. SQLite writes such a format as text.
-- **The other places keep their refusals:** `function call` in `values`, `result column other than a column or *` in `returning`, `function that a DEFAULT does not take` in a `default`, and `index on an expression` in an index.
+- **The other places keep their refusals:** `function call` in `values`, `result column other than a column or *` in `returning`, and `index on an expression` in an index. A `default` refused it as `function that a DEFAULT does not take` until 2026-12-04.
 - **SQLite's errors.** A syntax error is SQLite's, such as `incomplete input` for `select strftime('%Y', 'now'`. SQLite has no error for the number of arguments of `strftime` below 1,001. With 1,001 it gives `too many arguments on function strftime`, but the pass has refused the third argument first.
 
 ### How it is checked
@@ -65,7 +65,7 @@ Each refusal below has a message of its own and comes before any value is comput
 - Time values other than `'now'`.
 - `date`, `time`, `datetime`, `julianday`, `unixepoch`, and `timediff`.
 - `current_timestamp`, `current_date`, and `current_time`.
-- `strftime` in a `default`, which is the next piece of work, `default` of an expression; in `values`; and in an index.
+- `strftime` in `values` and in an index.
 - The generated workload of `stmttest` writes no `strftime` yet. The driver check now compares it exactly, so `TestGenerated` could take it.
 - `core.leftLocked` (`internal/core/core.go`) subtracts two wall times with `time.Time.Sub`, which saturates at about -292 years, and then subtracts from the lease, which overflows. The driver check's clock reaches it, going back from 2001 to the year 1; the result falls to `retrySoon`, so it does nothing today.
 
