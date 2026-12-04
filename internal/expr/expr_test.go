@@ -739,8 +739,8 @@ func TestCheck(t *testing.T) {
 			{stmt.Expression{Kind: stmt.ExprAdd, Operands: []stmt.Expression{column, {Kind: stmt.ExprValue, Value: stmt.Null{}}}}, "a literal of stmt.Null in arithmetic"},
 			{stmt.Expression{Kind: stmt.ExprExists, Subquery: 1}, "an expression of kind 14"},
 			{stmt.Expression{Kind: stmt.ExprCall, Function: stmt.Function(5), Operands: []stmt.Expression{column}}, "a call of function 5 with 1 operands"},
-			{stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncRandomblob, Operands: []stmt.Expression{{Kind: stmt.ExprValue, Value: stmt.Integer(0)}}},
-				"a literal of stmt.Integer as the length of randomblob"},
+			{stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncRandomblob, Operands: []stmt.Expression{{Kind: stmt.ExprValue, Value: stmt.Text("1")}}},
+				"a literal of stmt.Text as the length of randomblob"},
 			{stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncRandomblob, Operands: []stmt.Expression{{Kind: stmt.ExprValue, Value: stmt.Real(2)}}},
 				"a literal of stmt.Real as the length of randomblob"},
 			{stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncRandomblob, Operands: []stmt.Expression{{Kind: stmt.ExprCall, Function: stmt.FuncLower, Operands: []stmt.Expression{text}}}},
@@ -755,6 +755,20 @@ func TestCheck(t *testing.T) {
 			_, err := expr.Check(c.e, resolve)
 			is.True(t, errors.Is(err, expr.ErrInternal), err)
 			is.Equal(t, "s4ql: internal error: "+c.want, err.Error())
+		}
+	})
+
+	t.Run("should take an integer literal below 1 as the length of randomblob, which the pass refuses, and fail with the error of the length when it computes it, without a draw", func(t *testing.T) {
+		for _, n := range []int64{0, -1, math.MinInt64} {
+			e := stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncRandomblob, Operands: []stmt.Expression{{Kind: stmt.ExprValue, Value: stmt.Integer(n)}}}
+			x, err := expr.Check(e, resolve)
+			is.NotError(t, err)
+			d := &drawn{}
+			b, err := x.Bind(nil, maxLength, expr.Env{Random: d.random})
+			is.NotError(t, err)
+			_, err = b.Eval(nil)
+			is.True(t, errors.Is(err, expr.ErrRandomLength), err)
+			is.Equal(t, 0, len(d.lengths))
 		}
 	})
 
