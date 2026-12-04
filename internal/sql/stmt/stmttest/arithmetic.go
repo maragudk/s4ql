@@ -1406,7 +1406,7 @@ var ErrSubqueryRows = errors.New("s4ql: subquery used as a value gave more than 
 
 // evaluationPattern of the message of an evaluation error, as [expr.Error] writes it, or of the
 // error of a subquery that finds a second row.
-var evaluationPattern = regexp.MustCompile(`^s4ql: (?:(integer overflow|division by zero|real result that is not finite) in ([-+*/])|(subquery used as a value gave more than one row)) \(at offset (\d+)\)$`)
+var evaluationPattern = regexp.MustCompile(`^s4ql: (?:(integer overflow|division by zero|real result that is not finite|length of randomblob that is NULL or below 1) in ([-+*/]|randomblob)|(subquery used as a value gave more than one row)) \(at offset (\d+)\)$`)
 
 // EvaluationOf the message of an evaluation error, as [expr.Error] writes it, such as "s4ql: integer
 // overflow in + (at offset 17)": the error with its kind, of [EvaluationKinds], its operator, and
@@ -1424,7 +1424,10 @@ func EvaluationOf(message string) (*expr.Error, bool) {
 	if m[3] != "" {
 		return &expr.Error{Kind: ErrSubqueryRows, Span: stmt.Span{Start: offset}}, err == nil
 	}
-	e := &expr.Error{Op: map[string]stmt.ExpressionKind{"+": stmt.ExprAdd, "-": stmt.ExprSubtract, "*": stmt.ExprMultiply, "/": stmt.ExprDivide}[m[2]]}
+	e := &expr.Error{Op: map[string]stmt.ExpressionKind{"+": stmt.ExprAdd, "-": stmt.ExprSubtract, "*": stmt.ExprMultiply, "/": stmt.ExprDivide, "randomblob": stmt.ExprCall}[m[2]]}
+	if m[2] == "randomblob" {
+		e.Function = stmt.FuncRandomblob
+	}
 	for _, k := range EvaluationKinds {
 		if strings.HasSuffix(k.Error(), m[1]) {
 			e.Kind = k
