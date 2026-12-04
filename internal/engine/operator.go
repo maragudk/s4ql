@@ -1395,7 +1395,8 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		return nil, err
 	}
 	if f != nil || b.list.existsItems() != nil {
-		if err := b.compute(ctx, f, s, conditions, l != nil && n == 0); err != nil {
+		// The planted bug limitZeroComputes computes them also with LIMIT 0.
+		if err := b.compute(ctx, f, s, conditions, l != nil && n == 0 && !b.how.bugs.limitZeroComputes); err != nil {
 			return nil, err
 		}
 	}
@@ -1414,7 +1415,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		for _, position := range s.table.GetPrimaryKey() {
 			primary = append(primary, int(position))
 		}
-		src = &sortRows{src: src, keys: keys, primary: primary, backward: b.how.backward}
+		src = &sortRows{src: src, keys: keys, primary: primary, backward: b.how.backward, bugs: b.how.bugs}
 	}
 	switch {
 	case l != nil && b.how.bugs.limitFirst && s.access.order == sorted && len(s.access.by) > 0:
@@ -1422,6 +1423,9 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		by := s.access.by
 		s.access.by = nil
 		src = &sortedAfter{src: &limit{src: src, n: n}, by: by}
+	case l != nil && b.how.bugs.listBeforeLimit && b.list != nil:
+		// The planted bug: the select list of every row is computed before the LIMIT.
+		src = &limit{src: &listedAll{src: src, list: b.list}, n: n}
 	case l != nil:
 		src = &limit{src: src, n: n}
 	}
@@ -1682,7 +1686,7 @@ func (b build) computeAndReach(ctx context.Context, f *Filter, s *scan, conditio
 		return nil, err
 	}
 	filtered := &filter{src: s, conditions: conditions}
-	if b.how.bugs.ownChanges && b.subs != nil {
+	if b.how.bugs.ownChanges && b.subs != nil || b.how.bugs.existsAgain && b.subs.ofExists() {
 		// The planted bug: the subqueries are computed again, on the rows as the statement left them.
 		filtered.again = func(ctx context.Context) error {
 			if err := b.compute(ctx, f, s, conditions, false); err != nil {
