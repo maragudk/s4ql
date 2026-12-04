@@ -1181,6 +1181,70 @@ func TestEngine_defaultExpressions(t *testing.T) {
 			is.Equal(t, start+16, drawn())
 		}
 	})
+
+	t.Run("should draw for the row of an insert that fails at NOT NULL or UNIQUE or in DO UPDATE, and nothing for an upsert in a read-only transaction or whose DO UPDATE is refused for a type", func(t *testing.T) {
+		for _, i := range []*instance{newInstance(t, engine.Options{}), newMemoryInstance(t)} {
+			is.Equal(t, "", i.exec("create table r (k int primary key, a blob default (randomblob(4)), m text not null default (strftime('%Q')), "+
+				"w int, b text default (hex(randomblob(2)) || strftime('%s'))) strict, without rowid").err)
+			is.Equal(t, "", i.exec("create table s (k int primary key, a blob default (randomblob(4)), m text not null, w int) strict, without rowid").err)
+			i.random.count()
+			drawn := func() int {
+				n, _ := i.random.drawn()
+				return n
+			}
+			for _, c := range []struct {
+				src, err string
+				draws    int
+			}{
+				// NOT NULL of a default that strftime makes NULL comes after both draws of the row.
+				{"insert into r (k) values (1)", "19/1299: NOT NULL constraint failed: r.m", 2},
+				// NOT NULL of a value that the statement gives NULL comes after the draws too.
+				{"insert into s (k, m) values (1, null)", "19/1299: NOT NULL constraint failed: s.m", 1},
+				{"insert into r (k, m) values (1, null)", "19/1299: NOT NULL constraint failed: r.m", 2},
+				{"insert into r (k, m) values (1, 'x')", "", 2},
+				// UNIQUE comes after the draws.
+				{"insert into r (k, m) values (1, 'y')", "19/1555: UNIQUE constraint failed: r.k", 2},
+				// Given values, also NULL, draw nothing for their columns.
+				{"insert into r (k, m, a, b) values (2, 'x', null, null)", "", 0},
+				{"insert into r (k, m, a, b) values (3, 'x', x'00', 'b')", "", 0},
+				// A refusal of the type of a value of DO UPDATE comes before the defaults of the proposed row.
+				{"insert into r (k, m) values (1, 'x') on conflict (k) do update set w = 'text'", "not supported", 0},
+				{"insert into r (k, m) values (1, 'x') on conflict (k) do update set w = 1", "", 2},
+				// A part of DO UPDATE that fails comes after the draws.
+				{"insert into r (k, m) values (1, 'x') on conflict (k) do update set w = 1 / (3 - 3)", "evaluation error", 2},
+				// DO NOTHING on a conflict draws.
+				{"insert into r (k, m) values (1, 'x') on conflict (k) do nothing", "", 2},
+			} {
+				before := drawn()
+				a := i.exec(c.src)
+				is.Equal(t, c.err, a.err, c.src+" "+a.message)
+				is.Equal(t, c.draws, drawn()-before, "draws of "+c.src)
+			}
+			// In a read-only transaction an upsert draws nothing, with DO UPDATE and with DO NOTHING.
+			is.NotError(t, i.c.BeginReadOnly(t.Context()))
+			before := drawn()
+			a := i.exec("insert into r (k, m) values (1, 'x') on conflict (k) do update set w = 2")
+			is.Equal(t, "8/8: attempt to write a readonly database", a.err)
+			a = i.exec("insert into r (k, m) values (9, 'x') on conflict (k) do nothing")
+			is.Equal(t, "8/8: attempt to write a readonly database", a.err)
+			is.NotError(t, i.c.Commit(t.Context()))
+			is.Equal(t, 0, drawn()-before, "draws of upserts in a read-only transaction")
+		}
+	})
+
+	t.Run("should compute strftime of every default of a row and of DO UPDATE at one instant under a clock that moves at every read", func(t *testing.T) {
+		for _, i := range []*instance{newInstance(t, engine.Options{}), newMemoryInstance(t)} {
+			i.clock.set(time.Date(2026, 1, 2, 3, 4, 5, 6_000_000, time.UTC))
+			i.clock.tick(time.Millisecond)
+			is.Equal(t, "", i.exec("create table c (k int primary key, f text default (strftime('%f')), g text default (strftime('%f') || '|' || strftime('%f')), n text) strict, without rowid").err)
+			a := i.query("insert into c (k) values (1) returning f, g")
+			is.Equal(t, "", a.err, a.message)
+			is.Equal(t, `["\"05.006\",\"05.006|05.006\""]`, fmt.Sprintf("%q", a.rows))
+			a = i.query("insert into c (k) values (1) on conflict (k) do update set n = excluded.f || '|' || excluded.g || '|' || strftime('%f') returning n")
+			is.Equal(t, "", a.err, a.message)
+			is.Equal(t, `["\"05.007|05.007|05.007|05.007\""]`, fmt.Sprintf("%q", a.rows))
+		}
+	})
 }
 
 // goqiteFull is the create table of goqite v0.4.0's schema_sqlite.sql, with its columns in its order
