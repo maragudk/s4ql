@@ -3,6 +3,7 @@ package mattnrandom_test
 import (
 	"database/sql"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -77,6 +78,42 @@ func TestRegister(t *testing.T) {
 			}
 			is.Equal(t, want, got, src)
 		}
+	})
+
+	t.Run("should be computed by a DEFAULT of a table, on the connection that creates it and on another, since mattn trusts the schema", func(t *testing.T) {
+		db, err := sql.Open("sqlite3", "file:"+filepath.Join(t.TempDir(), "db"))
+		is.NotError(t, err)
+		db.SetMaxOpenConns(2)
+		t.Cleanup(func() { is.NotError(t, db.Close()) })
+		var trusted int
+		is.NotError(t, db.QueryRowContext(t.Context(), "pragma trusted_schema").Scan(&trusted))
+		is.Equal(t, 1, trusted)
+		_, err = db.ExecContext(t.Context(), "create table t (k int primary key, b blob default (randomblob(4))) strict, without rowid")
+		is.NotError(t, err)
+		// Two connections at once, so that the second reads the schema that the first wrote.
+		first, err := db.Conn(t.Context())
+		is.NotError(t, err)
+		second, err := db.Conn(t.Context())
+		is.NotError(t, err)
+		_, err = first.ExecContext(t.Context(), "insert into t (k) values (1)")
+		is.NotError(t, err)
+		_, err = second.ExecContext(t.Context(), "insert into t (k) values (2)")
+		is.NotError(t, err)
+		is.NotError(t, first.Close())
+		is.NotError(t, second.Close())
+		want := make([]byte, 4)
+		fixedrandom.Fill(want)
+		rows, err := db.QueryContext(t.Context(), "select b from t order by k")
+		is.NotError(t, err)
+		n := 0
+		for rows.Next() {
+			var b []byte
+			is.NotError(t, rows.Scan(&b))
+			is.EqualSlice(t, want, b)
+			n++
+		}
+		is.NotError(t, rows.Err())
+		is.Equal(t, 2, n)
 	})
 
 	t.Run("should leave the binding's SQLite its own randomblob", func(t *testing.T) {
