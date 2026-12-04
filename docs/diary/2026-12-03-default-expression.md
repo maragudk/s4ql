@@ -297,6 +297,8 @@ The long runs, each alone, on the merged state `c44dfbc5` unless said otherwise:
 - The root package and the crosscheck module with `-short`: ok. The new tests with `-race -count=30`: ok.
 - `make lint`, `make check-browser`: ok. `make test-browser BROWSERSHARD=4/6`, the core's tests without its simulations: ok in 66 s. `BROWSERSHARD=3/6`, the core's simulations, before the merge: ok in 68 s.
 
+While these ran, `origin/main` moved again, by #320 (the simulation of the engine with upserts, and seven planted bugs of them), #321, and #322. The second merge had one conflict, again in `buildSink`: main's planted bugs of DO UPDATE and my callback for the row. On that state, `c0ffa778`, I ran the packages again and not the runs at the nightly's sizes: `go test -count=1 ./internal/sql/... ./internal/format/... ./internal/core/... ./internal/expr/...` ok, `go test -count=1 ./internal/engine/` ok in 226 s, with the new planted bugs of upserts at CI's size, the root package with `-short` ok, the crosscheck module as CI runs it (`go test -shuffle on ./...`) ok, `make lint` and `make check-browser` ok. The merge brought no change to what this work does: a generated upsert computes no default, so `u.compute()` in the callback does nothing for it.
+
 ### Why
 
 The driver's pair runs in `FuzzSequence` every night, and an insert that computes a default has another order of errors than the one it knew, so the first input with such a table would have failed the nightly on what the engine does by its rule. The depth bound is a matter of soundness: a `create table` typed into the simulator, or a commit object written by another instance, could have ended the engine in a browser with no error to catch.
