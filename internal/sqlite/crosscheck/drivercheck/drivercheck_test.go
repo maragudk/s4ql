@@ -7547,15 +7547,18 @@ func FuzzSequence(f *testing.F) {
 		}
 		f.Add(t1+fuzzSeparator+src, []byte{0, byte(i)}, i%2 == 0)
 	}
-	// IN and NOT IN of a list, as glue's helpers write it with an argument for each element, as a
-	// value, and refused.
-	for i, src := range []string{
-		"insert into t1 values (1)" + fuzzSeparator + "insert into t1 values (2)" + fuzzSeparator + "select * from t1 where v1 in (?, ?)",
-		"insert into t1 values (1)" + fuzzSeparator + "update t1 set v1 = v1 + 10 where v1 not in (2, null) returning *",
-		"insert into t1 values (3)" + fuzzSeparator + "select v1 in (1, 3), v1 not in (?) from t1" + fuzzSeparator + "delete from t1 where v1 in (3, v1 / 0)",
-		"select * from t1 where v1 in ()" + fuzzSeparator + "select * from t1 where v1 in ('1')",
+	// IN and NOT IN of a list: with an argument, with literals, as a value, with an element that fails,
+	// and refused; each text with its call, from [calls].
+	for i, seed := range []struct {
+		texts []string
+		cs    []byte
+	}{
+		{[]string{"insert into t1 values (1)", "insert into t1 values (2)", "select * from t1 where v1 in (?, 2)", "select * from t1 where v1 in (1, 2)"}, []byte{0, 0, 7, 1}},
+		{[]string{"insert into t1 values (1)", "update t1 set v1 = v1 + 10 where v1 not in (2, null) returning *", "update t1 set v1 = v1 + 10 where v1 not in (?, 3) returning *"}, []byte{0, 1, 8}},
+		{[]string{"insert into t1 values (3)", "select v1 in (1, 3), v1 not in (?) from t1", "delete from t1 where v1 in (3, v1 / 0)"}, []byte{0, 7, 0}},
+		{[]string{"select * from t1 where v1 in ()", "select * from t1 where v1 in ('1')", "select * from t1 where v1 in (v1 + 1, 'a')"}, []byte{1, 1, 3}},
 	} {
-		f.Add(t1+fuzzSeparator+src, []byte{0, byte(i + 1), byte(2 * i)}, i%2 == 1)
+		f.Add(strings.Join(append([]string{t1}, seed.texts...), fuzzSeparator), append([]byte{0}, seed.cs...), i%2 == 1)
 	}
 	w := newWorld(f)
 	f.Fuzz(func(t *testing.T, texts string, cs []byte, pinned bool) {

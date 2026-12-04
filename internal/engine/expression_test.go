@@ -270,7 +270,7 @@ func (p *pair) leafTooLong(s stmt.Statement, args []any) bool {
 			terms = append(terms, a.Value)
 		}
 		for _, c := range where {
-			terms, roots = append(terms, c.Value), append(roots, c.Expression)
+			terms, roots = append(append(terms, c.Value), c.List...), append(roots, c.Expression)
 		}
 	case *stmt.Select:
 		// The engine measures the literals of the select list, alone and in an expression, before
@@ -279,7 +279,7 @@ func (p *pair) leafTooLong(s stmt.Statement, args []any) bool {
 			terms = append(terms, r.Value)
 		}
 		for _, c := range s.Where {
-			terms = append(terms, c.Value)
+			terms = append(append(terms, c.Value), c.List...)
 		}
 		terms = append(terms, subqueryTerms(s)...)
 	default:
@@ -349,7 +349,8 @@ func (p *pair) quirkRows(s stmt.Statement, site stmttest.ArithmeticSite, n stmt.
 			guard = slices.Clone(access.conditions)
 		} else {
 			for _, c := range where {
-				if !c.Expression.Present() && !c.Value.Expression.PerRow() {
+				// IN and NOT IN of a list serve no access.
+				if !isIn(c) && !c.Expression.Present() && !c.Value.Expression.PerRow() {
 					guard = append(guard, c)
 				}
 			}

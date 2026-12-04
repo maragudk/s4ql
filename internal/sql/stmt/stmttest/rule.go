@@ -178,10 +178,11 @@ func MissingColumn(columns []TableColumn, s *stmt.Select) (stmt.Name, bool) {
 	}
 	var missing *stmt.Name
 	walk := func(e stmt.Expression) (stmt.Name, bool) { return walkNames(columns, e, &missing) }
-	for i, c := range s.Where {
+	where := inComparisons(s.Where)
+	for i, c := range where {
 		if c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull {
 			if ColumnOf(columns, c.Column) < 0 {
-				missing = &s.Where[i].Column
+				missing = &where[i].Column
 			}
 			continue
 		}
@@ -309,6 +310,31 @@ func HasExpression(s stmt.Statement) bool {
 		}
 	}
 	return false
+}
+
+// isIn reports whether the condition c is IN or NOT IN of a list.
+func isIn(c stmt.Condition) bool {
+	return c.Operator == stmt.OpIn || c.Operator == stmt.OpNotIn
+}
+
+// inComparisons of the conditions where, in the order of the text: each condition, and for IN or NOT
+// IN of a list the comparison `x = element` of each of its elements in its place, whose names, types,
+// and refusals are those of IN, as the engine checks IN.
+func inComparisons(where []stmt.Condition) []stmt.Condition {
+	if !slices.ContainsFunc(where, isIn) {
+		return where
+	}
+	var cs []stmt.Condition
+	for _, c := range where {
+		if !isIn(c) {
+			cs = append(cs, c)
+			continue
+		}
+		for _, e := range c.List {
+			cs = append(cs, stmt.Condition{Column: c.Column, Expression: c.Expression, Operator: stmt.OpEqual, Value: e})
+		}
+	}
+	return cs
 }
 
 // conditionExpressed reports whether the condition c tests an expression or has one as its value, or
@@ -577,7 +603,7 @@ func WhereRule(table string, columns []TableColumn, where []stmt.Condition, args
 	if slices.ContainsFunc(where, conditionExpressed) {
 		panic("stmttest: WhereRule of a condition with an arithmetic expression or a column alone, whose refusals come in the engine's own order: see ArithmeticRefusals")
 	}
-	for _, c := range where {
+	for _, c := range inComparisons(where) {
 		if c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull || c.Value.Subquery > 0 {
 			continue
 		}
@@ -882,7 +908,7 @@ func WhereCases(columns []TableColumn, s *stmt.Select, args []any) []string {
 		}
 		cases = append(cases, fmt.Sprint(c.Operator, " ", on))
 		switch {
-		case c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull:
+		case c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull || isIn(c):
 		case c.Value.Subquery > 0:
 			cases = append(cases, "comparison with a subquery")
 		case c.Value.Parameter > 0:
@@ -897,6 +923,9 @@ func WhereCases(columns []TableColumn, s *stmt.Select, args []any) []string {
 	tested := map[int]bool{}
 	twice, contradicts := false, false
 	for i, c := range s.Where {
+		if isIn(c) {
+			continue
+		}
 		position := ColumnOf(columns, c.Column)
 		twice = twice || tested[position]
 		tested[position] = true
@@ -1124,6 +1153,10 @@ func KeyAccess(columns []TableColumn, s *stmt.Select, args []any) string {
 	var lower, upper *bound
 	get := false
 	for _, c := range s.Where {
+		if isIn(c) {
+			// IN and NOT IN of a list serve no access.
+			continue
+		}
 		isNull := c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull
 		if !isNull && BoundValue(c.Value, args) == nil {
 			return "no row"
@@ -1288,6 +1321,10 @@ func ChosenAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, a
 	}
 	var terms []term
 	for _, c := range s.Where {
+		if isIn(c) {
+			// IN and NOT IN of a list serve no access.
+			continue
+		}
 		terms = append(terms, term{position: ColumnOf(columns, c.Column), op: c.Operator, value: BoundValue(c.Value, args)})
 	}
 	for _, t := range terms {

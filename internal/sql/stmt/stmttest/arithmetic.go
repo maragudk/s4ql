@@ -213,7 +213,7 @@ func whereOf(s stmt.Statement) ([]stmt.Condition, []stmt.Select) {
 // subqueries are subs, with the arguments args, as [ArithmeticRefusals] gives them.
 func whereRefusals(name string, columns []TableColumn, where []stmt.Condition, subs []stmt.Select, args []any, columnsOf func(string) (string, []TableColumn)) []string {
 	var refusals []string
-	for _, c := range where {
+	for _, c := range inComparisons(where) {
 		if c.Operator == stmt.OpExists {
 			continue
 		}
@@ -468,7 +468,11 @@ func conditionNames(c stmt.Condition) []stmt.Name {
 		names = append(names, c.Column)
 	}
 	names = append(names, expressionNames(c.Expression)...)
-	return append(names, expressionNames(c.Value.Expression)...)
+	names = append(names, expressionNames(c.Value.Expression)...)
+	for _, e := range c.List {
+		names = append(names, expressionNames(e.Expression)...)
+	}
+	return names
 }
 
 // expressionNames of the columns of the expression e, in the order of the text.
@@ -534,13 +538,15 @@ func ArithmeticSites(s stmt.Statement) []ArithmeticSite {
 	}
 	where, subs := whereOf(s)
 	for j, c := range where {
-		add(c.Expression, ArithmeticSite{Set: -1, Where: j})
-		add(c.Value.Expression, ArithmeticSite{Set: -1, Where: j})
+		for _, side := range sidesOf(c) {
+			add(side, ArithmeticSite{Set: -1, Where: j})
+		}
 	}
 	for k, q := range subs {
 		for j, c := range q.Where {
-			add(c.Expression, ArithmeticSite{Set: -1, Where: j, Sub: k + 1})
-			add(c.Value.Expression, ArithmeticSite{Set: -1, Where: j, Sub: k + 1})
+			for _, side := range sidesOf(c) {
+				add(side, ArithmeticSite{Set: -1, Where: j, Sub: k + 1})
+			}
 		}
 	}
 	return sites
@@ -1241,8 +1247,17 @@ func (w *walk) set(columns []TableColumn, set []stmt.Assignment, positions []int
 }
 
 // sidesOf the condition c: the expressions of its two sides, in the order of the text, each the zero
-// Expression where the side is a column, a literal, or a parameter.
+// Expression where the side is a column, a literal, or a parameter; for IN or NOT IN of a list, the
+// side that it tests and then each element, which the rule computes for a row that reaches IN, every
+// one of them.
 func sidesOf(c stmt.Condition) []stmt.Expression {
+	if isIn(c) {
+		sides := []stmt.Expression{c.Expression}
+		for _, e := range c.List {
+			sides = append(sides, e.Expression)
+		}
+		return sides
+	}
 	if c.ValueFirst {
 		return []stmt.Expression{c.Value.Expression, c.Expression}
 	}

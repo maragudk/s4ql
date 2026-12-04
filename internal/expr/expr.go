@@ -170,7 +170,7 @@ type node struct {
 	kind stmt.ExpressionKind
 	// function of a call.
 	function stmt.Function
-	// op of a comparison or a test for NULL.
+	// op of a comparison, a test for NULL, or IN of a list.
 	op stmt.Operator
 	// place of the node.
 	place place

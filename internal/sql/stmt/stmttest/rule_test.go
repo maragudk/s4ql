@@ -322,6 +322,32 @@ func TestFoundQuery_in(t *testing.T) {
 	})
 }
 
+func TestWhereRule_in(t *testing.T) {
+	columns := []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "s", Type: "TEXT", Nullable: true}}
+
+	t.Run("should refuse the first element of another type than the column, as the comparison with it", func(t *testing.T) {
+		s, err := stmt.Check("select * from t where k in (1, ?, null) and s not in ('a', 2)")
+		is.NotError(t, err)
+		where := s.(*stmt.Select).Where
+		is.Equal(t, "", stmttest.WhereRule("t", columns, where[:1], []any{int64(2)}))
+		is.Equal(t, "s4ql: not supported: argument 1, which is text, compared with the column t.k of type INT", stmttest.WhereRule("t", columns, where, []any{"2"}))
+		is.Equal(t, "s4ql: not supported: an integer literal compared with the column t.s of type TEXT", stmttest.WhereRule("t", columns, where, []any{int64(2)}))
+	})
+}
+
+func TestArithmeticSites_in(t *testing.T) {
+	t.Run("should give the side that IN tests and each element with an operator as sites of its condition", func(t *testing.T) {
+		s, err := stmt.Check("select * from t where k > 0 and k + 1 in (2, k * 2, ?, -k)")
+		is.NotError(t, err)
+		var got []string
+		for _, site := range stmttest.ArithmeticSites(s) {
+			text, _ := stmttest.ExpressionText(site.Root, nil)
+			got = append(got, fmt.Sprint(site.Where, " ", text))
+		}
+		is.Equal(t, `[1 ("k" + ?) 1 ("k" * ?) 1 -("k")]`, fmt.Sprint(got))
+	})
+}
+
 func TestSelectListRefusals_in(t *testing.T) {
 	columns := []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "r", Type: "REAL", Nullable: true}, {Name: "s", Type: "TEXT", Nullable: true}}
 	columnsOf := func(string) (string, []stmttest.TableColumn) { return "t", columns }

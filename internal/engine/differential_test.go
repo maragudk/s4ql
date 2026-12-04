@@ -1429,10 +1429,6 @@ func (p *pair) step(c stmttest.Call) string {
 	// [pair.checkArithmetic] says.
 	check := p.checkType
 	switch {
-	case s != nil && hasIn(s):
-		check = func(c stmttest.Call, args []any, got answer) (string, string) {
-			return p.checkIn(c, s, args, got)
-		}
 	case upsert != nil:
 		check = func(c stmttest.Call, args []any, got answer) (string, string) {
 			return p.checkUpsert(c, upsert, args, got)
@@ -4180,7 +4176,7 @@ func changeTerms(s stmt.Statement) []stmt.Term {
 		where = s.Where
 	}
 	for _, c := range where {
-		terms = append(terms, c.Value)
+		terms = append(append(terms, c.Value), c.List...)
 	}
 	// The values of a subquery, of slice 15, are measured where it is, before the types.
 	return append(terms, subqueryTerms(s)...)
@@ -5456,6 +5452,12 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select 1 in (1, 2), null not in (1)",
 		"select k in (1, 2.5), s from ts",
 		"select k in (1, k / 0) from ts",
+		"select k, k + 1 from ts where k in (2, 1 / (k - 1))",
+		"select v1 + 0 from t1 where v1 > 0 and v1 in (1, 1 / (v1 - 1))",
+		"select v1 + 0 from t1 where v1 in (1, 9223372036854775807 + 1)",
+		"select * from t1 where v1 in (v1 + 1, 'a')",
+		"select * from t1 where exists (select * from ts where k in (1, k / 0))",
+		"insert into ts (k, s) values (1, 'x') on conflict (k) do update set s = 'y' where k in (1, k / (k - 1))",
 		"update ts set s = s || 'x' where k in (2, 1, 2) returning *",
 		"update t1 set v1 = v1 + 1 where v1 in (1, v1 / 0)",
 		"delete from ts where s not in (hex(randomblob(k)), ?) returning k",

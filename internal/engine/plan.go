@@ -694,7 +694,7 @@ func formatSet(set []Assignment) string {
 }
 
 // formatConditions of a filter or of DO UPDATE: each the side that it tests, its operator, and its
-// value, if it has one, with "and" between two.
+// value, if it has one, or the elements of IN in parentheses, with "and" between two.
 func formatConditions(conditions []Condition) string {
 	var b strings.Builder
 	for i, c := range conditions {

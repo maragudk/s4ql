@@ -1818,7 +1818,7 @@ func subqueryTerms(s stmt.Statement) []stmt.Term {
 	var terms []stmt.Term
 	for _, q := range subqueriesIn(s) {
 		for _, c := range q.Where {
-			terms = append(terms, c.Value)
+			terms = append(append(terms, c.Value), c.List...)
 		}
 		terms = append(terms, q.Limit)
 	}
