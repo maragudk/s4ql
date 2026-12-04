@@ -2952,10 +2952,11 @@ func (r *run) upsert(o *oracle, a *attempt, s *stmt.Insert, readOnly bool) strin
 //
 //   - A refusal or an evaluation error of a text that SQLite does not prepare is wrong, since
 //     SQLite's errors come first, but for s4ql's refusals of a name before SQLite's `string or blob
-//     too big` of a name of a result column. Another answer to such a text is compared with SQLite's
-//     error by its caller.
+//     too big` of a name of a result column, and a select may not succeed. Another answer to such a
+//     text is compared with SQLite's error by its caller.
 //   - Where the rules refuse it, as [stmttest.ArithmeticRefusals] and [stmttest.SelectListRefusals]
-//     say, the engine must refuse it with one of their refusals, and where they do not, it must not.
+//     say, the engine must refuse it with one of their refusals, and where they do not, it must not. A
+//     refusal comes before anything is computed, so a refused statement has no values of subqueries.
 //   - A write in a read-only transaction gives SQLite's error, which its caller compares, and nothing
 //     else.
 //   - Otherwise the answer must be what [pair.listedOutcome] says: the expressions without a column,
@@ -2992,7 +2993,14 @@ func (r *run) listed(o *oracle, a *attempt, s stmt.Statement, readOnly bool) str
 		}
 	}()
 	c := stmttest.Call{Src: a.src, Args: args, Query: a.query}
+	if a.answer.err == "not supported" && len(r.computed(a)) > 0 {
+		return fmt.Sprintf("the engine computed %v subqueries of the statement, which it refused, where a refusal comes before anything is computed", len(r.computed(a)))
+	}
 	if se := o.prepare(r.t, a.src); se != nil {
+		if a.state == succeeded && !a.write {
+			// The caller compares no select of the select list that succeeded with SQLite.
+			return fmt.Sprintf("succeeds, and SQLite gives %v", sqliteText(r.t, se))
+		}
 		if !refusedOrFailed {
 			return ""
 		}
@@ -3028,7 +3036,7 @@ func (r *run) listed(o *oracle, a *attempt, s stmt.Statement, readOnly bool) str
 }
 
 // listedExec reports whether the attempt a is a select of the select list, as [listedStatement] says,
-// that succeeded through [engine.Conn.Exec], which [run.listed] judges as a query.
+// that succeeded through [engine.Conn.Exec].
 func (r *run) listedExec(a *attempt) bool {
 	if a.state != succeeded || a.query || a.write {
 		return false
@@ -3773,11 +3781,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 20}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 60}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}}, 0.06},
 }
 
 // TestSimulation runs each environment of [simEnvironments], the default, the idle, and the hammer
@@ -4324,8 +4332,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// A comparison with NULL as a result column that gives 0: SEEDS_nullComparesZero, by the rows, or by
 		// a sort by its alias that puts other rows before a failure.
 		{"nullComparesZero", hammerWorkload, "hammer", stmttest.SelectList, []string{"and the rules, in their order", "before its failure, and the rules"}},
-		// IS NOT NULL as a result column that gives what IS NULL gives: SEEDS_notNullIsNull, as
-		// nullComparesZero.
+		// IS NOT NULL as a result column that gives what IS NULL gives: SEEDS_notNullIsNull, by the rows,
+		// or by the rows before a failure.
 		{"notNullIsNull", hammerWorkload, "hammer", stmttest.SelectList, []string{"and the rules, in their order", "before its failure, and the rules"}},
 		// EXISTS that gives 1 where no row passes: SEEDS_existsAlways, by the access of a select whose WHERE
 		// the model finds false, by the rows, and by every write with EXISTS in its WHERE that changes rows
@@ -4356,8 +4364,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// An alias lost from the names of the columns: SEEDS_aliasLost.
 		{"aliasLost", hammerWorkload, "hammer", stmttest.SelectList, []string{"and the columns are"}},
 	}
-	// wider holds the number of seeds that the run takes, without S4QL_ENGINE_SIM_SEEDS, for a bug that
-	// its profile finds too rarely for the first 100: tiesForward is found by its own violation in the
+	// wider holds the least number of seeds that the run takes for a bug that its profile finds too
+	// rarely for the first 100: tiesForward is found by its own violation in the
 	// seeds 8 and 111 of its profile.
 	wider := map[string]uint64{"tiesForward": 200}
 	shard := testshard.Get(t)
@@ -4371,10 +4379,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			w.bugs = []string{bug}
 			// own is the number of seeds that find the bug by its own violation.
 			found, own, seeds := 0, 0, uint64(0)
-			limit := limit
-			if n, ok := wider[bug]; ok && os.Getenv("S4QL_ENGINE_SIM_SEEDS") == "" {
-				limit = n
-			}
+			limit := max(limit, wider[bug])
 			for k := uint64(0); k < limit && (own < 2 || os.Getenv("S4QL_ENGINE_SIM_SEEDS") != ""); k++ {
 				seed := b.profile.Seed(k)
 				seeds++

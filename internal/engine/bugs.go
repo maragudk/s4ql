@@ -483,7 +483,7 @@ func (s *sortedAfter) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error
 
 // listedAll gives the rows of its source, which it reads to their end first, after it computes the
 // expressions of the select list of its list on each, and fails at the first that fails: the planted
-// bug listBeforeLimit, whose source is that of a [limit].
+// bug listBeforeLimit, below a [limit].
 type listedAll struct {
 	src  source
 	list *resultList

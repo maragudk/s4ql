@@ -727,8 +727,7 @@ func (o *oracle) columnNames(t testing.TB, src string) string {
 // [engine.Conn.Query] on i, which changes nothing, read forward or backward, either of which i may
 // draw for each call, or, where the access delivers an ORDER BY, in its one direction.
 //
-// An instance without a connection, the judge of a call that ran elsewhere, as in the simulation,
-// takes the model's access in place of the query's, where its engine reads by the rules' path; where
+// An instance without a connection, which cannot run the call again, takes the model's access in place of the query's, where its engine reads by the rules' path; where
 // it forces another, an evaluation error must be one that SQLite's rows show, and a success is taken.
 func (p *pair) listedExec(c stmttest.Call, f *stmt.Select, args []any, a answer, i *instance) string {
 	p.t.Helper()
