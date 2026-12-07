@@ -21,6 +21,7 @@ import (
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
+	"maragu.dev/s4ql/internal/sql/token"
 	"maragu.dev/s4ql/internal/sqlite"
 	"maragu.dev/s4ql/internal/sqlite/clockvfs"
 	"maragu.dev/s4ql/internal/sqlite/fixedrandom"
@@ -183,9 +184,9 @@ func newOracle(t testing.TB) *oracle {
 	}
 	conn, err := sqlite.OpenVFS(":memory:", vfs.Name())
 	if err != nil {
-		t.Fatal(err)
-	}
-	if err := conn.AddTestRandomblob(); err != nil {
+		if closeErr := vfs.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -197,6 +198,9 @@ func newOracle(t testing.TB) *oracle {
 			t.Error(err)
 		}
 	})
+	if err := conn.AddTestRandomblob(); err != nil {
+		t.Fatal(err)
+	}
 	return &oracle{conn: conn, vfs: vfs, specs: map[int64]map[byte]string{}}
 }
 
@@ -957,13 +961,14 @@ func (k *checker) check(c exprCase) string {
 			k.tally["case: strftime fails where SQLite's allocator gives room"]++
 			return ""
 		}
+		oneArgAfter9999 := wantErr.kind == expr.ErrTimeRange && c.at > 464269060799999 && !strftimeHasNow(full, node)
 		if wantErr.kind == expr.ErrTooLong {
 			whole, wholeErr := k.o.value(full[e.Span.Start:e.Span.End], c.row, argumentsOf(e, c.args), limit)
 			if err != errTooBig || wholeErr != errTooBig {
 				return fmt.Sprintf("%v: SQLite gives %v and %v for %q, and %v and %v for the whole, which fails with %v in s4ql", c,
 					short(quirk.String()), err, short(full[node.Span.Start:node.Span.End]), short(whole.String()), wholeErr, wantErr.kind)
 			}
-		} else if err != nil && (wantErr.kind != expr.ErrTimeRange || c.at <= 464269060799999) {
+		} else if err != nil && (!oneArgAfter9999 || err != errTooBig) {
 			// After 9999, SQLite computes strftime(format) from a date of no time at all, and its text
 			// may be too long.
 			return fmt.Sprintf("%v: %v", c, err)
@@ -980,7 +985,8 @@ func (k *checker) check(c exprCase) string {
 		case expr.ErrTooLong:
 			shown = true
 		case expr.ErrTimeRange:
-			shown = quirk.Null() || c.at > 464269060799999
+			_, isText := quirk.Text()
+			shown = quirk.Null() || oneArgAfter9999 && (err == errTooBig || isText)
 		case expr.ErrRandomLength:
 			b, isBlob := quirk.Blob()
 			shown = isBlob && len(b) == 1
@@ -1016,6 +1022,16 @@ func (k *checker) check(c exprCase) string {
 		k.tally["case: deeper than 900"]++
 	}
 	return ""
+}
+
+// strftimeHasNow reports whether the strftime call node in full has the second argument 'now'.
+func strftimeHasNow(full string, node stmt.Expression) bool {
+	for _, tk := range token.Tokens(full[node.Operands[0].Span.End:node.Span.End]) {
+		if tk.Kind == token.Comma {
+			return true
+		}
+	}
+	return false
 }
 
 // longLiteral of e: the first literal in the order of the text that is a text or a blob longer than

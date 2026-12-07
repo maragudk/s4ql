@@ -14,25 +14,31 @@ import (
 	"maragu.dev/s4ql/internal/sqlite/crosscheck/mattnclock"
 )
 
-// newVFS of mattn's SQLite at now, closed when the test ends, after the cleanups that were
-// registered later.
-func newVFS(t *testing.T, now time.Time) *clockvfs.VFS {
+// openAt path with mattn through a new VFS at now, on one connection, closing the database before
+// the VFS when the test ends, and skipping VFS close if closing the database fails.
+func openAt(t *testing.T, path string, now time.Time) (*clockvfs.VFS, *sql.DB) {
 	t.Helper()
 	v, err := mattnclock.New(now)
 	is.NotError(t, err)
-	t.Cleanup(func() { is.NotError(t, v.Close()) })
-	return v
-}
-
-// open the database at path, or ":memory:", with mattn through v, on one connection, closed when the
-// test ends.
-func open(t *testing.T, v *clockvfs.VFS, path string) *sql.DB {
-	t.Helper()
 	db, err := sql.Open("sqlite3", path+"?vfs="+v.Name())
-	is.NotError(t, err)
+	if err != nil {
+		t.Error(err)
+		if closeErr := v.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+		t.FailNow()
+	}
 	db.SetMaxOpenConns(1)
-	t.Cleanup(func() { is.NotError(t, db.Close()) })
-	return db
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+			return
+		}
+		if err := v.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return v, db
 }
 
 // text of the first column of the one row of src.
@@ -45,8 +51,7 @@ func text(t *testing.T, db *sql.DB, src string, args ...any) string {
 
 func TestNew(t *testing.T) {
 	t.Run("should give a connection of mattn the time that it was set to as now, to the millisecond, in UTC", func(t *testing.T) {
-		v := newVFS(t, time.Date(2024, 2, 29, 23, 59, 59, 999_999_999, time.FixedZone("x", 3600)))
-		db := open(t, v, ":memory:")
+		v, db := openAt(t, ":memory:", time.Date(2024, 2, 29, 23, 59, 59, 999_999_999, time.FixedZone("x", 3600)))
 		is.Equal(t, "2024-02-29 22:59:59.999", text(t, db, "select strftime('%Y-%m-%d %H:%M:%f', 'now')"))
 
 		v.Set(time.Date(1969, 12, 31, 23, 59, 59, 1_500_000, time.UTC))
@@ -55,10 +60,10 @@ func TestNew(t *testing.T) {
 
 	t.Run("should read the clock again at each row that mattn reads, since SQLite reads it at each step for a format that is no constant", func(t *testing.T) {
 		at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-		v := newVFS(t, at)
-		db := open(t, v, ":memory:")
+		v, db := openAt(t, ":memory:", at)
 		rows, err := db.QueryContext(t.Context(), "with recursive n(i, f) as (select 1, '%f' union all select i + 1, f from n where i < 3) select strftime(f) from n")
 		is.NotError(t, err)
+		defer func() { is.NotError(t, rows.Close()) }()
 		var got []string
 		for i := 1; rows.Next(); i++ {
 			var s string
@@ -71,15 +76,19 @@ func TestNew(t *testing.T) {
 	})
 
 	t.Run("should register the VFS with mattn's copy of SQLite and not with the binding's", func(t *testing.T) {
-		v := newVFS(t, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+		v, err := mattnclock.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+		is.NotError(t, err)
+		t.Cleanup(func() { is.NotError(t, v.Close()) })
 		is.True(t, sqlite.FindVFS(v.Name()) == nil)
-		_, err := sqlite.OpenVFS(":memory:", v.Name())
+		_, err = sqlite.OpenVFS(":memory:", v.Name())
 		is.True(t, err != nil)
 
 		b, err := clockvfs.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 		is.NotError(t, err)
 		t.Cleanup(func() { is.NotError(t, b.Close()) })
-		db := open(t, b, ":memory:")
+		db, err := sql.Open("sqlite3", ":memory:?vfs="+b.Name())
+		is.NotError(t, err)
+		t.Cleanup(func() { is.NotError(t, db.Close()) })
 		is.Equal(t, "no such vfs: "+b.Name(), fmt.Sprint(db.PingContext(t.Context())))
 	})
 
@@ -92,27 +101,61 @@ func TestNew(t *testing.T) {
 			time.Date(-4713, 11, 24, 12, 0, 0, 1_000_000, time.UTC),
 			time.Date(9999, 12, 31, 23, 59, 59, 999_000_000, time.UTC),
 		} {
-			db := open(t, newVFS(t, at), ":memory:")
-			b, err := clockvfs.New(at)
-			is.NotError(t, err)
-			c, err := sqlite.OpenVFS(":memory:", b.Name())
-			is.NotError(t, err)
-			s, err := c.Prepare("select strftime(?)")
-			is.NotError(t, err)
-			is.NotError(t, s.BindText(1, format))
-			ok, err := s.Step()
-			is.NotError(t, err)
-			is.True(t, ok)
-			is.Equal(t, s.ColumnText(0), text(t, db, "select strftime(?)", format), at.String())
-			is.NotError(t, s.Finalize())
-			is.NotError(t, c.Close())
-			is.NotError(t, b.Close())
+			func() {
+				v, err := mattnclock.New(at)
+				is.NotError(t, err)
+				db, err := sql.Open("sqlite3", ":memory:?vfs="+v.Name())
+				if err != nil {
+					t.Error(err)
+					if closeErr := v.Close(); closeErr != nil {
+						t.Error(closeErr)
+					}
+					t.FailNow()
+				}
+				db.SetMaxOpenConns(1)
+				defer func() {
+					if err := db.Close(); err != nil {
+						t.Error(err)
+						return
+					}
+					if err := v.Close(); err != nil {
+						t.Error(err)
+					}
+				}()
+
+				b, err := clockvfs.New(at)
+				is.NotError(t, err)
+				c, err := sqlite.OpenVFS(":memory:", b.Name())
+				if err != nil {
+					t.Error(err)
+					if closeErr := b.Close(); closeErr != nil {
+						t.Error(closeErr)
+					}
+					t.FailNow()
+				}
+				defer func() {
+					if err := c.Close(); err != nil {
+						t.Error(err)
+						return
+					}
+					if err := b.Close(); err != nil {
+						t.Error(err)
+					}
+				}()
+				s, err := c.Prepare("select strftime(?)")
+				is.NotError(t, err)
+				defer func() { is.NotError(t, s.Finalize()) }()
+				is.NotError(t, s.BindText(1, format))
+				ok, err := s.Step()
+				is.NotError(t, err)
+				is.True(t, ok)
+				is.Equal(t, s.ColumnText(0), text(t, db, "select strftime(?)", format), at.String())
+			}()
 		}
 	})
 
 	t.Run("should keep a database on disk working through mattn's default VFS", func(t *testing.T) {
-		v := newVFS(t, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-		db := open(t, v, filepath.Join(t.TempDir(), "db"))
+		_, db := openAt(t, filepath.Join(t.TempDir(), "db"), time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 		_, err := db.ExecContext(t.Context(), "create table t (v text)")
 		is.NotError(t, err)
 		_, err = db.ExecContext(t.Context(), "insert into t values (strftime('%Y'))")

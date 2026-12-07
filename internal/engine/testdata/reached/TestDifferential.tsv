@@ -5732,7 +5732,7 @@ selectlist	53	17	reached: select of a name twice ok
 selectlist	36	12	reached: select of names in another order ok
 selectlist	100	33	reached: select of names ok
 selectlist	10	3	reached: select of names with NULL ok
-selectlist	1011	337	reached: select read by the access that the model chooses
+selectlist	1009	336	reached: select read by the access that the model chooses
 selectlist	5	1	reached: select with a subquery refused: LIMIT under an ORDER BY that can tie
 selectlist	3	1	reached: select with a subquery refused: LIMIT without ORDER BY
 selectlist	3	1	reached: select with a subquery refused: compared with the column
