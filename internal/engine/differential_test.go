@@ -37,8 +37,8 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 	"maragu.dev/s4ql/internal/sqlite"
-	"maragu.dev/s4ql/internal/sqlite/fixedrandom"
 	"maragu.dev/s4ql/internal/sqlite/clockvfs"
+	"maragu.dev/s4ql/internal/sqlite/fixedrandom"
 	"maragu.dev/s4ql/internal/store/simstore"
 	"maragu.dev/s4ql/internal/testshard"
 )
@@ -717,8 +717,8 @@ type instance struct {
 	// random their random bytes.
 	clock  *clock
 	random *randomness
-	store *simstore.Store
-	dir   string
+	store  *simstore.Store
+	dir    string
 	// caches counts the caches made, each a file of its own.
 	caches int
 	path   string
@@ -2109,6 +2109,10 @@ func treeOf(e stmt.Expression) *s4qlpb.Expression {
 		return call(s4qlpb.Function_FUNCTION_LOWER)
 	case e.Kind == stmt.ExprCall && e.Function == stmt.FuncHex:
 		return call(s4qlpb.Function_FUNCTION_HEX)
+	case e.Kind == stmt.ExprCall && e.Function == stmt.FuncStrftime:
+		return call(s4qlpb.Function_FUNCTION_STRFTIME)
+	case e.Kind == stmt.ExprCall && e.Function == stmt.FuncRandomblob:
+		return call(s4qlpb.Function_FUNCTION_RANDOMBLOB)
 	}
 	panic(fmt.Sprintf("a default with a node of kind %v", int(e.Kind)))
 }
@@ -5373,8 +5377,9 @@ func FuzzDifferential_core(f *testing.F) {
 }
 
 // fuzzSetUp is the database that [FuzzSQL] runs each text on: tables with names in different cases
-// and in quotes, some with rows, a table whose defaults are expressions, with a row, and one whose
-// defaults are expressions that s4ql cannot compute.
+// and in quotes, some with rows, a table whose defaults are expressions, with a row, one whose
+// defaults are expressions that s4ql cannot compute, and one whose defaults call strftime and
+// randomblob, with a row.
 var fuzzSetUp = []string{
 	"create table t1 (v1 int primary key) strict, without rowid",
 	"insert into t1 (v1) values (1)",
@@ -5386,6 +5391,9 @@ var fuzzSetUp = []string{
 	"create table d1 (k int primary key, s text default ('m_' || lower(hex(x'00FF'))), n int not null default (1 + 2 * 3), r real default (1 / 2.0), c text) strict, without rowid",
 	"insert into d1 (k) values (1)",
 	"create table d2 (k int primary key, o int default (9223372036854775807 + 1), z int not null default (1 / (2 - 2)), c text) strict, without rowid",
+	"create table d3 (k int primary key, id text default ('m_' || lower(hex(randomblob(16)))), c text not null default (strftime('%Y-%m-%dT%H:%M:%fZ')), " +
+		"n text default (strftime('%Q')), b blob default (randomblob(4)), f text default (strftime('%f') || strftime('%f'))) strict, without rowid",
+	"insert into d3 (k) values (1)",
 	"create table ts (k int primary key, s text) strict, without rowid",
 	"insert into ts (k, s) values (1, '56.789')",
 	"insert into ts (k, s) values (2, '%f')",
@@ -5554,6 +5562,17 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"create table if not exists d1 (k int primary key, v text default (?)) strict, without rowid",
 		"insert into d1 (k) values (1) on conflict (k) do update set s = strftime('%f') || excluded.s where excluded.s <> strftime('%f') returning s",
 		"insert into d2 (k) values (1) on conflict (k) do update set c = strftime('%Y')",
+		// Defaults that call strftime and randomblob, which the clock that moves within a statement
+		// and the stream of fixed bytes judge exactly.
+		"insert into d3 (k) values (2) returning *",
+		"insert into d3 (k, c) values (2, null)",
+		"insert into d3 (k, n) values (2, 'x') returning n, f",
+		"insert into d3 (k) values (1) on conflict (k) do update set c = excluded.c || strftime('%f'), b = excluded.b, n = excluded.f returning *",
+		"insert into d3 (k, id) values (1, 'x') on conflict (k) do nothing returning id",
+		"create table d (k int primary key, v text not null default (strftime('%Q'))) strict, without rowid",
+		"create table d (k int primary key, v blob default (randomblob(1 - 2)), w text default (hex(randomblob(9223372036854775807 + 1)))) strict, without rowid",
+		"create table d (k int primary key, v text default (strftime('%Y', 'now', 'localtime'))) strict, without rowid",
+		"create table d (k int primary key, v blob default (randomblob(1.5))) strict, without rowid",
 	} {
 		add(src, i%2 == 0)
 	}

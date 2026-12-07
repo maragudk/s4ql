@@ -366,6 +366,9 @@ func walkQuery(t *testing.T, rows ...string) func(src string, args []any) ([]str
 	c, err := sqlite.Open(":memory:")
 	is.NotError(t, err)
 	t.Cleanup(func() { _ = c.Close() })
+	// The bytes of randomblob are a function of its length, so that two readings of one text of
+	// randomblob give the same value.
+	is.NotError(t, c.AddTestRandomblob())
 	is.NotError(t, c.Exec("create table u (k int primary key, a int, b int, c int not null) strict, without rowid"))
 	is.NotError(t, c.Exec("create index u_a on u (a desc)"))
 	is.NotError(t, c.Exec("create table v (k int primary key, i int, s text) strict, without rowid"))
@@ -913,6 +916,53 @@ func TestConstantFailure(t *testing.T) {
 	})
 }
 
+func TestExpressionFailure(t *testing.T) {
+	expression := func(t *testing.T, src string) stmt.Expression {
+		t.Helper()
+		s, err := stmt.Check("select " + src)
+		is.NotError(t, err, src)
+		return s.(*stmt.Select).Results[0].Value.Expression
+	}
+
+	t.Run("should give the first failure of an expression without a column, also one with randomblob, which ConstantFailure leaves to its rows", func(t *testing.T) {
+		for _, c := range []struct {
+			src   string
+			args  []any
+			limit int
+			kind  error
+			op    stmt.ExpressionKind
+			at    string
+		}{
+			{src: "randomblob(9223372036854775807 + 1)", kind: expr.ErrOverflow, op: stmt.ExprAdd, at: "9223372036854775807 + 1"},
+			{src: "hex(randomblob(?)) || hex(randomblob(2 - 2))", args: []any{int64(0)}, kind: expr.ErrRandomLength, op: stmt.ExprCall, at: "randomblob(?)"},
+			{src: "hex(randomblob(2)) || hex(randomblob(2 - 2))", kind: expr.ErrRandomLength, op: stmt.ExprCall, at: "randomblob(2 - 2)"},
+			{src: "hex(randomblob(?))", args: []any{int64(500)}, limit: 1000, kind: expr.ErrTooLong, op: stmt.ExprCall, at: "hex("},
+			{src: "1 / (2 - 2)", kind: expr.ErrDivisionByZero, op: stmt.ExprDivide, at: "1 / (2 - 2)"},
+			{src: "'m_' || lower(hex(randomblob(16)))"},
+			{src: "hex(randomblob(?))", args: []any{int64(500)}},
+		} {
+			e := expression(t, c.src)
+			got, err := stmttest.ExpressionFailure(e, c.args, c.limit, walkQuery(t))
+			is.NotError(t, err, c.src)
+			if c.kind == nil {
+				is.True(t, got == nil, fmt.Sprint(c.src, ": ", got))
+				continue
+			}
+			is.NotNil(t, got, c.src)
+			is.Equal(t, c.kind, got.Kind, c.src)
+			is.Equal(t, c.op, got.Op, c.src)
+			is.Equal(t, strings.Index("select "+c.src, c.at), got.Offset, c.src)
+		}
+	})
+
+	t.Run("should refuse an expression with a column", func(t *testing.T) {
+		s, err := stmt.Check("update t set b = randomblob(k)")
+		is.NotError(t, err)
+		_, err = stmttest.ExpressionFailure(s.(*stmt.Update).Set[0].Value.Expression, nil, 0, walkQuery(t))
+		is.True(t, err != nil)
+	})
+}
+
 func TestUpsertPartsFailure(t *testing.T) {
 	long := strings.Repeat("y", 600)
 	tests := []struct {
@@ -958,7 +1008,7 @@ func TestUpsertPartsFailure(t *testing.T) {
 func TestEvaluationOf(t *testing.T) {
 	t.Run("should read the kind, the operator, and the offset of the message of an evaluation error, and nothing of another", func(t *testing.T) {
 		for _, c := range []struct {
-			message string
+			message  string
 			kind     error
 			op       stmt.ExpressionKind
 			function stmt.Function

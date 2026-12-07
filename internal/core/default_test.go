@@ -83,8 +83,10 @@ func defaultTables() []*s4qlpb.CreateTable {
 // and never computes: one with a tree on its primary key and on columns of every type that a tree
 // has, with every operator and every function, an operand of -0.0, which stays, each of the odd
 // texts as an operand, and a blob of every byte value as an argument, beside a literal default and
-// a column without one; one whose key of two columns has a tree on both; and one with a tree at
-// each limit of the commit format, 100 nodes deep and of 10,000 nodes.
+// a column without one; one whose key of two columns has a tree on both; one with a tree at each
+// limit of the commit format, 100 nodes deep and of 10,000 nodes; and goqite's table, whose defaults
+// call strftime and randomblob, beside randomblob of the largest length and strftime of a format that
+// gives NULL, on columns that take NULL.
 func expressionTables() []*s4qlpb.CreateTable {
 	add, subtract, multiply, divide := s4qlpb.Operator_OPERATOR_ADD, s4qlpb.Operator_OPERATOR_SUBTRACT, s4qlpb.Operator_OPERATOR_MULTIPLY, s4qlpb.Operator_OPERATOR_DIVIDE
 	negate, concatenate := s4qlpb.Operator_OPERATOR_NEGATE, s4qlpb.Operator_OPERATOR_CONCATENATE
@@ -126,7 +128,13 @@ func expressionTables() []*s4qlpb.CreateTable {
 		return operation(multiply, wide(left), wide(nodes-1-left))
 	}
 	limits := withExpression(withExpression(typedTable("x_limits", s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_INT), 0, deep), 1, operation(negate, wide(9_999)))
-	return []*s4qlpb.CreateTable{every, keyed, limits}
+	goqite := typedTable("x_goqite", s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_BLOB,
+		s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_BLOB, s4qlpb.Type_TYPE_TEXT)
+	withExpression(withExpression(withExpression(withExpression(goqite, 0, goqiteRandomID()), 1, goqiteTime()), 2, goqiteTime()), 5, goqiteTime())
+	withDefault(withDefault(goqite, 6, 0), 7, 0)
+	withExpression(withExpression(goqite, 8, call(s4qlpb.Function_FUNCTION_RANDOMBLOB, constant(math.MaxInt64))), 9, call(s4qlpb.Function_FUNCTION_STRFTIME, constant("%Q")))
+	nullableTable(goqite, 8, 9)
+	return []*s4qlpb.CreateTable{every, keyed, limits, goqite}
 }
 
 // storedTable is ct as the database stores it: a copy in which a default of -0.0 is 0.0.

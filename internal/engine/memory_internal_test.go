@@ -553,8 +553,10 @@ func TreeText(e *s4qlpb.Expression, text func(*s4qlpb.Value) string) string {
 	case s4qlpb.Expression_Call_case:
 		arguments := of(e.GetCall().GetArguments())
 		function, ok := map[s4qlpb.Function]string{
-			s4qlpb.Function_FUNCTION_LOWER: "lower",
-			s4qlpb.Function_FUNCTION_HEX:   "hex",
+			s4qlpb.Function_FUNCTION_LOWER:      "lower",
+			s4qlpb.Function_FUNCTION_HEX:        "hex",
+			s4qlpb.Function_FUNCTION_STRFTIME:   "strftime",
+			s4qlpb.Function_FUNCTION_RANDOMBLOB: "randomblob",
 		}[e.GetCall().GetFunction()]
 		if ok && len(arguments) == 1 {
 			return function + "(" + arguments[0] + ")"

@@ -605,8 +605,8 @@ type insert struct {
 	computed bool
 	// limit is the length limit of the database, which no text that a default computes passes.
 	limit int
-	// env of the statement, which a default is computed with as every other expression of the
-	// statement is.
+	// env gives the time of the statement and the host's random bytes, which a default is computed
+	// with as every other expression of the statement is.
 	env expr.Env
 	// ret holds the rows of its RETURNING, or is nil for an insert without one.
 	ret *returning
@@ -647,8 +647,9 @@ func (i *insert) check(context.Context) error {
 }
 
 // checkNotNull of each row, in the order of the table: SQLite's error for the first NULL in a column
-// that does not take it, the key among them. A default that is not computed yet is no NULL: the
-// expression of a default gives a value of the type of its column or fails.
+// that does not take it, the key among them. A default that is not computed yet is passed over; once
+// computed, it is checked as any other value, NULL that strftime gives among them; see
+// [insert.compute].
 func (i *insert) checkNotNull() error {
 	if len(i.src.data) != len(i.exprs) {
 		return internalError("an insert of %v rows from %v rows of expressions", len(i.src.data), len(i.exprs))

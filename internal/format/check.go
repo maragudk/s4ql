@@ -420,10 +420,14 @@ type signature struct {
 }
 
 // functions of [s4qlpb.Function], each with its signature, which is part of what its value means
-// and never changes. Every value of the enumeration but FUNCTION_UNSPECIFIED has one.
+// and never changes. Every value of the enumeration but FUNCTION_UNSPECIFIED has one. A type is that
+// of the values other than NULL: strftime is text, and may give NULL when it is computed, which the
+// functions of text take, as the comment of [s4qlpb.Expression] says.
 var functions = map[s4qlpb.Function]signature{
-	s4qlpb.Function_FUNCTION_LOWER: {arguments: [][]valueType{{typeText}}, result: typeText},
-	s4qlpb.Function_FUNCTION_HEX:   {arguments: [][]valueType{{typeText, typeBlob}}, result: typeText},
+	s4qlpb.Function_FUNCTION_LOWER:      {arguments: [][]valueType{{typeText}}, result: typeText},
+	s4qlpb.Function_FUNCTION_HEX:        {arguments: [][]valueType{{typeText, typeBlob}}, result: typeText},
+	s4qlpb.Function_FUNCTION_STRFTIME:   {arguments: [][]valueType{{typeText}}, result: typeText},
+	s4qlpb.Function_FUNCTION_RANDOMBLOB: {arguments: [][]valueType{{typeInteger}}, result: typeBlob},
 }
 
 // checkDefault of a column of the type typ, which is one of two things. A literal alone is a value

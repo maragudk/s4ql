@@ -1,6 +1,6 @@
 # Randomness
 
-The decisions and notes of the builders of the piece of work "randomness". Markus agreed on 2026-12-02 to the order: after [the select list](select-list.md) come [date functions](date-functions.md), and then a `default` of an expression with `randomblob`. Its first step is `randomblob`, so that goqite's id, `'m_' || lower(hex(randomblob(16)))`, works. goqite is the milestone, not the specification. Markus agreed on 2026-11-24 that random bytes come from the host ([expressions.md](expressions.md)). A `default` of an expression is a piece of work of its own, on branch `default-expression`, and `randomblob` in a `default` stays refused here.
+The decisions and notes of the builders of the piece of work "randomness". Markus agreed on 2026-12-02 to the order: after [the select list](select-list.md) come [date functions](date-functions.md), and then a `default` of an expression with `randomblob`. Its first step is `randomblob`, so that goqite's id, `'m_' || lower(hex(randomblob(16)))`, works. goqite is the milestone, not the specification. Markus agreed on 2026-11-24 that random bytes come from the host ([expressions.md](expressions.md)). A `default` of an expression is a piece of work of its own, [default expressions](default-expressions.md). This step refused `randomblob` in a `default`, and it joined there on 2026-12-04.
 
 ## randomblob
 
@@ -15,7 +15,7 @@ select randomblob(16);
 
 - **The form.** `randomblob(N)` gives a blob of N bytes. The typed form of the pass is one `ExprCall` of `stmt.FuncRandomblob` with the length as its operand.
 - **The length** is an integer expression: a literal from 1, a parameter, an INT or INTEGER column, or arithmetic of them, such as `randomblob(? + 1)`, `randomblob(n * 2)`, and `randomblob(-(-n))`.
-- **The places** are those of `strftime`: the `set` of an update, a `where` and its comparisons, on either side, the select list, also of a select without `from`, `do update set` and its `where`, and the `where` of a scalar subquery and of an `exists`.
+- **The places** are those of `strftime`: the `set` of an update, a `where` and its comparisons, on either side, the select list, also of a select without `from`, `do update set` and its `where`, and the `where` of a scalar subquery and of an `exists`. Since 2026-12-04 also the `default` of a column; see [default-expressions.md](default-expressions.md#strftime-and-randomblob-in-a-default).
 - **The result is a blob,** of the class blob in the rule of exact types: it goes into a BLOB column and compares with a BLOB column. `hex` takes it, and so `lower(hex(...))` and `||` over `hex(...)` work on it.
 - **The bytes** come from the host, `host.Host.Random`: `crypto/rand` on the production host, and the stream of the seed in the simulation (`internal/sim`), also in the simulator of the site. The evaluator takes them through `expr.Env{Now, Random}`, which `Program.Bind(args, limit, env)` takes in place of its old argument `now`.
 - **The length limit.** A length above the limit fails with SQLite's `string or blob too big` (`expr.ErrTooLong`), before anything is allocated or drawn. A length equal to the limit works: SQLite counts the bytes of the blob alone, where it counts one byte more for a text.
@@ -29,6 +29,7 @@ An expression that calls `randomblob` is never a constant. It is computed anew f
 - **Each call draws.** Two calls in one row give two blobs, and each row gets its own.
 - **It never serves the access.** It is no key of a lookup and no bound of a range: `where b = randomblob(4)`, with an index on `b`, filters each row that is read.
 - **In `set`** it is computed for each row that the update changes.
+- **In a `default`** it draws at every computation of the default: for each column, each row, and each statement, and for the row that an upsert proposes. An insert that fails at `NOT NULL` or `UNIQUE` has drawn already.
 - **In `do update`** it is no part that is computed once before the insert. A part of it without a column and without `randomblob`, such as `? + 1` in `randomblob(? + 1)`, still is, as SQLite factors constant arguments.
 - **A subquery is still computed once,** and its calls of `randomblob` are made for the rows that the subquery reads, once. The select list of an `exists` is never computed, so it draws nothing.
 - **A result column that `order by` sorts by through its alias** is computed once for each row, and shows the value that it sorted by. The pass refuses an alias that `order by` names twice, so each item has one term.
@@ -51,7 +52,7 @@ SQLite takes any argument as the length: it reads it as a 64-bit integer and giv
 - `function other than lower, hex, strftime, or randomblob` for every other function. It was `function other than lower, hex, or strftime`.
 - `wrong number of arguments` for `randomblob()` and `randomblob(1, 2)`, as before.
 - **As a blob,** `randomblob(4) || 'x'` is `blob in a concatenation`, and `randomblob(4) + 1` is `blob in arithmetic`.
-- **The other places keep their refusals:** `function call` in `values`, `result column other than a column or *` in `returning`, `index on an expression` in an index, and `DEFAULT of an expression` in a `default`.
+- **The other places keep their refusals:** `function call` in `values`, `result column other than a column or *` in `returning`, and `index on an expression` in an index. A `default` refused it until 2026-12-04.
 
 ### The tests
 
@@ -70,7 +71,6 @@ Random bytes cannot be compared with SQLite's, so the tests judge `randomblob` i
 
 - **Open:** the generated workload of `stmttest` writes no statement with `randomblob`.
 - **Open:** no bug of `randomblob` is planted, and its code is not mutation-tested.
-- **Open:** `randomblob` in a `default` of an expression, which belongs to that piece of work.
 - **Open:** `randomblob` in `values` and in `returning`, which stays refused.
 - **Open:** the tests compare exact bytes only through the fixed stream, so they do not detect a host whose bytes are not random. The production host is `crypto/rand`, and only the tests that two calls differ check it.
 

@@ -277,8 +277,9 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column) (in
 		case stmt.Blob:
 			n.value = blobValue(string(v))
 		}
-		if _, null := e.Value.(stmt.Null); null != (p == placeCompare && n.value.Null()) || !p.takes(n.value.Type()) ||
-			p == placeLength && int64(n.value.bits) < 1 {
+		// An integer literal below 1 as the length of randomblob is computed to [ErrRandomLength], as
+		// any other length below 1 is.
+		if _, null := e.Value.(stmt.Null); null != (p == placeCompare && n.value.Null()) || !p.takes(n.value.Type()) {
 			return 0, internalError("a literal of %T %v", e.Value, p)
 		}
 	case stmt.ExprParameter:

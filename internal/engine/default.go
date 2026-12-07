@@ -3,6 +3,7 @@ package engine
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"maragu.dev/s4ql/internal/expr"
@@ -18,7 +19,8 @@ import (
 // column out reads the tree back as the expression of the pass, as [defaultExpression] gives it, and
 // computes it with the evaluator that computes every other expression of a statement, for each row
 // that it builds, as [insert.compute] says. So a second instance, which has only the tree, computes
-// what the first computes.
+// it as the first does: the same value, or for strftime and randomblob the value of its own clock and
+// its own random bytes.
 //
 // A stored operator or function never changes its meaning: what a value of [s4qlpb.Operator] or of
 // [s4qlpb.Function] gives for its operands, and where it gives an error, is fixed for every tree that
@@ -39,11 +41,15 @@ var storedOperators = map[stmt.ExpressionKind]s4qlpb.Operator{
 }
 
 // storedFunctions are the functions of an expression of a default as a commit object has them, by
-// the function of the statement pass. A function that the pass takes in a default is here. What each
-// computes never changes; see above.
+// the function of the statement pass. A function that the pass takes in a default, as
+// [stmt.Function.InDefault] says, is here. What each computes never changes; see above. strftime
+// reads the time of the statement that computes the default, and randomblob draws new bytes at each
+// computation, from the [expr.Env] of the statement.
 var storedFunctions = map[stmt.Function]s4qlpb.Function{
-	stmt.FuncLower: s4qlpb.Function_FUNCTION_LOWER,
-	stmt.FuncHex:   s4qlpb.Function_FUNCTION_HEX,
+	stmt.FuncLower:      s4qlpb.Function_FUNCTION_LOWER,
+	stmt.FuncHex:        s4qlpb.Function_FUNCTION_HEX,
+	stmt.FuncStrftime:   s4qlpb.Function_FUNCTION_STRFTIME,
+	stmt.FuncRandomblob: s4qlpb.Function_FUNCTION_RANDOMBLOB,
 }
 
 // passOperators and passFunctions are [storedOperators] and [storedFunctions] the other way around.
@@ -207,10 +213,15 @@ func (i *insert) computes() bool {
 // expression, for each row of the source, in the order of the table, when the row is built: once for
 // each row, and never for a column that the statement gives a value, NULL among them. The expression
 // is computed as every other expression of a statement is, by [bindExpression] and the evaluator,
-// under the length limit of the database, so it fails with what the same expression gives in a
-// statement: SQLite's `string or blob too big` for a text that is too long, as [fromExpr] says, and
-// an evaluation error, as a [*DefaultError], for an overflow, a division by zero, or a real that is
-// not finite. A value has the type of its column, and one of another type is an internal error.
+// under the length limit of the database and with the [expr.Env] of the statement, so it fails with
+// what the same expression gives in a statement: SQLite's `string or blob too big` for a text or a
+// blob that is too long, as [fromExpr] says, and an evaluation error, as a [*DefaultError], for an
+// overflow, a division by zero, a real that is not finite, a time outside the range of strftime, or
+// a length of randomblob below 1. strftime sees the time of the statement, the same in every row and
+// in every other expression of the statement, and randomblob draws anew at each computation, for
+// each column and each row. A value has the type of its column, or is NULL where the expression calls
+// strftime, which gives NULL for a format that SQLite gives NULL for, and which the NOT NULL of the row
+// then judges; one of another type, and NULL of an expression without strftime, is an internal error.
 //
 // It runs after every refusal of the statement and before the NOT NULL of the row, as SQLite computes
 // the values of a row before it checks them; see [insert.check].
@@ -220,6 +231,7 @@ func (i *insert) compute() error {
 	}
 	columns := i.table.GetColumns()
 	bound := make([]*expr.Bound, len(i.defaults))
+	nullable := make([]bool, len(i.defaults))
 	for _, row := range i.src.data {
 		if len(row) != len(columns) || len(i.defaults) != len(columns) {
 			return internalError("an insert of %v values with %v defaults into %v columns", len(row), len(i.defaults), len(columns))
@@ -239,13 +251,14 @@ func (i *insert) compute() error {
 				if bound[position], err = bindExpression(i.table, e, nil, i.limit, i.env); err != nil {
 					return i.defaultError(position, err)
 				}
+				nullable[position] = callsStrftime(e)
 			}
 			v, err := bound[position].Eval(nil)
 			if err != nil {
 				return i.defaultError(position, fromExpr(err))
 			}
 			value := v.Proto()
-			if value.HasNull() || columnClass(columns[position].GetType()) != valueClass(value) {
+			if value.HasNull() && !nullable[position] || !value.HasNull() && columnClass(columns[position].GetType()) != valueClass(value) {
 				return internalError("the default of the column %v, of the type %v, gives a value of the kind %v", columns[position].GetName(), columns[position].GetType(), value.WhichKind())
 			}
 			row[position] = value
@@ -253,6 +266,15 @@ func (i *insert) compute() error {
 	}
 	i.computed = true
 	return nil
+}
+
+// callsStrftime reports whether e or an operand below it is a call of strftime, the one function
+// that gives NULL of itself.
+func callsStrftime(e stmt.Expression) bool {
+	if e.Kind == stmt.ExprCall && e.Function == stmt.FuncStrftime {
+		return true
+	}
+	return slices.ContainsFunc(e.Operands, callsStrftime)
 }
 
 // defaultError of the error err of the default of the column at position, as [fromExpr] gives it: an

@@ -1177,10 +1177,16 @@ func (w *walk) computedOnce(set []stmt.Assignment, where []stmt.Condition, parts
 			add(side)
 		}
 	}
-	if text.Len() == 0 {
+	return w.first(text.String(), bound, query)
+}
+
+// first failure of the steps of the walk, whose WHENs text holds, with the arguments bound, in one
+// query: nil where none fails, or there is no step.
+func (w *walk) first(text string, bound []any, query func(string, []any) ([]string, error)) (*Failure, error) {
+	if text == "" {
 		return nil, nil
 	}
-	rows, err := query("select case"+text.String()+" end", bound)
+	rows, err := query("select case"+text+" end", bound)
 	if err != nil {
 		return nil, err
 	}
@@ -1194,6 +1200,24 @@ func (w *walk) computedOnce(set []stmt.Assignment, where []stmt.Condition, parts
 	f := w.failure(code)
 	f.Constant = true
 	return &f, nil
+}
+
+// ExpressionFailure of the expression e without a column, with the arguments args, by s4ql's rules of
+// order, under the length limit of limit bytes, or none where it is 0: the first failure of its
+// operators, in the order in which they are computed, as [ConstantFailure] finds it for an expression
+// without a column, or nil where none fails. It takes an expression that calls randomblob too, whose
+// bytes are new at each call, since the walk reads the length of a blob of randomblob and never its
+// bytes, and gives the failure of one computation of e, such as that of a DEFAULT. A literal or an
+// argument that is too long is not measured. query is that of [FirstFailure].
+func ExpressionFailure(e stmt.Expression, args []any, limit int, query func(src string, args []any) ([]string, error)) (*Failure, error) {
+	if e.HasColumn() {
+		return nil, errors.New("an expression with a column")
+	}
+	w := walk{limit: limit}
+	var text strings.Builder
+	var bound []any
+	w.operators(e, args, &text, &bound)
+	return w.first(text.String(), bound, query)
 }
 
 // where gives a CASE of the conditions where, with the arguments args, for a row: the code of the

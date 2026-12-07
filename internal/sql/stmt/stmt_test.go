@@ -3830,7 +3830,8 @@ func checkConditions(t testing.TB, src string, b stmt.Span, end int, parameters 
 // call, as [checkExpression] checks it, inside the span, with only parentheses, spaces, and comments
 // around it; it has no column and no parameter, at most [stmt.MaxDefaultNodes] nodes, is at most
 // [stmt.MaxDefaultDepth] deep, and has the type of
-// the column, as [stmt.TypeOf] gives it. A literal has the type of the column or is NULL.
+// the column, as [stmt.TypeOf] gives it, and calls only functions that a DEFAULT takes, randomblob
+// of an integer. A literal has the type of the column or is NULL.
 func checkDefault(t testing.TB, src string, b stmt.Span, c stmt.Column) {
 	t.Helper()
 	d := c.Default
@@ -3883,8 +3884,11 @@ func checkDefault(t testing.TB, src string, b stmt.Span, c stmt.Column) {
 		switch n.Kind {
 		case stmt.ExprValue, stmt.ExprNegate, stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprConcat:
 		case stmt.ExprCall:
-			if n.Function != stmt.FuncLower && n.Function != stmt.FuncHex {
+			if !n.Function.InDefault() {
 				t.Fatalf("%q: the default of %v calls %v", src, c.Name.Value, n.Function)
+			}
+			if n.Function == stmt.FuncRandomblob && stmt.TypeOf(n.Operands[0]) != stmt.TypeInteger {
+				t.Fatalf("%q: the default of %v calls randomblob of the type %v", src, c.Name.Value, stmt.TypeOf(n.Operands[0]))
 			}
 		default:
 			t.Fatalf("%q: the default of %v has a node of the kind %v", src, c.Name.Value, n.Kind)
@@ -4595,6 +4599,9 @@ func TestTypeOf(t *testing.T) {
 			{"a concatenation", op(stmt.ExprConcat, text, text), stmt.TypeText},
 			{"lower", call(stmt.FuncLower, text), stmt.TypeText},
 			{"hex of a blob", call(stmt.FuncHex, blob), stmt.TypeText},
+			{"strftime", call(stmt.FuncStrftime, text), stmt.TypeText},
+			{"randomblob", call(stmt.FuncRandomblob, integer), stmt.TypeBlob},
+			{"hex of randomblob", call(stmt.FuncHex, call(stmt.FuncRandomblob, integer)), stmt.TypeText},
 		} {
 			is.Equal(t, c.want, stmt.TypeOf(c.e), c.name)
 		}
@@ -4616,7 +4623,7 @@ func TestTypeOf(t *testing.T) {
 			{"a parameter on the right", op(stmt.ExprAdd, real, parameter)},
 			{"a text in arithmetic", op(stmt.ExprAdd, text, integer)},
 			{"a blob in arithmetic", op(stmt.ExprAdd, integer, blob)},
-			{"a function without a type", call(stmt.FuncHex+1, text)},
+			{"a function without a type", call(stmt.FuncRandomblob+1, text)},
 			{"a comparison", stmt.Expression{Kind: stmt.ExprCompare, Operator: stmt.OpEqual, Operands: []stmt.Expression{integer, integer}}},
 			{"EXISTS", stmt.Expression{Kind: stmt.ExprExists, Subquery: 1}},
 		} {

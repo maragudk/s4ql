@@ -39,3 +39,21 @@
 115	reached: insert that computes a default expression after a replay into an empty cache: evaluation error
 6	reached: upsert with DO UPDATE that sets a column to excluded of a default expression on a row that exists: ok
 4	reached: upsert with DO UPDATE that sets a column to excluded of a default expression on a row that exists: evaluation error
+25	reached: create table with a default expression of blob on a column that takes NULL
+9	reached: create table with a default expression of blob on a column that does not take NULL
+31	reached: create table with a default expression that calls randomblob on a column that takes NULL
+11	reached: create table with a default expression that calls randomblob on a column that does not take NULL
+2	reached: create table with a default expression that calls randomblob on the key
+16	reached: create table with a default expression that calls strftime on a column that takes NULL
+6	reached: create table with a default expression that calls strftime on a column that does not take NULL
+14	reached: create table with a default expression that calls strftime on the key
+72	reached: insert that computes a default expression of blob: ok
+26	reached: insert that computes a default expression of blob: evaluation error
+82	reached: insert that computes a default expression that calls strftime: ok
+58	reached: insert that computes a default expression that calls strftime: fails with NOT NULL constraint failed
+7	reached: insert that computes a default expression that calls strftime: fails with string or blob too big
+96	reached: insert that computes a default expression that calls randomblob: ok
+76	reached: insert that computes a default expression that calls randomblob: evaluation error
+19	reached: insert that computes a default expression that calls randomblob: fails with string or blob too big
+21	reached: insert that computes a default expression that calls randomblob: fails with UNIQUE constraint failed
+21	reached: insert whose default expression fails: length of randomblob that is NULL or below 1
