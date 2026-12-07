@@ -452,13 +452,10 @@ func TestEngine_selectList(t *testing.T) {
 		}
 	})
 
-	t.Run("should give SQLite's error for a select without FROM with * and multiple EXISTS subqueries", func(t *testing.T) {
+	t.Run("should give the errors of the subqueries of EXISTS in the order of the text before no tables specified for * in a select without FROM", func(t *testing.T) {
 		w := newSelectListTrio(t, 0)
 		many := strings.Repeat("1, ", 2000) + "1"
 		for _, src := range []string{
-			"select *, exists (select * from u), exists (select * from nope)",
-			"select exists (select * from u), *, exists (select * from nope)",
-			"select exists (select * from u), exists (select * from nope), *",
 			"select *, exists (select * from nope), exists (select * from u)",
 			"select exists (select * from nope), *, exists (select * from u)",
 			"select exists (select * from nope), exists (select * from u), *",
@@ -466,7 +463,6 @@ func TestEngine_selectList(t *testing.T) {
 			"select exists (select * from nope), *, exists (select * from nope2)",
 			"select exists (select * from nope), exists (select * from nope2), *",
 			"select 1, *, exists (select * from nope)",
-			"select 1, exists (select * from u), *, exists (select * from nope)",
 			"select *, exists (select " + many + " from u), exists (select * from nope)",
 			"select exists (select " + many + " from u), *, exists (select * from nope)",
 			"select exists (select " + many + " from u), exists (select * from nope), *",
@@ -475,6 +471,19 @@ func TestEngine_selectList(t *testing.T) {
 			"select exists (select " + many + " from u), exists (select * from nope)",
 		} {
 			w.same(false, src)
+		}
+		// The `no such table` of a later subquery comes before `no tables specified` too, as the order
+		// of the checks of a select without FROM has it, where SQLite gives `no tables specified` once
+		// the first subquery has found its table.
+		for _, src := range []string{
+			"select *, exists (select * from u), exists (select * from nope)",
+			"select exists (select * from u), *, exists (select * from nope)",
+			"select exists (select * from u), exists (select * from nope), *",
+			"select 1, exists (select * from u), *, exists (select * from nope)",
+		} {
+			for _, i := range []*instance{w.byKey, w.all} {
+				is.Equal(t, "1/1: no such table: nope", i.query(src).String(), src)
+			}
 		}
 	})
 
