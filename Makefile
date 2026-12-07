@@ -269,7 +269,12 @@ BROWSERTIMEOUT ?= 30m
 # loop that never blocks, beside a writer. Go's js/wasm port has one thread and no preemption, so
 # the first such goroutine runs alone for good, and the test hangs; measured in Chromium, where it
 # never ended. A canary about calls into C and real parallelism has nothing to measure there.
-BROWSERSKIP ?= TestSynctestWithCgo/among_parallel_readers
+# Three subtests of internal/core read, check, or refuse a default whose tree is as deep as the
+# commit format allows, 1000 nodes, or deeper. That is done by recursion, and WebAssembly in a
+# browser has a small call stack, which overflows at about 800 nodes and ends the program. The
+# simulator, the only program that runs the core in a browser, never makes such a tree: see
+# internal/simulator/README.md.
+BROWSERSKIP ?= TestSynctestWithCgo/among_parallel_readers|TestTx_CreateTable_defaults/^should_give_back_a_default_as_deep_as_the_commit_format_allows|TestTx_CreateTable_defaults/^should_refuse_a_default_that_is_deeper_than_a_commit_object_holds|TestDefaultSQL/^should_not_read_a_default_that_is_deeper_than_a_commit_object_holds
 
 # check-browser builds and vets BROWSERPKGS for the browser, and compiles their tests, so that the
 # browser's binding cannot drift from the cgo binding's API unnoticed. It needs no browser.

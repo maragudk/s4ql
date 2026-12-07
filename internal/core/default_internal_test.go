@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/hex"
+	"fmt"
 	"math"
 	"math/rand/v2"
 	"strings"
@@ -121,39 +122,12 @@ func TestDefaultSQL(t *testing.T) {
 			"a field that this version does not know":              unknownField,
 			"an operand of a type that the operator does not take": operation(s4qlpb.Operator_OPERATOR_ADD, one, literal(text("1"))),
 			"a tree of another type than the column":               call(s4qlpb.Function_FUNCTION_HEX, literal(text("1"))),
-			"a tree a node deeper than the limit": func() *s4qlpb.Expression {
-				e := one
-				for range format.MaxExpressionDepth {
-					e = operation(s4qlpb.Operator_OPERATOR_NEGATE, e)
-				}
-				return e
-			}(),
 		} {
 			b, err := proto.MarshalOptions{Deterministic: true}.Marshal(e)
 			is.NotError(t, err)
 			_, ok := parseDefault(stored(hex.EncodeToString(b)), s4qlpb.Type_TYPE_INT)
 			is.True(t, !ok, name)
 		}
-
-		// The bytes of a tree of 1,000 negations, written from the inside out without a call for each
-		// level. They are refused before anything goes down the tree that they hold: a walk of every
-		// level overflows a small stack, as that of WebAssembly in a browser, which ends the program.
-		negations := func(n int) []byte {
-			b, err := proto.MarshalOptions{Deterministic: true}.Marshal(one)
-			is.NotError(t, err)
-			for range n {
-				negation := protowire.AppendVarint([]byte{0x08, byte(s4qlpb.Operator_OPERATOR_NEGATE), 0x12}, uint64(len(b)))
-				negation = append(negation, b...)
-				b = append(protowire.AppendVarint([]byte{0x12}, uint64(len(negation))), negation...)
-			}
-			return b
-		}
-		_, ok = parseDefault(stored(hex.EncodeToString(negations(1000))), s4qlpb.Type_TYPE_INT)
-		is.True(t, !ok, "a tree of 1,000 negations")
-		// Two negations written so are the bytes that this package writes for them.
-		twice, err := proto.MarshalOptions{Deterministic: true}.Marshal(operation(s4qlpb.Operator_OPERATOR_NEGATE, operation(s4qlpb.Operator_OPERATOR_NEGATE, one)))
-		is.NotError(t, err)
-		is.Equal(t, hex.EncodeToString(twice), hex.EncodeToString(negations(2)))
 
 		// The same tree with its two fields in the other order, the operands before the operator, is
 		// the same expression in other bytes, and not what this package writes.
@@ -164,6 +138,33 @@ func TestDefaultSQL(t *testing.T) {
 		is.True(t, proto.Equal(operation(s4qlpb.Operator_OPERATOR_ADD, one, two), e), "the other encoding is another tree")
 		_, ok = parseDefault(stored(hex.EncodeToString(other)), s4qlpb.Type_TYPE_INT)
 		is.True(t, !ok, "another encoding of the same tree")
+	})
+
+	t.Run("should not read a default that is deeper than a commit object holds", func(t *testing.T) {
+		one := literal(integer(1))
+		// The bytes of a tree of n negations, written from the inside out without a call for each
+		// level.
+		negations := func(n int) []byte {
+			b, err := proto.MarshalOptions{Deterministic: true}.Marshal(one)
+			is.NotError(t, err)
+			for range n {
+				negation := protowire.AppendVarint([]byte{0x08, byte(s4qlpb.Operator_OPERATOR_NEGATE), 0x12}, uint64(len(b)))
+				negation = append(negation, b...)
+				b = append(protowire.AppendVarint([]byte{0x12}, uint64(len(negation))), negation...)
+			}
+			return b
+		}
+		_, ok := parseDefault(stored(hex.EncodeToString(negations(format.MaxExpressionDepth-1))), s4qlpb.Type_TYPE_INT)
+		is.True(t, ok, "a tree as deep as the limit")
+		// A node deeper than the limit, and twice as deep.
+		for _, n := range []int{format.MaxExpressionDepth, 2 * format.MaxExpressionDepth} {
+			_, ok = parseDefault(stored(hex.EncodeToString(negations(n))), s4qlpb.Type_TYPE_INT)
+			is.True(t, !ok, fmt.Sprint("a tree of ", n, " negations"))
+		}
+		// Two negations written so are the bytes that this package writes for them.
+		twice, err := proto.MarshalOptions{Deterministic: true}.Marshal(operation(s4qlpb.Operator_OPERATOR_NEGATE, operation(s4qlpb.Operator_OPERATOR_NEGATE, one)))
+		is.NotError(t, err)
+		is.Equal(t, hex.EncodeToString(twice), hex.EncodeToString(negations(2)))
 	})
 
 	t.Run("should write each value in its one form, and read that form back as the value for a column of its type, and as NULL for null", func(t *testing.T) {

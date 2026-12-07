@@ -316,7 +316,7 @@ func TestUnmarshalDefault(t *testing.T) {
 			why: "default.operation.operator is 7, which this version of s4ql does not know"},
 		{name: "should refuse a node of a kind it does not know as newer", typ: s4qlpb.Type_TYPE_INT, b: marshal(withUnknown(&s4qlpb.Expression{}, 4, protowire.BytesType)), cause: format.ErrNewerVersion,
 			why: "default holds field 4, which this version of s4ql does not know"},
-		{name: "should refuse a tree of 101 nodes of depth", typ: s4qlpb.Type_TYPE_INT, b: marshal(chain(format.MaxExpressionDepth + 1)), cause: format.ErrMalformed, why: "is deeper than 100 nodes"},
+		{name: "should refuse a tree of 1001 nodes of depth", typ: s4qlpb.Type_TYPE_INT, b: marshal(chain(format.MaxExpressionDepth + 1)), cause: format.ErrMalformed, why: "is deeper than 1000 nodes"},
 		{name: "should refuse a tree of 10,001 nodes", typ: s4qlpb.Type_TYPE_INT, b: marshal(wide(10_001)), cause: format.ErrMalformed, why: "is node 10001 of its tree, above the limit of 10000"},
 		{name: "should refuse a tree for a column without a type", typ: s4qlpb.Type_TYPE_UNSPECIFIED, b: marshal(chain(2)), cause: format.ErrMalformed, why: "which a column of type TYPE_UNSPECIFIED does not hold"},
 	}
@@ -329,20 +329,19 @@ func TestUnmarshalDefault(t *testing.T) {
 
 	t.Run("should refuse a tree built in memory that is nested deeper than a reader decodes, before it follows it down, and never such a tree that it decodes", func(t *testing.T) {
 		err := format.CheckCreateTable(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, chain(100_000)).GetCreateTable())
-		assertRefusal(t, err, format.ErrMalformed, "is nested deeper than 300 messages")
-		// A chain of depth d is 2d messages deep, with the Value of its literal, so 150 is the deepest
-		// that the decoder takes.
-		for depth := format.MaxExpressionDepth + 1; depth <= 150; depth++ {
+		assertRefusal(t, err, format.ErrMalformed, "is nested deeper than 2100 messages")
+		// A chain of depth d is 2d messages deep, with the Value of its literal, so the decoder takes
+		// one 50 nodes deeper than the bound, and the bound refuses it.
+		for depth := format.MaxExpressionDepth + 1; depth <= format.MaxExpressionDepth+50; depth++ {
 			_, err := format.UnmarshalDefault(s4qlpb.Type_TYPE_INT, marshal(chain(depth)))
-			is.Error(t, format.ErrMalformed, err)
-			is.True(t, !strings.Contains(err.Error(), "nested deeper"), err.Error())
+			assertRefusal(t, err, format.ErrMalformed, "is deeper than 1000 nodes")
 		}
 	})
 
 	t.Run("should name the outer and the inner fields of the path of a refusal deep in a tree, and count those between", func(t *testing.T) {
 		_, err := format.UnmarshalDefault(s4qlpb.Type_TYPE_INT, marshal(chain(format.MaxExpressionDepth+1)))
 		step := ".operation.operands[0]"
-		want := "malformed: default" + strings.Repeat(step, 3) + ".operation.<185 more>" + strings.Repeat(step, 4) + " is deeper than 100 nodes"
+		want := "malformed: default" + strings.Repeat(step, 3) + ".operation.<1985 more>" + strings.Repeat(step, 4) + " is deeper than 1000 nodes"
 		is.Equal(t, want, errorString(err))
 	})
 }

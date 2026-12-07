@@ -657,15 +657,15 @@ func TestCommitReader(t *testing.T) {
 			why: "columns[4].default is an expression of type text, which a column of type TYPE_BLOB does not hold"},
 		{name: "should refuse a tree of integers as the default of a column of type TEXT", b: changeRecord(withExpression(everyType(), 3, operation(negate, chain(2)))),
 			why: "columns[3].default is an expression of type integer, which a column of type TYPE_TEXT does not hold"},
-		{name: "should refuse a tree that is 101 nodes deep", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, chain(format.MaxExpressionDepth+1))),
-			why: "is deeper than 100 nodes"},
-		{name: "should refuse a tree that is 101 calls deep", b: changeRecord(withExpression(everyType(), 3, func() *s4qlpb.Expression {
+		{name: "should refuse a tree that is 1001 nodes deep", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, chain(format.MaxExpressionDepth+1))),
+			why: "is deeper than 1000 nodes"},
+		{name: "should refuse a tree that is 1001 calls deep", b: changeRecord(withExpression(everyType(), 3, func() *s4qlpb.Expression {
 			e := literal(text("a"))
 			for range format.MaxExpressionDepth {
 				e = call(lower, e)
 			}
 			return e
-		}())), why: "is deeper than 100 nodes"},
+		}())), why: "is deeper than 1000 nodes"},
 		{name: "should refuse a tree that is deeper than Protocol Buffers reads", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, chain(2*format.MaxExpressionDepth))),
 			why: "exceeded maximum recursion depth"},
 		{name: "should refuse a tree of 10,001 nodes", b: changeRecord(withExpression(createTable("t", []string{"a", "b"}, []uint32{0}), 1, wide(10_001))),

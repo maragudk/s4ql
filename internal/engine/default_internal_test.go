@@ -449,8 +449,8 @@ func withoutSpans(e stmt.Expression) stmt.Expression {
 }
 
 // TestDefault_bound holds the bounds of the statement pass on the nodes and on the depth of a default
-// to those of the commit format, so that the pass takes no default that a commit object does not
-// hold.
+// to those of the commit format, so that every default that the pass takes is one that a commit
+// object holds. The pass refuses the nodes itself, and the depth by SQLite's limit on an expression.
 func TestDefault_bound(t *testing.T) {
 	is.Equal(t, format.MaxExpressionNodes, stmt.MaxDefaultNodes)
 	is.Equal(t, format.MaxExpressionDepth, stmt.MaxDefaultDepth)

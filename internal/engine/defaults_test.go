@@ -680,8 +680,9 @@ func TestEngine_defaultExpressions(t *testing.T) {
 		is.Equal(t, "s4ql: not supported: DEFAULT of more than 10,000 literals, operators, and calls (at offset 49)", fmt.Sprint(err))
 	})
 
-	t.Run("should take a default of the most depth that a default has, compute it after a replay and a restart, and refuse one that is a node deeper", func(t *testing.T) {
-		// A sum of n ones is n nodes deep, and a concatenation of n texts under a call is n + 1.
+	t.Run("should take a default as deep as SQLite allows, compute it after a replay and a restart, and refuse one that is a node deeper, which SQLite refuses", func(t *testing.T) {
+		// A sum of n ones is n nodes deep, and a concatenation of n texts under a call is n + 1, as
+		// SQLite counts them.
 		ones := func(n int) string { return strings.TrimSuffix(strings.Repeat("1 + ", n), " + ") }
 		texts := func(n int) string { return "lower(" + strings.TrimSuffix(strings.Repeat("'A' || ", n), " || ") + ")" }
 		d := newDuo(t, 0)
@@ -691,14 +692,18 @@ func TestEngine_defaultExpressions(t *testing.T) {
 			d.i.restart(empty, engine.Options{})
 			d.run("insert into t (k) values (?)", key).ok()
 		}
-		row := `,100,"` + strings.Repeat("a", 99) + `"`
+		row := `,1000,"` + strings.Repeat("a", 999) + `"`
 		is.True(t, strings.HasSuffix(d.same(), "): 1"+row+" 2"+row+" 3"+row+"\n"), "the rows of the table")
-		for _, src := range []string{
-			"create table u (k int primary key, v int default (" + ones(stmt.MaxDefaultDepth+1) + ")) strict, without rowid",
-			"create table u (k int primary key, v text default (" + texts(stmt.MaxDefaultDepth) + ")) strict, without rowid",
+		for _, c := range []struct {
+			src string
+			at  func(src string) int
+		}{
+			{"create table u (k int primary key, v int default (" + ones(stmt.MaxDefaultDepth+1) + ")) strict, without rowid", func(src string) int { return strings.LastIndex(src, "+") }},
+			{"create table u (k int primary key, v text default (" + texts(stmt.MaxDefaultDepth) + ")) strict, without rowid", func(src string) int { return strings.LastIndex(src, "))") }},
 		} {
-			_, err := d.i.c.Exec(t.Context(), src)
-			is.Equal(t, "s4ql: not supported: DEFAULT deeper than 100 (at offset "+fmt.Sprint(strings.Index(src, "default (")+len("default "))+")", fmt.Sprint(err))
+			_, err := d.i.c.Exec(t.Context(), c.src)
+			is.Equal(t, "s4ql: not supported: expression deeper than SQLite's limit (at offset "+fmt.Sprint(c.at(c.src))+")", fmt.Sprint(err))
+			is.Equal(t, "1/1: Expression tree is too large (maximum depth 1000)", d.o.run(t, c.src).err)
 		}
 		is.True(t, !strings.Contains(d.same(), "u ("), "no table u")
 	})

@@ -4310,8 +4310,7 @@ func TestCheck(t *testing.T) {
 	})
 
 	t.Run("should count the parentheses of a DEFAULT among the 100 that are open at once", func(t *testing.T) {
-		// Each call is one node deeper than its argument, so that 99 of them around a literal are the
-		// deepest default that is supported; see the depth of a DEFAULT below.
+		// The parenthesis of the DEFAULT is the first of the 100, so 99 calls fit inside it.
 		for _, c := range []struct{ typ, open, inner string }{
 			{"text", "lower(", "'a'"},
 			{"text", "lower(", "'A'"},
@@ -4333,21 +4332,21 @@ func TestCheck(t *testing.T) {
 			verify(t, src)
 		}
 
-		// Parentheses of arithmetic hold an operator, which is two nodes deep, so a default with 100 of
-		// them open is deeper than a default may be, and the parentheses are refused first, where they
-		// are read.
+		// Parentheses of arithmetic count in the same way.
 		const start = "create table t (k int primary key, v int default ("
 		nested := func(n int) string {
 			return start + strings.Repeat("-(", n) + "1 + 1" + strings.Repeat(")", n) + ")) strict, without rowid"
 		}
-		_, err := stmt.Check(nested(98))
+		src := nested(99)
+		_, err := stmt.Check(src)
 		is.NotError(t, err)
-		_, err = stmt.Check(nested(99))
-		is.True(t, err != nil)
-		is.Equal(t, "s4ql: not supported: DEFAULT deeper than 100 (at offset 49)", err.Error())
-		_, err = stmt.Check(nested(100))
+		o, _ := verify(t, src)
+		is.Equal(t, supported, o)
+		src = nested(100)
+		_, err = stmt.Check(src)
 		is.True(t, err != nil)
 		is.Equal(t, fmt.Sprintf("s4ql: not supported: parentheses deeper than 100 (at offset %v)", len(start)+99*len("-(")+1), err.Error())
+		verify(t, src)
 	})
 
 	t.Run("should take a DEFAULT of 10,000 literals, operators, and calls, and not one of 10,001", func(t *testing.T) {
@@ -4380,38 +4379,56 @@ func TestCheck(t *testing.T) {
 		}
 	})
 
-	t.Run("should take a DEFAULT that is 100 literals, operators, and calls deep, and not one that is 101 deep", func(t *testing.T) {
+	t.Run("should take a DEFAULT as deep as SQLite allows, and not one deeper, which SQLite refuses", func(t *testing.T) {
 		create := func(typ, expression string) string {
 			return "create table t (k int primary key, v " + typ + " default (" + expression + ")) strict, without rowid"
 		}
+		// The token after an operand that makes the expression too deep: the closing parenthesis of the
+		// DEFAULT.
+		closing := func(src string) int { return strings.LastIndex(src, "))") }
 		for _, c := range []struct {
 			name, typ string
-			// expression that is n nodes deep.
+			// expression that SQLite counts n deep.
 			expression func(n int) string
+			// depth of the tree of the expression that SQLite counts n deep.
+			depth func(n int) int
+			// at is the offset of the refusal of a text one deeper than SQLite allows.
+			at func(src string) int
 		}{
-			{"a sum, which is one deeper for each +", "int", func(n int) string { return strings.Repeat("1 + ", n-1) + "1" }},
-			{"a sum that begins with a negative literal, which is one node", "int", func(n int) string { return "-1" + strings.Repeat(" - 1", n-1) }},
-			{"a concatenation", "text", func(n int) string { return strings.Repeat("'a' || ", n-1) + "'a'" }},
-			{"a sum of reals under a negation", "real", func(n int) string { return "-(" + strings.Repeat("1.5 * ", n-2) + "1.5)" }},
-			{"a sum whose right operand is the deep one", "int", func(n int) string { return "2 * (" + strings.Repeat("1 + ", n-2) + "1)" }},
-			{"a call of a concatenation", "text", func(n int) string { return "lower(" + strings.Repeat("'a' || ", n-2) + "'a')" }},
+			{"a sum, which is one deeper for each +", "int", func(n int) string { return strings.Repeat("1 + ", n-1) + "1" },
+				func(n int) int { return n }, func(src string) int { return strings.LastIndex(src, "+") }},
+			{"a sum that begins with a negative literal, which is one node and which SQLite counts two deep", "int", func(n int) string { return "-1" + strings.Repeat(" - 1", n-2) },
+				func(n int) int { return n - 1 }, func(src string) int { return strings.LastIndex(src, "-") }},
+			{"a concatenation", "text", func(n int) string { return strings.Repeat("'a' || ", n-1) + "'a'" },
+				func(n int) int { return n }, func(src string) int { return strings.LastIndex(src, "||") }},
+			{"a product of reals under a negation", "real", func(n int) string { return "-(" + strings.Repeat("1.5 * ", n-2) + "1.5)" },
+				func(n int) int { return n }, closing},
+			{"a sum whose right operand is the deep one", "int", func(n int) string { return "2 * (" + strings.Repeat("1 + ", n-2) + "1)" },
+				func(n int) int { return n }, closing},
+			{"a call of a concatenation", "text", func(n int) string { return "lower(" + strings.Repeat("'a' || ", n-2) + "'a')" },
+				func(n int) int { return n }, closing},
 		} {
 			src := create(c.typ, c.expression(stmt.MaxDefaultDepth))
 			s, err := stmt.Check(src)
 			is.NotError(t, err, c.name)
-			is.Equal(t, stmt.MaxDefaultDepth, depthOf(s.(*stmt.CreateTable).Columns[1].Default.Expression), c.name)
+			is.Equal(t, c.depth(stmt.MaxDefaultDepth), depthOf(s.(*stmt.CreateTable).Columns[1].Default.Expression), c.name)
 			o, _ := verify(t, src)
 			is.Equal(t, supported, o, c.name)
 
 			src = create(c.typ, c.expression(stmt.MaxDefaultDepth+1))
 			_, err = stmt.Check(src)
 			is.True(t, err != nil, c.name)
-			is.Equal(t, "s4ql: not supported: DEFAULT deeper than 100 (at offset 49)", strings.Replace(err.Error(), "offset 50", "offset 49", 1), c.name)
-			is.Equal(t, oracle.Parses, oracle.Judge(src).Kind, c.name)
+			is.Equal(t, fmt.Sprintf("s4ql: not supported: expression deeper than SQLite's limit (at offset %v)", c.at(src)), err.Error(), c.name)
+			is.Equal(t, "Expression tree is too large (maximum depth 1000)", oracle.Judge(src).Message, c.name)
 			verify(t, src)
 		}
-		// The type of the default is judged first.
-		_, err := stmt.Check(create("text", strings.Repeat("1 + ", 100)+"1"))
+		// The type of the default is judged after the depth, since SQLite refuses the depth while it
+		// parses.
+		src := create("text", strings.Repeat("1 + ", stmt.MaxDefaultDepth)+"1")
+		_, err := stmt.Check(src)
+		is.True(t, err != nil)
+		is.Equal(t, fmt.Sprintf("s4ql: not supported: expression deeper than SQLite's limit (at offset %v)", strings.LastIndex(src, "+")), err.Error())
+		_, err = stmt.Check(create("text", strings.Repeat("1 + ", stmt.MaxDefaultDepth-1)+"1"))
 		is.True(t, err != nil)
 		is.Equal(t, "s4ql: not supported: DEFAULT of another type than its column (at offset 50)", err.Error())
 	})

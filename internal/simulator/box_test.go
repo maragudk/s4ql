@@ -282,6 +282,42 @@ func TestEngine_box(t *testing.T) {
 		is.Equal(t, `until is "later", and must be sql or missing`, a.Error)
 	})
 
+	t.Run("should take the deepest DEFAULT that a statement of the box holds, and compute it on another instance and after a restart", func(t *testing.T) {
+		k := served(t, 3)
+
+		// A sum of ones is one node deeper for each +, and the statement is as long as the box takes,
+		// or one character shorter. The default is beside the key, so that an insert computes it.
+		prefix, suffix := "create table t(k int primary key,v int default(", "))strict,without rowid"
+		n := (1000 - len(prefix) - len(suffix) - 1) / 2
+		src := prefix + "1" + strings.Repeat("+1", n) + suffix
+		is.True(t, len(src) > 1000-2, fmt.Sprint(len(src)))
+		e, _ := k.sql(src)
+		is.Equal(t, "committed", e.What, e.Error)
+		e, _ = k.sql("insert into t(k) values (1)")
+		is.Equal(t, "committed", e.What, e.Error)
+
+		// b replays the log into its cache, and takes over when a crashes.
+		k.act(`{"do": "crash", "instance": "a"}`)
+		k.advance(60_000)
+		k.act(`{"do": "client", "instance": "b"}`)
+		e, _ = k.sql("insert into t(k) values (2)")
+		is.Equal(t, "committed", e.What, e.Error)
+
+		// a reads the table from its cache when it starts again, and takes over when b crashes.
+		k.act(`{"do": "restart", "instance": "a"}`)
+		k.advance(10_000)
+		k.act(`{"do": "crash", "instance": "b"}`)
+		k.advance(60_000)
+		k.act(`{"do": "client", "instance": "a"}`)
+		e, _ = k.sql("insert into t(k) values (3)")
+		is.Equal(t, "committed", e.What, e.Error)
+
+		e, _ = k.sql("select k, v from t order by k")
+		is.Equal(t, "served", e.What, e.Error)
+		sum := fmt.Sprint("integer:", n+1)
+		is.EqualSlice(t, []string{"integer:1 " + sum, "integer:2 " + sum, "integer:3 " + sum}, values(e.Rows))
+	})
+
 	t.Run("should cut long text and blob cells and cap the rows of a select while counting them all", func(t *testing.T) {
 		k := served(t, 7)
 
