@@ -515,6 +515,43 @@ func TestPrepare(t *testing.T) {
 			is.Error(t, s4ql.ErrNotServing, failed(t, err))
 		}
 	})
+
+	t.Run("should fail with the error of a context that has ended, on a connection and in a transaction", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, t1)
+		conn, err := db.Conn(t.Context())
+		is.NotError(t, err)
+		defer func() { is.NotError(t, conn.Close()) }()
+		tx := begin(t, db, nil)
+
+		canceled, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		_, err = conn.PrepareContext(canceled, select1)
+		is.Error(t, context.Canceled, failed(t, err))
+		is.True(t, strings.HasPrefix(err.Error(), "s4ql: "), err.Error())
+		is.True(t, !errors.Is(err, driver.ErrBadConn), err.Error())
+
+		_, err = tx.PrepareContext(canceled, select1)
+		is.Error(t, context.Canceled, failed(t, err))
+		is.True(t, !errors.Is(err, driver.ErrBadConn), err.Error())
+
+		// What the text alone decides is still reported before checking the context.
+		_, err = conn.PrepareContext(canceled, "selec * from t1")
+		is.Equal(t, `near "selec": syntax error`, failed(t, err).Error())
+		_, err = conn.PrepareContext(canceled, "select * from t1 group by v1")
+		is.Equal(t, "GROUP BY clause (at offset 17)", notSupported(t, err))
+
+		// Preparing with a live context still works on both the connection and the transaction.
+		s, err := conn.PrepareContext(t.Context(), select1)
+		is.NotError(t, err)
+		is.NotError(t, s.Close())
+		ts, err := tx.PrepareContext(t.Context(), select1)
+		is.NotError(t, err)
+		is.NotError(t, ts.Close())
+		is.NotError(t, tx.Rollback())
+	})
 }
 
 // insertParameter is the insert of slice 2, whose value is its one parameter.
@@ -738,6 +775,10 @@ func TestParameters(t *testing.T) {
 			{arg: uint(9223372036854775808), want: "argument 1 of type uint, whose value does not fit a signed 64-bit integer"},
 			{arg: new(uint(18446744073709551615)), want: "argument 1 of type *uint, whose value does not fit a signed 64-bit integer"},
 			{arg: uintptr(9223372036854775808), want: "argument 1 of type uintptr, whose value does not fit a signed 64-bit integer"},
+			{arg: sql.Null[uint]{V: 1 << 63, Valid: true}, want: "argument 1 of type sql.Null[uint], whose value does not fit a signed 64-bit integer"},
+			{arg: sql.Null[uintptr]{V: 1 << 63, Valid: true}, want: "argument 1 of type sql.Null[uintptr], whose value does not fit a signed 64-bit integer"},
+			{arg: sql.Null[*uint]{V: new(uint(1 << 63)), Valid: true}, want: "argument 1 of type sql.Null[*uint], whose value does not fit a signed 64-bit integer"},
+			{arg: new(sql.Null[uint]{V: 1 << 63, Valid: true}), want: "argument 1 of type *sql.Null[uint], whose value does not fit a signed 64-bit integer"},
 			{arg: struct{}{}, want: "argument 1 of type struct {}, which database/sql cannot convert"},
 			{arg: failingValuer{}, want: "argument 1 of type s4ql_test.failingValuer, which database/sql cannot convert"},
 			{arg: sql.Named("v", 1), want: `the named argument "v"`},
@@ -758,6 +799,23 @@ func TestParameters(t *testing.T) {
 		is.True(t, !strings.Contains(err.Error(), "4815162342"), err.Error())
 		is.EqualSlice(t, []int64{}, values(t, db, select1))
 		is.Equal(t, 1, len(commits(t, w)))
+	})
+
+	t.Run("should take valid in-range sql.Null[uint], invalid sql.Null[uint] as NULL, and sql.Null of a driver.Valuer", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, "create table nu (k int primary key, v int) strict, without rowid")
+
+		_, err := db.ExecContext(t.Context(), "insert into nu (k, v) values (1, ?)", sql.Null[uint]{V: 7, Valid: true})
+		is.NotError(t, err)
+		_, err = db.ExecContext(t.Context(), "insert into nu (k, v) values (2, ?)", sql.Null[uint]{V: 1 << 63, Valid: false})
+		is.NotError(t, err)
+		_, err = db.ExecContext(t.Context(), "insert into nu (k, v) values (3, ?)", sql.Null[bigValuer]{V: bigValuer(1 << 63), Valid: true})
+		is.NotError(t, err)
+		_, err = db.ExecContext(t.Context(), "insert into nu (k, v) values (4, ?)", (*sql.Null[uint])(nil))
+		is.NotError(t, err)
+
+		is.Equal(t, "k INT, v INT: 1 7; 2 <nil>; 3 15; 4 <nil>", rowsText(t, db, "select k, v from nu order by k"))
 	})
 
 	t.Run("should annotate the commit with the text alone, and give the same rows from an empty cache after a restart", func(t *testing.T) {
@@ -4233,7 +4291,7 @@ func TestStop(t *testing.T) {
 		for _, rows := range append(more, rows) {
 			is.True(t, !rows.Next())
 			stopped(rows.Err())
-			_ = rows.Close()
+			is.NotError(t, rows.Close())
 		}
 
 		// What the text alone decides does not depend on the instance.
@@ -4243,8 +4301,13 @@ func TestStop(t *testing.T) {
 		notSupported(t, err)
 		_, err = db.PrepareContext(t.Context(), "selec")
 		is.Equal(t, `near "selec": syntax error`, failed(t, err).Error())
-		// A text that passes the check is prepared on the instance, and gets the stop.
+		// A text that passes the check is prepared on the instance, and gets the stop, also with a
+		// canceled context.
 		_, err = db.PrepareContext(t.Context(), select1)
+		stopped(err)
+		canceled, cancel := context.WithCancel(t.Context())
+		cancel()
+		_, err = conn.PrepareContext(canceled, select1)
 		stopped(err)
 
 		// What the text and the arguments decide does not either, and a statement with arguments that
@@ -4264,7 +4327,7 @@ func TestStop(t *testing.T) {
 		// Recovery is a normal start: the application closes the database and opens it again, and
 		// the insert is there if and only if it was acknowledged.
 		is.NotError(t, conn.Close())
-		_ = db.Close()
+		is.NotError(t, db.Close())
 		// The close has closed the cache, with the reader of every connection.
 		is.Equal(t, 0, vfs.OpenFiles())
 		vfs.Fail(faultvfs.Fault{})

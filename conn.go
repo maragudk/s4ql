@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -479,13 +480,17 @@ func (c *conn) count(res engine.Result) {
 // syntax error and with "not supported", which the text alone decides: the check reads no table,
 // and does not need the instance to serve. A text of several statements is not supported, as a
 // second statement: a prepared statement holds one. On a text that passes the check, it fails on an
-// instance that has stopped, as [connector.failed] says.
+// instance that has stopped, as [connector.failed] says, and then with the error of ctx if ctx has
+// ended.
 func (c *conn) PrepareContext(ctx context.Context, query string) (driver.Stmt, error) {
 	if err := check(query); err != nil {
 		return nil, err
 	}
 	if err := c.c.failed(ctx); err != nil {
 		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, c.c.public(ctx, err)
 	}
 	return &prepared{conn: c, query: query}, nil
 }
@@ -585,15 +590,35 @@ type unconverted struct {
 // errOverflow is the error of an unsigned integer above the largest int64.
 var errOverflow = errors.New("s4ql: an unsigned integer that does not fit a signed 64-bit integer")
 
-// overflows reports whether v is an unsigned integer above the largest int64, or a pointer to one,
-// which [driver.DefaultParameterConverter] would turn into a negative int64 for every unsigned kind
-// but uint64. A [driver.Valuer] gives its own value, and is not one.
+// isSQLNull reports whether t is an instantiation of [database/sql.Null].
+func isSQLNull(t reflect.Type) bool {
+	return t.Kind() == reflect.Struct && t.PkgPath() == "database/sql" && strings.HasPrefix(t.Name(), "Null[")
+}
+
+// overflows reports whether v is an unsigned integer above the largest int64, or a pointer or
+// [database/sql.Null] wrapping one, which [driver.DefaultParameterConverter] would turn into a
+// negative int64 for every unsigned kind but uint64. Another [driver.Valuer] gives its own value,
+// and is not one.
 func overflows(v any) bool {
 	for {
+		rv := reflect.ValueOf(v)
+		if !rv.IsValid() {
+			return false
+		}
+		if isSQLNull(rv.Type()) {
+			if !rv.FieldByName("Valid").Bool() {
+				return false
+			}
+			v = rv.FieldByName("V").Interface()
+			continue
+		}
+		if rv.Kind() == reflect.Pointer && !rv.IsNil() && isSQLNull(rv.Elem().Type()) {
+			v = rv.Elem().Interface()
+			continue
+		}
 		if _, ok := v.(driver.Valuer); ok {
 			return false
 		}
-		rv := reflect.ValueOf(v)
 		switch rv.Kind() {
 		case reflect.Pointer:
 			if rv.IsNil() {
