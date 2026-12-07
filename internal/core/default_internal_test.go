@@ -156,8 +156,7 @@ func TestDefaultSQL(t *testing.T) {
 		}
 		_, ok := parseDefault(stored(hex.EncodeToString(negations(format.MaxExpressionDepth-1))), s4qlpb.Type_TYPE_INT)
 		is.True(t, ok, "a tree as deep as the limit")
-		// A node deeper than the limit, and a tree that is nested deeper than Protocol Buffers decodes,
-		// which is refused before anything goes down it.
+		// A node deeper than the limit, and twice as deep.
 		for _, n := range []int{format.MaxExpressionDepth, 2 * format.MaxExpressionDepth} {
 			_, ok = parseDefault(stored(hex.EncodeToString(negations(n))), s4qlpb.Type_TYPE_INT)
 			is.True(t, !ok, fmt.Sprint("a tree of ", n, " negations"))

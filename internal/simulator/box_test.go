@@ -286,7 +286,7 @@ func TestEngine_box(t *testing.T) {
 		k := served(t, 3)
 
 		// A sum of ones is one node deeper for each +, and the statement is as long as the box takes,
-		// or one character shorter.
+		// or one character shorter. The default is beside the key, so that an insert computes it.
 		prefix, suffix := "create table t(k int primary key,v int default(", "))strict,without rowid"
 		n := (1000 - len(prefix) - len(suffix) - 1) / 2
 		src := prefix + "1" + strings.Repeat("+1", n) + suffix

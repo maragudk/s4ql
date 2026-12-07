@@ -334,8 +334,7 @@ func TestUnmarshalDefault(t *testing.T) {
 		// that the decoder takes.
 		for depth := format.MaxExpressionDepth + 1; depth <= 1050; depth++ {
 			_, err := format.UnmarshalDefault(s4qlpb.Type_TYPE_INT, marshal(chain(depth)))
-			is.Error(t, format.ErrMalformed, err)
-			is.True(t, !strings.Contains(err.Error(), "nested deeper"), err.Error())
+			assertRefusal(t, err, format.ErrMalformed, "is deeper than 1000 nodes")
 		}
 	})
 

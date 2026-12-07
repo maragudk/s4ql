@@ -84,9 +84,10 @@ func defaultTables() []*s4qlpb.CreateTable {
 // and never computes: one with a tree on its primary key and on columns of every type that a tree
 // has, with every operator and every function, an operand of -0.0, which stays, each of the odd
 // texts as an operand, and a blob of every byte value as an argument, beside a literal default and
-// a column without one; one whose key of two columns has a tree on both; and goqite's table, whose
-// defaults call strftime and randomblob, beside randomblob of the largest length and strftime of a
-// format that gives NULL, on columns that take NULL. [limitTables] are apart from them.
+// a column without one; one whose key of two columns has a tree on both; one with a tree of
+// [format.MaxExpressionNodes] nodes, the most that the commit format allows; and goqite's table,
+// whose defaults call strftime and randomblob, beside randomblob of the largest length and strftime
+// of a format that gives NULL, on columns that take NULL. [deepTables] are apart from them.
 func expressionTables() []*s4qlpb.CreateTable {
 	add, subtract, multiply, divide := s4qlpb.Operator_OPERATOR_ADD, s4qlpb.Operator_OPERATOR_SUBTRACT, s4qlpb.Operator_OPERATOR_MULTIPLY, s4qlpb.Operator_OPERATOR_DIVIDE
 	negate, concatenate := s4qlpb.Operator_OPERATOR_NEGATE, s4qlpb.Operator_OPERATOR_CONCATENATE
@@ -112,23 +113,6 @@ func expressionTables() []*s4qlpb.CreateTable {
 	keyed.SetPrimaryKey([]uint32{1, 0})
 	withExpression(withExpression(keyed, 0, operation(subtract, constant(4), constant(7))), 1, operation(concatenate, constant("b"), constant("a")))
 
-	goqite := typedTable("x_goqite", s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_BLOB,
-		s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_BLOB, s4qlpb.Type_TYPE_TEXT)
-	withExpression(withExpression(withExpression(withExpression(goqite, 0, goqiteRandomID()), 1, goqiteTime()), 2, goqiteTime()), 5, goqiteTime())
-	withDefault(withDefault(goqite, 6, 0), 7, 0)
-	withExpression(withExpression(goqite, 8, call(s4qlpb.Function_FUNCTION_RANDOMBLOB, constant(math.MaxInt64))), 9, call(s4qlpb.Function_FUNCTION_STRFTIME, constant("%Q")))
-	nullableTable(goqite, 8, 9)
-	return []*s4qlpb.CreateTable{every, keyed, goqite}
-}
-
-// limitTables are tables with a default at each limit of the commit format: a tree that is
-// [format.MaxExpressionDepth] nodes deep, and one of [format.MaxExpressionNodes] nodes.
-func limitTables() []*s4qlpb.CreateTable {
-	add, multiply, negate := s4qlpb.Operator_OPERATOR_ADD, s4qlpb.Operator_OPERATOR_MULTIPLY, s4qlpb.Operator_OPERATOR_NEGATE
-	deep := constant(1)
-	for range format.MaxExpressionDepth - 1 {
-		deep = operation(add, deep, constant(1))
-	}
 	var wide func(nodes int) *s4qlpb.Expression
 	wide = func(nodes int) *s4qlpb.Expression {
 		if nodes == 1 {
@@ -140,7 +124,28 @@ func limitTables() []*s4qlpb.CreateTable {
 		}
 		return operation(multiply, wide(left), wide(nodes-1-left))
 	}
-	return []*s4qlpb.CreateTable{withExpression(withExpression(typedTable("x_limits", s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_INT), 0, deep), 1, operation(negate, wide(format.MaxExpressionNodes-1)))}
+	widest := withExpression(typedTable("x_wide", s4qlpb.Type_TYPE_INT), 0, operation(negate, wide(format.MaxExpressionNodes-1)))
+	goqite := typedTable("x_goqite", s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_BLOB,
+		s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_BLOB, s4qlpb.Type_TYPE_TEXT)
+	withExpression(withExpression(withExpression(withExpression(goqite, 0, goqiteRandomID()), 1, goqiteTime()), 2, goqiteTime()), 5, goqiteTime())
+	withDefault(withDefault(goqite, 6, 0), 7, 0)
+	withExpression(withExpression(goqite, 8, call(s4qlpb.Function_FUNCTION_RANDOMBLOB, constant(math.MaxInt64))), 9, call(s4qlpb.Function_FUNCTION_STRFTIME, constant("%Q")))
+	nullableTable(goqite, 8, 9)
+	return []*s4qlpb.CreateTable{every, keyed, widest, goqite}
+}
+
+// deepTables are tables with a default as deep as the commit format allows,
+// [format.MaxExpressionDepth] nodes, of operations and of calls.
+func deepTables() []*s4qlpb.CreateTable {
+	deep := constant(1)
+	for range format.MaxExpressionDepth - 1 {
+		deep = operation(s4qlpb.Operator_OPERATOR_ADD, deep, constant(1))
+	}
+	calls := constant("a")
+	for range format.MaxExpressionDepth - 1 {
+		calls = call(s4qlpb.Function_FUNCTION_LOWER, calls)
+	}
+	return []*s4qlpb.CreateTable{withExpression(withExpression(typedTable("x_deep", s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_TEXT), 1, deep), 2, calls)}
 }
 
 // storedTable is ct as the database stores it: a copy in which a default of -0.0 is 0.0.
@@ -225,8 +230,8 @@ func TestTx_CreateTable_defaults(t *testing.T) {
 		giveBack(t, defaultTables)
 	})
 
-	t.Run("should give back a default at each limit of the commit format exactly, as every other default", func(t *testing.T) {
-		giveBack(t, limitTables)
+	t.Run("should give back a default as deep as the commit format allows exactly, as every other default", func(t *testing.T) {
+		giveBack(t, deepTables)
 	})
 
 	t.Run("should not fill in a default: refuse a row without a value for every column, and store an explicit NULL as NULL", func(t *testing.T) {
@@ -344,6 +349,7 @@ func TestTx_CreateTable_defaults(t *testing.T) {
 		for range 100_000 {
 			unbounded = operation(s4qlpb.Operator_OPERATOR_NEGATE, unbounded)
 		}
+		var other int
 		for name, test := range map[string]struct {
 			e   *s4qlpb.Expression
 			why string
@@ -357,11 +363,10 @@ func TestTx_CreateTable_defaults(t *testing.T) {
 				is.True(t, strings.Contains(err.Error(), test.why), name, err.Error())
 				_, err = tx.Table(t.Context(), "t")
 				is.Error(t, core.ErrNoTable, err, name)
+				other++
+				is.NotError(t, tx.CreateTable(t.Context(), withDefault(typedTable(fmt.Sprint("u", other), s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_INT), 1, nil)), name)
 			})
 		}
-		write(t, d, func(tx *core.Tx) {
-			is.NotError(t, tx.CreateTable(t.Context(), withDefault(typedTable("u", s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_INT), 1, nil)))
-		})
 		is.True(t, !strings.Contains(read(t, d), "t("), "a refused table is there")
 	})
 

@@ -350,11 +350,10 @@ const MaxExpressionNodes = 10_000
 
 // MaxExpressionDepth is the most nodes that the tree of an [s4qlpb.Expression] of a commit object is
 // deep, where a literal alone is 1 deep. A reader and the writer refuse a deeper one as malformed.
-// It is SQLite's limit on the depth of an expression, SQLITE_MAX_EXPR_DEPTH at its default, which
-// SQLite counts in the same way: a tree is never deeper than the expression that it is stored for,
-// so no default that SQLite takes is refused for its depth. A tree is read, checked, and computed by
-// recursion, so the bound also bounds the call stack of each of those, as
-// [MaxExpressionNodes] bounds their work.
+// It is SQLite's limit on the depth of an expression, SQLITE_MAX_EXPR_DEPTH at its default, so that
+// a default is never refused for a depth that SQLite takes. A tree is read, checked, and computed by
+// recursion, so the bound also bounds the call stack of each of those, as [MaxExpressionNodes]
+// bounds their work.
 const MaxExpressionDepth = 1000
 
 // valueType of the values of an expression, by SQLite's storage classes. The zero value is no type.
