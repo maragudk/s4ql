@@ -1,4 +1,4 @@
-Conversation trace saved by fabrik on request, 2026-12-07 10:06 UTC. Session f1343515-adca-4ca0-9eb0-f507768f8fc7.
+Conversation trace saved by fabrik on request, 2026-12-07 10:21 UTC. Session f1343515-adca-4ca0-9eb0-f507768f8fc7.
 
 ❯ This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.
   
@@ -349,3 +349,248 @@ Conversation trace saved by fabrik on request, 2026-12-07 10:06 UTC. Session f13
   **One thing went against your guidance:** a builder's self-review ran `agy` on Friday, because my brief for that round left out the limit. It read a diff of this public repository and changed nothing. Every brief since names the allowed reviewers.
   
   The question I have for you first: is the new part of the commit format in #323 and #326 as you want it? I can show it again in one block if you want to read it here.
+
+❯ exported trace
+
+  (used Bash ×2)
+
+⏺ The export is committed as `docs/conversations/2026-12-04-in-with-a-list.txt` (c33fe727). It is a new file, because it starts after Friday's compaction and overlaps no earlier export.
+  
+  The builder that lands `in` with a list (#327) on the new `main` is still running.
+  
+  Still open for you: is the new part of the commit format in #323 and #326 as you want it?
+
+❯ I'm moving your session to a new host. Anything that isn't in the trace, or can the new session pick up from there?
+
+  (used Bash)
+
+⏺ Mostly yes: the trace opens with a full summary of state and standing guidance, and everything else is in the repo or on GitHub. Four things are not.
+  
+  1. **A running builder.** It is landing `in` with a list (#327) and dies with this session. It has pushed the merge of `main` (head 13cb6f03) and CI is running. Either move after it reports, or the new session checks #327's checks and merges it.
+  
+  2. **Review files on this host only.** 24 reviews and notes sit in `/Volumes/990/s4ql/`, outside the repo. Their findings are recorded in `docs/todo/`, but the full texts are not. The ones for the two open pull requests (#323, #326) matter most. There is also an old state note of mine, `lead-state-2026-11-26.md`.
+  
+  3. **Guidance that lives only in the trace, not in `AGENTS.md`.** The new session must read the summary at the top of `docs/conversations/2026-12-04-in-with-a-list.txt`. It holds, among others: no `agy`, no interaction with outside projects without your approval, the 90% usage backstop, one-at-a-time, and that the site and Bluesky belong to another session.
+  
+  4. **This exchange.** The export was taken before it, so export once more just before you move.
+  
+  Host-specific things carry over by `AGENTS.md`: scratch goes to `~/scratch/s4ql/` off the Mac Mini, and the `fseventsd` rule applies only here. The `.env` for the bucket tests is not in the repo.
+  
+  Shall I commit the review files to `docs/research/` before the move?
+
+❯ <command-message>fabrik:one-at-a-time</command-message>
+  <command-name>/fabrik:one-at-a-time</command-name>
+
+  (used Bash)
+
+⏺ First of four: **a builder is running and dies with this session.**
+  
+  It is landing `in` with a list (#327). It has pushed the merge of `main`, and CI is at 3 of 30 checks. Nothing is lost if it dies: the branch is on GitHub, and a new session only has to wait for the checks and merge.
+  
+  Do you move now, or wait until it has merged?
+
+❯ Let's wait for it
+
+⏺ Waiting. I tell you when #327 is merged, and then we go to the second of the four.
+
+❯ We can do that in parallel
+
+⏺ Second of four: **24 review files and notes exist only on this host**, in `/Volumes/990/s4ql/`, outside the repo.
+  
+  They are the full texts of the independent reviews since 30 November. Their findings are recorded in `docs/todo/`, so nothing is lost for the work, but the reasoning and the planted-fault tables are only there. Two of them belong to the open pull requests #323 and #326.
+  
+  Shall I commit them all to `docs/research/` before the move?
+
+❯ Yeah, and why did they end up there in the first place?
+
+  (used Bash ×3)
+
+⏺ Done: 21 reviews are in `docs/research/reviews/`, indexed in the research README (4685732e).
+  
+  **Why they were outside:** my doing. A reviewer may not commit to the branch it reviews, so my briefs had it write the full text to the scratch disk for the fix builder to read. I treated the text as scratch and never moved it. When you said on 3 December to keep research in the repo, I moved the two research notes, asked whether the reviews should follow, and left them when no answer came. I should have just moved them.
+  
+  Three files I left out: two are already in the repo under other names, and the third is an old running state note of mine that the traces supersede.
+  
+  From now on a review is committed to `docs/research/reviews/` when its report is in. Shall I add that to the memory entry on research?
+
+❯ Don't we already have that rule?
+
+⏺ Yes. The entry says the findings of a research sub-agent are a committed file in `docs/research/`, and a review is exactly that. I read "research" too narrowly and kept reviews out of it. No change to the memory is needed; I apply it to reviews as written.
+  
+  Ready for the third of the four?
+
+❯ Okay, what's a review in this context?
+
+⏺ An independent check of a pull request before it lands, by a fresh sub-agent that did not write the code. I use it for changes to the engine, the core, or a format.
+  
+  It gets the branch and the agreed rules, not the builder's conclusions, and does four things:
+  - hunts for a wrong answer with its own random statements against SQLite;
+  - checks every sentence of the recorded rules against the code;
+  - plants faults of its own, one at a time, and records which ones no test catches;
+  - ranks what it finds: wrong answer or broken rule, gap in the tests, minor.
+  
+  It changes nothing on the branch. Its output is a file with the findings and the table of planted faults, plus a short verdict to me. A fresh builder then fixes what was found.
+  
+  It is separate from the builder's self-review, which is the builder checking its own diff.
+
+❯ Ah, okay, I misunderstood. Do we need it in the repo?
+
+⏺ No. What lasts from a review already lands in the repo by other routes: the tests it led to are in the code, and each fix builder writes a section on the review and what was done about it into the file of its piece of work in `docs/todo/`.
+  
+  The full text adds only the working detail: the reviewer's scratch tests, and the list of what it checked and found sound. That is useful to the fix builder for a day and rarely after.
+  
+  The one cost of leaving them out: diaries and todo files name the review's path on the scratch disk, and those paths lead nowhere on the new host.
+  
+  My recommendation: take them out of the repo again, and treat a review as working material. Shall I revert the commit?
+
+❯ Did you push?
+
+⏺ Yes, to `main` (4685732e). Taking them out would be a new commit that deletes them; they stay in the history either way.
+
+❯ Delete them
+
+  (used Bash)
+
+⏺ Deleted and pushed (ec5bf46c). The directory and its line in the research README are gone; the files remain on this host's scratch disk only.
+  
+  From now on a review is working material: it stays in scratch, and what lasts goes into the tests and `docs/todo/`.
+  
+  Ready for the third of the four?
+
+❯ So we have no rules for keeping reviews now?
+
+⏺ Right, none written. The practice is only in my briefs: the fix builder records the review's findings and what was done about them in its file in `docs/todo/`.
+  
+  And the research entry in the memory is now ambiguous, since I just read it as covering reviews.
+  
+  I propose one sentence added to that entry: an independent review of a pull request is working material and stays in scratch; its findings and what was done about them go into the tests and the file of the piece of work in `docs/todo/`.
+  
+  Shall I add it?
+
+❯ Yes, add it
+
+  (used Bash ×2, Read, Edit)
+
+⏺ Added to the research entry in the memory and pushed (726f9a41): a review is working material and stays in scratch; its findings go into the tests and `docs/todo/`.
+  
+  Ready for the third of the four?
+
+❯ yes
+
+⏺ Third of four: **some of your standing guidance lives only in the trace, not in `AGENTS.md`.**
+  
+  A new session that reads only `AGENTS.md` would miss these:
+  - no `agy`, and a codex run that its service declines stays declined;
+  - no interaction with outside projects (SQLite, mattn, Tigris, Hegel, and so on) without your approval;
+  - the site, the simulator, and Bluesky belong to another session, and I do not post;
+  - the 90% weekly usage backstop;
+  - the only `sudo` is the `fseventsd` restart;
+  - one-at-a-time pacing.
+  
+  They are all in the summary at the top of `docs/conversations/2026-12-04-in-with-a-list.txt`, so a new session that reads it has them.
+  
+  Is reading that summary enough, or do you want some of these in the memory?
+
+❯ What trace?
+
+⏺ The exported conversation. When you ran `/export-trace` earlier today, fabrik saved this session's conversation since Friday's compaction to a file, and I committed it as `docs/conversations/2026-12-04-in-with-a-list.txt`.
+  
+  It opens with the summary that the harness wrote at that compaction: the state of the work, every message of yours, and the list of standing guidance. That summary is what I mean. It is the only place where the six items above are written down together.
+
+❯ <command-message>fabrik:one-at-a-time</command-message>
+  <command-name>/fabrik:one-at-a-time</command-name>
+
+⏺ First of the six: **no `agy`.**
+  
+  You told me not to use it, and that a codex run its service declines stays declined. The memory's entry on second opinions does not say so, and a builder ran `agy` on Friday because of that gap.
+  
+  Shall I add it to that entry?
+
+❯ /reload-plugins
+
+❯ Actually, agy and codex are now part of the second-opinion and code-review skills, that's probably why
+
+⏺ That explains it: the builder followed the skill's default panel, which my brief did not narrow.
+  
+  Then the question is whether your "no `agy`" still holds here. Does it, or may builders and I use the skills' panel as it is now?
+
+❯ I don't understand your question
+
+⏺ Sorry. Plainly:
+  
+  Some time ago you told me not to run `agy` in this project. I have kept to that since, and I tell my builders the same.
+  
+  Now the code-review skill runs `agy` by default. So the two conflict, and I need to know which wins:
+  
+  - **The old instruction stands:** I keep telling every builder "no `agy`".
+  - **It is lifted:** builders use the skill as it ships, `agy` included.
+  
+  Which one?
+
+❯ I can't remember that instruction. Don't mention it anywhere, follow the skill instructions
+
+⏺ Understood: lifted. I add nothing to the memory, and builders and I follow the skills as they ship.
+  
+  Second of the six: **no interaction with outside projects without your approval.** You said "don't interact with the project without my explicit approval first", about SQLite, mattn, Tigris, Hegel, goqite, and the like: read only, no issues, comments, stars, or messages. It is not in the memory.
+  
+  Shall I add it?
+
+❯ Yes, that should definitely be in memory
+
+  (used Bash ×2)
+
+⏺ Added and pushed (b0f3b5b5): outside projects are read only without your approval, goqite and glue included, and briefs for sub-agents say so.
+  
+  Third of the six: **the site, the simulator, and Bluesky belong to another session.** The memory says maragubot posts on Bluesky and updates the site's roadmap, but not that a separate session does this and that I, the lead, keep out of `site/` and `internal/simulator` and do not post.
+  
+  Shall I add that to the memory?
+
+❯ No, because every session would read that.
+
+⏺ Right, the memory is shared by every session, the site's included. It stays in the trace only.
+  
+  Fourth of the six: **the 90% weekly usage backstop.** At 90% I start nothing new, let running agents finish, and tell you. You set it last week with your last Fable reset.
+  
+  Does it still hold this week, and does it belong in the memory?
+
+❯ No and no
+
+⏺ Dropped: no backstop this week, and nothing in the memory. I still look at usage before a larger round of agents.
+  
+  Fifth of the six: **the only `sudo` is the `fseventsd` restart.** On checking, the memory already says this in its entry on `fseventsd`, so there is nothing to add.
+  
+  Ready for the sixth?
+
+❯ yes
+
+⏺ Sixth of the six: **one-at-a-time pacing.** It is active here because you invoked the skill, and a new session starts without it.
+  
+  Do you invoke it yourself in the new session, or do you want it in the memory as how every session talks to you?
+
+❯ Yeah, I invoke that myself
+
+⏺ That settles the six, and with them the third of the four.
+  
+  Fourth of four: **this exchange is not in the export.** The trace was saved before you asked about the move, so the decisions since are missing from it: reviews stay in scratch, `agy` is allowed again, the backstop is gone.
+  
+  Run `/export-trace` once more just before you move, and I commit it.
+
+❯ Cool. Thank you for your work. Anything you'd like to add before I shut down your session?
+
+  (used Bash)
+
+⏺ One thing: **#327 has not merged yet.** It is at 28 of 30 checks, and its builder dies with this session. You said to wait for it, so hold the shutdown a few minutes, or let the new session merge it once the last two checks pass.
+  
+  Everything else is pushed, and nothing local is uncommitted. Thank you too.
+
+❯ Oh, we'll wait for that.
+
+⏺ Waiting. I tell you as soon as it is merged.
+
+  (used Bash)
+
+⏺ **`in` with a list is merged** (#327, 18d5b947). All 30 checks passed on the new `main`, and merging `main` in needed no fix.
+  
+  I confirmed the merge, pulled `main`, and removed the builder's worktree and branches. Nothing of mine is running and nothing local is unpushed.
+  
+  You can run `/export-trace` now, and I commit it as the last thing before the move.
