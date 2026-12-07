@@ -3,7 +3,6 @@ package engine
 import (
 	"cmp"
 	"context"
-	"errors"
 	"iter"
 	"slices"
 
@@ -51,9 +50,6 @@ import (
 // at its place in the select list, and its value is computed once, before the first row, as
 // [build.compute] says, and given in every row.
 
-// tooMany is the message of [tooManyResults].
-const tooMany = "too many columns in result set"
-
 // maxResultColumns is SQLite's limit on the number of result columns in a select list and the
 // number of terms in an ORDER BY clause.
 const maxResultColumns = 2000
@@ -84,23 +80,23 @@ func tooManyResults(p *Project, width int) error {
 		n = width
 	}
 	if n > maxResultColumns {
-		return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: tooMany, Offset: -1}
+		return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "too many columns in result set", Offset: -1}
 	}
 	return nil
 }
 
 // withoutTable: the rows of the projection n of the rows of v, which are one row of no values, of a
 // select without FROM. It checks in SQLite's order: `too many columns in result set` above 2,000
-// result columns, a `*` counting as none; then the errors of the tables of its subqueries of EXISTS,
-// in the order of the text, as [subqueries.tables] gives them; then `no tables specified` for a `*`
-// anywhere in the list, which SQLite gives as it expands the list, and which its `no such table` of
-// a subquery replaces, since SQLite expands them after it, and its `too many columns in result set`
-// of a subquery does not; then `no such column` for the first name
-// in the text, of [Project.Columns] or, in [Project.Results], as [newResultList] gives it on a table
-// of no columns; then the lengths and the types of the list, as for a select with FROM, and the order
-// under the LIMIT of each subquery, as [totalOrder] says. Each value is computed as there: a literal
-// or a parameter alone here, the subqueries of EXISTS here, after every check, and an expression when
-// the row is given. What the subqueries read is not recorded, since the statement has no scan.
+// result columns, a `*` counting as none; then, with a `*` anywhere in the list, the table of the
+// first subquery of EXISTS only (without its column limit), whose `no such table` replaces `no
+// tables specified`, and otherwise `no tables specified`; without a `*`, the errors of the tables of
+// all subqueries of EXISTS, in the order of the text, as [subqueries.tables] gives them; then `no
+// such column` for the first name in the text, of [Project.Columns] or, in [Project.Results], as
+// [newResultList] gives it on a table of no columns; then the lengths and the types of the list, as
+// for a select with FROM, and the order under the LIMIT of each subquery, as [totalOrder] says. Each
+// value is computed as there: a literal or a parameter alone here, the subqueries of EXISTS here,
+// after every check, and an expression when the row is given. What the subqueries read is not
+// recorded, since the statement has no scan.
 func (b build) withoutTable(ctx context.Context, n *Project, v *Values) (source, error) {
 	if len(v.Rows) != 1 || len(v.Rows[0]) != 0 {
 		return nil, internalError("a projection of values other than one row of none")
@@ -112,15 +108,23 @@ func (b build) withoutTable(ctx context.Context, n *Project, v *Values) (source,
 	for _, c := range n.Results {
 		star = star || c.Star
 	}
-	if err := b.subs.tables(ctx, b.r, nil); err != nil {
-		var e *sqlerr.Error
-		if !star || !errors.As(err, &e) || e.Message != tooMany {
-			return nil, err
+	if star {
+		if b.subs != nil && len(b.subs.list) > 0 {
+			name := b.subs.list[0].table.Table.Value
+			t, err := b.r.table(ctx, name)
+			if err != nil {
+				return nil, err
+			}
+			if t == nil {
+				return nil, noSuchTable(name)
+			}
 		}
+		return nil, noTablesSpecified()
+	}
+	if err := b.subs.tables(ctx, b.r, nil); err != nil {
+		return nil, err
 	}
 	switch {
-	case star:
-		return nil, noTablesSpecified()
 	case len(n.Columns) > 0:
 		return nil, noSuchResultColumn(n.Columns[0])
 	case n.Results == nil:
