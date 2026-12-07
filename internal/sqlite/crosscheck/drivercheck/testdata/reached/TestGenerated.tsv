@@ -4243,3 +4243,327 @@ upserts	27	9	write transaction: rows left open
 upserts	27	9	write transaction: rows of RETURNING left open
 upserts	20	6	write transaction: select ok with rows after a write of the transaction
 upserts	3	1	write transaction: select while rows are open
+selectlist	442	147	begin ok
+selectlist	332	110	call begin
+selectlist	29	9	call begin in a transaction
+selectlist	6	2	call begin read-only in a transaction
+selectlist	1684	561	call exec
+selectlist	817	272	call exec with arguments
+selectlist	749	249	call prepare, exec
+selectlist	395	131	call prepare, exec several times
+selectlist	189	63	call prepare, exec several times with arguments
+selectlist	347	115	call prepare, exec with arguments
+selectlist	353	117	call prepare, query
+selectlist	210	70	call prepare, query with arguments
+selectlist	611	203	call query
+selectlist	322	107	call query row
+selectlist	200	66	call query row with arguments
+selectlist	381	127	call query with arguments
+selectlist	61	20	createindex already exists
+selectlist	22	7	createindex attempt to write a readonly database
+selectlist	4	1	createindex no such column
+selectlist	60	20	createindex no such table
+selectlist	98	32	createindex ok
+selectlist	13	4	createindex there is already a table named
+selectlist	224	74	createtable already exists
+selectlist	3	1	createtable no rows
+selectlist	215	71	createtable ok
+selectlist	3	1	createtable there is already an index named
+selectlist	6	2	dropindex attempt to write a readonly database
+selectlist	97	32	dropindex no such index
+selectlist	19	6	dropindex ok
+selectlist	61	20	droptable no such table
+selectlist	61	20	droptable ok
+selectlist	306	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+selectlist	22	=	excused: a LIMIT whose ORDER BY can tie, checked against s4ql's rule
+selectlist	32	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+selectlist	7	=	excused: a select, an update, a delete, a create index, an upsert, or an insert with RETURNING with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked against the pinned build's error
+selectlist	22	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+selectlist	40	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+selectlist	286	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+selectlist	1	=	excused: a statement with a subquery with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked to fail on its names
+selectlist	2	=	excused: a subquery of a column of another type than the column that it is compared with, checked against s4ql's rule
+selectlist	6	=	excused: a subquery that found a second row, which s4ql fails, checked against SQLite's rows of the subquery
+selectlist	99	=	excused: a value of another type than its column, checked against s4ql's rule
+selectlist	65	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+selectlist	82	27	insert UNIQUE constraint failed
+selectlist	7	2	insert has no column named
+selectlist	7	2	insert no rows
+selectlist	110	36	insert no such table
+selectlist	247	82	insert ok
+selectlist	106	35	insert with a parameter UNIQUE constraint failed
+selectlist	36	12	insert with a parameter argument of a type not supported
+selectlist	184	61	insert with a parameter no such table
+selectlist	511	170	insert with a parameter ok
+selectlist	341	113	other not supported
+selectlist	11	3	reached: != on another column ok
+selectlist	12	4	reached: != on the key ok
+selectlist	12	4	reached: < on another column ok
+selectlist	50	16	reached: < on the key ok
+selectlist	20	6	reached: <= on another column ok
+selectlist	27	9	reached: <= on the key ok
+selectlist	45	15	reached: = on another column ok
+selectlist	49	16	reached: = on the key ok
+selectlist	8	2	reached: > on another column ok
+selectlist	20	6	reached: > on the key ok
+selectlist	8	2	reached: >= on another column ok
+selectlist	44	14	reached: >= on the key ok
+selectlist	7	2	reached: IS NOT NULL on another column ok
+selectlist	8	2	reached: IS NOT NULL on the key ok
+selectlist	10	3	reached: IS NULL on another column ok
+selectlist	17	5	reached: IS NULL on the key ok
+selectlist	58	19	reached: LIMIT by an argument ok
+selectlist	4	1	reached: LIMIT that cuts
+selectlist	20	6	reached: LIMIT under an ORDER BY that can tie not supported
+selectlist	3	1	reached: LIMIT with an argument that is a blob not supported
+selectlist	3	1	reached: LIMIT with an argument that is a real not supported
+selectlist	18	6	reached: LIMIT without ORDER BY not supported
+selectlist	5	1	reached: NULL argument into a column that does not take NULL NOT NULL constraint failed
+selectlist	10	3	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
+selectlist	55	18	reached: NULL argument into a column that takes NULL ok
+selectlist	12	4	reached: NULL literal into a column that does not take NULL NOT NULL constraint failed
+selectlist	24	8	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
+selectlist	12	4	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+selectlist	108	36	reached: NULL literal into a column that takes NULL ok
+selectlist	12	4	reached: NULL literal into the key NOT NULL constraint failed
+selectlist	24	8	reached: ORDER BY that gives two rows or more
+selectlist	8	2	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
+selectlist	15	5	reached: SET of NULL for a column that does not take it ok, no row found
+selectlist	7	2	reached: SET of a column that the table does not have no such column
+selectlist	5	1	reached: SET of the key NOT NULL constraint failed
+selectlist	15	5	reached: SET of the key UNIQUE constraint failed
+selectlist	13	4	reached: SET of the key ok, rows changed
+selectlist	16	5	reached: SET with a value of another type a value of another type
+selectlist	7	2	reached: SET with argument nil ok, no row found
+selectlist	9	3	reached: WHERE that gives every row of a table with rows
+selectlist	42	14	reached: WHERE that gives no row of a table with rows
+selectlist	13	4	reached: WHERE that gives some rows of a table
+selectlist	20	6	reached: WHERE that reads a get of one key ok
+selectlist	12	4	reached: WHERE that reads a scan between two bounds ok
+selectlist	8	2	reached: WHERE that reads a scan between two bounds that hold no key ok
+selectlist	9	3	reached: WHERE that reads a scan from a lower bound ok
+selectlist	28	9	reached: WHERE that reads a scan of every row ok
+selectlist	13	4	reached: WHERE that reads a scan to an upper bound ok
+selectlist	10	3	reached: WHERE that reads no row ok
+selectlist	72	24	reached: WHERE that tests a column more than once ok
+selectlist	5	1	reached: WHERE with a column in double quotes that the table does not have no such column
+selectlist	10	3	reached: WHERE with a column that the table does not have in a comparison, before other conditions no such column
+selectlist	8	2	reached: WHERE with a value of another type a value of another type
+selectlist	7	2	reached: WHERE with contradicting conditions ok
+selectlist	7	2	reached: argument NULL as *[]uint8
+selectlist	13	4	reached: argument NULL as *float64
+selectlist	16	5	reached: argument NULL as *int64
+selectlist	12	4	reached: argument NULL as *sql.NullString
+selectlist	8	2	reached: argument NULL as *string
+selectlist	15	5	reached: argument NULL as sql.NullFloat64
+selectlist	5	1	reached: argument NULL as sql.NullInt64
+selectlist	10	3	reached: argument NULL as sql.NullString
+selectlist	10	3	reached: argument NULL as sql.Null[[]uint8]
+selectlist	196	65	reached: argument []uint8
+selectlist	46	15	reached: argument empty []byte
+selectlist	43	14	reached: argument empty string
+selectlist	259	86	reached: argument float64
+selectlist	40	13	reached: argument float64 -0.0
+selectlist	508	169	reached: argument int64
+selectlist	14	4	reached: argument nil
+selectlist	258	86	reached: argument string
+selectlist	72	24	reached: comparison with a subquery ok
+selectlist	12	4	reached: comparison with argument []uint8 ok
+selectlist	5	1	reached: comparison with argument empty string ok
+selectlist	11	3	reached: comparison with argument float64 ok
+selectlist	21	7	reached: comparison with argument int64 ok
+selectlist	25	8	reached: comparison with argument string ok
+selectlist	16	5	reached: comparison with literal blob ok
+selectlist	4	1	reached: comparison with literal empty blob ok
+selectlist	11	3	reached: comparison with literal empty text ok
+selectlist	51	17	reached: comparison with literal integer ok
+selectlist	6	2	reached: comparison with literal null ok
+selectlist	4	1	reached: comparison with literal real -0.0 ok
+selectlist	33	11	reached: comparison with literal real ok
+selectlist	30	10	reached: comparison with literal text ok
+selectlist	6	2	reached: delete WHERE that reads a get of one key ok, rows changed
+selectlist	4	1	reached: delete WHERE that reads a scan to an upper bound ok, rows changed
+selectlist	7	2	reached: delete WHERE with a column in double quotes that the table does not have no such column
+selectlist	19	6	reached: delete with WHERE attempt to write a readonly database
+selectlist	62	20	reached: delete with WHERE ok, no row found
+selectlist	19	6	reached: delete with WHERE ok, rows changed
+selectlist	8	2	reached: delete with a subquery through exec ok
+selectlist	6	2	reached: delete with a subquery through prepare, exec several times ok
+selectlist	4	1	reached: delete with a subquery with two subqueries ok
+selectlist	6	2	reached: delete with a subquery: subquery of several rows
+selectlist	18	6	reached: delete with a subquery: subquery that finds no row
+selectlist	12	4	reached: delete without WHERE ok, no row found
+selectlist	9	3	reached: delete without WHERE ok, rows changed
+selectlist	32	10	reached: insert into BLOB UNIQUE constraint failed
+selectlist	8	2	reached: insert into BLOB a value of another type
+selectlist	7	2	reached: insert into BLOB attempt to write a readonly database
+selectlist	126	42	reached: insert into BLOB ok
+selectlist	47	15	reached: insert into INT UNIQUE constraint failed
+selectlist	26	8	reached: insert into INT a value of another type
+selectlist	31	10	reached: insert into INT attempt to write a readonly database
+selectlist	165	55	reached: insert into INT ok
+selectlist	24	8	reached: insert into INTEGER UNIQUE constraint failed
+selectlist	5	1	reached: insert into INTEGER a value of another type
+selectlist	34	11	reached: insert into INTEGER attempt to write a readonly database
+selectlist	97	32	reached: insert into INTEGER ok
+selectlist	59	19	reached: insert into REAL UNIQUE constraint failed
+selectlist	10	3	reached: insert into REAL a value of another type
+selectlist	63	21	reached: insert into REAL attempt to write a readonly database
+selectlist	220	73	reached: insert into REAL ok
+selectlist	26	8	reached: insert into TEXT UNIQUE constraint failed
+selectlist	37	12	reached: insert into TEXT a value of another type
+selectlist	38	12	reached: insert into TEXT attempt to write a readonly database
+selectlist	150	50	reached: insert into TEXT ok
+selectlist	4	1	reached: insert of NULL beside a value of another type a value of another type
+selectlist	8	2	reached: insert that leaves out a column that takes NULL NOT NULL constraint failed
+selectlist	43	14	reached: insert that leaves out a column that takes NULL UNIQUE constraint failed
+selectlist	8	2	reached: insert that leaves out a column that takes NULL a value of another type
+selectlist	126	42	reached: insert that leaves out a column that takes NULL ok
+selectlist	17	5	reached: insert with NULL in a column that does not take it: NOT NULL constraint failed
+selectlist	11	3	reached: insert with NULL in the key: NOT NULL constraint failed
+selectlist	9	3	reached: insert with a column that the table does not have: has no column named
+selectlist	17	5	reached: insert with a column without a value: NOT NULL constraint failed
+selectlist	8	2	reached: insert with a column without a value: attempt to write a readonly database
+selectlist	123	41	reached: insert with a list UNIQUE constraint failed
+selectlist	118	39	reached: insert with a list attempt to write a readonly database
+selectlist	505	168	reached: insert with a list ok
+selectlist	67	22	reached: insert with a value of another type in another column: a value of another type
+selectlist	7	2	reached: insert with a value of another type in the key: a value of another type
+selectlist	23	7	reached: insert with the wrong number of values:  values for 
+selectlist	18	6	reached: insert with the wrong number of values: values were supplied
+selectlist	5	1	reached: insert with two faults: NOT NULL constraint failed
+selectlist	65	21	reached: insert without a list UNIQUE constraint failed
+selectlist	55	18	reached: insert without a list attempt to write a readonly database
+selectlist	253	84	reached: insert without a list ok
+selectlist	35	11	reached: listed: EXISTS failed before any row
+selectlist	476	158	reached: listed: EXISTS gave 0
+selectlist	300	100	reached: listed: EXISTS gave 1
+selectlist	557	185	reached: listed: SQLite's error when it prepares the text
+selectlist	14	4	reached: listed: a failure at a later row
+selectlist	53	17	reached: listed: a failure at the first row
+selectlist	9	3	reached: listed: a key of the sort failed
+selectlist	145	48	reached: listed: a prepared statement run again
+selectlist	5	1	reached: listed: a scalar subquery failed before any row
+selectlist	34	11	reached: listed: a select of LIMIT 0
+selectlist	68	22	reached: listed: a select sorted by an alias of an expression
+selectlist	61	20	reached: listed: a select through Exec
+selectlist	104	34	reached: listed: a select without FROM
+selectlist	215	71	reached: listed: a write as SQLite runs it
+selectlist	39	13	reached: listed: a write in a read-only transaction
+selectlist	201	67	reached: listed: in a read-only transaction
+selectlist	525	175	reached: listed: in a write transaction
+selectlist	294	98	reached: listed: no row
+selectlist	286	95	reached: listed: refused by the rules
+selectlist	112	37	reached: listed: rows
+selectlist	326	108	reached: literal blob
+selectlist	63	21	reached: literal empty blob
+selectlist	56	18	reached: literal empty text
+selectlist	809	269	reached: literal integer
+selectlist	194	64	reached: literal null
+selectlist	577	192	reached: literal real
+selectlist	60	20	reached: literal real -0.0
+selectlist	424	141	reached: literal text
+selectlist	250	83	reached: select * of 3 columns ok
+selectlist	30	10	reached: select * with NULL ok
+selectlist	92	30	reached: select of names ok
+selectlist	8	2	reached: select of names with NULL ok
+selectlist	4	1	reached: select with a subquery through prepare, exec several times ok
+selectlist	12	4	reached: select with a subquery through prepare, query ok
+selectlist	22	7	reached: select with a subquery through query ok
+selectlist	16	5	reached: select with a subquery through query row no rows
+selectlist	14	4	reached: select with a subquery through query, rows left open ok
+selectlist	10	3	reached: select with a subquery with two subqueries ok
+selectlist	21	7	reached: select with a subquery: subquery of several rows
+selectlist	101	33	reached: statement whose subqueries each found one row or none, judged
+selectlist	15	5	reached: subquery compared by != on either side ok
+selectlist	15	5	reached: subquery compared by < on either side ok
+selectlist	12	4	reached: subquery compared by <= on either side ok
+selectlist	66	22	reached: subquery compared by = on either side ok
+selectlist	23	7	reached: subquery compared by = with its value on the left ok
+selectlist	8	2	reached: subquery compared by > on either side ok
+selectlist	14	4	reached: subquery compared by >= on either side ok
+selectlist	16	5	reached: subquery of LIMIT 0
+selectlist	8	2	reached: subquery of LIMIT 1 whose first two rows tie under its ORDER BY but for the key
+selectlist	128	42	reached: subquery of the table of its statement ok
+selectlist	85	28	reached: subquery that finds no row
+selectlist	6	2	reached: subquery that gave ErrSubqueryRows
+selectlist	16	5	reached: subquery whose first row has NULL
+selectlist	63	21	reached: subquery whose first row has a value
+selectlist	6	2	reached: table read back after an evaluation error of an update or a delete, in a transaction
+selectlist	15	5	reached: table read back after an evaluation error of an update or a delete, outside a transaction
+selectlist	879	293	reached: table read back after an update or a delete
+selectlist	12	4	reached: update WHERE that reads a get of one key ok, rows changed
+selectlist	7	2	reached: update WHERE that reads a scan of every row ok, rows changed
+selectlist	14	4	reached: update WHERE with a value of another type a value of another type
+selectlist	3	1	reached: update whose subquery gave ErrSubqueryRows
+selectlist	22	7	reached: update with WHERE attempt to write a readonly database
+selectlist	106	35	reached: update with WHERE ok, no row found
+selectlist	30	10	reached: update with WHERE ok, rows changed
+selectlist	17	5	reached: update with a subquery through exec ok
+selectlist	4	1	reached: update with a subquery through prepare, exec several times ok
+selectlist	5	1	reached: update with a subquery with two subqueries ok
+selectlist	14	4	reached: update with a subquery: subquery of several rows
+selectlist	21	7	reached: update with a subquery: subquery that finds no row
+selectlist	4	1	reached: update without WHERE ok, no row found
+selectlist	23	7	reached: update without WHERE ok, rows changed
+selectlist	6	2	reached: value on the left of = attempt to write a readonly database
+selectlist	19	6	reached: value on the left of = finds no row
+selectlist	5	1	reached: value on the left of = not supported
+selectlist	3	1	reached: value on the left of > finds no row
+selectlist	152	50	read-only transaction begin ok
+selectlist	45	15	read-only transaction commit ok on a pinned connection
+selectlist	66	22	read-only transaction commit ok through the pool
+selectlist	19	6	read-only transaction rollback ok on a pinned connection
+selectlist	22	7	read-only transaction rollback ok through the pool
+selectlist	54	18	read-only transaction: call prepare outside, exec in the transaction
+selectlist	28	9	read-only transaction: call prepare outside, query in the transaction
+selectlist	26	8	read-only transaction: call prepare, exec several times with arguments
+selectlist	22	7	read-only transaction: createtable already exists
+selectlist	24	8	read-only transaction: createtable attempt to write a readonly database
+selectlist	15	5	read-only transaction: droptable attempt to write a readonly database
+selectlist	57	19	read-only transaction: insert attempt to write a readonly database
+selectlist	30	10	read-only transaction: insert no such table
+selectlist	116	38	read-only transaction: insert with a parameter attempt to write a readonly database
+selectlist	3	1	read-only transaction: insert with a parameter while rows are open
+selectlist	12	4	read-only transaction: rows left open
+selectlist	10	3	read-only transaction: select ok with rows
+selectlist	26	8	select no rows
+selectlist	93	31	select no such table
+selectlist	229	76	select ok
+selectlist	80	26	select ok with rows
+selectlist	290	96	write transaction begin ok
+selectlist	22	7	write transaction commit ok after a create table
+selectlist	9	3	write transaction commit ok after a drop table
+selectlist	134	44	write transaction commit ok after a failed call
+selectlist	81	27	write transaction commit ok after an insert
+selectlist	95	31	write transaction commit ok on a pinned connection
+selectlist	95	31	write transaction commit ok through the pool
+selectlist	6	2	write transaction commit ok while rows are open
+selectlist	13	4	write transaction rollback ok after a create table
+selectlist	5	1	write transaction rollback ok after a drop table
+selectlist	78	26	write transaction rollback ok after a failed call
+selectlist	43	14	write transaction rollback ok after an insert
+selectlist	52	17	write transaction rollback ok on a pinned connection
+selectlist	48	16	write transaction rollback ok through the pool
+selectlist	8	2	write transaction rollback ok while rows are open
+selectlist	221	73	write transaction: call exec with arguments
+selectlist	50	16	write transaction: call prepare outside, exec in the transaction with arguments
+selectlist	38	12	write transaction: call prepare outside, query in the transaction with arguments
+selectlist	63	21	write transaction: call prepare, exec several times with arguments
+selectlist	104	34	write transaction: call prepare, exec with arguments
+selectlist	34	11	write transaction: call prepare, query with arguments
+selectlist	39	13	write transaction: call query beside the transaction
+selectlist	34	11	write transaction: call query row with arguments
+selectlist	40	13	write transaction: call query with arguments
+selectlist	297	99	write transaction: call query, rows left open
+selectlist	62	20	write transaction: createtable already exists
+selectlist	37	12	write transaction: createtable ok
+selectlist	17	5	write transaction: droptable no such table
+selectlist	14	4	write transaction: droptable ok
+selectlist	22	7	write transaction: insert UNIQUE constraint failed
+selectlist	28	9	write transaction: insert no such table
+selectlist	85	28	write transaction: insert ok
+selectlist	9	3	write transaction: insert with a parameter argument of a type not supported
+selectlist	172	57	write transaction: insert with a parameter ok
+selectlist	49	16	write transaction: rows left open
+selectlist	16	5	write transaction: select ok with rows after a write of the transaction

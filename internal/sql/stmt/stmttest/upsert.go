@@ -78,6 +78,14 @@ func UpsertClause(c stmt.Conflict) ([]stmt.Assignment, []stmt.Condition) {
 	var where []stmt.Condition
 	for _, cond := range c.Where {
 		cond.Value.Expression = upsertExpression(cond.Value.Expression)
+		if cond.List != nil {
+			list := make([]stmt.Term, len(cond.List))
+			for i, e := range cond.List {
+				e.Expression = upsertExpression(e.Expression)
+				list[i] = e
+			}
+			cond.List = list
+		}
 		if e := upsertExpression(cond.Expression); e.Kind == stmt.ExprColumn {
 			cond.Column, cond.Expression = e.Column, stmt.Expression{}
 		} else {
@@ -128,8 +136,9 @@ func UpsertSites(c stmt.Conflict) []ArithmeticSite {
 		add(a.Value.Expression, ArithmeticSite{Set: i, Where: -1})
 	}
 	for j, cond := range c.Where {
-		add(cond.Expression, ArithmeticSite{Set: -1, Where: j})
-		add(cond.Value.Expression, ArithmeticSite{Set: -1, Where: j})
+		for _, side := range sidesOf(cond) {
+			add(side, ArithmeticSite{Set: -1, Where: j})
+		}
 	}
 	return sites
 }
@@ -149,7 +158,7 @@ func UpsertSites(c stmt.Conflict) []ArithmeticSite {
 // it in a savepoint that it rolls back.
 func UpsertQuirkQuery(s *stmt.Insert, src, key string, site ArithmeticSite, n stmt.Expression, kind error, args []any) (string, []any) {
 	condition, bound := Quirk(n, kind, args)
-	if !n.HasColumn() {
+	if !n.PerRow() {
 		return "select 1 where " + condition, bound
 	}
 	guard := s.Conflict.Where
@@ -170,11 +179,19 @@ func UpsertQuirkQuery(s *stmt.Insert, src, key string, site ArithmeticSite, n st
 // UpsertConflictQuery of the upsert s of the text src, into a table whose key is the column of the
 // name key, with the arguments args: the insert of the row of s with DO NOTHING, and its arguments,
 // which changes a row, as SQLite's count of changes says, where the table has no row of the key of
-// the proposed row, and none where it has one. The caller runs it in a savepoint that it rolls back.
+// the proposed row, and none where it has one. It returns "" and nil when s has no ON CONFLICT
+// clause or args is shorter than a parameter of VALUES. The caller runs it in a savepoint that it
+// rolls back.
 func UpsertConflictQuery(s *stmt.Insert, src, key string, args []any) (string, []any) {
+	if !s.Conflict.Present() || s.Span.Start < 0 || s.Span.Start > s.Conflict.Span.Start || s.Conflict.Span.Start > len(src) {
+		return "", nil
+	}
 	var valueArgs []any
 	for _, v := range s.Values {
 		if v.Parameter > 0 {
+			if v.Parameter > len(args) {
+				return "", nil
+			}
 			valueArgs = append(valueArgs, args[v.Parameter-1])
 		}
 	}

@@ -1,17 +1,21 @@
 package expr_test
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sqlite/fixedrandom"
 )
 
 // row of the columns of [schema]: a, b, c, and d as given, s the text '4', and x the blob x'35',
@@ -159,7 +163,7 @@ func TestBound_Eval(t *testing.T) {
 
 			x, err := expr.Check(e, resolve)
 			is.NotError(t, err)
-			b, err := x.Bind(test.args, maxLength)
+			b, err := x.Bind(test.args, maxLength, expr.Env{})
 			is.NotError(t, err)
 			v, err := b.Eval(test.row)
 			if test.err == nil {
@@ -290,7 +294,7 @@ func TestBound_Eval_text(t *testing.T) {
 
 			x, err := expr.Check(e, resolve)
 			is.NotError(t, err)
-			b, err := x.Bind(test.args, limit)
+			b, err := x.Bind(test.args, limit, expr.Env{})
 			var v expr.Value
 			if err == nil {
 				v, err = b.Eval(test.row)
@@ -433,7 +437,7 @@ func TestBound_Eval_comparison(t *testing.T) {
 
 			x, err := expr.Check(e, resolve)
 			is.NotError(t, err)
-			b, err := x.Bind(test.args, maxLength)
+			b, err := x.Bind(test.args, maxLength, expr.Env{})
 			is.NotError(t, err)
 			v, err := b.Eval(test.row)
 			if test.err == nil {
@@ -482,7 +486,7 @@ func TestCheck_comparison(t *testing.T) {
 			x, err := expr.Check(e, resolve)
 			if !test.atCheck {
 				is.NotError(t, err)
-				_, err = x.Bind(test.args, maxLength)
+				_, err = x.Bind(test.args, maxLength, expr.Env{})
 			}
 			var ns *stmt.NotSupportedError
 			is.True(t, errors.As(err, &ns), "a *stmt.NotSupportedError")
@@ -497,7 +501,7 @@ func TestCheck_comparison(t *testing.T) {
 			is.NotError(t, err, src)
 			x, err := expr.Check(e, resolve)
 			is.NotError(t, err, src)
-			b, err := x.Bind([]*s4qlpb.Value{null(), null()}, maxLength)
+			b, err := x.Bind([]*s4qlpb.Value{null(), null()}, maxLength, expr.Env{})
 			is.NotError(t, err, src)
 			is.Equal(t, expr.TypeNull, b.Type(), src)
 		}
@@ -509,9 +513,179 @@ func TestCheck_comparison(t *testing.T) {
 			is.NotError(t, err, src)
 			x, err := expr.Check(e, resolve)
 			is.NotError(t, err, src)
-			b, err := x.Bind([]*s4qlpb.Value{null()}, maxLength)
+			b, err := x.Bind([]*s4qlpb.Value{null()}, maxLength, expr.Env{})
 			is.NotError(t, err, src)
 			is.Equal(t, expr.TypeInteger, b.Type(), src)
+		}
+	})
+}
+
+// The facts of SQLite 3.54.1 for IN and NOT IN of a list as a value, measured through the binding,
+// and what s4ql gives for each, as for [TestBound_Eval_comparison]: the integer 1 or 0, or NULL.
+// s4ql computes every element, also after one that is equal, so that it fails for an element where
+// SQLite, which stops at the first that is equal, gives a value.
+func TestBound_Eval_in(t *testing.T) {
+	const maxInt = math.MaxInt64
+	negZero := math.Copysign(0, -1)
+	ints := func(a, b int64) []*s4qlpb.Value { return row(integer(a), integer(b), float(0), float(0)) }
+	reals := func(c, d float64) []*s4qlpb.Value { return row(integer(0), integer(0), float(c), float(d)) }
+	texts := func(s, u string) []*s4qlpb.Value { return textRow(text(s), null(), text(u), null()) }
+	blobs := func(x, y []byte) []*s4qlpb.Value { return textRow(null(), blob(x), null(), blob(y)) }
+	nullA := row(null(), integer(2), float(0), float(0))
+	one, zero := expr.IntegerValue(1), expr.IntegerValue(0)
+	tests := []struct {
+		name   string
+		src    string
+		row    []*s4qlpb.Value
+		args   []*s4qlpb.Value
+		sqlite expr.Value
+		// err is the kind of s4ql's error, at the text of at, where SQLite gives sqlite.
+		err error
+		at  string
+	}{
+		{name: "should give 1 for an integer equal to an element", src: "a in (1, 2, 3)", row: ints(2, 0), sqlite: one},
+		{name: "should give 0 for an integer equal to no element", src: "a in (1, 2, 3)", row: ints(4, 0), sqlite: zero},
+		{name: "should give 1 for an integer equal to the only element", src: "a in (b)", row: ints(7, 7), sqlite: one},
+		{name: "should give 1 for an element there twice", src: "a in (b, b)", row: ints(7, 7), sqlite: one},
+		{name: "should give 1 for the largest and smallest integers", src: "a in (b, 9223372036854775807)", row: ints(maxInt, math.MinInt64), sqlite: one},
+		{name: "should give 1 for a real equal to an element", src: "c in (1.5, d)", row: reals(-2.25, -2.25), sqlite: one},
+		{name: "should take 0.0 and -0.0 for equal", src: "c in (d)", row: reals(0, negZero), sqlite: one},
+		{name: "should give 1 for text equal to an element", src: "s in ('a', t)", row: texts("Éa", "Éa"), sqlite: one},
+		{name: "should compare text without folding its case", src: "s in ('a', 'b')", row: texts("A", ""), sqlite: zero},
+		{name: "should give 1 for a blob equal to an element", src: "x in (y, x'00')", row: blobs([]byte{0}, []byte{1}), sqlite: one},
+		{name: "should give 1 for the empty blob equal to an empty blob literal", src: "x in (x'')", row: blobs([]byte{}, nil), sqlite: one},
+		{name: "should compare arguments with the column", src: "a in (?, ?)", row: ints(5, 0), args: []*s4qlpb.Value{integer(4), integer(5)}, sqlite: one},
+		{name: "should compare arithmetic and text functions", src: "lower(s) in (t || 'x', hex(x))", row: textRow(text("0B"), blob([]byte{0x0b}), text(""), null()), sqlite: zero},
+		{name: "should compare lower of a column with hex of a blob", src: "s in (lower(hex(x)))", row: textRow(text("0b"), blob([]byte{0x0b}), null(), null()), sqlite: one},
+		{name: "should take a literal before IN", src: "1 in (a, b)", row: ints(0, 1), sqlite: one},
+
+		{name: "should give NULL for NULL before IN", src: "a in (1, 2)", row: nullA, sqlite: expr.Value{}},
+		{name: "should give NULL for NULL before IN of NULL", src: "a in (null)", row: nullA, sqlite: expr.Value{}},
+		{name: "should give NULL for a literal NULL before IN", src: "null in (a)", row: ints(1, 1), sqlite: expr.Value{}},
+		{name: "should give NULL for no equal element and a NULL element", src: "a in (1, null)", row: ints(2, 0), sqlite: expr.Value{}},
+		{name: "should give NULL for no equal element and a NULL column", src: "b in (a, 3)", row: nullA, sqlite: expr.Value{}},
+		{name: "should give 1 for an equal element beside a NULL element", src: "b in (null, 2)", row: ints(0, 2), sqlite: one},
+		{name: "should give NULL for an argument that is NULL", src: "a in (?)", row: ints(1, 1), args: []*s4qlpb.Value{null()}, sqlite: expr.Value{}},
+		{name: "should give NULL for arithmetic that is NULL", src: "a in (? + 1)", row: ints(1, 1), args: []*s4qlpb.Value{null()}, sqlite: expr.Value{}},
+
+		{name: "should give 0 for NOT IN of an equal element", src: "a not in (1, 2)", row: ints(2, 0), sqlite: zero},
+		{name: "should give 1 for NOT IN of no equal element", src: "a not in (1, 2)", row: ints(3, 0), sqlite: one},
+		{name: "should give NULL for NOT IN of no equal element and a NULL element", src: "a not in (1, null)", row: ints(3, 0), sqlite: expr.Value{}},
+		{name: "should give 0 for NOT IN of an equal element beside a NULL element", src: "a not in (null, 3)", row: ints(3, 0), sqlite: zero},
+		{name: "should give NULL for NULL NOT IN", src: "a not in (1)", row: nullA, sqlite: expr.Value{}},
+		{name: "should give 1 for NOT IN of text", src: "s not in (t)", row: texts("a", "b"), sqlite: one},
+
+		{name: "should refuse an overflow before IN", src: "a + 1 in (b)", row: ints(maxInt, 0),
+			sqlite: zero, err: expr.ErrOverflow, at: "a + 1"},
+		{name: "should refuse an overflow of an element before an equal one", src: "b in (a + 1, 2)", row: ints(maxInt, 2),
+			sqlite: one, err: expr.ErrOverflow, at: "a + 1"},
+		{name: "should refuse an overflow of an element after an equal one, which SQLite does not compute", src: "b in (2, a + 1)", row: ints(maxInt, 2),
+			sqlite: one, err: expr.ErrOverflow, at: "a + 1"},
+		{name: "should refuse a division by zero of an element after an equal one", src: "b not in (b, 1 / a)", row: ints(0, 2),
+			sqlite: zero, err: expr.ErrDivisionByZero, at: "1 / a"},
+		{name: "should refuse the first error of two elements", src: "b in (1 / a, a - 1)", row: ints(0, 2),
+			sqlite: expr.Value{}, err: expr.ErrDivisionByZero, at: "1 / a"},
+		{name: "should refuse an error of an element beside NULL before IN", src: "a in (1 / b)", row: row(null(), integer(0), float(0), float(0)),
+			sqlite: expr.Value{}, err: expr.ErrDivisionByZero, at: "1 / b"},
+	}
+	o := newOracle(t)
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			e, full, err := parseValue(test.src)
+			is.NotError(t, err)
+			sqliteValue, err := o.value(full[e.Span.Start:e.Span.End], test.row, test.args, maxLength)
+			is.NotError(t, err)
+			is.Equal(t, test.sqlite, sqliteValue, "SQLite's value")
+
+			x, err := expr.Check(e, resolve)
+			is.NotError(t, err)
+			b, err := x.Bind(test.args, maxLength, expr.Env{})
+			is.NotError(t, err)
+			v, err := b.Eval(test.row)
+			if test.err == nil {
+				is.NotError(t, err)
+				is.Equal(t, test.sqlite, v)
+				is.True(t, v.Null() || v.Type() == b.Type(), "the type of the bound expression")
+				is.True(t, b.Type() == expr.TypeInteger || b.Type() == expr.TypeNull, "the type of IN")
+				return
+			}
+			var ee *expr.Error
+			is.True(t, errors.As(err, &ee), "an *expr.Error")
+			is.True(t, errors.Is(err, test.err), "the kind of the error")
+			is.Equal(t, test.at, full[ee.Span.Start:ee.Span.End])
+			is.Equal(t, expr.Value{}, v)
+		})
+	}
+
+	t.Run("should compute every element at each evaluation, also after an equal one", func(t *testing.T) {
+		e, _, err := parseValue("x in (x, randomblob(2), randomblob(3))")
+		is.NotError(t, err)
+		x, err := expr.Check(e, resolve)
+		is.NotError(t, err)
+		var draws []int
+		b, err := x.Bind(nil, maxLength, expr.Env{Random: func(p []byte) { draws = append(draws, len(p)) }})
+		is.NotError(t, err)
+		for range 2 {
+			v, err := b.Eval(blobs([]byte{1}, nil))
+			is.NotError(t, err)
+			is.Equal(t, one, v)
+		}
+		is.Equal(t, "[2 3 2 3]", fmt.Sprint(draws))
+	})
+}
+
+// The rule of exact types for IN: an element of another type than the operand before IN is refused
+// as the comparison of the two is, with its message, at IN, which is where the operand begins.
+func TestCheck_in(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		args []*s4qlpb.Value
+		// what is refused, at check if atCheck, and when the arguments are bound otherwise.
+		what    string
+		atCheck bool
+	}{
+		{name: "should refuse a REAL column in IN of an INT column", src: "a in (1, c)", what: "an integer compared with a real", atCheck: true},
+		{name: "should refuse an integer literal in IN of a REAL column", src: "c in (1.5, 1)", what: "a real compared with an integer", atCheck: true},
+		{name: "should refuse an integer in IN of text", src: "s in ('1', 1)", what: "text compared with an integer", atCheck: true},
+		{name: "should refuse text in IN of a blob", src: "x not in (s)", what: "a blob compared with text", atCheck: true},
+		{name: "should refuse the first element of another type in the order of the text", src: "a in (null, s, x)", what: "an integer compared with text", atCheck: true},
+		{name: "should refuse a real argument in IN of an integer", src: "a in (?, ?)", args: []*s4qlpb.Value{integer(1), float(1)}, what: "an integer compared with a real"},
+		{name: "should refuse an integer argument in IN of text", src: "s in (?)", args: []*s4qlpb.Value{integer(1)}, what: "text compared with an integer"},
+		{name: "should refuse arithmetic of NULL in IN of text", src: "s in (a + ?)", args: []*s4qlpb.Value{null()}, what: "text compared with arithmetic of NULL"},
+		{name: "should refuse an argument before IN of another type than an element", src: "? in (a)", args: []*s4qlpb.Value{text("1")}, what: "text compared with an integer"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			e, _, err := parseValue(test.src)
+			is.NotError(t, err)
+			x, err := expr.Check(e, resolve)
+			if !test.atCheck {
+				is.NotError(t, err)
+				_, err = x.Bind(test.args, maxLength, expr.Env{})
+			}
+			var ns *stmt.NotSupportedError
+			is.True(t, errors.As(err, &ns), "a *stmt.NotSupportedError")
+			is.Equal(t, test.what, ns.What)
+			is.Equal(t, len(valuePrefix), ns.Offset)
+		})
+	}
+
+	t.Run("should take NULL and an argument that is NULL beside every type, and give the type null where every value is", func(t *testing.T) {
+		for _, c := range []struct {
+			src string
+			typ expr.Type
+		}{
+			{"a in (null)", expr.TypeNull}, {"null in (c, d)", expr.TypeNull}, {"s not in (?, null)", expr.TypeNull}, {"? in (x)", expr.TypeNull},
+			{"a in (null, 1)", expr.TypeInteger}, {"x in (y, ?)", expr.TypeInteger}, {"s in (t)", expr.TypeInteger},
+		} {
+			e, _, err := parseValue(c.src)
+			is.NotError(t, err, c.src)
+			x, err := expr.Check(e, resolve)
+			is.NotError(t, err, c.src)
+			b, err := x.Bind([]*s4qlpb.Value{null(), null()}, maxLength, expr.Env{})
+			is.NotError(t, err, c.src)
+			is.Equal(t, c.typ, b.Type(), c.src)
 		}
 	})
 }
@@ -612,6 +786,25 @@ func TestCheck(t *testing.T) {
 			what: "argument 1 in a concatenation, which is an integer", at: "?", occurrence: 1},
 		{name: "should refuse the second of two arguments, the first of which is taken", src: "? || lower(?)", args: []*s4qlpb.Value{text("a"), integer(1)}, sqlite: expr.TextValue("a1"),
 			what: "argument 2 in a call of lower, which is an integer", at: "?", occurrence: 2},
+
+		{name: "should refuse a REAL column as the length of randomblob, whose integer part SQLite takes", src: "randomblob(c)", sqlite: fixed(1),
+			what: "column of type REAL as the length of randomblob", at: "c", atCheck: true},
+		{name: "should refuse a TEXT column as the length of randomblob, which SQLite reads as a number", src: "hex(randomblob(s))", sqlite: expr.TextValue(fixedHex(4)),
+			what: "column of type TEXT as the length of randomblob", at: "s", atCheck: true},
+		{name: "should refuse a BLOB column as the length of randomblob, which SQLite reads as a number", src: "randomblob(x)", sqlite: fixed(5),
+			what: "column of type BLOB as the length of randomblob", at: "x", atCheck: true},
+		{name: "should refuse arithmetic of a real as the length of randomblob", src: "randomblob(a + c)", sqlite: fixed(1),
+			what: "real as the length of randomblob", at: "a", occurrence: 2, atCheck: true},
+		{name: "should refuse a real argument as the length of randomblob", src: "randomblob(?)", args: []*s4qlpb.Value{float(2.5)}, sqlite: fixed(2),
+			what: "argument 1 as the length of randomblob, which is a real", at: "?"},
+		{name: "should refuse a text argument as the length of randomblob", src: "randomblob(?)", args: []*s4qlpb.Value{text("16")}, sqlite: fixed(16),
+			what: "argument 1 as the length of randomblob, which is text", at: "?"},
+		{name: "should refuse a blob argument as the length of randomblob", src: "randomblob(?)", args: []*s4qlpb.Value{blob([]byte("3"))}, sqlite: fixed(3),
+			what: "argument 1 as the length of randomblob, which is a blob", at: "?"},
+		{name: "should refuse arithmetic of a real argument as the length of randomblob, when it is bound", src: "randomblob(? + 1)", args: []*s4qlpb.Value{float(1.5)}, sqlite: fixed(2),
+			what: "real as the length of randomblob", at: "?"},
+		{name: "should refuse a text argument in the arithmetic of the length before the real of the whole", src: "randomblob(? + c)", args: []*s4qlpb.Value{text("2")}, sqlite: fixed(2),
+			what: "argument 1 in arithmetic, which is text", at: "?"},
 	}
 	o := newOracle(t)
 	r := row(integer(1), integer(0), float(0), float(0))
@@ -626,7 +819,7 @@ func TestCheck(t *testing.T) {
 			x, err := expr.Check(e, resolve)
 			if !test.atCheck {
 				is.NotError(t, err)
-				_, err = x.Bind(test.args, maxLength)
+				_, err = x.Bind(test.args, maxLength, expr.Env{})
 			}
 			var ns *stmt.NotSupportedError
 			is.True(t, errors.As(err, &ns), "a *stmt.NotSupportedError")
@@ -670,7 +863,7 @@ func TestCheck(t *testing.T) {
 		is.NotError(t, err)
 		x, err := expr.Check(e, resolve)
 		is.NotError(t, err)
-		b, err := x.Bind(nil, maxLength)
+		b, err := x.Bind(nil, maxLength, expr.Env{})
 		is.NotError(t, err)
 		v, err := b.Eval(row(integer(3), integer(0), float(0.5), float(0)))
 		is.NotError(t, err)
@@ -715,6 +908,19 @@ func TestCheck(t *testing.T) {
 				{Kind: stmt.ExprCompare, Operator: stmt.OpEqual, Operands: []stmt.Expression{column, column}}}}, "comparison of the operator 1 in a comparison"},
 			{stmt.Expression{Kind: stmt.ExprAdd, Operands: []stmt.Expression{column, {Kind: stmt.ExprValue, Value: stmt.Null{}}}}, "a literal of stmt.Null in arithmetic"},
 			{stmt.Expression{Kind: stmt.ExprExists, Subquery: 1}, "an expression of kind 14"},
+			{stmt.Expression{Kind: stmt.ExprCall, Function: stmt.Function(5), Operands: []stmt.Expression{column}}, "a call of function 5 with 1 operands"},
+			{stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncRandomblob, Operands: []stmt.Expression{{Kind: stmt.ExprValue, Value: stmt.Integer(0)}}},
+				"a literal of stmt.Integer as the length of randomblob"},
+			{stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncRandomblob, Operands: []stmt.Expression{{Kind: stmt.ExprValue, Value: stmt.Real(2)}}},
+				"a literal of stmt.Real as the length of randomblob"},
+			{stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncRandomblob, Operands: []stmt.Expression{{Kind: stmt.ExprCall, Function: stmt.FuncLower, Operands: []stmt.Expression{text}}}},
+				"lower as the length of randomblob"},
+			{stmt.Expression{Kind: stmt.ExprAdd, Operands: []stmt.Expression{column, {Kind: stmt.ExprCall, Function: stmt.FuncRandomblob, Operands: []stmt.Expression{column}}}},
+				"randomblob in arithmetic"},
+			{stmt.Expression{Kind: stmt.ExprConcat, Operands: []stmt.Expression{text, {Kind: stmt.ExprCall, Function: stmt.FuncRandomblob, Operands: []stmt.Expression{column}}}},
+				"randomblob in a concatenation"},
+			{stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncLower, Operands: []stmt.Expression{{Kind: stmt.ExprCall, Function: stmt.FuncRandomblob, Operands: []stmt.Expression{column}}}},
+				"randomblob in a call of lower"},
 		} {
 			_, err := expr.Check(c.e, resolve)
 			is.True(t, errors.Is(err, expr.ErrInternal), err)
@@ -770,6 +976,9 @@ func TestProgram_Type(t *testing.T) {
 		{name: "should give NULL for a NULL argument", src: "a + -?", args: []*s4qlpb.Value{null()}, bound: expr.TypeNull},
 		{name: "should give NULL for a NULL argument beside a real", src: "(c + ?) * 2.5", args: []*s4qlpb.Value{null()}, bound: expr.TypeNull},
 		{name: "should give a real for one of two arguments that is a real", src: "? * ?", args: []*s4qlpb.Value{integer(1), float(2)}, bound: expr.TypeReal},
+		{name: "should give a blob for randomblob", src: "randomblob(a)", typ: expr.TypeBlob, bound: expr.TypeBlob},
+		{name: "should give a blob for randomblob of a NULL argument, which it never gives NULL for", src: "randomblob(-?)", args: []*s4qlpb.Value{null()}, bound: expr.TypeBlob},
+		{name: "should give text for hex of randomblob", src: "hex(randomblob(?))", args: []*s4qlpb.Value{integer(4)}, bound: expr.TypeText},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -780,7 +989,7 @@ func TestProgram_Type(t *testing.T) {
 			typ, ok := x.Type()
 			is.Equal(t, test.typ, typ)
 			is.Equal(t, test.typ != 0, ok)
-			b, err := x.Bind(test.args, maxLength)
+			b, err := x.Bind(test.args, maxLength, expr.Env{Random: fixedrandom.Fill})
 			is.NotError(t, err)
 			is.Equal(t, test.bound, b.Type())
 		})
@@ -794,7 +1003,7 @@ func TestProgram_Bind(t *testing.T) {
 		e.Operands[0].Parameter, e.Operands[1].Parameter = 3, 1
 		x, err := expr.Check(e, resolve)
 		is.NotError(t, err)
-		b, err := x.Bind([]*s4qlpb.Value{integer(10), text("2"), integer(100)}, maxLength)
+		b, err := x.Bind([]*s4qlpb.Value{integer(10), text("2"), integer(100)}, maxLength, expr.Env{})
 		is.NotError(t, err)
 		v, err := b.Eval(nil)
 		is.NotError(t, err)
@@ -814,7 +1023,7 @@ func TestProgram_Bind(t *testing.T) {
 			{[]*s4qlpb.Value{text("1"), blob([]byte("1"))}, "argument 1 in arithmetic, which is text"},
 			{[]*s4qlpb.Value{blob([]byte("1")), text("1")}, "argument 1 in arithmetic, which is a blob"},
 		} {
-			_, err := x.Bind(c.args, maxLength)
+			_, err := x.Bind(c.args, maxLength, expr.Env{})
 			var ns *stmt.NotSupportedError
 			is.True(t, errors.As(err, &ns), "a *stmt.NotSupportedError")
 			is.Equal(t, c.what, ns.What)
@@ -834,7 +1043,7 @@ func TestProgram_Bind(t *testing.T) {
 			{nil, "parameter 1 of 0 arguments"},
 			{[]*s4qlpb.Value{{}}, "argument 1 of no kind"},
 		} {
-			_, err := x.Bind(c.args, maxLength)
+			_, err := x.Bind(c.args, maxLength, expr.Env{})
 			is.True(t, errors.Is(err, expr.ErrInternal), err)
 			is.Equal(t, "s4ql: internal error: "+c.want, err.Error())
 		}
@@ -853,7 +1062,7 @@ func TestProgram_Bind(t *testing.T) {
 			{math.Inf(1), 0, "? * d"},
 			{math.Inf(-1), 1, "? * d"},
 		} {
-			b, err := x.Bind([]*s4qlpb.Value{float(c.arg)}, maxLength)
+			b, err := x.Bind([]*s4qlpb.Value{float(c.arg)}, maxLength, expr.Env{})
 			is.NotError(t, err)
 			_, err = b.Eval(row(integer(0), integer(0), float(1), float(c.d)))
 			var ee *expr.Error
@@ -869,16 +1078,176 @@ func TestProgram_Bind(t *testing.T) {
 		x, err := expr.Check(e, resolve)
 		is.NotError(t, err)
 		for _, limit := range []int{0, -1} {
-			_, err := x.Bind(nil, limit)
+			_, err := x.Bind(nil, limit, expr.Env{})
 			is.True(t, errors.Is(err, expr.ErrInternal), err)
 			is.Equal(t, fmt.Sprint("s4ql: internal error: a length limit of ", limit), err.Error())
 		}
 	})
 
+	t.Run("should give an internal error for randomblob without random bytes, and not for an expression without it", func(t *testing.T) {
+		e, _, err := parse("hex(randomblob(4))")
+		is.NotError(t, err)
+		x, err := expr.Check(e, resolve)
+		is.NotError(t, err)
+		_, err = x.Bind(nil, maxLength, expr.Env{Now: time.Now})
+		is.True(t, errors.Is(err, expr.ErrInternal), err)
+		is.Equal(t, "s4ql: internal error: a call of randomblob without random bytes", err.Error())
+
+		e, _, err = parse("hex(s)")
+		is.NotError(t, err)
+		x, err = expr.Check(e, resolve)
+		is.NotError(t, err)
+		_, err = x.Bind(nil, maxLength, expr.Env{})
+		is.NotError(t, err)
+	})
+
 	t.Run("should give an internal error for the zero Program", func(t *testing.T) {
-		_, err := (&expr.Program{}).Bind(nil, maxLength)
+		_, err := (&expr.Program{}).Bind(nil, maxLength, expr.Env{})
 		is.True(t, errors.Is(err, expr.ErrInternal), err)
 		is.Equal(t, "s4ql: internal error: a program that is not checked", err.Error())
+	})
+}
+
+// fixed blob of n bytes, as [fixedrandom.Fill] gives them, and the oracle's randomblob(n).
+func fixed(n int) expr.Value {
+	b := make([]byte, n)
+	fixedrandom.Fill(b)
+	return expr.BlobValue(b)
+}
+
+// fixedHex of the [fixed] blob of n bytes, in upper-case hexadecimal digits.
+func fixedHex(n int) string {
+	b, _ := fixed(n).Blob()
+	return strings.ToUpper(hex.EncodeToString(b))
+}
+
+// drawn are the random bytes of an [expr.Env] that records the length of each draw, and fills it as
+// [fixedrandom.Fill] does.
+type drawn struct {
+	lengths []int
+}
+
+func (d *drawn) random(p []byte) {
+	d.lengths = append(d.lengths, len(p))
+	fixedrandom.Fill(p)
+}
+
+func TestBound_Eval_randomblob(t *testing.T) {
+	tests := []struct {
+		name  string
+		src   string
+		row   []*s4qlpb.Value
+		args  []*s4qlpb.Value
+		limit int
+		// sqlite is SQLite's value with the fixed randomblob of the oracle, which s4ql gives unless
+		// err is its kind, at the text of at; SQLite fails then too where sqlite is the zero Value.
+		sqlite expr.Value
+		err    error
+		at     string
+		// draws are the lengths that s4ql draws, in their order.
+		draws []int
+	}{
+		{name: "should give a blob of the length of a literal", src: "randomblob(16)", row: zeros, sqlite: fixed(16), draws: []int{16}},
+		{name: "should give a blob of the length of a column", src: "randomblob(a)", row: row(integer(7), null(), null(), null()), sqlite: fixed(7), draws: []int{7}},
+		{name: "should give a blob of the length of an argument", src: "randomblob(?)", row: zeros, args: []*s4qlpb.Value{integer(9)}, sqlite: fixed(9), draws: []int{9}},
+		{name: "should give a blob of the length of arithmetic", src: "randomblob(-? + b * 2)", row: row(null(), integer(5), null(), null()), args: []*s4qlpb.Value{integer(-1)}, sqlite: fixed(11), draws: []int{11}},
+		{name: "should give a blob of one byte", src: "randomblob(1)", row: zeros, sqlite: fixed(1), draws: []int{1}},
+		{name: "should give goqite's id", src: "'m_' || lower(hex(randomblob(16)))", row: zeros, sqlite: expr.TextValue("m_" + strings.ToLower(fixedHex(16))), draws: []int{16}},
+		{name: "should draw for each call, in the order of the text", src: "hex(randomblob(2)) || hex(randomblob(a))", row: row(integer(3), null(), null(), null()),
+			sqlite: expr.TextValue(fixedHex(2) + fixedHex(3)), draws: []int{2, 3}},
+		{name: "should give a blob as long as the limit", src: "randomblob(a)", row: row(integer(40), null(), null(), null()), limit: 40, sqlite: fixed(40), draws: []int{40}},
+		{name: "should refuse a length of NULL from a column, which SQLite gives one byte for", src: "randomblob(a)", row: row(null(), null(), null(), null()), sqlite: fixed(1),
+			err: expr.ErrRandomLength, at: "randomblob(a)"},
+		{name: "should refuse a length of NULL from an argument", src: "hex(randomblob(?))", row: zeros, args: []*s4qlpb.Value{null()}, sqlite: expr.TextValue(fixedHex(1)),
+			err: expr.ErrRandomLength, at: "randomblob(?)"},
+		{name: "should refuse a length of 0", src: "randomblob(a)", row: zeros, sqlite: fixed(1), err: expr.ErrRandomLength, at: "randomblob(a)"},
+		{name: "should refuse a negative length", src: "randomblob(-?)", row: zeros, args: []*s4qlpb.Value{integer(3)}, sqlite: fixed(1), err: expr.ErrRandomLength, at: "randomblob(-?)"},
+		{name: "should refuse the smallest integer as the length", src: "randomblob(b)", row: row(null(), integer(math.MinInt64), null(), null()), sqlite: fixed(1),
+			err: expr.ErrRandomLength, at: "randomblob(b)"},
+		{name: "should fail for a length one above the limit, as SQLite does", src: "randomblob(a)", row: row(integer(41), null(), null(), null()), limit: 40,
+			err: expr.ErrTooLong, at: "randomblob(a)"},
+		{name: "should fail for the largest integer as the length under the largest limit, before it allocates", src: "randomblob(a)",
+			row: row(integer(math.MaxInt64), null(), null(), null()), err: expr.ErrTooLong, at: "randomblob(a)"},
+		{name: "should fail for a length one above the largest limit, before it allocates", src: "randomblob(a)",
+			row: row(integer(1_000_000_001), null(), null(), null()), err: expr.ErrTooLong, at: "randomblob(a)"},
+		{name: "should fail for hex of a blob whose hex is longer than the limit, after the draw", src: "hex(randomblob(a))", row: row(integer(20), null(), null(), null()), limit: 40,
+			err: expr.ErrTooLong, at: "hex(randomblob(a))", draws: []int{20}},
+		{name: "should fail for an overflow in the length before any draw", src: "hex(randomblob(2)) || hex(randomblob(a + 1))", row: row(integer(math.MaxInt64), null(), null(), null()),
+			err: expr.ErrOverflow, at: "a + 1", draws: []int{2}},
+	}
+	o := newOracle(t)
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			limit := test.limit
+			if limit == 0 {
+				limit = maxLength
+			}
+			e, full, err := parse(test.src)
+			is.NotError(t, err)
+			sqliteValue, err := o.value(full[e.Span.Start:e.Span.End], test.row, test.args, limit)
+			if test.err != nil && test.sqlite == (expr.Value{}) {
+				if test.err == expr.ErrTooLong {
+					is.Equal(t, errTooBig, err, "SQLite's error")
+				}
+			} else {
+				is.NotError(t, err)
+				is.Equal(t, test.sqlite, sqliteValue, "SQLite's value")
+			}
+
+			x, err := expr.Check(e, resolve)
+			is.NotError(t, err)
+			d := &drawn{}
+			b, err := x.Bind(test.args, limit, expr.Env{Random: d.random})
+			is.NotError(t, err)
+			is.Equal(t, 0, len(d.lengths), "draws of Bind")
+			v, err := b.Eval(test.row)
+			is.EqualSlice(t, test.draws, d.lengths)
+			if test.err == nil {
+				is.NotError(t, err)
+				is.Equal(t, test.sqlite, v)
+				is.Equal(t, b.Type(), v.Type())
+				return
+			}
+			var ee *expr.Error
+			is.True(t, errors.As(err, &ee), "an *expr.Error")
+			is.True(t, errors.Is(err, test.err), err)
+			is.True(t, errors.Is(err, expr.ErrEvaluation))
+			is.Equal(t, test.at, full[ee.Span.Start:ee.Span.End])
+		})
+	}
+
+	t.Run("should draw again at each evaluation, for each row", func(t *testing.T) {
+		e, _, err := parse("randomblob(a)")
+		is.NotError(t, err)
+		x, err := expr.Check(e, resolve)
+		is.NotError(t, err)
+		d := &drawn{}
+		b, err := x.Bind(nil, maxLength, expr.Env{Random: d.random})
+		is.NotError(t, err)
+		for _, n := range []int64{3, 3, 5} {
+			v, err := b.Eval(row(integer(n), null(), null(), null()))
+			is.NotError(t, err)
+			is.Equal(t, fixed(int(n)), v)
+		}
+		is.EqualSlice(t, []int{3, 3, 5}, d.lengths)
+	})
+
+	t.Run("should give other bytes at each call with the bytes of crypto/rand", func(t *testing.T) {
+		e, _, err := parse("hex(randomblob(16)) || hex(randomblob(16))")
+		is.NotError(t, err)
+		x, err := expr.Check(e, resolve)
+		is.NotError(t, err)
+		b, err := x.Bind(nil, maxLength, expr.Env{Random: func(p []byte) { _, _ = rand.Read(p) }})
+		is.NotError(t, err)
+		v, err := b.Eval(zeros)
+		is.NotError(t, err)
+		w, err := b.Eval(zeros)
+		is.NotError(t, err)
+		s, _ := v.Text()
+		u, _ := w.Text()
+		is.Equal(t, 64, len(s))
+		is.True(t, s[:32] != s[32:], "two calls")
+		is.True(t, s != u, "two evaluations")
 	})
 }
 
@@ -887,7 +1256,7 @@ func TestBound_Eval_faults(t *testing.T) {
 	is.NotError(t, err)
 	x, err := expr.Check(e, resolve)
 	is.NotError(t, err)
-	b, err := x.Bind(nil, maxLength)
+	b, err := x.Bind(nil, maxLength, expr.Env{})
 	is.NotError(t, err)
 
 	t.Run("should give an internal error that names the fault for a row without the column", func(t *testing.T) {
@@ -931,7 +1300,7 @@ func TestBound_Eval_faults(t *testing.T) {
 			is.NotError(t, err)
 			x, err := expr.Check(e, resolve)
 			is.NotError(t, err)
-			b, err := x.Bind(nil, maxLength)
+			b, err := x.Bind(nil, maxLength, expr.Env{})
 			is.NotError(t, err)
 			_, err = b.Eval(c.row)
 			is.True(t, errors.Is(err, expr.ErrInternal), err)
@@ -967,7 +1336,7 @@ func TestBound_Eval_allocations(t *testing.T) {
 		is.NotError(t, err)
 		x, err := expr.Check(e, resolve)
 		is.NotError(t, err)
-		b, err := x.Bind([]*s4qlpb.Value{integer(4)}, maxLength)
+		b, err := x.Bind([]*s4qlpb.Value{integer(4)}, maxLength, expr.Env{})
 		is.NotError(t, err)
 		r := row(integer(5), integer(3), float(1.5), float(-2))
 		var v expr.Value
@@ -1010,7 +1379,7 @@ func TestBound_Eval_allocations(t *testing.T) {
 			is.NotError(t, err)
 			x, err := expr.Check(e, resolve)
 			is.NotError(t, err)
-			b, err := x.Bind(c.args, maxLength)
+			b, err := x.Bind(c.args, maxLength, expr.Env{})
 			is.NotError(t, err)
 			allocations := testing.AllocsPerRun(100, func() {
 				_, err = b.Eval(c.row)
@@ -1029,7 +1398,7 @@ func TestBound_Eval_allocations(t *testing.T) {
 		is.NotError(t, err)
 		var b expr.Bound
 		allocations := testing.AllocsPerRun(100, func() {
-			b, err = x.Bind(nil, maxLength)
+			b, err = x.Bind(nil, maxLength, expr.Env{})
 		})
 		is.NotError(t, err)
 		is.Equal(t, expr.TypeReal, b.Type())
@@ -1048,7 +1417,7 @@ func BenchmarkBound_Eval(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	bound, err := x.Bind([]*s4qlpb.Value{integer(4)}, maxLength)
+	bound, err := x.Bind([]*s4qlpb.Value{integer(4)}, maxLength, expr.Env{})
 	if err != nil {
 		b.Fatal(err)
 	}

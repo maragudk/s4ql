@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"slices"
 	"testing"
@@ -88,7 +89,7 @@ func TestSampleOf(t *testing.T) {
 }
 
 func TestNarrow(t *testing.T) {
-	for _, f := range []float64{0, -0.5, 1.5} {
+	for _, f := range []float64{0, -0.5, 1.5, math.NaN(), math.Inf(1), math.Inf(-1)} {
 		t.Run(fmt.Sprintf("should refuse the sample %v", f), func(t *testing.T) {
 			_, _, err := narrow(t.TempDir(), nil, nil, "", "", f, 1)
 			is.True(t, err != nil, "no error")

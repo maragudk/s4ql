@@ -110,6 +110,8 @@ func listRefusals(results []stmt.ResultColumn, columns []TableColumn, args []any
 		case 0, stmt.ExprExists:
 		case stmt.ExprCompare:
 			refusals = append(refusals, compareRefusals(e, columns, args)...)
+		case stmt.ExprIn:
+			refusals = append(refusals, inRefusals(e, columns, args)...)
 		case stmt.ExprIsNull:
 			_, refused := operandSort(e.Operands[0], columns, args)
 			refusals = append(refusals, refused...)
@@ -138,6 +140,30 @@ func compareRefusals(e stmt.Expression, columns []TableColumn, args []any) []str
 		return nil
 	}
 	return []string{fmt.Sprintf("s4ql: not supported: %v compared with %v (at offset %v)", left, right, e.Span.Start)}
+}
+
+// inRefusals of IN or NOT IN of a list e over the columns, with the arguments args: the refusals of
+// the operands of its operands, the side that it tests and each element, and where there are none,
+// s4ql's refusal of the first element, in the order of the text, whose sort does not meet the sort of
+// the side, as [compareRefusals] says of the two operands of a comparison, at the offset of e.
+func inRefusals(e stmt.Expression, columns []TableColumn, args []any) []string {
+	sorts := make([]string, len(e.Operands))
+	var refusals []string
+	for i, o := range e.Operands {
+		var more []string
+		sorts[i], more = operandSort(o, columns, args)
+		refusals = append(refusals, more...)
+	}
+	if len(refusals) > 0 {
+		return refusals
+	}
+	for i := range e.Operands[1:] {
+		pair := stmt.Expression{Kind: stmt.ExprCompare, Operator: stmt.OpEqual, Operands: []stmt.Expression{e.Operands[0], e.Operands[i+1]}, Span: e.Span}
+		if refused := compareRefusals(pair, columns, args); refused != nil {
+			return refused
+		}
+	}
+	return nil
 }
 
 // operandSort of the operand e of a comparison or of a test for NULL over the columns, with the
@@ -176,7 +202,7 @@ var SelectListRefused = []string{
 	"select 1 limit 1",                                               // LIMIT without FROM
 	"select (%[2]v) from %[1]v",                                      // parentheses
 	"select (%[2]v = 1) from %[1]v",                                  // parentheses
-	"select count(*) from %[1]v",                                     // function other than lower or hex
+	"select count(*) from %[1]v",                                     // function other than lower, hex, strftime, or randomblob
 	"select distinct %[2]v from %[1]v",                               // DISTINCT or ALL
 	"select not exists (select * from %[1]v)",                        // NOT operator
 	"select %[2]v = 1 and %[2]v = 2 from %[1]v",                      // AND as a value
@@ -222,7 +248,7 @@ func (q *Sequence) results(table stmt.Name) ([]stmt.ResultColumn, bool) {
 		var rc stmt.ResultColumn
 		switch k := r.IntN(16); {
 		case without:
-			rc.Value = q.listValue(r, table, nil)
+			rc.Value = q.listValue(r, table, nil, false)
 		case k == 0:
 			rc.Star = true
 		case k < 4:
@@ -234,7 +260,7 @@ func (q *Sequence) results(table stmt.Name) ([]stmt.ResultColumn, bool) {
 		case k == 4 && i > 0:
 			rc = list[r.IntN(i)]
 		default:
-			rc.Value = q.listValue(r, table, shape)
+			rc.Value = q.listValue(r, table, shape, false)
 		}
 		if !rc.Star && r.IntN(2) == 0 {
 			rc.Alias.Raw = q.alias(r, shape, list)
@@ -284,22 +310,27 @@ func (q *Sequence) alias(r Rand, shape []stmt.Column, list []stmt.ResultColumn) 
 }
 
 // listValue of a result column of a select of table, whose columns are those of the shape, or none
-// for a select without FROM: a literal or a ?, arithmetic, text, a comparison, a test for NULL, or
-// EXISTS, each about as often but arithmetic, twice as often. Arithmetic is of a column of a number,
-// or without a column, and about one time in two it fails for some rows or for all, of an integer
-// overflow, a division by zero, or a real result that is not finite: also at the row of a value that
-// an insert gave the column, which may come after other rows. Text is of a column of text or of a blob, or without a column, and
-// one time in six at the edge of the length limit. A comparison compares a column or an expression
-// with a value of its type or NULL, or with another column. As faults of the area, an operand is of
-// another type than its place takes, which s4ql refuses.
-func (q *Sequence) listValue(r Rand, table stmt.Name, shape []stmt.Column) stmt.Term {
-	switch r.IntN(7) {
+// for a select without FROM: a literal or a ?, arithmetic, text, a comparison, a test for NULL, or,
+// when nested is false, EXISTS, each about as often but arithmetic, twice as often. Arithmetic is of
+// a column of a number, or without a column, and about one time in two it fails for some rows or for
+// all, of an integer overflow, a division by zero, or a real result that is not finite: also at the
+// row of a value that an insert gave the column, which may come after other rows. Text is of a
+// column of text or of a blob, or without a column, and one time in six at the edge of the length
+// limit. A comparison compares a column or an expression with a value of its type or NULL, or with
+// another column. As faults of the area, an operand is of another type than its place takes, which
+// s4ql refuses.
+func (q *Sequence) listValue(r Rand, table stmt.Name, shape []stmt.Column, nested bool) stmt.Term {
+	n := 7
+	if nested {
+		n = 6
+	}
+	switch r.IntN(n) {
 	case 0:
 		if r.IntN(4) == 0 {
 			return stmt.Term{Value: stmt.Null{}}
 		}
 		return stmt.Term{Value: q.valueOf(r, Types[1+r.IntN(len(Types)-1)])}
-	case 1, 6:
+	case 1, 5:
 		return stmt.Term{Expression: q.listArithmetic(r, table, shape)}
 	case 2:
 		return stmt.Term{Expression: q.listText(r, table, shape)}
@@ -519,11 +550,7 @@ func (q *Sequence) existsSelect(r Rand, table stmt.Name) int {
 	case 2:
 		sel.Results = []stmt.ResultColumn{{Column: stmt.Name{Raw: q.spell(r, shape[r.IntN(len(shape))].Name.Value)}}}
 	default:
-		var v stmt.Term
-		for v.Expression.Kind == 0 || v.Expression.Kind == stmt.ExprExists {
-			v = q.listValue(r, name, shape)
-		}
-		sel.Results = []stmt.ResultColumn{{Value: v}}
+		sel.Results = []stmt.ResultColumn{{Value: q.listValue(r, name, shape, true)}}
 	}
 	switch n := r.IntN(16); {
 	case n < 6:
@@ -647,7 +674,7 @@ func (q *Sequence) aliasOrder(table stmt.Name, columns []stmt.OrderColumn, limit
 	}
 	by = append(by, columns...)
 	shape := q.shapeOf(table)
-	key := shape[slices.IndexFunc(shape, func(c stmt.Column) bool { return c.PrimaryKey })].Name.Value
+	key := shape[slices.IndexFunc(shape, func(c stmt.Column) bool { return c.PrimaryKey })].Name.Fold()
 	if len(by) > len(columns) && limit.Value != nil && !q.fault(r, areaSelectList, 8) {
 		// The key at the end, which an alias of an expression with the name of the key does not make.
 		by = append(by, stmt.OrderColumn{Name: stmt.Name{Raw: q.spell(r, key)}, Descending: r.IntN(2) == 0})

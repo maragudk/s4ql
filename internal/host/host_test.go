@@ -1,6 +1,7 @@
 package host_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -181,6 +182,19 @@ func TestNew(t *testing.T) {
 		seen := map[uint64]bool{}
 		for range 100 {
 			seen[h.Uint64()] = true
+		}
+		is.Equal(t, 100, len(seen))
+	})
+
+	t.Run("should fill every byte with random bytes, different at each call", func(t *testing.T) {
+		h := host.New()
+		seen := map[string]bool{}
+		for n := range 100 {
+			b := make([]byte, 17+n)
+			h.Random(b)
+			seen[string(b[:17])] = true
+			// The chance that 8 random bytes in a row are all zero is 2^-64.
+			is.True(t, !bytes.Contains(b, make([]byte, 8)))
 		}
 		is.Equal(t, 100, len(seen))
 	})

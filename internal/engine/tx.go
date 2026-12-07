@@ -415,7 +415,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	if t.write == nil {
 		// SQLite looks the names up when it prepares the statement, and refuses the write when it
 		// steps it.
-		s, err := buildSink(ctx, readOnly{t.read}, p, args, bugs{}, c.e.db.lengthLimit(), c.e.reading(false))
+		s, err := buildSink(ctx, readOnly{t.read}, p, args, bugs{}, c.e.db.lengthLimit(), r.moment.env(), c.e.reading(false))
 		if err != nil {
 			return Result{}, nil, err
 		}
@@ -451,6 +451,8 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	planted.nullDefault = c.e.bugs.nullDefault
 	planted.oldValues, planted.deleteNone, planted.starKeyFirst = c.e.bugs.oldValues, c.e.bugs.deleteNone, c.e.bugs.starKeyFirst
 	planted.setFromNew, planted.evalStops, planted.copyAcross, planted.copySelf = c.e.bugs.setFromNew, c.e.bugs.evalStops, c.e.bugs.copyAcross, c.e.bugs.copySelf
+	planted.nothingWrites, planted.whereIgnored, planted.excludedOld, planted.countNoInsert = c.e.bugs.nothingWrites, c.e.bugs.whereIgnored, c.e.bugs.excludedOld, c.e.bugs.countNoInsert
+	planted.returnProposed, planted.partsOnConflict, planted.anyTarget = c.e.bugs.returnProposed, c.e.bugs.partsOnConflict, c.e.bugs.anyTarget
 	order := c.e.order(p)
 	how := c.e.reading(false)
 	if c.e.bugs.outsideTx {
@@ -467,7 +469,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 		}
 		how.outside = rt
 	}
-	s, err := buildSink(ctx, w, p, args, planted, c.e.db.lengthLimit(), how)
+	s, err := buildSink(ctx, w, p, args, planted, c.e.db.lengthLimit(), r.moment.env(), how)
 	if err != nil {
 		return built(p, err), nil, err
 	}
@@ -516,7 +518,7 @@ func (c *Conn) queryIn(ctx context.Context, r *report, q *Query, args []*s4qlpb.
 		return nil, err
 	}
 	how := c.e.reading(true)
-	src, err := buildQuery(ctx, c.e.bugs.reader(t.reader()), q, args, c.e.db.lengthLimit(), how)
+	src, err := buildQuery(ctx, c.e.bugs.reader(t.reader()), q, args, c.e.db.lengthLimit(), r.moment.env(), how)
 	if err != nil {
 		r.end(ctx, err)
 		return nil, err

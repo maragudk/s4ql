@@ -14,8 +14,9 @@ import (
 // the statement writes them, and nothing of the catalogue: the operators look the names up in the
 // transaction that runs the plan, which is where SQLite's errors about names come from.
 //
-// A plan is a [*CreateTable], a [*DropTable], an [*Insert], an [*Update], a [*Delete], or a
-// [*Query]. An insert, an update, a delete, and a query read their rows from a tree of [Node]s.
+// A plan is a [*CreateTable], a [*DropTable], a [*CreateIndex], a [*DropIndex], an [*Insert], an
+// [*Update], a [*Delete], or a [*Query]. An insert, an update, a delete, and a query read their
+// rows from a tree of [Node]s.
 type Plan interface {
 	plan()
 }
@@ -27,8 +28,9 @@ type Node interface {
 }
 
 // Expr is an expression that gives a value: an [*Integer], a [*Real], a [*Text], a [*Blob], a
-// [*Null], a [*Parameter], as the value of a condition, a [*Subquery], or, as the value of an
-// assignment or of a condition, an [*Arithmetic].
+// [*Null], a [*Parameter], as the value of a condition, a [*Subquery], as the value of a condition
+// or of a result column, an [*Exists], or, as the value of an assignment, of a condition, or of a
+// result column, an [*Arithmetic].
 type Expr interface {
 	expr()
 }
@@ -219,11 +221,17 @@ type Filter struct {
 // nothing may turn Operator round again from ValueFirst.
 type Condition struct {
 	Column stmt.Name
-	// Expression is what the condition tests in place of Column, an operator with a column, as in `a
-	// + 1 = 5`, or the zero Expression if it tests Column, which is then the zero Name.
+	// Expression is what the condition tests in place of Column, an operator or call with a column,
+	// as in `a + 1 = 5`, or excluded.c in DO UPDATE; Column is then the zero Name (and for
+	// [stmt.OpExists], both Column and Expression are zero). Otherwise Expression is the zero
+	// Expression and the condition tests Column.
 	Expression stmt.Expression
 	Operator   stmt.Operator
 	Value      Expr
+	// List holds the elements of [stmt.OpIn] and [stmt.OpNotIn], in the order of the text, each a
+	// literal, a [*Parameter], or an [*Arithmetic], and Value is nil then. It is nil for every other
+	// operator.
+	List       []Expr
 	ValueFirst bool
 }
 
@@ -244,9 +252,9 @@ type Project struct {
 }
 
 // ResultColumn of a [Project]: `*`, if Star; the column of the name Column, if Value is nil; or else
-// Value, a literal, a [*Parameter], or an [*Arithmetic]. Alias is the name after AS, or the zero Name
-// for a result column without one, and Text is the name that SQLite gives an unaliased Value, as
-// [stmt.ResultColumn] has it.
+// Value, a literal, a [*Parameter], an [*Exists], or an [*Arithmetic]. Alias is the name after AS, or
+// the zero Name for a result column without one, and Text is the name that SQLite gives an
+// unaliased Value, as [stmt.ResultColumn] has it.
 type ResultColumn struct {
 	Star   bool
 	Column stmt.Name
@@ -286,9 +294,10 @@ type Parameter struct {
 
 // Arithmetic is the value of an arithmetic expression of the statement pass: an operator with its
 // operands, or, as the value of an assignment, a column alone, as in `set a = b`. An expression
-// without a column, [stmt.Expression.HasColumn], has one value for each run of the statement; one
-// with a column has one for each row, and its columns are those of the row as it was before the
-// statement.
+// without a column and without a call of randomblob, as [stmt.Expression.PerRow] says, has one value
+// for each run of the statement; one with a column has one for each row, and its columns are those
+// of the row as it was before the statement; and one with a call of randomblob has new bytes at each
+// call, for each row.
 type Arithmetic struct {
 	Expression stmt.Expression
 }
@@ -465,6 +474,10 @@ func conditionsOf(where []stmt.Condition) []Condition {
 		case stmt.OpIsNull, stmt.OpIsNotNull:
 		case stmt.OpExists:
 			condition.Value = &Exists{Number: c.Value.Subquery, Offset: c.Value.Span.Start}
+		case stmt.OpIn, stmt.OpNotIn:
+			for _, e := range c.List {
+				condition.List = append(condition.List, term(e))
+			}
 		default:
 			condition.Value = term(c.Value)
 		}
@@ -681,7 +694,7 @@ func formatSet(set []Assignment) string {
 }
 
 // formatConditions of a filter or of DO UPDATE: each the side that it tests, its operator, and its
-// value, if it has one, with "and" between two.
+// value, if it has one, or the elements of IN in parentheses, with "and" between two.
 func formatConditions(conditions []Condition) string {
 	var b strings.Builder
 	for i, c := range conditions {
@@ -699,6 +712,16 @@ func formatConditions(conditions []Condition) string {
 		fmt.Fprint(&b, tested, " ", c.Operator)
 		if c.Value != nil {
 			fmt.Fprint(&b, " ", formatExpr(c.Value))
+		}
+		if c.List != nil {
+			b.WriteString(" (")
+			for i, e := range c.List {
+				if i > 0 {
+					b.WriteString(", ")
+				}
+				b.WriteString(formatExpr(e))
+			}
+			b.WriteString(")")
 		}
 	}
 	return b.String()
@@ -796,6 +819,12 @@ func formatArithmetic(e stmt.Expression) string {
 		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Operator, " ", formatArithmetic(e.Operands[1]), ")")
 	case stmt.ExprIsNull:
 		return fmt.Sprint(formatArithmetic(e.Operands[0]), " ", e.Operator)
+	case stmt.ExprIn:
+		list := make([]string, len(e.Operands)-1)
+		for i, o := range e.Operands[1:] {
+			list[i] = formatArithmetic(o)
+		}
+		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Operator, " (", strings.Join(list, ", "), "))")
 	}
 	panic(fmt.Sprintf("engine: an expression of kind %v", int(e.Kind)))
 }

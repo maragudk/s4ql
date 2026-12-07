@@ -161,7 +161,7 @@ func (q *Sequence) several() Call {
 			q.received = j == n-1 && q.profile.on(areaReturning) && r.IntN(3) == 0
 			c := q.statement()
 			q.received = false
-			text, a = c.Src, c.Args
+			text, a, supported = c.Src, c.Args, c.Supported
 		}
 		texts, args, supports, counts = append(texts, text), append(args, a), append(supports, supported), append(counts, count)
 		// A text of Others can hold two statements, as SQLite reads them, and each has its own.

@@ -2,11 +2,13 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -50,12 +52,28 @@ type edit struct {
 
 // apply the edits of the mutant to src, the text of its file.
 func (m mutant) apply(src []byte) []byte {
-	edits := slices.Clone(m.edits)
-	slices.SortFunc(edits, func(a, b edit) int { return b.start - a.start })
-	out := slices.Clone(src)
-	for _, e := range edits {
-		out = slices.Concat(out[:e.start], []byte(e.text), out[e.end:])
+	return applyEdits(src, 0, m.edits)
+}
+
+// applyEdits to src, which starts at offset base in the file, using file-relative edit offsets.
+func applyEdits(src []byte, base int, edits []edit) []byte {
+	sorted := slices.Clone(edits)
+	slices.SortFunc(sorted, func(a, b edit) int {
+		return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(a.end, b.end))
+	})
+	size := len(src)
+	for _, e := range sorted {
+		size += len(e.text) - (e.end - e.start)
 	}
+	out := make([]byte, 0, size)
+	pos := 0
+	for _, e := range sorted {
+		s, end := e.start-base, e.end-base
+		out = append(out, src[pos:s]...)
+		out = append(out, e.text...)
+		pos = end
+	}
+	out = append(out, src[pos:]...)
 	return out
 }
 
@@ -160,7 +178,17 @@ func (u *universe) generate(root, pkg, path string) ([]mutant, error) {
 	if err != nil {
 		return nil, err
 	}
-	g := &generator{u: u, pkg: pkg, path: path, src: src, sum: sha256.Sum256(src), fset: fset, file: f, seen: map[string]bool{}}
+	g := &generator{
+		u:        u,
+		pkg:      pkg,
+		path:     path,
+		src:      src,
+		sum:      sha256.Sum256(src),
+		fset:     fset,
+		file:     f,
+		seenText: map[edit]bool{},
+		seenKey:  map[string]bool{},
+	}
 	for _, d := range f.Decls {
 		g.decl(d)
 	}
@@ -180,8 +208,10 @@ type generator struct {
 	fn      string
 	fnLines [2]int
 	mutants []mutant
-	// seen keys and sums of texts, so that two operators that give the same text give one mutant.
-	seen map[string]bool
+	// seenText records canonical minimal edits so two operators giving the same file text yield one mutant.
+	seenText map[edit]bool
+	// seenKey records emitted mutant keys to number duplicates.
+	seenKey map[string]bool
 }
 
 // text of the source from p to q.
@@ -209,38 +239,109 @@ func oneLine(s string) string {
 	return s
 }
 
+// canonicalEdit of replacing src[start:end] with mutated, as the unique minimal edit against src
+// producing the same full-file text, together with the trimmed common prefix and suffix lengths
+// within src[start:end]. mutated must differ from src[start:end].
+func canonicalEdit(src []byte, start, end int, mutated []byte) (canon edit, prefix, suffix int) {
+	orig := src[start:end]
+	for prefix < len(orig) && prefix < len(mutated) && orig[prefix] == mutated[prefix] {
+		prefix++
+	}
+	for suffix < len(orig)-prefix && suffix < len(mutated)-prefix && orig[len(orig)-1-suffix] == mutated[len(mutated)-1-suffix] {
+		suffix++
+	}
+	minStart := start + prefix
+	minEnd := end - suffix
+	repl := mutated[prefix : len(mutated)-suffix]
+	if len(repl) == 0 {
+		for minEnd < len(src) && src[minStart] == src[minEnd] {
+			minStart++
+			minEnd++
+		}
+	} else if minStart == minEnd {
+		rot := 0
+		for minStart < len(src) && src[minStart] == repl[rot] {
+			minStart++
+			minEnd++
+			rot++
+			if rot == len(repl) {
+				rot = 0
+			}
+		}
+		if rot > 0 {
+			repl = slices.Concat(repl[rot:], repl[:rot])
+		}
+	}
+	return edit{start: minStart, end: minEnd, text: string(repl)}, prefix, suffix
+}
+
 // add a mutant with the operator op, which changes the node n by the edits.
 func (g *generator) add(op string, n ast.Node, edits ...edit) {
 	g.addSpan(op, g.off(n.Pos()), g.off(n.End()), edits...)
 }
 
 // addSpan adds a mutant with the operator op, which changes the bytes [start, end) by the edits.
-// From and To show those bytes before and after.
+// From and To show those bytes before and after, narrowing to the edited window when truncation at
+// 160 bytes would otherwise hide the change.
 func (g *generator) addSpan(op string, start, end int, edits ...edit) {
 	m := mutant{Pkg: g.pkg, File: g.path, Func: g.fn, Op: op, declFrom: g.fnLines[0], declTo: g.fnLines[1], edits: edits, sum: g.sum}
-	for _, e := range edits {
-		start, end = min(start, e.start), max(end, e.end)
+	editStart, editEnd := edits[0].start, edits[0].end
+	for _, e := range edits[1:] {
+		editStart, editEnd = min(editStart, e.start), max(editEnd, e.end)
 	}
+	start, end = min(start, editStart), max(end, editEnd)
+	orig := g.src[start:end]
+	mutated := applyEdits(orig, start, edits)
+	if bytes.Equal(orig, mutated) {
+		return
+	}
+	canon, prefix, suffix := canonicalEdit(g.src, start, end, mutated)
+	if g.seenText[canon] {
+		return
+	}
+	g.seenText[canon] = true
 	m.Line = lineOf(g.src, edits[0].start)
-	m.From = oneLine(string(g.src[start:end]))
-	after := m.apply(g.src)
-	m.To = oneLine(string(after[start : end+len(after)-len(g.src)]))
+	m.From = oneLine(string(orig))
+	m.To = oneLine(string(mutated))
 	if m.From == m.To {
-		return
+		delta := len(mutated) - len(orig)
+		m.From = oneLine(string(orig[editStart-start : editEnd-start]))
+		m.To = oneLine(string(mutated[editStart-start : editEnd-start+delta]))
 	}
-	textKey := fmt.Sprintf("text %x", sha256.Sum256(after))
-	if g.seen[textKey] {
-		return
+	if m.From == m.To {
+		m.From = oneLine(string(orig[prefix : len(orig)-suffix]))
+		m.To = oneLine(string(mutated[prefix : len(mutated)-suffix]))
 	}
-	g.seen[textKey] = true
+	if m.From == m.To {
+		no := strings.ToValidUTF8(strings.Join(strings.Fields(string(orig)), " "), "\ufffd")
+		nm := strings.ToValidUTF8(strings.Join(strings.Fields(string(mutated)), " "), "\ufffd")
+		if no != nm {
+			p := 0
+			for p < len(no) && p < len(nm) && no[p] == nm[p] {
+				p++
+			}
+			for p > 0 && p < len(no) && p < len(nm) && (!utf8.RuneStart(no[p]) || !utf8.RuneStart(nm[p])) {
+				p--
+			}
+			s := 0
+			for s < len(no)-p && s < len(nm)-p && no[len(no)-1-s] == nm[len(nm)-1-s] {
+				s++
+			}
+			for s > 0 && (!utf8.RuneStart(no[len(no)-s]) || !utf8.RuneStart(nm[len(nm)-s])) {
+				s--
+			}
+			m.From = oneLine(no[p : len(no)-s])
+			m.To = oneLine(nm[p : len(nm)-s])
+		}
+	}
 	// An addition has an empty From and a removal an empty To. The key has single spaces and none at
 	// its end, which editors drop.
 	base := strings.Join(strings.Fields(fmt.Sprintf("%v %v %v: %v => %v", strings.TrimPrefix(g.path, "internal/sql/"), g.fn, op, m.From, m.To)), " ")
 	m.Key = base
-	for n := 2; g.seen["key "+m.Key]; n++ {
+	for n := 2; g.seenKey[m.Key]; n++ {
 		m.Key = fmt.Sprintf("%v #%v", base, n)
 	}
-	g.seen["key "+m.Key] = true
+	g.seenKey[m.Key] = true
 	g.mutants = append(g.mutants, m)
 }
 
@@ -536,7 +637,9 @@ func (g *generator) literal(n *ast.BasicLit, shown ast.Node) {
 		if err != nil {
 			return
 		}
-		g.add("constant", shown, g.replace(n, fmt.Sprint(v+1)))
+		if v < math.MaxInt64 {
+			g.add("constant", shown, g.replace(n, fmt.Sprint(v+1)))
+		}
 		if v > 0 {
 			g.add("constant", shown, g.replace(n, fmt.Sprint(v-1)))
 		}

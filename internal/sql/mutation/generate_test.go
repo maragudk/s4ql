@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"go/parser"
 	"go/token"
 	"os"
@@ -147,6 +148,74 @@ func infixPrec(k token.Kind) int {
 		is.True(t, !slices.ContainsFunc(keys, func(k string) bool { return strings.Contains(k, "token.kinds") }), "kinds is not exported")
 	})
 
+	t.Run("should keep a mutant whose edit lands past byte 160 of its span", func(t *testing.T) {
+		longArg := `"` + strings.Repeat("x", 180) + `"`
+		src := "package parser\n\nfunc f(a, b int) {\n\tg(" + longArg + ", a, b)\n}\n"
+		ms, _ := generateIn(t, src)
+		var found *mutant
+		for i := range ms {
+			if ms[i].Op == "swap arguments" && strings.Contains(ms[i].From, "a, b") && strings.Contains(ms[i].To, "b, a") {
+				found = &ms[i]
+				break
+			}
+		}
+		is.True(t, found != nil, "missing swap arguments mutant past byte 160")
+		if found != nil {
+			is.True(t, found.From != found.To)
+			out := found.apply([]byte(src))
+			is.True(t, strings.Contains(string(out), longArg+", b, a)"), string(out))
+			_, err := parser.ParseFile(token.NewFileSet(), "p.go", out, 0)
+			is.NotError(t, err)
+		}
+	})
+
+	t.Run("should not overflow math.MaxInt64 when mutating an integer literal", func(t *testing.T) {
+		src := "package parser\n\nconst maxI = 9223372036854775807\nconst negMaxI = -9223372036854775807\n"
+		ms, keys := generateIn(t, src)
+		is.True(t, slices.Contains(keys, "parser/p.go maxI constant: 9223372036854775807 => 9223372036854775806"), strings.Join(keys, "\n"))
+		is.True(t, slices.Contains(keys, "parser/p.go negMaxI constant: -9223372036854775807 => -9223372036854775806"), strings.Join(keys, "\n"))
+		for _, m := range ms {
+			is.True(t, !strings.Contains(m.To, "-9223372036854775808"), "overflowed MaxInt64: "+m.Key)
+			out := m.apply([]byte(src))
+			_, err := parser.ParseFile(token.NewFileSet(), "p.go", out, 0)
+			is.NotError(t, err, m.Key)
+		}
+	})
+
+	t.Run("should deduplicate mutants identically to whole-file hashing", func(t *testing.T) {
+		// Duplicate elements in a composite literal produce identical files when either copy is
+		// removed; if !a produces the same file via negation removal and condition mutation.
+		src := `package parser
+
+func f(a bool, x int) []int {
+	if !a {
+		return []int{x, x}
+	}
+	return []int{1, 1, 1}
+}
+`
+		ms, _ := generateIn(t, src)
+		seen := map[[sha256.Size]byte]string{}
+		for _, m := range ms {
+			sum := sha256.Sum256(m.apply([]byte(src)))
+			prev, dup := seen[sum]
+			is.True(t, !dup, "duplicate whole-file result: "+m.Key+" == "+prev)
+			seen[sum] = m.Key
+		}
+
+		// Pure insertion rotation equivalence: inserting "ab" at 0 or "ba" at 1 in "aba" both give "ababa".
+		base := []byte("aba")
+		c1, _, _ := canonicalEdit(base, 0, 0, []byte("ab"))
+		c2, _, _ := canonicalEdit(base, 1, 1, []byte("ba"))
+		is.Equal(t, c1, c2)
+
+		// Pure deletion shift equivalence: deleting either "a" from "aa" gives "a".
+		delBase := []byte("aa")
+		d1, _, _ := canonicalEdit(delBase, 0, 1, nil)
+		d2, _, _ := canonicalEdit(delBase, 1, 2, nil)
+		is.Equal(t, d1, d2)
+	})
+
 	t.Run("should give mutants of every package that each change the text, with unique keys, and that parse as Go", func(t *testing.T) {
 		root, err := moduleRoot()
 		is.NotError(t, err)
@@ -164,6 +233,7 @@ func infixPrec(k token.Kind) int {
 				is.NotError(t, err)
 				src, err := os.ReadFile(f)
 				is.NotError(t, err)
+				fileSums := map[[sha256.Size]byte]string{}
 				for i, m := range ms {
 					is.True(t, !seen[m.Key], "twice: "+m.Key)
 					seen[m.Key] = true
@@ -173,10 +243,12 @@ func infixPrec(k token.Kind) int {
 					}
 					out := m.apply(src)
 					is.True(t, string(out) != string(src), m.Key)
-					if m.Op != "remove statement" && m.Op != "case element" && m.Op != "element" {
-						_, err := parser.ParseFile(token.NewFileSet(), rel, out, 0)
-						is.NotError(t, err, m.Key)
-					}
+					sum := sha256.Sum256(out)
+					prev, dup := fileSums[sum]
+					is.True(t, !dup, "duplicate whole-file mutant: "+m.Key+" == "+prev)
+					fileSums[sum] = m.Key
+					_, err := parser.ParseFile(token.NewFileSet(), rel, out, 0)
+					is.NotError(t, err, m.Key)
 				}
 			}
 		}

@@ -214,10 +214,12 @@
 //   - An error that matches [ErrNotSupported], for SQL that s4ql does not support and that is not a
 //     syntax error in SQLite, also where SQLite would give an error of its own for it.
 //     It carries no result code, and its message starts with "s4ql: not supported: ".
-//   - An error that matches [ErrEvaluation], and [ErrOverflow], [ErrDivisionByZero], [ErrNotFinite],
-//     or [ErrSubqueryRows], for an expression whose value SQLite gives and s4ql refuses: an integer
-//     overflow, a division by zero, a real result that is not finite, or a scalar subquery that
-//     finds more than one row. It carries no result code either.
+//   - An error that matches [ErrEvaluation], and at most one of [ErrOverflow], [ErrDivisionByZero],
+//     [ErrNotFinite], or [ErrSubqueryRows], for an expression whose value SQLite gives and s4ql
+//     refuses: an integer overflow, a division by zero, a real result that is not finite, a scalar
+//     subquery that finds more than one row, strftime at a time outside the range of SQLite's date
+//     and time functions, or randomblob of a length that is NULL or below 1 (the last two match no
+//     kind). It carries no result code either.
 //   - An error that matches [ErrNotServing], [ErrOutcomeUnknown], or [ErrStopped], for the state of
 //     the instance.
 //   - An error that matches [ErrTooLarge], for a commit that is larger than the object store takes.
@@ -259,6 +261,7 @@ import (
 
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/host"
+	"maragu.dev/s4ql/internal/hostopen"
 	"maragu.dev/s4ql/internal/store/s3store"
 )
 
@@ -391,9 +394,27 @@ func Register(name string, options Options) {
 	sql.Register(name, &opener{connect: options.connector})
 }
 
+// init sets the function of [hostopen.Open]: [Open] on a host that its caller gives, for tests.
+func init() {
+	hostopen.Set(func(ctx context.Context, h host.Host, options any) (*sql.DB, error) {
+		o, ok := options.(Options)
+		if !ok {
+			return nil, fmt.Errorf("s4ql: open: options of type %T", options)
+		}
+		return (&opener{connect: func(ctx context.Context, d driver.Driver, maxOpen int) (*connector, error) {
+			return o.connectorOn(ctx, h, d, maxOpen)
+		}}).openDB(ctx)
+	})
+}
+
 // connector of a new instance of the database of the options, on the production host and on S3,
 // for the driver d, whose pool has the bound maxOpen.
 func (o Options) connector(ctx context.Context, d driver.Driver, maxOpen int) (*connector, error) {
+	return o.connectorOn(ctx, host.New(), d, maxOpen)
+}
+
+// connectorOn is [Options.connector] on the host h.
+func (o Options) connectorOn(ctx context.Context, h host.Host, d driver.Driver, maxOpen int) (*connector, error) {
 	if o.Bucket == "" {
 		return nil, errors.New("s4ql: open: the options name no bucket")
 	}
@@ -410,7 +431,7 @@ func (o Options) connector(ctx context.Context, d driver.Driver, maxOpen int) (*
 	if err != nil {
 		return nil, fmt.Errorf("s4ql: open: %w", err)
 	}
-	return ownedConnector(ctx, host.New(), s, o, core.Options{}, d, maxOpen)
+	return ownedConnector(ctx, h, s, o, core.Options{}, d, maxOpen)
 }
 
 // tracer of the instance of the options: that of the scope of s4ql on the tracer provider of the

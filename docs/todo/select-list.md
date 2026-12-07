@@ -85,19 +85,11 @@ Of its low findings, `resultList.first` was removed: an ORDER BY of an alias aft
 ### Open
 
 - **The sort in memory has no bound.** `sortRows` in `internal/engine/results.go` holds every row that passes the `where` before it gives the first, as the rows of `returning` are held; see [operators.md](operators.md).
-- **The excuse of the fuzzed pairs is loose in `drivercheck`.** In the engine's pair, `excusedSelectList` is replaced by rules, `pair.checkListed`, in [step 4](#step-4-the-workload-and-the-judgement-by-rules); in `drivercheck` it stays. In both pairs (`internal/engine/differential_test.go` and `internal/sqlite/crosscheck/drivercheck/drivercheck_test.go`), the review found that an engine wrong in any of these ways still passes:
-  - any refusal where SQLite gives rows, with any message, at any offset, for any reason, such as a wrong refusal of a `limit` under a total order;
-  - any evaluation error where SQLite gives rows, on any row and at any time, such as keys or result columns computed for rows that should not have them;
-  - any `string or blob too big` where SQLite gives rows, also for a short name or value;
-  - the wrong order of rows, since rows are compared as a multiset: `desc` ignored, `null` placed wrong, keys compared in the wrong order, the wrong comparison of reals or blobs, and a column winning over an alias, wherever no `limit` is involved;
-  - wrong rows before an error, since the rows before an error and the position of the error are not compared;
-  - values that the call never reads: through `Exec`, and in the driver's pair the rows of `QueryRow`, which are dropped on both sides.
-  What the excuse keeps: where SQLite gives an error, the engine must give exactly that error, and where both give rows, the names, declared types, and multiset of rows must match.
+- **The excuse of the fuzzed pairs is replaced by rules in both pairs**: in the engine's in [step 4](#step-4-the-workload-and-the-judgement-by-rules), and in `drivercheck`'s in [step 5](#step-5-the-drivers-generated-test-judges-by-rules), where what stays loose is listed.
 - **A comparison or `is` as a result column** was built in step 3, with `exists`; see [Step 3](#step-3-comparisons-and-exists-as-values).
 - **`(v)` alone stays refused.** SQLite makes no node for parentheses, so `select (k) from t` is named `k`, with the declared type of `k`; named by its text, as other expressions are, it would be `(k)` with no declared type. Supporting it means unwrapping parentheses around a bare column to the column, with its name and declared type, and naming every other expression in parentheses by its text.
 - **The refusal "alias after * in ORDER BY" is stricter than it needs to be.** It refuses also where the table has no column of that name, such as `select *, k + 1 as n from t order by n`, which SQLite orders by the alias. The engine knows the table and could decide this case.
-- **The planted bugs of the simulation, the driver's generated test, and mutation testing** of this step are not done. The generators write the forms and `TestDifferential` judges them since [step 4](#step-4-the-workload-and-the-judgement-by-rules).
-- **The tie-break in reverse** of `sortRows`, for a scan that runs backward, is not observable in a test, since an order that ties gives its rows as a multiset.
+- **Mutation testing** of this step is not done. The planted bugs of the simulation are in [step 6](#step-6-the-simulation-runs-the-select-list-with-planted-bugs).
 - **The event of a query sorted in memory** has no `statement.order`, since the access orders nothing; the engine's README says that a query with `order by` has it.
 - **Two forms of a select list.** `stmt.Select.Columns` and `Select.Results`, and the plan's `Project.Columns` and `Project.Results`, stand side by side, with two operators and two lookups of `order by`. The models of the generated checks read `Columns == nil` as `*`, which a select with `Results` breaks once the generators write one. Since formats break freely, `Results` could become the only form.
 
@@ -177,15 +169,13 @@ Two comments were rewrapped (`withoutTable`, and `checkSelectList` in `driverche
 
 ### Open
 
-- **The planted bugs of the simulation, the driver's generated test, and mutation testing** of this step are not done; the generators write a select without FROM since step 4.
+- **Mutation testing** of this step is not done. The planted bugs of the simulation are in [step 6](#step-6-the-simulation-runs-the-select-list-with-planted-bugs).
 - **`where`, `order by`, and `limit` without `from`** stay refused until something needs them; SQLite takes them, and `where` gives zero or one row.
 - **A subquery without `from`**, as above.
-- **The excuse of `drivercheck`'s pair** (`excusedSelectList`; the engine's pair judges by rules since step 4) now also lets through any refusal, evaluation error, or `string or blob too big` of a select without FROM where SQLite gives its row, as it does for step 1, without checking that SQLite's own value justifies the error.
-- **A name in double quotes in an expression of a select with FROM** (`select "nope" + 1 from t`) still fails `drivercheck`'s `checkSelectList` against the build with DQS on, from step 1; `pair.quoted` could take it as it now takes a select without FROM.
 - **`FuzzSQL` found `select .2/(1 - v1) as n from t1 order by n`** (input `64c5199df97a24fa`, with `bool(true)`), whose two instances give an overflow and a division by zero, by the rules and by the path. It was a bug in the test from step 1, and is fixed; see the review of pull request #303 above.
 - **The judgement of an evaluation error of the select list is looser than the rules in two ways.** A site of the select list is guarded by the whole `where` only, so `justify` accepts an error of a later result column of a row whose earlier result column fails first (`select k * 2, k + k from t` on the largest `k` accepts an overflow at `k + k`), as it does for SET; and it does not leave out the rows past a `limit`. Where one path gives a text too long and the other an evaluation error, of a select whose text and arithmetic are both only in its select list, the pair still compares the messages exactly, since `textIn` does not look at the select list. Each is to be replaced when the generated checks of the select list bring rules, as `pair.checkArithmetic` has for the `where`.
-- **`pair.quoted` in `drivercheck` accepts the pinned build's error at any stage after Prepare.** A wrong s4ql that returned the columns from `Query` and gave `no such column` only from `Rows.Next` would pass. The engine tests fix the stage, so this is low.
-- **`pair.checkArguments` in `drivercheck` lets s4ql's own parameter count judge itself.** Each run of a select list with another number of arguments than its parameters must give `engine.Check`'s error, so a miscount by the statement pass would be repeated by the check and excused. Before step 2 such a select list was compared with mattn's driver. The engine and driver tests that bind arguments in a select without FROM would catch a miscount.
+- **`pair.quoted` in `drivercheck` accepts the pinned build's error at any stage after Prepare,** for an update, a delete, an insert, and a select of columns only. A wrong s4ql that returned the columns from `Query` and gave `no such column` only from `Rows.Next` would pass. The engine tests fix the stage, so this is low. A select with a value or an alias, and a statement with EXISTS, take the pinned build's error at the step before any row since step 5.
+- **`pair.checkArguments` in `drivercheck` judges by SQLite's count of parameters** since step 5, for every statement that SQLite prepares; for one that it does not, by `engine.Check`'s count, as before.
 
 ## Step 3: comparisons and EXISTS as values
 
@@ -225,7 +215,7 @@ Each with s4ql's `not supported` error, at the first token of the refused form u
 - A comparison as an operand, such as `select 1 = 1 = 1`: "comparison as an operand".
 - `exists` as an operand, such as `select exists (select k from u) + 1 from t`: "EXISTS as an operand".
 - `is` with a value other than `null`: "IS with a value other than NULL"; `is distinct from`: "IS DISTINCT FROM".
-- `in (select ...)`: "IN".
+- `in (select ...)`: "IN". Since the piece of work [IN of a list](in-list.md) it is "IN of a subquery", and `in` of a list is a value.
 - A scalar subquery as a result column, such as `select (select k from u) from t`: "subquery".
 - An alias inside the select list of the subquery, such as `exists (select k as x from u)`: "alias in a subquery".
 - A subquery inside the subquery of `exists`: "subquery in a subquery".
@@ -301,10 +291,9 @@ Each with s4ql's `not supported` error, at the first token of the refused form u
 
 ### Open
 
-- **`and`, `or`, `not`, and parentheses as values,** and `in (select ...)`, stay refused.
+- **`and`, `or`, `not`, and parentheses as values,** and `in (select ...)`, stay refused. `in` and `not in` of a list are values since the piece of work [IN of a list](in-list.md).
 - **A scalar subquery as a result column** is not built, for the reason under the rules above.
-- **The excuse of `drivercheck`'s pair is loose.** Its `excusedExists` is as loose as its `excusedSelectList`: any refusal, evaluation error, or text too long of s4ql passes where SQLite gives rows. The engine's pair judges by rules since step 4.
-- **The planted bugs of the simulation, the driver's generated test, and mutation testing** of step 3 are not done; the generators write comparisons and `exists` since step 4.
+- **Mutation testing** of step 3 is not done. The planted bugs of the simulation are in [step 6](#step-6-the-simulation-runs-the-select-list-with-planted-bugs).
 - **`totalOrder` is stricter than `exists` needs.** It refuses a `limit` in `exists` without a total order, though the value of `exists` does not depend on which rows a `limit` of 1 or more keeps. It could take any such `limit`.
 - **The type refusals inside `exists` come in another order than the outer select's.** Inside `exists` the order is its `where`, its `limit`, then its select list (`subqueries.existsTypes`); the outer select checks its select list before its `where`. This is a detail of s4ql's own refusals, since SQLite gives none of them.
 - **The event of a select without `from` has nothing of what its `exists` read,** so glue's `select exists (select * from migrations)` has no `statement.rows_read`.
@@ -335,6 +324,78 @@ The generators of `internal/sql/stmt/stmttest` write every form of steps 1 to 3,
 
 ### Open
 
-- **What stays loose.** An evaluation error in the `where` of a scalar subquery is justified by `stmttest.Justify` and not walked. A write that gave `string or blob too big` that the walk does not decide (a record too long) is compared with SQLite's answer. An instance that reads by a forced path judges an `exists` by every row forward. The refusal branch accepts any refusal of the union, and `string or blob too big` beside any refusal, whatever the engine's order. An `exists` takes its value from the model's walk, not from SQLite's `exists(...)`.
+- **What stays loose.** An evaluation error in the `where` of a scalar subquery is justified by `stmttest.Justify` and not walked. A write that gave `string or blob too big` that the walk does not decide (a record too long) is compared with SQLite's answer. The known difference of [slice 13](slice-13.md) under a lowered length limit also covers a write whose sorted subquery SQLite refuses with `string or blob too big`, where s4ql succeeds: `pair.checkListed` then runs SQLite again with each subquery replaced by its checked value (`pair.listedFlatten`). The refusal branch accepts any refusal of the union, and `string or blob too big` beside any refusal, whatever the engine's order. An `exists` takes its value from the model's walk, not from SQLite's `exists(...)`.
 - **Other paths.** Listed statements run on the other instance by the rules' path only; before this step `bothWays` ran select lists on the forced paths of `otherPaths` too. The judgement reads by the reported access, so it could take them.
-- `TestSimulation` and the driver's `TestGenerated` skip the profile.
+
+## Step 5: the driver's generated test judges by rules
+
+`TestGenerated` of `drivercheck` runs the profile `SelectList`, 120 sequences, and judges every select with a value or an alias in its select list, and every select, update, and delete with EXISTS, by s4ql's rules, through `pair.checkListed` in `internal/sqlite/crosscheck/drivercheck/selectlist_test.go`. It replaced `checkSelectList`, `checkExists`, `missingWithoutFrom`, and the excuses `excusedSelectList`, `excusedExists`, and `excusedExistsRefusal` of the driver's pair. `FuzzSequence` and `TestSequences` go through the same judgement, since it sits in `pair.compare`. It found no fault in s4ql.
+
+### The rules decided
+
+- **What the judgement requires, run by run, through `database/sql`.** In this order: another number of arguments than SQLite counts parameters (`pair.sqliteParameters`, the count of the pinned build of SQLite on a copy of the schema, by the first parameter that it refuses to bind; s4ql's own count where the pinned build does not prepare the text) gives s4ql's error with both numbers, and an argument of an unsupported Go type its refusal; a text that the pinned build of SQLite does not prepare on a copy of the tables (`pair.pinnedPrepare`, through `internal/sqlite`) gives that error, at the step before any row, so a name in double quotes that is no column must fail at `Query` or `Exec`, not at `Next`; the refusals of `stmttest.ArithmeticRefusals` and `stmttest.SelectListRefusals`, or none; a write in a read-only transaction SQLite's error. Then the expressions without a column of the `where` (`stmttest.ConstantFailure`), a `limit` of 0 that computes nothing, and the subqueries in the order of the text: a scalar subquery by SQLite's rows of it, failing with `ErrSubqueryRows` at its offset on a second row, and an `exists` walked forward by the rules' access (`stmttest.ExistsWalk`). Then the rows of a select, walked in SQLite by the access that the rules choose, with their result columns computed as each is given, up to the `limit`; with an `order by` of an alias of an expression, every key computed before the first row, and the rows sorted by the keys, then the primary key or its reverse.
+- **What each call must show.** A `Query` gives SQLite's rows in that order, each scanned into the same Go types as mattn's, with SQLite's column names and declared types (`Rows.Columns`, `ColumnTypes`), and a failure at a row through `Rows.Err`, after exactly the rows before it. A failure of a constant or a subquery comes from `Query` itself; one of a key of the sort from `Rows.Err`, before any row. A `QueryRow` gives the first row, its failure at `Scan`, or `sql.ErrNoRows`. An `Exec` of a select computes every row: it fails where the walk fails, and otherwise gives SQLite's `changes()` and `last_insert_rowid()` on a pinned connection or in a transaction. A prepared statement is judged in each run with that run's arguments, against the tables before that run. A write with EXISTS is walked by `stmttest.FirstFailure` in two passes with the subqueries' values put in (`stmttest.Flatten`): an evaluation error must be the walk's first failure, and the statement does not run in SQLite, so the count of changes stays that before it on both sides; a NOT NULL error must be the walk's first failure too, and the statement runs in SQLite, which must give the same error and so the same count of changes; a write without a failure runs in SQLite once and is compared.
+- **The access, which the driver cannot see.** The judge takes the rules' own choice, `stmttest.ChosenAccess`, on the schema that SQLite reports (`sqlite_schema` and `pragma_index_xinfo`), with the literal `where` and `order by` of the select. A select without an `order by` that the access delivers may be read in either direction, since s4ql draws one per query: the run must match the walk of one of the two (`stmttest.AccessText`). An access that delivers the `order by`, a `get`, and no access at all have one direction. No outcome is accepted that neither direction gives.
+- **New helpers of `stmttest`**: `Flatten`, `AccessKey`, `AccessRange`, `AccessText`, and `LiteralTerm`, in `internal/sql/stmt/stmttest/access.go`, which the judge needs to walk an access as SQLite queries.
+- **Rows left open in a transaction.** A select whose rows stay open while the transaction goes on is judged by the same rules when they are closed, with the first row read when it was opened.
+- **Floors.** `TestGenerated.kinds` has a floor for each kind of `reached: listed:`, at a third of the totals of 2026-12-03. A write with EXISTS that fails by the rules is reached twice in the profile, so its floor is in `TestGenerated`, as for the other rare kinds.
+
+### What stays loose
+
+- **The refusal** may be any of the union of the two lists of refusals, in an order of s4ql's own, as in the engine's pair: the rules do not say which comes first.
+- **An `Exec` of a select through the pool** is checked to succeed or fail as the walk says, but its count of changes is not compared, since `changes()` is that of whichever connection `database/sql` took.
+- **A `QueryRow`** shows no columns, so its names and declared types are not checked; `Query` checks them.
+- **A write that s4ql runs to its end** is compared with SQLite's own run of it, not walked row by row, as the other writes of the driver's pair are. An update that changed a row's key before it failed with UNIQUE is accepted with SQLite's error, since the walk does not model the index, where SQLite's run of it fails with a constraint too, so that both counts of changes are 0 (`listed: loose, ...`, not reached in the profile).
+- **The value of a scalar subquery** is SQLite's, read by a query of its own, so a scalar subquery that SQLite cannot give alone fails the test rather than pass. An evaluation error inside the `where` of a scalar subquery is not walked: it must be one that SQLite's own result of its operator justifies (`stmttest.Justify`), as in the engine's pair; `TestSequences` has one ("the select list"), and the profile writes none.
+- **Not reached by the profile**: a failure of an expression without a column of the `where` (`stmttest.ConstantFailure`), which the judge orders first, and s4ql's error of another number of arguments or of an argument's type for a listed statement. `pair.closeRows` judges a listed select left open in a transaction again at its close, so its kinds count twice.
+- **A walk query that SQLite refuses**, such as an expression near SQLite's limit of depth that the walk's `case` nests deeper, fails the test as an error of the test, as in the engine's pair.
+
+### How it is checked
+
+- **Eight planted faults of s4ql** each fail `TestGenerated`, the first seven in the profile's 120 sequences: an alias dropped from the names of the columns, the declared type of an aliased column dropped, sorted rows given in the order of the scan, a comparison with NULL giving 0, `exists` giving 1 where no row passes, result columns computed for every row before the first is given, and the arguments of the first run kept in a rerun of a prepared statement with EXISTS; and a count of parameters one too low for a statement with two or more, in both `engine.Check` and the run, which `pair.checkArguments` caught in the profile `arguments` only since it counts with SQLite.
+- **Each kind is needed:** with the shape that gives it removed from the generator, `TestGenerated` fails on it. Without a select without FROM, "a select without FROM" fails; without the division that fails at a row, "a failure at a later row" and "a key of the sort failed"; without both kinds of alias first in the `order by`, "a select sorted by an alias of an expression" and "a key of the sort failed" (each kind of alias alone still reaches the floors); without EXISTS in the `where`, "EXISTS failed before any row", "gave 0", "gave 1", "a write as SQLite runs it", "a write in a read-only transaction", "a prepared statement run again", and the rare "a write failed by the rules".
+- **A judgement fixed by a wider run.** 2,000 sequences of the profile after `TestGenerated`'s own, and 1,000 of `mixed`, found that the judge accepted a NOT NULL error of a write with EXISTS without running it in SQLite, whose count of changes then stayed the insert's before it: a `drop index` after it gave 1 in SQLite and 0 in s4ql (seed 16657). It was the judge, not s4ql; the sequence "a write with EXISTS that fails on NOT NULL" of `TestSequences` fails without the fix.
+- **Runs.** `TestGenerated` passes in about 50 s on a quiet machine, and in 336 s under `-race` on a loaded one. The wider run then passes in 212 s, with 72,619 calls of the profile compared with SQLite, and counts: SQLite's error at prepare 9,180, refused by the rules 4,660, EXISTS gave 0 7,670, gave 1 5,835, and failed 675, a scalar subquery failed 142, LIMIT 0 470, without FROM 1,388, sorted by an alias 1,085, through Exec 1,120, rows 2,773, no row 4,928, a failure at the first row 765 and at a later row 165, a key of the sort 179, a write as SQLite runs it 3,466, a write failed by the rules 62, a write in a read-only transaction 626, a prepared statement run again 2,086. `FuzzSequence` ran 90 s, 4,183 executions on a loaded machine, without a failure, so nothing was added to its corpus.
+
+## Step 6: the simulation runs the select list, with planted bugs
+
+`TestSimulation` of `internal/engine` runs the profile `SelectList` in the default environment (10 seeds) and the hammer environment (30 seeds), as the profile `upserts` runs, and not in the idle one, whose kinds are those of the lease. `run.listed` in `simulation_test.go` judges every statement that `listedStatement` reports by the parts of `pair.checkListed`, on the state that it saw and on the engine that ran it, and `TestSimulation_plantedBugs` plants fifteen bugs of the select list.
+
+### The rules decided
+
+- **Where the simulation judges a listed statement by the rules:** of its own when compared with SQLite, refused or failed, and in the log; and in a transaction, succeeded, refused, failed, or with SQLite's error. A listed statement runs in SQLite as it is, not flattened, since its subqueries are judged by the values that the engine computed, and the rows of a listed select are not compared again by `differs`, which writes an `order by` into a window of SQLite, where an alias is no column.
+- **The parts of the judgement:** a refusal must be one of `arithmeticRefusals` and `listedRefusals`; a text that SQLite does not prepare may not succeed, refuse, or fail at evaluation, but for a refusal of a name before SQLite's `string or blob too big` (`namedRefusals`); a write in a read-only transaction gives SQLite's error only; the rest is `pair.listedOutcome`. A query not read to its end is judged by its refusal alone. An `Exec` of a select that succeeded is judged too (`run.listedExec`).
+- **The access of an `Exec`**, which the simulation cannot run again through `Query`, is the model's (`pair.modelEngineAccess`) on an engine that reads by the rules. On an engine that forces a path an evaluation error must be justified by SQLite's rows, and a success is taken, counted as "listed: loose, an exec of a select on a forced path".
+- **An `exists` on an engine that forces a path is walked by that path,** forward (`pair.forcedAccess`, through `engine.PathAccessOf` and `Engine.ForcedPath`), and not by every row. The cause: seed 3203825 of the default environment, a write transaction whose engine forced the index `A B` read an `exists` by that index, and met a row whose `where` overflows before a row that passes, where the walk by the primary key found the passing row first. This changes the differential test's judgement only where its forced instance forces an index, which none does.
+- **No floor for "the first failure by the rules of order, due and given"** in `TestSimulation.kinds`: the profile reaches it about twice in a run. `TestDifferential` has a floor for it.
+
+### The planted bugs
+
+Each on the profile `SelectList` in the hammer environment, which found every one in more seeds than the default environment on the first 200, with the number of the first 1,000 seeds that find it on 2026-12-04, after the merge of #321, and how many of those by its own violation, its first in `TestSimulation_plantedBugs`:
+
+| Bug | Seeds of 1,000 | Its own violation | Also found by |
+| --- | --- | --- | --- |
+| `unsortedAlias` | 162, 120 of them by its own violation | "and the rules, in their order" | the rows in another order than the rules', or other rows under a LIMIT, whose result columns fail where the rules' do not |
+| `descAscends` | 116, 89 of them by its own violation | "and the rules, in their order" | as `unsortedAlias` |
+| `tiesForward` | 37, 24 of them by its own violation | "and the rules, in their order" | as `unsortedAlias`; thin, see below |
+| `listBeforeLimit` | 151, 105 of them by its own violation | "before its failure, and the rules" | a failure of a row past the LIMIT, before rows that the rules give, or where the rules fail nowhere |
+| `keyFailsLate` | 132, 82 of them by its own violation | "before a key of the sort fails" | rows given before the key's error, or another error first, of a result column of a row that the bug sorts first |
+| `nullComparesZero` | 271, 249 of them by its own violation | "and the rules, in their order" | the rows, or the rows before a failure |
+| `notNullIsNull` | 359, 337 of them by its own violation | "and the rules, in their order" | as `nullComparesZero` |
+| `existsAlways` | 945, 903 of them by its own violation | "and the model chooses no row" | the access of a select whose WHERE the model finds false, the rows, and every write with EXISTS that changes rows that SQLite does not change, with what follows from them |
+| `existsComputesList` | 228, 125 of them by its own violation | "the engine reports no access of a query that failed on no subquery" | a failure where the rules fail nowhere or later, or at another subquery |
+| `existsReadsOn` | 121, 60 of them by its own violation | "the engine reports no access of a query that failed on no subquery" | as `existsComputesList` |
+| `limitZeroComputes` | 174, 164 of them by its own violation | "a select of LIMIT 0 computes nothing" | also a scalar subquery of a select of LIMIT 0 that fails, outside the select list |
+| `subqueriesReversed` | 49, 34 of them by its own violation | "by the rules of order subquery" | the error of a later subquery where an earlier one fails |
+| `existsAgain` | 72, 58 of them by its own violation | "rows in SQLite, and its caller was told" | the count of changes of an update or a delete, and the rows that differ after it |
+| `noFromTwice` | 755, each by its own violation | "and the rules, in their order" | the rows |
+| `aliasLost` | 983, each by its own violation | "and the columns are" | the names of the columns |
+
+- **`tiesForward` is thin:** it needs two rows that tie on every key of the `order by` and a backward scan, which the engine draws for half of the queries. The first 100 seeds find it once, so the default run takes 200 seeds for it (`wider`).
+- **Two bugs beyond those asked for:** `existsReadsOn`, and `tiesForward` beside `descAscends` for the order of a sort. None asked for was dropped.
+- **The cost** at 1,000 seeds, on a Mac Mini: 1,771 s for the fifteen, 911 s in the first shard of the nightly and 861 s in the second. `nullCompares` took 103 s here and 188 s in the nightly of 2026-12-03, so the fifteen add about 28 and 26 minutes to the shards of the nightly, which took 70 and 84 minutes for 48 bugs that night, before the seven of upserts, under the limit of 150 minutes a shard.
+
+### Open
+
+- **Mutation testing** of the select list is not done.
+- **An `Exec` of a select on an engine that forces a path** is judged loosely, as above: the event of the statement does not carry its access.

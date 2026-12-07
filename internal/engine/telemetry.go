@@ -204,9 +204,12 @@ func outcomeOf(err error) (string, slog.Level) {
 type report struct {
 	e     *Engine
 	start time.Duration
-	sql   string
-	kind  string
-	table string
+	// moment of the statement, which the report carries, since every path of a statement has the
+	// report. It is no attribute of the span or of the event.
+	moment moment
+	sql    string
+	kind   string
+	table  string
 	// position is set once the statement has a transaction, and write once it is a write.
 	position *format.Name
 	write    bool
@@ -244,7 +247,7 @@ type report struct {
 // newReportFrom of a statement of the text sql that started at start, on the monotonic clock of the
 // host.
 func (e *Engine) newReportFrom(sql string, start time.Duration) *report {
-	return &report{e: e, start: start, sql: sql}
+	return &report{e: e, start: start, sql: sql, moment: e.newMoment()}
 }
 
 // of the statement s, whose kind and table it records.

@@ -10,8 +10,8 @@ import (
 var (
 	// ErrEvaluation is matched by every [*Error]: an operation of an expression whose operands give
 	// no value in s4ql, where SQLite gives a value that s4ql refuses, a real for an integer overflow,
-	// NULL for a division by zero, or an infinity; or where SQLite fails too, for a text longer than
-	// the length limit.
+	// NULL for a division by zero, an infinity, NULL for a time out of range, or one byte for a length
+	// of randomblob; or where SQLite fails too, for a text or a blob longer than the length limit.
 	ErrEvaluation = errors.New("s4ql: evaluation error")
 
 	// ErrOverflow is the kind of an [*Error] of an operation on integers whose result does not fit a
@@ -30,8 +30,19 @@ var (
 	// ErrTooLong is the kind of an [*Error] of a concatenation or a call whose text is longer than
 	// the length limit of [Program.Bind], where SQLite fails with SQLITE_TOOBIG, `string or blob too
 	// big`, and of a literal longer than the limit, which SQLite refuses as well, or reads as NULL
-	// for a blob.
+	// for a blob. For strftime it comes also for a shorter text, where SQLite asks for room for the
+	// number of a %f or a %J beyond the limit.
 	ErrTooLong = errors.New("s4ql: text or blob longer than the length limit")
+
+	// ErrTimeRange is the kind of an [*Error] of a call of strftime at a time before the first
+	// millisecond after noon of -4713-11-24 or after the last of 9999-12-31, outside the range of
+	// SQLite's functions of date and time, where SQLite gives NULL, but for strftime(format) after
+	// 9999, which it computes from a date of no time at all.
+	ErrTimeRange = errors.New("s4ql: time outside the range of the date and time functions")
+
+	// ErrRandomLength is the kind of an [*Error] of a call of randomblob whose length is NULL or below
+	// 1, where SQLite gives a blob of one byte.
+	ErrRandomLength = errors.New("s4ql: length of randomblob that is NULL or below 1")
 
 	// ErrInternal is matched by the error of a fault of s4ql: something happened that the evaluator
 	// rules out, such as a value of another type than its column in a row.
@@ -42,7 +53,8 @@ var (
 // [ErrEvaluation] and its Kind with [errors.Is]. Its message names no value, since a value may come
 // from a row or an argument.
 type Error struct {
-	// Kind of the error: [ErrOverflow], [ErrDivisionByZero], [ErrNotFinite], or [ErrTooLong].
+	// Kind of the error: [ErrOverflow], [ErrDivisionByZero], [ErrNotFinite], [ErrTooLong],
+	// [ErrTimeRange], or [ErrRandomLength].
 	Kind error
 	// Op is the operator that failed, [stmt.ExprCall] for a call, or [stmt.ExprValue] for a literal.
 	Op stmt.ExpressionKind

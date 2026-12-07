@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -26,6 +27,7 @@ import (
 	"maragu.dev/s4ql/internal/core/coretest"
 	"maragu.dev/s4ql/internal/engine"
 	"maragu.dev/s4ql/internal/expr"
+	"maragu.dev/s4ql/internal/host"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sim"
 	"maragu.dev/s4ql/internal/sql/corpus"
@@ -34,6 +36,8 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 	"maragu.dev/s4ql/internal/sqlite"
+	"maragu.dev/s4ql/internal/sqlite/fixedrandom"
+	"maragu.dev/s4ql/internal/sqlite/clockvfs"
 	"maragu.dev/s4ql/internal/store/simstore"
 	"maragu.dev/s4ql/internal/testshard"
 )
@@ -114,9 +118,134 @@ func (a answer) String() string {
 	return fmt.Sprintf("columns %q, rows %q", a.columns, slices.Sorted(slices.Values(a.rows)))
 }
 
+// standing is the time at which the clock of every instance and of every oracle of the tests stands
+// until a test sets it, so that strftime of 'now' gives one text in both.
+var standing = time.Date(2026, 12, 3, 12, 34, 56, 789_000_000, time.UTC)
+
+// clock of the tests, which stands at the time that a test sets, or moves by step after each read,
+// and counts its reads. A clock that moves within statements gives at at the first read of each
+// statement, and a millisecond more at each later read of the statement, without moving at, so that
+// a statement that reads the clock twice gives two times where SQLite, whose clock stands at at,
+// gives one.
+type clock struct {
+	mu    sync.Mutex
+	at    time.Time
+	step  time.Duration
+	reads int
+	// within makes the clock move within statements, and later counts the reads of the statement
+	// after its first, or is -1 before its first.
+	within bool
+	later  int
+}
+
+// moveWithin statements from now on: see [clock].
+func (c *clock) moveWithin() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.within, c.later = true, -1
+}
+
+// statement starts, which [engine.Options.OnStatement] calls.
+func (c *clock) statement() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.later = -1
+}
+
+// tick the clock by step after each read from now on.
+func (c *clock) tick(step time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.step = step
+}
+
+// set the clock to at.
+func (c *clock) set(at time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.at = at
+}
+
+// read the clock.
+func (c *clock) read() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.reads++
+	if c.within {
+		c.later++
+		return c.at.Add(time.Duration(c.later) * time.Millisecond)
+	}
+	at := c.at
+	c.at = c.at.Add(c.step)
+	return at
+}
+
+// count of the reads of the clock.
+func (c *clock) count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.reads
+}
+
+// randomness of the tests, which gives the bytes of [fixedrandom.Fill], those of the randomblob of
+// every oracle, until it counts: then the bytes of each draw are its number, little-endian, over and
+// over, so that two draws differ. It counts its draws and the bytes that they gave.
+type randomness struct {
+	mu       sync.Mutex
+	counting bool
+	draws    int
+	bytes    int
+}
+
+// count the draws from now on, with bytes of their number: see [randomness].
+func (r *randomness) count() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.counting = true
+}
+
+// fill p with the bytes of the next draw.
+func (r *randomness) fill(p []byte) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.draws++
+	r.bytes += len(p)
+	if !r.counting {
+		fixedrandom.Fill(p)
+		return
+	}
+	for i := range p {
+		p[i] = byte(uint64(r.draws) >> (8 * (i % 8)))
+	}
+}
+
+// drawn is the number of draws and of their bytes.
+func (r *randomness) drawn() (int, int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.draws, r.bytes
+}
+
+// clocked is a host whose wall clock is c, and whose random bytes r gives.
+type clocked struct {
+	host.Host
+	c *clock
+	r *randomness
+}
+
+func (h clocked) Wall() time.Time {
+	return h.c.read()
+}
+
+func (h clocked) Random(p []byte) {
+	h.r.fill(p)
+}
+
 // oracle is SQLite, on a database in memory, which runs the statements that the engine runs.
 type oracle struct {
 	c *sqlite.Conn
+	// vfs of c, whose clock gives SQLite's 'now', which stands at [standing] until a test sets it.
+	vfs *clockvfs.VFS
 	// counts gives SQLite's count of changes and its last insert rowid.
 	counts *sqlite.Stmt
 	// limit is the length limit of c, 0 for SQLite's default.
@@ -148,11 +277,14 @@ func (o *oracle) unlimited(t testing.TB, src string, args ...any) answer {
 
 func newOracle(t testing.TB) *oracle {
 	t.Helper()
-	c, err := sqlite.Open(":memory:")
+	vfs, err := clockvfs.New(standing)
 	is.NotError(t, err)
+	c, err := sqlite.OpenVFS(":memory:", vfs.Name())
+	is.NotError(t, err)
+	is.NotError(t, c.AddTestRandomblob())
 	counts, err := c.Prepare("select changes(), last_insert_rowid()")
 	is.NotError(t, err)
-	o := &oracle{c: c, counts: counts}
+	o := &oracle{c: c, vfs: vfs, counts: counts}
 	t.Cleanup(o.close)
 	return o
 }
@@ -160,7 +292,15 @@ func newOracle(t testing.TB) *oracle {
 // close the database of the oracle. Closing it again does nothing.
 func (o *oracle) close() {
 	_ = o.counts.Finalize()
-	_ = o.c.Close()
+	// A connection that does not close may still read the clock of its VFS, which is then kept.
+	if o.c.Close() == nil {
+		_ = o.vfs.Close()
+	}
+}
+
+// setClock of SQLite to at, which its 'now' gives from the next step of a statement.
+func (o *oracle) setClock(at time.Time) {
+	o.vfs.Set(at)
 }
 
 // changes is SQLite's count of changes, and rowid its last insert rowid.
@@ -535,8 +675,12 @@ func declType(t s4qlpb.Type) string {
 // instance of the engine on a database of the storage core: a store in memory, and an instance on
 // a host with real goroutines.
 type instance struct {
-	t     testing.TB
-	host  *sim.Free
+	t    testing.TB
+	host *sim.Free
+	// clock is the wall clock of the engines of the instance, which [instance.clocked] makes, and
+	// random their random bytes.
+	clock  *clock
+	random *randomness
 	store *simstore.Store
 	dir   string
 	// caches counts the caches made, each a file of its own.
@@ -583,11 +727,16 @@ func (i *instance) seeded() {
 }
 
 // directed is options with the seed of the next engine of the instance, unless they have one, and
-// with the logger of [instance.events], unless they have one.
+// with the logger of [instance.events], unless they have one, and with the start of each statement
+// given to the clock of the instance.
 func (i *instance) directed(options engine.Options) engine.Options {
 	if !options.Seeded() {
 		options.Seed(i.seed + i.opens)
 	}
+	if i.clock == nil {
+		i.clock = &clock{at: standing}
+	}
+	options.OnStatement(i.clock.statement)
 	if options.Logger == nil {
 		if i.events == nil {
 			i.events = &recorder{}
@@ -602,9 +751,22 @@ func (i *instance) directed(options engine.Options) engine.Options {
 func newMemoryInstance(t testing.TB) *instance {
 	i := &instance{t: t}
 	i.seeded()
-	i.e, i.memory = engine.NewMemory(sim.NewFree(sim.Buggify{}), i.directed(engine.Options{}))
+	i.e, i.memory = engine.NewMemory(i.clocked(sim.NewFree(sim.Buggify{})), i.directed(engine.Options{}))
 	i.c = i.e.Conn()
 	return i
+}
+
+// clocked gives h with the wall clock of the instance, which stands at [standing] until a test sets
+// it, and its random bytes, those of SQLite's randomblob of the oracle until a test counts them, for
+// the engine of the instance: the core keeps the clock of h.
+func (i *instance) clocked(h host.Host) host.Host {
+	if i.clock == nil {
+		i.clock = &clock{at: standing}
+	}
+	if i.random == nil {
+		i.random = &randomness{}
+	}
+	return clocked{Host: h, c: i.clock, r: i.random}
 }
 
 func newInstance(t testing.TB, options engine.Options) *instance {
@@ -672,7 +834,7 @@ func (i *instance) open(empty bool, options engine.Options) {
 	if i.c != nil {
 		is.NotError(i.t, i.c.Close(ctx))
 	}
-	i.d, i.e = d, engine.New(d, i.host, i.directed(options))
+	i.d, i.e = d, engine.New(d, i.clocked(i.host), i.directed(options))
 	i.c = i.e.Conn()
 }
 
@@ -822,16 +984,6 @@ func newSequence(t testing.TB, seed uint64) *sequence {
 	t.Helper()
 	q, err := stmttest.NewSequence(seed)
 	is.NotError(t, err)
-	return q
-}
-
-// newSequenceWithoutUpserts of the seed, after [newSequence] has succeeded once, without the upserts,
-// as [stmttest.NewSequenceWithoutUpserts] gives it.
-func newSequenceWithoutUpserts(seed uint64) *sequence {
-	q, err := stmttest.NewSequenceWithoutUpserts(seed)
-	if err != nil {
-		panic(err)
-	}
 	return q
 }
 
@@ -1750,9 +1902,10 @@ func (p *pair) checkAccess(s *stmt.Select, args []any, got answer) string {
 	}
 	_, indexes := o.tableIndexes(t, table, columns)
 	chosen, chosenArgs := s, args
-	if expressed(s) {
-		// The access of a select with arithmetic is that of its conditions that are not computed for
-		// each row, each constant with its value, as [pair.reducedSelect] gives them.
+	if expressed(s) || hasIn(s) || len(args) != s.Parameters() || s.Results != nil {
+		// The access of a select with arithmetic, with IN of a list, with a select list, or whose
+		// subqueries were replaced is that of its conditions that are not computed for each row and
+		// are not IN, each constant with its value, as [pair.reducedSelect] gives them.
 		reduced, ok := p.reducedSelect(s, args, true)
 		if !ok {
 			return ""
@@ -4023,7 +4176,7 @@ func changeTerms(s stmt.Statement) []stmt.Term {
 		where = s.Where
 	}
 	for _, c := range where {
-		terms = append(terms, c.Value)
+		terms = append(append(terms, c.Value), c.List...)
 	}
 	// The values of a subquery, of slice 15, are measured where it is, before the types.
 	return append(terms, subqueryTerms(s)...)
@@ -5122,6 +5275,9 @@ var fuzzSetUp = []string{
 	`insert into "foo BAR" ("bar""X") values (7)`,
 	"create table Été (abort int primary key) strict, without rowid",
 	`create table "T""2" (v int primary key) strict, without rowid`,
+	"create table ts (k int primary key, s text) strict, without rowid",
+	"insert into ts (k, s) values (1, '56.789')",
+	"insert into ts (k, s) values (2, '%f')",
 }
 
 // shardedAdd gives a function that adds a seed of f, as f.Add does, if the shard of the test holds
@@ -5154,7 +5310,9 @@ func FuzzSQL_core(f *testing.F) {
 
 // fuzzSQL is [FuzzSQL] on the instances of newInstance. Its seeds are statements of a sequence of
 // the mixed profile, the texts of [stmttest.Others] and [fuzzSetUp], every 500th text of the corpus,
-// and texts with arithmetic, with text, and of upserts.
+// and texts with arithmetic, with text, of upserts, of strftime, and of randomblob. The clock of the instance moves
+// within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
+// statement whose calls of strftime read more than one time differs from SQLite.
 func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 	add := shardedAdd(f)
 	q := newSequence(f, stmttest.Mixed.Seed(1))
@@ -5229,11 +5387,94 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"update t1 set v1 = v1 + 1 where exists (select * from t1) returning *",
 		"delete from t1 where exists (select * from t1 where v1 < 0) and v1 = (select v1 from t1 where v1 > 0)",
 		"select not exists (select * from t1)",
+		// strftime of 'now', which the instance and SQLite compute at the time at which both clocks
+		// stand, and the forms of date and time that the statement pass refuses.
+		"select strftime('%Y-%m-%dT%H:%M:%fZ')",
+		"select strftime('%s %J %G-W%V-%u %j %U %W %w %e %k %l %I %p %P %R %T %F %%', 'NOW') as n, strftime('%q')",
+		"select lower(strftime(?)) || hex(strftime('%f', 'now'))",
+		"select * from t1 where v1 = (select v1 from t1 where strftime('%Y') > '2000')",
+		"update t1 set v1 = v1 where strftime('%J') || '' <> 'x' returning *",
+		"insert into t1 values (5) on conflict (v1) do update set v1 = 6 where strftime('%Y') > '1'",
+		"delete from t1 where strftime('%s') < ''",
+		"select strftime('%Y', '2026-12-03'), strftime('%Y', 'now', 'utc')",
+		"select date('now'), current_timestamp from t1",
 	} {
 		add(src, i%2 == 1)
 	}
+	// Two calls of strftime in one statement, of which the second would read a later time than the
+	// first if it read the clock again, as the clock of the instance moves within a statement; each
+	// through Query, which gives its rows, and through Exec.
+	for _, src := range []string{
+		"select strftime('%f'), k from ts where strftime('%f') || '' <= s",
+		"select k, strftime('%f') from ts where strftime(s) || '' = strftime('%f')",
+		"select k from ts where k <= (select k from ts where strftime('%f') = s) and strftime(s) = s",
+		"select strftime(s), exists (select k from ts where s = strftime('%f')) from ts",
+		"update ts set s = strftime('%f') where s = strftime('%f') returning *",
+		"update ts set s = strftime('%Y-%m-%dT%H:%M:%fZ') where s <= strftime('%Y-%m-%dT%H:%M:%fZ') returning *",
+		"insert into ts (k, s) values (1, 'x') on conflict (k) do update set s = strftime('%f') || excluded.s where s = strftime('%f') returning s",
+		"insert into ts (k, s) values (2, 'x') on conflict (k) do update set s = strftime(s) || strftime('%f')",
+		"delete from ts where s = strftime('%f') and k = (select k from ts where s = strftime('%f')) returning *",
+	} {
+		add(src, false)
+		add(src, true)
+	}
+	// randomblob, whose bytes the instance and SQLite take from one stream, [fixedrandom.Fill], so that
+	// a blob of a length is the same in both however often each draws; and lengths of NULL and below
+	// 1, which s4ql fails with an evaluation error where SQLite gives one byte.
+	for _, src := range []string{
+		"select randomblob(16), 'm_' || lower(hex(randomblob(?)))",
+		"select k, hex(randomblob(k + 1)) from ts where s <> lower(hex(randomblob(k)))",
+		"select hex(randomblob(v1)) from t1",
+		"select hex(randomblob(?)) as a, k from ts order by a desc",
+		"update ts set s = lower(hex(randomblob(k))) where k = 1 returning *",
+		"update ts set s = hex(randomblob(k - 1)) where s = hex(randomblob(2))",
+		"select k from ts where s = lower(hex(randomblob(k))) and k = (select k from ts where s <> hex(randomblob(4)) order by k limit 1)",
+		"insert into ts (k, s) values (1, 'x') on conflict (k) do update set s = hex(randomblob(k + ?)) where s <> hex(randomblob(excluded.k)) returning s",
+		"delete from ts where s = lower(hex(randomblob(k))) returning k",
+		"select exists (select k from ts where s = hex(randomblob(k + 2))), k from ts",
+	} {
+		add(src, false)
+		add(src, true)
+	}
+	// IN and NOT IN of a list, which the pair judges as any other statement: s4ql gives SQLite's
+	// answer, or an error where an element fails or is of another type, or the form is refused.
+	for _, src := range []string{
+		"select * from t1 where v1 in (?, ?)",
+		"select * from t1 where v1 in (1, null)",
+		"select * from t1 where v1 not in (1, 2) and v1 < 0",
+		"select * from t1 where v1 not in (2, null)",
+		"select * from t1 where v1 > 0 and v1 in (1, 1 / (v1 - 1))",
+		"select k from ts where s < '5' and k in (3, 1 / (k - 1))",
+		`select * from "T""2" where v in (1, 9223372036854775807 + 1)`,
+		"select k from ts where k in (2) order by k limit 1",
+		"select k from ts where s || null in (null, 'x')",
+		"select k, s in ('%f', lower(s)), k not in (?) from ts order by k",
+		"select 1 in (1, 2), null not in (1)",
+		"select k in (1, 2.5), s from ts",
+		"select k in (1, k / 0) from ts",
+		"select k, k + 1 from ts where k in (2, 1 / (k - 1))",
+		"select v1 + 0 from t1 where v1 > 0 and v1 in (1, 1 / (v1 - 1))",
+		"select v1 + 0 from t1 where v1 in (1, 9223372036854775807 + 1)",
+		"select * from t1 where v1 in (v1 + 1, 'a')",
+		"select * from t1 where exists (select * from ts where k in (1, k / 0))",
+		"insert into ts (k, s) values (1, 'x') on conflict (k) do update set s = 'y' where k in (1, k / (k - 1))",
+		"update ts set s = s || 'x' where k in (2, 1, 2) returning *",
+		"update t1 set v1 = v1 + 1 where v1 in (1, v1 / 0)",
+		"delete from ts where s not in (hex(randomblob(k)), ?) returning k",
+		"insert into ts (k, s) values (1, 'x') on conflict (k) do update set s = 'y' where excluded.s in (s, 'x') returning s",
+		"select * from t1 where v1 = (select v1 from t1 where v1 in (1)) and exists (select * from ts where k not in (3))",
+		"select * from t1 where v1 in ()",
+		"select * from t1 where v1 in (select v1 from t1)",
+		"select * from t1 where v1 in ('1')",
+		"select * from t1 where v1 in (1) = 1",
+		"select * from t1 where ? in (v1)",
+	} {
+		add(src, false)
+		add(src, true)
+	}
 	f.Fuzz(func(t *testing.T, src string, exec bool) {
 		i := newInstance(t)
+		i.clock.moveWithin()
 		p := newPair(t, i, nil)
 		for _, s := range fuzzSetUp {
 			if failure := p.step(stmttest.Call{Src: s, Supported: true}); failure != "" {

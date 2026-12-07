@@ -13,6 +13,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -4899,7 +4900,7 @@ func TestSelectList(t *testing.T) {
 			{"select n + 1 as m from items where m > 1", "alias in WHERE (at offset 35)"},
 			{"select n + 1 m from items", "alias without AS (at offset 13)"},
 			{"select n + 1 as 'm' from items", "single-quoted name (at offset 16)"},
-			{"select count(*) from items", "function other than lower or hex (at offset 7)"},
+			{"select count(*) from items", "function other than lower, hex, strftime, or randomblob (at offset 7)"},
 			{"select distinct n from items", "DISTINCT or ALL (at offset 7)"},
 			{"delete from items returning k + 1", "result column other than a column or * (at offset 28)"},
 		} {
@@ -5012,7 +5013,7 @@ func TestSelectList(t *testing.T) {
 			{"select 1 where 1", "WHERE without FROM (at offset 9)"},
 			{"select 1 as n order by n", "ORDER BY without FROM (at offset 14)"},
 			{"select 1 limit ?", "LIMIT without FROM (at offset 9)"},
-			{"select count(*)", "function other than lower or hex (at offset 7)"},
+			{"select count(*)", "function other than lower, hex, strftime, or randomblob (at offset 7)"},
 			{"select 1 n", "alias without AS (at offset 9)"},
 			{"select distinct 1", "DISTINCT or ALL (at offset 7)"},
 			{"select (1 = 1)", "parentheses (at offset 7)"},
@@ -5133,7 +5134,7 @@ func TestSelectList(t *testing.T) {
 		}{
 			{"select not exists (select * from items)", nil, "NOT operator (at offset 7)"},
 			{"select n = 1 and s = 'a' from items", nil, "AND as a value (at offset 7)"},
-			{"select k in (select k from items) from items", nil, "IN (at offset 7)"},
+			{"select k in (select k from items) from items", nil, "IN of a subquery (at offset 7)"},
 			{"select n = 'a' from items", nil, "an integer compared with text (at offset 7)"},
 			{"select ? = n from items", []any{"a"}, "text compared with an integer (at offset 7)"},
 			{"select exists (select * from items where n = s)", nil, "the column items.s of type TEXT compared with the column items.n of type INT"},
@@ -5141,6 +5142,310 @@ func TestSelectList(t *testing.T) {
 			{"select k from items where exists (select * from items where n = k + s)", nil, "column of type TEXT in arithmetic (at offset 68)"},
 		} {
 			_, err := db.QueryContext(t.Context(), c.src, c.args...)
+			is.Equal(t, c.want, notSupported(t, err), c.src)
+		}
+	})
+}
+
+// clockHost is the host of the world whose wall clock stands at the time that a test sets.
+type clockHost struct {
+	*sim.Free
+	at atomic.Pointer[time.Time]
+}
+
+// set the wall clock to at.
+func (h *clockHost) set(at time.Time) {
+	h.at.Store(&at)
+}
+
+func (h *clockHost) Wall() time.Time {
+	return *h.at.Load()
+}
+
+func TestStrftime(t *testing.T) {
+	const (
+		table  = "create table goqite (id text primary key, created text not null default '', updated text not null default '', received int not null default 0) strict, without rowid"
+		goqite = "%Y-%m-%dT%H:%M:%fZ"
+	)
+	// The wall clock stands, or goes back, from the time at which the instance takes its lease, so
+	// that the lease never runs out.
+	start := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	ms := time.Millisecond
+	// open an instance of the world w on h with the cache directory of the given name, and wait
+	// until it serves.
+	open := func(t *testing.T, w *world, h *clockHost, cache string) *sql.DB {
+		t.Helper()
+		db, err := s4ql.OpenStore(t.Context(), h, w.client(), w.options(cache), coreOptions())
+		is.NotError(t, err)
+		t.Cleanup(func() { _ = db.Close() })
+		is.NotError(t, db.PingContext(t.Context()))
+		return db
+	}
+
+	t.Run("should compute strftime at the time of each statement, directly, prepared, in a transaction, and after a replay into an empty cache", func(t *testing.T) {
+		w := newWorld(t)
+		h := &clockHost{Free: w.host}
+		h.set(start)
+		db := open(t, w, h, "a")
+		exec(t, db, table, "insert into goqite (id) values ('m_1')", "insert into goqite (id) values ('m_2')")
+
+		h.set(start.Add(-1 * ms))
+		exec(t, db, "update goqite set created = strftime('%Y-%m-%dT%H:%M:%fZ'), updated = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')")
+		is.Equal(t, "id TEXT, created TEXT, updated TEXT: m_1 2026-12-03T11:59:59.999Z 2026-12-03T11:59:59.999Z; m_2 2026-12-03T11:59:59.999Z 2026-12-03T11:59:59.999Z",
+			rowsText(t, db, "select id, created, updated from goqite"))
+		h.set(start.Add(-2 * ms))
+		is.Equal(t, "strftime(?) , n : 2026-12-03T11:59:59.998Z 1796299199", rowsText(t, db, "select strftime(?), strftime('%s') as n", goqite))
+		is.Equal(t, "id TEXT: m_1; m_2", rowsText(t, db, "select id from goqite where updated > strftime(?, 'now') || ? order by id", "%Y", "-"))
+
+		// A prepared statement reads the clock at each run.
+		p, err := db.PrepareContext(t.Context(), "update goqite set updated = strftime(?), received = received + 1 where id = ? returning updated")
+		is.NotError(t, err)
+		for _, c := range []struct {
+			at   time.Time
+			id   string
+			want string
+		}{
+			{start.Add(-10 * ms), "m_1", "2026-12-03T11:59:59.990Z"},
+			{start.Add(-20 * ms), "m_1", "2026-12-03T11:59:59.980Z"},
+			{start.Add(-30 * ms), "m_2", "2026-12-03T11:59:59.970Z"},
+		} {
+			h.set(c.at)
+			var got string
+			is.NotError(t, p.QueryRowContext(t.Context(), goqite, c.id).Scan(&got))
+			is.Equal(t, c.want, got)
+		}
+		is.NotError(t, p.Close())
+
+		// Each statement of a transaction reads it again.
+		tx := begin(t, db, nil)
+		for i, id := range []string{"m_1", "m_2"} {
+			h.set(start.Add(time.Duration(-100-i) * ms))
+			_, err := tx.ExecContext(t.Context(), "update goqite set created = strftime(?) where id = ?", goqite, id)
+			is.NotError(t, err)
+		}
+		h.set(start.Add(-200 * ms))
+		var now string
+		is.NotError(t, tx.QueryRowContext(t.Context(), "select strftime('%f')").Scan(&now))
+		is.Equal(t, "59.800", now)
+		is.NotError(t, tx.Commit())
+		want := "id TEXT, created TEXT, updated TEXT, received INT: m_1 2026-12-03T11:59:59.900Z 2026-12-03T11:59:59.980Z 2; m_2 2026-12-03T11:59:59.899Z 2026-12-03T11:59:59.970Z 1"
+		is.Equal(t, want, rowsText(t, db, "select * from goqite"))
+
+		// The commits hold the texts, which another instance replays into an empty cache at another
+		// time.
+		is.NotError(t, db.Close())
+		h.set(start.Add(-time.Hour))
+		is.Equal(t, want, rowsText(t, open(t, w, h, "b"), "select * from goqite"))
+	})
+
+	t.Run("should fail with ErrEvaluation for a time before the date and time functions of SQLite, and refuse each other form with ErrNotSupported", func(t *testing.T) {
+		w := newWorld(t)
+		h := &clockHost{Free: w.host}
+		h.set(start)
+		db := open(t, w, h, "a")
+		exec(t, db, table, "insert into goqite (id) values ('m_1')")
+
+		h.set(time.Date(-4714, 11, 24, 11, 59, 59, 999_000_000, time.UTC))
+		_, err := db.ExecContext(t.Context(), "update goqite set updated = strftime(?)", goqite)
+		is.Error(t, s4ql.ErrEvaluation, err)
+		is.Equal(t, "s4ql: time outside the range of the date and time functions in strftime (at offset 28)", err.Error())
+		_, err = rowsInOrder(t, db, "select strftime('%Y', 'now')")
+		is.Error(t, s4ql.ErrEvaluation, err)
+		h.set(start)
+		is.Equal(t, "updated TEXT: ", rowsText(t, db, "select updated from goqite"))
+
+		for src, want := range map[string]string{
+			"select strftime('%Y', 'now', 'localtime')":     "modifier of strftime (at offset 29)",
+			"select strftime('%Y', '2026-12-03 12:00:00')":  "time value other than 'now' (at offset 22)",
+			"select strftime('%Y', 'now ')":                 "time value other than 'now' (at offset 22)",
+			"select datetime('now')":                        "date and time function other than strftime (at offset 7)",
+			"select timediff('now', 'now')":                 "date and time function other than strftime (at offset 7)",
+			"update goqite set created = current_timestamp": "current date or time (at offset 28)",
+			"select strftime(received) from goqite":         "column of type INT in a call of strftime (at offset 16)",
+		} {
+			_, err := db.ExecContext(t.Context(), src)
+			is.Equal(t, want, notSupported(t, err), src)
+		}
+		_, err = db.ExecContext(t.Context(), "update goqite set updated = strftime(?)", 1)
+		is.Equal(t, "argument 1 in a call of strftime, which is an integer (at offset 37)", notSupported(t, err))
+	})
+}
+
+func TestRandomblob(t *testing.T) {
+	const table = "create table goqite (id text primary key, body blob, received int not null default 0) strict, without rowid"
+	// ids gives the ids of the rows of goqite in the order of the key.
+	ids := func(t *testing.T, db querier) []string {
+		t.Helper()
+		rows, err := db.QueryContext(t.Context(), "select id from goqite order by id")
+		is.NotError(t, err)
+		var got []string
+		for rows.Next() {
+			var id string
+			is.NotError(t, rows.Scan(&id))
+			got = append(got, id)
+		}
+		is.NotError(t, rows.Err())
+		return got
+	}
+	// distinct checks that the values vs are as many distinct ones as there are.
+	distinct := func(t *testing.T, vs []string) {
+		t.Helper()
+		is.Equal(t, len(vs), len(slices.Compact(slices.Sorted(slices.Values(vs)))), fmt.Sprint(vs))
+	}
+
+	t.Run("should give each row and each call new bytes of the host, directly, prepared, and in a transaction, and keep them after a replay into an empty cache", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, table, "insert into goqite (id) values ('1')", "insert into goqite (id) values ('2')", "insert into goqite (id) values ('3')")
+
+		exec(t, db, "update goqite set id = 'm_' || lower(hex(randomblob(16))), body = randomblob(4)")
+		got := ids(t, db)
+		is.Equal(t, 3, len(got))
+		distinct(t, got)
+		for _, id := range got {
+			is.True(t, regexp.MustCompile(`^m_[0-9a-f]{32}$`).MatchString(id), id)
+		}
+
+		var a, b []byte
+		is.NotError(t, db.QueryRowContext(t.Context(), "select randomblob(8), randomblob(?)", 8).Scan(&a, &b))
+		is.Equal(t, 8, len(a))
+		is.True(t, string(a) != string(b))
+
+		p, err := db.PrepareContext(t.Context(), "update goqite set body = randomblob(?), received = received + 1 where id = ? returning body")
+		is.NotError(t, err)
+		var bodies []string
+		for range 2 {
+			var body []byte
+			is.NotError(t, p.QueryRowContext(t.Context(), 16, got[0]).Scan(&body))
+			is.Equal(t, 16, len(body))
+			bodies = append(bodies, string(body))
+		}
+		is.NotError(t, p.Close())
+		distinct(t, bodies)
+
+		tx := begin(t, db, nil)
+		_, err = tx.ExecContext(t.Context(), "update goqite set id = 'm_' || lower(hex(randomblob(16))) where received = 0")
+		is.NotError(t, err)
+		is.NotError(t, tx.Commit())
+		after := ids(t, db)
+		is.Equal(t, 3, len(after))
+		// The row that the prepared statement received keeps its id, and the two others get new ones.
+		is.True(t, slices.Contains(after, got[0]))
+		distinct(t, append(slices.Clone(got), slices.DeleteFunc(slices.Clone(after), func(id string) bool { return id == got[0] })...))
+
+		want := rowsText(t, db, "select hex(id), hex(body), received from goqite")
+		is.NotError(t, db.Close())
+		is.Equal(t, want, rowsText(t, w.serve(t, "b"), "select hex(id), hex(body), received from goqite"))
+	})
+
+	t.Run("should fail with ErrEvaluation for a length of NULL or below 1, and refuse each other form with ErrNotSupported", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, table, "insert into goqite (id) values ('m_1')")
+
+		_, err := db.ExecContext(t.Context(), "update goqite set body = randomblob(received)")
+		is.Error(t, s4ql.ErrEvaluation, err)
+		is.Equal(t, "s4ql: length of randomblob that is NULL or below 1 in randomblob (at offset 25)", err.Error())
+		_, err = rowsInOrder(t, db, "select randomblob(?)", nil)
+		is.Error(t, s4ql.ErrEvaluation, err)
+		is.Equal(t, "body BLOB: <nil>", rowsText(t, db, "select body from goqite"))
+
+		for src, want := range map[string]string{
+			"select randomblob(0)":                           "length of randomblob below 1 (at offset 18)",
+			"select randomblob(16.0)":                        "real as the length of randomblob (at offset 18)",
+			"select randomblob(id) from goqite":              "column of type TEXT as the length of randomblob (at offset 18)",
+			"select random()":                                "random other than randomblob (at offset 7)",
+			"select randomblob(4) || 'x'":                    "blob in a concatenation (at offset 7)",
+			"insert into goqite (id) values (randomblob(4))": "function call (at offset 32)",
+		} {
+			_, err := db.ExecContext(t.Context(), src)
+			is.Equal(t, want, notSupported(t, err), src)
+		}
+		_, err = db.ExecContext(t.Context(), "select randomblob(?)", "16")
+		is.Equal(t, "argument 1 as the length of randomblob, which is text (at offset 18)", notSupported(t, err))
+	})
+}
+
+func TestIn(t *testing.T) {
+	setUp := []string{
+		"create table users (id int primary key, name text not null, score real, avatar blob) strict, without rowid",
+		"insert into users values (1, 'ada', 1.5, x'01')",
+		"insert into users values (2, 'bob', null, x'02')",
+		"insert into users values (3, 'cy', 3.5, null)",
+	}
+
+	t.Run("should run glue's IN of arguments of each kind, directly, prepared again with other arguments, and in a transaction", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, setUp...)
+
+		// glue's helpers write the list of a slice as one ? for each element.
+		is.Equal(t, "name TEXT: ada; cy", rowsText(t, db, "select name from users where id in (?, ?)", 1, int64(3)))
+		is.Equal(t, "id INT: 2", rowsText(t, db, "select id from users where name in (?, ?, ?)", "bob", "dan", "Bob"))
+		is.Equal(t, "id INT: 1", rowsText(t, db, "select id from users where score in (?)", 1.5))
+		is.Equal(t, "id INT: 2", rowsText(t, db, "select id from users where avatar in (?, ?)", []byte{2}, []byte{9}))
+		is.Equal(t, "id INT: ", rowsText(t, db, "select id from users where id in (?, ?)", nil, nil))
+		is.Equal(t, "id INT: 3", rowsText(t, db, "select id from users where id not in (?, ?)", 1, 2))
+		is.Equal(t, "id INT: ", rowsText(t, db, "select id from users where id not in (?, ?)", 1, nil))
+		is.Equal(t, "id INT, id in (1, ?) , name not in ('ada', ?) : 1 1 0; 2 0 <nil>; 3 0 <nil>",
+			rowsText(t, db, "select id, id in (1, ?), name not in ('ada', ?) from users", 5, nil))
+
+		p, err := db.PrepareContext(t.Context(), "select name from users where id in (?, ?) order by id")
+		is.NotError(t, err)
+		for _, c := range []struct {
+			args []any
+			want string
+		}{
+			{[]any{1, 2}, "ada bob"},
+			{[]any{3, 3}, "cy"},
+			{[]any{nil, 2}, "bob"},
+			{[]any{7, 8}, ""},
+		} {
+			rows, err := p.QueryContext(t.Context(), c.args...)
+			is.NotError(t, err)
+			var names []string
+			for rows.Next() {
+				var name string
+				is.NotError(t, rows.Scan(&name))
+				names = append(names, name)
+			}
+			is.NotError(t, rows.Err())
+			is.Equal(t, c.want, strings.Join(names, " "), fmt.Sprint(c.args))
+		}
+		_, err = p.QueryContext(t.Context(), "1", 2)
+		is.Equal(t, "argument 1, which is text, compared with the column users.id of type INT", notSupported(t, err))
+		is.NotError(t, p.Close())
+
+		tx, err := db.BeginTx(t.Context(), nil)
+		is.NotError(t, err)
+		res, err := tx.ExecContext(t.Context(), "update users set score = 0.0 where id in (?, ?) and name not in (?)", 1, 2, "bob")
+		is.Equal(t, int64(1), affected(t, res, err))
+		res, err = tx.ExecContext(t.Context(), "delete from users where id in (2, 3)")
+		is.Equal(t, int64(2), affected(t, res, err))
+		is.Equal(t, "id INT, score REAL: 1 0", rowsText(t, tx, "select id, score from users where id in (1, 2, 3)"))
+		is.NotError(t, tx.Rollback())
+		is.Equal(t, "id INT, score REAL: 1 1.5; 2 <nil>; 3 3.5", rowsText(t, db, "select id, score from users where id in (1, 2, 3)"))
+	})
+
+	t.Run("should give an element's evaluation error, also after an element that is equal, and refuse the forms that are not supported", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, setUp...)
+
+		_, err := rowsInOrder(t, db, "select id from users where id in (1, ? + 1)", int64(math.MaxInt64))
+		is.Error(t, s4ql.ErrEvaluation, err)
+		is.Error(t, s4ql.ErrOverflow, err)
+		is.Equal(t, "s4ql: integer overflow in + (at offset 37)", err.Error())
+
+		for _, c := range []struct{ src, want string }{
+			{"select id from users where id in ()", "empty IN list (at offset 34)"},
+			{"select id from users where id in (select id from users)", "IN of a subquery (at offset 27)"},
+			{"select id from users where id in users", "IN of a table (at offset 27)"},
+			{"select id from users where (id, name) in ((1, 'ada'))", "row value (at offset 27)"},
+			{"select id from users where id in (1) = 1", "IN as an operand (at offset 27)"},
+			{"select id from users where id in (1, 'ada')", "a string literal compared with the column users.id of type INT"},
+		} {
+			_, err := db.ExecContext(t.Context(), c.src)
 			is.Equal(t, c.want, notSupported(t, err), c.src)
 		}
 	})

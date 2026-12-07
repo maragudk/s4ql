@@ -11,7 +11,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/engine"
@@ -22,8 +25,8 @@ import (
 )
 
 // expressed reports whether s is a statement with an arithmetic expression: in the SET of an update,
-// or in a condition of its WHERE or of the WHERE of a subquery. The select list of a select is not
-// counted.
+// or in a condition of its WHERE or of the WHERE of a subquery, also as an element of IN of a list.
+// The select list of a select is not counted.
 func expressed(s stmt.Statement) bool {
 	var where []stmt.Condition
 	var subqueries []stmt.Select
@@ -44,7 +47,7 @@ func expressed(s stmt.Statement) bool {
 		where = append(where[:len(where):len(where)], q.Where...)
 	}
 	for _, c := range where {
-		if c.Expression.Present() || c.Value.Expression.Present() {
+		if c.Expression.Present() || c.Value.Expression.Present() || slices.ContainsFunc(c.List, func(e stmt.Term) bool { return e.Expression.Present() }) {
 			return true
 		}
 	}
@@ -58,8 +61,8 @@ func unlistedSites(s stmt.Statement) []stmttest.ArithmeticSite {
 	return slices.DeleteFunc(stmttest.ArithmeticSites(s), func(site stmttest.ArithmeticSite) bool { return site.Result > 0 })
 }
 
-// conditionTerms of the conditions where: the value of each, and the arithmetic expression that it
-// tests, as a term, where it tests one, in the order of the text.
+// conditionTerms of the conditions where: the value of each, or the elements of IN, and the
+// arithmetic expression that it tests, as a term, where it tests one, in the order of the text.
 func conditionTerms(where []stmt.Condition) []stmt.Term {
 	var terms []stmt.Term
 	for _, c := range where {
@@ -72,6 +75,8 @@ func conditionTerms(where []stmt.Condition) []stmt.Term {
 		default:
 			terms = append(terms, tested, c.Value)
 		}
+		// The elements of IN, after the side that it tests; its Value is the zero Term.
+		terms = append(terms, c.List...)
 	}
 	return terms
 }
@@ -212,7 +217,7 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 		if constant {
 			return excuse, ""
 		}
-		if decided, why := p.writeOrder(c, s, args, got, false); decided {
+		if decided, _, why := p.writeOrder(c, s, args, got, false); decided {
 			if why != "" {
 				return excuse, fmt.Sprintf("%q with the arguments %#v: the engine gives %q, and %v", c.Src, args, got.message, why)
 			}
@@ -223,7 +228,7 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 		}
 		return excuse, ""
 	case "":
-		if decided, why := p.writeOrder(c, s, args, got, false); decided {
+		if decided, _, why := p.writeOrder(c, s, args, got, false); decided {
 			if why != "" {
 				return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and %v", c.Src, args, got, why)
 			}
@@ -233,7 +238,7 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 			return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and %v", c.Src, args, got, due)
 		}
 	default:
-		if _, why := p.writeOrder(c, s, args, got, false); why != "" {
+		if _, _, why := p.writeOrder(c, s, args, got, false); why != "" {
 			return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and %v", c.Src, args, got, why)
 		}
 	}
@@ -267,7 +272,7 @@ func (p *pair) leafTooLong(s stmt.Statement, args []any) bool {
 			terms = append(terms, a.Value)
 		}
 		for _, c := range where {
-			terms, roots = append(terms, c.Value), append(roots, c.Expression)
+			terms, roots = append(append(terms, c.Value), c.List...), append(roots, c.Expression)
 		}
 	case *stmt.Select:
 		// The engine measures the literals of the select list, alone and in an expression, before
@@ -276,7 +281,7 @@ func (p *pair) leafTooLong(s stmt.Statement, args []any) bool {
 			terms = append(terms, r.Value)
 		}
 		for _, c := range s.Where {
-			terms = append(terms, c.Value)
+			terms = append(append(terms, c.Value), c.List...)
 		}
 		terms = append(terms, subqueryTerms(s)...)
 	default:
@@ -346,7 +351,8 @@ func (p *pair) quirkRows(s stmt.Statement, site stmttest.ArithmeticSite, n stmt.
 			guard = slices.Clone(access.conditions)
 		} else {
 			for _, c := range where {
-				if !c.Expression.Present() && !c.Value.Expression.HasColumn() {
+				// IN and NOT IN of a list serve no access.
+				if !isIn(c) && !c.Expression.Present() && !c.Value.Expression.PerRow() {
 					guard = append(guard, c)
 				}
 			}
@@ -430,6 +436,9 @@ func (p *pair) modelAccess(sel *stmt.Select, args []any) (stmttest.WriteAccess, 
 		return stmttest.WriteAccess{}, false
 	}
 	table, columns := o.columns(t, sel.Table.Value)
+	if columns == nil {
+		return stmttest.WriteAccess{}, false
+	}
 	_, indexes := o.tableIndexes(t, table, columns)
 	a, ok := stmttest.ChosenAccess(columns, indexes, reduced, nil)
 	if !ok {
@@ -493,7 +502,7 @@ func rangeOf(columns []stmttest.TableColumn, indexes []stmttest.TableIndex, a st
 
 // reducedSelect of the select s with arithmetic and without subqueries, with the arguments args: the
 // select of the conditions of s that may serve the access, as the rule of the engine says, those that
-// are not computed for each row, in their order, and its ORDER BY and LIMIT, with no parameter: each
+// are not computed for each row and are not IN of a list, in their order, and its ORDER BY and LIMIT, with no parameter: each
 // value a literal, and, if constants, each expression without a column the literal of the value that
 // SQLite gives it, or without those conditions otherwise. It reports false where SQLite gives an
 // expression no value of one row.
@@ -502,18 +511,52 @@ func (p *pair) reducedSelect(s *stmt.Select, args []any, constants bool) (*stmt.
 }
 
 // reducedSelectOf is [pair.reducedSelect] with the conditions whose value is an expression without a
-// column for which keep reports true, and without the others.
+// column for which keep reports true, and without the others. Where s has a select list, it verifies
+// that no result or non-alias ORDER BY column is missing, resolves ORDER BY through
+// [stmttest.AccessOrder], and clears Results so the reduced select holds no parameters.
 func (p *pair) reducedSelectOf(s *stmt.Select, args []any, keep func(stmt.Expression) bool) (*stmt.Select, bool) {
 	t, o := p.t, p.o
 	t.Helper()
 	reduced := *s
 	reduced.Where = nil
+	if s.Results != nil {
+		_, columns := o.columns(t, s.Table.Value)
+		if columns == nil {
+			return nil, false
+		}
+		for _, r := range s.Results {
+			if r.Column.Raw != "" && stmttest.ColumnOf(columns, r.Column) < 0 {
+				return nil, false
+			}
+			if _, missing := stmttest.MissingName(columns, r.Value.Expression); missing {
+				return nil, false
+			}
+		}
+		for _, ob := range s.OrderBy {
+			if ob.Result == 0 && stmttest.ColumnOf(columns, ob.Name) < 0 {
+				return nil, false
+			}
+		}
+		reduced.OrderBy = stmttest.AccessOrder(s)
+		reduced.Results = nil
+	}
 	if s.Limit.Parameter > 0 {
-		reduced.Limit = literalTerm(args[s.Limit.Parameter-1])
+		if s.Limit.Parameter > len(args) {
+			return nil, false
+		}
+		n, ok := args[s.Limit.Parameter-1].(int64)
+		if !ok || n < 0 {
+			return nil, false
+		}
+		reduced.Limit = literalTerm(n)
 	}
 	for _, c := range s.Where {
-		if c.Expression.Present() || c.Value.Expression.HasColumn() || c.Value.Expression.Present() && !keep(c.Value.Expression) {
+		if isIn(c) || c.Expression.Present() || c.Value.Expression.PerRow() || c.Value.Expression.Present() && !keep(c.Value.Expression) {
+			// IN and NOT IN of a list serve no access, as a condition computed for each row does not.
 			continue
+		}
+		if slices.ContainsFunc(termParameters(c.Value), func(p int) bool { return p < 1 || p > len(args) }) {
+			return nil, false
 		}
 		switch {
 		case c.Value.Expression.Present():
@@ -648,7 +691,8 @@ const (
 // be the first failure, at its operator, of its kind, and the engine must give the first failure,
 // an evaluation error, `string or blob too big` for a text that is too long, which carries no
 // operator, or a NOT NULL constraint of its column, where the walk finds one. It reports
-// whether the rules decide the call, and what is wrong, or "". Where twoPass, s is an update whose
+// whether the rules decide the call, whether the call was left loose for a changed row whose new
+// record may be too long, and what is wrong, or "". Where twoPass, s is an update whose
 // subqueries have been replaced by their values, which the engine reads in two passes, as
 // [stmttest.WriteAccess] says. A select, a statement with a subquery, and a write in a read-only
 // transaction, which computes nothing, are not decided; nor, each counted, a write that gave `string
@@ -658,21 +702,21 @@ const (
 // direction that the test forces; one whose walk SQLite refuses, as for more arguments or a deeper
 // expression than it takes; and an update that sets the key and gave `UNIQUE constraint failed`
 // after it changed a row before the walk's first failure, whose new key the walk does not look up.
-func (p *pair) writeOrder(c stmttest.Call, s stmt.Statement, args []any, got answer, twoPass bool) (bool, string) {
+func (p *pair) writeOrder(c stmttest.Call, s stmt.Statement, args []any, got answer, twoPass bool) (bool, bool, string) {
 	switch s.(type) {
 	case *stmt.Update, *stmt.Delete:
 	default:
-		return false, ""
+		return false, false, ""
 	}
 	if subqueried(s) || p.readOnly {
-		return false, ""
+		return false, false, ""
 	}
 	// Without the model's access, or with a path or a direction that the test forces, the walk decides
 	// an expression without a column that fails, which comes before any row, and nothing else.
 	forced := p.i.e.Forced() || p.i.e.Directed()
 	var access *stmttest.WriteAccess
-	if sel, selArgs := stmttest.SelectOf(s, args); sel != nil && !forced {
-		if a, ok := p.modelAccess(sel, selArgs); ok {
+	if table, where := tableWhere(s); table.Raw != "" && !forced && whereParamsInBounds(where, len(args)) {
+		if a, ok := p.modelAccess(&stmt.Select{Table: table, Where: where}, args); ok {
 			a.TwoPass = twoPass
 			access = &a
 		}
@@ -684,13 +728,13 @@ func (p *pair) writeOrder(c stmttest.Call, s stmt.Statement, args []any, got ans
 	switch {
 	case errors.Is(err, stmttest.ErrNoAccess) && forced:
 		p.count(writeOrderForced)
-		return false, ""
+		return false, false, ""
 	case errors.Is(err, stmttest.ErrNoAccess):
 		p.count(writeOrderUnmodeled)
-		return false, ""
+		return false, false, ""
 	case err != nil && refused:
 		p.count(writeOrderRefused)
-		return false, ""
+		return false, false, ""
 	case err != nil:
 		p.t.Fatalf("the walk of %q with %#v: %v", c.Src, args, err)
 	}
@@ -705,20 +749,20 @@ func (p *pair) writeOrder(c stmttest.Call, s stmt.Statement, args []any, got ans
 		p.count(writeOrderCame)
 	case got.err == tooBig && walked.LongRecord:
 		p.count(writeOrderLongRecord)
-		return false, ""
+		return false, true, ""
 	case got.err == tooBig && f == nil:
-		return true, "by the rules of order the statement fails nowhere"
+		return true, false, "by the rules of order the statement fails nowhere"
 	case got.err == tooBig:
-		return true, fmt.Sprintf("by the rules of order the first failure is %v", f)
+		return true, false, fmt.Sprintf("by the rules of order the first failure is %v", f)
 	case got.err == evaluationError:
 		ee := got.eval
 		switch {
 		case ee == nil:
-			return true, "is no *expr.Error"
+			return true, false, "is no *expr.Error"
 		case f == nil:
-			return true, "by the rules of order the statement fails nowhere"
+			return true, false, "by the rules of order the statement fails nowhere"
 		case f.Kind == nil || ee.Kind != f.Kind || ee.Op.String() != f.Op.String() || ee.Span.Start != f.Offset:
-			return true, fmt.Sprintf("by the rules of order the first failure is %v", f)
+			return true, false, fmt.Sprintf("by the rules of order the first failure is %v", f)
 		}
 		p.count(writeOrderCame)
 	case f == nil:
@@ -726,12 +770,22 @@ func (p *pair) writeOrder(c stmttest.Call, s stmt.Statement, args []any, got ans
 		p.count(writeOrderCame)
 	case isUpdate && f.Changed > 0 && strings.Contains(got.err, "UNIQUE constraint failed"):
 		p.count(writeOrderUnique)
-		return false, ""
+		return false, false, ""
 	default:
-		return true, fmt.Sprintf("by the rules of order %v was due", f)
+		return true, false, fmt.Sprintf("by the rules of order %v was due", f)
 	}
 	p.count(writeOrderJudged)
-	return true, ""
+	return true, false, ""
+}
+
+// whereParamsInBounds reports whether every parameter referenced in where is within 1..n.
+func whereParamsInBounds(where []stmt.Condition, n int) bool {
+	for _, c := range where {
+		if slices.ContainsFunc(conditionParameters(c), func(p int) bool { return p < 1 || p > n }) {
+			return false
+		}
+	}
+	return true
 }
 
 // walkQuery gives the query of the walks of [stmttest.FirstFailure] and the functions beside it: a
@@ -906,9 +960,9 @@ func (p *pair) due(s stmt.Statement, args []any, everyRow bool) string {
 	}
 	for _, site := range unlistedSites(s) {
 		switch {
-		case !site.Root.HasColumn() && site.Sub > 0 && (!computed || limitZero(subs[site.Sub-1].Limit, args)):
+		case !site.Root.PerRow() && site.Sub > 0 && (!computed || limitZero(subs[site.Sub-1].Limit, args)):
 			continue
-		case site.Root.HasColumn() && (site.Sub > 0 || !computed || limited):
+		case site.Root.PerRow() && (site.Sub > 0 || !computed || limited):
 			continue
 		}
 		for _, n := range stmttest.Operators(site.Root) {
@@ -1571,7 +1625,7 @@ func (p *pair) reachOfArithmetic(c stmttest.Call, s stmt.Statement, got answer) 
 		}
 		if access.modeled {
 			for _, site := range stmttest.ArithmeticSites(s) {
-				if !site.Root.HasColumn() {
+				if !site.Root.PerRow() {
 					continue
 				}
 				if slices.ContainsFunc(stmttest.Operators(site.Root), func(n stmt.Expression) bool {
@@ -1583,7 +1637,7 @@ func (p *pair) reachOfArithmetic(c stmttest.Call, s stmt.Statement, got answer) 
 			}
 		}
 		for i, c := range s.Where {
-			if !c.Expression.Present() && !c.Value.Expression.HasColumn() {
+			if !c.Expression.Present() && !c.Value.Expression.PerRow() {
 				continue
 			}
 			others := slices.Concat(s.Where[:i], s.Where[i+1:])
@@ -2571,7 +2625,7 @@ func (p *pair) laxerText(s stmt.Statement, isSelect bool, wheres [][]stmt.Condit
 		}
 		for _, cond := range q.Where {
 			e := cond.Value.Expression
-			if isTextExpression(e) && !e.HasColumn() && !hasCall(e) && p.tooLongAlone(e, args) {
+			if isTextExpression(e) && !e.PerRow() && !hasCall(e) && p.tooLongAlone(e, args) {
 				return excusedTextHoisted
 			}
 		}
@@ -2595,7 +2649,7 @@ func (p *pair) constantTooLong(s stmt.Statement, args []any) bool {
 		if site.Sub > 0 && uncomputed(subs[site.Sub-1]) {
 			continue
 		}
-		if isTextExpression(site.Root) && !site.Root.HasColumn() && p.tooLongAlone(site.Root, args) {
+		if isTextExpression(site.Root) && !site.Root.PerRow() && p.tooLongAlone(site.Root, args) {
 			return true
 		}
 	}
@@ -2633,13 +2687,13 @@ func (p *pair) partTooLong(s stmt.Statement, args []any) bool {
 	}
 	var part func(e stmt.Expression) bool
 	part = func(e stmt.Expression) bool {
-		if !e.HasColumn() {
+		if !e.PerRow() {
 			return e.Kind == stmt.ExprConcat && !hasCall(e) && p.tooLongAlone(e, args)
 		}
 		return slices.ContainsFunc(e.Operands, part)
 	}
 	for _, site := range unlistedSites(s) {
-		if !isTextExpression(site.Root) || !site.Root.HasColumn() || !part(site.Root) {
+		if !isTextExpression(site.Root) || !site.Root.PerRow() || !part(site.Root) {
 			continue
 		}
 		if site.Sub > 0 {
@@ -2737,7 +2791,7 @@ func (p *pair) textTooLongWithin(s stmt.Statement, args []any, access []stmt.Con
 		if site.Sub > 0 && uncomputed(subs[site.Sub-1]) {
 			continue
 		}
-		if !site.Root.HasColumn() {
+		if !site.Root.PerRow() {
 			// Computed before any row.
 			if p.tooLongAlone(site.Root, args) {
 				return true
@@ -2766,7 +2820,7 @@ func (p *pair) textTooLongWithin(s stmt.Statement, args []any, access []stmt.Con
 }
 
 // textIn reports whether the statement s has text of ||, lower, or hex: in the SET of an update, or on
-// a side of a condition of its WHERE or of the WHERE of a subquery.
+// a side or an element of IN of a condition of its WHERE or of the WHERE of a subquery.
 func textIn(s stmt.Statement) bool {
 	var es []stmt.Expression
 	if u, ok := s.(*stmt.Update); ok {
@@ -2780,6 +2834,9 @@ func textIn(s stmt.Statement) bool {
 	}
 	for _, c := range where {
 		es = append(es, c.Expression, c.Value.Expression)
+		for _, e := range c.List {
+			es = append(es, e.Expression)
+		}
 	}
 	return slices.ContainsFunc(es, isTextExpression)
 }
@@ -2817,7 +2874,7 @@ func (p *pair) nullValue(c stmt.Condition, args []any, sub int) bool {
 		kind := p.computed[v.Subquery-1].WhichKind()
 		return kind == s4qlpb.Value_Null_case || kind == s4qlpb.Value_Kind_not_set_case
 	case v.Expression.Present():
-		if v.Expression.HasColumn() {
+		if v.Expression.PerRow() {
 			return false
 		}
 		text, bound := stmttest.ExpressionText(v.Expression, args)
@@ -2863,7 +2920,7 @@ func (p *pair) propagated(table stmt.Name, where []stmt.Condition, args []any) b
 			if _, ok := constants[fold]; ok {
 				continue
 			}
-			if _, ok := found[fold]; ok || substitutedAll(eq.Value.Expression, constants).HasColumn() {
+			if _, ok := found[fold]; ok || substitutedAll(eq.Value.Expression, constants).PerRow() {
 				continue
 			}
 			found[fold] = i
@@ -2903,7 +2960,7 @@ func (p *pair) propagated(table stmt.Name, where []stmt.Condition, args []any) b
 			left = value
 		}
 		right := substitutedAll(other.Value.Expression, constants)
-		if left.HasColumn() || right.HasColumn() {
+		if left.PerRow() || right.PerRow() {
 			continue
 		}
 		for _, side := range []stmt.Expression{left, right} {
@@ -3682,5 +3739,865 @@ func TestEngine_text(t *testing.T) {
 		s, err := stmt.Check("update t set s = 'm_' || lower(hex(b)) where lower(s) = ?")
 		is.NotError(t, err)
 		is.Equal(t, "update t set s = ('m_' || lower(hex(b)))\n  filter lower(s) = ?1\n    scan t\n", engine.Format(engine.NewPlan(s)))
+	})
+}
+
+// setClock of the instance and of SQLite to at.
+func (d *duo) setClock(at time.Time) {
+	d.i.clock.set(at)
+	d.o.setClock(at)
+}
+
+func TestEngine_strftime(t *testing.T) {
+	const goqite = "%Y-%m-%dT%H:%M:%fZ"
+	setUp := []string{
+		"create table t (k int primary key, s text, n int, updated text not null default '') strict, without rowid",
+		"create index t_updated on t (updated)",
+		"insert into t (k, s, n) values (1, '%Y', 1)",
+		"insert into t (k, s, n) values (2, '%f', 2)",
+		"insert into t (k, s, n) values (3, null, 3)",
+		"insert into t (k, s, n) values (4, '%H:%M %q', 4)",
+	}
+	instants := []time.Time{
+		standing,
+		time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(1969, 12, 31, 23, 59, 59, 999_000_000, time.UTC),
+		time.Date(2024, 2, 29, 23, 59, 59, 999_000_000, time.UTC),
+		time.Date(2020, 12, 31, 23, 59, 59, 999_000_000, time.UTC),
+		time.Date(2021, 1, 3, 12, 0, 0, 5_000_000, time.UTC),
+		time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(9999, 12, 31, 23, 59, 59, 999_000_000, time.UTC),
+	}
+
+	t.Run("should give SQLite's text in each place that takes an expression, at each instant, and the same rows after a replay", func(t *testing.T) {
+		d := newDuo(t, 0, setUp...)
+		for _, at := range instants {
+			d.setClock(at)
+			for _, c := range []struct {
+				src  string
+				args []any
+			}{
+				{"select strftime(?)", []any{goqite}},
+				{"select strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%s %J %G-W%V-%u %j %U %W %w', 'NOW')", nil},
+				{"select k, strftime(s), strftime(s, 'now'), lower(strftime('%p ' || s)), hex(strftime('%e')) from t", nil},
+				{"update t set updated = strftime('%Y-%m-%dT%H:%M:%fZ') where k = 1", nil},
+				{"update t set updated = strftime(s, 'Now') where k >= 2", nil},
+				{"select k, updated from t where updated <= strftime(?)", []any{goqite}},
+				{"select k from t where updated = strftime('%Y-%m-%dT%H:%M:%fZ') and k = 1", nil},
+				{"select k from t where updated = strftime(s)", nil},
+				{"select k from t where k = (select k from t where updated <= strftime(?) order by updated desc, k limit 1)", []any{goqite}},
+				{"select k from t where exists (select k from t where updated = strftime(?))", []any{goqite}},
+				{"insert into t (k, s) values (1, 'x') on conflict (k) do update set updated = strftime(?) || excluded.s", []any{goqite}},
+				{"insert into t (k, s) values (5, '%d') on conflict (k) do update set s = strftime('%f')", nil},
+				{"update t set s = strftime(s) where k = 5 returning s", nil},
+				{"delete from t where k = 5 and updated < strftime(?)", []any{goqite}},
+			} {
+				got := d.run(c.src, c.args...)
+				is.True(t, got.got.err != "not supported", fmt.Sprint(c.src, ": ", got.got.message))
+			}
+			d.same()
+		}
+		d.i.restart(true, engine.Options{})
+		d.same()
+	})
+
+	t.Run("should read the clock once for a statement, for every call, subquery, and row, and again for each statement, also in a transaction", func(t *testing.T) {
+		for _, i := range []*instance{newInstance(t, engine.Options{}), newMemoryInstance(t)} {
+			for _, src := range setUp {
+				is.Equal(t, "", i.exec(src).err, src)
+			}
+			i.clock.set(standing)
+			i.clock.tick(time.Millisecond)
+			reads := i.clock.count()
+			// reads gives the reads of the clock since it was last called.
+			read := func() int {
+				n := i.clock.count() - reads
+				reads += n
+				return n
+			}
+
+			a := i.query("select strftime('%f'), strftime('%f') || '', k from t where k >= (select k from t where updated <= strftime('%f') order by k limit 1)")
+			is.Equal(t, "", a.err, a.message)
+			is.Equal(t, 4, len(a.rows), fmt.Sprint(a.rows))
+			for _, row := range a.rows {
+				is.True(t, strings.HasPrefix(row, `"56.789","56.789",`), row)
+			}
+			is.Equal(t, 1, read())
+
+			a = i.exec("update t set updated = strftime(?)")
+			is.Equal(t, wrongArguments, a.err, "an error of the arguments comes before the clock is read")
+			a = i.exec("update t set updated = strftime(?)", 1)
+			is.Equal(t, "not supported", a.err, "and so does the refusal of the type of an argument")
+			is.Equal(t, 0, read())
+			a = i.execValues("update t set updated = strftime(?)", values([]any{goqite}))
+			is.Equal(t, "", a.err, a.message)
+			is.Equal(t, 1, read())
+			a = i.query("select updated from t")
+			is.Equal(t, "", a.err, a.message)
+			is.Equal(t, `columns "updated TEXT", rows ["\"2026-12-03T12:34:56.790Z\"" "\"2026-12-03T12:34:56.790Z\"" "\"2026-12-03T12:34:56.790Z\"" "\"2026-12-03T12:34:56.790Z\""]`, a.String())
+			is.Equal(t, 0, read(), "a statement without strftime reads no clock")
+			a = i.query("select exists (select strftime('%f') from t)")
+			is.Equal(t, "", a.err, a.message)
+			is.Equal(t, 0, read(), "nor does the select list of EXISTS, which is never computed")
+
+			// Each statement of a text of several reads the clock again.
+			_, err := i.execAll("update t set updated = strftime('%Y-%m-%dT%H:%M:%fZ') where k = 1; update t set updated = strftime('%Y-%m-%dT%H:%M:%fZ') where k = 2")
+			is.NotError(t, err)
+			is.Equal(t, 2, read())
+			a = i.query("select k, updated from t where k <= 2")
+			is.Equal(t, `columns "k INT, updated TEXT", rows ["1,\"2026-12-03T12:34:56.791Z\"" "2,\"2026-12-03T12:34:56.792Z\""]`, a.String())
+
+			is.NotError(t, i.c.Begin(t.Context()))
+			for k := range int64(4) {
+				a = i.exec("update t set updated = strftime('%Y-%m-%dT%H:%M:%fZ') where k = ?", k+1)
+				is.Equal(t, "", a.err, a.message)
+			}
+			is.NotError(t, i.c.Commit(t.Context()))
+			is.Equal(t, 4, read())
+			a = i.query("select k, updated from t")
+			is.Equal(t, `columns "k INT, updated TEXT", rows ["1,\"2026-12-03T12:34:56.793Z\"" "2,\"2026-12-03T12:34:56.794Z\"" "3,\"2026-12-03T12:34:56.795Z\"" "4,\"2026-12-03T12:34:56.796Z\""]`, a.String())
+
+			for _, want := range []string{"56.797", "56.798"} {
+				a = i.query("select strftime('%f')")
+				is.Equal(t, `columns "strftime('%f') ", rows ["\"`+want+`\""]`, a.String())
+			}
+			is.Equal(t, 2, read())
+		}
+	})
+
+	t.Run("should give every call of strftime of a statement one time, where the clock moves at every read within the statement, in each place that takes an expression", func(t *testing.T) {
+		for _, i := range []*instance{newInstance(t, engine.Options{}), newMemoryInstance(t)} {
+			for _, src := range append(setUp, "update t set updated = 'a'") {
+				is.Equal(t, "", i.exec(src).err, src)
+			}
+			i.clock.set(standing)
+			i.clock.moveWithin()
+			reads := i.clock.count()
+			// statements checks that the clock was read once for each of n statements since it was last
+			// called, as the first read of each gives standing, and a second read a later time.
+			statements := func(n int, what string) {
+				t.Helper()
+				got := i.clock.count() - reads
+				reads += got
+				is.Equal(t, n, got, what)
+			}
+			// rows checks that a gives the rows of want, in any order, since the engine draws the direction
+			// of its scans.
+			rows := func(a answer, want ...string) {
+				t.Helper()
+				is.Equal(t, "", a.err, a.message)
+				got := slices.Sorted(slices.Values(a.rows))
+				is.Equal(t, fmt.Sprintf("%q", want), fmt.Sprintf("%q", got))
+			}
+			const f = `"56.789"`
+
+			rows(i.query("select strftime('%f'), lower(strftime('%f', 'now')), k from t"), f+","+f+",1", f+","+f+",2", f+","+f+",3", f+","+f+",4")
+			statements(1, "the select list over four rows")
+			rows(i.query("select k from t where strftime('%f') || '' < updated and k <= (select k from t where updated <> strftime('%f') order by k desc limit 1)"), "1", "2", "3", "4")
+			statements(1, "an expression on the left of a comparison in WHERE, and a scalar subquery")
+			rows(i.query("select k from t where strftime(s) = strftime('%f')"), "2")
+			statements(1, "an expression with a column compared with one without")
+			rows(i.query("select strftime('%f'), k from t where exists (select k from t where updated <> strftime('%f')) and k = 1"), f+",1")
+			statements(1, "the WHERE of EXISTS")
+
+			rows(i.query("update t set updated = strftime('%f') where updated >= strftime('%f') and k <= 2 returning updated"), f, f)
+			statements(1, "the SET of an update against its WHERE, with RETURNING")
+			rows(i.query("update t set updated = strftime('%f') || '' where updated = strftime('%f') returning k"), "1", "2")
+			statements(1, "the SET of an update against its WHERE, where WHERE meets SET's time")
+
+			a := i.exec("insert into t (k, s) values (3, 'x') on conflict (k) do update set updated = strftime('%f')")
+			is.Equal(t, "", a.err, a.message)
+			statements(1, "the DO UPDATE of an upsert")
+			rows(i.query("insert into t (k, s) values (3, 'x') on conflict (k) do update set updated = strftime('%f') || '' where updated = strftime('%f') and excluded.s <> strftime('%f') returning updated"), f)
+			statements(1, "the SET and the WHERE of a DO UPDATE")
+			rows(i.query("select updated from t order by k"), f, f, f, `"a"`)
+			statements(0, "a statement without strftime")
+
+			_, err := i.execAll("update t set updated = strftime('%f') where k = 4; update t set s = strftime('%f') where updated = strftime('%f')")
+			is.NotError(t, err)
+			statements(2, "two statements of a text of several")
+			rows(i.query("select s from t order by k"), f, f, f, f)
+			for range 2 {
+				rows(i.query("select strftime('%f') from t where k = 1 and updated = strftime('%f')"), f)
+			}
+			statements(2, "one text run twice")
+			is.NotError(t, i.c.Begin(t.Context()))
+			for range 2 {
+				rows(i.query("update t set updated = strftime('%f') || 'x' where updated <= strftime('%f') returning k"), "1", "2", "3", "4")
+				rows(i.query("update t set updated = strftime('%f') where updated > strftime('%f') returning k"), "1", "2", "3", "4")
+			}
+			is.NotError(t, i.c.Commit(t.Context()))
+			statements(4, "four statements of a transaction")
+		}
+	})
+
+	t.Run("should refuse a format with NUL, at which SQLite's format ends and the evaluator's does not, before it reads the clock", func(t *testing.T) {
+		i := newMemoryInstance(t)
+		for _, src := range setUp {
+			is.Equal(t, "", i.exec(src).err, src)
+		}
+		reads := i.clock.count()
+		format := s4qlpb.Value_builder{Text: new("%Y\x00%d")}.Build()
+		for _, src := range []string{"select strftime(?)", "select strftime(? || s, 'now') from t", "update t set updated = strftime(?)"} {
+			_, err := i.c.Query(t.Context(), src, format)
+			is.True(t, errors.Is(err, stmt.ErrNotSupported), src)
+			is.Equal(t, "s4ql: not supported: argument 1, which is text that holds the character NUL", fmt.Sprint(err), src)
+			_, err = i.c.Exec(t.Context(), src, format)
+			is.Equal(t, "s4ql: not supported: argument 1, which is text that holds the character NUL", fmt.Sprint(err), src)
+		}
+		is.Equal(t, reads, i.clock.count())
+	})
+
+	t.Run("should fail with an evaluation error for a time outside the range of SQLite's date and time functions, where SQLite gives NULL", func(t *testing.T) {
+		d := newDuo(t, 0, setUp...)
+		for _, at := range []time.Time{time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(-4714, 11, 24, 12, 0, 0, 0, time.UTC)} {
+			d.setClock(at)
+			want := d.o.run(t, "select strftime('%Y', 'now')")
+			is.Equal(t, `columns "strftime('%Y', 'now') ", rows ["null"]`, want.String())
+			for _, src := range []string{"select strftime('%Y', 'now')", "select strftime('%Y')", "update t set updated = strftime('%Y')"} {
+				got := d.i.exec(src)
+				if strings.HasPrefix(src, "select") {
+					got = d.i.query(src)
+				}
+				is.Equal(t, evaluationError, got.err, src)
+				is.True(t, errors.Is(got.eval, expr.ErrTimeRange), got.message)
+				is.Equal(t, "s4ql: time outside the range of the date and time functions in strftime (at offset 7)", strings.Replace(got.message, "offset 23", "offset 7", 1), src)
+			}
+		}
+		d.setClock(standing)
+		d.same()
+	})
+
+	t.Run("should refuse each form that s4ql does not take, with its own message, before it reads the clock, and give SQLite's errors for the others", func(t *testing.T) {
+		d := newDuo(t, 0, setUp...)
+		reads := d.i.clock.count()
+		for src, want := range map[string]string{
+			"select strftime('%Y', 'now', 'utc')":                "modifier of strftime",
+			"select strftime('%Y', 'now', '+1 day', 'start of')": "modifier of strftime",
+			"select strftime('%Y', '2026-12-03')":                "time value other than 'now'",
+			"select strftime('%Y', ' now')":                      "time value other than 'now'",
+			"select strftime('%Y', ?)":                           "time value other than 'now'",
+			"select strftime('%Y', 1764763200)":                  "time value other than 'now'",
+			"select strftime()":                                  "strftime without a format",
+			"select strftime(1)":                                 "number as an argument",
+			"select strftime(n) from t":                          "column of type INT in a call of strftime",
+			"select date('now')":                                 "date and time function other than strftime",
+			"select julianday('now')":                            "date and time function other than strftime",
+			"select unixepoch()":                                 "date and time function other than strftime",
+			"select current_timestamp":                           "current date or time",
+			"update t set updated = current_date":                "current date or time",
+			"create table u (k int primary key, c text default (strftime('%s'))) strict, without rowid": "DEFAULT of an expression",
+			"create index t_now on t (strftime('%Y'))":                                                  "index on an expression",
+			"insert into t (k, updated) values (9, strftime('%s'))":                                     "function call",
+		} {
+			got := d.run(src)
+			is.Equal(t, "not supported", got.got.err, src)
+			is.True(t, strings.Contains(got.got.message, want), fmt.Sprint(src, ": ", got.got.message))
+		}
+		d.run("select strftime(?)", int64(1)).is("not supported")
+		is.Equal(t, reads, d.i.clock.count(), "no refusal reads the clock")
+		d.run("select strftime(").is("1/1: incomplete input")
+		d.run("select strftime('%Y', 'now'").is("1/1: incomplete input")
+		d.run("select strftime(k) from nosuch").is("1/1: no such table: nosuch")
+		d.run("select strftime(x) from t").is("1/1: no such column: x")
+		// SQLite's only error of the number of arguments of strftime is for more than 1,000, where s4ql
+		// has refused the second already.
+		got := d.run("select strftime('%Y', 'now'" + strings.Repeat(", 'now'", 999) + ")")
+		is.Equal(t, "s4ql: not supported: modifier of strftime (at offset 29)", got.got.message)
+		is.Equal(t, "1/1: too many arguments on function strftime", d.o.run(t, "select strftime('%Y', 'now'"+strings.Repeat(", 'now'", 999)+")").err)
+		d.same()
+	})
+
+	t.Run("should put the time of the statement on neither its span nor its event", func(t *testing.T) {
+		sr := tracetest.NewSpanRecorder()
+		var log strings.Builder
+		i := newInstance(t, engine.Options{Tracer: sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sr)).Tracer("maragu.dev/s4ql"), Logger: slog.New(slog.NewTextHandler(&log, nil))})
+		at := time.Date(1987, 6, 5, 4, 3, 2, 1_000_000, time.UTC)
+		i.clock.set(at)
+		for _, src := range setUp {
+			is.Equal(t, "", i.exec(src).err, src)
+		}
+		is.Equal(t, "", i.exec("update t set updated = strftime('%Y-%m-%dT%H:%M:%fZ')").err)
+		a := i.query("select strftime('%s %J'), updated from t where k = 1")
+		is.Equal(t, `columns "strftime('%s %J') , updated TEXT", rows ["\"549864182 2446951.66877316\",\"1987-06-05T04:03:02.001Z\""]`, a.String())
+		var b strings.Builder
+		b.WriteString(log.String())
+		for _, s := range sr.Ended() {
+			for _, kv := range s.Attributes() {
+				b.WriteString(kv.Value.String())
+			}
+			for _, ev := range s.Events() {
+				for _, kv := range ev.Attributes {
+					b.WriteString(kv.Value.String())
+				}
+			}
+		}
+		// Texts of the time that no seed or identifier of the log holds by chance.
+		for _, text := range []string{"1987-06-05", "04:03:02", "549864182", "2446951.66"} {
+			is.True(t, !strings.Contains(b.String(), text), text, b.String())
+		}
+	})
+}
+
+func TestEngine_randomblob(t *testing.T) {
+	setUp := []string{
+		"create table t (k int primary key, n int, m int, b blob, h text not null default '', r real) strict, without rowid",
+		"create index t_b on t (b)",
+		"insert into t (k, n) values (1, 1)",
+		"insert into t (k, n) values (2, 4)",
+		"insert into t (k, n) values (3, null)",
+		"insert into t (k, n) values (4, 16)",
+	}
+
+	t.Run("should give SQLite's blobs in each place that takes an expression, with the bytes of one stream on both sides, and the same rows after a replay", func(t *testing.T) {
+		d := newDuo(t, 0, setUp...)
+		for _, c := range []struct {
+			src  string
+			args []any
+		}{
+			{"select randomblob(16)", nil},
+			{"select hex(randomblob(4)), lower(hex(randomblob(?))), 'm_' || lower(hex(randomblob(16)))", []any{int64(3)}},
+			{"select k, randomblob(n), hex(randomblob(n + 1)), randomblob(-(-n)) from t where n is not null", nil},
+			{"select k, randomblob(? * 2 - 1) from t", []any{int64(3)}},
+			{"update t set b = randomblob(4) where k <= 2", nil},
+			{"update t set h = 'm_' || lower(hex(randomblob(16))) where k = 3", nil},
+			{"select k from t where b = randomblob(4)", nil},
+			{"select k from t where randomblob(4) = b and k > 1", nil},
+			{"select k from t where b >= randomblob(4)", nil},
+			{"select k from t where n > 0 and b = randomblob(n)", nil},
+			{"select k from t where h = 'm_' || lower(hex(randomblob(16)))", nil},
+			{"select k from t where k = (select k from t where b = randomblob(4) order by k desc limit 1)", nil},
+			{"select k from t where exists (select k from t where b = randomblob(?))", []any{int64(4)}},
+			{"select exists (select randomblob(4) from t where b = randomblob(4)), k from t", nil},
+			{"insert into t (k, n) values (1, 2) on conflict (k) do update set b = randomblob(excluded.n + 1)", nil},
+			{"insert into t (k, n) values (5, 2) on conflict (k) do update set b = randomblob(4)", nil},
+			{"insert into t (k, n) values (5, 2) on conflict (k) do update set b = randomblob(? + 1) where b is null and n = 2 returning k, b", []any{int64(4)}},
+			{"update t set b = randomblob(n), n = n + 1 where n > 2 returning b", nil},
+			{"update t set b = randomblob(2) where b = randomblob(5) returning k", nil},
+			{"delete from t where k = 5 and b = randomblob(5) returning k", nil},
+			{"select hex(randomblob(2)) as a, k from t order by a, k", nil},
+			{"select randomblob(n) from t order by k limit 0", nil},
+		} {
+			got := d.run(c.src, c.args...)
+			is.Equal(t, "", got.got.err, fmt.Sprint(c.src, ": ", got.got.message))
+		}
+		d.same()
+		d.i.restart(true, engine.Options{})
+		d.same()
+	})
+
+	t.Run("should give SQLite's `string or blob too big` for a length above the limit, before it draws, and a blob of the limit", func(t *testing.T) {
+		d := newDuo(t, 1000, setUp...)
+		d.run("select randomblob(1000)").ok()
+		d.run("select randomblob(?)", int64(1000)).ok()
+		d.run("select randomblob(n * 62 + 8) from t where k = 4").ok()
+		drawn, _ := d.i.random.drawn()
+		for _, c := range []struct {
+			src  string
+			args []any
+		}{
+			{"select randomblob(1001)", nil},
+			{"select randomblob(?)", []any{int64(math.MaxInt64)}},
+			{"select k, randomblob(n * 63) from t where k = 4", nil},
+			{"update t set b = randomblob(n + 985) where k = 4", nil},
+			{"select hex(randomblob(500))", nil},
+		} {
+			d.run(c.src, c.args...).is(tooBig)
+		}
+		got, _ := d.i.random.drawn()
+		is.Equal(t, drawn+1, got, "only the blob that hex makes too long is drawn")
+		d.same()
+	})
+
+	t.Run("should take a length of any integer expression, and fail with an evaluation error for NULL and a length below 1, where SQLite gives one byte", func(t *testing.T) {
+		d := newDuo(t, 0, setUp...)
+		for _, arg := range []any{nil, int64(0), int64(-1), int64(math.MinInt64)} {
+			is.Equal(t, `columns "length(randomblob(?)) ", rows ["1"]`, d.o.run(t, "select length(randomblob(?))", arg).String(), fmt.Sprint(arg))
+		}
+		for _, c := range []struct {
+			src  string
+			args []any
+			at   int
+		}{
+			{src: "select randomblob(?)", args: []any{int64(0)}, at: 7},
+			{src: "select randomblob(?)", args: []any{int64(-1)}, at: 7},
+			{src: "select randomblob(?)", args: []any{int64(math.MinInt64)}, at: 7},
+			{src: "select randomblob(?)", args: []any{nil}, at: 7},
+			{src: "select randomblob(1 - 1)", at: 7},
+			{src: "select hex(randomblob(-?))", args: []any{int64(3)}, at: 11},
+			{src: "select k, randomblob(n) from t", at: 10},
+			{src: "select k, randomblob(n - 1) from t where k = 1", at: 10},
+			{src: "update t set b = randomblob(n) where k = 3", at: 17},
+			{src: "select k from t where b = randomblob(n - 5)", at: 26},
+			{src: "insert into t (k, n) values (1, 0) on conflict (k) do update set b = randomblob(excluded.n)", at: 69},
+		} {
+			got := d.i.queryValues(c.src, values(c.args))
+			is.Equal(t, evaluationError, got.err, c.src)
+			is.True(t, errors.Is(got.eval, expr.ErrRandomLength), got.message)
+			is.Equal(t, fmt.Sprintf("s4ql: length of randomblob that is NULL or below 1 in randomblob (at offset %v)", c.at), got.message, c.src)
+		}
+		d.same()
+	})
+
+	t.Run("should refuse each form that s4ql does not take, with its own message, before it draws, and give SQLite's errors for the others", func(t *testing.T) {
+		d := newDuo(t, 0, setUp...)
+		for _, c := range []struct {
+			src  string
+			args []any
+			want string
+		}{
+			{src: "select randomblob(0)", want: "length of randomblob below 1 (at offset 18)"},
+			{src: "select randomblob(-5) from t", want: "length of randomblob below 1 (at offset 18)"},
+			{src: "select randomblob(2.5)", want: "real as the length of randomblob (at offset 18)"},
+			{src: "select randomblob('16')", want: "text as the length of randomblob (at offset 18)"},
+			{src: "select randomblob(x'10')", want: "blob as the length of randomblob (at offset 18)"},
+			{src: "select randomblob(null)", want: "NULL as the length of randomblob (at offset 18)"},
+			{src: "select randomblob(r) from t", want: "column of type REAL as the length of randomblob (at offset 18)"},
+			{src: "select randomblob(h) from t", want: "column of type TEXT as the length of randomblob (at offset 18)"},
+			{src: "select randomblob(n + r) from t", want: "real as the length of randomblob (at offset 18)"},
+			{src: "select randomblob(?)", args: []any{1.5}, want: "argument 1 as the length of randomblob, which is a real"},
+			{src: "select randomblob(?)", args: []any{"16"}, want: "argument 1 as the length of randomblob, which is text"},
+			{src: "select randomblob(? + 1)", args: []any{1.5}, want: "real as the length of randomblob (at offset 18)"},
+			{src: "select randomblob()", want: "wrong number of arguments"},
+			{src: "select randomblob(1, 2)", want: "wrong number of arguments"},
+			{src: "select random()", want: "random other than randomblob"},
+			{src: "select randomblob(4) + 1", want: "blob in arithmetic"},
+			{src: "update t set h = randomblob(4)", want: "an expression of type blob for the column t.h of type TEXT"},
+			{src: "insert into t (k, b) values (9, randomblob(4))", want: "function call"},
+			{src: "update t set b = randomblob(4) returning randomblob(4)", want: "result column other than a column or *"},
+			{src: "create index t_r on t (randomblob(4))", want: "index on an expression"},
+			{src: "create table u (k int primary key, b blob default (randomblob(4))) strict, without rowid", want: "DEFAULT of an expression"},
+		} {
+			got := d.run(c.src, c.args...)
+			is.Equal(t, "not supported", got.got.err, c.src)
+			is.True(t, strings.Contains(got.got.message, c.want), fmt.Sprint(c.src, ": ", got.got.message))
+		}
+		d.run("select randomblob(").is("1/1: incomplete input")
+		d.run("select randomblob(k) from nosuch").is("1/1: no such table: nosuch")
+		d.run("select randomblob(x) from t").is("1/1: no such column: x")
+		drawn, _ := d.i.random.drawn()
+		is.Equal(t, 0, drawn, "no refusal and no error before the statement runs draws")
+		d.same()
+	})
+
+	t.Run("should draw anew for each call and each row, and for each subquery once, and nothing for LIMIT 0 or a statement that fails before a row", func(t *testing.T) {
+		for _, i := range []*instance{newInstance(t, engine.Options{}), newMemoryInstance(t)} {
+			for _, src := range setUp {
+				is.Equal(t, "", i.exec(src).err, src)
+			}
+			i.random.count()
+			draws, bytes := i.random.drawn()
+			// drawn checks the draws and their bytes since it was last called.
+			drawn := func(n, b int, what string) {
+				t.Helper()
+				gotDraws, gotBytes := i.random.drawn()
+				is.Equal(t, n, gotDraws-draws, what)
+				is.Equal(t, b, gotBytes-bytes, what)
+				draws, bytes = gotDraws, gotBytes
+			}
+			// distinct checks that the values of the column of the rows of a are n distinct ones, and
+			// gives them in the order of the rows.
+			distinct := func(a answer, column int, n int) []string {
+				t.Helper()
+				is.Equal(t, "", a.err, a.message)
+				var vs []string
+				for _, row := range a.rows {
+					vs = append(vs, strings.Split(row, ",")[column])
+				}
+				is.Equal(t, n, len(slices.Compact(slices.Sorted(slices.Values(vs)))), fmt.Sprint(a.rows))
+				return vs
+			}
+
+			distinct(i.query("select randomblob(4), k from t"), 0, 4)
+			drawn(4, 16, "the select list over four rows")
+			a := i.query("select randomblob(4), randomblob(4) from t where k = 1")
+			is.Equal(t, 1, len(a.rows))
+			distinct(answer{rows: strings.Split(a.rows[0], ",")}, 0, 2)
+			drawn(2, 8, "two calls of one row")
+			a = i.query("select randomblob(3)")
+			b := i.query("select randomblob(3)")
+			is.True(t, a.rows[0] != b.rows[0], a.rows[0])
+			drawn(2, 6, "a statement run twice")
+
+			is.Equal(t, "", i.exec("update t set b = randomblob(4)").err)
+			drawn(4, 16, "the SET of an update of every row")
+			distinct(i.query("select hex(b) from t"), 0, 4)
+			is.Equal(t, "", i.exec("update t set b = randomblob(n), h = hex(randomblob(2)) where n > 1").err)
+			drawn(4, 24, "two calls of SET for each row that the WHERE holds for")
+			distinct(i.query("select h from t where n > 1"), 0, 2)
+
+			is.Equal(t, 0, len(i.query("select k from t where b = randomblob(4)").rows))
+			drawn(4, 16, "the WHERE of each row, and not a bound of the index")
+			is.Equal(t, 0, len(i.query("select k from t where k = 2 and b = randomblob(4)").rows))
+			drawn(1, 4, "the WHERE of the one row of the key")
+			is.Equal(t, 0, len(i.query("select k from t where n > 1 and b = randomblob(4)").rows))
+			drawn(2, 8, "the WHERE of the rows that the conditions before it hold for")
+			is.Equal(t, 0, len(i.query("select k from t where randomblob(4) = b").rows))
+			drawn(4, 16, "a value written first, once for each row")
+			is.Equal(t, 4, len(i.query("select k from t where k >= (select k from t where k = 1 and b <> randomblob(4))").rows))
+			drawn(1, 4, "a scalar subquery, once")
+			is.Equal(t, 4, len(i.query("select k from t where exists (select k from t where k = 1 and b <> randomblob(4))").rows))
+			drawn(1, 4, "the WHERE of EXISTS, once")
+			is.Equal(t, 4, len(i.query("select exists (select randomblob(4) from t), k from t").rows))
+			drawn(0, 0, "the select list of EXISTS, which is never computed")
+			for _, src := range []string{
+				"select randomblob(4) from t order by k limit 0",
+				"select k from t where b = randomblob(4) order by k limit 0",
+				"select k from t where k >= (select k from t where b <> randomblob(4) order by k limit 1) order by k limit 0",
+			} {
+				a := i.query(src)
+				is.Equal(t, "", a.err, a.message)
+				is.Equal(t, 0, len(a.rows), src)
+			}
+			drawn(0, 0, "LIMIT 0")
+
+			is.Equal(t, "", i.exec("insert into t (k, n) values (1, 0) on conflict (k) do update set b = randomblob(4), h = hex(randomblob(excluded.n + 2))").err)
+			drawn(2, 6, "the DO UPDATE of a conflict")
+			is.Equal(t, "", i.exec("insert into t (k, n) values (5, 0) on conflict (k) do update set b = randomblob(4) where b <> randomblob(4)").err)
+			drawn(0, 0, "an upsert that inserts")
+			is.Equal(t, "", i.exec("insert into t (k, n) values (5, 0) on conflict (k) do update set b = randomblob(4) where n = 1 and b <> randomblob(4)").err)
+			drawn(0, 0, "a DO UPDATE whose WHERE fails before it draws")
+			is.Equal(t, "", i.exec("insert into t (k, n) values (5, 0) on conflict (k) do update set b = randomblob(4) where b is null and h <> hex(randomblob(4))").err)
+			drawn(2, 8, "a DO UPDATE whose WHERE holds")
+			is.Equal(t, "", i.exec("update t set h = null where b = randomblob(4)").err)
+			drawn(5, 20, "an update of NULL for a column that does not take it, whose WHERE draws, which reads its rows once")
+
+			// The alias of ORDER BY sorts by the value that its column shows, computed once for each row.
+			for _, c := range []struct {
+				src    string
+				column int
+				desc   bool
+				draws  int
+			}{
+				{src: "select hex(randomblob(4)) as a, k from t order by a", draws: 5},
+				{src: "select hex(randomblob(4)) as a from t order by a desc, k", desc: true, draws: 5},
+				{src: "select hex(randomblob(4)) as a, k, hex(randomblob(4)) as b from t order by b desc, a", column: 2, desc: true, draws: 10},
+			} {
+				a := i.query(c.src)
+				is.Equal(t, "", a.err, a.message)
+				drawn(c.draws, 4*c.draws, c.src)
+				vs := distinct(a, c.column, 5)
+				sorted := slices.Sorted(slices.Values(vs))
+				if c.desc {
+					slices.Reverse(sorted)
+				}
+				is.EqualSlice(t, sorted, vs, c.src)
+			}
+
+			_, err := i.execAll("update t set b = randomblob(1) where k = 1; update t set b = randomblob(2) where k <= 2")
+			is.NotError(t, err)
+			drawn(3, 5, "the statements of a text of several")
+			is.NotError(t, i.c.Begin(t.Context()))
+			is.Equal(t, "", i.exec("update t set b = randomblob(4) where k = 1").err)
+			is.Equal(t, "", i.exec("update t set b = randomblob(4) where k = 1").err)
+			is.NotError(t, i.c.Commit(t.Context()))
+			drawn(2, 8, "two statements of a transaction")
+
+			is.Equal(t, "not supported", i.query("select randomblob(4), randomblob(2.5) from t").err)
+			is.Equal(t, "not supported", i.exec("update t set b = randomblob(4), n = 'x'").err)
+			is.Equal(t, "not supported", i.queryValues("select randomblob(?) from t", []*s4qlpb.Value{s4qlpb.Value_builder{Real: new(1.5)}.Build()}).err)
+			is.Equal(t, wrongArguments, i.exec("update t set b = randomblob(4) where k = ?").err)
+			is.Equal(t, evaluationError, i.exec("update t set b = randomblob(4) where k = 9223372036854775807 + k").err)
+			drawn(0, 0, "a refused statement, one with the wrong arguments, and one that fails before a row")
+		}
+	})
+
+	t.Run("should run an update that draws in SQLite's order, once, without a replay, and take it back where it fails", func(t *testing.T) {
+		d := newDuo(t, 0, append(slices.Clone(setUp), "create index t_n on t (n desc)")...)
+		before := d.same()
+		d.i.random.count()
+		// SQLite changes the rows of n >= 1 as it reads them by t_n, k = 4 and then k = 2, which fails;
+		// in the order of the key, k = 1 and then k = 2 would fail, and a replay would draw again.
+		got := d.i.exec("update t set b = randomblob(4), m = 1 / (n - 4) where n >= 1")
+		is.Equal(t, evaluationError, got.err, got.message)
+		is.True(t, errors.Is(got.eval, expr.ErrDivisionByZero), got.message)
+		drawn, _ := d.i.random.drawn()
+		is.Equal(t, 2, drawn, "a draw for each row up to the one that fails, once")
+		is.Equal(t, before, d.same(), "nothing changed")
+		d.run("update t set b = randomblob(4), m = 1 / (n - 3) where n >= 1 returning k").ok()
+	})
+
+	// ordered is a table whose rows fail an update in another way in SQLite's order, by t_n, than in
+	// the order of the key: by t_n the row of k = 3 comes first, whose n is too long for a blob and
+	// whose w is NULL; by the key the row of k = 1, whose s is NULL.
+	ordered := []string{
+		"create table t (k int primary key, n int, s text, w text, h text not null default '', g text not null default '', b blob, u text) strict, without rowid",
+		"create index t_n on t (n desc)",
+		"insert into t (k, n, s, w, u) values (1, 1, null, 'a', 'a')",
+		"insert into t (k, n, s, w, u) values (2, 2, 'x', 'b', 'b')",
+		"insert into t (k, n, s, w, u) values (3, 2000, 'y', null, 'c')",
+		"insert into t (k, n, s, w, u) values (4, 5, 'z', 'd', 'd')",
+	}
+	// inBoth begins a transaction or commits it on both sides of d.
+	inBoth := func(t *testing.T, d *duo, begin bool) {
+		t.Helper()
+		if begin {
+			is.NotError(t, d.i.c.Begin(t.Context()))
+			is.Equal(t, "", d.o.run(t, "begin").err)
+			return
+		}
+		is.NotError(t, d.i.c.Commit(t.Context()))
+		is.Equal(t, "", d.o.run(t, "commit").err)
+	}
+
+	t.Run("should change the rows of an update that draws in SQLite's order, so that it fails with SQLite's error of the first row in that order, alone and in a transaction", func(t *testing.T) {
+		for _, c := range []struct {
+			src  string
+			want string
+		}{
+			// The row of k = 3 is too long by t_n, where the row of k = 1 would fail NOT NULL of h first.
+			{"update t set b = randomblob(n), h = s where n >= 1", tooBig},
+			// The row of k = 3 fails NOT NULL of g by t_n, where the row of k = 1 would fail that of h.
+			{"update t set b = randomblob(4), h = s, g = w where n >= 1", "19/1299: NOT NULL constraint failed: t.g"},
+			// The same with the call in the WHERE alone, on either side.
+			{"update t set h = s, g = w where n >= 1 and u <> hex(randomblob(4))", "19/1299: NOT NULL constraint failed: t.g"},
+			{"update t set h = s, g = w where n >= 1 and hex(randomblob(4)) <> u", "19/1299: NOT NULL constraint failed: t.g"},
+			// And without a call, which the engine runs in the order of the key and replays in SQLite's.
+			{"update t set h = s, g = w where n >= 1", "19/1299: NOT NULL constraint failed: t.g"},
+		} {
+			for _, tx := range []bool{false, true} {
+				d := newDuo(t, 1000, ordered...)
+				before := d.same()
+				if tx {
+					inBoth(t, d, true)
+				}
+				d.run(c.src).is(c.want)
+				if tx {
+					inBoth(t, d, false)
+				}
+				is.Equal(t, before, d.same(), c.src)
+			}
+		}
+	})
+
+	t.Run("should check NOT NULL on each row that an update whose WHERE draws changes, and give SQLite's error for a NULL that the row does not take", func(t *testing.T) {
+		for _, c := range []struct {
+			src  string
+			want string
+		}{
+			{"update t set h = null where u <> hex(randomblob(4))", "19/1299: NOT NULL constraint failed: t.h"},
+			{"update t set h = null where k = 2 and u <> hex(randomblob(4))", "19/1299: NOT NULL constraint failed: t.h"},
+			{"update t set k = null where u <> hex(randomblob(4))", "19/1299: NOT NULL constraint failed: t.k"},
+			// The row of k = 2 has the blob of randomblob(4) of the stream.
+			{"update t set h = null where b = randomblob(4)", "19/1299: NOT NULL constraint failed: t.h"},
+			// No row to change, so no error.
+			{"update t set h = null where u = hex(randomblob(4))", ""},
+			{"update t set h = null, b = randomblob(4) where k = 9", ""},
+		} {
+			for _, tx := range []bool{false, true} {
+				d := newDuo(t, 1000, ordered...)
+				d.run("update t set b = randomblob(4) where k = 2").ok()
+				before := d.same()
+				if tx {
+					inBoth(t, d, true)
+				}
+				d.run(c.src).is(c.want)
+				if tx {
+					inBoth(t, d, false)
+				}
+				is.Equal(t, before, d.same(), c.src)
+			}
+		}
+	})
+
+	// tested is a table of five rows of which four have n >= 1, whose row of n = 4 fails 1 / (n - 4)
+	// and comes second by t_n, after the row of n = 7.
+	tested := []string{
+		"create table t (k int primary key, n int, m int, u text, h text not null default '', b blob) strict, without rowid",
+		"create index t_n on t (n desc)",
+		"insert into t (k, n, u) values (1, 1, 'a')",
+		"insert into t (k, n, u) values (2, 4, 'b')",
+		"insert into t (k, n, u) values (3, 2, 'c')",
+		"insert into t (k, n, u) values (4, 7, 'd')",
+		"insert into t (k, n, u) values (5, 0, 'e')",
+	}
+
+	t.Run("should read the rows of an update that calls randomblob on the side of a condition with the column once, and not replay it", func(t *testing.T) {
+		const notNull = "19/1299: NOT NULL constraint failed: t.h"
+		for _, c := range []struct {
+			src  string
+			want string
+		}{
+			{"update t set m = 1 / (n - 4) where n >= 1 and randomblob(k) > x''", evaluationError},
+			{"update t set m = 1 / (n - 4) where n >= 1 and x'' < randomblob(k)", evaluationError},
+			{"update t set m = 1 / (n - 4) where n >= 1 and hex(randomblob(k)) <> u", evaluationError},
+			{"update t set m = 1 / (n - 4) where n >= 1 and u <> hex(randomblob(k))", evaluationError},
+			{"update t set h = null where n >= 1 and randomblob(k) > x''", notNull},
+			// The call as the value of the condition, which the planted fault of the tested side does
+			// not reach.
+			{"update t set m = 1 / (n - 4) where n >= 1 and u <> hex(randomblob(2))", evaluationError},
+			{"update t set h = null where n >= 1 and u <> hex(randomblob(2))", notNull},
+		} {
+			src := c.src
+			for _, i := range []*instance{newInstance(t, engine.Options{}), newMemoryInstance(t)} {
+				for _, s := range tested {
+					is.Equal(t, "", i.exec(s).err, s)
+				}
+				before := i.state()
+				i.random.count()
+				got := i.exec(src)
+				is.Equal(t, c.want, got.err, src+": "+got.message)
+				draws, _ := i.random.drawn()
+				// The WHERE of each of the four rows of n >= 1, once; a replay would draw for them again.
+				is.Equal(t, 4, draws, src+": "+got.message)
+				is.Equal(t, before, i.state(), src)
+			}
+		}
+	})
+
+	t.Run("should compute the WHERE of every row of an update that draws before it changes the first, also where the update fails at that row", func(t *testing.T) {
+		for _, i := range []*instance{newInstance(t, engine.Options{}), newMemoryInstance(t)} {
+			for _, s := range tested {
+				is.Equal(t, "", i.exec(s).err, s)
+			}
+			i.random.count()
+			// SQLite's one pass would draw once and fail at its first row; the engine reads the keys of
+			// the five rows first, and so draws five times.
+			got := i.exec("update t set h = null where u <> hex(randomblob(2))")
+			is.Equal(t, "19/1299: NOT NULL constraint failed: t.h", got.err)
+			draws, bytes := i.random.drawn()
+			is.Equal(t, 5, draws)
+			is.Equal(t, 10, bytes)
+		}
+	})
+
+	t.Run("should fail with SQLite's UNIQUE error where an update that draws gives two rows one key, and leave the table as SQLite does, alone and in a transaction", func(t *testing.T) {
+		keyed := []string{
+			"create table bt (b blob primary key, c blob, n int, h text not null default '') strict, without rowid",
+			"create index bt_n on bt (n desc)",
+			"insert into bt (b, n) values (x'01', 1)",
+			"insert into bt (b, n) values (x'02', 3)",
+			"insert into bt (b, n) values (x'03', 4)",
+			"insert into bt (b, n) values (x'ec814c72', 2)",
+			"insert into bt (b, n) values (x'05', 2)",
+		}
+		for _, c := range []struct {
+			src  string
+			want string
+		}{
+			// The stream gives both rows of n >= 3 the same 8 bytes: the second fails.
+			{"update bt set b = randomblob(8) where n >= 3", "19/1555: UNIQUE constraint failed: bt.b"},
+			{"update bt set b = randomblob(n) where n >= 2", "19/1555: UNIQUE constraint failed: bt.b"},
+			{"update bt set b = randomblob(8), c = randomblob(2) where n >= 1 and c is null", "19/1555: UNIQUE constraint failed: bt.b"},
+			// One row: a new key, and the key that the row has, x'ec814c72', which randomblob(4) gives.
+			{"update bt set b = randomblob(8) where n = 4", ""},
+			{"update bt set b = randomblob(4) where b = randomblob(4)", ""},
+			{"update bt set b = randomblob(4), n = 9 where b >= randomblob(4)", ""},
+			// The key of another row.
+			{"update bt set b = randomblob(4) where n = 1", "19/1555: UNIQUE constraint failed: bt.b"},
+		} {
+			// Alone.
+			d := newDuo(t, 0, keyed...)
+			d.run(c.src).is(c.want)
+			d.same()
+			// In a transaction, after another change, and with a change after it.
+			d = newDuo(t, 0, keyed...)
+			inBoth(t, d, true)
+			d.run("update bt set h = 'x' where n <= 2").ok()
+			d.run(c.src).is(c.want)
+			d.run("select b, c, n, h from bt order by b").ok()
+			d.run("update bt set c = x'00' where n >= 3").ok()
+			inBoth(t, d, false)
+			d.same()
+			d.i.restart(true, engine.Options{})
+			d.same()
+		}
+	})
+
+	t.Run("should compare drawn blobs with columns, literals, arguments, and other draws by their bytes, unsigned, and a prefix first, as SQLite does", func(t *testing.T) {
+		// The stream gives randomblob(4) x'ec814c72', randomblob(1) x'af', and randomblob(2) x'f465'.
+		// The rows are blobs on either side of it: in its last byte, in its first byte with the high bit
+		// cleared, a prefix of it and a blob that it prefixes, the empty blob, shorter blobs that sort
+		// after it and a longer one that sorts before, and bytes above and below 0x7f.
+		blobs := []string{"x'ec814c72'", "x'ec814c73'", "x'ec814c71'", "x'6c814c72'", "x'ec814c'", "x'ec814c7200'", "x''", "null",
+			"x'7f'", "x'14'", "x'80'", "x'ff'", "x'f4'", "x'0000000000'", "x'ffffffffff'", "x'af'", "x'f465'"}
+		setUp := []string{
+			"create table c (k int primary key, n int, b blob) strict, without rowid",
+			"create index c_b on c (b)",
+		}
+		for k, b := range blobs {
+			setUp = append(setUp, fmt.Sprintf("insert into c (k, n, b) values (%v, %v, %v)", k+1, k%6, b))
+		}
+		d := newDuo(t, 0, setUp...)
+		for _, c := range []struct {
+			src  string
+			args []any
+		}{
+			{src: "select k from c where b = randomblob(4) order by k"},
+			{src: "select k from c where b <> randomblob(4) order by k"},
+			{src: "select k from c where b < randomblob(4) order by k"},
+			{src: "select k from c where b <= randomblob(4) order by k"},
+			{src: "select k from c where b > randomblob(4) order by k"},
+			{src: "select k from c where b >= randomblob(4) order by k"},
+			{src: "select k from c where randomblob(4) < b order by k"},
+			{src: "select k from c where randomblob(4) >= b order by k"},
+			{src: "select k from c where b > randomblob(1) and b <= randomblob(4) order by k"},
+			{src: "select k from c where b < randomblob(2) order by k"},
+			{src: "select k from c where b >= randomblob(5) order by k"},
+			{src: "select k from c where n > 0 and randomblob(n) < x'80' order by k"},
+			{src: "select k from c where n > 0 and randomblob(n) >= x'ec814c' order by k"},
+			{src: "select k from c where n > 0 and randomblob(n) > x'' order by k"},
+			{src: "select k from c where n > 0 and randomblob(n) = ? order by k", args: []any{[]byte{0xec, 0x81, 0x4c, 0x72}}},
+			{src: "select k from c where n > 0 and randomblob(n) < ? order by k", args: []any{[]byte{0x7f}}},
+			{src: "select k from c where n > 0 and ? >= randomblob(n) order by k", args: []any{[]byte{0xf4, 0x65, 0x00}}},
+			{src: "select k from c where n > 0 and randomblob(n) < randomblob(3) order by k"},
+			{src: "select k, b < randomblob(4), randomblob(4) > b, b = randomblob(4), b >= randomblob(4) from c order by k"},
+			{src: "select randomblob(2) = randomblob(2), randomblob(2) < randomblob(3), randomblob(3) < randomblob(2), randomblob(1) >= randomblob(9)"},
+			// A sort by drawn blobs of every length, and by the comparison of a column with a draw.
+			{src: "select randomblob(n + 1) as a, k from c order by a, k"},
+			{src: "select randomblob(n + 1) as a, k from c order by a desc, k"},
+			{src: "select b < randomblob(4) as a, k from c order by a, k"},
+		} {
+			got := d.run(c.src, c.args...)
+			is.Equal(t, "", got.got.err, fmt.Sprint(c.src, ": ", got.got.message))
+		}
+		d.same()
+	})
+
+	t.Run("should give each row its own value of a call inside two others, in SET and in the select list", func(t *testing.T) {
+		for _, i := range []*instance{newInstance(t, engine.Options{}), newMemoryInstance(t)} {
+			for _, src := range setUp {
+				is.Equal(t, "", i.exec(src).err, src)
+			}
+			i.random.count()
+			is.Equal(t, "", i.exec("update t set h = 'm_' || lower(hex(randomblob(4)))").err)
+			draws, bytes := i.random.drawn()
+			is.Equal(t, 4, draws)
+			is.Equal(t, 16, bytes)
+			a := i.query("select h from t")
+			is.Equal(t, "", a.err, a.message)
+			is.Equal(t, 4, len(slices.Compact(slices.Sorted(slices.Values(a.rows)))), fmt.Sprint(a.rows))
+			for _, row := range a.rows {
+				is.True(t, strings.HasPrefix(row, `"m_`), row)
+			}
+			a = i.query("select 'm_' || lower(hex(randomblob(4))) from t")
+			is.Equal(t, "", a.err, a.message)
+			is.Equal(t, 4, len(slices.Compact(slices.Sorted(slices.Values(a.rows)))), fmt.Sprint(a.rows))
+			draws, _ = i.random.drawn()
+			is.Equal(t, 8, draws)
+		}
+	})
+
+	t.Run("should give a query inside a transaction random bytes, SQLite's with the stream and a draw for each row when counted", func(t *testing.T) {
+		d := newDuo(t, 0, setUp...)
+		inBoth(t, d, true)
+		d.run("update t set b = randomblob(4) where k = 1").ok()
+		d.run("select k, randomblob(4), hex(randomblob(n)) from t where n is not null order by k").ok()
+		d.run("select k from t where b = randomblob(4)").ok()
+		inBoth(t, d, false)
+		d.same()
+
+		i := newInstance(t, engine.Options{})
+		for _, src := range setUp {
+			is.Equal(t, "", i.exec(src).err, src)
+		}
+		i.random.count()
+		is.NotError(t, i.c.Begin(t.Context()))
+		a := i.query("select randomblob(4) from t")
+		is.Equal(t, "", a.err, a.message)
+		is.NotError(t, i.c.Commit(t.Context()))
+		is.Equal(t, 4, len(slices.Compact(slices.Sorted(slices.Values(a.rows)))), fmt.Sprint(a.rows))
+		draws, _ := i.random.drawn()
+		is.Equal(t, 4, draws)
 	})
 }

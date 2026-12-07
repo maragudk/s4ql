@@ -13,7 +13,7 @@ import (
 )
 
 // allowed node types and fields of slices 1, 2, 5, 7, 8, 9, 10, 11, 13, 14, and 15, of arithmetic,
-// of text in expressions, of upserts, and of the select list, as the README defines them: a type by its name, and a field by the name of its type and
+// of text in expressions, of upserts, of the select list, and of strftime, as the README defines them: a type by its name, and a field by the name of its type and
 // its path, as "CreateTable.Name.Name". A field is present when its token is, when its node is not
 // nil, or when its list is not empty.
 var allowed = map[string]bool{
@@ -73,10 +73,12 @@ var allowed = map[string]bool{
 
 	"Subquery": true, "Subquery.LParen": true, "Subquery.Select": true, "Subquery.RParen": true,
 	"Exists": true, "Exists.Exists": true, "Exists.LParen": true, "Exists.Select": true, "Exists.RParen": true,
+	"InList": true, "InList.X": true, "InList.Not": true, "InList.In": true, "InList.LParen": true, "InList.List": true,
+	"InList.Commas": true, "InList.RParen": true,
 
 	"Paren": true, "Paren.LParen": true, "Paren.X": true, "Paren.RParen": true,
 
-	"FuncCall": true, "FuncCall.Name": true, "FuncCall.LParen": true, "FuncCall.Args": true, "FuncCall.RParen": true,
+	"FuncCall": true, "FuncCall.Name": true, "FuncCall.LParen": true, "FuncCall.Args": true, "FuncCall.Commas": true, "FuncCall.RParen": true,
 
 	"Insert.Upserts": true, "Upsert": true, "Upsert.On": true, "Upsert.Conflict": true, "Upsert.LParen": true,
 	"Upsert.Target": true, "Upsert.TargetCommas": true, "Upsert.RParen": true, "Upsert.Do": true, "Upsert.Nothing": true,
@@ -201,7 +203,7 @@ func TestAllowList(t *testing.T) {
 		if s, err := stmt.Check(sql); err == nil && s != nil {
 			for k := range f {
 				if !allowed[k] {
-					t.Errorf("%q is supported, and has %v, which slices 1 to 15, arithmetic, text, upserts, and the select list do not have", sql, k)
+					t.Errorf("%q is supported, and has %v, which slices 1 to 15, arithmetic, text, upserts, the select list, and strftime do not have", sql, k)
 				}
 			}
 			maps.Copy(seenSupported, f)
