@@ -249,10 +249,11 @@ test-s3:
 # test-sql runs the tests of the SQL front end and of the engine without the race detector and the
 # address sanitizer, under which they compare with SQLite on a tenth of the corpus and of the generated
 # texts only, and leave out the checks that need all of them, such as the use of every rule of the
-# grammar and the number of texts on which SQLite does not say.
+# grammar and the number of texts on which SQLite does not say. It sets the timeout of go test to 30
+# minutes, since internal/engine alone takes about 10 minutes there, and the default is 10.
 .PHONY: test-sql
 test-sql:
-	go test -count 1 -shuffle on ./internal/sql/... ./internal/engine/...
+	go test -count 1 -shuffle on -timeout 30m ./internal/sql/... ./internal/engine/...
 
 # BROWSERPKGS are the packages that build for GOOS=js GOARCH=wasm with the tag s4ql_browser, on the
 # official SQLite WebAssembly build in internal/sqlite/browser; see its README.
