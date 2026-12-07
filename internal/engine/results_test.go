@@ -12,6 +12,7 @@ import (
 	"maragu.dev/s4ql/internal/engine"
 	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
@@ -163,9 +164,20 @@ func TestEngine_selectList(t *testing.T) {
 			w.same(true, src)
 		}
 		w.same(true, "select ? as n, k from t order by n desc, k", "z")
+		// An ORDER BY of a literal or a parameter alone orders nothing.
+		w.same(false, "select 1 as n, k from t order by n")
+		w.same(false, "select ? as n, k from t order by n", "z")
+		// Multiple expression keys in memory, including a tie in the first key broken by the second.
+		w.same(true, "select k, i + 1 as a, -i as b from t order by b, a, k")
+		w.same(true, "select k, -k as a, -i as b from t order by b, a")
+		w.same(true, "select k, i + 1 as a, -i as b from t order by b desc, a desc, k")
 		// An alias before * wins over the column of * of its name.
 		w.same(false, "select i * -1 as k, * from t order by k, i")
+		w.same(true, "select i * -1 as k, * from t where k < 5 order by k, i")
 		w.same(true, "select k * -1 as i, * from t order by i")
+		// An unaliased column before an explicit alias of the same name wins over the alias.
+		w.same(true, "select k, i, -i as i from t where k < 5 order by i")
+		w.same(true, "select k, i, -i as i from t order by i, k")
 		// The alias of a column alone orders by the column, which an index can deliver.
 		w.same(true, "select i as n, k from t where i >= 7 order by n, k")
 		w.same(true, "select i as n, k from t order by n desc, k desc")
@@ -289,12 +301,21 @@ func TestEngine_selectList(t *testing.T) {
 
 	t.Run("should refuse a LIMIT under an ORDER BY of an expression that can tie, and take one with the primary key or an alias of it", func(t *testing.T) {
 		w := newSelectListTrio(t, 0)
-		for _, src := range []string{"select i + 1 as n from t order by n limit 1", "select k + 1 as n from t order by n limit 1"} {
+		for _, src := range []string{
+			"select i + 1 as n from t order by n limit 1",
+			"select k + 1 as n from t order by n limit 1",
+			"select 1 as n, k from t order by n limit 1",
+		} {
 			for _, i := range []*instance{w.byKey, w.all} {
 				got := i.query(src)
 				is.Equal(t, "not supported", got.err, src)
 				is.True(t, strings.Contains(got.message, "LIMIT under an ORDER BY that can tie"), got.message)
 			}
+		}
+		for _, i := range []*instance{w.byKey, w.all} {
+			got := i.queryValues("select ? as n, k from t order by n limit 1", values([]any{"z"}))
+			is.Equal(t, "not supported", got.err)
+			is.True(t, strings.Contains(got.message, "LIMIT under an ORDER BY that can tie"), got.message)
 		}
 		w.same(true, "select i + 1 as n, k from t order by n, k limit 2")
 		w.same(true, "select k as key, i + 1 from t order by key limit 2")
@@ -321,12 +342,35 @@ func TestEngine_selectList(t *testing.T) {
 			{src: "select k, s || ? as n from t order by k limit 1", args: []any{long[:999]}},
 			{src: "select k, s || ? as n from t order by n", args: []any{long[:999]}},
 			{src: "select k, s || ? as n from t order by n, k limit 0", args: []any{long[:999]}},
+			{src: "select k, s || ? as n from t where k >= 2 order by k", args: []any{long[:999]}},
+			{src: "select k, s || ? as n from t where k >= 2 order by k limit 2", args: []any{long[:999]}},
 		} {
 			w.same(strings.Contains(c.src, "order by"), c.src, c.args...)
 		}
+		// A later row that overflows the length limit gives the rows before it first.
+		for _, i := range []*instance{w.byKey, w.all} {
+			given, err := givenRows(t, i, "select k, s || ? as n from t where k >= 2 order by k", values([]any{long[:999]})...)
+			is.Equal(t, 2, len(given))
+			is.Equal(t, `2,"a`+long[:999]+`"`, given[0])
+			is.Equal(t, "3,null", given[1])
+			se, ok := errors.AsType[*sqlerr.Error](err)
+			is.True(t, ok, fmt.Sprint(err))
+			is.Equal(t, sqlerr.CodeTooBig, se.Code)
+		}
+		// Deep select-list expressions check literal and argument lengths without excess allocations.
+		deepSum := "1" + strings.Repeat(" + 1", 998)
+		deepConcat := "'a'" + strings.Repeat(" || 'a'", 997)
+		w.same(false, "select "+deepSum+" as n")
+		w.same(false, "select "+deepSum[:len(deepSum)-1]+"? as n", long)
+		w.same(false, "select "+deepConcat+" || '"+long+"' as n")
+		w.same(false, "select "+deepConcat+" || ? as n", long)
 		// A literal longer than the limit is too big also where no row is read, which SQLite gives for
 		// a literal alone only when a row computes it, as for a literal of a WHERE.
-		for _, src := range []string{"select '" + long + "' as n from e", "select k, '" + long + "' as n from t where k > 9"} {
+		for _, src := range []string{
+			"select '" + long + "' as n from e",
+			"select k, '" + long + "' as n from t where k > 9",
+			"select hex(x'" + strings.Repeat("00", 1001) + "') as n from e",
+		} {
 			is.Equal(t, "", w.o.run(t, src).err, src)
 			for _, i := range []*instance{w.byKey, w.all} {
 				is.Equal(t, "18/18: string or blob too big", i.query(src).err, src)
@@ -403,6 +447,78 @@ func TestEngine_selectList(t *testing.T) {
 			"select " + strings.Repeat("1, ", 2000) + "*",
 			"select " + strings.Repeat("1, ", 2001) + "*",
 			"select *, " + strings.Repeat("nope, ", 2000) + "nope",
+		} {
+			w.same(false, src)
+		}
+	})
+
+	t.Run("should give the errors of the subqueries of EXISTS in the order of the text before no tables specified for * in a select without FROM", func(t *testing.T) {
+		w := newSelectListTrio(t, 0)
+		many := strings.Repeat("1, ", 2000) + "1"
+		for _, src := range []string{
+			"select *, exists (select * from nope), exists (select * from u)",
+			"select exists (select * from nope), *, exists (select * from u)",
+			"select exists (select * from nope), exists (select * from u), *",
+			"select *, exists (select * from nope), exists (select * from nope2)",
+			"select exists (select * from nope), *, exists (select * from nope2)",
+			"select exists (select * from nope), exists (select * from nope2), *",
+			"select 1, *, exists (select * from nope)",
+			"select *, exists (select " + many + " from u), exists (select * from nope)",
+			"select exists (select " + many + " from u), *, exists (select * from nope)",
+			"select exists (select " + many + " from u), exists (select * from nope), *",
+			"select *, exists (select " + many + " from nope)",
+			"select exists (select * from u), exists (select * from nope)",
+			"select exists (select " + many + " from u), exists (select * from nope)",
+		} {
+			w.same(false, src)
+		}
+		// The `no such table` of a later subquery comes before `no tables specified` too, as the order
+		// of the checks of a select without FROM has it, where SQLite gives `no tables specified` once
+		// the first subquery has found its table.
+		for _, src := range []string{
+			"select *, exists (select * from u), exists (select * from nope)",
+			"select exists (select * from u), *, exists (select * from nope)",
+			"select exists (select * from u), exists (select * from nope), *",
+			"select 1, exists (select * from u), *, exists (select * from nope)",
+		} {
+			for _, i := range []*instance{w.byKey, w.all} {
+				is.Equal(t, "1/1: no such table: nope", i.query(src).String(), src)
+			}
+		}
+	})
+
+	t.Run("should give SQLite's too many terms in ORDER BY clause above 2,000 terms, after resolving names", func(t *testing.T) {
+		w := newSelectListTrio(t, 0)
+		aliases := make([]string, 2000)
+		names := make([]string, 2000)
+		for i := range 2000 {
+			names[i] = fmt.Sprintf("a%d", i)
+			aliases[i] = fmt.Sprintf("1 as %s", names[i])
+		}
+		selectAliases := strings.Join(aliases, ", ")
+		order2000 := strings.Join(names, ", ")
+		for _, src := range []string{
+			"select " + selectAliases + " from t order by " + order2000,
+			"select " + selectAliases + " from t order by k, " + order2000,
+			"select " + selectAliases + " from t order by " + order2000 + ", nope",
+			"select " + selectAliases + " from t order by k, " + strings.Join(names[:1999], ", ") + ", nope",
+		} {
+			w.same(false, src)
+		}
+		// orderColumns (subquery with 2,000 inner columns plus 1 outer correlated column = 2,001 distinct ORDER BY terms).
+		w.exec("create table wide (" + manyColumns(2000) + ") strict, without rowid")
+		wideCols := make([]string, 2000)
+		for i := range 2000 {
+			wideCols[i] = fmt.Sprintf("c%d", i)
+		}
+		wideOrder := strings.Join(wideCols, ", ")
+		for _, src := range []string{
+			"select k from t where k = (select c0 from wide order by " + wideOrder + " limit 1)",
+			"select k from t where k = (select c0 from wide order by k, " + wideOrder + " limit 1)",
+			"select k from t where k = (select c0 from wide order by " + wideOrder + ", nope limit 1)",
+			"select exists (select * from wide order by " + wideOrder + ")",
+			"select exists (select * from wide order by k, " + wideOrder + ")",
+			"select exists (select * from wide order by " + wideOrder + ", nope)",
 		} {
 			w.same(false, src)
 		}

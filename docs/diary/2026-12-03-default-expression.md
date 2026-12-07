@@ -369,7 +369,7 @@ The follow-up for `strftime` and `randomblob` in a default, as `/docs/todo/defau
 
 ### What I did
 
-`git merge origin/main` on `default-expression` (`f4f38076`). Since the last merge, main had gained `randomblob` (#324), the simulation of the select list (#325), `in` and `not in` of a list (#327), and the fixes #328 to #330 and #315. Three files had conflicts:
+`git merge origin/main` on `default-expression` (`f77d801a`), as the merge commit `2393e833`. Since the last merge, main had gained `randomblob` (#324), the simulation of the select list (#325), `in` and `not in` of a list (#327), and the fixes #328 to #330 and #315. Three files had conflicts:
 
 - `/internal/engine/operator.go`, in `buildSink`: main replaced the builder's `now func() time.Time` by `env expr.Env` (the time and the host's random bytes), and this branch passes the callback `row` (types, then defaults) to `build.doUpdate`. Kept both: `env: env` and `row`.
 - `/internal/engine/operator_internal_test.go`, in `TestBuild`: this branch's default as an `s4qlpb.Expression` with a literal, and main's `expr.Env{}` in the place of `nil` for `buildSink`.
@@ -378,6 +378,8 @@ The follow-up for `strftime` and `randomblob` in a default, as `/docs/todo/defau
 The merge compiled only after one more change, outside the conflicts: `insert.now`, which this branch added in the last merge, became `insert.env expr.Env`, and `/internal/engine/default.go` binds a default with it. `/internal/engine/default_internal_test.go` passes `expr.Env{}` where it passed `nil`.
 
 `randomblob` is a function of expressions now, so in a DEFAULT it is `function that a DEFAULT does not take`, as `strftime` became in the last merge, and every other function is `function other than lower, hex, strftime, or randomblob`. Six test cases expected the old names: three in `/internal/sql/stmt/check_test.go` and two in `/internal/engine/defaults_test.go` from this branch, and one in `/conn_test.go`; main's cases "randomblob in DEFAULT" in `/internal/sql/stmt/check_test.go` and in `TestEngine_randomblob` of `/internal/engine/expression_test.go` expected `DEFAULT of an expression`, which this branch replaced. The README of `/internal/sql/stmt` and `/docs/todo/default-expressions.md` say the new names.
+
+While the tests of the stacked branch ran, `origin/main` moved to `31db8781` (#308, parity fixes of `ORDER BY` and subqueries in `/internal/engine/results.go`, `/internal/engine/subquery.go`, and `/internal/engine/operator.go`). A second `git merge origin/main` had no conflict; this branch's state after it went through `go build ./...`, `go vet ./...`, and `go test ./internal/engine/ ./internal/sql/stmt/... .`, and the long runs ran on `default-functions` with it.
 
 ### Why
 

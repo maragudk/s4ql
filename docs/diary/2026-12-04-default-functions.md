@@ -392,7 +392,7 @@ A check of the length of a vector line, or of the file's size, would catch a rep
 
 ### What I did
 
-`git merge default-expression` on `default-functions` (`f77d801a`). This branch had merged main up to `24e494bf` (#324, `randomblob`) in step 1 and resolved the same conflicts as the restack of `default-expression` did, but with `randomblob` and `strftime` among the functions of a default. Ten files had conflicts, and in nine of them I kept this branch's side, which is the later state of the same lines:
+`git merge default-expression` on `default-functions` (`f4f38076`), as the merge commit `a166b954`. This branch had merged main up to `24e494bf` (#324, `randomblob`) in step 1 and resolved the same conflicts as the restack of `default-expression` did, but with `randomblob` and `strftime` among the functions of a default. Ten files had conflicts, and in nine of them I kept this branch's side, which is the later state of the same lines:
 
 - `/conn_test.go`, `/internal/engine/defaults_test.go`, `/internal/engine/expression_test.go`, `/internal/sql/stmt/check_test.go` (two hunks): this branch's cases, where `strftime` and `randomblob` are taken in a default and refused by their own names; `default-expression`'s cases expected `function that a DEFAULT does not take` for them. Main's case "randomblob in DEFAULT", which this branch removed in step 1, stays removed.
 - `/internal/engine/default_internal_test.go` (two hunks): this branch's `expr.Env` with a clock and `fixedrandom.Fill`, and `ComputeDefault`'s `env`.
@@ -414,7 +414,7 @@ This branch's side of each conflict was already the merge of the same main with 
 
 `git diff origin/default-functions -- internal/sql/stmt/recognize.go` after the merge showed only main's `in` of a list, so the pass's handling of functions in a default is this branch's as it was.
 
-The runs on the merged state, one after the other: `go build ./...` and `go vet ./...` ok; `go test ./...` ok but for the tests against a real bucket; `go test -count=1 ./internal/sqlite/... ./internal/engine/` ok (engine 178 s); in `/internal/sqlite/crosscheck`, `go vet ./...` and `go test -count=1 ./...` ok; `go test -count=1 -run '^TestDifferential$' ./internal/engine/ -sequences 400` ok in 337 s; `S4QL_ENGINE_SIM_SEEDS=100 go test -count=1 -run '^TestSimulation$' ./internal/engine/` ok in 158 s. `make test-browser` did not run, since no file that the merge changed has the tag `s4ql_browser`.
+Then `default-expression` took `origin/main` once more, `31db8781` (#308, parity fixes of `ORDER BY` and subqueries in the engine), without a conflict, and this branch took it in a second merge, without a conflict either. The runs on that state, one after the other: `go build ./...` and `go vet ./...` ok; `go test ./...` ok but for the tests against a real bucket; `go test -count=1 ./internal/sqlite/... ./internal/engine/` ok (engine 178 s); in `/internal/sqlite/crosscheck`, `go vet ./...` and `go test -count=1 ./...` ok; `go test -count=1 -run '^TestDifferential$' ./internal/engine/ -sequences 400` ok in 337 s; `S4QL_ENGINE_SIM_SEEDS=100 go test -count=1 -run '^TestSimulation$' ./internal/engine/` ok in 158 s. `make test-browser` did not run, since no file that the merge changed has the tag `s4ql_browser`.
 
 ### What didn't work
 
