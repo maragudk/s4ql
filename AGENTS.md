@@ -166,3 +166,10 @@ There, a fix that changes what a caller of the public API sees is held and put t
 ### Research is kept in `docs/research/`
 
 The findings of a research sub-agent are a file in `docs/research/`, committed, not a file outside the repository. On 2026-12-03 the lead had kept a gap list and a study of how other systems store default expressions under `/Volumes/990/s4ql/`; Markus: "Remember to keep research in the repo as well". The brief of a research agent names the file to write, and the lead commits it when the report is in. An independent review of a pull request is not research in this sense: its full text is working material and stays in scratch, and its findings and what was done about them go into the tests and the file of the piece of work in `docs/todo/`. On 2026-12-07 the lead had committed 21 such reviews to `docs/research/reviews/`; Markus, asked whether they are needed in the repo: "Delete them".
+
+### Outside projects are read only without Markus's approval
+
+Do not interact with a project or a service outside this repository unless Markus has approved that interaction first: no issues, comments, pull requests, stars, forks, or messages, also not to report a fault found there. Reading their code and documentation is fine. This holds for SQLite, mattn's driver, Hegel, Tigris, and any other, and for Markus's own goqite and glue too, where an approval covers the one request it was given for.
+
+- **Why:** Markus on 2026-11-13, about faults that a study had found in another project: "I don't want to report those upstream", and later: "don't interact with the project without my explicit approval first". On 2026-12-07, asked whether the rule belongs here: "Yes, that should definitely be in memory".
+- **How to apply:** say so in the brief of every sub-agent whose task reads an outside project. When something is worth reporting or asking upstream, bring it to Markus with what would be sent, and wait.
