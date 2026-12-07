@@ -13,7 +13,7 @@ import (
 // functions.
 
 // hasText reports whether the statement s has text of ||, lower, or hex: in the SET of an update, or
-// on a side of a condition of its WHERE or of the WHERE of a subquery.
+// on a side or an element of IN of a condition of its WHERE or of the WHERE of a subquery.
 func hasText(s stmt.Statement) bool {
 	var es []stmt.Expression
 	where, subs := whereOf(s)
@@ -27,6 +27,9 @@ func hasText(s stmt.Statement) bool {
 	}
 	for _, c := range where {
 		es = append(es, c.Expression, c.Value.Expression)
+		for _, e := range c.List {
+			es = append(es, e.Expression)
+		}
 	}
 	return slices.ContainsFunc(es, isText)
 }

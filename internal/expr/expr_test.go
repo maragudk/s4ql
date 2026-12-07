@@ -520,6 +520,176 @@ func TestCheck_comparison(t *testing.T) {
 	})
 }
 
+// The facts of SQLite 3.54.1 for IN and NOT IN of a list as a value, measured through the binding,
+// and what s4ql gives for each, as for [TestBound_Eval_comparison]: the integer 1 or 0, or NULL.
+// s4ql computes every element, also after one that is equal, so that it fails for an element where
+// SQLite, which stops at the first that is equal, gives a value.
+func TestBound_Eval_in(t *testing.T) {
+	const maxInt = math.MaxInt64
+	negZero := math.Copysign(0, -1)
+	ints := func(a, b int64) []*s4qlpb.Value { return row(integer(a), integer(b), float(0), float(0)) }
+	reals := func(c, d float64) []*s4qlpb.Value { return row(integer(0), integer(0), float(c), float(d)) }
+	texts := func(s, u string) []*s4qlpb.Value { return textRow(text(s), null(), text(u), null()) }
+	blobs := func(x, y []byte) []*s4qlpb.Value { return textRow(null(), blob(x), null(), blob(y)) }
+	nullA := row(null(), integer(2), float(0), float(0))
+	one, zero := expr.IntegerValue(1), expr.IntegerValue(0)
+	tests := []struct {
+		name   string
+		src    string
+		row    []*s4qlpb.Value
+		args   []*s4qlpb.Value
+		sqlite expr.Value
+		// err is the kind of s4ql's error, at the text of at, where SQLite gives sqlite.
+		err error
+		at  string
+	}{
+		{name: "should give 1 for an integer equal to an element", src: "a in (1, 2, 3)", row: ints(2, 0), sqlite: one},
+		{name: "should give 0 for an integer equal to no element", src: "a in (1, 2, 3)", row: ints(4, 0), sqlite: zero},
+		{name: "should give 1 for an integer equal to the only element", src: "a in (b)", row: ints(7, 7), sqlite: one},
+		{name: "should give 1 for an element there twice", src: "a in (b, b)", row: ints(7, 7), sqlite: one},
+		{name: "should give 1 for the largest and smallest integers", src: "a in (b, 9223372036854775807)", row: ints(maxInt, math.MinInt64), sqlite: one},
+		{name: "should give 1 for a real equal to an element", src: "c in (1.5, d)", row: reals(-2.25, -2.25), sqlite: one},
+		{name: "should take 0.0 and -0.0 for equal", src: "c in (d)", row: reals(0, negZero), sqlite: one},
+		{name: "should give 1 for text equal to an element", src: "s in ('a', t)", row: texts("Éa", "Éa"), sqlite: one},
+		{name: "should compare text without folding its case", src: "s in ('a', 'b')", row: texts("A", ""), sqlite: zero},
+		{name: "should give 1 for a blob equal to an element", src: "x in (y, x'00')", row: blobs([]byte{0}, []byte{1}), sqlite: one},
+		{name: "should give 1 for the empty blob equal to an empty blob literal", src: "x in (x'')", row: blobs([]byte{}, nil), sqlite: one},
+		{name: "should compare arguments with the column", src: "a in (?, ?)", row: ints(5, 0), args: []*s4qlpb.Value{integer(4), integer(5)}, sqlite: one},
+		{name: "should compare arithmetic and text functions", src: "lower(s) in (t || 'x', hex(x))", row: textRow(text("0B"), blob([]byte{0x0b}), text(""), null()), sqlite: zero},
+		{name: "should compare lower of a column with hex of a blob", src: "s in (lower(hex(x)))", row: textRow(text("0b"), blob([]byte{0x0b}), null(), null()), sqlite: one},
+		{name: "should take a literal before IN", src: "1 in (a, b)", row: ints(0, 1), sqlite: one},
+
+		{name: "should give NULL for NULL before IN", src: "a in (1, 2)", row: nullA, sqlite: expr.Value{}},
+		{name: "should give NULL for NULL before IN of NULL", src: "a in (null)", row: nullA, sqlite: expr.Value{}},
+		{name: "should give NULL for a literal NULL before IN", src: "null in (a)", row: ints(1, 1), sqlite: expr.Value{}},
+		{name: "should give NULL for no equal element and a NULL element", src: "a in (1, null)", row: ints(2, 0), sqlite: expr.Value{}},
+		{name: "should give NULL for no equal element and a NULL column", src: "b in (a, 3)", row: nullA, sqlite: expr.Value{}},
+		{name: "should give 1 for an equal element beside a NULL element", src: "b in (null, 2)", row: ints(0, 2), sqlite: one},
+		{name: "should give NULL for an argument that is NULL", src: "a in (?)", row: ints(1, 1), args: []*s4qlpb.Value{null()}, sqlite: expr.Value{}},
+		{name: "should give NULL for arithmetic that is NULL", src: "a in (? + 1)", row: ints(1, 1), args: []*s4qlpb.Value{null()}, sqlite: expr.Value{}},
+
+		{name: "should give 0 for NOT IN of an equal element", src: "a not in (1, 2)", row: ints(2, 0), sqlite: zero},
+		{name: "should give 1 for NOT IN of no equal element", src: "a not in (1, 2)", row: ints(3, 0), sqlite: one},
+		{name: "should give NULL for NOT IN of no equal element and a NULL element", src: "a not in (1, null)", row: ints(3, 0), sqlite: expr.Value{}},
+		{name: "should give 0 for NOT IN of an equal element beside a NULL element", src: "a not in (null, 3)", row: ints(3, 0), sqlite: zero},
+		{name: "should give NULL for NULL NOT IN", src: "a not in (1)", row: nullA, sqlite: expr.Value{}},
+		{name: "should give 1 for NOT IN of text", src: "s not in (t)", row: texts("a", "b"), sqlite: one},
+
+		{name: "should refuse an overflow before IN", src: "a + 1 in (b)", row: ints(maxInt, 0),
+			sqlite: zero, err: expr.ErrOverflow, at: "a + 1"},
+		{name: "should refuse an overflow of an element before an equal one", src: "b in (a + 1, 2)", row: ints(maxInt, 2),
+			sqlite: one, err: expr.ErrOverflow, at: "a + 1"},
+		{name: "should refuse an overflow of an element after an equal one, which SQLite does not compute", src: "b in (2, a + 1)", row: ints(maxInt, 2),
+			sqlite: one, err: expr.ErrOverflow, at: "a + 1"},
+		{name: "should refuse a division by zero of an element after an equal one", src: "b not in (b, 1 / a)", row: ints(0, 2),
+			sqlite: zero, err: expr.ErrDivisionByZero, at: "1 / a"},
+		{name: "should refuse the first error of two elements", src: "b in (1 / a, a - 1)", row: ints(0, 2),
+			sqlite: expr.Value{}, err: expr.ErrDivisionByZero, at: "1 / a"},
+		{name: "should refuse an error of an element beside NULL before IN", src: "a in (1 / b)", row: row(null(), integer(0), float(0), float(0)),
+			sqlite: expr.Value{}, err: expr.ErrDivisionByZero, at: "1 / b"},
+	}
+	o := newOracle(t)
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			e, full, err := parseValue(test.src)
+			is.NotError(t, err)
+			sqliteValue, err := o.value(full[e.Span.Start:e.Span.End], test.row, test.args, maxLength)
+			is.NotError(t, err)
+			is.Equal(t, test.sqlite, sqliteValue, "SQLite's value")
+
+			x, err := expr.Check(e, resolve)
+			is.NotError(t, err)
+			b, err := x.Bind(test.args, maxLength, expr.Env{})
+			is.NotError(t, err)
+			v, err := b.Eval(test.row)
+			if test.err == nil {
+				is.NotError(t, err)
+				is.Equal(t, test.sqlite, v)
+				is.True(t, v.Null() || v.Type() == b.Type(), "the type of the bound expression")
+				is.True(t, b.Type() == expr.TypeInteger || b.Type() == expr.TypeNull, "the type of IN")
+				return
+			}
+			var ee *expr.Error
+			is.True(t, errors.As(err, &ee), "an *expr.Error")
+			is.True(t, errors.Is(err, test.err), "the kind of the error")
+			is.Equal(t, test.at, full[ee.Span.Start:ee.Span.End])
+			is.Equal(t, expr.Value{}, v)
+		})
+	}
+
+	t.Run("should compute every element at each evaluation, also after an equal one", func(t *testing.T) {
+		e, _, err := parseValue("x in (x, randomblob(2), randomblob(3))")
+		is.NotError(t, err)
+		x, err := expr.Check(e, resolve)
+		is.NotError(t, err)
+		var draws []int
+		b, err := x.Bind(nil, maxLength, expr.Env{Random: func(p []byte) { draws = append(draws, len(p)) }})
+		is.NotError(t, err)
+		for range 2 {
+			v, err := b.Eval(blobs([]byte{1}, nil))
+			is.NotError(t, err)
+			is.Equal(t, one, v)
+		}
+		is.Equal(t, "[2 3 2 3]", fmt.Sprint(draws))
+	})
+}
+
+// The rule of exact types for IN: an element of another type than the operand before IN is refused
+// as the comparison of the two is, with its message, at IN, which is where the operand begins.
+func TestCheck_in(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		args []*s4qlpb.Value
+		// what is refused, at check if atCheck, and when the arguments are bound otherwise.
+		what    string
+		atCheck bool
+	}{
+		{name: "should refuse a REAL column in IN of an INT column", src: "a in (1, c)", what: "an integer compared with a real", atCheck: true},
+		{name: "should refuse an integer literal in IN of a REAL column", src: "c in (1.5, 1)", what: "a real compared with an integer", atCheck: true},
+		{name: "should refuse an integer in IN of text", src: "s in ('1', 1)", what: "text compared with an integer", atCheck: true},
+		{name: "should refuse text in IN of a blob", src: "x not in (s)", what: "a blob compared with text", atCheck: true},
+		{name: "should refuse the first element of another type in the order of the text", src: "a in (null, s, x)", what: "an integer compared with text", atCheck: true},
+		{name: "should refuse a real argument in IN of an integer", src: "a in (?, ?)", args: []*s4qlpb.Value{integer(1), float(1)}, what: "an integer compared with a real"},
+		{name: "should refuse an integer argument in IN of text", src: "s in (?)", args: []*s4qlpb.Value{integer(1)}, what: "text compared with an integer"},
+		{name: "should refuse arithmetic of NULL in IN of text", src: "s in (a + ?)", args: []*s4qlpb.Value{null()}, what: "text compared with arithmetic of NULL"},
+		{name: "should refuse an argument before IN of another type than an element", src: "? in (a)", args: []*s4qlpb.Value{text("1")}, what: "text compared with an integer"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			e, _, err := parseValue(test.src)
+			is.NotError(t, err)
+			x, err := expr.Check(e, resolve)
+			if !test.atCheck {
+				is.NotError(t, err)
+				_, err = x.Bind(test.args, maxLength, expr.Env{})
+			}
+			var ns *stmt.NotSupportedError
+			is.True(t, errors.As(err, &ns), "a *stmt.NotSupportedError")
+			is.Equal(t, test.what, ns.What)
+			is.Equal(t, len(valuePrefix), ns.Offset)
+		})
+	}
+
+	t.Run("should take NULL and an argument that is NULL beside every type, and give the type null where every value is", func(t *testing.T) {
+		for _, c := range []struct {
+			src string
+			typ expr.Type
+		}{
+			{"a in (null)", expr.TypeNull}, {"null in (c, d)", expr.TypeNull}, {"s not in (?, null)", expr.TypeNull}, {"? in (x)", expr.TypeNull},
+			{"a in (null, 1)", expr.TypeInteger}, {"x in (y, ?)", expr.TypeInteger}, {"s in (t)", expr.TypeInteger},
+		} {
+			e, _, err := parseValue(c.src)
+			is.NotError(t, err, c.src)
+			x, err := expr.Check(e, resolve)
+			is.NotError(t, err, c.src)
+			b, err := x.Bind([]*s4qlpb.Value{null(), null()}, maxLength, expr.Env{})
+			is.NotError(t, err, c.src)
+			is.Equal(t, c.typ, b.Type(), c.src)
+		}
+	})
+}
+
 // nodeAt the span in e: the node of e or of its operands with that span, and whether one has it.
 func nodeAt(e stmt.Expression, span stmt.Span) (stmt.Expression, bool) {
 	if e.Span == span {

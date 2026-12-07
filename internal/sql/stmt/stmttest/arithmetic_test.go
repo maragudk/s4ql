@@ -568,6 +568,16 @@ func TestFirstFailure(t *testing.T) {
 			},
 		},
 		{
+			name:   "should compute the WHERE of every row before NULL fails for a column that does not take it, where an element of IN calls randomblob",
+			src:    "update v set k = null where s in (hex(randomblob(1)), s) and i + 1 > 0",
+			access: &textTable,
+			rows:   []string{"insert into v values (1, 0, 'a')", "insert into v values (2, 9223372036854775807, 'b')"},
+			want: func(src string) *stmttest.Failure {
+				f := at(src, "i + 1", expr.ErrOverflow, stmt.ExprAdd, "2", true, 0)
+				return &f
+			},
+		},
+		{
 			name:   "should compute an expression without a column before any row, those of SET first",
 			src:    "update u set b = 1 + ? where a = 2 * ?",
 			args:   []any{int64(9223372036854775807), int64(9223372036854775807)},
@@ -808,6 +818,16 @@ func TestFirstFailure(t *testing.T) {
 			},
 		},
 		{
+			name:   "should report ErrTooLong for an argument of an element of IN longer than a small length limit, before a constant that overflows",
+			src:    "delete from v where s in ('a', ?) and i = 9223372036854775807 + 1",
+			args:   []any{"0123456789a"},
+			access: &textTable,
+			limit:  10,
+			want: func(src string) *stmttest.Failure {
+				return &stmttest.Failure{Kind: expr.ErrTooLong, Op: stmt.ExprParameter, Offset: strings.Index(src, "?"), Constant: true, Leaf: true}
+			},
+		},
+		{
 			name:   "should report ErrTooLong for a blob argument longer than a small length limit",
 			src:    "delete from v where s = ?",
 			args:   []any{[]byte("0123456789a")},
@@ -987,6 +1007,16 @@ func TestMissingColumn_arithmetic(t *testing.T) {
 			{"select * from t where hex(x) || y = 1", "y"},
 			{"select * from t where lower(x) = 1", "x"},
 			{"select * from t where k = i", ""},
+			// IN walks its side and then each element as one walk, in the order of the text.
+			{"select * from t where k in (lower(x), lower(y))", "y"},
+			{"select * from t where lower(z) in (lower(x), lower(y))", "y"},
+			{"select * from t where k in (lower(x), y)", "y"},
+			{"select * from t where k in (lower(x), 1)", "x"},
+			{"select * from t where k in (x, y)", "x"},
+			{"select * from t where x not in (lower(y))", "x"},
+			{"select * from t where k in (i, lower(x)) and y = 1", "x"},
+			{"select * from t where k in (i, ?) and x is null and y = 1", "x"},
+			{"select * from t where k in (i, k + 1)", ""},
 		} {
 			s, err := stmt.Check(c.src)
 			is.NotError(t, err, c.src)
