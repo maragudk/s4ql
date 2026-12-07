@@ -797,7 +797,7 @@ select ? + 1 as n, lower(?), null;
 ```
 
 - A select list of values without `from` gives one row, through every path of a select in the driver, in a read transaction that needs the instance to serve; names and declared types as in step 1.
-- SQLite's errors: `too many columns in result set`, then `no tables specified` for a `*`, then `no such column` for a name. Since step 3, the errors of its subqueries come after the first of these.
+- SQLite's errors: `too many columns in result set`, then `no tables specified` for a `*`, then `no such column` for a name. Since step 3, the errors of its subqueries come after the first of these, and with a `*` only the `no such table` of the first subquery does.
 - Refused: `where`, `order by`, and `limit` without `from`, each by name, a subquery without `from`, and everything step 1 refuses.
 
 ### The select list, step 3: comparisons and `exists` as values
@@ -814,7 +814,7 @@ select k from t where exists (select * from u) and k > ?;
 - `exists (select ...)` as a whole result column, with and without `from`, and as a whole condition of the `where` of a `select`, an `update`, or a `delete`. glue's migration library checks its state with `select exists (select * from migrations)`.
 - The subquery of `exists` follows the rules of the scalar subquery: it is not correlated, and runs once, before the rows of the statement. Its value is 1 if a row passes its `where`, and 0 otherwise. It stops at the first row that passes, and its select list is checked and never computed.
 - A statement computes every subquery, scalar or `exists`, once, in the order of the text, before it reads or changes a row: the `exists` of its select list, then the subqueries of its `where`. The first that fails gives its error. An `exists` that gives 0 and another condition that is never true do not stop the others. With `limit 0`, and in a write in a read-only transaction, none is computed. The rule is s4ql's own, under [Order of rows and expressions](#order-of-rows-and-expressions).
-- SQLite's errors: `too many columns in result set` also for more than 2,000 columns in the select list of `exists`, after the `no such table` of its table. In a select without `from`: `too many columns in result set` of its own list, then the errors of its subqueries, then `no tables specified` for a `*`, then `no such column`.
+- SQLite's errors: `too many columns in result set` also for more than 2,000 columns in the select list of `exists`, after the `no such table` of its table. In a select without `from`: `too many columns in result set` of its own list; then, with a `*`, the `no such table` of the first subquery in the text, and otherwise `no tables specified`, so `select *, exists (select * from u), exists (select * from nope)` gives `no tables specified`; without a `*`, the errors of its subqueries, then `no such column`.
 - Refused: `not`; `and` and `or` as values; parentheses around a comparison; a comparison or `exists` as an operand; `in (select ...)`; a scalar subquery as a result column; two types compared; a correlated name; `exists` in `returning`, `set`, `values`, `do update`, and `order by`; and an `exists` whose height and that of its select, its select list included, together pass SQLite's limit of 1000.
 
 ### `strftime` of the current time
