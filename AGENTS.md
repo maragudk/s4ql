@@ -164,3 +164,9 @@ Do not interact with a project or a service outside this repository unless Marku
 
 - **Why:** Markus on 2026-11-13, about faults that a study had found in another project: "I don't want to report those upstream", and later: "don't interact with the project without my explicit approval first". On 2026-12-07, asked whether the rule belongs here: "Yes, that should definitely be in memory".
 - **How to apply:** say so in the brief of every sub-agent whose task reads an outside project. When something is worth reporting or asking upstream, bring it to Markus with what would be sent, and wait.
+
+### Each agent deletes only scratch files of its own
+
+An agent that needs scratch space for large or long runs uses a subdirectory of its own, named after its branch, and deletes only that subdirectory, never a shared directory or anything another agent made. The lead says so in the brief of every builder that runs mutation testing, long fuzzing, or anything else that writes many files.
+
+- **Why:** on 2026-11-21 two builders that had been told to clean up their scratch files deleted the whole shared scratchpad, which killed another builder's runs twice. Markus on 2026-12-07 asked to keep this point when the notes on the Mac Mini's external disk were removed.
