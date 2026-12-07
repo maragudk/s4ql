@@ -170,3 +170,9 @@ Do not interact with a project or a service outside this repository unless Marku
 An agent that needs scratch space for large or long runs uses a subdirectory of its own, named after its branch, and deletes only that subdirectory, never a shared directory or anything another agent made. The lead says so in the brief of every builder that runs mutation testing, long fuzzing, or anything else that writes many files.
 
 - **Why:** on 2026-11-21 two builders that had been told to clean up their scratch files deleted the whole shared scratchpad, which killed another builder's runs twice. Markus on 2026-12-07 asked to keep this point when the notes on the Mac Mini's external disk were removed.
+
+### The browser simulator never decides a design
+
+A design decision of s4ql, such as a limit in a format, is made for the real Go code that runs in production, never to suit the simulator of the site (`internal/simulator`, `site/simulator`). Where the simulator cannot follow, the simulator adapts or refuses on its own side.
+
+- **Why:** #323 had capped the depth of a default's tree at 100 nodes because 801 overflowed the call stack of WebAssembly in headless Chromium. Markus on 2026-12-07: "Did we just decide a design because of the browser simulator? That's strictly forbidden. The absolute main focus is the real Go code to be used in production."
