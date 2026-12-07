@@ -240,9 +240,6 @@ func (r *rows) close() (err error) {
 		return nil
 	}
 	r.closed = true
-	// Release from the connector last, after r.rows.Close and r.conn.release, so [connector.Close]
-	// waits on r.mu until the read transaction and any deferred connection close finish.
-	defer r.c.release(r)
 	// The rows count as closed for their connection also if the close panics, and the panic goes on.
 	defer func() {
 		if closeErr := r.conn.release(r.ctx); err == nil {
@@ -256,6 +253,7 @@ func (r *rows) close() (err error) {
 		l.turn.Release(ctx)
 		_ = l.given.Acquire(ctx)
 	}
+	r.c.release(r)
 	err = r.rows.Close()
 	if l := r.loop; l != nil && l.panic != nil {
 		err = fmt.Errorf("%w: the query panicked: %v", engine.ErrInternal, l.panic)
