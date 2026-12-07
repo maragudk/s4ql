@@ -58,6 +58,26 @@ A format's bound is a promise to every reader, and production Go grows its stack
 - Whether `BROWSERSKIP` is the right place for the three core subtests. They do not skip themselves; the browser route leaves them out, as it does the canaries of real parallelism. They rest on the measurement of 2026-12-03 (801 nodes overflowed), not on a new one.
 - The README of the simulator states the box's limit as what keeps it within a browser's stack. A change of `maxSQL` needs the box subtest to pass in a browser first.
 
+### Self-review
+
+A panel of three reviewers read the diff: OpenAI gpt-6.2-astra at high effort through codex, and two Claude (fable) reviewers, the second in place of agy, which is not installed here. None found a defect in production code: every default that the pass takes is at most 1,000 deep, the engine stores it node for node, and the reader refuses 1,001. What they found, and what I did:
+
+- The tables of the core's limits held the 10,000-node tree with the deep one, so `BROWSERSKIP` had dropped the wide tree from the browser too (all three). The wide tree is back in `expressionTables` as `x_wide`, and `deepTables` holds only trees 1,000 deep, of additions and of `lower` calls.
+- The subtest of deeper trees in the core no longer created a table in the same transaction after the refusal, so "and go on" was untested (all three). Restored, as the subtest beside it does.
+- The loop over depths 1,001 to 1,050 in the format's test accepted any `ErrMalformed`, also the decoder's own refusal (codex), and hard-coded 1050 (Claude #2). It now requires `is deeper than 1000 nodes` up to `MaxExpressionDepth+50`; a decoder limit planted at `2*MaxExpressionDepth + 90` fails it.
+- Comments: the format's constant said SQLite counts depth "in the same way" as the tree, which a negative literal contradicts, and described the pass (all three); the core's test described the decoder's descent (all three); `TestDefault_bound` described a refusal the pass no longer makes (Claude #2). Each now says what its own package knows.
+- "Every default that SQLite takes is stored" overclaimed, since s4ql refuses many defaults for other reasons (codex, Claude #2): the docs now say no default is refused for a depth that SQLite takes.
+- 466 is not quite the deepest default the box holds: on the key itself the fixed text is six characters shorter, 469 (all three). The docs say "beside the key", where an insert computes it.
+- `docs/roadmap.md` and `internal/sqlite/browser/README.md` still described the old refusal and the old `BROWSERSKIP` (Claude #1 and #2). Updated.
+
+Not done, and why:
+
+- Both Claude reviewers suggested an explicit depth refusal in the simulator instead of relying on the 1,000 characters of the box. Within that limit it would be dead code, since no default of the box can exceed about 470 nodes, and the existing subtest "should refuse a statement longer than its limit" fails if the limit changes. The real gap is that only headless Chromium was measured; I report it to the lead.
+- Claude #2 noted that a refused text can nest the parser one level per character, as `select ~~~~...` or 990 unclosed parentheses, which the probe did not try. That is about the parser of every statement of the box and older than this step; I report it as a follow-up.
+- Claude #2 noted that a commit object may now nest about 2,003 messages, beyond the default limit of some other Protocol Buffers readers. It held at 203 before too; a question for the format's design, reported.
+
 ### Future work
 
-- None from this step. If the box ever takes longer statements, the simulator would need a refusal of its own for deep expressions before the engine reads them.
+- Probe in a browser whether a refused text that nests the parser one level per character, such as `select ` and 990 `~`, ends the simulator's engine.
+- Measure the stack of other browsers than Chromium, if the simulator should hold there too.
+- If the box ever takes longer statements, the simulator needs a refusal of its own for deep expressions before the engine reads them.

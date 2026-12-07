@@ -105,6 +105,8 @@ Variables whose names start with `S4QL_CHROMIUM` stay with the runner. The progr
 
 `BROWSERSKIP` defaults to `TestSynctestWithCgo/among_parallel_readers`, which matches two canaries in `internal/sim/cgo_test.go`. Each runs eight goroutines that read in a loop that never blocks, beside a writer. Go's js/wasm port has one thread and no preemption, so the first such goroutine runs alone for good and the test hangs. A canary about calls into C and real parallelism has nothing to measure there. A run of `./internal/sim` by hand needs the same `-skip`.
 
+`BROWSERSKIP` also names three subtests of `internal/core` whose defaults are as deep as the commit format allows, 1,000 nodes, or deeper. The core reads, checks, and refuses such a tree by recursion, and WebAssembly in a browser overflows its call stack at about 800 nodes, which ends the program. The simulator's statements never make such a tree; see [its README](../../simulator/README.md#the-box). A run of `./internal/core` by hand, as above, needs the same `-skip`, which the Makefile has as `BROWSERSKIP`.
+
 `make lint` also runs `golangci-lint` over the browser's build of `BROWSERPKGS`, whose files a native run does not see.
 
 CI's job `browser` runs `make check-browser` and lints the browser's build. Its job `browser-test` runs `make test-browser` in the headless Chrome of the runner image, in six shards at the same time, with `BROWSERTIMEOUT=7m`, `BROWSERFLAGS=-v`, `S4QL_CHROMIUM_FLAGS=--no-sandbox`, and `S4QL_CHROMIUM_STEPS=1`.

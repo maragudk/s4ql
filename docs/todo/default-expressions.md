@@ -230,7 +230,7 @@ An independent review of the pull request found no wrong answer, no broken rule,
 - **A syntax error after a default that is not constant** stays as the known gap above.
 - **The comment on `Operator` and `Function`** in `commit.proto` now says that `string or blob too big` is SQLite's own error, under the limit of the instance that computes it.
 - **The reader takes encodings that the writer never writes:** decided by the format's rule, which promises no canonical bytes; see [storage-formats.md](storage-formats.md).
-- **`checkKnown` walked before the depth was checked:** it now stops at the format's limit of nesting, 300 messages, and `MarshalExpression` says that its tree is one that `CheckCreateTable` took, which bounds its depth.
+- **`checkKnown` walked before the depth was checked:** it now stops at the format's limit of nesting, 300 messages then and 2,100 since [the depth became SQLite's](#the-depth-of-a-default-is-sqlites), and `MarshalExpression` says that its tree is one that `CheckCreateTable` took, which bounds its depth.
 - **A replay under a lower limit than the writer's says that the log is broken:** this is the error of any statement whose cache's text is over the limit at replay, since slice 11, and stays.
 - **`parseDefault` compares the bytes written again:** loud if the marshalling ever changes, so it stays.
 - **The path of a refusal of a tree 101 deep** was its whole path, about 2.5 KB: it is now its first and last eight steps, and the number between.
