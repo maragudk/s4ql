@@ -37,6 +37,7 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 	"maragu.dev/s4ql/internal/sqlite"
+	"maragu.dev/s4ql/internal/sqlite/fixedrandom"
 	"maragu.dev/s4ql/internal/sqlite/clockvfs"
 	"maragu.dev/s4ql/internal/store/simstore"
 	"maragu.dev/s4ql/internal/testshard"
@@ -190,14 +191,58 @@ func (c *clock) count() int {
 	return c.reads
 }
 
-// clocked is a host whose wall clock is c.
+// randomness of the tests, which gives the bytes of [fixedrandom.Fill], those of the randomblob of
+// every oracle, until it counts: then the bytes of each draw are its number, little-endian, over and
+// over, so that two draws differ. It counts its draws and the bytes that they gave.
+type randomness struct {
+	mu       sync.Mutex
+	counting bool
+	draws    int
+	bytes    int
+}
+
+// count the draws from now on, with bytes of their number: see [randomness].
+func (r *randomness) count() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.counting = true
+}
+
+// fill p with the bytes of the next draw.
+func (r *randomness) fill(p []byte) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.draws++
+	r.bytes += len(p)
+	if !r.counting {
+		fixedrandom.Fill(p)
+		return
+	}
+	for i := range p {
+		p[i] = byte(uint64(r.draws) >> (8 * (i % 8)))
+	}
+}
+
+// drawn is the number of draws and of their bytes.
+func (r *randomness) drawn() (int, int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.draws, r.bytes
+}
+
+// clocked is a host whose wall clock is c, and whose random bytes r gives.
 type clocked struct {
 	host.Host
 	c *clock
+	r *randomness
 }
 
 func (h clocked) Wall() time.Time {
 	return h.c.read()
+}
+
+func (h clocked) Random(p []byte) {
+	h.r.fill(p)
 }
 
 // oracle is SQLite, on a database in memory, which runs the statements that the engine runs.
@@ -240,6 +285,7 @@ func newOracle(t testing.TB) *oracle {
 	is.NotError(t, err)
 	c, err := sqlite.OpenVFS(":memory:", vfs.Name())
 	is.NotError(t, err)
+	is.NotError(t, c.AddTestRandomblob())
 	counts, err := c.Prepare("select changes(), last_insert_rowid()")
 	is.NotError(t, err)
 	o := &oracle{c: c, vfs: vfs, counts: counts}
@@ -667,8 +713,10 @@ func declType(t s4qlpb.Type) string {
 type instance struct {
 	t    testing.TB
 	host *sim.Free
-	// clock is the wall clock of the engines of the instance, which [instance.clocked] makes.
-	clock *clock
+	// clock is the wall clock of the engines of the instance, which [instance.clocked] makes, and
+	// random their random bytes.
+	clock  *clock
+	random *randomness
 	store *simstore.Store
 	dir   string
 	// caches counts the caches made, each a file of its own.
@@ -745,12 +793,16 @@ func newMemoryInstance(t testing.TB) *instance {
 }
 
 // clocked gives h with the wall clock of the instance, which stands at [standing] until a test sets
-// it, for the engine of the instance: the core keeps the clock of h.
+// it, and its random bytes, those of SQLite's randomblob of the oracle until a test counts them, for
+// the engine of the instance: the core keeps the clock of h.
 func (i *instance) clocked(h host.Host) host.Host {
 	if i.clock == nil {
 		i.clock = &clock{at: standing}
 	}
-	return clocked{Host: h, c: i.clock}
+	if i.random == nil {
+		i.random = &randomness{}
+	}
+	return clocked{Host: h, c: i.clock, r: i.random}
 }
 
 func newInstance(t testing.TB, options engine.Options) *instance {
@@ -1896,10 +1948,10 @@ func (p *pair) checkAccess(s *stmt.Select, args []any, got answer) string {
 	}
 	_, indexes := o.tableIndexes(t, table, columns)
 	chosen, chosenArgs := s, args
-	if expressed(s) || len(args) != s.Parameters() || s.Results != nil {
-		// The access of a select with arithmetic, with a select list, or whose subqueries were
-		// replaced is that of its conditions that are not computed for each row, each constant with
-		// its value, as [pair.reducedSelect] gives them.
+	if expressed(s) || hasIn(s) || len(args) != s.Parameters() || s.Results != nil {
+		// The access of a select with arithmetic, with IN of a list, with a select list, or whose
+		// subqueries were replaced is that of its conditions that are not computed for each row and
+		// are not IN, each constant with its value, as [pair.reducedSelect] gives them.
 		reduced, ok := p.reducedSelect(s, args, true)
 		if !ok {
 			return ""
@@ -4231,7 +4283,7 @@ func changeTerms(s stmt.Statement) []stmt.Term {
 		where = s.Where
 	}
 	for _, c := range where {
-		terms = append(terms, c.Value)
+		terms = append(append(terms, c.Value), c.List...)
 	}
 	// The values of a subquery, of slice 15, are measured where it is, before the types.
 	return append(terms, subqueryTerms(s)...)
@@ -5369,7 +5421,7 @@ func FuzzSQL_core(f *testing.F) {
 
 // fuzzSQL is [FuzzSQL] on the instances of newInstance. Its seeds are statements of a sequence of
 // the mixed profile, the texts of [stmttest.Others] and [fuzzSetUp], every 500th text of the corpus,
-// and texts with arithmetic, with text, of upserts, and of strftime. The clock of the instance moves
+// and texts with arithmetic, with text, of upserts, of strftime, and of randomblob. The clock of the instance moves
 // within a statement, as [clock] says, and SQLite's stands at the time of its first read, so that a
 // statement whose calls of strftime read more than one time differs from SQLite.
 func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
@@ -5518,6 +5570,60 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"insert into ts (k, s) values (1, 'x') on conflict (k) do update set s = strftime('%f') || excluded.s where s = strftime('%f') returning s",
 		"insert into ts (k, s) values (2, 'x') on conflict (k) do update set s = strftime(s) || strftime('%f')",
 		"delete from ts where s = strftime('%f') and k = (select k from ts where s = strftime('%f')) returning *",
+	} {
+		add(src, false)
+		add(src, true)
+	}
+	// randomblob, whose bytes the instance and SQLite take from one stream, [fixedrandom.Fill], so that
+	// a blob of a length is the same in both however often each draws; and lengths of NULL and below
+	// 1, which s4ql fails with an evaluation error where SQLite gives one byte.
+	for _, src := range []string{
+		"select randomblob(16), 'm_' || lower(hex(randomblob(?)))",
+		"select k, hex(randomblob(k + 1)) from ts where s <> lower(hex(randomblob(k)))",
+		"select hex(randomblob(v1)) from t1",
+		"select hex(randomblob(?)) as a, k from ts order by a desc",
+		"update ts set s = lower(hex(randomblob(k))) where k = 1 returning *",
+		"update ts set s = hex(randomblob(k - 1)) where s = hex(randomblob(2))",
+		"select k from ts where s = lower(hex(randomblob(k))) and k = (select k from ts where s <> hex(randomblob(4)) order by k limit 1)",
+		"insert into ts (k, s) values (1, 'x') on conflict (k) do update set s = hex(randomblob(k + ?)) where s <> hex(randomblob(excluded.k)) returning s",
+		"delete from ts where s = lower(hex(randomblob(k))) returning k",
+		"select exists (select k from ts where s = hex(randomblob(k + 2))), k from ts",
+	} {
+		add(src, false)
+		add(src, true)
+	}
+	// IN and NOT IN of a list, which the pair judges as any other statement: s4ql gives SQLite's
+	// answer, or an error where an element fails or is of another type, or the form is refused.
+	for _, src := range []string{
+		"select * from t1 where v1 in (?, ?)",
+		"select * from t1 where v1 in (1, null)",
+		"select * from t1 where v1 not in (1, 2) and v1 < 0",
+		"select * from t1 where v1 not in (2, null)",
+		"select * from t1 where v1 > 0 and v1 in (1, 1 / (v1 - 1))",
+		"select k from ts where s < '5' and k in (3, 1 / (k - 1))",
+		`select * from "T""2" where v in (1, 9223372036854775807 + 1)`,
+		"select k from ts where k in (2) order by k limit 1",
+		"select k from ts where s || null in (null, 'x')",
+		"select k, s in ('%f', lower(s)), k not in (?) from ts order by k",
+		"select 1 in (1, 2), null not in (1)",
+		"select k in (1, 2.5), s from ts",
+		"select k in (1, k / 0) from ts",
+		"select k, k + 1 from ts where k in (2, 1 / (k - 1))",
+		"select v1 + 0 from t1 where v1 > 0 and v1 in (1, 1 / (v1 - 1))",
+		"select v1 + 0 from t1 where v1 in (1, 9223372036854775807 + 1)",
+		"select * from t1 where v1 in (v1 + 1, 'a')",
+		"select * from t1 where exists (select * from ts where k in (1, k / 0))",
+		"insert into ts (k, s) values (1, 'x') on conflict (k) do update set s = 'y' where k in (1, k / (k - 1))",
+		"update ts set s = s || 'x' where k in (2, 1, 2) returning *",
+		"update t1 set v1 = v1 + 1 where v1 in (1, v1 / 0)",
+		"delete from ts where s not in (hex(randomblob(k)), ?) returning k",
+		"insert into ts (k, s) values (1, 'x') on conflict (k) do update set s = 'y' where excluded.s in (s, 'x') returning s",
+		"select * from t1 where v1 = (select v1 from t1 where v1 in (1)) and exists (select * from ts where k not in (3))",
+		"select * from t1 where v1 in ()",
+		"select * from t1 where v1 in (select v1 from t1)",
+		"select * from t1 where v1 in ('1')",
+		"select * from t1 where v1 in (1) = 1",
+		"select * from t1 where ? in (v1)",
 	} {
 		add(src, false)
 		add(src, true)

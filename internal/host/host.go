@@ -52,6 +52,10 @@ type Host interface {
 	// draw the same sequence.
 	Uint64() uint64
 
+	// Random fills p with random bytes. In production they are unpredictable, as for [Host.Uint64].
+	// It keeps no reference to p after it returns.
+	Random(p []byte)
+
 	// Buggify reports whether to do something legal but unusual at the point named site, such as
 	// returning an error or taking a rare branch. It is always false in production.
 	Buggify(ctx context.Context, site string) bool
@@ -184,6 +188,12 @@ func (p *production) Uint64() uint64 {
 	// It never fails.
 	_, _ = rand.Read(b[:])
 	return binary.LittleEndian.Uint64(b[:])
+}
+
+// Random as [Host] describes, from crypto/rand.
+func (p *production) Random(b []byte) {
+	// It never fails.
+	_, _ = rand.Read(b)
 }
 
 // Buggify is always false.

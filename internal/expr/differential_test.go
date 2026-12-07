@@ -21,8 +21,10 @@ import (
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
+	"maragu.dev/s4ql/internal/sql/token"
 	"maragu.dev/s4ql/internal/sqlite"
 	"maragu.dev/s4ql/internal/sqlite/clockvfs"
+	"maragu.dev/s4ql/internal/sqlite/fixedrandom"
 )
 
 // The check of the evaluator against SQLite. An expression is the value of the assignment of
@@ -172,7 +174,8 @@ type oracle struct {
 }
 
 // newOracle on a database in memory, through a VFS whose clock [oracle.setClock] sets, which the
-// test closes.
+// test closes, with the randomblob of [sqlite.Conn.AddTestRandomblob], whose bytes are those that
+// [fixedrandom.Fill] gives s4ql.
 func newOracle(t testing.TB) *oracle {
 	t.Helper()
 	vfs, err := clockvfs.New(time.Time{})
@@ -181,6 +184,9 @@ func newOracle(t testing.TB) *oracle {
 	}
 	conn, err := sqlite.OpenVFS(":memory:", vfs.Name())
 	if err != nil {
+		if closeErr := vfs.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -192,6 +198,9 @@ func newOracle(t testing.TB) *oracle {
 			t.Error(err)
 		}
 	})
+	if err := conn.AddTestRandomblob(); err != nil {
+		t.Fatal(err)
+	}
 	return &oracle{conn: conn, vfs: vfs, specs: map[int64]map[byte]string{}}
 }
 
@@ -486,9 +495,11 @@ func (r *reference) compute(e stmt.Expression) (expr.Value, *refError) {
 // bytes of its operands, and is NULL if one is NULL; lower changes the bytes A to Z to a to z, as
 // [unicode.ToLower] changes them, and leaves every other byte, and NULL, as it is; hex writes each
 // byte of a text or a blob in two digits, as [hex.EncodeToString] does, in upper case, and is the
-// empty text for NULL. SQLite refuses to make a text longer than the limit, and asks for one byte
-// more than lower and hex give, for the NUL at its end. Both operands of || are computed, the left
-// first, before it joins them.
+// empty text for NULL; randomblob is the blob of [fixedrandom.Fill] of its length, an
+// [expr.ErrRandomLength] for a length that is NULL or below 1, and an [expr.ErrTooLong] for one
+// above the limit. SQLite refuses to make a text longer than the limit, and asks for one byte more
+// than lower and hex give, for the NUL at its end. Both operands of || are computed, the left first,
+// before it joins them.
 func (r *reference) text(e stmt.Expression) (expr.Value, *refError) {
 	l, err := r.value(e.Operands[0])
 	if err != nil {
@@ -566,6 +577,26 @@ func (r *reference) text(e stmt.Expression) (expr.Value, *refError) {
 		return expr.TextValue(strings.ToUpper(hex.EncodeToString(b))), nil
 	case stmt.FuncStrftime:
 		return r.strftime(e, l)
+	case stmt.FuncRandomblob:
+		n, ok := l.Integer()
+		switch {
+		case l.Null():
+			r.tally("randomblob of null")
+			return expr.Value{}, &refError{kind: expr.ErrRandomLength, node: e}
+		case !ok:
+			panic(fmt.Sprintf("%v as the length of randomblob", l))
+		case n < 1:
+			r.tally("randomblob of a length below 1")
+			return expr.Value{}, &refError{kind: expr.ErrRandomLength, node: e}
+		}
+		// SQLite asks for the bytes of the blob alone, with no byte for a NUL.
+		if err := fits(int(n)); err != nil {
+			return expr.Value{}, err
+		}
+		r.tally("randomblob of a length from 1")
+		b := make([]byte, n)
+		fixedrandom.Fill(b)
+		return expr.BlobValue(b), nil
 	}
 	rv, err := r.value(e.Operands[1])
 	if err != nil {
@@ -701,18 +732,58 @@ func argumentsOf(e stmt.Expression, args []*s4qlpb.Value) []*s4qlpb.Value {
 // refusalOf the case c with the tree e: the refusal that s4ql must give, at [expr.Check] for the
 // first column in the order of the text of a type that its place does not take, or else at
 // [expr.Program.Bind] for the first parameter whose argument is of such a type; and whether it comes
-// at the check. Arithmetic takes integers and reals, ||, lower, and strftime take text, and hex
-// takes text and blobs, and NULL from an argument meets each; a column alone takes every type.
+// at the check. Arithmetic takes integers and reals, ||, lower, and strftime take text, hex takes
+// text and blobs, and the length of randomblob integers, and NULL from an argument meets each; a
+// column alone takes every type. A length of randomblob of arithmetic whose type is real is refused
+// too, after the arguments before it in the order of the nodes, at the check for an expression
+// without a parameter and at the binding otherwise.
 func refusalOf(e stmt.Expression, c exprCase) (*stmt.NotSupportedError, bool) {
 	var column, argument *stmt.NotSupportedError
+	// typeOf the operand of arithmetic e, as the evaluator types it: "null" if an operand is a
+	// parameter of NULL, else "real" if one is a real, and "integer" otherwise.
+	var typeOf func(e stmt.Expression) string
+	typeOf = func(e stmt.Expression) string {
+		switch e.Kind {
+		case stmt.ExprValue:
+			if _, ok := e.Value.(stmt.Real); ok {
+				return "real"
+			}
+			return "integer"
+		case stmt.ExprColumn:
+			if col, _ := resolve(e.Column); col.Type == s4qlpb.Type_TYPE_REAL {
+				return "real"
+			}
+			return "integer"
+		case stmt.ExprParameter:
+			switch c.args[e.Parameter-1].WhichKind() {
+			case s4qlpb.Value_Null_case:
+				return "null"
+			case s4qlpb.Value_Real_case:
+				return "real"
+			}
+			return "integer"
+		}
+		types := []string{}
+		for _, o := range e.Operands {
+			types = append(types, typeOf(o))
+		}
+		switch {
+		case slices.Contains(types, "null"):
+			return "null"
+		case slices.Contains(types, "real"):
+			return "real"
+		}
+		return "integer"
+	}
 	var walk func(e stmt.Expression, place string)
 	walk = func(e stmt.Expression, place string) {
 		takes := map[string][]string{
-			"in arithmetic":         {"INT", "INTEGER", "REAL", "an integer", "a real"},
-			"in a concatenation":    {"TEXT", "text"},
-			"in a call of lower":    {"TEXT", "text"},
-			"in a call of hex":      {"TEXT", "BLOB", "text", "a blob"},
-			"in a call of strftime": {"TEXT", "text"},
+			"in arithmetic":               {"INT", "INTEGER", "REAL", "an integer", "a real"},
+			"in a concatenation":          {"TEXT", "text"},
+			"in a call of lower":          {"TEXT", "text"},
+			"in a call of hex":            {"TEXT", "BLOB", "text", "a blob"},
+			"in a call of strftime":       {"TEXT", "text"},
+			"as the length of randomblob": {"INT", "INTEGER", "an integer"},
 		}[place]
 		switch e.Kind {
 		case stmt.ExprColumn:
@@ -741,21 +812,28 @@ func refusalOf(e stmt.Expression, c exprCase) (*stmt.NotSupportedError, bool) {
 			}
 		}
 		place = "in arithmetic"
-		switch e.Kind {
-		case stmt.ExprConcat:
+		switch {
+		case e.Kind == stmt.ExprConcat:
 			place = "in a concatenation"
-		case stmt.ExprCall:
+		case e.Kind == stmt.ExprCall && e.Function == stmt.FuncRandomblob:
+			place = "as the length of randomblob"
+		case e.Kind == stmt.ExprCall:
 			place = "in a call of " + e.Function.String()
 		}
 		for _, o := range e.Operands {
 			walk(o, place)
+		}
+		if e.Kind == stmt.ExprCall && e.Function == stmt.FuncRandomblob && argument == nil && column == nil {
+			if length := e.Operands[0]; typeOf(length) == "real" {
+				argument = &stmt.NotSupportedError{What: "real as the length of randomblob", Offset: length.Span.Start}
+			}
 		}
 	}
 	walk(e, "")
 	if column != nil {
 		return column, true
 	}
-	return argument, false
+	return argument, len(parametersOf(e)) == 0 && argument != nil
 }
 
 // checker of cases: the oracle, and the tally of what the cases reach.
@@ -822,13 +900,18 @@ func (k *checker) check(c exprCase) string {
 	if err != nil {
 		return fmt.Sprintf("%v: the check gives %v", c, err)
 	}
-	b, err := x.Bind(c.args, limit, clock)
+	b, err := x.Bind(c.args, limit, expr.Env{Now: clock, Random: fixedrandom.Fill})
 	if refusal != nil {
 		var ns *stmt.NotSupportedError
 		if !errors.As(err, &ns) || *ns != *refusal || !errors.Is(err, stmt.ErrNotSupported) {
 			return fmt.Sprintf("%v: the binding gives %v, and not %v", c, err, refusal)
 		}
-		k.tally["case: refused, argument "+refusal.What[strings.Index(refusal.What, " in ")+1:]]++
+		kind := refusal.What
+		if rest, ok := strings.CutPrefix(kind, "argument "); ok {
+			// The kind without the number of the argument.
+			kind = "argument " + rest[strings.Index(rest, " ")+1:]
+		}
+		k.tally["case: refused, "+kind]++
 		return ""
 	}
 	if long := longLiteral(e, limit); long != nil {
@@ -878,13 +961,14 @@ func (k *checker) check(c exprCase) string {
 			k.tally["case: strftime fails where SQLite's allocator gives room"]++
 			return ""
 		}
+		oneArgAfter9999 := wantErr.kind == expr.ErrTimeRange && c.at > 464269060799999 && !strftimeHasNow(full, node)
 		if wantErr.kind == expr.ErrTooLong {
 			whole, wholeErr := k.o.value(full[e.Span.Start:e.Span.End], c.row, argumentsOf(e, c.args), limit)
 			if err != errTooBig || wholeErr != errTooBig {
 				return fmt.Sprintf("%v: SQLite gives %v and %v for %q, and %v and %v for the whole, which fails with %v in s4ql", c,
 					short(quirk.String()), err, short(full[node.Span.Start:node.Span.End]), short(whole.String()), wholeErr, wantErr.kind)
 			}
-		} else if err != nil && (wantErr.kind != expr.ErrTimeRange || c.at <= 464269060799999) {
+		} else if err != nil && (!oneArgAfter9999 || err != errTooBig) {
 			// After 9999, SQLite computes strftime(format) from a date of no time at all, and its text
 			// may be too long.
 			return fmt.Sprintf("%v: %v", c, err)
@@ -901,7 +985,11 @@ func (k *checker) check(c exprCase) string {
 		case expr.ErrTooLong:
 			shown = true
 		case expr.ErrTimeRange:
-			shown = quirk.Null() || c.at > 464269060799999
+			_, isText := quirk.Text()
+			shown = quirk.Null() || oneArgAfter9999 && (err == errTooBig || isText)
+		case expr.ErrRandomLength:
+			b, isBlob := quirk.Blob()
+			shown = isBlob && len(b) == 1
 		}
 		if !shown {
 			return fmt.Sprintf("%v: SQLite gives %v for %q, which fails with %v in s4ql", c, quirk, full[node.Span.Start:node.Span.End], wantErr.kind)
@@ -934,6 +1022,16 @@ func (k *checker) check(c exprCase) string {
 		k.tally["case: deeper than 900"]++
 	}
 	return ""
+}
+
+// strftimeHasNow reports whether the strftime call node in full has the second argument 'now'.
+func strftimeHasNow(full string, node stmt.Expression) bool {
+	for _, tk := range token.Tokens(full[node.Operands[0].Span.End:node.Span.End]) {
+		if tk.Kind == token.Comma {
+			return true
+		}
+	}
+	return false
 }
 
 // longLiteral of e: the first literal in the order of the text that is a text or a blob longer than
@@ -977,11 +1075,12 @@ func walkColumns(e stmt.Expression, f func(stmt.Name)) {
 	}
 }
 
-// The number of seeds of [TestDifferential], and of cases of each: 3,600 of every kind but strftime,
-// and 720 of strftime, which are every sixth case.
+// The number of seeds of [TestDifferential], and of cases of each: 3,600 of every kind but strftime
+// and randomblob, 720 of strftime, which are every sixth of those, and 540 of randomblob, which are
+// every ninth case.
 const (
 	differentialSeeds = 8
-	differentialCases = 4320
+	differentialCases = 4860
 )
 
 // TestDifferential checks the evaluator against SQLite and [reference] with the cases of
@@ -1030,7 +1129,8 @@ func TestDifferential(t *testing.T) {
 // to 4,000 bytes, and the time of the statement, a Julian day number times 86,400,000, which is at
 // itself from -999 to 10 milliseconds after the last instant that SQLite takes, and otherwise an
 // instant that it takes. A text that is not an expression over [schema] alone is no case, and
-// neither is a value longer than the limit, nor a text with more than eight calls of hex. The seeds
+// neither is a value longer than the limit, nor a text with more than eight calls of hex. A text that
+// names randomblob has a limit of 4,000 bytes where it would have the default. The seeds
 // are cases of [generator], but its deep trees, and the inputs in testdata/fuzz/FuzzExpr.
 func FuzzExpr(f *testing.F) {
 	g := newGenerator(1)
@@ -1049,6 +1149,12 @@ func FuzzExpr(f *testing.F) {
 	f.Add("'m_' || lower(hex(x))", encode([]*s4qlpb.Value{null(), null(), null(), null(), null(), blob([]byte("\x00\x01\xfeZ"))}), []byte(nil), uint16(0), int64(0))
 	f.Add("hex(? || s)", []byte(nil), encode([]*s4qlpb.Value{text("aÀ")}), uint16(0), int64(0))
 	f.Add("lower(strftime(s || ?, 'now'))", []byte(nil), encode([]*s4qlpb.Value{text("%Y")}), uint16(0), int64(212663059284375))
+	f.Add("'m_' || lower(hex(randomblob(16)))", []byte(nil), []byte(nil), uint16(0), int64(0))
+	f.Add("hex(randomblob(a + ?))", encode([]*s4qlpb.Value{integer(-1)}), encode([]*s4qlpb.Value{integer(1)}), uint16(1), int64(0))
+	f.Add("randomblob(-b)", encode([]*s4qlpb.Value{null(), integer(-31)}), []byte(nil), uint16(1), int64(0))
+	f.Add("randomblob(?)", []byte(nil), encode([]*s4qlpb.Value{null()}), uint16(0), int64(0))
+	f.Add("randomblob(a * 2)", encode([]*s4qlpb.Value{integer(math.MaxInt64 / 2)}), []byte(nil), uint16(0), int64(0))
+	f.Add("randomblob(c + 1)", []byte(nil), []byte(nil), uint16(0), int64(0))
 	f.Fuzz(func(t *testing.T, src string, row, args []byte, limit uint16, at int64) {
 		const last = 464269060799999
 		c := exprCase{src: src, row: make([]*s4qlpb.Value, len(schema)), args: decode(args), at: at}
@@ -1075,6 +1181,11 @@ func FuzzExpr(f *testing.F) {
 			// hex doubles the length of its argument, so that nine of them make gigabytes of a
 			// short text under the default limit, three times over.
 			return
+		}
+		if strings.Contains(strings.ToLower(src), "randomblob") && c.limit == 0 {
+			// A length of randomblob from a column or an argument may be a gigabyte under the default
+			// limit.
+			c.limit = 4000
 		}
 		k := &checker{o: newOracle(t), tally: map[string]int{}}
 		if failure := k.check(c); failure != "" {

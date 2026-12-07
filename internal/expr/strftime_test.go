@@ -31,16 +31,34 @@ type clockOracle struct {
 func newClockOracle(t testing.TB) *clockOracle {
 	t.Helper()
 	vfs, err := clockvfs.New(time.Time{})
-	is.NotError(t, err)
-	t.Cleanup(func() { is.NotError(t, vfs.Close()) })
+	if err != nil {
+		t.Fatal(err)
+	}
 	conn, err := sqlite.OpenVFS(":memory:", vfs.Name())
-	is.NotError(t, err)
-	t.Cleanup(func() { is.NotError(t, conn.Close()) })
+	if err != nil {
+		if closeErr := vfs.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := conn.Close(); err != nil {
+			t.Errorf("close connection: %v", err)
+			return
+		}
+		if err := vfs.Close(); err != nil {
+			t.Errorf("close VFS: %v", err)
+		}
+	})
 	explicit, err := conn.Prepare("select strftime(?1, ?2)")
-	is.NotError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { _ = explicit.Finalize() })
 	now, err := conn.Prepare("select strftime(?1, 'now')")
-	is.NotError(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { _ = now.Finalize() })
 	return &clockOracle{t: t, explicit: explicit, vfs: vfs, now: now, conn: conn}
 }
@@ -84,7 +102,7 @@ func strftimeOf(t testing.TB, format string, at time.Time, limit int) string {
 	is.NotError(t, err)
 	x, err := expr.Check(e, resolve)
 	is.NotError(t, err)
-	b, err := x.Bind([]*s4qlpb.Value{text(format)}, limit, clockAt(at))
+	b, err := x.Bind([]*s4qlpb.Value{text(format)}, limit, expr.Env{Now: clockAt(at)})
 	is.NotError(t, err)
 	is.Equal(t, expr.TypeText, b.Type())
 	v, err := b.Eval(nil)
@@ -440,12 +458,23 @@ func TestBound_Eval_strftime(t *testing.T) {
 		is.NotError(t, err)
 		x, err := expr.Check(e, resolve)
 		is.NotError(t, err)
-		b, err := x.Bind([]*s4qlpb.Value{text("%Y")}, 1000, clockAt(instant(0)))
-		is.NotError(t, err)
-		_, err = b.Eval(nil)
-		is.True(t, errors.Is(err, expr.ErrTimeRange))
-		is.True(t, errors.Is(err, expr.ErrEvaluation))
-		b, err = x.Bind([]*s4qlpb.Value{null()}, 1000, clockAt(instant(0)))
+		// Instants far outside the range whose milliseconds since the Unix epoch wrap int64 back
+		// into [1, 464269060799999], and boundary instants next to the edges.
+		for _, at := range []time.Time{
+			instant(0),
+			time.Unix(-210_866_760_000, 999_999).UTC(),
+			time.Unix(-210_866_760_001, 999_999_999).UTC(),
+			time.Unix(253_402_300_800, 0).UTC(),
+			time.Date(584_556_020, 1, 1, 0, 0, 0, 0, time.UTC),
+			time.Date(-584_552_080, 1, 1, 0, 0, 0, 0, time.UTC),
+		} {
+			b, err := x.Bind([]*s4qlpb.Value{text("%Y")}, 1000, expr.Env{Now: clockAt(at)})
+			is.NotError(t, err, fmt.Sprint(at))
+			_, err = b.Eval(nil)
+			is.True(t, errors.Is(err, expr.ErrTimeRange), fmt.Sprint(at))
+			is.True(t, errors.Is(err, expr.ErrEvaluation), fmt.Sprint(at))
+		}
+		b, err := x.Bind([]*s4qlpb.Value{null()}, 1000, expr.Env{Now: clockAt(instant(0))})
 		is.NotError(t, err)
 		v, err := b.Eval(nil)
 		is.NotError(t, err)
@@ -463,7 +492,7 @@ func TestBound_Eval_strftime(t *testing.T) {
 			is.NotError(t, err)
 			x, err := expr.Check(e, resolve)
 			is.NotError(t, err)
-			b, err := x.Bind([]*s4qlpb.Value{null()}, 1000, clockAt(at))
+			b, err := x.Bind([]*s4qlpb.Value{null()}, 1000, expr.Env{Now: clockAt(at)})
 			is.NotError(t, err)
 			is.Equal(t, typ, b.Type(), src)
 			v, err := b.Eval(textRow(null(), null(), null(), null()))
@@ -549,13 +578,18 @@ func TestBound_Eval_strftime(t *testing.T) {
 		if testing.Short() {
 			instants, limits, draws = instants[:4], limits[:3], 5_000
 		}
-		// Every specifier after a text of each length that puts its end, or the room of %f and %J, at
-		// every distance from the limit that matters, also past it, and before such a text.
+		// Every specifier, an unknown specifier, and a trailing %, after a text of each length that
+		// puts its end, or the room of %f and %J, at every distance from the limit that matters, also
+		// past it, and before such a text.
+		specs := make([]string, 0, len(specifiers)+2)
+		for _, c := range specifiers + "q" {
+			specs = append(specs, "%"+string(c))
+		}
+		specs = append(specs, "%")
 		for _, limit := range limits {
 			for _, at := range instants {
-				for _, c := range specifiers + "q" {
+				for _, spec := range specs {
 					for n := max(0, limit-45); n <= limit+1; n++ {
-						spec := "%" + string(c)
 						check(strings.Repeat("x", n)+spec, at, limit)
 						// %F writes 10 bytes, so that the text before spec has n bytes.
 						check(strings.Repeat("%F", n/10)+strings.Repeat("x", n%10)+spec, at, limit)
@@ -564,6 +598,16 @@ func TestBound_Eval_strftime(t *testing.T) {
 					}
 				}
 			}
+		}
+		// After an over-limit prefix, or after a %f or %J whose reserve exceeds the limit, a trailing %
+		// or unknown specifier still gives NULL, while valid specifiers give ErrTooLong.
+		for _, prefix := range []string{strings.Repeat("%F", 4), strings.Repeat("x", 12) + "%f", strings.Repeat("x", 12) + "%J"} {
+			for _, suffix := range []string{"%", "%%%", "%q", "%n", "%Y", "%%", "%Y%f%J"} {
+				check(prefix+suffix, instants[0], 30)
+			}
+		}
+		for c := 1; c < 256; c++ {
+			check(strings.Repeat("%F", 4)+"%"+string([]byte{byte(c)}), instants[0], 30)
 		}
 		// Formats of pieces drawn at random under limits drawn at random, at 200 instants drawn over the
 		// whole range.
@@ -605,7 +649,7 @@ func TestBound_Eval_strftime(t *testing.T) {
 			is.NotError(t, err)
 			x, err := expr.Check(e, resolve)
 			if err == nil {
-				_, err = x.Bind(c.args, 1000, unread)
+				_, err = x.Bind(c.args, 1000, expr.Env{Now: unread})
 			}
 			is.True(t, err != nil, c.src)
 			is.Equal(t, c.want, err.Error(), c.src)
@@ -619,10 +663,10 @@ func TestBound_Eval_strftime(t *testing.T) {
 			x, err := expr.Check(e, resolve)
 			is.NotError(t, err)
 			reads := 0
-			b, err := x.Bind([]*s4qlpb.Value{text("%f")}, 1000, func() time.Time {
+			b, err := x.Bind([]*s4qlpb.Value{text("%f")}, 1000, expr.Env{Now: func() time.Time {
 				reads++
 				return time.Date(2026, 12, 3, 0, 0, 1, 2_000_000, time.UTC)
-			})
+			}})
 			is.NotError(t, err)
 			for range 3 {
 				_, err := b.Eval(textRow(text("%S"), null(), text("%f"), null()))
@@ -634,7 +678,7 @@ func TestBound_Eval_strftime(t *testing.T) {
 		is.NotError(t, err)
 		x, err := expr.Check(e, resolve)
 		is.NotError(t, err)
-		_, err = x.Bind(nil, 1000, nil)
+		_, err = x.Bind(nil, 1000, expr.Env{})
 		is.True(t, errors.Is(err, expr.ErrInternal), fmt.Sprint(err))
 	})
 }

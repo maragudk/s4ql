@@ -1313,6 +1313,8 @@ func (r *recognizer) condition(e ast.Expr) (Condition, int) {
 	switch e := e.(type) {
 	case *ast.Is:
 		return r.isCondition(e)
+	case *ast.InList:
+		return r.inCondition(e)
 	case *ast.Exists:
 		if r.doUpdate {
 			// SQLite takes EXISTS there, whose subquery can name the columns of both rows.
@@ -1373,6 +1375,100 @@ func (r *recognizer) condition(e ast.Expr) (Condition, int) {
 		c.Operator, c.ValueFirst = op.Swapped(), true
 	}
 	return c, height
+}
+
+// inCondition e of a WHERE clause: an operand with a column, as [recognizer.operand] reads it, IN or
+// NOT IN, and a list of elements in parentheses, as [recognizer.inList] reads it. It gives the
+// condition and its height as SQLite counts it, as [inHeight] says. An operand without a column is not
+// supported, as "value before IN": the condition tests the operand before IN, as a comparison tests its
+// side with a column.
+func (r *recognizer) inCondition(e *ast.InList) (Condition, int) {
+	r.accept(e)
+	if isValue(e.X) {
+		r.reject("value before IN")
+	}
+	x := r.operand(e.X)
+	if !x.hasColumn() {
+		panic(stop{&NotSupportedError{What: "value before IN", Offset: e.X.Bounds().Start}})
+	}
+	op, list, heights := r.inList(e, func(x ast.Expr) (Term, int) {
+		if plainValue(x) {
+			// SQLite reads a sign as an operator of its own, one deeper than its literal.
+			if _, ok := x.(*ast.Unary); ok {
+				return r.term(x), 2
+			}
+			return r.term(x), 1
+		}
+		ex, height := r.expression(x, "WHERE deeper than SQLite's limit", anywhere)
+		return Term{Expression: ex, Span: spanOf(x)}, height
+	})
+	height := inHeight(op, x.height, list, heights)
+	if height > maxDepth {
+		// SQLite refuses the condition once it has read it, at the token after it.
+		r.reject("WHERE deeper than SQLite's limit")
+	}
+	c := Condition{Operator: op, List: list}
+	if x.column {
+		c.Column = x.name
+	} else {
+		c.Expression = x.term.Expression
+	}
+	return c, height
+}
+
+// inList of e, after its operand: NOT if it has one, IN, and the elements in parentheses, separated by
+// commas, one or more, each read by element in the order of the text. It gives the operator, [OpIn]
+// or [OpNotIn], the elements, and the height of each. The empty list, which SQLite takes, is not
+// supported: SQLite replaces `x IN ()` by 0 and `x NOT IN ()` by 1 while it parses, and leaves x out
+// unless it calls a function, so that a name in x that no table has is no error there. An element that
+// is a subquery is not supported: SQLite reads a list of one subquery as IN of that subquery.
+func (r *recognizer) inList(e *ast.InList, element func(ast.Expr) (Term, int)) (Operator, []Term, []int) {
+	op := OpIn
+	if e.Not.Present() {
+		r.take(e.Not)
+		op = OpNotIn
+	}
+	r.take(e.In)
+	r.take(e.LParen)
+	if len(e.List) == 0 {
+		r.reject("empty IN list")
+	}
+	var list []Term
+	var heights []int
+	for i, x := range e.List {
+		if i > 0 {
+			r.take(e.Commas[i-1])
+		}
+		if u, ok := x.(*ast.Unary); ok && (u.Op.Kind == token.Minus || u.Op.Kind == token.Plus) {
+			x = u.X
+		}
+		if _, ok := x.(*ast.Subquery); ok {
+			r.reject("subquery in an IN list")
+		}
+		t, height := element(e.List[i])
+		list, heights = append(list, t), append(heights, height)
+	}
+	r.take(e.RParen)
+	return op, list, heights
+}
+
+// inHeight of IN or NOT IN, op, of an operand of the height x and a list of elements of the heights:
+// one more than the deepest of them, and one more again for NOT IN, which SQLite reads as NOT of IN.
+// SQLite reads IN of one element without a column and without a call of randomblob, which it takes for
+// a constant, as `x == +element`: the + makes that element one deeper.
+func inHeight(op Operator, x int, list []Term, heights []int) int {
+	height := x
+	for i, h := range heights {
+		if len(list) == 1 && !list[i].Expression.PerRow() {
+			h++
+		}
+		height = max(height, h)
+	}
+	height++
+	if op == OpNotIn {
+		height++
+	}
+	return height
 }
 
 // comparand is an operand of a comparison, as [recognizer.operand] reads it: a column alone, with
@@ -1441,6 +1537,20 @@ func (r *recognizer) setValue(e ast.Expr) Term {
 	if plainValue(e) {
 		return r.term(e)
 	}
+	switch e := e.(type) {
+	case *ast.InList, *ast.InSelect, *ast.InTable:
+		// IN as the whole value, which is no operand: named for what it is.
+		r.unexpected()
+	case *ast.Paren:
+		switch e.X.(type) {
+		case *ast.InList, *ast.InSelect, *ast.InTable:
+			// IN in parentheses as the whole value is no operand either, and named as without them, as
+			// IS and EXISTS are.
+			r.accept(e)
+			r.take(e.LParen)
+			r.unexpected()
+		}
+	}
 	x, _ := r.expression(e, "expression deeper than SQLite's limit", anywhere)
 	return Term{Expression: x, Span: spanOf(e)}
 }
@@ -1500,11 +1610,15 @@ const (
 	inLower
 	// inHex is the argument of hex, which takes no number or NULL.
 	inHex
+	// inLength is the argument of randomblob, its length, which takes arithmetic and no text, blob,
+	// NULL, real, or integer below 1.
+	inLength
 )
 
-// refusal of a literal, an operator of arithmetic, or a negation, by what the text shows of its type,
-// what, as an operand at the place p: "number", "NULL", or "blob". It gives the name of the refusal,
-// or "" where p takes it.
+// refusal of a literal, an operator of arithmetic, a negation, or a call, by what the text shows of
+// its type, what, as an operand at the place p: "number", "real", "NULL", "blob", or "text". It gives
+// the name of the refusal, or "" where p takes it. The length of randomblob takes a number but a
+// real, and arithmetic takes no blob.
 func (p place) refusal(what string) string {
 	switch {
 	case p == inConcat:
@@ -1513,6 +1627,10 @@ func (p place) refusal(what string) string {
 		return ""
 	case p == inLower, p == inHex:
 		return what + " as an argument"
+	case p == inLength && what != "number":
+		return what + " as the length of randomblob"
+	case p == inArithmetic && what == "blob":
+		return "blob in arithmetic"
 	}
 	return ""
 }
@@ -1544,6 +1662,10 @@ func (r *recognizer) expression(e ast.Expr, deep string, p place) (Expression, i
 		}
 	}
 	switch x := e.(type) {
+	case *ast.InList, *ast.InSelect, *ast.InTable:
+		// IN is a condition, which [recognizer.condition] and [recognizer.conditionValue] read where it
+		// stands alone; here it is an operand.
+		r.reject("IN as an operand")
 	case *ast.Paren:
 		return r.parenthesized(x, deep, p)
 	case *ast.Binary:
@@ -1555,6 +1677,8 @@ func (r *recognizer) expression(e ast.Expr, deep string, p place) (Expression, i
 		case x.Op.Kind == token.Concat && p == inArithmetic:
 			// SQLite reads the text that || gives as a number.
 			r.reject("text in arithmetic")
+		case x.Op.Kind == token.Concat && p == inLength:
+			r.reject(p.refusal("text"))
 		case x.Op.Kind == token.Concat:
 			kind, operands = ExprConcat, inConcat
 		case r.inDefault && comparisons[x.Op.Kind] != 0:
@@ -1604,6 +1728,9 @@ func (r *recognizer) expression(e ast.Expr, deep string, p place) (Expression, i
 	case *ast.Literal:
 		r.operandLiteral(x, p)
 		v, span := r.value(x, false, r.at())
+		if p == inLength {
+			belowOne(v, span)
+		}
 		return Expression{Kind: ExprValue, Value: v, Span: span}, 1
 	}
 	r.unexpected()
@@ -1629,8 +1756,19 @@ func (r *recognizer) operandLiteral(l *ast.Literal, p place) {
 	}
 	what := ""
 	switch l.Value.Kind {
-	case token.Integer, token.Float, token.QNumber:
+	case token.Float:
 		what = "number"
+		if p == inLength {
+			// SQLite takes the integer part of a real as the length.
+			what = "real"
+		}
+	case token.Integer, token.QNumber:
+		what = "number"
+	case token.String:
+		if p == inLength {
+			// SQLite reads text as a number for the length, and as 0 where it is none.
+			what = "text"
+		}
 	case token.Blob:
 		what = "blob"
 	case token.Null:
@@ -1655,8 +1793,14 @@ func (r *recognizer) unary(u *ast.Unary, deep string, p place) (Expression, int)
 				if what := p.refusal("number"); what != "" {
 					r.reject(what)
 				}
+				if p == inLength && l.Value.Kind == token.Float {
+					r.reject(p.refusal("real"))
+				}
 			}
 			v, span := r.literal(u)
+			if p == inLength {
+				belowOne(v, span)
+			}
 			return Expression{Kind: ExprValue, Value: v, Span: span}, 2
 		}
 	}
@@ -1683,15 +1827,18 @@ func (r *recognizer) unary(u *ast.Unary, deep string, p place) (Expression, int)
 	return Expression{Kind: ExprNegate, Operands: []Expression{x}, Span: spanOf(u)}, height + 1
 }
 
-// call c of a function at the place p: lower, hex, or strftime, by a bare name or one in double
-// quotes in any case of its ASCII letters, as SQLite finds a function, with one argument, an
+// call c of a function at the place p: lower, hex, strftime, or randomblob, by a bare name or one in
+// double quotes in any case of its ASCII letters, as SQLite finds a function, with one argument, an
 // expression at the place of the argument of that function, in parentheses that count to
 // [maxParentheses]. The format of strftime takes what the argument of lower takes, and strftime may
 // have a second argument, the time value 'now' as [isNow] reads it, which the typed form leaves
-// out, since strftime(f) and strftime(f, 'now') are the same call. A call is one deeper than its
-// argument. Every other function is not supported, at its name: the other functions of date and
-// time of SQLite by a name of their own; and so is a function outside [defaultFunctions] in a
-// DEFAULT; a call in arithmetic, since it gives text;
+// out, since strftime(f) and strftime(f, 'now') are the same call. The length of randomblob is
+// arithmetic, as an operand of arithmetic is, but no literal of a real or of an integer below 1,
+// and no text or blob. A call is one deeper than its argument. Every other function is not
+// supported, at its name: the other functions of date and time of SQLite and random by a name of
+// their own; and so is a function outside [defaultFunctions] in a DEFAULT; a call of lower, hex,
+// or strftime in arithmetic or as the length of randomblob, since it gives text, and a call of
+// randomblob where a blob is not taken, as [place.refusal] says;
 // another number of arguments, at the token after the opening parenthesis where no argument is, or
 // at the comma after the first, but for strftime, whose time value other than 'now' is not
 // supported at the value, and whose modifiers at the first of them; DISTINCT, ALL, and * in the
@@ -1714,17 +1861,28 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 		f, argument = FuncHex, inHex
 	case "strftime":
 		f, argument = FuncStrftime, inLower
+	case "randomblob":
+		f, argument = FuncRandomblob, inLength
 	case "date", "time", "datetime", "julianday", "unixepoch", "timediff":
 		r.reject("date and time function other than strftime")
+	case "random":
+		r.reject("random other than randomblob")
 	default:
-		r.reject("function other than lower, hex, or strftime")
+		r.reject("function other than lower, hex, strftime, or randomblob")
 	}
 	if r.inDefault && !defaultFunctions[f] {
 		r.reject("function that a DEFAULT does not take")
 	}
-	if p == inArithmetic {
+	switch {
+	case f == FuncRandomblob && p.refusal("blob") != "":
+		// SQLite reads a blob as a number in arithmetic and for the length, and as text for || and
+		// lower.
+		r.reject(p.refusal("blob"))
+	case f != FuncRandomblob && p == inArithmetic:
 		// SQLite reads the text that the function gives as a number.
 		r.reject("text in arithmetic")
+	case f != FuncRandomblob && p == inLength:
+		r.reject(p.refusal("text"))
 	}
 	r.accept(c)
 	r.take(c.Name)
@@ -1768,6 +1926,14 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 	return Expression{Kind: ExprCall, Function: f, Operands: []Expression{x}, Span: Span{Start: c.Name.Offset, End: c.RParen.End()}}, height + 1
 }
 
+// belowOne refuses the value v of a literal, at its span, as the length of randomblob, where it is
+// an integer below 1. SQLite gives one random byte for such a length.
+func belowOne(v Value, span Span) {
+	if i, ok := v.(Integer); ok && i < 1 {
+		panic(stop{&NotSupportedError{What: "length of randomblob below 1", Offset: span.Start}})
+	}
+}
+
 // isNow reports whether e is the string literal 'now' in any case of its ASCII letters, as SQLite
 // reads the time value now, without a space before or after it. SQLite takes ('now') too, which s4ql
 // refuses: the parser keeps the parentheses, so e is no literal then.
@@ -1791,7 +1957,7 @@ func (r *recognizer) parenthesized(p *ast.Paren, deep string, at place) (Express
 		if _, ok := x.X.(*ast.Literal); ok && x.Op.Kind == token.Minus {
 			r.reject("parentheses")
 		}
-	case *ast.Is, *ast.Exists:
+	case *ast.Is, *ast.Exists, *ast.InList, *ast.InSelect, *ast.InTable:
 		if r.inResult {
 			// Parentheses around a condition, which hold nothing of their own either.
 			r.reject("parentheses")
@@ -1833,6 +1999,11 @@ func (r *recognizer) isCondition(e *ast.Is) (Condition, int) {
 		c.Expression, height = r.excludedColumn(e.X)
 		height++
 	} else {
+		switch e.X.(type) {
+		case *ast.InList, *ast.InSelect, *ast.InTable:
+			// IN as the operand of IS, as of any other operator.
+			r.reject("IN as an operand")
+		}
 		c.Column = r.conditionColumn(e.X, "value before IS")
 	}
 	c.Operator = OpIsNull
@@ -2030,8 +2201,8 @@ func (r *recognizer) result(rc *ast.ResultColumn) (ResultColumn, int) {
 
 // conditionValue e of a result column, and true, if e is a condition, which gives a value there: a
 // comparison of two operands, as [recognizer.comparisonOperand] reads them, by one of the operators of
-// [comparisons]; an operand IS NULL or IS NOT NULL; or EXISTS and a subquery, as
-// [recognizer.existsSubquery] reads it. A condition as an operand of another is not supported, as
+// [comparisons]; an operand IS NULL or IS NOT NULL; an operand IN or NOT IN a list of operands, as
+// [recognizer.inList] reads it; or EXISTS and a subquery, as [recognizer.existsSubquery] reads it. A condition as an operand of another is not supported, as
 // [recognizer.expression] says, nor are AND, OR, and NOT between conditions. It gives the condition
 // and its height as SQLite counts it. When SQLite resolves the names of EXISTS, once it has found the
 // tables, it counts its height and that of its select together, and refuses more than [maxDepth]
@@ -2086,6 +2257,24 @@ func (r *recognizer) conditionValue(e ast.Expr) (Expression, int, bool) {
 			r.reject(deep)
 		}
 		return Expression{Kind: ExprCompare, Operator: op, Operands: []Expression{left, right}, Span: spanOf(e)}, max(hl, hr) + 1, true
+	case *ast.InList:
+		r.accept(x)
+		left, hl := r.comparisonOperand(x.X)
+		op, list, heights := r.inList(x, func(e ast.Expr) (Term, int) {
+			ex, height := r.comparisonOperand(e)
+			return Term{Expression: ex, Span: spanOf(e)}, height
+		})
+		operands := []Expression{left}
+		for _, t := range list {
+			operands = append(operands, t.Expression)
+		}
+		height := inHeight(op, hl, list, heights)
+		if height > maxDepth {
+			r.reject(deep)
+		}
+		return Expression{Kind: ExprIn, Operator: op, Operands: operands, Span: spanOf(e)}, height, true
+	case *ast.InSelect, *ast.InTable:
+		r.unexpected()
 	}
 	return Expression{}, 0, false
 }

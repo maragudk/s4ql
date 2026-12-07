@@ -860,9 +860,9 @@ var checkCases = []checkCase{
 	{name: "a default with a subquery as an operand", src: "create table t (k int primary key, v int default (1 + (select v from u))) strict, without rowid", err: "s4ql: not supported: subquery (at offset 54)"},
 	{name: "a default of NOT EXISTS", src: "create table t (k int primary key, v int default (not exists (select * from u))) strict, without rowid", err: "s4ql: not supported: NOT operator (at offset 50)"},
 	{name: "a default of strftime", src: "create table t (k int primary key, v text default (strftime('%Y-%m-%dT%H:%M:%fZ'))) strict, without rowid", err: "s4ql: not supported: function that a DEFAULT does not take (at offset 51)"},
-	{name: "a default of randomblob", src: "create table t (k int primary key, v blob default (randomblob(16))) strict, without rowid", err: "s4ql: not supported: function other than lower, hex, or strftime (at offset 51)"},
-	{name: "a default of the form of goqite's id with randomblob", src: "create table t (k text primary key default ('m_' || lower(hex(randomblob(16))))) strict, without rowid", err: "s4ql: not supported: function other than lower, hex, or strftime (at offset 62)"},
-	{name: "a default of another function", src: "create table t (k int primary key, v text default (upper('a'))) strict, without rowid", err: "s4ql: not supported: function other than lower, hex, or strftime (at offset 51)"},
+	{name: "a default of randomblob", src: "create table t (k int primary key, v blob default (randomblob(16))) strict, without rowid", err: "s4ql: not supported: function that a DEFAULT does not take (at offset 51)"},
+	{name: "a default of the form of goqite's id with randomblob", src: "create table t (k text primary key default ('m_' || lower(hex(randomblob(16))))) strict, without rowid", err: "s4ql: not supported: function that a DEFAULT does not take (at offset 62)"},
+	{name: "a default of another function", src: "create table t (k int primary key, v text default (upper('a'))) strict, without rowid", err: "s4ql: not supported: function other than lower, hex, strftime, or randomblob (at offset 51)"},
 	{name: "a default of a comparison", src: "create table t (k int primary key, v int default (1 = 1)) strict, without rowid", err: "s4ql: not supported: comparison in a DEFAULT (at offset 50)"},
 	{name: "a default with a comparison as an operand", src: "create table t (k int primary key, v int default (1 + (1 < 2))) strict, without rowid", err: "s4ql: not supported: comparison in a DEFAULT (at offset 55)"},
 	{name: "a default of IS NULL", src: "create table t (k int primary key, v int default (1 is null)) strict, without rowid", err: "s4ql: not supported: IS (at offset 50)"},
@@ -1086,7 +1086,7 @@ var checkCases = []checkCase{
 	{name: "an empty alias", src: `select v as "" from t`, err: "s4ql: not supported: empty name (at offset 12)"},
 	{name: "an alias without AS of an expression", src: "select v + 1 n from t", err: "s4ql: not supported: alias without AS (at offset 13)"},
 	{name: "AS without an alias", src: "select v as from t", err: `near "from": syntax error`},
-	{name: "count(*) as a result column", src: "select count(*) from t", err: "s4ql: not supported: function other than lower, hex, or strftime (at offset 7)"},
+	{name: "count(*) as a result column", src: "select count(*) from t", err: "s4ql: not supported: function other than lower, hex, strftime, or randomblob (at offset 7)"},
 	{name: "DISTINCT before an expression", src: "select distinct v + 1 from t", err: "s4ql: not supported: DISTINCT or ALL (at offset 7)"},
 	{name: "an expression without FROM", src: "select 1 + 1",
 		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 12}, Results: []stmt.ResultColumn{
@@ -1116,7 +1116,7 @@ var checkCases = []checkCase{
 	{name: "WHERE without FROM of a name that SQLite does not find", src: "select 1 where nope = 1", err: "s4ql: not supported: WHERE without FROM (at offset 9)"},
 	{name: "ORDER BY without FROM", src: "select 1 as n order by n", err: "s4ql: not supported: ORDER BY without FROM (at offset 14)"},
 	{name: "LIMIT without FROM", src: "select 1 limit 1", err: "s4ql: not supported: LIMIT without FROM (at offset 9)"},
-	{name: "a refused result column without FROM before its WHERE", src: "select count(*) where 1", err: "s4ql: not supported: function other than lower, hex, or strftime (at offset 7)"},
+	{name: "a refused result column without FROM before its WHERE", src: "select count(*) where 1", err: "s4ql: not supported: function other than lower, hex, strftime, or randomblob (at offset 7)"},
 	{name: "an alias without AS without FROM", src: "select 1 n", err: "s4ql: not supported: alias without AS (at offset 9)"},
 	{name: "DISTINCT without FROM", src: "select distinct 1", err: "s4ql: not supported: DISTINCT or ALL (at offset 7)"},
 	{name: "a literal in parentheses without FROM", src: "select (1)", err: "s4ql: not supported: parentheses (at offset 7)"},
@@ -1176,7 +1176,7 @@ var checkCases = []checkCase{
 	{name: "OR of comparisons as a value", src: "select k, v = 1 or w = 2 from t", err: "s4ql: not supported: OR as a value (at offset 10)"},
 	{name: "IS of a value other than NULL as a result column", src: "select v is 1 from t", err: "s4ql: not supported: IS with a value other than NULL (at offset 12)"},
 	{name: "IS DISTINCT FROM as a result column", src: "select v is distinct from w from t", err: "s4ql: not supported: IS DISTINCT FROM (at offset 12)"},
-	{name: "IN of a subquery as a result column", src: "select v in (select k from u) from t", err: "s4ql: not supported: IN (at offset 7)"},
+	{name: "IN of a subquery as a result column", src: "select v in (select k from u) from t", err: "s4ql: not supported: IN of a subquery (at offset 7)"},
 	{name: "a scalar subquery compared as a result column", src: "select v = (select k from u) from t", err: "s4ql: not supported: subquery (at offset 11)"},
 	{name: "an alias in the select list of EXISTS", src: "select exists (select k as n from u) from t", err: "s4ql: not supported: alias in a subquery (at offset 24)"},
 	{name: "EXISTS in the subquery of EXISTS", src: "select exists (select k from u where exists (select k from u)) from t", err: "s4ql: not supported: subquery in a subquery (at offset 37)"},
@@ -1192,6 +1192,58 @@ var checkCases = []checkCase{
 	{name: "EXISTS in VALUES", src: "insert into t values (exists (select k from u))", err: "s4ql: not supported: EXISTS (at offset 22)"},
 	{name: "EXISTS in DO UPDATE", src: "insert into t values (1) on conflict (k) do update set v = 1 where exists (select k from u)", err: "s4ql: not supported: EXISTS (at offset 67)"},
 	{name: "EXISTS in ORDER BY", src: "select k from t order by exists (select k from u)", err: "s4ql: not supported: ordering term other than a column (at offset 25)"},
+	// IN of a list.
+	{name: "IN of two parameters, as glue's helpers write it", src: "select name from users where id in (?, ?)",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 41}, Table: name("users", "users", 17), Columns: []stmt.Name{name("name", "name", 7)}, Where: []stmt.Condition{condIn(name("id", "id", 29), stmt.OpIn, param(1, 36), param(2, 39))}}},
+	{name: "IN in the WHERE of a delete", src: "delete from t where k in (1, 2, 3)",
+		want: &stmt.Delete{Span: stmt.Span{Start: 0, End: 34}, Table: name("t", "t", 12), Where: []stmt.Condition{condIn(name("k", "k", 20), stmt.OpIn, lit(stmt.Integer(1), 26, 27), lit(stmt.Integer(2), 29, 30), lit(stmt.Integer(3), 32, 33))}}},
+	{name: "IN and a comparison in the WHERE of an update", src: "update t set v = 0 where k in (?, ?) and n > 1",
+		want: &stmt.Update{Span: stmt.Span{Start: 0, End: 46}, Table: name("t", "t", 7), Set: []stmt.Assignment{set(name("v", "v", 13), lit(stmt.Integer(0), 17, 18))}, Where: []stmt.Condition{condIn(name("k", "k", 25), stmt.OpIn, param(1, 31), param(2, 34)), cond(name("n", "n", 41), stmt.OpGreater, lit(stmt.Integer(1), 45, 46))}}},
+	{name: "NOT IN of a parameter, NULL, an expression with a column, and text", src: "select k from t where v not in (?, null, w + 1, 'x')",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 52}, Table: name("t", "t", 14), Columns: []stmt.Name{name("k", "k", 7)}, Where: []stmt.Condition{condIn(name("v", "v", 22), stmt.OpNotIn, param(1, 32), lit(stmt.Null{}, 35, 39), ex(eop(stmt.ExprAdd, 41, 46, ec("w", 41), ev(stmt.Integer(1), 45, 46)), 41, 46), lit(stmt.Text("x"), 48, 51))}}},
+	{name: "IN of an expression with a column, with a parameter in an element before one after it", src: "select k from t where lower(s) in (lower(?), 'a') and k > ?",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 59}, Table: name("t", "t", 14), Columns: []stmt.Name{name("k", "k", 7)}, Where: []stmt.Condition{condExprIn(ecall(stmt.FuncLower, 22, 30, ec("s", 28)), stmt.OpIn, ex(ecall(stmt.FuncLower, 35, 43, ep(1, 41)), 35, 43), lit(stmt.Text("a"), 45, 48)), cond(name("k", "k", 54), stmt.OpGreater, param(2, 58))}}},
+	{name: "IN of a column in parentheses", src: "select k from t where k in (v, (w))", err: "s4ql: not supported: parentheses (at offset 31)"},
+	{name: "IN of one column", src: "select k from t where k in (v)",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 30}, Table: name("t", "t", 14), Columns: []stmt.Name{name("k", "k", 7)}, Where: []stmt.Condition{condIn(name("k", "k", 22), stmt.OpIn, ex(ec("v", 28), 28, 29))}}},
+	{name: "IN and NOT IN as result columns", src: "select k, v in (1, ?), v not in (null) from t",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 45}, Table: name("t", "t", 44), Results: []stmt.ResultColumn{{Column: name("k", "k", 7)}, {Value: ex(ein(stmt.OpIn, 10, 21, ec("v", 10), ev(stmt.Integer(1), 16, 17), ep(1, 19)), 10, 21), Text: "v in (1, ?)"}, {Value: ex(ein(stmt.OpNotIn, 23, 38, ec("v", 23), ev(stmt.Null{}, 33, 37)), 23, 38), Text: "v not in (null)"}}}},
+	{name: "IN without FROM, with NULL before IN", src: "select 1 in (1, 2), null in (1)",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 31}, Results: []stmt.ResultColumn{{Value: ex(ein(stmt.OpIn, 7, 18, ev(stmt.Integer(1), 7, 8), ev(stmt.Integer(1), 13, 14), ev(stmt.Integer(2), 16, 17)), 7, 18), Text: "1 in (1, 2)"}, {Value: ex(ein(stmt.OpIn, 20, 31, ev(stmt.Null{}, 20, 24), ev(stmt.Integer(1), 29, 30)), 20, 31), Text: "null in (1)"}}}},
+	{name: "IN of excluded.c in DO UPDATE", src: "insert into t values (1, 2) on conflict (k) do update set v = 1 where excluded.v in (1, v)",
+		want: &stmt.Insert{Span: stmt.Span{Start: 0, End: 90}, Table: name("t", "t", 12), Values: []stmt.Term{lit(stmt.Integer(1), 22, 23), lit(stmt.Integer(2), 25, 26)}, Conflict: doUpdate(28, 90, []stmt.Name{name("k", "k", 41)}, []stmt.Assignment{set(name("v", "v", 58), lit(stmt.Integer(1), 62, 63))}, condExprIn(exc(70, "v", 79), stmt.OpIn, lit(stmt.Integer(1), 85, 86), ex(ec("v", 88), 88, 89)))}},
+	{name: "IN in the WHERE of EXISTS and of a scalar subquery", src: "select k from t where exists (select * from u where x in (1, ?)) and k = (select x from u where x not in (2))",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 109}, Table: name("t", "t", 14), Columns: []stmt.Name{name("k", "k", 7)}, Where: []stmt.Condition{condExists(1, 22, 64), cond(name("k", "k", 69), stmt.OpEqual, sub(2, 73, 109))}, Subqueries: []stmt.Select{{Span: stmt.Span{Start: 30, End: 63}, Table: name("u", "u", 44), Where: []stmt.Condition{condIn(name("x", "x", 52), stmt.OpIn, lit(stmt.Integer(1), 58, 59), param(1, 61))}}, {Span: stmt.Span{Start: 74, End: 108}, Table: name("u", "u", 88), Columns: []stmt.Name{name("x", "x", 81)}, Where: []stmt.Condition{condIn(name("x", "x", 96), stmt.OpNotIn, lit(stmt.Integer(2), 106, 107))}}}}},
+	{name: "an empty IN list", src: "select k from t where k in ()", err: "s4ql: not supported: empty IN list (at offset 28)"},
+	{name: "an empty NOT IN list as a result column", src: "select k not in () from t", err: "s4ql: not supported: empty IN list (at offset 17)"},
+	{name: "a subquery in an IN list", src: "select k from t where k in ((select x from u), 1)", err: "s4ql: not supported: subquery in an IN list (at offset 28)"},
+	{name: "a subquery after a sign in an IN list", src: "select k from t where k in (1, -(select x from u))", err: "s4ql: not supported: subquery in an IN list (at offset 31)"},
+	{name: "a subquery in an IN list of a result column", src: "select k in (1, (select x from u)) from t", err: "s4ql: not supported: subquery in an IN list (at offset 16)"},
+	{name: "IN of a table", src: "select k from t where k in u", err: "s4ql: not supported: IN of a table (at offset 22)"},
+	{name: "NOT IN of a table-valued function", src: "select k from t where k not in json_each(1)", err: "s4ql: not supported: IN of a table (at offset 22)"},
+	{name: "IN of a table as a result column", src: "select k in u from t", err: "s4ql: not supported: IN of a table (at offset 7)"},
+	{name: "a row value before IN", src: "select k from t where (k, v) in ((1, 2))", err: "s4ql: not supported: row value (at offset 22)"},
+	{name: "a row value in an IN list", src: "select k from t where k in ((1, 2))", err: "s4ql: not supported: row value (at offset 28)"},
+	{name: "a parameter before IN", src: "select k from t where ? in (k, v)", err: "s4ql: not supported: value before IN (at offset 22)"},
+	{name: "an expression without a column before IN", src: "select k from t where 1 + 1 in (k)", err: "s4ql: not supported: value before IN (at offset 22)"},
+	{name: "a subquery before IN", src: "select k from t where (select x from u) in (k)", err: "s4ql: not supported: value before IN (at offset 22)"},
+	{name: "IN as an operand of arithmetic in WHERE", src: "select k from t where (k in (1, 2)) + 1 = 3", err: "s4ql: not supported: IN as an operand (at offset 23)"},
+	{name: "IN compared in WHERE", src: "select k from t where k in (1) = 1", err: "s4ql: not supported: IN as an operand (at offset 22)"},
+	{name: "IN as an operand of arithmetic in the select list", src: "select k in (1) + 1 from t", err: "s4ql: not supported: IN as an operand (at offset 7)"},
+	{name: "IN as the argument of a call", src: "select lower(k in (1)) from t", err: "s4ql: not supported: IN as an operand (at offset 13)"},
+	{name: "IN in parentheses in the select list", src: "select (k in (1)) + 1 from t", err: "s4ql: not supported: parentheses (at offset 7)"},
+	{name: "IN in parentheses in WHERE", src: "select k from t where (k in (1))", err: "s4ql: not supported: parentheses (at offset 22)"},
+	{name: "IN tested for NULL in WHERE", src: "select k from t where k in (1) is null", err: "s4ql: not supported: IN as an operand (at offset 22)"},
+	{name: "NOT IN tested for NOT NULL in DO UPDATE", src: "insert into t values (1) on conflict (k) do update set v = 1 where k not in (1) is not null", err: "s4ql: not supported: IN as an operand (at offset 67)"},
+	{name: "IN of a subquery tested for NULL in WHERE", src: "select k from t where k in (select x from u) is null", err: "s4ql: not supported: IN as an operand (at offset 22)"},
+	{name: "IN in parentheses as an operand in SET", src: "update t set v = (k in (1)) + 1", err: "s4ql: not supported: IN as an operand (at offset 18)"},
+	{name: "IN in SET", src: "update t set v = k in (1)", err: "s4ql: not supported: IN (at offset 17)"},
+	{name: "IN in parentheses in SET", src: "update t set v = (k in (1))", err: "s4ql: not supported: IN (at offset 18)"},
+	{name: "IN of a subquery in parentheses in SET", src: "update t set v = (k in (select x from u))", err: "s4ql: not supported: IN of a subquery (at offset 18)"},
+	{name: "IN in VALUES", src: "insert into t values (1 in (1))", err: "s4ql: not supported: IN (at offset 22)"},
+	{name: "IN in ORDER BY", src: "select k from t order by k in (1)", err: "s4ql: not supported: ordering term other than a column (at offset 25)"},
+	{name: "IN in RETURNING", src: "delete from t returning k in (1)", err: "s4ql: not supported: result column other than a column or * (at offset 24)"},
+
 	{name: "a column and where", src: "select v from t where v = ?",
 		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 27}, Table: name("t", "t", 14), Columns: []stmt.Name{name("v", "v", 7)}, Where: []stmt.Condition{cond(name("v", "v", 22), stmt.OpEqual, param(1, 26))}}},
 
@@ -1314,17 +1366,19 @@ var checkCases = []checkCase{
 	{name: "or after and", src: "select * from t where v = 1 and w = 2 or x = 3", err: "s4ql: not supported: OR (at offset 38)"},
 	{name: "or before and", src: "select * from t where v = 1 or w = 2 and x = 3", err: "s4ql: not supported: OR (at offset 28)"},
 	{name: "or twice", src: "select * from t where v = 1 or w = 2 or x = 3", err: "s4ql: not supported: OR (at offset 28)"},
-	{name: "a function before or", src: "select * from t where upper(v) = 'a' or w = 2", err: "s4ql: not supported: function other than lower, hex, or strftime (at offset 22)"},
-	{name: "a function after and before or", src: "select * from t where v = 1 and upper(v) = 'a' or w = 2", err: "s4ql: not supported: function other than lower, hex, or strftime (at offset 32)"},
+	{name: "a function before or", src: "select * from t where upper(v) = 'a' or w = 2", err: "s4ql: not supported: function other than lower, hex, strftime, or randomblob (at offset 22)"},
+	{name: "a function after and before or", src: "select * from t where v = 1 and upper(v) = 'a' or w = 2", err: "s4ql: not supported: function other than lower, hex, strftime, or randomblob (at offset 32)"},
 	{name: "not", src: "select * from t where not v = 1", err: "s4ql: not supported: NOT operator (at offset 22)"},
 	{name: "not after and", src: "select * from t where v = 1 and not w = 2", err: "s4ql: not supported: NOT operator (at offset 32)"},
 	{name: "a condition in parentheses", src: "select * from t where (v = 1)", err: "s4ql: not supported: parentheses (at offset 22)"},
 	{name: "a value in parentheses", src: "select * from t where v = (1)", err: "s4ql: not supported: parentheses (at offset 26)"},
 	{name: "a second condition in parentheses", src: "select * from t where v = 1 and (w = 2)", err: "s4ql: not supported: parentheses (at offset 32)"},
-	{name: "a function on the left", src: "select * from t where upper(v) = 'a'", err: "s4ql: not supported: function other than lower, hex, or strftime (at offset 22)"},
-	{name: "a function on the right", src: "select * from t where v = abs(1)", err: "s4ql: not supported: function other than lower, hex, or strftime (at offset 26)"},
-	{name: "in", src: "select * from t where v in (1, 2)", err: "s4ql: not supported: IN (at offset 22)"},
-	{name: "not in", src: "select * from t where v not in (1)", err: "s4ql: not supported: IN (at offset 22)"},
+	{name: "a function on the left", src: "select * from t where upper(v) = 'a'", err: "s4ql: not supported: function other than lower, hex, strftime, or randomblob (at offset 22)"},
+	{name: "a function on the right", src: "select * from t where v = abs(1)", err: "s4ql: not supported: function other than lower, hex, strftime, or randomblob (at offset 26)"},
+	{name: "in", src: "select * from t where v in (1, 2)",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 33}, Table: name("t", "t", 14), Where: []stmt.Condition{condIn(name("v", "v", 22), stmt.OpIn, lit(stmt.Integer(1), 28, 29), lit(stmt.Integer(2), 31, 32))}}},
+	{name: "not in", src: "select * from t where v not in (1)",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 34}, Table: name("t", "t", 14), Where: []stmt.Condition{condIn(name("v", "v", 22), stmt.OpNotIn, lit(stmt.Integer(1), 32, 33))}}},
 	{name: "between", src: "select * from t where v between 1 and 2", err: "s4ql: not supported: BETWEEN (at offset 22)"},
 	{name: "like", src: "select * from t where v like 'a'", err: "s4ql: not supported: LIKE, GLOB, REGEXP, or MATCH (at offset 22)"},
 	{name: "not like", src: "select * from t where v not like 'a'", err: "s4ql: not supported: LIKE, GLOB, REGEXP, or MATCH (at offset 22)"},
@@ -1392,7 +1446,7 @@ var checkCases = []checkCase{
 	{name: "exists", src: "select * from t where exists (select 1)", err: "s4ql: not supported: SELECT without FROM (at offset 38)"},
 	{name: "case in where", src: "select * from t where v = case when 1 then 1 end", err: "s4ql: not supported: CASE (at offset 26)"},
 	{name: "a cast in where", src: "select * from t where v = cast(1 as int)", err: "s4ql: not supported: CAST (at offset 26)"},
-	{name: "an in with a parameter after and", src: "select * from t where v = 1 and w in (select v from u where v = ?)", err: "s4ql: not supported: IN (at offset 32)"},
+	{name: "an in with a parameter after and", src: "select * from t where v = 1 and w in (select v from u where v = ?)", err: "s4ql: not supported: IN of a subquery (at offset 32)"},
 	{name: "a comma between conditions", src: "select * from t where v = 1, w = 2", err: `near ",": syntax error`},
 	{name: "and at the end", src: "select * from t where v = 1 and", err: "incomplete input"},
 	{name: "two operators", src: "select * from t where v == == 1", err: `near "==": syntax error`},
@@ -1469,7 +1523,7 @@ var checkCases = []checkCase{
 	{name: "a column twice in set, in another case", src: "update t set v = 1, w = 2, V = 3", err: "s4ql: not supported: column named twice (at offset 27)"},
 	{name: "a column twice in set, once in double quotes", src: `update t set "v" = 1, v = 2`, err: "s4ql: not supported: column named twice (at offset 22)"},
 	{name: "a value in parentheses in set", src: "update t set v = (1)", err: "s4ql: not supported: parentheses (at offset 17)"},
-	{name: "a function in set", src: "update t set v = abs(1)", err: "s4ql: not supported: function other than lower, hex, or strftime (at offset 17)"},
+	{name: "a function in set", src: "update t set v = abs(1)", err: "s4ql: not supported: function other than lower, hex, strftime, or randomblob (at offset 17)"},
 	{name: "a subquery in set", src: "update t set v = (select 1)", err: "s4ql: not supported: subquery (at offset 17)"},
 	{name: "a plus sign in set", src: "update t set v = +1", err: "s4ql: not supported: + sign (at offset 17)"},
 	{name: "a numbered parameter in set", src: "update t set v = ?1", err: "s4ql: not supported: numbered parameter (at offset 17)"},
@@ -1513,7 +1567,9 @@ var checkCases = []checkCase{
 	{name: "a reserved table in a delete", src: "delete from S4QL_x", err: "s4ql: not supported: reserved table name (at offset 12)"},
 	{name: "a virtual table of SQLite in a delete", src: "delete from json_each", err: "s4ql: not supported: name of a virtual table of SQLite (at offset 12)"},
 	{name: "or in the where of an update", src: "update t set v = 1 where v = 1 or w = 2", err: "s4ql: not supported: OR (at offset 31)"},
-	{name: "in in the where of an update", src: "update t set v = 1 where v = 1 and w in (1)", err: "s4ql: not supported: IN (at offset 35)"},
+	{name: "in in the where of an update", src: "update t set v = 1 where v = 1 and w in (1)",
+		want: &stmt.Update{Span: stmt.Span{Start: 0, End: 43}, Table: name("t", "t", 7), Set: []stmt.Assignment{set(name("v", "v", 13), lit(stmt.Integer(1), 17, 18))},
+			Where: []stmt.Condition{cond(name("v", "v", 25), stmt.OpEqual, lit(stmt.Integer(1), 29, 30)), condIn(name("w", "w", 35), stmt.OpIn, lit(stmt.Integer(1), 41, 42))}}},
 	{name: "a column with its table in the where of a delete", src: "delete from t where t.v = 1", err: "s4ql: not supported: column with the name of a table (at offset 20)"},
 	{name: "a numbered parameter in the where of an update", src: "update t set v = ? where w = ?2", err: "s4ql: not supported: numbered parameter (at offset 29)"},
 	{name: "a second statement after an update", src: "update t set v = 1; select 1", err: "s4ql: not supported: second statement (at offset 20)"},
@@ -1831,7 +1887,7 @@ var checkCases = []checkCase{
 	{name: "a column in brackets on the right of a value", src: "select * from t where 5 < [v]", err: "s4ql: not supported: name in brackets (at offset 26)"},
 	{name: "a column in backticks on the right of a value", src: "select * from t where 5 < `v`", err: "s4ql: not supported: name in backticks (at offset 26)"},
 	{name: "an empty name on the right of a value", src: `select * from t where 5 < ""`, err: "s4ql: not supported: empty name (at offset 26)"},
-	{name: "a function on the right of a value", src: "select * from t where 5 < abs(v)", err: "s4ql: not supported: function other than lower, hex, or strftime (at offset 26)"},
+	{name: "a function on the right of a value", src: "select * from t where 5 < abs(v)", err: "s4ql: not supported: function other than lower, hex, strftime, or randomblob (at offset 26)"},
 	{name: "two comparisons in a row", src: "select * from t where 5 < v < 10", err: "s4ql: not supported: binary operator (at offset 22)"},
 	{name: "a collation on a value on the left", src: "select * from t where 'a' collate nocase < v", err: "s4ql: not supported: COLLATE (at offset 22)"},
 	{name: "a collation on a column on the right", src: "select * from t where 'a' < v collate nocase", err: "s4ql: not supported: COLLATE (at offset 28)"},
@@ -1849,6 +1905,11 @@ var checkCases = []checkCase{
 	{name: "a value on both sides after a condition", src: "select * from t where 5 < v and 1 = 1", err: "s4ql: not supported: value compared with a value (at offset 36)"},
 	{name: "a value on both sides in an update", src: "update t set v = 1 where 2 = 2", err: "s4ql: not supported: value compared with a value (at offset 29)"},
 	{name: "a value on both sides in a delete", src: "delete from t where 1 = 1", err: "s4ql: not supported: value compared with a value (at offset 24)"},
+	// A call of randomblob is computed for each row, but has no column, so it is a value too.
+	{name: "randomblob on both sides", src: "select * from t where randomblob(1) = randomblob(1)", err: "s4ql: not supported: value compared with a value (at offset 38)"},
+	{name: "randomblob and a blob", src: "select * from t where randomblob(1) = x'00'", err: "s4ql: not supported: value compared with a value (at offset 38)"},
+	{name: "a blob and randomblob", src: "select * from t where x'00' < randomblob(1)", err: "s4ql: not supported: value compared with a value (at offset 30)"},
+	{name: "randomblob in hex on both sides in an update", src: "update t set v = 1 where hex(randomblob(1)) <> hex(randomblob(2))", err: "s4ql: not supported: value compared with a value (at offset 47)"},
 	// A value on the right of a value is refused before what it holds is read.
 	{name: "a string after a sign on the right of a value", src: "select * from t where 1 = -'a'", err: "s4ql: not supported: value compared with a value (at offset 26)"},
 	{name: "a string after a sign on the right of an expression without a column", src: "select * from t where 1 + 1 = -'a'", err: "s4ql: not supported: value compared with a value (at offset 30)"},
@@ -2158,8 +2219,8 @@ var checkCases = []checkCase{
 	{name: "a subquery after a sign in the where of a subquery", src: "select * from t where k = (select k from u where x = -(select x from w))", err: "s4ql: not supported: subquery after a sign (at offset 54)"},
 	{name: "a subquery after is in the where of a subquery", src: "select * from t where k = (select k from u where x is (select x from w))", err: "s4ql: not supported: IS with a value other than NULL (at offset 54)"},
 	{name: "a subquery in from in a subquery", src: "select * from t where k = (select k from (select k from u))", err: "s4ql: not supported: subquery in FROM (at offset 41)"},
-	{name: "in with a subquery", src: "select * from t where k in (select k from u)", err: "s4ql: not supported: IN (at offset 22)"},
-	{name: "not in with a subquery", src: "select * from t where k not in (select k from u)", err: "s4ql: not supported: IN (at offset 22)"},
+	{name: "in with a subquery", src: "select * from t where k in (select k from u)", err: "s4ql: not supported: IN of a subquery (at offset 22)"},
+	{name: "not in with a subquery", src: "select * from t where k not in (select k from u)", err: "s4ql: not supported: IN of a subquery (at offset 22)"},
 	{name: "not exists", src: "select * from t where not exists (select k from u)", err: "s4ql: not supported: NOT operator (at offset 22)"},
 	{name: "a subquery in the select list", src: "select (select k from u) from t", err: "s4ql: not supported: subquery (at offset 7)"},
 	{name: "a subquery of a column in set", src: "update t set v = (select k from u)", err: "s4ql: not supported: subquery (at offset 17)"},
@@ -2409,6 +2470,47 @@ var checkCases = []checkCase{
 		Set: []stmt.Assignment{set(name("v", "v", 13), ex(eop(stmt.ExprConcat, 17, 47, ev(stmt.Text("x"), 17, 20), ecall(stmt.FuncStrftime, 24, 47, eop(stmt.ExprConcat, 33, 39, ep(1, 33), ec("w", 38)))), 17, 47))}}},
 	{name: "strftime in double quotes with 'now' in mixed case, in a call of lower", src: `select * from t where lower("STRFTIME"(v, 'nOw')) = w`, want: &stmt.Select{Span: stmt.Span{Start: 0, End: 53}, Table: name("t", "t", 14),
 		Where: []stmt.Condition{condFirst(name("w", "w", 52), stmt.OpEqual, ex(ecall(stmt.FuncLower, 22, 49, ecall(stmt.FuncStrftime, 28, 48, ec("v", 39))), 22, 49))}}},
+	// randomblob, in the places of strftime, with a length of arithmetic, and its refusals.
+	{name: "randomblob without FROM", src: "select randomblob(16)",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 21}, Results: []stmt.ResultColumn{{Value: ex(ecall(stmt.FuncRandomblob, 7, 21, ev(stmt.Integer(16), 18, 20)), 7, 21), Text: "randomblob(16)"}}}},
+	{name: "the id of goqite's queue with randomblob", src: "update t set v = 'm_' || lower(hex(randomblob(16)))", want: &stmt.Update{Span: stmt.Span{Start: 0, End: 51}, Table: name("t", "t", 7),
+		Set: []stmt.Assignment{set(name("v", "v", 13), ex(eop(stmt.ExprConcat, 17, 51, ev(stmt.Text("m_"), 17, 21),
+			ecall(stmt.FuncLower, 25, 51, ecall(stmt.FuncHex, 31, 50, ecall(stmt.FuncRandomblob, 35, 49, ev(stmt.Integer(16), 46, 48))))), 17, 51))}}},
+	{name: "randomblob in mixed case with a length of arithmetic on the right of a comparison", src: "select * from t where v = RandomBlob(w + 1)", want: &stmt.Select{Span: stmt.Span{Start: 0, End: 43}, Table: name("t", "t", 14),
+		Where: []stmt.Condition{cond(name("v", "v", 22), stmt.OpEqual, ex(ecall(stmt.FuncRandomblob, 26, 43, eop(stmt.ExprAdd, 37, 42, ec("w", 37), ev(stmt.Integer(1), 41, 42))), 26, 43))}}},
+	{name: "randomblob in double quotes with a negated parameter as its length", src: `update t set v = "randomblob"(-?) where k = 1`, want: &stmt.Update{Span: stmt.Span{Start: 0, End: 45}, Table: name("t", "t", 7),
+		Set:   []stmt.Assignment{set(name("v", "v", 13), ex(ecall(stmt.FuncRandomblob, 17, 33, eneg(30, 32, ep(1, 31))), 17, 33))},
+		Where: []stmt.Condition{cond(name("k", "k", 40), stmt.OpEqual, lit(stmt.Integer(1), 44, 45))}}},
+	{name: "an alias of randomblob, ordered by", src: "select hex(randomblob(4)) as a from t order by a",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 48}, Table: name("t", "t", 36), Results: []stmt.ResultColumn{
+			{Value: ex(ecall(stmt.FuncHex, 7, 25, ecall(stmt.FuncRandomblob, 11, 24, ev(stmt.Integer(4), 22, 23))), 7, 25), Alias: name("a", "a", 29)}},
+			OrderBy: []stmt.OrderColumn{{Name: name("a", "a", 47), Result: 1}}}},
+	{name: "a length of randomblob of 0", src: "select randomblob(0)", err: "s4ql: not supported: length of randomblob below 1 (at offset 18)"},
+	{name: "a negative length of randomblob", src: "select randomblob(-1)", err: "s4ql: not supported: length of randomblob below 1 (at offset 18)"},
+	{name: "a length of randomblob of -0 with a space", src: "select randomblob(- 0)", err: "s4ql: not supported: length of randomblob below 1 (at offset 18)"},
+	{name: "a real length of randomblob", src: "select randomblob(2.5)", err: "s4ql: not supported: real as the length of randomblob (at offset 18)"},
+	{name: "a negative real length of randomblob", src: "select randomblob(-2.5)", err: "s4ql: not supported: real as the length of randomblob (at offset 18)"},
+	{name: "an infinite real length of randomblob", src: "select randomblob(1e400)", err: "s4ql: not supported: real as the length of randomblob (at offset 18)"},
+	{name: "a string as the length of randomblob", src: "select randomblob('16')", err: "s4ql: not supported: text as the length of randomblob (at offset 18)"},
+	{name: "a blob as the length of randomblob", src: "select randomblob(x'10')", err: "s4ql: not supported: blob as the length of randomblob (at offset 18)"},
+	{name: "NULL as the length of randomblob", src: "select randomblob(null)", err: "s4ql: not supported: NULL as the length of randomblob (at offset 18)"},
+	{name: "a concatenation as the length of randomblob", src: "select randomblob(w || 'a') from t", err: "s4ql: not supported: text as the length of randomblob (at offset 18)"},
+	{name: "strftime as the length of randomblob", src: "select randomblob(strftime('%s'))", err: "s4ql: not supported: text as the length of randomblob (at offset 18)"},
+	{name: "randomblob as the length of randomblob", src: "select randomblob(randomblob(4))", err: "s4ql: not supported: blob as the length of randomblob (at offset 18)"},
+	{name: "a string in arithmetic as the length of randomblob", src: "select randomblob(1 + 'a')", err: "s4ql: not supported: string in arithmetic (at offset 22)"},
+	{name: "randomblob without an argument", src: "select randomblob()", err: "s4ql: not supported: wrong number of arguments (at offset 18)"},
+	{name: "randomblob with two arguments", src: "select randomblob(1, 2)", err: "s4ql: not supported: wrong number of arguments (at offset 19)"},
+	{name: "randomblob of *", src: "select randomblob(*)", err: "s4ql: not supported: * as an argument (at offset 18)"},
+	{name: "random", src: "select random()", err: "s4ql: not supported: random other than randomblob (at offset 7)"},
+	{name: "random in mixed case in set", src: "update t set v = Random()", err: "s4ql: not supported: random other than randomblob (at offset 17)"},
+	{name: "randomblob in arithmetic", src: "select randomblob(4) + 1", err: "s4ql: not supported: blob in arithmetic (at offset 7)"},
+	{name: "a negated randomblob", src: "select -randomblob(4)", err: "s4ql: not supported: blob in arithmetic (at offset 8)"},
+	{name: "randomblob in a concatenation", src: "select v || randomblob(4) from t", err: "s4ql: not supported: blob in a concatenation (at offset 12)"},
+	{name: "randomblob as the argument of lower", src: "select lower(randomblob(4))", err: "s4ql: not supported: blob as an argument (at offset 13)"},
+	{name: "randomblob in VALUES", src: "insert into t values (randomblob(4))", err: "s4ql: not supported: function call (at offset 22)"},
+	{name: "randomblob in RETURNING", src: "update t set v = 1 returning randomblob(4)", err: "s4ql: not supported: result column other than a column or * (at offset 29)"},
+	{name: "randomblob in an index", src: "create index i on t (randomblob(4))", err: "s4ql: not supported: index on an expression (at offset 21)"},
+	{name: "randomblob in DEFAULT", src: "create table t (k int primary key, v blob default (randomblob(4))) strict, without rowid", err: "s4ql: not supported: function that a DEFAULT does not take (at offset 51)"},
 	{name: "strftime without a format", src: "select strftime()", err: "s4ql: not supported: strftime without a format (at offset 16)"},
 	{name: "strftime with a space and no format", src: "update t set v = strftime( )", err: "s4ql: not supported: strftime without a format (at offset 27)"},
 	{name: "strftime with the modifier utc", src: "select strftime('%Y', 'now', 'utc')", err: "s4ql: not supported: modifier of strftime (at offset 29)"},
@@ -2447,12 +2549,12 @@ var checkCases = []checkCase{
 	{name: "strftime with a comma after now", src: "update t set v = strftime('%Y', 'now',)", err: `near ")": syntax error`},
 
 	// Text that is not supported.
-	{name: "a function other than lower, hex, or strftime in set", src: "update t set v = abs(w)", err: "s4ql: not supported: function other than lower, hex, or strftime (at offset 17)"},
-	{name: "upper", src: "update t set v = upper(w)", err: "s4ql: not supported: function other than lower, hex, or strftime (at offset 17)"},
-	{name: "a function other than lower, hex, or strftime in arithmetic", src: "update t set v = w + abs(w)", err: "s4ql: not supported: function other than lower, hex, or strftime (at offset 21)"},
-	{name: "a negated function other than lower, hex, or strftime", src: "update t set v = 1 + -abs(v)", err: "s4ql: not supported: function other than lower, hex, or strftime (at offset 22)"},
-	{name: "a function other than lower, hex, or strftime in a concatenation", src: "update t set v = w || upper(w)", err: "s4ql: not supported: function other than lower, hex, or strftime (at offset 22)"},
-	{name: "a function other than lower, hex, or strftime in where", src: "select * from t where length(v) = 1", err: "s4ql: not supported: function other than lower, hex, or strftime (at offset 22)"},
+	{name: "a function other than lower, hex, strftime, or randomblob in set", src: "update t set v = abs(w)", err: "s4ql: not supported: function other than lower, hex, strftime, or randomblob (at offset 17)"},
+	{name: "upper", src: "update t set v = upper(w)", err: "s4ql: not supported: function other than lower, hex, strftime, or randomblob (at offset 17)"},
+	{name: "a function other than lower, hex, strftime, or randomblob in arithmetic", src: "update t set v = w + abs(w)", err: "s4ql: not supported: function other than lower, hex, strftime, or randomblob (at offset 21)"},
+	{name: "a negated function other than lower, hex, strftime, or randomblob", src: "update t set v = 1 + -abs(v)", err: "s4ql: not supported: function other than lower, hex, strftime, or randomblob (at offset 22)"},
+	{name: "a function other than lower, hex, strftime, or randomblob in a concatenation", src: "update t set v = w || upper(w)", err: "s4ql: not supported: function other than lower, hex, strftime, or randomblob (at offset 22)"},
+	{name: "a function other than lower, hex, strftime, or randomblob in where", src: "select * from t where length(v) = 1", err: "s4ql: not supported: function other than lower, hex, strftime, or randomblob (at offset 22)"},
 	{name: "lower without an argument", src: "update t set v = lower()", err: "s4ql: not supported: wrong number of arguments (at offset 23)"},
 	{name: "hex without an argument", src: "update t set v = hex( )", err: "s4ql: not supported: wrong number of arguments (at offset 22)"},
 	{name: "lower with two arguments", src: "update t set v = lower(w, w)", err: "s4ql: not supported: wrong number of arguments (at offset 24)"},
@@ -2508,7 +2610,6 @@ var checkCases = []checkCase{
 	{name: "a numbered parameter in a concatenation", src: "update t set v = w || ?1", err: "s4ql: not supported: numbered parameter (at offset 22)"},
 	{name: "a number with a digit separator in a concatenation", src: "update t set v = w || 1_000", err: "s4ql: not supported: number in a concatenation (at offset 22)"},
 	{name: "the remainder in a concatenation", src: "update t set v = 'a' || (w % 2)", err: "s4ql: not supported: binary operator (at offset 25)"},
-	{name: "the id of goqite's queue with randomblob, which comes later", src: "update t set v = 'm_' || lower(hex(randomblob(16)))", err: "s4ql: not supported: function other than lower, hex, or strftime (at offset 35)"},
 	{name: "lower with ORDER BY and no argument", src: "update t set v = lower(order by w)", err: "s4ql: not supported: wrong number of arguments (at offset 23)"},
 	{name: "a call alone as a condition", src: "select * from t where lower(v)", err: "s4ql: not supported: function call (at offset 22)"},
 	{name: "a call in arithmetic with a refused argument, refused for its place first", src: "update t set v = lower(1) + 2", err: "s4ql: not supported: text in arithmetic (at offset 17)"},
@@ -2626,7 +2727,7 @@ var checkCases = []checkCase{
 	{name: "an upsert after WITH", src: "with c as (select 1) insert into t values (1) on conflict (k) do nothing", err: "s4ql: not supported: WITH clause (at offset 0)"},
 	{name: "a string in arithmetic with excluded", src: "insert into t values (1) on conflict (k) do update set v = excluded.v + 'a'", err: "s4ql: not supported: string in arithmetic (at offset 72)"},
 	{name: "a number in a concatenation with excluded", src: "insert into t values (1) on conflict (k) do update set v = excluded.v || 1", err: "s4ql: not supported: number in a concatenation (at offset 73)"},
-	{name: "a function other than lower, hex, or strftime of excluded", src: "insert into t values (1) on conflict (k) do update set v = abs(excluded.v)", err: "s4ql: not supported: function other than lower, hex, or strftime (at offset 59)"},
+	{name: "a function other than lower, hex, strftime, or randomblob of excluded", src: "insert into t values (1) on conflict (k) do update set v = abs(excluded.v)", err: "s4ql: not supported: function other than lower, hex, strftime, or randomblob (at offset 59)"},
 	{name: "excluded with COLLATE", src: "insert into t values (1) on conflict (k) do update set v = excluded.v collate nocase", err: "s4ql: not supported: COLLATE (at offset 59)"},
 	{name: "a division of excluded by zero", src: "insert into t values (1) on conflict (k) do update set v = excluded . v / 0", err: "s4ql: not supported: division by zero (at offset 74)"},
 	{name: "a value compared with a value in the where of DO UPDATE", src: "insert into t values (1) on conflict (k) do update set v = 1 where 1 = 1", err: "s4ql: not supported: value compared with a value (at offset 71)"},
@@ -2805,6 +2906,22 @@ func condExpr(e stmt.Expression, op stmt.Operator, v stmt.Term, valueFirst bool)
 	return stmt.Condition{Expression: e, Operator: op, Value: v, ValueFirst: valueFirst}
 }
 
+// condIn is a condition of a WHERE that tests the column with IN or NOT IN, op, of the elements of list.
+func condIn(column stmt.Name, op stmt.Operator, list ...stmt.Term) stmt.Condition {
+	return stmt.Condition{Column: column, Operator: op, List: list}
+}
+
+// condExprIn is a condition of a WHERE that tests the expression e with IN or NOT IN, op, of the
+// elements of list.
+func condExprIn(e stmt.Expression, op stmt.Operator, list ...stmt.Term) stmt.Condition {
+	return stmt.Condition{Expression: e, Operator: op, List: list}
+}
+
+// ein is IN or NOT IN, op, of x and the elements of list, at [start, end).
+func ein(op stmt.Operator, start, end int, x stmt.Expression, list ...stmt.Expression) stmt.Expression {
+	return stmt.Expression{Kind: stmt.ExprIn, Operator: op, Operands: append([]stmt.Expression{x}, list...), Span: stmt.Span{Start: start, End: end}}
+}
+
 // manyColumns is the case of a CREATE TABLE of n columns, c0 to c{n-1}, of which c0 is the primary
 // key, and the last is named last if it is not "". SQLite allows 2000 columns.
 func manyColumns(what string, n int, last string) checkCase {
@@ -2975,6 +3092,22 @@ func TestCheck(t *testing.T) {
 		is.Equal(t, "too many SQL variables", v.Message)
 		o, _ := verify(t, src)
 		is.Equal(t, notSupportedNotSaid, o)
+
+		// The list of IN has no limit of its own: the longest is that of the parameters.
+		in := func(n int) string {
+			return "select * from t where k in (" + strings.TrimSuffix(strings.Repeat("?, ", n), ", ") + ")"
+		}
+		src = in(32766)
+		s, err = stmt.Check(src)
+		is.NotError(t, err)
+		is.Equal(t, 32766, s.Parameters())
+		is.Equal(t, 32766, len(s.(*stmt.Select).Where[0].List))
+		is.Equal(t, oracle.Parses, oracle.Judge(src).Kind)
+
+		src = in(32767)
+		_, err = stmt.Check(src)
+		is.Equal(t, fmt.Sprintf("s4ql: not supported: parameter beyond SQLite's limit (at offset %v)", len(src)-2), err.Error())
+		is.Equal(t, "too many SQL variables", oracle.Judge(src).Message)
 	})
 
 	t.Run("should take expressions, literals, parameters, aliases, and * with other result columns in the select list, as SQLite reads them", func(t *testing.T) {
@@ -3961,6 +4094,21 @@ func TestCheck(t *testing.T) {
 			{"in the where of do update", "insert into t values (1) on conflict (k) do update set v = 1 where v = 1", "", 998, "WHERE", func(src string) int { return len(src) }, ""},
 			{"after excluded in the where of do update", "insert into t values (1) on conflict (k) do update set v = 1 where v = excluded.v", "", 997, "WHERE", func(src string) int { return len(src) }, ""},
 			{"after an and in the where of do update", "insert into t values (1) on conflict (k) do update set v = 1 where excluded.v is null and v = 1", "", 997, "WHERE", func(src string) int { return len(src) }, ""},
+			// IN is one level more than the deepest of its operand and its elements, and NOT IN one more,
+			// a NOT of IN. SQLite reads a list of one element without a column, randomblob aside, as
+			// `x == +element`, so that element counts one level more.
+			{"before IN", "select * from t where v", " in (1, 2)", 998, "WHERE", func(src string) int { return len(src) }, ""},
+			{"before NOT IN", "select * from t where v", " not in (1, 2)", 997, "WHERE", func(src string) int { return len(src) }, ""},
+			{"in an element of IN", "select * from t where v in (1, 1", ")", 998, "WHERE", func(src string) int { return len(src) }, ""},
+			{"in the only element of IN", "select * from t where v in (1", ")", 997, "WHERE", func(src string) int { return len(src) }, ""},
+			{"in the only element of NOT IN", "select * from t where v not in (1", ")", 996, "WHERE", func(src string) int { return len(src) }, ""},
+			{"in the only element of IN, with a column", "select * from t where v in (w", ")", 998, "WHERE", func(src string) int { return len(src) }, ""},
+			{"in the only element of IN, with randomblob", "select * from t where v in (hex(randomblob(1", ")))", 996, "WHERE", func(src string) int { return len(src) }, ""},
+			{"in the only element of IN, with hex", "select * from t where v in (hex(hex('a'", ")))", 995, "WHERE", func(src string) int { return len(src) }, " || 'a'"},
+			{"in IN after an and", "select * from t where v = 1 and v in (1, 1", ")", 997, "WHERE", func(src string) int { return len(src) }, ""},
+			{"in IN of the where of do update", "insert into t values (1) on conflict (k) do update set v = 1 where v in (1, 1", ")", 998, "WHERE", func(src string) int { return len(src) }, ""},
+			{"in IN of the select list", "select v in (1, 1", ") from t", 998, "expression", func(src string) int { return len(src) - len("from t") }, ""},
+			{"in NOT IN of the select list", "select 1 not in (1", ")", 996, "expression", func(src string) int { return len(src) }, ""},
 		} {
 			link := c.link
 			if link == "" {

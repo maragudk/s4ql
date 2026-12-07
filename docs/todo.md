@@ -53,3 +53,5 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [select-list.md](todo/select-list.md): the piece of work the select list, expressions and `as` aliases as result columns, a select without `from`, and comparisons and `exists` as values.
 - [default-expressions.md](todo/default-expressions.md): the piece of work default expressions, `default (expression)` on a column of `create table`, stored as a tree in the commit format and computed by each `insert` that leaves the column out.
 - [date-functions.md](todo/date-functions.md): the piece of work date functions, `strftime` of the current time, read from the host's clock once for each statement.
+- [randomness.md](todo/randomness.md): the piece of work randomness, `randomblob` with the host's random bytes, computed anew for each row and each call.
+- [in-list.md](todo/in-list.md): the piece of work IN of a list, `x in (a, b, ...)` and `x not in (...)` in a `where` and as a value.

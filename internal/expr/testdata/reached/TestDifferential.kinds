@@ -40,6 +40,13 @@
 # length limit" one whose text fails for the limit, "strftime: fails for the room of %f or %J" one
 # that fails although its text would fit, and "strftime: fails where SQLite's allocator gives
 # room" one that s4ql fails and SQLite gives, and "case: strftime fails ..." its case.
+#
+# The kinds of randomblob came on 2026-12-04, at a third of their totals that day, with every ninth
+# call a case of randomblob beside the others, which stayed as they were: "randomblob of a length
+# from 1" a blob that it makes, "randomblob of a length below 1" and "randomblob of null" a length
+# that SQLite gives one byte for, and "case: length of randomblob ..." their case; "randomblob: at
+# the limit" a length that is the limit, and "randomblob: text longer than the length limit" one
+# above it; and the refusals of a column, an argument, and arithmetic of a real as the length.
 406	* with null
 392	+ with null
 765	- of integer
@@ -162,3 +169,16 @@
 37	strftime: %J at a tie
 18	case: strftime fails where SQLite's allocator gives room
 126	case: time outside the range of the date and time functions
+1020	randomblob of a length from 1
+80	randomblob of a length below 1
+73	randomblob of null
+61	randomblob: at the limit
+91	randomblob: text longer than the length limit
+153	case: length of randomblob that is NULL or below 1
+72	case: refused, column of type REAL as the length of randomblob
+35	case: refused, column of type TEXT as the length of randomblob
+34	case: refused, column of type BLOB as the length of randomblob
+5	case: refused, argument as the length of randomblob, which is a real
+7	case: refused, argument as the length of randomblob, which is text
+8	case: refused, argument as the length of randomblob, which is a blob
+11	case: refused, real as the length of randomblob

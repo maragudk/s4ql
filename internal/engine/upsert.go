@@ -82,6 +82,13 @@ func combinedConditions(where []Condition) []Condition {
 		if c.Value != nil {
 			c.Value = combinedValue(c.Value)
 		}
+		if c.List != nil {
+			list := make([]Expr, len(c.List))
+			for i, e := range c.List {
+				list[i] = combinedValue(e)
+			}
+			c.List = list
+		}
 		if c.Expression.Present() {
 			e := combinedExpression(c.Expression)
 			c.Expression = e
@@ -178,7 +185,7 @@ func (b build) doUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, c 
 		return u, where, nil
 	}
 
-	if err := u.bind(of, set, b.args, b.limit, b.now); err != nil {
+	if err := u.bind(of, set, b.args, b.limit, b.env); err != nil {
 		return nil, nil, err
 	}
 	if err := u.checkTypes(); err != nil {
@@ -213,7 +220,9 @@ func (b build) doUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, c 
 // parts computes, once, each part without a column of the values of the assignments set of DO
 // UPDATE and of the conditions of its filter f, if it has one, in the order of the text: a whole
 // expression without a column, and each largest operator or call without a column inside an
-// expression with a column, bound in the combined table both. The first error fails the statement,
+// expression with a column, bound in the combined table both. A part with a call of randomblob is
+// computed for each row, as SQLite computes it, so it is no part here, but the largest parts without
+// one inside it are. The first error fails the statement,
 // also SQLite's `string or blob too big` for a text longer than the length limit. A literal or a
 // parameter alone is no part: its length is checked when it is bound, and it computes nothing.
 func (b build) parts(both *s4qlpb.CreateTable, set []Assignment, f *Filter) error {
@@ -222,7 +231,7 @@ func (b build) parts(both *s4qlpb.CreateTable, set []Assignment, f *Filter) erro
 	add = func(e stmt.Expression) {
 		switch {
 		case len(e.Operands) == 0:
-		case !e.HasColumn():
+		case !e.PerRow():
 			parts = append(parts, e)
 		default:
 			for _, o := range e.Operands {
@@ -238,14 +247,16 @@ func (b build) parts(both *s4qlpb.CreateTable, set []Assignment, f *Filter) erro
 	if f != nil {
 		for _, c := range f.Conditions {
 			add(c.Expression)
-			if value, ok := c.Value.(*Arithmetic); ok {
-				add(value.Expression)
+			for _, v := range append([]Expr{c.Value}, c.List...) {
+				if value, ok := v.(*Arithmetic); ok {
+					add(value.Expression)
+				}
 			}
 		}
 	}
 	slices.SortStableFunc(parts, func(a, b stmt.Expression) int { return cmp.Compare(a.Span.Start, b.Span.Start) })
 	for _, e := range parts {
-		bound, err := bindExpression(both, e, b.args, b.limit, b.now)
+		bound, err := bindExpression(both, e, b.args, b.limit, b.env)
 		if err != nil {
 			return err
 		}

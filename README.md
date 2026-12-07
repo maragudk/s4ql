@@ -16,19 +16,20 @@ Made with ✨sparkles✨ by [maragu](https://www.maragu.dev/): independent softw
 
 ## Status
 
-As of 2026-11-26:
+As of 2026-12-04:
 
 - **Works now,** through `database/sql`, with the package `maragu.dev/s4ql` as the driver:
   - `create table` and `drop table` of a strict table with one or more columns, exactly one of them the primary key, and a `default` on a column that is a literal or an expression in parentheses.
   - The column types `int`, `integer`, `real`, `text`, and `blob`. A value must have the exact type of its column.
   - Columns that are `not null`, and columns that take null.
   - `insert` of one row, with literals and arguments, with or without a list of columns. A column that the list leaves out gets its default.
-  - `select` of named columns, `*`, and expressions, each with an optional `as` alias, with a `where` of comparisons, of `is null` and `is not null`, and of `exists (select ...)`, joined by `and`. A comparison, `is null`, `is not null`, and `exists (select ...)` may also be result columns. A comparison may have its value on either side. Rows without `order by` come in a varying order. A `select` without `from` gives one row of values.
+  - `select` of named columns, `*`, and expressions, each with an optional `as` alias, with a `where` of comparisons, of `is null` and `is not null`, of `in` and `not in` of a list, and of `exists (select ...)`, joined by `and`. A comparison, `is null`, `is not null`, `in`, and `exists (select ...)` may also be result columns. A comparison may have its value on either side. Rows without `order by` come in a varying order. A `select` without `from` gives one row of values.
   - `order by` of one or more columns or aliases, each ascending or descending, and `limit` with a number or `?`, on `select`. A `limit` needs an `order by` that holds the primary key, so that it gives the same rows every time.
   - A scalar subquery in a `where`, on the right or the left of a comparison, in a `select`, an `update`, and a `delete`. It is not correlated, and runs once before the statement changes anything. It fails when it finds more than one row.
   - Arithmetic: `+`, `-`, `*`, `/`, and a unary `-` on integers and reals, in the `set` of an `update` and in a `where`. An overflow, a division by zero, and an infinite result are errors. A column may be compared with a column of the same type.
   - Text: `||`, `lower`, and `hex`, where arithmetic runs.
   - `strftime` of the current time, which is read once for each statement.
+  - `randomblob` of the host's random bytes, which are new for each row and each call.
   - Upserts: `insert ... on conflict (key) do nothing` and `do update set ... [where ...]`, with `excluded.<column>`, also in arithmetic and text.
   - `update` and `delete`, with or without that `where`. An update may change the primary key, and `RowsAffected` is what SQLite reports.
   - `returning` at the end of an `insert`, an `update`, and a `delete`, with column names or `*`. Outside a transaction, the statement commits before it gives its first row.

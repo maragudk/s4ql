@@ -5,7 +5,7 @@
 # Do not edit a number by hand.
 seed 1	157	52	* with null
 seed 1	143	47	+ with null
-seed 1	284	94	- of integer
+seed 1	389	129	- of integer
 seed 1	77	25	- of integer: integer overflow
 seed 1	80	26	- of null
 seed 1	412	137	- of real
@@ -14,12 +14,13 @@ seed 1	131	43	- with null
 seed 1	115	38	/ with null
 seed 1	409	136	a fused multiply and add would differ
 seed 1	57	19	an error on the right of null
-seed 1	14	4	case: blob
+seed 1	109	36	case: blob
 seed 1	96	32	case: column alone
 seed 1	16	5	case: deeper than 900
 seed 1	136	45	case: division by zero
 seed 1	291	97	case: integer
 seed 1	425	141	case: integer overflow
+seed 1	53	17	case: length of randomblob that is NULL or below 1
 seed 1	40	13	case: literal longer than the limit, text true
 seed 1	512	170	case: null
 seed 1	811	270	case: real
@@ -29,25 +30,29 @@ seed 1	192	64	case: real result that is not finite
 seed 1	3	1	case: refused, argument in a concatenation, which is a blob
 seed 1	10	3	case: refused, argument in arithmetic, which is a blob
 seed 1	10	3	case: refused, argument in arithmetic, which is text
+seed 1	14	4	case: refused, column of type BLOB as the length of randomblob
 seed 1	4	1	case: refused, column of type BLOB in a call of lower
 seed 1	9	3	case: refused, column of type BLOB in a concatenation
 seed 1	38	12	case: refused, column of type BLOB in arithmetic
 seed 1	4	1	case: refused, column of type INT in a concatenation
 seed 1	3	1	case: refused, column of type INTEGER in a call of hex
+seed 1	24	8	case: refused, column of type REAL as the length of randomblob
 seed 1	4	1	case: refused, column of type REAL in a call of hex
 seed 1	3	1	case: refused, column of type REAL in a concatenation
+seed 1	14	4	case: refused, column of type TEXT as the length of randomblob
 seed 1	40	13	case: refused, column of type TEXT in arithmetic
+seed 1	3	1	case: refused, real as the length of randomblob
 seed 1	11	3	case: strftime fails where SQLite's allocator gives room
-seed 1	1289	429	case: text
-seed 1	154	51	case: text or blob longer than the length limit
+seed 1	1559	519	case: text
+seed 1	216	72	case: text or blob longer than the length limit
 seed 1	44	14	case: time outside the range of the date and time functions
-seed 1	560	186	hex of a blob
+seed 1	859	286	hex of a blob
 seed 1	116	38	hex of a blob that is empty
 seed 1	90	30	hex of null
 seed 1	1699	566	hex of text
 seed 1	298	99	hex of text that is empty
-seed 1	12	4	hex: at the limit
-seed 1	35	11	hex: text longer than the length limit
+seed 1	13	4	hex: at the limit
+seed 1	62	20	hex: text longer than the length limit
 seed 1	355	118	integer * integer
 seed 1	6	2	integer * integer: exactly the largest integer
 seed 1	20	6	integer * integer: exactly the smallest integer
@@ -55,12 +60,12 @@ seed 1	241	80	integer * integer: integer overflow
 seed 1	190	63	integer * real
 seed 1	13	4	integer * real: real result that is not finite
 seed 1	3	1	integer * real: subnormal, not zero
-seed 1	189	63	integer + integer
+seed 1	303	101	integer + integer
 seed 1	18	6	integer + integer: exactly the largest integer
 seed 1	6	2	integer + integer: exactly the smallest integer
 seed 1	33	11	integer + integer: integer overflow
 seed 1	203	67	integer + real
-seed 1	186	62	integer - integer
+seed 1	291	97	integer - integer
 seed 1	11	3	integer - integer: exactly the largest integer
 seed 1	14	4	integer - integer: exactly the smallest integer
 seed 1	53	17	integer - integer: integer overflow
@@ -80,9 +85,14 @@ seed 1	92	30	lower of null
 seed 1	895	298	lower of text, ASCII false, changed false
 seed 1	1019	339	lower of text, ASCII false, changed true
 seed 1	1795	598	lower of text, ASCII true, changed false
-seed 1	258	86	lower of text, ASCII true, changed true
+seed 1	396	132	lower of text, ASCII true, changed true
 seed 1	30	10	lower: at the limit
 seed 1	17	5	lower: text longer than the length limit
+seed 1	27	9	randomblob of a length below 1
+seed 1	394	131	randomblob of a length from 1
+seed 1	26	8	randomblob of null
+seed 1	22	7	randomblob: at the limit
+seed 1	33	11	randomblob: text longer than the length limit
 seed 1	205	68	real * integer
 seed 1	7	2	real * integer: real result that is not finite
 seed 1	5	1	real * integer: subnormal, not zero
@@ -113,15 +123,15 @@ seed 1	28	9	strftime: text longer than the length limit
 seed 1	44	14	strftime: time outside the range
 seed 1	29	9	the smallest integer / a negative integer other than -1
 seed 1	34	11	|| of two empty texts
-seed 1	18770	6256	|| of two texts
-seed 1	3773	1257	|| with an empty text
+seed 1	18902	6300	|| of two texts
+seed 1	3788	1262	|| with an empty text
 seed 1	370	123	|| with null
 seed 1	13	4	||: an error on the right of null
 seed 1	32	10	||: at the limit
-seed 1	41	13	||: text longer than the length limit
+seed 1	43	14	||: text longer than the length limit
 seed 2	163	54	* with null
 seed 2	151	50	+ with null
-seed 2	278	92	- of integer
+seed 2	384	128	- of integer
 seed 2	64	21	- of integer: integer overflow
 seed 2	75	25	- of null
 seed 2	360	120	- of real
@@ -130,53 +140,59 @@ seed 2	135	45	- with null
 seed 2	108	36	/ with null
 seed 2	374	124	a fused multiply and add would differ
 seed 2	53	17	an error on the right of null
-seed 2	4	1	case: blob
+seed 2	88	29	case: blob
 seed 2	81	27	case: column alone
 seed 2	20	6	case: deeper than 900
 seed 2	131	43	case: division by zero
 seed 2	278	92	case: integer
 seed 2	421	140	case: integer overflow
+seed 2	66	22	case: length of randomblob that is NULL or below 1
 seed 2	54	18	case: literal longer than the limit, text true
 seed 2	528	176	case: null
 seed 2	859	286	case: real
 seed 2	29	9	case: real -0.0
 seed 2	201	67	case: real 0.0
 seed 2	177	59	case: real result that is not finite
+seed 2	4	1	case: refused, argument as the length of randomblob, which is a blob
+seed 2	4	1	case: refused, argument as the length of randomblob, which is text
 seed 2	3	1	case: refused, argument in a concatenation, which is an integer
 seed 2	9	3	case: refused, argument in arithmetic, which is a blob
 seed 2	7	2	case: refused, argument in arithmetic, which is text
+seed 2	12	4	case: refused, column of type BLOB as the length of randomblob
 seed 2	3	1	case: refused, column of type BLOB in a call of lower
 seed 2	8	2	case: refused, column of type BLOB in a concatenation
 seed 2	34	11	case: refused, column of type BLOB in arithmetic
 seed 2	4	1	case: refused, column of type INT in a concatenation
 seed 2	3	1	case: refused, column of type INTEGER in a call of hex
+seed 2	24	8	case: refused, column of type REAL as the length of randomblob
 seed 2	3	1	case: refused, column of type REAL in a call of hex
 seed 2	4	1	case: refused, column of type REAL in a call of lower
 seed 2	6	2	case: refused, column of type REAL in a concatenation
+seed 2	14	4	case: refused, column of type TEXT as the length of randomblob
 seed 2	27	9	case: refused, column of type TEXT in arithmetic
 seed 2	7	2	case: strftime fails where SQLite's allocator gives room
-seed 2	1295	431	case: text
-seed 2	173	57	case: text or blob longer than the length limit
+seed 2	1569	523	case: text
+seed 2	228	76	case: text or blob longer than the length limit
 seed 2	43	14	case: time outside the range of the date and time functions
-seed 2	864	288	hex of a blob
+seed 2	1159	386	hex of a blob
 seed 2	167	55	hex of a blob that is empty
 seed 2	73	24	hex of null
 seed 2	2064	688	hex of text
 seed 2	354	118	hex of text that is empty
 seed 2	18	6	hex: at the limit
-seed 2	31	10	hex: text longer than the length limit
+seed 2	52	17	hex: text longer than the length limit
 seed 2	395	131	integer * integer
 seed 2	8	2	integer * integer: exactly the largest integer
 seed 2	17	5	integer * integer: exactly the smallest integer
 seed 2	232	77	integer * integer: integer overflow
 seed 2	218	72	integer * real
 seed 2	12	4	integer * real: real result that is not finite
-seed 2	180	60	integer + integer
+seed 2	290	96	integer + integer
 seed 2	13	4	integer + integer: exactly the largest integer
 seed 2	7	2	integer + integer: exactly the smallest integer
 seed 2	49	16	integer + integer: integer overflow
 seed 2	202	67	integer + real
-seed 2	180	60	integer - integer
+seed 2	285	95	integer - integer
 seed 2	12	4	integer - integer: exactly the largest integer
 seed 2	11	3	integer - integer: exactly the smallest integer
 seed 2	51	17	integer - integer: integer overflow
@@ -196,9 +212,14 @@ seed 2	85	28	lower of null
 seed 2	1059	353	lower of text, ASCII false, changed false
 seed 2	1319	439	lower of text, ASCII false, changed true
 seed 2	1918	639	lower of text, ASCII true, changed false
-seed 2	393	131	lower of text, ASCII true, changed true
+seed 2	522	174	lower of text, ASCII true, changed true
 seed 2	22	7	lower: at the limit
 seed 2	21	7	lower: text longer than the length limit
+seed 2	38	12	randomblob of a length below 1
+seed 2	379	126	randomblob of a length from 1
+seed 2	28	9	randomblob of null
+seed 2	16	5	randomblob: at the limit
+seed 2	34	11	randomblob: text longer than the length limit
 seed 2	210	70	real * integer
 seed 2	14	4	real * integer: real result that is not finite
 seed 2	4	1	real * integer: subnormal, not zero
@@ -229,15 +250,15 @@ seed 2	30	10	strftime: text longer than the length limit
 seed 2	43	14	strftime: time outside the range
 seed 2	18	6	the smallest integer / a negative integer other than -1
 seed 2	34	11	|| of two empty texts
-seed 2	23639	7879	|| of two texts
-seed 2	4833	1611	|| with an empty text
+seed 2	23760	7920	|| of two texts
+seed 2	4849	1616	|| with an empty text
 seed 2	370	123	|| with null
 seed 2	17	5	||: an error on the right of null
 seed 2	43	14	||: at the limit
 seed 2	53	17	||: text longer than the length limit
 seed 3	129	43	* with null
 seed 3	121	40	+ with null
-seed 3	288	96	- of integer
+seed 3	393	131	- of integer
 seed 3	61	20	- of integer: integer overflow
 seed 3	76	25	- of null
 seed 3	366	122	- of real
@@ -246,12 +267,13 @@ seed 3	111	37	- with null
 seed 3	97	32	/ with null
 seed 3	387	129	a fused multiply and add would differ
 seed 3	47	15	an error on the right of null
-seed 3	15	5	case: blob
+seed 3	95	31	case: blob
 seed 3	94	31	case: column alone
 seed 3	16	5	case: deeper than 900
 seed 3	150	50	case: division by zero
 seed 3	275	91	case: integer
 seed 3	428	142	case: integer overflow
+seed 3	54	18	case: length of randomblob that is NULL or below 1
 seed 3	43	14	case: literal longer than the limit, text true
 seed 3	461	153	case: null
 seed 3	811	270	case: real
@@ -261,25 +283,29 @@ seed 3	178	59	case: real result that is not finite
 seed 3	4	1	case: refused, argument in a concatenation, which is a real
 seed 3	11	3	case: refused, argument in arithmetic, which is a blob
 seed 3	9	3	case: refused, argument in arithmetic, which is text
+seed 3	15	5	case: refused, column of type BLOB as the length of randomblob
 seed 3	5	1	case: refused, column of type BLOB in a concatenation
 seed 3	34	11	case: refused, column of type BLOB in arithmetic
 seed 3	5	1	case: refused, column of type INT in a call of hex
 seed 3	3	1	case: refused, column of type INTEGER in a concatenation
+seed 3	29	9	case: refused, column of type REAL as the length of randomblob
 seed 3	5	1	case: refused, column of type REAL in a call of hex
 seed 3	3	1	case: refused, column of type REAL in a call of lower
 seed 3	5	1	case: refused, column of type REAL in a concatenation
+seed 3	16	5	case: refused, column of type TEXT as the length of randomblob
 seed 3	38	12	case: refused, column of type TEXT in arithmetic
+seed 3	5	1	case: refused, real as the length of randomblob
 seed 3	7	2	case: strftime fails where SQLite's allocator gives room
-seed 3	1349	449	case: text
-seed 3	165	55	case: text or blob longer than the length limit
+seed 3	1623	541	case: text
+seed 3	227	75	case: text or blob longer than the length limit
 seed 3	50	16	case: time outside the range of the date and time functions
-seed 3	691	230	hex of a blob
+seed 3	998	332	hex of a blob
 seed 3	103	34	hex of a blob that is empty
 seed 3	102	34	hex of null
 seed 3	1816	605	hex of text
 seed 3	359	119	hex of text that is empty
 seed 3	12	4	hex: at the limit
-seed 3	34	11	hex: text longer than the length limit
+seed 3	66	22	hex: text longer than the length limit
 seed 3	399	133	integer * integer
 seed 3	4	1	integer * integer: exactly the largest integer
 seed 3	14	4	integer * integer: exactly the smallest integer
@@ -287,12 +313,12 @@ seed 3	230	76	integer * integer: integer overflow
 seed 3	205	68	integer * real
 seed 3	7	2	integer * real: real result that is not finite
 seed 3	5	1	integer * real: subnormal, not zero
-seed 3	176	58	integer + integer
+seed 3	267	89	integer + integer
 seed 3	16	5	integer + integer: exactly the largest integer
 seed 3	11	3	integer + integer: exactly the smallest integer
 seed 3	48	16	integer + integer: integer overflow
 seed 3	185	61	integer + real
-seed 3	209	69	integer - integer
+seed 3	322	107	integer - integer
 seed 3	13	4	integer - integer: exactly the largest integer
 seed 3	12	4	integer - integer: exactly the smallest integer
 seed 3	65	21	integer - integer: integer overflow
@@ -312,9 +338,14 @@ seed 3	78	26	lower of null
 seed 3	933	311	lower of text, ASCII false, changed false
 seed 3	1042	347	lower of text, ASCII false, changed true
 seed 3	1915	638	lower of text, ASCII true, changed false
-seed 3	332	110	lower of text, ASCII true, changed true
+seed 3	460	153	lower of text, ASCII true, changed true
 seed 3	35	11	lower: at the limit
 seed 3	19	6	lower: text longer than the length limit
+seed 3	25	8	randomblob of a length below 1
+seed 3	387	129	randomblob of a length from 1
+seed 3	29	9	randomblob of null
+seed 3	28	9	randomblob: at the limit
+seed 3	29	9	randomblob: text longer than the length limit
 seed 3	172	57	real * integer
 seed 3	15	5	real * integer: real result that is not finite
 seed 3	6	2	real * integer: subnormal, not zero
@@ -344,15 +375,15 @@ seed 3	32	10	strftime: text longer than the length limit
 seed 3	50	16	strftime: time outside the range
 seed 3	14	4	the smallest integer / a negative integer other than -1
 seed 3	34	11	|| of two empty texts
-seed 3	18297	6099	|| of two texts
-seed 3	3765	1255	|| with an empty text
+seed 3	18416	6138	|| of two texts
+seed 3	3774	1258	|| with an empty text
 seed 3	300	100	|| with null
 seed 3	19	6	||: an error on the right of null
 seed 3	29	9	||: at the limit
-seed 3	38	12	||: text longer than the length limit
+seed 3	39	13	||: text longer than the length limit
 seed 4	140	46	* with null
 seed 4	145	48	+ with null
-seed 4	311	103	- of integer
+seed 4	422	140	- of integer
 seed 4	63	21	- of integer: integer overflow
 seed 4	83	27	- of null
 seed 4	357	119	- of real
@@ -361,38 +392,44 @@ seed 4	140	46	- with null
 seed 4	122	40	/ with null
 seed 4	385	128	a fused multiply and add would differ
 seed 4	68	22	an error on the right of null
-seed 4	12	4	case: blob
+seed 4	102	34	case: blob
 seed 4	99	33	case: column alone
 seed 4	16	5	case: deeper than 900
 seed 4	151	50	case: division by zero
 seed 4	283	94	case: integer
 seed 4	440	146	case: integer overflow
+seed 4	59	19	case: length of randomblob that is NULL or below 1
 seed 4	35	11	case: literal longer than the limit, text true
 seed 4	513	171	case: null
 seed 4	830	276	case: real
 seed 4	23	7	case: real -0.0
 seed 4	179	59	case: real 0.0
 seed 4	184	61	case: real result that is not finite
+seed 4	5	1	case: refused, argument as the length of randomblob, which is text
 seed 4	9	3	case: refused, argument in arithmetic, which is a blob
 seed 4	12	4	case: refused, argument in arithmetic, which is text
+seed 4	12	4	case: refused, column of type BLOB as the length of randomblob
 seed 4	8	2	case: refused, column of type BLOB in a concatenation
 seed 4	29	9	case: refused, column of type BLOB in arithmetic
 seed 4	3	1	case: refused, column of type INT in a call of lower
+seed 4	33	11	case: refused, column of type REAL as the length of randomblob
 seed 4	6	2	case: refused, column of type REAL in a call of hex
 seed 4	3	1	case: refused, column of type REAL in a call of lower
 seed 4	6	2	case: refused, column of type REAL in a concatenation
+seed 4	13	4	case: refused, column of type TEXT as the length of randomblob
 seed 4	37	12	case: refused, column of type TEXT in arithmetic
+seed 4	3	1	case: refused, real as the length of randomblob
 seed 4	7	2	case: strftime fails where SQLite's allocator gives room
-seed 4	1325	441	case: text
-seed 4	176	58	case: text or blob longer than the length limit
+seed 4	1587	529	case: text
+seed 4	237	79	case: text or blob longer than the length limit
 seed 4	37	12	case: time outside the range of the date and time functions
-seed 4	603	201	hex of a blob
+seed 4	891	297	hex of a blob
 seed 4	114	38	hex of a blob that is empty
 seed 4	89	29	hex of null
 seed 4	1579	526	hex of text
 seed 4	262	87	hex of text that is empty
 seed 4	13	4	hex: at the limit
-seed 4	33	11	hex: text longer than the length limit
+seed 4	58	19	hex: text longer than the length limit
 seed 4	394	131	integer * integer
 seed 4	7	2	integer * integer: exactly the largest integer
 seed 4	15	5	integer * integer: exactly the smallest integer
@@ -400,12 +437,12 @@ seed 4	246	82	integer * integer: integer overflow
 seed 4	202	67	integer * real
 seed 4	8	2	integer * real: real result that is not finite
 seed 4	4	1	integer * real: subnormal, not zero
-seed 4	203	67	integer + integer
+seed 4	309	103	integer + integer
 seed 4	15	5	integer + integer: exactly the largest integer
 seed 4	14	4	integer + integer: exactly the smallest integer
 seed 4	51	17	integer + integer: integer overflow
 seed 4	206	68	integer + real
-seed 4	174	58	integer - integer
+seed 4	293	97	integer - integer
 seed 4	15	5	integer - integer: exactly the largest integer
 seed 4	9	3	integer - integer: exactly the smallest integer
 seed 4	60	20	integer - integer: integer overflow
@@ -425,9 +462,14 @@ seed 4	86	28	lower of null
 seed 4	821	273	lower of text, ASCII false, changed false
 seed 4	988	329	lower of text, ASCII false, changed true
 seed 4	2242	747	lower of text, ASCII true, changed false
-seed 4	294	98	lower of text, ASCII true, changed true
+seed 4	418	139	lower of text, ASCII true, changed true
 seed 4	33	11	lower: at the limit
 seed 4	14	4	lower: text longer than the length limit
+seed 4	33	11	randomblob of a length below 1
+seed 4	378	126	randomblob of a length from 1
+seed 4	26	8	randomblob of null
+seed 4	18	6	randomblob: at the limit
+seed 4	35	11	randomblob: text longer than the length limit
 seed 4	214	71	real * integer
 seed 4	11	3	real * integer: real result that is not finite
 seed 4	5	1	real * integer: subnormal, not zero
@@ -458,15 +500,15 @@ seed 4	33	11	strftime: text longer than the length limit
 seed 4	37	12	strftime: time outside the range
 seed 4	26	8	the smallest integer / a negative integer other than -1
 seed 4	31	10	|| of two empty texts
-seed 4	19592	6530	|| of two texts
-seed 4	4105	1368	|| with an empty text
+seed 4	19716	6572	|| of two texts
+seed 4	4114	1371	|| with an empty text
 seed 4	324	108	|| with null
 seed 4	19	6	||: an error on the right of null
 seed 4	30	10	||: at the limit
-seed 4	56	18	||: text longer than the length limit
+seed 4	57	19	||: text longer than the length limit
 seed 5	166	55	* with null
 seed 5	162	54	+ with null
-seed 5	289	96	- of integer
+seed 5	408	136	- of integer
 seed 5	59	19	- of integer: integer overflow
 seed 5	76	25	- of null
 seed 5	344	114	- of real
@@ -475,12 +517,13 @@ seed 5	150	50	- with null
 seed 5	113	37	/ with null
 seed 5	405	135	a fused multiply and add would differ
 seed 5	64	21	an error on the right of null
-seed 5	8	2	case: blob
+seed 5	94	31	case: blob
 seed 5	76	25	case: column alone
 seed 5	14	4	case: deeper than 900
 seed 5	124	41	case: division by zero
 seed 5	283	94	case: integer
 seed 5	411	137	case: integer overflow
+seed 5	59	19	case: length of randomblob that is NULL or below 1
 seed 5	58	19	case: literal longer than the limit, text true
 seed 5	502	167	case: null
 seed 5	831	277	case: real
@@ -490,38 +533,42 @@ seed 5	192	64	case: real result that is not finite
 seed 5	3	1	case: refused, argument in a concatenation, which is a blob
 seed 5	12	4	case: refused, argument in arithmetic, which is a blob
 seed 5	7	2	case: refused, argument in arithmetic, which is text
+seed 5	13	4	case: refused, column of type BLOB as the length of randomblob
 seed 5	3	1	case: refused, column of type BLOB in a call of lower
 seed 5	8	2	case: refused, column of type BLOB in a concatenation
 seed 5	40	13	case: refused, column of type BLOB in arithmetic
 seed 5	3	1	case: refused, column of type INT in a concatenation
 seed 5	4	1	case: refused, column of type INTEGER in a call of hex
+seed 5	32	10	case: refused, column of type REAL as the length of randomblob
 seed 5	4	1	case: refused, column of type REAL in a call of hex
 seed 5	3	1	case: refused, column of type REAL in a call of lower
 seed 5	4	1	case: refused, column of type REAL in a concatenation
+seed 5	5	1	case: refused, column of type TEXT as the length of randomblob
 seed 5	55	18	case: refused, column of type TEXT in arithmetic
+seed 5	7	2	case: refused, real as the length of randomblob
 seed 5	5	1	case: strftime fails where SQLite's allocator gives room
-seed 5	1294	431	case: text
-seed 5	171	57	case: text or blob longer than the length limit
+seed 5	1575	525	case: text
+seed 5	223	74	case: text or blob longer than the length limit
 seed 5	50	16	case: time outside the range of the date and time functions
-seed 5	576	192	hex of a blob
+seed 5	878	292	hex of a blob
 seed 5	104	34	hex of a blob that is empty
 seed 5	85	28	hex of null
 seed 5	1652	550	hex of text
 seed 5	279	93	hex of text that is empty
-seed 5	17	5	hex: at the limit
-seed 5	43	14	hex: text longer than the length limit
+seed 5	19	6	hex: at the limit
+seed 5	64	21	hex: text longer than the length limit
 seed 5	415	138	integer * integer
 seed 5	10	3	integer * integer: exactly the smallest integer
 seed 5	211	70	integer * integer: integer overflow
 seed 5	219	73	integer * real
 seed 5	15	5	integer * real: real result that is not finite
 seed 5	6	2	integer * real: subnormal, not zero
-seed 5	192	64	integer + integer
+seed 5	307	102	integer + integer
 seed 5	16	5	integer + integer: exactly the largest integer
 seed 5	20	6	integer + integer: exactly the smallest integer
 seed 5	52	17	integer + integer: integer overflow
 seed 5	221	73	integer + real
-seed 5	221	73	integer - integer
+seed 5	304	101	integer - integer
 seed 5	18	6	integer - integer: exactly the largest integer
 seed 5	16	5	integer - integer: exactly the smallest integer
 seed 5	68	22	integer - integer: integer overflow
@@ -541,9 +588,14 @@ seed 5	71	23	lower of null
 seed 5	920	306	lower of text, ASCII false, changed false
 seed 5	1033	344	lower of text, ASCII false, changed true
 seed 5	2053	684	lower of text, ASCII true, changed false
-seed 5	301	100	lower of text, ASCII true, changed true
-seed 5	53	17	lower: at the limit
+seed 5	453	151	lower of text, ASCII true, changed true
+seed 5	54	18	lower: at the limit
 seed 5	14	4	lower: text longer than the length limit
+seed 5	26	8	randomblob of a length below 1
+seed 5	388	129	randomblob of a length from 1
+seed 5	33	11	randomblob of null
+seed 5	24	8	randomblob: at the limit
+seed 5	31	10	randomblob: text longer than the length limit
 seed 5	202	67	real * integer
 seed 5	13	4	real * integer: real result that is not finite
 seed 5	4	1	real * integer: subnormal, not zero
@@ -574,15 +626,15 @@ seed 5	34	11	strftime: text longer than the length limit
 seed 5	50	16	strftime: time outside the range
 seed 5	18	6	the smallest integer / a negative integer other than -1
 seed 5	42	14	|| of two empty texts
-seed 5	18606	6202	|| of two texts
-seed 5	3855	1285	|| with an empty text
+seed 5	18733	6244	|| of two texts
+seed 5	3865	1288	|| with an empty text
 seed 5	386	128	|| with null
 seed 5	24	8	||: an error on the right of null
-seed 5	36	12	||: at the limit
+seed 5	37	12	||: at the limit
 seed 5	50	16	||: text longer than the length limit
 seed 6	183	61	* with null
 seed 6	160	53	+ with null
-seed 6	297	99	- of integer
+seed 6	414	138	- of integer
 seed 6	74	24	- of integer: integer overflow
 seed 6	67	22	- of null
 seed 6	410	136	- of real
@@ -591,12 +643,13 @@ seed 6	131	43	- with null
 seed 6	132	44	/ with null
 seed 6	384	128	a fused multiply and add would differ
 seed 6	53	17	an error on the right of null
-seed 6	15	5	case: blob
+seed 6	96	32	case: blob
 seed 6	112	37	case: column alone
 seed 6	12	4	case: deeper than 900
 seed 6	120	40	case: division by zero
 seed 6	293	97	case: integer
 seed 6	424	141	case: integer overflow
+seed 6	50	16	case: length of randomblob that is NULL or below 1
 seed 6	51	17	case: literal longer than the limit, text true
 seed 6	513	171	case: null
 seed 6	851	283	case: real
@@ -606,37 +659,40 @@ seed 6	192	64	case: real result that is not finite
 seed 6	3	1	case: refused, argument in a concatenation, which is an integer
 seed 6	12	4	case: refused, argument in arithmetic, which is a blob
 seed 6	5	1	case: refused, argument in arithmetic, which is text
+seed 6	7	2	case: refused, column of type BLOB as the length of randomblob
 seed 6	3	1	case: refused, column of type BLOB in a call of lower
 seed 6	36	12	case: refused, column of type BLOB in arithmetic
 seed 6	3	1	case: refused, column of type INT in a call of lower
 seed 6	3	1	case: refused, column of type INT in a concatenation
 seed 6	3	1	case: refused, column of type INTEGER in a concatenation
+seed 6	22	7	case: refused, column of type REAL as the length of randomblob
 seed 6	5	1	case: refused, column of type REAL in a call of lower
 seed 6	6	2	case: refused, column of type REAL in a concatenation
+seed 6	12	4	case: refused, column of type TEXT as the length of randomblob
 seed 6	42	14	case: refused, column of type TEXT in arithmetic
 seed 6	5	1	case: strftime fails where SQLite's allocator gives room
-seed 6	1261	420	case: text
-seed 6	198	66	case: text or blob longer than the length limit
+seed 6	1551	517	case: text
+seed 6	269	89	case: text or blob longer than the length limit
 seed 6	45	15	case: time outside the range of the date and time functions
-seed 6	562	187	hex of a blob
+seed 6	886	295	hex of a blob
 seed 6	85	28	hex of a blob that is empty
 seed 6	95	31	hex of null
 seed 6	1504	501	hex of text
 seed 6	243	81	hex of text that is empty
 seed 6	17	5	hex: at the limit
-seed 6	37	12	hex: text longer than the length limit
+seed 6	71	23	hex: text longer than the length limit
 seed 6	433	144	integer * integer
 seed 6	5	1	integer * integer: exactly the largest integer
 seed 6	18	6	integer * integer: exactly the smallest integer
 seed 6	237	79	integer * integer: integer overflow
 seed 6	201	67	integer * real
 seed 6	9	3	integer * real: real result that is not finite
-seed 6	172	57	integer + integer
+seed 6	280	93	integer + integer
 seed 6	11	3	integer + integer: exactly the largest integer
 seed 6	15	5	integer + integer: exactly the smallest integer
 seed 6	42	14	integer + integer: integer overflow
 seed 6	209	69	integer + real
-seed 6	190	63	integer - integer
+seed 6	311	103	integer - integer
 seed 6	15	5	integer - integer: exactly the largest integer
 seed 6	10	3	integer - integer: exactly the smallest integer
 seed 6	54	18	integer - integer: integer overflow
@@ -656,9 +712,14 @@ seed 6	100	33	lower of null
 seed 6	976	325	lower of text, ASCII false, changed false
 seed 6	855	285	lower of text, ASCII false, changed true
 seed 6	2194	731	lower of text, ASCII true, changed false
-seed 6	281	93	lower of text, ASCII true, changed true
+seed 6	426	142	lower of text, ASCII true, changed true
 seed 6	26	8	lower: at the limit
 seed 6	23	7	lower: text longer than the length limit
+seed 6	29	9	randomblob of a length below 1
+seed 6	405	135	randomblob of a length from 1
+seed 6	21	7	randomblob of null
+seed 6	31	10	randomblob: at the limit
+seed 6	37	12	randomblob: text longer than the length limit
 seed 6	199	66	real * integer
 seed 6	16	5	real * integer: real result that is not finite
 seed 6	664	221	real * real
@@ -688,15 +749,15 @@ seed 6	31	10	strftime: text longer than the length limit
 seed 6	45	15	strftime: time outside the range
 seed 6	26	8	the smallest integer / a negative integer other than -1
 seed 6	33	11	|| of two empty texts
-seed 6	19829	6609	|| of two texts
-seed 6	4010	1336	|| with an empty text
+seed 6	19961	6653	|| of two texts
+seed 6	4018	1339	|| with an empty text
 seed 6	370	123	|| with null
 seed 6	25	8	||: an error on the right of null
 seed 6	42	14	||: at the limit
 seed 6	56	18	||: text longer than the length limit
 seed 7	139	46	* with null
 seed 7	138	46	+ with null
-seed 7	258	86	- of integer
+seed 7	354	118	- of integer
 seed 7	68	22	- of integer: integer overflow
 seed 7	68	22	- of null
 seed 7	341	113	- of real
@@ -705,52 +766,59 @@ seed 7	109	36	- with null
 seed 7	108	36	/ with null
 seed 7	365	121	a fused multiply and add would differ
 seed 7	54	18	an error on the right of null
-seed 7	7	2	case: blob
+seed 7	83	27	case: blob
 seed 7	97	32	case: column alone
 seed 7	25	8	case: deeper than 900
 seed 7	120	40	case: division by zero
 seed 7	287	95	case: integer
 seed 7	420	140	case: integer overflow
+seed 7	63	21	case: length of randomblob that is NULL or below 1
 seed 7	52	17	case: literal longer than the limit, text true
 seed 7	476	158	case: null
 seed 7	809	269	case: real
 seed 7	31	10	case: real -0.0
 seed 7	201	67	case: real 0.0
 seed 7	184	61	case: real result that is not finite
+seed 7	8	2	case: refused, argument as the length of randomblob, which is a blob
+seed 7	5	1	case: refused, argument as the length of randomblob, which is a real
 seed 7	6	2	case: refused, argument in a concatenation, which is a blob
 seed 7	8	2	case: refused, argument in arithmetic, which is a blob
 seed 7	4	1	case: refused, argument in arithmetic, which is text
+seed 7	14	4	case: refused, column of type BLOB as the length of randomblob
 seed 7	4	1	case: refused, column of type BLOB in a call of lower
 seed 7	7	2	case: refused, column of type BLOB in a concatenation
 seed 7	50	16	case: refused, column of type BLOB in arithmetic
 seed 7	3	1	case: refused, column of type INTEGER in a concatenation
+seed 7	32	10	case: refused, column of type REAL as the length of randomblob
 seed 7	3	1	case: refused, column of type REAL in a call of hex
 seed 7	3	1	case: refused, column of type REAL in a call of lower
 seed 7	5	1	case: refused, column of type REAL in a concatenation
+seed 7	13	4	case: refused, column of type TEXT as the length of randomblob
 seed 7	45	15	case: refused, column of type TEXT in arithmetic
+seed 7	7	2	case: refused, real as the length of randomblob
 seed 7	7	2	case: strftime fails where SQLite's allocator gives room
-seed 7	1329	443	case: text
-seed 7	194	64	case: text or blob longer than the length limit
+seed 7	1581	527	case: text
+seed 7	262	87	case: text or blob longer than the length limit
 seed 7	53	17	case: time outside the range of the date and time functions
-seed 7	971	323	hex of a blob
+seed 7	1251	417	hex of a blob
 seed 7	185	61	hex of a blob that is empty
 seed 7	73	24	hex of null
 seed 7	2365	788	hex of text
 seed 7	444	148	hex of text that is empty
 seed 7	11	3	hex: at the limit
-seed 7	28	9	hex: text longer than the length limit
+seed 7	56	18	hex: text longer than the length limit
 seed 7	384	128	integer * integer
 seed 7	6	2	integer * integer: exactly the largest integer
 seed 7	21	7	integer * integer: exactly the smallest integer
 seed 7	209	69	integer * integer: integer overflow
 seed 7	198	66	integer * real
 seed 7	15	5	integer * real: real result that is not finite
-seed 7	182	60	integer + integer
+seed 7	272	90	integer + integer
 seed 7	17	5	integer + integer: exactly the largest integer
 seed 7	9	3	integer + integer: exactly the smallest integer
 seed 7	56	18	integer + integer: integer overflow
 seed 7	196	65	integer + real
-seed 7	196	65	integer - integer
+seed 7	300	100	integer - integer
 seed 7	19	6	integer - integer: exactly the largest integer
 seed 7	8	2	integer - integer: exactly the smallest integer
 seed 7	71	23	integer - integer: integer overflow
@@ -770,9 +838,14 @@ seed 7	95	31	lower of null
 seed 7	1415	471	lower of text, ASCII false, changed false
 seed 7	1521	507	lower of text, ASCII false, changed true
 seed 7	2005	668	lower of text, ASCII true, changed false
-seed 7	421	140	lower of text, ASCII true, changed true
+seed 7	562	187	lower of text, ASCII true, changed true
 seed 7	35	11	lower: at the limit
 seed 7	29	9	lower: text longer than the length limit
+seed 7	27	9	randomblob of a length below 1
+seed 7	356	118	randomblob of a length from 1
+seed 7	36	12	randomblob of null
+seed 7	20	6	randomblob: at the limit
+seed 7	40	13	randomblob: text longer than the length limit
 seed 7	210	70	real * integer
 seed 7	15	5	real * integer: real result that is not finite
 seed 7	3	1	real * integer: subnormal, not zero
@@ -802,15 +875,15 @@ seed 7	32	10	strftime: text longer than the length limit
 seed 7	53	17	strftime: time outside the range
 seed 7	20	6	the smallest integer / a negative integer other than -1
 seed 7	45	15	|| of two empty texts
-seed 7	27052	9017	|| of two texts
-seed 7	5593	1864	|| with an empty text
+seed 7	27173	9057	|| of two texts
+seed 7	5604	1868	|| with an empty text
 seed 7	319	106	|| with null
 seed 7	22	7	||: an error on the right of null
-seed 7	60	20	||: at the limit
+seed 7	61	20	||: at the limit
 seed 7	66	22	||: text longer than the length limit
 seed 8	143	47	* with null
 seed 8	158	52	+ with null
-seed 8	292	97	- of integer
+seed 8	393	131	- of integer
 seed 8	65	21	- of integer: integer overflow
 seed 8	86	28	- of null
 seed 8	368	122	- of real
@@ -819,20 +892,25 @@ seed 8	191	63	- with null
 seed 8	116	38	/ with null
 seed 8	384	128	a fused multiply and add would differ
 seed 8	74	24	an error on the right of null
-seed 8	12	4	case: blob
+seed 8	88	29	case: blob
 seed 8	95	31	case: column alone
 seed 8	19	6	case: deeper than 900
 seed 8	127	42	case: division by zero
 seed 8	283	94	case: integer
 seed 8	460	153	case: integer overflow
+seed 8	57	19	case: length of randomblob that is NULL or below 1
 seed 8	62	20	case: literal longer than the limit, text true
 seed 8	511	170	case: null
 seed 8	817	272	case: real
 seed 8	26	8	case: real -0.0
 seed 8	204	68	case: real 0.0
 seed 8	183	61	case: real result that is not finite
+seed 8	3	1	case: refused, argument as the length of randomblob, which is a blob
+seed 8	4	1	case: refused, argument as the length of randomblob, which is a real
+seed 8	5	1	case: refused, argument as the length of randomblob, which is text
 seed 8	5	1	case: refused, argument in arithmetic, which is a blob
 seed 8	11	3	case: refused, argument in arithmetic, which is text
+seed 8	15	5	case: refused, column of type BLOB as the length of randomblob
 seed 8	4	1	case: refused, column of type BLOB in a call of lower
 seed 8	9	3	case: refused, column of type BLOB in a concatenation
 seed 8	36	12	case: refused, column of type BLOB in arithmetic
@@ -840,20 +918,23 @@ seed 8	3	1	case: refused, column of type INT in a call of hex
 seed 8	4	1	case: refused, column of type INT in a call of lower
 seed 8	4	1	case: refused, column of type INT in a concatenation
 seed 8	4	1	case: refused, column of type INTEGER in a concatenation
+seed 8	22	7	case: refused, column of type REAL as the length of randomblob
 seed 8	3	1	case: refused, column of type REAL in a call of lower
 seed 8	7	2	case: refused, column of type REAL in a concatenation
+seed 8	20	6	case: refused, column of type TEXT as the length of randomblob
 seed 8	27	9	case: refused, column of type TEXT in arithmetic
+seed 8	5	1	case: refused, real as the length of randomblob
 seed 8	5	1	case: strftime fails where SQLite's allocator gives room
-seed 8	1276	425	case: text
-seed 8	161	53	case: text or blob longer than the length limit
+seed 8	1544	514	case: text
+seed 8	226	75	case: text or blob longer than the length limit
 seed 8	58	19	case: time outside the range of the date and time functions
-seed 8	840	280	hex of a blob
+seed 8	1139	379	hex of a blob
 seed 8	148	49	hex of a blob that is empty
 seed 8	94	31	hex of null
 seed 8	1990	663	hex of text
 seed 8	329	109	hex of text that is empty
-seed 8	8	2	hex: at the limit
-seed 8	33	11	hex: text longer than the length limit
+seed 8	9	3	hex: at the limit
+seed 8	64	21	hex: text longer than the length limit
 seed 8	398	132	integer * integer
 seed 8	8	2	integer * integer: exactly the largest integer
 seed 8	15	5	integer * integer: exactly the smallest integer
@@ -861,12 +942,12 @@ seed 8	255	85	integer * integer: integer overflow
 seed 8	217	72	integer * real
 seed 8	11	3	integer * real: real result that is not finite
 seed 8	5	1	integer * real: subnormal, not zero
-seed 8	191	63	integer + integer
+seed 8	288	96	integer + integer
 seed 8	13	4	integer + integer: exactly the largest integer
 seed 8	8	2	integer + integer: exactly the smallest integer
 seed 8	63	21	integer + integer: integer overflow
 seed 8	209	69	integer + real
-seed 8	182	60	integer - integer
+seed 8	307	102	integer - integer
 seed 8	14	4	integer - integer: exactly the largest integer
 seed 8	7	2	integer - integer: exactly the smallest integer
 seed 8	68	22	integer - integer: integer overflow
@@ -886,9 +967,14 @@ seed 8	83	27	lower of null
 seed 8	1058	352	lower of text, ASCII false, changed false
 seed 8	1198	399	lower of text, ASCII false, changed true
 seed 8	2260	753	lower of text, ASCII true, changed false
-seed 8	343	114	lower of text, ASCII true, changed true
+seed 8	488	162	lower of text, ASCII true, changed true
 seed 8	28	9	lower: at the limit
 seed 8	28	9	lower: text longer than the length limit
+seed 8	36	12	randomblob of a length below 1
+seed 8	375	125	randomblob of a length from 1
+seed 8	21	7	randomblob of null
+seed 8	26	8	randomblob: at the limit
+seed 8	34	11	randomblob: text longer than the length limit
 seed 8	209	69	real * integer
 seed 8	14	4	real * integer: real result that is not finite
 seed 8	665	221	real * real
@@ -916,8 +1002,8 @@ seed 8	28	9	strftime: text longer than the length limit
 seed 8	58	19	strftime: time outside the range
 seed 8	19	6	the smallest integer / a negative integer other than -1
 seed 8	36	12	|| of two empty texts
-seed 8	23018	7672	|| of two texts
-seed 8	4692	1564	|| with an empty text
+seed 8	23131	7710	|| of two texts
+seed 8	4704	1568	|| with an empty text
 seed 8	375	125	|| with null
 seed 8	25	8	||: an error on the right of null
 seed 8	33	11	||: at the limit

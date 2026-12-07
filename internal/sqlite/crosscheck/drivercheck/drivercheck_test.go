@@ -35,6 +35,8 @@ import (
 	"maragu.dev/s4ql/internal/sql/token"
 	"maragu.dev/s4ql/internal/sqlite/clockvfs"
 	"maragu.dev/s4ql/internal/sqlite/crosscheck/mattnclock"
+	"maragu.dev/s4ql/internal/sqlite/crosscheck/mattnrandom"
+	"maragu.dev/s4ql/internal/sqlite/fixedrandom"
 	"maragu.dev/s4ql/internal/store/s3test"
 )
 
@@ -1829,15 +1831,22 @@ func (p *pair) stepRuns(src string, c call, supported bool, runs [][]any) (outco
 
 // clock of a pair, which both sides read for strftime: the wall clock of the host of the pair's
 // instances of s4ql, which is the production host in all else, and the clock of the VFS that the
-// pair's SQLite opens its databases through.
+// pair's SQLite opens its databases through. Its random bytes are those of [fixedrandom.Fill], which
+// mattn's randomblob gives too, as [mattnrandom.Register] makes it.
 type clock struct {
 	host.Host
 	at  atomic.Pointer[time.Time]
 	vfs *clockvfs.VFS
 }
 
+// Random as [host.Host] describes, with the bytes of [fixedrandom.Fill].
+func (c *clock) Random(p []byte) {
+	fixedrandom.Fill(p)
+}
+
 // newClock at a fixed time, whose VFS is closed when the test ends, after the cleanups that were
-// registered later, such as those of the databases opened through it.
+// registered later, such as those of the databases opened through it. It registers the randomblob of
+// [mattnrandom] for every connection of mattn.
 //
 // The clock goes back only, from that time: an instance of s4ql must see no time pass on its wall
 // clock, nor more than on its monotonic clock, which is the production host's. The time is long
@@ -1848,6 +1857,7 @@ func newClock(tb testing.TB) *clock {
 	start := time.Date(2001, 2, 3, 4, 5, 6, 789_123_456, time.UTC)
 	vfs, err := mattnclock.New(start)
 	is.NotError(tb, err)
+	is.NotError(tb, mattnrandom.Register())
 	tb.Cleanup(func() { is.NotError(tb, vfs.Close()) })
 	c := &clock{Host: host.New(), vfs: vfs}
 	c.set(start)
@@ -3890,8 +3900,9 @@ func (p *pair) justifyUpsert(src string, s *stmt.Insert, args []any, e *expr.Err
 // before the call, where the documented rule evaluates the operator, as [stmttest.UpsertQuirkQuery]
 // gives the query: of the operator of the evaluation error e, of its kind, or, for a nil e, of any
 // operator, of any kind of [stmttest.EvaluationKinds]; and whether e, if not nil, is at an operator
-// of the statement. The rule evaluates an operator without a column, also inside an expression with
-// one, before the insert, and one with a column only on the row of a conflict. The queries of a row
+// of the statement. The rule evaluates an operator without a column and without a call of
+// randomblob, also inside an expression with one, before the insert, and any other only on the row
+// of a conflict. The queries of a row
 // write, so they run as [upsertProbe] runs them, and SQLite's count of changes is set back after
 // them, as [keepChanges] says.
 func (p *pair) upsertQuirk(src string, s *stmt.Insert, columns []stmttest.TableColumn, args []any, e *expr.Error, o runner) (quirk, at bool) {
@@ -3904,10 +3915,10 @@ func (p *pair) upsertQuirk(src string, s *stmt.Insert, columns []stmttest.TableC
 	defer keepChanges(tb, o)()
 	bound := boundArgs(args)
 	key := upsertKey(columns)
-	// The rule evaluates an operator with a column only on a conflict, where SQLite takes the proposed
-	// row, which the rule checks before it computes such an operator.
+	// The rule evaluates an operator with a column or a call of randomblob only on a conflict, where
+	// SQLite takes the proposed row, which the rule checks before it computes such an operator.
 	conflict := false
-	if slices.ContainsFunc(sites, func(site stmttest.ArithmeticSite) bool { return site.Root.HasColumn() }) {
+	if slices.ContainsFunc(sites, func(site stmttest.ArithmeticSite) bool { return site.Root.PerRow() }) {
 		q, qArgs := stmttest.UpsertConflictQuery(s, src, key, bound)
 		_, inserted, failed := upsertProbe(tb, o, q, qArgs)
 		conflict = failed == "" && inserted == 0
@@ -3921,7 +3932,7 @@ func (p *pair) upsertQuirk(src string, s *stmt.Insert, columns []stmttest.TableC
 				}
 				at, kinds = true, []error{e.Kind}
 			}
-			if !conflict && n.HasColumn() {
+			if !conflict && n.PerRow() {
 				continue
 			}
 			for _, kind := range kinds {
@@ -4735,6 +4746,41 @@ var sequences = map[string][]step{
 		{callCommit, "", "commit"},
 		{callExec, "update t4 set s = '%d'; select strftime(s) from t4", ""},
 		{callQuery, "select k, s from t4", `query: columns "k,s" of types "INT,TEXT", rows ["int64:1" "string:%d"] ["int64:2" "string:%d"]`},
+	},
+	// randomblob, whose bytes both sides take from one stream, a pure function of the length of the
+	// blob, in every place of a statement, the lengths of NULL and below 1, which s4ql fails where
+	// SQLite gives one byte, and the forms that s4ql refuses.
+	"randomblob": {
+		{callExec, "create table t5 (k int primary key, n int, b blob, h text not null default '') strict, without rowid", "exec: 0 affected, last insert id 0"},
+		{callExec, "create index t5_b on t5 (b)", "exec: 0 affected, last insert id 0"},
+		{callExec, "insert into t5 (k, n) values (1, 4)", "exec: 1 affected, last insert id 0"},
+		{callExec, "insert into t5 (k, n) values (2, null)", "exec: 1 affected, last insert id 0"},
+		{callExec, "insert into t5 (k, n) values (3, 16)", "exec: 1 affected, last insert id 0"},
+		{callQuery, "select randomblob(16) as b, 'm_' || lower(hex(randomblob(16))) as id", ""},
+		{callExec, "update t5 set b = randomblob(n), h = 'm_' || lower(hex(randomblob(16))) where n is not null", "exec: 2 affected, last insert id 0"},
+		{callQuery, "select k, hex(b) from t5 where b = randomblob(n)", ""},
+		{callQueryRow, "select k from t5 where k = 1 and b = randomblob(4)", `query row: row ["int64:1"]`},
+		{callQueryArgument, "select hex(randomblob(?)) as x", ""},
+		{callPrepareQuery, "select hex(randomblob(k)) as x, k from t5 order by x desc", ""},
+		{callPrepareExecRuns, "update t5 set b = randomblob(? + 1) where k = 1", ""},
+		{callExecArgument, "update t5 set b = randomblob(?) where k = 3", "exec with an argument: 1 affected, last insert id 0"},
+		{callExec, "insert into t5 (k, n) values (1, 0) on conflict (k) do update set b = randomblob(excluded.n + 2) where b <> randomblob(4)", "exec: 1 affected, last insert id 0"},
+		{callQuery, "select k from t5 where k = (select k from t5 where b = randomblob(2))", `query: columns "k" of types "INT", rows ["int64:1"]`},
+		{callQuery, "select k from t5 where exists (select k from t5 where b = randomblob(1))", ""},
+		{callQuery, "select k, randomblob(n) from t5 order by k", ""},
+		{callExec, "update t5 set b = randomblob(n - 4)", ""},
+		{callQuery, "select randomblob(0)", "query: query failed with s4ql: not supported: length of randomblob below 1 (at offset 18)"},
+		{callQuery, "select random()", "query: query failed with s4ql: not supported: random other than randomblob (at offset 7)"},
+		{callQuery, "select randomblob(2.5)", "query: query failed with s4ql: not supported: real as the length of randomblob (at offset 18)"},
+		{callQuery, "select randomblob(h) from t5", "query: query failed with s4ql: not supported: column of type TEXT as the length of randomblob (at offset 18)"},
+		{callExec, "insert into t5 (k, b) values (4, randomblob(4))", "exec: exec failed with s4ql: not supported: function call (at offset 33)"},
+		{callBegin, "", "begin"},
+		{callExec, "update t5 set b = randomblob(8) where k = 2", "exec: 1 affected, last insert id 0"},
+		{callBeside, "select hex(b) from t5", ""},
+		{callQueryOpen, "select k, randomblob(4) as r from t5", ""},
+		{callExec, "delete from t5 where b = randomblob(8)", ""},
+		{callCommit, "", "commit"},
+		{callQuery, "select k, hex(b), h from t5", ""},
 	},
 	// Expressions and aliases in the select list, which [pair.checkListed] judges.
 	"the select list": {
@@ -7758,6 +7804,19 @@ func FuzzSequence(f *testing.F) {
 			src = fmt.Sprintf(form, "t1", "v1", 1)
 		}
 		f.Add(t1+fuzzSeparator+src, []byte{0, byte(i)}, i%2 == 0)
+	}
+	// IN and NOT IN of a list: with an argument, with literals, as a value, with an element that fails,
+	// and refused; each text with its call, from [calls].
+	for i, seed := range []struct {
+		texts []string
+		cs    []byte
+	}{
+		{[]string{"insert into t1 values (1)", "insert into t1 values (2)", "select * from t1 where v1 in (?, 2)", "select * from t1 where v1 in (1, 2)"}, []byte{0, 0, 7, 1}},
+		{[]string{"insert into t1 values (1)", "update t1 set v1 = v1 + 10 where v1 not in (2, null) returning *", "update t1 set v1 = v1 + 10 where v1 not in (?, 3) returning *"}, []byte{0, 1, 8}},
+		{[]string{"insert into t1 values (3)", "select v1 in (1, 3), v1 not in (?) from t1", "delete from t1 where v1 in (3, v1 / 0)"}, []byte{0, 7, 0}},
+		{[]string{"select * from t1 where v1 in ()", "select * from t1 where v1 in ('1')", "select * from t1 where v1 in (v1 + 1, 'a')"}, []byte{1, 1, 3}},
+	} {
+		f.Add(strings.Join(append([]string{t1}, seed.texts...), fuzzSeparator), append([]byte{0}, seed.cs...), i%2 == 1)
 	}
 	w := newWorld(f)
 	f.Fuzz(func(t *testing.T, texts string, cs []byte, pinned bool) {

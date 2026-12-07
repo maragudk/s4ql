@@ -22,13 +22,19 @@ import (
 // infinite or underflows, a product whose sum or difference is zero or next to it where a fused
 // instruction would give another result, and integers above 2^53 with reals. One case in 25 has a
 // text or a blob as an operand, from a column or an argument, and one in 40 is a column alone. The
-// third case is a tree of text, as [generator.textCase] says.
+// third case is a tree of text, as [generator.textCase] says. Every ninth call gives a case of
+// randomblob, as [generator.randomblobCase] says, beside the others, which it leaves as they were.
 type generator struct {
 	r *rand.Rand
 	// t is the source of the cases of strftime, apart from r, so that they leave the other cases as
-	// they were; [generator.strftimeCase] swaps it with r while it writes one. cases counts the cases.
+	// they were; [generator.strftimeCase] swaps it with r while it writes one. cases counts the cases
+	// but those of randomblob.
 	t     *rand.Rand
 	cases int
+	// u is the source of the cases of randomblob, as t is of strftime, and calls counts the calls of
+	// [generator.next].
+	u     *rand.Rand
+	calls int
 	// at is the time of the statement of the case.
 	at int64
 	b  strings.Builder
@@ -58,7 +64,7 @@ const (
 
 // newGenerator of the seed.
 func newGenerator(seed uint64) *generator {
-	return &generator{r: rand.New(rand.NewPCG(seed, 0x5e4a)), t: rand.New(rand.NewPCG(seed, 0x5f71))}
+	return &generator{r: rand.New(rand.NewPCG(seed, 0x5e4a)), t: rand.New(rand.NewPCG(seed, 0x5f71)), u: rand.New(rand.NewPCG(seed, 0x6b1b))}
 }
 
 // gnode of a tree of the [generator]: an operator, or a leaf, of no kind, whose text, a literal, a
@@ -86,6 +92,9 @@ func (g *generator) next() exprCase {
 	g.row = make([]*s4qlpb.Value, len(schema))
 	g.args = nil
 	g.limit, g.nullIn, g.deep, g.at = 0, nullInNumber, false, 0
+	if g.calls++; g.calls%9 == 0 {
+		return g.randomblobCase()
+	}
 	if g.cases++; g.cases%6 == 0 {
 		return g.strftimeCase()
 	}
@@ -124,7 +133,8 @@ func (g *generator) done() exprCase {
 	return exprCase{src: g.b.String(), row: g.row, args: g.args, limit: g.limit, at: g.at}
 }
 
-// strftimeCase of the generator, every sixth case, from its own source: a call of strftime, alone,
+// strftimeCase of the generator, every sixth case other than [generator.randomblobCase], from its
+// own source: a call of strftime, alone,
 // in lower or hex, beside a text in ||, of a format in ||, of a format that strftime writes, or of
 // NULL, with 'now' one time in two, at a time that is often an edge: a multiple of 1/1024 of a day,
 // at which %J has a tie, a Julian day number below 3, a second below 10, or a time outside the
@@ -190,6 +200,81 @@ func (g *generator) strftimeCase() exprCase {
 	fill(root)
 	g.writeText(root, false, false, false)
 	return g.done()
+}
+
+// randomblobCase of the generator, every ninth call, from its own source: a call of randomblob,
+// alone, in hex, in lower of hex, or so beside a text in ||, as goqite writes its ids, with a length
+// limit from 30 to 429 bytes, so that no case allocates much. Its length is often an edge: the limit
+// or one more, 0, a negative integer, the smallest or the largest integer, or NULL, and one time in
+// twelve a real, text, or a blob, which s4ql refuses; and otherwise from 1 to 40. The length is a
+// leaf, or for a small integer a sum, a difference, or a negation, and a real is now and then the sum
+// of an integer and a real.
+func (g *generator) randomblobCase() exprCase {
+	g.r, g.u = g.u, g.r
+	defer func() { g.r, g.u = g.u, g.r }()
+	g.limit = 30 + g.r.IntN(400)
+	var v *s4qlpb.Value
+	switch g.r.IntN(12) {
+	case 0:
+		v = integer(int64(g.limit + g.r.IntN(2)))
+	case 1:
+		v = integer([]int64{0, -1 - g.r.Int64N(100), math.MinInt64, math.MaxInt64}[g.r.IntN(4)])
+	case 2:
+		v = null()
+	case 3:
+		v = []*s4qlpb.Value{float(0.5 + float64(g.r.IntN(40))), text("16"), blob([]byte("16"))}[g.r.IntN(3)]
+	default:
+		v = integer(1 + g.r.Int64N(40))
+	}
+	length := &gnode{value: v}
+	i, small := v.GetInteger(), v.HasInteger() && v.GetInteger() > -1000 && v.GetInteger() < 1000
+	switch n := g.r.IntN(4); {
+	case small && n == 0:
+		x := g.r.Int64N(20) - 5
+		length = &gnode{kind: stmt.ExprAdd, operands: []*gnode{{value: integer(x)}, {value: integer(i - x)}}}
+	case small && n == 1:
+		x := g.r.Int64N(20) + 1
+		length = &gnode{kind: stmt.ExprSubtract, operands: []*gnode{{value: integer(i + x)}, {value: integer(x)}}}
+	case small && n == 2:
+		length = &gnode{kind: stmt.ExprNegate, operands: []*gnode{{value: integer(-i)}}}
+	case v.HasReal() && n == 0:
+		x := 1 + g.r.Int64N(10)
+		length = &gnode{kind: stmt.ExprAdd, operands: []*gnode{{value: integer(x)}, {value: float(v.GetReal() - float64(x))}}}
+	}
+	call := &gnode{kind: stmt.ExprCall, function: stmt.FuncRandomblob, operands: []*gnode{length}}
+	hex := &gnode{kind: stmt.ExprCall, function: stmt.FuncHex, operands: []*gnode{call}}
+	root := call
+	switch g.r.IntN(5) {
+	case 0:
+		root = hex
+	case 1:
+		root = &gnode{kind: stmt.ExprCall, function: stmt.FuncLower, operands: []*gnode{hex}}
+	case 2:
+		root = &gnode{kind: stmt.ExprConcat, operands: []*gnode{{value: text("m_")}, {kind: stmt.ExprCall, function: stmt.FuncLower, operands: []*gnode{hex}}}}
+	case 3:
+		root = &gnode{kind: stmt.ExprConcat, operands: []*gnode{hex, {value: text(g.textOf(g.shortLength()))}}}
+	}
+	g.writeText(root, false, false, false)
+	return g.done()
+}
+
+// writeLength of n, the length of randomblob, a leaf or an operator of leaves, whose literals are
+// integers from 1 only, as the pass takes them as the length, and as operands of arithmetic any
+// number.
+func (g *generator) writeLength(n *gnode) {
+	if !n.leaf() {
+		g.write(n, 0, false)
+		return
+	}
+	v := n.value
+	switch k := g.r.IntN(5); {
+	case k < 2 && v.HasInteger() && v.GetInteger() >= 1:
+		g.literal(v)
+	case k < 4 && g.column(v):
+	default:
+		g.b.WriteString("?")
+		g.args = append(g.args, v)
+	}
 }
 
 // format of strftime at random: with a limit, two times in three a text of x before a specifier,
@@ -854,6 +939,11 @@ func (g *generator) writeText(n *gnode, inConcat, right, inHex bool) {
 			name = strings.ToUpper(name)
 		}
 		g.b.WriteString(name + "(")
+		if n.function == stmt.FuncRandomblob {
+			g.writeLength(n.operands[0])
+			g.b.WriteString(")")
+			return
+		}
 		g.writeText(n.operands[0], false, false, n.function == stmt.FuncHex)
 		if n.function == stmt.FuncStrftime && g.r.IntN(2) == 0 {
 			g.b.WriteString([]string{", 'now'", ", 'NOW'", ",'Now'"}[g.r.IntN(3)])

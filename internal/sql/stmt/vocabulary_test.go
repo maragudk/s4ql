@@ -74,6 +74,8 @@ var allowed = map[string]bool{
 
 	"Subquery": true, "Subquery.LParen": true, "Subquery.Select": true, "Subquery.RParen": true,
 	"Exists": true, "Exists.Exists": true, "Exists.LParen": true, "Exists.Select": true, "Exists.RParen": true,
+	"InList": true, "InList.X": true, "InList.Not": true, "InList.In": true, "InList.LParen": true, "InList.List": true,
+	"InList.Commas": true, "InList.RParen": true,
 
 	"Paren": true, "Paren.LParen": true, "Paren.X": true, "Paren.RParen": true,
 

@@ -1,18 +1,22 @@
 // Package expr evaluates a [stmt.Expression] over the values of a row and the arguments of a
 // statement: the arithmetic +, -, *, and / on integers and reals, and - before an operand; the
-// concatenation || of text; the functions lower and hex; and, as the whole expression, a comparison
-// and a test for NULL, which give the integer 1 or 0, or NULL. For every expression it gives the
-// value that SQLite gives, bit for bit and of the same type, or an error, and never another value.
+// concatenation || of text; the functions lower, hex, strftime, and randomblob; and, as the whole
+// expression, a comparison, a test for NULL, and IN and NOT IN of a list, which give the integer 1
+// or 0, or NULL. For every expression it gives the
+// value that SQLite gives, bit for bit and of the same type, or an error, and never another value;
+// for randomblob, a blob of the length that SQLite gives, of bytes from the [Env] of the statement.
 //
 // An expression is checked once, before any row is read, by [Check], which finds its columns and
 // refuses one of a type that its place does not take: text or a blob in arithmetic, a number or a
-// blob in a concatenation or as the argument of lower, and a number as the argument of hex; and
+// blob in a concatenation or as the argument of lower, a number as the argument of hex, and
+// anything but an integer as the length of randomblob; and
 // operands of two types in a comparison, by the rule of exact types. Once the arguments of the
 // statement are known, [Program.Bind] refuses an argument of such a type in the same way, and gives
 // the type of the result. [Bound.Eval] then computes the value for a row, or gives an
 // [*Error]: for an integer overflow, a division by zero, or a real result that is not finite, where
 // SQLite gives a real, NULL, or an infinity; and for a text longer than the length limit, where
-// SQLite fails too. Arithmetic allocates nothing; an operation that makes new text allocates it.
+// SQLite fails too; and for a length of randomblob that is NULL or below 1, where SQLite gives one
+// byte. Arithmetic allocates nothing; an operation that makes new text or a blob allocates it.
 package expr
 
 import (
@@ -23,6 +27,7 @@ import (
 	"math/bits"
 	"strings"
 	"time"
+	"unsafe"
 
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/stmt"
@@ -42,7 +47,8 @@ const (
 	// TypeText is an expression whose every value is text or NULL: a concatenation, a call, or a
 	// column of type TEXT alone.
 	TypeText
-	// TypeBlob is an expression whose every value is a blob or NULL: a column of type BLOB alone.
+	// TypeBlob is an expression whose every value is a blob or NULL: a column of type BLOB alone, or
+	// a call of randomblob.
 	TypeBlob
 )
 
@@ -96,6 +102,8 @@ const (
 	placeHex
 	// placeStrftime is the format of strftime, which takes text.
 	placeStrftime
+	// placeLength is the length of randomblob, which takes an integer.
+	placeLength
 	// placeCompare is an operand of a comparison or of a test for NULL, which takes every type, and a
 	// literal NULL.
 	placeCompare
@@ -112,6 +120,8 @@ func (p place) String() string {
 		return "in a call of hex"
 	case placeStrftime:
 		return "in a call of strftime"
+	case placeLength:
+		return "as the length of randomblob"
 	case placeCompare:
 		return "in a comparison"
 	case placeRoot:
@@ -127,6 +137,8 @@ func (p place) takes(t Type) bool {
 		return t == TypeText
 	case placeHex:
 		return t == TypeText || t == TypeBlob
+	case placeLength:
+		return t == TypeInteger
 	case placeRoot, placeCompare:
 		return true
 	}
@@ -134,7 +146,7 @@ func (p place) takes(t Type) bool {
 }
 
 // placeOf the operands of a node of the kind k and the function f, which [Program.add] has checked
-// to be lower, hex, or strftime for a call.
+// to be lower, hex, strftime, or randomblob for a call.
 func placeOf(k stmt.ExpressionKind, f stmt.Function) place {
 	switch {
 	case k == stmt.ExprConcat:
@@ -143,9 +155,11 @@ func placeOf(k stmt.ExpressionKind, f stmt.Function) place {
 		return placeLower
 	case k == stmt.ExprCall && f == stmt.FuncStrftime:
 		return placeStrftime
+	case k == stmt.ExprCall && f == stmt.FuncRandomblob:
+		return placeLength
 	case k == stmt.ExprCall:
 		return placeHex
-	case k == stmt.ExprCompare || k == stmt.ExprIsNull:
+	case k == stmt.ExprCompare || k == stmt.ExprIsNull || k == stmt.ExprIn:
 		return placeCompare
 	}
 	return placeArithmetic
@@ -156,7 +170,7 @@ type node struct {
 	kind stmt.ExpressionKind
 	// function of a call.
 	function stmt.Function
-	// op of a comparison or a test for NULL.
+	// op of a comparison, a test for NULL, or IN of a list.
 	op stmt.Operator
 	// place of the node.
 	place place
@@ -167,8 +181,11 @@ type node struct {
 	// typ of a column: [TypeInteger], [TypeReal], [TypeText], or [TypeBlob].
 	typ Type
 	// left and right operands of an operator, as indexes in the nodes. A negation and a call have a
-	// left one only, and nothing reads them for another node.
+	// left one only, and nothing reads them for another node. IN has the operand before it as its
+	// left one, and its elements in list.
 	left, right int32
+	// list of the elements of IN, as indexes in the nodes, in the order of the text.
+	list []int32
 	// span of the node in the text of the statement.
 	span stmt.Span
 }
@@ -260,7 +277,8 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column) (in
 		case stmt.Blob:
 			n.value = blobValue(string(v))
 		}
-		if _, null := e.Value.(stmt.Null); null != (p == placeCompare && n.value.Null()) || !p.takes(n.value.Type()) {
+		if _, null := e.Value.(stmt.Null); null != (p == placeCompare && n.value.Null()) || !p.takes(n.value.Type()) ||
+			p == placeLength && int64(n.value.bits) < 1 {
 			return 0, internalError("a literal of %T %v", e.Value, p)
 		}
 	case stmt.ExprParameter:
@@ -286,7 +304,7 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column) (in
 	case stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprConcat:
 		operands = 2
 	case stmt.ExprCall:
-		if len(e.Operands) != 1 || e.Function != stmt.FuncLower && e.Function != stmt.FuncHex && e.Function != stmt.FuncStrftime {
+		if len(e.Operands) != 1 || e.Function < stmt.FuncLower || e.Function > stmt.FuncRandomblob {
 			return 0, internalError("a call of function %v with %v operands", int(e.Function), len(e.Operands))
 		}
 		n.function = e.Function
@@ -302,6 +320,13 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column) (in
 		if e.Kind == stmt.ExprIsNull {
 			operands = 1
 		}
+	case stmt.ExprIn:
+		// The pass gives IN as the whole value of a result column only, with one element or more.
+		if p != placeRoot || e.Operator != stmt.OpIn && e.Operator != stmt.OpNotIn || len(e.Operands) < 2 {
+			return 0, internalError("%v of the operator %v with %v operands %v", e.Kind, int(e.Operator), len(e.Operands), p)
+		}
+		n.op = e.Operator
+		operands = len(e.Operands)
 	default:
 		return 0, internalError("an expression of kind %v", int(e.Kind))
 	}
@@ -309,9 +334,13 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column) (in
 		return 0, internalError("%v with %v operands", e.Kind, len(e.Operands))
 	}
 	if operands > 0 {
-		// The pass never puts text in arithmetic, nor arithmetic in a concatenation or a call.
-		text := e.Kind == stmt.ExprConcat || e.Kind == stmt.ExprCall
-		if text && p == placeArithmetic || !text && p != placeArithmetic && p != placeRoot && p != placeCompare {
+		// The pass never puts text in arithmetic or the length of randomblob, nor arithmetic in a
+		// concatenation or a call but randomblob, nor randomblob where a blob is not taken.
+		blob := e.Kind == stmt.ExprCall && e.Function == stmt.FuncRandomblob
+		text := !blob && (e.Kind == stmt.ExprConcat || e.Kind == stmt.ExprCall)
+		number := p == placeArithmetic || p == placeLength
+		if text && number || blob && !p.takes(TypeBlob) ||
+			!text && !blob && !number && p != placeRoot && p != placeCompare {
 			return 0, internalError("%v %v", nodeName(e.Kind, e.Function), p)
 		}
 	}
@@ -322,7 +351,16 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column) (in
 			return 0, err
 		}
 	}
-	if operands > 1 {
+	switch {
+	case e.Kind == stmt.ExprIn:
+		for _, o := range e.Operands[1:] {
+			j, err := x.add(o, operandPlace, columns)
+			if err != nil {
+				return 0, err
+			}
+			n.list = append(n.list, j)
+		}
+	case operands > 1:
 		if n.right, err = x.add(e.Operands[1], operandPlace, columns); err != nil {
 			return 0, err
 		}
@@ -353,10 +391,10 @@ func (x *Program) hasParameter() bool {
 	return false
 }
 
-// readsTime reports whether x has a call of strftime, which reads the time of the statement.
-func (x *Program) readsTime() bool {
+// calls reports whether x has a call of the function f.
+func (x *Program) calls(f stmt.Function) bool {
 	for _, n := range x.nodes {
-		if n.kind == stmt.ExprCall && n.function == stmt.FuncStrftime {
+		if n.kind == stmt.ExprCall && n.function == f {
 			return true
 		}
 	}
@@ -375,11 +413,15 @@ func (x *Program) Type() (Type, bool) {
 // operand is NULL, which only an argument is for every row, or else [TypeReal] if an operand is a
 // real, and [TypeInteger] otherwise; that of a concatenation, of lower, and of strftime [TypeNull]
 // if an operand is NULL, and [TypeText] otherwise; and that of hex [TypeText], since hex(NULL) is
-// the empty text; and that of a comparison [TypeNull] if an operand is NULL, and [TypeInteger]
-// otherwise, and that of a test for NULL [TypeInteger]. The error is a refusal for the first
-// parameter, in the order of the text, whose argument is of a type that its place does not take, or
-// else for a comparison of operands of two sorts that do not meet, as [sort.meets] says: "text
-// compared with an integer".
+// the empty text; that of randomblob [TypeBlob], since it is never NULL; and that of a comparison
+// [TypeNull] if an operand is NULL, and [TypeInteger] otherwise, and that of a test for NULL
+// [TypeInteger]; and that of IN [TypeNull] if the operand before it is NULL or every element is,
+// and [TypeInteger] otherwise. The error is a refusal for the first parameter, in the order of the text, whose
+// argument is of a type that its place does not take, or else for a length of randomblob of
+// arithmetic of a real, at the length, as "real as the length of randomblob", or else for a
+// comparison of operands of two sorts that do not meet, as [sort.meets] says: "text compared with
+// an integer", at the comparison, or for the first element of IN, in the order of the text, whose
+// sort does not meet that of the operand before IN, at IN, as for a comparison of the two.
 func (x *Program) typeOf(args []*s4qlpb.Value) (Type, error) {
 	types := make([]Type, len(x.nodes))
 	for i, n := range x.nodes {
@@ -419,11 +461,30 @@ func (x *Program) typeOf(args []*s4qlpb.Value) (Type, error) {
 			}
 		case stmt.ExprCall:
 			types[i] = TypeText
-			if n.function != stmt.FuncHex && types[n.left] == TypeNull {
+			switch {
+			case n.function == stmt.FuncRandomblob && types[n.left] == TypeReal:
+				// SQLite takes the integer part of a real as the length.
+				return 0, &stmt.NotSupportedError{What: "real as the length of randomblob", Offset: x.nodes[n.left].span.Start}
+			case n.function == stmt.FuncRandomblob:
+				types[i] = TypeBlob
+			case n.function != stmt.FuncHex && types[n.left] == TypeNull:
 				types[i] = TypeNull
 			}
 		case stmt.ExprIsNull:
 			types[i] = TypeInteger
+		case stmt.ExprIn:
+			l := x.sortOf(n.left, types)
+			null := true
+			for _, j := range n.list {
+				if r := x.sortOf(j, types); !l.meets(r) {
+					return 0, &stmt.NotSupportedError{What: fmt.Sprintf("%v compared with %v", l, r), Offset: n.span.Start}
+				}
+				null = null && types[j] == TypeNull
+			}
+			types[i] = TypeInteger
+			if types[n.left] == TypeNull || null {
+				types[i] = TypeNull
+			}
 		case stmt.ExprCompare:
 			l, r := x.sortOf(n.left, types), x.sortOf(n.right, types)
 			if !l.meets(r) {
@@ -509,7 +570,17 @@ func (x *Program) sortOf(i int32, types []Type) sort {
 	return sortNumber
 }
 
-// Bound is a [Program] with the arguments of its statement and the length limit, from
+// Env of a statement: what its expressions read beyond their rows and its arguments. Either
+// function may be nil for an expression that does not call it, as [Program.Bind] says.
+type Env struct {
+	// Now gives the time of the statement, which every call of strftime reads.
+	Now func() time.Time
+	// Random fills p with random bytes, at each call of randomblob, for each row. It keeps no
+	// reference to p after it returns, since the blob of the call is p.
+	Random func(p []byte)
+}
+
+// Bound is a [Program] with the arguments of its statement, the length limit, and the [Env], from
 // [Program.Bind]. The zero Bound is not bound, and its [Bound.Eval] fails.
 type Bound struct {
 	x     *Program
@@ -518,21 +589,26 @@ type Bound struct {
 	limit int
 	// now is the time of the statement, as a Julian day number times 86,400,000.
 	now int64
+	// random fills the bytes of a call of randomblob.
+	random func(p []byte)
 }
 
 // Bind the arguments args of the statement to x, by the numbers of its parameters, which count from
 // 1, with the length limit, the largest text or blob in bytes that SQLite makes, which must be
 // positive, and which Bind takes as SQLite does: a limit below 30 as 30, and one above
-// 1,000,000,000 as 1,000,000,000; and with now, which gives the time of the statement that every
-// call of strftime reads, to the millisecond, rounded down, as SQLite reads the clock of the
-// system. It gives the [Bound], or the [stmt.NotSupportedError] for the first parameter of x, in
+// 1,000,000,000 as 1,000,000,000; and with the env of the statement, whose Now gives the time of the
+// statement that every call of strftime reads, to the millisecond, rounded down, as SQLite reads the
+// clock of the system, and whose Random gives the bytes of every call of randomblob. It gives the
+// [Bound], or the [stmt.NotSupportedError] for the first parameter of x, in
 // the order of the text, whose argument is of a type that its place does not take: "argument 2 in
 // arithmetic, which is text" or "argument 2 in arithmetic, which is a blob" for an operand of
 // arithmetic; "argument 2 in a concatenation, which is an integer", "..., which is a real", or
 // "..., which is a blob" for an operand of ||, and the same "in a call of lower" or "in a call of
 // strftime" for the argument of lower or the format of strftime; and "argument 2 in a call of hex,
-// which is an integer" or "..., which is a real" for the argument of hex; or the refusal of a
-// comparison of two types, as [Check] gives it. Then it gives an [*Error] of the kind [ErrTooLong]
+// which is an integer" or "..., which is a real" for the argument of hex; "argument 2 as the length
+// of randomblob, which is a real", "..., which is text", or "..., which is a blob" for the length of
+// randomblob, whose argument may be NULL, which [Bound.Eval] refuses; or a refusal of the length of
+// randomblob or of a comparison of two types, as [Check] gives it. Then it gives an [*Error] of the kind [ErrTooLong]
 // for the first literal, in the order of the text, that is a text or a blob longer than the limit:
 // SQLite fails for such a text with `string or blob too big`, where it computes the literal, and
 // reads such a blob as NULL. Bound holds args, which must not change while it is used. The
@@ -540,9 +616,10 @@ type Bound struct {
 // an error that the result is not finite or a value, and a text or a blob longer than the limit,
 // which SQLite refuses when it binds it, gives the error of the first operation that makes a text
 // longer than the limit, or NULL. An expression without a parameter takes any args, also nil, and
-// allocates nothing. Bind calls now once, after every refusal and error, if x has a call of
-// strftime, and not otherwise; now may be nil for an x without one.
-func (x *Program) Bind(args []*s4qlpb.Value, limit int, now func() time.Time) (Bound, error) {
+// allocates nothing. Bind calls env.Now once, after every refusal and error, if x has a call of
+// strftime, and not otherwise; env.Now may be nil for an x without one, and env.Random for an x
+// without a call of randomblob. Bind never calls env.Random.
+func (x *Program) Bind(args []*s4qlpb.Value, limit int, env Env) (Bound, error) {
 	switch {
 	case len(x.nodes) == 0:
 		return Bound{}, internalError("a program that is not checked")
@@ -562,12 +639,15 @@ func (x *Program) Bind(args []*s4qlpb.Value, limit int, now func() time.Time) (B
 			return Bound{}, &Error{Kind: ErrTooLong, Op: n.kind, Span: n.span}
 		}
 	}
-	b := Bound{x: x, args: args, typ: typ, limit: limit}
-	if x.readsTime() {
-		if now == nil {
+	b := Bound{x: x, args: args, typ: typ, limit: limit, random: env.Random}
+	if x.calls(stmt.FuncRandomblob) && env.Random == nil {
+		return Bound{}, internalError("a call of randomblob without random bytes")
+	}
+	if x.calls(stmt.FuncStrftime) {
+		if env.Now == nil {
 			return Bound{}, internalError("a call of strftime without the time of the statement")
 		}
-		b.now = julianMillis(now())
+		b.now = julianMillis(env.Now())
 	}
 	return b, nil
 }
@@ -590,7 +670,10 @@ func (b Bound) Type() Type {
 //
 // A comparison is an operator too: NULL if an operand is NULL, and else the integer 1 or 0, with
 // numbers compared by their value and text and blobs by their bytes. A test for NULL computes its
-// operand, and is 1 or 0, never NULL.
+// operand, and is 1 or 0, never NULL. IN computes the operand before it and then every element, in
+// the order of the text, also after one that is equal, so that an error of any of them comes; it is
+// 1 if the operand equals an element, as = compares them, and else NULL if the operand or an element
+// is NULL, and else 0. NOT IN is 0 for 1, 1 for 0, and NULL for NULL.
 //
 // || joins the bytes of its operands; lower changes the ASCII letters A to Z to a to z and leaves
 // every other byte as it is, as SQLite does without ICU; and hex writes each byte of a blob, or of
@@ -598,6 +681,11 @@ func (b Bound) Type() Type {
 // is an [ErrTooLong] where SQLite gives `string or blob too big`: a concatenation longer than the
 // limit, lower of a text as long as the limit or longer, and hex of a text or a blob at least half
 // as long as the limit, since SQLite allocates one byte more than the result.
+//
+// randomblob computes its length, then fills a new blob of that many bytes from the [Env], at each
+// call: an [ErrRandomLength] for a length that is NULL or below 1, where SQLite gives one byte, and an
+// [ErrTooLong] for a length above the limit, before anything is allocated, where SQLite gives
+// `string or blob too big`.
 //
 // Arithmetic allocates nothing but an error, and so does a text operation whose result is one of its
 // operands or empty: a concatenation with the empty text, lower of a text without an upper-case
@@ -640,6 +728,8 @@ func (b Bound) evalNode(i int32, row []*s4qlpb.Value) (Value, error) {
 			return b.hex(n, row)
 		case stmt.FuncStrftime:
 			return b.strftime(n, row)
+		case stmt.FuncRandomblob:
+			return b.randomblob(n, row)
 		case stmt.FuncLower:
 		default:
 			return Value{}, internalError("a call of function %v", int(n.function))
@@ -660,6 +750,8 @@ func (b Bound) evalNode(i int32, row []*s4qlpb.Value) (Value, error) {
 			return Value{}, err
 		}
 		return truth(v.Null() == (n.op == stmt.OpIsNull)), nil
+	case stmt.ExprIn:
+		return b.in(n, row)
 	}
 	l, err := b.evalNode(n.left, row)
 	if err != nil {
@@ -762,6 +854,65 @@ func (b Bound) strftime(n *node, row []*s4qlpb.Value) (Value, error) {
 		return Value{}, &Error{Kind: ErrTooLong, Op: n.kind, Function: n.function, Span: n.span}
 	}
 	return textValue(s), nil
+}
+
+// randomblob of the length, the argument of the call n, on the row: a new blob of that many bytes
+// from the random bytes of the [Env], or an [ErrRandomLength] or an [ErrTooLong], as [Bound.Eval]
+// says. The length is checked against the limit before the blob is allocated.
+func (b Bound) randomblob(n *node, row []*s4qlpb.Value) (Value, error) {
+	v, err := b.evalNode(n.left, row)
+	length := int64(v.bits)
+	switch {
+	case err != nil:
+		return Value{}, err
+	case v.kind == kindNull, v.kind == kindInteger && length < 1:
+		return Value{}, &Error{Kind: ErrRandomLength, Op: n.kind, Function: n.function, Span: n.span}
+	case v.kind != kindInteger:
+		return Value{}, internalError("a length of randomblob of type %v", v.Type())
+	case length > int64(b.limit):
+		// SQLite refuses a length above the limit before it allocates, with no byte for a NUL.
+		return Value{}, &Error{Kind: ErrTooLong, Op: n.kind, Function: n.function, Span: n.span}
+	}
+	p := make([]byte, length)
+	b.random(p)
+	// p is never written again, so the blob may share its bytes, as a string never changes.
+	return blobValue(unsafe.String(unsafe.SliceData(p), len(p))), nil
+}
+
+// in gives IN or NOT IN of the node n on the row, as [Bound.Eval] says.
+func (b Bound) in(n *node, row []*s4qlpb.Value) (Value, error) {
+	x, err := b.evalNode(n.left, row)
+	if err != nil {
+		return Value{}, err
+	}
+	found, null := false, x.Null()
+	for _, j := range n.list {
+		v, err := b.evalNode(j, row)
+		switch {
+		case err != nil:
+			return Value{}, err
+		case v.Null():
+			null = true
+		case !x.Null() && !found:
+			if found, err = equal(x, v); err != nil {
+				return Value{}, err
+			}
+		}
+	}
+	switch {
+	case found:
+		return truth(n.op == stmt.OpIn), nil
+	case null:
+		return Value{}, nil
+	}
+	return truth(n.op == stmt.OpNotIn), nil
+}
+
+// equal reports whether the values l and r, neither NULL and of the same type, are equal, as
+// [compare] compares them for =.
+func equal(l, r Value) (bool, error) {
+	v, err := compare(&node{op: stmt.OpEqual}, l, r)
+	return v.bits == 1, err
 }
 
 // truth of b as SQLite gives it: the integer 1 for true, and 0 for false.

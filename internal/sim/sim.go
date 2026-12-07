@@ -73,6 +73,7 @@ package sim
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"math"
@@ -434,6 +435,12 @@ func (s *Scheduler) Uint64() uint64 {
 	return s.world.Uint64()
 }
 
+// Random fills p with the next bytes from the seed, from the sequence that [Scheduler.Uint64] draws
+// from.
+func (s *Scheduler) Random(p []byte) {
+	s.world.Random(p)
+}
+
 // Buggify as [host.Host] describes, under [Options.Buggify].
 func (s *Scheduler) Buggify(ctx context.Context, site string) bool {
 	return s.world.Buggify(ctx, site)
@@ -723,6 +730,18 @@ func (i *Instance) Uint64() uint64 {
 	i.s.mu.Lock()
 	defer i.s.mu.Unlock()
 	return i.s.rng.Uint64()
+}
+
+// Random fills p with the next bytes from the seed of the run, eight bytes of each number that
+// [Instance.Uint64] would draw, the least significant first, and the first bytes of the last one.
+func (i *Instance) Random(p []byte) {
+	i.s.mu.Lock()
+	defer i.s.mu.Unlock()
+	for len(p) > 0 {
+		var b [8]byte
+		binary.LittleEndian.PutUint64(b[:], i.s.rng.Uint64())
+		p = p[copy(p, b[:]):]
+	}
 }
 
 // Buggify as [host.Host] describes, under [Options.Buggify]. Whether a point is on holds for the run,

@@ -21,6 +21,30 @@ import (
 // the engine refuses as s4ql's rules say, which SQLite would run: see [pair.checkListed].
 const excusedListedRefusal = "a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules"
 
+// effectiveLengthLimit of an oracle length limit, SQLite's default of 1,000,000,000 where it is 0.
+func effectiveLengthLimit(limit int) int {
+	const defaultLimit = 1_000_000_000
+	if limit <= 0 {
+		return defaultLimit
+	}
+	return min(max(limit, 30), defaultLimit)
+}
+
+// listedNeed is the number of rows of the select list that [pair.listedGiven] needs from SQLite:
+// the passing rows before the first failure in codes, capped by limit when it is non-negative.
+func listedNeed(codes []string, limit int64) int {
+	n := len(codes)
+	if limit >= 0 && int64(n) > limit {
+		n = int(limit)
+	}
+	for i := range n {
+		if codes[i] != "null" {
+			return i
+		}
+	}
+	return n
+}
+
 // listedStatement reports whether s is one that [pair.checkListed] judges: a select whose select list
 // has a value or an alias, or a select, an update, or a delete with EXISTS.
 func listedStatement(s stmt.Statement) bool {
@@ -323,7 +347,7 @@ func (p *pair) listedOutcome(c stmttest.Call, s stmt.Statement, args []any, a an
 		p.count("listed: a literal or an argument too long")
 		return ""
 	}
-	if f, err := stmttest.ConstantFailure(s, args, o.limit, p.walkQuery(nil)); err != nil {
+	if f, err := stmttest.ConstantFailure(s, args, effectiveLengthLimit(o.limit), p.walkQuery(nil)); err != nil {
 		t.Fatalf("%q: %v", c.Src, err)
 	} else if f != nil {
 		if !gave(a, f) {
@@ -399,7 +423,7 @@ func (p *pair) listedOutcome(c stmttest.Call, s stmt.Statement, args []any, a an
 	}
 	if sel, ok := flat.(*stmt.Select); ok {
 		if a.access != nil || c.Query || !sel.HasTable() {
-			return p.listedRows(c, sel, args, a)
+			return p.listedRows(c, sel, args, a, true)
 		}
 		return p.listedExec(c, sel, args, a, map[bool]*instance{false: p.i, true: p.other}[other])
 	}
@@ -443,8 +467,8 @@ func hasExistsAt(s stmt.Statement, j int) bool {
 // arguments args, on SQLite's state before the call: the texts of the values that it may give, as
 // [oracle.run] writes them, and the failures that it may give instead. An EXISTS gives 1, 0, or a
 // failure, as [stmttest.ExistsWalk] walks it forward, as every subquery reads, by the access that the
-// model chooses for its select, or by every row where the instance's path is forced or the model
-// chooses none. A scalar
+// model chooses for its select, or, where the instance's path is forced, by the access of that path,
+// as [pair.forcedAccess] gives it, and by every row where neither gives one. A scalar
 // subquery gives what [subqueryFound] finds, or [engine.ErrSubqueryRows] where it finds two rows;
 // where that is not known, nil for both, which judges nothing.
 func (p *pair) subqueryOutcomes(c stmttest.Call, s stmt.Statement, j int, q stmt.Select, args []any, other bool) ([]string, []stmttest.Failure) {
@@ -452,7 +476,7 @@ func (p *pair) subqueryOutcomes(c stmttest.Call, s stmt.Statement, j int, q stmt
 	t.Helper()
 	if !hasExistsAt(s, j) {
 		if !q.Limited() || stmttest.BoundValue(q.Limit, args) != int64(0) {
-			if f, err := stmttest.ConstantFailure(&q, args, o.limit, p.walkQuery(nil)); err != nil {
+			if f, err := stmttest.ConstantFailure(&q, args, effectiveLengthLimit(o.limit), p.walkQuery(nil)); err != nil {
 				t.Fatalf("%q: the constants of subquery %v: %v", c.Src, j+1, err)
 			} else if f != nil {
 				return nil, []stmttest.Failure{*f}
@@ -474,11 +498,16 @@ func (p *pair) subqueryOutcomes(c stmttest.Call, s stmt.Statement, j int, q stmt
 	table, columns := o.columns(t, q.Table.Value)
 	_, indexes := o.tableIndexes(t, table, columns)
 	access := stmttest.WriteAccess{Columns: columns, Indexes: indexes, Access: stmttest.Access{Full: true}}
-	forced := map[bool]*instance{false: p.i, true: p.other}[other].e.Forced()
-	if a, ok := p.modelAccess(&stmt.Select{Table: q.Table, Where: q.Where}, args); ok && !forced {
+	e := map[bool]*instance{false: p.i, true: p.other}[other].e
+	sel := &stmt.Select{Table: q.Table, Where: q.Where}
+	if e.Forced() {
+		if a, ok := p.forcedAccess(sel, args, e.ForcedPath()); ok {
+			access = a
+		}
+	} else if a, ok := p.modelAccess(sel, args); ok {
 		access = a
 	}
-	found, f, err := stmttest.ExistsWalk(&access, &stmt.Select{Table: q.Table, Where: q.Where, Limit: q.Limit}, args, o.limit, p.walkQuery(nil))
+	found, f, err := stmttest.ExistsWalk(&access, &stmt.Select{Table: q.Table, Where: q.Where, Limit: q.Limit}, args, effectiveLengthLimit(o.limit), p.walkQuery(nil))
 	switch {
 	case err != nil:
 		t.Fatalf("%q: the walk of subquery %v: %v", c.Src, j+1, err)
@@ -490,13 +519,35 @@ func (p *pair) subqueryOutcomes(c stmttest.Call, s stmt.Statement, j int, q stmt
 	return []string{"0"}, nil
 }
 
+// forcedAccess of the select sel, of a table and a WHERE, with the arguments args, on an engine that
+// forces the path: the access that the engine's path gives it, as [engine.PathAccessOf] says, forward,
+// and true; or false where it gives none, as for a select without WHERE, which reads every row.
+func (p *pair) forcedAccess(sel *stmt.Select, args []any, path engine.Path) (stmttest.WriteAccess, bool) {
+	t, o := p.t, p.o
+	t.Helper()
+	table, columns := o.columns(t, sel.Table.Value)
+	if columns == nil {
+		return stmttest.WriteAccess{}, false
+	}
+	cis, indexes := o.tableIndexes(t, table, columns)
+	text, bound := stmttest.SelectText(sel, args, "")
+	path.Forward, path.Backward = true, false
+	got, ok := engine.PathAccessOf(text, createTableOf(table, columns), cis, values(bound), path)
+	if !ok {
+		return stmttest.WriteAccess{}, false
+	}
+	a := accessOf(got)
+	guard, ok := rangeOf(columns, indexes, a)
+	return stmttest.WriteAccess{Columns: columns, Indexes: indexes, Access: a, Range: guard}, ok
+}
+
 // scalarSubqueryTooBig reports whether the scalar subquery q, of the index j, of the call c with
 // the arguments args fails with `string or blob too big` from a text expression with a column in
 // its WHERE before it finds its rows, as the engine reads q by its access.
 func (p *pair) scalarSubqueryTooBig(c stmttest.Call, j int, q stmt.Select, args []any, other bool) bool {
 	t, o := p.t, p.o
 	t.Helper()
-	if o.limit == 0 || q.Limited() && stmttest.BoundValue(q.Limit, args) == int64(0) {
+	if q.Limited() && stmttest.BoundValue(q.Limit, args) == int64(0) {
 		return false
 	}
 	table, columns := o.columns(t, q.Table.Value)
@@ -563,7 +614,7 @@ func (p *pair) scalarSubqueryTooBig(c stmttest.Call, j int, q stmt.Select, args 
 	if len(rangeConds) > 0 {
 		rangeText = " where " + strings.Join(rangeConds, " and ")
 	}
-	rw := stmttest.NewRowWalk(o.limit)
+	rw := stmttest.NewRowWalk(effectiveLengthLimit(o.limit))
 	where, whereArgs := rw.Where(q.Where, args)
 	walked := o.unlimited(t, "select "+where+" from "+stmttest.Quote(table)+rangeText+" order by "+strings.Join(by, ", "), slices.Concat(whereArgs, rangeArgs)...)
 	if walked.err != "" {
@@ -699,13 +750,39 @@ func (o *oracle) columnNames(t testing.TB, src string) string {
 // reports no access: as [pair.listedRows] does with the access of the same call through
 // [engine.Conn.Query] on i, which changes nothing, read forward or backward, either of which i may
 // draw for each call, or, where the access delivers an ORDER BY, in its one direction.
+//
+// An instance without a connection, which cannot run the call again, takes the model's access in place of the query's, where its engine reads by the rules' path; where
+// it forces another, an evaluation error must be one that SQLite's rows show, and a success is taken.
 func (p *pair) listedExec(c stmttest.Call, f *stmt.Select, args []any, a answer, i *instance) string {
 	p.t.Helper()
-	queried := i.queryValues(c.Src, values(c.Args))
-	if queried.access == nil {
-		return fmt.Sprintf("the query of the same call reports no access, and gives %v", queried)
+	var access engine.Access
+	switch {
+	case i.c == nil && i.e.Forced():
+		p.count("listed: loose, an exec of a select on a forced path")
+		if a.err == evaluationError {
+			return p.justifyListed(f, args, a.eval)
+		}
+		return ""
+	case i.c == nil:
+		modelled, ok := p.modelEngineAccess(f, args)
+		if !ok {
+			p.count("listed: loose, an exec of a select whose access the model does not take")
+			if a.err == evaluationError {
+				return p.justifyListed(f, args, a.eval)
+			}
+			return ""
+		}
+		access = modelled
+	default:
+		queried := i.queryValues(c.Src, values(c.Args))
+		if queried.access == nil {
+			return fmt.Sprintf("the query of the same call reports no access, and gives %v", queried)
+		}
+		if failure := p.checkAccess(f, args, queried); failure != "" {
+			return failure
+		}
+		access = *queried.access
 	}
-	access := *queried.access
 	directions := []bool{false, true}
 	if access.Delivered {
 		directions = []bool{access.Backward}
@@ -715,11 +792,43 @@ func (p *pair) listedExec(c stmttest.Call, f *stmt.Select, args []any, a answer,
 		access.Backward = backward
 		read := a
 		read.access = &access
-		if why = p.listedRows(c, f, args, read); why == "" {
+		if why = p.listedRows(c, f, args, read, false); why == "" {
 			return ""
 		}
 	}
 	return why
+}
+
+// modelEngineAccess of the select f, flat, without subqueries, with the arguments args: the access
+// that the model chooses for it, as [pair.modelAccess] gives it, as [engine.Rows.Access] would give
+// it, forward where it does not deliver an ORDER BY; or every row of a select without WHERE and
+// ORDER BY; and false where the model takes neither.
+func (p *pair) modelEngineAccess(f *stmt.Select, args []any) (engine.Access, bool) {
+	p.t.Helper()
+	if f.Where == nil && f.OrderBy == nil {
+		return engine.Access{Full: true}, true
+	}
+	modelled, ok := p.modelAccess(f, args)
+	if !ok {
+		return engine.Access{}, false
+	}
+	m := modelled.Access
+	bound := func(v any) *s4qlpb.Value {
+		if v == nil {
+			return nil
+		}
+		return values([]any{v})[0]
+	}
+	access := engine.Access{None: m.None, Full: m.Full, Index: m.Index, Lower: bound(m.Lower), Upper: bound(m.Upper), LowerOpen: m.LowerOpen, UpperOpen: m.UpperOpen,
+		Backward: m.Delivered && m.Backward, Delivered: m.Delivered, Sorted: m.Sorted}
+	// A pin of NULL, by IS NULL, is a value of NULL, as [values] gives it.
+	pins := values(m.Pins)
+	if m.Get {
+		access.Point = pins
+	} else {
+		access.Equal = pins
+	}
+	return access, true
 }
 
 // listedRows judges the answer a to the call c of a select, flat, without subqueries, with the
@@ -738,16 +847,17 @@ func (p *pair) listedExec(c stmttest.Call, f *stmt.Select, args []any, a answer,
 //     is given, until the LIMIT has as many rows.
 //
 // The rows that come before a failure, or all of them, must be SQLite's, in that order, and the
-// failure the first that the walk finds. The columns must be SQLite's. A select without FROM gives
-// its one row so. It gives what is wrong with a, or "".
-func (p *pair) listedRows(c stmttest.Call, f *stmt.Select, args []any, a answer) string {
+// failure the first that the walk finds. The columns must be SQLite's. When checkAccess is true,
+// the reported access is checked against the model through [pair.checkAccess]. A select without
+// FROM gives its one row so. It gives what is wrong with a, or "".
+func (p *pair) listedRows(c stmttest.Call, f *stmt.Select, args []any, a answer, checkAccess bool) string {
 	t, o := p.t, p.o
 	t.Helper()
 	limit := int64(-1)
 	if f.Limited() {
 		limit = stmttest.BoundValue(f.Limit, args).(int64)
 	}
-	rw := stmttest.NewRowWalk(o.limit)
+	rw := stmttest.NewRowWalk(effectiveLengthLimit(o.limit))
 	// keyed are the items of the select list that the ORDER BY sorts by through their alias, and keys
 	// their expressions, in the order of the ORDER BY.
 	keyed := map[int]bool{}
@@ -787,11 +897,18 @@ func (p *pair) listedRows(c stmttest.Call, f *stmt.Select, args []any, a answer)
 	results, resultArgs := rw.Values(listed, args)
 	if !f.HasTable() {
 		rows := o.unlimited(t, "select "+results, resultArgs...)
-		want := o.unlimited(t, "select "+strings.Join(texts, ", "), textArgs...)
-		if rows.err != "" || want.err != "" {
-			t.Fatalf("%q: the walk of the select list: %v%v", c.Src, rows.err, want.err)
+		if rows.err != "" {
+			t.Fatalf("%q: the walk of the select list: %v", c.Src, rows.err)
 		}
-		if why := p.listedGiven(c, a, rw, rows.rows, want.rows, limit, false); why != "" {
+		var wantRows []string
+		if listedNeed(rows.rows, limit) > 0 {
+			want := o.unlimited(t, "select "+strings.Join(texts, ", "), textArgs...)
+			if want.err != "" {
+				t.Fatalf("%q: the rows of the select list: %v", c.Src, want.err)
+			}
+			wantRows = want.rows
+		}
+		if why := p.listedGiven(c, a, rw, rows.rows, wantRows, limit, false); why != "" {
 			return why
 		}
 		p.count("listed: a select without FROM")
@@ -801,8 +918,10 @@ func (p *pair) listedRows(c stmttest.Call, f *stmt.Select, args []any, a answer)
 		return "the engine reports no access of a query that failed on no subquery"
 	}
 	// The rows are judged by the access that the engine reports, which must be the model's choice.
-	if failure := p.checkAccess(f, args, a); failure != "" {
-		return failure
+	if checkAccess {
+		if failure := p.checkAccess(f, args, a); failure != "" {
+			return failure
+		}
 	}
 	table, columns := o.columns(t, f.Table.Value)
 	ct := createTableOf(table, columns)
@@ -861,11 +980,15 @@ func (p *pair) listedRows(c stmttest.Call, f *stmt.Select, args []any, a answer)
 			}
 			codes = append(codes, r)
 		}
-		want := o.unlimited(t, "select "+strings.Join(texts, ", ")+from+passing+read, slices.Concat(textArgs, passingArgs)...)
-		if want.err != "" {
-			t.Fatalf("%q: the rows of the select list: %v", c.Src, want.err)
+		var wantRows []string
+		if need := listedNeed(codes, limit); need > 0 {
+			want := o.unlimited(t, "select "+strings.Join(texts, ", ")+from+passing+read+" limit "+fmt.Sprint(need), slices.Concat(textArgs, passingArgs)...)
+			if want.err != "" {
+				t.Fatalf("%q: the rows of the select list: %v", c.Src, want.err)
+			}
+			wantRows = want.rows
 		}
-		return p.listedGiven(c, a, rw, codes, want.rows, limit, true)
+		return p.listedGiven(c, a, rw, codes, wantRows, limit, true)
 	}
 	// The keys of every row that the WHERE holds for, in the order of the access, before any row.
 	keyCodes, keyArgs := rw.Values(keys, args)
@@ -917,11 +1040,15 @@ func (p *pair) listedRows(c stmttest.Call, f *stmt.Select, args []any, a answer)
 	if rows.err != "" {
 		t.Fatalf("%q: the walk of the select list: %v", c.Src, rows.err)
 	}
-	want := o.unlimited(t, "select "+strings.Join(texts, ", ")+from+passing+given, slices.Concat(textArgs, passingArgs, orderArgs)...)
-	if want.err != "" {
-		t.Fatalf("%q: the rows of the select list: %v", c.Src, want.err)
+	var wantRows []string
+	if need := listedNeed(rows.rows, limit); need > 0 {
+		want := o.unlimited(t, "select "+strings.Join(texts, ", ")+from+passing+given+" limit "+fmt.Sprint(need), slices.Concat(textArgs, passingArgs, orderArgs)...)
+		if want.err != "" {
+			t.Fatalf("%q: the rows of the select list: %v", c.Src, want.err)
+		}
+		wantRows = want.rows
 	}
-	if why := p.listedGiven(c, a, rw, rows.rows, want.rows, limit, true); why != "" {
+	if why := p.listedGiven(c, a, rw, rows.rows, wantRows, limit, true); why != "" {
 		return why
 	}
 	p.count("listed: a select sorted by an alias of an expression")
@@ -1259,5 +1386,65 @@ func TestPair_selectList(t *testing.T) {
 			is.Equal(t, "", p.listedExec(stmttest.Call{Src: execSrc}, s.(*stmt.Select), nil, execAns, p.i))
 			is.Equal(t, 1, y["reached: listed: a select sorted by an alias of an expression"])
 		})
+
+		t.Run("listedExec does not fabricate or double-count select read by the access that the model chooses", func(t *testing.T) {
+			t.Run("without a connection (modelled access)", func(t *testing.T) {
+				p, y := newSetUp(t)
+				execSrc := "select a + 0 from t where k = 1"
+				execAns := p.i.execValues(execSrc, nil)
+				is.Equal(t, "", execAns.err)
+				s, err := stmt.Check(execSrc)
+				is.NotError(t, err)
+				sim := *p.i
+				sim.c = nil
+				is.Equal(t, "", p.listedExec(stmttest.Call{Src: execSrc}, s.(*stmt.Select), nil, execAns, &sim))
+				is.Equal(t, 0, y["reached: select read by the access that the model chooses"])
+			})
+
+			t.Run("with a connection on a two-direction fallback", func(t *testing.T) {
+				p, y := newSetUp(t)
+				execSrc := "select a + 0 as e, 1 / b, 9223372036854775807 + b from t order by e"
+				p.i.e.SetPath(engine.Path{Backward: true})
+				execAns := p.i.execValues(execSrc, nil)
+				p.i.e.SetPath(engine.Path{})
+				is.Equal(t, evaluationError, execAns.err)
+				s, err := stmt.Check(execSrc)
+				is.NotError(t, err)
+				is.Equal(t, "", p.listedExec(stmttest.Call{Src: execSrc}, s.(*stmt.Select), nil, execAns, p.i))
+				is.Equal(t, 1, y["reached: select read by the access that the model chooses"])
+				is.Equal(t, 1, y["reached: listed: a select sorted by an alias of an expression"])
+			})
+		})
+	})
+
+	t.Run("should handle SQLite's default 1 GB length limit in listedRows", func(t *testing.T) {
+		for _, limit := range []int{0, 1000} {
+			t.Run(fmt.Sprint("limit ", limit), func(t *testing.T) {
+				p := newPair(t, newInstanceLimited(t, engine.Options{}, nil, limit), tally{})
+				for _, src := range []string{
+					"create table t (k int primary key, a int, b int) strict, without rowid",
+					"create table u (k int primary key, b int) strict, without rowid",
+					"insert into t values (1, 1, 4)",
+					"insert into t values (2, 2, 1000000001)",
+					"insert into u values (1, 1000000001)",
+				} {
+					is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
+				}
+				for _, c := range []stmttest.Call{
+					{Src: "select randomblob(1000000001)", Query: true, Supported: true},
+					{Src: "select randomblob(1000000001)", Query: false, Supported: true},
+					{Src: "select randomblob(1000000001) from t", Query: true, Supported: true},
+					{Src: "select randomblob(1000000001) from t", Query: false, Supported: true},
+					{Src: "select k, randomblob(b) from t order by k", Query: true, Supported: true},
+					{Src: "select a + 0 as e, randomblob(b) from t order by e", Query: true, Supported: true},
+					{Src: "select randomblob(b) as e from t order by e", Query: true, Supported: true},
+					{Src: "select k + 0 from t where randomblob(b) = x'00' order by k", Query: true, Supported: true},
+					{Src: "select k from t where exists (select 1 from u where randomblob(b) = x'00')", Query: true, Supported: true},
+				} {
+					is.Equal(t, "", p.step(c), c.Src)
+					is.Equal(t, tooBig, p.last.err, c.Src)
+				}
+			})
+		}
 	})
 }

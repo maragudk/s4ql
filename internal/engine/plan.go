@@ -231,6 +231,10 @@ type Condition struct {
 	Expression stmt.Expression
 	Operator   stmt.Operator
 	Value      Expr
+	// List holds the elements of [stmt.OpIn] and [stmt.OpNotIn], in the order of the text, each a
+	// literal, a [*Parameter], or an [*Arithmetic], and Value is nil then. It is nil for every other
+	// operator.
+	List       []Expr
 	ValueFirst bool
 }
 
@@ -293,9 +297,10 @@ type Parameter struct {
 
 // Arithmetic is the value of an arithmetic expression of the statement pass: an operator with its
 // operands, or, as the value of an assignment, a column alone, as in `set a = b`. An expression
-// without a column, [stmt.Expression.HasColumn], has one value for each run of the statement; one
-// with a column has one for each row, and its columns are those of the row as it was before the
-// statement.
+// without a column and without a call of randomblob, as [stmt.Expression.PerRow] says, has one value
+// for each run of the statement; one with a column has one for each row, and its columns are those
+// of the row as it was before the statement; and one with a call of randomblob has new bytes at each
+// call, for each row.
 type Arithmetic struct {
 	Expression stmt.Expression
 }
@@ -472,6 +477,10 @@ func conditionsOf(where []stmt.Condition) []Condition {
 		case stmt.OpIsNull, stmt.OpIsNotNull:
 		case stmt.OpExists:
 			condition.Value = &Exists{Number: c.Value.Subquery, Offset: c.Value.Span.Start}
+		case stmt.OpIn, stmt.OpNotIn:
+			for _, e := range c.List {
+				condition.List = append(condition.List, term(e))
+			}
 		default:
 			condition.Value = term(c.Value)
 		}
@@ -691,7 +700,7 @@ func formatSet(set []Assignment) string {
 }
 
 // formatConditions of a filter or of DO UPDATE: each the side that it tests, its operator, and its
-// value, if it has one, with "and" between two.
+// value, if it has one, or the elements of IN in parentheses, with "and" between two.
 func formatConditions(conditions []Condition) string {
 	var b strings.Builder
 	for i, c := range conditions {
@@ -709,6 +718,16 @@ func formatConditions(conditions []Condition) string {
 		fmt.Fprint(&b, tested, " ", c.Operator)
 		if c.Value != nil {
 			fmt.Fprint(&b, " ", formatExpr(c.Value))
+		}
+		if c.List != nil {
+			b.WriteString(" (")
+			for i, e := range c.List {
+				if i > 0 {
+					b.WriteString(", ")
+				}
+				b.WriteString(formatExpr(e))
+			}
+			b.WriteString(")")
 		}
 	}
 	return b.String()
@@ -806,6 +825,12 @@ func formatArithmetic(e stmt.Expression) string {
 		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Operator, " ", formatArithmetic(e.Operands[1]), ")")
 	case stmt.ExprIsNull:
 		return fmt.Sprint(formatArithmetic(e.Operands[0]), " ", e.Operator)
+	case stmt.ExprIn:
+		list := make([]string, len(e.Operands)-1)
+		for i, o := range e.Operands[1:] {
+			list[i] = formatArithmetic(o)
+		}
+		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Operator, " (", strings.Join(list, ", "), "))")
 	}
 	panic(fmt.Sprintf("engine: an expression of kind %v", int(e.Kind)))
 }

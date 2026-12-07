@@ -78,6 +78,14 @@ func UpsertClause(c stmt.Conflict) ([]stmt.Assignment, []stmt.Condition) {
 	var where []stmt.Condition
 	for _, cond := range c.Where {
 		cond.Value.Expression = upsertExpression(cond.Value.Expression)
+		if cond.List != nil {
+			list := make([]stmt.Term, len(cond.List))
+			for i, e := range cond.List {
+				e.Expression = upsertExpression(e.Expression)
+				list[i] = e
+			}
+			cond.List = list
+		}
 		if e := upsertExpression(cond.Expression); e.Kind == stmt.ExprColumn {
 			cond.Column, cond.Expression = e.Column, stmt.Expression{}
 		} else {
@@ -128,8 +136,9 @@ func UpsertSites(c stmt.Conflict) []ArithmeticSite {
 		add(a.Value.Expression, ArithmeticSite{Set: i, Where: -1})
 	}
 	for j, cond := range c.Where {
-		add(cond.Expression, ArithmeticSite{Set: -1, Where: j})
-		add(cond.Value.Expression, ArithmeticSite{Set: -1, Where: j})
+		for _, side := range sidesOf(cond) {
+			add(side, ArithmeticSite{Set: -1, Where: j})
+		}
 	}
 	return sites
 }
@@ -149,7 +158,7 @@ func UpsertSites(c stmt.Conflict) []ArithmeticSite {
 // it in a savepoint that it rolls back.
 func UpsertQuirkQuery(s *stmt.Insert, src, key string, site ArithmeticSite, n stmt.Expression, kind error, args []any) (string, []any) {
 	condition, bound := Quirk(n, kind, args)
-	if !n.HasColumn() {
+	if !n.PerRow() {
 		return "select 1 where " + condition, bound
 	}
 	guard := s.Conflict.Where

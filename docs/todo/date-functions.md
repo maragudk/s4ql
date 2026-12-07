@@ -66,7 +66,6 @@ Each refusal below has a message of its own and comes before any value is comput
 - `date`, `time`, `datetime`, `julianday`, `unixepoch`, and `timediff`.
 - `current_timestamp`, `current_date`, and `current_time`.
 - `strftime` in a `default`, which is the next piece of work, `default` of an expression; in `values`; and in an index.
-- Randomness, `randomblob`, which stays agreed and not built ([expressions.md](expressions.md)).
 - The generated workload of `stmttest` writes no `strftime` yet. The driver check now compares it exactly, so `TestGenerated` could take it.
 - `core.leftLocked` (`internal/core/core.go`) subtracts two wall times with `time.Time.Sub`, which saturates at about -292 years, and then subtracts from the lease, which overflows. The driver check's clock reaches it, going back from 2001 to the year 1; the result falls to `retrySoon`, so it does nothing today.
 
