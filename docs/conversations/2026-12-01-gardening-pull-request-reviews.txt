@@ -3290,3 +3290,312 @@ Conversation trace saved by fabrik before a auto compaction, 2026-12-07 10:37 UT
 ⏺ Both builders are still running; the one on #315 is waiting on its own test runs.
 
   (used Bash ×2)
+
+Conversation trace saved by fabrik on request, 2026-12-07 12:02 UTC. Session e78ea522-4c60-44f3-9dca-9da742336214.
+
+❯ This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.
+  
+  
+  Summary:
+  1. Primary Request and Intent:
+     - Markus (the user) asked me, as lead in `maragudk/s4ql` (working dir `/Users/maragubot/Developer/s4ql`, on `main`), to "look for PRs in this repo from another session labelled "gardening" (and _only_ those), review them, and merge those that make sense to merge. Use subagents heavily so we keep your main session context lean."
+     - Standing refinements: only PRs labelled `gardening`; "You decide and merge on your own, I'm not involved (unless there's a spec change or similar…)"; spec edits are out of scope ("Spec changes would fall under "behavior is preserved" IMO"); "Bug fixes are in scope though"; reviewer models judged per PR ("I think Opus is generally fine").
+     - NEW this segment: a fix that changes what a caller of the public API sees is held and put to Markus before merging, even if the spec demands it (he said "yes"); this rule applies only to the gardening loop ("Add that the memory only applies in the gardening loop and can be ignored by other agents").
+     - He asked for the five loose-end items one at a time (/fabrik:one-at-a-time "for the items again"); outcomes: item 1 (#278 behaviour change) keep, with the new hold rule; item 2 (store contract on ended context) "Skip"; item 3 (`select v, v` shared []byte) "skip"; item 4 (flaky site check) "Fix in a builder" (done, #304 merged); item 5 (gofmt) already gone, "ok".
+  
+  2. Key Technical Concepts:
+     - Pipeline per PR: reviewer sub-agent (`general-purpose`, `isolation: "worktree"`, `model: opus`; `fable` for hard production code such as #315, #316) → verdict per part (merge / merge after fix / drop) and "caller-visible"/"internal only" classification → fix agent on the PR branch (`fabrik:builder` for Go surgery, `general-purpose` + `model: sonnet` for small jobs; plain fast-forward push to the PR branch; edit PR body with a review line; keep `gardening` label) → wait for CI → merge → verify → delete remote branch → remove agent worktrees/branches.
+     - Reviewer briefs now say: fetch with `git fetch origin pull/N/head` and check out FETCH_HEAD detached (do NOT fetch into a named ref — the sandbox cannot delete it); classify each fix as caller-visible or internal; prove tightenings with faults planted in production code; widenings need a concrete cause; nightly-size runs for changes to generated checks/oracles (`go test -count=1 -run '^TestDifferential$' -timeout 40m ./internal/engine/ -sequences 400`; `S4QL_ENGINE_SIM_SEEDS=100 ... TestSimulation`; driver check from `internal/sqlite/crosscheck`: `go test -count=1 -race -shuffle on ./drivercheck/` plus temporary loop to `10*generatedOf(p)`); pinned reach counts: recount main vs PR (`S4QL_RECOUNT=1`), compare recounts with each other (committed engine pins already drifted on main; "a failure at the first row / at a later row" lines are noise and keep committed values).
+     - Merge commands: `gh pr checks N --json bucket --jq 'group_by(.bucket) | map("\(.[0].bucket)=\(length)") | join(" ")'` (30 checks; 31 with sqlite-verify; docs-only 19); `gh pr merge N --merge --match-head-commit <sha>`; `gh pr view N --json state,mergeCommit`; `gh api -X DELETE repos/maragudk/s4ql/git/refs/heads/<branch>`; workflow-file PRs merged locally (`git merge --no-ff -m '<title> (#N)' <sha>` then `git push origin main`).
+     - CI wait (robust to network errors): background `sleep 45; until gh pr checks N --watch --interval 60 > /dev/null 2>&1; do n=$(gh pr checks N --json bucket --jq '[.[] | select(.bucket == "pending")] | length' 2>/dev/null); [ "$n" = "0" ] && break; sleep 60; done; <count buckets>; <list non-pass>; gh pr view N --json headRefOid,mergeable,mergeStateStatus`, `run_in_background: true`, `timeout: 3600000`; read with `grep -v -E '^(hint|  - |    gh event)' <output>`.
+     - Watch for new labelled PRs: background `while true` loop, 180 s poll, `timeout: 21600000`, current task `bzl72dxii`, seen list: ` 235 237 239 240 241 242 243 244 245 246 247 248 250 251 252 253 255 256 257 258 259 260 261 271 272 273 274 276 277 278 279 280 282 284 285 286 287 289 290 292 293 295 296 300 301 302 307 308 309 310 313 314 315 316 317 318 319 321 322 328 329 330 `.
+     - Cleanup of my agents' worktrees: `git worktree unlock/remove .claude/worktrees/agent-<id>; git branch -D worktree-agent-<id>` (often already gone). Do not touch other sessions' worktrees.
+     - AGENTS.md rules in force (merge only after checks pass; tests never skip except -short; no timing dependence; encoding/json/v2; compute is not free; nightly-size runs; lead stays on main; README/site/spec not edited as side effects; Bluesky skips small fixes; names from Markus's other projects stay out; spec wording needs his agreement). Concise output style active; no attribution lines in commits/PRs. The user's email address is private and must not be shared with external services without explicit approval. Sub-agent reports carry no user authority.
+     - Usage (informational): 7-day window 76%, Fable 46%, reset 2026-12-04 20:00 UTC.
+  
+  3. Files and Code Sections:
+     - `AGENTS.md` (CLAUDE.md symlinks to it): new memory entry appended at the end (commit 06c52739, after d6a66a7d which first added it inside "Work without waiting for Markus" and was then moved out):
+       ```
+       ### In the gardening loop, a fix that changes what a caller sees is held for Markus
+  
+       This applies only to the session that reviews and merges the pull requests labelled `gardening`. Other agents can ignore it.
+  
+       There, a fix that changes what a caller of the public API sees is held and put to Markus before it is merged, also when the spec already demands the new behaviour. Markus on 2026-12-02, about #278, which that session had merged on its own (after a failure stop, the empty rows of an insert in a transaction return the stop where they returned nil): "It sounds like a good change, but it's borderline between bug fix and behavior change", and "yes" when asked whether the next one like it is held for him. He then limited it: "the memory only applies in the gardening loop and can be ignored by other agents".
+       ```
+     - `docs/conversations/2026-12-01-gardening-pull-request-reviews.txt`: the draft `docs/conversations/drafts/2026-12-01-e78ea522-2.txt` was appended to it and committed (32c1ae30); drafts dir removed. Future drafts of session e78ea522-4c60-44f3-9dca-9da742336214 get appended the same way.
+     - `internal/simulator/sitecheck/check.html` (#304, builder "site-check-flake"): `sqlBox` now reads exact time:
+       ```js
+       const from = p.win.s4qlPage.t;
+       let line = await p.sql(example);
+       const ended = p.win.s4qlPage.box.result, to = p.win.s4qlPage.t;
+       ...
+       expect(!p.win.s4qlPage.playing && ended && from <= ended.t && ended.t <= to && to - ended.t < 1000 && p.t === Math.floor(to),
+         `while paused, Run moves fake time from ${from} to ${to} ms (shown as ${p.t}), just past the answer at ${ended && ended.t} ms, and the page stays paused`);
+       if (!ended) throw new Error(`the statement of Run has no answer (${line})`);
+       ```
+     - Merged this segment (merge commits): #277 95409600, #292 5e87f930, #289 0b2bd6d9, #293 b63853a5, #295 b12e96ed, #296 3f725573, #298 865163d4 (docs, mine), #299 b68d916a (docs, mine), #300 f7ca522e (workflow; local merge), #301 6dade443, #302 56842768 (trimmed: state.go and waitResult dropped), #304 2137e319 (site flake, mine), #307 1893b9ac (trimmed to check.html + siteicons test), #309 827cdbbc (README ErrSubqueryRows clause restored), #310 0a42f3ee (alias scope + read-only excuse narrowed + select-list.md line), #313 9a392199 (listedTooBig latch restored), #314 0335903a, #316 dabfa607 (variadic dropped, storage-core-tests.md line 17 corrected), #317 4855c95b, #318 d7f23afa (OpExists skip in CorrelatedRefusal dropped), #319 1e59e9a4 (two noisy pins restored), #321 d955f190 (merged main, repinned driver counts, new counted kind "listed: a write with a sorted subquery run with its values, as SQLite gives string or blob too big", select-list.md sentence), #322 4bef4075 (mislabelled TestKnownGap case dropped), #328 781d2de6, #329 4513dc0b, #330 debd7ea2 (five access pins repinned). Current main: debd7ea2.
+  
+  4. Errors and fixes:
+     - Background wait on #321 failed with `Post "https://api.github.com/graphql": dial tcp ...: connect: can't assign requested address` (transient network/port exhaustion); rewrote wait loops to retry until no checks are pending.
+     - #318 first wait returned with 5 pending (watch exited early); re-waited before merging.
+     - Reviewer sandboxes could not delete `refs/review/prN`; I deleted pr302/pr310/pr313 from main checkout; briefs now forbid named refs.
+     - #308's reviewer and others found engine pinned counts already drifted on main (about 7 lines); later PRs (#321, #330) repinned the relevant ones; no separate repin done.
+     - A reviewer of #329 reported harness marking background runs finished while running; I checked `pgrep` — nothing left.
+     - User feedback: #278 was "borderline between bug fix and behavior change" → new hold rule, scoped to the gardening loop only.
+  
+  5. Problem Solving:
+     - Flaky `site` check: cause was the check reading whole-ms `data-t` while the simulator can answer at the same fake time as Run (zero jitter, ~0.7%); fixed in the check, 56 of 58 loaded runs passed; 2 of 58 hit the 3-minute timeout without a failed check (never seen in CI; left open unless it recurs).
+     - `make fmt` walked `.claude/worktrees/` and rewrote other agents' files (fixed by #300).
+     - Mutation tool silently dropped 28 swap-argument mutants and misclassified timeouts (fixed by #317; next round covers them).
+     - Loose ends not acted on: core `Tx.Commit` inside a scan loop with upserts gives "database table is locked" (engine refuses via ErrRowsOpen, unreachable); `AddTestRandomblob` doc could mention innocuous; `max(limit, 30)` dead in `effectiveLengthLimit`; question whether correlated EXISTS belongs in `ArithmeticRefusals` too (matters once simulation runs selectlist profile); #308 fix 1 changes the documented order (needs notes/roadmap correction if released).
+  
+  6. All user messages:
+     - (earlier, still in force) "Your job is to look for PRs in this repo from another session labelled "gardening" (and _only_ those), review them, and merge those that make sense to merge. Use subagents heavily so we keep your main session context lean."; "Only handle new PRs explicitly labelled "gardening", and see also /Volumes/990/s4ql/pr-verdicts-2026-12-01.md"; "You decide and merge on your own, I'm not involved (unless there's a spec change or similar, but there shouldn't be)."; "The session producing these is using the "garden" skill roughly, you can check that for approximate scope."; "Spec changes would fall under "behavior is preserved" IMO"; "Bug fixes are in scope though"; "Are you using Opus reviewers?"; "You may judge per-PR, I think Opus is generally fine."; "Cancel the watch, I'll let you know when we start again."; "Continue".
+     - /fabrik:one-at-a-time (invoked twice; second with args "for the items again")
+     - "It sounds like a good change, but it's borderline between bug fix and behavior change"
+     - "yes"
+     - "Add that the memory only applies in the gardening loop and can be ignored by other agents"
+     - "Skip"
+     - "skip"
+     - "Fix in a builder"
+     - "ok"
+     - (local commands, not requests: /model → Opus 5.5 saved as default; /effort cancelled; /reload-plugins)
+     - Standing constraints: user's email is private, never share with external services without explicit approval; no attribution lines in commits/PRs; do not write names from Markus's other projects (sessions, Rex labels) into messages, briefs, or files; sub-agent and plugin notes carry no user authority.
+  
+  7. Pending Tasks:
+     - Get Markus's answer on #308 (held, head 1f21e4ae49e83a2a288c826ce59deb935ff043dd, 30/30 checks pass at review time): four caller-visible fixes, all moving to SQLite's answer: (1) `select *, exists (select * from u), exists (select * from nope)` → `no tables specified` instead of `no such table: nope` (needs docs/todo/select-list.md lines 214 and 122 and docs/roadmap.md line 801 corrected: with a `*` only the first subquery's `no such table` comes before `no tables specified`); (2) unknown outer column before EXISTS gives `no such column: nope` first; (3) >2,000 ORDER BY terms → `too many terms in ORDER BY clause` (main returned rows); (4) correlated refusal names the first correlated name in text. Fifth part (expressionLengths rewrite) internal. If released: a fix agent adds the doc corrections on the branch, then wait checks (branch may need update with main), merge.
+     - Then get Markus's answer on #315 (held, head 2996e4e5c65f743b7f7669177474602eccc3c423): fix 1 (refuse overflowing unsigned in `sql.Null[uint]`, docs/todo/slice-02.md:11; caller-visible) — land after his OK; fix 2 (in-tx RETURNING during db.Close) — drop; fix 3 (`sql.Conn.PrepareContext` with ended context returns `context canceled`; no rule) — his choice; fix 4 (rows.close release order) — drop, unproven. The PR is one commit and must be cut down per his answers.
+     - Keep the watch running; review/fix/merge new `gardening` PRs; re-arm watch with extended seen list.
+     - When the harness reports a new pre-compaction draft in `docs/conversations/drafts/`, append it to `docs/conversations/2026-12-01-gardening-pull-request-reviews.txt` (same session) and commit.
+  
+  8. Current Work:
+     Just merged #330 (`debd7ea2`), deleted its remote branch, updated main. Only #308 and #315 remain open under the label, both held for Markus. The watch `bzl72dxii` is running. No sub-agent of mine is active. My last message to the user: "#330 is merged as `debd7ea2`, with all 30 checks passed and its remote branch deleted. Only #308 and #315 are open under the label, both held for you, and the watch is armed. First question: release #308, with the notes and roadmap corrected for its first fix?"
+  
+  9. Optional Next Step:
+     Wait for Markus's answer to the pending question "release #308, with the notes and roadmap corrected for its first fix?" (one question at a time; #315's questions come after). If he releases it, spawn a small fix agent on branch `refactor/engine-selectlist-and-subquery-bugs` to correct docs/todo/select-list.md (lines ~214 and ~122) and docs/roadmap.md (~801) for fix 1, update the branch with main if needed, wait for checks, merge with `--match-head-commit`, delete the remote branch. Meanwhile, when the watch `bzl72dxii` fires, list PRs with number > 330 and spawn an Opus reviewer per new labelled PR, then re-arm the watch.
+  
+  If you need specific details from before compaction (like exact code snippets, error messages, or content you generated), read the full transcript at: /Users/maragubot/.claude/projects/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214.jsonl
+  Continue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not recap what was happening, do not preface with "I'll continue" or similar. Pick up the last task as if the break never happened.
+  
+  The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was written without seeing them, so something it says has not happened yet may already have happened in them.
+
+⏺ #330 is merged as `debd7ea2`, with all 30 checks passed and its remote branch deleted. Only #308 and #315 are open under the label, both held for you, and the watch is armed.
+  
+  First question: release #308, with the notes and roadmap corrected for its first fix?
+
+❯ <task-notification>
+  <task-id>bzl72dxii</task-id>
+  <tool-use-id>toolu_01GdBjkRh33xhPwmRbhBYoyj</tool-use-id>
+  <status>stopped</status>
+  <summary>Background shell command didn't finish before the previous session ended</summary>
+  <note>No completion record was found for it in the previous session. It may have been stopped (via the UI, Monitor timeout, or agent teardown — these leave no transcript marker), or it may have been running when the previous Claude Code process exited. Check the output file for partial results before assuming it completed.</note>
+  </task-notification>
+
+❯ I haven't read your output. Anything I need to know or decide?
+
+  (used Bash ×2)
+
+⏺ Two PRs are held for your decision. Everything else under the `gardening` label since 2026-12-03 is reviewed and merged, the last three nightlies passed, and the watch for new PRs is running again.
+  
+  **#308, engine fixes.** Four fixes that change what a caller sees, each moving s4ql onto SQLite's answer:
+  - `select *, exists (…u), exists (…nope)` gives `no tables specified` instead of `no such table: nope`.
+  - An unknown outer column now errors before a bad name inside a later `EXISTS`.
+  - More than 2,000 `ORDER BY` terms now error; `main` returned rows.
+  - A refused correlated subquery names the first correlated name, not a later one.
+  
+  Release it, with the notes and roadmap corrected for the first fix? I recommend yes. The branch is a few days old, so I'd update it with `main` and rerun its checks first.
+  
+  **#315, driver fixes.** Two of its four parts need you:
+  - **Unsigned overflow in `sql.Null[uint]`:** refuse a value above the largest `int64`, as the slice-2 notes require. `main` silently stores it as a negative number. I recommend landing it.
+  - **`sql.Conn.PrepareContext` on an ended context:** fail with `context canceled`, as the other calls already do, instead of returning a statement? No rule says either way.
+  
+  The other two parts I'd drop: one refuses statements during `db.Close()` and makes `Query` and `Exec` disagree, and the other fixes a problem that was never shown.
+
+❯ <command-message>fabrik:one-at-a-time</command-message>
+  <command-name>/fabrik:one-at-a-time</command-name>
+
+⏺ **1 of 3: #308, engine fixes.**
+  
+  Four fixes that each move s4ql onto SQLite's answer, where `main` gives a different error or returns rows:
+  
+  - `select *, exists (…u), exists (…nope)` gives `no tables specified` instead of `no such table: nope`.
+  - An unknown outer column errors before a bad name inside a later `EXISTS`.
+  - More than 2,000 `ORDER BY` terms error; `main` returned rows.
+  - A refused correlated subquery names the first correlated name, not a later one.
+  
+  Release it? If yes, I'd correct the notes and roadmap for the first fix, update the branch with `main`, and merge once its checks pass.
+
+❯ Why are those fixes? Sounds like breaking changes out of scope?
+
+⏺ Three of them are fixes against rules we already have. The first one is the out-of-scope one.
+  
+  - **Fix 3 (2,000+ `ORDER BY` terms):** a real bug. SQLite refuses the statement and `main` returns rows, which breaks "SQLite's answer or an error".
+  - **Fixes 2 and 4:** both statements fail either way, only with a different error. The spec says errors match SQLite's (`docs/spec.md` line 17), and for fix 4 the notes say a correlated subquery is refused at the first correlated name in the text. `main` breaks both rules, so these restore what was agreed.
+  - **Fix 1 (`*` with two `EXISTS`):** this changes a written rule. The roadmap and the select-list notes state the order `main` follows, and the PR changes it to match a SQLite quirk. That is a rule change, not gardening.
+  
+  None of them breaks anything outside, because nothing uses s4ql yet.
+  
+  My suggestion: land fixes 2, 3, and 4, and drop fix 1 from the PR, keeping the written rule. OK?
+
+❯ I don't want rule changes, only gardening
+
+  (used Agent)
+
+⏺ A builder is taking the rule change out of #308 and keeping fixes 2, 3, and 4, which hold s4ql to the spec and notes as written. I'll merge it once its checks and the nightly-size run pass.
+  
+  **2 of 3: #315, unsigned overflow in `sql.Null[uint]`.**
+  
+  `main` accepts `sql.Null[uint]{V: 1<<63, Valid: true}` and silently stores it as -9223372036854775808. The PR refuses it with "does not fit a signed 64-bit integer", as the slice-2 notes already require: s4ql rejects an unsigned value above the largest `int64` rather than reinterpret it.
+  
+  It is gardening, not a rule change. Land it?
+
+❯ Yes
+
+⏺ Noted; the overflow fix lands with #315 once I trim it.
+  
+  **3 of 3: #315, `sql.Conn.PrepareContext` on an ended context.**
+  
+  On `main`, `conn.PrepareContext(canceled, "select * from t1")` returns a statement and no error. The PR makes it return `context canceled`, as `ExecContext`, `QueryContext`, and `BeginTx` already do with an ended context. No written rule covers it.
+  
+  This is new behaviour rather than restoring a rule, so under "only gardening" I'd drop it. Drop or keep?
+
+❯ Keep
+
+  (used Agent)
+
+⏺ A builder is trimming #315 to the overflow fix and `PrepareContext`, dropping the other two parts and updating the branch with `main`. I'll merge it once its checks pass.
+  
+  That was the last decision. #308 and #315 both merge after their builders finish and CI passes.
+
+❯ <task-notification>
+  <task-id>a33ee75523aab2311</task-id>
+  <tool-use-id>toolu_01HQUeqhSER7Q7GJMo3Yd4ZL</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/a33ee75523aab2311.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Trim PR #315 to two fixes" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>70088</subagent_tokens><tool_uses>24</tool_uses><duration_ms>298206</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a33ee75523aab2311</worktreePath><worktreeBranch>worktree-agent-a33ee75523aab2311</worktreeBranch></worktree>
+  </task-notification>
+
+⏺ Both builders are still running; the one on #315 is waiting on its own test runs.
+
+  (used Bash ×4)
+
+⏺ The builder on #308 is still running its nightly-size check, and #315's CI is still running. Next I merge each one once its checks pass.
+  
+  Housekeeping: I committed this session's conversation trace to `docs/conversations/` and pushed it to `main`.
+
+  (used Bash ×3)
+
+⏺ I got #308's first fix wrong when I called it a rule change, and I want to correct that.
+  
+  The notes (`docs/roadmap.md` line 800, `docs/todo/select-list.md` line 204) present that error order as SQLite's. In four cases SQLite actually answers `no tables specified`, `select *, exists (select * from u), exists (select * from nope)` among them; the builder checked against SQLite 3.54.1. So the notes misdescribe SQLite in a corner case. The fix brought s4ql back to the spec's rule that errors match SQLite's, not to a new rule.
+  
+  The trimmed #308 (fixes 2 to 4, plus an internal rewrite of how expression lengths are computed) is waiting on CI and merges once it passes. That part stays as decided.
+  
+  Should fix 1 come back as its own PR, with those two lines corrected to SQLite's actual order? I recommend yes, because the spec rule takes precedence over a wrong description of it in the notes. The other option is to leave `main` as it is and only note that it differs from SQLite.
+
+❯ <task-notification>
+  <task-id>bo909v4fr</task-id>
+  <tool-use-id>toolu_01L3oaekZg7xnJxF7uozgXr2</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/bo909v4fr.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for PR 315's checks on the trimmed head, retrying over network errors, then count them per bucket and read its head and files" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ #315 is merged as `485d4d21`, with only the overflow fix and the `PrepareContext` change, all 30 checks passed, and its branch deleted. #308 is still waiting on CI.
+  
+  Still open: should #308's first fix come back as its own PR, with the two lines in the notes corrected to SQLite's actual order?
+
+❯ <task-notification>
+  <task-id>b8dwbj4sg</task-id>
+  <tool-use-id>toolu_01DxxhtYUcvhoErPqJ2aWzgT</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/b8dwbj4sg.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for PR 308's checks on the new head, retrying over network errors, then count them per bucket" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ #308 is merged as `31db8781`, with all 30 checks passed and its branch deleted. That merges every open PR under the label; the watch for new ones keeps running.
+  
+  Still open: should #308's first fix come back as its own PR, with the two lines in the notes corrected to SQLite's actual order? I recommend yes.
+
+❯ I don't understand, give me some context.
+
+⏺ This is about which error s4ql reports when a statement is wrong in two ways at once.
+  
+  Take `select *, exists (select * from u), exists (select * from nope)`. It has two faults:
+  
+  - `*` without a `FROM`, for which SQLite says `no tables specified`.
+  - A subquery on a table that doesn't exist, for which SQLite says `no such table: nope`.
+  
+  SQLite reports only one of them, and s4ql is meant to report the same one: the spec says s4ql's errors match SQLite's.
+  
+  When this was built, the notes recorded SQLite's order as "the subqueries' errors first, then `no tables specified`". `main` follows that, so here it says `no such table: nope`. But SQLite says `no tables specified` for this statement and three similar ones, so the notes were wrong in this corner.
+  
+  The gardening PR's first fix made s4ql give SQLite's answer here. I called that a rule change and you dropped it. It isn't one: it fixes a mistake in how the notes describe SQLite, and brings s4ql back to the spec's rule.
+  
+  The question is whether to bring that fix back in its own PR, with the two lines in the notes corrected. I recommend yes; it is a small bug fix. The other option is to leave `main` giving the other error in these four cases and note the difference.
+
+❯ yes, bring it back
+
+  (used Agent)
+
+⏺ A builder is bringing the fix back in its own PR, with the roadmap and select-list notes corrected to describe SQLite's actual order. It checks the result against SQLite before opening the PR. I'll merge it once its checks pass.
+
+❯ <task-notification>
+  <task-id>a29b66f06bf3d86f1</task-id>
+  <tool-use-id>toolu_017yvkLXZaKinB4ap1sDSddx</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/a29b66f06bf3d86f1.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Restore fix 1 with corrected notes" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>78453</subagent_tokens><tool_uses>22</tool_uses><duration_ms>306845</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a29b66f06bf3d86f1</worktreePath><worktreeBranch>worktree-agent-a29b66f06bf3d86f1</worktreeBranch></worktree>
+  </task-notification>
+
+⏺ The builder is still running its tests; no report yet.
+
+❯ <task-notification>
+  <task-id>a29b66f06bf3d86f1</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/a29b66f06bf3d86f1.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Restore fix 1 with corrected notes" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>79873</subagent_tokens><tool_uses>24</tool_uses><duration_ms>494513</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a29b66f06bf3d86f1</worktreePath><worktreeBranch>worktree-agent-a29b66f06bf3d86f1</worktreeBranch></worktree>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ The fix is back as PR #331, now waiting on CI; I'll merge it once the checks pass.
+  
+  SQLite's actual behaviour: when the list has a `*` and there is no `FROM`, SQLite looks up only the table of the first subquery and then stops. If that table is missing, it reports `no such table`; otherwise it reports `no tables specified`, whatever is wrong in later subqueries. Without a `*`, every subquery's errors come in the order of the text, as before.
+  
+  The four cases where s4ql differed from SQLite now match it, and the other 13 still do. The full engine tests and the nightly-size differential run passed.
+  
+  The notes are corrected in five places: `docs/roadmap.md` lines 800 and 817, and `docs/todo/select-list.md` lines 114, 132 and 204.
+
+❯ <task-notification>
+  <task-id>b0dtaj1oa</task-id>
+  <tool-use-id>toolu_01JcM7Hh22QkRhwVP8QUeeFE</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/e78ea522-4c60-44f3-9dca-9da742336214/tasks/b0dtaj1oa.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for PR 331's checks, retrying over network errors, then count them per bucket" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ #331 is merged as `c57ad9f1`, with all 30 checks passed and its branch deleted. s4ql now gives SQLite's error in those four cases, and the notes describe SQLite's actual order.
+  
+  No PRs are open under the `gardening` label, and the watch for new ones keeps running.
