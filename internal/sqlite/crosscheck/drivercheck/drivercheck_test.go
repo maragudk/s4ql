@@ -579,8 +579,14 @@ func s4qlText(tb testing.TB, err error) string {
 		// of its sentinel, as "s4ql: integer overflow in + (at offset 42)" with that of
 		// [s4ql.ErrOverflow]. The error of a scalar subquery that found a second row matches
 		// [s4ql.ErrSubqueryRows] and no kind of arithmetic, and its message is that of its sentinel and
-		// the offset of the subquery's opening parenthesis, as [pair.subqueryRowsWrong] judges it.
+		// the offset of the subquery's opening parenthesis, as [pair.subqueryRowsWrong] judges it. The
+		// error of the default of a column names its kind and its operator, as that of arithmetic does,
+		// and then the column in the place of an offset, as [stmttest.DefaultMessage] writes it and
+		// [pair.checkDefault] judges it.
 		e, ok := stmttest.EvaluationOf(err.Error())
+		if stmttest.IsDefaultMessage(err.Error()) {
+			e, ok = &expr.Error{}, true
+		}
 		if !ok || errors.Is(err, s4ql.ErrNotSupported) {
 			tb.Fatalf("s4ql gives the evaluation error %q, whose message names no kind of evaluation error, or which matches ErrNotSupported", err)
 		}
@@ -2436,6 +2442,14 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 	if slices.ContainsFunc(got.runs(), func(r outcome) bool { return strings.HasPrefix(r.err, wrongArguments) }) {
 		return p.checkArguments(src, runs, got, o)
 	}
+	// An insert that computes a default has an order of its own, before every rule of an insert.
+	if s, err := stmt.Check(src); err == nil {
+		if insert, ok := s.(*stmt.Insert); ok {
+			if failure, decided := p.checkDefault(src, insert, runs, got, o); decided {
+				return failure
+			}
+		}
+	}
 	if s, err := stmt.Check(src); err == nil && s != nil && (stmttest.HasExpression(s) || upsertOf(s) != nil || subqueriesIn(s) != nil) && slices.ContainsFunc(got.runs(), evaluated) {
 		// Also where another run is refused.
 		return p.checkEvaluation(src, c, s, runs, got, o)
@@ -3295,6 +3309,109 @@ func (p *pair) arithmeticRefusals(src string, s stmt.Statement, args []any, o ru
 	return stmttest.ArithmeticRefusals(name, columns, s, args, p.tx != nil && p.tx.readOnly, func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) })
 }
 
+// excusedDefault is an insert that leaves out a column whose default is an expression, which fails
+// by s4ql's rule of such an insert where SQLite would run it or fail with another error: with the
+// "not supported" of a value of another type than its column, which comes before the default is
+// computed and so before SQLite's `NOT NULL constraint failed`, or with the evaluation error of the
+// default, where SQLite stores a real, NULL, or an infinity, or fails with an error of their type. It
+// is checked against the rule by [pair.checkDefault], and not run in SQLite.
+const excusedDefault = "an insert that computes a default, checked against s4ql's rule"
+
+// checkDefault judges the outcome got of the insert s of the text src, run with the arguments of
+// runs, by s4ql's rule of an insert that computes a default, on the tables that SQLite has on o,
+// where the call runs: an insert that leaves out a column whose default is an expression, as
+// [stmttest.DefaultFailure] reports it.
+//
+//   - Its refusals come before anything is computed: the "not supported" of a value of another type
+//     than its column, as [stmttest.ComputedTypeRule] gives it, also where the row gives NULL to a
+//     column that does not take it.
+//   - Then each such default is computed, in the order of the table, and the first that fails gives
+//     its evaluation error, as [stmttest.DefaultMessage] writes it, whatever the row and the parts of
+//     DO UPDATE are, and for every run alike, since a default reads no row. SQLite's own value of the
+//     text of that default must justify it, as [stmttest.JustifyDefault] says: SQLite reads the text
+//     as the pass does, and computes it to a value that s4ql refuses.
+//
+// It reports whether the rule decides the call, which it does where every run fails by it, and then
+// what differs from the rule, or "". It decides nothing, and every other rule judges the call, for
+// an insert that computes no default, in a read-only transaction, which computes nothing, where
+// SQLite does not prepare the text, or the pinned build refuses a name of it in double quotes first,
+// as [insertQuotedMissing] reports, where SQLite refuses a query of the walk of a default, where a
+// run has another number of arguments than parameters or an argument that s4ql does not support,
+// which s4ql refuses first, and for an upsert with DO UPDATE that has a refusal, as
+// [pair.upsertRefusals] gives them, whose order [pair.checkRefused] judges. Where it decides
+// nothing, no run may give the evaluation error of a default, unless one fails.
+func (p *pair) checkDefault(src string, s *stmt.Insert, runs [][]any, got outcome, o runner) (failure string, decided bool) {
+	tb := p.tb
+	tb.Helper()
+	none := func() (string, bool) {
+		for _, r := range got.runs() {
+			if stmttest.IsDefaultMessage(r.err) {
+				return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and the rules compute no default that fails", src, runs, got), true
+			}
+		}
+		return "", false
+	}
+	if p.tx != nil && p.tx.readOnly || len(got.runs()) != len(runs) {
+		return none()
+	}
+	ps, err := o.PrepareContext(tb.Context(), firstStatement(src))
+	if err != nil {
+		return none()
+	}
+	is.NotError(tb, ps.Close())
+	name, columns := p.columnsIn(o, s.Table.Value)
+	if _, ok := insertQuotedMissing(columns, s); ok {
+		return none()
+	}
+	computes, column, due, err := stmttest.DefaultFailure(columns, s, 0, p.walkQuery(o))
+	if !computes {
+		return none()
+	}
+	if err != nil {
+		// SQLite refuses a query of the walk, so the rule does not say whether a default fails.
+		return "", false
+	}
+	wants := make([]string, len(runs))
+	for i, args := range runs {
+		if !reaches(src, args) {
+			return none()
+		}
+		bound := boundArgs(args)
+		if s.Conflict.Action == stmt.DoUpdate && len(p.upsertRefusals(src, s, bound, o)) > 0 {
+			return none()
+		}
+		wants[i] = stmttest.ComputedTypeRule(name, columns, s, bound)
+		if wants[i] == "" && due != nil {
+			wants[i] = stmttest.DefaultMessage(name, column, *due)
+		}
+	}
+	if slices.Contains(wants, "") {
+		// Without a default that fails, a run that the rule does not refuse is judged by the other rules,
+		// and with it the call.
+		return none()
+	}
+	if due != nil && slices.Contains(wants, stmttest.DefaultMessage(name, column, *due)) {
+		// The failure is SQLite's: it reads the text of the default as the pass does, and computes it to
+		// a value that s4ql refuses.
+		at := slices.IndexFunc(columns, func(c stmttest.TableColumn) bool { return c.Name == column })
+		e, _ := stmttest.DefaultExpression(columns[at].Type, columns[at].Default)
+		why, err := stmttest.JustifyDefault(columns[at], e, *due, p.walkQuery(o))
+		switch {
+		case err != nil:
+			return "", false
+		case why != "":
+			return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and %v", src, runs, got, why), true
+		}
+	}
+	for i, r := range got.runs() {
+		if r.failed == "prepare" || r.failed == "" || r.err != wants[i] {
+			return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, where the rule of an insert that computes a default gives %q", src, runs[i], got, wants[i]), true
+		}
+	}
+	p.y.excused(excusedDefault)
+	return "", true
+}
+
 // upsertOf the statement s: s, if it is an insert with ON CONFLICT, or nil.
 func upsertOf(s stmt.Statement) *stmt.Insert {
 	if i, ok := s.(*stmt.Insert); ok && i.Conflict.Present() {
@@ -3384,11 +3501,11 @@ func (p *pair) upsertRefusals(src string, s *stmt.Insert, args []any, o runner) 
 	return stmttest.UpsertRefusals(name, columns, s, args, p.tx != nil && p.tx.readOnly)
 }
 
-// evaluated reports whether the run r failed with s4ql's evaluation error, of arithmetic or of a
-// scalar subquery that found a second row.
+// evaluated reports whether the run r failed with s4ql's evaluation error, of arithmetic, of a
+// scalar subquery that found a second row, or of the default of a column.
 func evaluated(r outcome) bool {
 	_, ok := stmttest.EvaluationOf(r.err)
-	return r.failed != "" && ok
+	return r.failed != "" && (ok || stmttest.IsDefaultMessage(r.err))
 }
 
 // checkEvaluation of the call c of the text src, which holds the statement s with arithmetic or with
@@ -4565,6 +4682,33 @@ const (
 // sequences written by hand, which cover every statement of slice 1, every error that an
 // application can get from it, and each call.
 var sequences = map[string][]step{
+	// A DEFAULT that is an expression: an insert that leaves its column out computes it, in an order
+	// of its own, which [pair.checkDefault] judges.
+	"a default that is an expression": {
+		{callExec, "create table d3 (k int primary key, s text default ('a' || lower('B')), n int not null, c text) strict, without rowid", "exec: 0 affected, last insert id 0"},
+		{callExec, "insert into d3 (k, n) values (1, 1)", "exec: 1 affected, last insert id 0"},
+		{callQuery, "insert into d3 (k, n) values (2, 2) returning *", `query: columns "k,s,n,c" of types "INT,TEXT,INT,TEXT", rows ["int64:2" "string:ab" "int64:2" "<nil>:<nil>"]`},
+		{callPrepareExec, "insert into d3 (k, n, s) values (3, 3, null)", "prepare, exec: 1 affected, last insert id 0"},
+		{callExec, "insert into d3 (k, n) values (1, 5) on conflict (k) do update set c = excluded.s", "exec: 1 affected, last insert id 0"},
+		// A value of another type is refused before the default is computed, and so before NOT NULL.
+		{callExec, "insert into d3 (k, n, c) values (4, null, 3)", "exec: exec failed with s4ql: not supported: an integer literal for the column d3.c of type TEXT"},
+		{callExec, "insert into d3 (k, n, c) values (4, null, 3) on conflict (k) do nothing", "exec: exec failed with s4ql: not supported: an integer literal for the column d3.c of type TEXT"},
+		{callExec, "insert into d3 (k, n) values (4, null)", "exec: exec failed with 19/1299: NOT NULL constraint failed: d3.n"},
+		// An upsert with DO UPDATE has its refusals in the order of an upsert.
+		{callExec, "insert into d3 (k, n, c) values (4, 1, 3) on conflict (k) do update set n = 'x'", "exec: exec failed with s4ql: not supported: a string literal for the column d3.n of type INT"},
+		{callQuery, "select * from d3 order by k", `query: columns "k,s,n,c" of types "INT,TEXT,INT,TEXT", rows ["int64:1" "string:ab" "int64:1" "string:ab"] ["int64:2" "string:ab" "int64:2" "<nil>:<nil>"] ["int64:3" "<nil>:<nil>" "int64:3" "<nil>:<nil>"]`},
+		// A default that fails when it is computed: the first in the order of the table, before NOT NULL,
+		// the key, and the parts of DO UPDATE. SQLite keeps the comment of the second with its text.
+		{callExec, "create table o3 (k int primary key, a int default (9223372036854775807 + 1), z int not null default (1 / (2 - 2) -- c\n), n int not null) strict, without rowid", "exec: 0 affected, last insert id 0"},
+		{callExec, "insert into o3 (k, n) values (1, 1)", "exec: exec failed with s4ql: integer overflow in + in the DEFAULT of the column o3.a"},
+		{callPrepareExec, "insert into o3 (k, n, a) values (1, null, 2)", "prepare, exec: exec failed with s4ql: division by zero in / in the DEFAULT of the column o3.z"},
+		{callQuery, "insert into o3 (k, n) values (1, 1) on conflict (k) do update set n = 1 / (3 - 3) returning *", "query: query failed with s4ql: integer overflow in + in the DEFAULT of the column o3.a"},
+		{callExec, "insert into o3 (k, n) values (1, 'x')", "exec: exec failed with s4ql: not supported: a string literal for the column o3.n of type INT"},
+		{callExec, "insert into o3 (k, a, z, n) values (1, 2, 3, 4)", "exec: 1 affected, last insert id 0"},
+		{callQuery, "select * from o3", `query: columns "k,a,z,n" of types "INT,INT,INT,INT", rows ["int64:1" "int64:2" "int64:3" "int64:4"]`},
+		// A default that is not constant, which SQLite refuses when it prepares the statement.
+		{callExec, "create table x3 (k int primary key, v int default (k)) strict, without rowid", "exec: exec failed with 1/1: default value of column [v] is not constant"},
+	},
 	// strftime of 'now', which both sides compute at the time of the clock of the pair, in every place
 	// of a statement, and the forms of date and time that s4ql refuses, which are compared as any
 	// other refusal.
@@ -7153,6 +7297,120 @@ func TestPair(t *testing.T) {
 			is.Equal(t, "", failure)
 			is.Equal(t, 1, y["reached: listed: a key of the sort failed"])
 		})
+	})
+
+	t.Run("should judge an insert that computes a default by s4ql's rule: the refusal of a type before the default, the first default that fails, and no error of a default where none is due", func(t *testing.T) {
+		y := tally{}
+		p := newPair(t, newWorld(t), true, y)
+		for _, src := range []string{
+			"create table d (k int primary key, s text default ('a' || lower('B')), n int not null, c text) strict, without rowid",
+			"create table o (k int primary key, a int default (9223372036854775807 + 1), z int not null default (1 / (2 - 2) -- c\n), n int not null, c text) strict, without rowid",
+			// The smallest integer, which no evaluation error of the default may give, whatever the pass
+			// reads.
+			"create table s (k int primary key, v int default (-9223372036854775807 - 1), n int not null) strict, without rowid",
+			"insert into d (k, n) values (1, 1)",
+		} {
+			_, failure := p.step(src, callExec, false)
+			is.Equal(t, "", failure, src)
+		}
+		// check compares s4ql's outcome got of src with the runs, through the call c, and requires that
+		// it fails where fails.
+		check := func(src string, c call, runs [][]any, got outcome, fails bool) {
+			t.Helper()
+			failure := p.compare(src, c, false, runs, got, p.o)
+			is.Equal(t, fails, failure != "", fmt.Sprint(src, " with the runs ", runs, " and the outcome ", got, ": ", failure))
+		}
+		const overflowed = "exec: exec failed with s4ql: integer overflow in + in the DEFAULT of the column o.a"
+
+		// What s4ql gives is what the rule gives, and the rule decides it without SQLite.
+		decided := 0
+		for _, c := range []struct {
+			src  string
+			call call
+			runs [][]any
+			want string
+		}{
+			{"insert into o (k, n) values (1, 1)", callExec, [][]any{nil}, overflowed},
+			{"insert into o (k, n) values (1, null)", callExec, [][]any{nil}, overflowed},
+			{"insert into o (k, n, a) values (?, ?, 2)", callExec, [][]any{{int64(1), int64(1)}}, "exec: exec failed with s4ql: division by zero in / in the DEFAULT of the column o.z"},
+			{"insert into o (k, n) values (1, 1) on conflict (k) do nothing", callExec, [][]any{nil}, overflowed},
+			{"insert into o (k, n) values (1, 1) on conflict (k) do update set n = 1 / (3 - 3)", callExec, [][]any{nil}, overflowed},
+			{"insert into o (k, n) values (1, ?)", callExec, [][]any{{"x"}}, "exec: exec failed with s4ql: not supported: argument 1, which is text, for the column o.n of type INT"},
+			{"insert into d (k, n, c) values (2, null, 3)", callExec, [][]any{nil}, "exec: exec failed with s4ql: not supported: an integer literal for the column d.c of type TEXT"},
+			{"insert into d (k, n, c) values (2, null, 3) on conflict (k) do nothing", callExec, [][]any{nil}, "exec: exec failed with s4ql: not supported: an integer literal for the column d.c of type TEXT"},
+			// Every run of a prepared statement fails alike, since a default reads no row.
+			{"insert into o (k, n) values (?, ?)", callPrepareExecRuns, [][]any{{int64(1), int64(1)}, {nil, nil}, {int64(2), "x"}},
+				"prepare, exec several times: exec failed with s4ql: integer overflow in + in the DEFAULT of the column o.a; then: exec failed with s4ql: integer overflow in + in the DEFAULT of the column o.a; then: exec failed with s4ql: not supported: argument 2, which is text, for the column o.n of type INT"},
+		} {
+			got := run(t, p.s, c.call, c.src, c.runs, s4qlText)
+			is.Equal(t, c.want, got.String(), c.src)
+			check(c.src, c.call, c.runs, got, false)
+			decided++
+			is.Equal(t, decided, y["excused: "+excusedDefault], c.src)
+		}
+
+		// The rule decides nothing: no default fails, the insert gives the column, an upsert with DO
+		// UPDATE has a refusal of its own, and SQLite's error of the statement comes first.
+		for _, src := range []string{
+			"insert into d (k, n) values (2, 2)",
+			"insert into d (k, n) values (3, null)",
+			"insert into d (k, n) values (1, 1) on conflict (k) do update set c = excluded.s",
+			"insert into o (k, a, z, n) values (1, 2, 3, 4)",
+			"insert into o (k, a, z, n) values (2, 2, 3, 'x')",
+			"insert into o (k, n, nosuch) values (3, 1, 2)",
+			"insert into d (k, n, c) values (4, 1, 3) on conflict (k) do update set n = 'x'",
+			"insert into d (k, n, c) values (4, null, 3) on conflict (k) do update set n = 'x'",
+			"insert into o (k, n, c) values (4, 1, 3) on conflict (k) do update set n = 'x'",
+			"insert into o (k, n) values (4, 1) on conflict (k) do update set n = 'x'",
+			"insert into s (k) values (1)",
+			"insert into s (k, n) values (1, 1)",
+		} {
+			_, failure := p.step(src, callExec, false)
+			is.Equal(t, "", failure, src)
+		}
+		is.Equal(t, decided, y["excused: "+excusedDefault])
+		// A text of several statements stops at the insert whose default fails.
+		_, failure := p.step("insert into d (k, n) values (5, 5); insert into o (k, n) values (5, 5); insert into d (k, n) values (6, 6)", callExec, false)
+		is.Equal(t, "", failure)
+		is.Equal(t, decided+1, y["excused: "+excusedDefault])
+		// In a read-only transaction nothing is computed.
+		_, failure = p.step("", callBeginReadOnly, false)
+		is.Equal(t, "", failure)
+		got, failure := p.step("insert into o (k, n) values (7, 7)", callExec, false)
+		is.Equal(t, "", failure)
+		is.True(t, !evaluated(got), got.String())
+		_, failure = p.step("", callRollback, false)
+		is.Equal(t, "", failure)
+		is.Equal(t, decided+1, y["excused: "+excusedDefault])
+
+		// An outcome that the rule does not allow.
+		failed := func(err string) outcome { return outcome{call: callExec, failed: "exec", err: err} }
+		ok := outcome{call: callExec, affected: "1", lastID: "0"}
+		for _, c := range []struct {
+			name, src string
+			got       outcome
+		}{
+			{"no error where a default fails", "insert into o (k, n) values (8, 8)", ok},
+			{"SQLite's error where a default fails", "insert into o (k, n) values (8, null)", failed("19/1299: NOT NULL constraint failed: o.n")},
+			{"the error of a later default", "insert into o (k, n) values (8, 8)", failed("s4ql: division by zero in / in the DEFAULT of the column o.z")},
+			{"another kind of error of the default", "insert into o (k, n) values (8, 8)", failed("s4ql: division by zero in + in the DEFAULT of the column o.a")},
+			{"another operator of the default", "insert into o (k, n) values (8, 8)", failed("s4ql: integer overflow in - in the DEFAULT of the column o.a")},
+			{"the error of the default with an offset", "insert into o (k, n) values (8, 8)", failed("s4ql: integer overflow in + (at offset 52)")},
+			{"the error of a part of DO UPDATE where a default fails", "insert into o (k, n) values (8, 8) on conflict (k) do update set n = 1 / (3 - 3)", failed("s4ql: division by zero in / (at offset 67)")},
+			{"the error of a default at prepare", "insert into o (k, n) values (8, 8)", outcome{call: callExec, failed: "prepare", err: "s4ql: integer overflow in + in the DEFAULT of the column o.a"}},
+			{"the error of a default where the insert gives its column", "insert into o (k, a, z, n) values (8, 2, 3, 4)", failed("s4ql: integer overflow in + in the DEFAULT of the column o.a")},
+			{"the error of a default where none fails", "insert into d (k, n) values (8, 8)", failed("s4ql: integer overflow in + in the DEFAULT of the column d.s")},
+			{"the error of a default where a refusal comes first", "insert into o (k, n) values (8, 'x')", failed("s4ql: integer overflow in + in the DEFAULT of the column o.a")},
+			{"the error of a default where a refusal of DO UPDATE comes first", "insert into o (k, n) values (8, 8) on conflict (k) do update set n = 'x'", failed("s4ql: integer overflow in + in the DEFAULT of the column o.a")},
+			{"NOT NULL where a refusal comes first", "insert into d (k, n, c) values (8, null, 3)", failed("19/1299: NOT NULL constraint failed: d.n")},
+			{"no error where a refusal comes first", "insert into d (k, n, c) values (8, 8, 3)", ok},
+		} {
+			failure := p.compare(c.src, callExec, false, [][]any{nil}, c.got, p.o)
+			is.True(t, failure != "", c.name)
+		}
+		is.Equal(t, "", p.finish())
+		is.Equal(t, "", p.compareTables())
+		p.close()
 	})
 }
 

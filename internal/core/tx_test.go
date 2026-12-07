@@ -2084,8 +2084,9 @@ type savepointCounts struct {
 	// the upserts of NULL into a column that does not take it, among those that refused counts.
 	nulls, refusedNulls int
 	// defaults counts the creates of a table with a default, also those that fail because the name
-	// is taken, and nullDefaults the columns with DEFAULT NULL in them.
-	defaults, nullDefaults int
+	// is taken, nullDefaults the columns with DEFAULT NULL in them, and treeDefaults the columns
+	// whose default is an operation or a call.
+	defaults, nullDefaults, treeDefaults int
 }
 
 // savepointLimit is the length limit of the cache in [TestTx_Savepoint_random].
@@ -2111,6 +2112,7 @@ func (c *savepointCounts) add(o savepointCounts) {
 	c.refusedNulls += o.refusedNulls
 	c.defaults += o.defaults
 	c.nullDefaults += o.nullDefaults
+	c.treeDefaults += o.treeDefaults
 }
 
 // TestTx_Savepoint_random runs random write transactions of random steps on one instance: creates
@@ -2183,6 +2185,8 @@ func TestTx_Savepoint_random(t *testing.T) {
 		// A quarter of what the 400 seeds reached on 2026-11-21 with the defaults of slice 11.
 		{"creates of a table with a default, taken or not", all.defaults, 469},
 		{"columns with DEFAULT NULL in those creates", all.nullDefaults, 150},
+		// A quarter of what the 400 seeds reached on 2026-12-03 with the defaults that are trees.
+		{"columns whose default is an operation or a call in those creates", all.treeDefaults, 117},
 	} {
 		if c.got < c.atLeast {
 			t.Errorf("the transactions reached %q %v times, and must reach it %v times at least", c.name, c.got, c.atLeast)
@@ -2297,16 +2301,22 @@ func randomSavepoints(t *testing.T, seed uint64, verbose bool) savepointCounts {
 				case 2:
 					ct = nullableTable(ct, 1)
 				}
-				// Each column has a default one time in two: NULL one time in four, and else an edge of
-				// its type, -0.0 among them, which the table then holds as 0.0.
+				// Each column has a default five times in eight: NULL one time in eight, an edge of its
+				// type three times, -0.0 among them, which the table then holds as 0.0, and an operation
+				// or a call of its type one time, where there is one.
 				for _, column := range ct.GetColumns() {
 					switch defaults.IntN(8) {
 					case 0:
-						column.SetDefault(row(nil)[0])
+						column.SetDefault(literal(row(nil)[0]))
 						c.nullDefaults++
 					case 1, 2, 3:
 						pool := edges[column.GetType()]
-						column.SetDefault(pool[defaults.IntN(len(pool))])
+						column.SetDefault(literal(pool[defaults.IntN(len(pool))]))
+					case 4:
+						if pool := trees[column.GetType()]; len(pool) > 0 {
+							column.SetDefault(pool[defaults.IntN(len(pool))])
+							c.treeDefaults++
+						}
 					}
 				}
 				if slices.ContainsFunc(ct.GetColumns(), (*s4qlpb.Column).HasDefault) {

@@ -90,3 +90,42 @@ func TestCheckValidAnnotation_maxRecordSize(t *testing.T) {
 		is.Equal(t, "malformed: annotation.statement.sql is not valid UTF-8", err.Error())
 	})
 }
+
+func TestCheckExpression(t *testing.T) {
+	one := s4qlpb.Expression_builder{Literal: s4qlpb.Value_builder{Integer: new(int64(1))}.Build()}.Build()
+
+	t.Run("should have a signature for every function of the schema, and no other", func(t *testing.T) {
+		values := s4qlpb.Function_FUNCTION_UNSPECIFIED.Descriptor().Values()
+		for i := range values.Len() {
+			f := s4qlpb.Function(values.Get(i).Number())
+			_, ok := functions[f]
+			is.Equal(t, f != s4qlpb.Function_FUNCTION_UNSPECIFIED, ok, f.String())
+		}
+		is.Equal(t, values.Len()-1, len(functions))
+	})
+
+	t.Run("should check every operator of the schema, and refuse another as newer, never as one it knows", func(t *testing.T) {
+		values := s4qlpb.Operator_OPERATOR_UNSPECIFIED.Descriptor().Values()
+		for i := range values.Len() {
+			o := s4qlpb.Operator(values.Get(i).Number())
+			nodes := 0
+			_, err := checkExpression(s4qlpb.Expression_builder{Operation: s4qlpb.Operation_builder{Operator: &o}.Build()}.Build(), 1, &nodes)
+			// Without operands, every operator of the schema is malformed, and none is newer.
+			is.Error(t, ErrMalformed, err)
+			is.True(t, !errors.Is(err, ErrNewerVersion), o.String())
+		}
+
+		nodes := 0
+		_, err := checkExpression(s4qlpb.Expression_builder{Operation: s4qlpb.Operation_builder{Operator: new(s4qlpb.Operator(values.Len())), Operands: []*s4qlpb.Expression{one, one}}.Build()}.Build(), 1, &nodes)
+		is.Error(t, ErrNewerVersion, err)
+		is.True(t, strings.HasSuffix(err.Error(), "which this version of s4ql does not check"), err.Error())
+	})
+
+	t.Run("should refuse a function without a signature as newer, never as one it knows", func(t *testing.T) {
+		nodes := 0
+		f := s4qlpb.Function(len(functions) + 1)
+		_, err := checkExpression(s4qlpb.Expression_builder{Call: s4qlpb.Call_builder{Function: &f, Arguments: []*s4qlpb.Expression{one}}.Build()}.Build(), 1, &nodes)
+		is.Error(t, ErrNewerVersion, err)
+		is.True(t, strings.HasSuffix(err.Error(), "which this version of s4ql does not check"), err.Error())
+	})
+}

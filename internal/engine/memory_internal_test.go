@@ -325,8 +325,8 @@ func (x *memTx) dropIndex(_ context.Context, name string) error {
 func (x *memTx) createTable(_ context.Context, ct *s4qlpb.CreateTable) error {
 	ct = proto.CloneOf(ct)
 	for _, c := range ct.GetColumns() {
-		if d := c.GetDefault(); d.HasReal() && d.GetReal() == 0 {
-			c.SetDefault(s4qlpb.Value_builder{Real: new(0.0)}.Build())
+		if d := c.GetDefault().GetLiteral(); d.HasReal() && d.GetReal() == 0 {
+			c.SetDefault(s4qlpb.Expression_builder{Literal: s4qlpb.Value_builder{Real: new(0.0)}.Build()}.Build())
 		}
 	}
 	x.tables[fold(ct.GetTable())] = &memTable{ct: ct, rows: map[string][]*s4qlpb.Value{}}
@@ -464,7 +464,7 @@ func (m *memory) state(text func(*s4qlpb.Value) string) string {
 				column += " NULL"
 			}
 			if c.HasDefault() {
-				column += " DEFAULT " + text(c.GetDefault())
+				column += " DEFAULT " + DefaultText(c, text)
 			}
 			columns = append(columns, column)
 		}
@@ -504,4 +504,62 @@ func (m *memory) state(text func(*s4qlpb.Value) string) string {
 func NewMemory(h host.Host, options Options) (*Engine, func(text func(*s4qlpb.Value) string) string) {
 	m := &memory{tables: map[string]*memTable{}}
 	return newEngine(m, h, options), m.state
+}
+
+// DefaultText of the default of the column c in the text of a state, or "" for a column without one:
+// its literal as text gives it, or the tree of its expression, which [TreeText] writes.
+func DefaultText(c *s4qlpb.Column, text func(*s4qlpb.Value) string) string {
+	switch {
+	case !c.HasDefault():
+		return ""
+	case c.GetDefault().HasLiteral():
+		return text(c.GetDefault().GetLiteral())
+	}
+	return TreeText(c.GetDefault(), text)
+}
+
+// TreeText of the tree e of a default, read from the values of the commit format alone, and not
+// through the tables of the engine: each literal as text gives it, a negation as -( ), every other
+// operation in parentheses with its operator between its two operands, and a call with its argument.
+// A node of another kind, or with another number of operands, is written as what it is, which no
+// text of a state of SQLite has.
+func TreeText(e *s4qlpb.Expression, text func(*s4qlpb.Value) string) string {
+	of := func(operands []*s4qlpb.Expression) []string {
+		texts := make([]string, len(operands))
+		for i, o := range operands {
+			texts[i] = TreeText(o, text)
+		}
+		return texts
+	}
+	switch e.WhichKind() {
+	case s4qlpb.Expression_Literal_case:
+		return text(e.GetLiteral())
+	case s4qlpb.Expression_Operation_case:
+		operands := of(e.GetOperation().GetOperands())
+		operator, ok := map[s4qlpb.Operator]string{
+			s4qlpb.Operator_OPERATOR_ADD:         "+",
+			s4qlpb.Operator_OPERATOR_SUBTRACT:    "-",
+			s4qlpb.Operator_OPERATOR_MULTIPLY:    "*",
+			s4qlpb.Operator_OPERATOR_DIVIDE:      "/",
+			s4qlpb.Operator_OPERATOR_CONCATENATE: "||",
+		}[e.GetOperation().GetOperator()]
+		switch {
+		case e.GetOperation().GetOperator() == s4qlpb.Operator_OPERATOR_NEGATE && len(operands) == 1:
+			return "-(" + operands[0] + ")"
+		case ok && len(operands) == 2:
+			return "(" + operands[0] + " " + operator + " " + operands[1] + ")"
+		}
+		return fmt.Sprintf("the operator %v of %v", e.GetOperation().GetOperator(), operands)
+	case s4qlpb.Expression_Call_case:
+		arguments := of(e.GetCall().GetArguments())
+		function, ok := map[s4qlpb.Function]string{
+			s4qlpb.Function_FUNCTION_LOWER: "lower",
+			s4qlpb.Function_FUNCTION_HEX:   "hex",
+		}[e.GetCall().GetFunction()]
+		if ok && len(arguments) == 1 {
+			return function + "(" + arguments[0] + ")"
+		}
+		return fmt.Sprintf("the function %v of %v", e.GetCall().GetFunction(), arguments)
+	}
+	return fmt.Sprintf("a node of the kind %v", e.WhichKind())
 }

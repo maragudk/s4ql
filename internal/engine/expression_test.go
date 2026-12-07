@@ -3986,7 +3986,7 @@ func TestEngine_strftime(t *testing.T) {
 			"select unixepoch()":                                 "date and time function other than strftime",
 			"select current_timestamp":                           "current date or time",
 			"update t set updated = current_date":                "current date or time",
-			"create table u (k int primary key, c text default (strftime('%s'))) strict, without rowid": "DEFAULT of an expression",
+			"create table u (k int primary key, c text default (strftime('%s'))) strict, without rowid": "function that a DEFAULT does not take",
 			"create index t_now on t (strftime('%Y'))":                                                  "index on an expression",
 			"insert into t (k, updated) values (9, strftime('%s'))":                                     "function call",
 		} {
@@ -4166,7 +4166,7 @@ func TestEngine_randomblob(t *testing.T) {
 			{src: "insert into t (k, b) values (9, randomblob(4))", want: "function call"},
 			{src: "update t set b = randomblob(4) returning randomblob(4)", want: "result column other than a column or *"},
 			{src: "create index t_r on t (randomblob(4))", want: "index on an expression"},
-			{src: "create table u (k int primary key, b blob default (randomblob(4))) strict, without rowid", want: "DEFAULT of an expression"},
+			{src: "create table u (k int primary key, b blob default (randomblob(4))) strict, without rowid", want: "function that a DEFAULT does not take"},
 		} {
 			got := d.run(c.src, c.args...)
 			is.Equal(t, "not supported", got.got.err, c.src)

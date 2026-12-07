@@ -253,3 +253,48 @@ func TestRecognize(t *testing.T) {
 		t.Fatal("no panic")
 	})
 }
+
+// TestRecognize_defaultFunctions checks that the expression of a DEFAULT calls only the functions of
+// [defaultFunctions]. A function that an expression has joins them by a decision of its own, so the
+// list is pinned here, and a function outside it is taken out of it for the test.
+func TestRecognize_defaultFunctions(t *testing.T) {
+	check := func(src string) (Statement, *NotSupportedError) {
+		tree, _, err := parser.Parse(src)
+		is.NotError(t, err)
+		return recognize(src, tree)
+	}
+
+	t.Run("should take lower and hex in a DEFAULT, and no other function", func(t *testing.T) {
+		is.Equal(t, 2, len(defaultFunctions))
+		is.True(t, defaultFunctions[FuncLower])
+		is.True(t, defaultFunctions[FuncHex])
+	})
+
+	t.Run("should not support a function in a DEFAULT that is not among them, and support it elsewhere", func(t *testing.T) {
+		delete(defaultFunctions, FuncHex)
+		defer func() { defaultFunctions[FuncHex] = true }()
+
+		_, err := check("create table t (k int primary key, v text default (lower('A') || hex(x'00'))) strict, without rowid")
+		is.Equal(t, "s4ql: not supported: function that a DEFAULT does not take (at offset 65)", err.Error())
+		// A column makes the default one that is not constant only after its functions are read.
+		_, err = check("create table t (k int primary key, v text default (hex(k))) strict, without rowid")
+		is.Equal(t, "s4ql: not supported: function that a DEFAULT does not take (at offset 51)", err.Error())
+
+		s, err := check("create table t (k int primary key, v text default (lower('A'))) strict, without rowid")
+		is.True(t, err == nil)
+		is.True(t, s.(*CreateTable).Columns[1].Default.Expression.Present())
+		_, err = check("update t set v = hex(x'00')")
+		is.True(t, err == nil)
+	})
+
+	t.Run("should read a function after a DEFAULT as one outside it", func(t *testing.T) {
+		delete(defaultFunctions, FuncHex)
+		defer func() { defaultFunctions[FuncHex] = true }()
+
+		// A DEFAULT that is refused leaves no state behind for the next text.
+		_, err := check("create table t (k int primary key, v text default (hex(x'00'))) strict, without rowid")
+		is.True(t, err != nil)
+		_, err = check("update t set v = hex(x'00')")
+		is.True(t, err == nil)
+	})
+}

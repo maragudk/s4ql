@@ -159,17 +159,112 @@ type Column struct {
 	Default Default
 }
 
-// Default of a [Column]: the literal after DEFAULT. The literal has the type of its column, or is
-// NULL, which a column of every type may say, also one that is NOT NULL or the primary key: SQLite
-// takes such a declaration, and an insert that leaves the column out gives `NOT NULL constraint
-// failed`, as it does for the column without the DEFAULT.
+// Default of a [Column]: the literal after DEFAULT, or the expression in parentheses after it. At
+// most one of Value, Expression, and NotConstant is set, and none for a column without a DEFAULT.
+//
+// A literal has the type of its column, or is NULL, which a column of every type may say, also one
+// that is NOT NULL or the primary key: SQLite takes such a declaration, and an insert that leaves the
+// column out gives `NOT NULL constraint failed`, as it does for the column without the DEFAULT. A
+// literal alone in the parentheses, as in `default ('x')` and `default (-1)`, is the literal, and
+// `default (null)` is DEFAULT NULL, as SQLite reads them.
+//
+// An expression has the type of its column too, by the types that its text shows, as [TypeOf] gives
+// them: SQLite takes an expression of any type and converts or refuses its value at each insert,
+// which s4ql, by its exact types, could never store.
 type Default struct {
-	// Value of the literal, as for a [Term], or nil if the column says no DEFAULT. DEFAULT NULL has
-	// the value [Null].
+	// Value of the literal, as for a [Term], or nil if the default is none. DEFAULT NULL has the
+	// value [Null].
 	Value Value
-	// Span of the literal in the text, its sign included. Its text is what SQLite keeps as the
-	// default of the column, which pragma_table_info gives as dflt_value.
+	// Expression of the default, an operator or a call, or the zero Expression. It has no column and
+	// no parameter, so it has no kind but [ExprValue], [ExprNegate], [ExprAdd], [ExprSubtract],
+	// [ExprMultiply], [ExprDivide], [ExprConcat], and [ExprCall], each call of a function that a
+	// default takes, and it is at most [MaxDefaultDepth] nodes deep and has at most
+	// [MaxDefaultNodes] nodes.
+	Expression Expression
+	// NotConstant reports whether the expression in the parentheses names a column, is or holds a
+	// parameter, or is a subquery or EXISTS, for which SQLite gives `default value of column [v1] is
+	// not constant` while it parses; see [CreateTable.ColumnsError]. Its expression is not kept.
+	NotConstant bool
+	// Parameters of a default that is NotConstant: how many it holds, in its subquery too. 0 for
+	// every other default.
+	Parameters int
+	// Span of the literal in the text, its sign included, or of what the parentheses hold, without
+	// the spaces at its ends. Its text is what SQLite keeps as the default of the column, which
+	// pragma_table_info gives as dflt_value.
 	Span Span
+}
+
+// Present reports whether d is a default, and not the zero Default of a column without one.
+func (d Default) Present() bool {
+	return d.Value != nil || d.Expression.Present() || d.NotConstant
+}
+
+// MaxDefaultNodes is the most nodes, literals, operators, and calls together, that the expression of
+// a [Default] has. A default of more is not supported, so that the work of computing one is bounded.
+const MaxDefaultNodes = 10_000
+
+// MaxDefaultDepth is the most nodes that the expression of a [Default] is deep, where a literal is 1
+// deep and an operator or a call is one deeper than its deepest operand. A deeper default is not
+// supported: a default is kept with its table and computed by recursion wherever a row is inserted,
+// also where the call stack is small, as that of WebAssembly in a browser is.
+const MaxDefaultDepth = 100
+
+// TypeOf the values of the expression e, by what its text shows, or 0 where the text does not show
+// it: [TypeInteger], [TypeReal], [TypeText], or [TypeBlob] for a literal; that of its operand for a
+// negation; [TypeReal] for +, -, *, and / with an operand that is real, and [TypeInteger] with two
+// integers; and [TypeText] for || and for a call of lower or hex. A parameter, a column, a comparison,
+// and an expression with one of them where it decides the type have none. [TypeInteger] stands for both
+// INT and INTEGER, which hold the same values.
+func TypeOf(e Expression) Type {
+	switch e.Kind {
+	case ExprValue:
+		switch e.Value.(type) {
+		case Integer:
+			return TypeInteger
+		case Real:
+			return TypeReal
+		case Text:
+			return TypeText
+		case Blob:
+			return TypeBlob
+		}
+	case ExprNegate:
+		return TypeOf(e.Operands[0])
+	case ExprAdd, ExprSubtract, ExprMultiply, ExprDivide:
+		switch left, right := TypeOf(e.Operands[0]), TypeOf(e.Operands[1]); {
+		case left == TypeInteger && right == TypeInteger:
+			return TypeInteger
+		case (left == TypeInteger || left == TypeReal) && (right == TypeInteger || right == TypeReal):
+			return TypeReal
+		}
+	case ExprConcat:
+		return TypeText
+	case ExprCall:
+		switch e.Function {
+		case FuncLower, FuncHex:
+			return TypeText
+		}
+	}
+	return 0
+}
+
+// nodes of e: itself and those of its operands.
+func (e Expression) nodes() int {
+	n := 1
+	for _, o := range e.Operands {
+		n += o.nodes()
+	}
+	return n
+}
+
+// depth of e in nodes: 1 for a node without operands, and else one more than that of its deepest
+// operand.
+func (e Expression) depth() int {
+	d := 0
+	for _, o := range e.Operands {
+		d = max(d, o.depth())
+	}
+	return d + 1
 }
 
 // maxColumns of a table in SQLite, SQLITE_MAX_COLUMN, which the binding in internal/sqlite keeps at
@@ -190,9 +285,11 @@ func (s *CreateTable) Key() int {
 // no table of the name exists, or nil. SQLite adds the columns in order, and refuses the first column
 // after the 2000th with `too many columns on t1`, and before that the first column whose name an
 // earlier column has, as [Name.Fold] compares them, with `duplicate column name: v1`, with the name
-// of the later column. Each prints the value of the name, and has the offset -1, as SQLite gives
-// for both. When a table of the name exists, SQLite gives `table t1 already exists` instead, with
-// the name as written.
+// of the later column. A column that it has added and whose default is not constant, as
+// [Default.NotConstant] says, it refuses with `default value of column [v1] is not constant`, before
+// it reads the next column. Each prints the value of the name, and has the offset -1, as SQLite gives
+// for all three. When a table of the name exists, SQLite gives `table t1 already exists` instead,
+// with the name as written.
 func (s *CreateTable) ColumnsError() *sqlerr.Error {
 	seen := map[string]bool{}
 	for i, c := range s.Columns {
@@ -202,6 +299,8 @@ func (s *CreateTable) ColumnsError() *sqlerr.Error {
 			message = "too many columns on " + s.Table.Value
 		case seen[c.Name.Fold()]:
 			message = "duplicate column name: " + c.Name.Value
+		case c.Default.NotConstant:
+			message = "default value of column [" + c.Name.Value + "] is not constant"
 		}
 		if message != "" {
 			return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: message, Offset: -1}
@@ -997,8 +1096,17 @@ func (s *CreateIndex) Bounds() Span { return s.Span }
 // Bounds of the statement in the text.
 func (s *DropIndex) Bounds() Span { return s.Span }
 
-// Parameters of the statement, which has none.
-func (s *CreateTable) Parameters() int { return 0 }
+// Parameters of the statement: those of its defaults that are not constant, as
+// [Default.Parameters] counts them. A statement with one fails with the error of
+// [CreateTable.ColumnsError], unless it says IF NOT EXISTS and a table of the name exists: SQLite then
+// does nothing, and the statement still takes its arguments.
+func (s *CreateTable) Parameters() int {
+	n := 0
+	for _, c := range s.Columns {
+		n += c.Default.Parameters
+	}
+	return n
+}
 
 // Parameters of the statement: the number of its values that are a parameter, and of the parameters
 // of the assignments and the conditions of its ON CONFLICT, which come after them in the text.

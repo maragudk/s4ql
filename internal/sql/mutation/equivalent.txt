@@ -422,7 +422,7 @@ internal/engine/operator.go buildSink condition: c.GetNullable() => true
 # The sinks of slices 5 and 6.
 internal/engine/engine.go readOnly.insertNew boolean: false => true
 	A sink of a readOnly is built and checked, and never run, so its insertNew is never called.
-internal/engine/operator.go insert.check condition: position == i.key => false
+internal/engine/operator.go insert.checkNotNull condition: position == i.key => false
 	The table of an insert is the core's, which refuses a table whose primary key takes NULL, as the format does, so the column of the key is never nullable.
 internal/engine/operator.go buildSink condition: p.Columns != nil => true
 	Without a list of columns, the loop over the list does nothing, and the positions stay nil, as without the block.
@@ -941,8 +941,8 @@ internal/engine/tx.go Conn.writeIn remove statement: planted.nullDefault = c.e.b
 	The planted bug nullDefault left out of a write in a transaction, which statements of their own find, as for skipUnique and convertReal.
 
 # DEFAULT of slice 11 in the core, internal/core.
-internal/core/cache.go cacheVersion constant: 4 => 5
-	The version is only compared with itself and written into a new cache; a cache of each earlier layout (1, 2, 3) is still refused, and no cache of version 5 exists.
+internal/core/cache.go cacheVersion constant: 5 => 6
+	The version is only compared with itself and written into a new cache; a cache of each earlier layout (1, 2, 3, 4) is still refused, and no cache of version 6 exists.
 internal/core/default.go defaultSQL constant: -1 => -2
 	strconv.FormatFloat writes the shortest form for every negative precision (prec < 0 in internal/strconv/ftoa.go), as for -1.
 internal/core/default.go parseDefault constant: strconv.ParseFloat(sql, 64) => strconv.ParseFloat(sql, 65)
