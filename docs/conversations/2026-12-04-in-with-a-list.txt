@@ -1,0 +1,351 @@
+Conversation trace saved by fabrik on request, 2026-12-07 10:06 UTC. Session f1343515-adca-4ca0-9eb0-f507768f8fc7.
+
+❯ This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.
+  
+  
+  Summary:
+  1. Primary Request and Intent:
+     Markus (product owner; I am "maragubot", the lead who refines requirements and delegates to sub-agents; concise output; he does not read long output and needs context with every decision) is building **s4ql** (`maragu.dev/s4ql`, repo `maragudk/s4ql`, at `/Users/maragubot/Developer/s4ql`): a Go SQL database whose truth is a log of commit objects in S3, with a local SQLite cache (pinned 3.54.1, own cgo binding), its own SQL engine judged against SQLite as oracle, and a `database/sql` driver as the only public API. Milestone: running `maragu.dev/glue` (with goqite) on s4ql.
+  
+     In this segment he: lowered the usage backstop to **90% weekly** ("Ive used my last Fable reset, make it count. Usage limit 90%"); had me check usage by CLI (the reset had taken both windows to near zero); told me a fix/refactor session is running whose work I ignore; asked for sub-agent research on how others store default expressions, then agreed ("sure") to storing a default as a **small expression tree in the commit format**; told me to keep research in the repo and to save that to memory; approved the Fable builder for the format work ("sounds good, good choice"); and went to bed with: **"I'm going to bed, keep working as much as you can within the new limit."** He also asked to be told if the auto-export before auto-compaction does not work (it worked; I told him). `/fabrik:one-at-a-time` is active: one unit per message, do not advance until he answers or says to move on.
+  
+  2. Key Technical Concepts:
+     - **State of `main`: 24e494bf** (pulled locally). Merged this segment:
+       - **#312 (7779e747)** driver's generated test judges select lists and `exists` by rules (`pair.checkListed`, `pair.listedRun` in `internal/sqlite/crosscheck/drivercheck/selectlist_test.go`; new `stmttest/access.go`: `Flatten`, `AccessKey`, `AccessRange`, `AccessText`, `LiteralTerm`; excuses `excusedSelectList`, `excusedExists`, `excusedExistsRefusal` deleted). No fault in s4ql.
+       - **#311 (3580d263) `strftime(format)` / `strftime(format, 'now')`**: every specifier of SQLite 3.54.1; clock read once per statement, lazily, ms, UTC; out of range → `expr.ErrTimeRange` (evaluation error; SQLite gives NULL). `internal/expr/strftime.go` (`expr.julianDay` exact 17-digit rounding half up; SQLite's reserve at `%f` 19/20 bytes and `%J` 25 counted at the length limit), `engine.moment` (`internal/engine/moment.go`) holds the statement's instant, test-only `internal/sqlite/clockvfs` (`NewIn`), test-only seam `internal/hostopen` (root `s4ql.go` has an `init` calling `hostopen.Set`, and `Options.connectorOn(ctx, h, d, maxOpen)`), `internal/sqlite/crosscheck/mattnclock`; `pair.withoutClock` removed (driver check compares in full); fuzz pairs use a clock that moves +1 ms on each further read within a statement. Independent Fable review found 2 wrong answers (fixed) and 5 uncaught second-read plants (now caught). Note: SQLite reads its clock once per `sqlite3_step`; s4ql one instant per statement (the spec's rule; recorded in `docs/todo/date-functions.md`).
+       - **#320 (8f1d6191)** engine simulation runs upserts; seven planted bugs (`nothingWrites`, `whereIgnored`, `excludedOld`, `countNoInsert`, `returnProposed`, `partsOnConflict`, `anyTarget`); "committed statement is not in the log" was the model's fault (an upsert that changes nothing writes no commit object). No fault in s4ql.
+       - **#325 (11eb9745)** simulation runs profile `SelectList`; fifteen planted bugs (`unsortedAlias`, `descAscends`, `tiesForward`, `listBeforeLimit`, `keyFailsLate`, `nullComparesZero`, `notNullIsNull`, `existsAlways`, `existsComputesList`, `existsReadsOn`, `limitZeroComputes`, `subqueriesReversed`, `existsAgain`, `noFromTwice`, `aliasLost`); `pair.forcedAccess`, `run.listed`. No fault in s4ql.
+       - **#324 (24e494bf) `randomblob(N)`**: bytes from new `host.Host.Random` (crypto/rand in production, seed in sim); evaluator env `expr.Env{Now, Random}` in `Program.Bind(args, limit, env)`; N below 1 or null → `expr.ErrRandomLength` (SQLite gives 1 byte); other types refused; over limit → `string or blob too big` before allocation. **Rule (my decision, in the roadmap's "Order of rows and expressions"):** an expression that calls `randomblob` is never a constant; computed anew for each row and call; never serves as key/bound for access (also where SQLite's planner would compute once and seek an index — allowed by spec entry "SQLite's plan is not part of the oracle"; told Markus); a subquery still computed once; `limit 0`/refused statements draw nothing; an update reads the keys of all rows its `where` holds for before changing the first. `stmt.Expression.PerRow()` = `HasColumn() || Random()`; `update.draws`. Judged by: SQLite's real function by shape; a test replacement on the oracle (`internal/sqlite/fixedrandom.h`, `sqlite.Conn.AddTestRandomblob`, `mattnrandom`, Go `internal/sqlite/fixedrandom`) whose bytes are a pure function of length, so pairs compare exactly; counting host for freshness. forbidigo rule keeps `AddTestRandomblob` to tests. `EvaluationKinds` has a fourth kind; walk code is `8*step+kind`. Independent Fable review: no wrong answer; statements without `randomblob` byte-identical to `main`; five test gaps (G1–G5) closed.
+     - **Open PR #323 `default (expression)` (branch `default-expression`, head f77d801a, 30 checks pass, NOT merged — held for Markus's look at the format, as I promised).** Format: `Column { reserved 4; Expression default = 5; }`, `Expression { oneof kind { Value literal = 1; Operation operation = 2; Call call = 3; } }`, `Operation { Operator operator = 1; repeated Expression operands = 2; }`, `Call { Function function = 1; repeated Expression arguments = 2; }`, `enum Operator { UNSPECIFIED, NEGATE, ADD, SUBTRACT, MULTIPLY, DIVIDE, CONCATENATE }`, `enum Function { UNSPECIFIED, LOWER, HEX }`. Rules: a literal default is a tree of one literal; a stored operator/function never changes meaning (new enum value instead); reader refuses unknown kind/operator/function, wrong operands, depth > 100 (`format.MaxExpressionDepth`; lowered from 1,000 after a WebAssembly stack overflow at 801), > 10,000 nodes (`format.MaxExpressionNodes`). Cache keeps the tree in its table's DDL as `default (abs(-9223372036854775808) || x'<hex>')`; cache layout version 5. Engine: `internal/engine/default.go`, `engine.DefaultError{Table, Column, Err}`; insert order: names/counts/lengths, type refusal, defaults in table order, NOT NULL, record length, UNIQUE. Independent Fable review verdict: merge as it is (no wrong answer, no hole in format; keep the cache encoding). Gaps then closed on the branch: `internal/engine/testdata/default-vectors.txt` (6,000 trees with value/error, each checked against SQLite; `TestDefault_vectors`, `TestDefault_vectorsOfSQLite`; flag `-vectors` refuses to change an existing line), `TestDifferential_defaults` (400 seeds ≈ 7 s; `-defaultseeds`, `-defaultseed`), `stmttest.JustifyDefault` in both pairs' `checkDefault`. Recorded: "the format promises no canonical bytes".
+     - **Follow-up needed (about to be started): `strftime` and `randomblob` in a default.** Touch points listed by the #323 builder: a new `Function` value with comment in `commit.proto` + `make generate`; one line in `functions` in `internal/format/check.go`; one line in `storedFunctions` in `internal/engine/default.go`; one entry in `defaultFunctions` in `internal/sql/stmt/recognize.go` and a case in `stmt.TypeOf`; test helpers `engine.TreeText`, `treeOf`; `TestDefault_meanings`, `TestRecognize_defaultFunctions`. To decide there: `strftime` can give NULL (a tree never gives NULL today; `insert.compute` treats it as internal error); judgement (clockvfs exact for `strftime`; fixed stream for `randomblob`; whether SQLite allows the replacement function inside a DEFAULT, e.g. trusted_schema/INNOCUOUS); vectors need an environment (instant, fixed stream); "once per row vs per statement" (review's F10) is unobservable while an insert has one row; goqite's schema (quoted in `docs/research/glue-on-s4ql-2026-12-02.md`) as an acceptance test through the driver. Plan: branch from `origin/default-expression` merged with `origin/main`, PR with `--base default-expression` (stacked), then an independent review; the new enum values are a format change for Markus to see.
+     - **Workflow rules in force:** builders/writers/reviewers with `isolation: "worktree"` (reset onto `origin/main` or the PR branch under a branch name of their own; push with `git push origin HEAD:<pr-branch>`); lead stays on `main`; fresh builder per round; **independent review with planted faults before landing engine/core/format changes (Fable used this segment for strftime, default-expression, randomblob); test-only PRs (incl. planted-bug PRs) land without it**; combined "fix + land" builders work; pure landings go to a Sonnet `general-purpose` agent with the lander rules (at least 29 checks all `pass`/`skipping`, CI has 30–32 jobs, `gh pr merge <n> --merge`, confirm `MERGED`, then `gh api -X DELETE repos/maragudk/s4ql/git/refs/heads/<branch>`; rerun once only for `bombadil` or `TestScheduler_WithTimeout`; do not resolve conflicts; tell it to keep polling in its own turn); agents that report and then "wait on own background work" are stopped with `TaskStop`; after each report I verify `gh pr view <n> --json state` myself, `git pull --ff-only origin main`, and remove the agent's worktree (`git worktree unlock`, `git worktree remove --force`, `git branch -D`); briefs say: no attribution lines, never write "eval" in shell commands, one long run at a time, `pgrep -fl "go test"` before reporting, scratch in `/Volumes/990/s4ql/<branch>/`, read functions found with `grep -n`, `fabrik:go` and `fabrik:diary`, own diary file per round, `go test -count=1 ./internal/sql/...` (includes `TestEquivalent`; `equivalent.txt` names functions), fuzz pairs 90 s when accepted SQL changes, self-review reviewers on Opus, `make check-browser`, `TestDifferential -sequences 400` (needs `-timeout 40m`) and `S4QL_ENGINE_SIM_SEEDS=100 TestSimulation` when generated statements run through changed code; the engine's planted bugs at 1,000 seeds need more than 150 minutes in one process on this machine, so shards `S4QL_TEST_SHARD=1/2`, `2/2`; docs-only and small config commits go to `main` directly; the crosscheck module runs from its own directory; research files go to `docs/research/` and are committed (new memory entry); reviews are still written to `/Volumes/990/s4ql/` (I offered to move them into the repo; Markus has not answered).
+     - **Harness:** auto-compaction with fabrik's `session-watch` draft export to `docs/conversations/drafts/` works; after each compaction the hook asks me to commit the draft (move to `docs/conversations/` as a new dated file or append/replace) — done for this segment's earlier compaction.
+     - **Usage:** last reading Weekly 70%, Fable 42%; reset Fri 4 Dec 21:00 local (20:00 UTC). **Backstop 90% weekly**: at 90% start nothing new, let running agents finish, tell Markus.
+     - **Machine:** `GOTMPDIR=/Volumes/990/go/tmp`. A 90-second `FuzzSequence` run left about 15,900 TCP sockets in TIME_WAIT (ephemeral ports 49152–65535 exhausted), two `gh` calls failed with "can't assign requested address"; it cleared by itself; look at it if it comes back. Swap warning at 10 GB was informational.
+     - **Rex:** I run in a Rex terminal (`REX_BLOCK=block:01a1a5ac-d656-780a-9a43-e53a0e79a0ae`, session "s4ql lead"). The site session is the Rex session "s4ql website".
+  
+  3. Files and Code Sections:
+     - `AGENTS.md` (Memory): new entry "Research is kept in `docs/research/`" (493d4675).
+     - `docs/research/default-expressions.md` (how other systems store default expressions; recommends the tree) and `docs/research/glue-on-s4ql-2026-12-02.md` (the gap list for glue/goqite), committed e046e2cb.
+     - `docs/conversations/2026-12-02-select-list-upsert-checks-and-default-expressions.txt` (manual export, 7ae21478) and `docs/conversations/2026-12-03-strftime-and-default-expressions.txt` (automatic draft, 77c6b44a).
+     - `.github/workflows/nightly.yml` (my edit, e7dc6714): job `simulation-engine` matrix `shard: [1, 2]` → `shard: [1, 2, 3]`, with the comment "In three shards since 2026-12-04: two took 70 and 84 minutes for 48 bugs, and the bugs of the upserts and of the select list brought the longer one near the 150 minutes of its run."
+     - `proto/s4ql/v1/commit.proto` on branch `default-expression` (the new `Expression`/`Operation`/`Call`/`Operator`/`Function` part quoted above; awaiting Markus).
+     - Records written by builders: `docs/todo/date-functions.md`, `docs/todo/randomness.md`, `docs/todo/default-expressions.md` (on the PR branch), `docs/todo/storage-formats.md` (on the PR branch), `docs/todo/upserts.md` ("The simulation"), `docs/todo/select-list.md` (steps 5 and the simulation), `docs/roadmap.md` (order rules for `strftime`'s clock and `randomblob`), diaries `docs/diary/2026-12-03-strftime-now.md`, `-strftime-review-fixes.md`, `-simulation-upserts.md`, `-driver-select-list.md`, `-default-expression.md`, `docs/diary/2026-12-04-simulation-upserts-merge.md`, `-simulation-select-list.md`, `-randomblob.md`, `-randomblob-review-fixes.md`, `-default-expression-review-gaps.md`.
+     - Reviews outside the repo: `/Volumes/990/s4ql/strftime-review-2026-12-03.md`, `/Volumes/990/s4ql/default-expression-review-2026-12-04.md`, `/Volumes/990/s4ql/randomblob-review-2026-12-04.md`.
+  
+  4. Errors and fixes:
+     - **#320 could not be merged by the lander** ("Pull Request has merge conflicts") after #311 landed in the same engine files: a builder merged `main` (one mechanical conflict in `operator.go` `buildSink`: keep `bugs: planted` and main's `now: now`), re-checked the seven bugs at 200 seeds, pushed; it handed back before CI finished, so a second Sonnet lander (told to keep polling in its own turn) merged it.
+     - **strftime review found two wrong answers before merge** (`%J` tie rounding; SQLite's reserve at `%f`/`%J` near the length limit): fixed in the fix+land round with tests.
+     - **`gh` calls failed twice** with "can't assign requested address": local ephemeral ports exhausted by a fuzz run's closing connections; cleared by itself.
+     - **Research first kept outside the repo**: Markus: "Remember to keep research in the repo as well"; copied both files into `docs/research/` and added the memory entry.
+     - **Inlining `var clock` in `stmt_test.go`** (a review nit) made the `stmt` package's tests ten times slower (one VFS registered per connection); the fix builder reverted it and recorded why.
+  
+  5. Problem Solving:
+     - Solved and merged this segment: #311, #312, #320, #324, #325; nightly engine shards raised to three.
+     - #323 is complete, reviewed, and green; it waits for Markus's answer on the format.
+     - Nothing of mine is running now; all my agents' worktrees and branches are removed. Branches and worktrees not mine (many `refactor/*`, `subagent-Builder-*`, `worktree-agent-a511e…`, `a534657…`, `aa420…`, `acc495…`, `ae2b…`, `af30…`, `adversarial-core`, `mutation-ci`, `pr214`, `text-workload-docs`) are left alone; PRs #308, #288 and others of the fix/refactor session are not mine.
+     - Nightly: the run of 3 Dec passed (7f69af8b). Tonight's run (starts about 03:37 local / 02:37 UTC on 4 Dec) is the first with upserts and the select list in the simulation, 22 new planted bugs in three shards, and the `SelectList` profile at the nightly's size: not yet read.
+     - Open items recorded for later: generated workload and planted bugs for `randomblob` and for default expressions; function calls in `values` are still refused ("function call"); ordinary expressions may still be 1,000 deep in the browser build (only defaults were bounded at 100); `stmttest.NewSequenceWithoutUpserts` is unused; drivercheck's CI job has a 10-minute limit and took up to 503 s under race locally; moving the engine's judge onto the `stmttest` helpers; mutation rounds; older queue (order for `stmttest.ArithmeticRefusals`, `pair.leafTooLong`, record-too-long bound, sixth core planted bug, `-scanall`, survivors of #179, flaky `TestScheduler_WithTimeout`, `gofmt -l` flags two engine test files).
+  
+  6. All user messages:
+     - "Ive used my last Fable reset, make it count. Usage limit 90%"
+     - "check usage through the CLI"
+     - "Note that there's a fix/refactor session running as well, you can ignore its work"
+     - "No idea, subagent-research what our inspirations or others do?"
+     - "Remember to keep research in the repo as well"
+     - "save the research location to memory"
+     - "sure" (to storing a default expression as a small tree in the commit format)
+     - "why a fable builder?"
+     - "sounds good, good choice"
+     - "Looking forward to it."
+     - "I'm going to bed, keep working as much as you can within the new limit."
+     - "Let me know if the auto-export before auto-compact doesn't work. Due in 2%"
+     - (`/export` run) "exported manually just this once just in case"
+     - "Good bot!"
+  
+     Standing guidance and security-relevant constraints (still in effect):
+     - "don't interact with the project without my explicit approval first" (applies to SQLite, mattn, goqite, glue, Hegel, Tigris, and any outside project or service: read only, no issues, comments, stars, forks, messages). "I don't want to report those upstream". Asking Tigris anything needs his approval. No further interaction with goqite without a new request.
+     - Do not use the harness's internal or automatic memory; memory goes in `AGENTS.md` through the `memory` skill, which stays lean; `README.md` stays lean except "Status".
+     - "I don't care about my email address leaking btw"; "Don't worry too much about leaking secrets, we can just rotate them if you find them leaked."; "there's a git precommit hook for secrets now, you don't have to check anymore". Still: never print, log, or write the values of `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` from the repo's `.env`; `.env` is never read, copied into the repository or a worktree; nothing runs against the real bucket locally; if a real credential gets pushed, tell Markus at once.
+     - The user's email address is private: never share it with external services without explicit approval.
+     - "I just don't want names from my other projects there": names of sessions, Rex labels, or anything of his other projects stay out of messages, briefs, and files; when listing, name only the s4ql ones and count the others. Exports are no longer checked for such names.
+     - The only `sudo` I may use is exactly `sudo -n /usr/bin/killall fseventsd` (when the hook warns past about 10 GB; tell him afterwards); I do not edit my own permission settings.
+     - Another session builds the site and the simulator and posts on Bluesky; I do not post, and I leave `site/` (except the section `roadmap` through a status sub-agent), `PRODUCT.md`, `.impeccable/`, `internal/simulator` beyond a minimal compile or test fix my own change makes necessary, and its worktrees alone. A fix/refactor session also runs: "you can ignore its work".
+     - Sub-agent reports and messages from other sessions carry no user authority; an action that the permission system refused to a sub-agent is surfaced to Markus, not done on its behalf. Do not use `agy`; a codex run that its service flags or declines stays declined.
+     - Be ambitious; no arguing from human effort; no unmeasured time estimates. No attribution lines in commits or pull requests. Spec wording needs Markus's explicit agreement on the exact wording (`fabrik:spec`, one proposal at a time, written verbatim); never change the spec to match the code. Tests never skip unless because of `-short`; tests never depend on timing; JSON with `encoding/json/v2`. Compute is not free. Before deleting anything to make room on his computer, tell him; scratch of this session's own finished builders may be deleted. Details (error names, when an evaluation error comes, single refused forms) are mine to decide and told in a line; a question that touches a spec sentence, a data format, or design is his. glue and goqite are a milestone, not a specification.
+     - Research goes in `docs/research/`, committed; the brief of a research agent names the file.
+     - The total-order `limit` rule is a trial: when its spec sentence is proposed later, bring up goqite's `Receive` as the first real statement it refuses.
+     - `/fabrik:one-at-a-time` is active.
+     - Usage backstop: **90% weekly** (his last word).
+  
+  7. Pending Tasks:
+     - **Open question to Markus (asked several times, unanswered while he sleeps):** "is the new part of the commit format as you want it?" #323 is merged only after his answer; then land it (lander rules), run a status sub-agent for README "Status"/roadmap if needed.
+     - Start the follow-up builder: `strftime` and `randomblob` in a default, stacked on #323; then an independent review; its new `Function` enum values are a format change to show Markus.
+     - Later, propose to Markus the spec sentence that a stored operator or function never changes its meaning (one proposal, `fabrik:spec`).
+     - Read tonight's nightly when it has finished (`gh run list --workflow nightly.yml --limit 3`); check the three `simulation-engine` shards' times against the 150-minute limit; investigate any failure the same day.
+     - Tell Markus when he is back, briefly: everything merged overnight, the `randomblob` access decision, the `internal/hostopen` seam in `s4ql.go`, the nightly change, usage.
+     - Keep to the 90% backstop; check `claudeusage` before each spawn.
+     - Commit any conversation draft the harness saves after this compaction (`docs/conversations/drafts/` → `docs/conversations/`).
+  
+  8. Current Work:
+     Immediately before this summary I had confirmed that #324 (`randomblob`) is `MERGED`, pulled `main` to 24e494bf, removed the fix builder's worktree and branches, seen that `gh pr view 323 --json mergeable` answers `UNKNOWN` (GitHub still computing after `main` moved), and grepped `docs/research/glue-on-s4ql-2026-12-02.md` for goqite's lines (item 4: a `default (expr)` needs functions inside a default: `'m_' || lower(hex(randomblob(16)))` and `strftime(...)`; item 5: triggers, which goqite could replace by setting `updated` itself). I was about to write the brief for the follow-up builder (Opus, own worktree): `git checkout -B default-functions origin/default-expression`, merge `origin/main` (which now has `strftime` and `randomblob`), add `FUNCTION_STRFTIME` and `FUNCTION_RANDOMBLOB` to the format with comments that fix their meaning (the specifiers are 3.54.1's; the instant is the statement's; N bytes from the host), wire the five touch points, decide NULL from `strftime` in a default (as SQLite: NULL is stored or `NOT NULL` fails), extend the vectors with an environment (instant and the fixed stream), judge exactly through `clockvfs` and the fixed stream in both pairs and in `TestDifferential_defaults`, test goqite's table as the gap list quotes it through the driver (`internal/hostopen`), record that "once per row" (the review's F10) cannot be observed while an insert has one row, open the PR with `--base default-expression`, and not merge. Nothing is running.
+  
+  9. Optional Next Step:
+     Spawn the follow-up builder described above, in line with Markus's last instruction "I'm going to bed, keep working as much as you can within the new limit." and with what I told him: "When it has landed, I start the follow-up that lets `strftime` and `randomblob` be used in a default, built on top of #323." Check `claudeusage` first (last: 70% weekly, backstop 90%). Then read tonight's nightly once it has finished. Do not merge #323 before Markus answers "is the new part of the commit format as you want it?".
+  
+  If you need specific details from before compaction (like exact code snippets, error messages, or content you generated), read the full transcript at: /Users/maragubot/.claude/projects/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7.jsonl
+  Continue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not recap what was happening, do not preface with "I'll continue" or similar. Pick up the last task as if the break never happened.
+  
+  The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was written without seeing them, so something it says has not happened yet may already have happened in them.
+
+  (used Agent)
+
+⏺ **`randomblob` is merged** (#324, 24e494bf, 31 checks passed). All five uncaught faults from the review now have tests, and no production code had to change.
+  
+  **Started: `strftime` and `randomblob` in a default**, the step that makes goqite's own declarations work:
+  
+  ```sql
+  id text primary key default ('m_' || lower(hex(randomblob(16)))),
+  created text not null default (strftime('%Y-%m-%dT%H:%M:%fZ')),
+  ```
+  
+  It adds two values to the format's `Function` enumeration. It is stacked on #323, so it shows only its own commits and moves onto `main` when #323 merges. I show you its two new format entries with the rest.
+  
+  **Where things stand**
+  - Merged tonight: `strftime` (#311), the driver's generated test for the select list (#312), the simulation with upserts (#320) and with the select list (#325), `randomblob` (#324).
+  - Ready, waiting for you: `default (expression)` (#323).
+  - Running: the follow-up for the two functions in defaults.
+  - Tonight's nightly has not been created yet, although its usual time has passed. I look again shortly.
+  
+  Usage is at about 70%, with the backstop at 90%.
+  
+  Still open for you: is the new part of the commit format as you want it?
+
+❯ <task-notification>
+  <task-id>a51372da1f729778d</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/a51372da1f729778d.output</output-file>
+  <status>completed</status>
+  <summary>Agent "strftime and randomblob in defaults" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>232566</subagent_tokens><tool_uses>364</tool_uses><duration_ms>3630292</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a51372da1f729778d</worktreePath><worktreeBranch>worktree-agent-a51372da1f729778d</worktreeBranch></worktree>
+  </task-notification>
+
+  (used Bash)
+
+⏺ Tonight's nightly is running on 11eb9745, which includes the simulation with upserts and with the select list. So far everything is green: the generated checks of the engine (the first night with the select list at the nightly's size), the fuzz jobs, the core's simulation, and the first of the three shards of planted bugs, which took 69 minutes. The other two shards are past 90 minutes and still running, so the third shard was needed. I look again when they are done.
+  
+  The builder for the two functions in defaults is in a test run.
+
+❯ <task-notification>
+  <task-id>a51372da1f729778d</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/a51372da1f729778d.output</output-file>
+  <status>completed</status>
+  <summary>Agent "strftime and randomblob in defaults" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>233557</subagent_tokens><tool_uses>366</tool_uses><duration_ms>3726240</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a51372da1f729778d</worktreePath><worktreeBranch>worktree-agent-a51372da1f729778d</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>a51372da1f729778d</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/a51372da1f729778d.output</output-file>
+  <status>completed</status>
+  <summary>Agent "strftime and randomblob in defaults" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>236592</subagent_tokens><tool_uses>374</tool_uses><duration_ms>4469061</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a51372da1f729778d</worktreePath><worktreeBranch>worktree-agent-a51372da1f729778d</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>a51372da1f729778d</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/a51372da1f729778d.output</output-file>
+  <status>completed</status>
+  <summary>Agent "strftime and randomblob in defaults" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>299596</subagent_tokens><tool_uses>428</tool_uses><duration_ms>5603155</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a51372da1f729778d</worktreePath><worktreeBranch>worktree-agent-a51372da1f729778d</worktreeBranch></worktree>
+  </task-notification>
+
+  (used Bash, Agent)
+
+⏺ **goqite's declarations now work on a branch** (pull request #326, stacked on #323): a default may call `strftime` and `randomblob`. An independent review is running. Nothing of it merges before you have seen the format.
+  
+  **Tonight's nightly passed**, the first with upserts and the select list in the simulation. The three shards of planted bugs took 69, 99, and 92 minutes, so two shards would not have fitted.
+  
+  **The two additions to the format in #326, for your reading with the rest:**
+  
+  ```proto
+  enum Function {
+    ...
+    FUNCTION_STRFTIME = 3;    // one argument, the format; the instant of the
+                              // statement that computes it, UTC, millisecond
+    FUNCTION_RANDOMBLOB = 4;  // one argument, the length; new bytes at each
+                              // computation
+  }
+  ```
+  
+  Two rules come with them, written into the proto's comments:
+  - **Some stored functions read the host.** `strftime` reads the clock of the statement that computes the default, and `randomblob` draws from the host's randomness. Replay never computes a default, so the log holds the values.
+  - **NULL.** A tree's type is that of its values other than NULL. Only `strftime` gives NULL of itself, for a specifier SQLite 3.54.1 does not have. A default that gives NULL stores NULL, or fails `NOT NULL`.
+  
+  The `strftime` entry also names its specifiers one by one, so that a specifier a later SQLite adds is a new enumeration value, not a silent change of meaning.
+  
+  One thing the builder had to do: a generated test vector had grown the vectors file to 363 MB, and the push was refused. It fixed the generator and rebuilt its local commits before anything was pushed. The file is 1 MB now. I asked the reviewer whether a guard on the file's size is missing.
+  
+  Usage is at 73%.
+  
+  Still open for you: is the commit format's new part as you want it, including these two additions?
+
+  (used Bash, Agent)
+
+⏺ **The review of the two functions in defaults (#326) says: merge as it is.** No wrong answer, no broken rule, no hole in the format. A builder is closing three gaps in the tests on the same branch.
+  
+  - **The format:** every sentence of the two new entries and of the NULL rule was checked against the code and holds. The reader refused every malformed tree the reviewer gave it.
+  - **The differential hunt:** 70 defaults across every column type, with inserts, upserts, restarts, and replays, matched SQLite in value, type, code, and message.
+  - **Planted faults:** 20 planted, 15 caught by the tests of defaults. The real gaps are two cases where an upsert must draw no random bytes, and one sentence that neither the proto's comment nor the vectors stated: `strftime` gives NULL for an unknown specifier also when the text before it is already too long. The sentence and the vectors are being added.
+  - **The 363 MB file:** nothing bounded the vectors file. It gets a test that fails above 64 KiB a line or 4 MiB in all.
+  
+  **State for you in the morning**
+  - Merged tonight: #311, #312, #320, #324, #325. The nightly passed.
+  - Ready and waiting for your look at the format: #323 (`default (expression)`) and, stacked on it, #326 (the two functions in defaults). With both merged, goqite's column declarations work as written.
+  - Usage is at about 75%, with the backstop at 90%.
+  
+  Still open for you: is the commit format's new part as you want it?
+
+  (used Bash, Agent)
+
+⏺ **The gaps on #326 are closed**, and no production code had to change. Both format pull requests, #323 and #326, are ready and wait for your look.
+  
+  - The two upsert cases that must draw no random bytes are tested, and the planted faults fail the new tests.
+  - The proto's comment got one sentence, with vectors that pin it: "NULL comes before that error: a format with a specifier that SQLite 3.54.1 does not have, or with a % at its end that is not part of a %%, gives NULL also where the text before it is too long."
+  - The vectors file is bounded now: 64 KiB a line, 4 MiB in all.
+  
+  **Something that went against your guidance, by my omission:** my brief for this small round left out the limit on self-review, and the builder ran the full review panel: a Fable reviewer, codex, and `agy`. You had told me not to use `agy`. It read a diff of this public repository and returned review comments; nothing was changed by it and there is nothing to undo. Every brief of mine names the reviewers again from now on.
+  
+  **Started: a trial of goqite's real SQL on s4ql.** An agent runs every statement of goqite, migrate, and glue against s4ql as written, applies only the changes that s4ql's rules demand, and runs goqite's flows side by side with SQLite. The result is an updated gap list in `docs/research/`: what s4ql still lacks, and what goqite, migrate, and glue would have to change. It reads those projects only.
+  
+  Usage is at 73%.
+  
+  Still open for you: is the commit format's new part as you want it?
+
+  (used Bash ×4, Agent)
+
+⏺ **The trial ran goqite's real SQL on s4ql: its whole flow works with three changes to its SQL, and no statement gave a different answer than SQLite.** The note is in the repo: `docs/research/goqite-on-s4ql-2026-12-04.md`.
+  
+  **What works today (on the #323 + #326 branch)**
+  - goqite end to end, side by side with SQLite: send, receive with priorities and delays, extend, delete, timeout and second receive, the maximum of receives. 8 concurrent receivers took 16 messages, each once.
+  - migrate, with one change to its `create table`.
+  - glue's production SQL: its migration (changed) and its ping.
+  
+  **What goqite would have to change**
+  1. Declare its table `strict, without rowid` (s4ql's rule).
+  2. Add `, id` to the `order by` of its receive (the trial rule that a `limit` needs a total order).
+  3. Drop the trigger and set `updated` itself in receive and extend. This one works around a missing feature, not a rule.
+  
+  **What s4ql still lacks**
+  - Triggers (only goqite's one, avoidable as above).
+  - `in` with a list, which glue's `In` helpers produce in production. **A builder is on this now.**
+  - Aggregates, `union`, and subqueries in `from`: used in glue's tests only.
+  
+  **One design question the trial raised, for you:** with `without rowid` and `order by ..., id`, messages of one priority sent in the same millisecond come out in random order, on SQLite and s4ql alike, because the id is random. goqite on SQLite as written gives insertion order. A first-in-first-out goqite on s4ql needs a key that grows.
+  
+  Also: the conversation export before this compaction worked again and is committed.
+  
+  Usage was at 73% at the last reading.
+  
+  Still open for you: is the commit format's new part (#323 and #326) as you want it?
+
+❯ <task-notification>
+  <task-id>a45546206e6236d68</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/f1343515-adca-4ca0-9eb0-f507768f8fc7/tasks/a45546206e6236d68.output</output-file>
+  <status>completed</status>
+  <summary>Agent "IN with a list builder" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>327594</subagent_tokens><tool_uses>399</tool_uses><duration_ms>4011399</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a45546206e6236d68</worktreePath><worktreeBranch>worktree-agent-a45546206e6236d68</worktreeBranch></worktree>
+  </task-notification>
+
+⏺ The builder for `in` with a list is in one of its long test runs and has not reported yet. Nothing else of mine is running.
+
+  (used Bash, Agent)
+
+⏺ **`in` with a list is built** (pull request #327, not merged). An independent review is running, and CI is still going.
+  
+  **What works now**
+  - `x in (...)` and `x not in (...)` in every `where`, and as a result column. glue's `select name from users where id in (?, ?)` runs through the driver.
+  - NULL follows SQLite's three values. Types are exact, as for `=`.
+  
+  **Decisions I made, in a line each**
+  - The empty list `in ()` is refused. SQLite accepts it as an extension and even drops the left side unparsed.
+  - Every element is computed, also after one has matched. So an element that fails gives an error where SQLite, which stops at the first match, gives an answer.
+  - `in` only filters for now. glue's `id in (?, ?)` therefore reads the whole table. Lookups by the elements are open, because the rules for row order under `limit` are written for one range.
+  
+  **One claim of the builder's that I checked and reject:** it reported a breach of "never a different answer" for `k in (1, 2, randomblob(2000000000))` on an empty table, where s4ql gives no row. I asked SQLite 3.54.1 itself: it gives no row when it scans and `string or blob too big` when it seeks the key. So the answer depends on SQLite's plan, and s4ql's is SQLite's answer for s4ql's order. The note gets corrected.
+  
+  Usage is at 75%, with the backstop at 90%.
+  
+  Still open for you: is the commit format's new part (#323 and #326) as you want it?
+
+  (used Bash, Agent)
+
+⏺ **The independent review of `in` (#327) found no wrong answer and no broken rule.** It ran 9,151 random `in` and `not in` statements against SQLite without a difference. Its verdict is merge after fixes, all of them in the tests. A builder is making them now and then lands the pull request once CI is green.
+  
+  **What the fixes are**
+  - Five rules that no test pinned: 5 of the reviewer's 15 planted faults passed every test. Examples: the order in which elements are computed, and how many random draws an update with `randomblob` in the list makes.
+  - Seven helpers of the generated checks that still ignored the list of an `in`. One of them panicked on `update t set a = ? where k in (?, ?)`. They are reached only through fuzzed inputs, so no check was wrong today.
+  - Statements without `in` are judged as before: old and new helpers agreed over 438,571 generated statements.
+  
+  Usage is at 76%, with the backstop at 90%. This round is the last thing I start before I read usage again.
+  
+  Still open for you: is the commit format's new part (#323 and #326) as you want it?
+
+  (used Bash)
+
+⏺ **The fixes for `in` are pushed** (#327), with no fault in the production code. CI is running (2 of 30 checks done), and the builder merges when all are green.
+  
+  - Each of the five unpinned rules has a test now, and each planted fault fails it.
+  - The helpers of the generated checks read the list of an `in`. The comparison also turned up two more gaps the review had not named, both fixed with tests: one helper ignored `randomblob` in an element, and one panicked on a parameter in the select list of an `exists` subquery.
+  - Statements without `in` are judged as before: no difference over 438,571 generated statements.
+  - The refusal messages are consistent now, and the note on `randomblob(2000000000)` says what SQLite really does.
+  
+  Usage was at 76% at the last reading.
+  
+  Still open for you: is the commit format's new part (#323 and #326) as you want it?
+
+❯ It's a new week. Status since my last message?
+
+  (used Bash ×2, Agent)
+
+⏺ Nothing of mine has run since Friday morning, and one pull request that should have merged then did not. Usage is at 2% after the reset.
+  
+  **Merged the night you went to bed**
+  - `strftime` of the current time (#311)
+  - `randomblob` (#324)
+  - the simulation with upserts (#320) and with the select list (#325), 22 new planted bugs
+  - the driver's generated test for the select list (#312)
+  
+  **Built and reviewed, not merged**
+  - **`default (expression)`** (#323) and, stacked on it, **`strftime` and `randomblob` in a default** (#326). Both wait for your look at the commit format. With both, goqite's column declarations work as written.
+  - **`in` with a list** (#327), which glue's `In` helpers need. Its builder handed back before CI finished and never merged it. All 30 checks passed on Friday, but `main` has moved by three pull requests of the fix session since. I just started a builder that merges `main` in, runs the tests again, and lands it.
+  
+  **Also done**
+  - A trial ran goqite's, migrate's, and glue's real SQL on s4ql: goqite's whole flow matches SQLite with three changes to its SQL. The note is `docs/research/goqite-on-s4ql-2026-12-04.md`.
+  - The nightly has passed four nights in a row, Friday to today. No nightly issue is open.
+  
+  **Needs doing next**
+  - #323 now conflicts with `main`. I refresh it and #326 once #327 has landed, since all three touch the same files.
+  
+  **One thing went against your guidance:** a builder's self-review ran `agy` on Friday, because my brief for that round left out the limit. It read a diff of this public repository and changed nothing. Every brief since names the allowed reviewers.
+  
+  The question I have for you first: is the new part of the commit format in #323 and #326 as you want it? I can show it again in one block if you want to read it here.
