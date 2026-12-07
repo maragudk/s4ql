@@ -16,10 +16,10 @@ Made with ✨sparkles✨ by [maragu](https://www.maragu.dev/): independent softw
 
 ## Status
 
-As of 2026-12-04:
+As of 2026-12-07:
 
 - **Works now,** through `database/sql`, with the package `maragu.dev/s4ql` as the driver:
-  - `create table` and `drop table` of a strict table with one or more columns, exactly one of them the primary key, and a `default` on a column that is a literal or an expression in parentheses, which may call `strftime` and `randomblob`, as the table of goqite does.
+  - `create table` and `drop table` of a strict table with one or more columns, exactly one of them the primary key, and a `default` on a column that is a literal or an expression in parentheses, computed for each row: literals, arithmetic, `||`, `lower`, `hex`, `strftime`, and `randomblob`, as the table of goqite does.
   - The column types `int`, `integer`, `real`, `text`, and `blob`. A value must have the exact type of its column.
   - Columns that are `not null`, and columns that take null.
   - `insert` of one row, with literals and arguments, with or without a list of columns. A column that the list leaves out gets its default.
