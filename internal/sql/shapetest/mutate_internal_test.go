@@ -3,6 +3,7 @@ package shapetest
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -845,7 +846,6 @@ func mutate(t *testing.T, outcomes map[string]*outcome, sqls []string, perKind i
 				site := k * n / min(n, perKind)
 				shown, _, _ := parser.Parse(src)
 				what := m.sites(shown)[site]()
-				c.seen = nil
 				var r Result
 				c.compare(&r, src, orig, shown)
 				o := outcomes[m.kind]
@@ -918,13 +918,7 @@ func reportMutations(t *testing.T, outcomes map[string]*outcome) string {
 	}
 	for _, m := range mutations {
 		o := outcomes[m.kind]
-		whats := slices.SortedFunc(func(yield func(string) bool) {
-			for k := range o.examples {
-				if !yield(k) {
-					return
-				}
-			}
-		}, func(a, b string) int {
+		whats := slices.SortedFunc(maps.Keys(o.examples), func(a, b string) int {
 			return cmp.Or(cmp.Compare(len(o.examples[b]), len(o.examples[a])), strings.Compare(a, b))
 		})
 		for _, what := range whats {
@@ -1007,7 +1001,7 @@ func TestCheck_mutations(t *testing.T) {
 		fmt.Fprintf(&b, "%v: %v detected, %v undetected, %v not compared\n", m.kind, o.detected, o.undetected, o.notCompared)
 	}
 	want := `rotate two operators: 2320 detected, 72 undetected, 32 not compared
-swap the operands: 4480 detected, 133 undetected, 179 not compared
+swap the operands: 4521 detected, 92 undetected, 179 not compared
 move the NOT of IS NOT to its operand: 125 detected, 0 undetected, 3 not compared
 move the NOT of NOT BETWEEN, LIKE, IN out: 0 detected, 744 undetected, 8 not compared
 swap the operands of LIMIT: 19 detected, 1 undetected, 0 not compared

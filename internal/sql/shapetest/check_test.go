@@ -85,20 +85,31 @@ func checkShardedResults(t *testing.T, sqls []string) (shapetest.Report, []shape
 	}
 	dir := t.TempDir()
 	cmds := make([]*exec.Cmd, shards)
+	defer func() {
+		for _, cmd := range cmds {
+			if cmd != nil {
+				_ = cmd.Process.Kill()
+			}
+		}
+		for _, cmd := range cmds {
+			if cmd != nil {
+				_ = cmd.Wait()
+			}
+		}
+	}()
 	outputs := make([]strings.Builder, shards)
 	for i := range shards {
-		args := []string{"-test.run=^" + t.Name() + "$", "-test.count=1"}
-		if testing.Short() {
-			args = append(args, "-test.short")
-		}
-		cmd := exec.Command(os.Args[0], args...)
+		cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.count=1")
 		cmd.Env = append(os.Environ(), fmt.Sprint("S4QL_SHAPETEST_SHARD=", i), "S4QL_SHAPETEST_OUT="+filepath.Join(dir, fmt.Sprint(i)))
 		cmd.Stdout, cmd.Stderr = &outputs[i], &outputs[i]
-		is.NotError(t, cmd.Start())
+		if err := cmd.Start(); err != nil {
+			t.Fatalf("shard %d: %v", i, err)
+		}
 		cmds[i] = cmd
 	}
 	results := make([]shapetest.Result, len(sqls))
 	for i, cmd := range cmds {
+		cmds[i] = nil
 		if err := cmd.Wait(); err != nil {
 			t.Fatalf("shard %d: %v\n%s", i, err, outputs[i].String())
 		}
