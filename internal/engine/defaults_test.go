@@ -1894,8 +1894,9 @@ func vectorsOfStrftimeAndRandomblob() []vector {
 	}
 
 	// A time outside the range of SQLite's date and time functions, where SQLite gives NULL. The error
-	// comes before the specifiers are read, so a format that gives NULL for them fails too.
-	for _, at := range []int64{0, -1, 464269060800000, vJulian(time.Date(-5000, 1, 1, 0, 0, 0, 0, time.UTC))} {
+	// comes before the specifiers are read, so a format that gives NULL for them fails too. The last is
+	// -5000-01-01 00:00 UTC, as a literal, since [vJulian] gives -1 for every instant below the range.
+	for _, at := range []int64{0, -1, 464269060800000, -9_085_176_000_000} {
 		add(vDefaultLimit, "text", at, strftime(text("%Y")))
 		add(vDefaultLimit, "text", at, strftime(text("no specifier")))
 		add(vDefaultLimit, "text", at, strftime(text("%Q")))

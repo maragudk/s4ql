@@ -25,8 +25,8 @@ import (
 )
 
 // expressed reports whether s is a statement with an arithmetic expression: in the SET of an update,
-// or in a condition of its WHERE or of the WHERE of a subquery. The select list of a select is not
-// counted.
+// or in a condition of its WHERE or of the WHERE of a subquery, also as an element of IN of a list.
+// The select list of a select is not counted.
 func expressed(s stmt.Statement) bool {
 	var where []stmt.Condition
 	var subqueries []stmt.Select
@@ -47,7 +47,7 @@ func expressed(s stmt.Statement) bool {
 		where = append(where[:len(where):len(where)], q.Where...)
 	}
 	for _, c := range where {
-		if c.Expression.Present() || c.Value.Expression.Present() {
+		if c.Expression.Present() || c.Value.Expression.Present() || slices.ContainsFunc(c.List, func(e stmt.Term) bool { return e.Expression.Present() }) {
 			return true
 		}
 	}
@@ -61,8 +61,8 @@ func unlistedSites(s stmt.Statement) []stmttest.ArithmeticSite {
 	return slices.DeleteFunc(stmttest.ArithmeticSites(s), func(site stmttest.ArithmeticSite) bool { return site.Result > 0 })
 }
 
-// conditionTerms of the conditions where: the value of each, and the arithmetic expression that it
-// tests, as a term, where it tests one, in the order of the text.
+// conditionTerms of the conditions where: the value of each, or the elements of IN, and the
+// arithmetic expression that it tests, as a term, where it tests one, in the order of the text.
 func conditionTerms(where []stmt.Condition) []stmt.Term {
 	var terms []stmt.Term
 	for _, c := range where {
@@ -75,6 +75,8 @@ func conditionTerms(where []stmt.Condition) []stmt.Term {
 		default:
 			terms = append(terms, tested, c.Value)
 		}
+		// The elements of IN, after the side that it tests; its Value is the zero Term.
+		terms = append(terms, c.List...)
 	}
 	return terms
 }
@@ -270,7 +272,7 @@ func (p *pair) leafTooLong(s stmt.Statement, args []any) bool {
 			terms = append(terms, a.Value)
 		}
 		for _, c := range where {
-			terms, roots = append(terms, c.Value), append(roots, c.Expression)
+			terms, roots = append(append(terms, c.Value), c.List...), append(roots, c.Expression)
 		}
 	case *stmt.Select:
 		// The engine measures the literals of the select list, alone and in an expression, before
@@ -279,7 +281,7 @@ func (p *pair) leafTooLong(s stmt.Statement, args []any) bool {
 			terms = append(terms, r.Value)
 		}
 		for _, c := range s.Where {
-			terms = append(terms, c.Value)
+			terms = append(append(terms, c.Value), c.List...)
 		}
 		terms = append(terms, subqueryTerms(s)...)
 	default:
@@ -349,7 +351,8 @@ func (p *pair) quirkRows(s stmt.Statement, site stmttest.ArithmeticSite, n stmt.
 			guard = slices.Clone(access.conditions)
 		} else {
 			for _, c := range where {
-				if !c.Expression.Present() && !c.Value.Expression.PerRow() {
+				// IN and NOT IN of a list serve no access.
+				if !isIn(c) && !c.Expression.Present() && !c.Value.Expression.PerRow() {
 					guard = append(guard, c)
 				}
 			}
@@ -499,7 +502,7 @@ func rangeOf(columns []stmttest.TableColumn, indexes []stmttest.TableIndex, a st
 
 // reducedSelect of the select s with arithmetic and without subqueries, with the arguments args: the
 // select of the conditions of s that may serve the access, as the rule of the engine says, those that
-// are not computed for each row, in their order, and its ORDER BY and LIMIT, with no parameter: each
+// are not computed for each row and are not IN of a list, in their order, and its ORDER BY and LIMIT, with no parameter: each
 // value a literal, and, if constants, each expression without a column the literal of the value that
 // SQLite gives it, or without those conditions otherwise. It reports false where SQLite gives an
 // expression no value of one row.
@@ -548,7 +551,8 @@ func (p *pair) reducedSelectOf(s *stmt.Select, args []any, keep func(stmt.Expres
 		reduced.Limit = literalTerm(n)
 	}
 	for _, c := range s.Where {
-		if c.Expression.Present() || c.Value.Expression.PerRow() || c.Value.Expression.Present() && !keep(c.Value.Expression) {
+		if isIn(c) || c.Expression.Present() || c.Value.Expression.PerRow() || c.Value.Expression.Present() && !keep(c.Value.Expression) {
+			// IN and NOT IN of a list serve no access, as a condition computed for each row does not.
 			continue
 		}
 		if slices.ContainsFunc(termParameters(c.Value), func(p int) bool { return p < 1 || p > len(args) }) {
@@ -2816,7 +2820,7 @@ func (p *pair) textTooLongWithin(s stmt.Statement, args []any, access []stmt.Con
 }
 
 // textIn reports whether the statement s has text of ||, lower, or hex: in the SET of an update, or on
-// a side of a condition of its WHERE or of the WHERE of a subquery.
+// a side or an element of IN of a condition of its WHERE or of the WHERE of a subquery.
 func textIn(s stmt.Statement) bool {
 	var es []stmt.Expression
 	if u, ok := s.(*stmt.Update); ok {
@@ -2830,6 +2834,9 @@ func textIn(s stmt.Statement) bool {
 	}
 	for _, c := range where {
 		es = append(es, c.Expression, c.Value.Expression)
+		for _, e := range c.List {
+			es = append(es, e.Expression)
+		}
 	}
 	return slices.ContainsFunc(es, isTextExpression)
 }

@@ -1948,10 +1948,10 @@ func (p *pair) checkAccess(s *stmt.Select, args []any, got answer) string {
 	}
 	_, indexes := o.tableIndexes(t, table, columns)
 	chosen, chosenArgs := s, args
-	if expressed(s) || len(args) != s.Parameters() || s.Results != nil {
-		// The access of a select with arithmetic, with a select list, or whose subqueries were
-		// replaced is that of its conditions that are not computed for each row, each constant with
-		// its value, as [pair.reducedSelect] gives them.
+	if expressed(s) || hasIn(s) || len(args) != s.Parameters() || s.Results != nil {
+		// The access of a select with arithmetic, with IN of a list, with a select list, or whose
+		// subqueries were replaced is that of its conditions that are not computed for each row and
+		// are not IN, each constant with its value, as [pair.reducedSelect] gives them.
 		reduced, ok := p.reducedSelect(s, args, true)
 		if !ok {
 			return ""
@@ -4287,7 +4287,7 @@ func changeTerms(s stmt.Statement) []stmt.Term {
 		where = s.Where
 	}
 	for _, c := range where {
-		terms = append(terms, c.Value)
+		terms = append(append(terms, c.Value), c.List...)
 	}
 	// The values of a subquery, of slice 15, are measured where it is, before the types.
 	return append(terms, subqueryTerms(s)...)
@@ -5607,6 +5607,42 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"insert into ts (k, s) values (1, 'x') on conflict (k) do update set s = hex(randomblob(k + ?)) where s <> hex(randomblob(excluded.k)) returning s",
 		"delete from ts where s = lower(hex(randomblob(k))) returning k",
 		"select exists (select k from ts where s = hex(randomblob(k + 2))), k from ts",
+	} {
+		add(src, false)
+		add(src, true)
+	}
+	// IN and NOT IN of a list, which the pair judges as any other statement: s4ql gives SQLite's
+	// answer, or an error where an element fails or is of another type, or the form is refused.
+	for _, src := range []string{
+		"select * from t1 where v1 in (?, ?)",
+		"select * from t1 where v1 in (1, null)",
+		"select * from t1 where v1 not in (1, 2) and v1 < 0",
+		"select * from t1 where v1 not in (2, null)",
+		"select * from t1 where v1 > 0 and v1 in (1, 1 / (v1 - 1))",
+		"select k from ts where s < '5' and k in (3, 1 / (k - 1))",
+		`select * from "T""2" where v in (1, 9223372036854775807 + 1)`,
+		"select k from ts where k in (2) order by k limit 1",
+		"select k from ts where s || null in (null, 'x')",
+		"select k, s in ('%f', lower(s)), k not in (?) from ts order by k",
+		"select 1 in (1, 2), null not in (1)",
+		"select k in (1, 2.5), s from ts",
+		"select k in (1, k / 0) from ts",
+		"select k, k + 1 from ts where k in (2, 1 / (k - 1))",
+		"select v1 + 0 from t1 where v1 > 0 and v1 in (1, 1 / (v1 - 1))",
+		"select v1 + 0 from t1 where v1 in (1, 9223372036854775807 + 1)",
+		"select * from t1 where v1 in (v1 + 1, 'a')",
+		"select * from t1 where exists (select * from ts where k in (1, k / 0))",
+		"insert into ts (k, s) values (1, 'x') on conflict (k) do update set s = 'y' where k in (1, k / (k - 1))",
+		"update ts set s = s || 'x' where k in (2, 1, 2) returning *",
+		"update t1 set v1 = v1 + 1 where v1 in (1, v1 / 0)",
+		"delete from ts where s not in (hex(randomblob(k)), ?) returning k",
+		"insert into ts (k, s) values (1, 'x') on conflict (k) do update set s = 'y' where excluded.s in (s, 'x') returning s",
+		"select * from t1 where v1 = (select v1 from t1 where v1 in (1)) and exists (select * from ts where k not in (3))",
+		"select * from t1 where v1 in ()",
+		"select * from t1 where v1 in (select v1 from t1)",
+		"select * from t1 where v1 in ('1')",
+		"select * from t1 where v1 in (1) = 1",
+		"select * from t1 where ? in (v1)",
 	} {
 		add(src, false)
 		add(src, true)

@@ -215,7 +215,7 @@ Each with s4ql's `not supported` error, at the first token of the refused form u
 - A comparison as an operand, such as `select 1 = 1 = 1`: "comparison as an operand".
 - `exists` as an operand, such as `select exists (select k from u) + 1 from t`: "EXISTS as an operand".
 - `is` with a value other than `null`: "IS with a value other than NULL"; `is distinct from`: "IS DISTINCT FROM".
-- `in (select ...)`: "IN".
+- `in (select ...)`: "IN". Since the piece of work [IN of a list](in-list.md) it is "IN of a subquery", and `in` of a list is a value.
 - A scalar subquery as a result column, such as `select (select k from u) from t`: "subquery".
 - An alias inside the select list of the subquery, such as `exists (select k as x from u)`: "alias in a subquery".
 - A subquery inside the subquery of `exists`: "subquery in a subquery".
@@ -291,7 +291,7 @@ Each with s4ql's `not supported` error, at the first token of the refused form u
 
 ### Open
 
-- **`and`, `or`, `not`, and parentheses as values,** and `in (select ...)`, stay refused.
+- **`and`, `or`, `not`, and parentheses as values,** and `in (select ...)`, stay refused. `in` and `not in` of a list are values since the piece of work [IN of a list](in-list.md).
 - **A scalar subquery as a result column** is not built, for the reason under the rules above.
 - **Mutation testing** of step 3 is not done. The planted bugs of the simulation are in [step 6](#step-6-the-simulation-runs-the-select-list-with-planted-bugs).
 - **`totalOrder` is stricter than `exists` needs.** It refuses a `limit` in `exists` without a total order, though the value of `exists` does not depend on which rows a `limit` of 1 or more keeps. It could take any such `limit`.

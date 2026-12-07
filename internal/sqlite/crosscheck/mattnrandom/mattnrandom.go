@@ -20,7 +20,7 @@ package mattnrandom
 
 // s4ql_mattnrandom_init is the entry point of the automatic extension: it adds the fixed randomblob
 // to the connection db.
-static int s4ql_mattnrandom_init(sqlite3 *db, char **err, const void *api) {
+static int s4ql_mattnrandom_init(sqlite3 *db, char **err, const sqlite3_api_routines *api) {
 	(void)err;
 	(void)api;
 	return s4ql_add_fixed_randomblob(db);

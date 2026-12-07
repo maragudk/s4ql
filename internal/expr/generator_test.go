@@ -133,7 +133,8 @@ func (g *generator) done() exprCase {
 	return exprCase{src: g.b.String(), row: g.row, args: g.args, limit: g.limit, at: g.at}
 }
 
-// strftimeCase of the generator, every sixth case, from its own source: a call of strftime, alone,
+// strftimeCase of the generator, every sixth case other than [generator.randomblobCase], from its
+// own source: a call of strftime, alone,
 // in lower or hex, beside a text in ||, of a format in ||, of a format that strftime writes, or of
 // NULL, with 'now' one time in two, at a time that is often an edge: a multiple of 1/1024 of a day,
 // at which %J has a tie, a Julian day number below 3, a second below 10, or a time outside the

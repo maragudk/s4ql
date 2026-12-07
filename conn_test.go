@@ -515,6 +515,43 @@ func TestPrepare(t *testing.T) {
 			is.Error(t, s4ql.ErrNotServing, failed(t, err))
 		}
 	})
+
+	t.Run("should fail with the error of a context that has ended, on a connection and in a transaction", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, t1)
+		conn, err := db.Conn(t.Context())
+		is.NotError(t, err)
+		defer func() { is.NotError(t, conn.Close()) }()
+		tx := begin(t, db, nil)
+
+		canceled, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		_, err = conn.PrepareContext(canceled, select1)
+		is.Error(t, context.Canceled, failed(t, err))
+		is.True(t, strings.HasPrefix(err.Error(), "s4ql: "), err.Error())
+		is.True(t, !errors.Is(err, driver.ErrBadConn), err.Error())
+
+		_, err = tx.PrepareContext(canceled, select1)
+		is.Error(t, context.Canceled, failed(t, err))
+		is.True(t, !errors.Is(err, driver.ErrBadConn), err.Error())
+
+		// What the text alone decides is still reported before checking the context.
+		_, err = conn.PrepareContext(canceled, "selec * from t1")
+		is.Equal(t, `near "selec": syntax error`, failed(t, err).Error())
+		_, err = conn.PrepareContext(canceled, "select * from t1 group by v1")
+		is.Equal(t, "GROUP BY clause (at offset 17)", notSupported(t, err))
+
+		// Preparing with a live context still works on both the connection and the transaction.
+		s, err := conn.PrepareContext(t.Context(), select1)
+		is.NotError(t, err)
+		is.NotError(t, s.Close())
+		ts, err := tx.PrepareContext(t.Context(), select1)
+		is.NotError(t, err)
+		is.NotError(t, ts.Close())
+		is.NotError(t, tx.Rollback())
+	})
 }
 
 // insertParameter is the insert of slice 2, whose value is its one parameter.
@@ -738,6 +775,10 @@ func TestParameters(t *testing.T) {
 			{arg: uint(9223372036854775808), want: "argument 1 of type uint, whose value does not fit a signed 64-bit integer"},
 			{arg: new(uint(18446744073709551615)), want: "argument 1 of type *uint, whose value does not fit a signed 64-bit integer"},
 			{arg: uintptr(9223372036854775808), want: "argument 1 of type uintptr, whose value does not fit a signed 64-bit integer"},
+			{arg: sql.Null[uint]{V: 1 << 63, Valid: true}, want: "argument 1 of type sql.Null[uint], whose value does not fit a signed 64-bit integer"},
+			{arg: sql.Null[uintptr]{V: 1 << 63, Valid: true}, want: "argument 1 of type sql.Null[uintptr], whose value does not fit a signed 64-bit integer"},
+			{arg: sql.Null[*uint]{V: new(uint(1 << 63)), Valid: true}, want: "argument 1 of type sql.Null[*uint], whose value does not fit a signed 64-bit integer"},
+			{arg: new(sql.Null[uint]{V: 1 << 63, Valid: true}), want: "argument 1 of type *sql.Null[uint], whose value does not fit a signed 64-bit integer"},
 			{arg: struct{}{}, want: "argument 1 of type struct {}, which database/sql cannot convert"},
 			{arg: failingValuer{}, want: "argument 1 of type s4ql_test.failingValuer, which database/sql cannot convert"},
 			{arg: sql.Named("v", 1), want: `the named argument "v"`},
@@ -758,6 +799,23 @@ func TestParameters(t *testing.T) {
 		is.True(t, !strings.Contains(err.Error(), "4815162342"), err.Error())
 		is.EqualSlice(t, []int64{}, values(t, db, select1))
 		is.Equal(t, 1, len(commits(t, w)))
+	})
+
+	t.Run("should take valid in-range sql.Null[uint], invalid sql.Null[uint] as NULL, and sql.Null of a driver.Valuer", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, "create table nu (k int primary key, v int) strict, without rowid")
+
+		_, err := db.ExecContext(t.Context(), "insert into nu (k, v) values (1, ?)", sql.Null[uint]{V: 7, Valid: true})
+		is.NotError(t, err)
+		_, err = db.ExecContext(t.Context(), "insert into nu (k, v) values (2, ?)", sql.Null[uint]{V: 1 << 63, Valid: false})
+		is.NotError(t, err)
+		_, err = db.ExecContext(t.Context(), "insert into nu (k, v) values (3, ?)", sql.Null[bigValuer]{V: bigValuer(1 << 63), Valid: true})
+		is.NotError(t, err)
+		_, err = db.ExecContext(t.Context(), "insert into nu (k, v) values (4, ?)", (*sql.Null[uint])(nil))
+		is.NotError(t, err)
+
+		is.Equal(t, "k INT, v INT: 1 7; 2 <nil>; 3 15; 4 <nil>", rowsText(t, db, "select k, v from nu order by k"))
 	})
 
 	t.Run("should annotate the commit with the text alone, and give the same rows from an empty cache after a restart", func(t *testing.T) {
@@ -4349,7 +4407,7 @@ func TestStop(t *testing.T) {
 		for _, rows := range append(more, rows) {
 			is.True(t, !rows.Next())
 			stopped(rows.Err())
-			_ = rows.Close()
+			is.NotError(t, rows.Close())
 		}
 
 		// What the text alone decides does not depend on the instance.
@@ -4359,8 +4417,13 @@ func TestStop(t *testing.T) {
 		notSupported(t, err)
 		_, err = db.PrepareContext(t.Context(), "selec")
 		is.Equal(t, `near "selec": syntax error`, failed(t, err).Error())
-		// A text that passes the check is prepared on the instance, and gets the stop.
+		// A text that passes the check is prepared on the instance, and gets the stop, also with a
+		// canceled context.
 		_, err = db.PrepareContext(t.Context(), select1)
+		stopped(err)
+		canceled, cancel := context.WithCancel(t.Context())
+		cancel()
+		_, err = conn.PrepareContext(canceled, select1)
 		stopped(err)
 
 		// What the text and the arguments decide does not either, and a statement with arguments that
@@ -4380,7 +4443,7 @@ func TestStop(t *testing.T) {
 		// Recovery is a normal start: the application closes the database and opens it again, and
 		// the insert is there if and only if it was acknowledged.
 		is.NotError(t, conn.Close())
-		_ = db.Close()
+		is.NotError(t, db.Close())
 		// The close has closed the cache, with the reader of every connection.
 		is.Equal(t, 0, vfs.OpenFiles())
 		vfs.Fail(faultvfs.Fault{})
@@ -5250,7 +5313,7 @@ func TestSelectList(t *testing.T) {
 		}{
 			{"select not exists (select * from items)", nil, "NOT operator (at offset 7)"},
 			{"select n = 1 and s = 'a' from items", nil, "AND as a value (at offset 7)"},
-			{"select k in (select k from items) from items", nil, "IN (at offset 7)"},
+			{"select k in (select k from items) from items", nil, "IN of a subquery (at offset 7)"},
 			{"select n = 'a' from items", nil, "an integer compared with text (at offset 7)"},
 			{"select ? = n from items", []any{"a"}, "text compared with an integer (at offset 7)"},
 			{"select exists (select * from items where n = s)", nil, "the column items.s of type TEXT compared with the column items.n of type INT"},
@@ -5553,5 +5616,90 @@ func TestRandomblob(t *testing.T) {
 		}
 		_, err = db.ExecContext(t.Context(), "select randomblob(?)", "16")
 		is.Equal(t, "argument 1 as the length of randomblob, which is text (at offset 18)", notSupported(t, err))
+	})
+}
+
+func TestIn(t *testing.T) {
+	setUp := []string{
+		"create table users (id int primary key, name text not null, score real, avatar blob) strict, without rowid",
+		"insert into users values (1, 'ada', 1.5, x'01')",
+		"insert into users values (2, 'bob', null, x'02')",
+		"insert into users values (3, 'cy', 3.5, null)",
+	}
+
+	t.Run("should run glue's IN of arguments of each kind, directly, prepared again with other arguments, and in a transaction", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, setUp...)
+
+		// glue's helpers write the list of a slice as one ? for each element.
+		is.Equal(t, "name TEXT: ada; cy", rowsText(t, db, "select name from users where id in (?, ?)", 1, int64(3)))
+		is.Equal(t, "id INT: 2", rowsText(t, db, "select id from users where name in (?, ?, ?)", "bob", "dan", "Bob"))
+		is.Equal(t, "id INT: 1", rowsText(t, db, "select id from users where score in (?)", 1.5))
+		is.Equal(t, "id INT: 2", rowsText(t, db, "select id from users where avatar in (?, ?)", []byte{2}, []byte{9}))
+		is.Equal(t, "id INT: ", rowsText(t, db, "select id from users where id in (?, ?)", nil, nil))
+		is.Equal(t, "id INT: 3", rowsText(t, db, "select id from users where id not in (?, ?)", 1, 2))
+		is.Equal(t, "id INT: ", rowsText(t, db, "select id from users where id not in (?, ?)", 1, nil))
+		is.Equal(t, "id INT, id in (1, ?) , name not in ('ada', ?) : 1 1 0; 2 0 <nil>; 3 0 <nil>",
+			rowsText(t, db, "select id, id in (1, ?), name not in ('ada', ?) from users", 5, nil))
+
+		p, err := db.PrepareContext(t.Context(), "select name from users where id in (?, ?) order by id")
+		is.NotError(t, err)
+		for _, c := range []struct {
+			args []any
+			want string
+		}{
+			{[]any{1, 2}, "ada bob"},
+			{[]any{3, 3}, "cy"},
+			{[]any{nil, 2}, "bob"},
+			{[]any{7, 8}, ""},
+		} {
+			rows, err := p.QueryContext(t.Context(), c.args...)
+			is.NotError(t, err)
+			var names []string
+			for rows.Next() {
+				var name string
+				is.NotError(t, rows.Scan(&name))
+				names = append(names, name)
+			}
+			is.NotError(t, rows.Err())
+			is.Equal(t, c.want, strings.Join(names, " "), fmt.Sprint(c.args))
+		}
+		_, err = p.QueryContext(t.Context(), "1", 2)
+		is.Equal(t, "argument 1, which is text, compared with the column users.id of type INT", notSupported(t, err))
+		is.NotError(t, p.Close())
+
+		tx, err := db.BeginTx(t.Context(), nil)
+		is.NotError(t, err)
+		res, err := tx.ExecContext(t.Context(), "update users set score = 0.0 where id in (?, ?) and name not in (?)", 1, 2, "bob")
+		is.Equal(t, int64(1), affected(t, res, err))
+		res, err = tx.ExecContext(t.Context(), "delete from users where id in (2, 3)")
+		is.Equal(t, int64(2), affected(t, res, err))
+		is.Equal(t, "id INT, score REAL: 1 0", rowsText(t, tx, "select id, score from users where id in (1, 2, 3)"))
+		is.NotError(t, tx.Rollback())
+		is.Equal(t, "id INT, score REAL: 1 1.5; 2 <nil>; 3 3.5", rowsText(t, db, "select id, score from users where id in (1, 2, 3)"))
+	})
+
+	t.Run("should give an element's evaluation error, also after an element that is equal, and refuse the forms that are not supported", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, setUp...)
+
+		_, err := rowsInOrder(t, db, "select id from users where id in (1, ? + 1)", int64(math.MaxInt64))
+		is.Error(t, s4ql.ErrEvaluation, err)
+		is.Error(t, s4ql.ErrOverflow, err)
+		is.Equal(t, "s4ql: integer overflow in + (at offset 37)", err.Error())
+
+		for _, c := range []struct{ src, want string }{
+			{"select id from users where id in ()", "empty IN list (at offset 34)"},
+			{"select id from users where id in (select id from users)", "IN of a subquery (at offset 27)"},
+			{"select id from users where id in users", "IN of a table (at offset 27)"},
+			{"select id from users where (id, name) in ((1, 'ada'))", "row value (at offset 27)"},
+			{"select id from users where id in (1) = 1", "IN as an operand (at offset 27)"},
+			{"select id from users where id in (1, 'ada')", "a string literal compared with the column users.id of type INT"},
+		} {
+			_, err := db.ExecContext(t.Context(), c.src)
+			is.Equal(t, c.want, notSupported(t, err), c.src)
+		}
 	})
 }

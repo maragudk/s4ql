@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"testing"
 
 	"maragu.dev/is"
 
@@ -18,6 +19,33 @@ import (
 // excusedListedRefusal is a statement with a select list of values or aliases, or with EXISTS, that
 // s4ql refuses as its rules say, which SQLite would run: see [pair.checkListed].
 const excusedListedRefusal = "a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules"
+
+// defaultLengthLimit is SQLite's compile-time SQLITE_MAX_LENGTH, enforced by both s4ql and SQLite.
+const defaultLengthLimit = 1_000_000_000
+
+// listedNeed is the number of rows of the select list that [pair.listedGiven] needs from SQLite:
+// the passing rows before the first failure in codes, capped by limit when it is non-negative.
+func listedNeed(codes []string, limit int64) int {
+	n := len(codes)
+	if limit >= 0 && int64(n) > limit {
+		n = int(limit)
+	}
+	for i := range n {
+		if codes[i] != "null" {
+			return i
+		}
+	}
+	return n
+}
+
+// listedWantLimit is the effective row limit of the call c for fetching expected rows from SQLite:
+// at most 1 for [callQueryRow], and limit otherwise.
+func listedWantLimit(c call, limit int64) int64 {
+	if c == callQueryRow && (limit < 0 || limit > 1) {
+		return 1
+	}
+	return limit
+}
 
 // listedStatement reports whether s is one that [pair.checkListed] judges: a select whose select list
 // has a value or an alias, a select without FROM, or a select, an update, or a delete with EXISTS.
@@ -182,7 +210,7 @@ func (p *pair) listedExists(q stmt.Select, bound []any, o runner) (bool, *stmtte
 		access.Access = a
 		access.Range, _ = stmttest.AccessRange(access.Columns, access.Indexes, a)
 	}
-	found, f, err := stmttest.ExistsWalk(&access, &stmt.Select{Table: q.Table, Where: q.Where, Limit: q.Limit}, bound, 0, p.walkQuery(o))
+	found, f, err := stmttest.ExistsWalk(&access, &stmt.Select{Table: q.Table, Where: q.Where, Limit: q.Limit}, bound, defaultLengthLimit, p.walkQuery(o))
 	is.NotError(p.tb, err)
 	return found, f
 }
@@ -212,7 +240,7 @@ func (p *pair) listedWriteWalk(s, flat stmt.Statement, terms []stmt.Term, key st
 			access = &stmttest.WriteAccess{Columns: columns, Indexes: indexes, Access: a, Range: guard, TwoPass: true}
 		}
 	}
-	return stmttest.FirstFailure(access, flat, bound, 0, p.walkQuery(o))
+	return stmttest.FirstFailure(access, flat, bound, defaultLengthLimit, p.walkQuery(o))
 }
 
 // listedOpenWrite checks the rules of [pair.listedRun], [pair.listedOutcome], and [pair.listedWrite]
@@ -234,7 +262,7 @@ func (p *pair) listedOpenWrite(src string, s stmt.Statement, args []any, r outco
 	if p.tx != nil && p.tx.readOnly {
 		return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v in a read-only transaction", src, args, r)
 	}
-	f, err := stmttest.ConstantFailure(s, bound, 0, p.walkQuery(o))
+	f, err := stmttest.ConstantFailure(s, bound, defaultLengthLimit, p.walkQuery(o))
 	is.NotError(tb, err)
 	if f != nil {
 		return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and by the rules of order an expression without a column fails first, %v", src, args, r, f)
@@ -293,7 +321,7 @@ func (p *pair) listedOutcome(src string, c call, s stmt.Statement, args, raw []a
 	tb.Helper()
 	before, _ := stages(c)
 	walk := p.walkQuery(o)
-	f, err := stmttest.ConstantFailure(s, args, 0, walk)
+	f, err := stmttest.ConstantFailure(s, args, defaultLengthLimit, walk)
 	is.NotError(tb, err)
 	if f != nil {
 		if !gaveFailure(r, before, *f) {
@@ -613,7 +641,7 @@ func (p *pair) listedSelect(src string, c call, f *stmt.Select, args, raw []any,
 	if f.Limited() {
 		limit = stmttest.BoundValue(f.Limit, args).(int64)
 	}
-	rw := stmttest.NewRowWalk(0)
+	rw := stmttest.NewRowWalk(defaultLengthLimit)
 	walk := p.walkQuery(o)
 	// keyed are the items of the select list that the ORDER BY sorts by through their alias, and keys
 	// their expressions, in the order of the ORDER BY.
@@ -652,10 +680,14 @@ func (p *pair) listedSelect(src string, c call, f *stmt.Select, args, raw []any,
 		}
 	}
 	results, resultArgs := rw.Values(listed, args)
+	wantLimit := listedWantLimit(c, limit)
 	if !f.HasTable() {
 		codes, err := walk("select "+results, resultArgs)
 		is.NotError(tb, err)
-		want := run(tb, o, callQuery, "select "+strings.Join(texts, ", "), [][]any{textArgs}, mattnText)
+		var want outcome
+		if listedNeed(codes, wantLimit) > 0 {
+			want = run(tb, o, callQuery, "select "+strings.Join(texts, ", "), [][]any{textArgs}, mattnText)
+		}
 		kind, why := p.listedGiven(src, c, args, raw, r, rw, codes, want, limit, o)
 		if why == "" {
 			p.y.reached("listed: a select without FROM")
@@ -730,7 +762,10 @@ func (p *pair) listedSelect(src string, c call, f *stmt.Select, args, raw []any,
 				}
 				codes = append(codes, rest)
 			}
-			want := run(tb, o, callQuery, "select "+strings.Join(texts, ", ")+from+passing+read, [][]any{slices.Concat(textArgs, passingArgs)}, mattnText)
+			var want outcome
+			if need := listedNeed(codes, wantLimit); need > 0 {
+				want = run(tb, o, callQuery, "select "+strings.Join(texts, ", ")+from+passing+read+" limit "+fmt.Sprint(need), [][]any{slices.Concat(textArgs, passingArgs)}, mattnText)
+			}
 			kind, why = p.listedGiven(src, c, args, raw, r, rw, codes, want, limit, o)
 		} else {
 			kind, why = p.listedSorted(src, c, f, args, raw, r, rw, o, sorted{
@@ -801,7 +836,10 @@ func (p *pair) listedSorted(src string, c call, f *stmt.Select, args, raw []any,
 	given := " order by " + strings.Join(append(by, q.tie...), ", ")
 	codes, err := walk("select "+q.results+q.from+q.passing+given, slices.Concat(q.resultArgs, q.passingArgs, orderArgs))
 	is.NotError(tb, err)
-	want := run(tb, o, callQuery, "select "+strings.Join(q.texts, ", ")+q.from+q.passing+given, [][]any{slices.Concat(q.textArgs, q.passingArgs, orderArgs)}, mattnText)
+	var want outcome
+	if need := listedNeed(codes, listedWantLimit(c, q.limit)); need > 0 {
+		want = run(tb, o, callQuery, "select "+strings.Join(q.texts, ", ")+q.from+q.passing+given+" limit "+fmt.Sprint(need), [][]any{slices.Concat(q.textArgs, q.passingArgs, orderArgs)}, mattnText)
+	}
 	kind, why := p.listedGiven(src, c, args, raw, r, rw, codes, want, q.limit, o)
 	if why == "" {
 		p.y.reached("listed: a select sorted by an alias of an expression")
@@ -929,6 +967,9 @@ func (p *pair) listedWrite(src string, c call, s, flat stmt.Statement, terms []s
 		// SQLite's error, which SQLite must give too: the statement runs there, so that the count of
 		// changes after it is SQLite's on both sides.
 		kind = "listed: a write failed by the rules"
+	case f != nil && f.Kind == expr.ErrTooLong && gaveFailure(r, before, *f):
+		// SQLite's `string or blob too big`, which SQLite must give too.
+		kind = "listed: a write failed by the rules"
 	case f != nil && setsKey && f.Changed > 0 && r.failed == before && strings.HasPrefix(r.err, "19/1555: "):
 		// Loose, as the walk does not look up a new key: it runs in SQLite, which must fail with a
 		// constraint of its own, so that the count of changes after it is 0 on both sides.
@@ -968,4 +1009,45 @@ func (p *pair) listedWrite(src string, c call, s, flat stmt.Statement, terms []s
 	}
 	p.y.reached(kind)
 	return ""
+}
+
+func TestPair_selectList(t *testing.T) {
+	t.Run("should handle SQLite's default 1 GB length limit in listedSelect", func(t *testing.T) {
+		p := newPair(t, newWorld(t), false, tally{})
+		defer p.close()
+		for _, src := range []string{
+			"create table t (k int primary key, a int, b int) strict, without rowid",
+			"create table u (k int primary key, b int) strict, without rowid",
+			"insert into t values (1, 1, 4)",
+			"insert into t values (2, 2, 1000000001)",
+			"insert into u values (1, 1000000001)",
+		} {
+			_, failure := p.step(src, callExec, false)
+			is.Equal(t, "", failure, src)
+		}
+		for _, c := range []struct {
+			src    string
+			call   call
+			tooBig bool
+		}{
+			{src: "select randomblob(1000000001)", call: callQuery, tooBig: true},
+			{src: "select randomblob(1000000001)", call: callQueryRow, tooBig: true},
+			{src: "select randomblob(1000000001)", call: callExec, tooBig: true},
+			{src: "select randomblob(1000000001) from t", call: callQuery, tooBig: true},
+			{src: "select randomblob(1000000001) from t", call: callQueryRow, tooBig: true},
+			{src: "select randomblob(1000000001) from t", call: callExec, tooBig: true},
+			{src: "select k, randomblob(b) from t order by k", call: callQuery, tooBig: true},
+			{src: "select k, randomblob(b) from t order by k", call: callQueryRow, tooBig: false},
+			{src: "select k, randomblob(b) from t order by k", call: callExec, tooBig: true},
+			{src: "select a + 0 as e, randomblob(b) from t order by e", call: callQuery, tooBig: true},
+			{src: "select a + 0 as e, randomblob(b) from t order by e", call: callQueryRow, tooBig: false},
+			{src: "select randomblob(b) as e from t order by e", call: callQuery, tooBig: true},
+			{src: "select k + 0 from t where randomblob(b) = x'00' order by k", call: callQuery, tooBig: true},
+			{src: "select k from t where exists (select 1 from u where randomblob(b) = x'00')", call: callQuery, tooBig: true},
+		} {
+			got, failure := p.step(c.src, c.call, false)
+			is.Equal(t, "", failure, c.src)
+			is.Equal(t, c.tooBig, strings.HasSuffix(got.err, "string or blob too big"), c.src+": "+got.full())
+		}
+	})
 }

@@ -747,7 +747,7 @@ func TestConn_AddTestRandomblob(t *testing.T) {
 		}
 	})
 
-	t.Run("should be computed by a DEFAULT of a table, on the connection that creates it and on another, since the schema is trusted, and refused where it is not", func(t *testing.T) {
+	t.Run("should be computed by a DEFAULT of a table, on the connection that creates it and on another, also where the schema is not trusted, since it is innocuous", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "db")
 		var conns []*sqlite.Conn
 		for range 2 {
@@ -757,8 +757,7 @@ func TestConn_AddTestRandomblob(t *testing.T) {
 			is.NotError(t, c.AddTestRandomblob())
 			conns = append(conns, c)
 		}
-		// The binding leaves SQLite's default: a function of the application, which the fixed
-		// randomblob is, without SQLITE_INNOCUOUS, may run in the schema.
+		// The binding leaves SQLite's default, which trusts the schema.
 		is.EqualSlice(t, []string{"integer:1"}, query(t, conns[0], "pragma trusted_schema"))
 		is.NotError(t, conns[0].Exec("create table t (k int primary key, b blob default (randomblob(4))) strict, without rowid"))
 		is.NotError(t, conns[0].Exec("insert into t (k) values (1)"))
@@ -767,8 +766,7 @@ func TestConn_AddTestRandomblob(t *testing.T) {
 		fixedrandom.Fill(want)
 		is.EqualSlice(t, []string{fmt.Sprintf("integer:1,blob:%x", want), fmt.Sprintf("integer:2,blob:%x", want)}, query(t, conns[0], "select k, b from t order by k"))
 		is.NotError(t, conns[1].Exec("pragma trusted_schema = 0"))
-		err := conns[1].Exec("insert into t (k) values (3)")
-		is.True(t, err != nil && strings.Contains(message(t, err), "unsafe use of randomblob()"), fmt.Sprint(err))
+		is.NotError(t, conns[1].Exec("insert into t (k) values (3)"))
 	})
 
 	t.Run("should refuse a closed connection", func(t *testing.T) {

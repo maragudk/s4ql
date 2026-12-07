@@ -2,7 +2,9 @@
 
 `internal/expr` computes a `stmt.Expression`, the typed form of an expression that [the pass after the parser](../sql/stmt/README.md#arithmetic) gives, over the values of a row and the arguments of a statement. It computes arithmetic, `+`, `-`, `*`, and `/` on integers and reals and a `-` before an operand, and text: the concatenation `||`, the functions `lower` and `hex`, and `strftime` of the time of the statement. For every expression it gives the value that SQLite gives, of the same type and bit for bit, or an error. It never gives another value. It also computes `randomblob`: a blob of the length that SQLite gives, of bytes that the caller's `Env` gives.
 
-It does nothing else. It has no comparisons, no other functions, and no arithmetic on text or blobs, and it reads no table: the caller resolves the names of the columns and hands it the rows. It depends on `internal/sql/stmt` and `internal/s4qlpb` only, so the engine can import it.
+As the whole value of a result column, it also computes a comparison, a test for NULL, and IN and NOT IN of a list, each the integer 1 or 0, or NULL.
+
+It does nothing else. It has no other functions, and no arithmetic on text or blobs, and it reads no table: the caller resolves the names of the columns and hands it the rows. It depends on `internal/sql/stmt` and `internal/s4qlpb` only, so the engine can import it.
 
 The engine uses it to evaluate arithmetic and text; see the sections [Arithmetic](../engine/README.md#arithmetic) and [Text](../engine/README.md#text) of the README of the engine. The decisions behind the package, the measurements of SQLite, and what is left for the engine are in [docs/todo/arithmetic.md](../../docs/todo/arithmetic.md), [docs/todo/text-functions.md](../../docs/todo/text-functions.md), for `strftime`, [docs/todo/date-functions.md](../../docs/todo/date-functions.md), and, for `randomblob`, [docs/todo/randomness.md](../../docs/todo/randomness.md).
 
@@ -75,6 +77,8 @@ Each rule below was measured with SQLite 3.54.1, and the tests pin it against SQ
 
 **The length of randomblob.** A length that is NULL or below 1, from a row, an argument, arithmetic, or a literal, is `ErrRandomLength`, at the call. The pass refuses a literal below 1 in a statement and in a DEFAULT, but the tree of a DEFAULT in a commit object may hold one, and its meaning is this error. SQLite gives a blob of one byte there. A length above the length limit is `ErrTooLong`, which `Eval` gives before it allocates the blob or draws a byte. SQLite fails there too, with `string or blob too big`. It counts the bytes of the blob alone, where it counts one byte more for a text, so a length equal to the limit works.
 
+**IN of a list.** `x in (e1, e2, ...)` computes `x` and then every element, in the order of the text, also after one that equals `x`, so that an error of any element comes. It is 1 where `x` equals an element, as `=` compares them, and else NULL where `x` or an element is NULL, and else 0. `x not in (...)` is 0 for 1, 1 for 0, and NULL for NULL. Each element must be of the sort of `x`, as the operand of a comparison: one of another type is refused at `Check`, or at `Bind` for an argument, as the comparison of the two, `an integer compared with a real`, at the offset of `x`. SQLite stops at the first element that is equal, so an element after it that would fail is no error there; s4ql gives the error. Its type is `TypeNull` where `x` or every element is NULL for every row, and `TypeInteger` otherwise. `TestBound_Eval_in` and `TestCheck_in` pin each fact against SQLite. The differential test and `FuzzExpr` write their expressions as the value of an assignment of SET, which takes no comparison and no IN, so they do not reach IN.
+
 **Text and numbers.** s4ql refuses a number where text is due and text where a number is due, and a blob in `||` and `lower`: a column by its declared type at `Check`, and an argument at `Bind`. SQLite converts: `a || 'x'` is `'1x'` with `a = 1`, `lower(x)` reads a blob as text, and `hex(1.5)` is `'312E35'`, the hex of the text `1.5`.
 
 Where s4ql and SQLite differ, s4ql refuses, and nowhere does it give another value:
@@ -94,6 +98,7 @@ Where s4ql and SQLite differ, s4ql refuses, and nowhere does it give another val
 | A result of `strftime` that fits only in the room that SQLite's allocator gives beyond what it asks for | the text | `ErrTooLong` |
 | A length of `randomblob` that is NULL or below 1 | a blob of one byte | `ErrRandomLength` |
 | A length of `randomblob` that is a real, text, or a blob, from a column, an argument, or arithmetic | the length converted to an integer | refused at `Check` or `Bind` |
+| An element of IN after one that is equal, which fails | the value of IN | the error of the element |
 
 ## How it is tested
 

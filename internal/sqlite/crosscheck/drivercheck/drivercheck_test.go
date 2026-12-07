@@ -7875,6 +7875,19 @@ func FuzzSequence(f *testing.F) {
 		"", "insert into q (b) values (null)", "insert into q (id) values ('x')", "",
 	}, fuzzSeparator), []byte{byte(slices.Index(calls, callExec)), byte(slices.Index(calls, callQuery)), byte(slices.Index(calls, callBegin)),
 		byte(slices.Index(calls, callExec)), byte(slices.Index(calls, callExec)), byte(slices.Index(calls, callCommit))}, true)
+	// IN and NOT IN of a list: with an argument, with literals, as a value, with an element that fails,
+	// and refused; each text with its call, from [calls].
+	for i, seed := range []struct {
+		texts []string
+		cs    []byte
+	}{
+		{[]string{"insert into t1 values (1)", "insert into t1 values (2)", "select * from t1 where v1 in (?, 2)", "select * from t1 where v1 in (1, 2)"}, []byte{0, 0, 7, 1}},
+		{[]string{"insert into t1 values (1)", "update t1 set v1 = v1 + 10 where v1 not in (2, null) returning *", "update t1 set v1 = v1 + 10 where v1 not in (?, 3) returning *"}, []byte{0, 1, 8}},
+		{[]string{"insert into t1 values (3)", "select v1 in (1, 3), v1 not in (?) from t1", "delete from t1 where v1 in (3, v1 / 0)"}, []byte{0, 7, 0}},
+		{[]string{"select * from t1 where v1 in ()", "select * from t1 where v1 in ('1')", "select * from t1 where v1 in (v1 + 1, 'a')"}, []byte{1, 1, 3}},
+	} {
+		f.Add(strings.Join(append([]string{t1}, seed.texts...), fuzzSeparator), append([]byte{0}, seed.cs...), i%2 == 1)
+	}
 	w := newWorld(f)
 	f.Fuzz(func(t *testing.T, texts string, cs []byte, pinned bool) {
 		p := newPair(t, w, pinned, nil)

@@ -379,3 +379,60 @@ The rebuilt history: `git diff` of the final tree against the one before the reb
 ### Future work
 
 A check of the length of a vector line, or of the file's size, would catch a repeat.
+
+## Step 8: the merge of the updated `default-expression`, with `in` of a list
+
+**Author:** builder (fabrik:builder, restack of `default-expression` and `default-functions`)
+
+### Prompt Context
+
+**Verbatim prompt:** "Task: bring two stacked pull requests up to date with `main`, resolving conflicts only" -- "Then check out `default-functions` and merge the updated `default-expression` into it the same way." "Because the conflicts are in the engine's operators, also run on the final `default-functions` branch: `go test -count=1 -run '^TestDifferential$' ./internal/engine/ -sequences 400` and `S4QL_ENGINE_SIM_SEEDS=100 go test -count=1 -run '^TestSimulation$' ./internal/engine/`."
+**Interpretation:** `default-expression` got `origin/main` (`6a54e7d0`) in a merge commit first, as step 5 of `/docs/diary/2026-12-03-default-expression.md` says; this branch takes that branch in a merge commit, with nothing changed beyond what the merge needs.
+**Inferred intent:** #326 mergeable again on top of #323, with `in` of a list (#327) and the fixes since `24e494bf`.
+
+### What I did
+
+`git merge default-expression` on `default-functions` (`f77d801a`). This branch had merged main up to `24e494bf` (#324, `randomblob`) in step 1 and resolved the same conflicts as the restack of `default-expression` did, but with `randomblob` and `strftime` among the functions of a default. Ten files had conflicts, and in nine of them I kept this branch's side, which is the later state of the same lines:
+
+- `/conn_test.go`, `/internal/engine/defaults_test.go`, `/internal/engine/expression_test.go`, `/internal/sql/stmt/check_test.go` (two hunks): this branch's cases, where `strftime` and `randomblob` are taken in a default and refused by their own names; `default-expression`'s cases expected `function that a DEFAULT does not take` for them. Main's case "randomblob in DEFAULT", which this branch removed in step 1, stays removed.
+- `/internal/engine/default_internal_test.go` (two hunks): this branch's `expr.Env` with a clock and `fixedrandom.Fill`, and `ComputeDefault`'s `env`.
+- `/internal/engine/operator.go`: the comment of `insert.env`, this branch's wording.
+- `/internal/sql/stmt/README.md`, `/docs/todo/default-expressions.md`: this branch's text on the functions of a default.
+- `/internal/sqlite/crosscheck/drivercheck/drivercheck_test.go`: both seeds of `FuzzSequence`, goqite's table and main's seeds of `in` of a list.
+- `/docs/roadmap.md`: the row of expressions from this branch and the row of reading from main, with `in` of a list; and both sections at the end, this branch's of `strftime` and `randomblob` in a `default`, and main's of `in` of a list.
+
+Two tests failed after the merge without a conflict, each from a fix on main:
+
+- `TestConn_AddTestRandomblob` in `/internal/sqlite/sqlite_test.go` asserted that the fixed `randomblob` in a DEFAULT is refused with `unsafe use of randomblob()` once `pragma trusted_schema = 0`. Main's #328 (`e58c7c3d`) registers it with `SQLITE_INNOCUOUS`, so that it works with `trusted_schema` off, and pins that in `/internal/sqlite/fixedrandom/fixedrandom_test.go`. The subtest now expects the insert to succeed there, and its name and comment say why.
+- `TestDefault_vectorsOfSQLite` in `/internal/engine/defaults_test.go` found the vectors file different from what its sections draw. The section of a time outside the range drew `vJulian(time.Date(-5000, 1, 1, ...))`, which was `-9085176000000`; main's #328 makes `clockvfs.JulianMillis` give `-1` for every instant below SQLite's range, so the draw became a second vector at `-1`, and `-vectors` refused: `vector 7010 of testdata/default-vectors.txt would change or go, "1000000000\ttext\t1a0a080312060a041a022559\tnow=-9085176000000\terror s4ql: time outside the range of the date and time functions in strftime": a stored meaning never changes`. The instant is the literal `-9_085_176_000_000` now, with a comment, and the file is unchanged. The engine's result for it is unchanged too ("vectors whose meaning changed" passed throughout).
+
+### Why
+
+This branch's side of each conflict was already the merge of the same main with `default-expression`, one feature further; the restack's side was the state without functions in a default. Main's `in` of a list came through untouched by the conflicts in code, and only the roadmap and the drivercheck seeds needed both.
+
+### What worked
+
+`git diff origin/default-functions -- internal/sql/stmt/recognize.go` after the merge showed only main's `in` of a list, so the pass's handling of functions in a default is this branch's as it was.
+
+The runs on the merged state, one after the other: `go build ./...` and `go vet ./...` ok; `go test ./...` ok but for the tests against a real bucket; `go test -count=1 ./internal/sqlite/... ./internal/engine/` ok (engine 178 s); in `/internal/sqlite/crosscheck`, `go vet ./...` and `go test -count=1 ./...` ok; `go test -count=1 -run '^TestDifferential$' ./internal/engine/ -sequences 400` ok in 337 s; `S4QL_ENGINE_SIM_SEEDS=100 go test -count=1 -run '^TestSimulation$' ./internal/engine/` ok in 158 s. `make test-browser` did not run, since no file that the merge changed has the tag `s4ql_browser`.
+
+### What didn't work
+
+The two failures above, from `go test ./...`. The tests against a real bucket fail in this worktree for want of `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, as in step 5 of the other diary.
+
+### What I learned
+
+A test helper's conversion that a recorded vector goes through is part of what the vectors file pins. When `vJulian` changed under it, the vector itself did not change, only the way to draw it.
+
+### What was tricky
+
+Telling which of the two branch sides was later. Both had merged main's `randomblob`; this branch had then taken both functions into defaults, so its side was the right one wherever the two disagreed about a default.
+
+### What warrants review
+
+- The subtest of `TestConn_AddTestRandomblob`, which no longer shows a refusal with `trusted_schema` off; `TestAddTestRandomblob` of `fixedrandom` shows the same from main.
+- The literal instant in the section of times outside the range in `/internal/engine/defaults_test.go`.
+
+### Future work
+
+None from the merge.

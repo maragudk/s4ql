@@ -356,3 +356,58 @@ In the merge, `strftime` moved between two refusals: it is a function of express
 ### Future work
 
 The follow-up for `strftime` and `randomblob` in a default, as `/docs/todo/default-expressions.md` lists it: an enumeration value, a signature, a line in `storedFunctions`, an entry in `defaultFunctions`, a case in `stmt.TypeOf`, and the decision on a default that gives NULL. Defaults that are expressions in the generated workload and in the planted bugs of the simulations, and a mutation round, are not done.
+
+## Step 5: The merge of `in` of a list and of `randomblob`
+
+**Author:** builder (fabrik:builder, restack of `default-expression` and `default-functions`)
+
+### Prompt Context
+
+**Verbatim prompt:** "Task: bring two stacked pull requests up to date with `main`, resolving conflicts only" -- PR #323, branch `default-expression`, and PR #326, branch `default-functions`, stacked on it; "`main` has since gained PR #327 (`in` and `not in` of a list, commit 18d5b947) and other commits"; "Merge `origin/main` into it (a merge commit, not a rebase, since the branch is pushed and has a PR). Resolve conflicts so that both features keep working [...] Change nothing beyond what the merge needs."
+**Interpretation:** a merge commit of `origin/main` (`6a54e7d0`) into `default-expression`, with the textual conflicts and the semantic ones that the build and the tests show, and nothing else; the depth bounds of a default stay as they are.
+**Inferred intent:** both pull requests mergeable again, with green tests, so that they can land in order.
+
+### What I did
+
+`git merge origin/main` on `default-expression` (`f4f38076`). Since the last merge, main had gained `randomblob` (#324), the simulation of the select list (#325), `in` and `not in` of a list (#327), and the fixes #328 to #330 and #315. Three files had conflicts:
+
+- `/internal/engine/operator.go`, in `buildSink`: main replaced the builder's `now func() time.Time` by `env expr.Env` (the time and the host's random bytes), and this branch passes the callback `row` (types, then defaults) to `build.doUpdate`. Kept both: `env: env` and `row`.
+- `/internal/engine/operator_internal_test.go`, in `TestBuild`: this branch's default as an `s4qlpb.Expression` with a literal, and main's `expr.Env{}` in the place of `nil` for `buildSink`.
+- `/internal/sql/stmt/recognize.go`, in `recognizer.call` and its comment: main's `switch` of the places that refuse a blob or text, with this branch's check of `defaultFunctions` before it, so that a function that a DEFAULT does not take is refused by that name first, as before. The comment says both.
+
+The merge compiled only after one more change, outside the conflicts: `insert.now`, which this branch added in the last merge, became `insert.env expr.Env`, and `/internal/engine/default.go` binds a default with it. `/internal/engine/default_internal_test.go` passes `expr.Env{}` where it passed `nil`.
+
+`randomblob` is a function of expressions now, so in a DEFAULT it is `function that a DEFAULT does not take`, as `strftime` became in the last merge, and every other function is `function other than lower, hex, strftime, or randomblob`. Six test cases expected the old names: three in `/internal/sql/stmt/check_test.go` and two in `/internal/engine/defaults_test.go` from this branch, and one in `/conn_test.go`; main's cases "randomblob in DEFAULT" in `/internal/sql/stmt/check_test.go` and in `TestEngine_randomblob` of `/internal/engine/expression_test.go` expected `DEFAULT of an expression`, which this branch replaced. The README of `/internal/sql/stmt` and `/docs/todo/default-expressions.md` say the new names.
+
+### Why
+
+`randomblob` in a default is the next pull request's work (#326). Until then it is refused by the name this branch gives every function of expressions that `defaultFunctions` leaves out.
+
+### What worked
+
+`go build ./...` and `go vet ./...` named the two places of `now` at once (`undefined: time`, `undefined: now`), and the test run named every test case with an old name of a refusal.
+
+### What didn't work
+
+The first `go test ./...` after the textual resolution failed in `TestDefaults` of the root package, `TestEngine_defaultExpressions` and `TestEngine_randomblob` of `/internal/engine`, and `TestCheck` of `/internal/sql/stmt`, for example:
+
+    check_test.go:2991: Expected "s4ql: not supported: DEFAULT of an expression (at offset 50)", but got "s4ql: not supported: function that a DEFAULT does not take (at offset 51)" (type string)
+
+and "should list every name of the cases in the vocabulary", since `function other than lower, hex, or strftime` is no row of the vocabulary any more. The tests against a real bucket (`TestOpen_realBucket`, `TestClient_realBucket`, and others in `/internal/store`) fail in this worktree for want of `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, as they do on `main` here; nothing of the merge reaches them.
+
+### What I learned
+
+A merge of main into this branch has each time moved a function from "not supported" to "a function of expressions", which renames its refusal in a default. The names in the tests are the place where that shows.
+
+### What was tricky
+
+`in` of a list in a DEFAULT, such as `default (1 in (1, 2))`, is refused by main's `IN as an operand`, since `recognizer.defaultExpression` reads its expression at the place `anywhere`, where IN is an operand. A comparison there is `comparison in a DEFAULT`. I left that name as main gives it, since the brief is to change nothing beyond what the merge needs; SQLite takes the default, and s4ql refuses it either way.
+
+### What warrants review
+
+- `insert.env` in `/internal/engine/operator.go` and its use in `insert.compute` (`/internal/engine/default.go`).
+- The order in `recognizer.call`: the check of `defaultFunctions` before the refusals of the place.
+
+### Future work
+
+`default (x in (...))` could have a name of its own, `IN in a DEFAULT`, like the comparisons. It is refused either way.

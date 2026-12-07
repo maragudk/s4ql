@@ -104,7 +104,7 @@ default	12	4	statements of the select list judged by the rules, listed: a select
 default	33	11	statements of the select list judged by the rules, listed: no row
 default	22	7	statements of the select list judged by the rules, listed: rows
 default	64	21	statements of the select list judged by the rules, refused by the rules
-default	37	12	statements of the select list judged by the rules, select read by the access that the model chooses
+default	34	11	statements of the select list judged by the rules, select read by the access that the model chooses
 default	27	9	statements of the select list of their own refused or failed, checked by the rules
 default	61	20	statements of the select list refused or failed in a transaction, checked by the rules
 default	2931	977	statements on an engine that forces an index path
@@ -1523,7 +1523,7 @@ default/selectlist	12	4	statements of the select list judged by the rules, liste
 default/selectlist	33	11	statements of the select list judged by the rules, listed: no row
 default/selectlist	22	7	statements of the select list judged by the rules, listed: rows
 default/selectlist	64	21	statements of the select list judged by the rules, refused by the rules
-default/selectlist	37	12	statements of the select list judged by the rules, select read by the access that the model chooses
+default/selectlist	34	11	statements of the select list judged by the rules, select read by the access that the model chooses
 default/selectlist	27	9	statements of the select list of their own refused or failed, checked by the rules
 default/selectlist	61	20	statements of the select list refused or failed in a transaction, checked by the rules
 default/selectlist	146	48	statements on an engine that forces an index path
@@ -2066,7 +2066,7 @@ hammer	84	28	statements of the select list judged by the rules, listed: a select
 hammer	229	76	statements of the select list judged by the rules, listed: no row
 hammer	89	29	statements of the select list judged by the rules, listed: rows
 hammer	310	103	statements of the select list judged by the rules, refused by the rules
-hammer	369	123	statements of the select list judged by the rules, select read by the access that the model chooses
+hammer	302	100	statements of the select list judged by the rules, select read by the access that the model chooses
 hammer	14	4	statements of the select list of their own in the log, checked by the rules
 hammer	166	55	statements of the select list of their own refused or failed, checked by the rules
 hammer	277	92	statements of the select list refused or failed in a transaction, checked by the rules
@@ -3439,7 +3439,7 @@ hammer/selectlist	84	28	statements of the select list judged by the rules, liste
 hammer/selectlist	229	76	statements of the select list judged by the rules, listed: no row
 hammer/selectlist	89	29	statements of the select list judged by the rules, listed: rows
 hammer/selectlist	310	103	statements of the select list judged by the rules, refused by the rules
-hammer/selectlist	369	123	statements of the select list judged by the rules, select read by the access that the model chooses
+hammer/selectlist	302	100	statements of the select list judged by the rules, select read by the access that the model chooses
 hammer/selectlist	14	4	statements of the select list of their own in the log, checked by the rules
 hammer/selectlist	166	55	statements of the select list of their own refused or failed, checked by the rules
 hammer/selectlist	277	92	statements of the select list refused or failed in a transaction, checked by the rules
