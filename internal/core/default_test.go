@@ -12,6 +12,7 @@ import (
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sqlite"
 )
@@ -83,10 +84,9 @@ func defaultTables() []*s4qlpb.CreateTable {
 // and never computes: one with a tree on its primary key and on columns of every type that a tree
 // has, with every operator and every function, an operand of -0.0, which stays, each of the odd
 // texts as an operand, and a blob of every byte value as an argument, beside a literal default and
-// a column without one; one whose key of two columns has a tree on both; one with a tree at each
-// limit of the commit format, 100 nodes deep and of 10,000 nodes; and goqite's table, whose defaults
-// call strftime and randomblob, beside randomblob of the largest length and strftime of a format that
-// gives NULL, on columns that take NULL.
+// a column without one; one whose key of two columns has a tree on both; and goqite's table, whose
+// defaults call strftime and randomblob, beside randomblob of the largest length and strftime of a
+// format that gives NULL, on columns that take NULL. [limitTables] are apart from them.
 func expressionTables() []*s4qlpb.CreateTable {
 	add, subtract, multiply, divide := s4qlpb.Operator_OPERATOR_ADD, s4qlpb.Operator_OPERATOR_SUBTRACT, s4qlpb.Operator_OPERATOR_MULTIPLY, s4qlpb.Operator_OPERATOR_DIVIDE
 	negate, concatenate := s4qlpb.Operator_OPERATOR_NEGATE, s4qlpb.Operator_OPERATOR_CONCATENATE
@@ -112,8 +112,21 @@ func expressionTables() []*s4qlpb.CreateTable {
 	keyed.SetPrimaryKey([]uint32{1, 0})
 	withExpression(withExpression(keyed, 0, operation(subtract, constant(4), constant(7))), 1, operation(concatenate, constant("b"), constant("a")))
 
+	goqite := typedTable("x_goqite", s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_BLOB,
+		s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_BLOB, s4qlpb.Type_TYPE_TEXT)
+	withExpression(withExpression(withExpression(withExpression(goqite, 0, goqiteRandomID()), 1, goqiteTime()), 2, goqiteTime()), 5, goqiteTime())
+	withDefault(withDefault(goqite, 6, 0), 7, 0)
+	withExpression(withExpression(goqite, 8, call(s4qlpb.Function_FUNCTION_RANDOMBLOB, constant(math.MaxInt64))), 9, call(s4qlpb.Function_FUNCTION_STRFTIME, constant("%Q")))
+	nullableTable(goqite, 8, 9)
+	return []*s4qlpb.CreateTable{every, keyed, goqite}
+}
+
+// limitTables are tables with a default at each limit of the commit format: a tree that is
+// [format.MaxExpressionDepth] nodes deep, and one of [format.MaxExpressionNodes] nodes.
+func limitTables() []*s4qlpb.CreateTable {
+	add, multiply, negate := s4qlpb.Operator_OPERATOR_ADD, s4qlpb.Operator_OPERATOR_MULTIPLY, s4qlpb.Operator_OPERATOR_NEGATE
 	deep := constant(1)
-	for range 99 {
+	for range format.MaxExpressionDepth - 1 {
 		deep = operation(add, deep, constant(1))
 	}
 	var wide func(nodes int) *s4qlpb.Expression
@@ -127,14 +140,7 @@ func expressionTables() []*s4qlpb.CreateTable {
 		}
 		return operation(multiply, wide(left), wide(nodes-1-left))
 	}
-	limits := withExpression(withExpression(typedTable("x_limits", s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_INT), 0, deep), 1, operation(negate, wide(9_999)))
-	goqite := typedTable("x_goqite", s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_BLOB,
-		s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_BLOB, s4qlpb.Type_TYPE_TEXT)
-	withExpression(withExpression(withExpression(withExpression(goqite, 0, goqiteRandomID()), 1, goqiteTime()), 2, goqiteTime()), 5, goqiteTime())
-	withDefault(withDefault(goqite, 6, 0), 7, 0)
-	withExpression(withExpression(goqite, 8, call(s4qlpb.Function_FUNCTION_RANDOMBLOB, constant(math.MaxInt64))), 9, call(s4qlpb.Function_FUNCTION_STRFTIME, constant("%Q")))
-	nullableTable(goqite, 8, 9)
-	return []*s4qlpb.CreateTable{every, keyed, limits, goqite}
+	return []*s4qlpb.CreateTable{withExpression(withExpression(typedTable("x_limits", s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_INT), 0, deep), 1, operation(negate, wide(format.MaxExpressionNodes-1)))}
 }
 
 // storedTable is ct as the database stores it: a copy in which a default of -0.0 is 0.0.
@@ -149,10 +155,14 @@ func storedTable(ct *s4qlpb.CreateTable) *s4qlpb.CreateTable {
 }
 
 func TestTx_CreateTable_defaults(t *testing.T) {
-	t.Run("should give back every kind of default exactly, in the transaction, after the commit, after a close and an open, and after a replay into an empty cache, whose SQLite reads each as the same value", func(t *testing.T) {
+	// giveBack checks that the tables of all, created in one transaction with a row each, are what
+	// the transaction, the commit object, a read, a close and an open, and a replay into an empty cache
+	// give back, and what SQLite reads in each cache.
+	giveBack := func(t *testing.T, all func() []*s4qlpb.CreateTable) {
+		t.Helper()
 		w := newWorld(t)
 		d := w.serve(t, "a", core.Options{})
-		tables := defaultTables()
+		tables := all()
 		want := map[string][]string{}
 		var lines []string
 		write(t, d, func(tx *core.Tx) {
@@ -196,7 +206,7 @@ func TestTx_CreateTable_defaults(t *testing.T) {
 			tables, err := tx.Tables(t.Context())
 			is.NotError(t, err)
 			for _, got := range tables {
-				is.True(t, proto.Equal(storedTable(tableNamed(defaultTables(), got.GetTable())), got), "the table after an open differs", got.GetTable())
+				is.True(t, proto.Equal(storedTable(tableNamed(all(), got.GetTable())), got), "the table after an open differs", got.GetTable())
 			}
 		})
 		is.NotError(t, again.Close(t.Context()))
@@ -209,6 +219,14 @@ func TestTx_CreateTable_defaults(t *testing.T) {
 			is.NotError(t, err)
 			is.Equal(t, show(want), show(state), "the cache", cache)
 		}
+	}
+
+	t.Run("should give back every kind of default exactly, in the transaction, after the commit, after a close and an open, and after a replay into an empty cache, whose SQLite reads each as the same value", func(t *testing.T) {
+		giveBack(t, defaultTables)
+	})
+
+	t.Run("should give back a default at each limit of the commit format exactly, as every other default", func(t *testing.T) {
+		giveBack(t, limitTables)
 	})
 
 	t.Run("should not fill in a default: refuse a row without a value for every column, and store an explicit NULL as NULL", func(t *testing.T) {
@@ -275,16 +293,6 @@ func TestTx_CreateTable_defaults(t *testing.T) {
 		w := newWorld(t)
 		d := w.serve(t, "a", core.Options{})
 		add, hexOf := s4qlpb.Operator_OPERATOR_ADD, s4qlpb.Function_FUNCTION_HEX
-		deep := constant(1)
-		for range 100 {
-			deep = operation(s4qlpb.Operator_OPERATOR_NEGATE, deep)
-		}
-		// A tree built in memory that no decoder has bounded, which the format refuses before it follows
-		// it down, and so before it is marshalled for the cache.
-		unbounded := constant(1)
-		for range 100_000 {
-			unbounded = operation(s4qlpb.Operator_OPERATOR_NEGATE, unbounded)
-		}
 		newer := operation(add, constant(1), constant(2))
 		newer.ProtoReflect().SetUnknown([]byte{0x20, 0x01})
 		var other int
@@ -293,23 +301,21 @@ func TestTx_CreateTable_defaults(t *testing.T) {
 			e   *s4qlpb.Expression
 			why string
 		}{
-			"an integer tree for REAL":         {s4qlpb.Type_TYPE_REAL, operation(add, constant(1), constant(2)), "is an expression of type integer, which a column of type TYPE_REAL does not hold"},
-			"a real tree for INT":              {s4qlpb.Type_TYPE_INT, operation(add, constant(1), constant(0.5)), "is an expression of type real"},
-			"a text tree for BLOB":             {s4qlpb.Type_TYPE_BLOB, call(hexOf, constant([]byte{1})), "is an expression of type text"},
-			"a text tree for INTEGER":          {s4qlpb.Type_TYPE_INTEGER, goqiteID(), "is an expression of type text"},
-			"an operator of a newer s4ql":      {s4qlpb.Type_TYPE_INT, operation(s4qlpb.Operator(99), constant(1), constant(2)), "operator is 99, which this version of s4ql does not know"},
-			"a function of a newer s4ql":       {s4qlpb.Type_TYPE_TEXT, call(s4qlpb.Function(99), constant("a")), "function is 99, which this version of s4ql does not know"},
-			"a field of a newer s4ql":          {s4qlpb.Type_TYPE_INT, newer, "holds field 4, which this version of s4ql does not know"},
-			"no operator":                      {s4qlpb.Type_TYPE_INT, operation(s4qlpb.Operator_OPERATOR_UNSPECIFIED, constant(1)), "has no operator"},
-			"no kind":                          {s4qlpb.Type_TYPE_INT, &s4qlpb.Expression{}, "default has no kind"},
-			"text as an operand of a sum":      {s4qlpb.Type_TYPE_INT, operation(add, constant(1), constant("1")), "is of type text, which OPERATOR_ADD does not take"},
-			"an integer as an argument":        {s4qlpb.Type_TYPE_TEXT, call(hexOf, constant(1)), "is of type integer, which FUNCTION_HEX does not take"},
-			"three operands":                   {s4qlpb.Type_TYPE_INT, operation(add, constant(1), constant(2), constant(3)), "has 3 operands, and OPERATOR_ADD takes 2"},
-			"NULL as an operand":               {s4qlpb.Type_TYPE_INT, operation(add, constant(1), constant(nil)), "is NULL, which no operator and no function takes"},
-			"NaN as an operand":                {s4qlpb.Type_TYPE_REAL, operation(add, constant(1.5), constant(math.NaN())), "is a real that is NaN"},
-			"text with NUL as an argument":     {s4qlpb.Type_TYPE_TEXT, call(hexOf, constant("a\x00")), "is text that holds the character NUL"},
-			"a tree of 101 nodes of depth":     {s4qlpb.Type_TYPE_INT, deep, "is deeper than 100 nodes"},
-			"a tree of 100,001 nodes of depth": {s4qlpb.Type_TYPE_INT, unbounded, "is nested deeper than 300 messages"},
+			"an integer tree for REAL":     {s4qlpb.Type_TYPE_REAL, operation(add, constant(1), constant(2)), "is an expression of type integer, which a column of type TYPE_REAL does not hold"},
+			"a real tree for INT":          {s4qlpb.Type_TYPE_INT, operation(add, constant(1), constant(0.5)), "is an expression of type real"},
+			"a text tree for BLOB":         {s4qlpb.Type_TYPE_BLOB, call(hexOf, constant([]byte{1})), "is an expression of type text"},
+			"a text tree for INTEGER":      {s4qlpb.Type_TYPE_INTEGER, goqiteID(), "is an expression of type text"},
+			"an operator of a newer s4ql":  {s4qlpb.Type_TYPE_INT, operation(s4qlpb.Operator(99), constant(1), constant(2)), "operator is 99, which this version of s4ql does not know"},
+			"a function of a newer s4ql":   {s4qlpb.Type_TYPE_TEXT, call(s4qlpb.Function(99), constant("a")), "function is 99, which this version of s4ql does not know"},
+			"a field of a newer s4ql":      {s4qlpb.Type_TYPE_INT, newer, "holds field 4, which this version of s4ql does not know"},
+			"no operator":                  {s4qlpb.Type_TYPE_INT, operation(s4qlpb.Operator_OPERATOR_UNSPECIFIED, constant(1)), "has no operator"},
+			"no kind":                      {s4qlpb.Type_TYPE_INT, &s4qlpb.Expression{}, "default has no kind"},
+			"text as an operand of a sum":  {s4qlpb.Type_TYPE_INT, operation(add, constant(1), constant("1")), "is of type text, which OPERATOR_ADD does not take"},
+			"an integer as an argument":    {s4qlpb.Type_TYPE_TEXT, call(hexOf, constant(1)), "is of type integer, which FUNCTION_HEX does not take"},
+			"three operands":               {s4qlpb.Type_TYPE_INT, operation(add, constant(1), constant(2), constant(3)), "has 3 operands, and OPERATOR_ADD takes 2"},
+			"NULL as an operand":           {s4qlpb.Type_TYPE_INT, operation(add, constant(1), constant(nil)), "is NULL, which no operator and no function takes"},
+			"NaN as an operand":            {s4qlpb.Type_TYPE_REAL, operation(add, constant(1.5), constant(math.NaN())), "is a real that is NaN"},
+			"text with NUL as an argument": {s4qlpb.Type_TYPE_TEXT, call(hexOf, constant("a\x00")), "is text that holds the character NUL"},
 		} {
 			write(t, d, func(tx *core.Tx) {
 				ct := withExpression(typedTable("t", s4qlpb.Type_TYPE_INT, test.typ), 1, test.e)
@@ -322,6 +328,40 @@ func TestTx_CreateTable_defaults(t *testing.T) {
 				is.NotError(t, tx.CreateTable(t.Context(), withDefault(typedTable(fmt.Sprint("u", other), s4qlpb.Type_TYPE_INT, test.typ), 1, nil)), name)
 			})
 		}
+		is.True(t, !strings.Contains(read(t, d), "t("), "a refused table is there")
+	})
+
+	t.Run("should refuse a default that is deeper than a commit object holds with ErrInvalid before anything changes, and go on", func(t *testing.T) {
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		deep := constant(1)
+		for range format.MaxExpressionDepth {
+			deep = operation(s4qlpb.Operator_OPERATOR_NEGATE, deep)
+		}
+		// A tree built in memory that no decoder has bounded, which the format refuses before it follows
+		// it down, and so before it is marshalled for the cache.
+		unbounded := constant(1)
+		for range 100_000 {
+			unbounded = operation(s4qlpb.Operator_OPERATOR_NEGATE, unbounded)
+		}
+		for name, test := range map[string]struct {
+			e   *s4qlpb.Expression
+			why string
+		}{
+			"a tree a node deeper than the limit": {deep, "is deeper than 1000 nodes"},
+			"a tree of 100,001 nodes of depth":    {unbounded, "is nested deeper than 2100 messages"},
+		} {
+			write(t, d, func(tx *core.Tx) {
+				err := tx.CreateTable(t.Context(), withExpression(typedTable("t", s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_INT), 1, test.e))
+				is.Error(t, core.ErrInvalid, err, name)
+				is.True(t, strings.Contains(err.Error(), test.why), name, err.Error())
+				_, err = tx.Table(t.Context(), "t")
+				is.Error(t, core.ErrNoTable, err, name)
+			})
+		}
+		write(t, d, func(tx *core.Tx) {
+			is.NotError(t, tx.CreateTable(t.Context(), withDefault(typedTable("u", s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_INT), 1, nil)))
+		})
 		is.True(t, !strings.Contains(read(t, d), "t("), "a refused table is there")
 	})
 

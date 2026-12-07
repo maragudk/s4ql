@@ -204,10 +204,12 @@ func (d Default) Present() bool {
 const MaxDefaultNodes = 10_000
 
 // MaxDefaultDepth is the most nodes that the expression of a [Default] is deep, where a literal is 1
-// deep and an operator or a call is one deeper than its deepest operand. A deeper default is not
-// supported: a default is kept with its table and computed by recursion wherever a row is inserted,
-// also where the call stack is small, as that of WebAssembly in a browser is.
-const MaxDefaultDepth = 100
+// deep and an operator or a call is one deeper than its deepest operand. It is SQLite's limit on the
+// depth of an expression, to which the pass holds every expression, a default's too, as SQLite
+// counts it: SQLite counts each node of the expression and a negative literal as two, so the
+// expression is never deeper than SQLite counts it, and no default that SQLite takes is refused for
+// its depth.
+const MaxDefaultDepth = maxDepth
 
 // TypeOf the values of the expression e, by what its text shows, or 0 where the text does not show
 // it: [TypeInteger], [TypeReal], [TypeText], or [TypeBlob] for a literal; that of its operand for a
@@ -259,16 +261,6 @@ func (e Expression) nodes() int {
 		n += o.nodes()
 	}
 	return n
-}
-
-// depth of e in nodes: 1 for a node without operands, and else one more than that of its deepest
-// operand.
-func (e Expression) depth() int {
-	d := 0
-	for _, o := range e.Operands {
-		d = max(d, o.depth())
-	}
-	return d + 1
 }
 
 // maxColumns of a table in SQLite, SQLITE_MAX_COLUMN, which the binding in internal/sqlite keeps at
