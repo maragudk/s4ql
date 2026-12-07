@@ -1808,8 +1808,9 @@ func columnPositions(t *s4qlpb.CreateTable) map[string]int {
 
 // orderColumns of the ORDER BY o of a query of the table t: the position of each column and its
 // direction, in the order of the text, or SQLite's `no such column` for the first that t does not
-// have. For a subquery, outer is the table of the statement, and a correlated column is taken as
-// [build.walk] says, with the subqueries subs; for a statement outer and subs are nil.
+// have, and then SQLite's `too many terms in ORDER BY clause` above [maxResultColumns] terms. For a
+// subquery, outer is the table of the statement, and a correlated column is taken as [build.walk]
+// says, with the subqueries subs; for a statement outer and subs are nil.
 func orderColumns(t, outer *s4qlpb.CreateTable, o *Order, subs *subqueries) ([]core.KeyColumn, error) {
 	of := columnPositions(t)
 	var columns []core.KeyColumn
@@ -1819,6 +1820,9 @@ func orderColumns(t, outer *s4qlpb.CreateTable, o *Order, subs *subqueries) ([]c
 			return nil, noSuchResultColumn(c.Column)
 		}
 		columns = append(columns, core.KeyColumn{Position: position, Descending: c.Descending})
+	}
+	if len(o.Columns) > maxResultColumns {
+		return nil, tooManyOrderTerms()
 	}
 	return columns, nil
 }
