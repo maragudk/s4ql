@@ -314,6 +314,9 @@ func (r *runner) plan(pkgs []string) error {
 				stages = append(stages, stage{layer: layerHand, pkg: tp, tests: first, first: true})
 			}
 		}
+		if len(stages) == 0 {
+			return fmt.Errorf("no test stages found for %v", pkg)
+		}
 		slices.SortFunc(stages, func(a, b stage) int {
 			if d := slices.Index(layers, a.layer) - slices.Index(layers, b.layer); d != 0 {
 				return d
@@ -484,21 +487,28 @@ func (r *runner) runStage(ctx context.Context, bin string, s stage, timeout time
 	if err := cmd.Start(); err != nil {
 		return result{Status: statusError, Detail: err.Error()}
 	}
-	overMemory := make(chan bool, 1)
-	done := make(chan struct{})
-	go func() {
-		overMemory <- r.watchMemory(cmd.Process.Pid, done)
-	}()
+	var overMemory chan bool
+	var done chan struct{}
+	if r.memory > 0 {
+		overMemory = make(chan bool, 1)
+		done = make(chan struct{})
+		go func() {
+			overMemory <- r.watchMemory(cmd.Process, done)
+		}()
+	}
 	err := cmd.Wait()
-	close(done)
-	if <-overMemory {
-		return result{Status: statusTimeout, Layer: s.layer, Detail: fmt.Sprintf("over the memory limit of %v MiB", r.memory>>20)}
+	if done != nil {
+		close(done)
+		if <-overMemory {
+			return result{Status: statusTimeout, Layer: s.layer, Detail: fmt.Sprintf("over the memory limit of %v MiB", r.memory>>20)}
+		}
 	}
 	if err == nil {
 		return result{Status: statusSurvived}
 	}
 	text := out.String()
-	if ctx.Err() != nil || strings.Contains(text, "panic: test timed out") {
+	tail := out.Tail()
+	if ctx.Err() != nil || out.timedOut {
 		return result{Status: statusTimeout, Layer: s.layer, Detail: "over the time limit of " + timeout.String()}
 	}
 	layer := s.layer
@@ -506,15 +516,24 @@ func (r *runner) runStage(ctx context.Context, bin string, s stage, timeout time
 		layer = layerOwnership
 	}
 	detail := ""
-	if f := failLine.FindAllStringSubmatch(text, -1); len(f) > 0 {
+	if f := failLine.FindAllStringSubmatch(tail, -1); len(f) > 0 {
+		detail = f[len(f)-1][1] + ": "
+	} else if f := failLine.FindAllStringSubmatch(text, -1); len(f) > 0 {
 		detail = f[len(f)-1][1] + ": "
 	}
-	return result{Status: statusKilled, Layer: layer, Detail: detail + firstFailure(text)}
+	msg := firstFailure(text)
+	if msg == "" {
+		msg = firstFailure(tail)
+	}
+	return result{Status: statusKilled, Layer: layer, Detail: detail + msg}
 }
 
-// watchMemory of the process pid until done is closed, and kill it if its resident memory grows
+// watchMemory of the process proc until done is closed, and kill it if its resident memory grows
 // over the limit, which a mutant that loops while it allocates does. It reports whether it did.
-func (r *runner) watchMemory(pid int, done <-chan struct{}) bool {
+func (r *runner) watchMemory(proc *os.Process, done <-chan struct{}) bool {
+	if r.memory <= 0 || proc == nil {
+		return false
+	}
 	tick := time.NewTicker(500 * time.Millisecond)
 	defer tick.Stop()
 	for {
@@ -523,14 +542,14 @@ func (r *runner) watchMemory(pid int, done <-chan struct{}) bool {
 			return false
 		case <-tick.C:
 		}
-		out, err := exec.Command("ps", "-o", "rss=", "-p", fmt.Sprint(pid)).Output()
+		out, err := exec.Command("ps", "-o", "rss=", "-p", fmt.Sprint(proc.Pid)).Output()
 		if err != nil {
 			continue
 		}
 		kib, err := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64)
 		if err == nil && kib*1024 > r.memory {
-			if p, err := os.FindProcess(pid); err == nil {
-				_ = p.Kill()
+			if err := proc.Kill(); errors.Is(err, os.ErrProcessDone) {
+				return false
 			}
 			return true
 		}
@@ -564,20 +583,56 @@ func firstLines(s string, n int) string {
 	return oneLine(strings.Join(lines, " | "))
 }
 
-// head keeps the first 64 KiB written to it, which hold the first failure.
+// head keeps the first 64 KiB and the last 16 KiB written to it, and watches the whole stream for
+// Go's test timeout panic so large output cannot hide a timeout or the failing test name.
 type head struct {
-	buf bytes.Buffer
+	buf      bytes.Buffer
+	tail     []byte
+	timedOut bool
 }
 
 func (t *head) Write(p []byte) (int, error) {
-	if room := 64<<10 - t.buf.Len(); room > 0 {
+	const (
+		headLimit     = 64 << 10
+		tailLimit     = 16 << 10
+		timeoutNeedle = "panic: test timed out"
+	)
+	if !t.timedOut {
+		needle := []byte(timeoutNeedle)
+		if bytes.Contains(p, needle) {
+			t.timedOut = true
+		} else if len(t.tail) > 0 && len(p) > 0 {
+			keep := min(len(t.tail), len(needle)-1)
+			take := min(len(p), len(needle)-1)
+			var seam [len(timeoutNeedle) * 2]byte
+			n := copy(seam[:], t.tail[len(t.tail)-keep:])
+			n += copy(seam[n:], p[:take])
+			if bytes.Contains(seam[:n], needle) {
+				t.timedOut = true
+			}
+		}
+	}
+	if room := headLimit - t.buf.Len(); room > 0 {
 		t.buf.Write(p[:min(len(p), room)])
+	}
+	if len(p) >= tailLimit {
+		t.tail = append(t.tail[:0], p[len(p)-tailLimit:]...)
+	} else if len(t.tail)+len(p) <= tailLimit {
+		t.tail = append(t.tail, p...)
+	} else {
+		drop := len(t.tail) + len(p) - tailLimit
+		copy(t.tail, t.tail[drop:])
+		t.tail = append(t.tail[:len(t.tail)-drop], p...)
 	}
 	return len(p), nil
 }
 
 func (t *head) String() string {
 	return t.buf.String()
+}
+
+func (t *head) Tail() string {
+	return string(t.tail)
 }
 
 // readResults from the file of results at path, if it exists.

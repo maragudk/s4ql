@@ -8,6 +8,7 @@ import (
 
 	"maragu.dev/is"
 
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
@@ -153,7 +154,7 @@ func TestSubqueries(t *testing.T) {
 			internal(t, fmt.Sprintf("a subquery of the column at %v compared with the column at %v", c.inside, c.outside), s.types(build{}, &Subquery{Number: 1}, outer, c.outside, false, classAny))
 		}
 		// The same compared with an expression that the condition tests, k + 1.
-		_, err := bindExpression(outer, stmt.Expression{Kind: stmt.ExprAdd, Operands: []stmt.Expression{{Kind: stmt.ExprColumn, Column: stmt.Name{Value: "k"}}, {Kind: stmt.ExprValue, Value: stmt.Integer(1)}}}, nil, 1000)
+		_, err := bindExpression(outer, stmt.Expression{Kind: stmt.ExprAdd, Operands: []stmt.Expression{{Kind: stmt.ExprColumn, Column: stmt.Name{Value: "k"}}, {Kind: stmt.ExprValue, Value: stmt.Integer(1)}}}, nil, 1000, expr.Env{})
 		is.NotError(t, err)
 		for _, position := range []int{-1, 2} {
 			in.position = position
@@ -207,7 +208,7 @@ func TestSubqueries(t *testing.T) {
 		build := func(f *fake, src string) error {
 			s, err := stmt.Check(src)
 			is.NotError(t, err, src)
-			_, err = buildQuery(t.Context(), fakeTx{f}, NewPlan(s).(*Query), nil, 1_000_000_000, reading{})
+			_, err = buildQuery(t.Context(), fakeTx{f}, NewPlan(s).(*Query), nil, 1_000_000_000, expr.Env{}, reading{})
 			return err
 		}
 		f := newTables()

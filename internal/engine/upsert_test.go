@@ -126,18 +126,18 @@ func (p *pair) upsertQuirk(src string, s *stmt.Insert, columns []stmttest.TableC
 	// run.
 	before, _ := o.changes(t)
 	defer o.setChanges(t, before)
-	// The rule evaluates an operator with a column only on a conflict: where the table has a row of
+	// The rule evaluates an operator with a column or a call of randomblob only on a conflict: where the table has a row of
 	// the key of the proposed row, and SQLite takes the row, as the engine has checked it before it
 	// computes such an operator. An operator without a column, also inside an expression with one, is
 	// computed before the row is checked, also of a row that SQLite refuses.
 	conflict := false
-	if slices.ContainsFunc(stmttest.UpsertSites(s.Conflict), func(site stmttest.ArithmeticSite) bool { return site.Root.HasColumn() }) {
+	if slices.ContainsFunc(stmttest.UpsertSites(s.Conflict), func(site stmttest.ArithmeticSite) bool { return site.Root.PerRow() }) {
 		a, inserted := probe(stmttest.UpsertConflictQuery(s, src, key, args))
 		conflict = a.err == "" && inserted == 0
 	}
 	for _, site := range stmttest.UpsertSites(s.Conflict) {
 		for _, n := range stmttest.Operators(site.Root) {
-			if !conflict && n.HasColumn() {
+			if !conflict && n.PerRow() {
 				continue
 			}
 			kinds := stmttest.EvaluationKinds
@@ -434,6 +434,50 @@ func TestEngine_upsert(t *testing.T) {
 				is.Equal(t, want, i.state(), "after a replay into an empty cache")
 			}
 		}
+	})
+
+	t.Run("should write no commit object for an upsert that changes nothing, as for an update or a delete that changes no row, keep its annotation beside other writes of a transaction, and replay", func(t *testing.T) {
+		i := newInstance(t, engine.Options{})
+		is.Equal(t, "", i.exec("create table t (k int primary key, v int) strict, without rowid").err)
+		is.Equal(t, "", i.exec("insert into t (k, v) values (1, 10)").err)
+		commits := len(logAnnotations(t, i.store))
+		nothing := "insert into t (k, v) values (1, 11) on conflict (k) do nothing"
+		whereFalse := "insert into t (k, v) values (1, 12) on conflict (k) do update set v = excluded.v where v = 0"
+		noRow := "update t set v = 13 where k = 5"
+
+		// Of its own: each changes no row, and writes no commit object.
+		for _, src := range []string{nothing, whereFalse, nothing + " returning *", noRow, "delete from t where k = 5"} {
+			a := i.exec(src)
+			is.Equal(t, "", a.err, src)
+			is.Equal(t, int64(0), i.changes, src)
+		}
+		is.Equal(t, commits, len(logAnnotations(t, i.store)), "the commit objects after the statements that change nothing")
+
+		// Alone in a transaction: no commit object either.
+		for _, src := range []string{nothing, whereFalse, noRow} {
+			is.NotError(t, i.c.Begin(t.Context()))
+			is.Equal(t, "", do(t, i.c, src), src)
+			is.NotError(t, i.c.Commit(t.Context()))
+		}
+		is.Equal(t, commits, len(logAnnotations(t, i.store)), "the commit objects after the transactions that change nothing")
+
+		// Beside a write of a transaction: its annotation is in the commit object, as that of an update
+		// that changes no row, and the rows are those of the write alone.
+		is.NotError(t, i.c.Begin(t.Context()))
+		is.Equal(t, "", do(t, i.c, "insert into t (k, v) values (2, 20)"))
+		is.Equal(t, "", do(t, i.c, nothing))
+		is.Equal(t, "", do(t, i.c, whereFalse))
+		is.Equal(t, "", do(t, i.c, noRow))
+		is.NotError(t, i.c.Commit(t.Context()))
+		annotations := logAnnotations(t, i.store)
+		is.Equal(t, commits+1, len(annotations))
+		is.Equal(t, fmt.Sprint([]string{"insert into t (k, v) values (2, 20)", nothing, whereFalse, noRow}), fmt.Sprint(annotations[len(annotations)-1]))
+
+		want := "t (k INT, v INT NULL): 1,10 2,20\n"
+		is.Equal(t, want, i.state())
+		i.restart(true, engine.Options{})
+		is.Equal(t, want, i.state(), "after a replay into an empty cache")
+		is.Equal(t, commits+1, len(logAnnotations(t, i.store)))
 	})
 
 	t.Run("should give SQLite's errors of the names in SQLite's order, at SQLite's offsets, whether the key exists or not", func(t *testing.T) {

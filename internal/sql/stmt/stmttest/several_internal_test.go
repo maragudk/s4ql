@@ -107,4 +107,37 @@ func TestSequence_several(t *testing.T) {
 		is.True(t, !openComment("drop table t; /* -- */"))
 		is.True(t, !openComment(""))
 	})
+
+	t.Run("should preserve a false Supported from statement in Each and Supports", func(t *testing.T) {
+		p := &Profile{
+			Name:       "several-selectlist",
+			Faults:     []string{areaSelectList},
+			Aim:        3,
+			Weights:    weights(2, 4, 14, 0, 0, 0, 0, 0),
+			Where:      2,
+			Columns:    3,
+			Order:      2,
+			SelectList: 2,
+			Several:    2,
+		}
+		refused := 0
+		for k := range uint64(20) {
+			q, err := newSequence(k, p)
+			is.NotError(t, err)
+			for range 100 {
+				c := q.Next()
+				if c.Statements == 0 {
+					continue
+				}
+				is.Equal(t, c.Each, !slices.Contains(c.Supports, false), "Each is whether all of Supports are")
+				parts, err := stmt.Split(c.Src)
+				if err != nil && (strings.Contains(err.Error(), "column named twice") || strings.Contains(err.Error(), "alias after * in ORDER BY")) {
+					refused++
+					is.True(t, !c.Each, c.Src)
+					is.True(t, len(parts) < len(c.Supports) && !c.Supports[len(parts)], c.Src)
+				}
+			}
+		}
+		is.True(t, refused > 0, "should reach at least one refused statement inside several")
+	})
 }

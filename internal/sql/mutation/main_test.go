@@ -1,11 +1,16 @@
 package main
 
 import (
+	"context"
 	"encoding/json/v2"
+	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"maragu.dev/is"
 )
@@ -134,5 +139,114 @@ func TestCheckFingerprint(t *testing.T) {
 		is.NotError(t, os.WriteFile(filepath.Join(root2, "go.mod"), []byte("module example.com/mod\n\ngo 1.25\n"), 0o644))
 		err = checkFingerprint(root2, out2)
 		is.True(t, err != nil && strings.Contains(err.Error(), "other code"), "error: "+errString(err))
+	})
+}
+
+func TestParsePkgs(t *testing.T) {
+	t.Run("should clean relative paths, trailing slashes, whitespace, and duplicates", func(t *testing.T) {
+		got, err := parsePkgs(" ./internal/sql/parser , internal/sql/parser/ , ./ , . ")
+		is.NotError(t, err)
+		is.EqualSlice(t, []string{"internal/sql/parser", "."}, got)
+	})
+
+	t.Run("should expand all to listedPkgs", func(t *testing.T) {
+		got, err := parsePkgs(" all ")
+		is.NotError(t, err)
+		is.EqualSlice(t, listedPkgs, got)
+	})
+
+	t.Run("should refuse empty package lists", func(t *testing.T) {
+		for _, raw := range []string{"", " , "} {
+			_, err := parsePkgs(raw)
+			is.True(t, err != nil, "expected error for "+raw)
+		}
+	})
+}
+
+func TestValidateFlags(t *testing.T) {
+	t.Run("should accept valid boundary values", func(t *testing.T) {
+		is.NotError(t, validateFlags(1, 0.1, 0, 0))
+		is.NotError(t, validateFlags(4, 20, time.Minute, 4<<30))
+	})
+
+	tests := []struct {
+		name    string
+		jobs    int
+		factor  float64
+		minTime time.Duration
+		memory  int64
+	}{
+		{name: "zero jobs", jobs: 0, factor: 1},
+		{name: "negative jobs", jobs: -2, factor: 1},
+		{name: "zero factor", jobs: 1, factor: 0},
+		{name: "negative factor", jobs: 1, factor: -1},
+		{name: "NaN factor", jobs: 1, factor: math.NaN()},
+		{name: "Inf factor", jobs: 1, factor: math.Inf(1)},
+		{name: "negative min-time", jobs: 1, factor: 1, minTime: -time.Second},
+		{name: "negative memory", jobs: 1, factor: 1, memory: -1},
+	}
+	for _, test := range tests {
+		t.Run("should refuse "+test.name, func(t *testing.T) {
+			err := validateFlags(test.jobs, test.factor, test.minTime, test.memory)
+			is.True(t, err != nil, "expected error for "+test.name)
+		})
+	}
+}
+
+func TestRunMutants(t *testing.T) {
+	t.Run("should cancel in-flight workers and wait for them on statusError", func(t *testing.T) {
+		todo := []mutant{{Key: "block"}, {Key: "fail"}, {Key: "never"}}
+		started := make(chan struct{})
+		var active atomic.Int32
+		var canceled atomic.Bool
+
+		err := runMutants(t.Context(), todo, 2, t.TempDir(), func(ctx context.Context, m mutant, _ string) result {
+			active.Add(1)
+			defer active.Add(-1)
+			if m.Key == "block" {
+				close(started)
+				<-ctx.Done()
+				canceled.Store(true)
+				return result{Key: m.Key, Status: statusKilled}
+			}
+			if m.Key == "fail" {
+				<-started
+				return result{Key: m.Key, Status: statusError, Detail: "boom"}
+			}
+			return result{Key: m.Key, Status: statusKilled}
+		}, func(result) error {
+			return nil
+		})
+
+		is.True(t, err != nil && strings.Contains(err.Error(), "boom"), "error: "+errString(err))
+		is.True(t, canceled.Load(), "in-flight worker was not canceled")
+		is.Equal(t, int32(0), active.Load())
+	})
+
+	t.Run("should cancel in-flight workers and wait for them on callback error", func(t *testing.T) {
+		todo := []mutant{{Key: "block"}, {Key: "ok"}}
+		started := make(chan struct{})
+		var active atomic.Int32
+		var canceled atomic.Bool
+		wantErr := errors.New("disk full")
+
+		err := runMutants(t.Context(), todo, 2, t.TempDir(), func(ctx context.Context, m mutant, _ string) result {
+			active.Add(1)
+			defer active.Add(-1)
+			if m.Key == "block" {
+				close(started)
+				<-ctx.Done()
+				canceled.Store(true)
+				return result{Key: m.Key, Status: statusKilled}
+			}
+			<-started
+			return result{Key: m.Key, Status: statusKilled}
+		}, func(result) error {
+			return wantErr
+		})
+
+		is.Error(t, wantErr, err)
+		is.True(t, canceled.Load(), "in-flight worker was not canceled")
+		is.Equal(t, int32(0), active.Load())
 	})
 }

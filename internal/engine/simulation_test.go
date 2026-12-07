@@ -152,17 +152,18 @@ type attempt struct {
 	query bool
 	// write is true for a statement that changes the database if it succeeds.
 	write bool
-	// unchanged is set for an update or a delete that succeeded and found no row, by the engine's
-	// count, which changes nothing, so that a transaction of it alone leaves no commit object. The
-	// engine's word is not taken for it: [run.verify] runs each such statement of its own in SQLite.
+	// unchanged is set for an update or a delete that succeeded and found no row, and for an upsert that
+	// succeeded and changed no row, by the engine's count, which changes nothing, so that a transaction
+	// of it alone leaves no commit object. The engine's word is not taken for it: [run.verify] runs each
+	// such statement of its own in SQLite.
 	unchanged bool
 	// nothing is set for a statement of IF NOT EXISTS or IF EXISTS that did nothing, by its event (see
 	// [engine.AttrNothing]): it writes nothing, is not annotated, and is in no commit object. The
 	// engine's word is not taken for it either: [run.verify] and [run.verifyTxs] run it in SQLite,
 	// where it must change nothing.
 	nothing bool
-	// changes is the engine's count of changes of an update or a delete that succeeded, which
-	// [run.verify] and [run.verifyTxs] compare with SQLite's.
+	// changes is the engine's count of changes of an update, a delete, or an upsert that succeeded,
+	// which [run.verify] and [run.verifyTxs] compare with SQLite's.
 	changes int64
 	state   attemptState
 	// answer of the statement: SQLite's error of a statement that failed with it, "not supported",
@@ -183,7 +184,8 @@ type attempt struct {
 	// typeRefused is set for an insert, or a select with WHERE, that the engine refused as "not
 	// supported" for a value of another type than its column, for a select with LIMIT that it refused so
 	// for the argument of the LIMIT, and for a statement that it refused for a LIMIT whose ORDER BY can
-	// tie, as [typeRule] says for all three.
+	// tie, as [typeRule] says for all three; and for every refusal of an upsert, which [run.upsert]
+	// judges.
 	typeRefused bool
 	// reason why a statement failed: no lease, stopped, timeout, or canceled.
 	reason string
@@ -383,6 +385,9 @@ type run struct {
 	// ways in which the engines read their rows, by the node and the generation of each engine: "rules",
 	// "every row", or "index" and the name of the index of its path, as [run.open] chooses them.
 	ways map[string]string
+	// engines by the node and the generation of each, as for ways, for the judgement of a statement by
+	// its engine's path: see [run.listed].
+	engines map[string]*engine.Engine
 	// events of the run that are not statements: crashes, closes, and restarts, by kind.
 	events map[string]int
 	// wide is the number of rows of tables of several columns in the log, nulls the number of NULL
@@ -559,6 +564,9 @@ func (r *run) open(ctx context.Context, n *node) error {
 	r.mu.Unlock()
 	options.Logger = slog.New(handler{r})
 	e := engine.New(d, n.inst, options)
+	r.mu.Lock()
+	r.engines[key] = e
+	r.mu.Unlock()
 	// The values that the engine computes for the subqueries of a statement, by the attempt of its
 	// context, which [run.flattened] checks against the rows that SQLite finds for each subquery, and
 	// SQLite then runs with.
@@ -822,7 +830,7 @@ func (r *run) logged(text *severalText, ev severalEvent, position, access, index
 		return
 	}
 	a.state = succeeded
-	if s, _ := stmt.Check(a.src); isChange(s) {
+	if s, _ := stmt.Check(a.src); isChange(s) || isUpsert(s) {
 		a.changes, a.unchanged = ev.rows, ev.rows == 0
 	}
 	if a.write && !a.nothing && a.tx == nil {
@@ -984,7 +992,7 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 	switch {
 	case err == nil:
 		a.state, a.answer = succeeded, got
-		if s, _ := stmt.Check(a.src); res.SetsChanges && isChange(s) {
+		if s, _ := stmt.Check(a.src); res.SetsChanges && (isChange(s) || isUpsert(s)) {
 			a.changes, a.unchanged = res.Changes, res.Changes == 0
 		}
 		// A write of a transaction is committed with its transaction, and a statement that did nothing wrote
@@ -1006,7 +1014,8 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 		// result of its operator on the state that the statement saw. The error of a subquery that found
 		// a second row does nothing either, and [run.subqueryRows] checks it against SQLite's rows of
 		// the subqueries on that state.
-		a.state, a.answer = skipped, answer{err: evaluationError, message: err.Error()}
+		// The rows that a query gave before the error, and its access, which [run.listed] judges.
+		a.state, a.answer = skipped, answer{err: evaluationError, message: err.Error(), access: got.access, before: got.before}
 		a.answer.eval, _ = errors.AsType[*expr.Error](err)
 		if errors.Is(err, engine.ErrSubqueryRows) {
 			ee, ok := stmttest.EvaluationOf(err.Error())
@@ -1034,12 +1043,14 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 		s, _ := stmt.Check(a.src)
 		supported := call.Supported || s != nil
 		if kind == "" && supported && a.answer.err == "not supported" && (typeRefusal(a.src, a.answer.message) || strings.Contains(a.answer.message, ", for LIMIT, which takes ") || subqueryRefused(s, a.answer.message) ||
-			stmttest.OrderRefusal(a.answer.message) || s != nil && expressed(s) && stmttest.ArithmeticRefusal(a.answer.message)) {
+			stmttest.OrderRefusal(a.answer.message) || s != nil && expressed(s) && stmttest.ArithmeticRefusal(a.answer.message) || isUpsert(s) || listedStatement(s)) {
 			// The refusal of a value of another type than its column, after the insert or the select
 			// found its table and its columns, or of an argument of LIMIT, of slice 13, after those, or of
 			// a scalar subquery, of slice 15, as [subqueryRefused] says, or of a LIMIT whose ORDER BY can
 			// tie, after all of those, which [run.verify] checks against SQLite on the state that it saw,
-			// by [typeRule], or of the types of arithmetic, which it checks by [run.arithmetic].
+			// by [typeRule], or of the types of arithmetic, which it checks by [run.arithmetic], or any
+			// refusal of an upsert, which it checks against [stmttest.UpsertRefusals] by [run.upsert], or
+			// of a statement of the select list, which it checks by [run.listed].
 			kind, a.typeRefused = excusedType, true
 		}
 		if kind == "" && (supported || a.answer.err == wrongArguments) {
@@ -1273,6 +1284,14 @@ func isChange(s stmt.Statement) bool {
 	return false
 }
 
+// isUpsert reports whether s is an insert with ON CONFLICT, which changes no row where DO NOTHING
+// meets a row of its key or the WHERE of DO UPDATE does not hold for it, and then writes nothing, as
+// an update or a delete that finds no row.
+func isUpsert(s stmt.Statement) bool {
+	insert, ok := s.(*stmt.Insert)
+	return ok && insert.Conflict.Present()
+}
+
 // reasonOf an error that means that a call did nothing: no lease, stopped, timeout, or canceled, and
 // "" for another error.
 func reasonOf(err error) string {
@@ -1450,7 +1469,8 @@ func (r *run) dropUnder(ctx context.Context, n *node, gen int, rows *engine.Rows
 }
 
 // readRows of a query to their end, and call open, if it is not nil, before the first row, while the
-// rows are open.
+// rows are open. The answer has the access of the rows, as [engine.Rows.Access] gives it, and, where
+// the rows fail, the access and the rows given before the failure in before, and nothing else.
 func readRows(rows *engine.Rows, open func()) (answer, error) {
 	if open != nil {
 		open()
@@ -1461,9 +1481,12 @@ func readRows(rows *engine.Rows, open func()) (answer, error) {
 		columns = append(columns, c.Name+" "+c.DeclType)
 	}
 	a.columns = strings.Join(columns, ", ")
+	if access, ok := rows.Access(); ok {
+		a.access = &access
+	}
 	for row, err := range rows.All() {
 		if err != nil {
-			return answer{}, err
+			return answer{access: a.access, before: a.rows}, err
 		}
 		values := make([]string, len(row))
 		for j, v := range row {
@@ -1817,8 +1840,8 @@ func integrityCheck(path string) (faults []string, err error) {
 
 // do the workload, and check what happened: see [run.verify].
 func (w workload) do(ctx context.Context, world *sim.Scheduler, seed uint64, dir string, t testing.TB) *run {
-	r := &run{t: t, w: w, world: world, seed: seed, dir: dir, attempts: map[uint64]*attempt{}, events: map[string]int{}, endedForLease: map[string][]uint64{}, ways: map[string]string{},
-		store: simstore.New(world, simstore.Options{Latency: 50 * time.Millisecond, Faults: w.faults}), q: newSequenceWithoutUpserts(seed)}
+	r := &run{t: t, w: w, world: world, seed: seed, dir: dir, attempts: map[uint64]*attempt{}, events: map[string]int{}, endedForLease: map[string][]uint64{}, ways: map[string]string{}, engines: map[string]*engine.Engine{},
+		store: simstore.New(world, simstore.Options{Latency: 50 * time.Millisecond, Faults: w.faults}), q: newSequence(t, seed)}
 	var tasks []host.Task
 	for i := range w.instances {
 		name := string(rune('a' + i))
@@ -2293,10 +2316,10 @@ func (r *run) verify(ctx context.Context) {
 			continue
 		}
 		// The statements that are compared with SQLite on the state that they saw: those that failed with
-		// SQLite's error, the queries that succeeded and were read to their end, the updates and deletes
-		// that succeeded and changed no row by the engine's count, and the statements that did nothing,
-		// which are in no commit object.
-		if a.state != sqliteFailed && (a.state != succeeded || !a.query || a.write || a.partial) && (a.state != succeeded || !a.unchanged && !a.nothing) {
+		// SQLite's error, the queries that succeeded and were read to their end, the updates, deletes,
+		// and upserts that succeeded and changed no row by the engine's count, and the statements that
+		// did nothing, which are in no commit object.
+		if a.state != sqliteFailed && (a.state != succeeded || !a.query || a.write || a.partial) && (a.state != succeeded || !a.unchanged && !a.nothing) && !r.listedExec(a) {
 			continue
 		}
 		if a.position == "" {
@@ -2328,7 +2351,13 @@ func (r *run) verify(ctx context.Context) {
 	defs := map[string]*s4qlpb.CreateTable{}
 	for k := 0; k <= len(log); k++ {
 		for _, a := range seen[k] {
-			if failure := r.dueRefusal(o, a, false); failure != "" {
+			s, _ := stmt.Check(a.src)
+			listed := s != nil && listedStatement(s)
+			if listed {
+				if failure := r.listed(o, a, s, false); failure != "" {
+					r.violate(ctx, "the statement %v, %q, at commit %v: %v", a.id, a.src, k, failure)
+				}
+			} else if failure := r.dueRefusal(o, a, false); failure != "" {
 				r.violate(ctx, "the statement %v, %q, at commit %v: %v", a.id, a.src, k, failure)
 			}
 			// A write here changed nothing in the engine, so it runs in a savepoint that is rolled back,
@@ -2340,9 +2369,14 @@ func (r *run) verify(ctx context.Context) {
 			if a.nothing {
 				before = o.state(r.t)
 			}
-			src, args, failure := r.flattened(o, a, a.src, oracleValues(a.args), "of their own")
-			if failure != "" {
-				r.violate(ctx, "the statement %v at commit %v: %v", a.id, k, failure)
+			// A statement of the select list runs as it is: [run.listed] judged the values that the
+			// engine computed for its subqueries.
+			src, args := a.src, oracleValues(a.args)
+			if !listed {
+				var failure string
+				if src, args, failure = r.flattened(o, a, a.src, oracleValues(a.args), "of their own"); failure != "" {
+					r.violate(ctx, "the statement %v at commit %v: %v", a.id, k, failure)
+				}
 			}
 			want := o.run(r.t, src, args...)
 			changes, _ := o.changes(r.t)
@@ -2361,18 +2395,29 @@ func (r *run) verify(ctx context.Context) {
 				// compared by its error alone.
 				want.columns, want.rows = "", nil
 			}
-			if got := a.answer.String(); differs(r.t, o, a, src, args, want) {
+			// The rows of a select of the select list that succeeded are judged by [run.listed], in the
+			// order of the rules.
+			if got := a.answer.String(); (!listed || a.write || a.state != succeeded) && differs(r.t, o, a, src, args, want) {
 				r.violate(ctx, "the statement %v, %q, at commit %v gives %v, and in SQLite %v", a.id, a.src, k, got, want)
 			}
 			if a.unchanged && want.err == "" && changes != 0 {
 				r.violate(ctx, "the statement %v, %q, at commit %v changes no row, is in no commit, and changes %v rows in SQLite", a.id, a.src, k, changes)
 			}
 			if a.unchanged {
-				r.event("updates and deletes that change no row, compared with SQLite")
+				s, _ := stmt.Check(a.src)
+				r.event(map[bool]string{false: "updates and deletes that change no row, compared with SQLite", true: "upserts that change no row, compared with SQLite"}[isUpsert(s)])
 			}
 			r.countWhere(a, "of their own")
 		}
 		for _, a := range refused[k] {
+			if s, _ := stmt.Check(a.src); s != nil && listedStatement(s) {
+				// A statement of the select list that was refused or failed did nothing.
+				if failure := r.listed(o, a, s, false); failure != "" {
+					r.violate(ctx, "the statement %v, %q, at commit %v: %v", a.id, a.src, k, failure)
+				}
+				r.event("statements of the select list of their own refused or failed, checked by the rules")
+				continue
+			}
 			if subqueryRowsOf(a.answer) {
 				if failure := r.subqueryRows(o, a, false); failure != "" {
 					r.violate(ctx, "the statement %v, %q, at commit %v: %v", a.id, a.src, k, failure)
@@ -2384,6 +2429,12 @@ func (r *run) verify(ctx context.Context) {
 			// failed with an evaluation error on a row can have one: a refused statement computed none.
 			if _, _, failure := r.flattened(o, a, a.src, oracleValues(a.args), "failed of their own"); failure != "" {
 				r.violate(ctx, "the statement %v at commit %v: %v", a.id, k, failure)
+			}
+			if s, _ := stmt.Check(a.src); isUpsert(s) {
+				if failure := r.upsert(o, a, s.(*stmt.Insert), false); failure != "" {
+					r.violate(ctx, "the statement %v, %q, at commit %v: %v", a.id, a.src, k, failure)
+				}
+				continue
 			}
 			if s, _ := stmt.Check(a.src); s != nil && expressed(s) {
 				if failure := r.arithmetic(o, a, false); failure != "" {
@@ -2411,15 +2462,41 @@ func (r *run) verify(ctx context.Context) {
 					}
 					r.event("writes with arithmetic in the log")
 				}
-				src, args, failure := r.flattened(o, of, note, oracleValues(given), "of the log")
-				if failure != "" {
-					r.violate(ctx, "commit %v: %v", k+1, failure)
+				if s, _ := stmt.Check(note); isUpsert(s) && of != nil && of.tx == nil {
+					// An upsert of its own in the log succeeded, or has an unknown outcome and is
+					// committed, so no refusal and no evaluation error was due on the state before it. Those
+					// of a transaction are judged with their transaction, by [run.verifyTxs].
+					if failure := r.upsert(o, &attempt{src: of.src, args: of.args}, s.(*stmt.Insert), false); failure != "" {
+						r.violate(ctx, "commit %v, %q: %v", k+1, note, failure)
+					}
+					r.event("upserts of their own in the log, checked by the rules")
+				}
+				s, _ := stmt.Check(note)
+				listed := s != nil && listedStatement(s)
+				if listed && of != nil && of.tx == nil {
+					// A statement of the select list of its own in the log succeeded, or has an unknown
+					// outcome and is committed, so no refusal and no failure was due on the state before it.
+					// Those of a transaction are judged with their transaction, by [run.verifyTxs].
+					judged := *of
+					judged.answer = answer{}
+					if failure := r.listed(o, &judged, s, false); failure != "" {
+						r.violate(ctx, "commit %v, %q: %v", k+1, note, failure)
+					}
+					r.event("statements of the select list of their own in the log, checked by the rules")
+				}
+				src, args := note, oracleValues(given)
+				if !listed {
+					var failure string
+					if src, args, failure = r.flattened(o, of, note, oracleValues(given), "of the log"); failure != "" {
+						r.violate(ctx, "commit %v: %v", k+1, failure)
+					}
 				}
 				ran := o.run(r.t, src, args...)
 				if ran.err != "" {
 					r.violate(ctx, "commit %v, %q, fails in SQLite: %v", k+1, note, ran.err)
 				}
-				// The count of changes of an update or a delete of its own, which its caller was given.
+				// The count of changes of an update, a delete, or an upsert of its own, which its caller was
+				// given.
 				changes, _ := o.changes(r.t)
 				if a := of; a != nil && a.tx == nil && a.state == succeeded && a.query && !a.partial && hasReturning(a.src) {
 					// The rows of RETURNING that the caller of a statement of its own read are those of the
@@ -2430,11 +2507,11 @@ func (r *run) verify(ctx context.Context) {
 					r.event("statements with RETURNING of their own whose rows are compared with the log")
 				}
 				if a := of; a != nil && a.tx == nil && a.state == succeeded && a.write {
-					if s, _ := stmt.Check(a.src); isChange(s) {
+					if s, _ := stmt.Check(a.src); isChange(s) || isUpsert(s) {
 						if a.changes != changes {
 							r.violate(ctx, "commit %v, %q, changes %v rows in SQLite, and its caller was told %v", k+1, note, changes, a.changes)
 						}
-						r.event("updates and deletes of their own whose count of changes is compared with SQLite")
+						r.event(map[bool]string{false: "updates and deletes of their own whose count of changes is compared with SQLite", true: "upserts of their own whose count of changes is compared with SQLite"}[isUpsert(s)])
 					}
 				}
 			}
@@ -2445,8 +2522,8 @@ func (r *run) verify(ctx context.Context) {
 	}
 	nothing := r.verifyTxs(ctx, log, index, inLog)
 	for _, id := range r.committed {
-		// An update or a delete that found no row changes nothing, and is in the log only if the
-		// transaction that ran it changed something else.
+		// An update, a delete, or an upsert that changed no row changes nothing, and is in the log only if
+		// the transaction that ran it changed something else.
 		if inLog[id] == 0 && !nothing[id] && !r.attempts[id].unchanged {
 			r.violate(ctx, "the committed statement %v, %q, is not in the log", id, r.attempts[id].src)
 		}
@@ -2520,13 +2597,13 @@ func (r *run) verifyTexts(ctx context.Context, inLog map[uint64]int) {
 // writes so far; for a read-only one, the state of its beginning, whatever committed meanwhile. A
 // statement that failed otherwise, or was refused, did nothing, and is not run; an insert refused for
 // the type of its value must be refused so by [typeRule] there, and never in a read-only
-// transaction, which refuses the write first.
+// transaction, which refuses the write first, and an upsert is judged by [run.upsert].
 //
 // A write transaction whose net effect is nothing writes no commit object: one whose writes that
 // succeeded are all of tables that were not there when it began and are not there at its end, whose
 // writes must not be in the log. One whose rows SQLite has at its end as at its beginning may write
-// none either, as one that inserted a row and deleted it. The count of changes of each update and
-// delete that succeeded must be SQLite's. verifyTxs gives the IDs of the writes of such
+// none either, as one that inserted a row and deleted it. The count of changes of each update,
+// delete, and upsert that succeeded must be SQLite's. verifyTxs gives the IDs of the writes of such
 // transactions, which are committed and need not be in the log.
 func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]int, inLog map[uint64]int) (nothing map[uint64]bool) {
 	nothing = map[uint64]bool{}
@@ -2570,6 +2647,17 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 		}
 		before, beforeState := o.tables(r.t), o.state(r.t)
 		for _, a := range tx.stmts {
+			s, _ := stmt.Check(a.src)
+			listed := s != nil && listedStatement(s)
+			if listed && (a.typeRefused || a.answer.err == evaluationError) {
+				// A statement of the select list that was refused or failed did nothing, and the
+				// transaction goes on with the state before it.
+				if failure := r.listed(o, a, s, tx.readOnly); failure != "" {
+					r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v: %v", a.id, a.src, tx.id, kind, at, failure)
+				}
+				r.event("statements of the select list refused or failed in a transaction, checked by the rules")
+				continue
+			}
 			if subqueryRowsOf(a.answer) {
 				// It did nothing, and the transaction goes on with the state before it.
 				if failure := r.subqueryRows(o, a, tx.readOnly); failure != "" {
@@ -2584,6 +2672,14 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 				// own that failed; a refused statement computed none.
 				if _, _, failure := r.flattened(o, a, a.src, oracleValues(a.args), "failed in a transaction"); failure != "" {
 					r.violate(ctx, "the statement %v of the transaction %v (%v), which began at commit %v: %v", a.id, tx.id, kind, at, failure)
+				}
+				if s, _ := stmt.Check(a.src); isUpsert(s) {
+					// An upsert that was refused or failed did nothing, and the transaction goes on with the
+					// state before it.
+					if failure := r.upsert(o, a, s.(*stmt.Insert), tx.readOnly); failure != "" {
+						r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v: %v", a.id, a.src, tx.id, kind, at, failure)
+					}
+					continue
 				}
 				if s, _ := stmt.Check(a.src); s != nil && expressed(s) {
 					// A statement of arithmetic that was refused or failed did nothing, and the transaction
@@ -2606,16 +2702,23 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 			if a.position == "" || (a.state != succeeded && a.state != sqliteFailed) {
 				continue
 			}
-			if failure := r.dueRefusal(o, a, tx.readOnly); failure != "" {
+			if listed {
+				if failure := r.listed(o, a, s, tx.readOnly); failure != "" {
+					r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v: %v", a.id, a.src, tx.id, kind, at, failure)
+				}
+			} else if failure := r.dueRefusal(o, a, tx.readOnly); failure != "" {
 				r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v: %v", a.id, a.src, tx.id, kind, at, failure)
 			}
 			var stateBefore string
 			if a.nothing {
 				stateBefore = o.state(r.t)
 			}
-			src, args, failure := r.flattened(o, a, a.src, oracleValues(a.args), "in a transaction")
-			if failure != "" {
-				r.violate(ctx, "the statement %v of the transaction %v (%v), which began at commit %v: %v", a.id, tx.id, kind, at, failure)
+			src, args := a.src, oracleValues(a.args)
+			if !listed {
+				var failure string
+				if src, args, failure = r.flattened(o, a, a.src, oracleValues(a.args), "in a transaction"); failure != "" {
+					r.violate(ctx, "the statement %v of the transaction %v (%v), which began at commit %v: %v", a.id, tx.id, kind, at, failure)
+				}
 			}
 			want := o.run(r.t, src, args...)
 			changes, _ := o.changes(r.t)
@@ -2631,17 +2734,17 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 			if !a.query {
 				want.columns, want.rows = "", nil
 			}
-			if got := a.answer.String(); differs(r.t, o, a, src, args, want) {
+			if got := a.answer.String(); (!listed || a.write || a.state != succeeded) && differs(r.t, o, a, src, args, want) {
 				r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v, gives %v, and in SQLite %v", a.id, a.src, tx.id, kind, at, got, want)
 			}
 			if a.query && a.state == succeeded && hasReturning(a.src) {
 				r.event("statements with RETURNING in a transaction whose rows are compared with SQLite")
 			}
-			if s, _ := stmt.Check(a.src); a.state == succeeded && isChange(s) {
+			if s, _ := stmt.Check(a.src); a.state == succeeded && (isChange(s) || isUpsert(s)) {
 				if want.err == "" && a.changes != changes {
 					r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v, changes %v rows in SQLite, and its caller was told %v", a.id, a.src, tx.id, kind, at, changes, a.changes)
 				}
-				r.event("updates and deletes in a transaction whose count of changes is compared with SQLite")
+				r.event(map[bool]string{false: "updates and deletes in a transaction whose count of changes is compared with SQLite", true: "upserts in a transaction whose count of changes is compared with SQLite"}[isUpsert(s)])
 			}
 			r.countWhere(a, "in a transaction")
 		}
@@ -2775,14 +2878,17 @@ func (r *run) subqueryRows(o *oracle, a *attempt, readOnly bool) string {
 // dueRefusal checks the attempt a, which succeeded or failed with SQLite's error, on the database
 // of o, the state that it saw, in a read-only transaction if readOnly, against the refusals that
 // s4ql's rules require before any row is read or written: [typeRule] (or [readOnlyRule] in a
-// read-only transaction), and for a statement with arithmetic [wideRule] and [arithmeticRefusals].
-// It gives what is wrong, or "".
+// read-only transaction), for a statement with arithmetic [wideRule] and [arithmeticRefusals], and
+// for an upsert the rules of [run.upsert]. It gives what is wrong, or "".
 func (r *run) dueRefusal(o *oracle, a *attempt, readOnly bool) string {
 	r.t.Helper()
 	s, _ := stmt.Check(a.src)
 	args := oracleValues(a.args)
 	if s == nil || len(args) != s.Parameters() {
 		return ""
+	}
+	if insert, ok := s.(*stmt.Insert); ok && insert.Conflict.Present() {
+		return r.upsert(o, a, insert, readOnly)
 	}
 	if expressed(s) {
 		if err := o.prepare(r.t, a.src); err != nil {
@@ -2806,6 +2912,137 @@ func (r *run) dueRefusal(o *oracle, a *attempt, readOnly bool) string {
 		return fmt.Sprintf("gives %v, and the rule for the type of a value %q comes first", a.answer, want)
 	}
 	return ""
+}
+
+// upsert checks the attempt a of the upsert s on the database of o, the state that it saw, in a
+// read-only transaction if readOnly, by s4ql's rules for an upsert, as [pair.checkUpsert] judges a
+// call of the differential test: a refusal must be one of [stmttest.UpsertRefusals], an evaluation
+// error must be one that the rules compute first or that SQLite's result of its operator justifies,
+// and an upsert that succeeded, or failed with SQLite's error, was due neither. A refusal or an
+// evaluation error of a text that SQLite does not prepare is wrong, since SQLite's errors of the
+// names come first, and so is an upsert that succeeded in a read-only transaction. It gives what is
+// wrong, or "".
+func (r *run) upsert(o *oracle, a *attempt, s *stmt.Insert, readOnly bool) string {
+	r.t.Helper()
+	args := oracleValues(a.args)
+	if a.answer.err == "not supported" || a.answer.err == evaluationError {
+		if len(args) != s.Parameters() {
+			return fmt.Sprintf("gives %q, and has another number of arguments than parameters", a.answer.message)
+		}
+		if err := o.prepare(r.t, a.src); err != nil {
+			return fmt.Sprintf("gives %q, and SQLite gives %v", a.answer.message, sqliteText(r.t, err))
+		}
+	}
+	if readOnly && a.answer.err == "" {
+		return "succeeds in a read-only transaction, where SQLite refuses the write"
+	}
+	// An empty instance has no length limit of its own, as the engines of the simulation.
+	p := &pair{t: r.t, i: &instance{}, o: o, readOnly: readOnly}
+	excuse, failure := p.checkUpsert(stmttest.Call{Src: a.src}, s, args, a.answer)
+	if excuse != "" && failure == "" {
+		r.event("upserts judged by the rules: " + excuse)
+	}
+	return failure
+}
+
+// listed checks the attempt a of the statement s, which [listedStatement] reports, a select with a
+// value or an alias in its select list, or a select, an update, or a delete with EXISTS, on the
+// database of o, the state that it saw, in a read-only transaction if readOnly, by s4ql's rules, as
+// [pair.checkListed] judges a call of the differential test, with the engine that ran it, by its path:
+//
+//   - A refusal or an evaluation error of a text that SQLite does not prepare is wrong, since
+//     SQLite's errors come first, but for s4ql's refusals of a name before SQLite's `string or blob
+//     too big` of a name of a result column, and a select may not succeed. Another answer to such a
+//     text is compared with SQLite's error by its caller.
+//   - Where the rules refuse it, as [stmttest.ArithmeticRefusals] and [stmttest.SelectListRefusals]
+//     say, the engine must refuse it with one of their refusals, and where they do not, it must not. A
+//     refusal comes before anything is computed, so a refused statement has no values of subqueries.
+//   - A write in a read-only transaction gives SQLite's error, which its caller compares, and nothing
+//     else.
+//   - Otherwise the answer must be what [pair.listedOutcome] says: the expressions without a column,
+//     then the subqueries in the order of the text, with the values that the engine computed for its
+//     scalar ones, and then, for a select read to its end or failed, its rows and columns in the order
+//     of its access, and for an update or a delete the first failure of its walk.
+//
+// A write that succeeded, or failed with SQLite's error, is compared with SQLite by its caller. It
+// gives what is wrong, or "".
+func (r *run) listed(o *oracle, a *attempt, s stmt.Statement, readOnly bool) string {
+	r.t.Helper()
+	args := oracleValues(a.args)
+	refusedOrFailed := a.answer.err == "not supported" || a.answer.err == evaluationError
+	if len(args) != s.Parameters() {
+		// [checkArguments] judges the call when it ends.
+		if refusedOrFailed {
+			return fmt.Sprintf("gives %q, and has another number of arguments than parameters", a.answer.message)
+		}
+		return ""
+	}
+	r.mu.Lock()
+	e := r.engines[fmt.Sprint(a.node, "/", a.gen)]
+	r.mu.Unlock()
+	if e == nil {
+		r.t.Fatalf("the statement %v, %q, ran on no engine of the run", a.id, a.src)
+	}
+	y := tally{}
+	p := &pair{t: r.t, i: &instance{e: e}, o: o, readOnly: readOnly, y: y}
+	defer func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		for kind, n := range y {
+			r.events["statements of the select list judged by the rules, "+strings.TrimPrefix(kind, "reached: ")] += n
+		}
+	}()
+	c := stmttest.Call{Src: a.src, Args: args, Query: a.query}
+	if a.answer.err == "not supported" && len(r.computed(a)) > 0 {
+		return fmt.Sprintf("the engine computed %v subqueries of the statement, which it refused, where a refusal comes before anything is computed", len(r.computed(a)))
+	}
+	if se := o.prepare(r.t, a.src); se != nil {
+		if a.state == succeeded && !a.write {
+			// The caller compares no select of the select list that succeeded with SQLite.
+			return fmt.Sprintf("succeeds, and SQLite gives %v", sqliteText(r.t, se))
+		}
+		if !refusedOrFailed {
+			return ""
+		}
+		if se.Message == "string or blob too big" && a.answer.err == "not supported" &&
+			slices.Contains(namedRefusals(slices.Concat(arithmeticRefusals(r.t, o, s, args, readOnly), listedRefusals(r.t, o, s, args))), a.answer.message) {
+			y["reached: refused by a name before SQLite's error of a long name"]++
+			return ""
+		}
+		return fmt.Sprintf("gives %q, and SQLite gives %v", a.answer.message, sqliteText(r.t, se))
+	}
+	refusals := slices.Concat(arithmeticRefusals(r.t, o, s, args, readOnly), listedRefusals(r.t, o, s, args))
+	if len(refusals) > 0 || a.answer.err == "not supported" {
+		if a.answer.err != "not supported" || !slices.Contains(refusals, a.answer.message) {
+			return fmt.Sprintf("gives %v (%q), and the rules %q", a.answer, a.answer.message, refusals)
+		}
+		y["reached: refused by the rules"]++
+		return ""
+	}
+	if a.partial {
+		// A query whose rows were not read to their end is judged by its refusal alone.
+		return ""
+	}
+	if _, isSelect := s.(*stmt.Select); readOnly && !isSelect {
+		if a.answer.err == "" || refusedOrFailed {
+			return fmt.Sprintf("gives %v (%q) in a read-only transaction, where SQLite refuses the write", a.answer, a.answer.message)
+		}
+		return ""
+	}
+	if why := p.listedOutcome(c, s, args, a.answer, r.computed(a), false); why != "" {
+		return fmt.Sprintf("with the arguments %#v, on an engine that reads by %v, gives %v (%q), and %v", args, r.way(a), a.answer, a.answer.message, why)
+	}
+	return ""
+}
+
+// listedExec reports whether the attempt a is a select of the select list, as [listedStatement] says,
+// that succeeded through [engine.Conn.Exec].
+func (r *run) listedExec(a *attempt) bool {
+	if a.state != succeeded || a.query || a.write {
+		return false
+	}
+	s, _ := stmt.Check(a.src)
+	return s != nil && listedStatement(s)
 }
 
 // computed are the values that the engine computed for the subqueries of the attempt a, as its hook
@@ -3295,6 +3532,22 @@ func tallyOf(s simulation) map[string]int {
 				counts["updates and deletes with SQLite's error"]++
 			}
 		}
+		if isUpsert(s) {
+			action := s.(*stmt.Insert).Conflict.Action.String()
+			counts["upserts"]++
+			switch {
+			case a.state == succeeded && a.unchanged:
+				counts["upserts with "+action+" that succeeded and changed no row"]++
+			case a.state == succeeded:
+				counts["upserts with "+action+" that succeeded and changed a row"]++
+			case a.state == sqliteFailed:
+				counts["upserts with SQLite's error"]++
+			case a.state == skipped && a.answer.err == evaluationError:
+				counts["upserts with an evaluation error"]++
+			case a.state == skipped && a.typeRefused:
+				counts["upserts refused by s4ql's rules"]++
+			}
+		}
 		if sel, ok := s.(*stmt.Select); ok && (sel.OrderBy != nil || sel.Limited()) {
 			what := map[bool]string{true: "selects with ORDER BY", false: "selects with LIMIT and without ORDER BY"}[sel.OrderBy != nil]
 			switch {
@@ -3528,11 +3781,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}}, 0.06},
 }
 
 // TestSimulation runs each environment of [simEnvironments], the default, the idle, and the hammer
@@ -3561,11 +3814,6 @@ func TestSimulation(t *testing.T) {
 		return
 	}
 	for _, p := range stmttest.Profiles {
-		if p == stmttest.Upserts || p == stmttest.SelectList {
-			// The simulation runs its sequences without upserts and without the select list, which it
-			// does not judge yet.
-			continue
-		}
 		if !slices.ContainsFunc(simEnvironments, func(e simEnvironment) bool {
 			return slices.ContainsFunc(e.cells, func(c simCell) bool { return c.profile == p })
 		}) {
@@ -3701,6 +3949,11 @@ func replayCommand(seed uint64, flags ...string) string {
 // shard only: see [testshard].
 func TestSimulation_plantedBugs(t *testing.T) {
 	limit := simSeeds(t, 100)
+	// sortedFinds are the violations of a bug of the sort by an alias, and existsFinds those of a bug of
+	// EXISTS that fails where the rules do not.
+	sortedFinds := []string{"and the rules, in their order", "before its failure, and the rules", "by the rules of order the first failure is", "by the rules of order the select fails nowhere"}
+	existsFinds := []string{"the engine reports no access of a query that failed on no subquery", "by the rules of order the statement fails nowhere", "the engine computed no scalar subquery",
+		"by the rules of order the select fails nowhere", "by the rules of order subquery", "by the rules subquery", "by the rules of order the first failure is"}
 	// The environment and the profile of each bug, and the violations that find it. The comment of a
 	// bug says why its profile exercises what the bug breaks, and how many of the first 200 seeds of
 	// the profile found the bug on 2026-11-21, with S4QL_ENGINE_SIM_SEEDS=200. Count them again when
@@ -4015,7 +4268,110 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The result of the first statement that sets the count of changes: 983 seeds, all by their own
 		// violation, 976 before the result of a call that failed was checked too.
 		{"firstResult", hammerWorkload, "hammer", stmttest.Several, []string{"and the events of its statements"}},
+		// The bugs of the upserts, on the profile of the upserts in the hammer environment, which runs
+		// more statements on one instance than the default one, of 1000 seeds on 2026-12-03, each bug in
+		// a process of its own; on 200 seeds, the default environment found each less often. A row that
+		// a bug writes wrongly shows as in the bugs of arithmetic: a commit of the log whose rows differ
+		// from SQLite's run of its statements, the replay of the log, the rows and the count of changes of
+		// later statements, of their own and in a transaction, and an evaluation error that no row of
+		// SQLite justifies, on the rows that differ.
+		//
+		// DO NOTHING that writes its row over the row of its key: 625 seeds, 618 of them by their own
+		// violation, a commit that holds a row that SQLite's run of the upsert does not write.
+		{"nothingWrites", hammerWorkload, "hammer", stmttest.Upserts, []string{"for its key after the statements of the commit", ", and in SQLite", "the replay of the log holds",
+			"rows in SQLite, and its caller was told", "gives the rows of RETURNING", "is in no commit, and changes", "which SQLite's result of its operator justifies"}},
+		// DO UPDATE that changes the row where its WHERE does not hold: 590 seeds, 544 of them by their own
+		// violation, the count of changes of the upsert, of its own in the log or in a transaction.
+		{"whereIgnored", hammerWorkload, "hammer", stmttest.Upserts, []string{"rows in SQLite, and its caller was told", ", and in SQLite", "for its key after the statements of the commit",
+			"gives the rows of RETURNING", "the replay of the log holds", "is in no commit, and changes", "which SQLite's result of its operator justifies"}},
+		// excluded.c read from the row of the table: 596 seeds, 503 of them by their own violation. Where
+		// the value of the row avoids an overflow that the proposed one gives, SQLite shows the quirk where
+		// the engine succeeded.
+		{"excludedOld", hammerWorkload, "hammer", stmttest.Upserts, []string{"for its key after the statements of the commit", ", and in SQLite", "rows in SQLite, and its caller was told",
+			"the replay of the log holds", "gives the rows of RETURNING", "is in no commit, and changes", "which SQLite's result of its operator justifies", "and SQLite shows the quirk",
+			"fails in SQLite", "for it after the statements of the commit"}},
+		// A row that meets no row of its key counted and not inserted: 992 seeds, 983 of them by their own
+		// violation, an upsert of its own that succeeded with one change and is in no commit.
+		{"countNoInsert", hammerWorkload, "hammer", stmttest.Upserts, []string{"is not in the log", ", and in SQLite", "rows in SQLite, and its caller was told", "the replay of the log holds",
+			"fails in SQLite", "for its key after the statements of the commit", "for it after the statements of the commit", "is in no commit, and changes", "gives the rows of RETURNING",
+			"and SQLite shows the quirk"}},
+		// RETURNING of DO UPDATE that gives the proposed row: 178 seeds, 123 of them by the rows of a
+		// statement in a transaction, and the others by those of a statement of its own, compared with
+		// the log. The bug changes no row, so nothing else shows it, and it shows only where DO UPDATE
+		// changes the row on a conflict through Query, read to its end, to other values than the
+		// proposed ones.
+		{"returnProposed", hammerWorkload, "hammer", stmttest.Upserts, []string{", and in SQLite", "gives the rows of RETURNING"}},
+		// The parts without a column of DO UPDATE left to the row of a conflict: 244 seeds, all by their own
+		// violation, an upsert that inserted its row where the rule fails it at a part, of its own in the
+		// log or in a transaction, or that failed at another part than the rule's first.
+		{"partsOnConflict", hammerWorkload, "hammer", stmttest.Upserts, []string{"by the rules of order the first failure is"}},
+		// A target that is not the key taken as the key: 484 seeds, 420 of them by an upsert that SQLite
+		// refuses on the state that it saw, and the others by its commit in the log, which fails in SQLite,
+		// or by a refusal of the engine where SQLite's error of the target comes first, as in seed 464.
+		{"anyTarget", hammerWorkload, "hammer", stmttest.Upserts, []string{", and in SQLite", "and SQLite gives", "fails in SQLite", "for its key after the statements of the commit", "rows in SQLite, and its caller was told",
+			"the replay of the log holds", "gives the rows of RETURNING", "is in no commit, and changes"}},
+		// The bugs of the select list, on its profile, which the hammer environment finds in more seeds than
+		// the default one, each judged by the rules of the select list (run.listed). The counts are of the
+		// first 1,000 seeds of the profile. A sort by an alias that gives its rows in another order than the
+		// rules' is found by the rows, and, under a LIMIT, also by the rows that the LIMIT keeps, whose result
+		// columns fail where the rules' rows do not, or the reverse.
+		//
+		// Rows sorted by an alias of an expression left in the order of the access: 162 seeds, 120 of them by
+		// its own violation.
+		{"unsortedAlias", hammerWorkload, "hammer", stmttest.SelectList, sortedFinds},
+		// A descending key of such a sort taken ascending: 116 seeds, 89 of them by its own violation.
+		{"descAscends", hammerWorkload, "hammer", stmttest.SelectList, sortedFinds},
+		// Rows that tie in such a sort given in the order of the primary key where the scan runs backward: 37
+		// seeds, 24 of them by its own violation. It needs two rows that tie on every key of the ORDER BY, and
+		// a backward scan, which the engine draws for half of the queries.
+		{"tiesForward", hammerWorkload, "hammer", stmttest.SelectList, sortedFinds},
+		// The select list of every row computed before the LIMIT cuts the rows: 151 seeds, 105 of them by its
+		// own violation, by a failure of a row that the LIMIT leaves out, before the rows that the rules give.
+		{"listBeforeLimit", hammerWorkload, "hammer", stmttest.SelectList, []string{"before its failure, and the rules", "by the rules of order the select fails nowhere"}},
+		// A key of the sort that fails given after the other rows: 132 seeds, 82 of them by its own violation.
+		{"keyFailsLate", hammerWorkload, "hammer", stmttest.SelectList, []string{"before a key of the sort fails", "by the rules of order a key of the sort fails first"}},
+		// A comparison with NULL as a result column that gives 0: 271 seeds, 249 of them by its own violation,
+		// by the rows, or by a sort by its alias that puts other rows before a failure.
+		{"nullComparesZero", hammerWorkload, "hammer", stmttest.SelectList, []string{"and the rules, in their order", "before its failure, and the rules"}},
+		// IS NOT NULL as a result column that gives what IS NULL gives: 359 seeds, 337 of them by its own
+		// violation, by the rows, or by the rows before a failure.
+		{"notNullIsNull", hammerWorkload, "hammer", stmttest.SelectList, []string{"and the rules, in their order", "before its failure, and the rules"}},
+		// EXISTS that gives 1 where no row passes: 945 seeds, 903 of them by its own violation, by the access
+		// of a select whose WHERE the model finds false, by the rows, and by every write with EXISTS in its
+		// WHERE that changes rows that SQLite does not change, and what follows from those rows.
+		{"existsAlways", hammerWorkload, "hammer", stmttest.SelectList, []string{"and the model chooses no row", "rows in SQLite, and its caller was told", "and the rules, in their order", ", and in SQLite",
+			"for its key after the statements of the commit", "for it after the statements of the commit", "the replay of the log holds", "by the rules of order the select fails nowhere",
+			"before its failure, and the rules", "fails in SQLite", "is in no commit, and changes", ", and the engine computes ", "the engine reports no access of a query that failed on no subquery",
+			"by the rules of order the first failure is", "by the rules of order subquery", "is not in the log", "gives the subquery", "by the rules of order a key of the sort fails first",
+			"the engine computed no scalar subquery"}},
+		// EXISTS that computes its select list on the row that it finds: 228 seeds, 125 of them by its own
+		// violation, by a statement that fails where the rules fail nowhere or later, at a subquery that
+		// EXISTS precedes.
+		{"existsComputesList", hammerWorkload, "hammer", stmttest.SelectList, existsFinds},
+		// EXISTS that reads past the first row that passes: 121 seeds, 60 of them by its own violation, as
+		// existsComputesList.
+		{"existsReadsOn", hammerWorkload, "hammer", stmttest.SelectList, existsFinds},
+		// A select of LIMIT 0 that computes its subqueries: 174 seeds, 164 of them by its own violation.
+		{"limitZeroComputes", hammerWorkload, "hammer", stmttest.SelectList, []string{"a select of LIMIT 0 computes nothing", "which is of a select of LIMIT 0, which computes no subquery"}},
+		// Subqueries computed in the reverse of the order of the text: 49 seeds, 34 of them by its own
+		// violation, by the error of a later subquery where an earlier one fails too.
+		{"subqueriesReversed", hammerWorkload, "hammer", stmttest.SelectList, []string{"by the rules of order subquery", "by the rules subquery", "the first that finds more than one row"}},
+		// EXISTS in the WHERE of an update or a delete computed again after each row that it changes: 72
+		// seeds, 58 of them by its own violation, by the count of changes, and by the rows that differ after
+		// it.
+		{"existsAgain", hammerWorkload, "hammer", stmttest.SelectList, []string{"rows in SQLite, and its caller was told", "and the rules, in their order", "the replay of the log holds",
+			"for it after the statements of the commit", ", and in SQLite", "for its key after the statements of the commit", ", and the engine computes ", "fails in SQLite",
+			"by the rules of order the statement fails nowhere", "by the rules of order the select fails nowhere", "is in no commit, and changes", "before its failure, and the rules", "gives the subquery",
+			"the engine computed no scalar subquery", "and the model chooses no row"}},
+		// A select without FROM that gives its row twice: 755 seeds, each by its own violation.
+		{"noFromTwice", hammerWorkload, "hammer", stmttest.SelectList, []string{"and the rules, in their order"}},
+		// An alias lost from the names of the columns: 983 seeds, each by its own violation.
+		{"aliasLost", hammerWorkload, "hammer", stmttest.SelectList, []string{"and the columns are"}},
 	}
+	// wider holds the least number of seeds that the run takes for a bug that its profile finds too
+	// rarely for the first 100: tiesForward is found by its own violation in the
+	// seeds 8 and 111 of its profile.
+	wider := map[string]uint64{"tiesForward": 200}
 	shard := testshard.Get(t)
 	for i, b := range bugs {
 		if !shard.Holds(i) {
@@ -4027,6 +4383,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			w.bugs = []string{bug}
 			// own is the number of seeds that find the bug by its own violation.
 			found, own, seeds := 0, 0, uint64(0)
+			limit := max(limit, wider[bug])
 			for k := uint64(0); k < limit && (own < 2 || os.Getenv("S4QL_ENGINE_SIM_SEEDS") != ""); k++ {
 				seed := b.profile.Seed(k)
 				seeds++
@@ -4151,9 +4508,78 @@ func TestDueRefusal(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			r := &run{t: t}
+			r := &run{t: t, events: map[string]int{}}
 			a := &attempt{src: test.src, args: values(test.args), answer: test.ans}
 			got := r.dueRefusal(o, a, test.readOnly)
+			if test.want == "" {
+				is.Equal(t, "", got)
+				return
+			}
+			is.True(t, strings.Contains(got, test.want), got)
+		})
+	}
+}
+
+func TestRun_upsert(t *testing.T) {
+	o := newOracle(t)
+	defer o.close()
+	is.Equal(t, "", o.run(t, "create table t (k int primary key, m int not null, s text) strict, without rowid").err)
+	is.Equal(t, "", o.run(t, "insert into t (k, m, s) values (1, 1, 'a')").err)
+	notSupported := func(message string) answer { return answer{err: "not supported", message: message} }
+
+	tests := []struct {
+		name     string
+		src      string
+		ans      answer
+		readOnly bool
+		want     string
+	}{
+		{
+			name: "should take an upsert that succeeded where the rules refuse nothing",
+			src:  "insert into t (k, m) values (1, 2) on conflict (k) do update set m = excluded.m + 1",
+		},
+		{
+			name: "should report an upsert that succeeded where the rules refuse DO UPDATE",
+			src:  "insert into t (k, m) values (1, 2) on conflict (k) do update set s = 1",
+			want: "the rules refuse it first with one of",
+		},
+		{
+			name: "should report an upsert that succeeded without a conflict where a part without a column fails before the insert",
+			src:  "insert into t (k, m) values (5, 1) on conflict (k) do update set m = m + (9223372036854775807 + 1)",
+			want: "by the rules of order the first failure is",
+		},
+		{
+			name: "should report a refusal of an upsert that is none of the rules'",
+			src:  "insert into t (k, m) values (1, 2) on conflict (k) do nothing",
+			ans:  notSupported("s4ql: not supported: something else"),
+			want: "and the rules",
+		},
+		{
+			name: "should report a refusal of an upsert that SQLite does not prepare, whose error comes first",
+			src:  "insert into missing (k) values (1) on conflict (k) do update set s = 1",
+			ans:  notSupported("s4ql: not supported: an integer literal for the column missing.s of type TEXT"),
+			want: "and SQLite gives",
+		},
+		{
+			name:     "should report an upsert that succeeded in a read-only transaction",
+			src:      "insert into t (k, m) values (1, 2) on conflict (k) do nothing",
+			readOnly: true,
+			want:     "succeeds in a read-only transaction",
+		},
+		{
+			name:     "should take SQLite's error of a read-only transaction",
+			src:      "insert into t (k, m) values (1, 2) on conflict (k) do update set s = 1",
+			ans:      answer{err: "8/8: attempt to write a readonly database"},
+			readOnly: true,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			r := &run{t: t, events: map[string]int{}}
+			s, err := stmt.Check(test.src)
+			is.NotError(t, err)
+			got := r.upsert(o, &attempt{src: test.src, answer: test.ans}, s.(*stmt.Insert), test.readOnly)
 			if test.want == "" {
 				is.Equal(t, "", got)
 				return

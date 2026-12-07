@@ -1,0 +1,33 @@
+// Package hostopen opens a database of s4ql as [maragu.dev/s4ql.Open] does, but on a host that the
+// caller gives, such as one whose wall clock a test sets. It is for tests only, and is not part of
+// the API of s4ql: being internal, it can be imported only from under maragu.dev/s4ql.
+package hostopen
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+
+	"maragu.dev/s4ql/internal/host"
+)
+
+// open is the function of [Set], or nil.
+var open func(ctx context.Context, h host.Host, options any) (*sql.DB, error)
+
+// Set the function that [Open] calls, which opens a database of the options, a
+// [maragu.dev/s4ql.Options], on the host h. Set panics if it is called again.
+func Set(f func(ctx context.Context, h host.Host, options any) (*sql.DB, error)) {
+	if open != nil {
+		panic("hostopen: set again")
+	}
+	open = f
+}
+
+// Open the database of the options, which are a [maragu.dev/s4ql.Options], on the host h, with the
+// function of [Set]. It fails if none is set.
+func Open(ctx context.Context, h host.Host, options any) (*sql.DB, error) {
+	if open == nil {
+		return nil, errors.New("hostopen: no function to open a database is set")
+	}
+	return open(ctx, h, options)
+}

@@ -6,6 +6,7 @@ import (
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
@@ -103,9 +104,9 @@ func TestTotalOrder(t *testing.T) {
 			var built any
 			switch p := NewPlan(s).(type) {
 			case *Query:
-				built, err = buildQuery(t.Context(), fakeTx{f}, p, args, 1_000_000_000, reading{})
+				built, err = buildQuery(t.Context(), fakeTx{f}, p, args, 1_000_000_000, expr.Env{}, reading{})
 			default:
-				built, err = buildSink(t.Context(), readOnly{fakeTx{f}}, p, args, bugs{}, 1_000_000_000, reading{})
+				built, err = buildSink(t.Context(), readOnly{fakeTx{f}}, p, args, bugs{}, 1_000_000_000, expr.Env{}, reading{})
 			}
 			if test.want == "" {
 				is.NotError(t, err, test.src)

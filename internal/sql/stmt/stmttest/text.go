@@ -13,7 +13,7 @@ import (
 // functions.
 
 // hasText reports whether the statement s has text of ||, lower, or hex: in the SET of an update, or
-// on a side of a condition of its WHERE or of the WHERE of a subquery.
+// on a side or an element of IN of a condition of its WHERE or of the WHERE of a subquery.
 func hasText(s stmt.Statement) bool {
 	var es []stmt.Expression
 	where, subs := whereOf(s)
@@ -27,6 +27,9 @@ func hasText(s stmt.Statement) bool {
 	}
 	for _, c := range where {
 		es = append(es, c.Expression, c.Value.Expression)
+		for _, e := range c.List {
+			es = append(es, e.Expression)
+		}
 	}
 	return slices.ContainsFunc(es, isText)
 }
@@ -683,7 +686,7 @@ var TextRefused = []string{
 	"update %[1]v set %[2]v = lower(1)",                               // number as an argument
 	"update %[1]v set %[2]v = hex(null)",                              // NULL as an argument
 	"select * from %[1]v where lower(x'41') = %[2]v",                  // blob as an argument
-	"update %[1]v set %[2]v = upper(%[2]v)",                           // function other than lower or hex
+	"update %[1]v set %[2]v = upper(%[2]v)",                           // function other than lower, hex, strftime, or randomblob
 	"select * from %[1]v where %[2]v = lower()",                       // wrong number of arguments
 	"delete from %[1]v where %[2]v = hex(%[2]v, %[2]v)",               // wrong number of arguments
 	"select * from %[1]v where %[2]v = hex(*)",                        // * as an argument

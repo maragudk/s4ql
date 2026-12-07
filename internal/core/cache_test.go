@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"unicode/utf8"
 
 	"maragu.dev/is"
@@ -104,7 +105,7 @@ func TestScan(t *testing.T) {
 	// unwind runs a loop over the scan that panics, as a caller's loop can, and recovers.
 	unwind := func(t *testing.T, scan iter.Seq2[[]*s4qlpb.Value, error]) {
 		t.Helper()
-		defer func() { _ = recover() }()
+		defer func() { is.Equal[any](t, "in the loop over a scan", recover()) }()
 		for _, err := range scan {
 			is.NotError(t, err)
 			panic("in the loop over a scan")
@@ -146,6 +147,275 @@ func TestScan(t *testing.T) {
 		transact(t, d, upsert("t1", 2))
 		is.Equal(t, "t1(k*0): 1 | 2", read(t, d))
 		is.NotError(t, d.Close(t.Context()))
+	})
+
+	t.Run("should hold the writer lock until a scan unwinds when the loop ends the write transaction", func(t *testing.T) {
+		ordered := core.IndexScan{Order: []core.KeyColumn{{Position: 1, Descending: true}}}
+		for _, tc := range []struct {
+			name   string
+			sorted bool
+			commit bool
+		}{
+			{name: "Scan with Rollback", sorted: false, commit: false},
+			{name: "Scan with Commit", sorted: false, commit: true},
+			{name: "ScanIndex with Order and Rollback", sorted: true, commit: false},
+			{name: "ScanIndex with Order and Commit", sorted: true, commit: true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				bubble(t, func(t *testing.T, w *world) {
+					d := w.serve(t, "a", core.Options{})
+					transact(t, d, create("t1", 1, "k", "v"), upsert("t1", 1, 10), upsert("t1", 2, 20), create("t2", 1, "k"))
+
+					tx1, err := d.Begin(t.Context())
+					is.NotError(t, err)
+					if tc.commit {
+						is.NotError(t, tx1.CreateTable(t.Context(), tableOf("t3", 1, "k")))
+					} else {
+						is.NotError(t, tx1.Upsert(t.Context(), "t2", row(1)))
+					}
+
+					started := make(chan struct{})
+					done := make(chan error, 1)
+					go func() {
+						close(started)
+						tx2, err := d.Begin(t.Context())
+						if err != nil {
+							done <- err
+							return
+						}
+						if _, err := tx2.Get(t.Context(), "t1", row(1)); err != nil {
+							_ = tx2.Rollback(t.Context())
+							done <- err
+							return
+						}
+						if err := tx2.Upsert(t.Context(), "t2", row(2)); err != nil {
+							_ = tx2.Rollback(t.Context())
+							done <- err
+							return
+						}
+						done <- tx2.Commit(t.Context())
+					}()
+					<-started
+					synctest.Wait()
+
+					scan := tx1.Scan(t.Context(), "t1")
+					if tc.sorted {
+						scan = tx1.ScanIndex(t.Context(), "t1", ordered)
+					}
+					for _, err := range scan {
+						is.NotError(t, err)
+						if tc.commit {
+							is.NotError(t, tx1.Commit(t.Context()))
+						} else {
+							is.NotError(t, tx1.Rollback(t.Context()))
+						}
+						synctest.Wait()
+						select {
+						case err := <-done:
+							t.Fatalf("concurrent Begin completed before scan unwound (err=%v)", err)
+						default:
+						}
+						break
+					}
+
+					is.NotError(t, <-done)
+					is.Equal(t, int64(1), tx1.RowsRead())
+					want := "t1(k*0,v): 1,10 | 2,20\nt2(k*0): 2"
+					if tc.commit {
+						want = "t1(k*0,v): 1,10 | 2,20\nt2(k*0): 2\nt3(k*0): "
+					}
+					is.Equal(t, want, read(t, d))
+					is.NotError(t, d.Close(t.Context()))
+				})
+			})
+		}
+	})
+
+	t.Run("should end a scan with ErrTxDone when the loop continues after ending the transaction", func(t *testing.T) {
+		ordered := core.IndexScan{Order: []core.KeyColumn{{Position: 1, Descending: true}}}
+		for _, tc := range []struct {
+			name   string
+			kind   string
+			sorted bool
+			rows   int
+		}{
+			{name: "Tx.Scan after Rollback with two rows", kind: "rollback", rows: 2},
+			{name: "Tx.Scan after Rollback with one row", kind: "rollback", rows: 1},
+			{name: "Tx.Scan after Commit with two rows", kind: "commit", rows: 2},
+			{name: "Tx.ScanIndex with Order after Rollback", kind: "rollback", sorted: true, rows: 2},
+			{name: "Tx.ScanIndex with Order after Commit", kind: "commit", sorted: true, rows: 2},
+			{name: "ReadTx.Scan after Close with two rows", kind: "read", rows: 2},
+			{name: "ReadTx.Scan after Close with one row", kind: "read", rows: 1},
+			{name: "ReadTx.ScanIndex with Order after Close", kind: "read", sorted: true, rows: 2},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				w := newWorld(t)
+				d := w.serve(t, "a", core.Options{})
+				steps := []step{create("t1", 1, "k", "v"), create("t2", 1, "k")}
+				for i := 1; i <= tc.rows; i++ {
+					steps = append(steps, upsert("t1", i, i*10))
+				}
+				transact(t, d, steps...)
+
+				var scan iter.Seq2[[]*s4qlpb.Value, error]
+				var end func() error
+				var rowsRead func() int64
+				var rd *core.Reader
+				if tc.kind == "read" {
+					rd = newReader(t, d)
+					r, err := rd.Read(t.Context())
+					is.NotError(t, err)
+					if tc.sorted {
+						scan = r.ScanIndex(t.Context(), "t1", ordered)
+					} else {
+						scan = r.Scan(t.Context(), "t1")
+					}
+					end = func() error { return r.Close(t.Context()) }
+					rowsRead = r.RowsRead
+				} else {
+					tx, err := d.Begin(t.Context())
+					is.NotError(t, err)
+					if tc.kind == "commit" {
+						is.NotError(t, tx.CreateTable(t.Context(), tableOf("t3", 1, "k")))
+					} else {
+						is.NotError(t, tx.Upsert(t.Context(), "t2", row(1)))
+					}
+					if tc.sorted {
+						scan = tx.ScanIndex(t.Context(), "t1", ordered)
+					} else {
+						scan = tx.Scan(t.Context(), "t1")
+					}
+					if tc.kind == "commit" {
+						end = func() error { return tx.Commit(t.Context()) }
+					} else {
+						end = func() error { return tx.Rollback(t.Context()) }
+					}
+					rowsRead = tx.RowsRead
+				}
+
+				seen := 0
+				var scanErr error
+				for _, err := range scan {
+					if err != nil {
+						scanErr = err
+						break
+					}
+					seen++
+					if seen == 1 {
+						is.NotError(t, end())
+					}
+				}
+				is.Equal(t, 1, seen)
+				is.Error(t, core.ErrTxDone, scanErr)
+				is.Equal(t, int64(1), rowsRead())
+				is.True(t, !isDone(d))
+
+				if rd != nil {
+					r2, err := rd.Read(t.Context())
+					is.NotError(t, err)
+					is.NotError(t, r2.Close(t.Context()))
+					is.NotError(t, rd.Close(t.Context()))
+				}
+				transact(t, d, upsert("t2", 2))
+				is.NotError(t, d.Close(t.Context()))
+			})
+		}
+	})
+
+	t.Run("should keep a reader busy and skip unread count until a ReadTx scan unwinds after Close", func(t *testing.T) {
+		ordered := core.IndexScan{Order: []core.KeyColumn{{Position: 1, Descending: true}}}
+		for _, sorted := range []bool{false, true} {
+			t.Run(fmt.Sprint("sorted ", sorted), func(t *testing.T) {
+				w := newWorld(t)
+				d := w.serve(t, "a", core.Options{})
+				transact(t, d, create("t1", 1, "k", "v"), upsert("t1", 1, 10), upsert("t1", 2, 20), upsert("t1", 3, 30))
+
+				rd := newReader(t, d)
+				r, err := rd.Read(t.Context())
+				is.NotError(t, err)
+				scan := r.Scan(t.Context(), "t1")
+				if sorted {
+					scan = r.ScanIndex(t.Context(), "t1", ordered)
+				}
+				for _, err := range scan {
+					is.NotError(t, err)
+					is.NotError(t, r.Close(t.Context()))
+					_, err := rd.Read(t.Context())
+					is.Error(t, core.ErrReaderBusy, err)
+					is.Error(t, core.ErrReaderInUse, rd.Close(t.Context()))
+					break
+				}
+				is.Equal(t, int64(1), r.RowsRead())
+
+				r2, err := rd.Read(t.Context())
+				is.NotError(t, err)
+				state, err := dump(t.Context(), r2)
+				is.NotError(t, err)
+				is.Equal(t, "t1(k*0,v): 1,10 | 2,20 | 3,30", show(state))
+				is.NotError(t, r2.Close(t.Context()))
+				is.NotError(t, rd.Close(t.Context()))
+				is.NotError(t, d.Close(t.Context()))
+			})
+		}
+	})
+
+	t.Run("should keep the writer lock and reader busy until the outermost nested scan unwinds", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			d := w.serve(t, "a", core.Options{})
+			transact(t, d, create("t1", 1, "k"), upsert("t1", 1), upsert("t1", 2))
+
+			tx1, err := d.Begin(t.Context())
+			is.NotError(t, err)
+			started := make(chan struct{})
+			gotTx := make(chan *core.Tx, 1)
+			go func() {
+				close(started)
+				tx2, err := d.Begin(t.Context())
+				is.NotError(t, err)
+				gotTx <- tx2
+			}()
+			<-started
+			synctest.Wait()
+
+			for _, err := range tx1.Scan(t.Context(), "t1") {
+				is.NotError(t, err)
+				for _, err := range tx1.Scan(t.Context(), "t1") {
+					is.NotError(t, err)
+					is.NotError(t, tx1.Rollback(t.Context()))
+					break
+				}
+				synctest.Wait()
+				select {
+				case tx2 := <-gotTx:
+					_ = tx2.Rollback(t.Context())
+					t.Fatal("Begin returned before outer scan unwound")
+				default:
+				}
+				break
+			}
+			tx2 := <-gotTx
+			is.NotError(t, tx2.Rollback(t.Context()))
+
+			rd := newReader(t, d)
+			r, err := rd.Read(t.Context())
+			is.NotError(t, err)
+			for _, err := range r.Scan(t.Context(), "t1") {
+				is.NotError(t, err)
+				for _, err := range r.Scan(t.Context(), "t1") {
+					is.NotError(t, err)
+					is.NotError(t, r.Close(t.Context()))
+					break
+				}
+				_, err := rd.Read(t.Context())
+				is.Error(t, core.ErrReaderBusy, err)
+				break
+			}
+			r2, err := rd.Read(t.Context())
+			is.NotError(t, err)
+			is.NotError(t, r2.Close(t.Context()))
+			is.NotError(t, rd.Close(t.Context()))
+			is.NotError(t, d.Close(t.Context()))
+		})
 	})
 }
 
@@ -385,6 +655,7 @@ func TestScanRange(t *testing.T) {
 	t.Run("should end with a local failure when SQLite cannot read the rows of the scan", func(t *testing.T) {
 		vfs, err := faultvfs.New()
 		is.NotError(t, err)
+		t.Cleanup(func() { is.NotError(t, vfs.Close()) })
 		w := newWorld(t)
 		o := core.Options{}
 		o.VFS = vfs.Name()
@@ -429,7 +700,6 @@ func TestScanRange(t *testing.T) {
 		vfs.Fail(faultvfs.Fault{})
 		_ = tx.Rollback(t.Context())
 		_ = d.Close(t.Context())
-		is.NotError(t, vfs.Close())
 	})
 }
 

@@ -299,13 +299,14 @@ func TestScanIndex_interrupt(t *testing.T) {
 			}
 		})
 
-		t.Run(fmt.Sprint("should not stop the instance for a count that SQLite stopped for the context after the loop over the scan ended the transaction, in a read transaction ", read), func(t *testing.T) {
+		t.Run(fmt.Sprint("should not count the rows of a sort after the loop over the scan ended the transaction, in a read transaction ", read), func(t *testing.T) {
 			w := newWorld(t)
 			d := w.serve(t, "a", core.Options{})
 			fillBig(t, d, "x")
 			s, tx, _ := beginBig(t, d, read)
 
-			ctx := newArmedContext(t.Context(), 2)
+			ctx := newArmedContext(t.Context(), 1)
+			before := s.RowsRead()
 			for _, err := range s.ScanIndex(ctx, "big", bigSorted) {
 				is.NotError(t, err)
 				if tx != nil {
@@ -316,8 +317,8 @@ func TestScanIndex_interrupt(t *testing.T) {
 				ctx.arm()
 				break
 			}
-			// The cache looked once, and SQLite's progress handler in the count at least once.
-			is.True(t, ctx.armedCalls() >= 2, fmt.Sprint(ctx.armedCalls(), " looks at the context after the first row"))
+			is.Equal(t, 0, ctx.armedCalls())
+			is.Equal(t, int64(1), s.RowsRead()-before)
 			is.True(t, !isDone(d), "the instance stopped")
 			transact(t, d, upsert("big", bigRows+1, -2, "tx", ""))
 		})

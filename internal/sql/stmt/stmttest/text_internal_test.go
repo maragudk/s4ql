@@ -13,6 +13,26 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
+func TestHasText(t *testing.T) {
+	tests := []struct {
+		src  string
+		want bool
+	}{
+		{"select * from t where s in ('x', lower(s))", true},
+		{"delete from t where s not in (s || 'x')", true},
+		{"select * from t where k = (select k from u where s in (hex(b)))", true},
+		{"update t set k = 1 where s in ('x', s)", false},
+		{"select * from t where lower(s) = 'x'", true},
+	}
+	for _, test := range tests {
+		t.Run(fmt.Sprintf("should report %v for text of ||, lower, or hex on a side or in an element of IN: %v", test.want, test.src), func(t *testing.T) {
+			s, err := stmt.Check(test.src)
+			is.NotError(t, err)
+			is.Equal(t, test.want, hasText(s))
+		})
+	}
+}
+
 func TestSequence_text(t *testing.T) {
 	// countsOf the statements with text of 10 sequences of the profile p, which must each be the
 	// statement that the pass gives for its text, by what their text has and where.

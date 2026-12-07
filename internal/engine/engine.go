@@ -81,6 +81,10 @@ type Options struct {
 	// path makes every statement read the rows of its table by one access, where the rules would
 	// choose one. The tests of this package set it, to show that every access gives the same rows.
 	path path
+	// started is called as each moment of a statement is made, before the statement can read its
+	// time, or nil: for each statement, and also for a text of several and for a refused statement,
+	// which read no time. It is a pointer, so that options stay comparable.
+	started *func()
 	// Directions, if not nil, is the seed of the directions in which the queries of the engine read
 	// their rows, forward or backward: see [Engine.reading]. With it the engine draws nothing from its
 	// host for a query, and two engines with one seed read their n-th queries in the same direction,
@@ -108,6 +112,8 @@ type Engine struct {
 	// observe is the hook of the tests that is given the values of the scalar subqueries of each
 	// statement, as [reading] says, or nil.
 	observe func(context.Context, []*s4qlpb.Value) []*s4qlpb.Value
+	// started is the hook of the tests of [Options.started], or nil.
+	started *func()
 	// kept holds the values of the subqueries of the planted bug keepValue, by the plan of each.
 	kept sync.Map
 }
@@ -127,7 +133,7 @@ func newEngine(d database, h host.Host, options Options) *Engine {
 	if _, off := tracer.(noop.Tracer); off {
 		tracer = nil
 	}
-	e := &Engine{db: d, host: h, log: log, tracer: tracer, bugs: options.bugs, path: options.path}
+	e := &Engine{db: d, host: h, log: log, tracer: tracer, bugs: options.bugs, path: options.path, started: options.started}
 	if options.Directions != nil {
 		e.seeded = true
 		e.draws.Store(*options.Directions)
@@ -210,14 +216,13 @@ func (e *Engine) Conn() *Conn {
 	return &Conn{e: e}
 }
 
-// Close the connection, and its reader, if it has one, and roll back its transaction, if one is
-// open. It does not fail for the stop of the instance, which the roll back of the transaction or the
-// close of the reader meets, or causes; the statements, the rows, and the transaction of the
-// connection give it, as their docs say. It fails,
+// Close the connection, and its reader, if it has one, roll back its transaction, if one is open,
+// and end any rows of its queries that no loop reads. It does not fail for the stop of the
+// instance, which the roll back of the transaction or the close of the reader meets, or causes; the
+// statements, the rows, and the transaction of the connection give it, as their docs say. It fails,
 // with an error that matches [core.ErrReaderInUse], and closes nothing, while a loop over the rows
-// of a query of the connection runs. Rows of the connection that have not ended must not be used
-// after its close: their read transaction has ended with the reader, and what they give then is an
-// internal error. A statement on a connection that is closed fails with an internal error too.
+// of a query of the connection runs. Rows of the connection that no loop reads end with its close,
+// and then give nothing. A statement on a connection that is closed fails with an internal error.
 // Closing a closed connection does nothing.
 func (c *Conn) Close(ctx context.Context) error {
 	if c.rows != nil && c.rows.reading {
@@ -226,6 +231,9 @@ func (c *Conn) Close(ctx context.Context) error {
 	var err error
 	if c.tx != nil {
 		err = quiet(c.Rollback(ctx))
+	}
+	if c.rowsOpen() {
+		_ = c.rows.end(nil)
 	}
 	if c.rd != nil {
 		closeErr := c.rd.close(ctx)
@@ -561,7 +569,7 @@ func (c *Conn) write(ctx context.Context, r *report, p Plan, sql string, args []
 		// The planted bug: the statement runs with each integer argument plus one.
 		args = nextArgs(args)
 	}
-	s, err := buildSink(ctx, tx, p, args, b, e.db.lengthLimit(), e.reading(false))
+	s, err := buildSink(ctx, tx, p, args, b, e.db.lengthLimit(), r.moment.env(), e.reading(false))
 	if err != nil {
 		return built(p, err), nil, err
 	}
@@ -756,7 +764,7 @@ func (c *Conn) nothingToWrite(ctx context.Context, r *report, p Plan, args []*s4
 		}
 	}()
 	// The planted bug replaceExisting must reach the write transaction, where it replaces the table.
-	s, err := buildSink(ctx, readOnly{rt}, p, args, bugs{replaceExisting: c.e.bugs.replaceExisting}, c.e.db.lengthLimit(), c.e.reading(false))
+	s, err := buildSink(ctx, readOnly{rt}, p, args, bugs{replaceExisting: c.e.bugs.replaceExisting}, c.e.db.lengthLimit(), r.moment.env(), c.e.reading(false))
 	if _, ok := s.(nothing); err != nil || !ok {
 		return false, nil
 	}
@@ -797,7 +805,7 @@ func (c *Conn) checkOutside(ctx context.Context, r *report, p Plan, args []*s4ql
 	}
 	defer func() { _ = rt.end(ctx) }()
 	r.at(rt.position(), true)
-	s, err := buildSink(ctx, readOnly{rt}, p, args, bugs{}, c.e.db.lengthLimit(), c.e.reading(false))
+	s, err := buildSink(ctx, readOnly{rt}, p, args, bugs{}, c.e.db.lengthLimit(), r.moment.env(), c.e.reading(false))
 	if err != nil {
 		return err
 	}
@@ -869,7 +877,7 @@ func (c *Conn) query(ctx context.Context, r *report, q *Query, args []*s4qlpb.Va
 		}
 	}()
 	how := c.e.reading(true)
-	src, err := buildQuery(ctx, c.e.bugs.reader(tx), q, args, c.e.db.lengthLimit(), how)
+	src, err := buildQuery(ctx, c.e.bugs.reader(tx), q, args, c.e.db.lengthLimit(), r.moment.env(), how)
 	if err != nil {
 		return nil, err
 	}

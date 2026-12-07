@@ -20,7 +20,15 @@
 // mattn's SQLite is the oracle: the tests of the module above require it to be the C code of the
 // SQLite that s4ql pins, byte for byte, so that its messages are the pinned SQLite's. It is a
 // driver that s4ql did not write, so it judges what s4ql's driver adds with another reading of
-// database/sql than s4ql's own. s4ql is opened with [maragu.dev/s4ql.Open], as an application
-// opens it, on a fake S3 server in memory, so the test runs the real store client, core, engine,
-// and cache, and needs no seam in s4ql's code.
+// database/sql than s4ql's own. s4ql is opened as [maragu.dev/s4ql.Open] opens it, on a fake S3
+// server in memory, so the test runs the real store client, core, engine, and cache.
+//
+// Both sides read one clock for strftime. s4ql runs on the production host with a wall clock that
+// the test sets, through [maragu.dev/s4ql/internal/hostopen], which is the only seam, and mattn's
+// SQLite opens its databases through a VFS of [maragu.dev/s4ql/internal/sqlite/crosscheck/mattnclock]
+// with the same clock, so its own strftime computes the answer. The clock stands during each call,
+// and moves back between calls, so a statement with strftime is compared as any other. Both sides
+// take the bytes of randomblob from one stream, a pure function of the length of the blob: the host
+// of s4ql gives those of [maragu.dev/s4ql/internal/sqlite/fixedrandom], and mattn's SQLite has the
+// randomblob of [maragu.dev/s4ql/internal/sqlite/crosscheck/mattnrandom].
 package drivercheck

@@ -104,15 +104,6 @@ A builder gets a git worktree of its own when it is spawned, through the Agent t
 - **Why:** on 2026-11-12 the lead created the worktrees and switched between them while builders ran. One builder's working directory moved with the lead, and its writes and git commands in its own worktree were refused, so it could not commit its last diary step. Markus then said: "From now on maybe let builders create their worktrees?" A builder that got its own worktree the same day ran without friction.
 - **How to apply:** spawn builders and writers with worktree isolation. The builder writes the first step of the feature's diary from the requirements in its brief. The lead reviews a builder's branch from `main` with `git diff main...<branch>`, pushes it, and opens the pull request. After the merge, remove the worktree and the branch.
 
-### Large scratch files go on the larger disk of the Mac Mini
-
-This rule applies only on the Mac Mini, which has a second, larger disk. Other machines, such as the Raspberry Pi 5 (`pi3`), have one large disk, so there large scratch files go in `~/scratch/s4ql/` on that disk. Not in the session's scratchpad or `/tmp`: on the Raspberry Pi `/tmp` is a `tmpfs` of 4 GB that lives in memory. The rest of the rule holds everywhere: each agent uses a subdirectory of its own and deletes only that.
-
-On the Mac Mini, scratch files that can grow large go in `/Volumes/990/s4ql/`, each agent in a subdirectory of its own named after its branch. This covers the working copies of mutation testing runs, fuzz corpora under construction, and benchmark data. They do not go in the session's scratchpad or under `/tmp`. Go's build cache and module cache are on that disk already (`go env GOCACHE GOMODCACHE`), so a run uses the default ones and sets no cache of its own. An agent deletes its own subdirectory when its work is merged, and never anything outside it.
-
-- **Why:** in the night of 2026-11-20 to 2026-11-21 the machine's main disk filled to zero bytes with the scratch directories of mutation testing rounds, about 40 GB in three directories. No command could start, so every agent stopped until a run happened to free space. Then two builders that had been told to clean up their scratch files deleted the whole shared scratchpad, which killed another builder's runs twice. Markus on 2026-11-21: "Sorry about the disk. Maybe check space once in a while. There's a larger disk you can use at /Volumes/990/s4ql/ ." On 2026-11-23, about the Raspberry Pi: "there's just one big disk here, so add that it only applies to the Mac Mini".
-- **How to apply:** the lead names the directory in the brief of every builder whose task runs mutation testing, long fuzzing, or anything else that copies the source tree many times, and tells every agent to delete only a subdirectory of its own. Since 2026-12-01 a hook of the fabrik plugin warns the session when free space, swap, the memory of `fseventsd`, or the machine's load crosses a limit, so the lead no longer checks them by hand. It acts on a warning, and treats results recorded while a disk was full as void. Small scratch files still go in the session's scratchpad. If `/Volumes/990` is not mounted on the Mac Mini, say so to Markus and fall back to an untracked directory inside the agent's own worktree, kept under 5 GB.
-
 ### A pull request is merged only after its checks have run and passed
 
 Before merging, confirm that the pull request has checks and that every one of them passed. Confirm after merging that it is merged, and only then clean up.
@@ -143,7 +134,7 @@ A test passes or fails for the same reason on every machine, however slow or loa
 
 ### On the Mac Mini, `fseventsd` grows under heavy file churn
 
-When the fabrik hook warns that `fseventsd` has passed about 10 GB, the lead restarts it with `sudo -n /usr/bin/killall fseventsd`, the only `sudo` available, and tells Markus afterwards. If the restart fails, stop the runs so that they can resume, and tell Markus. Go's temporary files are on `/Volumes/990` for every project since 2026-12-02 (`go env GOTMPDIR`). A long run that creates and deletes many files of its own, such as with `t.TempDir()`, also gets `TMPDIR` pointed there for that run.
+When the fabrik hook warns that `fseventsd` has passed about 10 GB, the lead restarts it with `sudo -n /usr/bin/killall fseventsd`, the only `sudo` available, and tells Markus afterwards. If the restart fails, stop the runs so that they can resume, and tell Markus.
 
 ### Mutation testing runs in CI on demand, not as a step of each feature
 
@@ -165,4 +156,17 @@ There, a fix that changes what a caller of the public API sees is held and put t
 
 ### Research is kept in `docs/research/`
 
-The findings of a research sub-agent are a file in `docs/research/`, committed, not a file outside the repository. On 2026-12-03 the lead had kept a gap list and a study of how other systems store default expressions under `/Volumes/990/s4ql/`; Markus: "Remember to keep research in the repo as well". The brief of a research agent names the file to write, and the lead commits it when the report is in.
+The findings of a research sub-agent are a file in `docs/research/`, committed, not a file outside the repository. On 2026-12-03 the lead had kept a gap list and a study of how other systems store default expressions outside the repository; Markus: "Remember to keep research in the repo as well". The brief of a research agent names the file to write, and the lead commits it when the report is in. An independent review of a pull request is not research in this sense: its full text is working material and stays in scratch, and its findings and what was done about them go into the tests and the file of the piece of work in `docs/todo/`. On 2026-12-07 the lead had committed 21 such reviews to `docs/research/reviews/`; Markus, asked whether they are needed in the repo: "Delete them".
+
+### Outside projects are read only without Markus's approval
+
+Do not interact with a project or a service outside this repository unless Markus has approved that interaction first: no issues, comments, pull requests, stars, forks, or messages, also not to report a fault found there. Reading their code and documentation is fine. This holds for SQLite, mattn's driver, Hegel, Tigris, and any other, and for Markus's own goqite and glue too, where an approval covers the one request it was given for.
+
+- **Why:** Markus on 2026-11-13, about faults that a study had found in another project: "I don't want to report those upstream", and later: "don't interact with the project without my explicit approval first". On 2026-12-07, asked whether the rule belongs here: "Yes, that should definitely be in memory".
+- **How to apply:** say so in the brief of every sub-agent whose task reads an outside project. When something is worth reporting or asking upstream, bring it to Markus with what would be sent, and wait.
+
+### Each agent deletes only scratch files of its own
+
+An agent that needs scratch space for large or long runs uses a subdirectory of its own, named after its branch, and deletes only that subdirectory, never a shared directory or anything another agent made. The lead says so in the brief of every builder that runs mutation testing, long fuzzing, or anything else that writes many files.
+
+- **Why:** on 2026-11-21 two builders that had been told to clean up their scratch files deleted the whole shared scratchpad, which killed another builder's runs twice. Markus on 2026-12-07 asked to keep this point when the notes on the Mac Mini's external disk were removed.

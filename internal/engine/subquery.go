@@ -4,7 +4,10 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
+	"time"
 
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
@@ -97,6 +100,9 @@ type inner struct {
 	// exists is set for the subquery of EXISTS, which an [*Exists] names, and whose select list is not
 	// computed.
 	exists bool
+	// listed is the select list of the subquery of EXISTS, bound, which the planted bug
+	// existsComputesList computes, or nil.
+	listed []*expr.Bound
 }
 
 // newSubqueries of a statement whose subqueries are qs, or nil for a statement without one. It panics
@@ -511,10 +517,19 @@ func (s *subqueries) existsTypes(b build, in *inner) error {
 			return err
 		}
 	}
+	// The select list of EXISTS is bound for its refusals only, and never computed, so it reads no
+	// clock and draws no random bytes: the time it gets is never looked at, and its randomblob never
+	// called.
+	never := expr.Env{Now: func() time.Time { return time.Time{} }, Random: func([]byte) {}}
 	for _, c := range in.project.Results {
 		if a, ok := c.Value.(*Arithmetic); ok {
-			if _, err := bindExpression(in.s.table, a.Expression, b.args, math.MaxInt); err != nil {
+			bound, err := bindExpression(in.s.table, a.Expression, b.args, math.MaxInt, never)
+			if err != nil {
 				return err
+			}
+			if b.how.bugs.existsComputesList {
+				// The planted bug keeps it, to compute it.
+				in.listed = append(in.listed, bound)
 			}
 		}
 	}
@@ -614,7 +629,13 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 	// scalars are the conditions of the scalar subqueries, in the order of the text, and matches those
 	// of the planted bug noRowMatches.
 	var scalars, matches []int
-	for _, in := range b.subs.all() {
+	all := b.subs.all()
+	if b.how.bugs.subqueriesReversed {
+		// The planted bug: the last in the text first.
+		all = slices.Clone(all)
+		slices.Reverse(all)
+	}
+	for _, in := range all {
 		it, inList := items[in.number]
 		i := at[in.number]
 		if in.exists {
@@ -647,6 +668,12 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 		}
 		s.subqueries = append(s.subqueries, read)
 		values, scalars = append(values, v), append(scalars, i)
+	}
+	if b.how.bugs.subqueriesReversed {
+		// The values in the order of the text again, so that only the order of their computation is the
+		// planted bug's.
+		slices.Reverse(values)
+		slices.Reverse(scalars)
 	}
 	if b.how.bugs.swapSubqueries && len(values) > 1 {
 		// The planted bug: the first subquery gets the value of the second, and the second that of the
@@ -701,15 +728,30 @@ func (b build) exists(ctx context.Context, in *inner) (*s4qlpb.Value, subqueryRe
 	}
 	read := readOf(in.s.access)
 	before := b.r.rowsRead()
-	for _, err := range src.rows(ctx) {
+	for row, err := range src.rows(ctx) {
 		if err != nil {
 			return nil, subqueryRead{}, err
 		}
+		for _, bound := range in.listed {
+			// The planted bug existsComputesList.
+			if _, err := bound.Eval(row); err != nil {
+				return nil, subqueryRead{}, fromExpr(err)
+			}
+		}
 		read.found = true
-		break
+		if !b.how.bugs.existsReadsOn {
+			break
+		}
 	}
 	read.rows = b.r.rowsRead() - before
-	return truth(read.found), read, nil
+	// The planted bug existsAlways gives 1 also without a row.
+	return truth(read.found || b.how.bugs.existsAlways), read, nil
+}
+
+// ofExists reports whether a statement of the subqueries s has a subquery of EXISTS; false for nil
+// subqueries.
+func (s *subqueries) ofExists() bool {
+	return slices.ContainsFunc(s.all(), func(in *inner) bool { return in.exists })
 }
 
 // truth of b as SQLite gives it: the integer 1 for true, and 0 for false.
