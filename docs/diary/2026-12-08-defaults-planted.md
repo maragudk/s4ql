@@ -129,3 +129,5 @@ Telling a find list that is too wide from one that is right: the shared list let
 
 - Mutation testing of the defaults and of `randomblob`, in CI, by the lead.
 - The open item on two instances that hardly ever write in turns (`docs/todo/generated-workload.md`), which keeps `defaultKept` and every other bug of state across instances out of reach.
+
+Afterwards: `S4QL_ENGINE_SIM_SEEDS=1000 go test -count=1 -run '^TestSimulation_plantedBugs$' -timeout 150m -v ./internal/engine/` passed, all 77 bugs, in 6,163 s (started before the review's fixes, which change only the seven switches and two conditions that are the same with them off). `go build ./...`, `go vet ./...`, and `make lint` clean; `go test -count=1 ./internal/engine/` passed in 238 s; the other packages passed in 79 s, the three of the bucket with `-short`; `go test -count=3 -run '^TestDifferential_plantedBugs$' ./internal/engine/` passed in 80 s.
