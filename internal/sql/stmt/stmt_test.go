@@ -2090,11 +2090,14 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 		if c.Column.Raw != "" {
 			main = append(main, c.Column)
 		}
-		if c.Expression.Present() {
-			main = append(main, expressionColumns(c.Expression)...)
+		all := []stmt.Expression{c.Expression, c.Value.Expression}
+		for _, v := range c.List {
+			all = append(all, v.Expression)
 		}
-		if c.Value.Expression.Present() {
-			main = append(main, expressionColumns(c.Value.Expression)...)
+		for _, e := range all {
+			if e.Present() {
+				main = append(main, expressionColumns(e)...)
+			}
 		}
 	}
 	add(s.Table, main, s.Where)
