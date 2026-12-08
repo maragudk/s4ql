@@ -507,14 +507,8 @@ func subqueryNames(q stmt.Select) []stmt.Name {
 		if c.Column.Raw != "" {
 			named = append(named, c.Column)
 		}
-		all := []stmt.Expression{c.Expression, c.Value.Expression}
-		for _, v := range c.List {
-			all = append(all, v.Expression)
-		}
-		for _, e := range all {
-			if e.Present() {
-				named = append(named, expressionColumns(e)...)
-			}
+		for _, e := range conditionExpressions(c) {
+			named = append(named, expressionColumns(e)...)
 		}
 	}
 	return named
@@ -1281,9 +1275,19 @@ func conflictExpressions(c stmt.Conflict) []stmt.Expression {
 		expressions = append(expressions, a.Value.Expression)
 	}
 	for _, w := range c.Where {
-		expressions = append(expressions, w.Expression, w.Value.Expression)
+		expressions = append(expressions, conditionExpressions(w)...)
 	}
 	return slices.DeleteFunc(expressions, func(e stmt.Expression) bool { return !e.Present() })
+}
+
+// conditionExpressions of the condition c: the expression that it tests, that of its value, and that
+// of each element of its list, those that it has.
+func conditionExpressions(c stmt.Condition) []stmt.Expression {
+	all := []stmt.Expression{c.Expression, c.Value.Expression}
+	for _, v := range c.List {
+		all = append(all, v.Expression)
+	}
+	return slices.DeleteFunc(all, func(e stmt.Expression) bool { return !e.Present() })
 }
 
 // upsertText of the insert s with ON CONFLICT, as [canonical] writes it, with each expression of the
@@ -2090,14 +2094,8 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 		if c.Column.Raw != "" {
 			main = append(main, c.Column)
 		}
-		all := []stmt.Expression{c.Expression, c.Value.Expression}
-		for _, v := range c.List {
-			all = append(all, v.Expression)
-		}
-		for _, e := range all {
-			if e.Present() {
-				main = append(main, expressionColumns(e)...)
-			}
+		for _, e := range conditionExpressions(c) {
+			main = append(main, expressionColumns(e)...)
 		}
 	}
 	add(s.Table, main, s.Where)
@@ -2278,6 +2276,9 @@ func selectParameters(q stmt.Select) []int {
 				addTerm(stmt.Term{Expression: c.Expression})
 			}
 			addTerm(c.Value)
+			for _, v := range c.List {
+				addTerm(v)
+			}
 		}
 	}
 	if q.Limit.Parameter > 0 {
@@ -4234,14 +4235,8 @@ func expressionsOf(s stmt.Statement) ([]stmt.Expression, []stmt.Name) {
 	}
 	add := func(table stmt.Name, where []stmt.Condition) {
 		for _, c := range where {
-			all := []stmt.Expression{c.Expression, c.Value.Expression}
-			for _, v := range c.List {
-				all = append(all, v.Expression)
-			}
-			for _, e := range all {
-				if e.Present() {
-					expressions, tables = append(expressions, e), append(tables, table)
-				}
+			for _, e := range conditionExpressions(c) {
+				expressions, tables = append(expressions, e), append(tables, table)
 			}
 		}
 	}
