@@ -616,6 +616,9 @@ type insert struct {
 	// convertReal is the planted bug that stores a real that is a whole number in an INT or INTEGER
 	// column as the integer.
 	convertReal bool
+	// uniqueFirst, defaultErrorNull, and operandsReversed are the planted bugs of their names: see
+	// [bugs].
+	uniqueFirst, defaultErrorNull, operandsReversed bool
 }
 
 // check each row as SQLite's constraint checks do: first the NOT NULL of each column, in the order
@@ -630,10 +633,20 @@ type insert struct {
 // and then it checks the NOT NULL of each column. SQLite computes the values of the row before it
 // checks them too, so its `string or blob too big` for a default that is too long comes before `NOT
 // NULL constraint failed`, whatever the order of the columns.
-func (i *insert) check(context.Context) error {
+func (i *insert) check(ctx context.Context) error {
 	if i.computes() {
 		if err := i.checkTypes(); err != nil {
 			return err
+		}
+		if i.uniqueFirst && i.exprs[0][i.key] != nil && !i.src.data[0][i.key].HasNull() {
+			// The planted bug: the key is looked for before the defaults are computed.
+			old, err := i.w.get(ctx, i.table.GetTable(), []*s4qlpb.Value{i.src.data[0][i.key]})
+			if err != nil {
+				return err
+			}
+			if old != nil {
+				return uniqueFailed(i.table.GetTable(), i.table.GetColumns()[i.key].GetName())
+			}
 		}
 		if err := i.compute(); err != nil {
 			return err
@@ -2055,8 +2068,8 @@ func (b build) arithmetic(fc Condition, t *s4qlpb.CreateTable, c *condition, val
 			return err
 		}
 		// An expression with a call of randomblob is computed for each row, also without a column, and
-		// is never a bound of the access.
-		if value.Expression.PerRow() {
+		// is never a bound of the access, but with the planted bug randomServes.
+		if value.Expression.HasColumn() || value.Expression.Random() && !b.how.bugs.randomServes {
 			c.per = bound
 		} else {
 			c.constant = bound
@@ -2419,6 +2432,15 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		if err != nil {
 			return nil, err
 		}
+		if b.nullTakesDefault {
+			// The planted bug: a NULL that the statement gives to a column whose default is an expression
+			// leaves the default to compute.
+			for position, c := range t.GetColumns() {
+				if exprs[0][position] != nil && src.data[0][position].HasNull() && c.HasDefault() && !c.GetDefault().HasLiteral() {
+					src.data[0][position] = nil
+				}
+			}
+		}
 		if p.Columns != nil {
 			for position, c := range t.GetColumns() {
 				switch {
@@ -2453,7 +2475,8 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 				defaults[position] = c.GetDefault()
 			}
 		}
-		i := insert{w: w, table: t, key: key, src: src, exprs: exprs, defaults: defaults, limit: limit, env: env, ret: ret, skipUnique: b.skipUnique, convertReal: b.convertReal}
+		i := insert{w: w, table: t, key: key, src: src, exprs: exprs, defaults: defaults, limit: limit, env: env, ret: ret, skipUnique: b.skipUnique, convertReal: b.convertReal,
+			uniqueFirst: b.uniqueFirst && p.Conflict == nil, defaultErrorNull: b.defaultErrorNull, operandsReversed: b.operandsReversed}
 		if p.Conflict == nil {
 			return &i, nil
 		}
@@ -2660,7 +2683,11 @@ func (b build) newUpdate(w writer, t *s4qlpb.CreateTable, key int, positions []i
 // one with a column is.
 func (u *update) evalConstants() error {
 	for i, bound := range u.computed {
-		if bound == nil || u.exprs[i].(*Arithmetic).Expression.PerRow() {
+		if bound == nil {
+			continue
+		}
+		// With the planted bug randomOnce, a call of randomblob without a column is computed here too.
+		if e := u.exprs[i].(*Arithmetic).Expression; e.HasColumn() || e.Random() && !u.bugs.randomOnce {
 			continue
 		}
 		v, err := bound.Eval(nil)

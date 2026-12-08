@@ -4506,6 +4506,42 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"noFromTwice", hammerWorkload, "hammer", stmttest.SelectList, []string{"and the rules, in their order"}},
 		// An alias lost from the names of the columns: 983 seeds, each by its own violation.
 		{"aliasLost", hammerWorkload, "hammer", stmttest.SelectList, []string{"and the columns are"}},
+		// The bugs of the defaults that are expressions and of randomblob, on the profile computed in the
+		// hammer environment, which finds each in more seeds than the default one, of 1000 seeds on
+		// 2026-12-08. A default that a bug computes wrongly shows as a row of a commit of the log that
+		// differs from SQLite's run of its insert, the replay of the log, the rows and the count of changes
+		// of later statements, and an insert that is judged by the rules of a default, [run.defaulted].
+		// The host gives randomblob the bytes of SQLite's fixed function and the clock stands, so a bug
+		// that only computes a value of randomblob or strftime once too often or too seldom gives the
+		// same values and is not among them; see docs/todo/generated-workload.md.
+		//
+		// A NULL that an insert gives to a column whose default is an expression replaced by the default:
+		// 357 seeds, 234 of them by their own violation, a row of a commit that SQLite's run of the insert
+		// does not hold.
+		{"nullTakesDefault", hammerWorkload, "hammer", stmttest.Computed, []string{"for its key after the statements of the commit", ", and in SQLite", "rows in SQLite, and its caller was told",
+			"fails in SQLite", "and the rules compute no default that fails", "the replay of the log holds", "gives the rows of RETURNING", "and by the rules the default of the column",
+			"for it after the statements of the commit"}},
+		// The key looked for before the defaults are computed, so that UNIQUE comes where an error of a
+		// default or NOT NULL is due: 77 seeds, 67 of them by their own violation, and the others by UNIQUE
+		// in a transaction where SQLite gives NOT NULL or the refusal of a type.
+		{"uniqueFirst", hammerWorkload, "hammer", stmttest.Computed, []string{"and by the rules the default of the column", ", and in SQLite"}},
+		// The evaluation error of a default as NULL: 208 seeds, all by their own violation.
+		{"defaultErrorNull", hammerWorkload, "hammer", stmttest.Computed, []string{"and by the rules the default of the column"}},
+		// The operands of each operation of two of a stored default read in the reverse order: 348 seeds,
+		// 318 of them by their own violation.
+		{"operandsReversed", hammerWorkload, "hammer", stmttest.Computed, []string{"for its key after the statements of the commit", ", and in SQLite", "the replay of the log holds",
+			"and by the rules the default of the column", "rows in SQLite, and its caller was told", "fails in SQLite", "gives the rows of RETURNING", "is in no commit, and changes",
+			"for it after the statements of the commit", "which SQLite's result of its operator justifies"}},
+		// excluded.c of a column whose default the insert computed read as NULL by DO UPDATE: 82 seeds, 50
+		// of them by their own violation, the rows of a statement in a transaction or of a select after it.
+		{"excludedNoDefault", hammerWorkload, "hammer", stmttest.Computed, []string{", and in SQLite", "for its key after the statements of the commit", "rows in SQLite, and its caller was told",
+			"is in no commit, and changes", "the replay of the log holds", "gives the rows of RETURNING", "fails in SQLite", "for it after the statements of the commit"}},
+		// A value of SET with randomblob and no column computed once, before the rows: 180 seeds, all by
+		// their own violation, the error of a length where SQLite's run reaches the call for no row.
+		{"randomOnce", hammerWorkload, "hammer", stmttest.Computed, []string{"which SQLite's result of its operator justifies it for no row"}},
+		// A comparison of a WHERE with randomblob and no column as a constant that serves the access: 270
+		// seeds, all by their own violation, as randomOnce.
+		{"randomServes", hammerWorkload, "hammer", stmttest.Computed, []string{"which SQLite's result of its operator justifies it for no row"}},
 	}
 	// wider holds the least number of seeds that the run takes for a bug that its profile finds too
 	// rarely for the first 100: tiesForward is found by its own violation in the

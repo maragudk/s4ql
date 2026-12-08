@@ -453,6 +453,8 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	planted.setFromNew, planted.evalStops, planted.copyAcross, planted.copySelf = c.e.bugs.setFromNew, c.e.bugs.evalStops, c.e.bugs.copyAcross, c.e.bugs.copySelf
 	planted.nothingWrites, planted.whereIgnored, planted.excludedOld, planted.countNoInsert = c.e.bugs.nothingWrites, c.e.bugs.whereIgnored, c.e.bugs.excludedOld, c.e.bugs.countNoInsert
 	planted.returnProposed, planted.partsOnConflict, planted.anyTarget = c.e.bugs.returnProposed, c.e.bugs.partsOnConflict, c.e.bugs.anyTarget
+	planted.nullTakesDefault, planted.uniqueFirst, planted.defaultErrorNull = c.e.bugs.nullTakesDefault, c.e.bugs.uniqueFirst, c.e.bugs.defaultErrorNull
+	planted.operandsReversed, planted.excludedNoDefault, planted.randomOnce = c.e.bugs.operandsReversed, c.e.bugs.excludedNoDefault, c.e.bugs.randomOnce
 	order := c.e.order(p)
 	how := c.e.reading(false)
 	if c.e.bugs.outsideTx {

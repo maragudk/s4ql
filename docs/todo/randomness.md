@@ -70,7 +70,7 @@ Random bytes cannot be compared with SQLite's, so the tests judge `randomblob` i
 ### Open
 
 - **Open:** the generated workload of `stmttest` writes `randomblob` in the SET of an update and in a plain comparison of a WHERE since 2026-12-08 ([generated-workload.md](generated-workload.md)), and not in the select list, in DO UPDATE, in a list of IN, or in the WHERE of a subquery.
-- **Open:** no bug of `randomblob` is planted, and its code is not mutation-tested.
+- **Open:** the code of `randomblob` is not mutation-tested. The engine's simulation plants two bugs of it since 2026-12-08, `randomOnce` and `randomServes`; a `randomblob` computed once for every row, and not before the rows, gives the fixed bytes of the tests all the same, and no generated check sees it ([generated-workload.md](generated-workload.md#planted-bugs-of-the-defaults-and-of-randomblob-2026-12-08)). The counting host of the table tests does.
 - **Open:** `randomblob` in `values` and in `returning`, which stays refused.
 - **Open:** the tests compare exact bytes only through the fixed stream, so they do not detect a host whose bytes are not random. The production host is `crypto/rand`, and only the tests that two calls differ check it.
 

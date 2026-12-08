@@ -455,6 +455,13 @@ var plantable = map[string]func(b *bugs){
 	"existsAgain":           func(b *bugs) { b.existsAgain = true },
 	"noFromTwice":           func(b *bugs) { b.noFromTwice = true },
 	"aliasLost":             func(b *bugs) { b.aliasLost = true },
+	"nullTakesDefault":      func(b *bugs) { b.nullTakesDefault = true },
+	"uniqueFirst":           func(b *bugs) { b.uniqueFirst = true },
+	"defaultErrorNull":      func(b *bugs) { b.defaultErrorNull = true },
+	"operandsReversed":      func(b *bugs) { b.operandsReversed = true },
+	"excludedNoDefault":     func(b *bugs) { b.excludedNoDefault = true },
+	"randomOnce":            func(b *bugs) { b.randomOnce = true },
+	"randomServes":          func(b *bugs) { b.randomServes = true },
 }
 
 // The names of the event and of its attributes, for the tests of the telemetry.

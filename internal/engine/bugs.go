@@ -267,6 +267,33 @@ type bugs struct {
 	// aliasLost makes a result column with an alias take the name that it has without one: the name of
 	// its column, or the text of its value.
 	aliasLost bool
+	// nullTakesDefault makes an insert that gives NULL to a column whose default is an expression
+	// compute the default, as if it left the column out.
+	nullTakesDefault bool
+	// uniqueFirst makes an insert without ON CONFLICT that computes a default and gives its key a value
+	// other than NULL look for the key before it computes, and fail with UNIQUE where the table has a
+	// row of the key, so that an error of a default, and NOT NULL, which come first, are never given
+	// there.
+	uniqueFirst bool
+	// defaultErrorNull makes the evaluation error of a default, such as a division by zero or an
+	// overflow, give NULL, as SQLite gives it for a division by zero, in place of the error. A text or
+	// a blob longer than the length limit still fails.
+	defaultErrorNull bool
+	// operandsReversed makes the reading of the stored tree of a default give the operands of each
+	// operation of two in the reverse order, so that `5 - 2` computes `2 - 5`.
+	operandsReversed bool
+	// excludedNoDefault makes DO UPDATE read excluded.c of a column that the insert leaves out, and
+	// whose default is an expression, as NULL, and not as the value that the default computed.
+	excludedNoDefault bool
+	// randomOnce makes an update compute a value of SET that calls randomblob and names no column once,
+	// before it reads a row, as it computes a value without a column, and not for each row that it
+	// changes.
+	randomOnce bool
+	// randomServes makes a comparison of a WHERE with a value that calls randomblob and names no column,
+	// also an element of IN, a constant, computed once before the rows are read, which serves the
+	// access as any constant does, where randomblob is computed for each row that reaches it and serves
+	// no access.
+	randomServes bool
 }
 
 // ofText reports whether a bug is planted that needs the text of several statements that
@@ -565,4 +592,34 @@ func changedOneByOne(ctx context.Context, key int, f *filter, change func(key []
 			return int64(len(done)), err
 		}
 	}
+}
+
+// reversedOperands of the expression e of a default: e with the two operands of each operation of
+// two in the reverse order, as the planted bug operandsReversed reads the stored tree.
+func reversedOperands(e stmt.Expression) stmt.Expression {
+	if len(e.Operands) == 0 {
+		return e
+	}
+	operands := make([]stmt.Expression, len(e.Operands))
+	for i, o := range e.Operands {
+		operands[i] = reversedOperands(o)
+	}
+	if len(operands) == 2 {
+		operands[0], operands[1] = operands[1], operands[0]
+	}
+	e.Operands = operands
+	return e
+}
+
+// proposedWithoutDefaults is the row that an upsert proposes, row, with NULL at the position of each
+// column whose default the insert computed, as defaults gives them: the planted bug
+// excludedNoDefault.
+func proposedWithoutDefaults(row []*s4qlpb.Value, defaults []*s4qlpb.Expression) []*s4qlpb.Value {
+	proposed := slices.Clone(row)
+	for position, d := range defaults {
+		if d != nil {
+			proposed[position] = null()
+		}
+	}
+	return proposed
 }
