@@ -350,7 +350,10 @@ type Generator struct {
 	last int
 	// open reports whether the last token of an expression is an opening parenthesis.
 	open bool
-	b    strings.Builder
+	// literals reports whether the generator writes the expression of a DEFAULT, whose values are all
+	// literals, as [Generator.withDefaultExpression] says.
+	literals bool
+	b        strings.Builder
 }
 
 // NewGenerator with the random numbers of r and a pool of names for each [Position]. Each name of a
@@ -533,7 +536,11 @@ func (g *Generator) columns(table stmt.Name) []stmt.Column {
 		if g.Create != nil {
 			given = shape.Default.Value
 		}
-		constraints = g.withDefault(&c, given, constraints)
+		if g.Create != nil && shape.Default.Expression.Present() {
+			constraints = g.withDefaultExpression(&c, shape.Default.Expression, constraints)
+		} else {
+			constraints = g.withDefault(&c, given, constraints)
+		}
 		for _, f := range constraints {
 			f()
 		}
@@ -567,6 +574,43 @@ func (g *Generator) withDefault(c *stmt.Column, given stmt.Value, constraints []
 		c.Default = stmt.Default{Value: value, Span: span}
 	}
 	return slices.Insert(constraints, g.r.IntN(len(constraints)+1), write)
+}
+
+// withDefaultExpression gives the constraints of the column c with the DEFAULT of the expression e
+// among them, at a place at random: the expression in parentheses, with gaps inside them, its values
+// as literals, as [Generator.given] writes it, since a parameter there is not constant. The DEFAULT,
+// when it is written, sets the Default of c, whose span is the text between the parentheses without
+// the spaces at its ends, as SQLite keeps it.
+func (g *Generator) withDefaultExpression(c *stmt.Column, e stmt.Expression, constraints []func()) []func() {
+	write := func() {
+		g.gap(true)
+		g.keyword("default")
+		g.gap(false)
+		g.openParen()
+		start := g.b.Len()
+		g.gap(false)
+		g.literals = true
+		x, _ := g.given(e, 0, false, nil)
+		g.literals = false
+		g.gap(false)
+		end := g.b.Len()
+		g.punct(")")
+		src := g.b.String()
+		for start < end && isSpace(src[start]) {
+			start++
+		}
+		for start < end && isSpace(src[end-1]) {
+			end--
+		}
+		c.Default = stmt.Default{Expression: x, Span: stmt.Span{Start: start, End: end}}
+	}
+	return slices.Insert(constraints, g.r.IntN(len(constraints)+1), write)
+}
+
+// isSpace reports whether c is a space as SQLite's tokenizer has them: a space, a tab, a line feed,
+// a form feed, or a carriage return.
+func isSpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r'
 }
 
 // columnList of an insert of slice 5, with the gaps around it, before VALUES: none one time in three,

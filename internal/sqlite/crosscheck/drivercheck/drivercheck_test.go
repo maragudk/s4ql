@@ -790,11 +790,6 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 	if p.y == nil {
 		return
 	}
-	if s, err := stmt.Check(src); err == nil && hasExists(s) {
-		// The models of what a statement reaches do not know EXISTS; see [pair.checkListed].
-		p.y["reached: statement with EXISTS"]++
-		return
-	}
 	count := func(what string) { p.y["reached: "+what]++ }
 	kind := func(o outcome) string {
 		switch {
@@ -806,6 +801,16 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 			return messageKind(o.err)
 		}
 		return "ok"
+	}
+	if s, err := stmt.Check(src); err == nil {
+		// What a statement reaches of a default that is an expression and of randomblob is counted
+		// apart from the other kinds, also for one with EXISTS.
+		p.reachComputed(src, s, runs, got, o, kind, count)
+	}
+	if s, err := stmt.Check(src); err == nil && hasExists(s) {
+		// The models of what a statement reaches do not know EXISTS; see [pair.checkListed].
+		p.y["reached: statement with EXISTS"]++
+		return
 	}
 	for _, r := range got.runs() {
 		if !stmttest.OrderRefusal(r.err) {
@@ -7547,7 +7552,7 @@ func pickLevel(r stmttest.Rand) string {
 // src that is an integer stays, so that s4ql takes or refuses every run alike, as [pair.checkRefused]
 // and the comparison with SQLite require: another integer could be negative where the first is one
 // from 0, or the other way round, where every value of another type that s4ql refuses for LIMIT is
-// refused again.
+// refused again. An argument of a length of randomblob stays too, as [stmttest.RandomLengths] says.
 func again(q *stmttest.Sequence, src string, args []any) []any {
 	var keep []int
 	if s, err := stmt.Check(src); err == nil {
@@ -7564,6 +7569,9 @@ func again(q *stmttest.Sequence, src string, args []any) []any {
 					keep = append(keep, l.Parameter-1)
 				}
 			}
+		}
+		for _, n := range stmttest.RandomLengths(s) {
+			keep = append(keep, n-1)
 		}
 	}
 	next := slices.Clone(args)
@@ -7802,7 +7810,9 @@ func TestGenerated(t *testing.T) {
 // in twenty sequences. The profile of the upserts runs 60 for its evaluation errors on a conflict
 // and its DO UPDATE whose WHERE is false, each reached a few times in twenty sequences. The profile
 // of the select list runs 120 for a failure at a later row, a key of a sort that fails, and a write
-// with EXISTS that fails by the rules, each reached a few times in twenty sequences.
+// with EXISTS that fails by the rules, each reached a few times in twenty sequences. The profile of
+// the computed values runs 40 for the evaluation errors of its defaults and of randomblob, and for
+// its upserts that compute a default, each reached a few times in ten sequences.
 func generatedOf(p *stmttest.Profile) uint64 {
 	switch p {
 	case stmttest.Mixed:
@@ -7823,7 +7833,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 		return 50
 	case stmttest.Subquery:
 		return 60
-	case stmttest.Arithmetic:
+	case stmttest.Arithmetic, stmttest.Computed:
 		return 40
 	case stmttest.Returning:
 		return 50
@@ -9029,5 +9039,115 @@ func TestChanges(t *testing.T) {
 			is.Equal(t, test.mattn, strings.Join(want, "; "))
 			is.Equal(t, "", p.compareTables())
 		})
+	}
+}
+
+// reachComputed counts with count what the statement s of the text src, with the arguments of each
+// run, whose outcome of s4ql is got, reaches of a value that it computes as it runs, on the tables
+// that SQLite has on o before the call, each run by its outcome, as kind names it, or by the kind of
+// its evaluation error, of a default or not. For a create table, each default that is an expression,
+// on the key or another column, and each that calls strftime or randomblob. For an insert that
+// leaves out a column whose default is an expression, by SQLite's table: the insert, or the upsert
+// with DO NOTHING or DO UPDATE; one whose computed default calls strftime or randomblob; one that
+// computes the default of the key; and one whose default of a column that does not take NULL gives
+// NULL in SQLite, which fails with `NOT NULL constraint failed`. For a statement with randomblob in
+// the SET of an update or in a WHERE, as [stmttest.RandomSites] finds it, the statement by its kind
+// and where randomblob is.
+func (p *pair) reachComputed(src string, s stmt.Statement, runs [][]any, got outcome, o runner, kind func(outcome) string, count func(string)) {
+	tb := p.tb
+	tb.Helper()
+	outcomeOf := func(out outcome) string {
+		for _, e := range stmttest.EvaluationKinds {
+			name := strings.TrimPrefix(e.Error(), "s4ql: ")
+			switch {
+			case !strings.HasPrefix(out.err, e.Error()):
+			case strings.Contains(out.err, " in the DEFAULT of the column "):
+				return "evaluation error of a default: " + name
+			default:
+				return "evaluation error: " + name
+			}
+		}
+		return kind(out)
+	}
+	calls := func(e stmt.Expression, f stmt.Function) bool {
+		var walk func(e stmt.Expression) bool
+		walk = func(e stmt.Expression) bool {
+			return e.Kind == stmt.ExprCall && e.Function == f || slices.ContainsFunc(e.Operands, walk)
+		}
+		return walk(e)
+	}
+	functions := []stmt.Function{stmt.FuncStrftime, stmt.FuncRandomblob}
+	switch s := s.(type) {
+	case nil:
+		return
+	case *stmt.CreateTable:
+		for _, c := range s.Columns {
+			e := c.Default.Expression
+			if !e.Present() {
+				continue
+			}
+			on := map[bool]string{true: "the key", false: "another column"}[c.PrimaryKey]
+			count("create table with a default expression on " + on + " " + outcomeOf(got))
+			for _, f := range functions {
+				if calls(e, f) {
+					count("create table with a default expression that calls " + f.String() + " " + outcomeOf(got))
+				}
+			}
+		}
+		return
+	case *stmt.Insert:
+		_, columns := p.columnsIn(o, s.Table.Value)
+		positions, ok := stmttest.Positions(columns, s)
+		if columns == nil || !ok {
+			return
+		}
+		var computed []stmttest.TableColumn
+		var es []stmt.Expression
+		for at, c := range columns {
+			if slices.Contains(positions, at) {
+				continue
+			}
+			if e, ok := stmttest.DefaultExpression(c.Type, c.Default); ok {
+				computed, es = append(computed, c), append(es, e)
+			}
+		}
+		if computed == nil {
+			return
+		}
+		what := "insert"
+		switch {
+		case s.Conflict.Action == stmt.DoUpdate:
+			what = "upsert with DO UPDATE"
+		case s.Conflict.Present():
+			what = "upsert with DO NOTHING"
+		}
+		for _, out := range got.runs() {
+			count(what + " that computes a default expression: " + outcomeOf(out))
+			for _, f := range functions {
+				if slices.ContainsFunc(es, func(e stmt.Expression) bool { return calls(e, f) }) {
+					count("insert that computes a default expression that calls " + f.String() + ": " + outcomeOf(out))
+				}
+			}
+			if slices.ContainsFunc(computed, func(c stmttest.TableColumn) bool { return c.PrimaryKey }) {
+				count("insert that computes the default expression of the key: " + outcomeOf(out))
+			}
+			if strings.Contains(out.err, "NOT NULL constraint failed") && slices.ContainsFunc(computed, func(c stmttest.TableColumn) bool {
+				var null bool
+				return !c.Nullable && o.QueryRowContext(tb.Context(), "select ("+c.Default+"\n) is null").Scan(&null) == nil && null
+			}) {
+				count("insert whose default expression gives NULL to a column that does not take NULL")
+			}
+		}
+		return
+	}
+	set, where := stmttest.RandomSites(s)
+	statement := strings.ToLower(strings.TrimPrefix(fmt.Sprintf("%T", s), "*stmt."))
+	for _, out := range got.runs() {
+		if set {
+			count("update with randomblob in SET: " + outcomeOf(out))
+		}
+		if where {
+			count(statement + " with randomblob in WHERE: " + outcomeOf(out))
+		}
 	}
 }

@@ -2761,6 +2761,12 @@ func (p *pair) reach(c stmttest.Call, got answer) {
 		p.evaluatedInTx = false
 	}
 	s, _ := stmt.Check(c.Src)
+	if p.y != nil {
+		// What a statement reaches of a default that is an expression and of randomblob is counted
+		// apart from the other kinds, also for an upsert and a statement with arithmetic.
+		p.reachComputed(c, s, got)
+		p.reachRandom(c, s, got)
+	}
 	if insert, ok := s.(*stmt.Insert); p.y != nil && ok && insert.Conflict.Present() {
 		// What an upsert reaches is counted as an upsert, by [pair.reachUpsert].
 		p.reachUpsert(c, insert, got)
@@ -4601,7 +4607,7 @@ func variantOf(seed uint64) (restarts bool, limit int) {
 // sequencesOf the profile p in a test that runs n sequences of each profile: n, twice as many of
 // the profiles of the updates and deletes, the indexes, the clauses of slice 10, the values on the
 // left, the ORDER BY, the RETURNING, the subqueries, the arithmetic, the several statements in one
-// Exec, the upserts, and the select list, whose kinds of outcome are the most and the rarest, and five
+// Exec, the upserts, the select list, and the computed values, whose kinds of outcome are the most and the rarest, and five
 // times as many of the mixed profile. The mixed profile is the only one in which every area meets
 // the others, such as a default with an index or a clause of slice 10 with a value on the left, and no tally of a focused profile
 // counts what only such a meeting reaches. With the default n, it runs 200 sequences, two thirds of
@@ -4611,7 +4617,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Mixed:
 		n *= 5
 	case stmttest.Changes, stmttest.Indexes, stmttest.Exists, stmttest.ValueFirst, stmttest.Order, stmttest.Returning, stmttest.Subquery, stmttest.Arithmetic, stmttest.Several, stmttest.TextFunctions,
-		stmttest.Upserts, stmttest.SelectList:
+		stmttest.Upserts, stmttest.SelectList, stmttest.Computed:
 		n *= 2
 	}
 	return uint64(n)

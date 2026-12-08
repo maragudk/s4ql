@@ -166,6 +166,16 @@ type Profile struct {
 	// conditions of EXISTS, as [Sequence.existsWhere] draws them, and one call in 8*SelectList a text of
 	// [SelectListRefused]; the area of the select list is off with 0.
 	SelectList int
+	// DefaultExpressions, if not 0 and with Defaults, makes one default in DefaultExpressions an
+	// expression in parentheses, as [Sequence.defaultExpression] draws it: arithmetic, ||, lower, hex,
+	// strftime, and randomblob, which an insert that leaves its column out computes.
+	DefaultExpressions int
+	// Random, if not 0, makes one comparison in Random of the WHERE of a select, an update, and a
+	// delete, and one assignment in Random of the SET of an update, call randomblob, as
+	// [Sequence.randomWhere] and [Sequence.randomSet] draw it, and one call in 8*Random a text of
+	// [RandomRefused], which the statement pass refuses for its randomblob; the area of randomblob is
+	// off with 0.
+	Random int
 }
 
 // Slots is the number of seeds after which the profiles repeat: the profile of a seed is the one at
@@ -179,7 +189,7 @@ var (
 	// Mixed has every area on, with the odds of each as a statement of several features meets them.
 	Mixed = &Profile{Name: "mixed", Faults: allFaults, Weights: weights(4, 10, 5, 1, 3, 2, 3, 1), Others: 12, Where: 2, Indexes: 1, Exists: 3, Defaults: 1,
 		ValueFirst: 3, Parameters: 3, Around: [2]int{4, 20}, Transactions: 4, Order: 1, Limit: 4, Returning: 5, Subquery: 8, Arithmetic: 8, Several: 32,
-		TextFunctions: 8, TextAgain: 40, Upserts: 6}
+		TextFunctions: 8, TextAgain: 40, Upserts: 6, DefaultExpressions: 4, Random: 12}
 	// Tables weighs the tables themselves, of slices 1, 4, 5, and 6: their columns, types, and keys,
 	// the columns that take NULL, the lists and the faults of an insert, whole reals for a column of
 	// integers, and a select of all rows.
@@ -301,15 +311,26 @@ var (
 	// WHERE, a LIMIT without the key, and the texts of [SelectListRefused].
 	SelectList = &Profile{Name: "selectlist", Faults: []string{areaSelectList}, Aim: 3, Weights: weights(2, 12, 14, 1, 5, 3, 2, 1), Where: 2, Indexes: 1,
 		Columns: 3, Parameters: 3, Transactions: 3, Order: 2, Limit: 2, Keys: 2, Subquery: 4, SelectList: 2}
+	// Computed weighs the values that a statement computes as it runs, of the clock and of random bytes
+	// among them: the DEFAULT of an expression, of arithmetic, ||, lower, hex, strftime, and
+	// randomblob, on the key and on every other column, which an insert, also the row that an upsert
+	// proposes, computes for each column that it leaves out, and whose values fail with an evaluation
+	// error, give NULL for a column that does not take NULL, and meet keys that exist; and randomblob
+	// in the WHERE of a select, an update, and a delete and in the SET of an update, also of every row
+	// of a table, with lengths that fail and lengths beyond the length limit. Its faults are the
+	// refusals of the types of randomblob and the texts of [RandomRefused]. Its tables have indexes,
+	// and its test begins transactions more often.
+	Computed = &Profile{Name: "computed", Faults: []string{areaRandom}, Aim: 3, Weights: weights(4, 16, 8, 1, 8, 3, 2, 1), Where: 3, Indexes: 1, Columns: 2,
+		Defaults: 2, DefaultExpressions: 2, Parameters: 3, Transactions: 3, Returning: 4, KeyLeftOut: 3, EveryRow: 3, Upserts: 4, Random: 2}
 )
 
 // allFaults are the areas whose statements have faults, for [Profile.Faults].
-var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList}
+var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom}
 
 // Profiles, each at the slot of its place in the list. A profile is added at the end, and none is
 // taken out or moved, since the seeds of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed}
 	if len(ps) > Slots {
 		panic("stmttest: more profiles than slots")
 	}
@@ -393,6 +414,9 @@ const (
 	// areaSelectList draws the select list of a select, its ORDER BY of an alias, the conditions of
 	// EXISTS, and the texts of [SelectListRefused].
 	areaSelectList = "selectlist"
+	// areaRandom draws whether a comparison of a WHERE or an assignment of SET calls randomblob, its
+	// expressions, and the texts of [RandomRefused].
+	areaRandom = "random"
 	// areaOthers draws the texts of [Others].
 	areaOthers = "others"
 	// areaText draws how a statement is written: its gaps, the case of its keywords, the spelling of
@@ -437,6 +461,8 @@ func (p *Profile) on(area string) bool {
 		return p.Upserts > 0
 	case areaSelectList:
 		return p.SelectList > 0
+	case areaRandom:
+		return p.Random > 0
 	}
 	return true
 }

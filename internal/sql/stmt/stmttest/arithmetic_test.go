@@ -260,7 +260,7 @@ func TestQuirk(t *testing.T) {
 		e := s.(*stmt.Select).Results[0].Value.Expression
 
 		q, args := stmttest.Quirk(e, expr.ErrRandomLength, []any{int64(3)})
-		is.Equal(t, `(("k" - ?)) is null or (("k" - ?)) < 1`, q)
+		is.Equal(t, `((("k" - ?)) is null or (("k" - ?)) < 1)`, q)
 		is.EqualSlice(t, []any{int64(3), int64(3)}, args)
 
 		for _, kind := range []error{expr.ErrOverflow, expr.ErrDivisionByZero, expr.ErrNotFinite} {

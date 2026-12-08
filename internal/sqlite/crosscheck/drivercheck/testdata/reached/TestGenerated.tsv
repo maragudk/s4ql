@@ -3,314 +3,324 @@
 # required of it, a third, or = for a count that is pinned exactly, and the kind. The kinds are
 # those of testdata/reached/TestGenerated.kinds. Written with S4QL_RECOUNT=1 in a full run: see stmttest.Reached.
 # Do not edit a number by hand.
-mixed	397	132	begin ok
-mixed	273	91	call begin
+mixed	393	131	begin ok
+mixed	276	92	call begin
 mixed	17	5	call begin in a transaction
-mixed	16	5	call begin read-only in a transaction
-mixed	2070	690	call exec
-mixed	678	226	call exec with arguments
-mixed	832	277	call prepare, exec
-mixed	445	148	call prepare, exec several times
-mixed	133	44	call prepare, exec several times with arguments
-mixed	248	82	call prepare, exec with arguments
-mixed	380	126	call prepare, query
-mixed	137	45	call prepare, query with arguments
-mixed	665	221	call query
-mixed	363	121	call query row
-mixed	126	42	call query row with arguments
-mixed	240	80	call query with arguments
-mixed	57	19	createindex already exists
-mixed	15	5	createindex attempt to write a readonly database
-mixed	18	6	createindex no such column
-mixed	261	87	createindex no such table
-mixed	112	37	createindex ok
-mixed	58	19	createindex there is already a table named
-mixed	241	80	createtable already exists
+mixed	18	6	call begin read-only in a transaction
+mixed	2050	683	call exec
+mixed	663	221	call exec with arguments
+mixed	837	279	call prepare, exec
+mixed	449	149	call prepare, exec several times
+mixed	142	47	call prepare, exec several times with arguments
+mixed	246	82	call prepare, exec with arguments
+mixed	378	126	call prepare, query
+mixed	135	45	call prepare, query with arguments
+mixed	666	222	call query
+mixed	361	120	call query row
+mixed	121	40	call query row with arguments
+mixed	234	78	call query with arguments
+mixed	54	18	createindex already exists
+mixed	14	4	createindex attempt to write a readonly database
+mixed	17	5	createindex no such column
+mixed	257	85	createindex no such table
+mixed	111	37	createindex ok
+mixed	56	18	createindex there is already a table named
+mixed	232	77	createtable already exists
 mixed	4	1	createtable no rows
-mixed	384	128	createtable ok
-mixed	7	2	createtable there is already an index named
+mixed	382	127	createtable ok
+mixed	9	3	createtable there is already an index named
 mixed	30	10	createtable wrong number of arguments
-mixed	105	35	dropindex no such index
-mixed	60	20	dropindex ok
-mixed	85	28	droptable no such table
-mixed	112	37	droptable ok
-mixed	858	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+mixed	100	33	dropindex no such index
+mixed	62	20	dropindex ok
+mixed	84	28	droptable no such table
+mixed	109	36	droptable ok
+mixed	846	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
 mixed	6	=	excused: a LIMIT whose ORDER BY can tie, checked against s4ql's rule
-mixed	29	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
-mixed	59	=	excused: a select, an update, a delete, a create index, an upsert, or an insert with RETURNING with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked against the pinned build's error
+mixed	31	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+mixed	57	=	excused: a select, an update, a delete, a create index, an upsert, or an insert with RETURNING with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked against the pinned build's error
 mixed	42	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
-mixed	11	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+mixed	9	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
 mixed	6	=	excused: a statement with a subquery with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked to fail on its names
-mixed	127	=	excused: a value of another type than its column, checked against s4ql's rule
-mixed	8	=	excused: already exists after the start of a table, accepted
+mixed	1	=	excused: a subquery that found a second row, which s4ql fails, checked against SQLite's rows of the subquery
+mixed	121	=	excused: a value of another type than its column, checked against s4ql's rule
+mixed	7	=	excused: already exists after the start of a table, accepted
 mixed	1	=	excused: an argument of the LIMIT of a subquery that is no integer from 0, checked against s4ql's rule
-mixed	205	=	excused: an argument that s4ql does not support, checked against s4ql's rule
-mixed	4	1	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
-mixed	42	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
-mixed	14	=	excused: an upsert refused by the rules of its types, checked against s4ql's rules
-mixed	62	=	excused: arithmetic refused by the rules of its types, checked against s4ql's rules
-mixed	4	=	excused: mattn's result of 0 rows affected after a text of several statements that ends in an empty statement, where s4ql gives SQLite's count
+mixed	206	=	excused: an argument that s4ql does not support, checked against s4ql's rule
+mixed	3	1	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
+mixed	6	=	excused: an insert that computes a default, checked against s4ql's rule
+mixed	45	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+mixed	13	=	excused: an upsert refused by the rules of its types, checked against s4ql's rules
+mixed	65	=	excused: arithmetic refused by the rules of its types, checked against s4ql's rules
+mixed	5	=	excused: mattn's result of 0 rows affected after a text of several statements that ends in an empty statement, where s4ql gives SQLite's count
 mixed	9	=	excused: mattn's result of the statement before a last statement with RETURNING, where s4ql gives SQLite's count
 mixed	5	=	excused: spaces that mattn trims and SQLite does not take for spaces
-mixed	14	=	excused: the wrong number of arguments of a text of several statements, checked against s4ql's rule
-mixed	294	=	excused: the wrong number of arguments, checked against s4ql's rule
-mixed	40	13	insert UNIQUE constraint failed
+mixed	12	=	excused: the wrong number of arguments of a text of several statements, checked against s4ql's rule
+mixed	290	=	excused: the wrong number of arguments, checked against s4ql's rule
+mixed	33	11	insert UNIQUE constraint failed
 mixed	26	8	insert has no column named
-mixed	525	175	insert no such table
-mixed	162	54	insert ok
-mixed	32	10	insert with a parameter UNIQUE constraint failed
-mixed	90	30	insert with a parameter argument of a type not supported
-mixed	49	16	insert with a parameter named argument
-mixed	421	140	insert with a parameter no such table
-mixed	166	55	insert with a parameter ok
-mixed	95	31	insert with a parameter wrong number of arguments
-mixed	39	13	insert wrong number of arguments
+mixed	524	174	insert no such table
+mixed	155	51	insert ok
+mixed	31	10	insert with a parameter UNIQUE constraint failed
+mixed	92	30	insert with a parameter argument of a type not supported
+mixed	50	16	insert with a parameter named argument
+mixed	417	139	insert with a parameter no such table
+mixed	163	54	insert with a parameter ok
+mixed	94	31	insert with a parameter wrong number of arguments
+mixed	42	14	insert wrong number of arguments
 mixed	23	7	other incomplete input
-mixed	460	153	other not supported
-mixed	34	11	other syntax error
+mixed	503	167	other not supported
+mixed	32	10	other syntax error
 mixed	3	1	reached: != on the key ok
 mixed	16	5	reached: < on the key ok
 mixed	11	3	reached: <= on the key ok
-mixed	6	2	reached: = on another column ok
-mixed	18	6	reached: = on the key ok
+mixed	5	1	reached: = on another column ok
+mixed	17	5	reached: = on the key ok
 mixed	4	1	reached: > on another column ok
 mixed	10	3	reached: > on the key ok
-mixed	9	3	reached: >= on the key ok
+mixed	8	2	reached: >= on the key ok
 mixed	6	2	reached: IS NULL on the key ok
-mixed	9	3	reached: LIMIT by an argument ok
-mixed	6	2	reached: LIMIT with an argument that is a negative integer not supported
+mixed	10	3	reached: LIMIT by an argument ok
+mixed	5	1	reached: LIMIT with an argument that is a negative integer not supported
 mixed	5	1	reached: LIMIT with an argument that is a real not supported
 mixed	5	1	reached: LIMIT with an argument that is text not supported
 mixed	5	1	reached: LIMIT without ORDER BY not supported
 mixed	5	1	reached: NULL argument into a column that does not take NULL NOT NULL constraint failed
-mixed	3	1	reached: NULL argument into a column that takes NULL ok
-mixed	3	1	reached: NULL argument into the key NOT NULL constraint failed
-mixed	20	6	reached: NULL given for a column with a default, which does not take NULL NOT NULL constraint failed
-mixed	3	1	reached: NULL given for a column with a default, which takes NULL ok
-mixed	12	4	reached: NULL literal into a column that does not take NULL NOT NULL constraint failed
-mixed	7	2	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
-mixed	3	1	reached: NULL literal into a column that takes NULL attempt to write a readonly database
-mixed	8	2	reached: NULL literal into a column that takes NULL ok
-mixed	30	10	reached: NULL literal into the key NOT NULL constraint failed
-mixed	10	3	reached: ORDER BY that gives two rows or more
-mixed	8	2	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
-mixed	8	2	reached: SET of NULL for a column that does not take it ok, no row found
-mixed	16	5	reached: SET of a column in double quotes that the table does not have no such column
-mixed	27	9	reached: SET of a column that the table does not have no such column
-mixed	6	2	reached: SET of the key NOT NULL constraint failed
-mixed	10	3	reached: SET of the key UNIQUE constraint failed
-mixed	11	3	reached: SET of the key ok, rows changed
-mixed	16	5	reached: SET with a value of another type a value of another type
-mixed	4	1	reached: SET with argument nil ok, no row found
-mixed	4	1	reached: WHERE that gives every row of a table with rows
+mixed	4	1	reached: NULL argument into a column that takes NULL ok
+mixed	4	1	reached: NULL argument into the key NOT NULL constraint failed
+mixed	17	5	reached: NULL given for a column with a default, which does not take NULL NOT NULL constraint failed
+mixed	9	3	reached: NULL given for a column with a default, which takes NULL ok
+mixed	11	3	reached: NULL literal into a column that does not take NULL NOT NULL constraint failed
+mixed	5	1	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
+mixed	4	1	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+mixed	7	2	reached: NULL literal into a column that takes NULL ok
+mixed	29	9	reached: NULL literal into the key NOT NULL constraint failed
+mixed	8	2	reached: ORDER BY that gives two rows or more
+mixed	9	3	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
+mixed	7	2	reached: SET of NULL for a column that does not take it ok, no row found
+mixed	11	3	reached: SET of a column in double quotes that the table does not have no such column
+mixed	25	8	reached: SET of a column that the table does not have no such column
+mixed	7	2	reached: SET of the key NOT NULL constraint failed
+mixed	7	2	reached: SET of the key UNIQUE constraint failed
+mixed	13	4	reached: SET of the key ok, rows changed
+mixed	15	5	reached: SET with a value of another type a value of another type
+mixed	5	1	reached: SET with argument nil ok, no row found
+mixed	3	1	reached: WHERE that gives every row of a table with rows
 mixed	17	5	reached: WHERE that gives no row of a table with rows
 mixed	6	2	reached: WHERE that gives some rows of a table
-mixed	14	4	reached: WHERE that reads a get of one key ok
+mixed	13	4	reached: WHERE that reads a get of one key ok
 mixed	7	2	reached: WHERE that reads a scan between two bounds ok
-mixed	3	1	reached: WHERE that reads a scan from a lower bound ok
-mixed	3	1	reached: WHERE that reads a scan of every row ok
 mixed	8	2	reached: WHERE that reads a scan to an upper bound ok
 mixed	6	2	reached: WHERE that reads no row ok
 mixed	22	7	reached: WHERE that tests a column more than once ok
-mixed	12	4	reached: WHERE with a column in double quotes that the table does not have no such column
-mixed	7	2	reached: WHERE with a column that the table does not have in a comparison, after other conditions no such column
-mixed	6	2	reached: WHERE with a column that the table does not have in a comparison, alone no such column
+mixed	11	3	reached: WHERE with a column in double quotes that the table does not have no such column
+mixed	6	2	reached: WHERE with a column that the table does not have in a comparison, after other conditions no such column
+mixed	4	1	reached: WHERE with a column that the table does not have in a comparison, alone no such column
 mixed	14	4	reached: WHERE with a column that the table does not have in a comparison, before other conditions no such column
 mixed	21	7	reached: WHERE with a value of another type a value of another type
 mixed	19	6	reached: WHERE with arguments that s4ql refuses not supported
-mixed	17	5	reached: WHERE with arguments that s4ql refuses wrong number of arguments
+mixed	18	6	reached: WHERE with arguments that s4ql refuses wrong number of arguments
 mixed	7	2	reached: argument NULL as *[]uint8
 mixed	9	3	reached: argument NULL as *float64
-mixed	6	2	reached: argument NULL as *int64
+mixed	7	2	reached: argument NULL as *int64
 mixed	10	3	reached: argument NULL as *sql.NullString
 mixed	9	3	reached: argument NULL as *string
-mixed	5	1	reached: argument NULL as sql.NullFloat64
-mixed	6	2	reached: argument NULL as sql.NullInt64
-mixed	9	3	reached: argument NULL as sql.NullString
+mixed	7	2	reached: argument NULL as sql.NullFloat64
+mixed	5	1	reached: argument NULL as sql.NullInt64
+mixed	8	2	reached: argument NULL as sql.NullString
 mixed	5	1	reached: argument NULL as sql.Null[[]uint8]
 mixed	3	1	reached: argument NaN
-mixed	160	53	reached: argument []uint8
-mixed	34	11	reached: argument empty []byte
-mixed	24	8	reached: argument empty string
+mixed	158	52	reached: argument []uint8
+mixed	31	10	reached: argument empty []byte
+mixed	22	7	reached: argument empty string
 mixed	5	1	reached: argument float32
 mixed	7	2	reached: argument float32 that is not finite
-mixed	175	58	reached: argument float64
+mixed	178	59	reached: argument float64
 mixed	19	6	reached: argument float64 -0.0
 mixed	9	3	reached: argument infinite float64
 mixed	5	1	reached: argument int
-mixed	4	1	reached: argument int32
-mixed	387	129	reached: argument int64
-mixed	48	16	reached: argument named
+mixed	6	2	reached: argument int32
+mixed	381	127	reached: argument int64
+mixed	49	16	reached: argument named
 mixed	6	2	reached: argument nil
-mixed	7	2	reached: argument nil []byte
+mixed	6	2	reached: argument nil []byte
+mixed	3	1	reached: argument nil []byte as *[]uint8
 mixed	4	1	reached: argument nil []byte as sql.Null[[]uint8]
-mixed	193	64	reached: argument string
-mixed	10	3	reached: argument string that is not valid UTF-8
-mixed	15	5	reached: argument string with NUL
+mixed	190	63	reached: argument string
+mixed	11	3	reached: argument string that is not valid UTF-8
+mixed	14	4	reached: argument string with NUL
 mixed	9	3	reached: argument uint64
-mixed	3	1	reached: argument uint64 above int64
+mixed	4	1	reached: argument uint64 above int64
 mixed	6	2	reached: comparison with a subquery ok
-mixed	4	1	reached: comparison with argument []uint8 ok
+mixed	3	1	reached: comparison with argument []uint8 ok
 mixed	10	3	reached: comparison with argument int64 ok
 mixed	6	2	reached: comparison with argument string ok
 mixed	6	2	reached: comparison with literal blob ok
 mixed	22	7	reached: comparison with literal integer ok
 mixed	5	1	reached: comparison with literal real ok
-mixed	12	4	reached: comparison with literal text ok
+mixed	11	3	reached: comparison with literal text ok
 mixed	3	1	reached: create index if not exists attempt to write a readonly database
-mixed	26	8	reached: create index if not exists did its work
+mixed	27	9	reached: create index if not exists did its work
 mixed	14	4	reached: create index if not exists did nothing: an index of the name exists
-mixed	63	21	reached: create index if not exists no such table
-mixed	12	4	reached: create index if not exists there is already a table named
-mixed	8	2	reached: create table if not exists attempt to write a readonly database
-mixed	95	31	reached: create table if not exists did its work
-mixed	98	32	reached: create table if not exists did nothing: a table of the name exists
+mixed	62	20	reached: create index if not exists no such table
+mixed	11	3	reached: create index if not exists there is already a table named
+mixed	9	3	reached: create table if not exists attempt to write a readonly database
+mixed	92	30	reached: create table if not exists did its work
+mixed	99	33	reached: create table if not exists did nothing: a table of the name exists
 mixed	4	1	reached: create table if not exists duplicate column name
+mixed	40	13	reached: create table with a default expression on another column ok
+mixed	43	14	reached: create table with a default expression on the key ok
+mixed	15	5	reached: create table with a default expression that calls randomblob ok
+mixed	10	3	reached: create table with a default expression that calls strftime ok
 mixed	6	2	reached: delete WHERE that reads a get of one key ok, rows changed
-mixed	8	2	reached: delete WHERE with a column in double quotes that the table does not have no such column
+mixed	7	2	reached: delete WHERE with a column in double quotes that the table does not have no such column
 mixed	9	3	reached: delete WHERE with a value of another type a value of another type
-mixed	4	1	reached: delete with RETURNING * ok
+mixed	8	2	reached: delete with RETURNING * ok
 mixed	8	2	reached: delete with RETURNING of a name twice ok
-mixed	8	2	reached: delete with RETURNING that gives no row
-mixed	3	1	reached: delete with RETURNING through prepare, query ok
-mixed	7	2	reached: delete with RETURNING through query ok
+mixed	12	4	reached: delete with RETURNING that gives no row
+mixed	5	1	reached: delete with RETURNING through prepare, query ok
+mixed	9	3	reached: delete with RETURNING through query ok
+mixed	3	1	reached: delete with RETURNING through query, rows left open ok
 mixed	12	4	reached: delete with WHERE attempt to write a readonly database
-mixed	56	18	reached: delete with WHERE ok, no row found
-mixed	13	4	reached: delete with WHERE ok, rows changed
-mixed	5	1	reached: delete with a subquery: subquery that finds no row
-mixed	12	4	reached: delete with arguments that s4ql refuses not supported
-mixed	14	4	reached: delete with arguments that s4ql refuses wrong number of arguments
-mixed	17	5	reached: delete without WHERE ok, no row found
-mixed	10	3	reached: delete without WHERE ok, rows changed
-mixed	4	1	reached: drop index if exists did its work
+mixed	61	20	reached: delete with WHERE ok, no row found
+mixed	15	5	reached: delete with WHERE ok, rows changed
+mixed	4	1	reached: delete with a subquery: subquery that finds no row
+mixed	13	4	reached: delete with arguments that s4ql refuses not supported
+mixed	10	3	reached: delete with arguments that s4ql refuses wrong number of arguments
+mixed	14	4	reached: delete with randomblob in WHERE: ok
+mixed	18	6	reached: delete without WHERE ok, no row found
+mixed	8	2	reached: delete without WHERE ok, rows changed
+mixed	6	2	reached: drop index if exists did its work
 mixed	27	9	reached: drop index if exists did nothing: no index of the name exists
 mixed	8	2	reached: drop index if exists did nothing: no index of the name exists, and a table has it
 mixed	3	1	reached: drop table if exists attempt to write a readonly database
-mixed	21	7	reached: drop table if exists did its work
+mixed	20	6	reached: drop table if exists did its work
 mixed	36	12	reached: drop table if exists did nothing: no table of the name exists
-mixed	3	1	reached: evaluation error justified by SQLite's result of its operator: s4ql: division by zero
-mixed	11	3	reached: insert into BLOB UNIQUE constraint failed
+mixed	9	3	reached: insert into BLOB UNIQUE constraint failed
 mixed	44	14	reached: insert into BLOB a value of another type
-mixed	8	2	reached: insert into BLOB attempt to write a readonly database
+mixed	5	1	reached: insert into BLOB attempt to write a readonly database
 mixed	40	13	reached: insert into BLOB ok
-mixed	17	5	reached: insert into INT UNIQUE constraint failed
+mixed	16	5	reached: insert into INT UNIQUE constraint failed
 mixed	16	5	reached: insert into INT a value of another type
-mixed	12	4	reached: insert into INT attempt to write a readonly database
-mixed	73	24	reached: insert into INT ok
-mixed	17	5	reached: insert into INTEGER UNIQUE constraint failed
+mixed	10	3	reached: insert into INT attempt to write a readonly database
+mixed	71	23	reached: insert into INT ok
+mixed	13	4	reached: insert into INTEGER UNIQUE constraint failed
 mixed	12	4	reached: insert into INTEGER a value of another type
-mixed	10	3	reached: insert into INTEGER attempt to write a readonly database
-mixed	87	29	reached: insert into INTEGER ok
-mixed	16	5	reached: insert into REAL UNIQUE constraint failed
-mixed	13	4	reached: insert into REAL a value of another type
-mixed	13	4	reached: insert into REAL attempt to write a readonly database
-mixed	71	23	reached: insert into REAL ok
-mixed	11	3	reached: insert into TEXT UNIQUE constraint failed
-mixed	13	4	reached: insert into TEXT a value of another type
-mixed	21	7	reached: insert into TEXT attempt to write a readonly database
-mixed	57	19	reached: insert into TEXT ok
+mixed	11	3	reached: insert into INTEGER attempt to write a readonly database
+mixed	88	29	reached: insert into INTEGER ok
+mixed	14	4	reached: insert into REAL UNIQUE constraint failed
+mixed	14	4	reached: insert into REAL a value of another type
+mixed	12	4	reached: insert into REAL attempt to write a readonly database
+mixed	63	21	reached: insert into REAL ok
+mixed	12	4	reached: insert into TEXT UNIQUE constraint failed
+mixed	12	4	reached: insert into TEXT a value of another type
+mixed	23	7	reached: insert into TEXT attempt to write a readonly database
+mixed	56	18	reached: insert into TEXT ok
 mixed	7	2	reached: insert of NULL beside a value of another type a value of another type
-mixed	12	4	reached: insert that leaves out a column that does not take NULL with DEFAULT NULL NOT NULL constraint failed
+mixed	5	1	reached: insert that computes a default expression: UNIQUE constraint failed
+mixed	4	1	reached: insert that computes a default expression: a value of another type
+mixed	10	3	reached: insert that computes a default expression: ok
+mixed	4	1	reached: insert that computes the default expression of the key: ok
+mixed	22	7	reached: insert that leaves out a column that does not take NULL with DEFAULT NULL NOT NULL constraint failed
 mixed	5	1	reached: insert that leaves out a column that takes NULL NOT NULL constraint failed
-mixed	8	2	reached: insert that leaves out a column that takes NULL a value of another type
-mixed	26	8	reached: insert that leaves out a column that takes NULL ok
-mixed	7	2	reached: insert that leaves out a column that takes NULL with DEFAULT NULL ok
-mixed	8	2	reached: insert that leaves out a column with a default of blob ok
-mixed	5	1	reached: insert that leaves out a column with a default of integer attempt to write a readonly database
-mixed	24	8	reached: insert that leaves out a column with a default of integer ok
+mixed	4	1	reached: insert that leaves out a column that takes NULL UNIQUE constraint failed
+mixed	7	2	reached: insert that leaves out a column that takes NULL a value of another type
+mixed	24	8	reached: insert that leaves out a column that takes NULL ok
+mixed	6	2	reached: insert that leaves out a column that takes NULL with DEFAULT NULL ok
+mixed	12	4	reached: insert that leaves out a column with a default of blob ok
+mixed	3	1	reached: insert that leaves out a column with a default of integer attempt to write a readonly database
+mixed	16	5	reached: insert that leaves out a column with a default of integer ok
 mixed	19	6	reached: insert that leaves out a column with a default of real ok
-mixed	15	5	reached: insert that leaves out a column with a default of text ok
-mixed	21	7	reached: insert that leaves out a column with a default that an index holds ok
-mixed	3	1	reached: insert that leaves out the key with a default UNIQUE constraint failed
-mixed	11	3	reached: insert that leaves out the key with a default ok
-mixed	12	4	reached: insert with NULL in a column that does not take it: NOT NULL constraint failed
-mixed	13	4	reached: insert with NULL in the key: NOT NULL constraint failed
-mixed	4	1	reached: insert with RETURNING * UNIQUE constraint failed
+mixed	11	3	reached: insert that leaves out a column with a default of text ok
+mixed	13	4	reached: insert that leaves out a column with a default that an index holds ok
+mixed	9	3	reached: insert that leaves out the key with a default ok
+mixed	11	3	reached: insert with NULL in a column that does not take it: NOT NULL constraint failed
+mixed	12	4	reached: insert with NULL in the key: NOT NULL constraint failed
+mixed	5	1	reached: insert with RETURNING * UNIQUE constraint failed
 mixed	17	5	reached: insert with RETURNING * ok
 mixed	5	1	reached: insert with RETURNING of a name that the table does not have no such column
 mixed	6	2	reached: insert with RETURNING of a name twice attempt to write a readonly database
-mixed	23	7	reached: insert with RETURNING of a name twice ok
+mixed	22	7	reached: insert with RETURNING of a name twice ok
 mixed	4	1	reached: insert with RETURNING through exec ok
-mixed	11	3	reached: insert with RETURNING through prepare, query ok
-mixed	15	5	reached: insert with RETURNING through query ok
-mixed	7	2	reached: insert with RETURNING through query row ok
-mixed	7	2	reached: insert with RETURNING through query, rows left open ok
-mixed	18	6	reached: insert with a column that the table does not have: has no column named
-mixed	26	8	reached: insert with a column without a value: NOT NULL constraint failed
-mixed	3	1	reached: insert with a column without a value: attempt to write a readonly database
-mixed	35	11	reached: insert with a list UNIQUE constraint failed
-mixed	33	11	reached: insert with a list attempt to write a readonly database
-mixed	151	50	reached: insert with a list ok
-mixed	15	5	reached: insert with a value of another type in another column: a value of another type
-mixed	39	13	reached: insert with a value of another type in the key: a value of another type
+mixed	9	3	reached: insert with RETURNING through prepare, query ok
+mixed	14	4	reached: insert with RETURNING through query ok
+mixed	8	2	reached: insert with RETURNING through query row ok
+mixed	8	2	reached: insert with RETURNING through query, rows left open ok
+mixed	19	6	reached: insert with a column that the table does not have: has no column named
+mixed	36	12	reached: insert with a column without a value: NOT NULL constraint failed
+mixed	4	1	reached: insert with a column without a value: attempt to write a readonly database
+mixed	29	9	reached: insert with a list UNIQUE constraint failed
+mixed	31	10	reached: insert with a list attempt to write a readonly database
+mixed	143	47	reached: insert with a list ok
+mixed	14	4	reached: insert with a value of another type in another column: a value of another type
+mixed	37	12	reached: insert with a value of another type in the key: a value of another type
 mixed	27	9	reached: insert with the wrong number of values:  values for 
-mixed	31	10	reached: insert with the wrong number of values: values were supplied
-mixed	9	3	reached: insert with two faults: NOT NULL constraint failed
-mixed	5	1	reached: insert with two faults: has no column named
-mixed	20	6	reached: insert without a list UNIQUE constraint failed
-mixed	11	3	reached: insert without a list attempt to write a readonly database
-mixed	80	26	reached: insert without a list ok
-mixed	254	84	reached: literal blob
-mixed	71	23	reached: literal empty blob
-mixed	45	15	reached: literal empty text
-mixed	742	247	reached: literal integer
+mixed	33	11	reached: insert with the wrong number of values: values were supplied
+mixed	12	4	reached: insert with two faults: NOT NULL constraint failed
+mixed	3	1	reached: insert with two faults: has no column named
+mixed	18	6	reached: insert without a list UNIQUE constraint failed
+mixed	13	4	reached: insert without a list attempt to write a readonly database
+mixed	78	26	reached: insert without a list ok
+mixed	252	84	reached: literal blob
+mixed	69	23	reached: literal empty blob
+mixed	47	15	reached: literal empty text
+mixed	736	245	reached: literal integer
 mixed	171	57	reached: literal null
-mixed	331	110	reached: literal real
-mixed	48	16	reached: literal real -0.0
-mixed	259	86	reached: literal text
-mixed	35	11	reached: select * of 1 columns ok
-mixed	44	14	reached: select * of 2 columns ok
-mixed	39	13	reached: select * of 3 columns ok
-mixed	10	3	reached: select * with NULL ok
+mixed	333	111	reached: literal real
+mixed	47	15	reached: literal real -0.0
+mixed	257	85	reached: literal text
+mixed	33	11	reached: select * of 1 columns ok
+mixed	43	14	reached: select * of 2 columns ok
+mixed	37	12	reached: select * of 3 columns ok
+mixed	11	3	reached: select * with NULL ok
 mixed	33	11	reached: select of a name that the table does not have no such column
-mixed	97	32	reached: select of names ok
+mixed	93	31	reached: select of names ok
 mixed	3	1	reached: select with a subquery through prepare, query ok
-mixed	10	3	reached: several statements through prepare, exec not supported
-mixed	4	1	reached: several statements through prepare, exec several times not supported
+mixed	11	3	reached: several statements through prepare, exec not supported
+mixed	5	1	reached: several statements through prepare, exec several times not supported
 mixed	5	1	reached: several statements through prepare, query not supported
 mixed	8	2	reached: several statements through query not supported
 mixed	28	9	reached: several statements: 2 statements failed
 mixed	7	2	reached: several statements: 2 statements ok
 mixed	7	2	reached: several statements: 3 statements ok
-mixed	3	1	reached: several statements: 4 statements ok
-mixed	14	4	reached: several statements: 5 statements failed
+mixed	4	1	reached: several statements: 4 statements ok
+mixed	13	4	reached: several statements: 5 statements failed
 mixed	13	4	reached: several statements: comment with a semicolon after the last statement
 mixed	7	2	reached: several statements: comment with a semicolon before the first statement
-mixed	43	14	reached: several statements: comment with a semicolon between statements
+mixed	42	14	reached: several statements: comment with a semicolon between statements
 mixed	4	1	reached: several statements: create trigger in the middle
 mixed	3	1	reached: several statements: create trigger last
 mixed	3	1	reached: several statements: createindex that ran
 mixed	19	6	reached: several statements: createtable that ran
+mixed	3	1	reached: several statements: delete that ran
 mixed	3	1	reached: several statements: delete with a parameter that ran
 mixed	7	2	reached: several statements: droptable that ran
-mixed	64	21	reached: several statements: empty statement or comment after the last statement failed
-mixed	9	3	reached: several statements: empty statement or comment after the last statement ok
-mixed	74	24	reached: several statements: empty statement or comment before the first statement
-mixed	98	32	reached: several statements: empty statement or comment between statements
-mixed	96	32	reached: several statements: failed
+mixed	63	21	reached: several statements: empty statement or comment after the last statement failed
+mixed	10	3	reached: several statements: empty statement or comment after the last statement ok
+mixed	72	24	reached: several statements: empty statement or comment before the first statement
+mixed	95	31	reached: several statements: empty statement or comment between statements
+mixed	92	30	reached: several statements: failed
 mixed	8	2	reached: several statements: failed after a statement ran: no such table
 mixed	5	1	reached: several statements: failed before the last statement: no such table
-mixed	3	1	reached: several statements: fewer arguments than parameters
 mixed	19	6	reached: several statements: insert that ran
-mixed	6	2	reached: several statements: insert with a parameter that ran
-mixed	13	4	reached: several statements: last statement with RETURNING that ran
-mixed	11	3	reached: several statements: more arguments than parameters
+mixed	7	2	reached: several statements: insert with a parameter that ran
+mixed	14	4	reached: several statements: last statement with RETURNING that ran
+mixed	10	3	reached: several statements: more arguments than parameters
 mixed	14	4	reached: several statements: name in double quotes with a semicolon first
-mixed	63	21	reached: several statements: name in double quotes with a semicolon in the middle
-mixed	39	13	reached: several statements: name in double quotes with a semicolon last
-mixed	19	6	reached: several statements: ok
+mixed	58	19	reached: several statements: name in double quotes with a semicolon in the middle
+mixed	37	12	reached: several statements: name in double quotes with a semicolon last
+mixed	20	6	reached: several statements: ok
 mixed	4	1	reached: several statements: select that ran
-mixed	4	1	reached: several statements: select with a parameter that ran
+mixed	3	1	reached: several statements: select with a parameter that ran
 mixed	11	3	reached: several statements: statements that depend on each other first
-mixed	24	8	reached: several statements: statements that depend on each other in the middle
+mixed	22	7	reached: several statements: statements that depend on each other in the middle
 mixed	6	2	reached: several statements: statements that depend on each other last
 mixed	4	1	reached: several statements: string with a semicolon first
-mixed	11	3	reached: several statements: string with a semicolon in the middle
-mixed	36	12	reached: several statements: string with a semicolon last
+mixed	7	2	reached: several statements: string with a semicolon in the middle
+mixed	35	11	reached: several statements: string with a semicolon last
 mixed	11	3	reached: several statements: update that ran
 mixed	4	1	reached: several statements: update with a parameter that ran
-mixed	52	17	reached: several statements: with arguments failed
-mixed	3	1	reached: several statements: with arguments ok
+mixed	49	16	reached: several statements: with arguments failed
+mixed	4	1	reached: several statements: with arguments ok
 mixed	24	8	reached: statement whose subqueries each found one row or none, judged
 mixed	6	2	reached: subquery compared by != on either side ok
 mixed	14	4	reached: subquery compared by = on either side ok
@@ -319,137 +329,136 @@ mixed	3	1	reached: subquery compared by > on either side ok
 mixed	5	1	reached: subquery of LIMIT 0
 mixed	3	1	reached: subquery of another table ok
 mixed	22	7	reached: subquery of the table of its statement ok
-mixed	18	6	reached: subquery that finds no row
-mixed	11	3	reached: subquery whose first row has a value
-mixed	789	263	reached: table read back after an update or a delete
+mixed	17	5	reached: subquery that finds no row
+mixed	12	4	reached: subquery whose first row has a value
+mixed	787	262	reached: table read back after an update or a delete
 mixed	5	1	reached: update WHERE that reads a get of one key ok, rows changed
-mixed	4	1	reached: update WHERE that reads no row ok, no row found
-mixed	3	1	reached: update WHERE with a column in double quotes that the table does not have no such column
-mixed	12	4	reached: update WHERE with a value of another type a value of another type
-mixed	7	2	reached: update with RETURNING * ok
-mixed	8	2	reached: update with RETURNING of a name twice ok
-mixed	6	2	reached: update with RETURNING that gives no row
-mixed	4	1	reached: update with RETURNING through exec ok
-mixed	3	1	reached: update with RETURNING through prepare, query ok
+mixed	5	1	reached: update WHERE that reads no row ok, no row found
+mixed	11	3	reached: update WHERE with a value of another type a value of another type
+mixed	5	1	reached: update with RETURNING * ok
+mixed	9	3	reached: update with RETURNING of a name twice ok
+mixed	5	1	reached: update with RETURNING that gives no row
+mixed	3	1	reached: update with RETURNING through exec ok
+mixed	4	1	reached: update with RETURNING through prepare, query ok
 mixed	5	1	reached: update with RETURNING through query ok
 mixed	3	1	reached: update with RETURNING through query, rows left open ok
-mixed	10	3	reached: update with WHERE attempt to write a readonly database
-mixed	64	21	reached: update with WHERE ok, no row found
+mixed	12	4	reached: update with WHERE attempt to write a readonly database
+mixed	59	19	reached: update with WHERE ok, no row found
 mixed	11	3	reached: update with WHERE ok, rows changed
 mixed	5	1	reached: update with a subquery through exec ok
 mixed	6	2	reached: update with a subquery: subquery that finds no row
-mixed	24	8	reached: update with arguments that s4ql refuses not supported
-mixed	26	8	reached: update with arguments that s4ql refuses wrong number of arguments
-mixed	12	4	reached: update without WHERE ok, no row found
-mixed	14	4	reached: update without WHERE ok, rows changed
-mixed	4	1	reached: upsert do nothing on a conflict ok
-mixed	26	8	reached: upsert do nothing without a conflict ok
+mixed	25	8	reached: update with arguments that s4ql refuses not supported
+mixed	28	9	reached: update with arguments that s4ql refuses wrong number of arguments
+mixed	3	1	reached: update with randomblob in SET: a value of another type
+mixed	7	2	reached: update without WHERE ok, no row found
+mixed	17	5	reached: update without WHERE ok, rows changed
+mixed	5	1	reached: upsert do nothing on a conflict ok
+mixed	22	7	reached: upsert do nothing without a conflict ok
 mixed	3	1	reached: upsert do update on a conflict in a write transaction ok
 mixed	8	2	reached: upsert do update on a conflict ok
 mixed	9	3	reached: upsert do update with WHERE without a conflict ok
-mixed	6	2	reached: upsert do update without a conflict ok
+mixed	5	1	reached: upsert do update without a conflict ok
 mixed	6	2	reached: upsert in a read-only transaction attempt to write a readonly database
-mixed	17	5	reached: upsert prepared and run again ok
+mixed	14	4	reached: upsert prepared and run again ok
 mixed	7	2	reached: upsert that SQLite does not prepare ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
-mixed	18	6	reached: upsert whose arguments s4ql refuses refused for an argument
-mixed	5	1	reached: upsert whose row SQLite refuses NOT NULL constraint failed
-mixed	8	2	reached: upsert whose row SQLite refuses refused for the proposed row
+mixed	19	6	reached: upsert whose arguments s4ql refuses refused for an argument
+mixed	9	3	reached: upsert whose row SQLite refuses NOT NULL constraint failed
+mixed	7	2	reached: upsert whose row SQLite refuses refused for the proposed row
 mixed	5	1	reached: upsert with RETURNING that gives a row
 mixed	5	1	reached: value on the left compared with NULL finds no row
-mixed	7	2	reached: value on the left of != a value of another type
+mixed	5	1	reached: value on the left of != a value of another type
 mixed	13	4	reached: value on the left of != finds no row
 mixed	7	2	reached: value on the left of != no such column
 mixed	12	4	reached: value on the left of != not supported
-mixed	3	1	reached: value on the left of != wrong number of arguments
 mixed	6	2	reached: value on the left of < a value of another type
 mixed	7	2	reached: value on the left of < finds no row
 mixed	5	1	reached: value on the left of < no such column
-mixed	9	3	reached: value on the left of < not supported
-mixed	12	4	reached: value on the left of <= a value of another type
-mixed	8	2	reached: value on the left of <= finds no row
-mixed	10	3	reached: value on the left of <= no such column
-mixed	14	4	reached: value on the left of <= not supported
+mixed	10	3	reached: value on the left of < not supported
+mixed	11	3	reached: value on the left of <= a value of another type
+mixed	9	3	reached: value on the left of <= finds no row
+mixed	7	2	reached: value on the left of <= no such column
+mixed	13	4	reached: value on the left of <= not supported
 mixed	5	1	reached: value on the left of <= wrong number of arguments
 mixed	7	2	reached: value on the left of = a value of another type
-mixed	31	10	reached: value on the left of = finds no row
+mixed	32	10	reached: value on the left of = finds no row
 mixed	5	1	reached: value on the left of = finds rows
-mixed	20	6	reached: value on the left of = no such column
-mixed	18	6	reached: value on the left of = not supported
-mixed	14	4	reached: value on the left of = wrong number of arguments
-mixed	13	4	reached: value on the left of > a value of another type
+mixed	15	5	reached: value on the left of = no such column
+mixed	21	7	reached: value on the left of = not supported
+mixed	11	3	reached: value on the left of = wrong number of arguments
+mixed	12	4	reached: value on the left of > a value of another type
 mixed	17	5	reached: value on the left of > finds no row
-mixed	8	2	reached: value on the left of > no such column
+mixed	9	3	reached: value on the left of > no such column
 mixed	6	2	reached: value on the left of > not supported
-mixed	6	2	reached: value on the left of >= a value of another type
+mixed	7	2	reached: value on the left of >= a value of another type
 mixed	15	5	reached: value on the left of >= finds no row
-mixed	17	5	reached: value on the left of >= no such column
+mixed	15	5	reached: value on the left of >= no such column
 mixed	9	3	reached: value on the left of >= not supported
-mixed	78	26	reached: value on the left on a table that a create table if not exists found
-mixed	148	49	read-only transaction begin ok
-mixed	47	15	read-only transaction commit ok on a pinned connection
-mixed	48	16	read-only transaction commit ok through the pool
+mixed	76	25	reached: value on the left on a table that a create table if not exists found
+mixed	144	48	read-only transaction begin ok
+mixed	45	15	read-only transaction commit ok on a pinned connection
+mixed	46	15	read-only transaction commit ok through the pool
 mixed	27	9	read-only transaction rollback ok on a pinned connection
 mixed	26	8	read-only transaction rollback ok through the pool
-mixed	60	20	read-only transaction: call prepare outside, exec in the transaction
-mixed	22	7	read-only transaction: call prepare outside, query in the transaction
-mixed	18	6	read-only transaction: call prepare, exec several times with arguments
-mixed	22	7	read-only transaction: createtable already exists
-mixed	48	16	read-only transaction: createtable attempt to write a readonly database
+mixed	59	19	read-only transaction: call prepare outside, exec in the transaction
+mixed	20	6	read-only transaction: call prepare outside, query in the transaction
+mixed	20	6	read-only transaction: call prepare, exec several times with arguments
+mixed	20	6	read-only transaction: createtable already exists
+mixed	53	17	read-only transaction: createtable attempt to write a readonly database
 mixed	18	6	read-only transaction: droptable attempt to write a readonly database
-mixed	46	15	read-only transaction: insert attempt to write a readonly database
-mixed	69	23	read-only transaction: insert no such table
-mixed	18	6	read-only transaction: insert with a parameter attempt to write a readonly database
-mixed	11	3	read-only transaction: reached: several statements: failed
-mixed	5	1	read-only transaction: rows left open
-mixed	7	2	read-only transaction: select ok with rows
-mixed	14	4	select no rows
-mixed	258	86	select no such table
-mixed	162	54	select ok
-mixed	53	17	select ok with rows
-mixed	25	8	select wrong number of arguments
+mixed	45	15	read-only transaction: insert attempt to write a readonly database
+mixed	72	24	read-only transaction: insert no such table
+mixed	16	5	read-only transaction: insert with a parameter attempt to write a readonly database
+mixed	10	3	read-only transaction: reached: several statements: failed
+mixed	4	1	read-only transaction: rows left open
+mixed	6	2	read-only transaction: select ok with rows
+mixed	12	4	select no rows
+mixed	260	86	select no such table
+mixed	156	52	select ok
+mixed	50	16	select ok with rows
+mixed	26	8	select wrong number of arguments
 mixed	249	83	write transaction begin ok
-mixed	47	15	write transaction commit ok after a create table
-mixed	18	6	write transaction commit ok after a drop table
-mixed	129	43	write transaction commit ok after a failed call
-mixed	17	5	write transaction commit ok after a statement with RETURNING
-mixed	36	12	write transaction commit ok after an insert
-mixed	75	25	write transaction commit ok on a pinned connection
-mixed	95	31	write transaction commit ok through the pool
+mixed	52	17	write transaction commit ok after a create table
+mixed	19	6	write transaction commit ok after a drop table
+mixed	132	44	write transaction commit ok after a failed call
+mixed	18	6	write transaction commit ok after a statement with RETURNING
+mixed	35	11	write transaction commit ok after an insert
+mixed	77	25	write transaction commit ok on a pinned connection
+mixed	97	32	write transaction commit ok through the pool
 mixed	4	1	write transaction commit ok while rows are open
-mixed	23	7	write transaction rollback ok after a create table
+mixed	21	7	write transaction rollback ok after a create table
 mixed	8	2	write transaction rollback ok after a drop table
-mixed	63	21	write transaction rollback ok after a failed call
+mixed	60	20	write transaction rollback ok after a failed call
 mixed	8	2	write transaction rollback ok after a statement with RETURNING
-mixed	15	5	write transaction rollback ok after an insert
-mixed	40	13	write transaction rollback ok on a pinned connection
-mixed	39	13	write transaction rollback ok through the pool
-mixed	128	42	write transaction: call exec with arguments
-mixed	28	9	write transaction: call prepare outside, exec in the transaction with arguments
-mixed	15	5	write transaction: call prepare outside, query in the transaction with arguments
-mixed	18	6	write transaction: call prepare, exec several times with arguments
-mixed	56	18	write transaction: call prepare, exec with arguments
-mixed	14	4	write transaction: call prepare, query with arguments
-mixed	29	9	write transaction: call query beside the transaction
+mixed	16	5	write transaction rollback ok after an insert
+mixed	39	13	write transaction rollback ok on a pinned connection
+mixed	36	12	write transaction rollback ok through the pool
+mixed	133	44	write transaction: call exec with arguments
+mixed	29	9	write transaction: call prepare outside, exec in the transaction with arguments
+mixed	14	4	write transaction: call prepare outside, query in the transaction with arguments
+mixed	21	7	write transaction: call prepare, exec several times with arguments
+mixed	57	19	write transaction: call prepare, exec with arguments
+mixed	15	5	write transaction: call prepare, query with arguments
+mixed	30	10	write transaction: call query beside the transaction
 mixed	18	6	write transaction: call query row with arguments
-mixed	22	7	write transaction: call query with arguments
-mixed	209	69	write transaction: call query, rows left open
-mixed	52	17	write transaction: createtable already exists
-mixed	90	30	write transaction: createtable ok
+mixed	23	7	write transaction: call query with arguments
+mixed	222	74	write transaction: call query, rows left open
+mixed	47	15	write transaction: createtable already exists
+mixed	98	32	write transaction: createtable ok
 mixed	12	4	write transaction: droptable no such table
-mixed	36	12	write transaction: droptable ok
-mixed	11	3	write transaction: insert UNIQUE constraint failed
-mixed	116	38	write transaction: insert no such table
+mixed	37	12	write transaction: droptable ok
+mixed	8	2	write transaction: insert UNIQUE constraint failed
+mixed	115	38	write transaction: insert no such table
 mixed	41	13	write transaction: insert ok
-mixed	7	2	write transaction: insert while rows are open
-mixed	16	5	write transaction: insert with a parameter argument of a type not supported
+mixed	5	1	write transaction: insert while rows are open
+mixed	18	6	write transaction: insert with a parameter argument of a type not supported
 mixed	38	12	write transaction: insert with a parameter ok
-mixed	16	5	write transaction: insert with a parameter wrong number of arguments
+mixed	17	5	write transaction: insert with a parameter wrong number of arguments
 mixed	12	4	write transaction: other syntax error
 mixed	26	8	write transaction: reached: several statements: failed
 mixed	4	1	write transaction: reached: several statements: ok
-mixed	13	4	write transaction: rows left open
-mixed	6	2	write transaction: rows of RETURNING left open
-mixed	8	2	write transaction: select ok with rows after a write of the transaction
+mixed	11	3	write transaction: rows left open
+mixed	7	2	write transaction: rows of RETURNING left open
+mixed	7	2	write transaction: select ok with rows after a write of the transaction
 tables	43	14	begin ok
 tables	40	13	call begin
 tables	257	85	call exec
@@ -4567,3 +4576,312 @@ selectlist	9	3	write transaction: insert with a parameter argument of a type not
 selectlist	172	57	write transaction: insert with a parameter ok
 selectlist	49	16	write transaction: rows left open
 selectlist	16	5	write transaction: select ok with rows after a write of the transaction
+computed	146	48	begin ok
+computed	116	38	call begin
+computed	5	1	call begin in a transaction
+computed	4	1	call begin read-only in a transaction
+computed	603	201	call exec
+computed	209	69	call exec with arguments
+computed	249	83	call prepare, exec
+computed	112	37	call prepare, exec several times
+computed	36	12	call prepare, exec several times with arguments
+computed	79	26	call prepare, exec with arguments
+computed	134	44	call prepare, query
+computed	47	15	call prepare, query with arguments
+computed	202	67	call query
+computed	104	34	call query row
+computed	33	11	call query row with arguments
+computed	86	28	call query with arguments
+computed	15	5	createindex already exists
+computed	6	2	createindex attempt to write a readonly database
+computed	4	1	createindex no such column
+computed	10	3	createindex no such table
+computed	31	10	createindex ok
+computed	4	1	createindex there is already a table named
+computed	136	45	createtable already exists
+computed	4	1	createtable no rows
+computed	86	28	createtable ok
+computed	28	9	dropindex no such index
+computed	6	2	dropindex ok
+computed	14	4	droptable no such table
+computed	29	9	droptable ok
+computed	121	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+computed	9	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+computed	9	=	excused: a select, an update, a delete, a create index, an upsert, or an insert with RETURNING with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked against the pinned build's error
+computed	4	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+computed	20	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+computed	37	=	excused: a value of another type than its column, checked against s4ql's rule
+computed	14	4	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
+computed	39	=	excused: an insert that computes a default, checked against s4ql's rule
+computed	21	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+computed	12	=	excused: an upsert refused by the rules of its types, checked against s4ql's rules
+computed	44	=	excused: arithmetic refused by the rules of its types, checked against s4ql's rules
+computed	42	14	insert UNIQUE constraint failed
+computed	10	3	insert has no column named
+computed	41	13	insert no such table
+computed	130	43	insert ok
+computed	42	14	insert with a parameter UNIQUE constraint failed
+computed	20	6	insert with a parameter argument of a type not supported
+computed	62	20	insert with a parameter no such table
+computed	135	45	insert with a parameter ok
+computed	89	29	other not supported
+computed	7	2	reached: != on another column ok
+computed	15	5	reached: != on the key ok
+computed	4	1	reached: < on another column ok
+computed	19	6	reached: < on the key ok
+computed	7	2	reached: <= on another column ok
+computed	22	7	reached: <= on the key ok
+computed	13	4	reached: = on another column ok
+computed	10	3	reached: = on the key ok
+computed	13	4	reached: > on another column ok
+computed	9	3	reached: > on the key ok
+computed	12	4	reached: >= on another column ok
+computed	20	6	reached: >= on the key ok
+computed	7	2	reached: IS NOT NULL on the key ok
+computed	4	1	reached: IS NULL on another column ok
+computed	8	2	reached: IS NULL on the key ok
+computed	4	1	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
+computed	9	3	reached: NULL argument into a column that takes NULL ok
+computed	11	3	reached: NULL given for a column with a default, which takes NULL ok
+computed	9	3	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
+computed	13	4	reached: NULL literal into a column that takes NULL ok
+computed	6	2	reached: NULL literal into the key NOT NULL constraint failed
+computed	7	2	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
+computed	5	1	reached: SET of NULL for a column that does not take it ok, no row found
+computed	4	1	reached: SET of a column in double quotes that the table does not have no such column
+computed	7	2	reached: SET of a column that the table does not have no such column
+computed	3	1	reached: SET of the key NOT NULL constraint failed
+computed	7	2	reached: SET of the key UNIQUE constraint failed
+computed	6	2	reached: SET of the key ok, rows changed
+computed	11	3	reached: SET with a value of another type a value of another type
+computed	9	3	reached: WHERE that gives every row of a table with rows
+computed	30	10	reached: WHERE that gives no row of a table with rows
+computed	7	2	reached: WHERE that gives some rows of a table
+computed	9	3	reached: WHERE that reads a get of one key ok
+computed	7	2	reached: WHERE that reads a scan between two bounds ok
+computed	12	4	reached: WHERE that reads a scan from a lower bound ok
+computed	34	11	reached: WHERE that reads a scan of every row ok
+computed	22	7	reached: WHERE that reads a scan to an upper bound ok
+computed	10	3	reached: WHERE that reads no row ok
+computed	37	12	reached: WHERE that tests a column more than once ok
+computed	8	2	reached: WHERE with a value of another type a value of another type
+computed	3	1	reached: WHERE with contradicting conditions ok
+computed	4	1	reached: argument NULL as *[]uint8
+computed	3	1	reached: argument NULL as *float64
+computed	3	1	reached: argument NULL as *int64
+computed	4	1	reached: argument NULL as *sql.NullString
+computed	9	3	reached: argument NULL as sql.NullFloat64
+computed	3	1	reached: argument NULL as sql.NullInt64
+computed	3	1	reached: argument NULL as sql.NullString
+computed	43	14	reached: argument []uint8
+computed	11	3	reached: argument empty []byte
+computed	9	3	reached: argument empty string
+computed	82	27	reached: argument float64
+computed	14	4	reached: argument float64 -0.0
+computed	169	56	reached: argument int64
+computed	3	1	reached: argument nil
+computed	64	21	reached: argument string
+computed	3	1	reached: comparison with argument []uint8 ok
+computed	17	5	reached: comparison with argument float64 ok
+computed	28	9	reached: comparison with argument int64 ok
+computed	8	2	reached: comparison with literal blob ok
+computed	41	13	reached: comparison with literal integer ok
+computed	5	1	reached: comparison with literal real -0.0 ok
+computed	34	11	reached: comparison with literal real ok
+computed	6	2	reached: comparison with literal text ok
+computed	57	19	reached: create table with a default expression on another column ok
+computed	33	11	reached: create table with a default expression on the key ok
+computed	17	5	reached: create table with a default expression that calls randomblob ok
+computed	3	1	reached: create table with a default expression that calls strftime ok
+computed	8	2	reached: delete WHERE that reads a get of one key ok, rows changed
+computed	4	1	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
+computed	4	1	reached: delete WHERE that reads a scan to an upper bound ok, rows changed
+computed	3	1	reached: delete WHERE with a column in double quotes that the table does not have no such column
+computed	6	2	reached: delete with RETURNING * ok
+computed	8	2	reached: delete with RETURNING of a name twice ok
+computed	7	2	reached: delete with RETURNING that gives no row
+computed	4	1	reached: delete with RETURNING through prepare, query ok
+computed	5	1	reached: delete with RETURNING through query ok
+computed	8	2	reached: delete with RETURNING through query, rows left open ok
+computed	6	2	reached: delete with WHERE attempt to write a readonly database
+computed	38	12	reached: delete with WHERE ok, no row found
+computed	18	6	reached: delete with WHERE ok, rows changed
+computed	14	4	reached: delete with randomblob in WHERE: ok
+computed	12	4	reached: delete without WHERE ok, no row found
+computed	11	3	reached: delete without WHERE ok, rows changed
+computed	4	1	reached: goqite's send: an insert that leaves out a key with a default and gives the key by RETURNING
+computed	17	5	reached: insert into BLOB UNIQUE constraint failed
+computed	15	5	reached: insert into BLOB a value of another type
+computed	5	1	reached: insert into BLOB attempt to write a readonly database
+computed	44	14	reached: insert into BLOB ok
+computed	27	9	reached: insert into INT UNIQUE constraint failed
+computed	8	2	reached: insert into INT a value of another type
+computed	18	6	reached: insert into INT attempt to write a readonly database
+computed	77	25	reached: insert into INT ok
+computed	16	5	reached: insert into INTEGER UNIQUE constraint failed
+computed	22	7	reached: insert into INTEGER a value of another type
+computed	60	20	reached: insert into INTEGER ok
+computed	18	6	reached: insert into REAL UNIQUE constraint failed
+computed	15	5	reached: insert into REAL a value of another type
+computed	10	3	reached: insert into REAL attempt to write a readonly database
+computed	60	20	reached: insert into REAL ok
+computed	6	2	reached: insert into TEXT UNIQUE constraint failed
+computed	4	1	reached: insert into TEXT a value of another type
+computed	18	6	reached: insert into TEXT attempt to write a readonly database
+computed	24	8	reached: insert into TEXT ok
+computed	6	2	reached: insert of NULL beside a value of another type a value of another type
+computed	18	6	reached: insert that computes a default expression that calls randomblob: ok
+computed	3	1	reached: insert that computes a default expression that calls strftime: ok
+computed	17	5	reached: insert that computes a default expression: UNIQUE constraint failed
+computed	21	7	reached: insert that computes a default expression: a value of another type
+computed	10	3	reached: insert that computes a default expression: attempt to write a readonly database
+computed	7	2	reached: insert that computes a default expression: evaluation error of a default: integer overflow
+computed	4	1	reached: insert that computes a default expression: evaluation error of a default: real result that is not finite
+computed	40	13	reached: insert that computes a default expression: ok
+computed	11	3	reached: insert that computes the default expression of the key: ok
+computed	11	3	reached: insert that leaves out a column that takes NULL UNIQUE constraint failed
+computed	4	1	reached: insert that leaves out a column that takes NULL a value of another type
+computed	17	5	reached: insert that leaves out a column that takes NULL ok
+computed	8	2	reached: insert that leaves out a column that takes NULL with DEFAULT NULL ok
+computed	15	5	reached: insert that leaves out a column with a default of blob ok
+computed	5	1	reached: insert that leaves out a column with a default of integer attempt to write a readonly database
+computed	34	11	reached: insert that leaves out a column with a default of integer ok
+computed	7	2	reached: insert that leaves out a column with a default of real ok
+computed	22	7	reached: insert that leaves out a column with a default of text ok
+computed	14	4	reached: insert that leaves out a column with a default that an index holds ok
+computed	14	4	reached: insert that leaves out the key with a default UNIQUE constraint failed
+computed	29	9	reached: insert that leaves out the key with a default ok
+computed	8	2	reached: insert with NULL in the key: NOT NULL constraint failed
+computed	5	1	reached: insert with RETURNING * UNIQUE constraint failed
+computed	14	4	reached: insert with RETURNING * ok
+computed	3	1	reached: insert with RETURNING of a name that the table does not have no such column
+computed	6	2	reached: insert with RETURNING of a name twice attempt to write a readonly database
+computed	20	6	reached: insert with RETURNING of a name twice ok
+computed	4	1	reached: insert with RETURNING through exec ok
+computed	9	3	reached: insert with RETURNING through prepare, query ok
+computed	15	5	reached: insert with RETURNING through query ok
+computed	9	3	reached: insert with RETURNING through query row ok
+computed	4	1	reached: insert with RETURNING through query, rows left open ok
+computed	16	5	reached: insert with a column that the table does not have: has no column named
+computed	7	2	reached: insert with a column without a value: NOT NULL constraint failed
+computed	56	18	reached: insert with a list UNIQUE constraint failed
+computed	35	11	reached: insert with a list attempt to write a readonly database
+computed	160	53	reached: insert with a list ok
+computed	14	4	reached: insert with a value of another type in another column: a value of another type
+computed	48	16	reached: insert with a value of another type in the key: a value of another type
+computed	10	3	reached: insert with the wrong number of values:  values for 
+computed	28	9	reached: insert without a list UNIQUE constraint failed
+computed	18	6	reached: insert without a list attempt to write a readonly database
+computed	105	35	reached: insert without a list ok
+computed	96	32	reached: literal blob
+computed	25	8	reached: literal empty blob
+computed	13	4	reached: literal empty text
+computed	279	93	reached: literal integer
+computed	38	12	reached: literal null
+computed	131	43	reached: literal real
+computed	15	5	reached: literal real -0.0
+computed	92	30	reached: literal text
+computed	51	17	reached: select * of 2 columns ok
+computed	31	10	reached: select * of 3 columns ok
+computed	3	1	reached: select * with NULL ok
+computed	5	1	reached: select of a name that the table does not have no such column
+computed	107	35	reached: select of names ok
+computed	4	1	reached: select of names with NULL ok
+computed	3	1	reached: select with randomblob in WHERE: evaluation error: length of randomblob that is NULL or below 1
+computed	24	8	reached: select with randomblob in WHERE: ok
+computed	8	2	reached: table read back after an evaluation error of an update or a delete, outside a transaction
+computed	347	115	reached: table read back after an update or a delete
+computed	10	3	reached: update WHERE that reads a get of one key ok, rows changed
+computed	10	3	reached: update WHERE with a value of another type a value of another type
+computed	11	3	reached: update with RETURNING * ok
+computed	11	3	reached: update with RETURNING of a name twice ok
+computed	6	2	reached: update with RETURNING that gives no row
+computed	4	1	reached: update with RETURNING that gives several rows
+computed	5	1	reached: update with RETURNING through exec ok
+computed	8	2	reached: update with RETURNING through prepare, query ok
+computed	4	1	reached: update with RETURNING through query ok
+computed	5	1	reached: update with RETURNING through query, rows left open ok
+computed	9	3	reached: update with WHERE attempt to write a readonly database
+computed	41	13	reached: update with WHERE ok, no row found
+computed	16	5	reached: update with WHERE ok, rows changed
+computed	15	5	reached: update with randomblob in SET: a value of another type
+computed	4	1	reached: update with randomblob in SET: evaluation error: length of randomblob that is NULL or below 1
+computed	33	11	reached: update with randomblob in SET: ok
+computed	10	3	reached: update with randomblob in WHERE: ok
+computed	26	8	reached: update without WHERE ok, no row found
+computed	56	18	reached: update without WHERE ok, rows changed
+computed	6	2	reached: upsert do nothing on a conflict ok
+computed	28	9	reached: upsert do nothing without a conflict ok
+computed	4	1	reached: upsert do update on a conflict in a write transaction ok
+computed	6	2	reached: upsert do update on a conflict ok
+computed	9	3	reached: upsert do update on a conflict whose WHERE is false
+computed	12	4	reached: upsert do update with WHERE on a conflict ok
+computed	7	2	reached: upsert do update with WHERE without a conflict ok
+computed	9	3	reached: upsert do update without a conflict ok
+computed	10	3	reached: upsert in a read-only transaction attempt to write a readonly database
+computed	7	2	reached: upsert prepared and run again ok
+computed	5	1	reached: upsert prepared and run again refused for the proposed row
+computed	3	1	reached: upsert whose row SQLite refuses NOT NULL constraint failed
+computed	9	3	reached: upsert whose row SQLite refuses refused for the proposed row
+computed	7	2	reached: upsert with DO NOTHING that computes a default expression: ok
+computed	9	3	reached: upsert with DO UPDATE that computes a default expression: ok
+computed	3	1	reached: upsert with RETURNING on a conflict ok
+computed	11	3	reached: upsert with RETURNING that gives a row
+computed	45	15	read-only transaction begin ok
+computed	15	5	read-only transaction commit ok on a pinned connection
+computed	11	3	read-only transaction commit ok through the pool
+computed	8	2	read-only transaction rollback ok on a pinned connection
+computed	11	3	read-only transaction rollback ok through the pool
+computed	14	4	read-only transaction: call prepare outside, exec in the transaction
+computed	3	1	read-only transaction: call prepare outside, query in the transaction
+computed	5	1	read-only transaction: call prepare, exec several times with arguments
+computed	21	7	read-only transaction: createtable already exists
+computed	10	3	read-only transaction: createtable attempt to write a readonly database
+computed	25	8	read-only transaction: insert attempt to write a readonly database
+computed	11	3	read-only transaction: insert no such table
+computed	28	9	read-only transaction: insert with a parameter attempt to write a readonly database
+computed	8	2	read-only transaction: rows left open
+computed	7	2	read-only transaction: select ok with rows
+computed	9	3	select no rows
+computed	34	11	select no such table
+computed	130	43	select ok
+computed	58	19	select ok with rows
+computed	101	33	write transaction begin ok
+computed	11	3	write transaction commit ok after a create table
+computed	8	2	write transaction commit ok after a drop table
+computed	46	15	write transaction commit ok after a failed call
+computed	17	5	write transaction commit ok after a statement with RETURNING
+computed	26	8	write transaction commit ok after an insert
+computed	39	13	write transaction commit ok on a pinned connection
+computed	35	11	write transaction commit ok through the pool
+computed	5	1	write transaction rollback ok after a create table
+computed	3	1	write transaction rollback ok after a drop table
+computed	18	6	write transaction rollback ok after a failed call
+computed	8	2	write transaction rollback ok after a statement with RETURNING
+computed	13	4	write transaction rollback ok after an insert
+computed	13	4	write transaction rollback ok on a pinned connection
+computed	14	4	write transaction rollback ok through the pool
+computed	4	1	write transaction rollback ok while rows are open
+computed	50	16	write transaction: call exec with arguments
+computed	11	3	write transaction: call prepare outside, exec in the transaction with arguments
+computed	4	1	write transaction: call prepare outside, query in the transaction with arguments
+computed	7	2	write transaction: call prepare, exec several times with arguments
+computed	18	6	write transaction: call prepare, exec with arguments
+computed	9	3	write transaction: call prepare, query with arguments
+computed	11	3	write transaction: call query beside the transaction
+computed	4	1	write transaction: call query row with arguments
+computed	5	1	write transaction: call query with arguments
+computed	91	30	write transaction: call query, rows left open
+computed	23	7	write transaction: createtable already exists
+computed	17	5	write transaction: createtable ok
+computed	5	1	write transaction: droptable no such table
+computed	11	3	write transaction: droptable ok
+computed	11	3	write transaction: insert UNIQUE constraint failed
+computed	4	1	write transaction: insert no such table
+computed	33	11	write transaction: insert ok
+computed	4	1	write transaction: insert while rows are open
+computed	11	3	write transaction: insert with a parameter argument of a type not supported
+computed	29	9	write transaction: insert with a parameter ok
+computed	15	5	write transaction: rows left open
+computed	9	3	write transaction: rows of RETURNING left open
+computed	10	3	write transaction: select ok with rows after a write of the transaction

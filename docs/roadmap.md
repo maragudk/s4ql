@@ -109,7 +109,7 @@ A milestone is a goal that several pieces of work lead to. It helps to choose wh
   - An expression that calls `randomblob` is computed anew for each row and at each call, also without a column, and never serves the access. A subquery is still computed once. The rule is under [Order of rows and expressions](#order-of-rows-and-expressions).
   - A length that is `null` or below 1 is an error, where SQLite gives one byte: a literal is refused, and a length from a row, an argument, or arithmetic is an evaluation error, which matches `s4ql.ErrEvaluation` in the driver. A real, text, or a blob as the length is refused, where SQLite converts it. A length above the length limit fails with SQLite's `string or blob too big`.
   - Checked against SQLite's own `randomblob` for the type, the length, and the errors; exactly, with one stream of bytes on both sides, in the evaluator, the engine, and the driver's comparison with mattn; and with a host that counts the draws.
-  - Not yet: `randomblob` in `values`, `returning`, or an index, and `random()`. Each is refused. A `default` takes `randomblob` since 2026-12-04; see [Schema](#schema). Its generated workload, planted bugs, and mutation testing are open.
+  - Not yet: `randomblob` in `values`, `returning`, or an index, and `random()`. Each is refused. A `default` takes `randomblob` since 2026-12-04; see [Schema](#schema). Its generated workload writes it in `set` and `where` since 2026-12-08; its planted bugs and mutation testing are open.
 - No other function.
 - A comparison (`=`, `==`, `!=`, `<>`, `<`, `<=`, `>`, `>=`) and `is null` or `is not null` as a value of the select list (the select list, step 3, 2026-12-03), with the notes in [todo/select-list.md](todo/select-list.md). Its value is SQLite's 1, 0, or `null`: a `null` on either side of a comparison gives `null`, and `is null` and `is not null` never do. Two operands of different types are refused, as in a `where`, and a literal `null` meets every type.
 
@@ -835,7 +835,7 @@ insert into q (s) values ('x');
 - SQLite's error `default value of column [v] is not constant` for a default with a column, a parameter, or a subquery, in the order of the text with `duplicate column name`.
 - An overflow, a division by zero, and a real result that is not finite fail the insert with s4ql's evaluation error, which names the column. Such an insert gives its errors in this order: a value of another type than its column, the defaults, `NOT NULL`, the length of the record, and `UNIQUE`.
 - Refused: a default of another type than its column; `strftime`, `randomblob` (both came with [the step of 2026-12-04](#strftime-and-randomblob-in-a-default)), and every other function; `current_timestamp` and the like; a comparison, `and`, `or`, `not`, and `is`; and an expression of more than 10,000 literals, operators, and calls, or more than 100 of them deep, until [the step of 2026-12-07](todo/default-expressions.md#the-depth-of-a-default-is-sqlites) took every depth that SQLite takes, 1,000.
-- Not done: defaults that are expressions in the generated workload and in the planted bugs of the simulations, and mutation testing. `strftime` and `randomblob` joined through [a follow-up](#strftime-and-randomblob-in-a-default).
+- Not done: defaults that are expressions in the planted bugs of the simulations, and mutation testing. The generated workload writes them since 2026-12-08. `strftime` and `randomblob` joined through [a follow-up](#strftime-and-randomblob-in-a-default).
 
 ### `strftime` of the current time
 
@@ -855,7 +855,7 @@ select strftime('%s', 'now') as now;
 
 ### `randomblob`
 
-Status: built on 2026-12-04, with hand-written tests in the statement pass, the evaluator, the engine, and the driver, generated cases in the evaluator, and seeds of the fuzzed pairs; the generated workload, the planted bugs, and the mutation testing are not done. Markus agreed on 2026-12-02 that a `default` of an expression with `randomblob` comes after date functions. [todo/randomness.md](todo/randomness.md) has the rules and the tests.
+Status: built on 2026-12-04, with hand-written tests in the statement pass, the evaluator, the engine, and the driver, generated cases in the evaluator, seeds of the fuzzed pairs, and the generated workload in `set` and `where` (2026-12-08); the planted bugs and the mutation testing are not done. Markus agreed on 2026-12-02 that a `default` of an expression with `randomblob` comes after date functions. [todo/randomness.md](todo/randomness.md) has the rules and the tests.
 
 ```sql
 update goqite set id = 'm_' || lower(hex(randomblob(16)));
@@ -872,7 +872,7 @@ select randomblob(16);
 
 ### `strftime` and `randomblob` in a `default`
 
-Status: built on 2026-12-04, with hand-written tests in the commit format, the storage core, the statement pass, the engine, and the driver, recorded vectors of the two stored functions, the generated check of defaults, and seeds of the fuzzed pairs; the generated workload, the planted bugs of the simulations, and the mutation testing are not done. [todo/default-expressions.md](todo/default-expressions.md#strftime-and-randomblob-in-a-default) has the rules and the tests.
+Status: built on 2026-12-04, with hand-written tests in the commit format, the storage core, the statement pass, the engine, and the driver, recorded vectors of the two stored functions, the generated check of defaults, seeds of the fuzzed pairs, and the generated workload (2026-12-08); the planted bugs of the simulations and the mutation testing are not done. [todo/default-expressions.md](todo/default-expressions.md#strftime-and-randomblob-in-a-default) has the rules and the tests.
 
 ```sql
 create table goqite (id text primary key default ('m_' || lower(hex(randomblob(16)))), created text not null default (strftime('%Y-%m-%dT%H:%M:%fZ')), body blob not null) strict, without rowid;

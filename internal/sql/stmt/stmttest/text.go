@@ -12,8 +12,9 @@ import (
 // hooks that [Sequence.textHooks] wraps, all of it drawn from the stream of the area of the text
 // functions.
 
-// hasText reports whether the statement s has text of ||, lower, or hex: in the SET of an update, or
-// on a side or an element of IN of a condition of its WHERE or of the WHERE of a subquery.
+// hasText reports whether the statement s has text, as [isText] says, which is also a call of
+// strftime or randomblob: in the SET of an update, or on a side or an element of IN of a condition
+// of its WHERE or of the WHERE of a subquery.
 func hasText(s stmt.Statement) bool {
 	var es []stmt.Expression
 	where, subs := whereOf(s)

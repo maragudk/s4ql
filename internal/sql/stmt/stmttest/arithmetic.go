@@ -579,7 +579,8 @@ var EvaluationKinds = []error{expr.ErrOverflow, expr.ErrDivisionByZero, expr.Err
 func Quirk(n stmt.Expression, kind error, args []any) (string, []any) {
 	if n.Kind == stmt.ExprCall && n.Function == stmt.FuncRandomblob && kind == expr.ErrRandomLength {
 		length, lengthArgs := ExpressionText(n.Operands[0], args)
-		return "(" + length + ") is null or (" + length + ") < 1", slices.Concat(lengthArgs, lengthArgs)
+		// In parentheses, so that it stays one condition beside others.
+		return "((" + length + ") is null or (" + length + ") < 1)", slices.Concat(lengthArgs, lengthArgs)
 	}
 	switch n.Kind {
 	case stmt.ExprNegate, stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide:
