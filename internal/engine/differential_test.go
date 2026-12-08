@@ -4887,6 +4887,11 @@ func TestDifferential_plantedBugs(t *testing.T) {
 		{"copyAcross", stmttest.Arithmetic, 1, nil, 0},
 		{"constantsServeNothing", stmttest.Arithmetic, 4, []string{"and the model chooses"}, 0},
 		{"copySelf", stmttest.Arithmetic, 1, nil, 0},
+		// A comparison with randomblob that serves the access, as a constant, which the simulation finds
+		// only by the error of a length where no row reaches the call: here the model of the access finds
+		// it too, by pair.checkAccess, in 7 of the 12 of 30 sequences that found it on 2026-12-08, and the
+		// others by that error.
+		{"randomServes", stmttest.Computed, 2, []string{"and the model chooses", "which SQLite's result of its operator justifies it for no row", "by the rules of order the statement fails nowhere"}, 0},
 	} {
 		t.Run(b.name, func(t *testing.T) {
 			// own is the number of the sequences that find the bug by its own failure.

@@ -331,6 +331,10 @@ func (u *upsert) run(ctx context.Context) (int64, error) {
 		return 0, internalError("the row of a key that an upsert did not insert is gone")
 	}
 	proposed := row
+	if u.bugs.excludedNoDefault {
+		// The planted bug: excluded.c of a column whose default the insert computed is NULL.
+		proposed = proposedWithoutDefaults(row, u.defaults)
+	}
 	if u.bugs.excludedOld {
 		// The planted bug: excluded.c is the column of the row of the table.
 		proposed = old

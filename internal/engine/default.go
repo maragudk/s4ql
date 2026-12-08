@@ -248,12 +248,21 @@ func (i *insert) compute() error {
 				if err != nil {
 					return err
 				}
+				if i.operandsReversed {
+					// The planted bug.
+					e = reversedOperands(e)
+				}
 				if bound[position], err = bindExpression(i.table, e, nil, i.limit, i.env); err != nil {
 					return i.defaultError(position, err)
 				}
 				nullable[position] = callsStrftime(e)
 			}
 			v, err := bound[position].Eval(nil)
+			if err != nil && i.defaultErrorNull && errors.Is(err, expr.ErrEvaluation) && !errors.Is(err, expr.ErrTooLong) {
+				// The planted bug: NULL in place of the evaluation error.
+				row[position] = null()
+				continue
+			}
 			if err != nil {
 				return i.defaultError(position, fromExpr(err))
 			}
