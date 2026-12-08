@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sqlite/faultvfs"
 	"maragu.dev/s4ql/internal/store"
 )
 
@@ -599,6 +601,74 @@ func TestReplay(t *testing.T) {
 			}
 			is.Equal(t, 1000, rows)
 			is.NotError(t, r.Close(t.Context()))
+		})
+	})
+
+	// Found by seed 268 of the planted bug scanEndsAtError of TestSimulation_plantedBugs on
+	// 2026-12-08: SQLite's rollback of a replay whose commit object broke off reads again the first
+	// page of the cache, which the replay changed and the B-tree holds, and gives no error when that
+	// read fails, as for a caller's rollback in TestTx_readFails. The pager goes into its error state
+	// and drops its page cache before the next transaction, so the replay that follows on the same
+	// connection applies the commit object onto the cache as it was committed.
+	t.Run("should keep nothing of a commit object that breaks off when a read of the rollback fails, which SQLite does not report, and apply it when it comes whole", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			vfs, err := faultvfs.New()
+			is.NotError(t, err)
+			l := newHandLog(t, w)
+			l.base()
+			l.commit(func(cw *format.CommitWriter) {
+				is.NotError(t, cw.CreateTable(tableOf("t3", 1, "k", "v")))
+				for i := range 1000 {
+					is.NotError(t, cw.UpsertRow("t3", []uint32{0, 1}, row(i, i)))
+				}
+			})
+			l.publish()
+			s := newScriptStore(w.client())
+			// The walk back through the log reads the three commit objects, and the first two are
+			// applied whole. The download to apply the third breaks off in the middle of its rows, and
+			// the next one is whole.
+			s.on("get", "commits/", pass, 5)
+			s.on("get", "commits/", breakOff, 1)
+			o := core.Options{}
+			o.VFS = vfs.Name()
+			var rollbacks int
+			var rollbackErr error
+			o.WrapReplayRollbacks(func(ctx context.Context, d *core.DB, rollback func() error) {
+				rollbacks++
+				vfs.Fail(faultvfs.Fault{Ops: faultvfs.Read, Files: faultvfs.MainDB | faultvfs.WAL, Times: 1})
+				rollbackErr = rollback()
+				vfs.Fail(faultvfs.Fault{})
+			})
+			d := w.openOn(t, "a", s, o)
+			is.NotError(t, d.Wait(t.Context()))
+
+			is.Equal(t, 1, rollbacks)
+			is.NotError(t, rollbackErr)
+			is.Equal(t, 1, vfs.Failures(), "no read of the rollback failed")
+			is.True(t, !isDone(d), "the instance stopped")
+			want := baseState + "\nt3(k*0,v): " + strings.Join(func() []string {
+				var rows []string
+				for i := range 1000 {
+					rows = append(rows, fmt.Sprint(i, ",", i))
+				}
+				return rows
+			}(), " | ")
+			is.Equal(t, want, read(t, d))
+
+			// The write connection, whose pager went into its error state, reads the tables and their
+			// rows as the log has them too.
+			tx, err := d.Begin(t.Context())
+			is.NotError(t, err)
+			state, err := dump(t.Context(), tx)
+			is.NotError(t, err)
+			is.Equal(t, want, show(state))
+			is.NotError(t, tx.Rollback(t.Context()))
+			is.NotError(t, d.Close(t.Context()))
+			position, state, err := cacheDump(filepath.Join(w.dir, "a.db"))
+			is.NotError(t, err)
+			is.Equal(t, l.head, position)
+			is.Equal(t, want, show(state))
+			is.NotError(t, vfs.Close())
 		})
 	})
 

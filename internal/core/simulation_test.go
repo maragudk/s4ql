@@ -995,12 +995,40 @@ func (r *run) statement(ctx context.Context, n *node, tx *core.Tx, m *mtx) error
 
 // swallowed excuses the reads of the database d of n that failed since the disk of n had made the
 // given number of failures, in a call that rolled the transaction of the cache back and stopped
-// nothing. SQLite's rollback reads again pages that the transaction changed, and gives no error when
-// such a read fails, as TestTx_readFails shows: so such a read needs no stop.
-func (r *run) swallowed(ctx context.Context, n *node, d *core.DB, faults int) {
+// nothing, and reports whether it excused any. SQLite's rollback reads again pages that the
+// transaction changed, and gives no error when such a read fails, as TestTx_readFails shows: so such
+// a read needs no stop.
+func (r *run) swallowed(ctx context.Context, n *node, d *core.DB, faults int) bool {
 	if failed := n.faults() - faults; failed > 0 && d == n.current() && !isStopped(d) && n.armedKind() == "read" {
 		n.swallowed.Add(int64(failed))
 		r.c.world.Trace(ctx, "the rollback of SQLite swallowed the failed read of %v", n.name)
+		return true
+	}
+	return false
+}
+
+// replayRollback is the rollback of the transaction of the cache of n by a replay of its database d
+// that failed, as a catch-up does after a download of a commit object broke off. A read that fails
+// inside it is excused as [run.swallowed] excuses that of a caller's rollback, when the rollback
+// gives no error, since SQLite reports no such read here either, as TestReplay shows. The cache must
+// then be at a position that the log holds, with what the log holds there.
+func (r *run) replayRollback(ctx context.Context, n *node, d *core.DB, rollback func() error) {
+	faults := n.faults()
+	if err := rollback(); err != nil || !r.swallowed(ctx, n, d, faults) {
+		return
+	}
+	r.c.world.Trace(ctx, "the failed read of %v was in the rollback of a replay", n.name)
+	position, state, err := cacheDump(n.path)
+	if err != nil {
+		r.o.violate(ctx, r.c.world, "the cache of %v after a replay's rollback that swallowed a failed read: %v", n.name, err)
+		return
+	}
+	commit, want, ok := r.model.at(position)
+	switch {
+	case !ok:
+		r.o.violate(ctx, r.c.world, "the cache of %v is at the position %v after a replay's rollback that swallowed a failed read, which the log does not hold", n.name, short(position))
+	case show(state) != want.text():
+		r.o.violate(ctx, r.c.world, "the cache of %v holds at commit %v the state %q after a replay's rollback that swallowed a failed read, and the log has %q", n.name, commit, show(state), want.text())
 	}
 }
 
@@ -1482,6 +1510,9 @@ func (r *run) start(ctx context.Context, name, path string) (*node, []host.Task)
 		n.options.VFS = vfs.Name()
 		n.options.SyncOn()
 		n.options.CheckpointAfter(4)
+		n.options.WrapReplayRollbacks(func(ctx context.Context, d *core.DB, rollback func() error) {
+			r.replayRollback(ctx, n, d, rollback)
+		})
 	}
 	if w.diskFaults > 0 {
 		n.spools = failSpools(&n.options)
