@@ -1,0 +1,2 @@
+go test fuzz v1
+string("SELECT EXISTS (SELECT k FROM u WHERE x IN (?, y+?)) AS e FROM t ORDER BY e")

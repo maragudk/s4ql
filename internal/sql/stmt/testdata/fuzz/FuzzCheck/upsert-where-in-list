@@ -1,0 +1,2 @@
+go test fuzz v1
+string("insert into t (k) values (1) on conflict (k) do update set v = 1 where excluded.v not in (b+1, ?) returning k")

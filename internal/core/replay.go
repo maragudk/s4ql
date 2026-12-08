@@ -40,7 +40,8 @@ func (c *countingReader) Read(p []byte) (int, error) {
 // no SQL but its own.
 //
 // The commit object must be the one after the position of the cache: its parent is that position.
-// It calls tick, if it is not nil, before each change, and stops with its error.
+// It calls tick, if it is not nil, before each change, and stops with its error. It rolls back
+// through wrapRollback, if it is not nil, which must call the rollback that it is given once.
 //
 // Its error wraps [format.ErrNewerVersion], [format.ErrMalformed], or [format.ErrNameMismatch] as
 // the reader reports them; [errCacheMoved] for a commit object whose parent is not the position of
@@ -53,7 +54,7 @@ func (c *countingReader) Read(p []byte) (int, error) {
 // up to the parent, so such a commit object is wrong, and applying a part of it would leave the
 // cache in a state that the log never had. An error of body, of tick, or of the cache is passed on
 // as it is. After any error, the cache is as it was.
-func replay(c *conn, name format.Name, body io.Reader, tick func() error, bugs bugs) (done replayed, err error) {
+func replay(c *conn, name format.Name, body io.Reader, tick func() error, bugs bugs, wrapRollback func(rollback func() error)) (done replayed, err error) {
 	counted := &countingReader{r: body}
 	r := format.NewCommitReader(counted, name)
 	// ticked is whether tick ended the replay, and not the commit object.
@@ -73,7 +74,16 @@ func replay(c *conn, name format.Name, body io.Reader, tick func() error, bugs b
 			_ = c.c.Exec("commit")
 			return
 		}
-		_ = c.c.Exec("rollback")
+		// The error of the rollback is ignored. A rollback, which no context interrupts, fails only
+		// where SQLite has ended the transaction already, or cannot prepare it, when the begin of the
+		// next replay fails and applies nothing. SQLite gives no error for a read inside its rollback
+		// that fails, and the next transaction reads the cache as it was committed.
+		rollback := func() error { return c.c.Exec("rollback") }
+		if wrapRollback != nil {
+			wrapRollback(rollback)
+			return
+		}
+		_ = rollback()
 	}()
 
 	position, err := c.position()
