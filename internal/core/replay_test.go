@@ -605,58 +605,72 @@ func TestReplay(t *testing.T) {
 	})
 
 	// Found by seed 268 of the planted bug scanEndsAtError of TestSimulation_plantedBugs on
-	// 2026-12-08: SQLite's rollback of a replay whose commit object broke off reads again the first
-	// page of the cache, which the replay changed and the B-tree holds, and gives no error when that
-	// read fails, as for a caller's rollback in TestTx_readFails. The pager goes into its error state
-	// and drops its page cache before the next transaction, so the replay that follows on the same
-	// connection applies the commit object onto the cache as it was committed.
+	// 2026-12-08: SQLite gives no error for a read inside its rollback of a replay whose commit object
+	// broke off that fails, as for a caller's rollback in TestTx_readFails, and the replay that
+	// follows on the same connection applies the commit object onto the cache as it was committed.
 	t.Run("should keep nothing of a commit object that breaks off when a read of the rollback fails, which SQLite does not report, and apply it when it comes whole", func(t *testing.T) {
 		bubble(t, func(t *testing.T, w *world) {
 			vfs, err := faultvfs.New()
 			is.NotError(t, err)
 			l := newHandLog(t, w)
 			l.base()
+			parent := l.head
+			// The rows of t3 are one record of about a quarter of the commit object, which the replay
+			// applies before the commit object breaks off in the middle of the rows of t4.
+			rows := func(n int) string {
+				var rows []string
+				for i := range n {
+					rows = append(rows, fmt.Sprint(i, ",", i))
+				}
+				return strings.Join(rows, " | ")
+			}
 			l.commit(func(cw *format.CommitWriter) {
 				is.NotError(t, cw.CreateTable(tableOf("t3", 1, "k", "v")))
 				for i := range 1000 {
 					is.NotError(t, cw.UpsertRow("t3", []uint32{0, 1}, row(i, i)))
 				}
+				is.NotError(t, cw.CreateTable(tableOf("t4", 1, "k", "v")))
+				for i := range 3000 {
+					is.NotError(t, cw.UpsertRow("t4", []uint32{0, 1}, row(i, i)))
+				}
 			})
 			l.publish()
 			s := newScriptStore(w.client())
 			// The walk back through the log reads the three commit objects, and the first two are
-			// applied whole. The download to apply the third breaks off in the middle of its rows, and
-			// the next one is whole.
+			// applied whole. The download to apply the third breaks off, and the next one is whole.
 			s.on("get", "commits/", pass, 5)
 			s.on("get", "commits/", breakOff, 1)
 			o := core.Options{}
 			o.VFS = vfs.Name()
 			var rollbacks int
-			var rollbackErr error
+			var rollbackErr, dumpErr error
+			var rolledBackTo format.Name
+			var rolledBack map[string][]string
 			o.WrapReplayRollbacks(func(ctx context.Context, d *core.DB, rollback func() error) {
 				rollbacks++
 				vfs.Fail(faultvfs.Fault{Ops: faultvfs.Read, Files: faultvfs.MainDB | faultvfs.WAL, Times: 1})
 				rollbackErr = rollback()
 				vfs.Fail(faultvfs.Fault{})
+				rolledBackTo, rolledBack, dumpErr = cacheDump(filepath.Join(w.dir, "a.db"))
 			})
 			d := w.openOn(t, "a", s, o)
-			is.NotError(t, d.Wait(t.Context()))
+			// A replay that could not begin again would be tried for ever.
+			ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+			defer cancel()
+			is.NotError(t, d.Wait(ctx))
 
 			is.Equal(t, 1, rollbacks)
 			is.NotError(t, rollbackErr)
 			is.Equal(t, 1, vfs.Failures(), "no read of the rollback failed")
+			is.NotError(t, dumpErr)
+			is.Equal(t, parent, rolledBackTo)
+			is.Equal(t, baseState, show(rolledBack))
 			is.True(t, !isDone(d), "the instance stopped")
-			want := baseState + "\nt3(k*0,v): " + strings.Join(func() []string {
-				var rows []string
-				for i := range 1000 {
-					rows = append(rows, fmt.Sprint(i, ",", i))
-				}
-				return rows
-			}(), " | ")
+			want := baseState + "\nt3(k*0,v): " + rows(1000) + "\nt4(k*0,v): " + rows(3000)
 			is.Equal(t, want, read(t, d))
 
-			// The write connection, whose pager went into its error state, reads the tables and their
-			// rows as the log has them too.
+			// The write connection, whose rollback failed the read, reads the tables and their rows as
+			// the log has them too.
 			tx, err := d.Begin(t.Context())
 			is.NotError(t, err)
 			state, err := dump(t.Context(), tx)
