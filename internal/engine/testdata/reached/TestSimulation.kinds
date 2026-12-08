@@ -300,3 +300,21 @@
 4	statements of the select list of their own in the log, checked by the rules
 64	statements of the select list of their own refused or failed, checked by the rules
 112	statements of the select list refused or failed in a transaction, checked by the rules
+# The values that a statement computes as it runs: a default that is an expression, which an
+# insert that leaves its column out computes, and randomblob in SET and in WHERE, each a third of
+# its total on 2026-12-08.
+21	create tables with a default expression in the log
+18	commits of an insert that computed a default expression
+2	inserts with an evaluation error of a default: s4ql: integer overflow
+5	inserts with an evaluation error of a default: s4ql: division by zero
+1	inserts with an evaluation error of a default: s4ql: real result that is not finite
+2	inserts with an evaluation error of a default: s4ql: length of randomblob that is NULL or below 1
+15	inserts that compute a default judged by the rules
+8	statements with randomblob in SET that found rows
+11	statements with randomblob in SET that found no row
+2	statements with randomblob in SET that failed: s4ql: length of randomblob that is NULL or below 1
+6	statements with randomblob in WHERE that found rows
+37	statements with randomblob in WHERE that found no row
+2	statements with randomblob in WHERE that failed: s4ql: length of randomblob that is NULL or below 1
+12	statements with randomblob in SET refused for the type
+27	statements with randomblob in WHERE refused for the type

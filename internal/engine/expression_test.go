@@ -1819,6 +1819,7 @@ func (p *pair) reachOfText(c stmttest.Call, s stmt.Statement, args []any, got an
 				of, inner = subs[site.Sub-1].Table, nil
 			}
 			rows, bound := stmttest.SelectText(&stmt.Select{Table: of, Where: stmttest.SiteGuard(s, site), Subqueries: inner}, args, "")
+			rows, _ = stmttest.Unserved(rows)
 			seen := map[string]bool{}
 			for _, n := range stmttest.Operators(site.Root) {
 				measured := n
@@ -2713,6 +2714,8 @@ func (p *pair) partTooLong(s stmt.Statement, args []any) bool {
 			of, inner, guard = subs[site.Sub-1].Table, nil, stmttest.SiteGuard(s, site)
 		}
 		rows, bound := stmttest.SelectText(&stmt.Select{Table: of, Where: guard, Subqueries: inner}, args, "")
+		// For s4ql's order, as [oracle.run] runs a statement, which the query around it would hide.
+		rows, _ = stmttest.Unserved(rows)
 		if a := o.unlimited(t, "select count(*) from ("+rows+")", bound...); a.err == "" && len(a.rows) == 1 && a.rows[0] == "0" {
 			return true
 		}
@@ -2741,6 +2744,8 @@ func (p *pair) noneUnlimited(src string, args []any, query bool) bool {
 		return false
 	}
 	rows, bound := stmttest.SelectText(&stmt.Select{Table: table, Where: where, Subqueries: subqueriesIn(s)}, args, "")
+	// For s4ql's order, as [oracle.run] runs a statement, which the query around it would hide.
+	rows, _ = stmttest.Unserved(rows)
 	a := o.unlimited(t, "select count(*) from ("+rows+")", bound...)
 	return a.err == "" && len(a.rows) == 1 && a.rows[0] == "0"
 }
@@ -2808,6 +2813,8 @@ func (p *pair) textTooLongWithin(s stmt.Statement, args []any, access []stmt.Con
 			of, inner, guard = subs[site.Sub-1].Table, nil, stmttest.SiteGuard(s, site)
 		}
 		rows, bound := stmttest.SelectText(&stmt.Select{Table: of, Where: guard, Subqueries: inner}, args, "")
+		// For s4ql's order, as [oracle.run] runs a statement, which the query around it would hide.
+		rows, _ = stmttest.Unserved(rows)
 		if a := o.unlimited(t, "select 1 from ("+rows+") limit 1", bound...); a.err != "" || len(a.rows) == 0 {
 			continue
 		}
@@ -4300,6 +4307,127 @@ func TestEngine_randomblob(t *testing.T) {
 			is.Equal(t, evaluationError, i.exec("update t set b = randomblob(4) where k = 9223372036854775807 + k").err)
 			drawn(0, 0, "a refused statement, one with the wrong arguments, and one that fails before a row")
 		}
+	})
+
+	t.Run("should give a length past the limit in a comparison of the key or of an index only where a row reaches it, where SQLite's plan computes it once as the bound of its search", func(t *testing.T) {
+		d := newDuo(t, 1000,
+			"create table t (k text primary key, a text, b blob, n int) strict, without rowid",
+			"create index t_a on t (a)",
+			"create table bb (k blob primary key) strict, without rowid",
+		)
+		type form struct {
+			src  string
+			args []any
+		}
+		// bound runs f, whose value SQLite's plan computes once as the bound of a search of the key or
+		// of t_a, which is (a, k), before any row, where no row reaches the call: s4ql and SQLite for
+		// s4ql's order give no error, and SQLite as written gives `string or blob too big`.
+		bound := func(f form) {
+			t.Helper()
+			d.run(f.src, f.args...).ok()
+			is.Equal(t, tooBig, d.o.runAsWritten(t, f.src, oracleArgs(f.args)...).err, "SQLite as written: "+f.src)
+		}
+		// On empty tables.
+		for _, f := range []form{
+			{src: "select * from t where k > hex(randomblob(1000))"},
+			{src: "select * from t where hex(randomblob(?)) <= k", args: []any{int64(600)}},
+			{src: "select k from t where a = hex(randomblob(600))"},
+			{src: "select k from t where a = 'q' and k > 'x' || lower(hex(randomblob(?)))", args: []any{int64(500)}},
+			{src: "select * from bb where k = randomblob(1001)"},
+			{src: "select * from bb where randomblob(?) < k", args: []any{int64(1001)}},
+			{src: "update t set n = 1 where k = hex(randomblob(600))"},
+			{src: "update t set b = randomblob(4) where a = 'q' and k >= hex(randomblob(600))"},
+			{src: "update t set k = hex(randomblob(2)) where k = hex(randomblob(?))", args: []any{int64(600)}},
+			{src: "delete from t where k >= hex(randomblob(600))"},
+			{src: "delete from bb where k <> x'00' and k = randomblob(1001)"},
+		} {
+			bound(f)
+		}
+		// SQLite as written gives no error for these either: it computes a value of SET, a comparison
+		// of a column of neither the key nor an index, and one of an expression of the column for each
+		// row; and of a length that is NULL or below 1, which it may still compute once as the bound of
+		// its search, it makes a blob of one byte, which fails nowhere, where s4ql gives an evaluation
+		// error for each row that reaches it.
+		perRow := []form{
+			{src: "update t set b = randomblob(1001) where k = 'z'"},
+			{src: "select * from t where b = randomblob(1001)"},
+			{src: "select * from bb where hex(k) = hex(randomblob(600))"},
+			{src: "select * from bb where k = randomblob(?)", args: []any{nil}},
+			{src: "select * from bb where k = randomblob(?)", args: []any{int64(0)}},
+			{src: "select * from bb where randomblob(1 - ?) >= k", args: []any{int64(3)}},
+		}
+		for _, f := range perRow {
+			d.run(f.src, f.args...).ok()
+			is.Equal(t, "", d.o.runAsWritten(t, f.src, oracleArgs(f.args)...).err, "SQLite as written: "+f.src)
+		}
+
+		// On rows that the conditions before the call, or the access of s4ql, keep from it.
+		d.run("insert into t values ('a', 'b', x'01', 1)").ok()
+		d.run("insert into t values ('b', 'c', x'02', 2)").ok()
+		for _, f := range []form{
+			{src: "select k from t where a = 'q' and k > 'x' || lower(hex(randomblob(?)))", args: []any{int64(500)}},
+			{src: "select * from t where k >= hex(randomblob(1000)) and k < 'a'"},
+			{src: "select * from t where k < 'a' and hex(randomblob(1000)) < k"},
+			// The end of the search by t_a, which SQLite computes once its seek lands on the entry of
+			// a = 'b', outside the range.
+			{src: "select k from t where a = 'a' and k < hex(randomblob(600))"},
+			{src: "update t set b = randomblob(4) where a = 'q' and k >= hex(randomblob(600))"},
+			{src: "delete from t where k > hex(randomblob(600)) and k < 'a'"},
+		} {
+			bound(f)
+		}
+		d.run("update t set b = randomblob(1001) where k = 'z'").ok()
+		d.same()
+
+		// Where a row reaches the call, s4ql and SQLite fail alike, as written and for s4ql's order.
+		for _, f := range []form{
+			{src: "select * from t where k > hex(randomblob(1000))"},
+			{src: "select k from t where a = 'b' and k >= hex(randomblob(600))"},
+			{src: "update t set n = 1 where k = hex(randomblob(600))"},
+			{src: "delete from t where hex(randomblob(?)) <> k", args: []any{int64(600)}},
+		} {
+			d.run(f.src, f.args...).is(tooBig)
+			is.Equal(t, tooBig, d.o.runAsWritten(t, f.src, oracleArgs(f.args)...).err, f.src)
+		}
+		d.run("insert into bb values (x'01')").ok()
+		for _, f := range perRow[3:] {
+			is.Equal(t, evaluationError, d.i.queryValues(f.src, values(f.args)).err, f.src)
+		}
+		d.same()
+
+		// + drops the affinity of the column, which would convert only a value of another class than the
+		// column's, and s4ql refuses those.
+		for _, src := range []string{
+			"select * from t where n = hex(randomblob(2))",
+			"select * from t where n > randomblob(2)",
+			"select * from t where a >= randomblob(2)",
+			"delete from t where b = hex(randomblob(2))",
+		} {
+			d.run(src).is("not supported")
+		}
+	})
+
+	t.Run("should judge an update whose WHERE compares the key with randomblob by the order in which SQLite changes its rows for s4ql's order", func(t *testing.T) {
+		i := newInstance(t, engine.Options{})
+		y := tally{}
+		p := newPair(t, i, y)
+		for _, src := range []string{
+			"create table t (k text primary key, a int, x int not null, y int not null, nx int, ny int) strict, without rowid",
+			"create index ia on t (a)",
+			"insert into t values ('p', 20, 1, 1, null, 1)",
+			"insert into t values ('q', 10, 1, 1, 1, null)",
+		} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src}), src)
+		}
+		// Without the comparison for its search, SQLite's plan reads the rows by ia, where the row of
+		// k = 'q' fails first, at y; in the order of the key, the row of k = 'p' fails first, at x.
+		for _, src := range []string{
+			"update t set x = nx, y = ny where k > hex(randomblob(2))",
+			"update t set x = nx, y = ny where hex(randomblob(2)) < k",
+		} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src}), src)
+		}
+		is.Equal(t, 2, y["excused: "+excusedPlannerOrder])
 	})
 
 	t.Run("should run an update that draws in SQLite's order, once, without a replay, and take it back where it fails", func(t *testing.T) {

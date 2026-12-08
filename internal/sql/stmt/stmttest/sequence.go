@@ -75,8 +75,8 @@ type Sequence struct {
 	step uint64
 	// The streams of the areas that start anew at each statement, as [stepStream] says. The stream
 	// of an area that is off in the profile panics at a draw.
-	rPlan, rTables, rInserts, rSelects, rChanges, rIndexes, rDefaults, rArguments, rOthers, rOrder, rReturning, rSubquery, rArithmetic, rSeveral, rTextFunctions, rUpserts, rSelectList Rand
-	g                                                                                                                                                                                   *Generator
+	rPlan, rTables, rInserts, rSelects, rChanges, rIndexes, rDefaults, rArguments, rOthers, rOrder, rReturning, rSubquery, rArithmetic, rSeveral, rTextFunctions, rUpserts, rSelectList, rRandom Rand
+	g                                                                                                                                                                                            *Generator
 	// upserting is set by [Sequence.upsertKey] for an insert that is an upsert, and
 	// [Sequence.conflict] clears it when it gives the clause.
 	upserting bool
@@ -111,13 +111,16 @@ type Sequence struct {
 	// clears it first.
 	failingRow bool
 	// again is the last call of a select, an update, or a delete with a subquery, for
-	// [Profile.Again], or nil, and limits are the numbers from 1 of the parameters of its LIMITs, of
-	// the select and of its subqueries.
-	again  *Call
-	limits []int
+	// [Profile.Again], or nil, limits are the numbers from 1 of the parameters of its LIMITs, of the
+	// select and of its subqueries, and lengths those of its lengths of randomblob, as
+	// [RandomLengths] gives them.
+	again   *Call
+	limits  []int
+	lengths []int
 	// textAgain is the last call of a select, an update, or a delete with text, for
 	// [Profile.TextAgain], or nil, and textLimits are the numbers from 1 of the parameters of its
-	// LIMITs, of the select and of its subqueries.
+	// LIMITs, of the select and of its subqueries, and of its lengths of randomblob, which a run
+	// again keeps.
 	textAgain  *Call
 	textLimits []int
 	// textEdges are the edges of the length limit that the statement that the sequence writes has a
@@ -340,6 +343,7 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	q.rIndexes, q.rDefaults, q.rArguments, q.rOthers = q.stream(areaIndexes), q.stream(areaDefaults), q.stream(areaArguments), q.stream(areaOthers)
 	q.rOrder, q.rReturning, q.rSubquery, q.rArithmetic = q.stream(areaOrder), q.stream(areaReturning), q.stream(areaSubquery), q.stream(areaArithmetic)
 	q.rSeveral, q.rTextFunctions, q.rUpserts, q.rSelectList = q.stream(areaSeveral), q.stream(areaTextFunctions), q.stream(areaUpserts), q.stream(areaSelectList)
+	q.rRandom = q.stream(areaRandom)
 	r := q.entity(areaNames, "")
 	tableNames, columnNames := common[0], common[1]
 	for range max(1+r.IntN(2), p.TableNames) {
@@ -398,6 +402,11 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	if p.on(areaTextFunctions) {
 		// After the hooks of arithmetic, whose conditions and assignments the hooks of text leave.
 		q.textHooks()
+	}
+	if p.on(areaRandom) {
+		// After the hooks of arithmetic and of text, whose conditions and assignments the hooks of
+		// randomblob leave.
+		q.randomHooks()
 	}
 	if p.on(areaUpserts) {
 		q.g.Conflict = q.conflict
@@ -458,12 +467,22 @@ func (q *Sequence) shapeOf(table stmt.Name) []stmt.Column {
 		for i := range shape {
 			switch {
 			case first && i == 0, first && i < len(shape)-1 && d.IntN(2) == 0, !first && (defaults == 1 || defaults == 2 && d.IntN(2) == 0):
-				shape[i].Default.Value = q.defaultOf(d, shape[i].Type)
+				shape[i].Default = q.defaultFor(d, shape[i].Type)
 			}
 		}
 	}
 	q.shapes[name] = shape
 	return shape
+}
+
+// defaultFor a column of the type t, drawn from r: with [Profile.DefaultExpressions], one time in
+// DefaultExpressions an expression in parentheses, as [Sequence.defaultExpression] draws it, and
+// otherwise the literal of [Sequence.defaultOf].
+func (q *Sequence) defaultFor(r Rand, t stmt.Type) stmt.Default {
+	if q.profile.DefaultExpressions > 0 && r.IntN(q.profile.DefaultExpressions) == 0 {
+		return stmt.Default{Expression: q.defaultExpression(r, t)}
+	}
+	return stmt.Default{Value: q.defaultOf(r, t)}
 }
 
 // defaultOf a column of the type t, for its DEFAULT: NULL one time in six, also for the key and a
@@ -556,7 +575,7 @@ func (q *Sequence) create(table stmt.Name) []stmt.Column {
 		for i := range columns {
 			columns[i] = stmt.Column{Name: stmt.Name{Raw: q.columns[r.IntN(len(q.columns))]}, Type: anyType(r), PrimaryKey: i == key, NotNull: r.IntN(2) == 0}
 			if q.profile.Defaults > 0 && d.IntN(4) == 0 {
-				columns[i].Default.Value = q.defaultOf(d, columns[i].Type)
+				columns[i].Default = q.defaultFor(d, columns[i].Type)
 			}
 		}
 		return columns
@@ -576,18 +595,18 @@ func (q *Sequence) create(table stmt.Name) []stmt.Column {
 		c.Name = stmt.Name{Raw: q.spell(r, c.Name.Value)}
 		if i == retyped {
 			c.Type = anyType(r)
-			if _, null := c.Default.Value.(stmt.Null); c.Default.Value != nil && !null {
+			if _, null := c.Default.Value.(stmt.Null); c.Default.Present() && !null {
 				// A default of another type than its column is not supported.
-				c.Default.Value = q.defaultOf(d, c.Type)
+				c.Default = q.defaultFor(d, c.Type)
 			}
 		}
 		if i == renulled {
 			c.NotNull = !c.NotNull
 		}
 		if i == redefaulted {
-			c.Default.Value = nil
+			c.Default = stmt.Default{}
 			if d.IntN(3) != 0 {
-				c.Default.Value = q.defaultOf(d, c.Type)
+				c.Default = q.defaultFor(d, c.Type)
 			}
 		}
 		columns = append(columns, c)
@@ -627,7 +646,7 @@ func (q *Sequence) insert(table stmt.Name) ([]string, []stmt.Value) {
 			switch {
 			case !c.PrimaryKey && !c.NotNull && r.IntN(3) == 0:
 				return true
-			case c.Default.Value == nil:
+			case !c.Default.Present():
 				return false
 			case c.PrimaryKey && q.profile.KeyLeftOut > 0 && r.IntN(q.profile.KeyLeftOut) == 0:
 				return true
@@ -2637,8 +2656,8 @@ func (q *Sequence) next() Call {
 	p := q.profile
 	if p.on(areaSubquery) && p.Again > 0 && q.again != nil && q.rSubquery.IntN(p.Again) == 0 {
 		// The text of an earlier statement with a subquery again, as a prepared statement runs, with
-		// each argument the same one time in two and otherwise another of its Go type, and for a LIMIT
-		// an integer from 0 to 4, which s4ql takes.
+		// each argument the same one time in two and otherwise another of its Go type, for a LIMIT
+		// an integer from 0 to 4, which s4ql takes, and for a length of randomblob the same.
 		r := q.rSubquery
 		c := *q.again
 		c.Args, c.TextEdges = slices.Clone(c.Args), nil
@@ -2650,13 +2669,17 @@ func (q *Sequence) next() Call {
 				c.Args[i] = int64(r.IntN(5))
 				continue
 			}
+			if slices.Contains(q.lengths, i+1) {
+				continue
+			}
 			c.Args[i] = q.like(r, a)
 		}
 		return c
 	}
 	if p.on(areaTextFunctions) && p.TextAgain > 0 && q.textAgain != nil && q.rTextFunctions.IntN(p.TextAgain) == 0 {
 		// The text of an earlier statement with text again, as a prepared statement runs, with each
-		// argument the same one time in two and otherwise another, but for a LIMIT.
+		// argument the same one time in two and otherwise another, but for a LIMIT and a length of
+		// randomblob.
 		r := q.rTextFunctions
 		c := *q.textAgain
 		c.Args, c.TextEdges = slices.Clone(c.Args), nil
@@ -2692,6 +2715,12 @@ func (q *Sequence) next() Call {
 		}
 		c.Query = r.IntN(2) == 0
 		return c
+	}
+	if p.on(areaRandom) && q.rRandom.IntN(8*p.Random) == 0 {
+		// A text that the statement pass refuses for its randomblob.
+		r := q.rRandom
+		form := RandomRefused[r.IntN(len(RandomRefused))]
+		return Call{Src: fmt.Sprintf(form, q.tables[r.IntN(len(q.tables))], q.columns[r.IntN(len(q.columns))]), Query: r.IntN(2) == 0}
 	}
 	if p.Others > 0 && q.rOthers.IntN(p.Others) == 0 {
 		r := q.rOthers
@@ -2760,10 +2789,10 @@ func (q *Sequence) statement() Call {
 	// one time in eight, and every other statement through Query one time in eight.
 	c := Call{Src: src, Args: args, Query: (k == KindSelect || returns(s)) != (r.IntN(8) == 0), Supported: !q.refused, TextEdges: q.textEdges}
 	if p.on(areaTextFunctions) && hasText(s) {
-		q.textAgain, q.textLimits = &c, limitParameters(s)
+		q.textAgain, q.textLimits = &c, append(limitParameters(s), RandomLengths(s)...)
 	}
 	if subqueriesOf(s) != nil {
-		q.again, q.limits = &c, limitParameters(s)
+		q.again, q.limits, q.lengths = &c, limitParameters(s), RandomLengths(s)
 	}
 	return c
 }

@@ -1081,3 +1081,48 @@
 # selects without FROM stopped counting under "listed: rows" (they still count under "listed: a
 # select without FROM").
 58	reached: listed: rows
+# The values that a statement computes as it runs: a default that is an expression, which an
+# insert that leaves its column out computes, and randomblob in SET and in WHERE, each a third of
+# its total on 2026-12-08.
+55	reached: create table with a default expression on the key
+37	reached: create table with a default expression on a column that does not take NULL
+30	reached: create table with a default expression on a column that takes NULL
+74	reached: create table with a default expression of arithmetic
+5	reached: create table with a default expression of a concatenation
+6	reached: create table with a default expression that calls lower
+12	reached: create table with a default expression that calls hex
+11	reached: create table with a default expression that calls strftime
+30	reached: create table with a default expression that calls randomblob
+50	reached: insert that computes a default expression: ok
+3	reached: insert that computes a default expression: evaluation error: integer overflow
+1	reached: insert that computes a default expression: evaluation error: real result that is not finite
+6	reached: insert that computes a default expression that calls randomblob: evaluation error: length of randomblob that is NULL or below 1
+9	reached: insert that computes a default expression: a value of another type
+20	reached: insert that computes a default expression: fails with UNIQUE constraint failed
+2	reached: insert that computes a default expression: fails with string or blob too big
+2	reached: insert whose default expression gives NULL to a column that does not take NULL
+4	reached: insert that computes a default expression that calls strftime: ok
+23	reached: insert that computes a default expression that calls randomblob: ok
+16	reached: insert that computes the default expression of the key: ok
+5	reached: insert that computes the default expression of the key: fails with UNIQUE constraint failed
+3	reached: insert that computes the default expression of the key: evaluation error: integer overflow
+20	reached: insert through Query that computes a default expression: ok
+7	reached: upsert with DO NOTHING that computes a default expression: ok
+8	reached: upsert with DO UPDATE that computes a default expression: ok
+1	reached: upsert with DO NOTHING that computes a default expression: evaluation error: real result that is not finite
+1	reached: upsert with DO UPDATE that computes a default expression: evaluation error: integer overflow
+9	reached: update with randomblob in SET that changes several rows
+18	reached: update with randomblob in SET: ok, with rows
+16	reached: update with randomblob in SET: ok, without a row
+6	reached: update with randomblob in SET: evaluation error: length of randomblob that is NULL or below 1
+17	reached: update with randomblob in SET: a value of another type
+1	reached: update with randomblob in SET: fails with string or blob too big
+6	reached: select with randomblob in WHERE: ok, with rows
+26	reached: select with randomblob in WHERE: ok, without a row
+1	reached: select with randomblob in WHERE: evaluation error: length of randomblob that is NULL or below 1
+12	reached: select with randomblob in WHERE: a value of another type
+2	reached: update with randomblob in WHERE: ok, with rows
+1	reached: update with randomblob in WHERE: evaluation error: length of randomblob that is NULL or below 1
+2	reached: delete with randomblob in WHERE: ok, with rows
+1	reached: delete with randomblob in WHERE: evaluation error: length of randomblob that is NULL or below 1
+101	reached: text with random that s4ql does not support

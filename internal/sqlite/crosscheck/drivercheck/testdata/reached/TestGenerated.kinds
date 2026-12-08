@@ -736,3 +736,28 @@
 54	reached: listed: a prepared statement run again
 73	reached: listed: in a read-only transaction
 175	reached: listed: in a write transaction
+# The values that a statement computes as it runs: a default that is an expression, which an
+# insert that leaves its column out computes, and randomblob in SET and in WHERE, each a third of
+# its total on 2026-12-08.
+25	reached: create table with a default expression on the key ok
+32	reached: create table with a default expression on another column ok
+4	reached: create table with a default expression that calls strftime ok
+10	reached: create table with a default expression that calls randomblob ok
+16	reached: insert that computes a default expression: ok
+2	reached: insert that computes a default expression: evaluation error of a default: integer overflow
+1	reached: insert that computes a default expression: evaluation error of a default: real result that is not finite
+8	reached: insert that computes a default expression: a value of another type
+7	reached: insert that computes a default expression: UNIQUE constraint failed
+3	reached: insert that computes a default expression: attempt to write a readonly database
+1	reached: insert that computes a default expression that calls strftime: ok
+6	reached: insert that computes a default expression that calls randomblob: ok
+5	reached: insert that computes the default expression of the key: ok
+2	reached: upsert with DO NOTHING that computes a default expression: ok
+3	reached: upsert with DO UPDATE that computes a default expression: ok
+11	reached: update with randomblob in SET: ok
+1	reached: update with randomblob in SET: evaluation error: length of randomblob that is NULL or below 1
+6	reached: update with randomblob in SET: a value of another type
+8	reached: select with randomblob in WHERE: ok
+1	reached: select with randomblob in WHERE: evaluation error: length of randomblob that is NULL or below 1
+3	reached: update with randomblob in WHERE: ok
+7	reached: delete with randomblob in WHERE: ok

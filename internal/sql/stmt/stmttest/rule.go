@@ -706,7 +706,10 @@ func RowQueries(u *stmt.Update, key, order string, args []any) (found string, fo
 	conditions, bound := whereText(u.Where, u.Subqueries, args)
 	table := Quote(u.Table.Value)
 	sets, oneArgs := setText(u, args)
-	found = "create temp table s4ql_found as select " + Quote(key) + " as k from " + table + conditions + " order by " + order
+	// The select alone is a statement of the pass, so that it runs for s4ql's order, as [Unserved]
+	// writes it.
+	found, _ = Unserved("select " + Quote(key) + " as k from " + table + conditions + " order by " + order)
+	found = "create temp table s4ql_found as " + found
 	one = "update " + table + " set " + sets + " where " + Quote(key) + " = (select k from temp.s4ql_found order by rowid limit 1 offset ?)"
 	return found, bound, one, oneArgs
 }

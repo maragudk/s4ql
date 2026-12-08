@@ -372,9 +372,22 @@ func sqliteAnswer(t testing.TB, err error) answer {
 	return a
 }
 
-// run the statement of src, as sqlite3_prepare_v2 and sqlite3_step run it, with args bound to its
-// parameters by position: each an int64, a float64, a string, or a []byte.
+// run the statement of src for s4ql's order, as [stmttest.Unserved] writes it, so that a comparison
+// that calls randomblob serves SQLite's access no more than s4ql's, and computes its value for each
+// row that reaches it: as [oracle.runAsWritten] runs it, with the offset of an error in src.
 func (o *oracle) run(t testing.TB, src string, args ...any) answer {
+	t.Helper()
+	text, at := stmttest.Unserved(src)
+	a := o.runAsWritten(t, text, args...)
+	if a.offset > 0 {
+		a.offset = at(a.offset)
+	}
+	return a
+}
+
+// runAsWritten runs the statement of src, as sqlite3_prepare_v2 and sqlite3_step run it, with args
+// bound to its parameters by position: each an int64, a float64, a string, a []byte, or nil.
+func (o *oracle) runAsWritten(t testing.TB, src string, args ...any) answer {
 	t.Helper()
 	s, _, err := o.c.PrepareFirst(src)
 	if err != nil {
@@ -2761,6 +2774,12 @@ func (p *pair) reach(c stmttest.Call, got answer) {
 		p.evaluatedInTx = false
 	}
 	s, _ := stmt.Check(c.Src)
+	if p.y != nil {
+		// What a statement reaches of a default that is an expression and of randomblob is counted
+		// apart from the other kinds, also for an upsert and a statement with arithmetic.
+		p.reachComputed(c, s, got)
+		p.reachRandom(c, s, got)
+	}
 	if insert, ok := s.(*stmt.Insert); p.y != nil && ok && insert.Conflict.Present() {
 		// What an upsert reaches is counted as an upsert, by [pair.reachUpsert].
 		p.reachUpsert(c, insert, got)
@@ -4188,6 +4207,8 @@ func (p *pair) sqliteOrder(u *stmt.Update, args []any) (order, index string, ok 
 	}
 	table, _ := p.o.columns(t, u.Table.Value)
 	src, srcArgs := stmttest.UpdateText(u, args)
+	// The plan of the text that [oracle.run] runs, which explain query plan would hide from it.
+	src, _ = stmttest.Unserved(src)
 	plan := p.o.run(t, "explain query plan "+src, srcArgs...)
 	if plan.err != "" {
 		return "", "", false
@@ -4601,7 +4622,7 @@ func variantOf(seed uint64) (restarts bool, limit int) {
 // sequencesOf the profile p in a test that runs n sequences of each profile: n, twice as many of
 // the profiles of the updates and deletes, the indexes, the clauses of slice 10, the values on the
 // left, the ORDER BY, the RETURNING, the subqueries, the arithmetic, the several statements in one
-// Exec, the upserts, and the select list, whose kinds of outcome are the most and the rarest, and five
+// Exec, the upserts, the select list, and the computed values, whose kinds of outcome are the most and the rarest, and five
 // times as many of the mixed profile. The mixed profile is the only one in which every area meets
 // the others, such as a default with an index or a clause of slice 10 with a value on the left, and no tally of a focused profile
 // counts what only such a meeting reaches. With the default n, it runs 200 sequences, two thirds of
@@ -4611,7 +4632,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Mixed:
 		n *= 5
 	case stmttest.Changes, stmttest.Indexes, stmttest.Exists, stmttest.ValueFirst, stmttest.Order, stmttest.Returning, stmttest.Subquery, stmttest.Arithmetic, stmttest.Several, stmttest.TextFunctions,
-		stmttest.Upserts, stmttest.SelectList:
+		stmttest.Upserts, stmttest.SelectList, stmttest.Computed:
 		n *= 2
 	}
 	return uint64(n)

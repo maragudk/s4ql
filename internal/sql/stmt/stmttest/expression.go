@@ -231,15 +231,17 @@ const (
 	placeHex
 )
 
-// givenText writes the expression of text e that a hook gives, a concatenation, a call of lower or
-// hex, a column, or a value, at the place, after the arguments args: a column by the raw text of its
+// givenText writes the expression of text e that a hook gives, a concatenation, a call of lower,
+// hex, strftime, or randomblob, a column, or a value, at the place, after the arguments args. The
+// length of randomblob is written as [Generator.given] writes the root of an expression, and strftime
+// gets the time value 'now', in any case of its letters, one time in four. A column by the raw text of its
 // name; a value as [Generator.textValue] writes it; a concatenation with its right operand in
 // parentheses where it is a concatenation too, since || groups to the left, and one time in four
 // its left one; and a call by its name in any case of its letters, one time in eight in double
 // quotes, with or without a gap before its parenthesis, and never with parentheses around its
-// argument or around the call, which the pass refuses. Arithmetic inside text, which the pass
-// refuses, and a parameter, whose argument it does not know, panic. It gives the typed form of what it
-// writes and the arguments with those of its parameters.
+// argument or around the call, which the pass refuses. Arithmetic inside text but the length of
+// randomblob, which the pass refuses, and a parameter, whose argument it does not know, panic. It
+// gives the typed form of what it writes and the arguments with those of its parameters.
 func (g *Generator) givenText(e stmt.Expression, place int, args []any) (stmt.Expression, []any) {
 	start := g.b.Len()
 	switch e.Kind {
@@ -276,7 +278,20 @@ func (g *Generator) givenText(e stmt.Expression, place int, args []any) (stmt.Ex
 		if e.Function == stmt.FuncHex {
 			argument = placeHex
 		}
-		x, args := g.givenText(e.Operands[0], argument, args)
+		var x stmt.Expression
+		if e.Function == stmt.FuncRandomblob {
+			// The length is arithmetic of integers, written as the root of an expression is.
+			x, args = g.given(e.Operands[0], 0, false, args)
+		} else {
+			x, args = g.givenText(e.Operands[0], argument, args)
+		}
+		if e.Function == stmt.FuncStrftime && g.r.IntN(4) == 0 {
+			// The time value 'now', in any case of its letters, which the typed form leaves out.
+			g.gap(false)
+			g.punct(",")
+			g.gap(false)
+			g.b.WriteString("'" + randomCase(g.r, "now") + "'")
+		}
 		g.gap(false)
 		g.punct(")")
 		return stmt.Expression{Kind: stmt.ExprCall, Function: e.Function, Operands: []stmt.Expression{x}, Span: stmt.Span{Start: start, End: g.b.Len()}}, args
@@ -313,7 +328,11 @@ func (g *Generator) textValue(v stmt.Value, place int, args []any) (stmt.Express
 	case stmt.Text:
 		param = len(v) > 40
 	}
-	if param || g.Parameters > 0 && g.params.IntN(g.Parameters) == 0 {
+	if g.literals {
+		if param {
+			panic(fmt.Sprintf("stmttest: a value %#v in the expression of a DEFAULT, which only a parameter would write", v))
+		}
+	} else if param || g.Parameters > 0 && g.params.IntN(g.Parameters) == 0 {
 		g.punct("?")
 		return stmt.Expression{Kind: stmt.ExprParameter, Parameter: len(args) + 1, Span: stmt.Span{Start: at, End: at + 1}}, append(args, Argument(v))
 	}
@@ -410,7 +429,11 @@ func (g *Generator) givenValue(v stmt.Value, parent stmt.ExpressionKind, left bo
 	case stmt.Real:
 		param = param || parent == stmt.ExprDivide && !left && math.Abs(float64(v)) < 0x1p-1022
 	}
-	if param || g.Parameters > 0 && g.params.IntN(g.Parameters) == 0 {
+	if g.literals {
+		if param {
+			panic(fmt.Sprintf("stmttest: a value %#v in the expression of a DEFAULT, which only a parameter would write", v))
+		}
+	} else if param || g.Parameters > 0 && g.params.IntN(g.Parameters) == 0 {
 		g.punct("?")
 		return stmt.Expression{Kind: stmt.ExprParameter, Parameter: len(args) + 1, Span: stmt.Span{Start: at, End: at + 1}}, append(args, Argument(v))
 	}

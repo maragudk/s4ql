@@ -215,3 +215,10 @@
 17	reached: upsert on a conflict ok
 31	reached: upsert without a conflict ok
 7	reached: upsert do update on a conflict in a write transaction ok
+# The values that a statement computes as it runs: a default that is an expression, which an
+# insert that leaves its column out computes, and randomblob in SET and in WHERE, each a third of
+# its total on 2026-12-08.
+5	reached: insert that computes a default expression in a write transaction: ok
+4	reached: insert that computes a default expression in a read-only transaction: fails with attempt to write a readonly database
+5	reached: update with randomblob in SET: ok, with rows
+2	reached: select with randomblob in WHERE: ok, with rows

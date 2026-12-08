@@ -392,9 +392,11 @@ type run struct {
 	events map[string]int
 	// wide is the number of rows of tables of several columns in the log, nulls the number of NULL
 	// values in its rows, defaults the number of values in its rows that are the default of their
-	// column, NULL apart, and defaultTables the number of its create tables with a default, as
+	// column, NULL apart, defaultTables the number of its create tables with a default,
+	// expressionTables the number of those with a default that is an expression, and computedDefaults the
+	// number of its commits of an insert that leaves out a column whose default is an expression, as
 	// [run.verifyRows] counts them.
-	wide, nulls, defaults, defaultTables int
+	wide, nulls, defaults, defaultTables, expressionTables, computedDefaults int
 	// endedForLease are the numbers of the run's clock of events at which an instance ended a write
 	// transaction because it lost its lease, by the node and the generation of its engine, as the
 	// event of the storage core says: see [run.verifyOverlaps].
@@ -563,7 +565,12 @@ func (r *run) open(ctx context.Context, n *node) error {
 	r.ways[key] = way
 	r.mu.Unlock()
 	options.Logger = slog.New(handler{r})
-	e := engine.New(d, n.inst, options)
+	// The clock of strftime and the bytes of randomblob are those of every oracle, as in the
+	// differential tests: a clock that stands at [standing], and the bytes of fixedrandom.Fill, so that
+	// SQLite computes what the engine computed when it runs a statement of the log again. The engine
+	// reads every moment of its own from that clock, a span's start too; the core and the scheduler
+	// keep the instance's clock and stream, so no draw of the scheduler moves with a call of randomblob.
+	e := engine.New(d, clocked{Host: n.inst, c: &clock{at: standing}, r: &randomness{}}, options)
 	r.mu.Lock()
 	r.engines[key] = e
 	r.mu.Unlock()
@@ -1017,6 +1024,7 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 		// The rows that a query gave before the error, and its access, which [run.listed] judges.
 		a.state, a.answer = skipped, answer{err: evaluationError, message: err.Error(), access: got.access, before: got.before}
 		a.answer.eval, _ = errors.AsType[*expr.Error](err)
+		a.answer.dflt, _ = errors.AsType[*engine.DefaultError](err)
 		if errors.Is(err, engine.ErrSubqueryRows) {
 			ee, ok := stmttest.EvaluationOf(err.Error())
 			if !ok || ee.Kind != stmttest.ErrSubqueryRows {
@@ -2094,10 +2102,12 @@ func commitRows(t testing.TB, o *oracle, c logCommit, defs map[string]*s4qlpb.Cr
 // column that takes NULL. The replay of the
 // log in SQLite runs its statements, and not its rows, so it does not see a row that holds the
 // values of a statement in other columns. It counts the rows of tables of several columns, the NULL
-// values in the rows, the values that are the default of their column, which is not NULL, and the
-// create tables with a default, of slice 11, in r.
+// values in the rows, the values that are the default of their column, which is not NULL, the
+// create tables with a default, of slice 11, those with a default that is an expression, and the
+// commits of an insert that leaves out a column whose default is an expression, in r.
 func (r *run) verifyRows(ctx context.Context, log []logCommit) {
 	tables := map[string]*s4qlpb.CreateTable{}
+	expression := func(c *s4qlpb.Column) bool { return c.HasDefault() && !c.GetDefault().HasLiteral() }
 	for k, c := range log {
 		for _, ch := range c.changes {
 			switch {
@@ -2105,6 +2115,9 @@ func (r *run) verifyRows(ctx context.Context, log []logCommit) {
 				tables[fold(ch.GetCreateTable().GetTable())] = ch.GetCreateTable()
 				if slices.ContainsFunc(ch.GetCreateTable().GetColumns(), (*s4qlpb.Column).HasDefault) {
 					r.defaultTables++
+				}
+				if slices.ContainsFunc(ch.GetCreateTable().GetColumns(), expression) {
+					r.expressionTables++
 				}
 			case ch.HasDropTable():
 				delete(tables, fold(ch.GetDropTable().GetTable()))
@@ -2153,7 +2166,54 @@ func (r *run) verifyRows(ctx context.Context, log []logCommit) {
 				}
 			}
 		}
+		// A commit of an insert that leaves out a column whose default is an expression, by the tables
+		// of the log after the commit, which the replay in SQLite computes again.
+		if slices.ContainsFunc(c.notes, func(note string) bool { return computesDefault(r, note, tables) }) {
+			r.computedDefaults++
+		}
 	}
+}
+
+// computesDefault reports whether the annotation note of the log of the run r is of an insert that
+// leaves out a column whose default is an expression, by the tables of the log, by their names
+// folded.
+func computesDefault(r *run, note string, tables map[string]*s4qlpb.CreateTable) bool {
+	a, _ := r.noteOf(note)
+	if a == nil {
+		return false
+	}
+	insert, ok := stmtOf(a.src).(*stmt.Insert)
+	if !ok || tables[insert.Table.Fold()] == nil {
+		return false
+	}
+	var columns []stmttest.TableColumn
+	for _, col := range tables[insert.Table.Fold()].GetColumns() {
+		columns = append(columns, stmttest.TableColumn{Name: col.GetName()})
+	}
+	positions, ok := stmttest.Positions(columns, insert)
+	if !ok {
+		return false
+	}
+	for at, col := range tables[insert.Table.Fold()].GetColumns() {
+		if col.HasDefault() && !col.GetDefault().HasLiteral() && !slices.Contains(positions, at) {
+			return true
+		}
+	}
+	return false
+}
+
+// randomSites of the statement s, or none for nil, as [stmttest.RandomSites] gives them.
+func randomSites(s stmt.Statement) (set, where bool) {
+	if s == nil {
+		return false, false
+	}
+	return stmttest.RandomSites(s)
+}
+
+// stmtOf the text src, as the statement pass reads it, or nil.
+func stmtOf(src string) stmt.Statement {
+	s, _ := stmt.Check(src)
+	return s
 }
 
 // holds reports whether a column of the type t holds the value v: an integer for INT and INTEGER, a
@@ -2430,6 +2490,14 @@ func (r *run) verify(ctx context.Context) {
 			if _, _, failure := r.flattened(o, a, a.src, oracleValues(a.args), "failed of their own"); failure != "" {
 				r.violate(ctx, "the statement %v at commit %v: %v", a.id, k, failure)
 			}
+			if s, _ := stmt.Check(a.src); isDefaulted(s) {
+				if decided, failure := r.defaulted(o, a, s.(*stmt.Insert), false); decided {
+					if failure != "" {
+						r.violate(ctx, "the statement %v, %q, at commit %v: %v", a.id, a.src, k, failure)
+					}
+					continue
+				}
+			}
 			if s, _ := stmt.Check(a.src); isUpsert(s) {
 				if failure := r.upsert(o, a, s.(*stmt.Insert), false); failure != "" {
 					r.violate(ctx, "the statement %v, %q, at commit %v: %v", a.id, a.src, k, failure)
@@ -2461,6 +2529,14 @@ func (r *run) verify(ctx context.Context) {
 						r.violate(ctx, "commit %v, %q, has arithmetic that the rules of its types refuse: %q", k+1, note, refusals)
 					}
 					r.event("writes with arithmetic in the log")
+				}
+				if s, _ := stmt.Check(note); isDefaulted(s) && of != nil && of.tx == nil {
+					// An insert of its own in the log, an upsert too, succeeded, or has an unknown outcome
+					// and is committed, so no evaluation error of a default was due on the state before it,
+					// which SQLite's replay below would not see where SQLite stores NULL or an infinity.
+					if _, failure := r.defaulted(o, &attempt{src: of.src, args: of.args}, s.(*stmt.Insert), false); failure != "" {
+						r.violate(ctx, "commit %v, %q: %v", k+1, note, failure)
+					}
 				}
 				if s, _ := stmt.Check(note); isUpsert(s) && of != nil && of.tx == nil {
 					// An upsert of its own in the log succeeded, or has an unknown outcome and is
@@ -2672,6 +2748,16 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 				// own that failed; a refused statement computed none.
 				if _, _, failure := r.flattened(o, a, a.src, oracleValues(a.args), "failed in a transaction"); failure != "" {
 					r.violate(ctx, "the statement %v of the transaction %v (%v), which began at commit %v: %v", a.id, tx.id, kind, at, failure)
+				}
+				if s, _ := stmt.Check(a.src); isDefaulted(s) {
+					// An insert that computes a default and was refused or failed did nothing, and the
+					// transaction goes on with the state before it.
+					if decided, failure := r.defaulted(o, a, s.(*stmt.Insert), tx.readOnly); decided {
+						if failure != "" {
+							r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v: %v", a.id, a.src, tx.id, kind, at, failure)
+						}
+						continue
+					}
 				}
 				if s, _ := stmt.Check(a.src); isUpsert(s) {
 					// An upsert that was refused or failed did nothing, and the transaction goes on with the
@@ -2887,6 +2973,11 @@ func (r *run) dueRefusal(o *oracle, a *attempt, readOnly bool) string {
 	if s == nil || len(args) != s.Parameters() {
 		return ""
 	}
+	if isDefaulted(s) {
+		if decided, failure := r.defaulted(o, a, s.(*stmt.Insert), readOnly); decided {
+			return failure
+		}
+	}
 	if insert, ok := s.(*stmt.Insert); ok && insert.Conflict.Present() {
 		return r.upsert(o, a, insert, readOnly)
 	}
@@ -2912,6 +3003,29 @@ func (r *run) dueRefusal(o *oracle, a *attempt, readOnly bool) string {
 		return fmt.Sprintf("gives %v, and the rule for the type of a value %q comes first", a.answer, want)
 	}
 	return ""
+}
+
+// isDefaulted reports whether s is an insert, also an upsert, which may compute a default.
+func isDefaulted(s stmt.Statement) bool {
+	_, ok := s.(*stmt.Insert)
+	return ok
+}
+
+// defaulted checks the attempt a of the insert s on the database of o, the state that it saw, in a
+// read-only transaction if readOnly, by s4ql's rule of an insert that computes a default, as
+// [pair.checkDefault] judges a call of the differential test, and reports whether the rule decides
+// the attempt: a refusal of a type of such an insert, an evaluation error of the first default that
+// fails, and no error of a default where none fails. Where it does not decide, the other rules of an
+// insert or an upsert judge the attempt. It gives what is wrong, or "".
+func (r *run) defaulted(o *oracle, a *attempt, s *stmt.Insert, readOnly bool) (bool, string) {
+	r.t.Helper()
+	// An empty instance has no length limit of its own, as the engines of the simulation.
+	p := &pair{t: r.t, i: &instance{}, o: o, readOnly: readOnly}
+	excuse, failure := p.checkDefault(stmttest.Call{Src: a.src}, s, oracleValues(a.args), a.answer)
+	if excuse != "" && failure == "" {
+		r.event("inserts that compute a default judged by the rules")
+	}
+	return excuse != "", failure
 }
 
 // upsert checks the attempt a of the upsert s on the database of o, the state that it saw, in a
@@ -3343,11 +3457,17 @@ func coreState(ctx context.Context, d *core.DB) (string, error) {
 		for _, c := range ct.GetColumns() {
 			var dflt string
 			if c.HasDefault() {
-				text, ok := valueString(c.GetDefault().GetLiteral())
-				if !ok {
-					return "", fmt.Errorf("the column %v.%v has the default %v", ct.GetTable(), c.GetName(), text)
+				bad := ""
+				dflt = engine.DefaultText(c, func(v *s4qlpb.Value) string {
+					text, ok := valueString(v)
+					if !ok {
+						bad = text
+					}
+					return text
+				})
+				if bad != "" {
+					return "", fmt.Errorf("the column %v.%v has the default %v, with the value %v", ct.GetTable(), c.GetName(), dflt, bad)
 				}
-				dflt = text
 			}
 			columns = append(columns, columnText(c.GetName(), declType(c.GetType()), c.GetNullable(), dflt))
 		}
@@ -3594,6 +3714,23 @@ func tallyOf(s simulation) map[string]int {
 				counts[what]++
 			}
 		}
+		if a.answer.dflt != nil {
+			counts["inserts with an evaluation error of a default: "+a.answer.dflt.Err.Kind.Error()]++
+		}
+		if set, where := randomSites(s); set || where {
+			what := map[bool]string{true: "statements with randomblob in SET", false: "statements with randomblob in WHERE"}[set]
+			switch {
+			case a.state == succeeded && (isChange(s) && !a.unchanged || a.query && len(a.answer.rows) > 0):
+				counts[what+" that found rows"]++
+			case a.state == succeeded && (isChange(s) || a.query):
+				// A select through Exec read no row, whatever it found.
+				counts[what+" that found no row"]++
+			case a.answer.eval != nil:
+				counts[what+" that failed: "+a.answer.eval.Kind.Error()]++
+			case a.typeRefused:
+				counts[what+" refused for the type"]++
+			}
+		}
 		if hasValueFirst(s) {
 			counts["statements with a value on the left"]++
 			switch {
@@ -3622,6 +3759,8 @@ func tallyOf(s simulation) map[string]int {
 	counts["NULL values in the log"] = r.nulls
 	counts["values of a default in the log"] = r.defaults
 	counts["create tables with a default in the log"] = r.defaultTables
+	counts["create tables with a default expression in the log"] = r.expressionTables
+	counts["commits of an insert that computed a default expression"] = r.computedDefaults
 	for _, c := range log {
 		if slices.ContainsFunc(c.notes, func(note string) bool { _, given := r.noteOf(note); return len(given) > 0 }) {
 			counts["commits with a parameter"]++
@@ -3781,11 +3920,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}}, 0.06},
 }
 
 // TestSimulation runs each environment of [simEnvironments], the default, the idle, and the hammer

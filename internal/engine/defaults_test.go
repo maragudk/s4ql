@@ -3082,6 +3082,12 @@ func differentialDefaults(t *testing.T, seed uint64, y tally) string {
 // at least the numbers of the kinds, which are written by hand. After a change of the generator,
 // S4QL_RECOUNT=1 writes the counts again. With more -defaultseeds, the run checks the least numbers
 // alone. With -defaultseed, the run replays -defaultseeds seeds from that one, and checks no count.
+//
+// The generated workload of stmttest, which [TestDifferential] runs, writes defaults too, in
+// sequences beside every other statement, but of a few nodes each, of literals that its rules
+// can judge alone. This test writes the grammar's deeper trees, its literals at the edges of their
+// types, its formats of strftime near the length limit, and its restarts on a cache of such
+// defaults, which the workload does not.
 func TestDifferential_defaults(t *testing.T) {
 	replayed := flagSet("defaultseed")
 	n := *defaultSeeds
@@ -3118,5 +3124,160 @@ func TestDifferential_defaults(t *testing.T) {
 		checkReached(t, doc, []string{"default limit", "lowered limit"}, runs, true)
 	default:
 		noRecount(t)
+	}
+}
+
+// computedOutcome of the answer got of the engine: "ok", the kind of an evaluation error of a default or of an expression,
+// "a value of another type" for a refusal of the rule of exact types, as [typeRefusal] reads it from
+// the call c, or the error.
+func computedOutcome(c stmttest.Call, got answer) string {
+	switch {
+	case got.err == "":
+		return "ok"
+	case got.dflt != nil:
+		return "evaluation error: " + strings.TrimPrefix(got.dflt.Err.Kind.Error(), "s4ql: ")
+	case got.eval != nil:
+		return "evaluation error: " + strings.TrimPrefix(got.eval.Kind.Error(), "s4ql: ")
+	case got.err == "not supported" && typeRefusal(c.Src, got.message):
+		return "a value of another type"
+	}
+	return "fails with " + messageKind(got.err)
+}
+
+// callsFunction reports whether the expression e calls the function f, at its root or in an operand.
+func callsFunction(e stmt.Expression, f stmt.Function) bool {
+	return e.Kind == stmt.ExprCall && e.Function == f || slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return callsFunction(o, f) })
+}
+
+// reachComputed counts in the tally what the call c of the statement s, whose answer of the engine is
+// got, reaches of a default that is an expression, on the database of SQLite before the call. For a
+// create table that succeeds, each such default by where it is (on the key, on a column that does
+// not take NULL, or on one that takes it) and by what it computes (arithmetic, a concatenation, and
+// each function that it calls). For an insert that leaves out a column whose default is an
+// expression, by SQLite's table, the outcome, as [computedOutcome] names it: of the insert, the
+// upsert with DO NOTHING, or the upsert with DO UPDATE, and with RETURNING; by each function that a
+// default that it computes calls, strftime and randomblob; of the default of the key; in a write
+// transaction and in a read-only one; and an insert that fails with `NOT NULL constraint failed`
+// where such a default of a column that does not take NULL gives NULL in SQLite.
+func (p *pair) reachComputed(c stmttest.Call, s stmt.Statement, got answer) {
+	t, o := p.t, p.o
+	t.Helper()
+	switch s := s.(type) {
+	case *stmt.CreateTable:
+		if got.err != "" {
+			return
+		}
+		for _, col := range s.Columns {
+			e := col.Default.Expression
+			if !e.Present() {
+				continue
+			}
+			where := map[bool]string{true: "the key", false: map[bool]string{true: "a column that does not take NULL", false: "a column that takes NULL"}[col.NotNull]}[col.PrimaryKey]
+			p.count("create table with a default expression on " + where)
+			switch e.Kind {
+			case stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprNegate:
+				p.count("create table with a default expression of arithmetic")
+			case stmt.ExprConcat:
+				p.count("create table with a default expression of a concatenation")
+			}
+			for _, f := range []stmt.Function{stmt.FuncLower, stmt.FuncHex, stmt.FuncStrftime, stmt.FuncRandomblob} {
+				if callsFunction(e, f) {
+					p.count("create table with a default expression that calls " + f.String())
+				}
+			}
+		}
+	case *stmt.Insert:
+		if o.prepare(t, c.Src) != nil {
+			return
+		}
+		_, columns := o.columns(t, s.Table.Value)
+		positions, ok := stmttest.Positions(columns, s)
+		if !ok {
+			return
+		}
+		var computed []stmttest.TableColumn
+		var es []stmt.Expression
+		for at, col := range columns {
+			if slices.Contains(positions, at) {
+				continue
+			}
+			if e, ok := stmttest.DefaultExpression(col.Type, col.Default); ok {
+				computed, es = append(computed, col), append(es, e)
+			}
+		}
+		if computed == nil {
+			return
+		}
+		outcome := computedOutcome(c, got)
+		if got.dflt == nil && got.eval != nil {
+			// Not a default's error, such as one of DO UPDATE, which counts apart.
+			outcome = "evaluation error of another expression: " + strings.TrimPrefix(got.eval.Kind.Error(), "s4ql: ")
+		}
+		kind := "insert"
+		switch {
+		case s.Conflict.Action == stmt.DoUpdate:
+			kind = "upsert with DO UPDATE"
+		case s.Conflict.Present():
+			kind = "upsert with DO NOTHING"
+		}
+		p.count(kind + " that computes a default expression: " + outcome)
+		if c.Query {
+			p.count("insert through Query that computes a default expression: " + outcome)
+		}
+		for _, f := range []stmt.Function{stmt.FuncStrftime, stmt.FuncRandomblob} {
+			if slices.ContainsFunc(es, func(e stmt.Expression) bool { return callsFunction(e, f) }) {
+				p.count("insert that computes a default expression that calls " + f.String() + ": " + outcome)
+			}
+		}
+		if slices.ContainsFunc(computed, func(col stmttest.TableColumn) bool { return col.PrimaryKey }) {
+			p.count("insert that computes the default expression of the key: " + outcome)
+		}
+		if p.inTx {
+			p.count("insert that computes a default expression in a " + map[bool]string{true: "read-only", false: "write"}[p.readOnly] + " transaction: " + outcome)
+		}
+		if strings.Contains(got.err, "NOT NULL constraint failed") && slices.ContainsFunc(computed, func(col stmttest.TableColumn) bool {
+			return !col.Nullable && slices.Equal(o.run(t, "select ("+col.Default+"\n) is null").rows, []string{"1"})
+		}) {
+			p.count("insert whose default expression gives NULL to a column that does not take NULL")
+		}
+	}
+}
+
+// reachRandom counts in the tally what the call c of the statement s, whose answer of the engine is
+// got, reaches of randomblob in the SET of an update and in the WHERE of a select, an update, or a
+// delete, as [stmttest.RandomSites] finds it, by the outcome, as [computedOutcome] names it: an
+// update with it in SET that changed several rows, one that changed none or one, and each with it in
+// WHERE that gave or changed rows and one that gave or changed none; and for a call that the engine
+// does not support, a text that names random.
+func (p *pair) reachRandom(c stmttest.Call, s stmt.Statement, got answer) {
+	if s == nil {
+		if got.err == "not supported" && strings.Contains(strings.ToLower(c.Src), "random") {
+			p.count("text with random that s4ql does not support")
+		}
+		return
+	}
+	set, where := stmttest.RandomSites(s)
+	if !set && !where {
+		return
+	}
+	kind := strings.ToLower(strings.TrimPrefix(fmt.Sprintf("%T", s), "*stmt."))
+	outcome := computedOutcome(c, got)
+	rows := p.i.changes
+	_, isSelect := s.(*stmt.Select)
+	if isSelect {
+		rows = int64(len(got.rows))
+	}
+	// A select through Exec read no row, whatever it found, so it is "ok" alone.
+	if outcome == "ok" && (!isSelect || c.Query) {
+		outcome = map[bool]string{true: "ok, with rows", false: "ok, without a row"}[rows > 0]
+	}
+	if set {
+		p.count("update with randomblob in SET: " + outcome)
+		if got.err == "" && rows >= 2 {
+			p.count("update with randomblob in SET that changes several rows")
+		}
+	}
+	if where {
+		p.count(kind + " with randomblob in WHERE: " + outcome)
 	}
 }

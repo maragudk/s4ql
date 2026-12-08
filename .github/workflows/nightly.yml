@@ -161,13 +161,15 @@ jobs:
 
   # The generated checks of the engine on more sequences and seeds of each profile than CI's jobs
   # run, for breadth: TestDifferential with ten times the sequences, each compared with SQLite
-  # statement by statement, and TestSimulation with 100 seeds of each cell of each environment. Both
-  # then check the least numbers of testdata/reached alone, which are those of CI's run, whose
-  # sequences and seeds are among these. A sequence that fails prints its seed, which the flag -seed
-  # replays, and a seed of the simulation the command that replays it.
+  # statement by statement, TestDifferential_defaults with ten times the seeds, whose defaults are
+  # deeper and longer than those of the sequences, and TestSimulation with 100 seeds of each cell of
+  # each environment. Each then checks the least numbers of testdata/reached alone, which are those
+  # of CI's run, whose sequences and seeds are among these. A sequence that fails prints its seed,
+  # which the flag -seed (-defaultseed) replays, and a seed of the simulation the command that
+  # replays it.
   generated-engine:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 110
 
     steps:
       - uses: actions/checkout@v7
@@ -180,6 +182,10 @@ jobs:
 
       - name: Run the differential test of the engine on many sequences of each profile
         run: go test -count=1 -run '^TestDifferential$' -timeout 40m ./internal/engine/ -sequences 400
+
+      - name: Run the differential test of the defaults of the engine on many seeds
+        if: ${{ !cancelled() }}
+        run: go test -count=1 -run '^TestDifferential_defaults$' -timeout 20m ./internal/engine/ -defaultseeds 4000
 
       - name: Run the simulation of the engine on many seeds of each cell
         if: ${{ !cancelled() }}
