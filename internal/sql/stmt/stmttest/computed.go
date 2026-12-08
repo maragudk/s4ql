@@ -3,6 +3,7 @@ package stmttest
 import (
 	"math"
 	"slices"
+	"strings"
 
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
@@ -63,6 +64,77 @@ func RandomLengths(s stmt.Statement) []int {
 		}
 	}
 	return lengths
+}
+
+// Unserved gives the text src of a statement as SQLite runs it for s4ql's order: with a unary +
+// before each column that a condition of its WHERE, or of the WHERE of a subquery, compares with a
+// value that calls randomblob, on either side. It also gives a function that turns an offset in that
+// text into the offset in src, where an offset of a + is that of the column after it.
+//
+// s4ql computes such a value anew for each row that reaches it, and it never serves the access, so
+// its error comes only where a row reaches the call. SQLite's planner may use the comparison as the
+// bound of a search of the key or of an index, and computes the value once for that, before any row,
+// so that a length past the length limit fails with `string or blob too big` also on an empty table.
+// SQLite uses no comparison of +column for its access, and + changes nothing else that s4ql
+// accepts: the collation of the column stays, and its affinity, which + drops, would convert only a
+// value of another class than the column's, such as a text compared with a column of a number, which
+// s4ql refuses. A list of IN keeps its text: with + SQLite would compare it element by element and
+// stop at the first that is equal, where s4ql computes every element. A text that the pass refuses,
+// such as one that wraps a statement in a query of SQLite's own, or that has no such condition, is
+// src itself.
+//
+// The subquery of EXISTS in a select list without an alias keeps its text, since SQLite names the
+// column of the result after that text: there SQLite's plan may still compute a value once for its
+// search.
+func Unserved(src string) (string, func(int) int) {
+	same := func(n int) int { return n }
+	if !strings.Contains(strings.ToLower(src), "randomblob") {
+		return src, same
+	}
+	s, err := stmt.Check(src)
+	if err != nil || s == nil {
+		return src, same
+	}
+	conditions, subs := whereOf(s)
+	var results []stmt.ResultColumn
+	if sel, ok := s.(*stmt.Select); ok {
+		results = sel.Results
+	}
+	for _, q := range subs {
+		listed := slices.ContainsFunc(results, func(r stmt.ResultColumn) bool {
+			return r.Alias.Raw == "" && r.Value.Span.Start <= q.Span.Start && q.Span.End <= r.Value.Span.End
+		})
+		if !listed {
+			conditions = append(conditions[:len(conditions):len(conditions)], q.Where...)
+		}
+	}
+	var at []int
+	for _, c := range conditions {
+		if c.Column.Raw != "" && c.Value.Expression.Random() {
+			at = append(at, c.Column.Offset)
+		}
+	}
+	if at == nil {
+		return src, same
+	}
+	slices.Sort(at)
+	var b strings.Builder
+	last := 0
+	for _, n := range at {
+		b.WriteString(src[last:n])
+		b.WriteByte('+')
+		last = n
+	}
+	b.WriteString(src[last:])
+	return b.String(), func(n int) int {
+		before := 0
+		for j, p := range at {
+			if p+j < n {
+				before++
+			}
+		}
+		return n - before
+	}
 }
 
 // randomblobNode of the length n.

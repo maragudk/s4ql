@@ -206,3 +206,51 @@ func TestRandomLengths(t *testing.T) {
 		}
 	})
 }
+
+func TestUnserved(t *testing.T) {
+	t.Run("should write + before each column that a condition of a WHERE compares with randomblob, on either side, also in a subquery, and leave every other text, also IN, as it is", func(t *testing.T) {
+		for _, c := range []struct {
+			src, want string
+		}{
+			{src: "select * from t where k > hex(randomblob(1000))", want: "select * from t where +k > hex(randomblob(1000))"},
+			{src: "select * from t where hex(randomblob(?)) < k", want: "select * from t where hex(randomblob(?)) < +k"},
+			{src: `select * from t where "K"=randomblob(4)and a = 1`, want: `select * from t where +"K"=randomblob(4)and a = 1`},
+			{src: "update t set a = 'x' where k = ? || lower(hex(randomblob(?))) and a >= hex(randomblob(2))", want: "update t set a = 'x' where +k = ? || lower(hex(randomblob(?))) and +a >= hex(randomblob(2))"},
+			{src: "delete from t where k>=hex(randomblob(600))", want: "delete from t where +k>=hex(randomblob(600))"},
+			{src: "select * from t where b in (x'00', randomblob(4))"},
+			{src: "select * from t where k = (select k from t where b = randomblob(4))", want: "select * from t where k = (select k from t where +b = randomblob(4))"},
+			{src: "SELECT * FROM t WHERE k = /* c */\n--\nRandomBlob(4)", want: "SELECT * FROM t WHERE +k = /* c */\n--\nRandomBlob(4)"},
+			{src: "select exists (select k from t where b = randomblob(4)), k from t where k > hex(randomblob(4))", want: "select exists (select k from t where b = randomblob(4)), k from t where +k > hex(randomblob(4))"},
+			{src: "select exists (select k from t where b = randomblob(4)) from t"},
+			{src: "select exists (select k from t where b = randomblob(4)) as e from t", want: "select exists (select k from t where +b = randomblob(4)) as e from t"},
+			{src: `select "k" as k from "t" where "b" >= randomblob(?) order by "k" desc`, want: `select "k" as k from "t" where +"b" >= randomblob(?) order by "k" desc`},
+			{src: "select * from t where hex(b) = hex(randomblob(4))"},
+			{src: "update t set b = randomblob(4) where k = 1"},
+			{src: "select randomblob(4) from t where k = 1"},
+			{src: "insert into t (k) values (1) on conflict (k) do update set b = x'00' where b = randomblob(4)"},
+			{src: "select * from t where k = 1"},
+			{src: "select * from t where k = randomblob(0"},
+		} {
+			want := c.want
+			if want == "" {
+				want = c.src
+			}
+			got, _ := Unserved(c.src)
+			is.Equal(t, want, got, c.src)
+		}
+	})
+
+	t.Run("should give the offset in the text as written of each offset in the text with +, where each + is at the column after it", func(t *testing.T) {
+		src := "update t set a = 'x' where k = hex(randomblob(2)) and a >= hex(randomblob(2))"
+		text, at := Unserved(src)
+		is.Equal(t, "update t set a = 'x' where +k = hex(randomblob(2)) and +a >= hex(randomblob(2))", text)
+		for _, c := range []struct{ in, want int }{
+			{-1, -1}, {0, 0}, {26, 26}, {27, 27}, {28, 27}, {29, 28}, {54, 53}, {55, 54}, {56, 54}, {57, 55}, {len(text), len(src)},
+		} {
+			is.Equal(t, c.want, at(c.in), fmt.Sprint(c.in))
+		}
+		is.Equal(t, strings.Index(src, "a >="), at(strings.Index(text, "a >=")))
+		_, same := Unserved("select 1")
+		is.Equal(t, 7, same(7))
+	})
+}

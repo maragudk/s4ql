@@ -142,3 +142,71 @@ The `.tsv` files record only required kinds, so a new kind name does not show up
 
 - Not changed, as nitpicks: the three copies of a walk for "calls f", and the left-out columns built three times; `randomSites` and `stmtOf` wrappers; unused parameters of the driver check's `reachComputed`; the comment beside the planted bug `keepOpen` whose find rates were counted on the old `mixed`.
 - No kind requires a default that divides by zero in `TestDifferential` or `TestGenerated`; the simulation's floor is the only one.
+
+## Step 3: judge randomblob as a bound of SQLite's search by s4ql's order, and finish the runs at the nightly's sizes
+
+**Author:** builder (defaults-workload-2)
+
+### Prompt Context
+
+**Verbatim prompt:** (the brief, abridged to its task) "1. Make the generated checks judge such a statement as SQLite's for s4ql's order, exactly, and not by a broad excuse. Prefer a reference that makes SQLite compute per row, if one exists that is exact: for example, giving SQLite the comparison in a form that its planner cannot use for an index search (a unary `+` on the column is the documented way to do that in SQLite) for the comparisons that call `randomblob`, in the reference text only. ... Whatever you choose must fail if s4ql computed the call once for the statement, or used it for the access, or gave the error where no row reaches the call: plant each of these faults ... 2. Find out whether the same planner effect exists for forms other than the over-limit length ... 3. Add a sentence to the roadmap's rule on `randomblob` ... and a line under the known differences from SQLite in `docs/todo/sql-front-end.md`. Replace the open item in `docs/todo/generated-workload.md` with the decision. 4. Then finish what the earlier builder could not run because of the stop: the runs at the nightly's sizes ... `make fuzz FUZZGROUP=c` ... and the second bite proof, for a `randomblob` length below 1. ... 5. If the nightly-size runs find a further difference from SQLite, stop and report it ... Do not change production code." The lead's decision, from the spec: s4ql's behaviour is right and stays; SQLite computing the call once as an index bound is SQLite's plan.
+**Interpretation:** give the oracles a text of each statement that SQLite runs without using a comparison with `randomblob` for its access, so that the existing strict comparison judges it; pin both answers by hand; record the rule and the difference; run what the stop left.
+**Inferred intent:** the nightly goes green on the workload of the earlier steps without a new excuse, and a fault in when s4ql computes `randomblob` still fails a check.
+
+### What I did
+
+- `stmttest.Unserved(src)` in `/internal/sql/stmt/stmttest/computed.go`: through `stmt.Check`, a unary `+` before each column (at `Condition.Column.Offset`) that a condition of the WHERE, or of a subquery's WHERE, compares with a value that calls `randomblob`, on either side; and a function from an offset in the new text to one in `src`. A list of `in`, and the subquery of `exists` in a select list without an alias, keep their text. `TestUnserved` pins the texts and the offsets.
+- The engine's `oracle.run` runs `Unserved(src)` and maps an error's offset back; `oracle.runAsWritten` is the old body. The texts of SQLite's own that wrap a statement of the judges take it rewritten too: `pair.sqliteOrder` (explain query plan), `stmttest.RowQueries` (the temporary table), and the `select count(*) from (…)` and `with r as materialized (…)` of `/internal/engine/expression_test.go`. `ordered.compare` returns before its rank query where the engine gave no row.
+- The driver check rewrites `first` in `pair.runSQLite`.
+- Hand tests against SQLite: a case of `TestEngine_randomblob` with 11 forms on empty tables and 6 on rows that s4ql's access or earlier conditions keep from the call (SQLite as written `string or blob too big`; s4ql and the oracle no error), 6 per-row forms where SQLite as written gives no error either (SET, a column in no index, an expression of the column, lengths NULL, 0, and below 1), 4 forms where a row reaches the call (both fail), and 4 refusals that make the dropped affinity moot; a case of an update whose rows fail in another order by SQLite's plan for s4ql's order (`excusedPlannerOrder` twice); and a case of the driver's `TestPair` at lengths past SQLite's default limit.
+- Docs: a sentence in the rule of `randomblob` in `/docs/roadmap.md`, a known difference in `/docs/todo/sql-front-end.md`, and the open item of `/docs/todo/generated-workload.md` replaced by the decision.
+
+Commands and results (on the Mac Mini, several at once):
+
+- Replays of the failing seeds: `go test -count=1 -run '^TestDifferential$' ./internal/engine/ -seed N -sequences 1` for 3186, 3570, 5074, 46784, 60128: each passed in 0.3 s; `go test -count=1 -v -run '^TestSimulation$' ./internal/engine/ -replay 9602080 -workload hammer`: passed.
+- At the nightly's sizes, on the final code: `go test -count=1 -run '^TestDifferential$' -timeout 40m ./internal/engine/ -sequences 400` passed in 454 s (384 s on the first version of the change); `S4QL_ENGINE_SIM_SEEDS=100 go test -count=1 -run '^TestSimulation$' -timeout 40m ./internal/engine/` passed in 272 s (197 s on the first version); `go test -count=1 -run '^TestDifferential_defaults$' -timeout 20m ./internal/engine/ -defaultseeds 4000` passed in 60 s.
+- `make fuzz FUZZGROUP=c` (FUZZTIME 30 s, CI's size): 40 fuzz tests, all passed, in 1298 s. The fuzz tests of the engine, at its end, may have been built from an intermediate state of the change, since the review's fixes to the wrappers came during the run.
+- Planted faults, through `go test -overlay` of `internal/engine/operator.go`: "access" (a value with `randomblob` and no column is a constant that serves the access), "once" (a constant that serves none), "eager" (computed per row, and once more when the statement is built), "eagerlong" (eager for a length past the limit only), and "swallow" (a filter's error that is too long skips the row). Each failed `go test -count=1 -overlay … -run '^TestDifferential$' ./internal/engine/` at CI's size (10 failing seeds each, 4 for eagerlong, among them `select "rows" from "vIrTual" where indexed = hex(randomblob(?)) and "indexed" is null` with 1001: engine `string or blob too big`, SQLite for s4ql's order no row), and the new case of `TestEngine_randomblob` on the final code.
+- Second bite proof, a length that is NULL or below 1 giving SQLite's one byte (overlay of `internal/expr/expr.go`): `go test -count=1 -overlay … -run '^(TestDifferential|TestSimulation)$' ./internal/engine/` failed both, in 70 s; the simulation at seed 3200320 (default) with "by the rules the default of the column prEcEDiNg.ROllBAck fails first: s4ql: length of randomblob that is NULL or below 1".
+- `golangci-lint run` on `./internal/engine/...`, `./internal/sql/...`, and the driver check: 0 issues.
+
+### Why
+
+The spec leaves SQLite's plan out of the oracle and judges such an outcome as SQLite's for s4ql's order. `+column` is SQLite's own way to take a term out of its access, so SQLite then computes the call for the rows that reach it, and every judge already in place compares as strictly as before. An excuse would also have let pass an engine that skips the error where a row does reach the call.
+
+### What worked
+
+- The planner effect is quick to see in the shell: `sqlite3 :memory: -cmd ".limit length 1000"` with a table, an index, and the forms, with and without `+`.
+- `go test -overlay` with a small Python script that writes each plant and its JSON kept production code untouched.
+- Every reviewer's claim about SQLite could be checked in a minute in the shell.
+
+### What didn't work
+
+- The first hand test expected the forms to give no error on rows too; `select * from t where k > hex(randomblob(1000))` on rows reaches them, and s4ql fails, as it should.
+- `select * from t where k > 'x' and k < hex(randomblob(1000))` gives no error in SQLite as written where no key is above 'x': SQLite computes the end of a search only once its seek lands on an entry. Such forms became `k >= hex(…) and k < 'a'`.
+- The first version broke column names: `select exists (select … where b = randomblob(4)), k from t` is named after the text of the subquery, and the oracle answered with `+b` in it (`TestEngine_randomblob` failed on the two column names). A subquery of a select list without an alias now keeps its text.
+- `NOT INDEXED` is no substitute for `+`: SQLite still searches the key of a table WITHOUT ROWID with it, and fails.
+- The review found that `TestEngine_in` failed (`in_test.go:195: Expected "18/18: string or blob too big", but got ""`), since it pinned SQLite's plan for `k in (x'01', randomblob(2000000000))` through `oracle.run`; and that with `+` a list of `in` on the key is compared element by element and stops at an equal element, which turns an agreement on a table of rows into a difference. `in` now keeps its text, as the brief said to leave it, and `TestEngine_in` is as it was.
+- The review also found that `pair.sqliteOrder` read the plan of the text as written, since `explain query plan` is no statement of the pass, so an update that SQLite now changes by another index got the wrong order and failed. The new update case fails without the fix.
+- The first driver case used `hex(randomblob(500000001))`, which allocates half a gigabyte in SQLite before `hex` fails; it became a length past the limit.
+- The worktree guard refused compound shell commands and heredocs beside other commands; scripts in the scratch directory, run alone, worked.
+
+### What I learned
+
+SQLite computes a call of a non-deterministic function once where it is the start of a search of the key or of an index, before any row, and the end of a search once its seek lands on any entry, also one outside the range; everywhere else it computes it per row. An index on another column holds the key after it, so `a = 'q' and k > hex(randomblob(1000))` searches with both.
+
+### What was tricky
+
+`stmt.Check` refuses every text that wraps a statement, so `Unserved` silently does nothing there; each such wrapper of the judges had to be found and given its inner statement rewritten. The driver check has more of them than were changed (open).
+
+### What warrants review
+
+- `Unserved`, and its claim that `+` changes nothing that s4ql accepts but SQLite's plan (affinity converts only across classes, which s4ql refuses).
+- The wrappers in `/internal/engine/expression_test.go` and `stmttest.RowQueries`, and whether any other text of SQLite's own wraps a statement with `randomblob` in its WHERE.
+- The new cases of `TestEngine_randomblob` and of the driver's `TestPair`.
+
+### Future work
+
+- The driver check rewrites only its main comparison: its listed statements (`listedColumns`, `listedWrite`), its texts of several statements, `openRows`, the other runs of `checkEvaluation`, and the count of its `reachOrder` run as written. Its generated workload writes no length past SQLite's default limit, so only fuzzed or hand-written texts reach them; a reviewer showed false failures there with `randomblob(1000000001)`.
+- `in` with `randomblob` on the key or an index, and `exists` with it in a select list without an alias, still meet SQLite's plan; the workload writes neither.
+- A condition that SQLite computes per row in another order than s4ql's, such as one that an index covers before one that needs the row, is not cured by `+`; it is as old as the judges of text.

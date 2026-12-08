@@ -159,6 +159,11 @@ func (q ordered) compare(t testing.TB, o *oracle, got, want answer) string {
 	if len(got.rows) != len(want.rows) {
 		return fmt.Sprintf("the engine gives %v rows, %q, and SQLite %v, %q", len(got.rows), got.rows, len(want.rows), want.rows)
 	}
+	if len(got.rows) == 0 {
+		// Nothing to rank. The query below would also compute, as SQLite's plan has it, a call of
+		// randomblob that no row reaches.
+		return ""
+	}
 	if q.limit != "" {
 		if !slices.Equal(got.rows, want.rows) {
 			return fmt.Sprintf("the engine gives the rows %q, and SQLite %q", got.rows, want.rows)

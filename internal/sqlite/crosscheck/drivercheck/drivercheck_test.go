@@ -2562,10 +2562,13 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 
 // runSQLite runs first, the first statement of a text whose parsed statement is s (or nil), on
 // mattn's runner o through the call c with runs, applying the inTx [callStmtExec] workaround for
-// selects, [execByQuery] for statements with RETURNING, and the unpinned pool prepare fallback.
+// selects, [execByQuery] for statements with RETURNING, and the unpinned pool prepare fallback. It
+// runs first for s4ql's order, as [stmttest.Unserved] writes it, so that a comparison that calls
+// randomblob serves SQLite's access no more than s4ql's; mattn's errors have no offset.
 func (p *pair) runSQLite(o runner, c call, s stmt.Statement, first string, runs [][]any) outcome {
 	tb := p.tb
 	tb.Helper()
+	first, _ = stmttest.Unserved(first)
 	var want outcome
 	_, isSelect := s.(*stmt.Select)
 	if _, ok := o.(inTx); ok && c == callStmtExec && isSelect {
@@ -5911,6 +5914,44 @@ func TestPair(t *testing.T) {
 		_, err = c.ExecContext(t.Context(), "insert into t1 (v1) values (1)")
 		is.Equal(t, "5/5: database is locked", mattnText(t, err))
 		p.close()
+	})
+
+	t.Run("should judge a length past the limit in a comparison of the key or of an index as SQLite's for s4ql's order, where SQLite's plan computes it once as the bound of its search", func(t *testing.T) {
+		p := newPair(t, newWorld(t), false, tally{})
+		defer p.close()
+		for _, src := range []string{
+			"create table t (k blob primary key, a text) strict, without rowid",
+			"create index t_a on t (a)",
+		} {
+			_, failure := p.step(src, callExec, false)
+			is.Equal(t, "", failure, src)
+		}
+		forms := []string{
+			"select * from t where k = randomblob(1000000001)",
+			"select * from t where randomblob(1000000001) <= k",
+			"select * from t where a = hex(randomblob(1000000001))",
+			"update t set a = 'x' where k >= randomblob(1000000001)",
+			"delete from t where a = 'q' and k > randomblob(1000000001)",
+		}
+		for _, src := range forms {
+			// mattn's SQLite, as written, computes the call once before any row.
+			_, err := p.sqlite.ExecContext(t.Context(), src)
+			is.Equal(t, "18/18: string or blob too big", mattnText(t, err), src)
+			got, failure := p.step(src, callExec, false)
+			is.Equal(t, "", failure, src)
+			is.Equal(t, "", got.err, src)
+		}
+		_, failure := p.step("insert into t values (x'01', 'b')", callExec, false)
+		is.Equal(t, "", failure)
+		// No row has a = 'q', so none reaches the call.
+		unreached := "delete from t where a = 'q' and k > randomblob(1000000001)"
+		got, failure := p.step(unreached, callExec, false)
+		is.Equal(t, "", failure, unreached)
+		is.Equal(t, "", got.err, unreached)
+		// Where a row reaches the call, both fail.
+		got, failure = p.step("update t set a = 'x' where k >= randomblob(1000000001)", callExec, false)
+		is.Equal(t, "", failure)
+		is.True(t, strings.HasSuffix(got.err, "string or blob too big"), got.full())
 	})
 
 	t.Run("should give what SQLite gives for strftime in every place of a statement, with every specifier, at chosen times on both sides", func(t *testing.T) {

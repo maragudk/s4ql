@@ -372,9 +372,22 @@ func sqliteAnswer(t testing.TB, err error) answer {
 	return a
 }
 
-// run the statement of src, as sqlite3_prepare_v2 and sqlite3_step run it, with args bound to its
-// parameters by position: each an int64, a float64, a string, or a []byte.
+// run the statement of src for s4ql's order, as [stmttest.Unserved] writes it, so that a comparison
+// that calls randomblob serves SQLite's access no more than s4ql's, and computes its value for each
+// row that reaches it: as [oracle.runAsWritten] runs it, with the offset of an error in src.
 func (o *oracle) run(t testing.TB, src string, args ...any) answer {
+	t.Helper()
+	text, at := stmttest.Unserved(src)
+	a := o.runAsWritten(t, text, args...)
+	if a.offset > 0 {
+		a.offset = at(a.offset)
+	}
+	return a
+}
+
+// runAsWritten runs the statement of src, as sqlite3_prepare_v2 and sqlite3_step run it, with args
+// bound to its parameters by position: each an int64, a float64, a string, a []byte, or nil.
+func (o *oracle) runAsWritten(t testing.TB, src string, args ...any) answer {
 	t.Helper()
 	s, _, err := o.c.PrepareFirst(src)
 	if err != nil {
@@ -4194,6 +4207,8 @@ func (p *pair) sqliteOrder(u *stmt.Update, args []any) (order, index string, ok 
 	}
 	table, _ := p.o.columns(t, u.Table.Value)
 	src, srcArgs := stmttest.UpdateText(u, args)
+	// The plan of the text that [oracle.run] runs, which explain query plan would hide from it.
+	src, _ = stmttest.Unserved(src)
 	plan := p.o.run(t, "explain query plan "+src, srcArgs...)
 	if plan.err != "" {
 		return "", "", false
