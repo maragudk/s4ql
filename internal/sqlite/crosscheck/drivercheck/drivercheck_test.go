@@ -3256,13 +3256,17 @@ func (p *pair) typeRefusal(src string, s stmt.Statement, args []any, o runner) s
 }
 
 // conditionNames of the condition c: the column that it tests, or the columns of the expression that
-// it tests, and those of its value.
+// it tests, and those of its value, or of each element of its list for IN and NOT IN.
 func conditionNames(c stmt.Condition) []stmt.Name {
 	var names []stmt.Name
 	if !c.Expression.Present() {
 		names = append(names, c.Column)
 	}
-	return append(append(names, expressionNames(c.Expression)...), expressionNames(c.Value.Expression)...)
+	names = append(append(names, expressionNames(c.Expression)...), expressionNames(c.Value.Expression)...)
+	for _, e := range c.List {
+		names = append(names, expressionNames(e.Expression)...)
+	}
+	return names
 }
 
 // expressionNames of the columns of the expression e, in the order of the text.

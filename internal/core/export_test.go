@@ -158,6 +158,13 @@ func (o *Options) WrapSpools(wrap func(kind string, f *os.File) SpoolFile) {
 	o.local.spool = &wrap
 }
 
+// WrapReplayRollbacks makes the instance roll back the transaction of the cache of each replay that
+// fails through wrap, which is given the context of the catch-up, the instance, and the rollback,
+// and calls the rollback once.
+func (o *Options) WrapReplayRollbacks(wrap func(ctx context.Context, d *DB, rollback func() error)) {
+	o.hooks.replayRollback = &wrap
+}
+
 // ID under which the instance holds the lease.
 func (d *DB) ID() string {
 	return d.id

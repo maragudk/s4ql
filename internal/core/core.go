@@ -93,6 +93,8 @@ type Options struct {
 	bugs bugs
 	// local is how the instance reaches its local files, which tests change to make them fail.
 	local local
+	// hooks through which tests watch the instance from inside.
+	hooks hooks
 	// progressPeriod of every connection, as [sqlite.Conn.SetProgressPeriod] says, if it is not 0,
 	// which tests set to end a context at a chosen point of a step of the cache.
 	progressPeriod int
@@ -123,6 +125,16 @@ type local struct {
 	// spool wraps each spool file of the given kind, "commit" or "annotations", when it is
 	// created, if it is not nil. It is a pointer, so that [Options] stays comparable.
 	spool *func(kind string, f *os.File) spoolFile
+}
+
+// hooks through which tests watch an instance from inside. The zero value sets none. A value is a
+// field of [Options] that is not exported.
+type hooks struct {
+	// replayRollback wraps the rollback of the transaction of the cache by a replay that failed, if
+	// it is not nil. It is given the context of the catch-up, the instance, and the rollback, which
+	// it calls once; replay ignores the rollback's error. It is a pointer, so that [Options] stays
+	// comparable.
+	replayRollback *func(ctx context.Context, d *DB, rollback func() error)
 }
 
 // withDefaults sets the options that are zero to their defaults, and checks the others.
