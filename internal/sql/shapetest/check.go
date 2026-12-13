@@ -85,7 +85,7 @@ type ExprResult struct {
 	Skipped string
 
 	// Duplicate is true if the same expression was compared before by the same [Checker], and it
-	// was not compared again: the other fields are those of the first comparison.
+	// was not compared again: the comparison fields are those of the first comparison.
 	Duplicate bool
 }
 
@@ -113,8 +113,8 @@ func Check(src string) Result {
 type Checker struct {
 	conn *sqlite.Conn
 	// seen holds the result of each expression compared, by its original text with the column
-	// references replaced.
-	seen map[string]seenExpr
+	// references replaced and its printed tree.
+	seen map[seenKey]seenExpr
 }
 
 // Close the connection of the checker.
@@ -848,25 +848,44 @@ func (c *Checker) expr(src string, eo, es ast.Expr) (ExprResult, string) {
 	}
 	b.WriteString(src[start:eo.Bounds().End])
 	ot := b.String()
-	if prev, ok := c.seen[ot]; ok {
-		prev.r.Duplicate = true
-		return prev.r, prev.fault
-	}
 	p := printer{column: column}
 	p.expr(es)
 	pt := p.b.String()
+	key := seenKey{ot: ot, pt: pt}
+	if prev, ok := c.seen[key]; ok {
+		r.Bytecode = prev.bytecode
+		r.Values = prev.values
+		r.Errors = prev.errors
+		r.Skipped = prev.skipped
+		r.Duplicate = true
+		return r, prev.fault
+	}
 	r, fault := c.compareExpr(r, eo, ot, pt, len(index))
 	if c.seen == nil {
-		c.seen = map[string]seenExpr{}
+		c.seen = map[seenKey]seenExpr{}
 	}
-	c.seen[ot] = seenExpr{r, fault}
+	c.seen[key] = seenExpr{
+		bytecode: r.Bytecode,
+		values:   r.Values,
+		errors:   r.Errors,
+		skipped:  r.Skipped,
+		fault:    fault,
+	}
 	return r, fault
 }
 
-// seenExpr is the result of the comparison of an expression, and its fault.
+// seenKey identifies the comparison of an expression by its original text with column references
+// replaced and its printed tree.
+type seenKey struct {
+	ot, pt string
+}
+
+// seenExpr is the comparison outcome of an expression, and its fault.
 type seenExpr struct {
-	r     ExprResult
-	fault string
+	bytecode       bool
+	values, errors int
+	skipped        string
+	fault          string
 }
 
 // compareExpr compares the original expression eo, as the text ot, with the printed text pt, where
