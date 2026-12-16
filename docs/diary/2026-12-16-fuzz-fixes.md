@@ -106,3 +106,98 @@ All four bugs either caused production divergence from SQLite (`CREATE INDEX` en
   - `SELECT 0 FROM a WHERE nosuch IS NULL AND a IN (hex('a')) AND a = (SELECT * FROM a)` — SQLite gives `1/1: no such column: nosuch`; `internal/engine` gives `1/1: row value misused`.
 - Notice `internal/sql/stmt/stmttest/stmttest.go:612` also has a copy of `isSpace` without `'\v'` (out of scope for this branch per brief, since `count-workload` edits `stmttest`).
 - In `agy`, the `research` subagent referenced by fabrik's `code-review` skill is not registered; worth updating either the agent registry or `code-review/SKILL.md`.
+
+## Step 2: Address review findings on PR #341 (`fuzz-fixes`)
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:**
+> Do not rename the Rex session. Read the brief at /private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-fuzz-fixes-review/brief.md and carry it out.
+
+Brief summary:
+1. Redesign the lowered length limit in `/internal/sql/stmt/stmt_test.go` (Codex C1, C2, C3, and the second reviewer's finding) so values are compared wherever they were on `main` (except unreasonable memory), size errors are accepted only when both sides fail at the same row with equal preceding rows, and one input has a stated whole-result memory bound.
+2. Update `checkMisusedAggregate` in `/internal/sql/stmt/stmt_test.go` (C4, C5, C6) to account for oversized `EXISTS` result lists, demand exact aggregate spelling wherever s4ql's rules fix it, and shorten its comment to SQL error precedence.
+3. Fix the production difference in `walkConditions` (`/internal/engine/operator.go`) for single-element constant `IN`/`NOT IN` across `SELECT`, `UPDATE`, and `DELETE`, checking which elements SQLite counts as constant (parameters included), with tests against SQLite that fail before the fix.
+4. Change the refusal `comment /*; at the end of CREATE INDEX` to report the start offset of that comment, and update both places in `/internal/sql/stmt/README.md`.
+5. Add `'\v'` to `isSpace` in `/internal/sql/stmt/stmttest/stmttest.go` if the generator digests in `profile_internal_test.go` stay unchanged, touching nothing else in `stmttest`.
+
+**Interpretation:** Verify every review finding against SQLite and the codebase, fix each confirmed issue in its own commit with TDD and fault-planting proofs for check fixes, self-review `git diff b03cbc29` with competing reviewers, run the full validation suite including a 10-minute `FuzzCheck`, and record what stays open in `docs/todo/`.
+
+**Inferred intent:** Eliminate the test-oracle blind spots and false positives introduced in Step 1, bound per-input memory end-to-end across all reference checks, and close the production single-element constant `IN` error-precedence gap in `internal/engine`.
+
+### What I did
+
+1. **Commit `2d108a0f` — Vertical tab in `stmttest.isSpace`:**
+   - Added `'\v'` and updated the doc comment on `isSpace` in `/internal/sql/stmt/stmttest/stmttest.go` (the only touch in `stmttest`). Verified `go test -count=1 ./internal/sql/stmt/stmttest/...` passed with all digests in `profile_internal_test.go` unchanged.
+
+2. **Commit `485e3ec7` — Comment-start offset for `comment /*; at the end of CREATE INDEX`:**
+   - Updated `trailingUnclosedComment` in `/internal/sql/stmt/recognize.go` to return `(int, bool)` with the start offset `last` of the `/*;` comment, and had `recognizer.createIndex` report `&NotSupportedError{What: "comment /*; at the end of CREATE INDEX", Offset: offset}`.
+   - Updated both descriptions in `/internal/sql/stmt/README.md` to say the offset is the start of that comment, updated `/internal/sql/stmt/check_test.go` and `/internal/sql/stmt/split_test.go`, and updated `checkNotSupported` in `/internal/sql/stmt/check_test.go` to allow a `token.Comment` start offset specifically for `comment /*; at the end of CREATE INDEX`.
+
+3. **Commit `95441aa9` — Single-element constant `IN`/`NOT IN` error precedence in `engine.build.walkConditions`:**
+   - Verified in `/internal/sqlite/c/sqlite3.c` (`exprNodeIsConstant`, `exprNodeIsConstantFunction`, and parser case 223 `expr ::= expr in_op LP exprlist RP`) that SQLite rewrites `x IN (e)` / `x NOT IN (e)` to `x = +e` / `NOT (x = +e)` whenever `sqlite3ExprIsConstant(pParse, e)` holds: literals, parameters (`TK_VARIABLE` with `eCode == 1`), operators over constants, and scalar functions with `SQLITE_FUNC_CONSTANT` (`lower`, `hex`) or `SQLITE_FUNC_SLOCHNG` (`strftime`, defined via `PURE_DATE`) applied to constants. Columns, `excluded.c`, aggregates (`count`), and `VFUNCTION` (`randomblob`) are not constant.
+   - Note on verification of the brief's second query: `select 0 from a where nosuch is null and a in (hex('a')) and a = (select * from a)` already matched SQLite before the fix because `walkConditions` returned `n.pending` at the start of `OpIn` (`/internal/engine/operator.go:1839`). The actual bug occurred whenever the pending error arose on the left side of `IN`/`NOT IN` (e.g., `count(*) in (hex('a'))` or `lower(nosuch) in (hex('a'))` followed by `a = (select * from a)` or `nosuch2 is null`).
+   - Added 48 subtests against SQLite in `/internal/engine/in_test.go` covering `SELECT`, `UPDATE`, `DELETE`, and `INSERT ... ON CONFLICT DO UPDATE` with `IN`/`NOT IN`, parameters, `lower`, `hex`, `strftime`, `randomblob`, columns, aggregates, and multi-element lists; confirmed 28 constant single-element cases failed before the fix, then added the `len(c.List) == 1 && !arithmetic.Expression.PerRow() && !arithmetic.Expression.HasAggregate() && n.pending != nil` check in `/internal/engine/operator.go:1857` and confirmed all 48 passed.
+
+4. **Commit `22e74d1b` — Tighten `checkMisusedAggregate` (C4, C5, C6):**
+   - Extended `checkMisusedAggregate` in `/internal/sql/stmt/stmt_test.go` to check `resultCols(&q) > 2000` for every subquery of `*stmt.Select` before walking `WHERE`, and for `OpExists` in `UPDATE`/`DELETE` once reached with no earlier pending error (confirmed against SQLite and `selectExpander` that in `UPDATE`/`DELETE`, an earlier `count(*) is null` stops `selectExpander` before `too many columns in result set`).
+   - Changed `pending` from `bool` to `string` (`e.Name.Value`), walked `SET` assignments before `WHERE` for `UPDATE` and `DO UPDATE`, and demanded the exact message `"misuse of aggregate function " + pending + "()"` for every non-aggregate statement (while keeping `aggNames` for aggregate `SELECT`s where SQLite's plan chooses among distinct spellings).
+   - Shortened the comment to state SQL error precedence directly, and proved both C4 (failing before the fix on a 45-column x 45-star `EXISTS` query) and C5 (planting `pending == ""` in `ExprAggregate` and showing `count(*) = COUNT(*)` failed immediately).
+
+5. **Commit `309b3bfa` — Result-memory budget and value-preserving step limits in `stmt_test` (C1, C2, C3, second reviewer):**
+   - Replaced `stepLimit(src)` in `/internal/sql/stmt/stmt_test.go` with `resultBudget` (4 MiB per `db.run` call, returning `errBudgetExceeded` with all rows collected before the budget) and `exprStepLimit(random, cols, rows, ordered)`: `stmttest.LengthLimit` (1,000 bytes) only for expressions/statements calling `randomblob`, and otherwise up to 1 MiB per value, capped at `2 MiB / cols` per row and `8 MiB / rows` for `ORDER BY` sorters (floored at 1,000 bytes).
+   - Fixed C1 in `checkResults` by ordering aliased result columns in `ref` by their 1-based ordinal in the expanded select list instead of repeating the expression and its parameters (removing now-unused `selectParameters`). Confirmed `SELECT hex(randomblob(300)) || hex(?) AS r FROM t ORDER BY r` failed before the fix and passed after.
+   - Fixed C2 in `checkExpressions` (per-expression retry and whole-statement comparison) and `checkUpsert` so `isTooBig(err)` compares column names, all rows returned before the error, and the error itself.
+   - Proved the non-`randomblob` value check (mutating `'a'` to `'b'` in `parenthesized` failed `hex^9('a')` by value), C2 (mutating `ExprMultiply` to `+` in `parenthesized` failed `UPDATE t1 SET x = randomblob(1 + 2 * 3 + v / 5000000000000000)` with `rows before size error differ` over 5 preceding rows), and C3 (added a direct `resultBudget` test over 100 rows x 1,000 `randomblob(1000)` columns plus wide `SELECT` cases).
+
+6. **Commit `1fd58203` — Self-review fixes:**
+   - Dispatched two competing `lead` reviewers (`Model: "pro"`) over `git diff b03cbc29`.
+   - Fixed every confirmed finding:
+     - (Consensus, serious) `checkWhere` -> `checkOrder` widened `Columns` to `*` and dropped `LIMIT` while asserting `is.NotError(t, err, sql)`, which falsely failed valid queries like `SELECT k FROM t WHERE a = '<600KB>' ORDER BY b` on `errBudgetExceeded`. Updated `checkOrder` to accept `errBudgetExceeded` while still checking ordering and prefix equality on rows within the budget, and added regression tests that failed before the fix.
+     - (Consensus, minor) Fixed `checkChangeReturning` to update `returningReads` only when `err == nil`, matching `checkWhere`, `checkResults`, and `checkWithoutFrom`.
+     - (Minor, Reviewer 1) Applied `resultBudget` to the remaining `db.run` reads in `checkChange` (`select *`) and `checkSubqueries` (subquery evaluation).
+     - (Consensus, `[comments]`) Corrected and doclinked the memory-bounds comment in `/internal/sql/stmt/stmt_test.go`, and removed the stray `(C3)` review label from the test comment.
+
+### Why
+
+The Step 1 length limit fixed OOMs on `randomblob`, but over-lowered non-`randomblob` expressions (dropping value comparisons for `hex` nested 9+ deep), discarded preceding rows on `SQLITE_TOOBIG`, broke parameterized `ORDER BY` alias references, and left multi-column x multi-row Go allocations unbounded. Fixing these alongside `checkMisusedAggregate`, the `CREATE INDEX` refusal offset, `stmttest.isSpace`, and the `engine.build.walkConditions` production bug closes every review finding cleanly.
+
+### What worked
+
+- Checking `/internal/sqlite/c/sqlite3.c` directly pinned exact SQLite behavior for `sqlite3ExprIsConstant` (`PURE_DATE` for `strftime`, `VFUNCTION` for `randomblob`, `TK_VARIABLE` as constant) and for `selectExpander` aborting on an earlier `pParse->nErr` in `UPDATE`/`DELETE`.
+- Using 1-based result-column ordinals in `checkResults` `ORDER BY` eliminated duplicated parameters and mismatched sorter record sizes in one stroke, while deleting 40 lines (`refArgs` + `selectParameters`).
+- Competing code review caught a genuine false-failure bug in `checkWhere` -> `checkOrder` when widening `*` or dropping `LIMIT` crossed `resultBudget`.
+- Full `go test -count=1 -timeout 30m ./internal/sql/... ./internal/engine/...` passed in 5m0s, and the 10-minute `FuzzCheck` run completed 42,283,339 executions (82 new interesting inputs, 0 failures, nothing skipped).
+
+### What didn't work
+
+- Moving `comment /*; at the end of CREATE INDEX` to the comment start initially failed `checkNotSupported` in `/internal/sql/stmt/check_test.go:188` (`"create index i on t (a) /*;": the offset 24 is neither the start nor the end of a token`) because `checkNotSupported` ignored `token.Comment` tokens. Resolved by explicitly allowing `token.Comment` start offsets for `comment /*; at the end of CREATE INDEX`.
+- Initial `checkMisusedAggregate` check placed `OpExists` width checking ahead of `pending != ""`, which failed on `update t set ... where count(*) is null and exists (select *, ... from t)` (`SQLite gives "misuse of aggregate function count()", want "too many columns in result set"`). Checking `sqlite3SelectPrep` / `selectExpander` showed `selectExpander` aborts when `pParse->nErr != 0`; swapping the two checks fixed it.
+- Initial `SELECT *, hex(randomblob(300)) || hex(?) AS r FROM t ORDER BY r` test case was refused by `stmt.Check` as `alias after * in ORDER BY`; changed to `SELECT hex(randomblob(300)) || hex(?) AS r, * FROM t ORDER BY r` and `SELECT a, hex(randomblob(300)) || hex(?) AS r FROM t ORDER BY r`.
+- `golangci-lint` caught `ineffassign` on `want = nil` (replaced with a lexical block) and `staticcheck QF1001` on `!(errors.Is(...) && len(rows) > 0)` (rewritten with De Morgan's law).
+- Offline sandbox restrictions remained the same as Step 1: `make lint-proto` failed fetching `github.com/bufbuild/buf/cmd/buf@v1.75.0` (`no such host`), and `internal/sqlite/crosscheck/drivercheck` timed out after 10m0s waiting in `core.(*DB).Wait` because loopback TCP to `httptest.Server` is blocked (all other packages in `internal/sqlite/crosscheck` — `crosscheck`, `mattnclock`, `mattnrandom` — passed in ~0.2s each).
+
+### What I learned
+
+- SQLite enforces `SQLITE_LIMIT_LENGTH` not only on individual string/blob values, but on every `OP_MakeRecord` record including `ORDER BY` sorter records — which is both why repeating an expression in `ORDER BY` caused C1 and why capping `SQLITE_LIMIT_LENGTH` at `8 MiB / rows` bounds the entire `ORDER BY` sorter to `<= 8 MiB`.
+- In `UPDATE`/`DELETE`, `selectExpander` is deferred until `resolveExprStep` walks into a subquery, and aborts immediately if `pParse->nErr != 0`, unlike `SELECT` where `sqlite3SelectExpand` runs over all subqueries before name resolution.
+- `stmttest.MissingColumn` (`/internal/sql/stmt/stmttest/rule.go:335-352`) also lacks the single-element constant `IN`/`NOT IN` pending-error stop; recorded as open in `/docs/todo/in-list.md` rather than editing `stmttest/rule.go` while `count-workload` is in flight.
+
+### What was tricky
+
+- Keeping `checkWhere` -> `checkOrder` sound under `resultBudget`: `src` can succeed within 4 MiB while `checkOrder`'s widened `SELECT *` or dropped `LIMIT` exceeds 4 MiB, so `checkOrder` must still check row ordering and prefix equality on the rows within the budget and skip only the total-count comparisons that require the full result.
+- Ensuring plain literal `DEFAULT` values in `checkCreateTable`/`checkDefaults` never hit `SQLITE_TOOBIG` even in wide tables, while still bounding expression defaults (`randomblob` at 1,000 bytes, non-`randomblob` expressions at `min(1 MiB, 2 MiB / nDefaultExprs)`).
+
+### What warrants review
+
+- `/internal/sql/stmt/stmt_test.go` (`resultBudget`, `exprStepLimit`, `hasRandomblob`, `db.run`, `checkCreateTable`, `checkDefaults`, `checkUpsert`, `checkWhere`, `checkOrder`, `checkResults`, `checkMisusedAggregate`, `checkWithoutFrom`, `checkChange`, `checkChangeReturning`, `checkSubqueries`, `checkExpressions`).
+- `/internal/engine/operator.go` (`walkConditions`, lines 1850-1865) and `/internal/engine/in_test.go`.
+- `/internal/sql/stmt/recognize.go` (`createIndex`, `trailingUnclosedComment`) and `/internal/sql/stmt/README.md`.
+- Run `internal/sqlite/crosscheck/drivercheck` and `make lint-proto` in CI / outside the offline sandbox.
+
+### Future work
+
+- Update `stmttest.MissingColumn` (`/internal/sql/stmt/stmttest/rule.go`) to stop a pending missing-column error on a single-element constant `IN`/`NOT IN` (recorded in `/docs/todo/in-list.md`; deferred to avoid conflicting with branch `count-workload`).
+- Note that the 10-minute `FuzzCheck` run reached 42.3 million executions (vs 55.7 million in Step 1), primarily because non-`randomblob` expressions now run at up to 1 MiB and compare values rather than short-circuiting on `SQLITE_TOOBIG`, plus the extra row-prefix and exact-spelling checks.
