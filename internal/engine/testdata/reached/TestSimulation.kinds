@@ -318,3 +318,25 @@
 2	statements with randomblob in WHERE that failed: s4ql: length of randomblob that is NULL or below 1
 12	statements with randomblob in SET refused for the type
 27	statements with randomblob in WHERE refused for the type
+# count(*) selects, aggregate misuse, and refused aggregate texts, each a third of its total on
+# 2026-12-16.
+41	count(*) selects: 0 rows on an empty table
+56	count(*) selects: 0 rows with WHERE filtering all rows
+10	count(*) selects: some rows
+16	count(*) selects: all rows without WHERE
+16	count(*) selects: all rows with WHERE
+67	count(*) selects by full table scan
+12	count(*) selects by primary key get
+30	count(*) selects by primary key range
+2	count(*) selects by index equality
+5	count(*) selects by index range
+22	count(*) selects by no-row access
+23	count(*) selects that succeeded through Exec
+23	count(*) selects in a write transaction after its own writes
+29	count(*) selects in a read-only transaction
+11	count(*) selects that failed with an evaluation error
+5	count(*) selects with SQLite misuse of aggregate in WHERE
+11	count(*) selects refused for alias in WHERE
+3	count(*) selects refused for second aggregate with a different name in WHERE
+10	aggregate misuse in non-aggregate statements
+72	texts with aggregate that s4ql does not support

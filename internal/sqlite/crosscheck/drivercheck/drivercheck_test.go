@@ -827,6 +827,13 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 		count(fmt.Sprintf("several statements through %v %v", got.call, kind(got)))
 	}
 	s, _ := stmt.Check(src)
+	if s == nil {
+		if got.notSupported() && stmttest.IsAggregateRefused(src) {
+			count("text with aggregate that s4ql does not support")
+		}
+	} else if !listedStatement(s) && stmttest.HasAggregateIn(s) && strings.Contains(got.err, "misuse of aggregate function") {
+		count("aggregate misuse in non-aggregate statement: misuse of aggregate function")
+	}
 	// A value on the left, of slice 12, on a table that a create table if not exists, of slice 10,
 	// found: a meeting of two areas that only the mixed profile has on.
 	if table, where := tableWhere(s); p.found[table.Fold()] && slices.ContainsFunc(where, func(c stmt.Condition) bool { return c.ValueFirst }) {
@@ -1525,7 +1532,7 @@ func messageKind(err string) string {
 		"too many columns on", "UNIQUE constraint failed", "NOT NULL constraint failed", "syntax error", "incomplete input", "unrecognized token", "no rows",
 		"wrong number of arguments", "attempt to write a readonly database", "there is already a table named", "there is already an index named",
 		"no such index", "row value misused", "sub-select returns", "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", "no tables specified",
-		"too many columns in result set",
+		"too many columns in result set", "misuse of aggregate function", "misuse of aggregate:",
 		"s4ql: integer overflow", "s4ql: division by zero", "s4ql: real result that is not finite", "s4ql: subquery used as a value gave more than one row",
 	} {
 		if strings.Contains(err, kind) {
@@ -1541,7 +1548,7 @@ func messageKind(err string) string {
 var prepareKinds = []string{
 	"no such table", "already exists", "has no column named", "no such column", "values were supplied", " values for ", "duplicate column name", "too many columns on",
 	"there is already a table named", "there is already an index named", "no such index", "row value misused", "sub-select returns",
-	"ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", "no tables specified", "too many columns in result set",
+	"ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", "no tables specified", "too many columns in result set", "misuse of aggregate function",
 }
 
 // The kinds of the texts that the comparison excuses, under which [tally.excused] counts them.
@@ -1720,10 +1727,11 @@ type transaction struct {
 	// whose rows s4ql left open, as [pair.openWrite] says, which ran once on each side; oRows is nil
 	// then.
 	oAll []string
-	// wrote is set once an insert succeeded in the transaction, failed once a call failed in it,
-	// created and dropped once a create table or a drop table succeeded in it, and returned once an
-	// insert, an update, or a delete with RETURNING, of slice 14, succeeded in it.
-	wrote, failed, created, dropped, returned bool
+	// wrote is set once an insert succeeded in the transaction, written once an insert, update, or
+	// delete changed rows in it, failed once a call failed in it, created and dropped once a create
+	// table or a drop table succeeded in it, and returned once an insert, an update, or a delete
+	// with RETURNING, of slice 14, succeeded in it.
+	wrote, written, failed, created, dropped, returned bool
 }
 
 // kind of the transaction, as the tally names it.
@@ -1826,7 +1834,7 @@ func (p *pair) stepRuns(src string, c call, supported bool, runs [][]any) (outco
 		failure = p.compareChanged(src, got, s, o)
 	}
 	if failure == "" && p.tx != nil && scope == p.tx.kind() {
-		p.note(src, got)
+		p.note(src, got, o)
 		if c == callQueryOpen && got.failed == "" && got.columns != "" {
 			failure = p.openRows(src, runs[0], got)
 		}
@@ -1928,26 +1936,62 @@ func (p *pair) where(c call, src string) (runner, runner, string) {
 }
 
 // note what the outcome got of src in the open transaction did, for the tally: a write, a failure,
-// a create table, a drop table, and a query that reads rows after a write of the transaction.
-func (p *pair) note(src string, got outcome) {
+// a create table, a drop table, and a query that reads rows after a write of the transaction. o,
+// if non-nil, is the SQLite runner of the transaction, used to check whether a DML statement run
+// through Query without RETURNING changed any row.
+func (p *pair) note(src string, got outcome, o runner) {
 	t := p.tx
 	kind := statementKind(src)
 	st, _ := stmt.Check(src)
-	for _, o := range got.runs() {
-		t.returned = t.returned || o.failed == "" && returns(st)
+	for _, runOut := range got.runs() {
+		t.returned = t.returned || runOut.failed == "" && returns(st)
+		dmlNoRows := runOut.call == callQueryRow && runOut.failed == "scan" && runOut.err == "no rows" && !returns(st)
 		switch {
-		case o.failed != "":
+		case runOut.failed != "":
 			t.failed = true
+			if dmlNoRows && (strings.HasPrefix(kind, "insert") || strings.HasPrefix(kind, "update") || strings.HasPrefix(kind, "delete")) && p.changedRows(st, runOut, o) {
+				t.written = true
+			}
 		case strings.HasPrefix(kind, "insert"):
 			t.wrote = true
+			if p.changedRows(st, runOut, o) {
+				t.written = true
+			}
+		case strings.HasPrefix(kind, "update") || strings.HasPrefix(kind, "delete"):
+			if p.changedRows(st, runOut, o) {
+				t.written = true
+			}
 		case kind == "createtable":
 			t.created = true
 		case kind == "droptable":
 			t.dropped = true
-		case kind == "select" && t.wrote && len(o.rows) > 0 && p.y != nil:
+		case kind == "select" && t.wrote && len(runOut.rows) > 0 && p.y != nil:
 			p.y[t.kind()+": select ok with rows after a write of the transaction"]++
 		}
 	}
+}
+
+// changedRows reports whether a succeeding insert, update, or delete st with outcome runOut changed
+// at least one row.
+func (p *pair) changedRows(st stmt.Statement, runOut outcome, o runner) bool {
+	if runOut.affected != "" {
+		return runOut.affected != "0"
+	}
+	if len(runOut.rows) > 0 {
+		return true
+	}
+	if returns(st) {
+		return false
+	}
+	if ins, ok := st.(*stmt.Insert); ok && !ins.Conflict.Present() {
+		return true
+	}
+	if o != nil {
+		var changes int64
+		is.NotError(p.tb, o.QueryRowContext(p.tb.Context(), "select changes()").Scan(&changes))
+		return changes > 0
+	}
+	return false
 }
 
 // openRows runs the query src, with args, again in the open transaction on both sides, reads the
@@ -2054,7 +2098,7 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 			failure = p.compareChanged(src, got, s, o)
 		}
 		if failure == "" {
-			p.note(src, got)
+			p.note(src, got, o)
 		}
 		return got, failure
 	}
@@ -2074,7 +2118,7 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 	want := run(tb, o, callQueryOpen, firstStatement(src), runs, mattnText)
 	all := want.pairs()
 	t.sRows, t.oRows, t.opened, t.openedArgs, t.sFirst, t.oFirst = rows, nil, src, runs[0], first, first
-	p.note(src, got)
+	p.note(src, got, o)
 	t.oAll = all
 	if want.failed != "" || want.columns != got.columns || want.types != got.types || !slices.Contains(all, first) {
 		return got, fmt.Sprintf("%q with the arguments %#v: the first row of s4ql's rows of RETURNING that are left open is\n%v\nof the columns %q of the types %q, which is none of the rows that SQLite gives:\n%v", src, runs, first, got.columns, got.types, want.full())
@@ -2881,8 +2925,13 @@ func (p *pair) checkQuoted(src string, s stmt.Statement, got outcome, o runner) 
 		}
 		for _, a := range s.Set {
 			// SQLite walks the names of the value as stmttest.MissingName does, also inside a call.
-			if name, missing := stmttest.MissingName(columns, a.Value.Expression); missing {
+			name, status := stmttest.MissingName(columns, a.Value.Expression)
+			switch status {
+			case stmttest.NameMissing:
 				return p.quoted(src, got, name)
+			case stmttest.NameMisuse:
+				// SQLite gives `misuse of aggregate function` before later SET items, WHERE, or RETURNING.
+				return "", false
 			}
 			if stmttest.ColumnOf(columns, a.Column) < 0 {
 				return "", false
@@ -2908,8 +2957,12 @@ func (p *pair) checkQuoted(src string, s stmt.Statement, got outcome, o runner) 
 	if columns == nil {
 		return "", false
 	}
-	name, missing := stmttest.MissingColumn(columns, sel)
-	if r := returningOf(s); !missing {
+	name, status := stmttest.MissingColumn(columns, sel)
+	if status == stmttest.NameMisuse {
+		return "", false
+	}
+	missing := status == stmttest.NameMissing
+	if r := returningOf(s); status == stmttest.NameOK {
 		// The names of RETURNING, of slice 14, come after every other name of the statement, in the
 		// order of the text, as the names of a select list do.
 		if at := slices.IndexFunc(r.Columns, func(n stmt.Name) bool { return stmttest.ColumnOf(columns, n) < 0 }); at >= 0 {
@@ -2939,46 +2992,50 @@ func (p *pair) checkQuoted(src string, s stmt.Statement, got outcome, o runner) 
 
 // upsertMissingName of the upsert s into a table of the columns, whose list of columns and number of
 // values the table takes: the first name of its clause, in SQLite's order, that SQLite's `no such
-// column` names, and true, and whether that error asks about double quotes where the name is in them:
-// a column of the target, then each assignment of SET, the names of its value, walked as
-// [stmttest.MissingName] walks them, before its column, whose error never asks, then the WHERE of DO
-// UPDATE, walked as [stmttest.MissingColumn] walks a WHERE. A target of columns that the table has
-// but that is not its primary key, the one constraint of uniqueness of a table of s4ql, gets SQLite's
-// `ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint` before SET, the WHERE, and
-// RETURNING are looked at: its first column, true, and false. An excluded.c is a column of the
-// columns of [stmttest.UpsertColumns], under a name that starts with a NUL byte, which
+// column` names with [stmttest.NameMissing] and whether that error asks about double quotes where
+// the name is in them, [stmttest.NameMisuse] when a misused aggregate in SET or DO UPDATE WHERE
+// stops resolution before any later name or RETURNING, or [stmttest.NameOK] when every name in the
+// clause resolves without aggregate misuse. A target of columns that the table has but that is not
+// its primary key, the one constraint of uniqueness of a table of s4ql, gets SQLite's `ON CONFLICT
+// clause does not match any PRIMARY KEY or UNIQUE constraint` before SET, the WHERE, and RETURNING
+// are looked at: its first column, [stmttest.NameMissing], and false. An excluded.c is a column of
+// the columns of [stmttest.UpsertColumns], under a name that starts with a NUL byte, which
 // [stmttest.UpsertClause] gives as its raw text too, so its error never asks.
-func upsertMissingName(columns []stmttest.TableColumn, s *stmt.Insert) (name stmt.Name, missing, quotable bool) {
+func upsertMissingName(columns []stmttest.TableColumn, s *stmt.Insert) (name stmt.Name, status stmttest.NameStatus, quotable bool) {
 	for _, n := range s.Conflict.Target {
 		if stmttest.ColumnOf(columns, n) < 0 {
-			return n, true, true
+			return n, stmttest.NameMissing, true
 		}
 	}
 	if len(s.Conflict.Target) != 1 || !columns[stmttest.ColumnOf(columns, s.Conflict.Target[0])].PrimaryKey {
-		return s.Conflict.Target[0], true, false
+		return s.Conflict.Target[0], stmttest.NameMissing, false
 	}
 	both := stmttest.UpsertColumns(columns)
 	set, where := stmttest.UpsertClause(s.Conflict)
 	for _, a := range set {
-		if n, missing := stmttest.MissingName(both, a.Value.Expression); missing {
-			return n, true, true
+		n, st := stmttest.MissingName(both, a.Value.Expression)
+		switch st {
+		case stmttest.NameMissing:
+			return n, stmttest.NameMissing, true
+		case stmttest.NameMisuse:
+			return stmt.Name{}, stmttest.NameMisuse, false
 		}
 		if stmttest.ColumnOf(columns, a.Column) < 0 {
-			return a.Column, true, false
+			return a.Column, stmttest.NameMissing, false
 		}
 	}
-	if n, missing := stmttest.MissingColumn(both, &stmt.Select{Where: where}); missing {
-		return n, true, true
+	if n, st := stmttest.MissingColumn(both, &stmt.Select{Where: where}); st != stmttest.NameOK {
+		return n, st, st == stmttest.NameMissing
 	}
-	return stmt.Name{}, false, false
+	return stmt.Name{}, stmttest.NameOK, false
 }
 
 // insertQuotedMissing of the insert or upsert s into a table of the columns: the first name of s
 // that SQLite's `no such column` names where it is in double quotes, which the pinned build refuses
 // and mattn's SQLite reads as a string literal, and true, or the zero [stmt.Name] and false if the
 // table does not exist, the column list or value count fails first as [stmttest.Positions] checks,
-// an earlier unquoted or unquotable error comes first as [upsertMissingName] reports, or every name
-// is a column of the table.
+// an earlier unquoted, unquotable, or aggregate-misuse error comes first as [upsertMissingName]
+// reports, or every name is a column of the table.
 func insertQuotedMissing(columns []stmttest.TableColumn, s *stmt.Insert) (stmt.Name, bool) {
 	if columns == nil {
 		return stmt.Name{}, false
@@ -2987,8 +3044,8 @@ func insertQuotedMissing(columns []stmttest.TableColumn, s *stmt.Insert) (stmt.N
 		return stmt.Name{}, false
 	}
 	if s.Conflict.Present() {
-		if name, missing, quotable := upsertMissingName(columns, s); missing {
-			if !quotable || !strings.HasPrefix(name.Raw, `"`) {
+		if name, status, quotable := upsertMissingName(columns, s); status != stmttest.NameOK {
+			if status != stmttest.NameMissing || !quotable || !strings.HasPrefix(name.Raw, `"`) {
 				return stmt.Name{}, false
 			}
 			return name, true
@@ -4180,9 +4237,93 @@ func (p *pair) namesOf(s stmt.Statement, o runner) ([]scopeName, bool) {
 // It reports whether s is such a statement, and gives what differs, or "".
 func (p *pair) checkQuotedSubquery(src string, s stmt.Statement, got outcome, o runner) (string, bool) {
 	p.tb.Helper()
-	names, _ := p.namesOf(s, o)
+	table, where := tableWhere(s)
+	_, outer := p.columnsIn(o, table.Value)
+	if outer == nil {
+		return "", false
+	}
+	if u, ok := s.(*stmt.Update); ok {
+		for _, a := range u.Set {
+			name, status := stmttest.MissingName(outer, a.Value.Expression)
+			switch status {
+			case stmttest.NameMissing:
+				return p.quoted(src, got, name)
+			case stmttest.NameMisuse:
+				// SQLite gives `misuse of aggregate function` in SET before WHERE or subqueries.
+				return "", false
+			}
+			if stmttest.ColumnOf(outer, a.Column) < 0 {
+				return "", false
+			}
+		}
+	}
+	names, tables := p.namesOf(s, o)
 	if !slices.ContainsFunc(names, func(n scopeName) bool { return len(n.name.Raw) > 0 && n.name.Raw[0] == '"' && n.missing() }) {
 		return "", false
+	}
+	var selCols []stmt.Name
+	if sel, ok := s.(*stmt.Select); ok {
+		selCols = sel.Columns
+	}
+	_, isSelect := s.(*stmt.Select)
+	subs := subqueriesIn(s)
+	quotedMissingIn := func(names []stmt.Name, inner []stmttest.TableColumn) bool {
+		return slices.ContainsFunc(names, func(n stmt.Name) bool {
+			return len(n.Raw) > 0 && n.Raw[0] == '"' && (scopeName{name: n, inner: inner, outer: outer}).missing()
+		})
+	}
+	subqueryQuotedMissing := func(q stmt.Select, selectListOnly bool) bool {
+		_, inner := p.columnsIn(o, q.Table.Value)
+		if inner == nil {
+			return false
+		}
+		listNames := slices.Clone(q.Columns)
+		for _, rc := range q.Results {
+			if rc.Column.Raw != "" {
+				listNames = append(listNames, rc.Column)
+			}
+			listNames = append(listNames, expressionNames(rc.Value.Expression)...)
+		}
+		if quotedMissingIn(listNames, inner) {
+			return true
+		}
+		if selectListOnly {
+			return false
+		}
+		var rest []stmt.Name
+		for _, c := range q.Where {
+			rest = append(rest, conditionNames(c)...)
+		}
+		for _, c := range q.OrderBy {
+			if c.Result == 0 {
+				rest = append(rest, c.Name)
+			}
+		}
+		return quotedMissingIn(rest, inner)
+	}
+	prefix := where
+	for i, c := range where {
+		if c.Value.Subquery == 0 {
+			continue
+		}
+		q := subs[c.Value.Subquery-1]
+		if !subqueryQuotedMissing(q, false) {
+			continue
+		}
+		// SQLite resolves a subquery's select list on a pending error only for a SELECT without
+		// LIMIT; otherwise a misused aggregate on the left of this condition stops resolution
+		// before the subquery's quoted missing name is reached.
+		if !c.ValueFirst && (!isSelect || q.Limited() || !subqueryQuotedMissing(q, true)) {
+			prefix = where[:i+1]
+		} else {
+			prefix = where[:i]
+		}
+		break
+	}
+	if !isSelect || tables {
+		if _, status := stmttest.MissingColumn(outer, &stmt.Select{Columns: selCols, Where: prefix}); status == stmttest.NameMisuse {
+			return "", false
+		}
 	}
 	for _, r := range got.runs() {
 		ofNames := strings.HasPrefix(r.err, "1/1: no such table: ") || r.err == "1/1: row value misused" || strings.HasPrefix(r.err, "1/1: sub-select returns ")
@@ -4358,7 +4499,7 @@ func limitRefusal(columns []stmttest.TableColumn, s *stmt.Select, args []any) st
 	if s.Limit.Parameter == 0 || len(args) != s.Parameters() {
 		return ""
 	}
-	if _, missing := stmttest.MissingColumn(columns, s); missing ||
+	if _, status := stmttest.MissingColumn(columns, s); status != stmttest.NameOK ||
 		slices.ContainsFunc(s.OrderBy, func(c stmt.OrderColumn) bool { return stmttest.ColumnOf(columns, c.Name) < 0 }) {
 		return ""
 	}
@@ -7878,7 +8019,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 		return 50
 	case stmttest.Subquery:
 		return 60
-	case stmttest.Arithmetic, stmttest.Computed:
+	case stmttest.Arithmetic, stmttest.Computed, stmttest.Aggregates:
 		return 40
 	case stmttest.Returning:
 		return 50
@@ -8053,8 +8194,18 @@ func (p *pair) several(src string, c call, supported bool, runs [][]any) (outcom
 		stopped, at, failure = p.severalWalk(src, supported, parts, failed, args, got, o)
 		savepoint("rollback to several")
 		savepoint("release several")
+		var beforeChanges, afterChanges int64
 		if failure == "" {
+			if p.tx != nil && scope == p.tx.kind() {
+				is.NotError(tb, o.QueryRowContext(tb.Context(), "select total_changes()").Scan(&beforeChanges))
+			}
 			failure = p.severalMattn(src, parts, stopped, at, args, got, o)
+			if failure == "" && p.tx != nil && scope == p.tx.kind() {
+				is.NotError(tb, o.QueryRowContext(tb.Context(), "select total_changes()").Scan(&afterChanges))
+				if afterChanges > beforeChanges {
+					p.tx.written = true
+				}
+			}
 		}
 	}
 	p.reachSeveral(src, parts, args, got, stopped, scope)
@@ -8067,12 +8218,12 @@ func (p *pair) several(src string, c call, supported bool, runs [][]any) (outcom
 			if i == stopped {
 				ran = got
 			}
-			p.note(src[part.Span.Start:part.Span.End], ran)
+			p.note(src[part.Span.Start:part.Span.End], ran, nil)
 		}
 	}
 	if p.tx != nil && scope == p.tx.kind() && got.failed != "" && (stopped < 0 || stopped == len(parts)) {
 		// A failure before any statement, or of the statement that Split refused.
-		p.note(src, got)
+		p.note(src, got, nil)
 	}
 	if failure == "" {
 		failure = p.compareIn(s, o)

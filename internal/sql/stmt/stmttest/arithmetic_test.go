@@ -1070,8 +1070,8 @@ func TestMissingColumn_arithmetic(t *testing.T) {
 		} {
 			s, err := stmt.Check(c.src)
 			is.NotError(t, err, c.src)
-			name, missing := stmttest.MissingColumn(arithmeticColumns, s.(*stmt.Select))
-			is.Equal(t, c.want != "", missing, c.src)
+			name, status := stmttest.MissingColumn(arithmeticColumns, s.(*stmt.Select))
+			is.Equal(t, c.want != "", status == stmttest.NameMissing, c.src)
 			is.Equal(t, c.want, name.Value, c.src)
 		}
 	})

@@ -239,8 +239,8 @@ func TestConditionRule(t *testing.T) {
 			is.NotError(t, err)
 			sel := s.(*stmt.Select)
 			is.Equal(t, c.want, stmttest.ConditionRule("t", columns, sel, c.args))
-			name, missing := stmttest.MissingColumn(columns, sel)
-			is.Equal(t, c.missing != "", missing)
+			name, status := stmttest.MissingColumn(columns, sel)
+			is.Equal(t, c.missing != "", status == stmttest.NameMissing)
 			is.Equal(t, c.missing, name.Value)
 		})
 	}

@@ -137,18 +137,34 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 	}
 	bound := boundArgs(args)
 	if want, refusals := p.listedPrepare(src, s, bound, o); want != "" {
+		sel, isSelect := s.(*stmt.Select)
+		agg := isSelect && sel.HasAggregate()
 		if len(refusals) > 0 {
 			if r.failed != before || !slices.Contains(refusals, r.err) {
 				return fmt.Sprintf("the rules refuse it with one of %q", refusals)
 			}
 			p.y.excused(excusedListedRefusal)
 			p.y.reached("listed: refused by the rules")
+			if agg {
+				switch {
+				case strings.Contains(r.err, ": second aggregate with a different name in WHERE"):
+					p.y.reached("count(*): refused for second aggregate with a different name in WHERE")
+				case strings.Contains(r.err, ": alias in WHERE "):
+					p.y.reached("count(*): refused for alias in WHERE")
+				}
+			}
 			return ""
 		}
 		if r.failed != before || r.err != want {
 			return fmt.Sprintf("the pinned build of SQLite gives %q when it prepares the text", want)
 		}
 		p.y.reached("listed: SQLite's error when it prepares the text")
+		switch {
+		case agg && strings.Contains(r.err, "misuse of aggregate:"):
+			p.y.reached("count(*): SQLite misuse of aggregate in WHERE")
+		case !agg && stmttest.HasAggregateIn(s) && strings.Contains(r.err, "misuse of aggregate function"):
+			p.y.reached("aggregate misuse in non-aggregate statement: misuse of aggregate function")
+		}
 		return ""
 	}
 	refusals := p.listedRefusals(src, s, bound, o)
@@ -349,6 +365,8 @@ func (p *pair) listedOutcome(src string, c call, s stmt.Statement, args, raw []a
 	tb := p.tb
 	tb.Helper()
 	before, _ := stages(c)
+	origSel, origIsSelect := s.(*stmt.Select)
+	agg := origIsSelect && origSel.HasAggregate()
 	walk := p.walkQuery(o)
 	f, err := stmttest.ConstantFailure(s, args, defaultLengthLimit, walk)
 	is.NotError(tb, err)
@@ -357,6 +375,9 @@ func (p *pair) listedOutcome(src string, c call, s stmt.Statement, args, raw []a
 			return fmt.Sprintf("by the rules of order an expression without a column fails first, %v", f)
 		}
 		p.y.reached("listed: an expression without a column failed first")
+		if agg && f.Kind != expr.ErrTooLong {
+			p.y.reached("count(*): evaluation error")
+		}
 		return ""
 	}
 	if sel, ok := s.(*stmt.Select); ok && sel.Limited() && stmttest.BoundValue(sel.Limit, args) == int64(0) {
@@ -386,6 +407,9 @@ func (p *pair) listedOutcome(src string, c call, s stmt.Statement, args, raw []a
 					return fmt.Sprintf("subquery %v fails, and the error %v", j+1, why)
 				}
 				p.y.reached("listed: loose, a scalar subquery failed by its own WHERE")
+				if agg {
+					p.y.reached("count(*): evaluation error")
+				}
 				return ""
 			}
 			term, many, known := p.scalarOf(q, args, o)
@@ -398,6 +422,9 @@ func (p *pair) listedOutcome(src string, c call, s stmt.Statement, args, raw []a
 					return fmt.Sprintf("by the rules subquery %v fails first, as it finds two rows", j+1)
 				}
 				p.y.reached("listed: a scalar subquery failed before any row")
+				if agg {
+					p.y.reached("count(*): evaluation error")
+				}
 				return ""
 			}
 			terms[j] = term
@@ -409,6 +436,9 @@ func (p *pair) listedOutcome(src string, c call, s stmt.Statement, args, raw []a
 				return fmt.Sprintf("by the rules of order subquery %v fails first, %v", j+1, f)
 			}
 			p.y.reached("listed: EXISTS failed before any row")
+			if agg && f.Kind != expr.ErrTooLong {
+				p.y.reached("count(*): evaluation error")
+			}
 			return ""
 		}
 		terms[j] = stmt.Term{Value: stmt.Integer(map[bool]int64{false: 0, true: 1}[found])}
@@ -417,7 +447,7 @@ func (p *pair) listedOutcome(src string, c call, s stmt.Statement, args, raw []a
 	key := p.listedPrimaryKey(s, o)
 	flat := stmttest.Flatten(s, terms, key)
 	if sel, ok := flat.(*stmt.Select); ok {
-		return p.listedSelect(src, c, sel, args, raw, r, o)
+		return p.listedSelect(src, c, sel, args, raw, r, o, len(where) > 0)
 	}
 	return p.listedWrite(src, c, s, flat, terms, key, args, raw, r, o)
 }
@@ -663,7 +693,7 @@ func (p *pair) listedColumns(src string, c call, args, raw []any, r outcome, o r
 // The rows that come before a failure, or all of them, must be SQLite's, in that order, each with
 // its values of their Go types, and the failure the first that the walk finds, as
 // [pair.listedGiven] says. A select without FROM gives its one row so.
-func (p *pair) listedSelect(src string, c call, f *stmt.Select, args, raw []any, r outcome, o runner) string {
+func (p *pair) listedSelect(src string, c call, f *stmt.Select, args, raw []any, r outcome, o runner, hasWhere bool) string {
 	tb := p.tb
 	tb.Helper()
 	limit := int64(-1)
@@ -782,9 +812,12 @@ func (p *pair) listedSelect(src string, c call, f *stmt.Select, args, raw []any,
 			is.NotError(tb, err)
 			codes := []string{"null"}
 			var want outcome
+			var matched int64
 			failed := false
 			for _, w := range walked {
-				if w != "null" && w != "0" {
+				if w == "0" {
+					matched++
+				} else if w != "null" {
 					codes, failed = []string{w}, true
 					break
 				}
@@ -793,6 +826,48 @@ func (p *pair) listedSelect(src string, c call, f *stmt.Select, args, raw []any,
 				want = run(tb, o, callQuery, "select "+strings.Join(texts, ", ")+from+passing, [][]any{slices.Concat(textArgs, passingArgs)}, mattnText)
 			}
 			kind, why = p.listedGiven(src, c, args, raw, r, rw, codes, want, -1, o)
+			if why == "" {
+				if failed {
+					if _, ok := stmttest.EvaluationOf(r.err); ok {
+						p.y.reached("count(*): evaluation error")
+					}
+				} else {
+					isExec := c == callExec || c == callExecArgument || c == callPrepareExec || c == callPrepareExecRuns || c == callStmtExec
+					if isExec {
+						p.y.reached("count(*): ok through Exec")
+					} else {
+						var total int64
+						is.NotError(tb, o.QueryRowContext(tb.Context(), "select count(*)"+from).Scan(&total))
+						p.y.reached("count(*): ok, " + stmttest.AggregateCountBucket(matched, total, hasWhere))
+						p.y.reached("count(*): by " + stmttest.AggregateAccessKind(a))
+						if c == callQueryRow {
+							p.y.reached("count(*): ok through QueryRow")
+						} else {
+							p.y.reached("count(*): ok through Query")
+						}
+						if len(f.Results) > 1 {
+							p.y.reached("count(*): ok with multiple count(*) columns")
+						}
+						if slices.ContainsFunc(f.Results, func(rc stmt.ResultColumn) bool { return rc.Alias.Raw != "" }) {
+							p.y.reached("count(*): ok with alias")
+						}
+						if slices.ContainsFunc(f.Results, func(rc stmt.ResultColumn) bool { return rc.Alias.Raw == "" }) {
+							p.y.reached("count(*): ok without alias")
+						}
+						_, inTransaction := o.(inTx)
+						if p.tx != nil && (inTransaction || p.pinned) {
+							switch {
+							case p.tx.readOnly:
+								p.y.reached("count(*): ok in a read-only transaction")
+							case p.tx.written:
+								p.y.reached("count(*): ok in a write transaction after its own writes")
+							default:
+								p.y.reached("count(*): ok in a write transaction before writes")
+							}
+						}
+					}
+				}
+			}
 		} else if keys == nil {
 			// The WHERE and then the select list of each row, in the order of the access, as it is given.
 			walked, err := walk("select "+where+", "+results+from+rangeText+read, slices.Concat(whereArgs, resultArgs, rangeArgs))
@@ -1135,5 +1210,92 @@ func TestPair_selectList(t *testing.T) {
 			why := p.checkListed(src, callQuery, s, [][]any{nil}, regressed, p.o)
 			is.True(t, strings.Contains(why, "the rules refuse it with one of"), fmt.Sprint(src, ": ", why))
 		}
+	})
+
+	t.Run("should demand aggregate misuse before later missing names in RETURNING or WHERE", func(t *testing.T) {
+		p := newPair(t, newWorld(t), false, tally{})
+		defer p.close()
+		_, failure := p.step("create table t (k int primary key, a int) strict, without rowid", callExec, false)
+		is.Equal(t, "", failure)
+
+		cases := []struct {
+			src       string
+			call      call
+			regressed string
+		}{
+			{`delete from t where count(*) > 0 returning nope`, callQuery, `1/1: no such column: nope`},
+			{`delete from t where count(*) > 0 returning "nope"`, callQuery, `1/1: no such column: "nope" - should this be a string literal in single-quotes?`},
+			{`insert into t values (1, 1) on conflict (k) do update set nope = count(*) returning "missing"`, callQuery, `1/1: no such column: "missing" - should this be a string literal in single-quotes?`},
+			{`insert into t values (1, 1) on conflict (k) do update set a = 2 where count(*) > 0 returning "missing"`, callQuery, `1/1: no such column: "missing" - should this be a string literal in single-quotes?`},
+			{`update t set a = count(*) where "missing" = 1 and k = (select k from t)`, callExec, `1/1: no such column: "missing" - should this be a string literal in single-quotes?`},
+			{`update t set a = 1 where count(*) = (select "missing" from t)`, callExec, `1/1: no such column: "missing" - should this be a string literal in single-quotes?`},
+			{`select k from t where k = (select k from t) and count(*) > 0 and k = (select "missing" from t)`, callQuery, `1/1: no such column: "missing" - should this be a string literal in single-quotes?`},
+			{`select k from t where count(*) = (select k from t where "missing" = 1)`, callQuery, `1/1: no such column: "missing" - should this be a string literal in single-quotes?`},
+			{`delete from t where count(*) > 0 and "missing" = 1 and k = (select k from t)`, callExec, `1/1: no such column: "missing" - should this be a string literal in single-quotes?`},
+		}
+		for _, tc := range cases {
+			got, failure := p.step(tc.src, tc.call, false)
+			is.Equal(t, "", failure, tc.src)
+			is.Equal(t, "1/1: misuse of aggregate function count()", got.err, tc.src)
+
+			// A regression returning a missing-column error in place of aggregate misuse must be rejected.
+			bad := outcome{call: tc.call, failed: got.failed, err: tc.regressed}
+			why := p.compare(tc.src, tc.call, true, [][]any{nil}, bad, p.o)
+			is.True(t, why != "", fmt.Sprintf("%q: oracle accepted regressed error %q", tc.src, tc.regressed))
+		}
+	})
+
+	t.Run("should count count(*) row buckets and tx visibility only when rows are read and a row actually changed", func(t *testing.T) {
+		y := tally{}
+		p := newPair(t, newWorld(t), false, y)
+		defer p.close()
+		_, failure := p.step("create table t (k int primary key, a int) strict, without rowid", callExec, false)
+		is.Equal(t, "", failure)
+		_, failure = p.step("insert into t values (1, 10)", callExec, false)
+		is.Equal(t, "", failure)
+
+		// Exec of count(*) must NOT satisfy row-count buckets or tx visibility kinds.
+		_, failure = p.step("select count(*) from t", callExec, false)
+		is.Equal(t, "", failure)
+		is.Equal(t, 1, y["reached: count(*): ok through Exec"])
+		is.Equal(t, 0, y["reached: count(*): ok, all rows without WHERE"])
+
+		// Begin a write transaction and run writes that change 0 rows (0-row UPDATE through Query,
+		// 0-row DELETE through Query, and DO NOTHING upsert that changes nothing).
+		_, failure = p.begin("", callBegin)
+		is.Equal(t, "", failure)
+		_, failure = p.step("update t set a = 20 where k = 999", callQuery, false)
+		is.Equal(t, "", failure)
+		_, failure = p.step("delete from t where k = 999", callQuery, false)
+		is.Equal(t, "", failure)
+		_, failure = p.step("insert into t values (1, 99) on conflict (k) do nothing", callExec, false)
+		is.Equal(t, "", failure)
+		_, failure = p.step("select count(*) from t", callQuery, false)
+		is.Equal(t, "", failure)
+		is.Equal(t, 0, y["reached: count(*): ok in a write transaction after its own writes"])
+		is.Equal(t, 1, y["reached: count(*): ok in a write transaction before writes"])
+		is.Equal(t, 1, y["reached: count(*): ok, all rows without WHERE"])
+
+		// Now actually change a row (through Query without RETURNING), then run count(*) through Exec
+		// (must NOT count as after its own writes) and then through Query (MUST count).
+		_, failure = p.step("update t set a = 20 where k = 1", callQuery, false)
+		is.Equal(t, "", failure)
+		_, failure = p.step("select count(*) from t", callExec, false)
+		is.Equal(t, "", failure)
+		is.Equal(t, 0, y["reached: count(*): ok in a write transaction after its own writes"])
+		_, failure = p.step("select count(*) from t", callQuery, false)
+		is.Equal(t, "", failure)
+		is.Equal(t, 1, y["reached: count(*): ok in a write transaction after its own writes"])
+		is.Equal(t, "", p.finish())
+
+		// A row-changing write run via QueryRow without RETURNING also marks the tx as written.
+		_, failure = p.begin("", callBegin)
+		is.Equal(t, "", failure)
+		_, failure = p.step("update t set a = 30 where k = 1", callQueryRow, false)
+		is.Equal(t, "", failure)
+		_, failure = p.step("select count(*) from t", callQuery, false)
+		is.Equal(t, "", failure)
+		is.Equal(t, 2, y["reached: count(*): ok in a write transaction after its own writes"])
+		is.Equal(t, "", p.finish())
 	})
 }

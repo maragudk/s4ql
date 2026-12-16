@@ -703,3 +703,81 @@ computed	13	4	reached: upsert on a conflict ok
 computed	30	10	reached: upsert without a conflict ok
 computed	15	5	update attempt to write a readonly database
 computed	30	10	update with a parameter attempt to write a readonly database
+aggregates	19	6	delete attempt to write a readonly database
+aggregates	42	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+aggregates	24	=	excused: a value of another type than its column, checked against s4ql's rule
+aggregates	34	=	excused: an argument that no column holds, checked against s4ql's rule
+aggregates	19	=	excused: arithmetic refused by the rule of exact types
+aggregates	11	=	excused: evaluation error that SQLite's result of its operator justifies
+aggregates	3	=	excused: subquery that found a second row, which s4ql fails
+aggregates	86	=	excused: the wrong number of arguments, checked against s4ql's rule
+aggregates	46	15	reached: WHERE run by every path on a table with an index
+aggregates	15	5	reached: aggregate misuse in non-aggregate statement: misuse of aggregate function
+aggregates	4	1	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
+aggregates	11	3	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
+aggregates	6	2	reached: arithmetic: constant expression that serves a bound of an index
+aggregates	12	4	reached: arithmetic: constant expression that serves a bound of the key
+aggregates	9	3	reached: arithmetic: constant expression that serves a get of one key
+aggregates	16	5	reached: arithmetic: evaluation error in a write transaction
+aggregates	22	7	reached: arithmetic: expression compared with a plain value, ok
+aggregates	22	7	reached: arithmetic: expression compared with a subquery, ok
+aggregates	4	1	reached: arithmetic: refused a plain value compared with an expression
+aggregates	10	3	reached: arithmetic: s4ql: division by zero in WHERE
+aggregates	7	2	reached: arithmetic: s4ql: division by zero in WHERE of an expression with a column
+aggregates	3	1	reached: arithmetic: s4ql: division by zero in WHERE of an expression without a column
+aggregates	3	1	reached: arithmetic: s4ql: integer overflow in WHERE
+aggregates	5	1	reached: arithmetic: s4ql: real result that is not finite in WHERE
+aggregates	3	1	reached: arithmetic: s4ql: real result that is not finite in WHERE of an expression without a column
+aggregates	20	6	reached: arithmetic: table read back after an evaluation error in a write transaction
+aggregates	366	122	reached: changed both ways
+aggregates	123	41	reached: changed both ways in a read-only transaction
+aggregates	12	4	reached: commit of a transaction whose update or delete changed rows
+aggregates	24	8	reached: commit of a transaction with a create index or a drop index
+aggregates	9	3	reached: commit of a transaction with an evaluation error
+aggregates	4	1	reached: count(*): SQLite misuse of aggregate in WHERE
+aggregates	79	26	reached: count(*): by full table scan
+aggregates	9	3	reached: count(*): by index equality
+aggregates	13	4	reached: count(*): by index range
+aggregates	37	12	reached: count(*): by no-row access
+aggregates	21	7	reached: count(*): by primary key get
+aggregates	28	9	reached: count(*): by primary key range
+aggregates	16	5	reached: count(*): evaluation error
+aggregates	40	13	reached: count(*): ok in a read-only transaction
+aggregates	48	16	reached: count(*): ok in a write transaction after its own writes
+aggregates	63	21	reached: count(*): ok in a write transaction before writes
+aggregates	29	9	reached: count(*): ok through Exec
+aggregates	82	27	reached: count(*): ok, 0 rows on an empty table
+aggregates	69	23	reached: count(*): ok, 0 rows with WHERE filtering all rows
+aggregates	11	3	reached: count(*): ok, all rows with WHERE
+aggregates	14	4	reached: count(*): ok, all rows without WHERE
+aggregates	11	3	reached: count(*): ok, some rows
+aggregates	18	6	reached: count(*): refused for alias in WHERE
+aggregates	7	2	reached: count(*): refused for second aggregate with a different name in WHERE
+aggregates	19	6	reached: create index attempt to write a readonly database
+aggregates	4	1	reached: delete with a value on the left attempt to write a readonly database in a read-only transaction
+aggregates	3	1	reached: delete with a value on the left ok, rows changed in a write transaction
+aggregates	3	1	reached: exact constant errors: a select or a statement with a subquery whose constant fails, due and given
+aggregates	48	16	reached: exact write errors: an update or a delete judged by the rules of order
+aggregates	6	2	reached: exact write errors: the first failure by the rules of order, due and given
+aggregates	147	49	reached: read both ways
+aggregates	42	14	reached: read both ways in a read-only transaction
+aggregates	9	3	reached: roll back of a transaction whose update or delete changed rows
+aggregates	23	7	reached: roll back of a transaction with a create index or a drop index
+aggregates	7	2	reached: roll back of a transaction with an evaluation error
+aggregates	297	99	reached: select read by the access that the model chooses
+aggregates	3	1	reached: select with a subquery ok in a read-only transaction
+aggregates	8	2	reached: select with a value on the left ok, no row found in a write transaction
+aggregates	10	3	reached: select with a value on the left ok, rows found in a read-only transaction
+aggregates	10	3	reached: select with a value on the left ok, rows found in a write transaction
+aggregates	224	74	reached: select with arithmetic read by the access that the model chooses
+aggregates	15	5	reached: select with randomblob in WHERE: ok, with rows
+aggregates	4	1	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+aggregates	11	3	reached: statement that succeeded in a write transaction after an evaluation error in it
+aggregates	3	1	reached: subquery that gave ErrSubqueryRows
+aggregates	31	10	reached: subquery whose value was NULL
+aggregates	12	4	reached: subquery whose value was that of its one row
+aggregates	89	29	reached: text with aggregate that s4ql does not support
+aggregates	3	1	reached: update with a value on the left attempt to write a readonly database in a read-only transaction
+aggregates	3	1	reached: update with a value on the left ok, rows changed in a write transaction
+aggregates	9	3	update attempt to write a readonly database
+aggregates	23	7	update with a parameter attempt to write a readonly database

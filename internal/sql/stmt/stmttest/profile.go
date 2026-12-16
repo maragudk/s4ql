@@ -176,6 +176,11 @@ type Profile struct {
 	// [RandomRefused], which the statement pass refuses for its randomblob; the area of randomblob is
 	// off with 0.
 	Random int
+	// Aggregates, if not 0, makes Aggregates selects in four aggregate selects of count(*), as
+	// [Sequence.aggregateResults] draws them, and one call in 8*Aggregates a text of
+	// [AggregateRefused], which the statement pass refuses for its aggregate; the area of the
+	// aggregates is off with 0.
+	Aggregates int
 }
 
 // Slots is the number of seeds after which the profiles repeat: the profile of a seed is the one at
@@ -322,15 +327,24 @@ var (
 	// and its test begins transactions more often.
 	Computed = &Profile{Name: "computed", Faults: []string{areaRandom}, Aim: 3, Weights: weights(4, 16, 8, 1, 8, 3, 2, 1), Where: 3, Indexes: 1, Columns: 2,
 		Defaults: 2, DefaultExpressions: 2, Parameters: 3, Transactions: 3, Returning: 4, KeyLeftOut: 3, EveryRow: 3, Upserts: 4, Random: 2}
+	// Aggregates weighs count(*) selects: alone and repeated in the select list, with and without
+	// aliases, over empty and populated tables, without WHERE and with every generated WHERE form
+	// (primary key, indexes, value on the left, parameters, scalar subqueries, arithmetic with
+	// evaluation errors, text functions at length edges, randomblob, and EXISTS; IN and NOT IN are
+	// not generated yet, as docs/todo/in-list.md records), in and out of transactions, with
+	// aggregate misuse errors and the refused forms of [AggregateRefused].
+	Aggregates = &Profile{Name: "aggregates", Faults: []string{areaAggregates}, Aim: 3, Weights: weights(3, 12, 16, 1, 5, 4, 4, 1), Where: 3, Indexes: 2,
+		Columns: 3, ValueFirst: 3, Parameters: 3, Around: [2]int{8, 32}, Transactions: 2, Keys: 2, Subquery: 6, Arithmetic: 4, TextFunctions: 6, Random: 8,
+		TableNames: 2, Aggregates: 3}
 )
 
 // allFaults are the areas whose statements have faults, for [Profile.Faults].
-var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom}
+var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, areaIndexes, areaOrder, areaReturning, areaSubquery, areaArithmetic, areaSeveral, areaTextFunctions, areaUpserts, areaSelectList, areaRandom, areaAggregates}
 
 // Profiles, each at the slot of its place in the list. A profile is added at the end, and none is
 // taken out or moved, since the seeds of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates}
 	if len(ps) > Slots {
 		panic("stmttest: more profiles than slots")
 	}
@@ -417,6 +431,9 @@ const (
 	// areaRandom draws whether a comparison of a WHERE or an assignment of SET calls randomblob, its
 	// expressions, and the texts of [RandomRefused].
 	areaRandom = "random"
+	// areaAggregates draws aggregate select lists of count(*), EXISTS and misused aggregates in their
+	// WHERE, and the texts of [AggregateRefused].
+	areaAggregates = "aggregates"
 	// areaOthers draws the texts of [Others].
 	areaOthers = "others"
 	// areaText draws how a statement is written: its gaps, the case of its keywords, the spelling of
@@ -463,6 +480,8 @@ func (p *Profile) on(area string) bool {
 		return p.SelectList > 0
 	case areaRandom:
 		return p.Random > 0
+	case areaAggregates:
+		return p.Aggregates > 0
 	}
 	return true
 }

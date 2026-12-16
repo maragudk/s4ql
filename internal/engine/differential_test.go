@@ -2779,6 +2779,9 @@ func (p *pair) reach(c stmttest.Call, got answer) {
 		// apart from the other kinds, also for an upsert and a statement with arithmetic.
 		p.reachComputed(c, s, got)
 		p.reachRandom(c, s, got)
+		if s == nil || !listedStatement(s) {
+			p.reachAggregate(c, s, got)
+		}
 	}
 	if insert, ok := s.(*stmt.Insert); p.y != nil && ok && insert.Conflict.Present() {
 		// What an upsert reaches is counted as an upsert, by [pair.reachUpsert].
@@ -4632,7 +4635,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Mixed:
 		n *= 5
 	case stmttest.Changes, stmttest.Indexes, stmttest.Exists, stmttest.ValueFirst, stmttest.Order, stmttest.Returning, stmttest.Subquery, stmttest.Arithmetic, stmttest.Several, stmttest.TextFunctions,
-		stmttest.Upserts, stmttest.SelectList, stmttest.Computed:
+		stmttest.Upserts, stmttest.SelectList, stmttest.Computed, stmttest.Aggregates:
 		n *= 2
 	}
 	return uint64(n)

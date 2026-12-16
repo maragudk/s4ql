@@ -208,8 +208,8 @@ func (g *Generator) givenTerm(e stmt.Expression, args []any) (stmt.Term, []any) 
 		x := g.givenExcluded(e)
 		return stmt.Term{Expression: x, Span: x.Span}, args
 	}
-	// The pass refuses parentheses around a call, which hold nothing of their own.
-	paren := e.Kind != stmt.ExprCall && g.r.IntN(6) == 0
+	// The pass refuses parentheses around a call or an aggregate, which hold nothing of their own.
+	paren := e.Kind != stmt.ExprCall && e.Kind != stmt.ExprAggregate && g.r.IntN(6) == 0
 	if paren {
 		g.openParen()
 		g.gap(false)
@@ -367,6 +367,8 @@ func (g *Generator) given(e stmt.Expression, parent stmt.ExpressionKind, left bo
 			panic("stmttest: text in arithmetic, which the statement pass refuses")
 		}
 		return g.givenText(e, placeRoot, args)
+	case stmt.ExprAggregate:
+		return g.givenAggregate(e), args
 	case stmt.ExprNegate:
 		g.open = false
 		g.punct("-")
@@ -461,6 +463,35 @@ func (g *Generator) givenExcluded(e stmt.Expression) stmt.Expression {
 	g.punct(".")
 	column := g.write(e.Column.Raw)
 	return stmt.Expression{Kind: stmt.ExprExcluded, Table: table, Column: column, Span: stmt.Span{Start: table.Offset, End: g.b.Len()}}
+}
+
+// givenAggregate writes the aggregate call e, currently count(*), by the raw text of its name in
+// e.Name or a random case and optional double-quoting of "count" where e.Name.Raw is empty, with
+// optional gaps around its parentheses and *.
+func (g *Generator) givenAggregate(e stmt.Expression) stmt.Expression {
+	start := g.b.Len()
+	raw := e.Name.Raw
+	if raw == "" {
+		raw = "count"
+		switch g.r.IntN(4) {
+		case 0:
+			raw = "COUNT"
+		case 1:
+			raw = randomCase(g.r, raw)
+		}
+		if g.r.IntN(8) == 0 {
+			raw = Quote(raw)
+		}
+	}
+	g.open = false
+	name := g.write(raw)
+	g.gap(false)
+	g.punct("(")
+	g.gap(false)
+	g.punct("*")
+	g.gap(false)
+	g.punct(")")
+	return stmt.Expression{Kind: stmt.ExprAggregate, Aggregate: e.Aggregate, Name: name, Span: stmt.Span{Start: start, End: g.b.Len()}}
 }
 
 // column of an expression, of the raw name, which is drawn again from the pool of [SelectColumn]
@@ -607,6 +638,9 @@ func (g *Generator) resultValue(v stmt.Term, args []any) (stmt.Term, []any) {
 		var sub stmt.Term
 		sub, args = g.subquery(stmt.Name{}, &q, args)
 		x = stmt.Expression{Kind: stmt.ExprExists, Subquery: sub.Subquery}
+	case stmt.ExprAggregate:
+		x = g.givenAggregate(e)
+		return stmt.Term{Expression: x, Span: x.Span}, args
 	default:
 		return g.givenTerm(e, args)
 	}

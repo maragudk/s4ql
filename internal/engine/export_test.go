@@ -462,6 +462,11 @@ var plantable = map[string]func(b *bugs){
 	"excludedNoDefault":     func(b *bugs) { b.excludedNoDefault = true },
 	"randomOnce":            func(b *bugs) { b.randomOnce = true },
 	"randomServes":          func(b *bugs) { b.randomServes = true },
+	"countBeforeFilter":     func(b *bugs) { b.countBeforeFilter = true },
+	"countDropLast":         func(b *bugs) { b.countDropLast = true },
+	"countNoEmptyRow":       func(b *bugs) { b.countNoEmptyRow = true },
+	"countOutsideTx":        func(b *bugs) { b.countOutsideTx = true },
+	"countBackward":         func(b *bugs) { b.countBackward = true },
 }
 
 // The names of the event and of its attributes, for the tests of the telemetry.
