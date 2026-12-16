@@ -97,12 +97,12 @@ Use `encoding/json/v2` and `encoding/json/jsontext` from the standard library fo
 - **Why:** Markus said on 2026-11-12: "Make sure to use the new json/v2 from Go stdlib". It rejects duplicate names and invalid UTF-8 and matches names exactly by default, which the storage formats need.
 - **How to apply:** this holds for code and tests. Read `go doc encoding/json/v2` for its behaviour instead of assuming that of version 1.
 
-### Each builder works in a worktree of its own
+### Each builder works in a worktree of its own, in a Rex tab, and runs on Neon
 
-A builder gets a git worktree of its own when it is spawned, through the Agent tool's worktree isolation. The lead stays on `main` and does not create or enter worktrees for builders.
+A builder gets a git worktree of its own under `.claude/worktrees/`, on a new branch from `main`, and runs in a Rex tab as the `rex-delegate` skill describes. Until further notice it is an agy builder on Gemini 4 Neon: `agy --agent builder --model gemini-4-neon-high`. The lead stays on `main` and does not enter a builder's worktree.
 
-- **Why:** on 2026-11-12 the lead created the worktrees and switched between them while builders ran. One builder's working directory moved with the lead, and its writes and git commands in its own worktree were refused, so it could not commit its last diary step. Markus then said: "From now on maybe let builders create their worktrees?" A builder that got its own worktree the same day ran without friction.
-- **How to apply:** spawn builders and writers with worktree isolation. The builder writes the first step of the feature's diary from the requirements in its brief. The lead reviews a builder's branch from `main` with `git diff main...<branch>`, pushes it, and opens the pull request. After the merge, remove the worktree and the branch.
+- **Why:** on 2026-11-12 the lead switched between worktrees while builders ran, and one builder's writes and git commands in its own worktree were refused. On 2026-12-16 Markus moved the builders to Rex tabs: "I'd like to you use Neon builders through agy until further notice, see your updated lead definition and the new rex-delegate skill." He named builders only; that research and chores stay with ordinary sub-agents is the lead definition's rule. The effort `high` is the lead's choice, after the builder definition's default.
+- **How to apply:** the builder writes the first step of the feature's diary from the requirements in its brief. The lead reviews a builder's branch from `main` with `git diff main...<branch>`, pushes it, and opens the pull request. After the merge, close the tab and remove the worktree and the branch.
 
 ### A pull request is merged only after its checks have run and passed
 
