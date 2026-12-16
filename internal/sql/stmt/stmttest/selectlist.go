@@ -107,7 +107,7 @@ func listRefusals(results []stmt.ResultColumn, columns []TableColumn, args []any
 			continue
 		}
 		switch e.Kind {
-		case 0, stmt.ExprExists:
+		case 0, stmt.ExprExists, stmt.ExprAggregate:
 		case stmt.ExprCompare:
 			refusals = append(refusals, compareRefusals(e, columns, args)...)
 		case stmt.ExprIn:
@@ -202,7 +202,7 @@ var SelectListRefused = []string{
 	"select 1 limit 1",                                               // LIMIT without FROM
 	"select (%[2]v) from %[1]v",                                      // parentheses
 	"select (%[2]v = 1) from %[1]v",                                  // parentheses
-	"select count(*) from %[1]v",                                     // function other than lower, hex, strftime, or randomblob
+	"select upper(%[2]v) from %[1]v",                                 // function other than lower, hex, strftime, or randomblob
 	"select distinct %[2]v from %[1]v",                               // DISTINCT or ALL
 	"select not exists (select * from %[1]v)",                        // NOT operator
 	"select %[2]v = 1 and %[2]v = 2 from %[1]v",                      // AND as a value

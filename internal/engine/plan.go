@@ -21,8 +21,8 @@ type Plan interface {
 	plan()
 }
 
-// Node of a plan that gives rows: a [*Scan], a [*Filter], an [*Order], a [*Limit], a [*Values], or a
-// [*Project].
+// Node of a plan that gives rows: a [*Scan], a [*Filter], an [*Aggregate], an [*Order], a [*Limit],
+// a [*Values], or a [*Project].
 type Node interface {
 	node()
 }
@@ -213,6 +213,13 @@ type Filter struct {
 	Conditions []Condition
 }
 
+// Aggregate computes Aggregates over all rows of Source and gives one row with one value for each
+// aggregate, in order, also when Source gives no row.
+type Aggregate struct {
+	Source     Node
+	Aggregates []stmt.Aggregate
+}
+
 // Condition of a [Filter]: the column of the name, as the statement writes it, or the arithmetic of
 // Expression in its place, compared with Value by Operator, or tested for NULL, with a Value of nil. ValueFirst reports whether the statement
 // writes the value on the left of the operator and the column on the right, as in `5 < a`, of slice
@@ -334,6 +341,7 @@ func (*Delete) plan()      {}
 func (*Query) plan()       {}
 func (*Scan) node()        {}
 func (*Filter) node()      {}
+func (*Aggregate) node()   {}
 func (*Order) node()       {}
 func (*Limit) node()       {}
 func (*Values) node()      {}
@@ -413,6 +421,9 @@ func queryOf(s *stmt.Select) *Query {
 	case s.Where != nil || s.OrderBy != nil || s.Limited():
 		panic("engine: a select without FROM with a clause after its select list")
 	}
+	if s.HasAggregate() {
+		source = &Aggregate{Source: source, Aggregates: []stmt.Aggregate{stmt.AggCountStar}}
+	}
 	if s.OrderBy != nil {
 		o := &Order{Source: source}
 		for _, c := range s.OrderBy {
@@ -435,6 +446,16 @@ func queryOf(s *stmt.Select) *Query {
 		return &Query{Root: p}
 	}
 	return &Query{Root: &Project{Source: source, Star: s.Columns == nil, Columns: s.Columns}}
+}
+
+// aggregates reports whether the query computes an aggregate.
+func (q *Query) aggregates() bool {
+	p, ok := q.Root.(*Project)
+	if !ok {
+		return false
+	}
+	_, ok = p.Source.(*Aggregate)
+	return ok
 }
 
 // subqueriesOf a statement whose subqueries are ss: the [*Query] of each, in their order, or nil if
@@ -635,6 +656,16 @@ func formatNode(b *strings.Builder, n Node, depth int) {
 	case *Filter:
 		fmt.Fprint(b, "filter ", formatConditions(n.Conditions), "\n")
 		formatNode(b, n.Source, depth+1)
+	case *Aggregate:
+		b.WriteString("aggregate")
+		for i, a := range n.Aggregates {
+			if i > 0 {
+				b.WriteString(",")
+			}
+			fmt.Fprint(b, " ", a)
+		}
+		b.WriteString("\n")
+		formatNode(b, n.Source, depth+1)
 	case *Order:
 		b.WriteString("order by")
 		for i, c := range n.Columns {
@@ -821,6 +852,8 @@ func formatArithmetic(e stmt.Expression) string {
 		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Kind, " ", formatArithmetic(e.Operands[1]), ")")
 	case stmt.ExprCall:
 		return fmt.Sprint(e.Function, "(", formatArithmetic(e.Operands[0]), ")")
+	case stmt.ExprAggregate:
+		return e.Name.Raw + "(*)"
 	case stmt.ExprCompare:
 		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Operator, " ", formatArithmetic(e.Operands[1]), ")")
 	case stmt.ExprIsNull:

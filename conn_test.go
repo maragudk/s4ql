@@ -5079,7 +5079,7 @@ func TestSelectList(t *testing.T) {
 			{"select n + 1 as m from items where m > 1", "alias in WHERE (at offset 35)"},
 			{"select n + 1 m from items", "alias without AS (at offset 13)"},
 			{"select n + 1 as 'm' from items", "single-quoted name (at offset 16)"},
-			{"select count(*) from items", "function other than lower, hex, strftime, or randomblob (at offset 7)"},
+			{"select sum(n) from items", "aggregate other than count(*) (at offset 7)"},
 			{"select distinct n from items", "DISTINCT or ALL (at offset 7)"},
 			{"delete from items returning k + 1", "result column other than a column or * (at offset 28)"},
 		} {
@@ -5192,7 +5192,7 @@ func TestSelectList(t *testing.T) {
 			{"select 1 where 1", "WHERE without FROM (at offset 9)"},
 			{"select 1 as n order by n", "ORDER BY without FROM (at offset 14)"},
 			{"select 1 limit ?", "LIMIT without FROM (at offset 9)"},
-			{"select count(*)", "function other than lower, hex, strftime, or randomblob (at offset 7)"},
+			{"select count(*)", "aggregate without FROM (at offset 15)"},
 			{"select 1 n", "alias without AS (at offset 9)"},
 			{"select distinct 1", "DISTINCT or ALL (at offset 7)"},
 			{"select (1 = 1)", "parentheses (at offset 7)"},
@@ -5700,6 +5700,182 @@ func TestIn(t *testing.T) {
 		} {
 			_, err := db.ExecContext(t.Context(), c.src)
 			is.Equal(t, c.want, notSupported(t, err), c.src)
+		}
+	})
+}
+
+func TestCountStar(t *testing.T) {
+	setUp := []string{
+		"create table empty (id int primary key, a int) strict, without rowid",
+		"create table users (id int primary key, grp int, name text, score real) strict, without rowid",
+		"create index users_grp on users (grp)",
+		"insert into users values (1, 10, 'ada', 1.5)",
+		"insert into users values (2, 20, null, null)",
+		"insert into users values (3, null, null, null)",
+		"insert into users values (4, 10, 'dan', 4.5)",
+	}
+
+	t.Run("should count over an empty table, no passing rows, rows with NULL, and every access, directly and prepared", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, setUp...)
+
+		// Column names (including case, quotes, spaces, comments, aliases) and empty declared types.
+		is.Equal(t, "count(*) : 0", rowsText(t, db, "select count(*) from empty"))
+		is.Equal(t, "count(*) : 4", rowsText(t, db, "select count(*) from users"))
+		is.Equal(t, "COUNT( * ) , c , count( /* c */ * ) /* d */ : 4 4 4",
+			rowsText(t, db, `select COUNT( * ), "count"(*) as c, count( /* c */ * ) /* d */ from users`))
+		is.Equal(t, "n : 0", rowsText(t, db, "select count(*) as n from users where id > 100"))
+		is.Equal(t, "count(*) : 1", rowsText(t, db, "select count(*) from users where id = ?", 2))
+		is.Equal(t, "count(*) : 2", rowsText(t, db, "select count(*) from users where grp = ?", 10))
+		is.Equal(t, "count(*) : 1", rowsText(t, db, "select count(*) from users where grp is null"))
+		is.Equal(t, "count(*) : 2", rowsText(t, db, "select count(*) from users where name is null"))
+		is.Equal(t, "count(*) : 2", rowsText(t, db, "select count(*) from users where id >= ? and id <= ?", 2, 3))
+
+		var n int64
+		is.NotError(t, db.QueryRowContext(t.Context(), "select count(*) from empty").Scan(&n))
+		is.Equal(t, int64(0), n)
+		is.NotError(t, db.QueryRowContext(t.Context(), "select count(*) from users").Scan(&n))
+		is.Equal(t, int64(4), n)
+
+		// Exec runs it and leaves the count of changes from the previous insert.
+		res, err := db.ExecContext(t.Context(), "select count(*) from users")
+		is.Equal(t, int64(1), affected(t, res, err))
+
+		// Prepared statement reused across arguments.
+		p, err := db.PrepareContext(t.Context(), "select count(*) as n from users where grp = ? and id >= ?")
+		is.NotError(t, err)
+		defer func() { is.NotError(t, p.Close()) }()
+		for _, c := range []struct {
+			grp, id, want int64
+		}{
+			{10, 1, 2},
+			{10, 2, 1},
+			{20, 1, 1},
+			{99, 1, 0},
+		} {
+			var got int64
+			is.NotError(t, p.QueryRowContext(t.Context(), c.grp, c.id).Scan(&got))
+			is.Equal(t, c.want, got, fmt.Sprint(c))
+		}
+	})
+
+	t.Run("should count in write and read-only transactions, after rollback, after restart on cache, and after replay into empty cache", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, setUp...)
+
+		// Write transaction with own writes and rollback.
+		tx := begin(t, db, nil)
+		_, err := tx.ExecContext(t.Context(), "insert into users values (5, 10, null, null)")
+		is.NotError(t, err)
+		_, err = tx.ExecContext(t.Context(), "delete from users where id = 2")
+		is.NotError(t, err)
+		is.Equal(t, "count(*) : 4", rowsText(t, tx, "select count(*) from users"))
+		is.Equal(t, "count(*) : 3", rowsText(t, tx, "select count(*) from users where grp = 10"))
+		is.NotError(t, tx.Rollback())
+		is.Equal(t, "count(*) : 4", rowsText(t, db, "select count(*) from users"))
+		is.Equal(t, "count(*) : 2", rowsText(t, db, "select count(*) from users where grp = 10"))
+
+		// Read-only transaction holds snapshot while a write transaction commits.
+		ro := begin(t, db, &sql.TxOptions{ReadOnly: true})
+		wt := begin(t, db, nil)
+		_, err = wt.ExecContext(t.Context(), "insert into empty values (1, 1)")
+		is.NotError(t, err)
+		_, err = wt.ExecContext(t.Context(), "insert into users values (5, 10, 'eve', 5.5)")
+		is.NotError(t, err)
+		is.NotError(t, wt.Commit())
+
+		is.Equal(t, "count(*) : 0", rowsText(t, ro, "select count(*) from empty"))
+		is.Equal(t, "count(*) : 4", rowsText(t, ro, "select count(*) from users"))
+		is.NotError(t, ro.Commit())
+
+		is.Equal(t, "count(*) : 1", rowsText(t, db, "select count(*) from empty"))
+		is.Equal(t, "count(*) : 5", rowsText(t, db, "select count(*) from users"))
+
+		// Restart on the existing cache.
+		is.NotError(t, db.Close())
+		restarted := w.serve(t, "a")
+		is.Equal(t, "count(*) : 1", rowsText(t, restarted, "select count(*) from empty"))
+		is.Equal(t, "count(*) : 5", rowsText(t, restarted, "select count(*) from users"))
+		is.Equal(t, "count(*) : 3", rowsText(t, restarted, "select count(*) from users where grp = 10"))
+		is.Equal(t, "count(*) : 1", rowsText(t, restarted, "select count(*) from users where grp is null"))
+		is.NotError(t, restarted.Close())
+
+		// Replay the log into an empty cache.
+		replayed := w.serve(t, "b")
+		is.Equal(t, "count(*) : 1", rowsText(t, replayed, "select count(*) from empty"))
+		is.Equal(t, "count(*) : 5", rowsText(t, replayed, "select count(*) from users"))
+		is.Equal(t, "count(*) : 3", rowsText(t, replayed, "select count(*) from users where grp = 10"))
+		is.Equal(t, "count(*) : 1", rowsText(t, replayed, "select count(*) from users where grp is null"))
+	})
+
+	t.Run("should report evaluation errors in WHERE before the one row, stop on canceled context, and give refusals and SQLite misuse errors", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, setUp...)
+
+		// Evaluation error in WHERE comes before any row.
+		rows, err := db.QueryContext(t.Context(), "select count(*) from users where 10 / (id - 2) = 5")
+		is.NotError(t, err)
+		is.True(t, !rows.Next())
+		is.Error(t, s4ql.ErrDivisionByZero, rows.Err())
+		is.Error(t, s4ql.ErrEvaluation, rows.Err())
+		is.NotError(t, rows.Close())
+		err = db.QueryRowContext(t.Context(), "select count(*) from users where 10 / (id - 2) = 5").Scan(new(int64))
+		is.Error(t, s4ql.ErrDivisionByZero, err)
+
+		// Canceled context stops the count.
+		canceled, cancel := context.WithCancel(t.Context())
+		cancel()
+		_, err = db.QueryContext(canceled, "select count(*) from users")
+		is.Error(t, context.Canceled, err)
+
+		// Refusals.
+		for _, c := range []struct{ src, want string }{
+			{"select count(*), id from users", "column beside an aggregate (at offset 17)"},
+			{"select count(*), * from users", "* beside an aggregate (at offset 17)"},
+			{"select count(*), 1 from users", "value beside an aggregate (at offset 17)"},
+			{"select count() from users", "count without * (at offset 13)"},
+			{"select count(id) from users", "count with an argument (at offset 13)"},
+			{"select count(distinct id) from users", "DISTINCT or ALL (at offset 13)"},
+			{"select count(*) filter (where id > 0) from users", "FILTER clause (at offset 16)"},
+			{"select count(*) over () from users", "OVER clause (at offset 16)"},
+			{"select sum(id) from users", "aggregate other than count(*) (at offset 7)"},
+			{"select avg(id) from users", "aggregate other than count(*) (at offset 7)"},
+			{"select min(id) from users", "aggregate other than count(*) (at offset 7)"},
+			{"select max(id) from users", "aggregate other than count(*) (at offset 7)"},
+			{"select total(id) from users", "aggregate other than count(*) (at offset 7)"},
+			{"select group_concat(name) from users", "aggregate other than count(*) (at offset 7)"},
+			{"select string_agg(name, ',') from users", "aggregate other than count(*) (at offset 7)"},
+			{"select count(*) + 1 from users", "count(*) as an operand (at offset 7)"},
+			{"select count(*) = 1 from users", "count(*) as an operand (at offset 7)"},
+			{"select id from users where id = (select count(*) from empty)", "result column other than a column or * (at offset 40)"},
+			{"select id from users where exists (select count(*) from empty)", "aggregate in a subquery (at offset 42)"},
+			{"select count(*)", "aggregate without FROM (at offset 15)"},
+			{"select count(*) from users order by id", "ORDER BY with an aggregate (at offset 27)"},
+			{"select count(*) from users limit 1", "LIMIT with an aggregate (at offset 27)"},
+			{"select count(*) as n from users where n > 0", "alias in WHERE (at offset 38)"},
+			{"insert into empty values (1, count(*))", "function call (at offset 29)"},
+			{"delete from empty returning count(*)", "result column other than a column or * (at offset 28)"},
+			{"create table w (k int primary key, v int default (count(*))) strict, without rowid", "function other than lower, hex, strftime, or randomblob (at offset 50)"},
+		} {
+			_, err := db.ExecContext(t.Context(), c.src)
+			is.Equal(t, c.want, notSupported(t, err), c.src)
+		}
+
+		// SQLite misuse errors in WHERE and SET.
+		for _, c := range []struct{ src, msg string }{
+			{"select id from users where count(*) > 1", "misuse of aggregate function count()"},
+			{"select count(*) from users where count(*) > 1", "misuse of aggregate: count()"},
+			{"select count(*) from users where COUNT(*) > 1", "misuse of aggregate: COUNT()"},
+			{"update users set grp = count(*)", "misuse of aggregate function count()"},
+			{"update users set grp = 1 where count(*) > 0", "misuse of aggregate function count()"},
+			{"delete from users where count(*) > 0", "misuse of aggregate function count()"},
+			{"insert into empty values (1, 1) on conflict (id) do update set a = count(*)", "misuse of aggregate function count()"},
+		} {
+			_, err := db.ExecContext(t.Context(), c.src)
+			sqliteError(t, 1, 1, c.msg, err)
 		}
 	})
 }

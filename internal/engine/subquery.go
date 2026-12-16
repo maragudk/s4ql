@@ -216,13 +216,13 @@ func (s *subqueries) all() []*inner {
 }
 
 // pendingNames of the subquery in, in the transaction of the build b, where SQLite resolves its names
-// with the column pending missing already, as [resolver] says: SQLite's error for the first of its
-// names that SQLite looks up then, or else `no such column` for pending. A subquery whose table is not
-// found yet, as in an update and a delete, checks only that its table exists (without checking its
-// column limit) and looks none of its columns up, as SQLite resolves no names after an error; one
-// whose table is found, as in a select, looks the column of its select list up with pending set,
-// unless it has a LIMIT, which SQLite resolves before and stops at.
-func (s *subqueries) pendingNames(ctx context.Context, b build, in *inner, pending stmt.Name) error {
+// with pending already failed, as [resolver] says: SQLite's error for the first of its names that
+// SQLite looks up then, or else pending. A subquery whose table is not found yet, as in an update and
+// a delete, checks only that its table exists (without checking its column limit) and looks none of
+// its columns up, as SQLite resolves no names after an error; one whose table is found, as in a
+// select, looks the column of its select list up with pending set, unless it has a LIMIT, which
+// SQLite resolves before and stops at.
+func (s *subqueries) pendingNames(ctx context.Context, b build, in *inner, pending error) error {
 	if in.s == nil {
 		name := in.table.Table.Value
 		t, err := b.r.table(ctx, name)
@@ -232,20 +232,20 @@ func (s *subqueries) pendingNames(ctx context.Context, b build, in *inner, pendi
 		if t == nil {
 			return noSuchTable(name)
 		}
-		return noSuchResultColumn(pending)
+		return pending
 	}
 	if in.limit == nil {
-		if missing, ok := s.firstMissing(in, pending); ok {
-			return noSuchResultColumn(missing)
+		if err := s.firstMissing(in, pending); err != nil {
+			return err
 		}
 	}
-	return noSuchResultColumn(pending)
+	return pending
 }
 
-// firstMissing of the select list of the subquery in, whose table is found: the name that ends
-// SQLite's walk over the first result column with pending already missing, and true, as
-// [subqueries.lookup] looks names up, or false. A `*` names columns of the table only.
-func (s *subqueries) firstMissing(in *inner, pending stmt.Name) (stmt.Name, bool) {
+// firstMissing of the select list of the subquery in, whose table is found: the error that ends
+// SQLite's walk over the first result column with pending already set, as [subqueries.lookup] looks
+// names up, or nil. A `*` names columns of the table only.
+func (s *subqueries) firstMissing(in *inner, pending error) error {
 	of := columnPositions(in.s.table)
 	found := func(name stmt.Name) bool {
 		_, ok := s.lookup(of, s.outer, name)
@@ -255,28 +255,28 @@ func (s *subqueries) firstMissing(in *inner, pending stmt.Name) (stmt.Name, bool
 	switch {
 	case len(p.Columns) > 0:
 		if !found(p.Columns[0]) {
-			return p.Columns[0], true
+			return noSuchResultColumn(p.Columns[0])
 		}
 	case len(p.Results) > 0:
-		return resultMissing(p.Results[0], found, &pending)
+		return resultMissing(p.Results[0], found, pending)
 	}
-	return stmt.Name{}, false
+	return nil
 }
 
 // resultMissing of the result column c of a subquery, with found to look a name up and an optional
-// pending missing column: the name that ends SQLite's walk over it, and true, or false. A literal, a
-// parameter, and `*` name no column.
-func resultMissing(c ResultColumn, found func(stmt.Name) bool, pending *stmt.Name) (stmt.Name, bool) {
+// pending error: the error that ends SQLite's walk over it, or nil. A literal, a parameter, and `*`
+// name no column.
+func resultMissing(c ResultColumn, found func(stmt.Name) bool, pending error) error {
 	switch v := c.Value.(type) {
 	case nil:
 		if !c.Star && !found(c.Column) {
-			return c.Column, true
+			return noSuchResultColumn(c.Column)
 		}
 	case *Arithmetic:
 		n := &resolver{found: found, pending: pending}
 		return n.all(v.Expression)
 	}
-	return stmt.Name{}, false
+	return nil
 }
 
 func (s *subqueries) count() int {
@@ -336,8 +336,8 @@ func (s *subqueries) names(ctx context.Context, b build, in *inner) error {
 			}
 		}
 		for _, c := range in.project.Results {
-			if missing, stop := resultMissing(c, found, nil); stop {
-				return noSuchResultColumn(missing)
+			if err := resultMissing(c, found, nil); err != nil {
+				return err
 			}
 		}
 	case in.project.Star:

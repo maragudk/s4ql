@@ -411,3 +411,15 @@ func conflictTarget() error {
 func noSuchSetColumn(name stmt.Name) error {
 	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "no such column: " + name.Value, Offset: -1}
 }
+
+// misuseAggregateFunction is `misuse of aggregate function %s()`, which SQLite gives when an
+// aggregate appears in WHERE or SET of a non-aggregate query, update, delete, or upsert.
+func misuseAggregateFunction(name stmt.Name) error {
+	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "misuse of aggregate function " + name.Value + "()", Offset: name.Offset}
+}
+
+// misuseAggregate is `misuse of aggregate: %s()`, which SQLite gives when an aggregate appears in
+// the WHERE of an aggregate query, after all names in the WHERE have resolved.
+func misuseAggregate(name stmt.Name) error {
+	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "misuse of aggregate: " + name.Value + "()", Offset: name.Offset}
+}

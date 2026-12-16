@@ -236,12 +236,18 @@ func newResultList(ctx context.Context, b build, p *Project, t *s4qlpb.CreateTab
 		name := c.Alias.Value
 		switch {
 		case c.Star:
+			if b.agg {
+				return nil, internalError("* in an aggregate projection")
+			}
 			for i, column := range columns {
 				r.items = append(r.items, resultItem{position: i, key: -1})
 				r.columns = append(r.columns, column)
 			}
 			continue
 		case c.Value == nil:
+			if b.agg {
+				return nil, internalError("a column in an aggregate projection")
+			}
 			position, ok := of[c.Column.Fold()]
 			if !ok {
 				return nil, noSuchResultColumn(c.Column)
@@ -256,14 +262,30 @@ func newResultList(ctx context.Context, b build, p *Project, t *s4qlpb.CreateTab
 			item := resultItem{position: -1, key: -1}
 			switch v := c.Value.(type) {
 			case *Arithmetic:
-				n := &resolver{found: found}
-				if missing, stop := n.all(v.Expression); stop {
-					return nil, noSuchResultColumn(missing)
+				if v.Expression.Kind == stmt.ExprAggregate {
+					if !b.agg || v.Expression.Aggregate != stmt.AggCountStar {
+						return nil, internalError("an aggregate result column without an aggregate node")
+					}
+					item.position = 0
+				} else {
+					if b.agg {
+						return nil, internalError("a non-aggregate expression in an aggregate projection")
+					}
+					n := &resolver{found: found}
+					if err := n.all(v.Expression); err != nil {
+						return nil, err
+					}
+					item.arithmetic = v
 				}
-				item.arithmetic = v
 			case *Integer, *Real, *Text, *Blob, *Null, *Parameter:
+				if b.agg {
+					return nil, internalError("a plain value in an aggregate projection")
+				}
 				item.plain = v
 			case *Exists:
+				if b.agg {
+					return nil, internalError("EXISTS in an aggregate projection")
+				}
 				in, err := b.subs.existsAt(v, nil)
 				if err != nil {
 					return nil, err

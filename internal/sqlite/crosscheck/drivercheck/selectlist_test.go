@@ -703,7 +703,9 @@ func (p *pair) listedSelect(src string, c call, f *stmt.Select, args, raw []any,
 		return "the rules choose no access for it"
 	}
 	directions := []bool{false, true}
-	if a.Delivered || a.Get || a.None {
+	if f.HasAggregate() {
+		directions = []bool{false}
+	} else if a.Delivered || a.Get || a.None {
 		directions = []bool{a.Backward}
 	}
 	var primary []string
@@ -746,7 +748,23 @@ func (p *pair) listedSelect(src string, c call, f *stmt.Select, args, raw []any,
 			passing, passingArgs = rangeText+" and ("+where+") = 0", slices.Concat(rangeArgs, whereArgs)
 		}
 		var kind, why string
-		if keys == nil {
+		if f.HasAggregate() {
+			walked, err := walk("select "+where+from+rangeText+read, slices.Concat(whereArgs, rangeArgs))
+			is.NotError(tb, err)
+			codes := []string{"null"}
+			var want outcome
+			failed := false
+			for _, w := range walked {
+				if w != "null" && w != "0" {
+					codes, failed = []string{w}, true
+					break
+				}
+			}
+			if !failed {
+				want = run(tb, o, callQuery, "select "+strings.Join(texts, ", ")+from+passing, [][]any{slices.Concat(textArgs, passingArgs)}, mattnText)
+			}
+			kind, why = p.listedGiven(src, c, args, raw, r, rw, codes, want, -1, o)
+		} else if keys == nil {
 			// The WHERE and then the select list of each row, in the order of the access, as it is given.
 			walked, err := walk("select "+where+", "+results+from+rangeText+read, slices.Concat(whereArgs, resultArgs, rangeArgs))
 			is.NotError(tb, err)

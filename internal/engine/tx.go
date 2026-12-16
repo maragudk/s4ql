@@ -519,7 +519,10 @@ func (c *Conn) queryIn(ctx context.Context, r *report, q *Query, args []*s4qlpb.
 		r.end(ctx, err)
 		return nil, err
 	}
-	how := c.e.reading(true)
+	how := c.e.reading(!q.aggregates())
+	if q.aggregates() {
+		how.backward = false
+	}
 	src, err := buildQuery(ctx, c.e.bugs.reader(t.reader()), q, args, c.e.db.lengthLimit(), r.moment.env(), how)
 	if err != nil {
 		r.end(ctx, err)

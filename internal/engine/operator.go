@@ -208,6 +208,38 @@ func (p *project) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	}
 }
 
+// aggregate counts the rows of src and gives one row holding that count as an integer, also when
+// src gives no row. It holds only its count.
+type aggregate struct {
+	src source
+}
+
+func (a *aggregate) scanned() *scan {
+	return a.src.scanned()
+}
+
+func (a *aggregate) columns() []Column {
+	return []Column{{Name: "count(*)"}}
+}
+
+func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		var count int64
+		for _, err := range a.src.rows(ctx) {
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			count++
+		}
+		if err := ctx.Err(); err != nil {
+			yield(nil, err)
+			return
+		}
+		yield([]*s4qlpb.Value{s4qlpb.Value_builder{Integer: new(count)}.Build()}, nil)
+	}
+}
+
 // filter gives the rows of its source for which every one of its conditions is true, in the order
 // of the source.
 type filter struct {
@@ -1357,6 +1389,9 @@ type build struct {
 	subs *subqueries
 	// list is the select list of a query of [Project.Results], once its names are resolved, or nil.
 	list *resultList
+	// agg reports whether the query is an aggregate query, whose WHERE resolves names with
+	// aggregates allowed before failing with `misuse of aggregate`.
+	agg bool
 }
 
 // node: the source of the rows of the node n of a query.
@@ -1384,6 +1419,13 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 		// SQLite resolves the names of the select list before those of the WHERE, and those before the
 		// names of the ORDER BY, so the nodes below the projection are built after it, in that order.
 		inner := n.Source
+		agg, aggregated := inner.(*Aggregate)
+		if aggregated {
+			if len(agg.Aggregates) != 1 || agg.Aggregates[0] != stmt.AggCountStar {
+				return nil, internalError("an aggregate of %v", agg.Aggregates)
+			}
+			inner = agg.Source
+		}
 		l, limited := inner.(*Limit)
 		if limited {
 			inner = l.Source
@@ -1395,6 +1437,9 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 		f, filtered := inner.(*Filter)
 		if filtered {
 			inner = f.Source
+		}
+		if aggregated && (limited || ordered) {
+			return nil, internalError("an aggregate of a node of type %T", agg.Source)
 		}
 		if _, ok := inner.(*Scan); !ok {
 			return nil, internalError("a projection of a node of type %T", inner)
@@ -1409,6 +1454,12 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 		if err := b.subs.tables(ctx, b.r, src.(*scan).table); err != nil {
 			return nil, err
 		}
+		if aggregated {
+			if n.Results == nil {
+				return nil, internalError("an aggregate projection without results")
+			}
+			b.agg = true
+		}
 		if n.Results != nil {
 			list, err := newResultList(ctx, b, n, src.(*scan).table)
 			if err != nil {
@@ -1419,6 +1470,9 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 			rows, err := b.ordered(ctx, src.(*scan), f, o, l)
 			if err != nil {
 				return nil, err
+			}
+			if aggregated {
+				rows = &aggregate{src: rows}
 			}
 			return &resultRows{src: rows, list: list}, nil
 		}
@@ -1501,6 +1555,11 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	if b.list != nil {
 		if err := b.list.lengths(b); err != nil {
 			return nil, err
+		}
+	}
+	if b.agg && f != nil {
+		if name, ok := lastAggregateInFilter(f); ok {
+			return nil, misuseAggregate(name)
 		}
 	}
 	if f != nil {
@@ -1653,12 +1712,15 @@ func (b build) refusedNames() error {
 // well as subqueries, scalar or of EXISTS, when outer or [build.subs] is present.
 func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4qlpb.CreateTable, lookup func(stmt.Name) (int, bool)) ([]condition, error) {
 	conditions := make([]condition, len(where))
-	// n.pending is the column that the walk goes on with, of a test for NULL or of the argument of a
-	// call, as [resolver] says, or nil.
-	n := &resolver{found: func(name stmt.Name) bool {
-		_, ok := lookup(name)
-		return ok
-	}}
+	// n.pending is the error that the walk goes on with, of a test for NULL, of the argument of a
+	// call, or of a misused aggregate, as [resolver] says, or nil.
+	n := &resolver{
+		found: func(name stmt.Name) bool {
+			_, ok := lookup(name)
+			return ok
+		},
+		allowAgg: b.agg && outer == nil,
+	}
 	for i, c := range where {
 		// A condition that tests an expression has no column of its own: its names are those of the
 		// expression, which come where the text has them.
@@ -1676,10 +1738,10 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 			if err != nil {
 				return nil, err
 			}
-			// SQLite walks the subquery of EXISTS itself, also after a pending column, as it walks a
-			// scalar subquery there, and then ends the walk with the pending column.
+			// SQLite walks the subquery of EXISTS itself, also after a pending error, as it walks a
+			// scalar subquery there, and then ends the walk with the pending error.
 			if n.pending != nil {
-				return nil, b.subs.pendingNames(ctx, b, in, *n.pending)
+				return nil, b.subs.pendingNames(ctx, b, in, n.pending)
 			}
 			if err := b.subs.names(ctx, b, in); err != nil {
 				return nil, err
@@ -1691,11 +1753,11 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 			}
 			switch {
 			case c.Expression.Present():
-				if name, missing := n.resolve(c.Expression); missing {
-					n.pending = &name
+				if err := n.resolve(c.Expression); err != nil {
+					n.pending = err
 				}
 			case !ok:
-				n.pending = &where[i].Column
+				n.pending = noSuchResultColumn(where[i].Column)
 			}
 		case stmt.OpEqual, stmt.OpNotEqual, stmt.OpLess, stmt.OpLessOrEqual, stmt.OpGreater, stmt.OpGreaterOrEqual:
 			if c.Value == nil {
@@ -1724,14 +1786,14 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 				}
 			}
 			if n.pending != nil {
-				return nil, noSuchResultColumn(*n.pending)
+				return nil, n.pending
 			}
 			// SQLite resolves the names of the two sides of a comparison in the order of the text. A
-			// subquery after a pending column looks its table and its column up, and then ends the walk
-			// with the pending column, as [subqueries.pendingNames] says.
+			// subquery after a pending error looks its table and its column up, and then ends the walk
+			// with the pending error, as [subqueries.pendingNames] says.
 			subNames := func() error {
 				if n.pending != nil {
-					return b.subs.pendingNames(ctx, b, in, *n.pending)
+					return b.subs.pendingNames(ctx, b, in, n.pending)
 				}
 				return b.subs.names(ctx, b, in)
 			}
@@ -1742,21 +1804,21 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 			}
 			arithmetic, _ := c.Value.(*Arithmetic)
 			if arithmetic != nil && c.ValueFirst {
-				if name, stop := n.resolve(arithmetic.Expression); stop {
-					return nil, noSuchResultColumn(name)
+				if err := n.resolve(arithmetic.Expression); err != nil {
+					return nil, err
 				}
 			}
 			if c.Expression.Present() {
-				if name, stop := n.resolve(c.Expression); stop {
-					return nil, noSuchResultColumn(name)
+				if err := n.resolve(c.Expression); err != nil {
+					return nil, err
 				}
 			}
 			if !ok {
 				return nil, noSuchResultColumn(c.Column)
 			}
 			if arithmetic != nil && !c.ValueFirst {
-				if name, stop := n.resolve(arithmetic.Expression); stop {
-					return nil, noSuchResultColumn(name)
+				if err := n.resolve(arithmetic.Expression); err != nil {
+					return nil, err
 				}
 			}
 			if subquery && !c.ValueFirst {
@@ -1765,8 +1827,8 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 				}
 			}
 			if plain := !subquery && arithmetic == nil; plain && !c.ValueFirst && n.pending != nil {
-				// A literal or a parameter after a pending column ends the walk.
-				return nil, noSuchResultColumn(*n.pending)
+				// A literal or a parameter after a pending error ends the walk.
+				return nil, n.pending
 			}
 		case stmt.OpIn, stmt.OpNotIn:
 			// SQLite resolves the side that IN tests and then each element, in the order of the text,
@@ -1775,11 +1837,11 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 				return nil, internalError("IN with a value or without a list")
 			}
 			if n.pending != nil {
-				return nil, noSuchResultColumn(*n.pending)
+				return nil, n.pending
 			}
 			if c.Expression.Present() {
-				if name, stop := n.resolve(c.Expression); stop {
-					return nil, noSuchResultColumn(name)
+				if err := n.resolve(c.Expression); err != nil {
+					return nil, err
 				}
 			}
 			if !ok {
@@ -1788,12 +1850,12 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 			list := make([]condition, len(c.List))
 			for j, e := range c.List {
 				if arithmetic, ok := e.(*Arithmetic); ok {
-					if name, stop := n.resolve(arithmetic.Expression); stop {
-						return nil, noSuchResultColumn(name)
+					if err := n.resolve(arithmetic.Expression); err != nil {
+						return nil, err
 					}
 				} else if n.pending != nil {
-					// A literal or a parameter after a pending column ends the walk.
-					return nil, noSuchResultColumn(*n.pending)
+					// A literal or a parameter after a pending error ends the walk.
+					return nil, n.pending
 				}
 				list[j] = condition{position: position, op: stmt.OpEqual}
 			}
@@ -1805,9 +1867,48 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 		conditions[i] = condition{position: position, op: c.Operator, valueFirst: c.ValueFirst}
 	}
 	if n.pending != nil {
-		return nil, noSuchResultColumn(*n.pending)
+		return nil, n.pending
 	}
 	return conditions, nil
+}
+
+// lastAggregateInFilter gives the function name of the last [stmt.ExprAggregate] in the conditions
+// of f, in the order of the text, and true, or false if none is present.
+func lastAggregateInFilter(f *Filter) (stmt.Name, bool) {
+	var last stmt.Name
+	found := false
+	var walk func(stmt.Expression)
+	walk = func(e stmt.Expression) {
+		if e.Kind == stmt.ExprAggregate {
+			last, found = e.Name, true
+			return
+		}
+		for _, o := range e.Operands {
+			walk(o)
+		}
+	}
+	walkExpr := func(v Expr) {
+		if a, ok := v.(*Arithmetic); ok {
+			walk(a.Expression)
+		}
+	}
+	for _, c := range f.Conditions {
+		if c.ValueFirst {
+			walkExpr(c.Value)
+			if c.Expression.Present() {
+				walk(c.Expression)
+			}
+		} else {
+			if c.Expression.Present() {
+				walk(c.Expression)
+			}
+			walkExpr(c.Value)
+			for _, e := range c.List {
+				walkExpr(e)
+			}
+		}
+	}
+	return last, found
 }
 
 // columnPositions of the table t, by the fold of the name of each column, as [positionsOf] gives
@@ -2629,8 +2730,8 @@ func checkSetNames(t *s4qlpb.CreateTable, of map[string]int, set []Assignment) (
 		// resolves them, with the question about quotes.
 		if arithmetic, ok := a.Value.(*Arithmetic); ok {
 			n := &resolver{found: found}
-			if name, missing := n.all(arithmetic.Expression); missing {
-				return nil, noSuchResultColumn(name)
+			if err := n.all(arithmetic.Expression); err != nil {
+				return nil, err
 			}
 		}
 		position, ok := of[a.Column.Fold()]

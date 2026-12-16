@@ -781,11 +781,16 @@ func (p *pair) listedExec(c stmttest.Call, f *stmt.Select, args []any, a answer,
 		if failure := p.checkAccess(f, args, queried); failure != "" {
 			return failure
 		}
+		if f.HasAggregate() && queried.access.Backward {
+			return "the engine ran an aggregate query backward"
+		}
 		access = *queried.access
 	}
 	directions := []bool{false, true}
 	if access.Delivered {
 		directions = []bool{access.Backward}
+	} else if f.HasAggregate() {
+		directions = []bool{false}
 	}
 	var why string
 	for _, backward := range directions {
@@ -961,6 +966,25 @@ func (p *pair) listedRows(c stmttest.Call, f *stmt.Select, args []any, a answer,
 	passingArgs := whereArgs
 	if rangeText != "" {
 		passing, passingArgs = rangeText+" and ("+where+") = 0", slices.Concat(rangeArgs, whereArgs)
+	}
+	if f.HasAggregate() {
+		if a.access.Backward {
+			return "the engine ran an aggregate query backward"
+		}
+		walked := o.unlimited(t, "select "+where+from+rangeText+read, slices.Concat(whereArgs, rangeArgs)...)
+		if walked.err != "" {
+			t.Fatalf("%q: the walk of the rows: %v", c.Src, walked.err)
+		}
+		for _, w := range walked.rows {
+			if w != "null" && w != "0" {
+				return p.listedGiven(c, a, rw, []string{w}, nil, -1, true)
+			}
+		}
+		want := o.unlimited(t, "select "+strings.Join(texts, ", ")+from+passing, slices.Concat(textArgs, passingArgs)...)
+		if want.err != "" {
+			t.Fatalf("%q: the aggregate row: %v", c.Src, want.err)
+		}
+		return p.listedGiven(c, a, rw, []string{"null"}, want.rows, -1, true)
 	}
 	if keys == nil {
 		// The WHERE and then the select list of each row, in the order of the access, as it is given.

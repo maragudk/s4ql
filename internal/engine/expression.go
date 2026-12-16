@@ -38,53 +38,61 @@ func isText(e stmt.Expression) bool {
 
 // resolver of the expressions of one walk of SQLite over the names of a statement, as SQLite resolves
 // them when it prepares it: found reports whether a table of the walk has a column of the name. A
-// missing column ends the walk with SQLite's `no such column`, but in two places, where SQLite goes on
-// and the column is pending: inside the argument of a call, whose node walks its argument itself and
-// goes on whatever it found, and in a test for NULL, which does the same, as a condition and as the
-// operand of [stmt.ExprIsNull]. A later missing column replaces a pending one, a column that the
-// table has and a call go on beside it, and any other node that the walk reaches ends it with the
-// pending column. So `hex(nosuch) = nosuch2` gives `no such column: nosuch2`, `hex(nosuch) || s || x
-// = 'a'` gives x, and `lower(nosuch) = s and nosuch2 = 1` gives nosuch, at the comparison after it.
+// missing column ends the walk with SQLite's `no such column`, but in three places, where SQLite goes
+// on and the error is pending: inside the argument of a call, whose node walks its argument itself
+// and goes on whatever it found; in a test for NULL, which does the same, as a condition and as the
+// operand of [stmt.ExprIsNull]; and at an aggregate in a walk where aggregates are not allowed
+// (!allowAgg), where SQLite records `misuse of aggregate function <Name>()` and prunes rather than
+// aborting. A later error replaces a pending one, a column that the table has and a call go on
+// beside it, and any other node that the walk reaches ends it with the pending error. So
+// `hex(nosuch) = nosuch2` gives `no such column: nosuch2`, `hex(nosuch) || s || x = 'a'` gives x,
+// and `lower(nosuch) = s and nosuch2 = 1` gives nosuch, at the comparison after it.
 // A column of excluded, of DO UPDATE, is a column as any other: the row that the insert proposes
 // has the columns of the table, so found reports for it whether the table has its column, and it is
 // missing as [missingExcluded] names it.
 type resolver struct {
-	found   func(stmt.Name) bool
-	pending *stmt.Name
+	found    func(stmt.Name) bool
+	allowAgg bool
+	pending  error
 }
 
-// resolve the names of the expression e: the column that ends the walk, and true, or false where the
-// walk goes on, perhaps with a pending column.
-func (n *resolver) resolve(e stmt.Expression) (stmt.Name, bool) {
+// resolve the names of the expression e: the error that ends the walk, or nil where the walk goes
+// on, perhaps with a pending error.
+func (n *resolver) resolve(e stmt.Expression) error {
 	switch e.Kind {
 	case stmt.ExprColumn:
 		if n.found(e.Column) {
-			return stmt.Name{}, false
+			return nil
 		}
-		return e.Column, true
+		return noSuchResultColumn(e.Column)
 	case stmt.ExprExcluded:
 		if n.found(e.Column) {
-			return stmt.Name{}, false
+			return nil
 		}
-		return missingExcluded(e), true
+		return noSuchResultColumn(missingExcluded(e))
+	case stmt.ExprAggregate:
+		if !n.allowAgg {
+			n.pending = misuseAggregateFunction(e.Name)
+		}
+		return nil
 	case stmt.ExprCall, stmt.ExprIsNull:
 		for _, o := range e.Operands {
-			if name, stop := n.resolve(o); stop {
-				n.pending = &name
+			if err := n.resolve(o); err != nil {
+				n.pending = err
 				break
 			}
 		}
-		return stmt.Name{}, false
+		return nil
 	}
 	if n.pending != nil {
-		return *n.pending, true
+		return n.pending
 	}
 	for _, o := range e.Operands {
-		if name, stop := n.resolve(o); stop {
-			return name, true
+		if err := n.resolve(o); err != nil {
+			return err
 		}
 	}
-	return stmt.Name{}, false
+	return nil
 }
 
 // missingExcluded is the name of the column of excluded e as SQLite names it where the table does not have it,
@@ -95,16 +103,13 @@ func missingExcluded(e stmt.Expression) stmt.Name {
 	return stmt.Name{Value: name, Raw: name, Offset: e.Table.Offset}
 }
 
-// all the names of the expression e, as a walk of its own: the column that ends it, also one pending
-// at its end, and true, or false.
-func (n *resolver) all(e stmt.Expression) (stmt.Name, bool) {
-	if name, stop := n.resolve(e); stop {
-		return name, true
+// all the names of the expression e, as a walk of its own: the error that ends it, also one pending
+// at its end, or nil.
+func (n *resolver) all(e stmt.Expression) error {
+	if err := n.resolve(e); err != nil {
+		return err
 	}
-	if n.pending != nil {
-		return *n.pending, true
-	}
-	return stmt.Name{}, false
+	return n.pending
 }
 
 // leftmostOffset of the expression e: the offset of its first leaf in the text, where SQLite gives
