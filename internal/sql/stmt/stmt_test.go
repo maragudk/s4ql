@@ -39,21 +39,23 @@ type db struct {
 }
 
 // Memory bounds for one input of the reference checks:
-//   - resultBudget (4 MiB) caps the Go memory of the rows collected by one [db.run] call
-//     (16 bytes per cell plus text/blob payload bytes). When the next row would exceed it,
+//   - [resultBudget] (4 MiB) caps the Go memory of the rows collected by one [db.run] call
+//     (16 bytes per cell plus text/blob payload bytes). When the next cell would exceed it,
 //     [db.run] stops stepping and returns the rows read so far with [errBudgetExceeded], so
 //     every row within the budget is still compared and only what is over the budget is left out.
-//   - [exprStepLimit] sets SQLITE_LIMIT_LENGTH during stepping:
+//   - [exprStepLimit] sets SQLITE_LIMIT_LENGTH during stepping, which SQLite enforces on both
+//     each computed value and each ORDER BY sorter record:
 //       * statements calling randomblob use [stmttest.LengthLimit] (1,000 bytes), so one row of
 //         up to 2,000 columns is at most 2 MB inside SQLite and an ORDER BY sorter of up to 100
 //         rows is at most 100 KB;
 //       * statements without randomblob use up to 1 MiB per value, capped at 2 MiB / cols so one
-//         row inside SQLite is at most 2 MiB (and row 0 always fits under resultBudget), and
-//         capped at 8 MiB / rows when ORDER BY buffers rows in SQLite's sorter, floored at
-//         [stmttest.LengthLimit] (1,000 bytes).
-//   - Across one check (at most two results in flight plus hex formatting in [showRows]), peak
-//     memory for one input stays bounded to at most ~25 MiB regardless of column count, row count,
-//     randomblob length, or nested hex/concatenation depth.
+//         computed row inside SQLite is at most 2 MiB (and row 0 fits under [resultBudget]), and
+//         capped at 8 MiB / rows so an ORDER BY sorter of up to 100 rows is at most 8 MiB, floored
+//         at [stmttest.LengthLimit] (1,000 bytes).
+//   - Stored-column queries without expressions run with [resultBudget] alone, stopping mid-row if
+//     projected stored literals exceed 4 MiB. Across one check (at most two results in flight plus
+//     hex formatting in [showRows]), peak memory for one input stays bounded to ~25 MiB regardless
+//     of column count, row count, randomblob length, or nested hex/concatenation depth.
 const resultBudget = 4 << 20
 
 var errBudgetExceeded = errors.New("result budget exceeded")
@@ -2192,10 +2194,9 @@ func checkWhere(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Sel
 		count(&whereReads, len(got), len(rows))
 	}
 	if gotErr == nil && (s.OrderBy != nil || s.Limited()) {
-		checkOrder(t, src, s, a, args, got, func(sql string, args []stmt.Value) [][]stmt.Value {
+		checkOrder(t, src, s, a, args, got, func(sql string, args []stmt.Value) ([][]stmt.Value, error) {
 			_, rows, err := readWith(sql, args)
-			is.NotError(t, err, sql)
-			return rows
+			return rows, err
 		})
 	}
 
@@ -2997,11 +2998,14 @@ func limitArg(src string) stmt.Value {
 // the rows that the text without LIMIT reads; those rows are the first ones of the text without
 // LIMIT, by their values in the columns of ORDER BY; and got is those rows with the columns of the
 // select list. read reads the rows of a text with the arguments of its parameters.
-func checkOrder(t testing.TB, src string, s *stmt.Select, a anyTable, args []stmt.Value, got [][]stmt.Value, read func(string, []stmt.Value) [][]stmt.Value) {
+func checkOrder(t testing.TB, src string, s *stmt.Select, a anyTable, args []stmt.Value, got [][]stmt.Value, read func(string, []stmt.Value) ([][]stmt.Value, error)) {
 	t.Helper()
 	star := *s
 	star.Columns = nil
-	all := read(canonical(&star), args)
+	all, starErr := read(canonical(&star), args)
+	if starErr != nil && !errors.Is(starErr, errBudgetExceeded) {
+		is.NotError(t, starErr, src)
+	}
 	positions := make([]int, len(s.OrderBy))
 	for i, c := range s.OrderBy {
 		positions[i] = a.index[c.Name.Fold()]
@@ -3027,6 +3031,11 @@ func checkOrder(t testing.TB, src string, s *stmt.Select, a anyTable, args []stm
 			}
 		}
 	}
+	if starErr != nil {
+		// Widening the select list to * hit resultBudget; ordering of the rows read within the
+		// budget has been checked above.
+		return
+	}
 	if s.Limited() {
 		limit := s.Limit.Value
 		if s.Limit.Parameter > 0 {
@@ -3035,12 +3044,17 @@ func checkOrder(t testing.TB, src string, s *stmt.Select, a anyTable, args []stm
 		unlimited := star
 		unlimited.Limit = stmt.Term{}
 		// The ? of LIMIT is the last parameter.
-		every := read(canonical(&unlimited), args[:unlimited.Parameters()])
-		n := min(int64(len(every)), int64(limit.(stmt.Integer)))
-		if int64(len(all)) != n {
-			t.Fatalf("%q: %v rows with LIMIT %v, of %v without it", src, len(all), show(limit), len(every))
+		every, unlimErr := read(canonical(&unlimited), args[:unlimited.Parameters()])
+		if unlimErr != nil && !errors.Is(unlimErr, errBudgetExceeded) {
+			is.NotError(t, unlimErr, src)
 		}
-		for i := range all {
+		if unlimErr == nil {
+			n := min(int64(len(every)), int64(limit.(stmt.Integer)))
+			if int64(len(all)) != n {
+				t.Fatalf("%q: %v rows with LIMIT %v, of %v without it", src, len(all), show(limit), len(every))
+			}
+		}
+		for i := range min(len(all), len(every)) {
 			if keys(all[i]) != keys(every[i]) {
 				t.Fatalf("%q: the row %v with LIMIT is %v, without it %v", src, i, showRows(all[i:i+1]), showRows(every[i:i+1]))
 			}
@@ -3127,7 +3141,7 @@ func checkChange(t testing.TB, open func(testing.TB) *db, src string, s stmt.Sta
 	args := whereArgs(src, s.Parameters())
 	a := newAnyTable(swapCase(table.Value), named)
 	rows := a.rows(src, where, args, 3)
-	run := func(sql string) (int, [][]stmt.Value) {
+	run := func(sql string) (int, [][]stmt.Value, error) {
 		d := open(t)
 		d.must(a.create(a.names))
 		d.insert(a.name, rows)
@@ -3136,12 +3150,17 @@ func checkChange(t testing.TB, open func(testing.TB) *db, src string, s stmt.Sta
 			t.Fatalf("%q: %v", sql, err)
 		}
 		changes := int(d.value("select changes()").(stmt.Integer))
+		d.resultBudget = resultBudget
 		_, left, err := d.run("select * from "+quote(a.name), nil)
-		is.NotError(t, err)
-		return changes, left
+		d.resultBudget = 0
+		if err != nil && !errors.Is(err, errBudgetExceeded) {
+			is.NotError(t, err)
+		}
+		return changes, left, err
 	}
-	changes, got := run(src)
-	canonicalChanges, want := run(canonical(s))
+	changes, got, leftErr := run(src)
+	canonicalChanges, want, canonicalLeftErr := run(canonical(s))
+	is.Equal(t, fmt.Sprint(canonicalLeftErr), fmt.Sprint(leftErr), src)
 	is.Equal(t, showRows(want), showRows(got), src)
 	is.Equal(t, canonicalChanges, changes, src)
 
@@ -3180,13 +3199,15 @@ func checkChange(t testing.TB, open func(testing.TB) *db, src string, s stmt.Sta
 			could++
 		}
 	}
-	if set == nil {
-		is.Equal(t, len(rows)-len(got), changes, src)
-	} else {
-		is.Equal(t, len(rows), len(got), src)
-		// A row that an update changes can keep its values, if the assignments give it those it had.
-		if changes < differ || changes > could {
-			t.Fatalf("%q: SQLite changed %v rows, of which %v differ, and %v have the values of the assignments", src, changes, differ, could)
+	if leftErr == nil {
+		if set == nil {
+			is.Equal(t, len(rows)-len(got), changes, src)
+		} else {
+			is.Equal(t, len(rows), len(got), src)
+			// A row that an update changes can keep its values, if the assignments give it those it had.
+			if changes < differ || changes > could {
+				t.Fatalf("%q: SQLite changed %v rows, of which %v differ, and %v have the values of the assignments", src, changes, differ, could)
+			}
 		}
 	}
 	if where == nil {
@@ -3256,7 +3277,7 @@ func checkChangeReturning(t testing.TB, open func(testing.TB) *db, src string, s
 			assigned++
 		}
 	}
-	read := func(sql string) (string, int) {
+	read := func(sql string) (string, int, error) {
 		d := open(t)
 		d.must(a.create(a.names))
 		d.insert(a.name, rows)
@@ -3294,12 +3315,12 @@ func checkChangeReturning(t testing.TB, open func(testing.TB) *db, src string, s
 				is.Equal(t, want, fmt.Sprint(names, "\n", sortedRows(got)), sql)
 			}
 		}
-		return fmt.Sprint(names, "\n", showRows(got), err), len(got)
+		return fmt.Sprint(names, "\n", showRows(got), err), len(got), err
 	}
-	got, n := read(src)
-	canonicalGot, _ := read(canonical(s))
+	got, n, err := read(src)
+	canonicalGot, _, _ := read(canonical(s))
 	is.Equal(t, got, canonicalGot, src)
-	if where != nil {
+	if where != nil && err == nil {
 		count(&returningReads, n, len(rows))
 	}
 }
@@ -3487,8 +3508,10 @@ func checkSubqueries(t testing.TB, open func(testing.TB) *db, src string, s stmt
 			}
 		}
 		own := q.Parameters()
-		_, rows, err := build("").run(src[q.Span.Start:q.Span.End], args[before:before+own])
-		if err != nil {
+		sub := build("")
+		sub.resultBudget = resultBudget
+		_, rows, err := sub.run(src[q.Span.Start:q.Span.End], args[before:before+own])
+		if err != nil && (!errors.Is(err, errBudgetExceeded) || len(rows) == 0) {
 			t.Fatalf("%q: the subquery %q: %v", src, src[q.Span.Start:q.Span.End], err)
 		}
 		var v stmt.Value = stmt.Null{}
@@ -5452,11 +5475,14 @@ func TestCheckMeaning_randomblobLimit(t *testing.T) {
 			"SELECT "+nestedHex10+" AS r FROM t ORDER BY r",
 			"SELECT "+nestedHex28,
 			"UPDATE t SET v = "+nestedHex28,
-			// Wide multi-column queries bounded by resultBudget (C3).
+			// Wide multi-column queries bounded by exprStepLimit or resultBudget, and ORDER BY / LIMIT
+			// queries whose widened or unlimited reference checks exceed resultBudget.
 			"SELECT a, b"+strings.Repeat(", randomblob(30000)", 1000)+" FROM t",
 			"SELECT a, b"+strings.Repeat(", randomblob(1000)", 1000)+" FROM t",
 			"SELECT a, b"+strings.Repeat(", "+nestedHex12, 1000)+" FROM t",
 			"SELECT a"+strings.Repeat(", a", 1999)+" FROM t WHERE a = '"+strings.Repeat("a", 5000)+"'",
+			"SELECT k FROM t WHERE a = '"+strings.Repeat("a", 600_000)+"' ORDER BY b",
+			"SELECT * FROM t WHERE a = '"+strings.Repeat("a", 600_000)+"' ORDER BY k LIMIT 1",
 		)
 	})
 
