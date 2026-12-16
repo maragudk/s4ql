@@ -2504,7 +2504,25 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 	if !errors.As(gotErr, &se) || !errors.As(canonErr, &ce) || se.Code != 1 || ce.Code != 1 || se.Message != ce.Message {
 		t.Fatalf("%q: SQLite gives %v, canonical %q gives %v", src, gotErr, canonical(s), canonErr)
 	}
+	resultCols := func(q *stmt.Select) int {
+		if q.Results == nil {
+			if q.Columns == nil {
+				return colCount[q.Table.Fold()]
+			}
+			return len(q.Columns)
+		}
+		n := 0
+		for _, r := range q.Results {
+			if r.Star {
+				n += colCount[q.Table.Fold()]
+			} else {
+				n++
+			}
+		}
+		return n
+	}
 	var wantExact string
+	isSelect := false
 	switch s := s.(type) {
 	case *stmt.Insert:
 		switch {
@@ -2516,34 +2534,19 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 			wantExact = "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint"
 		}
 	case *stmt.Select:
-		resultCols := func(q *stmt.Select) int {
-			if q.Results == nil {
-				if q.Columns == nil {
-					return colCount[q.Table.Fold()]
-				}
-				return len(q.Columns)
-			}
-			n := 0
-			for _, r := range q.Results {
-				if r.Star {
-					n += colCount[q.Table.Fold()]
-				} else {
-					n++
-				}
-			}
-			return n
-		}
-		if resultCols(s) > 2000 {
+		isSelect = true
+		if resultCols(s) > 2000 || slices.ContainsFunc(s.Subqueries, func(q stmt.Select) bool { return resultCols(&q) > 2000 }) {
 			wantExact = "too many columns in result set"
-			break
 		}
-		// Mirror SQLite's name-resolution walk over s.Where: function calls (including aggregates),
-		// IS NULL / IS NOT NULL, and column names do not stop on a pending error, so an earlier
-		// aggregate misuse only stops the walk at a later literal, parameter, operator, subquery,
-		// or comparison — and a comparison checks scalar-subquery column count before stopping.
-		// A single-element constant IN or NOT IN list is rewritten by SQLite to a comparison with
-		// a unary +, which stops on a pending error before visiting the element.
-		pending := false
+	}
+	if wantExact == "" {
+		// In SELECT, an oversized result list (outer or EXISTS) wins over any WHERE error.
+		// Otherwise, in SET the first assignment with an aggregate wins; in WHERE, a multi-column
+		// scalar subquery (in SELECT) wins over an earlier aggregate unless an operator, literal,
+		// parameter, comparison, or single-element constant IN/NOT IN came between them, an
+		// oversized EXISTS (in UPDATE/DELETE) wins if reached before any aggregate, and otherwise
+		// the last aggregate reached in text order is named.
+		pending := ""
 		var resolveExpr func(stmt.Expression) bool
 		resolveExpr = func(e stmt.Expression) bool {
 			switch e.Kind {
@@ -2551,7 +2554,7 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 				return false
 			case stmt.ExprAggregate:
 				if !aggSelect {
-					pending = true
+					pending = e.Name.Value
 				}
 				return false
 			case stmt.ExprCall, stmt.ExprIsNull:
@@ -2562,7 +2565,7 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 				}
 				return false
 			}
-			if pending {
+			if pending != "" {
 				return true
 			}
 			for _, o := range e.Operands {
@@ -2572,11 +2575,23 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 			}
 			return false
 		}
+		for _, a := range set {
+			if a.Value.Expression.Present() {
+				resolveExpr(a.Value.Expression)
+				if pending != "" {
+					break
+				}
+			}
+		}
 		walkConditions := func() {
-			for _, c := range s.Where {
+			for _, c := range where {
 				switch c.Operator {
 				case stmt.OpExists:
-					if pending {
+					if pending != "" {
+						return
+					}
+					if resultCols(&subqueries[c.Value.Subquery-1]) > 2000 {
+						wantExact = "too many columns in result set"
 						return
 					}
 				case stmt.OpIsNull, stmt.OpIsNotNull:
@@ -2584,14 +2599,14 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 						resolveExpr(c.Expression)
 					}
 				case stmt.OpEqual, stmt.OpNotEqual, stmt.OpLess, stmt.OpLessOrEqual, stmt.OpGreater, stmt.OpGreaterOrEqual:
-					if c.Value.Subquery > 0 {
-						q := s.Subqueries[c.Value.Subquery-1]
+					if isSelect && c.Value.Subquery > 0 {
+						q := subqueries[c.Value.Subquery-1]
 						if q.Columns == nil && colCount[q.Table.Fold()] > 1 {
 							wantExact = "row value misused"
 							return
 						}
 					}
-					if pending {
+					if pending != "" {
 						return
 					}
 					if c.ValueFirst {
@@ -2609,12 +2624,12 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 							if resolveExpr(c.Value.Expression) {
 								return
 							}
-						} else if pending {
+						} else if pending != "" {
 							return
 						}
 					}
 				case stmt.OpIn, stmt.OpNotIn:
-					if pending {
+					if pending != "" {
 						return
 					}
 					if c.Expression.Present() && resolveExpr(c.Expression) {
@@ -2622,20 +2637,25 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 					}
 					for _, v := range c.List {
 						if v.Expression.Present() {
-							if len(c.List) == 1 && !v.Expression.PerRow() && !v.Expression.HasAggregate() && pending {
+							if len(c.List) == 1 && !v.Expression.PerRow() && !v.Expression.HasAggregate() && pending != "" {
 								return
 							}
 							if resolveExpr(v.Expression) {
 								return
 							}
-						} else if pending {
+						} else if pending != "" {
 							return
 						}
 					}
 				}
 			}
 		}
-		walkConditions()
+		if pending == "" {
+			walkConditions()
+		}
+		if wantExact == "" && !aggSelect {
+			wantExact = "misuse of aggregate function " + pending + "()"
+		}
 	}
 	if wantExact != "" {
 		if se.Message != wantExact {
@@ -2643,14 +2663,10 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 		}
 		return true
 	}
-	wantPrefix := "misuse of aggregate function "
-	if aggSelect {
-		wantPrefix = "misuse of aggregate: "
-	}
-	name, ok := strings.CutPrefix(se.Message, wantPrefix)
+	name, ok := strings.CutPrefix(se.Message, "misuse of aggregate: ")
 	name, hasParens := strings.CutSuffix(name, "()")
 	if !ok || !hasParens || !aggNames[name] {
-		t.Fatalf("%q: SQLite gives %q, want %q with one of %v", src, se.Message, wantPrefix+"<name>()", aggNames)
+		t.Fatalf("%q: SQLite gives %q, want %q with one of %v", src, se.Message, "misuse of aggregate: <name>()", aggNames)
 	}
 	return true
 }
@@ -5337,6 +5353,52 @@ func TestCheckMeaning_misusedAggregate(t *testing.T) {
 			"select 0 from A where count(*) in (hex('a')) and A = (select * from A where A = 0 and B = 0)",
 			"select 0 from A where count(*) in (hex('a'), lower('a')) and A = (select * from A where A = 0 and B = 0)",
 			"select 0 from A where count(*) in (randomblob(1)) and A = (select * from A where A = 0 and B = 0)",
+			// Exact aggregate spelling precedence across SELECT, UPDATE, DELETE, and DO UPDATE.
+			"select 0 from A where count(*) = 1 and COUNT(*) = 2",
+			"select 0 from A where count(*) = COUNT(*)",
+			"select 0 from A where count(*) = A and COUNT(*) = 2",
+			"select 0 from A where count(*) = A and COUNT(*) is null",
+			"select 0 from A where count(*) is null and COUNT(*) is null",
+			"select 0 from A where count(*) + 1 = COUNT(*)",
+			"select 0 from A where 1 + count(*) = COUNT(*)",
+			"select 0 from A where count(*) in (hex('a')) and COUNT(*) is null",
+			"select 0 from A where count(*) in (randomblob(1)) and COUNT(*) is null",
+			"select 0 from A where count(*) in (hex('a'), lower('a')) and COUNT(*) is null",
+			"update A set a = count(*), b = COUNT(*)",
+			"update A set a = count(*) + COUNT(*)",
+			"update A set a = count(*) + 1 + COUNT(*)",
+			"update A set a = 1 where count(*) = 1 and COUNT(*) = 2",
+			"update A set a = 1 where count(*) = COUNT(*)",
+			"delete from A where count(*) = 1 and COUNT(*) = 2",
+			"delete from A where count(*) = COUNT(*)",
+			"insert into A values (1, 2) on conflict (a) do update set b = count(*) + COUNT(*)",
+			"insert into A values (1, 2) on conflict (a) do update set b = 1 where count(*) = 1 and COUNT(*) = 2",
+			"insert into A values (1, 2) on conflict (a) do update set b = 1 where count(*) = COUNT(*)",
+			"select count(*) from A where count(*) = 1 and COUNT(*) = 2",
+		} {
+			o, s := verify(t, sql)
+			is.Equal(t, supported, o, sql)
+			is.True(t, s != nil, sql)
+		}
+	})
+
+	t.Run("should account for oversized EXISTS result lists in SELECT, UPDATE, and DELETE", func(t *testing.T) {
+		var cols []string
+		for i := range 45 {
+			cols = append(cols, fmt.Sprintf("c%d", i))
+		}
+		stars := strings.TrimSuffix(strings.Repeat("*, ", 45), ", ")
+		colList := strings.Join(cols, ", ")
+		setList := strings.Join(cols, " = 0, ") + " = 0"
+		for _, sql := range []string{
+			fmt.Sprintf("select %s from t where count(*) = 0 and exists (select %s from t)", colList, stars),
+			fmt.Sprintf("select %s, exists (select %s from t) from t where count(*) = 0", colList, stars),
+			fmt.Sprintf("update t set %s where count(*) = 0 and exists (select %s from t)", setList, stars),
+			fmt.Sprintf("update t set %s where count(*) is null and exists (select %s from t)", setList, stars),
+			fmt.Sprintf("update t set %s where exists (select %s from t) and count(*) = 0", setList, stars),
+			fmt.Sprintf("delete from t where count(*) = 0 and exists (select %s from t) returning %s", stars, colList),
+			fmt.Sprintf("delete from t where count(*) is null and exists (select %s from t) returning %s", stars, colList),
+			fmt.Sprintf("delete from t where exists (select %s from t) and count(*) = 0 returning %s", stars, colList),
 		} {
 			o, s := verify(t, sql)
 			is.Equal(t, supported, o, sql)
