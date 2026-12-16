@@ -31,8 +31,41 @@ import (
 
 // db is a new in-memory database of SQLite, for one check.
 type db struct {
-	t testing.TB
-	c *sqlite.Conn
+	t            testing.TB
+	c            *sqlite.Conn
+	stepLimit    int
+	defaultLimit int
+}
+
+const defaultLengthLimit = 1_000_000_000
+
+// stepLimit is the SQLITE_LIMIT_LENGTH used when stepping statements of src in the reference
+// checks: [stmttest.LengthLimit], or up to 64 KiB for a longer text so that its own literals still
+// evaluate while randomblob and nested hex or concatenation cannot allocate huge values.
+func stepLimit(src string) int {
+	return min(max(stmttest.LengthLimit, 2*len(src)), 64*1024)
+}
+
+// isTooBig reports whether err is SQLite's `string or blob too big` (SQLITE_TOOBIG, code 18).
+func isTooBig(err error) bool {
+	e, ok := errors.AsType[*sqlite.Error](err)
+	return ok && e.Code == 18 && e.Message == "string or blob too big"
+}
+
+// withLimit sets SQLITE_LIMIT_LENGTH to limit for stepping, returning a function that restores
+// [defaultLengthLimit], or a no-op if limit is 0.
+func (d *db) withLimit(sql string, limit int) func() {
+	if limit == 0 {
+		return func() {}
+	}
+	if err := d.c.SetLengthLimit(limit); err != nil {
+		d.t.Fatalf("%q: SetLengthLimit(%v): %v", sql, limit, err)
+	}
+	return func() {
+		if err := d.c.SetLengthLimit(defaultLengthLimit); err != nil {
+			d.t.Fatalf("%q: reset SetLengthLimit: %v", sql, err)
+		}
+	}
 }
 
 // open a new in-memory database, which is closed when the test ends.
@@ -80,6 +113,7 @@ func (d *db) exec(sql string, args ...int64) error {
 			return err
 		}
 	}
+	defer d.withLimit(sql, d.stepLimit)()
 	for {
 		ok, err := s.Step()
 		if err != nil {
@@ -174,7 +208,15 @@ func (d *db) schema() string {
 		_, columns := d.query("select * from pragma_table_xinfo(?)", name)
 		for _, c := range columns {
 			if text, ok := strings.CutPrefix(c[4], "text:"); ok {
-				c[4] = "default " + show(d.value("select "+text))
+				v, err := d.tryValue("select "+text+" as d", d.defaultLimit)
+				if isTooBig(err) {
+					c[4] = "default " + err.Error()
+					continue
+				}
+				if err != nil {
+					d.t.Fatalf("%q: %v", "select "+text, err)
+				}
+				c[4] = "default " + show(v)
 			}
 		}
 		_, indexes := d.query("select * from pragma_index_list(?)", name)
@@ -346,29 +388,48 @@ func (d *db) value(sql string) stmt.Value {
 // valueAt gives the value of the column i of the first row of sql, as [db.value] does.
 func (d *db) valueAt(sql string, i int) stmt.Value {
 	d.t.Helper()
-	s, _, err := d.c.PrepareFirst(sql)
+	v, err := d.tryValueAt(sql, i, 0)
 	if err != nil {
 		d.t.Fatalf("%q: %v", sql, err)
 	}
+	return v
+}
+
+// tryValue evaluates sql under limit during stepping and gives the first column of the first row.
+func (d *db) tryValue(sql string, limit int) (stmt.Value, error) {
+	d.t.Helper()
+	return d.tryValueAt(sql, 0, limit)
+}
+
+// tryValueAt evaluates sql under limit during stepping and gives column i of the first row.
+func (d *db) tryValueAt(sql string, i, limit int) (stmt.Value, error) {
+	d.t.Helper()
+	s, _, err := d.c.PrepareFirst(sql)
+	if err != nil {
+		return nil, err
+	}
 	defer func() { _ = s.Finalize() }()
+	defer d.withLimit(sql, limit)()
 	ok, err := s.Step()
-	if err != nil || !ok {
-		d.t.Fatalf("%q: no row: %v", sql, err)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, errors.New("no row")
 	}
 	switch s.ColumnType(i) {
 	case sqlite.TypeInteger:
-		return stmt.Integer(s.ColumnInt64(i))
+		return stmt.Integer(s.ColumnInt64(i)), nil
 	case sqlite.TypeFloat:
-		return stmt.Real(s.ColumnDouble(i))
+		return stmt.Real(s.ColumnDouble(i)), nil
 	case sqlite.TypeText:
-		return stmt.Text(s.ColumnText(i))
+		return stmt.Text(s.ColumnText(i)), nil
 	case sqlite.TypeBlob:
-		return stmt.Blob(s.ColumnBlob(i))
+		return stmt.Blob(s.ColumnBlob(i)), nil
 	case sqlite.TypeNull:
-		return stmt.Null{}
+		return stmt.Null{}, nil
 	}
-	d.t.Fatalf("%q: a value of the type %v", sql, s.ColumnType(i))
-	return nil
+	return nil, fmt.Errorf("a value of the type %v", s.ColumnType(i))
 }
 
 // canonical text of the statement s: the plain form, with every name in double quotes, and IF NOT
@@ -1009,9 +1070,12 @@ func checkCreateTable(t testing.TB, open func(testing.TB) *db, src string, s *st
 	d.must(src)
 	_, kept := d.query("select sql from sqlite_schema where name = ?", s.Table.Value)
 	is.Equal(t, fmt.Sprint([][]string{{"text:" + s.SQL}}), fmt.Sprint(kept), src)
+	limit := stepLimit(src)
+	d.defaultLimit = limit
 	got := d.schema()
 	want := open(t)
 	want.must(canonical(s))
+	want.defaultLimit = limit
 	if got != want.schema() {
 		t.Fatalf("%q: SQLite records\n%v\nbut for the canonical text\n%v", src, got, want.schema())
 	}
@@ -1065,22 +1129,40 @@ func checkCreateTable(t testing.TB, open func(testing.TB) *db, src string, s *st
 func checkDefaults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.CreateTable) {
 	t.Helper()
 	values := map[stmt.Type]string{stmt.TypeInt: "7", stmt.TypeInteger: "8", stmt.TypeReal: "2.5", stmt.TypeText: "'b'", stmt.TypeBlob: "x'02'"}
+	limit := stepLimit(src)
 	for i, c := range s.Columns {
 		if c.Default.Value == nil && !c.Default.Expression.Present() {
 			continue
 		}
 		stored := c.Default.Value
+		tooBig := false
 		if e := c.Default.Expression; e.Present() {
 			checkExprLiterals(t, open, src, []stmt.Expression{e})
-			stored = open(t).value("select " + parenthesized(e))
-			if !sameType(stmt.TypeOf(e), stored) {
-				stored = nil
+			v, err := open(t).tryValue("select "+parenthesized(e)+" as d", limit)
+			switch {
+			case isTooBig(err):
+				tooBig = true
+			case err != nil:
+				t.Fatalf("%q: %v", "select "+parenthesized(e), err)
+			default:
+				stored = v
+				if !sameType(stmt.TypeOf(e), stored) {
+					stored = nil
+				}
 			}
 		}
-		if got := open(t).value("select " + src[c.Default.Span.Start:c.Default.Span.End]); stored != nil && show(got) != show(stored) {
-			t.Fatalf("%q: the default of %v is %v, SQLite gives %v for its text", src, c.Name.Value, show(stored), show(got))
+		got, err := open(t).tryValue("select "+src[c.Default.Span.Start:c.Default.Span.End]+" as d", limit)
+		if tooBig {
+			sqliteError(t, src, err, 18, "string or blob too big")
+		} else {
+			if err != nil {
+				t.Fatalf("%q: %v", "select "+src[c.Default.Span.Start:c.Default.Span.End], err)
+			}
+			if stored != nil && show(got) != show(stored) {
+				t.Fatalf("%q: the default of %v is %v, SQLite gives %v for its text", src, c.Name.Value, show(stored), show(got))
+			}
 		}
-		if stored == nil {
+		if !tooBig && stored == nil {
 			continue
 		}
 		var names, given []string
@@ -1093,15 +1175,35 @@ func checkDefaults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.
 		if names != nil {
 			insert = fmt.Sprintf("insert into %v (%v) values (%v)", quote(s.Table.Value), strings.Join(names, ", "), strings.Join(given, ", "))
 		}
+		tooBigInsert := false
 		for _, create := range []string{src, canonical(s)} {
 			d := open(t)
 			d.must(create)
+			d.stepLimit = limit
+			if tooBig {
+				sqliteError(t, src, d.exec(insert), 18, "string or blob too big")
+				continue
+			}
 			_, null := stored.(stmt.Null)
 			if null && (c.PrimaryKey || c.NotNull) {
 				sqliteError(t, src, d.exec(insert), 1299, "NOT NULL constraint failed: "+s.Table.Value+"."+c.Name.Value)
 				continue
 			}
-			d.must(insert)
+			err := d.exec(insert)
+			if isTooBig(err) {
+				if create == src {
+					tooBigInsert = true
+				} else if !tooBigInsert {
+					t.Fatalf("%q: %q gives %v for the canonical text, succeeded for src", src, insert, err)
+				}
+				continue
+			}
+			if err != nil {
+				t.Fatalf("%q: %v", insert, err)
+			}
+			if create != src && tooBigInsert {
+				t.Fatalf("%q: %q gave string or blob too big for src, succeeded for the canonical text", src, insert)
+			}
 			want := stored
 			if r, ok := want.(stmt.Real); ok && r == 0 {
 				want = stmt.Real(0)
@@ -1468,15 +1570,18 @@ func checkUpsert(t testing.TB, open func(testing.TB) *db, src string, s *stmt.In
 		if i%2 == 1 {
 			args = others
 		}
+		limit := stepLimit(src)
 		run := func(sql string) string {
 			d := open(t)
 			d.must(create)
 			if rows != nil {
 				d.insert(table, rows)
 			}
+			d.stepLimit = limit
 			returned, got, err := d.run(sql, args)
+			d.stepLimit = 0
 			if err != nil {
-				if keyed {
+				if keyed && !isTooBig(err) {
 					t.Fatalf("%q: %v", sql, err)
 				}
 				return err.Error()
@@ -2149,6 +2254,7 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 			break
 		}
 	}
+	limit := stepLimit(src)
 	readWith := func(sql string, args []stmt.Value) ([]string, [][]stmt.Value, error) {
 		d := open(t)
 		for _, f := range all {
@@ -2158,6 +2264,7 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 		if !starScalar {
 			is.Equal(t, d.parameters(sql), len(args), sql)
 		}
+		d.stepLimit = limit
 		return d.run(sql, args)
 	}
 
@@ -2178,7 +2285,9 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 	if starScalar {
 		sqliteError(t, src, err, 1, "row value misused")
 	} else {
-		is.NotError(t, err, src)
+		if err != nil && !isTooBig(err) {
+			is.NotError(t, err, src)
+		}
 		is.Equal(t, fmt.Sprint(wantNames), fmt.Sprint(gotNames), src)
 	}
 
@@ -2634,7 +2743,9 @@ func checkWithoutFrom(t testing.TB, open func(testing.TB) *db, src string, s *st
 			d.must(a.create(a.names))
 			d.must(fmt.Sprintf("insert into %v (%v) values (1)", quote(a.name), quote(a.names[a.key])))
 		}
+		d.stepLimit = stepLimit(src)
 		names, rows, err := d.run(sql, args)
+		d.stepLimit = 0
 		if err == nil {
 			is.Equal(t, d.parameters(sql), len(args), sql)
 		}
@@ -2650,8 +2761,7 @@ func checkWithoutFrom(t testing.TB, open func(testing.TB) *db, src string, s *st
 		sqliteError(t, src, err, 1, noSuchColumn(missing))
 		return
 	}
-	if !slices.ContainsFunc(expressions, stmt.Expression.Random) {
-		// A length of randomblob may be above the limit, and the texts below give the same error.
+	if err != nil && !isTooBig(err) {
 		is.NotError(t, err, src)
 	}
 	var wantNames []string
@@ -3409,6 +3519,7 @@ func (d *db) run(sql string, args []stmt.Value) ([]string, [][]stmt.Value, error
 	for i := range s.ColumnCount() {
 		names = append(names, s.ColumnName(i))
 	}
+	defer d.withLimit(sql, d.stepLimit)()
 	var rows [][]stmt.Value
 	for {
 		ok, err := s.Step()
@@ -4574,9 +4685,6 @@ func checkExpressions(t testing.TB, open func(testing.TB) *db, src string, s stm
 		return false
 	}
 	checkExprLiterals(t, open, src, expressions)
-	// A length of randomblob of a sample, such as the largest integer, is above the limit, and the
-	// texts give the same error for it.
-	random := slices.ContainsFunc(expressions, stmt.Expression.Random)
 
 	// A table for each table that the statement reads, with a column of the type ANY for each name
 	// that the statement says anywhere, so that each name is a column of each table.
@@ -4659,7 +4767,9 @@ func checkExpressions(t testing.TB, open func(testing.TB) *db, src string, s stm
 
 	// The tree: each expression of src and its canonical text give the same value in each row, with
 	// the arguments of its own parameters, which come in the same order in the two texts.
+	limit := stepLimit(src)
 	d := build()
+	d.stepLimit = limit
 	for i, e := range expressions {
 		var own []stmt.Value
 		for _, n := range nodesOf(e) {
@@ -4667,12 +4777,12 @@ func checkExpressions(t testing.TB, open func(testing.TB) *db, src string, s stm
 				own = append(own, args[n.Parameter-1])
 			}
 		}
-		sql := fmt.Sprintf("select %v, %v from %v", src[e.Span.Start:e.Span.End], parenthesized(e), quote(byFold[tables[i].Fold()].a.name))
+		from := quote(byFold[tables[i].Fold()].a.name)
+		sql := fmt.Sprintf("select %v as a, %v as b from %v", src[e.Span.Start:e.Span.End], parenthesized(e), from)
 		_, rows, err := d.run(sql, slices.Concat(own, own))
-		if err != nil && random {
-			from := quote(byFold[tables[i].Fold()].a.name)
-			_, _, text := d.run(fmt.Sprintf("select %v from %v", src[e.Span.Start:e.Span.End], from), own)
-			_, _, tree := d.run(fmt.Sprintf("select %v from %v", parenthesized(e), from), own)
+		if isTooBig(err) {
+			_, _, text := d.run(fmt.Sprintf("select %v as a from %v", src[e.Span.Start:e.Span.End], from), own)
+			_, _, tree := d.run(fmt.Sprintf("select %v as a from %v", parenthesized(e), from), own)
 			if text == nil || tree == nil || text.Error() != tree.Error() {
 				t.Fatalf("%q: %q: %v for the text and %v for the tree", src, sql, text, tree)
 			}
@@ -4699,10 +4809,12 @@ func checkExpressions(t testing.TB, open func(testing.TB) *db, src string, s stm
 		if !star {
 			is.Equal(t, d.parameters(sql), len(args), sql)
 		}
+		d.stepLimit = limit
 		names, rows, err := d.run(sql, args)
-		if err != nil && (star || random) {
-			// A subquery of * reads a table of more than one column here, and a length of randomblob
-			// may be above the limit.
+		d.stepLimit = 0
+		if err != nil && (star || isTooBig(err)) {
+			// A subquery of * reads a table of more than one column here, and an expression may
+			// exceed the length limit.
 			return err.Error()
 		}
 		if err != nil {
@@ -5063,6 +5175,62 @@ func TestCheckMeaning_selectList(t *testing.T) {
 				is.True(t, v != nil)
 				_ = literal(v)
 			}
+		}
+	})
+}
+
+func TestCheckMeaning_randomblobLimit(t *testing.T) {
+	check := func(t *testing.T, sqls ...string) {
+		t.Helper()
+		for _, sql := range sqls {
+			o, s := verify(t, sql)
+			is.Equal(t, supported, o, sql)
+			is.True(t, s != nil, sql)
+		}
+	}
+
+	t.Run("should bound randomblob and nested hex while checking lengths around the limit, below 1, and of wrong types", func(t *testing.T) {
+		nestedHex := strings.Repeat("hex(", 28) + "'a'" + strings.Repeat(")", 28)
+		check(t,
+			"UPDATE t1 SET x = randomblob(220416100)",
+			"UPDATE t1 SET x = randomblob(999)",
+			"UPDATE t1 SET x = randomblob(1000)",
+			"UPDATE t1 SET x = randomblob(1001)",
+			"UPDATE t1 SET x = randomblob(1000000000)",
+			"UPDATE t1 SET x = randomblob(1000000001)",
+			"UPDATE t1 SET x = hex(randomblob(499))",
+			"UPDATE t1 SET x = hex(randomblob(500))",
+			"UPDATE t1 SET x = randomblob(1 - 2)",
+			"UPDATE t1 SET x = randomblob(w)",
+			"SELECT randomblob(220416100)",
+			"SELECT randomblob(999), randomblob(1000), randomblob(1001)",
+			"SELECT randomblob(1 - 2)",
+			"SELECT randomblob(220416100) FROM t",
+			"SELECT randomblob(v) FROM t",
+			"SELECT randomblob(v) AS r FROM t ORDER BY r",
+			"INSERT INTO t (k) VALUES (1) ON CONFLICT (k) DO UPDATE SET v = randomblob(220416100)",
+			"INSERT INTO t (k) VALUES (1) ON CONFLICT (k) DO UPDATE SET v = randomblob(v)",
+			"CREATE TABLE t (k int primary key, v blob default (randomblob(950))) strict, without rowid",
+			"CREATE TABLE t (k int primary key, v blob default (randomblob(1000))) strict, without rowid",
+			"CREATE TABLE t (k int primary key, v blob default (randomblob(1001))) strict, without rowid",
+			"CREATE TABLE t (k int primary key, v blob default (randomblob(220416100))) strict, without rowid",
+			"CREATE TABLE IF NOT EXISTS t (k int primary key, v blob default (randomblob(220416100))) strict, without rowid",
+			"SELECT "+nestedHex,
+			"UPDATE t SET v = "+nestedHex,
+		)
+	})
+
+	t.Run("should still verify literal refusals of randomblob below 1 and of wrong types against SQLite", func(t *testing.T) {
+		for _, sql := range []string{
+			"UPDATE t1 SET x = randomblob(0)",
+			"UPDATE t1 SET x = randomblob(-1)",
+			"UPDATE t1 SET x = randomblob(1.5)",
+			"UPDATE t1 SET x = randomblob('16')",
+			"UPDATE t1 SET x = randomblob(null)",
+			"UPDATE t1 SET x = randomblob(x'10')",
+		} {
+			o, _ := verify(t, sql)
+			is.Equal(t, notSupported, o, sql)
 		}
 	})
 }
