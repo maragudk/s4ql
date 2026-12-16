@@ -181,6 +181,9 @@ func checkNotSupported(t testing.TB, src string, err error, ne *stmt.NotSupporte
 		return
 	}
 	for _, tk := range token.Tokens(src) {
+		if tk.Kind == token.Comment && ne.What == "comment /*; at the end of CREATE INDEX" && tk.Offset == ne.Offset {
+			return
+		}
 		if tk.Kind != token.Space && tk.Kind != token.Comment && (tk.Offset == ne.Offset || tk.Offset+tk.Len == ne.Offset) {
 			return
 		}
@@ -1855,9 +1858,9 @@ var checkCases = []checkCase{
 	{name: "create index ending in the three-byte comment /*;, which SQLite drops the semicolon from and cannot read back",
 		src: "create index i on t (a)/*;", err: "s4ql: not supported: comment /*; at the end of CREATE INDEX (at offset 23)"},
 	{name: "create index ending in /*; after a space",
-		src: "create index i on t (a) /*;", err: "s4ql: not supported: comment /*; at the end of CREATE INDEX (at offset 23)"},
+		src: "create index i on t (a) /*;", err: "s4ql: not supported: comment /*; at the end of CREATE INDEX (at offset 24)"},
 	{name: "create index ending in /*; after a closed comment",
-		src: "create index i on t (a)/**//*;", err: "s4ql: not supported: comment /*; at the end of CREATE INDEX (at offset 23)"},
+		src: "create index i on t (a)/**//*;", err: "s4ql: not supported: comment /*; at the end of CREATE INDEX (at offset 27)"},
 	{name: "create index if not exists ending in /*;",
 		src: "create index if not exists i on t (a)/*;", err: "s4ql: not supported: comment /*; at the end of CREATE INDEX (at offset 37)"},
 	{name: "drop index of a name in double quotes after empty statements", src: ` ;; drop index "x""y";`,

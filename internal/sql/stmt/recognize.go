@@ -2497,8 +2497,8 @@ func (r *recognizer) createIndex(c *ast.CreateIndex) *CreateIndex {
 		end = r.tree.Semi.Offset
 	} else if r.src[end-1] == ';' {
 		end--
-		if trailingUnclosedComment(r.src, c.RParen.End(), end) {
-			r.reject("comment /*; at the end of CREATE INDEX")
+		if offset, ok := trailingUnclosedComment(r.src, c.RParen.End(), end); ok {
+			panic(stop{&NotSupportedError{What: "comment /*; at the end of CREATE INDEX", Offset: offset}})
 		}
 	}
 	s.SQL = "CREATE INDEX " + r.src[s.Index.Offset:end]
@@ -2507,8 +2507,9 @@ func (r *recognizer) createIndex(c *ast.CreateIndex) *CreateIndex {
 
 // trailingUnclosedComment reports whether dropping the final ';' byte of src at end leaves the last
 // token after from no longer a comment: when the last token was the three-byte comment /*;, dropping
-// ';' leaves /*, which SQLite tokenizes as / and *.
-func trailingUnclosedComment(src string, from, end int) bool {
+// ';' leaves /*, which SQLite tokenizes as / and *. When it does, it returns the start offset of
+// that comment and true.
+func trailingUnclosedComment(src string, from, end int) (int, bool) {
 	last := from
 	for pos := from; pos < len(src); {
 		_, n := token.Next(src[pos:])
@@ -2519,7 +2520,10 @@ func trailingUnclosedComment(src string, from, end int) bool {
 		pos += n
 	}
 	kind, n := token.Next(src[last:end])
-	return kind != token.Comment || n != end-last
+	if kind != token.Comment || n != end-last {
+		return last, true
+	}
+	return 0, false
 }
 
 // indexColumn o of a CREATE INDEX, after the columns of seen, by their folds: the bare name of a
