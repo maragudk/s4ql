@@ -408,10 +408,10 @@ func holds(typ, of Type) bool {
 	return typ == of
 }
 
-// isSpace reports whether c is a space as SQLite's tokenizer has them: a space, a tab, a line feed,
-// a form feed, or a carriage return.
+// isSpace reports whether c is a space as SQLite's sqlite3Isspace has them: a space, a tab, a line
+// feed, a vertical tab, a form feed, or a carriage return.
 func isSpace(c byte) bool {
-	return c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r'
+	return c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r'
 }
 
 // takes reports whether a column of the type typ takes the value v by the exact types of an insert:
