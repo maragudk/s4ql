@@ -181,6 +181,9 @@ func checkNotSupported(t testing.TB, src string, err error, ne *stmt.NotSupporte
 		return
 	}
 	for _, tk := range token.Tokens(src) {
+		if tk.Kind == token.Comment && ne.What == "comment /*; at the end of CREATE INDEX" && tk.Offset == ne.Offset {
+			return
+		}
 		if tk.Kind != token.Space && tk.Kind != token.Comment && (tk.Offset == ne.Offset || tk.Offset+tk.Len == ne.Offset) {
 			return
 		}
@@ -777,6 +780,12 @@ var checkCases = []checkCase{
 	{name: "a default of an expression with comments and spaces at its ends", src: "create table t (k int primary key, v int default (/* a */ 1 + 2 * 3 /* b */ )) strict, without rowid",
 		want: defaulted(100, stmt.TypeInt, dexpr(eop(stmt.ExprAdd, 58, 67, ev(stmt.Integer(1), 58, 59),
 			eop(stmt.ExprMultiply, 62, 67, ev(stmt.Integer(2), 62, 63), ev(stmt.Integer(3), 66, 67))), 50, 75))},
+	{name: "a default in parentheses with a trailing vertical tab, which SQLite strips", src: "create table t (k int primary key, v int default (0 \v)) strict, without rowid",
+		want: defaulted(77, stmt.TypeInt, stmt.Default{Value: stmt.Integer(0), Span: stmt.Span{Start: 50, End: 51}})},
+	{name: "a default in parentheses with a leading vertical tab, which SQLite strips", src: "create table t (k int primary key, v int default ( \v0)) strict, without rowid",
+		want: defaulted(77, stmt.TypeInt, stmt.Default{Value: stmt.Integer(0), Span: stmt.Span{Start: 52, End: 53}})},
+	{name: "a default in parentheses with UTF-8 byte order marks, which SQLite keeps", src: "create table t (k int primary key, v int default (\xef\xbb\xbf0 \xef\xbb\xbf)) strict, without rowid",
+		want: defaulted(82, stmt.TypeInt, stmt.Default{Value: stmt.Integer(0), Span: stmt.Span{Start: 50, End: 58}})},
 	{name: "a default of an integer and a real, for a REAL column", src: "create table t (k int primary key, v real default (1+1.0)) strict, without rowid",
 		want: defaulted(80, stmt.TypeReal, dexpr(eop(stmt.ExprAdd, 51, 56, ev(stmt.Integer(1), 51, 52), ev(stmt.Real(1), 53, 56)), 51, 56))},
 	{name: "a default of a negative real times an integer", src: "create table t (k int primary key, v real default (-1.5 * 2)) strict, without rowid",
@@ -1826,6 +1835,34 @@ var checkCases = []checkCase{
 	{name: "create index of the name of a virtual table of SQLite", src: "create index json_each on t (a)",
 		want: &stmt.CreateIndex{Span: stmt.Span{Start: 0, End: 31}, Index: name("json_each", "json_each", 13), Table: name("t", "t", 26),
 			Columns: []stmt.IndexColumn{ixc(name("a", "a", 29), false)}}},
+	{name: "create index ending in a block comment whose last byte is a semicolon, which SQLite drops from the kept text",
+		src: "create index i on t (a)/*x;",
+		want: &stmt.CreateIndex{Span: stmt.Span{Start: 0, End: 23}, Index: name("i", "i", 13), Table: name("t", "t", 18),
+			Columns: []stmt.IndexColumn{ixc(name("a", "a", 21), false)}, SQL: "CREATE INDEX i on t (a)/*x"}},
+	{name: "create index ending in a line comment whose last byte is a semicolon",
+		src: "create index i on t (a)--;",
+		want: &stmt.CreateIndex{Span: stmt.Span{Start: 0, End: 23}, Index: name("i", "i", 13), Table: name("t", "t", 18),
+			Columns: []stmt.IndexColumn{ixc(name("a", "a", 21), false)}, SQL: "CREATE INDEX i on t (a)--"}},
+	{name: "create index ending in a line comment holding /*;",
+		src: "create index i on t (a)--/*;",
+		want: &stmt.CreateIndex{Span: stmt.Span{Start: 0, End: 23}, Index: name("i", "i", 13), Table: name("t", "t", 18),
+			Columns: []stmt.IndexColumn{ixc(name("a", "a", 21), false)}, SQL: "CREATE INDEX i on t (a)--/*"}},
+	{name: "create index ending in /*; followed by a space, which keeps the semicolon",
+		src: "create index i on t (a)/*; ",
+		want: &stmt.CreateIndex{Span: stmt.Span{Start: 0, End: 23}, Index: name("i", "i", 13), Table: name("t", "t", 18),
+			Columns: []stmt.IndexColumn{ixc(name("a", "a", 21), false)}, SQL: "CREATE INDEX i on t (a)/*; "}},
+	{name: "create index ending in a closed comment and a semicolon token",
+		src: "create index i on t (a)/**/;",
+		want: &stmt.CreateIndex{Span: stmt.Span{Start: 0, End: 28}, Index: name("i", "i", 13), Table: name("t", "t", 18),
+			Columns: []stmt.IndexColumn{ixc(name("a", "a", 21), false)}, SQL: "CREATE INDEX i on t (a)/**/"}},
+	{name: "create index ending in the three-byte comment /*;, which SQLite drops the semicolon from and cannot read back",
+		src: "create index i on t (a)/*;", err: "s4ql: not supported: comment /*; at the end of CREATE INDEX (at offset 23)"},
+	{name: "create index ending in /*; after a space",
+		src: "create index i on t (a) /*;", err: "s4ql: not supported: comment /*; at the end of CREATE INDEX (at offset 24)"},
+	{name: "create index ending in /*; after a closed comment",
+		src: "create index i on t (a)/**//*;", err: "s4ql: not supported: comment /*; at the end of CREATE INDEX (at offset 27)"},
+	{name: "create index if not exists ending in /*;",
+		src: "create index if not exists i on t (a)/*;", err: "s4ql: not supported: comment /*; at the end of CREATE INDEX (at offset 37)"},
 	{name: "drop index of a name in double quotes after empty statements", src: ` ;; drop index "x""y";`,
 		want: &stmt.DropIndex{Span: stmt.Span{Start: 4, End: 22}, Index: name(`"x""y"`, `x"y`, 15)}},
 	{name: "drop index of a keyword with comments", src: "drop/**/index/*c*/abort",
@@ -3609,6 +3646,7 @@ func TestCheck(t *testing.T) {
 			{"create unique index if not exists i on t (v)", "", "", "UNIQUE INDEX", false},
 			{"create index if not exists i on t (v nulls first)", "unsupported use of NULLS FIRST", "unsupported use of NULLS FIRST", "NULLS FIRST or NULLS LAST", false},
 			{"create index if not exists if on t (v)", `malformed database schema (if) - near "on": syntax error`, "attempt to write a readonly database", "bare name IF after IF NOT EXISTS", false},
+			{"create index if not exists j on t (v)/*;", `malformed database schema (j) - near "/": syntax error`, "attempt to write a readonly database", "comment /*; at the end of CREATE INDEX", false},
 			{"create index if not exists sqlite_x on t (v)", "object name reserved for internal use: sqlite_x", "object name reserved for internal use: sqlite_x", "reserved index name", false},
 			// Without the object, IF EXISTS does nothing, also for an object of the other kind.
 			{"drop table if exists nosuch", "", "", "", false},

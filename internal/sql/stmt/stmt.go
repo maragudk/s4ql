@@ -1103,8 +1103,8 @@ type CreateIndex struct {
 	Columns []IndexColumn
 	// SQL is the text that SQLite keeps for the index in sqlite_schema: "CREATE INDEX ", and the
 	// text from the name of the index up to the semicolon of the statement, or to the end of the
-	// text if it has none, with its spaces and comments. It never holds IF NOT EXISTS, which comes
-	// before the name.
+	// text if it has none (dropping one final ';' byte when no semicolon token ends the statement),
+	// with its spaces and comments. It never holds IF NOT EXISTS, which comes before the name.
 	SQL string
 }
 

@@ -45,6 +45,8 @@ var (
 		{src: "drop table t; begin; drop table u", parts: 1, err: "s4ql: not supported: BEGIN (at offset 14)"},
 		{src: "selec; drop table t", parts: 0, err: `near "selec": syntax error`},
 		{src: "drop table t; insert into", parts: 1, err: "incomplete input"},
+		{src: "drop table t; create index i on t (a)/*; ", parts: 1, err: "s4ql: not supported: comment /*; at the end of CREATE INDEX (at offset 37)"},
+		{src: "drop table t; create index i on t (a) /*; ", parts: 1, err: "s4ql: not supported: comment /*; at the end of CREATE INDEX (at offset 38)"},
 	}
 	splitBadText = map[string]string{
 		"drop table t; drop table u\x00": "s4ql: not supported: NUL byte (at offset 26)",

@@ -397,6 +397,7 @@ func TestEngine_indexes(t *testing.T) {
 		const limit = 1000
 		for _, form := range []string{
 			"create index %v on t (a)", "create index %v on t (a) ;", "create index %v on t (a) -- end", "  create index %v on t (a, b desc, c)",
+			"create index %v on t (a)/*x;", "create index %v on t (a) -- end;", "create index %v on t (a)/*x; ",
 			`create index "%v" on t (a)`, `create index "it's %v" on t (a)`, "create index %v on \"it's\" (a)",
 		} {
 			var refused, taken int

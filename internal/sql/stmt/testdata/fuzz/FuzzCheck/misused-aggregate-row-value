@@ -1,0 +1,2 @@
+go test fuzz v1
+string("seleCt 0 from A where Count(*)=A And A=(seleCt*from A where A=0 And B=0)")
