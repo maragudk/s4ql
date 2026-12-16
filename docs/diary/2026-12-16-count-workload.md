@@ -110,3 +110,66 @@ Dispatched two independent competing `pro` reviewers over `git diff main` (cover
 4. **Length-limit vs evaluation-error classification in `drivercheck` (`selectlist_test.go`, consensus)**: excluded `expr.ErrTooLong` from `"count(*): evaluation error"` and checked `stmttest.EvaluationOf(r.err)` in `listedSelect`, matching `internal/engine/aggregate_test.go`.
 5. **Latent `SelectList`/`Upserts` combination coverage (consensus + single-reviewer minor)**: counted non-aggregate misuse in `drivercheck`'s `listedRun`, checked `Insert.Conflict` in both `hasAggregateIn` helpers, and added `a.Value.Expression.HasAggregate()` early return in `drivercheck`'s `upsertMissingName`.
 6. **Unit tests, README wording, and panic-safe cleanup**: added `MissingName` and `OpExists` cases to `TestAggregates` (verifying `count(*) + "nope"` reports `"nope"` while `count(*) + ("nope" + 1)` stops on misuse), fixed `Profile.Aggregates` wording in `stmttest/README.md` (`Aggregates` selects in four), and wrapped `endTx.end(ctx)` in a `defer` in `Conn.queryIn` (`tx.go`).
+
+## Step 5: Review fixes for PR #340
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** Do not rename the Rex session. Read the brief at /private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-count-workload-fixes/brief.md and carry it out.
+**Interpretation:** Verify and fix all eight review items from Codex (`review-codex.md`, C1–C9) and the second reviewer on branch `count-workload` (against `96935fe2`), prove each check fix by planting the fault it was previously blind to, recount the required-kind files, self-review the diff, and run the full build, lint, unit, and nightly-size checks.
+**Inferred intent:** Close every oracle, coverage-accounting, symptom-scoping, and metadata gap in the `count(*)` generated checks before PR #340 merges, without disturbing existing profile digests or introducing production changes.
+
+### What I did
+
+- **Missing-name vs aggregate-misuse oracle (C1, C2):** Added `stmttest.NameStatus` (`NameOK`, `NameMissing`, `NameMisuse`) in `/internal/sql/stmt/stmttest/rule.go` and updated `MissingName`, `MissingColumn`, and `walkNames` (also handling `stmt.ExprIsNull` alongside `stmt.ExprCall`) so aggregate misuse is an explicit result instead of sharing `false` with `NameOK`. Updated `ConditionRule`, `UpdateRule`, `KeyAccess`, `ChosenAccess`, `reducedSelectOf` in `/internal/engine/expression_test.go` (keeping `NameMissing` only, since `count(*)` is valid in a `SELECT` list), and `checkQuoted`, `upsertMissingName`, `insertQuotedMissing`, `checkQuotedSubquery`, and `limitRefusal` in `/internal/sqlite/crosscheck/drivercheck/drivercheck_test.go`. Added SQLite-pinned tests in `/internal/engine/aggregate_test.go`, `/internal/sql/stmt/stmttest/aggregates_internal_test.go`, and `/internal/sqlite/crosscheck/drivercheck/selectlist_test.go`.
+- **Row-changing writes and compared counts (C3, C4, C5):**
+  - In `/internal/sqlite/crosscheck/drivercheck/drivercheck_test.go`, added `pair.changedRows` so `pair.note` sets `t.written` only when a row-changing DML statement (`INSERT`, `UPDATE`, `DELETE`) actually modified at least one row (excluding 0-row `Exec`, 0-row `RETURNING`, 0-row `ON CONFLICT DO NOTHING` / `DO UPDATE`, and checking `select changes()` on SQLite for non-`RETURNING` `Query`/`QueryRow` writes and `select total_changes()` across `pair.several`).
+  - In `/internal/sqlite/crosscheck/drivercheck/selectlist_test.go`, gated row-count buckets, access kinds, column/alias counts, and transaction visibility kinds on `!isExec` so `Exec` only increments `"count(*): ok through Exec"`.
+  - In `/internal/engine/aggregate_test.go`, gated transaction visibility counts inside `if c.Query && len(got.rows) == 1`.
+  - In `/internal/engine/simulation_test.go`, added `txChangedRowsBefore` (excluding DDL, `nothing`, and `unchanged` 0-row changes/upserts) and moved counting of access kinds, read-only transactions, and write-transaction-after-writes into `run.listed` after `p.listedOutcome` succeeds (excluding `Exec` and `partial` reads).
+- **Exact refused-text matching and shared helpers (Finding 4, C8, Finding 7):** Moved `IsAggregateRefused` (matching exact template instances of `AggregateRefused` via `matchRefusedForm` and `scanIdentifier`), `HasAggregateIn` (documented with upsert `DO UPDATE SET` and `WHERE`), `AggregateCountBucket`, and `AggregateAccessKind` into `/internal/sql/stmt/stmttest/aggregates.go`, deleting the duplicated helpers in `/internal/engine/aggregate_test.go` and `/internal/sqlite/crosscheck/drivercheck/selectlist_test.go`. Updated `TestAggregates` in `/internal/sql/stmt/stmttest/aggregates_internal_test.go` to count `refused` only when `IsAggregateRefused(c.Src)` is true.
+- **Narrowed `countOutsideTx` symptoms (C6):** Prefixed violations of aggregate queries in write transactions in `/internal/engine/simulation_test.go` (`verifyTxs`) with `"aggregate query in a write transaction: "` (keeping `"(write), which began at commit"` intact for other planted bugs), added a per-bug `must` filter in `TestSimulation_plantedBugs` requiring that prefix for `countOutsideTx`, and replaced the overly broad `", and in SQLite"` and `"and SQLite gives"` entries in `countOutsideTx`'s `finds` list.
+- **`TextEdges` rollback on `SET` replacement (C7):** Tracked `setEdges` and `whereEdges` on `stmttest.Sequence` in `/internal/sql/stmt/stmttest/sequence.go`, `/internal/sql/stmt/stmttest/text.go`, and `/internal/sql/stmt/stmttest/aggregates.go` so replacing `set[idx]` with `count(*)` rolls back only that assignment's `TextEdge` while preserving edges from other assignments and `WHERE`/subqueries. Added `Aggregates` (including regression seed `79027`, `k=2469`) to `TestSequence_text` in `/internal/sql/stmt/stmttest/text_internal_test.go`.
+- **Comments and docs (Finding 8, C9):** Noted that `IN` and `NOT IN` are not generated yet in `/internal/sql/stmt/stmttest/aggregates.go`, `/internal/sql/stmt/stmttest/profile.go`, `/internal/sql/stmt/stmttest/README.md`, `/docs/todo/aggregates.md`, and `/docs/todo/generated-workload.md`. Documented `ending.prev` in `/internal/engine/tx.go`.
+- **Recounts:** Recounted `TestDifferential`, `TestConn_differential`, `TestSimulation`, and `drivercheck`'s `TestGenerated` and updated `/internal/engine/testdata/reached/TestConn_differential.{tsv,kinds}`, `/internal/engine/testdata/reached/TestSimulation.{tsv,kinds}`, and `/internal/sqlite/crosscheck/drivercheck/testdata/reached/TestGenerated.{tsv,kinds}`.
+
+### Why
+
+Every item closed a real blind spot in the generated checks: callers of `MissingColumn`/`MissingName` could mask aggregate misuse behind later missing names; `drivercheck` and `simulation_test` credited unread counts and zero-row writes; `isAggregateRefusedText` and `TestAggregates` credited unrelated refused texts; `countOutsideTx` could accept unrelated violations; `aggregateHooks` could leave stale `TextEdges` metadata; and duplicated helpers had already drifted apart.
+
+### What worked
+
+- Every finding held and reproduced cleanly before fixing:
+  - C7 failed on `aggregates` seed `79027` (`1 TextEdges [{ 1001}] exceed 0 edge expressions`) before rollback and passed after.
+  - C8 failed `TestAggregates` (`refused = 0`) when the `AggregateRefused` draw was disabled.
+  - C6 failed `TestSimulation_plantedBugs/countOutsideTx` on seed `51` (`finds the bug by another violation` on a non-aggregate `SELECT`) when `countOutsideTx` was widened to non-aggregate queries, while all 713/1,000 genuine detections (340 own) passed cleanly.
+  - C1/C2 caught both synthetic missing-column regressions in `p.compare` and a planted `buildReturning`-before-`b.conditions` fault in `/internal/engine/operator.go`.
+  - Tightening `checkQuotedSubquery` on `UPDATE SET` also eliminated spurious `excusedQuotedSubquery` excuses on `mixed` (6→5), `subquery` (26→18), `arithmetic` (3→2), and `aggregates` (1→0), leaving direct SQLite checks in their place.
+- All 20 `stmttest` profile digests remained identical, and no production code changed (other than the `ending.prev` comment in `/internal/engine/tx.go`).
+
+### What didn't work
+
+- Running `drivercheck` inside the sandbox timed out after 10 minutes (`cd internal/sqlite/crosscheck && go test -count=1 -v -run TestPair_selectList ./drivercheck/` -> `panic: test timed out after 10m0s` waiting on `httptest.Server` loopback connections blocked by the sandbox). Re-running with `BypassSandbox: true` completed in 0.05s.
+- Initial `make lint` inside the sandbox failed only on `lint-proto` (`go run github.com/bufbuild/buf/cmd/buf@v1.75.0 lint` -> `dial tcp: lookup proxy.golang.org: no such host`). Re-running `make lint` with `BypassSandbox: true` passed with 0 issues.
+- Initial edit of `txChangedRowsBefore` in `/internal/engine/simulation_test.go` referenced `transaction` instead of `txRecord` (`internal/engine/simulation_test.go:3191:30: undefined: transaction`), and initial `TestPair_selectList` passed `"default"` instead of `""` to `p.begin` (`no isolation level is named "default"`). Both were fixed immediately.
+
+### What I learned
+
+- `reducedSelectOf` in `/internal/engine/expression_test.go` calls `stmttest.MissingName` on `SELECT` result-list expressions, where `count(*)` is valid and not misused, so it must test `status == stmttest.NameMissing` rather than `status != stmttest.NameOK`.
+- In `drivercheck`, `callQueryRow` running a non-`RETURNING` DML statement modifies rows and then returns `sql.ErrNoRows` (`failed: "scan", err: "no rows"`), and `pair.several` passes `outcome{}` for earlier succeeded parts — both caught by self-review.
+
+### What was tricky
+
+- Scoping `checkQuotedSubquery`'s `WHERE` prefix to match SQLite's `pendingNames` semantics: `UPDATE`/`DELETE` never resolves columns inside a subquery on a pending error, and `SELECT` resolves only the subquery's select list (and only when it has no `LIMIT`). Two independent self-reviewers caught that slicing at the *first* subquery condition missed multi-subquery and same-condition cases; fixing it to stop at the first subquery containing a quoted missing name (and including that condition when `pendingNames` does not reach the quoted missing name) closed both cases cleanly.
+
+### What warrants review
+
+- Inspect `stmttest.NameStatus` and every caller of `MissingName` / `MissingColumn`, especially `checkQuoted`, `upsertMissingName`, `insertQuotedMissing`, and `checkQuotedSubquery` in `/internal/sqlite/crosscheck/drivercheck/drivercheck_test.go`.
+- Inspect `pair.note` / `pair.changedRows` / `pair.several` in `drivercheck_test.go`, `txChangedRowsBefore` and `run.listed` in `/internal/engine/simulation_test.go`, and the updated `.tsv`/`.kinds` floors (all healthy; lowest aggregate floors are 2–3, and `TestSimulation` `"after its own writes"` dropped from 154 to 69 real counts with floor 23).
+- Self-review panel: two independent `pro` reviewers (`Code Reviewer A` and `Code Reviewer B`) over `git diff 96935fe2` converged on two `minor` consensus issues (`checkQuotedSubquery` prefix slicing and `callQueryRow`/multi-statement write tracking in `drivercheck`) plus one `nitpick` (`MissingColumn` doc comment), and reported 0 `[comments]` and 0 `[constants]` issues. All three items were fixed and re-validated.
+
+### Future work
+
+- Adding `IN` and `NOT IN` generation to `stmttest` remains tracked in `/docs/todo/in-list.md`.

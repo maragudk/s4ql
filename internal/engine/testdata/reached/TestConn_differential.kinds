@@ -235,9 +235,9 @@
 3	reached: count(*): by index equality
 4	reached: count(*): by index range
 12	reached: count(*): by no-row access
-17	reached: count(*): ok in a write transaction after its own writes
-22	reached: count(*): ok in a write transaction before writes
-16	reached: count(*): ok in a read-only transaction
+16	reached: count(*): ok in a write transaction after its own writes
+21	reached: count(*): ok in a write transaction before writes
+13	reached: count(*): ok in a read-only transaction
 9	reached: count(*): ok through Exec
 5	reached: count(*): evaluation error
 6	reached: count(*): refused for alias in WHERE

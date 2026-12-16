@@ -365,7 +365,8 @@ func (c *Conn) leaveEnd(t *transaction, how string, err error) bool {
 }
 
 // ending is the end of the transaction t, which ended by how with err while a loop over its rows
-// ran, and which those rows run when the loop ends.
+// ran, and which those rows run when the loop ends. prev, if non-nil, is an earlier end action on
+// those rows (such as [outsideRead]) that runs before t ends.
 type ending struct {
 	t    *transaction
 	how  string

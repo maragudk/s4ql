@@ -528,7 +528,7 @@ func (p *pair) reducedSelectOf(s *stmt.Select, args []any, keep func(stmt.Expres
 			if r.Column.Raw != "" && stmttest.ColumnOf(columns, r.Column) < 0 {
 				return nil, false
 			}
-			if _, missing := stmttest.MissingName(columns, r.Value.Expression); missing {
+			if _, status := stmttest.MissingName(columns, r.Value.Expression); status == stmttest.NameMissing {
 				return nil, false
 			}
 		}

@@ -127,8 +127,12 @@ type Sequence struct {
 	textAgain  *Call
 	textLimits []int
 	// textEdges are the edges of the length limit that the statement that the sequence writes has a
-	// text at, as [Call.TextEdges] says.
-	textEdges []TextEdge
+	// text at, as [Call.TextEdges] says. setEdges and whereEdges keep the edges drawn for each SET
+	// assignment and for WHERE/subqueries of an update so replacing a SET expression can roll its
+	// edge back without losing the others.
+	textEdges  []TextEdge
+	setEdges   []TextEdge
+	whereEdges []TextEdge
 	// selected are the conditions of the WHERE of the select that the sequence writes, as
 	// [Sequence.where] gave them, for its ORDER BY.
 	selected []stmt.Condition
@@ -2777,7 +2781,7 @@ func (q *Sequence) statement() Call {
 		k++
 	}
 	k = q.aim(r, k, p.Aim > 0 && r.IntN(4) < p.Aim)
-	q.inner, q.kept, q.textEdges, q.listed, q.aggregated, q.refused = nil, nil, nil, nil, false, false
+	q.inner, q.kept, q.textEdges, q.setEdges, q.whereEdges, q.listed, q.aggregated, q.refused = nil, nil, nil, nil, nil, nil, false, false
 	src, s, args := q.g.CallOf(k)
 	if p.on(areaSubquery) {
 		// An argument of the LIMIT of a subquery that s4ql refuses, as for that of a select below.

@@ -328,9 +328,10 @@ var (
 	Computed = &Profile{Name: "computed", Faults: []string{areaRandom}, Aim: 3, Weights: weights(4, 16, 8, 1, 8, 3, 2, 1), Where: 3, Indexes: 1, Columns: 2,
 		Defaults: 2, DefaultExpressions: 2, Parameters: 3, Transactions: 3, Returning: 4, KeyLeftOut: 3, EveryRow: 3, Upserts: 4, Random: 2}
 	// Aggregates weighs count(*) selects: alone and repeated in the select list, with and without
-	// aliases, over empty and populated tables, without WHERE and with every WHERE form (primary key,
-	// indexes, value on the left, parameters, scalar subqueries, arithmetic with evaluation errors,
-	// text functions at length edges, randomblob, and EXISTS), in and out of transactions, with
+	// aliases, over empty and populated tables, without WHERE and with every generated WHERE form
+	// (primary key, indexes, value on the left, parameters, scalar subqueries, arithmetic with
+	// evaluation errors, text functions at length edges, randomblob, and EXISTS; IN and NOT IN are
+	// not generated yet, as docs/todo/in-list.md records), in and out of transactions, with
 	// aggregate misuse errors and the refused forms of [AggregateRefused].
 	Aggregates = &Profile{Name: "aggregates", Faults: []string{areaAggregates}, Aim: 3, Weights: weights(3, 12, 16, 1, 5, 4, 4, 1), Where: 3, Indexes: 2,
 		Columns: 3, ValueFirst: 3, Parameters: 3, Around: [2]int{8, 32}, Transactions: 2, Keys: 2, Subquery: 6, Arithmetic: 4, TextFunctions: 6, Random: 8,

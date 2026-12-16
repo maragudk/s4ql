@@ -238,6 +238,18 @@ func typeRule(table string, columns []TableColumn, insert *stmt.Insert, args []a
 	return ""
 }
 
+// NameStatus is the result of resolving names in [MissingName] and [MissingColumn].
+type NameStatus int
+
+const (
+	// NameOK reports that every column exists and no misused aggregate stopped resolution.
+	NameOK NameStatus = iota
+	// NameMissing reports that a column was not found and SQLite reports `no such column`.
+	NameMissing
+	// NameMisuse reports that a misused aggregate stopped name resolution before any later name.
+	NameMisuse
+)
+
 // pendingName tracks a pending error in [walkNames] and [MissingColumn]: either a missing column
 // (missing != nil) or a misused aggregate (misuse == true, which is not a missing column).
 type pendingName struct {
@@ -250,58 +262,67 @@ func (p pendingName) set() bool {
 }
 
 // MissingName of the expression e of a table of the columns, as a walk of its own, such as the value
-// of an assignment of SET: the name that SQLite's `no such column` names, and true, or false if the
-// table has every column of e. SQLite walks it as [MissingColumn] walks a side of a comparison, and a
-// missing column inside a call that no later one replaces ends the walk at its end.
-func MissingName(columns []TableColumn, e stmt.Expression) (stmt.Name, bool) {
+// of an assignment of SET: the name that SQLite's `no such column` names and [NameMissing], or
+// [NameMisuse] if a misused aggregate ends the walk first, or [NameOK] if the table has every column
+// of e without aggregate misuse. SQLite walks it as [MissingColumn] walks a side of a comparison,
+// and a missing column inside a call or a test for NULL that no later one replaces ends the walk at
+// its end.
+func MissingName(columns []TableColumn, e stmt.Expression) (stmt.Name, NameStatus) {
 	var p pendingName
-	if name, missing, stop := walkNames(columns, e, false, &p); stop {
-		return name, missing
+	if name, status := walkNames(columns, e, false, &p); status != NameOK {
+		return name, status
 	}
 	if p.missing != nil {
-		return *p.missing, true
+		return *p.missing, NameMissing
 	}
-	return stmt.Name{}, false
+	if p.misuse {
+		return stmt.Name{}, NameMisuse
+	}
+	return stmt.Name{}, NameOK
 }
 
 // walkNames of the expression e of a table of the columns, with the pending error *p that the walk
-// goes on with: the name and whether it is a missing column when the walk stops, and whether it
-// stopped. When allowAgg is false, an [stmt.ExprAggregate] sets *p to a pending aggregate misuse,
-// which stops the walk on the next non-column, non-call, non-aggregate node without reporting a
-// missing column.
-func walkNames(columns []TableColumn, e stmt.Expression, allowAgg bool, p *pendingName) (stmt.Name, bool, bool) {
-	switch {
-	case e.Kind == stmt.ExprColumn:
+// goes on with: the name and [NameMissing], or [NameMisuse], when the walk stops, and [NameOK] when
+// it continues. When allowAgg is false, an [stmt.ExprAggregate] sets *p to a pending aggregate
+// misuse, which stops the walk on the next non-column, non-call, non-IS-NULL, non-aggregate node
+// with [NameMisuse].
+func walkNames(columns []TableColumn, e stmt.Expression, allowAgg bool, p *pendingName) (stmt.Name, NameStatus) {
+	switch e.Kind {
+	case stmt.ExprColumn:
 		if ColumnOf(columns, e.Column) < 0 {
-			return e.Column, true, true
+			return e.Column, NameMissing
 		}
-		return stmt.Name{}, false, false
-	case e.Kind == stmt.ExprAggregate:
+		return stmt.Name{}, NameOK
+	case stmt.ExprAggregate:
 		if !allowAgg {
 			*p = pendingName{misuse: true}
 		}
-		return stmt.Name{}, false, false
-	case e.Kind == stmt.ExprCall:
-		if name, missing, stop := walkNames(columns, e.Operands[0], allowAgg, p); stop {
-			if missing {
-				*p = pendingName{missing: &name}
-			} else {
-				*p = pendingName{misuse: true}
+		return stmt.Name{}, NameOK
+	case stmt.ExprCall, stmt.ExprIsNull:
+		for _, o := range e.Operands {
+			if name, status := walkNames(columns, o, allowAgg, p); status != NameOK {
+				if status == NameMissing {
+					*p = pendingName{missing: &name}
+				} else {
+					*p = pendingName{misuse: true}
+				}
+				break
 			}
 		}
-		return stmt.Name{}, false, false
-	case p.set():
+		return stmt.Name{}, NameOK
+	}
+	if p.set() {
 		if p.missing != nil {
-			return *p.missing, true, true
+			return *p.missing, NameMissing
 		}
-		return stmt.Name{}, false, true
+		return stmt.Name{}, NameMisuse
 	}
 	for _, o := range e.Operands {
-		if name, missing, stop := walkNames(columns, o, allowAgg, p); stop {
-			return name, missing, true
+		if name, status := walkNames(columns, o, allowAgg, p); status != NameOK {
+			return name, status
 		}
 	}
-	return stmt.Name{}, false, false
+	return stmt.Name{}, NameOK
 }
 
 // resultMissing reports whether a result column of the select s names a column that the table of the
@@ -321,34 +342,34 @@ func resultMissing(columns []TableColumn, s *stmt.Select) bool {
 }
 
 // MissingColumn of the select s of the table of the columns, in the order of the table: the name
-// that SQLite's `no such column` names, and true, or false if the table has every column that s
-// names (or a misused aggregate stops name resolution first). SQLite looks the select list up first,
-// in its order, and then the conditions, in the order of the text: the first comparison of a column
-// that the table does not have gives the error. A test for NULL of such a column does not stop
-// SQLite, which goes on with the error of that column: a later such test replaces it, and the next
-// comparison ends the walk with it. A comparison with an expression or a column alone looks its
-// names up in the order of the text, as SQLite walks the tree of each side, whose every node it
-// reaches before the nodes under it: a missing column inside the argument of a call does not stop
-// the walk either, as for a test for NULL, and a later missing column replaces it, but any node
-// other than a column or a call ends the walk with it, and a literal, a parameter, or a subquery
-// after it too. IN or NOT IN of a list is one such walk, of the side that it tests and then each
-// element, in the order of the text. Then come the columns of the ORDER BY, of slice 13, in their
-// order.
-func MissingColumn(columns []TableColumn, s *stmt.Select) (stmt.Name, bool) {
+// that SQLite's `no such column` names and [NameMissing], [NameMisuse] if a misused aggregate stops
+// name resolution first, or [NameOK] if the table has every column that s names without aggregate
+// misuse. SQLite looks the select list up first, in its order, and then the conditions, in the order
+// of the text: the first comparison of a column that the table does not have gives the error. A test
+// for NULL of such a column does not stop SQLite, which goes on with the error of that column: a
+// later such test replaces it, and the next comparison ends the walk with it. A comparison with an
+// expression or a column alone looks its names up in the order of the text, as SQLite walks the tree
+// of each side, whose every node it reaches before the nodes under it: a missing column inside the
+// argument of a call or a test for NULL does not stop the walk either, and a later missing column
+// or misused aggregate replaces it, but any node other than a column, a call, a test for NULL, or
+// an aggregate ends the walk with it, and a literal, a parameter, or a subquery after it too. IN or NOT IN of a list is one such walk, of the
+// side that it tests and then each element, in the order of the text. Then come the columns of the
+// ORDER BY, of slice 13, in their order.
+func MissingColumn(columns []TableColumn, s *stmt.Select) (stmt.Name, NameStatus) {
 	for _, name := range s.Columns {
 		if ColumnOf(columns, name) < 0 {
-			return name, true
+			return name, NameMissing
 		}
 	}
 	allowAgg := s.HasAggregate()
 	var p pendingName
-	walk := func(e stmt.Expression) (stmt.Name, bool, bool) { return walkNames(columns, e, allowAgg, &p) }
+	walk := func(e stmt.Expression) (stmt.Name, NameStatus) { return walkNames(columns, e, allowAgg, &p) }
 	where := s.Where
 	for i, c := range where {
 		if c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull {
 			if c.Expression.Present() {
-				if name, missing, stop := walk(c.Expression); stop {
-					if missing {
+				if name, status := walk(c.Expression); status != NameOK {
+					if status == NameMissing {
 						p = pendingName{missing: &name}
 					} else {
 						p = pendingName{misuse: true}
@@ -363,9 +384,9 @@ func MissingColumn(columns []TableColumn, s *stmt.Select) (stmt.Name, bool) {
 		}
 		if p.set() {
 			if p.missing != nil {
-				return *p.missing, true
+				return *p.missing, NameMissing
 			}
-			return stmt.Name{}, false
+			return stmt.Name{}, NameMisuse
 		}
 		if c.Operator == stmt.OpExists {
 			continue
@@ -389,29 +410,29 @@ func MissingColumn(columns []TableColumn, s *stmt.Select) (stmt.Name, bool) {
 				if p.set() {
 					// A literal, a parameter, or a subquery.
 					if p.missing != nil {
-						return *p.missing, true
+						return *p.missing, NameMissing
 					}
-					return stmt.Name{}, false
+					return stmt.Name{}, NameMisuse
 				}
 				continue
 			}
-			if name, missing, stop := walk(e); stop {
-				return name, missing
+			if name, status := walk(e); status != NameOK {
+				return name, status
 			}
 		}
 	}
 	if p.set() {
 		if p.missing != nil {
-			return *p.missing, true
+			return *p.missing, NameMissing
 		}
-		return stmt.Name{}, false
+		return stmt.Name{}, NameMisuse
 	}
 	for _, c := range s.OrderBy {
 		if ColumnOf(columns, c.Name) < 0 {
-			return c.Name, true
+			return c.Name, NameMissing
 		}
 	}
-	return stmt.Name{}, false
+	return stmt.Name{}, NameOK
 }
 
 // ConditionRule of the select of the table of the name, as the table stores it, and of the columns,
@@ -420,9 +441,10 @@ func MissingColumn(columns []TableColumn, s *stmt.Select) (stmt.Name, bool) {
 // type than its column, where SQLite would convert the value or compare it as it is. NULL has no
 // type, so it is of no other type than any column. The rule is "" where every value has the type of
 // its column, and where SQLite gives its own error first: for a column of the select list or of a
-// condition that the table does not have, and for another number of arguments than parameters.
+// condition that the table does not have, for a misused aggregate in WHERE, and for another number
+// of arguments than parameters.
 func ConditionRule(table string, columns []TableColumn, s *stmt.Select, args []any) string {
-	if _, missing := MissingColumn(columns, s); missing || len(args) != s.Parameters() {
+	if _, status := MissingColumn(columns, s); status != NameOK || len(args) != s.Parameters() {
 		return ""
 	}
 	return WhereRule(table, columns, s.Where, args)
@@ -454,7 +476,7 @@ func UpdateRule(table string, columns []TableColumn, u *stmt.Update, args []any)
 		}
 		byPosition[position] = i
 	}
-	if _, missing := MissingColumn(columns, &stmt.Select{Where: u.Where}); missing {
+	if _, status := MissingColumn(columns, &stmt.Select{Where: u.Where}); status != NameOK {
 		return ""
 	}
 	for position, c := range columns {
@@ -1346,7 +1368,7 @@ func SetCases(columns []TableColumn, u *stmt.Update, args []any) []string {
 // on the value that the subquery gives, and for one with an expression, which [HasExpression]
 // reports.
 func KeyAccess(columns []TableColumn, s *stmt.Select, args []any) string {
-	if _, missing := MissingColumn(columns, s); HasExpression(s) || missing || resultMissing(columns, s) || len(args) != s.Parameters() || ConditionRule("t", columns, s, args) != "" || s.Subqueries != nil {
+	if _, status := MissingColumn(columns, s); HasExpression(s) || status != NameOK || resultMissing(columns, s) || len(args) != s.Parameters() || ConditionRule("t", columns, s, args) != "" || s.Subqueries != nil {
 		return ""
 	}
 	type bound struct {
@@ -1522,7 +1544,7 @@ func ChosenAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, a
 		resolved.OrderBy = AccessOrder(s)
 		s = &resolved
 	}
-	if _, missing := MissingColumn(columns, s); HasExpression(s) || missing || len(args) != s.Parameters() || ConditionRule("t", columns, s, args) != "" || s.Subqueries != nil {
+	if _, status := MissingColumn(columns, s); HasExpression(s) || status != NameOK || len(args) != s.Parameters() || ConditionRule("t", columns, s, args) != "" || s.Subqueries != nil {
 		return Access{}, false
 	}
 	if s.Limit.Parameter > 0 {

@@ -8,8 +8,9 @@ import (
 )
 
 // The aggregates of the piece of work aggregates: count(*) selects (alone and repeated, with and
-// without aliases, over every WHERE form including EXISTS), aggregate misuse faults in WHERE and
-// SET, and the refused forms of [AggregateRefused]. Every draw of the generator is from
+// without aliases, over every generated WHERE form including EXISTS; IN and NOT IN are not
+// generated yet, as docs/todo/in-list.md records), aggregate misuse faults in WHERE and SET, and
+// the refused forms of [AggregateRefused]. Every draw of the generator is from
 // [Sequence.rAggregates].
 
 // AggregateRefused are texts that the statement pass refuses for their aggregate, each with the
@@ -59,9 +60,9 @@ func countStarNode(raw string) stmt.Expression {
 }
 
 // aggregateHooks wrap the hooks of the select list, WHERE, UPDATE, DELETE, and ORDER BY so that
-// [Profile.Aggregates] selects in four are count(*) selects over every WHERE form (including
-// EXISTS), without ORDER BY or LIMIT, and with occasional alias-in-WHERE and aggregate-misuse
-// faults.
+// [Profile.Aggregates] selects in four are count(*) selects over every generated WHERE form
+// (including EXISTS; IN and NOT IN are not generated yet), without ORDER BY or LIMIT, and with
+// occasional alias-in-WHERE and aggregate-misuse faults.
 func (q *Sequence) aggregateHooks() {
 	results, where, update, del, order := q.g.Results, q.g.Where, q.g.Update, q.g.Delete, q.g.Order
 	q.g.Results = func(table stmt.Name) ([]stmt.ResultColumn, bool) {
@@ -89,7 +90,20 @@ func (q *Sequence) aggregateHooks() {
 		if q.fault(q.rAggregates, areaAggregates, 24) {
 			if q.rAggregates.IntN(2) == 0 && len(set) > 0 {
 				set = slices.Clone(set)
-				set[q.rAggregates.IntN(len(set))].Value = stmt.Term{Expression: countStarNode("")}
+				idx := q.rAggregates.IntN(len(set))
+				set[idx].Value = stmt.Term{Expression: countStarNode("")}
+				if idx < len(q.setEdges) && q.setEdges[idx].Length > 0 {
+					q.setEdges[idx] = TextEdge{}
+					q.textEdges = nil
+					for _, e := range q.setEdges {
+						if e.Length > 0 {
+							q.wroteEdge(e.Function, e.Length)
+						}
+					}
+					for _, e := range q.whereEdges {
+						q.wroteEdge(e.Function, e.Length)
+					}
+				}
 			} else {
 				cs = q.misusedAggregateWhere(q.rAggregates, table, cs, false)
 			}
@@ -247,4 +261,155 @@ func (q *Sequence) misusedAggregateWhere(r Rand, table stmt.Name, cs []stmt.Cond
 		return append(out, one("count"), one("COUNT"))
 	}
 	return append(out, one(""))
+}
+
+// IsAggregateRefused reports whether src is an instance of one of the forms in [AggregateRefused],
+// with each %[1]v and %[2]v replaced by a SQL identifier (matching wherever a slot repeats).
+func IsAggregateRefused(src string) bool {
+	return slices.ContainsFunc(AggregateRefused, func(form string) bool {
+		return matchRefusedForm(form, src)
+	})
+}
+
+// matchRefusedForm reports whether src is form with %[1]v and %[2]v each replaced by a single SQL
+// identifier, using the same identifier wherever a slot repeats.
+func matchRefusedForm(form, src string) bool {
+	var slots [2]string
+	for form != "" {
+		i := strings.IndexByte(form, '%')
+		if i < 0 {
+			return src == form
+		}
+		if !strings.HasPrefix(src, form[:i]) {
+			return false
+		}
+		src = src[i:]
+		form = form[i:]
+		var slot int
+		switch {
+		case strings.HasPrefix(form, "%[1]v"):
+			slot = 0
+			form = form[5:]
+		case strings.HasPrefix(form, "%[2]v"):
+			slot = 1
+			form = form[5:]
+		default:
+			return false
+		}
+		ident, ok := scanIdentifier(src)
+		if !ok {
+			return false
+		}
+		if slots[slot] == "" {
+			slots[slot] = ident
+		} else if slots[slot] != ident {
+			return false
+		}
+		src = src[len(ident):]
+	}
+	return src == ""
+}
+
+// scanIdentifier reads a leading SQL identifier from s (double-quoted with "" escapes or unquoted
+// SQLite identifier bytes) and returns the raw token.
+func scanIdentifier(s string) (string, bool) {
+	if s == "" {
+		return "", false
+	}
+	if s[0] == '"' {
+		for i := 1; i < len(s); i++ {
+			if s[i] == '"' {
+				if i+1 < len(s) && s[i+1] == '"' {
+					i++
+					continue
+				}
+				return s[:i+1], i > 1
+			}
+		}
+		return "", false
+	}
+	isStart := func(b byte) bool {
+		return 'a' <= b && b <= 'z' || 'A' <= b && b <= 'Z' || b == '_' || b >= 0x80
+	}
+	if !isStart(s[0]) {
+		return "", false
+	}
+	i := 1
+	for i < len(s) && (isStart(s[i]) || '0' <= s[i] && s[i] <= '9' || s[i] == '$') {
+		i++
+	}
+	return s[:i], true
+}
+
+// HasAggregateIn reports whether s has an aggregate call anywhere in its WHERE, UPDATE SET, or
+// upsert DO UPDATE SET or WHERE.
+func HasAggregateIn(s stmt.Statement) bool {
+	if s == nil {
+		return false
+	}
+	whereHasAgg := func(cs []stmt.Condition) bool {
+		for _, c := range cs {
+			if c.Expression.HasAggregate() || c.Value.Expression.HasAggregate() {
+				return true
+			}
+			for _, v := range c.List {
+				if v.Expression.HasAggregate() {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	setHasAgg := func(set []stmt.Assignment) bool {
+		return slices.ContainsFunc(set, func(a stmt.Assignment) bool { return a.Value.Expression.HasAggregate() })
+	}
+	switch s := s.(type) {
+	case *stmt.Select:
+		return whereHasAgg(s.Where)
+	case *stmt.Update:
+		return setHasAgg(s.Set) || whereHasAgg(s.Where)
+	case *stmt.Delete:
+		return whereHasAgg(s.Where)
+	case *stmt.Insert:
+		return s.Conflict.Present() && (setHasAgg(s.Conflict.Set) || whereHasAgg(s.Conflict.Where))
+	}
+	return false
+}
+
+// AggregateCountBucket names which of the row-count outcomes a succeeding count(*) query reached
+// against a table of total rows: 0 on an empty table, 0 with WHERE filtering all rows, some rows,
+// or all rows (split by whether the query has a WHERE).
+func AggregateCountBucket(n, total int64, hasWhere bool) string {
+	switch {
+	case total == 0:
+		return "0 rows on an empty table"
+	case n == 0:
+		return "0 rows with WHERE filtering all rows"
+	case n < total:
+		return "some rows"
+	case hasWhere:
+		return "all rows with WHERE"
+	default:
+		return "all rows without WHERE"
+	}
+}
+
+// AggregateAccessKind names the access branch that an aggregate query used for [Access].
+func AggregateAccessKind(a Access) string {
+	switch {
+	case a.None:
+		return "no-row access"
+	case a.Full:
+		return "full table scan"
+	case a.Get:
+		return "primary key get"
+	case a.Index == "":
+		return "primary key range"
+	case len(a.Pins) > 0 && a.Lower == nil && a.Upper == nil:
+		return "index equality"
+	case a.Lower != nil || a.Upper != nil:
+		return "index range"
+	default:
+		return "index scan"
+	}
 }

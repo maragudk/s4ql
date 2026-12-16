@@ -263,9 +263,17 @@ func TestSequence_text(t *testing.T) {
 			return f.String()
 		}
 		checked := 0
-		for _, p := range []*Profile{TextFunctions, Mixed} {
+		for _, p := range []*Profile{TextFunctions, Mixed, Aggregates} {
 			checkArgs := p.Around == [2]int{}
+			var ks []uint64
 			for k := range uint64(20) {
+				ks = append(ks, k)
+			}
+			if p == Aggregates {
+				// Seed 79027 (k=2469) replaces a SET text-edge expression with count(*).
+				ks = append(ks, 2469)
+			}
+			for _, k := range ks {
 				q, err := newSequence(p.Seed(k), p)
 				is.NotError(t, err)
 				for range 300 {

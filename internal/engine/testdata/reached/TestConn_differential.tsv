@@ -742,9 +742,9 @@ aggregates	37	12	reached: count(*): by no-row access
 aggregates	21	7	reached: count(*): by primary key get
 aggregates	28	9	reached: count(*): by primary key range
 aggregates	16	5	reached: count(*): evaluation error
-aggregates	48	16	reached: count(*): ok in a read-only transaction
-aggregates	52	17	reached: count(*): ok in a write transaction after its own writes
-aggregates	67	22	reached: count(*): ok in a write transaction before writes
+aggregates	40	13	reached: count(*): ok in a read-only transaction
+aggregates	48	16	reached: count(*): ok in a write transaction after its own writes
+aggregates	63	21	reached: count(*): ok in a write transaction before writes
 aggregates	29	9	reached: count(*): ok through Exec
 aggregates	82	27	reached: count(*): ok, 0 rows on an empty table
 aggregates	69	23	reached: count(*): ok, 0 rows with WHERE filtering all rows

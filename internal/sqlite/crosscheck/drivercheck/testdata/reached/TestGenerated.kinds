@@ -763,25 +763,25 @@
 7	reached: delete with randomblob in WHERE: ok
 # count(*) selects, aggregate misuse, and refused aggregate texts, each a third of its total on
 # 2026-12-16.
-24	reached: count(*): ok, 0 rows on an empty table
-18	reached: count(*): ok, 0 rows with WHERE filtering all rows
-4	reached: count(*): ok, some rows
-8	reached: count(*): ok, all rows without WHERE
+21	reached: count(*): ok, 0 rows on an empty table
+16	reached: count(*): ok, 0 rows with WHERE filtering all rows
+3	reached: count(*): ok, some rows
+7	reached: count(*): ok, all rows without WHERE
 4	reached: count(*): ok, all rows with WHERE
-26	reached: count(*): by full table scan
+23	reached: count(*): by full table scan
 4	reached: count(*): by primary key get
-11	reached: count(*): by primary key range
+10	reached: count(*): by primary key range
 2	reached: count(*): by index equality
-3	reached: count(*): by index range
-12	reached: count(*): by no-row access
+2	reached: count(*): by index range
+9	reached: count(*): by no-row access
 44	reached: count(*): ok through Query
 8	reached: count(*): ok through QueryRow
 7	reached: count(*): ok through Exec
-31	reached: count(*): ok with multiple count(*) columns
-39	reached: count(*): ok with alias
-40	reached: count(*): ok without alias
-9	reached: count(*): ok in a write transaction after its own writes
-12	reached: count(*): ok in a write transaction before writes
+26	reached: count(*): ok with multiple count(*) columns
+33	reached: count(*): ok with alias
+35	reached: count(*): ok without alias
+8	reached: count(*): ok in a write transaction after its own writes
+10	reached: count(*): ok in a write transaction before writes
 12	reached: count(*): ok in a read-only transaction
 5	reached: count(*): evaluation error
 1	reached: count(*): SQLite misuse of aggregate in WHERE

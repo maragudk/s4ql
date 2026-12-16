@@ -491,10 +491,15 @@ func TestEngine_countStar(t *testing.T) {
 			{"update t set a = count(*) + nope", "1/1: no such column: nope"},
 			{"update t set a = nope where count(*) > 1", "1/1: no such column: nope"},
 			{"update t set a = 1 where count(*) > 0", "1/1: misuse of aggregate function count()"},
+			{`update t set a = count(*) where "missing" = 1 and k = (select k from t)`, "1/1: misuse of aggregate function count()"},
 			{"delete from t where count(*) > 0", "1/1: misuse of aggregate function count()"},
+			{"delete from t where count(*) > 0 returning nope", "1/1: misuse of aggregate function count()"},
+			{`delete from t where count(*) > 0 returning "nope"`, "1/1: misuse of aggregate function count()"},
 			{"insert into t values (1, 1) on conflict (k) do update set a = count(*)", "1/1: misuse of aggregate function count()"},
 			{"insert into t values (1, 1) on conflict (k) do update set nope = count(*)", "1/1: misuse of aggregate function count()"},
+			{`insert into t values (1, 1) on conflict (k) do update set nope = count(*) returning "missing"`, "1/1: misuse of aggregate function count()"},
 			{"insert into t values (1, 1) on conflict (k) do update set a = 2 where count(*) > 0", "1/1: misuse of aggregate function count()"},
+			{`insert into t values (1, 1) on conflict (k) do update set a = 2 where count(*) > 0 returning "missing"`, "1/1: misuse of aggregate function count()"},
 			// Aggregate SELECT: "misuse of aggregate: <Name>()", after resolving all WHERE columns.
 			{"select count(*) from t where count(*) > 1", "1/1: misuse of aggregate: count()"},
 			{"select count(*) from t where COUNT(*) > 1", "1/1: misuse of aggregate: COUNT()"},
@@ -632,100 +637,39 @@ func TestEngine_countStar(t *testing.T) {
 		is.Equal(t, "", r.listed(p.o, &attempt{src: diffSrc, query: true, state: failed, answer: gotDiff}, diffStmt, false))
 		is.True(t, r.listed(p.o, &attempt{src: diffSrc, query: true, state: failed, answer: regressed}, diffStmt, false) != "",
 			"run.listed must reject a regression that drops second aggregate refusal")
+
+		// Simulation counting: txChangedRowsBefore excludes DDL, zero-row changes, and zero-row
+		// upserts, and run.listed does not count partial or Exec aggregate queries.
+		countSrc := "select count(*) from t"
+		countStmt, err := stmt.Check(countSrc)
+		is.NotError(t, err)
+		countGot := p.i.query(countSrc)
+		noChangeTx := &txRecord{stmts: []*attempt{
+			{src: "create table z (k int primary key) strict, without rowid", write: true, state: succeeded},
+			{src: "update t set a = 1 where k = 999", write: true, state: succeeded, unchanged: true},
+			{src: "delete from t where k = 999", write: true, state: succeeded, unchanged: true},
+			{src: "insert into t values (1, 1) on conflict (k) do nothing", write: true, state: succeeded, unchanged: true},
+		}}
+		afterNoChange := &attempt{src: countSrc, query: true, state: succeeded, answer: countGot, tx: noChangeTx}
+		noChangeTx.stmts = append(noChangeTx.stmts, afterNoChange)
+		is.True(t, !txChangedRowsBefore(noChangeTx, afterNoChange))
+		is.Equal(t, "", r.listed(p.o, afterNoChange, countStmt, false))
+		is.Equal(t, 0, r.events["count(*) selects in a write transaction after its own writes"])
+
+		changedTx := &txRecord{stmts: []*attempt{
+			{src: "insert into t values (1, 1)", write: true, state: succeeded},
+		}}
+		partial := &attempt{src: countSrc, query: true, partial: true, state: succeeded, answer: countGot, tx: changedTx}
+		execOnly := &attempt{src: countSrc, query: false, state: succeeded, answer: answer{}, tx: changedTx}
+		fullRead := &attempt{src: countSrc, query: true, state: succeeded, answer: countGot, tx: changedTx}
+		changedTx.stmts = append(changedTx.stmts, partial, execOnly, fullRead)
+		is.True(t, txChangedRowsBefore(changedTx, fullRead))
+		is.Equal(t, "", r.listed(p.o, partial, countStmt, false))
+		is.Equal(t, "", r.listed(p.o, execOnly, countStmt, false))
+		is.Equal(t, 0, r.events["count(*) selects in a write transaction after its own writes"])
+		is.Equal(t, "", r.listed(p.o, fullRead, countStmt, false))
+		is.Equal(t, 1, r.events["count(*) selects in a write transaction after its own writes"])
 	})
-}
-
-// aggregateAccessKind names the access branch that an aggregate query used.
-func aggregateAccessKind(a engine.Access) string {
-	switch {
-	case a.None:
-		return "no-row access"
-	case a.Full:
-		return "full table scan"
-	case a.Point != nil:
-		return "primary key get"
-	case a.Index == "":
-		return "primary key range"
-	case len(a.Equal) > 0 && a.Lower == nil && a.Upper == nil:
-		return "index equality"
-	case a.Lower != nil || a.Upper != nil:
-		return "index range"
-	default:
-		return "index scan"
-	}
-}
-
-// aggregateCountBucket names which of the four row-count outcomes a succeeding count(*) query
-// reached against a table of total rows: 0 on an empty table, 0 with WHERE filtering all rows,
-// some rows, or all rows (split by whether the query has a WHERE).
-func aggregateCountBucket(n, total int64, hasWhere bool) string {
-	switch {
-	case total == 0:
-		return "0 rows on an empty table"
-	case n == 0:
-		return "0 rows with WHERE filtering all rows"
-	case n < total:
-		return "some rows"
-	case hasWhere:
-		return "all rows with WHERE"
-	default:
-		return "all rows without WHERE"
-	}
-}
-
-// hasAggregateIn reports whether s has an aggregate call anywhere in its WHERE or UPDATE SET.
-func hasAggregateIn(s stmt.Statement) bool {
-	if s == nil {
-		return false
-	}
-	_, where := tableWhere(s)
-	for _, c := range where {
-		if c.Expression.HasAggregate() || c.Value.Expression.HasAggregate() {
-			return true
-		}
-		for _, v := range c.List {
-			if v.Expression.HasAggregate() {
-				return true
-			}
-		}
-	}
-	if u, ok := s.(*stmt.Update); ok {
-		for _, a := range u.Set {
-			if a.Value.Expression.HasAggregate() {
-				return true
-			}
-		}
-	}
-	if ins, ok := s.(*stmt.Insert); ok && ins.Conflict.Present() {
-		for _, a := range ins.Conflict.Set {
-			if a.Value.Expression.HasAggregate() {
-				return true
-			}
-		}
-		for _, c := range ins.Conflict.Where {
-			if c.Expression.HasAggregate() || c.Value.Expression.HasAggregate() {
-				return true
-			}
-			for _, v := range c.List {
-				if v.Expression.HasAggregate() {
-					return true
-				}
-			}
-		}
-	}
-	return false
-}
-
-// isAggregateRefusedText reports whether src is a refused text with an aggregate function call,
-// matching the forms in [stmttest.AggregateRefused].
-func isAggregateRefusedText(src string) bool {
-	lower := strings.ToLower(src)
-	for _, fn := range []string{"count(", "sum(", "avg(", "min(", "max(", "total(", "group_concat("} {
-		if strings.Contains(lower, fn) {
-			return true
-		}
-	}
-	return false
 }
 
 // reachAggregate counts in the tally what the call c of the statement s, whose answer of the engine
@@ -736,14 +680,14 @@ func (p *pair) reachAggregate(c stmttest.Call, s stmt.Statement, got answer) {
 	}
 	p.t.Helper()
 	if s == nil {
-		if got.err == "not supported" && isAggregateRefusedText(c.Src) {
+		if got.err == "not supported" && stmttest.IsAggregateRefused(c.Src) {
 			p.count("text with aggregate that s4ql does not support")
 		}
 		return
 	}
 	sel, isSelect := s.(*stmt.Select)
 	if !isSelect || !sel.HasAggregate() {
-		if hasAggregateIn(s) && strings.Contains(got.err, "misuse of aggregate function") {
+		if stmttest.HasAggregateIn(s) && strings.Contains(got.err, "misuse of aggregate function") {
 			p.count("aggregate misuse in non-aggregate statement: misuse of aggregate function")
 		}
 		return
@@ -759,13 +703,23 @@ func (p *pair) reachAggregate(c stmttest.Call, s stmt.Statement, got answer) {
 					totalAns := p.o.unlimited(p.t, "select count(*) from "+stmttest.Quote(table))
 					if totalAns.err == "" && len(totalAns.rows) == 1 {
 						if total, err := strconv.ParseInt(totalAns.rows[0], 10, 64); err == nil {
-							p.count("count(*): ok, " + aggregateCountBucket(n, total, sel.Where != nil))
+							p.count("count(*): ok, " + stmttest.AggregateCountBucket(n, total, sel.Where != nil))
 						}
+					}
+				}
+				if p.inTx {
+					switch {
+					case p.readOnly:
+						p.count("count(*): ok in a read-only transaction")
+					case p.wrote:
+						p.count("count(*): ok in a write transaction after its own writes")
+					default:
+						p.count("count(*): ok in a write transaction before writes")
 					}
 				}
 			}
 			if got.access != nil {
-				p.count("count(*): by " + aggregateAccessKind(*got.access))
+				p.count("count(*): by " + stmttest.AggregateAccessKind(accessOf(*got.access)))
 			}
 		} else {
 			p.count("count(*): ok through Exec")
@@ -784,16 +738,6 @@ func (p *pair) reachAggregate(c stmttest.Call, s stmt.Statement, got answer) {
 		}
 		if slices.ContainsFunc(sel.Where, func(w stmt.Condition) bool { return w.Value.Subquery > 0 && w.Operator != stmt.OpExists }) {
 			p.count("count(*): ok with scalar subquery in WHERE")
-		}
-		if p.inTx {
-			switch {
-			case p.readOnly:
-				p.count("count(*): ok in a read-only transaction")
-			case p.wrote:
-				p.count("count(*): ok in a write transaction after its own writes")
-			default:
-				p.count("count(*): ok in a write transaction before writes")
-			}
 		}
 	case got.eval != nil:
 		p.count("count(*): evaluation error")

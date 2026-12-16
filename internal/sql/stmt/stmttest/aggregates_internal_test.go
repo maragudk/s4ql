@@ -20,6 +20,21 @@ func TestAggregates(t *testing.T) {
 			_, err := stmt.Check(src)
 			is.True(t, err != nil, src)
 			is.True(t, strings.HasPrefix(err.Error(), "s4ql: not supported:"), fmt.Sprintf("%q: %v", src, err))
+			is.True(t, IsAggregateRefused(src), src)
+			if strings.Contains(form, "%") {
+				quoted := fmt.Sprintf(form, `"t ""1"""`, `"v 1"`)
+				is.True(t, IsAggregateRefused(quoted), quoted)
+			}
+		}
+		for _, unrelated := range []string{
+			`select count(*) from t where (a = 1)`,
+			`select * from t where s = 'count(' and (a = 1)`,
+			`select count(*) from t where a = 1 + 'x'`,
+			`select min(1, 2) from t`,
+			`select * from t1 where exists (select count(*) from t2)`,
+			`select count(*) from t1, t2`,
+		} {
+			is.True(t, !IsAggregateRefused(unrelated), unrelated)
 		}
 	})
 
@@ -33,7 +48,9 @@ func TestAggregates(t *testing.T) {
 				s, err := stmt.Check(c.Src)
 				if !c.Supported {
 					is.True(t, err != nil, c.Src)
-					refused++
+					if IsAggregateRefused(c.Src) {
+						refused++
+					}
 					continue
 				}
 				is.NotError(t, err, c.Src)
@@ -127,52 +144,82 @@ func TestAggregates(t *testing.T) {
 		}
 	})
 
-	t.Run("should handle count(*) in MissingColumn and MissingName without panicking or masking aggregate misuse", func(t *testing.T) {
+	t.Run("should distinguish NameOK, NameMissing, and NameMisuse in MissingColumn and MissingName", func(t *testing.T) {
 		cols := []TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "a", Type: "INT"}}
 		for _, tc := range []struct {
-			src  string
-			want string
+			src    string
+			status NameStatus
+			want   string
 		}{
-			{`select * from t where count(*) is null`, ""},
-			{`select * from t where count(*) is null and "nope" = 1`, ""},
-			{`select * from t where count(*) is null and "nope" is null`, "nope"},
-			{`select * from t where "nope" is null and count(*) is null`, ""},
-			{`select * from t where count(*) > 0 and "nope" = 1`, ""},
-			{`select * from t where "nope" = 1 and count(*) > 0`, "nope"},
-			{`select * from t where "nope" is null and count(*) > 0`, "nope"},
-			{`select count(*) from t where count(*) > 0 and "nope" = 1`, "nope"},
-			{`select count(*) from t where count(*) is null and "nope" is null`, "nope"},
-			{`select * from t where "nope" is null and exists (select * from t)`, "nope"},
-			{`select * from t where count(*) is null and exists (select * from t)`, ""},
+			{`select * from t where k = 1`, NameOK, ""},
+			{`select * from t where count(*) is null`, NameMisuse, ""},
+			{`select * from t where count(*) is null and "nope" = 1`, NameMisuse, ""},
+			{`select * from t where count(*) is null and "nope" is null`, NameMissing, "nope"},
+			{`select * from t where "nope" is null and count(*) is null`, NameMisuse, ""},
+			{`select * from t where count(*) > 0 and "nope" = 1`, NameMisuse, ""},
+			{`select * from t where "nope" = 1 and count(*) > 0`, NameMissing, "nope"},
+			{`select * from t where "nope" is null and count(*) > 0`, NameMissing, "nope"},
+			{`select count(*) from t where count(*) > 0 and "nope" = 1`, NameMissing, "nope"},
+			{`select count(*) from t where count(*) is null and "nope" is null`, NameMissing, "nope"},
+			{`select * from t where "nope" is null and exists (select * from t)`, NameMissing, "nope"},
+			{`select * from t where count(*) is null and exists (select * from t)`, NameMisuse, ""},
+			{`select * from t where count(*) > 0 order by "nope"`, NameMisuse, ""},
 		} {
 			s, err := stmt.Check(tc.src)
 			is.NotError(t, err, tc.src)
-			name, missing := MissingColumn(cols, s.(*stmt.Select))
-			if tc.want == "" {
-				is.True(t, !missing, fmt.Sprintf("%q: got missing %q", tc.src, name.Value))
-			} else {
-				is.True(t, missing, tc.src)
-				is.Equal(t, tc.want, name.Value, tc.src)
+			sel := s.(*stmt.Select)
+			name, status := MissingColumn(cols, sel)
+			is.Equal(t, tc.status, status, tc.src)
+			is.Equal(t, tc.want, name.Value, tc.src)
+			if tc.status == NameMisuse {
+				// ConditionRule must stop at NameMisuse instead of calling WhereRule (which panics on expressions).
+				is.Equal(t, "", ConditionRule("t", cols, sel, nil), tc.src)
 			}
 		}
+		// DeleteRule stops on NameMisuse without calling WhereRule.
+		del, err := stmt.Check(`delete from t where count(*) > 0 returning nope`)
+		is.NotError(t, err)
+		is.Equal(t, "", DeleteRule("t", cols, del.(*stmt.Delete), nil))
+
+		for _, tc := range []struct {
+			src    string
+			status NameStatus
+			want   string
+		}{
+			{`select * from t where a + 1 = 1`, NameOK, ""},
+			{`select * from t where count(*) = 1`, NameMisuse, ""},
+			{`select * from t where count(*) + "nope" = 1`, NameMissing, "nope"},
+			{`select * from t where count(*) + ("nope" + 1) = 1`, NameMisuse, ""},
+			{`select * from t where "nope" + count(*) = 1`, NameMissing, "nope"},
+			{`select * from t where lower("nope") = 'a'`, NameMissing, "nope"},
+		} {
+			s, err := stmt.Check(tc.src)
+			is.NotError(t, err, tc.src)
+			name, status := MissingName(cols, s.(*stmt.Select).Where[0].Expression)
+			is.Equal(t, tc.status, status, tc.src)
+			is.Equal(t, tc.want, name.Value, tc.src)
+		}
+	})
+
+	t.Run("should report HasAggregateIn across SELECT, UPDATE, DELETE, and upsert", func(t *testing.T) {
 		for _, tc := range []struct {
 			src  string
-			want string
+			want bool
 		}{
-			{`select * from t where count(*) + "nope" = 1`, "nope"},
-			{`select * from t where count(*) + ("nope" + 1) = 1`, ""},
-			{`select * from t where "nope" + count(*) = 1`, "nope"},
-			{`select * from t where lower("nope") = 'a'`, "nope"},
+			{`select k from t where count(*) > 0`, true},
+			{`select k from t where k = 1`, false},
+			{`update t set a = count(*)`, true},
+			{`update t set a = 1 where count(*) > 0`, true},
+			{`update t set a = 1 where k = 1`, false},
+			{`delete from t where count(*) > 0`, true},
+			{`insert into t values (1, 1) on conflict (k) do update set a = count(*)`, true},
+			{`insert into t values (1, 1) on conflict (k) do update set a = 2 where count(*) > 0`, true},
+			{`insert into t values (1, 1) on conflict (k) do update set a = 2`, false},
 		} {
 			s, err := stmt.Check(tc.src)
 			is.NotError(t, err, tc.src)
-			name, missing := MissingName(cols, s.(*stmt.Select).Where[0].Expression)
-			if tc.want == "" {
-				is.True(t, !missing, fmt.Sprintf("%q: got missing %q", tc.src, name.Value))
-			} else {
-				is.True(t, missing, tc.src)
-				is.Equal(t, tc.want, name.Value, tc.src)
-			}
+			is.Equal(t, tc.want, HasAggregateIn(s), tc.src)
 		}
+		is.True(t, !HasAggregateIn(nil))
 	})
 }

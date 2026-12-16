@@ -90,8 +90,16 @@ func (q *Sequence) textHooks() {
 	}
 	q.g.Update = func(table stmt.Name) ([]stmt.Assignment, []stmt.Condition) {
 		set, cs := update(table)
-		set, cs = q.textSet(table, set), q.textWhere(table, cs)
+		set = q.textSet(table, set)
+		setEdges := q.textEdges
+		q.textEdges = nil
+		cs = q.textWhere(table, cs)
 		q.textInner(cs)
+		q.whereEdges = q.textEdges
+		q.textEdges = setEdges
+		for _, e := range q.whereEdges {
+			q.wroteEdge(e.Function, e.Length)
+		}
 		return set, cs
 	}
 	q.g.Delete = func(table stmt.Name) []stmt.Condition {
@@ -593,6 +601,7 @@ func (q *Sequence) textSet(table stmt.Name, set []stmt.Assignment) []stmt.Assign
 	r, p := q.rTextFunctions, q.profile
 	shape := q.shapeOf(table)
 	set = slices.Clone(set)
+	q.setEdges = make([]TextEdge, len(set))
 	for i, a := range set {
 		if a.Value.Expression.Present() || r.IntN(p.TextFunctions) != 0 {
 			continue
@@ -625,11 +634,21 @@ func (q *Sequence) textSet(table stmt.Name, set []stmt.Assignment) []stmt.Assign
 			case n < 8:
 				// The constant is drawn also where it is replaced, so that the draws stay the same, but
 				// its edge is not recorded then.
-				k := len(q.textEdges)
+				before := q.textEdges
+				q.textEdges = nil
 				e = q.textEdgeConstant(r)
 				if r.IntN(2) == 0 {
-					q.textEdges = q.textEdges[:k]
+					q.textEdges = nil
 					e = q.textEdge(r, columnNode(self), q.textsOf(table.Fold(), column.Name.Value))
+				}
+				var drawn TextEdge
+				if len(q.textEdges) > 0 {
+					drawn = q.textEdges[0]
+				}
+				q.textEdges = before
+				if drawn.Length > 0 {
+					q.setEdges[i] = drawn
+					q.wroteEdge(drawn.Function, drawn.Length)
 				}
 			case n < 9:
 				e = []stmt.Expression{concatNode(valueNode(stmt.Null{}), columnNode(self)), hexNode(valueNode(stmt.Null{}))}[r.IntN(2)]

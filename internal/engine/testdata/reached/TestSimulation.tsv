@@ -17,8 +17,8 @@ default	4	1	count(*) selects by index range
 default	17	5	count(*) selects by no-row access
 default	7	2	count(*) selects by primary key get
 default	15	5	count(*) selects by primary key range
-default	21	7	count(*) selects in a read-only transaction
-default	46	15	count(*) selects in a write transaction after its own writes
+default	11	3	count(*) selects in a read-only transaction
+default	22	7	count(*) selects in a write transaction after its own writes
 default	10	3	count(*) selects refused for alias in WHERE
 default	5	1	count(*) selects that failed with an evaluation error
 default	15	5	count(*) selects that succeeded through Exec
@@ -1693,8 +1693,8 @@ default/aggregates	4	1	count(*) selects by index range
 default/aggregates	17	5	count(*) selects by no-row access
 default/aggregates	7	2	count(*) selects by primary key get
 default/aggregates	15	5	count(*) selects by primary key range
-default/aggregates	21	7	count(*) selects in a read-only transaction
-default/aggregates	46	15	count(*) selects in a write transaction after its own writes
+default/aggregates	11	3	count(*) selects in a read-only transaction
+default/aggregates	22	7	count(*) selects in a write transaction after its own writes
 default/aggregates	10	3	count(*) selects refused for alias in WHERE
 default/aggregates	5	1	count(*) selects that failed with an evaluation error
 default/aggregates	15	5	count(*) selects that succeeded through Exec
@@ -2251,8 +2251,8 @@ hammer	11	3	count(*) selects by index range
 hammer	51	17	count(*) selects by no-row access
 hammer	30	10	count(*) selects by primary key get
 hammer	75	25	count(*) selects by primary key range
-hammer	112	37	count(*) selects in a read-only transaction
-hammer	108	36	count(*) selects in a write transaction after its own writes
+hammer	77	25	count(*) selects in a read-only transaction
+hammer	47	15	count(*) selects in a write transaction after its own writes
 hammer	25	8	count(*) selects refused for alias in WHERE
 hammer	9	3	count(*) selects refused for second aggregate with a different name in WHERE
 hammer	28	9	count(*) selects that failed with an evaluation error
@@ -3919,8 +3919,8 @@ hammer/aggregates	11	3	count(*) selects by index range
 hammer/aggregates	51	17	count(*) selects by no-row access
 hammer/aggregates	30	10	count(*) selects by primary key get
 hammer/aggregates	75	25	count(*) selects by primary key range
-hammer/aggregates	112	37	count(*) selects in a read-only transaction
-hammer/aggregates	108	36	count(*) selects in a write transaction after its own writes
+hammer/aggregates	77	25	count(*) selects in a read-only transaction
+hammer/aggregates	47	15	count(*) selects in a write transaction after its own writes
 hammer/aggregates	25	8	count(*) selects refused for alias in WHERE
 hammer/aggregates	9	3	count(*) selects refused for second aggregate with a different name in WHERE
 hammer/aggregates	28	9	count(*) selects that failed with an evaluation error

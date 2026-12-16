@@ -2725,11 +2725,15 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 		for _, a := range tx.stmts {
 			s, _ := stmt.Check(a.src)
 			listed := s != nil && listedStatement(s)
+			aggWritePrefix := ""
+			if sel, ok := s.(*stmt.Select); ok && sel.HasAggregate() && !tx.readOnly {
+				aggWritePrefix = "aggregate query in a write transaction: "
+			}
 			if listed && (a.typeRefused || a.answer.err == evaluationError) {
 				// A statement of the select list that was refused or failed did nothing, and the
 				// transaction goes on with the state before it.
 				if failure := r.listed(o, a, s, tx.readOnly); failure != "" {
-					r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v: %v", a.id, a.src, tx.id, kind, at, failure)
+					r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v: %v%v", a.id, a.src, tx.id, kind, at, aggWritePrefix, failure)
 				}
 				r.event("statements of the select list refused or failed in a transaction, checked by the rules")
 				continue
@@ -2737,7 +2741,7 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 			if subqueryRowsOf(a.answer) {
 				// It did nothing, and the transaction goes on with the state before it.
 				if failure := r.subqueryRows(o, a, tx.readOnly); failure != "" {
-					r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v: %v", a.id, a.src, tx.id, kind, at, failure)
+					r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v: %v%v", a.id, a.src, tx.id, kind, at, aggWritePrefix, failure)
 				}
 				r.event("subqueries in a transaction: subquery that gave ErrSubqueryRows")
 				continue
@@ -2790,7 +2794,7 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 			}
 			if listed {
 				if failure := r.listed(o, a, s, tx.readOnly); failure != "" {
-					r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v: %v", a.id, a.src, tx.id, kind, at, failure)
+					r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v: %v%v", a.id, a.src, tx.id, kind, at, aggWritePrefix, failure)
 				}
 			} else if failure := r.dueRefusal(o, a, tx.readOnly); failure != "" {
 				r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v: %v", a.id, a.src, tx.id, kind, at, failure)
@@ -2821,7 +2825,11 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 				want.columns, want.rows = "", nil
 			}
 			if got := a.answer.String(); (!listed || a.write || a.state != succeeded) && differs(r.t, o, a, src, args, want) {
-				r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v, gives %v, and in SQLite %v", a.id, a.src, tx.id, kind, at, got, want)
+				if aggWritePrefix != "" {
+					r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v: %vgives %v, and in SQLite %v", a.id, a.src, tx.id, kind, at, aggWritePrefix, got, want)
+				} else {
+					r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v, gives %v, and in SQLite %v", a.id, a.src, tx.id, kind, at, got, want)
+				}
 			}
 			if a.query && a.state == succeeded && hasReturning(a.src) {
 				r.event("statements with RETURNING in a transaction whose rows are compared with SQLite")
@@ -3160,12 +3168,39 @@ func (r *run) listed(o *oracle, a *attempt, s stmt.Statement, readOnly bool) str
 			table, _ := o.columns(r.t, sel.Table.Value)
 			if totalAns := o.unlimited(r.t, "select count(*) from "+stmttest.Quote(table)); totalAns.err == "" && len(totalAns.rows) == 1 {
 				if total, err := strconv.ParseInt(totalAns.rows[0], 10, 64); err == nil {
-					r.event("count(*) selects: " + aggregateCountBucket(n, total, sel.Where != nil))
+					r.event("count(*) selects: " + stmttest.AggregateCountBucket(n, total, sel.Where != nil))
 				}
+			}
+		}
+		if a.answer.access != nil {
+			r.event("count(*) selects by " + stmttest.AggregateAccessKind(accessOf(*a.answer.access)))
+		}
+		if a.tx != nil {
+			if a.tx.readOnly {
+				r.event("count(*) selects in a read-only transaction")
+			} else if txChangedRowsBefore(a.tx, a) {
+				r.event("count(*) selects in a write transaction after its own writes")
 			}
 		}
 	}
 	return ""
+}
+
+// txChangedRowsBefore reports whether an earlier statement in tx succeeded and changed at least one
+// row (excluding DDL, no-op IF [NOT] EXISTS, and zero-row updates, deletes, and upserts).
+func txChangedRowsBefore(tx *txRecord, a *attempt) bool {
+	for _, prev := range tx.stmts {
+		if prev == a {
+			return false
+		}
+		if prev.state != succeeded || prev.nothing || prev.unchanged {
+			continue
+		}
+		if changesRows(prev.src) {
+			return true
+		}
+	}
+	return false
 }
 
 // listedExec reports whether the attempt a is a select of the select list, as [listedStatement] says,
@@ -3753,31 +3788,8 @@ func tallyOf(s simulation) map[string]int {
 		if sel, ok := s.(*stmt.Select); ok && sel.HasAggregate() {
 			switch {
 			case a.state == succeeded:
-				if a.query {
-					if a.answer.access != nil {
-						counts["count(*) selects by "+aggregateAccessKind(*a.answer.access)]++
-					}
-				} else {
+				if !a.query {
 					counts["count(*) selects that succeeded through Exec"]++
-				}
-				if a.tx != nil {
-					if a.tx.readOnly {
-						counts["count(*) selects in a read-only transaction"]++
-					} else {
-						wroteBefore := false
-						for _, prev := range a.tx.stmts {
-							if prev == a {
-								break
-							}
-							if prev.write && prev.state == succeeded && !prev.nothing {
-								wroteBefore = true
-								break
-							}
-						}
-						if wroteBefore {
-							counts["count(*) selects in a write transaction after its own writes"]++
-						}
-					}
 				}
 			case a.answer.eval != nil:
 				counts["count(*) selects that failed with an evaluation error"]++
@@ -3791,9 +3803,9 @@ func tallyOf(s simulation) map[string]int {
 					counts["count(*) selects refused for alias in WHERE"]++
 				}
 			}
-		} else if s == nil && a.state == skipped && a.answer.err == "not supported" && isAggregateRefusedText(a.src) {
+		} else if s == nil && a.state == skipped && a.answer.err == "not supported" && stmttest.IsAggregateRefused(a.src) {
 			counts["texts with aggregate that s4ql does not support"]++
-		} else if hasAggregateIn(s) && a.state == sqliteFailed && strings.Contains(a.answer.err, "misuse of aggregate function") {
+		} else if stmttest.HasAggregateIn(s) && a.state == sqliteFailed && strings.Contains(a.answer.err, "misuse of aggregate function") {
 			counts["aggregate misuse in non-aggregate statements"]++
 		}
 		if hasValueFirst(s) {
@@ -4621,7 +4633,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// Reading committed state in a write transaction, missing the transaction's own writes: 713
 		// seeds, 340 of them by the count, and the others by uncommitted tables, indexes, or subquery
 		// rows.
-		{"countOutsideTx", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", ", and in SQLite", "the engine reports no access of a query that failed on no subquery", "and the model chooses ", ", and the engine computes ", "the engine computed no scalar subquery", "succeeds, and SQLite gives", "and SQLite gives", "by the rules of order the select fails nowhere", "by the rules of order the first failure is"}},
+		{"countOutsideTx", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "aggregate query in a write transaction: gives ", "the engine reports no access of a query that failed on no subquery", "and the model chooses ", ", and the engine computes ", "the engine computed no scalar subquery", "aggregate query in a write transaction: succeeds, and SQLite gives", "by the rules of order the select fails nowhere", "by the rules of order the first failure is"}},
 		// Drawing a backward scan direction for an aggregate query: 993 seeds, all by their own
 		// violation.
 		{"countBackward", hammerWorkload, "hammer", stmttest.Aggregates, []string{"the engine ran an aggregate query backward"}},
@@ -4630,6 +4642,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// rarely for the first 100: tiesForward is found by its own violation in the
 	// seeds 8 and 111 of its profile.
 	wider := map[string]uint64{"tiesForward": 200}
+	// must holds a substring that every accepted violation of a bug must contain, keeping its finds
+	// scoped to what the bug can affect.
+	must := map[string]string{"countOutsideTx": "aggregate query in a write transaction: "}
 	shard := testshard.Get(t)
 	for i, b := range bugs {
 		if !shard.Holds(i) {
@@ -4639,6 +4654,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		t.Run(bug, func(t *testing.T) {
 			w := b.w
 			w.bugs = []string{bug}
+			scope := must[bug]
 			// own is the number of seeds that find the bug by its own violation.
 			found, own, seeds := 0, 0, uint64(0)
 			limit := max(limit, wider[bug])
@@ -4647,7 +4663,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 				seeds++
 				if v := simulate(t, seed, w).violations(); len(v) > 0 {
 					if !slices.ContainsFunc(v, func(v string) bool {
-						return slices.ContainsFunc(b.finds, func(f string) bool { return strings.Contains(v, f) })
+						return strings.Contains(v, scope) && slices.ContainsFunc(b.finds, func(f string) bool { return strings.Contains(v, f) })
 					}) {
 						t.Fatalf("seed %v finds the bug by another violation: %v\nreplay it with: %v", seed, v, replayCommand(seed, "-workload", b.replay, "-bug", bug))
 					}
@@ -4655,7 +4671,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 						t.Logf("seed %v finds: %v", seed, v[0])
 					}
 					found++
-					if slices.ContainsFunc(v, func(v string) bool { return strings.Contains(v, b.finds[0]) }) {
+					if slices.ContainsFunc(v, func(v string) bool { return strings.Contains(v, scope) && strings.Contains(v, b.finds[0]) }) {
 						own++
 					}
 					if v := simulate(t, seed, b.w).violations(); len(v) > 0 {

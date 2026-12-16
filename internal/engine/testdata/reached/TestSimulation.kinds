@@ -332,8 +332,8 @@
 5	count(*) selects by index range
 22	count(*) selects by no-row access
 23	count(*) selects that succeeded through Exec
-51	count(*) selects in a write transaction after its own writes
-44	count(*) selects in a read-only transaction
+23	count(*) selects in a write transaction after its own writes
+29	count(*) selects in a read-only transaction
 11	count(*) selects that failed with an evaluation error
 5	count(*) selects with SQLite misuse of aggregate in WHERE
 11	count(*) selects refused for alias in WHERE
