@@ -696,6 +696,23 @@ func hasAggregateIn(s stmt.Statement) bool {
 			}
 		}
 	}
+	if ins, ok := s.(*stmt.Insert); ok && ins.Conflict.Present() {
+		for _, a := range ins.Conflict.Set {
+			if a.Value.Expression.HasAggregate() {
+				return true
+			}
+		}
+		for _, c := range ins.Conflict.Where {
+			if c.Expression.HasAggregate() || c.Value.Expression.HasAggregate() {
+				return true
+			}
+			for _, v := range c.List {
+				if v.Expression.HasAggregate() {
+					return true
+				}
+			}
+		}
+	}
 	return false
 }
 

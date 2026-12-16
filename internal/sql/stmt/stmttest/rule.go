@@ -238,10 +238,6 @@ func typeRule(table string, columns []TableColumn, insert *stmt.Insert, args []a
 	return ""
 }
 
-// MissingName of the expression e of a table of the columns, as a walk of its own, such as the value
-// of an assignment of SET: the name that SQLite's `no such column` names, and true, or false if the
-// table has every column of e. SQLite walks it as [MissingColumn] walks a side of a comparison, and a
-// missing column inside a call that no later one replaces ends the walk at its end.
 // pendingName tracks a pending error in [walkNames] and [MissingColumn]: either a missing column
 // (missing != nil) or a misused aggregate (misuse == true, which is not a missing column).
 type pendingName struct {
@@ -253,6 +249,10 @@ func (p pendingName) set() bool {
 	return p.missing != nil || p.misuse
 }
 
+// MissingName of the expression e of a table of the columns, as a walk of its own, such as the value
+// of an assignment of SET: the name that SQLite's `no such column` names, and true, or false if the
+// table has every column of e. SQLite walks it as [MissingColumn] walks a side of a comparison, and a
+// missing column inside a call that no later one replaces ends the walk at its end.
 func MissingName(columns []TableColumn, e stmt.Expression) (stmt.Name, bool) {
 	var p pendingName
 	if name, missing, stop := walkNames(columns, e, false, &p); stop {
@@ -266,9 +266,9 @@ func MissingName(columns []TableColumn, e stmt.Expression) (stmt.Name, bool) {
 
 // walkNames of the expression e of a table of the columns, with the pending error *p that the walk
 // goes on with: the name and whether it is a missing column when the walk stops, and whether it
-// stopped. When allowAgg is false, an [stmt.ExprAggregate] sets *p to a pending aggregate misuse
-// (matching SQLite's resolveExprStep) which stops the walk on the next non-column, non-call,
-// non-aggregate node without reporting a missing column.
+// stopped. When allowAgg is false, an [stmt.ExprAggregate] sets *p to a pending aggregate misuse,
+// which stops the walk on the next non-column, non-call, non-aggregate node without reporting a
+// missing column.
 func walkNames(columns []TableColumn, e stmt.Expression, allowAgg bool, p *pendingName) (stmt.Name, bool, bool) {
 	switch {
 	case e.Kind == stmt.ExprColumn:

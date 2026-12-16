@@ -228,9 +228,8 @@ func (q *Sequence) aggregateExists(r Rand, table stmt.Name) int {
 	return len(q.inner)
 }
 
-// misusedAggregateWhere appends one or, when aggregated is true and half the time, two count(*)
-// conditions to cs so that the checks exercise SQLite's `misuse of aggregate function`, SQLite's
-// `misuse of aggregate:`, and s4ql's `second aggregate with a different name in WHERE`.
+// misusedAggregateWhere appends one or, when aggregated is true and half the time, two differently
+// cased count(*) conditions to cs.
 func (q *Sequence) misusedAggregateWhere(r Rand, table stmt.Name, cs []stmt.Condition, aggregated bool) []stmt.Condition {
 	shape := q.shapeOf(table)
 	one := func(raw string) stmt.Condition {

@@ -1949,7 +1949,7 @@ func (p *pair) note(src string, got outcome) {
 		case strings.HasPrefix(kind, "insert"):
 			t.wrote = true
 			t.written = true
-		case (kind == "update" || kind == "delete") && o.affected != "" && o.affected != "0":
+		case (strings.HasPrefix(kind, "update") || strings.HasPrefix(kind, "delete")) && o.affected != "0":
 			t.written = true
 		case kind == "createtable":
 			t.created = true
@@ -2977,6 +2977,9 @@ func upsertMissingName(columns []stmttest.TableColumn, s *stmt.Insert) (name stm
 	for _, a := range set {
 		if n, missing := stmttest.MissingName(both, a.Value.Expression); missing {
 			return n, true, true
+		}
+		if a.Value.Expression.HasAggregate() {
+			return stmt.Name{}, false, false
 		}
 		if stmttest.ColumnOf(columns, a.Column) < 0 {
 			return a.Column, true, false

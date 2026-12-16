@@ -142,10 +142,31 @@ func TestAggregates(t *testing.T) {
 			{`select * from t where "nope" is null and count(*) > 0`, "nope"},
 			{`select count(*) from t where count(*) > 0 and "nope" = 1`, "nope"},
 			{`select count(*) from t where count(*) is null and "nope" is null`, "nope"},
+			{`select * from t where "nope" is null and exists (select * from t)`, "nope"},
+			{`select * from t where count(*) is null and exists (select * from t)`, ""},
 		} {
 			s, err := stmt.Check(tc.src)
 			is.NotError(t, err, tc.src)
 			name, missing := MissingColumn(cols, s.(*stmt.Select))
+			if tc.want == "" {
+				is.True(t, !missing, fmt.Sprintf("%q: got missing %q", tc.src, name.Value))
+			} else {
+				is.True(t, missing, tc.src)
+				is.Equal(t, tc.want, name.Value, tc.src)
+			}
+		}
+		for _, tc := range []struct {
+			src  string
+			want string
+		}{
+			{`select * from t where count(*) + "nope" = 1`, "nope"},
+			{`select * from t where count(*) + ("nope" + 1) = 1`, ""},
+			{`select * from t where "nope" + count(*) = 1`, "nope"},
+			{`select * from t where lower("nope") = 'a'`, "nope"},
+		} {
+			s, err := stmt.Check(tc.src)
+			is.NotError(t, err, tc.src)
+			name, missing := MissingName(cols, s.(*stmt.Select).Where[0].Expression)
 			if tc.want == "" {
 				is.True(t, !missing, fmt.Sprintf("%q: got missing %q", tc.src, name.Value))
 			} else {

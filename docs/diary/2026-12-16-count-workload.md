@@ -76,3 +76,37 @@ Every kind maps directly to a code branch:
 
 - All four recounts passed with zero existing-profile leakage: `TestDifferential` (69.468s), `TestConn_differential` (31.049s), `TestSimulation` (47.937s), `TestGenerated` (51.257s).
 - Verified all four checks pass without `S4QL_RECOUNT=1` against the final `floor(total / 3)` `.kinds` floors.
+
+## Step 3: Planted bugs
+
+Planted five `count(*)` bugs in `internal/engine` (`bugs.go`, `export_test.go`, `operator.go`, `engine.go`, `tx.go`) and wired them into `TestSimulation_plantedBugs` on the `aggregates` profile in the `hammer` environment.
+
+### Bugs planted and 1,000-seed results (`S4QL_ENGINE_SIM_SEEDS=1000`)
+
+Every bug maps directly to a production branch of `count(*)`, is caught by its own symptom at both CI's seed count and 1,000 seeds, and produces 0 findings on the clean re-runs of every catching seed:
+
+- **`countBeforeFilter`** (`operator.go`, unwraps `*filter` before `&aggregate`): 899 of 1,000 seeds (864 by `"and the rules, in their order"`, 35 by `"by the rules of order the first failure is"` when a skipped filter masked an evaluation error; 222.15s).
+- **`countDropLast`** (`operator.go`, `count--` when `count > 0`): 936 of 1,000 seeds, all 936 by `"and the rules, in their order"` (225.04s).
+- **`countNoEmptyRow`** (`operator.go`, returns without yielding when `count == 0`): 997 of 1,000 seeds, all 997 by `"and the rules, in their order"` (231.12s).
+- **`countOutsideTx`** (`tx.go`, `Conn.queryIn` opens a fresh `readConn`/`readTx` on committed state for an aggregate query in a write transaction, ended via `outsideRead` and chained in `ending` if `leaveEnd` runs while reading): 713 of 1,000 seeds, 340 by `"and the rules, in their order"`, and the rest by uncommitted tables, indexes, subquery rows, or row-level evaluation errors differing from committed state (180.21s).
+- **`countBackward`** (`engine.go` and `tx.go`, skips the `!q.aggregates()` / `how.backward = false` guard so an aggregate query draws a scan direction): 993 of 1,000 seeds, all 993 by `"the engine ran an aggregate query backward"` (230.67s).
+
+### What failed and how it was fixed
+
+1. **Compile error on `outsideRead`**: `o.rt.end undefined` because `rt` was typed as `reader` instead of `readTx`. Fixed to `rt readTx`.
+2. **Iterative tightening of `countOutsideTx`'s `find` list**: started from a broad candidate list, then narrowed strictly to symptoms observed across 1,000 seeds (catching uncommitted `CREATE TABLE` on seed 83, uncommitted `CREATE INDEX` on seed 467, uncommitted `DROP TABLE` on seed 2547, uncommitted subquery rows on seed 3155, and deleted failing row on seed 4371).
+
+### Docs updated
+
+- Updated `internal/engine/README.md` (Aggregates section and planted bugs table), `docs/todo/aggregates.md` (Step 2), `docs/todo/generated-workload.md`, and `docs/roadmap.md`.
+
+## Step 4: Self-review and final validation
+
+Dispatched two independent competing `pro` reviewers over `git diff main` (covering Parts 1–3). Neither found any serious production bug, digest drift, or reader leak; both converged on four minor/nitpick fixes and flagged two comment leaks, all fixed:
+
+1. **Detached doc comment on `stmttest.MissingName` (`rule.go`, consensus)**: moved `pendingName` and `(pendingName).set` above `MissingName`'s doc comment.
+2. **Comment context leakage (`aggregates.go`, `rule.go`, `[comments]` check)**: removed external-caller phrasing in `misusedAggregateWhere` and the SQLite internal `resolveExprStep` reference in `walkNames`.
+3. **Parameterized/query writes in `drivercheck` (`drivercheck_test.go`, consensus)**: changed `pair.note`'s `t.written` check from `kind == "update" || kind == "delete"` with `o.affected != ""` to `strings.HasPrefix` and `o.affected != "0"` so parameterized and query-path updates/deletes are recognized.
+4. **Length-limit vs evaluation-error classification in `drivercheck` (`selectlist_test.go`, consensus)**: excluded `expr.ErrTooLong` from `"count(*): evaluation error"` and checked `stmttest.EvaluationOf(r.err)` in `listedSelect`, matching `internal/engine/aggregate_test.go`.
+5. **Latent `SelectList`/`Upserts` combination coverage (consensus + single-reviewer minor)**: counted non-aggregate misuse in `drivercheck`'s `listedRun`, checked `Insert.Conflict` in both `hasAggregateIn` helpers, and added `a.Value.Expression.HasAggregate()` early return in `drivercheck`'s `upsertMissingName`.
+6. **Unit tests, README wording, and panic-safe cleanup**: added `MissingName` and `OpExists` cases to `TestAggregates` (verifying `count(*) + "nope"` reports `"nope"` while `count(*) + ("nope" + 1)` stops on misuse), fixed `Profile.Aggregates` wording in `stmttest/README.md` (`Aggregates` selects in four), and wrapped `endTx.end(ctx)` in a `defer` in `Conn.queryIn` (`tx.go`).

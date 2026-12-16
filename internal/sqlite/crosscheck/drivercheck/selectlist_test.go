@@ -159,8 +159,11 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 			return fmt.Sprintf("the pinned build of SQLite gives %q when it prepares the text", want)
 		}
 		p.y.reached("listed: SQLite's error when it prepares the text")
-		if agg && strings.Contains(r.err, "misuse of aggregate:") {
+		switch {
+		case agg && strings.Contains(r.err, "misuse of aggregate:"):
 			p.y.reached("count(*): SQLite misuse of aggregate in WHERE")
+		case !agg && hasAggregateIn(s) && strings.Contains(r.err, "misuse of aggregate function"):
+			p.y.reached("aggregate misuse in non-aggregate statement: misuse of aggregate function")
 		}
 		return ""
 	}
@@ -372,7 +375,7 @@ func (p *pair) listedOutcome(src string, c call, s stmt.Statement, args, raw []a
 			return fmt.Sprintf("by the rules of order an expression without a column fails first, %v", f)
 		}
 		p.y.reached("listed: an expression without a column failed first")
-		if agg {
+		if agg && f.Kind != expr.ErrTooLong {
 			p.y.reached("count(*): evaluation error")
 		}
 		return ""
@@ -433,7 +436,7 @@ func (p *pair) listedOutcome(src string, c call, s stmt.Statement, args, raw []a
 				return fmt.Sprintf("by the rules of order subquery %v fails first, %v", j+1, f)
 			}
 			p.y.reached("listed: EXISTS failed before any row")
-			if agg {
+			if agg && f.Kind != expr.ErrTooLong {
 				p.y.reached("count(*): evaluation error")
 			}
 			return ""
@@ -825,7 +828,9 @@ func (p *pair) listedSelect(src string, c call, f *stmt.Select, args, raw []any,
 			kind, why = p.listedGiven(src, c, args, raw, r, rw, codes, want, -1, o)
 			if why == "" {
 				if failed {
-					p.y.reached("count(*): evaluation error")
+					if _, ok := stmttest.EvaluationOf(r.err); ok {
+						p.y.reached("count(*): evaluation error")
+					}
 				} else {
 					var total int64
 					is.NotError(tb, o.QueryRowContext(tb.Context(), "select count(*)"+from).Scan(&total))
@@ -1238,6 +1243,23 @@ func hasAggregateIn(s stmt.Statement) bool {
 		for _, a := range u.Set {
 			if a.Value.Expression.HasAggregate() {
 				return true
+			}
+		}
+	}
+	if ins, ok := s.(*stmt.Insert); ok && ins.Conflict.Present() {
+		for _, a := range ins.Conflict.Set {
+			if a.Value.Expression.HasAggregate() {
+				return true
+			}
+		}
+		for _, c := range ins.Conflict.Where {
+			if c.Expression.HasAggregate() || c.Value.Expression.HasAggregate() {
+				return true
+			}
+			for _, v := range c.List {
+				if v.Expression.HasAggregate() {
+					return true
+				}
 			}
 		}
 	}
