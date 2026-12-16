@@ -218,9 +218,12 @@ func TestResolver(t *testing.T) {
 			s, err := stmt.Check("update t set s = " + c.src)
 			is.NotError(t, err, c.src)
 			r := &resolver{found: func(n stmt.Name) bool { return n.Value == "s" }}
-			name, missing := r.all(s.(*stmt.Update).Set[0].Value.Expression)
-			is.Equal(t, c.want != "", missing, c.src)
-			is.Equal(t, c.want, name.Value, c.src)
+			err = r.all(s.(*stmt.Update).Set[0].Value.Expression)
+			if c.want == "" {
+				is.NotError(t, err, c.src)
+			} else {
+				is.Equal(t, "no such column: "+c.want, err.Error(), c.src)
+			}
 		}
 	})
 }

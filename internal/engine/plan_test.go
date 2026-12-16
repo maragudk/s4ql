@@ -258,4 +258,21 @@ func TestNewPlan(t *testing.T) {
 		q := &engine.Query{Root: &engine.Project{Source: &engine.Scan{Table: stmt.Name{Raw: "t"}}}}
 		is.Equal(t, "query\n  project\n    scan t\n", engine.Format(q))
 	})
+
+	t.Run("should plan and format count(*) with an Aggregate node above scan or filter", func(t *testing.T) {
+		for _, c := range []struct{ src, want string }{
+			{
+				src:  "select count(*) from t",
+				want: "query\n  project count(*)\n    aggregate count(*)\n      scan t\n",
+			},
+			{
+				src:  "select count(*) as n, COUNT(*) from t where a = ? and b >= ?",
+				want: "query\n  project count(*) as n, COUNT(*)\n    aggregate count(*)\n      filter a = ?1 and b >= ?2\n        scan t\n",
+			},
+		} {
+			s, err := stmt.Check(c.src)
+			is.NotError(t, err, c.src)
+			is.Equal(t, c.want, engine.Format(engine.NewPlan(s)), c.src)
+		}
+	})
 }

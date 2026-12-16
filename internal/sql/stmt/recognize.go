@@ -917,9 +917,15 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 		}
 	}
 	if core.OrderBy != nil {
+		if s.HasAggregate() && r.isNext(core.OrderBy.Order) {
+			r.reject("ORDER BY with an aggregate")
+		}
 		s.OrderBy = r.orderBy(core.OrderBy, results)
 	}
 	if core.Limit != nil {
+		if s.HasAggregate() && r.isNext(core.Limit.Limit) {
+			r.reject("LIMIT with an aggregate")
+		}
 		// SQLite's LIMIT is an expression of its own, one deeper than its count.
 		s.Limit = r.limit(core.Limit)
 		height = max(height, 2)
@@ -945,8 +951,20 @@ func (r *recognizer) withoutFrom(core *ast.SimpleSelect, start int, columns []Na
 		r.reject("ORDER BY without FROM")
 	case core.Limit != nil && r.isNext(core.Limit.Limit):
 		r.reject("LIMIT without FROM")
+	case hasAggregate(results) && (r.next == len(r.tokens) || r.isNext(r.tree.Semi)):
+		r.reject("aggregate without FROM")
 	}
 	return &Select{Columns: columns, Results: results, Subqueries: r.subqueries, Span: Span{Start: start, End: r.tokens[r.next-1].End()}}
+}
+
+// hasAggregate reports whether any result column of results holds an aggregate.
+func hasAggregate(results []ResultColumn) bool {
+	for _, rc := range results {
+		if rc.Value.Expression.HasAggregate() {
+			return true
+		}
+	}
+	return false
 }
 
 // existsSubquery e, EXISTS and SELECT and its clauses in parentheses, as [recognizer.selectOf] reads
@@ -1317,16 +1335,17 @@ var comparisons = map[token.Kind]Operator{
 }
 
 // condition e of a WHERE clause: two operands compared with one of the operators of [comparisons],
-// a column IS NULL or IS NOT NULL, or EXISTS and a subquery, as [recognizer.existsSubquery] reads it,
-// but in DO UPDATE. It gives the condition and its height as SQLite counts it. An
-// operand is a column, a literal, a parameter, a scalar subquery, or an expression, as
-// [recognizer.operand] reads it, and one of the two has a column.
+// a column, excluded.c, or count(*) IS NULL or IS NOT NULL, an IN or NOT IN condition, or EXISTS
+// and a subquery, as [recognizer.existsSubquery] reads it, but in DO UPDATE. It gives the condition
+// and its height as SQLite counts it. An operand is a column, a literal, a parameter, a scalar
+// subquery, or an expression, as [recognizer.operand] reads it, and at least one of the two has a
+// column or an aggregate.
 //
-// The condition tests the operand with a column, compared with the other, as [Condition] says: a
-// comparison with the tested operand on the right, as `5 < a`, is read by the operator swapped, `a >
-// 5`, with [Condition.ValueFirst] set; see [Condition] for why. Each operand is read in the order of
-// the text, with the same names for what is not supported on either side, and its ? have their
-// numbers in the order of the text.
+// The condition tests the operand with a column (or, where neither has one, with an aggregate),
+// compared with the other, as [Condition] says: a comparison with the tested operand on the right,
+// as `5 < a`, is read by the operator swapped, `a > 5`, with [Condition.ValueFirst] set; see
+// [Condition] for why. Each operand is read in the order of the text, with the same names for what
+// is not supported on either side, and its ? have their numbers in the order of the text.
 //
 // The next token is the first of e when it is called, since e follows WHERE or AND, and the first
 // token of the left operand of a condition is the first of the condition.
@@ -1364,11 +1383,11 @@ func (r *recognizer) condition(e ast.Expr) (Condition, int) {
 	r.accept(b)
 	left := r.operand(b.X)
 	r.take(b.Op)
-	if !left.hasColumn() && isValue(b.Y) {
+	if !left.hasColumnOrAggregate() && isValue(b.Y) {
 		r.reject("value compared with a value")
 	}
 	right := r.operand(b.Y)
-	if !left.hasColumn() && !right.hasColumn() {
+	if !left.hasColumnOrAggregate() && !right.hasColumnOrAggregate() {
 		// An expression without a column is a value, which the recognizer knows once it has read it.
 		panic(stop{&NotSupportedError{What: "value compared with a value", Offset: b.Y.Bounds().Start}})
 	}
@@ -1389,7 +1408,7 @@ func (r *recognizer) condition(e ast.Expr) (Condition, int) {
 	case right.column:
 		c.Column, c.Value = right.name, left.term
 		c.Operator, c.ValueFirst = op.Swapped(), true
-	case left.hasColumn():
+	case left.hasColumn() || !right.hasColumn() && left.hasAggregate():
 		c.Expression, c.Value = left.term.Expression, right.term
 	default:
 		c.Expression, c.Value = right.term.Expression, left.term
@@ -1398,18 +1417,18 @@ func (r *recognizer) condition(e ast.Expr) (Condition, int) {
 	return c, height
 }
 
-// inCondition e of a WHERE clause: an operand with a column, as [recognizer.operand] reads it, IN or
-// NOT IN, and a list of elements in parentheses, as [recognizer.inList] reads it. It gives the
-// condition and its height as SQLite counts it, as [inHeight] says. An operand without a column is not
-// supported, as "value before IN": the condition tests the operand before IN, as a comparison tests its
-// side with a column.
+// inCondition e of a WHERE clause: an operand with a column or an aggregate, as [recognizer.operand]
+// reads it, IN or NOT IN, and a list of elements in parentheses, as [recognizer.inList] reads it. It
+// gives the condition and its height as SQLite counts it, as [inHeight] says. An operand without a
+// column or an aggregate is not supported, as "value before IN": the condition tests the operand
+// before IN, as a comparison tests its side with a column or an aggregate.
 func (r *recognizer) inCondition(e *ast.InList) (Condition, int) {
 	r.accept(e)
 	if isValue(e.X) {
 		r.reject("value before IN")
 	}
 	x := r.operand(e.X)
-	if !x.hasColumn() {
+	if !x.hasColumnOrAggregate() {
 		panic(stop{&NotSupportedError{What: "value before IN", Offset: e.X.Bounds().Start}})
 	}
 	op, list, heights := r.inList(e, func(x ast.Expr) (Term, int) {
@@ -1480,7 +1499,7 @@ func (r *recognizer) inList(e *ast.InList, element func(ast.Expr) (Term, int)) (
 func inHeight(op Operator, x int, list []Term, heights []int) int {
 	height := x
 	for i, h := range heights {
-		if len(list) == 1 && !list[i].Expression.PerRow() {
+		if len(list) == 1 && !list[i].Expression.PerRow() && !list[i].Expression.HasAggregate() {
 			h++
 		}
 		height = max(height, h)
@@ -1504,6 +1523,16 @@ type comparand struct {
 // hasColumn reports whether the operand is a column or an expression with a column.
 func (c comparand) hasColumn() bool {
 	return c.column || c.term.Expression.HasColumn()
+}
+
+// hasAggregate reports whether the operand is an expression with an aggregate.
+func (c comparand) hasAggregate() bool {
+	return c.term.Expression.HasAggregate()
+}
+
+// hasColumnOrAggregate reports whether the operand has a column or an aggregate.
+func (c comparand) hasColumnOrAggregate() bool {
+	return c.hasColumn() || c.hasAggregate()
 }
 
 // operand e of a comparison: the bare name of a column, as [recognizer.conditionColumn] reads it, 1
@@ -1875,7 +1904,14 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 	}
 	var f Function
 	var argument place
-	switch name := asciiLower(dequote(c.Name)); name {
+	name := asciiLower(dequote(c.Name))
+	if !r.inDefault && isAggregateName(name, len(c.Args)) {
+		if name != "count" {
+			r.reject("aggregate other than count(*)")
+		}
+		return r.countStar(c, false, p)
+	}
+	switch name {
 	case "lower":
 		f, argument = FuncLower, inLower
 	case "hex":
@@ -1947,6 +1983,61 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 	return Expression{Kind: ExprCall, Function: f, Operands: []Expression{x}, Span: Span{Start: c.Name.Offset, End: c.RParen.End()}}, height + 1
 }
 
+// isAggregateName reports whether name, in ASCII lower case, is an aggregate function of SQLite,
+// with the number of arguments args: min and max are aggregates only with one argument (with two or
+// more they are scalar functions, and with zero arguments SQLite rejects them for the wrong number
+// of arguments).
+func isAggregateName(name string, args int) bool {
+	switch name {
+	case "count", "sum", "avg", "total", "group_concat", "string_agg":
+		return true
+	case "min", "max":
+		return args == 1
+	}
+	return false
+}
+
+// countStar recognizes count(*), or refuses unsupported forms of count() and count(*) in places
+// that do not take it. wholeResult is true when c is the whole expression of a result column of a
+// select list. Its height in SQLite is 1, and its parentheses count toward [maxParentheses].
+func (r *recognizer) countStar(c *ast.FuncCall, wholeResult bool, p place) (Expression, int) {
+	plain := c.Star.Present() && !c.Distinct.Present() && c.Filter == nil && c.Over == nil
+	if plain {
+		if r.inner.Present() {
+			r.reject("aggregate in a subquery")
+		}
+		if r.inResult && !wholeResult {
+			r.reject("count(*) as an operand")
+		}
+		if what := p.refusal("number"); what != "" {
+			r.reject(what)
+		}
+	}
+	r.accept(c)
+	name := r.name(c.Name)
+	if r.parentheses == maxParentheses {
+		r.reject("parentheses deeper than 100")
+	}
+	r.take(c.LParen)
+	r.parentheses++
+	if c.Distinct.Present() {
+		r.unexpected()
+	}
+	if !c.Star.Present() {
+		if len(c.Args) == 0 {
+			r.reject("count without *")
+		}
+		r.reject("count with an argument")
+	}
+	r.take(c.Star)
+	r.parentheses--
+	r.take(c.RParen)
+	if c.Filter != nil || c.Over != nil {
+		r.unexpected()
+	}
+	return Expression{Kind: ExprAggregate, Aggregate: AggCountStar, Name: name, Span: Span{Start: c.Name.Offset, End: c.RParen.End()}}, 1
+}
+
 // belowOne refuses the value v of a literal, at its span, as the length of randomblob, where it is
 // an integer below 1. SQLite gives one random byte for such a length.
 func belowOne(v Value, span Span) {
@@ -2009,15 +2100,22 @@ func isZero(e Expression) bool {
 	return false
 }
 
-// isCondition: a column IS NULL or IS NOT NULL, and its height as SQLite counts it: the column and
-// NULL are 1 deep, excluded.c 2, and IS one deeper. In DO UPDATE, the column can be excluded.c, which
-// is then the Expression of the condition.
+// isCondition: a column, excluded.c (in DO UPDATE), or count(*) IS NULL or IS NOT NULL, and its
+// height as SQLite counts it: the column, count(*), and NULL are 1 deep, excluded.c 2, and IS one
+// deeper. excluded.c and count(*) are the Expression of the condition; other aggregate forms are
+// refused with the same error as beside any other operator.
 func (r *recognizer) isCondition(e *ast.Is) (Condition, int) {
 	r.accept(e)
 	var c Condition
 	height := 2
 	if r.isExcluded(e.X) {
 		c.Expression, height = r.excludedColumn(e.X)
+		height++
+	} else if fn, ok := e.X.(*ast.FuncCall); ok && quotingName(fn.Name) == "" && isAggregateName(asciiLower(dequote(fn.Name)), len(fn.Args)) {
+		if asciiLower(dequote(fn.Name)) != "count" {
+			r.reject("aggregate other than count(*)")
+		}
+		c.Expression, height = r.countStar(fn, false, anywhere)
 		height++
 	} else {
 		switch e.X.(type) {
@@ -2120,11 +2218,27 @@ func (r *recognizer) resultColumn(rc *ast.ResultColumn, n int, before []Name) []
 func (r *recognizer) selectList(core *ast.SimpleSelect) ([]Name, []ResultColumn, int) {
 	var results []ResultColumn
 	height := 1
+	hasAgg := false
+	firstOther := ""
 	for i, rc := range core.Columns {
 		if i > 0 {
 			r.take(core.Commas[i-1])
 		}
 		res, h := r.result(rc)
+		if res.Value.Expression.Kind == ExprAggregate {
+			if firstOther != "" {
+				panic(stop{&NotSupportedError{What: firstOther, Offset: rc.Bounds().Start}})
+			}
+			hasAgg = true
+		} else {
+			what := besideAggregate(res)
+			if hasAgg {
+				panic(stop{&NotSupportedError{What: what, Offset: rc.Bounds().Start}})
+			}
+			if firstOther == "" {
+				firstOther = what
+			}
+		}
 		results = append(results, res)
 		height = max(height, h)
 	}
@@ -2139,6 +2253,19 @@ func (r *recognizer) selectList(core *ast.SimpleSelect) ([]Name, []ResultColumn,
 		columns = append(columns, rc.Column)
 	}
 	return columns, nil, height
+}
+
+// besideAggregate names what kind of non-aggregate result column rc is when it stands beside an
+// aggregate in a select list.
+func besideAggregate(rc ResultColumn) string {
+	switch {
+	case rc.Star:
+		return "* beside an aggregate"
+	case rc.Column != (Name{}) || rc.Value.Expression.HasColumn():
+		return "column beside an aggregate"
+	default:
+		return "value beside an aggregate"
+	}
 }
 
 // result column rc of a select list: * without the name of a table; the bare name of a column, or
@@ -2179,7 +2306,11 @@ func (r *recognizer) result(rc *ast.ResultColumn) (ResultColumn, int) {
 		inResult := r.inResult
 		r.inResult = true
 		r.accept(rc)
-		if x, h, ok := r.conditionValue(rc.Expr); ok {
+		if fc, ok := rc.Expr.(*ast.FuncCall); ok && quotingName(fc.Name) == "" && asciiLower(dequote(fc.Name)) == "count" {
+			var x Expression
+			x, height = r.countStar(fc, true, anywhere)
+			res.Value = Term{Expression: x, Span: spanOf(rc.Expr)}
+		} else if x, h, ok := r.conditionValue(rc.Expr); ok {
 			res.Value, height = Term{Expression: x, Span: spanOf(rc.Expr)}, h
 		} else if plainValue(rc.Expr) {
 			// SQLite reads a sign as an operator of its own, one deeper than its literal.

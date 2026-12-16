@@ -3065,9 +3065,11 @@ func (r *run) upsert(o *oracle, a *attempt, s *stmt.Insert, readOnly bool) strin
 // [pair.checkListed] judges a call of the differential test, with the engine that ran it, by its path:
 //
 //   - A refusal or an evaluation error of a text that SQLite does not prepare is wrong, since
-//     SQLite's errors come first, but for s4ql's refusals of a name before SQLite's `string or blob
-//     too big` of a name of a result column, and a select may not succeed. Another answer to such a
-//     text is compared with SQLite's error by its caller.
+//     SQLite's errors come first, but for s4ql's deliberate prepare-time refusals (a name in WHERE
+//     before SQLite's `string or blob too big` of a result-column name or `misuse of aggregate: ...`,
+//     and a second aggregate with a different name in WHERE before `misuse of aggregate: ...`), and
+//     a select may not succeed. Another answer to such a text is compared with SQLite's error by its
+//     caller.
 //   - Where the rules refuse it, as [stmttest.ArithmeticRefusals] and [stmttest.SelectListRefusals]
 //     say, the engine must refuse it with one of their refusals, and where they do not, it must not. A
 //     refusal comes before anything is computed, so a refused statement has no values of subqueries.
@@ -3115,12 +3117,18 @@ func (r *run) listed(o *oracle, a *attempt, s stmt.Statement, readOnly bool) str
 			// The caller compares no select of the select list that succeeded with SQLite.
 			return fmt.Sprintf("succeeds, and SQLite gives %v", sqliteText(r.t, se))
 		}
-		if !refusedOrFailed {
+		if refusals := prepareRefusals(r.t, o, s, args, readOnly, se.Message); len(refusals) > 0 {
+			if a.answer.err != "not supported" || !slices.Contains(refusals, a.answer.message) {
+				return fmt.Sprintf("gives %v (%q), and the rules %q", a.answer, a.answer.message, refusals)
+			}
+			if se.Message == "string or blob too big" {
+				y["reached: refused by a name before SQLite's error of a long name"]++
+			} else {
+				y["reached: refused before SQLite's aggregate misuse error"]++
+			}
 			return ""
 		}
-		if se.Message == "string or blob too big" && a.answer.err == "not supported" &&
-			slices.Contains(namedRefusals(slices.Concat(arithmeticRefusals(r.t, o, s, args, readOnly), listedRefusals(r.t, o, s, args))), a.answer.message) {
-			y["reached: refused by a name before SQLite's error of a long name"]++
+		if !refusedOrFailed {
 			return ""
 		}
 		return fmt.Sprintf("gives %q, and SQLite gives %v", a.answer.message, sqliteText(r.t, se))

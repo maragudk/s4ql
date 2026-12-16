@@ -8362,9 +8362,9 @@ func (p *pair) severalWalk(src string, supported bool, parts []stmt.Part, failed
 			}
 			if listedStatement(st) {
 				checkedListed = true
-				if want, refused := p.listedPrepare(text, st, boundArgs(a), o); want != "" {
-					if refused {
-						return i, outcome{}, fmt.Sprintf("s4ql gives %v, and the rules refuse %q with %q", got, text, want)
+				if want, refusals := p.listedPrepare(text, st, boundArgs(a), o); want != "" {
+					if len(refusals) > 0 {
+						return i, outcome{}, fmt.Sprintf("s4ql gives %v, and the rules refuse %q with one of %q", got, text, refusals)
 					}
 					if part.failed == "prepare" || part.err != want {
 						return i, outcome{}, fmt.Sprintf("s4ql gives %v, and the pinned build of SQLite fails at the statement %q with %q", got, text, want)
@@ -8391,9 +8391,9 @@ func (p *pair) severalWalk(src string, supported bool, parts []stmt.Part, failed
 				return i, outcome{}, fmt.Sprintf("s4ql gives %v, and runs the statement %q, whose check alone refuses it with %v", got, text, err)
 			}
 			if st != nil && listedStatement(st) && !checkedListed {
-				if want, refused := p.listedPrepare(text, st, boundArgs(a), o); want != "" {
-					if refused {
-						return i, outcome{}, fmt.Sprintf("s4ql gives %v, and the rules refuse %q with %q", got, text, want)
+				if want, refusals := p.listedPrepare(text, st, boundArgs(a), o); want != "" {
+					if len(refusals) > 0 {
+						return i, outcome{}, fmt.Sprintf("s4ql gives %v, and the rules refuse %q with one of %q", got, text, refusals)
 					}
 					return i, outcome{}, fmt.Sprintf("s4ql gives %v, and the pinned build of SQLite fails at the statement %q with %q", got, text, want)
 				}
@@ -8466,9 +8466,9 @@ func (p *pair) refusedAlone(src string, args []any, o runner) string {
 		return ""
 	case listedStatement(s):
 		bound := boundArgs(args)
-		if want, refused := p.listedPrepare(src, s, bound, o); want != "" {
-			if refused {
-				return want
+		if want, refusals := p.listedPrepare(src, s, bound, o); want != "" {
+			if len(refusals) > 0 {
+				return refusals[0]
 			}
 			return ""
 		}

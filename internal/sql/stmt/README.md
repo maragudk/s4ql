@@ -906,6 +906,29 @@ select_list_value += operand [NOT] IN ( operand { , operand } )
 
 Not supported, each at its first token unless the list says otherwise: `value before IN`, `empty IN list`, `subquery in an IN list`, and `IN as an operand`, from [the names of the checks](#names-of-the-checks); IN of a subquery as `IN of a subquery` and IN of a table or a table-valued function as `IN of a table`, both at the operand; a row value before IN or in the list, as `row value`; IN as the whole value of SET and of VALUES, as `IN`, in SET also in one pair of parentheses; and IN in parentheses otherwise, in the select list, around a condition of WHERE, in VALUES, and in two pairs in SET, as `parentheses`.
 
+### Aggregates (`count(*)`)
+
+Step 1 of aggregates supports `count(*)` as a whole result column of a SELECT from one table:
+
+```
+SELECT count(*) [AS alias] [, count(*) [AS alias]]... FROM table [WHERE condition [AND condition]...]
+```
+
+- `count` is a bare name or a name in double quotes, in any case of its ASCII letters, with `*` in parentheses and any spaces or comments inside. It is an `Expression` of `ExprAggregate`, with `Aggregate` set to `AggCountStar` and `Name` holding the function name as written. Its height is 1, and its parentheses count toward the limit of 100.
+- The select list holds one or more `count(*)` result columns, each with or without `AS alias`, in `Select.Results`. `Select.HasAggregate()` reports true.
+- An unaliased `count(*)` has its name in `ResultColumn.Text`, as SQLite names it: `count(*)`, `COUNT( * )`, `"count"(*)`, or `count(*) /* c */`. With `AS alias`, `ResultColumn.Alias` names it.
+- The statement takes every WHERE that a SELECT takes today.
+- Where SQLite itself refuses an aggregate with a prepare-time misuse error — in the WHERE of a SELECT, UPDATE, DELETE, or DO UPDATE, or in the SET of an UPDATE or DO UPDATE — the pass accepts `count(*)` as `ExprAggregate` so the engine gives SQLite's result code, extended code, and message (`misuse of aggregate function <Name>()` or `misuse of aggregate: <Name>()`). As an operand in WHERE or SET, `count(*)` is a number for type checks (`count(*) || 'a'` is `number in a concatenation`, and `lower(count(*))` is `number as an argument`).
+
+Not supported, each at its first token unless the list says otherwise:
+
+- `*`, a column (or an expression with a column), or a value without a column beside `count(*)` in the select list, as `* beside an aggregate`, `column beside an aggregate`, and `value beside an aggregate`.
+- `count()` as `count without *`, `count(x)` as `count with an argument`, `count(distinct x)` and `count(all x)` as `DISTINCT or ALL`, `FILTER` as `FILTER clause`, `OVER` as `OVER clause`, and every other aggregate (`sum`, `avg`, `total`, `group_concat`, `string_agg`, and 1-argument `min` and `max`) as `aggregate other than count(*)`. Zero-argument and two-or-more-argument `min` and `max` are not aggregates in SQLite and stay `function other than lower, hex, strftime, or randomblob`.
+- `count(*)` inside an expression, comparison, test for NULL, or IN in the select list, as `count(*) as an operand` (in parentheses, `(count(*))` stays `parentheses`).
+- `count(*)` in a subquery: in the select list of EXISTS or in the WHERE of any subquery as `aggregate in a subquery`, and in the select list of a scalar subquery as `result column other than a column or *`.
+- `count(*)` without FROM as `aggregate without FROM`, with ORDER BY as `ORDER BY with an aggregate`, and with LIMIT as `LIMIT with an aggregate`.
+- In VALUES, RETURNING, and DEFAULT, today's refusal of a function stays (`function call`, `result column other than a column or *`, and `function other than lower, hex, strftime, or randomblob`).
+
 ### Arithmetic
 
 ```
@@ -1436,6 +1459,17 @@ A test checks that every name the pass gives in any test is in these tables.
 | `WHERE of a conflict target` | The target of ON CONFLICT has a WHERE, which SQLite matches to a partial index, or to an index that is not partial. The offset is that of the WHERE. |
 | `second ON CONFLICT clause` | An insert has a second ON CONFLICT clause. SQLite takes the first clause whose target the row meets. The offset is that of the second ON. |
 | `assignment to a column of the conflict target` | The SET of DO UPDATE assigns to a column of the target of its ON CONFLICT, as Name.Fold compares names. SQLite changes the key of the row that the table holds, and gives `UNIQUE constraint failed` when the new key is that of another row. The offset is that of the column. |
+| `aggregate other than count(*)` | An expression or select list calls an aggregate function other than `count`: `sum`, `avg`, `total`, `group_concat`, `string_agg`, or `min` or `max` with one argument (except in DEFAULT, VALUES, and RETURNING). The offset is that of the name of the function. |
+| `count without *` | A call of `count` has no argument and no `*`, as in `count()`. SQLite reads `count()` as `count(*)`. The offset is that of the closing parenthesis. |
+| `count with an argument` | A call of `count` has one or more arguments, as in `count(v)` or `count(1)`. The offset is that of the first argument. |
+| `count(*) as an operand` | `count(*)` is an operand of an operator, a call, a comparison, IS, or IN in the select list, as in `select count(*) + 1 from t` or `select count(*) = 1 from t`. The offset is that of `count`. |
+| `aggregate in a subquery` | `count(*)` is in the select list of EXISTS or in the WHERE of a scalar subquery or EXISTS. The offset is that of `count`. |
+| `aggregate without FROM` | A select without FROM has `count(*)` in its select list, as in `select count(*)`. SQLite gives 1. The offset is the end of the statement or its semicolon. |
+| `ORDER BY with an aggregate` | A select with an aggregate in its select list has an ORDER BY clause. The offset is that of ORDER. |
+| `LIMIT with an aggregate` | A select with an aggregate in its select list has a LIMIT clause. The offset is that of LIMIT. |
+| `* beside an aggregate` | `*` and `count(*)` are in the same select list, as in `select count(*), * from t` or `select *, count(*) from t`. The offset is that of the later result column. |
+| `column beside an aggregate` | A column or an expression with a column and `count(*)` are in the same select list, as in `select count(*), v from t` or `select v, count(*) from t`. The offset is that of the later result column. |
+| `value beside an aggregate` | A literal, parameter, or expression without a column and `count(*)` are in the same select list, as in `select count(*), 1 from t` or `select 1, count(*) from t`. The offset is that of the later result column. |
 
 ### Names of fields
 

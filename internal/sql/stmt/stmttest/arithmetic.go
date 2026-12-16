@@ -368,6 +368,8 @@ func expressionClass(e stmt.Expression, columns []TableColumn, args []any) (stri
 			return "", []string{fmt.Sprintf("s4ql: not supported: column of type %v in arithmetic (at offset %v)", typ, e.Span.Start)}
 		}
 		return ColumnClass(typ), nil
+	case stmt.ExprAggregate:
+		return "integer", nil
 	case stmt.ExprNegate:
 		return expressionClass(e.Operands[0], columns, args)
 	}

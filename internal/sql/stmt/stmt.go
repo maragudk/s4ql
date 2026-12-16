@@ -250,6 +250,10 @@ func TypeOf(e Expression) Type {
 		case FuncRandomblob:
 			return TypeBlob
 		}
+	case ExprAggregate:
+		if e.Aggregate == AggCountStar {
+			return TypeInteger
+		}
 	}
 	return 0
 }
@@ -548,6 +552,12 @@ type Expression struct {
 	Table Name
 	// Function of [ExprCall], and 0 for every other kind.
 	Function Function
+	// Aggregate of [ExprAggregate], and 0 for every other kind.
+	Aggregate Aggregate
+	// Name of the aggregate function of [ExprAggregate], as the text writes it, bare or in double
+	// quotes, which SQLite prints in `misuse of aggregate function` and `misuse of aggregate`. The
+	// zero Name for every other kind.
+	Name Name
 	// Operator of [ExprCompare], one of [OpEqual] to [OpGreaterOrEqual], as it compares the left
 	// operand with the right one, of [ExprIsNull], [OpIsNull] or [OpIsNotNull], and of [ExprIn],
 	// [OpIn] or [OpNotIn]. 0 for every other kind.
@@ -606,13 +616,17 @@ const (
 	// 1 where the first equals one of the others, else NULL where it or one of the others is NULL,
 	// else 0; NOT IN gives 0 for 1, 1 for 0, and NULL for NULL.
 	ExprIn
+	// ExprAggregate is an aggregate function call, of its Aggregate, as in count(*).
+	ExprAggregate
 )
 
 // String of the kind: the operator as SQL writes it, such as + or - for both a negation and a
 // subtraction, or "value", "parameter", "column", "call", "excluded", "comparison", "IS NULL",
-// "EXISTS", or "IN", or "" for no kind.
+// "EXISTS", "IN", or "aggregate", or "" for no kind.
 func (k ExpressionKind) String() string {
 	switch k {
+	case ExprAggregate:
+		return "aggregate"
 	case ExprIn:
 		return "IN"
 	case ExprCompare:
@@ -681,6 +695,24 @@ func (f Function) String() string {
 	return ""
 }
 
+// Aggregate of an [ExprAggregate]. The zero value is no aggregate.
+type Aggregate int
+
+// The aggregates of an [ExprAggregate].
+const (
+	// AggCountStar is count(*), the number of rows.
+	AggCountStar Aggregate = iota + 1
+)
+
+// String of the aggregate as SQL writes it, such as count(*), or "" for no aggregate.
+func (a Aggregate) String() string {
+	switch a {
+	case AggCountStar:
+		return "count(*)"
+	}
+	return ""
+}
+
 // Present reports whether e is an expression, and not the zero Expression.
 func (e Expression) Present() bool {
 	return e.Kind != 0
@@ -720,6 +752,19 @@ func (e Expression) Random() bool {
 // statement: whether it has a column or calls randomblob.
 func (e Expression) PerRow() bool {
 	return e.HasColumn() || e.Random()
+}
+
+// HasAggregate reports whether a node of e is an aggregate, [ExprAggregate].
+func (e Expression) HasAggregate() bool {
+	if e.Kind == ExprAggregate {
+		return true
+	}
+	for _, o := range e.Operands {
+		if o.HasAggregate() {
+			return true
+		}
+	}
+	return false
 }
 
 // parameters of e: how many of its nodes are a parameter.
@@ -812,6 +857,16 @@ func (s *Select) Limited() bool {
 	return s.Limit.Value != nil || s.Limit.Parameter > 0
 }
 
+// HasAggregate reports whether the select list of the statement has an aggregate.
+func (s *Select) HasAggregate() bool {
+	for _, r := range s.Results {
+		if r.Value.Expression.HasAggregate() {
+			return true
+		}
+	}
+	return false
+}
+
 // ResultColumn of the select list of a [Select] whose list is in [Select.Results]: *, a column alone,
 // or a value, each but * with an optional alias. Exactly one of Star, Column, and Value is set.
 type ResultColumn struct {
@@ -854,9 +909,10 @@ type OrderColumn struct {
 }
 
 // Condition of a WHERE clause of a select, an update, a delete, or the DO UPDATE of a [Conflict]: a
-// column, or an expression with a column, compared with a value, which may be a scalar subquery or
-// an expression, or a column tested for NULL. In DO UPDATE, a column of the row that the insert
-// proposes, [ExprExcluded], is a column too, which the condition tests as an Expression.
+// column, or an expression with a column or an [ExprAggregate], compared with a value, which may be
+// a scalar subquery or an expression, or a column, excluded.c, or [ExprAggregate] tested for NULL.
+// In DO UPDATE, a column of the row that the insert proposes, [ExprExcluded], is a column too, which
+// the condition tests as an Expression.
 //
 // A condition always reads as Column, Operator, Value, whichever side of the operator the text
 // writes the column on: `5 < a` is the condition `a > 5`, with ValueFirst set. SQLite gives the two
@@ -864,28 +920,30 @@ type OrderColumn struct {
 // read every condition one way and never needs ValueFirst. The text's own order is kept for messages
 // and spans: in ValueFirst, and in the offsets of Column and of Value.
 //
-// The side that the condition tests is the side with a column. Where both sides have one, it is the
-// side that is a column alone, or the left side if neither is, so that Expression is present only
-// where neither side is a column alone. Where both sides are a column alone, the condition tests
-// the left one, and its Value is the right one, an [Expression] of [ExprColumn]. The two sides of a
-// comparison never are both without a column.
+// The side that the condition tests is the side with a column, or, where neither side has one, the
+// side with an aggregate. Where both sides have a column, it is the side that is a column alone, or
+// the left side if neither is, so that Expression is present only where neither side is a column
+// alone. Where both sides are a column alone, the condition tests the left one, and its Value is the
+// right one, an [Expression] of [ExprColumn]. The two sides of a comparison never are both without a
+// column or an aggregate.
 //
 // A condition of [OpExists] is EXISTS and a subquery, which its Value names by its Subquery, with no
 // Column and no Expression; it holds where the subquery gives a row. It stands in the WHERE of a
 // select, an update, or a delete, and not in a subquery or in DO UPDATE.
 //
 // A condition of [OpIn] or [OpNotIn] is IN or NOT IN of a list: it tests Column or Expression, the
-// operand before IN, which has a column, against the elements of List; its Value is the zero Term
-// and ValueFirst is not set. IN holds where the tested side equals an element; NOT IN holds where it
-// equals none and neither it nor an element is NULL.
+// operand before IN, which has a column or an aggregate, against the elements of List; its Value is
+// the zero Term and ValueFirst is not set. IN holds where the tested side equals an element; NOT IN
+// holds where it equals none and neither it nor an element is NULL.
 type Condition struct {
 	// Column that the condition tests, or the zero Name if Expression is present. Whether the table
 	// has it is not decided here.
 	Column Name
-	// Expression that the condition tests in place of Column: an operator or a call with a column, as
-	// in `a + 1 = 5` and `lower(a) = 'x'`, or in DO UPDATE excluded.c alone, as in `excluded.a = 5`
-	// and `excluded.a is null`, the one test for NULL with an Expression; or the zero Expression if
-	// the condition tests Column; see [Expression.Present].
+	// Expression that the condition tests in place of Column: an operator or a call with a column or
+	// an aggregate, as in `a + 1 = 5`, `lower(a) = 'x'`, and `count(*) + 1 = 2`, an [ExprAggregate]
+	// alone (also tested for NULL, as in `count(*) is null`), or in DO UPDATE excluded.c alone, as in
+	// `excluded.a = 5` and `excluded.a is null`; or the zero Expression if the condition tests
+	// Column; see [Expression.Present].
 	Expression Expression
 	// Operator of the condition, as it compares Column with Value. When ValueFirst is set, the text
 	// writes [Operator.Swapped] of it.

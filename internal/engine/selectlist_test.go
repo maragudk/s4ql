@@ -108,13 +108,14 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 	args := oracleArgs(c.Args)
 	_, isSelect := s.(*stmt.Select)
 	if se := o.prepare(t, c.Src); se != nil || len(args) != s.Parameters() {
-		if se != nil && se.Message == "string or blob too big" && len(args) == s.Parameters() {
-			if named := namedRefusals(slices.Concat(arithmeticRefusals(t, o, s, args, p.readOnly), listedRefusals(t, o, s, args))); len(named) > 0 {
-				// s4ql's refusals of a name of the WHERE come before a name of a result column longer than the
-				// length limit, which SQLite refuses as it prepares the statement.
+		if se != nil && len(args) == s.Parameters() {
+			if refusals := prepareRefusals(t, o, s, args, p.readOnly, se.Message); len(refusals) > 0 {
+				// s4ql's refusals of a name of the WHERE (before a result-column name over the
+				// length limit or SQLite's aggregate misuse error) and of a second aggregate with
+				// a different name in WHERE take precedence over SQLite's prepare error.
 				for _, a := range []answer{got, all} {
-					if a.err != "not supported" || !slices.Contains(named, a.message) {
-						return fmt.Sprintf("%q with the arguments %#v: the engine gives %v (%v), and the rules %q", c.Src, args, a, a.message, named)
+					if a.err != "not supported" || !slices.Contains(refusals, a.message) {
+						return fmt.Sprintf("%q with the arguments %#v: the engine gives %v (%v), and the rules %q", c.Src, args, a, a.message, refusals)
 					}
 				}
 				p.y.excused(excusedListedRefusal)
@@ -311,9 +312,33 @@ func listedRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any) []str
 	return stmttest.SelectListRefusals(name, columns, s, args, func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) })
 }
 
+// prepareRefusals gives the deliberate s4ql refusals that take precedence over SQLite's prepare
+// error message for the statement s on o: refusals of a name in WHERE (alias in WHERE or correlated
+// subquery) before SQLite's `string or blob too big` of a result-column name or `misuse of
+// aggregate: ...`, and the refusal of a second aggregate with a different name in WHERE before
+// SQLite's `misuse of aggregate: ...`.
+func prepareRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, readOnly bool, message string) []string {
+	t.Helper()
+	tooBigName := message == "string or blob too big"
+	aggMisuse := strings.HasPrefix(message, "misuse of aggregate: ")
+	if !tooBigName && !aggMisuse {
+		return nil
+	}
+	if named := namedRefusals(slices.Concat(arithmeticRefusals(t, o, s, args, readOnly), listedRefusals(t, o, s, args))); len(named) > 0 {
+		return named
+	}
+	if aggMisuse {
+		if refusal := stmttest.SecondAggregateRefusal(s); refusal != "" {
+			return []string{refusal}
+		}
+	}
+	return nil
+}
+
 // namedRefusals of refusals, as [listedRefusals] and [arithmeticRefusals] give them: those of a name,
-// an alias in the WHERE or a correlated name of a subquery, of EXISTS or scalar, which s4ql gives after SQLite's errors of names and before
-// SQLite's `string or blob too big` of a name of a result column.
+// an alias in the WHERE or a correlated name of a subquery, of EXISTS or scalar, which s4ql gives
+// after SQLite's errors of names and before SQLite's `string or blob too big` of a name of a result
+// column or `misuse of aggregate: ...`.
 func namedRefusals(refusals []string) []string {
 	return slices.DeleteFunc(refusals, func(r string) bool {
 		return !strings.Contains(r, ": alias in WHERE ") && !strings.Contains(r, ": correlated subquery ")
@@ -781,11 +806,16 @@ func (p *pair) listedExec(c stmttest.Call, f *stmt.Select, args []any, a answer,
 		if failure := p.checkAccess(f, args, queried); failure != "" {
 			return failure
 		}
+		if f.HasAggregate() && queried.access.Backward {
+			return "the engine ran an aggregate query backward"
+		}
 		access = *queried.access
 	}
 	directions := []bool{false, true}
 	if access.Delivered {
 		directions = []bool{access.Backward}
+	} else if f.HasAggregate() {
+		directions = []bool{false}
 	}
 	var why string
 	for _, backward := range directions {
@@ -961,6 +991,25 @@ func (p *pair) listedRows(c stmttest.Call, f *stmt.Select, args []any, a answer,
 	passingArgs := whereArgs
 	if rangeText != "" {
 		passing, passingArgs = rangeText+" and ("+where+") = 0", slices.Concat(rangeArgs, whereArgs)
+	}
+	if f.HasAggregate() {
+		if a.access.Backward {
+			return "the engine ran an aggregate query backward"
+		}
+		walked := o.unlimited(t, "select "+where+from+rangeText+read, slices.Concat(whereArgs, rangeArgs)...)
+		if walked.err != "" {
+			t.Fatalf("%q: the walk of the rows: %v", c.Src, walked.err)
+		}
+		for _, w := range walked.rows {
+			if w != "null" && w != "0" {
+				return p.listedGiven(c, a, rw, []string{w}, nil, -1, true)
+			}
+		}
+		want := o.unlimited(t, "select "+strings.Join(texts, ", ")+from+passing, slices.Concat(textArgs, passingArgs)...)
+		if want.err != "" {
+			t.Fatalf("%q: the aggregate row: %v", c.Src, want.err)
+		}
+		return p.listedGiven(c, a, rw, []string{"null"}, want.rows, -1, true)
 	}
 	if keys == nil {
 		// The WHERE and then the select list of each row, in the order of the access, as it is given.

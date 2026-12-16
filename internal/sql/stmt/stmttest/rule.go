@@ -605,6 +605,8 @@ func ExpressionText(e stmt.Expression, args []any) (string, []any) {
 	case stmt.ExprCall:
 		text, bound := ExpressionText(e.Operands[0], args)
 		return e.Function.String() + "(" + text + ")", bound
+	case stmt.ExprAggregate:
+		return e.Aggregate.String(), nil
 	case stmt.ExprValue:
 		return "?", []any{BoundValue(stmt.Term{Value: e.Value}, args)}
 	case stmt.ExprParameter:
