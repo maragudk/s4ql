@@ -607,10 +607,10 @@ func (g *Generator) withDefaultExpression(c *stmt.Column, e stmt.Expression, con
 	return slices.Insert(constraints, g.r.IntN(len(constraints)+1), write)
 }
 
-// isSpace reports whether c is a space as SQLite's tokenizer has them: a space, a tab, a line feed,
-// a form feed, or a carriage return.
+// isSpace reports whether c is one of SQLite's six ASCII whitespace bytes: space, tab, line feed,
+// vertical tab, form feed, or carriage return.
 func isSpace(c byte) bool {
-	return c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r'
+	return c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r'
 }
 
 // columnList of an insert of slice 5, with the gaps around it, before VALUES: none one time in three,

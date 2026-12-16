@@ -359,6 +359,72 @@ func TestEngine_in(t *testing.T) {
 		d.same()
 	})
 
+	t.Run("should match SQLite error precedence for single-element constant IN and NOT IN in SELECT, UPDATE, DELETE, and DO UPDATE", func(t *testing.T) {
+		for _, c := range []struct {
+			src  string
+			args []any
+		}{
+			// Constant single-element IN / NOT IN (including parameters and strftime) stops a pending error.
+			{"select 0 from a where count(*) in (hex('a')) and a = (select * from a)", nil},
+			{"select 0 from a where count(*) not in (hex('a')) and a = (select * from a)", nil},
+			{"select 0 from a where nosuch is null and a in (hex('a')) and a = (select * from a)", nil},
+			{"select 0 from a where lower(nosuch) in (hex('a')) and a = (select * from a)", nil},
+			{"select 0 from a where lower(nosuch) not in (hex('a')) and a = (select * from a)", nil},
+			{"select 0 from a where lower(nosuch) in (lower('A')) and a = (select * from a)", nil},
+			{"select 0 from a where lower(nosuch) in (strftime('%Y')) and a = (select * from a)", nil},
+			{"select 0 from a where lower(nosuch) in (hex(?)) and a = (select * from a)", []any{"x"}},
+			{"select 0 from a where lower(nosuch) in (lower(?)) and a = (select * from a)", []any{"x"}},
+			{"select 0 from a where lower(nosuch) in (strftime(?)) and a = (select * from a)", []any{"%Y"}},
+			{"select 0 from a where lower(nosuch) in (hex(lower(?))) and a = (select * from a)", []any{"x"}},
+			{"select 0 from a where count(*) in (hex(?)) and a = (select * from a)", []any{"x"}},
+			{"select 0 from a where count(*) in (lower('a' || ?)) and a = (select * from a)", []any{"x"}},
+			{"select 0 from a where count(*) in (strftime('%Y' || ?)) and a = (select * from a)", []any{"x"}},
+			{"select 0 from a where lower(nosuch) in (hex('a')) and nosuch2 is null", nil},
+			{"update a set b = 1 where count(*) in (hex('a')) and nosuch is null", nil},
+			{"update a set b = 1 where count(*) not in (hex('a')) and nosuch is null", nil},
+			{"update a set b = 1 where lower(nosuch) in (hex('a')) and nosuch2 is null", nil},
+			{"update a set b = 1 where lower(nosuch) not in (hex('a')) and nosuch2 is null", nil},
+			{"update a set b = 1 where lower(nosuch) in (hex(?)) and nosuch2 is null", []any{"x"}},
+			{"update a set b = 1 where lower(nosuch) in (strftime(?)) and nosuch2 is null", []any{"%Y"}},
+			{"delete from a where count(*) in (hex('a')) and nosuch is null", nil},
+			{"delete from a where count(*) not in (hex('a')) and nosuch is null", nil},
+			{"delete from a where lower(nosuch) in (hex('a')) and nosuch2 is null", nil},
+			{"delete from a where lower(nosuch) not in (hex('a')) and nosuch2 is null", nil},
+			{"delete from a where lower(nosuch) in (hex(?)) and nosuch2 is null", []any{"x"}},
+			{"delete from a where lower(nosuch) in (strftime(?)) and nosuch2 is null", []any{"%Y"}},
+			{"insert into a values (1, 2) on conflict (a) do update set b = 3 where lower(nosuch) in (hex('a')) and nosuch2 is null", nil},
+			{"insert into a values (1, 2) on conflict (a) do update set b = 3 where lower(nosuch) not in (hex(?)) and nosuch2 is null", []any{"x"}},
+			// Non-constant elements (randomblob, columns, aggregates) and multi-element lists do not stop a pending error.
+			{"select 0 from a where count(*) in (randomblob(1)) and a = (select * from a)", nil},
+			{"select 0 from a where count(*) in (hex(randomblob(1))) and a = (select * from a)", nil},
+			{"select 0 from a where count(*) in (hex(randomblob(?))) and a = (select * from a)", []any{int64(1)}},
+			{"select 0 from a where count(*) in (hex(b)) and a = (select * from a)", nil},
+			{"select 0 from a where count(*) in (lower('a' || b)) and a = (select * from a)", nil},
+			{"select 0 from a where count(*) in (hex('a'), lower('a')) and a = (select * from a)", nil},
+			{"select 0 from a where a in (lower(nosuch)) and a = (select * from a)", nil},
+			{"select 0 from a where lower(nosuch) in (randomblob(1)) and a = (select * from a)", nil},
+			{"select 0 from a where lower(nosuch) in (hex(randomblob(1))) and a = (select * from a)", nil},
+			{"select 0 from a where lower(nosuch) in (hex(b)) and a = (select * from a)", nil},
+			{"select 0 from a where lower(nosuch) in (hex(nosuch2)) and a = (select * from a)", nil},
+			{"select 0 from a where lower(nosuch) in (count(*)) and a = (select * from a)", nil},
+			{"select 0 from a where lower(nosuch) in (count(*))", nil},
+			{"update a set b = 1 where lower(nosuch) in (randomblob(1)) and nosuch2 is null", nil},
+			{"update a set b = 1 where lower(nosuch) in (hex(randomblob(1))) and nosuch2 is null", nil},
+			{"update a set b = 1 where lower(nosuch) in (hex(b)) and nosuch2 is null", nil},
+			{"update a set b = 1 where lower(nosuch) in (hex('a'), lower('a')) and nosuch2 is null", nil},
+			{"delete from a where lower(nosuch) in (randomblob(1)) and nosuch2 is null", nil},
+			{"delete from a where lower(nosuch) in (hex(b)) and nosuch2 is null", nil},
+			{"delete from a where lower(nosuch) in (hex('a'), lower('a')) and nosuch2 is null", nil},
+		} {
+			t.Run(c.src, func(t *testing.T) {
+				d := newDuo(t, 0, "create table a (a int primary key, b int) strict, without rowid")
+				got := d.run(c.src, c.args...)
+				is.True(t, got.got.err != "" && got.got.err != "not supported", c.src)
+				d.same()
+			})
+		}
+	})
+
 	t.Run("should refuse the forms of IN that are not supported, with their own messages", func(t *testing.T) {
 		d := newDuo(t, 0, inSetUp...)
 		for _, c := range []struct{ src, want string }{

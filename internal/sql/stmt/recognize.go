@@ -408,10 +408,10 @@ func holds(typ, of Type) bool {
 	return typ == of
 }
 
-// isSpace reports whether c is a space as SQLite's tokenizer has them: a space, a tab, a line feed,
-// a form feed, or a carriage return.
+// isSpace reports whether c is one of SQLite's six ASCII whitespace bytes: space, tab, line feed,
+// vertical tab, form feed, or carriage return.
 func isSpace(c byte) bool {
-	return c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r'
+	return c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r'
 }
 
 // takes reports whether a column of the type typ takes the value v by the exact types of an insert:
@@ -2489,14 +2489,41 @@ func (r *recognizer) createIndex(c *ast.CreateIndex) *CreateIndex {
 	if c.Where != nil && r.isNext(c.Where.Where) {
 		r.reject("partial index")
 	}
-	// SQLite keeps the text up to the token that ends the statement: the semicolon, or the end of the
-	// text.
+	// SQLite keeps the text up to the semicolon, or to the end of the text, and without a semicolon
+	// token still drops one final ';' byte, which turns a trailing comment /*; into an unclosed /*
+	// that SQLite cannot parse back when it reloads the schema.
 	end := len(r.src)
 	if r.tree.Semi.Present() {
 		end = r.tree.Semi.Offset
+	} else if r.src[end-1] == ';' {
+		end--
+		if offset, ok := trailingUnclosedComment(r.src, c.RParen.End(), end); ok {
+			panic(stop{&NotSupportedError{What: "comment /*; at the end of CREATE INDEX", Offset: offset}})
+		}
 	}
 	s.SQL = "CREATE INDEX " + r.src[s.Index.Offset:end]
 	return s
+}
+
+// trailingUnclosedComment reports whether dropping the final ';' byte of src at end leaves the last
+// token after from no longer a comment: when the last token was the three-byte comment /*;, dropping
+// ';' leaves /*, which SQLite tokenizes as / and *. When it does, it returns the start offset of
+// that comment and true.
+func trailingUnclosedComment(src string, from, end int) (int, bool) {
+	last := from
+	for pos := from; pos < len(src); {
+		_, n := token.Next(src[pos:])
+		if n == 0 {
+			break
+		}
+		last = pos
+		pos += n
+	}
+	kind, n := token.Next(src[last:end])
+	if kind != token.Comment || n != end-last {
+		return last, true
+	}
+	return 0, false
 }
 
 // indexColumn o of a CREATE INDEX, after the columns of seen, by their folds: the bare name of a

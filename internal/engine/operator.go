@@ -1866,6 +1866,13 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 			list := make([]condition, len(c.List))
 			for j, e := range c.List {
 				if arithmetic, ok := e.(*Arithmetic); ok {
+					// A single-element IN or NOT IN whose element is constant (no column, no
+					// randomblob, no aggregate; parameters and lower/hex/strftime of constants
+					// count as constant) is treated by SQLite as a comparison with a unary +,
+					// which ends the walk on a pending error before visiting the element.
+					if len(c.List) == 1 && !arithmetic.Expression.PerRow() && !arithmetic.Expression.HasAggregate() && n.pending != nil {
+						return nil, n.pending
+					}
 					if err := n.resolve(arithmetic.Expression); err != nil {
 						return nil, err
 					}
