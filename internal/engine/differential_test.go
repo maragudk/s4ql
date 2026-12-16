@@ -2779,6 +2779,9 @@ func (p *pair) reach(c stmttest.Call, got answer) {
 		// apart from the other kinds, also for an upsert and a statement with arithmetic.
 		p.reachComputed(c, s, got)
 		p.reachRandom(c, s, got)
+		if s == nil || !listedStatement(s) {
+			p.reachAggregate(c, s, got)
+		}
 	}
 	if insert, ok := s.(*stmt.Insert); p.y != nil && ok && insert.Conflict.Present() {
 		// What an upsert reaches is counted as an upsert, by [pair.reachUpsert].

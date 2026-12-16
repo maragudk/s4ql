@@ -1126,3 +1126,31 @@
 2	reached: delete with randomblob in WHERE: ok, with rows
 1	reached: delete with randomblob in WHERE: evaluation error: length of randomblob that is NULL or below 1
 101	reached: text with random that s4ql does not support
+# count(*) selects, aggregate misuse, and refused aggregate texts, each a third of its total on
+# 2026-12-16.
+45	reached: count(*): ok, 0 rows on an empty table
+54	reached: count(*): ok, 0 rows with WHERE filtering all rows
+10	reached: count(*): ok, some rows
+17	reached: count(*): ok, all rows without WHERE
+11	reached: count(*): ok, all rows with WHERE
+56	reached: count(*): by full table scan
+16	reached: count(*): by primary key get
+25	reached: count(*): by primary key range
+8	reached: count(*): by index equality
+5	reached: count(*): by index range
+26	reached: count(*): by no-row access
+21	reached: count(*): ok through Exec
+77	reached: count(*): ok with multiple count(*) columns
+102	reached: count(*): ok with alias
+109	reached: count(*): ok without alias
+22	reached: count(*): ok with EXISTS in WHERE
+20	reached: count(*): ok with scalar subquery in WHERE
+16	reached: count(*): evaluation error
+9	reached: count(*): evaluation error: division by zero
+2	reached: count(*): evaluation error: integer overflow
+3	reached: count(*): evaluation error: real result that is not finite
+8	reached: count(*): SQLite misuse of aggregate in WHERE
+11	reached: count(*): refused for alias in WHERE
+6	reached: count(*): refused for second aggregate with a different name in WHERE
+13	reached: aggregate misuse in non-aggregate statement: misuse of aggregate function
+49	reached: text with aggregate that s4ql does not support

@@ -222,3 +222,26 @@
 4	reached: insert that computes a default expression in a read-only transaction: fails with attempt to write a readonly database
 5	reached: update with randomblob in SET: ok, with rows
 2	reached: select with randomblob in WHERE: ok, with rows
+# count(*) selects, aggregate misuse, and refused aggregate texts in transactions, each a third of
+# its total on 2026-12-16.
+27	reached: count(*): ok, 0 rows on an empty table
+23	reached: count(*): ok, 0 rows with WHERE filtering all rows
+3	reached: count(*): ok, some rows
+4	reached: count(*): ok, all rows without WHERE
+3	reached: count(*): ok, all rows with WHERE
+26	reached: count(*): by full table scan
+7	reached: count(*): by primary key get
+9	reached: count(*): by primary key range
+3	reached: count(*): by index equality
+4	reached: count(*): by index range
+12	reached: count(*): by no-row access
+17	reached: count(*): ok in a write transaction after its own writes
+22	reached: count(*): ok in a write transaction before writes
+16	reached: count(*): ok in a read-only transaction
+9	reached: count(*): ok through Exec
+5	reached: count(*): evaluation error
+6	reached: count(*): refused for alias in WHERE
+2	reached: count(*): refused for second aggregate with a different name in WHERE
+1	reached: count(*): SQLite misuse of aggregate in WHERE
+5	reached: aggregate misuse in non-aggregate statement: misuse of aggregate function
+29	reached: text with aggregate that s4ql does not support

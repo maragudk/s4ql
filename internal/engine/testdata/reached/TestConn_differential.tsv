@@ -712,6 +712,7 @@ aggregates	11	=	excused: evaluation error that SQLite's result of its operator j
 aggregates	3	=	excused: subquery that found a second row, which s4ql fails
 aggregates	86	=	excused: the wrong number of arguments, checked against s4ql's rule
 aggregates	46	15	reached: WHERE run by every path on a table with an index
+aggregates	15	5	reached: aggregate misuse in non-aggregate statement: misuse of aggregate function
 aggregates	4	1	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
 aggregates	11	3	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
 aggregates	6	2	reached: arithmetic: constant expression that serves a bound of an index
@@ -733,6 +734,25 @@ aggregates	123	41	reached: changed both ways in a read-only transaction
 aggregates	12	4	reached: commit of a transaction whose update or delete changed rows
 aggregates	24	8	reached: commit of a transaction with a create index or a drop index
 aggregates	9	3	reached: commit of a transaction with an evaluation error
+aggregates	4	1	reached: count(*): SQLite misuse of aggregate in WHERE
+aggregates	79	26	reached: count(*): by full table scan
+aggregates	9	3	reached: count(*): by index equality
+aggregates	13	4	reached: count(*): by index range
+aggregates	37	12	reached: count(*): by no-row access
+aggregates	21	7	reached: count(*): by primary key get
+aggregates	28	9	reached: count(*): by primary key range
+aggregates	16	5	reached: count(*): evaluation error
+aggregates	48	16	reached: count(*): ok in a read-only transaction
+aggregates	52	17	reached: count(*): ok in a write transaction after its own writes
+aggregates	67	22	reached: count(*): ok in a write transaction before writes
+aggregates	29	9	reached: count(*): ok through Exec
+aggregates	82	27	reached: count(*): ok, 0 rows on an empty table
+aggregates	69	23	reached: count(*): ok, 0 rows with WHERE filtering all rows
+aggregates	11	3	reached: count(*): ok, all rows with WHERE
+aggregates	14	4	reached: count(*): ok, all rows without WHERE
+aggregates	11	3	reached: count(*): ok, some rows
+aggregates	18	6	reached: count(*): refused for alias in WHERE
+aggregates	7	2	reached: count(*): refused for second aggregate with a different name in WHERE
 aggregates	19	6	reached: create index attempt to write a readonly database
 aggregates	4	1	reached: delete with a value on the left attempt to write a readonly database in a read-only transaction
 aggregates	3	1	reached: delete with a value on the left ok, rows changed in a write transaction
@@ -756,6 +776,7 @@ aggregates	11	3	reached: statement that succeeded in a write transaction after a
 aggregates	3	1	reached: subquery that gave ErrSubqueryRows
 aggregates	31	10	reached: subquery whose value was NULL
 aggregates	12	4	reached: subquery whose value was that of its one row
+aggregates	89	29	reached: text with aggregate that s4ql does not support
 aggregates	3	1	reached: update with a value on the left attempt to write a readonly database in a read-only transaction
 aggregates	3	1	reached: update with a value on the left ok, rows changed in a write transaction
 aggregates	9	3	update attempt to write a readonly database

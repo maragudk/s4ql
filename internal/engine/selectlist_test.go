@@ -89,6 +89,7 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 	got, computed := run(i)
 	p.last = got
 	p.y.add(c.Src, got)
+	p.reachAggregate(c, s, got)
 	// The models of what a statement reaches know neither EXISTS nor the refusals of a select list,
 	// and [pair.listedOutcome] counts those.
 	if !hasExists(s) && len(listedRefusals(t, o, s, oracleArgs(c.Args))) == 0 {

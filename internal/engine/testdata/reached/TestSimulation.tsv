@@ -5,12 +5,28 @@
 # Do not edit a number by hand.
 default	437	145	NULL values in the log
 default	8419	2806	SQLite's error
+default	7	2	aggregate misuse in non-aggregate statements
 default	259	86	close and open
 default	2570	856	commits
 default	20	6	commits of an insert that computed a default expression
 default	586	195	commits of more than one statement
 default	1024	341	commits with a parameter
 default	4154	1384	committed writes
+default	45	15	count(*) selects by full table scan
+default	4	1	count(*) selects by index range
+default	17	5	count(*) selects by no-row access
+default	7	2	count(*) selects by primary key get
+default	15	5	count(*) selects by primary key range
+default	21	7	count(*) selects in a read-only transaction
+default	46	15	count(*) selects in a write transaction after its own writes
+default	10	3	count(*) selects refused for alias in WHERE
+default	5	1	count(*) selects that failed with an evaluation error
+default	15	5	count(*) selects that succeeded through Exec
+default	27	9	count(*) selects: 0 rows on an empty table
+default	42	14	count(*) selects: 0 rows with WHERE filtering all rows
+default	8	2	count(*) selects: all rows with WHERE
+default	9	3	count(*) selects: all rows without WHERE
+default	6	2	count(*) selects: some rows
 default	104	34	crash, then a copy of the cache
 default	92	30	crash, then an empty cache
 default	16	5	crash, then an empty cache, of a log with an index
@@ -184,6 +200,7 @@ default	66	22	texts of several statements that ran to their end of their own
 default	11	3	texts of several statements whose call did not return after a statement succeeded
 default	54	18	texts of several statements with a commit of each of two statements or more
 default	73	24	texts of several statements with one commit
+default	49	16	texts with aggregate that s4ql does not support
 default	2128	709	transactions committed
 default	88	29	transactions not committed
 default	802	267	transactions rolled back
@@ -1665,11 +1682,27 @@ default/computed	22	7	values of a default in the log
 default/computed	6	2	writes with arithmetic in the log
 default/aggregates	18	6	NULL values in the log
 default/aggregates	426	142	SQLite's error
+default/aggregates	7	2	aggregate misuse in non-aggregate statements
 default/aggregates	10	3	close and open
 default/aggregates	138	46	commits
 default/aggregates	42	14	commits of more than one statement
 default/aggregates	67	22	commits with a parameter
 default/aggregates	217	72	committed writes
+default/aggregates	45	15	count(*) selects by full table scan
+default/aggregates	4	1	count(*) selects by index range
+default/aggregates	17	5	count(*) selects by no-row access
+default/aggregates	7	2	count(*) selects by primary key get
+default/aggregates	15	5	count(*) selects by primary key range
+default/aggregates	21	7	count(*) selects in a read-only transaction
+default/aggregates	46	15	count(*) selects in a write transaction after its own writes
+default/aggregates	10	3	count(*) selects refused for alias in WHERE
+default/aggregates	5	1	count(*) selects that failed with an evaluation error
+default/aggregates	15	5	count(*) selects that succeeded through Exec
+default/aggregates	27	9	count(*) selects: 0 rows on an empty table
+default/aggregates	42	14	count(*) selects: 0 rows with WHERE filtering all rows
+default/aggregates	8	2	count(*) selects: all rows with WHERE
+default/aggregates	9	3	count(*) selects: all rows without WHERE
+default/aggregates	6	2	count(*) selects: some rows
 default/aggregates	7	2	crash, then a copy of the cache
 default/aggregates	3	1	crash, then an empty cache
 default/aggregates	20	6	create index: 1/1: index … already exists
@@ -1763,6 +1796,7 @@ default/aggregates	6	2	subqueries in a transaction: subquery whose value was tha
 default/aggregates	6	2	subqueries of their own: subquery whose value was NULL
 default/aggregates	3	1	subqueries of their own: subquery whose value was that of its one row
 default/aggregates	515	171	succeeded
+default/aggregates	49	16	texts with aggregate that s4ql does not support
 default/aggregates	160	53	transactions committed
 default/aggregates	8	2	transactions not committed
 default/aggregates	55	18	transactions rolled back
@@ -2205,11 +2239,30 @@ idle/transactions	105	35	updates and deletes with SQLite's error
 idle/transactions	5	1	updates read by an index
 hammer	1108	369	NULL values in the log
 hammer	22749	7583	SQLite's error
+hammer	24	8	aggregate misuse in non-aggregate statements
 hammer	5105	1701	commits
 hammer	35	11	commits of an insert that computed a default expression
 hammer	1213	404	commits of more than one statement
 hammer	2168	722	commits with a parameter
 hammer	8342	2780	committed writes
+hammer	156	52	count(*) selects by full table scan
+hammer	6	2	count(*) selects by index equality
+hammer	11	3	count(*) selects by index range
+hammer	51	17	count(*) selects by no-row access
+hammer	30	10	count(*) selects by primary key get
+hammer	75	25	count(*) selects by primary key range
+hammer	112	37	count(*) selects in a read-only transaction
+hammer	108	36	count(*) selects in a write transaction after its own writes
+hammer	25	8	count(*) selects refused for alias in WHERE
+hammer	9	3	count(*) selects refused for second aggregate with a different name in WHERE
+hammer	28	9	count(*) selects that failed with an evaluation error
+hammer	55	18	count(*) selects that succeeded through Exec
+hammer	16	5	count(*) selects with SQLite misuse of aggregate in WHERE
+hammer	96	32	count(*) selects: 0 rows on an empty table
+hammer	126	42	count(*) selects: 0 rows with WHERE filtering all rows
+hammer	41	13	count(*) selects: all rows with WHERE
+hammer	40	13	count(*) selects: all rows without WHERE
+hammer	26	8	count(*) selects: some rows
 hammer	557	185	create index: 1/1: index … already exists
 hammer	55	18	create index: 1/1: no such column: …
 hammer	828	276	create index: 1/1: no such table: …
@@ -2377,6 +2430,7 @@ hammer	93	31	texts of several statements that ran to their end in a transaction
 hammer	34	11	texts of several statements that ran to their end of their own
 hammer	29	9	texts of several statements with a commit of each of two statements or more
 hammer	63	21	texts of several statements with one commit
+hammer	169	56	texts with aggregate that s4ql does not support
 hammer	5345	1781	transactions committed
 hammer	258	86	transactions not committed
 hammer	1884	628	transactions rolled back
@@ -3854,10 +3908,29 @@ hammer/computed	86	28	values of a default in the log
 hammer/computed	31	10	writes with arithmetic in the log
 hammer/aggregates	84	28	NULL values in the log
 hammer/aggregates	1896	632	SQLite's error
+hammer/aggregates	24	8	aggregate misuse in non-aggregate statements
 hammer/aggregates	363	121	commits
 hammer/aggregates	95	31	commits of more than one statement
 hammer/aggregates	169	56	commits with a parameter
 hammer/aggregates	575	191	committed writes
+hammer/aggregates	156	52	count(*) selects by full table scan
+hammer/aggregates	6	2	count(*) selects by index equality
+hammer/aggregates	11	3	count(*) selects by index range
+hammer/aggregates	51	17	count(*) selects by no-row access
+hammer/aggregates	30	10	count(*) selects by primary key get
+hammer/aggregates	75	25	count(*) selects by primary key range
+hammer/aggregates	112	37	count(*) selects in a read-only transaction
+hammer/aggregates	108	36	count(*) selects in a write transaction after its own writes
+hammer/aggregates	25	8	count(*) selects refused for alias in WHERE
+hammer/aggregates	9	3	count(*) selects refused for second aggregate with a different name in WHERE
+hammer/aggregates	28	9	count(*) selects that failed with an evaluation error
+hammer/aggregates	55	18	count(*) selects that succeeded through Exec
+hammer/aggregates	16	5	count(*) selects with SQLite misuse of aggregate in WHERE
+hammer/aggregates	96	32	count(*) selects: 0 rows on an empty table
+hammer/aggregates	126	42	count(*) selects: 0 rows with WHERE filtering all rows
+hammer/aggregates	41	13	count(*) selects: all rows with WHERE
+hammer/aggregates	40	13	count(*) selects: all rows without WHERE
+hammer/aggregates	26	8	count(*) selects: some rows
 hammer/aggregates	84	28	create index: 1/1: index … already exists
 hammer/aggregates	4	1	create index: 1/1: no such column: …
 hammer/aggregates	101	33	create index: 1/1: no such table: …
@@ -3954,6 +4027,7 @@ hammer/aggregates	6	2	subqueries of the log: subquery whose value was NULL
 hammer/aggregates	5	1	subqueries of the log: subquery whose value was that of its one row
 hammer/aggregates	10	3	subqueries of their own: subquery whose value was NULL
 hammer/aggregates	1444	481	succeeded
+hammer/aggregates	169	56	texts with aggregate that s4ql does not support
 hammer/aggregates	587	195	transactions committed
 hammer/aggregates	29	9	transactions not committed
 hammer/aggregates	200	66	transactions rolled back

@@ -42,3 +42,37 @@ Added `count(*)` selects to the generated workload in `internal/sql/stmt/stmttes
   - `S4QL_RECOUNT=1 go test -count=1 -run '^TestConn_differential$' ./internal/engine/` (19.311s)
   - `S4QL_RECOUNT=1 go test -count=1 -run '^TestSimulation$' ./internal/engine/` (39.406s)
   - `cd internal/sqlite/crosscheck && S4QL_RECOUNT=1 go test -count=1 -run '^TestGenerated$' ./drivercheck/` (44.528s)
+
+## Step 2: Required kinds
+
+Counted and required `count(*)` outcomes across all four generated checks (`TestDifferential`, `TestConn_differential`, `TestSimulation`, and `TestGenerated` in `drivercheck`), chosen from the branches of `aggregate`, `buildQuery`, `Conn.queryIn`, `stmt`, and the driver.
+
+### Kinds chosen and why
+
+Every kind maps directly to a code branch:
+- **Row-count outcomes (`aggregate.rows`)**: `0 rows on an empty table`, `0 rows with WHERE filtering all rows`, `some rows` (`0 < n < total`), `all rows without WHERE`, and `all rows with WHERE`.
+- **Access branches (`buildQuery` / `ordered` / `scan`)**: `full table scan`, `primary key get`, `primary key range`, `index equality`, `index range`, and `no-row access`.
+- **Execution paths & select-list shapes (`resultRows`, driver)**: through `Exec`, `Query`, and `QueryRow` (driver); multiple `count(*)` columns; with and without aliases; with `EXISTS` and scalar subqueries in `WHERE`.
+- **Transactions (`Conn.queryIn`)**: in a write transaction after its own writes (`p.wrote` in `TestConn_differential`, prior succeeded write in `a.tx.stmts` in `TestSimulation`, `p.tx.written` in `drivercheck`), in a write transaction before writes, and in a read-only transaction.
+- **Errors and refusals (`aggregate.rows`, `resolver`, `stmt`)**: evaluation errors in `WHERE` (overall, and division by zero, integer overflow, and real result not finite in `TestDifferential`), `SQLite misuse of aggregate in WHERE`, `refused for alias in WHERE`, `refused for second aggregate with a different name in WHERE`, `aggregate misuse in non-aggregate statement: misuse of aggregate function`, and `text with aggregate that s4ql does not support`.
+
+### What changed
+
+- `internal/engine/aggregate_test.go`: added `aggregateAccessKind`, `aggregateCountBucket`, `hasAggregateIn`, `isAggregateRefusedText`, and `pair.reachAggregate`.
+- `internal/engine/selectlist_test.go` and `internal/engine/differential_test.go`: wired `pair.reachAggregate` in `checkListed` and in `pair.reach` (guarded by `s == nil || !listedStatement(s)`) so every aggregate, misuse, and refused text is counted once.
+- `internal/engine/simulation_test.go`: counted the five row-count buckets in `run.listed` against the snapshot oracle and access/transaction/error/refusal kinds in `tallyOf`.
+- `internal/sqlite/crosscheck/drivercheck/drivercheck_test.go` and `selectlist_test.go`: added `transaction.written` (without altering existing `transaction.wrote`), counted aggregate outcomes in `listedRun`, `listedOutcome`, `listedSelect`, and `pair.reach`.
+- Added 26 required kinds to `TestDifferential.kinds`, 21 to `TestConn_differential.kinds`, 20 to `TestSimulation.kinds`, and 26 to `TestGenerated.kinds` (each floor set to `floor(total / 3)`), and recounted all four `.tsv` files.
+
+### What failed and how it was fixed
+
+- **Initial refused-text matcher missed formatted `AggregateRefused` texts**:
+  - Command: `cd internal/sqlite/crosscheck && S4QL_RECOUNT=1 go test -count=1 -run '^TestGenerated$' ./drivercheck/`
+  - Error: `no run reaches "reached: text with aggregate that s4ql does not support", which is required, three times: the runs reach it aggregates 1 times`.
+  - Cause: `reachAggregate` initially checked `slices.Contains(stmttest.AggregateRefused, c.Src)`, which only matched the 1 form without `%[1]v`/`%[2]v` (`select count(*)`), missing all 35 formatted texts.
+  - Fix: replaced with `isAggregateRefusedText(src)` checking lowercased aggregate function call prefixes (`count(`, `sum(`, `avg(`, `min(`, `max(`, `total(`, `group_concat(`). Counts rose from 1-4 to 147 (`TestDifferential`), 89 (`TestConn_differential`), 218 (`TestSimulation`), and 72 (`TestGenerated`), with zero matches in any other profile.
+
+### Validation
+
+- All four recounts passed with zero existing-profile leakage: `TestDifferential` (69.468s), `TestConn_differential` (31.049s), `TestSimulation` (47.937s), `TestGenerated` (51.257s).
+- Verified all four checks pass without `S4QL_RECOUNT=1` against the final `floor(total / 3)` `.kinds` floors.

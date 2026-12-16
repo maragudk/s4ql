@@ -4448,8 +4448,8 @@ selectlist	35	11	reached: listed: EXISTS failed before any row
 selectlist	476	158	reached: listed: EXISTS gave 0
 selectlist	300	100	reached: listed: EXISTS gave 1
 selectlist	557	185	reached: listed: SQLite's error when it prepares the text
-selectlist	15	5	reached: listed: a failure at a later row
-selectlist	53	17	reached: listed: a failure at the first row
+selectlist	14	4	reached: listed: a failure at a later row
+selectlist	54	18	reached: listed: a failure at the first row
 selectlist	9	3	reached: listed: a key of the sort failed
 selectlist	145	48	reached: listed: a prepared statement run again
 selectlist	5	1	reached: listed: a scalar subquery failed before any row
@@ -4975,6 +4975,7 @@ aggregates	23	7	reached: WHERE that tests a column more than once ok
 aggregates	3	1	reached: WHERE with a value of another type a value of another type
 aggregates	11	3	reached: WHERE with arguments that s4ql refuses not supported
 aggregates	13	4	reached: WHERE with arguments that s4ql refuses wrong number of arguments
+aggregates	10	3	reached: aggregate misuse in non-aggregate statement: misuse of aggregate function
 aggregates	3	1	reached: argument NULL as *[]uint8
 aggregates	4	1	reached: argument NULL as *float64
 aggregates	5	1	reached: argument NULL as *int64
@@ -5003,6 +5004,30 @@ aggregates	3	1	reached: comparison with literal empty text ok
 aggregates	15	5	reached: comparison with literal integer ok
 aggregates	12	4	reached: comparison with literal real ok
 aggregates	14	4	reached: comparison with literal text ok
+aggregates	5	1	reached: count(*): SQLite misuse of aggregate in WHERE
+aggregates	79	26	reached: count(*): by full table scan
+aggregates	7	2	reached: count(*): by index equality
+aggregates	9	3	reached: count(*): by index range
+aggregates	36	12	reached: count(*): by no-row access
+aggregates	13	4	reached: count(*): by primary key get
+aggregates	34	11	reached: count(*): by primary key range
+aggregates	15	5	reached: count(*): evaluation error
+aggregates	38	12	reached: count(*): ok in a read-only transaction
+aggregates	28	9	reached: count(*): ok in a write transaction after its own writes
+aggregates	37	12	reached: count(*): ok in a write transaction before writes
+aggregates	21	7	reached: count(*): ok through Exec
+aggregates	133	44	reached: count(*): ok through Query
+aggregates	24	8	reached: count(*): ok through QueryRow
+aggregates	117	39	reached: count(*): ok with alias
+aggregates	93	31	reached: count(*): ok with multiple count(*) columns
+aggregates	122	40	reached: count(*): ok without alias
+aggregates	73	24	reached: count(*): ok, 0 rows on an empty table
+aggregates	55	18	reached: count(*): ok, 0 rows with WHERE filtering all rows
+aggregates	13	4	reached: count(*): ok, all rows with WHERE
+aggregates	24	8	reached: count(*): ok, all rows without WHERE
+aggregates	13	4	reached: count(*): ok, some rows
+aggregates	8	2	reached: count(*): refused for alias in WHERE
+aggregates	6	2	reached: count(*): refused for second aggregate with a different name in WHERE
 aggregates	9	3	reached: delete with WHERE attempt to write a readonly database
 aggregates	41	13	reached: delete with WHERE ok, no row found
 aggregates	7	2	reached: delete with WHERE ok, rows changed
@@ -5083,6 +5108,7 @@ aggregates	18	6	reached: subquery that finds no row
 aggregates	11	3	reached: subquery whose first row has a value
 aggregates	3	1	reached: table read back after an evaluation error of an update or a delete, outside a transaction
 aggregates	239	79	reached: table read back after an update or a delete
+aggregates	72	24	reached: text with aggregate that s4ql does not support
 aggregates	5	1	reached: update WHERE that reads a get of one key ok, rows changed
 aggregates	3	1	reached: update WHERE that reads no row ok, no row found
 aggregates	3	1	reached: update WHERE with a value of another type a value of another type

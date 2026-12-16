@@ -3154,6 +3154,17 @@ func (r *run) listed(o *oracle, a *attempt, s stmt.Statement, readOnly bool) str
 	if why := p.listedOutcome(c, s, args, a.answer, r.computed(a), false); why != "" {
 		return fmt.Sprintf("with the arguments %#v, on an engine that reads by %v, gives %v (%q), and %v", args, r.way(a), a.answer, a.answer.message, why)
 	}
+	if sel, ok := s.(*stmt.Select); ok && sel.HasAggregate() && a.state == succeeded && a.query && len(a.answer.rows) == 1 {
+		first, _, _ := strings.Cut(a.answer.rows[0], ",")
+		if n, err := strconv.ParseInt(first, 10, 64); err == nil {
+			table, _ := o.columns(r.t, sel.Table.Value)
+			if totalAns := o.unlimited(r.t, "select count(*) from "+stmttest.Quote(table)); totalAns.err == "" && len(totalAns.rows) == 1 {
+				if total, err := strconv.ParseInt(totalAns.rows[0], 10, 64); err == nil {
+					r.event("count(*) selects: " + aggregateCountBucket(n, total, sel.Where != nil))
+				}
+			}
+		}
+	}
 	return ""
 }
 
@@ -3738,6 +3749,52 @@ func tallyOf(s simulation) map[string]int {
 			case a.typeRefused:
 				counts[what+" refused for the type"]++
 			}
+		}
+		if sel, ok := s.(*stmt.Select); ok && sel.HasAggregate() {
+			switch {
+			case a.state == succeeded:
+				if a.query {
+					if a.answer.access != nil {
+						counts["count(*) selects by "+aggregateAccessKind(*a.answer.access)]++
+					}
+				} else {
+					counts["count(*) selects that succeeded through Exec"]++
+				}
+				if a.tx != nil {
+					if a.tx.readOnly {
+						counts["count(*) selects in a read-only transaction"]++
+					} else {
+						wroteBefore := false
+						for _, prev := range a.tx.stmts {
+							if prev == a {
+								break
+							}
+							if prev.write && prev.state == succeeded && !prev.nothing {
+								wroteBefore = true
+								break
+							}
+						}
+						if wroteBefore {
+							counts["count(*) selects in a write transaction after its own writes"]++
+						}
+					}
+				}
+			case a.answer.eval != nil:
+				counts["count(*) selects that failed with an evaluation error"]++
+			case a.state == sqliteFailed && strings.Contains(a.answer.err, "misuse of aggregate:"):
+				counts["count(*) selects with SQLite misuse of aggregate in WHERE"]++
+			case a.state == skipped && a.answer.err == "not supported":
+				switch {
+				case strings.Contains(a.answer.message, ": second aggregate with a different name in WHERE"):
+					counts["count(*) selects refused for second aggregate with a different name in WHERE"]++
+				case strings.Contains(a.answer.message, ": alias in WHERE "):
+					counts["count(*) selects refused for alias in WHERE"]++
+				}
+			}
+		} else if s == nil && a.state == skipped && a.answer.err == "not supported" && isAggregateRefusedText(a.src) {
+			counts["texts with aggregate that s4ql does not support"]++
+		} else if hasAggregateIn(s) && a.state == sqliteFailed && strings.Contains(a.answer.err, "misuse of aggregate function") {
+			counts["aggregate misuse in non-aggregate statements"]++
 		}
 		if hasValueFirst(s) {
 			counts["statements with a value on the left"]++

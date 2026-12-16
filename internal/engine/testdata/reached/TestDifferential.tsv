@@ -6337,6 +6337,7 @@ aggregates	55	18	reached: WHERE with a value on the left run by every path on a 
 aggregates	7	2	reached: WHERE with an argument that no column holds not supported
 aggregates	4	1	reached: WHERE with contradicting conditions ok
 aggregates	12	4	reached: WHERE with the wrong number of arguments wrong number of arguments
+aggregates	39	13	reached: aggregate misuse in non-aggregate statement: misuse of aggregate function
 aggregates	117	39	reached: argument []uint8
 aggregates	23	7	reached: argument empty []byte
 aggregates	26	8	reached: argument empty string
@@ -6432,6 +6433,30 @@ aggregates	62	20	reached: comparison with literal integer ok
 aggregates	7	2	reached: comparison with literal real -0.0 ok
 aggregates	40	13	reached: comparison with literal real ok
 aggregates	36	12	reached: comparison with literal text ok
+aggregates	24	8	reached: count(*): SQLite misuse of aggregate in WHERE
+aggregates	169	56	reached: count(*): by full table scan
+aggregates	26	8	reached: count(*): by index equality
+aggregates	17	5	reached: count(*): by index range
+aggregates	80	26	reached: count(*): by no-row access
+aggregates	48	16	reached: count(*): by primary key get
+aggregates	77	25	reached: count(*): by primary key range
+aggregates	49	16	reached: count(*): evaluation error
+aggregates	28	9	reached: count(*): evaluation error: division by zero
+aggregates	7	2	reached: count(*): evaluation error: integer overflow
+aggregates	10	3	reached: count(*): evaluation error: real result that is not finite
+aggregates	63	21	reached: count(*): ok through Exec
+aggregates	67	22	reached: count(*): ok with EXISTS in WHERE
+aggregates	308	102	reached: count(*): ok with alias
+aggregates	232	77	reached: count(*): ok with multiple count(*) columns
+aggregates	60	20	reached: count(*): ok with scalar subquery in WHERE
+aggregates	329	109	reached: count(*): ok without alias
+aggregates	137	45	reached: count(*): ok, 0 rows on an empty table
+aggregates	164	54	reached: count(*): ok, 0 rows with WHERE filtering all rows
+aggregates	33	11	reached: count(*): ok, all rows with WHERE
+aggregates	53	17	reached: count(*): ok, all rows without WHERE
+aggregates	30	10	reached: count(*): ok, some rows
+aggregates	34	11	reached: count(*): refused for alias in WHERE
+aggregates	20	6	reached: count(*): refused for second aggregate with a different name in WHERE
 aggregates	62	20	reached: create index already exists
 aggregates	19	6	reached: create index no such column
 aggregates	26	8	reached: create index no such table
@@ -6605,6 +6630,7 @@ aggregates	6	2	reached: text with a column in WHERE of a update, no such column
 aggregates	19	6	reached: text with a column in WHERE of a update, ok
 aggregates	5	1	reached: text with a column in a subquery of a select, ok
 aggregates	4	1	reached: text with a column in a subquery of a update, ok
+aggregates	147	49	reached: text with aggregate that s4ql does not support
 aggregates	46	15	reached: text with random that s4ql does not support
 aggregates	9	3	reached: text without a column in SET of a update, not supported
 aggregates	16	5	reached: text without a column in SET of a update, ok

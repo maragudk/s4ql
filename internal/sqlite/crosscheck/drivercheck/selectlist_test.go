@@ -137,18 +137,31 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 	}
 	bound := boundArgs(args)
 	if want, refusals := p.listedPrepare(src, s, bound, o); want != "" {
+		sel, isSelect := s.(*stmt.Select)
+		agg := isSelect && sel.HasAggregate()
 		if len(refusals) > 0 {
 			if r.failed != before || !slices.Contains(refusals, r.err) {
 				return fmt.Sprintf("the rules refuse it with one of %q", refusals)
 			}
 			p.y.excused(excusedListedRefusal)
 			p.y.reached("listed: refused by the rules")
+			if agg {
+				switch {
+				case strings.Contains(r.err, ": second aggregate with a different name in WHERE"):
+					p.y.reached("count(*): refused for second aggregate with a different name in WHERE")
+				case strings.Contains(r.err, ": alias in WHERE "):
+					p.y.reached("count(*): refused for alias in WHERE")
+				}
+			}
 			return ""
 		}
 		if r.failed != before || r.err != want {
 			return fmt.Sprintf("the pinned build of SQLite gives %q when it prepares the text", want)
 		}
 		p.y.reached("listed: SQLite's error when it prepares the text")
+		if agg && strings.Contains(r.err, "misuse of aggregate:") {
+			p.y.reached("count(*): SQLite misuse of aggregate in WHERE")
+		}
 		return ""
 	}
 	refusals := p.listedRefusals(src, s, bound, o)
@@ -349,6 +362,8 @@ func (p *pair) listedOutcome(src string, c call, s stmt.Statement, args, raw []a
 	tb := p.tb
 	tb.Helper()
 	before, _ := stages(c)
+	origSel, origIsSelect := s.(*stmt.Select)
+	agg := origIsSelect && origSel.HasAggregate()
 	walk := p.walkQuery(o)
 	f, err := stmttest.ConstantFailure(s, args, defaultLengthLimit, walk)
 	is.NotError(tb, err)
@@ -357,6 +372,9 @@ func (p *pair) listedOutcome(src string, c call, s stmt.Statement, args, raw []a
 			return fmt.Sprintf("by the rules of order an expression without a column fails first, %v", f)
 		}
 		p.y.reached("listed: an expression without a column failed first")
+		if agg {
+			p.y.reached("count(*): evaluation error")
+		}
 		return ""
 	}
 	if sel, ok := s.(*stmt.Select); ok && sel.Limited() && stmttest.BoundValue(sel.Limit, args) == int64(0) {
@@ -386,6 +404,9 @@ func (p *pair) listedOutcome(src string, c call, s stmt.Statement, args, raw []a
 					return fmt.Sprintf("subquery %v fails, and the error %v", j+1, why)
 				}
 				p.y.reached("listed: loose, a scalar subquery failed by its own WHERE")
+				if agg {
+					p.y.reached("count(*): evaluation error")
+				}
 				return ""
 			}
 			term, many, known := p.scalarOf(q, args, o)
@@ -398,6 +419,9 @@ func (p *pair) listedOutcome(src string, c call, s stmt.Statement, args, raw []a
 					return fmt.Sprintf("by the rules subquery %v fails first, as it finds two rows", j+1)
 				}
 				p.y.reached("listed: a scalar subquery failed before any row")
+				if agg {
+					p.y.reached("count(*): evaluation error")
+				}
 				return ""
 			}
 			terms[j] = term
@@ -409,6 +433,9 @@ func (p *pair) listedOutcome(src string, c call, s stmt.Statement, args, raw []a
 				return fmt.Sprintf("by the rules of order subquery %v fails first, %v", j+1, f)
 			}
 			p.y.reached("listed: EXISTS failed before any row")
+			if agg {
+				p.y.reached("count(*): evaluation error")
+			}
 			return ""
 		}
 		terms[j] = stmt.Term{Value: stmt.Integer(map[bool]int64{false: 0, true: 1}[found])}
@@ -417,7 +444,7 @@ func (p *pair) listedOutcome(src string, c call, s stmt.Statement, args, raw []a
 	key := p.listedPrimaryKey(s, o)
 	flat := stmttest.Flatten(s, terms, key)
 	if sel, ok := flat.(*stmt.Select); ok {
-		return p.listedSelect(src, c, sel, args, raw, r, o)
+		return p.listedSelect(src, c, sel, args, raw, r, o, len(where) > 0)
 	}
 	return p.listedWrite(src, c, s, flat, terms, key, args, raw, r, o)
 }
@@ -663,7 +690,7 @@ func (p *pair) listedColumns(src string, c call, args, raw []any, r outcome, o r
 // The rows that come before a failure, or all of them, must be SQLite's, in that order, each with
 // its values of their Go types, and the failure the first that the walk finds, as
 // [pair.listedGiven] says. A select without FROM gives its one row so.
-func (p *pair) listedSelect(src string, c call, f *stmt.Select, args, raw []any, r outcome, o runner) string {
+func (p *pair) listedSelect(src string, c call, f *stmt.Select, args, raw []any, r outcome, o runner, hasWhere bool) string {
 	tb := p.tb
 	tb.Helper()
 	limit := int64(-1)
@@ -782,9 +809,12 @@ func (p *pair) listedSelect(src string, c call, f *stmt.Select, args, raw []any,
 			is.NotError(tb, err)
 			codes := []string{"null"}
 			var want outcome
+			var matched int64
 			failed := false
 			for _, w := range walked {
-				if w != "null" && w != "0" {
+				if w == "0" {
+					matched++
+				} else if w != "null" {
 					codes, failed = []string{w}, true
 					break
 				}
@@ -793,6 +823,44 @@ func (p *pair) listedSelect(src string, c call, f *stmt.Select, args, raw []any,
 				want = run(tb, o, callQuery, "select "+strings.Join(texts, ", ")+from+passing, [][]any{slices.Concat(textArgs, passingArgs)}, mattnText)
 			}
 			kind, why = p.listedGiven(src, c, args, raw, r, rw, codes, want, -1, o)
+			if why == "" {
+				if failed {
+					p.y.reached("count(*): evaluation error")
+				} else {
+					var total int64
+					is.NotError(tb, o.QueryRowContext(tb.Context(), "select count(*)"+from).Scan(&total))
+					p.y.reached("count(*): ok, " + aggregateCountBucket(matched, total, hasWhere))
+					p.y.reached("count(*): by " + aggregateAccessKind(a))
+					switch c {
+					case callQueryRow:
+						p.y.reached("count(*): ok through QueryRow")
+					case callExec, callExecArgument, callPrepareExec, callPrepareExecRuns, callStmtExec:
+						p.y.reached("count(*): ok through Exec")
+					default:
+						p.y.reached("count(*): ok through Query")
+					}
+					if len(f.Results) > 1 {
+						p.y.reached("count(*): ok with multiple count(*) columns")
+					}
+					if slices.ContainsFunc(f.Results, func(rc stmt.ResultColumn) bool { return rc.Alias.Raw != "" }) {
+						p.y.reached("count(*): ok with alias")
+					}
+					if slices.ContainsFunc(f.Results, func(rc stmt.ResultColumn) bool { return rc.Alias.Raw == "" }) {
+						p.y.reached("count(*): ok without alias")
+					}
+					_, inTransaction := o.(inTx)
+					if p.tx != nil && (inTransaction || p.pinned) {
+						switch {
+						case p.tx.readOnly:
+							p.y.reached("count(*): ok in a read-only transaction")
+						case p.tx.written:
+							p.y.reached("count(*): ok in a write transaction after its own writes")
+						default:
+							p.y.reached("count(*): ok in a write transaction before writes")
+						}
+					}
+				}
+			}
 		} else if keys == nil {
 			// The WHERE and then the select list of each row, in the order of the access, as it is given.
 			walked, err := walk("select "+where+", "+results+from+rangeText+read, slices.Concat(whereArgs, resultArgs, rangeArgs))
@@ -1136,4 +1204,77 @@ func TestPair_selectList(t *testing.T) {
 			is.True(t, strings.Contains(why, "the rules refuse it with one of"), fmt.Sprint(src, ": ", why))
 		}
 	})
+}
+
+// isAggregateRefusedText reports whether src is a refused text with an aggregate function call,
+// matching the forms in [stmttest.AggregateRefused].
+func isAggregateRefusedText(src string) bool {
+	lower := strings.ToLower(src)
+	for _, fn := range []string{"count(", "sum(", "avg(", "min(", "max(", "total(", "group_concat("} {
+		if strings.Contains(lower, fn) {
+			return true
+		}
+	}
+	return false
+}
+
+// hasAggregateIn reports whether s has an aggregate call anywhere in its WHERE or UPDATE SET.
+func hasAggregateIn(s stmt.Statement) bool {
+	if s == nil {
+		return false
+	}
+	_, where := tableWhere(s)
+	for _, c := range where {
+		if c.Expression.HasAggregate() || c.Value.Expression.HasAggregate() {
+			return true
+		}
+		for _, v := range c.List {
+			if v.Expression.HasAggregate() {
+				return true
+			}
+		}
+	}
+	if u, ok := s.(*stmt.Update); ok {
+		for _, a := range u.Set {
+			if a.Value.Expression.HasAggregate() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// aggregateAccessKind names the model access branch chosen for an aggregate query.
+func aggregateAccessKind(a stmttest.Access) string {
+	switch {
+	case a.None:
+		return "no-row access"
+	case a.Full:
+		return "full table scan"
+	case a.Get:
+		return "primary key get"
+	case a.Index == "":
+		return "primary key range"
+	case len(a.Pins) > 0 && a.Lower == nil && a.Upper == nil:
+		return "index equality"
+	default:
+		return "index range"
+	}
+}
+
+// aggregateCountBucket names which of the four row-count outcomes a succeeding count(*) query
+// reached against a table of total rows.
+func aggregateCountBucket(n, total int64, hasWhere bool) string {
+	switch {
+	case total == 0:
+		return "0 rows on an empty table"
+	case n == 0:
+		return "0 rows with WHERE filtering all rows"
+	case n < total:
+		return "some rows"
+	case hasWhere:
+		return "all rows with WHERE"
+	default:
+		return "all rows without WHERE"
+	}
 }

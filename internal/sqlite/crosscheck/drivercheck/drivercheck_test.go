@@ -827,6 +827,13 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 		count(fmt.Sprintf("several statements through %v %v", got.call, kind(got)))
 	}
 	s, _ := stmt.Check(src)
+	if s == nil {
+		if got.notSupported() && isAggregateRefusedText(src) {
+			count("text with aggregate that s4ql does not support")
+		}
+	} else if !listedStatement(s) && hasAggregateIn(s) && strings.Contains(got.err, "misuse of aggregate function") {
+		count("aggregate misuse in non-aggregate statement: misuse of aggregate function")
+	}
 	// A value on the left, of slice 12, on a table that a create table if not exists, of slice 10,
 	// found: a meeting of two areas that only the mixed profile has on.
 	if table, where := tableWhere(s); p.found[table.Fold()] && slices.ContainsFunc(where, func(c stmt.Condition) bool { return c.ValueFirst }) {
@@ -1720,10 +1727,11 @@ type transaction struct {
 	// whose rows s4ql left open, as [pair.openWrite] says, which ran once on each side; oRows is nil
 	// then.
 	oAll []string
-	// wrote is set once an insert succeeded in the transaction, failed once a call failed in it,
-	// created and dropped once a create table or a drop table succeeded in it, and returned once an
-	// insert, an update, or a delete with RETURNING, of slice 14, succeeded in it.
-	wrote, failed, created, dropped, returned bool
+	// wrote is set once an insert succeeded in the transaction, written once an insert, update, or
+	// delete changed rows in it, failed once a call failed in it, created and dropped once a create
+	// table or a drop table succeeded in it, and returned once an insert, an update, or a delete
+	// with RETURNING, of slice 14, succeeded in it.
+	wrote, written, failed, created, dropped, returned bool
 }
 
 // kind of the transaction, as the tally names it.
@@ -1940,6 +1948,9 @@ func (p *pair) note(src string, got outcome) {
 			t.failed = true
 		case strings.HasPrefix(kind, "insert"):
 			t.wrote = true
+			t.written = true
+		case (kind == "update" || kind == "delete") && o.affected != "" && o.affected != "0":
+			t.written = true
 		case kind == "createtable":
 			t.created = true
 		case kind == "droptable":

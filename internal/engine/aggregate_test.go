@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -631,4 +633,164 @@ func TestEngine_countStar(t *testing.T) {
 		is.True(t, r.listed(p.o, &attempt{src: diffSrc, query: true, state: failed, answer: regressed}, diffStmt, false) != "",
 			"run.listed must reject a regression that drops second aggregate refusal")
 	})
+}
+
+// aggregateAccessKind names the access branch that an aggregate query used.
+func aggregateAccessKind(a engine.Access) string {
+	switch {
+	case a.None:
+		return "no-row access"
+	case a.Full:
+		return "full table scan"
+	case a.Point != nil:
+		return "primary key get"
+	case a.Index == "":
+		return "primary key range"
+	case len(a.Equal) > 0 && a.Lower == nil && a.Upper == nil:
+		return "index equality"
+	case a.Lower != nil || a.Upper != nil:
+		return "index range"
+	default:
+		return "index scan"
+	}
+}
+
+// aggregateCountBucket names which of the four row-count outcomes a succeeding count(*) query
+// reached against a table of total rows: 0 on an empty table, 0 with WHERE filtering all rows,
+// some rows, or all rows (split by whether the query has a WHERE).
+func aggregateCountBucket(n, total int64, hasWhere bool) string {
+	switch {
+	case total == 0:
+		return "0 rows on an empty table"
+	case n == 0:
+		return "0 rows with WHERE filtering all rows"
+	case n < total:
+		return "some rows"
+	case hasWhere:
+		return "all rows with WHERE"
+	default:
+		return "all rows without WHERE"
+	}
+}
+
+// hasAggregateIn reports whether s has an aggregate call anywhere in its WHERE or UPDATE SET.
+func hasAggregateIn(s stmt.Statement) bool {
+	if s == nil {
+		return false
+	}
+	_, where := tableWhere(s)
+	for _, c := range where {
+		if c.Expression.HasAggregate() || c.Value.Expression.HasAggregate() {
+			return true
+		}
+		for _, v := range c.List {
+			if v.Expression.HasAggregate() {
+				return true
+			}
+		}
+	}
+	if u, ok := s.(*stmt.Update); ok {
+		for _, a := range u.Set {
+			if a.Value.Expression.HasAggregate() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// isAggregateRefusedText reports whether src is a refused text with an aggregate function call,
+// matching the forms in [stmttest.AggregateRefused].
+func isAggregateRefusedText(src string) bool {
+	lower := strings.ToLower(src)
+	for _, fn := range []string{"count(", "sum(", "avg(", "min(", "max(", "total(", "group_concat("} {
+		if strings.Contains(lower, fn) {
+			return true
+		}
+	}
+	return false
+}
+
+// reachAggregate counts in the tally what the call c of the statement s, whose answer of the engine
+// is got, reaches of count(*) selects, aggregate misuse, and refused aggregate texts.
+func (p *pair) reachAggregate(c stmttest.Call, s stmt.Statement, got answer) {
+	if p.y == nil {
+		return
+	}
+	p.t.Helper()
+	if s == nil {
+		if got.err == "not supported" && isAggregateRefusedText(c.Src) {
+			p.count("text with aggregate that s4ql does not support")
+		}
+		return
+	}
+	sel, isSelect := s.(*stmt.Select)
+	if !isSelect || !sel.HasAggregate() {
+		if hasAggregateIn(s) && strings.Contains(got.err, "misuse of aggregate function") {
+			p.count("aggregate misuse in non-aggregate statement: misuse of aggregate function")
+		}
+		return
+	}
+	switch {
+	case got.err == "":
+		if c.Query {
+			if len(got.rows) == 1 {
+				first, _, _ := strings.Cut(got.rows[0], ",")
+				n, err := strconv.ParseInt(first, 10, 64)
+				if err == nil {
+					table, _ := p.o.columns(p.t, sel.Table.Value)
+					totalAns := p.o.unlimited(p.t, "select count(*) from "+stmttest.Quote(table))
+					if totalAns.err == "" && len(totalAns.rows) == 1 {
+						if total, err := strconv.ParseInt(totalAns.rows[0], 10, 64); err == nil {
+							p.count("count(*): ok, " + aggregateCountBucket(n, total, sel.Where != nil))
+						}
+					}
+				}
+			}
+			if got.access != nil {
+				p.count("count(*): by " + aggregateAccessKind(*got.access))
+			}
+		} else {
+			p.count("count(*): ok through Exec")
+		}
+		if len(sel.Results) > 1 {
+			p.count("count(*): ok with multiple count(*) columns")
+		}
+		if slices.ContainsFunc(sel.Results, func(r stmt.ResultColumn) bool { return r.Alias.Raw != "" }) {
+			p.count("count(*): ok with alias")
+		}
+		if slices.ContainsFunc(sel.Results, func(r stmt.ResultColumn) bool { return r.Alias.Raw == "" }) {
+			p.count("count(*): ok without alias")
+		}
+		if hasExists(sel) {
+			p.count("count(*): ok with EXISTS in WHERE")
+		}
+		if slices.ContainsFunc(sel.Where, func(w stmt.Condition) bool { return w.Value.Subquery > 0 && w.Operator != stmt.OpExists }) {
+			p.count("count(*): ok with scalar subquery in WHERE")
+		}
+		if p.inTx {
+			switch {
+			case p.readOnly:
+				p.count("count(*): ok in a read-only transaction")
+			case p.wrote:
+				p.count("count(*): ok in a write transaction after its own writes")
+			default:
+				p.count("count(*): ok in a write transaction before writes")
+			}
+		}
+	case got.eval != nil:
+		p.count("count(*): evaluation error")
+		p.count("count(*): evaluation error: " + strings.TrimPrefix(got.eval.Kind.Error(), "s4ql: "))
+	case got.err == tooBig:
+		p.count("count(*): string or blob too big")
+	case got.err == "not supported":
+		switch {
+		case strings.Contains(got.message, ": second aggregate with a different name in WHERE"):
+			p.count("count(*): refused for second aggregate with a different name in WHERE")
+		case strings.Contains(got.message, ": alias in WHERE "):
+			p.count("count(*): refused for alias in WHERE")
+		}
+	case strings.Contains(got.err, "misuse of aggregate:"):
+		p.count("count(*): SQLite misuse of aggregate in WHERE")
+	}
 }
