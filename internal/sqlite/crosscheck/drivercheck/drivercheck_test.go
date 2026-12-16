@@ -1525,7 +1525,7 @@ func messageKind(err string) string {
 		"too many columns on", "UNIQUE constraint failed", "NOT NULL constraint failed", "syntax error", "incomplete input", "unrecognized token", "no rows",
 		"wrong number of arguments", "attempt to write a readonly database", "there is already a table named", "there is already an index named",
 		"no such index", "row value misused", "sub-select returns", "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", "no tables specified",
-		"too many columns in result set",
+		"too many columns in result set", "misuse of aggregate function", "misuse of aggregate:",
 		"s4ql: integer overflow", "s4ql: division by zero", "s4ql: real result that is not finite", "s4ql: subquery used as a value gave more than one row",
 	} {
 		if strings.Contains(err, kind) {
@@ -1541,7 +1541,7 @@ func messageKind(err string) string {
 var prepareKinds = []string{
 	"no such table", "already exists", "has no column named", "no such column", "values were supplied", " values for ", "duplicate column name", "too many columns on",
 	"there is already a table named", "there is already an index named", "no such index", "row value misused", "sub-select returns",
-	"ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", "no tables specified", "too many columns in result set",
+	"ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", "no tables specified", "too many columns in result set", "misuse of aggregate function",
 }
 
 // The kinds of the texts that the comparison excuses, under which [tally.excused] counts them.
@@ -2883,6 +2883,10 @@ func (p *pair) checkQuoted(src string, s stmt.Statement, got outcome, o runner) 
 			// SQLite walks the names of the value as stmttest.MissingName does, also inside a call.
 			if name, missing := stmttest.MissingName(columns, a.Value.Expression); missing {
 				return p.quoted(src, got, name)
+			}
+			if a.Value.Expression.HasAggregate() {
+				// SQLite gives `misuse of aggregate function` before later SET items or WHERE.
+				return "", false
 			}
 			if stmttest.ColumnOf(columns, a.Column) < 0 {
 				return "", false
@@ -7878,7 +7882,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 		return 50
 	case stmttest.Subquery:
 		return 60
-	case stmttest.Arithmetic, stmttest.Computed:
+	case stmttest.Arithmetic, stmttest.Computed, stmttest.Aggregates:
 		return 40
 	case stmttest.Returning:
 		return 50

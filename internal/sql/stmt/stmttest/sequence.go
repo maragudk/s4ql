@@ -75,17 +75,20 @@ type Sequence struct {
 	step uint64
 	// The streams of the areas that start anew at each statement, as [stepStream] says. The stream
 	// of an area that is off in the profile panics at a draw.
-	rPlan, rTables, rInserts, rSelects, rChanges, rIndexes, rDefaults, rArguments, rOthers, rOrder, rReturning, rSubquery, rArithmetic, rSeveral, rTextFunctions, rUpserts, rSelectList, rRandom Rand
-	g                                                                                                                                                                                            *Generator
+	rPlan, rTables, rInserts, rSelects, rChanges, rIndexes, rDefaults, rArguments, rOthers, rOrder, rReturning, rSubquery, rArithmetic, rSeveral, rTextFunctions, rUpserts, rSelectList, rRandom, rAggregates Rand
+	g                                                                                                                                                                                                         *Generator
 	// upserting is set by [Sequence.upsertKey] for an insert that is an upsert, and
 	// [Sequence.conflict] clears it when it gives the clause.
 	upserting bool
 	// inner are the selects of the subqueries that the hooks of the statement that the sequence writes
 	// gave, for [Generator.Inner], by their numbers from 1.
 	inner []stmt.Select
-	// listed is the select list that [Sequence.results] gave the select that the sequence writes, or
-	// nil.
+	// listed is the select list that [Sequence.results] or [Sequence.aggregateResults] gave the
+	// select that the sequence writes, or nil.
 	listed []stmt.ResultColumn
+	// aggregated reports whether [Sequence.aggregateResults] gave the select that the sequence writes
+	// an aggregate select list.
+	aggregated bool
 	// divided reports whether [Sequence.results] put a division of [Sequence.divisionAtRow] at the end
 	// of listed, and atRow is its alias, or "".
 	divided bool
@@ -343,7 +346,7 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	q.rIndexes, q.rDefaults, q.rArguments, q.rOthers = q.stream(areaIndexes), q.stream(areaDefaults), q.stream(areaArguments), q.stream(areaOthers)
 	q.rOrder, q.rReturning, q.rSubquery, q.rArithmetic = q.stream(areaOrder), q.stream(areaReturning), q.stream(areaSubquery), q.stream(areaArithmetic)
 	q.rSeveral, q.rTextFunctions, q.rUpserts, q.rSelectList = q.stream(areaSeveral), q.stream(areaTextFunctions), q.stream(areaUpserts), q.stream(areaSelectList)
-	q.rRandom = q.stream(areaRandom)
+	q.rRandom, q.rAggregates = q.stream(areaRandom), q.stream(areaAggregates)
 	r := q.entity(areaNames, "")
 	tableNames, columnNames := common[0], common[1]
 	for range max(1+r.IntN(2), p.TableNames) {
@@ -393,7 +396,7 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	if p.on(areaReturning) {
 		q.g.Return = q.returning
 	}
-	if p.on(areaSubquery) || p.on(areaSelectList) {
+	if p.on(areaSubquery) || p.on(areaSelectList) || p.on(areaAggregates) {
 		q.g.Inner = func(n int) stmt.Select { return q.inner[n-1] }
 	}
 	if p.on(areaArithmetic) {
@@ -415,6 +418,10 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 		// After the other hooks, whose conditions the conditions of EXISTS join.
 		q.g.Results = q.results
 		q.existsHooks()
+	}
+	if p.on(areaAggregates) {
+		// After the other hooks, so aggregate selects get every WHERE form and clear ORDER BY / LIMIT.
+		q.aggregateHooks()
 	}
 	return q, nil
 }
@@ -2722,6 +2729,19 @@ func (q *Sequence) next() Call {
 		form := RandomRefused[r.IntN(len(RandomRefused))]
 		return Call{Src: fmt.Sprintf(form, q.tables[r.IntN(len(q.tables))], q.columns[r.IntN(len(q.columns))]), Query: r.IntN(2) == 0}
 	}
+	if p.on(areaAggregates) && q.rAggregates.IntN(8*p.Aggregates) == 0 {
+		// A text that the statement pass refuses for its aggregate.
+		r := q.rAggregates
+		form := AggregateRefused[r.IntN(len(AggregateRefused))]
+		c := Call{Src: form}
+		table, column := q.tables[r.IntN(len(q.tables))], q.columns[r.IntN(len(q.columns))]
+		// Sprintf would add the arguments that a form without a verb does not use to its text.
+		if strings.Contains(form, "%") {
+			c.Src = fmt.Sprintf(form, table, column)
+		}
+		c.Query = r.IntN(2) == 0
+		return c
+	}
 	if p.Others > 0 && q.rOthers.IntN(p.Others) == 0 {
 		r := q.rOthers
 		form := Others[r.IntN(len(Others))]
@@ -2757,7 +2777,7 @@ func (q *Sequence) statement() Call {
 		k++
 	}
 	k = q.aim(r, k, p.Aim > 0 && r.IntN(4) < p.Aim)
-	q.inner, q.kept, q.textEdges, q.listed, q.refused = nil, nil, nil, nil, false
+	q.inner, q.kept, q.textEdges, q.listed, q.aggregated, q.refused = nil, nil, nil, nil, false, false
 	src, s, args := q.g.CallOf(k)
 	if p.on(areaSubquery) {
 		// An argument of the LIMIT of a subquery that s4ql refuses, as for that of a select below.

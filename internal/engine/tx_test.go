@@ -505,7 +505,7 @@ func TestConn_differential(t *testing.T) {
 		runs[p.Name], names = y, append(names, p.Name)
 		times := uint64(1)
 		switch p {
-		case stmttest.Mixed, stmttest.Exists, stmttest.Defaults, stmttest.ValueFirst:
+		case stmttest.Mixed, stmttest.Exists, stmttest.Defaults, stmttest.ValueFirst, stmttest.Aggregates:
 			times = 2
 		case stmttest.Returning, stmttest.Arithmetic, stmttest.Several:
 			times = 4

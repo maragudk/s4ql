@@ -242,38 +242,66 @@ func typeRule(table string, columns []TableColumn, insert *stmt.Insert, args []a
 // of an assignment of SET: the name that SQLite's `no such column` names, and true, or false if the
 // table has every column of e. SQLite walks it as [MissingColumn] walks a side of a comparison, and a
 // missing column inside a call that no later one replaces ends the walk at its end.
+// pendingName tracks a pending error in [walkNames] and [MissingColumn]: either a missing column
+// (missing != nil) or a misused aggregate (misuse == true, which is not a missing column).
+type pendingName struct {
+	missing *stmt.Name
+	misuse  bool
+}
+
+func (p pendingName) set() bool {
+	return p.missing != nil || p.misuse
+}
+
 func MissingName(columns []TableColumn, e stmt.Expression) (stmt.Name, bool) {
-	var missing *stmt.Name
-	if name, stop := walkNames(columns, e, &missing); stop {
-		return name, true
+	var p pendingName
+	if name, missing, stop := walkNames(columns, e, false, &p); stop {
+		return name, missing
 	}
-	if missing != nil {
-		return *missing, true
+	if p.missing != nil {
+		return *p.missing, true
 	}
 	return stmt.Name{}, false
 }
 
-// walkNames of the expression e of a table of the columns, with the column *missing that the walk
-// goes on with, or nil: the name that ends the walk, and true, or false where it goes on, perhaps
-// with *missing set by a call.
-func walkNames(columns []TableColumn, e stmt.Expression, missing **stmt.Name) (stmt.Name, bool) {
+// walkNames of the expression e of a table of the columns, with the pending error *p that the walk
+// goes on with: the name and whether it is a missing column when the walk stops, and whether it
+// stopped. When allowAgg is false, an [stmt.ExprAggregate] sets *p to a pending aggregate misuse
+// (matching SQLite's resolveExprStep) which stops the walk on the next non-column, non-call,
+// non-aggregate node without reporting a missing column.
+func walkNames(columns []TableColumn, e stmt.Expression, allowAgg bool, p *pendingName) (stmt.Name, bool, bool) {
 	switch {
 	case e.Kind == stmt.ExprColumn:
-		return e.Column, ColumnOf(columns, e.Column) < 0
-	case e.Kind == stmt.ExprCall:
-		if name, stop := walkNames(columns, e.Operands[0], missing); stop {
-			*missing = &name
+		if ColumnOf(columns, e.Column) < 0 {
+			return e.Column, true, true
 		}
-		return stmt.Name{}, false
-	case *missing != nil:
-		return **missing, true
+		return stmt.Name{}, false, false
+	case e.Kind == stmt.ExprAggregate:
+		if !allowAgg {
+			*p = pendingName{misuse: true}
+		}
+		return stmt.Name{}, false, false
+	case e.Kind == stmt.ExprCall:
+		if name, missing, stop := walkNames(columns, e.Operands[0], allowAgg, p); stop {
+			if missing {
+				*p = pendingName{missing: &name}
+			} else {
+				*p = pendingName{misuse: true}
+			}
+		}
+		return stmt.Name{}, false, false
+	case p.set():
+		if p.missing != nil {
+			return *p.missing, true, true
+		}
+		return stmt.Name{}, false, true
 	}
 	for _, o := range e.Operands {
-		if name, stop := walkNames(columns, o, missing); stop {
-			return name, true
+		if name, missing, stop := walkNames(columns, o, allowAgg, p); stop {
+			return name, missing, true
 		}
 	}
-	return stmt.Name{}, false
+	return stmt.Name{}, false, false
 }
 
 // resultMissing reports whether a result column of the select s names a column that the table of the
@@ -294,35 +322,53 @@ func resultMissing(columns []TableColumn, s *stmt.Select) bool {
 
 // MissingColumn of the select s of the table of the columns, in the order of the table: the name
 // that SQLite's `no such column` names, and true, or false if the table has every column that s
-// names. SQLite looks the select list up first, in its order, and then the conditions, in the order
-// of the text: the first comparison of a column that the table does not have gives the error. A test
-// for NULL of such a column does not stop SQLite, which goes on with the error of that column: a
-// later such test replaces it, and the next comparison ends the walk with it. A comparison with an
-// expression or a column alone looks its names up in the order of the text, as SQLite walks the tree
-// of each side, whose every node it reaches before the nodes under it: a missing column inside the
-// argument of a call does not stop the walk either, as for a test for NULL, and a later missing
-// column replaces it, but any node other than a column or a call ends the walk with it, and a
-// literal, a parameter, or a subquery after it too. IN or NOT IN of a list is one such walk, of the
-// side that it tests and then each element, in the order of the text. Then come the columns of the
-// ORDER BY, of slice 13, in their order.
+// names (or a misused aggregate stops name resolution first). SQLite looks the select list up first,
+// in its order, and then the conditions, in the order of the text: the first comparison of a column
+// that the table does not have gives the error. A test for NULL of such a column does not stop
+// SQLite, which goes on with the error of that column: a later such test replaces it, and the next
+// comparison ends the walk with it. A comparison with an expression or a column alone looks its
+// names up in the order of the text, as SQLite walks the tree of each side, whose every node it
+// reaches before the nodes under it: a missing column inside the argument of a call does not stop
+// the walk either, as for a test for NULL, and a later missing column replaces it, but any node
+// other than a column or a call ends the walk with it, and a literal, a parameter, or a subquery
+// after it too. IN or NOT IN of a list is one such walk, of the side that it tests and then each
+// element, in the order of the text. Then come the columns of the ORDER BY, of slice 13, in their
+// order.
 func MissingColumn(columns []TableColumn, s *stmt.Select) (stmt.Name, bool) {
 	for _, name := range s.Columns {
 		if ColumnOf(columns, name) < 0 {
 			return name, true
 		}
 	}
-	var missing *stmt.Name
-	walk := func(e stmt.Expression) (stmt.Name, bool) { return walkNames(columns, e, &missing) }
+	allowAgg := s.HasAggregate()
+	var p pendingName
+	walk := func(e stmt.Expression) (stmt.Name, bool, bool) { return walkNames(columns, e, allowAgg, &p) }
 	where := s.Where
 	for i, c := range where {
 		if c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull {
+			if c.Expression.Present() {
+				if name, missing, stop := walk(c.Expression); stop {
+					if missing {
+						p = pendingName{missing: &name}
+					} else {
+						p = pendingName{misuse: true}
+					}
+				}
+				continue
+			}
 			if ColumnOf(columns, c.Column) < 0 {
-				missing = &where[i].Column
+				p = pendingName{missing: &where[i].Column}
 			}
 			continue
 		}
-		if missing != nil {
-			return *missing, true
+		if p.set() {
+			if p.missing != nil {
+				return *p.missing, true
+			}
+			return stmt.Name{}, false
+		}
+		if c.Operator == stmt.OpExists {
+			continue
 		}
 		tested := c.Expression
 		if !tested.Present() {
@@ -340,19 +386,25 @@ func MissingColumn(columns []TableColumn, s *stmt.Select) (stmt.Name, bool) {
 		}
 		for _, e := range sides {
 			if !e.Present() {
-				if missing != nil {
+				if p.set() {
 					// A literal, a parameter, or a subquery.
-					return *missing, true
+					if p.missing != nil {
+						return *p.missing, true
+					}
+					return stmt.Name{}, false
 				}
 				continue
 			}
-			if name, stop := walk(e); stop {
-				return name, true
+			if name, missing, stop := walk(e); stop {
+				return name, missing
 			}
 		}
 	}
-	if missing != nil {
-		return *missing, true
+	if p.set() {
+		if p.missing != nil {
+			return *p.missing, true
+		}
+		return stmt.Name{}, false
 	}
 	for _, c := range s.OrderBy {
 		if ColumnOf(columns, c.Name) < 0 {
