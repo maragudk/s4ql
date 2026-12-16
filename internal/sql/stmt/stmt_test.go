@@ -2539,20 +2539,101 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 			wantExact = "too many columns in result set"
 			break
 		}
-		for _, c := range s.Where {
-			if c.Operator != stmt.OpExists && c.Value.Subquery > 0 {
-				q := s.Subqueries[c.Value.Subquery-1]
-				if q.Columns == nil && colCount[q.Table.Fold()] > 1 {
-					wantExact = "row value misused"
-					break
+		// Mirror SQLite's resolveExprStep over s.Where: TK_FUNCTION (aggregates and calls),
+		// TK_ISNULL/TK_NOTNULL, and TK_ID return WRC_Prune without checking pParse->nErr, so an
+		// earlier aggregate misuse only aborts the walk on a later literal, parameter, operator,
+		// subquery, or comparison node — and a comparison node checks row-value width before
+		// returning WRC_Abort.
+		pending := false
+		var resolveExpr func(stmt.Expression) bool
+		resolveExpr = func(e stmt.Expression) bool {
+			switch e.Kind {
+			case stmt.ExprColumn, stmt.ExprExcluded:
+				return false
+			case stmt.ExprAggregate:
+				if !aggSelect {
+					pending = true
+				}
+				return false
+			case stmt.ExprCall, stmt.ExprIsNull:
+				for _, o := range e.Operands {
+					if resolveExpr(o) {
+						break
+					}
+				}
+				return false
+			}
+			if pending {
+				return true
+			}
+			for _, o := range e.Operands {
+				if resolveExpr(o) {
+					return true
 				}
 			}
-			if !aggSelect && c.Operator != stmt.OpIsNull && c.Operator != stmt.OpIsNotNull {
-				if slices.ContainsFunc(conditionExpressions(c), func(e stmt.Expression) bool { return e.HasAggregate() }) {
-					break
+			return false
+		}
+		walkConditions := func() {
+			for _, c := range s.Where {
+				switch c.Operator {
+				case stmt.OpExists:
+					if pending {
+						return
+					}
+				case stmt.OpIsNull, stmt.OpIsNotNull:
+					if c.Expression.Present() {
+						resolveExpr(c.Expression)
+					}
+				case stmt.OpEqual, stmt.OpNotEqual, stmt.OpLess, stmt.OpLessOrEqual, stmt.OpGreater, stmt.OpGreaterOrEqual:
+					if c.Value.Subquery > 0 {
+						q := s.Subqueries[c.Value.Subquery-1]
+						if q.Columns == nil && colCount[q.Table.Fold()] > 1 {
+							wantExact = "row value misused"
+							return
+						}
+					}
+					if pending {
+						return
+					}
+					if c.ValueFirst {
+						if c.Value.Expression.Present() && resolveExpr(c.Value.Expression) {
+							return
+						}
+						if c.Expression.Present() && resolveExpr(c.Expression) {
+							return
+						}
+					} else {
+						if c.Expression.Present() && resolveExpr(c.Expression) {
+							return
+						}
+						if c.Value.Expression.Present() {
+							if resolveExpr(c.Value.Expression) {
+								return
+							}
+						} else if pending {
+							return
+						}
+					}
+				case stmt.OpIn, stmt.OpNotIn:
+					if pending {
+						return
+					}
+					if c.Expression.Present() && resolveExpr(c.Expression) {
+						return
+					}
+					for _, v := range c.List {
+						if v.Expression.Present() {
+							if resolveExpr(v.Expression) {
+								return
+							}
+						} else if pending {
+							return
+						}
+					}
 				}
 			}
 		}
+		walkConditions()
 	}
 	if wantExact != "" {
 		if se.Message != wantExact {
@@ -5231,6 +5312,29 @@ func TestCheckMeaning_randomblobLimit(t *testing.T) {
 		} {
 			o, _ := verify(t, sql)
 			is.Equal(t, notSupported, o, sql)
+		}
+	})
+}
+
+func TestCheckMeaning_misusedAggregate(t *testing.T) {
+	t.Run("should match SQLite error precedence between misused aggregate and row value misused in WHERE", func(t *testing.T) {
+		for _, sql := range []string{
+			"seleCt 0 from A where Count(*)=A And A=(seleCt*from A where A=0 And B=0)",
+			"select 0 from A where count(*) = 0 and A = (select * from A where A = 0 and B = 0)",
+			"select 0 from A where A = count(*) and A = (select * from A where A = 0 and B = 0)",
+			"select 0 from A where count(*) = A and A = 0 and A = (select * from A where A = 0 and B = 0)",
+			"select 0 from A where count(*) + 1 = A and A = (select * from A where A = 0 and B = 0)",
+			"select 0 from A where count(*) + A = A and A = (select * from A where A = 0 and B = 0)",
+			"select 0 from A where count(*) is null and A = (select * from A where A = 0 and B = 0)",
+			"select 0 from A where count(*) is null and A is null and A = (select * from A where A = 0 and B = 0)",
+			"select 0 from A where count(*) in (A) and A = (select * from A where A = 0 and B = 0)",
+			"select 0 from A where count(*) in (0) and A = (select * from A where A = 0 and B = 0)",
+			"select 0 from A where count(*) is null and exists (select * from A where B = 0) and A = (select * from A where A = 0 and B = 0)",
+			"select 0 from A where randomblob(count(*) + 1) = A and A = (select * from A where A = 0 and B = 0)",
+		} {
+			o, s := verify(t, sql)
+			is.Equal(t, supported, o, sql)
+			is.True(t, s != nil, sql)
 		}
 	})
 }
