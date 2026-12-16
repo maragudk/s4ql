@@ -1558,8 +1558,8 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		}
 	}
 	if b.agg && f != nil {
-		if name, ok := lastAggregateInFilter(f); ok {
-			return nil, misuseAggregate(name)
+		if err := aggregateInFilter(f); err != nil {
+			return nil, err
 		}
 	}
 	if f != nil {
@@ -1872,15 +1872,24 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 	return conditions, nil
 }
 
-// lastAggregateInFilter gives the function name of the last [stmt.ExprAggregate] in the conditions
-// of f, in the order of the text, and true, or false if none is present.
-func lastAggregateInFilter(f *Filter) (stmt.Name, bool) {
-	var last stmt.Name
-	found := false
+// aggregateInFilter checks the conditions of f for [stmt.ExprAggregate], for an aggregate query:
+// SQLite's `misuse of aggregate: <Name>()` if every aggregate in f has the same name byte for byte,
+// or "not supported" at the first aggregate whose name differs, since which of them SQLite names
+// depends on the order in which its plan codes the conditions.
+func aggregateInFilter(f *Filter) error {
+	var first stmt.Name
+	var err error
 	var walk func(stmt.Expression)
 	walk = func(e stmt.Expression) {
+		if err != nil {
+			return
+		}
 		if e.Kind == stmt.ExprAggregate {
-			last, found = e.Name, true
+			if first.Raw == "" {
+				first = e.Name
+			} else if e.Name.Value != first.Value {
+				err = &stmt.NotSupportedError{What: "second aggregate with a different name in WHERE", Offset: e.Name.Offset}
+			}
 			return
 		}
 		for _, o := range e.Operands {
@@ -1907,8 +1916,14 @@ func lastAggregateInFilter(f *Filter) (stmt.Name, bool) {
 				walkExpr(e)
 			}
 		}
+		if err != nil {
+			return err
+		}
 	}
-	return last, found
+	if first.Raw == "" {
+		return nil
+	}
+	return misuseAggregate(first)
 }
 
 // columnPositions of the table t, by the fold of the name of each column, as [positionsOf] gives

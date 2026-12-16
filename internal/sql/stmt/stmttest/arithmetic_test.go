@@ -1076,3 +1076,22 @@ func TestMissingColumn_arithmetic(t *testing.T) {
 		}
 	})
 }
+
+func TestArithmeticRefusals_aggregate(t *testing.T) {
+	t.Run("should not panic when WHERE contains an aggregate expression", func(t *testing.T) {
+		cols := []stmttest.TableColumn{
+			{Name: "k", Type: "INT", PrimaryKey: true},
+			{Name: "a", Type: "INT"},
+		}
+		for _, src := range []string{
+			"select count(*) as " + strings.Repeat("a", 1001) + " from t where count(*) > 1",
+			"select count(*) from t where count(*) + 1 = 2",
+			"select count(*) from t where a = count(*) and k = COUNT(*)",
+		} {
+			s, err := stmt.Check(src)
+			is.NotError(t, err, src)
+			refusals := stmttest.ArithmeticRefusals("t", cols, s, nil, false, func(string) (string, []stmttest.TableColumn) { return "", nil })
+			is.Equal(t, 0, len(refusals), src)
+		}
+	})
+}

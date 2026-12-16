@@ -1335,16 +1335,17 @@ var comparisons = map[token.Kind]Operator{
 }
 
 // condition e of a WHERE clause: two operands compared with one of the operators of [comparisons],
-// a column IS NULL or IS NOT NULL, or EXISTS and a subquery, as [recognizer.existsSubquery] reads it,
-// but in DO UPDATE. It gives the condition and its height as SQLite counts it. An
-// operand is a column, a literal, a parameter, a scalar subquery, or an expression, as
-// [recognizer.operand] reads it, and one of the two has a column.
+// a column, excluded.c, or count(*) IS NULL or IS NOT NULL, an IN or NOT IN condition, or EXISTS
+// and a subquery, as [recognizer.existsSubquery] reads it, but in DO UPDATE. It gives the condition
+// and its height as SQLite counts it. An operand is a column, a literal, a parameter, a scalar
+// subquery, or an expression, as [recognizer.operand] reads it, and at least one of the two has a
+// column or an aggregate.
 //
-// The condition tests the operand with a column, compared with the other, as [Condition] says: a
-// comparison with the tested operand on the right, as `5 < a`, is read by the operator swapped, `a >
-// 5`, with [Condition.ValueFirst] set; see [Condition] for why. Each operand is read in the order of
-// the text, with the same names for what is not supported on either side, and its ? have their
-// numbers in the order of the text.
+// The condition tests the operand with a column (or, where neither has one, with an aggregate),
+// compared with the other, as [Condition] says: a comparison with the tested operand on the right,
+// as `5 < a`, is read by the operator swapped, `a > 5`, with [Condition.ValueFirst] set; see
+// [Condition] for why. Each operand is read in the order of the text, with the same names for what
+// is not supported on either side, and its ? have their numbers in the order of the text.
 //
 // The next token is the first of e when it is called, since e follows WHERE or AND, and the first
 // token of the left operand of a condition is the first of the condition.
@@ -1416,11 +1417,11 @@ func (r *recognizer) condition(e ast.Expr) (Condition, int) {
 	return c, height
 }
 
-// inCondition e of a WHERE clause: an operand with a column, as [recognizer.operand] reads it, IN or
-// NOT IN, and a list of elements in parentheses, as [recognizer.inList] reads it. It gives the
-// condition and its height as SQLite counts it, as [inHeight] says. An operand without a column is not
-// supported, as "value before IN": the condition tests the operand before IN, as a comparison tests its
-// side with a column.
+// inCondition e of a WHERE clause: an operand with a column or an aggregate, as [recognizer.operand]
+// reads it, IN or NOT IN, and a list of elements in parentheses, as [recognizer.inList] reads it. It
+// gives the condition and its height as SQLite counts it, as [inHeight] says. An operand without a
+// column or an aggregate is not supported, as "value before IN": the condition tests the operand
+// before IN, as a comparison tests its side with a column or an aggregate.
 func (r *recognizer) inCondition(e *ast.InList) (Condition, int) {
 	r.accept(e)
 	if isValue(e.X) {
@@ -1983,23 +1984,17 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 }
 
 // isAggregateName reports whether name, in ASCII lower case, is an aggregate function of SQLite,
-// with the number of arguments args: min and max are aggregates with at most one argument, and
-// scalar functions with two or more.
+// with the number of arguments args: min and max are aggregates only with one argument (with two or
+// more they are scalar functions, and with zero arguments SQLite rejects them for the wrong number
+// of arguments).
 func isAggregateName(name string, args int) bool {
 	switch name {
 	case "count", "sum", "avg", "total", "group_concat", "string_agg":
 		return true
 	case "min", "max":
-		return args <= 1
+		return args == 1
 	}
 	return false
-}
-
-// isCountStar reports whether e is a plain count(*) call without DISTINCT, FILTER, or OVER.
-func isCountStar(e ast.Expr) bool {
-	c, ok := e.(*ast.FuncCall)
-	return ok && quotingName(c.Name) == "" && asciiLower(dequote(c.Name)) == "count" &&
-		c.Star.Present() && !c.Distinct.Present() && c.Filter == nil && c.Over == nil
 }
 
 // countStar recognizes count(*), or refuses unsupported forms of count() and count(*) in places
@@ -2105,9 +2100,10 @@ func isZero(e Expression) bool {
 	return false
 }
 
-// isCondition: a column IS NULL or IS NOT NULL, and its height as SQLite counts it: the column and
-// NULL are 1 deep, excluded.c 2, and IS one deeper. In DO UPDATE, the column can be excluded.c, which
-// is then the Expression of the condition.
+// isCondition: a column, excluded.c (in DO UPDATE), or count(*) IS NULL or IS NOT NULL, and its
+// height as SQLite counts it: the column, count(*), and NULL are 1 deep, excluded.c 2, and IS one
+// deeper. excluded.c and count(*) are the Expression of the condition; other aggregate forms are
+// refused with the same error as beside any other operator.
 func (r *recognizer) isCondition(e *ast.Is) (Condition, int) {
 	r.accept(e)
 	var c Condition
@@ -2115,8 +2111,11 @@ func (r *recognizer) isCondition(e *ast.Is) (Condition, int) {
 	if r.isExcluded(e.X) {
 		c.Expression, height = r.excludedColumn(e.X)
 		height++
-	} else if isCountStar(e.X) {
-		c.Expression, height = r.countStar(e.X.(*ast.FuncCall), false, anywhere)
+	} else if fn, ok := e.X.(*ast.FuncCall); ok && quotingName(fn.Name) == "" && isAggregateName(asciiLower(dequote(fn.Name)), len(fn.Args)) {
+		if asciiLower(dequote(fn.Name)) != "count" {
+			r.reject("aggregate other than count(*)")
+		}
+		c.Expression, height = r.countStar(fn, false, anywhere)
 		height++
 	} else {
 		switch e.X.(type) {

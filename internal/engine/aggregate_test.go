@@ -17,6 +17,7 @@ import (
 	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
 func TestEngine_countStar(t *testing.T) {
@@ -90,15 +91,22 @@ func TestEngine_countStar(t *testing.T) {
 		tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exp))
 		t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
 
+		// Unforced instance: ordinary queries draw a direction, while aggregate queries draw none
+		// and always read forward, both outside and inside a transaction.
 		var opts engine.Options
 		opts.Logger = slog.New(h)
 		opts.Tracer = tp.Tracer("test")
-		// Even with backward forced on the engine, an aggregate query reads forward without drawing a direction.
-		opts.Path(engine.Path{Backward: true})
 		i := newInstance(t, opts)
 		for _, src := range setUp {
 			is.Equal(t, "", i.exec(src).err, src)
 		}
+
+		// Confirm the unforced instance draws a direction for a non-aggregate query.
+		is.Equal(t, "", i.query("select k from t").err)
+		plainEv, _ := h.last(t)
+		is.True(t, plainEv[engine.AttrDirection] == "forward" || plainEv[engine.AttrDirection] == "backward",
+			"non-aggregate query should draw a direction, got %q", plainEv[engine.AttrDirection])
+
 		for _, c := range []struct {
 			src, wantAccess, wantIndex string
 			wantRead, wantCount        string
@@ -141,6 +149,37 @@ func TestEngine_countStar(t *testing.T) {
 			_, hasDir := attrs[engine.AttrDirection]
 			is.True(t, !hasDir, c.src)
 		}
+
+		// Inside a transaction on the same unforced instance, an aggregate query also draws no direction.
+		is.NotError(t, i.c.BeginReadOnly(t.Context()))
+		exp.Reset()
+		txGot := i.query("select count(*) from t")
+		is.Equal(t, "", txGot.err)
+		is.True(t, txGot.access != nil && !txGot.access.Backward)
+		txEv, _ := h.last(t)
+		is.Equal(t, "", txEv[engine.AttrDirection], "in-tx aggregate query should draw no direction")
+		txSpans := exp.GetSpans()
+		is.True(t, len(txSpans) > 0)
+		for _, a := range txSpans[len(txSpans)-1].Attributes {
+			is.True(t, string(a.Key) != engine.AttrDirection, "in-tx span should have no direction")
+		}
+		is.NotError(t, i.c.Commit(t.Context()))
+
+		// Even with backward forced on the engine, an aggregate query still reads forward, outside and inside a transaction.
+		var forcedOpts engine.Options
+		forcedOpts.Path(engine.Path{Backward: true})
+		ib := newInstance(t, forcedOpts)
+		for _, src := range setUp {
+			is.Equal(t, "", ib.exec(src).err, src)
+		}
+		got := ib.query("select count(*) from t")
+		is.Equal(t, "", got.err)
+		is.True(t, got.access != nil && !got.access.Backward)
+		is.NotError(t, ib.c.BeginReadOnly(t.Context()))
+		got = ib.query("select count(*) from t")
+		is.Equal(t, "", got.err)
+		is.True(t, got.access != nil && !got.access.Backward)
+		is.NotError(t, ib.c.Commit(t.Context()))
 	})
 
 	t.Run("should count in a write transaction after own writes and rollback, and in a read-only transaction", func(t *testing.T) {
@@ -162,6 +201,10 @@ func TestEngine_countStar(t *testing.T) {
 			is.Equal(t, "", o.run(t, s).err, s)
 		}
 		is.Equal(t, o.run(t, "select count(*) from t").String(), i.query("select count(*) from t").String())
+		is.Equal(t, o.run(t, "select count(*) from t where a = 10").String(), i.query("select count(*) from t where a = 10").String())
+		is.Equal(t, o.run(t, "select count(*) from t where a is null").String(), i.query("select count(*) from t where a is null").String())
+		is.Equal(t, "", i.exec("update t set a = 10 where k = 3").err)
+		is.Equal(t, "", o.run(t, "update t set a = 10 where k = 3").err)
 		is.Equal(t, o.run(t, "select count(*) from t where a = 10").String(), i.query("select count(*) from t where a = 10").String())
 		is.Equal(t, o.run(t, "select count(*) from t where a is null").String(), i.query("select count(*) from t where a is null").String())
 		is.Equal(t, "", i.exec("delete from t where k = 1").err)
@@ -251,7 +294,7 @@ func TestEngine_countStar(t *testing.T) {
 			is.Equal(t, "", i.exec(src).err, src)
 		}
 
-		// Row k=2 divides by zero first; k=3 overflows too, forward order hits k=2 (no row yielded).
+		// Row k=2 divides by zero; the error stops the count before yielding any row.
 		rows, err := i.c.Query(t.Context(), "select count(*) from t where 10 / a = 1")
 		is.NotError(t, err)
 		var count int
@@ -274,7 +317,7 @@ func TestEngine_countStar(t *testing.T) {
 			"create table t (k int primary key, a int, b int) strict, without rowid",
 			"insert into t values (1, 1, 1)",
 			"insert into t values (2, 0, 1)",
-			"insert into t values (3, 1, 9223372036854775807)",
+			"insert into t values (3, 10, 9223372036854775807)",
 		} {
 			is.Equal(t, "", ib.exec(src).err, src)
 		}
@@ -457,8 +500,6 @@ func TestEngine_countStar(t *testing.T) {
 			{"select count(*) from t where count(*) is null", "1/1: misuse of aggregate: count()"},
 			{"select count(*) from t where count(*) in (1, 2)", "1/1: misuse of aggregate: count()"},
 			{"select count(*) from t where count(*) > 1 and nope = 1", "1/1: no such column: nope"},
-			{"select count(*) from t where count(*) = 1 and COUNT(*) = 2", "1/1: misuse of aggregate: COUNT()"},
-			{"select count(*) from t where count(*) = COUNT(*)", "1/1: misuse of aggregate: COUNT()"},
 			{"select count(*) from nosuch where count(*) > 1", "1/1: no such table: nosuch"},
 		}
 		for _, c := range cases {
@@ -479,5 +520,115 @@ func TestEngine_countStar(t *testing.T) {
 			is.Equal(t, 1, se.Code, c.src)
 			is.Equal(t, 1, se.ExtendedCode, c.src)
 		}
+
+		// Multiple aggregates in WHERE of an aggregate SELECT whose names are written the same byte
+		// for byte still give SQLite's exact misuse message regardless of SQLite's plan.
+		i := newInstance(t, engine.Options{})
+		o := newOracle(t)
+		for _, s := range setup {
+			is.Equal(t, "", i.exec(s).err)
+			is.Equal(t, "", o.run(t, s).err)
+		}
+		for _, src := range []string{
+			"select count(*) from t where a = count(*) and k = count(*)",
+			`select count(*) from t where a = "count"(*) and k = count(*)`,
+			"select count(*) from t where a = COUNT(*) and k = COUNT(*)",
+		} {
+			is.Equal(t, o.run(t, src).String(), i.query(src).String(), src)
+		}
+
+		// Multiple aggregates in WHERE of an aggregate SELECT whose names differ byte for byte are
+		// refused as not supported at the first differing aggregate, after SQLite's errors of names,
+		// aliases/correlated names, and result-column name length limits, and before argument length
+		// limits.
+		for _, c := range []struct {
+			src, at string
+		}{
+			{"select count(*) from t where a = count(*) and k = COUNT(*)", "COUNT"},
+			{"select count(*) from t where k = count(*) and a = COUNT(*)", "COUNT"},
+			{"select count(*) from t where count(*) = 1 and COUNT(*) = 2", "COUNT"},
+			{"select count(*) from t where count(*) = COUNT(*)", "COUNT"},
+			{"select count(*) from t where k in (count(*), COUNT(*))", "COUNT"},
+			{"select count(*) from t where count(*) + COUNT(*) = 1", "COUNT"},
+			{`select count(*) from t where "Count"(*) = 1 and count(*) = 2`, "count(*) = 2"},
+		} {
+			_, err := i.c.Query(t.Context(), c.src)
+			want := fmt.Sprintf("s4ql: not supported: second aggregate with a different name in WHERE (at offset %v)", strings.Index(c.src, c.at))
+			is.True(t, errors.Is(err, stmt.ErrNotSupported), fmt.Sprint(c.src, ": ", err))
+			is.Equal(t, want, err.Error(), c.src)
+		}
+
+		// Precedence with other errors when two differently-named aggregates are in WHERE.
+		for _, src := range []string{
+			"select count(*) from nosuch where a = count(*) and k = COUNT(*)",
+			"select count(*) from t where a = count(*) and k = COUNT(*) and nope = 1",
+			"select count(*) from t where nope = 1 and a = count(*) and k = COUNT(*)",
+			"select count(*) from t where a = count(*) and k = COUNT(*) and k = (select * from u)",
+		} {
+			is.Equal(t, o.run(t, src).String(), i.query(src).String(), src)
+		}
+		_, err := i.c.Query(t.Context(), "select count(*) as n from t where a = count(*) and k = COUNT(*) and n = 1")
+		is.True(t, errors.Is(err, stmt.ErrNotSupported), fmt.Sprint(err))
+		is.True(t, strings.Contains(err.Error(), "alias in WHERE"), fmt.Sprint(err))
+
+		// Length limits: result-column alias length precedes the refusal (matching SQLite); bound
+		// argument length comes after (matching SQLite).
+		il := newInstanceLimited(t, engine.Options{}, nil, 1000)
+		ol := newOracle(t)
+		ol.lengthLimit(t, 1000)
+		for _, s := range []string{
+			"create table t (k int primary key, a int, s text) strict, without rowid",
+		} {
+			is.Equal(t, "", il.exec(s).err)
+			is.Equal(t, "", ol.run(t, s).err)
+		}
+		longAlias := "select count(*) as " + strings.Repeat("a", 1001) + " from t where a = count(*) and k = COUNT(*)"
+		is.Equal(t, ol.run(t, longAlias).String(), il.query(longAlias).String())
+		longArgSrc := "select count(*) from t where a = count(*) and k = COUNT(*) and s = ?"
+		_, err = il.c.Query(t.Context(), longArgSrc, values([]any{strings.Repeat("x", 1001)})...)
+		is.True(t, errors.Is(err, stmt.ErrNotSupported), fmt.Sprint(err))
+		is.True(t, strings.Contains(err.Error(), "second aggregate with a different name in WHERE"), fmt.Sprint(err))
+	})
+
+	t.Run("should judge aggregate prepare errors and refusals in the differential and simulation helpers", func(t *testing.T) {
+		p := newPair(t, newInstanceLimited(t, engine.Options{}, nil, 1000), tally{})
+		for _, src := range setUp {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src}), src)
+		}
+		for _, src := range []string{
+			"select count(*) as " + strings.Repeat("a", 1001) + " from t where count(*) > 1",
+			"select count(*) as " + strings.Repeat("a", 1001) + " from t where a = count(*) and k = COUNT(*)",
+			"select count(*) as n from e where n > 0",
+			"select count(*) from t where a = count(*) and k = COUNT(*)",
+			"select count(*) from t where a = count(*) and k = count(*)",
+			"select count(*) from t where count(*) > 0 and exists (select k from u where a = 1)",
+			"select count(*) from t where count(*) > 0 and k = (select k from u where a = 1)",
+		} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: true}), src)
+		}
+
+		// Simulation helper run.listed accepts the deliberate refusal and rejects a regression that
+		// returns SQLite's prepare error instead.
+		r := &run{
+			t:       t,
+			engines: map[string]*engine.Engine{"/0": p.i.e},
+			events:  map[string]int{},
+		}
+		aliasSrc := "select count(*) as n from e where n > 0"
+		aliasStmt, err := stmt.Check(aliasSrc)
+		is.NotError(t, err)
+		gotAlias := p.i.query(aliasSrc)
+		is.Equal(t, "", r.listed(p.o, &attempt{src: aliasSrc, query: true, state: failed, answer: gotAlias}, aliasStmt, false))
+		regressed := answer{err: "1/1: misuse of aggregate: count()", message: "sqlite: misuse of aggregate: count() (code 1)"}
+		is.True(t, r.listed(p.o, &attempt{src: aliasSrc, query: true, state: failed, answer: regressed}, aliasStmt, false) != "",
+			"run.listed must reject a regression that drops alias in WHERE")
+
+		diffSrc := "select count(*) from t where a = count(*) and k = COUNT(*)"
+		diffStmt, err := stmt.Check(diffSrc)
+		is.NotError(t, err)
+		gotDiff := p.i.query(diffSrc)
+		is.Equal(t, "", r.listed(p.o, &attempt{src: diffSrc, query: true, state: failed, answer: gotDiff}, diffStmt, false))
+		is.True(t, r.listed(p.o, &attempt{src: diffSrc, query: true, state: failed, answer: regressed}, diffStmt, false) != "",
+			"run.listed must reject a regression that drops second aggregate refusal")
 	})
 }

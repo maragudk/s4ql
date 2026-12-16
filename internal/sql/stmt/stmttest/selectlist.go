@@ -76,6 +76,61 @@ func SelectListRefusals(table string, columns []TableColumn, s stmt.Statement, a
 	return refusals
 }
 
+// SecondAggregateRefusal of the aggregate select s: s4ql's "not supported" at the first aggregate
+// in its WHERE whose name differs byte for byte from the first aggregate in its WHERE, where
+// SQLite's `misuse of aggregate: <name>()` depends on SQLite's plan; or "" otherwise.
+func SecondAggregateRefusal(s stmt.Statement) string {
+	sel, ok := s.(*stmt.Select)
+	if !ok || !sel.HasAggregate() {
+		return ""
+	}
+	var first stmt.Name
+	var refusal string
+	var walk func(stmt.Expression)
+	walk = func(e stmt.Expression) {
+		if refusal != "" {
+			return
+		}
+		if e.Kind == stmt.ExprAggregate {
+			if first.Raw == "" {
+				first = e.Name
+			} else if e.Name.Value != first.Value {
+				refusal = fmt.Sprintf("s4ql: not supported: second aggregate with a different name in WHERE (at offset %v)", e.Name.Offset)
+			}
+			return
+		}
+		for _, o := range e.Operands {
+			walk(o)
+		}
+	}
+	for _, c := range sel.Where {
+		if c.ValueFirst {
+			if c.Value.Expression.Present() {
+				walk(c.Value.Expression)
+			}
+			if c.Expression.Present() {
+				walk(c.Expression)
+			}
+		} else {
+			if c.Expression.Present() {
+				walk(c.Expression)
+			}
+			if c.Value.Expression.Present() {
+				walk(c.Value.Expression)
+			}
+			for _, e := range c.List {
+				if e.Expression.Present() {
+					walk(e.Expression)
+				}
+			}
+		}
+		if refusal != "" {
+			return refusal
+		}
+	}
+	return ""
+}
+
 // existsOf the select, the update, or the delete s: the numbers of its subqueries that are of EXISTS,
 // in the select list or in the WHERE, in the order of the text.
 func existsOf(s stmt.Statement) []int {

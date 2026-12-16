@@ -2296,10 +2296,17 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 	default:
 		return false
 	}
-	hasAgg := false
+	aggNames := map[string]bool{}
+	collectAggs := func(e stmt.Expression) {
+		for _, n := range nodesOf(e) {
+			if n.Kind == stmt.ExprAggregate {
+				aggNames[n.Name.Value] = true
+			}
+		}
+	}
 	for _, a := range set {
 		if a.Value.Expression.HasAggregate() {
-			hasAgg = true
+			collectAggs(a.Value.Expression)
 		}
 		extra = append(extra, a.Column)
 		if a.Value.Expression.Present() {
@@ -2312,23 +2319,24 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 		}
 		for _, e := range conditionExpressions(c) {
 			if e.HasAggregate() {
-				hasAgg = true
+				collectAggs(e)
 			}
 			extra = append(extra, expressionColumns(e)...)
 		}
 	}
-	if !hasAgg {
+	if len(aggNames) == 0 {
 		return false
 	}
 	_, _, err := open(t).run(src, nil)
 	sqliteError(t, src, err, 1, "no such table: "+table.Value)
 
-	// Build each table that the statement and its subqueries name so SQLite reaches the aggregate
-	// check (or an earlier prepare error such as `row value misused` or an upsert target mismatch)
-	// and gives the same error for src and canonical(s).
+	// Build each table that the statement and its subqueries name, with every referenced column
+	// (including excluded.c) and enough columns for an implicit-column insert, so SQLite reaches
+	// the aggregate misuse check (or a predicted earlier structural error) and gives the same error
+	// for src and canonical(s).
 	type tbl struct {
-		name  stmt.Name
-		cols  []stmt.Name
+		name stmt.Name
+		cols []stmt.Name
 	}
 	var order []string
 	byFold := map[string]*tbl{}
@@ -2342,22 +2350,42 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 	}
 	add(table, extra)
 	for _, q := range subqueries {
-		add(q.Table, subqueryNames(q))
+		if q.HasTable() {
+			add(q.Table, subqueryNames(q))
+		}
 	}
 	d := open(t)
+	colCount := map[string]int{}
 	for _, f := range order {
 		tb := byFold[f]
 		cols := distinct(tb.cols)
 		if len(cols) == 0 {
 			cols = []stmt.Name{{Value: "k"}}
 		}
-		if len(cols) > 2000 {
-			return true
-		}
 		var names []string
+		seen := map[string]bool{}
 		for _, c := range cols {
 			names = append(names, swapCase(c.Value))
+			seen[c.Fold()] = true
 		}
+		if ins, ok := s.(*stmt.Insert); ok && f == table.Fold() && ins.Columns == nil && len(names) < len(ins.Values) {
+			if len(ins.Values) > 2000 {
+				return true
+			}
+			for n := len(names) + 1; len(names) < len(ins.Values); n++ {
+				pad := fmt.Sprint("s4ql c", n)
+				for seen[strings.ToLower(pad)] {
+					n++
+					pad = fmt.Sprint("s4ql c", n)
+				}
+				seen[strings.ToLower(pad)] = true
+				names = append(names, pad)
+			}
+		}
+		if len(names) > 2000 {
+			return true
+		}
+		colCount[f] = len(names)
 		d.must(createColumns(swapCase(tb.name.Value), intColumns(names, 0)))
 	}
 	_, _, gotErr := d.run(src, nil)
@@ -2369,15 +2397,68 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 	if !errors.As(gotErr, &se) || !errors.As(canonErr, &ce) || se.Code != 1 || ce.Code != 1 || se.Message != ce.Message {
 		t.Fatalf("%q: SQLite gives %v, canonical %q gives %v", src, gotErr, canonical(s), canonErr)
 	}
+	var wantExact string
+	switch s := s.(type) {
+	case *stmt.Insert:
+		switch {
+		case s.Columns != nil && len(s.Columns) != len(s.Values):
+			wantExact = fmt.Sprintf("%v values for %v columns", len(s.Values), len(s.Columns))
+		case s.Columns == nil && colCount[table.Fold()] > len(s.Values):
+			wantExact = fmt.Sprintf("table %v has %v columns but %v values were supplied", s.Table.Value, colCount[table.Fold()], len(s.Values))
+		case len(s.Conflict.Target) > 1:
+			wantExact = "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint"
+		}
+	case *stmt.Select:
+		resultCols := func(q *stmt.Select) int {
+			if q.Results == nil {
+				if q.Columns == nil {
+					return colCount[q.Table.Fold()]
+				}
+				return len(q.Columns)
+			}
+			n := 0
+			for _, r := range q.Results {
+				if r.Star {
+					n += colCount[q.Table.Fold()]
+				} else {
+					n++
+				}
+			}
+			return n
+		}
+		if resultCols(s) > 2000 {
+			wantExact = "too many columns in result set"
+			break
+		}
+		for _, c := range s.Where {
+			if c.Operator != stmt.OpExists && c.Value.Subquery > 0 {
+				q := s.Subqueries[c.Value.Subquery-1]
+				if q.Columns == nil && colCount[q.Table.Fold()] > 1 {
+					wantExact = "row value misused"
+					break
+				}
+			}
+			if !aggSelect && c.Operator != stmt.OpIsNull && c.Operator != stmt.OpIsNotNull {
+				if slices.ContainsFunc(conditionExpressions(c), func(e stmt.Expression) bool { return e.HasAggregate() }) {
+					break
+				}
+			}
+		}
+	}
+	if wantExact != "" {
+		if se.Message != wantExact {
+			t.Fatalf("%q: SQLite gives %q, want %q", src, se.Message, wantExact)
+		}
+		return true
+	}
 	wantPrefix := "misuse of aggregate function "
 	if aggSelect {
 		wantPrefix = "misuse of aggregate: "
 	}
-	// Unless an earlier structural error (such as too many columns, upsert column count/target, or
-	// row value misused from a generated fuzz text) stopped SQLite first, it must be the aggregate
-	// misuse error.
-	if strings.HasPrefix(se.Message, "misuse of aggregate") && !strings.HasPrefix(se.Message, wantPrefix) {
-		t.Fatalf("%q: SQLite gives %q, want prefix %q", src, se.Message, wantPrefix)
+	name, ok := strings.CutPrefix(se.Message, wantPrefix)
+	name, hasParens := strings.CutSuffix(name, "()")
+	if !ok || !hasParens || !aggNames[name] {
+		t.Fatalf("%q: SQLite gives %q, want %q with one of %v", src, se.Message, wantPrefix+"<name>()", aggNames)
 	}
 	return true
 }
@@ -2598,11 +2679,11 @@ func checkWithoutFrom(t testing.TB, open func(testing.TB) *db, src string, s *st
 	is.Equal(t, showRows(got), showRows(canonicalRows), src)
 }
 
-// expressionColumns of e: the names of its columns, in the order of the text.
+// expressionColumns of e: the names of its columns, including excluded.c, in the order of the text.
 func expressionColumns(e stmt.Expression) []stmt.Name {
 	var names []stmt.Name
 	for _, n := range nodesOf(e) {
-		if n.Kind == stmt.ExprColumn {
+		if n.Kind == stmt.ExprColumn || n.Kind == stmt.ExprExcluded {
 			names = append(names, n.Column)
 		}
 	}
