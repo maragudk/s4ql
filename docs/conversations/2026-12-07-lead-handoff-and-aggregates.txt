@@ -1,0 +1,1056 @@
+Conversation trace saved by fabrik before a auto compaction, 2026-12-16 14:06 UTC. Session 86da149d-b0e9-4e3d-992a-21a072c690a1.
+
+❯ Hey, you're on a new host (mini5) and the lead now. What is the project status?
+
+  (used Bash ×3)
+
+⏺ Markus, here's where s4ql stands as of today.
+  
+  **Built and on `main`.** Most of the SQL in goqite's and glue's path works through `database/sql`:
+  - Strict tables, indexes, and defaults with a literal.
+  - `insert`, `update`, `delete`, and upserts, plus `returning`.
+  - `select` with `where`, `order by`, and `limit`, scalar subqueries, and `exists`.
+  - Arithmetic and `||`, `lower`, `hex`, `strftime`, and `randomblob`.
+  - Transactions, and several statements in one `Exec`.
+  - Storage is the commit log in S3 with a lease and a local SQLite cache, and you get slog events and optional OpenTelemetry spans.
+  
+  The last thing merged was `in` and `not in` of a list (#327), on 2026-12-04. Not built yet: `or`, aggregates, `offset`, inserts of several rows, grouping, and joins.
+  
+  **Health.** The last three nightly runs (Dec 5 to 7) all passed. One issue is open: #179, the survivors from the mutation testing round since 8c53a53f.
+  
+  **Open pull requests:**
+  - **#323, `default (expression)` on a column.** All 30 checks pass and it can be merged.
+  - **#326, `strftime` and `randomblob` in a default.** This is the last piece goqite's table needs: its `id` and timestamp columns would work as goqite declares them. It sits on top of #323, so it has no checks of its own until #323 merges. It needs one decision from you on the commit format. The rule it proposes:
+    - A default's type is the type of its non-NULL values.
+    - Only `strftime` can produce a NULL by itself. That NULL is stored, or the insert fails if the column is `not null`.
+  - **#288, #308, and #315, from the gardening loop.** All checks pass. They belong to the gardening session, so I'll leave them alone.
+  
+  **This host.** mini5 has no `/Volumes/990`. The memory note about large scratch files assumes that disk, and Go's temporary-file directory (`GOTMPDIR`) isn't set here either. The main disk has 853 GB free, so it isn't urgent. I'd still like to update the note to say that on mini5 large scratch files go in a scratch directory on the main disk. Shall I?
+  
+  My suggested next steps:
+  1. Settle the NULL rule for #326.
+  2. Merge #323 and then #326, which finishes goqite's schema.
+  3. Pick the next area from the roadmap: `or` and more operators, or grouping and joins.
+  
+  What would you like first?
+
+❯ Remove the memory notes related to the external volume
+
+  (used Skill, Bash ×3)
+
+⏺ I removed the external-volume notes from the memory in `AGENTS.md`, then committed and pushed the change to `main` (8cea03bc):
+  - **Deleted:** the whole entry "Large scratch files go on the larger disk of the Mac Mini".
+  - **Trimmed:** the `fseventsd` entry no longer says Go's temporary files go to `/Volumes/990`. The steps for restarting `fseventsd` are still there.
+  - **Reworded:** the research entry described the gap list as kept "under `/Volumes/990/s4ql/`". It now says "outside the repository".
+  
+  Two things the deleted entry also covered are no longer written down anywhere:
+  - Each agent keeps its large scratch files in a subdirectory of its own and deletes only that one. This came from the 2026-11-21 incident, when two builders deleted the shared scratchpad.
+  - On the Raspberry Pi, large scratch files stay out of `/tmp`, because there it lives in memory and holds only 4 GB.
+  
+  Say if you want either of them back as a short note.
+
+❯ Keep the first point
+
+  (used Bash)
+
+⏺ I added the first point back to the memory as a new entry, "Each agent deletes only scratch files of its own", and committed and pushed it to `main` (5dd2ccd7).
+  
+  The entry says:
+  - An agent puts large scratch files in a subdirectory of its own, named after its branch, and deletes only that subdirectory.
+  - The lead repeats this in the brief of every builder that runs mutation testing, long fuzzing, or anything else that writes many files.
+  - The reason is the incident of 2026-11-21, when two builders deleted the shared scratchpad and killed another builder's runs twice.
+  
+  The note about the Raspberry Pi's `/tmp` stays out.
+
+❯ A separate session is taking care of the remaining PRs labelled "gardening"
+
+⏺ Okay, I'll leave the gardening PRs to that session.
+  
+  That leaves #323 and #326. #326 still needs your decision on the NULL rule in the commit format:
+  - A default's type is the type of its non-NULL values.
+  - Only `strftime` can produce a NULL by itself. That NULL is stored, or the insert fails if the column is `not null`.
+  
+  Once you agree, I'll merge #323, wait for #326's checks to run and pass, and merge it too.
+
+❯ Could you have a look at the latest trace from the lead? We did a sort of handoff on the old host.
+
+  (used Bash ×2, Agent)
+
+⏺ A sub-agent is reading the latest trace, `docs/conversations/2026-12-04-in-with-a-list.txt`. That's the export that runs up to the session's move to mini5. I'll summarize the handoff when it reports.
+
+  (used Bash)
+
+⏺ I've read the handoff in the latest trace. #327 is done and nothing was left running. Here is what's still open.
+  
+  **Waiting on you**
+  1. **The commit-format question for #323 and #326.** It was asked several times and never answered: is the new part of the commit format the way you want it? A default is stored as a tree of nodes, never as its text. A stored operator or function never changes its meaning. #326 adds the NULL rule from before: a default that gives NULL stores NULL, or fails `not null`.
+  2. **goqite's first-in-first-out order.** In the trial, goqite's table is `without rowid` and receives with `order by ..., id`. Messages sent in the same millisecond come out in random order, so goqite needs a key that grows. goqite worked on s4ql with three changes to its SQL. s4ql still lacks triggers, aggregates, `union`, and subqueries in `from`. The trial is written up in `docs/research/goqite-on-s4ql-2026-12-04.md`.
+  
+  **Due on my side**
+  - #323 still conflicted with `main` when the trace ended. The plan was to update it and #326 once #327 had landed, and #327 has landed now. I'll hand that to a builder.
+  - After #323 merges: update the README's "Status" and the roadmap. Then propose a spec sentence: a stored operator or function never changes its meaning.
+  - When I propose the spec sentence on `limit` needing a total order, I'll mention that goqite's `Receive` is the first real statement it refuses.
+  - Still in the queue: generated workload and planted bugs for defaults and for `randomblob`, function calls in `values`, and the survivors of mutation testing in #179.
+  
+  **About the move**
+  - `.env.test` with the bucket credentials is here, so that's sorted.
+  - Diaries and `docs/todo/` files point at review texts under `/Volumes/990/s4ql/` on the old host. Those paths don't exist here. The reviews were deliberately kept out of the repo, so I'd leave the paths as they are unless you want them cleaned up.
+  
+  Shall I start the update of #323 and #326 now, while you think about the format question?
+
+❯ Note that it's not the one starting with `Your job is to look for PRs in this repo from another session labelled "gardening"`
+
+  (used Bash ×3)
+
+⏺ The trace I summarized was the lead's own, not the gardening one. It's `docs/conversations/2026-12-04-in-with-a-list.txt`, from the lead session f1343515, saved 2026-12-07 10:21 UTC, just before the move. It doesn't mention gardening once. The trace that starts with "Your job is to look for PRs…" is a different file, `docs/conversations/2026-12-01-gardening-pull-request-reviews.txt`.
+  
+  So the handoff summary stands. If there's a newer lead trace that isn't in the repo yet, for example in `docs/conversations/drafts/` on the old host, please send it over or commit it.
+
+❯ It's all there, you looked at the right trace.
+
+⏺ Good, then the handoff summary stands.
+  
+  Two things are open:
+  1. **Your call:** is the new part of the commit format in #323 and #326 the way you want it, including the NULL rule?
+  2. **My next step:** #323 conflicted with `main` when the trace ended, and #326 is stacked on it. I'll have a builder bring both up to date now, so they're ready to merge once you've answered. Shall I go ahead?
+
+❯ <command-message>fabrik:one-at-a-time</command-message>
+  <command-name>/fabrik:one-at-a-time</command-name>
+
+⏺ **First: the commit format in #323.**
+  
+  #323 stores a column's `default (expression)` in the commit format as a tree, never as its text:
+  - Each node is a literal, an operator applied to its operands, or a function call.
+  - Operators and functions are values of an enumeration. A stored value never changes its meaning; a new meaning gets a new value.
+  - A reader refuses a kind of node, an operator, or a function it doesn't know.
+  - A tree is at most 100 nodes deep and has at most 10,000 nodes. The depth limit comes from the browser simulator, where 801 levels overflowed the WebAssembly call stack and 701 didn't.
+  - The cache layout goes to version 5, and an older cache is refused.
+  
+  Is this the format you want?
+
+❯ That's a bit too low-level for me, I think that's on your table (except if it's a spec thing).
+
+  (used Bash ×3)
+
+⏺ Understood: the format details are mine to decide, and only spec wording comes to you. I've added that to the memory (a8f074af). The NULL rule in #326 is at the same level, so I'll decide that too.
+  
+  **Next: goqite's order of messages.** goqite's table is `without rowid` and receives messages with `order by ..., id`, where `id` is random. On s4ql, messages sent in the same millisecond come out in random order, so a first-in-first-out queue needs a key that grows. You own goqite, so the change would be there, not in s4ql. Should goqite get an increasing key, such as a sequence or time-ordered IDs, or is a random order within one millisecond acceptable for it?
+
+❯ Wait, go back
+
+⏺ Back to the commit format in #323.
+  
+  One part of it is a spec matter: the rule that a stored operator or function never changes its meaning, and that a change of meaning gets a new value instead. It's a promise about every commit ever written. The old lead had planned to propose it to you as a spec sentence once #323 lands, and I'll do that through the spec process when we get there. Everything else in the format is mine.
+  
+  Is that settled, or did you want to go back to something else?
+
+❯ Did we just decide a design because of the browser simulator? That's strictly forbidden. The absolute main focus is the real Go code to be used in production.
+
+  (used Bash)
+
+⏺ Yes. #323 caps a default's tree at 100 levels deep because the browser simulator crashed at 801. The previous session set that limit from the simulator's needs, which breaks your rule. I've added the rule to the memory (6a54e7d0): a design is decided for the production Go code, and where the simulator can't keep up, it adapts or refuses on its own side.
+  
+  The fix:
+  - **The limit:** take it from what production needs. That most likely means following SQLite's own limit on expression depth, which is 1000 by default. I'll check what s4ql's parser already enforces, so the format and the parser agree.
+  - **The simulator:** it refuses a tree too deep for its stack, in its own code, without changing the format.
+  
+  The fix goes into the same update as the conflict with `main`. Shall I go ahead?
+
+❯ Is it related to the conflict with main? If not, separate
+
+  (used Bash, Agent)
+
+⏺ The builder `restack-defaults` is merging `main` into #323 and then into #326. It's resolving the conflicts with #327 and running the engine's checks at the nightly's sizes, and it will leave the depth limit untouched. That change gets its own pull request once both have landed.
+  
+  Next open item for you, when you're ready: goqite's order of messages within a single millisecond.
+
+  (used Bash ×3)
+
+⏺ I've brought #323 and #326 up to date with `main` and pushed both. #323's CI is running, and I'm watching it.
+  
+  - **Conflicts:** all were in the engine and the parser, between #327's `in` lists and #323's defaults. Both features are kept intact.
+  - **Two side effects from `main`:**
+    - `randomblob` is now a regular expression function, so error names for functions in a default changed. Seven test cases were updated to match.
+    - A fix in #328 changed two test expectations in #326. The test changes are in place, and the recorded vectors and the engine's results are unchanged.
+  - **Tests:** all passed, including `TestDifferential` at 400 sequences and `TestSimulation` at 100 seeds. The only exceptions were the tests against a real bucket, which had no credentials in the builder's worktree. CI runs those.
+  - **Untouched:** the depth limit of 100.
+  
+  Once #323's checks pass, I'll merge it, wait for #326's checks, and merge that.
+
+❯ <task-notification>
+  <task-id>bp76dwoar</task-id>
+  <tool-use-id>toolu_01T2J6qQYqZxJWQmHMiYQCaL</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bp76dwoar.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for #323's CI checks to finish" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4, Agent)
+
+⏺ I haven't merged #323 yet: one of its 30 checks failed. The CI job `sql` hit Go's default 10-minute test timeout in `internal/engine`. The tests didn't hang. On `main` that package already takes 571 seconds in this job, and #323's new tests push it over the limit.
+  
+  A sub-agent is opening a small pull request against `main` that gives the job an explicit 30-minute timeout. Once that's merged, I'll update #323, wait for its checks to pass, and merge it, then #326.
+
+  (used Bash ×5)
+
+⏺ The timeout fix is open as #332, and I'm waiting for its checks. It sets the engine tests in CI's `sql` job to time out after 30 minutes, and the job itself after 40, so the test's own timeout fires first and prints where it was stuck.
+  
+  Once #332 passes, I'll merge it locally, because it changes a workflow file. Then I'll update #323, wait for its checks, and merge #323 and #326.
+  
+  One slip: I created a stray worktree at `../s4ql-tmp`, outside the project. I removed it straight away, and nothing was written to it.
+
+❯ <task-notification>
+  <task-id>bwmsv07am</task-id>
+  <tool-use-id>toolu_01L79de9y6VtZtvNiGrapP1q</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bwmsv07am.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for #332's CI checks to finish" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4)
+
+⏺ #332 passed all 30 checks and is on `main`, so CI's `sql` job now has the longer timeouts. I've merged `main` into #323 and am waiting for its checks.
+
+❯ <task-notification>
+  <task-id>bif31b1fp</task-id>
+  <tool-use-id>toolu_012WwXQtDe55TgCbW3dcvrh8</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bif31b1fp.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for #323's CI on the updated head" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×5)
+
+⏺ #323, `default (expression)`, is merged into `main` after passing all 30 checks. I pointed #326 at `main`, merged `main` into it, and am waiting for its checks.
+
+❯ <task-notification>
+  <task-id>bkpmthon6</task-id>
+  <tool-use-id>toolu_01ELJSvhYAbWtAqhLkqMxZwB</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bkpmthon6.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for #326's CI on the updated head" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2, Agent ×2)
+
+⏺ #326 is merged after passing all 31 checks. With it and #323 on `main`, goqite's table works as goqite declares it, including its `randomblob` IDs and its `strftime` timestamps.
+  
+  Two sub-agents are running:
+  - **Status:** updating the README's "Status" section, and the roadmap if it needs it.
+  - **Depth limit:** a builder is choosing the limit on a default's tree from what production needs, likely SQLite's depth of 1000, and making the browser simulator refuse deeper trees on its own side. It will open a separate pull request.
+  
+  Still waiting on you: goqite's order of messages within a single millisecond.
+
+  (used Bash)
+
+⏺ The README's "Status" section now says a column's `default` can be an expression. The roadmap and the site's roadmap were already correct, so they didn't change. I also took out a mention of goqite that the sub-agent had added to the README line, since that section lists what s4ql supports.
+  
+  The depth-limit builder is still running. I'm not posting on Bluesky, because the handoff says another session handles that.
+
+  (used Bash ×2)
+
+⏺ #333 is merged after passing all 30 checks. A default's tree can now be as deep as SQLite allows, 1000 levels, up from the 100 the simulator had dictated.
+  
+  - **Nodes:** the limit of 10,000 stays. It has a reason of its own: it bounds the work of reading and computing a damaged or hostile commit.
+  - **Simulator:** its input box takes at most 1000 characters, so it can't create a default deeper than 466 levels, which a browser handles. A new test checks this.
+  - **Browser runs:** three storage tests that build trees 1000 deep crash a browser's stack. The browser runs of the test suite now leave them out, and they still run everywhere else. That's the simulator adapting on its own side, so I accepted it.
+  - **Open:** in the simulator, a statement the parser refuses can still nest about 990 levels deep, such as 990 `(` in a row, and nobody has tried that in a browser. It's a robustness gap in the simulator only, and I'll leave it for gardening.
+  
+  That clears #323, #326, and the depth limit. Next question for you: goqite's order of messages within a single millisecond.
+
+❯ Give me the question
+
+  (used Bash ×2)
+
+⏺ **goqite's order of messages within one millisecond**
+  
+  On SQLite, goqite's `Receive` picks a message with `order by priority desc, created limit 1`. When two messages have the same priority and the same `created`, the row's hidden rowid breaks the tie in the order they were inserted. SQL doesn't promise that, but a queue's users come to rely on it.
+  
+  s4ql refuses a `limit` under an `order by` that can tie, and its tables have no rowid. So goqite on s4ql has to add `, id` to the `order by`, and goqite's `id` is random (`'m_' || lower(hex(randomblob(16)))`). In the trial (20 rounds of 3 messages sent in one transaction), messages that shared a millisecond came out in all 6 possible orders. goqite unchanged on SQLite gave the order they were sent in every round.
+  
+  Options, all of them changes in goqite:
+  1. **An id that grows:** time first, then random bytes, in the style of a ULID or a UUIDv7. Insertion order holds across separate senders, though only to the clock's resolution.
+  2. **A sequence column** that goqite assigns itself. That would need a counter, since s4ql has no autoincrement. It gives an exact order, at the cost of more machinery.
+  3. **Accept it:** order holds to the millisecond, and ties are random. Document it.
+  
+  My recommendation is option 1: it's the smallest change and keeps goqite on one key. Which do you want?
+
+❯ /model
+
+  ⎿ Set model to `Fable 5.2` for this session only with `high` effort
+
+❯ I think I'll add a goqite fork or flavor later where we `order by priority desc, created, id limit 1`. Any ordering outside the millis isn't guaranteed, so that's fine.
+
+  (used Bash ×4, Skill)
+
+⏺ I've recorded your goqite decision in `docs/todo/limit-order.md`: nothing changes in s4ql, and the fork or flavor is yours, later.
+  
+  **Next: a spec sentence for stored expressions.** #323 put the first expression into the commit format, a column's default. The rule it relies on is a promise about every commit ever written, so I think it belongs in the spec.
+  
+  Under **Constraints**, after **Storage formats are compatible across versions**:
+  
+  > **A stored expression never changes its meaning.** Where a commit object stores an expression, such as the default of a column, it stores a tree of operators and functions, each named by a number, and never SQL text. What a number means is fixed for good. An operator or a function that is to behave differently gets a new number.
+  
+  Do you agree to that wording, or is this too low-level for the spec?
+
+❯ Sounds too low-level.
+
+  (used Bash ×2)
+
+⏺ Understood. The rule stays out of the spec and lives in the code and the format's documentation.
+  
+  **Next: what to build.** With defaults done, the goqite trial's list of what s4ql still lacks is:
+  1. **Triggers.** goqite's schema as written has one. goqite can avoid it by setting `updated` in its two updates.
+  2. **Aggregates**, starting with `count(*)`. glue's tests use it in 7 statements, and the roadmap already has it as decided next.
+  3. **`union` and a subquery in `from`.** Only glue's tests use these.
+  
+  There's also checking debt on what just landed: defaults and `randomblob` aren't in the generated workload or the planted bugs of the simulation yet.
+  
+  My recommendation is to start aggregates with `count(*)` and pay the checking debt in parallel, since the two touch different code. Aggregates need a design round with you first, because they bring the first operator that groups rows. Do you agree, or do you want something else first?
+
+❯ I meant, maybe we need to make it less low-level. Sounds like a good thing to have in the spec.
+
+⏺ Back to the spec sentence, then, without the encoding. Under **Constraints**, after **Storage formats are compatible across versions**:
+  
+  > **A stored expression keeps its meaning.** Where the database stores an expression to compute later, such as the default of a column, every later version of s4ql computes it by the rules under which it was stored. A change to what an operator or a function does never changes what an existing database computes.
+  
+  Agree to that wording?
+
+❯ Much better
+
+⏺ Good. Shall I write it into the spec exactly as worded, or do you want to change anything first?
+
+❯ Write it
+
+  (used Bash)
+
+⏺ It's in the spec, word for word, after **Storage formats are compatible across versions** (2ec1fa67).
+  
+  Back to the open question: start aggregates with `count(*)`, and add defaults and `randomblob` to the generated checks in parallel?
+
+❯ What do you think?
+
+⏺ Yes, I'd do both, and start the checking debt first.
+  
+  - **Checking debt first.** Trust in correctness is the project's main goal. Defaults and `randomblob` are so far checked only by hand-written cases and their own differential test, not by the generated workload or the simulation's planted bugs. There's no design question in it, so a builder can start now.
+  - **Aggregates next, as the main feature.** The roadmap already has them decided, and `count(*)` is the top real gap in glue's tests. They bring the first operator that groups rows, so the first step is a design round with you: which aggregates, what `group by` covers, and how the memory of a group is bounded.
+  - **Not triggers.** goqite avoids its one trigger with a two-line change, and building triggers for it would fit s4ql to goqite, which you've ruled out.
+  - **Not `union` or subqueries in `from` yet.** Only glue's tests use them.
+  
+  If you agree, I'll brief the builder for the checking debt now and come back with the design questions for aggregates, one at a time.
+
+❯ Sounds good
+
+  (used Bash ×2, Agent ×3)
+
+⏺ Last night's nightly run failed in two jobs, `simulation-core (3)` and `asan-fuzz (1)`, and opened issue #334. It was the first night after the default pull requests landed. I don't know the cause yet.
+  
+  Three sub-agents are running:
+  - **Nightly failure:** reproducing both failures and classifying each as a fault in s4ql, in a test, or a flake. It investigates only and fixes nothing.
+  - **Checking debt:** a builder is adding defaults and `randomblob` to the generated workload. Planted bugs will follow in a separate step.
+  - **Aggregates:** a research agent is preparing the design questions for you, in `docs/research/aggregates-2026-12-08.md`.
+  
+  I'll report each one as it finishes, starting with the nightly failure.
+
+  (used Agent, Bash)
+
+⏺ Neither nightly failure is a fault in s4ql's production code. Both are gaps in what a test accepts, and new work exposed them.
+  
+  - **`asan-fuzz`:** the fuzzer found `SELECT 0 FROM A00 WHERE A IN (0000000*B)`. The test builds a table for SQLite to compare against, but since #327 it forgets the columns inside an `in` list. SQLite then says "no such column: B".
+  - **`simulation-core`:** on seed 268, a disk read fails inside SQLite's rollback while an instance catches up on the log. SQLite swallows that error by design, and the instance then caught up correctly. The simulation's oracle excuses such a read for a caller's rollback, but not for the rollback during catch-up, so it reported a violation. #323 made commits 4 bytes larger, which shifted where the seed's fault lands and exposed the gap.
+  
+  A builder, `nightly-334`, is now fixing both in one pull request. Before it widens the simulation's excuse, it checks whether ignoring that rollback's error is safe in production. If it isn't, it stops and reports instead of fixing.
+  
+  The workload builder and the aggregates research are still running.
+
+  (used Bash ×2)
+
+⏺ The aggregates research is on `main`, in `docs/research/aggregates-2026-12-08.md`. It leaves five design questions for you, which I'll put one at a time.
+  
+  **Question 1: how much does this piece of work hold?**
+  
+  - **a. `count(*)` alone**, with more when a milestone needs it. The risk is that the grouping operator's rules get designed around the one function that needs none of them.
+  - **b. The five aggregates of standard SQL, in steps** (recommended):
+    1. `count(*)`
+    2. `count(x)`, `min`, and `max`
+    3. `sum` and `avg`
+    4. `group by` on columns, with `having`
+  
+    Steps 1 to 3 run without `group by`. `total`, `group_concat`, `distinct`, and `filter` come later, by need.
+  - **c. Everything SQLite has, at once.** That's the largest surface to check in one go.
+  
+  I recommend **b**. Each step is small enough to check fully against SQLite, and the design is made for the whole set, not just `count(*)`. The first step, `count(*)` over one table with today's `where`, already covers 12 of the 15 aggregate statements in glue's and migrate's tests.
+  
+  Which one?
+
+❯ <task-notification>
+  <task-id>ab445ca2f331bf3d0</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/ab445ca2f331bf3d0.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Generated workload for defaults, randomblob" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>146422</subagent_tokens><tool_uses>392</tool_uses><duration_ms>5159295</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-ab445ca2f331bf3d0</worktreePath><worktreeBranch>worktree-agent-ab445ca2f331bf3d0</worktreeBranch></worktree>
+  </task-notification>
+
+⏺ The workload builder hasn't reported yet. It's waiting on its own long runs. Question 1 on the scope of aggregates is still open with you.
+
+  (used Bash ×2)
+
+⏺ The fixes for the nightly failure are up as #335, and I'm waiting for its checks before merging.
+  
+  - **Fuzz failure:** fixed. Its review found two more gaps of the same kind in the tests, and those are fixed too, each with a seed that failed before.
+  - **Simulation failure:** the builder confirmed from SQLite's source that ignoring the error of that rollback is safe in production. A new test proves it: after a read fails inside the rollback, the cache is still at the right commit and the retry applies the commit correctly. The simulation's oracle now excuses exactly that read. A planted fault showed the excuse hides nothing else: 26 of 300 seeds still reported it.
+  - **Runs:** all 36 planted bugs of the storage simulation are still found at 1,000 seeds, and the clean simulation passes at 1,000 seeds.
+  
+  One item from the review needs a decision from you, which I'll bring separately. Question 1 on the scope of aggregates is still open.
+
+❯ <task-notification>
+  <task-id>btaqe0tnf</task-id>
+  <tool-use-id>toolu_01Vsk3sNqFcKNCKfgk41BVcK</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/btaqe0tnf.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Clean up the builder's worktree and wait for #335's CI" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ #335 is merged after passing all 30 checks, and issue #334 closed with it. I'll check tonight's nightly run to confirm.
+  
+  Question 1 is still with you: `count(*)` alone, the five standard aggregates in steps (my recommendation), or everything SQLite has at once?
+
+❯ <task-notification>
+  <task-id>ab445ca2f331bf3d0</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/ab445ca2f331bf3d0.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Generated workload for defaults, randomblob" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>152162</subagent_tokens><tool_uses>397</tool_uses><duration_ms>9907621</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-ab445ca2f331bf3d0</worktreePath><worktreeBranch>worktree-agent-ab445ca2f331bf3d0</worktreeBranch></worktree>
+  </task-notification>
+
+  (used Bash ×3, Agent)
+
+⏺ The workload builder finished its part. The new workload passes at CI's sizes, and at the nightly's sizes it found a real difference from SQLite. That's the kind of finding it was built for.
+  
+  - **The difference:** `select * from t where k > hex(randomblob(1000))`, with a length limit of 1000, on an empty table. SQLite fails with `string or blob too big`, because its planner computes the call once as an index bound before it reads any row. s4ql returns no rows, because it computes `randomblob` for each row that reaches it, and here none does.
+  - **My decision:** s4ql's behaviour stays. The spec already covers this: SQLite's plan is not part of the oracle, and s4ql computes `randomblob` for each row. So the gap is in the checks, which must judge the statement by s4ql's order.
+  
+  A new builder is making the checks do that exactly, and it will show that a planted fault still fails them. It then finishes the runs at the nightly's sizes on #336.
+  
+  Question 1 on the scope of aggregates is still open with you.
+
+❯ <task-notification>
+  <task-id>a9ceebe9521e5a943</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a9ceebe9521e5a943.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Judge randomblob bound by s4ql's order" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>339803</subagent_tokens><tool_uses>182</tool_uses><duration_ms>2827410</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a9ceebe9521e5a943</worktreePath><worktreeBranch>worktree-agent-a9ceebe9521e5a943</worktreeBranch></worktree>
+  </task-notification>
+
+⏺ The second workload builder is waiting on its own long runs and hasn't reported yet. Question 1 on the scope of aggregates is still open with you.
+
+❯ <task-notification>
+  <task-id>a9ceebe9521e5a943</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a9ceebe9521e5a943.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Judge randomblob bound by s4ql's order" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>341059</subagent_tokens><tool_uses>184</tool_uses><duration_ms>2923489</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a9ceebe9521e5a943</worktreePath><worktreeBranch>worktree-agent-a9ceebe9521e5a943</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>a9ceebe9521e5a943</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a9ceebe9521e5a943.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Judge randomblob bound by s4ql's order" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>341494</subagent_tokens><tool_uses>184</tool_uses><duration_ms>2929439</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a9ceebe9521e5a943</worktreePath><worktreeBranch>worktree-agent-a9ceebe9521e5a943</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>a9ceebe9521e5a943</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a9ceebe9521e5a943.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Judge randomblob bound by s4ql's order" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>341963</subagent_tokens><tool_uses>184</tool_uses><duration_ms>3051542</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a9ceebe9521e5a943</worktreePath><worktreeBranch>worktree-agent-a9ceebe9521e5a943</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>a9ceebe9521e5a943</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a9ceebe9521e5a943.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Judge randomblob bound by s4ql's order" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>353207</subagent_tokens><tool_uses>190</tool_uses><duration_ms>3326935</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a9ceebe9521e5a943</worktreePath><worktreeBranch>worktree-agent-a9ceebe9521e5a943</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>a9ceebe9521e5a943</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a9ceebe9521e5a943.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Judge randomblob bound by s4ql's order" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>364539</subagent_tokens><tool_uses>198</tool_uses><duration_ms>3525496</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a9ceebe9521e5a943</worktreePath><worktreeBranch>worktree-agent-a9ceebe9521e5a943</worktreeBranch></worktree>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ The second workload builder is done. #336 is ready, and I'm waiting for its checks before merging it locally, since it changes the nightly workflow.
+  
+  - **How the checks judge it now:** in the text that SQLite runs as the reference, a column compared with `randomblob` gets a unary `+`. SQLite then can't use the comparison for an index search and computes the call for each row, as s4ql does. This is exact, with no list of excused differences. Production code is unchanged.
+  - **Proof it bites:** six planted faults all failed the checks, among them computing the call once, using it to pick rows, and swallowing its error.
+  - **Runs at the nightly's sizes:** all pass. `TestDifferential` passes at 400 sequences, `TestSimulation` at 100 seeds, and `TestDifferential_defaults` at 4,000 seeds. The seeds that failed before pass too.
+  - **Left open:** `in` lists with `randomblob` keep SQLite's planner effect in the reference. The generated workload doesn't write them.
+  
+  Question 1 on the scope of aggregates is still open with you.
+
+❯ <task-notification>
+  <task-id>bqpam3k1j</task-id>
+  <tool-use-id>toolu_01JoED5QCYvoXULPFNaBxcAg</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bqpam3k1j.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Clean up the builder's worktree and wait for #336's CI" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3, Agent)
+
+⏺ #336 is merged after passing all 30 checks. Defaults that are expressions, and `randomblob` in `set` and `where`, now run in the generated checks of the engine, the simulation, and the driver.
+  
+  The next builder, `defaults-planted`, has started. It plants bugs for defaults and `randomblob` in the engine's simulation and shows the simulation finds each one, which closes the checking debt.
+  
+  Question 1 on the scope of aggregates is still open with you: `count(*)` alone, the five standard aggregates in steps (my recommendation), or everything SQLite has at once?
+
+❯ <task-notification>
+  <task-id>a9c5f4978c7be747d</task-id>
+  <tool-use-id>toolu_01HiTMjbMLpUU46EdZuSmnjP</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a9c5f4978c7be747d.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Planted bugs for defaults, randomblob" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>247395</subagent_tokens><tool_uses>69</tool_uses><duration_ms>999954</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a9c5f4978c7be747d</worktreePath><worktreeBranch>worktree-agent-a9c5f4978c7be747d</worktreeBranch></worktree>
+  </task-notification>
+
+⏺ The planted-bugs builder is waiting on its own long runs and hasn't reported yet. Question 1 on the scope of aggregates is still open with you.
+
+❯ Pause work after the builder is done
+
+⏺ Understood. When the planted-bugs builder reports, I'll review its pull request, merge it if its checks pass, clean up, and then stop. I won't start anything new after that.
+  
+  The aggregates design round, starting with Question 1, waits until you pick it up again.
+
+❯ <task-notification>
+  <task-id>a9c5f4978c7be747d</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a9c5f4978c7be747d.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Planted bugs for defaults, randomblob" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>78582</subagent_tokens><tool_uses>154</tool_uses><duration_ms>3898118</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a9c5f4978c7be747d</worktreePath><worktreeBranch>worktree-agent-a9c5f4978c7be747d</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>a9c5f4978c7be747d</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a9c5f4978c7be747d.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Planted bugs for defaults, randomblob" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>79370</subagent_tokens><tool_uses>155</tool_uses><duration_ms>3954029</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a9c5f4978c7be747d</worktreePath><worktreeBranch>worktree-agent-a9c5f4978c7be747d</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>a9c5f4978c7be747d</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a9c5f4978c7be747d.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Planted bugs for defaults, randomblob" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>90413</subagent_tokens><tool_uses>166</tool_uses><duration_ms>4211789</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a9c5f4978c7be747d</worktreePath><worktreeBranch>worktree-agent-a9c5f4978c7be747d</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>a9c5f4978c7be747d</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a9c5f4978c7be747d.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Planted bugs for defaults, randomblob" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>91144</subagent_tokens><tool_uses>167</tool_uses><duration_ms>4294416</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-a9c5f4978c7be747d</worktreePath><worktreeBranch>worktree-agent-a9c5f4978c7be747d</worktreeBranch></worktree>
+  </task-notification>
+
+  (used Bash)
+
+⏺ The planted-bugs builder is done, and #337 is waiting on its checks. I'll merge it when they pass and then stop, as you asked.
+  
+  - **Seven planted bugs** for defaults and `randomblob` are in the engine's simulation. Each is found by its own symptom, in between 77 and 357 of 1,000 seeds, and at CI's size within 3 to 26 seeds.
+  - **All 77 planted bugs** of the engine's simulation are still found at 1,000 seeds, and the clean runs found nothing.
+  - **No real fault** in s4ql turned up.
+  - **One gap found:** an eighth bug, where an engine keeps a stale default after another instance changes the table, was found in 0 of 1,000 seeds. The builder removed it rather than weaken the test. The cause is that two instances in the simulation almost never write in turns, in only 6 of 200 seeds. That's recorded as an open item in `docs/todo/generated-workload.md`, and I think it deserves its own piece of work.
+
+❯ <task-notification>
+  <task-id>b7agbk08x</task-id>
+  <tool-use-id>toolu_018dCachazmCwPth4FZxB6Xb</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b7agbk08x.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Clean up the builder's worktree and wait for #337's CI" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ #337 is merged after passing all 30 checks. Work is paused: nothing is running, no worktrees or branches are left, and `main` is at b17d1294.
+  
+  Open for when you resume:
+  1. **Aggregates, Question 1:** `count(*)` alone, the five standard aggregates in steps (my recommendation), or everything SQLite has at once. Four more design questions follow.
+  2. **A decision from the nightly fix's review:** if SQLite can't even prepare a `rollback` during catch-up, because it's out of memory, the instance retries forever instead of stopping. Nothing wrong is read. Stopping the instance would change production behaviour, so it's your call.
+  3. **Simulation gap:** two instances almost never write in turns, so bugs in state kept across instances are out of reach. I'd make this its own piece of work.
+  4. **Tonight's nightly run:** it's the first with the new workload and planted bugs, and it should confirm the fix for #334. I'll read it at the start of the next session.
+  5. **Mutation testing** of defaults and `randomblob`, in CI on demand. Issue #179 is still open from the last round.
+
+❯ What's next?
+
+  (used Bash)
+
+⏺ The nightly has passed six nights in a row since the fix for #334, including the new workload and planted bugs. `main` hasn't changed since the pause and nothing is running.
+  
+  Next is the aggregates design round, which is waiting on your first answer.
+  
+  **Question 1: how much does this piece of work hold?**
+  
+  - **a. `count(*)` alone**, with more when a milestone needs it. The risk is that the grouping operator's rules get designed around the one function that needs none of them.
+  - **b. The five aggregates of standard SQL, in steps** (recommended):
+    1. `count(*)`
+    2. `count(x)`, `min`, and `max`
+    3. `sum` and `avg`
+    4. `group by` on columns, with `having`
+  
+    Steps 1 to 3 run without `group by`. `total`, `group_concat`, `distinct`, and `filter` come later, by need.
+  - **c. Everything SQLite has, at once.** That's the largest surface to check in one go.
+  
+  I recommend **b**: each step is small enough to check fully against SQLite, and the design covers the whole set. Step 1 alone covers 12 of the 15 aggregate statements in glue's and migrate's tests.
+  
+  Four more design questions follow this one. Three smaller items are queued behind them: the catch-up retry decision, the simulation gap with two writers, and mutation testing of defaults.
+  
+  Which option?
+
+❯ /effort
+
+  ⎿ Set effort level to high (saved as your default for new sessions): Comprehensive implementation with extensive testing and documentation
+
+❯ /effort
+
+  ⎿ Set effort level to medium (saved as your default for new sessions): Balanced approach with standard implementation and testing
+
+❯ /effort
+
+  ⎿ Set effort level to high (this session only): Comprehensive implementation with extensive testing and documentation
+
+❯ /reload-plugins
+
+❯ Let's do b). And I'd like to you use Neon builders through agy until further notice, see your updated lead definition and the new rex-delegate skill.
+
+  (used Skill, Bash ×3, Agent)
+
+⏺ Option b it is, recorded in `docs/todo/aggregates.md`. From here on, builders run on Gemini 4 Neon (high) through agy in Rex tabs, each in its own worktree. That's in the memory too, "until further notice" included (1bc4aa0d).
+  
+  Last night's nightly failed in one job, `generated-engine` (issue #338), on code that had passed on the nights before. A sub-agent is finding out why.
+  
+  **Question 2: may an aggregate query name a column that is neither inside an aggregate nor in its `group by`?**
+  
+  For example, with one row per message:
+  
+  ```sql
+  select queue, body, count(*) from messages group by queue
+  ```
+  
+  Each queue has many `body` values, and the query doesn't say which one it wants. Standard SQL and PostgreSQL refuse this, with an exception in some cases where the grouping includes the primary key. SQLite takes `body` from an arbitrary row of the group. It has one special case: next to a single `min` or `max`, the column comes from the row that holds that minimum or maximum, so `select body, max(created) from messages` gives the body of the newest message. If several rows tie, SQLite picks one of them arbitrarily.
+  
+  - **a. Refuse it everywhere** (recommended). Every result is then fully determined by the query.
+  - **b. Refuse it, except next to a single `min` or `max`.** It's a handy idiom, but ties stay arbitrary, and s4ql would need a rule of its own for them.
+  - **c. Allow it, as SQLite does.** The answer is arbitrary, so the checks can't compare it exactly.
+  
+  I recommend **a**: your rule against compatibility quirks already points there. The newest message is still available as `order by created desc, id limit 1`, which says how ties break.
+  
+  Which option?
+
+❯ a, sounds reasonable to be explicit
+
+  (used Bash)
+
+⏺ Recorded: a column that's neither in an aggregate nor in the `group by` is refused, also next to a single `min` or `max`.
+  
+  **Question 3: how does `group by` hold its groups?**
+  
+  Take `select queue, count(*) from messages group by queue`.
+  
+  - **a. Stream them** (recommended). The local cache hands over the rows sorted by `queue`, from an index or by sorting them, which spills to disk. The engine then holds one group at a time.
+    - Memory stays small however large the table is.
+    - Without a fitting index, the cache sorts every row before the first group comes out.
+    - Forms that need every group at once are refused for now, mainly `order by count(*)` and `group by` on an expression such as `lower(queue)`.
+  - **b. Keep all groups in memory, with a memory limit built now.** Every form works from the start. We'd have to settle the limit's size in this round, and exceeding it is an error that SQLite doesn't have, so the checks need an exception for it.
+  - **c. Keep all groups in memory, with no limit for now.** One statement over a large table could use up the application's memory.
+  
+  I recommend **a**: it adds no new way to run out of memory. The cost is that `order by count(*)`, as in "the ten largest queues", is a common query and has to wait until we build the memory limit.
+  
+  Which option?
+
+❯ Subagent-research what other engines do?
+
+  (used Agent)
+
+⏺ A sub-agent is now researching how SQLite, PostgreSQL, MySQL, DuckDB, CockroachDB, and a few engines closer to s4ql group rows, what bounds their memory, and what happens at that bound.
+  
+  I also asked it to examine a fourth option: stream the groups as in a, but sort the finished groups with a sorter that spills to disk. If that works in s4ql, `order by count(*)` wouldn't have to wait for the memory limit.
+  
+  The findings go in `docs/research/grouping-in-other-engines-2026-12-16.md`. Question 3 waits for them, and the nightly investigation is still running.
+
+⏺ The nightly failure (#338) wasn't caused by s4ql. GitHub lost contact with the machine running the `generated-engine` job partway through `TestSimulation`, and no test reported a failure.
+  
+  - **Same code, same seeds:** that step had passed on the seven nights before, in 6 to 9 minutes, and its seeds don't change from night to night.
+  - **Passes here:** the same test at the nightly's size passed on this machine in 230 seconds, with a peak of 55 MB of memory, so it's unlikely to have starved the runner.
+  
+  The lost machine's log was never uploaded, so this rests on GitHub's error message and the evidence above. I'm changing nothing, and I'll close #338 once a nightly passes again.
+  
+  The research on grouping in other engines is still running, and question 3 waits for it.
+
+❯ <task-notification>
+  <task-id>acce5494208dbd61e</task-id>
+  <tool-use-id>toolu_01FQxfaHXmaiASd2aHjZL96j</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/acce5494208dbd61e.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Investigate nightly failure #338" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent's report was delivered to you as a message from "acce5494208dbd61e" (its SubagentHandback call). Read it there; it is not repeated here.
+  </result>
+  <usage><subagent_tokens>64717</subagent_tokens><tool_uses>19</tool_uses><duration_ms>489650</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-acce5494208dbd61e</worktreePath><worktreeBranch>worktree-agent-acce5494208dbd61e</worktreeBranch></worktree>
+  </task-notification>
+
+⏺ Nothing new on #338: the investigation is finished and its conclusion stands. I'm still waiting for the research on grouping in other engines before we return to question 3.
+
+❯ <task-notification>
+  <task-id>acce5494208dbd61e</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/acce5494208dbd61e.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Investigate nightly failure #338" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent's report was delivered to you as a message from "acce5494208dbd61e" (its SubagentHandback call). Read it there; it is not repeated here.
+  </result>
+  <usage><subagent_tokens>65354</subagent_tokens><tool_uses>19</tool_uses><duration_ms>524405</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-acce5494208dbd61e</worktreePath><worktreeBranch>worktree-agent-acce5494208dbd61e</worktreeBranch></worktree>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>acce5494208dbd61e</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/acce5494208dbd61e.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Investigate nightly failure #338" finished</summary>
+  <note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+  <result>This agent's report was delivered to you as a message from "acce5494208dbd61e" (its SubagentHandback call). Read it there; it is not repeated here.
+  </result>
+  <usage><subagent_tokens>65785</subagent_tokens><tool_uses>19</tool_uses><duration_ms>531340</duration_ms></usage>
+  <worktree><worktreePath>/Users/maragubot/Developer/s4ql/.claude/worktrees/agent-acce5494208dbd61e</worktreePath><worktreeBranch>worktree-agent-acce5494208dbd61e</worktreeBranch></worktree>
+  </task-notification>
+
+  (used Bash)
+
+⏺ The #338 investigation is cleaned up. Only the research on grouping is still running, and I'll come back with question 3 when it reports.
+
+  (used Bash ×2)
+
+⏺ The research supports streaming groups, but not refusing `order by count(*)` for long. It's on `main`, in `docs/research/grouping-in-other-engines-2026-12-16.md`.
+  
+  **What other engines do**
+  - **SQLite and its Rust rewrite, Turso,** only do what option a does: sort, then hold one group at a time.
+  - **PostgreSQL, CockroachDB, and DuckDB** use hash tables in memory. All three first shipped them without spilling to disk and added it years later. PostgreSQL's reason was that a wrong size estimate could let the table grow without limit.
+  - **CockroachDB and DataFusion** go back to sorting and streaming when memory runs out.
+  - **None of them refuses** `order by count(*)` or `group by lower(queue)`. They sort a second time. SQLite did both over a million groups in under 7 MB of memory, by spilling to disk.
+  
+  That last point gives us a fourth option:
+  
+  **d. Stream the groups, then sort the finished groups in a temporary SQLite table that spills to disk.** Our engine still computes every aggregate, so SQLite remains an independent check on them, and no application SQL runs in SQLite. s4ql already does something similar inside write transactions. A read would need a temporary file of its own, which is new.
+  
+  **Question 3, revised:** I now recommend **a first, then d as its own step** in this piece of work, right after `group by`. The refusals in a would then be temporary, and lifting them wouldn't depend on a memory limit. We'd settle d's details when we get there, such as what happens when the disk fills up during a sort.
+  
+  Do you agree with a, then d?
+
+❯ I'm out of my depth here, so let's follow your recommendation
+
+  (used Bash ×4)
+
+⏺ I recorded the plan: stream the groups first, then add sorting through a temporary file as its own step right after `group by`.
+  
+  **`count(*)` is now being built.** A Gemini 4 Neon (high) builder is working in the Rex tab `count-star`, in its own worktree, and you can step into the tab at any time. It's building `select count(*) from t where ...`, with tests against SQLite. A second builder will then add it to the generated checks and the simulation's planted bugs.
+  
+  That leaves two questions from the aggregates round:
+  
+  - **Question 5, whether the local SQLite cache may do the counting:** I decided this one myself, since it doesn't change any answer. Our engine counts, so SQLite stays an independent check. The cost is speed: every matching row is read in full to be counted. If a measurement shows it's too slow, we can add a faster path.
+  - **Question 4, about sums whose result depends on the order the rows are read in:** this only matters once we build `sum`, so I'll bring it to you then, with concrete examples.
+  
+  I don't need anything from you now. I'll report when the builder finishes or has a question.
+
+❯ /reload-plugins
+
+❯ <task-notification>
+  <task-id>b1q3js4vr</task-id>
+  <tool-use-id>toolu_01Sz2kFVf8SaUAiKP1orEWN1</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b1q3js4vr.output</output-file>
+  <status>failed</status>
+  <summary>Background command "Wait for the count-star builder to finish or need help" failed with exit code 1</summary>
+  </task-notification>
+
+  (used Bash)
+
+⏺ Only the hour-long wait ran out. The builder is fine and in its self-review.
+
+  (used Bash)
+
+⏺ The `count(*)` builder is still working and doesn't need anything. My one-hour wait on it ran out, so I've started a longer one.
+  
+  It has written the code and tests, and two reviewers are now going over its changes. Nothing is committed yet.
+  
+  Its fuzzing also turned up what it calls an older bug: a `create index` statement with an unclosed comment gives a malformed schema error. I told it to report existing faults and leave them alone, so I'll look at that one when its report arrives.
+
+❯ <task-notification>
+  <task-id>b2wx5yiwz</task-id>
+  <tool-use-id>toolu_014SQv2QfLs3TbjGLoSbtnaJ</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b2wx5yiwz.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait again for the count-star builder, up to four hours" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2, Agent ×2)
+
+⏺ The builder finished `count(*)`, and it's up as #339. `select count(*) from t where ...` works, and everything else from the aggregates plan gives a clear "not supported" error for now.
+  
+  - **Checked so far:** the builder says its tests pass. It also planted four faults, such as counting before the `where` is applied, and the new tests caught each one. The tests that need a real S3 bucket ran only in their short form, because this machine has no bucket credentials. CI will run them in full.
+  - **Being checked now:** CI is running on the pull request, and an independent reviewer on a Claude model is going over it. I want that second look because this is the first Neon builder's work, its own reviewers were Gemini models too, and the change touches how existing statements report errors.
+  - **An older bug:** fuzzing found that `create index` ending in an unclosed comment, such as `create index a on t (a)/*;`, can make SQLite's schema unreadable. A sub-agent is finding out whether an application could damage an s4ql database this way, or whether only our test setup is affected.
+  
+  I'll merge #339 once its checks pass and the review turns up nothing serious. Then the next builder adds `count(*)` to the generated checks.
+
+❯ Didn't the builder self-review?
+
+⏺ Yes, it did. Two reviewers read the diff, and the builder fixed the seven issues they raised, including two small mismatches with SQLite's behaviour.
+  
+  The review I added is a second one, and it was my call. Both of the builder's reviewers were Gemini models like the builder itself, so they're more likely to share its blind spots. Fuzzing also never completed its full 3 minutes, because each run stopped early on an older bug.
+  
+  I don't plan to do this for every Neon pull request. If this review finds nothing that matters, I'll rely on the builder's self-review plus CI for the next ones, and add a second review only for risky changes.
+
+  (used Bash)
+
+⏺ The `create index` bug is harmless to data: an application can't damage an s4ql database with it. I also put it too strongly earlier, because SQLite's own schema doesn't become unreadable either.
+  
+  - **What happens:** for `create index i on t(a)/*;`, SQLite fails with an error and rolls the statement back. s4ql accepts it and creates the index.
+  - **Why nothing breaks:** s4ql never passes the application's text to its cache or stores it in the log. It writes its own index statement. Inserts, a restart, and a full replay of the log all worked afterwards.
+  - **Why it's still a bug:** SQLite gives an error where s4ql succeeds, and the spec rules that out.
+  
+  The fix is small: refuse the statement as not supported. It touches the same file as `count(*)`, so a builder will do it after #339 is merged.
+  
+  On #339, 10 of 30 checks have passed, the rest are still running, and the second review isn't back yet.
+
+❯ But the code-review skill asks codex, agy, claude code, no?
+
+  (used Bash)
+
+⏺ Only when Claude Code runs it. The skill has a separate rule for codex and agy: there, the builder starts two reviewers from its own model family instead. The Neon builder followed that rule, so both of its reviewers were Gemini models. With our earlier Claude Code builders, the panel did include codex.
+  
+  So moving to Neon builders cost us the cross-model review. There are two ways to get it back:
+  
+  1. **I run the skill myself** (recommended for now). I'm in Claude Code, so I can run the full Claude, codex, and Gemini panel on each Neon branch before merging. It works today, at the cost of a second review round per branch.
+  2. **Change the skill in fabrik** so that an agy builder also calls codex and Claude Code. Each branch would then get one review, by the builder. I haven't tested whether agy's sandbox lets it run those two.
+  
+  I'd go with 1 now, and can try 2 on a fabrik branch if you'd like to keep using Neon builders. For #339, the Claude review is already running, so I'd only add codex to it.
+  
+  Do you want me to try the fabrik change?
+
+❯ Let's do 1, but because it self-reviews, just use one Claude Code and one Codex reviewer.
+
+  (used Bash ×2)
+
+⏺ Settled, and it's in the memory (dbee37e7): before I merge a Neon builder's branch, I review it with one Claude Code reviewer and one codex reviewer.
+  
+  For #339, the codex review has just started. The Claude review that was already running counts as the other one. I'll merge once both reviews are in, anything that matters is fixed, and all the checks have passed.
+
+❯ And if we start using codex for builder and it self-reviews, we would use agy and claude for review, etc.
+
+  (used Bash)
+
+⏺ Makes sense: the two model families that didn't build it do the review. The memory now says that as a general rule (fb666f9c):
+  
+  | Builder | Reviewers before I merge |
+  |---|---|
+  | agy (Gemini) | Claude Code and codex |
+  | codex | Claude Code and agy |
+  | Claude Code | none extra, since its own review already covers all three |
+  
+  The last row is my reading of your "etc.", so tell me if you want it differently.
+  
+  Both reviews of #339 are still running.
+
+❯ /effort
+
+  ⎿ Set effort level to medium (saved as your default for new sessions): Balanced approach with standard implementation and testing
+
+❯ /effort
+
+  ⎿ Set effort level to high (this session only): Comprehensive implementation with extensive testing and documentation
+
+❯ Ideally the builder (or a new one on Neon) should fix whatever comes back from the review. Remember to delegate.
+
+⏺ Will do: the review findings go to a Neon builder, and I won't fix them myself.
+  
+  I'll wait for both reviews, sort out which findings matter, and hand those over in one brief. By default that goes to a fresh Neon builder in a new tab on the same branch, because a small, focused context works better than the first builder's long one. The `create index` fix also goes to a Neon builder, once #339 is merged.
+  
+  Both reviews are still running.
+
+  (used Bash)
+
+⏺ The Claude review of #339 came back clean: merge as it is.
+  
+  - **No faults found.** It compared counts with SQLite over 37 forms of `where`, each read in up to 11 different ways, and all matched. Statements that worked before still behave the same.
+  - **Two old bugs in our test helpers were real.** The builder's fixes for them are correct.
+  - **Four small notes, none of which needs a builder now.** The only visible difference from SQLite is in a statement that always fails: if it misuses `count(*)` twice in the `where`, spelled in different letter case, the error can name the other spelling. Another note is that some of the test code for `count(*)` won't run until it's in the generated checks, so I'll put that in the next builder's brief.
+  
+  The codex review is still running. CI has 27 of 30 checks passed and none failed.
+
+❯ /effort
+
+  ⎿ Set effort level to medium (this session only): Balanced approach with standard implementation and testing
+
+❯ <task-notification>
+  <task-id>b2g5tgqcd</task-id>
+  <tool-use-id>toolu_01S7XopcBdDrq7qwfzCLyo2B</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b2g5tgqcd.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Run the codex review of the count(*) branch" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4)
+
+⏺ All 30 checks on #339 passed, but I'm holding the merge: codex found ten issues, one serious and the rest small. A fresh Neon builder is verifying and fixing them on the same branch, in the Rex tab `count-star-fixes`.
+  
+  - **The serious one** is the error-message difference that the Claude review had called harmless. If a `where` misuses `count(*)` twice, spelled in different letter case, SQLite's query plan decides which spelling its error names, so s4ql can name the other. I'm siding with codex, because the spec promises exactly SQLite's error messages. s4ql will refuse such a statement as not supported, as it already does in a similar case. That avoids copying SQLite's planner.
+  - **Six smaller ones** are mostly about the tests and checkers. For example, one comparison helper would crash on some `count(*)` statements. Those need fixing before `count(*)` goes into the generated checks.
+  - **The last three** are wrong or outdated comments.
+  
+  When the builder is done, I'll check its fixes against the findings and merge once CI passes again. I don't plan another full review round unless the fixes turn out large.
+
+❯ <task-notification>
+  <task-id>b1lnm829a</task-id>
+  <tool-use-id>toolu_01W7qafRmW3KhZTCqQrFtB7u</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b1lnm829a.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the review-fixes builder to finish or need help" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ All ten codex findings were real, and the Neon builder fixed each one. The fixes are pushed to #339, and I'll merge when CI passes on them.
+  
+  - **The serious one:** if a `where` misuses `count(*)` twice with different spellings, s4ql now refuses the statement as not supported.
+  - **The rest:** refusals are now consistent before `is null`, and the test checkers no longer crash or let wrong errors through. The comments are corrected too.
+  - **How it was checked:** the builder showed the new tests failing without the fixes. I read the changes to the production code myself, and they're small and do what I asked.
+  
+  **Fuzzing** has now run its full 3 minutes without a failure, but only with three older problems skipped. None of them involves `count(*)`:
+  1. The `create index` statement with the unclosed comment, which we already knew about.
+  2. A default with extra spaces, such as `default(0  )`, where SQLite reports the spaces and our check expects none.
+  3. A very large `randomblob` in an `update`, which uses enough memory to kill the fuzzer.
+  
+  After the merge I'll start two Neon builders in parallel. One fixes these three, and the other adds `count(*)` to the generated checks and plants bugs for it.
+
+❯ <task-notification>
+  <task-id>bx20s2bfl</task-id>
+  <tool-use-id>toolu_01Tv5D5SfN5LFxT1WEZzLbFx</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bx20s2bfl.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Push the fixes and wait for #339's CI" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×5, Agent)
+
+⏺ #339 is merged after passing all 30 checks, so s4ql now supports `select count(*) from t where ...`.
+  
+  Two Neon builders are running in parallel, each in its own Rex tab:
+  
+  - **`count-workload`** adds `count(*)` to the generated checks and plants bugs for it in the simulation.
+  - **`fuzz-fixes`** fixes the three older fuzzing problems, then fuzzes for 10 minutes with nothing skipped.
+  
+  I've told both to stop and report if they find a real difference from SQLite that their brief doesn't already cover. A small sub-agent is also updating the README's status section.
+  
+  When a builder finishes, codex and Claude Code review its branch, and a Neon builder fixes what matters before I merge. After that comes step 3: `count(x)`, `min`, and `max`. I need nothing from you for that one.
+
+⏺ The README's status section now lists `count(*)` as supported and names the aggregates still missing (8956c91c). The roadmap and the site were already right, so they didn't change.
+  
+  Both Neon builders are still working.
+
+❯ <task-notification>
+  <task-id>ac06f6a0b1cca5b4d</task-id>
+  <tool-use-id>toolu_01NeBWDvJ4jUj5MmTWuaT4B8</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/ac06f6a0b1cca5b4d.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Update status after #339" finished</summary>
+  <note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+  <result>This agent's report was delivered to you as a message from "ac06f6a0b1cca5b4d" (its SubagentHandback call). Read it there; it is not repeated here.
+  </result>
+  <usage><subagent_tokens>49172</subagent_tokens><tool_uses>3</tool_uses><duration_ms>18824</duration_ms></usage>
+  </task-notification>
+
+❯ Pause at the next natural point.
+
+⏺ I'll pause when the two running builders have finished. I'll let them complete so no work is left half done, but I won't start anything new after that: no reviews, fixes, merges, or step 3.
+  
+  When each one reports, I'll push its branch so the work is safe, and then tell you where things stand. The reviews by codex and Claude Code will be the first thing to do when you resume.
+  
+  If you'd rather stop the builders right now, say so and I'll have them commit what they have.
+
+❯ Do review, fixes and merges too, but stop after that.
+
+⏺ Will do. I'll see both branches through: the builders finish, codex and Claude Code review, a Neon builder fixes what matters, and I merge once CI passes. Then I clean up and stop, without starting step 3.
+  
+  Both builders are still working.
+
+❯ <task-notification>
+  <task-id>b7xpd6bjo</task-id>
+  <tool-use-id>toolu_01VtMp6G7WumQsWqmowbpJ3w</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b7xpd6bjo.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the count-workload builder" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4, Agent)
