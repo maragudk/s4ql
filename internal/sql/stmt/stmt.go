@@ -250,6 +250,10 @@ func TypeOf(e Expression) Type {
 		case FuncRandomblob:
 			return TypeBlob
 		}
+	case ExprAggregate:
+		if e.Aggregate == AggCountStar {
+			return TypeInteger
+		}
 	}
 	return 0
 }
@@ -548,6 +552,12 @@ type Expression struct {
 	Table Name
 	// Function of [ExprCall], and 0 for every other kind.
 	Function Function
+	// Aggregate of [ExprAggregate], and 0 for every other kind.
+	Aggregate Aggregate
+	// Name of the aggregate function of [ExprAggregate], as the text writes it, bare or in double
+	// quotes, which SQLite prints in `misuse of aggregate function` and `misuse of aggregate`. The
+	// zero Name for every other kind.
+	Name Name
 	// Operator of [ExprCompare], one of [OpEqual] to [OpGreaterOrEqual], as it compares the left
 	// operand with the right one, of [ExprIsNull], [OpIsNull] or [OpIsNotNull], and of [ExprIn],
 	// [OpIn] or [OpNotIn]. 0 for every other kind.
@@ -606,13 +616,17 @@ const (
 	// 1 where the first equals one of the others, else NULL where it or one of the others is NULL,
 	// else 0; NOT IN gives 0 for 1, 1 for 0, and NULL for NULL.
 	ExprIn
+	// ExprAggregate is an aggregate function call, of its Aggregate, as in count(*).
+	ExprAggregate
 )
 
 // String of the kind: the operator as SQL writes it, such as + or - for both a negation and a
 // subtraction, or "value", "parameter", "column", "call", "excluded", "comparison", "IS NULL",
-// "EXISTS", or "IN", or "" for no kind.
+// "EXISTS", "IN", or "aggregate", or "" for no kind.
 func (k ExpressionKind) String() string {
 	switch k {
+	case ExprAggregate:
+		return "aggregate"
 	case ExprIn:
 		return "IN"
 	case ExprCompare:
@@ -681,6 +695,24 @@ func (f Function) String() string {
 	return ""
 }
 
+// Aggregate of an [ExprAggregate]. The zero value is no aggregate.
+type Aggregate int
+
+// The aggregates of an [ExprAggregate].
+const (
+	// AggCountStar is count(*), the number of rows.
+	AggCountStar Aggregate = iota + 1
+)
+
+// String of the aggregate as SQL writes it, such as count(*), or "" for no aggregate.
+func (a Aggregate) String() string {
+	switch a {
+	case AggCountStar:
+		return "count(*)"
+	}
+	return ""
+}
+
 // Present reports whether e is an expression, and not the zero Expression.
 func (e Expression) Present() bool {
 	return e.Kind != 0
@@ -720,6 +752,19 @@ func (e Expression) Random() bool {
 // statement: whether it has a column or calls randomblob.
 func (e Expression) PerRow() bool {
 	return e.HasColumn() || e.Random()
+}
+
+// HasAggregate reports whether a node of e is an aggregate, [ExprAggregate].
+func (e Expression) HasAggregate() bool {
+	if e.Kind == ExprAggregate {
+		return true
+	}
+	for _, o := range e.Operands {
+		if o.HasAggregate() {
+			return true
+		}
+	}
+	return false
 }
 
 // parameters of e: how many of its nodes are a parameter.
@@ -810,6 +855,16 @@ func (s *Select) HasTable() bool {
 // Limited reports whether the statement has a LIMIT clause.
 func (s *Select) Limited() bool {
 	return s.Limit.Value != nil || s.Limit.Parameter > 0
+}
+
+// HasAggregate reports whether the select list of the statement has an aggregate.
+func (s *Select) HasAggregate() bool {
+	for _, r := range s.Results {
+		if r.Value.Expression.HasAggregate() {
+			return true
+		}
+	}
+	return false
 }
 
 // ResultColumn of the select list of a [Select] whose list is in [Select.Results]: *, a column alone,

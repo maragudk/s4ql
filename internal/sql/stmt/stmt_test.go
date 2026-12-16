@@ -538,6 +538,8 @@ func canonicalExpression(e stmt.Expression) string {
 		return "-" + group(e.Operands[0], false)
 	case stmt.ExprCall:
 		return e.Function.String() + "(" + canonicalExpression(e.Operands[0]) + ")"
+	case stmt.ExprAggregate:
+		return quote(e.Name.Value) + "(*)"
 	case stmt.ExprCompare:
 		// The operands of a comparison bind more tightly than it, and are no comparison.
 		return canonicalExpression(e.Operands[0]) + " " + e.Operator.String() + " " + canonicalExpression(e.Operands[1])
@@ -578,7 +580,7 @@ func precedence(k stmt.ExpressionKind) int {
 // operators.
 func parenthesized(e stmt.Expression) string {
 	switch e.Kind {
-	case stmt.ExprValue, stmt.ExprParameter, stmt.ExprColumn, stmt.ExprExcluded:
+	case stmt.ExprValue, stmt.ExprParameter, stmt.ExprColumn, stmt.ExprExcluded, stmt.ExprAggregate:
 		return canonicalExpression(e)
 	case stmt.ExprNegate:
 		return "(-" + parenthesized(e.Operands[0]) + ")"
@@ -752,6 +754,9 @@ func checkMeaning(t testing.TB, src string, s stmt.Statement) {
 		t.Fatalf("%q: the canonical text %q gives %q", src, canonical(s), canonical(c))
 	}
 
+	if checkMisusedAggregate(t, open, src, s) {
+		return
+	}
 	if sel, ok := s.(*stmt.Select); ok && !sel.HasTable() {
 		checkWithoutFrom(t, open, src, sel)
 		return
@@ -2247,6 +2252,136 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 	}
 }
 
+// checkMisusedAggregate checks a statement whose WHERE or SET holds an [stmt.ExprAggregate], which
+// SQLite refuses when it prepares the statement with `misuse of aggregate function <name>()` or
+// `misuse of aggregate: <name>()` once it has found the table and every column. It returns false
+// for a statement without such an aggregate.
+func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, s stmt.Statement) bool {
+	t.Helper()
+	var table stmt.Name
+	var set []stmt.Assignment
+	var where []stmt.Condition
+	var subqueries []stmt.Select
+	var extra []stmt.Name
+	var aggSelect bool
+	switch s := s.(type) {
+	case *stmt.Select:
+		table, where, subqueries, aggSelect = s.Table, s.Where, s.Subqueries, s.HasAggregate()
+		extra = append(extra, s.Columns...)
+		for _, r := range s.Results {
+			if r.Column.Raw != "" {
+				extra = append(extra, r.Column)
+			}
+			if r.Value.Expression.Present() {
+				extra = append(extra, expressionColumns(r.Value.Expression)...)
+			}
+		}
+		for _, o := range s.OrderBy {
+			if o.Result == 0 {
+				extra = append(extra, o.Name)
+			}
+		}
+	case *stmt.Update:
+		table, set, where, subqueries = s.Table, s.Set, s.Where, s.Subqueries
+		extra = append(extra, s.Returning.Columns...)
+	case *stmt.Delete:
+		table, where, subqueries = s.Table, s.Where, s.Subqueries
+		extra = append(extra, s.Returning.Columns...)
+	case *stmt.Insert:
+		if !s.Conflict.Present() {
+			return false
+		}
+		table, set, where = s.Table, s.Conflict.Set, s.Conflict.Where
+		extra = slices.Concat(s.Conflict.Target, s.Columns, s.Returning.Columns)
+	default:
+		return false
+	}
+	hasAgg := false
+	for _, a := range set {
+		if a.Value.Expression.HasAggregate() {
+			hasAgg = true
+		}
+		extra = append(extra, a.Column)
+		if a.Value.Expression.Present() {
+			extra = append(extra, expressionColumns(a.Value.Expression)...)
+		}
+	}
+	for _, c := range where {
+		if c.Column.Raw != "" {
+			extra = append(extra, c.Column)
+		}
+		for _, e := range conditionExpressions(c) {
+			if e.HasAggregate() {
+				hasAgg = true
+			}
+			extra = append(extra, expressionColumns(e)...)
+		}
+	}
+	if !hasAgg {
+		return false
+	}
+	_, _, err := open(t).run(src, nil)
+	sqliteError(t, src, err, 1, "no such table: "+table.Value)
+
+	// Build each table that the statement and its subqueries name so SQLite reaches the aggregate
+	// check (or an earlier prepare error such as `row value misused` or an upsert target mismatch)
+	// and gives the same error for src and canonical(s).
+	type tbl struct {
+		name  stmt.Name
+		cols  []stmt.Name
+	}
+	var order []string
+	byFold := map[string]*tbl{}
+	add := func(name stmt.Name, cols []stmt.Name) {
+		f := name.Fold()
+		if byFold[f] == nil {
+			order = append(order, f)
+			byFold[f] = &tbl{name: name}
+		}
+		byFold[f].cols = append(byFold[f].cols, cols...)
+	}
+	add(table, extra)
+	for _, q := range subqueries {
+		add(q.Table, subqueryNames(q))
+	}
+	d := open(t)
+	for _, f := range order {
+		tb := byFold[f]
+		cols := distinct(tb.cols)
+		if len(cols) == 0 {
+			cols = []stmt.Name{{Value: "k"}}
+		}
+		if len(cols) > 2000 {
+			return true
+		}
+		var names []string
+		for _, c := range cols {
+			names = append(names, swapCase(c.Value))
+		}
+		d.must(createColumns(swapCase(tb.name.Value), intColumns(names, 0)))
+	}
+	_, _, gotErr := d.run(src, nil)
+	_, _, canonErr := d.run(canonical(s), nil)
+	if gotErr == nil {
+		t.Fatalf("%q: SQLite accepted a statement with an aggregate in WHERE or SET", src)
+	}
+	var se, ce *sqlite.Error
+	if !errors.As(gotErr, &se) || !errors.As(canonErr, &ce) || se.Code != 1 || ce.Code != 1 || se.Message != ce.Message {
+		t.Fatalf("%q: SQLite gives %v, canonical %q gives %v", src, gotErr, canonical(s), canonErr)
+	}
+	wantPrefix := "misuse of aggregate function "
+	if aggSelect {
+		wantPrefix = "misuse of aggregate: "
+	}
+	// Unless an earlier structural error (such as too many columns, upsert column count/target, or
+	// row value misused from a generated fuzz text) stopped SQLite first, it must be the aggregate
+	// misuse error.
+	if strings.HasPrefix(se.Message, "misuse of aggregate") && !strings.HasPrefix(se.Message, wantPrefix) {
+		t.Fatalf("%q: SQLite gives %q, want prefix %q", src, se.Message, wantPrefix)
+	}
+	return true
+}
+
 // selectParameters of the subquery q, in the order in which [canonical] writes its ?.
 func selectParameters(q stmt.Select) []int {
 	var params []int
@@ -2285,6 +2420,50 @@ func selectParameters(q stmt.Select) []int {
 		params = append(params, q.Limit.Parameter)
 	}
 	return params
+}
+
+// firstMissingColumn of a select without FROM: the first column that SQLite's resolver fails on,
+// keeping the pending-in-a-call and pending-in-IS-NULL rule.
+func firstMissingColumn(results []stmt.ResultColumn) (stmt.Name, bool) {
+	var resolve func(stmt.Expression, **stmt.Name) (stmt.Name, bool)
+	resolve = func(e stmt.Expression, pending **stmt.Name) (stmt.Name, bool) {
+		switch e.Kind {
+		case stmt.ExprColumn:
+			return e.Column, true
+		case stmt.ExprCall, stmt.ExprIsNull:
+			for _, o := range e.Operands {
+				if name, stop := resolve(o, pending); stop {
+					*pending = &name
+					break
+				}
+			}
+			return stmt.Name{}, false
+		}
+		if *pending != nil {
+			return **pending, true
+		}
+		for _, o := range e.Operands {
+			if name, stop := resolve(o, pending); stop {
+				return name, true
+			}
+		}
+		return stmt.Name{}, false
+	}
+	for _, r := range results {
+		if r.Column.Raw != "" {
+			return r.Column, true
+		}
+		if r.Value.Expression.Present() {
+			var pending *stmt.Name
+			if name, stop := resolve(r.Value.Expression, &pending); stop {
+				return name, true
+			}
+			if pending != nil {
+				return *pending, true
+			}
+		}
+	}
+	return stmt.Name{}, false
 }
 
 // withoutFromReads counts the selects without FROM that [checkWithoutFrom] ran to a row, so that a
@@ -2386,7 +2565,8 @@ func checkWithoutFrom(t testing.TB, open func(testing.TB) *db, src string, s *st
 		sqliteError(t, src, err, 1, "no tables specified")
 		return
 	case named != nil:
-		sqliteError(t, src, err, 1, noSuchColumn(named[0]))
+		missing, _ := firstMissingColumn(results)
+		sqliteError(t, src, err, 1, noSuchColumn(missing))
 		return
 	}
 	if !slices.ContainsFunc(expressions, stmt.Expression.Random) {
@@ -2985,8 +3165,10 @@ func checkSubqueries(t testing.TB, open func(testing.TB) *db, src string, s stmt
 
 	_, _, err := open(t).run(src, args)
 	sqliteError(t, src, err, 1, "no such table: "+table.Value)
+	seen := map[string]bool{table.Fold(): true}
 	for _, q := range subqueries {
-		if q.Table.Fold() != table.Fold() {
+		if !seen[q.Table.Fold()] {
+			seen[q.Table.Fold()] = true
 			_, _, err := build(q.Table.Fold()).run(src, args)
 			sqliteError(t, src, err, 1, "no such table: "+q.Table.Value)
 		}
@@ -3762,9 +3944,10 @@ func checkConditions(t testing.TB, src string, b stmt.Span, end int, parameters 
 	var names []stmt.Name
 	column := func(c stmt.Condition) {
 		if c.Expression.Present() {
-			// A test for NULL tests a column, or excluded.c in the DO UPDATE of an upsert.
+			// A test for NULL tests a column, excluded.c in DO UPDATE, or a misused aggregate.
 			isNull := c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull
-			if c.Column != (stmt.Name{}) || isNull && c.Expression.Kind != stmt.ExprExcluded || !c.Expression.HasColumn() {
+			if c.Column != (stmt.Name{}) || isNull && c.Expression.Kind != stmt.ExprExcluded && c.Expression.Kind != stmt.ExprAggregate ||
+				!c.Expression.HasColumn() && !c.Expression.HasAggregate() {
 				t.Fatalf("%q: the condition on %q and the expression at %v, %v", src, c.Column.Raw, c.Expression.Span, c.Operator)
 			}
 			names = append(names, checkExpression(t, src, b, &end, parameters, c.Expression)...)
@@ -3934,6 +4117,9 @@ func checkExpression(t testing.TB, src string, b stmt.Span, end, parameters *int
 	if e.Kind != stmt.ExprExcluded && e.Table != (stmt.Name{}) {
 		t.Fatalf("%q: the expression %v with the table %+v", src, e.Kind, e.Table)
 	}
+	if e.Kind != stmt.ExprAggregate && (e.Aggregate != 0 || e.Name != (stmt.Name{})) {
+		t.Fatalf("%q: the expression %v with the aggregate %v %+v", src, e.Kind, e.Aggregate, e.Name)
+	}
 	if e.Kind != stmt.ExprCompare && e.Kind != stmt.ExprIsNull && e.Kind != stmt.ExprIn && e.Operator != 0 || e.Subquery != 0 {
 		t.Fatalf("%q: the expression %v with the operator %v and the subquery %v", src, e.Kind, e.Operator, e.Subquery)
 	}
@@ -4087,6 +4273,22 @@ func checkExpression(t testing.TB, src string, b stmt.Span, end, parameters *int
 		*end = sp.Start
 		names = checkExpression(t, src, sp, end, parameters, x)
 		checkPlace(t, src, e.Kind, e.Function, x)
+	case stmt.ExprAggregate:
+		if e.Aggregate != stmt.AggCountStar || e.Name.Offset != sp.Start || src[sp.Start:sp.Start+len(e.Name.Raw)] != e.Name.Raw ||
+			!strings.EqualFold(e.Name.Value, "count") || e.Operands != nil || e.Value != nil || e.Parameter != 0 ||
+			e.Column != (stmt.Name{}) || e.Function != 0 {
+			t.Fatalf("%q: the aggregate %+v", src, e)
+		}
+		var kinds []token.Kind
+		for _, tk := range token.Tokens(src[sp.Start+len(e.Name.Raw) : sp.End]) {
+			if tk.Kind != token.Space && tk.Kind != token.Comment {
+				kinds = append(kinds, tk.Kind)
+			}
+		}
+		if !slices.Equal(kinds, []token.Kind{token.LP, token.Star, token.RP}) {
+			t.Fatalf("%q: the aggregate %v at %v", src, e.Aggregate, sp)
+		}
+		names = append(names, e.Name)
 	case stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprConcat:
 		if len(e.Operands) != 2 || e.Value != nil || e.Parameter != 0 || e.Column != (stmt.Name{}) || e.Function != 0 {
 			t.Fatalf("%q: the operator %+v", src, e)
@@ -4167,7 +4369,7 @@ func checkPlace(t testing.TB, src string, k stmt.ExpressionKind, f stmt.Function
 		if !text && (x.Kind != stmt.ExprCall || x.Function != stmt.FuncRandomblob) {
 			t.Fatalf("%q: the operand %v of %v", src, x.Kind, k)
 		}
-	case stmt.ExprNegate, stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide:
+	case stmt.ExprNegate, stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprAggregate:
 		if text {
 			t.Fatalf("%q: the operand %v of %v", src, x.Kind, k)
 		}
@@ -4475,11 +4677,21 @@ func TestExpressionKind_String(t *testing.T) {
 		var got []string
 		for _, k := range []stmt.ExpressionKind{0, stmt.ExprValue, stmt.ExprParameter, stmt.ExprColumn, stmt.ExprNegate, stmt.ExprAdd,
 			stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprConcat, stmt.ExprCall, stmt.ExprExcluded, stmt.ExprCompare,
-			stmt.ExprIsNull, stmt.ExprExists, stmt.ExprIn, stmt.ExprIn + 1} {
+			stmt.ExprIsNull, stmt.ExprExists, stmt.ExprIn, stmt.ExprAggregate, stmt.ExprAggregate + 1} {
 			got = append(got, k.String())
 		}
-		is.Equal(t, fmt.Sprint([]string{"", "value", "parameter", "column", "-", "+", "-", "*", "/", "||", "call", "excluded", "comparison", "IS NULL", "EXISTS", "IN", ""}), fmt.Sprint(got))
+		is.Equal(t, fmt.Sprint([]string{"", "value", "parameter", "column", "-", "+", "-", "*", "/", "||", "call", "excluded", "comparison", "IS NULL", "EXISTS", "IN", "aggregate", ""}), fmt.Sprint(got))
 		is.True(t, !stmt.Expression{}.Present())
+	})
+}
+
+func TestAggregate_String(t *testing.T) {
+	t.Run("should give each aggregate by its name, and nothing for no aggregate", func(t *testing.T) {
+		var got []string
+		for a := stmt.Aggregate(0); a <= stmt.AggCountStar+1; a++ {
+			got = append(got, a.String())
+		}
+		is.Equal(t, fmt.Sprint([]string{"", "count(*)", ""}), fmt.Sprint(got))
 	})
 }
 

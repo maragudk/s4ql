@@ -79,7 +79,7 @@ var allowed = map[string]bool{
 
 	"Paren": true, "Paren.LParen": true, "Paren.X": true, "Paren.RParen": true,
 
-	"FuncCall": true, "FuncCall.Name": true, "FuncCall.LParen": true, "FuncCall.Args": true, "FuncCall.Commas": true, "FuncCall.RParen": true,
+	"FuncCall": true, "FuncCall.Name": true, "FuncCall.LParen": true, "FuncCall.Star": true, "FuncCall.Args": true, "FuncCall.Commas": true, "FuncCall.RParen": true,
 
 	"Insert.Upserts": true, "Upsert": true, "Upsert.On": true, "Upsert.Conflict": true, "Upsert.LParen": true,
 	"Upsert.Target": true, "Upsert.TargetCommas": true, "Upsert.RParen": true, "Upsert.Do": true, "Upsert.Nothing": true,
