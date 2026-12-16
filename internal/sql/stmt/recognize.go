@@ -2489,14 +2489,37 @@ func (r *recognizer) createIndex(c *ast.CreateIndex) *CreateIndex {
 	if c.Where != nil && r.isNext(c.Where.Where) {
 		r.reject("partial index")
 	}
-	// SQLite keeps the text up to the token that ends the statement: the semicolon, or the end of the
-	// text.
+	// SQLite keeps the text up to the semicolon, or to the end of the text, and without a semicolon
+	// token still drops one final ';' byte, which turns a trailing comment /*; into an unclosed /*
+	// that SQLite cannot parse back when it reloads the schema.
 	end := len(r.src)
 	if r.tree.Semi.Present() {
 		end = r.tree.Semi.Offset
+	} else if r.src[end-1] == ';' {
+		end--
+		if trailingUnclosedComment(r.src, c.RParen.End(), end) {
+			r.reject("comment /*; at the end of CREATE INDEX")
+		}
 	}
 	s.SQL = "CREATE INDEX " + r.src[s.Index.Offset:end]
 	return s
+}
+
+// trailingUnclosedComment reports whether dropping the final ';' byte of src at end leaves the last
+// token after from no longer a comment: when the last token was the three-byte comment /*;, dropping
+// ';' leaves /*, which SQLite tokenizes as / and *.
+func trailingUnclosedComment(src string, from, end int) bool {
+	last := from
+	for pos := from; pos < len(src); {
+		_, n := token.Next(src[pos:])
+		if n == 0 {
+			break
+		}
+		last = pos
+		pos += n
+	}
+	kind, n := token.Next(src[last:end])
+	return kind != token.Comment || n != end-last
 }
 
 // indexColumn o of a CREATE INDEX, after the columns of seen, by their folds: the bare name of a
