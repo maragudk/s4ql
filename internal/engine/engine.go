@@ -876,8 +876,8 @@ func (c *Conn) query(ctx context.Context, r *report, q *Query, args []*s4qlpb.Va
 			r.end(ctx, err)
 		}
 	}()
-	how := c.e.reading(!q.aggregates())
-	if q.aggregates() {
+	how := c.e.reading(!q.aggregates() || c.e.bugs.countBackward)
+	if q.aggregates() && !c.e.bugs.countBackward {
 		how.backward = false
 	}
 	src, err := buildQuery(ctx, c.e.bugs.reader(tx), q, args, c.e.db.lengthLimit(), r.moment.env(), how)

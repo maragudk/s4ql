@@ -4607,6 +4607,24 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// A comparison of a WHERE with randomblob and no column as a constant that serves the access: 270
 		// seeds, all by their own violation, as randomOnce.
 		{"randomServes", hammerWorkload, "hammer", stmttest.Computed, []string{"which SQLite's result of its operator justifies it for no row"}},
+		// The bugs of count(*), on the profile aggregates in the hammer environment, judged by the
+		// rules of the select list (run.listed), of 1,000 seeds on 2026-12-16.
+		//
+		// Counting before the WHERE filter: 899 seeds, 864 of them by the count, and the others by a
+		// filter evaluation error that the skipped filter never raised.
+		{"countBeforeFilter", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "by the rules of order the first failure is"}},
+		// Leaving out the last row when at least one row matched: 936 seeds, all by their own
+		// violation.
+		{"countDropLast", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order"}},
+		// Yielding no row over an empty input: 997 seeds, all by their own violation.
+		{"countNoEmptyRow", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order"}},
+		// Reading committed state in a write transaction, missing the transaction's own writes: 713
+		// seeds, 340 of them by the count, and the others by uncommitted tables, indexes, or subquery
+		// rows.
+		{"countOutsideTx", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", ", and in SQLite", "the engine reports no access of a query that failed on no subquery", "and the model chooses ", ", and the engine computes ", "the engine computed no scalar subquery", "succeeds, and SQLite gives", "and SQLite gives", "by the rules of order the select fails nowhere", "by the rules of order the first failure is"}},
+		// Drawing a backward scan direction for an aggregate query: 993 seeds, all by their own
+		// violation.
+		{"countBackward", hammerWorkload, "hammer", stmttest.Aggregates, []string{"the engine ran an aggregate query backward"}},
 	}
 	// wider holds the least number of seeds that the run takes for a bug that its profile finds too
 	// rarely for the first 100: tiesForward is found by its own violation in the

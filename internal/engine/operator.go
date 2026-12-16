@@ -212,6 +212,8 @@ func (p *project) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 // src gives no row. It holds only its count.
 type aggregate struct {
 	src source
+	// dropLast and noEmptyRow are the planted bugs countDropLast and countNoEmptyRow.
+	dropLast, noEmptyRow bool
 }
 
 func (a *aggregate) scanned() *scan {
@@ -235,6 +237,14 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 		if err := ctx.Err(); err != nil {
 			yield(nil, err)
 			return
+		}
+		if a.noEmptyRow && count == 0 {
+			// The planted bug: no row over an empty input.
+			return
+		}
+		if a.dropLast && count > 0 {
+			// The planted bug: the last row is left out.
+			count--
 		}
 		yield([]*s4qlpb.Value{s4qlpb.Value_builder{Integer: new(count)}.Build()}, nil)
 	}
@@ -1472,7 +1482,13 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 				return nil, err
 			}
 			if aggregated {
-				rows = &aggregate{src: rows}
+				if b.how.bugs.countBeforeFilter {
+					// The planted bug: count rows before the WHERE filter.
+					if flt, ok := rows.(*filter); ok {
+						rows = flt.src
+					}
+				}
+				rows = &aggregate{src: rows, dropLast: b.how.bugs.countDropLast, noEmptyRow: b.how.bugs.countNoEmptyRow}
 			}
 			return &resultRows{src: rows, list: list}, nil
 		}

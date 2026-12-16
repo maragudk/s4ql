@@ -16,7 +16,7 @@ The piece of work aggregates. The research behind it, with SQLite's exact behavi
 ## Steps
 
 1. `count(*)` as a whole result column of a `select` from one table, with today's `where` (built 2026-12-16).
-2. The generated checks and planted bugs of step 1.
+2. The generated checks and planted bugs of step 1 (built 2026-12-16).
 3. `count(x)`, `min`, and `max`, several aggregates in one select list, an aggregate inside an expression, and an aggregate as a scalar subquery.
 4. `sum` and `avg`.
 5. `group by` columns, with `having`, and `order by` and `limit` on those columns.
@@ -34,6 +34,14 @@ Built on 2026-12-16 across `internal/sql/stmt`, `internal/engine`, and `conn_tes
 - **Plan and operator (`internal/engine`).** `*engine.Aggregate` sits directly above `*Filter` or `*Scan` (formatted as `aggregate count(*)`). The `aggregate` operator counts rows in Go in one `int64`, stops on `ctx.Err()` or any `where` evaluation error before yielding the single row, and yields `[Integer(count)]` even over 0 input rows. `resultRows` projects slot 0 for each `count(*)` result column.
 - **Direction and telemetry.** `Conn.query` and `Conn.queryIn` do not draw a direction for an aggregate query and run its scan forward (`how.backward = false`, even when backward is forced). `statement.rows_read`, `statement.rows` (1), `statement.access`, and `statement.index` stay accurate, with no `statement.direction`.
 - **Checks.** Table tests against SQLite in `internal/engine/aggregate_test.go`, `database/sql` tests in `conn_test.go`, and exact handling in `internal/engine/selectlist_test.go` and `internal/sqlite/crosscheck/drivercheck/selectlist_test.go`. Four planted faults (counting before filter, missing last row, no row over empty input, skipping rows with NULL) were planted and verified to fail both engine and driver tests.
+
+### Step 2: Generated checks and planted bugs of `count(*)`
+
+Built on 2026-12-16; see also [generated-workload.md](generated-workload.md).
+
+- **Workload (`internal/sql/stmt/stmttest`).** Added `areaAggregates`, `Profile.Aggregates`, and the focused `Aggregates` profile at slot 19 of `Profiles` (kept off in `Mixed` and every other profile so zero existing digests or planted-bug profiles moved). Generates 1 to 3 `count(*)` result columns with and without aliases (repeated, column-named, quoted, and over-length), over empty and populated tables, without `WHERE` and with every `WHERE` form (primary key, indexes, value-first, parameters, scalar subqueries, arithmetic with evaluation errors, text functions, `randomblob`, and `EXISTS`), plus alias-in-`WHERE` refusals, single and differently-cased double `count(*)` misuse in `WHERE`, misused `count(*)` in non-aggregate `SELECT`/`UPDATE`/`DELETE`, and 36 refused forms in `AggregateRefused`.
+- **Required kinds.** Counted and required `count(*)` outcomes across all four generated checks (`TestDifferential`: 26 kinds, `TestConn_differential`: 21, `TestSimulation`: 20, `drivercheck`'s `TestGenerated`: 26), covering empty-table 0, filtered 0, some rows, all rows with and without `WHERE`, all six access kinds, `Query`/`QueryRow`/`Exec`, multiple columns and aliases, transactions (read-only, write before writes, write after own writes), evaluation errors, misuse errors, and refused texts. No new excuse added.
+- **Planted bugs (`internal/engine/bugs.go`, `TestSimulation_plantedBugs`).** Five bugs on `stmttest.Aggregates` in the `hammer` environment, each verified across 1,000 seeds with 0 findings without the bug: `countBeforeFilter` (899/1,000; 864 own), `countDropLast` (936/1,000; 936 own), `countNoEmptyRow` (997/1,000; 997 own), `countOutsideTx` (713/1,000; 340 own), and `countBackward` (993/1,000; 993 own).
 
 ## Open
 

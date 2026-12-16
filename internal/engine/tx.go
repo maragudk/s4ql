@@ -360,19 +360,23 @@ func (c *Conn) leaveEnd(t *transaction, how string, err error) bool {
 		_ = r.end(nil)
 		return false
 	}
-	r.closing, r.cut, r.tx = true, ErrTxDone, ending{t: t, how: how, err: err}
+	r.closing, r.cut, r.tx = true, ErrTxDone, ending{t: t, how: how, err: err, prev: r.tx}
 	return true
 }
 
 // ending is the end of the transaction t, which ended by how with err while a loop over its rows
 // ran, and which those rows run when the loop ends.
 type ending struct {
-	t   *transaction
-	how string
-	err error
+	t    *transaction
+	how  string
+	err  error
+	prev interface{ end(context.Context) error }
 }
 
 func (e ending) end(ctx context.Context) error {
+	if e.prev != nil {
+		_ = e.prev.end(ctx)
+	}
 	returned := false
 	defer func() {
 		if !returned {
@@ -519,20 +523,57 @@ func (c *Conn) queryIn(ctx context.Context, r *report, q *Query, args []*s4qlpb.
 		r.end(ctx, err)
 		return nil, err
 	}
-	how := c.e.reading(!q.aggregates())
-	if q.aggregates() {
+	how := c.e.reading(!q.aggregates() || c.e.bugs.countBackward)
+	if q.aggregates() && !c.e.bugs.countBackward {
 		how.backward = false
 	}
-	src, err := buildQuery(ctx, c.e.bugs.reader(t.reader()), q, args, c.e.db.lengthLimit(), r.moment.env(), how)
+	rd := t.reader()
+	var endTx interface{ end(context.Context) error } = inTx{}
+	if c.e.bugs.countOutsideTx && q.aggregates() && t.write != nil {
+		// The planted bug: an aggregate query in a write transaction reads committed state on a
+		// fresh reader, missing the transaction's own writes.
+		or, err := c.e.db.reader(ctx)
+		if err != nil {
+			r.end(ctx, err)
+			return nil, err
+		}
+		rt, err := or.read(ctx)
+		if err != nil {
+			_ = or.close(ctx)
+			r.end(ctx, err)
+			return nil, err
+		}
+		rd = rt
+		endTx = outsideRead{r: or, rt: rt}
+	}
+	built := false
+	defer func() {
+		if !built {
+			_ = endTx.end(ctx)
+		}
+	}()
+	src, err := buildQuery(ctx, c.e.bugs.reader(rd), q, args, c.e.db.lengthLimit(), r.moment.env(), how)
 	if err != nil {
 		r.end(ctx, err)
 		return nil, err
 	}
-	r.reads(t.reader(), src)
+	r.reads(rd, src)
 	r.drew(how)
-	rows := &Rows{ctx: ctx, tx: inTx{}, src: src, columns: src.columns(), report: r}
+	rows := &Rows{ctx: ctx, tx: endTx, src: src, columns: src.columns(), report: r}
+	built = true
 	c.rows = rows
 	return rows, nil
+}
+
+// outsideRead ends the separate read transaction and reader opened for the planted bug
+// countOutsideTx.
+type outsideRead struct {
+	r  readConn
+	rt readTx
+}
+
+func (o outsideRead) end(ctx context.Context) error {
+	return first(o.rt.end(ctx), o.r.close(ctx))
 }
 
 // inTx is the end of the rows of a query in a transaction that spans statements, which ends nothing:

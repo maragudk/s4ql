@@ -294,6 +294,21 @@ type bugs struct {
 	// access as any constant does, where randomblob is computed for each row that reaches it and serves
 	// no access.
 	randomServes bool
+	// countBeforeFilter makes an aggregate query count every row of its scan before the WHERE filter,
+	// skipping the filter's conditions and evaluation errors.
+	countBeforeFilter bool
+	// countDropLast makes an aggregate query leave out the last row when at least one row matched,
+	// returning count - 1.
+	countDropLast bool
+	// countNoEmptyRow makes an aggregate query yield no row when zero rows matched, instead of one
+	// row holding 0.
+	countNoEmptyRow bool
+	// countOutsideTx makes an aggregate query in a write transaction read committed state on a fresh
+	// reader, missing the transaction's own uncommitted writes.
+	countOutsideTx bool
+	// countBackward makes an aggregate query draw a scan direction like a non-aggregate query instead
+	// of reading forward.
+	countBackward bool
 }
 
 // ofText reports whether a bug is planted that needs the text of several statements that
