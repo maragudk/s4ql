@@ -408,8 +408,8 @@ func holds(typ, of Type) bool {
 	return typ == of
 }
 
-// isSpace reports whether c is a space as SQLite's sqlite3Isspace has them: a space, a tab, a line
-// feed, a vertical tab, a form feed, or a carriage return.
+// isSpace reports whether c is one of SQLite's six ASCII whitespace bytes: space, tab, line feed,
+// vertical tab, form feed, or carriage return.
 func isSpace(c byte) bool {
 	return c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r'
 }

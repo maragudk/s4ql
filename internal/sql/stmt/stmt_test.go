@@ -37,13 +37,11 @@ type db struct {
 	defaultLimit int
 }
 
-const defaultLengthLimit = 1_000_000_000
-
 // stepLimit is the SQLITE_LIMIT_LENGTH used when stepping statements of src in the reference
-// checks: [stmttest.LengthLimit], or up to 64 KiB for a longer text so that its own literals still
-// evaluate while randomblob and nested hex or concatenation cannot allocate huge values.
+// checks: at least [stmttest.LengthLimit], and twice the length of src so that every literal of src
+// still evaluates while randomblob and nested hex or concatenation stay bounded.
 func stepLimit(src string) int {
-	return min(max(stmttest.LengthLimit, 2*len(src)), 64*1024)
+	return max(stmttest.LengthLimit, 2*len(src))
 }
 
 // isTooBig reports whether err is SQLite's `string or blob too big` (SQLITE_TOOBIG, code 18).
@@ -53,7 +51,7 @@ func isTooBig(err error) bool {
 }
 
 // withLimit sets SQLITE_LIMIT_LENGTH to limit for stepping, returning a function that restores
-// [defaultLengthLimit], or a no-op if limit is 0.
+// SQLite's default limit of 1,000,000,000 bytes, or a no-op if limit is 0.
 func (d *db) withLimit(sql string, limit int) func() {
 	if limit == 0 {
 		return func() {}
@@ -62,7 +60,7 @@ func (d *db) withLimit(sql string, limit int) func() {
 		d.t.Fatalf("%q: SetLengthLimit(%v): %v", sql, limit, err)
 	}
 	return func() {
-		if err := d.c.SetLengthLimit(defaultLengthLimit); err != nil {
+		if err := d.c.SetLengthLimit(1_000_000_000); err != nil {
 			d.t.Fatalf("%q: reset SetLengthLimit: %v", sql, err)
 		}
 	}
@@ -2539,11 +2537,12 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 			wantExact = "too many columns in result set"
 			break
 		}
-		// Mirror SQLite's resolveExprStep over s.Where: TK_FUNCTION (aggregates and calls),
-		// TK_ISNULL/TK_NOTNULL, and TK_ID return WRC_Prune without checking pParse->nErr, so an
-		// earlier aggregate misuse only aborts the walk on a later literal, parameter, operator,
-		// subquery, or comparison node — and a comparison node checks row-value width before
-		// returning WRC_Abort.
+		// Mirror SQLite's name-resolution walk over s.Where: function calls (including aggregates),
+		// IS NULL / IS NOT NULL, and column names do not stop on a pending error, so an earlier
+		// aggregate misuse only stops the walk at a later literal, parameter, operator, subquery,
+		// or comparison — and a comparison checks scalar-subquery column count before stopping.
+		// A single-element constant IN or NOT IN list is rewritten by SQLite to a comparison with
+		// a unary +, which stops on a pending error before visiting the element.
 		pending := false
 		var resolveExpr func(stmt.Expression) bool
 		resolveExpr = func(e stmt.Expression) bool {
@@ -2623,6 +2622,9 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 					}
 					for _, v := range c.List {
 						if v.Expression.Present() {
+							if len(c.List) == 1 && !v.Expression.PerRow() && !v.Expression.HasAggregate() && pending {
+								return
+							}
 							if resolveExpr(v.Expression) {
 								return
 							}
@@ -5296,6 +5298,7 @@ func TestCheckMeaning_randomblobLimit(t *testing.T) {
 			"CREATE TABLE t (k int primary key, v blob default (randomblob(1001))) strict, without rowid",
 			"CREATE TABLE t (k int primary key, v blob default (randomblob(220416100))) strict, without rowid",
 			"CREATE TABLE IF NOT EXISTS t (k int primary key, v blob default (randomblob(220416100))) strict, without rowid",
+			"CREATE TABLE t (k int primary key, v text default '"+strings.Repeat("a", 70_000)+"') strict, without rowid",
 			"SELECT "+nestedHex,
 			"UPDATE t SET v = "+nestedHex,
 		)
@@ -5331,6 +5334,9 @@ func TestCheckMeaning_misusedAggregate(t *testing.T) {
 			"select 0 from A where count(*) in (0) and A = (select * from A where A = 0 and B = 0)",
 			"select 0 from A where count(*) is null and exists (select * from A where B = 0) and A = (select * from A where A = 0 and B = 0)",
 			"select 0 from A where randomblob(count(*) + 1) = A and A = (select * from A where A = 0 and B = 0)",
+			"select 0 from A where count(*) in (hex('a')) and A = (select * from A where A = 0 and B = 0)",
+			"select 0 from A where count(*) in (hex('a'), lower('a')) and A = (select * from A where A = 0 and B = 0)",
+			"select 0 from A where count(*) in (randomblob(1)) and A = (select * from A where A = 0 and B = 0)",
 		} {
 			o, s := verify(t, sql)
 			is.Equal(t, supported, o, sql)
