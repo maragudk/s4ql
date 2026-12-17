@@ -505,10 +505,12 @@ func TestConn_differential(t *testing.T) {
 		runs[p.Name], names = y, append(names, p.Name)
 		times := uint64(1)
 		switch p {
-		case stmttest.Mixed, stmttest.Exists, stmttest.Defaults, stmttest.ValueFirst, stmttest.Aggregates:
+		case stmttest.Mixed, stmttest.Exists, stmttest.Defaults, stmttest.ValueFirst:
 			times = 2
 		case stmttest.Returning, stmttest.Arithmetic, stmttest.Several:
 			times = 4
+		case stmttest.Aggregates:
+			times = 8
 		}
 		for k := range n * times {
 			// Other seeds of each profile than those of [TestDifferential].

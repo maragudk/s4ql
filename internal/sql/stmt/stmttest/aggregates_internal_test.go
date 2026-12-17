@@ -537,4 +537,72 @@ func TestAggregates(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("should classify AggregateKinds and AggregateSubqueryUsesIndex accurately", func(t *testing.T) {
+		sel, err := stmt.Check("select count(*), count(i), min(i) + 1, max(s), min(i), 7 from t")
+		is.NotError(t, err)
+		res := sel.(*stmt.Select).Results
+
+		// Empty result: no rows, expression over results, value beside aggregate, repeated aggregate.
+		emptyKinds := AggregateKinds(res, 0, 0, false, nil)
+		for _, want := range []string{
+			"count(*): ok, 0 rows on an empty table",
+			"aggregates: expression over results",
+			"aggregates: value beside aggregate",
+			"aggregates: repeated aggregate",
+			"aggregates: count(x) no rows",
+			"aggregates: min(x) no rows",
+			"aggregates: max(x) no rows",
+		} {
+			is.True(t, slices.Contains(emptyKinds, want), fmt.Sprintf("missing %q in %v", want, emptyKinds))
+		}
+
+		// All NULL on passing rows.
+		allNull := AggregateKinds(res, 2, 2, false, [][]any{{nil, nil, nil}, {nil, nil, nil}})
+		for _, want := range []string{"aggregates: count(x) all NULL", "aggregates: min(x) all NULL", "aggregates: max(x) all NULL"} {
+			is.True(t, slices.Contains(allNull, want), fmt.Sprintf("missing %q in %v", want, allNull))
+		}
+
+		// Winner in the middle for min(i) ([5, 1, 9, nil]), tie at winner for max(s) (["z", "a", "z", "b"]).
+		mixed := AggregateKinds(res, 4, 5, true, [][]any{
+			{int64(5), int64(5), "z"},
+			{int64(1), int64(1), "a"},
+			{int64(9), int64(9), "z"},
+			{nil, nil, "b"},
+		})
+		for _, want := range []string{
+			"count(*): ok, some rows",
+			"aggregates: count(x) integer",
+			"aggregates: count(x) with NULL left out",
+			"aggregates: min(x) integer",
+			"aggregates: min(x) with NULL left out",
+			"aggregates: max(x) text",
+			"aggregates: min/max winner in the middle",
+			"aggregates: min/max tie at winner",
+		} {
+			is.True(t, slices.Contains(mixed, want), fmt.Sprintf("missing %q in %v", want, mixed))
+		}
+
+		// Winner first and winner last.
+		selMinMax, err := stmt.Check("select min(i), max(i) from t")
+		is.NotError(t, err)
+		firstLast := AggregateKinds(selMinMax.(*stmt.Select).Results, 3, 3, false, [][]any{
+			{int64(1), int64(1)},
+			{int64(2), int64(2)},
+			{int64(3), int64(3)},
+		})
+		is.True(t, slices.Contains(firstLast, "aggregates: min/max winner first"), fmt.Sprint(firstLast))
+		is.True(t, slices.Contains(firstLast, "aggregates: min/max winner last"), fmt.Sprint(firstLast))
+
+		// AggregateSubqueryUsesIndex checks that the index's used prefix covers the aggregate-subquery column.
+		cols := []TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "a", Type: "INT"}, {Name: "b", Type: "INT"}}
+		idxs := []TableIndex{{Name: "t_a", Columns: []IndexKeyColumn{{Position: 1}}}}
+		sSub, err := stmt.Check("select k from t where a = (select max(a) from t)")
+		is.NotError(t, err)
+		is.True(t, AggregateSubqueryUsesIndex(sSub, Access{Index: "t_a", Pins: []any{int64(1)}}, cols, idxs))
+		is.True(t, !AggregateSubqueryUsesIndex(sSub, Access{Full: true}, cols, idxs))
+		sOther, err := stmt.Check("select k from t where a = 1 and b = (select max(b) from t)")
+		is.NotError(t, err)
+		is.True(t, !AggregateSubqueryUsesIndex(sOther, Access{Index: "t_a", Pins: []any{int64(1)}}, cols, idxs))
+	})
 }

@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"math"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -636,6 +635,90 @@ func TestEngine_countStar(t *testing.T) {
 	})
 }
 
+// rawRows runs src with args on o under SQLite's unlimited length limit and returns each row's raw
+// Go values (int64, float64, string, []byte, or nil), failing the test on any SQLite error.
+func (o *oracle) rawRows(t testing.TB, src string, args ...any) [][]any {
+	t.Helper()
+	if o.limit > 0 {
+		is.NotError(t, o.c.SetLengthLimit(math.MaxInt32))
+		defer func() { is.NotError(t, o.c.SetLengthLimit(o.limit)) }()
+	}
+	s, _, err := o.c.PrepareFirst(src)
+	is.NotError(t, err, src)
+	if s == nil {
+		return nil
+	}
+	defer func() { _ = s.Finalize() }()
+	for j, a := range args {
+		var berr error
+		switch a := a.(type) {
+		case int64:
+			berr = s.BindInt64(j+1, a)
+		case float64:
+			berr = s.BindDouble(j+1, a)
+		case string:
+			berr = s.BindText(j+1, a)
+		case []byte:
+			berr = s.BindBlob(j+1, a)
+		case nil:
+			berr = s.BindNull(j + 1)
+		default:
+			t.Fatalf("%q: an argument of type %T for SQLite", src, a)
+		}
+		is.NotError(t, berr, src)
+	}
+	var rows [][]any
+	for {
+		ok, err := s.Step()
+		is.NotError(t, err, src)
+		if !ok {
+			return rows
+		}
+		vals := make([]any, s.ColumnCount())
+		for i := range vals {
+			switch s.ColumnType(i) {
+			case sqlite.TypeInteger:
+				vals[i] = s.ColumnInt64(i)
+			case sqlite.TypeFloat:
+				vals[i] = s.ColumnDouble(i)
+			case sqlite.TypeText:
+				vals[i] = s.ColumnText(i)
+			case sqlite.TypeBlob:
+				vals[i] = slices.Clone(s.ColumnBlob(i))
+			case sqlite.TypeNull:
+				vals[i] = nil
+			}
+		}
+		rows = append(rows, vals)
+	}
+}
+
+// reachAggregateSubqueryWrite counts coverage kinds for a compared UPDATE or DELETE with an
+// aggregate scalar subquery, after its changes and any RETURNING rows have been compared with
+// SQLite.
+func (p *pair) reachAggregateSubqueryWrite(s stmt.Statement, empty, usedIndex bool) {
+	if p.y == nil || !hasAggregateSubquery(s) {
+		return
+	}
+	switch s.(type) {
+	case *stmt.Update:
+		p.count("aggregates: subquery in UPDATE")
+	case *stmt.Delete:
+		p.count("aggregates: subquery in DELETE")
+	default:
+		return
+	}
+	if empty {
+		p.count("aggregates: subquery with empty inner result")
+	}
+	if usedIndex {
+		p.count("aggregates: subquery with index used by outer access")
+	}
+	if p.inTx && !p.readOnly && p.wrote {
+		p.count("aggregates: subquery in a write transaction after its own writes")
+	}
+}
+
 // reachAggregate counts in the tally what the call c of the statement s, whose answer of the engine
 // is got, reaches of count(*) selects, aggregate misuse, and refused aggregate texts.
 func (p *pair) reachAggregate(c stmttest.Call, s stmt.Statement, got answer) {
@@ -653,6 +736,17 @@ func (p *pair) reachAggregate(c stmttest.Call, s stmt.Statement, got answer) {
 		}
 		return
 	}
+	if got.err == "not supported" {
+		if strings.Contains(got.message, ": real expression in min or max") {
+			p.count("aggregates: refused for real expression in min or max")
+		}
+		if strings.Contains(got.message, ": competing subquery errors in WHERE") {
+			p.count("aggregates: refused for competing subquery errors in WHERE")
+		}
+	}
+	if strings.Contains(got.err, "misuse of aliased aggregate") {
+		p.count("aggregates: SQLite misuse of aliased aggregate")
+	}
 	sel, isSelect := s.(*stmt.Select)
 	if !isSelect || !sel.HasAggregate() {
 		if stmttest.HasAggregateIn(s) && strings.Contains(got.err, "misuse of aggregate function") {
@@ -663,29 +757,14 @@ func (p *pair) reachAggregate(c stmttest.Call, s stmt.Statement, got answer) {
 	switch {
 	case got.err == "":
 		if c.Query {
-			if len(got.rows) == 1 {
-				if len(sel.Results) > 0 && sel.Results[0].Value.Expression.Aggregate == stmt.AggCountStar {
-					first, _, _ := strings.Cut(got.rows[0], ",")
-					n, err := strconv.ParseInt(first, 10, 64)
-					if err == nil {
-						table, _ := p.o.columns(p.t, sel.Table.Value)
-						totalAns := p.o.unlimited(p.t, "select count(*) from "+stmttest.Quote(table))
-						if totalAns.err == "" && len(totalAns.rows) == 1 {
-							if total, err := strconv.ParseInt(totalAns.rows[0], 10, 64); err == nil {
-								p.count("count(*): ok, " + stmttest.AggregateCountBucket(n, total, sel.Where != nil))
-							}
-						}
-					}
-				}
-				if p.inTx {
-					switch {
-					case p.readOnly:
-						p.count("count(*): ok in a read-only transaction")
-					case p.wrote:
-						p.count("count(*): ok in a write transaction after its own writes")
-					default:
-						p.count("count(*): ok in a write transaction before writes")
-					}
+			if len(got.rows) == 1 && p.inTx {
+				switch {
+				case p.readOnly:
+					p.count("count(*): ok in a read-only transaction")
+				case p.wrote:
+					p.count("count(*): ok in a write transaction after its own writes")
+				default:
+					p.count("count(*): ok in a write transaction before writes")
 				}
 			}
 			if got.access != nil {
@@ -720,6 +799,8 @@ func (p *pair) reachAggregate(c stmttest.Call, s stmt.Statement, got answer) {
 		}
 	case strings.Contains(got.err, "misuse of aggregate:"):
 		p.count("count(*): SQLite misuse of aggregate in WHERE")
+	case strings.Contains(got.err, "misuse of aggregate function"):
+		p.count("aggregates: SQLite nested aggregate misuse")
 	}
 }
 

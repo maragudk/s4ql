@@ -154,6 +154,9 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 			if agg && strings.Contains(r.err, ": alias in WHERE ") {
 				p.y.reached("count(*): refused for alias in WHERE")
 			}
+			if strings.Contains(r.err, ": competing subquery errors in WHERE") {
+				p.y.reached("aggregates: refused for competing subquery errors in WHERE")
+			}
 			return ""
 		}
 		if r.failed != before || r.err != want {
@@ -161,8 +164,12 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 		}
 		p.y.reached("listed: SQLite's error when it prepares the text")
 		switch {
+		case strings.Contains(r.err, "misuse of aliased aggregate"):
+			p.y.reached("aggregates: SQLite misuse of aliased aggregate")
 		case agg && strings.Contains(r.err, "misuse of aggregate:"):
 			p.y.reached("count(*): SQLite misuse of aggregate in WHERE")
+		case agg && strings.Contains(r.err, "misuse of aggregate function"):
+			p.y.reached("aggregates: SQLite nested aggregate misuse")
 		case !agg && stmttest.HasAggregateIn(s) && strings.Contains(r.err, "misuse of aggregate function"):
 			p.y.reached("aggregate misuse in non-aggregate statement: misuse of aggregate function")
 		}
@@ -175,6 +182,9 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 		}
 		p.y.excused(excusedListedRefusal)
 		p.y.reached("listed: refused by the rules")
+		if strings.Contains(r.err, ": real expression in min or max") {
+			p.y.reached("aggregates: refused for real expression in min or max")
+		}
 		return ""
 	}
 	_, isSelect := s.(*stmt.Select)
@@ -265,15 +275,16 @@ func (p *pair) listedRefusals(src string, s stmt.Statement, bound []any, o runne
 // listedAggregateSubquery evaluates the aggregate scalar subquery q with bound arguments on o by
 // s4ql's exact two-phase aggregate order (forward over its chosen access): constant WHERE
 // expressions, per-row WHERE and distinct aggregate arguments, outer expressions over finalized
-// aggregate results, and finally the single scalar value.
-func (p *pair) listedAggregateSubquery(q stmt.Select, bound []any, o runner) (stmt.Term, *stmttest.Failure) {
+// aggregate results, and finally the single scalar value. It also returns the failure phase ("arg",
+// "outer", or "") and whether zero inner rows passed.
+func (p *pair) listedAggregateSubquery(q stmt.Select, bound []any, o runner) (stmt.Term, *stmttest.Failure, string, bool) {
 	tb := p.tb
 	tb.Helper()
 	walk := p.walkQuery(o)
 	f, err := stmttest.ConstantFailure(&q, bound, defaultLengthLimit, walk)
 	is.NotError(tb, err)
 	if f != nil {
-		return stmt.Term{}, f
+		return stmt.Term{}, f, "", false
 	}
 	columns, indexes := p.tableOf(q.Table.Value, o)
 	a := stmttest.Access{Full: true}
@@ -293,19 +304,23 @@ func (p *pair) listedAggregateSubquery(q stmt.Select, bound []any, o runner) (st
 	walked, err := walk("select "+where+", case when ("+where+") = 0 then "+argCodes+" end"+from+rangeText+read,
 		slices.Concat(whereArgs, whereArgs, argArgs, rangeArgs))
 	is.NotError(tb, err)
+	var matched int64
 	for _, row := range walked {
 		w, ac, _ := strings.Cut(row, ",")
 		if w != "null" && w != "0" {
 			code, err := strconv.Atoi(w)
 			is.NotError(tb, err)
 			fail := rw.Failure(code)
-			return stmt.Term{}, &fail
+			return stmt.Term{}, &fail, "", false
 		}
-		if w == "0" && ac != "null" && ac != "0" {
-			code, err := strconv.Atoi(ac)
-			is.NotError(tb, err)
-			fail := rw.Failure(code)
-			return stmt.Term{}, &fail
+		if w == "0" {
+			matched++
+			if ac != "null" && ac != "0" {
+				code, err := strconv.Atoi(ac)
+				is.NotError(tb, err)
+				fail := rw.Failure(code)
+				return stmt.Term{}, &fail, "arg", false
+			}
 		}
 	}
 	outerCodes, outerArgs := rw.AggregateValues([]stmt.Expression{q.Results[0].Value.Expression}, bound)
@@ -318,14 +333,46 @@ func (p *pair) listedAggregateSubquery(q stmt.Select, bound []any, o runner) (st
 				code, err := strconv.Atoi(codeText)
 				is.NotError(tb, err)
 				fail := rw.Failure(code)
-				return stmt.Term{}, &fail
+				return stmt.Term{}, &fail, "outer", matched == 0
 			}
 		}
 	}
 	resText, resArgs := stmttest.TermText(q.Results[0].Value, nil, bound)
 	var v any
 	is.NotError(tb, o.QueryRowContext(tb.Context(), "select "+resText+from+passing, slices.Concat(resArgs, passingArgs)...).Scan(&v))
-	return stmttest.LiteralTerm(v), nil
+	return stmttest.LiteralTerm(v), nil, "", matched == 0
+}
+
+// rawRows runs src with args on o and returns each row's raw Go values (int64, float64, string,
+// []byte, or nil), cloning byte slices so no buffer is shared across rows.
+func rawRows(tb testing.TB, o runner, src string, args ...any) [][]any {
+	tb.Helper()
+	rows, err := o.QueryContext(tb.Context(), src, args...)
+	is.NotError(tb, err, src)
+	defer func() { _ = rows.Close() }()
+	cols, err := rows.Columns()
+	is.NotError(tb, err, src)
+	var out [][]any
+	for rows.Next() {
+		vals := make([]any, len(cols))
+		ptrs := make([]any, len(cols))
+		for i := range vals {
+			ptrs[i] = &vals[i]
+		}
+		is.NotError(tb, rows.Scan(ptrs...), src)
+		for i, v := range vals {
+			if b, ok := v.([]byte); ok {
+				vals[i] = slices.Clone(b)
+			}
+		}
+		out = append(out, vals)
+	}
+	is.NotError(tb, rows.Err(), src)
+	return out
+}
+
+func isExecCall(c call) bool {
+	return c == callExec || c == callExecArgument || c == callPrepareExec || c == callPrepareExecRuns || c == callStmtExec
 }
 
 // listedExists walks the EXISTS subquery q with bound arguments on o, returning whether a row passes
@@ -400,7 +447,7 @@ func (p *pair) listedOpenWrite(src string, s stmt.Statement, args []any, r outco
 	for j, q := range subs {
 		if !hasExistsAt(s, j) {
 			if q.HasAggregate() {
-				term, f := p.listedAggregateSubquery(q, bound, o)
+				term, f, _, _ := p.listedAggregateSubquery(q, bound, o)
 				if f != nil {
 					return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and by the rules of order subquery %v fails first, %v", src, args, r, j+1, f)
 				}
@@ -489,17 +536,29 @@ func (p *pair) listedOutcome(src string, c call, s stmt.Statement, args, raw []a
 	}
 	_, where := tableWhere(s)
 	terms := make([]stmt.Term, len(subqueriesIn(s)))
+	aggSubEmpty := false
 	for j, q := range subqueriesIn(s) {
 		if !hasExistsAt(s, j) {
 			if q.HasAggregate() {
-				term, f := p.listedAggregateSubquery(q, args, o)
+				term, f, failurePhase, empty := p.listedAggregateSubquery(q, args, o)
+				if empty {
+					aggSubEmpty = true
+				}
 				if f != nil {
 					if !gaveFailure(r, before, *f) {
 						return fmt.Sprintf("by the rules of order subquery %v fails first, %v", j+1, f)
 					}
 					p.y.reached("listed: a scalar subquery failed before any row")
-					if agg && f.Kind != expr.ErrTooLong {
-						p.y.reached("count(*): evaluation error")
+					if f.Kind != expr.ErrTooLong {
+						if agg {
+							p.y.reached("count(*): evaluation error")
+						}
+						switch failurePhase {
+						case "arg":
+							p.y.reached("aggregates: evaluation error in argument")
+						case "outer":
+							p.y.reached("aggregates: evaluation error over results")
+						}
 					}
 					return ""
 				}
@@ -553,9 +612,9 @@ func (p *pair) listedOutcome(src string, c call, s stmt.Statement, args, raw []a
 	key := p.listedPrimaryKey(s, o)
 	flat := stmttest.Flatten(s, terms, key)
 	if sel, ok := flat.(*stmt.Select); ok {
-		return p.listedSelect(src, c, sel, args, raw, r, o, len(where) > 0)
+		return p.listedSelect(src, c, s, sel, args, raw, r, o, len(where) > 0, aggSubEmpty)
 	}
-	return p.listedWrite(src, c, s, flat, terms, key, args, raw, r, o)
+	return p.listedWrite(src, c, s, flat, terms, key, args, raw, r, o, aggSubEmpty)
 }
 
 // hasExistsAt reports whether the subquery of the index j of s is of EXISTS.
@@ -799,7 +858,7 @@ func (p *pair) listedColumns(src string, c call, args, raw []any, r outcome, o r
 // The rows that come before a failure, or all of them, must be SQLite's, in that order, each with
 // its values of their Go types, and the failure the first that the walk finds, as
 // [pair.listedGiven] says. A select without FROM gives its one row so.
-func (p *pair) listedSelect(src string, c call, f *stmt.Select, args, raw []any, r outcome, o runner, hasWhere bool) string {
+func (p *pair) listedSelect(src string, c call, orig stmt.Statement, f *stmt.Select, args, raw []any, r outcome, o runner, hasWhere, aggSubEmpty bool) string {
 	tb := p.tb
 	tb.Helper()
 	limit := int64(-1)
@@ -921,13 +980,13 @@ func (p *pair) listedSelect(src string, c call, f *stmt.Select, args, raw []any,
 			codes := []string{"null"}
 			var want outcome
 			var matched int64
-			failed := false
+			failed, argFailed, outerFailed := false, false, false
 			for _, row := range walked {
 				w, ac, _ := strings.Cut(row, ",")
 				if w == "0" {
 					matched++
 					if ac != "null" && ac != "0" {
-						codes, failed = []string{ac}, true
+						codes, failed, argFailed = []string{ac}, true, true
 						break
 					}
 				} else if w != "null" {
@@ -943,7 +1002,7 @@ func (p *pair) listedSelect(src string, c call, f *stmt.Select, args, raw []any,
 					if len(outer) == 1 {
 						codeText, _, _ := strings.Cut(outer[0], ",")
 						if codeText != "null" && codeText != "0" {
-							codes, failed = []string{codeText}, true
+							codes, failed, outerFailed = []string{codeText}, true, true
 						}
 					}
 				}
@@ -956,15 +1015,31 @@ func (p *pair) listedSelect(src string, c call, f *stmt.Select, args, raw []any,
 				if failed {
 					if _, ok := stmttest.EvaluationOf(r.err); ok {
 						p.y.reached("count(*): evaluation error")
+						if argFailed {
+							p.y.reached("aggregates: evaluation error in argument")
+						} else if outerFailed {
+							p.y.reached("aggregates: evaluation error over results")
+						}
 					}
 				} else {
-					isExec := c == callExec || c == callExecArgument || c == callPrepareExec || c == callPrepareExecRuns || c == callStmtExec
-					if isExec {
+					if isExecCall(c) {
 						p.y.reached("count(*): ok through Exec")
 					} else {
 						var total int64
 						is.NotError(tb, o.QueryRowContext(tb.Context(), "select count(*)"+from).Scan(&total))
-						p.y.reached("count(*): ok, " + stmttest.AggregateCountBucket(matched, total, hasWhere))
+						var perRow [][]any
+						if calls := stmttest.AggregateTerms(f.Results); matched > 0 && len(calls) > 0 {
+							var exprs []string
+							var exprArgs []any
+							for _, e := range calls {
+								et, eb := stmttest.ExpressionText(e, args)
+								exprs, exprArgs = append(exprs, et), append(exprArgs, eb...)
+							}
+							perRow = rawRows(tb, o, "select "+strings.Join(exprs, ", ")+from+passing+read, slices.Concat(exprArgs, passingArgs)...)
+						}
+						for _, k := range stmttest.AggregateKinds(f.Results, matched, total, hasWhere, perRow) {
+							p.y.reached(k)
+						}
 						p.y.reached("count(*): by " + stmttest.AggregateAccessKind(a))
 						if c == callQueryRow {
 							p.y.reached("count(*): ok through QueryRow")
@@ -987,10 +1062,12 @@ func (p *pair) listedSelect(src string, c call, f *stmt.Select, args, raw []any,
 								p.y.reached("count(*): ok in a read-only transaction")
 							case p.tx.written:
 								p.y.reached("count(*): ok in a write transaction after its own writes")
+								p.y.reached("aggregates: ok in a write transaction after its own writes")
 							default:
 								p.y.reached("count(*): ok in a write transaction before writes")
 							}
 						}
+						p.reachAggregateSubquery(orig, a, columns, indexes, aggSubEmpty, o)
 					}
 				}
 			}
@@ -1015,12 +1092,18 @@ func (p *pair) listedSelect(src string, c call, f *stmt.Select, args, raw []any,
 				want = run(tb, o, callQuery, "select "+strings.Join(texts, ", ")+from+passing+read+" limit "+fmt.Sprint(need), [][]any{slices.Concat(textArgs, passingArgs)}, mattnText)
 			}
 			kind, why = p.listedGiven(src, c, args, raw, r, rw, codes, want, limit, o)
+			if why == "" && r.failed == "" && !isExecCall(c) {
+				p.reachAggregateSubquery(orig, a, columns, indexes, aggSubEmpty, o)
+			}
 		} else {
 			kind, why = p.listedSorted(src, c, f, args, raw, r, rw, o, sorted{
 				where: where, whereArgs: whereArgs, from: from, rangeText: rangeText, rangeArgs: rangeArgs, read: read,
 				passing: passing, passingArgs: passingArgs, keys: keys, tie: tie, results: results, resultArgs: resultArgs,
 				texts: texts, textArgs: textArgs, limit: limit,
 			})
+			if why == "" && r.failed == "" && !isExecCall(c) {
+				p.reachAggregateSubquery(orig, a, columns, indexes, aggSubEmpty, o)
+			}
 		}
 		if why == "" {
 			p.y.reached(kind)
@@ -1191,7 +1274,7 @@ func (p *pair) execChanges(r outcome, o runner) string {
 // that sets the key and fails with `UNIQUE constraint failed` after it changed a row before the
 // walk's first failure is judged loosely, since the walk does not look up its new key: it runs in
 // SQLite, which must fail with a constraint too.
-func (p *pair) listedWrite(src string, c call, s, flat stmt.Statement, terms []stmt.Term, key stmt.Name, args, raw []any, r outcome, o runner) string {
+func (p *pair) listedWrite(src string, c call, s, flat stmt.Statement, terms []stmt.Term, key stmt.Name, args, raw []any, r outcome, o runner, aggSubEmpty bool) string {
 	tb := p.tb
 	tb.Helper()
 	before, _ := stages(c)
@@ -1256,7 +1339,44 @@ func (p *pair) listedWrite(src string, c call, s, flat stmt.Statement, terms []s
 		return fmt.Sprintf("SQLite gives %v", want.full())
 	}
 	p.y.reached(kind)
+	if r.failed == "" && w.failed == "" && hasAggregateSubquery(s) {
+		table, flatWhere := tableWhere(flat)
+		cols, indexes := p.tableOf(table.Value, o)
+		var outerAccess stmttest.Access
+		if chosen, ok := p.listedAccess(&stmt.Select{Table: table, Where: flatWhere}, args, o); ok {
+			outerAccess = chosen
+		}
+		p.reachAggregateSubquery(s, outerAccess, cols, indexes, aggSubEmpty, o)
+	}
 	return ""
+}
+
+// reachAggregateSubquery records coverage kinds for a compared SELECT, UPDATE, or DELETE with an
+// aggregate scalar subquery, called strictly after the answer was read and compared with SQLite.
+func (p *pair) reachAggregateSubquery(s stmt.Statement, outerAccess stmttest.Access, columns []stmttest.TableColumn, indexes []stmttest.TableIndex, aggSubEmpty bool, o runner) {
+	if !hasAggregateSubquery(s) {
+		return
+	}
+	switch s.(type) {
+	case *stmt.Select:
+		p.y.reached("aggregates: subquery in SELECT")
+	case *stmt.Update:
+		p.y.reached("aggregates: subquery in UPDATE")
+	case *stmt.Delete:
+		p.y.reached("aggregates: subquery in DELETE")
+	default:
+		return
+	}
+	if aggSubEmpty {
+		p.y.reached("aggregates: subquery with empty inner result")
+	}
+	if stmttest.AggregateSubqueryUsesIndex(s, outerAccess, columns, indexes) {
+		p.y.reached("aggregates: subquery with index used by outer access")
+	}
+	_, inTransaction := o.(inTx)
+	if p.tx != nil && (inTransaction || p.pinned) && !p.tx.readOnly && p.tx.written {
+		p.y.reached("aggregates: subquery in a write transaction after its own writes")
+	}
 }
 
 func TestPair_selectList(t *testing.T) {
@@ -1377,11 +1497,17 @@ func TestPair_selectList(t *testing.T) {
 		_, failure = p.step("insert into t values (1, 10)", callExec, false)
 		is.Equal(t, "", failure)
 
-		// Exec of count(*) must NOT satisfy row-count buckets or tx visibility kinds.
+		// Exec of count(*) or min(a) must NOT satisfy row-count, aggregate class, or tx visibility kinds.
 		_, failure = p.step("select count(*) from t", callExec, false)
 		is.Equal(t, "", failure)
-		is.Equal(t, 1, y["reached: count(*): ok through Exec"])
+		_, failure = p.step("select min(a) from t", callExec, false)
+		is.Equal(t, "", failure)
+		_, failure = p.step("select k from t where a = (select max(a) from t)", callExec, false)
+		is.Equal(t, "", failure)
+		is.Equal(t, 2, y["reached: count(*): ok through Exec"])
 		is.Equal(t, 0, y["reached: count(*): ok, all rows without WHERE"])
+		is.Equal(t, 0, y["reached: aggregates: min(x) integer"])
+		is.Equal(t, 0, y["reached: aggregates: subquery in SELECT"])
 
 		// Begin a write transaction and run writes that change 0 rows (0-row UPDATE through Query,
 		// 0-row DELETE through Query, and DO NOTHING upsert that changes nothing).

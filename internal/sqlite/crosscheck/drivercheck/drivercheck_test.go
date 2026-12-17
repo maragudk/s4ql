@@ -1204,7 +1204,7 @@ func (p *pair) reachSubquery(src string, s stmt.Statement, runs [][]any, got out
 			names = append(names, c.Name)
 		}
 		// A subquery with arithmetic, whose rows decide its errors, is not counted.
-		if inner == nil || sub.Columns == nil && len(inner) != 1 || slices.ContainsFunc(names, func(n stmt.Name) bool { return stmttest.ColumnOf(inner, n) < 0 }) ||
+		if inner == nil || sub.HasAggregate() || sub.Columns == nil && len(inner) != 1 || slices.ContainsFunc(names, func(n stmt.Name) bool { return stmttest.ColumnOf(inner, n) < 0 }) ||
 			stmttest.HasExpression(&stmt.Select{Where: sub.Where}) || limitArgument(sub.Limit.Parameter, bound) != "" || stmttest.WhereRule("t", inner, sub.Where, bound) != "" {
 			continue
 		}
@@ -8044,7 +8044,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 		return 50
 	case stmttest.Subquery:
 		return 60
-	case stmttest.Arithmetic, stmttest.Computed, stmttest.Aggregates:
+	case stmttest.Arithmetic, stmttest.Computed:
 		return 40
 	case stmttest.Returning:
 		return 50
@@ -8054,7 +8054,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 		return 80
 	case stmttest.Upserts:
 		return 60
-	case stmttest.SelectList:
+	case stmttest.SelectList, stmttest.Aggregates:
 		return 120
 	}
 	return 13

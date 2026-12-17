@@ -1,8 +1,11 @@
 package stmttest
 
 import (
+	"bytes"
+	"cmp"
 	"fmt"
 	"math"
+	"math/big"
 	"slices"
 	"strings"
 
@@ -96,7 +99,7 @@ type aggTerm struct {
 // reals, 0.0, empty text and blobs, text differing only in case or after a common prefix, and
 // shorter-but-lexicographically-greater text and blobs.
 func (q *Sequence) aggregateInsertValue(r Rand, c stmt.Column) stmt.Value {
-	if !c.PrimaryKey && !c.NotNull && r.IntN(4) == 0 {
+	if !c.PrimaryKey && !c.NotNull && r.IntN(5) < 2 {
 		return stmt.Null{}
 	}
 	switch c.Type {
@@ -285,7 +288,7 @@ func (q *Sequence) aggregateResults(table stmt.Name) []stmt.ResultColumn {
 // expression in min/max fault. When allowRandom is false, randomblob arguments are avoided so a
 // select list does not accidentally duplicate an aggregate with randomblob.
 func (q *Sequence) singleAggregate(r Rand, table stmt.Name, shape []stmt.Column, allowFault, allowRandom bool) aggTerm {
-	if allowFault && q.fault(r, areaAggregates, 24) {
+	if allowFault && q.fault(r, areaAggregates, 36) {
 		// Nested aggregate: SQLite prepare-time `misuse of aggregate function <Name>()`.
 		outer := []stmt.Aggregate{stmt.AggCount, stmt.AggMin, stmt.AggMax}[r.IntN(3)]
 		inner := q.misusedAggregateExpr(r, shape, "")
@@ -306,7 +309,7 @@ func (q *Sequence) singleAggregate(r Rand, table stmt.Name, shape []stmt.Column,
 // aggregateArg builds the argument expression of count(x), min(x), or max(x) over table's shape,
 // returning the expression, its class, and whether it calls randomblob.
 func (q *Sequence) aggregateArg(r Rand, table stmt.Name, shape []stmt.Column, agg stmt.Aggregate, allowFault, allowRandom bool) (stmt.Expression, string, bool) {
-	if allowFault && q.fault(r, areaAggregates, 32) {
+	if allowFault && q.fault(r, areaAggregates, 48) {
 		return columnNode(q.missing(r, shape)), classInteger, false
 	}
 	n := 16
@@ -315,12 +318,24 @@ func (q *Sequence) aggregateArg(r Rand, table stmt.Name, shape []stmt.Column, ag
 	}
 	switch k := r.IntN(n); {
 	case k < 7:
-		// A bare column of any class of shape.
-		c := shape[r.IntN(len(shape))]
+		// A bare column of any class of shape, preferring nullable columns half the time so
+		// count(x), min(x), and max(x) regularly see NULL alongside non-NULL values.
+		var nullable []stmt.Column
+		for _, c := range shape {
+			if !c.PrimaryKey && !c.NotNull {
+				nullable = append(nullable, c)
+			}
+		}
+		var c stmt.Column
+		if len(nullable) > 0 && r.IntN(2) == 0 {
+			c = nullable[r.IntN(len(nullable))]
+		} else {
+			c = shape[r.IntN(len(shape))]
+		}
 		return columnNode(q.spell(r, c.Name.Value)), classOf(&c, nil), false
 	case k < 10:
 		// A constant literal or parameter of any type (including NULL, 0.0, extreme ints, case/prefix text, blobs).
-		if r.IntN(5) == 0 {
+		if r.IntN(3) == 0 {
 			return valueNode(stmt.Null{}), "null", false
 		}
 		typ := Types[1+r.IntN(len(Types)-1)]
@@ -345,7 +360,7 @@ func (q *Sequence) aggregateArg(r Rand, table stmt.Name, shape []stmt.Column, ag
 func (q *Sequence) aggregateArithArg(r Rand, table stmt.Name, shape []stmt.Column, agg stmt.Aggregate, allowFault bool) (stmt.Expression, string, bool) {
 	ints := q.columnsOf(shape, classInteger)
 	reals := q.columnsOf(shape, classReal)
-	if allowFault && (agg == stmt.AggMin || agg == stmt.AggMax) && len(reals) > 0 && q.fault(r, areaAggregates, 6) {
+	if allowFault && (agg == stmt.AggMin || agg == stmt.AggMax) && len(reals) > 0 && q.fault(r, areaAggregates, 10) {
 		// Per-row real expression in min or max: bind-time refusal `real expression in min or max`.
 		c := reals[r.IntN(len(reals))]
 		x := columnNode(q.spell(r, c.Name.Value))
@@ -669,11 +684,16 @@ func (q *Sequence) aggregateAlias(r Rand, shape []stmt.Column, list []stmt.Resul
 func (q *Sequence) aggregateWhere(table stmt.Name, cs []stmt.Condition) []stmt.Condition {
 	r := q.rAggregates
 	shape := q.shapeOf(table)
-	if r.IntN(5) == 0 {
+	if len(cs) > 0 && r.IntN(4) == 0 {
+		cs = nil
+		q.whereEdges = nil
+		q.rebuildTextEdges()
+	}
+	if r.IntN(6) == 0 && (len(cs) > 0 || r.IntN(2) == 0) {
 		c := stmt.Condition{Operator: stmt.OpExists, Value: stmt.Term{Subquery: q.aggregateExists(r, table)}}
 		cs = slices.Insert(slices.Clone(cs), r.IntN(len(cs)+1), c)
 	}
-	if r.IntN(4) == 0 {
+	if r.IntN(5) == 0 && (len(cs) > 0 || r.IntN(2) == 0) {
 		cs = q.withAggregateSubquery(r, table, cs, false)
 	}
 	addedWhereAgg := false
@@ -710,7 +730,7 @@ func (q *Sequence) withAggregateSubquery(r Rand, table stmt.Name, cs []stmt.Cond
 	var col stmt.Column
 	indexed := q.indexed[table.Fold()]
 	switch {
-	case len(indexed) > 0 && r.IntN(2) == 0:
+	case len(indexed) > 0 && r.IntN(4) != 0:
 		ix := indexed[r.IntN(len(indexed))]
 		if c := columnOfShape(shape, ix.columns[0].Name.Fold()); c != nil {
 			col = *c
@@ -1164,23 +1184,36 @@ func HasAggregateIn(s stmt.Statement) bool {
 	return false
 }
 
-// AggregateTerms collects the distinct outermost aggregate calls across results in text order of
-// first appearance (using [stmt.Expression.Equal]), and returns the argument expression of each
-// one-argument aggregate (count(x), min(x), max(x)) in that order for per-row evaluation checks.
-func AggregateTerms(results []stmt.ResultColumn) []stmt.Expression {
+// AggregateCall is one distinct outermost one-argument aggregate call across a select list,
+// matching the order of [AggregateTerms].
+type AggregateCall struct {
+	Aggregate stmt.Aggregate
+	Arg       stmt.Expression
+}
+
+// AggregateCalls collects the distinct outermost one-argument aggregate calls across results in
+// text order of first appearance (using [stmt.Expression.Equal]), and reports whether results
+// contain count(*), an expression over an aggregate, a value without an aggregate beside one, or a
+// repeated outermost aggregate call.
+func AggregateCalls(results []stmt.ResultColumn) (calls []AggregateCall, hasCountStar, hasExprOver, hasValueBeside, hasRepeated bool) {
 	var seen []stmt.Expression
-	var args []stmt.Expression
 	var walk func(e stmt.Expression)
 	walk = func(e stmt.Expression) {
 		if e.Kind == stmt.ExprAggregate {
 			for _, prev := range seen {
 				if prev.Equal(e) {
+					hasRepeated = true
 					return
 				}
 			}
 			seen = append(seen, e)
-			if len(e.Operands) == 1 {
-				args = append(args, e.Operands[0])
+			switch e.Aggregate {
+			case stmt.AggCountStar:
+				hasCountStar = true
+			default:
+				if len(e.Operands) == 1 {
+					calls = append(calls, AggregateCall{Aggregate: e.Aggregate, Arg: e.Operands[0]})
+				}
 			}
 			return
 		}
@@ -1189,9 +1222,30 @@ func AggregateTerms(results []stmt.ResultColumn) []stmt.Expression {
 		}
 	}
 	for _, r := range results {
-		if r.Value.Expression.Present() {
-			walk(r.Value.Expression)
+		e := r.Value.Expression
+		if !e.Present() {
+			hasValueBeside = true
+			continue
 		}
+		switch {
+		case !e.HasAggregate():
+			hasValueBeside = true
+		case e.Kind != stmt.ExprAggregate:
+			hasExprOver = true
+		}
+		walk(e)
+	}
+	return calls, hasCountStar, hasExprOver, hasValueBeside, hasRepeated
+}
+
+// AggregateTerms collects the distinct outermost aggregate calls across results in text order of
+// first appearance (using [stmt.Expression.Equal]), and returns the argument expression of each
+// one-argument aggregate (count(x), min(x), max(x)) in that order for per-row evaluation checks.
+func AggregateTerms(results []stmt.ResultColumn) []stmt.Expression {
+	calls, _, _, _, _ := AggregateCalls(results)
+	args := make([]stmt.Expression, len(calls))
+	for i, c := range calls {
+		args[i] = c.Arg
 	}
 	return args
 }
@@ -1262,4 +1316,224 @@ func AggregateAccessKind(a Access) string {
 	default:
 		return "index scan"
 	}
+}
+
+// AggregateKinds names the distinct aggregate coverage kinds reached by a compared aggregate select
+// whose select list is results, with matched passing rows out of total table rows, hasWhere
+// reporting whether the select had a WHERE, and perRow holding the SQLite argument values for each
+// call of [AggregateCalls](results) across the matched rows in forward scan order. Callers invoke
+// this only after reading and comparing the query's answer with SQLite.
+func AggregateKinds(results []stmt.ResultColumn, matched, total int64, hasWhere bool, perRow [][]any) []string {
+	calls, hasCountStar, hasExprOver, hasValueBeside, hasRepeated := AggregateCalls(results)
+	var kinds []string
+	add := func(k string) {
+		if !slices.Contains(kinds, k) {
+			kinds = append(kinds, k)
+		}
+	}
+	if hasCountStar {
+		add("count(*): ok, " + AggregateCountBucket(matched, total, hasWhere))
+	}
+	if hasExprOver {
+		add("aggregates: expression over results")
+	}
+	if hasValueBeside {
+		add("aggregates: value beside aggregate")
+	}
+	if hasRepeated {
+		add("aggregates: repeated aggregate")
+	}
+	for col, c := range calls {
+		fn := aggregateFnName(c.Aggregate)
+		if matched == 0 {
+			add("aggregates: " + fn + " no rows")
+			continue
+		}
+		var nulls int
+		var nonNull []any
+		for _, row := range perRow {
+			if col >= len(row) {
+				continue
+			}
+			if row[col] == nil {
+				nulls++
+			} else {
+				nonNull = append(nonNull, row[col])
+			}
+		}
+		if len(nonNull) == 0 {
+			add("aggregates: " + fn + " all NULL")
+			continue
+		}
+		for _, v := range nonNull {
+			if cls := valueStorageClass(v); cls != "" {
+				add("aggregates: " + fn + " " + cls)
+			}
+		}
+		if nulls > 0 {
+			add("aggregates: " + fn + " with NULL left out")
+		}
+		if c.Aggregate != stmt.AggMin && c.Aggregate != stmt.AggMax {
+			continue
+		}
+		best := nonNull[0]
+		for _, v := range nonNull[1:] {
+			d := cmpSQLiteValue(v, best)
+			if c.Aggregate == stmt.AggMin && d < 0 || c.Aggregate == stmt.AggMax && d > 0 {
+				best = v
+			}
+		}
+		winCount, firstWin, lastWin := 0, -1, -1
+		for idx, v := range nonNull {
+			if cmpSQLiteValue(v, best) == 0 {
+				winCount++
+				if firstWin < 0 {
+					firstWin = idx
+				}
+				lastWin = idx
+			}
+		}
+		if winCount >= 2 {
+			add("aggregates: min/max tie at winner")
+		}
+		if len(nonNull) >= 3 {
+			switch {
+			case lastWin == 0:
+				add("aggregates: min/max winner first")
+			case firstWin == len(nonNull)-1:
+				add("aggregates: min/max winner last")
+			case firstWin > 0 && lastWin < len(nonNull)-1:
+				add("aggregates: min/max winner in the middle")
+			}
+		}
+	}
+	return kinds
+}
+
+// AggregateSubqueryUsesIndex reports whether the outer access a used a secondary index in indexes
+// on at least one column constrained by an aggregate scalar subquery condition in s's WHERE.
+func AggregateSubqueryUsesIndex(s stmt.Statement, a Access, columns []TableColumn, indexes []TableIndex) bool {
+	if a.Index == "" {
+		return false
+	}
+	where, subs := whereOf(s)
+	if len(subs) == 0 {
+		return false
+	}
+	idxPos := slices.IndexFunc(indexes, func(idx TableIndex) bool {
+		return (stmt.Name{Value: idx.Name}).Fold() == (stmt.Name{Value: a.Index}).Fold()
+	})
+	if idxPos < 0 {
+		return false
+	}
+	used := len(a.Pins)
+	if a.Lower != nil || a.Upper != nil {
+		used++
+	}
+	if used > len(indexes[idxPos].Columns) {
+		used = len(indexes[idxPos].Columns)
+	}
+	usedCols := indexes[idxPos].Columns[:used]
+	for _, c := range where {
+		if c.Operator == stmt.OpExists || c.Value.Subquery == 0 || !subs[c.Value.Subquery-1].HasAggregate() {
+			continue
+		}
+		if c.Column.Raw == "" {
+			continue
+		}
+		for _, col := range usedCols {
+			if col.Position >= 0 && col.Position < len(columns) && c.Column.Fold() == (stmt.Name{Value: columns[col.Position].Name}).Fold() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func aggregateFnName(agg stmt.Aggregate) string {
+	switch agg {
+	case stmt.AggCount:
+		return "count(x)"
+	case stmt.AggMin:
+		return "min(x)"
+	case stmt.AggMax:
+		return "max(x)"
+	default:
+		return agg.String()
+	}
+}
+
+func valueStorageClass(v any) string {
+	switch v.(type) {
+	case int64:
+		return classInteger
+	case float64:
+		return classReal
+	case string:
+		return classText
+	case []byte:
+		return classBlob
+	default:
+		return ""
+	}
+}
+
+func valueOrderRank(v any) int {
+	switch v.(type) {
+	case nil:
+		return 0
+	case int64, float64:
+		return 1
+	case string:
+		return 2
+	case []byte:
+		return 3
+	default:
+		return 4
+	}
+}
+
+func cmpSQLiteValue(a, b any) int {
+	ra, rb := valueOrderRank(a), valueOrderRank(b)
+	if ra != rb {
+		return cmp.Compare(ra, rb)
+	}
+	switch a := a.(type) {
+	case nil:
+		return 0
+	case int64:
+		switch b := b.(type) {
+		case int64:
+			return cmp.Compare(a, b)
+		case float64:
+			return cmpIntFloat(a, b)
+		}
+	case float64:
+		switch b := b.(type) {
+		case float64:
+			return cmp.Compare(a, b)
+		case int64:
+			return -cmpIntFloat(b, a)
+		}
+	case string:
+		return cmp.Compare(a, b.(string))
+	case []byte:
+		return bytes.Compare(a, b.([]byte))
+	}
+	return 0
+}
+
+func cmpIntFloat(i int64, f float64) int {
+	if math.IsNaN(f) {
+		return 1
+	}
+	if math.IsInf(f, 1) {
+		return -1
+	}
+	if math.IsInf(f, -1) {
+		return 1
+	}
+	bf := new(big.Float).SetPrec(128).SetFloat64(f)
+	bi := new(big.Float).SetPrec(128).SetInt64(i)
+	return bi.Cmp(bf)
 }

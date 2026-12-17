@@ -337,7 +337,7 @@ var (
 	// and with every generated WHERE form (IN and NOT IN are not generated yet, as
 	// docs/todo/in-list.md records); in and out of transactions; with nested and misused aggregates,
 	// bind-time refusals, and the refused forms of [AggregateRefused].
-	Aggregates = &Profile{Name: "aggregates", Faults: []string{areaAggregates}, Aim: 3, Weights: weights(3, 12, 16, 1, 5, 4, 4, 1), Where: 3, Indexes: 2,
+	Aggregates = &Profile{Name: "aggregates", Faults: []string{areaAggregates}, Aim: 3, Weights: weights(2, 18, 18, 1, 5, 3, 4, 1), Where: 3, Indexes: 2,
 		Columns: 3, ValueFirst: 3, Parameters: 3, Around: [2]int{8, 32}, Transactions: 2, Keys: 2, Subquery: 6, Arithmetic: 4, TextFunctions: 6, Random: 8,
 		TableNames: 2, Aggregates: 3}
 )

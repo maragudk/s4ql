@@ -96,3 +96,43 @@ Extend the `aggregates` workload profile in `/internal/sql/stmt/stmttest`, harde
 ### Future work
 
 - Part 3: count and require coverage of every new aggregate and aggregate-subquery branch across all four generated checks, strictly after an answer was read and compared, and recount the `aggregates` `.tsv`/`.kinds` pins.
+
+## Step 3: Required kinds
+
+### What I did
+
+- Added shared coverage-classification helpers in `/internal/sql/stmt/stmttest/aggregates.go`:
+  - `AggregateCall` and `AggregateCalls` (collecting distinct outermost 1-argument aggregate calls in text order alongside `hasCountStar`, `hasExprOver`, `hasValueBeside`, and `hasRepeated`, with `AggregateTerms` delegating to `AggregateCalls`).
+  - `AggregateKinds` classifying compared aggregate queries from SQLite's actual per-row argument values in scan order (using exact SQLite ordering `cmpSQLiteValue` / `cmpIntFloat`): `count(*)` row-count buckets, each of `count(x)`/`min(x)`/`max(x)` by storage class (`integer`, `real`, `text`, `blob`), `with NULL left out`, `all NULL`, `no rows`, `min/max winner first`, `min/max winner in the middle`, `min/max winner last`, `min/max tie at winner`, `expression over results`, `value beside aggregate`, and `repeated aggregate`.
+  - `AggregateSubqueryUsesIndex` verifying that an outer secondary index's actually used prefix columns cover at least one column constrained by an aggregate scalar subquery condition in `WHERE`.
+- Wired strict post-comparison counting across all four generated checks (`/internal/engine/aggregate_test.go`, `selectlist_test.go`, `differential_test.go`, `simulation_test.go`, and `/internal/sqlite/crosscheck/drivercheck/selectlist_test.go`), plus fixed `drivercheck_test.go:1207` where `sub.Columns == nil && len(inner) != 1` did not skip `sub.HasAggregate()` on 1-column tables:
+  - Succeeding aggregate `SELECT` kinds are counted only after `listedGiven` succeeds (`why == ""`) and strictly for `Query`/`QueryRow` (never `Exec`, never partial reads, never on the secondary `other` instance).
+  - Evaluation error kinds (`evaluation error in argument`, `evaluation error over results`) are split cleanly by Phase 1 vs Phase 2 and counted only after the exact error matches SQLite.
+  - Aggregate scalar subquery kinds (`subquery in SELECT/UPDATE/DELETE`, `subquery with empty inner result`, `subquery with index used by outer access`, `subquery in a write transaction after its own writes`) are counted strictly after rows (`SELECT`) or `changes` and `RETURNING` (`UPDATE`/`DELETE`) have been compared with SQLite.
+- Tuned only the `aggregates` profile (`profile.go`, `aggregates.go`, `sequence.go`, new pinned digest `"64e17489228d8987"`, all 19 other profiles unchanged) and `aggregates` run counts in `tx_test.go` (`times = 8`), `simulation_test.go` (`hammer`: 25 seeds), and `drivercheck_test.go` (`120` sequences) so populated tables reliably carry multi-row non-NULL and NULL mixes, ties, winners at every position, and indexed aggregate subqueries.
+- Added 39–41 new required kinds (with `floor(total / 3)` floors) to all four `.kinds` files and recounted all four `.tsv` files (zero non-`aggregates` rows changed).
+- Added unit tests for `AggregateKinds`, `AggregateSubqueryUsesIndex`, and `Exec`/pre-write non-counting in `TestAggregates` and `drivercheck`'s `TestPair_selectList`.
+
+### Why
+
+- Counting `min`/`max`/`count(x)` class, NULL, winner position, and tie branches from SQLite's actual per-row argument values in scan order guarantees we measure what actually ran on passing rows rather than guessing from syntax alone.
+- Counting `UPDATE`/`DELETE` aggregate-subquery kinds in `TestSimulation` only after `o.run`, `RETURNING`, and `changes` checks (rather than inside `run.listed` before `changes` is checked) enforces the invariant that no kind is ever counted without a comparison.
+- Extending `count(*)` bucket counting from single-column `select count(*)` to any compared aggregate select containing `count(*)` keeps the existing `count(*)` bucket kinds accurate under multi-column and expression select lists.
+
+### What worked
+
+- All four generated checks pass cleanly without `S4QL_RECOUNT=1` with zero mismatches, zero new excuses, and zero shifts in any of the 19 other profiles:
+  - `go test -count=1 ./internal/sql/stmt/stmttest/` (3.54s)
+  - `go test -count=1 -run '^TestDifferential$' ./internal/engine/` (63.72s)
+  - `go test -count=1 -run '^TestConn_differential$' ./internal/engine/` (27.80s)
+  - `go test -count=1 -run '^TestSimulation$' ./internal/engine/` (43.96s)
+  - `cd internal/sqlite/crosscheck && go test -count=1 -run '^TestGenerated$' ./drivercheck/` (43.34s)
+
+### What didn't work
+
+- On the first recount after tuning `aggregates`, `drivercheck` failed on a 1-column table with an aggregate scalar subquery (`"SQLite does not give the rows of the subquery"` at `drivercheck_test.go:1223`) because the non-aggregate scalar-subquery counter checked `sub.Columns == nil && len(inner) != 1` without excluding `sub.HasAggregate()`. Fixed at line 1207.
+- Initial `aggregates` weights produced too many 0-row aggregate queries (filtering out rows via `WHERE`) and too few NULLs on bare nullable columns, leaving `with NULL left out`, `all NULL`, and `winner in the middle` at 0–2 hits in `TestConn_differential`, `TestSimulation`, and `TestGenerated`. Raising insert weight, dropping `WHERE` 1 in 4 times on aggregate selects, preferring nullable columns half the time, and raising `aggregates` sequence counts fixed every kind across all four checks.
+
+### Future work
+
+- Part 4: plant simulation bugs in `/internal/engine` covering `count(x)`, `min`, `max`, expressions over results, and aggregate scalar subqueries, and verify every bug (plus the 5 existing `count(*)` bugs) at CI and 1,000-seed nightly counts.

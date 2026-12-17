@@ -1294,6 +1294,14 @@ type pair struct {
 	// listedTooBig is set by [pair.listedOutcome] where a write gave `string or blob too big` that the
 	// walk does not decide, which [pair.checkListed] then compares with SQLite's answer.
 	listedTooBig bool
+	// aggSubEmpty and aggSubIndex are set by [pair.listedOutcome] on the primary instance for a
+	// statement with an aggregate scalar subquery, and counted only after the statement's answer is
+	// read and compared with SQLite.
+	aggSubEmpty bool
+	aggSubIndex bool
+	// aggMatched is set by [pair.listedRows] on the primary instance for a compared aggregate select,
+	// for [run.listed] to record `count(*) selects: ...` buckets.
+	aggMatched int64
 	// ways counts the calls of [pair.bothWays], which takes the paths of the other instance in turn.
 	ways int
 	// last is the engine's answer of the last call of [pair.step].
