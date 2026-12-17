@@ -154,14 +154,15 @@ type Delete struct {
 }
 
 // Query gives the rows of Root: a [*Project], over a [*Limit] if the select has a LIMIT, over an
-// [*Order] if it has an ORDER BY, over a [*Filter] if it has a WHERE, over the [*Scan] of its table.
+// [*Order] if it has an ORDER BY, or over an [*Aggregate] for an aggregate query,
+// over a [*Filter] if it has a WHERE, over the [*Scan] of its table.
 // A select without FROM has a [*Project] over a [*Values] of one row of no values, and nothing else.
 //
 // Subqueries holds the subqueries of its select list and its WHERE, in the order of the text, each a
 // Query of the same shape whose own Subqueries is nil: a scalar subquery, whose Project has one
-// column, or `*`, and which a [*Subquery] of a condition names by its number, from 1, and the
-// subquery of EXISTS, of any Project, which an [*Exists] names. A scalar subquery gives the value of
-// its column in the first row that it gives, or NULL if it gives none. A subquery reads the state that
+// column, `*`, or one aggregate expression, and which a [*Subquery] names by number from 1,
+// or a subquery of EXISTS, which an [*Exists] names. A scalar subquery gives its only value,
+// NULL without a row, or an error at its second row. A subquery reads the state that
 // the statement reads, once, before the statement gives or changes any row.
 type Query struct {
 	Root       Node

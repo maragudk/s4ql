@@ -2374,7 +2374,7 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 			continue
 		}
 		q := s.Subqueries[c.Value.Subquery-1]
-		if q.Columns == nil && len(byFold[q.Table.Fold()].a.names) > 1 {
+		if q.Columns == nil && q.Results == nil && len(byFold[q.Table.Fold()].a.names) > 1 {
 			starScalar = true
 			break
 		}
@@ -2556,7 +2556,18 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 			extra = append(extra, expressionColumns(e)...)
 		}
 	}
-	if !hasAgg && !hasNestedAgg {
+	innerMisuse := false
+	for _, q := range subqueries {
+		for _, r := range q.Results {
+			innerMisuse = innerMisuse || hasNestedAggregate(r.Value.Expression, false)
+		}
+		for _, c := range q.Where {
+			for _, e := range conditionExpressions(c) {
+				innerMisuse = innerMisuse || e.HasAggregate()
+			}
+		}
+	}
+	if !hasAgg && !hasNestedAgg && !innerMisuse {
 		return false
 	}
 	_, _, err := open(t).run(src, nil)
@@ -2628,6 +2639,11 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 	var se, ce *sqlite.Error
 	if !errors.As(gotErr, &se) || !errors.As(canonErr, &ce) || se.Code != 1 || ce.Code != 1 || se.Message != ce.Message {
 		t.Fatalf("%q: SQLite gives %v, canonical %q gives %v", src, gotErr, canonical(s), canonErr)
+	}
+	if innerMisuse {
+		// The two queries have separate aggregate scopes. Compare the exact
+		// prepare error of the original text with that of the tree above.
+		return true
 	}
 	resultCols := func(q *stmt.Select) int {
 		if q.Results == nil {
@@ -2743,7 +2759,7 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 				case stmt.OpEqual, stmt.OpNotEqual, stmt.OpLess, stmt.OpLessOrEqual, stmt.OpGreater, stmt.OpGreaterOrEqual:
 					if isSelect && c.Value.Subquery > 0 {
 						q := subqueries[c.Value.Subquery-1]
-						if q.Columns == nil && colCount[q.Table.Fold()] > 1 {
+						if q.Columns == nil && q.Results == nil && colCount[q.Table.Fold()] > 1 {
 							wantExact = "row value misused"
 							return
 						}
@@ -3526,7 +3542,7 @@ func checkSubqueries(t testing.TB, open func(testing.TB) *db, src string, s stmt
 			continue
 		}
 		q := subqueries[c.Value.Subquery-1]
-		if n := len(all[q.Table.Fold()].a.names); q.Columns == nil && n > 1 {
+		if n := len(all[q.Table.Fold()].a.names); q.Columns == nil && q.Results == nil && n > 1 {
 			// SQLite names the fault in a select, and the number of the columns in an update and a
 			// delete, but for != with the subquery on the left, where it names the fault too.
 			want := "row value misused"
@@ -3995,7 +4011,7 @@ func checkSelectPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select,
 	if s.Columns != nil && len(s.Columns) == 0 {
 		t.Fatalf("%q: an empty list of columns", src)
 	}
-	if subs == nil && (!exists && (len(s.Columns) > 1 || s.Results != nil) || s.Subqueries != nil) {
+	if subs == nil && (!exists && (len(s.Columns) > 1 || s.Results != nil && (len(s.Results) != 1 || !s.HasAggregate())) || s.Subqueries != nil) {
 		t.Fatalf("%q: a subquery of %v columns, %v result columns, and %v subqueries", src, len(s.Columns), len(s.Results), len(s.Subqueries))
 	}
 	names = append(names, checkResultPositions(t, src, b, s, parameters, subs)...)
@@ -4058,7 +4074,7 @@ func checkSelectPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select,
 // a value, or *, and its alias after it. A value has its ? numbered before those of the conditions,
 // and an unaliased value has the text of its span, without the spaces at its end, as its Text, and no
 // other result column has one. EXISTS takes the next subquery of subs, and a subquery, which has a nil
-// subs, has no alias. It moves parameters past those of the select list, and gives the names of the
+// subs, has an alias only for an aggregate. It moves parameters past those of the select list, and gives the names of the
 // columns, of the aliases, and of the subqueries of EXISTS.
 func checkResultPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select, parameters *int, subs *subqueryState) []stmt.Name {
 	t.Helper()
@@ -4111,7 +4127,7 @@ func checkResultPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select,
 			t.Fatalf("%q: the result column %+v", src, r)
 		}
 		if r.Alias.Raw != "" {
-			if r.Star || r.Alias.Offset < end || r.Alias.Value == "" || subs == nil {
+			if r.Star || r.Alias.Offset < end || r.Alias.Value == "" || subs == nil && !s.HasAggregate() {
 				t.Fatalf("%q: the alias %q at %v", src, r.Alias.Raw, r.Alias.Offset)
 			}
 			end = r.Alias.Offset + len(r.Alias.Raw)
@@ -5122,7 +5138,7 @@ func checkExpressions(t testing.TB, open func(testing.TB) *db, src string, s stm
 
 	// The statement and its canonical text, which give the same error for a subquery of *.
 	_, isSelect := s.(*stmt.Select)
-	star := slices.ContainsFunc(subqueries, func(q stmt.Select) bool { return q.Columns == nil })
+	star := slices.ContainsFunc(subqueries, func(q stmt.Select) bool { return q.Columns == nil && q.Results == nil })
 	stmtCols := len(byFold[table.Fold()].a.names)
 	ordered := false
 	switch s := s.(type) {

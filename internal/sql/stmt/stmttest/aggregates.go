@@ -32,7 +32,6 @@ var AggregateRefused = []string{
 	"select * from %[1]v where exists (select count(*) from %[1]v)",                       // aggregate in a subquery
 	"select * from %[1]v where %[2]v = (select %[2]v from %[1]v where count(*) > 0)",      // aggregate in a subquery
 	"select * from %[1]v where exists (select * from %[1]v where count(*) > 0)",           // aggregate in a subquery
-	"select * from %[1]v where %[2]v = (select count(*) from %[1]v)",                      // result column other than a column or *
 	"select count(*)",                                                                     // aggregate without FROM
 	"select count(*) from %[1]v order by %[2]v",                                           // ORDER BY with an aggregate
 	"select count(*) as n from %[1]v order by n",                                          // ORDER BY with an aggregate

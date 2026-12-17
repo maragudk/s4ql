@@ -437,8 +437,6 @@ func TestEngine_countStar(t *testing.T) {
 			{"select group_concat(s) from t", "aggregate other than count, min, or max"},
 			{"select string_agg(s, ',') from t", "aggregate other than count, min, or max"},
 			{"select min(randomblob(4)), min(randomblob(4)) from t", "duplicate aggregate with randomblob"},
-			{"select k from t where a = (select count(*) from u)", "result column other than a column or *"},
-			{"select k from t where a = (select min(a) from u)", "result column other than a column or *"},
 			{"select k from t where exists (select count(*) from u)", "aggregate in a subquery"},
 			{"select k from t where exists (select min(a) from u)", "aggregate in a subquery"},
 			{"select count(*)", "aggregate without FROM"},
@@ -1683,5 +1681,167 @@ func TestEngine_countMinMax(t *testing.T) {
 		}
 		is.Equal(t, 407, compared)
 		is.Equal(t, 13, evalRefused)
+	})
+}
+
+func TestEngine_aggregateSubquery(t *testing.T) {
+	setup := []string{
+		"create table t (k int primary key, i int, r real, s text, b blob) strict, without rowid",
+		"create table u (k integer primary key, a integer) strict, without rowid",
+		"create table e (k int primary key, a int) strict, without rowid",
+		"insert into t values (0, 0, 0.0, '', x'')",
+		"insert into t values (1, 2, 1.5, 'a', x'01')",
+		"insert into t values (2, 2, -1.5, 'A', x'0100')",
+		"insert into t values (3, null, null, null, null)",
+		"insert into u values (1, 2)",
+		"insert into u values (2, null)",
+		"insert into u values (3, 0)",
+	}
+	t.Run("should compare each class on either side with and without indexes", func(t *testing.T) {
+		d := newDuo(t, 0, setup...)
+		for _, indexed := range []bool{false, true} {
+			if indexed {
+				for _, col := range []string{"i", "r", "s", "b"} {
+					d.run("create index t_" + col + " on t (" + col + " desc)").ok()
+				}
+				d.run("create index u_a on u (a)").ok()
+			}
+			for _, col := range []string{"i", "r", "s", "b"} {
+				for _, op := range []string{"=", "==", "!=", "<>", "<", "<=", ">", ">="} {
+					d.run("select * from t where " + col + op + "(select min(" + col + ") from t where k > 0)").ok()
+					d.run("select * from t where (select max(" + col + ") as m from t where k < 2)" + op + col).ok()
+				}
+			}
+			for _, src := range []string{
+				"select k from t where (select count(*) from u) > k",
+				"select i from t where i = (select max(a) from u where k < 2) and k > 1",
+				"select k from t where i = (select count(a) from u)",
+				"select max(i) from t where i = (select max(a) as a from u where a in (0,2))",
+				"select k from t where i = (select min(a) from e)",
+				"select k from t where i = (select max(a) from u where a is null)",
+				"select k from t where k = (select count(*) from e)",
+				"select k from t where k = (select min(a) is null from e)",
+				"select k from t where b = (select max(null) from u)",
+				"select k from t where i = (select count(*) + min(a) from e)",
+				"select k from t where k = (select count(*) in (1,2,3) from u)",
+				"select k from t where k = (select min(a) < max(a) from u)",
+				"select k from t where lower(s) = (select lower(max(s)) from t)",
+				"select k from t where i + k = (select min(a + k) + count(a) from u)",
+				"select k from t where i = (select max(a) from u) and k > (select min(a) from u) and exists (select k from u)",
+			} {
+				d.run(src).ok()
+			}
+			d.run("select k from t where s = (select min(?) from u)", nil).ok()
+			d.run("select k from t where s = (select min(? + 1) from u)", nil).is("not supported")
+			d.run("select k from t where i = (select max(lower(?)) from u)", nil).is("not supported")
+			d.run("select k from t where k > ? and i = (select max(a + ?) as m from u where k < ?) and k < ?", int64(0), int64(0), int64(3), int64(4)).ok()
+		}
+	})
+	t.Run("should resolve aliases, names and aggregate misuse in their own queries", func(t *testing.T) {
+		d := newDuo(t, 0, setup...)
+		for _, src := range []string{
+			"select k from t where k = (select max(a) from missing)",
+			"select missing from t where k = (select max(a) from absent)",
+			"select k from t where missing = (select max(nope) from u)",
+			"select k from t where (select max(nope) from u) = missing",
+			"select k from t where k = (select max(a) from u where nope = 1)",
+			"select k from t where k = (select min(max(a)) from u)",
+			"select k from t where k = (select max(a) from u where count(*) > 0)",
+			"select k from t where k = (select max(a) as m from u where min(m) > 0)",
+			"select k from t where k = (select max(a) from u where count(*) > 0) and missing = 1",
+			"update t set i = 2 where k = (select max(a) from u where count(*) > 0) returning missing",
+			"delete from t where k = (select min(a) from u where max(a) > 0) returning missing",
+			"select max(k) from t where min(i) > 0 and k = (select count(*) from u)",
+			"select max(k) from t where k = (select max(a) from u where count(*) > 0) and min(i) > 0",
+			"select k from t where max(i) = (select count(*) from u)",
+			"update t set i = 0 where k = (select max(nope) from u)",
+			"delete from t where (select count(*) from absent) = missing",
+		} {
+			got := d.run(src).got
+			is.True(t, strings.HasPrefix(got.err, "1/1:"), src+" "+got.message)
+		}
+		for _, src := range []string{
+			"select k from t where i = (select max(i) from u)",
+			"select k from t where i = (select max(a) from u where count(*) > 0) and k = (select max(a) from u where min(a) > 0)",
+			"update t set i = 2 where k = (select max(a) from u where count(*) > 0) and i = (select * from u)",
+			"delete from t where i = (select * from u) and k = (select max(a) from u where count(*) > 0)",
+			"select k from t where i = (select max(a) from u where i > 0)",
+			"select k as m from t where i = (select max(m) from u)",
+			"select k from t where i = (select max(a) as m from u where m = 1)",
+			"select k from t where s = (select min(a) from e)",
+			"select k from t where r = (select count(*) from u)",
+			"select k from t where k + 1 = (select max(s) from t)",
+			"select k from t where k = (select max(a) from u where min(k) = 1 and count(*) = 1)",
+			"select k from t where r = (select max(r * i) from t)",
+			"select k from t where b = (select min(randomblob(1)) = min(randomblob(1)) from t)",
+		} {
+			d.run(src).is("not supported")
+		}
+	})
+	t.Run("should refuse the earliest alias across aggregate scopes", func(t *testing.T) {
+		d := newDuo(t, 0, setup...)
+		src := "select k as z from t where k = (select max(a) as m from u where m = 0) and z = 1"
+		got := d.run(src).got
+		is.Equal(t, "not supported", got.err)
+		is.Equal(t, fmt.Sprintf("s4ql: not supported: alias in WHERE (at offset %d)", strings.Index(src, "m = 0")), got.message)
+	})
+	t.Run("should check aggregate misuse before binding parameters", func(t *testing.T) {
+		d := newDuo(t, 1000, setup...)
+		for _, src := range []string{
+			"select ? from t where k = (select max(a) from u where count(*) > 0)",
+			"update t set s = ? where k = (select max(a) from u where count(*) > 0)",
+			"delete from t where s = ? and k = (select max(a) from u where count(*) > 0)",
+		} {
+			d.run(src, strings.Repeat("x", 1001)).is("1/1: misuse of aggregate: count()")
+		}
+		d.run("select k from t where k = (select count(?) from u)", strings.Repeat("x", 1001)).is("18/18: string or blob too big")
+	})
+	t.Run("should read the state before each change", func(t *testing.T) {
+		d := newDuo(t, 0, setup...)
+		d.run("update t set i = 0 where i = (select max(i) from t)").ok()
+		d.same()
+		d.run("delete from t where k < (select count(*) from t)").ok()
+		d.same()
+	})
+
+	t.Run("should compute each scalar once and each aggregate argument once per passing row", func(t *testing.T) {
+		d := newDuo(t, 0, setup...)
+		d.i.random.count()
+		is.NotError(t, d.o.c.AddCountingRandomblob())
+		// The first minimum is x'01', so k=1 reaches the second, x'04'.
+		// Sharing a value between the two occurrences would let that row through.
+		d.run("select k from t where b = (select min(randomblob(1)) from u) and b = (select min(randomblob(1)) from u)").ok()
+		draws, _ := d.i.random.drawn()
+		oracle, _ := d.o.c.TestRandomDrawn()
+		is.Equal(t, 6, oracle)
+		is.Equal(t, oracle, draws)
+		d.run("select k from t where b = (select min(randomblob(1)) from u where k <= 2)").ok()
+		draws, _ = d.i.random.drawn()
+		oracle, _ = d.o.c.TestRandomDrawn()
+		is.Equal(t, 8, oracle)
+		is.Equal(t, oracle, draws)
+	})
+	t.Run("should fail at the first error in evaluation order and skip the inner scan with limit zero", func(t *testing.T) {
+		d := newDuo(t, 0, setup...)
+		for _, tc := range []struct {
+			where string
+			args  []any
+			want  error
+		}{
+			{"k = (select min(1 / a) from u) and k = (select k from u)", nil, expr.ErrDivisionByZero},
+			{"k = (select k from u) and k = (select min(1 / a) from u)", nil, engine.ErrSubqueryRows},
+			{"k = (select count(*) / ? from e) and k = null", []any{int64(0)}, expr.ErrDivisionByZero},
+			{"k = (select min(1 / a) from u) and s = (select count(*) from u)", nil, stmt.ErrNotSupported},
+			{"k = (select min(1 / a) from u) and k = 9223372036854775807 + ?", []any{int64(1)}, expr.ErrOverflow},
+			{"k = 9223372036854775807 + ? and k = (select min(1 / a) from u)", []any{int64(1)}, expr.ErrOverflow},
+			{"k = (select max(k + 9223372036854775807) from u) and 1 / i = 1", nil, expr.ErrOverflow},
+			{"1 / i = 1 and k = (select max(k + 9223372036854775807) from u)", nil, expr.ErrOverflow},
+			{"k = (select min(k / (k - 1)) from u where k < 3) and i = 0", nil, expr.ErrDivisionByZero},
+		} {
+			_, err := d.i.c.Query(t.Context(), "select k from t where "+tc.where, values(tc.args)...)
+			is.True(t, errors.Is(err, tc.want), fmt.Sprintf("%v: %v", tc.where, err))
+		}
+		d.run("select k from t where k = (select min(1 / a) from u) order by k limit 0").ok()
+		d.run("select k from t where k = (select min(1 / a) from u where k < 3)").ok()
 	})
 }

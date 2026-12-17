@@ -862,9 +862,9 @@ type Select struct {
 	Columns []Name
 	// Results holds the select list, in the order of the text, when it is more than * alone or columns
 	// alone without an alias: when it has a literal, a parameter, an expression, an alias, or * beside
-	// another result column. It is nil for every other select list, which Columns holds, and for a
-	// scalar subquery, whose select list is one column or *. The select list of the subquery of EXISTS
-	// is any that a select takes, but that no result column of it has an alias.
+	// another result column. It is nil for every other select list, which Columns holds. A scalar
+	// subquery uses Results only for one aggregate expression. The select list of EXISTS
+	// has neither aggregates nor aliases.
 	Results []ResultColumn
 	// Where holds the conditions of the WHERE clause, in the order of the text, which are joined by
 	// AND, so that a row is read only if it meets every one, or nil if the statement has no WHERE.
@@ -899,9 +899,10 @@ type Select struct {
 	// where its subquery gives a row.
 	//
 	// A subquery is a Select of one table, with the WHERE, ORDER BY, and LIMIT of a select. A scalar
-	// subquery has one result column: the name of a column, or *, which SQLite takes only for a table
-	// of one column. The subquery of EXISTS has any select list, as [Select.Results] says, which SQLite
-	// does not compute. Its conditions hold no subquery of their own, so its Subqueries is nil. Its
+	// subquery has one result column: an aggregate expression, the name of a column, or *,
+	// which SQLite takes only for a table of one column. The subquery of EXISTS has a select list
+	// as [Select.Results] says, which SQLite does not compute. The conditions of a subquery
+	// hold no subquery of their own, so its Subqueries is nil. Its
 	// parameters are numbered with those of the statement, in the order of the text: those before the
 	// subquery come before its own, and those after it after them. Its Span is the bytes from its
 	// SELECT to the end of its last token, without the parentheses, which the Span of the Term holds.

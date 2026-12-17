@@ -5848,7 +5848,6 @@ func TestCountStar(t *testing.T) {
 			{"select group_concat(name) from users", "aggregate other than count, min, or max (at offset 7)"},
 			{"select string_agg(name, ',') from users", "aggregate other than count, min, or max (at offset 7)"},
 			{"select min(randomblob(4)), min(randomblob(4)) from users", "duplicate aggregate with randomblob (at offset 27)"},
-			{"select id from users where id = (select count(*) from empty)", "result column other than a column or * (at offset 40)"},
 			{"select id from users where exists (select count(*) from empty)", "aggregate in a subquery (at offset 42)"},
 			{"select count(*)", "aggregate without FROM (at offset 15)"},
 			{"select count(*) from users order by id", "ORDER BY with an aggregate (at offset 27)"},
@@ -6012,4 +6011,41 @@ func TestCountMinMax(t *testing.T) {
 			sqliteError(t, 1, 1, c.msg, err)
 		}
 	})
+}
+
+func TestAggregateSubquery(t *testing.T) {
+	w := newWorld(t)
+	db := w.serve(t, "a")
+	exec(t, db, "create table t (k int primary key, i int) strict, without rowid",
+		"create table u (k int primary key) strict, without rowid",
+		"insert into t values (1, 0)", "insert into t values (2, 0)",
+		"insert into u values (1)", "insert into u values (2)")
+	p, err := db.PrepareContext(t.Context(), "select k from t where k = (select max(k) from u where k <= ?)")
+	is.NotError(t, err)
+	defer func() { is.NotError(t, p.Close()) }()
+	var k int
+	for _, limit := range []int{1, 2, 1} {
+		is.NotError(t, p.QueryRowContext(t.Context(), limit).Scan(&k))
+		is.Equal(t, limit, k)
+	}
+	is.Error(t, sql.ErrNoRows, p.QueryRowContext(t.Context(), 0).Scan(&k))
+	exec(t, db, "drop table u", "create table u (i text, k integer primary key) strict, without rowid", "insert into u values ('x', 1)")
+	is.NotError(t, p.QueryRowContext(t.Context(), 2).Scan(&k))
+	is.Equal(t, 1, k)
+
+	tx, err := db.BeginTx(t.Context(), nil)
+	is.NotError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	_, err = tx.ExecContext(t.Context(), "insert into u values ('y', 2)")
+	is.NotError(t, err)
+	is.NotError(t, tx.StmtContext(t.Context(), p).QueryRowContext(t.Context(), 2).Scan(&k))
+	is.Equal(t, 2, k)
+	res, err := tx.ExecContext(t.Context(), "update t set i = 1 where i = (select max(i) from t)")
+	is.Equal(t, int64(2), affected(t, res, err))
+	_, err = tx.ExecContext(t.Context(), "delete from t where k = (select min(k / (k - 2)) from t)")
+	is.Error(t, s4ql.ErrDivisionByZero, err)
+	res, err = tx.ExecContext(t.Context(), "delete from t where k <= (select count(*) from t)")
+	is.Equal(t, int64(2), affected(t, res, err))
+	is.NotError(t, tx.Rollback())
+	is.Equal(t, "k INT: 1", rowsText(t, db, "select k from t where k = (select max(k) from u)"))
 }

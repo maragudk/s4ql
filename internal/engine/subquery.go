@@ -30,8 +30,8 @@ import (
 //
 // Its operators are built as a query's are, by the rules of [chooseAccess] for its conditions, and for
 // its ORDER BY where it has a LIMIT, which then needs a total order. It reads forward, without a draw
-// of the direction, and stops at its second row: it reads and holds no more than a select of its text
-// with `limit 2`. See [build.value].
+// of the direction, and stops at its second result row. An aggregate reads all
+// passing rows and gives exactly one result row. See [build.value].
 //
 // The build checks a subquery in SQLite's order of errors, which differs between a select and an
 // update or a delete:
@@ -44,12 +44,9 @@ import (
 //     reaches it, and fails a subquery of `*` of more than one column after the names of the WHERE,
 //     as [subqueries.widths] says.
 //
-// In both, the names of a subquery come where the text has it: the name of its column, then those of
-// its conditions, and then those of its ORDER BY, as [subqueries.names] looks them up. A name of a
-// subquery that its table does not have and the table of the statement has, or that is an alias of the
-// select list of the statement, is correlated, which
-// SQLite takes, and the slice does not: the statement is refused once SQLite would have given every
-// error of its names, as [subqueries.uncorrelated] says. The lengths of the values of a subquery, its
+// In both, [subqueries.names] resolves the select list, the conditions, and the ORDER BY of
+// the subquery in that order. A reference to a column or alias of the outer query is correlated.
+// [build.refusedNames] refuses it after name resolution. The lengths of the values of a subquery, its
 // argument of LIMIT among them, are checked where it is in the text, as [subqueries.lengths] says,
 // and so are their types, as [subqueries.types] says.
 
@@ -80,6 +77,8 @@ type inner struct {
 	// query is the plan of the subquery.
 	query   *Query
 	project *Project
+	agg     *Aggregate
+	list    *resultList
 	filter  *Filter
 	order   *Order
 	limit   *Limit
@@ -120,6 +119,9 @@ func newSubqueries(qs []*Query) *subqueries {
 		}
 		in.project = p
 		n := p.Source
+		if a, ok := n.(*Aggregate); ok {
+			in.agg, n = a, a.Source
+		}
 		if l, ok := n.(*Limit); ok {
 			in.limit, n = l, l.Source
 		}
@@ -258,22 +260,22 @@ func (s *subqueries) firstMissing(in *inner, pending error) error {
 			return noSuchResultColumn(p.Columns[0])
 		}
 	case len(p.Results) > 0:
-		return resultMissing(p.Results[0], found, pending)
+		return resultMissing(p.Results[0], found, pending, in.agg != nil)
 	}
 	return nil
 }
 
 // resultMissing of the result column c of a subquery, with found to look a name up and an optional
 // pending error: the error that ends SQLite's walk over it, or nil. A literal, a parameter, and `*`
-// name no column.
-func resultMissing(c ResultColumn, found func(stmt.Name) bool, pending error) error {
+// name no column. Only an aggregate select list sets allowAgg.
+func resultMissing(c ResultColumn, found func(stmt.Name) bool, pending error, allowAgg bool) error {
 	switch v := c.Value.(type) {
 	case nil:
 		if !c.Star && !found(c.Column) {
 			return noSuchResultColumn(c.Column)
 		}
 	case *Arithmetic:
-		n := &resolver{lookup: columnLookup(found), pending: pending}
+		n := &resolver{lookup: columnLookup(found), pending: pending, allowAgg: allowAgg}
 		return n.all(v.Expression)
 	}
 	return nil
@@ -291,7 +293,7 @@ func (s *subqueries) count() int {
 // the table of the statement, and a name that the table does not have and outer has, or that is an
 // alias of the select list of the statement, is correlated: lookup gives -1 and true, as SQLite takes
 // it, and records the first such name in the text, whatever the order of the lookups, which
-// [subqueries.uncorrelated] refuses.
+// [build.refusedNames] refuses.
 func (s *subqueries) lookup(of map[string]int, outer *s4qlpb.CreateTable, name stmt.Name) (int, bool) {
 	position, ok := of[name.Fold()]
 	if ok {
@@ -327,7 +329,16 @@ func (s *subqueries) names(ctx context.Context, b build, in *inner) error {
 	}
 	t := in.s.table
 	of := columnPositions(t)
+	// Resolve the inner SELECT and WHERE with their own aliases and aggregate
+	// scope. Only an unresolved name can refer to the outer query.
+	b.agg, b.list = in.agg, nil
 	switch {
+	case in.agg != nil:
+		list, err := newResultList(ctx, b, in.project, t, s.outer)
+		if err != nil {
+			return err
+		}
+		in.list, b.list = list, list
 	case in.exists:
 		// SQLite resolves the select list of EXISTS, in the order of the text, and does not compute it.
 		found := func(name stmt.Name) bool {
@@ -340,7 +351,7 @@ func (s *subqueries) names(ctx context.Context, b build, in *inner) error {
 			}
 		}
 		for _, c := range in.project.Results {
-			if err := resultMissing(c, found, nil); err != nil {
+			if err := resultMissing(c, found, nil, false); err != nil {
 				return err
 			}
 		}
@@ -400,14 +411,35 @@ func (s *subqueries) widths(f *Filter) error {
 	return &stmt.NotSupportedError{What: "second subquery of * of more than one column", Offset: wide[1].Value.(*Subquery).Offset}
 }
 
-// uncorrelated refuses a statement with a correlated subquery, once its names are looked up as SQLite
-// looks them up, after every error of a name that SQLite gives for it: "not supported", at the first
-// correlated name.
-func (s *subqueries) uncorrelated() error {
-	if s == nil || s.correlated == nil {
+// aggregateMisuse checks aggregate subqueries after name resolution and before
+// RETURNING or binding. SQLite generates the code for subqueries in plan order.
+// Where two of them would fail then, refuse at the second, as [subqueries.widths]
+// does for two wide stars. A wide star in a SELECT already failed in [build.walk].
+func (s *subqueries) aggregateMisuse(f *Filter) error {
+	if s == nil || f == nil {
 		return nil
 	}
-	return &stmt.NotSupportedError{What: "correlated subquery", Offset: s.correlated.Offset}
+	var misuse error
+	wide := false
+	for _, c := range f.Conditions {
+		sub, ok := c.Value.(*Subquery)
+		if !ok {
+			continue
+		}
+		in := s.list[sub.Number-1]
+		var err error
+		if in.agg != nil && in.filter != nil {
+			err = aggregateInFilter(in.filter)
+		}
+		if err != nil && (misuse != nil || wide) || in.width > 1 && misuse != nil {
+			return &stmt.NotSupportedError{What: "competing subquery errors in WHERE", Offset: sub.Offset}
+		}
+		if err != nil {
+			misuse = err
+		}
+		wide = wide || in.width > 1
+	}
+	return misuse
 }
 
 // lengths of the values of the subquery sub of the statement of the build b, where the statement
@@ -417,6 +449,11 @@ func (s *subqueries) lengths(b build, sub *Subquery) error {
 	in, err := s.at(sub, nil)
 	if err != nil {
 		return err
+	}
+	if in.list != nil {
+		if err := in.list.valueLengths(b); err != nil {
+			return err
+		}
 	}
 	return in.lengths(b)
 }
@@ -462,22 +499,20 @@ func (in *inner) lengths(b build) error {
 	return nil
 }
 
-// types of the subquery sub of the statement of the build b, compared with the column at the position
-// of the table t of the statement, where the statement checks the type of the value of its
-// condition: "not supported" for a value of its conditions of another type than its column, and then
-// for an argument of its LIMIT that is not an integer from 0, as a select refuses them; and then for
-// its column, if it is of another type than the column that it is compared with.
-//
-// The column of a subquery is of a table that is STRICT, so every value that it gives is of its type,
-// or NULL, and SQLite compares it with the column of the statement by the affinities of the two,
-// which convert a value only where the two are of other types. So the rule of exact types holds for
-// the two columns, whatever the rows: INT and INTEGER are one type there, and every other two
-// types are refused. Where the condition tests an expression, test, in place of a column, the column
-// of the subquery must be of the class tested of its values, as [comparable] says.
+// types binds the scalar subquery and checks its result against the outer
+// column at position, or against the class tested for an expression. A bare
+// column has its STRICT type (INT and INTEGER agree). An aggregate expression
+// has no SQLite affinity. Its bound class must match even when no row passes
+// and min or max will give NULL.
 func (s *subqueries) types(b build, sub *Subquery, t *s4qlpb.CreateTable, position int, test bool, tested class) error {
 	in, err := s.at(sub, nil)
 	if err != nil {
 		return err
+	}
+	if in.agg != nil {
+		if err := in.list.bindAggregate(b, in.s.table, in.agg); err != nil {
+			return err
+		}
 	}
 	// Without a filter, there are no conditions, and types checks none.
 	if err := b.types(in.filter, in.s, in.conditions); err != nil {
@@ -487,6 +522,23 @@ func (s *subqueries) types(b build, sub *Subquery, t *s4qlpb.CreateTable, positi
 		if in.n, err = limitCount(in.limit.Count, in.count); err != nil {
 			return err
 		}
+	}
+	if !test && (position < 0 || position >= len(t.GetColumns())) {
+		return internalError("a subquery of the column at %v compared with the column at %v", in.position, position)
+	}
+	if in.agg != nil {
+		result := in.list.items[0].resultClass
+		if !test {
+			tested = columnClass(t.GetColumns()[position].GetType())
+		}
+		if comparable(result, tested) {
+			return nil
+		}
+		name := expressionName(tested)
+		if !test {
+			name = columnName(t, position)
+		}
+		return fmt.Errorf("%w: subquery %v, of %v, compared with %v", stmt.ErrNotSupported, in.number, expressionName(result), name)
 	}
 	columns := in.s.table.GetColumns()
 	if test {
@@ -500,7 +552,7 @@ func (s *subqueries) types(b build, sub *Subquery, t *s4qlpb.CreateTable, positi
 		return fmt.Errorf("%w: subquery %v, of the column %v.%v of type %v, compared with %v", stmt.ErrNotSupported,
 			in.number, in.s.table.GetTable(), inside.GetName(), typeName(inside.GetType()), expressionName(tested))
 	}
-	if in.position < 0 || in.position >= len(columns) || position < 0 || position >= len(t.GetColumns()) {
+	if in.position < 0 || in.position >= len(columns) {
 		return internalError("a subquery of the column at %v compared with the column at %v", in.position, position)
 	}
 	inside, outside := columns[in.position], t.GetColumns()[position]
@@ -775,7 +827,7 @@ func truth(b bool) *s4qlpb.Value {
 }
 
 // value of the subquery in, whose opening parenthesis is at offset in the text, and what it read:
-// the value of its column in its one row, NULL without a row, and a [subqueryRowsError] once it finds
+// its single result, NULL without a row, and a [subqueryRowsError] once it finds
 // a second row, which it stops at, unless its LIMIT is 1, which stops it at its first. Its rows come
 // forward by its access, as [reading.inner] says, and in the order of its ORDER BY where it has a
 // LIMIT, which needs a total order. Without a LIMIT, the order of its rows decides nothing but which
@@ -824,6 +876,10 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 	}
 	if in.filter != nil {
 		src = &filter{src: src, conditions: in.conditions, limit: b.limit}
+	}
+	if in.agg != nil {
+		// Project after the aggregate so the scalar row limit never truncates its input.
+		src = &resultRows{src: &aggregate{src: src, terms: in.list.aggTerms}, list: in.list}
 	}
 	read := readOf(in.s.access)
 	before := b.r.rowsRead()
