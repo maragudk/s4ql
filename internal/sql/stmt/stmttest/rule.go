@@ -297,6 +297,16 @@ func walkNames(columns []TableColumn, e stmt.Expression, allowAgg bool, p *pendi
 		if !allowAgg {
 			*p = pendingName{misuse: true}
 		}
+		for _, o := range e.Operands {
+			if name, status := walkNames(columns, o, false, p); status != NameOK {
+				if status == NameMissing {
+					*p = pendingName{missing: &name}
+				} else {
+					*p = pendingName{misuse: true}
+				}
+				break
+			}
+		}
 		return stmt.Name{}, NameOK
 	case stmt.ExprCall, stmt.ExprIsNull:
 		for _, o := range e.Operands {
@@ -680,7 +690,11 @@ func ExpressionText(e stmt.Expression, args []any) (string, []any) {
 		text, bound := ExpressionText(e.Operands[0], args)
 		return e.Function.String() + "(" + text + ")", bound
 	case stmt.ExprAggregate:
-		return e.Aggregate.String(), nil
+		if e.Aggregate == stmt.AggCountStar {
+			return e.Aggregate.String(), nil
+		}
+		text, bound := ExpressionText(e.Operands[0], args)
+		return e.Aggregate.String() + "(" + text + ")", bound
 	case stmt.ExprValue:
 		return "?", []any{BoundValue(stmt.Term{Value: e.Value}, args)}
 	case stmt.ExprParameter:

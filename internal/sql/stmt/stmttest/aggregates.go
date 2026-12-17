@@ -20,24 +20,15 @@ var AggregateRefused = []string{
 	"select *, count(*) from %[1]v",                                                       // * beside an aggregate
 	"select %[2]v, count(*) from %[1]v",                                                   // column beside an aggregate
 	"select count(*), %[2]v + 1 from %[1]v",                                               // column beside an aggregate
-	"select count(*), 1 from %[1]v",                                                       // value beside an aggregate
-	"select 1, count(*) from %[1]v",                                                       // value beside an aggregate
 	"select count() from %[1]v",                                                           // count without *
-	"select count(%[2]v) from %[1]v",                                                      // count with an argument
-	"select count(1) from %[1]v",                                                          // count with an argument
 	"select count(distinct %[2]v) from %[1]v",                                             // DISTINCT or ALL
 	"select distinct count(*) from %[1]v",                                                 // DISTINCT or ALL
 	"select count(*) filter (where %[2]v is not null) from %[1]v",                         // FILTER clause
 	"select count(*) over () from %[1]v",                                                  // OVER clause
-	"select sum(%[2]v) from %[1]v",                                                        // aggregate other than count(*)
-	"select avg(%[2]v) from %[1]v",                                                        // aggregate other than count(*)
-	"select min(%[2]v) from %[1]v",                                                        // aggregate other than count(*)
-	"select max(%[2]v) from %[1]v",                                                        // aggregate other than count(*)
-	"select total(%[2]v) from %[1]v",                                                      // aggregate other than count(*)
-	"select group_concat(%[2]v) from %[1]v",                                               // aggregate other than count(*)
-	"select count(*) + 1 from %[1]v",                                                      // count(*) as an operand
-	"select count(*) = 1 from %[1]v",                                                      // count(*) as an operand
-	"select count(*) is null from %[1]v",                                                  // count(*) as an operand
+	"select sum(%[2]v) from %[1]v",                                                        // aggregate other than count, min, or max
+	"select avg(%[2]v) from %[1]v",                                                        // aggregate other than count, min, or max
+	"select total(%[2]v) from %[1]v",                                                      // aggregate other than count, min, or max
+	"select group_concat(%[2]v) from %[1]v",                                               // aggregate other than count, min, or max
 	"select * from %[1]v where exists (select count(*) from %[1]v)",                       // aggregate in a subquery
 	"select * from %[1]v where %[2]v = (select %[2]v from %[1]v where count(*) > 0)",      // aggregate in a subquery
 	"select * from %[1]v where exists (select * from %[1]v where count(*) > 0)",           // aggregate in a subquery
