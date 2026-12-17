@@ -1,6 +1,7 @@
 package stmt
 
 import (
+	"bytes"
 	"encoding/hex"
 	"fmt"
 	"math"
@@ -1906,10 +1907,7 @@ func (r *recognizer) call(c *ast.FuncCall, deep string, p place) (Expression, in
 	var argument place
 	name := asciiLower(dequote(c.Name))
 	if !r.inDefault && isAggregateName(name, len(c.Args)) {
-		if name != "count" {
-			r.reject("aggregate other than count(*)")
-		}
-		return r.countStar(c, false, p)
+		return r.aggregate(c, deep, p)
 	}
 	switch name {
 	case "lower":
@@ -1997,20 +1995,23 @@ func isAggregateName(name string, args int) bool {
 	return false
 }
 
-// countStar recognizes count(*), or refuses unsupported forms of count() and count(*) in places
-// that do not take it. wholeResult is true when c is the whole expression of a result column of a
-// select list. Its height in SQLite is 1, and its parentheses count toward [maxParentheses].
-func (r *recognizer) countStar(c *ast.FuncCall, wholeResult bool, p place) (Expression, int) {
-	plain := c.Star.Present() && !c.Distinct.Present() && c.Filter == nil && c.Over == nil
+// aggregate recognizes count(*), count(x), min(x), and max(x), or refuses unsupported aggregates
+// and unsupported forms of them. The height of count(*) is 1, and that of count(x), min(x), and
+// max(x) is one more than the argument's; its parentheses count toward [maxParentheses].
+func (r *recognizer) aggregate(c *ast.FuncCall, deep string, p place) (Expression, int) {
+	lower := asciiLower(dequote(c.Name))
+	if lower != "count" && lower != "min" && lower != "max" {
+		r.reject("aggregate other than count, min, or max")
+	}
+	plain := !c.Distinct.Present() && c.OrderBy == nil && c.Filter == nil && c.Over == nil && (c.Star.Present() || len(c.Args) == 1)
 	if plain {
 		if r.inner.Present() {
 			r.reject("aggregate in a subquery")
 		}
-		if r.inResult && !wholeResult {
-			r.reject("count(*) as an operand")
-		}
-		if what := p.refusal("number"); what != "" {
-			r.reject(what)
+		if lower == "count" {
+			if what := p.refusal("number"); what != "" {
+				r.reject(what)
+			}
 		}
 	}
 	r.accept(c)
@@ -2023,19 +2024,108 @@ func (r *recognizer) countStar(c *ast.FuncCall, wholeResult bool, p place) (Expr
 	if c.Distinct.Present() {
 		r.unexpected()
 	}
-	if !c.Star.Present() {
-		if len(c.Args) == 0 {
-			r.reject("count without *")
+	if c.Star.Present() {
+		r.take(c.Star)
+		r.parentheses--
+		r.take(c.RParen)
+		if c.Filter != nil || c.Over != nil {
+			r.unexpected()
 		}
-		r.reject("count with an argument")
+		return Expression{Kind: ExprAggregate, Aggregate: AggCountStar, Name: name, Span: Span{Start: c.Name.Offset, End: c.RParen.End()}}, 1
 	}
-	r.take(c.Star)
+	if len(c.Args) == 0 {
+		r.reject("count without *")
+	}
+	if _, ok := c.Args[0].(*ast.Paren); ok {
+		r.reject("parentheses")
+	}
+	arg, height := r.expression(c.Args[0], deep, anywhere)
+	if len(c.Args) > 1 {
+		r.reject("wrong number of arguments")
+	}
 	r.parentheses--
 	r.take(c.RParen)
 	if c.Filter != nil || c.Over != nil {
 		r.unexpected()
 	}
-	return Expression{Kind: ExprAggregate, Aggregate: AggCountStar, Name: name, Span: Span{Start: c.Name.Offset, End: c.RParen.End()}}, 1
+	if height+1 > maxDepth {
+		r.reject(deep)
+	}
+	agg := AggCount
+	switch lower {
+	case "min":
+		agg = AggMin
+	case "max":
+		agg = AggMax
+	}
+	if agg != AggCount {
+		if what := aggregatePlaceRefusal(p, arg); what != "" {
+			panic(stop{&NotSupportedError{What: what, Offset: c.Name.Offset}})
+		}
+	}
+	return Expression{Kind: ExprAggregate, Aggregate: agg, Name: name, Operands: []Expression{arg}, Span: Span{Start: c.Name.Offset, End: c.RParen.End()}}, height + 1
+}
+
+// aggregatePlaceRefusal gives the refusal name when min(arg) or max(arg) stands at the place p, or
+// "" if p takes what the text shows of arg's type.
+func aggregatePlaceRefusal(p place, arg Expression) string {
+	if p == anywhere {
+		return ""
+	}
+	class := staticClass(arg)
+	if class == "" {
+		return ""
+	}
+	if p == inArithmetic {
+		switch class {
+		case "text":
+			return "text in arithmetic"
+		case "blob":
+			return "blob in arithmetic"
+		case "NULL":
+			return "NULL in arithmetic"
+		}
+		return ""
+	}
+	if class == "real" && p != inLength {
+		class = "number"
+	}
+	return p.refusal(class)
+}
+
+// staticClass reports what the text alone shows of e's type for [aggregatePlaceRefusal]: "number",
+// "real", "text", "blob", "NULL", or "" when a column or parameter decides the type.
+func staticClass(e Expression) string {
+	switch e.Kind {
+	case ExprValue:
+		switch e.Value.(type) {
+		case Integer:
+			return "number"
+		case Real:
+			return "real"
+		case Text:
+			return "text"
+		case Blob:
+			return "blob"
+		case Null:
+			return "NULL"
+		}
+	case ExprNegate, ExprAdd, ExprSubtract, ExprMultiply, ExprDivide:
+		return "number"
+	case ExprConcat:
+		return "text"
+	case ExprCall:
+		if e.Function == FuncRandomblob {
+			return "blob"
+		}
+		return "text"
+	case ExprAggregate:
+		if e.Aggregate == AggCountStar || e.Aggregate == AggCount {
+			return "number"
+		}
+		return staticClass(e.Operands[0])
+	}
+	return ""
 }
 
 // belowOne refuses the value v of a literal, at its span, as the length of randomblob, where it is
@@ -2100,10 +2190,11 @@ func isZero(e Expression) bool {
 	return false
 }
 
-// isCondition: a column, excluded.c (in DO UPDATE), or count(*) IS NULL or IS NOT NULL, and its
-// height as SQLite counts it: the column, count(*), and NULL are 1 deep, excluded.c 2, and IS one
-// deeper. excluded.c and count(*) are the Expression of the condition; other aggregate forms are
-// refused with the same error as beside any other operator.
+// isCondition: a column, excluded.c (in DO UPDATE), or an aggregate IS NULL or IS NOT NULL, and its
+// height as SQLite counts it: the column, count(*), and NULL are 1 deep, excluded.c 2, a 1-argument
+// aggregate one more than its argument, and IS one deeper. excluded.c and aggregates are the
+// Expression of the condition; other aggregate forms are refused with the same error as beside any
+// other operator.
 func (r *recognizer) isCondition(e *ast.Is) (Condition, int) {
 	r.accept(e)
 	var c Condition
@@ -2112,11 +2203,11 @@ func (r *recognizer) isCondition(e *ast.Is) (Condition, int) {
 		c.Expression, height = r.excludedColumn(e.X)
 		height++
 	} else if fn, ok := e.X.(*ast.FuncCall); ok && quotingName(fn.Name) == "" && isAggregateName(asciiLower(dequote(fn.Name)), len(fn.Args)) {
-		if asciiLower(dequote(fn.Name)) != "count" {
-			r.reject("aggregate other than count(*)")
-		}
-		c.Expression, height = r.countStar(fn, false, anywhere)
+		c.Expression, height = r.aggregate(fn, "WHERE deeper than SQLite's limit", anywhere)
 		height++
+		if height > maxDepth {
+			r.reject("WHERE deeper than SQLite's limit")
+		}
 	} else {
 		switch e.X.(type) {
 		case *ast.InList, *ast.InSelect, *ast.InTable:
@@ -2219,24 +2310,40 @@ func (r *recognizer) selectList(core *ast.SimpleSelect) ([]Name, []ResultColumn,
 	var results []ResultColumn
 	height := 1
 	hasAgg := false
-	firstOther := ""
+	firstForbidden := ""
+	var randomAggs []Expression
 	for i, rc := range core.Columns {
 		if i > 0 {
 			r.take(core.Commas[i-1])
 		}
 		res, h := r.result(rc)
-		if res.Value.Expression.Kind == ExprAggregate {
-			if firstOther != "" {
-				panic(stop{&NotSupportedError{What: firstOther, Offset: rc.Bounds().Start}})
+		aggPos, hasResAgg := firstAggregateOffset(res.Value.Expression)
+		colPos, forbidden := forbiddenBesideAggregate(res, rc.Bounds().Start)
+		if hasResAgg {
+			if firstForbidden != "" {
+				panic(stop{&NotSupportedError{What: firstForbidden, Offset: aggPos}})
+			}
+			dupPos, hasDup := duplicateRandomAggregate(res.Value.Expression, &randomAggs)
+			if forbidden != "" {
+				at := colPos
+				if !hasAgg {
+					at = max(aggPos, colPos)
+				}
+				if hasDup && dupPos < at {
+					panic(stop{&NotSupportedError{What: "duplicate aggregate with randomblob", Offset: dupPos}})
+				}
+				panic(stop{&NotSupportedError{What: forbidden, Offset: at}})
+			}
+			if hasDup {
+				panic(stop{&NotSupportedError{What: "duplicate aggregate with randomblob", Offset: dupPos}})
 			}
 			hasAgg = true
-		} else {
-			what := besideAggregate(res)
+		} else if forbidden != "" {
 			if hasAgg {
-				panic(stop{&NotSupportedError{What: what, Offset: rc.Bounds().Start}})
+				panic(stop{&NotSupportedError{What: forbidden, Offset: colPos}})
 			}
-			if firstOther == "" {
-				firstOther = what
+			if firstForbidden == "" {
+				firstForbidden = forbidden
 			}
 		}
 		results = append(results, res)
@@ -2255,17 +2362,117 @@ func (r *recognizer) selectList(core *ast.SimpleSelect) ([]Name, []ResultColumn,
 	return columns, nil, height
 }
 
-// besideAggregate names what kind of non-aggregate result column rc is when it stands beside an
-// aggregate in a select list.
-func besideAggregate(rc ResultColumn) string {
-	switch {
-	case rc.Star:
-		return "* beside an aggregate"
-	case rc.Column != (Name{}) || rc.Value.Expression.HasColumn():
-		return "column beside an aggregate"
-	default:
-		return "value beside an aggregate"
+// forbiddenBesideAggregate reports the byte offset and refusal name if rc holds * or a bare column
+// outside every aggregate, or (0, "") if rc may stand beside an aggregate.
+func forbiddenBesideAggregate(rc ResultColumn, start int) (int, string) {
+	if rc.Star {
+		return start, "* beside an aggregate"
 	}
+	if rc.Column != (Name{}) {
+		return rc.Column.Offset, "column beside an aggregate"
+	}
+	if off, ok := bareColumnOffset(rc.Value.Expression); ok {
+		return off, "column beside an aggregate"
+	}
+	return 0, ""
+}
+
+// bareColumnOffset reports the byte offset of the first column outside every [ExprAggregate] in e,
+// or (0, false) if e has none.
+func bareColumnOffset(e Expression) (int, bool) {
+	switch e.Kind {
+	case ExprColumn, ExprExcluded:
+		return e.Span.Start, true
+	case ExprAggregate:
+		return 0, false
+	}
+	for _, o := range e.Operands {
+		if off, ok := bareColumnOffset(o); ok {
+			return off, true
+		}
+	}
+	return 0, false
+}
+
+// firstAggregateOffset reports the byte offset of the first [ExprAggregate] in e, or (0, false) if
+// e has none.
+func firstAggregateOffset(e Expression) (int, bool) {
+	if e.Kind == ExprAggregate {
+		return e.Span.Start, true
+	}
+	for _, o := range e.Operands {
+		if off, ok := firstAggregateOffset(o); ok {
+			return off, true
+		}
+	}
+	return 0, false
+}
+
+// duplicateRandomAggregate records every outermost aggregate in e whose argument calls randomblob
+// in seen, returning the byte offset of the first one that matches an earlier entry and true.
+func duplicateRandomAggregate(e Expression, seen *[]Expression) (int, bool) {
+	if e.Kind == ExprAggregate {
+		if !e.Random() {
+			return 0, false
+		}
+		for _, prev := range *seen {
+			if sameExpression(prev, e) {
+				return e.Span.Start, true
+			}
+		}
+		*seen = append(*seen, e)
+		return 0, false
+	}
+	for _, o := range e.Operands {
+		if off, ok := duplicateRandomAggregate(o, seen); ok {
+			return off, true
+		}
+	}
+	return 0, false
+}
+
+// sameExpression reports whether a and b have the same structure, operators, functions, folded
+// column names, parameter numbers, and parsed literal values, ignoring spans and name casing.
+func sameExpression(a, b Expression) bool {
+	if a.Kind != b.Kind || a.Parameter != b.Parameter || a.Function != b.Function ||
+		a.Aggregate != b.Aggregate || a.Operator != b.Operator || a.Subquery != b.Subquery ||
+		len(a.Operands) != len(b.Operands) {
+		return false
+	}
+	switch a.Kind {
+	case ExprValue:
+		return sameValue(a.Value, b.Value)
+	case ExprColumn, ExprExcluded:
+		return a.Column.Fold() == b.Column.Fold()
+	}
+	for i := range a.Operands {
+		if !sameExpression(a.Operands[i], b.Operands[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// sameValue reports whether two literal values are identical, including the sign bit of -0.0.
+func sameValue(a, b Value) bool {
+	switch a := a.(type) {
+	case Integer:
+		v, ok := b.(Integer)
+		return ok && a == v
+	case Real:
+		v, ok := b.(Real)
+		return ok && math.Float64bits(float64(a)) == math.Float64bits(float64(v))
+	case Text:
+		v, ok := b.(Text)
+		return ok && a == v
+	case Blob:
+		v, ok := b.(Blob)
+		return ok && bytes.Equal(a, v)
+	case Null:
+		_, ok := b.(Null)
+		return ok
+	}
+	return false
 }
 
 // result column rc of a select list: * without the name of a table; the bare name of a column, or
@@ -2306,11 +2513,7 @@ func (r *recognizer) result(rc *ast.ResultColumn) (ResultColumn, int) {
 		inResult := r.inResult
 		r.inResult = true
 		r.accept(rc)
-		if fc, ok := rc.Expr.(*ast.FuncCall); ok && quotingName(fc.Name) == "" && asciiLower(dequote(fc.Name)) == "count" {
-			var x Expression
-			x, height = r.countStar(fc, true, anywhere)
-			res.Value = Term{Expression: x, Span: spanOf(rc.Expr)}
-		} else if x, h, ok := r.conditionValue(rc.Expr); ok {
+		if x, h, ok := r.conditionValue(rc.Expr); ok {
 			res.Value, height = Term{Expression: x, Span: spanOf(rc.Expr)}, h
 		} else if plainValue(rc.Expr) {
 			// SQLite reads a sign as an operator of its own, one deeper than its literal.
