@@ -17,7 +17,7 @@ The piece of work aggregates. The research behind it, with SQLite's exact behavi
 
 1. `count(*)` as a whole result column of a `select` from one table, with today's `where` (built 2026-12-16).
 2. The generated checks and planted bugs of step 1 (built 2026-12-16).
-3. `count(x)`, `min`, and `max`, several aggregates in one select list, an aggregate inside an expression, and an aggregate as a scalar subquery.
+3. `count(x)`, `min`, and `max`, several aggregates in one select list, an aggregate inside an expression, and values beside an aggregate (built 2026-12-17); an aggregate as a scalar subquery is still to come, followed by the generated checks and planted bugs of step 3.
 4. `sum` and `avg`.
 5. `group by` columns, with `having`, and `order by` and `limit` on those columns.
 6. `order by` an aggregate and `group by` an expression, through the spool.
@@ -43,7 +43,31 @@ Built on 2026-12-16; see also [generated-workload.md](generated-workload.md).
 - **Required kinds.** Counted and required `count(*)` outcomes across all four generated checks (`TestDifferential`: 26 kinds, `TestConn_differential`: 21, `TestSimulation`: 20, `drivercheck`'s `TestGenerated`: 26), covering empty-table 0, filtered 0, some rows, all rows with and without `WHERE`, all six access kinds, `Query`/`QueryRow`/`Exec`, multiple columns and aliases, transactions (read-only, write before writes, write after own row-changing writes, requiring a read and compared count), evaluation errors, misuse errors, and refused texts matched against `stmttest.AggregateRefused`. No new excuse added.
 - **Planted bugs (`internal/engine/bugs.go`, `TestSimulation_plantedBugs`).** Five bugs on `stmttest.Aggregates` in the `hammer` environment, each verified across 1,000 seeds with 0 findings without the bug: `countBeforeFilter` (899/1,000; 864 own), `countDropLast` (936/1,000; 936 own), `countNoEmptyRow` (997/1,000; 997 own), `countOutsideTx` (713/1,000; 340 own, every accepted violation scoped to an aggregate query in a write transaction), and `countBackward` (993/1,000; 993 own).
 
+### Step 3 (part 1): `count(x)`, `min`, and `max`
+
+Built on 2026-12-17 across `internal/sql/stmt`, `internal/expr`, `internal/engine`, `internal/sql/stmt/stmttest`, and `conn_test.go`. An aggregate as a scalar subquery is still to come, as are the generated workload and simulation planted bugs for step 3.
+
+- **Typed form (`internal/sql/stmt`).** Extended `stmt.Aggregate` with `AggCount`, `AggMin`, and `AggMax` (`Expression.Operands` holds the single argument for each; `AggCountStar` has none). `TypeOf` gives `TypeInteger` for `AggCountStar` and `AggCount`, and the argument's type for `AggMin` and `AggMax`. `Select.HasAggregate()` reports whether any result column holds an aggregate directly or inside an expression (arithmetic, text, comparison, `IS NULL` / `IS NOT NULL`, or `IN` / `NOT IN`).
+- **Refusals.** Renamed `aggregate other than count(*)` to `aggregate other than count, min, or max`, removed `count with an argument`, `count(*) as an operand`, and `value beside an aggregate`, and added `duplicate aggregate with randomblob` (refusing duplicate outermost aggregates in the select list whose argument calls `randomblob`, because SQLite's `analyzeAggregate` deduplicates identical aggregates by raw token text where `x'0a'` and `x'0A'` diverge from parsed equality; non-`randomblob` duplicate aggregates are deduplicated in the engine). Bare columns remain refused everywhere in an aggregate select list, including inside expressions beside an aggregate (such as `min(a) + b` or `a = min(b)`), and `*` remains refused beside an aggregate. Values without a bare column (literals, `?`, non-column expressions, `EXISTS`) are allowed beside aggregates. Static type checks run on `min(x)` and `max(x)` where the argument's class is known (for example `min('a') + 1`). `count()`, 0- or 2+-argument `min`/`max`, `DISTINCT`/`ALL`, `FILTER`, `OVER`, aggregate in a subquery, aggregate without `FROM`, and `ORDER BY`/`LIMIT` with an aggregate stay refused.
+- **Misuse and nested aggregates.** `count(x)`, `min(x)`, and `max(x)` follow the same misuse rules as `count(*)` in `WHERE` and `SET`. An aggregate nested inside another aggregate (such as `min(count(*))` or `count(max(a))`) is recognized in `stmt.Check` so `internal/engine` gives SQLite's prepare-time error `misuse of aggregate: <Name>()` (code 1, extended code 1, offset of the inner aggregate) after resolving all column names, matching SQLite's `resolveExprStep` (`NC_AllowAgg` cleared while walking an aggregate's arguments).
+- **Expression evaluator (`internal/expr`).** Added `expr.Slot` (`Position`, `Type`, plus unexported NULL-sort state preserved from `Bound.Slot`) and `expr.CheckAggregate(e, slot)` so outer select-list expressions over aggregate results are checked and evaluated through the existing Go evaluator. Aggregate results are passed in a slot slice in text order of distinct outermost aggregates; `NULL` from an empty table or all-`NULL` `min`/`max` flows through arithmetic, text, comparisons, `IS NULL`, and `IN` exactly as in SQLite.
+- **Plan and operator (`internal/engine`).** `Aggregate.Aggregates` holds deduplicated `[]AggregateTerm` in text order of first appearance (using parsed equality). SQLite's 2,001-term aggregate limit (`mxTerm = 2000`) is enforced before `aggregateInFilter`, failing with SQLite's `1/1: more than 2000 aggregate terms` (offset -1). On each run, the `aggregate` operator allocates fresh local accumulator state (no state persists across prepared-statement runs), reads passing rows forward, evaluates each distinct aggregate's argument in text order per row, ignores `NULL` for `count(x)`, `min(x)`, and `max(x)`, keeps the first equal value for `min`/`max` (strict `<` / `>`, matching SQLite's `minmaxStep` on a forward scan), and copies winning `TEXT` (`strings.Clone`) and `BLOB` (`bytes.Clone`) values so they outlive reused row buffers. Outer expressions and values beside aggregates (including `randomblob`) are evaluated once when emitting the single row, after all rows are read, even on an empty table — matching SQLite's `updateAccumulator` + finalize + result-row order exactly.
+- **Checks.** Table tests against SQLite in `internal/engine/aggregate_test.go`, unit tests in `internal/expr/expr_test.go` and `internal/engine/operator_internal_test.go` (including a row source that mutates shared text/blob buffers in place across rows and repeated `rows(ctx)` runs), `database/sql` tests in `conn_test.go`, `stmt` parser/oracle tests and 5-minute `FuzzCheck`, and removal of the 9 newly supported forms from `stmttest.AggregateRefused` (pinning the `aggregates` profile digest while leaving all other profiles unchanged). Five planted faults (`NULL` counted by `count(x)`, `NULL` taken as minimum, `min`/`max` swapped for `BLOB`, leftover accumulator/prepared state, and uncopied winning text) were planted and verified to fail before removal.
+
 ## Open
 
 - **Question 4 of the research,** before step 4: what s4ql does with an aggregate whose result depends on the order of its rows.
+  - Even for `min(x)` and `max(x)`, SQLite's `minmaxStep` keeps the first of two equal values (`-0.0` vs `+0.0`), and a caller can observe the IEEE 754 sign bit through `ColumnDouble` / Go `float64`. SQLite's answer changes with its plan; verified on SQLite 3.54.1:
+    ```sql
+    create table z (k int primary key, r real, v int) strict, without rowid;
+    insert into z values (1, 0.0, 1), (2, 0.0, -1);
+    create index z_v on z (v);
+    -- Primary key scan (k=1 then k=2): returns +0.0, +0.0
+    select min(r * v), max(r * v) from z where k >= 1;
+    -- Index z_v scan (v=-1 then v=1): returns -0.0, -0.0
+    select min(r * v), max(r * v) from z where v >= -1;
+    -- Reverse scan (pragma reverse_unordered_selects = on): returns -0.0, -0.0
+    select min(r * v), max(r * v) from z;
+    ```
+    In step 3, s4ql reads forward and keeps the first equal value (matching SQLite's forward scan).
 - **Before step 6:** whether a read may spool to a temporary file of its own, and whether a full disk during that spool fails the statement or stops the instance.
