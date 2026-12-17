@@ -220,3 +220,37 @@ Extend the `aggregates` workload profile in `/internal/sql/stmt/stmttest`, harde
 ### Future work
 
 - Part 5: shard `simulation-engine` in `.github/workflows/nightly.yml`, check `.github/workflows/ci.yml`, update docs (`docs/todo/aggregates.md`, `docs/todo/generated-workload.md`, `docs/roadmap.md`, `internal/sql/stmt/stmttest/README.md`, `internal/engine/README.md`), run 3-family competing code review, and run full validation including nightly-size `TestDifferential` and `TestSimulation`.
+
+## Step 5: Nightly sharding, documentation, competing 3-family code review, and full validation
+
+### What changed
+
+- **Nightly sharding (`.github/workflows/nightly.yml`):** Split `simulation-engine` from 3 shards to 6 (`shard: [1, 2, 3, 4, 5, 6]`), updating the workflow comment to note 91 total planted bugs (~17 additional minutes locally at 1,000 seeds against 3 shards that had reached 133 minutes of the 150-minute timeout). Left `.github/workflows/ci.yml` unchanged: at CI seed count, all 9 new bugs together add ~10s locally, leaving plenty of headroom in `test-engine` (20m timeout) and `asan-engine` (2 shards, 15m timeout each).
+- **Documentation:** Updated `docs/todo/aggregates.md`, `docs/todo/generated-workload.md`, `docs/roadmap.md`, `internal/sql/stmt/stmttest/README.md`, and `internal/engine/README.md` with the step-3 workload, correlated-aggregate-subquery fix, required-kind counts, and all 14 1,000-seed planted-bug counts. Left `docs/spec.md`, `README.md`, `AGENTS.md`, and `site/` untouched.
+- **Self-review (3-family competing panel: Claude `claude-opus-5-5`, OpenAI `gpt-6.3-astra xhigh`, Gemini `gemini-4-carbon-high` + post-fix Gemini `gemini-4-hydrogen-medium`) and fixes:**
+  1. **Correlated-aggregate prepare/oracle alignment (3-of-3 consensus, serious):** Extended `prepareRefusals` (`internal/engine/selectlist_test.go`) and `listedPrepare` (`drivercheck/selectlist_test.go`) to recognize `"misuse of aliased aggregate "` alongside `"misuse of aggregate function "` and `"no such column: "`, and added `stmttest.CorrelatedAggregateReturning` so `UPDATE`/`DELETE ... RETURNING <missing>` with a `projectCorrelated` aggregate subquery matches between engine and oracles without imitating SQLite's aggregate scoping rules.
+  2. **Competing wide-`*` and aliased-aggregate subqueries on `UPDATE`/`DELETE` (2-of-3 consensus, serious):** Moved `hasAggregateWhereAlias` checks into `subqueries.aggregateMisuse` (competing with wide `*` subqueries and other misused aggregate subqueries) and mirrored it in `stmttest.CompetingSubqueryRefusal`; stopped `build.change` from overwriting `ErrNotSupported` (`competing subquery errors in WHERE`) with `b.refusedNames()`, and kept `hasAggregateWhereAlias() || hasProjectCorrelated()` before `buildReturning` after `widths`.
+  3. **`CorrelatedAggregateFilter` accuracy (3-of-3 consensus, serious):** Checked `s.Columns` and `ExprExists` on `*stmt.Select`, checked `OpExists`, non-aggregate scalar subqueries, and earlier uncorrelated aggregate subqueries in `s.Where` for missing tables/columns/aggregates, and aligned `whereReachesAggregate` with `ExprCall`/`ExprIsNull` pending-error semantics.
+  4. **Tightened aggregate evaluation oracles (promoted for seriousness):** Guarded the loose `justifyListed` scalar-subquery fallback (`selectlist_test.go:488`) with `!q.HasAggregate()`, routed forced-path `listedExec` for aggregate `SELECT` through `forcedAccess` + `listedRows`, and supplied valid `access`/`subqueries` + exact expected error substrings in `TestPair_selectList` negative tests.
+  5. **Tightened coverage counters (3-of-3 consensus + minor):** Required `AggregateSubqueryUsesIndex` to match eligible index pin (`=`, no other pin on column) or range (`<`/`<=`/`>`/`>=`, no other range on column) operators, respected `p.i.e.Forced()` for write `aggSubIndex` in `selectlist_test.go`, and required `c == callExec || returns(s)` before crediting `drivercheck` write aggregate-subquery kinds.
+  6. **Scoped `changedOneByOne` cap (2-of-3 consensus, minor):** Applied the 256-step cap in `changedOneByOne` only when `updatesKey` is true (`slices.Contains(u.positions, u.key)`), leaving deletes and non-key updates uncapped.
+  7. **Comment hygiene (3-of-3 consensus, `[comments]`):** Removed cross-package and caller references from comments in `stmttest/aggregates.go`, `internal/engine/differential_test.go`, `internal/engine/selectlist_test.go`, and `drivercheck/selectlist_test.go`.
+  8. **Lint fix:** Removed an ineffectual assignment to `operands` in `stmttest/arithmetic.go:291` flagged by `golangci-lint` (`ineffassign`).
+  9. **Nightly-size `TestDifferential` test-helper fix:** Seed `23187` of `TestDifferential -sequences 400` panicked in `reachChange` (`internal/engine/differential_test.go:3359`) because `&stmt.Select{Where: where}` omitted `Subqueries: subqueriesIn(s)` when `stmttest.SelectOf` returned `nil` on a wrong-argument statement with a subquery. Added `Subqueries: subqueriesIn(s)`.
+
+### What worked
+
+- `go build ./... && go vet ./... && make lint && make check-browser`: 0 issues across all modules and browser/WASM tags.
+- Full test suite (`go test -count=1 -timeout 30m` across all non-S3 packages, `-short` for `.`, `./internal/store/s3store`, `./internal/store/s3test`, plus `cd internal/sqlite/crosscheck && go test -count=1 ./...`): every package passed (`internal/engine` 403.77s, `drivercheck` 47.44s).
+- Nightly-size `go test -count=1 -run '^TestDifferential$' -timeout 60m ./internal/engine/ -sequences 400`: passed in 500.81s.
+- Nightly-size `S4QL_ENGINE_SIM_SEEDS=100 go test -count=1 -run '^TestSimulation$' -timeout 40m ./internal/engine/`: passed in 369.32s.
+- All 14 aggregate planted bugs (5 existing `count(*)` + 9 new) passed at `S4QL_ENGINE_SIM_SEEDS=1000` with 0 findings without the bug, including re-verification of `aggSubqueryOwnChanges` (120/1,000; 43 own; 100.34s) after the `updatesKey` cap change.
+
+### What didn't work
+
+- The first Gemini CLI review (`gemini-4-carbon-high` on the full 9,334-line diff including `.tsv` files) hit its 20-minute print-timeout with 44 lines of partial output (5 detailed SQLite-verified findings), and `gemini-4-neon-high` on a 6,406-line code diff hit a 10-minute timeout. Running `gemini-4-hydrogen-medium` on the 2,240-line post-part-3 diff completed in 1m45s with exit 0 (`SUCCESS`), catching one remaining `[comments]` leak in `stmttest/aggregates.go` that was immediately fixed.
+- Nightly-size `TestDifferential -sequences 400` surfaced the `reachChange` missing-`Subqueries` panic on seed `23187` before passing cleanly across all 400 sequences/profile.
+
+### Follow-up
+
+- None blocking this branch. Note for the lead: this branch edits `.github/workflows/nightly.yml`, so per `AGENTS.md` the pull request will need to be merged locally and pushed (the GitHub API refuses workflow-file PR merges). Also, `count(*)`-labeled legacy counters in `aggregate_test.go` and `drivercheck/selectlist_test.go` (such as `count(*): ok with multiple count(*) columns`) still check `sel.HasAggregate()` rather than `hasCountStar` — worth tightening in a small follow-up when `sum`/`avg` arrive (kept as-is here so existing `count(*)` `.tsv` rows stay consistent).

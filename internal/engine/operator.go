@@ -1285,7 +1285,7 @@ func failsRow(err error) bool {
 // [errStopped] where the planted bug evalStops stops it.
 func (u *update) runIn(ctx context.Context, o changeOrder) (int64, error) {
 	name := u.table.GetTable()
-	return changeRows(ctx, u.w, name, u.key, u.src, o, u.bugs, func(key []*s4qlpb.Value) error {
+	return changeRows(ctx, u.w, name, u.key, u.src, o, u.bugs, slices.Contains(u.positions, u.key), func(key []*s4qlpb.Value) error {
 		old, err := u.w.get(ctx, name, key)
 		if err != nil {
 			return err
@@ -1359,7 +1359,7 @@ func (r *remove) check(context.Context) error { return nil }
 
 func (r *remove) run(ctx context.Context) (int64, error) {
 	name := r.table.GetTable()
-	return changeRows(ctx, r.w, name, r.key, r.src, changeOrder{}, r.bugs, func(key []*s4qlpb.Value) error {
+	return changeRows(ctx, r.w, name, r.key, r.src, changeOrder{}, r.bugs, false, func(key []*s4qlpb.Value) error {
 		var old []*s4qlpb.Value
 		if r.ret != nil {
 			// The statement gives the values that the row had, so it reads them before it deletes it.
@@ -1433,13 +1433,13 @@ func finds(ctx context.Context, src source) (bool, error) {
 // that fails, or else that of src. Where the tests force a path whose scan finds the rows in another
 // order than o, the rows before that row are those of the path, as the rows whose conditions are
 // evaluated at all are.
-func changeRows(ctx context.Context, w writer, name string, key int, src source, o changeOrder, b bugs, change func(key []*s4qlpb.Value) error) (int64, error) {
+func changeRows(ctx context.Context, w writer, name string, key int, src source, o changeOrder, b bugs, updatesKey bool, change func(key []*s4qlpb.Value) error) (int64, error) {
 	if b.changeNothing {
 		// The planted bug: the statement finds no row.
 		return 0, nil
 	}
 	if f, ok := src.(*filter); ok && f.again != nil {
-		return changedOneByOne(ctx, key, f, change)
+		return changedOneByOne(ctx, key, f, updatesKey, change)
 	}
 	var n int64
 	err := w.keys(ctx, name, o.by, func(k keySet) error {
@@ -2922,11 +2922,8 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 		if _, conditions, err = b.conditions(ctx, f, s); err != nil {
 			return nil, err
 		}
-		if b.subs.hasAggregateWhereAlias() {
-			return nil, b.refusedNames()
-		}
 		if err := b.subs.aggregateMisuse(f); err != nil {
-			if b.subs.correlated != nil {
+			if !errors.Is(err, stmt.ErrNotSupported) && b.subs.correlated != nil {
 				return nil, b.refusedNames()
 			}
 			return nil, err
@@ -2934,9 +2931,9 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 		if err := b.subs.widths(f); err != nil {
 			return nil, err
 		}
-		// A correlated name in an aggregate subquery's SELECT list can bind its aggregate to the
-		// outer UPDATE or DELETE in SQLite, failing before RETURNING is resolved.
-		if b.subs.hasProjectCorrelated() {
+		// An aggregate subquery's result alias in its WHERE, or a correlated name in its SELECT
+		// list, can fail with `misuse of aggregate` before RETURNING is resolved in SQLite.
+		if b.subs.hasAggregateWhereAlias() || b.subs.hasProjectCorrelated() {
 			return nil, b.refusedNames()
 		}
 	}

@@ -474,9 +474,8 @@ func (q *Sequence) aggregateRandomArg(r Rand, shape []stmt.Column) (stmt.Express
 // IS NULL / IS NOT NULL, evaluation errors over aggregate results, and occasional bind-time type
 // refusals.
 func (q *Sequence) exprOverAggregates(r Rand, table stmt.Name, shape []stmt.Column, base aggTerm, prev []aggTerm) stmt.Expression {
-	// Occasional bind-time type refusal over a bare-column min/max aggregate (stmt.Check accepts
-	// it because staticClass is unknown; engine refuses it with `aggregate of type <class> <place>`
-	// or `<sort> compared with <sort>`).
+	// Occasional type refusal over a bare-column min/max aggregate whose declared column type is
+	// checked against the outer operator once bound against the table schema.
 	if (base.expr.Aggregate == stmt.AggMin || base.expr.Aggregate == stmt.AggMax) && len(base.expr.Operands) == 1 && base.expr.Operands[0].Kind == stmt.ExprColumn && q.fault(r, areaAggregates, 16) {
 		switch base.class {
 		case classText:
@@ -1251,8 +1250,9 @@ func AggregateTerms(results []stmt.ResultColumn) []stmt.Expression {
 }
 
 // CompetingSubqueryRefusal returns s4ql's refusal when s has two scalar subqueries in WHERE that
-// compete at prepare time (two aggregate subqueries with aggregate misuse in their WHERE, or on an
-// UPDATE/DELETE one such subquery and a wide * subquery of more than one column), or "".
+// compete at prepare time (two aggregate subqueries with aggregate or aliased-aggregate misuse in
+// their WHERE, or on an UPDATE/DELETE one such subquery and a wide * subquery of more than one
+// column), or "".
 func CompetingSubqueryRefusal(s stmt.Statement, columnsOf func(name string) (string, []TableColumn)) string {
 	where, subs := whereOf(s)
 	if len(subs) < 2 || HasAggregateIn(s) {
@@ -1265,10 +1265,10 @@ func CompetingSubqueryRefusal(s stmt.Statement, columnsOf func(name string) (str
 			continue
 		}
 		q := subs[c.Value.Subquery-1]
-		hasMisuse := q.HasAggregate() && HasAggregateIn(&q)
+		_, inner := columnsOf(q.Table.Value)
+		hasMisuse := q.HasAggregate() && (HasAggregateIn(&q) || hasAggregateWhereAlias(&q, inner))
 		isWide := false
 		if !isSelect && !q.HasAggregate() && q.Columns == nil {
-			_, inner := columnsOf(q.Table.Value)
 			isWide = len(inner) > 1
 		}
 		if hasMisuse && (seenMisuse || seenWide) || isWide && seenMisuse {
@@ -1280,15 +1280,66 @@ func CompetingSubqueryRefusal(s stmt.Statement, columnsOf func(name string) (str
 	return ""
 }
 
+func hasAggregateWhereAlias(q *stmt.Select, inner []TableColumn) bool {
+	if !q.HasAggregate() || inner == nil {
+		return false
+	}
+	var aliases map[string]bool
+	for _, r := range q.Results {
+		if r.Alias != (stmt.Name{}) {
+			if aliases == nil {
+				aliases = map[string]bool{}
+			}
+			aliases[r.Alias.Fold()] = true
+		}
+	}
+	if len(aliases) == 0 {
+		return false
+	}
+	for _, wc := range q.Where {
+		if wc.Operator == stmt.OpExists {
+			continue
+		}
+		for _, n := range conditionNames(wc) {
+			if ColumnOf(inner, n) < 0 && aliases[n.Fold()] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // CorrelatedAggregateFilter reports whether s reaches an aggregate expression inside the WHERE of
 // an aggregate scalar subquery whose SELECT list resolved a correlated name, before any outer
-// aggregate misuse or missing column. For such a statement, SQLite's aggregate scope is
-// indeterminate and s4ql refuses at that inner WHERE aggregate instead of returning SQLite's
-// `misuse of aggregate function ...` or a later `no such column: ...`.
+// aggregate misuse, earlier subquery error, or missing column.
 func CorrelatedAggregateFilter(outer []TableColumn, s stmt.Statement, columnsOf func(name string) (string, []TableColumn)) bool {
+	return correlatedAggregatePrepare(outer, s, columnsOf, false)
+}
+
+// CorrelatedAggregateReturning reports whether an UPDATE or DELETE with RETURNING has an aggregate
+// scalar subquery whose SELECT list resolved a correlated name, with no earlier error in SET or
+// WHERE (so the refusal precedes RETURNING name resolution).
+func CorrelatedAggregateReturning(outer []TableColumn, s stmt.Statement, columnsOf func(name string) (string, []TableColumn)) bool {
+	switch s := s.(type) {
+	case *stmt.Update:
+		if !s.Returning.Present() {
+			return false
+		}
+	case *stmt.Delete:
+		if !s.Returning.Present() {
+			return false
+		}
+	default:
+		return false
+	}
+	return correlatedAggregatePrepare(outer, s, columnsOf, true)
+}
+
+func correlatedAggregatePrepare(outer []TableColumn, s stmt.Statement, columnsOf func(name string) (string, []TableColumn), forReturning bool) bool {
 	if outer == nil {
 		return false
 	}
+	where, subs := whereOf(s)
 	var outerAliases map[string]bool
 	outerAgg := false
 	switch s := s.(type) {
@@ -1296,6 +1347,11 @@ func CorrelatedAggregateFilter(outer []TableColumn, s stmt.Statement, columnsOf 
 		outerAgg = s.HasAggregate()
 		if hasNestedAggregate(s.Results) {
 			return false
+		}
+		for _, col := range s.Columns {
+			if ColumnOf(outer, col) < 0 {
+				return false
+			}
 		}
 		for _, r := range s.Results {
 			if r.Alias != (stmt.Name{}) {
@@ -1306,6 +1362,12 @@ func CorrelatedAggregateFilter(outer []TableColumn, s stmt.Statement, columnsOf 
 			}
 			if r.Column.Raw != "" && ColumnOf(outer, r.Column) < 0 {
 				return false
+			}
+			if r.Value.Expression.Kind == stmt.ExprExists {
+				if subqueryHasPrepareError(subs[r.Value.Expression.Subquery-1], outer, nil, columnsOf) {
+					return false
+				}
+				continue
 			}
 			for _, n := range expressionNames(r.Value.Expression) {
 				if ColumnOf(outer, n) < 0 {
@@ -1328,8 +1390,8 @@ func CorrelatedAggregateFilter(outer []TableColumn, s stmt.Statement, columnsOf 
 	outerMissing := func(n stmt.Name) bool {
 		return ColumnOf(outer, n) < 0 && !outerAliases[n.Fold()]
 	}
-	where, subs := whereOf(s)
 	pendingOuterMissing := false
+	foundProjectCorrelated := false
 	for _, c := range where {
 		if c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull {
 			if !outerAgg && c.Expression.HasAggregate() {
@@ -1344,6 +1406,9 @@ func CorrelatedAggregateFilter(outer []TableColumn, s stmt.Statement, columnsOf 
 		}
 		if c.Operator == stmt.OpExists {
 			if pendingOuterMissing {
+				return false
+			}
+			if subqueryHasPrepareError(subs[c.Value.Subquery-1], outer, outerAliases, columnsOf) {
 				return false
 			}
 			continue
@@ -1372,40 +1437,109 @@ func CorrelatedAggregateFilter(outer []TableColumn, s stmt.Statement, columnsOf 
 		}
 		if c.Value.Subquery > 0 {
 			q := subs[c.Value.Subquery-1]
-			if q.HasAggregate() && !hasNestedAggregate(q.Results) {
+			if !q.HasAggregate() {
+				if subqueryHasPrepareError(q, outer, outerAliases, columnsOf) {
+					return false
+				}
+			} else {
+				if hasNestedAggregate(q.Results) {
+					return false
+				}
 				_, inner := columnsOf(q.Table.Value)
-				if inner != nil {
-					var innerAliases map[string]bool
-					projectCorrelated := false
-					projectMissing := false
-					for _, r := range q.Results {
-						if r.Alias != (stmt.Name{}) {
-							if innerAliases == nil {
-								innerAliases = map[string]bool{}
-							}
-							innerAliases[r.Alias.Fold()] = true
+				if inner == nil {
+					return false
+				}
+				var innerAliases map[string]bool
+				projectCorrelated := false
+				for _, r := range q.Results {
+					if r.Alias != (stmt.Name{}) {
+						if innerAliases == nil {
+							innerAliases = map[string]bool{}
 						}
-						for _, n := range expressionNames(r.Value.Expression) {
-							if ColumnOf(inner, n) < 0 {
-								if ColumnOf(outer, n) >= 0 || outerAliases[n.Fold()] {
-									projectCorrelated = true
-								} else {
-									projectMissing = true
-								}
+						innerAliases[r.Alias.Fold()] = true
+					}
+					for _, n := range expressionNames(r.Value.Expression) {
+						if ColumnOf(inner, n) < 0 {
+							if ColumnOf(outer, n) >= 0 || outerAliases[n.Fold()] {
+								projectCorrelated = true
+							} else {
+								return false
 							}
 						}
 					}
-					if projectMissing {
-						return false
-					}
-					if projectCorrelated && whereReachesAggregate(q.Where, inner, outer, innerAliases, outerAliases) {
+				}
+				if projectCorrelated {
+					foundProjectCorrelated = true
+					if !forReturning && whereReachesAggregate(q.Where, inner, outer, innerAliases, outerAliases) {
 						return true
 					}
+					if whereHasMissing(q.Where, inner, outer, innerAliases, outerAliases) {
+						return false
+					}
+				} else if whereHasMissing(q.Where, inner, outer, innerAliases, outerAliases) {
+					return false
 				}
 			}
 		}
 		if c.ValueFirst && !checkOuterSide() {
 			return false
+		}
+	}
+	return forReturning && !pendingOuterMissing && foundProjectCorrelated
+}
+
+// subqueryHasPrepareError reports whether a non-aggregate subquery (EXISTS or scalar) fails name or
+// aggregate-misuse resolution (missing table, missing column, or aggregate in its WHERE).
+func subqueryHasPrepareError(q stmt.Select, outer []TableColumn, outerAliases map[string]bool, columnsOf func(name string) (string, []TableColumn)) bool {
+	_, inner := columnsOf(q.Table.Value)
+	if inner == nil {
+		return true
+	}
+	if HasAggregateIn(&q) {
+		return true
+	}
+	missing := func(n stmt.Name) bool {
+		return ColumnOf(inner, n) < 0 && ColumnOf(outer, n) < 0 && !outerAliases[n.Fold()]
+	}
+	for _, col := range q.Columns {
+		if missing(col) {
+			return true
+		}
+	}
+	for _, r := range q.Results {
+		if r.Column.Raw != "" && missing(r.Column) {
+			return true
+		}
+		for _, n := range expressionNames(r.Value.Expression) {
+			if missing(n) {
+				return true
+			}
+		}
+	}
+	for _, wc := range q.Where {
+		for _, n := range conditionNames(wc) {
+			if missing(n) {
+				return true
+			}
+		}
+	}
+	for _, ob := range q.OrderBy {
+		if missing(ob.Name) {
+			return true
+		}
+	}
+	return false
+}
+
+func whereHasMissing(where []stmt.Condition, inner, outer []TableColumn, innerAliases, outerAliases map[string]bool) bool {
+	for _, wc := range where {
+		if wc.Operator == stmt.OpExists {
+			continue
+		}
+		for _, n := range conditionNames(wc) {
+			if ColumnOf(inner, n) < 0 && !innerAliases[n.Fold()] && ColumnOf(outer, n) < 0 && !outerAliases[n.Fold()] {
+				return true
+			}
 		}
 	}
 	return false
@@ -1439,6 +1573,10 @@ func whereReachesAggregate(where []stmt.Condition, inner, outer []TableColumn, i
 	isMissing := func(n stmt.Name) bool {
 		return ColumnOf(inner, n) < 0 && !innerAliases[n.Fold()] && ColumnOf(outer, n) < 0 && !outerAliases[n.Fold()]
 	}
+	pendingMissing := false
+	// walkExpr walks an expression in name-resolution order: ExprAggregate aborts immediately
+	// (hitAgg), ExprCall and ExprIsNull record missing columns into pendingMissing and continue,
+	// and other nodes stop if pendingMissing is already set.
 	var walkExpr func(e stmt.Expression) (hitAgg, hitMissing bool)
 	walkExpr = func(e stmt.Expression) (bool, bool) {
 		switch e.Kind {
@@ -1446,6 +1584,21 @@ func whereReachesAggregate(where []stmt.Condition, inner, outer []TableColumn, i
 			return true, false
 		case stmt.ExprColumn:
 			return false, isMissing(e.Column)
+		case stmt.ExprCall, stmt.ExprIsNull:
+			for _, o := range e.Operands {
+				a, m := walkExpr(o)
+				if a {
+					return true, false
+				}
+				if m {
+					pendingMissing = true
+					break
+				}
+			}
+			return false, false
+		}
+		if pendingMissing {
+			return false, true
 		}
 		for _, o := range e.Operands {
 			if a, m := walkExpr(o); a || m {
@@ -1454,7 +1607,6 @@ func whereReachesAggregate(where []stmt.Condition, inner, outer []TableColumn, i
 		}
 		return false, false
 	}
-	pendingMissing := false
 	for _, c := range where {
 		switch c.Operator {
 		case stmt.OpIsNull, stmt.OpIsNotNull:
@@ -1543,8 +1695,7 @@ func AggregateAccessKind(a Access) string {
 // AggregateKinds names the distinct aggregate coverage kinds reached by a compared aggregate select
 // whose select list is results, with matched passing rows out of total table rows, hasWhere
 // reporting whether the select had a WHERE, and perRow holding the SQLite argument values for each
-// call of [AggregateCalls](results) across the matched rows in forward scan order. Callers invoke
-// this only after reading and comparing the query's answer with SQLite.
+// call of [AggregateCalls](results) across the matched rows in forward scan order.
 func AggregateKinds(results []stmt.ResultColumn, matched, total int64, hasWhere bool, perRow [][]any) []string {
 	calls, hasCountStar, hasExprOver, hasValueBeside, hasRepeated := AggregateCalls(results)
 	var kinds []string
@@ -1633,7 +1784,9 @@ func AggregateKinds(results []stmt.ResultColumn, matched, total int64, hasWhere 
 }
 
 // AggregateSubqueryUsesIndex reports whether the outer access a used a secondary index in indexes
-// on at least one column constrained by an aggregate scalar subquery condition in s's WHERE.
+// via a pin or range bound that an aggregate scalar subquery condition in s's WHERE can supply
+// (excluding non-indexable operators such as != and columns already pinned by another equality
+// condition).
 func AggregateSubqueryUsesIndex(s stmt.Statement, a Access, columns []TableColumn, indexes []TableIndex) bool {
 	if a.Index == "" {
 		return false
@@ -1648,24 +1801,57 @@ func AggregateSubqueryUsesIndex(s stmt.Statement, a Access, columns []TableColum
 	if idxPos < 0 {
 		return false
 	}
-	used := len(a.Pins)
-	if a.Lower != nil || a.Upper != nil {
-		used++
+	idxCols := indexes[idxPos].Columns
+	pinCount := min(len(a.Pins), len(idxCols))
+	hasRange := (a.Lower != nil || a.Upper != nil) && pinCount < len(idxCols)
+	isAggSub := func(c stmt.Condition) bool {
+		return c.Operator != stmt.OpExists && c.Value.Subquery > 0 && subs[c.Value.Subquery-1].HasAggregate()
 	}
-	if used > len(indexes[idxPos].Columns) {
-		used = len(indexes[idxPos].Columns)
-	}
-	usedCols := indexes[idxPos].Columns[:used]
-	for _, c := range where {
-		if c.Operator == stmt.OpExists || c.Value.Subquery == 0 || !subs[c.Value.Subquery-1].HasAggregate() {
-			continue
-		}
-		if c.Column.Raw == "" {
-			continue
-		}
-		for _, col := range usedCols {
-			if col.Position >= 0 && col.Position < len(columns) && c.Column.Fold() == (stmt.Name{Value: columns[col.Position].Name}).Fold() {
+	otherPinOn := func(fold string) bool {
+		for _, c := range where {
+			if isAggSub(c) || c.Expression.Present() || c.Column.Raw == "" || c.Column.Fold() != fold {
+				continue
+			}
+			if c.Operator == stmt.OpEqual || c.Operator == stmt.OpIsNull {
 				return true
+			}
+		}
+		return false
+	}
+	otherRangeOn := func(fold string) bool {
+		for _, c := range where {
+			if isAggSub(c) || c.Expression.Present() || c.Column.Raw == "" || c.Column.Fold() != fold {
+				continue
+			}
+			switch c.Operator {
+			case stmt.OpLess, stmt.OpLessOrEqual, stmt.OpGreater, stmt.OpGreaterOrEqual:
+				return true
+			}
+		}
+		return false
+	}
+	for _, c := range where {
+		if !isAggSub(c) || c.Expression.Present() || c.Column.Raw == "" {
+			continue
+		}
+		fold := c.Column.Fold()
+		for i := range pinCount {
+			pos := idxCols[i].Position
+			if pos >= 0 && pos < len(columns) && fold == (stmt.Name{Value: columns[pos].Name}).Fold() {
+				if c.Operator == stmt.OpEqual && !otherPinOn(fold) {
+					return true
+				}
+			}
+		}
+		if hasRange {
+			pos := idxCols[pinCount].Position
+			if pos >= 0 && pos < len(columns) && fold == (stmt.Name{Value: columns[pos].Name}).Fold() {
+				switch c.Operator {
+				case stmt.OpLess, stmt.OpLessOrEqual, stmt.OpGreater, stmt.OpGreaterOrEqual:
+					if !otherRangeOn(fold) {
+						return true
+					}
+				}
 			}
 		}
 	}

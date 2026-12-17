@@ -336,10 +336,11 @@ func prepareRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, read
 	wideErr := message == "row value misused" || strings.HasPrefix(message, "sub-select returns ")
 	lookup := func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) }
 	corrAggFilter := false
-	if strings.HasPrefix(message, "misuse of aggregate function ") || strings.HasPrefix(message, "no such column: ") {
+	if strings.HasPrefix(message, "misuse of aggregate function ") || strings.HasPrefix(message, "misuse of aliased aggregate ") || strings.HasPrefix(message, "no such column: ") {
 		if table, _ := tableWhere(s); table.Raw != "" {
 			_, cols := o.columns(t, table.Value)
-			corrAggFilter = stmttest.CorrelatedAggregateFilter(cols, s, lookup)
+			corrAggFilter = stmttest.CorrelatedAggregateFilter(cols, s, lookup) ||
+				strings.HasPrefix(message, "no such column: ") && stmttest.CorrelatedAggregateReturning(cols, s, lookup)
 		}
 	}
 	if !tooBigName && !aggMisuse && !corrAggFilter && !wideErr {
@@ -485,8 +486,8 @@ func (p *pair) listedOutcome(c stmttest.Call, s stmt.Statement, args []any, a an
 			}
 		case len(failures) > 0 && failures[0].Kind != stmttest.ErrSubqueryRows:
 			return fmt.Sprintf("by the rules subquery %v fails first, %v", j+1, failures[0])
-		case a.eval != nil && a.eval.Kind != stmttest.ErrSubqueryRows && a.eval.Span.Start >= q.Span.Start && a.eval.Span.Start < q.Span.End:
-			// An evaluation error of the WHERE of a scalar subquery, which the walk does not model.
+		case !q.HasAggregate() && a.eval != nil && a.eval.Kind != stmttest.ErrSubqueryRows && a.eval.Span.Start >= q.Span.Start && a.eval.Span.Start < q.Span.End:
+			// An evaluation error of the WHERE of a non-aggregate scalar subquery, which the walk does not model.
 			if why := p.justifyListed(s, args, a.eval); why != "" {
 				return why
 			}
@@ -521,7 +522,15 @@ func (p *pair) listedOutcome(c stmttest.Call, s stmt.Statement, args []any, a an
 		table, flatWhere := tableWhere(flat)
 		if tname, cols := o.columns(t, table.Value); cols != nil {
 			_, indexes := o.tableIndexes(t, tname, cols)
-			if wa, ok := p.modelAccess(&stmt.Select{Table: table, Where: flatWhere}, args); ok {
+			sel := &stmt.Select{Table: table, Where: flatWhere}
+			var wa stmttest.WriteAccess
+			var ok bool
+			if p.i.e.Forced() {
+				wa, ok = p.forcedAccess(sel, args, p.i.e.ForcedPath())
+			} else {
+				wa, ok = p.modelAccess(sel, args)
+			}
+			if ok {
 				p.aggSubIndex = stmttest.AggregateSubqueryUsesIndex(s, wa.Access, cols, indexes)
 			}
 		}
@@ -942,6 +951,12 @@ func (p *pair) listedExec(c stmttest.Call, f *stmt.Select, args []any, a answer,
 	p.t.Helper()
 	var access engine.Access
 	switch {
+	case i.c == nil && i.e.Forced() && f.HasAggregate():
+		if fa, ok := p.forcedAccess(&stmt.Select{Table: f.Table, Where: f.Where}, args, i.e.ForcedPath()); ok {
+			access = engineAccessOf(fa.Access)
+		} else {
+			access = engine.Access{Full: true}
+		}
 	case i.c == nil && i.e.Forced():
 		p.count("listed: loose, an exec of a select on a forced path")
 		if a.err == evaluationError {
@@ -951,6 +966,10 @@ func (p *pair) listedExec(c stmttest.Call, f *stmt.Select, args []any, a answer,
 	case i.c == nil:
 		modelled, ok := p.modelEngineAccess(f, args)
 		if !ok {
+			if f.HasAggregate() {
+				access = engine.Access{Full: true}
+				break
+			}
 			p.count("listed: loose, an exec of a select whose access the model does not take")
 			if a.err == evaluationError {
 				return p.justifyListed(f, args, a.eval)
@@ -1002,7 +1021,10 @@ func (p *pair) modelEngineAccess(f *stmt.Select, args []any) (engine.Access, boo
 	if !ok {
 		return engine.Access{}, false
 	}
-	m := modelled.Access
+	return engineAccessOf(modelled.Access), true
+}
+
+func engineAccessOf(m stmttest.Access) engine.Access {
 	bound := func(v any) *s4qlpb.Value {
 		if v == nil {
 			return nil
@@ -1018,7 +1040,7 @@ func (p *pair) modelEngineAccess(f *stmt.Select, args []any) (engine.Access, boo
 	} else {
 		access.Equal = pins
 	}
-	return access, true
+	return access
 }
 
 // listedRows judges the answer a to the call c of a select, flat, without subqueries, with the
@@ -1333,7 +1355,7 @@ func (p *pair) listedRows(c stmttest.Call, orig stmt.Statement, f *stmt.Select, 
 }
 
 // countAggregateSubquerySelect records coverage kinds for a compared SELECT with an aggregate
-// scalar subquery, called only after the query's rows were read and compared with SQLite.
+// scalar subquery.
 func (p *pair) countAggregateSubquerySelect(orig stmt.Statement, a answer, columns []stmttest.TableColumn, indexes []stmttest.TableIndex, aggSubEmpty bool) {
 	if !hasAggregateSubquery(orig) {
 		return
@@ -1792,21 +1814,25 @@ func TestPair_selectList(t *testing.T) {
 		}
 
 		// Verify the oracle rejects bogus answers on aggregate argument errors, outer errors, and
-		// aggregate scalar subqueries.
+		// aggregate scalar subqueries for the specific aggregate reasons (not missing access/subquery metadata).
+		full := engine.Access{Full: true}
+		point2 := engine.Access{Point: values([]any{int64(2)})}
 		for _, tc := range []struct {
-			src string
-			got answer
+			src      string
+			got      answer
+			computed []*s4qlpb.Value
+			wantSub  string
 		}{
-			{"select min(1 / a) from t", answer{columns: "min(1 / a)", rows: []string{"null"}}},
-			{"select count(*) / (2 - 2) from e", answer{columns: "count(*) / (2 - 2)", rows: []string{"null"}}},
-			{"select k from t where a = (select min(1 / a) from t)", answer{columns: "k", rows: nil}},
-			{"select k from t where a = (select count(*) / (2 - 2) from e)", answer{columns: "k", rows: nil}},
-			{"select k from t where k = (select max(k) from t)", answer{columns: "k", rows: []string{"int 1"}}},
+			{"select min(1 / a) from t", answer{columns: "min(1 / a)", rows: []string{"null"}, access: &full}, nil, "by the rules of order the first failure is"},
+			{"select count(*) / (2 - 2) from e", answer{columns: "count(*) / (2 - 2)", rows: []string{"null"}, access: &full}, nil, "by the rules of order the first failure is"},
+			{"select k from t where a = (select min(1 / a) from t)", answer{columns: "k", rows: nil, access: &full}, nil, "by the rules subquery 1 fails first"},
+			{"select k from t where a = (select count(*) / (2 - 2) from e)", answer{columns: "k", rows: nil, access: &full}, nil, "by the rules subquery 1 fails first"},
+			{"select k from t where k = (select max(k) from t)", answer{columns: "k", rows: []string{"int 1"}, access: &point2}, values([]any{int64(2)}), "and the rules, in their order"},
 		} {
 			s, err := stmt.Check(tc.src)
 			is.NotError(t, err, tc.src)
-			why := p.listedOutcome(stmttest.Call{Src: tc.src, Query: true, Supported: true}, s, nil, tc.got, nil, false)
-			is.True(t, why != "", fmt.Sprintf("%q: oracle accepted bogus answer %v", tc.src, tc.got))
+			why := p.listedOutcome(stmttest.Call{Src: tc.src, Query: true, Supported: true}, s, nil, tc.got, tc.computed, false)
+			is.True(t, strings.Contains(why, tc.wantSub), fmt.Sprintf("%q: got %q, want %q", tc.src, why, tc.wantSub))
 		}
 
 		// Verify prepareRefusals expects the exact correlated-subquery refusal (not SQLite's
@@ -1817,9 +1843,26 @@ func TestPair_selectList(t *testing.T) {
 		gotRefusals := prepareRefusals(t, p.o, corrStmt, nil, false, "misuse of aggregate function min()")
 		is.EqualSlice(t, []string{fmt.Sprintf("s4ql: not supported: correlated subquery (at offset %d)", strings.Index(corrSrc, "r) as m"))}, gotRefusals)
 
+		aliasedCorrSrc := "select a from t where a < (select count(a + r) as m from e where min(m) is not null)"
+		aliasedCorrStmt, err := stmt.Check(aliasedCorrSrc)
+		is.NotError(t, err)
+		gotAliasedRefusals := prepareRefusals(t, p.o, aliasedCorrStmt, nil, false, "misuse of aliased aggregate m")
+		is.EqualSlice(t, []string{fmt.Sprintf("s4ql: not supported: correlated subquery (at offset %d)", strings.Index(aliasedCorrSrc, "r) as m"))}, gotAliasedRefusals)
+
+		retCorrSrc := "update t set a = 1 where a < (select count(a + r) from e) returning nope"
+		retCorrStmt, err := stmt.Check(retCorrSrc)
+		is.NotError(t, err)
+		gotRetRefusals := prepareRefusals(t, p.o, retCorrStmt, nil, false, "no such column: nope")
+		is.EqualSlice(t, []string{fmt.Sprintf("s4ql: not supported: correlated subquery (at offset %d)", strings.Index(retCorrSrc, "r) from e"))}, gotRetRefusals)
+
 		indepSrc := "select a from t where r < (select max(r) as m from e where nope = 1 and min(m) is not null)"
 		indepStmt, err := stmt.Check(indepSrc)
 		is.NotError(t, err)
 		is.Equal(t, 0, len(prepareRefusals(t, p.o, indepStmt, nil, false, "no such column: nope")))
+
+		indepColSrc := "select nope from t where r < (select max(r) as m from e where min(m) is not null)"
+		indepColStmt, err := stmt.Check(indepColSrc)
+		is.NotError(t, err)
+		is.Equal(t, 0, len(prepareRefusals(t, p.o, indepColStmt, nil, false, "no such column: nope")))
 	})
 }

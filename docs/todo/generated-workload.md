@@ -60,6 +60,23 @@ The generated checks run `stmttest.Sequence` by profile since 2026-11-21: `TestD
   - `countOutsideTx`: in a write transaction, reads committed state on a fresh reader, missing uncommitted writes (713/1,000; 340 own, every accepted violation scoped to `"aggregate query in a write transaction: "`).
   - `countBackward`: draws a scan direction for an aggregate query instead of forcing forward (993/1,000; 993 own).
 
+## `count(x)`, `min`, `max`, aggregate expressions, and aggregate scalar subqueries (2026-12-17)
+
+- **Extended `aggregates` profile (slot 19, digest `"64e17489228d8987"`).** Kept off in `mixed` and every other profile so all 19 other profile digests and `.tsv` rows stayed unchanged. Now generates `count(x)`, `min(x)`, and `max(x)` across integer, real, text, and blob columns (with NULLs, ties, and winners in first/middle/last scan positions), expressions over aggregate results, repeated aggregates, values beside aggregates (literals, parameters, constant expressions, `EXISTS`), aggregate scalar subqueries in `WHERE` of `SELECT`, `UPDATE`, and `DELETE`, evaluation errors in argument and outer-expression phases, nested-aggregate and aliased-aggregate misuse, and competing subquery errors.
+- **Oracles and required kinds.** Added two-phase aggregate evaluation (`stmttest.AggregateTerms`, `RowWalk.AggregateValues`), `CompetingSubqueryRefusal`, `CorrelatedAggregateFilter`, `AggregateKinds`, and `AggregateSubqueryUsesIndex` with strict post-comparison counting (no `Exec`, partial-read, or pre-write counting, and zero new excuses). Added 39–41 new required kinds to each `.kinds` file (`TestDifferential`: 39 new kinds, `TestConn_differential`: 41, `TestSimulation`: 39, `TestGenerated`: 41; each floor `floor(total / 3)`). Tuned `aggregates` run counts in `tx_test.go` (`times = 8`), `simulation_test.go` (`hammer`: 25 seeds), and `drivercheck_test.go` (`120` sequences).
+- **Nine new planted bugs in `bugs.go` (plus five `count(*)` bugs re-verified) on `aggregates` in `hammer` (`S4QL_ENGINE_SIM_SEEDS=1000`, 0 findings without the bug, every `aggregates` bug required to name an aggregate in at least two detections):**
+  - Re-verified `count(*)` bugs: `countBeforeFilter` (760/1,000; 615 own), `countDropLast` (763/1,000; 726 own), `countNoEmptyRow` (975/1,000; 964 own), `countOutsideTx` (614/1,000; 286 own), `countBackward` (960/1,000; 960 own).
+  - `countArgCountsNull`: `count(x)` counts NULL arguments (345/1,000; 298 own).
+  - `minTakesNull`: `min(x)` treats NULL as smaller than every non-NULL value (279/1,000; 198 own).
+  - `maxByLength`: `max(x)` compares text and blobs by byte length first (183/1,000; 102 own).
+  - `maxDropLast`: `max(x)` leaves out the last passing row (622/1,000; 442 own).
+  - `aggNoCopyWinner`: `min`/`max` keeps a winning value without copying it out of a reused row scratch buffer (666/1,000; 466 own).
+  - `aggExprFromFirst`: expressions over aggregate results evaluate against row 1's aggregate values when ≥2 rows pass (648/1,000; 562 own).
+  - `aggSubqueryOutsideTx`: aggregate scalar subqueries in a write transaction read committed state on a fresh reader (214/1,000; 131 own, scoped by `must` to `"aggregate subquery in a write transaction: "`).
+  - `aggSubqueryOwnChanges`: `UPDATE`/`DELETE` with an aggregate scalar subquery recomputes subqueries after each row change through `changedOneByOne` (capped at 256 steps to prevent infinite loops on primary-key-shifting updates; 120/1,000; 43 own).
+  - `aggSubqueryNullZero`: integer aggregate scalar subquery returns `0` in place of `NULL` (311/1,000; 311 own).
+- **Nightly sharding.** Split `simulation-engine` in `.github/workflows/nightly.yml` from 3 shards to 6 (`shard: [1, 2, 3, 4, 5, 6]`) to accommodate 91 total planted bugs comfortably under the 150-minute per-shard timeout.
+
 ## Open
 
 - **Open: the rows with a least number of 1.** Fourteen kinds of `TestDifferential` are reached three to five times by the profile that reaches them most, among them "WHERE with a column that the table does not have under IS NULL or IS NOT NULL, alone no such column" (4 times, by the profile of the values on the left). They hold, since the runs are a function of their seeds, and a change of the generator of their area can take one below three, which the recount then names. More sequences of the profile, or a statement of the generator that aims at the kind, raises one.

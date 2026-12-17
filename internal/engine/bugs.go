@@ -610,12 +610,12 @@ func zeroOf(t s4qlpb.Type) *s4qlpb.Value {
 // the column at the position key, one row at a time, and computes the subqueries of f again after
 // each change, as [filter.again] does, so that the next row is the first that f gives then of those
 // that it did not change: the planted bug ownChanges, in place of [changeRows].
-func changedOneByOne(ctx context.Context, key int, f *filter, change func(key []*s4qlpb.Value) error) (int64, error) {
-	// Cap iterations so an UPDATE that shifts the primary key (e.g. k = k + 1) cannot loop forever
-	// when re-scanning under this planted bug.
-	const maxSteps = 256
+func changedOneByOne(ctx context.Context, key int, f *filter, updatesKey bool, change func(key []*s4qlpb.Value) error) (int64, error) {
+	// Cap iterations only when the UPDATE modifies the primary key (e.g. k = k + 1), which could
+	// otherwise generate new keys and loop forever when re-scanning under this planted bug.
+	const maxKeySteps = 256
 	var done []*s4qlpb.Value
-	for len(done) < maxSteps {
+	for !updatesKey || len(done) < maxKeySteps {
 		var next *s4qlpb.Value
 		for row, err := range f.rows(ctx) {
 			if err != nil {

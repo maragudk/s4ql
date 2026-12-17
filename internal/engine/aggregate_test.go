@@ -1900,7 +1900,12 @@ func TestEngine_aggregateSubquery(t *testing.T) {
 			{"update t set i = 1 where i < (select max(a) from u where min(i) > 0) returning nope", "correlated subquery", "i) > 0"},
 			{"update t set i = 1 where i < (select max(a) as m from u where m is not null) returning nope", "alias in WHERE", "m is not null"},
 			{"delete from t where i < (select max(a) as m from u where m is not null) returning nope", "alias in WHERE", "m is not null"},
-			{"update t set i = 1 where i < (select max(a) as m from u where m is not null) and i < (select * from u) returning nope", "alias in WHERE", "m is not null"},
+			{"update t set i = 1 where i < (select max(a) as m from u where m is not null) and i < (select * from u) returning nope", "competing subquery errors in WHERE", "(select * from u)"},
+			{"update t set i = 1 where i < (select * from u) and i < (select max(a) as m from u where m is not null)", "competing subquery errors in WHERE", "(select max(a)"},
+			{"update t set i = 1 where i < (select * from u) and i < (select max(a) from u where i = 1 and min(a) > 0)", "competing subquery errors in WHERE", "(select max(a)"},
+			{"select i from t where i < (select max(a + i) as m from u where min(m) is not null)", "correlated subquery", "i) as m"},
+			{"update t set i = 1 where i < (select max(a + i) from u) returning nope", "correlated subquery", "i) from u"},
+			{"select i from t where i < (select max(i) from u where lower(nope) || hex(min(a)) = 'x')", "correlated subquery", "i) from u"},
 			{"select max(i) as z from t where i < (select max(z) as m from u where min(m) is not null)", "correlated subquery", "z) as m"},
 			{"select i as z from t where z = 1 and i < (select max(i) as m from u where min(m) is not null)", "alias in WHERE", "z = 1"},
 		} {

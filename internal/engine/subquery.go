@@ -436,7 +436,7 @@ func (s *subqueries) widths(f *Filter) error {
 
 // hasAggregateWhereAlias reports whether any aggregate subquery referenced its own result alias in
 // its WHERE clause. In SQLite, that alias expands to an aggregate in WHERE and fails before
-// sub-select widths or RETURNING are checked on UPDATE and DELETE.
+// RETURNING is checked on UPDATE and DELETE.
 func (s *subqueries) hasAggregateWhereAlias() bool {
 	if s == nil {
 		return false
@@ -472,6 +472,7 @@ func (s *subqueries) aggregateMisuse(f *Filter) error {
 		return nil
 	}
 	var misuse error
+	seenMisuse := false
 	wide := false
 	for _, c := range f.Conditions {
 		sub, ok := c.Value.(*Subquery)
@@ -483,12 +484,17 @@ func (s *subqueries) aggregateMisuse(f *Filter) error {
 		if in.agg != nil && in.filter != nil {
 			err = aggregateInFilter(in.filter)
 		}
-		if err != nil && (misuse != nil || wide) || in.width > 1 && misuse != nil {
+		// An aggregate subquery's result alias in its WHERE expands to an aggregate in SQLite and
+		// competes with another subquery's misuse or width error in plan order on UPDATE/DELETE.
+		aliasMisuse := in.agg != nil && in.list != nil && in.list.inWhere != nil
+		hasMisuse := err != nil || aliasMisuse
+		if hasMisuse && (seenMisuse || wide) || in.width > 1 && seenMisuse {
 			return &stmt.NotSupportedError{What: "competing subquery errors in WHERE", Offset: sub.Offset}
 		}
 		if err != nil {
 			misuse = err
 		}
+		seenMisuse = seenMisuse || hasMisuse
 		wide = wide || in.width > 1
 	}
 	return misuse

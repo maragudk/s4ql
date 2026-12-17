@@ -222,8 +222,11 @@ func (p *pair) listedPrepare(src string, s stmt.Statement, bound []any, o runner
 	if table.Raw != "" {
 		name, columns = p.columnsIn(o, table.Value)
 	}
-	corrAggFilter := (strings.HasPrefix(want, "1/1: misuse of aggregate function ") || strings.HasPrefix(want, "1/1: no such column: ")) &&
-		stmttest.CorrelatedAggregateFilter(columns, s, lookup)
+	corrAggFilter := (strings.HasPrefix(want, "1/1: misuse of aggregate function ") ||
+		strings.HasPrefix(want, "1/1: misuse of aliased aggregate ") ||
+		strings.HasPrefix(want, "1/1: no such column: ")) &&
+		(stmttest.CorrelatedAggregateFilter(columns, s, lookup) ||
+			strings.HasPrefix(want, "1/1: no such column: ") && stmttest.CorrelatedAggregateReturning(columns, s, lookup))
 	if tooBigName || aggMisuse || corrAggFilter {
 		all := slices.Concat(
 			stmttest.ArithmeticRefusals(name, columns, s, bound, p.tx != nil && p.tx.readOnly, lookup),
@@ -1341,7 +1344,7 @@ func (p *pair) listedWrite(src string, c call, s, flat stmt.Statement, terms []s
 		return fmt.Sprintf("SQLite gives %v", want.full())
 	}
 	p.y.reached(kind)
-	if r.failed == "" && w.failed == "" && hasAggregateSubquery(s) {
+	if r.failed == "" && w.failed == "" && hasAggregateSubquery(s) && (c == callExec || returns(s)) {
 		table, flatWhere := tableWhere(flat)
 		cols, indexes := p.tableOf(table.Value, o)
 		var outerAccess stmttest.Access
@@ -1354,7 +1357,7 @@ func (p *pair) listedWrite(src string, c call, s, flat stmt.Statement, terms []s
 }
 
 // reachAggregateSubquery records coverage kinds for a compared SELECT, UPDATE, or DELETE with an
-// aggregate scalar subquery, called strictly after the answer was read and compared with SQLite.
+// aggregate scalar subquery.
 func (p *pair) reachAggregateSubquery(s stmt.Statement, outerAccess stmttest.Access, columns []stmttest.TableColumn, indexes []stmttest.TableIndex, aggSubEmpty bool, o runner) {
 	if !hasAggregateSubquery(s) {
 		return

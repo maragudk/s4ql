@@ -288,7 +288,7 @@ func whereRefusals(name string, columns []TableColumn, where []stmt.Condition, s
 					continue
 				}
 				if r := listRefusals(q.Results, innerColumns, args); len(r) > 0 {
-					refusals, operands = append(refusals, r...), false
+					refusals = append(refusals, r...)
 					continue
 				}
 				cls, anyNull, numNull := aggregateSubqueryClass(res, innerColumns, args)

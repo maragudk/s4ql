@@ -1299,8 +1299,8 @@ type pair struct {
 	// read and compared with SQLite.
 	aggSubEmpty bool
 	aggSubIndex bool
-	// aggMatched is set by [pair.listedRows] on the primary instance for a compared aggregate select,
-	// for [run.listed] to record `count(*) selects: ...` buckets.
+	// aggMatched is the count of passing rows of the last compared aggregate select on the primary
+	// instance.
 	aggMatched int64
 	// ways counts the calls of [pair.bothWays], which takes the paths of the other instance in turn.
 	ways int
@@ -3356,7 +3356,7 @@ func reachChange(t testing.TB, o *oracle, s stmt.Statement, c stmttest.Call, got
 	if sel, selArgs := stmttest.SelectOf(s, args); sel != nil {
 		reachValueFirst(sel, selArgs, c, got, kind, outcome, count)
 	} else {
-		reachValueFirst(&stmt.Select{Where: where}, nil, c, got, kind, outcome, count)
+		reachValueFirst(&stmt.Select{Where: where, Subqueries: subqueriesIn(s)}, nil, c, got, kind, outcome, count)
 	}
 	if len(args) != s.Parameters() || slices.ContainsFunc(args, func(a any) bool { return refusal(a) != "" }) {
 		count(kind + " with arguments that s4ql refuses " + outcome)
