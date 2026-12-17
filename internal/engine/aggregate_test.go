@@ -833,6 +833,8 @@ func TestEngine_countMinMax(t *testing.T) {
 			{"select max(i) - min(i) from e", nil},
 			{"select max(i) - min(i) from nulls", nil},
 			{"select lower(min(s)), lower(max(s)), min(s) || ':' || max(s) from t", nil},
+			{"select max(s || s) || '!', lower(min('AB')), hex(max('cd')), hex(min(x'01ff')) from t", nil},
+			{"select max(s || s) || '!', lower(min('AB')), hex(max('cd')), hex(min(x'01ff')) from e", nil},
 			{"select lower(min(s)), hex(max(b)) from e", nil},
 			{"select hex(min(b)), hex(max(b)) from t", nil},
 			{"select min(i) = max(i), min(i) < max(i), min(i) != max(i) from t", nil},

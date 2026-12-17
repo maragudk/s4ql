@@ -2086,6 +2086,9 @@ func aggregatePlaceRefusal(p place, arg Expression) string {
 		}
 		return ""
 	}
+	if class == "text" && p != inLength {
+		return ""
+	}
 	if class == "real" && p != inLength {
 		class = "number"
 	}

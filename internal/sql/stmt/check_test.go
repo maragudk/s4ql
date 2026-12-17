@@ -1389,6 +1389,15 @@ var checkCases = []checkCase{
 	{name: "count in backticks", src: "select `count`(*) from t", err: "s4ql: not supported: name in backticks (at offset 7)"},
 	// Refusals: static type mismatches on aggregate results and unsupported positions.
 	{name: "min of text in arithmetic", src: "select min('a') + 1 from t", err: "s4ql: not supported: text in arithmetic (at offset 7)"},
+	{name: "max of text expression in concatenation", src: "select max(a || a) || 'b' from t",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 32}, Table: name("t", "t", 31), Results: []stmt.ResultColumn{
+			{Value: ex(eop(stmt.ExprConcat, 7, 25, eagg(stmt.AggMax, name("max", "max", 7), 7, 18, eop(stmt.ExprConcat, 11, 17, ec("a", 11), ec("a", 16))), ev(stmt.Text("b"), 22, 25)), 7, 25), Text: "max(a || a) || 'b'"}}}},
+	{name: "lower and hex of min of text literal", src: "select lower(min('A')), hex(max('b')), hex(min(x'01')) from t",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 61}, Table: name("t", "t", 60), Results: []stmt.ResultColumn{
+			{Value: ex(ecall(stmt.FuncLower, 7, 22, eagg(stmt.AggMin, name("min", "min", 13), 13, 21, ev(stmt.Text("A"), 17, 20))), 7, 22), Text: "lower(min('A'))"},
+			{Value: ex(ecall(stmt.FuncHex, 24, 37, eagg(stmt.AggMax, name("max", "max", 28), 28, 36, ev(stmt.Text("b"), 32, 35))), 24, 37), Text: "hex(max('b'))"},
+			{Value: ex(ecall(stmt.FuncHex, 39, 54, eagg(stmt.AggMin, name("min", "min", 43), 43, 53, ev(stmt.Blob{0x01}, 47, 52))), 39, 54), Text: "hex(min(x'01'))"}}}},
+	{name: "max of text expression concatenated with number", src: "select max(a || a) || 0 from t", err: "s4ql: not supported: number in a concatenation (at offset 22)"},
 	{name: "max of blob in arithmetic", src: "select max(x'01') + 1 from t", err: "s4ql: not supported: blob in arithmetic (at offset 7)"},
 	{name: "min of NULL in arithmetic", src: "select min(null) + 1 from t", err: "s4ql: not supported: NULL in arithmetic (at offset 7)"},
 	{name: "min of number in concatenation", src: "select min(1) || 'a' from t", err: "s4ql: not supported: number in a concatenation (at offset 7)"},
