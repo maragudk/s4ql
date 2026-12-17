@@ -762,14 +762,16 @@
 3	reached: update with randomblob in WHERE: ok
 7	reached: delete with randomblob in WHERE: ok
 # count(*) selects, aggregate misuse, and refused aggregate texts, each a third of its total on
-# 2026-12-16.
-21	reached: count(*): ok, 0 rows on an empty table
+# 2026-12-16; two count(*) bucket floors lowered on 2026-12-17 when the aggregates profile expanded
+# to also generate count(x), min(x), max(x), expressions over aggregates, and aggregate scalar
+# subqueries.
+10	reached: count(*): ok, 0 rows on an empty table
 16	reached: count(*): ok, 0 rows with WHERE filtering all rows
 3	reached: count(*): ok, some rows
 7	reached: count(*): ok, all rows without WHERE
-4	reached: count(*): ok, all rows with WHERE
+2	reached: count(*): ok, all rows with WHERE
 23	reached: count(*): by full table scan
-4	reached: count(*): by primary key get
+7	reached: count(*): by primary key get
 10	reached: count(*): by primary key range
 2	reached: count(*): by index equality
 2	reached: count(*): by index range
@@ -789,3 +791,46 @@
 2	reached: count(*): refused for second aggregate in WHERE
 3	reached: aggregate misuse in non-aggregate statement: misuse of aggregate function
 24	reached: text with aggregate that s4ql does not support
+# count(x), min(x), max(x), expressions over aggregates, values beside them, aggregate scalar
+# subqueries, and their refusals and misuse, each a third of its total on 2026-12-17.
+3	reached: aggregates: count(x) integer
+3	reached: aggregates: count(x) real
+6	reached: aggregates: count(x) text
+3	reached: aggregates: count(x) blob
+5	reached: aggregates: min(x) integer
+3	reached: aggregates: min(x) real
+6	reached: aggregates: min(x) text
+5	reached: aggregates: min(x) blob
+5	reached: aggregates: max(x) integer
+1	reached: aggregates: max(x) real
+5	reached: aggregates: max(x) text
+4	reached: aggregates: max(x) blob
+1	reached: aggregates: count(x) with NULL left out
+4	reached: aggregates: count(x) all NULL
+26	reached: aggregates: count(x) no rows
+3	reached: aggregates: min(x) with NULL left out
+2	reached: aggregates: min(x) all NULL
+28	reached: aggregates: min(x) no rows
+1	reached: aggregates: max(x) with NULL left out
+2	reached: aggregates: max(x) all NULL
+22	reached: aggregates: max(x) no rows
+3	reached: aggregates: min/max winner first
+3	reached: aggregates: min/max winner in the middle
+4	reached: aggregates: min/max winner last
+7	reached: aggregates: min/max tie at winner
+66	reached: aggregates: expression over results
+21	reached: aggregates: value beside aggregate
+35	reached: aggregates: repeated aggregate
+6	reached: aggregates: evaluation error in argument
+9	reached: aggregates: evaluation error over results
+26	reached: aggregates: subquery in SELECT
+10	reached: aggregates: subquery in UPDATE
+5	reached: aggregates: subquery in DELETE
+22	reached: aggregates: subquery with empty inner result
+4	reached: aggregates: subquery with index used by outer access
+18	reached: aggregates: ok in a write transaction after its own writes
+7	reached: aggregates: subquery in a write transaction after its own writes
+3	reached: aggregates: refused for real expression in min or max
+2	reached: aggregates: refused for competing subquery errors in WHERE
+4	reached: aggregates: SQLite misuse of aliased aggregate
+6	reached: aggregates: SQLite nested aggregate misuse

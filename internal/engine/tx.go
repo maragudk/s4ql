@@ -462,9 +462,9 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	planted.operandsReversed, planted.excludedNoDefault, planted.randomOnce = c.e.bugs.operandsReversed, c.e.bugs.excludedNoDefault, c.e.bugs.randomOnce
 	order := c.e.order(p)
 	how := c.e.reading(false)
-	if c.e.bugs.outsideTx {
-		// The planted bug: the subqueries read the newest state that is committed, on a reader of their
-		// own, without the changes of the transaction.
+	if c.e.bugs.outsideTx || c.e.bugs.aggSubqueryOutsideTx {
+		// The planted bug: subqueries (or aggregate subqueries) read the newest committed state on a
+		// reader of their own, without the changes of the transaction.
 		rd, err := c.e.db.reader(ctx)
 		if err != nil {
 			return Result{}, nil, err
@@ -474,7 +474,13 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 		if err != nil {
 			return Result{}, nil, err
 		}
-		how.outside = rt
+		defer func() { _ = rt.end(ctx) }()
+		if c.e.bugs.outsideTx {
+			how.outside = rt
+		}
+		if c.e.bugs.aggSubqueryOutsideTx {
+			how.aggSubOutside = rt
+		}
 	}
 	s, err := buildSink(ctx, w, p, args, planted, c.e.db.lengthLimit(), r.moment.env(), how)
 	if err != nil {
@@ -546,6 +552,23 @@ func (c *Conn) queryIn(ctx context.Context, r *report, q *Query, args []*s4qlpb.
 		}
 		rd = rt
 		endTx = outsideRead{r: or, rt: rt}
+	}
+	if c.e.bugs.aggSubqueryOutsideTx && t.write != nil {
+		// The planted bug: aggregate scalar subqueries in a write transaction read committed state
+		// on a fresh reader, missing the transaction's own writes.
+		or, err := c.e.db.reader(ctx)
+		if err != nil {
+			r.end(ctx, err)
+			return nil, err
+		}
+		defer func() { _ = or.close(ctx) }()
+		rt, err := or.read(ctx)
+		if err != nil {
+			r.end(ctx, err)
+			return nil, err
+		}
+		defer func() { _ = rt.end(ctx) }()
+		how.aggSubOutside = rt
 	}
 	built := false
 	defer func() {

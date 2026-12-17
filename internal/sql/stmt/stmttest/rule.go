@@ -562,7 +562,7 @@ func HasExpression(s stmt.Statement) bool {
 		return true
 	}
 	for _, q := range subqueries {
-		if slices.ContainsFunc(q.Where, conditionExpressed) {
+		if q.HasAggregate() || slices.ContainsFunc(q.Where, conditionExpressed) {
 			return true
 		}
 	}

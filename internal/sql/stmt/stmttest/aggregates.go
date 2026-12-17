@@ -1,58 +1,159 @@
 package stmttest
 
 import (
+	"bytes"
+	"cmp"
+	"fmt"
+	"math"
+	"math/big"
 	"slices"
 	"strings"
 
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
-// The aggregates of the piece of work aggregates: count(*) selects (alone and repeated, with and
-// without aliases, over every generated WHERE form including EXISTS; IN and NOT IN are not
-// generated yet, as docs/todo/in-list.md records), aggregate misuse faults in WHERE and SET, and
-// the refused forms of [AggregateRefused]. Every draw of the generator is from
-// [Sequence.rAggregates].
+// The aggregates of the piece of work aggregates: count(*), count(x), min(x), and max(x) selects
+// (over columns of every class and generated expressions, constants, and parameters; repeated
+// aggregates, expressions over aggregates, and values including EXISTS beside them; over every
+// generated WHERE form — IN and NOT IN are not generated yet, as docs/todo/in-list.md records),
+// aggregate scalar subqueries in the WHERE of SELECT, UPDATE, and DELETE, rich values for min and
+// max, nested and misused aggregate faults, bind-time refusals, and the statement-pass refused
+// forms of [AggregateRefused]. Every draw of the generator is from [Sequence.rAggregates].
 
 // AggregateRefused are texts that the statement pass refuses for their aggregate, each with the
 // name of a table for %[1]v and of a column for %[2]v where the text uses them.
 var AggregateRefused = []string{
-	"select count(*), * from %[1]v",                                                       // * beside an aggregate
-	"select *, count(*) from %[1]v",                                                       // * beside an aggregate
-	"select %[2]v, count(*) from %[1]v",                                                   // column beside an aggregate
-	"select count(*), %[2]v + 1 from %[1]v",                                               // column beside an aggregate
-	"select count() from %[1]v",                                                           // count without *
-	"select count(distinct %[2]v) from %[1]v",                                             // DISTINCT or ALL
-	"select distinct count(*) from %[1]v",                                                 // DISTINCT or ALL
-	"select count(*) filter (where %[2]v is not null) from %[1]v",                         // FILTER clause
-	"select count(*) over () from %[1]v",                                                  // OVER clause
-	"select sum(%[2]v) from %[1]v",                                                        // aggregate other than count, min, or max
-	"select avg(%[2]v) from %[1]v",                                                        // aggregate other than count, min, or max
-	"select total(%[2]v) from %[1]v",                                                      // aggregate other than count, min, or max
-	"select group_concat(%[2]v) from %[1]v",                                               // aggregate other than count, min, or max
-	"select * from %[1]v where exists (select count(*) from %[1]v)",                       // aggregate in a subquery
-	"select * from %[1]v where %[2]v = (select %[2]v from %[1]v where count(*) > 0)",      // aggregate in a subquery
-	"select * from %[1]v where exists (select * from %[1]v where count(*) > 0)",           // aggregate in a subquery
-	"select count(*)",                                                                     // aggregate without FROM
-	"select count(*) from %[1]v order by %[2]v",                                           // ORDER BY with an aggregate
-	"select count(*) as n from %[1]v order by n",                                          // ORDER BY with an aggregate
-	"select count(*) from %[1]v limit 1",                                                  // LIMIT with an aggregate
-	"select count(*) from %[1]v group by %[2]v",                                           // GROUP BY clause
-	"select count(*) from %[1]v having count(*) > 0",                                      // HAVING clause
-	"insert into %[1]v (%[2]v) values (count(*))",                                         // function call
-	"delete from %[1]v returning count(*)",                                                // result column other than a column or *
-	"create table %[1]v (%[2]v int primary key default (count(*))) strict, without rowid", // function call
-	"select (count(*)) from %[1]v",                                                        // parentheses
+	"select count(*), * from %[1]v",                                                          // * beside an aggregate
+	"select *, count(*) from %[1]v",                                                          // * beside an aggregate
+	"select %[2]v, count(*) from %[1]v",                                                      // column beside an aggregate
+	"select count(*), %[2]v + 1 from %[1]v",                                                  // column beside an aggregate
+	"select min(%[2]v) + %[2]v from %[1]v",                                                   // column beside an aggregate
+	"select %[2]v = max(%[2]v) from %[1]v",                                                   // column beside an aggregate
+	"select count() from %[1]v",                                                              // count without *
+	"select count(%[2]v, %[2]v) from %[1]v",                                                  // wrong number of arguments
+	"select count(distinct %[2]v) from %[1]v",                                                // DISTINCT or ALL
+	"select distinct count(*) from %[1]v",                                                    // DISTINCT or ALL
+	"select min(all %[2]v) from %[1]v",                                                       // DISTINCT or ALL
+	"select count(*) filter (where %[2]v is not null) from %[1]v",                            // FILTER clause
+	"select count(*) over () from %[1]v",                                                     // OVER clause
+	"select sum(%[2]v) from %[1]v",                                                           // aggregate other than count, min, or max
+	"select avg(%[2]v) from %[1]v",                                                           // aggregate other than count, min, or max
+	"select total(%[2]v) from %[1]v",                                                         // aggregate other than count, min, or max
+	"select group_concat(%[2]v) from %[1]v",                                                  // aggregate other than count, min, or max
+	"select string_agg(%[2]v, ',') from %[1]v",                                               // aggregate other than count, min, or max
+	"select * from %[1]v where exists (select count(*) from %[1]v)",                          // aggregate in a subquery
+	"select * from %[1]v where %[2]v = (select %[2]v from %[1]v where count(*) > 0)",         // aggregate in a subquery
+	"select * from %[1]v where exists (select * from %[1]v where count(*) > 0)",              // aggregate in a subquery
+	"select * from %[1]v where (select count(*) from %[1]v) > 0",                             // value compared with a value
+	"select * from %[1]v where %[2]v = (select count(*) from %[1]v order by %[2]v)",          // ORDER BY with an aggregate
+	"select * from %[1]v where %[2]v = (select max(%[2]v) from %[1]v limit 1)",               // LIMIT with an aggregate
+	"select count(*)",                                                                        // aggregate without FROM
+	"select min(1)",                                                                          // aggregate without FROM
+	"select max('a')",                                                                        // aggregate without FROM
+	"select count(*) from %[1]v order by %[2]v",                                              // ORDER BY with an aggregate
+	"select count(*) as n from %[1]v order by n",                                             // ORDER BY with an aggregate
+	"select count(*) from %[1]v limit 1",                                                     // LIMIT with an aggregate
+	"select count(*) from %[1]v group by %[2]v",                                              // GROUP BY clause
+	"select count(*) from %[1]v having count(*) > 0",                                         // HAVING clause
+	"insert into %[1]v (%[2]v) values (count(*))",                                            // function call
+	"delete from %[1]v returning count(*)",                                                   // result column other than a column or *
+	"create table %[1]v (%[2]v int primary key default (count(*))) strict, without rowid",    // function call
+	"create table %[1]v (%[2]v int primary key default (min(1))) strict, without rowid",      // function other than lower, hex, strftime, or randomblob
+	"select (count(*)) from %[1]v",                                                           // parentheses
+	"select min((%[2]v)) from %[1]v",                                                         // parentheses
+	"select min(randomblob(4)), min(randomblob(4)) from %[1]v",                               // duplicate aggregate with randomblob
+	"select count(randomblob(2)) + count(randomblob(2)) from %[1]v",                          // duplicate aggregate with randomblob
+	"select max(hex(randomblob(2))), max(hex(randomblob(2))) from %[1]v",                     // duplicate aggregate with randomblob
+	"select min(%[2]v) from %[1]v where count(*) > 0 and max(%[2]v) is not null",             // second aggregate in WHERE
+	"select min('a') + 1 from %[1]v",                                                         // text in arithmetic
+	"select count(*) || 'a' from %[1]v",                                                      // number in a concatenation
+	"select max(x'01') + 1 from %[1]v",                                                       // blob in arithmetic
+	"select lower(min(1)) from %[1]v",                                                        // number in a call of lower
+	"select randomblob(max(1.5)) from %[1]v",                                                 // real as the length of randomblob
+	"select count(%[2]v = 1) from %[1]v",                                                     // comparison as an operand
+	"select min(exists (select * from %[1]v)) from %[1]v",                                    // EXISTS as an operand
+}
+
+// aggregateNode builds the expression tree of count(*), count(arg), min(arg), or max(arg) with
+// optional raw function name raw.
+func aggregateNode(agg stmt.Aggregate, raw string, arg ...stmt.Expression) stmt.Expression {
+	return stmt.Expression{Kind: stmt.ExprAggregate, Aggregate: agg, Name: stmt.Name{Raw: raw}, Operands: arg}
 }
 
 // countStarNode is the expression tree of count(*) with optional raw function name raw.
 func countStarNode(raw string) stmt.Expression {
-	return stmt.Expression{Kind: stmt.ExprAggregate, Aggregate: stmt.AggCountStar, Name: stmt.Name{Raw: raw}}
+	return aggregateNode(stmt.AggCountStar, raw)
+}
+
+// aggTerm tracks a generated aggregate expression along with its class and whether it calls
+// randomblob, so outer expressions over aggregates stay type-consistent and never accidentally
+// duplicate an aggregate with randomblob.
+type aggTerm struct {
+	expr   stmt.Expression
+	class  string
+	random bool
+}
+
+// aggregateInsertValue draws a value of column c's type tailored for min and max: NULL (for
+// nullable columns), ties, negative numbers, extreme 64-bit integers, integers beyond 2^53 beside
+// reals, 0.0, empty text and blobs, text differing only in case or after a common prefix, and
+// shorter-but-lexicographically-greater text and blobs.
+func (q *Sequence) aggregateInsertValue(r Rand, c stmt.Column) stmt.Value {
+	if !c.PrimaryKey && !c.NotNull && r.IntN(5) < 2 {
+		return stmt.Null{}
+	}
+	switch c.Type {
+	case stmt.TypeInt, stmt.TypeInteger:
+		ints := []int64{
+			0, 1, -1, 2, -2, 10, -10, 100, -100,
+			math.MinInt64, math.MinInt64 + 1, math.MaxInt64 - 1, math.MaxInt64,
+			9007199254740992, 9007199254740993, 9007199254740994, -9007199254740993,
+		}
+		return stmt.Integer(ints[r.IntN(len(ints))])
+	case stmt.TypeReal:
+		reals := []float64{
+			0.0, math.Copysign(0, -1), 1.0, -1.0, 1.5, -1.5, 10.5, -10.5,
+			9007199254740992.0, 9007199254740994.0, -9007199254740992.0,
+			1e-308, -1e-308, 1e308, -1e308,
+		}
+		return stmt.Real(reals[r.IntN(len(reals))])
+	case stmt.TypeText:
+		texts := []string{
+			"", "a", "A", "b", "B", "aa", "aA", "Aa", "AA", "ab", "aB", "ba",
+			"prefix_a", "prefix_A", "prefix_b", "prefix_aa", "é", "É", "été", "ÉTÉ",
+		}
+		return stmt.Text(texts[r.IntN(len(texts))])
+	case stmt.TypeBlob:
+		blobs := [][]byte{
+			{}, {0x00}, {0x00, 0x00}, {0x01}, {0x01, 0x00}, {0x01, 0xff},
+			{0x02}, {0x02, 0x00}, {0xff}, {0xfe, 0xff},
+		}
+		return stmt.Blob(slices.Clone(blobs[r.IntN(len(blobs))]))
+	}
+	return q.valueOf(r, c.Type)
+}
+
+// rebuildTextEdges recomputes [Sequence.textEdges] from [Sequence.setEdges] and
+// [Sequence.whereEdges] after a hook replaces a SET assignment or a WHERE slice.
+func (q *Sequence) rebuildTextEdges() {
+	q.textEdges = nil
+	for _, e := range q.setEdges {
+		if e.Length > 0 {
+			q.wroteEdge(e.Function, e.Length)
+		}
+	}
+	for _, e := range q.whereEdges {
+		if e.Length > 0 {
+			q.wroteEdge(e.Function, e.Length)
+		}
+	}
 }
 
 // aggregateHooks wrap the hooks of the select list, WHERE, UPDATE, DELETE, and ORDER BY so that
-// [Profile.Aggregates] selects in four are count(*) selects over every generated WHERE form
-// (including EXISTS; IN and NOT IN are not generated yet), without ORDER BY or LIMIT, and with
-// occasional alias-in-WHERE and aggregate-misuse faults.
+// [Profile.Aggregates] selects in four are aggregate selects over every generated WHERE form
+// (including EXISTS and aggregate scalar subqueries; IN and NOT IN are not generated yet), without
+// ORDER BY or LIMIT, non-aggregate SELECT, UPDATE, and DELETE also receive aggregate scalar
+// subqueries in WHERE, and occasional alias-in-WHERE, nested, and aggregate-misuse faults appear.
 func (q *Sequence) aggregateHooks() {
 	results, where, update, del, order := q.g.Results, q.g.Where, q.g.Update, q.g.Delete, q.g.Order
 	q.g.Results = func(table stmt.Name) ([]stmt.ResultColumn, bool) {
@@ -67,6 +168,9 @@ func (q *Sequence) aggregateHooks() {
 	q.g.Where = func(table stmt.Name) []stmt.Condition {
 		cs := where(table)
 		if !q.aggregated {
+			if q.rAggregates.IntN(3) == 0 {
+				cs = q.withAggregateSubquery(q.rAggregates, table, cs, false)
+			}
 			if q.fault(q.rAggregates, areaAggregates, 24) {
 				cs = q.misusedAggregateWhere(q.rAggregates, table, cs, false)
 			}
@@ -77,22 +181,17 @@ func (q *Sequence) aggregateHooks() {
 	q.g.Update = func(table stmt.Name) ([]stmt.Assignment, []stmt.Condition) {
 		set, cs := update(table)
 		q.aggregated, q.listed = false, nil
+		if q.rAggregates.IntN(3) == 0 {
+			cs = q.withAggregateSubquery(q.rAggregates, table, cs, true)
+		}
 		if q.fault(q.rAggregates, areaAggregates, 24) {
 			if q.rAggregates.IntN(2) == 0 && len(set) > 0 {
 				set = slices.Clone(set)
 				idx := q.rAggregates.IntN(len(set))
-				set[idx].Value = stmt.Term{Expression: countStarNode("")}
+				set[idx].Value = stmt.Term{Expression: q.misusedAggregateExpr(q.rAggregates, q.shapeOf(table), "")}
 				if idx < len(q.setEdges) && q.setEdges[idx].Length > 0 {
 					q.setEdges[idx] = TextEdge{}
-					q.textEdges = nil
-					for _, e := range q.setEdges {
-						if e.Length > 0 {
-							q.wroteEdge(e.Function, e.Length)
-						}
-					}
-					for _, e := range q.whereEdges {
-						q.wroteEdge(e.Function, e.Length)
-					}
+					q.rebuildTextEdges()
 				}
 			} else {
 				cs = q.misusedAggregateWhere(q.rAggregates, table, cs, false)
@@ -103,6 +202,9 @@ func (q *Sequence) aggregateHooks() {
 	q.g.Delete = func(table stmt.Name) []stmt.Condition {
 		q.aggregated, q.listed = false, nil
 		cs := del(table)
+		if q.rAggregates.IntN(3) == 0 {
+			cs = q.withAggregateSubquery(q.rAggregates, table, cs, true)
+		}
 		if q.fault(q.rAggregates, areaAggregates, 24) {
 			cs = q.misusedAggregateWhere(q.rAggregates, table, cs, false)
 		}
@@ -118,9 +220,10 @@ func (q *Sequence) aggregateHooks() {
 	}
 }
 
-// aggregateResults gives the select list of a count(*) select of table for [Profile.Aggregates]
-// selects in four, and nil otherwise: one count(*) half the time and two or three half the time,
-// each with an alias one time in two.
+// aggregateResults gives the select list of an aggregate select of table for [Profile.Aggregates]
+// selects in four, and nil otherwise: one to four result columns combining count(*), count(x),
+// min(x), max(x), repeated aggregates, expressions over aggregates, values (and EXISTS) beside
+// them, and occasional nested-aggregate or bind-time refusal faults.
 func (q *Sequence) aggregateResults(table stmt.Name) []stmt.ResultColumn {
 	r, p := q.rAggregates, q.profile
 	q.aggregated = false
@@ -130,12 +233,47 @@ func (q *Sequence) aggregateResults(table stmt.Name) []stmt.ResultColumn {
 	q.aggregated = true
 	shape := q.shapeOf(table)
 	n := 1
-	if r.IntN(2) == 0 {
-		n = 2 + r.IntN(2)
+	if r.IntN(3) != 0 {
+		n = 2 + r.IntN(3)
 	}
 	list := make([]stmt.ResultColumn, 0, n)
-	for range n {
-		rc := stmt.ResultColumn{Value: stmt.Term{Expression: countStarNode("")}}
+	var terms []aggTerm
+	hasRandom := false
+	mustAgg := r.IntN(n)
+	for i := range n {
+		var term stmt.Term
+		switch k := r.IntN(16); {
+		case i != mustAgg && k < 3:
+			// A value without a bare column beside an aggregate (literal/?, constant expression, or EXISTS).
+			term = q.besideAggregateValue(r, table)
+		case len(terms) > 0 && k < 5 && slices.ContainsFunc(terms, func(t aggTerm) bool { return !t.random }):
+			// Repeat an earlier non-randomblob aggregate directly or inside an outer expression.
+			var prev aggTerm
+			for {
+				if t := terms[r.IntN(len(terms))]; !t.random {
+					prev = t
+					break
+				}
+			}
+			if r.IntN(2) == 0 {
+				term = stmt.Term{Expression: prev.expr}
+			} else {
+				term = stmt.Term{Expression: q.exprOverAggregates(r, table, shape, prev, terms)}
+			}
+		case k < 10:
+			// A plain aggregate: count(*), count(x), min(x), or max(x).
+			t := q.singleAggregate(r, table, shape, true, !hasRandom)
+			hasRandom = hasRandom || t.random
+			terms = append(terms, t)
+			term = stmt.Term{Expression: t.expr}
+		default:
+			// An expression over one or more aggregates (arithmetic, text, comparison, IS NULL, randomblob).
+			base := q.singleAggregate(r, table, shape, false, !hasRandom)
+			hasRandom = hasRandom || base.random
+			terms = append(terms, base)
+			term = stmt.Term{Expression: q.exprOverAggregates(r, table, shape, base, terms)}
+		}
+		rc := stmt.ResultColumn{Value: term}
 		if r.IntN(2) == 0 {
 			rc.Alias.Raw = q.aggregateAlias(r, shape, list)
 		}
@@ -145,7 +283,381 @@ func (q *Sequence) aggregateResults(table stmt.Name) []stmt.ResultColumn {
 	return list
 }
 
-// aggregateAlias draws an alias for a count(*) result column of shape after list: a name over
+// singleAggregate builds one count(*), count(x), min(x), or max(x) expression over table's shape.
+// When allowFault is true, it occasionally draws a nested aggregate, missing column, or real
+// expression in min/max fault. When allowRandom is false, randomblob arguments are avoided so a
+// select list does not accidentally duplicate an aggregate with randomblob.
+func (q *Sequence) singleAggregate(r Rand, table stmt.Name, shape []stmt.Column, allowFault, allowRandom bool) aggTerm {
+	if allowFault && q.fault(r, areaAggregates, 36) {
+		// Nested aggregate: SQLite prepare-time `misuse of aggregate function <Name>()`.
+		outer := []stmt.Aggregate{stmt.AggCount, stmt.AggMin, stmt.AggMax}[r.IntN(3)]
+		inner := q.misusedAggregateExpr(r, shape, "")
+		return aggTerm{expr: aggregateNode(outer, "", inner), class: classInteger}
+	}
+	agg := []stmt.Aggregate{stmt.AggCountStar, stmt.AggCount, stmt.AggMin, stmt.AggMax}[r.IntN(4)]
+	if agg == stmt.AggCountStar {
+		return aggTerm{expr: countStarNode(""), class: classInteger}
+	}
+	arg, class, random := q.aggregateArg(r, table, shape, agg, allowFault, allowRandom)
+	outClass := class
+	if agg == stmt.AggCount {
+		outClass = classInteger
+	}
+	return aggTerm{expr: aggregateNode(agg, "", arg), class: outClass, random: random}
+}
+
+// aggregateArg builds the argument expression of count(x), min(x), or max(x) over table's shape,
+// returning the expression, its class, and whether it calls randomblob.
+func (q *Sequence) aggregateArg(r Rand, table stmt.Name, shape []stmt.Column, agg stmt.Aggregate, allowFault, allowRandom bool) (stmt.Expression, string, bool) {
+	if allowFault && q.fault(r, areaAggregates, 48) {
+		return columnNode(q.missing(r, shape)), classInteger, false
+	}
+	n := 16
+	if !allowRandom {
+		n = 15
+	}
+	switch k := r.IntN(n); {
+	case k < 7:
+		// A bare column of any class of shape, preferring nullable columns half the time so
+		// count(x), min(x), and max(x) regularly see NULL alongside non-NULL values.
+		var nullable []stmt.Column
+		for _, c := range shape {
+			if !c.PrimaryKey && !c.NotNull {
+				nullable = append(nullable, c)
+			}
+		}
+		var c stmt.Column
+		if len(nullable) > 0 && r.IntN(2) == 0 {
+			c = nullable[r.IntN(len(nullable))]
+		} else {
+			c = shape[r.IntN(len(shape))]
+		}
+		return columnNode(q.spell(r, c.Name.Value)), classOf(&c, nil), false
+	case k < 10:
+		// A constant literal or parameter of any type (including NULL, 0.0, extreme ints, case/prefix text, blobs).
+		if r.IntN(3) == 0 {
+			return valueNode(stmt.Null{}), "null", false
+		}
+		typ := Types[1+r.IntN(len(Types)-1)]
+		v := q.aggregateInsertValue(r, stmt.Column{Type: typ, PrimaryKey: true})
+		return valueNode(v), ArgumentClass(Argument(v)), false
+	case k < 13:
+		// An arithmetic expression (column or constant, occasionally failing with overflow/div0/non-finite,
+		// or a per-row real expression in min/max as a bind-time refusal fault).
+		return q.aggregateArithArg(r, table, shape, agg, allowFault)
+	case k < 15:
+		// A text expression (lower, ||, hex, or near-limit concat/hex for ErrTooLong).
+		return q.aggregateTextArg(r, shape)
+	default:
+		// randomblob (valid small length, failing length <= 0 or NULL via ?, or near-limit length).
+		return q.aggregateRandomArg(r, shape)
+	}
+}
+
+// aggregateArithArg builds an arithmetic argument for count(x), min(x), or max(x). For min/max,
+// per-row real expressions are only drawn as an intentional bind-time refusal fault; for count(x)
+// they are valid and drawn freely.
+func (q *Sequence) aggregateArithArg(r Rand, table stmt.Name, shape []stmt.Column, agg stmt.Aggregate, allowFault bool) (stmt.Expression, string, bool) {
+	ints := q.columnsOf(shape, classInteger)
+	reals := q.columnsOf(shape, classReal)
+	if allowFault && (agg == stmt.AggMin || agg == stmt.AggMax) && len(reals) > 0 && q.fault(r, areaAggregates, 10) {
+		// Per-row real expression in min or max: bind-time refusal `real expression in min or max`.
+		c := reals[r.IntN(len(reals))]
+		x := columnNode(q.spell(r, c.Name.Value))
+		return operatorNode(stmt.ExprAdd, x, valueNode(stmt.Real(1.5))), classReal, false
+	}
+	if agg == stmt.AggCount && len(reals) > 0 && r.IntN(3) == 0 {
+		c := reals[r.IntN(len(reals))]
+		raw := q.spell(r, c.Name.Value)
+		if r.IntN(3) == 0 {
+			return q.failing(r, shape, classReal, raw), classReal, false
+		}
+		return operatorNode(stmt.ExprAdd, columnNode(raw), valueNode(stmt.Real(1.5))), classReal, false
+	}
+	if len(ints) > 0 && r.IntN(4) != 0 {
+		c := ints[r.IntN(len(ints))]
+		raw := q.spell(r, c.Name.Value)
+		x := columnNode(raw)
+		switch r.IntN(6) {
+		case 0:
+			return q.failing(r, shape, classInteger, raw), classInteger, false
+		case 1:
+			if e, ok := q.divisionAtRow(r, table, c); ok {
+				return e, classInteger, false
+			}
+			return operatorNode(stmt.ExprAdd, x, valueNode(stmt.Integer(1))), classInteger, false
+		case 2:
+			return operatorNode(stmt.ExprNegate, x), classInteger, false
+		case 3:
+			return operatorNode(stmt.ExprAdd, x, valueNode(q.small(r, classInteger))), classInteger, false
+		case 4:
+			return operatorNode(stmt.ExprSubtract, x, valueNode(q.small(r, classInteger))), classInteger, false
+		default:
+			return operatorNode(stmt.ExprMultiply, x, valueNode(stmt.Integer(2))), classInteger, false
+		}
+	}
+	// Constant arithmetic expression (valid also for real in min/max, since it is not per-row).
+	class := []string{classInteger, classReal}[r.IntN(2)]
+	if r.IntN(4) == 0 {
+		return q.failingConstant(r, class), class, false
+	}
+	if class == classReal && r.IntN(3) == 0 {
+		return operatorNode(stmt.ExprMultiply, valueNode(stmt.Real(0.0)), valueNode(stmt.Integer(-1))), classReal, false
+	}
+	return q.constantOf(r, q.small(r, class), class), class, false
+}
+
+// aggregateTextArg builds a text expression argument (lower, ||, hex, or near-limit concat/hex)
+// without recording into [Sequence.textEdges].
+func (q *Sequence) aggregateTextArg(r Rand, shape []stmt.Column) (stmt.Expression, string, bool) {
+	texts := q.columnsOf(shape, classText)
+	blobs := q.columnsOf(shape, classBlob)
+	piece := valueNode(stmt.Text([]string{"a", "A", "_x", "é", ""}[r.IntN(5)]))
+	switch {
+	case len(blobs) > 0 && r.IntN(4) == 0:
+		c := blobs[r.IntN(len(blobs))]
+		return hexNode(columnNode(q.spell(r, c.Name.Value))), classText, false
+	case len(texts) > 0 && r.IntN(4) != 0:
+		c := texts[r.IntN(len(texts))]
+		x := columnNode(q.spell(r, c.Name.Value))
+		switch r.IntN(5) {
+		case 0:
+			return lowerNode(x), classText, false
+		case 1:
+			return concatNode(x, piece), classText, false
+		case 2:
+			return concatNode(piece, lowerNode(x)), classText, false
+		case 3:
+			return hexNode(x), classText, false
+		default:
+			// Near LengthLimit concatenation to exercise ErrTooLong in an aggregate argument.
+			return concatNode(x, valueNode(stmt.Text(strings.Repeat("z", LengthLimit)))), classText, false
+		}
+	}
+	if r.IntN(2) == 0 {
+		return lowerNode(piece), classText, false
+	}
+	return concatNode(piece, valueNode(stmt.Text("B"))), classText, false
+}
+
+// aggregateRandomArg builds a safe randomblob expression for an aggregate argument, never using a
+// column value as a raw length so neither SQLite nor s4ql allocates an unbounded blob.
+func (q *Sequence) aggregateRandomArg(r Rand, shape []stmt.Column) (stmt.Expression, string, bool) {
+	var length stmt.Expression
+	switch r.IntN(5) {
+	case 0, 1:
+		length = integerNode([]int64{1, 2, 4, 8}[r.IntN(4)])
+	case 2:
+		// Zero or negative length expression: fails with ErrRandomLength.
+		n := int64(1 + r.IntN(3))
+		length = operatorNode(stmt.ExprSubtract, integerNode(n), integerNode(n+int64(r.IntN(2))))
+	case 3:
+		// Per-row zero length when an integer column exists: fails with ErrRandomLength only when a row passes.
+		if ints := q.columnsOf(shape, classInteger); len(ints) > 0 {
+			col := columnNode(q.spell(r, ints[r.IntN(len(ints))].Name.Value))
+			length = operatorNode(stmt.ExprSubtract, col, col)
+		} else {
+			length = valueNode(stmt.Null{})
+		}
+	default:
+		// Near LengthLimit.
+		length = integerNode(int64(LengthLimit + r.IntN(2)))
+	}
+	if r.IntN(3) == 0 {
+		return hexNode(randomblobNode(length)), classText, true
+	}
+	return randomblobNode(length), classBlob, true
+}
+
+// exprOverAggregates builds an outer select-list expression over base (and optionally a second
+// aggregate or an earlier term in prev), covering arithmetic, text, randomblob, comparisons,
+// IS NULL / IS NOT NULL, evaluation errors over aggregate results, and occasional bind-time type
+// refusals.
+func (q *Sequence) exprOverAggregates(r Rand, table stmt.Name, shape []stmt.Column, base aggTerm, prev []aggTerm) stmt.Expression {
+	// Occasional type refusal over a bare-column min/max aggregate whose declared column type is
+	// checked against the outer operator once bound against the table schema.
+	if (base.expr.Aggregate == stmt.AggMin || base.expr.Aggregate == stmt.AggMax) && len(base.expr.Operands) == 1 && base.expr.Operands[0].Kind == stmt.ExprColumn && q.fault(r, areaAggregates, 16) {
+		switch base.class {
+		case classText:
+			return operatorNode(stmt.ExprAdd, base.expr, valueNode(stmt.Integer(1)))
+		case classBlob:
+			if r.IntN(2) == 0 {
+				return operatorNode(stmt.ExprAdd, base.expr, valueNode(stmt.Integer(1)))
+			}
+			return lowerNode(base.expr)
+		case classInteger:
+			if r.IntN(2) == 0 {
+				return concatNode(base.expr, valueNode(stmt.Text("x")))
+			}
+			return hexNode(base.expr)
+		case classReal:
+			if r.IntN(2) == 0 {
+				return randomblobNode(base.expr)
+			}
+			return stmt.Expression{Kind: stmt.ExprCompare, Operator: stmt.OpEqual, Operands: []stmt.Expression{base.expr, countStarNode("")}}
+		}
+	}
+
+	// IS NULL / IS NOT NULL over any aggregate.
+	if r.IntN(7) == 0 {
+		op := []stmt.Operator{stmt.OpIsNull, stmt.OpIsNotNull}[r.IntN(2)]
+		return stmt.Expression{Kind: stmt.ExprIsNull, Operator: op, Operands: []stmt.Expression{base.expr}}
+	}
+
+	// Find or create a second aggregate of the same class (never duplicating randomblob).
+	second := func(wantClass string) stmt.Expression {
+		for _, t := range prev {
+			if t.class == wantClass && !t.random && r.IntN(2) == 0 {
+				return t.expr
+			}
+		}
+		if wantClass == classInteger && r.IntN(2) == 0 {
+			return countStarNode("")
+		}
+		if cols := q.columnsOf(shape, wantClass); len(cols) > 0 {
+			c := cols[r.IntN(len(cols))]
+			agg := []stmt.Aggregate{stmt.AggMin, stmt.AggMax}[r.IntN(2)]
+			if wantClass == classInteger && r.IntN(3) == 0 {
+				agg = stmt.AggCount
+			}
+			return aggregateNode(agg, "", columnNode(q.spell(r, c.Name.Value)))
+		}
+		if wantClass == classInteger {
+			return countStarNode("")
+		}
+		return valueNode(q.aggregateInsertValue(r, stmt.Column{Type: typeOfClass(wantClass), PrimaryKey: true}))
+	}
+
+	switch base.class {
+	case classInteger:
+		switch r.IntN(9) {
+		case 0:
+			return operatorNode(stmt.ExprAdd, base.expr, valueNode(stmt.Integer(1)))
+		case 1:
+			return operatorNode(stmt.ExprSubtract, second(classInteger), base.expr)
+		case 2:
+			return operatorNode(stmt.ExprNegate, base.expr)
+		case 3:
+			// Division by aggregate result: divides by zero when count is 0 or min/max is 0.
+			return operatorNode(stmt.ExprDivide, valueNode(stmt.Integer(10)), base.expr)
+		case 4:
+			// Overflow when max(i) == MaxInt64 or addend pushes past 64 bits.
+			return operatorNode(stmt.ExprAdd, base.expr, valueNode(stmt.Integer(math.MaxInt64)))
+		case 5:
+			// Comparison between two integer aggregates or against a literal.
+			op := comparisons[r.IntN(len(comparisons))]
+			rhs := second(classInteger)
+			if r.IntN(2) == 0 {
+				rhs = valueNode(stmt.Integer(int64(r.IntN(4))))
+			}
+			return stmt.Expression{Kind: stmt.ExprCompare, Operator: op, Operands: []stmt.Expression{base.expr, rhs}}
+		case 6:
+			// randomblob over a bounded aggregate (count(*) is small in generated tables; 0 triggers ErrRandomLength).
+			if base.expr.Aggregate == stmt.AggCountStar || base.expr.Aggregate == stmt.AggCount {
+				return randomblobNode(base.expr)
+			}
+			return operatorNode(stmt.ExprMultiply, base.expr, valueNode(stmt.Integer(2)))
+		case 7:
+			return operatorNode(stmt.ExprSubtract, countStarNode(""), base.expr)
+		default:
+			return operatorNode(stmt.ExprAdd, base.expr, second(classInteger))
+		}
+	case classReal:
+		switch r.IntN(5) {
+		case 0:
+			return operatorNode(stmt.ExprAdd, base.expr, valueNode(stmt.Real(1.5)))
+		case 1:
+			return operatorNode(stmt.ExprNegate, base.expr)
+		case 2:
+			// Non-finite when max(r) == 1e308 or -1e308.
+			return operatorNode(stmt.ExprMultiply, base.expr, valueNode(stmt.Real(10.0)))
+		case 3:
+			// Division by zero when min(r)/max(r) == 0.0.
+			return operatorNode(stmt.ExprDivide, valueNode(stmt.Real(1.0)), base.expr)
+		default:
+			op := comparisons[r.IntN(len(comparisons))]
+			return stmt.Expression{Kind: stmt.ExprCompare, Operator: op, Operands: []stmt.Expression{base.expr, second(classReal)}}
+		}
+	case classText:
+		switch r.IntN(6) {
+		case 0:
+			return lowerNode(base.expr)
+		case 1:
+			return concatNode(base.expr, valueNode(stmt.Text("_end")))
+		case 2:
+			return concatNode(base.expr, second(classText))
+		case 3:
+			return hexNode(base.expr)
+		case 4:
+			// Exceeds LengthLimit when base is non-NULL.
+			return concatNode(base.expr, valueNode(stmt.Text(strings.Repeat("z", LengthLimit))))
+		default:
+			op := comparisons[r.IntN(len(comparisons))]
+			return stmt.Expression{Kind: stmt.ExprCompare, Operator: op, Operands: []stmt.Expression{base.expr, second(classText)}}
+		}
+	case classBlob:
+		if r.IntN(2) == 0 {
+			return hexNode(base.expr)
+		}
+		op := comparisons[r.IntN(len(comparisons))]
+		return stmt.Expression{Kind: stmt.ExprCompare, Operator: op, Operands: []stmt.Expression{base.expr, second(classBlob)}}
+	default:
+		// NULL-typed aggregate (min(null) / max(null)).
+		op := []stmt.Operator{stmt.OpIsNull, stmt.OpIsNotNull}[r.IntN(2)]
+		return stmt.Expression{Kind: stmt.ExprIsNull, Operator: op, Operands: []stmt.Expression{base.expr}}
+	}
+}
+
+// typeOfClass maps a class string to its [stmt.Type].
+func typeOfClass(class string) stmt.Type {
+	switch class {
+	case classReal:
+		return stmt.TypeReal
+	case classText:
+		return stmt.TypeText
+	case classBlob:
+		return stmt.TypeBlob
+	default:
+		return stmt.TypeInteger
+	}
+}
+
+// besideAggregateValue draws a non-column value that may stand beside an aggregate in a select
+// list: a literal or ?, constant arithmetic, constant text or randomblob, a comparison or IS NULL
+// of constants, or a select-list EXISTS subquery.
+func (q *Sequence) besideAggregateValue(r Rand, table stmt.Name) stmt.Term {
+	switch r.IntN(6) {
+	case 0:
+		if r.IntN(4) == 0 {
+			return stmt.Term{Value: stmt.Null{}}
+		}
+		typ := Types[1+r.IntN(len(Types)-1)]
+		return stmt.Term{Value: q.aggregateInsertValue(r, stmt.Column{Type: typ, PrimaryKey: true})}
+	case 1:
+		class := []string{classInteger, classReal}[r.IntN(2)]
+		if r.IntN(5) == 0 {
+			return stmt.Term{Expression: q.failingConstant(r, class)}
+		}
+		return stmt.Term{Expression: q.constantOf(r, q.small(r, class), class)}
+	case 2:
+		if r.IntN(3) == 0 {
+			return stmt.Term{Expression: randomblobNode(integerNode(int64(1 + r.IntN(4))))}
+		}
+		return stmt.Term{Expression: concatNode(valueNode(stmt.Text("tag_")), lowerNode(valueNode(stmt.Text("AB"))))}
+	case 3:
+		op := comparisons[r.IntN(len(comparisons))]
+		return stmt.Term{Expression: stmt.Expression{Kind: stmt.ExprCompare, Operator: op, Operands: []stmt.Expression{
+			valueNode(stmt.Integer(int64(r.IntN(3)))), valueNode(stmt.Integer(int64(r.IntN(3)))),
+		}}}
+	case 4:
+		op := []stmt.Operator{stmt.OpIsNull, stmt.OpIsNotNull}[r.IntN(2)]
+		return stmt.Term{Expression: stmt.Expression{Kind: stmt.ExprIsNull, Operator: op, Operands: []stmt.Expression{valueNode(stmt.Null{})}}}
+	default:
+		return stmt.Term{Expression: stmt.Expression{Kind: stmt.ExprExists, Subquery: q.aggregateExists(r, table)}}
+	}
+}
+
+// aggregateAlias draws an alias for an aggregate result column of shape after list: a name over
 // [LengthLimit] one time in 48 as a fault, an earlier alias one time in six, a column name of
 // shape one time in four, and otherwise one of [aliases].
 func (q *Sequence) aggregateAlias(r Rand, shape []stmt.Column, list []stmt.ResultColumn) string {
@@ -164,31 +676,315 @@ func (q *Sequence) aggregateAlias(r Rand, shape []stmt.Column, list []stmt.Resul
 	return aliases[r.IntN(len(aliases))]
 }
 
-// aggregateWhere gives the conditions cs of a count(*) select of table with an EXISTS condition
-// one time in five, an alias-in-WHERE fault one time in twelve when an alias is not a column of
-// shape, and a misused count(*) fault one time in twenty.
+// aggregateWhere gives the conditions cs of an aggregate select of table with an EXISTS condition
+// one time in five, an aggregate scalar subquery one time in four, an alias-in-WHERE or aliased
+// aggregate misuse fault one time in twelve when an alias is not a column of shape, and a misused
+// aggregate fault one time in twenty.
 func (q *Sequence) aggregateWhere(table stmt.Name, cs []stmt.Condition) []stmt.Condition {
 	r := q.rAggregates
 	shape := q.shapeOf(table)
-	if r.IntN(5) == 0 {
+	if len(cs) > 0 && r.IntN(4) == 0 {
+		cs = nil
+		q.whereEdges = nil
+		q.rebuildTextEdges()
+	}
+	if r.IntN(6) == 0 && (len(cs) > 0 || r.IntN(2) == 0) {
 		c := stmt.Condition{Operator: stmt.OpExists, Value: stmt.Term{Subquery: q.aggregateExists(r, table)}}
 		cs = slices.Insert(slices.Clone(cs), r.IntN(len(cs)+1), c)
 	}
+	if r.IntN(5) == 0 && (len(cs) > 0 || r.IntN(2) == 0) {
+		cs = q.withAggregateSubquery(r, table, cs, false)
+	}
+	addedWhereAgg := false
 	for _, rc := range q.listed {
 		if rc.Alias.Raw == "" || len(rc.Alias.Raw) > LengthLimit || columnOfShape(shape, nameOf(rc.Alias.Raw, 0).Fold()) != nil || !q.fault(r, areaAggregates, 12) {
 			continue
 		}
-		cs = append(slices.Clone(cs), stmt.Condition{Column: stmt.Name{Raw: rc.Alias.Raw}, Operator: stmt.OpIsNotNull})
+		if rc.Value.Expression.HasAggregate() && r.IntN(3) == 0 {
+			// Referencing an aggregate alias inside an aggregate in WHERE gives SQLite's
+			// `misuse of aliased aggregate <alias>`.
+			cs = append(slices.Clone(cs), stmt.Condition{
+				Expression: aggregateNode(stmt.AggMin, "", columnNode(rc.Alias.Raw)),
+				Operator:   stmt.OpIsNotNull,
+			})
+			addedWhereAgg = true
+		} else {
+			cs = append(slices.Clone(cs), stmt.Condition{Column: stmt.Name{Raw: rc.Alias.Raw}, Operator: stmt.OpIsNotNull})
+		}
 		break
 	}
-	if q.fault(r, areaAggregates, 20) {
+	if !addedWhereAgg && q.fault(r, areaAggregates, 20) {
 		cs = q.misusedAggregateWhere(r, table, cs, true)
 	}
 	return cs
 }
 
-// aggregateExists draws a subquery for EXISTS in the WHERE of a count(*) select of table, using
-// only r, and appends it to [Sequence.inner].
+// withAggregateSubquery adds an aggregate scalar subquery comparison to cs for table (replacing cs
+// half the time so the outer query can use an index on the compared column). When isWrite is true,
+// the statement is an UPDATE or DELETE.
+func (q *Sequence) withAggregateSubquery(r Rand, table stmt.Name, cs []stmt.Condition, isWrite bool) []stmt.Condition {
+	shape := q.shapeOf(table)
+	// Prefer the leading column of a live index on table (or the primary key) so the outer access
+	// uses that index.
+	var col stmt.Column
+	indexed := q.indexed[table.Fold()]
+	switch {
+	case len(indexed) > 0 && r.IntN(4) != 0:
+		ix := indexed[r.IntN(len(indexed))]
+		if c := columnOfShape(shape, ix.columns[0].Name.Fold()); c != nil {
+			col = *c
+		} else {
+			col = shape[r.IntN(len(shape))]
+		}
+	case r.IntN(2) == 0:
+		col = shape[slices.IndexFunc(shape, func(c stmt.Column) bool { return c.PrimaryKey })]
+	default:
+		col = shape[r.IntN(len(shape))]
+	}
+
+	cond := q.aggregateSubqueryCondition(r, table, shape, col)
+
+	// Occasionally add a second offending subquery to exercise `competing subquery errors in WHERE`.
+	if q.fault(r, areaAggregates, 28) {
+		c1 := q.misusedAggSubqueryCondition(r, table, shape, col)
+		var c2 stmt.Condition
+		if isWrite && r.IntN(2) == 0 {
+			// Competing aggregate misuse and wide * subquery on UPDATE/DELETE.
+			c2 = q.wideStarCondition(r, table, shape, col)
+		} else {
+			c2 = q.misusedAggSubqueryCondition(r, table, shape, col)
+		}
+		q.whereEdges = nil
+		q.rebuildTextEdges()
+		return []stmt.Condition{c1, c2}
+	}
+
+	// Half the time use the subquery condition alone so a prior PK pin does not shadow an index access.
+	if len(cs) == 0 || r.IntN(2) == 0 {
+		q.whereEdges = nil
+		q.rebuildTextEdges()
+		return []stmt.Condition{cond}
+	}
+	return slices.Insert(slices.Clone(cs), r.IntN(len(cs)+1), cond)
+}
+
+// aggregateSubqueryCondition builds `col <op> (select <aggExpr> from <inner> [where ...])` (or
+// value-first) for outer column col of table.
+func (q *Sequence) aggregateSubqueryCondition(r Rand, table stmt.Name, outerShape []stmt.Column, col stmt.Column) stmt.Condition {
+	innerName := table
+	if r.IntN(2) == 0 {
+		innerName = stmt.Name{Raw: q.tables[r.IntN(len(q.tables))]}
+	}
+	innerShape := q.shapeOf(nameOf(innerName.Raw, 0))
+	innerKey := innerShape[slices.IndexFunc(innerShape, func(c stmt.Column) bool { return c.PrimaryKey })]
+	wantClass := classOf(&col, nil)
+
+	// Occasional type mismatch fault against the outer column.
+	if q.fault(r, areaAggregates, 12) {
+		others := []string{classInteger, classReal, classText, classBlob}
+		others = slices.DeleteFunc(others, func(c string) bool { return c == wantClass })
+		wantClass = others[r.IntN(len(others))]
+	}
+
+	resExpr := q.subqueryAggregateExpr(r, innerName, outerShape, innerShape, wantClass)
+	rc := stmt.ResultColumn{Value: stmt.Term{Expression: resExpr}}
+	if r.IntN(4) == 0 {
+		rc.Alias.Raw = q.aggregateAlias(r, innerShape, nil)
+	}
+	sel := stmt.Select{Table: innerName, Results: []stmt.ResultColumn{rc}}
+
+	switch n := r.IntN(16); {
+	case n < 5:
+		// No WHERE: aggregates all rows of innerName.
+	case n < 10:
+		sel.Where = q.conditions(r, areaAggregates, nameOf(innerName.Raw, 0))
+	case n < 13:
+		// Guaranteed empty inner result: count gives 0, min/max gives NULL.
+		sel.Where = []stmt.Condition{{Column: stmt.Name{Raw: q.spell(r, innerKey.Name.Value)}, Operator: stmt.OpIsNull}}
+	case n == 13 && rc.Alias.Raw != "" && len(rc.Alias.Raw) <= LengthLimit && columnOfShape(innerShape, nameOf(rc.Alias.Raw, 0).Fold()) == nil && q.fault(r, areaAggregates, 2):
+		// Inner alias in WHERE (refused by s4ql) or aliased aggregate misuse.
+		if r.IntN(2) == 0 {
+			sel.Where = []stmt.Condition{{Column: stmt.Name{Raw: rc.Alias.Raw}, Operator: stmt.OpIsNotNull}}
+		} else {
+			sel.Where = []stmt.Condition{{Expression: aggregateNode(stmt.AggMin, "", columnNode(rc.Alias.Raw)), Operator: stmt.OpIsNotNull}}
+		}
+	case n == 14 && q.fault(r, areaAggregates, 3):
+		// Inner aggregate misuse in WHERE: SQLite `misuse of aggregate: <Name>()`.
+		sel.Where = []stmt.Condition{{Expression: q.misusedAggregateExpr(r, innerShape, ""), Operator: stmt.OpIsNotNull}}
+	default:
+		// Occasional inner evaluation error in WHERE.
+		c := innerShape[r.IntN(len(innerShape))]
+		raw := q.spell(r, c.Name.Value)
+		class := classOf(&c, nil)
+		if class == classInteger || class == classReal {
+			f := q.failing(r, innerShape, class, raw)
+			if f.HasColumn() {
+				sel.Where = []stmt.Condition{{Expression: f, Operator: stmt.OpGreater, Value: stmt.Term{Value: q.small(r, class)}}}
+			} else {
+				sel.Where = []stmt.Condition{{Column: stmt.Name{Raw: raw}, Operator: stmt.OpLess, Value: stmt.Term{Expression: f}}}
+			}
+		}
+	}
+
+	q.inner = append(q.inner, sel)
+	// Weight =, <=, >= well so outer index/PK lookup and range accesses fire often.
+	ops := []stmt.Operator{stmt.OpEqual, stmt.OpEqual, stmt.OpLessOrEqual, stmt.OpGreaterOrEqual, stmt.OpLess, stmt.OpGreater, stmt.OpNotEqual}
+	return stmt.Condition{
+		Column:     stmt.Name{Raw: q.spell(r, col.Name.Value)},
+		Operator:   ops[r.IntN(len(ops))],
+		Value:      stmt.Term{Subquery: len(q.inner)},
+		ValueFirst: r.IntN(3) == 0,
+	}
+}
+
+// subqueryAggregateExpr builds a single aggregate result expression of class wantClass for an
+// aggregate scalar subquery over innerShape, occasionally drawing a correlated outer column, a
+// nested aggregate, a real expression in min/max, or an expression over aggregates.
+func (q *Sequence) subqueryAggregateExpr(r Rand, innerName stmt.Name, outerShape, innerShape []stmt.Column, wantClass string) stmt.Expression {
+	// Occasional correlated column fault: outer column not in innerShape.
+	if q.fault(r, areaAggregates, 16) {
+		var correlated []stmt.Column
+		for _, oc := range outerShape {
+			if columnOfShape(innerShape, oc.Name.Fold()) == nil {
+				correlated = append(correlated, oc)
+			}
+		}
+		if len(correlated) > 0 {
+			oc := correlated[r.IntN(len(correlated))]
+			agg := []stmt.Aggregate{stmt.AggCount, stmt.AggMin, stmt.AggMax}[r.IntN(3)]
+			return aggregateNode(agg, "", columnNode(q.spell(r, oc.Name.Value)))
+		}
+	}
+	// Occasional nested aggregate fault.
+	if q.fault(r, areaAggregates, 24) {
+		return aggregateNode(stmt.AggMin, "", q.misusedAggregateExpr(r, innerShape, ""))
+	}
+	// Occasional NULL-typed min(null)/max(null) (compatible with every outer column class).
+	if r.IntN(14) == 0 {
+		agg := []stmt.Aggregate{stmt.AggMin, stmt.AggMax}[r.IntN(2)]
+		return aggregateNode(agg, "", valueNode(stmt.Null{}))
+	}
+
+	cols := q.columnsOf(innerShape, wantClass)
+	switch wantClass {
+	case classInteger:
+		switch r.IntN(8) {
+		case 0:
+			return countStarNode("")
+		case 1:
+			c := innerShape[r.IntN(len(innerShape))]
+			return aggregateNode(stmt.AggCount, "", columnNode(q.spell(r, c.Name.Value)))
+		case 2, 3:
+			if len(cols) > 0 {
+				c := cols[r.IntN(len(cols))]
+				agg := []stmt.Aggregate{stmt.AggMin, stmt.AggMax}[r.IntN(2)]
+				return aggregateNode(agg, "", columnNode(q.spell(r, c.Name.Value)))
+			}
+			return countStarNode("")
+		case 4:
+			// Expression over aggregates: max(a) - min(a) or count(*) + 1.
+			if len(cols) > 0 {
+				raw := q.spell(r, cols[r.IntN(len(cols))].Name.Value)
+				return operatorNode(stmt.ExprSubtract, aggregateNode(stmt.AggMax, "", columnNode(raw)), aggregateNode(stmt.AggMin, "", columnNode(raw)))
+			}
+			return operatorNode(stmt.ExprAdd, countStarNode(""), valueNode(stmt.Integer(1)))
+		case 5:
+			// Aggregate of arithmetic (possibly failing on a row).
+			if len(cols) > 0 {
+				c := cols[r.IntN(len(cols))]
+				raw := q.spell(r, c.Name.Value)
+				if r.IntN(4) == 0 {
+					return aggregateNode(stmt.AggMin, "", q.failing(r, innerShape, classInteger, raw))
+				}
+				return aggregateNode(stmt.AggMax, "", operatorNode(stmt.ExprAdd, columnNode(raw), valueNode(stmt.Integer(1))))
+			}
+			return countStarNode("")
+		case 6:
+			// Comparison or IS NULL over aggregates (yields integer 0/1 or NULL).
+			if len(cols) > 0 && r.IntN(2) == 0 {
+				raw := q.spell(r, cols[r.IntN(len(cols))].Name.Value)
+				return stmt.Expression{Kind: stmt.ExprIsNull, Operator: stmt.OpIsNull, Operands: []stmt.Expression{aggregateNode(stmt.AggMin, "", columnNode(raw))}}
+			}
+			return stmt.Expression{Kind: stmt.ExprCompare, Operator: stmt.OpGreater, Operands: []stmt.Expression{countStarNode(""), valueNode(stmt.Integer(0))}}
+		default:
+			// Division by count(c) for occasional evaluation error over subquery aggregate results.
+			c := innerShape[r.IntN(len(innerShape))]
+			return operatorNode(stmt.ExprDivide, valueNode(stmt.Integer(1)), aggregateNode(stmt.AggCount, "", columnNode(q.spell(r, c.Name.Value))))
+		}
+	case classReal:
+		if len(cols) > 0 {
+			c := cols[r.IntN(len(cols))]
+			raw := q.spell(r, c.Name.Value)
+			if q.fault(r, areaAggregates, 8) {
+				// Per-row real expression in min/max.
+				return aggregateNode(stmt.AggMax, "", operatorNode(stmt.ExprAdd, columnNode(raw), valueNode(stmt.Real(1.0))))
+			}
+			agg := []stmt.Aggregate{stmt.AggMin, stmt.AggMax}[r.IntN(2)]
+			base := aggregateNode(agg, "", columnNode(raw))
+			if r.IntN(3) == 0 {
+				return operatorNode(stmt.ExprAdd, base, valueNode(stmt.Real(1.0)))
+			}
+			return base
+		}
+		return aggregateNode(stmt.AggMin, "", valueNode(stmt.Real(0.0)))
+	case classText:
+		if len(cols) > 0 {
+			c := cols[r.IntN(len(cols))]
+			raw := q.spell(r, c.Name.Value)
+			agg := []stmt.Aggregate{stmt.AggMin, stmt.AggMax}[r.IntN(2)]
+			base := aggregateNode(agg, "", columnNode(raw))
+			switch r.IntN(4) {
+			case 0:
+				return lowerNode(base)
+			case 1:
+				return concatNode(base, valueNode(stmt.Text("_x")))
+			default:
+				return base
+			}
+		}
+		if blobs := q.columnsOf(innerShape, classBlob); len(blobs) > 0 {
+			raw := q.spell(r, blobs[r.IntN(len(blobs))].Name.Value)
+			return hexNode(aggregateNode(stmt.AggMax, "", columnNode(raw)))
+		}
+		return aggregateNode(stmt.AggMin, "", valueNode(stmt.Text("a")))
+	case classBlob:
+		if len(cols) > 0 {
+			c := cols[r.IntN(len(cols))]
+			agg := []stmt.Aggregate{stmt.AggMin, stmt.AggMax}[r.IntN(2)]
+			return aggregateNode(agg, "", columnNode(q.spell(r, c.Name.Value)))
+		}
+		if r.IntN(2) == 0 {
+			return randomblobNode(operatorNode(stmt.ExprAdd, countStarNode(""), valueNode(stmt.Integer(1))))
+		}
+		return aggregateNode(stmt.AggMin, "", valueNode(stmt.Blob{0x01}))
+	}
+	return countStarNode("")
+}
+
+// misusedAggSubqueryCondition builds a scalar subquery condition whose inner aggregate select has a
+// misused aggregate in its WHERE.
+func (q *Sequence) misusedAggSubqueryCondition(r Rand, table stmt.Name, outerShape []stmt.Column, col stmt.Column) stmt.Condition {
+	innerName := stmt.Name{Raw: q.tables[r.IntN(len(q.tables))]}
+	innerShape := q.shapeOf(nameOf(innerName.Raw, 0))
+	sel := stmt.Select{
+		Table:   innerName,
+		Results: []stmt.ResultColumn{{Value: stmt.Term{Expression: countStarNode("")}}},
+		Where:   []stmt.Condition{{Expression: q.misusedAggregateExpr(r, innerShape, ""), Operator: stmt.OpIsNotNull}},
+	}
+	q.inner = append(q.inner, sel)
+	return stmt.Condition{Column: stmt.Name{Raw: q.spell(r, col.Name.Value)}, Operator: stmt.OpEqual, Value: stmt.Term{Subquery: len(q.inner)}}
+}
+
+// wideStarCondition builds a scalar subquery condition `col = (select * from u)` over a table u
+// (which has 3+ columns in [Aggregates]) for competing subquery errors on UPDATE/DELETE.
+func (q *Sequence) wideStarCondition(r Rand, table stmt.Name, outerShape []stmt.Column, col stmt.Column) stmt.Condition {
+	sel := stmt.Select{Table: table}
+	q.inner = append(q.inner, sel)
+	return stmt.Condition{Column: stmt.Name{Raw: q.spell(r, col.Name.Value)}, Operator: stmt.OpEqual, Value: stmt.Term{Subquery: len(q.inner)}}
+}
+
+// aggregateExists draws a subquery for EXISTS in the WHERE or select list of an aggregate select of
+// table, using only r, and appends it to [Sequence.inner].
 func (q *Sequence) aggregateExists(r Rand, table stmt.Name) int {
 	name := table
 	if table.Raw == "" || r.IntN(2) == 0 {
@@ -232,27 +1028,46 @@ func (q *Sequence) aggregateExists(r Rand, table stmt.Name) int {
 	return len(q.inner)
 }
 
-// misusedAggregateWhere appends one or, when aggregated is true and half the time, two differently
-// cased count(*) conditions to cs.
+// misusedAggregateExpr builds a count(*), count(col), min(col), or max(col) expression for a
+// misused or nested aggregate position, with optional raw name raw.
+func (q *Sequence) misusedAggregateExpr(r Rand, shape []stmt.Column, raw string) stmt.Expression {
+	col := shape[r.IntN(len(shape))]
+	switch r.IntN(4) {
+	case 0:
+		return countStarNode(raw)
+	case 1:
+		return aggregateNode(stmt.AggCount, raw, columnNode(q.spell(r, col.Name.Value)))
+	case 2:
+		return aggregateNode(stmt.AggMin, raw, columnNode(q.spell(r, col.Name.Value)))
+	default:
+		return aggregateNode(stmt.AggMax, raw, columnNode(q.spell(r, col.Name.Value)))
+	}
+}
+
+// misusedAggregateWhere appends one or, when aggregated is true and half the time, two aggregate
+// conditions to cs (triggering `second aggregate in WHERE`).
 func (q *Sequence) misusedAggregateWhere(r Rand, table stmt.Name, cs []stmt.Condition, aggregated bool) []stmt.Condition {
 	shape := q.shapeOf(table)
-	one := func(raw string) stmt.Condition {
+	one := func(agg stmt.Expression) stmt.Condition {
 		switch r.IntN(3) {
 		case 0:
-			return stmt.Condition{Expression: countStarNode(raw), Operator: stmt.OpGreater, Value: stmt.Term{Value: stmt.Integer(0)}}
+			return stmt.Condition{Expression: agg, Operator: stmt.OpGreater, Value: stmt.Term{Value: stmt.Integer(0)}}
 		case 1:
-			return stmt.Condition{Expression: countStarNode(raw), Operator: stmt.OpIsNull}
+			return stmt.Condition{Expression: agg, Operator: stmt.OpIsNull}
 		}
 		col := shape[r.IntN(len(shape))]
-		return stmt.Condition{Column: stmt.Name{Raw: q.spell(r, col.Name.Value)}, Operator: stmt.OpEqual, Value: stmt.Term{Expression: countStarNode(raw)}}
+		return stmt.Condition{Column: stmt.Name{Raw: q.spell(r, col.Name.Value)}, Operator: stmt.OpEqual, Value: stmt.Term{Expression: agg}}
 	}
 	out := slices.Clone(cs)
 	if aggregated && r.IntN(2) == 0 {
 		q.refused = true
 		q.textEdges = nil
-		return append(out, one("count"), one("COUNT"))
+		if r.IntN(2) == 0 {
+			return append(out, one(countStarNode("count")), one(countStarNode("COUNT")))
+		}
+		return append(out, one(q.misusedAggregateExpr(r, shape, "")), one(q.misusedAggregateExpr(r, shape, "")))
 	}
-	return append(out, one(""))
+	return append(out, one(q.misusedAggregateExpr(r, shape, "")))
 }
 
 // IsAggregateRefused reports whether src is an instance of one of the forms in [AggregateRefused],
@@ -368,6 +1183,477 @@ func HasAggregateIn(s stmt.Statement) bool {
 	return false
 }
 
+// AggregateCall is one distinct outermost one-argument aggregate call across a select list,
+// matching the order of [AggregateTerms].
+type AggregateCall struct {
+	Aggregate stmt.Aggregate
+	Arg       stmt.Expression
+}
+
+// AggregateCalls collects the distinct outermost one-argument aggregate calls across results in
+// text order of first appearance (using [stmt.Expression.Equal]), and reports whether results
+// contain count(*), an expression over an aggregate, a value without an aggregate beside one, or a
+// repeated outermost aggregate call.
+func AggregateCalls(results []stmt.ResultColumn) (calls []AggregateCall, hasCountStar, hasExprOver, hasValueBeside, hasRepeated bool) {
+	var seen []stmt.Expression
+	var walk func(e stmt.Expression)
+	walk = func(e stmt.Expression) {
+		if e.Kind == stmt.ExprAggregate {
+			for _, prev := range seen {
+				if prev.Equal(e) {
+					hasRepeated = true
+					return
+				}
+			}
+			seen = append(seen, e)
+			switch e.Aggregate {
+			case stmt.AggCountStar:
+				hasCountStar = true
+			default:
+				if len(e.Operands) == 1 {
+					calls = append(calls, AggregateCall{Aggregate: e.Aggregate, Arg: e.Operands[0]})
+				}
+			}
+			return
+		}
+		for _, o := range e.Operands {
+			walk(o)
+		}
+	}
+	for _, r := range results {
+		e := r.Value.Expression
+		if !e.Present() {
+			hasValueBeside = true
+			continue
+		}
+		switch {
+		case !e.HasAggregate():
+			hasValueBeside = true
+		case e.Kind != stmt.ExprAggregate:
+			hasExprOver = true
+		}
+		walk(e)
+	}
+	return calls, hasCountStar, hasExprOver, hasValueBeside, hasRepeated
+}
+
+// AggregateTerms collects the distinct outermost aggregate calls across results in text order of
+// first appearance (using [stmt.Expression.Equal]), and returns the argument expression of each
+// one-argument aggregate (count(x), min(x), max(x)) in that order for per-row evaluation checks.
+func AggregateTerms(results []stmt.ResultColumn) []stmt.Expression {
+	calls, _, _, _, _ := AggregateCalls(results)
+	args := make([]stmt.Expression, len(calls))
+	for i, c := range calls {
+		args[i] = c.Arg
+	}
+	return args
+}
+
+// CompetingSubqueryRefusal returns s4ql's refusal when s has two scalar subqueries in WHERE that
+// compete at prepare time (two aggregate subqueries with aggregate or aliased-aggregate misuse in
+// their WHERE, or on an UPDATE/DELETE one such subquery and a wide * subquery of more than one
+// column), or "".
+func CompetingSubqueryRefusal(s stmt.Statement, columnsOf func(name string) (string, []TableColumn)) string {
+	where, subs := whereOf(s)
+	if len(subs) < 2 || HasAggregateIn(s) {
+		return ""
+	}
+	_, isSelect := s.(*stmt.Select)
+	var seenMisuse, seenWide bool
+	for _, c := range where {
+		if c.Operator == stmt.OpExists || c.Value.Subquery == 0 {
+			continue
+		}
+		q := subs[c.Value.Subquery-1]
+		_, inner := columnsOf(q.Table.Value)
+		hasMisuse := q.HasAggregate() && (HasAggregateIn(&q) || hasAggregateWhereAlias(&q, inner))
+		isWide := false
+		if !isSelect && !q.HasAggregate() && q.Columns == nil {
+			isWide = len(inner) > 1
+		}
+		if hasMisuse && (seenMisuse || seenWide) || isWide && seenMisuse {
+			return fmt.Sprintf("s4ql: not supported: competing subquery errors in WHERE (at offset %v)", c.Value.Span.Start)
+		}
+		seenMisuse = seenMisuse || hasMisuse
+		seenWide = seenWide || isWide
+	}
+	return ""
+}
+
+func hasAggregateWhereAlias(q *stmt.Select, inner []TableColumn) bool {
+	if !q.HasAggregate() || inner == nil {
+		return false
+	}
+	var aliases map[string]bool
+	for _, r := range q.Results {
+		if r.Alias != (stmt.Name{}) {
+			if aliases == nil {
+				aliases = map[string]bool{}
+			}
+			aliases[r.Alias.Fold()] = true
+		}
+	}
+	if len(aliases) == 0 {
+		return false
+	}
+	for _, wc := range q.Where {
+		if wc.Operator == stmt.OpExists {
+			continue
+		}
+		for _, n := range conditionNames(wc) {
+			if ColumnOf(inner, n) < 0 && aliases[n.Fold()] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// CorrelatedAggregateFilter reports whether s reaches an aggregate expression inside the WHERE of
+// an aggregate scalar subquery whose SELECT list resolved a correlated name, before any outer
+// aggregate misuse, earlier subquery error, or missing column.
+func CorrelatedAggregateFilter(outer []TableColumn, s stmt.Statement, columnsOf func(name string) (string, []TableColumn)) bool {
+	return correlatedAggregatePrepare(outer, s, columnsOf, false)
+}
+
+// CorrelatedAggregateReturning reports whether an UPDATE or DELETE with RETURNING has an aggregate
+// scalar subquery whose SELECT list resolved a correlated name, with no earlier error in SET or
+// WHERE (so the refusal precedes RETURNING name resolution).
+func CorrelatedAggregateReturning(outer []TableColumn, s stmt.Statement, columnsOf func(name string) (string, []TableColumn)) bool {
+	switch s := s.(type) {
+	case *stmt.Update:
+		if !s.Returning.Present() {
+			return false
+		}
+	case *stmt.Delete:
+		if !s.Returning.Present() {
+			return false
+		}
+	default:
+		return false
+	}
+	return correlatedAggregatePrepare(outer, s, columnsOf, true)
+}
+
+func correlatedAggregatePrepare(outer []TableColumn, s stmt.Statement, columnsOf func(name string) (string, []TableColumn), forReturning bool) bool {
+	if outer == nil {
+		return false
+	}
+	where, subs := whereOf(s)
+	var outerAliases map[string]bool
+	outerAgg := false
+	switch s := s.(type) {
+	case *stmt.Select:
+		outerAgg = s.HasAggregate()
+		if hasNestedAggregate(s.Results) {
+			return false
+		}
+		for _, col := range s.Columns {
+			if ColumnOf(outer, col) < 0 {
+				return false
+			}
+		}
+		for _, r := range s.Results {
+			if r.Alias != (stmt.Name{}) {
+				if outerAliases == nil {
+					outerAliases = map[string]bool{}
+				}
+				outerAliases[r.Alias.Fold()] = true
+			}
+			if r.Column.Raw != "" && ColumnOf(outer, r.Column) < 0 {
+				return false
+			}
+			if r.Value.Expression.Kind == stmt.ExprExists {
+				if subqueryHasPrepareError(subs[r.Value.Expression.Subquery-1], outer, nil, columnsOf) {
+					return false
+				}
+				continue
+			}
+			for _, n := range expressionNames(r.Value.Expression) {
+				if ColumnOf(outer, n) < 0 {
+					return false
+				}
+			}
+		}
+	case *stmt.Update:
+		for _, a := range s.Set {
+			if ColumnOf(outer, a.Column) < 0 || a.Value.Expression.HasAggregate() {
+				return false
+			}
+			for _, n := range expressionNames(a.Value.Expression) {
+				if ColumnOf(outer, n) < 0 {
+					return false
+				}
+			}
+		}
+	}
+	outerMissing := func(n stmt.Name) bool {
+		return ColumnOf(outer, n) < 0 && !outerAliases[n.Fold()]
+	}
+	pendingOuterMissing := false
+	foundProjectCorrelated := false
+	for _, c := range where {
+		if c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull {
+			if !outerAgg && c.Expression.HasAggregate() {
+				return false
+			}
+			for _, n := range conditionNames(c) {
+				if outerMissing(n) {
+					pendingOuterMissing = true
+				}
+			}
+			continue
+		}
+		if c.Operator == stmt.OpExists {
+			if pendingOuterMissing {
+				return false
+			}
+			if subqueryHasPrepareError(subs[c.Value.Subquery-1], outer, outerAliases, columnsOf) {
+				return false
+			}
+			continue
+		}
+		if pendingOuterMissing {
+			return false
+		}
+		checkOuterSide := func() bool {
+			if !outerAgg && (c.Expression.HasAggregate() || c.Value.Expression.HasAggregate()) {
+				return false
+			}
+			for _, e := range c.List {
+				if !outerAgg && e.Expression.HasAggregate() {
+					return false
+				}
+			}
+			for _, n := range conditionNames(c) {
+				if outerMissing(n) {
+					return false
+				}
+			}
+			return true
+		}
+		if !c.ValueFirst && !checkOuterSide() {
+			return false
+		}
+		if c.Value.Subquery > 0 {
+			q := subs[c.Value.Subquery-1]
+			if !q.HasAggregate() {
+				if subqueryHasPrepareError(q, outer, outerAliases, columnsOf) {
+					return false
+				}
+			} else {
+				if hasNestedAggregate(q.Results) {
+					return false
+				}
+				_, inner := columnsOf(q.Table.Value)
+				if inner == nil {
+					return false
+				}
+				var innerAliases map[string]bool
+				projectCorrelated := false
+				for _, r := range q.Results {
+					if r.Alias != (stmt.Name{}) {
+						if innerAliases == nil {
+							innerAliases = map[string]bool{}
+						}
+						innerAliases[r.Alias.Fold()] = true
+					}
+					for _, n := range expressionNames(r.Value.Expression) {
+						if ColumnOf(inner, n) < 0 {
+							if ColumnOf(outer, n) >= 0 || outerAliases[n.Fold()] {
+								projectCorrelated = true
+							} else {
+								return false
+							}
+						}
+					}
+				}
+				if projectCorrelated {
+					foundProjectCorrelated = true
+					if !forReturning && whereReachesAggregate(q.Where, inner, outer, innerAliases, outerAliases) {
+						return true
+					}
+					if whereHasMissing(q.Where, inner, outer, innerAliases, outerAliases) {
+						return false
+					}
+				} else if whereHasMissing(q.Where, inner, outer, innerAliases, outerAliases) {
+					return false
+				}
+			}
+		}
+		if c.ValueFirst && !checkOuterSide() {
+			return false
+		}
+	}
+	return forReturning && !pendingOuterMissing && foundProjectCorrelated
+}
+
+// subqueryHasPrepareError reports whether a non-aggregate subquery (EXISTS or scalar) fails name or
+// aggregate-misuse resolution (missing table, missing column, or aggregate in its WHERE).
+func subqueryHasPrepareError(q stmt.Select, outer []TableColumn, outerAliases map[string]bool, columnsOf func(name string) (string, []TableColumn)) bool {
+	_, inner := columnsOf(q.Table.Value)
+	if inner == nil {
+		return true
+	}
+	if HasAggregateIn(&q) {
+		return true
+	}
+	missing := func(n stmt.Name) bool {
+		return ColumnOf(inner, n) < 0 && ColumnOf(outer, n) < 0 && !outerAliases[n.Fold()]
+	}
+	for _, col := range q.Columns {
+		if missing(col) {
+			return true
+		}
+	}
+	for _, r := range q.Results {
+		if r.Column.Raw != "" && missing(r.Column) {
+			return true
+		}
+		for _, n := range expressionNames(r.Value.Expression) {
+			if missing(n) {
+				return true
+			}
+		}
+	}
+	for _, wc := range q.Where {
+		for _, n := range conditionNames(wc) {
+			if missing(n) {
+				return true
+			}
+		}
+	}
+	for _, ob := range q.OrderBy {
+		if missing(ob.Name) {
+			return true
+		}
+	}
+	return false
+}
+
+func whereHasMissing(where []stmt.Condition, inner, outer []TableColumn, innerAliases, outerAliases map[string]bool) bool {
+	for _, wc := range where {
+		if wc.Operator == stmt.OpExists {
+			continue
+		}
+		for _, n := range conditionNames(wc) {
+			if ColumnOf(inner, n) < 0 && !innerAliases[n.Fold()] && ColumnOf(outer, n) < 0 && !outerAliases[n.Fold()] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func hasNestedAggregate(results []stmt.ResultColumn) bool {
+	var walk func(e stmt.Expression, inAgg bool) bool
+	walk = func(e stmt.Expression, inAgg bool) bool {
+		if e.Kind == stmt.ExprAggregate {
+			if inAgg {
+				return true
+			}
+			inAgg = true
+		}
+		for _, o := range e.Operands {
+			if walk(o, inAgg) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, r := range results {
+		if walk(r.Value.Expression, false) {
+			return true
+		}
+	}
+	return false
+}
+
+func whereReachesAggregate(where []stmt.Condition, inner, outer []TableColumn, innerAliases, outerAliases map[string]bool) bool {
+	isMissing := func(n stmt.Name) bool {
+		return ColumnOf(inner, n) < 0 && !innerAliases[n.Fold()] && ColumnOf(outer, n) < 0 && !outerAliases[n.Fold()]
+	}
+	pendingMissing := false
+	// walkExpr walks an expression in name-resolution order: ExprAggregate aborts immediately
+	// (hitAgg), ExprCall and ExprIsNull record missing columns into pendingMissing and continue,
+	// and other nodes stop if pendingMissing is already set.
+	var walkExpr func(e stmt.Expression) (hitAgg, hitMissing bool)
+	walkExpr = func(e stmt.Expression) (bool, bool) {
+		switch e.Kind {
+		case stmt.ExprAggregate:
+			return true, false
+		case stmt.ExprColumn:
+			return false, isMissing(e.Column)
+		case stmt.ExprCall, stmt.ExprIsNull:
+			for _, o := range e.Operands {
+				a, m := walkExpr(o)
+				if a {
+					return true, false
+				}
+				if m {
+					pendingMissing = true
+					break
+				}
+			}
+			return false, false
+		}
+		if pendingMissing {
+			return false, true
+		}
+		for _, o := range e.Operands {
+			if a, m := walkExpr(o); a || m {
+				return a, m
+			}
+		}
+		return false, false
+	}
+	for _, c := range where {
+		switch c.Operator {
+		case stmt.OpIsNull, stmt.OpIsNotNull:
+			if c.Expression.Present() {
+				a, m := walkExpr(c.Expression)
+				if a {
+					return true
+				}
+				if m {
+					pendingMissing = true
+				}
+			} else if isMissing(c.Column) {
+				pendingMissing = true
+			}
+		default:
+			if pendingMissing {
+				return false
+			}
+			if c.ValueFirst && c.Value.Expression.Present() {
+				if a, m := walkExpr(c.Value.Expression); a || m {
+					return a
+				}
+			}
+			if c.Expression.Present() {
+				if a, m := walkExpr(c.Expression); a || m {
+					return a
+				}
+			} else if c.Column.Raw != "" && isMissing(c.Column) {
+				return false
+			}
+			if !c.ValueFirst && c.Value.Expression.Present() {
+				if a, m := walkExpr(c.Value.Expression); a || m {
+					return a
+				}
+			}
+			for _, e := range c.List {
+				if e.Expression.Present() {
+					if a, m := walkExpr(e.Expression); a || m {
+						return a
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
 // AggregateCountBucket names which of the row-count outcomes a succeeding count(*) query reached
 // against a table of total rows: 0 on an empty table, 0 with WHERE filtering all rows, some rows,
 // or all rows (split by whether the query has a WHERE).
@@ -404,4 +1690,258 @@ func AggregateAccessKind(a Access) string {
 	default:
 		return "index scan"
 	}
+}
+
+// AggregateKinds names the distinct aggregate coverage kinds reached by a compared aggregate select
+// whose select list is results, with matched passing rows out of total table rows, hasWhere
+// reporting whether the select had a WHERE, and perRow holding the SQLite argument values for each
+// call of [AggregateCalls](results) across the matched rows in forward scan order.
+func AggregateKinds(results []stmt.ResultColumn, matched, total int64, hasWhere bool, perRow [][]any) []string {
+	calls, hasCountStar, hasExprOver, hasValueBeside, hasRepeated := AggregateCalls(results)
+	var kinds []string
+	add := func(k string) {
+		if !slices.Contains(kinds, k) {
+			kinds = append(kinds, k)
+		}
+	}
+	if hasCountStar {
+		add("count(*): ok, " + AggregateCountBucket(matched, total, hasWhere))
+	}
+	if hasExprOver {
+		add("aggregates: expression over results")
+	}
+	if hasValueBeside {
+		add("aggregates: value beside aggregate")
+	}
+	if hasRepeated {
+		add("aggregates: repeated aggregate")
+	}
+	for col, c := range calls {
+		fn := aggregateFnName(c.Aggregate)
+		if matched == 0 {
+			add("aggregates: " + fn + " no rows")
+			continue
+		}
+		var nulls int
+		var nonNull []any
+		for _, row := range perRow {
+			if col >= len(row) {
+				continue
+			}
+			if row[col] == nil {
+				nulls++
+			} else {
+				nonNull = append(nonNull, row[col])
+			}
+		}
+		if len(nonNull) == 0 {
+			add("aggregates: " + fn + " all NULL")
+			continue
+		}
+		for _, v := range nonNull {
+			if cls := valueStorageClass(v); cls != "" {
+				add("aggregates: " + fn + " " + cls)
+			}
+		}
+		if nulls > 0 {
+			add("aggregates: " + fn + " with NULL left out")
+		}
+		if c.Aggregate != stmt.AggMin && c.Aggregate != stmt.AggMax {
+			continue
+		}
+		best := nonNull[0]
+		for _, v := range nonNull[1:] {
+			d := cmpSQLiteValue(v, best)
+			if c.Aggregate == stmt.AggMin && d < 0 || c.Aggregate == stmt.AggMax && d > 0 {
+				best = v
+			}
+		}
+		winCount, firstWin, lastWin := 0, -1, -1
+		for idx, v := range nonNull {
+			if cmpSQLiteValue(v, best) == 0 {
+				winCount++
+				if firstWin < 0 {
+					firstWin = idx
+				}
+				lastWin = idx
+			}
+		}
+		if winCount >= 2 {
+			add("aggregates: min/max tie at winner")
+		}
+		if len(nonNull) >= 3 {
+			switch {
+			case lastWin == 0:
+				add("aggregates: min/max winner first")
+			case firstWin == len(nonNull)-1:
+				add("aggregates: min/max winner last")
+			case firstWin > 0 && lastWin < len(nonNull)-1:
+				add("aggregates: min/max winner in the middle")
+			}
+		}
+	}
+	return kinds
+}
+
+// AggregateSubqueryUsesIndex reports whether the outer access a used a secondary index in indexes
+// via a pin or range bound that an aggregate scalar subquery condition in s's WHERE can supply
+// (excluding non-indexable operators such as != and columns already pinned by another equality
+// condition).
+func AggregateSubqueryUsesIndex(s stmt.Statement, a Access, columns []TableColumn, indexes []TableIndex) bool {
+	if a.Index == "" {
+		return false
+	}
+	where, subs := whereOf(s)
+	if len(subs) == 0 {
+		return false
+	}
+	idxPos := slices.IndexFunc(indexes, func(idx TableIndex) bool {
+		return (stmt.Name{Value: idx.Name}).Fold() == (stmt.Name{Value: a.Index}).Fold()
+	})
+	if idxPos < 0 {
+		return false
+	}
+	idxCols := indexes[idxPos].Columns
+	pinCount := min(len(a.Pins), len(idxCols))
+	hasRange := (a.Lower != nil || a.Upper != nil) && pinCount < len(idxCols)
+	isAggSub := func(c stmt.Condition) bool {
+		return c.Operator != stmt.OpExists && c.Value.Subquery > 0 && subs[c.Value.Subquery-1].HasAggregate()
+	}
+	otherPinOn := func(fold string) bool {
+		for _, c := range where {
+			if isAggSub(c) || c.Expression.Present() || c.Column.Raw == "" || c.Column.Fold() != fold {
+				continue
+			}
+			if c.Operator == stmt.OpEqual || c.Operator == stmt.OpIsNull {
+				return true
+			}
+		}
+		return false
+	}
+	otherRangeOn := func(fold string) bool {
+		for _, c := range where {
+			if isAggSub(c) || c.Expression.Present() || c.Column.Raw == "" || c.Column.Fold() != fold {
+				continue
+			}
+			switch c.Operator {
+			case stmt.OpLess, stmt.OpLessOrEqual, stmt.OpGreater, stmt.OpGreaterOrEqual:
+				return true
+			}
+		}
+		return false
+	}
+	for _, c := range where {
+		if !isAggSub(c) || c.Expression.Present() || c.Column.Raw == "" {
+			continue
+		}
+		fold := c.Column.Fold()
+		for i := range pinCount {
+			pos := idxCols[i].Position
+			if pos >= 0 && pos < len(columns) && fold == (stmt.Name{Value: columns[pos].Name}).Fold() {
+				if c.Operator == stmt.OpEqual && !otherPinOn(fold) {
+					return true
+				}
+			}
+		}
+		if hasRange {
+			pos := idxCols[pinCount].Position
+			if pos >= 0 && pos < len(columns) && fold == (stmt.Name{Value: columns[pos].Name}).Fold() {
+				switch c.Operator {
+				case stmt.OpLess, stmt.OpLessOrEqual, stmt.OpGreater, stmt.OpGreaterOrEqual:
+					if !otherRangeOn(fold) {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
+func aggregateFnName(agg stmt.Aggregate) string {
+	switch agg {
+	case stmt.AggCount:
+		return "count(x)"
+	case stmt.AggMin:
+		return "min(x)"
+	case stmt.AggMax:
+		return "max(x)"
+	default:
+		return agg.String()
+	}
+}
+
+func valueStorageClass(v any) string {
+	switch v.(type) {
+	case int64:
+		return classInteger
+	case float64:
+		return classReal
+	case string:
+		return classText
+	case []byte:
+		return classBlob
+	default:
+		return ""
+	}
+}
+
+func valueOrderRank(v any) int {
+	switch v.(type) {
+	case nil:
+		return 0
+	case int64, float64:
+		return 1
+	case string:
+		return 2
+	case []byte:
+		return 3
+	default:
+		return 4
+	}
+}
+
+func cmpSQLiteValue(a, b any) int {
+	ra, rb := valueOrderRank(a), valueOrderRank(b)
+	if ra != rb {
+		return cmp.Compare(ra, rb)
+	}
+	switch a := a.(type) {
+	case nil:
+		return 0
+	case int64:
+		switch b := b.(type) {
+		case int64:
+			return cmp.Compare(a, b)
+		case float64:
+			return cmpIntFloat(a, b)
+		}
+	case float64:
+		switch b := b.(type) {
+		case float64:
+			return cmp.Compare(a, b)
+		case int64:
+			return -cmpIntFloat(b, a)
+		}
+	case string:
+		return cmp.Compare(a, b.(string))
+	case []byte:
+		return bytes.Compare(a, b.([]byte))
+	}
+	return 0
+}
+
+func cmpIntFloat(i int64, f float64) int {
+	if math.IsNaN(f) {
+		return 1
+	}
+	if math.IsInf(f, 1) {
+		return -1
+	}
+	if math.IsInf(f, -1) {
+		return 1
+	}
+	bf := new(big.Float).SetPrec(128).SetFloat64(f)
+	bi := new(big.Float).SetPrec(128).SetInt64(i)
+	return bi.Cmp(bf)
 }

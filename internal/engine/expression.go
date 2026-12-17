@@ -54,7 +54,11 @@ func isText(e stmt.Expression) bool {
 type resolver struct {
 	lookup   func(stmt.Name, bool) error
 	allowAgg bool
-	pending  error
+	// aggRefusal, when non-nil, aborts resolution at the first aggregate expression: used in the
+	// WHERE of an aggregate subquery whose SELECT list resolved a correlated name, where SQLite's
+	// aggregate scope is indeterminate without imitating SQLite's correlation rules.
+	aggRefusal error
+	pending    error
 }
 
 // columnLookup adapts a column-existence predicate to a [resolver] lookup callback that returns
@@ -80,6 +84,9 @@ func (n *resolver) resolve(e stmt.Expression) error {
 		}
 		return nil
 	case stmt.ExprAggregate:
+		if n.aggRefusal != nil {
+			return n.aggRefusal
+		}
 		saved := n.allowAgg
 		if !n.allowAgg {
 			n.pending = misuseAggregateFunction(e.Name)
@@ -97,6 +104,9 @@ func (n *resolver) resolve(e stmt.Expression) error {
 	case stmt.ExprCall, stmt.ExprIsNull:
 		for _, o := range e.Operands {
 			if err := n.resolve(o); err != nil {
+				if err == n.aggRefusal {
+					return err
+				}
 				n.pending = err
 				break
 			}

@@ -47,6 +47,11 @@ func RandomLengths(s stmt.Statement) []int {
 			walk(o, in)
 		}
 	}
+	if sel, ok := s.(*stmt.Select); ok {
+		for _, r := range sel.Results {
+			walk(r.Value.Expression, false)
+		}
+	}
 	if u, ok := s.(*stmt.Update); ok {
 		for _, a := range u.Set {
 			walk(a.Value.Expression, false)
@@ -54,6 +59,9 @@ func RandomLengths(s stmt.Statement) []int {
 	}
 	conditions, subs := whereOf(s)
 	for _, q := range subs {
+		for _, r := range q.Results {
+			walk(r.Value.Expression, false)
+		}
 		conditions = append(conditions[:len(conditions):len(conditions)], q.Where...)
 	}
 	for _, c := range conditions {

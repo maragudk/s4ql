@@ -1404,7 +1404,7 @@ func TestChangeRows(t *testing.T) {
 		f := newTable()
 		ctx, cancel := context.WithCancel(t.Context())
 		src := &scan{r: fakeTx{f}, table: f.tables["t"].ct}
-		n, err := changeRows(ctx, fakeTx{f}, "t", 1, src, changeOrder{}, bugs{}, func(key []*s4qlpb.Value) error {
+		n, err := changeRows(ctx, fakeTx{f}, "t", 1, src, changeOrder{}, bugs{}, false, func(key []*s4qlpb.Value) error {
 			f.calls = append(f.calls, fmt.Sprint("change ", key[0].GetInteger()))
 			cancel()
 			return nil

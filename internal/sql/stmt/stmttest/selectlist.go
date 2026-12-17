@@ -33,14 +33,23 @@ func SelectListRefusals(table string, columns []TableColumn, s stmt.Statement, a
 	}
 	where, subs := whereOf(s)
 	var refusals []string
+	var outerAliases map[string]bool
 	if sel, ok := s.(*stmt.Select); ok {
+		for _, r := range sel.Results {
+			if r.Alias != (stmt.Name{}) {
+				if outerAliases == nil {
+					outerAliases = map[string]bool{}
+				}
+				outerAliases[r.Alias.Fold()] = true
+			}
+		}
 		refusals = append(refusals, listRefusals(sel.Results, columns, args)...)
 		for _, c := range where {
 			if c.Operator == stmt.OpExists {
 				continue
 			}
 			for _, n := range conditionNames(c) {
-				if ColumnOf(columns, n) < 0 {
+				if ColumnOf(columns, n) < 0 && outerAliases[n.Fold()] {
 					refusals = append(refusals, fmt.Sprintf("s4ql: not supported: alias in WHERE (at offset %v)", n.Offset))
 				}
 			}
@@ -67,11 +76,50 @@ func SelectListRefusals(table string, columns []TableColumn, s stmt.Statement, a
 			names = append(names, c.Name)
 		}
 		for _, n := range names {
-			if ColumnOf(inner, n) < 0 {
+			if ColumnOf(inner, n) < 0 && (ColumnOf(columns, n) >= 0 || outerAliases[n.Fold()]) {
 				refusals = append(refusals, fmt.Sprintf("s4ql: not supported: correlated subquery (at offset %v)", n.Offset))
 			}
 		}
 		refusals = append(refusals, listRefusals(sub.Results, inner, args)...)
+	}
+	// Aggregate scalar subqueries: check inner result refusals, correlated names, and inner aliases in WHERE.
+	for _, q := range subs {
+		if !q.HasAggregate() {
+			continue
+		}
+		_, inner := columnsOf(q.Table.Value)
+		if inner == nil {
+			continue
+		}
+		refusals = append(refusals, listRefusals(q.Results, inner, args)...)
+		var innerAliases map[string]bool
+		for _, r := range q.Results {
+			if r.Alias != (stmt.Name{}) {
+				if innerAliases == nil {
+					innerAliases = map[string]bool{}
+				}
+				innerAliases[r.Alias.Fold()] = true
+			}
+			for _, n := range expressionNames(r.Value.Expression) {
+				if ColumnOf(inner, n) < 0 && (ColumnOf(columns, n) >= 0 || outerAliases[n.Fold()]) {
+					refusals = append(refusals, fmt.Sprintf("s4ql: not supported: correlated subquery (at offset %v)", n.Offset))
+				}
+			}
+		}
+		for _, c := range q.Where {
+			if c.Operator == stmt.OpExists {
+				continue
+			}
+			for _, n := range conditionNames(c) {
+				if ColumnOf(inner, n) < 0 {
+					if innerAliases[n.Fold()] {
+						refusals = append(refusals, fmt.Sprintf("s4ql: not supported: alias in WHERE (at offset %v)", n.Offset))
+					} else if ColumnOf(columns, n) >= 0 || outerAliases[n.Fold()] {
+						refusals = append(refusals, fmt.Sprintf("s4ql: not supported: correlated subquery (at offset %v)", n.Offset))
+					}
+				}
+			}
+		}
 	}
 	return refusals
 }
@@ -199,6 +247,31 @@ func operandSort(e stmt.Expression, columns []TableColumn, args []any) (string, 
 	}
 	class, refusals := expressionClass(e, columns, args)
 	return names[class], refusals
+}
+
+// aggregateSubqueryClass gives the bound result class of the single aggregate result expression e
+// of an aggregate scalar subquery over columns with args: class ("integer", "real", "text",
+// "blob", or "null"), anyNull when e is min/max of a NULL literal or nil parameter (which meets
+// every class), and numNull when e is arithmetic of NULL (which meets numbers only).
+func aggregateSubqueryClass(e stmt.Expression, columns []TableColumn, args []any) (class string, anyNull, numNull bool) {
+	switch e.Kind {
+	case stmt.ExprCompare, stmt.ExprIsNull, stmt.ExprIn:
+		return "integer", false, false
+	case stmt.ExprAggregate:
+		c, sort, _ := aggregateClass(e, columns, args)
+		switch sort {
+		case "NULL":
+			return "null", true, false
+		case "arithmetic of NULL":
+			return "null", false, true
+		}
+		return c, false, false
+	}
+	c, _ := expressionClass(e, columns, args)
+	if c == "null" {
+		return "null", false, true
+	}
+	return c, false, false
 }
 
 // aggregateClass of the aggregate expression e over columns with args: its class ("integer",
@@ -792,7 +865,23 @@ func (r *RowWalk) Values(es []stmt.Expression, args []any) (string, []any) {
 	var text strings.Builder
 	var bound []any
 	for _, e := range es {
-		r.w.operators(e, args, &text, &bound)
+		r.w.operators(e, args, &text, &bound, true)
+	}
+	if text.Len() == 0 {
+		return "null", nil
+	}
+	return "case" + text.String() + " end", bound
+}
+
+// AggregateValues gives a CASE of the outer result expressions es of an aggregate query, with the
+// arguments args, evaluated once after all passing rows have been aggregated: like [RowWalk.Values]
+// but treating each [stmt.ExprAggregate] as a finalized aggregate value rather than walking its
+// arguments (which are evaluated per passing row through [AggregateTerms] and [RowWalk.Values]).
+func (r *RowWalk) AggregateValues(es []stmt.Expression, args []any) (string, []any) {
+	var text strings.Builder
+	var bound []any
+	for _, e := range es {
+		r.w.operators(e, args, &text, &bound, false)
 	}
 	if text.Len() == 0 {
 		return "null", nil

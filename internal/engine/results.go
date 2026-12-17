@@ -726,7 +726,12 @@ func (p *resultRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
 				case it.position >= 0:
 					out[i] = row[it.position]
 				case it.bound != nil:
-					v, err := it.bound.Eval(row)
+					evalRow := row
+					if p.list.bugs.aggExprFromFirst && it.arithmetic.Expression.HasAggregate() && len(p.list.aggTerms) > 0 && len(row) == 2*len(p.list.aggTerms) {
+						// The planted bug: compute expressions over aggregate results from the first row's results.
+						evalRow = row[len(p.list.aggTerms):]
+					}
+					v, err := it.bound.Eval(evalRow)
 					if err != nil {
 						yield(nil, fromExpr(err))
 						return

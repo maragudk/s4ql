@@ -1204,7 +1204,7 @@ func (p *pair) reachSubquery(src string, s stmt.Statement, runs [][]any, got out
 			names = append(names, c.Name)
 		}
 		// A subquery with arithmetic, whose rows decide its errors, is not counted.
-		if inner == nil || sub.Columns == nil && len(inner) != 1 || slices.ContainsFunc(names, func(n stmt.Name) bool { return stmttest.ColumnOf(inner, n) < 0 }) ||
+		if inner == nil || sub.HasAggregate() || sub.Columns == nil && len(inner) != 1 || slices.ContainsFunc(names, func(n stmt.Name) bool { return stmttest.ColumnOf(inner, n) < 0 }) ||
 			stmttest.HasExpression(&stmt.Select{Where: sub.Where}) || limitArgument(sub.Limit.Parameter, bound) != "" || stmttest.WhereRule("t", inner, sub.Where, bound) != "" {
 			continue
 		}
@@ -1536,7 +1536,7 @@ func messageKind(err string) string {
 		"too many columns on", "UNIQUE constraint failed", "NOT NULL constraint failed", "syntax error", "incomplete input", "unrecognized token", "no rows",
 		"wrong number of arguments", "attempt to write a readonly database", "there is already a table named", "there is already an index named",
 		"no such index", "row value misused", "sub-select returns", "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", "no tables specified",
-		"too many columns in result set", "misuse of aggregate function", "misuse of aggregate:",
+		"too many columns in result set", "misuse of aggregate function", "misuse of aggregate:", "misuse of aliased aggregate",
 		"s4ql: integer overflow", "s4ql: division by zero", "s4ql: real result that is not finite", "s4ql: subquery used as a value gave more than one row",
 	} {
 		if strings.Contains(err, kind) {
@@ -3881,7 +3881,28 @@ func (p *pair) subqueryRows(q stmt.Select, args []any, o runner) ([]string, bool
 	tb := p.tb
 	tb.Helper()
 	_, inner := p.columnsIn(o, q.Table.Value)
-	if inner == nil || q.Columns == nil && len(inner) != 1 {
+	if inner == nil {
+		return nil, false
+	}
+	if q.HasAggregate() {
+		var names []stmt.Name
+		for _, r := range q.Results {
+			names = append(names, expressionNames(r.Value.Expression)...)
+		}
+		for _, c := range q.Where {
+			names = append(names, conditionNames(c)...)
+		}
+		if slices.ContainsFunc(names, func(n stmt.Name) bool { return stmttest.ColumnOf(inner, n) < 0 }) {
+			return nil, false
+		}
+		text, bound := stmttest.SelectText(&stmt.Select{Table: q.Table, Results: q.Results, Where: q.Where}, args, "")
+		rows := run(tb, o, callQuery, text, [][]any{bound}, mattnText)
+		if rows.failed != "" {
+			return nil, false
+		}
+		return rows.rows, true
+	}
+	if q.Columns == nil && len(inner) != 1 {
 		return nil, false
 	}
 	names := slices.Clone(q.Columns)
@@ -4374,7 +4395,7 @@ func (p *pair) subqueryRefusal(src string, s stmt.Statement, args []any, o runne
 		}
 		var wide []stmt.Term
 		for _, c := range where {
-			if q := c.Value.Subquery; q > 0 && c.Operator != stmt.OpExists {
+			if q := c.Value.Subquery; q > 0 && c.Operator != stmt.OpExists && !subs[q-1].HasAggregate() {
 				if _, columns := p.columnsIn(o, subs[q-1].Table.Value); subs[q-1].Columns == nil && len(columns) > 1 {
 					wide = append(wide, c.Value)
 				}
@@ -8023,7 +8044,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 		return 50
 	case stmttest.Subquery:
 		return 60
-	case stmttest.Arithmetic, stmttest.Computed, stmttest.Aggregates:
+	case stmttest.Arithmetic, stmttest.Computed:
 		return 40
 	case stmttest.Returning:
 		return 50
@@ -8033,7 +8054,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 		return 80
 	case stmttest.Upserts:
 		return 60
-	case stmttest.SelectList:
+	case stmttest.SelectList, stmttest.Aggregates:
 		return 120
 	}
 	return 13

@@ -528,6 +528,9 @@ type reading struct {
 	// outside is the reader of the newest state that is committed, which the subqueries of a statement
 	// in a transaction read with the planted bug outsideTx, or nil.
 	outside reader
+	// aggSubOutside is the reader of the newest state that is committed, which aggregate scalar
+	// subqueries in a write transaction read with the planted bug aggSubqueryOutsideTx, or nil.
+	aggSubOutside reader
 }
 
 // inner is the reading of a subquery of the statement: by the path that the tests force, and

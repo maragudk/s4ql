@@ -2,6 +2,7 @@ package stmttest
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -38,12 +39,98 @@ func TestAggregates(t *testing.T) {
 		}
 	})
 
-	t.Run("should generate count(*) selects over every WHERE form, aliases, misuse, and refusals", func(t *testing.T) {
-		var single, multi, aliased, unaliased, noWhere, withWhere, withParam, withSubquery, withExists, withArith, withText, withRandom, withMisuse, withSecondAgg, withNonAggMisuse, refused int
-		for k := range uint64(30) {
+	t.Run("should generate count(*), count(x), min, max, aggregate expressions, values beside aggregates, aggregate scalar subqueries, misuse, and refusals", func(t *testing.T) {
+		var (
+			single, multi, aliased, unaliased, noWhere, withWhere, withParam, withSubquery, withExists    int
+			withArith, withText, withRandom, withMisuse, withSecondAgg, withNonAggMisuse, refused         int
+			countStar, countArg, minAgg, maxAgg, nestedAgg, exprOverAgg, valueBesideAgg, repeatedAgg      int
+			aggSubSelect, aggSubUpdate, aggSubDelete, aggSubValueFirst, aggSubEmpty, aggSubInAggSelect    int
+			aggArgConst, aggArgParam, aggArgExpr, aggArgRandom                                            int
+		)
+		var walkAgg func(e stmt.Expression, inAgg bool)
+		walkAgg = func(e stmt.Expression, inAgg bool) {
+			if e.Kind == stmt.ExprAggregate {
+				if inAgg {
+					nestedAgg++
+				}
+				switch e.Aggregate {
+				case stmt.AggCountStar:
+					countStar++
+				case stmt.AggCount:
+					countArg++
+				case stmt.AggMin:
+					minAgg++
+				case stmt.AggMax:
+					maxAgg++
+				}
+				if len(e.Operands) == 1 {
+					arg := e.Operands[0]
+					switch arg.Kind {
+					case stmt.ExprValue:
+						aggArgConst++
+					case stmt.ExprParameter:
+						aggArgParam++
+					case stmt.ExprColumn:
+					default:
+						aggArgExpr++
+						if arg.Random() {
+							aggArgRandom++
+						}
+					}
+					walkAgg(arg, true)
+				}
+				return
+			}
+			for _, o := range e.Operands {
+				walkAgg(o, inAgg)
+			}
+		}
+		var collectAggs func(e stmt.Expression, out *[]stmt.Expression)
+		collectAggs = func(e stmt.Expression, out *[]stmt.Expression) {
+			if e.Kind == stmt.ExprAggregate {
+				*out = append(*out, e)
+				return
+			}
+			for _, o := range e.Operands {
+				collectAggs(o, out)
+			}
+		}
+		countAggSubqueries := func(s stmt.Statement, isSelect, isUpdate, isDelete, outerAgg bool) {
+			where, subs := whereOf(s)
+			for _, cond := range where {
+				if cond.Value.Subquery == 0 || cond.Operator == stmt.OpExists {
+					continue
+				}
+				q := subs[cond.Value.Subquery-1]
+				if !q.HasAggregate() {
+					continue
+				}
+				switch {
+				case isSelect:
+					aggSubSelect++
+					if outerAgg {
+						aggSubInAggSelect++
+					}
+				case isUpdate:
+					aggSubUpdate++
+				case isDelete:
+					aggSubDelete++
+				}
+				if cond.ValueFirst {
+					aggSubValueFirst++
+				}
+				for _, ic := range q.Where {
+					if ic.Operator == stmt.OpIsNull {
+						aggSubEmpty++
+					}
+				}
+			}
+		}
+
+		for k := range uint64(80) {
 			q, err := NewSequence(Aggregates.Seed(k))
 			is.NotError(t, err)
-			for range 60 {
+			for range 80 {
 				c := q.Next()
 				s, err := stmt.Check(c.Src)
 				if !c.Supported {
@@ -61,6 +148,7 @@ func TestAggregates(t *testing.T) {
 				if !ok {
 					switch st := s.(type) {
 					case *stmt.Update:
+						countAggSubqueries(st, false, true, false, false)
 						for _, a := range st.Set {
 							if a.Value.Expression.HasAggregate() {
 								withNonAggMisuse++
@@ -72,6 +160,7 @@ func TestAggregates(t *testing.T) {
 							}
 						}
 					case *stmt.Delete:
+						countAggSubqueries(st, false, false, true, false)
 						for _, cond := range st.Where {
 							if cond.Expression.HasAggregate() || cond.Value.Expression.HasAggregate() {
 								withNonAggMisuse++
@@ -80,6 +169,7 @@ func TestAggregates(t *testing.T) {
 					}
 					continue
 				}
+				countAggSubqueries(sel, true, false, false, sel.HasAggregate())
 				if !sel.HasAggregate() {
 					for _, cond := range sel.Where {
 						if cond.Expression.HasAggregate() || cond.Value.Expression.HasAggregate() {
@@ -95,8 +185,27 @@ func TestAggregates(t *testing.T) {
 				} else {
 					multi++
 				}
+				var seen []stmt.Expression
 				for _, rc := range sel.Results {
-					is.Equal(t, stmt.ExprAggregate, rc.Value.Expression.Kind, c.Src)
+					e := rc.Value.Expression
+					switch {
+					case !e.HasAggregate():
+						valueBesideAgg++
+					case e.Kind != stmt.ExprAggregate:
+						exprOverAgg++
+					}
+					walkAgg(e, false)
+					var colAggs []stmt.Expression
+					collectAggs(e, &colAggs)
+					for _, a := range colAggs {
+						for _, prev := range seen {
+							if a.Equal(prev) {
+								repeatedAgg++
+								break
+							}
+						}
+						seen = append(seen, a)
+					}
 					if rc.Alias.Raw != "" {
 						aliased++
 					} else {
@@ -139,6 +248,12 @@ func TestAggregates(t *testing.T) {
 			"withSubquery": withSubquery, "withExists": withExists, "withArith": withArith,
 			"withText": withText, "withRandom": withRandom, "withMisuse": withMisuse,
 			"withSecondAgg": withSecondAgg, "withNonAggMisuse": withNonAggMisuse, "refused": refused,
+			"countStar": countStar, "countArg": countArg, "minAgg": minAgg, "maxAgg": maxAgg,
+			"nestedAgg": nestedAgg, "exprOverAgg": exprOverAgg, "valueBesideAgg": valueBesideAgg,
+			"repeatedAgg": repeatedAgg, "aggSubSelect": aggSubSelect, "aggSubUpdate": aggSubUpdate,
+			"aggSubDelete": aggSubDelete, "aggSubValueFirst": aggSubValueFirst, "aggSubEmpty": aggSubEmpty,
+			"aggSubInAggSelect": aggSubInAggSelect, "aggArgConst": aggArgConst, "aggArgParam": aggArgParam,
+			"aggArgExpr": aggArgExpr, "aggArgRandom": aggArgRandom,
 		} {
 			is.True(t, n > 0, fmt.Sprintf("%v = %v", name, n))
 		}
@@ -302,5 +417,192 @@ func TestAggregates(t *testing.T) {
 			is.True(t, strings.Contains(caseText, "then 997"), fmt.Sprintf("%s: %s", tc.src, caseText))
 			is.Equal(t, tc.wantBound, len(bound), tc.src)
 		}
+	})
+
+	t.Run("should walk aggregate terms, outer aggregate expressions, and aggregate subquery refusals", func(t *testing.T) {
+		cols := []TableColumn{
+			{Name: "k", Type: "INT", PrimaryKey: true},
+			{Name: "i", Type: "INT"},
+			{Name: "r", Type: "REAL"},
+			{Name: "s", Type: "TEXT"},
+		}
+		lookup := func(string) (string, []TableColumn) { return "t", cols }
+
+		// AggregateTerms deduplicates outermost 1-arg aggregates in text order and skips count(*).
+		sel, err := stmt.Check("select count(*), min(i + 1) + max(r), min(i + 1), count(s) from t")
+		is.NotError(t, err)
+		terms := AggregateTerms(sel.(*stmt.Select).Results)
+		is.Equal(t, 3, len(terms))
+		text0, _ := ExpressionText(terms[0], nil)
+		text1, _ := ExpressionText(terms[1], nil)
+		text2, _ := ExpressionText(terms[2], nil)
+		is.Equal(t, `("i" + ?)`, text0)
+		is.Equal(t, `"r"`, text1)
+		is.Equal(t, `"s"`, text2)
+
+		// RowWalk.AggregateValues walks outer expressions over aggregates without descending into
+		// aggregate arguments.
+		sel2, err := stmt.Check("select min(1 / i) + 1, count(*) / (2 - 2) from t")
+		is.NotError(t, err)
+		var outerExprs []stmt.Expression
+		for _, rc := range sel2.(*stmt.Select).Results {
+			outerExprs = append(outerExprs, rc.Value.Expression)
+		}
+		rw := NewRowWalk(1000)
+		caseText, _ := rw.AggregateValues(outerExprs, nil)
+		is.True(t, strings.Contains(caseText, `min((? / "i"))`), caseText)
+		is.True(t, !strings.Contains(caseText, `"i" = 0`), caseText)
+		is.True(t, strings.Contains(caseText, `(? - ?) = 0`), caseText)
+
+		// CompetingSubqueryRefusal handles two misused aggregate subqueries, misused + wide * on
+		// UPDATE/DELETE, ignores wide * on SELECT, and yields to outer aggregate misuse.
+		for _, tc := range []struct {
+			src  string
+			want string
+		}{
+			{
+				"select k from t where i = (select count(*) from t where count(*) > 0) and k = (select min(i) from t where min(i) > 0)",
+				"s4ql: not supported: competing subquery errors in WHERE (at offset 78)",
+			},
+			{
+				"update t set i = 1 where i = (select count(*) from t where count(*) > 0) and k = (select * from t)",
+				"s4ql: not supported: competing subquery errors in WHERE (at offset 81)",
+			},
+			{
+				"delete from t where i = (select * from t) and k = (select count(*) from t where count(*) > 0)",
+				"s4ql: not supported: competing subquery errors in WHERE (at offset 50)",
+			},
+			{
+				"select k from t where i = (select count(*) from t where count(*) > 0) and k = (select * from t)",
+				"",
+			},
+			{
+				"select count(*) from t where i = (select count(*) from t where count(*) > 0) and k = (select min(i) from t where min(i) > 0) and count(*) > 0",
+				"",
+			},
+		} {
+			s, err := stmt.Check(tc.src)
+			is.NotError(t, err, tc.src)
+			is.Equal(t, tc.want, CompetingSubqueryRefusal(s, lookup), tc.src)
+		}
+
+		// Aggregate scalar subqueries report bind-time refusals for type mismatch, inner real
+		// expression in min/max, and inner alias in WHERE.
+		for _, tc := range []struct {
+			src  string
+			args []any
+			want string
+		}{
+			{
+				"select k from t where s = (select count(*) from t)",
+				nil,
+				"s4ql: not supported: subquery 1, of an expression of type integer, compared with the column t.s of type TEXT",
+			},
+			{
+				"update t set i = 1 where s = (select min(r) from t)",
+				nil,
+				"s4ql: not supported: subquery 1, of an expression of type real, compared with the column t.s of type TEXT",
+			},
+			{
+				"delete from t where i = (select min(r * 1.0) from t)",
+				nil,
+				"s4ql: not supported: real expression in min or max (at offset 32)",
+			},
+			{
+				"select k from t where i = (select count(*) as n from t where n > 0)",
+				nil,
+				"s4ql: not supported: alias in WHERE (at offset 61)",
+			},
+			{
+				"select k from t where i = (select min(?) from t)",
+				[]any{nil},
+				"",
+			},
+			{
+				"select k from t where s = (select min(1 + ?) from t)",
+				[]any{nil},
+				"s4ql: not supported: subquery 1, of an expression of type null, compared with the column t.s of type TEXT",
+			},
+		} {
+			s, err := stmt.Check(tc.src)
+			is.NotError(t, err, tc.src)
+			got := slices.Concat(
+				ArithmeticRefusals("t", cols, s, tc.args, false, lookup),
+				SelectListRefusals("t", cols, s, tc.args, lookup),
+			)
+			if tc.want == "" {
+				is.Equal(t, 0, len(got), fmt.Sprintf("%s: %v", tc.src, got))
+			} else {
+				is.True(t, slices.Contains(got, tc.want), fmt.Sprintf("%s: got %v, want %q", tc.src, got, tc.want))
+			}
+		}
+	})
+
+	t.Run("should classify AggregateKinds and AggregateSubqueryUsesIndex accurately", func(t *testing.T) {
+		sel, err := stmt.Check("select count(*), count(i), min(i) + 1, max(s), min(i), 7 from t")
+		is.NotError(t, err)
+		res := sel.(*stmt.Select).Results
+
+		// Empty result: no rows, expression over results, value beside aggregate, repeated aggregate.
+		emptyKinds := AggregateKinds(res, 0, 0, false, nil)
+		for _, want := range []string{
+			"count(*): ok, 0 rows on an empty table",
+			"aggregates: expression over results",
+			"aggregates: value beside aggregate",
+			"aggregates: repeated aggregate",
+			"aggregates: count(x) no rows",
+			"aggregates: min(x) no rows",
+			"aggregates: max(x) no rows",
+		} {
+			is.True(t, slices.Contains(emptyKinds, want), fmt.Sprintf("missing %q in %v", want, emptyKinds))
+		}
+
+		// All NULL on passing rows.
+		allNull := AggregateKinds(res, 2, 2, false, [][]any{{nil, nil, nil}, {nil, nil, nil}})
+		for _, want := range []string{"aggregates: count(x) all NULL", "aggregates: min(x) all NULL", "aggregates: max(x) all NULL"} {
+			is.True(t, slices.Contains(allNull, want), fmt.Sprintf("missing %q in %v", want, allNull))
+		}
+
+		// Winner in the middle for min(i) ([5, 1, 9, nil]), tie at winner for max(s) (["z", "a", "z", "b"]).
+		mixed := AggregateKinds(res, 4, 5, true, [][]any{
+			{int64(5), int64(5), "z"},
+			{int64(1), int64(1), "a"},
+			{int64(9), int64(9), "z"},
+			{nil, nil, "b"},
+		})
+		for _, want := range []string{
+			"count(*): ok, some rows",
+			"aggregates: count(x) integer",
+			"aggregates: count(x) with NULL left out",
+			"aggregates: min(x) integer",
+			"aggregates: min(x) with NULL left out",
+			"aggregates: max(x) text",
+			"aggregates: min/max winner in the middle",
+			"aggregates: min/max tie at winner",
+		} {
+			is.True(t, slices.Contains(mixed, want), fmt.Sprintf("missing %q in %v", want, mixed))
+		}
+
+		// Winner first and winner last.
+		selMinMax, err := stmt.Check("select min(i), max(i) from t")
+		is.NotError(t, err)
+		firstLast := AggregateKinds(selMinMax.(*stmt.Select).Results, 3, 3, false, [][]any{
+			{int64(1), int64(1)},
+			{int64(2), int64(2)},
+			{int64(3), int64(3)},
+		})
+		is.True(t, slices.Contains(firstLast, "aggregates: min/max winner first"), fmt.Sprint(firstLast))
+		is.True(t, slices.Contains(firstLast, "aggregates: min/max winner last"), fmt.Sprint(firstLast))
+
+		// AggregateSubqueryUsesIndex checks that the index's used prefix covers the aggregate-subquery column.
+		cols := []TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "a", Type: "INT"}, {Name: "b", Type: "INT"}}
+		idxs := []TableIndex{{Name: "t_a", Columns: []IndexKeyColumn{{Position: 1}}}}
+		sSub, err := stmt.Check("select k from t where a = (select max(a) from t)")
+		is.NotError(t, err)
+		is.True(t, AggregateSubqueryUsesIndex(sSub, Access{Index: "t_a", Pins: []any{int64(1)}}, cols, idxs))
+		is.True(t, !AggregateSubqueryUsesIndex(sSub, Access{Full: true}, cols, idxs))
+		sOther, err := stmt.Check("select k from t where a = 1 and b = (select max(b) from t)")
+		is.NotError(t, err)
+		is.True(t, !AggregateSubqueryUsesIndex(sOther, Access{Index: "t_a", Pins: []any{int64(1)}}, cols, idxs))
 	})
 }

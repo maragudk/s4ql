@@ -1294,6 +1294,14 @@ type pair struct {
 	// listedTooBig is set by [pair.listedOutcome] where a write gave `string or blob too big` that the
 	// walk does not decide, which [pair.checkListed] then compares with SQLite's answer.
 	listedTooBig bool
+	// aggSubEmpty and aggSubIndex are set by [pair.listedOutcome] on the primary instance for a
+	// statement with an aggregate scalar subquery, and counted only after the statement's answer is
+	// read and compared with SQLite.
+	aggSubEmpty bool
+	aggSubIndex bool
+	// aggMatched is the count of passing rows of the last compared aggregate select on the primary
+	// instance.
+	aggMatched int64
 	// ways counts the calls of [pair.bothWays], which takes the paths of the other instance in turn.
 	ways int
 	// last is the engine's answer of the last call of [pair.step].
@@ -3348,7 +3356,7 @@ func reachChange(t testing.TB, o *oracle, s stmt.Statement, c stmttest.Call, got
 	if sel, selArgs := stmttest.SelectOf(s, args); sel != nil {
 		reachValueFirst(sel, selArgs, c, got, kind, outcome, count)
 	} else {
-		reachValueFirst(&stmt.Select{Where: where}, nil, c, got, kind, outcome, count)
+		reachValueFirst(&stmt.Select{Where: where, Subqueries: subqueriesIn(s)}, nil, c, got, kind, outcome, count)
 	}
 	if len(args) != s.Parameters() || slices.ContainsFunc(args, func(a any) bool { return refusal(a) != "" }) {
 		count(kind + " with arguments that s4ql refuses " + outcome)
@@ -4412,8 +4420,8 @@ func byteLength(v any) int {
 func typeRule(t testing.TB, o *oracle, src string, args []any) string {
 	t.Helper()
 	s, _ := stmt.Check(src)
-	if s == nil || len(args) != s.Parameters() || expressed(s) {
-		// A statement with arithmetic has rules of its own: see [arithmeticRefusals].
+	if s == nil || len(args) != s.Parameters() || expressed(s) || listedStatement(s) {
+		// A statement with arithmetic or a select list has rules of its own.
 		return ""
 	}
 	if subqueried(s) {
@@ -4510,8 +4518,8 @@ func limitRefused(s stmt.Statement, args []any) bool {
 func readOnlyRule(t testing.TB, o *oracle, src string, args []any) string {
 	t.Helper()
 	s, _ := stmt.Check(src)
-	if s != nil && expressed(s) {
-		// A statement with arithmetic has rules of its own: see [arithmeticRefusals].
+	if s != nil && (expressed(s) || listedStatement(s)) {
+		// A statement with arithmetic or a select list has rules of its own.
 		return ""
 	}
 	if s != nil && subqueried(s) {

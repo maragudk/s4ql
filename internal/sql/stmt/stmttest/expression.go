@@ -258,6 +258,8 @@ func (g *Generator) givenText(e stmt.Expression, place int, args []any) (stmt.Ex
 		g.gap(false)
 		y, args := g.textOperand(e.Operands[1], true, args)
 		return stmt.Expression{Kind: stmt.ExprConcat, Operands: []stmt.Expression{x, y}, Span: stmt.Span{Start: start, End: g.b.Len()}}, args
+	case stmt.ExprAggregate:
+		return g.givenAggregate(e, args)
 	case stmt.ExprCall:
 		name := e.Function.String()
 		switch g.r.IntN(4) {
@@ -368,7 +370,7 @@ func (g *Generator) given(e stmt.Expression, parent stmt.ExpressionKind, left bo
 		}
 		return g.givenText(e, placeRoot, args)
 	case stmt.ExprAggregate:
-		return g.givenAggregate(e), args
+		return g.givenAggregate(e, args)
 	case stmt.ExprNegate:
 		g.open = false
 		g.punct("-")
@@ -378,7 +380,7 @@ func (g *Generator) given(e stmt.Expression, parent stmt.ExpressionKind, left bo
 		switch x.Kind {
 		case stmt.ExprNegate:
 			panic("stmttest: a negation of a negation, which the statement pass refuses as a second sign")
-		case stmt.ExprColumn, stmt.ExprExcluded, stmt.ExprValue:
+		case stmt.ExprColumn, stmt.ExprExcluded, stmt.ExprValue, stmt.ExprAggregate:
 			y, args = g.given(x, stmt.ExprNegate, false, args)
 		default:
 			g.openParen()
@@ -400,7 +402,7 @@ func (g *Generator) given(e stmt.Expression, parent stmt.ExpressionKind, left bo
 // givenOperand e of a binary operator of the kind parent, on its left if left, as [Generator.given]
 // writes it.
 func (g *Generator) givenOperand(parent stmt.ExpressionKind, left bool, e stmt.Expression, args []any) (stmt.Expression, []any) {
-	if len(e.Operands) == 0 {
+	if len(e.Operands) == 0 || e.Kind == stmt.ExprAggregate || e.Kind == stmt.ExprCall {
 		return g.given(e, parent, left, args)
 	}
 	needed := e.Kind != stmt.ExprNegate && (precedence(e.Kind) < precedence(parent) || !left && precedence(e.Kind) == precedence(parent))
@@ -465,17 +467,20 @@ func (g *Generator) givenExcluded(e stmt.Expression) stmt.Expression {
 	return stmt.Expression{Kind: stmt.ExprExcluded, Table: table, Column: column, Span: stmt.Span{Start: table.Offset, End: g.b.Len()}}
 }
 
-// givenAggregate writes the aggregate call e, currently count(*), by the raw text of its name in
-// e.Name or a random case and optional double-quoting of "count" where e.Name.Raw is empty, with
-// optional gaps around its parentheses and *.
-func (g *Generator) givenAggregate(e stmt.Expression) stmt.Expression {
+// givenAggregate writes the aggregate call e — count(*), count(x), min(x), or max(x) — by the raw
+// text of its name in e.Name or a random case and optional double-quoting of the aggregate's name
+// where e.Name.Raw is empty, with optional gaps around its parentheses and argument.
+func (g *Generator) givenAggregate(e stmt.Expression, args []any) (stmt.Expression, []any) {
 	start := g.b.Len()
 	raw := e.Name.Raw
 	if raw == "" {
-		raw = "count"
+		raw = e.Aggregate.String()
+		if e.Aggregate == stmt.AggCountStar {
+			raw = "count"
+		}
 		switch g.r.IntN(4) {
 		case 0:
-			raw = "COUNT"
+			raw = strings.ToUpper(raw)
 		case 1:
 			raw = randomCase(g.r, raw)
 		}
@@ -488,10 +493,42 @@ func (g *Generator) givenAggregate(e stmt.Expression) stmt.Expression {
 	g.gap(false)
 	g.punct("(")
 	g.gap(false)
-	g.punct("*")
+	var operands []stmt.Expression
+	if e.Aggregate == stmt.AggCountStar {
+		g.punct("*")
+	} else {
+		var arg stmt.Expression
+		arg, args = g.givenAggregateArg(e.Operands[0], args)
+		operands = []stmt.Expression{arg}
+	}
 	g.gap(false)
 	g.punct(")")
-	return stmt.Expression{Kind: stmt.ExprAggregate, Aggregate: e.Aggregate, Name: name, Span: stmt.Span{Start: start, End: g.b.Len()}}
+	return stmt.Expression{Kind: stmt.ExprAggregate, Aggregate: e.Aggregate, Name: name, Operands: operands, Span: stmt.Span{Start: start, End: g.b.Len()}}, args
+}
+
+// givenAggregateArg writes the argument e of count(x), min(x), or max(x): a plain value of any
+// type (including NULL, text, and blob) as a literal or a ?, keeping long text and blobs as ?; or
+// any expression as [Generator.given] writes it, without outer parentheses.
+func (g *Generator) givenAggregateArg(e stmt.Expression, args []any) (stmt.Expression, []any) {
+	if e.Kind != stmt.ExprValue {
+		return g.given(e, 0, false, args)
+	}
+	at := g.b.Len()
+	g.open = false
+	param := false
+	switch v := e.Value.(type) {
+	case stmt.Text:
+		param = len(v) > 40
+	case stmt.Blob:
+		param = len(v) > 20
+	}
+	if !g.literals && (param || g.Parameters > 0 && g.params.IntN(g.Parameters) == 0) {
+		g.punct("?")
+		return stmt.Expression{Kind: stmt.ExprParameter, Parameter: len(args) + 1, Span: stmt.Span{Start: at, End: at + 1}}, append(args, Argument(e.Value))
+	}
+	text, value := Literal(g.r, e.Value)
+	g.b.WriteString(text)
+	return stmt.Expression{Kind: stmt.ExprValue, Value: value, Span: stmt.Span{Start: at, End: g.b.Len()}}, args
 }
 
 // column of an expression, of the raw name, which is drawn again from the pool of [SelectColumn]
@@ -639,7 +676,7 @@ func (g *Generator) resultValue(v stmt.Term, args []any) (stmt.Term, []any) {
 		sub, args = g.subquery(stmt.Name{}, &q, args)
 		x = stmt.Expression{Kind: stmt.ExprExists, Subquery: sub.Subquery}
 	case stmt.ExprAggregate:
-		x = g.givenAggregate(e)
+		x, args = g.givenAggregate(e, args)
 		return stmt.Term{Expression: x, Span: x.Span}, args
 	default:
 		return g.givenTerm(e, args)

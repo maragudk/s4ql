@@ -266,8 +266,8 @@ func cloneValue(v *s4qlpb.Value) *s4qlpb.Value {
 type aggregate struct {
 	src   source
 	terms []aggInput
-	// dropLast and noEmptyRow are the planted bugs countDropLast and countNoEmptyRow.
-	dropLast, noEmptyRow bool
+	// bugs planted in the engine, for the tests of this package.
+	bugs bugs
 }
 
 func (a *aggregate) scanned() *scan {
@@ -286,6 +286,13 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 	return func(yield func([]*s4qlpb.Value, error) bool) {
 		counts := make([]int64, len(a.terms))
 		bests := make([]*s4qlpb.Value, len(a.terms))
+		var prevBests []*s4qlpb.Value
+		if a.bugs.maxDropLast {
+			prevBests = make([]*s4qlpb.Value, len(a.terms))
+		}
+		var firstOut []*s4qlpb.Value
+		var scratch []*s4qlpb.Value
+		var blobBufs [][]byte
 		var seenRows int64
 		for row, err := range a.src.rows(ctx) {
 			if err != nil {
@@ -293,43 +300,98 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 				return
 			}
 			seenRows++
+			evalRow := row
+			if a.bugs.aggNoCopyWinner {
+				// The planted bug: reuse a single row buffer across scan iterations without cloning winners.
+				if scratch == nil {
+					scratch = make([]*s4qlpb.Value, len(row))
+					blobBufs = make([][]byte, len(row))
+					for j := range scratch {
+						scratch[j] = &s4qlpb.Value{}
+					}
+				}
+				for j := range row {
+					overwriteValue(scratch[j], row[j], &blobBufs[j])
+				}
+				evalRow = scratch
+			}
 			for i, term := range a.terms {
 				switch term.agg {
 				case stmt.AggCountStar:
 					counts[i]++
 				case stmt.AggCount:
-					v, err := term.eval(row)
+					v, err := term.eval(evalRow)
 					if err != nil {
 						yield(nil, err)
 						return
 					}
-					if !v.HasNull() {
+					if !v.HasNull() || a.bugs.countArgCountsNull {
 						counts[i]++
 					}
 				case stmt.AggMin, stmt.AggMax:
-					v, err := term.eval(row)
+					if a.bugs.maxDropLast && term.agg == stmt.AggMax {
+						prevBests[i] = bests[i]
+					}
+					v, err := term.eval(evalRow)
 					if err != nil {
 						yield(nil, err)
 						return
 					}
 					if v.HasNull() {
+						if a.bugs.minTakesNull && term.agg == stmt.AggMin {
+							// The planted bug: min takes NULL as smaller than every non-NULL value.
+							bests[i] = cloneValue(v)
+						}
 						continue
 					}
 					if bests[i] == nil {
-						bests[i] = cloneValue(v)
+						if a.bugs.aggNoCopyWinner {
+							bests[i] = v
+						} else {
+							bests[i] = cloneValue(v)
+						}
 						continue
 					}
-					c, err := compare(v, bests[i])
-					if err != nil {
-						yield(nil, err)
-						return
+					if a.bugs.minTakesNull && term.agg == stmt.AggMin && bests[i].HasNull() {
+						continue
+					}
+					var c int
+					if a.bugs.maxByLength && term.agg == stmt.AggMax && (v.HasText() && bests[i].HasText() || v.HasBlob() && bests[i].HasBlob()) {
+						// The planted bug: compare text or blobs by length first.
+						c = compareByLength(v, bests[i])
+					} else {
+						c, err = compare(v, bests[i])
+						if err != nil {
+							yield(nil, err)
+							return
+						}
 					}
 					if term.agg == stmt.AggMin && c < 0 || term.agg == stmt.AggMax && c > 0 {
-						bests[i] = cloneValue(v)
+						if a.bugs.aggNoCopyWinner {
+							bests[i] = v
+						} else {
+							bests[i] = cloneValue(v)
+						}
 					}
 				default:
 					yield(nil, internalError("an aggregate of %v", term.agg))
 					return
+				}
+			}
+			if a.bugs.aggExprFromFirst && seenRows == 1 {
+				// The planted bug: snapshot the first row's aggregate values for outer expressions.
+				firstOut = make([]*s4qlpb.Value, len(a.terms))
+				for i, term := range a.terms {
+					switch term.agg {
+					case stmt.AggCountStar, stmt.AggCount:
+						firstOut[i] = s4qlpb.Value_builder{Integer: new(counts[i])}.Build()
+					case stmt.AggMin, stmt.AggMax:
+						if bests[i] == nil {
+							firstOut[i] = s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()
+						} else {
+							firstOut[i] = cloneValue(bests[i])
+						}
+					}
 				}
 			}
 		}
@@ -337,7 +399,7 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 			yield(nil, err)
 			return
 		}
-		if a.noEmptyRow && seenRows == 0 {
+		if a.bugs.countNoEmptyRow && seenRows == 0 {
 			// The planted bug: no row over an empty input.
 			return
 		}
@@ -346,7 +408,7 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 			switch term.agg {
 			case stmt.AggCountStar:
 				n := counts[i]
-				if a.dropLast && n > 0 {
+				if a.bugs.countDropLast && n > 0 {
 					// The planted bug: the last row is left out.
 					n--
 				}
@@ -354,12 +416,20 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 			case stmt.AggCount:
 				out[i] = s4qlpb.Value_builder{Integer: new(counts[i])}.Build()
 			case stmt.AggMin, stmt.AggMax:
-				if bests[i] == nil {
+				best := bests[i]
+				if a.bugs.maxDropLast && term.agg == stmt.AggMax && seenRows > 0 {
+					// The planted bug: the last row is left out of max.
+					best = prevBests[i]
+				}
+				if best == nil {
 					out[i] = s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()
 				} else {
-					out[i] = bests[i]
+					out[i] = best
 				}
 			}
+		}
+		if a.bugs.aggExprFromFirst && seenRows >= 2 && len(firstOut) == len(a.terms) {
+			out = append(out, firstOut...)
 		}
 		yield(out, nil)
 	}
@@ -1215,7 +1285,7 @@ func failsRow(err error) bool {
 // [errStopped] where the planted bug evalStops stops it.
 func (u *update) runIn(ctx context.Context, o changeOrder) (int64, error) {
 	name := u.table.GetTable()
-	return changeRows(ctx, u.w, name, u.key, u.src, o, u.bugs, func(key []*s4qlpb.Value) error {
+	return changeRows(ctx, u.w, name, u.key, u.src, o, u.bugs, slices.Contains(u.positions, u.key), func(key []*s4qlpb.Value) error {
 		old, err := u.w.get(ctx, name, key)
 		if err != nil {
 			return err
@@ -1289,7 +1359,7 @@ func (r *remove) check(context.Context) error { return nil }
 
 func (r *remove) run(ctx context.Context) (int64, error) {
 	name := r.table.GetTable()
-	return changeRows(ctx, r.w, name, r.key, r.src, changeOrder{}, r.bugs, func(key []*s4qlpb.Value) error {
+	return changeRows(ctx, r.w, name, r.key, r.src, changeOrder{}, r.bugs, false, func(key []*s4qlpb.Value) error {
 		var old []*s4qlpb.Value
 		if r.ret != nil {
 			// The statement gives the values that the row had, so it reads them before it deletes it.
@@ -1363,13 +1433,13 @@ func finds(ctx context.Context, src source) (bool, error) {
 // that fails, or else that of src. Where the tests force a path whose scan finds the rows in another
 // order than o, the rows before that row are those of the path, as the rows whose conditions are
 // evaluated at all are.
-func changeRows(ctx context.Context, w writer, name string, key int, src source, o changeOrder, b bugs, change func(key []*s4qlpb.Value) error) (int64, error) {
+func changeRows(ctx context.Context, w writer, name string, key int, src source, o changeOrder, b bugs, updatesKey bool, change func(key []*s4qlpb.Value) error) (int64, error) {
 	if b.changeNothing {
 		// The planted bug: the statement finds no row.
 		return 0, nil
 	}
 	if f, ok := src.(*filter); ok && f.again != nil {
-		return changedOneByOne(ctx, key, f, change)
+		return changedOneByOne(ctx, key, f, updatesKey, change)
 	}
 	var n int64
 	err := w.keys(ctx, name, o.by, func(k keySet) error {
@@ -1523,6 +1593,9 @@ type build struct {
 	// agg is the [Aggregate] node of an aggregate query, whose WHERE resolves names with
 	// aggregates allowed before failing with `misuse of aggregate`, or nil.
 	agg *Aggregate
+	// aggRefusal, when non-nil, aborts WHERE name resolution at the first aggregate expression, as
+	// [resolver] says.
+	aggRefusal error
 }
 
 // node: the source of the rows of the node n of a query.
@@ -1609,7 +1682,7 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 						rows = flt.src
 					}
 				}
-				rows = &aggregate{src: rows, terms: list.aggTerms, dropLast: b.how.bugs.countDropLast, noEmptyRow: b.how.bugs.countNoEmptyRow}
+				rows = &aggregate{src: rows, terms: list.aggTerms, bugs: b.how.bugs}
 			}
 			return &resultRows{src: rows, list: list}, nil
 		}
@@ -1880,7 +1953,8 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 			_, err := lookup(name, allowAgg)
 			return err
 		},
-		allowAgg: b.agg != nil,
+		allowAgg:   b.agg != nil,
+		aggRefusal: b.aggRefusal,
 	}
 	for i, c := range where {
 		// A condition that tests an expression has no column of its own: its names are those of the
@@ -1916,6 +1990,9 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 			switch {
 			case c.Expression.Present():
 				if err := n.resolve(c.Expression); err != nil {
+					if err == n.aggRefusal {
+						return nil, err
+					}
 					n.pending = err
 				}
 			case colErr != nil:
@@ -2143,7 +2220,7 @@ func (b build) computeAndReach(ctx context.Context, f *Filter, s *scan, conditio
 		return nil, err
 	}
 	filtered := &filter{src: s, conditions: conditions, limit: b.limit}
-	if b.how.bugs.ownChanges && b.subs != nil || b.how.bugs.existsAgain && b.subs.ofExists() {
+	if b.how.bugs.ownChanges && b.subs != nil || b.how.bugs.existsAgain && b.subs.ofExists() || b.how.bugs.aggSubqueryOwnChanges && b.subs.ofAggregate() {
 		// The planted bug: the subqueries are computed again, on the rows as the statement left them.
 		filtered.again = func(ctx context.Context) error {
 			if err := b.compute(ctx, f, s, conditions, false); err != nil {
@@ -2846,10 +2923,18 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 			return nil, err
 		}
 		if err := b.subs.aggregateMisuse(f); err != nil {
+			if !errors.Is(err, stmt.ErrNotSupported) && b.subs.correlated != nil {
+				return nil, b.refusedNames()
+			}
 			return nil, err
 		}
 		if err := b.subs.widths(f); err != nil {
 			return nil, err
+		}
+		// An aggregate subquery's result alias in its WHERE, or a correlated name in its SELECT
+		// list, can fail with `misuse of aggregate` before RETURNING is resolved in SQLite.
+		if b.subs.hasAggregateWhereAlias() || b.subs.hasProjectCorrelated() {
+			return nil, b.refusedNames()
 		}
 	}
 	ret, err := buildReturning(t, returning, b.bugs)

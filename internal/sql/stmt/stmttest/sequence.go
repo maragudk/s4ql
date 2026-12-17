@@ -694,6 +694,10 @@ func (q *Sequence) insert(table stmt.Name) ([]string, []stmt.Value) {
 			values = append(values, tieValue(c.Type, r.IntN(2)))
 			continue
 		}
+		if q.profile.Aggregates > 0 && q.rAggregates.IntN(4) != 0 {
+			values = append(values, q.aggregateInsertValue(q.rAggregates, c))
+			continue
+		}
 		values = append(values, q.valueOf(r, c.Type))
 	}
 	if withList && leavesOutLong(shape, order) && d.IntN(2) == 0 {

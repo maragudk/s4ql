@@ -319,17 +319,19 @@
 12	statements with randomblob in SET refused for the type
 27	statements with randomblob in WHERE refused for the type
 # count(*) selects, aggregate misuse, and refused aggregate texts, each a third of its total on
-# 2026-12-16.
-41	count(*) selects: 0 rows on an empty table
-56	count(*) selects: 0 rows with WHERE filtering all rows
-10	count(*) selects: some rows
+# 2026-12-16; count(*) bucket floors lowered on 2026-12-17 when the aggregates profile expanded to
+# also generate count(x), min(x), max(x), expressions over aggregates, and aggregate scalar
+# subqueries.
+10	count(*) selects: 0 rows on an empty table
+12	count(*) selects: 0 rows with WHERE filtering all rows
+4	count(*) selects: some rows
 16	count(*) selects: all rows without WHERE
-16	count(*) selects: all rows with WHERE
+2	count(*) selects: all rows with WHERE
 67	count(*) selects by full table scan
 12	count(*) selects by primary key get
-30	count(*) selects by primary key range
+9	count(*) selects by primary key range
 2	count(*) selects by index equality
-5	count(*) selects by index range
+1	count(*) selects by index range
 22	count(*) selects by no-row access
 23	count(*) selects that succeeded through Exec
 23	count(*) selects in a write transaction after its own writes
@@ -340,3 +342,44 @@
 3	count(*) selects refused for second aggregate in WHERE
 10	aggregate misuse in non-aggregate statements
 72	texts with aggregate that s4ql does not support
+# count(x), min(x), max(x), expressions over aggregates, values beside them, and aggregate scalar
+# subqueries, each a third of its total on 2026-12-17.
+4	aggregates: count(x) integer
+4	aggregates: count(x) real
+4	aggregates: count(x) text
+3	aggregates: count(x) blob
+5	aggregates: min(x) integer
+4	aggregates: min(x) real
+6	aggregates: min(x) text
+3	aggregates: min(x) blob
+3	aggregates: max(x) integer
+5	aggregates: max(x) real
+4	aggregates: max(x) text
+3	aggregates: max(x) blob
+2	aggregates: count(x) with NULL left out
+2	aggregates: count(x) all NULL
+18	aggregates: count(x) no rows
+1	aggregates: min(x) with NULL left out
+2	aggregates: min(x) all NULL
+23	aggregates: min(x) no rows
+3	aggregates: max(x) with NULL left out
+3	aggregates: max(x) all NULL
+23	aggregates: max(x) no rows
+5	aggregates: min/max winner first
+2	aggregates: min/max winner in the middle
+3	aggregates: min/max winner last
+12	aggregates: min/max tie at winner
+63	aggregates: expression over results
+19	aggregates: value beside aggregate
+29	aggregates: repeated aggregate
+5	aggregates: evaluation error in argument
+13	aggregates: evaluation error over results
+25	aggregates: subquery in SELECT
+7	aggregates: subquery in UPDATE
+8	aggregates: subquery in DELETE
+26	aggregates: subquery with empty inner result
+1	aggregates: subquery with index used by outer access
+15	aggregates: ok in a write transaction after its own writes
+7	aggregates: subquery in a write transaction after its own writes
+2	aggregates: refused for real expression in min or max
+3	aggregates: refused for competing subquery errors in WHERE
