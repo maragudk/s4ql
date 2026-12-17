@@ -1,7 +1,6 @@
 package stmt
 
 import (
-	"bytes"
 	"encoding/hex"
 	"fmt"
 	"math"
@@ -2416,7 +2415,7 @@ func duplicateRandomAggregate(e Expression, seen *[]Expression) (int, bool) {
 			return 0, false
 		}
 		for _, prev := range *seen {
-			if sameExpression(prev, e) {
+			if prev.Equal(e) {
 				return e.Span.Start, true
 			}
 		}
@@ -2429,50 +2428,6 @@ func duplicateRandomAggregate(e Expression, seen *[]Expression) (int, bool) {
 		}
 	}
 	return 0, false
-}
-
-// sameExpression reports whether a and b have the same structure, operators, functions, folded
-// column names, parameter numbers, and parsed literal values, ignoring spans and name casing.
-func sameExpression(a, b Expression) bool {
-	if a.Kind != b.Kind || a.Parameter != b.Parameter || a.Function != b.Function ||
-		a.Aggregate != b.Aggregate || a.Operator != b.Operator || a.Subquery != b.Subquery ||
-		len(a.Operands) != len(b.Operands) {
-		return false
-	}
-	switch a.Kind {
-	case ExprValue:
-		return sameValue(a.Value, b.Value)
-	case ExprColumn, ExprExcluded:
-		return a.Column.Fold() == b.Column.Fold()
-	}
-	for i := range a.Operands {
-		if !sameExpression(a.Operands[i], b.Operands[i]) {
-			return false
-		}
-	}
-	return true
-}
-
-// sameValue reports whether two literal values are identical, including the sign bit of -0.0.
-func sameValue(a, b Value) bool {
-	switch a := a.(type) {
-	case Integer:
-		v, ok := b.(Integer)
-		return ok && a == v
-	case Real:
-		v, ok := b.(Real)
-		return ok && math.Float64bits(float64(a)) == math.Float64bits(float64(v))
-	case Text:
-		v, ok := b.(Text)
-		return ok && a == v
-	case Blob:
-		v, ok := b.(Blob)
-		return ok && bytes.Equal(a, v)
-	case Null:
-		_, ok := b.(Null)
-		return ok
-	}
-	return false
 }
 
 // result column rc of a select list: * without the name of a table; the bare name of a column, or

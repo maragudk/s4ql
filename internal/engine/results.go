@@ -745,9 +745,6 @@ type sortRows struct {
 	backward bool
 	// bugs planted in the engine, for the tests of this package.
 	bugs bugs
-	// aggTerms holds the bound aggregate inputs for an aggregate query, in the order of
-	// [Aggregate.Aggregates].
-	aggTerms []aggInput
 }
 
 func (s *sortRows) scanned() *scan {

@@ -1,10 +1,8 @@
 package engine
 
 import (
-	"bytes"
 	"encoding/hex"
 	"fmt"
-	"math"
 	"strconv"
 	"strings"
 
@@ -528,51 +526,7 @@ func sameAggregateTerm(a, b AggregateTerm) bool {
 	if a.Aggregate == stmt.AggCountStar {
 		return true
 	}
-	return sameExpression(a.Argument, b.Argument)
-}
-
-// sameExpression reports whether a and b have the same structure, operators, functions, folded
-// column names, parameter numbers, and parsed literal values, ignoring spans and name casing.
-func sameExpression(a, b stmt.Expression) bool {
-	if a.Kind != b.Kind || a.Parameter != b.Parameter || a.Function != b.Function ||
-		a.Aggregate != b.Aggregate || a.Operator != b.Operator || a.Subquery != b.Subquery ||
-		len(a.Operands) != len(b.Operands) {
-		return false
-	}
-	switch a.Kind {
-	case stmt.ExprValue:
-		return sameStmtValue(a.Value, b.Value)
-	case stmt.ExprColumn, stmt.ExprExcluded:
-		return a.Column.Fold() == b.Column.Fold()
-	}
-	for i := range a.Operands {
-		if !sameExpression(a.Operands[i], b.Operands[i]) {
-			return false
-		}
-	}
-	return true
-}
-
-// sameStmtValue reports whether two literal values are identical, including the sign bit of -0.0.
-func sameStmtValue(a, b stmt.Value) bool {
-	switch a := a.(type) {
-	case stmt.Integer:
-		v, ok := b.(stmt.Integer)
-		return ok && a == v
-	case stmt.Real:
-		v, ok := b.(stmt.Real)
-		return ok && math.Float64bits(float64(a)) == math.Float64bits(float64(v))
-	case stmt.Text:
-		v, ok := b.(stmt.Text)
-		return ok && a == v
-	case stmt.Blob:
-		v, ok := b.(stmt.Blob)
-		return ok && bytes.Equal(a, v)
-	case stmt.Null:
-		_, ok := b.(stmt.Null)
-		return ok
-	}
-	return false
+	return a.Argument.Equal(b.Argument)
 }
 
 // subqueriesOf a statement whose subqueries are ss: the [*Query] of each, in their order, or nil if

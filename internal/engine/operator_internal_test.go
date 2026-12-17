@@ -1940,8 +1940,8 @@ func TestAggregate(t *testing.T) {
 		is.Equal(t, 4, len(got))
 		is.Equal(t, "apple", got[0].GetText())
 		is.Equal(t, "zebra", got[1].GetText())
-		is.Equal(t, fmt.Sprint([]byte{0x01, 0xff}), fmt.Sprint(got[2].GetBlob()))
-		is.Equal(t, fmt.Sprint([]byte{0xff, 0x00}), fmt.Sprint(got[3].GetBlob()))
+		is.Equal(t, "01ff", fmt.Sprintf("%x", got[2].GetBlob()))
+		is.Equal(t, "ff00", fmt.Sprintf("%x", got[3].GetBlob()))
 	})
 
 	t.Run("should allocate fresh accumulator state on each run of rows", func(t *testing.T) {

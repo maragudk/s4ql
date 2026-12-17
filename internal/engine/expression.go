@@ -169,16 +169,10 @@ func argumentLengths(e stmt.Expression, args []*s4qlpb.Value, limit int) error {
 func bindAggregateExpression(e stmt.Expression, slot func(stmt.Expression) (expr.Slot, error), args []*s4qlpb.Value, limit int, env expr.Env) (*expr.Bound, error) {
 	program, err := expr.CheckAggregate(e, slot)
 	if err != nil {
-		if errors.Is(err, expr.ErrInternal) {
-			return nil, internalError("%v", err)
-		}
-		return nil, err
+		return nil, fromExpr(err)
 	}
 	bound, err := program.Bind(args, limit, env)
 	if err != nil {
-		if errors.Is(err, expr.ErrInternal) {
-			return nil, internalError("%v", err)
-		}
 		return nil, fromExpr(err)
 	}
 	return &bound, nil

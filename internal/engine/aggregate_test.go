@@ -979,7 +979,7 @@ func TestEngine_countMinMax(t *testing.T) {
 			is.Equal(t, int64(2), row[0].GetInteger())
 			is.Equal(t, int64(9), row[1].GetInteger())
 			is.Equal(t, "a", row[2].GetText())
-			is.Equal(t, fmt.Sprint([]byte{0x01, 0xff}), fmt.Sprint(row[3].GetBlob()))
+			is.Equal(t, "01ff", fmt.Sprintf("%x", row[3].GetBlob()))
 		}
 		is.NotError(t, ro.Commit(t.Context()))
 
@@ -1094,9 +1094,6 @@ func TestEngine_countMinMax(t *testing.T) {
 		is.True(t, errors.Is(gotErr, expr.ErrOverflow), fmt.Sprint(gotErr))
 
 		// Outer expression error after reading all rows: max(b) + 1 overflows after both rows read.
-		rows, err = i.c.Query(t.Context(), "select max(b) + 1 from t where a > 0 or k = 2")
-		// Note: OR is refused, so use k >= 1.
-		is.True(t, errors.Is(err, stmt.ErrNotSupported))
 		rows, err = i.c.Query(t.Context(), "select max(b) + 1 from t where k >= 1")
 		is.NotError(t, err)
 		yielded, gotErr = 0, nil

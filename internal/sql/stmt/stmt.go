@@ -35,8 +35,10 @@
 package stmt
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"math"
 
 	"maragu.dev/s4ql/internal/sql/sqlerr"
 )
@@ -780,6 +782,52 @@ func (e Expression) HasAggregate() bool {
 		if o.HasAggregate() {
 			return true
 		}
+	}
+	return false
+}
+
+// Equal reports whether e and other have the same structure, operators, functions, aggregates,
+// folded column names, parameter numbers, subqueries, and parsed literal values, ignoring spans
+// and name casing. For real literals, equality compares IEEE 754 bit patterns so -0.0 and +0.0
+// stay distinct.
+func (e Expression) Equal(other Expression) bool {
+	if e.Kind != other.Kind || e.Parameter != other.Parameter || e.Function != other.Function ||
+		e.Aggregate != other.Aggregate || e.Operator != other.Operator || e.Subquery != other.Subquery ||
+		len(e.Operands) != len(other.Operands) {
+		return false
+	}
+	switch e.Kind {
+	case ExprValue:
+		return sameValue(e.Value, other.Value)
+	case ExprColumn, ExprExcluded:
+		return e.Column.Fold() == other.Column.Fold()
+	}
+	for i := range e.Operands {
+		if !e.Operands[i].Equal(other.Operands[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// sameValue reports whether two literal values are identical, including the sign bit of -0.0.
+func sameValue(a, b Value) bool {
+	switch a := a.(type) {
+	case Integer:
+		v, ok := b.(Integer)
+		return ok && a == v
+	case Real:
+		v, ok := b.(Real)
+		return ok && math.Float64bits(float64(a)) == math.Float64bits(float64(v))
+	case Text:
+		v, ok := b.(Text)
+		return ok && a == v
+	case Blob:
+		v, ok := b.(Blob)
+		return ok && bytes.Equal(a, v)
+	case Null:
+		_, ok := b.(Null)
+		return ok
 	}
 	return false
 }

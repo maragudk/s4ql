@@ -5226,6 +5226,27 @@ func TestAggregate_String(t *testing.T) {
 	})
 }
 
+func TestExpression_Equal(t *testing.T) {
+	exprOf := func(t *testing.T, sql string) stmt.Expression {
+		t.Helper()
+		s, err := stmt.Check(sql)
+		is.NotError(t, err)
+		sel := s.(*stmt.Select)
+		return sel.Results[0].Value.Expression
+	}
+
+	t.Run("should match identical expressions ignoring spans and identifier case, and distinguish different values", func(t *testing.T) {
+		is.True(t, exprOf(t, "select min(a + 1) from t").Equal(exprOf(t, "select MIN(A + 1) from t")))
+		is.True(t, exprOf(t, "select min(x'0a') from t").Equal(exprOf(t, "select min(X'0A') from t")))
+		is.True(t, exprOf(t, "select min(null) from t").Equal(exprOf(t, "select min(NULL) from t")))
+		is.True(t, !exprOf(t, "select min(a + 1) from t").Equal(exprOf(t, "select max(a + 1) from t")))
+		is.True(t, !exprOf(t, "select min(a + 1) from t").Equal(exprOf(t, "select min(a - 1) from t")))
+		is.True(t, !exprOf(t, "select min(0.0) from t").Equal(exprOf(t, "select min(-0.0) from t")))
+		is.True(t, !exprOf(t, "select min('a') from t").Equal(exprOf(t, "select min('A') from t")))
+		is.True(t, !exprOf(t, "select min(x'0a') from t").Equal(exprOf(t, "select min(x'0b') from t")))
+	})
+}
+
 func TestFunction_String(t *testing.T) {
 	t.Run("should give each function by its name, and nothing for no function", func(t *testing.T) {
 		var got []string
