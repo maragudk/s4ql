@@ -1253,10 +1253,11 @@ func TestEngine_subquery(t *testing.T) {
 }
 
 // subqueried reports whether s is a select, an update, or a delete with a scalar subquery and no
-// EXISTS, whose subqueries a [subqueryCall] knows. EXISTS gives 1 or 0, which the answer of the
-// statement tells, and its subquery may find any number of rows.
+// EXISTS or aggregate scalar subquery, whose subqueries a [subqueryCall] knows. EXISTS gives 1 or 0
+// and an aggregate scalar subquery is judged by [listedStatement], and either may read any number of
+// rows.
 func subqueried(s stmt.Statement) bool {
-	return subqueriesIn(s) != nil && !hasExists(s)
+	return subqueriesIn(s) != nil && !hasExists(s) && !hasAggregateSubquery(s)
 }
 
 // hasExists reports whether s is a select, an update, or a delete with EXISTS, in its select list or
@@ -1368,7 +1369,28 @@ func subqueriesIn(s stmt.Statement) []stmt.Select {
 func subqueryFound(t testing.TB, o *oracle, src string, q stmt.Select, args []any) subqueryRows {
 	t.Helper()
 	_, columns := o.columns(t, q.Table.Value)
-	if columns == nil || q.Columns == nil && len(columns) != 1 {
+	if columns == nil {
+		return subqueryRows{}
+	}
+	if q.HasAggregate() {
+		var names []stmt.Name
+		for _, r := range q.Results {
+			names = append(names, expressionColumns(r.Value.Expression)...)
+		}
+		for _, c := range q.Where {
+			names = append(names, conditionColumns(c)...)
+		}
+		if slices.ContainsFunc(names, func(n stmt.Name) bool { return stmttest.ColumnOf(columns, n) < 0 }) {
+			return subqueryRows{}
+		}
+		text, bound := stmttest.SelectText(&stmt.Select{Table: q.Table, Results: q.Results, Where: q.Where}, args, "")
+		rows := o.unlimited(t, text, bound...)
+		if rows.err != "" || len(rows.rows) != 1 {
+			return subqueryRows{}
+		}
+		return subqueryRows{known: true, values: []string{splitValues(t, rows.rows[0])[0]}}
+	}
+	if q.Columns == nil && len(columns) != 1 {
 		return subqueryRows{}
 	}
 	result := q.Columns
@@ -1738,7 +1760,7 @@ func wideRule(t testing.TB, o *oracle, s stmt.Statement, err *sqlite.Error) stri
 	subs := subqueriesIn(s)
 	var wide []stmt.Term
 	for _, c := range where {
-		if q := c.Value.Subquery; q > 0 {
+		if q := c.Value.Subquery; q > 0 && c.Operator != stmt.OpExists && !subs[q-1].HasAggregate() {
 			if _, columns := o.columns(t, subs[q-1].Table.Value); subs[q-1].Columns == nil && len(columns) > 1 {
 				wide = append(wide, c.Value)
 			}

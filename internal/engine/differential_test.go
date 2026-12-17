@@ -4412,8 +4412,8 @@ func byteLength(v any) int {
 func typeRule(t testing.TB, o *oracle, src string, args []any) string {
 	t.Helper()
 	s, _ := stmt.Check(src)
-	if s == nil || len(args) != s.Parameters() || expressed(s) {
-		// A statement with arithmetic has rules of its own: see [arithmeticRefusals].
+	if s == nil || len(args) != s.Parameters() || expressed(s) || listedStatement(s) {
+		// A statement with arithmetic or a select list has rules of its own.
 		return ""
 	}
 	if subqueried(s) {
@@ -4510,8 +4510,8 @@ func limitRefused(s stmt.Statement, args []any) bool {
 func readOnlyRule(t testing.TB, o *oracle, src string, args []any) string {
 	t.Helper()
 	s, _ := stmt.Check(src)
-	if s != nil && expressed(s) {
-		// A statement with arithmetic has rules of its own: see [arithmeticRefusals].
+	if s != nil && (expressed(s) || listedStatement(s)) {
+		// A statement with arithmetic or a select list has rules of its own.
 		return ""
 	}
 	if s != nil && subqueried(s) {

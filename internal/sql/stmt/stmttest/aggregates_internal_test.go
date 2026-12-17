@@ -2,6 +2,7 @@ package stmttest
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -415,6 +416,125 @@ func TestAggregates(t *testing.T) {
 			caseText, bound := rw.Values([]stmt.Expression{sIn.(*stmt.Select).Results[0].Value.Expression}, []any{"x"})
 			is.True(t, strings.Contains(caseText, "then 997"), fmt.Sprintf("%s: %s", tc.src, caseText))
 			is.Equal(t, tc.wantBound, len(bound), tc.src)
+		}
+	})
+
+	t.Run("should walk aggregate terms, outer aggregate expressions, and aggregate subquery refusals", func(t *testing.T) {
+		cols := []TableColumn{
+			{Name: "k", Type: "INT", PrimaryKey: true},
+			{Name: "i", Type: "INT"},
+			{Name: "r", Type: "REAL"},
+			{Name: "s", Type: "TEXT"},
+		}
+		lookup := func(string) (string, []TableColumn) { return "t", cols }
+
+		// AggregateTerms deduplicates outermost 1-arg aggregates in text order and skips count(*).
+		sel, err := stmt.Check("select count(*), min(i + 1) + max(r), min(i + 1), count(s) from t")
+		is.NotError(t, err)
+		terms := AggregateTerms(sel.(*stmt.Select).Results)
+		is.Equal(t, 3, len(terms))
+		text0, _ := ExpressionText(terms[0], nil)
+		text1, _ := ExpressionText(terms[1], nil)
+		text2, _ := ExpressionText(terms[2], nil)
+		is.Equal(t, `("i" + ?)`, text0)
+		is.Equal(t, `"r"`, text1)
+		is.Equal(t, `"s"`, text2)
+
+		// RowWalk.AggregateValues walks outer expressions over aggregates without descending into
+		// aggregate arguments.
+		sel2, err := stmt.Check("select min(1 / i) + 1, count(*) / (2 - 2) from t")
+		is.NotError(t, err)
+		var outerExprs []stmt.Expression
+		for _, rc := range sel2.(*stmt.Select).Results {
+			outerExprs = append(outerExprs, rc.Value.Expression)
+		}
+		rw := NewRowWalk(1000)
+		caseText, _ := rw.AggregateValues(outerExprs, nil)
+		is.True(t, strings.Contains(caseText, `min((? / "i"))`), caseText)
+		is.True(t, !strings.Contains(caseText, `"i" = 0`), caseText)
+		is.True(t, strings.Contains(caseText, `(? - ?) = 0`), caseText)
+
+		// CompetingSubqueryRefusal handles two misused aggregate subqueries, misused + wide * on
+		// UPDATE/DELETE, ignores wide * on SELECT, and yields to outer aggregate misuse.
+		for _, tc := range []struct {
+			src  string
+			want string
+		}{
+			{
+				"select k from t where i = (select count(*) from t where count(*) > 0) and k = (select min(i) from t where min(i) > 0)",
+				"s4ql: not supported: competing subquery errors in WHERE (at offset 78)",
+			},
+			{
+				"update t set i = 1 where i = (select count(*) from t where count(*) > 0) and k = (select * from t)",
+				"s4ql: not supported: competing subquery errors in WHERE (at offset 81)",
+			},
+			{
+				"delete from t where i = (select * from t) and k = (select count(*) from t where count(*) > 0)",
+				"s4ql: not supported: competing subquery errors in WHERE (at offset 50)",
+			},
+			{
+				"select k from t where i = (select count(*) from t where count(*) > 0) and k = (select * from t)",
+				"",
+			},
+			{
+				"select count(*) from t where i = (select count(*) from t where count(*) > 0) and k = (select min(i) from t where min(i) > 0) and count(*) > 0",
+				"",
+			},
+		} {
+			s, err := stmt.Check(tc.src)
+			is.NotError(t, err, tc.src)
+			is.Equal(t, tc.want, CompetingSubqueryRefusal(s, lookup), tc.src)
+		}
+
+		// Aggregate scalar subqueries report bind-time refusals for type mismatch, inner real
+		// expression in min/max, and inner alias in WHERE.
+		for _, tc := range []struct {
+			src  string
+			args []any
+			want string
+		}{
+			{
+				"select k from t where s = (select count(*) from t)",
+				nil,
+				"s4ql: not supported: subquery 1, of an expression of type integer, compared with the column t.s of type TEXT",
+			},
+			{
+				"update t set i = 1 where s = (select min(r) from t)",
+				nil,
+				"s4ql: not supported: subquery 1, of an expression of type real, compared with the column t.s of type TEXT",
+			},
+			{
+				"delete from t where i = (select min(r * 1.0) from t)",
+				nil,
+				"s4ql: not supported: real expression in min or max (at offset 32)",
+			},
+			{
+				"select k from t where i = (select count(*) as n from t where n > 0)",
+				nil,
+				"s4ql: not supported: alias in WHERE (at offset 61)",
+			},
+			{
+				"select k from t where i = (select min(?) from t)",
+				[]any{nil},
+				"",
+			},
+			{
+				"select k from t where s = (select min(1 + ?) from t)",
+				[]any{nil},
+				"s4ql: not supported: subquery 1, of an expression of type null, compared with the column t.s of type TEXT",
+			},
+		} {
+			s, err := stmt.Check(tc.src)
+			is.NotError(t, err, tc.src)
+			got := slices.Concat(
+				ArithmeticRefusals("t", cols, s, tc.args, false, lookup),
+				SelectListRefusals("t", cols, s, tc.args, lookup),
+			)
+			if tc.want == "" {
+				is.Equal(t, 0, len(got), fmt.Sprintf("%s: %v", tc.src, got))
+			} else {
+				is.True(t, slices.Contains(got, tc.want), fmt.Sprintf("%s: got %v, want %q", tc.src, got, tc.want))
+			}
 		}
 	})
 }

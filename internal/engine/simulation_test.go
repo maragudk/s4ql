@@ -3130,6 +3130,8 @@ func (r *run) listed(o *oracle, a *attempt, s stmt.Statement, readOnly bool) str
 			}
 			if se.Message == "string or blob too big" {
 				y["reached: refused by a name before SQLite's error of a long name"]++
+			} else if strings.Contains(a.answer.message, ": competing subquery errors in WHERE") {
+				y["reached: refused for competing subquery errors in WHERE"]++
 			} else {
 				y["reached: refused before SQLite's aggregate misuse error"]++
 			}
@@ -3162,12 +3164,14 @@ func (r *run) listed(o *oracle, a *attempt, s stmt.Statement, readOnly bool) str
 		return fmt.Sprintf("with the arguments %#v, on an engine that reads by %v, gives %v (%q), and %v", args, r.way(a), a.answer, a.answer.message, why)
 	}
 	if sel, ok := s.(*stmt.Select); ok && sel.HasAggregate() && a.state == succeeded && a.query && len(a.answer.rows) == 1 {
-		first, _, _ := strings.Cut(a.answer.rows[0], ",")
-		if n, err := strconv.ParseInt(first, 10, 64); err == nil {
-			table, _ := o.columns(r.t, sel.Table.Value)
-			if totalAns := o.unlimited(r.t, "select count(*) from "+stmttest.Quote(table)); totalAns.err == "" && len(totalAns.rows) == 1 {
-				if total, err := strconv.ParseInt(totalAns.rows[0], 10, 64); err == nil {
-					r.event("count(*) selects: " + stmttest.AggregateCountBucket(n, total, sel.Where != nil))
+		if len(sel.Results) > 0 && sel.Results[0].Value.Expression.Aggregate == stmt.AggCountStar {
+			first, _, _ := strings.Cut(a.answer.rows[0], ",")
+			if n, err := strconv.ParseInt(first, 10, 64); err == nil {
+				table, _ := o.columns(r.t, sel.Table.Value)
+				if totalAns := o.unlimited(r.t, "select count(*) from "+stmttest.Quote(table)); totalAns.err == "" && len(totalAns.rows) == 1 {
+					if total, err := strconv.ParseInt(totalAns.rows[0], 10, 64); err == nil {
+						r.event("count(*) selects: " + stmttest.AggregateCountBucket(n, total, sel.Where != nil))
+					}
 				}
 			}
 		}

@@ -664,14 +664,16 @@ func (p *pair) reachAggregate(c stmttest.Call, s stmt.Statement, got answer) {
 	case got.err == "":
 		if c.Query {
 			if len(got.rows) == 1 {
-				first, _, _ := strings.Cut(got.rows[0], ",")
-				n, err := strconv.ParseInt(first, 10, 64)
-				if err == nil {
-					table, _ := p.o.columns(p.t, sel.Table.Value)
-					totalAns := p.o.unlimited(p.t, "select count(*) from "+stmttest.Quote(table))
-					if totalAns.err == "" && len(totalAns.rows) == 1 {
-						if total, err := strconv.ParseInt(totalAns.rows[0], 10, 64); err == nil {
-							p.count("count(*): ok, " + stmttest.AggregateCountBucket(n, total, sel.Where != nil))
+				if len(sel.Results) > 0 && sel.Results[0].Value.Expression.Aggregate == stmt.AggCountStar {
+					first, _, _ := strings.Cut(got.rows[0], ",")
+					n, err := strconv.ParseInt(first, 10, 64)
+					if err == nil {
+						table, _ := p.o.columns(p.t, sel.Table.Value)
+						totalAns := p.o.unlimited(p.t, "select count(*) from "+stmttest.Quote(table))
+						if totalAns.err == "" && len(totalAns.rows) == 1 {
+							if total, err := strconv.ParseInt(totalAns.rows[0], 10, 64); err == nil {
+								p.count("count(*): ok, " + stmttest.AggregateCountBucket(n, total, sel.Where != nil))
+							}
 						}
 					}
 				}

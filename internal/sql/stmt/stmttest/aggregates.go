@@ -1,6 +1,7 @@
 package stmttest
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -1161,6 +1162,68 @@ func HasAggregateIn(s stmt.Statement) bool {
 		return s.Conflict.Present() && (setHasAgg(s.Conflict.Set) || whereHasAgg(s.Conflict.Where))
 	}
 	return false
+}
+
+// AggregateTerms collects the distinct outermost aggregate calls across results in text order of
+// first appearance (using [stmt.Expression.Equal]), and returns the argument expression of each
+// one-argument aggregate (count(x), min(x), max(x)) in that order for per-row evaluation checks.
+func AggregateTerms(results []stmt.ResultColumn) []stmt.Expression {
+	var seen []stmt.Expression
+	var args []stmt.Expression
+	var walk func(e stmt.Expression)
+	walk = func(e stmt.Expression) {
+		if e.Kind == stmt.ExprAggregate {
+			for _, prev := range seen {
+				if prev.Equal(e) {
+					return
+				}
+			}
+			seen = append(seen, e)
+			if len(e.Operands) == 1 {
+				args = append(args, e.Operands[0])
+			}
+			return
+		}
+		for _, o := range e.Operands {
+			walk(o)
+		}
+	}
+	for _, r := range results {
+		if r.Value.Expression.Present() {
+			walk(r.Value.Expression)
+		}
+	}
+	return args
+}
+
+// CompetingSubqueryRefusal returns s4ql's refusal when s has two scalar subqueries in WHERE that
+// compete at prepare time (two aggregate subqueries with aggregate misuse in their WHERE, or on an
+// UPDATE/DELETE one such subquery and a wide * subquery of more than one column), or "".
+func CompetingSubqueryRefusal(s stmt.Statement, columnsOf func(name string) (string, []TableColumn)) string {
+	where, subs := whereOf(s)
+	if len(subs) < 2 || HasAggregateIn(s) {
+		return ""
+	}
+	_, isSelect := s.(*stmt.Select)
+	var seenMisuse, seenWide bool
+	for _, c := range where {
+		if c.Operator == stmt.OpExists || c.Value.Subquery == 0 {
+			continue
+		}
+		q := subs[c.Value.Subquery-1]
+		hasMisuse := q.HasAggregate() && HasAggregateIn(&q)
+		isWide := false
+		if !isSelect && !q.HasAggregate() && q.Columns == nil {
+			_, inner := columnsOf(q.Table.Value)
+			isWide = len(inner) > 1
+		}
+		if hasMisuse && (seenMisuse || seenWide) || isWide && seenMisuse {
+			return fmt.Sprintf("s4ql: not supported: competing subquery errors in WHERE (at offset %v)", c.Value.Span.Start)
+		}
+		seenMisuse = seenMisuse || hasMisuse
+		seenWide = seenWide || isWide
+	}
+	return ""
 }
 
 // AggregateCountBucket names which of the row-count outcomes a succeeding count(*) query reached

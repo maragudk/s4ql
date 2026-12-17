@@ -55,3 +55,44 @@ Extend the `aggregates` workload profile in `/internal/sql/stmt/stmttest`, harde
 ### Future work
 
 - Part 2: audit and fix every oracle branch in `/internal/sql/stmt/stmttest`, `/internal/engine`, and `/internal/sqlite/crosscheck/drivercheck` so all four generated checks run the expanded `aggregates` workload cleanly with zero new excuses.
+
+## Step 2: The oracles
+
+### What I did
+
+- Hardened the statement/expression oracle helpers in `/internal/sql/stmt/stmttest`:
+  - `HasExpression` in `/internal/sql/stmt/stmttest/rule.go` now returns `true` for any statement with an aggregate scalar subquery.
+  - `CorrelatedRefusal`, `whereRefusals`, and `walk.operators` in `/internal/sql/stmt/stmttest/arithmetic.go` now walk aggregate subquery `Results`, skip inner result aliases in inner `WHERE`, track the earliest correlated-name offset, and stop walking inside `ExprAggregate` when evaluating outer aggregate expressions.
+  - `SelectListRefusals`, `aggregateSubqueryClass`, and `RowWalk.AggregateValues` in `/internal/sql/stmt/stmttest/selectlist.go` now model bind-time refusals for aggregate scalar subqueries (including `real expression in min or max`, inner `alias in WHERE`, and `subquery N, of an expression of type ...`) and walk outer expressions over aggregates without descending into aggregate arguments.
+  - Added `AggregateTerms` (deduplicated outermost 1-argument aggregate arguments in text order via `stmt.Expression.Equal`) and `CompetingSubqueryRefusal` (yielding to outer aggregate misuse) in `/internal/sql/stmt/stmttest/aggregates.go`.
+- Closed the `HasAggregate` gap and hardened every aggregate and aggregate-subquery oracle branch in `/internal/engine/` (`selectlist_test.go`, `subquery_test.go`, `expression_test.go`, `differential_test.go`, `simulation_test.go`, `aggregate_test.go`) and `/internal/sqlite/crosscheck/drivercheck/` (`selectlist_test.go`, `drivercheck_test.go`):
+  - Replaced the fixed `"null"` code for `HasAggregate` with an exact two-phase `RowWalk` check: Phase 1 evaluates `WHERE` and `stmttest.AggregateTerms` per passing row in forward access order (catching per-row and constant argument evaluation errors only when at least one row passes `WHERE`); Phase 2 evaluates `RowWalk.AggregateValues` alongside `, count(*)` once over the finalized aggregates (catching outer expression evaluation errors even on 0 passing rows).
+  - Routed statements with aggregate scalar subqueries through `listedStatement` (excluding them from `subqueried` and `typeRule`/`readOnlyRule`, matching `EXISTS`), evaluated aggregate scalar subqueries with the same two-phase model, added `leafTooLong` coverage for aggregate subquery `Results`, added `CompetingSubqueryRefusal` and earliest-offset `alias in WHERE`/`correlated subquery` checks, and added `"misuse of aliased aggregate"` to `drivercheck`'s `messageKind`.
+  - Fixed `wideRule` (`internal/engine/subquery_test.go`) and `subqueryRefusal` (`drivercheck/drivercheck_test.go`) so `EXISTS (select * ...)` and aggregate scalar subqueries (which have `Columns == nil` because `Results != nil`) are not miscounted as wide `*` subqueries.
+- Added unit tests for every new oracle branch (verifying both acceptance of real failures/refusals and rejection of bogus answers) in `TestAggregates`, `engine_test.TestPair_selectList`, and `drivercheck_test.TestPair_selectList`.
+
+### Why
+
+- Previously, both `internal/engine/selectlist_test.go` and `drivercheck/selectlist_test.go` short-circuited `HasAggregate` to a fixed `"null"` failure code, which worked only when `count(*)` was the sole aggregate. With `count(x)`, `min(x)`, `max(x)`, expressions over aggregates, and aggregate scalar subqueries, both argument evaluation errors (per passing row) and outer expression evaluation errors (once over finalized results, including empty tables) must be checked against SQLite without adding any new excuse.
+- Appending `, count(*)` to Phase 2's SQLite query guarantees SQLite treats Phase 2 as an aggregate query and returns one row even when 0 rows pass and the outer expression contains only constant non-aggregate arithmetic (such as `count(*) / (2 - 2)` or `1 / (2 - 2)` beside `count(*)`).
+
+### What worked
+
+- All four generated checks (`TestDifferential` with 61,957 calls, `TestConn_differential` with 35,808 calls, `TestSimulation`, and `drivercheck`'s `TestGenerated`) ran to completion with zero SQLite mismatches, zero invariant violations, zero new excuses, and zero shifts in any of the 19 non-`aggregates` profiles. The only failures were the expected pinned `aggregates` `.tsv`/`.kinds` counts, which Part 3 will update alongside the new required kinds.
+- All oracle unit tests passed: `go test -count=1 -run '^TestAggregates$' ./internal/sql/stmt/stmttest/` (0.21s), `go test -count=1 -run '^TestPair_selectList$' ./internal/engine/` (0.35s), and `cd internal/sqlite/crosscheck && go test -count=1 -run '^TestPair_selectList$' ./drivercheck/` (0.38s).
+
+### What didn't work
+
+- First run of the four generated checks hit four oracle-only bugs (zero engine bugs):
+  1. `wideRule` in `internal/engine/subquery_test.go` and `subqueryRefusal` in `drivercheck/drivercheck_test.go` checked `subs[q-1].Columns == nil && len(columns) > 1` without excluding `EXISTS` and `subs[q-1].HasAggregate()`, producing a false `second subquery of * of more than one column` on `UPDATE ... WHERE exists (select * ...) AND k = (select * ...)` and `UPDATE ... WHERE a = (select count(*) ...) AND k = (select * ...)`.
+  2. `subqueried(s)` in `internal/engine/subquery_test.go` did not exclude `hasAggregateSubquery(s)`, causing `typeRule` in `TestSimulation` (`seed 3200115`) to dispatch an `UPDATE` with an aggregate scalar subquery into `subqueryRule`.
+  3. After excluding `hasAggregateSubquery(s)` from `subqueried`, `typeRule` fell through to `stmttest.UpdateRule`, which panicked with `stmttest: UpdateRule of an update with an arithmetic expression or a column alone` because `stmttest.HasExpression` returns `true` for aggregate scalar subqueries while `typeRule` only skipped `expressed(s)`. Fixed by skipping `listedStatement(s)` in `typeRule` and `readOnlyRule` (those notes are already judged by `run.listed`).
+  4. `TestConn_differential` (`seed 64000339`) hit a query with two misused aggregate subqueries AND `AND CouNT(*) > -0` in the outer `WHERE`, where the engine checks the outer `WHERE` (`aggregateInFilter`) before `subqueries.aggregateMisuse`. Fixed `CompetingSubqueryRefusal` to return `""` when `HasAggregateIn(s)` is true.
+
+### What was tricky
+
+- Keeping `count(*)` row-count buckets accurate when `select count(*) from t` is no longer the only aggregate select: guarding `count(*)` bucket parsing on `len(sel.Results) == 1 && e.Aggregate == stmt.AggCountStar` caused `count(*): ok, all rows without WHERE` to drop to 0 in `TestConn_differential`. Part 3 will measure passing and total rows directly for every aggregate query containing `count(*)`, matching `drivercheck`.
+
+### Future work
+
+- Part 3: count and require coverage of every new aggregate and aggregate-subquery branch across all four generated checks, strictly after an answer was read and compared, and recount the `aggregates` `.tsv`/`.kinds` pins.

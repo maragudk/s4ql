@@ -137,31 +137,56 @@ func ArithmeticRefusals(table string, columns []TableColumn, s stmt.Statement, a
 }
 
 // CorrelatedRefusal of the conditions where of a statement whose scalar subqueries are subs: s4ql's
-// "not supported" of the first subquery, in the order of the text, that names a column that its table
-// does not have, which SQLite reads as one of the table of the statement, at the first such name, in
-// its select list, its WHERE, and its ORDER BY; or "". columnsOf is as for [ArithmeticRefusals].
+// "not supported" of the earliest name across the subqueries that its table does not have (and that
+// is not an inner alias of an aggregate subquery), which SQLite reads as one of the table or select
+// list of the statement, across its select list, its WHERE, and its ORDER BY; or "". columnsOf is
+// as for [ArithmeticRefusals].
 func CorrelatedRefusal(where []stmt.Condition, subs []stmt.Select, columnsOf func(name string) (string, []TableColumn)) string {
+	var first *stmt.Name
 	for _, c := range where {
 		q := c.Value.Subquery
 		if q == 0 {
 			continue
 		}
-		_, inner := columnsOf(subs[q-1].Table.Value)
+		sub := subs[q-1]
+		_, inner := columnsOf(sub.Table.Value)
 		if inner == nil {
 			continue
 		}
-		names := slices.Clone(subs[q-1].Columns)
-		for _, c := range subs[q-1].Where {
-			names = append(names, conditionNames(c)...)
-		}
-		for _, c := range subs[q-1].OrderBy {
-			names = append(names, c.Name)
-		}
-		for _, n := range names {
-			if ColumnOf(inner, n) < 0 {
-				return fmt.Sprintf("s4ql: not supported: correlated subquery (at offset %v)", n.Offset)
+		names := slices.Clone(sub.Columns)
+		var innerAliases map[string]bool
+		for _, r := range sub.Results {
+			names = append(names, expressionNames(r.Value.Expression)...)
+			if r.Column.Raw != "" {
+				names = append(names, r.Column)
+			}
+			if sub.HasAggregate() && r.Alias != (stmt.Name{}) {
+				if innerAliases == nil {
+					innerAliases = map[string]bool{}
+				}
+				innerAliases[r.Alias.Fold()] = true
 			}
 		}
+		for _, wc := range sub.Where {
+			for _, n := range conditionNames(wc) {
+				if innerAliases[n.Fold()] {
+					continue
+				}
+				names = append(names, n)
+			}
+		}
+		for _, ob := range sub.OrderBy {
+			names = append(names, ob.Name)
+		}
+		for _, n := range names {
+			if ColumnOf(inner, n) < 0 && (first == nil || n.Offset < first.Offset) {
+				n := n
+				first = &n
+			}
+		}
+	}
+	if first != nil {
+		return fmt.Sprintf("s4ql: not supported: correlated subquery (at offset %v)", first.Offset)
 	}
 	return ""
 }
@@ -254,14 +279,37 @@ func whereRefusals(name string, columns []TableColumn, where []stmt.Condition, s
 		case v.Subquery > 0:
 			q := subs[v.Subquery-1]
 			inner, innerColumns := columnsOf(q.Table.Value)
-			position := 0
-			if q.Columns != nil {
-				position = ColumnOf(innerColumns, q.Columns[0])
-			}
-			if position < 0 || len(innerColumns) == 0 {
+			if len(innerColumns) == 0 {
 				continue
 			}
-			value, valueName = ColumnClass(innerColumns[position].Type), fmt.Sprint("subquery ", v.Subquery, ", of ", columnNamed(inner, innerColumns[position]), ",")
+			if q.HasAggregate() {
+				res := q.Results[0].Value.Expression
+				if slices.ContainsFunc(expressionNames(res), func(n stmt.Name) bool { return ColumnOf(innerColumns, n) < 0 }) {
+					continue
+				}
+				if r := listRefusals(q.Results, innerColumns, args); len(r) > 0 {
+					refusals, operands = append(refusals, r...), false
+					continue
+				}
+				cls, anyNull, numNull := aggregateSubqueryClass(res, innerColumns, args)
+				if anyNull {
+					continue
+				}
+				value = cls
+				valueName = fmt.Sprintf("subquery %v, of an expression of type %v,", v.Subquery, cls)
+				if numNull {
+					arithmetic = true
+				}
+			} else {
+				position := 0
+				if q.Columns != nil {
+					position = ColumnOf(innerColumns, q.Columns[0])
+				}
+				if position < 0 {
+					continue
+				}
+				value, valueName = ColumnClass(innerColumns[position].Type), fmt.Sprint("subquery ", v.Subquery, ", of ", columnNamed(inner, innerColumns[position]), ",")
+			}
 		default:
 			value, valueName = ArgumentClass(BoundValue(v, args)), plainName(v, args)
 		}
@@ -1164,15 +1212,17 @@ func (w *walk) failure(code int) Failure {
 // it is computed, to a CASE of the walk, as its text and arguments: a WHEN for each, which gives the
 // code of its step where SQLite's result shows its quirk. For [stmt.ExprIn], it walks the tested
 // operand first and then each element's operators followed immediately by the 1-column record length
-// check of [expr.InRecordLength] on that element, matching [expr.Bound.Eval].
-func (w *walk) operators(e stmt.Expression, args []any, text *strings.Builder, bound *[]any) {
-	if len(e.Operands) == 0 {
+// check of [expr.InRecordLength] on that element, matching [expr.Bound.Eval]. When intoAgg is false,
+// [stmt.ExprAggregate] nodes are treated as finalized aggregate values and their arguments are not
+// walked.
+func (w *walk) operators(e stmt.Expression, args []any, text *strings.Builder, bound *[]any, intoAgg bool) {
+	if len(e.Operands) == 0 || !intoAgg && e.Kind == stmt.ExprAggregate {
 		return
 	}
 	if e.Kind == stmt.ExprIn {
-		w.operators(e.Operands[0], args, text, bound)
+		w.operators(e.Operands[0], args, text, bound, intoAgg)
 		for _, o := range e.Operands[1:] {
-			w.operators(o, args, text, bound)
+			w.operators(o, args, text, bound, intoAgg)
 			if w.limit > 0 {
 				exprText, exprArgs := ExpressionText(o, args)
 				w.addInRecord(exprText, exprArgs, e.Span, text, bound)
@@ -1181,7 +1231,7 @@ func (w *walk) operators(e stmt.Expression, args []any, text *strings.Builder, b
 		return
 	}
 	for _, o := range e.Operands {
-		w.operators(o, args, text, bound)
+		w.operators(o, args, text, bound, intoAgg)
 	}
 	code, codeArgs := w.quirkCode(e, args)
 	if code == "" {
@@ -1219,7 +1269,7 @@ func (w *walk) computedOnce(set []stmt.Assignment, where []stmt.Condition, parts
 		switch {
 		case !e.Present():
 		case !e.PerRow():
-			w.operators(e, args, &text, &bound)
+			w.operators(e, args, &text, &bound, true)
 		case parts:
 			for _, o := range e.Operands {
 				add(o)
@@ -1313,7 +1363,7 @@ func ExpressionFailure(e stmt.Expression, args []any, limit int, query func(src 
 	w := walk{limit: limit}
 	var text strings.Builder
 	var bound []any
-	w.operators(e, args, &text, &bound)
+	w.operators(e, args, &text, &bound, true)
 	return w.first(text.String(), bound, query)
 }
 
@@ -1327,11 +1377,11 @@ func (w *walk) where(where []stmt.Condition, args []any) (string, []any) {
 	for _, c := range where {
 		if isIn(c) {
 			if c.Expression.PerRow() {
-				w.operators(c.Expression, args, &text, &bound)
+				w.operators(c.Expression, args, &text, &bound, true)
 			}
 			for _, e := range c.List {
 				if e.Expression.PerRow() {
-					w.operators(e.Expression, args, &text, &bound)
+					w.operators(e.Expression, args, &text, &bound, true)
 					if w.limit > 0 {
 						exprText, exprArgs := ExpressionText(e.Expression, args)
 						w.addInRecord(exprText, exprArgs, e.Span, &text, &bound)
@@ -1341,7 +1391,7 @@ func (w *walk) where(where []stmt.Condition, args []any) (string, []any) {
 		} else {
 			for _, side := range sidesOf(c) {
 				if side.PerRow() {
-					w.operators(side, args, &text, &bound)
+					w.operators(side, args, &text, &bound, true)
 				}
 			}
 		}
@@ -1365,7 +1415,7 @@ func (w *walk) set(columns []TableColumn, set []stmt.Assignment, positions []int
 	var bound []any
 	for _, a := range set {
 		if a.Value.Expression.PerRow() {
-			w.operators(a.Value.Expression, args, &text, &bound)
+			w.operators(a.Value.Expression, args, &text, &bound, true)
 		}
 	}
 	for p, c := range columns {

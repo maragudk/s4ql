@@ -291,6 +291,13 @@ func (p *pair) leafTooLong(s stmt.Statement, args []any) bool {
 		for _, site := range unlistedSites(s) {
 			roots = append(roots, site.Root)
 		}
+		for _, q := range subqueriesIn(s) {
+			if q.HasAggregate() {
+				for _, r := range q.Results {
+					terms = append(terms, r.Value)
+				}
+			}
+		}
 	}
 	for _, v := range terms {
 		roots = append(roots, v.Expression)
