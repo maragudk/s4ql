@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,9 +18,11 @@ import (
 	"maragu.dev/s4ql/internal/ctxtest"
 	"maragu.dev/s4ql/internal/engine"
 	"maragu.dev/s4ql/internal/expr"
+	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
+	"maragu.dev/s4ql/internal/sqlite"
 )
 
 func TestEngine_countStar(t *testing.T) {
@@ -382,8 +385,9 @@ func TestEngine_countStar(t *testing.T) {
 
 	t.Run("should enforce column limits and column name length limits as SQLite does", func(t *testing.T) {
 		cols := make([]string, 2001)
-		for idx := range cols {
-			cols[idx] = "count(*)"
+		cols[0] = "count(*)"
+		for idx := 1; idx < len(cols); idx++ {
+			cols[idx] = "1"
 		}
 		pin(t, []string{"create table t (k int primary key) strict, without rowid"},
 			"select "+strings.Join(cols, ", ")+" from t",
@@ -412,35 +416,43 @@ func TestEngine_countStar(t *testing.T) {
 			{"select count(*), a from t", "column beside an aggregate"},
 			{"select a, count(*) from t", "column beside an aggregate"},
 			{"select count(*), a + 1 from t", "column beside an aggregate"},
+			{"select min(a), k from t", "column beside an aggregate"},
+			{"select min(a) + k from t", "column beside an aggregate"},
+			{"select k + min(a) from t", "column beside an aggregate"},
 			{"select count(*), * from t", "* beside an aggregate"},
 			{"select *, count(*) from t", "* beside an aggregate"},
-			{"select count(*), 1 from t", "value beside an aggregate"},
-			{"select 1, count(*) from t", "value beside an aggregate"},
-			{"select count(*), ? from t", "value beside an aggregate"},
-			{"select count(*), 1 + 2 from t", "value beside an aggregate"},
 			{"select count() from t", "count without *"},
-			{"select count(a) from t", "count with an argument"},
+			{"select count(a, k) from t", "wrong number of arguments"},
 			{"select count(distinct a) from t", "DISTINCT or ALL"},
+			{"select min(distinct a) from t", "DISTINCT or ALL"},
+			{"select max(all a) from t", "DISTINCT or ALL"},
+			{"select min(a order by k) from t", "ORDER BY clause"},
 			{"select count(*) filter (where a > 0) from t", "FILTER clause"},
+			{"select min(a) filter (where a > 0) from t", "FILTER clause"},
 			{"select count(*) over () from t", "OVER clause"},
-			{"select sum(a) from t", "aggregate other than count(*)"},
-			{"select avg(a) from t", "aggregate other than count(*)"},
-			{"select min(a) from t", "aggregate other than count(*)"},
-			{"select max(a) from t", "aggregate other than count(*)"},
-			{"select total(a) from t", "aggregate other than count(*)"},
-			{"select group_concat(s) from t", "aggregate other than count(*)"},
-			{"select string_agg(s, ',') from t", "aggregate other than count(*)"},
-			{"select count(*) + 1 from t", "count(*) as an operand"},
-			{"select count(*) = 1 from t", "count(*) as an operand"},
+			{"select max(a) over () from t", "OVER clause"},
+			{"select sum(a) from t", "aggregate other than count, min, or max"},
+			{"select avg(a) from t", "aggregate other than count, min, or max"},
+			{"select total(a) from t", "aggregate other than count, min, or max"},
+			{"select group_concat(s) from t", "aggregate other than count, min, or max"},
+			{"select string_agg(s, ',') from t", "aggregate other than count, min, or max"},
+			{"select min(randomblob(4)), min(randomblob(4)) from t", "duplicate aggregate with randomblob"},
 			{"select k from t where a = (select count(*) from u)", "result column other than a column or *"},
+			{"select k from t where a = (select min(a) from u)", "result column other than a column or *"},
 			{"select k from t where exists (select count(*) from u)", "aggregate in a subquery"},
+			{"select k from t where exists (select min(a) from u)", "aggregate in a subquery"},
 			{"select count(*)", "aggregate without FROM"},
+			{"select min(1)", "aggregate without FROM"},
 			{"select count(*) from t order by k", "ORDER BY with an aggregate"},
+			{"select min(a) from t order by k", "ORDER BY with an aggregate"},
 			{"select count(*) from t limit 1", "LIMIT with an aggregate"},
+			{"select max(a) from t limit 1", "LIMIT with an aggregate"},
 			{"insert into e values (1, count(*))", "function call"},
 			{"delete from e returning count(*)", "result column other than a column or *"},
 			{"create table w (k int primary key, v int default (count(*))) strict, without rowid", "function other than lower, hex, strftime, or randomblob"},
+			{"create table w (k int primary key, v int default (min(1))) strict, without rowid", "function other than lower, hex, strftime, or randomblob"},
 			{"select count(*) as n from e where n > 0", "alias in WHERE"},
+			{"select min(a) as m from e where m > 0", "alias in WHERE"},
 		}
 		for _, c := range refusals {
 			var err error
@@ -528,29 +540,18 @@ func TestEngine_countStar(t *testing.T) {
 			is.Equal(t, 1, se.ExtendedCode, c.src)
 		}
 
-		// Multiple aggregates in WHERE of an aggregate SELECT whose names are written the same byte
-		// for byte still give SQLite's exact misuse message regardless of SQLite's plan.
+		// Any second outermost aggregate in WHERE of an aggregate SELECT, whatever its name, is
+		// refused in the statement pass as `second aggregate in WHERE` at the second aggregate.
 		i := newInstance(t, engine.Options{})
-		o := newOracle(t)
 		for _, s := range setup {
 			is.Equal(t, "", i.exec(s).err)
-			is.Equal(t, "", o.run(t, s).err)
 		}
-		for _, src := range []string{
-			"select count(*) from t where a = count(*) and k = count(*)",
-			`select count(*) from t where a = "count"(*) and k = count(*)`,
-			"select count(*) from t where a = COUNT(*) and k = COUNT(*)",
-		} {
-			is.Equal(t, o.run(t, src).String(), i.query(src).String(), src)
-		}
-
-		// Multiple aggregates in WHERE of an aggregate SELECT whose names differ byte for byte are
-		// refused as not supported at the first differing aggregate, after SQLite's errors of names,
-		// aliases/correlated names, and result-column name length limits, and before argument length
-		// limits.
 		for _, c := range []struct {
 			src, at string
 		}{
+			{"select count(*) from t where a = count(*) and k = count(*)", "k = count"},
+			{`select count(*) from t where a = "count"(*) and k = count(*)`, "k = count"},
+			{"select count(*) from t where a = COUNT(*) and k = COUNT(*)", "k = COUNT"},
 			{"select count(*) from t where a = count(*) and k = COUNT(*)", "COUNT"},
 			{"select count(*) from t where k = count(*) and a = COUNT(*)", "COUNT"},
 			{"select count(*) from t where count(*) = 1 and COUNT(*) = 2", "COUNT"},
@@ -560,41 +561,14 @@ func TestEngine_countStar(t *testing.T) {
 			{`select count(*) from t where "Count"(*) = 1 and count(*) = 2`, "count(*) = 2"},
 		} {
 			_, err := i.c.Query(t.Context(), c.src)
-			want := fmt.Sprintf("s4ql: not supported: second aggregate with a different name in WHERE (at offset %v)", strings.Index(c.src, c.at))
+			off := strings.Index(c.src, c.at)
+			if strings.HasPrefix(c.at, "k = ") {
+				off += len("k = ")
+			}
+			want := fmt.Sprintf("s4ql: not supported: second aggregate in WHERE (at offset %v)", off)
 			is.True(t, errors.Is(err, stmt.ErrNotSupported), fmt.Sprint(c.src, ": ", err))
 			is.Equal(t, want, err.Error(), c.src)
 		}
-
-		// Precedence with other errors when two differently-named aggregates are in WHERE.
-		for _, src := range []string{
-			"select count(*) from nosuch where a = count(*) and k = COUNT(*)",
-			"select count(*) from t where a = count(*) and k = COUNT(*) and nope = 1",
-			"select count(*) from t where nope = 1 and a = count(*) and k = COUNT(*)",
-			"select count(*) from t where a = count(*) and k = COUNT(*) and k = (select * from u)",
-		} {
-			is.Equal(t, o.run(t, src).String(), i.query(src).String(), src)
-		}
-		_, err := i.c.Query(t.Context(), "select count(*) as n from t where a = count(*) and k = COUNT(*) and n = 1")
-		is.True(t, errors.Is(err, stmt.ErrNotSupported), fmt.Sprint(err))
-		is.True(t, strings.Contains(err.Error(), "alias in WHERE"), fmt.Sprint(err))
-
-		// Length limits: result-column alias length precedes the refusal (matching SQLite); bound
-		// argument length comes after (matching SQLite).
-		il := newInstanceLimited(t, engine.Options{}, nil, 1000)
-		ol := newOracle(t)
-		ol.lengthLimit(t, 1000)
-		for _, s := range []string{
-			"create table t (k int primary key, a int, s text) strict, without rowid",
-		} {
-			is.Equal(t, "", il.exec(s).err)
-			is.Equal(t, "", ol.run(t, s).err)
-		}
-		longAlias := "select count(*) as " + strings.Repeat("a", 1001) + " from t where a = count(*) and k = COUNT(*)"
-		is.Equal(t, ol.run(t, longAlias).String(), il.query(longAlias).String())
-		longArgSrc := "select count(*) from t where a = count(*) and k = COUNT(*) and s = ?"
-		_, err = il.c.Query(t.Context(), longArgSrc, values([]any{strings.Repeat("x", 1001)})...)
-		is.True(t, errors.Is(err, stmt.ErrNotSupported), fmt.Sprint(err))
-		is.True(t, strings.Contains(err.Error(), "second aggregate with a different name in WHERE"), fmt.Sprint(err))
 	})
 
 	t.Run("should judge aggregate prepare errors and refusals in the differential and simulation helpers", func(t *testing.T) {
@@ -629,14 +603,6 @@ func TestEngine_countStar(t *testing.T) {
 		regressed := answer{err: "1/1: misuse of aggregate: count()", message: "sqlite: misuse of aggregate: count() (code 1)"}
 		is.True(t, r.listed(p.o, &attempt{src: aliasSrc, query: true, state: failed, answer: regressed}, aliasStmt, false) != "",
 			"run.listed must reject a regression that drops alias in WHERE")
-
-		diffSrc := "select count(*) from t where a = count(*) and k = COUNT(*)"
-		diffStmt, err := stmt.Check(diffSrc)
-		is.NotError(t, err)
-		gotDiff := p.i.query(diffSrc)
-		is.Equal(t, "", r.listed(p.o, &attempt{src: diffSrc, query: true, state: failed, answer: gotDiff}, diffStmt, false))
-		is.True(t, r.listed(p.o, &attempt{src: diffSrc, query: true, state: failed, answer: regressed}, diffStmt, false) != "",
-			"run.listed must reject a regression that drops second aggregate refusal")
 
 		// Simulation counting: txChangedRowsBefore excludes DDL, zero-row changes, and zero-row
 		// upserts, and run.listed does not count partial or Exec aggregate queries.
@@ -680,8 +646,12 @@ func (p *pair) reachAggregate(c stmttest.Call, s stmt.Statement, got answer) {
 	}
 	p.t.Helper()
 	if s == nil {
-		if got.err == "not supported" && stmttest.IsAggregateRefused(c.Src) {
-			p.count("text with aggregate that s4ql does not support")
+		if got.err == "not supported" {
+			if strings.Contains(got.message, ": second aggregate in WHERE") {
+				p.count("count(*): refused for second aggregate in WHERE")
+			} else if stmttest.IsAggregateRefused(c.Src) {
+				p.count("text with aggregate that s4ql does not support")
+			}
 		}
 		return
 	}
@@ -745,13 +715,973 @@ func (p *pair) reachAggregate(c stmttest.Call, s stmt.Statement, got answer) {
 	case got.err == tooBig:
 		p.count("count(*): string or blob too big")
 	case got.err == "not supported":
-		switch {
-		case strings.Contains(got.message, ": second aggregate with a different name in WHERE"):
-			p.count("count(*): refused for second aggregate with a different name in WHERE")
-		case strings.Contains(got.message, ": alias in WHERE "):
+		if strings.Contains(got.message, ": alias in WHERE ") {
 			p.count("count(*): refused for alias in WHERE")
 		}
 	case strings.Contains(got.err, "misuse of aggregate:"):
 		p.count("count(*): SQLite misuse of aggregate in WHERE")
 	}
+}
+
+func TestEngine_countMinMax(t *testing.T) {
+	setUp := []string{
+		"create table e (k int primary key, i int, ig integer, r real, s text, b blob) strict, without rowid",
+		"create table nulls (k int primary key, i int, ig integer, r real, s text, b blob) strict, without rowid",
+		"insert into nulls values (1, null, null, null, null, null)",
+		"insert into nulls values (2, null, null, null, null, null)",
+		"create table t (k int primary key, i int, ig integer, r real, s text, b blob, n int not null) strict, without rowid",
+		"create index t_i on t (i)",
+		"create index t_s on t (s)",
+		"create index t_ni on t (n, i)",
+		"insert into t values (1, 10, 9007199254740993, 1.5, 'b', x'0100', 1)",
+		"insert into t values (2, -5, 9007199254740992, -0.0, 'B', x'01', 1)",
+		"insert into t values (3, null, null, null, null, null, 2)",
+		"insert into t values (4, 9223372036854775807, 9007199254740994, 1e-308, '', x'', 2)",
+		"insert into t values (5, -9223372036854775808, -9007199254740993, 1e308, 'ba', x'ff', 3)",
+		"insert into t values (6, 10, 0, -1e308, 'é', x'010000', 3)",
+		"create table no_nulls (k int primary key, i int not null, s text not null, b blob not null) strict, without rowid",
+		"insert into no_nulls values (1, 5, 'ab', x'02')",
+		"insert into no_nulls values (2, 2, 'a', x'01ff')",
+		"insert into no_nulls values (3, 9, 'abc', x'0200')",
+		"create table u (k int primary key, a int) strict, without rowid",
+		"insert into u values (1, 10)",
+	}
+
+	t.Run("should match SQLite across every class, NULL patterns, empty tables, byte order, extreme integers, and expressions", func(t *testing.T) {
+		d := newDuo(t, 0, setUp...)
+		for _, c := range []struct {
+			src  string
+			args []any
+		}{
+			// Empty table: count is 0, min/max are NULL for every class.
+			{"select count(*), count(i), count(ig), count(r), count(s), count(b) from e", nil},
+			{"select min(i), max(i), min(ig), max(ig), min(r), max(r), min(s), max(s), min(b), max(b) from e", nil},
+			{"select count(1), count(null), min(1), max('z'), min(null), max(null) from e", nil},
+			{"select count(?), min(?), max(?) from e", []any{int64(7), "hi", []byte{1, 2}}},
+			{"select count(?), min(?), max(?) from e", []any{nil, nil, nil}},
+			// All-NULL rows: count(*) is 2, count(col) is 0, min/max are NULL.
+			{"select count(*), count(i), count(ig), count(r), count(s), count(b) from nulls", nil},
+			{"select min(i), max(i), min(ig), max(ig), min(r), max(r), min(s), max(s), min(b), max(b) from nulls", nil},
+			{"select count(1), count(null), min(42), max('a') from nulls", nil},
+			// No-NULL rows: every class, byte ordering (prefixes, empty, high bytes).
+			{"select count(*), count(i), min(i), max(i), min(s), max(s), min(b), max(b) from no_nulls", nil},
+			// Mixed NULL and non-NULL rows, MinInt64/MaxInt64, integers beyond 2^53, extreme reals,
+			// ASCII case ('B' < 'b'), empty vs prefix vs multi-byte UTF-8, empty vs prefix vs 0xff blobs.
+			{"select count(*), count(i), min(i), max(i) from t", nil},
+			{"select count(ig), min(ig), max(ig) from t", nil},
+			{"select count(r), min(r), max(r) from t", nil},
+			{"select count(s), min(s), max(s) from t", nil},
+			{"select count(b), min(b), max(b) from t", nil},
+			// Integers beyond 2^53 (2^53, 2^53+1, 2^53+2) are distinguished exactly by min/max.
+			{"select min(ig), max(ig) from t where k in (1, 2, 4)", nil},
+			// Constants, NULL, parameters, and expressions as arguments.
+			{"select count(1), count(null), min('x'), max(x'ab'), min(null), max(null) from t", nil},
+			{"select count(?), min(?), max(?) from t", []any{int64(5), 2.5, "abc"}},
+			{"select count(?), min(?), max(?) from t", []any{nil, nil, nil}},
+			{"select count(i + 1), min(i * 2), max(i - 1) from t where k in (1, 2, 3, 6)", nil},
+			{"select count(lower(s)), min(lower(s)), max(lower(s)) from t", nil},
+			{"select count(hex(b)), min(hex(b)), max(hex(b)) from t", nil},
+			{"select count(s || '!'), min(s || '!'), max(s || '!') from t", nil},
+			{"select count(r * 2.0), min(r) + 1.0, max(r) - 1.0 from t where k in (1, 2, 3)", nil},
+			// Duplicate deterministic aggregates share one slot and match SQLite.
+			{"select min(i), MIN(I), min(i) as a, count(*), count(*) + 1 from t", nil},
+			// Aggregates inside expressions of the select list.
+			{"select count(*) + 1, count(i) * 2, -count(s) from t", nil},
+			{"select max(i) - min(i) from no_nulls", nil},
+			{"select max(i) - min(i) from e", nil},
+			{"select max(i) - min(i) from nulls", nil},
+			{"select lower(min(s)), lower(max(s)), min(s) || ':' || max(s) from t", nil},
+			{"select max(s || s) || '!', lower(min('AB')), hex(max('cd')), hex(min(x'01ff')) from t", nil},
+			{"select max(s || s) || '!', lower(min('AB')), hex(max('cd')), hex(min(x'01ff')) from e", nil},
+			{"select lower(min(s)), hex(max(b)) from e", nil},
+			{"select hex(min(b)), hex(max(b)) from t", nil},
+			{"select min(i) = max(i), min(i) < max(i), min(i) != max(i) from t", nil},
+			{"select min(i) = max(i), min(i) is null, min(i) is not null from e", nil},
+			{"select min(i) is null, max(s) is not null from nulls", nil},
+			{"select count(*) in (0, 6), count(i) not in (0, 1), 6 in (count(*)) from t", nil},
+			{"select min(i) + ?, max(r) * ?, min(s) || ? from t where k in (1, 2)", []any{int64(10), 2.0, "!"}},
+			{"select min(?) + 1, min(?) is null from e", []any{int64(5), int64(5)}},
+			{"select min(?) + 1, min(?) is null from t", []any{int64(5), nil}},
+			{"select min(null) = 1, min(null) is null, min(null) in (1, 2) from t", nil},
+			// Values without a column beside aggregates (empty and non-empty).
+			{"select count(*), 'x', ?, 1 + 2, lower(?), hex(x'0a'), exists (select k from u), exists (select k from e) from t", []any{int64(9), "HI"}},
+			{"select 'x', count(*), min(i), ?, 1 + 2, exists (select k from u), exists (select k from e) from e", []any{"val"}},
+			{"select count(*), 1 = 1, 1 is null, 2 in (1, 2) from t", nil},
+			// Column names and aliases.
+			{`select count(i), MIN( /* c */ i ), "max"(s) as hi, max(i) - min(i) from no_nulls`, nil},
+			// WHERE combinations: no passing rows, single passing row, index scans, subqueries.
+			{"select count(*), count(i), min(i), max(i) from t where k = 999", nil},
+			{"select count(*), count(i), min(i), max(i) from t where k = 3", nil},
+			{"select count(*), count(i), min(i), max(i) from t where i = 10", nil},
+			{"select count(*), count(i), min(s), max(s) from t where n = 1", nil},
+			{"select count(*), min(s), max(b) from t where k >= 2 and k <= 5", nil},
+			{"select count(*), min(i), max(i) from t where i = (select a from u where k = 1)", nil},
+			{"select count(*), min(i) from t where exists (select k from u where a = 10)", nil},
+		} {
+			got := d.run(c.src, c.args...)
+			is.Equal(t, "", got.got.err, fmt.Sprint(c.src, ": ", got.got.message))
+		}
+	})
+
+	t.Run("should refuse per-row real expressions in min/max and preserve exact zero bits on columns and constants against SQLite", func(t *testing.T) {
+		i := newInstance(t, engine.Options{})
+		o := newOracle(t)
+		for _, src := range []string{
+			"create table z (k int primary key, r real default (-0.0), d real default (0.0 * -1), v int, w int) strict, without rowid",
+			"create index z_rv on z (r, v)",
+			"insert into z values (1, 0.0, 0.0, 1, 2)",
+			"insert into z values (2, -0.0, -0.0, -1, 1)",
+			"insert into z values (3, 5.0, 5.0, 2, 3)",
+			"insert into z (k, v, w) values (4, 0, 0)",
+		} {
+			is.Equal(t, "", i.exec(src).err, src)
+			is.Equal(t, "", o.run(t, src).err, src)
+		}
+		// Insert -0.0 via parameter too: a stored real always reads back as +0.0.
+		negZero := math.Copysign(0, -1)
+		is.Equal(t, "", i.execValues("insert into z values (5, ?, ?, 1, 1)", values([]any{negZero, negZero})).err)
+		is.Equal(t, "", o.run(t, "insert into z values (5, ?, ?, 1, 1)", negZero, negZero).err)
+
+		// Per-row real expressions in min/max are refused because -0.0 vs +0.0 depends on scan order.
+		for _, c := range []struct {
+			src  string
+			args []any
+			at   string
+		}{
+			{"select min(r * v) from z", nil, "min"},
+			{"select max(r * v) from z", nil, "max"},
+			{"select min(r + 0.0) from z", nil, "min"},
+			{"select min(v * 0.0) from z", nil, "min"},
+			{"select max(v * ?) from z", []any{0.0}, "max"},
+			{"select min(-r) from z", nil, "min"},
+		} {
+			_, err := i.c.Query(t.Context(), c.src, values(c.args)...)
+			want := fmt.Sprintf("s4ql: not supported: real expression in min or max (at offset %v)", strings.Index(c.src, c.at))
+			is.True(t, errors.Is(err, stmt.ErrNotSupported), fmt.Sprint(c.src, ": ", err))
+			is.Equal(t, want, err.Error(), c.src)
+		}
+
+		// count of a per-row real expression, min of an integer expression, and min of a real
+		// expression with a NULL parameter stay supported and match SQLite.
+		for _, c := range []struct {
+			src  string
+			args []any
+		}{
+			{"select count(r * v) from z", nil},
+			{"select min(v * w), max(v * w) from z", nil},
+			{"select min(r * ?) from z", []any{nil}},
+		} {
+			is.Equal(t, o.run(t, c.src, c.args...).String(), i.queryValues(c.src, values(c.args)).String(), c.src)
+		}
+
+		// Bare REAL columns and constant real expressions keep exact zero bit patterns matching SQLite.
+		checkBits := func(src string, args []any, wantBits []uint64) {
+			t.Helper()
+			rows, err := i.c.Query(t.Context(), src, values(args)...)
+			is.NotError(t, err, src)
+			var gotRows [][]*s4qlpb.Value
+			for row, err := range rows.All() {
+				is.NotError(t, err, src)
+				gotRows = append(gotRows, row)
+			}
+			is.Equal(t, 1, len(gotRows), src)
+			is.Equal(t, len(wantBits), len(gotRows[0]), src)
+
+			st, err := o.c.Prepare(src)
+			is.NotError(t, err, src)
+			defer func() { _ = st.Finalize() }()
+			for idx, arg := range args {
+				is.NotError(t, st.BindDouble(idx+1, arg.(float64)), src)
+			}
+			ok, err := st.Step()
+			is.NotError(t, err, src)
+			is.True(t, ok, src)
+			for col, want := range wantBits {
+				is.Equal(t, s4qlpb.Value_Real_case, gotRows[0][col].WhichKind(), src)
+				is.Equal(t, want, math.Float64bits(gotRows[0][col].GetReal()), src)
+				is.Equal(t, sqlite.TypeFloat, st.ColumnType(col), src)
+				is.Equal(t, want, math.Float64bits(st.ColumnDouble(col)), src)
+			}
+			more, err := st.Step()
+			is.NotError(t, err, src)
+			is.True(t, !more, src)
+		}
+		posBits := math.Float64bits(0.0)
+		negBits := math.Float64bits(negZero)
+		checkBits("select min(r), max(r), min(d), max(d) from z", nil, []uint64{posBits, math.Float64bits(5.0), posBits, math.Float64bits(5.0)})
+		checkBits("select min(r), max(r) from z where k in (1, 2, 4, 5)", nil, []uint64{posBits, posBits})
+		checkBits("select min(-0.0), max(-0.0) from z", nil, []uint64{negBits, negBits})
+		checkBits("select min(0.0 * -1), max(0.0 * -1) from z", nil, []uint64{negBits, negBits})
+		checkBits("select min(0.0), max(0.0) from z", nil, []uint64{posBits, posBits})
+		checkBits("select min(?), max(?) from z", []any{negZero, negZero}, []uint64{negBits, negBits})
+		checkBits("select min(0.0), min(-0.0) from z", nil, []uint64{posBits, negBits})
+	})
+
+	t.Run("should support strftime and randomblob inside and beside aggregates with pinned draw counts, order, and winners", func(t *testing.T) {
+		d := newDuo(t, 0,
+			"create table t (k int primary key, s text) strict, without rowid",
+			"create table e (k int primary key, s text) strict, without rowid",
+			"insert into t values (1, 'a')",
+			"insert into t values (2, 'b')",
+		)
+		// Fixed clock for strftime.
+		got := d.run("select min(strftime('%Y-%m-%dT%H:%M:%fZ')), strftime('%Y') from t")
+		is.Equal(t, "", got.got.err, got.got.message)
+
+		// Enable the same counting randomblob source on both s4ql and SQLite so every draw differs
+		// and its 1-based draw number is visible in the blob bytes.
+		d.i.random.count()
+		is.NotError(t, d.o.c.AddCountingRandomblob())
+		checkDraws := func(src string, wantDraws, wantBytes int, wantRow string) {
+			t.Helper()
+			gDrawsBefore, gBytesBefore := d.i.random.drawn()
+			oDrawsBefore, oBytesBefore := d.o.c.TestRandomDrawn()
+			got := d.i.query(src)
+			want := d.o.run(t, src)
+			is.Equal(t, "", got.err, fmt.Sprint(src, ": ", got.message))
+			is.Equal(t, "", want.err, fmt.Sprint(src, ": ", want.message))
+			is.Equal(t, want.String(), got.String(), src)
+			is.EqualSlice(t, []string{wantRow}, got.rows, src)
+			gDrawsAfter, gBytesAfter := d.i.random.drawn()
+			oDrawsAfter, oBytesAfter := d.o.c.TestRandomDrawn()
+			is.Equal(t, wantDraws, gDrawsAfter-gDrawsBefore, src)
+			is.Equal(t, wantBytes, gBytesAfter-gBytesBefore, src)
+			is.Equal(t, wantDraws, oDrawsAfter-oDrawsBefore, src)
+			is.Equal(t, wantBytes, oBytesAfter-oBytesBefore, src)
+		}
+		// 2 rows: row 1 draws #1 (min), #2 (max); row 2 draws #3 (min), #4 (max); outer draws #5.
+		checkDraws("select min(randomblob(4)), max(randomblob(4)), randomblob(4) from t",
+			5, 20, "x'01000000',x'04000000',x'05000000'")
+		// Reversed text order: row 1 draws #6 (max), #7 (min); row 2 draws #8 (max), #9 (min); outer draws #10.
+		checkDraws("select max(randomblob(4)), min(randomblob(4)), randomblob(4) from t",
+			5, 20, "x'08000000',x'07000000',x'0a000000'")
+		// Empty table: 0 aggregate draws, 1 outer draw (#11).
+		checkDraws("select min(randomblob(4)), max(randomblob(4)), randomblob(4) from e",
+			1, 4, "null,null,x'0b000000'")
+		// Outer randomblob(count(*)): 0 aggregate draws, 1 outer draw of 2 bytes (#12).
+		checkDraws("select count(*), hex(randomblob(count(*))) from t",
+			1, 2, `2,"0C00"`)
+		// count(randomblob(4)) and min(randomblob(4)): row 1 draws #13 (count), #14 (min); row 2 draws #15, #16.
+		checkDraws("select count(randomblob(4)), min(randomblob(4)) from t",
+			4, 16, "2,x'0e000000'")
+	})
+
+	t.Run("should work across every kind of access, read forward without drawing, and report telemetry", func(t *testing.T) {
+		h := &events{}
+		var opts engine.Options
+		opts.Logger = slog.New(h)
+		i := newInstance(t, opts)
+		for _, src := range setUp {
+			is.Equal(t, "", i.exec(src).err, src)
+		}
+		for _, c := range []struct {
+			src, wantAccess, wantIndex string
+			wantRead                   string
+		}{
+			{"select count(i), min(i), max(i) from t", "full_scan", "", "6"},
+			{"select count(i), min(i), max(i) from e", "full_scan", "", "0"},
+			{"select count(i), min(i), max(i) from t where k = 1", "primary_key", "", "1"},
+			{"select count(i), min(i), max(i) from t where k >= 1 and k <= 3", "primary_key", "", "3"},
+			{"select count(i), min(s), max(s) from t where i = 10", "index", "t_i", "2"},
+			{"select count(i), min(s), max(s) from t where n = 1 and i >= -10", "index", "t_ni", "2"},
+			{"select count(i), min(i), max(i) from t where k is null", "none", "", "0"},
+		} {
+			got := i.query(c.src)
+			is.Equal(t, "", got.err, c.src)
+			is.True(t, got.access != nil && !got.access.Backward, c.src)
+			ev, _ := h.last(t)
+			is.Equal(t, c.wantAccess, ev[engine.AttrAccess], c.src)
+			is.Equal(t, c.wantIndex, ev[engine.AttrIndex], c.src)
+			is.Equal(t, c.wantRead, ev[engine.AttrRowsRead], c.src)
+			is.Equal(t, "1", ev[engine.AttrRows], c.src)
+			is.Equal(t, "", ev[engine.AttrDirection], c.src)
+		}
+	})
+
+	t.Run("should give SQLite's answers in transactions after own writes, rollback, restart, and replay", func(t *testing.T) {
+		i := newInstance(t, engine.Options{})
+		o := newOracle(t)
+		for _, src := range setUp {
+			is.Equal(t, "", i.exec(src).err, src)
+			is.Equal(t, "", o.run(t, src).err, src)
+		}
+		q := "select count(*), count(i), min(i), max(i), min(s), max(s), min(b), max(b) from t"
+
+		is.NotError(t, i.c.Begin(t.Context()))
+		is.Equal(t, "", o.run(t, "begin").err)
+		for _, s := range []string{
+			"insert into t values (7, -100, 1, 0.5, '!', x'00', 4)",
+			"update t set s = 'zzz', b = x'ffff' where k = 1",
+			"delete from t where k = 5",
+		} {
+			is.Equal(t, "", i.exec(s).err, s)
+			is.Equal(t, "", o.run(t, s).err, s)
+			is.Equal(t, o.run(t, q).String(), i.query(q).String(), s)
+		}
+		is.NotError(t, i.c.Rollback(t.Context()))
+		is.Equal(t, "", o.run(t, "rollback").err)
+		is.Equal(t, o.run(t, q).String(), i.query(q).String())
+
+		// Read-only transaction snapshot isolation across a committed write.
+		ro := i.e.Conn()
+		t.Cleanup(func() { _ = ro.Close(context.Background()) })
+		is.NotError(t, ro.BeginReadOnly(t.Context()))
+		is.Equal(t, "", i.exec("insert into no_nulls values (4, 1, '0', x'00')").err)
+		roRows, err := ro.Query(t.Context(), "select min(i), max(i), min(s), min(b) from no_nulls")
+		is.NotError(t, err)
+		for row, err := range roRows.All() {
+			is.NotError(t, err)
+			is.Equal(t, int64(2), row[0].GetInteger())
+			is.Equal(t, int64(9), row[1].GetInteger())
+			is.Equal(t, "a", row[2].GetText())
+			is.Equal(t, "01ff", fmt.Sprintf("%x", row[3].GetBlob()))
+		}
+		is.NotError(t, ro.Commit(t.Context()))
+
+		want := i.query(q).String()
+		i.restart(false, engine.Options{})
+		is.Equal(t, want, i.query(q).String())
+		i.restart(true, engine.Options{})
+		is.Equal(t, want, i.query(q).String())
+	})
+
+	t.Run("should leave no state behind across repeated runs of a query on one connection", func(t *testing.T) {
+		i := newInstance(t, engine.Options{})
+		o := newOracle(t)
+		for _, src := range []string{
+			"create table p (k int primary key, a int, s text) strict, without rowid",
+			"insert into p values (1, 10, 'b')",
+			"insert into p values (2, 20, 'a')",
+			"insert into p values (3, null, 'c')",
+		} {
+			is.Equal(t, "", i.exec(src).err, src)
+			is.Equal(t, "", o.run(t, src).err, src)
+		}
+		src := "select count(*), count(a), min(a), max(a), min(s), max(s), count(a) + ? from p where k >= ?"
+		runQuery := func(add, minK int64) {
+			t.Helper()
+			got := i.queryValues(src, values([]any{add, minK}))
+			want := o.run(t, src, add, minK)
+			is.Equal(t, "", want.err)
+			is.Equal(t, want.String(), got.String())
+		}
+		// Non-empty -> empty (where filter matches nothing) -> narrower subset -> full after delete.
+		runQuery(1, 1)
+		runQuery(10, 99)
+		runQuery(2, 2)
+		runQuery(3, 3)
+		is.Equal(t, "", i.exec("delete from p").err)
+		is.Equal(t, "", o.run(t, "delete from p").err)
+		runQuery(5, 1)
+		is.Equal(t, "", i.exec("insert into p values (10, 15, 'm')").err)
+		is.Equal(t, "", o.run(t, "insert into p values (10, 15, 'm')").err)
+		runQuery(0, 1)
+	})
+
+	t.Run("should report argument errors in row and text order before the one row, and outer errors after every row", func(t *testing.T) {
+		i := newInstanceLimited(t, engine.Options{}, nil, 1000)
+		for _, src := range []string{
+			"create table e (k int primary key, a int, b int) strict, without rowid",
+			"create table t (k int primary key, a int, b int) strict, without rowid",
+			"insert into t values (1, 10, 1)",
+			"insert into t values (2, 0, 9223372036854775807)",
+		} {
+			is.Equal(t, "", i.exec(src).err, src)
+		}
+
+		// Empty table: argument error never runs, outer expression error DOES run for the 1 row.
+		is.Equal(t, "[0,null]", fmt.Sprint(i.query("select count(10 / a), min(randomblob(1001)) from e").rows))
+		rows, err := i.c.Query(t.Context(), "select count(*), randomblob(1001) from e")
+		is.NotError(t, err)
+		var yielded int
+		var gotErr error
+		for _, err := range rows.All() {
+			if err != nil {
+				gotErr = err
+				break
+			}
+			yielded++
+		}
+		is.Equal(t, 0, yielded)
+		is.True(t, gotErr != nil && strings.Contains(gotErr.Error(), "string or blob too big"), fmt.Sprint(gotErr))
+
+		// Empty table: min(a) / ? with ? = 0 yields NULL; count(*) / ? with ? = 0 fails with division by zero.
+		is.Equal(t, "[null]", fmt.Sprint(i.query("select min(a) / ? from e", int64(0)).rows))
+		rows, err = i.c.Query(t.Context(), "select count(*) / ? from e", values([]any{int64(0)})...)
+		is.NotError(t, err)
+		yielded, gotErr = 0, nil
+		for _, err := range rows.All() {
+			if err != nil {
+				gotErr = err
+				break
+			}
+			yielded++
+		}
+		is.Equal(t, 0, yielded)
+		is.True(t, errors.Is(gotErr, expr.ErrDivisionByZero), fmt.Sprint(gotErr))
+
+		// Non-empty table: argument error in text order on row k=2 (div-by-zero before overflow).
+		rows, err = i.c.Query(t.Context(), "select min(10 / a), max(b + 1) from t")
+		is.NotError(t, err)
+		yielded, gotErr = 0, nil
+		for _, err := range rows.All() {
+			if err != nil {
+				gotErr = err
+				break
+			}
+			yielded++
+		}
+		is.Equal(t, 0, yielded)
+		is.True(t, errors.Is(gotErr, expr.ErrDivisionByZero), fmt.Sprint(gotErr))
+
+		// Reversed text order: overflow comes before div-by-zero on row k=2.
+		rows, err = i.c.Query(t.Context(), "select max(b + 1), min(10 / a) from t")
+		is.NotError(t, err)
+		yielded, gotErr = 0, nil
+		for _, err := range rows.All() {
+			if err != nil {
+				gotErr = err
+				break
+			}
+			yielded++
+		}
+		is.Equal(t, 0, yielded)
+		is.True(t, errors.Is(gotErr, expr.ErrOverflow), fmt.Sprint(gotErr))
+
+		// Outer expression error after reading all rows: max(b) + 1 overflows after both rows read.
+		rows, err = i.c.Query(t.Context(), "select max(b) + 1 from t where k >= 1")
+		is.NotError(t, err)
+		yielded, gotErr = 0, nil
+		for _, err := range rows.All() {
+			if err != nil {
+				gotErr = err
+				break
+			}
+			yielded++
+		}
+		is.Equal(t, 0, yielded)
+		is.True(t, errors.Is(gotErr, expr.ErrOverflow), fmt.Sprint(gotErr))
+	})
+
+	t.Run("should refuse type mismatches on aggregate results and arguments", func(t *testing.T) {
+		i := newInstance(t, engine.Options{})
+		for _, src := range setUp {
+			is.Equal(t, "", i.exec(src).err, src)
+		}
+		for _, c := range []struct {
+			src  string
+			args []any
+			want string
+		}{
+			{"select min(s) + 1 from t", nil, "aggregate of type text in arithmetic"},
+			{"select max(b) + 1 from t", nil, "aggregate of type blob in arithmetic"},
+			{"select min(i) || 'x' from t", nil, "aggregate of type integer in a concatenation"},
+			{"select lower(min(b)) from t", nil, "aggregate of type blob in a call of lower"},
+			{"select hex(min(i)) from t", nil, "aggregate of type integer in a call of hex"},
+			{"select randomblob(min(r)) from t", nil, "aggregate of type real as the length of randomblob"},
+			{"select min(i) = max(r) from t", nil, "an integer compared with a real"},
+			{"select min(i) = max(s) from t", nil, "an integer compared with text"},
+			{"select min(i + ?) = 'x' from t", []any{nil}, "arithmetic of NULL compared with text"},
+			{"select min(s || ?) = 1 from t", []any{nil}, "text compared with an integer"},
+			{"select min(?) + 1 from t", []any{"abc"}, "aggregate of type text in arithmetic"},
+			{"select min(?) = 'x' from e", []any{int64(5)}, "an integer compared with text"},
+			{"select count(s + 1) from t", nil, "column of type TEXT in arithmetic"},
+			{"select min(s) + 1, count(s + 1) from t", nil, "aggregate of type text in arithmetic"},
+			{"select count(s + 1), min(s) + 1 from t", nil, "column of type TEXT in arithmetic"},
+		} {
+			_, err := i.c.Query(t.Context(), c.src, values(c.args)...)
+			is.True(t, errors.Is(err, stmt.ErrNotSupported), fmt.Sprint(c.src, ": ", err))
+			is.True(t, strings.Contains(err.Error(), c.want), fmt.Sprint(c.src, ": got ", err, ", want ", c.want))
+		}
+	})
+
+	t.Run("should allow up to 1000 aggregates and refuse more than 1000 aggregates in the statement pass", func(t *testing.T) {
+		buildSum := func(terms []string) string {
+			// Build a balanced sum so expression depth stays well below 1000.
+			var combine func([]string) string
+			combine = func(ts []string) string {
+				if len(ts) == 1 {
+					return ts[0]
+				}
+				mid := len(ts) / 2
+				return "(" + combine(ts[:mid]) + " + " + combine(ts[mid:]) + ")"
+			}
+			return "select " + combine(terms) + " as s from t"
+		}
+		d := newDuo(t, 0,
+			"create table t (k int primary key) strict, without rowid",
+			"insert into t values (1)",
+		)
+		// 1,000 aggregates succeed (including count(x'0a') and count(x'0A') merged by value).
+		terms1000 := make([]string, 1000)
+		for idx := range 998 {
+			terms1000[idx] = fmt.Sprintf("count(%d)", idx)
+		}
+		terms1000[998] = "count(x'0a')"
+		terms1000[999] = "count(x'0A')"
+		is.Equal(t, "", d.run(buildSum(terms1000)).got.err)
+
+		// 1,001 aggregates and 2,002 aggregates (past SQLite's own 2,000-term limit) are refused
+		// as more than 1000 aggregates in the statement pass.
+		terms1001 := append(slices.Clone(terms1000), "count(998)")
+		terms2002 := make([]string, 2002)
+		for idx := range terms2002 {
+			terms2002[idx] = fmt.Sprintf("count(%d)", idx)
+		}
+		for _, terms := range [][]string{terms1001, terms2002} {
+			_, err := d.i.c.Query(t.Context(), buildSum(terms))
+			is.True(t, errors.Is(err, stmt.ErrNotSupported), fmt.Sprint(err))
+			is.True(t, strings.Contains(err.Error(), "more than 1000 aggregates"), fmt.Sprint(err))
+		}
+	})
+
+	t.Run("should match SQLite's length limit for IN list records across aggregates, select lists, subqueries, WHERE, UPDATE, and DO UPDATE", func(t *testing.T) {
+		const limit = 1000
+		i := newInstanceLimited(t, engine.Options{}, nil, limit)
+		o := newOracle(t)
+		o.lengthLimit(t, limit)
+		for _, src := range []string{
+			"create table t (k text primary key, s text, u text, b blob, a int) strict, without rowid",
+			"create index t_s on t (s)",
+			"create table e (k text primary key, s text, u text, a int) strict, without rowid",
+			"create index e_s on e (s)",
+			"create table bk (k blob primary key, b blob) strict, without rowid",
+			"insert into t values ('b', 'b', 'b', x'62', 1)",
+			"insert into t values ('n', null, null, null, 2)",
+			"insert into bk values (x'62', x'62')",
+		} {
+			is.Equal(t, "", i.exec(src).err, src)
+			is.Equal(t, "", o.run(t, src).err, src)
+		}
+		fitText := strings.Repeat("a", 997)
+		overText := strings.Repeat("a", 998)
+		exactText := strings.Repeat("a", 1000)
+		fitBlob := []byte(fitText)
+		overBlob := []byte(overText)
+
+		// Cases where s4ql matches SQLite exactly (both succeed, or both fail with 18/18: string or
+		// blob too big).
+		for _, c := range []struct {
+			src string
+			arg any
+		}{
+			// Aggregate select list (fit, over, exact, empty table, computed RHS, blob).
+			{"select min(s) in (?, 'b', 'c') as ok from t", fitText},
+			{"select min(s) in (?, 'b', 'c') as ok from t", overText},
+			{"select min(s) in (?, 'b', 'c') as ok from t", exactText},
+			{"select min(s) in (?, 'b', 'c') as ok from e", exactText},
+			{"select min(s) in ('b', ?, 'c') as ok from t", overText},
+			{"select min(s) in (lower(?), 'b', 'c') as ok from t", strings.ToUpper(overText)},
+			{"select min(s) in (?, 'b') as ok from t", fitText},
+			{"select min(s) in (?) as ok from t", fitText},
+			{"select min(b) in (?, x'62', x'63') as ok from t", fitBlob},
+			{"select min(b) in (?, x'62', x'63') as ok from t", overBlob},
+			{"select 'b' in (min(s), 'b', 'c') from t", nil},
+			// Non-aggregate select list and no-FROM select (including empty table and NULL LHS).
+			{"select s in (?, 'b', 'c') from t", overText},
+			{"select s in (?, 'b', 'c') from e", overText},
+			{"select s in (?, 'b') from e", overText},
+			{"select 'b' in (?, 'b', 'c')", exactText},
+			{"select null in (?, 'b', 'c')", overText},
+			{"select s in (?, 'b', 'c') from t where k = 'n'", overText},
+			// EXISTS and scalar subqueries (populated, empty inner, and subquery LIMIT 0).
+			{"select exists (select k from t where k in (?, 'b', 'c'))", fitText},
+			{"select exists (select k from t where k in (?, 'b', 'c'))", overText},
+			{"select exists (select k from e where k in (?, 'b', 'c'))", overText},
+			{"select exists (select k from e where k in (?, 'b'))", overText},
+			{"select exists (select k from t where k in (?, 'b', 'c') order by k limit 0)", overText},
+			{"select k from t where exists (select k from t where k in (?, 'b', 'c'))", overText},
+			{"select k from t where k = (select k from t where k in (?, 'b', 'c'))", fitText},
+			{"select k from t where k = (select k from t where k in (?, 'b', 'c'))", overText},
+			{"select k from t where k = (select k from e where k in (?, 'b', 'c'))", overText},
+			{"select k from t where k = (select k from e where k in (?, 'b'))", overText},
+			{"select k from t where k = (select k from t where k in (?, 'b', 'c') order by k limit 0)", overText},
+			// WHERE over PK, indexed column, expression, NOT IN, 1/2/3 elements, non-constant BLOB
+			// PK lookup, constant-propagated column, empty table, NULL tested side, select-list LIMIT 0.
+			{"select k from t where k in (?, 'b', 'c')", fitText},
+			{"select k from t where k in (?, 'b', 'c')", overText},
+			{"select k from t where k in (?, 'b')", fitText},
+			{"select k from t where k in (?, 'b')", overText},
+			{"select k from t where k in (?)", fitText},
+			{"select k from t where s in (?, 'b', 'c')", overText},
+			{"select k from t where s in (?, 'b')", overText},
+			{"select k from t where s || '' in (?, 'b', 'c')", overText},
+			{"select k from t where s not in (?, 'b', 'c')", overText},
+			{"select k from t where k = 'n' and s in (?, 'b', 'c')", overText},
+			{"select k from t where a = 999 and k in (?, 'b', 'c')", overText},
+			{"select k from bk where k in (randomblob(997))", nil},
+			{"select k from bk where k in (randomblob(998))", nil},
+			{"select k from t where k in (hex(randomblob(498)))", nil},
+			{"select k from t where k in (hex(randomblob(499)))", nil},
+			{"select k from t where s = 'b' and k in (s || ?)", strings.Repeat("a", 996)},
+			{"select k from t where s = 'b' and k in (s || ?)", fitText},
+			{"select k from bk where k in (?, randomblob(1), x'01')", overBlob},
+			{"select count(*) from t where s = 'b' and k || '' in (?, s, 'c')", overText},
+			{"select k from e where s in (?, 'b')", overText},
+			{"select k from e where k in (?, 'b', 'c')", overText},
+			{"select s in (?, 'b', 'c') from t order by k limit 0", overText},
+		} {
+			var got, want answer
+			if c.arg != nil {
+				got = i.queryValues(c.src, values([]any{c.arg}))
+				want = o.run(t, c.src, c.arg)
+			} else {
+				got = i.query(c.src)
+				want = o.run(t, c.src)
+			}
+			is.Equal(t, want.String(), got.String(), fmt.Sprintf("%s (arg=%v)", c.src, fmt.Sprint(c.arg)[:min(10, len(fmt.Sprint(c.arg)))]))
+			if got.err != "" {
+				is.Equal(t, 0, len(got.before), fmt.Sprintf("rows emitted before error for %s", c.src))
+			}
+		}
+
+		// Plan-independent rule: any text/blob element of any IN / NOT IN list (1, 2, or 3+
+		// elements) whose 1-column record exceeds the limit fails with SQLite's `string or blob too
+		// big`, also where SQLite's plan avoids an ephemeral index and answers (allowed by SQLite's
+		// answer or an error).
+		for _, c := range []struct {
+			src string
+			arg any
+		}{
+			// 1-element constant lists.
+			{"select k from t where k in (?)", exactText},
+			{"select k from t where k in (?)", overText},
+			{"select min(s) in (?) as ok from t", overText},
+			{"select null in (?)", overText},
+			// 2-element lists where SQLite does not use an ephemeral index.
+			{"select min(s) in (?, 'b') as ok from t", exactText},
+			{"select 'b' in (?, 'b')", overText},
+			{"select null in (?, 'b')", overText},
+			{"select s in (?, 'b') from t where k = 'n'", overText},
+			{"select k from t where u in (?, 'b')", exactText},
+			{"select k from t where s || '' in (?, 'b')", exactText},
+			{"select k from t where s not in (?, 'b')", exactText},
+			{"select k from t where k = 'n' and u in (?, 'b')", overText},
+			{"select k from bk where b in (randomblob(998))", nil},
+			{"select k from t where k = 'n' and b in (randomblob(998))", nil},
+			// 3-element mixed constant/column, empty unindexed, and outer LIMIT 0.
+			{"select k from t where s in (?, s, 'c')", exactText},
+			{"select k from e where u in (?, 'b', 'c')", overText},
+			{"select k from t where k in (?, 'b', 'c') order by k limit 0", overText},
+		} {
+			var got, want answer
+			if c.arg != nil {
+				got = i.queryValues(c.src, values([]any{c.arg}))
+				want = o.run(t, c.src, c.arg)
+			} else {
+				got = i.query(c.src)
+				want = o.run(t, c.src)
+			}
+			is.Equal(t, "", want.err, fmt.Sprintf("SQLite should answer for %s", c.src))
+			is.Equal(t, "18/18: string or blob too big", got.err, c.src)
+			is.Equal(t, 0, len(got.before), fmt.Sprintf("rows emitted before error for %s", c.src))
+		}
+
+		// Type refusal still precedes IN record length.
+		gotType := i.queryValues("select k from t where k in (?, 1)", values([]any{overText}))
+		is.True(t, strings.Contains(gotType.err, "not supported"), fmt.Sprint(gotType))
+
+		// UPDATE and DELETE failing on IN record length set changes() to 0 (step-time error), also
+		// on empty tables and for 1/2/3-element lists.
+		is.Equal(t, "", i.exec("update t set a = 2 where k = 'b'").err)
+		is.Equal(t, "", o.run(t, "update t set a = 2 where k = 'b'").err)
+		resUpd, updErr := i.c.Exec(t.Context(), "update t set a = 3 where k in (?, 'b', 'c')", values([]any{overText})...)
+		wantUpd := o.run(t, "update t set a = 3 where k in (?, 'b', 'c')", overText)
+		var se *sqlerr.Error
+		is.True(t, errors.As(updErr, &se), fmt.Sprint(updErr))
+		is.Equal(t, wantUpd.err, fmt.Sprintf("%v/%v: %v", se.Code, se.ExtendedCode, se.Message))
+		is.True(t, resUpd.SetsChanges)
+		is.Equal(t, int64(0), resUpd.Changes)
+		wantChanges, _ := o.changes(t)
+		is.Equal(t, int64(0), wantChanges)
+
+		for _, src := range []string{
+			"update e set a = 1 where k in (?, 'b', 'c')",
+			"update e set a = 1 where k in (?, 'b')",
+			"delete from e where k in (?, 'b', 'c')",
+			"delete from e where k in (?, 'b')",
+		} {
+			got := i.execValues(src, values([]any{overText}))
+			want := o.run(t, src, overText)
+			is.Equal(t, want.String(), got.String(), src)
+		}
+
+		// DO UPDATE WHERE: 1/2/3-element IN with an over-record element fails with string or blob
+		// too big (on conflict, matching SQLite for 3 elements and with NULL tested side; also
+		// strictly on 2 elements and no-conflict, before inserting).
+		for _, c := range []struct {
+			src         string
+			matchSQLite bool
+		}{
+			{"insert into t values ('b', 'b', 'b', x'62', 9) on conflict (k) do update set a = 4 where s in (?, 'b', 'c')", true},
+			{"insert into t values ('n', 'b', 'b', x'62', 9) on conflict (k) do update set a = 4 where s in (?, 'b', 'c')", true},
+			{"insert into t values ('b', 'b', 'b', x'62', 9) on conflict (k) do update set a = 4 where s in (?, 'b')", false},
+			{"insert into t values ('b', 'b', 'b', x'62', 9) on conflict (k) do update set a = 4 where s in (?)", false},
+			{"insert into t values ('new', 'b', 'b', x'62', 9) on conflict (k) do update set a = 4 where s in (?, 'b')", false},
+		} {
+			got := i.execValues(c.src, values([]any{overText}))
+			is.Equal(t, "18/18: string or blob too big", got.err, c.src)
+			if c.matchSQLite {
+				want := o.run(t, c.src, overText)
+				is.Equal(t, want.String(), got.String(), c.src)
+			}
+		}
+
+		// Read-only transaction write fails with readonly error before IN record length.
+		is.NotError(t, i.c.BeginReadOnly(t.Context()))
+		roGot := i.execValues("update t set a = 5 where k in (?, 'b', 'c')", values([]any{overText}))
+		is.NotError(t, i.c.Rollback(t.Context()))
+		is.True(t, strings.Contains(roGot.err, "readonly"), fmt.Sprint(roGot))
+	})
+
+	t.Run("should match SQLite's misuse errors for count(x), min, max, nested aggregates, aliased aggregates, and row value offsets", func(t *testing.T) {
+		setup := []string{
+			"create table t (k int primary key, a int, s text) strict, without rowid",
+			"create table u (k int primary key, b int) strict, without rowid",
+		}
+		cases := []struct {
+			src, want string
+		}{
+			// Nested aggregates in SELECT list.
+			{"select count(count(*)) from t", "1/1: misuse of aggregate function count()"},
+			{"select min(max(a)) from t", "1/1: misuse of aggregate function max()"},
+			{"select min(MAX(a)) from t", "1/1: misuse of aggregate function MAX()"},
+			{"select min(max(nope)) from t", "1/1: no such column: nope"},
+			{"select min(max(a) + nope) from t", "1/1: no such column: nope"},
+			{"select min(max(a) + count(*)) from t", "1/1: misuse of aggregate function count()"},
+			{"select min(count(*) + nope) from t", "1/1: no such column: nope"},
+			{"select min(max(a)) from t where nope = 1", "1/1: misuse of aggregate function max()"},
+			{"select min(a), max(min(a)) from t", "1/1: misuse of aggregate function min()"},
+			// Aliased aggregate inside an aggregate in WHERE.
+			{"select min(k) as m from t where min(m + nope) = 1", "1/1: misuse of aliased aggregate m"},
+			{"select min(k) as m from t where min(nope + m) = 1", "1/1: no such column: nope"},
+			{"select min(k) as m from t where min(m) = 1", "1/1: misuse of aliased aggregate m"},
+			{"select min(k) as m from t where min(M + nope) = 1", "1/1: misuse of aliased aggregate m"},
+			{`select min(k) as "MyM" from t where min(mym + nope) = 1`, "1/1: misuse of aliased aggregate MyM"},
+			{"select 1 as m, min(k) as m from t where min(m + nope) = 1", "1/1: no such column: nope"},
+			{"select min(k) as m, 1 as m from t where min(m + nope) = 1", "1/1: misuse of aliased aggregate m"},
+			{"select min(k) as m from t where min(m) = 1 and nope = 2", "1/1: misuse of aliased aggregate m"},
+			{"select min(k) as m from t where min(m + 1) = nope", "1/1: no such column: nope"},
+			{"select min(k) as m from t where min(m + max(k)) = 1", "1/1: misuse of aliased aggregate m"},
+			{"select min(k) as m from t where min(max(k) + m) = 1", "1/1: misuse of aliased aggregate m"},
+			{"select min(k) as m from t where min(m) is null", "1/1: misuse of aliased aggregate m"},
+			{"select min(k) as m from t where min(m + 1) is null and nope = 1", "1/1: misuse of aliased aggregate m"},
+			{"select min(k) as m from t where min(m) = (select * from u)", "1/1: row value misused"},
+			{"select min(k) as m from t where min(m) = (select a from u)", "1/1: misuse of aliased aggregate m"},
+			{"select min(k) as m from t where 1 = min(m)", "1/1: misuse of aliased aggregate m"},
+			{"select min(k) as m from t where m = 1 and min(m + nope) = 1", "1/1: misuse of aliased aggregate m"},
+			{"select min(k) as k from t where min(k + nope) = 1", "1/1: no such column: nope"},
+			// Row value misused offset after an aggregate points to the aggregate's name.
+			{"select k from t where min(k) = (select * from u)", "1/1: row value misused"},
+			{"select k from t where min(k) + 1 = (select * from u)", "1/1: row value misused"},
+			// Misuse of count(x), min(x), max(x) in WHERE and SET and DO UPDATE.
+			{"select k from t where count(a) > 1", "1/1: misuse of aggregate function count()"},
+			{"select k from t where min(a) > 1", "1/1: misuse of aggregate function min()"},
+			{"select k from t where MAX(a) is null", "1/1: misuse of aggregate function MAX()"},
+			{"select k from t where min(nope) > 1", "1/1: no such column: nope"},
+			{"select k from t where min(max(a)) > 1", "1/1: misuse of aggregate function max()"},
+			{"select min(a) from t where min(max(a)) > 1", "1/1: misuse of aggregate function max()"},
+			{"select min(a) from t where min(a) > 1", "1/1: misuse of aggregate: min()"},
+			{"select min(a) from t where max(a) > 1", "1/1: misuse of aggregate: max()"},
+			{"select min(a) from t where count(a) is null", "1/1: misuse of aggregate: count()"},
+			{"select min(a) from t where min(b) = 1 and k = (select * from u)", "1/1: no such column: b"},
+			{"select min(a) from t where min(a) = 1 and k = (select * from u)", "1/1: row value misused"},
+			{"select k from t where min(a) = 1 and k = (select * from u)", "1/1: misuse of aggregate function min()"},
+			{"update t set a = min(a)", "1/1: misuse of aggregate function min()"},
+			{"update t set a = max(nope)", "1/1: no such column: nope"},
+			{"update t set nope = min(a)", "1/1: misuse of aggregate function min()"},
+			{"delete from t where min(a) > 0", "1/1: misuse of aggregate function min()"},
+			{"insert into t values (1, 1, 'a') on conflict (k) do update set a = min(excluded.a)", "1/1: misuse of aggregate function min()"},
+			{"insert into t values (1, 1, 'a') on conflict (k) do update set a = min(excluded.nope)", "1/1: no such column: excluded.nope"},
+			{"insert into t values (1, 1, 'a') on conflict (k) do update set a = 2 where max(a) > 0", "1/1: misuse of aggregate function max()"},
+		}
+		for _, c := range cases {
+			pin(t, setup, c.src, c.want)
+		}
+
+		// Two aggregates in WHERE of an aggregate query are refused, same or different name.
+		i := newInstanceLimited(t, engine.Options{}, nil, 1000)
+		o := newOracle(t)
+		o.lengthLimit(t, 1000)
+		for _, s := range setup {
+			is.Equal(t, "", i.exec(s).err)
+			is.Equal(t, "", o.run(t, s).err)
+		}
+		for _, src := range []string{
+			"select min(a) from t where min(a) = 1 and max(a) = 2",
+			"select min(a) from t where min(a) = 1 and min(a) = 2",
+		} {
+			_, err := i.c.Query(t.Context(), src)
+			is.True(t, errors.Is(err, stmt.ErrNotSupported), fmt.Sprint(src, ": ", err))
+			is.True(t, strings.Contains(err.Error(), "second aggregate in WHERE"), fmt.Sprint(src, ": ", err))
+		}
+
+		// Prepare-time misuse in WHERE precedes bind-time length limit on select-list parameter.
+		longArg := strings.Repeat("x", 1001)
+		is.Equal(t, o.run(t, "select min(?) from t where count(*) > 0", longArg).String(),
+			i.queryValues("select min(?) from t where count(*) > 0", values([]any{longArg})).String())
+	})
+
+	t.Run("should match SQLite bit for bit across multi-indexed tables with and without reverse_unordered_selects", func(t *testing.T) {
+		schema := []string{
+			"create table m (k int primary key, i int, j int, v int not null, r real, s text, b blob) strict, without rowid",
+			"create index m_i on m (i)",
+			"create index m_i_desc on m (i desc)",
+			"create index m_vi on m (v, i desc)",
+			"create index m_r on m (r)",
+			"create index m_r_desc on m (r desc)",
+			"create index m_rv on m (r, v)",
+			"create index m_s on m (s)",
+			"create index m_s_desc on m (s desc)",
+			"create index m_b_desc on m (b desc)",
+			"create index m_sv on m (s, v)",
+			"create table u (k int primary key, a int) strict, without rowid",
+			"create index u_a on u (a desc)",
+			"insert into u values (1, 1)",
+			"insert into u values (2, 2)",
+			"insert into u values (3, -1)",
+			"insert into m values (1, 0, 1, 1, 0.0, 'a', x'00')",
+			"insert into m values (2, 0, -1, 2, -0.0, 'A', x'0000')",
+			"insert into m values (3, -5, 2, 1, -5e-324, '', x'')",
+			"insert into m values (4, 5, -2, 2, 5e-324, 'a ', x'01')",
+			"insert into m values (5, null, null, 3, null, null, null)",
+			"insert into m values (6, 9223372036854775807, 1, 1, 1e308, 'é', x'ff')",
+			"insert into m values (7, -9223372036854775808, 1, 2, -1e308, 'É', x'80')",
+			"insert into m values (8, 0, 0, 3, 0.0, 'aa', x'0100')",
+			"insert into m values (9, 10, 3, 1, 1.5, 'b', x'7f')",
+			"insert into m values (10, -10, -3, 2, -1.5, 'B', x'fe')",
+		}
+		i := newInstance(t, engine.Options{})
+		oFwd := newOracle(t)
+		oRev := newOracle(t)
+		for _, s := range schema {
+			is.Equal(t, "", i.exec(s).err, s)
+			is.Equal(t, "", oFwd.run(t, s).err, s)
+			is.Equal(t, "", oRev.run(t, s).err, s)
+		}
+		is.Equal(t, "", oRev.run(t, "pragma reverse_unordered_selects = on").err)
+
+		selects := []string{
+			"count(*)",
+			"count(i), min(i), max(i)",
+			"count(r), min(r), max(r)",
+			"count(s), min(s), max(s)",
+			"count(b), min(b), max(b)",
+			"count(i + j), min(i + j), max(i + j)",
+			"count(i * j), min(i * j), max(i * j)",
+			"count(r * v), count(r + 0.0), count(-r)",
+			"min(lower(s)), max(lower(s)), count(lower(s))",
+			"min(s || 'x'), max(s || 'x')",
+			"min(hex(b)), max(hex(b)), min(hex(s)), max(hex(s))",
+			"min(r) * -1, max(r) * -1, -min(r), min(r) + 0.0",
+			"min(0.0), max(0.0), min(-0.0), max(-0.0), min(0.0 * -1)",
+			"min(i) = max(i), min(r) = 0.0, min(r) = -0.0, min(s) < max(s)",
+			"min(i) in (0, -10, 5), max(s) not in ('a', 'b')",
+			"min(i) is null, max(r) is not null, count(*) = count(i)",
+			"count(*) + min(v), max(v) - min(v)",
+			"min(strftime('%Y-%m-%d', 'now')), strftime('%Y', 'now')",
+			"exists (select k from u where a > 0), min(r), max(s), count(b)",
+			"min(i), max(i), min(r), max(r), min(s), max(s), min(b), max(b)",
+		}
+		wheres := []string{
+			"",
+			" where k >= 1",
+			" where k <= 5",
+			" where k = 5",
+			" where k = 999",
+			" where i = 0",
+			" where i >= -5 and i <= 5",
+			" where i is null",
+			" where i is not null",
+			" where v = 1",
+			" where v = 2 and i >= -10",
+			" where r = 0.0",
+			" where r = -0.0",
+			" where r >= -1.5 and r <= 1.5",
+			" where r is null",
+			" where s >= 'A' and s <= 'b'",
+			" where s in ('a', 'A', 'b')",
+			" where b >= x'00' and b <= x'80'",
+			" where v in (1, 2) and j != 0",
+			" where exists (select k from u where a = 1)",
+			" where v = (select a from u where k = 1)",
+		}
+
+		// Compare exact types and bit patterns (including float64 sign bits) against both SQLite
+		// forward and reverse_unordered_selects=on across len(selects)*len(wheres) = 420 queries.
+		// Only `i + j` on row 6 (MaxInt64 + 1 -> ErrOverflow) and `r * v` on row 7 (-1e308 * 2 ->
+		// ErrNotFinite) may fail with an evaluation error in s4ql.
+		compareExact := func(o *oracle, label, src string) (evalRefused bool) {
+			t.Helper()
+			st, err := o.c.Prepare(src)
+			is.NotError(t, err, label+" "+src)
+			defer func() { _ = st.Finalize() }()
+			ok, err := st.Step()
+			is.NotError(t, err, label+" "+src)
+			is.True(t, ok, label+" "+src)
+
+			rows, err := i.c.Query(t.Context(), src)
+			is.NotError(t, err, label+" "+src)
+			var got []*s4qlpb.Value
+			var rowCount int
+			var iterErr error
+			for row, err := range rows.All() {
+				if err != nil {
+					iterErr = err
+					break
+				}
+				rowCount++
+				got = row
+			}
+			if iterErr != nil {
+				expected := strings.Contains(src, "i + j") && errors.Is(iterErr, expr.ErrOverflow) ||
+					strings.Contains(src, "r * v") && errors.Is(iterErr, expr.ErrNotFinite)
+				is.True(t, expected, fmt.Sprintf("%s %s: unexpected iter err %v", label, src, iterErr))
+				return true
+			}
+			is.Equal(t, 1, rowCount, src)
+
+			is.Equal(t, st.ColumnCount(), len(got), label+" "+src)
+			for col, v := range got {
+				switch st.ColumnType(col) {
+				case sqlite.TypeNull:
+					is.Equal(t, s4qlpb.Value_Null_case, v.WhichKind(), fmt.Sprintf("%s %s col %d", label, src, col))
+				case sqlite.TypeInteger:
+					is.Equal(t, s4qlpb.Value_Integer_case, v.WhichKind(), fmt.Sprintf("%s %s col %d", label, src, col))
+					is.Equal(t, st.ColumnInt64(col), v.GetInteger(), fmt.Sprintf("%s %s col %d", label, src, col))
+				case sqlite.TypeFloat:
+					is.Equal(t, s4qlpb.Value_Real_case, v.WhichKind(), fmt.Sprintf("%s %s col %d", label, src, col))
+					is.Equal(t, math.Float64bits(st.ColumnDouble(col)), math.Float64bits(v.GetReal()),
+						fmt.Sprintf("%s %s col %d: sqlite=%#016x s4ql=%#016x", label, src, col, math.Float64bits(st.ColumnDouble(col)), math.Float64bits(v.GetReal())))
+				case sqlite.TypeText:
+					is.Equal(t, s4qlpb.Value_Text_case, v.WhichKind(), fmt.Sprintf("%s %s col %d", label, src, col))
+					is.Equal(t, st.ColumnText(col), v.GetText(), fmt.Sprintf("%s %s col %d", label, src, col))
+				case sqlite.TypeBlob:
+					is.Equal(t, s4qlpb.Value_Blob_case, v.WhichKind(), fmt.Sprintf("%s %s col %d", label, src, col))
+					is.Equal(t, fmt.Sprintf("%x", st.ColumnBlob(col)), fmt.Sprintf("%x", v.GetBlob()), fmt.Sprintf("%s %s col %d", label, src, col))
+				}
+			}
+			more, err := st.Step()
+			is.NotError(t, err, label+" "+src)
+			is.True(t, !more, label+" "+src)
+			return false
+		}
+
+		compared, evalRefused := 0, 0
+		for _, sel := range selects {
+			for _, w := range wheres {
+				src := "select " + sel + " from m" + w
+				refFwd := compareExact(oFwd, "fwd", src)
+				refRev := compareExact(oRev, "rev", src)
+				is.Equal(t, refFwd, refRev, src)
+				if refFwd {
+					evalRefused++
+				} else {
+					compared++
+				}
+			}
+		}
+		is.Equal(t, 407, compared)
+		is.Equal(t, 13, evalRefused)
+	})
 }

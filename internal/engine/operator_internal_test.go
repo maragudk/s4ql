@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unsafe"
 
 	"maragu.dev/is"
 
@@ -984,7 +985,7 @@ func TestFilter(t *testing.T) {
 			{c: condition{position: 0, op: stmt.OpEqual, paired: true, pair: 1}, err: "a condition of the column at 1 of a row of 1 values"},
 			{c: condition{position: 0, op: stmt.OpEqual, paired: true, pair: -1}, err: "a condition of the column at -1 of a row of 1 values"},
 		} {
-			ok, err := c.c.holds([]*s4qlpb.Value{integer(1)})
+			ok, err := c.c.holds([]*s4qlpb.Value{integer(1)}, 0)
 			is.True(t, !ok, c.err)
 			is.True(t, errors.Is(err, ErrInternal), c.err)
 			is.Equal(t, "s4ql: internal error: "+c.err, fmt.Sprint(err))
@@ -1013,7 +1014,7 @@ func TestFilter(t *testing.T) {
 			{c: condition{position: 1, op: stmt.OpEqual, per: plus(stmt.Real(0.5))}, row: []*s4qlpb.Value{integer(1), integer(2)}, err: "a comparison of values of the classes integer and real"},
 			{c: condition{op: stmt.Operator(99), test: plus(stmt.Integer(1)), value: integer(2)}, row: []*s4qlpb.Value{integer(1), integer(2)}, err: "a computed condition with the operator 99"},
 		} {
-			ok, err := c.c.holds(c.row)
+			ok, err := c.c.holds(c.row, 0)
 			is.True(t, !ok, c.err)
 			is.True(t, errors.Is(err, ErrInternal), c.err)
 			is.Equal(t, "s4ql: internal error: "+c.err, fmt.Sprint(err))
@@ -1024,7 +1025,7 @@ func TestFilter(t *testing.T) {
 			{op: stmt.OpEqual, test: overflows, value: integer(1)},
 			{op: stmt.OpEqual, test: overflows, value: integer(1), valueFirst: true},
 		} {
-			ok, err := c.holds([]*s4qlpb.Value{integer(1), integer(2)})
+			ok, err := c.holds([]*s4qlpb.Value{integer(1), integer(2)}, 0)
 			is.True(t, !ok, fmt.Sprint(c))
 			is.True(t, errors.Is(err, expr.ErrOverflow), fmt.Sprint(c))
 		}
@@ -1882,4 +1883,110 @@ func readingOf(scanAll bool) reading {
 		return reading{path: path{kind: pathFull}}
 	}
 	return reading{}
+}
+
+// reusingSource yields rows backed by a single mutable byte buffer and reused Value pointers, so an
+// operator that keeps a text or blob without copying it sees its winner overwritten by later rows.
+type reusingSource struct {
+	texts [][]byte
+	blobs [][]byte
+}
+
+func (*reusingSource) scanned() *scan    { return nil }
+func (*reusingSource) columns() []Column { return []Column{{Name: "s"}, {Name: "b"}} }
+
+func (r *reusingSource) rows(context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		textBuf := make([]byte, 32)
+		blobBuf := make([]byte, 32)
+		tv := &s4qlpb.Value{}
+		bv := &s4qlpb.Value{}
+		row := []*s4qlpb.Value{tv, bv}
+		for i := range r.texts {
+			n := copy(textBuf, r.texts[i])
+			tv.SetText(unsafe.String(unsafe.SliceData(textBuf), n))
+			m := copy(blobBuf, r.blobs[i])
+			bv.SetBlob(blobBuf[:m])
+			if !yield(row, nil) {
+				return
+			}
+		}
+		// Clobber the buffers after the last row too, as a row scanner reusing buffers does.
+		clear(textBuf)
+		clear(blobBuf)
+	}
+}
+
+func TestAggregate(t *testing.T) {
+	t.Run("should copy text and blob winners so they outlive reused row buffers", func(t *testing.T) {
+		src := &reusingSource{
+			texts: [][]byte{[]byte("banana"), []byte("apple"), []byte("zebra"), []byte("mango")},
+			blobs: [][]byte{{0x02, 0x10}, {0x01, 0xff}, {0xff, 0x00}, {0x05, 0x05}},
+		}
+		a := &aggregate{
+			src: src,
+			terms: []aggInput{
+				{agg: stmt.AggMin, col: 0},
+				{agg: stmt.AggMax, col: 0},
+				{agg: stmt.AggMin, col: 1},
+				{agg: stmt.AggMax, col: 1},
+			},
+		}
+		var got []*s4qlpb.Value
+		for row, err := range a.rows(t.Context()) {
+			is.NotError(t, err)
+			got = row
+		}
+		is.Equal(t, 4, len(got))
+		is.Equal(t, "apple", got[0].GetText())
+		is.Equal(t, "zebra", got[1].GetText())
+		is.Equal(t, "01ff", fmt.Sprintf("%x", got[2].GetBlob()))
+		is.Equal(t, "ff00", fmt.Sprintf("%x", got[3].GetBlob()))
+	})
+
+	t.Run("should allocate fresh accumulator state on each run of rows", func(t *testing.T) {
+		src := &reusingSource{
+			texts: [][]byte{[]byte("alpha"), []byte("omega")},
+			blobs: [][]byte{{0x01}, {0x09}},
+		}
+		a := &aggregate{
+			src: src,
+			terms: []aggInput{
+				{agg: stmt.AggCountStar, col: -1},
+				{agg: stmt.AggCount, col: 0},
+				{agg: stmt.AggMin, col: 0},
+				{agg: stmt.AggMax, col: 0},
+			},
+		}
+		run := func() []*s4qlpb.Value {
+			var out []*s4qlpb.Value
+			for row, err := range a.rows(t.Context()) {
+				is.NotError(t, err)
+				out = row
+			}
+			return out
+		}
+		first := run()
+		is.Equal(t, int64(2), first[0].GetInteger())
+		is.Equal(t, int64(2), first[1].GetInteger())
+		is.Equal(t, "alpha", first[2].GetText())
+		is.Equal(t, "omega", first[3].GetText())
+
+		// Empty input on the second run must yield 0 and NULL, not leftover values.
+		src.texts, src.blobs = nil, nil
+		second := run()
+		is.Equal(t, int64(0), second[0].GetInteger())
+		is.Equal(t, int64(0), second[1].GetInteger())
+		is.True(t, second[2].HasNull())
+		is.True(t, second[3].HasNull())
+
+		// Narrower range on the third run must not retain the earlier min/max.
+		src.texts = [][]byte{[]byte("middle")}
+		src.blobs = [][]byte{{0x05}}
+		third := run()
+		is.Equal(t, int64(1), third[0].GetInteger())
+		is.Equal(t, int64(1), third[1].GetInteger())
+		is.Equal(t, "middle", third[2].GetText())
+		is.Equal(t, "middle", third[3].GetText())
+	})
 }

@@ -5079,7 +5079,7 @@ func TestSelectList(t *testing.T) {
 			{"select n + 1 as m from items where m > 1", "alias in WHERE (at offset 35)"},
 			{"select n + 1 m from items", "alias without AS (at offset 13)"},
 			{"select n + 1 as 'm' from items", "single-quoted name (at offset 16)"},
-			{"select sum(n) from items", "aggregate other than count(*) (at offset 7)"},
+			{"select sum(n) from items", "aggregate other than count, min, or max (at offset 7)"},
 			{"select distinct n from items", "DISTINCT or ALL (at offset 7)"},
 			{"delete from items returning k + 1", "result column other than a column or * (at offset 28)"},
 		} {
@@ -5834,22 +5834,20 @@ func TestCountStar(t *testing.T) {
 		// Refusals.
 		for _, c := range []struct{ src, want string }{
 			{"select count(*), id from users", "column beside an aggregate (at offset 17)"},
+			{"select min(id), name from users", "column beside an aggregate (at offset 16)"},
+			{"select min(id) + grp from users", "column beside an aggregate (at offset 17)"},
 			{"select count(*), * from users", "* beside an aggregate (at offset 17)"},
-			{"select count(*), 1 from users", "value beside an aggregate (at offset 17)"},
 			{"select count() from users", "count without * (at offset 13)"},
-			{"select count(id) from users", "count with an argument (at offset 13)"},
+			{"select count(id, grp) from users", "wrong number of arguments (at offset 15)"},
 			{"select count(distinct id) from users", "DISTINCT or ALL (at offset 13)"},
 			{"select count(*) filter (where id > 0) from users", "FILTER clause (at offset 16)"},
 			{"select count(*) over () from users", "OVER clause (at offset 16)"},
-			{"select sum(id) from users", "aggregate other than count(*) (at offset 7)"},
-			{"select avg(id) from users", "aggregate other than count(*) (at offset 7)"},
-			{"select min(id) from users", "aggregate other than count(*) (at offset 7)"},
-			{"select max(id) from users", "aggregate other than count(*) (at offset 7)"},
-			{"select total(id) from users", "aggregate other than count(*) (at offset 7)"},
-			{"select group_concat(name) from users", "aggregate other than count(*) (at offset 7)"},
-			{"select string_agg(name, ',') from users", "aggregate other than count(*) (at offset 7)"},
-			{"select count(*) + 1 from users", "count(*) as an operand (at offset 7)"},
-			{"select count(*) = 1 from users", "count(*) as an operand (at offset 7)"},
+			{"select sum(id) from users", "aggregate other than count, min, or max (at offset 7)"},
+			{"select avg(id) from users", "aggregate other than count, min, or max (at offset 7)"},
+			{"select total(id) from users", "aggregate other than count, min, or max (at offset 7)"},
+			{"select group_concat(name) from users", "aggregate other than count, min, or max (at offset 7)"},
+			{"select string_agg(name, ',') from users", "aggregate other than count, min, or max (at offset 7)"},
+			{"select min(randomblob(4)), min(randomblob(4)) from users", "duplicate aggregate with randomblob (at offset 27)"},
 			{"select id from users where id = (select count(*) from empty)", "result column other than a column or * (at offset 40)"},
 			{"select id from users where exists (select count(*) from empty)", "aggregate in a subquery (at offset 42)"},
 			{"select count(*)", "aggregate without FROM (at offset 15)"},
@@ -5875,6 +5873,142 @@ func TestCountStar(t *testing.T) {
 			{"insert into empty values (1, 1) on conflict (id) do update set a = count(*)", "misuse of aggregate function count()"},
 		} {
 			_, err := db.ExecContext(t.Context(), c.src)
+			sqliteError(t, 1, 1, c.msg, err)
+		}
+	})
+}
+
+func TestCountMinMax(t *testing.T) {
+	setUp := []string{
+		"create table empty (id int primary key, grp int, name text, score real, data blob) strict, without rowid",
+		"create table items (id int primary key, grp int, name text, score real, data blob) strict, without rowid",
+		"create index items_grp on items (grp)",
+		"insert into items values (1, 10, 'Ada', 1.5, x'0102')",
+		"insert into items values (2, 10, 'bob', 2.5, x'01')",
+		"insert into items values (3, null, null, null, null)",
+		"insert into items values (4, 20, 'Zoe', -0.5, x'ff')",
+		"insert into items values (5, 20, '', 0.0, x'')",
+	}
+
+	t.Run("should scan count(x), min, max, aggregate expressions, and values beside aggregates through database/sql", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, setUp...)
+
+		for _, c := range []struct {
+			src  string
+			args []any
+			want string
+		}{
+			// Empty table.
+			{"select count(*), count(grp), min(grp), max(grp), min(name), max(data) from empty", nil,
+				"count(*) , count(grp) , min(grp) , max(grp) , min(name) , max(data) : 0 0 <nil> <nil> <nil> <nil>"},
+			{"select count(*) + 1, max(grp) - min(grp), min(grp) is null, 'x', ? from empty", []any{"hi"},
+				"count(*) + 1 , max(grp) - min(grp) , min(grp) is null , 'x' , ? : 1 <nil> 1 x hi"},
+			// Populated table with NULLs across all classes.
+			{"select count(*), count(grp), min(grp), max(grp) from items", nil,
+				"count(*) , count(grp) , min(grp) , max(grp) : 5 4 10 20"},
+			{"select min(name), max(name), min(score), max(score), hex(min(data)), hex(max(data)) from items", nil,
+				"min(name) , max(name) , min(score) , max(score) , hex(min(data)) , hex(max(data)) :  bob -0.5 2.5  FF"},
+			{"select lower(min(name)), lower(max(name)) from items where name != ''", nil,
+				"lower(min(name)) , lower(max(name)) : ada bob"},
+			{"select max(grp) - min(grp) as span, min(grp) = max(grp) as eq, count(grp) in (0, 4) as ok from items", nil,
+				"span , eq , ok : 10 0 1"},
+			{"select count(*), 'tag', ?, 1 + 2, exists (select id from empty), exists (select id from items) from items", []any{int64(7)},
+				"count(*) , 'tag' , ? , 1 + 2 , exists (select id from empty) , exists (select id from items) : 5 tag 7 3 0 1"},
+			// All-NULL passing subset.
+			{"select count(*), count(grp), min(grp), max(name), min(score), max(data) from items where id = 3", nil,
+				"count(*) , count(grp) , min(grp) , max(name) , min(score) , max(data) : 1 0 <nil> <nil> <nil> <nil>"},
+		} {
+			is.Equal(t, c.want, rowsText(t, db, c.src, c.args...), c.src)
+		}
+
+		// ColumnTypes report no declared type for aggregate and aggregate-expression columns.
+		rows, err := db.QueryContext(t.Context(), "select count(grp), min(name), max(grp) - min(grp) as span from items")
+		is.NotError(t, err)
+		defer func() { is.NotError(t, rows.Close()) }()
+		cts, err := rows.ColumnTypes()
+		is.NotError(t, err)
+		is.Equal(t, 3, len(cts))
+		for _, ct := range cts {
+			is.Equal(t, "", ct.DatabaseTypeName(), ct.Name())
+		}
+		is.Equal(t, "count(grp)", cts[0].Name())
+		is.Equal(t, "min(name)", cts[1].Name())
+		is.Equal(t, "span", cts[2].Name())
+	})
+
+	t.Run("should reuse a prepared aggregate statement with no leftover state across arguments and table changes", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, setUp...)
+
+		p, err := db.PrepareContext(t.Context(), "select count(*), count(grp), min(grp), max(grp), min(name), max(name) from items where id >= ?")
+		is.NotError(t, err)
+		defer func() { is.NotError(t, p.Close()) }()
+
+		check := func(minID, wantAll, wantNonNull int64, wantMin, wantMax sql.NullInt64, wantMinS, wantMaxS sql.NullString) {
+			t.Helper()
+			var all, nonNull int64
+			var mn, mx sql.NullInt64
+			var mns, mxs sql.NullString
+			is.NotError(t, p.QueryRowContext(t.Context(), minID).Scan(&all, &nonNull, &mn, &mx, &mns, &mxs))
+			is.Equal(t, wantAll, all)
+			is.Equal(t, wantNonNull, nonNull)
+			is.Equal(t, wantMin, mn)
+			is.Equal(t, wantMax, mx)
+			is.Equal(t, wantMinS, mns)
+			is.Equal(t, wantMaxS, mxs)
+		}
+
+		check(1, 5, 4, sql.NullInt64{Int64: 10, Valid: true}, sql.NullInt64{Int64: 20, Valid: true},
+			sql.NullString{String: "", Valid: true}, sql.NullString{String: "bob", Valid: true})
+		// Empty match after populated match must return 0 and NULLs.
+		check(99, 0, 0, sql.NullInt64{}, sql.NullInt64{}, sql.NullString{}, sql.NullString{})
+		// Narrower range must not retain earlier min/max.
+		check(4, 2, 2, sql.NullInt64{Int64: 20, Valid: true}, sql.NullInt64{Int64: 20, Valid: true},
+			sql.NullString{String: "", Valid: true}, sql.NullString{String: "Zoe", Valid: true})
+		// Delete all rows and re-run on empty table.
+		exec(t, db, "delete from items")
+		check(1, 0, 0, sql.NullInt64{}, sql.NullInt64{}, sql.NullString{}, sql.NullString{})
+		// Insert one row and re-run.
+		exec(t, db, "insert into items values (10, 42, 'solo', 3.5, x'aa')")
+		check(1, 1, 1, sql.NullInt64{Int64: 42, Valid: true}, sql.NullInt64{Int64: 42, Valid: true},
+			sql.NullString{String: "solo", Valid: true}, sql.NullString{String: "solo", Valid: true})
+	})
+
+	t.Run("should work in transactions and report argument, outer, and misuse errors", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, setUp...)
+
+		tx := begin(t, db, nil)
+		_, err := tx.ExecContext(t.Context(), "insert into items values (6, 5, 'AAA', -9.0, x'00')")
+		is.NotError(t, err)
+		is.Equal(t, "count(grp) , min(grp) , max(grp) : 5 5 20",
+			rowsText(t, tx, "select count(grp), min(grp), max(grp) from items"))
+		is.NotError(t, tx.Rollback())
+		is.Equal(t, "count(grp) , min(grp) , max(grp) : 4 10 20",
+			rowsText(t, db, "select count(grp), min(grp), max(grp) from items"))
+
+		// Argument evaluation error comes before the one row.
+		err = db.QueryRowContext(t.Context(), "select min(10 / (id - 2)) from items").Scan(new(sql.NullInt64))
+		is.Error(t, s4ql.ErrDivisionByZero, err)
+
+		// Outer expression evaluation error comes after reading all rows.
+		err = db.QueryRowContext(t.Context(), "select max(grp) / (min(grp) - 10) from items").Scan(new(sql.NullInt64))
+		is.Error(t, s4ql.ErrDivisionByZero, err)
+
+		// Nested aggregates and misuse in WHERE / SET give SQLite's exact error.
+		for _, c := range []struct{ src, msg string }{
+			{"select count(count(*)) from items", "misuse of aggregate function count()"},
+			{"select min(max(grp)) from items", "misuse of aggregate function max()"},
+			{"select id from items where min(grp) > 0", "misuse of aggregate function min()"},
+			{"select min(grp) from items where max(grp) > 0", "misuse of aggregate: max()"},
+			{"update items set grp = max(grp)", "misuse of aggregate function max()"},
+			{"delete from items where count(grp) > 0", "misuse of aggregate function count()"},
+		} {
+			_, err := db.QueryContext(t.Context(), c.src)
 			sqliteError(t, 1, 1, c.msg, err)
 		}
 	})

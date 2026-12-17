@@ -777,6 +777,45 @@ func TestConn_AddTestRandomblob(t *testing.T) {
 	})
 }
 
+func TestConn_AddCountingRandomblob(t *testing.T) {
+	t.Run("should fill each draw with its 1-based draw number and count draws and bytes", func(t *testing.T) {
+		c := memory(t)
+		is.NotError(t, c.AddCountingRandomblob())
+		draws, bytes := c.TestRandomDrawn()
+		is.Equal(t, 0, draws)
+		is.Equal(t, 0, bytes)
+
+		is.EqualSlice(t, []string{"blob:01000000,blob:02000000000000000200"}, query(t, c, "select randomblob(4), randomblob(10)"))
+		draws, bytes = c.TestRandomDrawn()
+		is.Equal(t, 2, draws)
+		is.Equal(t, 14, bytes)
+
+		is.NotError(t, c.SetLengthLimit(100))
+		s := prepare(t, c, "select randomblob(101)")
+		_, err := s.Step()
+		is.Equal(t, 18, int(code(t, err)))
+		draws, bytes = c.TestRandomDrawn()
+		is.Equal(t, 2, draws)
+		is.Equal(t, 14, bytes)
+
+		// Replacing with AddTestRandomblob clears the counter cleanly.
+		is.NotError(t, c.AddTestRandomblob())
+		draws, bytes = c.TestRandomDrawn()
+		is.Equal(t, 0, draws)
+		is.Equal(t, 0, bytes)
+	})
+
+	t.Run("should refuse a closed connection", func(t *testing.T) {
+		closed, err := sqlite.Open(":memory:")
+		is.NotError(t, err)
+		is.NotError(t, closed.Close())
+		is.Equal(t, codeMisuse, code(t, closed.AddCountingRandomblob()))
+		draws, bytes := closed.TestRandomDrawn()
+		is.Equal(t, 0, draws)
+		is.Equal(t, 0, bytes)
+	})
+}
+
 func TestConn_Exec(t *testing.T) {
 	t.Run("should run a statement without results", func(t *testing.T) {
 		c := memory(t)

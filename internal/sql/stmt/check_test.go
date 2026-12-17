@@ -1314,81 +1314,163 @@ var checkCases = []checkCase{
 				{Operator: stmt.OpExists, Value: stmt.Term{Subquery: 1, Span: stmt.Span{Start: 59, End: 83}}},
 			},
 			Subqueries: []stmt.Select{{Span: stmt.Span{Start: 67, End: 82}, Table: name("u", "u", 81), Columns: []stmt.Name{name("k", "k", 74)}}}}},
-	// Refusals: mix in select list.
+	// Refusals: mix in select list (* and bare columns beside an aggregate).
 	{name: "column after count(*)", src: "select count(*), a from t", err: "s4ql: not supported: column beside an aggregate (at offset 17)"},
 	{name: "column before count(*)", src: "select a, count(*) from t", err: "s4ql: not supported: column beside an aggregate (at offset 10)"},
 	{name: "expression with a column after count(*)", src: "select count(*), a + 1 from t", err: "s4ql: not supported: column beside an aggregate (at offset 17)"},
 	{name: "expression with a column before count(*)", src: "select a + 1, count(*) from t", err: "s4ql: not supported: column beside an aggregate (at offset 14)"},
+	{name: "column inside an aggregate expression after aggregate", src: "select min(a) + b from t", err: "s4ql: not supported: column beside an aggregate (at offset 16)"},
+	{name: "column inside an aggregate expression before aggregate", src: "select b + min(a) from t", err: "s4ql: not supported: column beside an aggregate (at offset 11)"},
+	{name: "column beside single min", src: "select min(a), b from t", err: "s4ql: not supported: column beside an aggregate (at offset 15)"},
 	{name: "* after count(*)", src: "select count(*), * from t", err: "s4ql: not supported: * beside an aggregate (at offset 17)"},
 	{name: "* before count(*)", src: "select *, count(*) from t", err: "s4ql: not supported: * beside an aggregate (at offset 10)"},
-	{name: "literal after count(*)", src: "select count(*), 1 from t", err: "s4ql: not supported: value beside an aggregate (at offset 17)"},
-	{name: "literal before count(*)", src: "select 1, count(*) from t", err: "s4ql: not supported: value beside an aggregate (at offset 10)"},
-	{name: "parameter after count(*)", src: "select count(*), ? from t", err: "s4ql: not supported: value beside an aggregate (at offset 17)"},
-	{name: "constant expression after count(*)", src: "select count(*), 1 + 2 from t", err: "s4ql: not supported: value beside an aggregate (at offset 17)"},
-	{name: "EXISTS after count(*)", src: "select count(*), exists (select k from u) from t", err: "s4ql: not supported: value beside an aggregate (at offset 17)"},
-	// Refusals: other forms of count and other aggregates.
+	// Supported: count(x), min(x), max(x), aggregates inside expressions, and values beside aggregates.
+	{name: "count with a column", src: "select count(a) from t",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 22}, Table: name("t", "t", 21), Results: []stmt.ResultColumn{
+			{Value: ex(eagg(stmt.AggCount, name("count", "count", 7), 7, 15, ec("a", 13)), 7, 15), Text: "count(a)"}}}},
+	{name: "count with a literal, min, and max", src: "select count(1), min(a), max(b) from t",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 38}, Table: name("t", "t", 37), Results: []stmt.ResultColumn{
+			{Value: ex(eagg(stmt.AggCount, name("count", "count", 7), 7, 15, ev(stmt.Integer(1), 13, 14)), 7, 15), Text: "count(1)"},
+			{Value: ex(eagg(stmt.AggMin, name("min", "min", 17), 17, 23, ec("a", 21)), 17, 23), Text: "min(a)"},
+			{Value: ex(eagg(stmt.AggMax, name("max", "max", 25), 25, 31, ec("b", 29)), 25, 31), Text: "max(b)"}}}},
+	{name: "count and min with NULL literal", src: "select count(null), min(null), max(null) from t",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 47}, Table: name("t", "t", 46), Results: []stmt.ResultColumn{
+			{Value: ex(eagg(stmt.AggCount, name("count", "count", 7), 7, 18, ev(stmt.Null{}, 13, 17)), 7, 18), Text: "count(null)"},
+			{Value: ex(eagg(stmt.AggMin, name("min", "min", 20), 20, 29, ev(stmt.Null{}, 24, 28)), 20, 29), Text: "min(null)"},
+			{Value: ex(eagg(stmt.AggMax, name("max", "max", 31), 31, 40, ev(stmt.Null{}, 35, 39)), 31, 40), Text: "max(null)"}}}},
+	{name: "literal, parameter, constant expression, and EXISTS beside count(*)", src: "select 1, count(*), ?, 1 + 2, exists (select k from u) from t",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 61}, Table: name("t", "t", 60), Results: []stmt.ResultColumn{
+			{Value: lit(stmt.Integer(1), 7, 8), Text: "1"},
+			{Value: ex(ecount(name("count", "count", 10), 10, 18), 10, 18), Text: "count(*)"},
+			{Value: param(1, 20), Text: "?"},
+			{Value: ex(eop(stmt.ExprAdd, 23, 28, ev(stmt.Integer(1), 23, 24), ev(stmt.Integer(2), 27, 28)), 23, 28), Text: "1 + 2"},
+			{Value: ex(eexists(1, 30, 54), 30, 54), Text: "exists (select k from u)"},
+		}, Subqueries: []stmt.Select{{Span: stmt.Span{Start: 38, End: 53}, Table: name("u", "u", 52), Columns: []stmt.Name{name("k", "k", 45)}}}}},
+	{name: "aggregates inside arithmetic, negation, text, comparison, IS NULL, and IN", src: "select count(*) + 1, -count(a), lower(min(s)), max(a) = min(a), min(a) is null, count(a) in (0, 1), 1 in (count(*)) from t",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 122}, Table: name("t", "t", 121), Results: []stmt.ResultColumn{
+			{Value: ex(eop(stmt.ExprAdd, 7, 19, ecount(name("count", "count", 7), 7, 15), ev(stmt.Integer(1), 18, 19)), 7, 19), Text: "count(*) + 1"},
+			{Value: ex(eneg(21, 30, eagg(stmt.AggCount, name("count", "count", 22), 22, 30, ec("a", 28))), 21, 30), Text: "-count(a)"},
+			{Value: ex(ecall(stmt.FuncLower, 32, 45, eagg(stmt.AggMin, name("min", "min", 38), 38, 44, ec("s", 42))), 32, 45), Text: "lower(min(s))"},
+			{Value: ex(ecmp(stmt.OpEqual, 47, 62, eagg(stmt.AggMax, name("max", "max", 47), 47, 53, ec("a", 51)), eagg(stmt.AggMin, name("min", "min", 56), 56, 62, ec("a", 60))), 47, 62), Text: "max(a) = min(a)"},
+			{Value: ex(eisnull(stmt.OpIsNull, 64, 78, eagg(stmt.AggMin, name("min", "min", 64), 64, 70, ec("a", 68))), 64, 78), Text: "min(a) is null"},
+			{Value: ex(ein(stmt.OpIn, 80, 98, eagg(stmt.AggCount, name("count", "count", 80), 80, 88, ec("a", 86)), ev(stmt.Integer(0), 93, 94), ev(stmt.Integer(1), 96, 97)), 80, 98), Text: "count(a) in (0, 1)"},
+			{Value: ex(ein(stmt.OpIn, 100, 115, ev(stmt.Integer(1), 100, 101), ecount(name("count", "count", 106), 106, 114)), 100, 115), Text: "1 in (count(*))"}}}},
+	{name: "distinct randomblob aggregates are supported", src: "select min(randomblob(4)), max(randomblob(4)) from t",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 52}, Table: name("t", "t", 51), Results: []stmt.ResultColumn{
+			{Value: ex(eagg(stmt.AggMin, name("min", "min", 7), 7, 25, ecall(stmt.FuncRandomblob, 11, 24, ev(stmt.Integer(4), 22, 23))), 7, 25), Text: "min(randomblob(4))"},
+			{Value: ex(eagg(stmt.AggMax, name("max", "max", 27), 27, 45, ecall(stmt.FuncRandomblob, 31, 44, ev(stmt.Integer(4), 42, 43))), 27, 45), Text: "max(randomblob(4))"}}}},
+	// Refusals: other forms of count, min, max, and other aggregates.
 	{name: "count without *", src: "select count() from t", err: "s4ql: not supported: count without * (at offset 13)"},
-	{name: "count with a column", src: "select count(a) from t", err: "s4ql: not supported: count with an argument (at offset 13)"},
-	{name: "count with a literal", src: "select count(1) from t", err: "s4ql: not supported: count with an argument (at offset 13)"},
+	{name: "count with two arguments", src: "select count(a, b) from t", err: "s4ql: not supported: wrong number of arguments (at offset 14)"},
+	{name: "count with parenthesized argument", src: "select count((a)) from t", err: "s4ql: not supported: parentheses (at offset 13)"},
+	{name: "min with parenthesized argument", src: "select min((a + 1)) from t", err: "s4ql: not supported: parentheses (at offset 11)"},
 	{name: "count with DISTINCT", src: "select count(distinct a) from t", err: "s4ql: not supported: DISTINCT or ALL (at offset 13)"},
 	{name: "count with ALL", src: "select count(all a) from t", err: "s4ql: not supported: DISTINCT or ALL (at offset 13)"},
+	{name: "min with DISTINCT", src: "select min(distinct a) from t", err: "s4ql: not supported: DISTINCT or ALL (at offset 11)"},
+	{name: "max with ALL", src: "select max(all a) from t", err: "s4ql: not supported: DISTINCT or ALL (at offset 11)"},
+	{name: "min with ORDER BY inside call", src: "select min(a order by a) from t", err: "s4ql: not supported: ORDER BY clause (at offset 13)"},
 	{name: "count(*) with FILTER", src: "select count(*) filter (where a = 1) from t", err: "s4ql: not supported: FILTER clause (at offset 16)"},
+	{name: "min with FILTER", src: "select min(a) filter (where a > 0) from t", err: "s4ql: not supported: FILTER clause (at offset 14)"},
 	{name: "count(*) with OVER", src: "select count(*) over () from t", err: "s4ql: not supported: OVER clause (at offset 16)"},
-	{name: "sum", src: "select sum(a) from t", err: "s4ql: not supported: aggregate other than count(*) (at offset 7)"},
-	{name: "avg", src: "select avg(a) from t", err: "s4ql: not supported: aggregate other than count(*) (at offset 7)"},
-	{name: "min of one column", src: "select min(a) from t", err: "s4ql: not supported: aggregate other than count(*) (at offset 7)"},
-	{name: "max of one column", src: "select max(a) from t", err: "s4ql: not supported: aggregate other than count(*) (at offset 7)"},
+	{name: "max with OVER", src: "select max(a) over () from t", err: "s4ql: not supported: OVER clause (at offset 14)"},
+	{name: "duplicate aggregate with randomblob", src: "select min(randomblob(4)), MIN(randomblob(4)) from t", err: "s4ql: not supported: duplicate aggregate with randomblob (at offset 27)"},
+	{name: "duplicate aggregate with randomblob inside expression", src: "select hex(min(randomblob(4))) || hex(min(randomblob(4))) from t", err: "s4ql: not supported: duplicate aggregate with randomblob (at offset 38)"},
+	{name: "second aggregate in WHERE with same name", src: "select min(a) from t where min(a) = 1 and min(a) = 2", err: "s4ql: not supported: second aggregate in WHERE (at offset 42)"},
+	{name: "second aggregate in WHERE with different name", src: "select min(a) from t where min(a) = 1 and max(a) = 2", err: "s4ql: not supported: second aggregate in WHERE (at offset 42)"},
+	{name: "second aggregate in WHERE in same expression", src: "select count(*) from t where count(*) + count(*) = 2", err: "s4ql: not supported: second aggregate in WHERE (at offset 40)"},
+	{name: "second aggregate in WHERE inside IN list", src: "select count(*) from t where k in (count(*), count(*))", err: "s4ql: not supported: second aggregate in WHERE (at offset 45)"},
+	{name: "second aggregate in WHERE after IS NULL", src: "select count(*) from t where count(*) is null and count(*) = 1", err: "s4ql: not supported: second aggregate in WHERE (at offset 50)"},
+	{name: "second aggregate in WHERE with quoted same name", src: `select count(*) from t where "count"(*) = 1 and count(*) = 2`, err: "s4ql: not supported: second aggregate in WHERE (at offset 48)"},
+	{name: "sum", src: "select sum(a) from t", err: "s4ql: not supported: aggregate other than count, min, or max (at offset 7)"},
+	{name: "avg", src: "select avg(a) from t", err: "s4ql: not supported: aggregate other than count, min, or max (at offset 7)"},
 	{name: "min of zero arguments is not an aggregate", src: "select min() from t", err: "s4ql: not supported: function other than lower, hex, strftime, or randomblob (at offset 7)"},
 	{name: "max of zero arguments is not an aggregate", src: "select max() from t", err: "s4ql: not supported: function other than lower, hex, strftime, or randomblob (at offset 7)"},
 	{name: "min with star is not an aggregate", src: "select min(*) from t", err: "s4ql: not supported: function other than lower, hex, strftime, or randomblob (at offset 7)"},
 	{name: "min of two arguments is a scalar function", src: "select min(a, b) from t", err: "s4ql: not supported: function other than lower, hex, strftime, or randomblob (at offset 7)"},
 	{name: "max of two arguments is a scalar function", src: "select max(a, b) from t", err: "s4ql: not supported: function other than lower, hex, strftime, or randomblob (at offset 7)"},
-	{name: "total", src: "select total(a) from t", err: "s4ql: not supported: aggregate other than count(*) (at offset 7)"},
-	{name: "group_concat", src: "select group_concat(a) from t", err: "s4ql: not supported: aggregate other than count(*) (at offset 7)"},
-	{name: "string_agg", src: "select string_agg(a, ',') from t", err: "s4ql: not supported: aggregate other than count(*) (at offset 7)"},
+	{name: "total", src: "select total(a) from t", err: "s4ql: not supported: aggregate other than count, min, or max (at offset 7)"},
+	{name: "group_concat", src: "select group_concat(a) from t", err: "s4ql: not supported: aggregate other than count, min, or max (at offset 7)"},
+	{name: "string_agg", src: "select string_agg(a, ',') from t", err: "s4ql: not supported: aggregate other than count, min, or max (at offset 7)"},
 	{name: "count in brackets", src: "select [count](*) from t", err: "s4ql: not supported: name in brackets (at offset 7)"},
 	{name: "count in backticks", src: "select `count`(*) from t", err: "s4ql: not supported: name in backticks (at offset 7)"},
-	// Refusals: count(*) in unsupported positions.
-	{name: "count(*) in arithmetic", src: "select count(*) + 1 from t", err: "s4ql: not supported: count(*) as an operand (at offset 7)"},
-	{name: "count(*) negated", src: "select -count(*) from t", err: "s4ql: not supported: count(*) as an operand (at offset 8)"},
-	{name: "count(*) in a comparison", src: "select count(*) = 1 from t", err: "s4ql: not supported: count(*) as an operand (at offset 7)"},
-	{name: "count(*) tested for NULL in select list", src: "select count(*) is null from t", err: "s4ql: not supported: count(*) as an operand (at offset 7)"},
-	{name: "count(*) before IN in select list", src: "select count(*) in (1, 2) from t", err: "s4ql: not supported: count(*) as an operand (at offset 7)"},
-	{name: "count(*) in an IN list in select list", src: "select 1 in (count(*)) from t", err: "s4ql: not supported: count(*) as an operand (at offset 13)"},
+	// Refusals: static type mismatches on aggregate results and unsupported positions.
+	{name: "min of text in arithmetic", src: "select min('a') + 1 from t", err: "s4ql: not supported: text in arithmetic (at offset 7)"},
+	{name: "max of text expression in concatenation", src: "select max(a || a) || 'b' from t",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 32}, Table: name("t", "t", 31), Results: []stmt.ResultColumn{
+			{Value: ex(eop(stmt.ExprConcat, 7, 25, eagg(stmt.AggMax, name("max", "max", 7), 7, 18, eop(stmt.ExprConcat, 11, 17, ec("a", 11), ec("a", 16))), ev(stmt.Text("b"), 22, 25)), 7, 25), Text: "max(a || a) || 'b'"}}}},
+	{name: "lower and hex of min of text literal", src: "select lower(min('A')), hex(max('b')), hex(min(x'01')) from t",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 61}, Table: name("t", "t", 60), Results: []stmt.ResultColumn{
+			{Value: ex(ecall(stmt.FuncLower, 7, 22, eagg(stmt.AggMin, name("min", "min", 13), 13, 21, ev(stmt.Text("A"), 17, 20))), 7, 22), Text: "lower(min('A'))"},
+			{Value: ex(ecall(stmt.FuncHex, 24, 37, eagg(stmt.AggMax, name("max", "max", 28), 28, 36, ev(stmt.Text("b"), 32, 35))), 24, 37), Text: "hex(max('b'))"},
+			{Value: ex(ecall(stmt.FuncHex, 39, 54, eagg(stmt.AggMin, name("min", "min", 43), 43, 53, ev(stmt.Blob{0x01}, 47, 52))), 39, 54), Text: "hex(min(x'01'))"}}}},
+	{name: "max of text expression concatenated with number", src: "select max(a || a) || 0 from t", err: "s4ql: not supported: number in a concatenation (at offset 22)"},
+	{name: "max of blob in arithmetic", src: "select max(x'01') + 1 from t", err: "s4ql: not supported: blob in arithmetic (at offset 7)"},
+	{name: "min of NULL in arithmetic", src: "select min(null) + 1 from t", err: "s4ql: not supported: NULL in arithmetic (at offset 7)"},
+	{name: "min of number in concatenation", src: "select min(1) || 'a' from t", err: "s4ql: not supported: number in a concatenation (at offset 7)"},
+	{name: "min of real in concatenation", src: "select min(1.5) || 'a' from t", err: "s4ql: not supported: number in a concatenation (at offset 7)"},
+	{name: "min of NULL in concatenation", src: "select min(null) || 'a' from t", err: "s4ql: not supported: NULL in a concatenation (at offset 7)"},
+	{name: "count(a) in concatenation", src: "select count(a) || 'a' from t", err: "s4ql: not supported: number in a concatenation (at offset 7)"},
+	{name: "lower of min of number", src: "select lower(min(1)) from t", err: "s4ql: not supported: number as an argument (at offset 13)"},
+	{name: "lower of min of blob", src: "select lower(min(x'01')) from t", err: "s4ql: not supported: blob as an argument (at offset 13)"},
+	{name: "hex of min of NULL", src: "select hex(min(null)) from t", err: "s4ql: not supported: NULL as an argument (at offset 11)"},
+	{name: "randomblob of min of real", src: "select randomblob(min(1.5)) from t", err: "s4ql: not supported: real as the length of randomblob (at offset 18)"},
+	{name: "randomblob of min of text", src: "select randomblob(min('a')) from t", err: "s4ql: not supported: text as the length of randomblob (at offset 18)"},
 	{name: "count(*) in parentheses", src: "select (count(*)) from t", err: "s4ql: not supported: parentheses (at offset 7)"},
-	{name: "count(a) in arithmetic", src: "select count(a) + 1 from t", err: "s4ql: not supported: count with an argument (at offset 13)"},
+	{name: "min(a) in parentheses", src: "select (min(a)) from t", err: "s4ql: not supported: parentheses (at offset 7)"},
 	{name: "count(*) in a scalar subquery", src: "select k from t where a = (select count(*) from u)", err: "s4ql: not supported: result column other than a column or * (at offset 34)"},
 	{name: "count(*) in EXISTS", src: "select k from t where exists (select count(*) from u)", err: "s4ql: not supported: aggregate in a subquery (at offset 37)"},
+	{name: "min(a) in EXISTS", src: "select k from t where exists (select min(a) from u)", err: "s4ql: not supported: aggregate in a subquery (at offset 37)"},
 	{name: "count(*) in EXISTS in select list", src: "select exists (select count(*) from u) from t", err: "s4ql: not supported: aggregate in a subquery (at offset 22)"},
 	{name: "count(*) in WHERE of a scalar subquery", src: "select k from t where a = (select k from u where count(*) > 1)", err: "s4ql: not supported: aggregate in a subquery (at offset 49)"},
+	{name: "min(a) in WHERE of a scalar subquery", src: "select k from t where a = (select k from u where min(a) > 1)", err: "s4ql: not supported: aggregate in a subquery (at offset 49)"},
 	{name: "count(*) in WHERE of EXISTS", src: "select k from t where exists (select k from u where count(*) > 1)", err: "s4ql: not supported: aggregate in a subquery (at offset 52)"},
 	{name: "count(*) IS NULL in WHERE of EXISTS", src: "select k from t where exists (select k from u where count(*) is null)", err: "s4ql: not supported: aggregate in a subquery (at offset 52)"},
 	{name: "count(*) IS NOT NULL in WHERE of scalar subquery", src: "select k from t where a = (select k from u where count(*) is not null)", err: "s4ql: not supported: aggregate in a subquery (at offset 49)"},
 	// Refusals: other aggregate forms before IS NULL / IS NOT NULL in WHERE give the same refusal as beside any other operator.
-	{name: "count(k) IS NULL in WHERE", src: "select k from t where count(k) is null", err: "s4ql: not supported: count with an argument (at offset 28)"},
 	{name: "count() IS NULL in WHERE", src: "select k from t where count() is null", err: "s4ql: not supported: count without * (at offset 28)"},
 	{name: "count(distinct k) IS NULL in WHERE", src: "select k from t where count(distinct k) is null", err: "s4ql: not supported: DISTINCT or ALL (at offset 28)"},
 	{name: "count(*) FILTER IS NULL in WHERE", src: "select k from t where count(*) filter (where a > 0) is null", err: "s4ql: not supported: FILTER clause (at offset 31)"},
 	{name: "count(*) OVER IS NULL in WHERE", src: "select k from t where count(*) over () is null", err: "s4ql: not supported: OVER clause (at offset 31)"},
-	{name: "sum(k) IS NULL in WHERE", src: "select k from t where sum(k) is null", err: "s4ql: not supported: aggregate other than count(*) (at offset 22)"},
-	{name: "min(k) IS NOT NULL in WHERE", src: "select k from t where min(k) is not null", err: "s4ql: not supported: aggregate other than count(*) (at offset 22)"},
-	{name: "quoted count(k) IS NULL in WHERE", src: `select k from t where "count"(k) is null`, err: "s4ql: not supported: count with an argument (at offset 30)"},
-	{name: "quoted sum(k) IS NULL in WHERE", src: `select k from t where "sum"(k) is null`, err: "s4ql: not supported: aggregate other than count(*) (at offset 22)"},
+	{name: "sum(k) IS NULL in WHERE", src: "select k from t where sum(k) is null", err: "s4ql: not supported: aggregate other than count, min, or max (at offset 22)"},
+	{name: "quoted sum(k) IS NULL in WHERE", src: `select k from t where "sum"(k) is null`, err: "s4ql: not supported: aggregate other than count, min, or max (at offset 22)"},
 	{name: "min() IS NULL in WHERE is not an aggregate", src: "select k from t where min() is null", err: "s4ql: not supported: function call (at offset 22)"},
 	{name: "min(a, k) IS NULL in WHERE is not an aggregate", src: "select k from t where min(a, k) is null", err: "s4ql: not supported: function call (at offset 22)"},
 	{name: "count(*) without FROM", src: "select count(*)", err: "s4ql: not supported: aggregate without FROM (at offset 15)"},
+	{name: "min(1) without FROM", src: "select min(1)", err: "s4ql: not supported: aggregate without FROM (at offset 13)"},
 	{name: "count(*) without FROM and with semicolon", src: "select count(*);", err: "s4ql: not supported: aggregate without FROM (at offset 15)"},
 	{name: "count(*) with WHERE without FROM", src: "select count(*) where 1", err: "s4ql: not supported: WHERE without FROM (at offset 16)"},
 	{name: "count(*) with ORDER BY", src: "select count(*) from t order by k", err: "s4ql: not supported: ORDER BY with an aggregate (at offset 23)"},
+	{name: "min(a) with ORDER BY", src: "select min(a) from t order by k", err: "s4ql: not supported: ORDER BY with an aggregate (at offset 21)"},
 	{name: "count(*) with LIMIT", src: "select count(*) from t limit 1", err: "s4ql: not supported: LIMIT with an aggregate (at offset 23)"},
+	{name: "max(a) with LIMIT", src: "select max(a) from t limit 1", err: "s4ql: not supported: LIMIT with an aggregate (at offset 21)"},
 	{name: "count(*) with GROUP BY", src: "select count(*) from t group by k", err: "s4ql: not supported: GROUP BY clause (at offset 23)"},
 	{name: "count(*) with HAVING", src: "select count(*) from t having count(*) > 1", err: "s4ql: not supported: HAVING clause (at offset 23)"},
 	// Refusals: values, returning, and default keep today's refusals.
 	{name: "count(*) in VALUES", src: "insert into t values (count(*))", err: "s4ql: not supported: function call (at offset 22)"},
 	{name: "count(*) in RETURNING", src: "delete from t returning count(*)", err: "s4ql: not supported: result column other than a column or * (at offset 24)"},
 	{name: "count(*) in DEFAULT", src: "create table t (k int primary key, v int default (count(*))) strict, without rowid", err: "s4ql: not supported: function other than lower, hex, strftime, or randomblob (at offset 50)"},
+	{name: "min(1) in DEFAULT", src: "create table t (k int primary key, v int default (min(1))) strict, without rowid", err: "s4ql: not supported: function other than lower, hex, strftime, or randomblob (at offset 50)"},
 	{name: "sum(1) in DEFAULT", src: "create table t (k int primary key, v int default (sum(1))) strict, without rowid", err: "s4ql: not supported: function other than lower, hex, strftime, or randomblob (at offset 50)"},
-	// Misuse of aggregate in WHERE or SET: accepted by stmt.Check because SQLite rejects it only after table lookup.
+	// Misuse of aggregate in WHERE, SET, or nested in SELECT: accepted by stmt.Check because SQLite rejects it only after table lookup.
+	{name: "nested aggregate in select list", src: "select min(max(a)) from t",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 25}, Table: name("t", "t", 24), Results: []stmt.ResultColumn{
+			{Value: ex(eagg(stmt.AggMin, name("min", "min", 7), 7, 18, eagg(stmt.AggMax, name("max", "max", 11), 11, 17, ec("a", 15))), 7, 18), Text: "min(max(a))"}}}},
+	{name: "count(count(*)) in select list", src: "select count(count(*)) from t",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 29}, Table: name("t", "t", 28), Results: []stmt.ResultColumn{
+			{Value: ex(eagg(stmt.AggCount, name("count", "count", 7), 7, 22, ecount(name("count", "count", 13), 13, 21)), 7, 22), Text: "count(count(*))"}}}},
+	{name: "count(k) IS NULL in WHERE", src: "select k from t where count(k) is null",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 38}, Table: name("t", "t", 14), Columns: []stmt.Name{name("k", "k", 7)},
+			Where: []stmt.Condition{{Expression: eagg(stmt.AggCount, name("count", "count", 22), 22, 30, ec("k", 28)), Operator: stmt.OpIsNull}}}},
+	{name: "min(k) IS NOT NULL in WHERE", src: "select k from t where min(k) is not null",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 40}, Table: name("t", "t", 14), Columns: []stmt.Name{name("k", "k", 7)},
+			Where: []stmt.Condition{{Expression: eagg(stmt.AggMin, name("min", "min", 22), 22, 28, ec("k", 26)), Operator: stmt.OpIsNotNull}}}},
+	{name: "min(a) in WHERE of aggregate select with nested aggregate", src: "select min(a) from t where min(max(a)) > 1",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 42}, Table: name("t", "t", 19),
+			Results: []stmt.ResultColumn{{Value: ex(eagg(stmt.AggMin, name("min", "min", 7), 7, 13, ec("a", 11)), 7, 13), Text: "min(a)"}},
+			Where:   []stmt.Condition{condExpr(eagg(stmt.AggMin, name("min", "min", 27), 27, 38, eagg(stmt.AggMax, name("max", "max", 31), 31, 37, ec("a", 35))), stmt.OpGreater, lit(stmt.Integer(1), 41, 42), false)}}},
+	{name: "max(a) in SET of UPDATE", src: "update t set v = max(a)",
+		want: &stmt.Update{Span: stmt.Span{Start: 0, End: 23}, Table: name("t", "t", 7),
+			Set: []stmt.Assignment{set(name("v", "v", 13), ex(eagg(stmt.AggMax, name("max", "max", 17), 17, 23, ec("a", 21)), 17, 23))}}},
 	{name: "count(*) in WHERE of non-aggregate select", src: "select k from t where count(*) > 1",
 		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 34}, Table: name("t", "t", 14), Columns: []stmt.Name{name("k", "k", 7)},
 			Where: []stmt.Condition{condExpr(ecount(name("count", "count", 22), 22, 30), stmt.OpGreater, lit(stmt.Integer(1), 33, 34), false)}}},
@@ -3171,6 +3253,11 @@ func ecount(n stmt.Name, start, end int) stmt.Expression {
 	return stmt.Expression{Kind: stmt.ExprAggregate, Aggregate: stmt.AggCountStar, Name: n, Span: stmt.Span{Start: start, End: end}}
 }
 
+// eagg is a 1-argument aggregate a, with the function name n and argument arg, at [start, end).
+func eagg(a stmt.Aggregate, n stmt.Name, start, end int, arg stmt.Expression) stmt.Expression {
+	return stmt.Expression{Kind: stmt.ExprAggregate, Aggregate: a, Name: n, Operands: []stmt.Expression{arg}, Span: stmt.Span{Start: start, End: end}}
+}
+
 // manyColumns is the case of a CREATE TABLE of n columns, c0 to c{n-1}, of which c0 is the primary
 // key, and the last is named last if it is not "". SQLite allows 2000 columns.
 func manyColumns(what string, n int, last string) checkCase {
@@ -4359,6 +4446,9 @@ func TestCheck(t *testing.T) {
 			{"in IN of the where of do update", "insert into t values (1) on conflict (k) do update set v = 1 where v in (1, 1", ")", 998, "WHERE", func(src string) int { return len(src) }, ""},
 			{"in IN of the select list", "select v in (1, 1", ") from t", 998, "expression", func(src string) int { return len(src) - len("from t") }, ""},
 			{"in NOT IN of the select list", "select 1 not in (1", ")", 996, "expression", func(src string) int { return len(src) }, ""},
+			{"in count(x) of the select list", "select count(1", ") from t", 998, "expression", func(src string) int { return len(src) - len("from t") }, ""},
+			{"in min(x) before IS NULL in WHERE", "select k from t where min(1", ") is null", 997, "WHERE", func(src string) int { return len(src) - len("is null") }, ""},
+			{"in the only element of IN of the select list, with min", "select 1 in (min(1", ")) from t", 997, "expression", func(src string) int { return len(src) - len("from t") }, ""},
 		} {
 			link := c.link
 			if link == "" {
@@ -4744,6 +4834,50 @@ func TestCheck(t *testing.T) {
 				_, left, err := d.run("select * from t", nil)
 				is.NotError(t, err)
 				is.Equal(t, c.left, showRows(left), c.src)
+			}
+		}
+	})
+
+	t.Run("should refuse a statement with more than 1000 aggregates before any search among them", func(t *testing.T) {
+		repeatList := func(n int, fn func(int) string) string {
+			terms := make([]string, n)
+			for i := range n {
+				terms[i] = fn(i)
+			}
+			return "select " + strings.Join(terms, ", ") + " from t"
+		}
+		// 1,000 aggregates succeed (both identical and distinct, including distinct randomblob).
+		for _, src := range []string{
+			repeatList(1000, func(int) string { return "min(1)" }),
+			repeatList(1000, func(i int) string { return fmt.Sprintf("min(%d)", i) }),
+			repeatList(1000, func(i int) string { return fmt.Sprintf("min(randomblob(%d))", i+1) }),
+		} {
+			s, err := stmt.Check(src)
+			is.NotError(t, err)
+			is.True(t, s != nil)
+		}
+		// 1,001 aggregates are refused at the 1,001st aggregate, whether identical, distinct,
+		// across SELECT and WHERE, inside an IN list, or containing randomblob.
+		inTerms := make([]string, 50000)
+		for i := range inTerms {
+			inTerms[i] = fmt.Sprintf("min(%d)", i)
+		}
+		for _, c := range []struct {
+			name, src, marker string
+		}{
+			{"1001 identical in SELECT", repeatList(1001, func(int) string { return "min(1)" }), ""},
+			{"1001 distinct in SELECT", repeatList(1001, func(i int) string { return fmt.Sprintf("min(%d)", i) }), "min(1000)"},
+			{"1000 in SELECT plus 1 in WHERE", repeatList(1000, func(int) string { return "min(1)" }) + " where max(k) = 1", "max(k)"},
+			{"1001 randomblob aggregates", repeatList(1001, func(i int) string { return fmt.Sprintf("min(randomblob(%d))", i+1) }), "min(randomblob(1001))"},
+			{"50000 distinct aggregates in an IN list", "select 1 in (" + strings.Join(inTerms, ", ") + ") from t", "min(1000)"},
+		} {
+			_, err := stmt.Check(c.src)
+			is.True(t, errors.Is(err, stmt.ErrNotSupported), c.name)
+			if c.marker != "" {
+				want := fmt.Sprintf("s4ql: not supported: more than 1000 aggregates (at offset %v)", strings.Index(c.src, c.marker))
+				is.Equal(t, want, err.Error(), c.name)
+			} else {
+				is.True(t, strings.Contains(err.Error(), "more than 1000 aggregates"), c.name+": "+err.Error())
 			}
 		}
 	})

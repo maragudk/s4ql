@@ -948,7 +948,7 @@ var nearMisses = map[string][]string{
 		"select %[2]v isnull from %[1]v",
 		"select * from %[1]v where %[2]v isnull",
 		"select %[2]v from %[1]v where %[2]v not null",
-		"select count(%[2]v) from %[1]v",
+		"select sum(%[2]v) from %[1]v",
 		"select true from %[1]v",
 		"select %[2]v, false from %[1]v",
 		"select [%[2]v] from %[1]v",

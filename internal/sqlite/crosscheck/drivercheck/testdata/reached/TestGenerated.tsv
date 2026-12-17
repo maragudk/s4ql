@@ -4448,8 +4448,8 @@ selectlist	35	11	reached: listed: EXISTS failed before any row
 selectlist	476	158	reached: listed: EXISTS gave 0
 selectlist	300	100	reached: listed: EXISTS gave 1
 selectlist	557	185	reached: listed: SQLite's error when it prepares the text
-selectlist	14	4	reached: listed: a failure at a later row
-selectlist	54	18	reached: listed: a failure at the first row
+selectlist	13	4	reached: listed: a failure at a later row
+selectlist	55	18	reached: listed: a failure at the first row
 selectlist	9	3	reached: listed: a key of the sort failed
 selectlist	145	48	reached: listed: a prepared statement run again
 selectlist	5	1	reached: listed: a scalar subquery failed before any row
@@ -4919,7 +4919,7 @@ aggregates	10	=	excused: a begin on a connection whose transaction is open, refu
 aggregates	4	=	excused: a select, an update, a delete, a create index, an upsert, or an insert with RETURNING with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked against the pinned build's error
 aggregates	8	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
 aggregates	26	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
-aggregates	33	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+aggregates	27	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 aggregates	1	=	excused: a subquery of a column of another type than the column that it is compared with, checked against s4ql's rule
 aggregates	14	=	excused: a value of another type than its column, checked against s4ql's rule
 aggregates	40	=	excused: an argument that s4ql does not support, checked against s4ql's rule
@@ -4937,7 +4937,7 @@ aggregates	8	2	insert with a parameter named argument
 aggregates	50	16	insert with a parameter no such table
 aggregates	105	35	insert with a parameter ok
 aggregates	19	6	insert with a parameter wrong number of arguments
-aggregates	176	58	other not supported
+aggregates	184	61	other not supported
 aggregates	8	2	reached: != on another column ok
 aggregates	5	1	reached: != on the key ok
 aggregates	3	1	reached: < on another column ok
@@ -5026,7 +5026,7 @@ aggregates	13	4	reached: count(*): ok, all rows with WHERE
 aggregates	22	7	reached: count(*): ok, all rows without WHERE
 aggregates	10	3	reached: count(*): ok, some rows
 aggregates	8	2	reached: count(*): refused for alias in WHERE
-aggregates	6	2	reached: count(*): refused for second aggregate with a different name in WHERE
+aggregates	8	2	reached: count(*): refused for second aggregate in WHERE
 aggregates	9	3	reached: delete with WHERE attempt to write a readonly database
 aggregates	41	13	reached: delete with WHERE ok, no row found
 aggregates	7	2	reached: delete with WHERE ok, rows changed
@@ -5071,13 +5071,13 @@ aggregates	21	7	reached: insert without a list attempt to write a readonly datab
 aggregates	49	16	reached: insert without a list ok
 aggregates	18	6	reached: listed: EXISTS gave 0
 aggregates	11	3	reached: listed: EXISTS gave 1
-aggregates	114	38	reached: listed: SQLite's error when it prepares the text
+aggregates	112	37	reached: listed: SQLite's error when it prepares the text
 aggregates	7	2	reached: listed: a failure at the first row
 aggregates	13	4	reached: listed: a prepared statement run again
 aggregates	21	7	reached: listed: a select through Exec
 aggregates	80	26	reached: listed: in a read-only transaction
-aggregates	88	29	reached: listed: in a write transaction
-aggregates	33	11	reached: listed: refused by the rules
+aggregates	86	28	reached: listed: in a write transaction
+aggregates	27	9	reached: listed: refused by the rules
 aggregates	178	59	reached: listed: rows
 aggregates	111	37	reached: literal blob
 aggregates	26	8	reached: literal empty blob
@@ -5133,7 +5133,7 @@ aggregates	14	4	reached: value on the left of = attempt to write a readonly data
 aggregates	24	8	reached: value on the left of = finds no row
 aggregates	7	2	reached: value on the left of = finds rows
 aggregates	3	1	reached: value on the left of = no such column
-aggregates	9	3	reached: value on the left of = not supported
+aggregates	8	2	reached: value on the left of = not supported
 aggregates	3	1	reached: value on the left of = wrong number of arguments
 aggregates	4	1	reached: value on the left of > a value of another type
 aggregates	11	3	reached: value on the left of > finds no row

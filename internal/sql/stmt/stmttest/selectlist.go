@@ -76,61 +76,6 @@ func SelectListRefusals(table string, columns []TableColumn, s stmt.Statement, a
 	return refusals
 }
 
-// SecondAggregateRefusal of the aggregate select s: s4ql's "not supported" at the first aggregate
-// in its WHERE whose name differs byte for byte from the first aggregate in its WHERE, where
-// SQLite's `misuse of aggregate: <name>()` depends on SQLite's plan; or "" otherwise.
-func SecondAggregateRefusal(s stmt.Statement) string {
-	sel, ok := s.(*stmt.Select)
-	if !ok || !sel.HasAggregate() {
-		return ""
-	}
-	var first stmt.Name
-	var refusal string
-	var walk func(stmt.Expression)
-	walk = func(e stmt.Expression) {
-		if refusal != "" {
-			return
-		}
-		if e.Kind == stmt.ExprAggregate {
-			if first.Raw == "" {
-				first = e.Name
-			} else if e.Name.Value != first.Value {
-				refusal = fmt.Sprintf("s4ql: not supported: second aggregate with a different name in WHERE (at offset %v)", e.Name.Offset)
-			}
-			return
-		}
-		for _, o := range e.Operands {
-			walk(o)
-		}
-	}
-	for _, c := range sel.Where {
-		if c.ValueFirst {
-			if c.Value.Expression.Present() {
-				walk(c.Value.Expression)
-			}
-			if c.Expression.Present() {
-				walk(c.Expression)
-			}
-		} else {
-			if c.Expression.Present() {
-				walk(c.Expression)
-			}
-			if c.Value.Expression.Present() {
-				walk(c.Value.Expression)
-			}
-			for _, e := range c.List {
-				if e.Expression.Present() {
-					walk(e.Expression)
-				}
-			}
-		}
-		if refusal != "" {
-			return refusal
-		}
-	}
-	return ""
-}
-
 // existsOf the select, the update, or the delete s: the numbers of its subqueries that are of EXISTS,
 // in the select list or in the WHERE, in the order of the text.
 func existsOf(s stmt.Statement) []int {
@@ -162,7 +107,10 @@ func listRefusals(results []stmt.ResultColumn, columns []TableColumn, args []any
 			continue
 		}
 		switch e.Kind {
-		case 0, stmt.ExprExists, stmt.ExprAggregate:
+		case 0, stmt.ExprExists:
+		case stmt.ExprAggregate:
+			_, _, refused := aggregateClass(e, columns, args)
+			refusals = append(refusals, refused...)
 		case stmt.ExprCompare:
 			refusals = append(refusals, compareRefusals(e, columns, args)...)
 		case stmt.ExprIn:
@@ -240,10 +188,47 @@ func operandSort(e stmt.Expression, columns []TableColumn, args []any) (string, 
 		}
 		return names[ArgumentClass(args[e.Parameter-1])], nil
 	case stmt.ExprColumn:
-		return names[ColumnClass(columns[ColumnOf(columns, e.Column)].Type)], nil
+		i := ColumnOf(columns, e.Column)
+		if i < 0 {
+			return "", nil
+		}
+		return names[ColumnClass(columns[i].Type)], nil
+	case stmt.ExprAggregate:
+		_, sort, refusals := aggregateClass(e, columns, args)
+		return sort, refusals
 	}
 	class, refusals := expressionClass(e, columns, args)
 	return names[class], refusals
+}
+
+// aggregateClass of the aggregate expression e over columns with args: its class ("integer",
+// "real", "text", "blob", "null", or ""), its comparison sort (preserving "NULL" vs "arithmetic
+// of NULL"), and any refusals of its argument or of a real expression in min or max.
+func aggregateClass(e stmt.Expression, columns []TableColumn, args []any) (class, sort string, refusals []string) {
+	if e.Aggregate == stmt.AggCountStar {
+		return "integer", "an integer", nil
+	}
+	arg := e.Operands[0]
+	argSort, argRefusals := operandSort(arg, columns, args)
+	if len(argRefusals) > 0 {
+		return "", "", argRefusals
+	}
+	if e.Aggregate == stmt.AggCount {
+		return "integer", "an integer", nil
+	}
+	classes := map[string]string{
+		"an integer":         "integer",
+		"a real":             "real",
+		"text":               "text",
+		"a blob":             "blob",
+		"arithmetic of NULL": "null",
+		"NULL":               "null",
+	}
+	argClass := classes[argSort]
+	if arg.Kind != stmt.ExprColumn && arg.PerRow() && argClass == "real" {
+		return "", "", []string{fmt.Sprintf("s4ql: not supported: real expression in min or max (at offset %v)", e.Span.Start)}
+	}
+	return argClass, argSort, nil
 }
 
 // SelectListRefused are texts that the statement pass refuses in the select list, or around it, each

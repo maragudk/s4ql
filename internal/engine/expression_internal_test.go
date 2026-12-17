@@ -217,7 +217,7 @@ func TestResolver(t *testing.T) {
 		} {
 			s, err := stmt.Check("update t set s = " + c.src)
 			is.NotError(t, err, c.src)
-			r := &resolver{found: func(n stmt.Name) bool { return n.Value == "s" }}
+			r := &resolver{lookup: columnLookup(func(n stmt.Name) bool { return n.Value == "s" })}
 			err = r.all(s.(*stmt.Update).Set[0].Value.Expression)
 			if c.want == "" {
 				is.NotError(t, err, c.src)

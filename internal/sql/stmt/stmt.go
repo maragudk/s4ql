@@ -35,8 +35,10 @@
 package stmt
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"math"
 
 	"maragu.dev/s4ql/internal/sql/sqlerr"
 )
@@ -251,8 +253,11 @@ func TypeOf(e Expression) Type {
 			return TypeBlob
 		}
 	case ExprAggregate:
-		if e.Aggregate == AggCountStar {
+		switch e.Aggregate {
+		case AggCountStar, AggCount:
 			return TypeInteger
+		case AggMin, AggMax:
+			return TypeOf(e.Operands[0])
 		}
 	}
 	return 0
@@ -538,8 +543,8 @@ type Expression struct {
 	Kind ExpressionKind
 	// Value of the literal of [ExprValue]: an [Integer] or a [Real], with its sign, as an operand of
 	// arithmetic; a [Text] as an operand of || or the argument of a function; a [Blob] as the
-	// argument of [FuncHex]; or any of them or [Null] as an operand of [ExprCompare], [ExprIsNull], or
-	// [ExprIn]. [Null] nowhere else. Nil for every other kind.
+	// argument of [FuncHex]; or any of them or [Null] as an operand of [ExprCompare], [ExprIsNull],
+	// [ExprIn], or [ExprAggregate]. [Null] nowhere else. Nil for every other kind.
 	Value Value
 	// Parameter of [ExprParameter]: its number, from 1, numbered with every other parameter of the
 	// statement in the order of the text. 0 for every other kind.
@@ -567,9 +572,10 @@ type Expression struct {
 	Subquery int
 	// Operands of an operator or a call, in the order of the text: one for [ExprNegate] and
 	// [ExprIsNull], two, the left and the right, for [ExprAdd], [ExprSubtract], [ExprMultiply],
-	// [ExprDivide], [ExprConcat], and [ExprCompare], the one argument for [ExprCall], and for [ExprIn]
-	// the operand before IN and then the elements of its list, one or more. Nil for a literal, a
-	// parameter, a column, excluded.c, and [ExprExists].
+	// [ExprDivide], [ExprConcat], and [ExprCompare], the one argument for [ExprCall] and for
+	// [ExprAggregate] of [AggCount], [AggMin], and [AggMax], and for [ExprIn] the operand before IN
+	// and then the elements of its list, one or more. Nil for a literal, a parameter, a column,
+	// excluded.c, [ExprExists], and [AggCountStar].
 	Operands []Expression
 	// Span of the node in the text, from its first token to the end of its last, without parentheses
 	// around the node itself and with those around its operands. That of a literal holds its sign.
@@ -616,7 +622,8 @@ const (
 	// 1 where the first equals one of the others, else NULL where it or one of the others is NULL,
 	// else 0; NOT IN gives 0 for 1, 1 for 0, and NULL for NULL.
 	ExprIn
-	// ExprAggregate is an aggregate function call, of its Aggregate, as in count(*).
+	// ExprAggregate is an aggregate function call, of its Aggregate, as in count(*), count(x),
+	// min(x), or max(x).
 	ExprAggregate
 )
 
@@ -702,13 +709,25 @@ type Aggregate int
 const (
 	// AggCountStar is count(*), the number of rows.
 	AggCountStar Aggregate = iota + 1
+	// AggCount is count(x), the number of rows where x is not NULL.
+	AggCount
+	// AggMin is min(x), the smallest non-NULL value of x, or NULL if none.
+	AggMin
+	// AggMax is max(x), the largest non-NULL value of x, or NULL if none.
+	AggMax
 )
 
-// String of the aggregate as SQL writes it, such as count(*), or "" for no aggregate.
+// String of the aggregate as SQL writes it, such as count(*) or min, or "" for no aggregate.
 func (a Aggregate) String() string {
 	switch a {
 	case AggCountStar:
 		return "count(*)"
+	case AggCount:
+		return "count"
+	case AggMin:
+		return "min"
+	case AggMax:
+		return "max"
 	}
 	return ""
 }
@@ -763,6 +782,52 @@ func (e Expression) HasAggregate() bool {
 		if o.HasAggregate() {
 			return true
 		}
+	}
+	return false
+}
+
+// Equal reports whether e and other have the same structure, operators, functions, aggregates,
+// folded column names, parameter numbers, subqueries, and parsed literal values, ignoring spans
+// and name casing. For real literals, equality compares IEEE 754 bit patterns so -0.0 and +0.0
+// stay distinct.
+func (e Expression) Equal(other Expression) bool {
+	if e.Kind != other.Kind || e.Parameter != other.Parameter || e.Function != other.Function ||
+		e.Aggregate != other.Aggregate || e.Operator != other.Operator || e.Subquery != other.Subquery ||
+		len(e.Operands) != len(other.Operands) {
+		return false
+	}
+	switch e.Kind {
+	case ExprValue:
+		return sameValue(e.Value, other.Value)
+	case ExprColumn, ExprExcluded:
+		return e.Column.Fold() == other.Column.Fold()
+	}
+	for i := range e.Operands {
+		if !e.Operands[i].Equal(other.Operands[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// sameValue reports whether two literal values are identical, including the sign bit of -0.0.
+func sameValue(a, b Value) bool {
+	switch a := a.(type) {
+	case Integer:
+		v, ok := b.(Integer)
+		return ok && a == v
+	case Real:
+		v, ok := b.(Real)
+		return ok && math.Float64bits(float64(a)) == math.Float64bits(float64(v))
+	case Text:
+		v, ok := b.(Text)
+		return ok && a == v
+	case Blob:
+		v, ok := b.(Blob)
+		return ok && bytes.Equal(a, v)
+	case Null:
+		_, ok := b.(Null)
+		return ok
 	}
 	return false
 }

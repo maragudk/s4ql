@@ -208,10 +208,64 @@ func (p *project) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	}
 }
 
-// aggregate counts the rows of src and gives one row holding that count as an integer, also when
-// src gives no row. It holds only its count.
+// aggInput is one bound aggregate term computed by an [aggregate] operator: count(*), count(x),
+// min(x), or max(x). For the 1-argument forms, exactly one of col (>= 0), bound, or val supplies
+// the argument value for each row.
+type aggInput struct {
+	agg   stmt.Aggregate
+	col   int
+	val   *s4qlpb.Value
+	bound *expr.Bound
+}
+
+// eval computes the argument of a 1-argument aggregate on row.
+func (a aggInput) eval(row []*s4qlpb.Value) (*s4qlpb.Value, error) {
+	switch {
+	case a.col >= 0:
+		if a.col >= len(row) {
+			return nil, internalError("the column at %v of a row of %v values", a.col, len(row))
+		}
+		return row[a.col], nil
+	case a.bound != nil:
+		v, err := a.bound.Eval(row)
+		if err != nil {
+			return nil, fromExpr(err)
+		}
+		return v.Proto(), nil
+	case a.val != nil:
+		return a.val, nil
+	}
+	return nil, internalError("an aggregate argument without a source")
+}
+
+// cloneValue returns an owned copy of v whose text or blob bytes do not alias v's backing storage,
+// so a value kept across rows of an aggregate scan outlives the row it came from.
+func cloneValue(v *s4qlpb.Value) *s4qlpb.Value {
+	switch v.WhichKind() {
+	case s4qlpb.Value_Integer_case:
+		return s4qlpb.Value_builder{Integer: new(v.GetInteger())}.Build()
+	case s4qlpb.Value_Real_case:
+		return s4qlpb.Value_builder{Real: new(v.GetReal())}.Build()
+	case s4qlpb.Value_Text_case:
+		return s4qlpb.Value_builder{Text: new(strings.Clone(v.GetText()))}.Build()
+	case s4qlpb.Value_Blob_case:
+		b := bytes.Clone(v.GetBlob())
+		if b == nil {
+			b = []byte{}
+		}
+		return s4qlpb.Value_builder{Blob: b}.Build()
+	case s4qlpb.Value_Null_case:
+		return s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()
+	}
+	return v
+}
+
+// aggregate computes terms over all rows of src and gives one row holding one value per term, also
+// when src gives no row. It holds one accumulator per term and no rows, and allocates fresh state
+// on every call to rows.
 type aggregate struct {
-	src source
+	src   source
+	terms []aggInput
 	// dropLast and noEmptyRow are the planted bugs countDropLast and countNoEmptyRow.
 	dropLast, noEmptyRow bool
 }
@@ -221,32 +275,93 @@ func (a *aggregate) scanned() *scan {
 }
 
 func (a *aggregate) columns() []Column {
-	return []Column{{Name: "count(*)"}}
+	cols := make([]Column, len(a.terms))
+	for i, term := range a.terms {
+		cols[i] = Column{Name: term.agg.String()}
+	}
+	return cols
 }
 
 func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
-		var count int64
-		for _, err := range a.src.rows(ctx) {
+		counts := make([]int64, len(a.terms))
+		bests := make([]*s4qlpb.Value, len(a.terms))
+		var seenRows int64
+		for row, err := range a.src.rows(ctx) {
 			if err != nil {
 				yield(nil, err)
 				return
 			}
-			count++
+			seenRows++
+			for i, term := range a.terms {
+				switch term.agg {
+				case stmt.AggCountStar:
+					counts[i]++
+				case stmt.AggCount:
+					v, err := term.eval(row)
+					if err != nil {
+						yield(nil, err)
+						return
+					}
+					if !v.HasNull() {
+						counts[i]++
+					}
+				case stmt.AggMin, stmt.AggMax:
+					v, err := term.eval(row)
+					if err != nil {
+						yield(nil, err)
+						return
+					}
+					if v.HasNull() {
+						continue
+					}
+					if bests[i] == nil {
+						bests[i] = cloneValue(v)
+						continue
+					}
+					c, err := compare(v, bests[i])
+					if err != nil {
+						yield(nil, err)
+						return
+					}
+					if term.agg == stmt.AggMin && c < 0 || term.agg == stmt.AggMax && c > 0 {
+						bests[i] = cloneValue(v)
+					}
+				default:
+					yield(nil, internalError("an aggregate of %v", term.agg))
+					return
+				}
+			}
 		}
 		if err := ctx.Err(); err != nil {
 			yield(nil, err)
 			return
 		}
-		if a.noEmptyRow && count == 0 {
+		if a.noEmptyRow && seenRows == 0 {
 			// The planted bug: no row over an empty input.
 			return
 		}
-		if a.dropLast && count > 0 {
-			// The planted bug: the last row is left out.
-			count--
+		out := make([]*s4qlpb.Value, len(a.terms))
+		for i, term := range a.terms {
+			switch term.agg {
+			case stmt.AggCountStar:
+				n := counts[i]
+				if a.dropLast && n > 0 {
+					// The planted bug: the last row is left out.
+					n--
+				}
+				out[i] = s4qlpb.Value_builder{Integer: new(n)}.Build()
+			case stmt.AggCount:
+				out[i] = s4qlpb.Value_builder{Integer: new(counts[i])}.Build()
+			case stmt.AggMin, stmt.AggMax:
+				if bests[i] == nil {
+					out[i] = s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()
+				} else {
+					out[i] = bests[i]
+				}
+			}
 		}
-		yield([]*s4qlpb.Value{s4qlpb.Value_builder{Integer: new(count)}.Build()}, nil)
+		yield(out, nil)
 	}
 }
 
@@ -255,6 +370,7 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 type filter struct {
 	src        source
 	conditions []condition
+	limit      int
 	// again computes the subqueries of the conditions again, and the access of the scan for their
 	// values, for the planted bug ownChanges, or is nil.
 	again func(ctx context.Context) error
@@ -343,7 +459,7 @@ func (f *filter) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 // holds reports whether every condition is true of the row.
 func (f *filter) holds(row []*s4qlpb.Value) (bool, error) {
 	for _, c := range f.conditions {
-		ok, err := c.holds(row)
+		ok, err := c.holds(row, f.limit)
 		if err != nil || !ok {
 			return false, err
 		}
@@ -354,13 +470,13 @@ func (f *filter) holds(row []*s4qlpb.Value) (bool, error) {
 // holds reports whether the condition is true of the row. A comparison with NULL on either side is
 // neither true nor false, as in SQLite, and gives false, as a WHERE leaves the row out for both. A
 // test for NULL is always true or false.
-func (c condition) holds(row []*s4qlpb.Value) (bool, error) {
+func (c condition) holds(row []*s4qlpb.Value, limit int) (bool, error) {
 	if c.op == stmt.OpExists {
 		// The value of EXISTS, 1 or 0, which the statement computes once.
 		return c.value.HasInteger() && c.value.GetInteger() == 1, nil
 	}
 	if c.list != nil {
-		return c.in(row)
+		return c.in(row, limit)
 	}
 	if c.test != nil || c.per != nil {
 		ok, err := c.computed(row)
@@ -478,11 +594,12 @@ func (c condition) computed(row []*s4qlpb.Value) (bool, error) {
 // in reports whether the condition of IN or NOT IN is true of the row. It computes the side that it
 // tests, and then every element, in the order of the text, also after one that is equal and beside a
 // NULL, so that the error of any of them comes, as the evaluator computes IN; the first error ends
-// it. IN is true where the side equals an element, as = compares them, and NOT IN where it equals none
-// and neither it nor an element is NULL. Otherwise IN is false or NULL, and a WHERE leaves the row out
-// for both. The types of the side and of each element are one, which the checks of the statement made
-// sure of.
-func (c condition) in(row []*s4qlpb.Value) (bool, error) {
+// it. Any text or blob element whose 1-column record exceeds limit fails with SQLite's `string or
+// blob too big`. IN is true where the side equals an element, as = compares them, and NOT IN where
+// it equals none and neither it nor an element is NULL. Otherwise IN is false or NULL, and a WHERE
+// leaves the row out for both. The types of the side and of each element are one, which the checks
+// of the statement made sure of.
+func (c condition) in(row []*s4qlpb.Value, limit int) (bool, error) {
 	var tested scalar
 	if c.test != nil {
 		v, err := c.test.Eval(row)
@@ -504,9 +621,13 @@ func (c condition) in(row []*s4qlpb.Value) (bool, error) {
 	found, null := false, tested.class == classAny
 	for _, e := range c.list {
 		v, err := e.element(row)
-		switch {
-		case err != nil:
+		if err != nil {
 			return false, err
+		}
+		if limit > 0 && (v.class == classText || v.class == classBlob) && expr.InRecordLength(len(v.s), v.class == classText) > limit {
+			return false, &computedTooBig{err: tooBig()}
+		}
+		switch {
 		case v.class == classAny:
 			null = true
 		case !found && tested.class != classAny:
@@ -1399,9 +1520,9 @@ type build struct {
 	subs *subqueries
 	// list is the select list of a query of [Project.Results], once its names are resolved, or nil.
 	list *resultList
-	// agg reports whether the query is an aggregate query, whose WHERE resolves names with
-	// aggregates allowed before failing with `misuse of aggregate`.
-	agg bool
+	// agg is the [Aggregate] node of an aggregate query, whose WHERE resolves names with
+	// aggregates allowed before failing with `misuse of aggregate`, or nil.
+	agg *Aggregate
 }
 
 // node: the source of the rows of the node n of a query.
@@ -1431,7 +1552,7 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 		inner := n.Source
 		agg, aggregated := inner.(*Aggregate)
 		if aggregated {
-			if len(agg.Aggregates) != 1 || agg.Aggregates[0] != stmt.AggCountStar {
+			if len(agg.Aggregates) == 0 {
 				return nil, internalError("an aggregate of %v", agg.Aggregates)
 			}
 			inner = agg.Source
@@ -1468,7 +1589,7 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 			if n.Results == nil {
 				return nil, internalError("an aggregate projection without results")
 			}
-			b.agg = true
+			b.agg = agg
 		}
 		if n.Results != nil {
 			list, err := newResultList(ctx, b, n, src.(*scan).table)
@@ -1488,7 +1609,7 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 						rows = flt.src
 					}
 				}
-				rows = &aggregate{src: rows, dropLast: b.how.bugs.countDropLast, noEmptyRow: b.how.bugs.countNoEmptyRow}
+				rows = &aggregate{src: rows, terms: list.aggTerms, dropLast: b.how.bugs.countDropLast, noEmptyRow: b.how.bugs.countNoEmptyRow}
 			}
 			return &resultRows{src: rows, list: list}, nil
 		}
@@ -1569,12 +1690,17 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	}
 
 	if b.list != nil {
-		if err := b.list.lengths(b); err != nil {
+		if err := b.list.columnLengths(b.limit); err != nil {
 			return nil, err
 		}
 	}
-	if b.agg && f != nil {
+	if b.agg != nil && f != nil {
 		if err := aggregateInFilter(f); err != nil {
+			return nil, err
+		}
+	}
+	if b.list != nil {
+		if err := b.list.valueLengths(b); err != nil {
 			return nil, err
 		}
 	}
@@ -1594,7 +1720,11 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		}
 	}
 	if b.list != nil {
-		if err := b.list.bind(b, s.table); err != nil {
+		if b.agg != nil {
+			if err := b.list.bindAggregate(b, s.table, b.agg); err != nil {
+				return nil, err
+			}
+		} else if err := b.list.bind(b, s.table); err != nil {
 			return nil, err
 		}
 	}
@@ -1629,7 +1759,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		}
 	}
 	if f != nil {
-		src = &filter{src: s, conditions: conditions}
+		src = &filter{src: s, conditions: conditions, limit: b.limit}
 	}
 	if keys != nil {
 		var primary []int
@@ -1700,11 +1830,14 @@ func (b build) conditions(ctx context.Context, f *Filter, src source) (*scan, []
 // nil.
 func (b build) walk(ctx context.Context, f *Filter, t, outer *s4qlpb.CreateTable) ([]condition, error) {
 	of := columnPositions(t)
-	return b.walkConditions(ctx, f.Conditions, outer, func(name stmt.Name) (int, bool) {
+	return b.walkConditions(ctx, f.Conditions, outer, func(name stmt.Name, allowAgg bool) (int, error) {
 		if outer == nil && b.list != nil {
-			return b.list.lookup(of, name)
+			return b.list.lookup(of, name, allowAgg)
 		}
-		return b.subs.lookup(of, outer, name)
+		if position, ok := b.subs.lookup(of, outer, name); ok {
+			return position, nil
+		}
+		return 0, noSuchResultColumn(name)
 	})
 }
 
@@ -1726,23 +1859,24 @@ func (b build) refusedNames() error {
 // condition metadata (column position, operator, and side order) for each condition. It handles
 // expressions in [stmt.OpIsNull] and [stmt.OpIsNotNull] (such as `excluded.c` in DO UPDATE) as
 // well as subqueries, scalar or of EXISTS, when outer or [build.subs] is present.
-func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4qlpb.CreateTable, lookup func(stmt.Name) (int, bool)) ([]condition, error) {
+func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4qlpb.CreateTable, lookup func(stmt.Name, bool) (int, error)) ([]condition, error) {
 	conditions := make([]condition, len(where))
 	// n.pending is the error that the walk goes on with, of a test for NULL, of the argument of a
 	// call, or of a misused aggregate, as [resolver] says, or nil.
 	n := &resolver{
-		found: func(name stmt.Name) bool {
-			_, ok := lookup(name)
-			return ok
+		lookup: func(name stmt.Name, allowAgg bool) error {
+			_, err := lookup(name, allowAgg)
+			return err
 		},
-		allowAgg: b.agg && outer == nil,
+		allowAgg: b.agg != nil && outer == nil,
 	}
 	for i, c := range where {
 		// A condition that tests an expression has no column of its own: its names are those of the
 		// expression, which come where the text has them.
-		position, ok := -1, true
+		position := -1
+		var colErr error
 		if !c.Expression.Present() && c.Operator != stmt.OpExists {
-			position, ok = lookup(c.Column)
+			position, colErr = lookup(c.Column, n.allowAgg)
 		}
 		switch c.Operator {
 		case stmt.OpExists:
@@ -1772,8 +1906,8 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 				if err := n.resolve(c.Expression); err != nil {
 					n.pending = err
 				}
-			case !ok:
-				n.pending = noSuchResultColumn(where[i].Column)
+			case colErr != nil:
+				n.pending = colErr
 			}
 		case stmt.OpEqual, stmt.OpNotEqual, stmt.OpLess, stmt.OpLessOrEqual, stmt.OpGreater, stmt.OpGreaterOrEqual:
 			if c.Value == nil {
@@ -1829,8 +1963,8 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 					return nil, err
 				}
 			}
-			if !ok {
-				return nil, noSuchResultColumn(c.Column)
+			if colErr != nil {
+				return nil, colErr
 			}
 			if arithmetic != nil && !c.ValueFirst {
 				if err := n.resolve(arithmetic.Expression); err != nil {
@@ -1860,8 +1994,8 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 					return nil, err
 				}
 			}
-			if !ok {
-				return nil, noSuchResultColumn(c.Column)
+			if colErr != nil {
+				return nil, colErr
 			}
 			list := make([]condition, len(c.List))
 			for j, e := range c.List {
@@ -1896,23 +2030,17 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 }
 
 // aggregateInFilter checks the conditions of f for [stmt.ExprAggregate], for an aggregate query:
-// SQLite's `misuse of aggregate: <Name>()` if every aggregate in f has the same name byte for byte,
-// or "not supported" at the first aggregate whose name differs, since which of them SQLite names
-// depends on the order in which its plan codes the conditions.
+// SQLite's `misuse of aggregate: <Name>()` if f holds one. The statement pass refuses any second
+// outermost aggregate in WHERE, so f holds at most one.
 func aggregateInFilter(f *Filter) error {
-	var first stmt.Name
-	var err error
+	var found stmt.Name
 	var walk func(stmt.Expression)
 	walk = func(e stmt.Expression) {
-		if err != nil {
+		if found.Raw != "" {
 			return
 		}
 		if e.Kind == stmt.ExprAggregate {
-			if first.Raw == "" {
-				first = e.Name
-			} else if e.Name.Value != first.Value {
-				err = &stmt.NotSupportedError{What: "second aggregate with a different name in WHERE", Offset: e.Name.Offset}
-			}
+			found = e.Name
 			return
 		}
 		for _, o := range e.Operands {
@@ -1939,14 +2067,11 @@ func aggregateInFilter(f *Filter) error {
 				walkExpr(e)
 			}
 		}
-		if err != nil {
-			return err
+		if found.Raw != "" {
+			return misuseAggregate(found)
 		}
 	}
-	if first.Raw == "" {
-		return nil
-	}
-	return misuseAggregate(first)
+	return nil
 }
 
 // columnPositions of the table t, by the fold of the name of each column, as [positionsOf] gives
@@ -2005,7 +2130,7 @@ func (b build) computeAndReach(ctx context.Context, f *Filter, s *scan, conditio
 	if err := b.reach(ctx, s, conditions); err != nil {
 		return nil, err
 	}
-	filtered := &filter{src: s, conditions: conditions}
+	filtered := &filter{src: s, conditions: conditions, limit: b.limit}
 	if b.how.bugs.ownChanges && b.subs != nil || b.how.bugs.existsAgain && b.subs.ofExists() {
 		// The planted bug: the subqueries are computed again, on the rows as the statement left them.
 		filtered.again = func(ctx context.Context) error {
@@ -2021,16 +2146,34 @@ func (b build) computeAndReach(ctx context.Context, f *Filter, s *scan, conditio
 // constants computes the value of each condition whose value is an expression without a column, in
 // the order of the text: once for each run of the statement, after its checks, so that its value
 // serves the access as an argument does, and its error comes also where no row is read: a text
-// longer than the length limit gives SQLite's `string or blob too big` here, whatever the rows. The
-// sink of a write that is built only to look its names up, in a [readOnly] transaction, computes
-// none, and each such value is NULL.
+// longer than the length limit gives SQLite's `string or blob too big` here, whatever the rows. For
+// an IN or NOT IN condition, each constant text or blob element (literal, parameter, or constant
+// expression) is also checked against SQLite's 1-column ephemeral index record length limit via
+// [checkInRecordLength]. The sink of a write that is built only to look its names up, in a
+// [readOnly] transaction, computes and checks none, and each computed value is NULL.
 func (b build) constants(conditions []condition) error {
 	_, lookups := b.r.(readOnly)
 	for i := range conditions {
 		c := &conditions[i]
 		if c.list != nil {
-			if err := b.constants(c.list); err != nil {
-				return err
+			for j := range c.list {
+				elem := &c.list[j]
+				if elem.constant != nil {
+					if lookups {
+						elem.value = null()
+						continue
+					}
+					v, err := elem.constant.Eval(nil)
+					if err != nil {
+						return fromExpr(err)
+					}
+					elem.value = v.Proto()
+				}
+				if !lookups && elem.value != nil {
+					if err := checkInRecordLength(elem.value, b.limit); err != nil {
+						return err
+					}
+				}
 			}
 			continue
 		}
@@ -2767,7 +2910,7 @@ func checkSetNames(t *s4qlpb.CreateTable, of map[string]int, set []Assignment) (
 		// SQLite resolves the names of the value of an assignment before its column, as a select
 		// resolves them, with the question about quotes.
 		if arithmetic, ok := a.Value.(*Arithmetic); ok {
-			n := &resolver{found: found}
+			n := &resolver{lookup: columnLookup(found)}
 			if err := n.all(arithmetic.Expression); err != nil {
 				return nil, err
 			}

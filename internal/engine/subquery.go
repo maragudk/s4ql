@@ -63,11 +63,11 @@ type subqueries struct {
 	correlated *stmt.Name
 	// aliases of the select list of the statement, by their folds, which SQLite takes in a subquery
 	// for the values of their result columns, or nil.
-	aliases map[string]bool
+	aliases map[string]resultAlias
 }
 
 // outerAliases are the aliases of the select list of the statement, by their folds.
-func (s *subqueries) outerAliases(aliases map[string]bool) {
+func (s *subqueries) outerAliases(aliases map[string]resultAlias) {
 	if s != nil {
 		s.aliases = aliases
 	}
@@ -273,7 +273,7 @@ func resultMissing(c ResultColumn, found func(stmt.Name) bool, pending error) er
 			return noSuchResultColumn(c.Column)
 		}
 	case *Arithmetic:
-		n := &resolver{found: found, pending: pending}
+		n := &resolver{lookup: columnLookup(found), pending: pending}
 		return n.all(v.Expression)
 	}
 	return nil
@@ -298,7 +298,11 @@ func (s *subqueries) lookup(of map[string]int, outer *s4qlpb.CreateTable, name s
 		return position, ok
 	}
 	_, inOuter := columnPositions(outer)[name.Fold()]
-	if !inOuter && (outer == nil || !s.aliases[name.Fold()]) {
+	isAlias := false
+	if outer != nil && s != nil {
+		_, isAlias = s.aliases[name.Fold()]
+	}
+	if !inOuter && !isAlias {
 		return 0, false
 	}
 	if s.correlated == nil || name.Offset < s.correlated.Offset {
@@ -732,7 +736,7 @@ func (b build) exists(ctx context.Context, in *inner) (*s4qlpb.Value, subqueryRe
 	// Else the scan keeps the access that it is found with: every row, forward.
 	var src source = in.s
 	if in.filter != nil {
-		src = &filter{src: src, conditions: in.conditions}
+		src = &filter{src: src, conditions: in.conditions, limit: b.limit}
 	}
 	read := readOf(in.s.access)
 	before := b.r.rowsRead()
@@ -819,7 +823,7 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 		src = &outside
 	}
 	if in.filter != nil {
-		src = &filter{src: src, conditions: in.conditions}
+		src = &filter{src: src, conditions: in.conditions, limit: b.limit}
 	}
 	read := readOf(in.s.access)
 	before := b.r.rowsRead()

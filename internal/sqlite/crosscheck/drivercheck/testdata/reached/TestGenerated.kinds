@@ -786,6 +786,6 @@
 5	reached: count(*): evaluation error
 1	reached: count(*): SQLite misuse of aggregate in WHERE
 2	reached: count(*): refused for alias in WHERE
-2	reached: count(*): refused for second aggregate with a different name in WHERE
+2	reached: count(*): refused for second aggregate in WHERE
 3	reached: aggregate misuse in non-aggregate statement: misuse of aggregate function
 24	reached: text with aggregate that s4ql does not support

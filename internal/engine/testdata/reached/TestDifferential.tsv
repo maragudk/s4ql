@@ -5699,8 +5699,8 @@ selectlist	246	82	reached: insert without a list ok
 selectlist	76	25	reached: listed: EXISTS failed before any row
 selectlist	840	280	reached: listed: EXISTS gave 0
 selectlist	628	209	reached: listed: EXISTS gave 1
-selectlist	45	15	reached: listed: a failure at a later row
-selectlist	111	37	reached: listed: a failure at the first row
+selectlist	44	14	reached: listed: a failure at a later row
+selectlist	112	37	reached: listed: a failure at the first row
 selectlist	20	6	reached: listed: a key of the sort failed
 selectlist	24	8	reached: listed: a literal or an argument too long
 selectlist	14	4	reached: listed: a scalar subquery failed before any row
@@ -6260,7 +6260,7 @@ computed	4	1	reached: upsert with text in DO UPDATE refused for DO UPDATE
 computed	5	1	reached: upsert without a conflict evaluation error: integer overflow
 computed	14	4	select no such column
 aggregates	4	=	excused: a literal longer than the length limit, checked against s4ql's rule
-aggregates	106	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+aggregates	86	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 aggregates	71	=	excused: a value of another type than its column, checked against s4ql's rule
 aggregates	52	=	excused: an argument that no column holds, checked against s4ql's rule
 aggregates	3	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
@@ -6268,7 +6268,7 @@ aggregates	31	=	excused: arithmetic refused by the rule of exact types
 aggregates	32	=	excused: evaluation error that SQLite's result of its operator justifies
 aggregates	2	=	excused: subquery that found a second row, which s4ql fails
 aggregates	1	=	excused: text without a column, too long, which the engine computes before any row and SQLite only when a row reaches it
-aggregates	144	=	excused: the wrong number of arguments, checked against s4ql's rule
+aggregates	142	=	excused: the wrong number of arguments, checked against s4ql's rule
 aggregates	15	5	insert  values for 
 aggregates	23	7	insert NOT NULL constraint failed
 aggregates	4	1	insert values were supplied
@@ -6365,7 +6365,7 @@ aggregates	33	11	reached: arithmetic with a column in WHERE of a select, an eval
 aggregates	4	1	reached: arithmetic with a column in WHERE of a select, an evaluation error: s4ql: integer overflow
 aggregates	7	2	reached: arithmetic with a column in WHERE of a select, an evaluation error: s4ql: real result that is not finite
 aggregates	6	2	reached: arithmetic with a column in WHERE of a select, no such table
-aggregates	20	6	reached: arithmetic with a column in WHERE of a select, not supported
+aggregates	16	5	reached: arithmetic with a column in WHERE of a select, not supported
 aggregates	86	28	reached: arithmetic with a column in WHERE of a select, ok
 aggregates	5	1	reached: arithmetic with a column in WHERE of a select, string or blob too big
 aggregates	7	2	reached: arithmetic with a column in WHERE of a select, wrong number of arguments
@@ -6373,7 +6373,6 @@ aggregates	4	1	reached: arithmetic with a column in WHERE of a update, no such c
 aggregates	8	2	reached: arithmetic with a column in WHERE of a update, not supported
 aggregates	13	4	reached: arithmetic with a column in WHERE of a update, ok
 aggregates	4	1	reached: arithmetic with a column in WHERE of a update, wrong number of arguments
-aggregates	3	1	reached: arithmetic with a column in a subquery of a select, not supported
 aggregates	4	1	reached: arithmetic with a column in a subquery of a select, ok
 aggregates	5	1	reached: arithmetic without a column in SET of a update, ok
 aggregates	3	1	reached: arithmetic without a column in WHERE of a delete, no such table
@@ -6381,9 +6380,9 @@ aggregates	3	1	reached: arithmetic without a column in WHERE of a delete, not su
 aggregates	12	4	reached: arithmetic without a column in WHERE of a delete, ok
 aggregates	4	1	reached: arithmetic without a column in WHERE of a select, an evaluation error: s4ql: integer overflow
 aggregates	5	1	reached: arithmetic without a column in WHERE of a select, an evaluation error: s4ql: real result that is not finite
-aggregates	43	14	reached: arithmetic without a column in WHERE of a select, not supported
+aggregates	13	4	reached: arithmetic without a column in WHERE of a select, not supported
 aggregates	67	22	reached: arithmetic without a column in WHERE of a select, ok
-aggregates	10	3	reached: arithmetic without a column in WHERE of a select, wrong number of arguments
+aggregates	8	2	reached: arithmetic without a column in WHERE of a select, wrong number of arguments
 aggregates	5	1	reached: arithmetic without a column in WHERE of a update, not supported
 aggregates	9	3	reached: arithmetic without a column in WHERE of a update, ok
 aggregates	24	8	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
@@ -6456,7 +6455,7 @@ aggregates	33	11	reached: count(*): ok, all rows with WHERE
 aggregates	53	17	reached: count(*): ok, all rows without WHERE
 aggregates	30	10	reached: count(*): ok, some rows
 aggregates	34	11	reached: count(*): refused for alias in WHERE
-aggregates	20	6	reached: count(*): refused for second aggregate with a different name in WHERE
+aggregates	25	8	reached: count(*): refused for second aggregate in WHERE
 aggregates	62	20	reached: create index already exists
 aggregates	19	6	reached: create index no such column
 aggregates	26	8	reached: create index no such table
@@ -6622,7 +6621,7 @@ aggregates	5	1	reached: text with a column in WHERE of a delete, not supported
 aggregates	13	4	reached: text with a column in WHERE of a delete, ok
 aggregates	3	1	reached: text with a column in WHERE of a select, no such column
 aggregates	5	1	reached: text with a column in WHERE of a select, no such table
-aggregates	16	5	reached: text with a column in WHERE of a select, not supported
+aggregates	14	4	reached: text with a column in WHERE of a select, not supported
 aggregates	59	19	reached: text with a column in WHERE of a select, ok
 aggregates	11	3	reached: text with a column in WHERE of a select, string or blob too big
 aggregates	5	1	reached: text with a column in WHERE of a select, wrong number of arguments
@@ -6631,7 +6630,7 @@ aggregates	19	6	reached: text with a column in WHERE of a update, ok
 aggregates	5	1	reached: text with a column in a subquery of a select, ok
 aggregates	4	1	reached: text with a column in a subquery of a update, ok
 aggregates	147	49	reached: text with aggregate that s4ql does not support
-aggregates	46	15	reached: text with random that s4ql does not support
+aggregates	47	15	reached: text with random that s4ql does not support
 aggregates	9	3	reached: text without a column in SET of a update, not supported
 aggregates	16	5	reached: text without a column in SET of a update, ok
 aggregates	6	2	reached: text without a column in WHERE of a delete, not supported
@@ -6640,7 +6639,7 @@ aggregates	4	1	reached: text without a column in WHERE of a select, no such tabl
 aggregates	13	4	reached: text without a column in WHERE of a select, not supported
 aggregates	96	32	reached: text without a column in WHERE of a select, ok
 aggregates	7	2	reached: text without a column in WHERE of a select, string or blob too big
-aggregates	9	3	reached: text without a column in WHERE of a select, wrong number of arguments
+aggregates	7	2	reached: text without a column in WHERE of a select, wrong number of arguments
 aggregates	3	1	reached: text without a column in WHERE of a update, no such column
 aggregates	5	1	reached: text without a column in WHERE of a update, not supported
 aggregates	28	9	reached: text without a column in WHERE of a update, ok
@@ -6703,4 +6702,4 @@ aggregates	3	1	reached: value on the left of >= not supported
 aggregates	3	1	reached: value on the left of >= wrong number of arguments
 aggregates	7	2	reached: value on the left string or blob too big
 aggregates	14	4	select no such column
-aggregates	18	6	select wrong number of arguments
+aggregates	17	5	select wrong number of arguments

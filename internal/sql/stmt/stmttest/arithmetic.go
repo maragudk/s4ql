@@ -369,7 +369,14 @@ func expressionClass(e stmt.Expression, columns []TableColumn, args []any) (stri
 		}
 		return ColumnClass(typ), nil
 	case stmt.ExprAggregate:
-		return "integer", nil
+		class, _, refusals := aggregateClass(e, columns, args)
+		if len(refusals) > 0 {
+			return "", refusals
+		}
+		if class == "text" || class == "blob" {
+			return "", []string{fmt.Sprintf("s4ql: not supported: aggregate of type %v in arithmetic (at offset %v)", class, e.Span.Start)}
+		}
+		return class, nil
 	case stmt.ExprNegate:
 		return expressionClass(e.Operands[0], columns, args)
 	}
@@ -412,6 +419,15 @@ func textRefusals(e stmt.Expression, place string, columns []TableColumn, args [
 			return nil
 		}
 		return []string{fmt.Sprintf("s4ql: not supported: column of type %v %v (at offset %v)", typ, place, e.Span.Start)}
+	case stmt.ExprAggregate:
+		class, _, refusals := aggregateClass(e, columns, args)
+		if len(refusals) > 0 {
+			return refusals
+		}
+		if class == "integer" || class == "real" || (!hex && class == "blob") {
+			return []string{fmt.Sprintf("s4ql: not supported: aggregate of type %v %v (at offset %v)", class, place, e.Span.Start)}
+		}
+		return nil
 	case stmt.ExprParameter:
 		if e.Parameter <= 0 || e.Parameter > len(args) {
 			return nil
@@ -445,6 +461,15 @@ func lengthRefusals(e stmt.Expression, columns []TableColumn, args []any) []stri
 			return nil
 		}
 		return []string{fmt.Sprintf("s4ql: not supported: column of type %v %v (at offset %v)", typ, place, e.Span.Start)}
+	case stmt.ExprAggregate:
+		class, _, refusals := aggregateClass(e, columns, args)
+		if len(refusals) > 0 {
+			return refusals
+		}
+		if class == "real" || class == "text" || class == "blob" {
+			return []string{fmt.Sprintf("s4ql: not supported: aggregate of type %v %v (at offset %v)", class, place, e.Span.Start)}
+		}
+		return nil
 	case stmt.ExprParameter:
 		if e.Parameter <= 0 || e.Parameter > len(args) {
 			return nil
@@ -871,10 +896,12 @@ func FirstFailure(a *WriteAccess, s stmt.Statement, args []any, limit int, query
 // of order, under the length limit of limit bytes, or none where it is 0: the first failure among its
 // own expressions without a column, those of SET and then those of the WHERE, in the order of the
 // text, which are computed once, before the access, before any row, and before any subquery, as
-// [FirstFailure] computes them; or nil where none fails. s may be a subquery of a statement, whose
+// [FirstFailure] computes them; or nil where none fails. For an IN or NOT IN condition in WHERE, each
+// constant text or blob element (literal, parameter, or constant expression) is also checked against
+// the 1-column record length limit of [expr.InRecordLength]. s may be a subquery of a statement, whose
 // parameters are numbered with those of the statement, and whose constants the statement computes
-// with it. A literal or an argument that is too long is not measured, and the constants of a subquery
-// of s are not among them. query is that of [FirstFailure].
+// with it. A bare literal or argument longer than limit outside IN is not measured here, and the
+// constants of a subquery of s are not among them. query is that of [FirstFailure].
 func ConstantFailure(s stmt.Statement, args []any, limit int, query func(src string, args []any) ([]string, error)) (*Failure, error) {
 	var where []stmt.Condition
 	var set []stmt.Assignment
@@ -896,9 +923,10 @@ func ConstantFailure(s stmt.Statement, args []any, limit int, query func(src str
 // length limit of limit bytes, or none where it is 0: the first failure among the parts without a
 // column, of the table or of excluded, of the SET and of the WHERE of its DO UPDATE, in the order of the
 // text, each whole expression without a column and each largest operator or call without a column of
-// an expression with one, which are computed in one sequence before the insert, whether or not a row
-// has the key; or nil where none fails, or s has no DO UPDATE. A literal or an argument that is too
-// long is not measured. query is that of [FirstFailure].
+// an expression with one, followed by the 1-column record length checks ([expr.InRecordLength]) on
+// constant elements of IN or NOT IN conditions in the WHERE, all computed before the insert, whether
+// or not a row has the key; or nil where none fails, or s has no DO UPDATE. A bare literal or
+// argument longer than limit outside IN is not measured here. query is that of [FirstFailure].
 func UpsertPartsFailure(s *stmt.Insert, args []any, limit int, query func(src string, args []any) ([]string, error)) (*Failure, error) {
 	w := walk{limit: limit}
 	return w.computedOnce(s.Conflict.Set, s.Conflict.Where, true, args, query)
@@ -1134,18 +1162,44 @@ func (w *walk) failure(code int) Failure {
 
 // operators adds a step for each operator of the expression e that may fail, in the order in which
 // it is computed, to a CASE of the walk, as its text and arguments: a WHEN for each, which gives the
-// code of its step where SQLite's result shows its quirk.
+// code of its step where SQLite's result shows its quirk. For [stmt.ExprIn], it walks the tested
+// operand first and then each element's operators followed immediately by the 1-column record length
+// check of [expr.InRecordLength] on that element, matching [expr.Bound.Eval].
 func (w *walk) operators(e stmt.Expression, args []any, text *strings.Builder, bound *[]any) {
-	for _, n := range computed(e) {
-		code, codeArgs := w.quirkCode(n, args)
-		if code == "" {
-			continue
-		}
-		w.steps = append(w.steps, walkStep{op: n})
-		step := fmt.Sprintf("(%v + %v)", 8*len(w.steps), code)
-		text.WriteString(" when " + step + " is not null then " + step)
-		*bound = slices.Concat(*bound, codeArgs, codeArgs)
+	if len(e.Operands) == 0 {
+		return
 	}
+	if e.Kind == stmt.ExprIn {
+		w.operators(e.Operands[0], args, text, bound)
+		for _, o := range e.Operands[1:] {
+			w.operators(o, args, text, bound)
+			if w.limit > 0 {
+				exprText, exprArgs := ExpressionText(o, args)
+				w.addInRecord(exprText, exprArgs, e.Span, text, bound)
+			}
+		}
+		return
+	}
+	for _, o := range e.Operands {
+		w.operators(o, args, text, bound)
+	}
+	code, codeArgs := w.quirkCode(e, args)
+	if code == "" {
+		return
+	}
+	w.steps = append(w.steps, walkStep{op: e})
+	step := fmt.Sprintf("(%v + %v)", 8*len(w.steps), code)
+	text.WriteString(" when " + step + " is not null then " + step)
+	*bound = slices.Concat(*bound, codeArgs, codeArgs)
+}
+
+// addInRecord appends a WHEN step checking whether the text or blob expression exprText exceeds
+// w.limit in SQLite's 1-column ephemeral index record format ([expr.InRecordLength]).
+func (w *walk) addInRecord(exprText string, exprArgs []any, span stmt.Span, text *strings.Builder, bound *[]any) {
+	pred, predArgs := w.inElementTooLong(exprText, exprArgs)
+	w.steps = append(w.steps, walkStep{op: stmt.Expression{Kind: stmt.ExprIn, Span: span}})
+	fmt.Fprintf(text, " when %v then %v", pred, 8*len(w.steps))
+	*bound = append(*bound, predArgs...)
 }
 
 // constants computes each expression without a column of the assignments set and of the conditions
@@ -1172,12 +1226,52 @@ func (w *walk) computedOnce(set []stmt.Assignment, where []stmt.Condition, parts
 			}
 		}
 	}
+	addInElement := func(e stmt.Term) {
+		if w.limit <= 0 {
+			return
+		}
+		var exprText string
+		var exprArgs []any
+		switch {
+		case e.Expression.Present():
+			if e.Expression.PerRow() {
+				return
+			}
+			exprText, exprArgs = ExpressionText(e.Expression, args)
+		default:
+			exprText, exprArgs = TermText(e, nil, args)
+		}
+		w.addInRecord(exprText, exprArgs, e.Span, &text, &bound)
+	}
 	for _, a := range set {
 		add(a.Value.Expression)
 	}
-	for _, c := range where {
-		for _, side := range sidesOf(c) {
-			add(side)
+	if parts {
+		for _, c := range where {
+			for _, side := range sidesOf(c) {
+				add(side)
+			}
+		}
+		for _, c := range where {
+			if isIn(c) {
+				for _, e := range c.List {
+					addInElement(e)
+				}
+			}
+		}
+	} else {
+		for _, c := range where {
+			if isIn(c) {
+				add(c.Expression)
+				for _, e := range c.List {
+					add(e.Expression)
+					addInElement(e)
+				}
+				continue
+			}
+			for _, side := range sidesOf(c) {
+				add(side)
+			}
 		}
 	}
 	return w.first(text.String(), bound, query)
@@ -1224,16 +1318,31 @@ func ExpressionFailure(e stmt.Expression, args []any, limit int, query func(src 
 }
 
 // where gives a CASE of the conditions where, with the arguments args, for a row: the code of the
-// step of the first operator with a column that fails, as [walk] says, in the order of
-// [FirstFailure]; NULL where a condition is not true before any fails; and 0 where every condition
-// holds.
+// step of the first operator with a column (or per-row IN / NOT IN element whose 1-column record
+// exceeds the limit) that fails, as [walk] says, in the order of [FirstFailure]; NULL where a
+// condition is not true before any fails; and 0 where every condition holds.
 func (w *walk) where(where []stmt.Condition, args []any) (string, []any) {
 	var text strings.Builder
 	var bound []any
 	for _, c := range where {
-		for _, side := range sidesOf(c) {
-			if side.PerRow() {
-				w.operators(side, args, &text, &bound)
+		if isIn(c) {
+			if c.Expression.PerRow() {
+				w.operators(c.Expression, args, &text, &bound)
+			}
+			for _, e := range c.List {
+				if e.Expression.PerRow() {
+					w.operators(e.Expression, args, &text, &bound)
+					if w.limit > 0 {
+						exprText, exprArgs := ExpressionText(e.Expression, args)
+						w.addInRecord(exprText, exprArgs, e.Span, &text, &bound)
+					}
+				}
+			}
+		} else {
+			for _, side := range sidesOf(c) {
+				if side.PerRow() {
+					w.operators(side, args, &text, &bound)
+				}
 			}
 		}
 		condition, conditionArgs := whereText([]stmt.Condition{c}, nil, args)
@@ -1293,29 +1402,17 @@ func sidesOf(c stmt.Condition) []stmt.Expression {
 	return []stmt.Expression{c.Expression, c.Value.Expression}
 }
 
-// computed operators of the expression e, in the order in which they are computed: the operands of
-// each before it, the left before the right.
-func computed(e stmt.Expression) []stmt.Expression {
-	var ops []stmt.Expression
-	for _, o := range e.Operands {
-		ops = append(ops, computed(o)...)
-	}
-	if len(e.Operands) > 0 {
-		ops = append(ops, e)
-	}
-	return ops
-}
-
 // quirkCode of the operator n, with the arguments args: an expression that SQLite gives 1, 2, or 3
 // for, the number from 1 of the kind of [EvaluationKinds], where its result of n alone, on its
 // operands, shows the quirk that s4ql refuses with that kind, and NULL otherwise, as [FirstFailure]
 // says, and the arguments of its parameters. For a concatenation and a call, it gives 0 where the
-// text is longer than the limit, as [walk.tooLong] says, and NULL otherwise; and "" where the walk
-// has no limit, and for a comparison, a test for NULL, and IN of a list, which never fail. randomblob gives 4, of
-// [expr.ErrRandomLength], where its length is NULL or below 1, before it gives 0 for a length above
-// the limit, as the evaluator checks them.
+// value is longer than the limit, as [walk.tooLong] says, and NULL otherwise; and "" where the walk
+// has no limit, and for a comparison, a test for NULL, an aggregate, and IN (whose elements
+// [walk.operators] checks one by one). randomblob gives 4, of [expr.ErrRandomLength], where its
+// length is NULL or below 1, before it gives 0 for a length above the limit, as the evaluator checks
+// them.
 func (w *walk) quirkCode(n stmt.Expression, args []any) (string, []any) {
-	if n.Kind == stmt.ExprCompare || n.Kind == stmt.ExprIsNull || n.Kind == stmt.ExprIn {
+	if n.Kind == stmt.ExprCompare || n.Kind == stmt.ExprIsNull || n.Kind == stmt.ExprIn || n.Kind == stmt.ExprAggregate {
 		return "", nil
 	}
 	if n.Kind == stmt.ExprCall && n.Function == stmt.FuncRandomblob {
@@ -1395,6 +1492,22 @@ func (w *walk) tooLong(n stmt.Expression, args []any) (string, []any) {
 		return "typeof((" + text + ")) in ('text', 'blob') and length(cast((" + text + ") as blob)) > " + limit, slices.Concat(bound, bound)
 	}
 	return "", nil
+}
+
+// inElementTooLong gives a SQLite predicate that is true when the text or blob expression exprText
+// exceeds w.limit in SQLite's 1-column ephemeral index record format, as [expr.InRecordLength]
+// measures it.
+func (w *walk) inElementTooLong(exprText string, exprArgs []any) (string, []any) {
+	maxPayload := func(text bool) int {
+		m := w.limit
+		for m >= 0 && expr.InRecordLength(m, text) > w.limit {
+			m--
+		}
+		return m
+	}
+	maxText, maxBlob := fmt.Sprint(maxPayload(true)), fmt.Sprint(maxPayload(false))
+	pred := "(length(cast((" + exprText + ") as blob)) > case typeof((" + exprText + ")) when 'text' then " + maxText + " when 'blob' then " + maxBlob + " end)"
+	return pred, slices.Concat(exprArgs, exprArgs)
 }
 
 // leaves gives the failure of the first literal or argument of the assignments set and of the

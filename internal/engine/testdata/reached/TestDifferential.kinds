@@ -1151,6 +1151,6 @@
 3	reached: count(*): evaluation error: real result that is not finite
 8	reached: count(*): SQLite misuse of aggregate in WHERE
 11	reached: count(*): refused for alias in WHERE
-6	reached: count(*): refused for second aggregate with a different name in WHERE
+6	reached: count(*): refused for second aggregate in WHERE
 13	reached: aggregate misuse in non-aggregate statement: misuse of aggregate function
 49	reached: text with aggregate that s4ql does not support
