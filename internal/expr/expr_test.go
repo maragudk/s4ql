@@ -1422,6 +1422,130 @@ func TestBound_Eval_allocations(t *testing.T) {
 	})
 }
 
+func TestCheckAggregate(t *testing.T) {
+	parseSelect := func(t *testing.T, src string) stmt.Expression {
+		t.Helper()
+		s, err := stmt.Check("select " + src + " from t")
+		is.NotError(t, err, src)
+		return s.(*stmt.Select).Results[0].Value.Expression
+	}
+
+	t.Run("should evaluate arithmetic, text, comparison, IS NULL, and IN over aggregate slots", func(t *testing.T) {
+		slots := map[string]expr.Slot{
+			"count(*)": {Position: 0, Type: expr.TypeInteger},
+			"min(a)":   {Position: 1, Type: expr.TypeInteger},
+			"max(a)":   {Position: 2, Type: expr.TypeInteger},
+			"min(c)":   {Position: 3, Type: expr.TypeReal},
+			"min(s)":   {Position: 4, Type: expr.TypeText},
+			"max(x)":   {Position: 5, Type: expr.TypeBlob},
+			"min(n)":   {Position: 6, Type: expr.TypeNull},
+		}
+		lookup := func(e stmt.Expression) (expr.Slot, error) {
+			key := e.Aggregate.String()
+			if len(e.Operands) == 1 {
+				key += "(" + e.Operands[0].Column.Value + ")"
+			}
+			s, ok := slots[key]
+			if !ok {
+				return expr.Slot{}, errors.New("unknown slot " + key)
+			}
+			return s, nil
+		}
+		values := []*s4qlpb.Value{integer(3), integer(2), integer(10), float(1.5), text("Hi"), blob([]byte{0x0a, 0xff}), null()}
+		empty := []*s4qlpb.Value{integer(0), null(), null(), null(), null(), null(), null()}
+
+		for _, c := range []struct {
+			src  string
+			row  []*s4qlpb.Value
+			args []*s4qlpb.Value
+			want string
+		}{
+			{"count(*) + 1", values, nil, "4"},
+			{"max(a) - min(a)", values, nil, "8"},
+			{"max(a) - min(a)", empty, nil, "NULL"},
+			{"min(c) * 2", values, nil, "3"},
+			{"lower(min(s)) || '!'", values, nil, "'hi!'"},
+			{"lower(min(s))", empty, nil, "NULL"},
+			{"hex(max(x))", values, nil, "'0AFF'"},
+			{"hex(max(x))", empty, nil, "''"},
+			{"min(a) = max(a)", values, nil, "0"},
+			{"min(a) < max(a)", values, nil, "1"},
+			{"min(a) is null", values, nil, "0"},
+			{"min(a) is null", empty, nil, "1"},
+			{"count(*) in (0, 3)", values, nil, "1"},
+			{"min(a) + ?", values, []*s4qlpb.Value{integer(5)}, "7"},
+			{"min(a) + ?", empty, []*s4qlpb.Value{integer(5)}, "NULL"},
+			{"min(n) = 1", values, nil, "NULL"},
+			{"min(n) is null", values, nil, "1"},
+		} {
+			e := parseSelect(t, c.src)
+			p, err := expr.CheckAggregate(e, lookup)
+			is.NotError(t, err, c.src)
+			b, err := p.Bind(c.args, maxLength, expr.Env{})
+			is.NotError(t, err, c.src)
+			v, err := b.Eval(c.row)
+			is.NotError(t, err, c.src)
+			is.Equal(t, c.want, v.String(), c.src)
+		}
+	})
+
+	t.Run("should refuse aggregate slots of incompatible types and preserve NULL sorts from Bound.Slot", func(t *testing.T) {
+		// Build Bound.Slot values for arithmetic of NULL and text of NULL.
+		numNullProg, err := expr.Check(stmt.Expression{
+			Kind:     stmt.ExprAdd,
+			Operands: []stmt.Expression{{Kind: stmt.ExprColumn, Column: stmt.Name{Value: "a"}}, {Kind: stmt.ExprParameter, Parameter: 1}},
+		}, resolve)
+		is.NotError(t, err)
+		numNullBound, err := numNullProg.Bind([]*s4qlpb.Value{null()}, maxLength, expr.Env{})
+		is.NotError(t, err)
+
+		textNullProg, err := expr.Check(stmt.Expression{
+			Kind:     stmt.ExprConcat,
+			Operands: []stmt.Expression{{Kind: stmt.ExprColumn, Column: stmt.Name{Value: "s"}}, {Kind: stmt.ExprParameter, Parameter: 1}},
+		}, resolve)
+		is.NotError(t, err)
+		textNullBound, err := textNullProg.Bind([]*s4qlpb.Value{null()}, maxLength, expr.Env{})
+		is.NotError(t, err)
+
+		for _, c := range []struct {
+			src  string
+			slot expr.Slot
+			want string
+		}{
+			{"min(s) + 1", expr.Slot{Position: 0, Type: expr.TypeText}, "s4ql: not supported: aggregate of type text in arithmetic (at offset 7)"},
+			{"min(x) + 1", expr.Slot{Position: 0, Type: expr.TypeBlob}, "s4ql: not supported: aggregate of type blob in arithmetic (at offset 7)"},
+			{"min(a) || 'x'", expr.Slot{Position: 0, Type: expr.TypeInteger}, "s4ql: not supported: aggregate of type integer in a concatenation (at offset 7)"},
+			{"lower(min(x))", expr.Slot{Position: 0, Type: expr.TypeBlob}, "s4ql: not supported: aggregate of type blob in a call of lower (at offset 13)"},
+			{"hex(min(a))", expr.Slot{Position: 0, Type: expr.TypeInteger}, "s4ql: not supported: aggregate of type integer in a call of hex (at offset 11)"},
+			{"randomblob(min(c))", expr.Slot{Position: 0, Type: expr.TypeReal}, "s4ql: not supported: aggregate of type real as the length of randomblob (at offset 18)"},
+			{"min(a) = 'x'", numNullBound.Slot(0), "s4ql: not supported: arithmetic of NULL compared with text (at offset 7)"},
+			{"min(s) = 1", textNullBound.Slot(0), "s4ql: not supported: text compared with an integer (at offset 7)"},
+		} {
+			e := parseSelect(t, c.src)
+			_, err := expr.CheckAggregate(e, func(stmt.Expression) (expr.Slot, error) { return c.slot, nil })
+			is.True(t, errors.Is(err, stmt.ErrNotSupported), c.src)
+			is.Equal(t, c.want, err.Error(), c.src)
+		}
+	})
+
+	t.Run("should reject invalid CheckAggregate inputs with internal errors", func(t *testing.T) {
+		e := parseSelect(t, "count(*) + 1")
+		_, err := expr.CheckAggregate(e, nil)
+		is.True(t, errors.Is(err, expr.ErrInternal))
+
+		_, err = expr.CheckAggregate(e, func(stmt.Expression) (expr.Slot, error) { return expr.Slot{Position: -1, Type: expr.TypeInteger}, nil })
+		is.True(t, errors.Is(err, expr.ErrInternal))
+
+		_, err = expr.CheckAggregate(e, func(stmt.Expression) (expr.Slot, error) { return expr.Slot{Position: 0}, nil })
+		is.True(t, errors.Is(err, expr.ErrInternal))
+
+		colExpr, _, err := parse("a + 1")
+		is.NotError(t, err)
+		_, err = expr.CheckAggregate(colExpr, func(stmt.Expression) (expr.Slot, error) { return expr.Slot{Position: 0, Type: expr.TypeInteger}, nil })
+		is.True(t, errors.Is(err, expr.ErrInternal))
+	})
+}
+
 func BenchmarkBound_Eval(b *testing.B) {
 	e, _, err := parse("(a + ? * 3) / (b - 1) + -c * 2.5 - d / 7")
 	if err != nil {

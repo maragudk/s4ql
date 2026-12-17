@@ -76,6 +76,15 @@ type Column struct {
 	Type     s4qlpb.Type
 }
 
+// Slot of an aggregate result in the row passed to [Bound.Eval]: its position in the row, from 0,
+// and its type ([TypeInteger], [TypeReal], [TypeText], [TypeBlob], or [TypeNull]). For a compound
+// expression bound as a [Bound], [Bound.Slot] preserves the sort of a [TypeNull] result so that a
+// comparison against it keeps the rule of exact types.
+type Slot struct {
+	Position int
+	Type     Type
+	nullSort sort
+}
 // Program of a checked expression, with its columns resolved to their positions in a row, in the
 // form that [Bound.Eval] computes. It is not changed after [Check], so it is safe for concurrent use.
 // The zero Program is not checked, and its [Program.Bind] fails.
@@ -174,6 +183,8 @@ type node struct {
 	op stmt.Operator
 	// place of the node.
 	place place
+	// nullSort of an [stmt.ExprAggregate] whose typ is [TypeNull].
+	nullSort sort
 	// value of a literal.
 	value Value
 	// index of the value of a column in the row, or of the argument of a parameter, from 0.
@@ -209,7 +220,31 @@ func Check(e stmt.Expression, resolve func(stmt.Name) (Column, error)) (*Program
 		return nil, err
 	}
 	x := &Program{}
-	if _, err := x.add(e, placeRoot, columns); err != nil {
+	if _, err := x.add(e, placeRoot, columns, nil); err != nil {
+		return nil, err
+	}
+	if !x.hasParameter() {
+		typ, err := x.typeOf(nil)
+		if err != nil {
+			return nil, err
+		}
+		x.typ = typ
+	}
+	return x, nil
+}
+
+// CheckAggregate checks the expression e over aggregate results, with slot giving the [Slot] of
+// each [stmt.ExprAggregate] node in the order of the text. An [stmt.ExprColumn] is not allowed in
+// e. Type checking and [Program.Bind] work as for [Check], except that each aggregate node reads
+// its slot from the row passed to [Bound.Eval] and refuses a slot of a type that its place does
+// not take, as "aggregate of type text in arithmetic" (with [TypeNull] allowed, as for a NULL
+// argument).
+func CheckAggregate(e stmt.Expression, slot func(stmt.Expression) (Slot, error)) (*Program, error) {
+	if slot == nil {
+		return nil, internalError("CheckAggregate without a slot resolver")
+	}
+	x := &Program{}
+	if _, err := x.add(e, placeRoot, nil, slot); err != nil {
 		return nil, err
 	}
 	if !x.hasParameter() {
@@ -256,8 +291,9 @@ func typeOfColumn(t s4qlpb.Type) Type {
 }
 
 // add the node e, in the place p, and its operands to x, its operands first, with the columns that
-// [Check] resolved by their folded names, and give the index of e in the nodes.
-func (x *Program) add(e stmt.Expression, p place, columns map[string]Column) (int32, error) {
+// [Check] resolved by their folded names (or slot for [CheckAggregate]), and give the index of e in
+// the nodes.
+func (x *Program) add(e stmt.Expression, p place, columns map[string]Column, slot func(stmt.Expression) (Slot, error)) (int32, error) {
 	if p == placeRoot && (e.Kind == stmt.ExprValue || e.Kind == stmt.ExprParameter) {
 		// A literal or a parameter alone is no expression of the pass, and is held to the rules of
 		// arithmetic.
@@ -288,6 +324,9 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column) (in
 		}
 		n.index = e.Parameter - 1
 	case stmt.ExprColumn:
+		if columns == nil {
+			return 0, internalError("a column in an aggregate expression")
+		}
 		c := columns[e.Column.Fold()]
 		n.typ = typeOfColumn(c.Type)
 		switch {
@@ -300,6 +339,26 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column) (in
 			return 0, internalError("a column at position %v", c.Position)
 		}
 		n.index = c.Position
+	case stmt.ExprAggregate:
+		if slot == nil {
+			return 0, internalError("an expression of kind %v", int(e.Kind))
+		}
+		s, err := slot(e)
+		if err != nil {
+			return 0, err
+		}
+		switch {
+		case s.Type < TypeInteger || s.Type > TypeBlob:
+			return 0, internalError("an aggregate slot of type %v", int(s.Type))
+		case s.Type != TypeNull && !p.takes(s.Type):
+			what := fmt.Sprintf("aggregate of type %v %v", s.Type, p)
+			return 0, &stmt.NotSupportedError{What: what, Offset: e.Span.Start}
+		case s.Position < 0:
+			return 0, internalError("an aggregate slot at position %v", s.Position)
+		}
+		n.typ = s.Type
+		n.nullSort = s.nullSort
+		n.index = s.Position
 	case stmt.ExprNegate:
 		operands = 1
 	case stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprConcat:
@@ -331,7 +390,7 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column) (in
 	default:
 		return 0, internalError("an expression of kind %v", int(e.Kind))
 	}
-	if len(e.Operands) != operands {
+	if e.Kind != stmt.ExprAggregate && len(e.Operands) != operands {
 		return 0, internalError("%v with %v operands", e.Kind, len(e.Operands))
 	}
 	if operands > 0 {
@@ -348,21 +407,21 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column) (in
 	operandPlace := placeOf(e.Kind, e.Function)
 	var err error
 	if operands > 0 {
-		if n.left, err = x.add(e.Operands[0], operandPlace, columns); err != nil {
+		if n.left, err = x.add(e.Operands[0], operandPlace, columns, slot); err != nil {
 			return 0, err
 		}
 	}
 	switch {
 	case e.Kind == stmt.ExprIn:
 		for _, o := range e.Operands[1:] {
-			j, err := x.add(o, operandPlace, columns)
+			j, err := x.add(o, operandPlace, columns, slot)
 			if err != nil {
 				return 0, err
 			}
 			n.list = append(n.list, j)
 		}
 	case operands > 1:
-		if n.right, err = x.add(e.Operands[1], operandPlace, columns); err != nil {
+		if n.right, err = x.add(e.Operands[1], operandPlace, columns, slot); err != nil {
 			return 0, err
 		}
 	}
@@ -429,7 +488,7 @@ func (x *Program) typeOf(args []*s4qlpb.Value) (Type, error) {
 		switch n.kind {
 		case stmt.ExprValue:
 			types[i] = n.value.Type()
-		case stmt.ExprColumn:
+		case stmt.ExprColumn, stmt.ExprAggregate:
 			types[i] = n.typ
 		case stmt.ExprParameter:
 			if n.index >= len(args) {
@@ -565,6 +624,8 @@ func (x *Program) sortOf(i int32, types []Type) sort {
 	switch x.nodes[i].kind {
 	case stmt.ExprValue, stmt.ExprParameter:
 		return sortAny
+	case stmt.ExprAggregate:
+		return x.nodes[i].nullSort
 	case stmt.ExprConcat, stmt.ExprCall:
 		return sortText
 	}
@@ -658,6 +719,22 @@ func (b Bound) Type() Type {
 	return b.typ
 }
 
+// Slot of the values of b at position, for use as an aggregate slot in [CheckAggregate].
+func (b Bound) Slot(position int) Slot {
+	s := Slot{Position: position, Type: b.typ}
+	if b.typ == TypeNull && b.x != nil && len(b.x.nodes) > 0 {
+		switch b.x.nodes[len(b.x.nodes)-1].kind {
+		case stmt.ExprValue, stmt.ExprParameter:
+			s.nullSort = sortAny
+		case stmt.ExprConcat, stmt.ExprCall:
+			s.nullSort = sortText
+		default:
+			s.nullSort = sortNumber
+		}
+	}
+	return s
+}
+
 // Eval b on the row, which holds the values of the columns of the table at their positions: its
 // value, which has the [Bound.Type] of b or is NULL, or an [*Error].
 //
@@ -708,7 +785,7 @@ func (b Bound) evalNode(i int32, row []*s4qlpb.Value) (Value, error) {
 	switch n.kind {
 	case stmt.ExprValue:
 		return n.value, nil
-	case stmt.ExprParameter, stmt.ExprColumn:
+	case stmt.ExprParameter, stmt.ExprColumn, stmt.ExprAggregate:
 		p, err := b.leaf(n, row)
 		if err != nil {
 			return Value{}, err
@@ -795,7 +872,7 @@ func (b Bound) hex(n *node, row []*s4qlpb.Value) (Value, error) {
 	var s string
 	var bs []byte
 	switch o := &b.x.nodes[n.left]; o.kind {
-	case stmt.ExprParameter, stmt.ExprColumn:
+	case stmt.ExprParameter, stmt.ExprColumn, stmt.ExprAggregate:
 		p, err := b.leaf(o, row)
 		if err != nil {
 			return Value{}, err
@@ -810,7 +887,7 @@ func (b Bound) hex(n *node, row []*s4qlpb.Value) (Value, error) {
 		default:
 			return Value{}, internalError("a value of kind %v", p.WhichKind())
 		}
-		if o.kind == stmt.ExprColumn && typ != 0 && typ != o.typ {
+		if (o.kind == stmt.ExprColumn || o.kind == stmt.ExprAggregate) && typ != 0 && typ != o.typ {
 			return Value{}, internalError("a value of type %v in a column of type %v", typ, o.typ)
 		}
 	default:
