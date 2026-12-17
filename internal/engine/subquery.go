@@ -870,6 +870,12 @@ func (s *subqueries) ofExists() bool {
 	return slices.ContainsFunc(s.all(), func(in *inner) bool { return in.exists })
 }
 
+// ofAggregate reports whether a statement of the subqueries s has an aggregate scalar subquery;
+// false for nil subqueries.
+func (s *subqueries) ofAggregate() bool {
+	return slices.ContainsFunc(s.all(), func(in *inner) bool { return in.agg != nil })
+}
+
 // truth of b as SQLite gives it: the integer 1 for true, and 0 for false.
 func truth(b bool) *s4qlpb.Value {
 	if b {
@@ -925,13 +931,18 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 		outside := *in.s
 		outside.r = b.how.outside
 		src = &outside
+	} else if in.agg != nil && b.how.aggSubOutside != nil {
+		// The planted bug aggSubqueryOutsideTx: aggregate subqueries read committed state.
+		outside := *in.s
+		outside.r = b.how.aggSubOutside
+		src = &outside
 	}
 	if in.filter != nil {
 		src = &filter{src: src, conditions: in.conditions, limit: b.limit}
 	}
 	if in.agg != nil {
 		// Project after the aggregate so the scalar row limit never truncates its input.
-		src = &resultRows{src: &aggregate{src: src, terms: in.list.aggTerms}, list: in.list}
+		src = &resultRows{src: &aggregate{src: src, terms: in.list.aggTerms, bugs: b.how.bugs}, list: in.list}
 	}
 	read := readOf(in.s.access)
 	before := b.r.rowsRead()
@@ -964,6 +975,10 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 		}
 	}
 	read.rows = b.r.rowsRead() - before
+	if b.how.bugs.aggSubqueryNullZero && in.agg != nil && v.HasNull() && len(in.list.items) == 1 && in.list.items[0].resultClass == classInteger {
+		// The planted bug: NULL result of an integer aggregate subquery treated as 0.
+		v = s4qlpb.Value_builder{Integer: new(int64(0))}.Build()
+	}
 	return v, read, nil
 }
 

@@ -1,9 +1,12 @@
 package engine
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"iter"
 	"slices"
+	"strings"
 
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/s4qlpb"
@@ -309,6 +312,30 @@ type bugs struct {
 	// countBackward makes an aggregate query draw a scan direction like a non-aggregate query instead
 	// of reading forward.
 	countBackward bool
+	// countArgCountsNull makes count(x) count NULL argument values as non-NULL.
+	countArgCountsNull bool
+	// minTakesNull makes min(x) treat NULL as smaller than every non-NULL value instead of skipping it.
+	minTakesNull bool
+	// maxByLength makes max(x) compare text and blob values by byte length first, breaking ties
+	// bytewise.
+	maxByLength bool
+	// maxDropLast makes max(x) leave out the last row when at least one row matched.
+	maxDropLast bool
+	// aggNoCopyWinner makes min(x) and max(x) keep their winning value without cloning it out of a
+	// reused row buffer across rows.
+	aggNoCopyWinner bool
+	// aggExprFromFirst makes expressions over aggregate results evaluate against the first row's
+	// aggregate values instead of the finalized aggregate values when two or more rows matched.
+	aggExprFromFirst bool
+	// aggSubqueryOutsideTx makes an aggregate scalar subquery in a write transaction read committed
+	// state on a fresh reader, missing the transaction's own writes.
+	aggSubqueryOutsideTx bool
+	// aggSubqueryOwnChanges makes an update or delete with an aggregate scalar subquery change rows
+	// one at a time and recompute its subqueries after each change.
+	aggSubqueryOwnChanges bool
+	// aggSubqueryNullZero makes an aggregate scalar subquery of integer class return 0 in place of
+	// NULL.
+	aggSubqueryNullZero bool
 }
 
 // ofText reports whether a bug is planted that needs the text of several statements that
@@ -584,8 +611,11 @@ func zeroOf(t s4qlpb.Type) *s4qlpb.Value {
 // each change, as [filter.again] does, so that the next row is the first that f gives then of those
 // that it did not change: the planted bug ownChanges, in place of [changeRows].
 func changedOneByOne(ctx context.Context, key int, f *filter, change func(key []*s4qlpb.Value) error) (int64, error) {
+	// Cap iterations so an UPDATE that shifts the primary key (e.g. k = k + 1) cannot loop forever
+	// when re-scanning under this planted bug.
+	const maxSteps = 256
 	var done []*s4qlpb.Value
-	for {
+	for len(done) < maxSteps {
 		var next *s4qlpb.Value
 		for row, err := range f.rows(ctx) {
 			if err != nil {
@@ -607,6 +637,7 @@ func changedOneByOne(ctx context.Context, key int, f *filter, change func(key []
 			return int64(len(done)), err
 		}
 	}
+	return int64(len(done)), nil
 }
 
 // reversedOperands of the expression e of a default: e with the two operands of each operation of
@@ -637,4 +668,39 @@ func proposedWithoutDefaults(row []*s4qlpb.Value, defaults []*s4qlpb.Expression)
 		}
 	}
 	return proposed
+}
+
+// compareByLength compares two text or two blob values by byte length first, breaking ties
+// bytewise: the planted bug maxByLength.
+func compareByLength(a, b *s4qlpb.Value) int {
+	if a.HasText() {
+		ta, tb := a.GetText(), b.GetText()
+		if c := cmp.Compare(len(ta), len(tb)); c != 0 {
+			return c
+		}
+		return strings.Compare(ta, tb)
+	}
+	ba, bb := a.GetBlob(), b.GetBlob()
+	if c := cmp.Compare(len(ba), len(bb)); c != 0 {
+		return c
+	}
+	return bytes.Compare(ba, bb)
+}
+
+// overwriteValue copies src into dst in place, reusing *blobBuf for blobs, to model a row buffer
+// reused across scan iterations for the planted bug aggNoCopyWinner.
+func overwriteValue(dst, src *s4qlpb.Value, blobBuf *[]byte) {
+	switch src.WhichKind() {
+	case s4qlpb.Value_Integer_case:
+		dst.SetInteger(src.GetInteger())
+	case s4qlpb.Value_Real_case:
+		dst.SetReal(src.GetReal())
+	case s4qlpb.Value_Text_case:
+		dst.SetText(src.GetText())
+	case s4qlpb.Value_Blob_case:
+		*blobBuf = append((*blobBuf)[:0], src.GetBlob()...)
+		dst.SetBlob(*blobBuf)
+	case s4qlpb.Value_Null_case:
+		dst.SetNull(&s4qlpb.Null{})
+	}
 }

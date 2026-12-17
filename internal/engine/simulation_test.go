@@ -1089,8 +1089,14 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 		a.state, a.reason = failed, "canceled"
 	default:
 		a.state = failed
+		prefix := ""
+		if tx != nil && !tx.readOnly {
+			if s, _ := stmt.Check(a.src); hasAggregateSubquery(s) {
+				prefix = "aggregate subquery in a write transaction: "
+			}
+		}
 		r.mu.Unlock()
-		r.violate(ctx, "statement %v, %q: %v", a.id, a.src, err)
+		r.violate(ctx, "%vstatement %v, %q: %v", prefix, a.id, a.src, err)
 		r.mu.Lock()
 	}
 	r.world.Trace(ctx, "statement %v ends as %v: %v", a.id, a.state, err)
@@ -2736,8 +2742,13 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 			s, _ := stmt.Check(a.src)
 			listed := s != nil && listedStatement(s)
 			aggWritePrefix := ""
-			if sel, ok := s.(*stmt.Select); ok && sel.HasAggregate() && !tx.readOnly {
-				aggWritePrefix = "aggregate query in a write transaction: "
+			if !tx.readOnly {
+				if hasAggregateSubquery(s) {
+					aggWritePrefix += "aggregate subquery in a write transaction: "
+				}
+				if sel, ok := s.(*stmt.Select); ok && sel.HasAggregate() {
+					aggWritePrefix += "aggregate query in a write transaction: "
+				}
 			}
 			if listed && (a.typeRefused || a.answer.err == evaluationError) {
 				// A statement of the select list that was refused or failed did nothing, and the
@@ -2848,7 +2859,7 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 			}
 			if s, _ := stmt.Check(a.src); a.state == succeeded && (isChange(s) || isUpsert(s)) {
 				if want.err == "" && a.changes != changes {
-					r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v, changes %v rows in SQLite, and its caller was told %v", a.id, a.src, tx.id, kind, at, changes, a.changes)
+					r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v: %vchanges %v rows in SQLite, and its caller was told %v", a.id, a.src, tx.id, kind, at, aggWritePrefix, changes, a.changes)
 				}
 				r.event(map[bool]string{false: "updates and deletes in a transaction whose count of changes is compared with SQLite", true: "upserts in a transaction whose count of changes is compared with SQLite"}[isUpsert(s)])
 				if want.err == "" && hasAggregateSubquery(s) {
@@ -4678,21 +4689,37 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The bugs of count(*), on the profile aggregates in the hammer environment, judged by the
 		// rules of the select list (run.listed), of 1,000 seeds on 2026-12-16.
 		//
-		// Counting before the WHERE filter: 899 seeds, 864 of them by the count, and the others by a
-		// filter evaluation error that the skipped filter never raised.
-		{"countBeforeFilter", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "by the rules of order the first failure is"}},
-		// Leaving out the last row when at least one row matched: 936 seeds, all by their own
-		// violation.
-		{"countDropLast", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order"}},
-		// Yielding no row over an empty input: 997 seeds, all by their own violation.
-		{"countNoEmptyRow", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order"}},
-		// Reading committed state in a write transaction, missing the transaction's own writes: 713
-		// seeds, 340 of them by the count, and the others by uncommitted tables, indexes, or subquery
-		// rows.
+		// Counting before the WHERE filter.
+		{"countBeforeFilter", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "by the rules of order the first failure is", "by the rules of order the select fails nowhere"}},
+		// Leaving out the last row when at least one row matched.
+		{"countDropLast", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "and the rules ", "by the rules subquery ", "the engine computed no scalar subquery"}},
+		// Yielding no row over an empty input.
+		{"countNoEmptyRow", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules ", "by the rules of order the first failure is", "by the rules subquery "}},
+		// Reading committed state in a write transaction, missing the transaction's own writes.
 		{"countOutsideTx", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "aggregate query in a write transaction: gives ", "the engine reports no access of a query that failed on no subquery", "and the model chooses ", ", and the engine computes ", "the engine computed no scalar subquery", "aggregate query in a write transaction: succeeds, and SQLite gives", "by the rules of order the select fails nowhere", "by the rules of order the first failure is"}},
-		// Drawing a backward scan direction for an aggregate query: 993 seeds, all by their own
-		// violation.
+		// Drawing a backward scan direction for an aggregate query.
 		{"countBackward", hammerWorkload, "hammer", stmttest.Aggregates, []string{"the engine ran an aggregate query backward"}},
+		// The bugs of count(x), min(x), max(x), expressions over aggregates, and aggregate scalar
+		// subqueries, on the profile aggregates in the hammer environment.
+		//
+		// count(x) counting NULL argument values as non-NULL.
+		{"countArgCountsNull", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules ", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "by the rules subquery ", "and by the rules it fails", "the engine computed no scalar subquery"}},
+		// min(x) treating NULL as smaller than every non-NULL value.
+		{"minTakesNull", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules ", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "by the rules subquery ", "the engine computed no scalar subquery"}},
+		// max(x) comparing text and blobs by byte length first.
+		{"maxByLength", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules ", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "by the rules subquery ", "the engine computed no scalar subquery"}},
+		// max(x) leaving out the last passing row.
+		{"maxDropLast", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules ", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "by the rules subquery ", "the engine computed no scalar subquery"}},
+		// min(x)/max(x) keeping a winning value without copying it out of a reused row buffer.
+		{"aggNoCopyWinner", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules ", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "by the rules subquery ", "and by the rules it fails", "the engine computed no scalar subquery"}},
+		// Expressions over aggregate results computed from the first row's aggregate values.
+		{"aggExprFromFirst", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules ", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "by the rules subquery ", "and by the rules it fails", "and the error is at no operator of the statement", "the engine computed no scalar subquery"}},
+		// Aggregate scalar subqueries in a write transaction reading committed state on a fresh reader.
+		{"aggSubqueryOutsideTx", hammerWorkload, "hammer", stmttest.Aggregates, []string{"the engine computes ", "the engine computed no scalar subquery", "by the rules subquery ", ": gives ", ": succeeds, and SQLite gives", "and the rules, in their order", "and the error is at no operator of the statement", "changes ", "the storage core refused a call that the engine had checked"}},
+		// UPDATE or DELETE with an aggregate scalar subquery recomputing its subqueries after each changed row.
+		{"aggSubqueryOwnChanges", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows in SQLite, and its caller was told", "for its key after the statements of the commit", "for it after the statements of the commit", "is in no commit, and changes", "gives the rows of RETURNING", ", and in SQLite", "the replay of the log holds", "fails in SQLite", "the engine computes ", "by the rules subquery "}},
+		// Integer aggregate scalar subquery returning 0 in place of NULL.
+		{"aggSubqueryNullZero", hammerWorkload, "hammer", stmttest.Aggregates, []string{"the engine computes 0 for subquery "}},
 	}
 	// wider holds the least number of seeds that the run takes for a bug that its profile finds too
 	// rarely for the first 100: tiesForward is found by its own violation in the
@@ -4700,7 +4727,14 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	wider := map[string]uint64{"tiesForward": 200}
 	// must holds a substring that every accepted violation of a bug must contain, keeping its finds
 	// scoped to what the bug can affect.
-	must := map[string]string{"countOutsideTx": "aggregate query in a write transaction: "}
+	must := map[string]string{
+		"countOutsideTx":       "aggregate query in a write transaction: ",
+		"aggSubqueryOutsideTx": "aggregate subquery in a write transaction: ",
+	}
+	aggNameRe := regexp.MustCompile(`(?i)(?:\b|")(?:count|min|max)"?(?:\s|/\*[^*]*\*/|--[^\n]*\n)*\(`)
+	namesAggregate := func(v string) bool {
+		return strings.Contains(v, "aggregate ") || aggNameRe.MatchString(v)
+	}
 	shard := testshard.Get(t)
 	for i, b := range bugs {
 		if !shard.Holds(i) {
@@ -4712,9 +4746,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			w.bugs = []string{bug}
 			scope := must[bug]
 			// own is the number of seeds that find the bug by its own violation.
-			found, own, seeds := 0, 0, uint64(0)
+			found, own, namedAgg, seeds := 0, 0, 0, uint64(0)
 			limit := max(limit, wider[bug])
-			for k := uint64(0); k < limit && (own < 2 || os.Getenv("S4QL_ENGINE_SIM_SEEDS") != ""); k++ {
+			for k := uint64(0); k < limit && (own < 2 || b.profile == stmttest.Aggregates && namedAgg < 2 || os.Getenv("S4QL_ENGINE_SIM_SEEDS") != ""); k++ {
 				seed := b.profile.Seed(k)
 				seeds++
 				if v := simulate(t, seed, w).violations(); len(v) > 0 {
@@ -4730,6 +4764,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 					if slices.ContainsFunc(v, func(v string) bool { return strings.Contains(v, scope) && strings.Contains(v, b.finds[0]) }) {
 						own++
 					}
+					if slices.ContainsFunc(v, func(v string) bool { return strings.Contains(v, scope) && namesAggregate(v) }) {
+						namedAgg++
+					}
 					if v := simulate(t, seed, b.w).violations(); len(v) > 0 {
 						t.Fatalf("seed %v finds something without the bug: %v\nreplay it with: %v", seed, v, replayCommand(seed, "-workload", b.replay))
 					}
@@ -4737,6 +4774,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			}
 			t.Logf("%v of %v seeds of the profile %v find the bug, %v of them by %q", found, seeds, b.profile.Name, own, b.finds[0])
 			is.True(t, own >= 2, fmt.Sprintf("the bug is found by %q too rarely", b.finds[0]))
+			if b.profile == stmttest.Aggregates {
+				is.True(t, namedAgg >= 2, fmt.Sprintf("the bug is found by fewer than two detections naming an aggregate (%v)", namedAgg))
+			}
 		})
 	}
 }

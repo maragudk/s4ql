@@ -171,3 +171,52 @@ Extend the `aggregates` workload profile in `/internal/sql/stmt/stmttest`, harde
 ### What didn't work
 
 - The first run of the 1,000+ statement combinatorial search caught `update t set i = 1 where i < (select max(a) as m from u where m is not null) returning nope` returning `no such column: nope` instead of refusing `alias in WHERE` before `buildReturning` (SQLite returns `misuse of aggregate: max()`). Adding `hasAggregateWhereAlias()` before `widths` and `buildReturning` fixed it.
+
+## Step 4: Planted bugs for `count(x)`, `min`, `max`, expressions over aggregates, and aggregate scalar subqueries
+
+### What changed
+
+- Added nine new planted bugs to `/internal/engine/bugs.go` (exported through `export_test.go`) and wired them into `access.go`, `operator.go`, `results.go`, `subquery.go`, and `tx.go` (zero behaviour change when `bugs == bugs{}`):
+  1. `countArgCountsNull`: `count(x)` counts `NULL` argument values as non-NULL.
+  2. `minTakesNull`: `min(x)` treats `NULL` as smaller than every non-NULL value.
+  3. `maxByLength`: `max(x)` compares text and blobs by byte length before lexicographic/byte order.
+  4. `maxDropLast`: `max(x)` leaves out the last passing row (tracks previous winner and emits it when ≥2 non-NULL rows match, or `NULL` when 1 row matches).
+  5. `aggNoCopyWinner`: `min(x)`/`max(x)` keeps a winning value without copying it out of a reused row scratch buffer (mutating the shared buffer on each subsequent row).
+  6. `aggExprFromFirst`: expressions over aggregate results evaluate against row 1's aggregate values whenever ≥2 rows pass.
+  7. `aggSubqueryOutsideTx`: aggregate scalar subqueries in a write transaction read committed state on a fresh reader instead of the transaction's uncommitted state.
+  8. `aggSubqueryOwnChanges`: `UPDATE`/`DELETE` with an aggregate scalar subquery recomputes its subqueries after each changed row through `changedOneByOne`.
+  9. `aggSubqueryNullZero`: an integer aggregate scalar subquery returns `0` in place of `NULL`.
+- Capped `changedOneByOne` (`bugs.go`) at 256 iterations so an `UPDATE` shifting the primary key (e.g. `k = k + 1`) under `aggSubqueryOwnChanges` cannot loop forever when re-scanning.
+- Registered all nine bugs in `TestSimulation_plantedBugs` (`/internal/engine/simulation_test.go`) on `stmttest.Aggregates` in `hammer`, added `must["aggSubqueryOutsideTx"] = "aggregate subquery in a write transaction: "`, and added `namesAggregate` requiring at least two detections per `stmttest.Aggregates` bug whose violation names an aggregate.
+
+### Why
+
+- Each planted bug targets a distinct failure mode of step 3: NULL handling in `count(x)` and `min(x)`, text/blob ordering in `max(x)`, off-by-one row dropping, winner buffer aliasing, two-phase outer expression evaluation, write-transaction visibility for aggregate scalar subqueries, snapshot isolation during `UPDATE`/`DELETE`, and empty-result `NULL` vs `0` handling.
+- Scoped `aggSubqueryOutsideTx` with `must` (and prefixed internal core errors on write-tx aggregate-subquery statements) so every accepted violation comes from an aggregate subquery in a write transaction, matching `countOutsideTx`.
+
+### What worked
+
+- All 14 aggregate planted bugs (5 existing `count(*)` + 9 new) pass at CI seed count in 12.51s and across all 1,000 seeds (`S4QL_ENGINE_SIM_SEEDS=1000`) with 0 findings without the bug:
+  - `countBeforeFilter`: 760/1,000 (615 own, 136.41s)
+  - `countDropLast`: 763/1,000 (726 own, 144.18s)
+  - `countNoEmptyRow`: 975/1,000 (964 own, 161.31s)
+  - `countOutsideTx`: 614/1,000 (286 own, 135.21s)
+  - `countBackward`: 960/1,000 (960 own, 161.29s)
+  - `countArgCountsNull`: 345/1,000 (298 own, 113.13s)
+  - `minTakesNull`: 279/1,000 (198 own, 107.95s)
+  - `maxByLength`: 183/1,000 (102 own)
+  - `maxDropLast`: 622/1,000 (442 own)
+  - `aggNoCopyWinner`: 666/1,000 (466 own, 129.83s)
+  - `aggExprFromFirst`: 648/1,000 (562 own, 125.10s)
+  - `aggSubqueryOutsideTx`: 214/1,000 (131 own, 91.91s)
+  - `aggSubqueryOwnChanges`: 120/1,000 (43 own, 87.53s)
+  - `aggSubqueryNullZero`: 311/1,000 (311 own, 104.71s)
+
+### What didn't work
+
+- On the first 1,000-seed run of `aggSubqueryOwnChanges`, an `UPDATE` shifting the primary key (`k = k + 1`) caused `changedOneByOne` to loop indefinitely because each newly written key was absent from `done`. Capping `changedOneByOne` at 256 steps fixed the hang immediately (87.53s for 1,000 seeds).
+- Widened symptom lists only for exact planted-bug symptoms verified in the 1,000-seed run: `"and by the rules it fails"` on `countArgCountsNull`, `aggNoCopyWinner`, and `aggExprFromFirst` (wrong aggregate subquery result suppressing a division-by-zero or overflow), and `"and the error is at no operator of the statement"` on `aggExprFromFirst` (seed 9299) and `aggSubqueryOutsideTx` (seed 7251) where a wrong subquery count of 0 triggered division by zero inside an `UPDATE` aggregate scalar subquery that should have succeeded.
+
+### Future work
+
+- Part 5: shard `simulation-engine` in `.github/workflows/nightly.yml`, check `.github/workflows/ci.yml`, update docs (`docs/todo/aggregates.md`, `docs/todo/generated-workload.md`, `docs/roadmap.md`, `internal/sql/stmt/stmttest/README.md`, `internal/engine/README.md`), run 3-family competing code review, and run full validation including nightly-size `TestDifferential` and `TestSimulation`.
