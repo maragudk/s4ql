@@ -41,7 +41,7 @@ As of 2026-12-17:
   - Storage: a database is a log of commits in S3, with a local SQLite cache. One instance at a time holds a lease on it. Commits, recovery after a crash, and replay of the log work.
   - Observability: structured log events through `log/slog`, and, if the caller passes a tracer provider in the options, OpenTelemetry spans for statements, transactions, commits, the lease, and each request to S3.
 - **How it is checked:** against SQLite with generated statements, in the engine and through `database/sql`, in a deterministic simulation with planted bugs, and with mutation testing and fuzzing. The storage is also tested against a real S3-compatible bucket in CI.
-- **Not built:** `or`, other functions and operators in a `where`, arithmetic and text in `returning` and `values`, the other aggregates (`sum`, `avg`) and an aggregate as a subquery, `offset`, more than one row per `insert`, and a statement while rows of the same transaction are open.
+- **Not built:** `or`, other functions and operators in a `where`, arithmetic and text in `returning` and `values`, the other aggregates (`sum`, `avg`), `offset`, more than one row per `insert`, and a statement while rows of the same transaction are open.
 - **Next:** what is decided next is in the [roadmap](docs/roadmap.md#at-a-glance) by area: more operators and functions, and expressions in more places, the other aggregates, then `group by` with `having`, joining, and a limit on the memory of an operator.
 
 The roadmap by area, and the slices that were built with how each is checked, are in [docs/roadmap.md](docs/roadmap.md). What is open in detail is in [docs/todo.md](docs/todo.md).
