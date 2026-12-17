@@ -120,13 +120,17 @@ func newSubqueries(qs []*Query) *subqueries {
 		in.project = p
 		n := p.Source
 		if a, ok := n.(*Aggregate); ok {
+			if len(a.Aggregates) == 0 || len(p.Results) != 1 {
+				panic(fmt.Sprintf("engine: invalid aggregate subquery (terms %v, results %v)", len(a.Aggregates), len(p.Results)))
+			}
 			in.agg, n = a, a.Source
-		}
-		if l, ok := n.(*Limit); ok {
-			in.limit, n = l, l.Source
-		}
-		if o, ok := n.(*Order); ok {
-			in.order, n = o, o.Source
+		} else {
+			if l, ok := n.(*Limit); ok {
+				in.limit, n = l, l.Source
+			}
+			if o, ok := n.(*Order); ok {
+				in.order, n = o, o.Source
+			}
 		}
 		if f, ok := n.(*Filter); ok {
 			in.filter, n = f, f.Source
@@ -443,8 +447,8 @@ func (s *subqueries) aggregateMisuse(f *Filter) error {
 }
 
 // lengths of the values of the subquery sub of the statement of the build b, where the statement
-// checks the length of the value of its condition: those of its conditions, in the order of the text,
-// and then its argument of LIMIT, as a select checks them.
+// checks the length of the value of its condition: the aggregate result expression,
+// the conditions in text order, and the argument of LIMIT, as applicable.
 func (s *subqueries) lengths(b build, sub *Subquery) error {
 	in, err := s.at(sub, nil)
 	if err != nil {
