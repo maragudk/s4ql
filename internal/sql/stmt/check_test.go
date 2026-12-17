@@ -361,6 +361,16 @@ func FuzzCheck(f *testing.F) {
 			f.Add(sql)
 		}
 	}
+	for _, src := range []string{
+		"select k from t where (select count(*) from u) > k",
+		"select max(k) from t where a = (select max(b) + min(c) as m from u where k > ?)",
+		"update t set k = ? where a = (select min(lower(s)) from u where b = ?)",
+		"delete from t where k < (select count(k) from t where b = ?)",
+		"select * from t where k = (select count(*) from u where max(b) = 1)",
+		"select * from t where k = (select min(count(*)) from u)",
+	} {
+		f.Add(src)
+	}
 	for _, c := range checkCases {
 		f.Add(c.src)
 	}
@@ -1417,7 +1427,12 @@ var checkCases = []checkCase{
 	{name: "randomblob of min of text", src: "select randomblob(min('a')) from t", err: "s4ql: not supported: text as the length of randomblob (at offset 18)"},
 	{name: "count(*) in parentheses", src: "select (count(*)) from t", err: "s4ql: not supported: parentheses (at offset 7)"},
 	{name: "min(a) in parentheses", src: "select (min(a)) from t", err: "s4ql: not supported: parentheses (at offset 7)"},
-	{name: "count(*) in a scalar subquery", src: "select k from t where a = (select count(*) from u)", err: "s4ql: not supported: result column other than a column or * (at offset 34)"},
+	{name: "count(*) in a scalar subquery", src: "select k from t where a = (select count(*) from u)",
+		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 50}, Table: name("t", "t", 14), Columns: []stmt.Name{name("k", "k", 7)}, Where: []stmt.Condition{cond(name("a", "a", 22), stmt.OpEqual, sub(1, 26, 50))},
+			Subqueries: []stmt.Select{{Span: stmt.Span{Start: 27, End: 49}, Table: name("u", "u", 48), Results: []stmt.ResultColumn{{Value: ex(ecount(name("count", "count", 34), 34, 42), 34, 42), Text: "count(*)"}}}}}},
+	{name: "a comparison between an aggregate subquery and a literal", src: "select * from t where (select count(*) from u) > 0", err: "s4ql: not supported: value compared with a value (at offset 49)"},
+	{name: "a limit on an aggregate subquery", src: "select * from t where k = (select max(k) from u limit 1)", err: "s4ql: not supported: LIMIT with an aggregate (at offset 48)"},
+	{name: "an order on an aggregate subquery", src: "select * from t where k = (select min(k) from u order by k)", err: "s4ql: not supported: ORDER BY with an aggregate (at offset 48)"},
 	{name: "count(*) in EXISTS", src: "select k from t where exists (select count(*) from u)", err: "s4ql: not supported: aggregate in a subquery (at offset 37)"},
 	{name: "min(a) in EXISTS", src: "select k from t where exists (select min(a) from u)", err: "s4ql: not supported: aggregate in a subquery (at offset 37)"},
 	{name: "count(*) in EXISTS in select list", src: "select exists (select count(*) from u) from t", err: "s4ql: not supported: aggregate in a subquery (at offset 22)"},
@@ -2567,7 +2582,7 @@ var checkCases = []checkCase{
 	{name: "a subquery of two columns", src: "select * from t where k = (select k, x from u)", err: "s4ql: not supported: subquery of more than one column (at offset 37)"},
 	{name: "a subquery of * and a column", src: "select * from t where k = (select *, k from u)", err: "s4ql: not supported: * and another result column (at offset 34)"},
 	{name: "a subquery of a column and *", src: "select * from t where k = (select k, * from u)", err: "s4ql: not supported: subquery of more than one column (at offset 37)"},
-	{name: "a subquery of a function", src: "select * from t where k = (select max(k) from u)", err: "s4ql: not supported: result column other than a column or * (at offset 34)"},
+	{name: "a subquery of a scalar function", src: "select * from t where k = (select lower(k) from u)", err: "s4ql: not supported: result column other than a column or * (at offset 34)"},
 	{name: "a subquery after a minus sign", src: "select * from t where k = -(select k from u)", err: "s4ql: not supported: subquery after a sign (at offset 27)"},
 	{name: "a subquery after a plus sign", src: "select * from t where k = +(select k from u)", err: "s4ql: not supported: + sign (at offset 26)"},
 	{name: "a subquery before is null", src: "select * from t where (select k from u) is null", err: "s4ql: not supported: value before IS (at offset 22)"},
@@ -4865,6 +4880,7 @@ func TestCheck(t *testing.T) {
 		for _, c := range []struct {
 			name, src, marker string
 		}{
+			{"1000 in SELECT plus 1 in an aggregate subquery", repeatList(1000, func(int) string { return "min(1)" }) + " where k = (select max(a) from u)", "max(a)"},
 			{"1001 identical in SELECT", repeatList(1001, func(int) string { return "min(1)" }), ""},
 			{"1001 distinct in SELECT", repeatList(1001, func(i int) string { return fmt.Sprintf("min(%d)", i) }), "min(1000)"},
 			{"1000 in SELECT plus 1 in WHERE", repeatList(1000, func(int) string { return "min(1)" }) + " where max(k) = 1", "max(k)"},

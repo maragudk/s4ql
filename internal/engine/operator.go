@@ -1592,7 +1592,7 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 			b.agg = agg
 		}
 		if n.Results != nil {
-			list, err := newResultList(ctx, b, n, src.(*scan).table)
+			list, err := newResultList(ctx, b, n, src.(*scan).table, nil)
 			if err != nil {
 				return nil, err
 			}
@@ -1698,6 +1698,9 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		if err := aggregateInFilter(f); err != nil {
 			return nil, err
 		}
+	}
+	if err := b.subs.aggregateMisuse(f); err != nil {
+		return nil, err
 	}
 	if b.list != nil {
 		if err := b.list.valueLengths(b); err != nil {
@@ -1823,16 +1826,18 @@ func (b build) conditions(ctx context.Context, f *Filter, src source) (*scan, []
 // For the conditions of a select whose select list has aliases, a name that t does not have and that
 // is an alias is taken as SQLite takes it, and refused later, as [resultList.lookup] says.
 //
-// For the conditions of a subquery, outer is the table of the statement, and a column that t does not
-// have and outer has is correlated: SQLite takes it for the column of outer, so the walk goes on, and
+// A subquery looks up names in its own table and aliases before looking in outer.
+// A name resolved in outer is correlated. SQLite takes it, so the walk goes on, and
 // the subqueries refuse the statement once SQLite would have given every error of its names, as
-// [subqueries.uncorrelated] says. Its position is -1. For the conditions of the statement outer is
+// [build.refusedNames] says. Its position is -1. For the conditions of the statement outer is
 // nil.
 func (b build) walk(ctx context.Context, f *Filter, t, outer *s4qlpb.CreateTable) ([]condition, error) {
 	of := columnPositions(t)
 	return b.walkConditions(ctx, f.Conditions, outer, func(name stmt.Name, allowAgg bool) (int, error) {
-		if outer == nil && b.list != nil {
-			return b.list.lookup(of, name, allowAgg)
+		if b.list != nil {
+			if _, alias := b.list.aliases[name.Fold()]; outer == nil || alias {
+				return b.list.lookup(of, name, allowAgg)
+			}
 		}
 		if position, ok := b.subs.lookup(of, outer, name); ok {
 			return position, nil
@@ -1841,18 +1846,25 @@ func (b build) walk(ctx context.Context, f *Filter, t, outer *s4qlpb.CreateTable
 	})
 }
 
-// refusedNames refuses a name that SQLite takes and s4ql does not, once SQLite would have given every
-// error of the names of the statement: "not supported" at the first, in the order of the text, of an
-// alias in the WHERE, as [resultList.lookup] records it, and a correlated name of a subquery, as
-// [subqueries.uncorrelated] refuses it.
+// refusedNames refuses the first alias in WHERE or correlated name in text
+// order, once SQLite has resolved the names of the statement.
 func (b build) refusedNames() error {
-	if b.list != nil && b.list.inWhere != nil {
-		alias := b.list.inWhere
-		if b.subs == nil || b.subs.correlated == nil || alias.Offset < b.subs.correlated.Offset {
-			return &stmt.NotSupportedError{What: "alias in WHERE", Offset: alias.Offset}
+	var alias *stmt.Name
+	if b.list != nil {
+		alias = b.list.inWhere
+	}
+	for _, in := range b.subs.all() {
+		if in.list != nil && in.list.inWhere != nil && (alias == nil || in.list.inWhere.Offset < alias.Offset) {
+			alias = in.list.inWhere
 		}
 	}
-	return b.subs.uncorrelated()
+	if alias != nil && (b.subs == nil || b.subs.correlated == nil || alias.Offset < b.subs.correlated.Offset) {
+		return &stmt.NotSupportedError{What: "alias in WHERE", Offset: alias.Offset}
+	}
+	if b.subs != nil && b.subs.correlated != nil {
+		return &stmt.NotSupportedError{What: "correlated subquery", Offset: b.subs.correlated.Offset}
+	}
+	return nil
 }
 
 // walkConditions resolves the column names of where in SQLite's order using lookup, returning the
@@ -1868,7 +1880,7 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 			_, err := lookup(name, allowAgg)
 			return err
 		},
-		allowAgg: b.agg != nil && outer == nil,
+		allowAgg: b.agg != nil,
 	}
 	for i, c := range where {
 		// A condition that tests an expression has no column of its own: its names are those of the
@@ -2833,6 +2845,9 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 		if _, conditions, err = b.conditions(ctx, f, s); err != nil {
 			return nil, err
 		}
+		if err := b.subs.aggregateMisuse(f); err != nil {
+			return nil, err
+		}
 		if err := b.subs.widths(f); err != nil {
 			return nil, err
 		}
@@ -2841,7 +2856,7 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 	if err != nil {
 		return nil, err
 	}
-	if err := b.subs.uncorrelated(); err != nil {
+	if err := b.refusedNames(); err != nil {
 		return nil, err
 	}
 	u, err := b.newUpdate(w, t, int(key[0]), positions, set, ret)

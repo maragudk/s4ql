@@ -50,6 +50,8 @@ type recognizer struct {
 	// EXISTS, whose select list is any that a select takes, and inResult whether it reads a result
 	// column of a select list, where a condition gives a value, as [recognizer.result] says.
 	exists, inResult bool
+	// scalarAggregate permits aggregates and a result alias in this scalar subquery only.
+	scalarAggregate bool
 	// parentheses of an expression that the recognizer reads, which are open at the next token.
 	parentheses int
 	// doUpdate reports whether the recognizer reads the DO UPDATE of an ON CONFLICT clause, where a
@@ -862,8 +864,7 @@ func (r *recognizer) selectCmd(c *ast.SelectCmd) *Select {
 }
 
 // selectOf sel: a select as [recognizer.selectCmd] reads it, or the select of a subquery, which has
-// a FROM, and one result column, a column or *, as [recognizer.resultColumn] reads it, or, for
-// EXISTS, a select list as [recognizer.selectList] reads it. It gives the select with its span from
+// a FROM and one result column, or, for EXISTS, a full select list. It gives the select with its span from
 // its SELECT to the end of its last token, and its height as SQLite counts it for a subquery: that of
 // its deepest expression, of the select list, a WHERE, or a LIMIT, which is 2, or a column, which is
 // 1.
@@ -880,7 +881,18 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	height := 1
 	exists := r.exists
 	r.exists = false
-	if r.inner.Present() && !exists {
+	if r.inner.Present() {
+		// An inner SELECT has its own aggregate scope, but shares the statement's
+		// counts of parameters and aggregate calls.
+		outerWhere, outerSeen := r.inAggWhere, r.whereAggSeen
+		r.inAggWhere, r.whereAggSeen = false, false
+		defer func() {
+			r.inAggWhere, r.whereAggSeen = outerWhere, outerSeen
+			r.scalarAggregate = false
+		}()
+		r.scalarAggregate = !exists && !r.inDefault && len(core.Columns) == 1 && aggregateResult(core.Columns[0].Expr)
+	}
+	if r.inner.Present() && !exists && !r.scalarAggregate {
 		for i, rc := range core.Columns {
 			if i > 0 {
 				r.take(core.Commas[i-1])
@@ -916,6 +928,7 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	s := &Select{Table: r.tableName(source.Name), Columns: columns, Results: results}
 	if core.Where != nil {
 		if r.inner.Present() {
+			r.inAggWhere = s.HasAggregate()
 			var where int
 			s.Where, where = r.where(core.Where)
 			height = max(height, where)
@@ -945,6 +958,22 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	}
 	s.Span = Span{Start: start, End: r.tokens[r.next-1].End()}
 	return s, height
+}
+
+// aggregateResult reports whether e needs the aggregate select-list rules
+// instead of the scalar subquery's ordinary column or star rules.
+func aggregateResult(e ast.Expr) bool {
+	found := false
+	ast.Walk(e, func(n ast.Node) bool {
+		switch c := n.(type) {
+		case *ast.Subquery, *ast.Exists:
+			return false
+		case *ast.FuncCall:
+			found = found || isAggregateName(asciiLower(dequote(c.Name)), len(c.Args))
+		}
+		return !found
+	})
+	return found
 }
 
 // withoutFrom: the select of core without FROM, a statement and no subquery, whose select list the
@@ -2013,7 +2042,7 @@ func (r *recognizer) aggregate(c *ast.FuncCall, deep string, p place) (Expressio
 	}
 	plain := !c.Distinct.Present() && c.OrderBy == nil && c.Filter == nil && c.Over == nil && (c.Star.Present() || len(c.Args) == 1)
 	if plain {
-		if r.inner.Present() {
+		if r.inner.Present() && !r.scalarAggregate {
 			r.reject("aggregate in a subquery")
 		}
 		if lower == "count" {
@@ -2327,7 +2356,7 @@ func (r *recognizer) resultColumn(rc *ast.ResultColumn, n int, before []Name) []
 	return append(before, r.name(ref.Column))
 }
 
-// selectList of a select that is no subquery, or of the subquery of EXISTS: one or more result
+// selectList of a select, including an aggregate scalar subquery or EXISTS: one or more result
 // columns, separated by commas, each as [recognizer.result] reads it, in any mix and number. It gives
 // the names of a list of * alone or of columns alone without an alias, as [Select.Columns] holds
 // them, and any other list as [Select.Results] holds it, and the height of its deepest result column
@@ -2525,7 +2554,7 @@ func (r *recognizer) result(rc *ast.ResultColumn) (ResultColumn, int) {
 		if !rc.As.Present() && r.isNext(rc.Alias) {
 			r.reject("alias without AS")
 		}
-		if r.inner.Present() {
+		if r.inner.Present() && !r.scalarAggregate {
 			// The select list of the subquery of EXISTS: SQLite takes the alias for its result column in
 			// the WHERE and the ORDER BY of the subquery, as a name of its own there.
 			r.reject("alias in a subquery")

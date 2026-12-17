@@ -131,7 +131,7 @@ func (b build) withoutTable(ctx context.Context, n *Project, v *Values) (source,
 		return nil, internalError("a projection of no columns")
 	}
 	none := &s4qlpb.CreateTable{}
-	list, err := newResultList(ctx, b, n, none)
+	list, err := newResultList(ctx, b, n, none, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -217,13 +217,15 @@ type resultAlias struct {
 // build computes. key is the position in a row of a [sortRows] of the value of the item, which the
 // sort computes, or -1.
 type resultItem struct {
-	position   int
-	plain      Expr
-	value      *s4qlpb.Value
-	arithmetic *Arithmetic
-	bound      *expr.Bound
-	exists     *inner
-	key        int
+	position int
+	// resultClass of the bound aggregate expression.
+	resultClass class
+	plain       Expr
+	value       *s4qlpb.Value
+	arithmetic  *Arithmetic
+	bound       *expr.Bound
+	exists      *inner
+	key         int
 }
 
 // newResultList of the select list of p, on the table t, in the transaction of the build b: SQLite's
@@ -233,13 +235,14 @@ type resultItem struct {
 // column alone has the name of the column in the table, and its declared type; a column with an
 // alias has the alias as its name, and a value without one its [ResultColumn.Text], with no declared
 // type. The aliases of the list are not known to the subqueries of EXISTS in it, as SQLite does not
-// take them there.
-func newResultList(ctx context.Context, b build, p *Project, t *s4qlpb.CreateTable) (*resultList, error) {
+// take them there. For an aggregate scalar subquery, a name missing from t
+// can refer to outer. [build.refusedNames] rejects such correlations.
+func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.CreateTable) (*resultList, error) {
 	of := columnPositions(t)
 	columns := tableColumns(t)
 	r := &resultList{results: p.Results, aliases: map[string]resultAlias{}, bugs: b.how.bugs}
 	found := func(name stmt.Name) bool {
-		_, ok := of[name.Fold()]
+		_, ok := b.subs.lookup(of, outer, name)
 		return ok
 	}
 	for _, c := range p.Results {
@@ -583,6 +586,7 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 				return err
 			}
 			it.position = s.Position
+			it.resultClass = boundClass(e, s.Type)
 			continue
 		}
 		if r.bugs.notNullIsNull && e.Kind == stmt.ExprIsNull {
@@ -594,6 +598,7 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			return err
 		}
 		it.bound = bound
+		it.resultClass = expressionClass(e, bound)
 	}
 	for i := range agg.Aggregates {
 		if _, err := ensure(i); err != nil {

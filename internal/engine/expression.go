@@ -281,7 +281,12 @@ func columnClass(typ s4qlpb.Type) class {
 // for text, which never meets a number, and classNumber for arithmetic, which never meets text or a
 // blob. A column alone has the class of its column.
 func expressionClass(e stmt.Expression, b *expr.Bound) class {
-	switch b.Type() {
+	return boundClass(e, b.Type())
+}
+
+// boundClass of an expression or an aggregate slot with the bound type typ.
+func boundClass(e stmt.Expression, typ expr.Type) class {
+	switch typ {
 	case expr.TypeInteger:
 		return classInteger
 	case expr.TypeReal:
@@ -290,6 +295,14 @@ func expressionClass(e stmt.Expression, b *expr.Bound) class {
 		return classText
 	case expr.TypeBlob:
 		return classBlob
+	}
+	if e.Kind == stmt.ExprAggregate {
+		// Only min and max can be bound as NULL. A NULL literal or parameter
+		// has no class, while an expression keeps its text or numeric context.
+		e = e.Operands[0]
+		if e.Kind == stmt.ExprValue || e.Kind == stmt.ExprParameter {
+			return classAny
+		}
 	}
 	if isText(e) {
 		return classText

@@ -290,6 +290,11 @@ func TestEngine_report(t *testing.T) {
 			return newFake().with("t", []string{"k", "w"}, []int64{1, 10}, []int64{2, 20}, []int64{3, 30}, []int64{4, 20}).index("i", "t", 1)
 		}
 		for _, c := range []struct{ src, want string }{
+			// An aggregate reads all passing rows and gives one row even for an empty range.
+			{src: "select * from t where w = (select max(w) from t)",
+				want: "subqueries:1 subqueries.found:1 subqueries.rows_read:4 subqueries.access:full_scan access:index rows_read:5 rows:1 outcome:ok"},
+			{src: "select * from t where k = (select min(k) from t where w = 99)",
+				want: "subqueries:1 subqueries.found:1 subqueries.rows_read:0 subqueries.access:index subqueries.index:i access:none rows_read:0 rows:0 outcome:ok"},
 			// A subquery reads by the access that the rules choose for it, up to its second row, or up
 			// to its first with LIMIT 1, and its rows count among those of the statement. One that finds a
 			// second row fails, and its statement's event has the number of its subqueries only.

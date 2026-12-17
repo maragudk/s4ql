@@ -48,6 +48,11 @@ func TestSubqueries(t *testing.T) {
 
 	t.Run("should panic for a subquery of another shape than a plan of a select gives", func(t *testing.T) {
 		scan := &Scan{Table: stmt.Name{Value: "u"}}
+		aggregateOf := func(src Node) *Query {
+			in := subsOf(t, "select * from t where k = (select count(*) from u)").list[0]
+			in.agg.Source = src
+			return in.query
+		}
 		for _, c := range []struct {
 			q    *Query
 			want string
@@ -55,6 +60,10 @@ func TestSubqueries(t *testing.T) {
 			{q: &Query{Root: scan}, want: "engine: a subquery of a root of type *engine.Scan"},
 			{q: &Query{Root: &Project{Source: scan}, Subqueries: []*Query{{Root: &Project{Source: scan}}}}, want: "engine: a subquery of a root of type *engine.Project"},
 			{q: &Query{Root: &Project{Source: &Values{}}}, want: "engine: a subquery of a node of type *engine.Values"},
+			{q: &Query{Root: &Project{Results: []ResultColumn{{}}, Source: &Aggregate{Source: scan}}}, want: "engine: invalid aggregate subquery (terms 0, results 1)"},
+			{q: &Query{Root: &Project{Source: &Aggregate{Source: scan, Aggregates: []AggregateTerm{{}}}}}, want: "engine: invalid aggregate subquery (terms 1, results 0)"},
+			{q: aggregateOf(&Order{Source: scan}), want: "engine: a subquery of a node of type *engine.Order"},
+			{q: aggregateOf(&Limit{Source: scan}), want: "engine: a subquery of a node of type *engine.Limit"},
 		} {
 			is.Equal(t, any(c.want), panicOf(func() { newSubqueries([]*Query{c.q}) }))
 		}
