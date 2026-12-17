@@ -1,8 +1,10 @@
 package engine
 
 import (
+	"bytes"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -217,7 +219,23 @@ type Filter struct {
 // aggregate, in order, also when Source gives no row.
 type Aggregate struct {
 	Source     Node
-	Aggregates []stmt.Aggregate
+	Aggregates []AggregateTerm
+}
+
+// AggregateTerm is one distinct aggregate computed by an [Aggregate] node: count(*), count(x),
+// min(x), or max(x), with Argument holding x for the 1-argument forms and the zero
+// [stmt.Expression] for [stmt.AggCountStar].
+type AggregateTerm struct {
+	Aggregate stmt.Aggregate
+	Argument  stmt.Expression
+}
+
+// String of the aggregate term as [Format] prints it: count(*), count(x), min(x), or max(x).
+func (a AggregateTerm) String() string {
+	if a.Aggregate == stmt.AggCountStar {
+		return "count(*)"
+	}
+	return fmt.Sprint(a.Aggregate, "(", formatArithmetic(a.Argument), ")")
 }
 
 // Condition of a [Filter]: the column of the name, as the statement writes it, or the arithmetic of
@@ -422,7 +440,7 @@ func queryOf(s *stmt.Select) *Query {
 		panic("engine: a select without FROM with a clause after its select list")
 	}
 	if s.HasAggregate() {
-		source = &Aggregate{Source: source, Aggregates: []stmt.Aggregate{stmt.AggCountStar}}
+		source = &Aggregate{Source: source, Aggregates: collectAggregates(s.Results)}
 	}
 	if s.OrderBy != nil {
 		o := &Order{Source: source}
@@ -456,6 +474,105 @@ func (q *Query) aggregates() bool {
 	}
 	_, ok = p.Source.(*Aggregate)
 	return ok
+}
+
+// collectAggregates gathers the distinct outermost [stmt.ExprAggregate] terms of results in the
+// order of their first appearance in the text.
+func collectAggregates(results []stmt.ResultColumn) []AggregateTerm {
+	var terms []AggregateTerm
+	var walk func(stmt.Expression)
+	walk = func(e stmt.Expression) {
+		if e.Kind == stmt.ExprAggregate {
+			t := aggregateTermOf(e)
+			if aggregateTermIndex(terms, t) < 0 {
+				terms = append(terms, t)
+			}
+			return
+		}
+		for _, o := range e.Operands {
+			walk(o)
+		}
+	}
+	for _, r := range results {
+		if r.Value.Expression.Present() {
+			walk(r.Value.Expression)
+		}
+	}
+	return terms
+}
+
+// aggregateTermOf an [stmt.ExprAggregate] expression e.
+func aggregateTermOf(e stmt.Expression) AggregateTerm {
+	t := AggregateTerm{Aggregate: e.Aggregate}
+	if len(e.Operands) == 1 {
+		t.Argument = e.Operands[0]
+	}
+	return t
+}
+
+// aggregateTermIndex reports the index of t in terms, or -1 if terms has no matching term.
+func aggregateTermIndex(terms []AggregateTerm, t AggregateTerm) int {
+	for i, prev := range terms {
+		if sameAggregateTerm(prev, t) {
+			return i
+		}
+	}
+	return -1
+}
+
+// sameAggregateTerm reports whether a and b compute the same aggregate.
+func sameAggregateTerm(a, b AggregateTerm) bool {
+	if a.Aggregate != b.Aggregate {
+		return false
+	}
+	if a.Aggregate == stmt.AggCountStar {
+		return true
+	}
+	return sameExpression(a.Argument, b.Argument)
+}
+
+// sameExpression reports whether a and b have the same structure, operators, functions, folded
+// column names, parameter numbers, and parsed literal values, ignoring spans and name casing.
+func sameExpression(a, b stmt.Expression) bool {
+	if a.Kind != b.Kind || a.Parameter != b.Parameter || a.Function != b.Function ||
+		a.Aggregate != b.Aggregate || a.Operator != b.Operator || a.Subquery != b.Subquery ||
+		len(a.Operands) != len(b.Operands) {
+		return false
+	}
+	switch a.Kind {
+	case stmt.ExprValue:
+		return sameStmtValue(a.Value, b.Value)
+	case stmt.ExprColumn, stmt.ExprExcluded:
+		return a.Column.Fold() == b.Column.Fold()
+	}
+	for i := range a.Operands {
+		if !sameExpression(a.Operands[i], b.Operands[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// sameStmtValue reports whether two literal values are identical, including the sign bit of -0.0.
+func sameStmtValue(a, b stmt.Value) bool {
+	switch a := a.(type) {
+	case stmt.Integer:
+		v, ok := b.(stmt.Integer)
+		return ok && a == v
+	case stmt.Real:
+		v, ok := b.(stmt.Real)
+		return ok && math.Float64bits(float64(a)) == math.Float64bits(float64(v))
+	case stmt.Text:
+		v, ok := b.(stmt.Text)
+		return ok && a == v
+	case stmt.Blob:
+		v, ok := b.(stmt.Blob)
+		return ok && bytes.Equal(a, v)
+	case stmt.Null:
+		_, ok := b.(stmt.Null)
+		return ok
+	}
+	return false
 }
 
 // subqueriesOf a statement whose subqueries are ss: the [*Query] of each, in their order, or nil if
@@ -853,7 +970,10 @@ func formatArithmetic(e stmt.Expression) string {
 	case stmt.ExprCall:
 		return fmt.Sprint(e.Function, "(", formatArithmetic(e.Operands[0]), ")")
 	case stmt.ExprAggregate:
-		return e.Name.Raw + "(*)"
+		if e.Aggregate == stmt.AggCountStar {
+			return e.Name.Raw + "(*)"
+		}
+		return fmt.Sprint(e.Name.Raw, "(", formatArithmetic(e.Operands[0]), ")")
 	case stmt.ExprCompare:
 		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Operator, " ", formatArithmetic(e.Operands[1]), ")")
 	case stmt.ExprIsNull:

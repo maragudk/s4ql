@@ -423,3 +423,9 @@ func misuseAggregateFunction(name stmt.Name) error {
 func misuseAggregate(name stmt.Name) error {
 	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "misuse of aggregate: " + name.Value + "()", Offset: name.Offset}
 }
+
+// tooManyAggregates is `more than 2000 aggregate terms`, which SQLite gives when an aggregate query
+// has more than 2001 distinct aggregate terms (`SQLITE_MAX_COLUMN + 1`).
+func tooManyAggregates() error {
+	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "more than 2000 aggregate terms", Offset: -1}
+}

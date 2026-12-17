@@ -71,9 +71,19 @@ func (n *resolver) resolve(e stmt.Expression) error {
 		}
 		return noSuchResultColumn(missingExcluded(e))
 	case stmt.ExprAggregate:
+		saved := n.allowAgg
 		if !n.allowAgg {
 			n.pending = misuseAggregateFunction(e.Name)
+		} else {
+			n.allowAgg = false
 		}
+		for _, o := range e.Operands {
+			if err := n.resolve(o); err != nil {
+				n.pending = err
+				break
+			}
+		}
+		n.allowAgg = saved
 		return nil
 	case stmt.ExprCall, stmt.ExprIsNull:
 		for _, o := range e.Operands {
@@ -151,6 +161,27 @@ func argumentLengths(e stmt.Expression, args []*s4qlpb.Value, limit int) error {
 		}
 	}
 	return nil
+}
+
+// bindAggregateExpression checks the expression e over aggregate results, with slot giving each
+// [stmt.ExprAggregate]'s [expr.Slot], and binds it to the arguments args, with the length limit
+// and env of the statement.
+func bindAggregateExpression(e stmt.Expression, slot func(stmt.Expression) (expr.Slot, error), args []*s4qlpb.Value, limit int, env expr.Env) (*expr.Bound, error) {
+	program, err := expr.CheckAggregate(e, slot)
+	if err != nil {
+		if errors.Is(err, expr.ErrInternal) {
+			return nil, internalError("%v", err)
+		}
+		return nil, err
+	}
+	bound, err := program.Bind(args, limit, env)
+	if err != nil {
+		if errors.Is(err, expr.ErrInternal) {
+			return nil, internalError("%v", err)
+		}
+		return nil, fromExpr(err)
+	}
+	return &bound, nil
 }
 
 // bindExpression checks the expression e, whose every column the table t has, and binds it to the

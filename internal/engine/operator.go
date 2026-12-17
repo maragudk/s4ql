@@ -208,10 +208,64 @@ func (p *project) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	}
 }
 
-// aggregate counts the rows of src and gives one row holding that count as an integer, also when
-// src gives no row. It holds only its count.
+// aggInput is one bound aggregate term computed by an [aggregate] operator: count(*), count(x),
+// min(x), or max(x). For the 1-argument forms, exactly one of col (>= 0), bound, or val supplies
+// the argument value for each row.
+type aggInput struct {
+	agg   stmt.Aggregate
+	col   int
+	val   *s4qlpb.Value
+	bound *expr.Bound
+}
+
+// eval computes the argument of a 1-argument aggregate on row.
+func (a aggInput) eval(row []*s4qlpb.Value) (*s4qlpb.Value, error) {
+	switch {
+	case a.col >= 0:
+		if a.col >= len(row) {
+			return nil, internalError("the column at %v of a row of %v values", a.col, len(row))
+		}
+		return row[a.col], nil
+	case a.bound != nil:
+		v, err := a.bound.Eval(row)
+		if err != nil {
+			return nil, fromExpr(err)
+		}
+		return v.Proto(), nil
+	case a.val != nil:
+		return a.val, nil
+	}
+	return nil, internalError("an aggregate argument without a source")
+}
+
+// cloneValue returns an owned copy of v whose text or blob bytes do not alias v's backing storage,
+// so a value kept across rows of an aggregate scan outlives the row it came from.
+func cloneValue(v *s4qlpb.Value) *s4qlpb.Value {
+	switch v.WhichKind() {
+	case s4qlpb.Value_Integer_case:
+		return s4qlpb.Value_builder{Integer: new(v.GetInteger())}.Build()
+	case s4qlpb.Value_Real_case:
+		return s4qlpb.Value_builder{Real: new(v.GetReal())}.Build()
+	case s4qlpb.Value_Text_case:
+		return s4qlpb.Value_builder{Text: new(strings.Clone(v.GetText()))}.Build()
+	case s4qlpb.Value_Blob_case:
+		b := bytes.Clone(v.GetBlob())
+		if b == nil {
+			b = []byte{}
+		}
+		return s4qlpb.Value_builder{Blob: b}.Build()
+	case s4qlpb.Value_Null_case:
+		return s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()
+	}
+	return v
+}
+
+// aggregate computes terms over all rows of src and gives one row holding one value per term, also
+// when src gives no row. It holds one accumulator per term and no rows, and allocates fresh state
+// on every call to rows.
 type aggregate struct {
-	src source
+	src   source
+	terms []aggInput
 	// dropLast and noEmptyRow are the planted bugs countDropLast and countNoEmptyRow.
 	dropLast, noEmptyRow bool
 }
@@ -221,32 +275,93 @@ func (a *aggregate) scanned() *scan {
 }
 
 func (a *aggregate) columns() []Column {
-	return []Column{{Name: "count(*)"}}
+	cols := make([]Column, len(a.terms))
+	for i, term := range a.terms {
+		cols[i] = Column{Name: term.agg.String()}
+	}
+	return cols
 }
 
 func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
-		var count int64
-		for _, err := range a.src.rows(ctx) {
+		counts := make([]int64, len(a.terms))
+		bests := make([]*s4qlpb.Value, len(a.terms))
+		var seenRows int64
+		for row, err := range a.src.rows(ctx) {
 			if err != nil {
 				yield(nil, err)
 				return
 			}
-			count++
+			seenRows++
+			for i, term := range a.terms {
+				switch term.agg {
+				case stmt.AggCountStar:
+					counts[i]++
+				case stmt.AggCount:
+					v, err := term.eval(row)
+					if err != nil {
+						yield(nil, err)
+						return
+					}
+					if !v.HasNull() {
+						counts[i]++
+					}
+				case stmt.AggMin, stmt.AggMax:
+					v, err := term.eval(row)
+					if err != nil {
+						yield(nil, err)
+						return
+					}
+					if v.HasNull() {
+						continue
+					}
+					if bests[i] == nil {
+						bests[i] = cloneValue(v)
+						continue
+					}
+					c, err := compare(v, bests[i])
+					if err != nil {
+						yield(nil, err)
+						return
+					}
+					if term.agg == stmt.AggMin && c < 0 || term.agg == stmt.AggMax && c > 0 {
+						bests[i] = cloneValue(v)
+					}
+				default:
+					yield(nil, internalError("an aggregate of %v", term.agg))
+					return
+				}
+			}
 		}
 		if err := ctx.Err(); err != nil {
 			yield(nil, err)
 			return
 		}
-		if a.noEmptyRow && count == 0 {
+		if a.noEmptyRow && seenRows == 0 {
 			// The planted bug: no row over an empty input.
 			return
 		}
-		if a.dropLast && count > 0 {
-			// The planted bug: the last row is left out.
-			count--
+		out := make([]*s4qlpb.Value, len(a.terms))
+		for i, term := range a.terms {
+			switch term.agg {
+			case stmt.AggCountStar:
+				n := counts[i]
+				if a.dropLast && n > 0 {
+					// The planted bug: the last row is left out.
+					n--
+				}
+				out[i] = s4qlpb.Value_builder{Integer: new(n)}.Build()
+			case stmt.AggCount:
+				out[i] = s4qlpb.Value_builder{Integer: new(counts[i])}.Build()
+			case stmt.AggMin, stmt.AggMax:
+				if bests[i] == nil {
+					out[i] = s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()
+				} else {
+					out[i] = bests[i]
+				}
+			}
 		}
-		yield([]*s4qlpb.Value{s4qlpb.Value_builder{Integer: new(count)}.Build()}, nil)
+		yield(out, nil)
 	}
 }
 
@@ -1399,9 +1514,9 @@ type build struct {
 	subs *subqueries
 	// list is the select list of a query of [Project.Results], once its names are resolved, or nil.
 	list *resultList
-	// agg reports whether the query is an aggregate query, whose WHERE resolves names with
-	// aggregates allowed before failing with `misuse of aggregate`.
-	agg bool
+	// agg is the [Aggregate] node of an aggregate query, whose WHERE resolves names with
+	// aggregates allowed before failing with `misuse of aggregate`, or nil.
+	agg *Aggregate
 }
 
 // node: the source of the rows of the node n of a query.
@@ -1431,7 +1546,7 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 		inner := n.Source
 		agg, aggregated := inner.(*Aggregate)
 		if aggregated {
-			if len(agg.Aggregates) != 1 || agg.Aggregates[0] != stmt.AggCountStar {
+			if len(agg.Aggregates) == 0 {
 				return nil, internalError("an aggregate of %v", agg.Aggregates)
 			}
 			inner = agg.Source
@@ -1468,7 +1583,7 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 			if n.Results == nil {
 				return nil, internalError("an aggregate projection without results")
 			}
-			b.agg = true
+			b.agg = agg
 		}
 		if n.Results != nil {
 			list, err := newResultList(ctx, b, n, src.(*scan).table)
@@ -1488,7 +1603,7 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 						rows = flt.src
 					}
 				}
-				rows = &aggregate{src: rows, dropLast: b.how.bugs.countDropLast, noEmptyRow: b.how.bugs.countNoEmptyRow}
+				rows = &aggregate{src: rows, terms: list.aggTerms, dropLast: b.how.bugs.countDropLast, noEmptyRow: b.how.bugs.countNoEmptyRow}
 			}
 			return &resultRows{src: rows, list: list}, nil
 		}
@@ -1569,12 +1684,20 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	}
 
 	if b.list != nil {
-		if err := b.list.lengths(b); err != nil {
+		if err := b.list.columnLengths(b.limit); err != nil {
 			return nil, err
 		}
 	}
-	if b.agg && f != nil {
+	if b.agg != nil && len(b.agg.Aggregates) > maxResultColumns+1 {
+		return nil, tooManyAggregates()
+	}
+	if b.agg != nil && f != nil {
 		if err := aggregateInFilter(f); err != nil {
+			return nil, err
+		}
+	}
+	if b.list != nil {
+		if err := b.list.valueLengths(b); err != nil {
 			return nil, err
 		}
 	}
@@ -1594,7 +1717,11 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		}
 	}
 	if b.list != nil {
-		if err := b.list.bind(b, s.table); err != nil {
+		if b.agg != nil {
+			if err := b.list.bindAggregate(b, s.table, b.agg); err != nil {
+				return nil, err
+			}
+		} else if err := b.list.bind(b, s.table); err != nil {
 			return nil, err
 		}
 	}
@@ -1735,7 +1862,7 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 			_, ok := lookup(name)
 			return ok
 		},
-		allowAgg: b.agg && outer == nil,
+		allowAgg: b.agg != nil && outer == nil,
 	}
 	for i, c := range where {
 		// A condition that tests an expression has no column of its own: its names are those of the

@@ -199,6 +199,9 @@ type resultList struct {
 	inWhere *stmt.Name
 	// bugs planted in the engine, for the tests of this package.
 	bugs bugs
+	// aggTerms holds the bound aggregate inputs for an aggregate query, in the order of
+	// [Aggregate.Aggregates].
+	aggTerms []aggInput
 }
 
 // resultItem gives a column of the rows of a [resultList]: the column of the table at position, or
@@ -236,7 +239,7 @@ func newResultList(ctx context.Context, b build, p *Project, t *s4qlpb.CreateTab
 		name := c.Alias.Value
 		switch {
 		case c.Star:
-			if b.agg {
+			if b.agg != nil {
 				return nil, internalError("* in an aggregate projection")
 			}
 			for i, column := range columns {
@@ -245,7 +248,7 @@ func newResultList(ctx context.Context, b build, p *Project, t *s4qlpb.CreateTab
 			}
 			continue
 		case c.Value == nil:
-			if b.agg {
+			if b.agg != nil {
 				return nil, internalError("a column in an aggregate projection")
 			}
 			position, ok := of[c.Column.Fold()]
@@ -262,30 +265,17 @@ func newResultList(ctx context.Context, b build, p *Project, t *s4qlpb.CreateTab
 			item := resultItem{position: -1, key: -1}
 			switch v := c.Value.(type) {
 			case *Arithmetic:
-				if v.Expression.Kind == stmt.ExprAggregate {
-					if !b.agg || v.Expression.Aggregate != stmt.AggCountStar {
-						return nil, internalError("an aggregate result column without an aggregate node")
-					}
-					item.position = 0
-				} else {
-					if b.agg {
-						return nil, internalError("a non-aggregate expression in an aggregate projection")
-					}
-					n := &resolver{found: found}
-					if err := n.all(v.Expression); err != nil {
-						return nil, err
-					}
-					item.arithmetic = v
+				if b.agg == nil && v.Expression.HasAggregate() {
+					return nil, internalError("an aggregate result column without an aggregate node")
 				}
+				n := &resolver{found: found, allowAgg: b.agg != nil}
+				if err := n.all(v.Expression); err != nil {
+					return nil, err
+				}
+				item.arithmetic = v
 			case *Integer, *Real, *Text, *Blob, *Null, *Parameter:
-				if b.agg {
-					return nil, internalError("a plain value in an aggregate projection")
-				}
 				item.plain = v
 			case *Exists:
-				if b.agg {
-					return nil, internalError("EXISTS in an aggregate projection")
-				}
 				in, err := b.subs.existsAt(v, nil)
 				if err != nil {
 					return nil, err
@@ -426,12 +416,27 @@ func (r *resultList) orderKeys(t *s4qlpb.CreateTable, o *Order) (columns, total 
 // expression, and those of a subquery of EXISTS as [subqueries.existsLengths] checks them. The value
 // of a literal or a parameter alone is evaluated here.
 func (r *resultList) lengths(b build) error {
-	args, limit := b.args, b.limit
+	if err := r.columnLengths(b.limit); err != nil {
+		return err
+	}
+	return r.valueLengths(b)
+}
+
+// columnLengths checks that every result column name fits within limit, as SQLite checks at prepare
+// time before binding arguments or checking aggregates in WHERE.
+func (r *resultList) columnLengths(limit int) error {
 	for _, c := range r.columns {
 		if len(c.Name) > limit {
 			return tooBig()
 		}
 	}
+	return nil
+}
+
+// valueLengths checks the lengths of literals, arguments, and EXISTS subqueries in the select list,
+// and evaluates plain literals and parameters.
+func (r *resultList) valueLengths(b build) error {
+	args, limit := b.args, b.limit
 	for i := range r.items {
 		it := &r.items[i]
 		switch {
@@ -515,6 +520,154 @@ func (r *resultList) bind(b build, t *s4qlpb.CreateTable) error {
 	return nil
 }
 
+// bindAggregate checks and binds each aggregate term of agg and each result expression of r in the
+// order of the text, recording the bound aggregate inputs in r.aggTerms.
+func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregate) error {
+	of := columnPositions(t)
+	terms := make([]aggInput, len(agg.Aggregates))
+	slots := make([]expr.Slot, len(agg.Aggregates))
+	done := make([]bool, len(agg.Aggregates))
+	ensure := func(idx int) (expr.Slot, error) {
+		if !done[idx] {
+			in, s, err := bindAggregateTerm(b, t, of, agg.Aggregates[idx], idx)
+			if err != nil {
+				return expr.Slot{}, err
+			}
+			terms[idx] = in
+			slots[idx] = s
+			done[idx] = true
+		}
+		return slots[idx], nil
+	}
+	lookup := func(e stmt.Expression) (expr.Slot, error) {
+		idx := aggregateTermIndex(agg.Aggregates, aggregateTermOf(e))
+		if idx < 0 {
+			return expr.Slot{}, internalError("aggregate %v missing from plan", e.Aggregate)
+		}
+		return ensure(idx)
+	}
+	for i := range r.items {
+		it := &r.items[i]
+		if it.exists != nil {
+			if err := b.subs.existsTypes(b, it.exists); err != nil {
+				return err
+			}
+			continue
+		}
+		if it.arithmetic == nil {
+			continue
+		}
+		e := it.arithmetic.Expression
+		if e.Kind == stmt.ExprAggregate {
+			s, err := lookup(e)
+			if err != nil {
+				return err
+			}
+			it.position = s.Position
+			continue
+		}
+		if r.bugs.notNullIsNull && e.Kind == stmt.ExprIsNull {
+			// The planted bug: IS NOT NULL as IS NULL.
+			e.Operator = stmt.OpIsNull
+		}
+		bound, err := bindAggregateExpression(e, lookup, b.args, b.limit, b.env)
+		if err != nil {
+			return err
+		}
+		it.bound = bound
+	}
+	for i := range agg.Aggregates {
+		if _, err := ensure(i); err != nil {
+			return err
+		}
+	}
+	r.aggTerms = terms
+	return nil
+}
+
+// bindAggregateTerm binds one [AggregateTerm] on table t for slot index slot.
+func bindAggregateTerm(b build, t *s4qlpb.CreateTable, of map[string]int, at AggregateTerm, slot int) (aggInput, expr.Slot, error) {
+	switch at.Aggregate {
+	case stmt.AggCountStar:
+		if at.Argument.Present() {
+			return aggInput{}, expr.Slot{}, internalError("count(*) with an argument")
+		}
+		return aggInput{agg: stmt.AggCountStar, col: -1}, expr.Slot{Position: slot, Type: expr.TypeInteger}, nil
+	case stmt.AggCount, stmt.AggMin, stmt.AggMax:
+		if !at.Argument.Present() {
+			return aggInput{}, expr.Slot{}, internalError("aggregate %v without an argument", at.Aggregate)
+		}
+	default:
+		return aggInput{}, expr.Slot{}, internalError("an aggregate of %v", at.Aggregate)
+	}
+	in := aggInput{agg: at.Aggregate, col: -1}
+	var s expr.Slot
+	arg := at.Argument
+	switch arg.Kind {
+	case stmt.ExprValue:
+		v, err := eval(term(stmt.Term{Value: arg.Value}), b.args)
+		if err != nil {
+			return aggInput{}, expr.Slot{}, err
+		}
+		in.val = v
+		s = expr.Slot{Position: slot, Type: exprTypeOfValue(v)}
+	case stmt.ExprParameter:
+		if arg.Parameter < 1 || arg.Parameter > len(b.args) {
+			return aggInput{}, expr.Slot{}, internalError("the parameter %v of a statement with %v arguments", arg.Parameter, len(b.args))
+		}
+		in.val = b.args[arg.Parameter-1]
+		s = expr.Slot{Position: slot, Type: exprTypeOfValue(in.val)}
+	case stmt.ExprColumn:
+		pos, ok := of[arg.Column.Fold()]
+		if !ok {
+			return aggInput{}, expr.Slot{}, internalError("an aggregate column %v that the table %v does not have", arg.Column.Value, t.GetTable())
+		}
+		in.col = pos
+		s = expr.Slot{Position: slot, Type: exprTypeOfColumn(t.GetColumns()[pos].GetType())}
+	default:
+		bound, err := bindExpression(t, arg, b.args, b.limit, b.env)
+		if err != nil {
+			return aggInput{}, expr.Slot{}, err
+		}
+		in.bound = bound
+		s = bound.Slot(slot)
+	}
+	if at.Aggregate == stmt.AggCount {
+		s = expr.Slot{Position: slot, Type: expr.TypeInteger}
+	}
+	return in, s, nil
+}
+
+// exprTypeOfValue maps a bound [*s4qlpb.Value] to its [expr.Type].
+func exprTypeOfValue(v *s4qlpb.Value) expr.Type {
+	switch v.WhichKind() {
+	case s4qlpb.Value_Integer_case:
+		return expr.TypeInteger
+	case s4qlpb.Value_Real_case:
+		return expr.TypeReal
+	case s4qlpb.Value_Text_case:
+		return expr.TypeText
+	case s4qlpb.Value_Blob_case:
+		return expr.TypeBlob
+	}
+	return expr.TypeNull
+}
+
+// exprTypeOfColumn maps a table column's declared type to its [expr.Type].
+func exprTypeOfColumn(t s4qlpb.Type) expr.Type {
+	switch t {
+	case s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_INTEGER:
+		return expr.TypeInteger
+	case s4qlpb.Type_TYPE_REAL:
+		return expr.TypeReal
+	case s4qlpb.Type_TYPE_TEXT:
+		return expr.TypeText
+	case s4qlpb.Type_TYPE_BLOB:
+		return expr.TypeBlob
+	}
+	return 0
+}
+
 // resultRows gives the columns of the select list of its list for each row of its source, in their
 // order. It computes each expression for the row when it gives it, but one that its source has
 // computed for a sort.
@@ -592,6 +745,9 @@ type sortRows struct {
 	backward bool
 	// bugs planted in the engine, for the tests of this package.
 	bugs bugs
+	// aggTerms holds the bound aggregate inputs for an aggregate query, in the order of
+	// [Aggregate.Aggregates].
+	aggTerms []aggInput
 }
 
 func (s *sortRows) scanned() *scan {
