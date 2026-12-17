@@ -985,7 +985,7 @@ func TestFilter(t *testing.T) {
 			{c: condition{position: 0, op: stmt.OpEqual, paired: true, pair: 1}, err: "a condition of the column at 1 of a row of 1 values"},
 			{c: condition{position: 0, op: stmt.OpEqual, paired: true, pair: -1}, err: "a condition of the column at -1 of a row of 1 values"},
 		} {
-			ok, err := c.c.holds([]*s4qlpb.Value{integer(1)})
+			ok, err := c.c.holds([]*s4qlpb.Value{integer(1)}, 0)
 			is.True(t, !ok, c.err)
 			is.True(t, errors.Is(err, ErrInternal), c.err)
 			is.Equal(t, "s4ql: internal error: "+c.err, fmt.Sprint(err))
@@ -1014,7 +1014,7 @@ func TestFilter(t *testing.T) {
 			{c: condition{position: 1, op: stmt.OpEqual, per: plus(stmt.Real(0.5))}, row: []*s4qlpb.Value{integer(1), integer(2)}, err: "a comparison of values of the classes integer and real"},
 			{c: condition{op: stmt.Operator(99), test: plus(stmt.Integer(1)), value: integer(2)}, row: []*s4qlpb.Value{integer(1), integer(2)}, err: "a computed condition with the operator 99"},
 		} {
-			ok, err := c.c.holds(c.row)
+			ok, err := c.c.holds(c.row, 0)
 			is.True(t, !ok, c.err)
 			is.True(t, errors.Is(err, ErrInternal), c.err)
 			is.Equal(t, "s4ql: internal error: "+c.err, fmt.Sprint(err))
@@ -1025,7 +1025,7 @@ func TestFilter(t *testing.T) {
 			{op: stmt.OpEqual, test: overflows, value: integer(1)},
 			{op: stmt.OpEqual, test: overflows, value: integer(1), valueFirst: true},
 		} {
-			ok, err := c.holds([]*s4qlpb.Value{integer(1), integer(2)})
+			ok, err := c.holds([]*s4qlpb.Value{integer(1), integer(2)}, 0)
 			is.True(t, !ok, fmt.Sprint(c))
 			is.True(t, errors.Is(err, expr.ErrOverflow), fmt.Sprint(c))
 		}

@@ -370,6 +370,7 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 type filter struct {
 	src        source
 	conditions []condition
+	limit      int
 	// again computes the subqueries of the conditions again, and the access of the scan for their
 	// values, for the planted bug ownChanges, or is nil.
 	again func(ctx context.Context) error
@@ -403,9 +404,6 @@ type condition struct {
 	// computes it for each row. The side that the condition tests is its own, position or test, which
 	// it computes once for each row. Nil for every other operator.
 	list []condition
-	// inRecordLimit is the byte limit for SQLite's 1-column ephemeral index record when this IN or
-	// NOT IN condition can use one, or 0 otherwise.
-	inRecordLimit int
 }
 
 // perRow reports whether the condition has a side that is computed for each row, or compares two
@@ -461,7 +459,7 @@ func (f *filter) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 // holds reports whether every condition is true of the row.
 func (f *filter) holds(row []*s4qlpb.Value) (bool, error) {
 	for _, c := range f.conditions {
-		ok, err := c.holds(row)
+		ok, err := c.holds(row, f.limit)
 		if err != nil || !ok {
 			return false, err
 		}
@@ -472,13 +470,13 @@ func (f *filter) holds(row []*s4qlpb.Value) (bool, error) {
 // holds reports whether the condition is true of the row. A comparison with NULL on either side is
 // neither true nor false, as in SQLite, and gives false, as a WHERE leaves the row out for both. A
 // test for NULL is always true or false.
-func (c condition) holds(row []*s4qlpb.Value) (bool, error) {
+func (c condition) holds(row []*s4qlpb.Value, limit int) (bool, error) {
 	if c.op == stmt.OpExists {
 		// The value of EXISTS, 1 or 0, which the statement computes once.
 		return c.value.HasInteger() && c.value.GetInteger() == 1, nil
 	}
 	if c.list != nil {
-		return c.in(row)
+		return c.in(row, limit)
 	}
 	if c.test != nil || c.per != nil {
 		ok, err := c.computed(row)
@@ -596,11 +594,12 @@ func (c condition) computed(row []*s4qlpb.Value) (bool, error) {
 // in reports whether the condition of IN or NOT IN is true of the row. It computes the side that it
 // tests, and then every element, in the order of the text, also after one that is equal and beside a
 // NULL, so that the error of any of them comes, as the evaluator computes IN; the first error ends
-// it. IN is true where the side equals an element, as = compares them, and NOT IN where it equals none
-// and neither it nor an element is NULL. Otherwise IN is false or NULL, and a WHERE leaves the row out
-// for both. The types of the side and of each element are one, which the checks of the statement made
-// sure of.
-func (c condition) in(row []*s4qlpb.Value) (bool, error) {
+// it. Any text or blob element whose 1-column record exceeds limit fails with SQLite's `string or
+// blob too big`. IN is true where the side equals an element, as = compares them, and NOT IN where
+// it equals none and neither it nor an element is NULL. Otherwise IN is false or NULL, and a WHERE
+// leaves the row out for both. The types of the side and of each element are one, which the checks
+// of the statement made sure of.
+func (c condition) in(row []*s4qlpb.Value, limit int) (bool, error) {
 	var tested scalar
 	if c.test != nil {
 		v, err := c.test.Eval(row)
@@ -625,7 +624,7 @@ func (c condition) in(row []*s4qlpb.Value) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		if c.inRecordLimit > 0 && (v.class == classText || v.class == classBlob) && expr.InRecordLength(len(v.s), v.class == classText) > c.inRecordLimit {
+		if limit > 0 && (v.class == classText || v.class == classBlob) && expr.InRecordLength(len(v.s), v.class == classText) > limit {
 			return false, &computedTooBig{err: tooBig()}
 		}
 		switch {
@@ -1760,7 +1759,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		}
 	}
 	if f != nil {
-		src = &filter{src: s, conditions: conditions}
+		src = &filter{src: s, conditions: conditions, limit: b.limit}
 	}
 	if keys != nil {
 		var primary []int
@@ -2131,7 +2130,7 @@ func (b build) computeAndReach(ctx context.Context, f *Filter, s *scan, conditio
 	if err := b.reach(ctx, s, conditions); err != nil {
 		return nil, err
 	}
-	filtered := &filter{src: s, conditions: conditions}
+	filtered := &filter{src: s, conditions: conditions, limit: b.limit}
 	if b.how.bugs.ownChanges && b.subs != nil || b.how.bugs.existsAgain && b.subs.ofExists() {
 		// The planted bug: the subqueries are computed again, on the rows as the statement left them.
 		filtered.again = func(ctx context.Context) error {
@@ -2147,16 +2146,34 @@ func (b build) computeAndReach(ctx context.Context, f *Filter, s *scan, conditio
 // constants computes the value of each condition whose value is an expression without a column, in
 // the order of the text: once for each run of the statement, after its checks, so that its value
 // serves the access as an argument does, and its error comes also where no row is read: a text
-// longer than the length limit gives SQLite's `string or blob too big` here, whatever the rows. The
-// sink of a write that is built only to look its names up, in a [readOnly] transaction, computes
-// none, and each such value is NULL.
+// longer than the length limit gives SQLite's `string or blob too big` here, whatever the rows. For
+// an IN or NOT IN condition, each constant text or blob element (literal, parameter, or constant
+// expression) is also checked against SQLite's 1-column ephemeral index record length limit via
+// [checkInRecordLength]. The sink of a write that is built only to look its names up, in a
+// [readOnly] transaction, computes and checks none, and each computed value is NULL.
 func (b build) constants(conditions []condition) error {
 	_, lookups := b.r.(readOnly)
 	for i := range conditions {
 		c := &conditions[i]
 		if c.list != nil {
-			if err := b.constants(c.list); err != nil {
-				return err
+			for j := range c.list {
+				elem := &c.list[j]
+				if elem.constant != nil {
+					if lookups {
+						elem.value = null()
+						continue
+					}
+					v, err := elem.constant.Eval(nil)
+					if err != nil {
+						return fromExpr(err)
+					}
+					elem.value = v.Proto()
+				}
+				if !lookups && elem.value != nil {
+					if err := checkInRecordLength(elem.value, b.limit); err != nil {
+						return err
+					}
+				}
 			}
 			continue
 		}
@@ -2172,74 +2189,6 @@ func (b build) constants(conditions []condition) error {
 			return fromExpr(err)
 		}
 		c.value = v.Proto()
-	}
-	return nil
-}
-
-// inRecordLengths checks every IN / NOT IN list of f that SQLite can put into an ephemeral index
-// against SQLite's 1-column record length limit, after [build.constants] has computed constant
-// elements, and arms per-row record length checking on those conditions for non-constant elements.
-// SQLite uses an ephemeral index for three or more elements of any IN / NOT IN, and for two
-// elements of IN on a bare column that can drive an index search on t (nil for DO UPDATE).
-func (b build) inRecordLengths(ctx context.Context, f *Filter, t *s4qlpb.CreateTable, conditions []condition) error {
-	if f == nil {
-		return nil
-	}
-	var indexes []*s4qlpb.CreateIndex
-	var loaded bool
-	columnIndexed := func(pos int) (bool, error) {
-		if t == nil {
-			return false, nil
-		}
-		if slices.Contains(primaryKey(t), pos) {
-			return true, nil
-		}
-		if !loaded {
-			var err error
-			if indexes, err = b.r.indexes(ctx, t.GetTable()); err != nil {
-				return false, err
-			}
-			loaded = true
-		}
-		for _, ix := range indexes {
-			for _, k := range core.IndexKey(t, ix) {
-				if k.Position == pos {
-					return true, nil
-				}
-				if !slices.ContainsFunc(conditions, func(c condition) bool {
-					return c.op == stmt.OpEqual && !c.perRow() && c.position == k.Position
-				}) {
-					break
-				}
-			}
-		}
-		return false, nil
-	}
-	for i, fc := range f.Conditions {
-		n := len(fc.List)
-		if n < 2 {
-			continue
-		}
-		if n == 2 {
-			if fc.Operator != stmt.OpIn || fc.Expression.Present() {
-				continue
-			}
-			ok, err := columnIndexed(conditions[i].position)
-			if err != nil {
-				return err
-			}
-			if !ok {
-				continue
-			}
-		}
-		conditions[i].inRecordLimit = b.limit
-		for _, elem := range conditions[i].list {
-			if elem.value != nil {
-				if err := checkInRecordLength(elem.value, b.limit); err != nil {
-					return err
-				}
-			}
-		}
 	}
 	return nil
 }

@@ -587,16 +587,6 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 	if err := b.constants(conditions); err != nil {
 		return err
 	}
-	_, lookups := b.r.(readOnly)
-	if !none && !lookups {
-		var t *s4qlpb.CreateTable
-		if s != nil {
-			t = s.table
-		}
-		if err := b.inRecordLengths(ctx, f, t, conditions); err != nil {
-			return err
-		}
-	}
 	if b.subs == nil {
 		return nil
 	}
@@ -737,9 +727,6 @@ func (b build) exists(ctx context.Context, in *inner) (*s4qlpb.Value, subqueryRe
 	if err := b.constants(in.conditions); err != nil {
 		return nil, subqueryRead{}, err
 	}
-	if err := b.inRecordLengths(ctx, in.filter, in.s.table, in.conditions); err != nil {
-		return nil, subqueryRead{}, err
-	}
 	if in.filter != nil {
 		inside := build{r: b.r, how: b.how.inner()}
 		if err := inside.reach(ctx, in.s, in.conditions); err != nil {
@@ -749,7 +736,7 @@ func (b build) exists(ctx context.Context, in *inner) (*s4qlpb.Value, subqueryRe
 	// Else the scan keeps the access that it is found with: every row, forward.
 	var src source = in.s
 	if in.filter != nil {
-		src = &filter{src: src, conditions: in.conditions}
+		src = &filter{src: src, conditions: in.conditions, limit: b.limit}
 	}
 	read := readOf(in.s.access)
 	before := b.r.rowsRead()
@@ -807,9 +794,6 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 	if err := b.constants(in.conditions); err != nil {
 		return nil, subqueryRead{}, err
 	}
-	if err := b.inRecordLengths(ctx, in.filter, in.s.table, in.conditions); err != nil {
-		return nil, subqueryRead{}, err
-	}
 	inside := build{r: b.r, how: b.how.inner()}
 	if in.limit != nil && !b.how.bugs.orderIgnored {
 		// Else the planted bug orderIgnored: the access of the conditions alone, whose first row is
@@ -839,7 +823,7 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 		src = &outside
 	}
 	if in.filter != nil {
-		src = &filter{src: src, conditions: in.conditions}
+		src = &filter{src: src, conditions: in.conditions, limit: b.limit}
 	}
 	read := readOf(in.s.access)
 	before := b.r.rowsRead()

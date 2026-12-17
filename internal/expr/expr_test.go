@@ -1528,10 +1528,13 @@ func TestCheckAggregate(t *testing.T) {
 		}
 	})
 
-	t.Run("should fail with ErrTooLong when a constant 3+-element IN list element exceeds SQLite's 1-column record limit", func(t *testing.T) {
-		for _, limit := range []int{30, 1000, 10000} {
+	t.Run("should fail with ErrTooLong when any IN or NOT IN list element exceeds SQLite's 1-column record limit", func(t *testing.T) {
+		for _, limit := range []int{30, 60, 1000, 10000} {
 			hdr := 2 // 1-byte header size + 1-byte serial type
 			switch limit {
+			case 60:
+				// Serial type 126/127 fits in 1 varint byte (n=57 -> rec=59); 128/129 takes 2 (n=58 -> rec=61).
+				hdr = 3
 			case 1000:
 				hdr = 3 // + 2-byte serial type
 			case 10000:
@@ -1547,15 +1550,26 @@ func TestCheckAggregate(t *testing.T) {
 				arg     *s4qlpb.Value
 				wantErr bool
 			}{
+				{"text fits 1-element IN", "min(s) in (?)", []*s4qlpb.Value{text("b")}, text(strings.Repeat("a", fit)), false},
+				{"text exceeds 1-element IN", "min(s) in (?)", []*s4qlpb.Value{text("b")}, text(strings.Repeat("a", over)), true},
+				{"text exceeds 1-element NOT IN", "min(s) not in (?)", []*s4qlpb.Value{text("b")}, text(strings.Repeat("a", over)), true},
+				{"text fits 2-element IN", "min(s) in (?, 'b')", []*s4qlpb.Value{text("b")}, text(strings.Repeat("a", fit)), false},
+				{"text exceeds 2-element IN", "min(s) in (?, 'b')", []*s4qlpb.Value{text("b")}, text(strings.Repeat("a", over)), true},
+				{"text at exact limit exceeds 2-element IN", "min(s) in (?, 'b')", []*s4qlpb.Value{text("b")}, text(strings.Repeat("a", limit)), true},
+				{"text exceeds 2-element NOT IN", "min(s) not in (?, 'b')", []*s4qlpb.Value{text("b")}, text(strings.Repeat("a", over)), true},
 				{"text fits 3-element IN", "min(s) in (?, 'b', 'c')", []*s4qlpb.Value{text("b")}, text(strings.Repeat("a", fit)), false},
 				{"text exceeds 3-element IN", "min(s) in (?, 'b', 'c')", []*s4qlpb.Value{text("b")}, text(strings.Repeat("a", over)), true},
 				{"text at exact limit exceeds 3-element IN", "min(s) in (?, 'b', 'c')", []*s4qlpb.Value{text("b")}, text(strings.Repeat("a", limit)), true},
 				{"text exceeds after earlier match", "min(s) in ('b', ?, 'c')", []*s4qlpb.Value{text("b")}, text(strings.Repeat("a", over)), true},
-				{"text exceeds with NULL LHS", "min(s) in (?, 'b', 'c')", []*s4qlpb.Value{null()}, text(strings.Repeat("a", over)), true},
-				{"computed lower(?) exceeds 3-element IN", "min(s) in (lower(?), 'b', 'c')", []*s4qlpb.Value{text("b")}, text(strings.Repeat("A", over)), true},
+				{"text exceeds with NULL LHS", "min(s) in (?, 'b')", []*s4qlpb.Value{null()}, text(strings.Repeat("a", over)), true},
+				{"computed lower(?) exceeds 2-element IN", "min(s) in (lower(?), 'b')", []*s4qlpb.Value{text("b")}, text(strings.Repeat("A", over)), true},
+				{"blob fits 1-element IN", "min(x) in (?)", []*s4qlpb.Value{blob([]byte{1})}, blob([]byte(strings.Repeat("a", fit))), false},
+				{"blob exceeds 1-element IN", "min(x) in (?)", []*s4qlpb.Value{blob([]byte{1})}, blob([]byte(strings.Repeat("a", over))), true},
+				{"blob fits 2-element IN", "min(x) in (?, x'01')", []*s4qlpb.Value{blob([]byte{1})}, blob([]byte(strings.Repeat("a", fit))), false},
+				{"blob exceeds 2-element IN", "min(x) in (?, x'01')", []*s4qlpb.Value{blob([]byte{1})}, blob([]byte(strings.Repeat("a", over))), true},
 				{"blob fits 3-element IN", "min(x) in (?, x'01', x'02')", []*s4qlpb.Value{blob([]byte{1})}, blob([]byte(strings.Repeat("a", fit))), false},
 				{"blob exceeds 3-element IN", "min(x) in (?, x'01', x'02')", []*s4qlpb.Value{blob([]byte{1})}, blob([]byte(strings.Repeat("a", over))), true},
-				{"2-element IN allows exact limit", "min(s) in (?, 'b')", []*s4qlpb.Value{text("b")}, text(strings.Repeat("a", limit)), false},
+				{"2-element IN with aggregate RHS checks record length", "'b' in (min(s), 'b')", []*s4qlpb.Value{text(strings.Repeat("a", over))}, nil, true},
 				{"3-element IN with aggregate RHS checks record length", "'b' in (min(s), 'b', 'c')", []*s4qlpb.Value{text(strings.Repeat("a", over))}, nil, true},
 			} {
 				e := parseSelect(t, c.src)
@@ -1581,14 +1595,20 @@ func TestCheckAggregate(t *testing.T) {
 				}
 			}
 		}
-		// 3-element IN with a column RHS still checks record length on every element.
-		e := parseSelect(t, "s in (?, s, 'c')")
-		p, err := expr.Check(e, resolve)
-		is.NotError(t, err)
-		b, err := p.Bind([]*s4qlpb.Value{text(strings.Repeat("a", 998))}, 1000, expr.Env{})
-		is.NotError(t, err)
-		_, err = b.Eval(textRow(text("b"), null(), text("b"), null()))
-		is.True(t, errors.Is(err, expr.ErrTooLong), fmt.Sprint(err))
+		// 1-element and 3-element IN with a column RHS still check record length on every element.
+		for _, src := range []string{"s in (s || ?)", "s in (?, s, 'c')"} {
+			e := parseSelect(t, src)
+			p, err := expr.Check(e, resolve)
+			is.NotError(t, err, src)
+			arg := strings.Repeat("a", 998)
+			if strings.Contains(src, "s || ?") {
+				arg = strings.Repeat("a", 997)
+			}
+			b, err := p.Bind([]*s4qlpb.Value{text(arg)}, 1000, expr.Env{})
+			is.NotError(t, err, src)
+			_, err = b.Eval(textRow(text("b"), null(), text("b"), null()))
+			is.True(t, errors.Is(err, expr.ErrTooLong), fmt.Sprintf("%s: %v", src, err))
+		}
 	})
 
 	t.Run("should reject invalid CheckAggregate inputs with internal errors", func(t *testing.T) {

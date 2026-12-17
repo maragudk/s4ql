@@ -749,9 +749,10 @@ func (b Bound) Slot(position int) Slot {
 // A comparison is an operator too: NULL if an operand is NULL, and else the integer 1 or 0, with
 // numbers compared by their value and text and blobs by their bytes. A test for NULL computes its
 // operand, and is 1 or 0, never NULL. IN computes the operand before it and then every element, in
-// the order of the text, also after one that is equal, so that an error of any of them comes; it is
-// 1 if the operand equals an element, as = compares them, and else NULL if the operand or an element
-// is NULL, and else 0. NOT IN is 0 for 1, 1 for 0, and NULL for NULL.
+// the order of the text, also after one that is equal, so that an error of any of them comes; any
+// text or blob element whose 1-column record ([InRecordLength]) exceeds the limit fails with
+// [ErrTooLong]. It is 1 if the operand equals an element, as = compares them, and else NULL if the
+// operand or an element is NULL, and else 0. NOT IN is 0 for 1, 1 for 0, and NULL for NULL.
 //
 // || joins the bytes of its operands; lower changes the ASCII letters A to Z to a to z and leaves
 // every other byte as it is, as SQLite does without ICU; and hex writes each byte of a blob, or of
@@ -978,14 +979,13 @@ func (b Bound) in(n *node, row []*s4qlpb.Value) (Value, error) {
 	if err != nil {
 		return Value{}, err
 	}
-	checkRecord := len(n.list) >= 3
 	found, null := false, x.Null()
 	for _, j := range n.list {
 		v, err := b.evalNode(j, row)
 		switch {
 		case err != nil:
 			return Value{}, err
-		case checkRecord && (v.kind == kindText || v.kind == kindBlob) && InRecordLength(len(v.text), v.kind == kindText) > b.limit:
+		case (v.kind == kindText || v.kind == kindBlob) && InRecordLength(len(v.text), v.kind == kindText) > b.limit:
 			return Value{}, &Error{Kind: ErrTooLong, Op: n.kind, Span: n.span}
 		case v.Null():
 			null = true

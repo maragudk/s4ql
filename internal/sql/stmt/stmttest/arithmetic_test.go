@@ -840,6 +840,28 @@ func TestFirstFailure(t *testing.T) {
 				return &stmttest.Failure{Kind: expr.ErrTooLong, Op: stmt.ExprParameter, Offset: strings.Index(src, "?"), Constant: true, Leaf: true}
 			},
 		},
+		{
+			name:   "should report ErrTooLong for a per-row IN element whose 1-column record exceeds the limit",
+			src:    "delete from v where s in (s || ?)",
+			args:   []any{"12345678"},
+			rows:   []string{"insert into v values (1, 0, 'a')"},
+			access: &textTable,
+			limit:  10,
+			want: func(src string) *stmttest.Failure {
+				return &stmttest.Failure{Kind: expr.ErrTooLong, Op: stmt.ExprIn, Offset: strings.Index(src, "s || ?"), Row: "1", InWhere: true}
+			},
+		},
+		{
+			name:   "should allow a per-row IN element whose 1-column record fits the limit",
+			src:    "delete from v where s in (s || ?)",
+			args:   []any{"1234567"},
+			rows:   []string{"insert into v values (1, 0, 'a')"},
+			access: &textTable,
+			limit:  10,
+			want: func(string) *stmttest.Failure {
+				return nil
+			},
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -878,6 +900,9 @@ func TestConstantFailure(t *testing.T) {
 		{name: "should fail a constant of SET of an update before one of its WHERE", src: "update v set s = hex(?) where i = 1 / ?", args: []any{long, int64(0)}, want: "hex(?)", kind: expr.ErrTooLong, op: stmt.ExprCall, function: stmt.FuncHex},
 		{name: "should fail hex of a blob argument without a column that is too long", src: "select k from v where s = hex(?)", args: []any{bytes.Repeat([]byte{0xab}, 500)}, want: "hex(?)", kind: expr.ErrTooLong, op: stmt.ExprCall, function: stmt.FuncHex},
 		{name: "should fail a real arithmetic constant that is not finite", src: "select k from v where i = ? * 10.0", args: []any{1e308}, want: "? * 10.0", kind: expr.ErrNotFinite, op: stmt.ExprMultiply},
+		{name: "should fail a 1-element IN list whose constant text exceeds the 1-column record limit", src: "select k from v where s in (?)", args: []any{strings.Repeat("a", 998)}, want: "?", kind: expr.ErrTooLong, op: stmt.ExprIn},
+		{name: "should allow a 1-element IN list whose constant text fits the 1-column record limit", src: "select k from v where s in (?)", args: []any{strings.Repeat("a", 997)}},
+		{name: "should fail a 2-element NOT IN list whose constant expression exceeds the 1-column record limit", src: "select k from v where s not in ('b', lower(?))", args: []any{strings.Repeat("A", 998)}, want: "lower(?)", kind: expr.ErrTooLong, op: stmt.ExprIn},
 		{name: "should leave out the constants of a subquery", src: "select k from v where i = (select k from v where s = ? || ?)", args: []any{long, long}},
 		{name: "should leave out a part without a column of an expression with a column", src: "select k from v where s || (? || ?) = 'a'", args: []any{long, long}},
 	}
@@ -937,6 +962,8 @@ func TestExpressionFailure(t *testing.T) {
 			{src: "hex(randomblob(?)) || hex(randomblob(2 - 2))", args: []any{int64(0)}, kind: expr.ErrRandomLength, op: stmt.ExprCall, at: "randomblob(?)"},
 			{src: "hex(randomblob(2)) || hex(randomblob(2 - 2))", kind: expr.ErrRandomLength, op: stmt.ExprCall, at: "randomblob(2 - 2)"},
 			{src: "hex(randomblob(?))", args: []any{int64(500)}, limit: 1000, kind: expr.ErrTooLong, op: stmt.ExprCall, at: "hex("},
+			{src: "x'01' in (?, randomblob(2 - 2))", args: []any{bytes.Repeat([]byte{'a'}, 998)}, limit: 1000, kind: expr.ErrTooLong, op: stmt.ExprIn, at: "x'01' in"},
+			{src: "x'01' in (?, randomblob(2 - 2))", args: []any{bytes.Repeat([]byte{'a'}, 997)}, limit: 1000, kind: expr.ErrRandomLength, op: stmt.ExprCall, at: "randomblob(2 - 2)"},
 			{src: "1 / (2 - 2)", kind: expr.ErrDivisionByZero, op: stmt.ExprDivide, at: "1 / (2 - 2)"},
 			{src: "'m_' || lower(hex(randomblob(16)))"},
 			{src: "hex(randomblob(?))", args: []any{int64(500)}},
@@ -982,6 +1009,8 @@ func TestUpsertPartsFailure(t *testing.T) {
 		{name: "should fail a part of the WHERE whose value comes first in the text", src: "insert into v values (1, 0, 'x') on conflict (k) do update set s = 'q' where 'x' = s || (? || ?) and s = hex(?)", args: []any{long, long, long}, want: "? || ?", kind: expr.ErrTooLong, op: stmt.ExprConcat},
 		{name: "should fail hex of a blob argument in a part of SET", src: "insert into v values (1, 0, 'x') on conflict (k) do update set s = excluded.s || hex(?)", args: []any{bytes.Repeat([]byte{0xcd}, 500)}, want: "hex(?)", kind: expr.ErrTooLong, op: stmt.ExprCall, function: stmt.FuncHex},
 		{name: "should fail a real arithmetic part that is not finite", src: "insert into v values (1, 0, 'x') on conflict (k) do update set i = excluded.i + (? * 10.0)", args: []any{1e308}, want: "? * 10.0", kind: expr.ErrNotFinite, op: stmt.ExprMultiply},
+		{name: "should fail a constant IN element in DO UPDATE WHERE whose record exceeds the limit", src: "insert into v values (1, 0, 'x') on conflict (k) do update set s = 'q' where s in (?, 'b')", args: []any{strings.Repeat("a", 998)}, want: "?", kind: expr.ErrTooLong, op: stmt.ExprIn},
+		{name: "should fail a part of SET before a constant IN element in DO UPDATE WHERE", src: "insert into v values (1, 0, 'x') on conflict (k) do update set i = (2 / ?) + excluded.i where s in (?, 'b')", args: []any{int64(0), strings.Repeat("a", 998)}, want: "2 / ?", kind: expr.ErrDivisionByZero, op: stmt.ExprDivide},
 		{name: "should give nothing without a part without a column", src: "insert into v values (1, 0, 'x') on conflict (k) do update set s = s || excluded.s"},
 		{name: "should give nothing for DO NOTHING", src: "insert into v values (1, 0, 'x') on conflict (k) do nothing"},
 	}

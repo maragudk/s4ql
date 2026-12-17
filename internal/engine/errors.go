@@ -334,10 +334,10 @@ func (e *subqueryRowsError) Is(target error) bool {
 	return target == ErrSubqueryRows || target == expr.ErrEvaluation
 }
 
-// computedTooBig is SQLite's `string or blob too big` of a text that an expression computes, which
-// SQLite gives when it steps the statement, also where the engine gives it before it reads a row, so
-// a failed update or delete sets the count of changes to 0 then, as [built] says. It matches
-// [*sqlerr.Error] with [errors.As].
+// computedTooBig is SQLite's `string or blob too big` of a computed value or an IN / NOT IN list
+// element record, which SQLite gives when it steps the statement, also where the engine gives it
+// before it reads a row, so a failed update or delete sets the count of changes to 0 then, as
+// [built] says. It matches [*sqlerr.Error] with [errors.As].
 type computedTooBig struct {
 	err error
 }
@@ -348,8 +348,8 @@ func (e *computedTooBig) Unwrap() error { return e.err }
 
 // built is the result of a statement whose sink's build failed with err: that of a statement that
 // changed nothing and leaves the count of changes, as SQLite's errors of preparing and of binding
-// leave it, but for a text of an expression that is too long, which SQLite gives when it steps the
-// statement, and which sets the count to 0 for a statement that sets it, as the plan p says.
+// leave it, but for a [computedTooBig] error, which SQLite gives when it steps the statement, and
+// which sets the count to 0 for a statement that sets it, as the plan p says.
 func built(p Plan, err error) Result {
 	if _, ok := errors.AsType[*computedTooBig](err); ok {
 		return Result{SetsChanges: setsChanges(p)}
@@ -434,6 +434,9 @@ func misuseAliasedAggregate(name string) error {
 // checkInRecordLength checks that a text or blob value v fits inside SQLite's 1-column ephemeral
 // index record under limit, failing with SQLite's step-time `string or blob too big` otherwise.
 func checkInRecordLength(v *s4qlpb.Value, limit int) error {
+	if limit <= 0 {
+		return nil
+	}
 	switch v.WhichKind() {
 	case s4qlpb.Value_Text_case:
 		if expr.InRecordLength(len(v.GetText()), true) > limit {

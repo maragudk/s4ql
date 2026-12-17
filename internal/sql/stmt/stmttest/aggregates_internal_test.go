@@ -277,7 +277,8 @@ func TestAggregates(t *testing.T) {
 			}
 		}
 
-		// quirkCode handles 1-argument aggregates without panicking and checks 3+-element IN record lengths.
+		// quirkCode handles 1-argument aggregates without panicking, and RowWalk.Values checks
+		// every IN / NOT IN element's 1-column record length in text order before later elements.
 		w := &walk{limit: 1000}
 		sAgg, err := stmt.Check("select min(k) from t")
 		is.NotError(t, err)
@@ -285,16 +286,21 @@ func TestAggregates(t *testing.T) {
 		is.Equal(t, "", code)
 		is.Equal(t, 0, len(bound))
 
-		sIn3, err := stmt.Check("select 'b' in (?, 'b', 'c')")
-		is.NotError(t, err)
-		code, bound = w.quirkCode(sIn3.(*stmt.Select).Results[0].Value.Expression, []any{"x"})
-		is.True(t, strings.Contains(code, "> 997"), code)
-		is.Equal(t, 12, len(bound))
-
-		sIn2, err := stmt.Check("select 'b' in (?, 'b')")
-		is.NotError(t, err)
-		code, bound = w.quirkCode(sIn2.(*stmt.Select).Results[0].Value.Expression, []any{"x"})
-		is.Equal(t, "", code)
-		is.Equal(t, 0, len(bound))
+		for _, tc := range []struct {
+			src       string
+			wantBound int
+		}{
+			{"select 'b' in (?)", 2},
+			{"select 'b' in (?, 'b')", 4},
+			{"select 'b' in (?, 'b', 'c')", 6},
+			{"select 'b' not in (?, 'b')", 4},
+		} {
+			sIn, err := stmt.Check(tc.src)
+			is.NotError(t, err, tc.src)
+			rw := NewRowWalk(1000)
+			caseText, bound := rw.Values([]stmt.Expression{sIn.(*stmt.Select).Results[0].Value.Expression}, []any{"x"})
+			is.True(t, strings.Contains(caseText, "then 997"), fmt.Sprintf("%s: %s", tc.src, caseText))
+			is.Equal(t, tc.wantBound, len(bound), tc.src)
+		}
 	})
 }

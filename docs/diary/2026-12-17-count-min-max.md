@@ -190,3 +190,86 @@ All three confirmed zero C allocation/lifetime/casting defects in `s4ql_counting
 ### Future work
 
 - Same as Step 1: second part of step 3 (aggregate as a scalar subquery), generated workload for `count(x)`/`min`/`max`, and deciding open question 4 in [/docs/todo/aggregates.md](/docs/todo/aggregates.md) (which may allow narrowing `real expression in min or max`).
+
+## Step 3: one plan-independent rule for `IN` / `NOT IN` element record lengths
+
+**Author:** count-min-max-in builder
+
+### Prompt Context
+
+**Verbatim prompt:** Do not rename the Rex session. Read the brief at /private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-count-min-max-in/brief.md and carry it out. (Follow-up decision from lead after probing SQLite: "Lead here. Good catch. 1: Option A, every in and not in list of one or more elements, with no threshold. 2: Failing under an outer limit 0 is fine; put the check in build.constants and update that test. Carry on with the rest of the brief, and overwrite the report when you are done.")
+
+**Interpretation:** Replace `a556bee5`'s SQLite-planner-imitating `build.inRecordLengths` and `condition.inRecordLimit` with one plan-independent rule — every text or blob element of any `IN` or `NOT IN` list (one or more elements, no threshold) whose 1-column record (`expr.InRecordLength`) exceeds the length limit fails with SQLite's step-time `string or blob too big` — in as few places as possible (`expr.Bound.in`, `engine.build.constants`, and `engine.condition.in`), align `stmttest` predictors and tests, document the rule, prove the check with planted bare-length regressions, run a three-family competing code review, and validate everything.
+
+**Inferred intent:** Eliminate planner imitation and extra index reads on the `IN` path while guaranteeing s4ql never answers where SQLite fails on an `IN` ephemeral-index record limit across 1-, 2-, and 3+-element lists.
+
+### What I did
+
+- **Probed vendored SQLite 3.54.1** across 1-, 2-, and 3-element `IN`/`NOT IN` lists, empty tables, false earlier conjuncts, `LIMIT 0`, `EXISTS`, scalar subqueries, `UPDATE`, `DELETE`, `DO UPDATE`, `NULL` tested sides, read-only transactions, and varint boundaries (limits 60, 100, and 1,000), and read `/internal/sqlite/c/sqlite3.c:115435-115567, 116340-116375, 165385, 185558`.
+  - Discovered that SQLite's parser rewrites a 1-element `x IN (e)` to `x == +e` only when `sqlite3ExprIsConstant(pParse, e)` is true (literals, `?`, `||`, `lower`, `hex`, `strftime`). Non-constant 1-element lists (`randomblob` or an `EP_FixedCol` column) stay `TK_IN` with `nExpr == 1`, so SQLite uses `IN_INDEX_LOOP` and fails with `18/18: string or blob too big` on populated tables for `select k from bk where k in (randomblob(998))`, `select k from t where k in (hex(randomblob(499)))`, and `select k from t where s = 'b' and k in (s || ?)` (`?` = 997 bytes). Stopped with `STATUS: question`; the lead approved Option A (every `in`/`not in` list of one or more elements, no threshold) and checking constant `WHERE` elements in `build.constants` (including under outer `LIMIT 0`).
+- **Removed planner imitation and dead fields:**
+  - Deleted `build.inRecordLengths` (including its `b.r.indexes` lookup and `columnIndexed`) from `/internal/engine/operator.go` and its four call sites in `/internal/engine/subquery.go` (`build.compute`, `build.exists`, `build.value`) and `/internal/engine/upsert.go` (`build.doUpdate`).
+  - Removed `inRecordLimit` from `condition` in `/internal/engine/operator.go`, replacing it with `limit int` on `filter` (set from `b.limit` at all five `&filter{...}` construction sites and passed to `condition.holds` / `condition.in`).
+- **Unified the rule across evaluator and engine:**
+  - `/internal/expr/expr.go`: removed `checkRecord := len(n.list) >= 3` from `Bound.in` so every text or blob element of any `IN` / `NOT IN` list is checked with `InRecordLength(len(v.text), v.kind == kindText) > b.limit`; updated `Bound.Eval` doc comment.
+  - `/internal/engine/operator.go`: moved constant `WHERE` `IN` element record-length checking directly into `build.constants` (covering `SELECT`, `UPDATE`, `DELETE`, `DO UPDATE`, `EXISTS`, and scalar subqueries while skipping `readOnly` transactions), and checked per-row elements unconditionally in `condition.in(row, limit)`.
+  - `/internal/engine/errors.go`: guarded `limit <= 0` in `checkInRecordLength` (for unit tests constructing zero-limit filters/builds) and broadened `computedTooBig` / `built` doc comments.
+- **Aligned `stmttest` predictors (`/internal/sql/stmt/stmttest/arithmetic.go`):**
+  - Replaced `computed(e)` with recursive `walk.operators` that handles `stmt.ExprIn` element-by-element (checking `inElementTooLong` immediately after each element's operators, matching `expr.Bound.Eval`), removed `stmt.ExprIn` from `walk.tooLong` and `walk.quirkCode`, added constant `IN` record-length steps to `walk.computedOnce` (inline for `parts == false`, after parts for `DO UPDATE` `parts == true`), added per-row `IN` record-length steps to `walk.where`, reduced `inElementTooLong` from 4 bindings per element to 2 (`length(cast((e) as blob)) > case typeof((e)) when 'text' then maxText when 'blob' then maxBlob end`), and updated all doc comments.
+- **Tests and documentation:**
+  - Expanded `/internal/expr/expr_test.go` (`TestCheckAggregate`, including limit 60 varint boundary and 1/2/3-element `IN`/`NOT IN`), `/internal/engine/aggregate_test.go` (`TestEngine_countMinMax`, pinning all matching SQLite cases, all stricter plan-independent error cases, `len(got.before) == 0` for every failure, 1-element `randomblob`/`s || ?` cases, `UPDATE`/`DELETE` on empty tables, `DO UPDATE`, `NULL` tested side, type refusal precedence, and read-only precedence), `/internal/engine/operator_internal_test.go`, `/internal/sql/stmt/stmttest/aggregates_internal_test.go`, and `/internal/sql/stmt/stmttest/arithmetic_test.go`.
+  - Documented the rule in `/docs/todo/in-list.md`, `/internal/engine/README.md`, `/internal/expr/README.md`, and `/docs/todo/aggregates.md`.
+- **Planted fault proof (bare value length `len(...) > limit` instead of `expr.InRecordLength`):**
+  - Site 1 (`/internal/expr/expr.go` `Bound.in`): failed `TestCheckAggregate/should_fail_with_ErrTooLong...` (`limit=30 text exceeds 1-element IN: got <nil>`) and `TestEngine_countMinMax` (`select min(s) in (?, 'b', 'c') as ok from t`: expected `18/18: string or blob too big`, got `columns "ok ", rows ["1"]`).
+  - Site 2 (`/internal/engine/errors.go` `checkInRecordLength`): failed `TestEngine_countMinMax` (`select exists (select k from e where k in (?, 'b', 'c'))`: expected `18/18: string or blob too big`, got `columns "...", rows ["0"]`).
+  - Site 3 (`/internal/engine/operator.go` `condition.in`): failed `TestEngine_countMinMax` (`select k from bk where k in (randomblob(998))`: expected `18/18: string or blob too big`, got `columns "k BLOB", rows []`).
+  - All three planted regressions were cleanly reverted.
+
+### Why
+
+- Imitating SQLite's planner to distinguish 2-element indexed vs unindexed `IN` lists added ~70 lines and index catalog reads to `build` for a 2–6 byte window near 1 GB, and still missed 1-element non-constant `IN` lists (`randomblob(998)` and `EP_FixedCol`). Checking every `IN`/`NOT IN` element unconditionally in `expr.Bound.in`, `build.constants`, and `condition.in` is simpler, removes all planner imitation, and preserves "SQLite's answer or an error".
+
+### What worked
+
+- Probing vendored SQLite 3.54.1 upfront caught the 1-element non-constant `IN` case (`k in (randomblob(998))`, `k in (hex(randomblob(499)))`, `s = 'b' and k in (s || ?)`) before any code was written.
+- Moving constant `WHERE` `IN` record checks into `build.constants` automatically covered `SELECT`, `UPDATE`, `DELETE`, `DO UPDATE`, `EXISTS`, scalar subqueries, empty tables, false earlier conjuncts, `NULL` tested sides, and `readOnly` skipping with zero extra call sites.
+- Running a three-family competing code review caught a genuine select-list interleaving bug in `stmttest` (`walk.operators`) with 3-of-3 consensus.
+
+### What didn't work
+
+- First red-phase run of `TestEngine_countMinMax` failed on `select exists (select k from t where k in (?, 'b', 'c') limit 0)` with `not supported` because s4ql requires `ORDER BY` before `LIMIT`; updated the two subquery `LIMIT 0` test queries to include `order by k`.
+- After applying code-review fixes to `stmttest`, running `go test -race -count=50 -run '^(TestAggregates|TestFirstFailure|TestConstantFailure|TestExpressionFailure|TestUpsertPartsFailure)$' ./internal/sql/stmt/stmttest/` failed on two newly written test expectations: `aggregates_internal_test.go:303` expected `2` bound args for `select 'b' in (?, 'b')` instead of `4` (`ExpressionText` parameterizes `'b'` too), and `arithmetic_test.go:971` wrote `randomblob(0)`, which `stmt.Check` refuses as `length of randomblob below 1` instead of `randomblob(2 - 2)`. Fixed both expectations and re-ran; all passed.
+
+### What I learned
+
+- SQLite's parser rewrites 1-element `x IN (e)` to `x == +e` only when `sqlite3ExprIsConstant(pParse, e)` holds (`sqlite3.c:185558`). `strftime` is treated as constant (`SQLITE_FUNC_SLOCHNG`), while `randomblob` and columns are not, so 1-element `k in (randomblob(998))` or `s = 'b' and k in (s || ?)` still builds an ephemeral index via `IN_INDEX_LOOP`.
+- `ExpressionText` in `stmttest` turns literals into bound parameters too, and `length(cast((e) as blob)) > case typeof((e)) when 'text' then maxText when 'blob' then maxBlob end` halves the bindings per element from 4 to 2.
+
+### What was tricky
+
+- Keeping `stmttest`'s `walk.operators` aligned with `expr.Bound.in`'s per-element interleaving: `computed(e)` evaluates all operands before the parent node, which predicted a later element's `ErrRandomLength` ahead of an earlier element's `ErrTooLong` in `x'01' in (?, randomblob(2 - 2))`. Replacing `computed(e)` with direct recursion in `walk.operators` fixed the ordering cleanly and removed dead code.
+
+### Self-review
+
+Ran a three-family competing read-only review panel over `git diff a556bee5`:
+- **Gemini Pro** (`builder` sub-agent, `Model: "pro"`)
+- **Claude** (`claude-fable-5-2` via `claude` CLI)
+- **OpenAI** (`gpt-6.3-astra`, xhigh via `codex` CLI)
+
+All three confirmed zero remaining `inRecordLengths` / `inRecordLimit` references and zero `[constants]` violations. Issues found and fixed:
+
+1. **Consensus (3 of 3 — Gemini #1, Claude #1, Codex #2):** `walk.operators` / `walk.tooLong` in `/internal/sql/stmt/stmttest/arithmetic.go` checked `ExprIn` record lengths only after all operands' operators, disagreeing with `expr.Bound.in` on `x'01' in (?, randomblob(2 - 2))`. **Fixed** by handling `stmt.ExprIn` element-by-element in recursive `walk.operators`, removing `computed` and `case stmt.ExprIn` from `walk.tooLong`, and adding regression tests in `/internal/sql/stmt/stmttest/arithmetic_test.go`.
+2. **Consensus (3 of 3 — Gemini #2, Claude #4, Codex #8):** Stale doc comments in `/internal/sql/stmt/stmttest/arithmetic.go` (`ConstantFailure`, `UpsertPartsFailure`, `walk.tooLong`, `walk.where`, `walk.quirkCode`), `/internal/expr/expr.go` (`Bound.Eval`), `/internal/engine/errors.go` (`computedTooBig`/`built`), `/internal/expr/README.md:80`, and `/docs/todo/in-list.md:20`. **Fixed** all of them.
+3. **Consensus + `[comments]` targeted check (2 of 3 — Gemini #3, Codex #7):** `/internal/engine/README.md:980` named unexported `expr.Bound.in`. **Fixed** to `expr.Bound.Eval`.
+4. **Consensus (2 of 3 — Claude #2, Codex #1):** Per-row `IN` elements (`randomblob`, `EP_FixedCol` columns) on no-row paths (empty table or false earlier conjunct) follow s4ql's per-row evaluation order rather than SQLite's hoisted `IN_INDEX_LOOP`, so docs should not over-claim "regardless of SQLite's plan" there. **Fixed** doc wording in `/docs/todo/in-list.md` and `/internal/engine/README.md`.
+5. **Single-reviewer verified improvements:** Reduced `inElementTooLong` from 4 bindings per element to 2 (Codex #5) and added `len(got.before) == 0` assertions on every failing `IN` query in `/internal/engine/aggregate_test.go` (Codex #6).
+6. **Deferred to future generated-workload work (consensus Claude #3 / Codex #4, plus Codex #3):** Differential judge excuses (`textDifference` in `/internal/engine/expression_test.go`, `selectlist_test.go:987-1004` aggregate result prediction) are latent until generated workloads emit `IN` or aggregate expressions; recorded below.
+
+### What warrants review
+
+- `git diff a556bee5`: `/internal/expr/expr.go`, `/internal/engine/operator.go`, `/internal/engine/errors.go`, `/internal/engine/subquery.go`, `/internal/engine/upsert.go`, `/internal/sql/stmt/stmttest/arithmetic.go`, their tests, and the doc updates in `/docs/todo/in-list.md`, `/internal/engine/README.md`, `/internal/expr/README.md`, and `/docs/todo/aggregates.md`.
+- All required build, vet, lint, browser, full `expr`/`sql`/`engine` tests, root `-short`, `internal/sqlite/crosscheck`, and `-race -count=50` runs passed.
+
+### Future work
+
+- Same as Steps 1–2, plus when generated workloads add `IN` lists or aggregate expressions: update `textDifference` / `differential_test.go` to account for the stricter `IN` record-length error on plain parameter `IN` lists, and wire `RowWalk.Values` into the `HasAggregate` branch of `/internal/engine/selectlist_test.go:987-1004`.

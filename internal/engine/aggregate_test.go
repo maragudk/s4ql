@@ -1243,11 +1243,12 @@ func TestEngine_countMinMax(t *testing.T) {
 		for _, src := range []string{
 			"create table t (k text primary key, s text, u text, b blob, a int) strict, without rowid",
 			"create index t_s on t (s)",
-			"create table e (k text primary key, s text) strict, without rowid",
+			"create table e (k text primary key, s text, u text, a int) strict, without rowid",
 			"create index e_s on e (s)",
-			"create table bk (k blob primary key) strict, without rowid",
+			"create table bk (k blob primary key, b blob) strict, without rowid",
 			"insert into t values ('b', 'b', 'b', x'62', 1)",
-			"insert into bk values (x'62')",
+			"insert into t values ('n', null, null, null, 2)",
+			"insert into bk values (x'62', x'62')",
 		} {
 			is.Equal(t, "", i.exec(src).err, src)
 			is.Equal(t, "", o.run(t, src).err, src)
@@ -1258,49 +1259,66 @@ func TestEngine_countMinMax(t *testing.T) {
 		fitBlob := []byte(fitText)
 		overBlob := []byte(overText)
 
+		// Cases where s4ql matches SQLite exactly (both succeed, or both fail with 18/18: string or
+		// blob too big).
 		for _, c := range []struct {
 			src string
 			arg any
 		}{
-			// Aggregate select list (fit, over, exact, empty table, computed RHS, 2-element, blob).
+			// Aggregate select list (fit, over, exact, empty table, computed RHS, blob).
 			{"select min(s) in (?, 'b', 'c') as ok from t", fitText},
 			{"select min(s) in (?, 'b', 'c') as ok from t", overText},
 			{"select min(s) in (?, 'b', 'c') as ok from t", exactText},
 			{"select min(s) in (?, 'b', 'c') as ok from e", exactText},
 			{"select min(s) in ('b', ?, 'c') as ok from t", overText},
 			{"select min(s) in (lower(?), 'b', 'c') as ok from t", strings.ToUpper(overText)},
-			{"select min(s) in (?, 'b') as ok from t", exactText},
+			{"select min(s) in (?, 'b') as ok from t", fitText},
+			{"select min(s) in (?) as ok from t", fitText},
 			{"select min(b) in (?, x'62', x'63') as ok from t", fitBlob},
 			{"select min(b) in (?, x'62', x'63') as ok from t", overBlob},
 			{"select 'b' in (min(s), 'b', 'c') from t", nil},
-			// Non-aggregate select list and no-FROM select.
+			// Non-aggregate select list and no-FROM select (including empty table and NULL LHS).
 			{"select s in (?, 'b', 'c') from t", overText},
+			{"select s in (?, 'b', 'c') from e", overText},
+			{"select s in (?, 'b') from e", overText},
 			{"select 'b' in (?, 'b', 'c')", exactText},
 			{"select null in (?, 'b', 'c')", overText},
-			// EXISTS and scalar subqueries.
+			{"select s in (?, 'b', 'c') from t where k = 'n'", overText},
+			// EXISTS and scalar subqueries (populated, empty inner, and subquery LIMIT 0).
 			{"select exists (select k from t where k in (?, 'b', 'c'))", fitText},
 			{"select exists (select k from t where k in (?, 'b', 'c'))", overText},
+			{"select exists (select k from e where k in (?, 'b', 'c'))", overText},
+			{"select exists (select k from e where k in (?, 'b'))", overText},
+			{"select exists (select k from t where k in (?, 'b', 'c') order by k limit 0)", overText},
 			{"select k from t where exists (select k from t where k in (?, 'b', 'c'))", overText},
 			{"select k from t where k = (select k from t where k in (?, 'b', 'c'))", fitText},
 			{"select k from t where k = (select k from t where k in (?, 'b', 'c'))", overText},
-			// WHERE over PK, indexed column, unindexed column, expression, NOT IN, 1/2/3 elements,
-			// non-constant BLOB PK lookup, constant-propagated column, empty table, LIMIT 0.
+			{"select k from t where k = (select k from e where k in (?, 'b', 'c'))", overText},
+			{"select k from t where k = (select k from e where k in (?, 'b'))", overText},
+			{"select k from t where k = (select k from t where k in (?, 'b', 'c') order by k limit 0)", overText},
+			// WHERE over PK, indexed column, expression, NOT IN, 1/2/3 elements, non-constant BLOB
+			// PK lookup, constant-propagated column, empty table, NULL tested side, select-list LIMIT 0.
 			{"select k from t where k in (?, 'b', 'c')", fitText},
 			{"select k from t where k in (?, 'b', 'c')", overText},
+			{"select k from t where k in (?, 'b')", fitText},
 			{"select k from t where k in (?, 'b')", overText},
-			{"select k from t where k in (?)", exactText},
+			{"select k from t where k in (?)", fitText},
 			{"select k from t where s in (?, 'b', 'c')", overText},
 			{"select k from t where s in (?, 'b')", overText},
-			{"select k from t where u in (?, 'b')", exactText},
 			{"select k from t where s || '' in (?, 'b', 'c')", overText},
-			{"select k from t where s || '' in (?, 'b')", exactText},
 			{"select k from t where s not in (?, 'b', 'c')", overText},
-			{"select k from t where s not in (?, 'b')", exactText},
+			{"select k from t where k = 'n' and s in (?, 'b', 'c')", overText},
+			{"select k from t where a = 999 and k in (?, 'b', 'c')", overText},
+			{"select k from bk where k in (randomblob(997))", nil},
+			{"select k from bk where k in (randomblob(998))", nil},
+			{"select k from t where k in (hex(randomblob(498)))", nil},
+			{"select k from t where k in (hex(randomblob(499)))", nil},
+			{"select k from t where s = 'b' and k in (s || ?)", strings.Repeat("a", 996)},
+			{"select k from t where s = 'b' and k in (s || ?)", fitText},
 			{"select k from bk where k in (?, randomblob(1), x'01')", overBlob},
 			{"select count(*) from t where s = 'b' and k || '' in (?, s, 'c')", overText},
 			{"select k from e where s in (?, 'b')", overText},
 			{"select k from e where k in (?, 'b', 'c')", overText},
-			{"select k from t where k in (?, 'b', 'c') order by k limit 0", overText},
 			{"select s in (?, 'b', 'c') from t order by k limit 0", overText},
 		} {
 			var got, want answer
@@ -1311,15 +1329,60 @@ func TestEngine_countMinMax(t *testing.T) {
 				got = i.query(c.src)
 				want = o.run(t, c.src)
 			}
-			is.Equal(t, want.String(), got.String(), fmt.Sprintf("%s (len=%v)", c.src, fmt.Sprint(c.arg)[:min(10, len(fmt.Sprint(c.arg)))]))
+			is.Equal(t, want.String(), got.String(), fmt.Sprintf("%s (arg=%v)", c.src, fmt.Sprint(c.arg)[:min(10, len(fmt.Sprint(c.arg)))]))
+			if got.err != "" {
+				is.Equal(t, 0, len(got.before), fmt.Sprintf("rows emitted before error for %s", c.src))
+			}
 		}
 
-		// A 3-element IN mixing a constant over-limit value with a non-fixed column still fails
-		// conservatively with SQLite's too-big error (allowed by SQLite's answer or an error).
-		gotMixed := i.queryValues("select k from t where s in (?, s, 'c')", values([]any{exactText}))
-		is.Equal(t, "18/18: string or blob too big", gotMixed.err)
+		// Plan-independent rule: any text/blob element of any IN / NOT IN list (1, 2, or 3+
+		// elements) whose 1-column record exceeds the limit fails with SQLite's `string or blob too
+		// big`, also where SQLite's plan avoids an ephemeral index and answers (allowed by SQLite's
+		// answer or an error).
+		for _, c := range []struct {
+			src string
+			arg any
+		}{
+			// 1-element constant lists.
+			{"select k from t where k in (?)", exactText},
+			{"select k from t where k in (?)", overText},
+			{"select min(s) in (?) as ok from t", overText},
+			{"select null in (?)", overText},
+			// 2-element lists where SQLite does not use an ephemeral index.
+			{"select min(s) in (?, 'b') as ok from t", exactText},
+			{"select 'b' in (?, 'b')", overText},
+			{"select null in (?, 'b')", overText},
+			{"select s in (?, 'b') from t where k = 'n'", overText},
+			{"select k from t where u in (?, 'b')", exactText},
+			{"select k from t where s || '' in (?, 'b')", exactText},
+			{"select k from t where s not in (?, 'b')", exactText},
+			{"select k from t where k = 'n' and u in (?, 'b')", overText},
+			{"select k from bk where b in (randomblob(998))", nil},
+			{"select k from t where k = 'n' and b in (randomblob(998))", nil},
+			// 3-element mixed constant/column, empty unindexed, and outer LIMIT 0.
+			{"select k from t where s in (?, s, 'c')", exactText},
+			{"select k from e where u in (?, 'b', 'c')", overText},
+			{"select k from t where k in (?, 'b', 'c') order by k limit 0", overText},
+		} {
+			var got, want answer
+			if c.arg != nil {
+				got = i.queryValues(c.src, values([]any{c.arg}))
+				want = o.run(t, c.src, c.arg)
+			} else {
+				got = i.query(c.src)
+				want = o.run(t, c.src)
+			}
+			is.Equal(t, "", want.err, fmt.Sprintf("SQLite should answer for %s", c.src))
+			is.Equal(t, "18/18: string or blob too big", got.err, c.src)
+			is.Equal(t, 0, len(got.before), fmt.Sprintf("rows emitted before error for %s", c.src))
+		}
 
-		// UPDATE failing on IN record length sets changes() to 0 (matching SQLite's step-time error).
+		// Type refusal still precedes IN record length.
+		gotType := i.queryValues("select k from t where k in (?, 1)", values([]any{overText}))
+		is.True(t, strings.Contains(gotType.err, "not supported"), fmt.Sprint(gotType))
+
+		// UPDATE and DELETE failing on IN record length set changes() to 0 (step-time error), also
+		// on empty tables and for 1/2/3-element lists.
 		is.Equal(t, "", i.exec("update t set a = 2 where k = 'b'").err)
 		is.Equal(t, "", o.run(t, "update t set a = 2 where k = 'b'").err)
 		resUpd, updErr := i.c.Exec(t.Context(), "update t set a = 3 where k in (?, 'b', 'c')", values([]any{overText})...)
@@ -1332,14 +1395,37 @@ func TestEngine_countMinMax(t *testing.T) {
 		wantChanges, _ := o.changes(t)
 		is.Equal(t, int64(0), wantChanges)
 
-		// DO UPDATE WHERE: 3-element IN fails on record length; 2-element IN succeeds (no index scan).
-		gotUpsert := i.execValues("insert into t values ('b', 'b', 'b', x'62', 9) on conflict (k) do update set a = 4 where s in (?, 'b', 'c')", values([]any{overText}))
-		wantUpsert := o.run(t, "insert into t values ('b', 'b', 'b', x'62', 9) on conflict (k) do update set a = 4 where s in (?, 'b', 'c')", overText)
-		is.Equal(t, wantUpsert.String(), gotUpsert.String())
+		for _, src := range []string{
+			"update e set a = 1 where k in (?, 'b', 'c')",
+			"update e set a = 1 where k in (?, 'b')",
+			"delete from e where k in (?, 'b', 'c')",
+			"delete from e where k in (?, 'b')",
+		} {
+			got := i.execValues(src, values([]any{overText}))
+			want := o.run(t, src, overText)
+			is.Equal(t, want.String(), got.String(), src)
+		}
 
-		gotUpsert2 := i.execValues("insert into t values ('b', 'b', 'b', x'62', 9) on conflict (k) do update set a = 4 where s in (?, 'b')", values([]any{exactText}))
-		wantUpsert2 := o.run(t, "insert into t values ('b', 'b', 'b', x'62', 9) on conflict (k) do update set a = 4 where s in (?, 'b')", exactText)
-		is.Equal(t, wantUpsert2.String(), gotUpsert2.String())
+		// DO UPDATE WHERE: 1/2/3-element IN with an over-record element fails with string or blob
+		// too big (on conflict, matching SQLite for 3 elements and with NULL tested side; also
+		// strictly on 2 elements and no-conflict, before inserting).
+		for _, c := range []struct {
+			src         string
+			matchSQLite bool
+		}{
+			{"insert into t values ('b', 'b', 'b', x'62', 9) on conflict (k) do update set a = 4 where s in (?, 'b', 'c')", true},
+			{"insert into t values ('n', 'b', 'b', x'62', 9) on conflict (k) do update set a = 4 where s in (?, 'b', 'c')", true},
+			{"insert into t values ('b', 'b', 'b', x'62', 9) on conflict (k) do update set a = 4 where s in (?, 'b')", false},
+			{"insert into t values ('b', 'b', 'b', x'62', 9) on conflict (k) do update set a = 4 where s in (?)", false},
+			{"insert into t values ('new', 'b', 'b', x'62', 9) on conflict (k) do update set a = 4 where s in (?, 'b')", false},
+		} {
+			got := i.execValues(c.src, values([]any{overText}))
+			is.Equal(t, "18/18: string or blob too big", got.err, c.src)
+			if c.matchSQLite {
+				want := o.run(t, c.src, overText)
+				is.Equal(t, want.String(), got.String(), c.src)
+			}
+		}
 
 		// Read-only transaction write fails with readonly error before IN record length.
 		is.NotError(t, i.c.BeginReadOnly(t.Context()))
