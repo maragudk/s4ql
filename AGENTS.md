@@ -20,12 +20,12 @@ s4ql's own design decisions take precedence over what glue and goqite happen to 
 - **Why:** Markus said on 2026-11-24, when asked whether `without rowid` stays required although none of glue's tables has it: "take care not to overfit to accomodate goqite and glue. They just serve as a milestone. If anything in their design conflicts with ours, let me know, but assume that our decisions here in s4ql take precedence."
 - **How to apply:** decide what s4ql supports from its own rules: the spec, exact types, SQLite's answer or an error, and no compatibility quirks. Use glue and goqite to choose what comes next, not to decide how it works. When something in their design conflicts with s4ql's, tell Markus, and assume that they change (he owns both), not s4ql. The same holds for glue's conventions: glue is opinionated because it is his personal web framework, and s4ql is a generic library. Markus on 2026-11-29, when glue took its tracer from the global provider and s4ql was to take one through its options: "glue is more opinionated on a lot of things because it's my personal web framework. s4ql is made to be more generic and library-like." Copy glue's naming and style where nothing speaks against it, and choose what a library's caller would expect where glue relies on a global or a default of its own.
 
-### Nothing is in use yet, so formats break freely
+### Formats still break freely, with one consumer
 
-Do not build an upgrade or a migration for the commit format, the manifest, or the cache while s4ql is used only in its own tests.
+Do not build an upgrade or a migration for the commit format, the manifest, or the cache yet, although s4ql now has a first consumer, the uptime app at https://github.com/maragudk/uptime.
 
-- **Why:** on 2026-11-20 a builder had written an upgrade in place of an old cache to a new layout, and a review found a concurrency bug in it. Markus: "none of this is used outside our tests yet, so breaking changes to the commit object format are fine", and on the upgrade: "Yes, remove it."
-- **How to apply:** when a format or the cache's layout changes, change it, raise the version where one exists, and let the old one be refused with the error that is there for it. Tell builders so in their briefs. This ends when something outside the tests uses s4ql, or at version 1 of the formats, whichever comes first.
+- **Why:** on 2026-11-20 a builder had written an upgrade in place of an old cache to a new layout, and a review found a concurrency bug in it. Markus: "none of this is used outside our tests yet, so breaking changes to the commit object format are fine", and on the upgrade: "Yes, remove it." On 2026-12-17: "we have our first real consumer, a simple uptime app! Breaking changes are still okay."
+- **How to apply:** when a format or the cache's layout changes, change it, raise the version where one exists, and let the old one be refused with the error that is there for it. Tell builders so in their briefs. Because a real log can now become unreadable, tell Markus when such a change, or a break of the public API, is merged (the lead's addition). This ends when Markus says so, or at version 1 of the formats, whichever comes first.
 
 ### Low ceremony on email address and secrets
 
