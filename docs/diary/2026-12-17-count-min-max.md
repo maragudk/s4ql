@@ -104,3 +104,89 @@ Dispatched two independent read-only competing reviewers (`Code Reviewer A` and 
 - Second part of step 3 in [/docs/todo/aggregates.md](/docs/todo/aggregates.md): aggregate as a scalar subquery.
 - Generated workload (`stmttest.Aggregates`) and simulation planted bugs for `count(x)`, `min(x)`, `max(x)`, aggregate expressions, and values beside aggregates.
 - Open question 4 in [/docs/todo/aggregates.md](/docs/todo/aggregates.md) (before step 4): policy for order-dependent aggregates, now illustrated with the `-0.0` vs `+0.0` `min`/`max` example.
+
+## Step 2: review fixes for PR #342 (findings R1–R6 and C1–C10), multi-indexed exact-bit search, and three-family self-review
+
+**Author:** count-min-max-fixes builder
+
+### Prompt Context
+
+**Verbatim prompt:** Do not rename the Rex session. Read the brief at /private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-count-min-max-fixes/brief.md and carry it out.
+
+**Interpretation:** Reproduce all ten review findings on PR #342 (Codex C1–C10 and the second reviewer's R1–R6) against vendored SQLite 3.54.1, fix or refuse each confirmed finding without introducing silent differences from SQLite, run a broad multi-indexed aggregate search against SQLite (with and without `pragma reverse_unordered_selects`) comparing exact types and IEEE 754 float64 bits, self-review the diff against `f233f18b` with a three-family competing panel (Gemini, Claude, OpenAI), apply the panel's valid findings, update documentation and this diary, and validate with build, vet, lint, full tests, `crosscheck`, `-race -count=50`, and a 5-minute `FuzzCheck`.
+
+**Inferred intent:** Close every correctness gap, spec violation, test blind spot, and prediction mismatch surfaced in PR #342 review so `count(x)`, `min`, and `max` uphold "SQLite's answer or an error" across every plan, length boundary, alias/misuse interaction, and randomness stream.
+
+### What I did
+
+- **Reproduced all ten findings against vendored SQLite 3.54.1** before editing any production file (confirming R1's `+0.0` vs `-0.0` discrepancy on `select min(r*v) from z`, C1/R2/R3/C4's raw-token aggregate deduplication at 2,001/2,002 terms, C2's `1/1: misuse of aliased aggregate m` offset -1, R4/R6's plan-dependent offset/name for a second aggregate in `WHERE`, C3's 1-column ephemeral index record overflow at 998 bytes under limit 1,000 across `SELECT` lists, no-`FROM`, `WHERE`, `UPDATE`, `DO UPDATE`, and subqueries — and confirming C3 also existed on `main` — C5's `row value misused` offset after an aggregate, C6/C7's `stmttest` prediction gaps, C8/R5's uncounted `randomblob` tests, C9's loose zero assertions, and C10's roadmap evaluation-order inaccuracy).
+- **Finding 1 (R1 — signed zero in `min`/`max`):** Confirmed stored `REAL` columns never return `-0.0` (`sqlite3.c` `OP_MakeRecord` uses serial type 8 for `0.0`, `/internal/core/cache.go` normalizes `-0.0` to `0.0`), and confirmed no other order-dependent tie exists for `count`, `min`, or `max` over s4ql's exact types. Updated `bindAggregateTerm` in `/internal/engine/results.go` and `aggregateRefusals` in `/internal/sql/stmt/stmttest/selectlist.go` to refuse per-row real expressions in `min`/`max` as `real expression in min or max`, keeping bare `REAL` columns and constant real expressions supported. Updated question 4 in `/docs/todo/aggregates.md` to note that this refusal may be narrowed when question 4 is decided.
+- **Finding 2 (C1, R2, R3, C4 — > 1,000 aggregates):** Added a per-statement aggregate counter in `recognizer.aggregate` in `/internal/sql/stmt/recognize.go` refusing more than 1,000 aggregates as written with `more than 1000 aggregates` before any deduplication search, documented it in `/internal/sql/stmt/README.md`, and removed `tooManyAggregates()` (`more than 2000 aggregate terms`) from `/internal/engine/errors.go` and `/internal/engine/operator.go`. Verified deterministic value-merging (`count(x'0a')` + `count(x'0A')`) cannot change an answer or evaluation error order.
+- **Finding 3 (C2 — aliased aggregate inside aggregate in `WHERE`):** Added `misuseAliasedAggregate` (`1/1: misuse of aliased aggregate %s`, offset -1) in `/internal/engine/errors.go`, recorded whether each first select-list alias holds an aggregate in `resultList.aliases` (`/internal/engine/results.go`), unified `resolver` in `/internal/engine/expression.go` to a single `lookup(stmt.Name, bool) error` callback, and checked aggregate aliases in `resultList.lookup` when `!allowAgg`. Also updated `MissingColumn` / `walkNames` in `/internal/sql/stmt/stmttest/rule.go` so aggregate aliases in `WHERE` inside an aggregate predict `NameMisuse` and non-aggregate aliases resolve as `NameOK`.
+- **Finding 4 (R4 & R6 — second aggregate in `WHERE`):** Refused any second outermost aggregate in `WHERE` of an aggregate query in `/internal/sql/stmt/recognize.go` as `second aggregate in WHERE` (replacing the engine's `second aggregate with a different name in WHERE` check in `/internal/engine/operator.go`), removed `SecondAggregateRefusal` from `/internal/sql/stmt/stmttest/aggregates.go` and its callers (`/internal/engine/selectlist_test.go`, `/internal/engine/simulation_test.go`, `/internal/sqlite/crosscheck/drivercheck/selectlist_test.go`, `/internal/sqlite/crosscheck/drivercheck/drivercheck_test.go`), pinned the updated `aggregates` digest (`"7efd3e104913e261"`) in `/internal/sql/stmt/stmttest/profile_internal_test.go`, recounted `/internal/engine/testdata/reached/*` and `/internal/sqlite/crosscheck/drivercheck/testdata/reached/*`, and simplified `checkMisusedAggregate` in `/internal/sql/stmt/stmt_test.go` to demand the exact misused aggregate name.
+- **Finding 5 (C3 — `IN` record length near `SQLITE_LIMIT_LENGTH`):** Exported `expr.InRecordLength(n int, text bool) int` in `/internal/expr/expr.go` matching SQLite's 1-column record length `1 + varintLen(2*n + 12 + isText) + n`, checked it in `Bound.in` for `>= 3` elements, added `checkInRecordLength` (`&computedTooBig{err: tooBig()}`) in `/internal/engine/errors.go`, and added `build.inRecordLengths` + `condition.inRecordLimit` in `/internal/engine/operator.go` called from `build.compute`, `build.exists`, `build.value` (`/internal/engine/subquery.go`), and `build.doUpdate` (`/internal/engine/upsert.go` with `t = nil`). Updated `walk.quirkCode` / `walk.tooLong` in `/internal/sql/stmt/stmttest/arithmetic.go` to predict `ErrTooLong` for 3+-element `ExprIn`.
+- **Finding 6 (C5 — `row value misused` offset after aggregate):** Stopped `leftmostOffset` in `/internal/engine/expression.go` at `stmt.ExprAggregate` so the offset points to the aggregate function's name.
+- **Finding 7 (C6 & C7 — `stmttest` predictions):** Updated `SelectListRefusals`, `expressionClass`, `textRefusals`, `lengthRefusals`, and `operandSort` in `/internal/sql/stmt/stmttest/selectlist.go` and `/internal/sql/stmt/stmttest/arithmetic.go` to compute an aggregate's actual class/sort and walk its argument, fixed `quirkCode` to skip 1-argument `ExprAggregate`, and updated `MissingColumn` in `/internal/sql/stmt/stmttest/rule.go` to walk `s.Results`.
+- **Finding 8 (C8 & R5 — counted `randomblob`):** Added `s4ql_counting_randomblob`, `Conn.AddCountingRandomblob`, and `Conn.TestRandomDrawn` in `/internal/sqlite/sqlite.go` (tested in `/internal/sqlite/sqlite_test.go`), and rewrote the `randomblob` aggregate tests in `/internal/engine/aggregate_test.go` to pin exact draw counts, draw order, and winning blobs against SQLite using the same counting source.
+- **Finding 9 (C9 — signed-zero assertions):** Tightened the surviving zero test in `/internal/engine/aggregate_test.go` (bare `REAL` column and constant real expressions) to assert 1 row, `Value_Real_case`, and exact `math.Float64bits` against SQLite.
+- **Finding 10 (C10 — evaluation order docs):** Updated `/docs/roadmap.md` and `/internal/engine/README.md` to clarify that per-row `WHERE` errors come in forward row order (while constant `WHERE` expressions, subqueries including select-list `EXISTS`, and plain select-list literals/parameters are evaluated before the scan).
+- **Multi-indexed exact-bit search:** Added a 420-query matrix (`20` aggregate select lists × `21` `WHERE` clauses) over a 10-row, 5-index table in `/internal/engine/aggregate_test.go`, checking every column's exact type and `math.Float64bits` against both default SQLite and `pragma reverse_unordered_selects = on` (407 exact bit-for-bit matches × 2 = 814 comparisons, plus 13 pinned overflow/non-finite evaluation refusals verified to return a row in SQLite).
+
+### Why
+
+- Refusing per-row real expressions in `min`/`max` eliminates plan-dependent `-0.0` vs `+0.0` divergence while keeping stored `REAL` columns and constant real expressions working.
+- Capping aggregates at 1,000 in the statement pass keeps SQLite's 2,001-term limit unreachable so s4ql never needs to imitate SQLite's raw-token deduplication.
+- Checking SQLite's exact 1-column ephemeral index record length across `internal/expr` and every `WHERE` / `UPDATE` / `DO UPDATE` / subquery `IN` path closes the silent answer-vs-`too big` gap on both PR #342 and `main`.
+
+### What worked
+
+- Reproducing every finding directly against vendored SQLite 3.54.1 caught subtle boundary conditions upfront (e.g., 2-element `IN` only building an ephemeral index when driving an index scan on a bare column, and `misuse of aliased aggregate` returning offset -1 and overriding a subsequent `no such column`).
+- Tightening `compareExact` in the 420-query multi-indexed search immediately surfaced both exact evaluation-refusal families (`i + j` `ErrOverflow` on row 6 and `r * v` `ErrNotFinite` on row 7), turning a loose check into an exact 407/13 partition.
+- Running a three-family competing code-review panel caught real gaps in the first draft of the `IN` length fix (missing subquery calls, 2-element unindexed/`DO UPDATE` over-rejection, `allConst` bypassing BLOB PK and constant-propagated `IN` lists, and `stmttest` `quirkCode` panicking on 1-argument `ExprAggregate`).
+
+### What didn't work
+
+- Running `go test -count=1 ./internal/engine/` after adding `s.aliases` lookup in `/internal/engine/subquery.go:301` hit a nil-pointer panic when `outer != nil` and `s == nil`; fixed by guarding `if outer != nil && s != nil`.
+- Splitting `resolver` into `found` and `check` caused a nil-pointer panic on `stmt.ExprExcluded` in `DO UPDATE` (`internal/engine/expression.go:73`) when `walkConditions` set only `check`; later eliminated completely by unifying `resolver` to a single `lookup` callback.
+- Setting `q.refused = true` in `misusedAggregateWhere` without clearing `q.textEdges` failed `/internal/sql/stmt/stmttest/text_internal_test.go:285`; fixed by clearing `q.textEdges = nil`.
+- Running `go test -count=1 ./internal/sql/stmt/stmttest/` after adding the `MissingColumn` alias test failed with `aggregates_internal_test.go:182: Expected "nope", but got "m" (type string)` on `select 1 as m, min(k) as m from t where min(m + nope) = 1` because non-aggregate aliases were not treated as resolved in `walkNames`; fixed by tracking all select-list aliases (`map[string]bool`, true for aggregate alias) in `MissingColumn`.
+- Running `go test -asan -count=1 ./internal/sqlite/` on macOS exited with `-asan is not supported on darwin/arm64`; C memory safety was instead audited by all three competing review families (zero defects found) and remains covered by CI's Linux `asan` job.
+
+### What I learned
+
+- SQLite builds a 1-column ephemeral index for `IN` / `NOT IN` with `>= 3` elements unconditionally (and for 2-element `IN` on a bare column only when it drives an index search, including composite indexes whose leading columns are pinned by equality), and even for non-constant lists when driving a key lookup (`IN_INDEX_LOOP`) or when constant propagation fixes a column (`EP_FixedCol`).
+- In SQLite's `resolveExprStep`, a select-list alias matches the *first* alias with the same folded name; if it holds an aggregate and appears where aggregates are disallowed, SQLite emits `misuse of aliased aggregate <originalName>` (offset -1) and stops resolving that subexpression.
+- `stmttest.ExpressionText` turns every literal (`ExprValue`) into a `?` placeholder with a bound argument, so repeating an operand expression 4 times in SQL repeats its bound arguments 4 times for literals too.
+
+### What was tricky
+
+- Getting the exact interaction right between `inRecordLengths` and SQLite's `IN_INDEX_NOOP` vs `IN_INDEX_LOOP` / `EP_FixedCol` rules so unindexed 2-element `IN` and `DO UPDATE` 2-element `IN` still succeed while BLOB PK non-constant `IN`, constant-propagated 3-element `IN`, `EXISTS` subqueries, and scalar subqueries all fail with `18/18: string or blob too big` at the exact 1-column record threshold.
+- Keeping `testdata/reached` recount clean after moving `second aggregate in WHERE` from engine to statement pass (confirming `TestSimulation.tsv` only changed in `default/aggregates`, `hammer/aggregates`, and parent sums).
+
+### Self-review
+
+Ran a three-family competing read-only review panel over `git diff f233f18b`:
+- **Gemini Pro** (`builder` sub-agent, `Model: "pro"`)
+- **Claude** (`claude-fable-5-2` via `claude` CLI)
+- **OpenAI** (`gpt-6.3-astra`, xhigh via `codex` CLI)
+
+All three confirmed zero C allocation/lifetime/casting defects in `s4ql_counting_randomblob` (`/internal/sqlite/sqlite.go`). Issues found and fixed:
+
+1. **Serious (consensus: Claude #1, Codex #1):** `build.exists` and `build.value` (`/internal/engine/subquery.go:733,800`) called `b.constants` without `b.inRecordLengths`, letting subqueries with near-limit `IN` lists succeed where SQLite fails. **Fixed** by calling `b.inRecordLengths(ctx, in.filter, in.s.table, in.conditions)` in both and adding subquery tests.
+2. **Serious / Minor (consensus: Gemini #1, Claude #2, Codex #2/#3/#4):** `inRecordLengths` over-rejected 2-element `IN` on unindexed columns and in `DO UPDATE`, while its `allConst` guard missed BLOB PK `IN` with `randomblob` and constant-propagated `IN` (`where s = 'b' and k || '' in (?, s, 'c')`). **Fixed** by checking index usability for 2-element `IN` (passing `nil` from `doUpdate`), dropping `allConst` (and `inConst` in `/internal/expr/expr.go`), adding per-row `inRecordLimit` checking in `condition.in`, and adding tests for all four cases.
+3. **Minor (Codex #5):** `stmttest`'s `walk.quirkCode` omitted `stmt.ExprAggregate`, which could panic on `n.Operands[1]` for 1-argument aggregates. **Fixed** and tested.
+4. **Minor (Codex #6):** `stmttest`'s `walk.quirkCode` / `walk.tooLong` assumed `ExprIn` never failed. **Fixed** to predict `ErrTooLong` for `>= 3`-element `ExprIn` using `expr.InRecordLength` and tested.
+5. **Minor (Codex #7, Claude #9):** `MissingColumn` in `/internal/sql/stmt/stmttest/rule.go` did not track select-list aliases (predicting `NameMissing` instead of `NameMisuse` for `min(m)`), and `resultMissing` had a stale comment. **Fixed** both and tested.
+6. **Minor (consensus: Gemini #4, Claude #3, Codex #8):** `compareExact` in the 420-query multi-indexed test accepted any `expr.ErrEvaluation` before stepping SQLite and counted skipped queries in `checked`. **Fixed** to step SQLite unconditionally, allow only the exact `i + j` (`ErrOverflow`) and `r * v` (`ErrNotFinite`) cases, and assert `compared == 407` and `evalRefused == 13`.
+7. **Minor (Claude #4):** `resolver` in `/internal/engine/expression.go` had two competing callbacks (`found` and `check`). **Fixed** by unifying to a single `lookup` callback + `columnLookup` adapter.
+8. **Minor (Codex #9):** `/docs/roadmap.md:59` and `/internal/engine/README.md:1037-1038` needed to specify *per-row* `WHERE` errors vs pre-scan constants/literals/parameters. **Fixed**.
+9. **Consensus `[comments]` / `[constants]` / nitpicks (all 3 reviewers):** Removed `"matching the test randomness source in Go"` from `/internal/sqlite/sqlite.go:199-200`, inlined `1000` (removing single-use `maxAggregates`) and corrected SQLite deduplication rationale in `/internal/sql/stmt/recognize.go` & `/internal/sql/stmt/README.md`, removed `sqlite3InRhsIsConstant` comment from `/internal/expr/expr.go`, documented `AggregateTerm.Offset` in `/internal/engine/plan.go`, and added the missing `terms2002` case in `/internal/engine/aggregate_test.go`.
+
+### What warrants review
+
+- `git diff f233f18b`: especially `inRecordLengths` and `condition.in` (`/internal/engine/operator.go`, `/internal/engine/subquery.go`, `/internal/engine/upsert.go`), `expr.InRecordLength` (`/internal/expr/expr.go`), `s4ql_counting_randomblob` (`/internal/sqlite/sqlite.go`), unified `resolver` and `misuseAliasedAggregate` (`/internal/engine/expression.go`, `/internal/engine/results.go`), statement-pass `more than 1000 aggregates` and `second aggregate in WHERE` (`/internal/sql/stmt/recognize.go`), `stmttest` prediction updates, and the 420-query exact-bit test in `/internal/engine/aggregate_test.go`.
+- All validation commands passed on the final tree (`go build ./...`, `go vet ./...`, `make lint`, `make check-browser`, full `go test -count=1 -timeout 30m` across all packages with `-short` only for `.`, `./internal/store/s3store`, and `./internal/store/s3test`, `internal/sqlite/crosscheck`, `-race -count=50` on all new and changed tests, and `FuzzCheck` for 5m0s / 20,984,383 execs with 0 failures).
+
+### Future work
+
+- Same as Step 1: second part of step 3 (aggregate as a scalar subquery), generated workload for `count(x)`/`min`/`max`, and deciding open question 4 in [/docs/todo/aggregates.md](/docs/todo/aggregates.md) (which may allow narrowing `real expression in min or max`).

@@ -59,6 +59,13 @@ type recognizer struct {
 	// inDefault reports whether the recognizer reads the expression of a DEFAULT, which calls only the
 	// functions of [defaultFunctions].
 	inDefault bool
+	// aggregates is the number of aggregates recognized in the statement so far, counted as they
+	// stand in the text.
+	aggregates int
+	// inAggWhere reports whether the recognizer reads the WHERE of an aggregate SELECT,
+	// whereAggSeen whether an outermost aggregate has already been seen there, and inAgg whether
+	// it is inside the argument of an aggregate.
+	inAggWhere, whereAggSeen, inAgg bool
 }
 
 // stop is the panic with which the recognizer unwinds when the statement is not supported.
@@ -913,7 +920,9 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 			s.Where, where = r.where(core.Where)
 			height = max(height, where)
 		} else {
+			r.inAggWhere, r.whereAggSeen = s.HasAggregate(), false
 			s.Where, s.Subqueries = r.statementWhere(core.Where)
+			r.inAggWhere = false
 		}
 	}
 	if core.OrderBy != nil {
@@ -2012,6 +2021,18 @@ func (r *recognizer) aggregate(c *ast.FuncCall, deep string, p place) (Expressio
 				r.reject(what)
 			}
 		}
+		// Refuse more than 1,000 aggregates, well below SQLite's 2,000-term limit (where SQLite
+		// compares blobs, floats, and large integers by raw token text rather than parsed value).
+		if r.aggregates == 1000 {
+			r.reject("more than 1000 aggregates")
+		}
+		if r.inAggWhere && !r.inAgg && r.whereAggSeen {
+			r.reject("second aggregate in WHERE")
+		}
+	}
+	r.aggregates++
+	if r.inAggWhere && !r.inAgg {
+		r.whereAggSeen = true
 	}
 	r.accept(c)
 	name := r.name(c.Name)
@@ -2038,7 +2059,10 @@ func (r *recognizer) aggregate(c *ast.FuncCall, deep string, p place) (Expressio
 	if _, ok := c.Args[0].(*ast.Paren); ok {
 		r.reject("parentheses")
 	}
+	inAgg := r.inAgg
+	r.inAgg = true
 	arg, height := r.expression(c.Args[0], deep, anywhere)
+	r.inAgg = inAgg
 	if len(c.Args) > 1 {
 		r.reject("wrong number of arguments")
 	}

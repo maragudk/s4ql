@@ -37,23 +37,35 @@ func isText(e stmt.Expression) bool {
 }
 
 // resolver of the expressions of one walk of SQLite over the names of a statement, as SQLite resolves
-// them when it prepares it: found reports whether a table of the walk has a column of the name. A
-// missing column ends the walk with SQLite's `no such column`, but in three places, where SQLite goes
-// on and the error is pending: inside the argument of a call, whose node walks its argument itself
-// and goes on whatever it found; in a test for NULL, which does the same, as a condition and as the
-// operand of [stmt.ExprIsNull]; and at an aggregate in a walk where aggregates are not allowed
+// them when it prepares it: lookup checks a column name (given whether aggregates are allowed at its
+// position) and returns nil if resolved, or the error (such as SQLite's `no such column` or
+// `misuse of aliased aggregate`). A lookup error ends the walk, except in three places where SQLite
+// goes on and the error is pending: inside the argument of a call, whose node walks its argument
+// itself and goes on whatever it found; in a test for NULL, which does the same, as a condition and
+// as the operand of [stmt.ExprIsNull]; and at an aggregate in a walk where aggregates are not allowed
 // (!allowAgg), where SQLite records `misuse of aggregate function <Name>()` and prunes rather than
 // aborting. A later error replaces a pending one, a column that the table has and a call go on
 // beside it, and any other node that the walk reaches ends it with the pending error. So
 // `hex(nosuch) = nosuch2` gives `no such column: nosuch2`, `hex(nosuch) || s || x = 'a'` gives x,
 // and `lower(nosuch) = s and nosuch2 = 1` gives nosuch, at the comparison after it.
 // A column of excluded, of DO UPDATE, is a column as any other: the row that the insert proposes
-// has the columns of the table, so found reports for it whether the table has its column, and it is
+// has the columns of the table, so lookup checks whether the table has its column, and it is
 // missing as [missingExcluded] names it.
 type resolver struct {
-	found    func(stmt.Name) bool
+	lookup   func(stmt.Name, bool) error
 	allowAgg bool
 	pending  error
+}
+
+// columnLookup adapts a column-existence predicate to a [resolver] lookup callback that returns
+// [noSuchResultColumn] for any column that found does not report.
+func columnLookup(found func(stmt.Name) bool) func(stmt.Name, bool) error {
+	return func(name stmt.Name, _ bool) error {
+		if found(name) {
+			return nil
+		}
+		return noSuchResultColumn(name)
+	}
 }
 
 // resolve the names of the expression e: the error that ends the walk, or nil where the walk goes
@@ -61,15 +73,12 @@ type resolver struct {
 func (n *resolver) resolve(e stmt.Expression) error {
 	switch e.Kind {
 	case stmt.ExprColumn:
-		if n.found(e.Column) {
-			return nil
-		}
-		return noSuchResultColumn(e.Column)
+		return n.lookup(e.Column, n.allowAgg)
 	case stmt.ExprExcluded:
-		if n.found(e.Column) {
-			return nil
+		if err := n.lookup(e.Column, n.allowAgg); err != nil {
+			return noSuchResultColumn(missingExcluded(e))
 		}
-		return noSuchResultColumn(missingExcluded(e))
+		return nil
 	case stmt.ExprAggregate:
 		saved := n.allowAgg
 		if !n.allowAgg {
@@ -125,10 +134,10 @@ func (n *resolver) all(e stmt.Expression) error {
 // leftmostOffset of the expression e: the offset of its first leaf in the text, where SQLite gives
 // the offset of an error of a comparison whose left side is e. A negative literal starts at its sign,
 // and SQLite gives the offset of the number after it, which is one more where the sign and the number
-// have no space between them, as they mostly have. A call is a node with an offset of its own, its
-// name, where SQLite stops.
+// have no space between them, as they mostly have. A call or an aggregate is a node with an offset of
+// its own, its name, where SQLite stops.
 func leftmostOffset(e stmt.Expression) int {
-	for len(e.Operands) > 0 && e.Kind != stmt.ExprCall {
+	for len(e.Operands) > 0 && e.Kind != stmt.ExprCall && e.Kind != stmt.ExprAggregate {
 		e = e.Operands[0]
 	}
 	switch v := e.Value.(type) {

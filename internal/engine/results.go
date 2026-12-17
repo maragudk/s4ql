@@ -193,8 +193,8 @@ type resultList struct {
 	// column of the table.
 	items   []resultItem
 	columns []Column
-	// aliases of the result columns, by their folds.
-	aliases map[string]bool
+	// aliases of the result columns, by their folds, keeping the first occurrence as SQLite does.
+	aliases map[string]resultAlias
 	// inWhere is the first name of the WHERE that SQLite takes for an alias, or nil.
 	inWhere *stmt.Name
 	// bugs planted in the engine, for the tests of this package.
@@ -202,6 +202,13 @@ type resultList struct {
 	// aggTerms holds the bound aggregate inputs for an aggregate query, in the order of
 	// [Aggregate.Aggregates].
 	aggTerms []aggInput
+}
+
+// resultAlias records the original spelling of a result column's alias and whether the aliased
+// result column holds an aggregate.
+type resultAlias struct {
+	name string
+	agg  bool
 }
 
 // resultItem gives a column of the rows of a [resultList]: the column of the table at position, or
@@ -230,7 +237,7 @@ type resultItem struct {
 func newResultList(ctx context.Context, b build, p *Project, t *s4qlpb.CreateTable) (*resultList, error) {
 	of := columnPositions(t)
 	columns := tableColumns(t)
-	r := &resultList{results: p.Results, aliases: map[string]bool{}, bugs: b.how.bugs}
+	r := &resultList{results: p.Results, aliases: map[string]resultAlias{}, bugs: b.how.bugs}
 	found := func(name stmt.Name) bool {
 		_, ok := of[name.Fold()]
 		return ok
@@ -268,7 +275,7 @@ func newResultList(ctx context.Context, b build, p *Project, t *s4qlpb.CreateTab
 				if b.agg == nil && v.Expression.HasAggregate() {
 					return nil, internalError("an aggregate result column without an aggregate node")
 				}
-				n := &resolver{found: found, allowAgg: b.agg != nil}
+				n := &resolver{lookup: columnLookup(found), allowAgg: b.agg != nil}
 				if err := n.all(v.Expression); err != nil {
 					return nil, err
 				}
@@ -295,7 +302,14 @@ func newResultList(ctx context.Context, b build, p *Project, t *s4qlpb.CreateTab
 			r.columns = append(r.columns, Column{Name: name})
 		}
 		if c.Alias != (stmt.Name{}) {
-			r.aliases[c.Alias.Fold()] = true
+			fold := c.Alias.Fold()
+			if _, ok := r.aliases[fold]; !ok {
+				agg := false
+				if a, ok := c.Value.(*Arithmetic); ok {
+					agg = a.Expression.HasAggregate()
+				}
+				r.aliases[fold] = resultAlias{name: c.Alias.Value, agg: agg}
+			}
 		}
 	}
 	return r, nil
@@ -331,20 +345,25 @@ func (r *resultList) item(k int) (int, error) {
 }
 
 // lookup the name of a condition of the WHERE of the statement in the table whose columns are of:
-// the position of its column and true; or, for a name that the table does not have and that is an
-// alias, -1 and true, as SQLite takes it, and r records the first such name in the text, whatever the
-// order of the lookups; or false.
-func (r *resultList) lookup(of map[string]int, name stmt.Name) (int, bool) {
+// the position of its column and nil; or, for a name that the table does not have and that is an
+// alias, SQLite's `misuse of aliased aggregate <name>` when !allowAgg and the aliased result
+// column holds an aggregate, or -1 and nil otherwise (recording the first such name in the text,
+// whatever the order of the lookups); or SQLite's `no such column`.
+func (r *resultList) lookup(of map[string]int, name stmt.Name, allowAgg bool) (int, error) {
 	if position, ok := of[name.Fold()]; ok {
-		return position, true
+		return position, nil
 	}
-	if !r.aliases[name.Fold()] {
-		return 0, false
+	alias, ok := r.aliases[name.Fold()]
+	if !ok {
+		return 0, noSuchResultColumn(name)
+	}
+	if !allowAgg && alias.agg {
+		return -1, misuseAliasedAggregate(alias.name)
 	}
 	if r.inWhere == nil || name.Offset < r.inWhere.Offset {
 		r.inWhere = &name
 	}
-	return -1, true
+	return -1, nil
 }
 
 // orderKeys of the ORDER BY o of the query, on the table t: SQLite's `no such column` for the first
@@ -628,6 +647,9 @@ func bindAggregateTerm(b build, t *s4qlpb.CreateTable, of map[string]int, at Agg
 		bound, err := bindExpression(t, arg, b.args, b.limit, b.env)
 		if err != nil {
 			return aggInput{}, expr.Slot{}, err
+		}
+		if (at.Aggregate == stmt.AggMin || at.Aggregate == stmt.AggMax) && arg.PerRow() && bound.Type() == expr.TypeReal {
+			return aggInput{}, expr.Slot{}, &stmt.NotSupportedError{What: "real expression in min or max", Offset: at.Offset}
 		}
 		in.bound = bound
 		s = bound.Slot(slot)

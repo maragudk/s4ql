@@ -112,8 +112,8 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 		if se != nil && len(args) == s.Parameters() {
 			if refusals := prepareRefusals(t, o, s, args, p.readOnly, se.Message); len(refusals) > 0 {
 				// s4ql's refusals of a name of the WHERE (before a result-column name over the
-				// length limit or SQLite's aggregate misuse error) and of a second aggregate with
-				// a different name in WHERE take precedence over SQLite's prepare error.
+				// length limit or SQLite's aggregate misuse error) take precedence over SQLite's
+				// prepare error.
 				for _, a := range []answer{got, all} {
 					if a.err != "not supported" || !slices.Contains(refusals, a.message) {
 						return fmt.Sprintf("%q with the arguments %#v: the engine gives %v (%v), and the rules %q", c.Src, args, a, a.message, refusals)
@@ -316,8 +316,7 @@ func listedRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any) []str
 // prepareRefusals gives the deliberate s4ql refusals that take precedence over SQLite's prepare
 // error message for the statement s on o: refusals of a name in WHERE (alias in WHERE or correlated
 // subquery) before SQLite's `string or blob too big` of a result-column name or `misuse of
-// aggregate: ...`, and the refusal of a second aggregate with a different name in WHERE before
-// SQLite's `misuse of aggregate: ...`.
+// aggregate: ...`.
 func prepareRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, readOnly bool, message string) []string {
 	t.Helper()
 	tooBigName := message == "string or blob too big"
@@ -325,15 +324,7 @@ func prepareRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, read
 	if !tooBigName && !aggMisuse {
 		return nil
 	}
-	if named := namedRefusals(slices.Concat(arithmeticRefusals(t, o, s, args, readOnly), listedRefusals(t, o, s, args))); len(named) > 0 {
-		return named
-	}
-	if aggMisuse {
-		if refusal := stmttest.SecondAggregateRefusal(s); refusal != "" {
-			return []string{refusal}
-		}
-	}
-	return nil
+	return namedRefusals(slices.Concat(arithmeticRefusals(t, o, s, args, readOnly), listedRefusals(t, o, s, args)))
 }
 
 // namedRefusals of refusals, as [listedRefusals] and [arithmeticRefusals] give them: those of a name,

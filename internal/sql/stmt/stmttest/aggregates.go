@@ -249,6 +249,8 @@ func (q *Sequence) misusedAggregateWhere(r Rand, table stmt.Name, cs []stmt.Cond
 	}
 	out := slices.Clone(cs)
 	if aggregated && r.IntN(2) == 0 {
+		q.refused = true
+		q.textEdges = nil
 		return append(out, one("count"), one("COUNT"))
 	}
 	return append(out, one(""))

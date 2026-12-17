@@ -1086,7 +1086,7 @@ func TestArithmeticRefusals_aggregate(t *testing.T) {
 		for _, src := range []string{
 			"select count(*) as " + strings.Repeat("a", 1001) + " from t where count(*) > 1",
 			"select count(*) from t where count(*) + 1 = 2",
-			"select count(*) from t where a = count(*) and k = COUNT(*)",
+			"select k from t where a = count(*) and k = COUNT(*)",
 		} {
 			s, err := stmt.Check(src)
 			is.NotError(t, err, src)

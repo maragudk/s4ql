@@ -190,6 +190,55 @@ static int s4ql_step_interruptible(sqlite3_stmt *stmt, uintptr_t h, int period, 
 	return rc;
 }
 
+// s4ql_random_counter counts draws and total bytes produced by s4ql_counting_randomblob.
+typedef struct s4ql_random_counter {
+	sqlite3_uint64 draws;
+	sqlite3_uint64 bytes;
+} s4ql_random_counter;
+
+// s4ql_counting_randomblob is SQLite's randomblob with each draw filled by its 1-based draw number,
+// little-endian, repeated across the blob.
+static void s4ql_counting_randomblob(sqlite3_context *ctx, int argc, sqlite3_value **argv) {
+	(void)argc;
+	sqlite3_int64 n = sqlite3_value_int64(argv[0]);
+	if (n < 1) {
+		n = 1;
+	}
+	if (n > sqlite3_limit(sqlite3_context_db_handle(ctx), SQLITE_LIMIT_LENGTH, -1)) {
+		sqlite3_result_error_toobig(ctx);
+		return;
+	}
+	unsigned char *p = sqlite3_malloc64((sqlite3_uint64)n);
+	if (p == 0) {
+		sqlite3_result_error_nomem(ctx);
+		return;
+	}
+	s4ql_random_counter *c = (s4ql_random_counter *)sqlite3_user_data(ctx);
+	c->draws++;
+	c->bytes += (sqlite3_uint64)n;
+	sqlite3_uint64 d = c->draws;
+	for (sqlite3_int64 i = 0; i < n; i++) {
+		p[i] = (unsigned char)(d >> (8 * (i % 8)));
+	}
+	sqlite3_result_blob(ctx, p, (int)n, sqlite3_free);
+}
+
+// s4ql_add_counting_randomblob registers s4ql_counting_randomblob on db and stores its counter in
+// *out on success. SQLite owns the counter and frees it when the function is replaced or db closes.
+static int s4ql_add_counting_randomblob(sqlite3 *db, s4ql_random_counter **out) {
+	s4ql_random_counter *c = sqlite3_malloc64(sizeof(s4ql_random_counter));
+	if (c == 0) {
+		return SQLITE_NOMEM;
+	}
+	c->draws = 0;
+	c->bytes = 0;
+	int rc = sqlite3_create_function_v2(db, "randomblob", 1, SQLITE_UTF8 | SQLITE_INNOCUOUS, c, s4ql_counting_randomblob, 0, 0, sqlite3_free);
+	if (rc == SQLITE_OK) {
+		*out = c;
+	}
+	return rc;
+}
+
 // s4ql_tokenize the NUL-terminated SQL text at z with sqlite3GetToken, and write the type and the
 // length of each token into types and lens, which have room for max tokens. It stops after the token
 // at the NUL, which has length 0, and returns the number of tokens, or -1 if they do not fit.
@@ -253,6 +302,9 @@ type Conn struct {
 	// its handle. Every statement of the connection shares it, which is one reason why a Conn and
 	// its statements are not safe for concurrent use.
 	progress *progress
+	// randomCounter is the C-allocated draw counter owned by db when [Conn.AddCountingRandomblob]
+	// is active, or nil otherwise.
+	randomCounter *C.s4ql_random_counter
 }
 
 // open the database file at path through the VFS vfs with the flags of sqlite3_open_v2.
@@ -333,6 +385,7 @@ func (c *Conn) Close() error {
 		return errorFromConn(c.db, rc)
 	}
 	c.db = nil
+	c.randomCounter = nil
 	c.progress.handle.Delete()
 	return nil
 }
@@ -433,7 +486,34 @@ func (c *Conn) AddTestRandomblob() error {
 	if rc := C.s4ql_add_fixed_randomblob(c.db); rc != C.SQLITE_OK {
 		return errorFromConn(c.db, rc)
 	}
+	c.randomCounter = nil
 	return nil
+}
+
+// AddCountingRandomblob registers, on the connection, randomblob of one argument in place of
+// SQLite's own: each draw fills the blob with its 1-based draw number, little-endian, repeated
+// across the blob, so every draw differs and its order is visible. [Conn.TestRandomDrawn] reports
+// the number of draws and total bytes produced since this call. Only a test's connection may have
+// it. Like SQLite's, it is innocuous and not deterministic.
+func (c *Conn) AddCountingRandomblob() error {
+	if c.db == nil {
+		return errorFromConn(nil, C.SQLITE_MISUSE)
+	}
+	var counter *C.s4ql_random_counter
+	if rc := C.s4ql_add_counting_randomblob(c.db, &counter); rc != C.SQLITE_OK {
+		return errorFromConn(c.db, rc)
+	}
+	c.randomCounter = counter
+	return nil
+}
+
+// TestRandomDrawn reports the number of draws and total bytes produced by randomblob since the
+// last [Conn.AddCountingRandomblob] call on this connection, or (0, 0) if inactive or closed.
+func (c *Conn) TestRandomDrawn() (draws, bytes int) {
+	if c.db == nil || c.randomCounter == nil {
+		return 0, 0
+	}
+	return int(c.randomCounter.draws), int(c.randomCounter.bytes)
 }
 
 // SetLengthLimit of the connection, SQLITE_LIMIT_LENGTH: the largest string or blob, in bytes, that

@@ -1375,6 +1375,12 @@ var checkCases = []checkCase{
 	{name: "max with OVER", src: "select max(a) over () from t", err: "s4ql: not supported: OVER clause (at offset 14)"},
 	{name: "duplicate aggregate with randomblob", src: "select min(randomblob(4)), MIN(randomblob(4)) from t", err: "s4ql: not supported: duplicate aggregate with randomblob (at offset 27)"},
 	{name: "duplicate aggregate with randomblob inside expression", src: "select hex(min(randomblob(4))) || hex(min(randomblob(4))) from t", err: "s4ql: not supported: duplicate aggregate with randomblob (at offset 38)"},
+	{name: "second aggregate in WHERE with same name", src: "select min(a) from t where min(a) = 1 and min(a) = 2", err: "s4ql: not supported: second aggregate in WHERE (at offset 42)"},
+	{name: "second aggregate in WHERE with different name", src: "select min(a) from t where min(a) = 1 and max(a) = 2", err: "s4ql: not supported: second aggregate in WHERE (at offset 42)"},
+	{name: "second aggregate in WHERE in same expression", src: "select count(*) from t where count(*) + count(*) = 2", err: "s4ql: not supported: second aggregate in WHERE (at offset 40)"},
+	{name: "second aggregate in WHERE inside IN list", src: "select count(*) from t where k in (count(*), count(*))", err: "s4ql: not supported: second aggregate in WHERE (at offset 45)"},
+	{name: "second aggregate in WHERE after IS NULL", src: "select count(*) from t where count(*) is null and count(*) = 1", err: "s4ql: not supported: second aggregate in WHERE (at offset 50)"},
+	{name: "second aggregate in WHERE with quoted same name", src: `select count(*) from t where "count"(*) = 1 and count(*) = 2`, err: "s4ql: not supported: second aggregate in WHERE (at offset 48)"},
 	{name: "sum", src: "select sum(a) from t", err: "s4ql: not supported: aggregate other than count, min, or max (at offset 7)"},
 	{name: "avg", src: "select avg(a) from t", err: "s4ql: not supported: aggregate other than count, min, or max (at offset 7)"},
 	{name: "min of zero arguments is not an aggregate", src: "select min() from t", err: "s4ql: not supported: function other than lower, hex, strftime, or randomblob (at offset 7)"},
@@ -4828,6 +4834,50 @@ func TestCheck(t *testing.T) {
 				_, left, err := d.run("select * from t", nil)
 				is.NotError(t, err)
 				is.Equal(t, c.left, showRows(left), c.src)
+			}
+		}
+	})
+
+	t.Run("should refuse a statement with more than 1000 aggregates before any search among them", func(t *testing.T) {
+		repeatList := func(n int, fn func(int) string) string {
+			terms := make([]string, n)
+			for i := range n {
+				terms[i] = fn(i)
+			}
+			return "select " + strings.Join(terms, ", ") + " from t"
+		}
+		// 1,000 aggregates succeed (both identical and distinct, including distinct randomblob).
+		for _, src := range []string{
+			repeatList(1000, func(int) string { return "min(1)" }),
+			repeatList(1000, func(i int) string { return fmt.Sprintf("min(%d)", i) }),
+			repeatList(1000, func(i int) string { return fmt.Sprintf("min(randomblob(%d))", i+1) }),
+		} {
+			s, err := stmt.Check(src)
+			is.NotError(t, err)
+			is.True(t, s != nil)
+		}
+		// 1,001 aggregates are refused at the 1,001st aggregate, whether identical, distinct,
+		// across SELECT and WHERE, inside an IN list, or containing randomblob.
+		inTerms := make([]string, 50000)
+		for i := range inTerms {
+			inTerms[i] = fmt.Sprintf("min(%d)", i)
+		}
+		for _, c := range []struct {
+			name, src, marker string
+		}{
+			{"1001 identical in SELECT", repeatList(1001, func(int) string { return "min(1)" }), ""},
+			{"1001 distinct in SELECT", repeatList(1001, func(i int) string { return fmt.Sprintf("min(%d)", i) }), "min(1000)"},
+			{"1000 in SELECT plus 1 in WHERE", repeatList(1000, func(int) string { return "min(1)" }) + " where max(k) = 1", "max(k)"},
+			{"1001 randomblob aggregates", repeatList(1001, func(i int) string { return fmt.Sprintf("min(randomblob(%d))", i+1) }), "min(randomblob(1001))"},
+			{"50000 distinct aggregates in an IN list", "select 1 in (" + strings.Join(inTerms, ", ") + ") from t", "min(1000)"},
+		} {
+			_, err := stmt.Check(c.src)
+			is.True(t, errors.Is(err, stmt.ErrNotSupported), c.name)
+			if c.marker != "" {
+				want := fmt.Sprintf("s4ql: not supported: more than 1000 aggregates (at offset %v)", strings.Index(c.src, c.marker))
+				is.Equal(t, want, err.Error(), c.name)
+			} else {
+				is.True(t, strings.Contains(err.Error(), "more than 1000 aggregates"), c.name+": "+err.Error())
 			}
 		}
 	})

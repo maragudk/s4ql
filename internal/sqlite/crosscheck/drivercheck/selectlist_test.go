@@ -145,13 +145,8 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 			}
 			p.y.excused(excusedListedRefusal)
 			p.y.reached("listed: refused by the rules")
-			if agg {
-				switch {
-				case strings.Contains(r.err, ": second aggregate with a different name in WHERE"):
-					p.y.reached("count(*): refused for second aggregate with a different name in WHERE")
-				case strings.Contains(r.err, ": alias in WHERE "):
-					p.y.reached("count(*): refused for alias in WHERE")
-				}
+			if agg && strings.Contains(r.err, ": alias in WHERE ") {
+				p.y.reached("count(*): refused for alias in WHERE")
 			}
 			return ""
 		}
@@ -189,9 +184,8 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 }
 
 // listedPrepare checks whether the pinned build of SQLite fails to prepare src on o, or whether a
-// deliberate s4ql refusal takes precedence: two wide-`*` subqueries in an update or a delete, a
+// deliberate s4ql refusal takes precedence: two wide-`*` subqueries in an update or a delete, or a
 // name refusal (`alias in WHERE` or `correlated subquery`) before a long result-column name or
-// SQLite's `misuse of aggregate: ...`, or a second aggregate with a different name in WHERE before
 // SQLite's `misuse of aggregate: ...`. It returns SQLite's prepare error and any overriding
 // refusals.
 func (p *pair) listedPrepare(src string, s stmt.Statement, bound []any, o runner) (want string, refusals []string) {
@@ -225,11 +219,6 @@ func (p *pair) listedPrepare(src string, s stmt.Statement, bound []any, o runner
 		})
 		if len(named) > 0 {
 			return want, named
-		}
-		if aggMisuse {
-			if refusal := stmttest.SecondAggregateRefusal(s); refusal != "" {
-				return want, []string{refusal}
-			}
 		}
 	}
 	return want, nil
@@ -1188,10 +1177,11 @@ func TestPair_selectList(t *testing.T) {
 			src, wantSub string
 		}{
 			{"select count(*) as n from e where n > 0", "alias in WHERE"},
-			{"select count(*) from t where a = count(*) and k = COUNT(*)", "second aggregate with a different name in WHERE"},
+			{"select count(*) from t where a = count(*) and k = COUNT(*)", "second aggregate in WHERE"},
+			{"select count(*) from t where a = count(*) and k = count(*)", "second aggregate in WHERE"},
 			{"select count(*) from t where count(*) > 0 and exists (select k from u where a = 1)", "correlated subquery"},
 			{"select count(*) from t where count(*) > 0 and k = (select k from u where a = 1)", "correlated subquery"},
-			{"select count(*) from t where a = count(*) and k = count(*)", "1/1: misuse of aggregate: count()"},
+			{"select count(*) from t where a = count(*)", "1/1: misuse of aggregate: count()"},
 		} {
 			got, failure := p.step(c.src, callQuery, false)
 			is.Equal(t, "", failure, c.src)
@@ -1200,16 +1190,12 @@ func TestPair_selectList(t *testing.T) {
 
 		// A regression that returns SQLite's prepare error in place of a deliberate refusal must fail
 		// at listedRun / listedPrepare (not earlier on run-count or stage mismatch).
-		for _, src := range []string{
-			"select count(*) as n from e where n > 0",
-			"select count(*) from t where a = count(*) and k = COUNT(*)",
-		} {
-			s, err := stmt.Check(src)
-			is.NotError(t, err, src)
-			regressed := outcome{failed: "query", err: "1/1: misuse of aggregate: count()"}
-			why := p.checkListed(src, callQuery, s, [][]any{nil}, regressed, p.o)
-			is.True(t, strings.Contains(why, "the rules refuse it with one of"), fmt.Sprint(src, ": ", why))
-		}
+		src := "select count(*) as n from e where n > 0"
+		s, err := stmt.Check(src)
+		is.NotError(t, err, src)
+		regressed := outcome{failed: "query", err: "1/1: misuse of aggregate: count()"}
+		why := p.checkListed(src, callQuery, s, [][]any{nil}, regressed, p.o)
+		is.True(t, strings.Contains(why, "the rules refuse it with one of"), fmt.Sprint(src, ": ", why))
 	})
 
 	t.Run("should demand aggregate misuse before later missing names in RETURNING or WHERE", func(t *testing.T) {

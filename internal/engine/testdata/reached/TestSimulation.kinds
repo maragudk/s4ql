@@ -337,6 +337,6 @@
 11	count(*) selects that failed with an evaluation error
 5	count(*) selects with SQLite misuse of aggregate in WHERE
 11	count(*) selects refused for alias in WHERE
-3	count(*) selects refused for second aggregate with a different name in WHERE
+3	count(*) selects refused for second aggregate in WHERE
 10	aggregate misuse in non-aggregate statements
 72	texts with aggregate that s4ql does not support

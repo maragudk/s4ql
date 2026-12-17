@@ -2519,17 +2519,23 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 			hasNestedAgg = true
 		}
 	}
-	aggNames := map[string]bool{}
-	collectAggs := func(e stmt.Expression) {
-		for _, n := range nodesOf(e) {
-			if n.Kind == stmt.ExprAggregate {
-				aggNames[n.Name.Value] = true
+	hasAgg := false
+	whereAgg := ""
+	var firstOuterAgg func(stmt.Expression) string
+	firstOuterAgg = func(e stmt.Expression) string {
+		if e.Kind == stmt.ExprAggregate {
+			return e.Name.Value
+		}
+		for _, o := range e.Operands {
+			if name := firstOuterAgg(o); name != "" {
+				return name
 			}
 		}
+		return ""
 	}
 	for _, a := range set {
 		if a.Value.Expression.HasAggregate() {
-			collectAggs(a.Value.Expression)
+			hasAgg = true
 		}
 		extra = append(extra, a.Column)
 		if a.Value.Expression.Present() {
@@ -2542,12 +2548,15 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 		}
 		for _, e := range conditionExpressions(c) {
 			if e.HasAggregate() {
-				collectAggs(e)
+				hasAgg = true
+				if whereAgg == "" {
+					whereAgg = firstOuterAgg(e)
+				}
 			}
 			extra = append(extra, expressionColumns(e)...)
 		}
 	}
-	if len(aggNames) == 0 && !hasNestedAgg {
+	if !hasAgg && !hasNestedAgg {
 		return false
 	}
 	_, _, err := open(t).run(src, nil)
@@ -2790,16 +2799,14 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 			wantExact = "misuse of aggregate function " + pending + "()"
 		}
 	}
-	if wantExact != "" {
-		if se.Message != wantExact {
-			t.Fatalf("%q: SQLite gives %q, want %q", src, se.Message, wantExact)
+	if wantExact == "" {
+		if whereAgg == "" {
+			t.Fatalf("%q: expected an aggregate in WHERE, SQLite gives %q", src, se.Message)
 		}
-		return true
+		wantExact = "misuse of aggregate: " + whereAgg + "()"
 	}
-	name, ok := strings.CutPrefix(se.Message, "misuse of aggregate: ")
-	name, hasParens := strings.CutSuffix(name, "()")
-	if !ok || !hasParens || !aggNames[name] {
-		t.Fatalf("%q: SQLite gives %q, want %q with one of %v", src, se.Message, "misuse of aggregate: <name>()", aggNames)
+	if se.Message != wantExact {
+		t.Fatalf("%q: SQLite gives %q, want %q", src, se.Message, wantExact)
 	}
 	return true
 }
@@ -5668,11 +5675,20 @@ func TestCheckMeaning_misusedAggregate(t *testing.T) {
 			"insert into A values (1, 2) on conflict (a) do update set b = count(*) + COUNT(*)",
 			"insert into A values (1, 2) on conflict (a) do update set b = 1 where count(*) = 1 and COUNT(*) = 2",
 			"insert into A values (1, 2) on conflict (a) do update set b = 1 where count(*) = COUNT(*)",
-			"select count(*) from A where count(*) = 1 and COUNT(*) = 2",
+			"select count(*) from A where count(*) = 1",
+			"select min(a) from A where MAX(a) = 1",
+			"select min(a) from A where min(max(a)) = 1",
 		} {
 			o, s := verify(t, sql)
 			is.Equal(t, supported, o, sql)
 			is.True(t, s != nil, sql)
+		}
+		for _, sql := range []string{
+			"select count(*) from A where count(*) = 1 and COUNT(*) = 2",
+			"select min(a) from A where min(a) = 1 and min(a) = 2",
+		} {
+			o, _ := verify(t, sql)
+			is.Equal(t, notSupported, o, sql)
 		}
 	})
 

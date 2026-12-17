@@ -128,9 +128,11 @@ func conflictNames(ctx context.Context, t *s4qlpb.CreateTable, key int, c *Confl
 	if err != nil {
 		return nil, err
 	}
-	if _, err := (build{}).walkConditions(ctx, c.Where, nil, func(name stmt.Name) (int, bool) {
-		position, ok := of[name.Fold()]
-		return position, ok
+	if _, err := (build{}).walkConditions(ctx, c.Where, nil, func(name stmt.Name, _ bool) (int, error) {
+		if position, ok := of[name.Fold()]; ok {
+			return position, nil
+		}
+		return 0, noSuchResultColumn(name)
 	}); err != nil {
 		return nil, err
 	}
@@ -212,6 +214,9 @@ func (b build) doUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, c 
 		return nil, nil, err
 	}
 	if err := b.constants(conditions); err != nil {
+		return nil, nil, err
+	}
+	if err := b.inRecordLengths(ctx, f, nil, conditions); err != nil {
 		return nil, nil, err
 	}
 	return u, where, nil

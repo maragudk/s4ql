@@ -3074,9 +3074,8 @@ func (r *run) upsert(o *oracle, a *attempt, s *stmt.Insert, readOnly bool) strin
 //
 //   - A refusal or an evaluation error of a text that SQLite does not prepare is wrong, since
 //     SQLite's errors come first, but for s4ql's deliberate prepare-time refusals (a name in WHERE
-//     before SQLite's `string or blob too big` of a result-column name or `misuse of aggregate: ...`,
-//     and a second aggregate with a different name in WHERE before `misuse of aggregate: ...`), and
-//     a select may not succeed. Another answer to such a text is compared with SQLite's error by its
+//     before SQLite's `string or blob too big` of a result-column name or `misuse of aggregate: ...`),
+//     and a select may not succeed. Another answer to such a text is compared with SQLite's error by its
 //     caller.
 //   - Where the rules refuse it, as [stmttest.ArithmeticRefusals] and [stmttest.SelectListRefusals]
 //     say, the engine must refuse it with one of their refusals, and where they do not, it must not. A
@@ -3796,15 +3795,16 @@ func tallyOf(s simulation) map[string]int {
 			case a.state == sqliteFailed && strings.Contains(a.answer.err, "misuse of aggregate:"):
 				counts["count(*) selects with SQLite misuse of aggregate in WHERE"]++
 			case a.state == skipped && a.answer.err == "not supported":
-				switch {
-				case strings.Contains(a.answer.message, ": second aggregate with a different name in WHERE"):
-					counts["count(*) selects refused for second aggregate with a different name in WHERE"]++
-				case strings.Contains(a.answer.message, ": alias in WHERE "):
+				if strings.Contains(a.answer.message, ": alias in WHERE ") {
 					counts["count(*) selects refused for alias in WHERE"]++
 				}
 			}
-		} else if s == nil && a.state == skipped && a.answer.err == "not supported" && stmttest.IsAggregateRefused(a.src) {
-			counts["texts with aggregate that s4ql does not support"]++
+		} else if s == nil && a.state == skipped && a.answer.err == "not supported" {
+			if strings.Contains(a.answer.message, ": second aggregate in WHERE") {
+				counts["count(*) selects refused for second aggregate in WHERE"]++
+			} else if stmttest.IsAggregateRefused(a.src) {
+				counts["texts with aggregate that s4ql does not support"]++
+			}
 		} else if stmttest.HasAggregateIn(s) && a.state == sqliteFailed && strings.Contains(a.answer.err, "misuse of aggregate function") {
 			counts["aggregate misuse in non-aggregate statements"]++
 		}

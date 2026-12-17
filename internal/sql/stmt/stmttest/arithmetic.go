@@ -369,7 +369,14 @@ func expressionClass(e stmt.Expression, columns []TableColumn, args []any) (stri
 		}
 		return ColumnClass(typ), nil
 	case stmt.ExprAggregate:
-		return "integer", nil
+		class, _, refusals := aggregateClass(e, columns, args)
+		if len(refusals) > 0 {
+			return "", refusals
+		}
+		if class == "text" || class == "blob" {
+			return "", []string{fmt.Sprintf("s4ql: not supported: aggregate of type %v in arithmetic (at offset %v)", class, e.Span.Start)}
+		}
+		return class, nil
 	case stmt.ExprNegate:
 		return expressionClass(e.Operands[0], columns, args)
 	}
@@ -412,6 +419,15 @@ func textRefusals(e stmt.Expression, place string, columns []TableColumn, args [
 			return nil
 		}
 		return []string{fmt.Sprintf("s4ql: not supported: column of type %v %v (at offset %v)", typ, place, e.Span.Start)}
+	case stmt.ExprAggregate:
+		class, _, refusals := aggregateClass(e, columns, args)
+		if len(refusals) > 0 {
+			return refusals
+		}
+		if class == "integer" || class == "real" || (!hex && class == "blob") {
+			return []string{fmt.Sprintf("s4ql: not supported: aggregate of type %v %v (at offset %v)", class, place, e.Span.Start)}
+		}
+		return nil
 	case stmt.ExprParameter:
 		if e.Parameter <= 0 || e.Parameter > len(args) {
 			return nil
@@ -445,6 +461,15 @@ func lengthRefusals(e stmt.Expression, columns []TableColumn, args []any) []stri
 			return nil
 		}
 		return []string{fmt.Sprintf("s4ql: not supported: column of type %v %v (at offset %v)", typ, place, e.Span.Start)}
+	case stmt.ExprAggregate:
+		class, _, refusals := aggregateClass(e, columns, args)
+		if len(refusals) > 0 {
+			return refusals
+		}
+		if class == "real" || class == "text" || class == "blob" {
+			return []string{fmt.Sprintf("s4ql: not supported: aggregate of type %v %v (at offset %v)", class, place, e.Span.Start)}
+		}
+		return nil
 	case stmt.ExprParameter:
 		if e.Parameter <= 0 || e.Parameter > len(args) {
 			return nil
@@ -1309,13 +1334,14 @@ func computed(e stmt.Expression) []stmt.Expression {
 // quirkCode of the operator n, with the arguments args: an expression that SQLite gives 1, 2, or 3
 // for, the number from 1 of the kind of [EvaluationKinds], where its result of n alone, on its
 // operands, shows the quirk that s4ql refuses with that kind, and NULL otherwise, as [FirstFailure]
-// says, and the arguments of its parameters. For a concatenation and a call, it gives 0 where the
-// text is longer than the limit, as [walk.tooLong] says, and NULL otherwise; and "" where the walk
-// has no limit, and for a comparison, a test for NULL, and IN of a list, which never fail. randomblob gives 4, of
-// [expr.ErrRandomLength], where its length is NULL or below 1, before it gives 0 for a length above
-// the limit, as the evaluator checks them.
+// says, and the arguments of its parameters. For a concatenation, a call, and an IN list of three
+// or more elements, it gives 0 where a value or 1-column record is longer than the limit, as
+// [walk.tooLong] says, and NULL otherwise; and "" where the walk has no limit, and for a
+// comparison, a test for NULL, an aggregate, and an IN list of fewer than three elements.
+// randomblob gives 4, of [expr.ErrRandomLength], where its length is NULL or below 1, before it
+// gives 0 for a length above the limit, as the evaluator checks them.
 func (w *walk) quirkCode(n stmt.Expression, args []any) (string, []any) {
-	if n.Kind == stmt.ExprCompare || n.Kind == stmt.ExprIsNull || n.Kind == stmt.ExprIn {
+	if n.Kind == stmt.ExprCompare || n.Kind == stmt.ExprIsNull || n.Kind == stmt.ExprAggregate {
 		return "", nil
 	}
 	if n.Kind == stmt.ExprCall && n.Function == stmt.FuncRandomblob {
@@ -1326,7 +1352,7 @@ func (w *walk) quirkCode(n stmt.Expression, args []any) (string, []any) {
 		}
 		return text + " end", bound
 	}
-	if n.Kind == stmt.ExprConcat || n.Kind == stmt.ExprCall {
+	if n.Kind == stmt.ExprConcat || n.Kind == stmt.ExprCall || n.Kind == stmt.ExprIn {
 		long, longArgs := w.tooLong(n, args)
 		if long == "" {
 			return "", nil
@@ -1390,6 +1416,30 @@ func (w *walk) tooLong(n stmt.Expression, args []any) (string, []any) {
 			return "2 * " + arg + " + 1 > " + limit, argArgs
 		}
 		return arg + " + 1 > " + limit, argArgs
+	case stmt.ExprIn:
+		if len(n.Operands) < 4 {
+			return "", nil
+		}
+		maxPayload := func(text bool) int {
+			m := w.limit
+			for m >= 0 && expr.InRecordLength(m, text) > w.limit {
+				m--
+			}
+			return m
+		}
+		maxText, maxBlob := fmt.Sprint(maxPayload(true)), fmt.Sprint(maxPayload(false))
+		var parts []string
+		var bound []any
+		for _, o := range n.Operands[1:] {
+			text, oArgs := ExpressionText(o, args)
+			parts = append(parts, "(typeof(("+text+")) = 'text' and length(cast(("+text+") as blob)) > "+maxText+
+				" or typeof(("+text+")) = 'blob' and length(cast(("+text+") as blob)) > "+maxBlob+")")
+			bound = append(bound, oArgs...)
+			bound = append(bound, oArgs...)
+			bound = append(bound, oArgs...)
+			bound = append(bound, oArgs...)
+		}
+		return strings.Join(parts, " or "), bound
 	case stmt.ExprValue, stmt.ExprParameter:
 		text, bound := ExpressionText(n, args)
 		return "typeof((" + text + ")) in ('text', 'blob') and length(cast((" + text + ") as blob)) > " + limit, slices.Concat(bound, bound)

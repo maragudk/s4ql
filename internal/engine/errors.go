@@ -424,8 +424,25 @@ func misuseAggregate(name stmt.Name) error {
 	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "misuse of aggregate: " + name.Value + "()", Offset: name.Offset}
 }
 
-// tooManyAggregates is `more than 2000 aggregate terms`, which SQLite gives when an aggregate query
-// has more than 2001 distinct aggregate terms (`SQLITE_MAX_COLUMN + 1`).
-func tooManyAggregates() error {
-	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "more than 2000 aggregate terms", Offset: -1}
+// misuseAliasedAggregate is `misuse of aliased aggregate %s`, which SQLite gives when an alias of
+// an aggregate result column is referenced where aggregates are not allowed (such as inside an
+// aggregate in WHERE).
+func misuseAliasedAggregate(name string) error {
+	return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "misuse of aliased aggregate " + name, Offset: -1}
+}
+
+// checkInRecordLength checks that a text or blob value v fits inside SQLite's 1-column ephemeral
+// index record under limit, failing with SQLite's step-time `string or blob too big` otherwise.
+func checkInRecordLength(v *s4qlpb.Value, limit int) error {
+	switch v.WhichKind() {
+	case s4qlpb.Value_Text_case:
+		if expr.InRecordLength(len(v.GetText()), true) > limit {
+			return &computedTooBig{err: tooBig()}
+		}
+	case s4qlpb.Value_Blob_case:
+		if expr.InRecordLength(len(v.GetBlob()), false) > limit {
+			return &computedTooBig{err: tooBig()}
+		}
+	}
+	return nil
 }

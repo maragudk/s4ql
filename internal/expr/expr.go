@@ -957,18 +957,36 @@ func (b Bound) randomblob(n *node, row []*s4qlpb.Value) (Value, error) {
 	return blobValue(unsafe.String(unsafe.SliceData(p), len(p))), nil
 }
 
+// InRecordLength reports the byte length of SQLite's 1-column ephemeral index record holding a
+// text or blob value of n bytes: a 1-byte header length, the varint serial type, and the n bytes
+// of payload.
+func InRecordLength(n int, text bool) int {
+	serial := uint64(n)*2 + 12
+	if text {
+		serial++
+	}
+	varint := 1
+	for serial >>= 7; serial != 0 && varint < 9; serial >>= 7 {
+		varint++
+	}
+	return 1 + varint + n
+}
+
 // in gives IN or NOT IN of the node n on the row, as [Bound.Eval] says.
 func (b Bound) in(n *node, row []*s4qlpb.Value) (Value, error) {
 	x, err := b.evalNode(n.left, row)
 	if err != nil {
 		return Value{}, err
 	}
+	checkRecord := len(n.list) >= 3
 	found, null := false, x.Null()
 	for _, j := range n.list {
 		v, err := b.evalNode(j, row)
 		switch {
 		case err != nil:
 			return Value{}, err
+		case checkRecord && (v.kind == kindText || v.kind == kindBlob) && InRecordLength(len(v.text), v.kind == kindText) > b.limit:
+			return Value{}, &Error{Kind: ErrTooLong, Op: n.kind, Span: n.span}
 		case v.Null():
 			null = true
 		case !x.Null() && !found:

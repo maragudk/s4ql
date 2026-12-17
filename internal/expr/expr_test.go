@@ -1528,6 +1528,69 @@ func TestCheckAggregate(t *testing.T) {
 		}
 	})
 
+	t.Run("should fail with ErrTooLong when a constant 3+-element IN list element exceeds SQLite's 1-column record limit", func(t *testing.T) {
+		for _, limit := range []int{30, 1000, 10000} {
+			hdr := 2 // 1-byte header size + 1-byte serial type
+			switch limit {
+			case 1000:
+				hdr = 3 // + 2-byte serial type
+			case 10000:
+				hdr = 4 // + 3-byte serial type
+			}
+			fit := limit - hdr
+			over := fit + 1
+
+			for _, c := range []struct {
+				name    string
+				src     string
+				row     []*s4qlpb.Value
+				arg     *s4qlpb.Value
+				wantErr bool
+			}{
+				{"text fits 3-element IN", "min(s) in (?, 'b', 'c')", []*s4qlpb.Value{text("b")}, text(strings.Repeat("a", fit)), false},
+				{"text exceeds 3-element IN", "min(s) in (?, 'b', 'c')", []*s4qlpb.Value{text("b")}, text(strings.Repeat("a", over)), true},
+				{"text at exact limit exceeds 3-element IN", "min(s) in (?, 'b', 'c')", []*s4qlpb.Value{text("b")}, text(strings.Repeat("a", limit)), true},
+				{"text exceeds after earlier match", "min(s) in ('b', ?, 'c')", []*s4qlpb.Value{text("b")}, text(strings.Repeat("a", over)), true},
+				{"text exceeds with NULL LHS", "min(s) in (?, 'b', 'c')", []*s4qlpb.Value{null()}, text(strings.Repeat("a", over)), true},
+				{"computed lower(?) exceeds 3-element IN", "min(s) in (lower(?), 'b', 'c')", []*s4qlpb.Value{text("b")}, text(strings.Repeat("A", over)), true},
+				{"blob fits 3-element IN", "min(x) in (?, x'01', x'02')", []*s4qlpb.Value{blob([]byte{1})}, blob([]byte(strings.Repeat("a", fit))), false},
+				{"blob exceeds 3-element IN", "min(x) in (?, x'01', x'02')", []*s4qlpb.Value{blob([]byte{1})}, blob([]byte(strings.Repeat("a", over))), true},
+				{"2-element IN allows exact limit", "min(s) in (?, 'b')", []*s4qlpb.Value{text("b")}, text(strings.Repeat("a", limit)), false},
+				{"3-element IN with aggregate RHS checks record length", "'b' in (min(s), 'b', 'c')", []*s4qlpb.Value{text(strings.Repeat("a", over))}, nil, true},
+			} {
+				e := parseSelect(t, c.src)
+				slotType := expr.TypeText
+				if strings.Contains(c.src, "min(x)") {
+					slotType = expr.TypeBlob
+				}
+				p, err := expr.CheckAggregate(e, func(stmt.Expression) (expr.Slot, error) {
+					return expr.Slot{Position: 0, Type: slotType}, nil
+				})
+				is.NotError(t, err, c.name)
+				var args []*s4qlpb.Value
+				if c.arg != nil {
+					args = []*s4qlpb.Value{c.arg}
+				}
+				b, err := p.Bind(args, limit, expr.Env{})
+				is.NotError(t, err, c.name)
+				_, err = b.Eval(c.row)
+				if c.wantErr {
+					is.True(t, errors.Is(err, expr.ErrTooLong), fmt.Sprintf("limit=%d %s: got %v", limit, c.name, err))
+				} else {
+					is.NotError(t, err, fmt.Sprintf("limit=%d %s", limit, c.name))
+				}
+			}
+		}
+		// 3-element IN with a column RHS still checks record length on every element.
+		e := parseSelect(t, "s in (?, s, 'c')")
+		p, err := expr.Check(e, resolve)
+		is.NotError(t, err)
+		b, err := p.Bind([]*s4qlpb.Value{text(strings.Repeat("a", 998))}, 1000, expr.Env{})
+		is.NotError(t, err)
+		_, err = b.Eval(textRow(text("b"), null(), text("b"), null()))
+		is.True(t, errors.Is(err, expr.ErrTooLong), fmt.Sprint(err))
+	})
+
 	t.Run("should reject invalid CheckAggregate inputs with internal errors", func(t *testing.T) {
 		e := parseSelect(t, "count(*) + 1")
 		_, err := expr.CheckAggregate(e, nil)

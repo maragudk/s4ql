@@ -63,11 +63,11 @@ type subqueries struct {
 	correlated *stmt.Name
 	// aliases of the select list of the statement, by their folds, which SQLite takes in a subquery
 	// for the values of their result columns, or nil.
-	aliases map[string]bool
+	aliases map[string]resultAlias
 }
 
 // outerAliases are the aliases of the select list of the statement, by their folds.
-func (s *subqueries) outerAliases(aliases map[string]bool) {
+func (s *subqueries) outerAliases(aliases map[string]resultAlias) {
 	if s != nil {
 		s.aliases = aliases
 	}
@@ -273,7 +273,7 @@ func resultMissing(c ResultColumn, found func(stmt.Name) bool, pending error) er
 			return noSuchResultColumn(c.Column)
 		}
 	case *Arithmetic:
-		n := &resolver{found: found, pending: pending}
+		n := &resolver{lookup: columnLookup(found), pending: pending}
 		return n.all(v.Expression)
 	}
 	return nil
@@ -298,7 +298,11 @@ func (s *subqueries) lookup(of map[string]int, outer *s4qlpb.CreateTable, name s
 		return position, ok
 	}
 	_, inOuter := columnPositions(outer)[name.Fold()]
-	if !inOuter && (outer == nil || !s.aliases[name.Fold()]) {
+	isAlias := false
+	if outer != nil && s != nil {
+		_, isAlias = s.aliases[name.Fold()]
+	}
+	if !inOuter && !isAlias {
 		return 0, false
 	}
 	if s.correlated == nil || name.Offset < s.correlated.Offset {
@@ -583,6 +587,16 @@ func (b build) compute(ctx context.Context, f *Filter, s *scan, conditions []con
 	if err := b.constants(conditions); err != nil {
 		return err
 	}
+	_, lookups := b.r.(readOnly)
+	if !none && !lookups {
+		var t *s4qlpb.CreateTable
+		if s != nil {
+			t = s.table
+		}
+		if err := b.inRecordLengths(ctx, f, t, conditions); err != nil {
+			return err
+		}
+	}
 	if b.subs == nil {
 		return nil
 	}
@@ -723,6 +737,9 @@ func (b build) exists(ctx context.Context, in *inner) (*s4qlpb.Value, subqueryRe
 	if err := b.constants(in.conditions); err != nil {
 		return nil, subqueryRead{}, err
 	}
+	if err := b.inRecordLengths(ctx, in.filter, in.s.table, in.conditions); err != nil {
+		return nil, subqueryRead{}, err
+	}
 	if in.filter != nil {
 		inside := build{r: b.r, how: b.how.inner()}
 		if err := inside.reach(ctx, in.s, in.conditions); err != nil {
@@ -788,6 +805,9 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 	// neither the arguments nor the length limit.
 	// The expressions without a column of its conditions are computed when the subquery is.
 	if err := b.constants(in.conditions); err != nil {
+		return nil, subqueryRead{}, err
+	}
+	if err := b.inRecordLengths(ctx, in.filter, in.s.table, in.conditions); err != nil {
 		return nil, subqueryRead{}, err
 	}
 	inside := build{r: b.r, how: b.how.inner()}

@@ -403,6 +403,9 @@ type condition struct {
 	// computes it for each row. The side that the condition tests is its own, position or test, which
 	// it computes once for each row. Nil for every other operator.
 	list []condition
+	// inRecordLimit is the byte limit for SQLite's 1-column ephemeral index record when this IN or
+	// NOT IN condition can use one, or 0 otherwise.
+	inRecordLimit int
 }
 
 // perRow reports whether the condition has a side that is computed for each row, or compares two
@@ -619,9 +622,13 @@ func (c condition) in(row []*s4qlpb.Value) (bool, error) {
 	found, null := false, tested.class == classAny
 	for _, e := range c.list {
 		v, err := e.element(row)
-		switch {
-		case err != nil:
+		if err != nil {
 			return false, err
+		}
+		if c.inRecordLimit > 0 && (v.class == classText || v.class == classBlob) && expr.InRecordLength(len(v.s), v.class == classText) > c.inRecordLimit {
+			return false, &computedTooBig{err: tooBig()}
+		}
+		switch {
 		case v.class == classAny:
 			null = true
 		case !found && tested.class != classAny:
@@ -1688,9 +1695,6 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 			return nil, err
 		}
 	}
-	if b.agg != nil && len(b.agg.Aggregates) > maxResultColumns+1 {
-		return nil, tooManyAggregates()
-	}
 	if b.agg != nil && f != nil {
 		if err := aggregateInFilter(f); err != nil {
 			return nil, err
@@ -1827,11 +1831,14 @@ func (b build) conditions(ctx context.Context, f *Filter, src source) (*scan, []
 // nil.
 func (b build) walk(ctx context.Context, f *Filter, t, outer *s4qlpb.CreateTable) ([]condition, error) {
 	of := columnPositions(t)
-	return b.walkConditions(ctx, f.Conditions, outer, func(name stmt.Name) (int, bool) {
+	return b.walkConditions(ctx, f.Conditions, outer, func(name stmt.Name, allowAgg bool) (int, error) {
 		if outer == nil && b.list != nil {
-			return b.list.lookup(of, name)
+			return b.list.lookup(of, name, allowAgg)
 		}
-		return b.subs.lookup(of, outer, name)
+		if position, ok := b.subs.lookup(of, outer, name); ok {
+			return position, nil
+		}
+		return 0, noSuchResultColumn(name)
 	})
 }
 
@@ -1853,23 +1860,24 @@ func (b build) refusedNames() error {
 // condition metadata (column position, operator, and side order) for each condition. It handles
 // expressions in [stmt.OpIsNull] and [stmt.OpIsNotNull] (such as `excluded.c` in DO UPDATE) as
 // well as subqueries, scalar or of EXISTS, when outer or [build.subs] is present.
-func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4qlpb.CreateTable, lookup func(stmt.Name) (int, bool)) ([]condition, error) {
+func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4qlpb.CreateTable, lookup func(stmt.Name, bool) (int, error)) ([]condition, error) {
 	conditions := make([]condition, len(where))
 	// n.pending is the error that the walk goes on with, of a test for NULL, of the argument of a
 	// call, or of a misused aggregate, as [resolver] says, or nil.
 	n := &resolver{
-		found: func(name stmt.Name) bool {
-			_, ok := lookup(name)
-			return ok
+		lookup: func(name stmt.Name, allowAgg bool) error {
+			_, err := lookup(name, allowAgg)
+			return err
 		},
 		allowAgg: b.agg != nil && outer == nil,
 	}
 	for i, c := range where {
 		// A condition that tests an expression has no column of its own: its names are those of the
 		// expression, which come where the text has them.
-		position, ok := -1, true
+		position := -1
+		var colErr error
 		if !c.Expression.Present() && c.Operator != stmt.OpExists {
-			position, ok = lookup(c.Column)
+			position, colErr = lookup(c.Column, n.allowAgg)
 		}
 		switch c.Operator {
 		case stmt.OpExists:
@@ -1899,8 +1907,8 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 				if err := n.resolve(c.Expression); err != nil {
 					n.pending = err
 				}
-			case !ok:
-				n.pending = noSuchResultColumn(where[i].Column)
+			case colErr != nil:
+				n.pending = colErr
 			}
 		case stmt.OpEqual, stmt.OpNotEqual, stmt.OpLess, stmt.OpLessOrEqual, stmt.OpGreater, stmt.OpGreaterOrEqual:
 			if c.Value == nil {
@@ -1956,8 +1964,8 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 					return nil, err
 				}
 			}
-			if !ok {
-				return nil, noSuchResultColumn(c.Column)
+			if colErr != nil {
+				return nil, colErr
 			}
 			if arithmetic != nil && !c.ValueFirst {
 				if err := n.resolve(arithmetic.Expression); err != nil {
@@ -1987,8 +1995,8 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 					return nil, err
 				}
 			}
-			if !ok {
-				return nil, noSuchResultColumn(c.Column)
+			if colErr != nil {
+				return nil, colErr
 			}
 			list := make([]condition, len(c.List))
 			for j, e := range c.List {
@@ -2023,23 +2031,17 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 }
 
 // aggregateInFilter checks the conditions of f for [stmt.ExprAggregate], for an aggregate query:
-// SQLite's `misuse of aggregate: <Name>()` if every aggregate in f has the same name byte for byte,
-// or "not supported" at the first aggregate whose name differs, since which of them SQLite names
-// depends on the order in which its plan codes the conditions.
+// SQLite's `misuse of aggregate: <Name>()` if f holds one. The statement pass refuses any second
+// outermost aggregate in WHERE, so f holds at most one.
 func aggregateInFilter(f *Filter) error {
-	var first stmt.Name
-	var err error
+	var found stmt.Name
 	var walk func(stmt.Expression)
 	walk = func(e stmt.Expression) {
-		if err != nil {
+		if found.Raw != "" {
 			return
 		}
 		if e.Kind == stmt.ExprAggregate {
-			if first.Raw == "" {
-				first = e.Name
-			} else if e.Name.Value != first.Value {
-				err = &stmt.NotSupportedError{What: "second aggregate with a different name in WHERE", Offset: e.Name.Offset}
-			}
+			found = e.Name
 			return
 		}
 		for _, o := range e.Operands {
@@ -2066,14 +2068,11 @@ func aggregateInFilter(f *Filter) error {
 				walkExpr(e)
 			}
 		}
-		if err != nil {
-			return err
+		if found.Raw != "" {
+			return misuseAggregate(found)
 		}
 	}
-	if first.Raw == "" {
-		return nil
-	}
-	return misuseAggregate(first)
+	return nil
 }
 
 // columnPositions of the table t, by the fold of the name of each column, as [positionsOf] gives
@@ -2173,6 +2172,74 @@ func (b build) constants(conditions []condition) error {
 			return fromExpr(err)
 		}
 		c.value = v.Proto()
+	}
+	return nil
+}
+
+// inRecordLengths checks every IN / NOT IN list of f that SQLite can put into an ephemeral index
+// against SQLite's 1-column record length limit, after [build.constants] has computed constant
+// elements, and arms per-row record length checking on those conditions for non-constant elements.
+// SQLite uses an ephemeral index for three or more elements of any IN / NOT IN, and for two
+// elements of IN on a bare column that can drive an index search on t (nil for DO UPDATE).
+func (b build) inRecordLengths(ctx context.Context, f *Filter, t *s4qlpb.CreateTable, conditions []condition) error {
+	if f == nil {
+		return nil
+	}
+	var indexes []*s4qlpb.CreateIndex
+	var loaded bool
+	columnIndexed := func(pos int) (bool, error) {
+		if t == nil {
+			return false, nil
+		}
+		if slices.Contains(primaryKey(t), pos) {
+			return true, nil
+		}
+		if !loaded {
+			var err error
+			if indexes, err = b.r.indexes(ctx, t.GetTable()); err != nil {
+				return false, err
+			}
+			loaded = true
+		}
+		for _, ix := range indexes {
+			for _, k := range core.IndexKey(t, ix) {
+				if k.Position == pos {
+					return true, nil
+				}
+				if !slices.ContainsFunc(conditions, func(c condition) bool {
+					return c.op == stmt.OpEqual && !c.perRow() && c.position == k.Position
+				}) {
+					break
+				}
+			}
+		}
+		return false, nil
+	}
+	for i, fc := range f.Conditions {
+		n := len(fc.List)
+		if n < 2 {
+			continue
+		}
+		if n == 2 {
+			if fc.Operator != stmt.OpIn || fc.Expression.Present() {
+				continue
+			}
+			ok, err := columnIndexed(conditions[i].position)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				continue
+			}
+		}
+		conditions[i].inRecordLimit = b.limit
+		for _, elem := range conditions[i].list {
+			if elem.value != nil {
+				if err := checkInRecordLength(elem.value, b.limit); err != nil {
+					return err
+				}
+			}
+		}
 	}
 	return nil
 }
@@ -2894,7 +2961,7 @@ func checkSetNames(t *s4qlpb.CreateTable, of map[string]int, set []Assignment) (
 		// SQLite resolves the names of the value of an assignment before its column, as a select
 		// resolves them, with the question about quotes.
 		if arithmetic, ok := a.Value.(*Arithmetic); ok {
-			n := &resolver{found: found}
+			n := &resolver{lookup: columnLookup(found)}
 			if err := n.all(arithmetic.Expression); err != nil {
 				return nil, err
 			}

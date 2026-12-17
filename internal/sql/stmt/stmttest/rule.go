@@ -269,7 +269,7 @@ func (p pendingName) set() bool {
 // its end.
 func MissingName(columns []TableColumn, e stmt.Expression) (stmt.Name, NameStatus) {
 	var p pendingName
-	if name, status := walkNames(columns, e, false, &p); status != NameOK {
+	if name, status := walkNames(columns, nil, e, false, &p); status != NameOK {
 		return name, status
 	}
 	if p.missing != nil {
@@ -284,12 +284,18 @@ func MissingName(columns []TableColumn, e stmt.Expression) (stmt.Name, NameStatu
 // walkNames of the expression e of a table of the columns, with the pending error *p that the walk
 // goes on with: the name and [NameMissing], or [NameMisuse], when the walk stops, and [NameOK] when
 // it continues. When allowAgg is false, an [stmt.ExprAggregate] sets *p to a pending aggregate
-// misuse, which stops the walk on the next non-column, non-call, non-IS-NULL, non-aggregate node
-// with [NameMisuse].
-func walkNames(columns []TableColumn, e stmt.Expression, allowAgg bool, p *pendingName) (stmt.Name, NameStatus) {
+// misuse, and an alias of an aggregate result column in aliases stops the walk with [NameMisuse];
+// any other select-list alias in aliases resolves as [NameOK].
+func walkNames(columns []TableColumn, aliases map[string]bool, e stmt.Expression, allowAgg bool, p *pendingName) (stmt.Name, NameStatus) {
 	switch e.Kind {
 	case stmt.ExprColumn:
 		if ColumnOf(columns, e.Column) < 0 {
+			if isAgg, ok := aliases[e.Column.Fold()]; ok {
+				if !allowAgg && isAgg {
+					return stmt.Name{}, NameMisuse
+				}
+				return stmt.Name{}, NameOK
+			}
 			return e.Column, NameMissing
 		}
 		return stmt.Name{}, NameOK
@@ -298,7 +304,7 @@ func walkNames(columns []TableColumn, e stmt.Expression, allowAgg bool, p *pendi
 			*p = pendingName{misuse: true}
 		}
 		for _, o := range e.Operands {
-			if name, status := walkNames(columns, o, false, p); status != NameOK {
+			if name, status := walkNames(columns, aliases, o, false, p); status != NameOK {
 				if status == NameMissing {
 					*p = pendingName{missing: &name}
 				} else {
@@ -310,7 +316,7 @@ func walkNames(columns []TableColumn, e stmt.Expression, allowAgg bool, p *pendi
 		return stmt.Name{}, NameOK
 	case stmt.ExprCall, stmt.ExprIsNull:
 		for _, o := range e.Operands {
-			if name, status := walkNames(columns, o, allowAgg, p); status != NameOK {
+			if name, status := walkNames(columns, aliases, o, allowAgg, p); status != NameOK {
 				if status == NameMissing {
 					*p = pendingName{missing: &name}
 				} else {
@@ -328,7 +334,7 @@ func walkNames(columns []TableColumn, e stmt.Expression, allowAgg bool, p *pendi
 		return stmt.Name{}, NameMisuse
 	}
 	for _, o := range e.Operands {
-		if name, status := walkNames(columns, o, allowAgg, p); status != NameOK {
+		if name, status := walkNames(columns, aliases, o, allowAgg, p); status != NameOK {
 			return name, status
 		}
 	}
@@ -337,7 +343,6 @@ func walkNames(columns []TableColumn, e stmt.Expression, allowAgg bool, p *pendi
 
 // resultMissing reports whether a result column of the select s names a column that the table of the
 // columns does not have, alone or in an expression, which SQLite refuses with `no such column`.
-// [MissingColumn] looks at [stmt.Select.Columns] only.
 func resultMissing(columns []TableColumn, s *stmt.Select) bool {
 	for _, r := range s.Results {
 		names := expressionNames(r.Value.Expression)
@@ -372,8 +377,35 @@ func MissingColumn(columns []TableColumn, s *stmt.Select) (stmt.Name, NameStatus
 		}
 	}
 	allowAgg := s.HasAggregate()
+	var aliases map[string]bool
+	for _, r := range s.Results {
+		if r.Column.Raw != "" && ColumnOf(columns, r.Column) < 0 {
+			return r.Column, NameMissing
+		}
+		if r.Value.Expression.Present() {
+			var rp pendingName
+			if name, status := walkNames(columns, nil, r.Value.Expression, allowAgg, &rp); status != NameOK {
+				return name, status
+			}
+			if rp.missing != nil {
+				return *rp.missing, NameMissing
+			}
+			if rp.misuse {
+				return stmt.Name{}, NameMisuse
+			}
+		}
+		if r.Alias != (stmt.Name{}) {
+			if aliases == nil {
+				aliases = make(map[string]bool)
+			}
+			fold := r.Alias.Fold()
+			if _, ok := aliases[fold]; !ok {
+				aliases[fold] = r.Value.Expression.HasAggregate()
+			}
+		}
+	}
 	var p pendingName
-	walk := func(e stmt.Expression) (stmt.Name, NameStatus) { return walkNames(columns, e, allowAgg, &p) }
+	walk := func(e stmt.Expression) (stmt.Name, NameStatus) { return walkNames(columns, aliases, e, allowAgg, &p) }
 	where := s.Where
 	for i, c := range where {
 		if c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull {

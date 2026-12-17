@@ -828,8 +828,12 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 	}
 	s, _ := stmt.Check(src)
 	if s == nil {
-		if got.notSupported() && stmttest.IsAggregateRefused(src) {
-			count("text with aggregate that s4ql does not support")
+		if got.notSupported() {
+			if strings.Contains(got.err, ": second aggregate in WHERE") {
+				count("count(*): refused for second aggregate in WHERE")
+			} else if stmttest.IsAggregateRefused(src) {
+				count("text with aggregate that s4ql does not support")
+			}
 		}
 	} else if !listedStatement(s) && stmttest.HasAggregateIn(s) && strings.Contains(got.err, "misuse of aggregate function") {
 		count("aggregate misuse in non-aggregate statement: misuse of aggregate function")

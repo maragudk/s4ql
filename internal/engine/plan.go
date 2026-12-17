@@ -222,10 +222,12 @@ type Aggregate struct {
 
 // AggregateTerm is one distinct aggregate computed by an [Aggregate] node: count(*), count(x),
 // min(x), or max(x), with Argument holding x for the 1-argument forms and the zero
-// [stmt.Expression] for [stmt.AggCountStar].
+// [stmt.Expression] for [stmt.AggCountStar]. Offset is the byte offset of the term's first
+// occurrence in the statement text and is ignored when comparing terms for equality.
 type AggregateTerm struct {
 	Aggregate stmt.Aggregate
 	Argument  stmt.Expression
+	Offset    int
 }
 
 // String of the aggregate term as [Format] prints it: count(*), count(x), min(x), or max(x).
@@ -501,7 +503,7 @@ func collectAggregates(results []stmt.ResultColumn) []AggregateTerm {
 
 // aggregateTermOf an [stmt.ExprAggregate] expression e.
 func aggregateTermOf(e stmt.Expression) AggregateTerm {
-	t := AggregateTerm{Aggregate: e.Aggregate}
+	t := AggregateTerm{Aggregate: e.Aggregate, Offset: e.Span.Start}
 	if len(e.Operands) == 1 {
 		t.Argument = e.Operands[0]
 	}

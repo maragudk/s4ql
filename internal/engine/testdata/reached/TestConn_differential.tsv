@@ -704,13 +704,13 @@ computed	30	10	reached: upsert without a conflict ok
 computed	15	5	update attempt to write a readonly database
 computed	30	10	update with a parameter attempt to write a readonly database
 aggregates	19	6	delete attempt to write a readonly database
-aggregates	42	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+aggregates	35	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 aggregates	24	=	excused: a value of another type than its column, checked against s4ql's rule
 aggregates	34	=	excused: an argument that no column holds, checked against s4ql's rule
 aggregates	19	=	excused: arithmetic refused by the rule of exact types
 aggregates	11	=	excused: evaluation error that SQLite's result of its operator justifies
 aggregates	3	=	excused: subquery that found a second row, which s4ql fails
-aggregates	86	=	excused: the wrong number of arguments, checked against s4ql's rule
+aggregates	85	=	excused: the wrong number of arguments, checked against s4ql's rule
 aggregates	46	15	reached: WHERE run by every path on a table with an index
 aggregates	15	5	reached: aggregate misuse in non-aggregate statement: misuse of aggregate function
 aggregates	4	1	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
@@ -752,7 +752,7 @@ aggregates	11	3	reached: count(*): ok, all rows with WHERE
 aggregates	14	4	reached: count(*): ok, all rows without WHERE
 aggregates	11	3	reached: count(*): ok, some rows
 aggregates	18	6	reached: count(*): refused for alias in WHERE
-aggregates	7	2	reached: count(*): refused for second aggregate with a different name in WHERE
+aggregates	10	3	reached: count(*): refused for second aggregate in WHERE
 aggregates	19	6	reached: create index attempt to write a readonly database
 aggregates	4	1	reached: delete with a value on the left attempt to write a readonly database in a read-only transaction
 aggregates	3	1	reached: delete with a value on the left ok, rows changed in a write transaction

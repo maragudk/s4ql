@@ -302,29 +302,3 @@ func TestSequence_selectList(t *testing.T) {
 		}
 	})
 }
-
-func TestSecondAggregateRefusal(t *testing.T) {
-	t.Run("should refuse only an aggregate select whose WHERE holds aggregates with different names byte for byte", func(t *testing.T) {
-		for _, c := range []struct {
-			src, at string
-		}{
-			{"select count(*) from t where count(*) > 1", ""},
-			{"select count(*) from t where a = count(*) and k = count(*)", ""},
-			{`select count(*) from t where a = "count"(*) and k = count(*)`, ""},
-			{"select k from t where a = count(*) and k = COUNT(*)", ""},
-			{"select count(*) from t where a = count(*) and k = COUNT(*)", "COUNT"},
-			{"select count(*) from t where COUNT(*) = a and count(*) = k", "count(*) = k"},
-			{"select count(*) from t where count(*) = COUNT(*)", "COUNT"},
-			{"select count(*) from t where k in (count(*), COUNT(*))", "COUNT"},
-			{"select count(*) from t where count(*) + COUNT(*) = 1", "COUNT"},
-		} {
-			s, err := stmt.Check(c.src)
-			is.NotError(t, err, c.src)
-			want := ""
-			if c.at != "" {
-				want = fmt.Sprintf("s4ql: not supported: second aggregate with a different name in WHERE (at offset %v)", strings.Index(c.src, c.at))
-			}
-			is.Equal(t, want, SecondAggregateRefusal(s), c.src)
-		}
-	})
-}

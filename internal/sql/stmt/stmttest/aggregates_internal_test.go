@@ -51,6 +51,9 @@ func TestAggregates(t *testing.T) {
 					if IsAggregateRefused(c.Src) {
 						refused++
 					}
+					if strings.Contains(err.Error(), ": second aggregate in WHERE") {
+						withSecondAgg++
+					}
 					continue
 				}
 				is.NotError(t, err, c.Src)
@@ -108,9 +111,6 @@ func TestAggregates(t *testing.T) {
 				if sel.Parameters() > 0 {
 					withParam++
 				}
-				if SecondAggregateRefusal(sel) != "" {
-					withSecondAgg++
-				}
 				for _, cond := range sel.Where {
 					if cond.Operator == stmt.OpExists {
 						withExists++
@@ -152,6 +152,15 @@ func TestAggregates(t *testing.T) {
 			want   string
 		}{
 			{`select * from t where k = 1`, NameOK, ""},
+			{`select min(missing) from t`, NameMissing, "missing"},
+			{`select min(max(k)) from t`, NameMisuse, ""},
+			{`select min(max(missing)) from t`, NameMissing, "missing"},
+			{`select min(missing) from t where other = 1`, NameMissing, "missing"},
+			{`select min(max(k)) from t where other = 1`, NameMisuse, ""},
+			{`select min(k) from t where other = 1`, NameMissing, "other"},
+			{`select min(k) as m from t where min(m) = 1`, NameMisuse, ""},
+			{`select min(k) as m from t where min(m + nope) = 1`, NameMisuse, ""},
+			{`select 1 as m, min(k) as m from t where min(m + nope) = 1`, NameMissing, "nope"},
 			{`select * from t where count(*) is null`, NameMisuse, ""},
 			{`select * from t where count(*) is null and "nope" = 1`, NameMisuse, ""},
 			{`select * from t where count(*) is null and "nope" is null`, NameMissing, "nope"},
@@ -221,5 +230,71 @@ func TestAggregates(t *testing.T) {
 			is.Equal(t, tc.want, HasAggregateIn(s), tc.src)
 		}
 		is.True(t, !HasAggregateIn(nil))
+	})
+
+	t.Run("should predict aggregate classes and argument refusals in SelectListRefusals", func(t *testing.T) {
+		cols := []TableColumn{
+			{Name: "k", Type: "INT", PrimaryKey: true},
+			{Name: "i", Type: "INT"},
+			{Name: "r", Type: "REAL"},
+			{Name: "s", Type: "TEXT"},
+			{Name: "b", Type: "BLOB"},
+		}
+		lookup := func(string) (string, []TableColumn) { return "t", cols }
+		for _, tc := range []struct {
+			src  string
+			args []any
+			want string
+		}{
+			{"select min(s) = 'x' from t", nil, ""},
+			{"select max(b) = x'01' from t", nil, ""},
+			{"select min(r) = 1.5 from t", nil, ""},
+			{"select min(0.0 * -1) from t", nil, ""},
+			{"select min(r * ?) from t", []any{nil}, ""},
+			{"select count(r * i) from t", nil, ""},
+			{"select count(s + 1) from t", nil, "s4ql: not supported: column of type TEXT in arithmetic (at offset 13)"},
+			{"select min(r * i) from t", nil, "s4ql: not supported: real expression in min or max (at offset 7)"},
+			{"select max(i * 1.0) from t", nil, "s4ql: not supported: real expression in min or max (at offset 7)"},
+			{"select min(s) + 1 from t", nil, "s4ql: not supported: aggregate of type text in arithmetic (at offset 7)"},
+			{"select max(b) + 1 from t", nil, "s4ql: not supported: aggregate of type blob in arithmetic (at offset 7)"},
+			{"select min(i) || 'x' from t", nil, "s4ql: not supported: aggregate of type integer in a concatenation (at offset 7)"},
+			{"select lower(min(b)) from t", nil, "s4ql: not supported: aggregate of type blob in a call of lower (at offset 13)"},
+			{"select hex(min(i)) from t", nil, "s4ql: not supported: aggregate of type integer in a call of hex (at offset 11)"},
+			{"select randomblob(min(r)) from t", nil, "s4ql: not supported: aggregate of type real as the length of randomblob (at offset 18)"},
+			{"select min(i) = max(r) from t", nil, "s4ql: not supported: an integer compared with a real (at offset 7)"},
+			{"select min(i) = max(s) from t", nil, "s4ql: not supported: an integer compared with text (at offset 7)"},
+			{"select min(i + ?) = 'x' from t", []any{nil}, "s4ql: not supported: arithmetic of NULL compared with text (at offset 7)"},
+			{"select min(s || ?) = 1 from t", []any{nil}, "s4ql: not supported: text compared with an integer (at offset 7)"},
+			{"select min(?) = 'x' from t", []any{int64(5)}, "s4ql: not supported: an integer compared with text (at offset 7)"},
+		} {
+			s, err := stmt.Check(tc.src)
+			is.NotError(t, err, tc.src)
+			got := SelectListRefusals("t", cols, s, tc.args, lookup)
+			if tc.want == "" {
+				is.Equal(t, 0, len(got), fmt.Sprintf("%s: %v", tc.src, got))
+			} else {
+				is.EqualSlice(t, []string{tc.want}, got, tc.src)
+			}
+		}
+
+		// quirkCode handles 1-argument aggregates without panicking and checks 3+-element IN record lengths.
+		w := &walk{limit: 1000}
+		sAgg, err := stmt.Check("select min(k) from t")
+		is.NotError(t, err)
+		code, bound := w.quirkCode(sAgg.(*stmt.Select).Results[0].Value.Expression, nil)
+		is.Equal(t, "", code)
+		is.Equal(t, 0, len(bound))
+
+		sIn3, err := stmt.Check("select 'b' in (?, 'b', 'c')")
+		is.NotError(t, err)
+		code, bound = w.quirkCode(sIn3.(*stmt.Select).Results[0].Value.Expression, []any{"x"})
+		is.True(t, strings.Contains(code, "> 997"), code)
+		is.Equal(t, 12, len(bound))
+
+		sIn2, err := stmt.Check("select 'b' in (?, 'b')")
+		is.NotError(t, err)
+		code, bound = w.quirkCode(sIn2.(*stmt.Select).Results[0].Value.Expression, []any{"x"})
+		is.Equal(t, "", code)
+		is.Equal(t, 0, len(bound))
 	})
 }
