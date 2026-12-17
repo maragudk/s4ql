@@ -1868,6 +1868,194 @@ func TestEngine_aggregateSubquery(t *testing.T) {
 		is.Equal(t, "not supported", got.err)
 		is.Equal(t, fmt.Sprintf("s4ql: not supported: alias in WHERE (at offset %d)", strings.Index(src, "m = 0")), got.message)
 	})
+	t.Run("should refuse correlated aggregate subqueries before aggregate misuse and keep independent errors", func(t *testing.T) {
+		d := newDuo(t, 0, setup...)
+		// Correlated name in an aggregate subquery's select list can change SQLite's aggregate
+		// scope, so s4ql refuses instead of returning any SQLite aggregate misuse error or a later
+		// error that depends on that scope.
+		for _, tc := range []struct {
+			src, what, at string
+		}{
+			{"select i from t where i < (select max(i) as m from u where min(m) is not null)", "correlated subquery", "i) as m"},
+			{"select count(*) from t where i < (select max(i) as m from u where min(m) is not null)", "correlated subquery", "i) as m"},
+			{"update t set i = 1 where i < (select max(i) as m from u where min(m) is not null)", "correlated subquery", "i) as m"},
+			{"delete from t where i < (select max(i) as m from u where min(m) is not null)", "correlated subquery", "i) as m"},
+			{"select i from t where i < (select count(i) as m from u where min(m) is not null)", "correlated subquery", "i) as m"},
+			{"select i from t where i < (select max(i) from u where min(a) > 0)", "correlated subquery", "i) from u"},
+			{"update t set i = 1 where i < (select max(i) from u where min(a) > 0)", "correlated subquery", "i) from u"},
+			{"delete from t where i < (select max(i) from u where min(a) > 0)", "correlated subquery", "i) from u"},
+			{"update t set i = 1 where i < (select max(i) from u where min(a) > 0) returning nope", "correlated subquery", "i) from u"},
+			{"delete from t where i < (select max(i) from u where min(a) > 0) returning nope", "correlated subquery", "i) from u"},
+			{"update t set i = 1 where i < (select max(i) from u) returning nope", "correlated subquery", "i) from u"},
+			{"delete from t where i < (select max(i) from u) returning nope", "correlated subquery", "i) from u"},
+			{"select i from t where i < (select max(i) from u where min(a + max(a)) > 0)", "correlated subquery", "i) from u"},
+			{"select i from t where i < (select max(i) as m from u where min(nope + m) is not null)", "correlated subquery", "i) as m"},
+			{"select i from t where i < (select max(i) from u where min(a) > 0 and nope = 1)", "correlated subquery", "i) from u"},
+			{"select i from t where i < (select max(i) from u where nope is null and min(a) is not null)", "correlated subquery", "i) from u"},
+			{"select i from t where i < (select max(i) from u where min(a) > 0) and nope = 1", "correlated subquery", "i) from u"},
+			{"select i from t where i < (select max(i) from u where min(a) > 0) order by nope", "correlated subquery", "i) from u"},
+			{"update t set i = 1 where i < (select max(i) from u where min(a) > 0) and i < (select a from absent)", "correlated subquery", "i) from u"},
+			{"update t set i = 1 where i < (select max(i) from u where min(a) > 0) and i < (select * from u)", "correlated subquery", "i) from u"},
+			{"update t set i = 1 where i < (select max(a) from u where i = 1 and min(a) > 0)", "correlated subquery", "i = 1 and"},
+			{"update t set i = 1 where i < (select max(a) from u where min(i) > 0) returning nope", "correlated subquery", "i) > 0"},
+			{"update t set i = 1 where i < (select max(a) as m from u where m is not null) returning nope", "alias in WHERE", "m is not null"},
+			{"delete from t where i < (select max(a) as m from u where m is not null) returning nope", "alias in WHERE", "m is not null"},
+			{"update t set i = 1 where i < (select max(a) as m from u where m is not null) and i < (select * from u) returning nope", "alias in WHERE", "m is not null"},
+			{"select max(i) as z from t where i < (select max(z) as m from u where min(m) is not null)", "correlated subquery", "z) as m"},
+			{"select i as z from t where z = 1 and i < (select max(i) as m from u where min(m) is not null)", "alias in WHERE", "z = 1"},
+		} {
+			got := d.run(tc.src).got
+			is.Equal(t, "not supported", got.err, tc.src)
+			is.Equal(t, fmt.Sprintf("s4ql: not supported: %s (at offset %d)", tc.what, strings.Index(tc.src, tc.at)), got.message, tc.src)
+		}
+		// Errors independent of SQLite's aggregate scope keep their place before the refusal.
+		for _, tc := range []struct {
+			src, want string
+		}{
+			{"select i from t where i < (select max(i) as m from u where nope = 1 and min(m) is not null)", "1/1: no such column: nope"},
+			{"select i from t where i < (select max(i) from u where nope = 1)", "1/1: no such column: nope"},
+			{"select i from t where i < (select max(i) from u where nope is null and min(a) > 0)", "1/1: no such column: nope"},
+			{"select i from t where i < (select max(i) from u) and nope = 1", "1/1: no such column: nope"},
+			{"select i from t where i < (select max(i) from u) order by nope", "1/1: no such column: nope"},
+			{"select i from t where nope = 1 and i < (select max(i) as m from u where min(m) is not null)", "1/1: no such column: nope"},
+			{"select i from t where i < (select max(i) from u where min(a) > 0) and i < (select a from absent)", "1/1: no such table: absent"},
+			{"update t set i = 1 where i < (select max(i) from u) and i < (select a from absent)", "1/1: no such table: absent"},
+			{"update t set i = 1 where i < (select max(i) from u) and i < (select * from u) returning nope", "1/1: sub-select returns 2 columns - expected 1"},
+			{"update t set i = 1 where i < (select max(a) from u where i = 1) returning nope", "1/1: no such column: nope"},
+			{"update t set i = 1 where i < (select i from u) returning nope", "1/1: no such column: nope"},
+		} {
+			d.run(tc.src).is(tc.want)
+		}
+	})
+	t.Run("should match SQLite or refuse across correlated aggregate subquery combinations", func(t *testing.T) {
+		d := newDuo(t, 0, setup...)
+		outers := []struct {
+			head string
+			tail string
+			z    bool
+		}{
+			{"select k from t where ", "", false},
+			{"select k as z from t where ", "", true},
+			{"select k from t where ", " order by nope", false},
+			{"select count(*) from t where ", "", false},
+			{"select max(i) as z from t where ", "", true},
+			{"select count(*) from t where ", " order by nope", false},
+			{"update t set i = 1 where ", "", false},
+			{"update t set i = 1 where ", " returning nope", false},
+			{"update t set i = count(*) where ", "", false},
+			{"delete from t where ", "", false},
+			{"delete from t where ", " returning nope", false},
+		}
+		selects := []struct {
+			expr  string
+			alias bool
+			needZ bool
+		}{
+			{"max(i)", false, false},
+			{"max(i) as m", true, false},
+			{"count(i) as m", true, false},
+			{"max(i + 1) as m", true, false},
+			{"max(i + a) as m", true, false},
+			{"max(a) + i as m", true, false},
+			{"count(*) + i as m", true, false},
+			{"max(a) as m", true, false},
+			{"max(z) as m", true, true},
+			{"max(min(i))", false, false},
+			{"max(a + min(i))", false, false},
+			{"max(i + min(a))", false, false},
+			{"max(i) + nope", false, false},
+			{"nope + max(i)", false, false},
+			{"i", false, false},
+			{"z", false, true},
+			{"a", false, false},
+		}
+		inWheres := []struct {
+			clause string
+			needM  bool
+		}{
+			{"", false},
+			{" where min(m) is not null", true},
+			{" where min(m) > 0", true},
+			{" where min(m + 1) = 1", true},
+			{" where min(nope + m) is not null", true},
+			{" where min(m + nope) is not null", true},
+			{" where min(m) = nope", true},
+			{" where min(m) is null and nope is null", true},
+			{" where hex(min(m)) = nope", true},
+			{" where a in (min(m), 1)", true},
+			{" where nope = 1 and min(m) is not null", true},
+			{" where nope is null and min(m) is not null", true},
+			{" where min(m) is not null and nope = 1", true},
+			{" where m is not null", true},
+			{" where m = 1 and min(m) is not null", true},
+			{" where min(a) > 0", false},
+			{" where min(i) > 0", false},
+			{" where min(a + max(a)) > 0", false},
+			{" where min(a + max(i)) > 0", false},
+			{" where i = 1 and min(a) > 0", false},
+			{" where i = 1 and min(m) is not null", true},
+			{" where nope = 1 and min(a) > 0", false},
+			{" where nope is null and min(a) > 0", false},
+			{" where nope is null and min(a) is not null", false},
+			{" where min(a) > 0 and nope = 1", false},
+			{" where i = 1 and nope = 1", false},
+			{" where nope = 1", false},
+		}
+		outerWraps := []struct {
+			pre, post string
+		}{
+			{"i < ", ""},
+			{"", " < i"},
+			{"nope = 1 and i < ", ""},
+			{"nope is null and i < ", ""},
+			{"i < ", " and nope = 1"},
+			{"count(*) > 0 and i < ", ""},
+			{"i < ", " and count(*) > 0"},
+			{"i < ", " and i < (select * from u)"},
+			{"i < ", " and i < (select a from absent)"},
+			{"i < ", " and i < (select max(a) from u where min(a) > 0)"},
+		}
+		checked := 0
+		refused := 0
+		matched := 0
+		for _, o := range outers {
+			for _, s := range selects {
+				if s.needZ && !o.z {
+					continue
+				}
+				for _, w := range inWheres {
+					if w.needM && !s.alias {
+						continue
+					}
+					sub := "(select " + s.expr + " from u" + w.clause + ")"
+					// Test every outer statement with the bare subquery, and also test outer wraps
+					// on a representative subset of outer shapes.
+					wraps := outerWraps[:1]
+					if o.tail == "" && (o.head == "select k from t where " || o.head == "select count(*) from t where " || o.head == "update t set i = 1 where " || o.head == "delete from t where ") {
+						wraps = outerWraps
+					}
+					for _, wr := range wraps {
+						// Skip valid uncorrelated statements with no misuse or missing column so the
+						// fixture tables stay unmodified across the search.
+						if (s.expr == "max(a) as m" || s.expr == "a") && w.clause == "" && o.tail == "" && !strings.Contains(o.head, "set i = count(*)") && (wr.pre == "i < " && wr.post == "" || wr.pre == "" && wr.post == " < i") {
+							continue
+						}
+						src := o.head + wr.pre + sub + wr.post + o.tail
+						got := d.run(src).got
+						checked++
+						if got.err == "not supported" {
+							refused++
+						} else {
+							is.True(t, strings.HasPrefix(got.err, "1/1:"), src+" -> "+got.err+" "+got.message)
+							matched++
+						}
+					}
+				}
+			}
+		}
+		is.True(t, checked > 1000, fmt.Sprintf("checked %d statements", checked))
+		is.True(t, refused > 0 && matched > 0, fmt.Sprintf("refused=%d matched=%d", refused, matched))
+	})
 	t.Run("should check aggregate misuse before binding parameters", func(t *testing.T) {
 		d := newDuo(t, 1000, setup...)
 		for _, src := range []string{

@@ -1280,6 +1280,228 @@ func CompetingSubqueryRefusal(s stmt.Statement, columnsOf func(name string) (str
 	return ""
 }
 
+// CorrelatedAggregateFilter reports whether s reaches an aggregate expression inside the WHERE of
+// an aggregate scalar subquery whose SELECT list resolved a correlated name, before any outer
+// aggregate misuse or missing column. For such a statement, SQLite's aggregate scope is
+// indeterminate and s4ql refuses at that inner WHERE aggregate instead of returning SQLite's
+// `misuse of aggregate function ...` or a later `no such column: ...`.
+func CorrelatedAggregateFilter(outer []TableColumn, s stmt.Statement, columnsOf func(name string) (string, []TableColumn)) bool {
+	if outer == nil {
+		return false
+	}
+	var outerAliases map[string]bool
+	outerAgg := false
+	switch s := s.(type) {
+	case *stmt.Select:
+		outerAgg = s.HasAggregate()
+		if hasNestedAggregate(s.Results) {
+			return false
+		}
+		for _, r := range s.Results {
+			if r.Alias != (stmt.Name{}) {
+				if outerAliases == nil {
+					outerAliases = map[string]bool{}
+				}
+				outerAliases[r.Alias.Fold()] = true
+			}
+			if r.Column.Raw != "" && ColumnOf(outer, r.Column) < 0 {
+				return false
+			}
+			for _, n := range expressionNames(r.Value.Expression) {
+				if ColumnOf(outer, n) < 0 {
+					return false
+				}
+			}
+		}
+	case *stmt.Update:
+		for _, a := range s.Set {
+			if ColumnOf(outer, a.Column) < 0 || a.Value.Expression.HasAggregate() {
+				return false
+			}
+			for _, n := range expressionNames(a.Value.Expression) {
+				if ColumnOf(outer, n) < 0 {
+					return false
+				}
+			}
+		}
+	}
+	outerMissing := func(n stmt.Name) bool {
+		return ColumnOf(outer, n) < 0 && !outerAliases[n.Fold()]
+	}
+	where, subs := whereOf(s)
+	pendingOuterMissing := false
+	for _, c := range where {
+		if c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull {
+			if !outerAgg && c.Expression.HasAggregate() {
+				return false
+			}
+			for _, n := range conditionNames(c) {
+				if outerMissing(n) {
+					pendingOuterMissing = true
+				}
+			}
+			continue
+		}
+		if c.Operator == stmt.OpExists {
+			if pendingOuterMissing {
+				return false
+			}
+			continue
+		}
+		if pendingOuterMissing {
+			return false
+		}
+		checkOuterSide := func() bool {
+			if !outerAgg && (c.Expression.HasAggregate() || c.Value.Expression.HasAggregate()) {
+				return false
+			}
+			for _, e := range c.List {
+				if !outerAgg && e.Expression.HasAggregate() {
+					return false
+				}
+			}
+			for _, n := range conditionNames(c) {
+				if outerMissing(n) {
+					return false
+				}
+			}
+			return true
+		}
+		if !c.ValueFirst && !checkOuterSide() {
+			return false
+		}
+		if c.Value.Subquery > 0 {
+			q := subs[c.Value.Subquery-1]
+			if q.HasAggregate() && !hasNestedAggregate(q.Results) {
+				_, inner := columnsOf(q.Table.Value)
+				if inner != nil {
+					var innerAliases map[string]bool
+					projectCorrelated := false
+					projectMissing := false
+					for _, r := range q.Results {
+						if r.Alias != (stmt.Name{}) {
+							if innerAliases == nil {
+								innerAliases = map[string]bool{}
+							}
+							innerAliases[r.Alias.Fold()] = true
+						}
+						for _, n := range expressionNames(r.Value.Expression) {
+							if ColumnOf(inner, n) < 0 {
+								if ColumnOf(outer, n) >= 0 || outerAliases[n.Fold()] {
+									projectCorrelated = true
+								} else {
+									projectMissing = true
+								}
+							}
+						}
+					}
+					if projectMissing {
+						return false
+					}
+					if projectCorrelated && whereReachesAggregate(q.Where, inner, outer, innerAliases, outerAliases) {
+						return true
+					}
+				}
+			}
+		}
+		if c.ValueFirst && !checkOuterSide() {
+			return false
+		}
+	}
+	return false
+}
+
+func hasNestedAggregate(results []stmt.ResultColumn) bool {
+	var walk func(e stmt.Expression, inAgg bool) bool
+	walk = func(e stmt.Expression, inAgg bool) bool {
+		if e.Kind == stmt.ExprAggregate {
+			if inAgg {
+				return true
+			}
+			inAgg = true
+		}
+		for _, o := range e.Operands {
+			if walk(o, inAgg) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, r := range results {
+		if walk(r.Value.Expression, false) {
+			return true
+		}
+	}
+	return false
+}
+
+func whereReachesAggregate(where []stmt.Condition, inner, outer []TableColumn, innerAliases, outerAliases map[string]bool) bool {
+	isMissing := func(n stmt.Name) bool {
+		return ColumnOf(inner, n) < 0 && !innerAliases[n.Fold()] && ColumnOf(outer, n) < 0 && !outerAliases[n.Fold()]
+	}
+	var walkExpr func(e stmt.Expression) (hitAgg, hitMissing bool)
+	walkExpr = func(e stmt.Expression) (bool, bool) {
+		switch e.Kind {
+		case stmt.ExprAggregate:
+			return true, false
+		case stmt.ExprColumn:
+			return false, isMissing(e.Column)
+		}
+		for _, o := range e.Operands {
+			if a, m := walkExpr(o); a || m {
+				return a, m
+			}
+		}
+		return false, false
+	}
+	pendingMissing := false
+	for _, c := range where {
+		switch c.Operator {
+		case stmt.OpIsNull, stmt.OpIsNotNull:
+			if c.Expression.Present() {
+				a, m := walkExpr(c.Expression)
+				if a {
+					return true
+				}
+				if m {
+					pendingMissing = true
+				}
+			} else if isMissing(c.Column) {
+				pendingMissing = true
+			}
+		default:
+			if pendingMissing {
+				return false
+			}
+			if c.ValueFirst && c.Value.Expression.Present() {
+				if a, m := walkExpr(c.Value.Expression); a || m {
+					return a
+				}
+			}
+			if c.Expression.Present() {
+				if a, m := walkExpr(c.Expression); a || m {
+					return a
+				}
+			} else if c.Column.Raw != "" && isMissing(c.Column) {
+				return false
+			}
+			if !c.ValueFirst && c.Value.Expression.Present() {
+				if a, m := walkExpr(c.Value.Expression); a || m {
+					return a
+				}
+			}
+			for _, e := range c.List {
+				if e.Expression.Present() {
+					if a, m := walkExpr(e.Expression); a || m {
+						return a
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
 // AggregateCountBucket names which of the row-count outcomes a succeeding count(*) query reached
 // against a table of total rows: 0 on an empty table, 0 with WHERE filtering all rows, some rows,
 // or all rows (split by whether the query has a WHERE).

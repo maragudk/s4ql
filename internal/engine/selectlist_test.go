@@ -334,16 +334,23 @@ func prepareRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, read
 	tooBigName := message == "string or blob too big"
 	aggMisuse := strings.HasPrefix(message, "misuse of aggregate: ")
 	wideErr := message == "row value misused" || strings.HasPrefix(message, "sub-select returns ")
-	if !tooBigName && !aggMisuse && !wideErr {
+	lookup := func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) }
+	corrAggFilter := false
+	if strings.HasPrefix(message, "misuse of aggregate function ") || strings.HasPrefix(message, "no such column: ") {
+		if table, _ := tableWhere(s); table.Raw != "" {
+			_, cols := o.columns(t, table.Value)
+			corrAggFilter = stmttest.CorrelatedAggregateFilter(cols, s, lookup)
+		}
+	}
+	if !tooBigName && !aggMisuse && !corrAggFilter && !wideErr {
 		return nil
 	}
-	if tooBigName || aggMisuse {
+	if tooBigName || aggMisuse || corrAggFilter {
 		if named := namedRefusals(slices.Concat(arithmeticRefusals(t, o, s, args, readOnly), listedRefusals(t, o, s, args))); len(named) > 0 {
 			return named
 		}
 	}
 	if aggMisuse || wideErr {
-		lookup := func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) }
 		if rule := stmttest.CompetingSubqueryRefusal(s, lookup); rule != "" {
 			return []string{rule}
 		}
@@ -1773,8 +1780,12 @@ func TestPair_selectList(t *testing.T) {
 			{"select count(*) from t where a = (select count(*) from t where count(*) > 0) and k = (select min(a) from t where min(a) > 0) and count(*) > 0", "1/1: misuse of aggregate: count()"},
 			{"update t set a = 1 where exists (select * from t) and k = (select * from t)", "1/1: sub-select returns 4 columns - expected 1"},
 			{"update t set a = 1 where a = (select count(*) from t) and k = (select * from t)", "1/1: sub-select returns 4 columns - expected 1"},
-			// Misuse of aliased aggregate in WHERE.
+			// Misuse of aliased aggregate in WHERE, and correlated aggregate subquery with inner WHERE aggregate.
 			{"select min(a) as m from t where min(m) > 0", "1/1: misuse of aliased aggregate m"},
+			{"select count(*) from t where r < (select max(r) as m from e where min(m) is not null)", "not supported"},
+			{"update t set a = 1 where r < (select max(r) from e where min(k) > 0)", "not supported"},
+			{"delete from t where r < (select max(r) from e) returning nope", "not supported"},
+			{"select a from t where r < (select max(r) as m from e where nope = 1 and min(m) is not null)", "1/1: no such column: nope"},
 		} {
 			is.Equal(t, "", p.step(stmttest.Call{Src: tc.src, Query: strings.HasPrefix(tc.src, "select"), Supported: true}), tc.src)
 			is.Equal(t, tc.wantErr, p.last.err, tc.src)
@@ -1797,5 +1808,18 @@ func TestPair_selectList(t *testing.T) {
 			why := p.listedOutcome(stmttest.Call{Src: tc.src, Query: true, Supported: true}, s, nil, tc.got, nil, false)
 			is.True(t, why != "", fmt.Sprintf("%q: oracle accepted bogus answer %v", tc.src, tc.got))
 		}
+
+		// Verify prepareRefusals expects the exact correlated-subquery refusal (not SQLite's
+		// aggregate misuse) and keeps independent column errors before the refusal.
+		corrSrc := "select count(*) from t where r < (select max(r) as m from e where min(m) is not null)"
+		corrStmt, err := stmt.Check(corrSrc)
+		is.NotError(t, err)
+		gotRefusals := prepareRefusals(t, p.o, corrStmt, nil, false, "misuse of aggregate function min()")
+		is.EqualSlice(t, []string{fmt.Sprintf("s4ql: not supported: correlated subquery (at offset %d)", strings.Index(corrSrc, "r) as m"))}, gotRefusals)
+
+		indepSrc := "select a from t where r < (select max(r) as m from e where nope = 1 and min(m) is not null)"
+		indepStmt, err := stmt.Check(indepSrc)
+		is.NotError(t, err)
+		is.Equal(t, 0, len(prepareRefusals(t, p.o, indepStmt, nil, false, "no such column: nope")))
 	})
 }

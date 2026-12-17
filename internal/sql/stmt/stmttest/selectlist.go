@@ -33,14 +33,23 @@ func SelectListRefusals(table string, columns []TableColumn, s stmt.Statement, a
 	}
 	where, subs := whereOf(s)
 	var refusals []string
+	var outerAliases map[string]bool
 	if sel, ok := s.(*stmt.Select); ok {
+		for _, r := range sel.Results {
+			if r.Alias != (stmt.Name{}) {
+				if outerAliases == nil {
+					outerAliases = map[string]bool{}
+				}
+				outerAliases[r.Alias.Fold()] = true
+			}
+		}
 		refusals = append(refusals, listRefusals(sel.Results, columns, args)...)
 		for _, c := range where {
 			if c.Operator == stmt.OpExists {
 				continue
 			}
 			for _, n := range conditionNames(c) {
-				if ColumnOf(columns, n) < 0 {
+				if ColumnOf(columns, n) < 0 && outerAliases[n.Fold()] {
 					refusals = append(refusals, fmt.Sprintf("s4ql: not supported: alias in WHERE (at offset %v)", n.Offset))
 				}
 			}
@@ -67,13 +76,13 @@ func SelectListRefusals(table string, columns []TableColumn, s stmt.Statement, a
 			names = append(names, c.Name)
 		}
 		for _, n := range names {
-			if ColumnOf(inner, n) < 0 {
+			if ColumnOf(inner, n) < 0 && (ColumnOf(columns, n) >= 0 || outerAliases[n.Fold()]) {
 				refusals = append(refusals, fmt.Sprintf("s4ql: not supported: correlated subquery (at offset %v)", n.Offset))
 			}
 		}
 		refusals = append(refusals, listRefusals(sub.Results, inner, args)...)
 	}
-	// Aggregate scalar subqueries: check inner result refusals and inner aliases in WHERE.
+	// Aggregate scalar subqueries: check inner result refusals, correlated names, and inner aliases in WHERE.
 	for _, q := range subs {
 		if !q.HasAggregate() {
 			continue
@@ -91,14 +100,23 @@ func SelectListRefusals(table string, columns []TableColumn, s stmt.Statement, a
 				}
 				innerAliases[r.Alias.Fold()] = true
 			}
+			for _, n := range expressionNames(r.Value.Expression) {
+				if ColumnOf(inner, n) < 0 && (ColumnOf(columns, n) >= 0 || outerAliases[n.Fold()]) {
+					refusals = append(refusals, fmt.Sprintf("s4ql: not supported: correlated subquery (at offset %v)", n.Offset))
+				}
+			}
 		}
 		for _, c := range q.Where {
 			if c.Operator == stmt.OpExists {
 				continue
 			}
 			for _, n := range conditionNames(c) {
-				if ColumnOf(inner, n) < 0 && innerAliases[n.Fold()] {
-					refusals = append(refusals, fmt.Sprintf("s4ql: not supported: alias in WHERE (at offset %v)", n.Offset))
+				if ColumnOf(inner, n) < 0 {
+					if innerAliases[n.Fold()] {
+						refusals = append(refusals, fmt.Sprintf("s4ql: not supported: alias in WHERE (at offset %v)", n.Offset))
+					} else if ColumnOf(columns, n) >= 0 || outerAliases[n.Fold()] {
+						refusals = append(refusals, fmt.Sprintf("s4ql: not supported: correlated subquery (at offset %v)", n.Offset))
+					}
 				}
 			}
 		}

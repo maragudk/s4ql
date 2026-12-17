@@ -1847,7 +1847,7 @@ func correlatedRule(t testing.TB, o *oracle, where []stmt.Condition, subs []stmt
 	t.Helper()
 	for _, c := range where {
 		q := c.Value.Subquery
-		if q == 0 {
+		if q == 0 || subs[q-1].HasAggregate() {
 			continue
 		}
 		_, inner := o.columns(t, subs[q-1].Table.Value)

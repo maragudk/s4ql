@@ -216,13 +216,15 @@ func (p *pair) listedPrepare(src string, s stmt.Statement, bound []any, o runner
 	aggMisuse := strings.HasPrefix(want, "1/1: misuse of aggregate: ")
 	wideErr := want == "1/1: row value misused" || strings.HasPrefix(want, "1/1: sub-select returns ")
 	lookup := func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) }
-	if tooBigName || aggMisuse {
-		table, _ := tableWhere(s)
-		var name string
-		var columns []stmttest.TableColumn
-		if table.Raw != "" {
-			name, columns = p.columnsIn(o, table.Value)
-		}
+	table, _ := tableWhere(s)
+	var name string
+	var columns []stmttest.TableColumn
+	if table.Raw != "" {
+		name, columns = p.columnsIn(o, table.Value)
+	}
+	corrAggFilter := (strings.HasPrefix(want, "1/1: misuse of aggregate function ") || strings.HasPrefix(want, "1/1: no such column: ")) &&
+		stmttest.CorrelatedAggregateFilter(columns, s, lookup)
+	if tooBigName || aggMisuse || corrAggFilter {
 		all := slices.Concat(
 			stmttest.ArithmeticRefusals(name, columns, s, bound, p.tx != nil && p.tx.readOnly, lookup),
 			stmttest.SelectListRefusals(name, columns, s, bound, lookup),
@@ -1438,6 +1440,7 @@ func TestPair_selectList(t *testing.T) {
 			{"select count(*) from t where a = count(*) and k = count(*)", "second aggregate in WHERE"},
 			{"select count(*) from t where count(*) > 0 and exists (select k from u where a = 1)", "correlated subquery"},
 			{"select count(*) from t where count(*) > 0 and k = (select k from u where a = 1)", "correlated subquery"},
+			{"select count(*) from t where a < (select max(a) as m from u where min(m) is not null)", "correlated subquery"},
 			{"select count(*) from t where a = count(*)", "1/1: misuse of aggregate: count()"},
 		} {
 			got, failure := p.step(c.src, callQuery, false)
@@ -1447,12 +1450,19 @@ func TestPair_selectList(t *testing.T) {
 
 		// A regression that returns SQLite's prepare error in place of a deliberate refusal must fail
 		// at listedRun / listedPrepare (not earlier on run-count or stage mismatch).
-		src := "select count(*) as n from e where n > 0"
-		s, err := stmt.Check(src)
-		is.NotError(t, err, src)
-		regressed := outcome{failed: "query", err: "1/1: misuse of aggregate: count()"}
-		why := p.checkListed(src, callQuery, s, [][]any{nil}, regressed, p.o)
-		is.True(t, strings.Contains(why, "the rules refuse it with one of"), fmt.Sprint(src, ": ", why))
+		for _, tc := range []struct {
+			src, err string
+		}{
+			{"select count(*) as n from e where n > 0", "1/1: misuse of aggregate: count()"},
+			{"select count(*) from t where a < (select max(a) as m from u where min(m) is not null)", "1/1: misuse of aggregate function min()"},
+			{"select count(*) from t where a < (select max(a) as m from u where min(m) is not null)", "1/1: misuse of aliased aggregate m"},
+		} {
+			s, err := stmt.Check(tc.src)
+			is.NotError(t, err, tc.src)
+			regressed := outcome{failed: "query", err: tc.err}
+			why := p.checkListed(tc.src, callQuery, s, [][]any{nil}, regressed, p.o)
+			is.True(t, strings.Contains(why, "the rules refuse it with one of"), fmt.Sprint(tc.src, ": ", why))
+		}
 	})
 
 	t.Run("should demand aggregate misuse before later missing names in RETURNING or WHERE", func(t *testing.T) {

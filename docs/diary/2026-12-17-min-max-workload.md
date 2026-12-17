@@ -136,3 +136,38 @@ Extend the `aggregates` workload profile in `/internal/sql/stmt/stmttest`, harde
 ### Future work
 
 - Part 4: plant simulation bugs in `/internal/engine` covering `count(x)`, `min`, `max`, expressions over results, and aggregate scalar subqueries, and verify every bug (plus the 5 existing `count(*)` bugs) at CI and 1,000-seed nightly counts.
+
+## Step 3b: Fix correlated aggregate subquery misuse precedence (found on clean seed 5235)
+
+### What changed
+
+- **Production fix (`/internal/engine/subquery.go`, `/internal/engine/expression.go`, `/internal/engine/operator.go`):**
+  - Tracked per-subquery correlated names (`inner.correlated`, `inner.projectCorrelated`) via `subqueries.current` during `subqueries.names`.
+  - When an aggregate scalar subquery's `SELECT` list resolves a correlated name (`in.projectCorrelated`), SQLite may bind its aggregate to the outer query instead of the inner subquery, making the inner query's aggregate scope indeterminate without imitating SQLite's correlation rules. Walking `in.filter` now sets `resolver.aggRefusal = outerBuild.refusedNames()` and immediately aborts with that refusal (`correlated subquery`, or an earlier `alias in WHERE`) at the first inner `WHERE` aggregate expression instead of returning `misuse of aliased aggregate`, `misuse of aggregate:`, a wrong `misuse of aggregate function`, or a later scope-dependent `no such column`.
+  - In `build.change` (`UPDATE` / `DELETE`), refused with `b.refusedNames()` before `subqueries.widths` and `buildReturning` when an aggregate subquery uses its own result alias in `WHERE` (`hasAggregateWhereAlias`), refused before returning `subqueries.aggregateMisuse` when `b.subs.correlated != nil`, and refused before `buildReturning` when `hasProjectCorrelated()`.
+- **Oracles (`/internal/sql/stmt/stmttest/aggregates.go`, `selectlist.go`, `/internal/engine/selectlist_test.go`, `subquery_test.go`, `/internal/sqlite/crosscheck/drivercheck/selectlist_test.go`):**
+  - Added `stmttest.CorrelatedAggregateFilter` and tightened `SelectListRefusals` so correlated names and outer aliases are distinguished from missing columns, and wired `CorrelatedAggregateFilter` into both engine and drivercheck `prepareRefusals` / `listedPrepare` so the oracles require the exact refusal (never SQLite's aggregate misuse) while keeping independent `no such column` / `no such table` errors before the refusal.
+  - Skipped `subs[q-1].HasAggregate()` in `correlatedRule` (`subquery_test.go`) so inner aliases of aggregate subqueries are not misclassified as correlated columns.
+- **Tests (`/internal/engine/aggregate_test.go`, `selectlist_test.go`, `drivercheck/selectlist_test.go`):**
+  - Added explicit table tests against SQLite (`should refuse correlated aggregate subqueries before aggregate misuse and keep independent errors`) that failed before the fix, plus a 4,000+ statement combinatorial search against SQLite (`should match SQLite or refuse across correlated aggregate subquery combinations`) covering correlated names inside aggregate arguments, beside aggregates, in expressions, behind aliases, and in inner `WHERE`, combined with every misuse and missing column before/after across plain `SELECT`, aggregate `SELECT`, `UPDATE`, and `DELETE`.
+  - Added oracle unit tests in both `engine` and `drivercheck` verifying the exact refusal is demanded and regressions returning `misuse of aggregate function` or `misuse of aliased aggregate` are rejected.
+
+### Why
+
+- During the 1,000-seed `TestSimulation_plantedBugs` run, clean seed `5235` in `hammer` surfaced a real production difference from SQLite in `main`:
+  ```sql
+  SELECT a FROM t WHERE a < (SELECT max(temp) AS m FROM u WHERE min(m) IS NOT NULL);
+  ```
+  SQLite binds `max(temp)` to the outer query scope, so `m` is not an inner aliased aggregate and SQLite returns `1/1: misuse of aggregate function min()`. s4ql instead returned `1/1: misuse of aliased aggregate m`.
+- Probing SQLite around the bug uncovered two more scope-dependent mismatches on `UPDATE`/`DELETE`: `UPDATE t SET i = 1 WHERE i < (SELECT max(i) FROM u) RETURNING nope` (SQLite: `misuse of aggregate: max()`, s4ql: `no such column: nope`) and `UPDATE t SET i = 1 WHERE i < (SELECT max(a) AS m FROM u WHERE m IS NOT NULL) RETURNING nope` (SQLite: `misuse of aggregate: max()`, s4ql: `no such column: nope`).
+- Per lead direction, s4ql refuses as `correlated subquery` (or earlier `alias in WHERE`) whenever correlation can change aggregate misuse rather than imitating SQLite's aggregate scoping rules, while preserving independent errors (`no such column`, `no such table`, `sub-select returns`) before the refusal.
+
+### What worked
+
+- Clean seed `5235` (`go test -v -count=1 -run '^TestSimulation$' ./internal/engine/ -replay 5235 -workload hammer`) now passes.
+- All 4,000+ combinatorial statements in `TestEngine_aggregateSubquery` pass in 0.38s against SQLite with zero discrepancies.
+- All four generated checks pass without `S4QL_RECOUNT=1` and with zero `.tsv` shifts (`TestDifferential` 50.09s, `TestConn_differential` 21.02s, `TestSimulation` 30.97s, `drivercheck/TestGenerated` 34.00s).
+
+### What didn't work
+
+- The first run of the 1,000+ statement combinatorial search caught `update t set i = 1 where i < (select max(a) as m from u where m is not null) returning nope` returning `no such column: nope` instead of refusing `alias in WHERE` before `buildReturning` (SQLite returns `misuse of aggregate: max()`). Adding `hasAggregateWhereAlias()` before `widths` and `buildReturning` fixed it.

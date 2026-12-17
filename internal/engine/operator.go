@@ -1523,6 +1523,9 @@ type build struct {
 	// agg is the [Aggregate] node of an aggregate query, whose WHERE resolves names with
 	// aggregates allowed before failing with `misuse of aggregate`, or nil.
 	agg *Aggregate
+	// aggRefusal, when non-nil, aborts WHERE name resolution at the first aggregate expression, as
+	// [resolver] says.
+	aggRefusal error
 }
 
 // node: the source of the rows of the node n of a query.
@@ -1880,7 +1883,8 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 			_, err := lookup(name, allowAgg)
 			return err
 		},
-		allowAgg: b.agg != nil,
+		allowAgg:   b.agg != nil,
+		aggRefusal: b.aggRefusal,
 	}
 	for i, c := range where {
 		// A condition that tests an expression has no column of its own: its names are those of the
@@ -1916,6 +1920,9 @@ func (b build) walkConditions(ctx context.Context, where []Condition, outer *s4q
 			switch {
 			case c.Expression.Present():
 				if err := n.resolve(c.Expression); err != nil {
+					if err == n.aggRefusal {
+						return nil, err
+					}
 					n.pending = err
 				}
 			case colErr != nil:
@@ -2845,11 +2852,22 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 		if _, conditions, err = b.conditions(ctx, f, s); err != nil {
 			return nil, err
 		}
+		if b.subs.hasAggregateWhereAlias() {
+			return nil, b.refusedNames()
+		}
 		if err := b.subs.aggregateMisuse(f); err != nil {
+			if b.subs.correlated != nil {
+				return nil, b.refusedNames()
+			}
 			return nil, err
 		}
 		if err := b.subs.widths(f); err != nil {
 			return nil, err
+		}
+		// A correlated name in an aggregate subquery's SELECT list can bind its aggregate to the
+		// outer UPDATE or DELETE in SQLite, failing before RETURNING is resolved.
+		if b.subs.hasProjectCorrelated() {
+			return nil, b.refusedNames()
 		}
 	}
 	ret, err := buildReturning(t, returning, b.bugs)
