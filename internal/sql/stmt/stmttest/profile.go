@@ -176,9 +176,10 @@ type Profile struct {
 	// [RandomRefused], which the statement pass refuses for its randomblob; the area of randomblob is
 	// off with 0.
 	Random int
-	// Aggregates, if not 0, makes Aggregates selects in four aggregate selects of count(*), as
-	// [Sequence.aggregateResults] draws them, and one call in 8*Aggregates a text of
-	// [AggregateRefused], which the statement pass refuses for its aggregate; the area of the
+	// Aggregates, if not 0, makes Aggregates selects in four aggregate selects of count(*), count(x),
+	// min(x), and max(x) (alone, repeated, in expressions, and beside values), adds aggregate scalar
+	// subqueries to SELECT, UPDATE, and DELETE WHERE clauses, and makes one call in 8*Aggregates a
+	// text of [AggregateRefused], which the statement pass refuses for its aggregate; the area of the
 	// aggregates is off with 0.
 	Aggregates int
 }
@@ -327,12 +328,15 @@ var (
 	// and its test begins transactions more often.
 	Computed = &Profile{Name: "computed", Faults: []string{areaRandom}, Aim: 3, Weights: weights(4, 16, 8, 1, 8, 3, 2, 1), Where: 3, Indexes: 1, Columns: 2,
 		Defaults: 2, DefaultExpressions: 2, Parameters: 3, Transactions: 3, Returning: 4, KeyLeftOut: 3, EveryRow: 3, Upserts: 4, Random: 2}
-	// Aggregates weighs count(*) selects: alone and repeated in the select list, with and without
-	// aliases, over empty and populated tables, without WHERE and with every generated WHERE form
-	// (primary key, indexes, value on the left, parameters, scalar subqueries, arithmetic with
-	// evaluation errors, text functions at length edges, randomblob, and EXISTS; IN and NOT IN are
-	// not generated yet, as docs/todo/in-list.md records), in and out of transactions, with
-	// aggregate misuse errors and the refused forms of [AggregateRefused].
+	// Aggregates weighs count(*), count(x), min(x), and max(x): over columns of every class and over
+	// generated expressions, constants, and parameters; repeated aggregates, expressions over
+	// aggregates, and values (including EXISTS) beside them; aggregate scalar subqueries in the WHERE
+	// of SELECT, UPDATE, and DELETE; rich values for min and max (NULL, ties, negative numbers,
+	// extreme 64-bit integers, integers beyond 2^53 beside reals, 0.0, empty text and blobs, and text
+	// differing only in case or after a common prefix); over empty and populated tables, without WHERE
+	// and with every generated WHERE form (IN and NOT IN are not generated yet, as
+	// docs/todo/in-list.md records); in and out of transactions; with nested and misused aggregates,
+	// bind-time refusals, and the refused forms of [AggregateRefused].
 	Aggregates = &Profile{Name: "aggregates", Faults: []string{areaAggregates}, Aim: 3, Weights: weights(3, 12, 16, 1, 5, 4, 4, 1), Where: 3, Indexes: 2,
 		Columns: 3, ValueFirst: 3, Parameters: 3, Around: [2]int{8, 32}, Transactions: 2, Keys: 2, Subquery: 6, Arithmetic: 4, TextFunctions: 6, Random: 8,
 		TableNames: 2, Aggregates: 3}

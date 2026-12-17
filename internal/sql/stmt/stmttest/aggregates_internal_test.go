@@ -38,12 +38,98 @@ func TestAggregates(t *testing.T) {
 		}
 	})
 
-	t.Run("should generate count(*) selects over every WHERE form, aliases, misuse, and refusals", func(t *testing.T) {
-		var single, multi, aliased, unaliased, noWhere, withWhere, withParam, withSubquery, withExists, withArith, withText, withRandom, withMisuse, withSecondAgg, withNonAggMisuse, refused int
-		for k := range uint64(30) {
+	t.Run("should generate count(*), count(x), min, max, aggregate expressions, values beside aggregates, aggregate scalar subqueries, misuse, and refusals", func(t *testing.T) {
+		var (
+			single, multi, aliased, unaliased, noWhere, withWhere, withParam, withSubquery, withExists    int
+			withArith, withText, withRandom, withMisuse, withSecondAgg, withNonAggMisuse, refused         int
+			countStar, countArg, minAgg, maxAgg, nestedAgg, exprOverAgg, valueBesideAgg, repeatedAgg      int
+			aggSubSelect, aggSubUpdate, aggSubDelete, aggSubValueFirst, aggSubEmpty, aggSubInAggSelect    int
+			aggArgConst, aggArgParam, aggArgExpr, aggArgRandom                                            int
+		)
+		var walkAgg func(e stmt.Expression, inAgg bool)
+		walkAgg = func(e stmt.Expression, inAgg bool) {
+			if e.Kind == stmt.ExprAggregate {
+				if inAgg {
+					nestedAgg++
+				}
+				switch e.Aggregate {
+				case stmt.AggCountStar:
+					countStar++
+				case stmt.AggCount:
+					countArg++
+				case stmt.AggMin:
+					minAgg++
+				case stmt.AggMax:
+					maxAgg++
+				}
+				if len(e.Operands) == 1 {
+					arg := e.Operands[0]
+					switch arg.Kind {
+					case stmt.ExprValue:
+						aggArgConst++
+					case stmt.ExprParameter:
+						aggArgParam++
+					case stmt.ExprColumn:
+					default:
+						aggArgExpr++
+						if arg.Random() {
+							aggArgRandom++
+						}
+					}
+					walkAgg(arg, true)
+				}
+				return
+			}
+			for _, o := range e.Operands {
+				walkAgg(o, inAgg)
+			}
+		}
+		var collectAggs func(e stmt.Expression, out *[]stmt.Expression)
+		collectAggs = func(e stmt.Expression, out *[]stmt.Expression) {
+			if e.Kind == stmt.ExprAggregate {
+				*out = append(*out, e)
+				return
+			}
+			for _, o := range e.Operands {
+				collectAggs(o, out)
+			}
+		}
+		countAggSubqueries := func(s stmt.Statement, isSelect, isUpdate, isDelete, outerAgg bool) {
+			where, subs := whereOf(s)
+			for _, cond := range where {
+				if cond.Value.Subquery == 0 || cond.Operator == stmt.OpExists {
+					continue
+				}
+				q := subs[cond.Value.Subquery-1]
+				if !q.HasAggregate() {
+					continue
+				}
+				switch {
+				case isSelect:
+					aggSubSelect++
+					if outerAgg {
+						aggSubInAggSelect++
+					}
+				case isUpdate:
+					aggSubUpdate++
+				case isDelete:
+					aggSubDelete++
+				}
+				if cond.ValueFirst {
+					aggSubValueFirst++
+				}
+				for _, ic := range q.Where {
+					if ic.Operator == stmt.OpIsNull {
+						aggSubEmpty++
+					}
+				}
+			}
+		}
+
+		for k := range uint64(80) {
 			q, err := NewSequence(Aggregates.Seed(k))
 			is.NotError(t, err)
-			for range 60 {
+			for range 80 {
 				c := q.Next()
 				s, err := stmt.Check(c.Src)
 				if !c.Supported {
@@ -61,6 +147,7 @@ func TestAggregates(t *testing.T) {
 				if !ok {
 					switch st := s.(type) {
 					case *stmt.Update:
+						countAggSubqueries(st, false, true, false, false)
 						for _, a := range st.Set {
 							if a.Value.Expression.HasAggregate() {
 								withNonAggMisuse++
@@ -72,6 +159,7 @@ func TestAggregates(t *testing.T) {
 							}
 						}
 					case *stmt.Delete:
+						countAggSubqueries(st, false, false, true, false)
 						for _, cond := range st.Where {
 							if cond.Expression.HasAggregate() || cond.Value.Expression.HasAggregate() {
 								withNonAggMisuse++
@@ -80,6 +168,7 @@ func TestAggregates(t *testing.T) {
 					}
 					continue
 				}
+				countAggSubqueries(sel, true, false, false, sel.HasAggregate())
 				if !sel.HasAggregate() {
 					for _, cond := range sel.Where {
 						if cond.Expression.HasAggregate() || cond.Value.Expression.HasAggregate() {
@@ -95,8 +184,27 @@ func TestAggregates(t *testing.T) {
 				} else {
 					multi++
 				}
+				var seen []stmt.Expression
 				for _, rc := range sel.Results {
-					is.Equal(t, stmt.ExprAggregate, rc.Value.Expression.Kind, c.Src)
+					e := rc.Value.Expression
+					switch {
+					case !e.HasAggregate():
+						valueBesideAgg++
+					case e.Kind != stmt.ExprAggregate:
+						exprOverAgg++
+					}
+					walkAgg(e, false)
+					var colAggs []stmt.Expression
+					collectAggs(e, &colAggs)
+					for _, a := range colAggs {
+						for _, prev := range seen {
+							if a.Equal(prev) {
+								repeatedAgg++
+								break
+							}
+						}
+						seen = append(seen, a)
+					}
 					if rc.Alias.Raw != "" {
 						aliased++
 					} else {
@@ -139,6 +247,12 @@ func TestAggregates(t *testing.T) {
 			"withSubquery": withSubquery, "withExists": withExists, "withArith": withArith,
 			"withText": withText, "withRandom": withRandom, "withMisuse": withMisuse,
 			"withSecondAgg": withSecondAgg, "withNonAggMisuse": withNonAggMisuse, "refused": refused,
+			"countStar": countStar, "countArg": countArg, "minAgg": minAgg, "maxAgg": maxAgg,
+			"nestedAgg": nestedAgg, "exprOverAgg": exprOverAgg, "valueBesideAgg": valueBesideAgg,
+			"repeatedAgg": repeatedAgg, "aggSubSelect": aggSubSelect, "aggSubUpdate": aggSubUpdate,
+			"aggSubDelete": aggSubDelete, "aggSubValueFirst": aggSubValueFirst, "aggSubEmpty": aggSubEmpty,
+			"aggSubInAggSelect": aggSubInAggSelect, "aggArgConst": aggArgConst, "aggArgParam": aggArgParam,
+			"aggArgExpr": aggArgExpr, "aggArgRandom": aggArgRandom,
 		} {
 			is.True(t, n > 0, fmt.Sprintf("%v = %v", name, n))
 		}
