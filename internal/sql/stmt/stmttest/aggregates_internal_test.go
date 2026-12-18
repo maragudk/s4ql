@@ -39,13 +39,13 @@ func TestAggregates(t *testing.T) {
 		}
 	})
 
-	t.Run("should generate count(*), count(x), min, max, aggregate expressions, values beside aggregates, aggregate scalar subqueries, misuse, and refusals", func(t *testing.T) {
+	t.Run("should generate count(*), count(x), min, max, sum, avg, aggregate expressions, values beside aggregates, aggregate scalar subqueries, misuse, and refusals", func(t *testing.T) {
 		var (
-			single, multi, aliased, unaliased, noWhere, withWhere, withParam, withSubquery, withExists    int
-			withArith, withText, withRandom, withMisuse, withSecondAgg, withNonAggMisuse, refused         int
-			countStar, countArg, minAgg, maxAgg, nestedAgg, exprOverAgg, valueBesideAgg, repeatedAgg      int
-			aggSubSelect, aggSubUpdate, aggSubDelete, aggSubValueFirst, aggSubEmpty, aggSubInAggSelect    int
-			aggArgConst, aggArgParam, aggArgExpr, aggArgRandom                                            int
+			single, multi, aliased, unaliased, noWhere, withWhere, withParam, withSubquery, withExists               int
+			withArith, withText, withRandom, withMisuse, withSecondAgg, withNonAggMisuse, refused                    int
+			countStar, countArg, minAgg, maxAgg, sumAgg, avgAgg, nestedAgg, exprOverAgg, valueBesideAgg, repeatedAgg int
+			aggSubSelect, aggSubUpdate, aggSubDelete, aggSubValueFirst, aggSubEmpty, aggSubInAggSelect               int
+			aggArgConst, aggArgParam, aggArgExpr, aggArgRandom                                                       int
 		)
 		var walkAgg func(e stmt.Expression, inAgg bool)
 		walkAgg = func(e stmt.Expression, inAgg bool) {
@@ -62,6 +62,10 @@ func TestAggregates(t *testing.T) {
 					minAgg++
 				case stmt.AggMax:
 					maxAgg++
+				case stmt.AggSum:
+					sumAgg++
+				case stmt.AggAvg:
+					avgAgg++
 				}
 				if len(e.Operands) == 1 {
 					arg := e.Operands[0]
@@ -248,7 +252,7 @@ func TestAggregates(t *testing.T) {
 			"withSubquery": withSubquery, "withExists": withExists, "withArith": withArith,
 			"withText": withText, "withRandom": withRandom, "withMisuse": withMisuse,
 			"withSecondAgg": withSecondAgg, "withNonAggMisuse": withNonAggMisuse, "refused": refused,
-			"countStar": countStar, "countArg": countArg, "minAgg": minAgg, "maxAgg": maxAgg,
+			"countStar": countStar, "countArg": countArg, "minAgg": minAgg, "maxAgg": maxAgg, "sumAgg": sumAgg, "avgAgg": avgAgg,
 			"nestedAgg": nestedAgg, "exprOverAgg": exprOverAgg, "valueBesideAgg": valueBesideAgg,
 			"repeatedAgg": repeatedAgg, "aggSubSelect": aggSubSelect, "aggSubUpdate": aggSubUpdate,
 			"aggSubDelete": aggSubDelete, "aggSubValueFirst": aggSubValueFirst, "aggSubEmpty": aggSubEmpty,

@@ -177,7 +177,7 @@ type Profile struct {
 	// off with 0.
 	Random int
 	// Aggregates, if not 0, makes Aggregates selects in four aggregate selects of count(*), count(x),
-	// min(x), and max(x) (alone, repeated, in expressions, and beside values), adds aggregate scalar
+	// min(x), max(x), sum(x), and avg(x) (alone, repeated, in expressions, and beside values), adds aggregate scalar
 	// subqueries to SELECT, UPDATE, and DELETE WHERE clauses, and makes one call in 8*Aggregates a
 	// text of [AggregateRefused], which the statement pass refuses for its aggregate; the area of the
 	// aggregates is off with 0.
@@ -328,7 +328,7 @@ var (
 	// and its test begins transactions more often.
 	Computed = &Profile{Name: "computed", Faults: []string{areaRandom}, Aim: 3, Weights: weights(4, 16, 8, 1, 8, 3, 2, 1), Where: 3, Indexes: 1, Columns: 2,
 		Defaults: 2, DefaultExpressions: 2, Parameters: 3, Transactions: 3, Returning: 4, KeyLeftOut: 3, EveryRow: 3, Upserts: 4, Random: 2}
-	// Aggregates weighs count(*), count(x), min(x), and max(x): over columns of every class and over
+	// Aggregates weighs count(*), count(x), min(x), max(x), sum(x), and avg(x): over columns of every class and over
 	// generated expressions, constants, and parameters; repeated aggregates, expressions over
 	// aggregates, and values (including EXISTS) beside them; aggregate scalar subqueries in the WHERE
 	// of SELECT, UPDATE, and DELETE; rich values for min and max (NULL, ties, negative numbers,

@@ -89,6 +89,7 @@ type Sequence struct {
 	// aggregated reports whether [Sequence.aggregateResults] gave the select that the sequence writes
 	// an aggregate select list.
 	aggregated bool
+	sumCalls   []Call
 	// divided reports whether [Sequence.results] put a division of [Sequence.divisionAtRow] at the end
 	// of listed, and atRow is its alias, or "".
 	divided bool
@@ -426,6 +427,7 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	if p.on(areaAggregates) {
 		// After the other hooks, so aggregate selects get every WHERE form and clear ORDER BY / LIMIT.
 		q.aggregateHooks()
+		q.sumCalls = sumSequence(q.entity(areaAggregates, "totals"))
 	}
 	return q, nil
 }
@@ -2668,6 +2670,11 @@ func returns(s stmt.Statement) bool {
 // next call of the sequence, with an argument for each parameter of a statement of the
 // slices that a sequence writes, and for each ? of a text that is not.
 func (q *Sequence) next() Call {
+	if len(q.sumCalls) > 0 {
+		c := q.sumCalls[0]
+		q.sumCalls = q.sumCalls[1:]
+		return c
+	}
 	p := q.profile
 	if p.on(areaSubquery) && p.Again > 0 && q.again != nil && q.rSubquery.IntN(p.Again) == 0 {
 		// The text of an earlier statement with a subquery again, as a prepared statement runs, with
