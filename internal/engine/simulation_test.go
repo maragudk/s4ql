@@ -4740,7 +4740,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// Yielding no row over an empty input.
 		{"countNoEmptyRow", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules ", "by the rules of order the first failure is", "by the rules subquery "}},
 		// Reading committed state in a write transaction, missing the transaction's own writes.
-		{"countOutsideTx", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "aggregate query in a write transaction: gives ", "the engine reports no access of a query that failed on no subquery", "and the model chooses ", ", and the engine computes ", "the engine computed no scalar subquery", "aggregate query in a write transaction: succeeds, and SQLite gives", "by the rules of order the select fails nowhere", "by the rules of order the first failure is"}},
+		// In seed 6259 the committed rows omit the value -9223372036854775807
+		// that overflows the subtraction in EXISTS. In seed 22867 they omit
+		// the second row, so sum(MaxInt64) no longer overflows.
+		{"countOutsideTx", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "aggregate query in a write transaction: gives ", "the engine reports no access of a query that failed on no subquery", "and the model chooses ", ", and the engine computes ", "the engine computed no scalar subquery", "aggregate query in a write transaction: succeeds, and SQLite gives", "by the rules of order the select fails nowhere", "by the rules of order the first failure is", "by the rules of order subquery 1 fails first, s4ql: integer overflow in -", "aggregate finalization requires 1/1: integer overflow"}},
 		// Drawing a backward scan direction for an aggregate query.
 		{"countBackward", hammerWorkload, "hammer", stmttest.Aggregates, []string{"the engine ran an aggregate query backward"}},
 		// The bugs of count(x), min(x), max(x), expressions over aggregates, and aggregate scalar
@@ -4753,7 +4756,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// max(x) comparing text and blobs by byte length first.
 		{"maxByLength", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules ", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "by the rules subquery ", "the engine computed no scalar subquery"}},
 		// max(x) leaving out the last passing row.
-		{"maxDropLast", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules ", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "by the rules subquery ", "the engine computed no scalar subquery"}},
+		// In seed 23987 dropping 327 makes max(x) - min(x) zero instead of
+		// overflowing when the other value is -9223372036854775807. In seed
+		// 29683 dropping MaxInt64 also leaves a difference that fits.
+		{"maxDropLast", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules ", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "by the rules subquery ", "the engine computed no scalar subquery", "and by the rules it fails, s4ql: integer overflow in -"}},
 		// min(x)/max(x) keeping a winning value without copying it out of a reused row buffer.
 		{"aggNoCopyWinner", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules ", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "by the rules subquery ", "and by the rules it fails", "the engine computed no scalar subquery"}},
 		// Expressions over aggregate results computed from the first row's aggregate values.
@@ -4761,7 +4767,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// Aggregate scalar subqueries in a write transaction reading committed state on a fresh reader.
 		{"aggSubqueryOutsideTx", hammerWorkload, "hammer", stmttest.Aggregates, []string{"the engine computes ", "the engine computed no scalar subquery", "by the rules subquery ", ": gives ", ": succeeds, and SQLite gives", "and the rules, in their order", "and the error is at no operator of the statement", "changes ", "the storage core refused a call that the engine had checked"}},
 		// UPDATE or DELETE with an aggregate scalar subquery recomputing its subqueries after each changed row.
-		{"aggSubqueryOwnChanges", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows in SQLite, and its caller was told", "for its key after the statements of the commit", "for it after the statements of the commit", "is in no commit, and changes", "gives the rows of RETURNING", ", and in SQLite", "the replay of the log holds", "fails in SQLite", "the engine computes ", "by the rules subquery "}},
+		// In seed 851, setting a value to MinInt64 makes max(x) - min(x) overflow
+		// only when the subquery runs again after the first change.
+		// In seed 10003, writing MaxInt64 does the same for sum(x) + 2.
+		{"aggSubqueryOwnChanges", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows in SQLite, and its caller was told", "for its key after the statements of the commit", "for it after the statements of the commit", "is in no commit, and changes", "gives the rows of RETURNING", ", and in SQLite", "the replay of the log holds", "fails in SQLite", "the engine computes ", "by the rules subquery ", `gives evaluation error ("s4ql: integer overflow in - (at offset `, `gives evaluation error ("s4ql: integer overflow in + (at offset `}},
 		// Integer aggregate scalar subquery returning 0 in place of NULL.
 		{"aggSubqueryNullZero", hammerWorkload, "hammer", stmttest.Aggregates, []string{"the engine computes 0 for subquery "}},
 	}

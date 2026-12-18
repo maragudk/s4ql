@@ -114,6 +114,8 @@ The four recounts passed. The driver found 42 real sums whose bits changed in re
 
 After review, all four recounts passed again. Requiring a direct result for the sign of a winning zero removed one max tie in TestConn_differential and one in TestSimulation. The focused tests of both review fixes passed 50 runs under the race detector. The build, vet, lint, browser check, SQLite crosscheck and 100-seed simulation passed.
 
+The 400-sequence TestDifferential passed in 1,281.407s. All 14 existing aggregate bugs passed 1,000 seeds, including their controls, after replaying three of them with the extra symptoms below. The failed engine package passed on rerun in 404.287s. The final focused CI run of those three bugs passed in 5.169s. No production disagreement appeared.
+
 ### What didn't work
 
 `S4QL_RECOUNT=1 go test -count=1 -timeout 30m -run '^(TestDifferential|TestConn_differential|TestSimulation)$' ./internal/engine/` gave `no run reaches "aggregates: sum fits but reverse overflows", which is required, three times`. Raising the hammer sample from 65 to 100 reached it four times. The ordered access assertion initially also applied to EXISTS with a failing constant in its WHERE. I restored the EXISTS walk and ran 1,000 differential sequences of aggregates.
@@ -129,6 +131,12 @@ A tie between opposite signs of zero only counts when zero wins.
 Two reviewers pointed out that an outer expression may erase a winning sign or the low bits of a sum. `go test -count=1 -run '^TestAggregates/should_only_count_bits' ./internal/sql/stmt/stmttest` failed with `unexpected comparison of hidden bits`. NumericKinds now checks that the call appears directly in a result column before crediting those bits.
 
 They also asked whether an outer SELECT could have LIMIT when one of its subqueries aggregates. It can. In /internal/sqlite/crosscheck, `go test -count=1 -run '^TestPair_selectList/should_read_metadata' ./drivercheck` gave `SQLite gives query: query failed with 1/1: integer overflow`. The driver now replaces the outer limit with zero while reading metadata, including a limit given by a parameter.
+
+The package run failed with `seed 851 finds the bug by another violation`. The 1,000-seed checks also failed on 6259 and 23987. I replayed each new symptom with `go test -count=1 -run '^TestSimulation$' -v ./internal/engine/ -replay SEED -workload hammer -bug NAME` and again without the bug. I checked the inputs in the simulation's SQLite replay before adding these symptoms to the three existing bugs.
+
+- `aggSubqueryOwnChanges` recomputed `max(x) - min(x)` after writing MinInt64 in seed 851, and `sum(x) + 2` after writing MaxInt64 in 10003. Both expressions overflowed only on the second evaluation.
+- `countOutsideTx` missed the inserted key -9223372036854775807 in 6259, so subtracting MaxInt64 in EXISTS succeeded. In 22867 it saw one row where the transaction had two, hiding overflow of `sum(9223372036854775807)`.
+- `maxDropLast` hid overflow of `max(x) - min(x)` in 23987 and 29683. Removing 327 left only -9223372036854775807 in the first. Removing MaxInt64 left a maximum of 9007199254740994 and minimum of -10 in the second.
 
 ### What warrants review
 
