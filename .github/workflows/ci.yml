@@ -310,11 +310,14 @@ jobs:
 
   # The cross-checks against github.com/mattn/go-sqlite3 are a separate module, which the reusable
   # workflows above do not see.
+  # On 2026-12-18 its tests took about 7.5 minutes after the driver check's samples of the profile
+  # aggregates grew, and were cut off at the job's former 10 minutes. The go test has a -timeout of
+  # its own, so that it comes first.
   crosscheck:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: internal/sqlite/crosscheck
@@ -334,7 +337,7 @@ jobs:
         run: go mod tidy && git diff --exit-code go.mod go.sum
 
       - name: Test
-        run: go test -race -shuffle on ./...
+        run: go test -race -shuffle on -timeout 20m ./...
 
       - name: Lint
         uses: golangci/golangci-lint-action@v9
@@ -563,10 +566,10 @@ jobs:
         run: '"$RUNNER_TEMP/simlint" ./internal/sqlite ./internal/sqlite/faultvfs ./internal/core ./internal/sim ./internal/store/simstore ./internal/simulator ./internal/simulator/engine ./internal/simulator/handoff'
 
   # The tests of the packages that run in a browser, in headless Chrome, which the runner image has,
-  # in shards that run at the same time: make test-browser puts each test in exactly one shard. The
-  # slowest shard's tests take about 3 minutes on a slow runner, and a Chromium that does not start
-  # can cost the runner of internal/sqlite/browser up to 3.5 more, so a test binary has 7 minutes,
-  # and the runner stops it 30 seconds after. Under -v, the runner then names the tests that ran.
+  # in shards that run at the same time. On 2026-12-18 the core's planted bugs took 81 and 408 s
+  # on #348. By index across three shards the longest group takes about 197 s. The other core
+  # shards took up to 207 s including startup. Allow 8 minutes per binary for about 4 minutes of
+  # work and up to 3.5 minutes for Chromium to start. The runner stops it 30 seconds later.
   browser-test:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
@@ -593,7 +596,7 @@ jobs:
         env:
           S4QL_CHROMIUM_FLAGS: --no-sandbox
           S4QL_CHROMIUM_STEPS: 1
-        run: make test-browser BROWSERSHARD=${{ matrix.shard }}/${{ strategy.job-total }} BROWSERTIMEOUT=7m BROWSERFLAGS=-v
+        run: make test-browser BROWSERSHARD=${{ matrix.shard }}/${{ strategy.job-total }} BROWSERTIMEOUT=8m
 
   # Builds the engine into the site, as the Pages workflow does, and checks the simulator's page in
   # headless Chrome: see internal/simulator/sitecheck. It reads site/ and the Go code, so it runs for

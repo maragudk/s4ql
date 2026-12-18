@@ -311,41 +311,44 @@ check-browser:
 #
 # BROWSERSHARD=i/n, with n BROWSERSHARDS, runs the i-th shard of the tests of the default
 # BROWSERPKGS, so that CI can run them in jobs at the same time; BROWSERFLAGS must then hold no -run
-# or -skip. Every test is in exactly one shard, and each shard is one go test. The tests of
-# internal/core take most of the time, so they are in four shards: 1, the planted bugs of a commit,
-# the subtests of BROWSERPLANTED that match BROWSERCOMMIT; 2, the other planted bugs; 3, the tests of
-# BROWSERSIM; and 4, the rest, which skips those of 1 to 3. Shard 5 runs the packages of
-# BROWSERSHARD5, side by side, and shard 6 every other package of BROWSERPKGS, so that a new package
-# lands there. The shards are balanced by the times that CI measured on 2026-11-20; see
-# docs/diary/2026-11-20-faster-browser-ci.md.
+# or -skip. Shards 1 to 3 split the core's planted bugs by index with internal/testshard. In CI
+# on 2026-12-18 (run 50293605270) their subtest times sum to 188, 104, and 197 s by index modulo
+# three, against 272 and 217 s modulo two. Shard 4 runs BROWSERSIM and shard 5 the rest of the
+# core. Shard 6 runs all other packages side by side, including any added to BROWSERPKGS.
+# The divisor is the matrix size less those three jobs. Refuse a different matrix size.
+#
+# A shard must pass at least one test. For the planted bugs, require a subtest, since the browser
+# build leaves out bugs that need a small page cache even when internal/testshard holds their index.
 BROWSERSHARDS := 6
 BROWSERSHARD ?=
 BROWSERCORE := ./internal/core
 BROWSERPLANTED := TestSimulation_plantedBugs
-BROWSERCOMMIT := ^should_find_a_commit
 BROWSERSIM := TestSimulation|TestFreeRunning
-BROWSERSHARD5 := ./internal/store/simstore ./internal/sim ./internal/sqlite ./internal/sqlite/faultvfs \
-	./internal/simulator/engine
-BROWSERSHARD6 = $(filter-out $(BROWSERCORE) $(BROWSERSHARD5),$(BROWSERPKGS))
+BROWSERSHARD6 = $(filter-out $(BROWSERCORE),$(BROWSERPKGS))
 # browserskip is BROWSERSKIP with the pattern given after it as an alternative, which a -skip takes
 # at every level of a test's name. An empty alternative would skip every test.
 browserskip = $(if $(BROWSERSKIP),$(1)|$(BROWSERSKIP),$(1))
 .PHONY: test-browser
 test-browser:
-	dir=$$(mktemp -d) || exit 1; go build -o $$dir/browser ./internal/sqlite/browser || { rm -rf $$dir; exit 1; }; \
+	dir=$$(mktemp -d) || exit 1; trap 'rm -rf "$$dir"' EXIT; \
+	go build -o $$dir/browser ./internal/sqlite/browser || exit 1; \
 	t() { $(BROWSER) test -tags s4ql_browser -exec $$dir/browser -timeout $(BROWSERTIMEOUT) $(BROWSERFLAGS) "$$@"; }; \
-	case '$(BROWSERSHARD)' in \
-	'') t -skip '$(BROWSERSKIP)' $(BROWSERPKGS) ;; \
-	1/$(BROWSERSHARDS)) t -run '^$(BROWSERPLANTED)$$/$(BROWSERCOMMIT)' -skip '$(BROWSERSKIP)' $(BROWSERCORE) ;; \
-	2/$(BROWSERSHARDS)) t -run '^$(BROWSERPLANTED)$$' -skip '$(call browserskip,^$(BROWSERPLANTED)$$/$(BROWSERCOMMIT))' $(BROWSERCORE) ;; \
-	3/$(BROWSERSHARDS)) t -run '^($(BROWSERSIM))$$' -skip '$(BROWSERSKIP)' $(BROWSERCORE) ;; \
-	4/$(BROWSERSHARDS)) t -skip '$(call browserskip,^($(BROWSERPLANTED)|$(BROWSERSIM))$$)' $(BROWSERCORE) ;; \
-	5/$(BROWSERSHARDS)) t -skip '$(BROWSERSKIP)' $(BROWSERSHARD5) ;; \
-	6/$(BROWSERSHARDS)) [ -n '$(BROWSERSHARD6)' ] || { echo "test-browser: shard 6 has no package of BROWSERPKGS left" >&2; false; } && \
-		t -skip '$(BROWSERSKIP)' $(BROWSERSHARD6) ;; \
-	*) echo "test-browser: BROWSERSHARD is i/$(BROWSERSHARDS), such as 1/$(BROWSERSHARDS), or empty, not $(BROWSERSHARD)" >&2; false ;; \
+	shard='$(BROWSERSHARD)'; \
+	if [ -z "$$shard" ]; then t -skip '$(BROWSERSKIP)' $(BROWSERPKGS); exit $$?; fi; \
+	export S4QL_TEST_SHARD=; \
+	pass='--- PASS: '; \
+	case "$$shard" in \
+	[123]/$(BROWSERSHARDS)) S4QL_TEST_SHARD=$${shard%/*}/$$(($${shard#*/} - 3)); pass='--- PASS: $(BROWSERPLANTED)/'; \
+		set -- -run '^$(BROWSERPLANTED)$$' -skip '$(BROWSERSKIP)' $(BROWSERCORE) ;; \
+	4/$(BROWSERSHARDS)) set -- -run '^($(BROWSERSIM))$$' -skip '$(BROWSERSKIP)' $(BROWSERCORE) ;; \
+	5/$(BROWSERSHARDS)) set -- -skip '$(call browserskip,^($(BROWSERPLANTED)|$(BROWSERSIM))$$)' $(BROWSERCORE) ;; \
+	6/$(BROWSERSHARDS)) [ -n '$(BROWSERSHARD6)' ] || { echo "test-browser: shard 6 has no package of BROWSERPKGS left" >&2; exit 1; }; \
+		set -- -skip '$(BROWSERSKIP)' $(BROWSERSHARD6) ;; \
+	*) echo "test-browser: BROWSERSHARD is i/$(BROWSERSHARDS), such as 1/$(BROWSERSHARDS), or empty, not $$shard" >&2; exit 1 ;; \
 	esac; \
-	status=$$?; rm -rf $$dir; exit $$status
+	{ t -v "$$@"; echo $$? > "$$dir/status"; } | tee "$$dir/log" || exit 1; \
+	[ "$$(cat "$$dir/status")" = 0 ] || exit 1; \
+	grep -Fq -- "$$pass" "$$dir/log" || { echo "test-browser: shard $$shard ran no matching tests" >&2; exit 1; }
 
 # simulator builds the simulator's engine for a browser, and writes it with every file that a page
 # needs into SIMULATORDIR. simulator-demo also serves that directory, with the demo page of
