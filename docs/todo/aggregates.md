@@ -96,6 +96,8 @@ Seed 10131 exposed a mistake in the checks. Two scalar subqueries misused aggreg
 
 ## Open
 
+- **The oracles' refusal for a `select` with a correlated aggregate subquery and a wide one (found by the review of #348, 2026-12-18).** A probe of 9,360 statements of two or three conditions in every order found 278 `select` statements, and no write, where `prepareRefusals` (`internal/engine/selectlist_test.go`) and `listedPrepare` (drivercheck) predict another refusal than the engine gives or none: a correlated result beside a wide `select *` subquery (`select x from t where x=(select sum(x+y) from u where avg(y)>0) and x=(select * from v)`: the engine refuses `correlated subquery`, the oracle predicts nothing), a correlated subquery or EXISTS with a local misuse and a wide star, and two aliased-aggregate misuses with a wide star (the engine gives SQLite's `row value misused`, the oracle predicts `competing`). The same statements fail the same way on `main` before #348. None is a wrong answer, and the generator does not write them yet. To fix with the next change of the oracles, beside the comments on `prepareRefusals` and `listedPrepare`, which still say that a name refusal comes before `misuse of aggregate`, while on a write the competing refusal wins unless the subquery's result is correlated.
+
 - **Comparisons between values.** Should `where` allow a comparison in which neither side names a column of the outer statement? Today `where (select count(*) from u) > 0` is refused as `value compared with a value`.
 
 - **Before step 6:** whether a read may spool to a temporary file of its own, and whether a full disk during that spool fails the statement or stops the instance.
