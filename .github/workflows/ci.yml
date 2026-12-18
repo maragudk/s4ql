@@ -310,11 +310,14 @@ jobs:
 
   # The cross-checks against github.com/mattn/go-sqlite3 are a separate module, which the reusable
   # workflows above do not see.
+  # On 2026-12-18 its tests took about 7.5 minutes after the driver check's samples of the profile
+  # aggregates grew, and were cut off at the job's former 10 minutes. The go test has a -timeout of
+  # its own, so that it comes first.
   crosscheck:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: internal/sqlite/crosscheck
@@ -334,7 +337,7 @@ jobs:
         run: go mod tidy && git diff --exit-code go.mod go.sum
 
       - name: Test
-        run: go test -race -shuffle on ./...
+        run: go test -race -shuffle on -timeout 20m ./...
 
       - name: Lint
         uses: golangci/golangci-lint-action@v9
