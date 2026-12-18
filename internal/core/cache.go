@@ -124,7 +124,7 @@ func (c *conn) forget() {
 }
 
 // rollback the transaction. SQLite can end a transaction itself after a failed step, in which
-// case ROLLBACK fails because there is nothing to roll back. Only a rollback that leaves the
+// case ROLLBACK fails because there is nothing to roll back. A rollback that leaves the
 // transaction open makes the connection unusable, since even the next BEGIN would fail.
 func (c *conn) rollback() error {
 	sql := "rollback"
@@ -136,15 +136,6 @@ func (c *conn) rollback() error {
 		return fmt.Errorf("%w: %w", errRollbackOpen, err)
 	}
 	return err
-}
-
-// discard the transaction of the cache. Once SQLite has ended it there is nothing left to do,
-// whatever the rollback reported.
-func (c *conn) discard() error {
-	if err := c.rollback(); errors.Is(err, errRollbackOpen) {
-		return err
-	}
-	return nil
 }
 
 // close the connection. With keepLog, the close runs no checkpoint and leaves the write-ahead log

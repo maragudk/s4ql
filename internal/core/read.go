@@ -156,7 +156,7 @@ func (rd *Reader) Read(ctx context.Context) (_ *ReadTx, err error) {
 	var begun bool
 	defer func() {
 		if err != nil {
-			if endErr := r.end(ctx, begun); endErr != nil {
+			if endErr := r.end(ctx, begun); errors.Is(endErr, errRollbackOpen) {
 				err = endErr
 			}
 		}
@@ -209,7 +209,7 @@ func (rd *Reader) Read(ctx context.Context) (_ *ReadTx, err error) {
 		// elsewhere, so the state that the read fixed can be at a position that neither look named. The read fixes its state again, after
 		// the check that passed just now, which counts for it as the one before.
 		begun = false
-		if err := c.discard(); err != nil {
+		if err := c.rollback(); err != nil {
 			return nil, d.cacheError(ctx, operation, err)
 		}
 		before = now
@@ -549,7 +549,13 @@ func (r *ReadTx) end(ctx context.Context, rollback bool) error {
 	used := rollback && r.d.use(r.c) == nil
 	if used {
 		r.c.forget()
-		err = r.d.cacheError(ctx, "read", r.c.discard())
+		// Once SQLite has ended the transaction, only a local failure or a busy cache
+		// matters. In particular, "no transaction is active" is harmless.
+		err = r.c.rollback()
+		if classify(err) == kindOther && !errors.Is(err, errRollbackOpen) {
+			err = nil
+		}
+		err = r.d.cacheError(ctx, "read", err)
 	}
 	r.d.mu.Lock()
 	if used {

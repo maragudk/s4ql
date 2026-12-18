@@ -142,7 +142,7 @@ func (d *DB) Begin(ctx context.Context) (*Tx, error) {
 	}
 	parent, err := d.w.position()
 	if err != nil {
-		if rollbackErr := d.w.discard(); rollbackErr != nil {
+		if rollbackErr := d.w.rollback(); errors.Is(rollbackErr, errRollbackOpen) {
 			err = rollbackErr
 		}
 		err = d.cacheError(ctx, "begin", err)
@@ -163,7 +163,7 @@ func (d *DB) Begin(ctx context.Context) (*Tx, error) {
 	}
 	d.mu.Unlock()
 	if err != nil {
-		if rollbackErr := d.w.discard(); rollbackErr != nil {
+		if rollbackErr := d.w.rollback(); errors.Is(rollbackErr, errRollbackOpen) {
 			err = d.cacheError(ctx, "begin", rollbackErr)
 		}
 		d.unuse(d.w)
@@ -294,7 +294,7 @@ func (tx *Tx) endForLease(ctx context.Context) {
 		// transaction is rolled back, and there is nothing left to roll back.
 		_ = d.cacheError(ctx, "rollback", errTxEnded)
 	} else {
-		err = d.cacheError(ctx, "end for lease", tx.c.discard())
+		err = d.cacheError(ctx, "rollback", tx.c.rollback())
 	}
 	d.mu.Lock()
 	d.writing = nil
@@ -1256,12 +1256,7 @@ func (tx *Tx) Rollback(ctx context.Context) error {
 // rollback the transaction of the cache.
 func (tx *Tx) rollback(ctx context.Context) error {
 	tx.c.forget()
-	// An empty commit needs the error even if SQLite already ended the transaction.
-	err := tx.c.rollback()
-	if errors.Is(err, errRollbackOpen) {
-		return tx.d.cacheError(ctx, "end transaction", err)
-	}
-	return err
+	return tx.d.cacheError(ctx, "rollback", tx.c.rollback())
 }
 
 // end the transaction: give back what it holds, and let the next one in once no call still uses
