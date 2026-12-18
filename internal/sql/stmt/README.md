@@ -1488,6 +1488,7 @@ A test checks that every name the pass gives in any test is in these tables.
 | `ORDER BY with an aggregate` | An aggregate select without GROUP BY has an ORDER BY clause. The offset is that of ORDER. |
 | `LIMIT with an aggregate` | An aggregate select without GROUP BY has a LIMIT clause. The offset is that of LIMIT. |
 | `* beside an aggregate` | `*` and an aggregate are in the same select list, as in `select count(*), * from t` or `select *, min(a) from t`. The offset is that of the later of the two. |
+| `* with GROUP BY` | A grouped select lists `*` and another result column, as in `select *, g from t group by g`. The offset is that of the first `*`. |
 | `column beside an aggregate` | A bare column outside every aggregate and an aggregate are in the same select list, as in `select count(*), v from t`, `select v, count(*) from t`, or `select min(a) + b from t`. The offset is that of the later of the two. |
 | `GROUP BY other than a column` | A position, expression, or qualified name in GROUP BY. |
 | `column outside GROUP BY` | A column outside an aggregate in the select list or HAVING that GROUP BY omits. |

@@ -248,7 +248,7 @@ func CheckAggregate(e stmt.Expression, slot func(stmt.Expression) (Slot, error))
 // aggregates. Both kinds of position address the same finished row.
 func CheckGrouped(e stmt.Expression, columns map[string]Column, slot func(stmt.Expression) (Slot, error)) (*Program, error) {
 	if slot == nil {
-		return nil, internalError("CheckAggregate without a slot resolver")
+		return nil, internalError("CheckGrouped without a slot resolver")
 	}
 	x := &Program{}
 	if _, err := x.add(e, placeRoot, columns, slot); err != nil {

@@ -2519,7 +2519,7 @@ func (r *recognizer) selectList(core *ast.SimpleSelect) ([]Name, []ResultColumn,
 		if core.GroupBy != nil {
 			// A column outside a call is checked once the keys are known.
 			if res.Star && len(core.Columns) > 1 {
-				panic(stop{&NotSupportedError{What: forbidden, Offset: colPos}})
+				panic(stop{&NotSupportedError{What: "* with GROUP BY", Offset: colPos}})
 			}
 			forbidden = ""
 		}

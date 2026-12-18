@@ -1422,6 +1422,12 @@ func TestBound_Eval_allocations(t *testing.T) {
 	})
 }
 
+func TestCheckGrouped(t *testing.T) {
+	_, err := expr.CheckGrouped(stmt.Expression{}, nil, nil)
+	is.True(t, errors.Is(err, expr.ErrInternal))
+	is.True(t, strings.Contains(err.Error(), "CheckGrouped without a slot resolver"), err)
+}
+
 func TestCheckAggregate(t *testing.T) {
 	parseSelect := func(t *testing.T, src string) stmt.Expression {
 		t.Helper()

@@ -1346,6 +1346,7 @@ var checkCases = []checkCase{
 	{name: "column inside an aggregate expression after aggregate", src: "select min(a) + b from t", err: "s4ql: not supported: column beside an aggregate (at offset 16)"},
 	{name: "column inside an aggregate expression before aggregate", src: "select b + min(a) from t", err: "s4ql: not supported: column beside an aggregate (at offset 11)"},
 	{name: "column beside single min", src: "select min(a), b from t", err: "s4ql: not supported: column beside an aggregate (at offset 15)"},
+	{name: "star with grouping columns", src: "select *, g from t group by g", err: "s4ql: not supported: * with GROUP BY (at offset 7)"},
 	{name: "* after count(*)", src: "select count(*), * from t", err: "s4ql: not supported: * beside an aggregate (at offset 17)"},
 	{name: "* before count(*)", src: "select *, count(*) from t", err: "s4ql: not supported: * beside an aggregate (at offset 10)"},
 	// Supported: count(x), min(x), max(x), aggregates inside expressions, and values beside aggregates.
