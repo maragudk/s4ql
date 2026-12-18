@@ -7,6 +7,7 @@ The piece of work aggregates. The research behind it, with SQLite's exact behavi
 - **Scope (2026-12-16):** the five aggregates of standard SQL, in steps: first `count(*)`, then `count(x)`, `min`, and `max`, then `sum` and `avg`, all without `group by`, and then `group by` on columns with `having`. `total`, `group_concat`, `distinct`, and `filter` come later, by need.
 - **No bare columns (2026-12-16):** a column of an aggregate query that is neither inside an aggregate nor in its `group by` is refused, in the select list, in `having`, and in `order by`. This holds also beside a single `min` or `max`, where SQLite takes the column from the row of the minimum or maximum. Markus: "sounds reasonable to be explicit".
 - **Groups are streamed, and what needs every group is sorted through a spool (2026-12-16).** The cache gives the rows in the order of the `group by` columns, from an index or from its sort, and the Go operator holds one group. `order by` an aggregate and `group by` an expression are refused at first, and come in a step of their own right after `group by`: what must be sorted goes through a temporary SQLite table that spills to disk, with every aggregate and expression still computed in Go. Markus asked for research on what other engines do ([grouping-in-other-engines-2026-12-16.md](../research/grouping-in-other-engines-2026-12-16.md)) and then said: "I'm out of my depth here, so let's follow your recommendation". So this is the lead's recommendation, which he accepted.
+- **An aggregate reads forward, and its outcome is SQLite's for that order (2026-12-18).** Where the result of an aggregate depends on the order of its rows, s4ql reads the rows of its access forward, draws no direction, and gives what SQLite gives when it reads them in that order: the last bits of a `sum` or `avg` of reals, an integer `sum` whose running total overflows, and which of 0.0 and -0.0 a `min` or `max` keeps. "Forward" follows the access that s4ql picks, so a new index can change such a result, which the documentation says. The tests still run both directions. Markus chose this over a drawn direction and over a refusal without an `order by` inside the aggregate, after the research on other engines ([order-dependent-sums-2026-12-17.md](../research/order-dependent-sums-2026-12-17.md)): no engine refuses, none varies the order of a sum on purpose in production, and a drawn direction would turn a rare difference into an error that comes on one run and not on the next.
 
 ## Decided by the lead
 
@@ -77,18 +78,4 @@ Built on 2026-12-17; see also [generated-workload.md](generated-workload.md).
 
 - **Comparisons between values.** Should `where` allow a comparison in which neither side names a column of the outer statement? Today `where (select count(*) from u) > 0` is refused as `value compared with a value`.
 
-- **Question 4 of the research,** before step 4: what s4ql does with an aggregate whose result depends on the order of its rows.
-  - Even for `min(x)` and `max(x)`, SQLite's `minmaxStep` keeps the first of two equal values (`-0.0` vs `+0.0`), and a caller can observe the IEEE 754 sign bit through `ColumnDouble` / Go `float64`. SQLite's answer changes with its plan; verified on SQLite 3.54.1:
-    ```sql
-    create table z (k int primary key, r real, v int) strict, without rowid;
-    insert into z values (1, 0.0, 1), (2, 0.0, -1);
-    create index z_v on z (v);
-    -- Primary key scan (k=1 then k=2): returns +0.0, +0.0
-    select min(r * v), max(r * v) from z where k >= 1;
-    -- Index z_v scan (v=-1 then v=1): returns -0.0, -0.0
-    select min(r * v), max(r * v) from z where v >= -1;
-    -- Reverse scan (pragma reverse_unordered_selects = on): returns -0.0, -0.0
-    select min(r * v), max(r * v) from z;
-    ```
-    In step 3, per-row real expressions in `min` and `max` are refused as `real expression in min or max` (keeping bare `REAL` columns, which never store `-0.0`, and constant real expressions supported); this refusal may be narrowed with the answer to question 4.
 - **Before step 6:** whether a read may spool to a temporary file of its own, and whether a full disk during that spool fails the statement or stops the instance.
