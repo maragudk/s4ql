@@ -5132,7 +5132,7 @@ aggregates	81	27	reached: count(*): by index range
 aggregates	220	73	reached: count(*): by no-row access
 aggregates	128	42	reached: count(*): by primary key get
 aggregates	217	72	reached: count(*): by primary key range
-aggregates	154	51	reached: count(*): evaluation error
+aggregates	153	51	reached: count(*): evaluation error
 aggregates	228	76	reached: count(*): ok in a read-only transaction
 aggregates	228	76	reached: count(*): ok in a write transaction after its own writes
 aggregates	269	89	reached: count(*): ok in a write transaction before writes

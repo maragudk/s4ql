@@ -340,3 +340,47 @@ Check the filters against `TestSimulation_plantedBugs` in /internal/engine/simul
 ### Future work
 
 Compare the estimates with the Linux jobs on the next run of #347.
+
+## Step 8: Count only evaluation errors in aggregate subqueries
+
+**Author:** sum-avg-workload, third builder
+
+### Prompt Context
+
+**Verbatim prompt:** “That is an error of SQLite, not an evaluation error; `listedSelect` in the same file checks `EvaluationOf(r.err)` before it counts the kind. Do the same there, see whether the engine's checks have the same slip, recount the `.kinds` and `.tsv` that move, and say which moved.”
+
+**Interpretation:** Test both kinds of overflow and check the coverage totals.
+
+**Inferred intent:** Every count should represent a case the comparison actually exercised.
+
+### What I did
+
+In /internal/sqlite/crosscheck/drivercheck/selectlist_test.go I checked `stmttest.EvaluationOf` before recording the evaluation kinds. The regression sums two copies of the largest integer, then adds a positive key to the same integer in the argument. Both subqueries fail.
+
+### Why
+
+Adding the second copy during the sum gives SQLite's `1/1: integer overflow`. Adding the key while computing the argument gives an evaluation error from s4ql. The engine already checks for a non-nil evaluation error in /internal/engine/aggregate_test.go, /internal/engine/selectlist_test.go, and /internal/engine/simulation_test.go.
+
+### What worked
+
+In /internal/sqlite/crosscheck the regression passed 50 runs under the race detector. `S4QL_RECOUNT=1 go test -count=1 -run '^TestGenerated$' ./drivercheck` lowered the aggregates row for `count(*): evaluation error` from 154 to 153 in /internal/sqlite/crosscheck/drivercheck/testdata/reached/TestGenerated.tsv. Its minimum stayed at 51 and the hand-set total in TestGenerated.kinds stayed at 5. The full driver check passed.
+
+### What didn't work
+
+In /internal/sqlite/crosscheck, `go test -count=1 -run '^TestPair_selectList$/should_count_an_evaluation_error' ./drivercheck` initially gave `listen tcp6 [::1]:0: bind: operation not permitted`. With loopback enabled the regression gave `Expected "0", but got "1" (type int)` before the fix. In the sandbox Go could not write its cache and `make lint` gave `context loading failed: no go files to analyze`. With cache access, `go build ./...`, `go vet ./...`, and `make lint` all passed.
+
+### What I learned
+
+The same operand types and overflow can exercise different error contracts. The returned message distinguishes them.
+
+### What was tricky
+
+The recount also shifted two failures of the selectlist profile from the first row to a later row. Those counts can vary with scan direction. I kept the original two rows.
+
+### What warrants review
+
+The regression requires the failed subquery to have been counted before it checks that the evaluation count is zero. It also checks the positive case.
+
+### Future work
+
+No further change to the counts is needed for this correction.

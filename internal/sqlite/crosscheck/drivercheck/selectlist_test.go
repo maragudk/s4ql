@@ -562,7 +562,7 @@ func (p *pair) listedOutcome(src string, c call, s stmt.Statement, args, raw []a
 						is.NotError(tb, err)
 					}
 					p.y.reached("listed: a scalar subquery failed before any row")
-					if f.Kind != expr.ErrTooLong {
+					if _, ok := stmttest.EvaluationOf(r.err); ok {
 						if agg {
 							p.y.reached("count(*): evaluation error")
 						}
@@ -1479,6 +1479,29 @@ func TestPair_selectList(t *testing.T) {
 			is.Equal(t, "", failure)
 		})
 	}
+
+	t.Run("should count an evaluation error only when the argument of the sum overflows", func(t *testing.T) {
+		y := tally{}
+		p := newPair(t, newWorld(t), true, y)
+		defer p.close()
+		for _, src := range []string{
+			"create table t (k int primary key) strict, without rowid",
+			"insert into t values (1)",
+			"insert into t values (2)",
+		} {
+			_, failure := p.step(src, callExec, false)
+			is.Equal(t, "", failure, src)
+		}
+		_, failure := p.step("select count(*) from t where k = (select sum(9223372036854775807) from t)", callQuery, false)
+		is.Equal(t, "", failure)
+		is.Equal(t, 1, y["reached: listed: a scalar subquery failed before any row"])
+		is.Equal(t, 0, y["reached: count(*): evaluation error"])
+
+		_, failure = p.step("select count(*) from t where k = (select sum(9223372036854775807 + k) from t)", callQuery, false)
+		is.Equal(t, "", failure)
+		is.Equal(t, 1, y["reached: count(*): evaluation error"])
+		is.Equal(t, 1, y["reached: aggregates: evaluation error in argument"])
+	})
 
 	t.Run("should compare changes after a write whose aggregate subquery overflows", func(t *testing.T) {
 		p := newPair(t, newWorld(t), true, tally{})
