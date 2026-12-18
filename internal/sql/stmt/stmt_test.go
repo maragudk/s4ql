@@ -5380,6 +5380,8 @@ func TestTypeOf(t *testing.T) {
 			{"a real", real, stmt.TypeReal},
 			{"a text", text, stmt.TypeText},
 			{"a blob", blob, stmt.TypeBlob},
+			{"sum of text", agg(stmt.AggSum, text), 0},
+			{"sum of blobs", agg(stmt.AggSum, blob), 0},
 			{"sum of integers", agg(stmt.AggSum, integer), stmt.TypeInteger},
 			{"sum of reals", agg(stmt.AggSum, real), stmt.TypeReal},
 			{"average of integers", agg(stmt.AggAvg, integer), stmt.TypeReal},

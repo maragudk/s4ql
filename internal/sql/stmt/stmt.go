@@ -217,8 +217,9 @@ const MaxDefaultDepth = maxDepth
 // it: [TypeInteger], [TypeReal], [TypeText], or [TypeBlob] for a literal; that of its operand for a
 // negation; [TypeReal] for +, -, *, and / with an operand that is real, and [TypeInteger] with two
 // integers; [TypeText] for || and for a call of lower, hex, or strftime; and [TypeBlob] for a call of
-// randomblob. Count gives [TypeInteger], avg gives [TypeReal], and min, max, and sum
-// take their argument's type. The type is that of the values that are not NULL: strftime gives NULL for some formats,
+// randomblob. Count gives [TypeInteger], avg gives [TypeReal], min and max take their argument's
+// type, and sum takes its argument's numeric type. The type is that of the values that are not
+// NULL: strftime gives NULL for some formats,
 // which ||, lower, and strftime pass on. A parameter, a column, a comparison, and an expression with
 // one of them where it decides the type have none. [TypeInteger] stands for both INT and INTEGER,
 // which hold the same values.
@@ -259,8 +260,12 @@ func TypeOf(e Expression) Type {
 			return TypeInteger
 		case AggAvg:
 			return TypeReal
-		case AggMin, AggMax, AggSum:
+		case AggMin, AggMax:
 			return TypeOf(e.Operands[0])
+		case AggSum:
+			if typ := TypeOf(e.Operands[0]); typ == TypeInteger || typ == TypeReal {
+				return typ
+			}
 		}
 	}
 	return 0

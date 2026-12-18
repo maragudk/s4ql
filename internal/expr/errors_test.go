@@ -34,6 +34,12 @@ func TestError(t *testing.T) {
 		is.True(t, !errors.Is(err, expr.ErrOverflow))
 	})
 
+	t.Run("should name an aggregate with a non-finite result", func(t *testing.T) {
+		err := &expr.Error{Kind: expr.ErrNotFinite, Op: stmt.ExprAggregate, Aggregate: stmt.AggAvg, Span: stmt.Span{Start: 7, End: 13}}
+		is.Equal(t, "s4ql: real result that is not finite in avg (at offset 7)", err.Error())
+		is.Error(t, expr.ErrEvaluation, err)
+	})
+
 	t.Run("should match its kind and the evaluation error, and no other kind", func(t *testing.T) {
 		var err error = &expr.Error{Kind: expr.ErrNotFinite, Op: stmt.ExprMultiply}
 		is.True(t, errors.Is(err, expr.ErrNotFinite))

@@ -1400,6 +1400,7 @@ var checkCases = []checkCase{
 			{Value: ex(eagg(stmt.AggSum, name("sum", "sum", 7), 7, 13, ec("a", 11)), 7, 13), Text: "sum(a)"},
 			{Value: ex(eagg(stmt.AggAvg, name("avg", "avg", 15), 15, 21, ec("b", 19)), 15, 21), Text: "avg(b)"}}}},
 	{name: "sum star", src: "select sum(*) from t", err: "s4ql: not supported: wrong number of arguments (at offset 11)"},
+	{name: "avg star in a concatenation", src: "select avg(*) || 'a' from t", err: "s4ql: not supported: wrong number of arguments (at offset 11)"},
 	{name: "avg empty", src: "select avg() from t", err: "s4ql: not supported: wrong number of arguments (at offset 11)"},
 	{name: "ordered sum", src: "select sum(a order by k) from t", err: "s4ql: not supported: ORDER BY clause (at offset 13)"},
 	{name: "min of zero arguments is not an aggregate", src: "select min() from t", err: "s4ql: not supported: function other than lower, hex, strftime, or randomblob (at offset 7)"},
