@@ -20,7 +20,7 @@ The piece of work aggregates. The research behind it, with SQLite's exact behavi
 2. The generated checks and planted bugs of step 1 (built 2026-12-16).
 3. `count(x)`, `min`, and `max`, several aggregates in one select list, expressions over aggregates, values beside an aggregate, an aggregate as a scalar subquery, and their generated checks and planted bugs (built 2026-12-17).
 4. `sum` and `avg`, their generated checks, and planted bugs (built 2026-12-18).
-5. `group by` columns, with `having`, and `order by` and `limit` on those columns.
+5. `group by` columns, with `having`, and `order by` and `limit` on those columns (built 2026-12-18).
 6. `order by` an aggregate and `group by` an expression, through the spool.
 
 ### Step 1: `count(*)`
@@ -93,6 +93,18 @@ The four [generated checks](generated-workload.md#sum-avg-and-signed-zero-2026-1
 Repeating the setup of `totals` and reading both orders again [raised the counts and floors](generated-workload.md#order-sensitive-sums-2026-12-18) at the same sample sizes. The first 18 `hammer` seeds of `aggregates` now catch `sumFinalOverflow` twice by its own violation.
 
 Seed 10131 exposed a mistake in the checks. Two scalar subqueries misused aggregates in their filters, and one filter named an outer column. The checks now require the engine's [exact refusal and offset](../../internal/engine/README.md#scalar-subqueries) for each of `select`, `update`, and `delete`. The engine did not change.
+
+### Step 5: `group by` columns and `having`
+
+Built on 2026-12-18. For example, `select g, sum(i) from t group by g having count(*) > 1 order by g limit 3` gives the sums of the first three groups with at least two rows.
+
+- **Grouping.** Each term names a different column of the table. The engine refuses positions such as `group by 1`, expressions, and result aliases. A table column wins over an alias of the same name. Two rows belong together when all their grouping values compare equal, counting two NULLs as equal. No passing rows give no groups.
+- **Columns.** A grouping column can stand inside or outside an aggregate, as in `select g, g + sum(g) from t group by g`. A group needs no aggregate call. The pass refuses `*` in a grouped select list and bare columns in the list, `having`, and `order by`, even beside a single `min` or `max`. A grouping column alone keeps its declared type and the table's spelling of its name. An expression takes its text as its name and has no declared type. An alias replaces either name.
+- **Filtering.** `having` takes comparisons, tests for NULL, and `in` or `not in` lists, joined by `and`. It can name aggregates absent from the select list. The engine refuses aliases, a value used as a condition, and comparisons between classes, such as `count(*) = '2'`. Without `group by`, `having` can discard the single group of an aggregate select, even on empty input. Without grouping or an aggregate in the select list, SQLite gives `HAVING clause on a non-aggregate query` (code 1, extended code 1).
+- **Order and errors.** The [forward scan](../roadmap.md#order-of-rows-and-expressions) gives one group at a time, with no direction drawn. Within a group, errors in `where` and aggregate arguments come before errors finishing aggregates, then come errors in `having`, then in the result expressions. Earlier groups reach the caller before a later group's error. A `limit` counts only groups that pass `having` and can stop before that error.
+- **Ordering and limiting groups.** `order by` accepts grouping columns and their aliases. A [total order](limit-order.md) needs all the grouping columns, even for `limit 0`. Without grouping, an aggregate select still takes neither clause. Ordering by an aggregate and grouping by an expression wait for the spool in step 6.
+- **Scalar subqueries.** A grouped subquery gives NULL for no result row, the value for one, and [`ErrSubqueryRows` at the second](subquery-rows.md), where SQLite takes the first. Without a limit, the subquery ignores the requested order when choosing the scan. A total `order by` with `limit 1` chooses one group.
+- **Generated checks.** Removing `select count(*) from t group by g` and `select count(*) from t having count(*) > 0` from `stmttest.AggregateRefused` changes only the `aggregates` digest, from `fd771a4144a756fe` to `cb7c4d272570bd48`. Generating grouped queries and planting bugs in the simulation follow separately.
 
 ## Open
 
