@@ -87,16 +87,27 @@ func sumSequence(r Rand) []Call {
 		return nil
 	}
 	calls := []Call{
-		{Src: "create table totals (k int primary key, j int, i int, r real, g int) strict, without rowid", Supported: true},
-		{Src: "create index backwards on totals (g, j)", Supported: true},
+		{Src: "create table if not exists totals (k int primary key, j int, i int, r real, g int) strict, without rowid", Supported: true},
+		{Src: "create index if not exists backwards on totals (g, j)", Supported: true},
 	}
 	ints := []string{"9223372036854775807", "1", "-1", "null", "null", "null"}
 	reals := []string{"-1e100", "-2e10", "1.0", "0.3", "0.1", "1e100"}
 	start := r.IntN(len(ints))
 	for n := range ints {
 		k := (start + n) % len(ints)
-		calls = append(calls, Call{Src: fmt.Sprintf("insert into totals values (%d, %d, %s, %s, 1)", k, -k, ints[k], reals[k]), Supported: true})
+		calls = append(calls, Call{Src: fmt.Sprintf("insert into totals values (%d, %d, %s, %s, 1) on conflict (k) do nothing", k, -k, ints[k], reals[k]), Supported: true})
 	}
+	// Each batch can fill gaps left by a partial setup or a rollback.
+	// Repeating the setup leaves existing rows intact.
+	setup := Call{Each: true, Statements: len(calls)}
+	var text strings.Builder
+	for _, call := range calls {
+		text.WriteString(call.Src)
+		text.WriteString("; ")
+		setup.Supports = append(setup.Supports, call.Supported)
+	}
+	setup.Src = text.String()
+	calls = append(calls, setup, setup)
 	lists := []string{
 		"sum(r), avg(r), avg(i), min(r * 0.0), max(r * 0.0)",
 		"sum(i)",
@@ -119,6 +130,13 @@ func sumSequence(r Rand) []Call {
 		}
 		calls = append(calls, Call{Src: src, Supported: true, Query: true})
 	}
+	// Revisit both orders after the shuffled queries, giving writes time
+	// to commit. Keep the overflowing sum separate from the real result.
+	calls = append(calls,
+		Call{Src: "select sum(r), avg(r), min(r * 0.0), max(r * 0.0) from totals where k >= 0", Query: true, Supported: true},
+		Call{Src: "select sum(i), sum(r) from totals where g = 1 and j <= 0", Query: true, Supported: true},
+		Call{Src: "select sum(i) from totals where k >= 0", Query: true, Supported: true},
+	)
 	for _, prefix := range []string{"select k from totals", "update totals set g = 1", "delete from totals"} {
 		for _, fn := range []string{"sum", "avg"} {
 			src := prefix + " where r < (select " + fn + "(r) from totals where g = 1)"
@@ -1401,6 +1419,25 @@ func AggregateTerms(results []stmt.ResultColumn) []stmt.Expression {
 		args[i] = c.Arg
 	}
 	return args
+}
+
+// CompetingWriteRefusal gives the competing errors that take precedence over a
+// name refusal when SQLite reports aggregate misuse. A write checks for this
+// conflict before refusing a correlated filter. A SELECT checks names first,
+// and a correlated result can fail while resolving the inner WHERE itself.
+func CompetingWriteRefusal(s stmt.Statement, columnsOf func(name string) (string, []TableColumn)) string {
+	if _, ok := s.(*stmt.Select); ok {
+		return ""
+	}
+	rule := CompetingSubqueryRefusal(s, columnsOf)
+	if rule == "" {
+		return ""
+	}
+	_, outer := columnsOf(tableOf(s).Value)
+	if CorrelatedAggregateFilter(outer, s, columnsOf) {
+		return ""
+	}
+	return rule
 }
 
 // CompetingSubqueryRefusal returns s4ql's refusal when s has two scalar subqueries in WHERE that

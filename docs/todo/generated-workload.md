@@ -79,7 +79,7 @@ The generated checks run `stmttest.Sequence` by profile since 2026-11-21: `TestD
 
 ## `sum`, `avg`, and signed zero (2026-12-18)
 
-Only the `aggregates` profile changed. Its digest is now `2278823a040af468`. The generator can choose `sum` and `avg` in random expressions. One sequence in three opens with six rows and an index that reverses their order. The opening exercises order-sensitive sums, `min` and `max` of `r * 0.0`, and subqueries in `select`, `update`, and `delete`.
+Only the `aggregates` profile changed. Its digest became `2278823a040af468`. The generator can choose `sum` and `avg` in random expressions. One sequence in three opens with six rows and an index that reverses their order. The opening exercises order-sensitive sums, `min` and `max` of `r * 0.0`, and subqueries in `select`, `update`, and `delete`.
 
 The four checks feed SQLite the passing rows in the engine's scan order through `order by … limit -1`. They check each numeric aggregate for errors before evaluating the surrounding expression. A write reuses the scalar subquery values that the check compared.
 
@@ -88,6 +88,19 @@ The four checks feed SQLite the passing rows in the engine's scan order through 
 The recount covers 200 sequences of `TestDifferential`, 400 of `TestConn_differential`, 360 of the driver's `TestGenerated`, and 24 default and 100 hammer seeds of `TestSimulation`. The larger samples keep the earlier floors. All four checks require 37 new kinds of outcome, including sums and averages over no rows, only NULLs, and a mix of NULLs and numbers. The three checks with transactions also require four kinds that read the transaction's own writes.
 
 Eight new planted bugs cover rounding, input order, integer overflow, integer division and counting NULLs in `avg`, an empty sum, and a tie in `max`. All 22 aggregate bugs met both detection requirements in `hammer`. The [engine results](../../internal/engine/README.md#results) give the counts for 1,000 seeds per bug. Every replay without the bug passed. The nightly still splits the 99 engine bugs across six shards.
+
+## Order-sensitive sums (2026-12-18)
+
+Only the `aggregates` digest changed, to `fd771a4144a756fe`. Two extra batches repeat the setup of `totals` to fill gaps after a rollback. Three queries after the shuffled ones read both orders again. The sample sizes stayed the same.
+
+Each entry gives the count in `.tsv` and the new floor in `.kinds`. The simulation counts each environment once. Of its 64 real sums, 5 came from `default` and 59 from `hammer`.
+
+| Check | Sum fits but reverse overflows | Real sum differs in reverse |
+| --- | ---: | ---: |
+| `TestDifferential` | 126 / 42 | 315 / 105 |
+| `TestConn_differential` | 162 / 54 | 411 / 137 |
+| `TestGenerated` | 120 / 40 | 300 / 100 |
+| `TestSimulation` | 21 / 7 | 64 / 21 |
 
 ## Open
 

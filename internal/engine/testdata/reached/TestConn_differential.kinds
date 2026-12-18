@@ -324,9 +324,9 @@
 74	reached: aggregates: avg after own writes
 17	reached: aggregates: avg subquery after own writes
 42	reached: aggregates: sum integer overflow
-13	reached: aggregates: sum fits but reverse overflows
+54	reached: aggregates: sum fits but reverse overflows
 19	reached: aggregates: avg continues after integer overflow
-40	reached: aggregates: sum real bits differ in reverse
+137	reached: aggregates: sum real bits differ in reverse
 37	reached: aggregates: min tied signed zeros
 37	reached: aggregates: max tied signed zeros
 85	reached: aggregates: expression over sum

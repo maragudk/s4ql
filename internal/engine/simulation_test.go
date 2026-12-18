@@ -4744,7 +4744,11 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// In seed 6259 the committed rows omit the value -9223372036854775807
 		// that overflows the subtraction in EXISTS. In seed 22867 they omit
 		// the second row, so sum(MaxInt64) no longer overflows.
-		{"countOutsideTx", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "aggregate query in a write transaction: gives ", "the engine reports no access of a query that failed on no subquery", "and the model chooses ", ", and the engine computes ", "the engine computed no scalar subquery", "aggregate query in a write transaction: succeeds, and SQLite gives", "by the rules of order the select fails nowhere", "by the rules of order the first failure is", "by the rules of order subquery 1 fails first, s4ql: integer overflow in -", "aggregate finalization requires 1/1: integer overflow"}},
+		// In seed 20371 the committed table is empty. The transaction's
+		// six rows make both sum(1e308) and avg(1e308) non-finite.
+		{"countOutsideTx", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "aggregate query in a write transaction: gives ", "the engine reports no access of a query that failed on no subquery", "and the model chooses ", ", and the engine computes ", "the engine computed no scalar subquery", "aggregate query in a write transaction: succeeds, and SQLite gives", "by the rules of order the select fails nowhere", "by the rules of order the first failure is", "by the rules of order subquery 1 fails first, s4ql: integer overflow in -", "aggregate finalization requires 1/1: integer overflow",
+			`rows ["null"] (""), and aggregate finalization requires s4ql: real result that is not finite in sum (`,
+			`rows ["null"] (""), and aggregate finalization requires s4ql: real result that is not finite in avg (`}},
 		// Drawing a backward scan direction for an aggregate query.
 		{"countBackward", hammerWorkload, "hammer", stmttest.Aggregates, []string{"the engine ran an aggregate query backward"}},
 		// The bugs of count(x), min(x), max(x), expressions over aggregates, and aggregate scalar
@@ -4777,8 +4781,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// A rounded sum can change either the row or a scalar subquery.
 		{"sumPlain", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules [real "}},
 		// Reversing the inputs can also hide or introduce a running overflow.
-		// In seeds 1779 and 12499 it masks an overflow in the outer expression.
+		// In seed 1779 it masks an overflow in the outer expression.
+		// In seed 18771 a scalar sum differs by one bit in SELECT and DELETE.
 		{"sumReverse", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order",
+			"for subquery 1, and the rules [real ",
 			"aggregate finalization requires 1/1: integer overflow", "and by the rules it fails, 1/1: integer overflow",
 			`1/1: integer overflow (""), and by the rules of order the select fails nowhere`,
 			`1/1: integer overflow (""), and the engine computed no scalar subquery, and none fails by the rules`,
@@ -4797,9 +4803,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"maxLastReal", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order"}},
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
-	// tiesForward needs seeds 8 and 111 of its profile. For sumFinalOverflow
-	// the second sum that fits again and exposes the missing error takes 158 seeds.
-	wider := map[string]uint64{"tiesForward": 200, "sumFinalOverflow": 200}
+	// tiesForward needs seeds 8 and 111 of its profile.
+	wider := map[string]uint64{"tiesForward": 200}
 	// must holds a substring that every accepted violation of a bug must contain, keeping its finds
 	// scoped to what the bug can affect.
 	must := map[string]string{
