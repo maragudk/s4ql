@@ -13,6 +13,41 @@ import (
 )
 
 func TestAggregates(t *testing.T) {
+	t.Run("should repeat the setup as executable batches before reading totals", func(t *testing.T) {
+		var sequences int
+		for k := range uint64(30) {
+			calls := sumSequence(newStream(Aggregates.Seed(k), areaAggregates, "totals"))
+			if len(calls) == 0 {
+				continue
+			}
+			sequences++
+			var setup []string
+			var batches int
+			for _, c := range calls {
+				if c.Query {
+					break
+				}
+				if c.Statements == 0 {
+					setup = append(setup, c.Src)
+					continue
+				}
+				batches++
+				parts, err := stmt.Split(c.Src)
+				is.NotError(t, err)
+				is.Equal(t, len(setup), len(parts))
+				is.Equal(t, len(parts), c.Statements)
+				is.Equal(t, len(parts), len(c.Supports))
+				is.True(t, c.Each && !c.Supported && !slices.Contains(c.Supports, false))
+				for i, part := range parts {
+					b := part.Statement.Bounds()
+					is.Equal(t, setup[i], strings.TrimSuffix(c.Src[b.Start:b.End], ";"))
+				}
+			}
+			is.Equal(t, 2, batches)
+		}
+		is.True(t, sequences > 0)
+	})
+
 	t.Run("should only count bits exposed in the result", func(t *testing.T) {
 		s, err := stmt.Check("select sum(r) * 0.0, max(r * 0.0) + 0.0 from t")
 		is.NotError(t, err)

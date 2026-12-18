@@ -88,6 +88,12 @@ Built on 2026-12-18. Both work as result columns, in expressions over aggregate 
 
 The four [generated checks](generated-workload.md#sum-avg-and-signed-zero-2026-12-18) give SQLite the rows in the engine's scan order. They compare errors and the exact bits of real results, including the sign of zero when two values tie for `min` or `max`. The simulation caught all eight new planted bugs and all 14 earlier ones in the [1,000-seed run](../../internal/engine/README.md#results).
 
+### Step 4 (part 3): Order-sensitive sums after a rollback
+
+Repeating the setup of `totals` and reading both orders again [raised the counts and floors](generated-workload.md#order-sensitive-sums-2026-12-18) at the same sample sizes. The first 18 `hammer` seeds of `aggregates` now catch `sumFinalOverflow` twice by its own violation.
+
+Seed 10131 exposed a mistake in the checks. Two scalar subqueries misused aggregates in their filters, and one filter named an outer column. The checks now require the engine's [exact refusal and offset](../../internal/engine/README.md#scalar-subqueries) for each of `select`, `update`, and `delete`. The engine did not change.
+
 ## Open
 
 - **Comparisons between values.** Should `where` allow a comparison in which neither side names a column of the outer statement? Today `where (select count(*) from u) > 0` is refused as `value compared with a value`.

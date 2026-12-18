@@ -418,9 +418,9 @@
 13	aggregates: avg after own writes
 2	aggregates: avg subquery after own writes
 7	aggregates: sum integer overflow
-1	aggregates: sum fits but reverse overflows
+7	aggregates: sum fits but reverse overflows
 4	aggregates: avg continues after integer overflow
-1	aggregates: sum real bits differ in reverse
+21	aggregates: sum real bits differ in reverse
 2	aggregates: min tied signed zeros
 3	aggregates: max tied signed zeros
 57	aggregates: expression over sum

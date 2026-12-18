@@ -1228,9 +1228,9 @@
 21	reached: aggregates: avg subquery in UPDATE
 21	reached: aggregates: avg subquery in DELETE
 42	reached: aggregates: sum integer overflow
-19	reached: aggregates: sum fits but reverse overflows
+42	reached: aggregates: sum fits but reverse overflows
 22	reached: aggregates: avg continues after integer overflow
-52	reached: aggregates: sum real bits differ in reverse
+105	reached: aggregates: sum real bits differ in reverse
 41	reached: aggregates: min tied signed zeros
 41	reached: aggregates: max tied signed zeros
 50	reached: aggregates: expression over sum

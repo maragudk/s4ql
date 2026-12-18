@@ -96,6 +96,12 @@ Five areas are on in every profile: `names`, `plan`, `tables`, `inserts`, and `t
 
 `Aim` and `Faults` are what make a focused profile work. Without them, many statements of a sequence meet a table that is not there, or fail for a fault. Focus alone then does not make a rare kind of outcome more frequent. To aim, the sequence keeps a model of its own statements: the tables that are live (`live`), the indexes that it keeps (`indexed`), and the values that it gave each column (`stored`). The model follows the statements as the sequence wrote them, whether SQLite takes them or not.
 
+### Order-sensitive sums
+
+One `aggregates` sequence in three opens with `sumSequence`. It creates `totals`, creates an index that reverses key order, and inserts six rows. After the eight individual calls, two more calls each repeat all eight statements. `if not exists` and `on conflict (k) do nothing` let either batch fill gaps after a rollback without changing existing rows. These batches run even with `Several` off.
+
+The shuffled queries give pending writes a chance to commit before three more queries read both orders again. The first computes `sum(r)`, `avg(r)`, and the `min` and `max` of `r * 0.0` in key order. The second computes both sums in index order, where the integer sum fits. The third computes the integer sum alone in key order, so its overflow cannot hide the real result.
+
 ### Each profile runs on seeds of its own
 
 A test runs each profile on the seeds `p.Seed(0)`, `p.Seed(1)`, and so on, and keeps a tally for each profile. So a new profile runs on seeds that no other profile has. The other profiles write the same sequences as before, and their tallies do not move.
@@ -265,7 +271,7 @@ Never draw from the stream of another area. Such a draw moves the numbers of tha
 | `textHooks`, `textWhere`, `textCondition`, `textSet`, `textInner`, `textKeyWhere`, `textEdgeWhere`, `textEdge`, `textEdgeConstant`, `textConstantOf`, `textFault`, `textTestedOf`, `textPlainOf`, `otherText`, `goqiteID`, `textLike` | `rTextFunctions`. `textHooks` wraps the hooks `where`, `update`, and `delete` after `arithmeticHooks` has wrapped them, and `textWhere` and `textSet` leave a condition or an assignment that has arithmetic as it is. `newSequence` calls it if the profile has the area on. |
 | `upsertKey`, `conflict`, `upsertValue`, `upsertCondition`, `excludedNode`, `excludedOf` | `rUpserts` |
 | `randomHooks`, `randomWhere`, `randomSet`, `randomOf`, `randomLength` | `rRandom`. `randomHooks` wraps the hooks `where`, `update`, and `delete` after `textHooks` has wrapped them, and `randomWhere` and `randomSet` leave a condition or an assignment that has an expression as it is. `newSequence` calls it if the profile has the area on. |
-| `sumSequence` | One sequence in three starts with six rows and an index that reverses their order to exercise order-sensitive sums and ties between positive and negative zero in `min` and `max`. The draws use the `totals` stream of the `aggregates` area. |
+| `sumSequence` | The `totals` stream of the `aggregates` area chooses whether to start with [order-sensitive sums](#order-sensitive-sums), the first row to insert, and the order of the shuffled queries. |
 | `aggregateHooks`, `aggregateResults`, `aggregateAlias`, `aggregateWhere`, `aggregateExists`, `misusedAggregateWhere` | `rAggregates`. `aggregateHooks` wraps `Results`, `Where`, `Update`, `Delete`, and `Order` after `existsHooks` has wrapped them. `newSequence` calls it if the profile has the area on. |
 | `defaultFor`, `defaultExpression` | The stream that the caller gives: `rDefaults`, or `entity(areaDefaults, name)` for a shape |
 | `shapeOf` | `entity(areaTables, name)`, also for the draws of `Profile.TextShapes`, and `entity(areaDefaults, name)` for the defaults, also for the draw of `Profile.DefaultFirst` |
