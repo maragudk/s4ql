@@ -144,7 +144,7 @@ A milestone is a goal that several pieces of work lead to. It helps to choose wh
 - `where` with comparisons of a column, or an expression of arithmetic or text with a column, with a literal, a `?`, a scalar subquery, a column, or an expression of the same type, with either side first, by `=`, `==`, `!=`, `<>`, `<`, `<=`, `>`, and `>=`; `is null` and `is not null`; all joined by `and` (slices 7, 12, and 15, arithmetic, and text).
 - `in` and `not in` of a list, such as glue's `where id in (?, ?)`, in every `where` that takes a comparison, of the side that a comparison tests, with elements that a comparison takes as its value, each of the type of the side; and as a whole result column (IN of a list, 2026-12-04). It filters the rows of the access that the rest of the `where` chooses. The empty list, `in (select ...)`, IN of a table, a row value, and IN as an operand are refused; see [todo/in-list.md](todo/in-list.md).
 - `order by` one or more columns, each `asc` or `desc`, and `limit` with a number or a `?` (slice 13). A `limit`, of a `select` or of a subquery, needs an `order by` that holds every column of the primary key, so that no two of its rows tie, and is refused otherwise, also without `order by`; see [Slice 13](#slice-13-order-by-and-limit-on-select). Built on 2026-11-30, as a trial.
-- A [scalar subquery](#slice-15-a-scalar-subquery-in-where) in the `where` of a `select`, an `update`, or a `delete` reads one column from one table (slice 15). It can also compute one aggregate result column, as in `where a = (select max(a) from t)` or `where (select count(*) from u) > k` (aggregates, step 3, 2026-12-17, with generated checks and 14 planted simulation bugs).
+- A [scalar subquery](#slice-15-a-scalar-subquery-in-where) in the `where` of a `select`, an `update`, or a `delete` reads one column from one table (slice 15). It can also compute one aggregate result column, as in `where a = (select max(a) from t)` or `where (select count(*) from u) > k` (aggregates, step 3, 2026-12-17).
 - A read uses the primary key or an index, chosen by fixed rules, and scans the whole table otherwise (slices 7, 9, and 13). Rows without `order by` come in an order that varies, as [the spec](spec.md) says. The rules of order are under [Order of rows and expressions](#order-of-rows-and-expressions).
 
 **Decided,** with the details in [todo/operators.md](todo/operators.md):
@@ -152,7 +152,7 @@ A milestone is a goal that several pieces of work lead to. It helps to choose wh
 - Grouping and joining get operators of s4ql's own, in Go, on top of the ordered scans and the lookups by key that the cache gives. Sorting stays an ordered scan of the cache. Agreed by Markus on 2026-11-24.
 - An operator that holds rows has a limit on its memory; see [Limits of the core](#limits-of-the-core).
 
-The generated checks now cover `sum` and `avg`. **Planned next** are the planted bugs for those checks, then `group by` with `having` in [aggregates](todo/aggregates.md).
+The [generated checks](todo/generated-workload.md#sum-avg-and-signed-zero-2026-12-18) cover all five aggregates and catch 22 planted bugs. **Next** is `group by` on columns with `having` ([aggregates](todo/aggregates.md), step 5).
 
 **Undecided:** which shapes come, and in which order. Among them are the forms of `join`, `distinct`, `offset`, `in (select ...)`, lookups by the elements of `in` of a list, `union`, `and` as a value, and `or`, `not`, and parentheses in a `where`.
 

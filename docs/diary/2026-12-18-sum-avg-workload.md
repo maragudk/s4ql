@@ -191,3 +191,49 @@ Read the symptom lists beside the ordered comparison in /internal/engine/selectl
 ### Future work
 
 Check the 1,000-seed results and measure the cost of the new samples and faults.
+
+## Step 5: Measure the larger checks
+
+**Author:** sum-avg-workload, second builder
+
+### Prompt Context
+
+**Verbatim prompt:** “Measure what the new bugs add, and say whether the shards still hold”
+
+**Interpretation:** Measure the extra seeds and sequences separately from the work CI already runs.
+
+**Inferred intent:** Keep the existing shards if the tests fit their timeouts.
+
+### What I did
+
+I compared the added work to the test steps of Actions runs 50209231797 (nightly) and 50259603827 (CI on the branch's merge base). I used temporary TestAggregateCost probes in the engine and driver packages, then removed them. They ran just the added sequences under the race detector. The engine's slow path adds 12 differential and 12 transaction sequences, one default simulation and eight hammer simulations. The driver adds 240 sequences.
+
+### Why
+
+The engine reduces its samples under the race detector and the address sanitizer. The driver runs its full sample. A shard of asan-engine runs the planted bugs in a separate invocation of go test.
+
+### What worked
+
+The 1,000-seed diagnostic runs took 1,761.92 subtest seconds in all on a busy machine. The eight additions at indices 91 to 98 add 237, 511, 403, 202, 171, and 238 seconds to shards 1 through 6, rounded. In the nightly the six test steps took 73:18, 49:44, 42:13, 45:23, 66:13, and 66:55. Even charging each new bug the slowest earlier aggregate time on any runner (351.30 seconds) leaves every shard below 80 minutes against 150. I kept all six.
+
+The added engine samples took 13.45 seconds with `go test -count=1 -race -timeout 20m -v -run '^TestAggregateCost$' ./internal/engine/`. They took 3.89 seconds with -short in place of -race. In /internal/sqlite/crosscheck the driver additions took 68.23 seconds with `go test -count=1 -race -v -run '^TestAggregateCost$' ./drivercheck`. The base driver took 329.648 seconds on Linux, with 370 seconds for the whole job against 600.
+
+### What didn't work
+
+`go test -count=1 -asan -timeout 20m -v -run '^TestAggregateCost$' ./internal/engine/` gave `-asan is not supported on darwin/arm64`. On Linux CI the unsharded engine tests took 292.466 seconds and the two planted bug runs 459.965 and 301.428 seconds, each against 900. The short probe measures the same sample size locally without instrumentation.
+
+### What I learned
+
+The slowest nightly shard takes just one new fault. The two shards taking two faults each had the shortest running times.
+
+### What was tricky
+
+Local elapsed times include contention and come from different hardware. Adding them to runner times is an estimate. The workflow's test timeout applies to each invocation separately.
+
+### What warrants review
+
+Check the indices in /internal/engine/simulation_test.go against the modulo rule in /internal/testshard and the two test invocations in /Makefile.
+
+### Future work
+
+Check the CI run of the branch for the actual Linux timings.

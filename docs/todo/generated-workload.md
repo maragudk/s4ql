@@ -81,7 +81,13 @@ The generated checks run `stmttest.Sequence` by profile since 2026-11-21: `TestD
 
 Only the `aggregates` profile changed. Its digest is now `2278823a040af468`. The generator can choose `sum` and `avg` in random expressions. One sequence in three opens with six rows and an index that reverses their order. The opening exercises order-sensitive sums, `min` and `max` of `r * 0.0`, and subqueries in `select`, `update`, and `delete`.
 
-The checks count cases where an integer sum overflows, an aggregate skips NULLs, reversing the input changes the bits of a real sum, or opposite signs of zero tie for an extremum. They also count queries that read the transaction's own writes.
+The four checks feed SQLite the passing rows in the engine's scan order through `order by … limit -1`. They check each numeric aggregate for errors before evaluating the surrounding expression. A write reuses the scalar subquery values that the check compared.
+
+`stmttest.NumericKinds` uses an unbounded integer total to detect intermediate overflow and asks SQLite to sum real inputs in both orders. It counts a change in the bits of a real sum or a tie between winning zeros of opposite signs only when the call has a result column of its own. An outer expression can hide those bits.
+
+The recount covers 200 sequences of `TestDifferential`, 400 of `TestConn_differential`, 360 of the driver's `TestGenerated`, and 24 default and 100 hammer seeds of `TestSimulation`. The larger samples keep the earlier floors. All four checks require 37 new kinds of outcome, including sums and averages over no rows, only NULLs, and a mix of NULLs and numbers. The three checks with transactions also require four kinds that read the transaction's own writes.
+
+Eight new planted bugs cover rounding, input order, integer overflow, integer division and counting NULLs in `avg`, an empty sum, and a tie in `max`. All 22 aggregate bugs met both detection requirements in `hammer`. The [engine results](../../internal/engine/README.md#results) give the counts for 1,000 seeds per bug. Every replay without the bug passed. The nightly still splits the 99 engine bugs across six shards.
 
 ## Open
 
