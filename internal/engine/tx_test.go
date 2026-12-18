@@ -510,7 +510,7 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.Returning, stmttest.Arithmetic, stmttest.Several:
 			times = 4
 		case stmttest.Aggregates:
-			times = 8
+			times = 20
 		}
 		for k := range n * times {
 			// Other seeds of each profile than those of [TestDifferential].

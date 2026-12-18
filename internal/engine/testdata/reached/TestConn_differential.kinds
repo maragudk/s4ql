@@ -288,3 +288,45 @@
 6	reached: aggregates: refused for competing subquery errors in WHERE
 10	reached: aggregates: SQLite misuse of aliased aggregate
 13	reached: aggregates: SQLite nested aggregate misuse
+# Sums, averages, and real expressions in extrema, after comparison.
+59	reached: aggregates: sum integer
+84	reached: aggregates: sum real
+26	reached: aggregates: sum with NULL left out
+33	reached: aggregates: sum all NULL
+183	reached: aggregates: sum no rows
+22	reached: aggregates: sum non-finite result
+122	reached: aggregates: sum by full table scan
+35	reached: aggregates: sum by primary key get
+73	reached: aggregates: sum by primary key range
+28	reached: aggregates: sum by index equality
+26	reached: aggregates: sum by index range
+51	reached: aggregates: sum by no-row access
+37	reached: aggregates: sum subquery in SELECT
+20	reached: aggregates: sum subquery in UPDATE
+21	reached: aggregates: sum subquery in DELETE
+84	reached: aggregates: sum after own writes
+17	reached: aggregates: sum subquery after own writes
+82	reached: aggregates: avg integer
+101	reached: aggregates: avg real
+62	reached: aggregates: avg with NULL left out
+11	reached: aggregates: avg all NULL
+164	reached: aggregates: avg no rows
+22	reached: aggregates: avg non-finite result
+102	reached: aggregates: avg by full table scan
+39	reached: aggregates: avg by primary key get
+66	reached: aggregates: avg by primary key range
+26	reached: aggregates: avg by index equality
+28	reached: aggregates: avg by index range
+46	reached: aggregates: avg by no-row access
+32	reached: aggregates: avg subquery in SELECT
+17	reached: aggregates: avg subquery in UPDATE
+18	reached: aggregates: avg subquery in DELETE
+74	reached: aggregates: avg after own writes
+17	reached: aggregates: avg subquery after own writes
+42	reached: aggregates: sum integer overflow
+13	reached: aggregates: sum fits but reverse overflows
+19	reached: aggregates: avg continues after integer overflow
+40	reached: aggregates: sum real bits differ in reverse
+37	reached: aggregates: min tied signed zeros
+37	reached: aggregates: max tied signed zeros
+85	reached: aggregates: expression over sum

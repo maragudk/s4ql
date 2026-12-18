@@ -1240,6 +1240,9 @@ func (p *pair) listedRows(c stmttest.Call, orig stmt.Statement, f *stmt.Select, 
 			if !gaveListed(a, *fail) || len(a.before) > 0 {
 				return fmt.Sprintf("aggregate finalization requires %v", fail)
 			}
+			if c.Query && !other {
+				p.count(stmttest.AggregateFailureKind(*fail))
+			}
 			if a.err == "1/1: integer overflow" {
 				p.aggOverflow = true
 			}
@@ -1284,6 +1287,11 @@ func (p *pair) listedRows(c stmttest.Call, orig stmt.Statement, f *stmt.Select, 
 					exprs, exprArgs = append(exprs, et), append(exprArgs, eb...)
 				}
 				perRow = o.rawRows(t, "select "+strings.Join(exprs, ", ")+from+passing+read, slices.Concat(exprArgs, passingArgs)...)
+			}
+			numeric, err := stmttest.NumericKinds(f.Results, perRow, accessOf(*a.access), p.inTx && !p.readOnly && p.wrote, p.walkQuery(nil))
+			is.NotError(t, err)
+			for _, k := range numeric {
+				p.count(k)
 			}
 			_, origWhere := tableWhere(orig)
 			for _, k := range stmttest.AggregateKinds(f.Results, matched, total, len(origWhere) > 0, perRow) {
@@ -1405,6 +1413,9 @@ func (p *pair) countAggregateSubquerySelect(orig stmt.Statement, a answer, colum
 		return
 	}
 	p.count("aggregates: subquery in SELECT")
+	for _, k := range stmttest.NumericSubqueryKinds(orig, p.inTx && !p.readOnly && p.wrote) {
+		p.count(k)
+	}
 	if aggSubEmpty {
 		p.count("aggregates: subquery with empty inner result")
 	}

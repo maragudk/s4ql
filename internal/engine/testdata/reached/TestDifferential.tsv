@@ -6259,459 +6259,591 @@ computed	5	1	reached: upsert with text in DO UPDATE ok
 computed	4	1	reached: upsert with text in DO UPDATE refused for DO UPDATE
 computed	5	1	reached: upsert without a conflict evaluation error: integer overflow
 computed	14	4	select no such column
-aggregates	2	=	excused: a literal longer than the length limit, checked against s4ql's rule
-aggregates	126	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
-aggregates	73	=	excused: a value of another type than its column, checked against s4ql's rule
-aggregates	62	=	excused: an argument that no column holds, checked against s4ql's rule
-aggregates	4	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
-aggregates	24	=	excused: arithmetic refused by the rule of exact types
-aggregates	17	=	excused: evaluation error that SQLite's result of its operator justifies
-aggregates	1	=	excused: subquery that found a second row, which s4ql fails
-aggregates	143	=	excused: the wrong number of arguments, checked against s4ql's rule
-aggregates	9	3	insert  values for 
-aggregates	19	6	insert NOT NULL constraint failed
-aggregates	6	2	insert values were supplied
-aggregates	22	7	insert with a parameter UNIQUE constraint failed
-aggregates	63	21	insert with a parameter not supported
-aggregates	514	171	insert with a parameter ok
-aggregates	37	12	insert with a parameter wrong number of arguments
-aggregates	14	4	insert wrong number of arguments
-aggregates	5	1	reached: != on another column ok
-aggregates	3	1	reached: != on the key a value of another type
-aggregates	12	4	reached: != on the key ok
-aggregates	5	1	reached: < on another column ok
-aggregates	19	6	reached: < on the key ok
-aggregates	9	3	reached: <= on another column ok
-aggregates	13	4	reached: <= on the key ok
-aggregates	40	13	reached: = on another column ok
-aggregates	3	1	reached: = on the key a value of another type
-aggregates	17	5	reached: = on the key ok
-aggregates	9	3	reached: > on another column ok
-aggregates	16	5	reached: > on the key ok
-aggregates	10	3	reached: >= on another column ok
-aggregates	18	6	reached: >= on the key ok
-aggregates	3	1	reached: IS NOT NULL on another column ok
-aggregates	5	1	reached: IS NOT NULL on the key ok
-aggregates	15	5	reached: IS NULL on another column ok
-aggregates	7	2	reached: IS NULL on the key ok
-aggregates	4	1	reached: NULL argument into a column that does not take NULL NOT NULL constraint failed
-aggregates	7	2	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
-aggregates	99	33	reached: NULL argument into a column that takes NULL ok
-aggregates	4	1	reached: NULL argument into the key NOT NULL constraint failed
-aggregates	3	1	reached: NULL literal into a column that does not take NULL NOT NULL constraint failed
-aggregates	6	2	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
-aggregates	5	1	reached: NULL literal into a column that takes NULL a value of another type
-aggregates	195	65	reached: NULL literal into a column that takes NULL ok
-aggregates	5	1	reached: NULL literal into the key NOT NULL constraint failed
-aggregates	3	1	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
-aggregates	3	1	reached: SET of the key UNIQUE constraint failed
-aggregates	4	1	reached: SET of the key ok, rows changed
-aggregates	3	1	reached: SET with argument float64 ok, rows changed
-aggregates	8	2	reached: SET with literal blob ok, rows changed
-aggregates	9	3	reached: SET with literal integer ok, rows changed
-aggregates	6	2	reached: SET with literal real ok, rows changed
-aggregates	7	2	reached: SET with literal text ok, rows changed
-aggregates	37	12	reached: WHERE run by a sample of its paths
-aggregates	121	40	reached: WHERE run by every path
-aggregates	45	15	reached: WHERE run by every path on a table with an index
-aggregates	15	5	reached: WHERE that gives every row of a table with rows
-aggregates	39	13	reached: WHERE that gives no row of a table with rows
-aggregates	68	22	reached: WHERE that gives some rows of a table
-aggregates	13	4	reached: WHERE that reads a get of one key ok
-aggregates	7	2	reached: WHERE that reads a scan between two bounds ok
-aggregates	5	1	reached: WHERE that reads a scan between two bounds that hold no key ok
-aggregates	18	6	reached: WHERE that reads a scan from a lower bound ok
-aggregates	39	13	reached: WHERE that reads a scan of every row ok
-aggregates	13	4	reached: WHERE that reads a scan to an upper bound ok
-aggregates	9	3	reached: WHERE that reads no row ok
-aggregates	33	11	reached: WHERE that tests a column more than once ok
+aggregates	4	1	createtable duplicate column name
+aggregates	1	=	excused: a literal in a condition longer than the length limit, for which SQLite gives rows, checked against s4ql's rule
+aggregates	3	=	excused: a literal longer than the length limit, checked against s4ql's rule
+aggregates	290	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+aggregates	185	=	excused: a value of another type than its column, checked against s4ql's rule
+aggregates	128	=	excused: an argument that no column holds, checked against s4ql's rule
+aggregates	5	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
+aggregates	68	=	excused: arithmetic refused by the rule of exact types
+aggregates	47	=	excused: evaluation error that SQLite's result of its operator justifies
+aggregates	4	=	excused: subquery that found a second row, which s4ql fails
+aggregates	331	=	excused: the wrong number of arguments, checked against s4ql's rule
+aggregates	18	6	insert  values for 
+aggregates	49	16	insert NOT NULL constraint failed
+aggregates	11	3	insert values were supplied
+aggregates	34	11	insert with a parameter UNIQUE constraint failed
+aggregates	151	50	insert with a parameter not supported
+aggregates	1007	335	insert with a parameter ok
+aggregates	71	23	insert with a parameter wrong number of arguments
+aggregates	37	12	insert wrong number of arguments
+aggregates	11	3	reached: != on another column ok
+aggregates	20	6	reached: != on the key ok
+aggregates	3	1	reached: -0.0 argument into REAL UNIQUE constraint failed
+aggregates	12	4	reached: < on another column ok
+aggregates	4	1	reached: < on the key a value of another type
+aggregates	88	29	reached: < on the key ok
+aggregates	77	25	reached: <= on another column ok
+aggregates	32	10	reached: <= on the key ok
+aggregates	187	62	reached: = on another column ok
+aggregates	5	1	reached: = on the key a value of another type
+aggregates	160	53	reached: = on the key ok
+aggregates	14	4	reached: > on another column ok
+aggregates	40	13	reached: > on the key ok
+aggregates	18	6	reached: >= on another column ok
+aggregates	90	30	reached: >= on the key ok
+aggregates	7	2	reached: IS NOT NULL on another column ok
+aggregates	12	4	reached: IS NOT NULL on the key ok
+aggregates	42	14	reached: IS NULL on another column ok
+aggregates	15	5	reached: IS NULL on the key ok
+aggregates	12	4	reached: NULL argument into a column that does not take NULL NOT NULL constraint failed
+aggregates	9	3	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
+aggregates	6	2	reached: NULL argument into a column that takes NULL a value of another type
+aggregates	219	73	reached: NULL argument into a column that takes NULL ok
+aggregates	5	1	reached: NULL argument into the key NOT NULL constraint failed
+aggregates	19	6	reached: NULL literal into a column that does not take NULL NOT NULL constraint failed
+aggregates	11	3	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
+aggregates	31	10	reached: NULL literal into a column that takes NULL a value of another type
+aggregates	576	192	reached: NULL literal into a column that takes NULL ok
+aggregates	14	4	reached: NULL literal into the key NOT NULL constraint failed
+aggregates	6	2	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
+aggregates	9	3	reached: SET of NULL for a column that does not take it ok, no row found
+aggregates	3	1	reached: SET of every column ok, rows changed
+aggregates	4	1	reached: SET of the key NOT NULL constraint failed
+aggregates	6	2	reached: SET of the key UNIQUE constraint failed
+aggregates	11	3	reached: SET of the key ok, rows changed
+aggregates	7	2	reached: SET with a value of another type a value of another type
+aggregates	4	1	reached: SET with argument []uint8 ok, no row found
+aggregates	5	1	reached: SET with argument float64 ok, rows changed
+aggregates	9	3	reached: SET with argument int64 ok, rows changed
+aggregates	5	1	reached: SET with argument string ok, rows changed
+aggregates	11	3	reached: SET with literal blob ok, rows changed
+aggregates	137	45	reached: SET with literal integer ok, rows changed
+aggregates	11	3	reached: SET with literal real ok, rows changed
+aggregates	9	3	reached: SET with literal text ok, rows changed
+aggregates	65	21	reached: WHERE run by a sample of its paths
+aggregates	268	89	reached: WHERE run by every path
+aggregates	80	26	reached: WHERE run by every path on a table with an index
+aggregates	46	15	reached: WHERE that gives every row of a table with rows
+aggregates	76	25	reached: WHERE that gives no row of a table with rows
+aggregates	609	203	reached: WHERE that gives some rows of a table
+aggregates	93	31	reached: WHERE that reads a get of one key ok
+aggregates	20	6	reached: WHERE that reads a scan between two bounds ok
+aggregates	7	2	reached: WHERE that reads a scan between two bounds that hold no key ok
+aggregates	90	30	reached: WHERE that reads a scan from a lower bound ok
+aggregates	211	70	reached: WHERE that reads a scan of every row ok
+aggregates	81	27	reached: WHERE that reads a scan to an upper bound ok
+aggregates	82	27	reached: WHERE that reads no row ok
+aggregates	64	21	reached: WHERE that tests a column more than once ok
 aggregates	7	2	reached: WHERE with a column in double quotes that the table does not have no such column
-aggregates	5	1	reached: WHERE with a column that the table does not have in a comparison, before other conditions no such column
-aggregates	11	3	reached: WHERE with a value of another type a value of another type
-aggregates	48	16	reached: WHERE with a value on the left run by every path
-aggregates	20	6	reached: WHERE with a value on the left run by every path on a table with an index
-aggregates	4	1	reached: WHERE with an argument that no column holds not supported
-aggregates	3	1	reached: WHERE with contradicting conditions ok
-aggregates	18	6	reached: WHERE with the wrong number of arguments wrong number of arguments
-aggregates	24	8	reached: aggregate misuse in non-aggregate statement: misuse of aggregate function
-aggregates	14	4	reached: aggregates: SQLite misuse of aliased aggregate
-aggregates	17	5	reached: aggregates: SQLite nested aggregate misuse
-aggregates	11	3	reached: aggregates: count(x) all NULL
-aggregates	8	2	reached: aggregates: count(x) blob
-aggregates	14	4	reached: aggregates: count(x) integer
-aggregates	66	22	reached: aggregates: count(x) no rows
-aggregates	8	2	reached: aggregates: count(x) real
-aggregates	17	5	reached: aggregates: count(x) text
-aggregates	11	3	reached: aggregates: count(x) with NULL left out
-aggregates	14	4	reached: aggregates: evaluation error in argument
-aggregates	34	11	reached: aggregates: evaluation error over results
-aggregates	167	55	reached: aggregates: expression over results
-aggregates	5	1	reached: aggregates: max(x) all NULL
-aggregates	11	3	reached: aggregates: max(x) blob
-aggregates	10	3	reached: aggregates: max(x) integer
-aggregates	65	21	reached: aggregates: max(x) no rows
-aggregates	5	1	reached: aggregates: max(x) real
-aggregates	13	4	reached: aggregates: max(x) text
-aggregates	5	1	reached: aggregates: max(x) with NULL left out
-aggregates	7	2	reached: aggregates: min(x) all NULL
+aggregates	3	1	reached: WHERE with a column that the table does not have in a comparison, alone no such column
+aggregates	5	1	reached: WHERE with a literal longer than the length limit
+aggregates	16	5	reached: WHERE with a value of another type a value of another type
+aggregates	113	37	reached: WHERE with a value on the left run by every path
+aggregates	39	13	reached: WHERE with a value on the left run by every path on a table with an index
+aggregates	8	2	reached: WHERE with an argument that no column holds not supported
+aggregates	7	2	reached: WHERE with contradicting conditions ok
+aggregates	45	15	reached: WHERE with the wrong number of arguments wrong number of arguments
+aggregates	62	20	reached: aggregate misuse in non-aggregate statement: misuse of aggregate function
+aggregates	32	10	reached: aggregates: SQLite misuse of aliased aggregate
+aggregates	49	16	reached: aggregates: SQLite nested aggregate misuse
+aggregates	5	1	reached: aggregates: avg all NULL
+aggregates	159	53	reached: aggregates: avg by full table scan
+aggregates	70	23	reached: aggregates: avg by index equality
+aggregates	65	21	reached: aggregates: avg by index range
+aggregates	95	31	reached: aggregates: avg by no-row access
+aggregates	71	23	reached: aggregates: avg by primary key get
+aggregates	134	44	reached: aggregates: avg by primary key range
+aggregates	67	22	reached: aggregates: avg continues after integer overflow
+aggregates	213	71	reached: aggregates: avg integer
+aggregates	229	76	reached: aggregates: avg no rows
+aggregates	61	20	reached: aggregates: avg non-finite result
+aggregates	270	90	reached: aggregates: avg real
+aggregates	64	21	reached: aggregates: avg subquery in DELETE
+aggregates	69	23	reached: aggregates: avg subquery in SELECT
+aggregates	64	21	reached: aggregates: avg subquery in UPDATE
+aggregates	190	63	reached: aggregates: avg with NULL left out
+aggregates	15	5	reached: aggregates: count(x) all NULL
+aggregates	6	2	reached: aggregates: count(x) blob
+aggregates	24	8	reached: aggregates: count(x) integer
+aggregates	102	34	reached: aggregates: count(x) no rows
+aggregates	10	3	reached: aggregates: count(x) real
+aggregates	13	4	reached: aggregates: count(x) text
+aggregates	7	2	reached: aggregates: count(x) with NULL left out
+aggregates	29	9	reached: aggregates: evaluation error in argument
+aggregates	54	18	reached: aggregates: evaluation error over results
+aggregates	441	147	reached: aggregates: expression over results
+aggregates	150	50	reached: aggregates: expression over sum
+aggregates	123	41	reached: aggregates: max tied signed zeros
+aggregates	10	3	reached: aggregates: max(x) all NULL
+aggregates	10	3	reached: aggregates: max(x) blob
+aggregates	19	6	reached: aggregates: max(x) integer
+aggregates	116	38	reached: aggregates: max(x) no rows
+aggregates	134	44	reached: aggregates: max(x) real
+aggregates	15	5	reached: aggregates: max(x) text
+aggregates	9	3	reached: aggregates: max(x) with NULL left out
+aggregates	123	41	reached: aggregates: min tied signed zeros
+aggregates	10	3	reached: aggregates: min(x) all NULL
 aggregates	7	2	reached: aggregates: min(x) blob
-aggregates	16	5	reached: aggregates: min(x) integer
-aggregates	73	24	reached: aggregates: min(x) no rows
-aggregates	13	4	reached: aggregates: min(x) real
-aggregates	19	6	reached: aggregates: min(x) text
-aggregates	12	4	reached: aggregates: min(x) with NULL left out
-aggregates	29	9	reached: aggregates: min/max tie at winner
-aggregates	10	3	reached: aggregates: min/max winner first
-aggregates	11	3	reached: aggregates: min/max winner in the middle
+aggregates	17	5	reached: aggregates: min(x) integer
+aggregates	105	35	reached: aggregates: min(x) no rows
+aggregates	136	45	reached: aggregates: min(x) real
+aggregates	12	4	reached: aggregates: min(x) text
+aggregates	10	3	reached: aggregates: min(x) with NULL left out
+aggregates	148	49	reached: aggregates: min/max tie at winner
+aggregates	8	2	reached: aggregates: min/max winner first
+aggregates	12	4	reached: aggregates: min/max winner in the middle
 aggregates	9	3	reached: aggregates: min/max winner last
-aggregates	5	1	reached: aggregates: refused for competing subquery errors in WHERE
-aggregates	90	30	reached: aggregates: repeated aggregate
-aggregates	22	7	reached: aggregates: subquery in DELETE
-aggregates	81	27	reached: aggregates: subquery in SELECT
-aggregates	34	11	reached: aggregates: subquery in UPDATE
-aggregates	72	24	reached: aggregates: subquery with empty inner result
-aggregates	19	6	reached: aggregates: subquery with index used by outer access
-aggregates	67	22	reached: aggregates: value beside aggregate
-aggregates	153	51	reached: argument []uint8
-aggregates	19	6	reached: argument empty []byte
-aggregates	13	4	reached: argument empty string
-aggregates	182	60	reached: argument float64
-aggregates	16	5	reached: argument float64 -0.0
-aggregates	3	1	reached: argument infinite float64
-aggregates	3	1	reached: argument int
-aggregates	3	1	reached: argument int32
-aggregates	289	96	reached: argument int64
-aggregates	18	6	reached: argument named
-aggregates	135	45	reached: argument nil
-aggregates	6	2	reached: argument nil []byte
-aggregates	208	69	reached: argument string
-aggregates	4	1	reached: argument string that is not valid UTF-8
-aggregates	3	1	reached: argument string with NUL
-aggregates	51	17	reached: arithmetic of a select whose due errors the model's access decides
-aggregates	3	1	reached: arithmetic with a column in SET of a update, UNIQUE constraint failed
-aggregates	3	1	reached: arithmetic with a column in SET of a update, an evaluation error: s4ql: division by zero
-aggregates	3	1	reached: arithmetic with a column in SET of a update, no such column
-aggregates	8	2	reached: arithmetic with a column in SET of a update, no such table
-aggregates	14	4	reached: arithmetic with a column in SET of a update, not supported
-aggregates	33	11	reached: arithmetic with a column in SET of a update, ok
-aggregates	3	1	reached: arithmetic with a column in SET of a update, wrong number of arguments
-aggregates	5	1	reached: arithmetic with a column in WHERE of a delete, no such table
-aggregates	5	1	reached: arithmetic with a column in WHERE of a delete, not supported
-aggregates	11	3	reached: arithmetic with a column in WHERE of a delete, ok
-aggregates	17	5	reached: arithmetic with a column in WHERE of a select, an evaluation error: s4ql: division by zero
-aggregates	5	1	reached: arithmetic with a column in WHERE of a select, an evaluation error: s4ql: integer overflow
-aggregates	8	2	reached: arithmetic with a column in WHERE of a select, an evaluation error: s4ql: real result that is not finite
-aggregates	5	1	reached: arithmetic with a column in WHERE of a select, no such column
-aggregates	22	7	reached: arithmetic with a column in WHERE of a select, no such table
-aggregates	14	4	reached: arithmetic with a column in WHERE of a select, not supported
-aggregates	55	18	reached: arithmetic with a column in WHERE of a select, ok
-aggregates	9	3	reached: arithmetic with a column in WHERE of a select, wrong number of arguments
-aggregates	3	1	reached: arithmetic with a column in WHERE of a update, no such column
-aggregates	7	2	reached: arithmetic with a column in WHERE of a update, no such table
-aggregates	4	1	reached: arithmetic with a column in WHERE of a update, not supported
-aggregates	14	4	reached: arithmetic with a column in WHERE of a update, ok
-aggregates	11	3	reached: arithmetic with a column in a subquery of a select, not supported
-aggregates	6	2	reached: arithmetic with a column in a subquery of a select, ok
-aggregates	5	1	reached: arithmetic with a column in a subquery of a update, ok
-aggregates	5	1	reached: arithmetic without a column in WHERE of a delete, ok
-aggregates	4	1	reached: arithmetic without a column in WHERE of a select, no such column
-aggregates	9	3	reached: arithmetic without a column in WHERE of a select, no such table
-aggregates	6	2	reached: arithmetic without a column in WHERE of a select, not supported
-aggregates	42	14	reached: arithmetic without a column in WHERE of a select, ok
-aggregates	5	1	reached: arithmetic without a column in WHERE of a select, wrong number of arguments
-aggregates	5	1	reached: arithmetic without a column in WHERE of a update, not supported
-aggregates	11	3	reached: arithmetic without a column in WHERE of a update, ok
-aggregates	3	1	reached: arithmetic without a column in a subquery of a select, no such table
+aggregates	19	6	reached: aggregates: refused for competing subquery errors in WHERE
+aggregates	165	55	reached: aggregates: repeated aggregate
+aggregates	186	62	reached: aggregates: subquery in DELETE
+aggregates	286	95	reached: aggregates: subquery in SELECT
+aggregates	202	67	reached: aggregates: subquery in UPDATE
+aggregates	185	61	reached: aggregates: subquery with empty inner result
+aggregates	27	9	reached: aggregates: subquery with index used by outer access
+aggregates	75	25	reached: aggregates: sum all NULL
+aggregates	146	48	reached: aggregates: sum by full table scan
+aggregates	69	23	reached: aggregates: sum by index equality
+aggregates	65	21	reached: aggregates: sum by index range
+aggregates	96	32	reached: aggregates: sum by no-row access
+aggregates	73	24	reached: aggregates: sum by primary key get
+aggregates	144	48	reached: aggregates: sum by primary key range
+aggregates	59	19	reached: aggregates: sum fits but reverse overflows
+aggregates	151	50	reached: aggregates: sum integer
+aggregates	128	42	reached: aggregates: sum integer overflow
+aggregates	229	76	reached: aggregates: sum no rows
+aggregates	62	20	reached: aggregates: sum non-finite result
+aggregates	203	67	reached: aggregates: sum real
+aggregates	158	52	reached: aggregates: sum real bits differ in reverse
+aggregates	76	25	reached: aggregates: sum subquery in DELETE
+aggregates	76	25	reached: aggregates: sum subquery in SELECT
+aggregates	68	22	reached: aggregates: sum subquery in UPDATE
+aggregates	70	23	reached: aggregates: sum with NULL left out
+aggregates	129	43	reached: aggregates: value beside aggregate
+aggregates	273	91	reached: argument []uint8
+aggregates	42	14	reached: argument empty []byte
+aggregates	33	11	reached: argument empty string
+aggregates	6	2	reached: argument float32
+aggregates	335	111	reached: argument float64
+aggregates	30	10	reached: argument float64 -0.0
+aggregates	7	2	reached: argument infinite float64
+aggregates	5	1	reached: argument int
+aggregates	5	1	reached: argument int32
+aggregates	645	215	reached: argument int64
+aggregates	30	10	reached: argument named
+aggregates	301	100	reached: argument nil
+aggregates	17	5	reached: argument nil []byte
+aggregates	372	124	reached: argument string
+aggregates	6	2	reached: argument string that is not valid UTF-8
+aggregates	12	4	reached: argument string with NUL
+aggregates	4	1	reached: argument time.Time
+aggregates	7	2	reached: argument uint64
+aggregates	65	21	reached: arithmetic of a select whose due errors the model's access decides
+aggregates	5	1	reached: arithmetic with a column in SET of a update, UNIQUE constraint failed
+aggregates	6	2	reached: arithmetic with a column in SET of a update, an evaluation error: s4ql: division by zero
+aggregates	4	1	reached: arithmetic with a column in SET of a update, an evaluation error: s4ql: integer overflow
+aggregates	11	3	reached: arithmetic with a column in SET of a update, no such column
+aggregates	29	9	reached: arithmetic with a column in SET of a update, no such table
+aggregates	19	6	reached: arithmetic with a column in SET of a update, not supported
+aggregates	61	20	reached: arithmetic with a column in SET of a update, ok
+aggregates	5	1	reached: arithmetic with a column in SET of a update, wrong number of arguments
+aggregates	14	4	reached: arithmetic with a column in WHERE of a delete, no such table
+aggregates	18	6	reached: arithmetic with a column in WHERE of a delete, not supported
+aggregates	33	11	reached: arithmetic with a column in WHERE of a delete, ok
+aggregates	35	11	reached: arithmetic with a column in WHERE of a select, an evaluation error: s4ql: division by zero
+aggregates	8	2	reached: arithmetic with a column in WHERE of a select, an evaluation error: s4ql: integer overflow
+aggregates	16	5	reached: arithmetic with a column in WHERE of a select, an evaluation error: s4ql: real result that is not finite
+aggregates	6	2	reached: arithmetic with a column in WHERE of a select, no such column
+aggregates	45	15	reached: arithmetic with a column in WHERE of a select, no such table
+aggregates	33	11	reached: arithmetic with a column in WHERE of a select, not supported
+aggregates	128	42	reached: arithmetic with a column in WHERE of a select, ok
+aggregates	15	5	reached: arithmetic with a column in WHERE of a select, wrong number of arguments
+aggregates	11	3	reached: arithmetic with a column in WHERE of a update, no such column
+aggregates	10	3	reached: arithmetic with a column in WHERE of a update, no such table
+aggregates	17	5	reached: arithmetic with a column in WHERE of a update, not supported
+aggregates	39	13	reached: arithmetic with a column in WHERE of a update, ok
+aggregates	3	1	reached: arithmetic with a column in WHERE of a update, wrong number of arguments
+aggregates	13	4	reached: arithmetic with a column in a subquery of a delete, not supported
+aggregates	14	4	reached: arithmetic with a column in a subquery of a select, not supported
+aggregates	8	2	reached: arithmetic with a column in a subquery of a select, ok
+aggregates	10	3	reached: arithmetic with a column in a subquery of a update, not supported
+aggregates	9	3	reached: arithmetic with a column in a subquery of a update, ok
+aggregates	4	1	reached: arithmetic without a column in SET of a update, an evaluation error: s4ql: division by zero
+aggregates	3	1	reached: arithmetic without a column in SET of a update, no such column
+aggregates	3	1	reached: arithmetic without a column in SET of a update, no such table
+aggregates	9	3	reached: arithmetic without a column in SET of a update, not supported
+aggregates	6	2	reached: arithmetic without a column in SET of a update, ok
+aggregates	9	3	reached: arithmetic without a column in WHERE of a delete, no such table
+aggregates	19	6	reached: arithmetic without a column in WHERE of a delete, ok
+aggregates	6	2	reached: arithmetic without a column in WHERE of a select, an evaluation error: s4ql: integer overflow
+aggregates	3	1	reached: arithmetic without a column in WHERE of a select, an evaluation error: s4ql: real result that is not finite
+aggregates	18	6	reached: arithmetic without a column in WHERE of a select, no such table
+aggregates	18	6	reached: arithmetic without a column in WHERE of a select, not supported
+aggregates	88	29	reached: arithmetic without a column in WHERE of a select, ok
+aggregates	8	2	reached: arithmetic without a column in WHERE of a select, wrong number of arguments
+aggregates	4	1	reached: arithmetic without a column in WHERE of a update, an evaluation error: s4ql: integer overflow
+aggregates	4	1	reached: arithmetic without a column in WHERE of a update, no such table
+aggregates	7	2	reached: arithmetic without a column in WHERE of a update, not supported
+aggregates	22	7	reached: arithmetic without a column in WHERE of a update, ok
+aggregates	9	3	reached: arithmetic without a column in a subquery of a select, no such table
+aggregates	7	2	reached: arithmetic without a column in a subquery of a select, not supported
 aggregates	3	1	reached: arithmetic without a column in a subquery of a select, ok
+aggregates	4	1	reached: arithmetic without a column in a subquery of a update, not supported
 aggregates	4	1	reached: arithmetic without a column in a subquery of a update, ok
-aggregates	13	4	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
-aggregates	6	2	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
-aggregates	18	6	reached: arithmetic: constant expression that serves a bound of the key
-aggregates	11	3	reached: arithmetic: constant expression that serves a get of one key
-aggregates	34	11	reached: arithmetic: expression compared with a plain value, ok
-aggregates	21	7	reached: arithmetic: expression compared with a subquery, ok
-aggregates	3	1	reached: arithmetic: refused a plain value compared with an expression
-aggregates	4	1	reached: arithmetic: refused a subquery compared with an expression
-aggregates	17	5	reached: arithmetic: s4ql: division by zero in WHERE
-aggregates	14	4	reached: arithmetic: s4ql: division by zero in WHERE of an expression with a column
-aggregates	3	1	reached: arithmetic: s4ql: division by zero in WHERE of an expression without a column
-aggregates	5	1	reached: arithmetic: s4ql: integer overflow in WHERE
-aggregates	4	1	reached: arithmetic: s4ql: integer overflow in WHERE of an expression with a column
-aggregates	12	4	reached: arithmetic: s4ql: real result that is not finite in WHERE
-aggregates	8	2	reached: arithmetic: s4ql: real result that is not finite in WHERE of an expression with a column
-aggregates	4	1	reached: arithmetic: s4ql: real result that is not finite in WHERE of an expression without a column
-aggregates	6	2	reached: arithmetic: update that sets a column from itself that changed rows
-aggregates	268	89	reached: changed both ways
-aggregates	45	15	reached: chosen a get
-aggregates	14	4	reached: chosen a get by a value on the left
-aggregates	6	2	reached: chosen a get of a table of several indexes
-aggregates	3	1	reached: chosen an index with 0 pinned and a range
-aggregates	8	2	reached: chosen an index with 1 pinned
-aggregates	8	2	reached: chosen an index with 2 pinned
-aggregates	3	1	reached: chosen an index with 2 pinned and a range
-aggregates	3	1	reached: chosen an index with 2 pinned and a range by a value on the left
-aggregates	38	12	reached: chosen every row
-aggregates	16	5	reached: chosen no row
-aggregates	54	18	reached: chosen the primary key with 0 pinned and a range
-aggregates	22	7	reached: chosen the primary key with 0 pinned and a range by a value on the left
-aggregates	6	2	reached: comparison with argument []uint8 ok
-aggregates	10	3	reached: comparison with argument float64 ok
-aggregates	21	7	reached: comparison with argument int64 ok
-aggregates	7	2	reached: comparison with argument string ok
-aggregates	14	4	reached: comparison with literal blob ok
-aggregates	5	1	reached: comparison with literal empty blob ok
-aggregates	3	1	reached: comparison with literal empty text ok
-aggregates	46	15	reached: comparison with literal integer ok
+aggregates	20	6	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
+aggregates	21	7	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
+aggregates	37	12	reached: arithmetic: constant expression that serves a bound of the key
+aggregates	30	10	reached: arithmetic: constant expression that serves a get of one key
+aggregates	3	1	reached: arithmetic: constant expression that serves the pins of an index
+aggregates	82	27	reached: arithmetic: expression compared with a plain value, ok
+aggregates	60	20	reached: arithmetic: expression compared with a subquery, ok
+aggregates	10	3	reached: arithmetic: refused a plain value compared with an expression
+aggregates	7	2	reached: arithmetic: refused a subquery compared with an expression
+aggregates	3	1	reached: arithmetic: refused an expression of type null compared with a TEXT or BLOB column
+aggregates	4	1	reached: arithmetic: s4ql: division by zero in SET
+aggregates	3	1	reached: arithmetic: s4ql: division by zero in SET of an expression without a column
+aggregates	40	13	reached: arithmetic: s4ql: division by zero in WHERE
+aggregates	33	11	reached: arithmetic: s4ql: division by zero in WHERE of an expression with a column
+aggregates	7	2	reached: arithmetic: s4ql: division by zero in WHERE of an expression without a column
+aggregates	15	5	reached: arithmetic: s4ql: integer overflow in WHERE
+aggregates	6	2	reached: arithmetic: s4ql: integer overflow in WHERE of an expression with a column
+aggregates	9	3	reached: arithmetic: s4ql: integer overflow in WHERE of an expression without a column
+aggregates	18	6	reached: arithmetic: s4ql: real result that is not finite in WHERE
+aggregates	13	4	reached: arithmetic: s4ql: real result that is not finite in WHERE of an expression with a column
+aggregates	5	1	reached: arithmetic: s4ql: real result that is not finite in WHERE of an expression without a column
+aggregates	5	1	reached: arithmetic: update that copies another column alone that changed rows
+aggregates	10	3	reached: arithmetic: update that sets a column from itself that changed rows
+aggregates	9	3	reached: arithmetic: update whose SET reads a column that it sets before that changed rows
+aggregates	613	204	reached: changed both ways
+aggregates	167	55	reached: chosen a get
+aggregates	38	12	reached: chosen a get by a value on the left
+aggregates	10	3	reached: chosen a get of a table of several indexes
+aggregates	5	1	reached: chosen an index with 0 pinned and a range
+aggregates	72	24	reached: chosen an index with 1 pinned
+aggregates	63	21	reached: chosen an index with 1 pinned and a range
+aggregates	4	1	reached: chosen an index with 1 pinned by a value on the left
+aggregates	4	1	reached: chosen an index with 1 pinned of a table of several indexes
+aggregates	11	3	reached: chosen an index with 2 pinned
+aggregates	5	1	reached: chosen an index with 2 pinned and a range
+aggregates	5	1	reached: chosen an index with 2 pinned and a range by a value on the left
+aggregates	88	29	reached: chosen every row
+aggregates	3	1	reached: chosen every row of a table of several indexes
+aggregates	111	37	reached: chosen no row
+aggregates	230	76	reached: chosen the primary key with 0 pinned and a range
+aggregates	37	12	reached: chosen the primary key with 0 pinned and a range by a value on the left
+aggregates	15	5	reached: comparison with argument []uint8 ok
+aggregates	4	1	reached: comparison with argument empty string ok
+aggregates	13	4	reached: comparison with argument float64 ok
+aggregates	44	14	reached: comparison with argument int64 ok
+aggregates	5	1	reached: comparison with argument nil ok
+aggregates	13	4	reached: comparison with argument string ok
+aggregates	20	6	reached: comparison with literal blob ok
+aggregates	7	2	reached: comparison with literal empty blob ok
+aggregates	7	2	reached: comparison with literal empty text ok
+aggregates	464	154	reached: comparison with literal integer ok
+aggregates	62	20	reached: comparison with literal null ok
 aggregates	4	1	reached: comparison with literal real -0.0 ok
-aggregates	31	10	reached: comparison with literal real ok
-aggregates	23	7	reached: comparison with literal text ok
-aggregates	16	5	reached: count(*): SQLite misuse of aggregate in WHERE
-aggregates	170	56	reached: count(*): by full table scan
-aggregates	19	6	reached: count(*): by index equality
-aggregates	9	3	reached: count(*): by index range
-aggregates	54	18	reached: count(*): by no-row access
-aggregates	16	5	reached: count(*): by primary key get
-aggregates	37	12	reached: count(*): by primary key range
-aggregates	91	30	reached: count(*): evaluation error
-aggregates	41	13	reached: count(*): evaluation error: division by zero
-aggregates	22	7	reached: count(*): evaluation error: integer overflow
-aggregates	10	3	reached: count(*): evaluation error: real result that is not finite
-aggregates	46	15	reached: count(*): ok through Exec
-aggregates	49	16	reached: count(*): ok with EXISTS in WHERE
-aggregates	251	83	reached: count(*): ok with alias
-aggregates	222	74	reached: count(*): ok with multiple count(*) columns
-aggregates	57	19	reached: count(*): ok with scalar subquery in WHERE
-aggregates	252	84	reached: count(*): ok without alias
-aggregates	35	11	reached: count(*): ok, 0 rows on an empty table
-aggregates	45	15	reached: count(*): ok, 0 rows with WHERE filtering all rows
-aggregates	6	2	reached: count(*): ok, all rows with WHERE
-aggregates	39	13	reached: count(*): ok, all rows without WHERE
-aggregates	6	2	reached: count(*): ok, some rows
-aggregates	33	11	reached: count(*): refused for alias in WHERE
-aggregates	32	10	reached: count(*): refused for second aggregate in WHERE
-aggregates	52	17	reached: create index already exists
-aggregates	12	4	reached: create index no such column
-aggregates	27	9	reached: create index no such table
-aggregates	14	4	reached: create index of 1 columns ok
-aggregates	121	40	reached: create index of 2 columns ok
-aggregates	16	5	reached: create index of 3 columns ok
-aggregates	64	21	reached: create index of a column of type BLOB ok
-aggregates	33	11	reached: create index of a column of type INT ok
-aggregates	53	17	reached: create index of a column of type INTEGER ok
-aggregates	68	22	reached: create index of a column of type REAL ok
-aggregates	86	28	reached: create index of a column of type TEXT ok
-aggregates	135	45	reached: create index of a column that takes NULL ok
-aggregates	98	32	reached: create index of a descending column ok
-aggregates	151	50	reached: create index ok
-aggregates	30	10	reached: create index that holds the primary key ok
-aggregates	8	2	reached: create index there is already a table named
+aggregates	43	14	reached: comparison with literal real ok
+aggregates	46	15	reached: comparison with literal text ok
+aggregates	35	11	reached: count(*): SQLite misuse of aggregate in WHERE
+aggregates	413	137	reached: count(*): by full table scan
+aggregates	98	32	reached: count(*): by index equality
+aggregates	77	25	reached: count(*): by index range
+aggregates	174	58	reached: count(*): by no-row access
+aggregates	109	36	reached: count(*): by primary key get
+aggregates	201	67	reached: count(*): by primary key range
+aggregates	283	94	reached: count(*): evaluation error
+aggregates	60	20	reached: count(*): evaluation error: division by zero
+aggregates	51	17	reached: count(*): evaluation error: integer overflow
+aggregates	141	47	reached: count(*): evaluation error: real result that is not finite
+aggregates	105	35	reached: count(*): ok through Exec
+aggregates	105	35	reached: count(*): ok with EXISTS in WHERE
+aggregates	512	170	reached: count(*): ok with alias
+aggregates	879	293	reached: count(*): ok with multiple count(*) columns
+aggregates	120	40	reached: count(*): ok with scalar subquery in WHERE
+aggregates	973	324	reached: count(*): ok without alias
+aggregates	57	19	reached: count(*): ok, 0 rows on an empty table
+aggregates	71	23	reached: count(*): ok, 0 rows with WHERE filtering all rows
+aggregates	4	1	reached: count(*): ok, all rows with WHERE
+aggregates	53	17	reached: count(*): ok, all rows without WHERE
+aggregates	10	3	reached: count(*): ok, some rows
+aggregates	68	22	reached: count(*): refused for alias in WHERE
+aggregates	41	13	reached: count(*): refused for second aggregate in WHERE
+aggregates	91	30	reached: create index already exists
+aggregates	19	6	reached: create index no such column
+aggregates	57	19	reached: create index no such table
+aggregates	25	8	reached: create index of 1 columns ok
+aggregates	310	103	reached: create index of 2 columns ok
+aggregates	20	6	reached: create index of 3 columns ok
+aggregates	100	33	reached: create index of a column of type BLOB ok
+aggregates	220	73	reached: create index of a column of type INT ok
+aggregates	105	35	reached: create index of a column of type INTEGER ok
+aggregates	129	43	reached: create index of a column of type REAL ok
+aggregates	151	50	reached: create index of a column of type TEXT ok
+aggregates	393	131	reached: create index of a column that takes NULL ok
+aggregates	183	61	reached: create index of a descending column ok
+aggregates	355	118	reached: create index ok
+aggregates	47	15	reached: create index that holds the primary key ok
+aggregates	14	4	reached: create index there is already a table named
 aggregates	3	1	reached: create table of 1 columns ok
-aggregates	177	59	reached: create table of 3 columns ok
-aggregates	119	39	reached: create table of mixed types ok
-aggregates	71	23	reached: create table of which every column outside the key takes NULL ok
-aggregates	71	23	reached: create table of which no column takes NULL ok
-aggregates	36	12	reached: create table of which some columns outside the key take NULL ok
-aggregates	59	19	reached: create table with the key at 0 ok
-aggregates	59	19	reached: create table with the key at 1 ok
-aggregates	63	21	reached: create table with the key at 2 ok
-aggregates	153	51	reached: create table with two columns of a type ok
-aggregates	16	5	reached: delete WHERE that reads a get of one key ok, rows changed
+aggregates	386	128	reached: create table of 3 columns ok
+aggregates	312	104	reached: create table of mixed types ok
+aggregates	219	73	reached: create table of which every column outside the key takes NULL ok
+aggregates	145	48	reached: create table of which no column takes NULL ok
+aggregates	88	29	reached: create table of which some columns outside the key take NULL ok
+aggregates	182	60	reached: create table with the key at 0 ok
+aggregates	139	46	reached: create table with the key at 1 ok
+aggregates	134	44	reached: create table with the key at 2 ok
+aggregates	407	135	reached: create table with two columns of a type ok
+aggregates	25	8	reached: delete WHERE that reads a get of one key ok, rows changed
 aggregates	4	1	reached: delete WHERE that reads a scan between two bounds that hold no key ok, no row found
-aggregates	3	1	reached: delete WHERE that reads a scan of every row ok, rows changed
-aggregates	3	1	reached: delete WHERE that reads no row ok, no row found
-aggregates	22	7	reached: delete that changes every row of a table with rows
-aggregates	30	10	reached: delete that changes no row of a table with rows
-aggregates	15	5	reached: delete that changes some rows of a table
-aggregates	42	14	reached: delete with WHERE ok, no row found
-aggregates	24	8	reached: delete with WHERE ok, rows changed
-aggregates	5	1	reached: delete with a subquery through Exec ok
-aggregates	19	6	reached: delete with a value on the left ok, no row found
-aggregates	7	2	reached: delete with a value on the left ok, rows changed
-aggregates	4	1	reached: delete with arguments that s4ql refuses wrong number of arguments
-aggregates	8	2	reached: delete without WHERE ok, no row found
-aggregates	13	4	reached: delete without WHERE ok, rows changed
-aggregates	39	13	reached: drop index no such index
-aggregates	31	10	reached: drop index ok
-aggregates	3	1	reached: exact constant errors: a select or a statement with a subquery whose constant fails, due and given
-aggregates	191	63	reached: exact write errors: an update or a delete judged by the rules of order
-aggregates	12	4	reached: exact write errors: the first failure by the rules of order, due and given
-aggregates	9	3	reached: insert into BLOB UNIQUE constraint failed
-aggregates	4	1	reached: insert into BLOB a value of another type
-aggregates	125	41	reached: insert into BLOB ok
-aggregates	4	1	reached: insert into INT UNIQUE constraint failed
-aggregates	20	6	reached: insert into INT a value of another type
-aggregates	127	42	reached: insert into INT ok
-aggregates	14	4	reached: insert into INTEGER a value of another type
-aggregates	153	51	reached: insert into INTEGER ok
-aggregates	7	2	reached: insert into REAL UNIQUE constraint failed
-aggregates	6	2	reached: insert into REAL a value of another type
-aggregates	170	56	reached: insert into REAL ok
-aggregates	8	2	reached: insert into TEXT UNIQUE constraint failed
-aggregates	17	5	reached: insert into TEXT a value of another type
-aggregates	215	71	reached: insert into TEXT ok
-aggregates	3	1	reached: insert of NULL beside a value of another type NOT NULL constraint failed
-aggregates	7	2	reached: insert of NULL beside a value of another type a value of another type
-aggregates	11	3	reached: insert that leaves out a column that takes NULL NOT NULL constraint failed
-aggregates	4	1	reached: insert that leaves out a column that takes NULL UNIQUE constraint failed
-aggregates	11	3	reached: insert that leaves out a column that takes NULL a value of another type
-aggregates	162	54	reached: insert that leaves out a column that takes NULL ok
-aggregates	7	2	reached: insert with NULL in a column that does not take it: NOT NULL constraint failed
-aggregates	6	2	reached: insert with NULL in the key: NOT NULL constraint failed
-aggregates	6	2	reached: insert with a column that the table does not have: has no column named
-aggregates	17	5	reached: insert with a column without a value: NOT NULL constraint failed
-aggregates	9	3	reached: insert with a list in another order NOT NULL constraint failed
-aggregates	12	4	reached: insert with a list in another order UNIQUE constraint failed
-aggregates	22	7	reached: insert with a list in another order a value of another type
-aggregates	242	80	reached: insert with a list in another order ok
-aggregates	293	97	reached: insert with a list in the order of the table ok
-aggregates	31	10	reached: insert with a value of another type in another column: a value of another type
-aggregates	23	7	reached: insert with a value of another type in the key: a value of another type
-aggregates	28	9	reached: insert with the wrong number of values:  values for 
-aggregates	13	4	reached: insert with the wrong number of values: values were supplied
-aggregates	4	1	reached: insert with two faults: NOT NULL constraint failed
-aggregates	7	2	reached: insert with two faults: a value of another type
-aggregates	255	85	reached: insert without a list ok
-aggregates	10	3	reached: listed: EXISTS failed before any row
-aggregates	62	20	reached: listed: EXISTS gave 0
-aggregates	60	20	reached: listed: EXISTS gave 1
-aggregates	160	53	reached: listed: a failure at the first row
-aggregates	8	2	reached: listed: a literal or an argument too long
-aggregates	40	13	reached: listed: a scalar subquery failed before any row
-aggregates	80	26	reached: listed: no row
-aggregates	728	242	reached: listed: rows
-aggregates	321	107	reached: literal blob
-aggregates	40	13	reached: literal empty blob
-aggregates	37	12	reached: literal empty text
-aggregates	653	217	reached: literal integer
-aggregates	275	91	reached: literal null
-aggregates	389	129	reached: literal real
-aggregates	33	11	reached: literal real -0.0
-aggregates	407	135	reached: literal text
-aggregates	21	7	reached: long value
-aggregates	229	76	reached: path backward
-aggregates	223	74	reached: path forward
-aggregates	41	13	reached: path of an index of a descending column
-aggregates	67	22	reached: path of an index that holds every column
-aggregates	39	13	reached: path of an index with 0 pinned
-aggregates	4	1	reached: path of an index with 0 pinned and a range
-aggregates	18	6	reached: path of an index with 1 pinned
-aggregates	8	2	reached: path of an index with 2 pinned
-aggregates	4	1	reached: path of an index with 2 pinned and a range
-aggregates	4	1	reached: path of an index with 2 pinned and a range of a WHERE with a value on the left
-aggregates	214	71	reached: path of every row
-aggregates	59	19	reached: path of the primary key with 0 pinned and a range
-aggregates	22	7	reached: path of the primary key with 0 pinned and a range of a WHERE with a value on the left
-aggregates	76	25	reached: path of the primary key with 1 pinned
-aggregates	28	9	reached: path that reads no row
-aggregates	9	3	reached: path with a pin of NULL
+aggregates	8	2	reached: delete WHERE that reads a scan of every row ok, rows changed
+aggregates	9	3	reached: delete WHERE that reads a scan to an upper bound ok, rows changed
+aggregates	10	3	reached: delete WHERE that reads no row ok, no row found
+aggregates	3	1	reached: delete WHERE with a value of another type a value of another type
+aggregates	3	1	reached: delete WHERE with contradicting conditions ok, no row found
+aggregates	47	15	reached: delete that changes every row of a table with rows
+aggregates	65	21	reached: delete that changes no row of a table with rows
+aggregates	153	51	reached: delete that changes some rows of a table
+aggregates	3	1	reached: delete whose subquery reads what it changes, of one row
+aggregates	6	2	reached: delete with WHERE no such column
+aggregates	102	34	reached: delete with WHERE ok, no row found
+aggregates	172	57	reached: delete with WHERE ok, rows changed
+aggregates	10	3	reached: delete with a subquery through Exec ok
+aggregates	46	15	reached: delete with a value on the left ok, no row found
+aggregates	20	6	reached: delete with a value on the left ok, rows changed
+aggregates	12	4	reached: delete with arguments that s4ql refuses wrong number of arguments
+aggregates	17	5	reached: delete without WHERE ok, no row found
+aggregates	28	9	reached: delete without WHERE ok, rows changed
+aggregates	86	28	reached: drop index no such index
+aggregates	49	16	reached: drop index ok
+aggregates	7	2	reached: exact constant errors: a select or a statement with a subquery whose constant fails, due and given
+aggregates	4	1	reached: exact write errors: a text without a column too long, due and given
+aggregates	952	317	reached: exact write errors: an update or a delete judged by the rules of order
+aggregates	3	1	reached: exact write errors: loose, a record that may be too long
+aggregates	28	9	reached: exact write errors: the first failure by the rules of order, due and given
+aggregates	6	2	reached: insert into BLOB UNIQUE constraint failed
+aggregates	58	19	reached: insert into BLOB a value of another type
+aggregates	189	63	reached: insert into BLOB ok
+aggregates	5	1	reached: insert into INT UNIQUE constraint failed
+aggregates	31	10	reached: insert into INT a value of another type
+aggregates	681	227	reached: insert into INT ok
+aggregates	9	3	reached: insert into INTEGER UNIQUE constraint failed
+aggregates	13	4	reached: insert into INTEGER a value of another type
+aggregates	343	114	reached: insert into INTEGER ok
+aggregates	15	5	reached: insert into REAL UNIQUE constraint failed
+aggregates	22	7	reached: insert into REAL a value of another type
+aggregates	321	107	reached: insert into REAL ok
+aggregates	11	3	reached: insert into TEXT UNIQUE constraint failed
+aggregates	36	12	reached: insert into TEXT a value of another type
+aggregates	376	125	reached: insert into TEXT ok
+aggregates	7	2	reached: insert into TEXT string or blob too big
+aggregates	9	3	reached: insert of NULL beside a value of another type NOT NULL constraint failed
+aggregates	35	11	reached: insert of NULL beside a value of another type a value of another type
+aggregates	23	7	reached: insert that leaves out a column that takes NULL NOT NULL constraint failed
+aggregates	5	1	reached: insert that leaves out a column that takes NULL UNIQUE constraint failed
+aggregates	23	7	reached: insert that leaves out a column that takes NULL a value of another type
+aggregates	329	109	reached: insert that leaves out a column that takes NULL ok
+aggregates	29	9	reached: insert with NULL in a column that does not take it: NOT NULL constraint failed
+aggregates	14	4	reached: insert with NULL in the key: NOT NULL constraint failed
+aggregates	18	6	reached: insert with a column that the table does not have: has no column named
+aggregates	41	13	reached: insert with a column without a value: NOT NULL constraint failed
+aggregates	31	10	reached: insert with a list in another order NOT NULL constraint failed
+aggregates	15	5	reached: insert with a list in another order UNIQUE constraint failed
+aggregates	42	14	reached: insert with a list in another order a value of another type
+aggregates	469	156	reached: insert with a list in another order ok
+aggregates	545	181	reached: insert with a list in the order of the table ok
+aggregates	69	23	reached: insert with a value of another type in another column: a value of another type
+aggregates	79	26	reached: insert with a value of another type in the key: a value of another type
+aggregates	46	15	reached: insert with the wrong number of values:  values for 
+aggregates	20	6	reached: insert with the wrong number of values: values were supplied
+aggregates	10	3	reached: insert with two faults: NOT NULL constraint failed
+aggregates	12	4	reached: insert with two faults: a value of another type
+aggregates	896	298	reached: insert without a list ok
+aggregates	14	4	reached: listed: EXISTS failed before any row
+aggregates	136	45	reached: listed: EXISTS gave 0
+aggregates	126	42	reached: listed: EXISTS gave 1
+aggregates	266	88	reached: listed: a failure at the first row
+aggregates	26	8	reached: listed: a literal or an argument too long
+aggregates	90	30	reached: listed: a scalar subquery failed before any row
+aggregates	170	56	reached: listed: no row
+aggregates	2634	878	reached: listed: rows
+aggregates	567	189	reached: literal blob
+aggregates	75	25	reached: literal empty blob
+aggregates	61	20	reached: literal empty text
+aggregates	2807	935	reached: literal integer
+aggregates	813	271	reached: literal null
+aggregates	1101	367	reached: literal real
+aggregates	53	17	reached: literal real -0.0
+aggregates	814	271	reached: literal text
+aggregates	34	11	reached: long value
+aggregates	503	167	reached: path backward
+aggregates	485	161	reached: path forward
+aggregates	66	22	reached: path of an index of a descending column
+aggregates	109	36	reached: path of an index that holds every column
+aggregates	88	29	reached: path of an index with 0 pinned
+aggregates	6	2	reached: path of an index with 0 pinned and a range
+aggregates	22	7	reached: path of an index with 1 pinned
+aggregates	11	3	reached: path of an index with 2 pinned
+aggregates	3	1	reached: path of an index with 2 pinned and a range
+aggregates	3	1	reached: path of an index with 2 pinned and a range of a WHERE with a value on the left
+aggregates	483	161	reached: path of every row
+aggregates	127	42	reached: path of the primary key with 0 pinned and a range
+aggregates	46	15	reached: path of the primary key with 0 pinned and a range of a WHERE with a value on the left
+aggregates	167	55	reached: path of the primary key with 1 pinned
+aggregates	78	26	reached: path that reads no row
+aggregates	11	3	reached: path with a pin of NULL
 aggregates	3	1	reached: path with a range on a descending column
-aggregates	121	40	reached: plan of the cache checked
-aggregates	142	47	reached: read both ways
-aggregates	50	16	reached: replay of indexes into an empty cache
-aggregates	50	16	reached: restart with indexes in the cache
-aggregates	274	91	reached: select * of 3 columns ok
-aggregates	75	25	reached: select * with NULL ok
-aggregates	33	11	reached: select of a name twice ok
-aggregates	21	7	reached: select of names in another order ok
-aggregates	56	18	reached: select of names ok
-aggregates	6	2	reached: select of names with NULL ok
-aggregates	762	254	reached: select read by the access that the model chooses
-aggregates	4	1	reached: select with a subquery through Query ok
-aggregates	31	10	reached: select with a value on the left ok, no row found
-aggregates	53	17	reached: select with a value on the left ok, rows found
-aggregates	311	103	reached: select with arithmetic read by the access that the model chooses
-aggregates	4	1	reached: select with randomblob in WHERE: a value of another type
-aggregates	8	2	reached: select with randomblob in WHERE: ok, with rows
-aggregates	7	2	reached: select with randomblob in WHERE: ok, without a row
-aggregates	17	5	reached: select without ORDER BY whose rows came in the order of the key of its access
-aggregates	8	2	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
-aggregates	6	2	reached: subquery of the table of the statement in a delete
-aggregates	4	1	reached: subquery of the table of the statement in a select
-aggregates	3	1	reached: subquery of the table of the statement in a update
-aggregates	3	1	reached: subquery that finds no row in a delete
-aggregates	16	5	reached: subquery whose value was NULL
-aggregates	23	7	reached: subquery whose value was that of its one row
-aggregates	3	1	reached: subquery with a parameter in it
+aggregates	247	82	reached: plan of the cache checked
+aggregates	297	99	reached: read both ways
+aggregates	140	46	reached: replay of indexes into an empty cache
+aggregates	148	49	reached: restart with indexes in the cache
+aggregates	572	190	reached: select * of 3 columns ok
+aggregates	385	128	reached: select * with NULL ok
+aggregates	73	24	reached: select of a name twice ok
+aggregates	46	15	reached: select of names in another order ok
+aggregates	241	80	reached: select of names ok
+aggregates	18	6	reached: select of names with NULL ok
+aggregates	3171	1057	reached: select read by the access that the model chooses
+aggregates	6	2	reached: select with a subquery through Query ok
+aggregates	63	21	reached: select with a value on the left ok, no row found
+aggregates	93	31	reached: select with a value on the left ok, rows found
+aggregates	604	201	reached: select with arithmetic read by the access that the model chooses
+aggregates	10	3	reached: select with randomblob in WHERE: a value of another type
+aggregates	4	1	reached: select with randomblob in WHERE: evaluation error: length of randomblob that is NULL or below 1
+aggregates	15	5	reached: select with randomblob in WHERE: ok, with rows
+aggregates	10	3	reached: select with randomblob in WHERE: ok, without a row
+aggregates	31	10	reached: select without ORDER BY whose rows came in the order of the key of its access
+aggregates	24	8	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+aggregates	11	3	reached: subquery of the table of the statement in a delete
+aggregates	6	2	reached: subquery of the table of the statement in a select
+aggregates	9	3	reached: subquery of the table of the statement in a update
+aggregates	5	1	reached: subquery on the left of = in a delete
+aggregates	7	2	reached: subquery on the left of = in a update
+aggregates	5	1	reached: subquery that finds no row in a delete
+aggregates	3	1	reached: subquery that finds no row in a select
+aggregates	4	1	reached: subquery that finds no row in a update
+aggregates	4	1	reached: subquery that finds one row in a delete
+aggregates	3	1	reached: subquery that finds one row in a update
+aggregates	4	1	reached: subquery that gave ErrSubqueryRows
+aggregates	55	18	reached: subquery whose value was NULL
+aggregates	47	15	reached: subquery whose value was that of its one row
+aggregates	3	1	reached: subquery with LIMIT 0
+aggregates	4	1	reached: subquery with LIMIT ?
+aggregates	5	1	reached: subquery with a parameter before it
+aggregates	9	3	reached: subquery with a parameter in it
 aggregates	3	1	reached: text with a column in SET of a update, no such column
-aggregates	3	1	reached: text with a column in SET of a update, ok
-aggregates	4	1	reached: text with a column in WHERE of a delete, not supported
-aggregates	6	2	reached: text with a column in WHERE of a delete, ok
-aggregates	4	1	reached: text with a column in WHERE of a select, no such column
-aggregates	11	3	reached: text with a column in WHERE of a select, no such table
-aggregates	8	2	reached: text with a column in WHERE of a select, not supported
-aggregates	30	10	reached: text with a column in WHERE of a select, ok
-aggregates	6	2	reached: text with a column in WHERE of a select, string or blob too big
-aggregates	3	1	reached: text with a column in WHERE of a select, wrong number of arguments
-aggregates	3	1	reached: text with a column in WHERE of a update, no such column
-aggregates	3	1	reached: text with a column in WHERE of a update, not supported
-aggregates	12	4	reached: text with a column in WHERE of a update, ok
-aggregates	3	1	reached: text with a column in a subquery of a select, ok
-aggregates	4	1	reached: text with a column in a subquery of a update, ok
-aggregates	140	46	reached: text with aggregate that s4ql does not support
-aggregates	60	20	reached: text with random that s4ql does not support
-aggregates	3	1	reached: text without a column in SET of a update, no such column
-aggregates	5	1	reached: text without a column in SET of a update, no such table
-aggregates	10	3	reached: text without a column in SET of a update, not supported
-aggregates	14	4	reached: text without a column in SET of a update, ok
-aggregates	3	1	reached: text without a column in WHERE of a delete, no such table
-aggregates	12	4	reached: text without a column in WHERE of a delete, ok
-aggregates	4	1	reached: text without a column in WHERE of a select, no such table
-aggregates	10	3	reached: text without a column in WHERE of a select, not supported
-aggregates	51	17	reached: text without a column in WHERE of a select, ok
-aggregates	4	1	reached: text without a column in WHERE of a select, string or blob too big
-aggregates	5	1	reached: text without a column in WHERE of a select, wrong number of arguments
-aggregates	3	1	reached: text without a column in WHERE of a update, no such column
-aggregates	4	1	reached: text without a column in WHERE of a update, not supported
-aggregates	12	4	reached: text without a column in WHERE of a update, ok
-aggregates	4	1	reached: text without a column in a subquery of a update, ok
-aggregates	20	6	reached: text: a blob in hex, ok
-aggregates	10	3	reached: text: a text that is not ASCII in a text, ok
-aggregates	5	1	reached: text: constant text that serves a bound of the key
+aggregates	3	1	reached: text with a column in SET of a update, no such table
+aggregates	8	2	reached: text with a column in SET of a update, not supported
+aggregates	11	3	reached: text with a column in SET of a update, ok
+aggregates	3	1	reached: text with a column in SET of a update, string or blob too big
+aggregates	4	1	reached: text with a column in WHERE of a delete, no such column
+aggregates	8	2	reached: text with a column in WHERE of a delete, not supported
+aggregates	12	4	reached: text with a column in WHERE of a delete, ok
+aggregates	13	4	reached: text with a column in WHERE of a select, no such column
+aggregates	20	6	reached: text with a column in WHERE of a select, no such table
+aggregates	35	11	reached: text with a column in WHERE of a select, not supported
+aggregates	54	18	reached: text with a column in WHERE of a select, ok
+aggregates	7	2	reached: text with a column in WHERE of a select, string or blob too big
+aggregates	9	3	reached: text with a column in WHERE of a select, wrong number of arguments
+aggregates	5	1	reached: text with a column in WHERE of a update, no such column
+aggregates	9	3	reached: text with a column in WHERE of a update, no such table
+aggregates	8	2	reached: text with a column in WHERE of a update, not supported
+aggregates	30	10	reached: text with a column in WHERE of a update, ok
+aggregates	4	1	reached: text with a column in WHERE of a update, string or blob too big
+aggregates	4	1	reached: text with a column in WHERE of a update, wrong number of arguments
+aggregates	4	1	reached: text with a column in a subquery of a select, ok
+aggregates	5	1	reached: text with a column in a subquery of a update, ok
+aggregates	299	99	reached: text with aggregate that s4ql does not support
+aggregates	145	48	reached: text with random that s4ql does not support
+aggregates	7	2	reached: text without a column in SET of a update, no such column
+aggregates	7	2	reached: text without a column in SET of a update, no such table
+aggregates	22	7	reached: text without a column in SET of a update, not supported
+aggregates	29	9	reached: text without a column in SET of a update, ok
+aggregates	3	1	reached: text without a column in WHERE of a delete, no such column
+aggregates	6	2	reached: text without a column in WHERE of a delete, no such table
+aggregates	6	2	reached: text without a column in WHERE of a delete, not supported
+aggregates	22	7	reached: text without a column in WHERE of a delete, ok
+aggregates	12	4	reached: text without a column in WHERE of a select, no such column
+aggregates	28	9	reached: text without a column in WHERE of a select, no such table
+aggregates	25	8	reached: text without a column in WHERE of a select, not supported
+aggregates	91	30	reached: text without a column in WHERE of a select, ok
+aggregates	7	2	reached: text without a column in WHERE of a select, string or blob too big
+aggregates	13	4	reached: text without a column in WHERE of a select, wrong number of arguments
+aggregates	8	2	reached: text without a column in WHERE of a update, no such column
+aggregates	5	1	reached: text without a column in WHERE of a update, no such table
+aggregates	20	6	reached: text without a column in WHERE of a update, not supported
+aggregates	29	9	reached: text without a column in WHERE of a update, ok
+aggregates	5	1	reached: text without a column in WHERE of a update, string or blob too big
+aggregates	6	2	reached: text without a column in a subquery of a update, ok
+aggregates	8	2	reached: text: NULL as an argument in a text, ok
+aggregates	31	10	reached: text: a blob in hex, ok
+aggregates	19	6	reached: text: a text that is not ASCII in a text, ok
+aggregates	6	2	reached: text: constant text that serves a bound of an index
+aggregates	12	4	reached: text: constant text that serves a bound of the key
 aggregates	16	5	reached: text: constant text that serves a get of one key
-aggregates	4	1	reached: text: refused a column of a number in hex
-aggregates	28	9	reached: text: text beside arithmetic in one statement, ok
-aggregates	23	7	reached: text: the empty text in a text, ok
-aggregates	31	10	reached: text: the key compared with a text, ok
-aggregates	5	1	reached: update WHERE that reads a get of one key ok, rows changed
-aggregates	3	1	reached: update WHERE that reads a scan to an upper bound ok, rows changed
-aggregates	19	6	reached: update that changes every row of a table with rows
-aggregates	21	7	reached: update that changes no row of a table with rows
-aggregates	11	3	reached: update that changes some rows of a table
+aggregates	9	3	reached: text: refused a column of a number in a concatenation
+aggregates	8	2	reached: text: refused a column of a number in hex
+aggregates	3	1	reached: text: refused a subquery of another type compared with text
+aggregates	4	1	reached: text: refused text compared with a column of a number or a blob
+aggregates	4	1	reached: text: refused text set for a column of a number or a blob
+aggregates	71	23	reached: text: text beside arithmetic in one statement, ok
+aggregates	37	12	reached: text: the empty text in a text, ok
+aggregates	69	23	reached: text: the key compared with a text, ok
+aggregates	11	3	reached: update WHERE that reads a get of one key ok, rows changed
+aggregates	3	1	reached: update WHERE that reads a scan of every row ok, rows changed
+aggregates	13	4	reached: update WHERE that reads no row ok, no row found
+aggregates	5	1	reached: update WHERE with a value of another type a value of another type
+aggregates	34	11	reached: update that changes every row of a table with rows
+aggregates	61	20	reached: update that changes no row of a table with rows
+aggregates	139	46	reached: update that changes some rows of a table
+aggregates	5	1	reached: update with WHERE NOT NULL constraint failed
 aggregates	4	1	reached: update with WHERE no such column
-aggregates	26	8	reached: update with WHERE ok, no row found
-aggregates	15	5	reached: update with WHERE ok, rows changed
-aggregates	3	1	reached: update with a literal longer than the length limit in SET
-aggregates	16	5	reached: update with a value on the left ok, no row found
+aggregates	95	31	reached: update with WHERE ok, no row found
+aggregates	143	47	reached: update with WHERE ok, rows changed
+aggregates	4	1	reached: update with a subquery through Exec not supported
+aggregates	6	2	reached: update with a subquery through Exec ok
+aggregates	52	17	reached: update with a value on the left ok, no row found
 aggregates	7	2	reached: update with a value on the left ok, rows changed
-aggregates	4	1	reached: update with arguments that s4ql refuses not supported
-aggregates	3	1	reached: update with arguments that s4ql refuses wrong number of arguments
-aggregates	4	1	reached: update with randomblob in SET: a value of another type
-aggregates	11	3	reached: update with randomblob in SET: ok, without a row
-aggregates	3	1	reached: update without WHERE UNIQUE constraint failed
-aggregates	3	1	reached: update without WHERE ok, no row found
-aggregates	15	5	reached: update without WHERE ok, rows changed
-aggregates	3	1	reached: value on the left compared with NULL finds no row
+aggregates	7	2	reached: update with arguments that s4ql refuses not supported
+aggregates	12	4	reached: update with arguments that s4ql refuses wrong number of arguments
+aggregates	9	3	reached: update with randomblob in SET: a value of another type
+aggregates	3	1	reached: update with randomblob in SET: evaluation error: length of randomblob that is NULL or below 1
+aggregates	22	7	reached: update with randomblob in SET: ok, without a row
+aggregates	6	2	reached: update without WHERE UNIQUE constraint failed
+aggregates	10	3	reached: update without WHERE ok, no row found
+aggregates	30	10	reached: update without WHERE ok, rows changed
+aggregates	4	1	reached: value on the left NOT NULL constraint failed
+aggregates	12	4	reached: value on the left compared with NULL finds no row
 aggregates	4	1	reached: value on the left of != a value of another type
-aggregates	8	2	reached: value on the left of != finds rows
+aggregates	14	4	reached: value on the left of != finds no row
+aggregates	16	5	reached: value on the left of != finds rows
+aggregates	3	1	reached: value on the left of != wrong number of arguments
 aggregates	4	1	reached: value on the left of < a value of another type
-aggregates	17	5	reached: value on the left of < finds no row
-aggregates	6	2	reached: value on the left of < finds rows
-aggregates	3	1	reached: value on the left of < wrong number of arguments
-aggregates	9	3	reached: value on the left of <= finds no row
-aggregates	15	5	reached: value on the left of <= finds rows
-aggregates	4	1	reached: value on the left of <= wrong number of arguments
-aggregates	7	2	reached: value on the left of = a value of another type
-aggregates	32	10	reached: value on the left of = finds no row
-aggregates	22	7	reached: value on the left of = finds rows
-aggregates	6	2	reached: value on the left of = no such column
-aggregates	4	1	reached: value on the left of = not supported
-aggregates	5	1	reached: value on the left of = wrong number of arguments
-aggregates	4	1	reached: value on the left of > a value of another type
-aggregates	9	3	reached: value on the left of > finds no row
-aggregates	12	4	reached: value on the left of > finds rows
-aggregates	3	1	reached: value on the left of > no such column
-aggregates	9	3	reached: value on the left of >= finds no row
-aggregates	11	3	reached: value on the left of >= finds rows
-aggregates	3	1	reached: value on the left of >= wrong number of arguments
-aggregates	12	4	select no such column
-aggregates	22	7	select wrong number of arguments
+aggregates	22	7	reached: value on the left of < finds no row
+aggregates	17	5	reached: value on the left of < finds rows
+aggregates	6	2	reached: value on the left of < wrong number of arguments
+aggregates	8	2	reached: value on the left of <= a value of another type
+aggregates	26	8	reached: value on the left of <= finds no row
+aggregates	19	6	reached: value on the left of <= finds rows
+aggregates	5	1	reached: value on the left of <= no such column
+aggregates	3	1	reached: value on the left of <= wrong number of arguments
+aggregates	18	6	reached: value on the left of = a value of another type
+aggregates	77	25	reached: value on the left of = finds no row
+aggregates	38	12	reached: value on the left of = finds rows
+aggregates	7	2	reached: value on the left of = no such column
+aggregates	5	1	reached: value on the left of = not supported
+aggregates	8	2	reached: value on the left of = wrong number of arguments
+aggregates	9	3	reached: value on the left of > a value of another type
+aggregates	31	10	reached: value on the left of > finds no row
+aggregates	20	6	reached: value on the left of > finds rows
+aggregates	7	2	reached: value on the left of > no such column
+aggregates	5	1	reached: value on the left of > wrong number of arguments
+aggregates	5	1	reached: value on the left of >= a value of another type
+aggregates	22	7	reached: value on the left of >= finds no row
+aggregates	23	7	reached: value on the left of >= finds rows
+aggregates	4	1	reached: value on the left of >= wrong number of arguments
+aggregates	8	2	reached: value on the left string or blob too big
+aggregates	24	8	select no such column
+aggregates	59	19	select wrong number of arguments

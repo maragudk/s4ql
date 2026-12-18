@@ -77,6 +77,12 @@ The generated checks run `stmttest.Sequence` by profile since 2026-11-21: `TestD
   - `aggSubqueryNullZero`: integer aggregate scalar subquery returns `0` in place of `NULL` (311/1,000; 311 own).
 - **Nightly sharding.** Split `simulation-engine` in `.github/workflows/nightly.yml` from 3 shards to 6 (`shard: [1, 2, 3, 4, 5, 6]`) to accommodate 91 total planted bugs comfortably under the 150-minute per-shard timeout.
 
+## `sum`, `avg`, and signed zero (2026-12-18)
+
+Only the `aggregates` profile changed. Its digest is now `2278823a040af468`. The generator can choose `sum` and `avg` in random expressions. One sequence in three opens with six rows and an index that reverses their order. The opening exercises order-sensitive sums, `min` and `max` of `r * 0.0`, and subqueries in `select`, `update`, and `delete`.
+
+The checks count cases where an integer sum overflows, an aggregate skips NULLs, reversing the input changes the bits of a real sum, or opposite signs of zero tie for an extremum. They also count queries that read the transaction's own writes.
+
 ## Open
 
 - **Open: the rows with a least number of 1.** Fourteen kinds of `TestDifferential` are reached three to five times by the profile that reaches them most, among them "WHERE with a column that the table does not have under IS NULL or IS NOT NULL, alone no such column" (4 times, by the profile of the values on the left). They hold, since the runs are a function of their seeds, and a change of the generator of their area can take one below three, which the recount then names. More sequences of the profile, or a statement of the generator that aims at the kind, raises one.

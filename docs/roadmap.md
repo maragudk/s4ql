@@ -152,7 +152,7 @@ A milestone is a goal that several pieces of work lead to. It helps to choose wh
 - Grouping and joining get operators of s4ql's own, in Go, on top of the ordered scans and the lookups by key that the cache gives. Sorting stays an ordered scan of the cache. Agreed by Markus on 2026-11-24.
 - An operator that holds rows has a limit on its memory; see [Limits of the core](#limits-of-the-core).
 
-**Planned next** are the generated checks and planted bugs of `sum` and `avg`, then `group by` with `having` in [aggregates](todo/aggregates.md).
+The generated checks now cover `sum` and `avg`. **Planned next** is `group by` with `having` in [aggregates](todo/aggregates.md).
 
 **Undecided:** which shapes come, and in which order. Among them are the forms of `join`, `distinct`, `offset`, `in (select ...)`, lookups by the elements of `in` of a list, `union`, `and` as a value, and `or`, `not`, and parentheses in a `where`.
 

@@ -2,6 +2,7 @@ package stmttest
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +13,24 @@ import (
 )
 
 func TestAggregates(t *testing.T) {
+	t.Run("should distinguish reversed totals and a tied zero from a losing zero", func(t *testing.T) {
+		st, err := stmt.Check("select sum(i), avg(j), min(r * 0.0), max(r * 0.0) from t")
+		is.NotError(t, err)
+		results := st.(*stmt.Select).Results
+		rows := [][]any{
+			{int64(-1), int64(math.MaxInt64), 0.0, 0.0},
+			{int64(1), int64(1), math.Copysign(0, -1), math.Copysign(0, -1)},
+			{int64(math.MaxInt64), int64(-1), -1.0, -1.0},
+		}
+		kinds, err := NumericKinds(results, rows, Access{Full: true}, false, nil)
+		is.NotError(t, err)
+		for _, kind := range []string{"sum fits but reverse overflows", "avg continues after integer overflow", "max tied signed zeros"} {
+			is.True(t, slices.Contains(kinds, "aggregates: "+kind), kind)
+		}
+		is.True(t, !slices.Contains(kinds, "aggregates: min tied signed zeros"))
+		is.True(t, !slices.Contains(kinds, "aggregates: avg after own writes"))
+	})
+
 	t.Run("should replace only aggregate subqueries and their arguments", func(t *testing.T) {
 		src := "update t set i = ? where i < (select sum(k + ?) from t where i = ?) and k != ? /* ? */ and (select avg(?) from u) < r"
 		s, err := stmt.Check(src)

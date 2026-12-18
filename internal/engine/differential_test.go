@@ -4645,8 +4645,10 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Mixed:
 		n *= 5
 	case stmttest.Changes, stmttest.Indexes, stmttest.Exists, stmttest.ValueFirst, stmttest.Order, stmttest.Returning, stmttest.Subquery, stmttest.Arithmetic, stmttest.Several, stmttest.TextFunctions,
-		stmttest.Upserts, stmttest.SelectList, stmttest.Computed, stmttest.Aggregates:
+		stmttest.Upserts, stmttest.SelectList, stmttest.Computed:
 		n *= 2
+	case stmttest.Aggregates:
+		n *= 5
 	}
 	return uint64(n)
 }

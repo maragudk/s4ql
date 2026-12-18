@@ -1937,6 +1937,155 @@ func AggregateKinds(results []stmt.ResultColumn, matched, total int64, hasWhere 
 	return kinds
 }
 
+// NumericKinds classifies the arguments of a compared aggregate result.
+// Ask SQLite about the opposite order too, using the exact values read by
+// the ordered walk. The integer check uses an unbounded running total.
+func NumericKinds(results []stmt.ResultColumn, perRow [][]any, access Access, wrote bool, query func(string, []any) ([]string, error)) ([]string, error) {
+	var kinds []string
+	add := func(name string) {
+		k := "aggregates: " + name
+		if !slices.Contains(kinds, k) {
+			kinds = append(kinds, k)
+		}
+	}
+	calls, _, _, _, _ := AggregateCalls(results)
+	for col, c := range calls {
+		fn := c.Aggregate.String()
+		if c.Aggregate == stmt.AggSum || c.Aggregate == stmt.AggAvg {
+			add(fn + " by " + AggregateAccessKind(access))
+			if wrote {
+				add(fn + " after own writes")
+			}
+		}
+		var ints []int64
+		var reals []any
+		var pos, neg bool
+		for _, row := range perRow {
+			switch v := row[col].(type) {
+			case int64:
+				ints = append(ints, v)
+			case float64:
+				reals = append(reals, v)
+				if v == 0 {
+					if math.Signbit(v) {
+						neg = true
+					} else {
+						pos = true
+					}
+				}
+			}
+		}
+		switch c.Aggregate {
+		case stmt.AggMin, stmt.AggMax:
+			if pos && neg && c.Arg.HasColumn() {
+				winner := true
+				for _, v := range reals {
+					if c.Aggregate == stmt.AggMin && v.(float64) < 0 || c.Aggregate == stmt.AggMax && v.(float64) > 0 {
+						winner = false
+					}
+				}
+				if winner {
+					add(fn + " tied signed zeros")
+				}
+			}
+		case stmt.AggAvg:
+			if runningOverflow(ints) {
+				add("avg continues after integer overflow")
+			}
+		case stmt.AggSum:
+			slices.Reverse(ints)
+			if runningOverflow(ints) {
+				add("sum fits but reverse overflows")
+			}
+			if len(reals) > 2 {
+				var rows []string
+				for i := range reals {
+					rows = append(rows, fmt.Sprintf("(%d, ?)", i))
+				}
+				sql := "with inputs(k,v) as (values " + strings.Join(rows, ",") + ") select sum(v) from (select v from inputs order by k "
+				f, err := query(sql+"asc limit -1)", reals)
+				if err != nil {
+					return nil, err
+				}
+				b, err := query(sql+"desc limit -1)", reals)
+				if err != nil {
+					return nil, err
+				}
+				if len(f) != 1 || len(b) != 1 {
+					return nil, fmt.Errorf("sum in two orders gave %v and %v", f, b)
+				}
+				if f[0] != b[0] && !strings.Contains(b[0], "Inf") {
+					add("sum real bits differ in reverse")
+				}
+			}
+		}
+	}
+	for _, r := range results {
+		if r.Value.Expression.Kind == stmt.ExprAggregate {
+			continue
+		}
+		terms, _, _, _, _ := AggregateCalls([]stmt.ResultColumn{r})
+		for _, c := range terms {
+			if c.Aggregate == stmt.AggSum {
+				add("expression over sum")
+			}
+		}
+	}
+	return kinds, nil
+}
+
+func runningOverflow(values []int64) bool {
+	var total, term big.Int
+	for _, v := range values {
+		total.Add(&total, term.SetInt64(v))
+		if !total.IsInt64() {
+			return true
+		}
+	}
+	return false
+}
+
+// NumericSubqueryKinds names the numeric aggregates of a compared statement.
+func NumericSubqueryKinds(s stmt.Statement, wrote bool) []string {
+	var kind string
+	switch s.(type) {
+	case *stmt.Select:
+		kind = "SELECT"
+	case *stmt.Update:
+		kind = "UPDATE"
+	case *stmt.Delete:
+		kind = "DELETE"
+	default:
+		return nil
+	}
+	_, subs := whereOf(s)
+	var kinds []string
+	for _, q := range subs {
+		calls, _, _, _, _ := AggregateCalls(q.Results)
+		for _, c := range calls {
+			if c.Aggregate != stmt.AggSum && c.Aggregate != stmt.AggAvg {
+				continue
+			}
+			prefix := "aggregates: " + c.Aggregate.String() + " subquery "
+			if !slices.Contains(kinds, prefix+"in "+kind) {
+				kinds = append(kinds, prefix+"in "+kind)
+				if wrote {
+					kinds = append(kinds, prefix+"after own writes")
+				}
+			}
+		}
+	}
+	return kinds
+}
+
+// AggregateFailureKind names a compared error from finalization.
+func AggregateFailureKind(f Failure) string {
+	if f.Kind == expr.ErrOverflow {
+		return "aggregates: sum integer overflow"
+	}
+	return "aggregates: " + f.Aggregate.String() + " non-finite result"
+}
+
 // AggregateSubqueryUsesIndex reports whether the outer access a used a secondary index in indexes
 // via a pin or range bound that an aggregate scalar subquery condition in s's WHERE can supply
 // (excluding non-indexable operators such as != and columns already pinned by another equality

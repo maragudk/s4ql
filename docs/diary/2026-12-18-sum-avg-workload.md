@@ -87,3 +87,47 @@ Read /internal/engine/selectlist_test.go beside /internal/sqlite/crosscheck/driv
 ### Future work
 
 Count the new kinds and increase the aggregate sample to retain the old floors.
+
+## Step 3: Count outcomes after comparison
+
+**Author:** sum-avg-workload
+
+### Prompt Context
+
+**Verbatim prompt:** “Required kinds, chosen from the code's branches and counted only where an answer was read and compared”
+
+**Interpretation:** Measure the arguments and results of completed comparisons in each generated check.
+
+**Inferred intent:** Make the test fail if order-sensitive inputs stop reaching a branch.
+
+### What I did
+
+I added 37 kinds in TestDifferential and four more for transactions in the other checks. NumericKinds asks SQLite for the sum in the opposite order and checks integer running totals with math/big. The aggregate samples now take 200 differential sequences, 400 transaction sequences, 360 driver sequences, and 24 default and 100 hammer seeds. I kept the old floors and the rows of the other profiles.
+
+### Why
+
+The larger sample keeps the previous functions covered alongside the new ones. The old sample reached several extrema too rarely.
+
+### What worked
+
+The four recounts passed. The driver found 42 real sums whose bits changed in reverse. The simulation found three. The new focused tests passed 50 runs under the race detector.
+
+### What didn't work
+
+`S4QL_RECOUNT=1 go test -count=1 -timeout 30m -run '^(TestDifferential|TestConn_differential|TestSimulation)$' ./internal/engine/` gave `no run reaches "aggregates: sum fits but reverse overflows", which is required, three times`. Raising the hammer sample from 65 to 100 reached it four times. The ordered access assertion initially also applied to EXISTS with a failing constant in its WHERE. I restored the EXISTS walk and ran 1,000 differential sequences of aggregates.
+
+### What I learned
+
+A successful run of the driver can move a selectlist failure from the first row to a later row. I kept both of its old rows.
+
+### What was tricky
+
+A tie between opposite signs of zero only counts when zero wins.
+
+### What warrants review
+
+Compare each .kinds floor with the .tsv rows of the aggregate profile, and the simulation environment totals with their cells.
+
+### Future work
+
+Plant faults and measure their effect on the nightly.

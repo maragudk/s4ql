@@ -707,6 +707,9 @@ func (p *pair) reachAggregateSubqueryWrite(s stmt.Statement, empty, usedIndex bo
 	default:
 		return
 	}
+	for _, k := range stmttest.NumericSubqueryKinds(s, p.inTx && !p.readOnly && p.wrote) {
+		p.count(k)
+	}
 	if empty {
 		p.count("aggregates: subquery with empty inner result")
 	}

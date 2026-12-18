@@ -8054,8 +8054,10 @@ func generatedOf(p *stmttest.Profile) uint64 {
 		return 80
 	case stmttest.Upserts:
 		return 60
-	case stmttest.SelectList, stmttest.Aggregates:
+	case stmttest.SelectList:
 		return 120
+	case stmttest.Aggregates:
+		return 360
 	}
 	return 13
 }

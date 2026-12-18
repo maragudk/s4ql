@@ -1019,6 +1019,9 @@ func (p *pair) listedSelect(src string, c call, orig stmt.Statement, f *stmt.Sel
 					if !gaveFailure(r, at, *fail) || len(r.before) > 0 {
 						return fmt.Sprintf("aggregate finalization requires %v", fail)
 					}
+					if !isExecCall(c) {
+						p.y.reached(stmttest.AggregateFailureKind(*fail))
+					}
 					return ""
 				}
 			}
@@ -1064,6 +1067,12 @@ func (p *pair) listedSelect(src string, c call, orig stmt.Statement, f *stmt.Sel
 								exprs, exprArgs = append(exprs, et), append(exprArgs, eb...)
 							}
 							perRow = rawRows(tb, o, "select "+strings.Join(exprs, ", ")+from+passing+read, slices.Concat(exprArgs, passingArgs)...)
+						}
+						_, inTxNow := o.(inTx)
+						numeric, err := stmttest.NumericKinds(f.Results, perRow, a, p.tx != nil && (inTxNow || p.pinned) && !p.tx.readOnly && p.tx.written, walk)
+						is.NotError(tb, err)
+						for _, k := range numeric {
+							p.y.reached(k)
 						}
 						for _, k := range stmttest.AggregateKinds(f.Results, matched, total, hasWhere, perRow) {
 							p.y.reached(k)
@@ -1403,6 +1412,10 @@ func (p *pair) reachAggregateSubquery(s stmt.Statement, outerAccess stmttest.Acc
 		p.y.reached("aggregates: subquery in DELETE")
 	default:
 		return
+	}
+	_, inTxNow := o.(inTx)
+	for _, k := range stmttest.NumericSubqueryKinds(s, p.tx != nil && (inTxNow || p.pinned) && !p.tx.readOnly && p.tx.written) {
+		p.y.reached(k)
 	}
 	if aggSubEmpty {
 		p.y.reached("aggregates: subquery with empty inner result")

@@ -382,3 +382,45 @@
 15	aggregates: ok in a write transaction after its own writes
 7	aggregates: subquery in a write transaction after its own writes
 3	aggregates: refused for competing subquery errors in WHERE
+# Sums, averages, and real expressions in extrema, after comparison.
+23	aggregates: sum integer
+18	aggregates: sum real
+8	aggregates: sum with NULL left out
+9	aggregates: sum all NULL
+73	aggregates: sum no rows
+2	aggregates: sum non-finite result
+63	aggregates: sum by full table scan
+12	aggregates: sum by primary key get
+16	aggregates: sum by primary key range
+2	aggregates: sum by index equality
+3	aggregates: sum by index range
+22	aggregates: sum by no-row access
+16	aggregates: sum subquery in SELECT
+7	aggregates: sum subquery in UPDATE
+3	aggregates: sum subquery in DELETE
+17	aggregates: sum after own writes
+5	aggregates: sum subquery after own writes
+27	aggregates: avg integer
+20	aggregates: avg real
+10	aggregates: avg with NULL left out
+7	aggregates: avg all NULL
+62	aggregates: avg no rows
+2	aggregates: avg non-finite result
+62	aggregates: avg by full table scan
+10	aggregates: avg by primary key get
+16	aggregates: avg by primary key range
+4	aggregates: avg by index equality
+2	aggregates: avg by index range
+17	aggregates: avg by no-row access
+6	aggregates: avg subquery in SELECT
+3	aggregates: avg subquery in UPDATE
+2	aggregates: avg subquery in DELETE
+13	aggregates: avg after own writes
+2	aggregates: avg subquery after own writes
+7	aggregates: sum integer overflow
+1	aggregates: sum fits but reverse overflows
+4	aggregates: avg continues after integer overflow
+1	aggregates: sum real bits differ in reverse
+2	aggregates: min tied signed zeros
+3	aggregates: max tied signed zeros
+57	aggregates: expression over sum
