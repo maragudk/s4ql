@@ -400,7 +400,7 @@ func (q *Sequence) aggregateArg(r Rand, table stmt.Name, shape []stmt.Column, ag
 	switch k := r.IntN(n); {
 	case k < 7:
 		// A bare column of any class of shape, preferring nullable columns half the time so
-		// count(x), min(x), max(x), sum(x), and avg(x) regularly see NULL alongside non-NULL values.
+		// count(x), min(x), and max(x) regularly see NULL alongside non-NULL values.
 		var nullable []stmt.Column
 		for _, c := range shape {
 			if !c.PrimaryKey && !c.NotNull {

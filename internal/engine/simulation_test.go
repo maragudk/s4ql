@@ -3213,8 +3213,9 @@ func (r *run) listedInfo(o *oracle, a *attempt, s stmt.Statement, readOnly bool)
 		y["reached: refused by the rules"]++
 		return "", false, false, false
 	}
-	if a.partial {
-		// A query whose rows were not read to their end is judged by its refusal alone.
+	if a.partial && (!a.write || !hasAggregateSubquery(s)) {
+		// Unread results need no row comparison. A write still needs its
+		// aggregate scalars checked before replay uses them.
 		return "", false, false, false
 	}
 	if _, isSelect := s.(*stmt.Select); readOnly && !isSelect {
@@ -4787,7 +4788,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"sumWrap", hammerWorkload, "hammer", stmttest.Aggregates, []string{"aggregate finalization requires 1/1: integer overflow", "and by the rules it fails, 1/1: integer overflow"}},
 		{"sumFinalOverflow", hammerWorkload, "hammer", stmttest.Aggregates, []string{"aggregate finalization requires 1/1: integer overflow", "and by the rules it fails, 1/1: integer overflow"}},
 		// A truncated average or a divisor including NULL changes a real result.
-		{"avgInteger", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules [real "}},
+		// In seed 26867 truncating the divisor to zero makes 1.0 / avg(x) fail.
+		{"avgInteger", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules [real ", `gives evaluation error ("s4ql: division by zero in / (at offset `}},
 		{"avgCountsNull", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules [real "}},
 		// The zero also makes division by an empty sum fail (seed 2163).
 		{"sumEmptyZero", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules [null]", `gives evaluation error ("s4ql: division by zero in / (at offset `}},
@@ -4804,8 +4806,6 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"countOutsideTx":       "aggregate query in a write transaction: ",
 		"aggSubqueryOutsideTx": "aggregate subquery in a write transaction: ",
 	}
-	// The statement in a violation may be quoted, with escaped whitespace and quotes.
-	aggNameRe := regexp.MustCompile(`(?i)(?:\b|")(?:count|min|max|sum|avg)(?:\\?")?(?:\s|\\[nrtf]|/\*[^*]*\*/|--[^\n\\]*(?:\n|\\n))*\(`)
 	shard := testshard.Get(t)
 	for i, b := range bugs {
 		if !shard.Holds(i) {
@@ -4852,6 +4852,36 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The statement in a violation may be quoted, with escaped whitespace and quotes.
+var aggNameRe = regexp.MustCompile(`(?i)(?:\b|"|\\[nrtf])(?:count|min|max|sum|avg)(?:\\?")?(?:\s|\\[nrtf]|/\*[^*]*\*/|--[^\n\\]*(?:\n|\\n))*\(`)
+
+func TestAggregateName(t *testing.T) {
+	for _, text := range []string{`select\nsum(i)`, `select \"aVg\"/* c */\t(i)`, "select MAX -- c\n(i)"} {
+		is.True(t, aggNameRe.MatchString(text), text)
+	}
+	is.True(t, !aggNameRe.MatchString("select checksum(i)"))
+}
+
+func TestRun_listed(t *testing.T) {
+	t.Run("should check an aggregate scalar even when RETURNING is closed unread", func(t *testing.T) {
+		o := newOracle(t)
+		defer o.close()
+		is.Equal(t, "", o.run(t, "create table t (k int primary key) strict, without rowid").err)
+		is.Equal(t, "", o.run(t, "insert into t values (1)").err)
+		i := newMemoryInstance(t)
+		defer i.close()
+		r := &run{t: t, engines: map[string]*engine.Engine{"n/0": i.e}, events: map[string]int{}}
+		a := &attempt{node: "n", src: "delete from t where k = (select sum(k) from t) returning k",
+			query: true, write: true, partial: true, state: succeeded, subqueries: values([]any{int64(2)})}
+		s, err := stmt.Check(a.src)
+		is.NotError(t, err)
+		why := r.listed(o, a, s, false)
+		is.True(t, strings.Contains(why, "the engine computes 2 for subquery 1, and the rules [1]"), why)
+		a.subqueries = values([]any{int64(1)})
+		is.Equal(t, "", r.listed(o, a, s, false))
+	})
 }
 
 func TestDueRefusal(t *testing.T) {

@@ -425,28 +425,28 @@ func (p *pair) listedWriteWalk(s, flat stmt.Statement, terms []stmt.Term, key st
 }
 
 // listedOpenWrite checks the rules of [pair.listedRun], [pair.listedOutcome], and [pair.listedWrite]
-// for a write with EXISTS and RETURNING whose [callQueryOpen] returned a first row r, before SQLite
-// runs it. It gives what is wrong, or "".
-func (p *pair) listedOpenWrite(src string, s stmt.Statement, args []any, r outcome, o runner) string {
+// for a write with subqueries and RETURNING whose [callQueryOpen] returned a first row r, before SQLite
+// runs it. It gives the checked terms for replay or what is wrong.
+func (p *pair) listedOpenWrite(src string, s stmt.Statement, args []any, r outcome, o runner) ([]stmt.Term, string) {
 	tb := p.tb
 	tb.Helper()
 	bound := boundArgs(args)
 	if want, refusals := p.listedPrepare(src, s, bound, o); want != "" {
 		if len(refusals) > 0 {
-			return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and the rules refuse it with one of %q", src, args, r, refusals)
+			return nil, fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and the rules refuse it with one of %q", src, args, r, refusals)
 		}
-		return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and the pinned build of SQLite gives %q when it prepares the text", src, args, r, want)
+		return nil, fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and the pinned build of SQLite gives %q when it prepares the text", src, args, r, want)
 	}
 	if refusals := p.listedRefusals(src, s, bound, o); len(refusals) > 0 {
-		return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and the rules refuse it with one of %q", src, args, r, refusals)
+		return nil, fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and the rules refuse it with one of %q", src, args, r, refusals)
 	}
 	if p.tx != nil && p.tx.readOnly {
-		return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v in a read-only transaction", src, args, r)
+		return nil, fmt.Sprintf("%q with the arguments %#v: s4ql gives %v in a read-only transaction", src, args, r)
 	}
 	f, err := stmttest.ConstantFailure(s, bound, defaultLengthLimit, p.walkQuery(o))
 	is.NotError(tb, err)
 	if f != nil {
-		return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and by the rules of order an expression without a column fails first, %v", src, args, r, f)
+		return nil, fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and by the rules of order an expression without a column fails first, %v", src, args, r, f)
 	}
 	subs := subqueriesIn(s)
 	terms := make([]stmt.Term, len(subs))
@@ -455,24 +455,24 @@ func (p *pair) listedOpenWrite(src string, s stmt.Statement, args []any, r outco
 			if q.HasAggregate() {
 				term, f, _, _ := p.listedAggregateSubquery(q, bound, o)
 				if f != nil {
-					return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and by the rules of order subquery %v fails first, %v", src, args, r, j+1, f)
+					return nil, fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and by the rules of order subquery %v fails first, %v", src, args, r, j+1, f)
 				}
 				terms[j] = term
 				continue
 			}
 			term, many, known := p.scalarOf(q, bound, o)
 			if !known {
-				return fmt.Sprintf("%q with the arguments %#v: SQLite does not give the rows of subquery %v alone", src, args, j+1)
+				return nil, fmt.Sprintf("%q with the arguments %#v: SQLite does not give the rows of subquery %v alone", src, args, j+1)
 			}
 			if many {
-				return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and by the rules subquery %v fails first, as it finds two rows", src, args, r, j+1)
+				return nil, fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and by the rules subquery %v fails first, as it finds two rows", src, args, r, j+1)
 			}
 			terms[j] = term
 			continue
 		}
 		found, f := p.listedExists(q, bound, o)
 		if f != nil {
-			return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and by the rules of order subquery %v fails first, %v", src, args, r, j+1, f)
+			return nil, fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and by the rules of order subquery %v fails first, %v", src, args, r, j+1, f)
 		}
 		terms[j] = stmt.Term{Value: stmt.Integer(map[bool]int64{false: 0, true: 1}[found])}
 	}
@@ -480,13 +480,13 @@ func (p *pair) listedOpenWrite(src string, s stmt.Statement, args []any, r outco
 	flat := stmttest.Flatten(s, terms, key)
 	walked, err := p.listedWriteWalk(s, flat, terms, key, bound, o)
 	if errors.Is(err, stmttest.ErrNoAccess) {
-		return fmt.Sprintf("%q with the arguments %#v: the rules choose no access for its WHERE", src, args)
+		return nil, fmt.Sprintf("%q with the arguments %#v: the rules choose no access for its WHERE", src, args)
 	}
 	is.NotError(tb, err)
 	if walked.First != nil {
-		return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and by the rules of order %v was due", src, args, r, walked.First)
+		return nil, fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and by the rules of order %v was due", src, args, r, walked.First)
 	}
-	return ""
+	return terms, ""
 }
 
 // listedOutcome judges the outcome r of a run of the call c of the text src, the statement s, with
@@ -553,6 +553,13 @@ func (p *pair) listedOutcome(src string, c call, s stmt.Statement, args, raw []a
 				if f != nil {
 					if !gaveFailure(r, before, *f) {
 						return fmt.Sprintf("by the rules of order subquery %v fails first, %v", j+1, f)
+					}
+					if !origIsSelect && f.Op == stmt.ExprAggregate && f.Kind == expr.ErrOverflow {
+						// The failed write sets changes() to zero. Replaying the
+						// original SQL might skip or reorder the aggregate.
+						table, _ := tableWhere(s)
+						_, err := o.ExecContext(tb.Context(), "delete from "+stmttest.Quote(table.Value)+" where 0")
+						is.NotError(tb, err)
 					}
 					p.y.reached("listed: a scalar subquery failed before any row")
 					if f.Kind != expr.ErrTooLong {
@@ -642,7 +649,7 @@ func gaveFailure(r outcome, stage string, f stmttest.Failure) bool {
 		return false
 	}
 	if f.Op == stmt.ExprAggregate {
-		return r.err == f.String()
+		return len(r.before) == 0 && r.err == f.String()
 	}
 	if f.Kind == expr.ErrTooLong {
 		return strings.HasSuffix(r.err, "string or blob too big")
@@ -1307,6 +1314,21 @@ func (p *pair) execChanges(r outcome, o runner) string {
 	return ""
 }
 
+// listedWriteSQL binds the aggregate results checked in scan order for replay.
+func listedWriteSQL(src string, s stmt.Statement, args, raw []any, terms []stmt.Term) (string, []any) {
+	first := firstStatement(src)
+	if hasAggregateSubquery(s) {
+		vals := make([]any, len(terms))
+		for j, q := range subqueriesIn(s) {
+			if q.HasAggregate() {
+				vals[j] = stmttest.BoundValue(terms[j], args)
+			}
+		}
+		return stmttest.AggregateWrite(first, s, raw, vals)
+	}
+	return first, raw
+}
+
 // listedWrite judges the run r, of the call c of src, of the update or the delete s, flat without
 // subqueries, whose subqueries give terms, as [stmttest.Flatten] takes them with the key, with the
 // arguments args as SQLite binds them, and raw as the call gave them, on o, by s4ql's rules of order,
@@ -1362,16 +1384,7 @@ func (p *pair) listedWrite(src string, c call, s, flat stmt.Statement, terms []s
 	case callStmtQuery:
 		single = callPrepareQuery
 	}
-	first := firstStatement(src)
-	if hasAggregateSubquery(s) {
-		vals := make([]any, len(terms))
-		for j, q := range subqueriesIn(s) {
-			if q.HasAggregate() {
-				vals[j] = stmttest.BoundValue(terms[j], args)
-			}
-		}
-		first, raw = stmttest.AggregateWrite(first, s, raw, vals)
-	}
+	first, raw := listedWriteSQL(src, s, args, raw, terms)
 	var w outcome
 	if returns(s) {
 		w = execByQuery(tb, o, single, first, [][]any{raw})
@@ -1438,6 +1451,50 @@ func (p *pair) reachAggregateSubquery(s stmt.Statement, outerAccess stmttest.Acc
 }
 
 func TestPair_selectList(t *testing.T) {
+	for _, src := range []string{
+		"select sum(i) from t",
+		"select k from t where k < (select sum(i) from t)",
+		"delete from t where k < (select sum(i) from t) returning k",
+	} {
+		t.Run("should keep the aggregate order when leaving rows open for "+src, func(t *testing.T) {
+			p := newPair(t, newWorld(t), true, tally{})
+			defer p.close()
+			for _, setup := range []string{
+				"create table t (k int primary key, j int, i int, a text, b text, c text) strict, without rowid",
+				"create index by_j on t (j, i)",
+				"insert into t(k,j,i) values (1,1,9223372036854775807)",
+				"insert into t(k,j,i) values (2,3,-1)",
+				"insert into t(k,j,i) values (3,2,1)",
+			} {
+				_, failure := p.step(setup, callExec, false)
+				is.Equal(t, "", failure, setup)
+			}
+			_, failure := p.step("", callBegin, false)
+			is.Equal(t, "", failure)
+			got, failure := p.step(src, callQueryOpen, false)
+			is.Equal(t, "", failure, src)
+			is.Equal(t, "", got.failed, src)
+			is.Equal(t, "", p.closeRows())
+			_, failure = p.step("", callRollback, false)
+			is.Equal(t, "", failure)
+		})
+	}
+
+	t.Run("should compare changes after a write whose aggregate subquery overflows", func(t *testing.T) {
+		p := newPair(t, newWorld(t), true, tally{})
+		defer p.close()
+		for _, src := range []string{
+			"create table t (k int primary key) strict, without rowid",
+			"insert into t values (1)",
+			"insert into t values (2)",
+			"delete from t where k = (select sum(9223372036854775807) from t)",
+			"select sum(k) from t",
+		} {
+			_, failure := p.step(src, callExec, false)
+			is.Equal(t, "", failure, src)
+		}
+	})
+
 	t.Run("should read metadata without stepping a limited query with an aggregate subquery", func(t *testing.T) {
 		p := newPair(t, newWorld(t), false, tally{})
 		defer p.close()

@@ -878,6 +878,9 @@ func (p *pair) scalarSubqueryTooBig(c stmttest.Call, j int, q stmt.Select, args 
 // [stmttest.ErrSubqueryRows], that error at the offset of f.
 func gaveListed(got answer, f stmttest.Failure) bool {
 	if f.Op == stmt.ExprAggregate {
+		if len(got.before) != 0 {
+			return false
+		}
 		if f.Kind == expr.ErrOverflow {
 			return got.err == f.String()
 		}
@@ -1241,7 +1244,7 @@ func (p *pair) listedRows(c stmttest.Call, orig stmt.Statement, f *stmt.Select, 
 		fail, err := stmttest.AggregateFailure(f.Results, args, input, passingArgs, p.walkQuery(nil))
 		is.NotError(t, err)
 		if fail != nil {
-			if !gaveListed(a, *fail) || len(a.before) > 0 {
+			if !gaveListed(a, *fail) {
 				return fmt.Sprintf("aggregate finalization requires %v", fail)
 			}
 			if c.Query && !other {
@@ -1525,6 +1528,13 @@ func TestPair_selectList(t *testing.T) {
 			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
 		}
 		is.Equal(t, "1/1: integer overflow", p.last.err)
+		c := stmttest.Call{Src: "select k from t where k = (select sum(i) from t)", Query: true, Supported: true}
+		is.Equal(t, "", p.step(c), c.Src)
+		s, err := stmt.Check(c.Src)
+		is.NotError(t, err)
+		wrong := p.last
+		wrong.before = []string{"1"}
+		is.True(t, p.listedOutcome(c, s, nil, wrong, nil, false) != "", c.Src)
 		for _, list := range []string{"sum(i), avg(r)", "avg(r), sum(i)", "sum(r), sum(i)", "sum(i), sum(1 / (k - 3))"} {
 			c := stmttest.Call{Src: "select " + list + " from t", Query: true, Supported: true}
 			is.Equal(t, "", p.step(c), c.Src)

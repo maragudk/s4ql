@@ -1721,7 +1721,8 @@ type transaction struct {
 	// sRows and oRows are the rows that [callQueryOpen] left open, or nil, opened is the text of their
 	// query, and sFirst and oFirst are the first row of each, which is read, as [firstRow] gives it.
 	// sFirstRow and sFirstScan are s4ql's first row and its scan, as [typedRow] gives them, where
-	// [pair.openRows] read it.
+	// [pair.openRows] read it. For an aggregate select or scalar aggregate subquery,
+	// oRows stays nil and the ordered comparison supplies the expected rows.
 	sRows, oRows           *sql.Rows
 	opened, sFirst, oFirst string
 	sFirstRow, sFirstScan  string
@@ -1998,8 +1999,9 @@ func (p *pair) changedRows(st stmt.Statement, runOut outcome, o runner) bool {
 	return false
 }
 
-// openRows runs the query src, with args, again in the open transaction on both sides, reads the
-// first row of each, and leaves the rows open for the next call. compared is s4ql's outcome of the
+// openRows runs the query src with args again in the open transaction, reads the
+// first row, and leaves the rows open for the next call. For an aggregate or
+// aggregate subquery it reuses the ordered comparison instead of reopening SQLite. compared is s4ql's outcome of the
 // query, which was compared with SQLite's before, so its rows are the rows that SQLite gives. The
 // two first rows need not be the same row, since each side reads in an order of its own: both sides
 // must have a first row or neither, and s4ql's, with its scan, must be one of the rows of compared.
@@ -2028,14 +2030,28 @@ func (p *pair) openRows(src string, args []any, compared outcome) string {
 		t.sRows = nil
 		return p.reopened(src, args, err, "with their first row")
 	}
-	t.oRows, err = t.o.QueryContext(tb.Context(), firstStatement(src), args...)
-	is.NotError(tb, err)
-	want, wanted := firstRow(tb, t.oRows)
+	var want string
+	var wanted bool
+	st, _ := stmt.Check(src)
+	if sel, ok := st.(*stmt.Select); ok && (sel.HasAggregate() || hasAggregateSubquery(sel)) {
+		// The ordered comparison already established whether there is a row.
+		// Stepping SQLite's original text can change or overflow a sum.
+		// [pair.closeRows] checks the reopened result with [pair.listedRun].
+		if pairs := compared.pairs(); len(pairs) > 0 {
+			want, wanted = pairs[0], true
+		}
+	} else {
+		t.oRows, err = t.o.QueryContext(tb.Context(), firstStatement(src), args...)
+		is.NotError(tb, err)
+		want, wanted = firstRow(tb, t.oRows)
+	}
 	t.opened, t.sFirst, t.oFirst, t.sFirstRow, t.sFirstScan = src, got, want, row, scan
 	if !found || !wanted {
 		// database/sql closes rows whose Next found no row.
 		is.NotError(tb, t.sRows.Close())
-		is.NotError(tb, t.oRows.Close())
+		if t.oRows != nil {
+			is.NotError(tb, t.oRows.Close())
+		}
 		t.sRows, t.oRows = nil, nil
 		if found != wanted {
 			return fmt.Sprintf("%q: s4ql's rows that are left open have a first row: %v, %v, and SQLite's: %v, %v", src, found, got, wanted, want)
@@ -2106,10 +2122,17 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 		}
 		return got, failure
 	}
+	firstSQL, replay := firstStatement(src), runs
 	if st, _ := stmt.Check(src); st != nil {
 		var failure string
 		if listedStatement(st) {
-			failure = p.listedOpenWrite(src, st, runs[0], got, o)
+			var terms []stmt.Term
+			terms, failure = p.listedOpenWrite(src, st, runs[0], got, o)
+			if failure == "" && hasAggregateSubquery(st) {
+				var raw []any
+				firstSQL, raw = listedWriteSQL(src, st, boundArgs(runs[0]), runs[0], terms)
+				replay = [][]any{raw}
+			}
 		} else if failure = p.dueRefusal(src, st, runs[0], got, o); failure == "" {
 			failure = p.dueSubqueryRows(src, st, runs[0], got, o)
 		}
@@ -2119,7 +2142,7 @@ func (p *pair) openWrite(src string, supported bool, runs [][]any, s, o runner, 
 		}
 	}
 	p.y.compared()
-	want := run(tb, o, callQueryOpen, firstStatement(src), runs, mattnText)
+	want := run(tb, o, callQueryOpen, firstSQL, replay, mattnText)
 	all := want.pairs()
 	t.sRows, t.oRows, t.opened, t.openedArgs, t.sFirst, t.oFirst = rows, nil, src, runs[0], first, first
 	p.note(src, got, o)
@@ -2209,10 +2232,10 @@ func (p *pair) closeRows() string {
 		listed.rows, listed.scans = append(listed.rows, row), append(listed.scans, scan)
 	}
 	sErr := t.sRows.Err()
-	write := t.oRows == nil
+	write := t.oAll != nil
 	if write {
 		want = t.oAll
-	} else {
+	} else if t.oRows != nil {
 		for t.oRows.Next() {
 			want = append(want, pairText(typedRow(tb, t.oRows)))
 		}
@@ -2415,7 +2438,7 @@ func (p *pair) end(c call) (outcome, string) {
 	if t == nil {
 		return got, ""
 	}
-	if t.sRows != nil && t.oRows == nil {
+	if t.sRows != nil && t.oAll != nil {
 		// The rows of RETURNING of a write, of which only the first was compared: the rest, and the
 		// table after the statement, before the end of the transaction.
 		if failure := p.closeRows(); failure != "" {
@@ -7311,7 +7334,7 @@ func TestPair(t *testing.T) {
 			} {
 				st, err := stmt.Check(tc.src)
 				is.NotError(t, err, tc.src)
-				failure := pNeg.listedOpenWrite(tc.src, st, tc.args, bogusRow, pNeg.o)
+				_, failure := pNeg.listedOpenWrite(tc.src, st, tc.args, bogusRow, pNeg.o)
 				is.True(t, strings.Contains(failure, tc.want), tc.src+": "+failure)
 			}
 		})

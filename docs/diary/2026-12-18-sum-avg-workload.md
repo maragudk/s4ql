@@ -237,3 +237,56 @@ Check the indices in /internal/engine/simulation_test.go against the modulo rule
 ### Future work
 
 Check the CI run of the branch for the actual Linux timings.
+
+## Step 6: Check the whole branch and close replay gaps
+
+**Author:** sum-avg-workload, second builder
+
+### Prompt Context
+
+**Verbatim prompt:** “Fix what matters, with a test that fails before the fix.”
+
+**Interpretation:** Give all reviewers the same branch diff and the six replay pairs. Check whether each reported gap can affect a comparison.
+
+**Inferred intent:** A successful comparison should establish the same answer even for open rows and failed writes.
+
+### What I did
+
+I supplied the diff of the whole branch against main and the six replay pairs. Automatic approval review refused the command to send the diff to Claude Opus and Gemini. Both CLIs passed preflight, but neither review started. Three OpenAI reviewers, including the two substitutes, read the diff. All three confirmed the six replay symptoms.
+
+I checked the scalar values of an aggregate write even if the caller did not finish reading its rows. I rejected rows before a scalar aggregate failure. In /internal/sqlite/crosscheck/drivercheck I used the ordered comparison for the presence of a row when reopening a query. An open write now binds the same checked scalars as an ordinary write. For an overflowing write the driver check sets SQLite's change count to zero with a delete that matches no rows.
+
+### Why
+
+An unchecked engine value substituted into a replay could make SQLite change the same wrong rows. Asking SQLite for the first row again in its own order could make a valid sum fail. A later Exec of a select can expose an incorrect change count on a pinned connection.
+
+### What worked
+
+The focused regressions passed 50 runs under the race detector. The three open-row tests use a covering index that puts 1 before -1 after MaxInt64. The primary key order puts -1 first, so the sum fits.
+
+The complete package run passed with the three bucket-dependent packages run under -short. After the fixes the SQLite crosscheck, the 400-sequence differential run (1,502.717 seconds), the 100-seed clean simulation (940.822 seconds), and 1,000 seeds per aggregate bug all passed. All controls passed. Checking unread writes caught 12 more cases across six faults. The final eight new subtests took 1,689.36 seconds in total, with at most 437.19 extra seconds on any one shard. The six shards still fit.
+
+### What didn't work
+
+- `go test -count=1 -run '^TestRun_listed$' ./internal/engine/` gave `Not true`. The simulation accepted a sum of 2 over one row of 1 after RETURNING closed unread.
+- `go test -count=1 -run '^TestPair_selectList$/should_check_the_first_aggregate_failure' ./internal/engine/` gave `Not true` for `select k from t where k = (select sum(i) from t)`. It accepted an answer with a row before the subquery failed.
+- In /internal/sqlite/crosscheck, `go test -count=1 -run '^TestPair_selectList$/should_keep_the_aggregate_order' ./drivercheck` gave `Expected nil error, but got "integer overflow"` for both reads and `query failed with 1/1: integer overflow` for the delete. `go test -count=1 -run '^TestPair_selectList$/should_compare_changes' ./drivercheck` gave `SQLite counts 1 changes and the last insert id 0` after the failed delete.
+- `go test -count=1 -run '^TestAggregateName$' ./internal/engine/` gave `Not true` for `select\nsum(i)`. A printed newline can precede the function name, too.
+- `make lint` gave `internal/engine/sum.go:90:6: QF1001: could apply De Morgan's law (staticcheck)`. I named the condition for a plain sum and lint passed.
+- The 1,000-seed run of avgInteger stopped at `seed 26867 finds the bug by another violation`. I had missed the division error among the diagnostic results. `go test -count=1 -run '^TestSimulation$' -v ./internal/engine/ -replay 26867 -workload hammer -bug avgInteger` gave `s4ql: division by zero in / (at offset 22)` for 1.0 divided by the truncated average. The clean replay passed.
+
+### What I learned
+
+Two independent comparisons can still share a wrong input. Each checked scalar has to come from a completed ordered walk before it can stand in for the subquery in a write.
+
+### What was tricky
+
+The driver used a missing SQLite cursor as a marker for RETURNING. A select judged in a specified order now has no second SQLite cursor either. The saved RETURNING rows distinguish the write.
+
+### What warrants review
+
+The eight new faults took 392.34 seconds locally under the race detector with other tests running. Adding that time and the 13.45-second sample increase to CI's previous 767.746 seconds gives about 19 minutes 34 seconds against 20 minutes. The estimate mixes machines and loads and leaves little margin. The sanitizer splits the extra faults across two invocations. Their local race times were 305 and 88 seconds respectively.
+
+### Future work
+
+The lead still needs the two external reviews and the actual Linux timings.

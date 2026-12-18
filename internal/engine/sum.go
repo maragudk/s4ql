@@ -85,9 +85,10 @@ func (s *sum) result(term aggInput, b *bugs) (*s4qlpb.Value, error) {
 	r := float64(s.integer)
 	if s.approx {
 		r = s.total
-		// SQLite discards a non-finite correction when the sum overflows.
 		// The planted bug: discard the rounding correction of a real sum.
-		if !(b.sumPlain && term.agg == stmt.AggSum) && !math.IsInf(s.correction, 0) && !math.IsNaN(s.correction) {
+		plain := b.sumPlain && term.agg == stmt.AggSum
+		// SQLite discards a non-finite correction when the sum overflows.
+		if !plain && !math.IsInf(s.correction, 0) && !math.IsNaN(s.correction) {
 			r += s.correction
 		}
 	}

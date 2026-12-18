@@ -1824,21 +1824,21 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `countNoEmptyRow` | 981 of 1,000, 977 of them by its own violation, "and the rules, in their order" | none, a bug of `count(*)` | 0 |
 | `countOutsideTx` | 639 of 1,000, 285 of them by its own violation, "and the rules, in their order" | none, a bug of `count(*)` | 0 |
 | `countBackward` | 962 of 1,000, each by its own violation, "the engine ran an aggregate query backward" | none, a bug of `count(*)` | 0 |
-| `countArgCountsNull` | 240 of 1,000, 204 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
+| `countArgCountsNull` | 241 of 1,000, 204 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
 | `minTakesNull` | 225 of 1,000, 150 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
-| `maxByLength` | 147 of 1,000, 62 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
+| `maxByLength` | 148 of 1,000, 62 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
 | `maxDropLast` | 519 of 1,000, 318 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
-| `aggNoCopyWinner` | 600 of 1,000, 347 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
+| `aggNoCopyWinner` | 601 of 1,000, 347 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
 | `aggExprFromFirst` | 662 of 1,000, 576 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
 | `aggSubqueryOutsideTx` | 202 of 1,000, 134 of them by its own violation, "the engine computes " | none, a bug of aggregates | 0 |
-| `aggSubqueryOwnChanges` | 163 of 1,000, 105 of them by its own violation, "rows in SQLite, and its caller was told" | none, a bug of aggregates | 0 |
-| `aggSubqueryNullZero` | 394 of 1,000, each by its own violation, "the engine computes 0 for subquery " | none, a bug of aggregates | 0 |
+| `aggSubqueryOwnChanges` | 165 of 1,000, 105 of them by its own violation, "rows in SQLite, and its caller was told" | none, a bug of aggregates | 0 |
+| `aggSubqueryNullZero` | 400 of 1,000, each by its own violation, "the engine computes 0 for subquery " | none, a bug of aggregates | 0 |
 | `sumPlain` | 21 of 1,000, 18 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
 | `sumReverse` | 47 of 1,000, 4 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
 | `sumWrap` | 146 of 1,000, 123 of them by its own violation, "aggregate finalization requires 1/1: integer overflow" | none, a bug of aggregates | 0 |
 | `sumFinalOverflow` | 29 of 1,000, 24 of them by its own violation, "aggregate finalization requires 1/1: integer overflow" | none, a bug of aggregates | 0 |
 | `avgInteger` | 82 of 1,000, 79 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
-| `avgCountsNull` | 99 of 1,000, 88 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
+| `avgCountsNull` | 100 of 1,000, 88 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
 | `sumEmptyZero` | 560 of 1,000, 468 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
 | `maxLastReal` | 20 of 1,000, each by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
 
