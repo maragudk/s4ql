@@ -4,7 +4,7 @@
 # those of testdata/reached/TestSimulation.kinds. Written with S4QL_RECOUNT=1 in a full run: see stmttest.Reached.
 # Do not edit a number by hand.
 default	462	154	NULL values in the log
-default	8518	2839	SQLite's error
+default	8520	2840	SQLite's error
 default	9	3	aggregate misuse in non-aggregate statements
 default	13	4	aggregates: count(x) no rows
 default	5	1	aggregates: evaluation error in argument
@@ -25,7 +25,7 @@ default	6	2	aggregates: subquery in a write transaction after its own writes
 default	13	4	aggregates: subquery with empty inner result
 default	9	3	aggregates: value beside aggregate
 default	261	87	close and open
-default	2550	850	commits
+default	2549	849	commits
 default	20	6	commits of an insert that computed a default expression
 default	575	191	commits of more than one statement
 default	1015	338	commits with a parameter
@@ -36,7 +36,7 @@ default	7	2	count(*) selects by primary key range
 default	6	2	count(*) selects in a read-only transaction
 default	10	3	count(*) selects in a write transaction after its own writes
 default	8	2	count(*) selects refused for alias in WHERE
-default	11	3	count(*) selects refused for second aggregate in WHERE
+default	12	4	count(*) selects refused for second aggregate in WHERE
 default	17	5	count(*) selects that failed with an evaluation error
 default	11	3	count(*) selects that succeeded through Exec
 default	4	1	count(*) selects with SQLite misuse of aggregate in WHERE
@@ -71,17 +71,17 @@ default	310	103	drop index: 1/1: no such index: …
 default	12	4	drop index: 8/8: attempt to write a readonly database
 default	185	61	drop index: ok
 default	74	24	evaluation errors that SQLite's result of their operator justifies
-default	614	204	failed: no lease
+default	612	204	failed: no lease
 default	42	14	failed: stopped
 default	194	64	failed: timeout
-default	230	76	fault: broken read
+default	229	76	fault: broken read
 default	75	25	fault: conflict
-default	103	34	fault: cut-off
+default	101	33	fault: cut-off
 default	353	117	fault: lost request
-default	355	118	fault: lost response
-default	311	103	fault: no answer
+default	356	118	fault: lost response
+default	310	103	fault: no answer
 default	38	12	fault: outage
-default	702	234	fault: slow way
+default	699	233	fault: slow way
 default	28	9	fault: write applied after a crash
 default	74	24	fault: write applied after its caller gave up
 default	248	82	fault: write stuck in the network
@@ -95,9 +95,9 @@ default	196	=	integrity checks after the replay
 default	392	=	integrity checks at the end
 default	2448	816	not run
 default	199	66	pending
-default	737	245	query not read to its end
-default	882	294	read-only transactions
-default	1137	379	refused for the type
+default	738	246	query not read to its end
+default	881	293	read-only transactions
+default	1135	378	refused for the type
 default	75	25	replays of a log with an index
 default	1752	584	rows of several columns
 default	93	31	selects read by an index
@@ -116,7 +116,7 @@ default	89	29	selects with WHERE of their own compared with SQLite, on an engine
 default	105	35	selects with WHERE of their own compared with SQLite, on an engine that reads every row
 default	14	4	selects with WHERE of their own compared with SQLite, read by an index
 default	71	23	selects with WHERE of their own that give rows, compared with SQLite
-default	209	69	selects with arithmetic that succeeded in a transaction
+default	210	70	selects with arithmetic that succeeded in a transaction
 default	99	33	selects with arithmetic that succeeded of their own
 default	9	3	selects with subqueries that failed with ErrSubqueryRows
 default	15	5	selects with subqueries that gave rows
@@ -126,8 +126,8 @@ default	34	11	selects with subqueries that succeeded of their own
 default	54	18	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
 default	32	10	selects with subqueries that succeeded, whose subqueries the engine computed of their own
 default	87	29	selects with subqueries with SQLite's error
-default	3378	1126	skipped
-default	14633	4877	statements in a transaction
+default	3377	1125	skipped
+default	14634	4878	statements in a transaction
 default	460	153	statements of IF NOT EXISTS or IF EXISTS that did nothing
 default	250	83	statements of IF NOT EXISTS or IF EXISTS that did their work
 default	145	48	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
@@ -136,17 +136,17 @@ default	9	3	statements of the select list judged by the rules, listed: EXISTS fa
 default	72	24	statements of the select list judged by the rules, listed: EXISTS gave 0
 default	60	20	statements of the select list judged by the rules, listed: EXISTS gave 1
 default	3	1	statements of the select list judged by the rules, listed: a failure at a later row
-default	23	7	statements of the select list judged by the rules, listed: a failure at the first row
+default	25	8	statements of the select list judged by the rules, listed: a failure at the first row
 default	3	1	statements of the select list judged by the rules, listed: a scalar subquery failed before any row
 default	4	1	statements of the select list judged by the rules, listed: a select of LIMIT 0
 default	11	3	statements of the select list judged by the rules, listed: a select sorted by an alias of an expression
 default	12	4	statements of the select list judged by the rules, listed: a select without FROM
 default	38	12	statements of the select list judged by the rules, listed: no row
-default	79	26	statements of the select list judged by the rules, listed: rows
-default	85	28	statements of the select list judged by the rules, refused by the rules
+default	85	28	statements of the select list judged by the rules, listed: rows
+default	83	27	statements of the select list judged by the rules, refused by the rules
 default	63	21	statements of the select list judged by the rules, select read by the access that the model chooses
 default	38	12	statements of the select list of their own refused or failed, checked by the rules
-default	99	33	statements of the select list refused or failed in a transaction, checked by the rules
+default	97	32	statements of the select list refused or failed in a transaction, checked by the rules
 default	2970	990	statements on an engine that forces an index path
 default	93	31	statements read by the index that their engine forces
 default	279	93	statements that do nothing in a transaction, compared with SQLite
@@ -165,10 +165,10 @@ default	22	7	statements with a subquery of another type than its column, refused
 default	986	328	statements with a value on the left
 default	128	42	statements with a value on the left read by a key or an index
 default	40	13	statements with a value on the left that found rows
-default	400	133	statements with a value on the left with SQLite's error
+default	401	133	statements with a value on the left with SQLite's error
 default	1862	620	statements with arithmetic
 default	246	82	statements with arithmetic refused by the rules of its types
-default	175	58	statements with arithmetic refused for its types in a transaction
+default	174	58	statements with arithmetic refused for its types in a transaction
 default	97	32	statements with arithmetic refused for its types of their own
 default	206	68	statements with arithmetic refused or failed in a transaction, checked by the rules
 default	21	7	statements with arithmetic that failed: s4ql: division by zero in a transaction
@@ -177,7 +177,7 @@ default	15	5	statements with arithmetic that failed: s4ql: integer overflow in a
 default	16	5	statements with arithmetic that failed: s4ql: integer overflow of their own
 default	17	5	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
 default	5	1	statements with arithmetic that failed: s4ql: real result that is not finite of their own
-default	632	210	statements with arithmetic with SQLite's error
+default	631	210	statements with arithmetic with SQLite's error
 default	19	6	statements with randomblob in SET refused for the type
 default	5	1	statements with randomblob in SET that found no row
 default	3	1	statements with randomblob in SET that found rows
@@ -201,7 +201,7 @@ default	39	13	subqueries of the log: subquery whose value was that of its one ro
 default	3	1	subqueries of their own: subquery that gave ErrSubqueryRows
 default	63	21	subqueries of their own: subquery whose value was NULL
 default	37	12	subqueries of their own: subquery whose value was that of its one row
-default	8010	2670	succeeded
+default	8012	2670	succeeded
 default	959	319	texts of several statements in a transaction
 default	535	178	texts of several statements of their own
 default	130	43	texts of several statements refused before any statement ran
@@ -219,13 +219,13 @@ default	11	3	texts of several statements whose call did not return after a state
 default	54	18	texts of several statements with a commit of each of two statements or more
 default	73	24	texts of several statements with one commit
 default	43	14	texts with aggregate that s4ql does not support
-default	2143	714	transactions committed
+default	2140	713	transactions committed
 default	81	27	transactions not committed
-default	803	267	transactions rolled back
+default	806	268	transactions rolled back
 default	70	23	transactions unknown
 default	110	36	unknown
 default	4604	1534	updates and deletes
-default	980	326	updates and deletes in a transaction whose count of changes is compared with SQLite
+default	981	327	updates and deletes in a transaction whose count of changes is compared with SQLite
 default	183	61	updates and deletes of their own whose count of changes is compared with SQLite
 default	439	146	updates and deletes that change no row, compared with SQLite
 default	560	186	updates and deletes that succeeded and changed rows
@@ -233,7 +233,7 @@ default	1569	523	updates and deletes with SQLite's error
 default	47	15	updates read by an index
 default	21	7	updates with arithmetic that changed rows in a transaction
 default	16	5	updates with arithmetic that changed rows of their own
-default	92	30	updates with arithmetic that succeeded in a transaction
+default	93	31	updates with arithmetic that succeeded in a transaction
 default	62	20	updates with arithmetic that succeeded of their own
 default	9	3	updates with subqueries and RETURNING that gave rows
 default	11	3	updates with subqueries that changed rows in a transaction
@@ -1699,7 +1699,7 @@ default/computed	8	2	upserts with an evaluation error
 default/computed	22	7	values of a default in the log
 default/computed	6	2	writes with arithmetic in the log
 default/aggregates	43	14	NULL values in the log
-default/aggregates	525	175	SQLite's error
+default/aggregates	527	175	SQLite's error
 default/aggregates	9	3	aggregate misuse in non-aggregate statements
 default/aggregates	13	4	aggregates: count(x) no rows
 default/aggregates	5	1	aggregates: evaluation error in argument
@@ -1720,7 +1720,7 @@ default/aggregates	6	2	aggregates: subquery in a write transaction after its own
 default/aggregates	13	4	aggregates: subquery with empty inner result
 default/aggregates	9	3	aggregates: value beside aggregate
 default/aggregates	12	4	close and open
-default/aggregates	118	39	commits
+default/aggregates	117	39	commits
 default/aggregates	31	10	commits of more than one statement
 default/aggregates	58	19	commits with a parameter
 default/aggregates	172	57	committed writes
@@ -1730,7 +1730,7 @@ default/aggregates	7	2	count(*) selects by primary key range
 default/aggregates	6	2	count(*) selects in a read-only transaction
 default/aggregates	10	3	count(*) selects in a write transaction after its own writes
 default/aggregates	8	2	count(*) selects refused for alias in WHERE
-default/aggregates	11	3	count(*) selects refused for second aggregate in WHERE
+default/aggregates	12	4	count(*) selects refused for second aggregate in WHERE
 default/aggregates	17	5	count(*) selects that failed with an evaluation error
 default/aggregates	11	3	count(*) selects that succeeded through Exec
 default/aggregates	4	1	count(*) selects with SQLite misuse of aggregate in WHERE
@@ -1752,23 +1752,23 @@ default/aggregates	3	1	deletes with subqueries with SQLite's error
 default/aggregates	12	4	drop index: 1/1: no such index: …
 default/aggregates	6	2	drop index: ok
 default/aggregates	5	1	evaluation errors that SQLite's result of their operator justifies
-default/aggregates	21	7	failed: no lease
+default/aggregates	19	6	failed: no lease
 default/aggregates	7	2	failed: timeout
-default/aggregates	11	3	fault: broken read
-default/aggregates	6	2	fault: cut-off
+default/aggregates	10	3	fault: broken read
+default/aggregates	4	1	fault: cut-off
 default/aggregates	19	6	fault: lost request
-default/aggregates	21	7	fault: lost response
-default/aggregates	15	5	fault: no answer
-default/aggregates	31	10	fault: slow way
+default/aggregates	22	7	fault: lost response
+default/aggregates	14	4	fault: no answer
+default/aggregates	28	9	fault: slow way
 default/aggregates	6	2	fault: write applied after its caller gave up
 default/aggregates	8	2	fault: write stuck in the network
 default/aggregates	10	=	integrity checks after a crash
 default/aggregates	10	=	integrity checks after the replay
 default/aggregates	20	=	integrity checks at the end
 default/aggregates	6	2	pending
-default/aggregates	36	12	query not read to its end
-default/aggregates	59	19	read-only transactions
-default/aggregates	75	25	refused for the type
+default/aggregates	37	12	query not read to its end
+default/aggregates	58	19	read-only transactions
+default/aggregates	73	24	refused for the type
 default/aggregates	7	2	replays of a log with an index
 default/aggregates	94	31	rows of several columns
 default/aggregates	6	2	selects read by an index
@@ -1780,57 +1780,57 @@ default/aggregates	36	12	selects with WHERE of their own compared with SQLite
 default/aggregates	4	1	selects with WHERE of their own compared with SQLite, on an engine that forces an index path
 default/aggregates	9	3	selects with WHERE of their own compared with SQLite, on an engine that reads every row
 default/aggregates	7	2	selects with WHERE of their own that give rows, compared with SQLite
-default/aggregates	31	10	selects with arithmetic that succeeded in a transaction
+default/aggregates	32	10	selects with arithmetic that succeeded in a transaction
 default/aggregates	7	2	selects with arithmetic that succeeded of their own
 default/aggregates	8	2	selects with subqueries that succeeded
 default/aggregates	8	2	selects with subqueries that succeeded in a transaction
 default/aggregates	8	2	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
 default/aggregates	12	4	selects with subqueries with SQLite's error
-default/aggregates	292	97	skipped
-default/aggregates	920	306	statements in a transaction
+default/aggregates	291	97	skipped
+default/aggregates	921	307	statements in a transaction
 default/aggregates	6	2	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
 default/aggregates	4	1	statements of the select list judged by the rules, listed: EXISTS gave 0
 default/aggregates	4	1	statements of the select list judged by the rules, listed: EXISTS gave 1
-default/aggregates	12	4	statements of the select list judged by the rules, listed: a failure at the first row
+default/aggregates	14	4	statements of the select list judged by the rules, listed: a failure at the first row
 default/aggregates	3	1	statements of the select list judged by the rules, listed: a scalar subquery failed before any row
 default/aggregates	5	1	statements of the select list judged by the rules, listed: no row
-default/aggregates	57	19	statements of the select list judged by the rules, listed: rows
-default/aggregates	21	7	statements of the select list judged by the rules, refused by the rules
+default/aggregates	63	21	statements of the select list judged by the rules, listed: rows
+default/aggregates	19	6	statements of the select list judged by the rules, refused by the rules
 default/aggregates	29	9	statements of the select list judged by the rules, select read by the access that the model chooses
 default/aggregates	11	3	statements of the select list of their own refused or failed, checked by the rules
-default/aggregates	38	12	statements of the select list refused or failed in a transaction, checked by the rules
+default/aggregates	36	12	statements of the select list refused or failed in a transaction, checked by the rules
 default/aggregates	157	52	statements on an engine that forces an index path
 default/aggregates	4	1	statements read by the index that their engine forces
 default/aggregates	225	75	statements with a value on the left
 default/aggregates	28	9	statements with a value on the left read by a key or an index
 default/aggregates	14	4	statements with a value on the left that found rows
-default/aggregates	115	38	statements with a value on the left with SQLite's error
+default/aggregates	116	38	statements with a value on the left with SQLite's error
 default/aggregates	228	76	statements with arithmetic
 default/aggregates	9	3	statements with arithmetic refused by the rules of its types
-default/aggregates	22	7	statements with arithmetic refused for its types in a transaction
+default/aggregates	21	7	statements with arithmetic refused for its types in a transaction
 default/aggregates	7	2	statements with arithmetic refused for its types of their own
 default/aggregates	10	3	statements with arithmetic refused or failed in a transaction, checked by the rules
 default/aggregates	5	1	statements with arithmetic that failed: s4ql: division by zero in a transaction
 default/aggregates	3	1	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
-default/aggregates	114	38	statements with arithmetic with SQLite's error
+default/aggregates	113	37	statements with arithmetic with SQLite's error
 default/aggregates	3	1	statements with randomblob in WHERE that found no row
 default/aggregates	3	1	statements with randomblob in WHERE that found rows
 default/aggregates	54	18	statements with subqueries
 default/aggregates	9	3	statements with subqueries in a transaction whose values are checked against SQLite's
 default/aggregates	3	1	subqueries in a transaction: subquery whose value was NULL
 default/aggregates	6	2	subqueries in a transaction: subquery whose value was that of its one row
-default/aggregates	339	113	succeeded
+default/aggregates	341	113	succeeded
 default/aggregates	43	14	texts with aggregate that s4ql does not support
-default/aggregates	175	58	transactions committed
-default/aggregates	56	18	transactions rolled back
+default/aggregates	172	57	transactions committed
+default/aggregates	59	19	transactions rolled back
 default/aggregates	4	1	transactions unknown
 default/aggregates	7	2	unknown
 default/aggregates	162	54	updates and deletes
-default/aggregates	28	9	updates and deletes in a transaction whose count of changes is compared with SQLite
+default/aggregates	29	9	updates and deletes in a transaction whose count of changes is compared with SQLite
 default/aggregates	10	3	updates and deletes that change no row, compared with SQLite
 default/aggregates	10	3	updates and deletes that succeeded and changed rows
 default/aggregates	83	27	updates and deletes with SQLite's error
-default/aggregates	3	1	updates with arithmetic that succeeded in a transaction
+default/aggregates	4	1	updates with arithmetic that succeeded in a transaction
 default/aggregates	3	1	updates with arithmetic that succeeded of their own
 default/aggregates	3	1	updates with subqueries that succeeded
 default/aggregates	11	3	updates with subqueries with SQLite's error
@@ -2253,84 +2253,83 @@ idle/transactions	5	1	updates and deletes that change no row, compared with SQLi
 idle/transactions	17	5	updates and deletes that succeeded and changed rows
 idle/transactions	105	35	updates and deletes with SQLite's error
 idle/transactions	5	1	updates read by an index
-hammer	1217	405	NULL values in the log
-hammer	23563	7854	SQLite's error
-hammer	26	8	aggregate misuse in non-aggregate statements
-hammer	7	2	aggregates: count(x) all NULL
+hammer	1223	407	NULL values in the log
+hammer	23534	7844	SQLite's error
+hammer	25	8	aggregate misuse in non-aggregate statements
+hammer	5	1	aggregates: count(x) all NULL
 hammer	11	3	aggregates: count(x) blob
 hammer	14	4	aggregates: count(x) integer
-hammer	41	13	aggregates: count(x) no rows
+hammer	44	14	aggregates: count(x) no rows
 hammer	14	4	aggregates: count(x) real
-hammer	12	4	aggregates: count(x) text
-hammer	6	2	aggregates: count(x) with NULL left out
+hammer	13	4	aggregates: count(x) text
+hammer	8	2	aggregates: count(x) with NULL left out
 hammer	12	4	aggregates: evaluation error in argument
-hammer	35	11	aggregates: evaluation error over results
-hammer	167	55	aggregates: expression over results
-hammer	11	3	aggregates: max(x) all NULL
+hammer	36	12	aggregates: evaluation error over results
+hammer	165	55	aggregates: expression over results
+hammer	10	3	aggregates: max(x) all NULL
 hammer	9	3	aggregates: max(x) blob
-hammer	11	3	aggregates: max(x) integer
+hammer	12	4	aggregates: max(x) integer
 hammer	59	19	aggregates: max(x) no rows
 hammer	13	4	aggregates: max(x) real
-hammer	13	4	aggregates: max(x) text
-hammer	11	3	aggregates: max(x) with NULL left out
+hammer	12	4	aggregates: max(x) text
+hammer	12	4	aggregates: max(x) with NULL left out
 hammer	6	2	aggregates: min(x) all NULL
 hammer	9	3	aggregates: min(x) blob
 hammer	15	5	aggregates: min(x) integer
-hammer	54	18	aggregates: min(x) no rows
+hammer	55	18	aggregates: min(x) no rows
 hammer	10	3	aggregates: min(x) real
-hammer	19	6	aggregates: min(x) text
+hammer	20	6	aggregates: min(x) text
 hammer	5	1	aggregates: min(x) with NULL left out
 hammer	31	10	aggregates: min/max tie at winner
 hammer	16	5	aggregates: min/max winner first
 hammer	8	2	aggregates: min/max winner in the middle
 hammer	10	3	aggregates: min/max winner last
-hammer	37	12	aggregates: ok in a write transaction after its own writes
+hammer	34	11	aggregates: ok in a write transaction after its own writes
 hammer	6	2	aggregates: refused for competing subquery errors in WHERE
-hammer	8	2	aggregates: refused for real expression in min or max
-hammer	80	26	aggregates: repeated aggregate
-hammer	19	6	aggregates: subquery in DELETE
-hammer	70	23	aggregates: subquery in SELECT
-hammer	16	5	aggregates: subquery in UPDATE
+hammer	76	25	aggregates: repeated aggregate
+hammer	20	6	aggregates: subquery in DELETE
+hammer	68	22	aggregates: subquery in SELECT
+hammer	15	5	aggregates: subquery in UPDATE
 hammer	17	5	aggregates: subquery in a write transaction after its own writes
-hammer	65	21	aggregates: subquery with empty inner result
+hammer	64	21	aggregates: subquery with empty inner result
 hammer	4	1	aggregates: subquery with index used by outer access
-hammer	49	16	aggregates: value beside aggregate
-hammer	5122	1707	commits
+hammer	47	15	aggregates: value beside aggregate
+hammer	5131	1710	commits
 hammer	35	11	commits of an insert that computed a default expression
-hammer	1238	412	commits of more than one statement
-hammer	2198	732	commits with a parameter
-hammer	8346	2782	committed writes
+hammer	1236	412	commits of more than one statement
+hammer	2201	733	commits with a parameter
+hammer	8357	2785	committed writes
 hammer	167	55	count(*) selects by full table scan
-hammer	8	2	count(*) selects by index equality
-hammer	4	1	count(*) selects by index range
-hammer	48	16	count(*) selects by no-row access
-hammer	25	8	count(*) selects by primary key get
-hammer	22	7	count(*) selects by primary key range
-hammer	75	25	count(*) selects in a read-only transaction
-hammer	37	12	count(*) selects in a write transaction after its own writes
-hammer	37	12	count(*) selects refused for alias in WHERE
-hammer	42	14	count(*) selects refused for second aggregate in WHERE
-hammer	77	25	count(*) selects that failed with an evaluation error
+hammer	7	2	count(*) selects by index equality
+hammer	3	1	count(*) selects by index range
+hammer	52	17	count(*) selects by no-row access
+hammer	23	7	count(*) selects by primary key get
+hammer	21	7	count(*) selects by primary key range
+hammer	68	22	count(*) selects in a read-only transaction
+hammer	34	11	count(*) selects in a write transaction after its own writes
+hammer	35	11	count(*) selects refused for alias in WHERE
+hammer	44	14	count(*) selects refused for second aggregate in WHERE
+hammer	78	26	count(*) selects that failed with an evaluation error
 hammer	47	15	count(*) selects that succeeded through Exec
 hammer	22	7	count(*) selects with SQLite misuse of aggregate in WHERE
 hammer	27	9	count(*) selects: 0 rows on an empty table
-hammer	32	10	count(*) selects: 0 rows with WHERE filtering all rows
+hammer	31	10	count(*) selects: 0 rows with WHERE filtering all rows
 hammer	5	1	count(*) selects: all rows with WHERE
 hammer	37	12	count(*) selects: all rows without WHERE
 hammer	12	4	count(*) selects: some rows
-hammer	539	179	create index: 1/1: index … already exists
+hammer	542	180	create index: 1/1: index … already exists
 hammer	52	17	create index: 1/1: no such column: …
-hammer	894	298	create index: 1/1: no such table: …
-hammer	466	155	create index: 1/1: there is already a table named …
-hammer	151	50	create index: 8/8: attempt to write a readonly database
+hammer	893	297	create index: 1/1: no such table: …
+hammer	462	154	create index: 1/1: there is already a table named …
+hammer	150	50	create index: 8/8: attempt to write a readonly database
 hammer	778	259	create index: ok
 hammer	29	9	create tables with a default expression in the log
 hammer	180	60	create tables with a default in the log
-hammer	41	13	deletes read by an index
-hammer	20	6	deletes with arithmetic that changed rows in a transaction
+hammer	39	13	deletes read by an index
+hammer	19	6	deletes with arithmetic that changed rows in a transaction
 hammer	14	4	deletes with arithmetic that changed rows of their own
-hammer	90	30	deletes with arithmetic that succeeded in a transaction
-hammer	57	19	deletes with arithmetic that succeeded of their own
+hammer	89	29	deletes with arithmetic that succeeded in a transaction
+hammer	55	18	deletes with arithmetic that succeeded of their own
 hammer	9	3	deletes with subqueries and RETURNING that gave rows
 hammer	17	5	deletes with subqueries that changed rows in a transaction
 hammer	6	2	deletes with subqueries that changed rows of their own
@@ -2340,82 +2339,82 @@ hammer	164	54	deletes with subqueries that succeeded in a transaction
 hammer	98	32	deletes with subqueries that succeeded of their own
 hammer	164	54	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
 hammer	98	32	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
-hammer	372	124	deletes with subqueries with SQLite's error
-hammer	735	245	drop index: 1/1: no such index: …
+hammer	371	123	deletes with subqueries with SQLite's error
+hammer	733	244	drop index: 1/1: no such index: …
 hammer	45	15	drop index: 8/8: attempt to write a readonly database
-hammer	355	118	drop index: ok
-hammer	116	38	evaluation errors that SQLite's result of their operator justifies
-hammer	1311	437	failed: no lease
-hammer	3321	1107	failed: timeout
+hammer	356	118	drop index: ok
+hammer	119	39	evaluation errors that SQLite's result of their operator justifies
+hammer	1310	436	failed: no lease
+hammer	3324	1108	failed: timeout
 hammer	26	8	fault: broken read
-hammer	193	64	fault: conflict
-hammer	68	22	fault: cut-off
+hammer	194	64	fault: conflict
+hammer	66	22	fault: cut-off
 hammer	278	92	fault: lost request
-hammer	248	82	fault: lost response
-hammer	301	100	fault: no answer
-hammer	27	9	fault: outage
-hammer	564	188	fault: slow way
-hammer	124	41	fault: write applied after its caller gave up
+hammer	249	83	fault: lost response
+hammer	302	100	fault: no answer
+hammer	28	9	fault: outage
+hammer	565	188	fault: slow way
+hammer	123	41	fault: write applied after its caller gave up
 hammer	517	172	fault: write stuck in the network
-hammer	55	18	indexes dropped while the rows of a query that read by them were open
+hammer	54	18	indexes dropped while the rows of a query that read by them were open
 hammer	17	5	inserts that compute a default judged by the rules
 hammer	7	2	inserts with an evaluation error of a default: s4ql: division by zero
 hammer	4	1	inserts with an evaluation error of a default: s4ql: real result that is not finite
 hammer	258	=	integrity checks after the replay
 hammer	258	=	integrity checks at the end
 hammer	1976	658	not run
-hammer	1900	633	query not read to its end
-hammer	2519	839	read-only transactions
-hammer	2754	918	refused for the type
+hammer	1902	634	query not read to its end
+hammer	2506	835	read-only transactions
+hammer	2747	915	refused for the type
 hammer	115	38	replays of a log with an index
-hammer	4099	1366	rows of several columns
-hammer	274	91	selects read by an index
+hammer	4105	1368	rows of several columns
+hammer	276	92	selects read by an index
 hammer	173	57	selects refused for a LIMIT whose ORDER BY can tie
 hammer	65	21	selects with LIMIT and without ORDER BY with SQLite's error
 hammer	1041	347	selects with LIMIT that succeeded
 hammer	193	64	selects with ORDER BY that gave rows
 hammer	1278	426	selects with ORDER BY with SQLite's error
-hammer	3593	1197	selects with WHERE in a transaction compared with SQLite
-hammer	105	35	selects with WHERE in a transaction compared with SQLite, read by an index
-hammer	451	150	selects with WHERE in a transaction that give rows, compared with SQLite
-hammer	2113	704	selects with WHERE of their own compared with SQLite
+hammer	3590	1196	selects with WHERE in a transaction compared with SQLite
+hammer	102	34	selects with WHERE in a transaction compared with SQLite, read by an index
+hammer	452	150	selects with WHERE in a transaction that give rows, compared with SQLite
+hammer	2112	704	selects with WHERE of their own compared with SQLite
 hammer	47	15	selects with WHERE of their own compared with SQLite, read by an index
-hammer	257	85	selects with WHERE of their own that give rows, compared with SQLite
-hammer	445	148	selects with arithmetic that succeeded in a transaction
-hammer	235	78	selects with arithmetic that succeeded of their own
+hammer	258	86	selects with WHERE of their own that give rows, compared with SQLite
+hammer	443	147	selects with arithmetic that succeeded in a transaction
+hammer	236	78	selects with arithmetic that succeeded of their own
 hammer	31	10	selects with subqueries that failed with ErrSubqueryRows
 hammer	58	19	selects with subqueries that gave rows
 hammer	6	2	selects with subqueries that gave rows in a read-only transaction after a write was committed
-hammer	462	154	selects with subqueries that succeeded
-hammer	294	98	selects with subqueries that succeeded in a transaction
-hammer	168	56	selects with subqueries that succeeded of their own
-hammer	279	93	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
-hammer	163	54	selects with subqueries that succeeded, whose subqueries the engine computed of their own
+hammer	461	153	selects with subqueries that succeeded
+hammer	292	97	selects with subqueries that succeeded in a transaction
+hammer	169	56	selects with subqueries that succeeded of their own
+hammer	277	92	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
+hammer	164	54	selects with subqueries that succeeded, whose subqueries the engine computed of their own
 hammer	35	11	selects with subqueries that the engine computed in a read-only transaction after a write was committed
 hammer	554	184	selects with subqueries with SQLite's error
-hammer	7339	2446	skipped
-hammer	33062	11020	statements in a transaction
+hammer	7331	2443	skipped
+hammer	33032	11010	statements in a transaction
 hammer	643	214	statements of IF NOT EXISTS or IF EXISTS that did nothing
 hammer	277	92	statements of IF NOT EXISTS or IF EXISTS that did their work
 hammer	242	80	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
 hammer	194	64	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
 hammer	56	18	statements of the select list judged by the rules, listed: EXISTS failed before any row
-hammer	361	120	statements of the select list judged by the rules, listed: EXISTS gave 0
-hammer	349	116	statements of the select list judged by the rules, listed: EXISTS gave 1
-hammer	17	5	statements of the select list judged by the rules, listed: a failure at a later row
-hammer	108	36	statements of the select list judged by the rules, listed: a failure at the first row
+hammer	363	121	statements of the select list judged by the rules, listed: EXISTS gave 0
+hammer	348	116	statements of the select list judged by the rules, listed: EXISTS gave 1
+hammer	15	5	statements of the select list judged by the rules, listed: a failure at a later row
+hammer	110	36	statements of the select list judged by the rules, listed: a failure at the first row
 hammer	9	3	statements of the select list judged by the rules, listed: a key of the sort failed
-hammer	25	8	statements of the select list judged by the rules, listed: a scalar subquery failed before any row
+hammer	26	8	statements of the select list judged by the rules, listed: a scalar subquery failed before any row
 hammer	22	7	statements of the select list judged by the rules, listed: a select of LIMIT 0
 hammer	46	15	statements of the select list judged by the rules, listed: a select sorted by an alias of an expression
 hammer	84	28	statements of the select list judged by the rules, listed: a select without FROM
-hammer	260	86	statements of the select list judged by the rules, listed: no row
+hammer	255	85	statements of the select list judged by the rules, listed: no row
 hammer	417	139	statements of the select list judged by the rules, listed: rows
-hammer	422	140	statements of the select list judged by the rules, refused by the rules
-hammer	555	185	statements of the select list judged by the rules, select read by the access that the model chooses
+hammer	413	137	statements of the select list judged by the rules, refused by the rules
+hammer	548	182	statements of the select list judged by the rules, select read by the access that the model chooses
 hammer	15	5	statements of the select list of their own in the log, checked by the rules
 hammer	231	77	statements of the select list of their own refused or failed, checked by the rules
-hammer	454	151	statements of the select list refused or failed in a transaction, checked by the rules
+hammer	444	148	statements of the select list refused or failed in a transaction, checked by the rules
 hammer	345	115	statements that do nothing in a transaction, compared with SQLite
 hammer	298	99	statements that do nothing, compared with SQLite
 hammer	5848	1949	statements with RETURNING
@@ -2429,31 +2428,31 @@ hammer	103	34	statements with RETURNING that gave rows in a transaction that was
 hammer	2590	863	statements with RETURNING with SQLite's error
 hammer	33	11	statements with a correlated subquery, refused
 hammer	63	21	statements with a subquery of another type than its column, refused
-hammer	3476	1158	statements with a value on the left
-hammer	538	179	statements with a value on the left read by a key or an index
+hammer	3469	1156	statements with a value on the left
+hammer	534	178	statements with a value on the left read by a key or an index
 hammer	190	63	statements with a value on the left that found rows
-hammer	1460	486	statements with a value on the left with SQLite's error
-hammer	4472	1490	statements with arithmetic
+hammer	1462	487	statements with a value on the left with SQLite's error
+hammer	4464	1488	statements with arithmetic
 hammer	598	199	statements with arithmetic refused by the rules of its types
-hammer	450	150	statements with arithmetic refused for its types in a transaction
-hammer	260	86	statements with arithmetic refused for its types of their own
-hammer	451	150	statements with arithmetic refused or failed in a transaction, checked by the rules
-hammer	43	14	statements with arithmetic that failed: s4ql: division by zero in a transaction
-hammer	28	9	statements with arithmetic that failed: s4ql: division by zero of their own
+hammer	449	149	statements with arithmetic refused for its types in a transaction
+hammer	258	86	statements with arithmetic refused for its types of their own
+hammer	453	151	statements with arithmetic refused or failed in a transaction, checked by the rules
+hammer	44	14	statements with arithmetic that failed: s4ql: division by zero in a transaction
+hammer	29	9	statements with arithmetic that failed: s4ql: division by zero of their own
 hammer	63	21	statements with arithmetic that failed: s4ql: integer overflow in a transaction
-hammer	27	9	statements with arithmetic that failed: s4ql: integer overflow of their own
-hammer	29	9	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
-hammer	8	2	statements with arithmetic that failed: s4ql: real result that is not finite of their own
-hammer	1771	590	statements with arithmetic with SQLite's error
+hammer	28	9	statements with arithmetic that failed: s4ql: integer overflow of their own
+hammer	28	9	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
+hammer	9	3	statements with arithmetic that failed: s4ql: real result that is not finite of their own
+hammer	1770	590	statements with arithmetic with SQLite's error
 hammer	23	7	statements with randomblob in SET refused for the type
 hammer	9	3	statements with randomblob in SET that failed: s4ql: length of randomblob that is NULL or below 1
 hammer	35	11	statements with randomblob in SET that found no row
 hammer	26	8	statements with randomblob in SET that found rows
-hammer	73	24	statements with randomblob in WHERE refused for the type
+hammer	72	24	statements with randomblob in WHERE refused for the type
 hammer	5	1	statements with randomblob in WHERE that failed: s4ql: length of randomblob that is NULL or below 1
 hammer	99	33	statements with randomblob in WHERE that found no row
 hammer	26	8	statements with randomblob in WHERE that found rows
-hammer	3752	1250	statements with subqueries
+hammer	3748	1249	statements with subqueries
 hammer	96	32	statements with subqueries and an argument of LIMIT that s4ql refuses
 hammer	695	231	statements with subqueries in a transaction whose values are checked against SQLite's
 hammer	237	79	statements with subqueries of the log whose values are checked against SQLite's
@@ -2470,7 +2469,7 @@ hammer	118	39	subqueries of the log: subquery whose value was that of its one ro
 hammer	30	10	subqueries of their own: subquery that gave ErrSubqueryRows
 hammer	253	84	subqueries of their own: subquery whose value was NULL
 hammer	118	39	subqueries of their own: subquery whose value was that of its one row
-hammer	17219	5739	succeeded
+hammer	17224	5741	succeeded
 hammer	707	235	texts of several statements in a transaction
 hammer	458	152	texts of several statements of their own
 hammer	127	42	texts of several statements refused before any statement ran
@@ -2485,22 +2484,22 @@ hammer	93	31	texts of several statements that ran to their end in a transaction
 hammer	34	11	texts of several statements that ran to their end of their own
 hammer	29	9	texts of several statements with a commit of each of two statements or more
 hammer	63	21	texts of several statements with one commit
-hammer	207	69	texts with aggregate that s4ql does not support
-hammer	5523	1841	transactions committed
-hammer	259	86	transactions not committed
-hammer	1937	645	transactions rolled back
-hammer	152	50	transactions unknown
-hammer	223	74	unknown
-hammer	11600	3866	updates and deletes
-hammer	2097	699	updates and deletes in a transaction whose count of changes is compared with SQLite
-hammer	364	121	updates and deletes of their own whose count of changes is compared with SQLite
-hammer	916	305	updates and deletes that change no row, compared with SQLite
-hammer	1106	368	updates and deletes that succeeded and changed rows
-hammer	4953	1651	updates and deletes with SQLite's error
+hammer	205	68	texts with aggregate that s4ql does not support
+hammer	5522	1840	transactions committed
+hammer	260	86	transactions not committed
+hammer	1930	643	transactions rolled back
+hammer	151	50	transactions unknown
+hammer	225	75	unknown
+hammer	11595	3865	updates and deletes
+hammer	2098	699	updates and deletes in a transaction whose count of changes is compared with SQLite
+hammer	365	121	updates and deletes of their own whose count of changes is compared with SQLite
+hammer	913	304	updates and deletes that change no row, compared with SQLite
+hammer	1104	368	updates and deletes that succeeded and changed rows
+hammer	4951	1650	updates and deletes with SQLite's error
 hammer	46	15	updates read by an index
-hammer	71	23	updates with arithmetic that changed rows in a transaction
+hammer	68	22	updates with arithmetic that changed rows in a transaction
 hammer	29	9	updates with arithmetic that changed rows of their own
-hammer	246	82	updates with arithmetic that succeeded in a transaction
+hammer	243	81	updates with arithmetic that succeeded in a transaction
 hammer	136	45	updates with arithmetic that succeeded of their own
 hammer	43	14	updates with subqueries and RETURNING that gave rows
 hammer	46	15	updates with subqueries that changed rows in a transaction
@@ -2511,7 +2510,7 @@ hammer	269	89	updates with subqueries that succeeded in a transaction
 hammer	163	54	updates with subqueries that succeeded of their own
 hammer	269	89	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
 hammer	163	54	updates with subqueries that succeeded, whose subqueries the engine computed of their own
-hammer	688	229	updates with subqueries with SQLite's error
+hammer	687	229	updates with subqueries with SQLite's error
 hammer	1118	372	upserts
 hammer	171	57	upserts in a transaction whose count of changes is compared with SQLite
 hammer	99	33	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
@@ -2527,7 +2526,7 @@ hammer	14	4	upserts with DO UPDATE that succeeded and changed no row
 hammer	531	177	upserts with SQLite's error
 hammer	18	6	upserts with an evaluation error
 hammer	327	109	values of a default in the log
-hammer	223	74	writes with arithmetic in the log
+hammer	220	73	writes with arithmetic in the log
 hammer/mixed	68	22	NULL values in the log
 hammer/mixed	2789	929	SQLite's error
 hammer/mixed	535	178	commits
@@ -3961,159 +3960,158 @@ hammer/computed	90	30	upserts with SQLite's error
 hammer/computed	8	2	upserts with an evaluation error
 hammer/computed	86	28	values of a default in the log
 hammer/computed	31	10	writes with arithmetic in the log
-hammer/aggregates	193	64	NULL values in the log
-hammer/aggregates	2710	903	SQLite's error
-hammer/aggregates	26	8	aggregate misuse in non-aggregate statements
-hammer/aggregates	7	2	aggregates: count(x) all NULL
+hammer/aggregates	199	66	NULL values in the log
+hammer/aggregates	2681	893	SQLite's error
+hammer/aggregates	25	8	aggregate misuse in non-aggregate statements
+hammer/aggregates	5	1	aggregates: count(x) all NULL
 hammer/aggregates	11	3	aggregates: count(x) blob
 hammer/aggregates	14	4	aggregates: count(x) integer
-hammer/aggregates	41	13	aggregates: count(x) no rows
+hammer/aggregates	44	14	aggregates: count(x) no rows
 hammer/aggregates	14	4	aggregates: count(x) real
-hammer/aggregates	12	4	aggregates: count(x) text
-hammer/aggregates	6	2	aggregates: count(x) with NULL left out
+hammer/aggregates	13	4	aggregates: count(x) text
+hammer/aggregates	8	2	aggregates: count(x) with NULL left out
 hammer/aggregates	12	4	aggregates: evaluation error in argument
-hammer/aggregates	35	11	aggregates: evaluation error over results
-hammer/aggregates	167	55	aggregates: expression over results
-hammer/aggregates	11	3	aggregates: max(x) all NULL
+hammer/aggregates	36	12	aggregates: evaluation error over results
+hammer/aggregates	165	55	aggregates: expression over results
+hammer/aggregates	10	3	aggregates: max(x) all NULL
 hammer/aggregates	9	3	aggregates: max(x) blob
-hammer/aggregates	11	3	aggregates: max(x) integer
+hammer/aggregates	12	4	aggregates: max(x) integer
 hammer/aggregates	59	19	aggregates: max(x) no rows
 hammer/aggregates	13	4	aggregates: max(x) real
-hammer/aggregates	13	4	aggregates: max(x) text
-hammer/aggregates	11	3	aggregates: max(x) with NULL left out
+hammer/aggregates	12	4	aggregates: max(x) text
+hammer/aggregates	12	4	aggregates: max(x) with NULL left out
 hammer/aggregates	6	2	aggregates: min(x) all NULL
 hammer/aggregates	9	3	aggregates: min(x) blob
 hammer/aggregates	15	5	aggregates: min(x) integer
-hammer/aggregates	54	18	aggregates: min(x) no rows
+hammer/aggregates	55	18	aggregates: min(x) no rows
 hammer/aggregates	10	3	aggregates: min(x) real
-hammer/aggregates	19	6	aggregates: min(x) text
+hammer/aggregates	20	6	aggregates: min(x) text
 hammer/aggregates	5	1	aggregates: min(x) with NULL left out
 hammer/aggregates	31	10	aggregates: min/max tie at winner
 hammer/aggregates	16	5	aggregates: min/max winner first
 hammer/aggregates	8	2	aggregates: min/max winner in the middle
 hammer/aggregates	10	3	aggregates: min/max winner last
-hammer/aggregates	37	12	aggregates: ok in a write transaction after its own writes
+hammer/aggregates	34	11	aggregates: ok in a write transaction after its own writes
 hammer/aggregates	6	2	aggregates: refused for competing subquery errors in WHERE
-hammer/aggregates	8	2	aggregates: refused for real expression in min or max
-hammer/aggregates	80	26	aggregates: repeated aggregate
-hammer/aggregates	19	6	aggregates: subquery in DELETE
-hammer/aggregates	70	23	aggregates: subquery in SELECT
-hammer/aggregates	16	5	aggregates: subquery in UPDATE
+hammer/aggregates	76	25	aggregates: repeated aggregate
+hammer/aggregates	20	6	aggregates: subquery in DELETE
+hammer/aggregates	68	22	aggregates: subquery in SELECT
+hammer/aggregates	15	5	aggregates: subquery in UPDATE
 hammer/aggregates	17	5	aggregates: subquery in a write transaction after its own writes
-hammer/aggregates	65	21	aggregates: subquery with empty inner result
+hammer/aggregates	64	21	aggregates: subquery with empty inner result
 hammer/aggregates	4	1	aggregates: subquery with index used by outer access
-hammer/aggregates	49	16	aggregates: value beside aggregate
-hammer/aggregates	380	126	commits
-hammer/aggregates	120	40	commits of more than one statement
-hammer/aggregates	199	66	commits with a parameter
-hammer/aggregates	579	193	committed writes
+hammer/aggregates	47	15	aggregates: value beside aggregate
+hammer/aggregates	389	129	commits
+hammer/aggregates	118	39	commits of more than one statement
+hammer/aggregates	202	67	commits with a parameter
+hammer/aggregates	590	196	committed writes
 hammer/aggregates	167	55	count(*) selects by full table scan
-hammer/aggregates	8	2	count(*) selects by index equality
-hammer/aggregates	4	1	count(*) selects by index range
-hammer/aggregates	48	16	count(*) selects by no-row access
-hammer/aggregates	25	8	count(*) selects by primary key get
-hammer/aggregates	22	7	count(*) selects by primary key range
-hammer/aggregates	75	25	count(*) selects in a read-only transaction
-hammer/aggregates	37	12	count(*) selects in a write transaction after its own writes
-hammer/aggregates	37	12	count(*) selects refused for alias in WHERE
-hammer/aggregates	42	14	count(*) selects refused for second aggregate in WHERE
-hammer/aggregates	77	25	count(*) selects that failed with an evaluation error
+hammer/aggregates	7	2	count(*) selects by index equality
+hammer/aggregates	3	1	count(*) selects by index range
+hammer/aggregates	52	17	count(*) selects by no-row access
+hammer/aggregates	23	7	count(*) selects by primary key get
+hammer/aggregates	21	7	count(*) selects by primary key range
+hammer/aggregates	68	22	count(*) selects in a read-only transaction
+hammer/aggregates	34	11	count(*) selects in a write transaction after its own writes
+hammer/aggregates	35	11	count(*) selects refused for alias in WHERE
+hammer/aggregates	44	14	count(*) selects refused for second aggregate in WHERE
+hammer/aggregates	78	26	count(*) selects that failed with an evaluation error
 hammer/aggregates	47	15	count(*) selects that succeeded through Exec
 hammer/aggregates	22	7	count(*) selects with SQLite misuse of aggregate in WHERE
 hammer/aggregates	27	9	count(*) selects: 0 rows on an empty table
-hammer/aggregates	32	10	count(*) selects: 0 rows with WHERE filtering all rows
+hammer/aggregates	31	10	count(*) selects: 0 rows with WHERE filtering all rows
 hammer/aggregates	5	1	count(*) selects: all rows with WHERE
 hammer/aggregates	37	12	count(*) selects: all rows without WHERE
 hammer/aggregates	12	4	count(*) selects: some rows
-hammer/aggregates	66	22	create index: 1/1: index … already exists
-hammer/aggregates	167	55	create index: 1/1: no such table: …
-hammer/aggregates	24	8	create index: 1/1: there is already a table named …
-hammer/aggregates	35	11	create index: 8/8: attempt to write a readonly database
+hammer/aggregates	69	23	create index: 1/1: index … already exists
+hammer/aggregates	166	55	create index: 1/1: no such table: …
+hammer/aggregates	20	6	create index: 1/1: there is already a table named …
+hammer/aggregates	34	11	create index: 8/8: attempt to write a readonly database
 hammer/aggregates	78	26	create index: ok
-hammer/aggregates	6	2	deletes read by an index
-hammer/aggregates	3	1	deletes with arithmetic that changed rows in a transaction
-hammer/aggregates	19	6	deletes with arithmetic that succeeded in a transaction
-hammer/aggregates	7	2	deletes with arithmetic that succeeded of their own
+hammer/aggregates	4	1	deletes read by an index
+hammer/aggregates	18	6	deletes with arithmetic that succeeded in a transaction
+hammer/aggregates	5	1	deletes with arithmetic that succeeded of their own
 hammer/aggregates	8	2	deletes with subqueries that succeeded
 hammer/aggregates	5	1	deletes with subqueries that succeeded in a transaction
 hammer/aggregates	3	1	deletes with subqueries that succeeded of their own
 hammer/aggregates	5	1	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
 hammer/aggregates	3	1	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
-hammer/aggregates	20	6	deletes with subqueries with SQLite's error
-hammer/aggregates	75	25	drop index: 1/1: no such index: …
+hammer/aggregates	19	6	deletes with subqueries with SQLite's error
+hammer/aggregates	73	24	drop index: 1/1: no such index: …
 hammer/aggregates	6	2	drop index: 8/8: attempt to write a readonly database
-hammer/aggregates	17	5	drop index: ok
-hammer/aggregates	19	6	evaluation errors that SQLite's result of their operator justifies
-hammer/aggregates	72	24	failed: no lease
-hammer/aggregates	285	95	failed: timeout
-hammer/aggregates	7	2	fault: conflict
-hammer/aggregates	8	2	fault: cut-off
+hammer/aggregates	18	6	drop index: ok
+hammer/aggregates	22	7	evaluation errors that SQLite's result of their operator justifies
+hammer/aggregates	71	23	failed: no lease
+hammer/aggregates	288	96	failed: timeout
+hammer/aggregates	8	2	fault: conflict
+hammer/aggregates	6	2	fault: cut-off
 hammer/aggregates	23	7	fault: lost request
-hammer/aggregates	23	7	fault: lost response
-hammer/aggregates	36	12	fault: no answer
-hammer/aggregates	44	14	fault: slow way
-hammer/aggregates	9	3	fault: write applied after its caller gave up
+hammer/aggregates	24	8	fault: lost response
+hammer/aggregates	37	12	fault: no answer
+hammer/aggregates	3	1	fault: outage
+hammer/aggregates	45	15	fault: slow way
+hammer/aggregates	8	2	fault: write applied after its caller gave up
 hammer/aggregates	52	17	fault: write stuck in the network
-hammer/aggregates	4	1	indexes dropped while the rows of a query that read by them were open
+hammer/aggregates	3	1	indexes dropped while the rows of a query that read by them were open
 hammer/aggregates	25	=	integrity checks after the replay
 hammer/aggregates	25	=	integrity checks at the end
-hammer/aggregates	184	61	query not read to its end
-hammer/aggregates	367	122	read-only transactions
-hammer/aggregates	268	89	refused for the type
+hammer/aggregates	186	62	query not read to its end
+hammer/aggregates	354	118	read-only transactions
+hammer/aggregates	261	87	refused for the type
 hammer/aggregates	17	5	replays of a log with an index
-hammer/aggregates	375	125	rows of several columns
-hammer/aggregates	33	11	selects read by an index
-hammer/aggregates	662	220	selects with WHERE in a transaction compared with SQLite
-hammer/aggregates	19	6	selects with WHERE in a transaction compared with SQLite, read by an index
-hammer/aggregates	133	44	selects with WHERE in a transaction that give rows, compared with SQLite
-hammer/aggregates	221	73	selects with WHERE of their own compared with SQLite
-hammer/aggregates	43	14	selects with WHERE of their own that give rows, compared with SQLite
-hammer/aggregates	132	44	selects with arithmetic that succeeded in a transaction
-hammer/aggregates	44	14	selects with arithmetic that succeeded of their own
+hammer/aggregates	381	127	rows of several columns
+hammer/aggregates	35	11	selects read by an index
+hammer/aggregates	659	219	selects with WHERE in a transaction compared with SQLite
+hammer/aggregates	16	5	selects with WHERE in a transaction compared with SQLite, read by an index
+hammer/aggregates	134	44	selects with WHERE in a transaction that give rows, compared with SQLite
+hammer/aggregates	220	73	selects with WHERE of their own compared with SQLite
+hammer/aggregates	44	14	selects with WHERE of their own that give rows, compared with SQLite
+hammer/aggregates	130	43	selects with arithmetic that succeeded in a transaction
+hammer/aggregates	45	15	selects with arithmetic that succeeded of their own
 hammer/aggregates	11	3	selects with subqueries that gave rows
-hammer/aggregates	32	10	selects with subqueries that succeeded
-hammer/aggregates	20	6	selects with subqueries that succeeded in a transaction
-hammer/aggregates	12	4	selects with subqueries that succeeded of their own
-hammer/aggregates	20	6	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
-hammer/aggregates	12	4	selects with subqueries that succeeded, whose subqueries the engine computed of their own
+hammer/aggregates	31	10	selects with subqueries that succeeded
+hammer/aggregates	18	6	selects with subqueries that succeeded in a transaction
+hammer/aggregates	13	4	selects with subqueries that succeeded of their own
+hammer/aggregates	18	6	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
+hammer/aggregates	13	4	selects with subqueries that succeeded, whose subqueries the engine computed of their own
 hammer/aggregates	55	18	selects with subqueries with SQLite's error
-hammer/aggregates	1309	436	skipped
-hammer/aggregates	4259	1419	statements in a transaction
+hammer/aggregates	1301	433	skipped
+hammer/aggregates	4229	1409	statements in a transaction
 hammer/aggregates	38	12	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
 hammer/aggregates	7	2	statements of the select list judged by the rules, listed: EXISTS failed before any row
-hammer/aggregates	22	7	statements of the select list judged by the rules, listed: EXISTS gave 0
-hammer/aggregates	20	6	statements of the select list judged by the rules, listed: EXISTS gave 1
-hammer/aggregates	57	19	statements of the select list judged by the rules, listed: a failure at the first row
-hammer/aggregates	16	5	statements of the select list judged by the rules, listed: a scalar subquery failed before any row
-hammer/aggregates	31	10	statements of the select list judged by the rules, listed: no row
+hammer/aggregates	24	8	statements of the select list judged by the rules, listed: EXISTS gave 0
+hammer/aggregates	19	6	statements of the select list judged by the rules, listed: EXISTS gave 1
+hammer/aggregates	59	19	statements of the select list judged by the rules, listed: a failure at the first row
+hammer/aggregates	17	5	statements of the select list judged by the rules, listed: a scalar subquery failed before any row
+hammer/aggregates	26	8	statements of the select list judged by the rules, listed: no row
 hammer/aggregates	328	109	statements of the select list judged by the rules, listed: rows
-hammer/aggregates	112	37	statements of the select list judged by the rules, refused by the rules
-hammer/aggregates	253	84	statements of the select list judged by the rules, select read by the access that the model chooses
+hammer/aggregates	103	34	statements of the select list judged by the rules, refused by the rules
+hammer/aggregates	246	82	statements of the select list judged by the rules, select read by the access that the model chooses
 hammer/aggregates	65	21	statements of the select list of their own refused or failed, checked by the rules
-hammer/aggregates	177	59	statements of the select list refused or failed in a transaction, checked by the rules
-hammer/aggregates	1082	360	statements with a value on the left
-hammer/aggregates	155	51	statements with a value on the left read by a key or an index
+hammer/aggregates	167	55	statements of the select list refused or failed in a transaction, checked by the rules
+hammer/aggregates	1075	358	statements with a value on the left
+hammer/aggregates	151	50	statements with a value on the left read by a key or an index
 hammer/aggregates	112	37	statements with a value on the left that found rows
-hammer/aggregates	530	176	statements with a value on the left with SQLite's error
-hammer/aggregates	1103	367	statements with arithmetic
+hammer/aggregates	532	177	statements with a value on the left with SQLite's error
+hammer/aggregates	1095	365	statements with arithmetic
 hammer/aggregates	33	11	statements with arithmetic refused by the rules of its types
-hammer/aggregates	82	27	statements with arithmetic refused for its types in a transaction
-hammer/aggregates	29	9	statements with arithmetic refused for its types of their own
-hammer/aggregates	38	12	statements with arithmetic refused or failed in a transaction, checked by the rules
-hammer/aggregates	20	6	statements with arithmetic that failed: s4ql: division by zero in a transaction
-hammer/aggregates	9	3	statements with arithmetic that failed: s4ql: division by zero of their own
+hammer/aggregates	81	27	statements with arithmetic refused for its types in a transaction
+hammer/aggregates	27	9	statements with arithmetic refused for its types of their own
+hammer/aggregates	40	13	statements with arithmetic refused or failed in a transaction, checked by the rules
+hammer/aggregates	21	7	statements with arithmetic that failed: s4ql: division by zero in a transaction
+hammer/aggregates	10	3	statements with arithmetic that failed: s4ql: division by zero of their own
 hammer/aggregates	16	5	statements with arithmetic that failed: s4ql: integer overflow in a transaction
-hammer/aggregates	5	1	statements with arithmetic that failed: s4ql: integer overflow of their own
-hammer/aggregates	10	3	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
-hammer/aggregates	3	1	statements with arithmetic that failed: s4ql: real result that is not finite of their own
-hammer/aggregates	565	188	statements with arithmetic with SQLite's error
+hammer/aggregates	6	2	statements with arithmetic that failed: s4ql: integer overflow of their own
+hammer/aggregates	9	3	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
+hammer/aggregates	4	1	statements with arithmetic that failed: s4ql: real result that is not finite of their own
+hammer/aggregates	564	188	statements with arithmetic with SQLite's error
 hammer/aggregates	4	1	statements with randomblob in SET refused for the type
 hammer/aggregates	7	2	statements with randomblob in SET that found no row
 hammer/aggregates	3	1	statements with randomblob in SET that found rows
-hammer/aggregates	12	4	statements with randomblob in WHERE refused for the type
+hammer/aggregates	11	3	statements with randomblob in WHERE refused for the type
 hammer/aggregates	12	4	statements with randomblob in WHERE that found no row
 hammer/aggregates	10	3	statements with randomblob in WHERE that found rows
-hammer/aggregates	226	75	statements with subqueries
+hammer/aggregates	222	74	statements with subqueries
 hammer/aggregates	24	8	statements with subqueries in a transaction whose values are checked against SQLite's
 hammer/aggregates	7	2	statements with subqueries of the log whose values are checked against SQLite's
 hammer/aggregates	9	3	statements with subqueries of their own whose values are checked against SQLite's
@@ -4125,26 +4123,26 @@ hammer/aggregates	4	1	subqueries of the log: subquery whose value was NULL
 hammer/aggregates	3	1	subqueries of the log: subquery whose value was that of its one row
 hammer/aggregates	5	1	subqueries of their own: subquery whose value was NULL
 hammer/aggregates	5	1	subqueries of their own: subquery whose value was that of its one row
-hammer/aggregates	1416	472	succeeded
-hammer/aggregates	207	69	texts with aggregate that s4ql does not support
-hammer/aggregates	765	255	transactions committed
-hammer/aggregates	30	10	transactions not committed
-hammer/aggregates	253	84	transactions rolled back
-hammer/aggregates	23	7	transactions unknown
-hammer/aggregates	9	3	unknown
-hammer/aggregates	782	260	updates and deletes
-hammer/aggregates	131	43	updates and deletes in a transaction whose count of changes is compared with SQLite
-hammer/aggregates	9	3	updates and deletes of their own whose count of changes is compared with SQLite
-hammer/aggregates	27	9	updates and deletes that change no row, compared with SQLite
-hammer/aggregates	51	17	updates and deletes that succeeded and changed rows
-hammer/aggregates	412	137	updates and deletes with SQLite's error
+hammer/aggregates	1421	473	succeeded
+hammer/aggregates	205	68	texts with aggregate that s4ql does not support
+hammer/aggregates	764	254	transactions committed
+hammer/aggregates	31	10	transactions not committed
+hammer/aggregates	246	82	transactions rolled back
+hammer/aggregates	22	7	transactions unknown
+hammer/aggregates	11	3	unknown
+hammer/aggregates	777	259	updates and deletes
+hammer/aggregates	132	44	updates and deletes in a transaction whose count of changes is compared with SQLite
+hammer/aggregates	10	3	updates and deletes of their own whose count of changes is compared with SQLite
+hammer/aggregates	24	8	updates and deletes that change no row, compared with SQLite
+hammer/aggregates	49	16	updates and deletes that succeeded and changed rows
+hammer/aggregates	410	136	updates and deletes with SQLite's error
 hammer/aggregates	8	2	updates read by an index
-hammer/aggregates	8	2	updates with arithmetic that changed rows in a transaction
+hammer/aggregates	5	1	updates with arithmetic that changed rows in a transaction
 hammer/aggregates	4	1	updates with arithmetic that changed rows of their own
-hammer/aggregates	34	11	updates with arithmetic that succeeded in a transaction
+hammer/aggregates	31	10	updates with arithmetic that succeeded in a transaction
 hammer/aggregates	12	4	updates with arithmetic that succeeded of their own
 hammer/aggregates	15	5	updates with subqueries that succeeded
 hammer/aggregates	13	4	updates with subqueries that succeeded in a transaction
 hammer/aggregates	13	4	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
-hammer/aggregates	38	12	updates with subqueries with SQLite's error
-hammer/aggregates	32	10	writes with arithmetic in the log
+hammer/aggregates	37	12	updates with subqueries with SQLite's error
+hammer/aggregates	29	9	writes with arithmetic in the log

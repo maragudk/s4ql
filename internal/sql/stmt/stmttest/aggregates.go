@@ -23,55 +23,53 @@ import (
 // AggregateRefused are texts that the statement pass refuses for their aggregate, each with the
 // name of a table for %[1]v and of a column for %[2]v where the text uses them.
 var AggregateRefused = []string{
-	"select count(*), * from %[1]v",                                                          // * beside an aggregate
-	"select *, count(*) from %[1]v",                                                          // * beside an aggregate
-	"select %[2]v, count(*) from %[1]v",                                                      // column beside an aggregate
-	"select count(*), %[2]v + 1 from %[1]v",                                                  // column beside an aggregate
-	"select min(%[2]v) + %[2]v from %[1]v",                                                   // column beside an aggregate
-	"select %[2]v = max(%[2]v) from %[1]v",                                                   // column beside an aggregate
-	"select count() from %[1]v",                                                              // count without *
-	"select count(%[2]v, %[2]v) from %[1]v",                                                  // wrong number of arguments
-	"select count(distinct %[2]v) from %[1]v",                                                // DISTINCT or ALL
-	"select distinct count(*) from %[1]v",                                                    // DISTINCT or ALL
-	"select min(all %[2]v) from %[1]v",                                                       // DISTINCT or ALL
-	"select count(*) filter (where %[2]v is not null) from %[1]v",                            // FILTER clause
-	"select count(*) over () from %[1]v",                                                     // OVER clause
-	"select sum(%[2]v) from %[1]v",                                                           // aggregate other than count, min, or max
-	"select avg(%[2]v) from %[1]v",                                                           // aggregate other than count, min, or max
-	"select total(%[2]v) from %[1]v",                                                         // aggregate other than count, min, or max
-	"select group_concat(%[2]v) from %[1]v",                                                  // aggregate other than count, min, or max
-	"select string_agg(%[2]v, ',') from %[1]v",                                               // aggregate other than count, min, or max
-	"select * from %[1]v where exists (select count(*) from %[1]v)",                          // aggregate in a subquery
-	"select * from %[1]v where %[2]v = (select %[2]v from %[1]v where count(*) > 0)",         // aggregate in a subquery
-	"select * from %[1]v where exists (select * from %[1]v where count(*) > 0)",              // aggregate in a subquery
-	"select * from %[1]v where (select count(*) from %[1]v) > 0",                             // value compared with a value
-	"select * from %[1]v where %[2]v = (select count(*) from %[1]v order by %[2]v)",          // ORDER BY with an aggregate
-	"select * from %[1]v where %[2]v = (select max(%[2]v) from %[1]v limit 1)",               // LIMIT with an aggregate
-	"select count(*)",                                                                        // aggregate without FROM
-	"select min(1)",                                                                          // aggregate without FROM
-	"select max('a')",                                                                        // aggregate without FROM
-	"select count(*) from %[1]v order by %[2]v",                                              // ORDER BY with an aggregate
-	"select count(*) as n from %[1]v order by n",                                             // ORDER BY with an aggregate
-	"select count(*) from %[1]v limit 1",                                                     // LIMIT with an aggregate
-	"select count(*) from %[1]v group by %[2]v",                                              // GROUP BY clause
-	"select count(*) from %[1]v having count(*) > 0",                                         // HAVING clause
-	"insert into %[1]v (%[2]v) values (count(*))",                                            // function call
-	"delete from %[1]v returning count(*)",                                                   // result column other than a column or *
-	"create table %[1]v (%[2]v int primary key default (count(*))) strict, without rowid",    // function call
-	"create table %[1]v (%[2]v int primary key default (min(1))) strict, without rowid",      // function other than lower, hex, strftime, or randomblob
-	"select (count(*)) from %[1]v",                                                           // parentheses
-	"select min((%[2]v)) from %[1]v",                                                         // parentheses
-	"select min(randomblob(4)), min(randomblob(4)) from %[1]v",                               // duplicate aggregate with randomblob
-	"select count(randomblob(2)) + count(randomblob(2)) from %[1]v",                          // duplicate aggregate with randomblob
-	"select max(hex(randomblob(2))), max(hex(randomblob(2))) from %[1]v",                     // duplicate aggregate with randomblob
-	"select min(%[2]v) from %[1]v where count(*) > 0 and max(%[2]v) is not null",             // second aggregate in WHERE
-	"select min('a') + 1 from %[1]v",                                                         // text in arithmetic
-	"select count(*) || 'a' from %[1]v",                                                      // number in a concatenation
-	"select max(x'01') + 1 from %[1]v",                                                       // blob in arithmetic
-	"select lower(min(1)) from %[1]v",                                                        // number in a call of lower
-	"select randomblob(max(1.5)) from %[1]v",                                                 // real as the length of randomblob
-	"select count(%[2]v = 1) from %[1]v",                                                     // comparison as an operand
-	"select min(exists (select * from %[1]v)) from %[1]v",                                    // EXISTS as an operand
+	"select count(*), * from %[1]v",                                                  // * beside an aggregate
+	"select *, count(*) from %[1]v",                                                  // * beside an aggregate
+	"select %[2]v, count(*) from %[1]v",                                              // column beside an aggregate
+	"select count(*), %[2]v + 1 from %[1]v",                                          // column beside an aggregate
+	"select min(%[2]v) + %[2]v from %[1]v",                                           // column beside an aggregate
+	"select %[2]v = max(%[2]v) from %[1]v",                                           // column beside an aggregate
+	"select count() from %[1]v",                                                      // count without *
+	"select count(%[2]v, %[2]v) from %[1]v",                                          // wrong number of arguments
+	"select count(distinct %[2]v) from %[1]v",                                        // DISTINCT or ALL
+	"select distinct count(*) from %[1]v",                                            // DISTINCT or ALL
+	"select min(all %[2]v) from %[1]v",                                               // DISTINCT or ALL
+	"select count(*) filter (where %[2]v is not null) from %[1]v",                    // FILTER clause
+	"select count(*) over () from %[1]v",                                             // OVER clause
+	"select total(%[2]v) from %[1]v",                                                 // aggregate other than count, min, max, sum, or avg
+	"select group_concat(%[2]v) from %[1]v",                                          // aggregate other than count, min, max, sum, or avg
+	"select string_agg(%[2]v, ',') from %[1]v",                                       // aggregate other than count, min, max, sum, or avg
+	"select * from %[1]v where exists (select count(*) from %[1]v)",                  // aggregate in a subquery
+	"select * from %[1]v where %[2]v = (select %[2]v from %[1]v where count(*) > 0)", // aggregate in a subquery
+	"select * from %[1]v where exists (select * from %[1]v where count(*) > 0)",      // aggregate in a subquery
+	"select * from %[1]v where (select count(*) from %[1]v) > 0",                     // value compared with a value
+	"select * from %[1]v where %[2]v = (select count(*) from %[1]v order by %[2]v)",  // ORDER BY with an aggregate
+	"select * from %[1]v where %[2]v = (select max(%[2]v) from %[1]v limit 1)",       // LIMIT with an aggregate
+	"select count(*)", // aggregate without FROM
+	"select min(1)",   // aggregate without FROM
+	"select max('a')", // aggregate without FROM
+	"select count(*) from %[1]v order by %[2]v",                                           // ORDER BY with an aggregate
+	"select count(*) as n from %[1]v order by n",                                          // ORDER BY with an aggregate
+	"select count(*) from %[1]v limit 1",                                                  // LIMIT with an aggregate
+	"select count(*) from %[1]v group by %[2]v",                                           // GROUP BY clause
+	"select count(*) from %[1]v having count(*) > 0",                                      // HAVING clause
+	"insert into %[1]v (%[2]v) values (count(*))",                                         // function call
+	"delete from %[1]v returning count(*)",                                                // result column other than a column or *
+	"create table %[1]v (%[2]v int primary key default (count(*))) strict, without rowid", // function call
+	"create table %[1]v (%[2]v int primary key default (min(1))) strict, without rowid",   // function other than lower, hex, strftime, or randomblob
+	"select (count(*)) from %[1]v",                                                        // parentheses
+	"select min((%[2]v)) from %[1]v",                                                      // parentheses
+	"select min(randomblob(4)), min(randomblob(4)) from %[1]v",                            // duplicate aggregate with randomblob
+	"select count(randomblob(2)) + count(randomblob(2)) from %[1]v",                       // duplicate aggregate with randomblob
+	"select max(hex(randomblob(2))), max(hex(randomblob(2))) from %[1]v",                  // duplicate aggregate with randomblob
+	"select min(%[2]v) from %[1]v where count(*) > 0 and max(%[2]v) is not null",          // second aggregate in WHERE
+	"select min('a') + 1 from %[1]v",                                                      // text in arithmetic
+	"select count(*) || 'a' from %[1]v",                                                   // number in a concatenation
+	"select max(x'01') + 1 from %[1]v",                                                    // blob in arithmetic
+	"select lower(min(1)) from %[1]v",                                                     // number in a call of lower
+	"select randomblob(max(1.5)) from %[1]v",                                              // real as the length of randomblob
+	"select count(%[2]v = 1) from %[1]v",                                                  // comparison as an operand
+	"select min(exists (select * from %[1]v)) from %[1]v",                                 // EXISTS as an operand
 }
 
 // aggregateNode builds the expression tree of count(*), count(arg), min(arg), or max(arg) with
@@ -284,8 +282,8 @@ func (q *Sequence) aggregateResults(table stmt.Name) []stmt.ResultColumn {
 }
 
 // singleAggregate builds one count(*), count(x), min(x), or max(x) expression over table's shape.
-// When allowFault is true, it occasionally draws a nested aggregate, missing column, or real
-// expression in min/max fault. When allowRandom is false, randomblob arguments are avoided so a
+// When allowFault is true, it occasionally draws a nested aggregate or a missing column.
+// When allowRandom is false, randomblob arguments are avoided so a
 // select list does not accidentally duplicate an aggregate with randomblob.
 func (q *Sequence) singleAggregate(r Rand, table stmt.Name, shape []stmt.Column, allowFault, allowRandom bool) aggTerm {
 	if allowFault && q.fault(r, areaAggregates, 36) {
@@ -342,8 +340,7 @@ func (q *Sequence) aggregateArg(r Rand, table stmt.Name, shape []stmt.Column, ag
 		v := q.aggregateInsertValue(r, stmt.Column{Type: typ, PrimaryKey: true})
 		return valueNode(v), ArgumentClass(Argument(v)), false
 	case k < 13:
-		// An arithmetic expression (column or constant, occasionally failing with overflow/div0/non-finite,
-		// or a per-row real expression in min/max as a bind-time refusal fault).
+		// An arithmetic expression (column or constant, occasionally failing with overflow/div0/non-finite).
 		return q.aggregateArithArg(r, table, shape, agg, allowFault)
 	case k < 15:
 		// A text expression (lower, ||, hex, or near-limit concat/hex for ErrTooLong).
@@ -354,14 +351,12 @@ func (q *Sequence) aggregateArg(r Rand, table stmt.Name, shape []stmt.Column, ag
 	}
 }
 
-// aggregateArithArg builds an arithmetic argument for count(x), min(x), or max(x). For min/max,
-// per-row real expressions are only drawn as an intentional bind-time refusal fault; for count(x)
-// they are valid and drawn freely.
+// aggregateArithArg builds an arithmetic argument for count(x), min(x), or max(x).
 func (q *Sequence) aggregateArithArg(r Rand, table stmt.Name, shape []stmt.Column, agg stmt.Aggregate, allowFault bool) (stmt.Expression, string, bool) {
 	ints := q.columnsOf(shape, classInteger)
 	reals := q.columnsOf(shape, classReal)
 	if allowFault && (agg == stmt.AggMin || agg == stmt.AggMax) && len(reals) > 0 && q.fault(r, areaAggregates, 10) {
-		// Per-row real expression in min or max: bind-time refusal `real expression in min or max`.
+		// A real expression with a column in min or max.
 		c := reals[r.IntN(len(reals))]
 		x := columnNode(q.spell(r, c.Name.Value))
 		return operatorNode(stmt.ExprAdd, x, valueNode(stmt.Real(1.5))), classReal, false
@@ -396,7 +391,7 @@ func (q *Sequence) aggregateArithArg(r Rand, table stmt.Name, shape []stmt.Colum
 			return operatorNode(stmt.ExprMultiply, x, valueNode(stmt.Integer(2))), classInteger, false
 		}
 	}
-	// Constant arithmetic expression (valid also for real in min/max, since it is not per-row).
+	// Constant arithmetic expression.
 	class := []string{classInteger, classReal}[r.IntN(2)]
 	if r.IntN(4) == 0 {
 		return q.failingConstant(r, class), class, false

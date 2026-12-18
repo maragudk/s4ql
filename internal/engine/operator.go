@@ -209,10 +209,11 @@ func (p *project) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 }
 
 // aggInput is one bound aggregate term computed by an [aggregate] operator: count(*), count(x),
-// min(x), or max(x). For the 1-argument forms, exactly one of col (>= 0), bound, or val supplies
+// min(x), max(x), sum(x), or avg(x). For the 1-argument forms, exactly one of col (>= 0), bound, or val supplies
 // the argument value for each row.
 type aggInput struct {
 	agg   stmt.Aggregate
+	span  stmt.Span
 	col   int
 	val   *s4qlpb.Value
 	bound *expr.Bound
@@ -285,6 +286,13 @@ func (a *aggregate) columns() []Column {
 func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
 		counts := make([]int64, len(a.terms))
+		var sums []sum
+		for _, term := range a.terms {
+			if term.agg == stmt.AggSum || term.agg == stmt.AggAvg {
+				sums = make([]sum, len(a.terms))
+				break
+			}
+		}
 		bests := make([]*s4qlpb.Value, len(a.terms))
 		var prevBests []*s4qlpb.Value
 		if a.bugs.maxDropLast {
@@ -319,13 +327,15 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 				switch term.agg {
 				case stmt.AggCountStar:
 					counts[i]++
-				case stmt.AggCount:
+				case stmt.AggCount, stmt.AggSum, stmt.AggAvg:
 					v, err := term.eval(evalRow)
 					if err != nil {
 						yield(nil, err)
 						return
 					}
-					if !v.HasNull() || a.bugs.countArgCountsNull {
+					if term.agg != stmt.AggCount {
+						sums[i].add(v)
+					} else if !v.HasNull() || a.bugs.countArgCountsNull {
 						counts[i]++
 					}
 				case stmt.AggMin, stmt.AggMax:
@@ -385,6 +395,12 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 					switch term.agg {
 					case stmt.AggCountStar, stmt.AggCount:
 						firstOut[i] = s4qlpb.Value_builder{Integer: new(counts[i])}.Build()
+					case stmt.AggSum, stmt.AggAvg:
+						firstOut[i], err = sums[i].result(term)
+						if err != nil {
+							yield(nil, err)
+							return
+						}
 					case stmt.AggMin, stmt.AggMax:
 						if bests[i] == nil {
 							firstOut[i] = s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()
@@ -415,6 +431,13 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 				out[i] = s4qlpb.Value_builder{Integer: new(n)}.Build()
 			case stmt.AggCount:
 				out[i] = s4qlpb.Value_builder{Integer: new(counts[i])}.Build()
+			case stmt.AggSum, stmt.AggAvg:
+				v, err := sums[i].result(term)
+				if err != nil {
+					yield(nil, err)
+					return
+				}
+				out[i] = v
 			case stmt.AggMin, stmt.AggMax:
 				best := bests[i]
 				if a.bugs.maxDropLast && term.agg == stmt.AggMax && seenRows > 0 {
@@ -695,7 +718,7 @@ func (c condition) in(row []*s4qlpb.Value, limit int) (bool, error) {
 			return false, err
 		}
 		if limit > 0 && (v.class == classText || v.class == classBlob) && expr.InRecordLength(len(v.s), v.class == classText) > limit {
-			return false, &computedTooBig{err: tooBig()}
+			return false, &stepError{err: tooBig()}
 		}
 		switch {
 		case v.class == classAny:
@@ -1506,7 +1529,7 @@ func (o changeOrder) keyOf(row []*s4qlpb.Value, key int) []*s4qlpb.Value {
 // ofRow reports whether err is an error of the conditions of one row: an evaluation error, or
 // SQLite's `string or blob too big` of an expression that SQLite computes for each row.
 func ofRow(err error) bool {
-	var computed *computedTooBig
+	var computed *stepError
 	return errors.Is(err, expr.ErrEvaluation) || errors.As(err, &computed)
 }
 

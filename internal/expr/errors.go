@@ -60,6 +60,8 @@ type Error struct {
 	Op stmt.ExpressionKind
 	// Function of a call that failed, and 0 for an operator.
 	Function stmt.Function
+	// Aggregate of a failed aggregate, or 0.
+	Aggregate stmt.Aggregate
 	// Span of the operator's node in the text of the statement, as [stmt.Expression] has it.
 	Span stmt.Span
 }
@@ -68,7 +70,11 @@ type Error struct {
 // such as "s4ql: integer overflow in + (at offset 17)" or "s4ql: text or blob longer than the length
 // limit in hex (at offset 17)".
 func (e *Error) Error() string {
-	return fmt.Sprintf("%v in %v (at offset %v)", e.Kind, nodeName(e.Op, e.Function), e.Span.Start)
+	name := nodeName(e.Op, e.Function)
+	if e.Op == stmt.ExprAggregate {
+		name = e.Aggregate.String()
+	}
+	return fmt.Sprintf("%v in %v (at offset %v)", e.Kind, name, e.Span.Start)
 }
 
 // Is reports whether target is [ErrEvaluation] or the Kind of e.

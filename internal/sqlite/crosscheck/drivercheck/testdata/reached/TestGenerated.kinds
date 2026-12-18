@@ -830,7 +830,6 @@
 4	reached: aggregates: subquery with index used by outer access
 18	reached: aggregates: ok in a write transaction after its own writes
 7	reached: aggregates: subquery in a write transaction after its own writes
-3	reached: aggregates: refused for real expression in min or max
 2	reached: aggregates: refused for competing subquery errors in WHERE
 4	reached: aggregates: SQLite misuse of aliased aggregate
 6	reached: aggregates: SQLite nested aggregate misuse

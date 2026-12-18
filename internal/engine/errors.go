@@ -334,24 +334,23 @@ func (e *subqueryRowsError) Is(target error) bool {
 	return target == ErrSubqueryRows || target == expr.ErrEvaluation
 }
 
-// computedTooBig is SQLite's `string or blob too big` of a computed value or an IN / NOT IN list
-// element record, which SQLite gives when it steps the statement, also where the engine gives it
-// before it reads a row, so a failed update or delete sets the count of changes to 0 then, as
-// [built] says. It matches [*sqlerr.Error] with [errors.As].
-type computedTooBig struct {
+// stepError marks an error SQLite gives when it steps a statement, even
+// when the engine computes the failing value before reading the outer rows.
+// A failed write then sets the count of changes to zero, as [built] says.
+type stepError struct {
 	err error
 }
 
-func (e *computedTooBig) Error() string { return e.err.Error() }
+func (e *stepError) Error() string { return e.err.Error() }
 
-func (e *computedTooBig) Unwrap() error { return e.err }
+func (e *stepError) Unwrap() error { return e.err }
 
 // built is the result of a statement whose sink's build failed with err: that of a statement that
 // changed nothing and leaves the count of changes, as SQLite's errors of preparing and of binding
-// leave it, but for a [computedTooBig] error, which SQLite gives when it steps the statement, and
+// leave it, but for a [stepError] error, which SQLite gives when it steps the statement, and
 // which sets the count to 0 for a statement that sets it, as the plan p says.
 func built(p Plan, err error) Result {
-	if _, ok := errors.AsType[*computedTooBig](err); ok {
+	if _, ok := errors.AsType[*stepError](err); ok {
 		return Result{SetsChanges: setsChanges(p)}
 	}
 	return Result{}
@@ -440,11 +439,11 @@ func checkInRecordLength(v *s4qlpb.Value, limit int) error {
 	switch v.WhichKind() {
 	case s4qlpb.Value_Text_case:
 		if expr.InRecordLength(len(v.GetText()), true) > limit {
-			return &computedTooBig{err: tooBig()}
+			return &stepError{err: tooBig()}
 		}
 	case s4qlpb.Value_Blob_case:
 		if expr.InRecordLength(len(v.GetBlob()), false) > limit {
-			return &computedTooBig{err: tooBig()}
+			return &stepError{err: tooBig()}
 		}
 	}
 	return nil

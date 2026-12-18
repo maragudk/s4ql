@@ -285,7 +285,6 @@
 5	reached: aggregates: subquery with index used by outer access
 56	reached: aggregates: ok in a write transaction after its own writes
 18	reached: aggregates: subquery in a write transaction after its own writes
-3	reached: aggregates: refused for real expression in min or max
 6	reached: aggregates: refused for competing subquery errors in WHERE
 10	reached: aggregates: SQLite misuse of aliased aggregate
 13	reached: aggregates: SQLite nested aggregate misuse

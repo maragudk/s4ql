@@ -19,7 +19,7 @@ The piece of work aggregates. The research behind it, with SQLite's exact behavi
 1. `count(*)` as a whole result column of a `select` from one table, with today's `where` (built 2026-12-16).
 2. The generated checks and planted bugs of step 1 (built 2026-12-16).
 3. `count(x)`, `min`, and `max`, several aggregates in one select list, expressions over aggregates, values beside an aggregate, an aggregate as a scalar subquery, and their generated checks and planted bugs (built 2026-12-17).
-4. `sum` and `avg`.
+4. `sum` and `avg` (built 2026-12-18), then their generated checks and planted bugs.
 5. `group by` columns, with `having`, and `order by` and `limit` on those columns.
 6. `order by` an aggregate and `group by` an expression, through the spool.
 
@@ -73,6 +73,16 @@ Built on 2026-12-17; see also [generated-workload.md](generated-workload.md).
 - **Production fix found by the checks.** Clean simulation seed `5235` in `hammer` surfaced a SQLite discrepancy in `main`: for a correlated aggregate subquery like `SELECT a FROM t WHERE a < (SELECT max(temp) AS m FROM u WHERE min(m) IS NOT NULL)`, SQLite binds `max(temp)` to the outer query and returns `misuse of aggregate function min()`, while s4ql returned `misuse of aliased aggregate m`. Probing around it also caught `UPDATE`/`DELETE ... WHERE i < (SELECT max(i) FROM u) RETURNING nope` and `... (SELECT max(a) AS m FROM u WHERE m IS NOT NULL) RETURNING nope` returning `no such column: nope` instead of refusing before `RETURNING`. Fixed in `internal/engine` (`subquery.go`, `expression.go`, `operator.go`) by refusing as `correlated subquery` (or an earlier `alias in WHERE`) whenever correlation can change aggregate misuse, while keeping independent `no such column`, `no such table`, and `sub-select returns` errors before the refusal. Pinned by table tests and a 4,000+ statement combinatorial search against SQLite in `TestEngine_aggregateSubquery`, and modelled in the oracles via `stmttest.CorrelatedAggregateFilter`.
 - **Oracles and required kinds.** Hardened all four generated checks (`TestDifferential`, `TestConn_differential`, `TestSimulation`, and `drivercheck/TestGenerated`) with two-phase aggregate evaluation (`stmttest.AggregateTerms`, `RowWalk.AggregateValues`), aggregate scalar subquery routing, `CompetingSubqueryRefusal`, and strict post-comparison counting (`stmttest.AggregateKinds`, `AggregateSubqueryUsesIndex`), adding 39–41 new required kinds to each `.kinds` file with `floor(total / 3)` floors and zero new excuses.
 - **Planted bugs and nightly sharding.** Added 9 new planted bugs to `TestSimulation_plantedBugs` on `stmttest.Aggregates` in `hammer` (`countArgCountsNull`, `minTakesNull`, `maxByLength`, `maxDropLast`, `aggNoCopyWinner`, `aggExprFromFirst`, `aggSubqueryOutsideTx`, `aggSubqueryOwnChanges`, `aggSubqueryNullZero`), verified all 14 aggregate bugs across 1,000 seeds with 0 findings without the bug, capped `changedOneByOne` at 256 steps so primary-key-shifting updates cannot loop forever, and split `simulation-engine` in `.github/workflows/nightly.yml` from 3 shards to 6.
+
+### Step 4 (part 1): `sum` and `avg`
+
+Built on 2026-12-18. Both work as result columns, in expressions over aggregate results, and in scalar subqueries, as in `where price > (select avg(price) from items)` for a real `price`.
+
+- **Types.** Each run binds the argument before reading any rows. Integers, reals, and NULL are allowed. The refusals are `text in sum`, `blob in sum`, `text in avg`, and `blob in avg`, even for an empty table. A parameter may change type between runs. Within a run, the argument has one type apart from NULL, so SQLite's rule that a later real clears an integer overflow never applies.
+- **Results.** Both skip NULL and give NULL when no values remain. `sum` gives the type of its argument. `avg` gives a real and divides by the number of values left. Both follow SQLite's compensated summation for reals. For integer inputs, `avg` starts with an integer total and switches to compensated summation if that total overflows.
+- **Order.** All aggregates read their access forward, including in scalar subqueries. A new index can change the result, as [the roadmap](../roadmap.md#order-of-rows-and-expressions) explains. This settles the signed-zero case in step 3. `min` and `max` accept per-row real expressions and keep the first of two equal values.
+- **Errors.** An integer `sum` records overflow at any addition and gives SQLite's `integer overflow` (code 1, extended code 1) even if the final mathematical sum fits. Where SQLite gives infinity, s4ql gives the same evaluation error as for non-finite arithmetic. The engine finishes the aggregates in order of first appearance after reading all rows and before computing outer expressions. An error in a later row's argument therefore takes precedence over an earlier overflow.
+- **Generated checks.** Removing `sum` and `avg` from `stmttest.AggregateRefused` changes the `aggregates` profile. The checks now compare real expressions in `min` and `max` as supported queries. The workload and planted simulation bugs for `sum` and `avg` follow separately.
 
 ## Open
 

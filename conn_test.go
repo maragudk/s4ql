@@ -5079,7 +5079,7 @@ func TestSelectList(t *testing.T) {
 			{"select n + 1 as m from items where m > 1", "alias in WHERE (at offset 35)"},
 			{"select n + 1 m from items", "alias without AS (at offset 13)"},
 			{"select n + 1 as 'm' from items", "single-quoted name (at offset 16)"},
-			{"select sum(n) from items", "aggregate other than count, min, or max (at offset 7)"},
+			{"select total(n) from items", "aggregate other than count, min, max, sum, or avg (at offset 7)"},
 			{"select distinct n from items", "DISTINCT or ALL (at offset 7)"},
 			{"delete from items returning k + 1", "result column other than a column or * (at offset 28)"},
 		} {
@@ -5842,11 +5842,9 @@ func TestCountStar(t *testing.T) {
 			{"select count(distinct id) from users", "DISTINCT or ALL (at offset 13)"},
 			{"select count(*) filter (where id > 0) from users", "FILTER clause (at offset 16)"},
 			{"select count(*) over () from users", "OVER clause (at offset 16)"},
-			{"select sum(id) from users", "aggregate other than count, min, or max (at offset 7)"},
-			{"select avg(id) from users", "aggregate other than count, min, or max (at offset 7)"},
-			{"select total(id) from users", "aggregate other than count, min, or max (at offset 7)"},
-			{"select group_concat(name) from users", "aggregate other than count, min, or max (at offset 7)"},
-			{"select string_agg(name, ',') from users", "aggregate other than count, min, or max (at offset 7)"},
+			{"select total(id) from users", "aggregate other than count, min, max, sum, or avg (at offset 7)"},
+			{"select group_concat(name) from users", "aggregate other than count, min, max, sum, or avg (at offset 7)"},
+			{"select string_agg(name, ',') from users", "aggregate other than count, min, max, sum, or avg (at offset 7)"},
 			{"select min(randomblob(4)), min(randomblob(4)) from users", "duplicate aggregate with randomblob (at offset 27)"},
 			{"select id from users where exists (select count(*) from empty)", "aggregate in a subquery (at offset 42)"},
 			{"select count(*)", "aggregate without FROM (at offset 15)"},
@@ -6048,4 +6046,36 @@ func TestAggregateSubquery(t *testing.T) {
 	is.Equal(t, int64(2), affected(t, res, err))
 	is.NotError(t, tx.Rollback())
 	is.Equal(t, "k INT: 1", rowsText(t, db, "select k from t where k = (select max(k) from u)"))
+}
+
+func TestSumAvg(t *testing.T) {
+	w := newWorld(t)
+	db := w.serve(t, "a")
+	exec(t, db, "create table t (k int primary key, i int) strict, without rowid",
+		"insert into t values (1, 1)", "insert into t values (2, 2)", "insert into t values (3, null)")
+	is.Equal(t, "sum(i) , avg(i) : 3 1.5", rowsText(t, db, "select sum(i), avg(i) from t"))
+	p, err := db.PrepareContext(t.Context(), "select sum(?), avg(?) from t")
+	is.NotError(t, err)
+	defer func() { is.NotError(t, p.Close()) }()
+	for _, c := range []struct{ v, sum, avg any }{
+		{int64(2), int64(6), 2.0}, {nil, nil, nil}, {1.5, 4.5, 1.5}, {int64(0), int64(0), 0.0},
+	} {
+		var total, mean any
+		is.NotError(t, p.QueryRowContext(t.Context(), c.v, c.v).Scan(&total, &mean))
+		is.Equal(t, c.sum, total)
+		is.Equal(t, c.avg, mean)
+	}
+	for _, v := range []any{"1", []byte{1}} {
+		err := p.QueryRowContext(t.Context(), v, v).Scan(new(any), new(any))
+		is.Error(t, s4ql.ErrNotSupported, err)
+	}
+	tx, err := db.BeginTx(t.Context(), nil)
+	is.NotError(t, err)
+	_, err = tx.ExecContext(t.Context(), "insert into t values (4, 9223372036854775807)")
+	is.NotError(t, err)
+	err = tx.QueryRowContext(t.Context(), "select sum(i) from t").Scan(new(int64))
+	sqliteError(t, 1, 1, "integer overflow", err)
+	is.Equal(t, "k INT: 4", rowsText(t, tx, "select k from t where i = (select sum(i) from t where k = 4)"))
+	is.NotError(t, tx.Rollback())
+	is.Equal(t, "sum(i) : 3", rowsText(t, db, "select sum(i) from t"))
 }

@@ -217,7 +217,8 @@ const MaxDefaultDepth = maxDepth
 // it: [TypeInteger], [TypeReal], [TypeText], or [TypeBlob] for a literal; that of its operand for a
 // negation; [TypeReal] for +, -, *, and / with an operand that is real, and [TypeInteger] with two
 // integers; [TypeText] for || and for a call of lower, hex, or strftime; and [TypeBlob] for a call of
-// randomblob. The type is that of the values that are not NULL: strftime gives NULL for some formats,
+// randomblob. Count gives [TypeInteger], avg gives [TypeReal], and min, max, and sum
+// take their argument's type. The type is that of the values that are not NULL: strftime gives NULL for some formats,
 // which ||, lower, and strftime pass on. A parameter, a column, a comparison, and an expression with
 // one of them where it decides the type have none. [TypeInteger] stands for both INT and INTEGER,
 // which hold the same values.
@@ -256,7 +257,9 @@ func TypeOf(e Expression) Type {
 		switch e.Aggregate {
 		case AggCountStar, AggCount:
 			return TypeInteger
-		case AggMin, AggMax:
+		case AggAvg:
+			return TypeReal
+		case AggMin, AggMax, AggSum:
 			return TypeOf(e.Operands[0])
 		}
 	}
@@ -573,7 +576,7 @@ type Expression struct {
 	// Operands of an operator or a call, in the order of the text: one for [ExprNegate] and
 	// [ExprIsNull], two, the left and the right, for [ExprAdd], [ExprSubtract], [ExprMultiply],
 	// [ExprDivide], [ExprConcat], and [ExprCompare], the one argument for [ExprCall] and for
-	// [ExprAggregate] of [AggCount], [AggMin], and [AggMax], and for [ExprIn] the operand before IN
+	// [ExprAggregate] of one argument, and for [ExprIn] the operand before IN
 	// and then the elements of its list, one or more. Nil for a literal, a parameter, a column,
 	// excluded.c, [ExprExists], and [AggCountStar].
 	Operands []Expression
@@ -623,7 +626,7 @@ const (
 	// else 0; NOT IN gives 0 for 1, 1 for 0, and NULL for NULL.
 	ExprIn
 	// ExprAggregate is an aggregate function call, of its Aggregate, as in count(*), count(x),
-	// min(x), or max(x).
+	// min(x), max(x), sum(x), or avg(x).
 	ExprAggregate
 )
 
@@ -715,6 +718,10 @@ const (
 	AggMin
 	// AggMax is max(x), the largest non-NULL value of x, or NULL if none.
 	AggMax
+	// AggSum is sum(x), the sum of non-NULL numbers, or NULL if none.
+	AggSum
+	// AggAvg is avg(x), the real average of non-NULL numbers, or NULL if none.
+	AggAvg
 )
 
 // String of the aggregate as SQL writes it, such as count(*) or min, or "" for no aggregate.
@@ -728,6 +735,10 @@ func (a Aggregate) String() string {
 		return "min"
 	case AggMax:
 		return "max"
+	case AggSum:
+		return "sum"
+	case AggAvg:
+		return "avg"
 	}
 	return ""
 }

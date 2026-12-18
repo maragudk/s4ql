@@ -276,7 +276,7 @@ func aggregateSubqueryClass(e stmt.Expression, columns []TableColumn, args []any
 
 // aggregateClass of the aggregate expression e over columns with args: its class ("integer",
 // "real", "text", "blob", "null", or ""), its comparison sort (preserving "NULL" vs "arithmetic
-// of NULL"), and any refusals of its argument or of a real expression in min or max.
+// of NULL"), and any refusals of its argument.
 func aggregateClass(e stmt.Expression, columns []TableColumn, args []any) (class, sort string, refusals []string) {
 	if e.Aggregate == stmt.AggCountStar {
 		return "integer", "an integer", nil
@@ -298,9 +298,6 @@ func aggregateClass(e stmt.Expression, columns []TableColumn, args []any) (class
 		"NULL":               "null",
 	}
 	argClass := classes[argSort]
-	if arg.Kind != stmt.ExprColumn && arg.PerRow() && argClass == "real" {
-		return "", "", []string{fmt.Sprintf("s4ql: not supported: real expression in min or max (at offset %v)", e.Span.Start)}
-	}
 	return argClass, argSort, nil
 }
 
