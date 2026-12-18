@@ -381,5 +381,4 @@
 1	aggregates: subquery with index used by outer access
 15	aggregates: ok in a write transaction after its own writes
 7	aggregates: subquery in a write transaction after its own writes
-2	aggregates: refused for real expression in min or max
 3	aggregates: refused for competing subquery errors in WHERE

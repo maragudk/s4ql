@@ -617,14 +617,14 @@ func bindAggregateTerm(b build, t *s4qlpb.CreateTable, of map[string]int, at Agg
 			return aggInput{}, expr.Slot{}, internalError("count(*) with an argument")
 		}
 		return aggInput{agg: stmt.AggCountStar, col: -1}, expr.Slot{Position: slot, Type: expr.TypeInteger}, nil
-	case stmt.AggCount, stmt.AggMin, stmt.AggMax:
+	case stmt.AggCount, stmt.AggMin, stmt.AggMax, stmt.AggSum, stmt.AggAvg:
 		if !at.Argument.Present() {
 			return aggInput{}, expr.Slot{}, internalError("aggregate %v without an argument", at.Aggregate)
 		}
 	default:
 		return aggInput{}, expr.Slot{}, internalError("an aggregate of %v", at.Aggregate)
 	}
-	in := aggInput{agg: at.Aggregate, col: -1}
+	in := aggInput{agg: at.Aggregate, col: -1, span: at.Span}
 	var s expr.Slot
 	arg := at.Argument
 	switch arg.Kind {
@@ -653,14 +653,23 @@ func bindAggregateTerm(b build, t *s4qlpb.CreateTable, of map[string]int, at Agg
 		if err != nil {
 			return aggInput{}, expr.Slot{}, err
 		}
-		if (at.Aggregate == stmt.AggMin || at.Aggregate == stmt.AggMax) && arg.PerRow() && bound.Type() == expr.TypeReal {
-			return aggInput{}, expr.Slot{}, &stmt.NotSupportedError{What: "real expression in min or max", Offset: at.Offset}
-		}
 		in.bound = bound
 		s = bound.Slot(slot)
 	}
-	if at.Aggregate == stmt.AggCount {
+	switch at.Aggregate {
+	case stmt.AggCount:
 		s = expr.Slot{Position: slot, Type: expr.TypeInteger}
+	case stmt.AggSum, stmt.AggAvg:
+		typ := s.Type
+		if typ == expr.TypeNull && isText(arg) {
+			typ = expr.TypeText
+		}
+		if typ == expr.TypeText || typ == expr.TypeBlob {
+			return aggInput{}, expr.Slot{}, &stmt.NotSupportedError{What: typ.String() + " in " + at.Aggregate.String(), Offset: at.Span.Start}
+		}
+		if at.Aggregate == stmt.AggAvg {
+			s = expr.Slot{Position: slot, Type: expr.TypeReal}
+		}
 	}
 	return in, s, nil
 }

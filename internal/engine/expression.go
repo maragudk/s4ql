@@ -228,14 +228,14 @@ func bindExpression(t *s4qlpb.CreateTable, e stmt.Expression, args []*s4qlpb.Val
 // fromExpr gives the error err of the evaluator as the engine gives it: a fault of the evaluator,
 // which matches [expr.ErrInternal], as an internal error of the engine; a text longer than the length
 // limit, [expr.ErrTooLong], as SQLite's own `string or blob too big`, which SQLite gives when it
-// steps the statement, as [computedTooBig] says; and every other error, a refusal or an
+// steps the statement, as [stepError] says; and every other error, a refusal or an
 // evaluation error, as it is.
 func fromExpr(err error) error {
 	switch {
 	case errors.Is(err, expr.ErrInternal):
 		return internalError("%v", err)
 	case errors.Is(err, expr.ErrTooLong):
-		return &computedTooBig{err: tooBig()}
+		return &stepError{err: tooBig()}
 	}
 	return err
 }
@@ -307,7 +307,7 @@ func boundClass(e stmt.Expression, typ expr.Type) class {
 		return classBlob
 	}
 	if e.Kind == stmt.ExprAggregate {
-		// Only min and max can be bound as NULL. A NULL literal or parameter
+		// A min, max, or sum can be bound as NULL. A NULL literal or parameter
 		// has no class, while an expression keeps its text or numeric context.
 		e = e.Operands[0]
 		if e.Kind == stmt.ExprValue || e.Kind == stmt.ExprParameter {

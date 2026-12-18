@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -430,11 +431,9 @@ func TestEngine_countStar(t *testing.T) {
 			{"select min(a) filter (where a > 0) from t", "FILTER clause"},
 			{"select count(*) over () from t", "OVER clause"},
 			{"select max(a) over () from t", "OVER clause"},
-			{"select sum(a) from t", "aggregate other than count, min, or max"},
-			{"select avg(a) from t", "aggregate other than count, min, or max"},
-			{"select total(a) from t", "aggregate other than count, min, or max"},
-			{"select group_concat(s) from t", "aggregate other than count, min, or max"},
-			{"select string_agg(s, ',') from t", "aggregate other than count, min, or max"},
+			{"select total(a) from t", "aggregate other than count, min, max, sum, or avg"},
+			{"select group_concat(s) from t", "aggregate other than count, min, max, sum, or avg"},
+			{"select string_agg(s, ',') from t", "aggregate other than count, min, max, sum, or avg"},
 			{"select min(randomblob(4)), min(randomblob(4)) from t", "duplicate aggregate with randomblob"},
 			{"select k from t where exists (select count(*) from u)", "aggregate in a subquery"},
 			{"select k from t where exists (select min(a) from u)", "aggregate in a subquery"},
@@ -737,9 +736,6 @@ func (p *pair) reachAggregate(c stmttest.Call, s stmt.Statement, got answer) {
 		return
 	}
 	if got.err == "not supported" {
-		if strings.Contains(got.message, ": real expression in min or max") {
-			p.count("aggregates: refused for real expression in min or max")
-		}
 		if strings.Contains(got.message, ": competing subquery errors in WHERE") {
 			p.count("aggregates: refused for competing subquery errors in WHERE")
 		}
@@ -904,7 +900,7 @@ func TestEngine_countMinMax(t *testing.T) {
 		}
 	})
 
-	t.Run("should refuse per-row real expressions in min/max and preserve exact zero bits on columns and constants against SQLite", func(t *testing.T) {
+	t.Run("should preserve exact zero bits on columns and constants against SQLite", func(t *testing.T) {
 		i := newInstance(t, engine.Options{})
 		o := newOracle(t)
 		for _, src := range []string{
@@ -923,32 +919,13 @@ func TestEngine_countMinMax(t *testing.T) {
 		is.Equal(t, "", i.execValues("insert into z values (5, ?, ?, 1, 1)", values([]any{negZero, negZero})).err)
 		is.Equal(t, "", o.run(t, "insert into z values (5, ?, ?, 1, 1)", negZero, negZero).err)
 
-		// Per-row real expressions in min/max are refused because -0.0 vs +0.0 depends on scan order.
-		for _, c := range []struct {
-			src  string
-			args []any
-			at   string
-		}{
-			{"select min(r * v) from z", nil, "min"},
-			{"select max(r * v) from z", nil, "max"},
-			{"select min(r + 0.0) from z", nil, "min"},
-			{"select min(v * 0.0) from z", nil, "min"},
-			{"select max(v * ?) from z", []any{0.0}, "max"},
-			{"select min(-r) from z", nil, "min"},
-		} {
-			_, err := i.c.Query(t.Context(), c.src, values(c.args)...)
-			want := fmt.Sprintf("s4ql: not supported: real expression in min or max (at offset %v)", strings.Index(c.src, c.at))
-			is.True(t, errors.Is(err, stmt.ErrNotSupported), fmt.Sprint(c.src, ": ", err))
-			is.Equal(t, want, err.Error(), c.src)
-		}
-
-		// count of a per-row real expression, min of an integer expression, and min of a real
-		// expression with a NULL parameter stay supported and match SQLite.
 		for _, c := range []struct {
 			src  string
 			args []any
 		}{
 			{"select count(r * v) from z", nil},
+			{"select min(r + 0.0), min(-r) from z", nil},
+			{"select k from z where r = (select max(r * v) from z)", nil},
 			{"select min(v * w), max(v * w) from z", nil},
 			{"select min(r * ?) from z", []any{nil}},
 		} {
@@ -1855,7 +1832,6 @@ func TestEngine_aggregateSubquery(t *testing.T) {
 			"select k from t where r = (select count(*) from u)",
 			"select k from t where k + 1 = (select max(s) from t)",
 			"select k from t where k = (select max(a) from u where min(k) = 1 and count(*) = 1)",
-			"select k from t where r = (select max(r * i) from t)",
 			"select k from t where b = (select min(randomblob(1)) = min(randomblob(1)) from t)",
 		} {
 			d.run(src).is("not supported")
@@ -2120,4 +2096,181 @@ func TestEngine_aggregateSubquery(t *testing.T) {
 		d.run("select k from t where k = (select min(1 / a) from u) order by k limit 0").ok()
 		d.run("select k from t where k = (select min(1 / a) from u where k < 3)").ok()
 	})
+}
+
+func TestEngine_sumAvg(t *testing.T) {
+	d := newDuo(t, 0,
+		"create table t (k int primary key, i int, r real, s text, b blob) strict, without rowid",
+		"insert into t values (1, 9223372036854775807, 1e100, null, null)",
+		"insert into t values (2, 1, 1.0, null, null)",
+		"insert into t values (3, -1, -1e100, null, null)",
+		"insert into t values (4, null, null, null, null)",
+	)
+	for _, src := range []string{
+		"select avg(i), sum(r), avg(r) from t",
+		"select sum(i), avg(i) from t where k < 1",
+		"select sum(i), avg(i) from t where k = 4",
+		"select sum(i), avg(i) from t where k = 1",
+		"select sum(null), avg(null), sum(k * 2), avg(k) + sum(k) from t",
+		"select k from t where k = (select sum(i) from t where k = 2)",
+		"select k from t where r < (select avg(r) from t)",
+	} {
+		d.run(src).ok()
+	}
+	d.run("select sum(i) from t").is("1/1: integer overflow")
+	for _, r := range []float64{math.SmallestNonzeroFloat64, -math.SmallestNonzeroFloat64, math.MaxFloat64, -math.MaxFloat64, math.Copysign(0, -1)} {
+		d.run("select sum(?), avg(?) from t where k = 1", r, r).ok()
+	}
+	d.run("select sum(? + k), avg(? + k) from t", nil, nil).ok()
+	d.run("select sum(i) from t where k = 1 and i = ?", int64(math.MaxInt64)).ok()
+}
+
+// orderedAggregate feeds SQLite the rows of the forced access in key order.
+// LIMIT prevents flattening the ordered subquery. The outer select list is
+// unchanged, including its column names. realText distinguishes all finite bits.
+func orderedAggregate(t *testing.T, d *duo, list, where, key string, args ...any) answer {
+	t.Helper()
+	src := "select " + list + " from t" + where
+	got := d.i.queryValues(src, values(args))
+	want := d.o.runAsWritten(t, "select "+list+" from (select * from t"+where+" order by "+key+" limit -1)", args...)
+	is.Equal(t, want.String(), got.String(), src+" by "+key+" "+got.message)
+	is.True(t, got.access != nil && !got.access.Backward, src)
+	return got
+}
+
+func TestEngine_sumOrder(t *testing.T) {
+	d := newDuo(t, 0,
+		"create table t (k int primary key, j int, i int, r real, v int) strict, without rowid",
+		"create index rev on t (j)",
+		"create index by_i on t (i)",
+	)
+	// These reals differ by one bit when summed in reverse. The integer
+	// total overflows only in primary-key order, and v changes the sign of zero.
+	ints := []any{int64(math.MaxInt64), int64(1), int64(-1), nil, nil, nil}
+	for n, r := range []float64{-1e100, -2e10, 1, .3, .1, 1e100} {
+		i := ints[n]
+		d.run("insert into t values (?, ?, ?, ?, ?)", int64(n), -int64(n), i, r, int64(3-2*n)).ok()
+	}
+	for _, path := range []engine.Path{{Full: true}, {Primary: true}, {Index: "rev"}, {Index: "by_i"}} {
+		key := map[string]string{"": "k", "rev": "j, k", "by_i": "i, k"}[path.Index]
+		for _, backward := range []bool{false, true} {
+			path.Forward, path.Backward = !backward, backward
+			d.i.e.SetPath(path)
+			for _, list := range []string{
+				"sum(i)", "sum(r), avg(r), avg(i), sum(i * 0)",
+				"min(v * 0.0), max(v * 0.0)", "min(v * ?), max(v * ?)",
+			} {
+				var args []any
+				if strings.Contains(list, "?") {
+					args = []any{0.0, 0.0}
+				}
+				got := orderedAggregate(t, d, list, " where k >= 0", key, args...)
+				is.Equal(t, path.Index, got.access.Index, list)
+				if list == "sum(i)" && path.Index == "" {
+					is.Equal(t, "1/1: integer overflow", got.err)
+				} else {
+					is.Equal(t, "", got.err, list)
+				}
+			}
+		}
+	}
+}
+
+func TestEngine_sumGenerated(t *testing.T) {
+	d := newDuo(t, 0,
+		"create table t (k int primary key, j int, r real) strict, without rowid",
+		"create index rev on t (j)",
+	)
+	rng := rand.New(rand.NewPCG(43, 61))
+	for n := range 40 {
+		d.run("delete from t").ok()
+		x := math.Ldexp(1+rng.Float64(), rng.IntN(900))
+		xs := []float64{x, -x, rng.Float64(), -rng.Float64(), math.SmallestNonzeroFloat64}
+		for range rng.IntN(12) {
+			xs = append(xs, math.Ldexp(rng.Float64()-.5, rng.IntN(2046)-1022))
+		}
+		rng.Shuffle(len(xs), func(i, j int) { xs[i], xs[j] = xs[j], xs[i] })
+		for k, v := range xs {
+			d.run("insert into t values (?, ?, ?)", int64(k), -int64(k), v).ok()
+		}
+		for _, index := range []string{"", "rev"} {
+			d.i.e.SetPath(engine.Path{Index: index, Full: index == ""})
+			key := "k"
+			if index != "" {
+				key = "k desc"
+			}
+			got := orderedAggregate(t, d, "sum(r), avg(r)", " where k >= 0", key)
+			is.Equal(t, "", got.err, fmt.Sprint(n, xs))
+			is.Equal(t, index, got.access.Index)
+		}
+	}
+}
+
+func TestEngine_sumErrors(t *testing.T) {
+	d := newDuo(t, 0,
+		"create table t (k int primary key, i int, r real, s text, b blob) strict, without rowid",
+	)
+	for _, c := range []struct{ list, refusal string }{
+		{"sum(s)", "text in sum"}, {"avg('2')", "text in avg"},
+		{"sum(x'01')", "blob in sum"}, {"avg(b)", "blob in avg"},
+	} {
+		got := d.i.query("select " + c.list + " from t")
+		is.Equal(t, "s4ql: not supported: "+c.refusal+" (at offset 7)", got.message)
+	}
+	for _, list := range []string{"sum(lower(?))", "avg(s || ?)"} {
+		got := d.i.queryValues("select "+list+" from t", values([]any{nil}))
+		is.Equal(t, "s4ql: not supported: text in "+list[:3]+" (at offset 7)", got.message)
+	}
+	d.run("select sum(i), avg(i), sum(1 / k) from t").ok()
+	for k, i := range []int64{math.MinInt64, -1, math.MaxInt64, 2} {
+		d.run("insert into t (k, i, r) values (?, ?, ?)", int64(k), i, math.MaxFloat64).ok()
+	}
+	d.run("select avg(i) from t").ok()
+	d.run("select sum(i) from t").is("1/1: integer overflow")
+	d.run("select sum(i), 1 / ? from t", int64(0)).is("1/1: integer overflow")
+	d.run("select sum(i), sum(r) from t").is("1/1: integer overflow")
+	for _, f := range []string{"sum", "avg"} {
+		for _, arg := range []string{"r", "-r"} {
+			src := "select " + f + "(" + arg + ") from t"
+			want := d.o.run(t, src)
+			is.True(t, len(want.rows) == 1 && strings.Contains(want.rows[0], "Inf"), src)
+			got := d.i.query(src)
+			is.Error(t, expr.ErrNotFinite, got.eval, src)
+			is.Equal(t, f+"("+arg+")", src[got.eval.Span.Start:got.eval.Span.End])
+			is.Equal(t, "s4ql: real result that is not finite in "+f+" (at offset 7)", got.message)
+		}
+	}
+	for _, src := range []string{
+		"select sum(i), avg(1 / (k - 3)) from t",
+		"select sum(i), sum(1 / (k - 3)) from t",
+		"select sum(r), avg(1 / (k - 3)) from t",
+	} {
+		got := d.i.query(src)
+		is.Error(t, expr.ErrDivisionByZero, got.eval, src)
+		is.Equal(t, 0, len(got.before))
+	}
+}
+
+func TestEngine_sumWrite(t *testing.T) {
+	d := newDuo(t, 0,
+		"create table t (k int primary key, i int) strict, without rowid",
+		"insert into t values (1, 9223372036854775807)",
+		"insert into t values (2, 1)",
+	)
+	for _, src := range []string{
+		"delete from t where k = (select sum(i) from t)",
+		"update t set i = 5 where k = (select sum(i) from t)",
+	} {
+		d.run("update t set i = 1 where k = 2").ok()
+		d.run(src).is("1/1: integer overflow")
+		d.same()
+	}
+	is.NotError(t, d.i.c.Begin(t.Context()))
+	is.Equal(t, "", d.o.run(t, "begin").err)
+	d.run("update t set i = 1 where k = 2").ok()
+	d.run("delete from t where k = (select sum(i) from t)").is("1/1: integer overflow")
+	d.run("delete from t where k = (select sum(i) from t where k = 2)").ok()
+	is.NotError(t, d.i.c.Commit(t.Context()))
+	is.Equal(t, "", d.o.run(t, "commit").err)
+	d.same()
 }

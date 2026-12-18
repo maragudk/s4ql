@@ -1193,7 +1193,6 @@
 7	reached: aggregates: subquery in DELETE
 23	reached: aggregates: subquery with empty inner result
 6	reached: aggregates: subquery with index used by outer access
-3	reached: aggregates: refused for real expression in min or max
 1	reached: aggregates: refused for competing subquery errors in WHERE
 4	reached: aggregates: SQLite misuse of aliased aggregate
 5	reached: aggregates: SQLite nested aggregate misuse

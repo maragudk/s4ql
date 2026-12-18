@@ -182,9 +182,6 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 		}
 		p.y.excused(excusedListedRefusal)
 		p.y.reached("listed: refused by the rules")
-		if strings.Contains(r.err, ": real expression in min or max") {
-			p.y.reached("aggregates: refused for real expression in min or max")
-		}
 		return ""
 	}
 	_, isSelect := s.(*stmt.Select)

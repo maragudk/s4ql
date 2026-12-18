@@ -56,19 +56,26 @@ type Error struct {
 	// Kind of the error: [ErrOverflow], [ErrDivisionByZero], [ErrNotFinite], [ErrTooLong],
 	// [ErrTimeRange], or [ErrRandomLength].
 	Kind error
-	// Op is the operator that failed, [stmt.ExprCall] for a call, or [stmt.ExprValue] for a literal.
+	// Op is the operator that failed, [stmt.ExprCall] for a scalar call,
+	// [stmt.ExprAggregate] for an aggregate, or [stmt.ExprValue] for a literal.
 	Op stmt.ExpressionKind
 	// Function of a call that failed, and 0 for an operator.
 	Function stmt.Function
+	// Aggregate of a failed aggregate, or 0.
+	Aggregate stmt.Aggregate
 	// Span of the operator's node in the text of the statement, as [stmt.Expression] has it.
 	Span stmt.Span
 }
 
-// Error gives the message of the kind, the operator or the function, and the offset of its node,
+// Error gives the message of the kind, the operator, function, or aggregate, and the offset of its node,
 // such as "s4ql: integer overflow in + (at offset 17)" or "s4ql: text or blob longer than the length
 // limit in hex (at offset 17)".
 func (e *Error) Error() string {
-	return fmt.Sprintf("%v in %v (at offset %v)", e.Kind, nodeName(e.Op, e.Function), e.Span.Start)
+	name := nodeName(e.Op, e.Function)
+	if e.Op == stmt.ExprAggregate {
+		name = e.Aggregate.String()
+	}
+	return fmt.Sprintf("%v in %v (at offset %v)", e.Kind, name, e.Span.Start)
 }
 
 // Is reports whether target is [ErrEvaluation] or the Kind of e.

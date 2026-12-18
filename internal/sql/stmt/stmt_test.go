@@ -129,6 +129,13 @@ func isTooBig(err error) bool {
 	return ok && e.Code == 18 && e.Message == "string or blob too big"
 }
 
+// isSumOverflow reports the stepping error of an integer sum. The checks
+// still require the same error and rows from the text and the parsed tree.
+func isSumOverflow(err error) bool {
+	e, ok := errors.AsType[*sqlite.Error](err)
+	return ok && e.Code == 1 && e.Message == "integer overflow"
+}
+
 // withLimit sets SQLITE_LIMIT_LENGTH to limit for stepping, returning a function that restores
 // SQLite's default limit of 1,000,000,000 bytes, or a no-op if limit is 0.
 func (d *db) withLimit(sql string, limit int) func() {
@@ -2411,7 +2418,7 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 	if starScalar {
 		sqliteError(t, src, err, 1, "row value misused")
 	} else {
-		if err != nil && !isTooBig(err) && !errors.Is(err, errBudgetExceeded) {
+		if err != nil && !isTooBig(err) && !isSumOverflow(err) && !errors.Is(err, errBudgetExceeded) {
 			is.NotError(t, err, src)
 		}
 		is.Equal(t, fmt.Sprint(wantNames), fmt.Sprint(gotNames), src)
@@ -4865,7 +4872,7 @@ func checkPlace(t testing.TB, src string, k stmt.ExpressionKind, f stmt.Function
 			t.Fatalf("%q: the operand %v of %v", src, x.Kind, k)
 		}
 	case stmt.ExprAggregate:
-		if x.Aggregate == stmt.AggCountStar || x.Aggregate == stmt.AggCount {
+		if x.Aggregate == stmt.AggCountStar || x.Aggregate == stmt.AggCount || x.Aggregate == stmt.AggSum || x.Aggregate == stmt.AggAvg {
 			if text {
 				t.Fatalf("%q: the operand %v of %v", src, x.Kind, k)
 			}
@@ -5111,14 +5118,14 @@ func checkExpressions(t testing.TB, open func(testing.TB) *db, src string, s stm
 		d.stepLimit = exprStepLimit(e.Random(), 2, len(byFold[tables[i].Fold()].rows), false)
 		sql := fmt.Sprintf("select %v as a, %v as b from %v", src[e.Span.Start:e.Span.End], parenthesized(e), from)
 		_, rows, err := d.run(sql, slices.Concat(own, own))
-		if isTooBig(err) {
+		if isTooBig(err) || isSumOverflow(err) {
 			_, textRows, textErr := d.run(fmt.Sprintf("select %v as a from %v", src[e.Span.Start:e.Span.End], from), own)
 			_, treeRows, treeErr := d.run(fmt.Sprintf("select %v as a from %v", parenthesized(e), from), own)
-			if !isTooBig(textErr) || !isTooBig(treeErr) {
+			if fmt.Sprint(textErr) != fmt.Sprint(err) || fmt.Sprint(treeErr) != fmt.Sprint(err) {
 				t.Fatalf("%q: %q: %v for the text and %v for the tree", src, sql, textErr, treeErr)
 			}
 			if showRows(textRows) != showRows(treeRows) {
-				t.Fatalf("%q: %q: rows before size error differ:\ntext (%v rows):\n%v\ntree (%v rows):\n%v",
+				t.Fatalf("%q: %q: rows before error differ:\ntext (%v rows):\n%v\ntree (%v rows):\n%v",
 					src, sql, len(textRows), showRows(textRows), len(treeRows), showRows(treeRows))
 			}
 			continue
@@ -5171,7 +5178,7 @@ func checkExpressions(t testing.TB, open func(testing.TB) *db, src string, s stm
 			// A subquery of * reads a table of more than one column here.
 			return err.Error()
 		}
-		if isTooBig(err) || errors.Is(err, errBudgetExceeded) {
+		if isTooBig(err) || isSumOverflow(err) || errors.Is(err, errBudgetExceeded) {
 			return fmt.Sprint(names, "\n", showRows(rows), err.Error())
 		}
 		if err != nil {
@@ -5242,10 +5249,10 @@ func TestExpressionKind_String(t *testing.T) {
 func TestAggregate_String(t *testing.T) {
 	t.Run("should give each aggregate by its name, and nothing for no aggregate", func(t *testing.T) {
 		var got []string
-		for a := stmt.Aggregate(0); a <= stmt.AggMax+1; a++ {
+		for a := stmt.Aggregate(0); a <= stmt.AggAvg+1; a++ {
 			got = append(got, a.String())
 		}
-		is.Equal(t, fmt.Sprint([]string{"", "count(*)", "count", "min", "max", ""}), fmt.Sprint(got))
+		is.Equal(t, fmt.Sprint([]string{"", "count(*)", "count", "min", "max", "sum", "avg", ""}), fmt.Sprint(got))
 	})
 }
 
@@ -5358,6 +5365,9 @@ func TestTypeOf(t *testing.T) {
 	call := func(f stmt.Function, x stmt.Expression) stmt.Expression {
 		return stmt.Expression{Kind: stmt.ExprCall, Function: f, Operands: []stmt.Expression{x}}
 	}
+	agg := func(a stmt.Aggregate, x stmt.Expression) stmt.Expression {
+		return stmt.Expression{Kind: stmt.ExprAggregate, Aggregate: a, Operands: []stmt.Expression{x}}
+	}
 	integer, real, text, blob := value(stmt.Integer(1)), value(stmt.Real(1.5)), value(stmt.Text("a")), value(stmt.Blob{1})
 
 	t.Run("should give the type that the text of an expression shows", func(t *testing.T) {
@@ -5370,6 +5380,12 @@ func TestTypeOf(t *testing.T) {
 			{"a real", real, stmt.TypeReal},
 			{"a text", text, stmt.TypeText},
 			{"a blob", blob, stmt.TypeBlob},
+			{"sum of text", agg(stmt.AggSum, text), 0},
+			{"sum of blobs", agg(stmt.AggSum, blob), 0},
+			{"sum of integers", agg(stmt.AggSum, integer), stmt.TypeInteger},
+			{"sum of reals", agg(stmt.AggSum, real), stmt.TypeReal},
+			{"average of integers", agg(stmt.AggAvg, integer), stmt.TypeReal},
+			{"average of a column", agg(stmt.AggAvg, stmt.Expression{Kind: stmt.ExprColumn}), stmt.TypeReal},
 			{"a negated integer", op(stmt.ExprNegate, integer), stmt.TypeInteger},
 			{"a negated real", op(stmt.ExprNegate, real), stmt.TypeReal},
 			{"a negated sum of a real", op(stmt.ExprNegate, op(stmt.ExprAdd, integer, real)), stmt.TypeReal},

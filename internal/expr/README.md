@@ -35,7 +35,7 @@ A caller tells the errors apart with `errors.As` and `errors.Is`:
 
 A column refusal comes before an argument refusal, since `Check` comes before `Bind`.
 
-An `*expr.Error` has four fields: `Kind`, `Op`, the operator that failed or `stmt.ExprCall` for a call, `Function`, the function of a call, and `Span`, the node in the text of the statement. Its message names the kind, the operator or the function, and the offset, such as `s4ql: integer overflow in + (at offset 17)`, `s4ql: text longer than the length limit in hex (at offset 17)`, and `s4ql: length of randomblob that is NULL or below 1 in randomblob (at offset 17)`. It names no value, since a value may come from a row or an argument.
+An `*expr.Error` has five fields. `Kind` identifies the error. `Op` identifies the operator that failed, or holds `stmt.ExprValue` for a literal, `stmt.ExprCall` for a function call, or `stmt.ExprAggregate` for an aggregate. `Function` identifies the function and `Aggregate` the aggregate. Each is zero when it does not apply. `Span` locates the node in the statement text. The message gives the error, the operation, and the node's starting offset, as in `s4ql: integer overflow in + (at offset 17)` or `s4ql: real result that is not finite in sum (at offset 7)`. It names no value, since a value may come from a row or an argument.
 
 ## Semantics
 

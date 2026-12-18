@@ -368,8 +368,8 @@ func TestAggregates(t *testing.T) {
 			{"select min(r * ?) from t", []any{nil}, ""},
 			{"select count(r * i) from t", nil, ""},
 			{"select count(s + 1) from t", nil, "s4ql: not supported: column of type TEXT in arithmetic (at offset 13)"},
-			{"select min(r * i) from t", nil, "s4ql: not supported: real expression in min or max (at offset 7)"},
-			{"select max(i * 1.0) from t", nil, "s4ql: not supported: real expression in min or max (at offset 7)"},
+			{"select min(r * i) from t", nil, ""},
+			{"select max(i * 1.0) from t", nil, ""},
 			{"select min(s) + 1 from t", nil, "s4ql: not supported: aggregate of type text in arithmetic (at offset 7)"},
 			{"select max(b) + 1 from t", nil, "s4ql: not supported: aggregate of type blob in arithmetic (at offset 7)"},
 			{"select min(i) || 'x' from t", nil, "s4ql: not supported: aggregate of type integer in a concatenation (at offset 7)"},
@@ -486,8 +486,7 @@ func TestAggregates(t *testing.T) {
 			is.Equal(t, tc.want, CompetingSubqueryRefusal(s, lookup), tc.src)
 		}
 
-		// Aggregate scalar subqueries report bind-time refusals for type mismatch, inner real
-		// expression in min/max, and inner alias in WHERE.
+		// Aggregate scalar subqueries report bind-time refusals for type mismatch and inner alias in WHERE.
 		for _, tc := range []struct {
 			src  string
 			args []any
@@ -506,7 +505,7 @@ func TestAggregates(t *testing.T) {
 			{
 				"delete from t where i = (select min(r * 1.0) from t)",
 				nil,
-				"s4ql: not supported: real expression in min or max (at offset 32)",
+				"s4ql: not supported: subquery 1, of an expression of type real, compared with the column t.i of type INT",
 			},
 			{
 				"select k from t where i = (select count(*) as n from t where n > 0)",

@@ -3189,9 +3189,6 @@ func (r *run) listedInfo(o *oracle, a *attempt, s stmt.Statement, readOnly bool)
 			return fmt.Sprintf("gives %v (%q), and the rules %q", a.answer, a.answer.message, refusals), false, false
 		}
 		y["reached: refused by the rules"]++
-		if strings.Contains(a.answer.message, ": real expression in min or max") {
-			y["reached: aggregates: refused for real expression in min or max"]++
-		}
 		return "", false, false
 	}
 	if a.partial {
