@@ -68,7 +68,7 @@ func (s *sum) addReal(x float64) {
 	s.total = t
 }
 
-func (s *sum) result(term aggInput) (*s4qlpb.Value, error) {
+func (s *sum) result(term aggInput, b *bugs) (*s4qlpb.Value, error) {
 	if s.count == 0 {
 		return s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build(), nil
 	}
@@ -85,16 +85,36 @@ func (s *sum) result(term aggInput) (*s4qlpb.Value, error) {
 	r := float64(s.integer)
 	if s.approx {
 		r = s.total
+		// The planted bug: discard the rounding correction of a real sum.
+		plain := b.sumPlain && term.agg == stmt.AggSum
 		// SQLite discards a non-finite correction when the sum overflows.
-		if !math.IsInf(s.correction, 0) && !math.IsNaN(s.correction) {
+		if !plain && !math.IsInf(s.correction, 0) && !math.IsNaN(s.correction) {
 			r += s.correction
 		}
 	}
 	if term.agg == stmt.AggAvg {
-		r /= float64(s.count)
+		if b.avgInteger && !s.approx {
+			// The planted bug: truncate before converting to real.
+			r = float64(s.integer / s.count)
+		} else {
+			r /= float64(s.count)
+		}
 	}
 	if math.IsInf(r, 0) || math.IsNaN(r) {
 		return nil, &expr.Error{Kind: expr.ErrNotFinite, Op: stmt.ExprAggregate, Aggregate: term.agg, Span: term.span}
 	}
 	return s4qlpb.Value_builder{Real: new(r)}.Build(), nil
+}
+
+// addWrapping implements the planted bugs that let an integer sum wrap.
+// Each wrap changes the exact total by a signed multiple of 2^64.
+func (s *sum) addWrapping(x int64, wraps *int64) {
+	s.count++
+	next := s.integer + x
+	if x > 0 && next < s.integer {
+		*wraps++
+	} else if x < 0 && next > s.integer {
+		*wraps--
+	}
+	s.integer = next
 }

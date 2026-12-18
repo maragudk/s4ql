@@ -294,6 +294,10 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 			}
 		}
 		bests := make([]*s4qlpb.Value, len(a.terms))
+		var reversed [][]*s4qlpb.Value
+		if a.bugs.sumReverse {
+			reversed = make([][]*s4qlpb.Value, len(a.terms))
+		}
 		var prevBests []*s4qlpb.Value
 		if a.bugs.maxDropLast {
 			prevBests = make([]*s4qlpb.Value, len(a.terms))
@@ -333,10 +337,18 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 						yield(nil, err)
 						return
 					}
-					if term.agg != stmt.AggCount {
+					switch {
+					case term.agg == stmt.AggCount:
+						if !v.HasNull() || a.bugs.countArgCountsNull {
+							counts[i]++
+						}
+					case term.agg == stmt.AggSum && a.bugs.sumReverse:
+						// The planted bug: keep the inputs to add them last to first.
+						reversed[i] = append(reversed[i], cloneValue(v))
+					case term.agg == stmt.AggSum && (a.bugs.sumWrap || a.bugs.sumFinalOverflow) && v.HasInteger():
+						sums[i].addWrapping(v.GetInteger(), &counts[i])
+					default:
 						sums[i].add(v)
-					} else if !v.HasNull() || a.bugs.countArgCountsNull {
-						counts[i]++
 					}
 				case stmt.AggMin, stmt.AggMax:
 					if a.bugs.maxDropLast && term.agg == stmt.AggMax {
@@ -376,7 +388,9 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 							return
 						}
 					}
-					if term.agg == stmt.AggMin && c < 0 || term.agg == stmt.AggMax && c > 0 {
+					// The planted bug: replace a tied real maximum, losing the first sign of zero.
+					takeTie := a.bugs.maxLastReal && v.HasReal() && c == 0
+					if term.agg == stmt.AggMin && c < 0 || term.agg == stmt.AggMax && (c > 0 || takeTie) {
 						if a.bugs.aggNoCopyWinner {
 							bests[i] = v
 						} else {
@@ -396,7 +410,7 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 					case stmt.AggCountStar, stmt.AggCount:
 						firstOut[i] = s4qlpb.Value_builder{Integer: new(counts[i])}.Build()
 					case stmt.AggSum, stmt.AggAvg:
-						firstOut[i], err = sums[i].result(term)
+						firstOut[i], err = sums[i].result(term, &a.bugs)
 						if err != nil {
 							yield(nil, err)
 							return
@@ -432,7 +446,26 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 			case stmt.AggCount:
 				out[i] = s4qlpb.Value_builder{Integer: new(counts[i])}.Build()
 			case stmt.AggSum, stmt.AggAvg:
-				v, err := sums[i].result(term)
+				if term.agg == stmt.AggSum {
+					if a.bugs.sumReverse {
+						for _, v := range slices.Backward(reversed[i]) {
+							sums[i].add(v)
+						}
+					}
+					if a.bugs.sumFinalOverflow {
+						// The planted bug: ignore intermediate overflows that cancel.
+						sums[i].overflow = counts[i] != 0
+					}
+					if a.bugs.sumEmptyZero && seenRows == 0 && term.col >= 0 {
+						// The planted bug: start an empty column sum at a typed zero.
+						sums[i].count = 1
+						sums[i].approx = a.src.columns()[term.col].DeclType == "REAL"
+					}
+				} else if a.bugs.avgCountsNull && sums[i].count > 0 {
+					// The planted bug: divide by all passing rows.
+					sums[i].count = seenRows
+				}
+				v, err := sums[i].result(term, &a.bugs)
 				if err != nil {
 					yield(nil, err)
 					return

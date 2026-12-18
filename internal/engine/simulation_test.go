@@ -1015,7 +1015,7 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 			r.mu.Lock()
 		}
 	case errors.As(err, &se):
-		a.state, a.answer = sqliteFailed, answer{err: fmt.Sprint(se.Code, "/", se.ExtendedCode, ": ", se.Message)}
+		a.state, a.answer = sqliteFailed, answer{err: fmt.Sprint(se.Code, "/", se.ExtendedCode, ": ", se.Message), access: got.access, before: got.before}
 	case errors.Is(err, expr.ErrEvaluation):
 		// An evaluation error of arithmetic does nothing, and [run.arithmetic] checks it against SQLite's
 		// result of its operator on the state that the statement saw. The error of a subquery that found
@@ -2422,8 +2422,14 @@ func (r *run) verify(ctx context.Context) {
 			var aggSubEmpty, aggSubIndex bool
 			if listed {
 				var failure string
-				if failure, aggSubEmpty, aggSubIndex = r.listedInfo(o, a, s, false); failure != "" {
+				var overflow bool
+				if failure, aggSubEmpty, aggSubIndex, overflow = r.listedInfo(o, a, s, false); failure != "" {
 					r.violate(ctx, "the statement %v, %q, at commit %v: %v", a.id, a.src, k, failure)
+				}
+				// SQLite already failed when the ordered walk finalized sum.
+				// Running the outer text could skip the subquery or reorder its rows.
+				if overflow {
+					continue
 				}
 			} else if failure := r.dueRefusal(o, a, false); failure != "" {
 				r.violate(ctx, "the statement %v, %q, at commit %v: %v", a.id, a.src, k, failure)
@@ -2437,10 +2443,11 @@ func (r *run) verify(ctx context.Context) {
 			if a.nothing {
 				before = o.state(r.t)
 			}
-			// A statement of the select list runs as it is: [run.listed] judged the values that the
-			// engine computed for its subqueries.
+			// Replay aggregate subqueries with the values checked by the ordered walk.
 			src, args := a.src, oracleValues(a.args)
-			if !listed {
+			if listed && hasAggregateSubquery(s) {
+				src, args = r.aggregateWrite(a, s, src, args)
+			} else if !listed {
 				var failure string
 				if src, args, failure = r.flattened(o, a, a.src, oracleValues(a.args), "of their own"); failure != "" {
 					r.violate(ctx, "the statement %v at commit %v: %v", a.id, k, failure)
@@ -2568,13 +2575,15 @@ func (r *run) verify(ctx context.Context) {
 					judged := *of
 					judged.answer = answer{}
 					var failure string
-					if failure, aggSubEmpty, aggSubIndex = r.listedInfo(o, &judged, s, false); failure != "" {
+					if failure, aggSubEmpty, aggSubIndex, _ = r.listedInfo(o, &judged, s, false); failure != "" {
 						r.violate(ctx, "commit %v, %q: %v", k+1, note, failure)
 					}
 					r.event("statements of the select list of their own in the log, checked by the rules")
 				}
 				src, args := note, oracleValues(given)
-				if !listed {
+				if listed && hasAggregateSubquery(s) {
+					src, args = r.aggregateWrite(of, s, src, args)
+				} else if !listed {
 					var failure string
 					if src, args, failure = r.flattened(o, of, note, oracleValues(given), "of the log"); failure != "" {
 						r.violate(ctx, "commit %v: %v", k+1, failure)
@@ -2730,7 +2739,12 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 			for _, note := range c.notes {
 				// [run.verify] checks the values of the subqueries of the log on the same states.
 				of, given := r.noteOf(note)
-				src, args, _ := r.flattened(o, of, note, oracleValues(given), "")
+				src, args := note, oracleValues(given)
+				if s, _ := stmt.Check(note); s != nil && hasAggregateSubquery(s) {
+					src, args = r.aggregateWrite(of, s, src, args)
+				} else {
+					src, args, _ = r.flattened(o, of, note, args, "")
+				}
 				o.run(r.t, src, args...)
 			}
 		}
@@ -2816,8 +2830,14 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 			var aggSubEmpty, aggSubIndex bool
 			if listed {
 				var failure string
-				if failure, aggSubEmpty, aggSubIndex = r.listedInfo(o, a, s, tx.readOnly); failure != "" {
+				var overflow bool
+				if failure, aggSubEmpty, aggSubIndex, overflow = r.listedInfo(o, a, s, tx.readOnly); failure != "" {
 					r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v: %v%v", a.id, a.src, tx.id, kind, at, aggWritePrefix, failure)
+				}
+				// SQLite already failed when the ordered walk finalized sum.
+				// Running the outer text could skip the subquery or reorder its rows.
+				if overflow {
+					continue
 				}
 			} else if failure := r.dueRefusal(o, a, tx.readOnly); failure != "" {
 				r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v: %v", a.id, a.src, tx.id, kind, at, failure)
@@ -2827,7 +2847,9 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 				stateBefore = o.state(r.t)
 			}
 			src, args := a.src, oracleValues(a.args)
-			if !listed {
+			if listed && hasAggregateSubquery(s) {
+				src, args = r.aggregateWrite(a, s, src, args)
+			} else if !listed {
 				var failure string
 				if src, args, failure = r.flattened(o, a, a.src, oracleValues(a.args), "in a transaction"); failure != "" {
 					r.violate(ctx, "the statement %v of the transaction %v (%v), which began at commit %v: %v", a.id, tx.id, kind, at, failure)
@@ -3116,20 +3138,20 @@ func (r *run) upsert(o *oracle, a *attempt, s *stmt.Insert, readOnly bool) strin
 // A write that succeeded, or failed with SQLite's error, is compared with SQLite by its caller. It
 // gives what is wrong, or "".
 func (r *run) listed(o *oracle, a *attempt, s stmt.Statement, readOnly bool) string {
-	failure, _, _ := r.listedInfo(o, a, s, readOnly)
+	failure, _, _, _ := r.listedInfo(o, a, s, readOnly)
 	return failure
 }
 
-func (r *run) listedInfo(o *oracle, a *attempt, s stmt.Statement, readOnly bool) (string, bool, bool) {
+func (r *run) listedInfo(o *oracle, a *attempt, s stmt.Statement, readOnly bool) (string, bool, bool, bool) {
 	r.t.Helper()
 	args := oracleValues(a.args)
 	refusedOrFailed := a.answer.err == "not supported" || a.answer.err == evaluationError
 	if len(args) != s.Parameters() {
 		// [checkArguments] judges the call when it ends.
 		if refusedOrFailed {
-			return fmt.Sprintf("gives %q, and has another number of arguments than parameters", a.answer.message), false, false
+			return fmt.Sprintf("gives %q, and has another number of arguments than parameters", a.answer.message), false, false, false
 		}
-		return "", false, false
+		return "", false, false, false
 	}
 	r.mu.Lock()
 	e := r.engines[fmt.Sprint(a.node, "/", a.gen)]
@@ -3157,16 +3179,16 @@ func (r *run) listedInfo(o *oracle, a *attempt, s stmt.Statement, readOnly bool)
 	}()
 	c := stmttest.Call{Src: a.src, Args: args, Query: a.query}
 	if a.answer.err == "not supported" && len(r.computed(a)) > 0 {
-		return fmt.Sprintf("the engine computed %v subqueries of the statement, which it refused, where a refusal comes before anything is computed", len(r.computed(a))), false, false
+		return fmt.Sprintf("the engine computed %v subqueries of the statement, which it refused, where a refusal comes before anything is computed", len(r.computed(a))), false, false, false
 	}
 	if se := o.prepare(r.t, a.src); se != nil {
 		if a.state == succeeded && !a.write {
 			// The caller compares no select of the select list that succeeded with SQLite.
-			return fmt.Sprintf("succeeds, and SQLite gives %v", sqliteText(r.t, se)), false, false
+			return fmt.Sprintf("succeeds, and SQLite gives %v", sqliteText(r.t, se)), false, false, false
 		}
 		if refusals := prepareRefusals(r.t, o, s, args, readOnly, se.Message); len(refusals) > 0 {
 			if a.answer.err != "not supported" || !slices.Contains(refusals, a.answer.message) {
-				return fmt.Sprintf("gives %v (%q), and the rules %q", a.answer, a.answer.message, refusals), false, false
+				return fmt.Sprintf("gives %v (%q), and the rules %q", a.answer, a.answer.message, refusals), false, false, false
 			}
 			if se.Message == "string or blob too big" {
 				y["reached: refused by a name before SQLite's error of a long name"]++
@@ -3176,33 +3198,34 @@ func (r *run) listedInfo(o *oracle, a *attempt, s stmt.Statement, readOnly bool)
 			} else {
 				y["reached: refused before SQLite's aggregate misuse error"]++
 			}
-			return "", false, false
+			return "", false, false, false
 		}
 		if !refusedOrFailed {
-			return "", false, false
+			return "", false, false, false
 		}
-		return fmt.Sprintf("gives %q, and SQLite gives %v", a.answer.message, sqliteText(r.t, se)), false, false
+		return fmt.Sprintf("gives %q, and SQLite gives %v", a.answer.message, sqliteText(r.t, se)), false, false, false
 	}
 	refusals := slices.Concat(arithmeticRefusals(r.t, o, s, args, readOnly), listedRefusals(r.t, o, s, args))
 	if len(refusals) > 0 || a.answer.err == "not supported" {
 		if a.answer.err != "not supported" || !slices.Contains(refusals, a.answer.message) {
-			return fmt.Sprintf("gives %v (%q), and the rules %q", a.answer, a.answer.message, refusals), false, false
+			return fmt.Sprintf("gives %v (%q), and the rules %q", a.answer, a.answer.message, refusals), false, false, false
 		}
 		y["reached: refused by the rules"]++
-		return "", false, false
+		return "", false, false, false
 	}
-	if a.partial {
-		// A query whose rows were not read to their end is judged by its refusal alone.
-		return "", false, false
+	if a.partial && (!a.write || !hasAggregateSubquery(s)) {
+		// Unread results need no row comparison. A write still needs its
+		// aggregate scalars checked before replay uses them.
+		return "", false, false, false
 	}
 	if _, isSelect := s.(*stmt.Select); readOnly && !isSelect {
 		if a.answer.err == "" || refusedOrFailed {
-			return fmt.Sprintf("gives %v (%q) in a read-only transaction, where SQLite refuses the write", a.answer, a.answer.message), false, false
+			return fmt.Sprintf("gives %v (%q) in a read-only transaction, where SQLite refuses the write", a.answer, a.answer.message), false, false, false
 		}
-		return "", false, false
+		return "", false, false, false
 	}
 	if why := p.listedOutcome(c, s, args, a.answer, r.computed(a), false); why != "" {
-		return fmt.Sprintf("with the arguments %#v, on an engine that reads by %v, gives %v (%q), and %v", args, r.way(a), a.answer, a.answer.message, why), false, false
+		return fmt.Sprintf("with the arguments %#v, on an engine that reads by %v, gives %v (%q), and %v", args, r.way(a), a.answer, a.answer.message, why), false, false, false
 	}
 	if sel, ok := s.(*stmt.Select); ok && sel.HasAggregate() && a.state == succeeded && a.query && len(a.answer.rows) == 1 {
 		if _, hasCountStar, _, _, _ := stmttest.AggregateCalls(sel.Results); hasCountStar {
@@ -3224,7 +3247,7 @@ func (r *run) listedInfo(o *oracle, a *attempt, s stmt.Statement, readOnly bool)
 			}
 		}
 	}
-	return "", p.aggSubEmpty, p.aggSubIndex
+	return "", p.aggSubEmpty, p.aggSubIndex, p.aggOverflow
 }
 
 // countAggregateSubqueryWrite records coverage events for a compared UPDATE or DELETE with an
@@ -3237,6 +3260,9 @@ func (r *run) countAggregateSubqueryWrite(a *attempt, s stmt.Statement, empty, u
 		r.event("aggregates: subquery in DELETE")
 	default:
 		return
+	}
+	for _, k := range stmttest.NumericSubqueryKinds(s, a.tx != nil && !a.tx.readOnly && txChangedRowsBefore(a.tx, a)) {
+		r.event(k)
 	}
 	if empty {
 		r.event("aggregates: subquery with empty inner result")
@@ -3282,6 +3308,28 @@ func (r *run) computed(a *attempt) []*s4qlpb.Value {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return a.subqueries
+}
+
+// aggregateWrite replays the checked scalar values. The observation
+// excludes EXISTS, while the statement numbers all its subqueries.
+func (r *run) aggregateWrite(a *attempt, s stmt.Statement, src string, args []any) (string, []any) {
+	if a == nil || !a.write {
+		return src, args
+	}
+	computed := r.computed(a)
+	if computed == nil {
+		return src, args
+	}
+	subs := subqueriesIn(s)
+	vals := make([]any, len(subs))
+	for j := range subs {
+		if hasExistsAt(s, j) {
+			continue
+		}
+		vals[j] = goValue(computed[0])
+		computed = computed[1:]
+	}
+	return stmttest.AggregateWrite(src, s, args, vals)
 }
 
 // flattened gives the text and the arguments that SQLite runs on the database of o in place of the
@@ -4061,11 +4109,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 10}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 24}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 25}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}}, 0.06},
 }
 
 // TestSimulation runs each environment of [simEnvironments], the default, the idle, and the hammer
@@ -4693,7 +4741,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// Yielding no row over an empty input.
 		{"countNoEmptyRow", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules ", "by the rules of order the first failure is", "by the rules subquery "}},
 		// Reading committed state in a write transaction, missing the transaction's own writes.
-		{"countOutsideTx", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "aggregate query in a write transaction: gives ", "the engine reports no access of a query that failed on no subquery", "and the model chooses ", ", and the engine computes ", "the engine computed no scalar subquery", "aggregate query in a write transaction: succeeds, and SQLite gives", "by the rules of order the select fails nowhere", "by the rules of order the first failure is"}},
+		// In seed 6259 the committed rows omit the value -9223372036854775807
+		// that overflows the subtraction in EXISTS. In seed 22867 they omit
+		// the second row, so sum(MaxInt64) no longer overflows.
+		{"countOutsideTx", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "aggregate query in a write transaction: gives ", "the engine reports no access of a query that failed on no subquery", "and the model chooses ", ", and the engine computes ", "the engine computed no scalar subquery", "aggregate query in a write transaction: succeeds, and SQLite gives", "by the rules of order the select fails nowhere", "by the rules of order the first failure is", "by the rules of order subquery 1 fails first, s4ql: integer overflow in -", "aggregate finalization requires 1/1: integer overflow"}},
 		// Drawing a backward scan direction for an aggregate query.
 		{"countBackward", hammerWorkload, "hammer", stmttest.Aggregates, []string{"the engine ran an aggregate query backward"}},
 		// The bugs of count(x), min(x), max(x), expressions over aggregates, and aggregate scalar
@@ -4706,7 +4757,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// max(x) comparing text and blobs by byte length first.
 		{"maxByLength", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules ", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "by the rules subquery ", "the engine computed no scalar subquery"}},
 		// max(x) leaving out the last passing row.
-		{"maxDropLast", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules ", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "by the rules subquery ", "the engine computed no scalar subquery"}},
+		// In seed 23987 dropping 327 makes max(x) - min(x) zero instead of
+		// overflowing when the other value is -9223372036854775807. In seed
+		// 29683 dropping MaxInt64 also leaves a difference that fits.
+		{"maxDropLast", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules ", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "by the rules subquery ", "the engine computed no scalar subquery", "and by the rules it fails, s4ql: integer overflow in -"}},
 		// min(x)/max(x) keeping a winning value without copying it out of a reused row buffer.
 		{"aggNoCopyWinner", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules ", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "by the rules subquery ", "and by the rules it fails", "the engine computed no scalar subquery"}},
 		// Expressions over aggregate results computed from the first row's aggregate values.
@@ -4714,23 +4768,43 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// Aggregate scalar subqueries in a write transaction reading committed state on a fresh reader.
 		{"aggSubqueryOutsideTx", hammerWorkload, "hammer", stmttest.Aggregates, []string{"the engine computes ", "the engine computed no scalar subquery", "by the rules subquery ", ": gives ", ": succeeds, and SQLite gives", "and the rules, in their order", "and the error is at no operator of the statement", "changes ", "the storage core refused a call that the engine had checked"}},
 		// UPDATE or DELETE with an aggregate scalar subquery recomputing its subqueries after each changed row.
-		{"aggSubqueryOwnChanges", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows in SQLite, and its caller was told", "for its key after the statements of the commit", "for it after the statements of the commit", "is in no commit, and changes", "gives the rows of RETURNING", ", and in SQLite", "the replay of the log holds", "fails in SQLite", "the engine computes ", "by the rules subquery "}},
+		// In seed 851, setting a value to MinInt64 makes max(x) - min(x) overflow
+		// only when the subquery runs again after the first change.
+		// In seed 10003, writing MaxInt64 does the same for sum(x) + 2.
+		{"aggSubqueryOwnChanges", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows in SQLite, and its caller was told", "for its key after the statements of the commit", "for it after the statements of the commit", "is in no commit, and changes", "gives the rows of RETURNING", ", and in SQLite", "the replay of the log holds", "fails in SQLite", "the engine computes ", "by the rules subquery ", `gives evaluation error ("s4ql: integer overflow in - (at offset `, `gives evaluation error ("s4ql: integer overflow in + (at offset `}},
 		// Integer aggregate scalar subquery returning 0 in place of NULL.
 		{"aggSubqueryNullZero", hammerWorkload, "hammer", stmttest.Aggregates, []string{"the engine computes 0 for subquery "}},
+		// A rounded sum can change either the row or a scalar subquery.
+		{"sumPlain", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules [real "}},
+		// Reversing the inputs can also hide or introduce a running overflow.
+		// In seeds 1779 and 12499 it masks an overflow in the outer expression.
+		{"sumReverse", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order",
+			"aggregate finalization requires 1/1: integer overflow", "and by the rules it fails, 1/1: integer overflow",
+			`1/1: integer overflow (""), and by the rules of order the select fails nowhere`,
+			`1/1: integer overflow (""), and the engine computed no scalar subquery, and none fails by the rules`,
+			`1/1: integer overflow (""), and by the rules of order the first failure is s4ql: integer overflow in +`,
+			`1/1: integer overflow (""), and by the rules of order the first failure is s4ql: integer overflow in -`}},
+		// A wrapped or recovered integer total succeeds where finalization must fail.
+		{"sumWrap", hammerWorkload, "hammer", stmttest.Aggregates, []string{"aggregate finalization requires 1/1: integer overflow", "and by the rules it fails, 1/1: integer overflow"}},
+		{"sumFinalOverflow", hammerWorkload, "hammer", stmttest.Aggregates, []string{"aggregate finalization requires 1/1: integer overflow", "and by the rules it fails, 1/1: integer overflow"}},
+		// A truncated average or a divisor including NULL changes a real result.
+		// In seed 26867 truncating the divisor to zero makes 1.0 / avg(x) fail.
+		{"avgInteger", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules [real ", `gives evaluation error ("s4ql: division by zero in / (at offset `}},
+		{"avgCountsNull", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules [real "}},
+		// The zero also makes division by an empty sum fail (seed 2163).
+		{"sumEmptyZero", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules [null]", `gives evaluation error ("s4ql: division by zero in / (at offset `}},
+		// The sign of zero reveals which tied value max kept.
+		{"maxLastReal", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order"}},
 	}
-	// wider holds the least number of seeds that the run takes for a bug that its profile finds too
-	// rarely for the first 100: tiesForward is found by its own violation in the
-	// seeds 8 and 111 of its profile.
-	wider := map[string]uint64{"tiesForward": 200}
+	// wider raises the seed limit for bugs the first 100 seeds rarely find.
+	// tiesForward needs seeds 8 and 111 of its profile. For sumFinalOverflow
+	// the second sum that fits again and exposes the missing error takes 158 seeds.
+	wider := map[string]uint64{"tiesForward": 200, "sumFinalOverflow": 200}
 	// must holds a substring that every accepted violation of a bug must contain, keeping its finds
 	// scoped to what the bug can affect.
 	must := map[string]string{
 		"countOutsideTx":       "aggregate query in a write transaction: ",
 		"aggSubqueryOutsideTx": "aggregate subquery in a write transaction: ",
-	}
-	aggNameRe := regexp.MustCompile(`(?i)(?:\b|")(?:count|min|max)"?(?:\s|/\*[^*]*\*/|--[^\n]*\n)*\(`)
-	namesAggregate := func(v string) bool {
-		return strings.Contains(v, "aggregate ") || aggNameRe.MatchString(v)
 	}
 	shard := testshard.Get(t)
 	for i, b := range bugs {
@@ -4749,9 +4823,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 				seed := b.profile.Seed(k)
 				seeds++
 				if v := simulate(t, seed, w).violations(); len(v) > 0 {
-					if !slices.ContainsFunc(v, func(v string) bool {
+					matches := func(v string) bool {
 						return strings.Contains(v, scope) && slices.ContainsFunc(b.finds, func(f string) bool { return strings.Contains(v, f) })
-					}) {
+					}
+					if !slices.ContainsFunc(v, matches) {
 						t.Fatalf("seed %v finds the bug by another violation: %v\nreplay it with: %v", seed, v, replayCommand(seed, "-workload", b.replay, "-bug", bug))
 					}
 					if found == 0 {
@@ -4761,7 +4836,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 					if slices.ContainsFunc(v, func(v string) bool { return strings.Contains(v, scope) && strings.Contains(v, b.finds[0]) }) {
 						own++
 					}
-					if slices.ContainsFunc(v, func(v string) bool { return strings.Contains(v, scope) && namesAggregate(v) }) {
+					if slices.ContainsFunc(v, func(v string) bool { return matches(v) && aggNameRe.MatchString(v) }) {
 						namedAgg++
 					}
 					if v := simulate(t, seed, b.w).violations(); len(v) > 0 {
@@ -4772,10 +4847,41 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			t.Logf("%v of %v seeds of the profile %v find the bug, %v of them by %q", found, seeds, b.profile.Name, own, b.finds[0])
 			is.True(t, own >= 2, fmt.Sprintf("the bug is found by %q too rarely", b.finds[0]))
 			if b.profile == stmttest.Aggregates {
+				t.Logf("%v detections name an aggregate", namedAgg)
 				is.True(t, namedAgg >= 2, fmt.Sprintf("the bug is found by fewer than two detections naming an aggregate (%v)", namedAgg))
 			}
 		})
 	}
+}
+
+// The statement in a violation may be quoted, with escaped whitespace and quotes.
+var aggNameRe = regexp.MustCompile(`(?i)(?:\b|"|\\[nrtf])(?:count|min|max|sum|avg)(?:\\?")?(?:\s|\\[nrtf]|/\*[^*]*\*/|--[^\n\\]*(?:\n|\\n))*\(`)
+
+func TestAggregateName(t *testing.T) {
+	for _, text := range []string{`select\nsum(i)`, `select \"aVg\"/* c */\t(i)`, "select MAX -- c\n(i)"} {
+		is.True(t, aggNameRe.MatchString(text), text)
+	}
+	is.True(t, !aggNameRe.MatchString("select checksum(i)"))
+}
+
+func TestRun_listed(t *testing.T) {
+	t.Run("should check an aggregate scalar even when RETURNING is closed unread", func(t *testing.T) {
+		o := newOracle(t)
+		defer o.close()
+		is.Equal(t, "", o.run(t, "create table t (k int primary key) strict, without rowid").err)
+		is.Equal(t, "", o.run(t, "insert into t values (1)").err)
+		i := newMemoryInstance(t)
+		defer i.close()
+		r := &run{t: t, engines: map[string]*engine.Engine{"n/0": i.e}, events: map[string]int{}}
+		a := &attempt{node: "n", src: "delete from t where k = (select sum(k) from t) returning k",
+			query: true, write: true, partial: true, state: succeeded, subqueries: values([]any{int64(2)})}
+		s, err := stmt.Check(a.src)
+		is.NotError(t, err)
+		why := r.listed(o, a, s, false)
+		is.True(t, strings.Contains(why, "the engine computes 2 for subquery 1, and the rules [1]"), why)
+		a.subqueries = values([]any{int64(1)})
+		is.Equal(t, "", r.listed(o, a, s, false))
+	})
 }
 
 func TestDueRefusal(t *testing.T) {

@@ -19,7 +19,7 @@ The piece of work aggregates. The research behind it, with SQLite's exact behavi
 1. `count(*)` as a whole result column of a `select` from one table, with today's `where` (built 2026-12-16).
 2. The generated checks and planted bugs of step 1 (built 2026-12-16).
 3. `count(x)`, `min`, and `max`, several aggregates in one select list, expressions over aggregates, values beside an aggregate, an aggregate as a scalar subquery, and their generated checks and planted bugs (built 2026-12-17).
-4. `sum` and `avg` (built 2026-12-18), then their generated checks and planted bugs.
+4. `sum` and `avg`, their generated checks, and planted bugs (built 2026-12-18).
 5. `group by` columns, with `having`, and `order by` and `limit` on those columns.
 6. `order by` an aggregate and `group by` an expression, through the spool.
 
@@ -82,7 +82,11 @@ Built on 2026-12-18. Both work as result columns, in expressions over aggregate 
 - **Results.** Both skip NULL and give NULL when no values remain. `sum` gives the type of its argument. `avg` gives a real and divides by the number of values left. Both follow SQLite's compensated summation for reals. For integer inputs, `avg` starts with an integer total and switches to compensated summation if that total overflows.
 - **Order.** All aggregates read their access forward, including in scalar subqueries. A new index can change the result, as [the roadmap](../roadmap.md#order-of-rows-and-expressions) explains. This settles the signed-zero case in step 3. `min` and `max` accept per-row real expressions and keep the first of two equal values.
 - **Errors.** An integer `sum` records overflow at any addition and gives SQLite's `integer overflow` (code 1, extended code 1) even if the final mathematical sum fits. Where SQLite gives infinity, s4ql gives the same evaluation error as for non-finite arithmetic. The engine finishes the aggregates in order of first appearance after reading all rows and before computing outer expressions. An error in a later row's argument therefore takes precedence over an earlier overflow.
-- **Generated checks.** Removing `sum` and `avg` from `stmttest.AggregateRefused` changes the `aggregates` profile. The checks now compare real expressions in `min` and `max` as supported queries. The workload and planted simulation bugs for `sum` and `avg` follow separately.
+- **Generated checks.** Removing `sum` and `avg` from `stmttest.AggregateRefused` changes the `aggregates` profile. The checks now compare real expressions in `min` and `max` as supported queries.
+
+### Step 4 (part 2): Generated checks and planted bugs of `sum` and `avg`
+
+The four [generated checks](generated-workload.md#sum-avg-and-signed-zero-2026-12-18) give SQLite the rows in the engine's scan order. They compare errors and the exact bits of real results, including the sign of zero when two values tie for `min` or `max`. The simulation caught all eight new planted bugs and all 14 earlier ones in the [1,000-seed run](../../internal/engine/README.md#results).
 
 ## Open
 

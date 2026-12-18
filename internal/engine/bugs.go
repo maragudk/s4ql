@@ -336,6 +336,22 @@ type bugs struct {
 	// aggSubqueryNullZero makes an aggregate scalar subquery of integer class return 0 in place of
 	// NULL.
 	aggSubqueryNullZero bool
+	// sumPlain drops the correction from a real sum.
+	sumPlain bool
+	// sumReverse adds the inputs of sum in reverse order.
+	sumReverse bool
+	// sumWrap lets an integer sum wrap.
+	sumWrap bool
+	// sumFinalOverflow checks only the final integer sum for overflow.
+	sumFinalOverflow bool
+	// avgInteger divides a fitting integer total in integers.
+	avgInteger bool
+	// avgCountsNull includes NULL in the divisor of a nonempty average.
+	avgCountsNull bool
+	// sumEmptyZero returns zero for a column sum over no rows.
+	sumEmptyZero bool
+	// maxLastReal takes the last of equal real maxima.
+	maxLastReal bool
 }
 
 // ofText reports whether a bug is planted that needs the text of several statements that

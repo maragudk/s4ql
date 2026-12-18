@@ -154,7 +154,7 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 	if !isSelect {
 		is.Equal(t, "", o.run(t, "savepoint s4ql_listed").err)
 	}
-	p.listedTooBig = false
+	p.listedTooBig, p.aggOverflow = false, false
 	for _, a := range []struct {
 		a        answer
 		computed []*s4qlpb.Value
@@ -179,7 +179,21 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 		o.setChanges(t, before)
 		return fmt.Sprintf("%q with %#v: the instance gives %v, and the other instance %v", c.Src, c.Args, got, all)
 	}
-	want := o.run(t, c.Src, args...)
+	// Both walks checked the scalar values before the outer write. SQLite
+	// may otherwise skip a failing subquery or scan it in another order.
+	var want answer
+	if p.aggOverflow {
+		want.err = "1/1: integer overflow"
+		o.setChanges(t, 0)
+	} else {
+		src, bound := c.Src, args
+		if hasAggregateSubquery(s) {
+			if flat, vals, ok := p.listedFlatten(c, s, args, computed); ok {
+				src, bound = flat, vals
+			}
+		}
+		want = o.run(t, src, bound...)
+	}
 	flattened := false
 	if want.err == tooBig && got.err != tooBig && got.err != evaluationError && p.i.limit > 0 {
 		is.Equal(t, "", o.run(t, "rollback to s4ql_listed").err)
@@ -236,11 +250,11 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 
 // listedFlatten replaces every subquery of the write s in c.Src with its verified value (EXISTS
 // from [pair.subqueryOutcomes], scalar from computed) through [subqueryCall.flatten], where s has a
-// sorted subquery. SQLite can then run the outer write under its length limit when an unflattened
+// sorted or aggregate subquery. SQLite can then run the outer write under its length limit when an unflattened
 // sorted subquery hits SQLite's sorter record limit.
 func (p *pair) listedFlatten(c stmttest.Call, s stmt.Statement, args []any, computed []*s4qlpb.Value) (string, []any, bool) {
 	subs := subqueriesIn(s)
-	if !slices.ContainsFunc(subs, func(q stmt.Select) bool { return q.OrderBy != nil }) {
+	if !slices.ContainsFunc(subs, func(q stmt.Select) bool { return q.OrderBy != nil || q.HasAggregate() }) {
 		return "", nil, false
 	}
 	vals := make([]*s4qlpb.Value, len(subs))
@@ -476,6 +490,9 @@ func (p *pair) listedOutcome(c stmttest.Call, s stmt.Statement, args []any, a an
 			terms[j] = valueTerm(v)
 			continue
 		case slices.ContainsFunc(failures, func(f stmttest.Failure) bool { return gaveListed(a, f) }):
+			if !other && failurePhase == "final" && a.err == "1/1: integer overflow" {
+				p.aggOverflow = true
+			}
 			if !other && q.HasAggregate() && a.eval != nil {
 				switch failurePhase {
 				case "arg":
@@ -504,6 +521,9 @@ func (p *pair) listedOutcome(c stmttest.Call, s stmt.Statement, args []any, a an
 	}
 	if computed == nil && scalars > 0 {
 		return "the engine computed no scalar subquery, and none fails by the rules"
+	}
+	if _, selecting := s.(*stmt.Select); !selecting && a.err == "1/1: integer overflow" {
+		return "no aggregate subquery overflowed before the outer statement"
 	}
 	flat := flattenListed(s, terms, p.keyOf(s))
 	if other {
@@ -634,7 +654,7 @@ func (p *pair) subqueryOutcomes(c stmttest.Call, s stmt.Statement, j int, q stmt
 // s4ql's exact two-phase aggregate order, forward over the subquery's access: first per-row WHERE
 // and distinct aggregate arguments in text order, then outer expressions over finalized aggregate
 // results (even over zero passing rows), returning either the exact single value text or the exact
-// first failure, the failure phase ("arg", "outer", or ""), and whether zero inner rows passed.
+// first failure, the failure phase ("arg", "final", "outer", or ""), and whether zero inner rows passed.
 func (p *pair) aggregateSubqueryOutcome(c stmttest.Call, j int, q stmt.Select, args []any, other bool) ([]string, []stmttest.Failure, string, bool) {
 	t, o := p.t, p.o
 	t.Helper()
@@ -644,10 +664,14 @@ func (p *pair) aggregateSubqueryOutcome(c stmttest.Call, j int, q stmt.Select, a
 	e := map[bool]*instance{false: p.i, true: p.other}[other].e
 	sel := &stmt.Select{Table: q.Table, Where: q.Where}
 	if e.Forced() {
-		if a, ok := p.forcedAccess(sel, args, e.ForcedPath()); ok {
+		if len(q.Where) > 0 {
+			a, ok := p.forcedAccess(sel, args, e.ForcedPath())
+			is.True(t, ok, c.Src)
 			access = a
 		}
-	} else if a, ok := p.modelAccess(sel, args); ok {
+	} else {
+		a, ok := p.modelAccess(sel, args)
+		is.True(t, ok, c.Src)
 		access = a
 	}
 	rangeText, rangeArgs, read, ok := stmttest.AccessText(columns, indexes, access.Access, false)
@@ -688,9 +712,15 @@ func (p *pair) aggregateSubqueryOutcome(c stmttest.Call, j int, q stmt.Select, a
 			}
 		}
 	}
+	input := stmttest.AggregateInput(from, passing, read)
+	fail, err := stmttest.AggregateFailure(q.Results, args, input, passingArgs, p.walkQuery(nil))
+	is.NotError(t, err)
+	if fail != nil {
+		return nil, []stmttest.Failure{*fail}, "final", matched == 0
+	}
 	outerCodes, outerArgs := rw.AggregateValues([]stmt.Expression{q.Results[0].Value.Expression}, args)
 	if outerCodes != "null" {
-		outer := o.unlimited(t, "select "+outerCodes+", count(*)"+from+passing, slices.Concat(outerArgs, passingArgs)...)
+		outer := o.unlimited(t, "select "+outerCodes+", count(*)"+input, slices.Concat(outerArgs, passingArgs)...)
 		if outer.err != "" {
 			t.Fatalf("%q: the outer walk of aggregate subquery %v: %v", c.Src, j+1, outer.err)
 		}
@@ -706,7 +736,7 @@ func (p *pair) aggregateSubqueryOutcome(c stmttest.Call, j int, q stmt.Select, a
 		}
 	}
 	resText, resArgs := stmttest.TermText(q.Results[0].Value, nil, args)
-	want := o.unlimited(t, "select "+resText+from+passing, slices.Concat(resArgs, passingArgs)...)
+	want := o.unlimited(t, "select "+resText+input, slices.Concat(resArgs, passingArgs)...)
 	if want.err != "" {
 		t.Fatalf("%q: the value of aggregate subquery %v: %v", c.Src, j+1, want.err)
 	}
@@ -847,6 +877,15 @@ func (p *pair) scalarSubqueryTooBig(c stmttest.Call, j int, q stmt.Select, args 
 // gaveListed reports whether the answer got is the failure f, as [gave] says, or, for
 // [stmttest.ErrSubqueryRows], that error at the offset of f.
 func gaveListed(got answer, f stmttest.Failure) bool {
+	if f.Op == stmt.ExprAggregate {
+		if len(got.before) != 0 {
+			return false
+		}
+		if f.Kind == expr.ErrOverflow {
+			return got.err == f.String()
+		}
+		return gave(got, &f) && got.eval.Aggregate == f.Aggregate && got.eval.Span.End == f.End && got.message == f.String()
+	}
 	if f.Kind == stmttest.ErrSubqueryRows {
 		return got.eval != nil && got.eval.Kind == f.Kind && got.eval.Span.Start == f.Offset
 	}
@@ -1201,9 +1240,24 @@ func (p *pair) listedRows(c stmttest.Call, orig stmt.Statement, f *stmt.Select, 
 				}
 			}
 		}
+		input := stmttest.AggregateInput(from, passing, read)
+		fail, err := stmttest.AggregateFailure(f.Results, args, input, passingArgs, p.walkQuery(nil))
+		is.NotError(t, err)
+		if fail != nil {
+			if !gaveListed(a, *fail) {
+				return fmt.Sprintf("aggregate finalization requires %v", fail)
+			}
+			if c.Query && !other {
+				p.count(stmttest.AggregateFailureKind(*fail))
+			}
+			if a.err == "1/1: integer overflow" {
+				p.aggOverflow = true
+			}
+			return ""
+		}
 		outerCodes, outerArgs := rw.AggregateValues(listed, args)
 		if outerCodes != "null" {
-			outer := o.unlimited(t, "select "+outerCodes+", count(*)"+from+passing, slices.Concat(outerArgs, passingArgs)...)
+			outer := o.unlimited(t, "select "+outerCodes+", count(*)"+input, slices.Concat(outerArgs, passingArgs)...)
 			if outer.err != "" {
 				t.Fatalf("%q: the outer aggregate walk: %v", c.Src, outer.err)
 			}
@@ -1218,7 +1272,7 @@ func (p *pair) listedRows(c stmttest.Call, orig stmt.Statement, f *stmt.Select, 
 				}
 			}
 		}
-		want := o.unlimited(t, "select "+strings.Join(texts, ", ")+from+passing, slices.Concat(textArgs, passingArgs)...)
+		want := o.unlimited(t, "select "+strings.Join(texts, ", ")+input, slices.Concat(textArgs, passingArgs)...)
 		if want.err != "" {
 			t.Fatalf("%q: the aggregate row: %v", c.Src, want.err)
 		}
@@ -1240,6 +1294,11 @@ func (p *pair) listedRows(c stmttest.Call, orig stmt.Statement, f *stmt.Select, 
 					exprs, exprArgs = append(exprs, et), append(exprArgs, eb...)
 				}
 				perRow = o.rawRows(t, "select "+strings.Join(exprs, ", ")+from+passing+read, slices.Concat(exprArgs, passingArgs)...)
+			}
+			numeric, err := stmttest.NumericKinds(f.Results, perRow, accessOf(*a.access), p.inTx && !p.readOnly && p.wrote, p.walkQuery(nil))
+			is.NotError(t, err)
+			for _, k := range numeric {
+				p.count(k)
 			}
 			_, origWhere := tableWhere(orig)
 			for _, k := range stmttest.AggregateKinds(f.Results, matched, total, len(origWhere) > 0, perRow) {
@@ -1361,6 +1420,9 @@ func (p *pair) countAggregateSubquerySelect(orig stmt.Statement, a answer, colum
 		return
 	}
 	p.count("aggregates: subquery in SELECT")
+	for _, k := range stmttest.NumericSubqueryKinds(orig, p.inTx && !p.readOnly && p.wrote) {
+		p.count(k)
+	}
 	if aggSubEmpty {
 		p.count("aggregates: subquery with empty inner result")
 	}
@@ -1454,6 +1516,46 @@ func accessRange(a engine.Access, ct *s4qlpb.CreateTable, key []keyColumn) (stri
 }
 
 func TestPair_selectList(t *testing.T) {
+	t.Run("should check the first aggregate failure even when SQLite skips the subquery", func(t *testing.T) {
+		p := newPair(t, newInstance(t, engine.Options{}), tally{})
+		for _, src := range []string{
+			"create table t (k int primary key, i int, r real) strict, without rowid",
+			"insert into t values (1,9223372036854775807,1e308)",
+			"insert into t values (2,1,1e308)",
+			"insert into t values (3,-1,-1e308)",
+			"delete from t where k is null and i = (select sum(i) from t)",
+		} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
+		}
+		is.Equal(t, "1/1: integer overflow", p.last.err)
+		c := stmttest.Call{Src: "select k from t where k = (select sum(i) from t)", Query: true, Supported: true}
+		is.Equal(t, "", p.step(c), c.Src)
+		s, err := stmt.Check(c.Src)
+		is.NotError(t, err)
+		wrong := p.last
+		wrong.before = []string{"1"}
+		is.True(t, p.listedOutcome(c, s, nil, wrong, nil, false) != "", c.Src)
+		for _, list := range []string{"sum(i), avg(r)", "avg(r), sum(i)", "sum(r), sum(i)", "sum(i), sum(1 / (k - 3))"} {
+			c := stmttest.Call{Src: "select " + list + " from t", Query: true, Supported: true}
+			is.Equal(t, "", p.step(c), c.Src)
+			s, err := stmt.Check(c.Src)
+			is.NotError(t, err)
+			wrong := p.last
+			wrong.err = "1/1: integer overflow"
+			if p.last.err == wrong.err {
+				wrong.err = ""
+			}
+			is.True(t, p.listedOutcome(c, s, nil, wrong, nil, false) != "", list)
+			if p.last.eval != nil && p.last.eval.Op == stmt.ExprAggregate {
+				wrong = p.last
+				e := *p.last.eval
+				e.Span.End--
+				wrong.eval = &e
+				is.True(t, p.listedOutcome(c, s, nil, wrong, nil, false) != "", list)
+			}
+		}
+	})
+
 	t.Run("should check access on listed selects with a subquery parameter or a select-list parameter and WHERE expression", func(t *testing.T) {
 		y := tally{}
 		p := newPair(t, newInstance(t, engine.Options{}), y)

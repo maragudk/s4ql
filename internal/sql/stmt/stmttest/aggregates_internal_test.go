@@ -2,6 +2,7 @@ package stmttest
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +13,46 @@ import (
 )
 
 func TestAggregates(t *testing.T) {
+	t.Run("should only count bits exposed in the result", func(t *testing.T) {
+		s, err := stmt.Check("select sum(r) * 0.0, max(r * 0.0) + 0.0 from t")
+		is.NotError(t, err)
+		rows := [][]any{{-1e100, math.Copysign(0, -1)}, {1.0, 0.0}, {1e100, 0.0}}
+		kinds, err := NumericKinds(s.(*stmt.Select).Results, rows, Access{Full: true}, false, func(src string, _ []any) ([]string, error) {
+			t.Fatalf("unexpected comparison of hidden bits: %v", src)
+			return nil, nil
+		})
+		is.NotError(t, err)
+		is.True(t, slices.Contains(kinds, "aggregates: expression over sum"))
+		is.True(t, !slices.Contains(kinds, "aggregates: max tied signed zeros"))
+	})
+
+	t.Run("should distinguish reversed totals and a tied zero from a losing zero", func(t *testing.T) {
+		st, err := stmt.Check("select sum(i), avg(j), min(r * 0.0), max(r * 0.0) from t")
+		is.NotError(t, err)
+		results := st.(*stmt.Select).Results
+		rows := [][]any{
+			{int64(-1), int64(math.MaxInt64), 0.0, 0.0},
+			{int64(1), int64(1), math.Copysign(0, -1), math.Copysign(0, -1)},
+			{int64(math.MaxInt64), int64(-1), -1.0, -1.0},
+		}
+		kinds, err := NumericKinds(results, rows, Access{Full: true}, false, nil)
+		is.NotError(t, err)
+		for _, kind := range []string{"sum fits but reverse overflows", "avg continues after integer overflow", "max tied signed zeros"} {
+			is.True(t, slices.Contains(kinds, "aggregates: "+kind), kind)
+		}
+		is.True(t, !slices.Contains(kinds, "aggregates: min tied signed zeros"))
+		is.True(t, !slices.Contains(kinds, "aggregates: avg after own writes"))
+	})
+
+	t.Run("should replace only aggregate subqueries and their arguments", func(t *testing.T) {
+		src := "update t set i = ? where i < (select sum(k + ?) from t where i = ?) and k != ? /* ? */ and (select avg(?) from u) < r"
+		s, err := stmt.Check(src)
+		is.NotError(t, err)
+		got, args := AggregateWrite(src, s, []any{1, 2, 3, 4, 5}, []any{int64(10), nil})
+		is.Equal(t, "update t set i = ? where i < ? and k != ? /* ? */ and ? < r", strings.Join(strings.Fields(got), " "))
+		is.EqualSlice(t, []any{1, int64(10), 4, nil}, args)
+	})
+
 	t.Run("should refuse every text in AggregateRefused as not supported", func(t *testing.T) {
 		for _, form := range AggregateRefused {
 			src := form
@@ -39,13 +80,13 @@ func TestAggregates(t *testing.T) {
 		}
 	})
 
-	t.Run("should generate count(*), count(x), min, max, aggregate expressions, values beside aggregates, aggregate scalar subqueries, misuse, and refusals", func(t *testing.T) {
+	t.Run("should generate count(*), count(x), min, max, sum, avg, aggregate expressions, values beside aggregates, aggregate scalar subqueries, misuse, and refusals", func(t *testing.T) {
 		var (
-			single, multi, aliased, unaliased, noWhere, withWhere, withParam, withSubquery, withExists    int
-			withArith, withText, withRandom, withMisuse, withSecondAgg, withNonAggMisuse, refused         int
-			countStar, countArg, minAgg, maxAgg, nestedAgg, exprOverAgg, valueBesideAgg, repeatedAgg      int
-			aggSubSelect, aggSubUpdate, aggSubDelete, aggSubValueFirst, aggSubEmpty, aggSubInAggSelect    int
-			aggArgConst, aggArgParam, aggArgExpr, aggArgRandom                                            int
+			single, multi, aliased, unaliased, noWhere, withWhere, withParam, withSubquery, withExists               int
+			withArith, withText, withRandom, withMisuse, withSecondAgg, withNonAggMisuse, refused                    int
+			countStar, countArg, minAgg, maxAgg, sumAgg, avgAgg, nestedAgg, exprOverAgg, valueBesideAgg, repeatedAgg int
+			aggSubSelect, aggSubUpdate, aggSubDelete, aggSubValueFirst, aggSubEmpty, aggSubInAggSelect               int
+			aggArgConst, aggArgParam, aggArgExpr, aggArgRandom                                                       int
 		)
 		var walkAgg func(e stmt.Expression, inAgg bool)
 		walkAgg = func(e stmt.Expression, inAgg bool) {
@@ -62,6 +103,10 @@ func TestAggregates(t *testing.T) {
 					minAgg++
 				case stmt.AggMax:
 					maxAgg++
+				case stmt.AggSum:
+					sumAgg++
+				case stmt.AggAvg:
+					avgAgg++
 				}
 				if len(e.Operands) == 1 {
 					arg := e.Operands[0]
@@ -248,7 +293,7 @@ func TestAggregates(t *testing.T) {
 			"withSubquery": withSubquery, "withExists": withExists, "withArith": withArith,
 			"withText": withText, "withRandom": withRandom, "withMisuse": withMisuse,
 			"withSecondAgg": withSecondAgg, "withNonAggMisuse": withNonAggMisuse, "refused": refused,
-			"countStar": countStar, "countArg": countArg, "minAgg": minAgg, "maxAgg": maxAgg,
+			"countStar": countStar, "countArg": countArg, "minAgg": minAgg, "maxAgg": maxAgg, "sumAgg": sumAgg, "avgAgg": avgAgg,
 			"nestedAgg": nestedAgg, "exprOverAgg": exprOverAgg, "valueBesideAgg": valueBesideAgg,
 			"repeatedAgg": repeatedAgg, "aggSubSelect": aggSubSelect, "aggSubUpdate": aggSubUpdate,
 			"aggSubDelete": aggSubDelete, "aggSubValueFirst": aggSubValueFirst, "aggSubEmpty": aggSubEmpty,
