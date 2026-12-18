@@ -363,6 +363,16 @@ func FuzzCheck(f *testing.F) {
 	}
 	for _, src := range []string{
 		"select sum(i + ?), avg(r) + sum(i), avg(null) from t",
+		"select count(*) from t group by k",
+		"select g from t group by g having sum(max(k)) > 1",
+		"select k from t where count(*)>0 having k=1",
+		"select * from t having count(*) > 0",
+		"select k from t where k=(select g from u group by g having min(k)>?)",
+		"select count(*) from t having count(*) > 1",
+		"select g, j + sum(k) from t where k > ? group by g,j having max(k) > ? and g is not null order by j,g limit ?",
+		"select g from t group by g having count(*) in (1, 2)",
+		"select * from t where k = (select k from u group by k)",
+		"select k from t where k = (select count(*) from u group by g having max(j) > ? order by g limit 1)",
 		"select sum(9223372036854775807) from t",
 		"delete from t where k = (select sum(-9223372036854775808) from u)",
 		"select k from t where (select avg(i) + sum(r) from u) > k",
@@ -1469,8 +1479,6 @@ var checkCases = []checkCase{
 	{name: "min(a) with ORDER BY", src: "select min(a) from t order by k", err: "s4ql: not supported: ORDER BY with an aggregate (at offset 21)"},
 	{name: "count(*) with LIMIT", src: "select count(*) from t limit 1", err: "s4ql: not supported: LIMIT with an aggregate (at offset 23)"},
 	{name: "max(a) with LIMIT", src: "select max(a) from t limit 1", err: "s4ql: not supported: LIMIT with an aggregate (at offset 21)"},
-	{name: "count(*) with GROUP BY", src: "select count(*) from t group by k", err: "s4ql: not supported: GROUP BY clause (at offset 23)"},
-	{name: "count(*) with HAVING", src: "select count(*) from t having count(*) > 1", err: "s4ql: not supported: HAVING clause (at offset 23)"},
 	// Refusals: values, returning, and default keep today's refusals.
 	{name: "count(*) in VALUES", src: "insert into t values (count(*))", err: "s4ql: not supported: function call (at offset 22)"},
 	{name: "count(*) in RETURNING", src: "delete from t returning count(*)", err: "s4ql: not supported: result column other than a column or * (at offset 24)"},
@@ -2607,7 +2615,6 @@ var checkCases = []checkCase{
 	{name: "a subquery with OR after it", src: "select * from t where k = (select k from u) or v = 1", err: "s4ql: not supported: OR (at offset 44)"},
 	{name: "a subquery with with", src: "select * from t where k = (with x as (select 1) select k from u)", err: "s4ql: not supported: WITH clause (at offset 27)"},
 	{name: "a subquery with distinct", src: "select * from t where k = (select distinct k from u)", err: "s4ql: not supported: DISTINCT or ALL (at offset 34)"},
-	{name: "a subquery with group by", src: "select * from t where k = (select k from u group by k)", err: "s4ql: not supported: GROUP BY clause (at offset 43)"},
 	{name: "a subquery without from", src: "select * from t where k = (select k)", err: "s4ql: not supported: SELECT without FROM (at offset 35)"},
 	{name: "a subquery of values", src: "select * from t where k = (values (1))", err: "s4ql: not supported: VALUES (at offset 27)"},
 	{name: "a subquery with an alias", src: "select * from t where k = (select k as x from u)", err: "s4ql: not supported: alias (at offset 36)"},

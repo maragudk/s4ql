@@ -185,8 +185,8 @@ func argumentLengths(e stmt.Expression, args []*s4qlpb.Value, limit int) error {
 // bindAggregateExpression checks the expression e over aggregate results, with slot giving each
 // [stmt.ExprAggregate]'s [expr.Slot], and binds it to the arguments args, with the length limit
 // and env of the statement.
-func bindAggregateExpression(e stmt.Expression, slot func(stmt.Expression) (expr.Slot, error), args []*s4qlpb.Value, limit int, env expr.Env) (*expr.Bound, error) {
-	program, err := expr.CheckAggregate(e, slot)
+func bindAggregateExpression(e stmt.Expression, columns map[string]expr.Column, slot func(stmt.Expression) (expr.Slot, error), args []*s4qlpb.Value, limit int, env expr.Env) (*expr.Bound, error) {
+	program, err := expr.CheckGrouped(e, columns, slot)
 	if err != nil {
 		return nil, fromExpr(err)
 	}

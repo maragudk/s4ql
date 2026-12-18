@@ -23,7 +23,7 @@ import (
 // alias of a result column: the alias of a plain column counts as that column, and the alias of an
 // expression counts as no column, so an expression never makes an order total.
 //
-// [totalOrder] is the one place of the rule. The build checks it once SQLite would have given every
+// [orderBy.total] applies the rule for groups and [totalOrder] for ordinary rows. The build checks it once SQLite would have given every
 // error of the statement that comes before its rows, and after s4ql's other refusals of the
 // statement: the types of its values and the argument of its LIMIT; see [build.ordered] and
 // [build.change]. The subqueries come first, in the order of the text, and then the select.
@@ -65,8 +65,47 @@ func (s *subqueries) total() error {
 		if in.s == nil {
 			continue
 		}
-		if err := totalOrder(in.s.table, in.by.columns, in.limit); err != nil {
+		if err := in.by.total(in.s.table, in.by.columns, in.limit); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// total checks a limit against just the explicit ORDER BY. The scan's
+// additional grouping columns do not make a partial order total.
+func (o orderBy) total(t *s4qlpb.CreateTable, by []core.KeyColumn, l *Limit) error {
+	if !o.grouped {
+		return totalOrder(t, by, l)
+	}
+	if l != nil && o.explicit < len(o.columns) {
+		return &stmt.NotSupportedError{What: "LIMIT without ORDER BY on every GROUP BY column", Offset: l.Offset}
+	}
+	return nil
+}
+
+// group extends an explicit order with any grouping columns it omitted.
+// Their positions in the finished row still follow GROUP BY text order.
+func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, outer *s4qlpb.CreateTable, subs *subqueries) error {
+	if a == nil || len(a.GroupBy) == 0 {
+		return nil
+	}
+	o.grouped, o.explicit = true, len(o.columns)
+	of := columnPositions(t)
+	for _, n := range a.GroupBy {
+		pos, ok := of[n.Fold()]
+		if !ok {
+			if _, alias := list.aliases[n.Fold()]; alias {
+				return &stmt.NotSupportedError{What: "alias in GROUP BY", Offset: n.Offset}
+			}
+			if _, found := subs.lookup(of, outer, n); found {
+				return &stmt.NotSupportedError{What: "correlated subquery", Offset: n.Offset}
+			}
+			return noSuchResultColumn(n)
+		}
+		list.group = append(list.group, pos)
+		if !slices.ContainsFunc(o.columns, func(c core.KeyColumn) bool { return c.Position == pos }) {
+			o.columns = append(o.columns, core.KeyColumn{Position: pos})
 		}
 	}
 	return nil

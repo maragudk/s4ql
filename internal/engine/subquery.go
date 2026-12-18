@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/sqlerr"
@@ -125,18 +126,17 @@ func newSubqueries(qs []*Query) *subqueries {
 		}
 		in.project = p
 		n := p.Source
+		if l, ok := n.(*Limit); ok {
+			in.limit, n = l, l.Source
+		}
+		if o, ok := n.(*Order); ok {
+			in.order, n = o, o.Source
+		}
 		if a, ok := n.(*Aggregate); ok {
-			if len(a.Aggregates) == 0 || len(p.Results) != 1 {
+			if len(a.Aggregates) == 0 && a.GroupBy == nil || len(p.Results) != 1 {
 				panic(fmt.Sprintf("engine: invalid aggregate subquery (terms %v, results %v)", len(a.Aggregates), len(p.Results)))
 			}
 			in.agg, n = a, a.Source
-		} else {
-			if l, ok := n.(*Limit); ok {
-				in.limit, n = l, l.Source
-			}
-			if o, ok := n.(*Order); ok {
-				in.order, n = o, o.Source
-			}
 		}
 		if f, ok := n.(*Filter); ok {
 			in.filter, n = f, f.Source
@@ -395,6 +395,29 @@ func (s *subqueries) names(ctx context.Context, b build, in *inner) error {
 			return err
 		}
 		in.conditions = conditions
+	}
+	if in.agg != nil {
+		// As for other scalar subqueries, ORDER BY affects the scan only
+		// with LIMIT. A grouping order is needed either way.
+		if in.order != nil {
+			for _, c := range in.order.Columns {
+				n := c.Column
+				if c.Result > 0 {
+					n = in.project.Results[c.Result-1].Column
+				}
+				pos, ok := s.lookup(of, s.outer, n)
+				if !ok {
+					return noSuchResultColumn(n)
+				}
+				if pos < 0 {
+					return &stmt.NotSupportedError{What: "correlated subquery", Offset: n.Offset}
+				}
+				if in.limit != nil {
+					in.by.columns = append(in.by.columns, core.KeyColumn{Position: pos, Descending: c.Descending})
+				}
+			}
+		}
+		return in.by.group(t, in.agg, in.list, s.outer, s)
 	}
 	if in.order != nil {
 		columns, err := orderColumns(t, s.outer, in.order, s)
@@ -911,7 +934,7 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 		return nil, subqueryRead{}, err
 	}
 	inside := build{r: b.r, how: b.how.inner()}
-	if in.limit != nil && !b.how.bugs.orderIgnored {
+	if in.by.grouped || in.limit != nil && !b.how.bugs.orderIgnored {
 		// Else the planted bug orderIgnored: the access of the conditions alone, whose first row is
 		// taken.
 		inside.order = in.by
@@ -948,7 +971,7 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 	}
 	if in.agg != nil {
 		// Project after the aggregate so the scalar row limit never truncates its input.
-		src = &resultRows{src: &aggregate{src: src, terms: in.list.aggTerms, bugs: b.how.bugs}, list: in.list}
+		src = &resultRows{src: in.list.aggregate(src, b.how.bugs), list: in.list}
 	}
 	read := readOf(in.s.access)
 	before := b.r.rowsRead()

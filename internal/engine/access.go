@@ -82,6 +82,10 @@ type orderBy struct {
 	// columns of the ORDER BY, in the order of the text: the position of each in the table, and
 	// whether it is descending. It is nil for a statement without ORDER BY.
 	columns []core.KeyColumn
+	// For grouping, only the first explicit columns have a requested
+	// direction. The remaining columns keep the groups contiguous.
+	grouped  bool
+	explicit int
 	// limited is whether the query has a LIMIT.
 	limited bool
 	// turnMixed, ascendLast, and skipGap are the planted bugs of the names, as [bugs] says.
@@ -142,6 +146,17 @@ func delivers(t *s4qlpb.CreateTable, key []core.KeyColumn, conditions []conditio
 // BY keeps a as it is.
 func (o orderBy) place(t *s4qlpb.CreateTable, key []core.KeyColumn, conditions []condition, a access) access {
 	if o.columns == nil {
+		return a
+	}
+	if o.grouped {
+		// A backward scan would also reverse the inputs within each group.
+		// Match the physical key before filtering, including pinned columns.
+		for i, c := range o.columns {
+			if i >= len(key) || key[i].Position != c.Position || i < o.explicit && key[i].Descending != c.Descending {
+				return o.sort(t, a)
+			}
+		}
+		a.order, a.backward = delivered, false
 		return a
 	}
 	ok, backward := delivers(t, key, conditions, o.columns)

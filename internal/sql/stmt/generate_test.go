@@ -1094,7 +1094,7 @@ var nearMisses = map[string][]string{
 		"select * from %[1]v where %[2]v = (select distinct %[2]v from %[1]v)",
 		"select * from %[1]v where %[2]v = (select %[2]v from %[1]v union select %[2]v from %[1]v)",
 		"select * from %[1]v where %[2]v = (select %[2]v from %[1]v union all select 1)",
-		"select * from %[1]v where %[2]v = (select %[2]v from %[1]v group by %[2]v)",
+		"select * from %[1]v where %[2]v = (select %[2]v from %[1]v group by %[2]v + 1)",
 		"select * from %[1]v where %[2]v = (select %[2]v from %[1]v limit 1 offset 1)",
 		"select * from %[1]v where %[2]v = (select %[2]v from %[1]v where %[1]v.%[2]v = 1)",
 		"select * from %[1]v where %[2]v = (select %[2]v from %[1]v where %[2]v = 1 or %[2]v = 2)",

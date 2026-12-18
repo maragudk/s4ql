@@ -6567,7 +6567,7 @@ aggregates	4	1	reached: count(*): ok, all rows with WHERE
 aggregates	54	18	reached: count(*): ok, all rows without WHERE
 aggregates	10	3	reached: count(*): ok, some rows
 aggregates	65	21	reached: count(*): refused for alias in WHERE
-aggregates	38	12	reached: count(*): refused for second aggregate in WHERE
+aggregates	40	13	reached: count(*): refused for second aggregate in WHERE
 aggregates	87	29	reached: create index already exists
 aggregates	65	21	reached: create index if not exists did its work
 aggregates	124	41	reached: create index if not exists did nothing: an index of the name exists
@@ -6760,8 +6760,8 @@ aggregates	4	1	reached: text with a column in WHERE of a update, string or blob 
 aggregates	4	1	reached: text with a column in WHERE of a update, wrong number of arguments
 aggregates	4	1	reached: text with a column in a subquery of a select, ok
 aggregates	6	2	reached: text with a column in a subquery of a update, ok
-aggregates	291	97	reached: text with aggregate that s4ql does not support
-aggregates	142	47	reached: text with random that s4ql does not support
+aggregates	289	96	reached: text with aggregate that s4ql does not support
+aggregates	140	46	reached: text with random that s4ql does not support
 aggregates	7	2	reached: text without a column in SET of a update, no such column
 aggregates	10	3	reached: text without a column in SET of a update, no such table
 aggregates	20	6	reached: text without a column in SET of a update, not supported

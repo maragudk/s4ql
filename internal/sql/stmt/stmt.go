@@ -866,26 +866,30 @@ func (e Expression) parameters() int {
 type Select struct {
 	Span Span
 	// Table of the FROM clause, or the zero Name for a select without FROM, as [Select.HasTable]
-	// reports. A select without FROM has no WHERE, no ORDER BY, and no LIMIT, and no subqueries but
+	// reports. A select without FROM has no later clauses and no subqueries but
 	// those of EXISTS in its select list, and is never a subquery. Its select list names no table, so
 	// SQLite gives `no tables specified` for a * in it, and `no such column` for a name, which the pass
 	// does not decide.
 	Table Name
 	// Columns that the select list names, in the order of the text, each as often as the list names
 	// it, or nil for *, which is every column in the order of the table. This holds for a select list
-	// of * alone or of columns alone, none with an alias. Any other select list is in Results, and
+	// of * alone or of columns alone, none with an alias, without GROUP BY or HAVING. Any other list is in Results, and
 	// Columns is then nil too.
 	Columns []Name
 	// Results holds the select list, in the order of the text, when it is more than * alone or columns
 	// alone without an alias: when it has a literal, a parameter, an expression, an alias, or * beside
-	// another result column. It is nil for every other select list, which Columns holds. A scalar
-	// subquery uses Results only for one aggregate expression. The select list of EXISTS
+	// another result column. It also holds every list with GROUP BY or HAVING.
+	// A scalar subquery uses Results for a single grouped or aggregate result. The select list of EXISTS
 	// has neither aggregates nor aliases.
 	Results []ResultColumn
 	// Where holds the conditions of the WHERE clause, in the order of the text, which are joined by
 	// AND, so that a row is read only if it meets every one, or nil if the statement has no WHERE.
 	// Two of them may test one column.
 	Where []Condition
+	// GroupBy holds the distinct names of the grouping columns, in text order.
+	GroupBy []Name
+	// Having holds conditions joined by AND, evaluated on each finished group.
+	Having []Expression
 	// OrderBy holds the columns of the ORDER BY clause, in the order of the text, one or more, or nil
 	// if the statement has no ORDER BY. The rows come in the order of the first column, those that
 	// tie there in the order of the second, and so on, each column ordered as SQLite orders its
@@ -1261,9 +1265,12 @@ func (s *Insert) Parameters() int {
 
 // Parameters of the statement: the number of the parameters of its select list, with those of the
 // subqueries of its EXISTS, then of the values of its conditions that are a parameter, with those of
-// its subqueries, and one more if its LIMIT is a parameter, which comes after them in the text.
+// its subqueries, then of HAVING, and one more if its LIMIT is a parameter.
 func (s *Select) Parameters() int {
 	n := conditionParameters(s.Where, s.Subqueries)
+	for _, e := range s.Having {
+		n += e.parameters()
+	}
 	for _, r := range s.Results {
 		n += parametersOf(r.Value, s.Subqueries)
 	}
