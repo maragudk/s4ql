@@ -155,6 +155,8 @@ type workload struct {
 	diskFaults int
 	// diskKinds are the kinds of [diskFaultKinds] that [run.disk] arms, or all of them if it is nil.
 	diskKinds []string
+	// failReplayRollback makes SQLite fail to prepare the first rollback of a replay on each node.
+	failReplayRollback bool
 	// smallCaches gives half of the nodes whose cache is new, drawn from the seed, a page cache of
 	// the fewest pages that SQLite takes, so that faults of the disk land in reads and writes of
 	// statements, where SQLite's page cache of 2 MB serves the reads and holds back the writes. A
@@ -416,6 +418,8 @@ type node struct {
 	callers atomic.Int64
 	// damagedTwice is set when two downloads in a row of one commit object were damaged for the node.
 	damagedTwice atomic.Bool
+	// failedRollback records which open of this node failed the rollback of a replay, if any.
+	failedRollback atomic.Pointer[core.DB]
 	// reopening is set while a task closes the node's database and opens it again, so that one
 	// task does it at a time, and no database is opened that nothing closes.
 	reopening atomic.Bool
@@ -1350,8 +1354,12 @@ func (r *run) stopped(ctx context.Context, n *node, d *core.DB) {
 	// It stops for bytes that do not match their name only after a second download.
 	// An operation of the cache or of a spool file fails only where the workload makes it fail.
 	var kind string
-	if int64(n.faults()) > n.faultsAtOpen.Load() && localFault(n.armedKind(), cause) {
+	if n.failedRollback.Load() == d && errors.Is(cause, core.ErrLocal) && errors.Is(cause, core.ErrRollbackOpen) {
+		kind = "rollback"
+	} else if int64(n.faults()) > n.faultsAtOpen.Load() && localFault(n.armedKind(), cause) {
 		kind = n.armedKind()
+	}
+	if kind != "" {
 		r.c.world.Trace(ctx, "%v stopped for the failed %v", n.name, kind)
 		// It stops serving for good: a new write transaction and a new reader fail with an error that
 		// carries the cause.
@@ -1530,7 +1538,14 @@ func (r *run) start(ctx context.Context, name, path string) (*node, []host.Task)
 		n.options.VFS = vfs.Name()
 		n.options.SyncOn()
 		n.options.CheckpointAfter(4)
+	}
+	if w.syncs || w.failReplayRollback {
 		n.options.WrapReplayRollbacks(func(ctx context.Context, d *core.DB, rollback func() error) {
+			if w.failReplayRollback && n.failedRollback.CompareAndSwap(nil, d) {
+				d.FailWriterRollback()
+				c.world.Trace(ctx, "the rollback of a replay on %v failed: %v", name, rollback())
+				return
+			}
 			r.replayRollback(ctx, n, d, rollback)
 		})
 	}

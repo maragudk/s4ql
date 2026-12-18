@@ -46,6 +46,8 @@ type bugs struct {
 	// lostMeansFailed makes a commit whose swap had an unknown outcome count as not committed when
 	// another instance has taken the lease, without a look at the log.
 	lostMeansFailed bool
+	// ignoreRollbackOpen makes replay ignore a rollback that left its transaction open.
+	ignoreRollbackOpen bool
 	// replayCommitsEarly makes replay keep what it applied of a commit object that breaks off.
 	replayCommitsEarly bool
 	// keyTwice makes a commit object list each changed row of a table that the transaction did not

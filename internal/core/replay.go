@@ -53,7 +53,10 @@ func (c *countingReader) Read(p []byte) (int, error) {
 // or an index has or that is reserved, and an index to drop that is not there. The cache is right
 // up to the parent, so such a commit object is wrong, and applying a part of it would leave the
 // cache in a state that the log never had. An error of body, of tick, or of the cache is passed on
-// as it is. After any error, the cache is as it was.
+// as it is. After any error, the committed state of the cache is as it was.
+//
+// If the rollback leaves the transaction open, [errRollbackOpen] takes precedence over all
+// these errors. The connection must not be used again.
 func replay(c *conn, name format.Name, body io.Reader, tick func() error, bugs bugs, wrapRollback func(rollback func() error)) (done replayed, err error) {
 	counted := &countingReader{r: body}
 	r := format.NewCommitReader(counted, name)
@@ -74,11 +77,15 @@ func replay(c *conn, name format.Name, body io.Reader, tick func() error, bugs b
 			_ = c.c.Exec("commit")
 			return
 		}
-		// The error of the rollback is ignored. A rollback, which no context interrupts, fails only
-		// where SQLite has ended the transaction already, or cannot prepare it, when the begin of the
-		// next replay fails and applies nothing. SQLite gives no error for a read inside its rollback
-		// that fails, and the next transaction reads the cache as it was committed.
-		rollback := func() error { return c.c.Exec("rollback") }
+		rollback := func() error {
+			rollbackErr := c.rollback()
+			if errors.Is(rollbackErr, errRollbackOpen) && !bugs.ignoreRollbackOpen {
+				// Only the rollback error is wrapped. The original error may invite a retry,
+				// as it does under the planted bug.
+				err = fmt.Errorf("%w, after: %v", rollbackErr, err)
+			}
+			return rollbackErr
+		}
 		if wrapRollback != nil {
 			wrapRollback(rollback)
 			return

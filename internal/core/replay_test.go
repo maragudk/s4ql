@@ -22,6 +22,7 @@ import (
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sqlite/faultvfs"
 	"maragu.dev/s4ql/internal/store"
+	"maragu.dev/s4ql/internal/store/s3test"
 )
 
 // handLog writes a log into the store of a world by hand: commit objects that the core did not
@@ -601,6 +602,54 @@ func TestReplay(t *testing.T) {
 			}
 			is.Equal(t, 1000, rows)
 			is.NotError(t, r.Close(t.Context()))
+		})
+	})
+
+	t.Run("should stop when the rollback of a replay cannot be prepared, release the lease, and catch up on restart", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			a := w.serve(t, "a", core.Options{})
+			transact(t, a, create("t1", 1, "k"), upsert("t1", 1))
+			transact(t, a, upsert("t1", 2))
+			is.NotError(t, a.Close(t.Context()))
+
+			// Walk both commit objects, apply the first, and break off the second.
+			s := newScriptStore(w.client())
+			s.on("get", "commits/", pass, 3)
+			s.on("get", "commits/", breakOff, 1)
+			spans := s3test.Trace(t)
+			events := &recorder{}
+			o := core.Options{Logger: events.logger(), Tracer: spans.Tracer()}
+			o.WrapReplayRollbacks(func(ctx context.Context, d *core.DB, rollback func() error) {
+				d.FailWriterRollback()
+				_ = rollback()
+			})
+			b := w.openOn(t, "b", s, o)
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+			err := b.Wait(ctx)
+			is.Error(t, core.ErrStopped, err)
+			is.Error(t, core.ErrLocal, err)
+			is.Error(t, core.ErrRollbackOpen, err)
+			is.True(t, strings.Contains(err.Error(), "rollback"), err.Error())
+			is.Equal(t, 4, s.count("get", "commits/"))
+			is.NotError(t, b.WaitLeaseTask(ctx))
+			is.True(t, !b.Holder())
+
+			caught := last(t, spansNamed(spans, core.SpanCatchUp, core.AttrOutcome, "failed"))
+			is.True(t, failedWith(caught, "catch_up failed"))
+			stops := events.named(core.EventStop)
+			is.Equal(t, 1, len(stops))
+			is.Equal(t, "local_failure", at(stops[0], core.AttrOutcome))
+			is.Equal[any](t, caught.SpanContext().SpanID(), stops[0]["span"])
+
+			// A spare takes over while the stopped instance is still open.
+			spare := w.serve(t, "spare", core.Options{})
+			is.Equal(t, "t1(k*0): 1 | 2", read(t, spare))
+			transact(t, spare, upsert("t1", 3))
+			is.NotError(t, spare.Close(t.Context()))
+			is.NotError(t, b.Close(t.Context()))
+			restarted := w.serve(t, "b", core.Options{})
+			is.Equal(t, "t1(k*0): 1 | 2 | 3", read(t, restarted))
 		})
 	})
 
