@@ -1299,6 +1299,8 @@ type pair struct {
 	// read and compared with SQLite.
 	aggSubEmpty bool
 	aggSubIndex bool
+	// aggOverflow records a checked SQLite error during aggregate finalization.
+	aggOverflow bool
 	// aggMatched is the count of passing rows of the last compared aggregate select on the primary
 	// instance.
 	aggMatched int64

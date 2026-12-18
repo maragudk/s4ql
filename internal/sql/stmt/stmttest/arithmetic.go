@@ -810,11 +810,13 @@ type WriteAccess struct {
 // Leaf holds, of the literal or the argument whose node or term starts there; or, where Kind is nil,
 // the NOT NULL constraint of the column NotNull, which an update fails on a row that it changes.
 type Failure struct {
-	Kind     error
-	Op       stmt.ExpressionKind
-	Function stmt.Function
-	Offset   int
-	NotNull  string
+	Aggregate stmt.Aggregate
+	End       int
+	Kind      error
+	Op        stmt.ExpressionKind
+	Function  stmt.Function
+	Offset    int
+	NotNull   string
 	// Constant reports whether the failure comes once, before any row: of an expression without a
 	// column, of a part without a column that DO UPDATE computes before the insert, or of a leaf; Row
 	// is "" then.
@@ -834,6 +836,12 @@ type Failure struct {
 // String of the failure, for a message of a test.
 func (f Failure) String() string {
 	what := fmt.Sprintf("NOT NULL constraint of the column %v", f.NotNull)
+	if f.Op == stmt.ExprAggregate {
+		if f.Kind == expr.ErrOverflow {
+			return "1/1: integer overflow"
+		}
+		return (&expr.Error{Kind: f.Kind, Op: f.Op, Aggregate: f.Aggregate, Span: stmt.Span{Start: f.Offset, End: f.End}}).Error()
+	}
 	if f.Kind != nil {
 		what = (&expr.Error{Kind: f.Kind, Op: f.Op, Function: f.Function, Span: stmt.Span{Start: f.Offset}}).Error()
 	}
@@ -1658,7 +1666,7 @@ var ErrSubqueryRows = errors.New("s4ql: subquery used as a value gave more than 
 
 // evaluationPattern of the message of an evaluation error, as [expr.Error] writes it, or of the
 // error of a subquery that finds a second row.
-var evaluationPattern = regexp.MustCompile(`^s4ql: (?:(integer overflow|division by zero|real result that is not finite|length of randomblob that is NULL or below 1) in ([-+*/]|randomblob)|(subquery used as a value gave more than one row)) \(at offset (\d+)\)$`)
+var evaluationPattern = regexp.MustCompile(`^s4ql: (?:(integer overflow|division by zero|real result that is not finite|length of randomblob that is NULL or below 1) in ([-+*/]|randomblob|sum|avg)|(subquery used as a value gave more than one row)) \(at offset (\d+)\)$`)
 
 // EvaluationOf the message of an evaluation error, as [expr.Error] writes it, such as "s4ql: integer
 // overflow in + (at offset 17)": the error with its kind, of [EvaluationKinds], its operator, and
@@ -1677,6 +1685,13 @@ func EvaluationOf(message string) (*expr.Error, bool) {
 		return &expr.Error{Kind: ErrSubqueryRows, Span: stmt.Span{Start: offset}}, err == nil
 	}
 	e := &expr.Error{Op: map[string]stmt.ExpressionKind{"+": stmt.ExprAdd, "-": stmt.ExprSubtract, "*": stmt.ExprMultiply, "/": stmt.ExprDivide, "randomblob": stmt.ExprCall}[m[2]]}
+	if m[2] == "sum" || m[2] == "avg" {
+		if m[1] != "real result that is not finite" {
+			return nil, false
+		}
+		e.Op = stmt.ExprAggregate
+		e.Aggregate = map[string]stmt.Aggregate{"sum": stmt.AggSum, "avg": stmt.AggAvg}[m[2]]
+	}
 	if m[2] == "randomblob" {
 		e.Function = stmt.FuncRandomblob
 	}

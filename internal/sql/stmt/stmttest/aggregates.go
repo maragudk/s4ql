@@ -9,7 +9,9 @@ import (
 	"slices"
 	"strings"
 
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/token"
 )
 
 // The aggregates of the piece of work aggregates: count(*), count(x), min(x), max(x), sum(x), and avg(x) selects
@@ -1276,6 +1278,7 @@ func HasAggregateIn(s stmt.Statement) bool {
 // AggregateCall is one distinct outermost one-argument aggregate call across a select list,
 // matching the order of [AggregateTerms].
 type AggregateCall struct {
+	Span      stmt.Span
 	Aggregate stmt.Aggregate
 	Arg       stmt.Expression
 }
@@ -1301,7 +1304,7 @@ func AggregateCalls(results []stmt.ResultColumn) (calls []AggregateCall, hasCoun
 				hasCountStar = true
 			default:
 				if len(e.Operands) == 1 {
-					calls = append(calls, AggregateCall{Aggregate: e.Aggregate, Arg: e.Operands[0]})
+					calls = append(calls, AggregateCall{Span: e.Span, Aggregate: e.Aggregate, Arg: e.Operands[0]})
 				}
 			}
 			return
@@ -1325,6 +1328,67 @@ func AggregateCalls(results []stmt.ResultColumn) (calls []AggregateCall, hasCoun
 		walk(e)
 	}
 	return calls, hasCountStar, hasExprOver, hasValueBeside, hasRepeated
+}
+
+// AggregateWrite replaces each aggregate subquery in a write with its
+// checked value. SQLite would otherwise choose its own access when replaying
+// the write. Values are indexed by subquery, including EXISTS.
+func AggregateWrite(src string, s stmt.Statement, args, values []any) (string, []any) {
+	where, subs := whereOf(s)
+	for i := len(where) - 1; i >= 0; i-- {
+		term := where[i].Value
+		j := term.Subquery - 1
+		if j < 0 || !subs[j].HasAggregate() {
+			continue
+		}
+		// Count placeholders before the replacement, ignoring quoted question
+		// marks and comments. Work backwards to preserve offsets and positions.
+		n := 0
+		for _, tok := range token.Tokens(src[:term.Span.Start]) {
+			if tok.Kind == token.Variable {
+				n++
+			}
+		}
+		args = slices.Concat(args[:n], []any{values[j]}, args[n+subs[j].Parameters():])
+		src = src[:term.Span.Start] + " ? " + src[term.Span.End:]
+	}
+	return src, args
+}
+
+// AggregateInput gives SQLite the passing rows in the order of the access.
+// LIMIT prevents flattening, including in an aggregate scalar subquery.
+func AggregateInput(from, passing, read string) string {
+	return " from (select *" + from + passing + read + " limit -1)"
+}
+
+// AggregateFailure asks SQLite to finish each numeric aggregate in text order,
+// after checking the arguments and before computing any outer expression.
+// Separate queries keep an overflow from masking an earlier infinity.
+func AggregateFailure(results []stmt.ResultColumn, args []any, input string, bound []any, query func(string, []any) ([]string, error)) (*Failure, error) {
+	calls, _, _, _, _ := AggregateCalls(results)
+	for _, c := range calls {
+		if c.Aggregate != stmt.AggSum && c.Aggregate != stmt.AggAvg {
+			continue
+		}
+		arg, params := ExpressionText(c.Arg, args)
+		rows, err := query("select "+c.Aggregate.String()+"("+arg+")"+input, slices.Concat(params, bound))
+		f := Failure{Op: stmt.ExprAggregate, Aggregate: c.Aggregate, Offset: c.Span.Start, End: c.Span.End}
+		if err != nil {
+			if c.Aggregate != stmt.AggSum || err.Error() != "1/1: integer overflow" {
+				return nil, err
+			}
+			f.Kind = expr.ErrOverflow
+			return &f, nil
+		}
+		if len(rows) != 1 {
+			return nil, fmt.Errorf("%v gave %d rows", c.Aggregate, len(rows))
+		}
+		if rows[0] == "real +Inf" || rows[0] == "real -Inf" {
+			f.Kind = expr.ErrNotFinite
+			return &f, nil
+		}
+	}
+	return nil, nil
 }
 
 // AggregateTerms collects the distinct outermost aggregate calls across results in text order of

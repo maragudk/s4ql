@@ -1015,7 +1015,7 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 			r.mu.Lock()
 		}
 	case errors.As(err, &se):
-		a.state, a.answer = sqliteFailed, answer{err: fmt.Sprint(se.Code, "/", se.ExtendedCode, ": ", se.Message)}
+		a.state, a.answer = sqliteFailed, answer{err: fmt.Sprint(se.Code, "/", se.ExtendedCode, ": ", se.Message), access: got.access, before: got.before}
 	case errors.Is(err, expr.ErrEvaluation):
 		// An evaluation error of arithmetic does nothing, and [run.arithmetic] checks it against SQLite's
 		// result of its operator on the state that the statement saw. The error of a subquery that found
@@ -2422,8 +2422,14 @@ func (r *run) verify(ctx context.Context) {
 			var aggSubEmpty, aggSubIndex bool
 			if listed {
 				var failure string
-				if failure, aggSubEmpty, aggSubIndex = r.listedInfo(o, a, s, false); failure != "" {
+				var overflow bool
+				if failure, aggSubEmpty, aggSubIndex, overflow = r.listedInfo(o, a, s, false); failure != "" {
 					r.violate(ctx, "the statement %v, %q, at commit %v: %v", a.id, a.src, k, failure)
+				}
+				// SQLite already failed when the ordered walk finalized sum.
+				// Running the outer text could skip the subquery or reorder its rows.
+				if overflow {
+					continue
 				}
 			} else if failure := r.dueRefusal(o, a, false); failure != "" {
 				r.violate(ctx, "the statement %v, %q, at commit %v: %v", a.id, a.src, k, failure)
@@ -2437,10 +2443,11 @@ func (r *run) verify(ctx context.Context) {
 			if a.nothing {
 				before = o.state(r.t)
 			}
-			// A statement of the select list runs as it is: [run.listed] judged the values that the
-			// engine computed for its subqueries.
+			// Replay aggregate subqueries with the values checked by the ordered walk.
 			src, args := a.src, oracleValues(a.args)
-			if !listed {
+			if listed && hasAggregateSubquery(s) {
+				src, args = r.aggregateWrite(a, s, src, args)
+			} else if !listed {
 				var failure string
 				if src, args, failure = r.flattened(o, a, a.src, oracleValues(a.args), "of their own"); failure != "" {
 					r.violate(ctx, "the statement %v at commit %v: %v", a.id, k, failure)
@@ -2568,13 +2575,15 @@ func (r *run) verify(ctx context.Context) {
 					judged := *of
 					judged.answer = answer{}
 					var failure string
-					if failure, aggSubEmpty, aggSubIndex = r.listedInfo(o, &judged, s, false); failure != "" {
+					if failure, aggSubEmpty, aggSubIndex, _ = r.listedInfo(o, &judged, s, false); failure != "" {
 						r.violate(ctx, "commit %v, %q: %v", k+1, note, failure)
 					}
 					r.event("statements of the select list of their own in the log, checked by the rules")
 				}
 				src, args := note, oracleValues(given)
-				if !listed {
+				if listed && hasAggregateSubquery(s) {
+					src, args = r.aggregateWrite(of, s, src, args)
+				} else if !listed {
 					var failure string
 					if src, args, failure = r.flattened(o, of, note, oracleValues(given), "of the log"); failure != "" {
 						r.violate(ctx, "commit %v: %v", k+1, failure)
@@ -2730,7 +2739,12 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 			for _, note := range c.notes {
 				// [run.verify] checks the values of the subqueries of the log on the same states.
 				of, given := r.noteOf(note)
-				src, args, _ := r.flattened(o, of, note, oracleValues(given), "")
+				src, args := note, oracleValues(given)
+				if s, _ := stmt.Check(note); s != nil && hasAggregateSubquery(s) {
+					src, args = r.aggregateWrite(of, s, src, args)
+				} else {
+					src, args, _ = r.flattened(o, of, note, args, "")
+				}
 				o.run(r.t, src, args...)
 			}
 		}
@@ -2816,8 +2830,14 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 			var aggSubEmpty, aggSubIndex bool
 			if listed {
 				var failure string
-				if failure, aggSubEmpty, aggSubIndex = r.listedInfo(o, a, s, tx.readOnly); failure != "" {
+				var overflow bool
+				if failure, aggSubEmpty, aggSubIndex, overflow = r.listedInfo(o, a, s, tx.readOnly); failure != "" {
 					r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v: %v%v", a.id, a.src, tx.id, kind, at, aggWritePrefix, failure)
+				}
+				// SQLite already failed when the ordered walk finalized sum.
+				// Running the outer text could skip the subquery or reorder its rows.
+				if overflow {
+					continue
 				}
 			} else if failure := r.dueRefusal(o, a, tx.readOnly); failure != "" {
 				r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v: %v", a.id, a.src, tx.id, kind, at, failure)
@@ -2827,7 +2847,9 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 				stateBefore = o.state(r.t)
 			}
 			src, args := a.src, oracleValues(a.args)
-			if !listed {
+			if listed && hasAggregateSubquery(s) {
+				src, args = r.aggregateWrite(a, s, src, args)
+			} else if !listed {
 				var failure string
 				if src, args, failure = r.flattened(o, a, a.src, oracleValues(a.args), "in a transaction"); failure != "" {
 					r.violate(ctx, "the statement %v of the transaction %v (%v), which began at commit %v: %v", a.id, tx.id, kind, at, failure)
@@ -3116,20 +3138,20 @@ func (r *run) upsert(o *oracle, a *attempt, s *stmt.Insert, readOnly bool) strin
 // A write that succeeded, or failed with SQLite's error, is compared with SQLite by its caller. It
 // gives what is wrong, or "".
 func (r *run) listed(o *oracle, a *attempt, s stmt.Statement, readOnly bool) string {
-	failure, _, _ := r.listedInfo(o, a, s, readOnly)
+	failure, _, _, _ := r.listedInfo(o, a, s, readOnly)
 	return failure
 }
 
-func (r *run) listedInfo(o *oracle, a *attempt, s stmt.Statement, readOnly bool) (string, bool, bool) {
+func (r *run) listedInfo(o *oracle, a *attempt, s stmt.Statement, readOnly bool) (string, bool, bool, bool) {
 	r.t.Helper()
 	args := oracleValues(a.args)
 	refusedOrFailed := a.answer.err == "not supported" || a.answer.err == evaluationError
 	if len(args) != s.Parameters() {
 		// [checkArguments] judges the call when it ends.
 		if refusedOrFailed {
-			return fmt.Sprintf("gives %q, and has another number of arguments than parameters", a.answer.message), false, false
+			return fmt.Sprintf("gives %q, and has another number of arguments than parameters", a.answer.message), false, false, false
 		}
-		return "", false, false
+		return "", false, false, false
 	}
 	r.mu.Lock()
 	e := r.engines[fmt.Sprint(a.node, "/", a.gen)]
@@ -3157,16 +3179,16 @@ func (r *run) listedInfo(o *oracle, a *attempt, s stmt.Statement, readOnly bool)
 	}()
 	c := stmttest.Call{Src: a.src, Args: args, Query: a.query}
 	if a.answer.err == "not supported" && len(r.computed(a)) > 0 {
-		return fmt.Sprintf("the engine computed %v subqueries of the statement, which it refused, where a refusal comes before anything is computed", len(r.computed(a))), false, false
+		return fmt.Sprintf("the engine computed %v subqueries of the statement, which it refused, where a refusal comes before anything is computed", len(r.computed(a))), false, false, false
 	}
 	if se := o.prepare(r.t, a.src); se != nil {
 		if a.state == succeeded && !a.write {
 			// The caller compares no select of the select list that succeeded with SQLite.
-			return fmt.Sprintf("succeeds, and SQLite gives %v", sqliteText(r.t, se)), false, false
+			return fmt.Sprintf("succeeds, and SQLite gives %v", sqliteText(r.t, se)), false, false, false
 		}
 		if refusals := prepareRefusals(r.t, o, s, args, readOnly, se.Message); len(refusals) > 0 {
 			if a.answer.err != "not supported" || !slices.Contains(refusals, a.answer.message) {
-				return fmt.Sprintf("gives %v (%q), and the rules %q", a.answer, a.answer.message, refusals), false, false
+				return fmt.Sprintf("gives %v (%q), and the rules %q", a.answer, a.answer.message, refusals), false, false, false
 			}
 			if se.Message == "string or blob too big" {
 				y["reached: refused by a name before SQLite's error of a long name"]++
@@ -3176,33 +3198,33 @@ func (r *run) listedInfo(o *oracle, a *attempt, s stmt.Statement, readOnly bool)
 			} else {
 				y["reached: refused before SQLite's aggregate misuse error"]++
 			}
-			return "", false, false
+			return "", false, false, false
 		}
 		if !refusedOrFailed {
-			return "", false, false
+			return "", false, false, false
 		}
-		return fmt.Sprintf("gives %q, and SQLite gives %v", a.answer.message, sqliteText(r.t, se)), false, false
+		return fmt.Sprintf("gives %q, and SQLite gives %v", a.answer.message, sqliteText(r.t, se)), false, false, false
 	}
 	refusals := slices.Concat(arithmeticRefusals(r.t, o, s, args, readOnly), listedRefusals(r.t, o, s, args))
 	if len(refusals) > 0 || a.answer.err == "not supported" {
 		if a.answer.err != "not supported" || !slices.Contains(refusals, a.answer.message) {
-			return fmt.Sprintf("gives %v (%q), and the rules %q", a.answer, a.answer.message, refusals), false, false
+			return fmt.Sprintf("gives %v (%q), and the rules %q", a.answer, a.answer.message, refusals), false, false, false
 		}
 		y["reached: refused by the rules"]++
-		return "", false, false
+		return "", false, false, false
 	}
 	if a.partial {
 		// A query whose rows were not read to their end is judged by its refusal alone.
-		return "", false, false
+		return "", false, false, false
 	}
 	if _, isSelect := s.(*stmt.Select); readOnly && !isSelect {
 		if a.answer.err == "" || refusedOrFailed {
-			return fmt.Sprintf("gives %v (%q) in a read-only transaction, where SQLite refuses the write", a.answer, a.answer.message), false, false
+			return fmt.Sprintf("gives %v (%q) in a read-only transaction, where SQLite refuses the write", a.answer, a.answer.message), false, false, false
 		}
-		return "", false, false
+		return "", false, false, false
 	}
 	if why := p.listedOutcome(c, s, args, a.answer, r.computed(a), false); why != "" {
-		return fmt.Sprintf("with the arguments %#v, on an engine that reads by %v, gives %v (%q), and %v", args, r.way(a), a.answer, a.answer.message, why), false, false
+		return fmt.Sprintf("with the arguments %#v, on an engine that reads by %v, gives %v (%q), and %v", args, r.way(a), a.answer, a.answer.message, why), false, false, false
 	}
 	if sel, ok := s.(*stmt.Select); ok && sel.HasAggregate() && a.state == succeeded && a.query && len(a.answer.rows) == 1 {
 		if _, hasCountStar, _, _, _ := stmttest.AggregateCalls(sel.Results); hasCountStar {
@@ -3224,7 +3246,7 @@ func (r *run) listedInfo(o *oracle, a *attempt, s stmt.Statement, readOnly bool)
 			}
 		}
 	}
-	return "", p.aggSubEmpty, p.aggSubIndex
+	return "", p.aggSubEmpty, p.aggSubIndex, p.aggOverflow
 }
 
 // countAggregateSubqueryWrite records coverage events for a compared UPDATE or DELETE with an
@@ -3282,6 +3304,28 @@ func (r *run) computed(a *attempt) []*s4qlpb.Value {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return a.subqueries
+}
+
+// aggregateWrite replays the checked scalar values. The observation
+// excludes EXISTS, while the statement numbers all its subqueries.
+func (r *run) aggregateWrite(a *attempt, s stmt.Statement, src string, args []any) (string, []any) {
+	if a == nil || !a.write {
+		return src, args
+	}
+	computed := r.computed(a)
+	if computed == nil {
+		return src, args
+	}
+	subs := subqueriesIn(s)
+	vals := make([]any, len(subs))
+	for j := range subs {
+		if hasExistsAt(s, j) {
+			continue
+		}
+		vals[j] = goValue(computed[0])
+		computed = computed[1:]
+	}
+	return stmttest.AggregateWrite(src, s, args, vals)
 }
 
 // flattened gives the text and the arguments that SQLite runs on the database of o in place of the

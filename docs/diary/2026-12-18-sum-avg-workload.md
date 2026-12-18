@@ -43,3 +43,47 @@ Check the ordered inputs, including the sign of zero after multiplication, and t
 ### Future work
 
 Order SQLite's scans and check each finalization before outer expressions.
+
+## Step 2: Ordered comparisons
+
+**Author:** sum-avg-workload
+
+### Prompt Context
+
+**Verbatim prompt:** “No new excuse and no tolerance.”
+
+**Interpretation:** Give SQLite the exact input order of every aggregate. Check errors in evaluation order and replay writes with checked values.
+
+**Inferred intent:** A difference in plans must never hide a different answer.
+
+### What I did
+
+I put an ordered subquery with LIMIT -1 under SQLite's aggregate expressions. After checking every argument, I ask SQLite to finish each sum and average separately. This identifies the first overflow or non-finite result before checking the surrounding expressions. I added exact bind refusals and retained the access of a query that returned a SQLite error in the simulation.
+
+### Why
+
+SQLite may choose a different index or skip a subquery entirely. Replaying a write must preserve the value that the ordered walk already checked.
+
+### What worked
+
+The temporary aggregate-only probes passed 400 differential sequences, 360 driver sequences, and 1,000 clean hammer seeds. The focused tests passed, including negative cases for a wrong failure and a truncated span.
+
+### What didn't work
+
+`go test -count=1 -run '^TestDifferential$' ./internal/engine/ -seed 5171 -sequences 1` gave `the engine gives 1/1: integer overflow (integer overflow), and SQLite columns "", rows []`. The ordered walk found the same overflow as the engine, but SQLite skipped the subquery during a second, unordered DELETE. A clean hammer probe on seed 435 gave `the engine reports no access of a query that failed on no subquery`. The simulator had discarded the access when it classified the error. The first recount also missed floors, including `aggregates: min/max winner last` in the driver check.
+
+### What I learned
+
+The simulation replays logged writes both on their own and while reconstructing the starting state of transactions.
+
+### What was tricky
+
+Subquery observations exclude EXISTS. The SQL replacement must still account for every parameter, including those outside the replaced subquery.
+
+### What warrants review
+
+Read /internal/engine/selectlist_test.go beside /internal/sqlite/crosscheck/drivercheck/selectlist_test.go. Check that the aggregate error or value has been compared before the outer write runs.
+
+### Future work
+
+Count the new kinds and increase the aggregate sample to retain the old floors.

@@ -12,6 +12,15 @@ import (
 )
 
 func TestAggregates(t *testing.T) {
+	t.Run("should replace only aggregate subqueries and their arguments", func(t *testing.T) {
+		src := "update t set i = ? where i < (select sum(k + ?) from t where i = ?) and k != ? /* ? */ and (select avg(?) from u) < r"
+		s, err := stmt.Check(src)
+		is.NotError(t, err)
+		got, args := AggregateWrite(src, s, []any{1, 2, 3, 4, 5}, []any{int64(10), nil})
+		is.Equal(t, "update t set i = ? where i < ? and k != ? /* ? */ and ? < r", strings.Join(strings.Fields(got), " "))
+		is.EqualSlice(t, []any{1, int64(10), 4, nil}, args)
+	})
+
 	t.Run("should refuse every text in AggregateRefused as not supported", func(t *testing.T) {
 		for _, form := range AggregateRefused {
 			src := form

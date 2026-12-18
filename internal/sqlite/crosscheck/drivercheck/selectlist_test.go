@@ -289,10 +289,8 @@ func (p *pair) listedAggregateSubquery(q stmt.Select, bound []any, o runner) (st
 		return stmt.Term{}, f, "", false
 	}
 	columns, indexes := p.tableOf(q.Table.Value, o)
-	a := stmttest.Access{Full: true}
-	if chosen, ok := p.listedAccess(&stmt.Select{Table: q.Table, Where: q.Where}, bound, o); ok {
-		a = chosen
-	}
+	a, chosen := p.listedAccess(&stmt.Select{Table: q.Table, Where: q.Where}, bound, o)
+	is.True(tb, chosen, q.Table.Value)
 	rangeText, rangeArgs, read, ok := stmttest.AccessText(columns, indexes, a, false)
 	is.True(tb, ok)
 	rw := stmttest.NewRowWalk(defaultLengthLimit)
@@ -325,9 +323,15 @@ func (p *pair) listedAggregateSubquery(q stmt.Select, bound []any, o runner) (st
 			}
 		}
 	}
+	input := stmttest.AggregateInput(from, passing, read)
+	fail, err := stmttest.AggregateFailure(q.Results, bound, input, passingArgs, walk)
+	is.NotError(tb, err)
+	if fail != nil {
+		return stmt.Term{}, fail, "final", matched == 0
+	}
 	outerCodes, outerArgs := rw.AggregateValues([]stmt.Expression{q.Results[0].Value.Expression}, bound)
 	if outerCodes != "null" {
-		outer, err := walk("select "+outerCodes+", count(*)"+from+passing, slices.Concat(outerArgs, passingArgs))
+		outer, err := walk("select "+outerCodes+", count(*)"+input, slices.Concat(outerArgs, passingArgs))
 		is.NotError(tb, err)
 		if len(outer) == 1 {
 			codeText, _, _ := strings.Cut(outer[0], ",")
@@ -341,7 +345,7 @@ func (p *pair) listedAggregateSubquery(q stmt.Select, bound []any, o runner) (st
 	}
 	resText, resArgs := stmttest.TermText(q.Results[0].Value, nil, bound)
 	var v any
-	is.NotError(tb, o.QueryRowContext(tb.Context(), "select "+resText+from+passing, slices.Concat(resArgs, passingArgs)...).Scan(&v))
+	is.NotError(tb, o.QueryRowContext(tb.Context(), "select "+resText+input, slices.Concat(resArgs, passingArgs)...).Scan(&v))
 	return stmttest.LiteralTerm(v), nil, "", matched == 0
 }
 
@@ -637,6 +641,9 @@ func gaveFailure(r outcome, stage string, f stmttest.Failure) bool {
 	if r.failed != stage {
 		return false
 	}
+	if f.Op == stmt.ExprAggregate {
+		return r.err == f.String()
+	}
 	if f.Kind == expr.ErrTooLong {
 		return strings.HasSuffix(r.err, "string or blob too big")
 	}
@@ -830,7 +837,14 @@ func (p *pair) listedColumns(src string, c call, args, raw []any, r outcome, o r
 	if c == callQueryRow || r.failed != "" || r.columns == "" && r.types == "" && r.affected != "" {
 		return ""
 	}
-	want := run(p.tb, o, callQuery, firstStatement(src), [][]any{raw}, mattnText)
+	// Read metadata without stepping through an unordered aggregate.
+	first := firstStatement(src)
+	if s, err := stmt.Check(src); err == nil {
+		if sel, ok := s.(*stmt.Select); ok && (sel.HasAggregate() || hasAggregateSubquery(s)) && !sel.Limited() {
+			first = strings.TrimSuffix(first, ";") + "\nlimit 0"
+		}
+	}
+	want := run(p.tb, o, callQuery, first, [][]any{raw}, mattnText)
 	if want.failed != "" {
 		p.tb.Fatalf("%q with %#v: SQLite gives %v", src, args, want)
 	}
@@ -996,10 +1010,22 @@ func (p *pair) listedSelect(src string, c call, orig stmt.Statement, f *stmt.Sel
 					break
 				}
 			}
+			input := stmttest.AggregateInput(from, passing, read)
+			if !failed {
+				fail, err := stmttest.AggregateFailure(f.Results, args, input, passingArgs, walk)
+				is.NotError(tb, err)
+				if fail != nil {
+					_, at := stages(c)
+					if !gaveFailure(r, at, *fail) || len(r.before) > 0 {
+						return fmt.Sprintf("aggregate finalization requires %v", fail)
+					}
+					return ""
+				}
+			}
 			if !failed {
 				outerCodes, outerArgs := rw.AggregateValues(listed, args)
 				if outerCodes != "null" {
-					outer, err := walk("select "+outerCodes+", count(*)"+from+passing, slices.Concat(outerArgs, passingArgs))
+					outer, err := walk("select "+outerCodes+", count(*)"+input, slices.Concat(outerArgs, passingArgs))
 					is.NotError(tb, err)
 					if len(outer) == 1 {
 						codeText, _, _ := strings.Cut(outer[0], ",")
@@ -1010,7 +1036,7 @@ func (p *pair) listedSelect(src string, c call, orig stmt.Statement, f *stmt.Sel
 				}
 			}
 			if !failed {
-				want = run(tb, o, callQuery, "select "+strings.Join(texts, ", ")+from+passing, [][]any{slices.Concat(textArgs, passingArgs)}, mattnText)
+				want = run(tb, o, callQuery, "select "+strings.Join(texts, ", ")+input, [][]any{slices.Concat(textArgs, passingArgs)}, mattnText)
 			}
 			kind, why = p.listedGiven(src, c, args, raw, r, rw, codes, want, -1, o)
 			if why == "" {
@@ -1320,6 +1346,15 @@ func (p *pair) listedWrite(src string, c call, s, flat stmt.Statement, terms []s
 		single = callPrepareQuery
 	}
 	first := firstStatement(src)
+	if hasAggregateSubquery(s) {
+		vals := make([]any, len(terms))
+		for j, q := range subqueriesIn(s) {
+			if q.HasAggregate() {
+				vals[j] = stmttest.BoundValue(terms[j], args)
+			}
+		}
+		first, raw = stmttest.AggregateWrite(first, s, raw, vals)
+	}
 	var w outcome
 	if returns(s) {
 		w = execByQuery(tb, o, single, first, [][]any{raw})

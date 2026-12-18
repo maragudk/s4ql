@@ -298,6 +298,14 @@ func aggregateClass(e stmt.Expression, columns []TableColumn, args []any) (class
 		"NULL":               "null",
 	}
 	argClass := classes[argSort]
+	if e.Aggregate == stmt.AggSum || e.Aggregate == stmt.AggAvg {
+		if argClass == "text" || argClass == "blob" {
+			return "", "", []string{fmt.Sprintf("s4ql: not supported: %s in %s (at offset %d)", argClass, e.Aggregate, e.Span.Start)}
+		}
+		if e.Aggregate == stmt.AggAvg {
+			return "real", "a real", nil
+		}
+	}
 	return argClass, argSort, nil
 }
 
