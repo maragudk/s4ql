@@ -278,7 +278,7 @@ func (p *pair) listedRefusals(src string, s stmt.Statement, bound []any, o runne
 // s4ql's exact two-phase aggregate order (forward over its chosen access): constant WHERE
 // expressions, per-row WHERE and distinct aggregate arguments, outer expressions over finalized
 // aggregate results, and finally the single scalar value. It also returns the failure phase ("arg",
-// "outer", or "") and whether zero inner rows passed.
+// "final", "outer", or "") and whether zero inner rows passed.
 func (p *pair) listedAggregateSubquery(q stmt.Select, bound []any, o runner) (stmt.Term, *stmttest.Failure, string, bool) {
 	tb := p.tb
 	tb.Helper()
@@ -840,8 +840,16 @@ func (p *pair) listedColumns(src string, c call, args, raw []any, r outcome, o r
 	// Read metadata without stepping through an unordered aggregate.
 	first := firstStatement(src)
 	if s, err := stmt.Check(src); err == nil {
-		if sel, ok := s.(*stmt.Select); ok && (sel.HasAggregate() || hasAggregateSubquery(s)) && !sel.Limited() {
-			first = strings.TrimSuffix(first, ";") + "\nlimit 0"
+		if sel, ok := s.(*stmt.Select); ok && (sel.HasAggregate() || hasAggregateSubquery(s)) {
+			switch {
+			case !sel.Limited():
+				first = strings.TrimSuffix(first, ";") + "\nlimit 0"
+			case sel.Limit.Parameter != 0:
+				raw = slices.Clone(raw)
+				raw[sel.Limit.Parameter-1] = int64(0)
+			default:
+				first = first[:sel.Limit.Span.Start] + " 0 " + first[sel.Limit.Span.End:]
+			}
 		}
 	}
 	want := run(p.tb, o, callQuery, first, [][]any{raw}, mattnText)
@@ -1430,6 +1438,30 @@ func (p *pair) reachAggregateSubquery(s stmt.Statement, outerAccess stmttest.Acc
 }
 
 func TestPair_selectList(t *testing.T) {
+	t.Run("should read metadata without stepping a limited query with an aggregate subquery", func(t *testing.T) {
+		p := newPair(t, newWorld(t), false, tally{})
+		defer p.close()
+		for _, src := range []string{
+			"create table t (k int primary key, i int) strict, without rowid",
+			"insert into t values (1, 9223372036854775807)",
+			"insert into t values (2, 1)",
+		} {
+			_, failure := p.step(src, callExec, false)
+			is.Equal(t, "", failure, src)
+		}
+		want := run(t, p.o, callQuery, "select k from t limit 0", [][]any{nil}, mattnText)
+		for _, limit := range []string{"1", "?"} {
+			src := "select k from t where k < (select sum(i) from t) order by k limit " + limit
+			_, err := stmt.Check(src)
+			is.NotError(t, err)
+			var args []any
+			if limit == "?" {
+				args = []any{int64(1)}
+			}
+			is.Equal(t, "", p.listedColumns(src, callQuery, args, args, want, p.o))
+		}
+	})
+
 	t.Run("should handle SQLite's default 1 GB length limit in listedSelect", func(t *testing.T) {
 		p := newPair(t, newWorld(t), false, tally{})
 		defer p.close()

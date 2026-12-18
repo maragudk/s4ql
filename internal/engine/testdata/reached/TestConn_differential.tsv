@@ -744,7 +744,7 @@ aggregates	53	17	reached: aggregates: evaluation error in argument
 aggregates	107	35	reached: aggregates: evaluation error over results
 aggregates	869	289	reached: aggregates: expression over results
 aggregates	255	85	reached: aggregates: expression over sum
-aggregates	112	37	reached: aggregates: max tied signed zeros
+aggregates	111	37	reached: aggregates: max tied signed zeros
 aggregates	19	6	reached: aggregates: max(x) all NULL
 aggregates	15	5	reached: aggregates: max(x) blob
 aggregates	34	11	reached: aggregates: max(x) integer

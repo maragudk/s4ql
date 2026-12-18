@@ -2389,7 +2389,7 @@ hammer	73	24	aggregates: evaluation error in argument
 hammer	87	29	aggregates: evaluation error over results
 hammer	637	212	aggregates: expression over results
 hammer	155	51	aggregates: expression over sum
-hammer	6	2	aggregates: max tied signed zeros
+hammer	5	1	aggregates: max tied signed zeros
 hammer	12	4	aggregates: max(x) all NULL
 hammer	16	5	aggregates: max(x) blob
 hammer	44	14	aggregates: max(x) integer
@@ -4137,7 +4137,7 @@ hammer/aggregates	73	24	aggregates: evaluation error in argument
 hammer/aggregates	87	29	aggregates: evaluation error over results
 hammer/aggregates	637	212	aggregates: expression over results
 hammer/aggregates	155	51	aggregates: expression over sum
-hammer/aggregates	6	2	aggregates: max tied signed zeros
+hammer/aggregates	5	1	aggregates: max tied signed zeros
 hammer/aggregates	12	4	aggregates: max(x) all NULL
 hammer/aggregates	16	5	aggregates: max(x) blob
 hammer/aggregates	44	14	aggregates: max(x) integer

@@ -13,6 +13,19 @@ import (
 )
 
 func TestAggregates(t *testing.T) {
+	t.Run("should only count bits exposed in the result", func(t *testing.T) {
+		s, err := stmt.Check("select sum(r) * 0.0, max(r * 0.0) + 0.0 from t")
+		is.NotError(t, err)
+		rows := [][]any{{-1e100, math.Copysign(0, -1)}, {1.0, 0.0}, {1e100, 0.0}}
+		kinds, err := NumericKinds(s.(*stmt.Select).Results, rows, Access{Full: true}, false, func(src string, _ []any) ([]string, error) {
+			t.Fatalf("unexpected comparison of hidden bits: %v", src)
+			return nil, nil
+		})
+		is.NotError(t, err)
+		is.True(t, slices.Contains(kinds, "aggregates: expression over sum"))
+		is.True(t, !slices.Contains(kinds, "aggregates: max tied signed zeros"))
+	})
+
 	t.Run("should distinguish reversed totals and a tied zero from a losing zero", func(t *testing.T) {
 		st, err := stmt.Check("select sum(i), avg(j), min(r * 0.0), max(r * 0.0) from t")
 		is.NotError(t, err)

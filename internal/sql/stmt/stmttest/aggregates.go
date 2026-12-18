@@ -276,7 +276,7 @@ func (q *Sequence) aggregateHooks() {
 
 // aggregateResults gives the select list of an aggregate select of table for [Profile.Aggregates]
 // selects in four, and nil otherwise: one to four result columns combining count(*), count(x),
-// min(x), max(x), repeated aggregates, expressions over aggregates, values (and EXISTS) beside
+// min(x), max(x), sum(x), avg(x), repeated aggregates, expressions over aggregates, values (and EXISTS) beside
 // them, and occasional nested-aggregate or bind-time refusal faults.
 func (q *Sequence) aggregateResults(table stmt.Name) []stmt.ResultColumn {
 	r, p := q.rAggregates, q.profile
@@ -358,9 +358,10 @@ func (q *Sequence) singleAggregate(r Rand, table stmt.Name, shape []stmt.Column,
 	}
 	arg, class, random := q.aggregateArg(r, table, shape, agg, allowFault, allowRandom)
 	outClass := class
-	if agg == stmt.AggCount {
+	switch agg {
+	case stmt.AggCount:
 		outClass = classInteger
-	} else if agg == stmt.AggAvg {
+	case stmt.AggAvg:
 		outClass = classReal
 	}
 	return aggTerm{expr: aggregateNode(agg, "", arg), class: outClass, random: random}
@@ -1125,8 +1126,8 @@ func (q *Sequence) aggregateExists(r Rand, table stmt.Name) int {
 	return len(q.inner)
 }
 
-// misusedAggregateExpr builds a count(*), count(col), min(col), or max(col) expression for a
-// misused or nested aggregate position, with optional raw name raw.
+// misusedAggregateExpr builds an aggregate over a column or count(*) for
+// a misused or nested aggregate position, with optional raw name raw.
 func (q *Sequence) misusedAggregateExpr(r Rand, shape []stmt.Column, raw string) stmt.Expression {
 	col := shape[r.IntN(len(shape))]
 	agg := []stmt.Aggregate{stmt.AggCountStar, stmt.AggCount, stmt.AggMin, stmt.AggMax, stmt.AggSum, stmt.AggAvg}[r.IntN(6)]
@@ -1393,7 +1394,7 @@ func AggregateFailure(results []stmt.ResultColumn, args []any, input string, bou
 
 // AggregateTerms collects the distinct outermost aggregate calls across results in text order of
 // first appearance (using [stmt.Expression.Equal]), and returns the argument expression of each
-// one-argument aggregate (count(x), min(x), max(x)) in that order for per-row evaluation checks.
+// one-argument aggregate in that order for per-row evaluation checks.
 func AggregateTerms(results []stmt.ResultColumn) []stmt.Expression {
 	calls, _, _, _, _ := AggregateCalls(results)
 	args := make([]stmt.Expression, len(calls))
@@ -1975,9 +1976,15 @@ func NumericKinds(results []stmt.ResultColumn, perRow [][]any, access Access, wr
 				}
 			}
 		}
+		// An outer expression can erase the sign of zero or the low bits
+		// of a sum. Only credit those bits in a result of their own.
+		direct := slices.ContainsFunc(results, func(r stmt.ResultColumn) bool {
+			e := r.Value.Expression
+			return e.Kind == stmt.ExprAggregate && e.Aggregate == c.Aggregate && e.Operands[0].Equal(c.Arg)
+		})
 		switch c.Aggregate {
 		case stmt.AggMin, stmt.AggMax:
-			if pos && neg && c.Arg.HasColumn() {
+			if direct && pos && neg && c.Arg.HasColumn() {
 				winner := true
 				for _, v := range reals {
 					if c.Aggregate == stmt.AggMin && v.(float64) < 0 || c.Aggregate == stmt.AggMax && v.(float64) > 0 {
@@ -1997,7 +2004,7 @@ func NumericKinds(results []stmt.ResultColumn, perRow [][]any, access Access, wr
 			if runningOverflow(ints) {
 				add("sum fits but reverse overflows")
 			}
-			if len(reals) > 2 {
+			if direct && len(reals) > 2 {
 				var rows []string
 				for i := range reals {
 					rows = append(rows, fmt.Sprintf("(%d, ?)", i))

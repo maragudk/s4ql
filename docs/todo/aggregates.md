@@ -19,7 +19,7 @@ The piece of work aggregates. The research behind it, with SQLite's exact behavi
 1. `count(*)` as a whole result column of a `select` from one table, with today's `where` (built 2026-12-16).
 2. The generated checks and planted bugs of step 1 (built 2026-12-16).
 3. `count(x)`, `min`, and `max`, several aggregates in one select list, expressions over aggregates, values beside an aggregate, an aggregate as a scalar subquery, and their generated checks and planted bugs (built 2026-12-17).
-4. `sum` and `avg`, their generated checks, and planted bugs (built 2026-12-18).
+4. `sum` and `avg` and their generated checks (built 2026-12-18). The planted bugs and a check of the nightly shard sizes remain.
 5. `group by` columns, with `having`, and `order by` and `limit` on those columns.
 6. `order by` an aggregate and `group by` an expression, through the spool.
 

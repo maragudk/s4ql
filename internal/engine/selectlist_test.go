@@ -185,10 +185,14 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 	if p.aggOverflow {
 		want.err = "1/1: integer overflow"
 		o.setChanges(t, 0)
-	} else if src, bound, ok := p.listedFlatten(c, s, args, computed); ok && hasAggregateSubquery(s) {
-		want = o.run(t, src, bound...)
 	} else {
-		want = o.run(t, c.Src, args...)
+		src, bound := c.Src, args
+		if hasAggregateSubquery(s) {
+			if flat, vals, ok := p.listedFlatten(c, s, args, computed); ok {
+				src, bound = flat, vals
+			}
+		}
+		want = o.run(t, src, bound...)
 	}
 	flattened := false
 	if want.err == tooBig && got.err != tooBig && got.err != evaluationError && p.i.limit > 0 {
@@ -650,7 +654,7 @@ func (p *pair) subqueryOutcomes(c stmttest.Call, s stmt.Statement, j int, q stmt
 // s4ql's exact two-phase aggregate order, forward over the subquery's access: first per-row WHERE
 // and distinct aggregate arguments in text order, then outer expressions over finalized aggregate
 // results (even over zero passing rows), returning either the exact single value text or the exact
-// first failure, the failure phase ("arg", "outer", or ""), and whether zero inner rows passed.
+// first failure, the failure phase ("arg", "final", "outer", or ""), and whether zero inner rows passed.
 func (p *pair) aggregateSubqueryOutcome(c stmttest.Call, j int, q stmt.Select, args []any, other bool) ([]string, []stmttest.Failure, string, bool) {
 	t, o := p.t, p.o
 	t.Helper()

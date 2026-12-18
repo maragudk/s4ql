@@ -112,6 +112,8 @@ The larger sample keeps the previous functions covered alongside the new ones. T
 
 The four recounts passed. The driver found 42 real sums whose bits changed in reverse. The simulation found three. The new focused tests passed 50 runs under the race detector.
 
+After review, all four recounts passed again. Requiring a direct result for the sign of a winning zero removed one max tie in TestConn_differential and one in TestSimulation. The focused tests of both review fixes passed 50 runs under the race detector. The build, vet, lint, browser check, SQLite crosscheck and 100-seed simulation passed.
+
 ### What didn't work
 
 `S4QL_RECOUNT=1 go test -count=1 -timeout 30m -run '^(TestDifferential|TestConn_differential|TestSimulation)$' ./internal/engine/` gave `no run reaches "aggregates: sum fits but reverse overflows", which is required, three times`. Raising the hammer sample from 65 to 100 reached it four times. The ordered access assertion initially also applied to EXISTS with a failing constant in its WHERE. I restored the EXISTS walk and ran 1,000 differential sequences of aggregates.
@@ -124,10 +126,14 @@ A successful run of the driver can move a selectlist failure from the first row 
 
 A tie between opposite signs of zero only counts when zero wins.
 
+Two reviewers pointed out that an outer expression may erase a winning sign or the low bits of a sum. `go test -count=1 -run '^TestAggregates/should_only_count_bits' ./internal/sql/stmt/stmttest` failed with `unexpected comparison of hidden bits`. NumericKinds now checks that the call appears directly in a result column before crediting those bits.
+
+They also asked whether an outer SELECT could have LIMIT when one of its subqueries aggregates. It can. In /internal/sqlite/crosscheck, `go test -count=1 -run '^TestPair_selectList/should_read_metadata' ./drivercheck` gave `SQLite gives query: query failed with 1/1: integer overflow`. The driver now replaces the outer limit with zero while reading metadata, including a limit given by a parameter.
+
 ### What warrants review
 
 Compare each .kinds floor with the .tsv rows of the aggregate profile, and the simulation environment totals with their cells.
 
 ### Future work
 
-Plant faults and measure their effect on the nightly.
+The brief hands off after part 3 when context runs short. Plant the numeric faults and measure their effect on the nightly. The three native reviewers had access only to excerpts after their tool hosts failed. Automatic approval review refused the external Claude review and the Gemini command produced no review. The lead needs the two missing model families.
