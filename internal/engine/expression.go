@@ -55,7 +55,7 @@ type resolver struct {
 	lookup   func(stmt.Name, bool) error
 	allowAgg bool
 	// aggRefusal, when non-nil, aborts resolution at the first aggregate expression: used in the
-	// WHERE of an aggregate subquery whose SELECT list resolved a correlated name, where SQLite's
+	// WHERE of a subquery whose SELECT or HAVING aggregate refers to an outer column, where SQLite's
 	// aggregate scope is indeterminate without imitating SQLite's correlation rules.
 	aggRefusal error
 	pending    error
@@ -116,7 +116,12 @@ func (n *resolver) resolve(e stmt.Expression) error {
 	if n.pending != nil {
 		return n.pending
 	}
-	for _, o := range e.Operands {
+	for i, o := range e.Operands {
+		// SQLite inserts a unary + before the sole constant element of
+		// IN or NOT IN. That node stops the walk on a pending error.
+		if n.pending != nil && e.Kind == stmt.ExprIn && i == 1 && len(e.Operands) == 2 && !o.PerRow() && !o.HasAggregate() {
+			return n.pending
+		}
 		if err := n.resolve(o); err != nil {
 			return err
 		}

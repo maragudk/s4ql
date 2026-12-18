@@ -261,13 +261,32 @@ func cloneValue(v *s4qlpb.Value) *s4qlpb.Value {
 	return v
 }
 
+// havingConditions separates the tests before the scan, after WHERE on
+// each input row, and after the aggregates on each finished group.
+type havingConditions struct {
+	constant, row, group []*expr.Bound
+}
+
+func passesHaving(conditions []*expr.Bound, row []*s4qlpb.Value) (bool, error) {
+	for _, condition := range conditions {
+		v, err := condition.Eval(row)
+		if err != nil {
+			return false, fromExpr(err)
+		}
+		if n, ok := v.Integer(); !ok || n == 0 {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
 // aggregate computes one row per nonempty group, or one row even over
 // empty input without GROUP BY. The group key follows the aggregate slots.
 type aggregate struct {
 	src    source
 	terms  []aggInput
 	group  []int
-	having []*expr.Bound
+	having havingConditions
 	where  *filter
 	// bugs planted in the engine, for the tests of this package.
 	bugs bugs
@@ -313,6 +332,16 @@ func (a *aggregate) columns() []Column {
 
 func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
+		if err := ctx.Err(); err != nil {
+			yield(nil, err)
+			return
+		}
+		if ok, err := passesHaving(a.having.constant, nil); err != nil {
+			yield(nil, err)
+			return
+		} else if !ok {
+			return
+		}
 		counts := make([]int64, len(a.terms))
 		var sums []sum
 		for _, term := range a.terms {
@@ -395,20 +424,18 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 					}
 				}
 			}
-			if a.bugs.aggExprFromFirst && seenRows >= 2 && len(firstOut) == len(a.terms) {
+			if firstOut != nil && seenRows >= 2 {
 				out = append(out, firstOut...)
 			}
 
 			out = append(out, key...)
-			for _, condition := range a.having {
-				v, err := condition.Eval(out)
-				if err != nil {
-					yield(nil, fromExpr(err))
-					return false
-				}
-				if n, _ := v.Integer(); n == 0 {
-					return true
-				}
+			ok, err := passesHaving(a.having.group, out)
+			if err != nil {
+				yield(nil, err)
+				return false
+			}
+			if !ok {
+				return true
 			}
 			return yield(out, nil)
 		}
@@ -446,6 +473,12 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 				if !ok {
 					continue
 				}
+			}
+			if ok, err := passesHaving(a.having.row, row); err != nil {
+				yield(nil, err)
+				return
+			} else if !ok {
+				continue
 			}
 			if key == nil {
 				for _, pos := range a.group {
@@ -543,7 +576,7 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 					return
 				}
 			}
-			if a.bugs.aggExprFromFirst && seenRows == 1 {
+			if a.bugs.aggExprFromFirst && len(a.group) == 0 && seenRows == 1 {
 				// The planted bug: snapshot the first row's aggregate values for outer expressions.
 				firstOut = make([]*s4qlpb.Value, len(a.terms))
 				for i, term := range a.terms {
@@ -1882,7 +1915,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		}
 		b.order.columns = columns
 	}
-	if err := b.order.group(s.table, b.agg, b.list, nil, nil); err != nil {
+	if err := b.order.group(s.table, b.agg, b.list, nil, b); err != nil {
 		return nil, err
 	}
 	b.order.limited = l != nil
@@ -2055,23 +2088,23 @@ func (b build) walk(ctx context.Context, f *Filter, t, outer *s4qlpb.CreateTable
 	})
 }
 
-// refusedNames refuses the first alias in WHERE or correlated name in text
-// order, once SQLite has resolved the names of the statement.
+// refusedNames refuses the first unsupported alias or correlated name
+// in text order, once SQLite has resolved the names of the statement.
 func (b build) refusedNames() error {
-	var alias *stmt.Name
+	var first *stmt.NotSupportedError
 	if b.list != nil {
-		alias = b.list.inWhere
+		first = b.list.aliasRefusal
 	}
 	for _, in := range b.subs.all() {
-		if in.list != nil && in.list.inWhere != nil && (alias == nil || in.list.inWhere.Offset < alias.Offset) {
-			alias = in.list.inWhere
+		if in.list != nil && in.list.aliasRefusal != nil && (first == nil || in.list.aliasRefusal.Offset < first.Offset) {
+			first = in.list.aliasRefusal
 		}
 	}
-	if alias != nil && (b.subs == nil || b.subs.correlated == nil || alias.Offset < b.subs.correlated.Offset) {
-		return &stmt.NotSupportedError{What: "alias in WHERE", Offset: alias.Offset}
-	}
-	if b.subs != nil && b.subs.correlated != nil {
+	if b.subs != nil && b.subs.correlated != nil && (first == nil || b.subs.correlated.Offset < first.Offset) {
 		return &stmt.NotSupportedError{What: "correlated subquery", Offset: b.subs.correlated.Offset}
+	}
+	if first != nil {
+		return first
 	}
 	return nil
 }
@@ -3067,9 +3100,7 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 		if err := b.subs.widths(f); err != nil {
 			return nil, err
 		}
-		// An aggregate subquery's result alias in its WHERE, or a correlated name in its SELECT
-		// list, can fail with `misuse of aggregate` before RETURNING is resolved in SQLite.
-		if b.subs.hasAggregateWhereAlias() || b.subs.hasProjectCorrelated() {
+		if b.subs.mayMisuseAggregate() {
 			return nil, b.refusedNames()
 		}
 	}

@@ -86,20 +86,23 @@ func (o orderBy) total(t *s4qlpb.CreateTable, by []core.KeyColumn, l *Limit) err
 
 // group extends an explicit order with any grouping columns it omitted.
 // Their positions in the finished row still follow GROUP BY text order.
-func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, outer *s4qlpb.CreateTable, subs *subqueries) error {
+func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, outer *s4qlpb.CreateTable, b build) error {
 	if a == nil || len(a.GroupBy) == 0 {
 		return nil
 	}
 	o.grouped, o.explicit = true, len(o.columns)
 	of := columnPositions(t)
+	var aggregateAlias bool
 	for _, n := range a.GroupBy {
 		pos, ok := of[n.Fold()]
 		if !ok {
-			if _, alias := list.aliases[n.Fold()]; alias {
-				return &stmt.NotSupportedError{What: "alias in GROUP BY", Offset: n.Offset}
+			if alias, ok := list.aliases[n.Fold()]; ok {
+				aggregateAlias = aggregateAlias || alias.agg
+				list.refuseAlias(n, "GROUP BY")
+				continue
 			}
-			if _, found := subs.lookup(of, outer, n); found {
-				return &stmt.NotSupportedError{What: "correlated subquery", Offset: n.Offset}
+			if _, found := b.subs.lookup(of, outer, n); found {
+				continue
 			}
 			return noSuchResultColumn(n)
 		}
@@ -107,6 +110,11 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 		if !slices.ContainsFunc(o.columns, func(c core.KeyColumn) bool { return c.Position == pos }) {
 			o.columns = append(o.columns, core.KeyColumn{Position: pos})
 		}
+	}
+	// SQLite rejects an aggregate in GROUP BY after resolving every
+	// grouping term, before returning to the outer name walk.
+	if aggregateAlias {
+		return b.refusedNames()
 	}
 	return nil
 }
