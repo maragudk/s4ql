@@ -141,6 +141,9 @@ var errLeaseLost = fmt.Errorf("%w: not_holder", ErrNoLease)
 // [DB.cacheError].
 var errTxEnded = errors.New("the transaction of the cache has ended")
 
+// errRollbackOpen means that the connection cannot begin another transaction.
+var errRollbackOpen = errors.New("rollback left the transaction of the cache open")
+
 // errorKind of an error from the cache.
 type errorKind int
 

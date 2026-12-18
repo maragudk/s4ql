@@ -1545,6 +1545,20 @@ var plantedBugs = []plantedBug{
 		control:  new(plant(diskWorkload, "closeHidesStop")),
 		symptoms: []string{"after a stop gave <nil>"},
 	},
+	{
+		// Once the store is calm, a holder that keeps trying to begin a replay inside the
+		// previous transaction renews the lease forever. The control breaks off the same
+		// downloads but lets SQLite roll back.
+		bug:  "ignoreRollbackOpen",
+		name: "a replay that ignores a rollback that left its transaction open",
+		workload: plant(competing(func(w *workload) {
+			w.faults.BrokenRead, w.failReplayRollback = 0.3, true
+		}), "ignoreRollbackOpen"),
+		control: new(plant(competing(func(w *workload) {
+			w.faults.BrokenRead = 0.3
+		}), "ignoreRollbackOpen")),
+		symptoms: []string{"no instance serves"},
+	},
 }
 
 // disking is [diskWorkload] whose disk fails only operations of the given kinds of

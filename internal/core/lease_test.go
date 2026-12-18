@@ -970,6 +970,21 @@ func isLeaseEnded(t *testing.T, err error) {
 }
 
 func TestLease_openTx(t *testing.T) {
+	t.Run("should stop when the rollback of an idle writer cannot be prepared after losing the lease", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			var tx *core.Tx
+			a, _ := idleWhileLost(t, w, core.Options{}, func(a *core.DB) {
+				var err error
+				tx, err = a.Begin(t.Context())
+				is.NotError(t, err)
+				a.FailWriterRollback()
+			})
+			is.Error(t, core.ErrLocal, a.Err())
+			is.Error(t, core.ErrRollbackOpen, a.Err())
+			is.Error(t, a.Err(), tx.Rollback(t.Context()))
+		})
+	})
+
 	t.Run("should end a write transaction that is open and idle when it loses the lease, and serve again when the other instance is closed, without the application", func(t *testing.T) {
 		bubble(t, func(t *testing.T, w *world) {
 			events := &recorder{}

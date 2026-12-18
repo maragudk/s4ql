@@ -115,6 +115,29 @@ func TestReadTx_Get(t *testing.T) {
 }
 
 func TestReadTx_Close(t *testing.T) {
+	t.Run("should ignore a rollback that cannot be prepared after SQLite ended the transaction", func(t *testing.T) {
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		r, err := startRead(t, d)
+		is.NotError(t, err)
+		is.NotError(t, r.LoseCacheTx())
+		r.FailRollback()
+		is.NotError(t, r.Close(t.Context()))
+		is.NotError(t, d.Err())
+	})
+
+	t.Run("should stop when the rollback cannot be prepared", func(t *testing.T) {
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		r, err := startRead(t, d)
+		is.NotError(t, err)
+		r.FailRollback()
+		err = r.Close(t.Context())
+		is.Error(t, core.ErrLocal, err)
+		is.Error(t, core.ErrStopped, d.Err())
+		is.Error(t, core.ErrRollbackOpen, err)
+	})
+
 	t.Run("should refuse every call after the read transaction has ended", func(t *testing.T) {
 		w := newWorld(t)
 		d := w.serve(t, "a", core.Options{})

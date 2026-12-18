@@ -132,8 +132,7 @@ type local struct {
 type hooks struct {
 	// replayRollback wraps the rollback of the transaction of the cache by a replay that failed, if
 	// it is not nil. It is given the context of the catch-up, the instance, and the rollback, which
-	// it calls once; replay ignores the rollback's error. It is a pointer, so that [Options] stays
-	// comparable.
+	// it calls once. It is a pointer, so that [Options] stays comparable.
 	replayRollback *func(ctx context.Context, d *DB, rollback func() error)
 }
 
@@ -567,14 +566,14 @@ func stopOutcome(cause error) string {
 }
 
 // cacheError turns an error from the cache, during the given operation, into the error to return. A
-// local I/O failure stops the instance, and so does a transaction of the cache that has ended under
-// the core, [errTxEnded]. "Busy" is logged and returned, and stops nothing. Any other
+// local I/O failure stops the instance, as does a transaction of the cache that ended under the
+// core or stayed open after a rollback. "Busy" is logged and returned, and stops nothing. Any other
 // error is returned as it is.
 func (d *DB) cacheError(ctx context.Context, operation string, err error) error {
 	switch {
 	case err == nil:
 		return nil
-	case d.bugs.classify(err) == kindLocal || errors.Is(err, ErrCacheVersion) || errors.Is(err, errTxEnded):
+	case d.bugs.classify(err) == kindLocal || errors.Is(err, ErrCacheVersion) || errors.Is(err, errTxEnded) || errors.Is(err, errRollbackOpen):
 		return d.stop(ctx, fmt.Errorf("%w: %v: %w", ErrLocal, operation, err))
 	case classify(err) == kindBusy:
 		d.event(ctx, slog.LevelWarn, eventBusy, slog.String(attrOperation, operation), slog.String(attrOutcome, "busy"), errAttr(err))

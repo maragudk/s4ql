@@ -158,7 +158,32 @@ func transact(t *testing.T, d *core.DB, steps ...step) {
 	})
 }
 
+func TestTx_Rollback(t *testing.T) {
+	t.Run("should stop when the rollback cannot be prepared", func(t *testing.T) {
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		tx, err := d.Begin(t.Context())
+		is.NotError(t, err)
+		d.FailWriterRollback()
+		err = tx.Rollback(t.Context())
+		is.Error(t, core.ErrLocal, err)
+		is.Error(t, core.ErrStopped, d.Err())
+		is.Error(t, core.ErrRollbackOpen, err)
+	})
+}
+
 func TestTx_Commit(t *testing.T) {
+	t.Run("should report the rollback error of an empty commit after SQLite ended the transaction", func(t *testing.T) {
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		tx, err := d.Begin(t.Context())
+		is.NotError(t, err)
+		is.NotError(t, tx.LoseCacheTx())
+		err = tx.Commit(t.Context())
+		is.True(t, err != nil && strings.Contains(err.Error(), "no transaction is active"), fmt.Sprint(err))
+		is.NotError(t, d.Err())
+	})
+
 	// Each test starts from the same two tables: t1 with the rows 1,10 and 2,20, and t2 with the
 	// row 1,1,100.
 	start := []step{

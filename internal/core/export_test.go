@@ -35,6 +35,7 @@ var plantable = map[string]func(b *bugs){
 	"settleByRead":          func(b *bugs) { b.settleByRead = true },
 	"serveUnknown":          func(b *bugs) { b.serveUnknown = true },
 	"lostMeansFailed":       func(b *bugs) { b.lostMeansFailed = true },
+	"ignoreRollbackOpen":    func(b *bugs) { b.ignoreRollbackOpen = true },
 	"replayCommitsEarly":    func(b *bugs) { b.replayCommitsEarly = true },
 	"keyTwice":              func(b *bugs) { b.keyTwice = true },
 	"forgetDelete":          func(b *bugs) { b.forgetDelete = true },
@@ -149,6 +150,9 @@ func (d *DB) AutoCheckpoint() ([]int64, error) {
 // the cache, as [errTxEnded] says.
 var ErrTxEnded = errTxEnded
 
+// ErrRollbackOpen is the error of a rollback that left the transaction open.
+var ErrRollbackOpen = errRollbackOpen
+
 // SpoolFile is the file of a spool, which [Options.WrapSpools] wraps.
 type SpoolFile = spoolFile
 
@@ -156,6 +160,17 @@ type SpoolFile = spoolFile
 // "annotations", with wrap when it creates the file.
 func (o *Options) WrapSpools(wrap func(kind string, f *os.File) SpoolFile) {
 	o.local.spool = &wrap
+}
+
+// FailWriterRollback makes SQLite fail to prepare the rollback of the current write transaction.
+// The caller must hold the writer, as during [Options.WrapReplayRollbacks].
+func (d *DB) FailWriterRollback() {
+	d.w.rollbackSQL = "rollback to"
+}
+
+// FailRollback makes SQLite fail to prepare the rollback that ends the read transaction.
+func (r *ReadTx) FailRollback() {
+	r.c.rollbackSQL = "rollback to"
 }
 
 // WrapReplayRollbacks makes the instance roll back the transaction of the cache of each replay that

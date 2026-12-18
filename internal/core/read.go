@@ -152,9 +152,13 @@ func (rd *Reader) Read(ctx context.Context) (_ *ReadTx, err error) {
 	if err != nil {
 		return nil, d.refused(ctx, operation, err)
 	}
+	// End only a transaction that began and whose rollback has not already failed.
+	var begun bool
 	defer func() {
 		if err != nil {
-			_ = r.end(ctx)
+			if endErr := r.end(ctx, begun); errors.Is(endErr, errRollbackOpen) {
+				err = endErr
+			}
 		}
 	}()
 	// A connection that is closed refuses the read: with the stop, or with [ErrReaderClosed].
@@ -172,6 +176,7 @@ func (rd *Reader) Read(ctx context.Context) (_ *ReadTx, err error) {
 		if err := c.c.Exec("begin"); err != nil {
 			return nil, d.cacheError(ctx, operation, err)
 		}
+		begun = true
 		d.host.Yield(ctx, "core: a read before the state of the cache is fixed")
 		// SQLite fixes the state that a transaction sees at its first read, not when it begins.
 		if r.position, err = c.position(); err != nil {
@@ -203,7 +208,8 @@ func (rd *Reader) Read(ctx context.Context) (_ *ReadTx, err error) {
 		// The write connection moved the cache more than once meanwhile, or a catch-up found it
 		// elsewhere, so the state that the read fixed can be at a position that neither look named. The read fixes its state again, after
 		// the check that passed just now, which counts for it as the one before.
-		if err := c.c.Exec("rollback"); err != nil {
+		begun = false
+		if err := c.rollback(); err != nil {
 			return nil, d.cacheError(ctx, operation, err)
 		}
 		before = now
@@ -288,7 +294,7 @@ func (rd *Reader) Close(ctx context.Context) error {
 
 	var endErr error
 	if tx != nil {
-		endErr = tx.end(ctx)
+		endErr = tx.end(ctx, true)
 	}
 
 	// The connection closes under the mutex, as in [DB.closeIdleLocked], so that [DB.Close] does not
@@ -528,25 +534,25 @@ func (r *ReadTx) Close(ctx context.Context) error {
 	if r.done {
 		return ErrTxDone
 	}
-	return r.d.endError(r.end(ctx))
+	return r.d.endError(r.end(ctx, true))
 }
 
 // end the transaction, and free its reader for the next once no call still uses its connection.
-func (r *ReadTx) end(ctx context.Context) error {
+// If rollback is true, the transaction of the cache still needs to be rolled back.
+func (r *ReadTx) end(ctx context.Context, rollback bool) error {
 	if r.done {
 		return nil
 	}
 	r.done = true
 	var err error
 	// [DB.Close] may have closed the connection, which ended the transaction of the cache.
-	used := r.d.use(r.c) == nil
+	used := rollback && r.d.use(r.c) == nil
 	if used {
 		r.c.forget()
-		// A transaction that only read loses nothing when it is rolled back. If it never began,
-		// there is nothing to roll back, and SQLite says so with an error that is no failure of the
-		// cache.
-		err = r.c.c.Exec("rollback")
-		if classify(err) == kindOther {
+		// Once SQLite has ended the transaction, only a local failure or a busy cache
+		// matters. In particular, "no transaction is active" is harmless.
+		err = r.c.rollback()
+		if classify(err) == kindOther && !errors.Is(err, errRollbackOpen) {
 			err = nil
 		}
 		err = r.d.cacheError(ctx, "read", err)

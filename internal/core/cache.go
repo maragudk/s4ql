@@ -36,6 +36,8 @@ const maxOrderedTerms = 63
 // transaction that uses it has looked up. It is used by one goroutine at a time.
 type conn struct {
 	c *sqlite.Conn
+	// rollbackSQL overrides the next ROLLBACK when set.
+	rollbackSQL string
 	// stmts that are prepared and at rest, by their SQL.
 	stmts map[string]*sqlite.Stmt
 	// tables that were looked up, by their folded name. A nil table does not exist.
@@ -119,6 +121,21 @@ func (c *conn) forget() {
 		delete(c.stmts, sql)
 	}
 	clear(c.tables)
+}
+
+// rollback the transaction. SQLite can end a transaction itself after a failed step, in which
+// case ROLLBACK fails because there is nothing to roll back. A rollback that leaves the
+// transaction open makes the connection unusable, since even the next BEGIN would fail.
+func (c *conn) rollback() error {
+	sql := "rollback"
+	if c.rollbackSQL != "" {
+		sql, c.rollbackSQL = c.rollbackSQL, ""
+	}
+	err := c.c.Exec(sql)
+	if err != nil && !c.c.Autocommit() {
+		return fmt.Errorf("%w: %w", errRollbackOpen, err)
+	}
+	return err
 }
 
 // close the connection. With keepLog, the close runs no checkpoint and leaves the write-ahead log
