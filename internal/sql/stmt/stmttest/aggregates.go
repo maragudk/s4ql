@@ -81,8 +81,7 @@ var AggregateRefused = []string{
 // sumSequence puts cancellation, overflow, and opposite signs of zero together.
 // A random table rarely keeps all six values between writes. The index reverses
 // the key order, so only one of the two scans overflows on i. Reversing r changes
-// the low bit of its sum. A missing insert or a rollback changes the case, which
-// is why the checks classify the inputs they read back.
+// the low bit of its sum. A missing insert or a rollback changes the case.
 func sumSequence(r Rand) []Call {
 	if r.IntN(3) != 0 {
 		return nil
