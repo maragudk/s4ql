@@ -145,3 +145,49 @@ Compare each .kinds floor with the .tsv rows of the aggregate profile, and the s
 ### Future work
 
 The brief hands off after part 3 when context runs short. Plant the numeric faults and measure their effect on the nightly. The three native reviewers had access only to excerpts after their tool hosts failed. Automatic approval review refused the external Claude review and the Gemini command produced no review. The lead needs the two missing model families.
+
+## Step 4: Plant faults in the numeric aggregates
+
+**Author:** sum-avg-workload, second builder
+
+### Prompt Context
+
+**Verbatim prompt:** “Do not rename the Rex session. Read the brief at /private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-sum-avg-workload-2/brief.md and carry it out. You are in a linked git worktree: git add and git commit write to the main checkout's .git directory, which your sandbox blocks, so run them with escalated permissions.”
+
+**Interpretation:** Finish the simulation faults, measure the added work, and review the whole branch.
+
+**Inferred intent:** Prove that the checks can distinguish incorrect numeric results, even where an error depends on input order.
+
+### What I did
+
+I planted eight faults in /internal/engine/operator.go and /internal/engine/sum.go. Only sumReverse saves a copy of each numeric argument. It adds them last to first without changing the reported scan. For sumFinalOverflow I count signed wraps in the term's unused count slot. A wrap in each direction leaves a fitting final sum. sumWrap ignores the count entirely.
+
+In /internal/engine/simulation_test.go I required a named detection to match an accepted symptom and spell an aggregate call in the same violation. I included escaped whitespace and quotes from the printed SQL.
+
+### Why
+
+An error in the reported direction would give away the reversed sum before the checks compared a single bit. Counting a generic mention of an aggregate could give credit for a failure that never identified a call.
+
+### What worked
+
+All eight faults met both thresholds at CI size. The second named detection of sumFinalOverflow took 158 seeds. Its ceiling is 200, like tiesForward. The generator and the other profiles stayed unchanged.
+
+### What didn't work
+
+`go test -count=1 -run '^TestSimulation_plantedBugs$/^(sumPlain|sumReverse|sumWrap|sumFinalOverflow|avgInteger|avgCountsNull|sumEmptyZero|maxLastReal)$' -timeout 150m -v ./internal/engine/` first gave `panic: engine: no planted bug is named sumPlain`. After registration it gave `seed 339 finds the bug by another violation`. Reversing the inputs produced `1/1: integer overflow` where the forward sum fit. Seeds 435 and 627 gave `aggregate finalization requires 1/1: integer overflow` for the two faults that hide overflow. With 100 seeds sumFinalOverflow gave `the bug is found by "aggregate finalization requires 1/1: integer overflow" too rarely`.
+
+### What I learned
+
+Returning integer zero for all empty sums could trigger `a value of type integer in a column of type null` for sum(NULL). I restricted the fault to column sums and used the declared type for the zero.
+
+### What was tricky
+
+I ran the new faults at 1,000 seeds with Errorf temporarily in place of Fatalf for unexpected symptoms. A wrong numeric value can appear first in a scalar subquery. Seed 14643 computed 41 instead of 41.8. In 2163 the empty sum made division by zero fail. In 1779 and 12499 reversing a sum raised SQLite's integer overflow before the outer addition or subtraction could fail. I restored Fatalf for validation.
+
+### What warrants review
+
+Read the symptom lists beside the ordered comparison in /internal/engine/selectlist_test.go. I replayed 6259, 22867, 23987, 29683, 851, and 10003 from step 3 with and without their faults. All six reproduced and the controls passed.
+
+### Future work
+
+Check the 1,000-seed results and measure the cost of the new samples and faults.

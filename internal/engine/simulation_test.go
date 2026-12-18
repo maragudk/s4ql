@@ -4773,21 +4773,39 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"aggSubqueryOwnChanges", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows in SQLite, and its caller was told", "for its key after the statements of the commit", "for it after the statements of the commit", "is in no commit, and changes", "gives the rows of RETURNING", ", and in SQLite", "the replay of the log holds", "fails in SQLite", "the engine computes ", "by the rules subquery ", `gives evaluation error ("s4ql: integer overflow in - (at offset `, `gives evaluation error ("s4ql: integer overflow in + (at offset `}},
 		// Integer aggregate scalar subquery returning 0 in place of NULL.
 		{"aggSubqueryNullZero", hammerWorkload, "hammer", stmttest.Aggregates, []string{"the engine computes 0 for subquery "}},
+		// A rounded sum can change either the row or a scalar subquery.
+		{"sumPlain", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules [real "}},
+		// Reversing the inputs can also hide or introduce a running overflow.
+		// In seeds 1779 and 12499 it masks an overflow in the outer expression.
+		{"sumReverse", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order",
+			"aggregate finalization requires 1/1: integer overflow", "and by the rules it fails, 1/1: integer overflow",
+			`1/1: integer overflow (""), and by the rules of order the select fails nowhere`,
+			`1/1: integer overflow (""), and the engine computed no scalar subquery, and none fails by the rules`,
+			`1/1: integer overflow (""), and by the rules of order the first failure is s4ql: integer overflow in +`,
+			`1/1: integer overflow (""), and by the rules of order the first failure is s4ql: integer overflow in -`}},
+		// A wrapped or recovered integer total succeeds where finalization must fail.
+		{"sumWrap", hammerWorkload, "hammer", stmttest.Aggregates, []string{"aggregate finalization requires 1/1: integer overflow", "and by the rules it fails, 1/1: integer overflow"}},
+		{"sumFinalOverflow", hammerWorkload, "hammer", stmttest.Aggregates, []string{"aggregate finalization requires 1/1: integer overflow", "and by the rules it fails, 1/1: integer overflow"}},
+		// A truncated average or a divisor including NULL changes a real result.
+		{"avgInteger", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules [real "}},
+		{"avgCountsNull", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules [real "}},
+		// The zero also makes division by an empty sum fail (seed 2163).
+		{"sumEmptyZero", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules [null]", `gives evaluation error ("s4ql: division by zero in / (at offset `}},
+		// The sign of zero reveals which tied value max kept.
+		{"maxLastReal", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order"}},
 	}
-	// wider holds the least number of seeds that the run takes for a bug that its profile finds too
-	// rarely for the first 100: tiesForward is found by its own violation in the
-	// seeds 8 and 111 of its profile.
-	wider := map[string]uint64{"tiesForward": 200}
+	// wider raises the seed limit for bugs the first 100 seeds rarely find.
+	// tiesForward needs seeds 8 and 111 of its profile. For sumFinalOverflow
+	// the second sum that fits again and exposes the missing error takes 158 seeds.
+	wider := map[string]uint64{"tiesForward": 200, "sumFinalOverflow": 200}
 	// must holds a substring that every accepted violation of a bug must contain, keeping its finds
 	// scoped to what the bug can affect.
 	must := map[string]string{
 		"countOutsideTx":       "aggregate query in a write transaction: ",
 		"aggSubqueryOutsideTx": "aggregate subquery in a write transaction: ",
 	}
-	aggNameRe := regexp.MustCompile(`(?i)(?:\b|")(?:count|min|max)"?(?:\s|/\*[^*]*\*/|--[^\n]*\n)*\(`)
-	namesAggregate := func(v string) bool {
-		return strings.Contains(v, "aggregate ") || aggNameRe.MatchString(v)
-	}
+	// The statement in a violation may be quoted, with escaped whitespace and quotes.
+	aggNameRe := regexp.MustCompile(`(?i)(?:\b|")(?:count|min|max|sum|avg)(?:\\?")?(?:\s|\\[nrtf]|/\*[^*]*\*/|--[^\n\\]*(?:\n|\\n))*\(`)
 	shard := testshard.Get(t)
 	for i, b := range bugs {
 		if !shard.Holds(i) {
@@ -4805,9 +4823,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 				seed := b.profile.Seed(k)
 				seeds++
 				if v := simulate(t, seed, w).violations(); len(v) > 0 {
-					if !slices.ContainsFunc(v, func(v string) bool {
+					matches := func(v string) bool {
 						return strings.Contains(v, scope) && slices.ContainsFunc(b.finds, func(f string) bool { return strings.Contains(v, f) })
-					}) {
+					}
+					if !slices.ContainsFunc(v, matches) {
 						t.Fatalf("seed %v finds the bug by another violation: %v\nreplay it with: %v", seed, v, replayCommand(seed, "-workload", b.replay, "-bug", bug))
 					}
 					if found == 0 {
@@ -4817,7 +4836,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 					if slices.ContainsFunc(v, func(v string) bool { return strings.Contains(v, scope) && strings.Contains(v, b.finds[0]) }) {
 						own++
 					}
-					if slices.ContainsFunc(v, func(v string) bool { return strings.Contains(v, scope) && namesAggregate(v) }) {
+					if slices.ContainsFunc(v, func(v string) bool { return matches(v) && aggNameRe.MatchString(v) }) {
 						namedAgg++
 					}
 					if v := simulate(t, seed, b.w).violations(); len(v) > 0 {
@@ -4828,6 +4847,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			t.Logf("%v of %v seeds of the profile %v find the bug, %v of them by %q", found, seeds, b.profile.Name, own, b.finds[0])
 			is.True(t, own >= 2, fmt.Sprintf("the bug is found by %q too rarely", b.finds[0]))
 			if b.profile == stmttest.Aggregates {
+				t.Logf("%v detections name an aggregate", namedAgg)
 				is.True(t, namedAgg >= 2, fmt.Sprintf("the bug is found by fewer than two detections naming an aggregate (%v)", namedAgg))
 			}
 		})

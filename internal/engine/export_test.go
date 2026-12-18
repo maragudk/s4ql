@@ -476,6 +476,14 @@ var plantable = map[string]func(b *bugs){
 	"aggSubqueryOutsideTx":  func(b *bugs) { b.aggSubqueryOutsideTx = true },
 	"aggSubqueryOwnChanges": func(b *bugs) { b.aggSubqueryOwnChanges = true },
 	"aggSubqueryNullZero":   func(b *bugs) { b.aggSubqueryNullZero = true },
+	"sumPlain":              func(b *bugs) { b.sumPlain = true },
+	"sumReverse":            func(b *bugs) { b.sumReverse = true },
+	"sumWrap":               func(b *bugs) { b.sumWrap = true },
+	"sumFinalOverflow":      func(b *bugs) { b.sumFinalOverflow = true },
+	"avgInteger":            func(b *bugs) { b.avgInteger = true },
+	"avgCountsNull":         func(b *bugs) { b.avgCountsNull = true },
+	"sumEmptyZero":          func(b *bugs) { b.sumEmptyZero = true },
+	"maxLastReal":           func(b *bugs) { b.maxLastReal = true },
 }
 
 // The names of the event and of its attributes, for the tests of the telemetry.
