@@ -2451,6 +2451,17 @@ func TestEngine_groupByNames(t *testing.T) {
 		"update t set g=0 where k=(select k + count(*) from u group by k) returning bad",
 		"delete from t where k=(select count(k) as a from u group by j,bad having sum(a)>0) returning worse",
 		"select k from t where k=(select count(k+j) as a from u group by j having sum(a)>0)",
+		"select count(*) as a from t where k=(select count(*) from u group by a) and bad=0",
+		"select count(*) as a from t where bad=0 and k=(select count(*) from u group by a)",
+		"select count(*) as a from t where k=(select count(*) from u group by a, missing) and bad=0",
+		"select count(*) as k from t where k=(select count(*) from u group by k) and bad=0",
+		"select count(*) as a from t where k=(select 1 as a from u group by a) and bad=0",
+		"select k from t where k=(select count(k) from u where sum(j)>0 and bad=1 group by j)",
+		"select k from t where k=(select count(k) from u where bad=1 and sum(j)>0 group by j)",
+		"delete from t where k=(select count(k+j) from u group by j) returning bad",
+		"update t set g=0 where k=(select count(j+k) from u group by j) returning bad",
+		"delete from t where k=(select count(*) from u group by j having sum(j+k)>0) returning bad",
+		"update t set g=0 where k=(select j as a from u group by j having sum(k+a)>0) returning bad",
 	} {
 		t.Run(src, func(t *testing.T) {
 			want := d.o.runAsWritten(t, src)
@@ -2470,6 +2481,7 @@ func TestEngine_groupByRefusals(t *testing.T) {
 		{"select count(*) as n from t group by n", "alias in GROUP BY", "n"},
 		{"select k from t where k=(select count(*) as n from u group by n) and bad=0", "alias in GROUP BY", "n)"},
 		{"delete from t where k=(select k as a from u group by k having sum(a)>0) returning bad", "correlated subquery", "k as a"},
+		{"delete from t where k=(select count(k)+sum(j) from u group by j) returning bad", "correlated subquery", "k)+"},
 		{"select k from t where k=(select count(*) from u group by g order by g)", "correlated subquery", "g order"},
 	} {
 		got := d.i.query(tc.src)

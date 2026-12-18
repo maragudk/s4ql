@@ -303,18 +303,30 @@ func (s *subqueries) lookup(of map[string]int, outer *s4qlpb.CreateTable, name s
 	if ok {
 		return position, ok
 	}
-	_, inOuter := columnPositions(outer)[name.Fold()]
-	isAlias := false
-	if outer != nil && s != nil {
-		_, isAlias = s.aliases[name.Fold()]
+	if _, found := s.lookupOuter(outer, name); found {
+		return -1, true
 	}
+	return 0, false
+}
+
+// lookupOuter records a correlated name and gives its alias, if any.
+// The outer table's columns take precedence over its aliases.
+func (s *subqueries) lookupOuter(outer *s4qlpb.CreateTable, name stmt.Name) (resultAlias, bool) {
+	if outer == nil || s == nil {
+		return resultAlias{}, false
+	}
+	_, inOuter := columnPositions(outer)[name.Fold()]
+	alias, isAlias := s.aliases[name.Fold()]
 	if !inOuter && !isAlias {
-		return 0, false
+		return resultAlias{}, false
 	}
 	if s.correlated == nil || name.Offset < s.correlated.Offset {
 		s.correlated = &name
 	}
-	return -1, true
+	if inOuter {
+		return resultAlias{}, true
+	}
+	return alias, true
 }
 
 // names of the subquery in, which the walk over the conditions of the statement of the build b has
@@ -371,10 +383,11 @@ func (s *subqueries) names(ctx context.Context, b build, in *inner) error {
 		in.position = position
 	}
 	if in.filter != nil {
-		if in.list != nil && in.list.correlatedAggregate {
-			// An outer reference inside an aggregate in SELECT or HAVING can move the call to
-			// the outer query in SQLite, changing whether aggregates in the inner WHERE are
-			// misused or aliases are aliased aggregates. Refuse at the first inner WHERE aggregate.
+		if in.correlatedUngrouped() {
+			// GROUP BY keeps aggregates allowed during SQLite's WHERE name walk
+			// even if every aggregate in the select list belongs to the outer query.
+			// Without grouping, a correlated result takes precedence over
+			// competing subquery errors at the first WHERE aggregate.
 			b.aggRefusal = outerBuild.refusedNames()
 		}
 		// b is the build of the statement, whose subqueries are s.
@@ -442,12 +455,19 @@ func (s *subqueries) widths(f *Filter) error {
 	return &stmt.NotSupportedError{What: "second subquery of * of more than one column", Offset: wide[1].Value.(*Subquery).Offset}
 }
 
-// mayMisuseAggregate reports whether a result alias expands to an aggregate
-// in WHERE or a correlated argument can move an aggregate to the outer WHERE.
-// SQLite can report either misuse before checking RETURNING on a write.
+// correlatedUngrouped reports whether the ungrouped subquery has a correlated
+// result or HAVING. Such a query is refused at the first WHERE aggregate or
+// before RETURNING, even when a call also has a local column.
+func (in *inner) correlatedUngrouped() bool {
+	return in.list != nil && in.agg.GroupBy == nil && in.list.scope.outer
+}
+
+// mayMisuseAggregate checks for a refusal before RETURNING. With GROUP BY
+// only an aggregate alias in WHERE or a call belonging to the outer query
+// can cause an earlier misuse.
 func (s *subqueries) mayMisuseAggregate() bool {
 	for _, in := range s.all() {
-		if in.list != nil && (in.list.aggregateAliasInWhere || in.list.correlatedAggregate) {
+		if in.correlatedUngrouped() || in.list != nil && (in.list.aggregateAliasInWhere || in.list.scope.outerAgg) {
 			return true
 		}
 	}

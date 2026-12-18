@@ -7,6 +7,7 @@ import (
 
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
@@ -92,7 +93,7 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 	}
 	o.grouped, o.explicit = true, len(o.columns)
 	of := columnPositions(t)
-	var aggregateAlias bool
+	var aggregateAlias, outerAggregateAlias bool
 	for _, n := range a.GroupBy {
 		pos, ok := of[n.Fold()]
 		if !ok {
@@ -101,7 +102,8 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 				list.refuseAlias(n, "GROUP BY")
 				continue
 			}
-			if _, found := b.subs.lookup(of, outer, n); found {
+			if alias, found := b.subs.lookupOuter(outer, n); found {
+				outerAggregateAlias = outerAggregateAlias || alias.agg
 				continue
 			}
 			return noSuchResultColumn(n)
@@ -113,6 +115,9 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 	}
 	// SQLite rejects an aggregate in GROUP BY after resolving every
 	// grouping term, before returning to the outer name walk.
+	if outerAggregateAlias {
+		return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "aggregate functions are not allowed in the GROUP BY clause", Offset: -1}
+	}
 	if aggregateAlias {
 		return b.refusedNames()
 	}
