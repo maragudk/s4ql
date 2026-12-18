@@ -349,8 +349,9 @@ func prepareRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, read
 	aggMisuse := strings.HasPrefix(message, "misuse of aggregate: ")
 	wideErr := message == "row value misused" || strings.HasPrefix(message, "sub-select returns ")
 	lookup := func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) }
+	_, isSelect := s.(*stmt.Select)
 	corrAggFilter := false
-	if strings.HasPrefix(message, "misuse of aggregate function ") || strings.HasPrefix(message, "misuse of aliased aggregate ") || strings.HasPrefix(message, "no such column: ") {
+	if !isSelect && wideErr || strings.HasPrefix(message, "misuse of aggregate function ") || strings.HasPrefix(message, "misuse of aliased aggregate ") || strings.HasPrefix(message, "no such column: ") {
 		if table, _ := tableWhere(s); table.Raw != "" {
 			_, cols := o.columns(t, table.Value)
 			corrAggFilter = stmttest.CorrelatedAggregateFilter(cols, s, lookup) ||
@@ -375,11 +376,9 @@ func prepareRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, read
 			return []string{rule}
 		}
 	}
-	if wideErr {
-		if _, isSelect := s.(*stmt.Select); !isSelect {
-			if rule := wideRule(t, o, s, &sqlite.Error{Message: message}); rule != "" {
-				return []string{rule}
-			}
+	if !isSelect && wideErr {
+		if rule := wideRule(t, o, s, &sqlite.Error{Message: message}); rule != "" {
+			return []string{rule}
 		}
 	}
 	return nil
@@ -1523,8 +1522,20 @@ func accessRange(a engine.Access, ct *s4qlpb.CreateTable, key []keyColumn) (stri
 func TestPair_selectList(t *testing.T) {
 	t.Run("should check competing aggregate errors before a correlated filter only on writes", func(t *testing.T) {
 		p := newPair(t, newInstance(t, engine.Options{}), tally{})
-		for _, src := range []string{"create table t(x int primary key) strict, without rowid", "create table u(y int primary key) strict, without rowid"} {
+		for _, src := range []string{"create table t(x int primary key) strict, without rowid", "create table u(y int primary key) strict, without rowid", "create table v(a int primary key, b int) strict, without rowid"} {
 			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
+		}
+		for _, head := range []string{"update t set x=1", "delete from t"} {
+			wide := "x=(select * from v)"
+			corr := "x=(select sum(x+y) from u where avg(y)>0)"
+			for _, filter := range []string{wide + " and " + corr, corr + " and " + wide} {
+				src := head + " where " + filter
+				t.Run(src, func(t *testing.T) {
+					want := fmt.Sprintf("s4ql: not supported: correlated subquery (at offset %d)", strings.Index(src, "x+y"))
+					is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
+					is.Equal(t, want, p.last.message, src)
+				})
+			}
 		}
 		for _, fn := range []string{"count", "sum", "avg"} {
 			local := "x=(select count(*) from t where count(*)>0)"
@@ -1538,6 +1549,7 @@ func TestPair_selectList(t *testing.T) {
 					{correlated + " and " + local, "x)>0", true},
 					{correlated, "x)>0", false},
 					{local + " and x=(select " + fn + "(x) from u where avg(y)>0)", "x) from u", false},
+					{local + " and x=(select " + fn + "(x+y) from u where avg(y)>0)", "x+y)", false},
 				} {
 					src := head + " where " + tc.filter
 					t.Run(src, func(t *testing.T) {

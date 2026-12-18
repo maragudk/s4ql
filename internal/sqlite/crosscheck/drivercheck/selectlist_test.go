@@ -219,7 +219,7 @@ func (p *pair) listedPrepare(src string, s stmt.Statement, bound []any, o runner
 	if table.Raw != "" {
 		name, columns = p.columnsIn(o, table.Value)
 	}
-	corrAggFilter := (strings.HasPrefix(want, "1/1: misuse of aggregate function ") ||
+	corrAggFilter := (!isSelect && wideErr || strings.HasPrefix(want, "1/1: misuse of aggregate function ") ||
 		strings.HasPrefix(want, "1/1: misuse of aliased aggregate ") ||
 		strings.HasPrefix(want, "1/1: no such column: ")) &&
 		(stmttest.CorrelatedAggregateFilter(columns, s, lookup) ||
@@ -1459,9 +1459,22 @@ func TestPair_selectList(t *testing.T) {
 	t.Run("should check competing aggregate errors before a correlated filter only on writes", func(t *testing.T) {
 		p := newPair(t, newWorld(t), true, tally{})
 		defer p.close()
-		for _, src := range []string{"create table t(x int primary key) strict, without rowid", "create table u(y int primary key) strict, without rowid"} {
+		for _, src := range []string{"create table t(x int primary key) strict, without rowid", "create table u(y int primary key) strict, without rowid", "create table v(a int primary key, b int) strict, without rowid"} {
 			_, failure := p.step(src, callExec, true)
 			is.Equal(t, "", failure, src)
+		}
+		for _, head := range []string{"update t set x=1", "delete from t"} {
+			wide := "x=(select * from v)"
+			corr := "x=(select sum(x+y) from u where avg(y)>0)"
+			for _, filter := range []string{wide + " and " + corr, corr + " and " + wide} {
+				src := head + " where " + filter
+				t.Run(src, func(t *testing.T) {
+					want := fmt.Sprintf("s4ql: not supported: correlated subquery (at offset %d)", strings.Index(src, "x+y"))
+					got, failure := p.step(src, callExec, true)
+					is.Equal(t, "", failure, src)
+					is.Equal(t, want, got.err, src)
+				})
+			}
 		}
 		for _, fn := range []string{"count", "sum", "avg"} {
 			local := "x=(select count(*) from t where count(*)>0)"
@@ -1475,6 +1488,7 @@ func TestPair_selectList(t *testing.T) {
 					{correlated + " and " + local, "x)>0", true},
 					{correlated, "x)>0", false},
 					{local + " and x=(select " + fn + "(x) from u where avg(y)>0)", "x) from u", false},
+					{local + " and x=(select " + fn + "(x+y) from u where avg(y)>0)", "x+y)", false},
 				} {
 					src := head + " where " + tc.filter
 					t.Run(src, func(t *testing.T) {
