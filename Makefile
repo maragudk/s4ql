@@ -237,6 +237,25 @@ test: test-changes
 test-changes:
 	sh .github/scripts/changes_test.sh
 
+# test-engine-race splits TestSimulation_plantedBugs by index with internal/testshard,
+# as asan-test does. Only that test gets S4QL_TEST_SHARD. The first shard runs all
+# other tests whole, including the fuzz seeds that also read S4QL_TEST_SHARD.
+ENGINE ?= ./internal/engine
+RACESHARD ?= 1/1
+.PHONY: test-engine-race
+test-engine-race:
+	shard='$(RACESHARD)'; \
+	[ -n "$$shard" ] || { echo "test-engine-race: RACESHARD is empty" >&2; exit 1; }; \
+	test='go test -race -shuffle on -timeout 20m'; \
+	bugs='^TestSimulation_plantedBugs$$'; \
+	out=$$(S4QL_TEST_SHARD=$$shard $$test -run "$$bugs" "$(ENGINE)"); status=$$?; \
+	printf '%s\n' "$$out"; \
+	[ "$$status" = 0 ] || exit 1; \
+	case "$$out" in *'[no tests to run]'*|*'[no test files]'*) echo "test-engine-race: no test matches $$bugs" >&2; exit 1 ;; esac; \
+	if [ "$${shard%/*}" = 1 ]; then \
+		S4QL_TEST_SHARD= $$test -skip "$$bugs" "$(ENGINE)"; \
+	fi
+
 # test-s3 runs the tests of S3PKGS, the packages that hold the tests against a real bucket, under the
 # race detector and without -short, as CI's job test does. Those tests fail without the settings of
 # the bucket, which come from .env.test and the credentials from .env or the environment: see

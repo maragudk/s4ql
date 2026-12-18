@@ -290,3 +290,53 @@ The eight new faults took 392.34 seconds locally under the race detector with ot
 ### Future work
 
 The lead still needs the two external reviews and the actual Linux timings.
+
+## Step 7: Split the engine race tests
+
+**Author:** sum-avg-workload, third builder
+
+### Prompt Context
+
+**Verbatim prompt:** “Shard `test-engine` in `.github/workflows/ci.yml` as `asan-engine` is sharded: the planted bugs given out by their index, the number of shards from the size of the matrix so that none can go missing, and the first shard with every other test of the package.”
+
+**Interpretation:** Measure the work on both branches under the race detector. Choose the smallest matrix that puts the longest job near or below ten minutes.
+
+**Inferred intent:** Retain the workload and the diagnostic timeout of each test run.
+
+### What I did
+
+I read the log with `gh run view --job 155076416470 --log`. I ran `go test -count=1 -race -shuffle on -timeout 40m -v ./internal/engine` on a local archive of main at 926cffb1 and on da6797bd. I summed the subtest times by their index modulo each candidate shard count and added the rest of the package to shard one.
+
+In /.github/workflows/ci.yml the matrix gives `make test-engine-race` its index and size. In /Makefile only the planted bugs get the shard through `S4QL_TEST_SHARD`. The first job runs everything else with the variable cleared. Only that job saves the build cache.
+
+### Why
+
+Some fuzz tests also use /internal/testshard. Passing the shard to the entire first job would lose seeds. Each invocation has 20 minutes to print its own stack on timeout. The job allows 50 minutes for both invocations and setup.
+
+### What worked
+
+Main took 538.961 seconds locally, including 308.36 for 91 bugs. The branch took 669.679 seconds, including 438.12 for 99 bugs. Three groups of 33 took 128.51, 178.53, and 131.13 seconds by the rounded subtest times. The other tests took 231.559 seconds. Multiplying by 770 / 538.961 gives about 514, 255, and 187 seconds per job. Two shards would put the first at 690 seconds.
+
+All three runs of `make test-engine-race` passed. With `RACESHARD=1/3`, the two invocations took 132.228 and 219.164 seconds. The other two shards took 181.588 and 138.096 seconds.
+
+### What didn't work
+
+CI's `go test -race -shuffle on -timeout 20m "$ENGINE"` stopped at 1,200.058 seconds with `panic: test timed out after 20m0s`. A local shell wrapper to collect the three timings gave `zsh:wait:8: job not found: $!`. I checked that no shard process remained and ran each command directly.
+
+The negative checks failed as intended. `make test-engine-race RACESHARD=100/100` gave `S4QL_TEST_SHARD is 100/100, and the shard held no subtest: there are more shards than subtests`. With `RACESHARD=3/2` the test refused the index. With `ENGINE=./internal/testshard RACESHARD=2/2` the target failed with `test-engine-race: no test matches ^TestSimulation_plantedBugs$`.
+
+### What I learned
+
+The ratio from main predicts just 957 seconds for the whole branch, below the observed timeout. The 514 seconds are an estimate. They include two invocations, the longer of which accounts for about 331 seconds.
+
+### What was tricky
+
+Go succeeds when no test matches a filter. The recipe checks both the exit status and the report of an empty run.
+
+### What warrants review
+
+Check the filters against `TestSimulation_plantedBugs` in /internal/engine/simulation_test.go and the fuzz seeds in /internal/engine/differential_test.go. The matrix has three consecutive indices beginning at one. Ruby parsed the workflow and checked the matrix and command. `actionlint` was unavailable.
+
+### Future work
+
+Compare the estimates with the Linux jobs on the next run of #347.

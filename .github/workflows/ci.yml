@@ -19,9 +19,9 @@ permissions:
   contents: read
 
 # The packages whose tests have jobs of their own, because they take the longest: test-core and
-# test-engine under the race detector, and asan-core and asan-engine under the address sanitizer,
-# which split TestSimulation_plantedBugs into shards. The jobs test and asan run every other
-# package, and leave out these, so that a package is in exactly one job of each kind.
+# test-engine under the race detector, and asan-core and asan-engine under the address sanitizer.
+# All but test-core split TestSimulation_plantedBugs into shards. The jobs test and asan run every
+# other package.
 env:
   CORE: maragu.dev/s4ql/internal/core
   ENGINE: maragu.dev/s4ql/internal/engine
@@ -174,13 +174,20 @@ jobs:
       - uses: ./.github/actions/go-save
         if: ${{ !cancelled() }}
 
-  # The tests of the engine under the race detector, out of the job test. internal/engine took 395 s
-  # there on 2026-11-20, beside the other packages.
+  # On 2026-12-18 the engine timed out at 1,200 s under the race detector. internal/testshard
+  # assigns planted bugs by index, with the shard count from the matrix. Locally the three groups
+  # took 129, 179, and 131 s. The first shard also runs the rest of the package (232 s) in a
+  # separate go test, so the job allows for two 20-minute timeouts. Scaling by main's 770 s in CI
+  # over 539 s locally gives about 514, 255, and 187 s per job, against 690 s for the first of two.
   test-engine:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
 
     steps:
       - uses: actions/checkout@v7
@@ -192,10 +199,12 @@ jobs:
           cache: test-engine-race
 
       - name: Test the engine under the race detector
-        run: go test -race -shuffle on -timeout 20m "$ENGINE"
+        run: make test-engine-race RACESHARD=${{ matrix.shard }}/${{ strategy.job-total }}
 
       - uses: ./.github/actions/go-save
         if: ${{ !cancelled() }}
+        with:
+          save: ${{ matrix.shard == 1 }}
 
   # Library code must follow the rules of the simulation, which golangci-lint does not know. The lint
   # is a separate module, which the reusable workflows above do not see. The free-running mode of the
