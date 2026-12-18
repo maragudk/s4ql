@@ -1403,6 +1403,25 @@ func AggregateTerms(results []stmt.ResultColumn) []stmt.Expression {
 	return args
 }
 
+// CompetingWriteRefusal gives the competing errors that take precedence over a
+// name refusal when SQLite reports aggregate misuse. A write checks for this
+// conflict before refusing a correlated filter. A SELECT checks names first,
+// and a correlated result can fail while resolving the inner WHERE itself.
+func CompetingWriteRefusal(s stmt.Statement, columnsOf func(name string) (string, []TableColumn)) string {
+	if _, ok := s.(*stmt.Select); ok {
+		return ""
+	}
+	rule := CompetingSubqueryRefusal(s, columnsOf)
+	if rule == "" {
+		return ""
+	}
+	_, outer := columnsOf(tableOf(s).Value)
+	if CorrelatedAggregateFilter(outer, s, columnsOf) {
+		return ""
+	}
+	return rule
+}
+
 // CompetingSubqueryRefusal returns s4ql's refusal when s has two scalar subqueries in WHERE that
 // compete at prepare time (two aggregate subqueries with aggregate or aliased-aggregate misuse in
 // their WHERE, or on an UPDATE/DELETE one such subquery and a wide * subquery of more than one
