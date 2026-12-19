@@ -4775,8 +4775,11 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// six rows make both sum(1e308) and avg(1e308) non-finite.
 		// In seed 9267 the transaction created parts. The separate reader
 		// sorts one committed row instead of reading eleven by that index.
+		// In seed 7219 the same reader misses falling, created by
+		// transaction 10, and scans by k alone instead of pinning h.
 		{"countOutsideTx", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "aggregate query in a write transaction: gives ", "the engine reports no access of a query that failed on no subquery", "and the model chooses ", ", and the engine computes ", "the engine computed no scalar subquery", "aggregate query in a write transaction: succeeds, and SQLite gives", "by the rules of order the select fails nowhere", "by the rules of order the first failure is", "by the rules of order subquery 1 fails first, s4ql: integer overflow in -", "aggregate finalization requires 1/1: integer overflow",
 			"got access a scan of every row, sorted, want {Covering:false Access:a scan of the index parts, delivered",
+			"got access a scan to an upper bound, sorted, want {Covering:false Access:a scan of the index falling with 1 pinned",
 			`rows ["null"] (""), and aggregate finalization requires s4ql: real result that is not finite in sum (`,
 			`rows ["null"] (""), and aggregate finalization requires s4ql: real result that is not finite in avg (`}},
 		// Drawing a backward scan direction for an aggregate query.
@@ -4846,12 +4849,20 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"groupCarry", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
 		{"groupDropFirst", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
 		{"groupDropLast", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
-		{"groupReverseRows", hammerWorkload, "hammer", stmttest.Aggregates, []string{"backward true: got access"}},
-		{"groupIgnoreDraw", hammerWorkload, "hammer", stmttest.Aggregates, []string{"backward true: got access"}},
-		{"groupReverseExplicit", hammerWorkload, "hammer", stmttest.Aggregates, []string{"backward true: got access"}},
-		{"groupSortForward", hammerWorkload, "hammer", stmttest.Aggregates, []string{"backward true: got access"}},
-		{"groupPrefixForward", hammerWorkload, "hammer", stmttest.Aggregates, []string{"backward true: got access"}},
-		{"groupPinForward", hammerWorkload, "hammer", stmttest.Aggregates, []string{"backward true: got access"}},
+		{"groupReverseRows", hammerWorkload, "hammer", stmttest.Aggregates, []string{"reversed inputs within groups"}},
+		{"groupIgnoreDraw", hammerWorkload, "hammer", stmttest.Aggregates, []string{"ignored unordered draw", "forward suffix under sort", "forward suffix under distinct prefix", "forward suffix after pin"}},
+		{"groupReverseExplicit", hammerWorkload, "hammer", stmttest.Aggregates, []string{"reversed explicit order"}},
+		{"groupSortForward", hammerWorkload, "hammer", stmttest.Aggregates, []string{"forward suffix under sort"}},
+		{"groupPrefixForward", hammerWorkload, "hammer", stmttest.Aggregates, []string{"forward suffix under distinct prefix"}},
+		{"groupPinForward", hammerWorkload, "hammer", stmttest.Aggregates, []string{"forward suffix after pin"}},
+		{"groupHavingLate", hammerWorkload, "hammer", stmttest.Aggregates, []string{"(1/1: integer overflow), and the rules, in their order,"}},
+		{"groupHavingNull", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
+		{"groupHavingZero", hammerWorkload, "hammer", stmttest.Aggregates, []string{"s4ql: division by zero in /"}},
+		{"groupLimitRejected", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
+		{"groupErrorFirst", hammerWorkload, "hammer", stmttest.Aggregates, []string{"before 1/1: integer overflow got", "before s4ql: division by zero in /"}},
+		{"groupScalarDraw", hammerWorkload, "hammer", stmttest.Aggregates, []string{"by the rules subquery 1 fails first, 1/1: integer overflow"}},
+		{"groupScalarFirst", hammerWorkload, "hammer", stmttest.Aggregates, []string{"for subquery 1, and by the rules it fails, s4ql: subquery used as a value gave more than one row"}},
+		{"groupScalarOutside", hammerWorkload, "hammer", stmttest.Aggregates, []string{"for subquery 1, and the rules [", "the storage core refused a call that the engine had checked: no such table:", "the storage core refused a call that the engine had checked: no such index:"}},
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile.
@@ -4861,6 +4872,11 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	must := map[string]string{
 		"countOutsideTx":       "aggregate query in a write transaction: ",
 		"aggSubqueryOutsideTx": "aggregate subquery in a write transaction: ",
+		"groupScalarOutside":   "aggregate subquery in a write transaction: ",
+		"groupHavingZero":      "a select of LIMIT 0 computes nothing and gives no row",
+		"groupHavingLate":      " having ",
+		"groupHavingNull":      " having ",
+		"groupLimitRejected":   " having ",
 	}
 	shard := testshard.Get(t)
 	for i, b := range bugs {
@@ -4873,10 +4889,11 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			w.bugs = []string{bug}
 			scope := must[bug]
 			grouped := strings.HasPrefix(bug, "group")
-			if grouped {
+			inScope := func(v string) bool {
 				// Key-only SELECTs need not name an aggregate. Every accepted
 				// symptom must identify the grouped statement that caused it.
-				scope = " group by "
+				return strings.Contains(v, scope) && (!grouped || strings.Contains(v, " group by ")) &&
+					(bug != "groupLimitRejected" || strings.Contains(v, " limit "))
 			}
 			// own is the number of seeds that find the bug by its own violation.
 			found, own, namedAgg, seeds := 0, 0, 0, uint64(0)
@@ -4889,7 +4906,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 						t.Fatalf("seed %v finds something without the bug: %v\nreplay it with: %v", seed, v, replayCommand(seed, "-workload", b.replay))
 					}
 					matches := func(v string) bool {
-						return strings.Contains(v, scope) && slices.ContainsFunc(b.finds, func(f string) bool { return strings.Contains(v, f) })
+						return inScope(v) && slices.ContainsFunc(b.finds, func(f string) bool { return strings.Contains(v, f) })
 					}
 					if !slices.ContainsFunc(v, matches) {
 						t.Fatalf("seed %v finds the bug by another violation: %v\nreplay it with: %v", seed, v, replayCommand(seed, "-workload", b.replay, "-bug", bug))
@@ -4898,7 +4915,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 						t.Logf("seed %v finds: %v", seed, v[0])
 					}
 					found++
-					if slices.ContainsFunc(v, func(v string) bool { return strings.Contains(v, scope) && strings.Contains(v, b.finds[0]) }) {
+					if slices.ContainsFunc(v, func(v string) bool { return inScope(v) && strings.Contains(v, b.finds[0]) }) {
 						own++
 					}
 					if slices.ContainsFunc(v, func(v string) bool { return matches(v) && (grouped || aggNameRe.MatchString(v)) }) {

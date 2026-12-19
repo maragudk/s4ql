@@ -378,6 +378,22 @@ type bugs struct {
 	groupPrefixForward bool
 	// groupPinForward ignores the draw after an equality pin.
 	groupPinForward bool
+	// groupHavingLate evaluates key predicates after aggregation.
+	groupHavingLate bool
+	// groupHavingNull accepts NULL in a grouping predicate.
+	groupHavingNull bool
+	// groupHavingZero evaluates constant HAVING even under LIMIT 0.
+	groupHavingZero bool
+	// groupLimitRejected counts groups discarded by HAVING toward LIMIT.
+	groupLimitRejected bool
+	// groupErrorFirst returns the next group's error before the preceding row.
+	groupErrorFirst bool
+	// groupScalarDraw draws the order of a grouped scalar subquery.
+	groupScalarDraw bool
+	// groupScalarFirst accepts a second passing group in a scalar subquery.
+	groupScalarFirst bool
+	// groupScalarOutside reads grouped scalar subqueries outside a write transaction.
+	groupScalarOutside bool
 }
 
 // ofText reports whether a bug is planted that needs the text of several statements that
@@ -769,6 +785,54 @@ func advanceGroupKey(rows iter.Seq2[[]*s4qlpb.Value, error], group []int) iter.S
 		}
 		if last != nil {
 			yield(last, nil)
+		}
+	}
+}
+
+// havingAfterLimit takes the first n groups before dropping those that fail HAVING.
+type havingAfterLimit struct {
+	*aggregate
+	n int64
+}
+
+func (h *havingAfterLimit) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		a := *h.aggregate
+		a.having.group = nil
+		first := limit{src: &a, n: h.n}
+		for row, err := range first.rows(ctx) {
+			if err == nil {
+				var ok bool
+				ok, err = h.passesHaving(h.having.group, row)
+				if err == nil && !ok {
+					continue
+				}
+			}
+			if !yield(row, err) || err != nil {
+				return
+			}
+		}
+	}
+}
+
+// groupAhead loses a pending result if the next group fails.
+type groupAhead struct{ source }
+
+func (g *groupAhead) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		var pending []*s4qlpb.Value
+		for row, err := range g.source.rows(ctx) {
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			if pending != nil && !yield(pending, nil) {
+				return
+			}
+			pending = row
+		}
+		if pending != nil {
+			yield(pending, nil)
 		}
 	}
 }

@@ -267,11 +267,15 @@ type havingConditions struct {
 	constant, row, group []*expr.Bound
 }
 
-func passesHaving(conditions []*expr.Bound, row []*s4qlpb.Value) (bool, error) {
+func (a *aggregate) passesHaving(conditions []*expr.Bound, row []*s4qlpb.Value) (bool, error) {
 	for _, condition := range conditions {
 		v, err := condition.Eval(row)
 		if err != nil {
 			return false, fromExpr(err)
+		}
+		if a.bugs.groupHavingNull && len(a.group) > 0 && v.Null() {
+			// The planted bug: only a definite false rejects a group.
+			continue
 		}
 		if n, ok := v.Integer(); !ok || n == 0 {
 			return false, nil
@@ -346,7 +350,7 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 			yield(nil, err)
 			return
 		}
-		if ok, err := passesHaving(a.having.constant, nil); err != nil {
+		if ok, err := a.passesHaving(a.having.constant, nil); err != nil {
 			yield(nil, err)
 			return
 		} else if !ok {
@@ -445,7 +449,7 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 			}
 
 			out = append(out, key...)
-			ok, err := passesHaving(a.having.group, out)
+			ok, err := a.passesHaving(a.having.group, out)
 			if err != nil {
 				yield(nil, err)
 				return false
@@ -495,7 +499,7 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 					continue
 				}
 			}
-			if ok, err := passesHaving(a.having.row, row); err != nil {
+			if ok, err := a.passesHaving(a.having.row, row); err != nil {
 				yield(nil, err)
 				return
 			} else if !ok {
@@ -2029,7 +2033,21 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 			// The planted bug counts every row before filtering.
 			src = s
 		}
-		src = b.list.aggregate(src, b.how.bugs)
+		a := b.list.aggregate(src, b.how.bugs)
+		src = a
+		switch {
+		case b.how.bugs.groupHavingZero && l != nil && n == 0:
+			// The planted bug: evaluate constant HAVING before LIMIT 0.
+			if _, err := a.passesHaving(a.having.constant, nil); err != nil {
+				return nil, err
+			}
+		case b.how.bugs.groupLimitRejected && len(a.group) > 0 && l != nil && len(a.having.group) > 0:
+			// The planted bug: limit completed groups before testing HAVING.
+			src = &havingAfterLimit{aggregate: a, n: n}
+		case b.how.bugs.groupErrorFirst && len(a.group) > 0 && l == nil:
+			// The planted bug: read ahead before delivering a completed group.
+			src = &groupAhead{source: a}
+		}
 	}
 	if keys != nil {
 		var primary []int

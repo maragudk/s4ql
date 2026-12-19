@@ -922,6 +922,10 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 		return nil, subqueryRead{}, err
 	}
 	inside := build{r: b.r, how: b.how.inner()}
+	if b.how.bugs.groupScalarDraw && in.by.grouped {
+		// The planted bug: draw a direction as for a top-level query.
+		inside.how = b.how.e.reading(true)
+	}
 	if in.by.grouped || in.limit != nil && !b.how.bugs.orderIgnored {
 		// Else the planted bug orderIgnored: the access of the conditions alone, whose first row is
 		// taken.
@@ -939,7 +943,8 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 	// second of which fails it. A LIMIT of 0 reads nothing, but with the planted bug limitZeroRow,
 	// which reads its first row. The planted bug firstOfSeveral stops at the first row always.
 	stop := 2
-	if in.limit != nil && in.n < 2 || b.how.bugs.firstOfSeveral {
+	if in.limit != nil && in.n < 2 || b.how.bugs.firstOfSeveral || b.how.bugs.groupScalarFirst && in.by.grouped {
+		// The planted bug groupScalarFirst stops at the first passing group.
 		stop = 1
 	}
 	var src source = in.s
@@ -948,7 +953,7 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 		outside := *in.s
 		outside.r = b.how.outside
 		src = &outside
-	} else if in.agg != nil && b.how.aggSubOutside != nil {
+	} else if in.agg != nil && b.how.aggSubOutside != nil && (!b.how.bugs.groupScalarOutside || in.by.grouped) {
 		// The planted bug aggSubqueryOutsideTx: aggregate subqueries read committed state.
 		outside := *in.s
 		outside.r = b.how.aggSubOutside
