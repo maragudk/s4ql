@@ -875,12 +875,16 @@
 27	reached: aggregates: min tied signed zeros
 27	reached: aggregates: max tied signed zeros
 55	reached: aggregates: expression over sum
+26	reached: groups: HAVING NOT IN
 138	reached: groups: HAVING keeps all
 28	reached: groups: HAVING keeps none
 31	reached: groups: HAVING keeps some
 16	reached: groups: HAVING prevents overflow
+27	reached: groups: LIMIT 0 skips failing HAVING
 28	reached: groups: LIMIT cuts groups
+50	reached: groups: NULL HAVING comparison
 187	reached: groups: NULL key
+27	reached: groups: ORDER BY key alias
 57	reached: groups: after own writes
 8	reached: groups: ascending index backward
 10	reached: groups: ascending index forward
@@ -895,15 +899,25 @@
 14	reached: groups: error in first group
 6	reached: groups: index with primary key backward
 6	reached: groups: index with primary key forward
+27	reached: groups: key and aggregate expression
+29	reached: groups: key only
 79	reached: groups: no result
 81	reached: groups: one result
 29	reached: groups: partial ORDER BY
 43	reached: groups: partial ORDER BY index backward
 46	reached: groups: partial ORDER BY index forward
+11	reached: groups: partial ORDER BY pin and range backward
+15	reached: groups: partial ORDER BY pin and range forward
+12	reached: groups: partial ORDER BY pin backward
+13	reached: groups: partial ORDER BY pin forward
+24	reached: groups: partial ORDER BY range backward
+20	reached: groups: partial ORDER BY range forward
 15	reached: groups: partial ORDER BY sort backward
 14	reached: groups: partial ORDER BY sort forward
+28	reached: groups: point miss
 7	reached: groups: primary key backward
 7	reached: groups: primary key forward
+56	reached: groups: result alias
 17	reached: groups: scalar in DELETE ErrSubqueryRows
 4	reached: groups: scalar in DELETE ErrSubqueryRows after own writes
 14	reached: groups: scalar in DELETE one group
@@ -921,3 +935,4 @@
 21	reached: groups: sort backward
 16	reached: groups: sort forward
 51	reached: groups: sort inside a group
+28	reached: groups: text keys differing only in case

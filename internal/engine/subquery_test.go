@@ -1760,7 +1760,7 @@ func wideRule(t testing.TB, o *oracle, s stmt.Statement, err *sqlite.Error) stri
 	subs := subqueriesIn(s)
 	var wide []stmt.Term
 	for _, c := range where {
-		if q := c.Value.Subquery; q > 0 && c.Operator != stmt.OpExists && !subs[q-1].HasAggregate() {
+		if q := c.Value.Subquery; q > 0 && c.Operator != stmt.OpExists && !subs[q-1].HasAggregate() && len(subs[q-1].GroupBy) == 0 {
 			if _, columns := o.columns(t, subs[q-1].Table.Value); subs[q-1].Columns == nil && len(columns) > 1 {
 				wide = append(wide, c.Value)
 			}
@@ -1847,7 +1847,7 @@ func correlatedRule(t testing.TB, o *oracle, where []stmt.Condition, subs []stmt
 	t.Helper()
 	for _, c := range where {
 		q := c.Value.Subquery
-		if q == 0 || subs[q-1].HasAggregate() {
+		if q == 0 || subs[q-1].HasAggregate() || len(subs[q-1].GroupBy) > 0 {
 			continue
 		}
 		_, inner := o.columns(t, subs[q-1].Table.Value)

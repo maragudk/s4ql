@@ -1206,7 +1206,7 @@ func (p *pair) reachSubquery(src string, s stmt.Statement, runs [][]any, got out
 			names = append(names, c.Name)
 		}
 		// A subquery with arithmetic, whose rows decide its errors, is not counted.
-		if inner == nil || sub.HasAggregate() || sub.Columns == nil && len(inner) != 1 || slices.ContainsFunc(names, func(n stmt.Name) bool { return stmttest.ColumnOf(inner, n) < 0 }) ||
+		if inner == nil || sub.HasAggregate() || len(sub.GroupBy) > 0 || sub.Columns == nil && len(inner) != 1 || slices.ContainsFunc(names, func(n stmt.Name) bool { return stmttest.ColumnOf(inner, n) < 0 }) ||
 			stmttest.HasExpression(&stmt.Select{Where: sub.Where}) || limitArgument(sub.Limit.Parameter, bound) != "" || stmttest.WhereRule("t", inner, sub.Where, bound) != "" {
 			continue
 		}
@@ -2036,7 +2036,7 @@ func (p *pair) openRows(src string, args []any, compared outcome) string {
 	var want string
 	var wanted bool
 	st, _ := stmt.Check(src)
-	if sel, ok := st.(*stmt.Select); ok && (sel.HasAggregate() || hasAggregateSubquery(sel)) {
+	if sel, ok := st.(*stmt.Select); ok && (sel.HasAggregate() || len(sel.GroupBy) > 0 || hasAggregateSubquery(sel)) {
 		// The ordered comparison already established whether there is a row.
 		// Stepping SQLite's original text can change or overflow a sum.
 		// [pair.closeRows] checks the reopened result with [pair.listedRun].
@@ -4421,7 +4421,7 @@ func (p *pair) subqueryRefusal(src string, s stmt.Statement, args []any, o runne
 		}
 		var wide []stmt.Term
 		for _, c := range where {
-			if q := c.Value.Subquery; q > 0 && c.Operator != stmt.OpExists && !subs[q-1].HasAggregate() {
+			if q := c.Value.Subquery; q > 0 && c.Operator != stmt.OpExists && !subs[q-1].HasAggregate() && len(subs[q-1].GroupBy) == 0 {
 				if _, columns := p.columnsIn(o, subs[q-1].Table.Value); subs[q-1].Columns == nil && len(columns) > 1 {
 					wide = append(wide, c.Value)
 				}
@@ -7874,7 +7874,8 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	// One call in begins outside a transaction is a begin: one in ten for the odds of most profiles,
 	// [stmttest.Profile.Transactions] 4, and one in five for 2.
 	begins := 5 * q.Profile().Transactions / 2
-	for range n {
+	// Keep the later grouped scalars, including those after a write.
+	for range max(n, q.OpeningLen()) {
 		next := q.Next()
 		c := pick(r, next.Query, p.tx != nil, p.tx != nil && p.tx.sRows != nil, begins)
 		if next.Statements > 0 && (c == callPrepareExec || c == callPrepareExecRuns || c == callStmtExec) && r.IntN(3) != 0 {
@@ -7958,7 +7959,7 @@ func TestGenerated(t *testing.T) {
 		for k := range n {
 			generated(t, w, p.Seed(k), length, y)
 		}
-		t.Logf("%v, %v sequences of %v texts: %v", p.Name, n, length, y)
+		t.Logf("%v, %v sequences of at least %v texts: %v", p.Name, n, length, y)
 		for kind, count := range y {
 			total[kind] += count
 		}

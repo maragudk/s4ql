@@ -543,8 +543,14 @@ func (p *pair) listedOutcome(src string, c call, s stmt.Statement, args, raw []a
 				return why
 			}
 		}
+		if why := p.listedColumns(src, c, args, raw, r, o); why != "" {
+			return why
+		}
+		if _, at := stages(c); at == "rows" {
+			is.NotError(tb, stmttest.GroupLimitZero(sel, args, walk, p.y.reached))
+		}
 		p.y.reached("listed: a select of LIMIT 0")
-		return p.listedColumns(src, c, args, raw, r, o)
+		return ""
 	}
 	_, where := tableWhere(s)
 	terms := make([]stmt.Term, len(subqueriesIn(s)))
@@ -856,7 +862,7 @@ func (p *pair) listedColumns(src string, c call, args, raw []any, r outcome, o r
 	// Read metadata without stepping through an unordered aggregate.
 	first := firstStatement(src)
 	if s, err := stmt.Check(src); err == nil {
-		if sel, ok := s.(*stmt.Select); ok && (sel.HasAggregate() || hasAggregateSubquery(s)) {
+		if sel, ok := s.(*stmt.Select); ok && (sel.HasAggregate() || len(sel.GroupBy) > 0 || hasAggregateSubquery(s)) {
 			switch {
 			case !sel.Limited():
 				first = strings.TrimSuffix(first, ";") + "\nlimit 0"

@@ -453,8 +453,14 @@ func (p *pair) listedOutcome(c stmttest.Call, s stmt.Statement, args []any, a an
 		if a.err != "" || len(a.rows) > 0 || computed != nil {
 			return "a select of LIMIT 0 computes nothing and gives no row"
 		}
+		if why := p.listedColumns(c, a); why != "" {
+			return why
+		}
+		if q, ok := s.(*stmt.Select); ok && c.Query && !other {
+			is.NotError(t, stmttest.GroupLimitZero(q, args, p.walkQuery(nil), p.count))
+		}
 		p.count("listed: a select of LIMIT 0")
-		return p.listedColumns(c, a)
+		return ""
 	}
 	// The subqueries in the order of the text. The engine gives the values of its scalar subqueries,
 	// in their order, where it computed every subquery; the value of an EXISTS is the walk's.
@@ -509,7 +515,7 @@ func (p *pair) listedOutcome(c stmttest.Call, s stmt.Statement, args []any, a an
 			}
 		case len(failures) > 0 && failures[0].Kind != stmttest.ErrSubqueryRows:
 			return fmt.Sprintf("by the rules subquery %v fails first, %v", j+1, failures[0])
-		case !q.HasAggregate() && a.eval != nil && a.eval.Kind != stmttest.ErrSubqueryRows && a.eval.Span.Start >= q.Span.Start && a.eval.Span.Start < q.Span.End:
+		case !q.HasAggregate() && len(q.GroupBy) == 0 && a.eval != nil && a.eval.Kind != stmttest.ErrSubqueryRows && a.eval.Span.Start >= q.Span.Start && a.eval.Span.Start < q.Span.End:
 			// An evaluation error of the WHERE of a non-aggregate scalar subquery, which the walk does not model.
 			if why := p.justifyListed(s, args, a.eval); why != "" {
 				return why

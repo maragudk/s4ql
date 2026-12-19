@@ -84,7 +84,7 @@ func SelectListRefusals(table string, columns []TableColumn, s stmt.Statement, a
 	}
 	// Aggregate scalar subqueries: check inner result refusals, correlated names, and inner aliases in WHERE.
 	for _, q := range subs {
-		if !q.HasAggregate() {
+		if !q.HasAggregate() && len(q.GroupBy) == 0 {
 			continue
 		}
 		_, inner := columnsOf(q.Table.Value)
@@ -249,11 +249,18 @@ func operandSort(e stmt.Expression, columns []TableColumn, args []any) (string, 
 	return names[class], refusals
 }
 
-// aggregateSubqueryClass gives the bound result class of the single aggregate result expression e
-// of an aggregate scalar subquery over columns with args: class ("integer", "real", "text",
-// "blob", or "null"), anyNull when e is min/max of a NULL literal or nil parameter (which meets
-// every class), and numNull when e is arithmetic of NULL (which meets numbers only).
-func aggregateSubqueryClass(e stmt.Expression, columns []TableColumn, args []any) (class string, anyNull, numNull bool) {
+// aggregateSubqueryClass gives the class of the result of a grouped or
+// aggregate scalar subquery. A plain NULL meets every class, including
+// when returned by min or max. Arithmetic of NULL meets numbers only.
+func aggregateSubqueryClass(r stmt.ResultColumn, columns []TableColumn, args []any) (class string, anyNull, numNull bool) {
+	if r.Column.Raw != "" {
+		return ColumnClass(columns[ColumnOf(columns, r.Column)].Type), false, false
+	}
+	e := r.Value.Expression
+	if !e.Present() {
+		v := BoundValue(r.Value, args)
+		return ArgumentClass(v), v == nil, false
+	}
 	switch e.Kind {
 	case stmt.ExprCompare, stmt.ExprIsNull, stmt.ExprIn:
 		return "integer", false, false

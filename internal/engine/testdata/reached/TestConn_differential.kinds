@@ -330,12 +330,16 @@
 37	reached: aggregates: min tied signed zeros
 37	reached: aggregates: max tied signed zeros
 85	reached: aggregates: expression over sum
+23	reached: groups: HAVING NOT IN
 257	reached: groups: HAVING keeps all
 68	reached: groups: HAVING keeps none
 52	reached: groups: HAVING keeps some
 24	reached: groups: HAVING prevents overflow
+22	reached: groups: LIMIT 0 skips failing HAVING
 55	reached: groups: LIMIT cuts groups
+41	reached: groups: NULL HAVING comparison
 346	reached: groups: NULL key
+20	reached: groups: ORDER BY key alias
 153	reached: groups: after own writes
 17	reached: groups: ascending index backward
 13	reached: groups: ascending index forward
@@ -350,15 +354,25 @@
 27	reached: groups: error in first group
 12	reached: groups: index with primary key backward
 14	reached: groups: index with primary key forward
+20	reached: groups: key and aggregate expression
+23	reached: groups: key only
 173	reached: groups: no result
 162	reached: groups: one result
 54	reached: groups: partial ORDER BY
 70	reached: groups: partial ORDER BY index backward
 66	reached: groups: partial ORDER BY index forward
+14	reached: groups: partial ORDER BY pin and range backward
+14	reached: groups: partial ORDER BY pin and range forward
+11	reached: groups: partial ORDER BY pin backward
+12	reached: groups: partial ORDER BY pin forward
+15	reached: groups: partial ORDER BY range backward
+16	reached: groups: partial ORDER BY range forward
 28	reached: groups: partial ORDER BY sort backward
 27	reached: groups: partial ORDER BY sort forward
+32	reached: groups: point miss
 13	reached: groups: primary key backward
 15	reached: groups: primary key forward
+43	reached: groups: result alias
 19	reached: groups: scalar in DELETE ErrSubqueryRows
 5	reached: groups: scalar in DELETE ErrSubqueryRows after own writes
 46	reached: groups: scalar in DELETE one group
@@ -376,3 +390,4 @@
 38	reached: groups: sort backward
 28	reached: groups: sort forward
 87	reached: groups: sort inside a group
+26	reached: groups: text keys differing only in case

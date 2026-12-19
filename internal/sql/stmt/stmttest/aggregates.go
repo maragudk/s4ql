@@ -1455,9 +1455,10 @@ func CompetingSubqueryRefusal(s stmt.Statement, columnsOf func(name string) (str
 		}
 		q := subs[c.Value.Subquery-1]
 		_, inner := columnsOf(q.Table.Value)
-		hasMisuse := q.HasAggregate() && (HasAggregateIn(&q) || hasAggregateWhereAlias(&q, inner))
+		aggregate := q.HasAggregate() || len(q.GroupBy) > 0
+		hasMisuse := aggregate && (HasAggregateIn(&q) || hasAggregateWhereAlias(&q, inner))
 		isWide := false
-		if !isSelect && !q.HasAggregate() && q.Columns == nil {
+		if !isSelect && !aggregate && q.Columns == nil {
 			isWide = len(inner) > 1
 		}
 		if hasMisuse && (seenMisuse || seenWide) || isWide && seenMisuse {
@@ -1470,12 +1471,12 @@ func CompetingSubqueryRefusal(s stmt.Statement, columnsOf func(name string) (str
 }
 
 func hasAggregateWhereAlias(q *stmt.Select, inner []TableColumn) bool {
-	if !q.HasAggregate() || inner == nil {
+	if inner == nil {
 		return false
 	}
 	var aliases map[string]bool
 	for _, r := range q.Results {
-		if r.Alias != (stmt.Name{}) {
+		if r.Alias != (stmt.Name{}) && r.Value.Expression.HasAggregate() {
 			if aliases == nil {
 				aliases = map[string]bool{}
 			}
@@ -1533,7 +1534,7 @@ func correlatedAggregatePrepare(outer []TableColumn, s stmt.Statement, columnsOf
 	outerAgg := false
 	switch s := s.(type) {
 	case *stmt.Select:
-		outerAgg = s.HasAggregate()
+		outerAgg = s.HasAggregate() || len(s.GroupBy) > 0
 		if hasNestedAggregate(s.Results) {
 			return false
 		}
@@ -2199,7 +2200,7 @@ func AggregateSubqueryUsesIndex(s stmt.Statement, a Access, columns []TableColum
 	pinCount := min(len(a.Pins), len(idxCols))
 	hasRange := (a.Lower != nil || a.Upper != nil) && pinCount < len(idxCols)
 	isAggSub := func(c stmt.Condition) bool {
-		return c.Operator != stmt.OpExists && c.Value.Subquery > 0 && subs[c.Value.Subquery-1].HasAggregate()
+		return c.Operator != stmt.OpExists && c.Value.Subquery > 0 && (subs[c.Value.Subquery-1].HasAggregate() || len(subs[c.Value.Subquery-1].GroupBy) > 0)
 	}
 	otherPinOn := func(fold string) bool {
 		for _, c := range where {

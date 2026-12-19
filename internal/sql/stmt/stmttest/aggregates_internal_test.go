@@ -29,6 +29,8 @@ func TestAggregates(t *testing.T) {
 			{"select count(*) from detail group by d having sum(k)>0", false, true},
 			{"select count(*) from detail group by d having sum(k+d)>0", false, false},
 			{"select d as a from detail group by d having sum(k+a)>0", false, false},
+			{"select d as a from detail where a=1 group by d", false, false},
+			{"select count(*) as a from detail where a=1 group by d", false, true},
 			{"select count(*) from detail having sum(k+d)>0", false, true},
 			{"select count(k)+sum(d) from detail group by d", false, true},
 		} {

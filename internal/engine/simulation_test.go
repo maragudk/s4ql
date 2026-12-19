@@ -4134,7 +4134,8 @@ var simEnvironments = []simEnvironment{
 // so that the test fails when most statements no longer reach a transaction. The seeds are the same
 // in every run, so the counts are too.
 //
-// With S4QL_ENGINE_SIM_SEEDS, each cell runs that many seeds in place of its own, for breadth, and
+// With S4QL_ENGINE_SIM_SEEDS, each cell takes that sample size in place of its own.
+// The hammer cell of aggregates runs twice the sample in either case. For breadth,
 // the test checks the least numbers alone, if each cell runs as many seeds as its own at least, and
 // so those of the file among them. Under -short, the race detector, or the address sanitizer, a cell
 // runs a tenth of its seeds, one at least, the first seed of three cells of each environment runs
@@ -4174,6 +4175,11 @@ func TestSimulation(t *testing.T) {
 					n = max(n/10, 1)
 				}
 				more = more && n >= uint64(cell.seeds)
+				// A tied scan with a pinned prefix and a grouped DELETE
+				// after earlier writes can each be rare in one sample.
+				if cell.profile == stmttest.Aggregates && c.name == "hammer" {
+					n *= 2
+				}
 				for k := range n {
 					seed := cell.profile.Seed(c.first + k)
 					seeds++

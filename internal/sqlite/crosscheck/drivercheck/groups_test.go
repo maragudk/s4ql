@@ -123,6 +123,9 @@ func TestPair_groups(t *testing.T) {
 		}
 		for _, c := range []call{callExec, callQuery, callQueryRow} {
 			for _, src := range []string{
+				"select g from t group by g",
+				"select g as part, g + sum(g) as total from t group by g order by part",
+				"select g,count(*) from t group by g having g not in (2,3)",
 				"select g,count(*) from t group by g",
 				"select g,count(*) from t group by g having 1 / min(v) > 0",
 				"select k from t where k=(select max(k) from t group by g)",
@@ -137,7 +140,7 @@ func TestPair_groups(t *testing.T) {
 				}
 				s, err := stmt.Check(src)
 				is.NotError(t, err)
-				if len(got.rows) > 1 {
+				if q := s.(*stmt.Select); len(got.rows) > 1 && len(q.OrderBy) < len(q.GroupBy) {
 					wrong := got
 					wrong.direction = new(map[string]string{"forward": "backward", "backward": "forward"}[*got.direction])
 					is.True(t, p.listedOutcome(src, c, s, nil, nil, wrong, p.o) != "", src)

@@ -178,6 +178,37 @@ func TestPair_groups(t *testing.T) {
 		is.True(t, p.listedOutcome(c, s, nil, wrong, nil, false) != "")
 	})
 
+	t.Run("should count only the groups and comparisons that the query reaches", func(t *testing.T) {
+		y := tally{}
+		p := newPair(t, newInstance(t, engine.Options{}), y)
+		for _, src := range []string{
+			"create table t(k int primary key, s text) strict, without rowid",
+			"insert into t values(1, 'A')",
+			"insert into t values(2, 'a')",
+			"insert into t values(3, null)",
+		} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
+		}
+		for _, tc := range []struct {
+			src                           string
+			pairs, nulls, misses, skipped int
+		}{
+			{"select s from t group by s order by s limit 2", 0, 0, 0, 0},
+			{"select s from t group by s having s = 'other'", 0, 1, 0, 0},
+			{"select s as part from t group by s order by part", 1, 1, 0, 0},
+			{"select s from t where k=1 and s='other' group by s", 1, 1, 0, 0},
+			{"select s from t where k=4 group by s", 1, 1, 1, 0},
+			{"select s from t group by s having 1 = 0 order by s limit 0", 1, 1, 1, 0},
+			{"select s from t group by s having 1 / (2 - 2) = 0 order by s limit 0", 1, 1, 1, 1},
+		} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: tc.src, Supported: true, Query: true}), tc.src)
+			is.Equal(t, tc.pairs, y["reached: groups: text keys differing only in case"], tc.src)
+			is.Equal(t, tc.nulls, y["reached: groups: NULL HAVING comparison"], tc.src)
+			is.Equal(t, tc.misses, y["reached: groups: point miss"], tc.src)
+			is.Equal(t, tc.skipped, y["reached: groups: LIMIT 0 skips failing HAVING"], tc.src)
+		}
+	})
+
 	t.Run("should compare rows before the first error in each direction", func(t *testing.T) {
 		p := newPair(t, newInstance(t, engine.Options{}), tally{})
 		for _, src := range []string{"create table t(k int primary key,g int,v int) strict, without rowid", "create index ix on t(g desc)", "insert into t values(1,1,1)", "insert into t values(2,2,0)"} {
@@ -186,6 +217,9 @@ func TestPair_groups(t *testing.T) {
 		for _, back := range []bool{false, true} {
 			p.i.e.SetPath(engine.Path{Backward: back, Forward: !back})
 			for _, src := range []string{
+				"select g from t group by g",
+				"select g as part, g + sum(g) as total from t group by g order by part",
+				"select g,count(*) from t group by g having g not in (2,3)",
 				"select g,count(*) from t group by g",
 				"select g,count(*) from t group by g having 1 / min(v) > 0",
 				"select k from t where k=(select max(k) from t group by g)",

@@ -2510,6 +2510,12 @@ func integer(a any) (int64, bool) {
 	return 0, false
 }
 
+// OpeningLen gives the number of calls left in the opening of a sequence.
+// A run can use it to include every query aimed at the opening's rows.
+func (q *Sequence) OpeningLen() int {
+	return len(q.aggregateCalls)
+}
+
 // Next call of the sequence. Its arguments are those of its parameters, and [Sequence.around]
 // changes them for one call in [Profile.Around][0] of a statement with a parameter and for one in
 // [Profile.Around][1] of a statement without one.

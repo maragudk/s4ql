@@ -183,3 +183,53 @@ The Codex reviewer found an empty grouped scalar that counted as a single group.
 ### Future work
 
 Before step 6, require a group with both signs of zero from an expression and plant the fault that separates them. The open item is in `/docs/todo/aggregates.md`.
+
+## Step 5: Draw bounds and pins and distinguish NULL in HAVING
+
+**Author:** group-by-workload
+
+### Prompt Context
+
+**Verbatim prompt:** “Do not rename the Rex session. Read the brief at /private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-group-by-workload-3/brief.md and carry it out. You are in a linked git worktree: git add and git commit write to the main checkout's .git directory, which your sandbox blocks, so run them with escalated permissions.”
+
+**Interpretation:** Widen the grouped workload after three faults survived the second review. Resolve the type of a grouped scalar from its selected result, then check five faults in separate overlays.
+
+**Inferred intent:** The short differential run should catch a wrong group, filter or scan direction before the tests check coverage.
+
+### What I did
+
+In `/internal/sql/stmt/stmttest/groups.go` I drew pins and ranges along each physical key and filters on a column with no leading index. I added pairs of text keys that differ only in case, blobs with and without a trailing zero, and two spellings of the same REAL. The queries include a key by itself, an alias in ORDER BY, a key added to a sum, a missing primary key, nullable comparisons, NOT IN and LIMIT 0 before a failing constant HAVING. I set 15 new floors at a third of each of the four counts.
+
+### Why
+
+A bound on j must disappear when the scan pins j and visits g. A NULL result of a comparison must exclude the group. Counting only the HAVING terms in the query would miss the difference between a false comparison and one that actually gave NULL. The oracle asks SQLite for that distinction and checks a folded rank for case pairs that both reach the result.
+
+### What worked
+
+I ran `go test -overlay ~/scratch/s4ql/group-by-workload/NAME.json -count=1 -run '^TestDifferential$' ./internal/engine/ -sequences 40` for five overlays. Keeping the bounds lost `8,null,4` on seed 435. Seed 211 returned an extra NULL group when NULL passed HAVING, lost A under case folding and combined the sums of x'ff00' and x'ff' when the comparison ignored trailing zeros. Skipping reversal after a pin failed the access comparison on seed 339.
+
+The nightly differential and simulation passed. The [22 planted bugs](../../internal/engine/README.md#results) each met both requirements in 1,000 seeds, with 10,222 clean replays. The full engine, SQL and crosscheck suites, 50 race-enabled repetitions of focused tests, build, vet, lint and browser check passed.
+
+### What didn't work
+
+`S4QL_RECOUNT=1 go test -count=1 -run '^(TestDifferential|TestConn_differential|TestSimulation|TestPair_groups)$' -timeout 40m ./internal/engine/` gave `the runs reach "reached: groups: LIMIT cuts groups" 45 times in all, and testdata/reached/TestDifferential.kinds requires 46 of them`. I added a descending order with LIMIT 2 on the alias. Simulation then gave `no run reaches "groups: partial ORDER BY pin forward", which is required, three times`. Adding idle seeds missed both that case and the grouped scalar DELETE error after writes. Doubling the hammer aggregate sample reached them four and five times.
+
+In `/internal/sqlite/crosscheck`, `S4QL_RECOUNT=1 go test -count=1 -run '^(TestGenerated|TestPair_groups)$' -timeout 20m ./drivercheck/` gave `no run reaches "reached: groups: scalar in DELETE one group after own writes", which is required, three times`. The driver now finishes the shuffled opening when it exceeds 48 calls.
+
+### What I learned
+
+An integer literal in a REAL column is a refusal under the exact type rules. I tested that separately from equal REAL values. A literal zero divisor is also a static refusal. `go test -count=1 -run '^TestPair_groups$' ./internal/engine/` gave `s4ql: not supported: division by zero (at offset 38)`. The LIMIT test uses `1 / (2 - 2)` so that evaluating the HAVING term causes the error.
+
+### What was tricky
+
+A grouped scalar has a result list even when the query calls no aggregate. Reading column zero in that case assigned the integer type of k to a selected text key. The checks now resolve the actual result and distinguish an unqualified key, a plain term and an expression.
+
+### What warrants review
+
+The Codex reviewer found two cases. `go test -count=1 -run '^TestAggregates$/should_resolve' ./internal/sql/stmt/stmttest/` gave `Expected "false", but got "true" (type bool)` for a plain key alias in WHERE. I now check whether the alias refers to an aggregate. `go test -count=1 -run '^TestArithmeticRefusals$' ./internal/sql/stmt/stmttest/` gave `panic: runtime error: index out of range [0] with length 0` for a grouped literal. Plain terms now use their bound values.
+
+The affected tests of race shard 1 took 92.78 seconds locally against 91.19 before. The generated driver check took 70.98 against 67.66 with the same long run active in both measurements.
+
+### Future work
+
+The signed-zero fault still needs grouping expressions as recorded in `/docs/todo/aggregates.md`.

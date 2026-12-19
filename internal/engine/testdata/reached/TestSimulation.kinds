@@ -424,12 +424,16 @@
 2	aggregates: min tied signed zeros
 3	aggregates: max tied signed zeros
 57	aggregates: expression over sum
+6	groups: HAVING NOT IN
 57	groups: HAVING keeps all
 15	groups: HAVING keeps none
 11	groups: HAVING keeps some
 5	groups: HAVING prevents overflow
+10	groups: LIMIT 0 skips failing HAVING
 13	groups: LIMIT cuts groups
+12	groups: NULL HAVING comparison
 73	groups: NULL key
+8	groups: ORDER BY key alias
 17	groups: after own writes
 2	groups: ascending index backward
 1	groups: ascending index forward
@@ -444,15 +448,25 @@
 9	groups: error in first group
 3	groups: index with primary key backward
 2	groups: index with primary key forward
+6	groups: key and aggregate expression
+9	groups: key only
 28	groups: no result
 34	groups: one result
 11	groups: partial ORDER BY
 10	groups: partial ORDER BY index backward
 12	groups: partial ORDER BY index forward
+4	groups: partial ORDER BY pin and range backward
+2	groups: partial ORDER BY pin and range forward
+2	groups: partial ORDER BY pin backward
+1	groups: partial ORDER BY pin forward
+4	groups: partial ORDER BY range backward
+4	groups: partial ORDER BY range forward
 11	groups: partial ORDER BY sort backward
 9	groups: partial ORDER BY sort forward
+11	groups: point miss
 3	groups: primary key backward
 3	groups: primary key forward
+16	groups: result alias
 8	groups: scalar in DELETE ErrSubqueryRows
 2	groups: scalar in DELETE ErrSubqueryRows after own writes
 12	groups: scalar in DELETE one group
@@ -470,3 +484,4 @@
 11	groups: sort backward
 15	groups: sort forward
 13	groups: sort inside a group
+8	groups: text keys differing only in case

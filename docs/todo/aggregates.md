@@ -112,7 +112,9 @@ Built on 2026-12-18. For example, `select g, sum(i) from t group by g having cou
 
 ### Step 5: Generated checks of grouping (2026-12-19)
 
-The [generated checks](generated-workload.md#group-by-and-having-2026-12-19) cover shared NULL keys, ties under a partial ORDER BY, and accesses that read at most one row. They ask SQLite to rank groups in the drawn order and compute each group separately in forward input order. They compare every row before an error. A grouped scalar stops at its second passing group, even for `select g from batches group by g`.
+The [generated checks](generated-workload.md#group-by-and-having-2026-12-19) ask SQLite to rank groups in the drawn order and compute each group separately in forward input order. They compare every row before an error. With `where j >= 1 group by g, j order by j desc`, the bound applies to `j`. After the scan pins each `j`, it must still visit the group with NULL in `g`. A separate check requires a `having` comparison that gives NULL for a group and thus discards it.
+
+A grouped scalar stops at its second passing group, even for `select g from batches group by g`. The checks take its type from the selected key. For example, `select s from batches group by s` gives text, so comparing its result with the integer primary key `k` must fail.
 
 In a SELECT, a wide scalar stops name resolution before deferred refusals or competing errors. An earlier correlated result in an ungrouped aggregate subquery can fail as soon as its WHERE reaches an aggregate. With GROUP BY, name resolution continues. The checks also distinguish calls in the select list or HAVING that belong to the outer query from calls with a local argument. For a write, competing subquery errors precede deferred name refusals.
 

@@ -110,11 +110,15 @@ The four checks ask SQLite to rank groups in [s4ql's order](../roadmap.md#order-
 
 The engine and driver checks also cover competing errors during preparation. In a `select`, a scalar `select *` of several columns stops name resolution at its comparison. In an earlier ungrouped aggregate subquery, the first aggregate in `where` can expose a correlated result first. A grouped subquery continues to resolve names, so a missing column can win. In an `update` or `delete`, competing subquery errors precede deferred name refusals.
 
-All four checks require 39 kinds of grouped results. One counts a returned group of several rows whose key contains NULL. Four count ties on the explicit terms of a partial `order by`, separately for an index and a cache sort, each forward and backward. These counts require a successful comparison.
+All four checks require 54 kinds of grouped results. Each kind counts only after a successful comparison. For a partial `order by`, two returned groups must tie on the explicit terms. The checks count each direction separately for an index and a cache sort, and for scans with a range alone, an equality pin alone, or both.
+
+The checks require two distinct text groups whose keys differ only in case, a `having` comparison that gives NULL for a group, and a `not in` list in `having`. They also require a query that returns just the key, an expression such as `g + sum(g)`, a result alias, and several groups ordered by a key alias. A point lookup must miss without another filter, and `limit 0` must skip a constant `having` that would divide by zero.
 
 The three checks with transactions also require seven kinds after writes in the same transaction. The simulation combines the grouped results of the default and hammer environments in `all/aggregates`. This lets it require a result seen only once or twice in each environment. Only the environment totals count toward the overall floor.
 
-The aggregate samples now hold 320 sequences in `TestDifferential`, 460 in `TestConn_differential`, 600 in `TestGenerated`, and 100 seeds each in default and hammer. The extra sequences keep the previous floors for ungrouped counts, maxima that ignore NULL, last-row winners of `min` or `max`, and grouped scalars that fail after earlier writes in the transaction.
+The aggregate samples hold 320 sequences in `TestDifferential`, 460 in `TestConn_differential`, and 600 in `TestGenerated`. The driver runs at least 48 calls per sequence and finishes the opening when it runs longer. This keeps grouped scalars late in the shuffle, including those that fail after earlier writes in the transaction.
+
+`TestSimulation` runs 100 seeds of `aggregates` in default and 200 in hammer. Hammer doubles the sample after any override or reduction, so `S4QL_ENGINE_SIM_SEEDS=100` also gives it 200. This keeps two rare cases in the checks, a tie on a pinned prefix and a grouped scalar in a `delete` after earlier writes.
 
 ## Open
 

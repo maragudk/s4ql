@@ -188,7 +188,9 @@ func CorrelatedRefusal(where []stmt.Condition, subs []stmt.Select, columnsOf fun
 			}
 		}
 		for _, ob := range sub.OrderBy {
-			names = append(names, ob.Name)
+			if ob.Result == 0 {
+				names = append(names, ob.Name)
+			}
 		}
 		for _, n := range names {
 			if ColumnOf(inner, n) < 0 && (first == nil || n.Offset < first.Offset) {
@@ -294,9 +296,10 @@ func whereRefusals(name string, columns []TableColumn, where []stmt.Condition, s
 			if len(innerColumns) == 0 {
 				continue
 			}
-			if q.HasAggregate() {
-				res := q.Results[0].Value.Expression
-				if slices.ContainsFunc(expressionNames(res), func(n stmt.Name) bool { return ColumnOf(innerColumns, n) < 0 }) {
+			if q.HasAggregate() || len(q.GroupBy) > 0 {
+				res := q.Results[0]
+				if res.Column.Raw != "" && ColumnOf(innerColumns, res.Column) < 0 ||
+					slices.ContainsFunc(expressionNames(res.Value.Expression), func(n stmt.Name) bool { return ColumnOf(innerColumns, n) < 0 }) {
 					continue
 				}
 				if r := listRefusals(q.Results, innerColumns, args); len(r) > 0 {
