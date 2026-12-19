@@ -2663,7 +2663,11 @@ func (b build) reach(ctx context.Context, s *scan, conditions []condition) error
 	if err != nil {
 		return err
 	}
-	if a.order != delivered {
+	if b.order.grouped {
+		if b.how.backward {
+			b.order.reverseGroups(s.table, &a)
+		}
+	} else if a.order != delivered {
 		a.backward = b.how.backward
 	}
 	s.access = a

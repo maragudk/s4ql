@@ -605,6 +605,11 @@ type IndexScan struct {
 	// Backward gives the rows in the reverse of the order of the key. For a scan with Order, it turns
 	// the order of the rows that are equal in every column of Order: see there.
 	Backward bool
+	// ReverseFrom and ReverseTo reverse just the key columns in the
+	// half-open interval [ReverseFrom, ReverseTo). The prefix stays
+	// forward, and so do rows tied on all the reversed columns. This
+	// cannot be combined with Backward or Order.
+	ReverseFrom, ReverseTo int
 	// Order, if it is not empty, makes the cache sort the rows of the scan: by the value of the first
 	// column of Order, and among rows that are equal in it by the next, each ascending, or descending
 	// if it says so, as SQLite orders the values of a column: NULL before every value ascending, and
@@ -642,6 +647,10 @@ func (t *table) checkScan(key []KeyColumn, scan IndexScan, limit int) error {
 			return err
 		}
 	}
+	if scan.ReverseFrom < 0 || scan.ReverseFrom > scan.ReverseTo || scan.ReverseTo > len(key) ||
+		scan.ReverseTo != 0 && (scan.Backward || len(scan.Order) != 0) {
+		return invalidf("invalid reversed columns [%v,%v) of a scan of the table %q", scan.ReverseFrom, scan.ReverseTo, t.name)
+	}
 	if len(scan.Order) > len(t.columns) {
 		return invalidf("a scan in the order of %v columns of the table %q, which has %v", len(scan.Order), t.name, len(t.columns))
 	}
@@ -665,6 +674,13 @@ func scanConditions(names []string, key []KeyColumn, scan IndexScan, bugs bugs) 
 		scan.Lower, scan.Upper = scan.Upper, scan.Lower
 	}
 	for i, v := range scan.Equal {
+		if scan.ReverseTo != 0 {
+			// One scan can seek many prefixes. Bind NULL too, so the
+			// statement cache needs one entry for all their NULL patterns.
+			args = append(args, v)
+			conditions = append(conditions, fmt.Sprint(names[i], " is ?", len(args)))
+			continue
+		}
 		if v.WhichKind() == s4qlpb.Value_Null_case {
 			conditions = append(conditions, names[i]+" is null")
 			continue
@@ -711,6 +727,24 @@ func (t *table) scanFrom(ix *index, scan IndexScan, bugs bugs) (from string, arg
 	return from, args, key, names
 }
 
+// prefix returns the end of a key prefix to enumerate separately, or
+// zero for a single scan. Reversing the middle of a key in one statement
+// makes SQLite sort every row tied on the forward prefix. Instead, visit
+// each distinct prefix forward and pin it for a backward scan of the
+// groups under it. Each sort then holds at most one group. For wide
+// keys, visit at most [maxOrderedTerms] columns at a time until the
+// remaining sort fits in one group or SQLite can match the order.
+func (scan IndexScan) prefix(width int) int {
+	start := len(scan.Equal)
+	if start < scan.ReverseFrom {
+		return min(scan.ReverseFrom, start+maxOrderedTerms)
+	}
+	if start < scan.ReverseTo && width-start > maxOrderedTerms {
+		return min(scan.ReverseTo, start+maxOrderedTerms)
+	}
+	return 0
+}
+
 // scanSQL is the statement of a scan of the table by its index ix, or by its primary key if ix is
 // nil, which [table.checkScan] has accepted, with the arguments of its parameters, whether SQLite
 // sorts its rows, and with the planted bugs of [scanConditions]. It fails as [table.checkIndexed]
@@ -725,6 +759,10 @@ func (t *table) scanFrom(ix *index, scan IndexScan, bugs bugs) (from string, arg
 // SQLite reads the index, so it sorts nothing: unless those columns are more than
 // [maxOrderedTerms], and it then reads the same rows and sorts them.
 //
+// With reversed groups it orders the unpinned grouping columns backward
+// and the rest of the key forward. Where [IndexScan.prefix] calls for a
+// separate scan of distinct prefixes, this gives that statement first.
+//
 // A scan with Order orders by the terms of [table.sortTerms] instead, which SQLite sorts by,
 // whatever the index.
 func (t *table) scanSQL(ix *index, scan IndexScan, bugs bugs) (string, []any, bool, error) {
@@ -732,16 +770,22 @@ func (t *table) scanSQL(ix *index, scan IndexScan, bugs bugs) (string, []any, bo
 		return "", nil, false, err
 	}
 	from, args, key, names := t.scanFrom(ix, scan, bugs)
-	sql := fmt.Sprint("select ", t.sortColumns(scan), " ", from)
+	columns, end := t.sortColumns(scan), len(key)
+	if prefix := scan.prefix(end); prefix != 0 {
+		end = prefix
+		columns = "distinct " + strings.Join(names[len(scan.Equal):end], ", ")
+	}
+	sql := fmt.Sprint("select ", columns, " ", from)
 	var order []string
-	for i := len(scan.Equal); i < len(key); i++ {
+	for i := len(scan.Equal); i < end; i++ {
 		term := names[i]
-		if key[i].Descending != scan.Backward {
+		reverse := scan.Backward || scan.ReverseFrom <= i && i < scan.ReverseTo
+		if key[i].Descending != reverse {
 			term += " desc"
 		}
 		order = append(order, term)
 	}
-	sorts := len(order) > maxOrderedTerms
+	sorts := len(order) > maxOrderedTerms || len(scan.Equal) < scan.ReverseTo && scan.ReverseTo < end
 	if len(scan.Order) > 0 {
 		order, sorts = t.sortTerms(scan), true
 	}
@@ -833,9 +877,8 @@ func (t *table) countSQL(ix *index, scan IndexScan, bugs bugs) (string, []any) {
 // [runtime.Goexit] in the loop over the scan unwinds through it: a statement that stays stepped
 // would hold its transaction's snapshot and locks, and the connection could not close.
 //
-// SQLite stops the first step of the scan once ctx has ended, as [conn.step] says, and the sequence
-// then ends with the error of ctx. The steps after the first each read one row, from the index or
-// from the sort, and run to their end.
+// SQLite can stop the first step of the scan once ctx has ended, as [conn.step] says.
+// With reversed groups any step can start a sort, so each step can stop for ctx.
 func (c *conn) scanIndex(ctx context.Context, t *table, ix *index, scan IndexScan, read *int64) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
 		sql, args, sorting, err := t.scanSQL(ix, scan, c.bugs)
@@ -843,6 +886,36 @@ func (c *conn) scanIndex(ctx context.Context, t *table, ix *index, scan IndexSca
 			yield(nil, err)
 			return
 		}
+		if scan.ReverseTo != 0 {
+			if end := scan.prefix(len(t.scanKey(ix, c.bugs))); end != 0 {
+				for prefix, err := range c.scanRows(ctx, sql, args, end-len(scan.Equal), false, true, nil) {
+					if err != nil {
+						yield(nil, err)
+						return
+					}
+					// The prefix already satisfies both bounds on the first
+					// unpinned column. Carry only the equalities into the seek.
+					part := scan
+					part.Equal = slices.Concat(scan.Equal, prefix)
+					part.Lower, part.Upper = Bound{}, Bound{}
+					for row, err := range c.scanIndex(ctx, t, ix, part, read) {
+						if !yield(row, err) || err != nil {
+							return
+						}
+					}
+				}
+				return
+			}
+		}
+		c.scanRows(ctx, sql, args, len(t.columns), sorting, scan.ReverseTo != 0, read)(yield)
+	}
+}
+
+// scanRows steps a scan or its distinct prefixes. For a block sort,
+// any step may build the next block and need the larger length limit.
+// Advancing to the next distinct prefix can also read many rows.
+func (c *conn) scanRows(ctx context.Context, sql string, args []any, columns int, sorting, interruptible bool, read *int64) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
 		s, err := c.prepare(sql)
 		if err != nil {
 			yield(nil, err)
@@ -863,7 +936,7 @@ func (c *conn) scanIndex(ctx context.Context, t *table, ix *index, scan IndexSca
 		for {
 			var ok bool
 			var err error
-			if first {
+			if first || interruptible {
 				ok, err = c.step(ctx, s, sorting)
 				first = false
 			} else {
@@ -886,7 +959,7 @@ func (c *conn) scanIndex(ctx context.Context, t *table, ix *index, scan IndexSca
 			if read != nil {
 				*read++
 			}
-			row, err := readRow(s, 0, len(t.columns))
+			row, err := readRow(s, 0, columns)
 			if err != nil {
 				_ = c.rest(sql, s)
 				s = nil
@@ -900,9 +973,8 @@ func (c *conn) scanIndex(ctx context.Context, t *table, ix *index, scan IndexSca
 	}
 }
 
-// step the statement s of a scan for the first time, and report whether it has a row. It is the step
-// that reads the most: SQLite reads and sorts every row of the scan in it if the scan is sorting,
-// with Order, or if its key has more than [maxOrderedTerms] columns that the scan does not pin. So SQLite stops it
+// step a scan that may read many rows in one step and report whether it has a row.
+// This includes the first step of a full sort and any step of a block sort. SQLite stops it
 // once ctx has ended, with [sqlite.Stmt.StepContext], and it then fails with the error of ctx. The
 // statement only reads, so the transaction of the connection and its writes stay: SQLite rolls
 // nothing back for a read that it stops.
@@ -975,6 +1047,10 @@ func scanned(t *table, scan IndexScan, limit int, bugs bugs) (*index, error) {
 // of Order that the table does not have, and [ErrTooBig] for a text or a blob that is longer than
 // SQLite takes.
 //
+// A scan with ReverseTo reverses the specified part of the key. It may
+// first visit distinct prefixes, then scan under each one, sorting the
+// rows tied on the reversed terms one group at a time.
+//
 // A scan with Order gives the same rows in the order of the columns of Order: see
 // [IndexScan.Order]. SQLite sorts them, in one sort of every row within the bounds, which it reads
 // before it gives the first, whatever the index: [table.sortTerms] writes the statement so. The
@@ -996,7 +1072,9 @@ func (r *ReadTx) ScanIndex(ctx context.Context, name string, scan IndexScan) ite
 // ScanPlan is the statement that [ReadTx.ScanIndex] runs for the scan, and SQLite's plan for it on
 // the connection of the transaction: the details of the rows of "explain query plan", in their
 // order. It fails as ScanIndex does. It reads no row, and is for tests, which check with it that the
-// cache searches exactly the index and the bounds of the scan.
+// cache searches exactly the index and the bounds of the scan. For a scan
+// that visits distinct prefixes first, it gives the plan of that first
+// statement. Pin a prefix with Equal to see the plan under it.
 func (r *ReadTx) ScanPlan(ctx context.Context, name string, scan IndexScan) (string, []string, error) {
 	const operation = "scan"
 	if err := r.check(ctx, operation); err != nil {
@@ -1032,7 +1110,10 @@ func (r *ReadTx) ScanPlan(ctx context.Context, name string, scan IndexScan) (str
 // find them. The two are the same while SQLite seeks every bound of a scan, which the statement of
 // [table.scanSQL] is written for and which the tests check with SQLite's plan of it.
 //
-// A scan whose key has more than 63 columns that the scan does not pin is the exception: SQLite
+// For reversed groups it counts rows given by the scan, excluding distinct
+// prefixes and any rows SQLite read ahead to sort within a group.
+//
+// For a plain scan whose key has more than 63 columns that the scan does not pin, SQLite
 // sorts its rows, as [table.scanSQL] says, and reads every row within the bounds of the scan
 // before it gives the first. A loop over such a scan that stops early has made SQLite read them
 // all, and RowsRead counts only the rows that the loop stepped to.

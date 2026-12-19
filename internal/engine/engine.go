@@ -165,6 +165,17 @@ func (e *Engine) reading(query bool) reading {
 	return how
 }
 
+// queryReading draws for groups just as for ordinary rows. A single
+// ungrouped aggregate always reads forward, even under a forced path.
+func (e *Engine) queryReading(q *Query) reading {
+	if a := q.aggregate(); a != nil && len(a.GroupBy) == 0 && !e.bugs.countBackward {
+		how := e.reading(false)
+		how.backward = false
+		return how
+	}
+	return e.reading(true)
+}
+
 // Result of a statement, for SQLite's count of changes, which sqlite3_changes gives after the
 // statement.
 type Result struct {
@@ -876,10 +887,7 @@ func (c *Conn) query(ctx context.Context, r *report, q *Query, args []*s4qlpb.Va
 			r.end(ctx, err)
 		}
 	}()
-	how := c.e.reading(!q.aggregates() || c.e.bugs.countBackward)
-	if q.aggregates() && !c.e.bugs.countBackward {
-		how.backward = false
-	}
+	how := c.e.queryReading(q)
 	src, err := buildQuery(ctx, c.e.bugs.reader(tx), q, args, c.e.db.lengthLimit(), r.moment.env(), how)
 	if err != nil {
 		return nil, err

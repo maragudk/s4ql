@@ -472,11 +472,11 @@ func queryOf(s *stmt.Select) *Query {
 	return &Query{Root: &Project{Source: source, Star: s.Columns == nil, Columns: s.Columns}}
 }
 
-// aggregates reports whether the query computes an aggregate.
-func (q *Query) aggregates() bool {
+// aggregate of the query, or nil for a plain select.
+func (q *Query) aggregate() *Aggregate {
 	p, ok := q.Root.(*Project)
 	if !ok {
-		return false
+		return nil
 	}
 	n := p.Source
 	if l, ok := n.(*Limit); ok {
@@ -485,8 +485,8 @@ func (q *Query) aggregates() bool {
 	if o, ok := n.(*Order); ok {
 		n = o.Source
 	}
-	_, ok = n.(*Aggregate)
-	return ok
+	a, _ := n.(*Aggregate)
+	return a
 }
 
 // collectAggregates gathers the distinct outermost [stmt.ExprAggregate] terms of results in the

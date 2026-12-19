@@ -67,13 +67,13 @@ const (
 	// [Engine.order] draws it. Through [Conn.Exec], which gives no rows, the draw is made and the
 	// statement has none. A statement that draws none, an update or a delete without RETURNING, or a
 	// statement whose path the tests force, has none, and so has a statement without the attribute
-	// [attrAccess], such as an insert with RETURNING, and a query whose access delivers the order of
-	// its ORDER BY, for which the draw decides nothing.
+	// [attrAccess], such as an insert with RETURNING. A query whose access
+	// delivers its order omits the draw except with GROUP BY, where even
+	// a delivered key can turn the unspecified grouping terms.
 	attrDirection = "statement.direction"
-	// attrOrder is how the rows of a query with ORDER BY came in its order, as [ordering] says:
-	// delivered, by the key of its access, with no sort, or sorted, by the storage, which then read
-	// every row of the access before the first. A statement without ORDER BY has none, and so has a
-	// query without the attribute [attrAccess].
+	// attrOrder reports whether the key delivered the requested order
+	// of rows or groups, or the storage sorted the whole access first.
+	// A delivered order of groups can still sort within each group.
 	attrOrder = "statement.order"
 	// attrRowsRead is the number of rows that the statement read from the cache, whether or not its
 	// conditions held for them: by its scan or its get, by its subqueries, and, for an update, also
@@ -226,9 +226,9 @@ type report struct {
 	// direction is the direction that the engine drew for a query, forward or backward, or empty for a
 	// statement that drew none.
 	direction string
-	// order is how the rows of a query with ORDER BY came in its order, delivered or sorted, or empty
-	// for a statement without ORDER BY.
-	order string
+	// order is how the rows or groups came in order, as [attrOrder] says.
+	order   string
+	grouped bool
 	// subqueries is the number of subqueries, scalar or of EXISTS, of the statement, and read what each read, once
 	// they are computed.
 	subqueries int
@@ -269,6 +269,7 @@ func (r *report) of(s stmt.Statement) {
 		r.kind, r.table, r.subqueries = "delete", s.Table.Value, len(s.Subqueries)
 	case *stmt.Select:
 		r.kind, r.table, r.subqueries = "select", s.Table.Value, len(s.Subqueries)
+		r.grouped = len(s.GroupBy) > 0
 	}
 }
 
@@ -447,7 +448,7 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	if r.index != "" {
 		attrs = append(attrs, slog.String(attrIndex, r.index))
 	}
-	if r.access != "" && r.direction != "" && r.order != "delivered" {
+	if r.access != "" && r.direction != "" && (r.grouped || r.order != "delivered") {
 		attrs = append(attrs, slog.String(attrDirection, r.direction))
 	}
 	if r.access != "" && r.order != "" {

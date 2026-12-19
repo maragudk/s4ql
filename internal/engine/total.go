@@ -36,16 +36,12 @@ func totalOrder(t *s4qlpb.CreateTable, by []core.KeyColumn, l *Limit) error {
 	if l == nil {
 		return nil
 	}
+	if holdsPrimaryKey(t, by) {
+		return nil
+	}
 	var key []string
-	total := true
 	for _, position := range t.GetPrimaryKey() {
 		key = append(key, t.GetColumns()[position].GetName())
-		if !slices.ContainsFunc(by, func(c core.KeyColumn) bool { return c.Position == int(position) }) {
-			total = false
-		}
-	}
-	if total {
-		return nil
 	}
 	named := strings.Join(key, ", ")
 	if len(key) > 1 {
@@ -57,6 +53,15 @@ func totalOrder(t *s4qlpb.CreateTable, by []core.KeyColumn, l *Limit) error {
 	}
 	return &stmt.NotSupportedError{Offset: l.Offset,
 		What: fmt.Sprintf("LIMIT under an ORDER BY that can tie; add the columns of a unique key of %v to the ORDER BY, such as its primary key %v", t.GetTable(), named)}
+}
+
+func holdsPrimaryKey(t *s4qlpb.CreateTable, by []core.KeyColumn) bool {
+	for _, position := range t.GetPrimaryKey() {
+		if !slices.ContainsFunc(by, func(c core.KeyColumn) bool { return c.Position == int(position) }) {
+			return false
+		}
+	}
+	return true
 }
 
 // total refuses the first subquery, in the order of the text, whose LIMIT is not under a total order,
@@ -122,4 +127,29 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 		return b.refusedNames()
 	}
 	return nil
+}
+
+// reverseGroups turns all omitted terms together. The explicit terms
+// and the order of the inputs within a group stay as in a forward scan.
+func (o orderBy) reverseGroups(t *s4qlpb.CreateTable, a *access) {
+	if o.explicit == len(o.columns) || a.atMostOne(t) {
+		return
+	}
+	if a.order == sorted {
+		a.by = slices.Clone(a.by)
+		for i := o.explicit; i < len(a.by); i++ {
+			a.by[i].Descending = !a.by[i].Descending
+		}
+		return
+	}
+	if len(a.equal) >= len(o.columns) {
+		return
+	}
+	// A group holding the primary key has at most one row. With
+	// no varying explicit terms the whole scan can run backward.
+	if o.explicit <= len(a.equal) && holdsPrimaryKey(t, o.columns) {
+		a.backward = true
+		return
+	}
+	a.reverseFrom, a.reverseTo = o.explicit, len(o.columns)
 }

@@ -186,9 +186,10 @@ type Access struct {
 	// Backward reports whether the scan gives its rows in the reverse of the order of its key, and,
 	// for an access that is Sorted, its rows that tie in the reverse of the order of the primary key.
 	Backward bool
-	// Delivered reports whether the statement has an ORDER BY whose order the key of the access
-	// delivers, in the direction of Backward, so that nothing sorts, and Sorted whether it has one
-	// whose rows the storage sorts, by the columns By. A statement without ORDER BY has neither.
+	// ReverseFrom and ReverseTo turn part of the key, as in [core.IndexScan].
+	ReverseFrom, ReverseTo int
+	// Delivered reports whether the key gives the requested order of
+	// rows or groups. Sorted means the storage sorts by the columns By.
 	Delivered, Sorted bool
 	By                []core.KeyColumn
 }
@@ -244,13 +245,13 @@ func (a Access) scanString() string {
 // storage.
 func (a Access) Scan() core.IndexScan {
 	return core.IndexScan{Index: a.Index, Equal: a.Equal, Lower: core.Bound{Value: a.Lower, Open: a.LowerOpen},
-		Upper: core.Bound{Value: a.Upper, Open: a.UpperOpen}, Backward: a.Backward, Order: a.By}
+		Upper: core.Bound{Value: a.Upper, Open: a.UpperOpen}, Backward: a.Backward, Order: a.By, ReverseFrom: a.ReverseFrom, ReverseTo: a.ReverseTo}
 }
 
 func exported(a access) Access {
 	return Access{None: a.none, Point: a.point, Full: a.full(), Index: a.index, Equal: a.equal,
 		Lower: a.lower.value, Upper: a.upper.value, LowerOpen: a.lower.open, UpperOpen: a.upper.open, Backward: a.backward,
-		Delivered: a.order == delivered, Sorted: a.order == sorted, By: a.by}
+		Delivered: a.order == delivered, Sorted: a.order == sorted, By: a.by, ReverseFrom: a.reverseFrom, ReverseTo: a.reverseTo}
 }
 
 // ChooseAccess is [chooseAccess] for conditions on the columns at the positions, each with its

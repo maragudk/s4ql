@@ -2402,32 +2402,113 @@ func TestEngine_groupByErrors(t *testing.T) {
 }
 
 func TestEngine_groupByOrder(t *testing.T) {
-	d := newDuo(t, 0, "create table t (k int primary key,g int,r real) strict, without rowid",
-		"create index dg on t (g desc)")
-	for k, v := range []float64{-1e100, -2e10, 1, .3, .1, 1e100} {
-		for g := range 2 {
-			d.run("insert into t values(?,?,?)", int64(2*k+g), int64(g), v).ok()
+	d := newDuo(t, 0, "create table t (k int primary key, g int, j int, i int, r real, v int) strict, without rowid",
+		"create index dg on t (g desc, j, v desc)",
+		"create index gk on t (g, k desc, j)")
+	// Reversing the inputs changes one bit of the real sum, the sign
+	// of both extrema, and whether the integer sum overflows.
+	ints := []any{int64(math.MaxInt64), int64(1), int64(-1), nil, nil, nil}
+	for n, r := range []float64{-1e100, -2e10, 1, .3, .1, 1e100} {
+		for m, g := range []any{nil, nil, int64(1), int64(1)} {
+			d.run("insert into t values(?,?,?,?,?,?)", int64(4*n+m), g, int64(m%2), ints[n], r, int64(2*n-3)).ok()
 		}
 	}
-	for _, path := range []engine.Path{{Index: "dg", Backward: true}, {Sort: true, Backward: true}, {Full: true}} {
-		d.i.e.SetPath(path)
-		for _, order := range []string{"", " order by g", " order by g desc"} {
-			src := "select g, sum(r), avg(r) from t group by g" + order
-			got := d.i.query(src)
-			is.Equal(t, "", got.err, src)
-			delivered := path.Index != "" && order != " order by g"
-			is.Equal(t, delivered, got.access.Delivered, src)
-			is.True(t, !got.access.Backward, src)
-			if order == "" {
-				order = " order by g"
-				if delivered {
-					order += " desc"
-				}
+	for _, tc := range []struct {
+		index, group, order, forward, backward, inputs string
+	}{
+		{"", "g", "", "g", "g desc", "k"},
+		{"", "g,j", " order by g desc", "g desc,j", "g desc,j desc", "k"},
+		{"dg", "g", "", "g desc", "g", "j,v desc,k"},
+		{"dg", "g,j", "", "g desc,j", "g,j desc", "v desc,k"},
+		{"dg", "j,g", " order by g desc", "g desc,j", "g desc,j desc", "v desc,k"},
+		{"dg", "g,j", " order by g desc,j", "g desc,j", "g desc,j", "v desc,k"},
+		{"gk", "g,k", "", "g,k desc", "g desc,k", "k"},
+		{"", "k", "", "k", "k desc", "k"},
+	} {
+		for _, backward := range []bool{false, true} {
+			d.i.e.SetPath(engine.Path{Index: tc.index, Full: tc.index == "", Forward: !backward, Backward: backward})
+			order := tc.forward
+			if backward {
+				order = tc.backward
 			}
-			want := d.o.runAsWritten(t, "select g, sum(r order by k), avg(r order by k) from t group by g"+order)
-			is.EqualSlice(t, want.rows, got.rows, src)
+			for _, fn := range []string{"sum(r),avg(r),min(v * 0.0),max(v * 0.0)", "sum(i)"} {
+				list := "select " + tc.group + "," + fn + " from "
+				group := " group by " + tc.group + " having count(*) > 0"
+				src := list + "t where k >= 0" + group + tc.order
+				got := d.i.query(src)
+				// SQLite can ignore ORDER BY inside min and max. Give
+				// every aggregate the same ordered input instead.
+				ordered := "(select * from t where k >= 0 order by " + tc.inputs + " limit -1)"
+				want := d.o.runAsWritten(t, list+ordered+group+" order by "+order)
+				msg := fmt.Sprint(src, " via ", tc.index, " in order ", order)
+				is.True(t, want.err == "" || want.err == "1/1: integer overflow", msg)
+				is.Equal(t, want.err, got.err, msg)
+				is.EqualSlice(t, want.rows, got.rows, msg)
+				is.Equal(t, tc.index, got.access.Index, msg)
+				is.Equal(t, tc.index != "" || tc.group == "k", got.access.Delivered, msg)
+				is.Equal(t, backward && (tc.group == "k" || tc.group == "g,k"), got.access.Backward, msg)
+			}
 		}
 	}
+	// A forced primary-key scan can deliver any grouping order
+	// when the whole key is pinned, even one longer than the key.
+	d.i.e.SetPath(engine.Path{Primary: true, Backward: true})
+	d.run("select g,j from t where k=1 group by g,j").ok()
+}
+
+func TestEngine_groupByDraw(t *testing.T) {
+	d := newDuo(t, 0, "create table t (k int primary key, g int, i int) strict, without rowid",
+		"create index by_g on t (g)",
+		"insert into t values(1,1,-1)", "insert into t values(2,1,1)", "insert into t values(3,1,9223372036854775807)",
+		"insert into t values(4,2,1)", "insert into t values(5,3,2)")
+	const src = "select g,sum(i) from t group by g"
+	want := d.o.runAsWritten(t, "select g,sum(i order by k) from t group by g order by g")
+	is.Equal(t, "", want.err)
+	reversed := slices.Clone(want.rows)
+	slices.Reverse(reversed)
+	d.i.e.SetSeed(3)
+	for _, tx := range []bool{false, true} {
+		if tx {
+			is.NotError(t, d.i.c.Begin(t.Context()))
+		}
+		var forward, backward bool
+		for range 32 {
+			got := d.i.query(src)
+			is.Equal(t, "", got.err)
+			if slices.Equal(got.rows, want.rows) {
+				forward = true
+			} else {
+				is.EqualSlice(t, reversed, got.rows)
+				backward = true
+			}
+		}
+		is.True(t, forward && backward)
+		if tx {
+			is.NotError(t, d.i.c.Rollback(t.Context()))
+		}
+	}
+	// The outer aggregate takes no draw. Its grouped scalar subquery
+	// must leave the entire seeded sequence for the next queries.
+	sequence := func(inner bool) []string {
+		t.Helper()
+		d.i.e.SetSeed(3)
+		var first []string
+		for range 16 {
+			if inner {
+				got := d.i.query("select count(*) from t where k = (select max(k) from t group by g having count(*) > 1)")
+				is.Equal(t, "", got.err)
+			}
+			got := d.i.query(src)
+			is.Equal(t, "", got.err)
+			first = append(first, got.rows[0])
+		}
+		return first
+	}
+	is.EqualSlice(t, sequence(false), sequence(true))
+	// Forward reaches two groups before the division by zero in the third.
+	d.i.e.SetPath(engine.Path{Backward: true})
+	_, err := d.i.c.Query(t.Context(), "select k from t where k = (select 1 / (g - 3) from t group by g)")
+	is.Error(t, engine.ErrSubqueryRows, err)
 }
 
 func TestEngine_groupByNames(t *testing.T) {
@@ -2575,7 +2656,7 @@ func TestEngine_groupByDescending(t *testing.T) {
 		"create index gk on t (g, k desc)",
 		"insert into t values(1,1,9223372036854775807)",
 		"insert into t values(2,1,1)", "insert into t values(3,1,-1)")
-	d.i.e.SetPath(engine.Path{Index: "gk"})
+	d.i.e.SetPath(engine.Path{Index: "gk", Forward: true})
 	for _, q := range []struct{ src, oracle string }{
 		{"select g, sum(i) from t group by g order by g", "select g, sum(i order by k desc) from t group by g order by g"},
 		{"select g, k from t group by g, k order by g", "select g, k from t group by g, k order by g, k desc"},
