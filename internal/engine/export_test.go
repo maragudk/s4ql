@@ -496,6 +496,12 @@ var plantable = map[string]func(b *bugs){
 	"groupCarry":            func(b *bugs) { b.groupCarry = true },
 	"groupDropFirst":        func(b *bugs) { b.groupDropFirst = true },
 	"groupDropLast":         func(b *bugs) { b.groupDropLast = true },
+	"groupReverseRows":      func(b *bugs) { b.groupReverseRows = true },
+	"groupIgnoreDraw":       func(b *bugs) { b.groupIgnoreDraw = true },
+	"groupReverseExplicit":  func(b *bugs) { b.groupReverseExplicit = true },
+	"groupSortForward":      func(b *bugs) { b.groupSortForward = true },
+	"groupPrefixForward":    func(b *bugs) { b.groupPrefixForward = true },
+	"groupPinForward":       func(b *bugs) { b.groupPinForward = true },
 }
 
 // The names of the event and of its attributes, for the tests of the telemetry.

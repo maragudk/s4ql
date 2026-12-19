@@ -47,3 +47,7 @@ Measure the shard costs and confirm each detection with the fault switched off.
 ### Key comparisons and boundaries
 
 Before planting the comparisons, `S4QL_ENGINE_SIM_SEEDS=2 go test -count=1 -timeout 150m -v -run '^TestSimulation_plantedBugs$/^(groupNull)$' ./internal/engine/` gave `the bug is found by "and the rules, in their order," too rarely`. With the switches in place the seven cases passed at CI size in 9.61 seconds. Seed 211 split a group of four NULL keys into four rows. The comparison requires the SQL to name GROUP BY, including when a query returns a key alone. The clean replay runs even before classifying a symptom.
+
+### Direction
+
+The six new scan faults passed at CI size in 7.22 seconds. The check compares a backward draw with the actual access even for a result whose projected columns hide the reversal. The pinned case needed 19 seeds. The cases distinguish a sorted scan, a varying explicit prefix, and a prefix already fixed by equality.

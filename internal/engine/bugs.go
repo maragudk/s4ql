@@ -366,6 +366,18 @@ type bugs struct {
 	groupDropFirst bool
 	// groupDropLast omits the final flush.
 	groupDropLast bool
+	// groupReverseRows reverses the input within groups on a backward scan.
+	groupReverseRows bool
+	// groupIgnoreDraw leaves the access forward after a backward draw.
+	groupIgnoreDraw bool
+	// groupReverseExplicit also reverses explicit ordering terms.
+	groupReverseExplicit bool
+	// groupSortForward leaves partial orders forward under a sort.
+	groupSortForward bool
+	// groupPrefixForward leaves the suffix of each distinct prefix forward.
+	groupPrefixForward bool
+	// groupPinForward ignores the draw after an equality pin.
+	groupPinForward bool
 }
 
 // ofText reports whether a bug is planted that needs the text of several statements that

@@ -4846,6 +4846,12 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"groupCarry", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
 		{"groupDropFirst", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
 		{"groupDropLast", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
+		{"groupReverseRows", hammerWorkload, "hammer", stmttest.Aggregates, []string{"backward true: got access"}},
+		{"groupIgnoreDraw", hammerWorkload, "hammer", stmttest.Aggregates, []string{"backward true: got access"}},
+		{"groupReverseExplicit", hammerWorkload, "hammer", stmttest.Aggregates, []string{"backward true: got access"}},
+		{"groupSortForward", hammerWorkload, "hammer", stmttest.Aggregates, []string{"backward true: got access"}},
+		{"groupPrefixForward", hammerWorkload, "hammer", stmttest.Aggregates, []string{"backward true: got access"}},
+		{"groupPinForward", hammerWorkload, "hammer", stmttest.Aggregates, []string{"backward true: got access"}},
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile.

@@ -2689,8 +2689,9 @@ func (b build) reach(ctx context.Context, s *scan, conditions []condition) error
 		return err
 	}
 	if b.order.grouped {
-		if b.how.backward {
-			b.order.reverseGroups(s.table, &a)
+		if b.how.backward && !b.how.bugs.groupIgnoreDraw {
+			// The planted bug groupIgnoreDraw reports the draw but reads forward.
+			b.order.reverseGroups(s.table, &a, &b.how.bugs)
 		}
 	} else if a.order != delivered {
 		a.backward = b.how.backward
