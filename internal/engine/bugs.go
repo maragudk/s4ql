@@ -763,9 +763,10 @@ func overwriteValue(dst, src *s4qlpb.Value, blobBuf *[]byte) {
 	}
 }
 
-// advanceGroupKey gives each input the next row's key. At a boundary
-// this carries the last row's aggregate arguments into the next group.
-func advanceGroupKey(rows iter.Seq2[[]*s4qlpb.Value, error], group []int) iter.Seq2[[]*s4qlpb.Value, error] {
+// advanceGroupKey pairs each input with the row supplying its key.
+// Keep the two separate so an aggregate over the key itself still sees
+// the original input. The final row keeps its own key.
+func advanceGroupKey(rows iter.Seq2[[]*s4qlpb.Value, error]) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
 		var last []*s4qlpb.Value
 		for row, err := range rows {
@@ -774,17 +775,14 @@ func advanceGroupKey(rows iter.Seq2[[]*s4qlpb.Value, error], group []int) iter.S
 				return
 			}
 			if last != nil {
-				for _, col := range group {
-					last[col] = row[col]
-				}
-				if !yield(last, nil) {
+				if !yield(append(last, row...), nil) {
 					return
 				}
 			}
 			last = slices.Clone(row)
 		}
 		if last != nil {
-			yield(last, nil)
+			yield(append(last, last...), nil)
 		}
 	}
 }

@@ -462,15 +462,19 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 		rows := a.src.rows(ctx)
 		if a.bugs.groupCarry && len(a.group) > 0 {
 			// The planted bug: advance the key one input too soon.
-			rows = advanceGroupKey(rows, a.group)
+			rows = advanceGroupKey(rows)
 		}
 		for row, err := range rows {
 			if err != nil {
 				yield(nil, err)
 				return
 			}
+			keyRow := row
+			if a.bugs.groupCarry && len(a.group) > 0 {
+				row, keyRow = row[:len(row)/2], row[len(row)/2:]
+			}
 			if key != nil {
-				same, err := a.sameGroup(key, row)
+				same, err := a.sameGroup(key, keyRow)
 				if err != nil {
 					yield(nil, err)
 					return
@@ -507,7 +511,7 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 			}
 			if key == nil {
 				for _, pos := range a.group {
-					key = append(key, cloneValue(row[pos]))
+					key = append(key, cloneValue(keyRow[pos]))
 				}
 			}
 			seenRows++

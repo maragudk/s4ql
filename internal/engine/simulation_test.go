@@ -4309,6 +4309,12 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// wrapping or ignoring the intermediate overflow gives MaxInt64-1,
 	// so the addition of 3 outside sum overflows instead.
 	const sumPlusOverflow = `gives evaluation error ("s4ql: integer overflow in + (at offset 166)"), and by the rules subquery 1 fails first, 1/1: integer overflow`
+	const missingSecondGroup = "for subquery 1, and by the rules it fails, s4ql: subquery used as a value gave more than one row"
+	// In seed 2259, suppressing the grouped sum's overflow lets the
+	// scalar reach a second group. Drawing backward has the same effect.
+	const secondInsteadOfOverflow = `s4ql: subquery used as a value gave more than one row (at offset 46)"), and by the rules subquery 1 fails first, 1/1: integer overflow`
+	// The two-digit statement IDs in 19187 move the opening parenthesis one byte.
+	const secondInsteadOfOverflowShortID = `s4ql: subquery used as a value gave more than one row (at offset 45)"), and by the rules subquery 1 fails first, 1/1: integer overflow`
 	// The environment and the profile of each bug, and the violations that find it. The comment of a
 	// bug says why its profile exercises what the bug breaks, and how many of the first 200 seeds of
 	// the profile found the bug on 2026-11-21, with S4QL_ENGINE_SIM_SEEDS=200. Count them again when
@@ -4777,8 +4783,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// sorts one committed row instead of reading eleven by that index.
 		// In seed 7219 the same reader misses falling, created by
 		// transaction 10, and scans by k alone instead of pinning h.
+		// In 27411 it misses rising, created by transaction 4.
 		{"countOutsideTx", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "aggregate query in a write transaction: gives ", "the engine reports no access of a query that failed on no subquery", "and the model chooses ", ", and the engine computes ", "the engine computed no scalar subquery", "aggregate query in a write transaction: succeeds, and SQLite gives", "by the rules of order the select fails nowhere", "by the rules of order the first failure is", "by the rules of order subquery 1 fails first, s4ql: integer overflow in -", "aggregate finalization requires 1/1: integer overflow",
 			"got access a scan of every row, sorted, want {Covering:false Access:a scan of the index parts, delivered",
+			"got access a scan of every row, sorted, want {Covering:false Access:a scan of the index rising, delivered",
 			"got access a scan to an upper bound, sorted, want {Covering:false Access:a scan of the index falling with 1 pinned",
 			`rows ["null"] (""), and aggregate finalization requires s4ql: real result that is not finite in sum (`,
 			`rows ["null"] (""), and aggregate finalization requires s4ql: real result that is not finite in avg (`}},
@@ -4823,7 +4831,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// In seed 15987 reversing -1, 1, MaxInt64 overflows before
 		// the next group's division by zero in HAVING.
 		{"sumReverse", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order",
-			sumPlusOverflow,
+			sumPlusOverflow, secondInsteadOfOverflow,
 			`1/1: integer overflow (""), and no matching group order: [backward true: by the rules of order the first failure is s4ql: division by zero in / (at offset 61)`,
 			"for subquery 1, and the rules [real ",
 			"aggregate finalization requires 1/1: integer overflow", "and by the rules it fails, 1/1: integer overflow",
@@ -4832,8 +4840,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			`1/1: integer overflow (""), and by the rules of order the first failure is s4ql: integer overflow in +`,
 			`1/1: integer overflow (""), and by the rules of order the first failure is s4ql: integer overflow in -`}},
 		// A wrapped or recovered integer total succeeds where finalization must fail.
-		{"sumWrap", hammerWorkload, "hammer", stmttest.Aggregates, []string{"aggregate finalization requires 1/1: integer overflow", "and by the rules it fails, 1/1: integer overflow", sumPlusOverflow}},
-		{"sumFinalOverflow", hammerWorkload, "hammer", stmttest.Aggregates, []string{"aggregate finalization requires 1/1: integer overflow", "and by the rules it fails, 1/1: integer overflow", sumPlusOverflow}},
+		{"sumWrap", hammerWorkload, "hammer", stmttest.Aggregates, []string{"aggregate finalization requires 1/1: integer overflow", "and by the rules it fails, 1/1: integer overflow", sumPlusOverflow, secondInsteadOfOverflow}},
+		{"sumFinalOverflow", hammerWorkload, "hammer", stmttest.Aggregates, []string{"aggregate finalization requires 1/1: integer overflow", "and by the rules it fails, 1/1: integer overflow", sumPlusOverflow, secondInsteadOfOverflow, secondInsteadOfOverflowShortID}},
 		// A truncated average or a divisor including NULL changes a real result.
 		// In seed 26867 truncating the divisor to zero makes 1.0 / avg(x) fail.
 		{"avgInteger", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules [real ", `gives evaluation error ("s4ql: division by zero in / (at offset `}},
@@ -4842,27 +4850,40 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"sumEmptyZero", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules [null]", `gives evaluation error ("s4ql: division by zero in / (at offset `}},
 		// The sign of zero reveals which tied value max kept.
 		{"maxLastReal", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order"}},
-		{"groupNull", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
+		// Keep the longer searches for a trimmed blob, a pinned suffix,
+		// and a scalar draw off the first race shard. It also runs the
+		// other engine tests. The shards take turns by list index.
+		// In 21203, splitting the NULL group changes its maximum from
+		// 11 to 10. In 1939 the only group in detail has key 3, so
+		// dropping either end gives the scalar NULL instead.
+		{"groupNull", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", "for subquery 1, and the rules ["}},
 		{"groupNullTail", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
-		{"groupFoldText", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
-		{"groupTrimBlob", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
-		{"groupCarry", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
-		{"groupDropFirst", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
-		{"groupDropLast", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
+		// In 18483 folding leaves a single text group instead of two.
+		// In 26803 that changes max(k) from 12 to 13.
+		// In 9139 trimming raises max(k) from 10 to 11. In 5491
+		// dropping the first group hides its overflowing sum.
+		{"groupFoldText", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", missingSecondGroup, "for subquery 1, and the rules ["}},
+		// In 9779 moving a singleton into the next group leaves one max(d).
+		{"groupCarry", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", missingSecondGroup}},
+		{"groupTrimBlob", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", "for subquery 1, and the rules ["}},
+		{"groupDropFirst", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", "for subquery 1, and the rules [", "aggregate finalization requires 1/1: integer overflow after []"}},
+		{"groupDropLast", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", "for subquery 1, and the rules ["}},
 		{"groupReverseRows", hammerWorkload, "hammer", stmttest.Aggregates, []string{"reversed inputs within groups"}},
-		{"groupIgnoreDraw", hammerWorkload, "hammer", stmttest.Aggregates, []string{"ignored unordered draw", "forward suffix under sort", "forward suffix under distinct prefix", "forward suffix after pin"}},
+		{"groupPinForward", hammerWorkload, "hammer", stmttest.Aggregates, []string{"forward suffix after pin"}},
 		{"groupReverseExplicit", hammerWorkload, "hammer", stmttest.Aggregates, []string{"reversed explicit order"}},
 		{"groupSortForward", hammerWorkload, "hammer", stmttest.Aggregates, []string{"forward suffix under sort"}},
 		{"groupPrefixForward", hammerWorkload, "hammer", stmttest.Aggregates, []string{"forward suffix under distinct prefix"}},
-		{"groupPinForward", hammerWorkload, "hammer", stmttest.Aggregates, []string{"forward suffix after pin"}},
+		{"groupIgnoreDraw", hammerWorkload, "hammer", stmttest.Aggregates, []string{"ignored unordered draw", "forward suffix under sort", "forward suffix under distinct prefix", "forward suffix after pin"}},
 		{"groupHavingLate", hammerWorkload, "hammer", stmttest.Aggregates, []string{"(1/1: integer overflow), and the rules, in their order,"}},
 		{"groupHavingNull", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
 		{"groupHavingZero", hammerWorkload, "hammer", stmttest.Aggregates, []string{"s4ql: division by zero in /"}},
 		{"groupLimitRejected", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
 		{"groupErrorFirst", hammerWorkload, "hammer", stmttest.Aggregates, []string{"before 1/1: integer overflow got", "before s4ql: division by zero in /"}},
+		// In 7827 taking the first value (8) hides the second group's overflow.
+		{"groupScalarFirst", hammerWorkload, "hammer", stmttest.Aggregates, []string{missingSecondGroup, "for subquery 1, and by the rules it fails, 1/1: integer overflow"}},
 		{"groupScalarDraw", hammerWorkload, "hammer", stmttest.Aggregates, []string{"by the rules subquery 1 fails first, 1/1: integer overflow"}},
-		{"groupScalarFirst", hammerWorkload, "hammer", stmttest.Aggregates, []string{"for subquery 1, and by the rules it fails, s4ql: subquery used as a value gave more than one row"}},
-		{"groupScalarOutside", hammerWorkload, "hammer", stmttest.Aggregates, []string{"for subquery 1, and the rules [", "the storage core refused a call that the engine had checked: no such table:", "the storage core refused a call that the engine had checked: no such index:"}},
+		// In 1875 the fresh reader sees no groups where the writer sees two.
+		{"groupScalarOutside", hammerWorkload, "hammer", stmttest.Aggregates, []string{"for subquery 1, and the rules [", missingSecondGroup, "the storage core refused a call that the engine had checked: no such table:", "the storage core refused a call that the engine had checked: no such index:"}},
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile.
