@@ -131,8 +131,20 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 
 // reverseGroups turns all omitted terms together. The explicit terms
 // and the order of the inputs within a group stay as in a forward scan.
-func (o orderBy) reverseGroups(t *s4qlpb.CreateTable, a *access) {
+func (o orderBy) reverseGroups(t *s4qlpb.CreateTable, a *access, bugs *bugs) {
 	if o.explicit == len(o.columns) || a.atMostOne(t) {
+		return
+	}
+	// The planted bugs either turn the entire grouping key, or skip
+	// the reversal in one of the three partial-order paths.
+	switch {
+	case bugs.groupReverseExplicit:
+		o.explicit = 0
+	case bugs.groupSortForward && o.explicit > 0 && a.order == sorted:
+		return
+	case bugs.groupPrefixForward && a.order == delivered && o.explicit > len(a.equal):
+		return
+	case bugs.groupPinForward && a.order == delivered && o.explicit > 0 && o.explicit <= len(a.equal):
 		return
 	}
 	if a.order == sorted {
@@ -147,7 +159,9 @@ func (o orderBy) reverseGroups(t *s4qlpb.CreateTable, a *access) {
 	}
 	// A group holding the primary key has at most one row. With
 	// no varying explicit terms the whole scan can run backward.
-	if o.explicit <= len(a.equal) && holdsPrimaryKey(t, o.columns) {
+	// The planted bug groupReverseRows also runs a non-unique key
+	// backward, reversing the aggregate inputs within each group.
+	if o.explicit <= len(a.equal) && (bugs.groupReverseRows || holdsPrimaryKey(t, o.columns)) {
 		a.backward = true
 		return
 	}

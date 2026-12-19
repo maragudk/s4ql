@@ -462,7 +462,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	planted.operandsReversed, planted.excludedNoDefault, planted.randomOnce = c.e.bugs.operandsReversed, c.e.bugs.excludedNoDefault, c.e.bugs.randomOnce
 	order := c.e.order(p)
 	how := c.e.reading(false)
-	if c.e.bugs.outsideTx || c.e.bugs.aggSubqueryOutsideTx {
+	if c.e.bugs.outsideTx || c.e.bugs.aggSubqueryOutsideTx || c.e.bugs.groupScalarOutside {
 		// The planted bug: subqueries (or aggregate subqueries) read the newest committed state on a
 		// reader of their own, without the changes of the transaction.
 		rd, err := c.e.db.reader(ctx)
@@ -478,7 +478,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 		if c.e.bugs.outsideTx {
 			how.outside = rt
 		}
-		if c.e.bugs.aggSubqueryOutsideTx {
+		if c.e.bugs.aggSubqueryOutsideTx || c.e.bugs.groupScalarOutside {
 			how.aggSubOutside = rt
 		}
 	}
@@ -550,7 +550,7 @@ func (c *Conn) queryIn(ctx context.Context, r *report, q *Query, args []*s4qlpb.
 		rd = rt
 		endTx = outsideRead{r: or, rt: rt}
 	}
-	if c.e.bugs.aggSubqueryOutsideTx && t.write != nil {
+	if (c.e.bugs.aggSubqueryOutsideTx || c.e.bugs.groupScalarOutside) && t.write != nil {
 		// The planted bug: aggregate scalar subqueries in a write transaction read committed state
 		// on a fresh reader, missing the transaction's own writes.
 		or, err := c.e.db.reader(ctx)

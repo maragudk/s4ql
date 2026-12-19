@@ -352,6 +352,48 @@ type bugs struct {
 	sumEmptyZero bool
 	// maxLastReal takes the last of equal real maxima.
 	maxLastReal bool
+	// groupNull splits equal NULL keys.
+	groupNull bool
+	// groupNullTail splits equal NULLs after the first key column.
+	groupNullTail bool
+	// groupFoldText folds case in text keys.
+	groupFoldText bool
+	// groupTrimBlob ignores trailing zero bytes in blob keys.
+	groupTrimBlob bool
+	// groupCarry puts the last input of a group into the next.
+	groupCarry bool
+	// groupDropFirst skips the first group.
+	groupDropFirst bool
+	// groupDropLast omits the final flush.
+	groupDropLast bool
+	// groupReverseRows reverses the input within groups on a backward scan.
+	groupReverseRows bool
+	// groupIgnoreDraw leaves the access forward after a backward draw.
+	groupIgnoreDraw bool
+	// groupReverseExplicit also reverses explicit ordering terms.
+	groupReverseExplicit bool
+	// groupSortForward leaves partial orders forward under a sort.
+	groupSortForward bool
+	// groupPrefixForward leaves the suffix of each distinct prefix forward.
+	groupPrefixForward bool
+	// groupPinForward ignores the draw after an equality pin.
+	groupPinForward bool
+	// groupHavingLate evaluates key predicates after aggregation.
+	groupHavingLate bool
+	// groupHavingNull accepts NULL in a grouping predicate.
+	groupHavingNull bool
+	// groupHavingZero evaluates constant HAVING even under LIMIT 0.
+	groupHavingZero bool
+	// groupLimitRejected counts groups discarded by HAVING toward LIMIT.
+	groupLimitRejected bool
+	// groupErrorFirst returns the next group's error before the preceding row.
+	groupErrorFirst bool
+	// groupScalarDraw draws the order of a grouped scalar subquery.
+	groupScalarDraw bool
+	// groupScalarFirst accepts a second passing group in a scalar subquery.
+	groupScalarFirst bool
+	// groupScalarOutside reads grouped scalar subqueries outside a write transaction.
+	groupScalarOutside bool
 }
 
 // ofText reports whether a bug is planted that needs the text of several statements that
@@ -718,5 +760,77 @@ func overwriteValue(dst, src *s4qlpb.Value, blobBuf *[]byte) {
 		dst.SetBlob(*blobBuf)
 	case s4qlpb.Value_Null_case:
 		dst.SetNull(&s4qlpb.Null{})
+	}
+}
+
+// advanceGroupKey pairs each input with the row supplying its key.
+// Keep the two separate so an aggregate over the key itself still sees
+// the original input. The final row keeps its own key.
+func advanceGroupKey(rows iter.Seq2[[]*s4qlpb.Value, error]) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		var last []*s4qlpb.Value
+		for row, err := range rows {
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			if last != nil {
+				if !yield(append(last, row...), nil) {
+					return
+				}
+			}
+			last = slices.Clone(row)
+		}
+		if last != nil {
+			yield(append(last, last...), nil)
+		}
+	}
+}
+
+// havingAfterLimit takes the first n groups before dropping those that fail HAVING.
+type havingAfterLimit struct {
+	*aggregate
+	n int64
+}
+
+func (h *havingAfterLimit) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		a := *h.aggregate
+		a.having.group = nil
+		first := limit{src: &a, n: h.n}
+		for row, err := range first.rows(ctx) {
+			if err == nil {
+				var ok bool
+				ok, err = h.passesHaving(h.having.group, row)
+				if err == nil && !ok {
+					continue
+				}
+			}
+			if !yield(row, err) || err != nil {
+				return
+			}
+		}
+	}
+}
+
+// groupAhead loses a pending result if the next group fails.
+type groupAhead struct{ source }
+
+func (g *groupAhead) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		var pending []*s4qlpb.Value
+		for row, err := range g.source.rows(ctx) {
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			if pending != nil && !yield(pending, nil) {
+				return
+			}
+			pending = row
+		}
+		if pending != nil {
+			yield(pending, nil)
+		}
 	}
 }

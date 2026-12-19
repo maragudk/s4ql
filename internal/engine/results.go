@@ -726,7 +726,8 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 		// SQLite moves each deterministic condition on grouping columns
 		// and constants into WHERE. Bind it against input rows so a group
 		// it discards cannot fail while evaluating an aggregate.
-		if len(r.group) > 0 && !e.HasAggregate() && !e.Random() {
+		// The planted bug groupHavingLate keeps key predicates on the finished group.
+		if len(r.group) > 0 && !e.HasAggregate() && !e.Random() && (!r.bugs.groupHavingLate || !e.HasColumn()) {
 			bound, err := bindExpression(t, e, b.args, b.limit, b.env)
 			if err != nil {
 				return err

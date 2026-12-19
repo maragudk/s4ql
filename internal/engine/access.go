@@ -557,7 +557,8 @@ type reading struct {
 	// in a transaction read with the planted bug outsideTx, or nil.
 	outside reader
 	// aggSubOutside is the reader of the newest state that is committed, which aggregate scalar
-	// subqueries in a write transaction read with the planted bug aggSubqueryOutsideTx, or nil.
+	// subqueries in a write transaction read with aggSubqueryOutsideTx, or only grouped ones with
+	// groupScalarOutside. Otherwise it is nil.
 	aggSubOutside reader
 }
 

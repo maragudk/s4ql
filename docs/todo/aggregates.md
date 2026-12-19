@@ -118,6 +118,10 @@ A grouped scalar stops at its second passing group, even for `select g from batc
 
 In a SELECT, a wide scalar stops name resolution before deferred refusals or competing errors. An earlier correlated result in an ungrouped aggregate subquery can fail as soon as its WHERE reaches an aggregate. With GROUP BY, name resolution continues. The checks also distinguish calls in the select list or HAVING that belong to the outer query from calls with a local argument. For a write, competing subquery errors precede deferred name refusals.
 
+### Step 5: Planted bugs of grouping (2026-12-19)
+
+The [engine simulation](../../internal/engine/README.md#results) plants 21 bugs in key comparisons, group boundaries, scan direction, `having`, `limit`, error order, and grouped scalar subqueries. For example, a scan that reverses each group's inputs can visit the groups in the right order and still give a different sum. The [core simulation](../../internal/core/README.md#planted-bugs) checks two mistakes when scanning distinct prefixes. One skips the first prefix. The other applies the bounds on the prefix again to the next column.
+
 ## Open
 
 - **Before step 6.** SQLite stores both signs of zero as `0.0` in a REAL column. Grouping by an expression such as `v * 0.0` can put `0.0` and `-0.0` in one group. Require a kind for that group, compare the sign of its key with SQLite's, and plant a fault that separates the two signs.

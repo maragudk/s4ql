@@ -267,11 +267,15 @@ type havingConditions struct {
 	constant, row, group []*expr.Bound
 }
 
-func passesHaving(conditions []*expr.Bound, row []*s4qlpb.Value) (bool, error) {
+func (a *aggregate) passesHaving(conditions []*expr.Bound, row []*s4qlpb.Value) (bool, error) {
 	for _, condition := range conditions {
 		v, err := condition.Eval(row)
 		if err != nil {
 			return false, fromExpr(err)
+		}
+		if a.bugs.groupHavingNull && len(a.group) > 0 && v.Null() {
+			// The planted bug: only a definite false rejects a group.
+			continue
 		}
 		if n, ok := v.Integer(); !ok || n == 0 {
 			return false, nil
@@ -304,6 +308,16 @@ func (r *resultList) aggregate(src source, bugs bugs) *aggregate {
 
 func (a *aggregate) sameGroup(key, row []*s4qlpb.Value) (bool, error) {
 	for i, pos := range a.group {
+		// The planted bugs compare NULLs as in a predicate, or normalize
+		// bytes before comparing keys that use binary collation.
+		switch {
+		case (a.bugs.groupNull || a.bugs.groupNullTail && i > 0) && key[i].HasNull():
+			return false, nil
+		case a.bugs.groupFoldText && key[i].HasText() && row[pos].HasText() && strings.EqualFold(key[i].GetText(), row[pos].GetText()):
+			continue
+		case a.bugs.groupTrimBlob && key[i].HasBlob() && row[pos].HasBlob() && bytes.Equal(bytes.TrimRight(key[i].GetBlob(), "\x00"), bytes.TrimRight(row[pos].GetBlob(), "\x00")):
+			continue
+		}
 		c, err := compareKey(key[i], row[pos])
 		if err != nil || c != 0 {
 			return false, err
@@ -336,7 +350,7 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 			yield(nil, err)
 			return
 		}
-		if ok, err := passesHaving(a.having.constant, nil); err != nil {
+		if ok, err := a.passesHaving(a.having.constant, nil); err != nil {
 			yield(nil, err)
 			return
 		} else if !ok {
@@ -364,6 +378,7 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 		var blobBufs [][]byte
 		var seenRows int64
 		var key []*s4qlpb.Value
+		skip := a.bugs.groupDropFirst && len(a.group) > 0
 		finish := func() bool {
 			if err := ctx.Err(); err != nil {
 				yield(nil, err)
@@ -371,6 +386,11 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 			}
 			if (a.bugs.countNoEmptyRow || len(a.group) > 0) && seenRows == 0 {
 				// The planted bug: no row over an empty input.
+				return true
+			}
+			if skip {
+				// The planted bug: lose the first completed group.
+				skip = false
 				return true
 			}
 			out := make([]*s4qlpb.Value, len(a.terms))
@@ -429,7 +449,7 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 			}
 
 			out = append(out, key...)
-			ok, err := passesHaving(a.having.group, out)
+			ok, err := a.passesHaving(a.having.group, out)
 			if err != nil {
 				yield(nil, err)
 				return false
@@ -439,13 +459,22 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 			}
 			return yield(out, nil)
 		}
-		for row, err := range a.src.rows(ctx) {
+		rows := a.src.rows(ctx)
+		if a.bugs.groupCarry && len(a.group) > 0 {
+			// The planted bug: advance the key one input too soon.
+			rows = advanceGroupKey(rows)
+		}
+		for row, err := range rows {
 			if err != nil {
 				yield(nil, err)
 				return
 			}
+			keyRow := row
+			if a.bugs.groupCarry && len(a.group) > 0 {
+				row, keyRow = row[:len(row)/2], row[len(row)/2:]
+			}
 			if key != nil {
-				same, err := a.sameGroup(key, row)
+				same, err := a.sameGroup(key, keyRow)
 				if err != nil {
 					yield(nil, err)
 					return
@@ -474,7 +503,7 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 					continue
 				}
 			}
-			if ok, err := passesHaving(a.having.row, row); err != nil {
+			if ok, err := a.passesHaving(a.having.row, row); err != nil {
 				yield(nil, err)
 				return
 			} else if !ok {
@@ -482,7 +511,7 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 			}
 			if key == nil {
 				for _, pos := range a.group {
-					key = append(key, cloneValue(row[pos]))
+					key = append(key, cloneValue(keyRow[pos]))
 				}
 			}
 			seenRows++
@@ -598,6 +627,10 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 					}
 				}
 			}
+		}
+		if a.bugs.groupDropLast && len(a.group) > 0 {
+			// The planted bug: finish only when a new key arrives.
+			return
 		}
 		finish()
 	}
@@ -2004,7 +2037,21 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 			// The planted bug counts every row before filtering.
 			src = s
 		}
-		src = b.list.aggregate(src, b.how.bugs)
+		a := b.list.aggregate(src, b.how.bugs)
+		src = a
+		switch {
+		case b.how.bugs.groupHavingZero && l != nil && n == 0:
+			// The planted bug: evaluate constant HAVING before LIMIT 0.
+			if _, err := a.passesHaving(a.having.constant, nil); err != nil {
+				return nil, err
+			}
+		case b.how.bugs.groupLimitRejected && len(a.group) > 0 && l != nil && len(a.having.group) > 0:
+			// The planted bug: limit completed groups before testing HAVING.
+			src = &havingAfterLimit{aggregate: a, n: n}
+		case b.how.bugs.groupErrorFirst && len(a.group) > 0 && l == nil:
+			// The planted bug: read ahead before delivering a completed group.
+			src = &groupAhead{source: a}
+		}
 	}
 	if keys != nil {
 		var primary []int
@@ -2664,8 +2711,9 @@ func (b build) reach(ctx context.Context, s *scan, conditions []condition) error
 		return err
 	}
 	if b.order.grouped {
-		if b.how.backward {
-			b.order.reverseGroups(s.table, &a)
+		if b.how.backward && !b.how.bugs.groupIgnoreDraw {
+			// The planted bug groupIgnoreDraw reports the draw but reads forward.
+			b.order.reverseGroups(s.table, &a, &b.how.bugs)
 		}
 	} else if a.order != delivered {
 		a.backward = b.how.backward

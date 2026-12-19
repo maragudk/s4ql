@@ -889,16 +889,25 @@ func (c *conn) scanIndex(ctx context.Context, t *table, ix *index, scan IndexSca
 		}
 		if scan.ReverseTo != 0 {
 			if end := scan.prefix(len(t.scanKey(ix, c.bugs))); end != 0 {
+				skip := c.bugs.prefixSkip
 				for prefix, err := range c.scanRows(ctx, sql, args, end-len(scan.Equal), false, true, nil) {
 					if err != nil {
 						yield(nil, err)
 						return
 					}
+					if skip {
+						// The planted bug: step twice before reading the first prefix.
+						skip = false
+						continue
+					}
 					// The prefix already satisfies both bounds on the first
 					// unpinned column. Carry only the equalities into the seek.
 					part := scan
 					part.Equal = slices.Concat(scan.Equal, prefix)
-					part.Lower, part.Upper = Bound{}, Bound{}
+					if !c.bugs.prefixBounds {
+						// The planted bug applies the bounds again after pinning the prefix.
+						part.Lower, part.Upper = Bound{}, Bound{}
+					}
 					for row, err := range c.scanIndex(ctx, t, ix, part, read) {
 						if !yield(row, err) || err != nil {
 							return

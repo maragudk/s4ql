@@ -60,6 +60,37 @@ func groupAccess(plan stmttest.GroupPlan, a engine.Access, back bool) bool {
 	return want.Same(accessOf(a)) && a.ReverseFrom == lo && a.ReverseTo == hi
 }
 
+// groupDirection explains which part of the key disagrees with a
+// backward draw. An explicit prefix can be pinned or still vary.
+func groupDirection(p stmttest.GroupPlan, a engine.Access) string {
+	if groupAccess(p, a, false) {
+		switch {
+		case p.Explicit == 0:
+			return "ignored unordered draw"
+		case p.Access.Sorted:
+			return "forward suffix under sort"
+		case len(p.Access.Pins) < p.Explicit:
+			return "forward suffix under distinct prefix"
+		default:
+			return "forward suffix after pin"
+		}
+	}
+	if p.Explicit > 0 {
+		all := p
+		all.Explicit = 0
+		if groupAccess(all, a, true) {
+			return "reversed explicit order"
+		}
+	}
+	if a.Backward && !p.HasPrimary {
+		p.HasPrimary = true
+		if groupAccess(p, a, true) {
+			return "reversed inputs within groups"
+		}
+	}
+	return "unexpected grouped access"
+}
+
 func (p *pair) grouped(c stmttest.Call, q *stmt.Select, args []any, a answer, other bool) string {
 	t := p.t
 	t.Helper()
@@ -83,7 +114,11 @@ func (p *pair) grouped(c stmttest.Call, q *stmt.Select, args []any, a answer, ot
 			continue
 		}
 		if a.access != nil && !groupAccess(plan, *a.access, back) {
-			reasons = append(reasons, fmt.Sprintf("backward %v: got access %+v, want %+v", back, *a.access, plan))
+			reason := fmt.Sprintf("backward %v: got access %+v, want %+v", back, *a.access, plan)
+			if back {
+				reason += ", " + groupDirection(plan, *a.access)
+			}
+			reasons = append(reasons, reason)
 			continue
 		}
 		result, err := plan.Groups(q, args, cols, back, math.MaxInt, p.walkQuery(nil))

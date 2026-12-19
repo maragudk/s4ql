@@ -120,6 +120,12 @@ The aggregate samples hold 320 sequences in `TestDifferential`, 460 in `TestConn
 
 `TestSimulation` runs 100 seeds of `aggregates` in default and 200 in hammer. Hammer doubles the sample after any override or reduction, so `S4QL_ENGINE_SIM_SEEDS=100` also gives it 200. This keeps two rare cases in the checks, a tie on a pinned prefix and a grouped scalar in a `delete` after earlier writes.
 
+### Planted bugs of grouping
+
+`TestSimulation_plantedBugs` runs the [21 grouping bugs](../../internal/engine/README.md#results) on `aggregates` in hammer. At least two seeds must show each bug's own symptom. The violation must name a statement with `group by`, which can select a key alone. The check of a grouped scalar that misses uncommitted changes also requires a write transaction. Every seed that finds a bug must pass again without it.
+
+The simulation and the driver run beyond the 48 and 60 calls of the two differential checks. After the shuffled queries, the [opening](../../internal/sql/stmt/stmttest/README.md#grouped-queries) tests a limit after a rejected group, a scalar whose first error depends on the scan direction, and a scalar that must see the latest insert. Keeping these calls together lets a short transaction both change a value and read it back.
+
 ## Open
 
 - **Open: the rows with a least number of 1.** Fourteen kinds of `TestDifferential` are reached three to five times by the profile that reaches them most, among them "WHERE with a column that the table does not have under IS NULL or IS NOT NULL, alone no such column" (4 times, by the profile of the values on the left). They hold, since the runs are a function of their seeds, and a change of the generator of their area can take one below three, which the recount then names. More sequences of the profile, or a statement of the generator that aims at the kind, raises one.

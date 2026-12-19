@@ -198,6 +198,26 @@ func groupSequence(r Rand) []Call {
 	queries = append(queries, Call{Src: refused[r.IntN(len(refused))], Query: true})
 	add(fmt.Sprintf("select g, count(*) from batches group by g, j order by g limit %d", r.IntN(3)))
 	shuffle(r, queries)
+	// In ascending order the NULL group fails HAVING before the six
+	// rows pass. In the scalar, their sum overflows on the first or second
+	// group. Backward, two singleton groups arrive before the overflow.
+	add("select g, count(*) from batches group by g having count(*) >= 5 order by g limit 1")
+	for _, filter := range []string{"", " where k > 0", " where g is not null"} {
+		add("select k from batches where k = (select sum(i) from batches" + filter + " group by g)")
+	}
+	// Give short write transactions adjacent writes and grouped reads.
+	// Each new largest key changes the scalar, even after a rollback.
+	for d := 1; d <= 4; d++ {
+		add(fmt.Sprintf("insert into detail values (%d)", d))
+		if d >= 3 {
+			add("delete from detail where d = (select max(d) from detail group by d)")
+		}
+		outer := "select d from detail"
+		if d%2 == 0 {
+			outer = "delete from detail"
+		}
+		add(outer + " where d = (select max(d) from detail group by d order by d desc limit 1)")
+	}
 	return append(calls, queries...)
 }
 
