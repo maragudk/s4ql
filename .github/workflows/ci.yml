@@ -311,8 +311,11 @@ jobs:
   # The cross-checks against github.com/mattn/go-sqlite3 are a separate module, which the reusable
   # workflows above do not see.
   # On 2026-12-18 its tests took about 7.5 minutes after the driver check's samples of the profile
-  # aggregates grew, and were cut off at the job's former 10 minutes. The go test has a -timeout of
-  # its own, so that it comes first.
+  # aggregates grew, and were cut off at the job's former 10 minutes, and by 2026-12-19 up to 957 s.
+  # TestGenerated of the driver check took 97% of that, one sequence after another on one core, so
+  # its sequences now run as parallel subtests on the runner's cores, in this one job: locally under
+  # the race detector, 509 s became 60 s with four. The go test has a -timeout of its own, so that it
+  # comes first.
   crosscheck:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
