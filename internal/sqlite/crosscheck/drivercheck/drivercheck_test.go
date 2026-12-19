@@ -8080,7 +8080,8 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.SelectList:
 		return 120
 	case stmttest.Aggregates:
-		return 360
+		// Include enough last-row winners of min and max beside the grouped queries.
+		return 420
 	}
 	return 13
 }

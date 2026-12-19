@@ -102,6 +102,18 @@ Each entry gives the count in `.tsv` and the new floor in `.kinds`. The simulati
 | `TestGenerated` | 120 / 40 | 300 / 100 |
 | `TestSimulation` | 21 / 7 | 64 / 21 |
 
+## `group by` and `having` (2026-12-19)
+
+The [`aggregates` profile](../../internal/sql/stmt/stmttest/README.md#grouped-queries) mixes grouped reads with grouped scalar subqueries in `select`, `update`, and `delete`. The table `batches` has repeated grouping values, NULLs, and a group whose integer sum overflows in one input order. The checks distinguish a `having` condition that prevents the overflow from one that runs after it.
+
+The four checks ask SQLite to rank groups in [s4ql's order](../roadmap.md#order-of-rows-and-expressions) and compute each group separately with its inputs in forward order. The rows before an error and the error itself must match the same direction. The driver also compares the scans of those rows. `QueryRow` stops at the first result, and a scalar subquery fails at the second group that passes `having`.
+
+The engine and driver checks also cover competing errors during preparation. In a `select`, a scalar `select *` of several columns stops name resolution at its comparison. If an earlier subquery has a correlated aggregate result, its first aggregate in `where` can expose the correlation first. In an `update` or `delete`, competing subquery errors precede deferred name refusals.
+
+All four checks require 34 kinds of grouped results. The three checks with transactions also require seven kinds after writes in the same transaction. The simulation combines the grouped results of the default and hammer environments in `all/aggregates`. This lets it require a result seen only once or twice in each environment. Only the environment totals count toward the overall floor.
+
+The aggregate samples now hold 320 sequences in `TestDifferential`, 460 in `TestConn_differential`, 420 in `TestGenerated`, and 100 seeds each in default and hammer. The extra sequences keep the previous floors for ungrouped counts, maxima that ignore NULL, and last-row winners of `min` or `max`.
+
 ## Open
 
 - **Open: the rows with a least number of 1.** Fourteen kinds of `TestDifferential` are reached three to five times by the profile that reaches them most, among them "WHERE with a column that the table does not have under IS NULL or IS NOT NULL, alone no such column" (4 times, by the profile of the values on the left). They hold, since the runs are a function of their seeds, and a change of the generator of their area can take one below three, which the recount then names. More sequences of the profile, or a statement of the generator that aims at the kind, raises one.

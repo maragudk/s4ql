@@ -4648,7 +4648,8 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 		stmttest.Upserts, stmttest.SelectList, stmttest.Computed:
 		n *= 2
 	case stmttest.Aggregates:
-		n *= 5
+		// Include ungrouped counts for which every row passes WHERE.
+		n *= 8
 	}
 	return uint64(n)
 }

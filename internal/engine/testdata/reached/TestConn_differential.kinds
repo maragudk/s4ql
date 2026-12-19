@@ -330,3 +330,44 @@
 37	reached: aggregates: min tied signed zeros
 37	reached: aggregates: max tied signed zeros
 85	reached: aggregates: expression over sum
+257	reached: groups: HAVING keeps all
+68	reached: groups: HAVING keeps none
+52	reached: groups: HAVING keeps some
+24	reached: groups: HAVING prevents overflow
+55	reached: groups: LIMIT cuts groups
+346	reached: groups: NULL key
+153	reached: groups: after own writes
+17	reached: groups: ascending index backward
+13	reached: groups: ascending index forward
+21	reached: groups: composite index backward
+25	reached: groups: composite index forward
+10	reached: groups: covering index backward
+15	reached: groups: covering index forward
+12	reached: groups: descending index backward
+13	reached: groups: descending index forward
+27	reached: groups: enumerate prefixes
+61	reached: groups: error after earlier rows
+27	reached: groups: error in first group
+12	reached: groups: index with primary key backward
+14	reached: groups: index with primary key forward
+173	reached: groups: no result
+162	reached: groups: one result
+54	reached: groups: partial ORDER BY
+13	reached: groups: primary key backward
+15	reached: groups: primary key forward
+19	reached: groups: scalar in DELETE ErrSubqueryRows
+5	reached: groups: scalar in DELETE ErrSubqueryRows after own writes
+46	reached: groups: scalar in DELETE one group
+15	reached: groups: scalar in DELETE one group after own writes
+27	reached: groups: scalar in SELECT ErrSubqueryRows
+6	reached: groups: scalar in SELECT ErrSubqueryRows after own writes
+62	reached: groups: scalar in SELECT one group
+16	reached: groups: scalar in SELECT one group after own writes
+19	reached: groups: scalar in UPDATE ErrSubqueryRows
+5	reached: groups: scalar in UPDATE ErrSubqueryRows after own writes
+44	reached: groups: scalar in UPDATE one group
+14	reached: groups: scalar in UPDATE one group after own writes
+331	reached: groups: several results
+38	reached: groups: sort backward
+28	reached: groups: sort forward
+87	reached: groups: sort inside a group

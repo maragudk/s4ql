@@ -560,6 +560,9 @@ func (p *pair) listedOutcome(src string, c call, s stmt.Statement, args, raw []a
 					if !gaveFailure(r, before, *f) {
 						return fmt.Sprintf("by the rules of order subquery %v fails first, %v", j+1, f)
 					}
+					if f.Kind == stmttest.ErrSubqueryRows {
+						stmttest.GroupScalarKinds(s, true, p.groupWrote(o), p.y.reached)
+					}
 					if !origIsSelect && f.Op == stmt.ExprAggregate && f.Kind == expr.ErrOverflow {
 						// The failed write sets changes() to zero. Replaying the
 						// original SQL might skip or reorder the aggregate.
@@ -651,7 +654,7 @@ func hasExistsAt(s stmt.Statement, j int) bool {
 // order find it: `string or blob too big` for a text that is too long, and otherwise s4ql's evaluation
 // error of the kind of f at its offset, at its operator, but for a subquery that found two rows.
 func gaveFailure(r outcome, stage string, f stmttest.Failure) bool {
-	if r.failed != stage {
+	if r.failed != stage || f.Kind == stmttest.ErrSubqueryRows && (len(r.before) != 0 || len(r.rows) != 0) {
 		return false
 	}
 	if f.Op == stmt.ExprAggregate {
@@ -1442,6 +1445,9 @@ func (p *pair) reachAggregateSubquery(s stmt.Statement, outerAccess stmttest.Acc
 		p.y.reached("aggregates: subquery in DELETE")
 	default:
 		return
+	}
+	if !aggSubEmpty {
+		stmttest.GroupScalarKinds(s, false, p.groupWrote(o), p.y.reached)
 	}
 	_, inTxNow := o.(inTx)
 	for _, k := range stmttest.NumericSubqueryKinds(s, p.tx != nil && (inTxNow || p.pinned) && !p.tx.readOnly && p.tx.written) {

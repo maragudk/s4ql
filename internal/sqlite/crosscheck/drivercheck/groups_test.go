@@ -77,6 +77,9 @@ func (p *pair) grouped(src string, c call, q *stmt.Select, args, raw []any, r ou
 			reasons = append(reasons, why)
 			continue
 		}
+		if _, at := stages(c); at == "rows" {
+			plan.GroupKinds(q, result, back, p.groupWrote(o), p.y.reached)
+		}
 		return ""
 	}
 	return fmt.Sprintf("no matching group order: %v", reasons)
@@ -92,9 +95,25 @@ func TestPair_groups(t *testing.T) {
 		}
 		for _, c := range []call{callExec, callQuery, callQueryRow} {
 			for _, src := range []string{"select g,count(*) from t group by g", "select g,count(*) from t group by g having 1 / min(v) > 0", "select k from t where k=(select max(k) from t group by g)"} {
-				_, failure := p.step(src, c, true)
+				got, failure := p.step(src, c, true)
 				is.Equal(t, "", failure, src)
+				if c != callQuery {
+					continue
+				}
+				s, err := stmt.Check(src)
+				is.NotError(t, err)
+				if got.failed != "" {
+					got.before = []string{"wrong"}
+				} else {
+					got.rows[0] = "wrong"
+				}
+				is.True(t, p.listedOutcome(src, c, s, nil, nil, got, p.o) != "", src)
 			}
 		}
 	})
+}
+
+func (p *pair) groupWrote(o runner) bool {
+	_, inTransaction := o.(inTx)
+	return p.tx != nil && (inTransaction || p.pinned) && !p.tx.readOnly && p.tx.written
 }

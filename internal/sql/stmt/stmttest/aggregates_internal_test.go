@@ -118,6 +118,7 @@ func TestAggregates(t *testing.T) {
 	t.Run("should generate count(*), count(x), min, max, sum, avg, aggregate expressions, values beside aggregates, aggregate scalar subqueries, misuse, and refusals", func(t *testing.T) {
 		var (
 			single, multi, aliased, unaliased, noWhere, withWhere, withParam, withSubquery, withExists               int
+			orderedGroups, limitedGroups                                                                             int
 			withArith, withText, withRandom, withMisuse, withSecondAgg, withNonAggMisuse, refused                    int
 			countStar, countArg, minAgg, maxAgg, sumAgg, avgAgg, nestedAgg, exprOverAgg, valueBesideAgg, repeatedAgg int
 			aggSubSelect, aggSubUpdate, aggSubDelete, aggSubValueFirst, aggSubEmpty, aggSubInAggSelect               int
@@ -258,8 +259,15 @@ func TestAggregates(t *testing.T) {
 					}
 					continue
 				}
-				is.Equal(t, 0, len(sel.OrderBy), c.Src)
-				is.True(t, !sel.Limited(), c.Src)
+				if len(sel.GroupBy) == 0 {
+					is.Equal(t, 0, len(sel.OrderBy), c.Src)
+					is.True(t, !sel.Limited(), c.Src)
+				} else if sel.Limited() {
+					is.True(t, len(sel.OrderBy) > 0, c.Src)
+					limitedGroups++
+				} else if len(sel.OrderBy) > 0 {
+					orderedGroups++
+				}
 				if len(sel.Results) == 1 {
 					single++
 				} else {
@@ -324,6 +332,7 @@ func TestAggregates(t *testing.T) {
 		}
 		for name, n := range map[string]int{
 			"single": single, "multi": multi, "aliased": aliased, "unaliased": unaliased,
+			"orderedGroups": orderedGroups, "limitedGroups": limitedGroups,
 			"noWhere": noWhere, "withWhere": withWhere, "withParam": withParam,
 			"withSubquery": withSubquery, "withExists": withExists, "withArith": withArith,
 			"withText": withText, "withRandom": withRandom, "withMisuse": withMisuse,

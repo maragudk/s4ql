@@ -875,3 +875,44 @@
 27	reached: aggregates: min tied signed zeros
 27	reached: aggregates: max tied signed zeros
 55	reached: aggregates: expression over sum
+138	reached: groups: HAVING keeps all
+28	reached: groups: HAVING keeps none
+31	reached: groups: HAVING keeps some
+16	reached: groups: HAVING prevents overflow
+28	reached: groups: LIMIT cuts groups
+187	reached: groups: NULL key
+57	reached: groups: after own writes
+8	reached: groups: ascending index backward
+10	reached: groups: ascending index forward
+14	reached: groups: composite index backward
+11	reached: groups: composite index forward
+10	reached: groups: covering index backward
+6	reached: groups: covering index forward
+7	reached: groups: descending index backward
+7	reached: groups: descending index forward
+13	reached: groups: enumerate prefixes
+29	reached: groups: error after earlier rows
+14	reached: groups: error in first group
+6	reached: groups: index with primary key backward
+6	reached: groups: index with primary key forward
+79	reached: groups: no result
+81	reached: groups: one result
+29	reached: groups: partial ORDER BY
+7	reached: groups: primary key backward
+7	reached: groups: primary key forward
+17	reached: groups: scalar in DELETE ErrSubqueryRows
+4	reached: groups: scalar in DELETE ErrSubqueryRows after own writes
+14	reached: groups: scalar in DELETE one group
+1	reached: groups: scalar in DELETE one group after own writes
+14	reached: groups: scalar in SELECT ErrSubqueryRows
+4	reached: groups: scalar in SELECT ErrSubqueryRows after own writes
+39	reached: groups: scalar in SELECT one group
+4	reached: groups: scalar in SELECT one group after own writes
+15	reached: groups: scalar in UPDATE ErrSubqueryRows
+2	reached: groups: scalar in UPDATE ErrSubqueryRows after own writes
+17	reached: groups: scalar in UPDATE one group
+2	reached: groups: scalar in UPDATE one group after own writes
+184	reached: groups: several results
+21	reached: groups: sort backward
+16	reached: groups: sort forward
+51	reached: groups: sort inside a group

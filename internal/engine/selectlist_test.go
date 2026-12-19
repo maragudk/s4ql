@@ -493,6 +493,9 @@ func (p *pair) listedOutcome(c stmttest.Call, s stmt.Statement, args []any, a an
 			terms[j] = valueTerm(v)
 			continue
 		case slices.ContainsFunc(failures, func(f stmttest.Failure) bool { return gaveListed(a, f) }):
+			if !other && failures[0].Kind == stmttest.ErrSubqueryRows {
+				stmttest.GroupScalarKinds(s, true, p.inTx && !p.readOnly && p.wrote, p.count)
+			}
 			if !other && failurePhase == "final" && a.err == "1/1: integer overflow" {
 				p.aggOverflow = true
 			}
@@ -896,7 +899,7 @@ func gaveListed(got answer, f stmttest.Failure) bool {
 		return gave(got, &f) && got.eval.Aggregate == f.Aggregate && got.eval.Span.End == f.End && got.message == f.String()
 	}
 	if f.Kind == stmttest.ErrSubqueryRows {
-		return got.eval != nil && got.eval.Kind == f.Kind && got.eval.Span.Start == f.Offset
+		return len(got.before) == 0 && len(got.rows) == 0 && got.eval != nil && got.eval.Kind == f.Kind && got.eval.Span.Start == f.Offset
 	}
 	return gave(got, &f)
 }
@@ -1427,6 +1430,9 @@ func (p *pair) listedRows(c stmttest.Call, orig stmt.Statement, f *stmt.Select, 
 func (p *pair) countAggregateSubquerySelect(orig stmt.Statement, a answer, columns []stmttest.TableColumn, indexes []stmttest.TableIndex, aggSubEmpty bool) {
 	if !hasAggregateSubquery(orig) {
 		return
+	}
+	if !aggSubEmpty {
+		stmttest.GroupScalarKinds(orig, false, p.inTx && !p.readOnly && p.wrote, p.count)
 	}
 	p.count("aggregates: subquery in SELECT")
 	for _, k := range stmttest.NumericSubqueryKinds(orig, p.inTx && !p.readOnly && p.wrote) {

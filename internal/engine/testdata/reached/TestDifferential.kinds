@@ -1234,3 +1234,37 @@
 41	reached: aggregates: min tied signed zeros
 41	reached: aggregates: max tied signed zeros
 50	reached: aggregates: expression over sum
+189	reached: groups: HAVING keeps all
+47	reached: groups: HAVING keeps none
+49	reached: groups: HAVING keeps some
+24	reached: groups: HAVING prevents overflow
+46	reached: groups: LIMIT cuts groups
+298	reached: groups: NULL key
+11	reached: groups: ascending index backward
+13	reached: groups: ascending index forward
+15	reached: groups: composite index backward
+20	reached: groups: composite index forward
+10	reached: groups: covering index backward
+13	reached: groups: covering index forward
+13	reached: groups: descending index backward
+11	reached: groups: descending index forward
+25	reached: groups: enumerate prefixes
+58	reached: groups: error after earlier rows
+23	reached: groups: error in first group
+12	reached: groups: index with primary key backward
+11	reached: groups: index with primary key forward
+71	reached: groups: no result
+95	reached: groups: one result
+47	reached: groups: partial ORDER BY
+12	reached: groups: primary key backward
+10	reached: groups: primary key forward
+23	reached: groups: scalar in DELETE ErrSubqueryRows
+43	reached: groups: scalar in DELETE one group
+23	reached: groups: scalar in SELECT ErrSubqueryRows
+46	reached: groups: scalar in SELECT one group
+24	reached: groups: scalar in UPDATE ErrSubqueryRows
+46	reached: groups: scalar in UPDATE one group
+273	reached: groups: several results
+23	reached: groups: sort backward
+24	reached: groups: sort forward
+76	reached: groups: sort inside a group

@@ -87,3 +87,47 @@ Check the matching of each access against the direction and the comparison of th
 ### Future work
 
 Measure the reached kinds and require floors for them.
+
+## Step 3: Require the outcomes that were compared
+
+**Author:** group-by-workload
+
+### Prompt Context
+
+**Verbatim prompt:** “Floors at about a third of what is reached, as the other kinds have.”
+
+**Interpretation:** Count a grouping path only when its answer or error has been checked.
+
+**Inferred intent:** A change in the workload should be visible when a branch stops being exercised.
+
+### What I did
+
+I added 34 kinds to each of the four checks and seven more to the three that run transactions. I counted both directions of the primary key, five kinds of index and the cache sort. I counted an early HAVING filter saving a group only when SQLite would have overflowed for that group's input. The counts and their floors are in the files of each check in testdata/reached.
+
+### Why
+
+A scalar can return NULL for no groups, and a query can return before the group that fails. The counters distinguish a nonempty scalar from an empty one and require a complete ordered comparison for the access and error counts.
+
+### What worked
+
+The nightly differential run took 1,365.12 seconds and the simulation 807.37 seconds. Each of the 22 aggregate bugs met both requirements in 1,000 seeds, with 10,255 clean replays without the fault. The [results](../../internal/engine/README.md#results) give the counts. The broader temporary matrix of 1,776 placements of a wide scalar passed in each harness.
+
+### What didn't work
+
+The first recount with `S4QL_RECOUNT=1` gave `no run reaches "reached: count(*): ok, all rows with WHERE", which is required, three times`. The transaction check reached `max(x) with NULL left out` twice, and the driver reached `min/max winner last` three times against a floor of four. I added aggregate seeds and kept every prior hand-written floor. The full test run gave `aggregates_internal_test.go:261: Expected "0", but got "1" (type int)` for the order of a grouped query. I kept the old assertions for ungrouped aggregates and required ordered and limited groups. The package rerun, race test, vet and lint passed.
+
+### What I learned
+
+The run of `minTakesNull` gave `seed 3635 finds the bug by another violation`. Under `-replay 3635 -workload hammer` statement 239 fails on overflow in the subtraction of the minimum from the maximum. With `-bug minTakesNull` the minimum is NULL and the difference is NULL. I added that specific detection and ran the 1,000 seeds again. The required result without the fault is unchanged.
+
+### What was tricky
+
+For grouped scalars in SELECT after a write, each simulation environment reached fewer than three cases. Together they reached four successes and three second-group failures. I required their combined sample without counting it in the totals again.
+
+### What warrants review
+
+The OpenAI reviewer found that a scalar failure could come after output. Changing just the prefix before ErrSubqueryRows reproduced it. Both harnesses now reject the leaked row. A partial ordering now earns coverage only with tied explicit terms. The measured changes to the affected parts of the slowest race shard and the driver were about 24 and 33 seconds in paired runs. The browser build IDs were identical.
+
+### Future work
+
+Plant grouping faults and measure their distribution across the nightly shards. Check especially reversal within a prefix, a boundary between groups, early HAVING and the second passing group of a scalar.

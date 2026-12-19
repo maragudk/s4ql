@@ -112,7 +112,13 @@ func (p *pair) grouped(c stmttest.Call, q *stmt.Select, args []any, a answer, ot
 		if !other && result.Failure != nil && a.err == "1/1: integer overflow" {
 			p.aggOverflow = true
 		}
-		return p.listedColumns(c, a)
+		if why := p.listedColumns(c, a); why != "" {
+			return why
+		}
+		if c.Query && !other {
+			plan.GroupKinds(q, result, back, p.inTx && !p.readOnly && p.wrote, p.count)
+		}
+		return ""
 	}
 	return fmt.Sprintf("no matching group order: %v", reasons)
 }
@@ -160,9 +166,10 @@ func TestPair_groups(t *testing.T) {
 				s, err := stmt.Check(src)
 				is.NotError(t, err)
 				wrong := p.last
-				wrong.rows, wrong.before = []string{"wrong"}, []string{"wrong"}
-				if wrong.eval != nil {
-					wrong.eval = nil
+				if wrong.err == "" {
+					wrong.rows = []string{"wrong"}
+				} else {
+					wrong.before = []string{"wrong"}
 				}
 				is.True(t, p.listedOutcome(c, s, nil, wrong, nil, false) != "", src)
 			}

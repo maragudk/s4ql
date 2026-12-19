@@ -3168,7 +3168,7 @@ func (r *run) listedInfo(o *oracle, a *attempt, s stmt.Statement, readOnly bool)
 		for kind, n := range y {
 			name := strings.TrimPrefix(kind, "reached: ")
 			switch {
-			case strings.HasPrefix(name, "aggregates: "):
+			case strings.HasPrefix(name, "aggregates: "), strings.HasPrefix(name, "groups: "):
 				r.events[name] += n
 			case strings.HasPrefix(name, "count(*): ok, "):
 				// Recorded below as "count(*) selects: ..." to match existing TestSimulation kinds.
@@ -3260,6 +3260,9 @@ func (r *run) countAggregateSubqueryWrite(a *attempt, s stmt.Statement, empty, u
 		r.event("aggregates: subquery in DELETE")
 	default:
 		return
+	}
+	if !empty {
+		stmttest.GroupScalarKinds(s, false, a.tx != nil && !a.tx.readOnly && txChangedRowsBefore(a.tx, a), r.event)
 	}
 	for _, k := range stmttest.NumericSubqueryKinds(s, a.tx != nil && !a.tx.readOnly && txChangedRowsBefore(a.tx, a)) {
 		r.event(k)
@@ -4109,7 +4112,7 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 24}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
@@ -4196,6 +4199,19 @@ func TestSimulation(t *testing.T) {
 			}
 		})
 	}
+	// A grouped scalar after a write can be rare in both environments.
+	// Require a row for their combined sample too. The slash keeps this
+	// subtotal out of the totals, just like the cells of each environment.
+	grouped := map[string]int{}
+	for _, env := range simEnvironments {
+		for kind, n := range runs[env.name] {
+			if strings.HasPrefix(kind, "groups: ") {
+				grouped[kind] += n
+			}
+		}
+	}
+	names = append(names, "all/aggregates")
+	runs["all/aggregates"] = grouped
 	path := filepath.Join("testdata", "reached", "TestSimulation")
 	reached := stmttest.Reached{Kinds: path + ".kinds", Counts: path + ".tsv", Doc: "What the seeds of each environment of TestSimulation of the engine, and of each of its cells, reach.",
 		Exact: func(kind string) bool { return strings.HasPrefix(kind, "integrity checks ") },
@@ -4757,7 +4773,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// count(x) counting NULL argument values as non-NULL.
 		{"countArgCountsNull", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules ", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "by the rules subquery ", "and by the rules it fails", "the engine computed no scalar subquery"}},
 		// min(x) treating NULL as smaller than every non-NULL value.
-		{"minTakesNull", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules ", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "by the rules subquery ", "the engine computed no scalar subquery"}},
+		// In seed 3635 the NULL minimum hides overflow in max(x) - min(x).
+		{"minTakesNull", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "the engine computes null for subquery 1, and by the rules it fails, s4ql: integer overflow in -", "and the rules ", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "by the rules subquery ", "the engine computed no scalar subquery"}},
 		// max(x) comparing text and blobs by byte length first.
 		{"maxByLength", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules ", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "by the rules subquery ", "the engine computed no scalar subquery"}},
 		// max(x) leaving out the last passing row.

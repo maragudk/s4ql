@@ -424,3 +424,44 @@
 2	aggregates: min tied signed zeros
 3	aggregates: max tied signed zeros
 57	aggregates: expression over sum
+57	groups: HAVING keeps all
+15	groups: HAVING keeps none
+11	groups: HAVING keeps some
+5	groups: HAVING prevents overflow
+13	groups: LIMIT cuts groups
+73	groups: NULL key
+17	groups: after own writes
+2	groups: ascending index backward
+1	groups: ascending index forward
+2	groups: composite index backward
+4	groups: composite index forward
+2	groups: covering index backward
+2	groups: covering index forward
+2	groups: descending index backward
+2	groups: descending index forward
+5	groups: enumerate prefixes
+9	groups: error after earlier rows
+9	groups: error in first group
+3	groups: index with primary key backward
+2	groups: index with primary key forward
+28	groups: no result
+34	groups: one result
+11	groups: partial ORDER BY
+3	groups: primary key backward
+3	groups: primary key forward
+8	groups: scalar in DELETE ErrSubqueryRows
+2	groups: scalar in DELETE ErrSubqueryRows after own writes
+12	groups: scalar in DELETE one group
+2	groups: scalar in DELETE one group after own writes
+8	groups: scalar in SELECT ErrSubqueryRows
+1	groups: scalar in SELECT ErrSubqueryRows after own writes
+11	groups: scalar in SELECT one group
+1	groups: scalar in SELECT one group after own writes
+7	groups: scalar in UPDATE ErrSubqueryRows
+1	groups: scalar in UPDATE ErrSubqueryRows after own writes
+13	groups: scalar in UPDATE one group
+3	groups: scalar in UPDATE one group after own writes
+75	groups: several results
+11	groups: sort backward
+15	groups: sort forward
+13	groups: sort inside a group
