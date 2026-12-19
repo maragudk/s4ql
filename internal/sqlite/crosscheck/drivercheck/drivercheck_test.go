@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"log/slog"
 	"maps"
 	"math"
 	"math/rand/v2"
@@ -145,7 +146,8 @@ type outcome struct {
 	next []outcome
 	// before are the rows of a query that failed at Next, each with its scan, as [outcome.pairs]
 	// gives them, that came before its error, which the text of the outcome does not hold.
-	before []string
+	before    []string
+	direction *string
 }
 
 // String of the outcome, with the rows of a query as a multiset. SQLite leaves the order of the rows
@@ -241,8 +243,8 @@ type inTx struct {
 // an error. Every call but [callPrepareExecRuns] makes one run, with the arguments of the first.
 func run(tb testing.TB, r runner, c call, src string, runs [][]any, errText func(testing.TB, error) string) outcome {
 	tb.Helper()
-	ctx := tb.Context()
 	o := outcome{call: c}
+	ctx := groupContext(tb.Context(), src, &o.direction)
 	failed := func(step string, err error) outcome {
 		o.failed, o.err = step, errText(tb, err)
 		return o
@@ -294,7 +296,7 @@ func run(tb testing.TB, r runner, c call, src string, runs [][]any, errText func
 		case callPrepareExecRuns:
 			for i, args := range runs {
 				var r outcome
-				if res, err := s.ExecContext(ctx, args...); err != nil {
+				if res, err := s.ExecContext(groupContext(tb.Context(), src, &r.direction), args...); err != nil {
 					r.failed, r.err = "exec", errText(tb, err)
 				} else {
 					r = result(tb, r, res)
@@ -340,7 +342,7 @@ func queryRow(tb testing.TB, r runner, src string, args []any, width int, errTex
 			for i := range values {
 				dest[i] = &values[i]
 			}
-			err := r.QueryRowContext(ctx, src, args...).Scan(dest...)
+			err := r.QueryRowContext(groupContext(ctx, src, &o.direction), src, args...).Scan(dest...)
 			var n int
 			if _, scanned := fmt.Sscanf(fmt.Sprint(err), "sql: expected %d destination arguments in Scan, not 1", &n); width == 0 && err != nil && scanned == nil && len(values) == 1 {
 				values = make([]any, n)
@@ -676,7 +678,7 @@ func newWorld(tb testing.TB) *world {
 func (w *world) options(prefix, cache string) s4ql.Options {
 	return s4ql.Options{
 		Bucket: "bucket", Prefix: prefix, Endpoint: w.s3.URL, Region: "us-east-1", AccessKeyID: "test", SecretAccessKey: "test",
-		PathStyle: true, CacheDir: cache, CloseTimeout: time.Minute,
+		PathStyle: true, CacheDir: cache, CloseTimeout: time.Minute, Logger: slog.New(groupLog{}),
 	}
 }
 
@@ -1727,7 +1729,8 @@ type transaction struct {
 	opened, sFirst, oFirst string
 	sFirstRow, sFirstScan  string
 	// openedArgs are the arguments of the query of the rows that are left open.
-	openedArgs []any
+	openedArgs      []any
+	openedDirection *string
 	// oAll are SQLite's rows, each with its scan, of an insert, an update, or a delete with RETURNING
 	// whose rows s4ql left open, as [pair.openWrite] says, which ran once on each side; oRows is nil
 	// then.
@@ -2012,7 +2015,7 @@ func (p *pair) openRows(src string, args []any, compared outcome) string {
 	tb.Helper()
 	t := p.tx
 	var err error
-	t.sRows, err = t.s.QueryContext(tb.Context(), src, args...)
+	t.sRows, err = t.s.QueryContext(groupContext(tb.Context(), src, &t.openedDirection), src, args...)
 	if err != nil {
 		t.sRows = nil
 		return p.reopened(src, args, err, "before their first row")
@@ -2216,7 +2219,7 @@ func (p *pair) closeRows() string {
 	}
 	got, want := []string{t.sFirst}, []string{t.oFirst}
 	// listed are s4ql's rows of a statement that [pair.checkListed] judges, as a query gives them.
-	listed := outcome{call: callQuery, rows: []string{t.sFirstRow}, scans: []string{t.sFirstScan}}
+	listed := outcome{call: callQuery, direction: t.openedDirection, rows: []string{t.sFirstRow}, scans: []string{t.sFirstScan}}
 	if names, err := t.sRows.Columns(); err == nil {
 		types, err := t.sRows.ColumnTypes()
 		is.NotError(tb, err)
@@ -8080,8 +8083,8 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.SelectList:
 		return 120
 	case stmttest.Aggregates:
-		// Include enough last-row winners of min and max beside the grouped queries.
-		return 420
+		// Include grouped scalars that fail after earlier writes in the transaction.
+		return 600
 	}
 	return 13
 }

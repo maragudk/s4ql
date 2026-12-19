@@ -47,9 +47,9 @@ func listedWantLimit(c call, limit int64) int64 {
 	return limit
 }
 
-// hasAggregateSubquery reports whether s has an aggregate scalar subquery in its WHERE.
+// hasAggregateSubquery reports whether s has a grouped or aggregate scalar subquery in its WHERE.
 func hasAggregateSubquery(s stmt.Statement) bool {
-	return slices.ContainsFunc(subqueriesIn(s), func(q stmt.Select) bool { return q.HasAggregate() })
+	return slices.ContainsFunc(subqueriesIn(s), func(q stmt.Select) bool { return q.HasAggregate() || len(q.GroupBy) > 0 })
 }
 
 // listedStatement reports whether s is one that [pair.checkListed] judges: a select whose select list
@@ -458,7 +458,7 @@ func (p *pair) listedOpenWrite(src string, s stmt.Statement, args []any, r outco
 	terms := make([]stmt.Term, len(subs))
 	for j, q := range subs {
 		if !hasExistsAt(s, j) {
-			if q.HasAggregate() {
+			if q.HasAggregate() || len(q.GroupBy) > 0 {
 				term, f, _, _ := p.listedAggregateSubquery(s, j, q, bound, o)
 				if f != nil {
 					return nil, fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and by the rules of order subquery %v fails first, %v", src, args, r, j+1, f)
@@ -551,7 +551,7 @@ func (p *pair) listedOutcome(src string, c call, s stmt.Statement, args, raw []a
 	aggSubEmpty := false
 	for j, q := range subqueriesIn(s) {
 		if !hasExistsAt(s, j) {
-			if q.HasAggregate() {
+			if q.HasAggregate() || len(q.GroupBy) > 0 {
 				term, f, failurePhase, empty := p.listedAggregateSubquery(s, j, q, args, o)
 				if empty {
 					aggSubEmpty = true
@@ -1332,7 +1332,7 @@ func listedWriteSQL(src string, s stmt.Statement, args, raw []any, terms []stmt.
 	if hasAggregateSubquery(s) {
 		vals := make([]any, len(terms))
 		for j, q := range subqueriesIn(s) {
-			if q.HasAggregate() {
+			if q.HasAggregate() || len(q.GroupBy) > 0 {
 				vals[j] = stmttest.BoundValue(terms[j], args)
 			}
 		}

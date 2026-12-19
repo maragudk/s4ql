@@ -50,7 +50,7 @@ func groupAccess(plan stmttest.GroupPlan, a engine.Access, back bool) bool {
 				return false
 			}
 		}
-	} else if back && len(want.Pins) < len(plan.By) {
+	} else if back && !plan.AtMostOne && len(want.Pins) < len(plan.By) {
 		if plan.HasPrimary && plan.Explicit <= len(want.Pins) {
 			want.Backward = true
 		} else {
@@ -68,13 +68,18 @@ func (p *pair) grouped(c stmttest.Call, q *stmt.Select, args []any, a answer, ot
 	if c.Query && a.access == nil {
 		return "grouped query reported no access"
 	}
+	// Exec does not expose Rows. Query records the draw independently
+	// of the physical access, even if a point lookup needs no reversal.
+	if c.Query && plan.Explicit < len(plan.By) && !path.Forward && !path.Backward && a.direction == "" {
+		return "grouped query reported no direction"
+	}
 	var reasons []string
 	for _, back := range []bool{false, true} {
 		if plan.Explicit == len(plan.By) {
 			if back {
 				continue
 			}
-		} else if path.Forward && back || path.Backward && !back {
+		} else if (path.Forward || a.direction == "forward") && back || (path.Backward || a.direction == "backward") && !back {
 			continue
 		}
 		if a.access != nil && !groupAccess(plan, *a.access, back) {
@@ -153,6 +158,26 @@ func (p *pair) groupedScalar(s stmt.Statement, j int, q stmt.Select, args []any,
 }
 
 func TestPair_groups(t *testing.T) {
+	t.Run("should distinguish empty key-only scalars from single groups and reject an ignored draw", func(t *testing.T) {
+		y := tally{}
+		p := newPair(t, newInstance(t, engine.Options{}), y)
+		for _, src := range []string{"create table t(k int primary key,g int) strict, without rowid", "insert into t values(1,1)", "insert into t values(2,2)"} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
+		}
+		for i, tail := range []string{" having count(*) > 1", " order by g limit 1"} {
+			c := stmttest.Call{Src: "select k from t where k=(select g from t group by g" + tail + ")", Supported: true, Query: true}
+			is.Equal(t, "", p.step(c), c.Src)
+			is.Equal(t, i, y["reached: groups: scalar in SELECT one group"])
+		}
+		c := stmttest.Call{Src: "select g,count(*) from t group by g", Supported: true, Query: true}
+		is.Equal(t, "", p.step(c))
+		s, err := stmt.Check(c.Src)
+		is.NotError(t, err)
+		wrong := p.last
+		wrong.direction = map[string]string{"forward": "backward", "backward": "forward"}[wrong.direction]
+		is.True(t, p.listedOutcome(c, s, nil, wrong, nil, false) != "")
+	})
+
 	t.Run("should compare rows before the first error in each direction", func(t *testing.T) {
 		p := newPair(t, newInstance(t, engine.Options{}), tally{})
 		for _, src := range []string{"create table t(k int primary key,g int,v int) strict, without rowid", "create index ix on t(g desc)", "insert into t values(1,1,1)", "insert into t values(2,2,0)"} {
@@ -160,7 +185,14 @@ func TestPair_groups(t *testing.T) {
 		}
 		for _, back := range []bool{false, true} {
 			p.i.e.SetPath(engine.Path{Backward: back, Forward: !back})
-			for _, src := range []string{"select g,count(*) from t group by g", "select g,count(*) from t group by g having 1 / min(v) > 0", "select k from t where k=(select max(k) from t group by g)"} {
+			for _, src := range []string{
+				"select g,count(*) from t group by g",
+				"select g,count(*) from t group by g having 1 / min(v) > 0",
+				"select k from t where k=(select max(k) from t group by g)",
+				"select k from t where k=(select g from t group by g)",
+				"select g,count(*) from t where k=1 group by g",
+				"select g,count(*) from t where k is null group by g",
+			} {
 				c := stmttest.Call{Src: src, Query: true, Supported: true}
 				is.Equal(t, "", p.step(c), src)
 				s, err := stmt.Check(src)

@@ -104,9 +104,13 @@ The shuffled queries give pending writes a chance to commit before three more qu
 
 ### Grouped queries
 
-One in three `aggregates` sequences that start without `totals` opens with `groupSequence`. It builds `batches`, shuffles the inserts, and repeats the setup twice as for `totals`. Six rows share a grouping key. Two more form groups of their own, one with NULLs. The index on `(j desc, g, v desc)` reverses the six inputs to `sum` and `avg` within their group.
+One in three `aggregates` sequences that start without `totals` opens with `groupSequence`. It draws 10 to 14 rows for `batches`, shuffles the inserts, and repeats the setup twice so a rollback can leave a later query with a full table. Six rows share a key drawn from integer, real, text, and blob values. Their inputs to `sum` and `avg` stay fixed. The index on `(j desc, g, v desc)` reads them in reverse primary key order, which avoids integer overflow and changes the low bit of the real sum.
 
-The shuffled calls group by integer, real, text, and blob columns, alone and in combination. They mix partial and total ORDER BY, LIMIT, HAVING, refused forms, and grouped scalar subqueries in reads and writes. `PlanGroups` uses the keys present at the time of the call. `GroupPlan.Groups` asks SQLite for one group at a time in [the order of the scan](../../../../docs/roadmap.md#order-of-rows-and-expressions). `GroupKinds` and `GroupScalarKinds` count the outcomes that the checks compare.
+Two to four more rows share the same `j` and have NULL in `g`, `h`, `s`, and `b`. Thus `group by j, g order by j desc` gives two groups that tie on `j`, one with several NULLs in the second key column. Another two to four rows have NULL in `j` and distinct values of `g`.
+
+The seed chooses the grouping columns and their order, HAVING conditions, ORDER BY terms and directions, and LIMIT. The generator also targets key prefixes that a free draw seldom matches, including ties on each index and under a cache sort. It pairs an overflowing `sum(i)` with a query whose `having g is null` excludes the group before the sum. Other calls target empty and single-row accesses, refused forms, and grouped scalar subqueries in reads and writes.
+
+`PlanGroups` uses the keys present at the time of the call. `GroupPlan.Groups` asks SQLite for one group at a time in [the order of the scan](../../../../docs/roadmap.md#order-of-rows-and-expressions). `GroupKinds` and `GroupScalarKinds` count the outcomes that the checks compare.
 
 ### Each profile runs on seeds of its own
 
@@ -185,7 +189,7 @@ Two sets of numbers pin the sequences: a digest for each profile, and the counts
 
 ### The digests
 
-`TestNewSequence` in `profile_internal_test.go` pins a digest for each profile. The digest is a hash of the first 200 calls of the first three seeds of the profile: their texts, their arguments, and how they run.
+`TestNewSequence` in `profile_internal_test.go` pins a digest for each profile. It hashes the texts, arguments, and calls of the first 200 steps of the first three seeds. For `aggregates` it also hashes `Aggregates.Seed(6)` and checks that this sequence opens with `batches`.
 
 A change to the generator of an area can change the digest of a profile only if the profile has the area on. So the digests that change tell which profiles a change reaches. Those are the profiles whose counts you must recount.
 
@@ -278,7 +282,7 @@ Never draw from the stream of another area. Such a draw moves the numbers of tha
 | `upsertKey`, `conflict`, `upsertValue`, `upsertCondition`, `excludedNode`, `excludedOf` | `rUpserts` |
 | `randomHooks`, `randomWhere`, `randomSet`, `randomOf`, `randomLength` | `rRandom`. `randomHooks` wraps the hooks `where`, `update`, and `delete` after `textHooks` has wrapped them, and `randomWhere` and `randomSet` leave a condition or an assignment that has an expression as it is. `newSequence` calls it if the profile has the area on. |
 | `sumSequence` | The `totals` stream of the `aggregates` area chooses whether to start with [order-sensitive sums](#order-sensitive-sums), the first row to insert, and the order of the shuffled queries. |
-| `groupSequence` | The `groups` stream of the `aggregates` area chooses whether to start with [grouped queries](#grouped-queries), the order of the inserts and queries, a refused query, and a LIMIT under a partial order. |
+| `groupSequence`, `batchRows` | The `groups` stream of the `aggregates` area chooses whether to start with [grouped queries](#grouped-queries), the rows, the query clauses, and the order of the inserts and queries. |
 | `aggregateHooks`, `aggregateResults`, `aggregateAlias`, `aggregateWhere`, `aggregateExists`, `misusedAggregateWhere` | `rAggregates`. `aggregateHooks` wraps `Results`, `Where`, `Update`, `Delete`, and `Order` after `existsHooks` has wrapped them. `newSequence` calls it if the profile has the area on. |
 | `defaultFor`, `defaultExpression` | The stream that the caller gives: `rDefaults`, or `entity(areaDefaults, name)` for a shape |
 | `shapeOf` | `entity(areaTables, name)`, also for the draws of `Profile.TextShapes`, and `entity(areaDefaults, name)` for the defaults, also for the draw of `Profile.DefaultFirst` |

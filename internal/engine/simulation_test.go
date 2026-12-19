@@ -1015,14 +1015,14 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 			r.mu.Lock()
 		}
 	case errors.As(err, &se):
-		a.state, a.answer = sqliteFailed, answer{err: fmt.Sprint(se.Code, "/", se.ExtendedCode, ": ", se.Message), access: got.access, before: got.before}
+		a.state, a.answer = sqliteFailed, answer{err: fmt.Sprint(se.Code, "/", se.ExtendedCode, ": ", se.Message), access: got.access, direction: got.direction, before: got.before}
 	case errors.Is(err, expr.ErrEvaluation):
 		// An evaluation error of arithmetic does nothing, and [run.arithmetic] checks it against SQLite's
 		// result of its operator on the state that the statement saw. The error of a subquery that found
 		// a second row does nothing either, and [run.subqueryRows] checks it against SQLite's rows of
 		// the subqueries on that state.
 		// The rows that a query gave before the error, and its access, which [run.listed] judges.
-		a.state, a.answer = skipped, answer{err: evaluationError, message: err.Error(), access: got.access, before: got.before}
+		a.state, a.answer = skipped, answer{err: evaluationError, message: err.Error(), access: got.access, direction: got.direction, before: got.before}
 		a.answer.eval, _ = errors.AsType[*expr.Error](err)
 		a.answer.dflt, _ = errors.AsType[*engine.DefaultError](err)
 		if errors.Is(err, engine.ErrSubqueryRows) {
@@ -1495,12 +1495,13 @@ func readRows(rows *engine.Rows, open func()) (answer, error) {
 		columns = append(columns, c.Name+" "+c.DeclType)
 	}
 	a.columns = strings.Join(columns, ", ")
+	a.direction = rows.DrawnDirection()
 	if access, ok := rows.Access(); ok {
 		a.access = &access
 	}
 	for row, err := range rows.All() {
 		if err != nil {
-			return answer{access: a.access, before: a.rows}, err
+			return answer{access: a.access, direction: a.direction, before: a.rows}, err
 		}
 		values := make([]string, len(row))
 		for j, v := range row {
@@ -4298,6 +4299,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	sortedFinds := []string{"and the rules, in their order", "before its failure, and the rules", "by the rules of order the first failure is", "by the rules of order the select fails nowhere"}
 	existsFinds := []string{"the engine reports no access of a query that failed on no subquery", "by the rules of order the statement fails nowhere", "the engine computed no scalar subquery",
 		"by the rules of order the select fails nowhere", "by the rules of order subquery", "by the rules subquery", "by the rules of order the first failure is"}
+	// In seed 8243 adding 1 then MaxInt64 overflows. Reversing the inputs,
+	// wrapping or ignoring the intermediate overflow gives MaxInt64-1,
+	// so the addition of 3 outside sum overflows instead.
+	const sumPlusOverflow = `gives evaluation error ("s4ql: integer overflow in + (at offset 166)"), and by the rules subquery 1 fails first, 1/1: integer overflow`
 	// The environment and the profile of each bug, and the violations that find it. The comment of a
 	// bug says why its profile exercises what the bug breaks, and how many of the first 200 seeds of
 	// the profile found the bug on 2026-11-21, with S4QL_ENGINE_SIM_SEEDS=200. Count them again when
@@ -4762,7 +4767,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// the second row, so sum(MaxInt64) no longer overflows.
 		// In seed 20371 the committed table is empty. The transaction's
 		// six rows make both sum(1e308) and avg(1e308) non-finite.
+		// In seed 9267 the transaction created parts. The separate reader
+		// sorts one committed row instead of reading eleven by that index.
 		{"countOutsideTx", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "aggregate query in a write transaction: gives ", "the engine reports no access of a query that failed on no subquery", "and the model chooses ", ", and the engine computes ", "the engine computed no scalar subquery", "aggregate query in a write transaction: succeeds, and SQLite gives", "by the rules of order the select fails nowhere", "by the rules of order the first failure is", "by the rules of order subquery 1 fails first, s4ql: integer overflow in -", "aggregate finalization requires 1/1: integer overflow",
+			"got access a scan of every row, sorted, want {Covering:false Access:a scan of the index parts, delivered",
 			`rows ["null"] (""), and aggregate finalization requires s4ql: real result that is not finite in sum (`,
 			`rows ["null"] (""), and aggregate finalization requires s4ql: real result that is not finite in avg (`}},
 		// Drawing a backward scan direction for an aggregate query.
@@ -4792,7 +4800,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// In seed 851, setting a value to MinInt64 makes max(x) - min(x) overflow
 		// only when the subquery runs again after the first change.
 		// In seed 10003, writing MaxInt64 does the same for sum(x) + 2.
-		{"aggSubqueryOwnChanges", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows in SQLite, and its caller was told", "for its key after the statements of the commit", "for it after the statements of the commit", "is in no commit, and changes", "gives the rows of RETURNING", ", and in SQLite", "the replay of the log holds", "fails in SQLite", "the engine computes ", "by the rules subquery ", `gives evaluation error ("s4ql: integer overflow in - (at offset `, `gives evaluation error ("s4ql: integer overflow in + (at offset `}},
+		// In seed 18195 the scan revisits a changed primary key until the
+		// multiplication in SET overflows on the seventh visit.
+		{"aggSubqueryOwnChanges", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows in SQLite, and its caller was told", "for its key after the statements of the commit", "for it after the statements of the commit", "is in no commit, and changes", "gives the rows of RETURNING", ", and in SQLite", "the replay of the log holds", "fails in SQLite", "the engine computes ", "by the rules subquery ", `gives evaluation error ("s4ql: integer overflow in - (at offset `, `gives evaluation error ("s4ql: integer overflow in + (at offset `,
+			`gives evaluation error ("s4ql: integer overflow in * (at offset 73)"), and by the rules of order the statement fails nowhere`}},
 		// Integer aggregate scalar subquery returning 0 in place of NULL.
 		{"aggSubqueryNullZero", hammerWorkload, "hammer", stmttest.Aggregates, []string{"the engine computes 0 for subquery "}},
 		// A rounded sum can change either the row or a scalar subquery.
@@ -4800,7 +4811,11 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// Reversing the inputs can also hide or introduce a running overflow.
 		// In seed 1779 it masks an overflow in the outer expression.
 		// In seed 18771 a scalar sum differs by one bit in SELECT and DELETE.
+		// In seed 15987 reversing -1, 1, MaxInt64 overflows before
+		// the next group's division by zero in HAVING.
 		{"sumReverse", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order",
+			sumPlusOverflow,
+			`1/1: integer overflow (""), and no matching group order: [backward true: by the rules of order the first failure is s4ql: division by zero in / (at offset 61)`,
 			"for subquery 1, and the rules [real ",
 			"aggregate finalization requires 1/1: integer overflow", "and by the rules it fails, 1/1: integer overflow",
 			`1/1: integer overflow (""), and by the rules of order the select fails nowhere`,
@@ -4808,8 +4823,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			`1/1: integer overflow (""), and by the rules of order the first failure is s4ql: integer overflow in +`,
 			`1/1: integer overflow (""), and by the rules of order the first failure is s4ql: integer overflow in -`}},
 		// A wrapped or recovered integer total succeeds where finalization must fail.
-		{"sumWrap", hammerWorkload, "hammer", stmttest.Aggregates, []string{"aggregate finalization requires 1/1: integer overflow", "and by the rules it fails, 1/1: integer overflow"}},
-		{"sumFinalOverflow", hammerWorkload, "hammer", stmttest.Aggregates, []string{"aggregate finalization requires 1/1: integer overflow", "and by the rules it fails, 1/1: integer overflow"}},
+		{"sumWrap", hammerWorkload, "hammer", stmttest.Aggregates, []string{"aggregate finalization requires 1/1: integer overflow", "and by the rules it fails, 1/1: integer overflow", sumPlusOverflow}},
+		{"sumFinalOverflow", hammerWorkload, "hammer", stmttest.Aggregates, []string{"aggregate finalization requires 1/1: integer overflow", "and by the rules it fails, 1/1: integer overflow", sumPlusOverflow}},
 		// A truncated average or a divisor including NULL changes a real result.
 		// In seed 26867 truncating the divisor to zero makes 1.0 / avg(x) fail.
 		{"avgInteger", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules [real ", `gives evaluation error ("s4ql: division by zero in / (at offset `}},

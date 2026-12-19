@@ -447,6 +447,10 @@
 28	groups: no result
 34	groups: one result
 11	groups: partial ORDER BY
+10	groups: partial ORDER BY index backward
+12	groups: partial ORDER BY index forward
+11	groups: partial ORDER BY sort backward
+9	groups: partial ORDER BY sort forward
 3	groups: primary key backward
 3	groups: primary key forward
 8	groups: scalar in DELETE ErrSubqueryRows
@@ -462,6 +466,7 @@
 13	groups: scalar in UPDATE one group
 3	groups: scalar in UPDATE one group after own writes
 75	groups: several results
+73	groups: shared NULL key
 11	groups: sort backward
 15	groups: sort forward
 13	groups: sort inside a group

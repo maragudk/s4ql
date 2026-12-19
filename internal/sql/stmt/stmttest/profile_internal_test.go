@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"strings"
 	"testing"
 
 	"maragu.dev/is"
@@ -142,7 +143,8 @@ func TestNewSequence(t *testing.T) {
 		}
 	})
 
-	// The digests of the first 200 calls of the first three seeds of each profile. A change of the
+	// The digests of the first 200 calls of the first three seeds of each profile,
+	// plus a grouped sequence of aggregates. A change of the
 	// generator of an area changes the digests of the profiles that have the area on, and of no
 	// other: a profile that has the area off draws nothing from it, and the test below runs each
 	// profile with streams that panic for the areas that it has off. So a digest that changes says
@@ -154,13 +156,20 @@ func TestNewSequence(t *testing.T) {
 			"indexes": "414a9a700d02c392", "exists": "2b60aa13e8d46150", "defaults": "7691b53223e1efdf", "valuefirst": "d395629f1c472444",
 			"transactions": "d131350fa1745ac7", "arguments": "8c37d49ea586cc44", "order": "d4a45ffb8c202385",
 			"returning": "cd327a3fc439add9", "subquery": "310173b7635f1aa7", "arithmetic": "e6b652c720011856", "several": "eb91183b5a4a5261", "textfunctions": "b3f709ebf14e67f0",
-			"upserts": "00d660afc343f90c", "selectlist": "43c86bbe3bf65357", "computed": "19682890274eb4cc", "aggregates": "cb7c4d272570bd48",
+			"upserts": "00d660afc343f90c", "selectlist": "43c86bbe3bf65357", "computed": "19682890274eb4cc", "aggregates": "bbd3f47d712b3313",
 		}
 		is.Equal(t, len(Profiles), len(want))
 		for _, p := range Profiles {
 			h := sha256.New()
 			for k := range uint64(3) {
 				_, _ = fmt.Fprintln(h, digestOf(t, p.Seed(k), p, 200))
+			}
+			if p == Aggregates {
+				seed := p.Seed(6)
+				q, err := NewSequence(seed)
+				is.NotError(t, err)
+				is.True(t, strings.Contains(q.Next().Src, "batches"))
+				_, _ = fmt.Fprintln(h, digestOf(t, seed, p, 200))
 			}
 			if got := fmt.Sprintf("%x", h.Sum(nil)[:8]); got != want[p.Name] {
 				t.Errorf("the digest of the profile %v is %q, and the test pins %q", p.Name, got, want[p.Name])

@@ -90,7 +90,8 @@ type answer struct {
 	null bool
 	// access of the rows of a query of the engine, as [engine.Rows.Access] gives it with the
 	// direction that the engine drew, or nil. It is not in the text of the answer.
-	access *engine.Access
+	access    *engine.Access
+	direction string
 	// backward is the direction of the rows of a statement with RETURNING of the engine, as
 	// [engine.Rows.Backward] gives it, or nil. It is not in the text of the answer.
 	backward *bool
@@ -928,7 +929,7 @@ func (i *instance) queryValues(src string, args []*s4qlpb.Value) answer {
 		a.result = res
 		return a
 	}
-	a := answer{result: res}
+	a := answer{result: res, direction: rows.DrawnDirection()}
 	var columns []string
 	for _, c := range rows.Columns() {
 		columns = append(columns, c.Name+" "+c.DeclType)
@@ -943,6 +944,7 @@ func (i *instance) queryValues(src string, args []*s4qlpb.Value) answer {
 	for row, err := range rows.All() {
 		if err != nil {
 			failed := i.errAnswer(src, err)
+			failed.direction = a.direction
 			failed.result, failed.access, failed.backward, failed.before = res, a.access, a.backward, a.rows
 			return failed
 		}

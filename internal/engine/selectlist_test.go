@@ -46,9 +46,9 @@ func listedNeed(codes []string, limit int64) int {
 	return n
 }
 
-// hasAggregateSubquery reports whether s has an aggregate scalar subquery in its WHERE.
+// hasAggregateSubquery reports whether s has a grouped or aggregate scalar subquery in its WHERE.
 func hasAggregateSubquery(s stmt.Statement) bool {
-	return slices.ContainsFunc(subqueriesIn(s), func(q stmt.Select) bool { return q.HasAggregate() })
+	return slices.ContainsFunc(subqueriesIn(s), func(q stmt.Select) bool { return q.HasAggregate() || len(q.GroupBy) > 0 })
 }
 
 // listedStatement reports whether s is one that [pair.checkListed] judges: a select whose select list
@@ -256,7 +256,7 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 // sorted subquery hits SQLite's sorter record limit.
 func (p *pair) listedFlatten(c stmttest.Call, s stmt.Statement, args []any, computed []*s4qlpb.Value) (string, []any, bool) {
 	subs := subqueriesIn(s)
-	if !slices.ContainsFunc(subs, func(q stmt.Select) bool { return q.OrderBy != nil || q.HasAggregate() }) {
+	if !slices.ContainsFunc(subs, func(q stmt.Select) bool { return q.OrderBy != nil || q.HasAggregate() || len(q.GroupBy) > 0 }) {
 		return "", nil, false
 	}
 	vals := make([]*s4qlpb.Value, len(subs))
@@ -466,7 +466,7 @@ func (p *pair) listedOutcome(c stmttest.Call, s stmt.Statement, args []any, a an
 	scalars := 0
 	for j, q := range subs {
 		values, failures, failurePhase, empty := p.subqueryOutcomes(c, s, j, q, args, other)
-		if q.HasAggregate() && empty {
+		if (q.HasAggregate() || len(q.GroupBy) > 0) && empty {
 			aggSubEmpty = true
 		}
 		exists := hasExistsAt(s, j)
@@ -676,7 +676,9 @@ func (p *pair) aggregateSubqueryOutcome(c stmttest.Call, j int, q stmt.Select, a
 	e := map[bool]*instance{false: p.i, true: p.other}[other].e
 	sel := &stmt.Select{Table: q.Table, Where: q.Where}
 	if e.Forced() {
-		if len(q.Where) > 0 {
+		// A forced full scan needs no reconstructed SQL. In particular,
+		// SQLite's spelling of a unary minus can wrap a column in parentheses.
+		if len(q.Where) > 0 && !e.ForcedPath().Full {
 			a, ok := p.forcedAccess(sel, args, e.ForcedPath())
 			is.True(t, ok, c.Src)
 			access = a

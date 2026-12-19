@@ -1354,7 +1354,7 @@ func AggregateWrite(src string, s stmt.Statement, args, values []any) (string, [
 	for i := len(where) - 1; i >= 0; i-- {
 		term := where[i].Value
 		j := term.Subquery - 1
-		if j < 0 || !subs[j].HasAggregate() {
+		if j < 0 || !subs[j].HasAggregate() && len(subs[j].GroupBy) == 0 {
 			continue
 		}
 		// Count placeholders before the replacement, ignoring quoted question
@@ -1499,14 +1499,14 @@ func hasAggregateWhereAlias(q *stmt.Select, inner []TableColumn) bool {
 }
 
 // CorrelatedAggregateFilter reports whether s reaches an aggregate expression inside the WHERE of
-// an aggregate scalar subquery whose SELECT list resolved a correlated name, before any outer
+// an aggregate scalar subquery whose ungrouped result or HAVING resolved a correlated name, before any outer
 // aggregate misuse, earlier subquery error, or missing column.
 func CorrelatedAggregateFilter(outer []TableColumn, s stmt.Statement, columnsOf func(name string) (string, []TableColumn)) bool {
 	return correlatedAggregatePrepare(outer, s, columnsOf, false)
 }
 
 // CorrelatedAggregateReturning reports whether an UPDATE or DELETE with RETURNING has an aggregate
-// scalar subquery whose SELECT list resolved a correlated name, with no earlier error in SET or
+// scalar subquery whose ungrouped result or HAVING resolved a correlated name, with no earlier error in SET or
 // WHERE (so the refusal precedes RETURNING name resolution).
 func CorrelatedAggregateReturning(outer []TableColumn, s stmt.Statement, columnsOf func(name string) (string, []TableColumn)) bool {
 	switch s := s.(type) {
@@ -1626,7 +1626,7 @@ func correlatedAggregatePrepare(outer []TableColumn, s stmt.Statement, columnsOf
 		}
 		if c.Value.Subquery > 0 {
 			q := subs[c.Value.Subquery-1]
-			if !q.HasAggregate() {
+			if !q.HasAggregate() && len(q.GroupBy) == 0 {
 				if _, selecting := s.(*stmt.Select); selecting && q.Columns == nil && q.Results == nil {
 					if _, inner := columnsOf(q.Table.Value); len(inner) > 1 {
 						return false
@@ -1643,36 +1643,23 @@ func correlatedAggregatePrepare(outer []TableColumn, s stmt.Statement, columnsOf
 				if inner == nil {
 					return false
 				}
-				var innerAliases map[string]bool
-				projectCorrelated := false
-				for _, r := range q.Results {
-					if r.Alias != (stmt.Name{}) {
-						if innerAliases == nil {
-							innerAliases = map[string]bool{}
-						}
-						innerAliases[r.Alias.Fold()] = true
-					}
-					for _, n := range expressionNames(r.Value.Expression) {
-						if ColumnOf(inner, n) < 0 {
-							if ColumnOf(outer, n) >= 0 || outerAliases[n.Fold()] {
-								projectCorrelated = true
-							} else {
-								return false
-							}
-						}
-					}
-				}
-				if projectCorrelated {
-					foundProjectCorrelated = true
-					if !forReturning && whereReachesAggregate(q.Where, inner, outer, innerAliases, outerAliases) {
-						return true
-					}
-					if whereHasMissing(q.Where, inner, outer, innerAliases, outerAliases) {
-						return false
-					}
-				} else if whereHasMissing(q.Where, inner, outer, innerAliases, outerAliases) {
+				innerAliases, correlated, outerCall, missing := aggregateScope(q, inner, outer, outerAliases)
+				if missing {
 					return false
 				}
+				ungrouped := len(q.GroupBy) == 0 && correlated
+				if ungrouped && !forReturning && whereReachesAggregate(q.Where, inner, outer, innerAliases, outerAliases) {
+					return true
+				}
+				if whereHasMissing(q.Where, inner, outer, innerAliases, outerAliases) {
+					return false
+				}
+				for _, n := range q.GroupBy {
+					if ColumnOf(inner, n) < 0 && !innerAliases[n.Fold()] && ColumnOf(outer, n) < 0 && !outerAliases[n.Fold()] {
+						return false
+					}
+				}
+				foundProjectCorrelated = foundProjectCorrelated || ungrouped || outerCall || hasAggregateWhereAlias(&q, inner)
 			}
 		}
 		if c.ValueFirst && !checkOuterSide() {
@@ -1680,6 +1667,64 @@ func correlatedAggregatePrepare(outer []TableColumn, s stmt.Statement, columnsOf
 		}
 	}
 	return forReturning && !pendingOuterMissing && foundProjectCorrelated
+}
+
+// aggregateScope resolves the result and HAVING names of a scalar.
+// Check each call separately. With k from the outer table and d from
+// the inner, count(k) + sum(d) contains an outer call, count(k+d) none.
+func aggregateScope(q stmt.Select, inner, outer []TableColumn, outerAliases map[string]bool) (aliases map[string]bool, correlated, outerCall, missing bool) {
+	aliases = map[string]bool{}
+	expansion := map[string][]stmt.Name{}
+	var names []stmt.Name
+	var calls [][]stmt.Name
+	for _, r := range q.Results {
+		ns := expressionNames(r.Value.Expression)
+		if r.Column.Raw != "" {
+			ns = []stmt.Name{r.Column}
+		}
+		names = append(names, ns...)
+		if r.Alias != (stmt.Name{}) {
+			aliases[r.Alias.Fold()] = true
+			expansion[r.Alias.Fold()] = ns
+		}
+	}
+	names = append(names, q.Columns...)
+	for _, arg := range AggregateTerms(q.Results) {
+		calls = append(calls, expressionNames(arg))
+	}
+	// A table column takes precedence over a result alias in HAVING.
+	expanded := func(e stmt.Expression) []stmt.Name {
+		var ns []stmt.Name
+		for _, n := range expressionNames(e) {
+			if alias, ok := expansion[n.Fold()]; ok && ColumnOf(inner, n) < 0 {
+				ns = append(ns, alias...)
+			} else {
+				ns = append(ns, n)
+			}
+		}
+		return ns
+	}
+	for _, e := range q.Having {
+		names = append(names, expanded(e)...)
+		for _, arg := range AggregateTerms([]stmt.ResultColumn{{Value: stmt.Term{Expression: e}}}) {
+			calls = append(calls, expanded(arg))
+		}
+	}
+	local := func(n stmt.Name) bool { return ColumnOf(inner, n) >= 0 }
+	for _, n := range names {
+		if !local(n) {
+			correlated = true
+			if ColumnOf(outer, n) < 0 && !outerAliases[n.Fold()] {
+				missing = true
+			}
+		}
+	}
+	for _, ns := range calls {
+		if len(ns) > 0 && !slices.ContainsFunc(ns, local) {
+			outerCall = true
+		}
+	}
+	return aliases, correlated, outerCall, missing
 }
 
 // subqueryHasPrepareError reports whether a non-aggregate subquery (EXISTS or scalar) fails name or

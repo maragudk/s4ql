@@ -139,7 +139,7 @@ func ArithmeticRefusals(table string, columns []TableColumn, s stmt.Statement, a
 // CorrelatedRefusal of the conditions where of a statement whose scalar subqueries are subs: s4ql's
 // "not supported" of the earliest name across the subqueries that its table does not have (and that
 // is not an inner alias of an aggregate subquery), which SQLite reads as one of the table or select
-// list of the statement, across its select list, its WHERE, and its ORDER BY; or "". columnsOf is
+// list of the statement, across its select list, WHERE, GROUP BY, HAVING, and ORDER BY; or "". columnsOf is
 // as for [ArithmeticRefusals].
 func CorrelatedRefusal(where []stmt.Condition, subs []stmt.Select, columnsOf func(name string) (string, []TableColumn)) string {
 	var first *stmt.Name
@@ -160,7 +160,7 @@ func CorrelatedRefusal(where []stmt.Condition, subs []stmt.Select, columnsOf fun
 			if r.Column.Raw != "" {
 				names = append(names, r.Column)
 			}
-			if sub.HasAggregate() && r.Alias != (stmt.Name{}) {
+			if (sub.HasAggregate() || len(sub.GroupBy) > 0) && r.Alias != (stmt.Name{}) {
 				if innerAliases == nil {
 					innerAliases = map[string]bool{}
 				}
@@ -173,6 +173,18 @@ func CorrelatedRefusal(where []stmt.Condition, subs []stmt.Select, columnsOf fun
 					continue
 				}
 				names = append(names, n)
+			}
+		}
+		for _, n := range sub.GroupBy {
+			if !innerAliases[n.Fold()] {
+				names = append(names, n)
+			}
+		}
+		for _, e := range sub.Having {
+			for _, n := range expressionNames(e) {
+				if !innerAliases[n.Fold()] {
+					names = append(names, n)
+				}
 			}
 		}
 		for _, ob := range sub.OrderBy {

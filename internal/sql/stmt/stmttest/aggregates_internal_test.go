@@ -13,6 +13,33 @@ import (
 )
 
 func TestAggregates(t *testing.T) {
+	t.Run("should resolve grouped correlations through HAVING and distinguish outer calls before RETURNING", func(t *testing.T) {
+		outer := []TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}}
+		columns := func(name string) (string, []TableColumn) {
+			return name, []TableColumn{{Name: "d", Type: "INT", PrimaryKey: true}}
+		}
+		for _, tc := range []struct {
+			inner             string
+			filter, returning bool
+		}{
+			{"select count(k+d) from detail where sum(d)>0", true, true},
+			{"select count(k+d) from detail where sum(d)>0 group by d", false, false},
+			{"select count(k) from detail where sum(d)>0 group by d", false, true},
+			{"select count(k) from detail where sum(d)>0 group by missing", false, false},
+			{"select count(*) from detail group by d having sum(k)>0", false, true},
+			{"select count(*) from detail group by d having sum(k+d)>0", false, false},
+			{"select d as a from detail group by d having sum(k+a)>0", false, false},
+			{"select count(*) from detail having sum(k+d)>0", false, true},
+			{"select count(k)+sum(d) from detail group by d", false, true},
+		} {
+			src := "delete from batches where k=(" + tc.inner + ") returning missing"
+			s, err := stmt.Check(src)
+			is.NotError(t, err, src)
+			is.Equal(t, tc.filter, CorrelatedAggregateFilter(outer, s, columns), src)
+			is.Equal(t, tc.returning, CorrelatedAggregateReturning(outer, s, columns), src)
+		}
+	})
+
 	t.Run("should repeat the setup as executable batches before reading totals", func(t *testing.T) {
 		var sequences int
 		for k := range uint64(30) {

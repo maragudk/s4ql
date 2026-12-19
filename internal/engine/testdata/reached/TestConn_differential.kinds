@@ -353,6 +353,10 @@
 173	reached: groups: no result
 162	reached: groups: one result
 54	reached: groups: partial ORDER BY
+70	reached: groups: partial ORDER BY index backward
+66	reached: groups: partial ORDER BY index forward
+28	reached: groups: partial ORDER BY sort backward
+27	reached: groups: partial ORDER BY sort forward
 13	reached: groups: primary key backward
 15	reached: groups: primary key forward
 19	reached: groups: scalar in DELETE ErrSubqueryRows
@@ -368,6 +372,7 @@
 44	reached: groups: scalar in UPDATE one group
 14	reached: groups: scalar in UPDATE one group after own writes
 331	reached: groups: several results
+327	reached: groups: shared NULL key
 38	reached: groups: sort backward
 28	reached: groups: sort forward
 87	reached: groups: sort inside a group

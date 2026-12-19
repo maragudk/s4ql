@@ -131,3 +131,55 @@ The OpenAI reviewer found that a scalar failure could come after output. Changin
 ### Future work
 
 Plant grouping faults and measure their distribution across the nightly shards. Check especially reversal within a prefix, a boundary between groups, early HAVING and the second passing group of a scalar.
+
+## Step 4: Draw grouped rows and queries and check the direction of each scan
+
+**Author:** group-by-workload
+
+### Prompt Context
+
+**Verbatim prompt:** “Do not rename the Rex session. Read the brief at /private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-group-by-workload-2/brief.md and carry it out. You are in a linked git worktree: git add and git commit write to the main checkout's .git directory, which your sandbox blocks, so run them with escalated permissions.”
+
+“Lead here. Read the answer at /private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-group-by-workload-2/answer-1.md and carry on.”
+
+**Interpretation:** Generate the grouped workload from its seed, close the gaps in the comparisons and prove that three faults fail even on a short run.
+
+**Inferred intent:** A replay should expose a wrong order even if the rows and the access agree with each other.
+
+### What I did
+
+I changed `/internal/sql/stmt/stmttest/groups.go` to draw 10 to 14 rows and vary the grouping columns, filters, order and limits. I kept six inputs to the sums, index prefixes with ties, a cache sort with ties, and queries aimed at overflow, early filtering, refusals and scalar results. The digest includes seed 211, which opens with `batches`. I added five kinds in each of the four checks and set their floors at a third of the counts.
+
+The engine checks read the direction from the statement report on Rows and preserve it across errors. The driver pairs the statement event with the context of each call. The checks now handle single-row accesses, grouped scalars that select just a key, and correlations in GROUP BY and HAVING.
+
+### Why
+
+A single NULL never tests equality between two NULL keys. If two groups never tie on the explicit order, the order of the remaining terms cannot change the result. Comparing the scan to the draw also catches a scan that always runs forward.
+
+### What worked
+
+I ran `go test -overlay .workload/NAME.json -count=1 -run '^TestDifferential$' ./internal/engine/ -sequences 40` separately for `null`, `partial` and `ignored`. All three failed on seed 211. Separating NULLs gave `got [null,1] (), and the rules, in their order, [null,4]`. Skipping reversal under the sort left h forward in `group by j, h order by j desc`. With the floors disabled, ignoring the draw gave `backward true: got access a scan of every row, in order` for `group by k`.
+
+The nightly differential and simulation passed. The [22 planted bugs](../../internal/engine/README.md#results) each met both requirements in 1,000 seeds, with 10,206 clean replays. The full engine, SQL and crosscheck suites, 50 race-enabled repetitions of the focused tests, build, vet, lint and browser check passed.
+
+### What didn't work
+
+`go test -count=1 -run '^(TestGroupSequence|TestPair_groups)$' ./internal/sql/stmt/stmttest ./internal/engine/` first gave `groups_internal_test.go:42: Not true` and `the engine gives "s4ql: subquery used as a value gave more than one row (at offset 24)", which comes after subquery 1, which SQLite does not run, or s4ql refuses`. Grouped scalars now use the same comparison whether or not they call an aggregate.
+
+`S4QL_RECOUNT=1 go test -count=1 -run '^(TestDifferential|TestConn_differential|TestSimulation)$' -timeout 40m ./internal/engine/` gave `the runs reach "reached: groups: sort forward" 5 times in all, and testdata/reached/TestDifferential.kinds requires 24 of them`. I added targeted sorts. In `/internal/sqlite/crosscheck`, `S4QL_RECOUNT=1 go test -count=1 -run '^(TestGenerated|TestPair_groups)$' -timeout 20m ./drivercheck/` gave `no run reaches "reached: groups: scalar in SELECT ErrSubqueryRows after own writes", which is required, three times`. Raising the sample from 420 to 600 gave seven and kept the floor of four.
+
+### What I learned
+
+`go test -overlay .probe-workload/overlay.json -v -count=1 -run '^TestGroupZeroStorageProbe$' ./internal/engine/` showed two positive zeros in both stores and two zero bit patterns inside `sameGroup`, with and without an index. The lead deferred that fault to grouping expressions. The forced full scan of seed 3201715 in `go test -overlay .workload/debug.json -count=1 -run '^TestSimulation$' -v ./internal/engine/ -replay 3201715 -workload default` gave `forced missing "select * from \"reGExp\" where -(\"action\") > ?" [2]`. Reconstructing the unary minus changed its spelling. The check can use the forced full scan directly.
+
+### What was tricky
+
+The 1,000-seed runs gave `seed 9267 finds the bug by another violation` and the same message for 18195, 8243 and 15987. I ran `go test -count=1 -run '^TestSimulation$' -v ./internal/engine/ -replay SEED -workload hammer` with and without each `-bug`. With `countOutsideTx` the reader missed the new index and sorted one committed row. With `aggSubqueryOwnChanges` the scan revisited a changed key until the seventh multiplication overflowed. On 8243, `sumReverse`, `sumWrap` and `sumFinalOverflow` moved overflow from the sum to the addition of 3. On 15987, reversing the inputs caused overflow before the next group's division by zero. I added those specific symptoms in `/internal/engine/simulation_test.go` and reran all five bugs.
+
+### What warrants review
+
+The Codex reviewer found an empty grouped scalar that counted as a single group. `go test -count=1 -run '^TestPair_groups$' ./internal/engine/` reproduced `Expected "0", but got "1" (type int)`. The comparison now propagates emptiness for key-only groups. I also clarified when to omit ORDER BY from the scalar plan. The affected tests on race shard 1 took 93.57 seconds against 88.74 before, and the driver's generated check took 56.72 against 49.63.
+
+### Future work
+
+Before step 6, require a group with both signs of zero from an expression and plant the fault that separates them. The open item is in `/docs/todo/aggregates.md`.

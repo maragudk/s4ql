@@ -10,33 +10,49 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
-// groupSequence opens some of the sequences without a totals table. The
-// non-NULL keys split the six cancellation inputs from two singleton groups.
-// The composite index reads the six rows in reverse primary key order.
+// batchRows keeps the six inputs whose integer sum overflows in primary
+// key order and whose real sum changes in reverse order. Draw their common
+// key and the other groups independently. In (j, g) the second group ties
+// on j with the six, with several NULLs in the second position.
+func batchRows(r Rand) []string {
+	g, j := 1+r.IntN(8), 1+r.IntN(8)
+	h := []string{"-0.0", "0.0", "-1.5", "2.75", "1e10"}[r.IntN(5)]
+	s := []string{"'a'", "'A'", "''", "'å'"}[r.IntN(4)]
+	b := []string{"x'00'", "x'ff'", "x''", "x'0001'"}[r.IntN(4)]
+	var rows []string
+	add := func(keys, i, real string, v int) {
+		rows = append(rows, fmt.Sprintf("%d, %s, %s, %s, %d", len(rows)+1, keys, i, real, v))
+	}
+	common := fmt.Sprintf("%d, %d, %s, %s, %s", g, j, h, s, b)
+	ints := []string{"9223372036854775807", "1", "-1", "null", "null", "null"}
+	for i, real := range []string{"-1e100", "-2e10", "1.0", "0.3", "0.1", "1e100"} {
+		add(common, ints[i], real, 2*i-5)
+	}
+	for i := range 2 + r.IntN(3) {
+		add(fmt.Sprintf("null, %d, null, null, null", j), fmt.Sprint(r.IntN(5)), h, i)
+	}
+	for i := range 2 + r.IntN(3) {
+		add(fmt.Sprintf("%d, null, %d.5, 'a%d', x'%02x'", g+1+i, 3+r.IntN(3), r.IntN(3), r.IntN(256)), fmt.Sprint(r.IntN(5)), h, -i-1)
+	}
+	shuffle(r, rows)
+	return rows
+}
+
+// groupSequence opens some of the sequences without a totals table.
 func groupSequence(r Rand) []Call {
 	if r.IntN(3) != 0 {
 		return nil
 	}
 	setup := []string{
 		"create table if not exists batches (k int primary key, g int, j int, h real, s text, b blob, i int, r real, v int) strict, without rowid",
+		"create table if not exists detail (d int primary key) strict, without rowid",
 		"create index if not exists rising on batches (g)",
 		"create index if not exists falling on batches (h desc)",
 		"create index if not exists parts on batches (j desc, g, v desc)",
 		"create index if not exists covered on batches (b, v desc, r, i, g, j, h, s)",
 		"create index if not exists keyed on batches (s, k desc)",
 	}
-	rows := []string{
-		"1, 1, 1, 1.5, 'a', x'00', 9223372036854775807, -1e100, -3",
-		"2, 1, 1, 1.5, 'a', x'00', 1, -2e10, -2",
-		"3, 1, 1, 1.5, 'a', x'00', -1, 1.0, -1",
-		"4, 1, 1, 1.5, 'a', x'00', null, 0.3, 1",
-		"5, 1, 1, 1.5, 'a', x'00', null, 0.1, 2",
-		"6, 1, 1, 1.5, 'a', x'00', null, 1e100, 3",
-		"7, null, 1, null, null, null, 2, 0.0, 0",
-		"8, 2, null, -1.5, 'A', x'ff', 3, -0.0, -1",
-	}
-	shuffle(r, rows)
-	for _, row := range rows {
+	for _, row := range batchRows(r) {
 		setup = append(setup, "insert into batches values ("+row+") on conflict (k) do nothing")
 	}
 	// A transaction can roll back any part of the opening. Repeat it as a
@@ -53,32 +69,80 @@ func groupSequence(r Rand) []Call {
 		queries = append(queries, Call{Src: src, Supported: true, Query: strings.HasPrefix(src, "select")})
 	}
 	const values = "count(*), count(i), min(v * 0.0), max(v * 0.0), sum(r), avg(r)"
-	for _, key := range []string{"k", "g", "h", "j, g", "b", "s, k", "s, h", "b, s, h, g"} {
+	choose := func(options ...string) string { return options[r.IntN(len(options))] }
+	columns := []string{"g", "j", "h", "s", "b"}
+	// Sample one prefix of each access. A free draw rarely matches the
+	// mixed directions of parts or includes the primary key of keyed.
+	for _, key := range []string{"k", "g", "h", "j, g", "b", "s, k"} {
+		add("select " + key + ", " + values + " from batches group by " + key + choose("", " having count(*) > 0", " having min(k) is not null"))
+	}
+	for _, prefix := range []struct{ key, next, order string }{
+		{"g", "k", "g"}, {"h", "k", "h desc"}, {"j", "g", "j desc"}, {"b", "v", "b"}, {"s", "k", "s"},
+		{"j", "h", choose("j", "j desc")}, {"j", "g", choose("j desc", "j")},
+	} {
+		// Group by both terms, in either spelling order. Always project
+		// both so a missed reversal is visible even on singleton groups.
+		key := choose(prefix.key+", "+prefix.next, prefix.next+", "+prefix.key)
+		add("select " + key + ", " + values + " from batches group by " + key + " order by " + prefix.order)
+	}
+	// An unordered (h, j) always sorts. The order of (g, j) decides
+	// between another sort and the composite index.
+	for _, pair := range [][]string{{"h", "j"}, {"g", "j"}} {
+		shuffle(r, pair)
+		key := strings.Join(pair, ", ")
 		add("select " + key + ", " + values + " from batches group by " + key + " having count(*) > 0")
 	}
+	for range 4 {
+		shuffle(r, columns)
+		keys := slices.Clone(columns[:1+r.IntN(4)])
+		key := strings.Join(keys, ", ")
+		tail := " group by " + key
+		terms := []string{keys[0] + choose(" is null", " is not null"), fmt.Sprintf("count(*) > %d", r.IntN(4)), choose("1 = 1", "null = 1", "1 = 0", "max(v) in (1, 3)")}
+		shuffle(r, terms)
+		if n := r.IntN(len(terms) + 1); n > 0 {
+			tail += " having " + strings.Join(terms[:n], " and ")
+		}
+		shuffle(r, keys)
+		for i := range keys {
+			keys[i] += choose("", " asc", " desc")
+		}
+		if n := r.IntN(len(keys) + 1); n > 0 {
+			tail += " order by " + strings.Join(keys[:n], ", ")
+			if n == len(keys) && r.IntN(2) == 0 {
+				tail += fmt.Sprintf(" limit %d", r.IntN(5))
+			}
+		}
+		add("select " + key + ", " + values + " from batches" + tail)
+	}
+	// Aim at a limit before an error, a filter that prevents overflow,
+	// a failing constant, and a point or empty access.
+	key := columns[0]
+	add("select g, sum(i) from batches group by g order by g")
+	// The forward input of rising gives the overflow that
+	// this filter must prevent, even with every index present.
+	add("select g, sum(i) from batches group by g having g is null and count(*) > 0")
 	for _, tail := range []string{
-		"group by j, g order by j desc",
-		"group by g, j order by g",
-		"where j >= 1 group by g, j order by j desc",
-		"where k < 0 group by g",
-		"group by g having count(*) > 1 and g is not null and 1 = 1",
-		"group by g having count(*) > 0 and null = 1",
-		"group by g having 1 = 0 and 1 / (2 - 2) = 0",
-		"group by g having 1 / (2 - 2) = 0",
-		"group by g having 1 / min(v) <= 0",
-		"group by g order by g desc limit 1",
-		"group by g order by g limit 0",
+		" having 1 / min(v) <= 0",
+		" order by " + key + choose("", " desc") + fmt.Sprintf(" limit %d", 1+r.IntN(2)),
+		"",
 	} {
-		add("select g, " + values + " from batches " + tail)
+		add("select " + key + ", sum(i) from batches group by " + key + tail)
 	}
-	for _, tail := range []string{"g", "j, g", "g having g is null and count(*) > 0", "g having 1 / min(v) <= 0", "g order by g limit 1"} {
-		add("select g, sum(i) from batches group by " + tail)
-	}
+	add("select " + key + ", " + values + " from batches group by " + key + " having " + choose("1 / (2 - 2) = 0", "1 = 0 and 1 / (2 - 2) = 0", "null = 1"))
+	add("select " + key + ", count(*) from batches where k " + choose("is null", fmt.Sprintf("= %d", 1+r.IntN(9))) + " group by " + key)
+	add("select " + key + ", count(*) from batches group by " + key + " order by " + key + choose("", " desc") + fmt.Sprintf(" limit %d", r.IntN(4)))
 	for _, outer := range []string{"select k from batches", "update batches set i = 4", "delete from batches"} {
-		for _, tail := range []string{"g having count(*) > 1", "g", "h order by h desc limit 1"} {
-			add(outer + " where k = (select max(k) from batches group by " + tail + ")")
+		key := columns[r.IntN(len(columns))]
+		for _, tail := range []string{"", " order by " + key + choose("", " desc") + " limit 1", " having count(*) >= 5"} {
+			add(outer + " where k = (select " + choose("max(k)", "min(k)") + " from batches group by " + key + tail + ")")
 		}
 	}
+	add("update batches set v = v + 1 where k = (select max(k) from batches group by " + key + " order by " + key + choose("", " desc") + " limit 1)")
+	add("select k from batches where k = (select g from batches group by g" + choose("", " order by g desc limit 1", " having count(*) > 4") + ")")
+	add(choose("select k from batches where k = (select count(k) from detail where sum(d) > 0 and missing = 1 group by d)",
+		"delete from batches where k = (select count(k + d) from detail group by d) returning missing",
+		"delete from batches where k = (select count(*) from detail group by d having sum(k + d) > 0) returning missing",
+		"select k from batches where k = (select count(*) from detail group by g)"))
 	refused := []string{"select k from batches group by g", "select count(*) from batches group by g + 1", "select g from batches group by g order by count(*)", "select g from batches group by g having g = (select max(g) from batches)", "select s from batches group by s having s collate binary = 'a'"}
 	queries = append(queries, Call{Src: refused[r.IntN(len(refused))], Query: true})
 	add(fmt.Sprintf("select g, count(*) from batches group by g, j order by g limit %d", r.IntN(3)))
@@ -117,10 +181,11 @@ type GroupPlan struct {
 	Key        []IndexKeyColumn
 	Explicit   int
 	HasPrimary bool
+	AtMostOne  bool
 }
 
 // PlanGroups chooses the physical access or fits a forced scan to the grouping
-// terms. The caller passes a scalar query without ORDER BY unless it has LIMIT.
+// terms. For scalar queries without LIMIT, omit ORDER BY.
 func PlanGroups(q *stmt.Select, args []any, cols []TableColumn, ix []TableIndex, forced *Access, sort bool) (GroupPlan, error) {
 	scan := &stmt.Select{Table: q.Table, Where: q.Where, GroupBy: q.GroupBy, OrderBy: AccessOrder(q), Limit: q.Limit}
 	if sort {
@@ -158,7 +223,10 @@ func PlanGroups(q *stmt.Select, args []any, cols []TableColumn, ix []TableIndex,
 		}
 	}
 	a.Delivered, a.Sorted, a.Backward = delivered, !delivered, false
-	if delivered {
+	p.AtMostOne = a.None || a.Get || a.Index == "" && len(a.Pins) == len(key)
+	if p.AtMostOne {
+		a.Delivered, a.Sorted = true, false
+	} else if delivered {
 		copy(p.By, key)
 	} else {
 		p.Key, _ = AccessKey(cols, nil, Access{Full: true})
@@ -176,10 +244,10 @@ type GroupRow struct {
 
 // GroupResult describes the rows before the first error or the limit.
 type GroupResult struct {
-	Rows                         []GroupRow
-	Failure                      *Failure
-	Groups                       int
-	Null, Many, Saved, Cut, Tied bool
+	Rows                                     []GroupRow
+	Failure                                  *Failure
+	Groups                                   int
+	Null, SharedNull, Many, Saved, Cut, Tied bool
 }
 
 type groupQuery func(string, []any) ([]string, error)
@@ -277,7 +345,7 @@ func (p GroupPlan) Groups(q *stmt.Select, args []any, cols []TableColumn, backwa
 	if discarded {
 		return result, nil
 	}
-	list, values := SelectText(&stmt.Select{Table: q.Table, Results: q.Results}, args, "")
+	list, values := SelectText(&stmt.Select{Table: q.Table, Results: q.Results, Columns: q.Columns}, args, "")
 	list = strings.TrimSuffix(list, " from "+Quote(q.Table.Value))
 	previous := ""
 	for i, size := range sizes {
@@ -333,9 +401,15 @@ func (p GroupPlan) Groups(q *stmt.Select, args []any, cols []TableColumn, backwa
 			continue
 		}
 		result.Null = result.Null || fields[1] == "1"
+		result.SharedNull = result.SharedNull || fields[1] == "1" && n > 1
 		result.Tied = result.Tied || fields[2] != "0" && fields[2] == previous
 		previous = fields[2]
 		result.Many = result.Many || n > 1
+		// A projection of just the key returns it once per input row
+		// without an aggregate. Every row of this rank has the same key.
+		if !q.HasAggregate() {
+			input += " limit 1"
+		}
 		result.Rows = append(result.Rows, GroupRow{SQL: list + input, Args: slices.Concat(values, bound)})
 		if len(result.Rows) == maxRows {
 			result.Cut = i+1 < len(sizes) && len(q.Having) == 0
@@ -382,6 +456,9 @@ func (p GroupPlan) GroupKinds(q *stmt.Select, r GroupResult, back, wrote bool, c
 	if r.Null {
 		add("NULL key")
 	}
+	if r.SharedNull {
+		add("shared NULL key")
+	}
 	if r.Saved {
 		add("HAVING prevents overflow")
 	}
@@ -401,11 +478,20 @@ func (p GroupPlan) GroupKinds(q *stmt.Select, r GroupResult, back, wrote bool, c
 	if len(r.Rows) < 2 || p.Explicit == len(p.By) {
 		return
 	}
+	direction := " forward"
+	if back {
+		direction = " backward"
+	}
 	if p.Explicit > 0 {
 		if !r.Tied {
 			return
 		}
 		add("partial ORDER BY")
+		if p.Access.Sorted {
+			add("partial ORDER BY sort" + direction)
+		} else if p.Access.Index != "" {
+			add("partial ORDER BY index" + direction)
+		}
 	}
 	if back && p.Access.Delivered && r.Many && !p.HasPrimary {
 		add("sort inside a group")
@@ -415,10 +501,6 @@ func (p GroupPlan) GroupKinds(q *stmt.Select, r GroupResult, back, wrote bool, c
 	}
 	if p.Explicit != 0 {
 		return
-	}
-	direction := " forward"
-	if back {
-		direction = " backward"
 	}
 	switch {
 	case p.Access.Sorted:
