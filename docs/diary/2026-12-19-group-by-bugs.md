@@ -95,3 +95,51 @@ The 21 grouping bugs gave 2,548 detections naming GROUP BY. Every detecting seed
 The full race shard passed under load in 15 minutes 49.29 seconds, including the two Go test runs of 498.386 and 400.175 seconds. The command started before the first swap. I moved groupTrimBlob and groupPinForward off shard 1 as well, exchanging them with groupCarry and groupIgnoreDraw. This assigns 100.94, 205.42 and 155.90 seconds of the probe to the three shards. The same load would give the first shard about 14 minutes 58 seconds. The estimate against the brief's baseline is 14 minutes 11 seconds. For the six nightly shards, adding each new bug's measured local time to the last run on main gives a maximum of 6,072 seconds on the first shard. These are projections. The GitHub jobs have yet to run on this branch.
 
 The engine, core and SQL suites passed in 29 minutes 14 seconds. The SQLite cross-checks passed in 3 minutes 33 seconds. The clean engine ran 400 differential sequences per profile in 45 minutes 38 seconds and the simulation with 100 seeds in 1,024.771 seconds. Build, vet, lint, browser checks, 50 race repetitions of the focused tests and a final CI-size run of all 21 cases passed. No clean difference from SQLite came up. The lead runs the other two reviewers.
+
+## Step 2: Match the fault across statement IDs and combine the reader faults
+
+**Author:** group-by-bugs
+
+### Prompt Context
+
+**Verbatim prompt:** “Lead here. Yes: use your measured counts and your proposed wording in the diary, they are more exact than the brief. Then collect the simulation results, commit, and write the report over the question.”
+
+**Interpretation:** Fix the four diagnostics that depend on the width of the statement ID, let the two reader faults work together, and guard the draw for a reading without an engine. Check the coverage figures against the files.
+
+**Inferred intent:** A seed should get credit for the same failure regardless of the statement number. The faults should leave a clean engine alone.
+
+### What I did
+
+In `/internal/engine/simulation_test.go`, the aggregate checks replace decimal offsets with `(at offset N)` when matching a violation. This keeps both sides of each diagnostic for addition, multiplication, division in HAVING, and a second group reached instead of an overflow. In `/internal/engine/subquery.go`, `aggSubqueryOutsideTx` covers every aggregate scalar even with `groupScalarOutside` planted. The latter alone covers only grouped scalars. A grouped scalar keeps its forward reading when there is no engine for the planted draw.
+
+### Why
+
+`withID` inserts a comment after the first token. The same opening parenthesis can be at offset 45 or 46 depending on the statement number. The two reader switches share a reader, so testing whether the narrower fault was off suppressed the broader fault on ungrouped scalars.
+
+### What worked
+
+`go test -race -count=50 -run '^TestSubqueries$/should_read_both_kinds' ./internal/engine/` passed. The test uses a committed reader with one row and a transaction with two. Build, vet, lint, and the focused grouping and aggregate tests passed.
+
+### What didn't work
+
+`go test -count=1 -run '^TestSubqueries$/should_read_both_kinds' ./internal/engine/` first gave `Expected "1", but got "0" (type int64)` for the committed reader. After the reader fix the grouped case reached `(*Engine).reading` and gave `panic: runtime error: invalid memory address or nil pointer dereference`. The same command passed after the nil guard.
+
+### What I learned
+
+No minimum in a `.kinds` file changed. Among rows present in both versions of `/internal/engine/testdata/reached/TestSimulation.tsv`, 97 floors fell and 61 rose in `default/aggregates`. In `hammer/aggregates`, 91 fell and 105 rose. A drop of one was the most common, accounting for 56 and 34 rows respectively. The default cell lost three rows, including `aggregates: max(x) with NULL left out`. Hammer still reached that kind 24 times against a required total of 3.
+
+### What was tricky
+
+In `/internal/sqlite/crosscheck/drivercheck/testdata/reached/TestGenerated.tsv`, 16 observed counts fell. Fifteen were grouping rows and one was a division-by-zero check. Fourteen grouping floors fell. For example, `sort backward` fell from 33 to 27, `partial ORDER BY sort backward` from 32 to 26, and `ascending index backward` from 27 to 23. The `composite index backward` count fell from 65 to 63 with its floor unchanged at 21. The division-by-zero count fell from 23 to 22 with its floor unchanged at 7.
+
+### What warrants review
+
+Compare the second and third columns of each TSV separately, joining on run and kind. The second counts what the run reached and the third gives its floor. The `.kinds` files set the requirements across runs.
+
+### Results at 1,000 seeds
+
+`S4QL_ENGINE_SIM_SEEDS=1000 go test -count=1 -timeout 150m -v -run '^TestSimulation_plantedBugs$/^(aggSubqueryOutsideTx|aggSubqueryOwnChanges|sumReverse|sumWrap|sumFinalOverflow|groupScalarDraw|groupScalarOutside)$' ./internal/engine/` passed in 760.678 seconds. All seven totals and all seven counts by the bug's own violation matched `/internal/engine/README.md` at `a7025d3e`. All 1,886 detecting runs passed on replay with the fault switched off.
+
+### Future work
+
+No follow-up emerged from the replays. The next recount should compare the per-run floors as well as the minima across runs.

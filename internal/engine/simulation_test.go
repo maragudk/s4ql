@@ -4305,16 +4305,17 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	sortedFinds := []string{"and the rules, in their order", "before its failure, and the rules", "by the rules of order the first failure is", "by the rules of order the select fails nowhere"}
 	existsFinds := []string{"the engine reports no access of a query that failed on no subquery", "by the rules of order the statement fails nowhere", "the engine computed no scalar subquery",
 		"by the rules of order the select fails nowhere", "by the rules of order subquery", "by the rules subquery", "by the rules of order the first failure is"}
+	// The number of digits in the comment added by withID moves error offsets.
+	// Match the rest of each diagnostic, including the expected failure.
+	offset := regexp.MustCompile(`\(at offset [0-9]+\)`)
 	// In seed 8243 adding 1 then MaxInt64 overflows. Reversing the inputs,
 	// wrapping or ignoring the intermediate overflow gives MaxInt64-1,
 	// so the addition of 3 outside sum overflows instead.
-	const sumPlusOverflow = `gives evaluation error ("s4ql: integer overflow in + (at offset 166)"), and by the rules subquery 1 fails first, 1/1: integer overflow`
+	const sumPlusOverflow = `gives evaluation error ("s4ql: integer overflow in + (at offset N)"), and by the rules subquery 1 fails first, 1/1: integer overflow`
 	const missingSecondGroup = "for subquery 1, and by the rules it fails, s4ql: subquery used as a value gave more than one row"
 	// In seed 2259, suppressing the grouped sum's overflow lets the
 	// scalar reach a second group. Drawing backward has the same effect.
-	const secondInsteadOfOverflow = `s4ql: subquery used as a value gave more than one row (at offset 46)"), and by the rules subquery 1 fails first, 1/1: integer overflow`
-	// The two-digit statement IDs in 19187 move the opening parenthesis one byte.
-	const secondInsteadOfOverflowShortID = `s4ql: subquery used as a value gave more than one row (at offset 45)"), and by the rules subquery 1 fails first, 1/1: integer overflow`
+	const secondInsteadOfOverflow = `s4ql: subquery used as a value gave more than one row (at offset N)"), and by the rules subquery 1 fails first, 1/1: integer overflow`
 	// The environment and the profile of each bug, and the violations that find it. The comment of a
 	// bug says why its profile exercises what the bug breaks, and how many of the first 200 seeds of
 	// the profile found the bug on 2026-11-21, with S4QL_ENGINE_SIM_SEEDS=200. Count them again when
@@ -4820,7 +4821,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// In seed 18195 the scan revisits a changed primary key until the
 		// multiplication in SET overflows on the seventh visit.
 		{"aggSubqueryOwnChanges", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows in SQLite, and its caller was told", "for its key after the statements of the commit", "for it after the statements of the commit", "is in no commit, and changes", "gives the rows of RETURNING", ", and in SQLite", "the replay of the log holds", "fails in SQLite", "the engine computes ", "by the rules subquery ", `gives evaluation error ("s4ql: integer overflow in - (at offset `, `gives evaluation error ("s4ql: integer overflow in + (at offset `,
-			`gives evaluation error ("s4ql: integer overflow in * (at offset 73)"), and by the rules of order the statement fails nowhere`}},
+			`gives evaluation error ("s4ql: integer overflow in * (at offset N)"), and by the rules of order the statement fails nowhere`}},
 		// Integer aggregate scalar subquery returning 0 in place of NULL.
 		{"aggSubqueryNullZero", hammerWorkload, "hammer", stmttest.Aggregates, []string{"the engine computes 0 for subquery "}},
 		// A rounded sum can change either the row or a scalar subquery.
@@ -4832,7 +4833,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// the next group's division by zero in HAVING.
 		{"sumReverse", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order",
 			sumPlusOverflow, secondInsteadOfOverflow,
-			`1/1: integer overflow (""), and no matching group order: [backward true: by the rules of order the first failure is s4ql: division by zero in / (at offset 61)`,
+			`1/1: integer overflow (""), and no matching group order: [backward true: by the rules of order the first failure is s4ql: division by zero in / (at offset N)`,
 			"for subquery 1, and the rules [real ",
 			"aggregate finalization requires 1/1: integer overflow", "and by the rules it fails, 1/1: integer overflow",
 			`1/1: integer overflow (""), and by the rules of order the select fails nowhere`,
@@ -4841,7 +4842,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			`1/1: integer overflow (""), and by the rules of order the first failure is s4ql: integer overflow in -`}},
 		// A wrapped or recovered integer total succeeds where finalization must fail.
 		{"sumWrap", hammerWorkload, "hammer", stmttest.Aggregates, []string{"aggregate finalization requires 1/1: integer overflow", "and by the rules it fails, 1/1: integer overflow", sumPlusOverflow, secondInsteadOfOverflow}},
-		{"sumFinalOverflow", hammerWorkload, "hammer", stmttest.Aggregates, []string{"aggregate finalization requires 1/1: integer overflow", "and by the rules it fails, 1/1: integer overflow", sumPlusOverflow, secondInsteadOfOverflow, secondInsteadOfOverflowShortID}},
+		{"sumFinalOverflow", hammerWorkload, "hammer", stmttest.Aggregates, []string{"aggregate finalization requires 1/1: integer overflow", "and by the rules it fails, 1/1: integer overflow", sumPlusOverflow, secondInsteadOfOverflow}},
 		// A truncated average or a divisor including NULL changes a real result.
 		// In seed 26867 truncating the divisor to zero makes 1.0 / avg(x) fail.
 		{"avgInteger", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules [real ", `gives evaluation error ("s4ql: division by zero in / (at offset `}},
@@ -4927,6 +4928,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 						t.Fatalf("seed %v finds something without the bug: %v\nreplay it with: %v", seed, v, replayCommand(seed, "-workload", b.replay))
 					}
 					matches := func(v string) bool {
+						if b.profile == stmttest.Aggregates {
+							v = offset.ReplaceAllString(v, "(at offset N)")
+						}
 						return inScope(v) && slices.ContainsFunc(b.finds, func(f string) bool { return strings.Contains(v, f) })
 					}
 					if !slices.ContainsFunc(v, matches) {

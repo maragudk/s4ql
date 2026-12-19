@@ -922,7 +922,7 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 		return nil, subqueryRead{}, err
 	}
 	inside := build{r: b.r, how: b.how.inner()}
-	if b.how.bugs.groupScalarDraw && in.by.grouped {
+	if b.how.bugs.groupScalarDraw && in.by.grouped && b.how.e != nil {
 		// The planted bug: draw a direction as for a top-level query.
 		inside.how = b.how.e.reading(true)
 	}
@@ -953,8 +953,9 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 		outside := *in.s
 		outside.r = b.how.outside
 		src = &outside
-	} else if in.agg != nil && b.how.aggSubOutside != nil && (!b.how.bugs.groupScalarOutside || in.by.grouped) {
-		// The planted bug aggSubqueryOutsideTx: aggregate subqueries read committed state.
+	} else if in.agg != nil && b.how.aggSubOutside != nil && (b.how.bugs.aggSubqueryOutsideTx || in.by.grouped) {
+		// The planted bug aggSubqueryOutsideTx reads committed state for every aggregate
+		// subquery. With groupScalarOutside alone, only grouped subqueries do.
 		outside := *in.s
 		outside.r = b.how.aggSubOutside
 		src = &outside
