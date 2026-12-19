@@ -13,6 +13,35 @@ import (
 )
 
 func TestAggregates(t *testing.T) {
+	t.Run("should resolve grouped correlations through HAVING and distinguish outer calls before RETURNING", func(t *testing.T) {
+		outer := []TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}}
+		columns := func(name string) (string, []TableColumn) {
+			return name, []TableColumn{{Name: "d", Type: "INT", PrimaryKey: true}}
+		}
+		for _, tc := range []struct {
+			inner             string
+			filter, returning bool
+		}{
+			{"select count(k+d) from detail where sum(d)>0", true, true},
+			{"select count(k+d) from detail where sum(d)>0 group by d", false, false},
+			{"select count(k) from detail where sum(d)>0 group by d", false, true},
+			{"select count(k) from detail where sum(d)>0 group by missing", false, false},
+			{"select count(*) from detail group by d having sum(k)>0", false, true},
+			{"select count(*) from detail group by d having sum(k+d)>0", false, false},
+			{"select d as a from detail group by d having sum(k+a)>0", false, false},
+			{"select d as a from detail where a=1 group by d", false, false},
+			{"select count(*) as a from detail where a=1 group by d", false, true},
+			{"select count(*) from detail having sum(k+d)>0", false, true},
+			{"select count(k)+sum(d) from detail group by d", false, true},
+		} {
+			src := "delete from batches where k=(" + tc.inner + ") returning missing"
+			s, err := stmt.Check(src)
+			is.NotError(t, err, src)
+			is.Equal(t, tc.filter, CorrelatedAggregateFilter(outer, s, columns), src)
+			is.Equal(t, tc.returning, CorrelatedAggregateReturning(outer, s, columns), src)
+		}
+	})
+
 	t.Run("should repeat the setup as executable batches before reading totals", func(t *testing.T) {
 		var sequences int
 		for k := range uint64(30) {
@@ -118,6 +147,7 @@ func TestAggregates(t *testing.T) {
 	t.Run("should generate count(*), count(x), min, max, sum, avg, aggregate expressions, values beside aggregates, aggregate scalar subqueries, misuse, and refusals", func(t *testing.T) {
 		var (
 			single, multi, aliased, unaliased, noWhere, withWhere, withParam, withSubquery, withExists               int
+			orderedGroups, limitedGroups                                                                             int
 			withArith, withText, withRandom, withMisuse, withSecondAgg, withNonAggMisuse, refused                    int
 			countStar, countArg, minAgg, maxAgg, sumAgg, avgAgg, nestedAgg, exprOverAgg, valueBesideAgg, repeatedAgg int
 			aggSubSelect, aggSubUpdate, aggSubDelete, aggSubValueFirst, aggSubEmpty, aggSubInAggSelect               int
@@ -258,8 +288,15 @@ func TestAggregates(t *testing.T) {
 					}
 					continue
 				}
-				is.Equal(t, 0, len(sel.OrderBy), c.Src)
-				is.True(t, !sel.Limited(), c.Src)
+				if len(sel.GroupBy) == 0 {
+					is.Equal(t, 0, len(sel.OrderBy), c.Src)
+					is.True(t, !sel.Limited(), c.Src)
+				} else if sel.Limited() {
+					is.True(t, len(sel.OrderBy) > 0, c.Src)
+					limitedGroups++
+				} else if len(sel.OrderBy) > 0 {
+					orderedGroups++
+				}
 				if len(sel.Results) == 1 {
 					single++
 				} else {
@@ -324,6 +361,7 @@ func TestAggregates(t *testing.T) {
 		}
 		for name, n := range map[string]int{
 			"single": single, "multi": multi, "aliased": aliased, "unaliased": unaliased,
+			"orderedGroups": orderedGroups, "limitedGroups": limitedGroups,
 			"noWhere": noWhere, "withWhere": withWhere, "withParam": withParam,
 			"withSubquery": withSubquery, "withExists": withExists, "withArith": withArith,
 			"withText": withText, "withRandom": withRandom, "withMisuse": withMisuse,

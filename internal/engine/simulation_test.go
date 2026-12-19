@@ -1015,14 +1015,14 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 			r.mu.Lock()
 		}
 	case errors.As(err, &se):
-		a.state, a.answer = sqliteFailed, answer{err: fmt.Sprint(se.Code, "/", se.ExtendedCode, ": ", se.Message), access: got.access, before: got.before}
+		a.state, a.answer = sqliteFailed, answer{err: fmt.Sprint(se.Code, "/", se.ExtendedCode, ": ", se.Message), access: got.access, direction: got.direction, before: got.before}
 	case errors.Is(err, expr.ErrEvaluation):
 		// An evaluation error of arithmetic does nothing, and [run.arithmetic] checks it against SQLite's
 		// result of its operator on the state that the statement saw. The error of a subquery that found
 		// a second row does nothing either, and [run.subqueryRows] checks it against SQLite's rows of
 		// the subqueries on that state.
 		// The rows that a query gave before the error, and its access, which [run.listed] judges.
-		a.state, a.answer = skipped, answer{err: evaluationError, message: err.Error(), access: got.access, before: got.before}
+		a.state, a.answer = skipped, answer{err: evaluationError, message: err.Error(), access: got.access, direction: got.direction, before: got.before}
 		a.answer.eval, _ = errors.AsType[*expr.Error](err)
 		a.answer.dflt, _ = errors.AsType[*engine.DefaultError](err)
 		if errors.Is(err, engine.ErrSubqueryRows) {
@@ -1495,12 +1495,13 @@ func readRows(rows *engine.Rows, open func()) (answer, error) {
 		columns = append(columns, c.Name+" "+c.DeclType)
 	}
 	a.columns = strings.Join(columns, ", ")
+	a.direction = rows.DrawnDirection()
 	if access, ok := rows.Access(); ok {
 		a.access = &access
 	}
 	for row, err := range rows.All() {
 		if err != nil {
-			return answer{access: a.access, before: a.rows}, err
+			return answer{access: a.access, direction: a.direction, before: a.rows}, err
 		}
 		values := make([]string, len(row))
 		for j, v := range row {
@@ -3168,7 +3169,7 @@ func (r *run) listedInfo(o *oracle, a *attempt, s stmt.Statement, readOnly bool)
 		for kind, n := range y {
 			name := strings.TrimPrefix(kind, "reached: ")
 			switch {
-			case strings.HasPrefix(name, "aggregates: "):
+			case strings.HasPrefix(name, "aggregates: "), strings.HasPrefix(name, "groups: "):
 				r.events[name] += n
 			case strings.HasPrefix(name, "count(*): ok, "):
 				// Recorded below as "count(*) selects: ..." to match existing TestSimulation kinds.
@@ -3227,7 +3228,7 @@ func (r *run) listedInfo(o *oracle, a *attempt, s stmt.Statement, readOnly bool)
 	if why := p.listedOutcome(c, s, args, a.answer, r.computed(a), false); why != "" {
 		return fmt.Sprintf("with the arguments %#v, on an engine that reads by %v, gives %v (%q), and %v", args, r.way(a), a.answer, a.answer.message, why), false, false, false
 	}
-	if sel, ok := s.(*stmt.Select); ok && sel.HasAggregate() && a.state == succeeded && a.query && len(a.answer.rows) == 1 {
+	if sel, ok := s.(*stmt.Select); ok && len(sel.GroupBy) == 0 && sel.HasAggregate() && a.state == succeeded && a.query && len(a.answer.rows) == 1 {
 		if _, hasCountStar, _, _, _ := stmttest.AggregateCalls(sel.Results); hasCountStar {
 			table, _ := o.columns(r.t, sel.Table.Value)
 			if totalAns := o.unlimited(r.t, "select count(*) from "+stmttest.Quote(table)); totalAns.err == "" && len(totalAns.rows) == 1 {
@@ -3260,6 +3261,9 @@ func (r *run) countAggregateSubqueryWrite(a *attempt, s stmt.Statement, empty, u
 		r.event("aggregates: subquery in DELETE")
 	default:
 		return
+	}
+	if !empty {
+		stmttest.GroupScalarKinds(s, false, a.tx != nil && !a.tx.readOnly && txChangedRowsBefore(a.tx, a), r.event)
 	}
 	for _, k := range stmttest.NumericSubqueryKinds(s, a.tx != nil && !a.tx.readOnly && txChangedRowsBefore(a.tx, a)) {
 		r.event(k)
@@ -4109,7 +4113,7 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 24}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
@@ -4130,7 +4134,8 @@ var simEnvironments = []simEnvironment{
 // so that the test fails when most statements no longer reach a transaction. The seeds are the same
 // in every run, so the counts are too.
 //
-// With S4QL_ENGINE_SIM_SEEDS, each cell runs that many seeds in place of its own, for breadth, and
+// With S4QL_ENGINE_SIM_SEEDS, each cell takes that sample size in place of its own.
+// The hammer cell of aggregates runs twice the sample in either case. For breadth,
 // the test checks the least numbers alone, if each cell runs as many seeds as its own at least, and
 // so those of the file among them. Under -short, the race detector, or the address sanitizer, a cell
 // runs a tenth of its seeds, one at least, the first seed of three cells of each environment runs
@@ -4170,6 +4175,11 @@ func TestSimulation(t *testing.T) {
 					n = max(n/10, 1)
 				}
 				more = more && n >= uint64(cell.seeds)
+				// A tied scan with a pinned prefix and a grouped DELETE
+				// after earlier writes can each be rare in one sample.
+				if cell.profile == stmttest.Aggregates && c.name == "hammer" {
+					n *= 2
+				}
 				for k := range n {
 					seed := cell.profile.Seed(c.first + k)
 					seeds++
@@ -4196,6 +4206,19 @@ func TestSimulation(t *testing.T) {
 			}
 		})
 	}
+	// A grouped scalar after a write can be rare in both environments.
+	// Require a row for their combined sample too. The slash keeps this
+	// subtotal out of the totals, just like the cells of each environment.
+	grouped := map[string]int{}
+	for _, env := range simEnvironments {
+		for kind, n := range runs[env.name] {
+			if strings.HasPrefix(kind, "groups: ") {
+				grouped[kind] += n
+			}
+		}
+	}
+	names = append(names, "all/aggregates")
+	runs["all/aggregates"] = grouped
 	path := filepath.Join("testdata", "reached", "TestSimulation")
 	reached := stmttest.Reached{Kinds: path + ".kinds", Counts: path + ".tsv", Doc: "What the seeds of each environment of TestSimulation of the engine, and of each of its cells, reach.",
 		Exact: func(kind string) bool { return strings.HasPrefix(kind, "integrity checks ") },
@@ -4282,6 +4305,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	sortedFinds := []string{"and the rules, in their order", "before its failure, and the rules", "by the rules of order the first failure is", "by the rules of order the select fails nowhere"}
 	existsFinds := []string{"the engine reports no access of a query that failed on no subquery", "by the rules of order the statement fails nowhere", "the engine computed no scalar subquery",
 		"by the rules of order the select fails nowhere", "by the rules of order subquery", "by the rules subquery", "by the rules of order the first failure is"}
+	// In seed 8243 adding 1 then MaxInt64 overflows. Reversing the inputs,
+	// wrapping or ignoring the intermediate overflow gives MaxInt64-1,
+	// so the addition of 3 outside sum overflows instead.
+	const sumPlusOverflow = `gives evaluation error ("s4ql: integer overflow in + (at offset 166)"), and by the rules subquery 1 fails first, 1/1: integer overflow`
 	// The environment and the profile of each bug, and the violations that find it. The comment of a
 	// bug says why its profile exercises what the bug breaks, and how many of the first 200 seeds of
 	// the profile found the bug on 2026-11-21, with S4QL_ENGINE_SIM_SEEDS=200. Count them again when
@@ -4746,7 +4773,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// the second row, so sum(MaxInt64) no longer overflows.
 		// In seed 20371 the committed table is empty. The transaction's
 		// six rows make both sum(1e308) and avg(1e308) non-finite.
+		// In seed 9267 the transaction created parts. The separate reader
+		// sorts one committed row instead of reading eleven by that index.
 		{"countOutsideTx", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "aggregate query in a write transaction: gives ", "the engine reports no access of a query that failed on no subquery", "and the model chooses ", ", and the engine computes ", "the engine computed no scalar subquery", "aggregate query in a write transaction: succeeds, and SQLite gives", "by the rules of order the select fails nowhere", "by the rules of order the first failure is", "by the rules of order subquery 1 fails first, s4ql: integer overflow in -", "aggregate finalization requires 1/1: integer overflow",
+			"got access a scan of every row, sorted, want {Covering:false Access:a scan of the index parts, delivered",
 			`rows ["null"] (""), and aggregate finalization requires s4ql: real result that is not finite in sum (`,
 			`rows ["null"] (""), and aggregate finalization requires s4ql: real result that is not finite in avg (`}},
 		// Drawing a backward scan direction for an aggregate query.
@@ -4757,7 +4787,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// count(x) counting NULL argument values as non-NULL.
 		{"countArgCountsNull", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules ", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "by the rules subquery ", "and by the rules it fails", "the engine computed no scalar subquery"}},
 		// min(x) treating NULL as smaller than every non-NULL value.
-		{"minTakesNull", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules ", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "by the rules subquery ", "the engine computed no scalar subquery"}},
+		// In seed 3635 the NULL minimum hides overflow in max(x) - min(x).
+		{"minTakesNull", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "the engine computes null for subquery 1, and by the rules it fails, s4ql: integer overflow in -", "and the rules ", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "by the rules subquery ", "the engine computed no scalar subquery"}},
 		// max(x) comparing text and blobs by byte length first.
 		{"maxByLength", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules ", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "by the rules subquery ", "the engine computed no scalar subquery"}},
 		// max(x) leaving out the last passing row.
@@ -4775,7 +4806,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// In seed 851, setting a value to MinInt64 makes max(x) - min(x) overflow
 		// only when the subquery runs again after the first change.
 		// In seed 10003, writing MaxInt64 does the same for sum(x) + 2.
-		{"aggSubqueryOwnChanges", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows in SQLite, and its caller was told", "for its key after the statements of the commit", "for it after the statements of the commit", "is in no commit, and changes", "gives the rows of RETURNING", ", and in SQLite", "the replay of the log holds", "fails in SQLite", "the engine computes ", "by the rules subquery ", `gives evaluation error ("s4ql: integer overflow in - (at offset `, `gives evaluation error ("s4ql: integer overflow in + (at offset `}},
+		// In seed 18195 the scan revisits a changed primary key until the
+		// multiplication in SET overflows on the seventh visit.
+		{"aggSubqueryOwnChanges", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows in SQLite, and its caller was told", "for its key after the statements of the commit", "for it after the statements of the commit", "is in no commit, and changes", "gives the rows of RETURNING", ", and in SQLite", "the replay of the log holds", "fails in SQLite", "the engine computes ", "by the rules subquery ", `gives evaluation error ("s4ql: integer overflow in - (at offset `, `gives evaluation error ("s4ql: integer overflow in + (at offset `,
+			`gives evaluation error ("s4ql: integer overflow in * (at offset 73)"), and by the rules of order the statement fails nowhere`}},
 		// Integer aggregate scalar subquery returning 0 in place of NULL.
 		{"aggSubqueryNullZero", hammerWorkload, "hammer", stmttest.Aggregates, []string{"the engine computes 0 for subquery "}},
 		// A rounded sum can change either the row or a scalar subquery.
@@ -4783,7 +4817,11 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// Reversing the inputs can also hide or introduce a running overflow.
 		// In seed 1779 it masks an overflow in the outer expression.
 		// In seed 18771 a scalar sum differs by one bit in SELECT and DELETE.
+		// In seed 15987 reversing -1, 1, MaxInt64 overflows before
+		// the next group's division by zero in HAVING.
 		{"sumReverse", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order",
+			sumPlusOverflow,
+			`1/1: integer overflow (""), and no matching group order: [backward true: by the rules of order the first failure is s4ql: division by zero in / (at offset 61)`,
 			"for subquery 1, and the rules [real ",
 			"aggregate finalization requires 1/1: integer overflow", "and by the rules it fails, 1/1: integer overflow",
 			`1/1: integer overflow (""), and by the rules of order the select fails nowhere`,
@@ -4791,8 +4829,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			`1/1: integer overflow (""), and by the rules of order the first failure is s4ql: integer overflow in +`,
 			`1/1: integer overflow (""), and by the rules of order the first failure is s4ql: integer overflow in -`}},
 		// A wrapped or recovered integer total succeeds where finalization must fail.
-		{"sumWrap", hammerWorkload, "hammer", stmttest.Aggregates, []string{"aggregate finalization requires 1/1: integer overflow", "and by the rules it fails, 1/1: integer overflow"}},
-		{"sumFinalOverflow", hammerWorkload, "hammer", stmttest.Aggregates, []string{"aggregate finalization requires 1/1: integer overflow", "and by the rules it fails, 1/1: integer overflow"}},
+		{"sumWrap", hammerWorkload, "hammer", stmttest.Aggregates, []string{"aggregate finalization requires 1/1: integer overflow", "and by the rules it fails, 1/1: integer overflow", sumPlusOverflow}},
+		{"sumFinalOverflow", hammerWorkload, "hammer", stmttest.Aggregates, []string{"aggregate finalization requires 1/1: integer overflow", "and by the rules it fails, 1/1: integer overflow", sumPlusOverflow}},
 		// A truncated average or a divisor including NULL changes a real result.
 		// In seed 26867 truncating the divisor to zero makes 1.0 / avg(x) fail.
 		{"avgInteger", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules [real ", `gives evaluation error ("s4ql: division by zero in / (at offset `}},

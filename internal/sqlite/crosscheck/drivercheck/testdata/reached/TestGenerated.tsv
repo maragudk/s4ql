@@ -4448,8 +4448,8 @@ selectlist	35	11	reached: listed: EXISTS failed before any row
 selectlist	476	158	reached: listed: EXISTS gave 0
 selectlist	300	100	reached: listed: EXISTS gave 1
 selectlist	557	185	reached: listed: SQLite's error when it prepares the text
-selectlist	13	4	reached: listed: a failure at a later row
-selectlist	55	18	reached: listed: a failure at the first row
+selectlist	14	4	reached: listed: a failure at a later row
+selectlist	54	18	reached: listed: a failure at the first row
 selectlist	9	3	reached: listed: a key of the sort failed
 selectlist	145	48	reached: listed: a prepared statement run again
 selectlist	5	1	reached: listed: a scalar subquery failed before any row
@@ -4885,520 +4885,601 @@ computed	29	9	write transaction: insert with a parameter ok
 computed	15	5	write transaction: rows left open
 computed	9	3	write transaction: rows of RETURNING left open
 computed	10	3	write transaction: select ok with rows after a write of the transaction
-aggregates	1569	523	begin ok
-aggregates	36	12	beside a write transaction: select ok with rows
-aggregates	1171	390	call begin
-aggregates	71	23	call begin in a transaction
-aggregates	32	10	call begin read-only in a transaction
-aggregates	4585	1528	call exec
-aggregates	1742	580	call exec with arguments
-aggregates	2080	693	call prepare, exec
-aggregates	980	326	call prepare, exec several times
-aggregates	397	132	call prepare, exec several times with arguments
-aggregates	805	268	call prepare, exec with arguments
-aggregates	1015	338	call prepare, query
-aggregates	424	141	call prepare, query with arguments
-aggregates	1678	559	call query
-aggregates	988	329	call query row
-aggregates	382	127	call query row with arguments
-aggregates	640	213	call query with arguments
-aggregates	127	42	createindex already exists
-aggregates	57	19	createindex attempt to write a readonly database
-aggregates	17	5	createindex no such column
-aggregates	344	114	createindex no such table
-aggregates	363	121	createindex ok
-aggregates	22	7	createindex there is already a table named
-aggregates	227	75	createtable already exists
+aggregates	2901	967	begin ok
+aggregates	104	34	beside a write transaction: select ok with rows
+aggregates	2194	731	call begin
+aggregates	124	41	call begin in a transaction
+aggregates	67	22	call begin read-only in a transaction
+aggregates	7759	2586	call exec
+aggregates	2072	690	call exec with arguments
+aggregates	3442	1147	call prepare, exec
+aggregates	1615	538	call prepare, exec several times
+aggregates	471	157	call prepare, exec several times with arguments
+aggregates	988	329	call prepare, exec with arguments
+aggregates	2173	724	call prepare, query
+aggregates	550	183	call prepare, query with arguments
+aggregates	3613	1204	call query
+aggregates	2194	731	call query row
+aggregates	518	172	call query row with arguments
+aggregates	830	276	call query with arguments
+aggregates	145	48	createindex already exists
+aggregates	136	45	createindex attempt to write a readonly database
+aggregates	20	6	createindex no such column
+aggregates	582	194	createindex no such table
+aggregates	988	329	createindex ok
+aggregates	19	6	createindex there is already a table named
+aggregates	257	85	createtable already exists
 aggregates	11	3	createtable no rows
-aggregates	604	201	createtable ok
-aggregates	36	12	createtable wrong number of arguments
-aggregates	10	3	dropindex attempt to write a readonly database
-aggregates	199	66	dropindex no such index
-aggregates	30	10	dropindex ok
-aggregates	151	50	droptable no such table
-aggregates	82	27	droptable ok
-aggregates	1179	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
-aggregates	2	=	excused: a LIMIT whose ORDER BY can tie, checked against s4ql's rule
-aggregates	93	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
-aggregates	11	=	excused: a select, an update, a delete, a create index, an upsert, or an insert with RETURNING with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked against the pinned build's error
-aggregates	96	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
-aggregates	255	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
-aggregates	291	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
-aggregates	3	=	excused: a statement with a subquery with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked to fail on its names
-aggregates	1	=	excused: a subquery that found a second row, which s4ql fails, checked against SQLite's rows of the subquery
-aggregates	130	=	excused: a value of another type than its column, checked against s4ql's rule
-aggregates	3	=	excused: an argument of the LIMIT of a subquery that is no integer from 0, checked against s4ql's rule
-aggregates	275	=	excused: an argument that s4ql does not support, checked against s4ql's rule
-aggregates	32	10	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
-aggregates	229	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
-aggregates	61	=	excused: arithmetic refused by the rules of its types, checked against s4ql's rules
-aggregates	5	=	excused: the wrong number of arguments of a text of several statements, checked against s4ql's rule
-aggregates	484	=	excused: the wrong number of arguments, checked against s4ql's rule
-aggregates	106	35	insert UNIQUE constraint failed
-aggregates	10	3	insert has no column named
-aggregates	11	3	insert no rows
-aggregates	689	229	insert no such table
-aggregates	833	277	insert ok
-aggregates	161	53	insert with a parameter UNIQUE constraint failed
-aggregates	116	38	insert with a parameter argument of a type not supported
-aggregates	51	17	insert with a parameter named argument
-aggregates	959	319	insert with a parameter no such table
-aggregates	868	289	insert with a parameter ok
-aggregates	116	38	insert with a parameter wrong number of arguments
-aggregates	63	21	insert wrong number of arguments
-aggregates	1283	427	other not supported
+aggregates	1062	354	createtable ok
+aggregates	43	14	createtable wrong number of arguments
+aggregates	11	3	dropindex attempt to write a readonly database
+aggregates	240	80	dropindex no such index
+aggregates	33	11	dropindex ok
+aggregates	149	49	droptable no such table
+aggregates	91	30	droptable ok
+aggregates	1569	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+aggregates	1	=	excused: a LIMIT whose ORDER BY can tie, checked against s4ql's rule
+aggregates	180	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+aggregates	16	=	excused: a select, an update, a delete, a create index, an upsert, or an insert with RETURNING with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked against the pinned build's error
+aggregates	132	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+aggregates	752	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+aggregates	537	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+aggregates	6	=	excused: a statement with a subquery with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked to fail on its names
+aggregates	1	=	excused: a subquery of a column of another type than the column that it is compared with, checked against s4ql's rule
+aggregates	3	=	excused: a subquery that found a second row, which s4ql fails, checked against SQLite's rows of the subquery
+aggregates	228	=	excused: a value of another type than its column, checked against s4ql's rule
+aggregates	2	=	excused: an argument of the LIMIT of a subquery that is no integer from 0, checked against s4ql's rule
+aggregates	344	=	excused: an argument that s4ql does not support, checked against s4ql's rule
+aggregates	46	15	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
+aggregates	435	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+aggregates	87	=	excused: arithmetic refused by the rules of its types, checked against s4ql's rules
+aggregates	17	=	excused: the wrong number of arguments of a text of several statements, checked against s4ql's rule
+aggregates	891	=	excused: the wrong number of arguments, checked against s4ql's rule
+aggregates	153	51	insert UNIQUE constraint failed
+aggregates	17	5	insert has no column named
+aggregates	17	5	insert no rows
+aggregates	1154	384	insert no such table
+aggregates	2339	779	insert ok
+aggregates	177	59	insert with a parameter UNIQUE constraint failed
+aggregates	148	49	insert with a parameter argument of a type not supported
+aggregates	65	21	insert with a parameter named argument
+aggregates	1097	365	insert with a parameter no such table
+aggregates	1011	337	insert with a parameter ok
+aggregates	155	51	insert with a parameter wrong number of arguments
+aggregates	149	49	insert wrong number of arguments
+aggregates	1606	535	other not supported
 aggregates	24	8	reached: != on another column ok
-aggregates	26	8	reached: != on the key ok
-aggregates	15	5	reached: < on another column ok
-aggregates	108	36	reached: < on the key ok
-aggregates	161	53	reached: <= on another column ok
-aggregates	38	12	reached: <= on the key ok
-aggregates	304	101	reached: = on another column ok
-aggregates	199	66	reached: = on the key ok
-aggregates	23	7	reached: > on another column ok
-aggregates	35	11	reached: > on the key ok
-aggregates	20	6	reached: >= on another column ok
-aggregates	212	70	reached: >= on the key ok
-aggregates	8	2	reached: IS NOT NULL on another column ok
-aggregates	23	7	reached: IS NOT NULL on the key ok
-aggregates	50	16	reached: IS NULL on another column ok
-aggregates	16	5	reached: IS NULL on the key ok
-aggregates	6	2	reached: NULL argument into a column that does not take NULL NOT NULL constraint failed
-aggregates	40	13	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
-aggregates	153	51	reached: NULL argument into a column that takes NULL ok
-aggregates	5	1	reached: NULL argument into the key NOT NULL constraint failed
-aggregates	20	6	reached: NULL literal into a column that does not take NULL NOT NULL constraint failed
-aggregates	55	18	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
-aggregates	21	7	reached: NULL literal into a column that takes NULL a value of another type
-aggregates	117	39	reached: NULL literal into a column that takes NULL attempt to write a readonly database
-aggregates	498	166	reached: NULL literal into a column that takes NULL ok
+aggregates	30	10	reached: != on the key ok
+aggregates	91	30	reached: < on another column ok
+aggregates	228	76	reached: < on the key ok
+aggregates	411	137	reached: <= on another column ok
+aggregates	92	30	reached: <= on the key ok
+aggregates	1452	484	reached: = on another column ok
+aggregates	546	182	reached: = on the key ok
+aggregates	140	46	reached: > on another column ok
+aggregates	76	25	reached: > on the key ok
+aggregates	173	57	reached: >= on another column ok
+aggregates	421	140	reached: >= on the key ok
+aggregates	6	2	reached: IS NOT NULL on another column ok
+aggregates	25	8	reached: IS NOT NULL on the key ok
+aggregates	54	18	reached: IS NULL on another column ok
+aggregates	66	22	reached: IS NULL on the key ok
+aggregates	76	25	reached: LIMIT that cuts
+aggregates	95	31	reached: LIMIT under an ORDER BY that can tie not supported
+aggregates	10	3	reached: NULL argument into a column that does not take NULL NOT NULL constraint failed
+aggregates	41	13	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
+aggregates	170	56	reached: NULL argument into a column that takes NULL ok
+aggregates	11	3	reached: NULL argument into the key NOT NULL constraint failed
+aggregates	19	6	reached: NULL literal into a column that does not take NULL NOT NULL constraint failed
+aggregates	59	19	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
+aggregates	20	6	reached: NULL literal into a column that takes NULL a value of another type
+aggregates	525	175	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+aggregates	2321	773	reached: NULL literal into a column that takes NULL ok
 aggregates	17	5	reached: NULL literal into the key NOT NULL constraint failed
-aggregates	6	2	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
-aggregates	17	5	reached: SET of NULL for a column that does not take it ok, no row found
-aggregates	5	1	reached: SET of a column in double quotes that the table does not have no such column
-aggregates	9	3	reached: SET of a column that the table does not have no such column
-aggregates	6	2	reached: SET of the key NOT NULL constraint failed
-aggregates	8	2	reached: SET of the key UNIQUE constraint failed
-aggregates	14	4	reached: SET of the key ok, rows changed
-aggregates	21	7	reached: SET with a value of another type a value of another type
-aggregates	19	6	reached: SET with argument nil ok, no row found
-aggregates	76	25	reached: WHERE that gives every row of a table with rows
-aggregates	72	24	reached: WHERE that gives no row of a table with rows
-aggregates	404	134	reached: WHERE that gives some rows of a table
-aggregates	110	36	reached: WHERE that reads a get of one key ok
-aggregates	16	5	reached: WHERE that reads a scan between two bounds ok
+aggregates	463	154	reached: ORDER BY that gives two rows or more
+aggregates	9	3	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
+aggregates	22	7	reached: SET of NULL for a column that does not take it ok, no row found
+aggregates	4	1	reached: SET of a column in double quotes that the table does not have no such column
+aggregates	10	3	reached: SET of a column that the table does not have no such column
+aggregates	12	4	reached: SET of the key NOT NULL constraint failed
+aggregates	16	5	reached: SET of the key UNIQUE constraint failed
+aggregates	18	6	reached: SET of the key ok, rows changed
+aggregates	25	8	reached: SET with a value of another type a value of another type
+aggregates	22	7	reached: SET with argument nil ok, no row found
+aggregates	107	35	reached: WHERE that gives every row of a table with rows
+aggregates	336	112	reached: WHERE that gives no row of a table with rows
+aggregates	1163	387	reached: WHERE that gives some rows of a table
+aggregates	362	120	reached: WHERE that reads a get of one key ok
+aggregates	18	6	reached: WHERE that reads a scan between two bounds ok
 aggregates	4	1	reached: WHERE that reads a scan between two bounds that hold no key ok
-aggregates	204	68	reached: WHERE that reads a scan from a lower bound ok
-aggregates	306	102	reached: WHERE that reads a scan of every row ok
-aggregates	110	36	reached: WHERE that reads a scan to an upper bound ok
-aggregates	87	29	reached: WHERE that reads no row ok
-aggregates	86	28	reached: WHERE that tests a column more than once ok
-aggregates	3	1	reached: WHERE with a column in double quotes that the table does not have no such column
+aggregates	442	147	reached: WHERE that reads a scan from a lower bound ok
+aggregates	1114	371	reached: WHERE that reads a scan of every row ok
+aggregates	268	89	reached: WHERE that reads a scan to an upper bound ok
+aggregates	181	60	reached: WHERE that reads no row ok
+aggregates	170	56	reached: WHERE that tests a column more than once ok
+aggregates	6	2	reached: WHERE with a column in double quotes that the table does not have no such column
+aggregates	5	1	reached: WHERE with a column that the table does not have in a comparison, after other conditions no such column
 aggregates	3	1	reached: WHERE with a column that the table does not have in a comparison, before other conditions no such column
-aggregates	15	5	reached: WHERE with a value of another type a value of another type
-aggregates	31	10	reached: WHERE with arguments that s4ql refuses not supported
-aggregates	93	31	reached: WHERE with arguments that s4ql refuses wrong number of arguments
-aggregates	7	2	reached: WHERE with contradicting conditions ok
-aggregates	57	19	reached: aggregate misuse in non-aggregate statement: misuse of aggregate function
-aggregates	40	13	reached: aggregates: SQLite misuse of aliased aggregate
-aggregates	45	15	reached: aggregates: SQLite nested aggregate misuse
-aggregates	98	32	reached: aggregates: avg after own writes
-aggregates	14	4	reached: aggregates: avg all NULL
-aggregates	192	64	reached: aggregates: avg by full table scan
-aggregates	80	26	reached: aggregates: avg by index equality
-aggregates	95	31	reached: aggregates: avg by index range
-aggregates	129	43	reached: aggregates: avg by no-row access
-aggregates	123	41	reached: aggregates: avg by primary key get
-aggregates	290	96	reached: aggregates: avg by primary key range
-aggregates	63	21	reached: aggregates: avg continues after integer overflow
-aggregates	267	89	reached: aggregates: avg integer
-aggregates	353	117	reached: aggregates: avg no rows
-aggregates	68	22	reached: aggregates: avg non-finite result
-aggregates	432	144	reached: aggregates: avg real
-aggregates	22	7	reached: aggregates: avg subquery after own writes
-aggregates	40	13	reached: aggregates: avg subquery in DELETE
-aggregates	79	26	reached: aggregates: avg subquery in SELECT
-aggregates	35	11	reached: aggregates: avg subquery in UPDATE
-aggregates	215	71	reached: aggregates: avg with NULL left out
-aggregates	13	4	reached: aggregates: count(x) all NULL
-aggregates	6	2	reached: aggregates: count(x) blob
-aggregates	27	9	reached: aggregates: count(x) integer
-aggregates	150	50	reached: aggregates: count(x) no rows
-aggregates	14	4	reached: aggregates: count(x) real
-aggregates	19	6	reached: aggregates: count(x) text
-aggregates	6	2	reached: aggregates: count(x) with NULL left out
-aggregates	33	11	reached: aggregates: evaluation error in argument
-aggregates	73	24	reached: aggregates: evaluation error over results
-aggregates	568	189	reached: aggregates: expression over results
-aggregates	195	65	reached: aggregates: expression over sum
-aggregates	208	69	reached: aggregates: max tied signed zeros
-aggregates	10	3	reached: aggregates: max(x) all NULL
-aggregates	8	2	reached: aggregates: max(x) blob
-aggregates	24	8	reached: aggregates: max(x) integer
+aggregates	16	5	reached: WHERE with a value of another type a value of another type
+aggregates	51	17	reached: WHERE with arguments that s4ql refuses not supported
+aggregates	181	60	reached: WHERE with arguments that s4ql refuses wrong number of arguments
+aggregates	10	3	reached: WHERE with contradicting conditions ok
+aggregates	63	21	reached: aggregate misuse in non-aggregate statement: misuse of aggregate function
+aggregates	27	9	reached: aggregates: SQLite misuse of aliased aggregate
+aggregates	50	16	reached: aggregates: SQLite nested aggregate misuse
+aggregates	159	53	reached: aggregates: avg after own writes
+aggregates	19	6	reached: aggregates: avg all NULL
+aggregates	307	102	reached: aggregates: avg by full table scan
+aggregates	144	48	reached: aggregates: avg by index equality
+aggregates	140	46	reached: aggregates: avg by index range
+aggregates	183	61	reached: aggregates: avg by no-row access
+aggregates	188	62	reached: aggregates: avg by primary key get
+aggregates	464	154	reached: aggregates: avg by primary key range
+aggregates	120	40	reached: aggregates: avg continues after integer overflow
+aggregates	462	154	reached: aggregates: avg integer
+aggregates	506	168	reached: aggregates: avg no rows
+aggregates	108	36	reached: aggregates: avg non-finite result
+aggregates	715	238	reached: aggregates: avg real
+aggregates	36	12	reached: aggregates: avg subquery after own writes
+aggregates	57	19	reached: aggregates: avg subquery in DELETE
+aggregates	138	46	reached: aggregates: avg subquery in SELECT
+aggregates	56	18	reached: aggregates: avg subquery in UPDATE
+aggregates	387	129	reached: aggregates: avg with NULL left out
+aggregates	18	6	reached: aggregates: count(x) all NULL
+aggregates	7	2	reached: aggregates: count(x) blob
+aggregates	38	12	reached: aggregates: count(x) integer
+aggregates	160	53	reached: aggregates: count(x) no rows
+aggregates	20	6	reached: aggregates: count(x) real
+aggregates	27	9	reached: aggregates: count(x) text
+aggregates	8	2	reached: aggregates: count(x) with NULL left out
+aggregates	37	12	reached: aggregates: evaluation error in argument
+aggregates	91	30	reached: aggregates: evaluation error over results
+aggregates	738	246	reached: aggregates: expression over results
+aggregates	285	95	reached: aggregates: expression over sum
+aggregates	378	126	reached: aggregates: max tied signed zeros
+aggregates	21	7	reached: aggregates: max(x) all NULL
+aggregates	9	3	reached: aggregates: max(x) blob
+aggregates	32	10	reached: aggregates: max(x) integer
 aggregates	172	57	reached: aggregates: max(x) no rows
-aggregates	253	84	reached: aggregates: max(x) real
-aggregates	14	4	reached: aggregates: max(x) text
-aggregates	11	3	reached: aggregates: max(x) with NULL left out
-aggregates	208	69	reached: aggregates: min tied signed zeros
-aggregates	17	5	reached: aggregates: min(x) all NULL
-aggregates	11	3	reached: aggregates: min(x) blob
-aggregates	19	6	reached: aggregates: min(x) integer
-aggregates	137	45	reached: aggregates: min(x) no rows
-aggregates	248	82	reached: aggregates: min(x) real
-aggregates	16	5	reached: aggregates: min(x) text
-aggregates	4	1	reached: aggregates: min(x) with NULL left out
-aggregates	241	80	reached: aggregates: min/max tie at winner
+aggregates	447	149	reached: aggregates: max(x) real
+aggregates	23	7	reached: aggregates: max(x) text
+aggregates	10	3	reached: aggregates: max(x) with NULL left out
+aggregates	378	126	reached: aggregates: min tied signed zeros
+aggregates	29	9	reached: aggregates: min(x) all NULL
+aggregates	13	4	reached: aggregates: min(x) blob
+aggregates	30	10	reached: aggregates: min(x) integer
+aggregates	178	59	reached: aggregates: min(x) no rows
+aggregates	435	145	reached: aggregates: min(x) real
+aggregates	20	6	reached: aggregates: min(x) text
+aggregates	7	2	reached: aggregates: min(x) with NULL left out
+aggregates	432	144	reached: aggregates: min/max tie at winner
 aggregates	10	3	reached: aggregates: min/max winner first
-aggregates	8	2	reached: aggregates: min/max winner in the middle
-aggregates	6	2	reached: aggregates: min/max winner last
-aggregates	221	73	reached: aggregates: ok in a write transaction after its own writes
-aggregates	21	7	reached: aggregates: refused for competing subquery errors in WHERE
-aggregates	187	62	reached: aggregates: repeated aggregate
-aggregates	99	33	reached: aggregates: subquery in DELETE
-aggregates	322	107	reached: aggregates: subquery in SELECT
-aggregates	89	29	reached: aggregates: subquery in UPDATE
-aggregates	66	22	reached: aggregates: subquery in a write transaction after its own writes
-aggregates	137	45	reached: aggregates: subquery with empty inner result
-aggregates	17	5	reached: aggregates: subquery with index used by outer access
-aggregates	105	35	reached: aggregates: sum after own writes
-aggregates	107	35	reached: aggregates: sum all NULL
-aggregates	225	75	reached: aggregates: sum by full table scan
-aggregates	82	27	reached: aggregates: sum by index equality
-aggregates	168	56	reached: aggregates: sum by index range
-aggregates	121	40	reached: aggregates: sum by no-row access
-aggregates	118	39	reached: aggregates: sum by primary key get
-aggregates	333	111	reached: aggregates: sum by primary key range
-aggregates	120	40	reached: aggregates: sum fits but reverse overflows
-aggregates	303	101	reached: aggregates: sum integer
-aggregates	188	62	reached: aggregates: sum integer overflow
-aggregates	371	123	reached: aggregates: sum no rows
-aggregates	66	22	reached: aggregates: sum non-finite result
-aggregates	424	141	reached: aggregates: sum real
-aggregates	300	100	reached: aggregates: sum real bits differ in reverse
-aggregates	15	5	reached: aggregates: sum subquery after own writes
-aggregates	41	13	reached: aggregates: sum subquery in DELETE
-aggregates	111	37	reached: aggregates: sum subquery in SELECT
-aggregates	28	9	reached: aggregates: sum subquery in UPDATE
-aggregates	160	53	reached: aggregates: sum with NULL left out
-aggregates	160	53	reached: aggregates: value beside aggregate
-aggregates	47	15	reached: argument NULL as *[]uint8
-aggregates	47	15	reached: argument NULL as *float64
-aggregates	52	17	reached: argument NULL as *int64
-aggregates	53	17	reached: argument NULL as *sql.NullString
-aggregates	48	16	reached: argument NULL as *string
-aggregates	52	17	reached: argument NULL as sql.NullFloat64
+aggregates	9	3	reached: aggregates: min/max winner in the middle
+aggregates	9	3	reached: aggregates: min/max winner last
+aggregates	311	103	reached: aggregates: ok in a write transaction after its own writes
+aggregates	17	5	reached: aggregates: refused for competing subquery errors in WHERE
+aggregates	220	73	reached: aggregates: repeated aggregate
+aggregates	243	81	reached: aggregates: subquery in DELETE
+aggregates	838	279	reached: aggregates: subquery in SELECT
+aggregates	295	98	reached: aggregates: subquery in UPDATE
+aggregates	176	58	reached: aggregates: subquery in a write transaction after its own writes
+aggregates	269	89	reached: aggregates: subquery with empty inner result
+aggregates	103	34	reached: aggregates: subquery with index used by outer access
+aggregates	165	55	reached: aggregates: sum after own writes
+aggregates	160	53	reached: aggregates: sum all NULL
+aggregates	353	117	reached: aggregates: sum by full table scan
+aggregates	146	48	reached: aggregates: sum by index equality
+aggregates	269	89	reached: aggregates: sum by index range
+aggregates	173	57	reached: aggregates: sum by no-row access
+aggregates	178	59	reached: aggregates: sum by primary key get
+aggregates	521	173	reached: aggregates: sum by primary key range
+aggregates	214	71	reached: aggregates: sum fits but reverse overflows
+aggregates	498	166	reached: aggregates: sum integer
+aggregates	316	105	reached: aggregates: sum integer overflow
+aggregates	536	178	reached: aggregates: sum no rows
+aggregates	110	36	reached: aggregates: sum non-finite result
+aggregates	720	240	reached: aggregates: sum real
+aggregates	530	176	reached: aggregates: sum real bits differ in reverse
+aggregates	32	10	reached: aggregates: sum subquery after own writes
+aggregates	68	22	reached: aggregates: sum subquery in DELETE
+aggregates	178	59	reached: aggregates: sum subquery in SELECT
+aggregates	56	18	reached: aggregates: sum subquery in UPDATE
+aggregates	292	97	reached: aggregates: sum with NULL left out
+aggregates	184	61	reached: aggregates: value beside aggregate
+aggregates	52	17	reached: argument NULL as *[]uint8
+aggregates	52	17	reached: argument NULL as *float64
+aggregates	62	20	reached: argument NULL as *int64
+aggregates	58	19	reached: argument NULL as *sql.NullString
+aggregates	49	16	reached: argument NULL as *string
+aggregates	56	18	reached: argument NULL as sql.NullFloat64
 aggregates	63	21	reached: argument NULL as sql.NullInt64
-aggregates	41	13	reached: argument NULL as sql.NullString
-aggregates	43	14	reached: argument NULL as sql.Null[[]uint8]
-aggregates	443	147	reached: argument []uint8
-aggregates	69	23	reached: argument empty []byte
-aggregates	65	21	reached: argument empty string
+aggregates	47	15	reached: argument NULL as sql.NullString
+aggregates	41	13	reached: argument NULL as sql.Null[[]uint8]
+aggregates	3	1	reached: argument NaN
+aggregates	587	195	reached: argument []uint8
+aggregates	3	1	reached: argument bool
+aggregates	85	28	reached: argument empty []byte
+aggregates	63	21	reached: argument empty string
 aggregates	10	3	reached: argument float32
-aggregates	611	203	reached: argument float64
-aggregates	53	17	reached: argument float64 -0.0
-aggregates	13	4	reached: argument infinite float64
+aggregates	715	238	reached: argument float64
+aggregates	59	19	reached: argument float64 -0.0
+aggregates	9	3	reached: argument infinite float64
 aggregates	14	4	reached: argument int
 aggregates	12	4	reached: argument int32
-aggregates	1145	381	reached: argument int64
-aggregates	47	15	reached: argument named
-aggregates	51	17	reached: argument nil
-aggregates	6	2	reached: argument nil []byte
-aggregates	7	2	reached: argument nil []byte as *[]uint8
-aggregates	9	3	reached: argument nil []byte as sql.Null[[]uint8]
-aggregates	626	208	reached: argument string
-aggregates	8	2	reached: argument string that is not valid UTF-8
-aggregates	16	5	reached: argument string with NUL
-aggregates	4	1	reached: argument time.Time
-aggregates	9	3	reached: argument uint64
-aggregates	31	10	reached: comparison with a subquery ok
-aggregates	17	5	reached: comparison with argument []uint8 ok
-aggregates	5	1	reached: comparison with argument empty string ok
-aggregates	8	2	reached: comparison with argument float64 ok
-aggregates	45	15	reached: comparison with argument int64 ok
-aggregates	15	5	reached: comparison with argument string ok
-aggregates	40	13	reached: comparison with literal blob ok
-aggregates	14	4	reached: comparison with literal empty blob ok
-aggregates	7	2	reached: comparison with literal empty text ok
-aggregates	799	266	reached: comparison with literal integer ok
-aggregates	77	25	reached: comparison with literal null ok
-aggregates	3	1	reached: comparison with literal real -0.0 ok
-aggregates	45	15	reached: comparison with literal real ok
-aggregates	55	18	reached: comparison with literal text ok
-aggregates	39	13	reached: count(*): SQLite misuse of aggregate in WHERE
-aggregates	584	194	reached: count(*): by full table scan
-aggregates	102	34	reached: count(*): by index equality
-aggregates	189	63	reached: count(*): by index range
-aggregates	238	79	reached: count(*): by no-row access
-aggregates	160	53	reached: count(*): by primary key get
-aggregates	385	128	reached: count(*): by primary key range
-aggregates	148	49	reached: count(*): evaluation error
-aggregates	302	100	reached: count(*): ok in a read-only transaction
-aggregates	221	73	reached: count(*): ok in a write transaction after its own writes
-aggregates	393	131	reached: count(*): ok in a write transaction before writes
-aggregates	139	46	reached: count(*): ok through Exec
-aggregates	1401	467	reached: count(*): ok through Query
-aggregates	257	85	reached: count(*): ok through QueryRow
-aggregates	555	185	reached: count(*): ok with alias
-aggregates	1266	422	reached: count(*): ok with multiple count(*) columns
-aggregates	1436	478	reached: count(*): ok without alias
-aggregates	74	24	reached: count(*): ok, 0 rows on an empty table
-aggregates	85	28	reached: count(*): ok, 0 rows with WHERE filtering all rows
-aggregates	9	3	reached: count(*): ok, all rows with WHERE
-aggregates	66	22	reached: count(*): ok, all rows without WHERE
-aggregates	12	4	reached: count(*): ok, some rows
-aggregates	55	18	reached: count(*): refused for alias in WHERE
-aggregates	69	23	reached: count(*): refused for second aggregate in WHERE
-aggregates	65	21	reached: create index if not exists did its work
-aggregates	27	9	reached: create index if not exists no such table
-aggregates	80	26	reached: create table if not exists did its work
-aggregates	14	4	reached: delete WHERE that reads a get of one key ok, rows changed
+aggregates	1322	440	reached: argument int64
+aggregates	62	20	reached: argument named
+aggregates	49	16	reached: argument nil
+aggregates	9	3	reached: argument nil []byte
+aggregates	10	3	reached: argument nil []byte as *[]uint8
+aggregates	10	3	reached: argument nil []byte as sql.Null[[]uint8]
+aggregates	736	245	reached: argument string
+aggregates	12	4	reached: argument string that is not valid UTF-8
+aggregates	20	6	reached: argument string with NUL
+aggregates	7	2	reached: argument time.Time
+aggregates	11	3	reached: argument uint64
+aggregates	8	2	reached: argument uint64 above int64
+aggregates	170	56	reached: comparison with a subquery ok
+aggregates	20	6	reached: comparison with argument []uint8 ok
+aggregates	4	1	reached: comparison with argument empty []byte ok
+aggregates	6	2	reached: comparison with argument empty string ok
+aggregates	17	5	reached: comparison with argument float64 ok
+aggregates	151	50	reached: comparison with argument int64 ok
+aggregates	3	1	reached: comparison with argument nil ok
+aggregates	19	6	reached: comparison with argument string ok
+aggregates	207	69	reached: comparison with literal blob ok
+aggregates	19	6	reached: comparison with literal empty blob ok
+aggregates	8	2	reached: comparison with literal empty text ok
+aggregates	2521	840	reached: comparison with literal integer ok
+aggregates	121	40	reached: comparison with literal null ok
+aggregates	40	13	reached: comparison with literal real -0.0 ok
+aggregates	220	73	reached: comparison with literal real ok
+aggregates	157	52	reached: comparison with literal text ok
+aggregates	35	11	reached: count(*): SQLite misuse of aggregate in WHERE
+aggregates	786	262	reached: count(*): by full table scan
+aggregates	165	55	reached: count(*): by index equality
+aggregates	286	95	reached: count(*): by index range
+aggregates	310	103	reached: count(*): by no-row access
+aggregates	229	76	reached: count(*): by primary key get
+aggregates	596	198	reached: count(*): by primary key range
+aggregates	188	62	reached: count(*): evaluation error
+aggregates	410	136	reached: count(*): ok in a read-only transaction
+aggregates	311	103	reached: count(*): ok in a write transaction after its own writes
+aggregates	605	201	reached: count(*): ok in a write transaction before writes
+aggregates	142	47	reached: count(*): ok through Exec
+aggregates	2016	672	reached: count(*): ok through Query
+aggregates	356	118	reached: count(*): ok through QueryRow
+aggregates	656	218	reached: count(*): ok with alias
+aggregates	1868	622	reached: count(*): ok with multiple count(*) columns
+aggregates	2118	706	reached: count(*): ok without alias
+aggregates	80	26	reached: count(*): ok, 0 rows on an empty table
+aggregates	98	32	reached: count(*): ok, 0 rows with WHERE filtering all rows
+aggregates	11	3	reached: count(*): ok, all rows with WHERE
+aggregates	95	31	reached: count(*): ok, all rows without WHERE
+aggregates	11	3	reached: count(*): ok, some rows
+aggregates	65	21	reached: count(*): refused for alias in WHERE
+aggregates	78	26	reached: count(*): refused for second aggregate in WHERE
+aggregates	48	16	reached: create index if not exists attempt to write a readonly database
+aggregates	538	179	reached: create index if not exists did its work
+aggregates	158	52	reached: create index if not exists no such table
+aggregates	5	1	reached: create table if not exists attempt to write a readonly database
+aggregates	358	119	reached: create table if not exists did its work
+aggregates	18	6	reached: delete WHERE that reads a get of one key ok, rows changed
+aggregates	3	1	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
 aggregates	4	1	reached: delete WHERE that reads a scan to an upper bound ok, rows changed
-aggregates	81	27	reached: delete with WHERE attempt to write a readonly database
-aggregates	218	72	reached: delete with WHERE ok, no row found
-aggregates	143	47	reached: delete with WHERE ok, rows changed
-aggregates	109	36	reached: delete with a subquery through exec ok
-aggregates	83	27	reached: delete with a subquery through prepare, exec several times ok
-aggregates	7	2	reached: delete with a subquery with two subqueries ok
-aggregates	6	2	reached: delete with a subquery: subquery of several rows
-aggregates	14	4	reached: delete with a subquery: subquery that finds no row
-aggregates	10	3	reached: delete with arguments that s4ql refuses not supported
-aggregates	27	9	reached: delete with arguments that s4ql refuses wrong number of arguments
-aggregates	16	5	reached: delete with randomblob in WHERE: ok
-aggregates	12	4	reached: delete without WHERE ok, no row found
-aggregates	11	3	reached: delete without WHERE ok, rows changed
-aggregates	18	6	reached: evaluation error justified by SQLite's result of its operator: s4ql: division by zero
-aggregates	6	2	reached: evaluation error justified by SQLite's result of its operator: s4ql: integer overflow
-aggregates	7	2	reached: evaluation error justified by SQLite's result of its operator: s4ql: real result that is not finite
-aggregates	37	12	reached: insert into BLOB UNIQUE constraint failed
-aggregates	44	14	reached: insert into BLOB a value of another type
-aggregates	65	21	reached: insert into BLOB attempt to write a readonly database
-aggregates	206	68	reached: insert into BLOB ok
-aggregates	51	17	reached: insert into INT UNIQUE constraint failed
-aggregates	40	13	reached: insert into INT a value of another type
-aggregates	113	37	reached: insert into INT attempt to write a readonly database
-aggregates	690	230	reached: insert into INT ok
-aggregates	61	20	reached: insert into INTEGER UNIQUE constraint failed
-aggregates	10	3	reached: insert into INTEGER a value of another type
-aggregates	65	21	reached: insert into INTEGER attempt to write a readonly database
-aggregates	286	95	reached: insert into INTEGER ok
-aggregates	55	18	reached: insert into REAL UNIQUE constraint failed
-aggregates	18	6	reached: insert into REAL a value of another type
-aggregates	83	27	reached: insert into REAL attempt to write a readonly database
-aggregates	258	86	reached: insert into REAL ok
-aggregates	63	21	reached: insert into TEXT UNIQUE constraint failed
-aggregates	23	7	reached: insert into TEXT a value of another type
-aggregates	99	33	reached: insert into TEXT attempt to write a readonly database
-aggregates	261	87	reached: insert into TEXT ok
-aggregates	30	10	reached: insert of NULL beside a value of another type a value of another type
-aggregates	19	6	reached: insert that leaves out a column that takes NULL NOT NULL constraint failed
-aggregates	51	17	reached: insert that leaves out a column that takes NULL UNIQUE constraint failed
-aggregates	12	4	reached: insert that leaves out a column that takes NULL a value of another type
-aggregates	238	79	reached: insert that leaves out a column that takes NULL ok
-aggregates	25	8	reached: insert with NULL in a column that does not take it: NOT NULL constraint failed
-aggregates	17	5	reached: insert with NULL in the key: NOT NULL constraint failed
-aggregates	14	4	reached: insert with a column that the table does not have: has no column named
-aggregates	28	9	reached: insert with a column without a value: NOT NULL constraint failed
-aggregates	5	1	reached: insert with a column without a value: attempt to write a readonly database
-aggregates	173	57	reached: insert with a list UNIQUE constraint failed
-aggregates	223	74	reached: insert with a list attempt to write a readonly database
-aggregates	854	284	reached: insert with a list ok
-aggregates	72	24	reached: insert with a value of another type in another column: a value of another type
-aggregates	56	18	reached: insert with a value of another type in the key: a value of another type
-aggregates	56	18	reached: insert with the wrong number of values:  values for 
-aggregates	18	6	reached: insert with the wrong number of values: values were supplied
-aggregates	10	3	reached: insert with two faults: NOT NULL constraint failed
-aggregates	3	1	reached: insert with two faults: has no column named
-aggregates	94	31	reached: insert without a list UNIQUE constraint failed
-aggregates	202	67	reached: insert without a list attempt to write a readonly database
-aggregates	847	282	reached: insert without a list ok
-aggregates	91	30	reached: listed: EXISTS gave 0
-aggregates	43	14	reached: listed: EXISTS gave 1
-aggregates	1806	602	reached: listed: SQLite's error when it prepares the text
-aggregates	128	42	reached: listed: a failure at the first row
-aggregates	289	96	reached: listed: a prepared statement run again
-aggregates	39	13	reached: listed: a scalar subquery failed before any row
-aggregates	144	48	reached: listed: a select through Exec
-aggregates	451	150	reached: listed: a write as SQLite runs it
-aggregates	116	38	reached: listed: a write in a read-only transaction
-aggregates	1003	334	reached: listed: in a read-only transaction
-aggregates	1724	574	reached: listed: in a write transaction
-aggregates	93	31	reached: listed: no row
-aggregates	291	97	reached: listed: refused by the rules
-aggregates	1974	658	reached: listed: rows
-aggregates	854	284	reached: literal blob
-aggregates	97	32	reached: literal empty blob
-aggregates	91	30	reached: literal empty text
-aggregates	3962	1320	reached: literal integer
-aggregates	1089	363	reached: literal null
-aggregates	1550	516	reached: literal real
-aggregates	64	21	reached: literal real -0.0
-aggregates	1088	362	reached: literal text
-aggregates	865	288	reached: select * of 3 columns ok
-aggregates	622	207	reached: select * with NULL ok
-aggregates	313	104	reached: select of names ok
-aggregates	11	3	reached: select of names with NULL ok
-aggregates	14	4	reached: select with a subquery through prepare, exec several times ok
-aggregates	54	18	reached: select with a subquery through prepare, query ok
-aggregates	110	36	reached: select with a subquery through query ok
-aggregates	24	8	reached: select with a subquery through query row no rows
-aggregates	89	29	reached: select with a subquery through query, rows left open ok
-aggregates	12	4	reached: select with a subquery with two subqueries ok
-aggregates	15	5	reached: select with a subquery: subquery of several rows
-aggregates	4	1	reached: select with randomblob in WHERE: evaluation error: length of randomblob that is NULL or below 1
-aggregates	44	14	reached: select with randomblob in WHERE: ok
-aggregates	21	7	reached: several statements through prepare, exec not supported
-aggregates	5	1	reached: several statements through prepare, exec several times not supported
-aggregates	24	8	reached: several statements: 5 statements failed
-aggregates	132	44	reached: several statements: 5 statements ok
-aggregates	146	48	reached: several statements: createindex that ran
-aggregates	148	49	reached: several statements: createtable that ran
-aggregates	24	8	reached: several statements: failed
-aggregates	16	5	reached: several statements: failed after a statement ran: attempt to write a readonly database
-aggregates	792	264	reached: several statements: insert that ran
-aggregates	5	1	reached: several statements: more arguments than parameters
-aggregates	132	44	reached: several statements: ok
-aggregates	156	52	reached: several statements: statements that depend on each other first
-aggregates	5	1	reached: several statements: with arguments failed
-aggregates	82	27	reached: statement whose subqueries each found one row or none, judged
-aggregates	53	17	reached: subquery compared by != on either side ok
-aggregates	518	172	reached: subquery compared by < on either side ok
-aggregates	54	18	reached: subquery compared by <= on either side ok
-aggregates	162	54	reached: subquery compared by = on either side ok
-aggregates	84	28	reached: subquery compared by = with its value on the left ok
-aggregates	57	19	reached: subquery compared by > on either side ok
-aggregates	68	22	reached: subquery compared by >= on either side ok
-aggregates	30	10	reached: subquery of LIMIT 0
-aggregates	5	1	reached: subquery of LIMIT 1 whose first two rows tie under its ORDER BY but for the key
-aggregates	30	10	reached: subquery of another table ok
-aggregates	882	294	reached: subquery of the table of its statement ok
-aggregates	86	28	reached: subquery that finds no row
-aggregates	3	1	reached: subquery that gave ErrSubqueryRows
-aggregates	23	7	reached: subquery whose first row has NULL
-aggregates	58	19	reached: subquery whose first row has a value
-aggregates	14	4	reached: table read back after an evaluation error of an update or a delete, in a transaction
-aggregates	18	6	reached: table read back after an evaluation error of an update or a delete, outside a transaction
-aggregates	1881	627	reached: table read back after an update or a delete
-aggregates	426	142	reached: text with aggregate that s4ql does not support
-aggregates	16	5	reached: update WHERE that reads a get of one key ok, rows changed
-aggregates	5	1	reached: update WHERE that reads a scan of every row ok, rows changed
-aggregates	4	1	reached: update WHERE that reads no row ok, no row found
+aggregates	5	1	reached: delete WHERE with a value of another type a value of another type
+aggregates	179	59	reached: delete with WHERE attempt to write a readonly database
+aggregates	340	113	reached: delete with WHERE ok, no row found
+aggregates	400	133	reached: delete with WHERE ok, rows changed
+aggregates	256	85	reached: delete with a subquery through exec ok
+aggregates	182	60	reached: delete with a subquery through prepare, exec several times ok
+aggregates	9	3	reached: delete with a subquery with two subqueries ok
+aggregates	9	3	reached: delete with a subquery: subquery of several rows
+aggregates	19	6	reached: delete with a subquery: subquery that finds no row
+aggregates	15	5	reached: delete with arguments that s4ql refuses not supported
+aggregates	58	19	reached: delete with arguments that s4ql refuses wrong number of arguments
+aggregates	20	6	reached: delete with randomblob in WHERE: ok
+aggregates	17	5	reached: delete without WHERE ok, no row found
+aggregates	18	6	reached: delete without WHERE ok, rows changed
+aggregates	23	7	reached: evaluation error justified by SQLite's result of its operator: s4ql: division by zero
+aggregates	15	5	reached: evaluation error justified by SQLite's result of its operator: s4ql: integer overflow
+aggregates	8	2	reached: evaluation error justified by SQLite's result of its operator: s4ql: real result that is not finite
+aggregates	79	26	reached: groups: HAVING NOT IN
+aggregates	577	192	reached: groups: HAVING keeps all
+aggregates	179	59	reached: groups: HAVING keeps none
+aggregates	247	82	reached: groups: HAVING keeps some
+aggregates	46	15	reached: groups: HAVING prevents overflow
+aggregates	82	27	reached: groups: LIMIT 0 skips failing HAVING
+aggregates	119	39	reached: groups: LIMIT cuts groups
+aggregates	150	50	reached: groups: NULL HAVING comparison
+aggregates	1432	477	reached: groups: NULL key
+aggregates	82	27	reached: groups: ORDER BY key alias
+aggregates	388	129	reached: groups: after own writes
+aggregates	81	27	reached: groups: ascending index backward
+aggregates	74	24	reached: groups: ascending index forward
+aggregates	65	21	reached: groups: composite index backward
+aggregates	62	20	reached: groups: composite index forward
+aggregates	36	12	reached: groups: covering index backward
+aggregates	44	14	reached: groups: covering index forward
+aggregates	63	21	reached: groups: descending index backward
+aggregates	45	15	reached: groups: descending index forward
+aggregates	78	26	reached: groups: enumerate prefixes
+aggregates	102	34	reached: groups: error after earlier rows
+aggregates	43	14	reached: groups: error in first group
+aggregates	38	12	reached: groups: index with primary key backward
+aggregates	40	13	reached: groups: index with primary key forward
+aggregates	81	27	reached: groups: key and aggregate expression
+aggregates	87	29	reached: groups: key only
+aggregates	649	216	reached: groups: no result
+aggregates	515	171	reached: groups: one result
+aggregates	626	208	reached: groups: partial ORDER BY
+aggregates	241	80	reached: groups: partial ORDER BY index backward
+aggregates	196	65	reached: groups: partial ORDER BY index forward
+aggregates	34	11	reached: groups: partial ORDER BY pin and range backward
+aggregates	46	15	reached: groups: partial ORDER BY pin and range forward
+aggregates	38	12	reached: groups: partial ORDER BY pin backward
+aggregates	39	13	reached: groups: partial ORDER BY pin forward
+aggregates	72	24	reached: groups: partial ORDER BY range backward
+aggregates	61	20	reached: groups: partial ORDER BY range forward
+aggregates	98	32	reached: groups: partial ORDER BY sort backward
+aggregates	91	30	reached: groups: partial ORDER BY sort forward
+aggregates	84	28	reached: groups: point miss
+aggregates	43	14	reached: groups: primary key backward
+aggregates	47	15	reached: groups: primary key forward
+aggregates	168	56	reached: groups: result alias
+aggregates	85	28	reached: groups: scalar in DELETE ErrSubqueryRows
+aggregates	9	3	reached: groups: scalar in DELETE ErrSubqueryRows after own writes
+aggregates	78	26	reached: groups: scalar in DELETE one group
+aggregates	3	1	reached: groups: scalar in DELETE one group after own writes
+aggregates	120	40	reached: groups: scalar in SELECT ErrSubqueryRows
+aggregates	7	2	reached: groups: scalar in SELECT ErrSubqueryRows after own writes
+aggregates	320	106	reached: groups: scalar in SELECT one group
+aggregates	43	14	reached: groups: scalar in SELECT one group after own writes
+aggregates	89	29	reached: groups: scalar in UPDATE ErrSubqueryRows
+aggregates	6	2	reached: groups: scalar in UPDATE ErrSubqueryRows after own writes
+aggregates	121	40	reached: groups: scalar in UPDATE one group
+aggregates	13	4	reached: groups: scalar in UPDATE one group after own writes
+aggregates	1697	565	reached: groups: several results
+aggregates	1001	333	reached: groups: shared NULL key
+aggregates	100	33	reached: groups: sort backward
+aggregates	86	28	reached: groups: sort forward
+aggregates	340	113	reached: groups: sort inside a group
+aggregates	84	28	reached: groups: text keys differing only in case
+aggregates	43	14	reached: insert into BLOB UNIQUE constraint failed
+aggregates	32	10	reached: insert into BLOB a value of another type
+aggregates	69	23	reached: insert into BLOB attempt to write a readonly database
+aggregates	245	81	reached: insert into BLOB ok
+aggregates	64	21	reached: insert into INT UNIQUE constraint failed
+aggregates	136	45	reached: insert into INT a value of another type
+aggregates	395	131	reached: insert into INT attempt to write a readonly database
+aggregates	2162	720	reached: insert into INT ok
+aggregates	82	27	reached: insert into INTEGER UNIQUE constraint failed
+aggregates	20	6	reached: insert into INTEGER a value of another type
+aggregates	69	23	reached: insert into INTEGER attempt to write a readonly database
+aggregates	303	101	reached: insert into INTEGER ok
+aggregates	69	23	reached: insert into REAL UNIQUE constraint failed
+aggregates	27	9	reached: insert into REAL a value of another type
+aggregates	72	24	reached: insert into REAL attempt to write a readonly database
+aggregates	302	100	reached: insert into REAL ok
+aggregates	72	24	reached: insert into TEXT UNIQUE constraint failed
+aggregates	35	11	reached: insert into TEXT a value of another type
+aggregates	137	45	reached: insert into TEXT attempt to write a readonly database
+aggregates	338	112	reached: insert into TEXT ok
+aggregates	32	10	reached: insert of NULL beside a value of another type a value of another type
+aggregates	16	5	reached: insert that leaves out a column that takes NULL NOT NULL constraint failed
+aggregates	68	22	reached: insert that leaves out a column that takes NULL UNIQUE constraint failed
+aggregates	114	38	reached: insert that leaves out a column that takes NULL a value of another type
+aggregates	297	99	reached: insert that leaves out a column that takes NULL ok
+aggregates	28	9	reached: insert with NULL in a column that does not take it: NOT NULL constraint failed
+aggregates	24	8	reached: insert with NULL in the key: NOT NULL constraint failed
+aggregates	17	5	reached: insert with a column that the table does not have: has no column named
+aggregates	31	10	reached: insert with a column without a value: NOT NULL constraint failed
+aggregates	7	2	reached: insert with a column without a value: attempt to write a readonly database
+aggregates	217	72	reached: insert with a list UNIQUE constraint failed
+aggregates	263	87	reached: insert with a list attempt to write a readonly database
+aggregates	1045	348	reached: insert with a list ok
+aggregates	180	60	reached: insert with a value of another type in another column: a value of another type
+aggregates	59	19	reached: insert with a value of another type in the key: a value of another type
+aggregates	50	16	reached: insert with the wrong number of values:  values for 
+aggregates	22	7	reached: insert with the wrong number of values: values were supplied
+aggregates	8	2	reached: insert with two faults: NOT NULL constraint failed
+aggregates	10	3	reached: insert with two faults: has no column named
+aggregates	113	37	reached: insert without a list UNIQUE constraint failed
+aggregates	479	159	reached: insert without a list attempt to write a readonly database
+aggregates	2305	768	reached: insert without a list ok
+aggregates	3	1	reached: listed: EXISTS failed before any row
+aggregates	88	29	reached: listed: EXISTS gave 0
+aggregates	47	15	reached: listed: EXISTS gave 1
+aggregates	2892	964	reached: listed: SQLite's error when it prepares the text
+aggregates	153	51	reached: listed: a failure at the first row
+aggregates	554	184	reached: listed: a prepared statement run again
+aggregates	346	115	reached: listed: a scalar subquery failed before any row
+aggregates	137	45	reached: listed: a select of LIMIT 0
+aggregates	148	49	reached: listed: a select through Exec
+aggregates	1199	399	reached: listed: a write as SQLite runs it
+aggregates	307	102	reached: listed: a write in a read-only transaction
+aggregates	2207	735	reached: listed: in a read-only transaction
+aggregates	4251	1417	reached: listed: in a write transaction
+aggregates	171	57	reached: listed: no row
+aggregates	537	179	reached: listed: refused by the rules
+aggregates	3115	1038	reached: listed: rows
+aggregates	2034	678	reached: literal blob
+aggregates	116	38	reached: literal empty blob
+aggregates	106	35	reached: literal empty text
+aggregates	11668	3889	reached: literal integer
+aggregates	3469	1156	reached: literal null
+aggregates	4191	1397	reached: literal real
+aggregates	390	130	reached: literal real -0.0
+aggregates	2348	782	reached: literal text
+aggregates	1026	342	reached: select * of 3 columns ok
+aggregates	2267	755	reached: select * with NULL ok
+aggregates	7	2	reached: select of a name that the table does not have no such column
+aggregates	760	253	reached: select of names ok
+aggregates	9	3	reached: select of names with NULL ok
+aggregates	12	4	reached: select with a subquery through prepare, exec several times ok
+aggregates	121	40	reached: select with a subquery through prepare, query ok
+aggregates	254	84	reached: select with a subquery through query ok
+aggregates	38	12	reached: select with a subquery through query row no rows
+aggregates	210	70	reached: select with a subquery through query, rows left open ok
+aggregates	13	4	reached: select with a subquery with two subqueries ok
+aggregates	20	6	reached: select with a subquery: subquery of several rows
+aggregates	5	1	reached: select with randomblob in WHERE: evaluation error: length of randomblob that is NULL or below 1
+aggregates	46	15	reached: select with randomblob in WHERE: ok
+aggregates	56	18	reached: several statements through prepare, exec not supported
+aggregates	18	6	reached: several statements through prepare, exec several times not supported
+aggregates	93	31	reached: several statements: 5 statements failed
+aggregates	370	123	reached: several statements: 5 statements ok
+aggregates	1061	353	reached: several statements: createindex that ran
+aggregates	599	199	reached: several statements: createtable that ran
+aggregates	93	31	reached: several statements: failed
+aggregates	57	19	reached: several statements: failed after a statement ran: attempt to write a readonly database
+aggregates	3128	1042	reached: several statements: insert that ran
+aggregates	17	5	reached: several statements: more arguments than parameters
+aggregates	370	123	reached: several statements: ok
+aggregates	463	154	reached: several statements: statements that depend on each other first
+aggregates	17	5	reached: several statements: with arguments failed
+aggregates	95	31	reached: statement whose subqueries each found one row or none, judged
+aggregates	65	21	reached: subquery compared by != on either side ok
+aggregates	838	279	reached: subquery compared by < on either side ok
+aggregates	62	20	reached: subquery compared by <= on either side ok
+aggregates	1028	342	reached: subquery compared by = on either side ok
+aggregates	108	36	reached: subquery compared by = with its value on the left ok
+aggregates	67	22	reached: subquery compared by > on either side ok
+aggregates	71	23	reached: subquery compared by >= on either side ok
+aggregates	24	8	reached: subquery of LIMIT 0
+aggregates	8	2	reached: subquery of LIMIT 1 whose first two rows tie under its ORDER BY but for the key
+aggregates	27	9	reached: subquery of another table ok
+aggregates	2104	701	reached: subquery of the table of its statement ok
+aggregates	99	33	reached: subquery that finds no row
+aggregates	5	1	reached: subquery that gave ErrSubqueryRows
+aggregates	37	12	reached: subquery whose first row has NULL
+aggregates	64	21	reached: subquery whose first row has a value
+aggregates	69	23	reached: table read back after an evaluation error of an update or a delete, in a transaction
+aggregates	114	38	reached: table read back after an evaluation error of an update or a delete, outside a transaction
+aggregates	3242	1080	reached: table read back after an update or a delete
+aggregates	473	157	reached: text with aggregate that s4ql does not support
+aggregates	15	5	reached: update WHERE that reads a get of one key ok, rows changed
+aggregates	3	1	reached: update WHERE that reads a scan of every row ok, rows changed
+aggregates	3	1	reached: update WHERE that reads no row ok, no row found
 aggregates	11	3	reached: update WHERE with a value of another type a value of another type
-aggregates	3	1	reached: update whose subquery gave ErrSubqueryRows
-aggregates	111	37	reached: update with WHERE attempt to write a readonly database
-aggregates	211	70	reached: update with WHERE ok, no row found
-aggregates	175	58	reached: update with WHERE ok, rows changed
-aggregates	31	10	reached: update with a subquery through exec attempt to write a readonly database
-aggregates	105	35	reached: update with a subquery through exec ok
-aggregates	63	21	reached: update with a subquery through prepare, exec several times ok
-aggregates	15	5	reached: update with a subquery with two subqueries ok
-aggregates	14	4	reached: update with a subquery: subquery of several rows
-aggregates	21	7	reached: update with a subquery: subquery that finds no row
-aggregates	29	9	reached: update with arguments that s4ql refuses not supported
-aggregates	25	8	reached: update with arguments that s4ql refuses wrong number of arguments
+aggregates	4	1	reached: update whose subquery gave ErrSubqueryRows
+aggregates	217	72	reached: update with WHERE attempt to write a readonly database
+aggregates	337	112	reached: update with WHERE ok, no row found
+aggregates	519	173	reached: update with WHERE ok, rows changed
+aggregates	76	25	reached: update with a subquery through exec attempt to write a readonly database
+aggregates	310	103	reached: update with a subquery through exec ok
+aggregates	199	66	reached: update with a subquery through prepare, exec several times ok
+aggregates	21	7	reached: update with a subquery with two subqueries ok
+aggregates	19	6	reached: update with a subquery: subquery of several rows
+aggregates	25	8	reached: update with a subquery: subquery that finds no row
+aggregates	30	10	reached: update with arguments that s4ql refuses not supported
+aggregates	50	16	reached: update with arguments that s4ql refuses wrong number of arguments
 aggregates	7	2	reached: update with randomblob in SET: a value of another type
-aggregates	5	1	reached: update with randomblob in SET: evaluation error: length of randomblob that is NULL or below 1
-aggregates	23	7	reached: update with randomblob in SET: ok
+aggregates	37	12	reached: update with randomblob in SET: ok
 aggregates	13	4	reached: update with randomblob in WHERE: ok
-aggregates	18	6	reached: update without WHERE ok, no row found
-aggregates	31	10	reached: update without WHERE ok, rows changed
-aggregates	332	110	reached: upsert do nothing without a conflict ok
-aggregates	50	16	reached: upsert in a read-only transaction attempt to write a readonly database
-aggregates	93	31	reached: upsert prepared and run again ok
-aggregates	13	4	reached: value on the left of != a value of another type
-aggregates	28	9	reached: value on the left of != finds no row
+aggregates	26	8	reached: update without WHERE ok, no row found
+aggregates	32	10	reached: update without WHERE ok, rows changed
+aggregates	1467	489	reached: upsert do nothing without a conflict ok
+aggregates	278	92	reached: upsert in a read-only transaction attempt to write a readonly database
+aggregates	356	118	reached: upsert prepared and run again ok
+aggregates	3	1	reached: value on the left compared with NULL finds no row
+aggregates	17	5	reached: value on the left of != a value of another type
+aggregates	34	11	reached: value on the left of != finds no row
+aggregates	6	2	reached: value on the left of != no such column
 aggregates	14	4	reached: value on the left of != not supported
-aggregates	12	4	reached: value on the left of != wrong number of arguments
-aggregates	20	6	reached: value on the left of < a value of another type
-aggregates	38	12	reached: value on the left of < finds no row
-aggregates	18	6	reached: value on the left of < finds rows
-aggregates	6	2	reached: value on the left of < no such column
-aggregates	28	9	reached: value on the left of < not supported
-aggregates	19	6	reached: value on the left of < wrong number of arguments
-aggregates	15	5	reached: value on the left of <= a value of another type
-aggregates	42	14	reached: value on the left of <= finds no row
-aggregates	18	6	reached: value on the left of <= finds rows
-aggregates	14	4	reached: value on the left of <= no such column
-aggregates	15	5	reached: value on the left of <= not supported
-aggregates	7	2	reached: value on the left of <= wrong number of arguments
-aggregates	51	17	reached: value on the left of = a value of another type
-aggregates	38	12	reached: value on the left of = attempt to write a readonly database
-aggregates	122	40	reached: value on the left of = finds no row
-aggregates	43	14	reached: value on the left of = finds rows
-aggregates	23	7	reached: value on the left of = no such column
-aggregates	79	26	reached: value on the left of = not supported
-aggregates	21	7	reached: value on the left of = wrong number of arguments
-aggregates	18	6	reached: value on the left of > a value of another type
-aggregates	48	16	reached: value on the left of > finds no row
-aggregates	17	5	reached: value on the left of > finds rows
-aggregates	9	3	reached: value on the left of > no such column
-aggregates	19	6	reached: value on the left of > not supported
-aggregates	10	3	reached: value on the left of > wrong number of arguments
-aggregates	14	4	reached: value on the left of >= a value of another type
-aggregates	39	13	reached: value on the left of >= finds no row
+aggregates	13	4	reached: value on the left of != wrong number of arguments
+aggregates	21	7	reached: value on the left of < a value of another type
+aggregates	49	16	reached: value on the left of < finds no row
+aggregates	20	6	reached: value on the left of < finds rows
+aggregates	18	6	reached: value on the left of < no such column
+aggregates	39	13	reached: value on the left of < not supported
+aggregates	13	4	reached: value on the left of < wrong number of arguments
+aggregates	27	9	reached: value on the left of <= a value of another type
+aggregates	51	17	reached: value on the left of <= finds no row
+aggregates	23	7	reached: value on the left of <= finds rows
+aggregates	21	7	reached: value on the left of <= no such column
+aggregates	19	6	reached: value on the left of <= not supported
+aggregates	8	2	reached: value on the left of <= wrong number of arguments
+aggregates	70	23	reached: value on the left of = a value of another type
+aggregates	32	10	reached: value on the left of = attempt to write a readonly database
+aggregates	169	56	reached: value on the left of = finds no row
+aggregates	59	19	reached: value on the left of = finds rows
+aggregates	34	11	reached: value on the left of = no such column
+aggregates	94	31	reached: value on the left of = not supported
+aggregates	26	8	reached: value on the left of = wrong number of arguments
+aggregates	22	7	reached: value on the left of > a value of another type
+aggregates	60	20	reached: value on the left of > finds no row
+aggregates	25	8	reached: value on the left of > finds rows
+aggregates	18	6	reached: value on the left of > no such column
+aggregates	21	7	reached: value on the left of > not supported
+aggregates	12	4	reached: value on the left of > wrong number of arguments
+aggregates	17	5	reached: value on the left of >= a value of another type
+aggregates	44	14	reached: value on the left of >= finds no row
 aggregates	19	6	reached: value on the left of >= finds rows
 aggregates	12	4	reached: value on the left of >= no such column
-aggregates	15	5	reached: value on the left of >= not supported
-aggregates	8	2	reached: value on the left of >= wrong number of arguments
-aggregates	547	182	read-only transaction begin ok
-aggregates	173	57	read-only transaction commit ok on a pinned connection
-aggregates	212	70	read-only transaction commit ok through the pool
-aggregates	78	26	read-only transaction rollback ok on a pinned connection
-aggregates	84	28	read-only transaction rollback ok through the pool
-aggregates	199	66	read-only transaction: call prepare outside, exec in the transaction
-aggregates	107	35	read-only transaction: call prepare outside, query in the transaction
-aggregates	71	23	read-only transaction: call prepare, exec several times with arguments
-aggregates	30	10	read-only transaction: createtable already exists
-aggregates	113	37	read-only transaction: createtable attempt to write a readonly database
-aggregates	8	2	read-only transaction: droptable attempt to write a readonly database
-aggregates	185	61	read-only transaction: insert attempt to write a readonly database
-aggregates	175	58	read-only transaction: insert no such table
-aggregates	240	80	read-only transaction: insert with a parameter attempt to write a readonly database
+aggregates	22	7	reached: value on the left of >= not supported
+aggregates	13	4	reached: value on the left of >= wrong number of arguments
+aggregates	979	326	read-only transaction begin ok
+aggregates	290	96	read-only transaction commit ok on a pinned connection
+aggregates	381	127	read-only transaction commit ok through the pool
+aggregates	155	51	read-only transaction rollback ok on a pinned connection
+aggregates	153	51	read-only transaction rollback ok through the pool
+aggregates	323	107	read-only transaction: call prepare outside, exec in the transaction
+aggregates	247	82	read-only transaction: call prepare outside, query in the transaction
+aggregates	93	31	read-only transaction: call prepare, exec several times with arguments
+aggregates	32	10	read-only transaction: createtable already exists
+aggregates	162	54	read-only transaction: createtable attempt to write a readonly database
+aggregates	18	6	read-only transaction: droptable attempt to write a readonly database
+aggregates	481	160	read-only transaction: insert attempt to write a readonly database
+aggregates	304	101	read-only transaction: insert no such table
+aggregates	8	2	read-only transaction: insert while rows are open
+aggregates	261	87	read-only transaction: insert with a parameter attempt to write a readonly database
 aggregates	5	1	read-only transaction: insert with a parameter while rows are open
-aggregates	20	6	read-only transaction: reached: several statements: failed
-aggregates	132	44	read-only transaction: rows left open
-aggregates	176	58	read-only transaction: select ok with rows
-aggregates	20	6	select no rows
-aggregates	583	194	select no such table
-aggregates	1390	463	select ok
-aggregates	979	326	select ok with rows
-aggregates	89	29	select wrong number of arguments
-aggregates	1022	340	write transaction begin ok
-aggregates	114	38	write transaction commit ok after a create table
-aggregates	27	9	write transaction commit ok after a drop table
-aggregates	497	165	write transaction commit ok after a failed call
-aggregates	229	76	write transaction commit ok after an insert
-aggregates	344	114	write transaction commit ok on a pinned connection
-aggregates	375	125	write transaction commit ok through the pool
-aggregates	41	13	write transaction commit ok while rows are open
-aggregates	60	20	write transaction rollback ok after a create table
-aggregates	12	4	write transaction rollback ok after a drop table
-aggregates	213	71	write transaction rollback ok after a failed call
-aggregates	99	33	write transaction rollback ok after an insert
-aggregates	141	47	write transaction rollback ok on a pinned connection
-aggregates	162	54	write transaction rollback ok through the pool
-aggregates	27	9	write transaction rollback ok while rows are open
-aggregates	528	176	write transaction: call exec with arguments
-aggregates	133	44	write transaction: call prepare outside, exec in the transaction with arguments
-aggregates	83	27	write transaction: call prepare outside, query in the transaction with arguments
-aggregates	131	43	write transaction: call prepare, exec several times with arguments
-aggregates	271	90	write transaction: call prepare, exec with arguments
-aggregates	85	28	write transaction: call prepare, query with arguments
-aggregates	120	40	write transaction: call query beside the transaction
-aggregates	81	27	write transaction: call query row with arguments
-aggregates	84	28	write transaction: call query with arguments
-aggregates	1047	349	write transaction: call query, rows left open
-aggregates	83	27	write transaction: createtable already exists
-aggregates	163	54	write transaction: createtable ok
-aggregates	44	14	write transaction: droptable no such table
-aggregates	39	13	write transaction: droptable ok
-aggregates	42	14	write transaction: insert UNIQUE constraint failed
-aggregates	234	78	write transaction: insert no such table
-aggregates	297	99	write transaction: insert ok
-aggregates	15	5	write transaction: insert while rows are open
-aggregates	52	17	write transaction: insert with a parameter argument of a type not supported
-aggregates	372	124	write transaction: insert with a parameter ok
-aggregates	46	15	write transaction: insert with a parameter wrong number of arguments
-aggregates	54	18	write transaction: reached: several statements: ok
-aggregates	274	91	write transaction: rows left open
-aggregates	106	35	write transaction: select ok with rows after a write of the transaction
-aggregates	98	32	write transaction: select while rows are open
+aggregates	77	25	read-only transaction: reached: several statements: failed
+aggregates	340	113	read-only transaction: rows left open
+aggregates	542	180	read-only transaction: select ok with rows
+aggregates	202	67	select no rows
+aggregates	1287	429	select no such table
+aggregates	5283	1761	select ok
+aggregates	3474	1158	select ok with rows
+aggregates	285	95	select wrong number of arguments
+aggregates	1922	640	write transaction begin ok
+aggregates	179	59	write transaction commit ok after a create table
+aggregates	32	10	write transaction commit ok after a drop table
+aggregates	805	268	write transaction commit ok after a failed call
+aggregates	351	117	write transaction commit ok after an insert
+aggregates	617	205	write transaction commit ok on a pinned connection
+aggregates	682	227	write transaction commit ok through the pool
+aggregates	119	39	write transaction commit ok while rows are open
+aggregates	105	35	write transaction rollback ok after a create table
+aggregates	11	3	write transaction rollback ok after a drop table
+aggregates	397	132	write transaction rollback ok after a failed call
+aggregates	175	58	write transaction rollback ok after an insert
+aggregates	294	98	write transaction rollback ok on a pinned connection
+aggregates	329	109	write transaction rollback ok through the pool
+aggregates	102	34	write transaction rollback ok while rows are open
+aggregates	618	206	write transaction: call exec with arguments
+aggregates	169	56	write transaction: call prepare outside, exec in the transaction with arguments
+aggregates	108	36	write transaction: call prepare outside, query in the transaction with arguments
+aggregates	164	54	write transaction: call prepare, exec several times with arguments
+aggregates	343	114	write transaction: call prepare, exec with arguments
+aggregates	119	39	write transaction: call prepare, query with arguments
+aggregates	262	87	write transaction: call query beside the transaction
+aggregates	112	37	write transaction: call query row with arguments
+aggregates	103	34	write transaction: call query with arguments
+aggregates	2352	784	write transaction: call query, rows left open
+aggregates	93	31	write transaction: createtable already exists
+aggregates	225	75	write transaction: createtable ok
+aggregates	48	16	write transaction: droptable no such table
+aggregates	44	14	write transaction: droptable ok
+aggregates	55	18	write transaction: insert UNIQUE constraint failed
+aggregates	406	135	write transaction: insert no such table
+aggregates	878	292	write transaction: insert ok
+aggregates	21	7	write transaction: insert while rows are open
+aggregates	61	20	write transaction: insert with a parameter argument of a type not supported
+aggregates	432	144	write transaction: insert with a parameter ok
+aggregates	54	18	write transaction: insert with a parameter wrong number of arguments
+aggregates	6	2	write transaction: reached: several statements: failed
+aggregates	148	49	write transaction: reached: several statements: ok
+aggregates	838	279	write transaction: rows left open
+aggregates	226	75	write transaction: select ok with rows after a write of the transaction
+aggregates	382	127	write transaction: select while rows are open

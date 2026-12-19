@@ -707,6 +707,9 @@ func (p *pair) reachAggregateSubqueryWrite(s stmt.Statement, empty, usedIndex bo
 	default:
 		return
 	}
+	if !empty {
+		stmttest.GroupScalarKinds(s, false, p.inTx && !p.readOnly && p.wrote, p.count)
+	}
 	for _, k := range stmttest.NumericSubqueryKinds(s, p.inTx && !p.readOnly && p.wrote) {
 		p.count(k)
 	}

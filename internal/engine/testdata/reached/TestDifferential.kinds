@@ -1234,3 +1234,57 @@
 41	reached: aggregates: min tied signed zeros
 41	reached: aggregates: max tied signed zeros
 50	reached: aggregates: expression over sum
+12	reached: groups: HAVING NOT IN
+189	reached: groups: HAVING keeps all
+47	reached: groups: HAVING keeps none
+49	reached: groups: HAVING keeps some
+24	reached: groups: HAVING prevents overflow
+15	reached: groups: LIMIT 0 skips failing HAVING
+46	reached: groups: LIMIT cuts groups
+26	reached: groups: NULL HAVING comparison
+298	reached: groups: NULL key
+13	reached: groups: ORDER BY key alias
+11	reached: groups: ascending index backward
+13	reached: groups: ascending index forward
+15	reached: groups: composite index backward
+20	reached: groups: composite index forward
+10	reached: groups: covering index backward
+13	reached: groups: covering index forward
+13	reached: groups: descending index backward
+11	reached: groups: descending index forward
+25	reached: groups: enumerate prefixes
+58	reached: groups: error after earlier rows
+23	reached: groups: error in first group
+12	reached: groups: index with primary key backward
+11	reached: groups: index with primary key forward
+13	reached: groups: key and aggregate expression
+13	reached: groups: key only
+71	reached: groups: no result
+95	reached: groups: one result
+47	reached: groups: partial ORDER BY
+46	reached: groups: partial ORDER BY index backward
+45	reached: groups: partial ORDER BY index forward
+9	reached: groups: partial ORDER BY pin and range backward
+9	reached: groups: partial ORDER BY pin and range forward
+7	reached: groups: partial ORDER BY pin backward
+7	reached: groups: partial ORDER BY pin forward
+12	reached: groups: partial ORDER BY range backward
+10	reached: groups: partial ORDER BY range forward
+13	reached: groups: partial ORDER BY sort backward
+16	reached: groups: partial ORDER BY sort forward
+14	reached: groups: point miss
+12	reached: groups: primary key backward
+10	reached: groups: primary key forward
+26	reached: groups: result alias
+23	reached: groups: scalar in DELETE ErrSubqueryRows
+43	reached: groups: scalar in DELETE one group
+23	reached: groups: scalar in SELECT ErrSubqueryRows
+46	reached: groups: scalar in SELECT one group
+24	reached: groups: scalar in UPDATE ErrSubqueryRows
+46	reached: groups: scalar in UPDATE one group
+273	reached: groups: several results
+210	reached: groups: shared NULL key
+23	reached: groups: sort backward
+24	reached: groups: sort forward
+76	reached: groups: sort inside a group
+13	reached: groups: text keys differing only in case

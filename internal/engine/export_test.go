@@ -325,6 +325,10 @@ func PathAccessOf(src string, ct *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIn
 	return exported(scan.access), true
 }
 
+// DrawnDirection returns the direction recorded for the statement event,
+// before the scan applies it to the unspecified part of the order.
+func (r *Rows) DrawnDirection() string { return r.report.direction }
+
 // Access of the rows of a query: how its scan reads the rows of its table, with the direction that
 // the engine drew for it, and false for rows of a statement that is no query or of a select without
 // FROM, which reads no table.

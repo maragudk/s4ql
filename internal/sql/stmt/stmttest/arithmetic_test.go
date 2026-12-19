@@ -35,6 +35,11 @@ func TestArithmeticRefusals(t *testing.T) {
 		readOnly bool
 		want     []string
 	}{
+		{"select * from t where k + 0 = (select '1' from u group by i)", nil, false, []string{"s4ql: not supported: subquery 1, of an expression of type text, compared with an expression of type integer"}},
+		{"select * from t where lower(s) = (select ? from u group by i)", []any{"one"}, false, nil},
+		{"select * from t where lower(s) = (select null from u group by i)", nil, false, nil},
+		{"select * from t where lower(s) = (select s as part from u group by s order by part limit 1)", nil, false, nil},
+		{"select * from t where k + 0 = (select s from u group by s)", nil, false, []string{"s4ql: not supported: subquery 1, of an expression of type text, compared with an expression of type integer"}},
 		{"select * from t where k = i + 1", nil, false, nil},
 		{"select * from t where k = r + 1", nil, false, []string{"s4ql: not supported: an expression of type real compared with the column t.k of type INT"}},
 		{"select * from t where s = k + 1", nil, false, []string{"s4ql: not supported: an expression of type integer compared with the column t.s of type TEXT"}},

@@ -46,9 +46,9 @@ func listedNeed(codes []string, limit int64) int {
 	return n
 }
 
-// hasAggregateSubquery reports whether s has an aggregate scalar subquery in its WHERE.
+// hasAggregateSubquery reports whether s has a grouped or aggregate scalar subquery in its WHERE.
 func hasAggregateSubquery(s stmt.Statement) bool {
-	return slices.ContainsFunc(subqueriesIn(s), func(q stmt.Select) bool { return q.HasAggregate() })
+	return slices.ContainsFunc(subqueriesIn(s), func(q stmt.Select) bool { return q.HasAggregate() || len(q.GroupBy) > 0 })
 }
 
 // listedStatement reports whether s is one that [pair.checkListed] judges: a select whose select list
@@ -96,10 +96,14 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 	got, computed := run(i)
 	p.last = got
 	p.y.add(c.Src, got)
-	p.reachAggregate(c, s, got)
+	sel, _ := s.(*stmt.Select)
+	grouped := sel != nil && len(sel.GroupBy) > 0
+	if !grouped {
+		p.reachAggregate(c, s, got)
+	}
 	// The models of what a statement reaches know neither EXISTS nor the refusals of a select list,
 	// and [pair.listedOutcome] counts those.
-	if !hasExists(s) && len(listedRefusals(t, o, s, oracleArgs(c.Args))) == 0 {
+	if !grouped && !hasExists(s) && len(listedRefusals(t, o, s, oracleArgs(c.Args))) == 0 {
 		p.reach(c, got)
 	}
 	p.other.e.SetPath(engine.Path{})
@@ -118,9 +122,7 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 	if se := o.prepare(t, c.Src); se != nil || len(args) != s.Parameters() {
 		if se != nil && len(args) == s.Parameters() {
 			if refusals := prepareRefusals(t, o, s, args, p.readOnly, se.Message); len(refusals) > 0 {
-				// s4ql's refusals of a name of the WHERE (before a result-column name over the
-				// length limit or SQLite's aggregate misuse error) take precedence over SQLite's
-				// prepare error.
+				// Check the first refusal, including its offset.
 				for _, a := range []answer{got, all} {
 					if a.err != "not supported" || !slices.Contains(refusals, a.message) {
 						return fmt.Sprintf("%q with the arguments %#v: the engine gives %v (%v), and the rules %q", c.Src, args, a, a.message, refusals)
@@ -254,7 +256,7 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 // sorted subquery hits SQLite's sorter record limit.
 func (p *pair) listedFlatten(c stmttest.Call, s stmt.Statement, args []any, computed []*s4qlpb.Value) (string, []any, bool) {
 	subs := subqueriesIn(s)
-	if !slices.ContainsFunc(subs, func(q stmt.Select) bool { return q.OrderBy != nil || q.HasAggregate() }) {
+	if !slices.ContainsFunc(subs, func(q stmt.Select) bool { return q.OrderBy != nil || q.HasAggregate() || len(q.GroupBy) > 0 }) {
 		return "", nil, false
 	}
 	vals := make([]*s4qlpb.Value, len(subs))
@@ -337,12 +339,10 @@ func listedRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any) []str
 	return stmttest.SelectListRefusals(name, columns, s, args, func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) })
 }
 
-// prepareRefusals gives the deliberate s4ql refusals that take precedence over SQLite's prepare
-// error message for the statement s on o: refusals of a name in WHERE (alias in WHERE or correlated
-// subquery, keeping the earliest offset as [engine] does) before SQLite's `string or blob too big`
-// of a result-column name or `misuse of aggregate: ...`, and competing subquery errors or a second
-// wide `*` subquery in WHERE before SQLite's `misuse of aggregate: ...`, `row value misused`, or
-// `sub-select returns ...`.
+// prepareRefusals checks the refusals that precede a SQLite prepare error.
+// A SELECT stops at a wide scalar before checking competing errors or
+// deferred names. A correlated aggregate result can fail earlier, at its
+// first WHERE aggregate. On writes competing errors precede deferred names.
 func prepareRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, readOnly bool, message string) []string {
 	t.Helper()
 	tooBigName := message == "string or blob too big"
@@ -351,7 +351,7 @@ func prepareRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, read
 	lookup := func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) }
 	_, isSelect := s.(*stmt.Select)
 	corrAggFilter := false
-	if !isSelect && wideErr || strings.HasPrefix(message, "misuse of aggregate function ") || strings.HasPrefix(message, "misuse of aliased aggregate ") || strings.HasPrefix(message, "no such column: ") {
+	if wideErr || strings.HasPrefix(message, "misuse of aggregate function ") || strings.HasPrefix(message, "misuse of aliased aggregate ") || strings.HasPrefix(message, "no such column: ") {
 		if table, _ := tableWhere(s); table.Raw != "" {
 			_, cols := o.columns(t, table.Value)
 			corrAggFilter = stmttest.CorrelatedAggregateFilter(cols, s, lookup) ||
@@ -371,7 +371,7 @@ func prepareRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, read
 			return named
 		}
 	}
-	if aggMisuse || wideErr {
+	if aggMisuse || !isSelect && wideErr {
 		if rule := stmttest.CompetingSubqueryRefusal(s, lookup); rule != "" {
 			return []string{rule}
 		}
@@ -386,8 +386,7 @@ func prepareRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, read
 
 // namedRefusals of refusals, as [listedRefusals] and [arithmeticRefusals] give them: the earliest
 // refusal of a name — an alias in the WHERE or a correlated name of a subquery, of EXISTS or scalar
-// — which s4ql gives after SQLite's errors of names and before SQLite's `string or blob too big` of
-// a name of a result column or `misuse of aggregate: ...`.
+// — where [prepareRefusals] gives it precedence.
 func namedRefusals(refusals []string) []string {
 	var best string
 	bestOff := -1
@@ -454,8 +453,14 @@ func (p *pair) listedOutcome(c stmttest.Call, s stmt.Statement, args []any, a an
 		if a.err != "" || len(a.rows) > 0 || computed != nil {
 			return "a select of LIMIT 0 computes nothing and gives no row"
 		}
+		if why := p.listedColumns(c, a); why != "" {
+			return why
+		}
+		if q, ok := s.(*stmt.Select); ok && c.Query && !other {
+			is.NotError(t, stmttest.GroupLimitZero(q, args, p.walkQuery(nil), p.count))
+		}
 		p.count("listed: a select of LIMIT 0")
-		return p.listedColumns(c, a)
+		return ""
 	}
 	// The subqueries in the order of the text. The engine gives the values of its scalar subqueries,
 	// in their order, where it computed every subquery; the value of an EXISTS is the walk's.
@@ -467,7 +472,7 @@ func (p *pair) listedOutcome(c stmttest.Call, s stmt.Statement, args []any, a an
 	scalars := 0
 	for j, q := range subs {
 		values, failures, failurePhase, empty := p.subqueryOutcomes(c, s, j, q, args, other)
-		if q.HasAggregate() && empty {
+		if (q.HasAggregate() || len(q.GroupBy) > 0) && empty {
 			aggSubEmpty = true
 		}
 		exists := hasExistsAt(s, j)
@@ -494,6 +499,9 @@ func (p *pair) listedOutcome(c stmttest.Call, s stmt.Statement, args []any, a an
 			terms[j] = valueTerm(v)
 			continue
 		case slices.ContainsFunc(failures, func(f stmttest.Failure) bool { return gaveListed(a, f) }):
+			if !other && failures[0].Kind == stmttest.ErrSubqueryRows {
+				stmttest.GroupScalarKinds(s, true, p.inTx && !p.readOnly && p.wrote, p.count)
+			}
 			if !other && failurePhase == "final" && a.err == "1/1: integer overflow" {
 				p.aggOverflow = true
 			}
@@ -507,7 +515,7 @@ func (p *pair) listedOutcome(c stmttest.Call, s stmt.Statement, args []any, a an
 			}
 		case len(failures) > 0 && failures[0].Kind != stmttest.ErrSubqueryRows:
 			return fmt.Sprintf("by the rules subquery %v fails first, %v", j+1, failures[0])
-		case !q.HasAggregate() && a.eval != nil && a.eval.Kind != stmttest.ErrSubqueryRows && a.eval.Span.Start >= q.Span.Start && a.eval.Span.Start < q.Span.End:
+		case !q.HasAggregate() && len(q.GroupBy) == 0 && a.eval != nil && a.eval.Kind != stmttest.ErrSubqueryRows && a.eval.Span.Start >= q.Span.Start && a.eval.Span.Start < q.Span.End:
 			// An evaluation error of the WHERE of a non-aggregate scalar subquery, which the walk does not model.
 			if why := p.justifyListed(s, args, a.eval); why != "" {
 				return why
@@ -536,6 +544,9 @@ func (p *pair) listedOutcome(c stmttest.Call, s stmt.Statement, args []any, a an
 		defer func() { p.i = saved }()
 	}
 	if sel, ok := flat.(*stmt.Select); ok {
+		if len(sel.GroupBy) > 0 {
+			return p.grouped(c, sel, args, a, other)
+		}
 		if a.access != nil || c.Query || !sel.HasTable() {
 			return p.listedRows(c, s, sel, args, a, true, other, aggSubEmpty)
 		}
@@ -614,6 +625,9 @@ func (p *pair) subqueryOutcomes(c stmttest.Call, s stmt.Statement, j int, q stmt
 				return nil, []stmttest.Failure{*f}, "", false
 			}
 		}
+		if len(q.GroupBy) > 0 {
+			return p.groupedScalar(s, j, q, args, other)
+		}
 		if q.HasAggregate() {
 			return p.aggregateSubqueryOutcome(c, j, q, args, other)
 		}
@@ -668,7 +682,9 @@ func (p *pair) aggregateSubqueryOutcome(c stmttest.Call, j int, q stmt.Select, a
 	e := map[bool]*instance{false: p.i, true: p.other}[other].e
 	sel := &stmt.Select{Table: q.Table, Where: q.Where}
 	if e.Forced() {
-		if len(q.Where) > 0 {
+		// A forced full scan needs no reconstructed SQL. In particular,
+		// SQLite's spelling of a unary minus can wrap a column in parentheses.
+		if len(q.Where) > 0 && !e.ForcedPath().Full {
 			a, ok := p.forcedAccess(sel, args, e.ForcedPath())
 			is.True(t, ok, c.Src)
 			access = a
@@ -891,7 +907,7 @@ func gaveListed(got answer, f stmttest.Failure) bool {
 		return gave(got, &f) && got.eval.Aggregate == f.Aggregate && got.eval.Span.End == f.End && got.message == f.String()
 	}
 	if f.Kind == stmttest.ErrSubqueryRows {
-		return got.eval != nil && got.eval.Kind == f.Kind && got.eval.Span.Start == f.Offset
+		return len(got.before) == 0 && len(got.rows) == 0 && got.eval != nil && got.eval.Kind == f.Kind && got.eval.Span.Start == f.Offset
 	}
 	return gave(got, &f)
 }
@@ -1423,6 +1439,9 @@ func (p *pair) countAggregateSubquerySelect(orig stmt.Statement, a answer, colum
 	if !hasAggregateSubquery(orig) {
 		return
 	}
+	if !aggSubEmpty {
+		stmttest.GroupScalarKinds(orig, false, p.inTx && !p.readOnly && p.wrote, p.count)
+	}
 	p.count("aggregates: subquery in SELECT")
 	for _, k := range stmttest.NumericSubqueryKinds(orig, p.inTx && !p.readOnly && p.wrote) {
 		p.count(k)
@@ -1524,6 +1543,29 @@ func TestPair_selectList(t *testing.T) {
 		p := newPair(t, newInstance(t, engine.Options{}), tally{})
 		for _, src := range []string{"create table t(x int primary key) strict, without rowid", "create table u(y int primary key) strict, without rowid", "create table v(a int primary key, b int) strict, without rowid"} {
 			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
+		}
+		wide := "x=(select * from v)"
+		terms := []string{
+			"x=(select sum(x+y) from u where avg(y)>0)",
+			"x=(select count(*) from u where sum(x)>0)",
+			"x=(select count(*) from u where sum(y)>0)",
+			"x=(select sum(y) as m from u where m>0)",
+			"exists (select x from u)",
+			"x=(select x from u)",
+		}
+		check := func(filter string) {
+			t.Helper()
+			src := "select x from t where " + filter
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true, Query: true}), src)
+		}
+		for _, left := range terms {
+			check(left + " and " + wide)
+			check(wide + " and " + left)
+			for _, right := range terms {
+				check(left + " and " + right + " and " + wide)
+				check(left + " and " + wide + " and " + right)
+				check(wide + " and " + left + " and " + right)
+			}
 		}
 		for _, head := range []string{"update t set x=1", "delete from t"} {
 			wide := "x=(select * from v)"

@@ -88,8 +88,8 @@ type Sequence struct {
 	listed []stmt.ResultColumn
 	// aggregated reports whether [Sequence.aggregateResults] gave the select that the sequence writes
 	// an aggregate select list.
-	aggregated bool
-	sumCalls   []Call
+	aggregated     bool
+	aggregateCalls []Call
 	// divided reports whether [Sequence.results] put a division of [Sequence.divisionAtRow] at the end
 	// of listed, and atRow is its alias, or "".
 	divided bool
@@ -427,7 +427,10 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	if p.on(areaAggregates) {
 		// After the other hooks, so aggregate selects get every WHERE form and clear ORDER BY / LIMIT.
 		q.aggregateHooks()
-		q.sumCalls = sumSequence(q.entity(areaAggregates, "totals"))
+		q.aggregateCalls = sumSequence(q.entity(areaAggregates, "totals"))
+		if len(q.aggregateCalls) == 0 {
+			q.aggregateCalls = groupSequence(q.entity(areaAggregates, "groups"))
+		}
 	}
 	return q, nil
 }
@@ -2507,6 +2510,12 @@ func integer(a any) (int64, bool) {
 	return 0, false
 }
 
+// OpeningLen gives the number of calls left in the opening of a sequence.
+// A run can use it to include every query aimed at the opening's rows.
+func (q *Sequence) OpeningLen() int {
+	return len(q.aggregateCalls)
+}
+
 // Next call of the sequence. Its arguments are those of its parameters, and [Sequence.around]
 // changes them for one call in [Profile.Around][0] of a statement with a parameter and for one in
 // [Profile.Around][1] of a statement without one.
@@ -2670,9 +2679,9 @@ func returns(s stmt.Statement) bool {
 // next call of the sequence, with an argument for each parameter of a statement of the
 // slices that a sequence writes, and for each ? of a text that is not.
 func (q *Sequence) next() Call {
-	if len(q.sumCalls) > 0 {
-		c := q.sumCalls[0]
-		q.sumCalls = q.sumCalls[1:]
+	if len(q.aggregateCalls) > 0 {
+		c := q.aggregateCalls[0]
+		q.aggregateCalls = q.aggregateCalls[1:]
 		return c
 	}
 	p := q.profile

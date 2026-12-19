@@ -47,9 +47,9 @@ func listedWantLimit(c call, limit int64) int64 {
 	return limit
 }
 
-// hasAggregateSubquery reports whether s has an aggregate scalar subquery in its WHERE.
+// hasAggregateSubquery reports whether s has a grouped or aggregate scalar subquery in its WHERE.
 func hasAggregateSubquery(s stmt.Statement) bool {
-	return slices.ContainsFunc(subqueriesIn(s), func(q stmt.Select) bool { return q.HasAggregate() })
+	return slices.ContainsFunc(subqueriesIn(s), func(q stmt.Select) bool { return q.HasAggregate() || len(q.GroupBy) > 0 })
 }
 
 // listedStatement reports whether s is one that [pair.checkListed] judges: a select whose select list
@@ -196,12 +196,10 @@ func (p *pair) listedRun(src string, c call, s stmt.Statement, args []any, r out
 	return p.listedOutcome(src, c, s, bound, args, r, o)
 }
 
-// listedPrepare checks whether the pinned build of SQLite fails to prepare src on o, or whether a
-// deliberate s4ql refusal takes precedence: a name refusal (`alias in WHERE` or `correlated
-// subquery`, keeping the earliest offset) before a long result-column name or SQLite's `misuse of
-// aggregate: ...`, competing subquery errors in WHERE before `misuse of aggregate: ...`, `row value
-// misused`, or `sub-select returns ...`, or two wide-`*` subqueries in an update or a delete. It
-// returns SQLite's prepare error and any overriding refusals.
+// listedPrepare checks the refusals that precede a SQLite prepare error.
+// A SELECT stops at a wide scalar before checking competing errors or
+// deferred names. A correlated aggregate result can fail earlier, at its
+// first WHERE aggregate. On writes competing errors precede deferred names.
 func (p *pair) listedPrepare(src string, s stmt.Statement, bound []any, o runner) (want string, refusals []string) {
 	p.tb.Helper()
 	want, _ = p.pinnedPrepare(src, o)
@@ -219,7 +217,7 @@ func (p *pair) listedPrepare(src string, s stmt.Statement, bound []any, o runner
 	if table.Raw != "" {
 		name, columns = p.columnsIn(o, table.Value)
 	}
-	corrAggFilter := (!isSelect && wideErr || strings.HasPrefix(want, "1/1: misuse of aggregate function ") ||
+	corrAggFilter := (wideErr || strings.HasPrefix(want, "1/1: misuse of aggregate function ") ||
 		strings.HasPrefix(want, "1/1: misuse of aliased aggregate ") ||
 		strings.HasPrefix(want, "1/1: no such column: ")) &&
 		(stmttest.CorrelatedAggregateFilter(columns, s, lookup) ||
@@ -256,7 +254,7 @@ func (p *pair) listedPrepare(src string, s stmt.Statement, bound []any, o runner
 			return want, []string{best}
 		}
 	}
-	if aggMisuse || wideErr {
+	if aggMisuse || !isSelect && wideErr {
 		if rule := stmttest.CompetingSubqueryRefusal(s, lookup); rule != "" {
 			return want, []string{rule}
 		}
@@ -284,7 +282,10 @@ func (p *pair) listedRefusals(src string, s stmt.Statement, bound []any, o runne
 // expressions, per-row WHERE and distinct aggregate arguments, outer expressions over finalized
 // aggregate results, and finally the single scalar value. It also returns the failure phase ("arg",
 // "final", "outer", or "") and whether zero inner rows passed.
-func (p *pair) listedAggregateSubquery(q stmt.Select, bound []any, o runner) (stmt.Term, *stmttest.Failure, string, bool) {
+func (p *pair) listedAggregateSubquery(s stmt.Statement, j int, q stmt.Select, bound []any, o runner) (stmt.Term, *stmttest.Failure, string, bool) {
+	if len(q.GroupBy) > 0 {
+		return p.groupedScalar(s, j, q, bound, o)
+	}
 	tb := p.tb
 	tb.Helper()
 	walk := p.walkQuery(o)
@@ -457,8 +458,8 @@ func (p *pair) listedOpenWrite(src string, s stmt.Statement, args []any, r outco
 	terms := make([]stmt.Term, len(subs))
 	for j, q := range subs {
 		if !hasExistsAt(s, j) {
-			if q.HasAggregate() {
-				term, f, _, _ := p.listedAggregateSubquery(q, bound, o)
+			if q.HasAggregate() || len(q.GroupBy) > 0 {
+				term, f, _, _ := p.listedAggregateSubquery(s, j, q, bound, o)
 				if f != nil {
 					return nil, fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and by the rules of order subquery %v fails first, %v", src, args, r, j+1, f)
 				}
@@ -542,22 +543,31 @@ func (p *pair) listedOutcome(src string, c call, s stmt.Statement, args, raw []a
 				return why
 			}
 		}
+		if why := p.listedColumns(src, c, args, raw, r, o); why != "" {
+			return why
+		}
+		if _, at := stages(c); at == "rows" {
+			is.NotError(tb, stmttest.GroupLimitZero(sel, args, walk, p.y.reached))
+		}
 		p.y.reached("listed: a select of LIMIT 0")
-		return p.listedColumns(src, c, args, raw, r, o)
+		return ""
 	}
 	_, where := tableWhere(s)
 	terms := make([]stmt.Term, len(subqueriesIn(s)))
 	aggSubEmpty := false
 	for j, q := range subqueriesIn(s) {
 		if !hasExistsAt(s, j) {
-			if q.HasAggregate() {
-				term, f, failurePhase, empty := p.listedAggregateSubquery(q, args, o)
+			if q.HasAggregate() || len(q.GroupBy) > 0 {
+				term, f, failurePhase, empty := p.listedAggregateSubquery(s, j, q, args, o)
 				if empty {
 					aggSubEmpty = true
 				}
 				if f != nil {
 					if !gaveFailure(r, before, *f) {
 						return fmt.Sprintf("by the rules of order subquery %v fails first, %v", j+1, f)
+					}
+					if f.Kind == stmttest.ErrSubqueryRows {
+						stmttest.GroupScalarKinds(s, true, p.groupWrote(o), p.y.reached)
 					}
 					if !origIsSelect && f.Op == stmt.ExprAggregate && f.Kind == expr.ErrOverflow {
 						// The failed write sets changes() to zero. Replaying the
@@ -650,7 +660,7 @@ func hasExistsAt(s stmt.Statement, j int) bool {
 // order find it: `string or blob too big` for a text that is too long, and otherwise s4ql's evaluation
 // error of the kind of f at its offset, at its operator, but for a subquery that found two rows.
 func gaveFailure(r outcome, stage string, f stmttest.Failure) bool {
-	if r.failed != stage {
+	if r.failed != stage || f.Kind == stmttest.ErrSubqueryRows && (len(r.before) != 0 || len(r.rows) != 0) {
 		return false
 	}
 	if f.Op == stmt.ExprAggregate {
@@ -852,7 +862,7 @@ func (p *pair) listedColumns(src string, c call, args, raw []any, r outcome, o r
 	// Read metadata without stepping through an unordered aggregate.
 	first := firstStatement(src)
 	if s, err := stmt.Check(src); err == nil {
-		if sel, ok := s.(*stmt.Select); ok && (sel.HasAggregate() || hasAggregateSubquery(s)) {
+		if sel, ok := s.(*stmt.Select); ok && (sel.HasAggregate() || len(sel.GroupBy) > 0 || hasAggregateSubquery(s)) {
 			switch {
 			case !sel.Limited():
 				first = strings.TrimSuffix(first, ";") + "\nlimit 0"
@@ -895,6 +905,9 @@ func (p *pair) listedColumns(src string, c call, args, raw []any, r outcome, o r
 // its values of their Go types, and the failure the first that the walk finds, as
 // [pair.listedGiven] says. A select without FROM gives its one row so.
 func (p *pair) listedSelect(src string, c call, orig stmt.Statement, f *stmt.Select, args, raw []any, r outcome, o runner, hasWhere, aggSubEmpty bool) string {
+	if len(f.GroupBy) > 0 {
+		return p.grouped(src, c, f, args, raw, r, o)
+	}
 	tb := p.tb
 	tb.Helper()
 	limit := int64(-1)
@@ -1325,7 +1338,7 @@ func listedWriteSQL(src string, s stmt.Statement, args, raw []any, terms []stmt.
 	if hasAggregateSubquery(s) {
 		vals := make([]any, len(terms))
 		for j, q := range subqueriesIn(s) {
-			if q.HasAggregate() {
+			if q.HasAggregate() || len(q.GroupBy) > 0 {
 				vals[j] = stmttest.BoundValue(terms[j], args)
 			}
 		}
@@ -1439,6 +1452,9 @@ func (p *pair) reachAggregateSubquery(s stmt.Statement, outerAccess stmttest.Acc
 	default:
 		return
 	}
+	if !aggSubEmpty {
+		stmttest.GroupScalarKinds(s, false, p.groupWrote(o), p.y.reached)
+	}
 	_, inTxNow := o.(inTx)
 	for _, k := range stmttest.NumericSubqueryKinds(s, p.tx != nil && (inTxNow || p.pinned) && !p.tx.readOnly && p.tx.written) {
 		p.y.reached(k)
@@ -1462,6 +1478,30 @@ func TestPair_selectList(t *testing.T) {
 		for _, src := range []string{"create table t(x int primary key) strict, without rowid", "create table u(y int primary key) strict, without rowid", "create table v(a int primary key, b int) strict, without rowid"} {
 			_, failure := p.step(src, callExec, true)
 			is.Equal(t, "", failure, src)
+		}
+		wide := "x=(select * from v)"
+		terms := []string{
+			"x=(select sum(x+y) from u where avg(y)>0)",
+			"x=(select count(*) from u where sum(x)>0)",
+			"x=(select count(*) from u where sum(y)>0)",
+			"x=(select sum(y) as m from u where m>0)",
+			"exists (select x from u)",
+			"x=(select x from u)",
+		}
+		check := func(filter string) {
+			t.Helper()
+			src := "select x from t where " + filter
+			_, failure := p.step(src, callQuery, true)
+			is.Equal(t, "", failure, src)
+		}
+		for _, left := range terms {
+			check(left + " and " + wide)
+			check(wide + " and " + left)
+			for _, right := range terms {
+				check(left + " and " + right + " and " + wide)
+				check(left + " and " + wide + " and " + right)
+				check(wide + " and " + left + " and " + right)
+			}
 		}
 		for _, head := range []string{"update t set x=1", "delete from t"} {
 			wide := "x=(select * from v)"
