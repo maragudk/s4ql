@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/sqlerr"
@@ -58,8 +59,6 @@ type subqueries struct {
 	outer *s4qlpb.CreateTable
 	// correlated is the first name of a subquery that is correlated, or nil.
 	correlated *stmt.Name
-	// current is the subquery whose names [subqueries.names] is resolving, or nil.
-	current *inner
 	// aliases of the select list of the statement, by their folds, which SQLite takes in a subquery
 	// for the values of their result columns, or nil.
 	aliases map[string]resultAlias
@@ -98,10 +97,6 @@ type inner struct {
 	n          int64
 	// named is set once its names are looked up.
 	named bool
-	// correlated is the first correlated name resolved within this subquery, or nil.
-	correlated *stmt.Name
-	// projectCorrelated is set when an aggregate subquery's SELECT list resolved a correlated name.
-	projectCorrelated bool
 	// exists is set for the subquery of EXISTS, which an [*Exists] names, and whose select list is not
 	// computed.
 	exists bool
@@ -125,18 +120,17 @@ func newSubqueries(qs []*Query) *subqueries {
 		}
 		in.project = p
 		n := p.Source
+		if l, ok := n.(*Limit); ok {
+			in.limit, n = l, l.Source
+		}
+		if o, ok := n.(*Order); ok {
+			in.order, n = o, o.Source
+		}
 		if a, ok := n.(*Aggregate); ok {
-			if len(a.Aggregates) == 0 || len(p.Results) != 1 {
+			if len(a.Aggregates) == 0 && a.GroupBy == nil || len(p.Results) != 1 {
 				panic(fmt.Sprintf("engine: invalid aggregate subquery (terms %v, results %v)", len(a.Aggregates), len(p.Results)))
 			}
 			in.agg, n = a, a.Source
-		} else {
-			if l, ok := n.(*Limit); ok {
-				in.limit, n = l, l.Source
-			}
-			if o, ok := n.(*Order); ok {
-				in.order, n = o, o.Source
-			}
 		}
 		if f, ok := n.(*Filter); ok {
 			in.filter, n = f, f.Source
@@ -309,21 +303,30 @@ func (s *subqueries) lookup(of map[string]int, outer *s4qlpb.CreateTable, name s
 	if ok {
 		return position, ok
 	}
-	_, inOuter := columnPositions(outer)[name.Fold()]
-	isAlias := false
-	if outer != nil && s != nil {
-		_, isAlias = s.aliases[name.Fold()]
+	if _, found := s.lookupOuter(outer, name); found {
+		return -1, true
 	}
+	return 0, false
+}
+
+// lookupOuter records a correlated name and gives its alias, if any.
+// The outer table's columns take precedence over its aliases.
+func (s *subqueries) lookupOuter(outer *s4qlpb.CreateTable, name stmt.Name) (resultAlias, bool) {
+	if outer == nil || s == nil {
+		return resultAlias{}, false
+	}
+	_, inOuter := columnPositions(outer)[name.Fold()]
+	alias, isAlias := s.aliases[name.Fold()]
 	if !inOuter && !isAlias {
-		return 0, false
+		return resultAlias{}, false
 	}
 	if s.correlated == nil || name.Offset < s.correlated.Offset {
 		s.correlated = &name
 	}
-	if s.current != nil && (s.current.correlated == nil || name.Offset < s.current.correlated.Offset) {
-		s.current.correlated = &name
+	if inOuter {
+		return resultAlias{}, true
 	}
-	return -1, true
+	return alias, true
 }
 
 // names of the subquery in, which the walk over the conditions of the statement of the build b has
@@ -337,8 +340,6 @@ func (s *subqueries) names(ctx context.Context, b build, in *inner) error {
 		return internalError("the names of the subquery %v twice", in.number)
 	}
 	in.named = true
-	s.current = in
-	defer func() { s.current = nil }()
 	if err := in.find(ctx, b.r); err != nil {
 		return err
 	}
@@ -355,7 +356,6 @@ func (s *subqueries) names(ctx context.Context, b build, in *inner) error {
 			return err
 		}
 		in.list, b.list = list, list
-		in.projectCorrelated = in.correlated != nil
 	case in.exists:
 		// SQLite resolves the select list of EXISTS, in the order of the text, and does not compute it.
 		found := func(name stmt.Name) bool {
@@ -383,10 +383,11 @@ func (s *subqueries) names(ctx context.Context, b build, in *inner) error {
 		in.position = position
 	}
 	if in.filter != nil {
-		if in.projectCorrelated {
-			// A correlated name in an aggregate subquery's SELECT list can move its aggregate to
-			// the outer query in SQLite, changing whether aggregates in the inner WHERE are
-			// misused or aliases are aliased aggregates. Refuse at the first inner WHERE aggregate.
+		if in.correlatedUngrouped() {
+			// GROUP BY keeps aggregates allowed during SQLite's WHERE name walk
+			// even if every aggregate in the select list belongs to the outer query.
+			// Without grouping, a correlated result takes precedence over
+			// competing subquery errors at the first WHERE aggregate.
 			b.aggRefusal = outerBuild.refusedNames()
 		}
 		// b is the build of the statement, whose subqueries are s.
@@ -395,6 +396,26 @@ func (s *subqueries) names(ctx context.Context, b build, in *inner) error {
 			return err
 		}
 		in.conditions = conditions
+	}
+	if in.agg != nil {
+		// As for other scalar subqueries, ORDER BY affects the scan only
+		// with LIMIT. A grouping order is needed either way.
+		if in.order != nil {
+			for _, c := range in.order.Columns {
+				n := c.Column
+				if c.Result > 0 {
+					n = in.project.Results[c.Result-1].Column
+				}
+				pos, ok := s.lookup(of, s.outer, n)
+				if !ok {
+					return noSuchResultColumn(n)
+				}
+				if pos >= 0 && in.limit != nil {
+					in.by.columns = append(in.by.columns, core.KeyColumn{Position: pos, Descending: c.Descending})
+				}
+			}
+		}
+		return in.by.group(t, in.agg, in.list, s.outer, outerBuild)
 	}
 	if in.order != nil {
 		columns, err := orderColumns(t, s.outer, in.order, s)
@@ -434,29 +455,19 @@ func (s *subqueries) widths(f *Filter) error {
 	return &stmt.NotSupportedError{What: "second subquery of * of more than one column", Offset: wide[1].Value.(*Subquery).Offset}
 }
 
-// hasAggregateWhereAlias reports whether any aggregate subquery referenced its own result alias in
-// its WHERE clause. In SQLite, that alias expands to an aggregate in WHERE and fails before
-// RETURNING is checked on UPDATE and DELETE.
-func (s *subqueries) hasAggregateWhereAlias() bool {
-	if s == nil {
-		return false
-	}
-	for _, in := range s.list {
-		if in.agg != nil && in.list != nil && in.list.inWhere != nil {
-			return true
-		}
-	}
-	return false
+// correlatedUngrouped reports whether the ungrouped subquery has a correlated
+// result or HAVING. Such a query is refused at the first WHERE aggregate or
+// before RETURNING, even when a call also has a local column.
+func (in *inner) correlatedUngrouped() bool {
+	return in.list != nil && in.agg.GroupBy == nil && in.list.scope.outer
 }
 
-// hasProjectCorrelated reports whether any aggregate subquery resolved a correlated name in its
-// SELECT list.
-func (s *subqueries) hasProjectCorrelated() bool {
-	if s == nil {
-		return false
-	}
-	for _, in := range s.list {
-		if in.projectCorrelated {
+// mayMisuseAggregate checks for a refusal before RETURNING. With GROUP BY
+// only an aggregate alias in WHERE or a call belonging to the outer query
+// can cause an earlier misuse.
+func (s *subqueries) mayMisuseAggregate() bool {
+	for _, in := range s.all() {
+		if in.correlatedUngrouped() || in.list != nil && (in.list.aggregateAliasInWhere || in.list.scope.outerAgg) {
 			return true
 		}
 	}
@@ -486,7 +497,7 @@ func (s *subqueries) aggregateMisuse(f *Filter) error {
 		}
 		// An aggregate subquery's result alias in its WHERE expands to an aggregate in SQLite and
 		// competes with another subquery's misuse or width error in plan order on UPDATE/DELETE.
-		aliasMisuse := in.agg != nil && in.list != nil && in.list.inWhere != nil
+		aliasMisuse := in.agg != nil && in.list != nil && in.list.aggregateAliasInWhere
 		hasMisuse := err != nil || aliasMisuse
 		if hasMisuse && (seenMisuse || wide) || in.width > 1 && seenMisuse {
 			return &stmt.NotSupportedError{What: "competing subquery errors in WHERE", Offset: sub.Offset}
@@ -911,7 +922,7 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 		return nil, subqueryRead{}, err
 	}
 	inside := build{r: b.r, how: b.how.inner()}
-	if in.limit != nil && !b.how.bugs.orderIgnored {
+	if in.by.grouped || in.limit != nil && !b.how.bugs.orderIgnored {
 		// Else the planted bug orderIgnored: the access of the conditions alone, whose first row is
 		// taken.
 		inside.order = in.by
@@ -948,7 +959,7 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 	}
 	if in.agg != nil {
 		// Project after the aggregate so the scalar row limit never truncates its input.
-		src = &resultRows{src: &aggregate{src: src, terms: in.list.aggTerms, bugs: b.how.bugs}, list: in.list}
+		src = &resultRows{src: in.list.aggregate(src, b.how.bugs), list: in.list}
 	}
 	read := readOf(in.s.access)
 	before := b.r.rowsRead()

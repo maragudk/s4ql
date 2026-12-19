@@ -73,7 +73,7 @@ default	20	6	count(*) selects by primary key range
 default	30	10	count(*) selects in a read-only transaction
 default	22	7	count(*) selects in a write transaction after its own writes
 default	10	3	count(*) selects refused for alias in WHERE
-default	14	4	count(*) selects refused for second aggregate in WHERE
+default	15	5	count(*) selects refused for second aggregate in WHERE
 default	34	11	count(*) selects that failed with an evaluation error
 default	20	6	count(*) selects that succeeded through Exec
 default	4	1	count(*) selects with SQLite misuse of aggregate in WHERE
@@ -257,7 +257,7 @@ default	66	22	texts of several statements that ran to their end of their own
 default	11	3	texts of several statements whose call did not return after a statement succeeded
 default	54	18	texts of several statements with a commit of each of two statements or more
 default	73	24	texts of several statements with one commit
-default	98	32	texts with aggregate that s4ql does not support
+default	97	32	texts with aggregate that s4ql does not support
 default	2360	786	transactions committed
 default	92	30	transactions not committed
 default	900	300	transactions rolled back
@@ -1806,7 +1806,7 @@ default/aggregates	20	6	count(*) selects by primary key range
 default/aggregates	30	10	count(*) selects in a read-only transaction
 default/aggregates	22	7	count(*) selects in a write transaction after its own writes
 default/aggregates	10	3	count(*) selects refused for alias in WHERE
-default/aggregates	14	4	count(*) selects refused for second aggregate in WHERE
+default/aggregates	15	5	count(*) selects refused for second aggregate in WHERE
 default/aggregates	34	11	count(*) selects that failed with an evaluation error
 default/aggregates	20	6	count(*) selects that succeeded through Exec
 default/aggregates	4	1	count(*) selects with SQLite misuse of aggregate in WHERE
@@ -1922,7 +1922,7 @@ default/aggregates	3	1	subqueries of their own: subquery whose value was that of
 default/aggregates	840	280	succeeded
 default/aggregates	10	3	texts of several statements in a transaction
 default/aggregates	6	2	texts of several statements that ran to their end in a transaction
-default/aggregates	98	32	texts with aggregate that s4ql does not support
+default/aggregates	97	32	texts with aggregate that s4ql does not support
 default/aggregates	392	130	transactions committed
 default/aggregates	12	4	transactions not committed
 default/aggregates	153	51	transactions rolled back
@@ -2462,7 +2462,7 @@ hammer	176	58	count(*) selects by primary key range
 hammer	282	94	count(*) selects in a read-only transaction
 hammer	163	54	count(*) selects in a write transaction after its own writes
 hammer	117	39	count(*) selects refused for alias in WHERE
-hammer	138	46	count(*) selects refused for second aggregate in WHERE
+hammer	134	44	count(*) selects refused for second aggregate in WHERE
 hammer	344	114	count(*) selects that failed with an evaluation error
 hammer	199	66	count(*) selects that succeeded through Exec
 hammer	73	24	count(*) selects with SQLite misuse of aggregate in WHERE
@@ -2639,7 +2639,7 @@ hammer	130	43	texts of several statements that ran to their end in a transaction
 hammer	35	11	texts of several statements that ran to their end of their own
 hammer	35	11	texts of several statements with a commit of each of two statements or more
 hammer	65	21	texts of several statements with one commit
-hammer	865	288	texts with aggregate that s4ql does not support
+hammer	869	289	texts with aggregate that s4ql does not support
 hammer	7907	2635	transactions committed
 hammer	336	112	transactions not committed
 hammer	2783	927	transactions rolled back
@@ -4210,7 +4210,7 @@ hammer/aggregates	176	58	count(*) selects by primary key range
 hammer/aggregates	282	94	count(*) selects in a read-only transaction
 hammer/aggregates	163	54	count(*) selects in a write transaction after its own writes
 hammer/aggregates	117	39	count(*) selects refused for alias in WHERE
-hammer/aggregates	138	46	count(*) selects refused for second aggregate in WHERE
+hammer/aggregates	134	44	count(*) selects refused for second aggregate in WHERE
 hammer/aggregates	344	114	count(*) selects that failed with an evaluation error
 hammer/aggregates	199	66	count(*) selects that succeeded through Exec
 hammer/aggregates	73	24	count(*) selects with SQLite misuse of aggregate in WHERE
@@ -4351,7 +4351,7 @@ hammer/aggregates	18	6	texts of several statements that failed at their first st
 hammer/aggregates	3	1	texts of several statements that failed at their first statement of their own
 hammer/aggregates	37	12	texts of several statements that ran to their end in a transaction
 hammer/aggregates	6	2	texts of several statements with a commit of each of two statements or more
-hammer/aggregates	865	288	texts with aggregate that s4ql does not support
+hammer/aggregates	869	289	texts with aggregate that s4ql does not support
 hammer/aggregates	3149	1049	transactions committed
 hammer/aggregates	107	35	transactions not committed
 hammer/aggregates	1099	366	transactions rolled back

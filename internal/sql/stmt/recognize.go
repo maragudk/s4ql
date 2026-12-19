@@ -890,7 +890,7 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 			r.inAggWhere, r.whereAggSeen = outerWhere, outerSeen
 			r.scalarAggregate = false
 		}()
-		r.scalarAggregate = !exists && !r.inDefault && len(core.Columns) == 1 && aggregateResult(core.Columns[0].Expr)
+		r.scalarAggregate = !exists && !r.inDefault && len(core.Columns) == 1 && (core.GroupBy != nil || aggregateResult(core.Columns[0].Expr))
 	}
 	if r.inner.Present() && !exists && !r.scalarAggregate {
 		for i, rc := range core.Columns {
@@ -926,26 +926,53 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	}
 	r.accept(source)
 	s := &Select{Table: r.tableName(source.Name), Columns: columns, Results: results}
+	grouped := core.GroupBy != nil && results != nil && !exists
+	aggregate := grouped || s.HasAggregate()
 	if core.Where != nil {
 		if r.inner.Present() {
-			r.inAggWhere = s.HasAggregate()
+			r.inAggWhere = aggregate
 			var where int
 			s.Where, where = r.where(core.Where)
 			height = max(height, where)
 		} else {
-			r.inAggWhere, r.whereAggSeen = s.HasAggregate(), false
+			r.inAggWhere, r.whereAggSeen = aggregate, false
 			s.Where, s.Subqueries = r.statementWhere(core.Where)
 			r.inAggWhere = false
 		}
 	}
+	if grouped {
+		s.GroupBy = r.groupBy(core.GroupBy)
+	}
+	if h := core.Having; h != nil && !exists && (!r.inner.Present() || aggregate) && results != nil {
+		r.accept(h)
+		r.take(h.Having)
+		r.inAggWhere = false
+		var depth int
+		s.Having, depth = r.having(h.X)
+		height = max(height, depth)
+	}
+	if aggregate && (grouped || s.Having != nil) {
+		checkGroupColumns(s)
+	}
 	if core.OrderBy != nil {
-		if s.HasAggregate() && r.isNext(core.OrderBy.Order) {
+		if !grouped && s.HasAggregate() && r.isNext(core.OrderBy.Order) {
 			r.reject("ORDER BY with an aggregate")
 		}
 		s.OrderBy = r.orderBy(core.OrderBy, results)
+		if grouped {
+			for _, c := range s.OrderBy {
+				n := c.Name
+				if c.Result > 0 {
+					n = results[c.Result-1].Column
+				}
+				if n.Raw == "" || !groupColumn(s.GroupBy, n) {
+					panic(stop{&NotSupportedError{What: "ORDER BY other than a GROUP BY column", Offset: c.Name.Offset}})
+				}
+			}
+		}
 	}
 	if core.Limit != nil {
-		if s.HasAggregate() && r.isNext(core.Limit.Limit) {
+		if !grouped && s.HasAggregate() && r.isNext(core.Limit.Limit) {
 			r.reject("LIMIT with an aggregate")
 		}
 		// SQLite's LIMIT is an expression of its own, one deeper than its count.
@@ -958,6 +985,114 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	}
 	s.Span = Span{Start: start, End: r.tokens[r.next-1].End()}
 	return s, height
+}
+
+// groupBy takes only columns. In particular, an integer here would select
+// a result column by position, as it would in ORDER BY.
+func (r *recognizer) groupBy(g *ast.GroupBy) []Name {
+	r.accept(g)
+	r.take(g.Group)
+	r.take(g.By)
+	var names []Name
+	for i, e := range g.Exprs {
+		if i > 0 {
+			r.take(g.Commas[i-1])
+		}
+		c, ok := e.(*ast.ColumnRef)
+		if !ok || c.Table.Present() || isTrueOrFalse(c) {
+			r.reject("GROUP BY other than a column")
+		}
+		r.accept(c)
+		n := r.name(c.Column)
+		if groupColumn(names, n) {
+			panic(stop{&NotSupportedError{What: "column named twice", Offset: n.Offset}})
+		}
+		names = append(names, n)
+	}
+	return names
+}
+
+func groupColumn(group []Name, n Name) bool {
+	for _, g := range group {
+		if g.Fold() == n.Fold() {
+			return true
+		}
+	}
+	return false
+}
+
+// having reuses the select list's typed conditions. SQLite associates AND
+// to the left, so read that spine in reverse to preserve parameter order.
+func (r *recognizer) having(e ast.Expr) ([]Expression, int) {
+	var ands []*ast.Binary
+	for isBinary(e, token.And) {
+		b := e.(*ast.Binary)
+		r.accept(b)
+		ands = append(ands, b)
+		e = b.X
+	}
+	r.inResult = true
+	defer func() { r.inResult = false }()
+	var conditions []Expression
+	depth := 0
+	for i := len(ands); i >= 0; i-- {
+		if i < len(ands) {
+			r.take(ands[i].Op)
+			e = ands[i].Y
+		}
+		if _, ok := e.(*ast.Exists); ok {
+			r.reject("HAVING other than a condition")
+		}
+		c, h, ok := r.conditionValue(e)
+		if !ok {
+			r.reject("HAVING other than a condition")
+		}
+		depth = max(depth, h)
+		if i < len(ands) {
+			depth++
+		}
+		if depth > maxDepth {
+			r.reject("expression deeper than SQLite's limit")
+		}
+		conditions = append(conditions, c)
+	}
+	return conditions, depth
+}
+
+// checkGroupColumns checks references outside calls against GROUP BY and
+// extends the duplicate check for random aggregates across HAVING.
+func checkGroupColumns(s *Select) {
+	var random []Expression
+	check := func(n Name) {
+		if !groupColumn(s.GroupBy, n) {
+			panic(stop{&NotSupportedError{What: "column outside GROUP BY", Offset: n.Offset}})
+		}
+	}
+	var walk func(Expression)
+	walk = func(e Expression) {
+		if e.Kind == ExprAggregate {
+			return
+		}
+		if e.Kind == ExprColumn {
+			check(e.Column)
+		}
+		for _, o := range e.Operands {
+			walk(o)
+		}
+	}
+	for _, c := range s.Results {
+		if c.Column.Raw != "" {
+			check(c.Column)
+		}
+		walk(c.Value.Expression)
+		duplicateRandomAggregate(c.Value.Expression, &random)
+	}
+	for _, e := range s.Having {
+		walk(e)
+		if off, dup := duplicateRandomAggregate(e, &random); dup {
+			panic(stop{&NotSupportedError{What: "duplicate aggregate with randomblob", Offset: off}})
+		}
+	}
 }
 
 // aggregateResult reports whether e needs the aggregate select-list rules
@@ -2381,6 +2516,13 @@ func (r *recognizer) selectList(core *ast.SimpleSelect) ([]Name, []ResultColumn,
 		res, h := r.result(rc)
 		aggPos, hasResAgg := firstAggregateOffset(res.Value.Expression)
 		colPos, forbidden := forbiddenBesideAggregate(res, rc.Bounds().Start)
+		if core.GroupBy != nil {
+			// A column outside a call is checked once the keys are known.
+			if res.Star && len(core.Columns) > 1 {
+				panic(stop{&NotSupportedError{What: "* with GROUP BY", Offset: colPos}})
+			}
+			forbidden = ""
+		}
 		if hasResAgg {
 			if firstForbidden != "" {
 				panic(stop{&NotSupportedError{What: firstForbidden, Offset: aggPos}})
@@ -2411,8 +2553,11 @@ func (r *recognizer) selectList(core *ast.SimpleSelect) ([]Name, []ResultColumn,
 		results = append(results, res)
 		height = max(height, h)
 	}
-	if len(results) == 1 && results[0].Star {
+	if len(results) == 1 && results[0].Star && (core.Having == nil || core.GroupBy != nil) {
 		return nil, nil, height
+	}
+	if core.GroupBy != nil || core.Having != nil {
+		return nil, results, height
 	}
 	var columns []Name
 	for _, rc := range results {

@@ -112,7 +112,7 @@ func hasRandomblob(s stmt.Statement) bool {
 				return true
 			}
 		}
-		return inWhere(s.Where) || inSubs(s.Subqueries)
+		return slices.ContainsFunc(s.Having, stmt.Expression.Random) || inWhere(s.Where) || inSubs(s.Subqueries)
 	case *stmt.Update:
 		return inSet(s.Set) || inWhere(s.Where) || inSubs(s.Subqueries)
 	case *stmt.Delete:
@@ -555,7 +555,7 @@ func canonical(s stmt.Statement) string {
 		if !s.HasTable() {
 			return "select " + list
 		}
-		return fmt.Sprintf("select %v from %v%v%v", list, quote(s.Table.Value), canonicalWhere(s.Where, s.Subqueries), canonicalOrder(s))
+		return fmt.Sprintf("select %v from %v%v%v", list, quote(s.Table.Value), canonicalWhere(s.Where, s.Subqueries)+groupText(s, canonicalExpression), canonicalOrder(s))
 	case *stmt.Update:
 		var set []string
 		for _, a := range s.Set {
@@ -642,7 +642,7 @@ func resultTerm(v stmt.Term, subqueries []stmt.Select, expression func(stmt.Expr
 // subqueryNames of the subquery q: the names of its select list, its ORDER BY, and its WHERE, in that
 // order.
 func subqueryNames(q stmt.Select) []stmt.Name {
-	named := slices.Clone(q.Columns)
+	named := slices.Concat(q.Columns, groupNames(&q))
 	for _, r := range q.Results {
 		if r.Column.Raw != "" {
 			named = append(named, r.Column)
@@ -850,6 +850,29 @@ func canonicalReturning(r stmt.Returning) string {
 		return " returning *"
 	}
 	return " returning " + quoteNames(r.Columns)
+}
+
+func groupText(s *stmt.Select, expression func(stmt.Expression) string) string {
+	var text string
+	if len(s.GroupBy) > 0 {
+		text = " group by " + quoteNames(s.GroupBy)
+	}
+	var conditions []string
+	for _, e := range s.Having {
+		conditions = append(conditions, expression(e))
+	}
+	if len(conditions) > 0 {
+		text += " having " + strings.Join(conditions, " and ")
+	}
+	return text
+}
+
+func groupNames(s *stmt.Select) []stmt.Name {
+	names := slices.Clone(s.GroupBy)
+	for _, e := range s.Having {
+		names = append(names, expressionColumns(e)...)
+	}
+	return names
 }
 
 // canonicalOrder of the select s: " order by " and its columns, each with " desc" if it is
@@ -2267,7 +2290,8 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 	t.Helper()
 	var values []stmt.Term
 	expressions, _ := expressionsOf(s)
-	var listed []stmt.Name // the names of the columns of the select list
+	listed := groupNames(s)
+	expressions = append(expressions, s.Having...)
 	for _, r := range s.Results {
 		if r.Column.Raw != "" {
 			listed = append(listed, r.Column)
@@ -2406,7 +2430,7 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 			d.must(f.a.create(f.a.names))
 			d.insert(f.a.name, f.rows)
 		}
-		if !starScalar {
+		if !starScalar && (s.Having == nil || s.GroupBy != nil || s.HasAggregate()) {
 			is.Equal(t, d.parameters(sql), len(args), sql)
 		}
 		d.stepLimit = limit
@@ -2415,6 +2439,10 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 	}
 
 	gotNames, got, err := readWith(src, args)
+	if s.Having != nil && s.GroupBy == nil && !s.HasAggregate() {
+		sqliteError(t, src, err, 1, "HAVING clause on a non-aggregate query")
+		return
+	}
 	if starScalar {
 		sqliteError(t, src, err, 1, "row value misused")
 	} else {
@@ -2450,6 +2478,7 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 		order = append(order, by)
 	}
 	ref := fmt.Sprintf("select %v from %v%v", resultList(s.Results, term, false), quote(s.Table.Value), whereText(s.Where, s.Subqueries, parenthesized))
+	ref += groupText(s, parenthesized)
 	if order != nil {
 		ref += " order by " + strings.Join(order, ", ")
 	}
@@ -2492,6 +2521,8 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 	case *stmt.Select:
 		table, results, where, subqueries, aggSelect = s.Table, s.Results, s.Where, s.Subqueries, s.HasAggregate()
 		extra = append(extra, s.Columns...)
+		extra = append(extra, groupNames(s)...)
+		aggSelect = aggSelect || s.GroupBy != nil
 		for _, r := range s.Results {
 			if r.Column.Raw != "" {
 				extra = append(extra, r.Column)
@@ -2521,6 +2552,11 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 		return false
 	}
 	hasNestedAgg := false
+	if sel, ok := s.(*stmt.Select); ok {
+		for _, e := range sel.Having {
+			hasNestedAgg = hasNestedAgg || hasNestedAggregate(e, false)
+		}
+	}
 	for _, r := range results {
 		if r.Value.Expression.Present() && hasNestedAggregate(r.Value.Expression, false) {
 			hasNestedAgg = true
@@ -2565,6 +2601,9 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 	}
 	innerMisuse := false
 	for _, q := range subqueries {
+		for _, e := range q.Having {
+			innerMisuse = innerMisuse || hasNestedAggregate(e, false)
+		}
 		for _, r := range q.Results {
 			innerMisuse = innerMisuse || hasNestedAggregate(r.Value.Expression, false)
 		}
@@ -2683,6 +2722,9 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 		}
 	case *stmt.Select:
 		isSelect = true
+		if s.Having != nil && !aggSelect {
+			wantExact = "HAVING clause on a non-aggregate query"
+		}
 		if resultCols(s) > 2000 || slices.ContainsFunc(s.Subqueries, func(q stmt.Select) bool { return resultCols(&q) > 2000 }) {
 			wantExact = "too many columns in result set"
 		}
@@ -2732,6 +2774,13 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 			if r.Value.Expression.Present() {
 				resolveExpr(r.Value.Expression, true)
 				if pending != "" {
+					break
+				}
+			}
+		}
+		if sel, ok := s.(*stmt.Select); ok && pending == "" {
+			for _, e := range sel.Having {
+				if resolveExpr(e, true) {
 					break
 				}
 			}
@@ -4018,7 +4067,7 @@ func checkSelectPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select,
 	if s.Columns != nil && len(s.Columns) == 0 {
 		t.Fatalf("%q: an empty list of columns", src)
 	}
-	if subs == nil && (!exists && (len(s.Columns) > 1 || s.Results != nil && (len(s.Results) != 1 || !s.HasAggregate())) || s.Subqueries != nil) {
+	if subs == nil && (!exists && (len(s.Columns) > 1 || s.Results != nil && (len(s.Results) != 1 || !s.HasAggregate() && s.GroupBy == nil)) || s.Subqueries != nil) {
 		t.Fatalf("%q: a subquery of %v columns, %v result columns, and %v subqueries", src, len(s.Columns), len(s.Results), len(s.Subqueries))
 	}
 	names = append(names, checkResultPositions(t, src, b, s, parameters, subs)...)
@@ -4027,6 +4076,17 @@ func checkSelectPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select,
 		subs.done(t, src)
 	}
 	end := conditionsEnd(s.Table.Offset+len(s.Table.Raw), s.Where)
+	checkOnce(t, src, s.GroupBy)
+	for _, n := range s.GroupBy {
+		if n.Offset < end {
+			t.Fatalf("%q: GROUP BY %q at %v", src, n.Raw, n.Offset)
+		}
+		end = n.Offset + len(n.Raw)
+		names = append(names, n)
+	}
+	for _, e := range s.Having {
+		names = append(names, checkExpression(t, src, b, &end, parameters, e)...)
+	}
 	if s.OrderBy != nil && len(s.OrderBy) == 0 {
 		t.Fatalf("%q: an empty ORDER BY", src)
 	}
@@ -4095,7 +4155,7 @@ func checkResultPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select,
 	for _, r := range s.Results {
 		plain = plain && r.Column.Raw != "" && r.Alias.Raw == ""
 	}
-	if plain {
+	if plain && s.GroupBy == nil && s.Having == nil {
 		t.Fatalf("%q: a select list of columns alone in Results", src)
 	}
 	var names []stmt.Name
@@ -4134,7 +4194,7 @@ func checkResultPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select,
 			t.Fatalf("%q: the result column %+v", src, r)
 		}
 		if r.Alias.Raw != "" {
-			if r.Star || r.Alias.Offset < end || r.Alias.Value == "" || subs == nil && !s.HasAggregate() {
+			if r.Star || r.Alias.Offset < end || r.Alias.Value == "" || subs == nil && !s.HasAggregate() && s.GroupBy == nil {
 				t.Fatalf("%q: the alias %q at %v", src, r.Alias.Raw, r.Alias.Offset)
 			}
 			end = r.Alias.Offset + len(r.Alias.Raw)
@@ -4980,6 +5040,9 @@ func expressionsOf(s stmt.Statement) ([]stmt.Expression, []stmt.Name) {
 			}
 		}
 		add(q.Table, q.Where)
+		for _, e := range q.Having {
+			expressions, tables = append(expressions, e), append(tables, q.Table)
+		}
 	}
 	return expressions, tables
 }

@@ -195,20 +195,69 @@ type resultList struct {
 	columns []Column
 	// aliases of the result columns, by their folds, keeping the first occurrence as SQLite does.
 	aliases map[string]resultAlias
-	// inWhere is the first name of the WHERE that SQLite takes for an alias, or nil.
-	inWhere *stmt.Name
+	// aliasRefusal records the earliest use of an alias in WHERE, GROUP BY, or HAVING.
+	aliasRefusal *stmt.NotSupportedError
+	// scope of the expressions of a scalar subquery's select list and HAVING.
+	scope                 expressionScope
+	aggregateAliasInWhere bool
 	// bugs planted in the engine, for the tests of this package.
 	bugs bugs
 	// aggTerms holds the bound aggregate inputs for an aggregate query, in the order of
 	// [Aggregate.Aggregates].
 	aggTerms []aggInput
+	// group holds table positions in GROUP BY order. The finished row
+	// holds their values after the aggregate slots.
+	group []int
+	// having holds the bound conditions of predicates, in text order within each stage.
+	having     havingConditions
+	predicates []stmt.Expression
 }
 
-// resultAlias records the original spelling of a result column's alias and whether the aliased
-// result column holds an aggregate.
+// resultAlias records the spelling and scope of an aliased result.
 type resultAlias struct {
 	name string
-	agg  bool
+	expressionScope
+}
+
+// expressionScope records column references and aggregate calls separately.
+// In count(k) + sum(j), each call has its own scope.
+type expressionScope struct {
+	local, outer  bool
+	agg, outerAgg bool
+}
+
+func (s *expressionScope) include(child expressionScope) {
+	s.local = s.local || child.local
+	s.outer = s.outer || child.outer
+	s.agg = s.agg || child.agg
+	s.outerAgg = s.outerAgg || child.outerAgg
+}
+
+// aliasScope checks a resolved expression, expanding result aliases in HAVING.
+// SQLite assigns a call to the outer query only if all its columns are outer
+// and it has at least one.
+func aliasScope(e stmt.Expression, of map[string]int, aliases map[string]resultAlias) expressionScope {
+	if e.Kind == stmt.ExprColumn {
+		if _, local := of[e.Column.Fold()]; local {
+			return expressionScope{local: true}
+		}
+		if alias, ok := aliases[e.Column.Fold()]; ok {
+			return alias.expressionScope
+		}
+		return expressionScope{outer: true}
+	}
+	var scope expressionScope
+	for _, operand := range e.Operands {
+		scope.include(aliasScope(operand, of, aliases))
+	}
+	if e.Kind == stmt.ExprAggregate {
+		if scope.outer && !scope.local {
+			scope.outerAgg = true
+		} else {
+			scope.agg = true
+		}
+	}
+	return scope
 }
 
 // resultItem gives a column of the rows of a [resultList]: the column of the table at position, or
@@ -241,15 +290,19 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 	of := columnPositions(t)
 	columns := tableColumns(t)
 	r := &resultList{results: p.Results, aliases: map[string]resultAlias{}, bugs: b.how.bugs}
-	found := func(name stmt.Name) bool {
+	lookupColumn := func(name stmt.Name, _ bool) error {
 		_, ok := b.subs.lookup(of, outer, name)
-		return ok
+		if !ok {
+			return noSuchResultColumn(name)
+		}
+		return nil
 	}
 	for _, c := range p.Results {
 		name := c.Alias.Value
+		var scope expressionScope
 		switch {
 		case c.Star:
-			if b.agg != nil {
+			if b.agg != nil && !b.agg.InvalidHaving {
 				return nil, internalError("* in an aggregate projection")
 			}
 			for i, column := range columns {
@@ -258,19 +311,25 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 			}
 			continue
 		case c.Value == nil:
-			if b.agg != nil {
+			if b.agg != nil && b.agg.GroupBy == nil && !b.agg.InvalidHaving {
 				return nil, internalError("a column in an aggregate projection")
 			}
-			position, ok := of[c.Column.Fold()]
+			position, ok := b.subs.lookup(of, outer, c.Column)
 			if !ok {
 				return nil, noSuchResultColumn(c.Column)
 			}
-			if c.Alias == (stmt.Name{}) || r.bugs.aliasLost {
-				// With the planted bug aliasLost, also with an alias.
-				name = columns[position].Name
+			var column Column
+			if position >= 0 {
+				// A correlated column has no local position. Its refusal
+				// waits for the remaining names, including this alias.
+				column = columns[position]
+			}
+			scope.local, scope.outer = position >= 0, position < 0
+			if c.Alias != (stmt.Name{}) && !r.bugs.aliasLost {
+				column.Name = name
 			}
 			r.items = append(r.items, resultItem{position: position, key: -1})
-			r.columns = append(r.columns, Column{Name: name, DeclType: columns[position].DeclType})
+			r.columns = append(r.columns, column)
 		default:
 			item := resultItem{position: -1, key: -1}
 			switch v := c.Value.(type) {
@@ -278,9 +337,12 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 				if b.agg == nil && v.Expression.HasAggregate() {
 					return nil, internalError("an aggregate result column without an aggregate node")
 				}
-				n := &resolver{lookup: columnLookup(found), allowAgg: b.agg != nil}
+				n := &resolver{lookup: lookupColumn, allowAgg: b.agg != nil}
 				if err := n.all(v.Expression); err != nil {
 					return nil, err
+				}
+				if outer != nil || c.Alias != (stmt.Name{}) {
+					scope = aliasScope(v.Expression, of, nil)
 				}
 				item.arithmetic = v
 			case *Integer, *Real, *Text, *Blob, *Null, *Parameter:
@@ -304,15 +366,45 @@ func newResultList(ctx context.Context, b build, p *Project, t, outer *s4qlpb.Cr
 			r.items = append(r.items, item)
 			r.columns = append(r.columns, Column{Name: name})
 		}
+		r.scope.include(scope)
 		if c.Alias != (stmt.Name{}) {
 			fold := c.Alias.Fold()
 			if _, ok := r.aliases[fold]; !ok {
-				agg := false
-				if a, ok := c.Value.(*Arithmetic); ok {
-					agg = a.Expression.HasAggregate()
-				}
-				r.aliases[fold] = resultAlias{name: c.Alias.Value, agg: agg}
+				r.aliases[fold] = resultAlias{name: c.Alias.Value, expressionScope: scope}
 			}
+		}
+	}
+	if a := b.agg; a != nil {
+		r.predicates = a.Having
+		if a.InvalidHaving {
+			return nil, &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "HAVING clause on a non-aggregate query", Offset: -1}
+		}
+		// SQLite resolves HAVING before WHERE. A table column wins over
+		// a result alias. Refuse aliases that would require substitution.
+		lookup := func(name stmt.Name, allowAgg bool) error {
+			if _, ok := of[name.Fold()]; ok {
+				return nil
+			}
+			if alias, ok := r.aliases[name.Fold()]; ok {
+				if !allowAgg && alias.agg {
+					return misuseAliasedAggregate(alias.name)
+				}
+				r.refuseAlias(name, "HAVING")
+				return nil
+			}
+			return lookupColumn(name, allowAgg)
+		}
+		names := &resolver{lookup: lookup, allowAgg: true}
+		for _, e := range a.Having {
+			if err := names.resolve(e); err != nil {
+				return nil, err
+			}
+			if outer != nil {
+				r.scope.include(aliasScope(e, of, r.aliases))
+			}
+		}
+		if names.pending != nil {
+			return nil, names.pending
 		}
 	}
 	return r, nil
@@ -363,10 +455,15 @@ func (r *resultList) lookup(of map[string]int, name stmt.Name, allowAgg bool) (i
 	if !allowAgg && alias.agg {
 		return -1, misuseAliasedAggregate(alias.name)
 	}
-	if r.inWhere == nil || name.Offset < r.inWhere.Offset {
-		r.inWhere = &name
-	}
+	r.aggregateAliasInWhere = r.aggregateAliasInWhere || alias.agg
+	r.refuseAlias(name, "WHERE")
 	return -1, nil
+}
+
+func (r *resultList) refuseAlias(name stmt.Name, clause string) {
+	if r.aliasRefusal == nil || name.Offset < r.aliasRefusal.Offset {
+		r.aliasRefusal = &stmt.NotSupportedError{What: "alias in " + clause, Offset: name.Offset}
+	}
 }
 
 // orderKeys of the ORDER BY o of the query, on the table t: SQLite's `no such column` for the first
@@ -481,6 +578,11 @@ func (r *resultList) valueLengths(b build) error {
 			}
 		}
 	}
+	for _, e := range r.predicates {
+		if err := expressionLengths(e, args, limit); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -546,6 +648,13 @@ func (r *resultList) bind(b build, t *s4qlpb.CreateTable) error {
 // order of the text, recording the bound aggregate inputs in r.aggTerms.
 func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregate) error {
 	of := columnPositions(t)
+	var columns map[string]expr.Column
+	if len(r.group) > 0 {
+		columns = make(map[string]expr.Column, len(r.group))
+		for i, pos := range r.group {
+			columns[agg.GroupBy[i].Fold()] = expr.Column{Position: len(agg.Aggregates) + i, Type: t.GetColumns()[pos].GetType()}
+		}
+	}
 	terms := make([]aggInput, len(agg.Aggregates))
 	slots := make([]expr.Slot, len(agg.Aggregates))
 	done := make([]bool, len(agg.Aggregates))
@@ -576,6 +685,19 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			}
 			continue
 		}
+		if it.position >= 0 {
+			col, ok := columns[r.results[i].Column.Fold()]
+			if !ok {
+				return internalError("a result column outside the group")
+			}
+			it.position = col.Position
+			it.resultClass = columnClass(col.Type)
+			continue
+		}
+		if it.plain != nil {
+			it.resultClass = valueClass(it.value)
+			continue
+		}
 		if it.arithmetic == nil {
 			continue
 		}
@@ -593,12 +715,34 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			// The planted bug: IS NOT NULL as IS NULL.
 			e.Operator = stmt.OpIsNull
 		}
-		bound, err := bindAggregateExpression(e, lookup, b.args, b.limit, b.env)
+		bound, err := bindAggregateExpression(e, columns, lookup, b.args, b.limit, b.env)
 		if err != nil {
 			return err
 		}
 		it.bound = bound
 		it.resultClass = expressionClass(e, bound)
+	}
+	for _, e := range agg.Having {
+		// SQLite moves each deterministic condition on grouping columns
+		// and constants into WHERE. Bind it against input rows so a group
+		// it discards cannot fail while evaluating an aggregate.
+		if len(r.group) > 0 && !e.HasAggregate() && !e.Random() {
+			bound, err := bindExpression(t, e, b.args, b.limit, b.env)
+			if err != nil {
+				return err
+			}
+			if e.HasColumn() {
+				r.having.row = append(r.having.row, bound)
+			} else {
+				r.having.constant = append(r.having.constant, bound)
+			}
+			continue
+		}
+		bound, err := bindAggregateExpression(e, columns, lookup, b.args, b.limit, b.env)
+		if err != nil {
+			return err
+		}
+		r.having.group = append(r.having.group, bound)
 	}
 	for i := range agg.Aggregates {
 		if _, err := ensure(i); err != nil {
@@ -736,7 +880,7 @@ func (p *resultRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
 					out[i] = row[it.position]
 				case it.bound != nil:
 					evalRow := row
-					if p.list.bugs.aggExprFromFirst && it.arithmetic.Expression.HasAggregate() && len(p.list.aggTerms) > 0 && len(row) == 2*len(p.list.aggTerms) {
+					if p.list.bugs.aggExprFromFirst && len(p.list.group) == 0 && it.arithmetic.Expression.HasAggregate() && len(p.list.aggTerms) > 0 && len(row) == 2*len(p.list.aggTerms) {
 						// The planted bug: compute expressions over aggregate results from the first row's results.
 						evalRow = row[len(p.list.aggTerms):]
 					}

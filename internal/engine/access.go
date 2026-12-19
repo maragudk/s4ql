@@ -41,6 +41,9 @@ type access struct {
 	// by holds the columns of the ORDER BY, for an access of the ordering sorted, and is nil for every
 	// other.
 	by []core.KeyColumn
+	// reverseFrom and reverseTo turn only the unspecified grouping terms
+	// of a delivered key, as in [core.IndexScan].
+	reverseFrom, reverseTo int
 }
 
 // ordering is how the rows of an [access] come in the order of the ORDER BY of their query. The zero
@@ -50,7 +53,8 @@ type ordering int
 
 const (
 	// delivered is the ordering of an access whose key holds the rows in the order of the ORDER BY,
-	// forward or backward, as [delivers] says: the scan reads them in that direction, nothing sorts,
+	// forward or backward, as [delivers] says. For groups, the cache may sort within a group.
+	// Otherwise the scan reads in that direction, nothing sorts,
 	// and the rows that tie come in the order in which the key holds them. An access of no row, and of
 	// the one row of a primary key, delivers every order.
 	delivered ordering = iota + 1
@@ -71,9 +75,16 @@ func (a access) full() bool {
 	return !a.none && a.point == nil && a.index == "" && len(a.equal) == 0 && !a.ranged()
 }
 
+// atMostOne reports whether the access is empty, a get, or a scan
+// pinning the whole primary key. Such an access delivers any order.
+func (a access) atMostOne(t *s4qlpb.CreateTable) bool {
+	return a.none || a.point != nil || a.index == "" && len(a.equal) == len(t.GetPrimaryKey())
+}
+
 // scan of the access, which is neither none nor a point, as the storage reads it.
 func (a access) scan() core.IndexScan {
-	return core.IndexScan{Index: a.index, Equal: a.equal, Lower: a.lower.core(), Upper: a.upper.core(), Backward: a.backward, Order: a.by}
+	return core.IndexScan{Index: a.index, Equal: a.equal, Lower: a.lower.core(), Upper: a.upper.core(), Backward: a.backward, Order: a.by,
+		ReverseFrom: a.reverseFrom, ReverseTo: a.reverseTo}
 }
 
 // orderBy is the ORDER BY and the LIMIT of a query, as the rules of the access read them. The zero
@@ -82,6 +93,10 @@ type orderBy struct {
 	// columns of the ORDER BY, in the order of the text: the position of each in the table, and
 	// whether it is descending. It is nil for a statement without ORDER BY.
 	columns []core.KeyColumn
+	// For grouping, only the first explicit columns have a requested
+	// direction. The remaining columns keep the groups contiguous.
+	grouped  bool
+	explicit int
 	// limited is whether the query has a LIMIT.
 	limited bool
 	// turnMixed, ascendLast, and skipGap are the planted bugs of the names, as [bugs] says.
@@ -144,6 +159,17 @@ func (o orderBy) place(t *s4qlpb.CreateTable, key []core.KeyColumn, conditions [
 	if o.columns == nil {
 		return a
 	}
+	if o.grouped {
+		// Choose the same access for either draw. [build.reach] turns the groups afterwards.
+		// Match the physical key before filtering, including pinned columns.
+		for i, c := range o.columns {
+			if i >= len(key) || key[i].Position != c.Position || i < o.explicit && key[i].Descending != c.Descending {
+				return o.sort(t, a)
+			}
+		}
+		a.order, a.backward = delivered, false
+		return a
+	}
 	ok, backward := delivers(t, key, conditions, o.columns)
 	if !ok && o.turnMixed {
 		// The planted bug turnMixed.
@@ -167,7 +193,7 @@ func (o orderBy) place(t *s4qlpb.CreateTable, key []core.KeyColumn, conditions [
 func (o orderBy) sort(t *s4qlpb.CreateTable, a access) access {
 	switch {
 	case o.columns == nil:
-	case a.none || a.point != nil, a.index == "" && len(a.equal) == len(t.GetPrimaryKey()):
+	case a.atMostOne(t):
 		a.order = delivered
 	default:
 		a.order, a.by, a.backward = sorted, o.columns, false
@@ -505,7 +531,9 @@ func (p path) place(o orderBy, t *s4qlpb.CreateTable, key []core.KeyColumn, cond
 // under an ORDER BY whose rows are sorted, which come in the reverse of the order of the primary
 // key then. A query whose access delivers the order of its ORDER BY reads in the direction that
 // delivers it, and its rows that tie come as the key of the access holds them: the draw decides
-// nothing for it. An update and a delete read forward, since the order in which they find their rows
+// nothing for it. A grouped query draws for the omitted grouping columns alone,
+// keeping the inputs to each group forward. An ungrouped aggregate draws nothing.
+// An update and a delete read forward, since the order in which they find their rows
 // shows nowhere.
 //
 // A subquery of the statement, scalar or of EXISTS, reads by a reading of its own, which

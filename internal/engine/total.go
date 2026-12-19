@@ -7,6 +7,7 @@ import (
 
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
@@ -23,7 +24,7 @@ import (
 // alias of a result column: the alias of a plain column counts as that column, and the alias of an
 // expression counts as no column, so an expression never makes an order total.
 //
-// [totalOrder] is the one place of the rule. The build checks it once SQLite would have given every
+// [orderBy.total] applies the rule for groups and [totalOrder] for ordinary rows. The build checks it once SQLite would have given every
 // error of the statement that comes before its rows, and after s4ql's other refusals of the
 // statement: the types of its values and the argument of its LIMIT; see [build.ordered] and
 // [build.change]. The subqueries come first, in the order of the text, and then the select.
@@ -35,16 +36,12 @@ func totalOrder(t *s4qlpb.CreateTable, by []core.KeyColumn, l *Limit) error {
 	if l == nil {
 		return nil
 	}
+	if holdsPrimaryKey(t, by) {
+		return nil
+	}
 	var key []string
-	total := true
 	for _, position := range t.GetPrimaryKey() {
 		key = append(key, t.GetColumns()[position].GetName())
-		if !slices.ContainsFunc(by, func(c core.KeyColumn) bool { return c.Position == int(position) }) {
-			total = false
-		}
-	}
-	if total {
-		return nil
 	}
 	named := strings.Join(key, ", ")
 	if len(key) > 1 {
@@ -58,6 +55,15 @@ func totalOrder(t *s4qlpb.CreateTable, by []core.KeyColumn, l *Limit) error {
 		What: fmt.Sprintf("LIMIT under an ORDER BY that can tie; add the columns of a unique key of %v to the ORDER BY, such as its primary key %v", t.GetTable(), named)}
 }
 
+func holdsPrimaryKey(t *s4qlpb.CreateTable, by []core.KeyColumn) bool {
+	for _, position := range t.GetPrimaryKey() {
+		if !slices.ContainsFunc(by, func(c core.KeyColumn) bool { return c.Position == int(position) }) {
+			return false
+		}
+	}
+	return true
+}
+
 // total refuses the first subquery, in the order of the text, whose LIMIT is not under a total order,
 // as [totalOrder] says, once the names of each are looked up.
 func (s *subqueries) total() error {
@@ -65,9 +71,85 @@ func (s *subqueries) total() error {
 		if in.s == nil {
 			continue
 		}
-		if err := totalOrder(in.s.table, in.by.columns, in.limit); err != nil {
+		if err := in.by.total(in.s.table, in.by.columns, in.limit); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// total checks a limit against just the explicit ORDER BY. The scan's
+// additional grouping columns do not make a partial order total.
+func (o orderBy) total(t *s4qlpb.CreateTable, by []core.KeyColumn, l *Limit) error {
+	if !o.grouped {
+		return totalOrder(t, by, l)
+	}
+	if l != nil && o.explicit < len(o.columns) {
+		return &stmt.NotSupportedError{What: "LIMIT without ORDER BY on every GROUP BY column", Offset: l.Offset}
+	}
+	return nil
+}
+
+// group extends an explicit order with any grouping columns it omitted.
+// Their positions in the finished row still follow GROUP BY text order.
+func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, outer *s4qlpb.CreateTable, b build) error {
+	if a == nil || len(a.GroupBy) == 0 {
+		return nil
+	}
+	o.grouped, o.explicit = true, len(o.columns)
+	of := columnPositions(t)
+	var aggregateAlias, outerAggregateAlias bool
+	for _, n := range a.GroupBy {
+		pos, ok := of[n.Fold()]
+		if !ok {
+			if alias, ok := list.aliases[n.Fold()]; ok {
+				aggregateAlias = aggregateAlias || alias.agg
+				list.refuseAlias(n, "GROUP BY")
+				continue
+			}
+			if alias, found := b.subs.lookupOuter(outer, n); found {
+				outerAggregateAlias = outerAggregateAlias || alias.agg
+				continue
+			}
+			return noSuchResultColumn(n)
+		}
+		list.group = append(list.group, pos)
+		if !slices.ContainsFunc(o.columns, func(c core.KeyColumn) bool { return c.Position == pos }) {
+			o.columns = append(o.columns, core.KeyColumn{Position: pos})
+		}
+	}
+	// SQLite rejects an aggregate in GROUP BY after resolving every
+	// grouping term, before returning to the outer name walk.
+	if outerAggregateAlias {
+		return &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: "aggregate functions are not allowed in the GROUP BY clause", Offset: -1}
+	}
+	if aggregateAlias {
+		return b.refusedNames()
+	}
+	return nil
+}
+
+// reverseGroups turns all omitted terms together. The explicit terms
+// and the order of the inputs within a group stay as in a forward scan.
+func (o orderBy) reverseGroups(t *s4qlpb.CreateTable, a *access) {
+	if o.explicit == len(o.columns) || a.atMostOne(t) {
+		return
+	}
+	if a.order == sorted {
+		a.by = slices.Clone(a.by)
+		for i := o.explicit; i < len(a.by); i++ {
+			a.by[i].Descending = !a.by[i].Descending
+		}
+		return
+	}
+	if len(a.equal) >= len(o.columns) {
+		return
+	}
+	// A group holding the primary key has at most one row. With
+	// no varying explicit terms the whole scan can run backward.
+	if o.explicit <= len(a.equal) && holdsPrimaryKey(t, o.columns) {
+		a.backward = true
+		return
+	}
+	a.reverseFrom, a.reverseTo = o.explicit, len(o.columns)
 }

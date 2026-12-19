@@ -223,9 +223,9 @@ func (x *memTx) scan(_ context.Context, name string, scan core.IndexScan) iter.S
 		}
 		rows := slices.Collect(maps.Values(t.rows))
 		slices.SortFunc(rows, func(a, b []*s4qlpb.Value) int {
-			for _, position := range key {
+			for i, position := range key {
 				c := compareNullable(a[position], b[position])
-				if descending[position] {
+				if descending[position] != (scan.ReverseFrom <= i && i < scan.ReverseTo) {
 					c = -c
 				}
 				if c != 0 {

@@ -262,6 +262,10 @@ func TestNewPlan(t *testing.T) {
 	t.Run("should plan and format aggregates with an Aggregate node above scan or filter", func(t *testing.T) {
 		for _, c := range []struct{ src, want string }{
 			{
+				src:  "select g, sum(i) from t group by g having count(*) > ? and sum(i) > 0 order by g desc limit 1",
+				want: "query\n  project g, sum(i)\n    limit 1\n      order by g desc\n        aggregate sum(i), count(*) group by g having (count(*) > ?1) and (sum(i) > 0)\n          scan t\n",
+			},
+			{
 				src:  "select count(*) from t",
 				want: "query\n  project count(*)\n    aggregate count(*)\n      scan t\n",
 			},

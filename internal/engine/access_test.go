@@ -1156,7 +1156,7 @@ func planBlocks(s string) (string, [][2]string) {
 }
 
 func TestEngine_events_order(t *testing.T) {
-	t.Run("should say in the event of a query with ORDER BY whether its order was delivered or sorted, with the drawn direction only where it decides something, and nothing of the order for a statement without ORDER BY", func(t *testing.T) {
+	t.Run("should report a direction for partially ordered groups and sorted ordinary rows", func(t *testing.T) {
 		h := &events{}
 		i := newInstance(t, engine.Options{Logger: slog.New(h)})
 		for _, src := range []string{
@@ -1172,6 +1172,11 @@ func TestEngine_events_order(t *testing.T) {
 			access, index, order string
 			direction            bool
 		}{
+			{src: "select a from t group by a", access: "index", index: "ta", order: "delivered", direction: true},
+			{src: "select a,k from t group by a,k order by a", access: "index", index: "ta", order: "delivered", direction: true},
+			{src: "select a from t group by a order by a", access: "index", index: "ta", order: "delivered"},
+			{src: "select b as x from t group by b order by x", access: "full_scan", order: "sorted"},
+			{src: "select b from t group by b", access: "full_scan", order: "sorted", direction: true},
 			{src: "select k from t order by a desc, k desc limit 2", access: "index", index: "ta", order: "delivered"},
 			{src: "select k from t order by k", access: "full_scan", order: "delivered"},
 			{src: "select k from t where k = 1 order by b", access: "primary_key", order: "delivered"},

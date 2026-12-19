@@ -85,6 +85,7 @@ type Slot struct {
 	Type     Type
 	nullSort sort
 }
+
 // Program of a checked expression, with its columns resolved to their positions in a row, in the
 // form that [Bound.Eval] computes. It is not changed after [Check], so it is safe for concurrent use.
 // The zero Program is not checked, and its [Program.Bind] fails.
@@ -240,11 +241,17 @@ func Check(e stmt.Expression, resolve func(stmt.Name) (Column, error)) (*Program
 // not take, as "aggregate of type text in arithmetic" (with [TypeNull] allowed, as for a NULL
 // argument).
 func CheckAggregate(e stmt.Expression, slot func(stmt.Expression) (Slot, error)) (*Program, error) {
+	return CheckGrouped(e, nil, slot)
+}
+
+// CheckGrouped checks e over the columns of a group and the slots of its
+// aggregates. Both kinds of position address the same finished row.
+func CheckGrouped(e stmt.Expression, columns map[string]Column, slot func(stmt.Expression) (Slot, error)) (*Program, error) {
 	if slot == nil {
-		return nil, internalError("CheckAggregate without a slot resolver")
+		return nil, internalError("CheckGrouped without a slot resolver")
 	}
 	x := &Program{}
-	if _, err := x.add(e, placeRoot, nil, slot); err != nil {
+	if _, err := x.add(e, placeRoot, columns, slot); err != nil {
 		return nil, err
 	}
 	if !x.hasParameter() {

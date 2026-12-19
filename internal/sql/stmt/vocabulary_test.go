@@ -12,8 +12,7 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
-// allowed node types and fields of slices 1, 2, 5, 7, 8, 9, 10, 11, 13, 14, and 15, of arithmetic,
-// of text in expressions, of upserts, of the select list, and of strftime, as the README defines them: a type by its name, and a field by the name of its type and
+// allowed node types and fields for the statements in the README. A type goes by its name, and a field by the name of its type and
 // its path, as "CreateTable.Name.Name". A field is present when its token is, when its node is not
 // nil, or when its list is not empty.
 var allowed = map[string]bool{
@@ -49,6 +48,8 @@ var allowed = map[string]bool{
 	"FromItem": true, "FromItem.Source": true,
 	"TableSource": true, "TableSource.Name.Name": true,
 	"SimpleSelect.Where": true, "Where": true, "Where.Where": true, "Where.X": true,
+	"SimpleSelect.GroupBy": true, "GroupBy": true, "GroupBy.Group": true, "GroupBy.By": true, "GroupBy.Exprs": true, "GroupBy.Commas": true,
+	"SimpleSelect.Having": true, "Having": true, "Having.Having": true, "Having.X": true,
 	"Binary": true, "Binary.X": true, "Binary.Op": true, "Binary.Y": true,
 	"Is": true, "Is.X": true, "Is.Is": true, "Is.Not": true, "Is.Y": true,
 
@@ -161,12 +162,11 @@ var allowListExtra = []string{
 	"create table t (v int primary key autoincrement) strict, without rowid",
 	"insert into t (v) default values",
 	"insert or ignore into t (v) values (1)",
+	"select g, j, sum(i) from t group by g, j having count(*) > 1",
 }
 
-// TestAllowList checks that a supported statement uses only the node types and fields of slices 1 to
-// 15, of arithmetic, of text in expressions, and of upserts, on many statements, and that every node type of package ast and every field
-// of the node types of slice 1 occurs in some statement of the test, so that the check covers each of
-// them.
+// TestAllowList checks that supported statements use only allowed node types and fields.
+// It also checks that the test covers every node type in ast and each field of the allowed types.
 func TestAllowList(t *testing.T) {
 	sqls := corpusSQL()
 	if slow() {
@@ -204,7 +204,7 @@ func TestAllowList(t *testing.T) {
 		if s, err := stmt.Check(sql); err == nil && s != nil {
 			for k := range f {
 				if !allowed[k] {
-					t.Errorf("%q is supported, and has %v, which slices 1 to 15, arithmetic, text, upserts, the select list, and strftime do not have", sql, k)
+					t.Errorf("%q is supported, and has %v, which is absent from the allowlist", sql, k)
 				}
 			}
 			maps.Copy(seenSupported, f)

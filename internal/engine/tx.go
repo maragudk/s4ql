@@ -530,13 +530,10 @@ func (c *Conn) queryIn(ctx context.Context, r *report, q *Query, args []*s4qlpb.
 		r.end(ctx, err)
 		return nil, err
 	}
-	how := c.e.reading(!q.aggregates() || c.e.bugs.countBackward)
-	if q.aggregates() && !c.e.bugs.countBackward {
-		how.backward = false
-	}
+	how := c.e.queryReading(q)
 	rd := t.reader()
 	var endTx interface{ end(context.Context) error } = inTx{}
-	if c.e.bugs.countOutsideTx && q.aggregates() && t.write != nil {
+	if a, _ := q.aggregate(); c.e.bugs.countOutsideTx && a != nil && t.write != nil {
 		// The planted bug: an aggregate query in a write transaction reads committed state on a
 		// fresh reader, missing the transaction's own writes.
 		or, err := c.e.db.reader(ctx)

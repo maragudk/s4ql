@@ -261,14 +261,55 @@ func cloneValue(v *s4qlpb.Value) *s4qlpb.Value {
 	return v
 }
 
-// aggregate computes terms over all rows of src and gives one row holding one value per term, also
-// when src gives no row. It holds one accumulator per term and no rows, and allocates fresh state
-// on every call to rows.
+// havingConditions separates the tests before the scan, after WHERE on
+// each input row, and after the aggregates on each finished group.
+type havingConditions struct {
+	constant, row, group []*expr.Bound
+}
+
+func passesHaving(conditions []*expr.Bound, row []*s4qlpb.Value) (bool, error) {
+	for _, condition := range conditions {
+		v, err := condition.Eval(row)
+		if err != nil {
+			return false, fromExpr(err)
+		}
+		if n, ok := v.Integer(); !ok || n == 0 {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// aggregate computes one row per nonempty group, or one row even over
+// empty input without GROUP BY. The group key follows the aggregate slots.
 type aggregate struct {
-	src   source
-	terms []aggInput
+	src    source
+	terms  []aggInput
+	group  []int
+	having havingConditions
+	where  *filter
 	// bugs planted in the engine, for the tests of this package.
 	bugs bugs
+}
+
+// aggregate detects boundaries before evaluating WHERE so that a LIMIT
+// can stop at the next key without computing anything from the next group.
+func (r *resultList) aggregate(src source, bugs bugs) *aggregate {
+	a := &aggregate{src: src, terms: r.aggTerms, group: r.group, having: r.having, bugs: bugs}
+	if f, ok := src.(*filter); ok && len(r.group) > 0 {
+		a.src, a.where = f.src, f
+	}
+	return a
+}
+
+func (a *aggregate) sameGroup(key, row []*s4qlpb.Value) (bool, error) {
+	for i, pos := range a.group {
+		c, err := compareKey(key[i], row[pos])
+		if err != nil || c != 0 {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 func (a *aggregate) scanned() *scan {
@@ -280,11 +321,27 @@ func (a *aggregate) columns() []Column {
 	for i, term := range a.terms {
 		cols[i] = Column{Name: term.agg.String()}
 	}
+	if len(a.group) > 0 {
+		src := a.src.columns()
+		for _, pos := range a.group {
+			cols = append(cols, src[pos])
+		}
+	}
 	return cols
 }
 
 func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
+		if err := ctx.Err(); err != nil {
+			yield(nil, err)
+			return
+		}
+		if ok, err := passesHaving(a.having.constant, nil); err != nil {
+			yield(nil, err)
+			return
+		} else if !ok {
+			return
+		}
 		counts := make([]int64, len(a.terms))
 		var sums []sum
 		for _, term := range a.terms {
@@ -306,10 +363,127 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 		var scratch []*s4qlpb.Value
 		var blobBufs [][]byte
 		var seenRows int64
+		var key []*s4qlpb.Value
+		finish := func() bool {
+			if err := ctx.Err(); err != nil {
+				yield(nil, err)
+				return false
+			}
+			if (a.bugs.countNoEmptyRow || len(a.group) > 0) && seenRows == 0 {
+				// The planted bug: no row over an empty input.
+				return true
+			}
+			out := make([]*s4qlpb.Value, len(a.terms))
+			for i, term := range a.terms {
+				switch term.agg {
+				case stmt.AggCountStar:
+					n := counts[i]
+					if a.bugs.countDropLast && n > 0 {
+						// The planted bug: the last row is left out.
+						n--
+					}
+					out[i] = s4qlpb.Value_builder{Integer: new(n)}.Build()
+				case stmt.AggCount:
+					out[i] = s4qlpb.Value_builder{Integer: new(counts[i])}.Build()
+				case stmt.AggSum, stmt.AggAvg:
+					if term.agg == stmt.AggSum {
+						if a.bugs.sumReverse {
+							for _, v := range slices.Backward(reversed[i]) {
+								sums[i].add(v)
+							}
+						}
+						if a.bugs.sumFinalOverflow {
+							// The planted bug: ignore intermediate overflows that cancel.
+							sums[i].overflow = counts[i] != 0
+						}
+						if a.bugs.sumEmptyZero && seenRows == 0 && term.col >= 0 {
+							// The planted bug: start an empty column sum at a typed zero.
+							sums[i].count = 1
+							sums[i].approx = a.src.columns()[term.col].DeclType == "REAL"
+						}
+					} else if a.bugs.avgCountsNull && sums[i].count > 0 {
+						// The planted bug: divide by all passing rows.
+						sums[i].count = seenRows
+					}
+					v, err := sums[i].result(term, &a.bugs)
+					if err != nil {
+						yield(nil, err)
+						return false
+					}
+					out[i] = v
+				case stmt.AggMin, stmt.AggMax:
+					best := bests[i]
+					if a.bugs.maxDropLast && term.agg == stmt.AggMax && seenRows > 0 {
+						// The planted bug: the last row is left out of max.
+						best = prevBests[i]
+					}
+					if best == nil {
+						out[i] = s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()
+					} else {
+						out[i] = best
+					}
+				}
+			}
+			if firstOut != nil && seenRows >= 2 {
+				out = append(out, firstOut...)
+			}
+
+			out = append(out, key...)
+			ok, err := passesHaving(a.having.group, out)
+			if err != nil {
+				yield(nil, err)
+				return false
+			}
+			if !ok {
+				return true
+			}
+			return yield(out, nil)
+		}
 		for row, err := range a.src.rows(ctx) {
 			if err != nil {
 				yield(nil, err)
 				return
+			}
+			if key != nil {
+				same, err := a.sameGroup(key, row)
+				if err != nil {
+					yield(nil, err)
+					return
+				}
+				if !same {
+					if !finish() {
+						return
+					}
+					clear(counts)
+					clear(sums)
+					clear(bests)
+					clear(prevBests)
+					clear(reversed)
+					firstOut = nil
+					seenRows = 0
+					key = nil
+				}
+			}
+			if a.where != nil {
+				ok, err := a.where.holds(row)
+				if err != nil {
+					yield(nil, err)
+					return
+				}
+				if !ok {
+					continue
+				}
+			}
+			if ok, err := passesHaving(a.having.row, row); err != nil {
+				yield(nil, err)
+				return
+			} else if !ok {
+				continue
+			}
+			if key == nil {
+				for _, pos := range a.group {
+					key = append(key, cloneValue(row[pos]))
+				}
 			}
 			seenRows++
 			evalRow := row
@@ -402,7 +576,7 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 					return
 				}
 			}
-			if a.bugs.aggExprFromFirst && seenRows == 1 {
+			if a.bugs.aggExprFromFirst && len(a.group) == 0 && seenRows == 1 {
 				// The planted bug: snapshot the first row's aggregate values for outer expressions.
 				firstOut = make([]*s4qlpb.Value, len(a.terms))
 				for i, term := range a.terms {
@@ -425,69 +599,7 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 				}
 			}
 		}
-		if err := ctx.Err(); err != nil {
-			yield(nil, err)
-			return
-		}
-		if a.bugs.countNoEmptyRow && seenRows == 0 {
-			// The planted bug: no row over an empty input.
-			return
-		}
-		out := make([]*s4qlpb.Value, len(a.terms))
-		for i, term := range a.terms {
-			switch term.agg {
-			case stmt.AggCountStar:
-				n := counts[i]
-				if a.bugs.countDropLast && n > 0 {
-					// The planted bug: the last row is left out.
-					n--
-				}
-				out[i] = s4qlpb.Value_builder{Integer: new(n)}.Build()
-			case stmt.AggCount:
-				out[i] = s4qlpb.Value_builder{Integer: new(counts[i])}.Build()
-			case stmt.AggSum, stmt.AggAvg:
-				if term.agg == stmt.AggSum {
-					if a.bugs.sumReverse {
-						for _, v := range slices.Backward(reversed[i]) {
-							sums[i].add(v)
-						}
-					}
-					if a.bugs.sumFinalOverflow {
-						// The planted bug: ignore intermediate overflows that cancel.
-						sums[i].overflow = counts[i] != 0
-					}
-					if a.bugs.sumEmptyZero && seenRows == 0 && term.col >= 0 {
-						// The planted bug: start an empty column sum at a typed zero.
-						sums[i].count = 1
-						sums[i].approx = a.src.columns()[term.col].DeclType == "REAL"
-					}
-				} else if a.bugs.avgCountsNull && sums[i].count > 0 {
-					// The planted bug: divide by all passing rows.
-					sums[i].count = seenRows
-				}
-				v, err := sums[i].result(term, &a.bugs)
-				if err != nil {
-					yield(nil, err)
-					return
-				}
-				out[i] = v
-			case stmt.AggMin, stmt.AggMax:
-				best := bests[i]
-				if a.bugs.maxDropLast && term.agg == stmt.AggMax && seenRows > 0 {
-					// The planted bug: the last row is left out of max.
-					best = prevBests[i]
-				}
-				if best == nil {
-					out[i] = s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()
-				} else {
-					out[i] = best
-				}
-			}
-		}
-		if a.bugs.aggExprFromFirst && seenRows >= 2 && len(firstOut) == len(a.terms) {
-			out = append(out, firstOut...)
-		}
-		yield(out, nil)
+		finish()
 	}
 }
 
@@ -1679,13 +1791,6 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 		// SQLite resolves the names of the select list before those of the WHERE, and those before the
 		// names of the ORDER BY, so the nodes below the projection are built after it, in that order.
 		inner := n.Source
-		agg, aggregated := inner.(*Aggregate)
-		if aggregated {
-			if len(agg.Aggregates) == 0 {
-				return nil, internalError("an aggregate of %v", agg.Aggregates)
-			}
-			inner = agg.Source
-		}
 		l, limited := inner.(*Limit)
 		if limited {
 			inner = l.Source
@@ -1694,11 +1799,18 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 		if ordered {
 			inner = o.Source
 		}
+		agg, aggregated := inner.(*Aggregate)
+		if aggregated {
+			if len(agg.Aggregates) == 0 && agg.GroupBy == nil && !agg.InvalidHaving {
+				return nil, internalError("an aggregate of %v", agg.Aggregates)
+			}
+			inner = agg.Source
+		}
 		f, filtered := inner.(*Filter)
 		if filtered {
 			inner = f.Source
 		}
-		if aggregated && (limited || ordered) {
+		if aggregated && agg.GroupBy == nil && (limited || ordered) && !agg.InvalidHaving {
 			return nil, internalError("an aggregate of a node of type %T", agg.Source)
 		}
 		if _, ok := inner.(*Scan); !ok {
@@ -1730,15 +1842,6 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 			rows, err := b.ordered(ctx, src.(*scan), f, o, l)
 			if err != nil {
 				return nil, err
-			}
-			if aggregated {
-				if b.how.bugs.countBeforeFilter {
-					// The planted bug: count rows before the WHERE filter.
-					if flt, ok := rows.(*filter); ok {
-						rows = flt.src
-					}
-				}
-				rows = &aggregate{src: rows, terms: list.aggTerms, bugs: b.how.bugs}
 			}
 			return &resultRows{src: rows, list: list}, nil
 		}
@@ -1812,6 +1915,9 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		}
 		b.order.columns = columns
 	}
+	if err := b.order.group(s.table, b.agg, b.list, nil, b); err != nil {
+		return nil, err
+	}
 	b.order.limited = l != nil
 	b.order.turnMixed, b.order.ascendLast, b.order.skipGap = b.how.bugs.turnMixed, b.how.bugs.ascendLast, b.how.bugs.skipGap
 	if err := b.refusedNames(); err != nil {
@@ -1874,7 +1980,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	if err := b.subs.total(); err != nil {
 		return nil, err
 	}
-	if err := totalOrder(s.table, total, l); err != nil {
+	if err := b.order.total(s.table, total, l); err != nil {
 		return nil, err
 	}
 	if f != nil || b.list.existsItems() != nil {
@@ -1885,13 +1991,20 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	}
 
 	var src source = s
-	if f != nil || o != nil {
+	if f != nil || o != nil || b.order.grouped {
 		if err := b.reach(ctx, s, conditions); err != nil {
 			return nil, err
 		}
 	}
 	if f != nil {
 		src = &filter{src: s, conditions: conditions, limit: b.limit}
+	}
+	if b.agg != nil {
+		if b.how.bugs.countBeforeFilter {
+			// The planted bug counts every row before filtering.
+			src = s
+		}
+		src = b.list.aggregate(src, b.how.bugs)
 	}
 	if keys != nil {
 		var primary []int
@@ -1975,23 +2088,23 @@ func (b build) walk(ctx context.Context, f *Filter, t, outer *s4qlpb.CreateTable
 	})
 }
 
-// refusedNames refuses the first alias in WHERE or correlated name in text
-// order, once SQLite has resolved the names of the statement.
+// refusedNames refuses the first unsupported alias or correlated name
+// in text order, once SQLite has resolved the names of the statement.
 func (b build) refusedNames() error {
-	var alias *stmt.Name
+	var first *stmt.NotSupportedError
 	if b.list != nil {
-		alias = b.list.inWhere
+		first = b.list.aliasRefusal
 	}
 	for _, in := range b.subs.all() {
-		if in.list != nil && in.list.inWhere != nil && (alias == nil || in.list.inWhere.Offset < alias.Offset) {
-			alias = in.list.inWhere
+		if in.list != nil && in.list.aliasRefusal != nil && (first == nil || in.list.aliasRefusal.Offset < first.Offset) {
+			first = in.list.aliasRefusal
 		}
 	}
-	if alias != nil && (b.subs == nil || b.subs.correlated == nil || alias.Offset < b.subs.correlated.Offset) {
-		return &stmt.NotSupportedError{What: "alias in WHERE", Offset: alias.Offset}
-	}
-	if b.subs != nil && b.subs.correlated != nil {
+	if b.subs != nil && b.subs.correlated != nil && (first == nil || b.subs.correlated.Offset < first.Offset) {
 		return &stmt.NotSupportedError{What: "correlated subquery", Offset: b.subs.correlated.Offset}
+	}
+	if first != nil {
+		return first
 	}
 	return nil
 }
@@ -2550,7 +2663,11 @@ func (b build) reach(ctx context.Context, s *scan, conditions []condition) error
 	if err != nil {
 		return err
 	}
-	if a.order != delivered {
+	if b.order.grouped {
+		if b.how.backward {
+			b.order.reverseGroups(s.table, &a)
+		}
+	} else if a.order != delivered {
 		a.backward = b.how.backward
 	}
 	s.access = a
@@ -2987,9 +3104,7 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 		if err := b.subs.widths(f); err != nil {
 			return nil, err
 		}
-		// An aggregate subquery's result alias in its WHERE, or a correlated name in its SELECT
-		// list, can fail with `misuse of aggregate` before RETURNING is resolved in SQLite.
-		if b.subs.hasAggregateWhereAlias() || b.subs.hasProjectCorrelated() {
+		if b.subs.mayMisuseAggregate() {
 			return nil, b.refusedNames()
 		}
 	}

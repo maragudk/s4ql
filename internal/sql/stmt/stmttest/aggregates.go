@@ -57,8 +57,6 @@ var AggregateRefused = []string{
 	"select count(*) from %[1]v order by %[2]v",                                           // ORDER BY with an aggregate
 	"select count(*) as n from %[1]v order by n",                                          // ORDER BY with an aggregate
 	"select count(*) from %[1]v limit 1",                                                  // LIMIT with an aggregate
-	"select count(*) from %[1]v group by %[2]v",                                           // GROUP BY clause
-	"select count(*) from %[1]v having count(*) > 0",                                      // HAVING clause
 	"insert into %[1]v (%[2]v) values (count(*))",                                         // function call
 	"delete from %[1]v returning count(*)",                                                // result column other than a column or *
 	"create table %[1]v (%[2]v int primary key default (count(*))) strict, without rowid", // function call

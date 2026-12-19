@@ -55,7 +55,7 @@ type resolver struct {
 	lookup   func(stmt.Name, bool) error
 	allowAgg bool
 	// aggRefusal, when non-nil, aborts resolution at the first aggregate expression: used in the
-	// WHERE of an aggregate subquery whose SELECT list resolved a correlated name, where SQLite's
+	// WHERE of a subquery whose SELECT or HAVING aggregate refers to an outer column, where SQLite's
 	// aggregate scope is indeterminate without imitating SQLite's correlation rules.
 	aggRefusal error
 	pending    error
@@ -116,7 +116,12 @@ func (n *resolver) resolve(e stmt.Expression) error {
 	if n.pending != nil {
 		return n.pending
 	}
-	for _, o := range e.Operands {
+	for i, o := range e.Operands {
+		// SQLite inserts a unary + before the sole constant element of
+		// IN or NOT IN. That node stops the walk on a pending error.
+		if n.pending != nil && e.Kind == stmt.ExprIn && i == 1 && len(e.Operands) == 2 && !o.PerRow() && !o.HasAggregate() {
+			return n.pending
+		}
 		if err := n.resolve(o); err != nil {
 			return err
 		}
@@ -185,8 +190,8 @@ func argumentLengths(e stmt.Expression, args []*s4qlpb.Value, limit int) error {
 // bindAggregateExpression checks the expression e over aggregate results, with slot giving each
 // [stmt.ExprAggregate]'s [expr.Slot], and binds it to the arguments args, with the length limit
 // and env of the statement.
-func bindAggregateExpression(e stmt.Expression, slot func(stmt.Expression) (expr.Slot, error), args []*s4qlpb.Value, limit int, env expr.Env) (*expr.Bound, error) {
-	program, err := expr.CheckAggregate(e, slot)
+func bindAggregateExpression(e stmt.Expression, columns map[string]expr.Column, slot func(stmt.Expression) (expr.Slot, error), args []*s4qlpb.Value, limit int, env expr.Env) (*expr.Bound, error) {
+	program, err := expr.CheckGrouped(e, columns, slot)
 	if err != nil {
 		return nil, fromExpr(err)
 	}

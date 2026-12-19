@@ -844,37 +844,33 @@ internal/core/index.go scanConditions swap arguments: fmt.Sprint(names[len(scan.
 	The condition differs only in its spaces, and a quoted name, an operator, and a parameter read the same without a space between them.
 internal/core/index.go scanConditions swap arguments: fmt.Sprint(names[len(scan.Equal)], " ", op, " ?", len(args)) => fmt.Sprint(" ", names[len(scan.Equal)], op, " ?", len(args))
 	The condition differs only in its spaces, and a quoted name, an operator, and a parameter read the same without a space between them.
-internal/core/index.go conn.scanIndex condition: err != nil => false #2
+internal/core/index.go conn.scanRows condition: err != nil => false
 	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
-internal/core/index.go conn.scanIndex remove statement: yield(nil, err) => #2
+internal/core/index.go conn.scanRows remove statement: yield(nil, err) =>
 	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
-internal/core/index.go conn.scanIndex remove statement: return => #2
+internal/core/index.go conn.scanRows remove statement: return =>
 	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
-internal/core/index.go conn.scanIndex condition: err != nil => false #3
+internal/core/index.go conn.scanRows condition: err != nil => false #2
 	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
-internal/core/index.go conn.scanIndex remove statement: yield(nil, err) => #3
+internal/core/index.go conn.scanRows remove statement: yield(nil, err) => #2
 	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
-internal/core/index.go conn.scanIndex remove statement: return => #3
+internal/core/index.go conn.scanRows remove statement: return => #2
 	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
-internal/core/index.go conn.scanIndex remove statement: _ = c.rest(sql, s) =>
+internal/core/index.go conn.scanRows remove statement: _ = c.rest(sql, s) =>
 	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
-internal/core/index.go conn.scanIndex condition: err != nil => false #4
-	A step that fails gives its error again in the reset that c.rest makes of the statement, and the scan yields that error, as TestTx_readFails shows for a read of the index that fails.
-internal/core/index.go conn.scanIndex remove statement: s = nil =>
-	A step that fails is a local failure, which stops the instance, so the finalized statement that the deferred rest then keeps at rest is never prepared again.
-internal/core/index.go conn.scanIndex condition: err != nil => false #5
+internal/core/index.go conn.scanRows condition: err != nil => false #4
 	c.rest resets a statement whose last step succeeded, which gives no error, and finalizes it if its text is at rest already, which fails only for want of memory.
-internal/core/index.go conn.scanIndex remove statement: yield(nil, err) => #5
+internal/core/index.go conn.scanRows remove statement: yield(nil, err) => #4
 	c.rest resets a statement whose last step succeeded, which gives no error, and finalizes it if its text is at rest already, which fails only for want of memory.
-internal/core/index.go conn.scanIndex condition: err != nil => false #6
+internal/core/index.go conn.scanRows condition: err != nil => false #5
 	readRow fails only for a value of a storage class other than the five of SQLite, which a column never gives.
-internal/core/index.go conn.scanIndex remove statement: yield(nil, err) => #6
+internal/core/index.go conn.scanRows remove statement: yield(nil, err) => #5
 	readRow fails only for a value of a storage class other than the five of SQLite, which a column never gives.
-internal/core/index.go conn.scanIndex remove statement: return => #6
+internal/core/index.go conn.scanRows remove statement: return => #5
 	readRow fails only for a value of a storage class other than the five of SQLite, which a column never gives.
-internal/core/index.go conn.scanIndex remove statement: _ = c.rest(sql, s) => #3
+internal/core/index.go conn.scanRows remove statement: _ = c.rest(sql, s) => #3
 	readRow fails only for a value of a storage class other than the five of SQLite, which a column never gives.
-internal/core/index.go conn.scanIndex remove statement: s = nil => #3
+internal/core/index.go conn.scanRows remove statement: s = nil => #3
 	readRow fails only for a value of a storage class other than the five of SQLite, which a column never gives.
 internal/core/index.go scanned condition: err != nil => false
 	The table comes from a lookup with its indexes, so t.index does not fail as checkIndexed would.

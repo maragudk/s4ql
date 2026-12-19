@@ -154,7 +154,7 @@ type Delete struct {
 }
 
 // Query gives the rows of Root: a [*Project], over a [*Limit] if the select has a LIMIT, over an
-// [*Order] if it has an ORDER BY, or over an [*Aggregate] for an aggregate query,
+// [*Order] if it has an ORDER BY, over an [*Aggregate] for an aggregate query,
 // over a [*Filter] if it has a WHERE, over the [*Scan] of its table.
 // A select without FROM has a [*Project] over a [*Values] of one row of no values, and nothing else.
 //
@@ -214,11 +214,16 @@ type Filter struct {
 	Conditions []Condition
 }
 
-// Aggregate computes Aggregates over all rows of Source and gives one row with one value for each
-// aggregate, in order, also when Source gives no row.
+// Aggregate computes Aggregates for each group of Source and emits the
+// groups that pass Having. Without GroupBy it has one group even over
+// empty input. Each row holds the aggregates followed by the grouping key.
 type Aggregate struct {
 	Source     Node
 	Aggregates []AggregateTerm
+	GroupBy    []stmt.Name
+	Having     []stmt.Expression
+	// InvalidHaving records HAVING on a non-aggregate query for name resolution.
+	InvalidHaving bool
 }
 
 // AggregateTerm is one distinct aggregate computed by an [Aggregate] node: count(*), count(x),
@@ -440,8 +445,8 @@ func queryOf(s *stmt.Select) *Query {
 	case s.Where != nil || s.OrderBy != nil || s.Limited():
 		panic("engine: a select without FROM with a clause after its select list")
 	}
-	if s.HasAggregate() {
-		source = &Aggregate{Source: source, Aggregates: collectAggregates(s.Results)}
+	if s.HasAggregate() || s.GroupBy != nil || s.Having != nil {
+		source = &Aggregate{Source: source, Aggregates: collectAggregates(s.Results, s.Having), GroupBy: s.GroupBy, Having: s.Having, InvalidHaving: s.GroupBy == nil && !s.HasAggregate()}
 	}
 	if s.OrderBy != nil {
 		o := &Order{Source: source}
@@ -467,19 +472,29 @@ func queryOf(s *stmt.Select) *Query {
 	return &Query{Root: &Project{Source: source, Star: s.Columns == nil, Columns: s.Columns}}
 }
 
-// aggregates reports whether the query computes an aggregate.
-func (q *Query) aggregates() bool {
+// aggregate of the query, or nil for a plain select, and the number
+// of explicit ORDER BY terms.
+func (q *Query) aggregate() (*Aggregate, int) {
 	p, ok := q.Root.(*Project)
 	if !ok {
-		return false
+		return nil, 0
 	}
-	_, ok = p.Source.(*Aggregate)
-	return ok
+	n := p.Source
+	if l, ok := n.(*Limit); ok {
+		n = l.Source
+	}
+	var ordered int
+	if o, ok := n.(*Order); ok {
+		ordered = len(o.Columns)
+		n = o.Source
+	}
+	a, _ := n.(*Aggregate)
+	return a, ordered
 }
 
 // collectAggregates gathers the distinct outermost [stmt.ExprAggregate] terms of results in the
 // order of their first appearance in the text.
-func collectAggregates(results []stmt.ResultColumn) []AggregateTerm {
+func collectAggregates(results []stmt.ResultColumn, having []stmt.Expression) []AggregateTerm {
 	var terms []AggregateTerm
 	var walk func(stmt.Expression)
 	walk = func(e stmt.Expression) {
@@ -498,6 +513,9 @@ func collectAggregates(results []stmt.ResultColumn) []AggregateTerm {
 		if r.Value.Expression.Present() {
 			walk(r.Value.Expression)
 		}
+	}
+	for _, e := range having {
+		walk(e)
 	}
 	return terms
 }
@@ -737,6 +755,22 @@ func formatNode(b *strings.Builder, n Node, depth int) {
 				b.WriteString(",")
 			}
 			fmt.Fprint(b, " ", a)
+		}
+		for i, c := range n.GroupBy {
+			if i == 0 {
+				b.WriteString(" group by ")
+			} else {
+				b.WriteString(", ")
+			}
+			b.WriteString(c.Raw)
+		}
+		for i, e := range n.Having {
+			if i == 0 {
+				b.WriteString(" having ")
+			} else {
+				b.WriteString(" and ")
+			}
+			b.WriteString(formatArithmetic(e))
 		}
 		b.WriteString("\n")
 		formatNode(b, n.Source, depth+1)

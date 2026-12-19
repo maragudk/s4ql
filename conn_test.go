@@ -6079,3 +6079,51 @@ func TestSumAvg(t *testing.T) {
 	is.NotError(t, tx.Rollback())
 	is.Equal(t, "sum(i) : 3", rowsText(t, db, "select sum(i) from t"))
 }
+
+func TestGroupBy(t *testing.T) {
+	w := newWorld(t)
+	db := w.serve(t, "a")
+	exec(t, db, "create table t (k int primary key, g int, i int) strict, without rowid",
+		"insert into t values (1,1,2)", "insert into t values (2,1,3)", "insert into t values (3,2,4)")
+	p, err := db.PrepareContext(t.Context(), "select g, sum(i + ?) as total from t where k >= ? group by g having sum(i) >= ? order by g desc limit ?")
+	is.NotError(t, err)
+	defer func() { is.NotError(t, p.Close()) }()
+	for _, c := range []struct{ add, minK, minSum, g, total int64 }{{1, 1, 5, 1, 7}, {0, 2, 3, 2, 4}, {-1, 1, 5, 1, 3}} {
+		var g, total int64
+		is.NotError(t, p.QueryRowContext(t.Context(), c.add, c.minK, c.minSum, 1).Scan(&g, &total))
+		is.Equal(t, c.g, g)
+		is.Equal(t, c.total, total)
+	}
+	scalar, err := db.PrepareContext(t.Context(), "select k from t where k=(select ? from t group by g order by g limit 1)")
+	is.NotError(t, err)
+	defer func() { is.NotError(t, scalar.Close()) }()
+	for _, arg := range []any{int64(1), "1", int64(2)} {
+		var k int64
+		err := scalar.QueryRowContext(t.Context(), arg).Scan(&k)
+		if n, ok := arg.(int64); ok {
+			is.NotError(t, err)
+			is.Equal(t, n, k)
+		} else {
+			is.Error(t, s4ql.ErrNotSupported, err)
+		}
+	}
+	tx, err := db.BeginTx(t.Context(), nil)
+	is.NotError(t, err)
+	_, err = tx.ExecContext(t.Context(), "insert into t values (4,2,9223372036854775807)")
+	is.NotError(t, err)
+	rows, err := tx.QueryContext(t.Context(), "select g,sum(i) from t group by g order by g")
+	is.NotError(t, err)
+	is.True(t, rows.Next())
+	var g, total int64
+	is.NotError(t, rows.Scan(&g, &total))
+	is.Equal(t, int64(1), g)
+	is.Equal(t, int64(5), total)
+	is.True(t, !rows.Next())
+	sqliteError(t, 1, 1, "integer overflow", rows.Err())
+	is.NotError(t, rows.Close())
+	_, err = tx.ExecContext(t.Context(), "delete from t where k=(select count(*) from t group by g)")
+	is.Error(t, s4ql.ErrSubqueryRows, err)
+	is.Equal(t, "g INT, count(*) : 1 2; 2 2", rowsText(t, tx, "select g,count(*) from t group by g order by g"))
+	is.NotError(t, tx.Rollback())
+	is.Equal(t, "g INT, count(*) : 1 2; 2 1", rowsText(t, db, "select g,count(*) from t group by g order by g"))
+}
