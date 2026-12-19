@@ -472,21 +472,24 @@ func queryOf(s *stmt.Select) *Query {
 	return &Query{Root: &Project{Source: source, Star: s.Columns == nil, Columns: s.Columns}}
 }
 
-// aggregate of the query, or nil for a plain select.
-func (q *Query) aggregate() *Aggregate {
+// aggregate of the query, or nil for a plain select, and the number
+// of explicit ORDER BY terms.
+func (q *Query) aggregate() (*Aggregate, int) {
 	p, ok := q.Root.(*Project)
 	if !ok {
-		return nil
+		return nil, 0
 	}
 	n := p.Source
 	if l, ok := n.(*Limit); ok {
 		n = l.Source
 	}
+	var ordered int
 	if o, ok := n.(*Order); ok {
+		ordered = len(o.Columns)
 		n = o.Source
 	}
 	a, _ := n.(*Aggregate)
-	return a
+	return a, ordered
 }
 
 // collectAggregates gathers the distinct outermost [stmt.ExprAggregate] terms of results in the

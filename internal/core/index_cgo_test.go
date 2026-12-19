@@ -98,6 +98,33 @@ func scanBig(t *testing.T, s bigScanner) (n, looks int) {
 	return n, looks
 }
 
+func TestScanIndex_interruptBlockSort(t *testing.T) {
+	w := newWorld(t)
+	d := w.serve(t, "a", core.Options{})
+	transact(t, d, createWith(tableOf("t", 1, "k", "v")), createIndex("i", "t", 1), upsert("t", 0, 1))
+	tx, err := d.Begin(t.Context())
+	is.NotError(t, err)
+	defer func() { is.NotError(t, tx.Rollback(t.Context())) }()
+	// The first block has one row. Sorting the second takes more
+	// than the 10,000 instructions between progress callbacks.
+	for k := 1; k <= 2000; k++ {
+		is.NotError(t, tx.Upsert(t.Context(), "t", row(k, 0)))
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var stopped error
+	for row, err := range tx.ScanIndex(ctx, "t", core.IndexScan{Index: "i", ReverseTo: 1}) {
+		if err != nil {
+			stopped = err
+			break
+		}
+		is.Equal(t, int64(1), row[1].GetInteger())
+		cancel()
+	}
+	is.Error(t, context.Canceled, stopped)
+	is.Equal(t, int64(1), tx.RowsRead())
+}
+
 // TestScanIndex_interrupt ends the context of a scan with an order at points of SQLite's work, with
 // [ctxtest.EndAtErr]: within the sort of its first step, and within the count of the rows that it read
 // and did not give, where SQLite's progress handler looks at the context every 10,000 instructions.

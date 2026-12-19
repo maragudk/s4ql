@@ -608,7 +608,8 @@ type IndexScan struct {
 	// ReverseFrom and ReverseTo reverse just the key columns in the
 	// half-open interval [ReverseFrom, ReverseTo). The prefix stays
 	// forward, and so do rows tied on all the reversed columns. This
-	// cannot be combined with Backward or Order.
+	// interval must be nonempty unless both are zero, and cannot
+	// be combined with Backward or Order.
 	ReverseFrom, ReverseTo int
 	// Order, if it is not empty, makes the cache sort the rows of the scan: by the value of the first
 	// column of Order, and among rows that are equal in it by the next, each ascending, or descending
@@ -648,7 +649,7 @@ func (t *table) checkScan(key []KeyColumn, scan IndexScan, limit int) error {
 		}
 	}
 	if scan.ReverseFrom < 0 || scan.ReverseFrom > scan.ReverseTo || scan.ReverseTo > len(key) ||
-		scan.ReverseTo != 0 && (scan.Backward || len(scan.Order) != 0) {
+		scan.ReverseTo != 0 && (scan.ReverseFrom == scan.ReverseTo || scan.Backward || len(scan.Order) != 0) {
 		return invalidf("invalid reversed columns [%v,%v) of a scan of the table %q", scan.ReverseFrom, scan.ReverseTo, t.name)
 	}
 	if len(scan.Order) > len(t.columns) {
@@ -730,10 +731,10 @@ func (t *table) scanFrom(ix *index, scan IndexScan, bugs bugs) (from string, arg
 // prefix returns the end of a key prefix to enumerate separately, or
 // zero for a single scan. Reversing the middle of a key in one statement
 // makes SQLite sort every row tied on the forward prefix. Instead, visit
-// each distinct prefix forward and pin it for a backward scan of the
-// groups under it. Each sort then holds at most one group. For wide
-// keys, visit at most [maxOrderedTerms] columns at a time until the
-// remaining sort fits in one group or SQLite can match the order.
+// each distinct prefix forward and pin it before reversing the next
+// columns. SQLite then sorts only rows tied through the last reversed
+// column. For wide keys, visit at most [maxOrderedTerms] columns at a
+// time until SQLite can match the order or all reversed columns are pinned.
 func (scan IndexScan) prefix(width int) int {
 	start := len(scan.Equal)
 	if start < scan.ReverseFrom {
@@ -759,8 +760,8 @@ func (scan IndexScan) prefix(width int) int {
 // SQLite reads the index, so it sorts nothing: unless those columns are more than
 // [maxOrderedTerms], and it then reads the same rows and sorts them.
 //
-// With reversed groups it orders the unpinned grouping columns backward
-// and the rest of the key forward. Where [IndexScan.prefix] calls for a
+// With ReverseTo it reverses only the unpinned key columns in the
+// specified interval. Where [IndexScan.prefix] calls for a
 // separate scan of distinct prefixes, this gives that statement first.
 //
 // A scan with Order orders by the terms of [table.sortTerms] instead, which SQLite sorts by,
@@ -870,7 +871,7 @@ func (t *table) countSQL(ix *index, scan IndexScan, bugs bugs) (string, []any) {
 }
 
 // scanIndex reads the rows of the table by its index ix, or by its primary key if ix is nil, as
-// scan says, which [table.checkScan] has accepted, in the order of the key or its reverse. It adds
+// scan says, which [table.checkScan] has accepted, in the order of [IndexScan]. It adds
 // one to read, if that is not nil, for each row that the cache gives. A scan with Order has read
 // every row within its bounds when it gives its first row, and still adds one for each row that it
 // gives: [conn.unread] counts the rest. The statement is given back also when a panic or
@@ -878,7 +879,7 @@ func (t *table) countSQL(ix *index, scan IndexScan, bugs bugs) (string, []any) {
 // would hold its transaction's snapshot and locks, and the connection could not close.
 //
 // SQLite can stop the first step of the scan once ctx has ended, as [conn.step] says.
-// With reversed groups any step can start a sort, so each step can stop for ctx.
+// With reversed key columns any step can start a sort, so each step can stop for ctx.
 func (c *conn) scanIndex(ctx context.Context, t *table, ix *index, scan IndexScan, read *int64) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
 		sql, args, sorting, err := t.scanSQL(ix, scan, c.bugs)
@@ -1035,21 +1036,20 @@ func scanned(t *table, scan IndexScan, limit int, bugs bugs) (*index, error) {
 	return ix, t.checkScan(t.scanKey(ix, bugs), scan, limit)
 }
 
-// ScanIndex is [ReadTx.Scan] by an index of the table, or by its primary key, of the rows that scan
-// says, in the order of the key of the index, or its reverse: see [IndexScan]. The cache reads
-// exactly that index, and seeks the bounds in it, so the scan reads no more rows than are within
-// them: [ReadTx.RowsRead] counts them. For a key with more than 63 columns that the scan does not
-// pin, SQLite sorts the rows, and reads every row within the bounds before it gives the first, so a
-// loop over the sequence that stops early has still read them all. The sequence ends with an error
-// that wraps [ErrNoTable] if there is no such table, [ErrNoIndex] if the table has no such index,
-// [ErrInvalid] for a scan that pins more columns than the key has, for a bound after the last
-// column of the key or that is NULL, for a value that the column does not hold, and for a column
-// of Order that the table does not have, and [ErrTooBig] for a text or a blob that is longer than
-// SQLite takes.
+// ScanIndex is [ReadTx.Scan] by an index of the table, or by its primary key, in the order of
+// [IndexScan]. The cache seeks the bounds in that index. [ReadTx.RowsRead] counts the rows it
+// gives. For a plain scan with more than 63 unpinned key columns, SQLite sorts the rows and reads
+// every row within the bounds before it gives the first, even if the loop stops early.
+//
+// The sequence ends with an error that wraps [ErrNoTable] if there is no such table, [ErrNoIndex]
+// if the table has no such index, and [ErrTooBig] for a text or a blob longer than SQLite takes.
+// It wraps [ErrInvalid] for a scan that pins more columns than the key has, a bound after the last
+// column of the key or that is NULL, a value that the column does not hold, a column of Order that
+// the table does not have, or an invalid reversal of key columns.
 //
 // A scan with ReverseTo reverses the specified part of the key. It may
 // first visit distinct prefixes, then scan under each one, sorting the
-// rows tied on the reversed terms one group at a time.
+// rows tied through the last reversed column one block at a time.
 //
 // A scan with Order gives the same rows in the order of the columns of Order: see
 // [IndexScan.Order]. SQLite sorts them, in one sort of every row within the bounds, which it reads
@@ -1110,8 +1110,8 @@ func (r *ReadTx) ScanPlan(ctx context.Context, name string, scan IndexScan) (str
 // find them. The two are the same while SQLite seeks every bound of a scan, which the statement of
 // [table.scanSQL] is written for and which the tests check with SQLite's plan of it.
 //
-// For reversed groups it counts rows given by the scan, excluding distinct
-// prefixes and any rows SQLite read ahead to sort within a group.
+// With reversed key columns it counts rows given by the scan, excluding
+// distinct prefixes and any rows SQLite read ahead for a block sort.
 //
 // For a plain scan whose key has more than 63 columns that the scan does not pin, SQLite
 // sorts its rows, as [table.scanSQL] says, and reads every row within the bounds of the scan

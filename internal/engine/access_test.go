@@ -1156,7 +1156,7 @@ func planBlocks(s string) (string, [][2]string) {
 }
 
 func TestEngine_events_order(t *testing.T) {
-	t.Run("should report the order and drawn direction for groups and sorted rows, and omit the direction for ordinary rows in index order", func(t *testing.T) {
+	t.Run("should report a direction for partially ordered groups and sorted ordinary rows", func(t *testing.T) {
 		h := &events{}
 		i := newInstance(t, engine.Options{Logger: slog.New(h)})
 		for _, src := range []string{
@@ -1174,7 +1174,8 @@ func TestEngine_events_order(t *testing.T) {
 		}{
 			{src: "select a from t group by a", access: "index", index: "ta", order: "delivered", direction: true},
 			{src: "select a,k from t group by a,k order by a", access: "index", index: "ta", order: "delivered", direction: true},
-			{src: "select a from t group by a order by a", access: "index", index: "ta", order: "delivered", direction: true},
+			{src: "select a from t group by a order by a", access: "index", index: "ta", order: "delivered"},
+			{src: "select b as x from t group by b order by x", access: "full_scan", order: "sorted"},
 			{src: "select b from t group by b", access: "full_scan", order: "sorted", direction: true},
 			{src: "select k from t order by a desc, k desc limit 2", access: "index", index: "ta", order: "delivered"},
 			{src: "select k from t order by k", access: "full_scan", order: "delivered"},

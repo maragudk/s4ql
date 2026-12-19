@@ -1330,6 +1330,8 @@ func TestScanIndex_reverseGroups(t *testing.T) {
 		{core.IndexScan{Index: "i", ReverseTo: 2}, []string{"SCAN main.t USING INDEX i", "USE TEMP B-TREE FOR LAST TERM OF ORDER BY"}, "1 2 3 4 5"},
 		{core.IndexScan{Index: "cover", ReverseTo: 2}, []string{"SCAN main.t USING COVERING INDEX cover", "USE TEMP B-TREE FOR LAST 2 TERMS OF ORDER BY"}, "1 2 3 4 5"},
 		{core.IndexScan{Index: "i", ReverseFrom: 1, ReverseTo: 2}, []string{"SCAN main.t USING COVERING INDEX i"}, "4 5 1 2 3"},
+		{core.IndexScan{Index: "i", Lower: core.Bound{Value: row(0)[0]}, Upper: core.Bound{Value: row(1)[0]}, ReverseFrom: 1, ReverseTo: 2},
+			[]string{"SEARCH main.t USING COVERING INDEX i (c1>? AND c1<?)"}, "1 2 3"},
 		{core.IndexScan{Index: "i", Equal: row(1), ReverseFrom: 1, ReverseTo: 2}, []string{"SEARCH main.t USING INDEX i (c1=?)", "USE TEMP B-TREE FOR LAST TERM OF ORDER BY"}, "1 2 3"},
 		{core.IndexScan{Index: "i", ReverseTo: 1}, []string{"SCAN main.t USING INDEX i", "USE TEMP B-TREE FOR LAST 2 TERMS OF ORDER BY"}, "2 3 1 5 4"},
 	} {
@@ -1356,12 +1358,30 @@ func TestScanIndex_reverseGroups(t *testing.T) {
 		seek = sql
 	}
 	for _, scan := range []core.IndexScan{
-		{ReverseFrom: -1}, {ReverseFrom: 1}, {ReverseTo: 2},
+		{ReverseFrom: -1}, {ReverseFrom: 1}, {ReverseFrom: 1, ReverseTo: 1}, {ReverseTo: 2},
 		{ReverseTo: 1, Backward: true}, {ReverseTo: 1, Order: orderOf(1)},
 	} {
 		_, _, err := r.ScanPlan(t.Context(), "t", scan)
 		is.Error(t, core.ErrInvalid, err)
 	}
+}
+
+func TestScanIndex_blockSortLength(t *testing.T) {
+	w := newWorld(t)
+	d := w.serve(t, "a", core.Options{LengthLimit: 1000})
+	// SQLite stores the integral reals in one byte each in the table
+	// and eight each in the sort record. The backward index scan
+	// reads ahead to key 3 in the first step, so put the long record
+	// at key 2, the second row of the second block.
+	ct := typedTable("t", s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_REAL, s4qlpb.Type_TYPE_REAL)
+	transact(t, d, createWith(ct), createIndex("i", "t", 1),
+		upsert("t", 1, 2, "", 2.0, 3.0),
+		upsert("t", 2, 1, strings.Repeat("x", 980), 2.0, 3.0),
+		upsert("t", 3, 1, "", 2.0, 3.0))
+	r, err := startRead(t, d)
+	is.NotError(t, err)
+	defer func() { is.NotError(t, r.Close(t.Context())) }()
+	is.Equal(t, 3, len(scanBy(t, r, "t", core.IndexScan{Index: "i", ReverseTo: 1})))
 }
 
 func TestScanIndex(t *testing.T) {
@@ -1780,6 +1800,17 @@ func TestScanIndex(t *testing.T) {
 			rows = append(rows, row(values...))
 			steps = append(steps, upsert("wide", values...))
 		}
+		// Tie through the first 63 columns, all 64 index columns,
+		// and the first two primary-key columns in turn.
+		for _, changes := range [][3]int{{4, 0, 1}, {2, 0, 0}, {3, 0, 0}, {3, 1, 0}} {
+			values := make([]any, 70)
+			for i := range values {
+				values[i] = 0
+			}
+			values[0], values[2], values[69] = changes[0], changes[1], changes[2]
+			rows = append(rows, row(values...))
+			steps = append(steps, upsert("wide", values...))
+		}
 		positions := make([]any, 64)
 		for i := range positions {
 			positions[i] = 6 + i
@@ -1815,15 +1846,26 @@ func TestScanIndex(t *testing.T) {
 		}
 		// A wide key can still stream reversed groups by enumerating
 		// prefixes, even when the group key itself exceeds 63 terms.
-		for _, scan := range []core.IndexScan{
-			{Index: "wide_i", ReverseTo: 2},
-			{Index: "wide_i", ReverseTo: 64},
-			{Index: "wide_i", ReverseFrom: 64, ReverseTo: 66},
+		for _, tc := range []struct {
+			scan   core.IndexScan
+			pinned int
+			sort   string
+		}{
+			{core.IndexScan{Index: "wide_i", ReverseTo: 2}, 2, "USE TEMP B-TREE FOR ORDER BY"},
+			{core.IndexScan{Index: "wide_i", ReverseTo: 64}, 63, "USE TEMP B-TREE FOR LAST 6 TERMS OF ORDER BY"},
+			{core.IndexScan{Index: "wide_i", ReverseFrom: 64, ReverseTo: 66}, 64, "USE TEMP B-TREE FOR LAST 4 TERMS OF ORDER BY"},
 		} {
+			scan := tc.scan
 			sql, plan, err := r.ScanPlan(t.Context(), "wide", scan)
 			is.NotError(t, err)
 			is.EqualSlice(t, []string{wantPlan(wide, ci, scan)}, plan, sql)
 			is.EqualSlice(t, plainScan(t, plain, wide, ci, scan), scanBy(t, r, "wide", scan), sql)
+
+			// Pin the enumerated prefix to see how SQLite reads the rows under it.
+			scan.Equal = rows[0][6 : 6+tc.pinned]
+			sql, plan, err = r.ScanPlan(t.Context(), "wide", scan)
+			is.NotError(t, err)
+			is.EqualSlice(t, []string{wantPlan(wide, ci, scan), tc.sort}, plan, sql)
 		}
 		is.NotError(t, r.Close(t.Context()))
 	})

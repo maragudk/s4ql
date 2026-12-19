@@ -2450,6 +2450,15 @@ func TestEngine_groupByOrder(t *testing.T) {
 			}
 		}
 	}
+	// The bounds apply to g when enumerating prefixes. Applying them
+	// again to j under each prefix would lose the rows with j = 0.
+	d.i.e.SetPath(engine.Path{Index: "dg", Backward: true})
+	const ranged = "select g,j,count(*) from t where g >= 1 and g <= 1 group by g,j order by g desc"
+	got := d.i.query(ranged)
+	want := d.o.runAsWritten(t, ranged+",j desc")
+	is.Equal(t, "", want.err)
+	is.Equal(t, "", got.err)
+	is.EqualSlice(t, want.rows, got.rows)
 	// A forced primary-key scan can deliver any grouping order
 	// when the whole key is pinned, even one longer than the key.
 	d.i.e.SetPath(engine.Path{Primary: true, Backward: true})
@@ -2487,15 +2496,15 @@ func TestEngine_groupByDraw(t *testing.T) {
 			is.NotError(t, d.i.c.Rollback(t.Context()))
 		}
 	}
-	// The outer aggregate takes no draw. Its grouped scalar subquery
-	// must leave the entire seeded sequence for the next queries.
-	sequence := func(inner bool) []string {
+	// Neither a grouped scalar subquery nor a total group order
+	// should consume a draw from the seeded sequence.
+	sequence := func(before string) []string {
 		t.Helper()
 		d.i.e.SetSeed(3)
 		var first []string
 		for range 16 {
-			if inner {
-				got := d.i.query("select count(*) from t where k = (select max(k) from t group by g having count(*) > 1)")
+			if before != "" {
+				got := d.i.query(before)
 				is.Equal(t, "", got.err)
 			}
 			got := d.i.query(src)
@@ -2504,7 +2513,14 @@ func TestEngine_groupByDraw(t *testing.T) {
 		}
 		return first
 	}
-	is.EqualSlice(t, sequence(false), sequence(true))
+	base := sequence("")
+	for _, before := range []string{
+		"select count(*) from t where k = (select max(k) from t group by g having count(*) > 1)",
+		"select g from t group by g order by g",
+		"select g as x,i from t group by g,i order by i,x desc limit 1",
+	} {
+		is.EqualSlice(t, base, sequence(before), before)
+	}
 	// Forward reaches two groups before the division by zero in the third.
 	d.i.e.SetPath(engine.Path{Backward: true})
 	_, err := d.i.c.Query(t.Context(), "select k from t where k = (select 1 / (g - 3) from t group by g)")

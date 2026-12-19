@@ -165,10 +165,12 @@ func (e *Engine) reading(query bool) reading {
 	return how
 }
 
-// queryReading draws for groups just as for ordinary rows. A single
-// ungrouped aggregate always reads forward, even under a forced path.
+// queryReading draws for an aggregate only if ORDER BY omits grouping
+// columns. The statement pass accepts only distinct grouping columns
+// in each clause, resolving aliases, so equal counts mean a total order.
+// An ungrouped aggregate also reads forward without a draw.
 func (e *Engine) queryReading(q *Query) reading {
-	if a := q.aggregate(); a != nil && len(a.GroupBy) == 0 && !e.bugs.countBackward {
+	if a, ordered := q.aggregate(); a != nil && len(a.GroupBy) == ordered && !e.bugs.countBackward {
 		how := e.reading(false)
 		how.backward = false
 		return how
