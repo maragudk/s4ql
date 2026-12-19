@@ -4839,6 +4839,13 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"sumEmptyZero", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules [null]", `gives evaluation error ("s4ql: division by zero in / (at offset `}},
 		// The sign of zero reveals which tied value max kept.
 		{"maxLastReal", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order"}},
+		{"groupNull", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
+		{"groupNullTail", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
+		{"groupFoldText", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
+		{"groupTrimBlob", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
+		{"groupCarry", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
+		{"groupDropFirst", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
+		{"groupDropLast", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile.
@@ -4859,6 +4866,12 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			w := b.w
 			w.bugs = []string{bug}
 			scope := must[bug]
+			grouped := strings.HasPrefix(bug, "group")
+			if grouped {
+				// Key-only SELECTs need not name an aggregate. Every accepted
+				// symptom must identify the grouped statement that caused it.
+				scope = " group by "
+			}
 			// own is the number of seeds that find the bug by its own violation.
 			found, own, namedAgg, seeds := 0, 0, 0, uint64(0)
 			limit := max(limit, wider[bug])
@@ -4866,6 +4879,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 				seed := b.profile.Seed(k)
 				seeds++
 				if v := simulate(t, seed, w).violations(); len(v) > 0 {
+					if v := simulate(t, seed, b.w).violations(); len(v) > 0 {
+						t.Fatalf("seed %v finds something without the bug: %v\nreplay it with: %v", seed, v, replayCommand(seed, "-workload", b.replay))
+					}
 					matches := func(v string) bool {
 						return strings.Contains(v, scope) && slices.ContainsFunc(b.finds, func(f string) bool { return strings.Contains(v, f) })
 					}
@@ -4879,19 +4895,20 @@ func TestSimulation_plantedBugs(t *testing.T) {
 					if slices.ContainsFunc(v, func(v string) bool { return strings.Contains(v, scope) && strings.Contains(v, b.finds[0]) }) {
 						own++
 					}
-					if slices.ContainsFunc(v, func(v string) bool { return matches(v) && aggNameRe.MatchString(v) }) {
+					if slices.ContainsFunc(v, func(v string) bool { return matches(v) && (grouped || aggNameRe.MatchString(v)) }) {
 						namedAgg++
-					}
-					if v := simulate(t, seed, b.w).violations(); len(v) > 0 {
-						t.Fatalf("seed %v finds something without the bug: %v\nreplay it with: %v", seed, v, replayCommand(seed, "-workload", b.replay))
 					}
 				}
 			}
 			t.Logf("%v of %v seeds of the profile %v find the bug, %v of them by %q", found, seeds, b.profile.Name, own, b.finds[0])
 			is.True(t, own >= 2, fmt.Sprintf("the bug is found by %q too rarely", b.finds[0]))
 			if b.profile == stmttest.Aggregates {
-				t.Logf("%v detections name an aggregate", namedAgg)
-				is.True(t, namedAgg >= 2, fmt.Sprintf("the bug is found by fewer than two detections naming an aggregate (%v)", namedAgg))
+				what := "an aggregate"
+				if grouped {
+					what = "the grouping"
+				}
+				t.Logf("%v detections name %s", namedAgg, what)
+				is.True(t, namedAgg >= 2, fmt.Sprintf("the bug is found by fewer than two detections naming %s (%v)", what, namedAgg))
 			}
 		})
 	}

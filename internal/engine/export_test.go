@@ -489,6 +489,13 @@ var plantable = map[string]func(b *bugs){
 	"avgCountsNull":         func(b *bugs) { b.avgCountsNull = true },
 	"sumEmptyZero":          func(b *bugs) { b.sumEmptyZero = true },
 	"maxLastReal":           func(b *bugs) { b.maxLastReal = true },
+	"groupNull":             func(b *bugs) { b.groupNull = true },
+	"groupNullTail":         func(b *bugs) { b.groupNullTail = true },
+	"groupFoldText":         func(b *bugs) { b.groupFoldText = true },
+	"groupTrimBlob":         func(b *bugs) { b.groupTrimBlob = true },
+	"groupCarry":            func(b *bugs) { b.groupCarry = true },
+	"groupDropFirst":        func(b *bugs) { b.groupDropFirst = true },
+	"groupDropLast":         func(b *bugs) { b.groupDropLast = true },
 }
 
 // The names of the event and of its attributes, for the tests of the telemetry.

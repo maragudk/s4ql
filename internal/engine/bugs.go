@@ -352,6 +352,20 @@ type bugs struct {
 	sumEmptyZero bool
 	// maxLastReal takes the last of equal real maxima.
 	maxLastReal bool
+	// groupNull splits equal NULL keys.
+	groupNull bool
+	// groupNullTail splits equal NULLs after the first key column.
+	groupNullTail bool
+	// groupFoldText folds case in text keys.
+	groupFoldText bool
+	// groupTrimBlob ignores trailing zero bytes in blob keys.
+	groupTrimBlob bool
+	// groupCarry puts the last input of a group into the next.
+	groupCarry bool
+	// groupDropFirst skips the first group.
+	groupDropFirst bool
+	// groupDropLast omits the final flush.
+	groupDropLast bool
 }
 
 // ofText reports whether a bug is planted that needs the text of several statements that
@@ -718,5 +732,31 @@ func overwriteValue(dst, src *s4qlpb.Value, blobBuf *[]byte) {
 		dst.SetBlob(*blobBuf)
 	case s4qlpb.Value_Null_case:
 		dst.SetNull(&s4qlpb.Null{})
+	}
+}
+
+// advanceGroupKey gives each input the next row's key. At a boundary
+// this carries the last row's aggregate arguments into the next group.
+func advanceGroupKey(rows iter.Seq2[[]*s4qlpb.Value, error], group []int) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		var last []*s4qlpb.Value
+		for row, err := range rows {
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			if last != nil {
+				for _, col := range group {
+					last[col] = row[col]
+				}
+				if !yield(last, nil) {
+					return
+				}
+			}
+			last = slices.Clone(row)
+		}
+		if last != nil {
+			yield(last, nil)
+		}
 	}
 }

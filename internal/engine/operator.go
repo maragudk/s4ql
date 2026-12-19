@@ -304,6 +304,16 @@ func (r *resultList) aggregate(src source, bugs bugs) *aggregate {
 
 func (a *aggregate) sameGroup(key, row []*s4qlpb.Value) (bool, error) {
 	for i, pos := range a.group {
+		// The planted bugs compare NULLs as in a predicate, or normalize
+		// bytes before comparing keys that use binary collation.
+		switch {
+		case (a.bugs.groupNull || a.bugs.groupNullTail && i > 0) && key[i].HasNull():
+			return false, nil
+		case a.bugs.groupFoldText && key[i].HasText() && row[pos].HasText() && strings.EqualFold(key[i].GetText(), row[pos].GetText()):
+			continue
+		case a.bugs.groupTrimBlob && key[i].HasBlob() && row[pos].HasBlob() && bytes.Equal(bytes.TrimRight(key[i].GetBlob(), "\x00"), bytes.TrimRight(row[pos].GetBlob(), "\x00")):
+			continue
+		}
 		c, err := compareKey(key[i], row[pos])
 		if err != nil || c != 0 {
 			return false, err
@@ -364,6 +374,7 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 		var blobBufs [][]byte
 		var seenRows int64
 		var key []*s4qlpb.Value
+		skip := a.bugs.groupDropFirst && len(a.group) > 0
 		finish := func() bool {
 			if err := ctx.Err(); err != nil {
 				yield(nil, err)
@@ -371,6 +382,11 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 			}
 			if (a.bugs.countNoEmptyRow || len(a.group) > 0) && seenRows == 0 {
 				// The planted bug: no row over an empty input.
+				return true
+			}
+			if skip {
+				// The planted bug: lose the first completed group.
+				skip = false
 				return true
 			}
 			out := make([]*s4qlpb.Value, len(a.terms))
@@ -439,7 +455,12 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 			}
 			return yield(out, nil)
 		}
-		for row, err := range a.src.rows(ctx) {
+		rows := a.src.rows(ctx)
+		if a.bugs.groupCarry && len(a.group) > 0 {
+			// The planted bug: advance the key one input too soon.
+			rows = advanceGroupKey(rows, a.group)
+		}
+		for row, err := range rows {
 			if err != nil {
 				yield(nil, err)
 				return
@@ -598,6 +619,10 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 					}
 				}
 			}
+		}
+		if a.bugs.groupDropLast && len(a.group) > 0 {
+			// The planted bug: finish only when a new key arrives.
+			return
 		}
 		finish()
 	}
