@@ -1,0 +1,171 @@
+package engine_test
+
+import (
+	"fmt"
+	"math"
+	"slices"
+	"testing"
+
+	"maragu.dev/is"
+
+	"maragu.dev/s4ql/internal/engine"
+	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
+)
+
+func (p *pair) groupPlan(q *stmt.Select, args []any, path engine.Path) (stmttest.GroupPlan, []stmttest.TableColumn) {
+	t, o := p.t, p.o
+	t.Helper()
+	table, cols := o.columns(t, q.Table.Value)
+	_, ix := o.tableIndexes(t, table, cols)
+	var forced *stmttest.Access
+	switch {
+	case path.Full:
+		forced = &stmttest.Access{Full: true}
+	case path.Primary || path.Index != "" && slices.ContainsFunc(ix, func(i stmttest.TableIndex) bool { return i.Name == path.Index }):
+		if q.Where == nil {
+			forced = &stmttest.Access{Full: path.Primary, Index: path.Index}
+		} else {
+			a, ok := p.forcedAccess(&stmt.Select{Table: q.Table, Where: q.Where}, args, path)
+			is.True(t, ok)
+			forced = &a.Access
+		}
+	}
+	plan, err := stmttest.PlanGroups(q, args, cols, ix, forced, path.Sort)
+	is.NotError(t, err)
+	return plan, cols
+}
+
+// groupAccess checks the physical reversal separately from the rows it
+// produced. A backward draw may reverse only a slice of the index key.
+func groupAccess(plan stmttest.GroupPlan, a engine.Access, back bool) bool {
+	want := plan.Access
+	lo, hi := 0, 0
+	if want.Sorted {
+		if len(a.By) != len(plan.By) || a.Backward {
+			return false
+		}
+		for i, b := range plan.By {
+			if a.By[i].Position != b.Position || a.By[i].Descending != (b.Descending != (back && i >= plan.Explicit)) {
+				return false
+			}
+		}
+	} else if back && len(want.Pins) < len(plan.By) {
+		if plan.HasPrimary && plan.Explicit <= len(want.Pins) {
+			want.Backward = true
+		} else {
+			lo, hi = plan.Explicit, len(plan.By)
+		}
+	}
+	return want.Same(accessOf(a)) && a.ReverseFrom == lo && a.ReverseTo == hi
+}
+
+func (p *pair) grouped(c stmttest.Call, q *stmt.Select, args []any, a answer, other bool) string {
+	t := p.t
+	t.Helper()
+	path := p.i.e.ForcedPath()
+	plan, cols := p.groupPlan(q, args, path)
+	if c.Query && a.access == nil {
+		return "grouped query reported no access"
+	}
+	var reasons []string
+	for _, back := range []bool{false, true} {
+		if plan.Explicit == len(plan.By) {
+			if back {
+				continue
+			}
+		} else if path.Forward && back || path.Backward && !back {
+			continue
+		}
+		if a.access != nil && !groupAccess(plan, *a.access, back) {
+			reasons = append(reasons, fmt.Sprintf("backward %v: got access %+v, want %+v", back, *a.access, plan))
+			continue
+		}
+		result, err := plan.Groups(q, args, cols, back, math.MaxInt, p.walkQuery(nil))
+		is.NotError(t, err, c.Src)
+		var rows []string
+		for _, row := range result.Rows {
+			got := p.o.unlimited(t, row.SQL, row.Args...)
+			is.Equal(t, "", got.err, row.SQL)
+			is.Equal(t, 1, len(got.rows), row.SQL)
+			rows = append(rows, got.rows[0])
+		}
+		if f := result.Failure; f != nil {
+			failure := a
+			failure.before = nil
+			if !gaveListed(failure, *f) {
+				what := "by the rules of order the first failure is"
+				if f.Op == stmt.ExprAggregate {
+					what = "aggregate finalization requires"
+				}
+				reasons = append(reasons, fmt.Sprintf("backward %v: %s %v after %v, got %v after %v", back, what, f, rows, a.message, a.before))
+				continue
+			}
+			if c.Query && !slices.Equal(a.before, rows) {
+				reasons = append(reasons, fmt.Sprintf("backward %v: before %v got %v, and the rules, in their order, %v", back, f, a.before, rows))
+				continue
+			}
+		} else if a.err != "" || c.Query && !slices.Equal(rows, a.rows) {
+			reasons = append(reasons, fmt.Sprintf("backward %v: got %v (%v), and the rules, in their order, %v", back, a.rows, a.err, rows))
+			continue
+		}
+		if !other && result.Failure != nil && a.err == "1/1: integer overflow" {
+			p.aggOverflow = true
+		}
+		return p.listedColumns(c, a)
+	}
+	return fmt.Sprintf("no matching group order: %v", reasons)
+}
+
+func (p *pair) groupedScalar(s stmt.Statement, j int, q stmt.Select, args []any, other bool) ([]string, []stmttest.Failure, string, bool) {
+	p.t.Helper()
+	if !q.Limited() {
+		q.OrderBy = nil
+	}
+	e := p.i.e
+	if other {
+		e = p.other.e
+	}
+	plan, cols := p.groupPlan(&q, args, e.ForcedPath())
+	result, err := plan.Groups(&q, args, cols, false, 2, p.walkQuery(nil))
+	is.NotError(p.t, err)
+	if result.Failure != nil {
+		return nil, []stmttest.Failure{*result.Failure}, "final", false
+	}
+	switch len(result.Rows) {
+	case 0:
+		return []string{"null"}, nil, "", true
+	case 1:
+		row := result.Rows[0]
+		got := p.o.unlimited(p.t, row.SQL, row.Args...)
+		is.Equal(p.t, "", got.err, row.SQL)
+		is.Equal(p.t, 1, len(got.rows))
+		return []string{splitValues(p.t, got.rows[0])[0]}, nil, "", false
+	default:
+		return nil, []stmttest.Failure{stmttest.GroupCardinalityError(s, j)}, "", false
+	}
+}
+
+func TestPair_groups(t *testing.T) {
+	t.Run("should compare rows before the first error in each direction", func(t *testing.T) {
+		p := newPair(t, newInstance(t, engine.Options{}), tally{})
+		for _, src := range []string{"create table t(k int primary key,g int,v int) strict, without rowid", "create index ix on t(g desc)", "insert into t values(1,1,1)", "insert into t values(2,2,0)"} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
+		}
+		for _, back := range []bool{false, true} {
+			p.i.e.SetPath(engine.Path{Backward: back, Forward: !back})
+			for _, src := range []string{"select g,count(*) from t group by g", "select g,count(*) from t group by g having 1 / min(v) > 0", "select k from t where k=(select max(k) from t group by g)"} {
+				c := stmttest.Call{Src: src, Query: true, Supported: true}
+				is.Equal(t, "", p.step(c), src)
+				s, err := stmt.Check(src)
+				is.NotError(t, err)
+				wrong := p.last
+				wrong.rows, wrong.before = []string{"wrong"}, []string{"wrong"}
+				if wrong.eval != nil {
+					wrong.eval = nil
+				}
+				is.True(t, p.listedOutcome(c, s, nil, wrong, nil, false) != "", src)
+			}
+		}
+	})
+}

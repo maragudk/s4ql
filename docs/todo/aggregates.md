@@ -110,9 +110,13 @@ Built on 2026-12-18. For example, `select g, sum(i) from t group by g having cou
 - **Scalar subqueries.** A grouped subquery gives NULL for no result row, the value for one, and [`ErrSubqueryRows` at the second](subquery-rows.md), where SQLite takes the first. Without a limit, the subquery ignores the requested order when choosing the scan. A total `order by` with `limit 1` chooses one group.
 - **Generated checks.** Removing `select count(*) from t group by g` and `select count(*) from t having count(*) > 0` from `stmttest.AggregateRefused` changes only the `aggregates` digest, from `fd771a4144a756fe` to `cb7c4d272570bd48`. The planted bug `aggExprFromFirst` runs only without `group by`, since it stores the first row's aggregate values where a grouped query stores its key. Generating grouped queries and planting bugs in the simulation follow separately.
 
-## Open
+### Step 5: Generated checks of grouping (2026-12-19)
 
-- **The oracles' refusal for a `select` with a correlated aggregate subquery and a wide one (found by the review of #348, 2026-12-18).** A probe of 9,360 statements of two or three conditions in every order found 278 `select` statements, and no write, where `prepareRefusals` (`internal/engine/selectlist_test.go`) and `listedPrepare` (drivercheck) predict another refusal than the engine gives or none: a correlated result beside a wide `select *` subquery (`select x from t where x=(select sum(x+y) from u where avg(y)>0) and x=(select * from v)`: the engine refuses `correlated subquery`, the oracle predicts nothing), a correlated subquery or EXISTS with a local misuse and a wide star, and two aliased-aggregate misuses with a wide star (the engine gives SQLite's `row value misused`, the oracle predicts `competing`). The same statements fail the same way on `main` before #348. None is a wrong answer, and the generator does not write them yet. To fix with the next change of the oracles, beside the comments on `prepareRefusals` and `listedPrepare`, which still say that a name refusal comes before `misuse of aggregate`, while on a write the competing refusal wins unless the subquery's result is correlated.
+The aggregates profile groups rows by columns of every class and filters groups with HAVING. The checks rank the groups in SQLite and feed each group to SQLite separately in forward input order. They compare every row before an error. A grouped scalar stops at its second passing group.
+
+For a SELECT a wide scalar stops name resolution before deferred refusals or competing errors. An earlier correlated aggregate result can fail as soon as its WHERE reaches an aggregate. For a write, competing subquery errors precede deferred name refusals.
+
+## Open
 
 - **Comparisons between values.** Should `where` allow a comparison in which neither side names a column of the outer statement? Today `where (select count(*) from u) > 0` is refused as `value compared with a value`.
 

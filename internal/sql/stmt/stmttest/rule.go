@@ -1598,7 +1598,7 @@ func ChosenAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, a
 			return Access{}, false
 		}
 	}
-	ordered := s.OrderBy != nil
+	ordered := s.OrderBy != nil || len(s.GroupBy) > 0
 	type term struct {
 		position int
 		op       stmt.Operator
@@ -1672,6 +1672,9 @@ func ChosenAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, a
 	// delivers reports whether a scan by the key, whose columns hold the positions in the directions
 	// of descending, gives the rows in the order of the ORDER BY, and whether it gives them backward.
 	delivers := func(key []int, descending []bool) (delivered, backward bool) {
+		if len(s.GroupBy) > 0 {
+			return deliversGroups(columns, s, key, descending), false
+		}
 		var restKey []int
 		var restDescending []bool
 		for i, position := range key {
@@ -1967,6 +1970,12 @@ func OrderRule(s stmt.Statement, columnsOf func(name string) (string, []TableCol
 // orderRuleOf the select q with a LIMIT, of the table of the name and the columns: its refusal by
 // [OrderRule], or "".
 func orderRuleOf(name string, columns []TableColumn, q *stmt.Select) string {
+	if len(q.GroupBy) > 0 {
+		if len(q.OrderBy) < len(q.GroupBy) {
+			return fmt.Sprintf("s4ql: not supported: LIMIT without ORDER BY on every GROUP BY column (at offset %v)", q.Limit.Span.Start)
+		}
+		return ""
+	}
 	var key []string
 	total := true
 	for position, c := range columns {
@@ -2026,5 +2035,5 @@ func OrderedName(q *stmt.Select, o stmt.OrderColumn) stmt.Name {
 
 // OrderRefusal reports whether message is of a kind of refusal that [OrderRule] gives.
 func OrderRefusal(message string) bool {
-	return strings.HasPrefix(message, "s4ql: not supported: LIMIT without ORDER BY; ") || strings.HasPrefix(message, "s4ql: not supported: LIMIT under an ORDER BY that can tie; ")
+	return strings.HasPrefix(message, "s4ql: not supported: LIMIT without ORDER BY on every GROUP BY column (at offset ") || strings.HasPrefix(message, "s4ql: not supported: LIMIT without ORDER BY; ") || strings.HasPrefix(message, "s4ql: not supported: LIMIT under an ORDER BY that can tie; ")
 }

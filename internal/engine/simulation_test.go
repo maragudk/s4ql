@@ -3227,7 +3227,7 @@ func (r *run) listedInfo(o *oracle, a *attempt, s stmt.Statement, readOnly bool)
 	if why := p.listedOutcome(c, s, args, a.answer, r.computed(a), false); why != "" {
 		return fmt.Sprintf("with the arguments %#v, on an engine that reads by %v, gives %v (%q), and %v", args, r.way(a), a.answer, a.answer.message, why), false, false, false
 	}
-	if sel, ok := s.(*stmt.Select); ok && sel.HasAggregate() && a.state == succeeded && a.query && len(a.answer.rows) == 1 {
+	if sel, ok := s.(*stmt.Select); ok && len(sel.GroupBy) == 0 && sel.HasAggregate() && a.state == succeeded && a.query && len(a.answer.rows) == 1 {
 		if _, hasCountStar, _, _, _ := stmttest.AggregateCalls(sel.Results); hasCountStar {
 			table, _ := o.columns(r.t, sel.Table.Value)
 			if totalAns := o.unlimited(r.t, "select count(*) from "+stmttest.Quote(table)); totalAns.err == "" && len(totalAns.rows) == 1 {

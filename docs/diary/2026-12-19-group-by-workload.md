@@ -43,3 +43,47 @@ Check the ordered inputs, signed zero, and changes of cardinality after deletes.
 ### Future work
 
 Model the access, each group's answer, and preparation errors. Count only compared results.
+
+## Step 2: Compare ordered groups and prepare errors
+
+**Author:** group-by-workload
+
+### Prompt Context
+
+**Verbatim prompt:** “No new excuse and no tolerance.”
+
+**Interpretation:** Predict one exact outcome per possible direction of a scan.
+
+**Inferred intent:** Check the rows before a failure as closely as a successful result.
+
+### What I did
+
+In /internal/sql/stmt/stmttest/groups.go I used SQLite's dense_rank to enumerate groups and an ordered input with LIMIT -1 per rank. I checked constants first, grouping terms before aggregation, and aggregate terms afterwards. I fitted grouping keys in /internal/sql/stmt/stmttest/rule.go and checked reversal bounds in /internal/engine/groups_test.go. The driver compares scans alongside rows. Both checks now stop a SELECT name walk at a wide scalar and retain any earlier refusal of a correlated aggregate result.
+
+### Why
+
+SQLite may choose a different index or sort, and a single failing result can hide its earlier rows. A scalar must stop at its second passing group.
+
+### What worked
+
+The prepare tests in both packages passed the combinations of wide, correlated, and misused aggregate subqueries. The quick differential, transaction, and simulation runs passed. The driver probe of 360 aggregate seeds passed.
+
+### What didn't work
+
+`go test ./internal/engine -run '^TestPair_selectList$/should_check_competing'` first gave `operation not permitted` for the Go cache and then `the engine gives not supported (s4ql: not supported: correlated subquery (at offset 36)), and SQLite 1/1: row value misused`. The latter was the recorded oracle gap. The quick run of `go test -count=1 -short -run '^(TestConn_differential|TestDifferential|TestSimulation)$' ./internal/engine/` gave `the plan reads "a scan to an upper bound, sorted", and the rule "a scan to an upper bound"` when an ordinary WHERE check ran on the grouped result. Grouped queries now check the full access in their own comparison.
+
+### What I learned
+
+The simulation checked overflow twice. A focused probe gave `at commit 5 gives 1/1: integer overflow, and in SQLite columns "g INT, sum(i) ", rows ["1,9223372036854775807" "2,3"]`. The ordered SQLite input had already overflowed. Running the text again left the order to SQLite. I set the existing flag for a checked overflow. `go test -count=1 -run '^TestSimulation$' -v ./internal/engine/ -replay 9600947 -workload hammer` passed.
+
+### What was tricky
+
+A reversed index scan, reversal within each prefix, and a reversed sort describe the same draw with different fields. The order of rows inside a group stays forward in all three.
+
+### What warrants review
+
+Check the matching of each access against the direction and the comparison of the rows before the first error. The original probe of 9,360 statements was unavailable. The regression matrix permutes a wide scalar with one or two conditions from six forms in both checks.
+
+### Future work
+
+Measure the reached kinds and require floors for them.

@@ -1627,6 +1627,11 @@ func correlatedAggregatePrepare(outer []TableColumn, s stmt.Statement, columnsOf
 		if c.Value.Subquery > 0 {
 			q := subs[c.Value.Subquery-1]
 			if !q.HasAggregate() {
+				if _, selecting := s.(*stmt.Select); selecting && q.Columns == nil && q.Results == nil {
+					if _, inner := columnsOf(q.Table.Value); len(inner) > 1 {
+						return false
+					}
+				}
 				if subqueryHasPrepareError(q, outer, outerAliases, columnsOf) {
 					return false
 				}

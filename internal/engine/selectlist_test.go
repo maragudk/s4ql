@@ -96,10 +96,14 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 	got, computed := run(i)
 	p.last = got
 	p.y.add(c.Src, got)
-	p.reachAggregate(c, s, got)
+	sel, _ := s.(*stmt.Select)
+	grouped := sel != nil && len(sel.GroupBy) > 0
+	if !grouped {
+		p.reachAggregate(c, s, got)
+	}
 	// The models of what a statement reaches know neither EXISTS nor the refusals of a select list,
 	// and [pair.listedOutcome] counts those.
-	if !hasExists(s) && len(listedRefusals(t, o, s, oracleArgs(c.Args))) == 0 {
+	if !grouped && !hasExists(s) && len(listedRefusals(t, o, s, oracleArgs(c.Args))) == 0 {
 		p.reach(c, got)
 	}
 	p.other.e.SetPath(engine.Path{})
@@ -118,9 +122,7 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 	if se := o.prepare(t, c.Src); se != nil || len(args) != s.Parameters() {
 		if se != nil && len(args) == s.Parameters() {
 			if refusals := prepareRefusals(t, o, s, args, p.readOnly, se.Message); len(refusals) > 0 {
-				// s4ql's refusals of a name of the WHERE (before a result-column name over the
-				// length limit or SQLite's aggregate misuse error) take precedence over SQLite's
-				// prepare error.
+				// Check the first refusal, including its offset.
 				for _, a := range []answer{got, all} {
 					if a.err != "not supported" || !slices.Contains(refusals, a.message) {
 						return fmt.Sprintf("%q with the arguments %#v: the engine gives %v (%v), and the rules %q", c.Src, args, a, a.message, refusals)
@@ -337,12 +339,10 @@ func listedRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any) []str
 	return stmttest.SelectListRefusals(name, columns, s, args, func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) })
 }
 
-// prepareRefusals gives the deliberate s4ql refusals that take precedence over SQLite's prepare
-// error message for the statement s on o: refusals of a name in WHERE (alias in WHERE or correlated
-// subquery, keeping the earliest offset as [engine] does) before SQLite's `string or blob too big`
-// of a result-column name or `misuse of aggregate: ...`, and competing subquery errors or a second
-// wide `*` subquery in WHERE before SQLite's `misuse of aggregate: ...`, `row value misused`, or
-// `sub-select returns ...`.
+// prepareRefusals checks the refusals that precede a SQLite prepare error.
+// A SELECT stops at a wide scalar before checking competing errors or
+// deferred names. A correlated aggregate result can fail earlier, at its
+// first WHERE aggregate. On writes competing errors precede deferred names.
 func prepareRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, readOnly bool, message string) []string {
 	t.Helper()
 	tooBigName := message == "string or blob too big"
@@ -351,7 +351,7 @@ func prepareRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, read
 	lookup := func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) }
 	_, isSelect := s.(*stmt.Select)
 	corrAggFilter := false
-	if !isSelect && wideErr || strings.HasPrefix(message, "misuse of aggregate function ") || strings.HasPrefix(message, "misuse of aliased aggregate ") || strings.HasPrefix(message, "no such column: ") {
+	if wideErr || strings.HasPrefix(message, "misuse of aggregate function ") || strings.HasPrefix(message, "misuse of aliased aggregate ") || strings.HasPrefix(message, "no such column: ") {
 		if table, _ := tableWhere(s); table.Raw != "" {
 			_, cols := o.columns(t, table.Value)
 			corrAggFilter = stmttest.CorrelatedAggregateFilter(cols, s, lookup) ||
@@ -371,7 +371,7 @@ func prepareRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, read
 			return named
 		}
 	}
-	if aggMisuse || wideErr {
+	if aggMisuse || !isSelect && wideErr {
 		if rule := stmttest.CompetingSubqueryRefusal(s, lookup); rule != "" {
 			return []string{rule}
 		}
@@ -386,8 +386,7 @@ func prepareRefusals(t testing.TB, o *oracle, s stmt.Statement, args []any, read
 
 // namedRefusals of refusals, as [listedRefusals] and [arithmeticRefusals] give them: the earliest
 // refusal of a name — an alias in the WHERE or a correlated name of a subquery, of EXISTS or scalar
-// — which s4ql gives after SQLite's errors of names and before SQLite's `string or blob too big` of
-// a name of a result column or `misuse of aggregate: ...`.
+// — where [prepareRefusals] gives it precedence.
 func namedRefusals(refusals []string) []string {
 	var best string
 	bestOff := -1
@@ -536,6 +535,9 @@ func (p *pair) listedOutcome(c stmttest.Call, s stmt.Statement, args []any, a an
 		defer func() { p.i = saved }()
 	}
 	if sel, ok := flat.(*stmt.Select); ok {
+		if len(sel.GroupBy) > 0 {
+			return p.grouped(c, sel, args, a, other)
+		}
 		if a.access != nil || c.Query || !sel.HasTable() {
 			return p.listedRows(c, s, sel, args, a, true, other, aggSubEmpty)
 		}
@@ -613,6 +615,9 @@ func (p *pair) subqueryOutcomes(c stmttest.Call, s stmt.Statement, j int, q stmt
 			} else if f != nil {
 				return nil, []stmttest.Failure{*f}, "", false
 			}
+		}
+		if len(q.GroupBy) > 0 {
+			return p.groupedScalar(s, j, q, args, other)
 		}
 		if q.HasAggregate() {
 			return p.aggregateSubqueryOutcome(c, j, q, args, other)
@@ -1524,6 +1529,29 @@ func TestPair_selectList(t *testing.T) {
 		p := newPair(t, newInstance(t, engine.Options{}), tally{})
 		for _, src := range []string{"create table t(x int primary key) strict, without rowid", "create table u(y int primary key) strict, without rowid", "create table v(a int primary key, b int) strict, without rowid"} {
 			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
+		}
+		wide := "x=(select * from v)"
+		terms := []string{
+			"x=(select sum(x+y) from u where avg(y)>0)",
+			"x=(select count(*) from u where sum(x)>0)",
+			"x=(select count(*) from u where sum(y)>0)",
+			"x=(select sum(y) as m from u where m>0)",
+			"exists (select x from u)",
+			"x=(select x from u)",
+		}
+		check := func(filter string) {
+			t.Helper()
+			src := "select x from t where " + filter
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true, Query: true}), src)
+		}
+		for _, left := range terms {
+			check(left + " and " + wide)
+			check(wide + " and " + left)
+			for _, right := range terms {
+				check(left + " and " + right + " and " + wide)
+				check(left + " and " + wide + " and " + right)
+				check(wide + " and " + left + " and " + right)
+			}
 		}
 		for _, head := range []string{"update t set x=1", "delete from t"} {
 			wide := "x=(select * from v)"
