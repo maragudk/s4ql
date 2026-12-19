@@ -16,6 +16,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -7953,27 +7954,58 @@ func TestGenerated(t *testing.T) {
 	runs := map[string]map[string]int{}
 	var names []string
 	for _, p := range stmttest.Profiles {
-		y := tally{}
-		runs[p.Name], names = y, append(names, p.Name)
-		n := generatedOf(p)
-		for k := range n {
+		runs[p.Name], names = tally{}, append(names, p.Name)
+	}
+	// Each sequence runs on a pair of its own and draws from its own seed, so the sequences run in
+	// parallel subtests, named by the profile and the number of the sequence in it, such as
+	// aggregates-17, which -run TestGenerated/sequences/aggregates-17 runs alone. Each counts in a
+	// tally of its own, which is added to that of its profile when it ends; the totals and the checks
+	// below wait for every sequence, so they see the same counts as one sequence after another would.
+	var mu sync.Mutex
+	sequence := func(t *testing.T, p *stmttest.Profile, k uint64, counted bool) {
+		t.Run(fmt.Sprint(p.Name, "-", k), func(t *testing.T) {
+			t.Parallel()
+			var y tally
+			if counted {
+				y = tally{}
+			}
 			generated(t, w, p.Seed(k), length, y)
+			mu.Lock()
+			defer mu.Unlock()
+			for kind, count := range y {
+				runs[p.Name][kind] += count
+			}
+		})
+	}
+	t.Run("sequences", func(t *testing.T) {
+		for _, p := range stmttest.Profiles {
+			for k := range generatedOf(p) {
+				sequence(t, p, k, true)
+			}
 		}
-		t.Logf("%v, %v sequences of at least %v texts: %v", p.Name, n, length, y)
+		// An update whose SET fails with an evaluation error on a row after it changed another is rare
+		// in the profile of arithmetic: about 15 sequences in 1,000 write one outside a transaction and
+		// 7 in one, the first at the 202nd and the 233rd. The 400 first sequences hold 4 and 3, so the
+		// profile runs up to 400, and [pair.compareChanged] reads each table back. The sequences after
+		// those of [generatedOf] are compared as every other, and not counted: s4ql draws the
+		// directions of its scans from its host, a statement with arithmetic fails on a row or not by
+		// which rows a scan meets first, and the rest of its sequence then differs, its calls and its
+		// tables, so that the counts of 400 sequences, the excuses among them, differ by a few between
+		// two runs.
+		for k := generatedOf(stmttest.Arithmetic); k < 400; k++ {
+			sequence(t, stmttest.Arithmetic, k, false)
+		}
+	})
+	if t.Failed() {
+		// A sequence failed, so the counts are short, and their checks would only add to the noise.
+		return
+	}
+	for _, p := range stmttest.Profiles {
+		y := runs[p.Name]
+		t.Logf("%v, %v sequences of at least %v texts: %v", p.Name, generatedOf(p), length, y)
 		for kind, count := range y {
 			total[kind] += count
 		}
-	}
-	// An update whose SET fails with an evaluation error on a row after it changed another is rare in
-	// the profile of arithmetic: about 15 sequences in 1,000 write one outside a transaction and 7 in
-	// one, the first at the 202nd and the 233rd. The 400 first sequences hold 4 and 3, so the profile
-	// runs up to 400, and [pair.compareChanged] reads each table back. The sequences after those of
-	// [generatedOf] are compared as every other, and not counted: s4ql draws the directions of its
-	// scans from its host, a statement with arithmetic fails on a row or not by which rows a scan meets
-	// first, and the rest of its sequence then differs, its calls and its tables, so that the counts
-	// of 400 sequences, the excuses among them, differ by a few between two runs.
-	for k := generatedOf(stmttest.Arithmetic); k < 400; k++ {
-		generated(t, w, stmttest.Arithmetic.Seed(k), length, nil)
 	}
 	t.Logf("%v calls ran in SQLite, and were compared with it", total[comparedWithSQLite])
 	// On the one sequence of all areas, before the profiles, 250 sequences ran 8,487 calls in SQLite.
