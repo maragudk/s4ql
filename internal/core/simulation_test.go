@@ -163,6 +163,8 @@ type workload struct {
 	// build of SQLite without the PRAGMA, as [pageCachePragma] says, draws the same nodes and keeps
 	// their page cache.
 	smallCaches bool
+	// prefixes aims index scans at a forward prefix with a reversed suffix.
+	prefixes, boundPrefix bool
 }
 
 // liveness is how long after the end of the workload some instance must serve. The store is calm
@@ -956,6 +958,20 @@ func (r *run) statement(ctx context.Context, n *node, tx *core.Tx, m *mtx) error
 			// A scan by one of the indexes of the table, or by its primary key, with pins and bounds
 			// or without, in either direction.
 			ci, scan := randomScan(h, t)
+			if r.w.prefixes {
+				// Pin each distinct first column and reverse the second.
+				// Bound the first by an existing value so the range is nonempty.
+				if key := t.keyOf(ci); len(key) >= 2 && len(t.rows) > 0 {
+					scan = core.IndexScan{Index: ci.GetIndex(), ReverseFrom: 1, ReverseTo: 2}
+					if r.w.boundPrefix {
+						rows := t.sorted()
+						v := rows[intn(h, len(rows))][key[0].position]
+						if !isNull(v) {
+							scan.Lower.Value, scan.Upper.Value = v, v
+						}
+					}
+				}
+			}
 			var got []string
 			faults := n.faults()
 			for values, err := range tx.ScanIndex(ctx, name, scan) {

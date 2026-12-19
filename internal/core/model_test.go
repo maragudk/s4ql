@@ -74,18 +74,19 @@ func (t *mtable) keyOf(ci *s4qlpb.CreateIndex) []mkeyColumn {
 }
 
 // sortedBy gives the rows of the table in the order of the key of its index ci, or of its primary
-// key if ci is nil, or in the reverse of it, with NULL before every other value of a column: see
+// key if ci is nil, turning the columns requested by scan. For the forward order see
 // [mtable.keyOf].
-func (t *mtable) sortedBy(ci *s4qlpb.CreateIndex, backward bool) [][]*s4qlpb.Value {
+func (t *mtable) sortedBy(ci *s4qlpb.CreateIndex, scan core.IndexScan) [][]*s4qlpb.Value {
 	key := t.keyOf(ci)
 	rows := make([][]*s4qlpb.Value, 0, len(t.rows))
 	for _, row := range t.rows {
 		rows = append(rows, row)
 	}
 	slices.SortFunc(rows, func(a, b []*s4qlpb.Value) int {
-		for _, c := range key {
+		for i, c := range key {
 			d := compareValues(a[c.position], b[c.position])
-			if c.descending != backward {
+			reversed := scan.Backward || scan.ReverseFrom <= i && i < scan.ReverseTo
+			if c.descending != reversed {
 				d = -d
 			}
 			if d != 0 {
@@ -118,7 +119,7 @@ func (t *mtable) scanned(ci *s4qlpb.CreateIndex, scan core.IndexScan) [][]*s4qlp
 		return d > 0 || d == 0 && !b.Open
 	}
 	var rows [][]*s4qlpb.Value
-	for _, row := range t.sortedBy(ci, scan.Backward) {
+	for _, row := range t.sortedBy(ci, scan) {
 		matches := true
 		for i, v := range scan.Equal {
 			matches = matches && compareValues(row[key[i].position], v) == 0

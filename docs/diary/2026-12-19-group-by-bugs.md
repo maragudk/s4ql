@@ -51,3 +51,9 @@ Before planting the comparisons, `S4QL_ENGINE_SIM_SEEDS=2 go test -count=1 -time
 ### Direction
 
 The six new scan faults passed at CI size in 7.22 seconds. The check compares a backward draw with the actual access even for a result whose projected columns hide the reversal. The pinned case needed 19 seeds. The cases distinguish a sorted scan, a varying explicit prefix, and a prefix already fixed by equality.
+
+### Prefix scans in the core
+
+The core simulation drew only whole-key reversals. I gave the two new cases a workload of their own and taught the independent sort in `/internal/core/model_test.go` to reverse an interval. An unbounded scan exercises a skipped prefix. A closed range on the first column exercises the bounds that must be cleared before seeking the next column. Numbering from zero, indices 37 and 38 run in browser shards 2 and 3. Neither needs the page-cache pragma.
+
+`S4QL_SIM_SEEDS=1000 go test -count=1 -timeout 150m -v -run '^TestSimulation_plantedBugs$/^should_find_a_grouped_scan' ./internal/core/` passed in 81.651 seconds. The bounded scan failed in 718 seeds, the skipped prefix in 756, and neither control in any of 1,000 seeds.

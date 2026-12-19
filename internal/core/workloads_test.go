@@ -1559,6 +1559,24 @@ var plantedBugs = []plantedBug{
 		}), "ignoreRollbackOpen")),
 		symptoms: []string{"no instance serves"},
 	},
+	{
+		bug:      "prefixBounds",
+		name:     "a grouped scan that keeps the bounds after pinning a distinct prefix",
+		workload: plant(prefixWorkload(true), "prefixBounds"),
+		symptoms: []string{"closed backward false reverse [1,2), as "},
+	},
+	{
+		bug:      "prefixSkip",
+		name:     "a grouped scan that skips a distinct prefix",
+		workload: plant(prefixWorkload(false), "prefixSkip"),
+		symptoms: []string{"lower none upper none backward false reverse [1,2), as "},
+	},
+}
+
+func prefixWorkload(bound bool) workload {
+	w := calm(singleWorkload)
+	w.prefixes, w.boundPrefix = true, bound
+	return w
 }
 
 // disking is [diskWorkload] whose disk fails only operations of the given kinds of

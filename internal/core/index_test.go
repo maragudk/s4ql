@@ -1310,7 +1310,11 @@ func describeScan(scan core.IndexScan) string {
 		}
 		return fmt.Sprint(text([]*s4qlpb.Value{b.Value}), map[bool]string{false: " closed", true: " open"}[b.Open])
 	}
-	return fmt.Sprintf("index %q equal [%v] lower %v upper %v backward %v", scan.Index, text(scan.Equal), bound(scan.Lower), bound(scan.Upper), scan.Backward)
+	desc := fmt.Sprintf("index %q equal [%v] lower %v upper %v backward %v", scan.Index, text(scan.Equal), bound(scan.Lower), bound(scan.Upper), scan.Backward)
+	if scan.ReverseTo != 0 {
+		desc += fmt.Sprintf(" reverse [%d,%d)", scan.ReverseFrom, scan.ReverseTo)
+	}
+	return desc
 }
 
 func TestScanIndex_reverseGroups(t *testing.T) {
