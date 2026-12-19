@@ -1051,7 +1051,7 @@ A select from one table can compute `count(*)`, `count(x)`, `min(x)`, `max(x)`, 
 - **Result.** The operator finishes each group's terms in order. Within a group an error in WHERE or an argument precedes `integer overflow` from `sum` or an evaluation error for a non-finite result. Over empty input without GROUP BY, either count gives 0 and the other aggregates give NULL. The finished row holds the term values followed by the grouping values in GROUP BY order. `expr.CheckGrouped` binds both HAVING and the select list to this row. The first false or NULL condition drops the group. For each surviving group, `resultRows` computes the select list once. A grouping column keeps its name and declared type. An expression takes its text as its name and has no declared type. An alias overrides either name.
 - **Direction and telemetry.** `Conn.query` and `Conn.queryIn` use `Engine.queryReading` to draw one direction for all grouping columns omitted from ORDER BY. If ORDER BY names every grouping column, the query takes no draw. Scalar subqueries and aggregates without GROUP BY also take no draw. A new index can change [the order of the inputs](../../docs/roadmap.md#order-of-rows-and-expressions) and thus the result. Cancelling the context stops the scan. The event records `statement.rows_read`, `statement.rows` (the number of result rows), `statement.access`, and, for an index, `statement.index`. For a grouped query it records any draw in `statement.direction` even when an index delivers the order. A direction forced by a test takes no draw.
 - **Misuse errors in `WHERE`, `SET`, and nested aggregates.** In a non-aggregate query, update, delete, or upsert, `resolver` records `misuse of aggregate function <Name>()` (code 1, extended code 1, offset of the function name) as a pending error matching SQLite's `resolveExprStep`. In an aggregate query, `resolver` runs with `allowAgg: true` on the outer select list (clearing `allowAgg` while walking an aggregate's argument so nested aggregates such as `min(count(*))` record `misuse of aggregate function <Name>()`) and on `WHERE` so all names resolve first (referencing an aggregate result alias inside an aggregate in `WHERE` gives `misuse of aliased aggregate <alias>`, code 1, extended code 1, offset -1; `alias in WHERE`, correlated subqueries, and result-column name length limits come next). Because the statement pass refuses any second outermost aggregate in `WHERE` as `second aggregate in WHERE`, `aggregateInFilter` finds at most one aggregate in `WHERE` and fails with SQLite's `misuse of aggregate: <Name>()`.
-- **Checks.** `aggregate_test.go` compares the results with SQLite in the same input order, including the bits of real values. The `aggregates` profile covers `count`, `min`, `max`, `sum`, and `avg` in `TestDifferential`, `TestConn_differential`, `TestSimulation`, and drivercheck's `TestGenerated`. The checks feed SQLite the passing rows in the engine's scan order through a subquery with `order by … limit -1`. They check each numeric aggregate for errors before evaluating the surrounding expression, then replay writes with the checked values. `TestSimulation_plantedBugs` checks that the simulation catches [22 faults](#results) in those aggregates and their subqueries.
+- **Checks.** `aggregate_test.go` compares the results with SQLite in the same input order, including the bits of real values. The `aggregates` profile covers `count`, `min`, `max`, `sum`, and `avg` in `TestDifferential`, `TestConn_differential`, `TestSimulation`, and drivercheck's `TestGenerated`. The checks feed SQLite the passing rows in the engine's scan order through a subquery with `order by … limit -1`. They check each numeric aggregate for errors before evaluating the surrounding expression, then replay writes with the checked values. `TestSimulation_plantedBugs` checks that the simulation catches [43 faults](#results) in aggregates, grouping, and scalar subqueries.
 - **Grouped queries.** For the [grouped workload](../sql/stmt/stmttest/README.md#grouped-queries), `TestDifferential`, `TestConn_differential`, and `TestSimulation` read the draw for each `Query` from the statement report through the test method `Rows.DrawnDirection`. They check the access against `stmttest.PlanGroups` in that direction or the direction the test forced. An access that reads at most one row needs no sort or reversal. The driver check reads `statement.direction` from the event for each call and compares the rows and scans in that order, stopping at the first result for `QueryRow`.
 - **Group results.** SQLite's `dense_rank()` numbers the groups in the expected order. The checks compare each group's result in turn, including every row before the first error. A grouped scalar stops at its second passing group, even when it selects only the key. The checks use that key's declared type when judging a comparison with the scalar.
 - **Partial orders.** Two result groups must tie on the explicit ORDER BY terms for a query to count toward [coverage](../../docs/todo/generated-workload.md#group-by-and-having-2026-12-19). The checks use the chosen access to distinguish a range, an equality pin, and both together. For example, `where j = ? group by j, g order by j desc` pins the only explicit term. The draw still decides the order of the groups on `g`.
@@ -1396,7 +1396,7 @@ The layers:
    A run also fails in these cases: a statement gives an error that the workload does not expect, as an internal error is; an instance stops; a close of an instance does not end within five minutes; a close of a connection fails; no instance runs a write within ten minutes after the store has calmed; a connection of a caller of a live instance has a read transaction left open after the workload; or a live instance does not run a query on each connection of its callers within ten minutes after that.
 
    `run.readsFree` makes the last two checks. Every connection of the callers of a live instance must run a query of a table that does not exist, which gives SQLite's `no such table` once the query has its read transaction. A connection whose read transaction was left open fails the query with `core.ErrReaderBusy`, and that is a violation at once: "… has a connection of a caller with a read transaction left open after the end of the workload". An instance that has not run the queries within ten minutes is a violation too: "… does not run a query on each connection of its callers ten minutes after the end of the workload". Only the instance that holds the lease can read, so each instance whose connections have all run their query is closed, which hands the lease to the next.
-4. **Planted bugs.** `TestSimulation_plantedBugs` plants each of 99 bugs in the engine. The default run tries up to 100 seeds of the profile and environment in the table below. It stops once two seeds have found the bug by its own violation. For the `aggregates` profile, two seeds must also report an accepted violation that names an aggregate call. The same seeds can meet both requirements.
+4. **Planted bugs.** `TestSimulation_plantedBugs` plants each of 120 bugs in the engine. The default run tries up to 100 seeds of the profile and environment in the table below. It stops once two seeds have found the bug by its own violation. For the 21 grouping bugs, every accepted violation must name a statement with `group by`. For the other 22 bugs of the `aggregates` profile, two seeds must also report an accepted violation that names an aggregate call. The same seeds can meet both requirements.
 
    Only `tiesForward` gets up to 200 seeds. It needs a backward scan and two rows that tie. `sumFinalOverflow` used to need 158 seeds to meet both requirements. With the [repeated setup of `totals`](../sql/stmt/stmttest/README.md#order-sensitive-sums), two of the first 18 seeds find it by its own violation and both name the aggregate.
 
@@ -1509,6 +1509,27 @@ The layers:
    | `avgCountsNull` | `avg` includes NULLs in the divisor when at least one value is non-NULL. | Hammer, `aggregates` |
    | `sumEmptyZero` | `sum` of a column over no rows gives zero of the column's type. | Hammer, `aggregates` |
    | `maxLastReal` | `max` keeps the last of equal real values, which can change the sign of zero. | Hammer, `aggregates` |
+   | `groupNull` | Two NULLs in a grouping column start separate groups. | Hammer, `aggregates` |
+   | `groupNullTail` | Two NULLs compare equal only in the first grouping column. | Hammer, `aggregates` |
+   | `groupFoldText` | The key comparison ignores case in text. | Hammer, `aggregates` |
+   | `groupTrimBlob` | The key comparison ignores trailing zero bytes in blobs. | Hammer, `aggregates` |
+   | `groupCarry` | The last input row of each group takes the next group's key. | Hammer, `aggregates` |
+   | `groupDropFirst` | The first group disappears when the engine finishes it. | Hammer, `aggregates` |
+   | `groupDropLast` | The scan ends without finishing the last group. | Hammer, `aggregates` |
+   | `groupReverseRows` | A backward scan reverses the rows within each group. | Hammer, `aggregates` |
+   | `groupIgnoreDraw` | The engine reports a backward draw but reads forward. | Hammer, `aggregates` |
+   | `groupReverseExplicit` | A backward draw reverses the explicit ORDER BY terms too. | Hammer, `aggregates` |
+   | `groupSortForward` | A sort for a partial ORDER BY ignores a backward draw. | Hammer, `aggregates` |
+   | `groupPrefixForward` | A scan leaves the groups under each distinct prefix in forward order on a backward draw. | Hammer, `aggregates` |
+   | `groupPinForward` | A scan ignores a backward draw when WHERE pins every explicit ORDER BY term. | Hammer, `aggregates` |
+   | `groupHavingLate` | A condition on a grouping column runs after an aggregate it should have skipped. | Hammer, `aggregates` |
+   | `groupHavingNull` | A HAVING condition that gives NULL passes. | Hammer, `aggregates` |
+   | `groupHavingZero` | LIMIT 0 evaluates a constant HAVING condition that divides by zero. | Hammer, `aggregates` |
+   | `groupLimitRejected` | A group that HAVING rejects counts toward LIMIT. | Hammer, `aggregates` |
+   | `groupErrorFirst` | An error in the next group hides the preceding result. | Hammer, `aggregates` |
+   | `groupScalarDraw` | A grouped scalar draws a direction, which can change its first error. | Hammer, `aggregates` |
+   | `groupScalarFirst` | A grouped scalar returns its first value even when a second group passes. | Hammer, `aggregates` |
+   | `groupScalarOutside` | A grouped scalar reads committed state and misses the transaction's own writes. | Hammer, `aggregates` |
 
    `constantsServeNothing` makes a comparison with an expression without a column serve no access, so that a statement reads more rows than the rules choose. Its rows and errors are SQLite's, so only `TestDifferential_plantedBugs` plants it, where `pair.checkAccess` finds it.
 
@@ -1830,28 +1851,49 @@ The planted bugs, each on the first 200 seeds of its profile, in its environment
 | `excludedNoDefault` | 82 of 1,000, 50 of them by its own violation, ", and in SQLite" | none, a bug of the defaults | 0 |
 | `randomOnce` | 180 of 1,000, each by its own violation, "which SQLite's result of its operator justifies it for no row" | none, a bug of `randomblob` | 0 |
 | `randomServes` | 270 of 1,000, each by its own violation, "which SQLite's result of its operator justifies it for no row" | none, a bug of `randomblob` | 0 |
-| `countBeforeFilter` | 749 of 1,000, 623 of them by its own violation, "and the rules, in their order" | none, a bug of `count(*)` | 0 |
-| `countDropLast` | 717 of 1,000, 672 of them by its own violation, "and the rules, in their order" | none, a bug of `count(*)` | 0 |
-| `countNoEmptyRow` | 979 of 1,000, 970 of them by its own violation, "and the rules, in their order" | none, a bug of `count(*)` | 0 |
-| `countOutsideTx` | 739 of 1,000, 324 of them by its own violation, "and the rules, in their order" | none, a bug of `count(*)` | 0 |
-| `countBackward` | 960 of 1,000, each by its own violation, "the engine ran an aggregate query backward" | none, a bug of `count(*)` | 0 |
-| `countArgCountsNull` | 363 of 1,000, 326 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
-| `minTakesNull` | 215 of 1,000, 132 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
-| `maxByLength` | 133 of 1,000, 47 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
-| `maxDropLast` | 599 of 1,000, 430 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
-| `aggNoCopyWinner` | 628 of 1,000, 294 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
-| `aggExprFromFirst` | 633 of 1,000, 561 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
-| `aggSubqueryOutsideTx` | 260 of 1,000, 157 of them by its own violation, "the engine computes " | none, a bug of aggregates | 0 |
-| `aggSubqueryOwnChanges` | 365 of 1,000, 203 of them by its own violation, "rows in SQLite, and its caller was told" | none, a bug of aggregates | 0 |
-| `aggSubqueryNullZero` | 379 of 1,000, each by its own violation, "the engine computes 0 for subquery " | none, a bug of aggregates | 0 |
+| `countBeforeFilter` | 745 of 1,000, 620 of them by its own violation, "and the rules, in their order" | none, a bug of `count(*)` | 0 |
+| `countDropLast` | 707 of 1,000, 662 of them by its own violation, "and the rules, in their order" | none, a bug of `count(*)` | 0 |
+| `countNoEmptyRow` | 973 of 1,000, 968 of them by its own violation, "and the rules, in their order" | none, a bug of `count(*)` | 0 |
+| `countOutsideTx` | 740 of 1,000, 311 of them by its own violation, "and the rules, in their order" | none, a bug of `count(*)` | 0 |
+| `countBackward` | 953 of 1,000, each by its own violation, "the engine ran an aggregate query backward" | none, a bug of `count(*)` | 0 |
+| `countArgCountsNull` | 357 of 1,000, 324 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
+| `minTakesNull` | 214 of 1,000, 132 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
+| `maxByLength` | 133 of 1,000, 46 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
+| `maxDropLast` | 612 of 1,000, 427 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
+| `aggNoCopyWinner` | 614 of 1,000, 282 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
+| `aggExprFromFirst` | 627 of 1,000, 547 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
+| `aggSubqueryOutsideTx` | 336 of 1,000, 256 of them by its own violation, "the engine computes " | none, a bug of aggregates | 0 |
+| `aggSubqueryOwnChanges` | 404 of 1,000, 241 of them by its own violation, "rows in SQLite, and its caller was told" | none, a bug of aggregates | 0 |
+| `aggSubqueryNullZero` | 462 of 1,000, each by its own violation, "the engine computes 0 for subquery " | none, a bug of aggregates | 0 |
 | `sumPlain` | 331 of 1,000, 326 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
-| `sumReverse` | 344 of 1,000, 293 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
-| `sumWrap` | 355 of 1,000, 337 of them by its own violation, "aggregate finalization requires 1/1: integer overflow" | none, a bug of aggregates | 0 |
-| `sumFinalOverflow` | 233 of 1,000, 229 of them by its own violation, "aggregate finalization requires 1/1: integer overflow" | none, a bug of aggregates | 0 |
-| `avgInteger` | 71 of 1,000, 63 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
-| `avgCountsNull` | 232 of 1,000, 224 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
-| `sumEmptyZero` | 611 of 1,000, 537 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
+| `sumReverse` | 349 of 1,000, 293 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
+| `sumWrap` | 359 of 1,000, 338 of them by its own violation, "aggregate finalization requires 1/1: integer overflow" | none, a bug of aggregates | 0 |
+| `sumFinalOverflow` | 252 of 1,000, 230 of them by its own violation, "aggregate finalization requires 1/1: integer overflow" | none, a bug of aggregates | 0 |
+| `avgInteger` | 69 of 1,000, 62 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
+| `avgCountsNull` | 229 of 1,000, 222 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
+| `sumEmptyZero` | 603 of 1,000, 524 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
 | `maxLastReal` | 326 of 1,000, each by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
+| `groupNull` | 142 of 1,000, 141 of them by its own violation, "and the rules, in their order," | none, a bug of grouping | 0 |
+| `groupNullTail` | 131 of 1,000, each by its own violation, "and the rules, in their order," | none, a bug of grouping | 0 |
+| `groupFoldText` | 73 of 1,000, 71 of them by its own violation, "and the rules, in their order," | none, a bug of grouping | 0 |
+| `groupCarry` | 163 of 1,000, 160 of them by its own violation, "and the rules, in their order," | none, a bug of grouping | 0 |
+| `groupTrimBlob` | 91 of 1,000, 88 of them by its own violation, "and the rules, in their order," | none, a bug of grouping | 0 |
+| `groupDropFirst` | 189 of 1,000, 165 of them by its own violation, "and the rules, in their order," | none, a bug of grouping | 0 |
+| `groupDropLast` | 184 of 1,000, 160 of them by its own violation, "and the rules, in their order," | none, a bug of grouping | 0 |
+| `groupReverseRows` | 127 of 1,000, each by its own violation, "reversed inputs within groups" | none, a bug of grouping | 0 |
+| `groupPinForward` | 53 of 1,000, each by its own violation, "forward suffix after pin" | none, a bug of grouping | 0 |
+| `groupReverseExplicit` | 166 of 1,000, each by its own violation, "reversed explicit order" | none, a bug of grouping | 0 |
+| `groupSortForward` | 143 of 1,000, each by its own violation, "forward suffix under sort" | none, a bug of grouping | 0 |
+| `groupPrefixForward` | 94 of 1,000, each by its own violation, "forward suffix under distinct prefix" | none, a bug of grouping | 0 |
+| `groupIgnoreDraw` | 175 of 1,000, 167 of them by its own violation, "ignored unordered draw" | none, a bug of grouping | 0 |
+| `groupHavingLate` | 58 of 1,000, each by its own violation, "(1/1: integer overflow), and the rules, in their order," | none, a bug of grouping | 0 |
+| `groupHavingNull` | 118 of 1,000, each by its own violation, "and the rules, in their order," | none, a bug of grouping | 0 |
+| `groupHavingZero` | 151 of 1,000, each by its own violation, "s4ql: division by zero in /" | none, a bug of grouping | 0 |
+| `groupLimitRejected` | 62 of 1,000, each by its own violation, "and the rules, in their order," | none, a bug of grouping | 0 |
+| `groupErrorFirst` | 96 of 1,000, 83 of them by its own violation, "before 1/1: integer overflow got" | none, a bug of grouping | 0 |
+| `groupScalarFirst` | 146 of 1,000, 144 of them by its own violation, "for subquery 1, and by the rules it fails, s4ql: subquery used as a value gave more than one row" | none, a bug of grouping | 0 |
+| `groupScalarDraw` | 46 of 1,000, each by its own violation, "by the rules subquery 1 fails first, 1/1: integer overflow" | none, a bug of grouping | 0 |
+| `groupScalarOutside` | 140 of 1,000, 116 of them by its own violation, "for subquery 1, and the rules [" | none, a bug of grouping | 0 |
 
 These counts are of 2026-11-21, those of the bugs of slice 14 of the review of their checks on 2026-11-23, with `S4QL_ENGINE_SIM_SEEDS=200`; those of the bugs of slice 15, of `firstOfSeveral`, and of arithmetic are of 2026-11-30, after a subquery fails at its second row and the generators aim its rows, those of the bugs of several statements of 2026-11-26, those of the bugs of upserts of 2026-12-03, those of the bugs of the select list of 2026-12-04, those of the defaults and of `randomblob` of 2026-12-08, and those of aggregates of 2026-12-19, with `S4QL_ENGINE_SIM_SEEDS=1000`. Each count includes every seed that found the bug by any accepted violation. The table also gives the count for the bug's own violation. The column "Before the profiles" has the counts of the same day on the first 200 seeds of the one sequence of every feature, with those by the bug's own violation in brackets where they are fewer, in the environment of today but for `pinByPlace`. On that sequence, each slice that added statements took turns and random numbers from the others and moved every count: `openBound` fell from 32 seeds with the updates and deletes of slice 8 to 11 with slice 12, and `keepOldKey` from 29 to 17. `TestDifferential_plantedBugs` finds `pinByPlace` in 21 of its 30 sequences and `unturnedBound` in 15, where 11 and 6 of 60 sequences found them. The counts are counted again when the generator of a profile changes.
 

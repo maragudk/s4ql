@@ -234,9 +234,11 @@ The rules for a local I/O failure were agreed with Markus on 2026-11-10, and the
 
 The reason for planted bugs is in [Conditions for keeping the design](../sim/README.md#conditions-for-keeping-the-design): a check can pass for the wrong reason.
 
-- **The tests plant wrong decisions in the real code.** `Options` has an unexported field, `bugs`. Each field of it switches on one wrong decision, at the one place where the right decision is made. Twenty-seven fields are for the simulation, and one is a data race for the race detector.
+- **The tests plant wrong decisions in the real code.** `Options` has an unexported field, `bugs`. Each field of it switches on one wrong decision, at the one place where the right decision is made. Thirty-nine fields are for the simulation, and one is a data race for the race detector.
 - **A program that uses the package cannot switch a bug on.** Only the package's own test files can set the field, through `export_test.go`.
 - **The cost is that the wrong branches are compiled into the package,** each behind a test of one boolean.
+
+`prefixWorkload` checks scans that visit each distinct value of the first key column forward and reverse the second column. The model sorts the rows directly in that order. With `prefixBounds`, the scan applies the closed bounds on the first column again to the second after pinning the first. With `prefixSkip`, an unbounded scan skips the first distinct value. Browser shards 2 and 3 run these checks, respectively.
 
 ## Events
 
@@ -432,6 +434,8 @@ The planted bugs, each over 1000 seeds. The control is the same workload without
 | A scan that swaps its bounds on a descending column (over 200 seeds, on 2026-11-20) | 33 | no control | 0 |
 | A scan by an index whose key lacks the primary-key columns (over 200 seeds, on 2026-11-20) | 29 | no control | 0 |
 | A read that compares its position with the second look alone (on 2026-11-26) | 977 | no control | 0 |
+| A scan that keeps the bounds after pinning a distinct prefix (on 2026-12-19) | 718 | no control | 0 |
+| A scan that skips the first distinct prefix (on 2026-12-19) | 756 | no control | 0 |
 
 - **Two controls found their bug in the first count, and were wrong, not the core.** The control of the lease counted from the answer had no slow answers, and found the bug in 1 of 1000 seeds: an instance also learns late of a swap whose answer a cut-off lost. It then had one instance. The control of the replay that commits early had no downloads that break off by themselves, and found the bug in 3 of 1000: content also breaks off when its client is cut off while replay renews the lease. It has no cut-offs and no outages now. Both were counted again.
 - **Two bugs have no control, because no workload without what they need can find them.** The controls of the lease counted from the answer and of "not committed" because the lease was lost had one instance, and so no takeover, which both bugs need. They found nothing in the table above, but they could not have found the bug either, so they showed only that the workload finds nothing else. They were removed on 2026-11-18: every seed that finds a bug runs again without it, which shows that for every bug.

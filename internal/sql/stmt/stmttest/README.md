@@ -112,6 +112,12 @@ The seed chooses the grouping columns and their order, WHERE and HAVING conditio
 
 The generator pairs an overflowing `sum(i)` with a query whose `having g is null` excludes the group before the sum. It draws comparisons such as `g > 2` and `s not in ('a', 'z')` alone or on either side of an aggregate condition. Other queries select just the key, order by its alias, combine it with an aggregate, or use a grouped scalar in a read or write.
 
+After the shuffle, `groupSequence` appends three checks in a fixed order.
+
+- With all rows present, `group by g having count(*) >= 5 order by g limit 1` skips the NULL group and returns the group of six. Counting the rejected group toward the limit gives no row.
+- In the scalar `select sum(i) from batches group by g`, the sum overflows in the second group, or the first with `where g is not null`. Reading backward reaches two singletons first, so the scalar fails for giving more than one row.
+- Each insert into `detail` adds a new largest key. A grouped scalar in a `select` or `delete` reads that key with `order by d desc limit 1`. After the third and fourth inserts, a separate `delete` also tests the error at the second group without a limit.
+
 `PlanGroups` uses the keys present at the time of the call. `GroupPlan.Groups` asks SQLite for one group at a time in [the order of the scan](../../../../docs/roadmap.md#order-of-rows-and-expressions). It distinguishes NULL from false in HAVING and uses a separate rank on `lower(s)` to detect two returned text groups that differ only in case. `GroupKinds` and `GroupScalarKinds` count the outcomes that the checks compare. After a checked empty result for LIMIT 0, `GroupLimitZero` verifies that the skipped constant HAVING would have failed.
 
 ### Each profile runs on seeds of its own

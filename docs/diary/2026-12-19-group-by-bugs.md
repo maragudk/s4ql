@@ -73,3 +73,25 @@ The two differential checks take only 48 and 60 calls, so the new tail runs in t
 `make lint` gave `internal/engine/results.go:730:62: QF1001: could apply De Morgan's law (staticcheck)`. I simplified the late predicate condition. The first run of the six shards used an invalid awk filter and stopped with `awk: bailing out at source line 1`. I corrected the filter before collecting counts.
 
 The first nightly sample of countOutsideTx gave `seed 7219 finds the bug by another violation`. I ran `go test -count=1 -run '^TestSimulation$' -v ./internal/engine/ -replay 7219 -workload hammer` with and without `-bug countOutsideTx`. Transaction 10 created falling on h, then statement 68 restricted h to 1e10 and k to at most 3. The committed reader could only bound k, missing the index that allowed the transaction to pin h. I added that specific access mismatch to the write transaction symptoms. The clean replay passed.
+
+### Scalar symptoms and shard placement
+
+I replayed each seed with `go test -count=1 -run '^TestSimulation$' -v ./internal/engine/ -replay SEED -workload hammer` with and without `-bug NAME`. All clean runs passed. With `countOutsideTx`, 27411 read a sorted table because transaction 4 had created rising. The clean reader visited 13 rows of rising. The three sum faults let the scalar reach a second group where the sum of MaxInt64, 1, and -1 should fail at the intermediate addition. This gave `s4ql: subquery used as a value gave more than one row (at offset 46)` instead of `1/1: integer overflow` in 2259, 20307, and 25299.
+
+In 1939 the scalar lost its only group (3) when either endpoint disappeared. In 21203 the split NULL group reduced the maximum from 11 to 10. Trimming a blob raised the maximum from 10 to 11 in 9139. The case fold in 18483 left just one group where the second should fail the scalar. In 5491 skipping the first group hid its overflowing sum. Each is a secondary symptom and the two own detections still have to name the grouping.
+
+`go test -count=1 -race -v -timeout 20m -run '^TestSimulation_plantedBugs$/^group' ./internal/engine/` passed. The 21 subtest times under load added 152.23, 165.49, and 144.54 seconds by index. The first would pass 15 minutes by 2.23 seconds against the 750 seconds in the brief. I swapped groupScalarDraw (47.98 seconds) with groupScalarFirst (15.80) in the list. That leaves 120.05, 197.67, and 144.54 seconds on the three shards. No workflow needs to change.
+
+### Keeping a row's values when it changes group
+
+The first version of groupCarry changed both the key and the argument when the scalar took max(d) and grouped by d. In seed 4371 it computed 3 where the maximum was 4. I kept the original input alongside the row supplying its key. The fault then had no effect on that statement. In 9779 the corrected fault moved a singleton into the next group. The scalar gave 4 where a second row should fail it. In 1875 groupScalarOutside saw no groups where the writer saw two. Both now accept this specific missed cardinality error as a secondary symptom.
+
+Three other replays explained secondary symptoms. In 26803 folding the text changed the maximum from 12 to 13. In 7827 groupScalarFirst gave 8 before the next sum could overflow. With sumFinalOverflow, the two-digit statement ID in 19187 moved the error at the second group from offset 46 to 45. Each clean replay passed. These cases leave the first symptom of every bug in place.
+
+### Results and final shard balance
+
+The 21 grouping bugs gave 2,548 detections naming GROUP BY. Every detecting seed passed clean. The premature limit rose from 1 to 62 own detections per 1,000 seeds, the scalar draw from 0 to 46, and the scalar outside its transaction from 7 to 116 (50 to 140 overall). All 22 earlier aggregate bugs also passed at 1,000 seeds. The counts and the first symptom of each are in the [engine results](../../internal/engine/README.md#results).
+
+The full race shard passed under load in 15 minutes 49.29 seconds, including the two Go test runs of 498.386 and 400.175 seconds. The command started before the first swap. I moved groupTrimBlob and groupPinForward off shard 1 as well, exchanging them with groupCarry and groupIgnoreDraw. This assigns 100.94, 205.42 and 155.90 seconds of the probe to the three shards. The same load would give the first shard about 14 minutes 58 seconds. The estimate against the brief's baseline is 14 minutes 11 seconds. For the six nightly shards, adding each new bug's measured local time to the last run on main gives a maximum of 6,072 seconds on the first shard. These are projections. The GitHub jobs have yet to run on this branch.
+
+The engine, core and SQL suites passed in 29 minutes 14 seconds. The SQLite cross-checks passed in 3 minutes 33 seconds. The clean engine ran 400 differential sequences per profile in 45 minutes 38 seconds and the simulation with 100 seeds in 1,024.771 seconds. Build, vet, lint, browser checks, 50 race repetitions of the focused tests and a final CI-size run of all 21 cases passed. No clean difference from SQLite came up. The lead runs the other two reviewers.
