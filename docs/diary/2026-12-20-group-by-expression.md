@@ -70,6 +70,8 @@ The final `go test -count=1 -overlay .group-by-expression/search.json -run '^(Te
 
 I ran `go test -count=1 -overlay .group-by-expression/$fault.json -run '^(TestEngine_groupExpression|TestGroupNumericKeys)' ./internal/engine` for seven temporary changes. TestEngine_groupExpressionOrder caught reversed arrival order, the last key in place of the first, the two signs of zero split, and a missing draw. TestGroupNumericKeys caught 1 and 1.0 split. TestEngine_groupExpressionErrors caught late HAVING and an error in a later key given after a row. None of the changes is in the tree.
 
+The full package suite passed in 10m41s, with the root and both S3 packages run separately under `-short`. The nightly sizes passed with 400 differential sequences per profile in 18m23s and 100 simulation seeds in 7m31s. These runs began before the review fixes. After the fixes I repeated the affected packages with `-short` (4m37s), the SQLite crosscheck (43s), and the focused tests under `-race -count=50` (37s). Build, vet, lint, and browser compilation passed again.
+
 ### What didn't work
 
 The first `go test -count=1 -run '^TestGroup(Probe|Search)$' -v ./internal/engine` got `real -0,20` instead of `real 0,20` with `order by n,a`. I corrected the choice of representative. The next comparison added the alias to a sort by the extremum, changing the sign in SQLite. Ordering ties by `+a` corrected the oracle.
