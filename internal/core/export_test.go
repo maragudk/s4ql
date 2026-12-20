@@ -301,3 +301,6 @@ const (
 
 // CacheVersion that this package makes.
 const CacheVersion = cacheVersion
+
+// SmallCache forces a spill with a few pages of data.
+func (s *ReadSpool) SmallCache() error { return s.c.Exec("pragma cache_size=8") }

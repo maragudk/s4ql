@@ -736,3 +736,8 @@ func CompileOptions() []string {
 		options = append(options, l.goString(o))
 	}
 }
+
+// OpenTempVFS opens an anonymous temporary database in browser memory.
+func OpenTempVFS(_ string, vfs string) (*Conn, error) {
+	return OpenVFS("", vfs)
+}

@@ -404,10 +404,6 @@ func Open(ctx context.Context, h host.Host, s store.Store, path, prefix string, 
 		return nil, openError(err)
 	}
 
-	if err := d.removeReadSpools(); err != nil {
-		return nil, openError(err)
-	}
-
 	// The task outlives the context of this call, and ends when the instance stops. Its work is
 	// not part of this call, so its context carries no span, also not a remote one: each unit of
 	// work of the task is in a trace of its own.

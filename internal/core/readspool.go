@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"google.golang.org/protobuf/proto"
@@ -26,7 +24,6 @@ type SpoolUsage struct {
 type ReadSpool struct {
 	usage       *SpoolUsage
 	d           *DB
-	path        string
 	c           *sqlite.Conn
 	put, next   *sqlite.Stmt
 	best, evict *sqlite.Stmt
@@ -40,28 +37,6 @@ type ReadSpool struct {
 // result row, under SQLite's limit of 2000 columns.
 const MaxSpoolKeys = 999
 
-func (d *DB) readPrefix() string {
-	return filepath.Base(d.path) + "-read-"
-}
-
-// removeReadSpools left by a crash. Only one instance owns a cache directory.
-func (d *DB) removeReadSpools() error {
-	entries, err := os.ReadDir(d.spoolDir())
-	if err != nil {
-		return err
-	}
-	for _, e := range entries {
-		suffix, ok := strings.CutPrefix(e.Name(), d.readPrefix())
-		if !ok || suffix == "" || strings.Trim(suffix, "0123456789") != "" || !e.Type().IsRegular() {
-			continue
-		}
-		if err := os.Remove(filepath.Join(d.spoolDir(), e.Name())); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // NewReadSpool opens a private file alongside the cache. Each true entry
 // orders the corresponding key descending. Equal keys keep insertion order.
 func (d *DB) NewReadSpool(ctx context.Context, descending []bool, usage *SpoolUsage) (*ReadSpool, error) {
@@ -71,7 +46,7 @@ func (d *DB) NewReadSpool(ctx context.Context, descending []bool, usage *SpoolUs
 	if err := d.Err(); err != nil {
 		return nil, err
 	}
-	f, err := os.CreateTemp(d.spoolDir(), d.readPrefix()+"*")
+	c, err := sqlite.OpenTempVFS(d.path, d.options.VFS)
 	if err != nil {
 		return nil, d.spoolError(ctx, err)
 	}
@@ -79,18 +54,8 @@ func (d *DB) NewReadSpool(ctx context.Context, descending []bool, usage *SpoolUs
 		usage = &SpoolUsage{}
 	}
 	usage.Used = true
-	s := &ReadSpool{usage: usage, d: d, path: f.Name(), keys: len(descending)}
-	info, err := os.Stat(d.path)
-	if err == nil {
-		err = f.Chmod(info.Mode().Perm())
-	}
-	if err = errors.Join(err, f.Close()); err == nil {
-		s.c, err = sqlite.OpenExistingVFS(s.path, d.options.VFS)
-	}
-	if err == nil {
-		err = s.setup(descending)
-	}
-	if err != nil {
+	s := &ReadSpool{usage: usage, d: d, c: c, keys: len(descending)}
+	if err := s.setup(descending); err != nil {
 		return nil, s.fail(ctx, err)
 	}
 	return s, nil
@@ -98,7 +63,7 @@ func (d *DB) NewReadSpool(ctx context.Context, descending []bool, usage *SpoolUs
 
 func (s *ReadSpool) setup(descending []bool) error {
 	// A failed statement discards the entire file. It never needs recovery.
-	for _, q := range []string{"pragma journal_mode = off", "pragma synchronous = off", "begin"} {
+	for _, q := range []string{"pragma journal_mode = off", "pragma synchronous = off", "pragma cache_size = -2000", "begin"} {
 		if err := s.c.Exec(q); err != nil {
 			return err
 		}
@@ -332,7 +297,7 @@ func (s *ReadSpool) fail(ctx context.Context, err error) error {
 
 // Close the connection and remove the file, also after a partial scan.
 func (s *ReadSpool) Close(ctx context.Context) error {
-	if s.path == "" {
+	if s.c == nil {
 		return nil
 	}
 	var err error
@@ -349,11 +314,8 @@ func (s *ReadSpool) Close(ctx context.Context) error {
 			err = errors.Join(err, st.Finalize())
 		}
 	}
-	if s.c != nil {
-		err = errors.Join(err, s.c.Close())
-	}
-	err = errors.Join(err, os.Remove(s.path))
-	s.path = ""
+	err = errors.Join(err, s.c.Close())
+	s.c = nil
 	if err != nil {
 		return s.d.spoolError(ctx, err)
 	}
