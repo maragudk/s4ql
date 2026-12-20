@@ -13,8 +13,8 @@ import (
 	"maragu.dev/s4ql/internal/sqlite"
 )
 
-// SpoolUsage counts the rows and logical bytes accepted across all
-// read spools of a statement, including its scalar subqueries.
+// SpoolUsage counts the rows and logical bytes retained across all
+// read spools sharing one budget. Eviction releases the charge for that row.
 type SpoolUsage struct {
 	Used        bool
 	Rows, Bytes int64
@@ -39,7 +39,7 @@ type ReadSpool struct {
 // result row, under SQLite's limit of 2000 columns.
 const MaxSpoolKeys = 999
 
-// NewReadSpool opens a private file alongside the cache. Each true entry
+// NewReadSpool opens a private temporary database beside the cache. Each true entry
 // orders the corresponding key descending. Equal keys keep insertion order.
 func (d *DB) NewReadSpool(ctx context.Context, descending []bool, usage *SpoolUsage) (*ReadSpool, error) {
 	if len(descending) > MaxSpoolKeys {
@@ -312,7 +312,7 @@ func (s *ReadSpool) fail(ctx context.Context, err error) error {
 	return err
 }
 
-// Close the connection and remove the file, also after a partial scan.
+// Close the connection, also after a partial scan.
 func (s *ReadSpool) Close(ctx context.Context) error {
 	if s.c == nil {
 		return nil
