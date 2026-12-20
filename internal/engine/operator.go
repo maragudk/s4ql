@@ -287,11 +287,12 @@ func (a *aggregate) passesHaving(conditions []*expr.Bound, row []*s4qlpb.Value) 
 // aggregate computes one row per nonempty group, or one row even over
 // empty input without GROUP BY. The group key follows the aggregate slots.
 type aggregate struct {
-	src    source
-	terms  []aggInput
-	group  []int
-	having havingConditions
-	where  *filter
+	src      source
+	terms    []aggInput
+	group    []int
+	extremum int // one-based min/max selecting the representative row, or zero
+	having   havingConditions
+	where    *filter
 	// bugs planted in the engine, for the tests of this package.
 	bugs bugs
 }
@@ -316,6 +317,19 @@ func (a *aggregate) sameGroup(key, row []*s4qlpb.Value) (bool, error) {
 		case a.bugs.groupFoldText && key[i].HasText() && row[pos].HasText() && strings.EqualFold(key[i].GetText(), row[pos].GetText()):
 			continue
 		case a.bugs.groupTrimBlob && key[i].HasBlob() && row[pos].HasBlob() && bytes.Equal(bytes.TrimRight(key[i].GetBlob(), "\x00"), bytes.TrimRight(row[pos].GetBlob(), "\x00")):
+			continue
+		}
+		// The B-tree compares integers with reals numerically. Test
+		// exact equality without rounding a large integer to float64.
+		x, y := key[i], row[pos]
+		if x.HasReal() && y.HasInteger() {
+			x, y = y, x
+		}
+		if x.HasInteger() && y.HasReal() {
+			f := y.GetReal()
+			if f < -0x1p63 || f >= 0x1p63 || float64(int64(f)) != f || int64(f) != x.GetInteger() {
+				return false, nil
+			}
 			continue
 		}
 		c, err := compareKey(key[i], row[pos])
@@ -377,7 +391,7 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 		var scratch []*s4qlpb.Value
 		var blobBufs [][]byte
 		var seenRows int64
-		var key []*s4qlpb.Value
+		var key, representative []*s4qlpb.Value
 		skip := a.bugs.groupDropFirst && len(a.group) > 0
 		finish := func() bool {
 			if err := ctx.Err(); err != nil {
@@ -449,6 +463,7 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 			}
 
 			out = append(out, key...)
+			out = append(out, representative...)
 			ok, err := a.passesHaving(a.having.group, out)
 			if err != nil {
 				yield(nil, err)
@@ -513,6 +528,13 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 				for _, pos := range a.group {
 					key = append(key, cloneValue(keyRow[pos]))
 				}
+			}
+			// Only the key values can be observed outside aggregates.
+			// The last min/max replaces the representative on improvement,
+			// and on every NULL until it sees its first non-NULL.
+			var oldBest *s4qlpb.Value
+			if a.extremum != 0 {
+				oldBest = bests[a.extremum-1]
 			}
 			seenRows++
 			evalRow := row
@@ -604,6 +626,9 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 					yield(nil, internalError("an aggregate of %v", term.agg))
 					return
 				}
+			}
+			if a.extremum != 0 && (oldBest == nil || oldBest != bests[a.extremum-1]) {
+				representative = keyRow[a.group[0]:]
 			}
 			if a.bugs.aggExprFromFirst && len(a.group) == 0 && seenRows == 1 {
 				// The planted bug: snapshot the first row's aggregate values for outer expressions.
@@ -1957,7 +1982,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		return nil, err
 	}
 	if b.list.spooling() && len(b.list.keys)+len(b.order.columns)-b.order.explicit > core.MaxSpoolKeys {
-		return nil, &stmt.NotSupportedError{What: "more than 999 sort keys including group tie-breakers", Offset: b.agg.GroupBy[0].Offset}
+		return nil, &stmt.NotSupportedError{What: "more than 999 sort keys including group tie-breakers", Offset: b.agg.GroupBy[0].Span.Start}
 	}
 	b.order.limited = l != nil
 	b.order.turnMixed, b.order.ascendLast, b.order.skipGap = b.how.bugs.turnMixed, b.how.bugs.ascendLast, b.how.bugs.skipGap
@@ -2045,7 +2070,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 			// The planted bug counts every row before filtering.
 			src = s
 		}
-		a := b.list.aggregate(src, b.how.bugs)
+		a := b.groupedRows(src)
 		src = a
 		switch {
 		case b.how.bugs.groupHavingZero && l != nil && n == 0:
@@ -2717,12 +2742,16 @@ func (b build) arithmetic(fc Condition, t *s4qlpb.CreateTable, c *condition, val
 // statement without ORDER BY backward or forward, and the rows that tie in a sort in the reverse of
 // the order of the primary key or in that order.
 func (b build) reach(ctx context.Context, s *scan, conditions []condition) error {
-	a, err := b.access(ctx, s.table, bounds(conditions))
+	scanBuild := b
+	if b.list != nil && b.list.inputs != nil {
+		scanBuild.order = orderBy{}
+	}
+	a, err := scanBuild.access(ctx, s.table, bounds(conditions))
 	if err != nil {
 		return err
 	}
 	if b.order.grouped {
-		if b.how.backward && !b.how.bugs.groupIgnoreDraw && !b.list.spooling() {
+		if b.how.backward && !b.how.bugs.groupIgnoreDraw && !b.list.spooling() && (b.list == nil || b.list.inputs == nil) {
 			// The planted bug groupIgnoreDraw reports the draw but reads forward.
 			b.order.reverseGroups(s.table, &a, &b.how.bugs)
 		}

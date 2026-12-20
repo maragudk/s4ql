@@ -1990,3 +1990,23 @@ func TestAggregate(t *testing.T) {
 		is.Equal(t, "middle", third[3].GetText())
 	})
 }
+
+func TestGroupNumericKeys(t *testing.T) {
+	a := aggregate{group: []int{0}}
+	for _, tc := range []struct {
+		i    int64
+		r    float64
+		same bool
+	}{
+		{1, 1, true}, {1, 1.5, false}, {0, math.Copysign(0, -1), true}, {1<<53 + 1, 1 << 53, false}, {math.MinInt64, -0x1p63, true}, {math.MaxInt64, 0x1p63, false},
+	} {
+		x := []*s4qlpb.Value{integer(tc.i)}
+		y := []*s4qlpb.Value{s4qlpb.Value_builder{Real: &tc.r}.Build()}
+		for range 2 {
+			same, err := a.sameGroup(x, y)
+			is.NotError(t, err)
+			is.Equal(t, tc.same, same, fmt.Sprint(tc))
+			x, y = y, x
+		}
+	}
+}

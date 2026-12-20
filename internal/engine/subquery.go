@@ -400,24 +400,19 @@ func (s *subqueries) names(ctx context.Context, b build, in *inner) error {
 	if in.agg != nil {
 		// As for other scalar subqueries, ORDER BY affects the scan only
 		// with LIMIT. A grouping order is needed either way.
-		if in.order != nil && in.limit != nil {
-			var err error
-			in.by.columns, err = in.list.groupKeys(t, s.outer, s, in.order)
+		if in.order != nil {
+			columns, err := in.list.groupKeys(t, s.outer, s, in.order)
 			if err != nil {
 				return err
 			}
-			if len(in.list.keys) > core.MaxSpoolKeys {
-				return &stmt.NotSupportedError{What: "more than 999 sort keys including group tie-breakers", Offset: in.agg.GroupBy[0].Offset}
-			}
-		} else if in.order != nil {
-			for _, c := range in.order.Columns {
-				n := c.Column
-				if c.Result > 0 {
-					n = in.project.Results[c.Result-1].Column
-				}
-				_, ok := s.lookup(of, s.outer, n)
-				if !ok {
-					return noSuchResultColumn(n)
+			if in.limit == nil {
+				// Resolve ORDER BY before GROUP BY even when the order
+				// cannot affect which single result the subquery returns.
+				in.list.keys = nil
+			} else {
+				in.by.columns = columns
+				if len(in.list.keys) > core.MaxSpoolKeys {
+					return &stmt.NotSupportedError{What: "more than 999 sort keys including group tie-breakers", Offset: in.agg.GroupBy[0].Span.Start}
 				}
 			}
 		}
@@ -927,7 +922,7 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 	if err := b.constants(in.conditions); err != nil {
 		return nil, subqueryRead{}, err
 	}
-	inside := build{r: b.r, how: b.how.inner(), limit: b.limit}
+	inside := build{r: b.r, how: b.how.inner(), limit: b.limit, list: in.list}
 	if b.how.bugs.groupScalarDraw && in.by.grouped && b.how.e != nil {
 		// The planted bug: draw a direction as for a top-level query.
 		inside.how = b.how.e.reading(true)
@@ -971,9 +966,8 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 	}
 	if in.agg != nil {
 		// Project after the aggregate so the scalar row limit never truncates its input.
-		src = in.list.aggregate(src, b.how.bugs)
+		src = inside.groupedRows(src)
 		if in.list.spooling() {
-			inside.list = in.list
 			src = inside.spoolGroups(src, in.s, true, in.n)
 		} else {
 			src = &resultRows{src: src, list: in.list}

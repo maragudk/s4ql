@@ -194,7 +194,7 @@ func groupSequence(r Rand) []Call {
 		"delete from batches where k = (select count(k + d) from detail group by d) returning missing",
 		"delete from batches where k = (select count(*) from detail group by d having sum(k + d) > 0) returning missing",
 		"select k from batches where k = (select count(*) from detail group by g)"))
-	refused := []string{"select k from batches group by g", "select count(*) from batches group by g + 1", "select g from batches group by g order by count(*) filter (where g is null)", "select g from batches group by g having g = (select max(g) from batches)", "select s from batches group by s having s collate binary = 'a'"}
+	refused := []string{"select k from batches group by g", "select g from batches group by g + 1", "select g from batches group by g order by count(*) filter (where g is null)", "select g from batches group by g having g = (select max(g) from batches)", "select s from batches group by s having s collate binary = 'a'"}
 	queries = append(queries, Call{Src: refused[r.IntN(len(refused))], Query: true})
 	add(fmt.Sprintf("select g, count(*) from batches group by g, j order by g limit %d", r.IntN(3)))
 	shuffle(r, queries)
@@ -225,7 +225,8 @@ func groupSequence(r Rand) []Call {
 // terms in text order. The latter have no direction until a key is chosen.
 func groupOrder(q *stmt.Select) []stmt.OrderColumn {
 	by := AccessOrder(q)
-	for _, n := range q.GroupBy {
+	for _, key := range q.GroupBy {
+		n := key.Column
 		if !slices.ContainsFunc(by, func(o stmt.OrderColumn) bool { return o.Name.Fold() == n.Fold() }) {
 			by = append(by, stmt.OrderColumn{Name: n})
 		}
@@ -417,7 +418,8 @@ func (p GroupPlan) Groups(q *stmt.Select, args []any, cols []TableColumn, backwa
 	where, bound := whereText(q.Where, nil, args)
 	ranked := " from (select *, dense_rank() over (order by " + order + ") as _grp from " + Quote(q.Table.Value) + where + ")"
 	var nulls []string
-	for _, n := range q.GroupBy {
+	for _, key := range q.GroupBy {
+		n := key.Column
 		nulls = append(nulls, Quote(n.Value)+" is null")
 	}
 	// Include the explicit prefix rank to tell a genuine tie from a

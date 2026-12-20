@@ -1655,9 +1655,11 @@ func correlatedAggregatePrepare(outer []TableColumn, s stmt.Statement, columnsOf
 				if whereHasMissing(q.Where, inner, outer, innerAliases, outerAliases) {
 					return false
 				}
-				for _, n := range q.GroupBy {
-					if ColumnOf(inner, n) < 0 && !innerAliases[n.Fold()] && ColumnOf(outer, n) < 0 && !outerAliases[n.Fold()] {
-						return false
+				for _, key := range q.GroupBy {
+					for _, n := range expressionNames(key) {
+						if ColumnOf(inner, n) < 0 && !innerAliases[n.Fold()] && ColumnOf(outer, n) < 0 && !outerAliases[n.Fold()] {
+							return false
+						}
 					}
 				}
 				foundProjectCorrelated = foundProjectCorrelated || ungrouped || outerCall || hasAggregateWhereAlias(&q, inner)

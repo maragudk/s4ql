@@ -2804,6 +2804,10 @@ func TestEngine_spoolEvent(t *testing.T) {
 		draw    bool
 	}{
 		{"select g from t group by g order by count(*)", "2", true},
+		{"select g+1 from t group by g+1", "2", true},
+		{"select g+1 as a from t group by g+1 order by a", "2", false},
+		{"select g+1 from t group by g+1 order by count(*)", "4", true},
+		{"select g+1 from t group by g+1 order by count(*),g+1 limit 0", "", false},
 		{"select g from t group by g order by count(*),g", "2", false},
 		{"select g from t group by g having count(*)>1 order by count(*)", "0", true},
 		{"select g from t group by g order by count(*),g limit 0", "", false},
@@ -2813,7 +2817,13 @@ func TestEngine_spoolEvent(t *testing.T) {
 		ev, _ := h.last(t)
 		is.Equal(t, tc.rows, ev["statement.spool_rows"], tc.q)
 		is.Equal(t, tc.draw, ev[engine.AttrDirection] != "", tc.q)
-		if tc.rows == "2" {
+		if strings.Contains(tc.q, "g+1") && tc.rows != "" {
+			want := "42"
+			if tc.rows == "4" {
+				want = "102"
+			}
+			is.Equal(t, want, ev["statement.spool_bytes"], tc.q)
+		} else if tc.rows == "2" {
 			is.Equal(t, "60", ev["statement.spool_bytes"], tc.q)
 		}
 	}
@@ -2931,5 +2941,183 @@ func TestEngine_spoolRepeated(t *testing.T) {
 		draws, _ := d.i.random.drawn()
 		oracle, _ := d.o.c.TestRandomDrawn()
 		is.Equal(t, oracle, draws, q)
+	}
+}
+
+func TestEngine_groupExpression(t *testing.T) {
+	d := newDuo(t, 0, "create table t(k int primary key,g int,v text,b blob) strict, without rowid", "create index rev on t(k desc,g)",
+		"insert into t values(1,1,'Ab',x'00')", "insert into t values(2,1,'AB',x'00')", "insert into t values(3,3,'ab',x'')", "insert into t values(4,null,null,null)", "insert into t values(5,null,null,null)")
+	for _, path := range []engine.Path{{Full: true}, {Primary: true}, {Index: "rev"}, {Index: "rev", Sort: true}} {
+		for _, back := range []bool{false, true} {
+			path.Forward, path.Backward = !back, back
+			d.i.e.SetPath(path)
+			for _, q := range []string{
+				"select g/2,count(*) from t group by g/2 order by g/2",
+				"select g/2 as a,count(*) from t group by g/2 order by a desc limit 2",
+				"select g/2+sum(k) from t group by g/2 having g/2+sum(k)>1 order by sum(k),g/2",
+				"select g/2,b,count(*) from t group by g/2,b order by b desc,g/2",
+				"select lower(v),count(*) from t group by LOWER(v) order by lower(v)",
+				"select g>1 as a,count(*) from t group by g>1 order by a",
+				"select g is null,count(*) from t group by g is null order by g is null",
+				"select g in (1,2),count(*) from t group by g in (1,2) order by g in (1,2)",
+				"select hex(b),count(*) from t group by hex(b) order by count(*) desc,hex(b) limit 2",
+			} {
+				got := d.i.query(q)
+				want := d.o.runAsWritten(t, q)
+				is.Equal(t, "", want.err, q)
+				is.Equal(t, "", got.err, q+got.message)
+				is.EqualSlice(t, want.rows, got.rows, q)
+			}
+		}
+	}
+}
+
+func TestEngine_groupExpressionOrder(t *testing.T) {
+	d := newDuo(t, 0, "create table t(k int primary key,g int,v int,r real,i int) strict, without rowid", "create index rev on t(g desc,k desc)")
+	ints := []any{int64(math.MaxInt64), int64(1), int64(-1), nil, nil, nil}
+	for j, r := range []float64{-1e100, -2e10, 1, .3, .1, 1e100} {
+		for g := range 2 {
+			d.run("insert into t values(?,?,?,?,?)", int64(j*2+g), int64(g), int64(j-2), r, ints[j]).ok()
+		}
+	}
+	for _, path := range []engine.Path{{Full: true}, {Primary: true}, {Index: "rev"}, {Index: "rev", Sort: true}} {
+		for _, back := range []bool{false, true} {
+			path.Forward, path.Backward = !back, back
+			d.i.e.SetPath(path)
+			inputs := "k"
+			if path.Index != "" {
+				inputs = "g desc,k desc"
+			}
+			tie := "g+1"
+			if back {
+				tie += " desc"
+			}
+			for _, tc := range []struct{ list, order, oracle string }{
+				{"sum(r),avg(r),min(v*0.0),max(v*0.0)", "", tie + ",v*0.0"},
+				{"sum(i)", " order by g+1,v*0.0", "g+1,v*0.0"},
+				{"count(*)", " order by count(*)", "count(*)," + tie + ",v*0.0"},
+				{"max(k)", " order by max(k),z,g+1", "max(k),z,g+1"},
+				{"max(k),v*0.0,(v*0.0)*2.0", " order by g+1,v*0.0", "g+1,v*0.0"},
+			} {
+				head := "select g+1,v*0.0 as z," + tc.list + " from "
+				group := " group by g+1,v*0.0"
+				src := head + "t" + group + tc.order
+				got := d.i.query(src)
+				want := d.o.runAsWritten(t, head+"(select * from t order by "+inputs+" limit -1)"+group+" order by "+tc.oracle)
+				msg := fmt.Sprint(src, " via ", path)
+				is.True(t, want.err == "" || want.err == "1/1: integer overflow", msg)
+				is.Equal(t, want.err, got.err, msg+got.message)
+				is.EqualSlice(t, want.rows, got.rows, msg)
+				is.Equal(t, path.Index, got.access.Index, msg)
+				is.True(t, !got.access.Backward, msg)
+			}
+		}
+	}
+}
+
+func TestEngine_groupExpressionParameters(t *testing.T) {
+	d := newDuo(t, 0, "create table t(k int primary key) strict, without rowid", "insert into t values(1)", "insert into t values(2)")
+	d.run("select count(*) from t where k>? group by k/? having count(*)>?", int64(0), int64(3), int64(1)).ok()
+	d.run("select k from t where k=(select count(*) from t group by k/?)", int64(3)).ok()
+}
+
+func TestEngine_groupExpressionErrors(t *testing.T) {
+	d := newDuo(t, 0, "create table t(k int primary key,g int) strict, without rowid", "insert into t values(1,1)", "insert into t values(2,0)", "insert into t values(3,0)")
+	for _, tc := range []struct {
+		q    string
+		kind error
+	}{
+		{"select count(*) from t group by 1/(k-1)", expr.ErrDivisionByZero},
+		{"select count(*) from t group by 1/g", expr.ErrDivisionByZero},
+		{"select count(*) from t group by 1/(k-3)", expr.ErrDivisionByZero},
+		{"select sum(1/(k-1)) from t group by k+9223372036854775806", expr.ErrOverflow},
+		{"select count(*) from t group by 1/g,k+9223372036854775806", expr.ErrDivisionByZero},
+		{"select count(*) from t group by k+9223372036854775806,1/g", expr.ErrOverflow},
+		{"select count(*) from t where 1/g>0 group by k+9223372036854775806", expr.ErrDivisionByZero},
+		{"select sum(1/g) from t group by g+1 having count(*)>10", expr.ErrDivisionByZero},
+	} {
+		got := d.i.query(tc.q)
+		is.Equal(t, evaluationError, got.err, tc.q+got.message)
+		is.Error(t, tc.kind, got.eval)
+		is.Equal(t, 0, len(got.before), tc.q)
+	}
+	for _, q := range []string{
+		"select sum(1/g) from t group by g+1 having g+1>1",
+		"select count(*) from t group by g+1,1/g having g+1>1",
+		"select count(*) from t where g>0 group by 1/g",
+		"select count(*) from t group by 1/g order by 1/g limit 0",
+		"select count(*) from t group by missing+1",
+		"select k from t where k=(select count(*) from t group by a+1,b+1 order by b+1)",
+		"select count(*) from t group by g+1 having sum(missing)>0",
+	} {
+		got, want := d.i.query(q), d.o.runAsWritten(t, q)
+		is.Equal(t, want.err, got.err, q+got.message)
+		is.EqualSlice(t, want.rows, got.rows, q)
+	}
+	for _, q := range []string{
+		"select g+1.0 from t group by g+1.00",
+		"select count(*) from t group by g+1.0 having g+1.00>1.0",
+		"select count(*) from t group by g+1.0 order by g+1.00",
+		"select count(*) from t group by randomblob(k)",
+		"select count(*) from t group by hex(randomblob(k))",
+		"select count(*) from t group by sum(k)",
+		"select g+1 as a from t group by a",
+		"select count(*) from t group by g+1,g+1",
+		"select count(*) from t group by g+1,k order by k limit 0",
+		"select count(*) from t group by g+1 order by sum(k)+g+1 limit 1",
+	} {
+		is.Equal(t, "not supported", d.i.query(q).err, q)
+	}
+}
+
+func TestEngine_groupExpressionScalar(t *testing.T) {
+	d := newDuo(t, 0, "create table t(k int primary key,g int) strict, without rowid", "insert into t values(1,1)", "insert into t values(2,2)")
+	is.NotError(t, d.i.c.Begin(t.Context()))
+	d.run("insert into t values(3,2)").ok()
+	const sub = "(select g+0 as a from t group by g+0 order by count(*) desc,a limit 1)"
+	for _, q := range []string{
+		"select k from t where k=" + sub,
+		"select k from t where k=(select g+0 from t group by g+0 having count(*)>1 order by g+0)",
+		"select k from t where k=(select g+0 from t group by g+0 order by g+0 limit 0)",
+		"update t set g=1 where k=" + sub,
+		"delete from t where k=" + sub,
+		"select k,g from t order by k",
+	} {
+		d.run(q).ok()
+	}
+	is.NotError(t, d.i.c.Rollback(t.Context()))
+}
+
+func TestEngine_groupExpressionExtremum(t *testing.T) {
+	d := newDuo(t, 0, "create table t(k int primary key,v int) strict, without rowid", "insert into t values(1,-1)", "insert into t values(2,1)")
+	for _, q := range []string{
+		"select (v*0.0)*2 from t group by v*0.0 having min(k)>0 order by max(k)",
+		"select (v*0.0)*2,min(k+1.00),max(k) from t group by v*0.0 having min(k+1.0)>0.0",
+		"select (v*0.0)*2,min(k+1.0),max(k) from t group by v*0.0 having min(k+1.0)>0.0",
+		"select v*0.0,v*0.0,max(k) from t group by v*0.0",
+		"select v*0.0,max(k) from t group by v*0.0 order by max(k),v*0.0",
+		"select (v*0.0)*2,max(null) from t group by v*0.0",
+	} {
+		d.run(q).ok()
+	}
+}
+
+func TestEngine_groupExpressionRecord(t *testing.T) {
+	d := newDuo(t, 1000, "create table t(k int primary key,v text) strict, without rowid")
+	d.run("insert into t values(1,?)", strings.Repeat("x", 900)).ok()
+	for _, q := range []string{
+		"select lower(v) from t group by lower(v)",
+		"select count(*) from t group by lower(v)",
+		"select count(*) from t group by lower(v) having lower(v)>'a'",
+		"select count(*) from t group by lower(v) order by lower(v)",
+		"select count(v) from t group by lower(v)",
+		"select count(*) from t group by lower(v) having min(v)>'a'",
+		"select min(v),max(v) from t group by k/2,k order by k,k/2",
+		"select min(v),max(v) from t group by k/2,k order by k,k/2 limit 1",
+	} {
+		got, want := d.i.query(q), d.o.runAsWritten(t, q)
+		if got.err != want.err {
+			t.Errorf("%s: want %q got %q", q, want.err, got.err)
+		}
 	}
 }

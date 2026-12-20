@@ -96,22 +96,65 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 	if a == nil || len(a.GroupBy) == 0 {
 		return nil
 	}
-	o.grouped, o.explicit = true, len(o.columns)
 	of := columnPositions(t)
 	var aggregateAlias, outerAggregateAlias bool
-	for _, n := range a.GroupBy {
-		pos, ok := of[n.Fold()]
-		if !ok {
+	for _, e := range a.GroupBy {
+		names := resolver{lookup: func(n stmt.Name, _ bool) error {
+			if _, ok := of[n.Fold()]; ok {
+				return nil
+			}
 			if alias, ok := list.aliases[n.Fold()]; ok {
 				aggregateAlias = aggregateAlias || alias.agg
 				list.refuseAlias(n, "GROUP BY")
-				continue
+				return nil
 			}
 			if alias, found := b.subs.lookupOuter(outer, n); found {
 				outerAggregateAlias = outerAggregateAlias || alias.agg
-				continue
+				return nil
 			}
 			return noSuchResultColumn(n)
+		}}
+		if err := names.all(e); err != nil {
+			return err
+		}
+	}
+	o.grouped = true
+	if slices.ContainsFunc(a.GroupBy, func(e stmt.Expression) bool { return e.Kind != stmt.ExprColumn }) {
+		if len(a.GroupBy) > core.MaxSpoolKeys {
+			return &stmt.NotSupportedError{What: "more than 999 grouping keys", Offset: a.GroupBy[core.MaxSpoolKeys].Span.Start}
+		}
+		list.inputs = &groupInputs{keys: a.GroupBy, width: len(t.GetColumns()), sortKeys: list.keys, extremum: a.Extremum}
+		// Computed keys occupy slots after the table columns. Only the
+		// spool sees this order. The access reads in its own forward order.
+		o.columns = nil
+		// SQLite can emit a matching ORDER BY directly from the grouping
+		// sort. A separate sort computes the ordered results again.
+		separate := len(list.keys) > 0 && len(list.keys) != len(a.GroupBy)
+		for i, k := range list.keys {
+			separate = separate || k.group != i+1
+		}
+		if separate {
+			list.inputs.sortedResults = map[int]bool{}
+			for _, k := range list.keys {
+				list.inputs.sortedResults[k.result] = true
+			}
+		}
+		for i, k := range list.keys {
+			if k.group != 0 {
+				pos := list.inputs.width + k.group - 1
+				list.keys[i].position = pos
+				o.columns = append(o.columns, core.KeyColumn{Position: pos, Descending: k.descending})
+			}
+		}
+	}
+	if len(o.columns) == len(list.keys) {
+		list.keys = nil
+	}
+	o.explicit = len(o.columns)
+	for i, e := range a.GroupBy {
+		pos := of[e.Column.Fold()]
+		if list.inputs != nil {
+			pos = list.inputs.width + i
 		}
 		list.group = append(list.group, pos)
 		if !slices.ContainsFunc(o.columns, func(c core.KeyColumn) bool { return c.Position == pos }) {

@@ -942,7 +942,9 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 		}
 	}
 	if grouped {
-		s.GroupBy = r.groupBy(core.GroupBy)
+		var depth int
+		s.GroupBy, depth = r.groupBy(core.GroupBy)
+		height = max(height, depth)
 	}
 	if h := core.Having; h != nil && !exists && (!r.inner.Present() || aggregate) && results != nil {
 		r.accept(h)
@@ -958,7 +960,8 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 		s.OrderBy, depth = r.orderBy(core.OrderBy, results, aggregate)
 		height = max(height, depth)
 		if aggregate {
-			for _, c := range s.OrderBy {
+			seen := map[int]bool{}
+			for i, c := range s.OrderBy {
 				n := c.Name
 				key := c.Expression
 				if c.Result > 0 && !key.Present() {
@@ -978,14 +981,20 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 				if !grouped {
 					panic(stop{&NotSupportedError{What: "ORDER BY with an aggregate", Offset: core.OrderBy.Order.Offset}})
 				}
-				if n.Raw == "" || !groupColumn(s.GroupBy, n) {
-					panic(stop{&NotSupportedError{What: "ORDER BY other than a GROUP BY column", Offset: c.Name.Offset}})
+				if n.Raw != "" {
+					key = Expression{Kind: ExprColumn, Column: n}
 				}
+				group := r.matchGroup(s.GroupBy, key)
+				if group == 0 || seen[group] {
+					panic(stop{&NotSupportedError{What: "ORDER BY other than a GROUP BY column", Offset: max(c.Name.Offset, key.Span.Start)}})
+				}
+				seen[group] = true
+				s.OrderBy[i].Group = group
 			}
 		}
 	}
 	if aggregate && (grouped || s.Having != nil || s.OrderBy != nil) {
-		checkGroupColumns(s)
+		r.checkGroupColumns(s)
 	}
 	if core.Limit != nil {
 		if !grouped && s.HasAggregate() && r.isNext(core.Limit.Limit) {
@@ -1003,38 +1012,51 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 	return s, height
 }
 
-// groupBy takes only columns. In particular, an integer here would select
-// a result column by position, as it would in ORDER BY.
-func (r *recognizer) groupBy(g *ast.GroupBy) []Name {
+// groupBy takes deterministic expressions over the input columns.
+// Integer positions and result aliases are outside this subset.
+func (r *recognizer) groupBy(g *ast.GroupBy) ([]Expression, int) {
 	r.accept(g)
 	r.take(g.Group)
 	r.take(g.By)
-	var names []Name
-	for i, e := range g.Exprs {
+	var keys []Expression
+	var depth int
+	for i, x := range g.Exprs {
 		if i > 0 {
 			r.take(g.Commas[i-1])
 		}
-		c, ok := e.(*ast.ColumnRef)
-		if !ok || c.Table.Present() || isTrueOrFalse(c) {
-			r.reject("GROUP BY other than a column")
+		at := r.at()
+		e, h := r.sortExpression(x)
+		if !e.HasColumn() || e.HasAggregate() || e.Random() {
+			panic(stop{&NotSupportedError{What: "GROUP BY other than a deterministic expression of columns", Offset: at}})
 		}
-		r.accept(c)
-		n := r.name(c.Column)
-		if groupColumn(names, n) {
-			panic(stop{&NotSupportedError{What: "column named twice", Offset: n.Offset}})
+		if r.matchGroup(keys, e) > 0 {
+			panic(stop{&NotSupportedError{What: "column named twice", Offset: at}})
 		}
-		names = append(names, n)
+		keys = append(keys, e)
+		depth = max(depth, h)
 	}
-	return names
+	return keys, depth
 }
 
-func groupColumn(group []Name, n Name) bool {
-	for _, g := range group {
-		if g.Fold() == n.Fold() {
-			return true
+func (r *recognizer) sortExpression(x ast.Expr) (Expression, int) {
+	if _, ok := x.(*ast.Exists); ok {
+		r.reject("EXISTS in a sort key")
+	}
+	r.inResult = true
+	defer func() { r.inResult = false }()
+	if e, h, ok := r.conditionValue(x); ok {
+		return e, h
+	}
+	return r.expression(x, "expression deeper than SQLite's limit", anywhere)
+}
+
+func (r *recognizer) matchGroup(keys []Expression, e Expression) int {
+	for i, key := range keys {
+		if e.Equal(key) && r.sameSortLiterals(e, key) {
+			return i + 1
 		}
 	}
-	return false
+	return 0
 }
 
 // having reuses the select list's typed conditions. SQLite associates AND
@@ -1077,42 +1099,52 @@ func (r *recognizer) having(e ast.Expr) ([]Expression, int) {
 
 // checkGroupColumns checks references outside calls against GROUP BY and
 // extends the duplicate check for random aggregates across HAVING and ORDER BY.
-func checkGroupColumns(s *Select) {
-	var random []Expression
-	check := func(n Name) {
-		if !groupColumn(s.GroupBy, n) {
-			panic(stop{&NotSupportedError{What: "column outside GROUP BY", Offset: n.Offset}})
-		}
-	}
-	var walk func(Expression)
-	walk = func(e Expression) {
+func (r *recognizer) checkGroupColumns(s *Select) {
+	var random, extrema []Expression
+	var walk func(*Expression)
+	walk = func(e *Expression) {
 		if e.Kind == ExprAggregate {
+			// SQLite analyzes the select list, ORDER BY, then HAVING.
+			// Only a new min or max can change which row it retains.
+			if len(s.GroupBy) > 0 && (e.Aggregate == AggMin || e.Aggregate == AggMax) && r.matchGroup(extrema, *e) == 0 {
+				extrema = append(extrema, *e)
+				s.GroupExtremum = *e
+			}
+			return
+		}
+		if i := r.matchGroup(s.GroupBy, *e); i > 0 {
+			if e.Kind != ExprColumn {
+				e.Group = i
+			}
 			return
 		}
 		if e.Kind == ExprColumn {
-			check(e.Column)
+			panic(stop{&NotSupportedError{What: "column outside GROUP BY", Offset: e.Column.Offset}})
 		}
-		for _, o := range e.Operands {
-			walk(o)
+		for i := range e.Operands {
+			walk(&e.Operands[i])
 		}
 	}
-	for _, c := range s.Results {
+	for i := range s.Results {
+		c := &s.Results[i]
 		if c.Column.Raw != "" {
-			check(c.Column)
+			walk(&Expression{Kind: ExprColumn, Column: c.Column})
 		}
-		walk(c.Value.Expression)
+		walk(&c.Value.Expression)
 		duplicateRandomAggregate(c.Value.Expression, &random)
 	}
-	for _, c := range s.OrderBy {
+	for i := range s.OrderBy {
+		c := &s.OrderBy[i]
 		if c.Expression.Present() {
-			walk(c.Expression)
+			walk(&c.Expression)
 			if off, dup := duplicateRandomAggregate(c.Expression, &random); dup {
 				panic(stop{&NotSupportedError{What: "duplicate aggregate with randomblob", Offset: off}})
 			}
 		}
 	}
-	for _, e := range s.Having {
-		walk(e)
+	for i := range s.Having {
+		walk(&s.Having[i])
+		e := s.Having[i]
 		if off, dup := duplicateRandomAggregate(e, &random); dup {
 			panic(stop{&NotSupportedError{What: "duplicate aggregate with randomblob", Offset: off}})
 		}
@@ -1230,13 +1262,7 @@ func (r *recognizer) orderBy(o *ast.OrderBy, results []ResultColumn, aggregate b
 		}
 		if _, plain := term.X.(*ast.ColumnRef); aggregate && !plain {
 			r.accept(term)
-			at := r.at()
-			r.inResult = true
-			e, h := r.expression(term.X, "expression deeper than SQLite's limit", anywhere)
-			r.inResult = false
-			if !e.HasAggregate() {
-				panic(stop{&NotSupportedError{What: "ordering term other than a column or aggregate", Offset: at}})
-			}
+			e, h := r.sortExpression(term.X)
 			height = max(height, h)
 			if term.Order.Present() {
 				r.take(term.Order)
