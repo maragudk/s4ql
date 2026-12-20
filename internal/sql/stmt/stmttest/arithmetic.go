@@ -167,31 +167,25 @@ func CorrelatedRefusal(where []stmt.Condition, subs []stmt.Select, columnsOf fun
 				innerAliases[r.Alias.Fold()] = true
 			}
 		}
-		for _, wc := range sub.Where {
-			for _, n := range conditionNames(wc) {
-				if innerAliases[n.Fold()] {
-					continue
+		addNames := func(candidates []stmt.Name) {
+			for _, n := range candidates {
+				if !innerAliases[n.Fold()] {
+					names = append(names, n)
 				}
-				names = append(names, n)
 			}
+		}
+		for _, wc := range sub.Where {
+			addNames(conditionNames(wc))
 		}
 		for _, key := range sub.GroupBy {
-			for _, n := range expressionNames(key) {
-				if !innerAliases[n.Fold()] {
-					names = append(names, n)
-				}
-			}
+			addNames(expressionNames(key))
 		}
 		for _, e := range sub.Having {
-			for _, n := range expressionNames(e) {
-				if !innerAliases[n.Fold()] {
-					names = append(names, n)
-				}
-			}
+			addNames(expressionNames(e))
 		}
 		for _, ob := range sub.OrderBy {
 			if ob.Expression.Present() {
-				names = append(names, expressionNames(ob.Expression)...)
+				addNames(expressionNames(ob.Expression))
 			} else if ob.Result == 0 {
 				names = append(names, ob.Name)
 			}

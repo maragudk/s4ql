@@ -221,7 +221,7 @@ func groupSequence(r Rand) []Call {
 	}
 	calls = append(calls, queries...)
 	calls = append(calls, batch)
-	return append(calls, spoolSequence(r)...)
+	return append(calls, spoolSequence(r, len(rows))...)
 }
 
 // groupOrder puts the explicit order first, then the remaining grouping
@@ -258,6 +258,16 @@ type GroupPlan struct {
 	HasPrimary       bool
 	AtMostOne        bool
 	Computed, Ranked bool
+}
+
+// OmitsGroup reports whether any grouping term needs a direction from the draw.
+func OmitsGroup(q *stmt.Select) bool {
+	for i := range q.GroupBy {
+		if !slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool { return o.Group == i+1 }) {
+			return true
+		}
+	}
+	return false
 }
 
 // ScalarGroups returns the grouped scalar with its ignored ORDER BY
@@ -365,8 +375,10 @@ type GroupResult struct {
 	Failure                                  *Failure
 	Groups                                   int
 	Null, SharedNull, Many, Saved, Cut, Tied bool
-	Zeros, Sensitive, Winner                 bool
+	Zeros, Sensitive, Winner, Formatted      bool
 	NullHaving, CasePair                     bool
+	Filtered, EarlyRejected, Rejected        bool
+	Decides                                  []bool
 }
 
 type groupQuery func(string, []any) ([]string, error)
@@ -392,11 +404,17 @@ func groupTest(e stmt.Expression, args []any, from string, bound []any, query gr
 	return n == -1, n == -2, nil, err
 }
 
-// GroupLimitZero counts a skipped aggregate sort and checks whether
-// a skipped constant HAVING would have failed before the scan.
+// GroupLimitZero checks for a skipped grouping key or constant HAVING
+// that would have failed without the zero limit.
 func GroupLimitZero(q *stmt.Select, args []any, query groupQuery, count func(string)) error {
 	if len(q.GroupBy) > 0 && slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool { return o.Group == 0 }) {
-		count("groups: aggregate LIMIT 0")
+		var r GroupResult
+		if err := r.checkGroupKeys(q, args, Quote(q.Table.Value), query); err != nil {
+			return err
+		}
+		if r.KeyFailure != 0 {
+			count("groups: aggregate LIMIT 0")
+		}
 	}
 	if len(q.GroupBy) == 0 || len(q.Having) != 1 {
 		return nil
@@ -737,9 +755,6 @@ func GroupScalarKinds(s stmt.Statement, second, wrote bool, count func(string)) 
 		name = "DELETE"
 	default:
 		return
-	}
-	if !second && subs[0].Limited() && slices.ContainsFunc(subs[0].GroupBy, func(e stmt.Expression) bool { return e.Kind != stmt.ExprColumn }) && slices.ContainsFunc(subs[0].OrderBy, func(o stmt.OrderColumn) bool { return o.Group == 0 }) {
-		count("groups: ranked expression scalar in " + name)
 	}
 	kind := "groups: scalar in " + name
 	if second {

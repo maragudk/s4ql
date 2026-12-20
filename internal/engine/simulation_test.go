@@ -4882,7 +4882,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"groupPrefixForward", hammerWorkload, "hammer", stmttest.Aggregates, []string{"forward suffix under distinct prefix"}},
 		{"groupIgnoreDraw", hammerWorkload, "hammer", stmttest.Aggregates, []string{"ignored unordered draw", "forward suffix under sort", "forward suffix under distinct prefix", "forward suffix after pin"}},
 		{"groupHavingLate", hammerWorkload, "hammer", stmttest.Aggregates, []string{"(1/1: integer overflow), and the rules, in their order,"}},
-		{"groupHavingNull", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
+		// In seed 8051 the NULL group wins the scalar's sort by
+		// sum(k) when max(g) >= 1 lets it through, giving 8 for 6.
+		{"groupHavingNull", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", "for subquery 1, and the rules ["}},
 		{"groupHavingZero", hammerWorkload, "hammer", stmttest.Aggregates, []string{"s4ql: division by zero in /"}},
 		{"groupLimitRejected", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
 		{"groupErrorFirst", hammerWorkload, "hammer", stmttest.Aggregates, []string{"before 1/1: integer overflow got", "before s4ql: division by zero in /"}},
@@ -4898,6 +4900,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// must holds a substring that every accepted violation of a bug must contain, keeping its finds
 	// scoped to what the bug can affect.
 	must := map[string]string{
+		"countBackward":        "aggregate query",
 		"countOutsideTx":       "aggregate query in a write transaction: ",
 		"aggSubqueryOutsideTx": "aggregate subquery in a write transaction: ",
 		"groupScalarOutside":   "aggregate subquery in a write transaction: ",
@@ -4920,6 +4923,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			inScope := func(v string) bool {
 				// Key-only SELECTs need not name an aggregate. Every accepted
 				// symptom must identify the grouped statement that caused it.
+				if bug == "groupHavingNull" && strings.Contains(v, "for subquery 1, and the rules [") {
+					return strings.Contains(v, " group by ") && strings.Contains(v, " having max(g) >= 1 order by ")
+				}
 				return strings.Contains(v, scope) && (!grouped || strings.Contains(v, " group by ")) &&
 					(bug != "groupLimitRejected" || strings.Contains(v, " limit "))
 			}

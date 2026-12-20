@@ -424,6 +424,8 @@
 2	aggregates: min tied signed zeros
 3	aggregates: max tied signed zeros
 57	aggregates: expression over sum
+# On 2026-12-20 the spooled filters, order terms, and limits were recounted at one third
+# of the cases where SQLite confirms the condition, including ties on preceding terms.
 6	groups: HAVING NOT IN
 57	groups: HAVING keeps all
 15	groups: HAVING keeps none
@@ -432,16 +434,21 @@
 10	groups: LIMIT 0 skips failing HAVING
 13	groups: LIMIT cuts groups
 12	groups: NULL HAVING comparison
+10	groups: NULL aggregate HAVING rejects a group
 62	groups: NULL expression key
 73	groups: NULL key
 8	groups: ORDER BY key alias
+68	groups: WHERE rejects an input
 17	groups: after own writes
-41	groups: aggregate HAVING on expression groups
-14	groups: aggregate LIMIT 0
-26	groups: aggregate LIMIT cuts groups
-44	groups: aggregate and key order
-42	groups: aggregate ascending
-46	groups: aggregate descending
+15	groups: aggregate HAVING before aggregate LIMIT
+34	groups: aggregate HAVING on expression groups
+10	groups: aggregate HAVING on ranked column groups
+45	groups: aggregate HAVING rejects a group
+11	groups: aggregate LIMIT 0
+19	groups: aggregate LIMIT cuts groups
+10	groups: aggregate and key order
+40	groups: aggregate ascending
+36	groups: aggregate descending
 58	groups: aggregate order without LIMIT
 9	groups: aggregate tie backward
 11	groups: aggregate tie forward
@@ -457,10 +464,10 @@
 5	groups: enumerate prefixes
 9	groups: error after earlier rows
 9	groups: error in first group
-33	groups: expression HAVING
+21	groups: expression HAVING
 6	groups: expression HAVING prevents overflow
 28	groups: expression beside column
-61	groups: expression ordered by aggregate
+54	groups: expression ordered by aggregate
 7	groups: expression partial order
 36	groups: expression total order
 22	groups: expression unordered
@@ -477,16 +484,16 @@
 13	groups: key hex
 16	groups: key lower
 9	groups: key only
-14	groups: key strftime
+13	groups: key strftime
 10	groups: later input key error
 28	groups: no result
 85	groups: one expression
 34	groups: one result
-33	groups: order by aggregate
-45	groups: order by aggregate alias
-10	groups: order by aggregate expression
-18	groups: order by expression alias
-37	groups: order by expression key
+30	groups: order by aggregate
+33	groups: order by aggregate alias
+13	groups: order by aggregate expression
+10	groups: order by expression alias
+18	groups: order by expression key
 8	groups: order-sensitive sum
 11	groups: partial ORDER BY
 10	groups: partial ORDER BY index backward
@@ -502,9 +509,9 @@
 11	groups: point miss
 3	groups: primary key backward
 3	groups: primary key forward
-7	groups: ranked expression scalar in DELETE
-11	groups: ranked expression scalar in SELECT
-10	groups: ranked expression scalar in UPDATE
+5	groups: ranked expression scalar in DELETE
+7	groups: ranked expression scalar in SELECT
+6	groups: ranked expression scalar in UPDATE
 17	groups: refused alias
 23	groups: refused bare column
 20	groups: refused constant

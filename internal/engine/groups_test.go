@@ -185,6 +185,9 @@ func (p *pair) groupedScalar(src string, s stmt.Statement, j int, q stmt.Select,
 	case 0:
 		return []string{"null"}, nil, "", true
 	case 1:
+		if !other {
+			plan.RankedScalarKind(s, q, result, p.count)
+		}
 		row := result.Queries[0]
 		got := p.o.unlimited(p.t, row.SQL, row.Args...)
 		is.Equal(p.t, "", got.err, row.SQL)
@@ -247,6 +250,40 @@ func TestPair_groups(t *testing.T) {
 		}
 	})
 
+	t.Run("should credit filters and sort terms only when they decide an outcome", func(t *testing.T) {
+		y := tally{}
+		p := newPair(t, newInstance(t, engine.Options{}), y)
+		for _, src := range []string{
+			"create table t(k int primary key,g int) strict, without rowid",
+			"insert into t values(1,1)", "insert into t values(2,2)", "insert into t values(3,null)",
+		} {
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
+		}
+		check := func(tail string, rejected, nulls, filtered, cut, desc, both int) {
+			t.Helper()
+			src := "select g+1, count(*) as n from t " + tail
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true, Query: true}), src)
+			for kind, want := range map[string]int{
+				"aggregate HAVING rejects a group": rejected, "NULL aggregate HAVING rejects a group": nulls,
+				"WHERE rejects an input": filtered, "aggregate LIMIT cuts groups": cut,
+				"aggregate descending": desc, "aggregate and key order": both,
+			} {
+				is.Equal(t, want, y["reached: groups: "+kind], kind)
+			}
+		}
+		check("where k >= 1 group by g+1 having count(*) > 0 order by n desc, g+1 limit 3", 0, 0, 0, 0, 0, 0)
+		check("group by g+1 having g+1 is not null and count(*) > 0 order by g+1, n desc limit 1", 0, 0, 0, 1, 0, 0)
+		check("group by g+1 having max(g) > 0 order by max(k) desc, g+1 limit 1", 1, 1, 0, 2, 1, 0)
+		check("where k > 1 group by g+1 having max(k) > 2", 2, 1, 1, 2, 1, 0)
+		is.Equal(t, "", p.step(stmttest.Call{Src: "insert into t values(4,2)", Supported: true}))
+		check("group by g+1 order by n desc, g+1", 2, 1, 1, 2, 2, 1)
+		for i, key := range []string{"1 / (k - 5)", "1 / (k - 1)"} {
+			src := "select count(*) from t group by " + key + " order by count(*), " + key + " limit 0"
+			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true, Query: true}), src)
+			is.Equal(t, i, y["reached: groups: aggregate LIMIT 0"], src)
+		}
+	})
+
 	t.Run("should count NULL only in the computed part of a mixed key", func(t *testing.T) {
 		y := tally{}
 		p := newPair(t, newInstance(t, engine.Options{}), y)
@@ -288,6 +325,14 @@ func TestPair_groups(t *testing.T) {
 				is.Equal(t, "", p.step(c), src)
 				s, err := stmt.Check(src)
 				is.NotError(t, err)
+				if q := s.(*stmt.Select); len(p.last.rows) > 1 && stmttest.OmitsGroup(q) {
+					// Judge the reported direction without forcing the scan.
+					p.i.e.SetPath(engine.Path{})
+					wrong := p.last
+					wrong.direction = map[bool]string{true: "forward", false: "backward"}[back]
+					is.True(t, p.listedOutcome(c, s, nil, wrong, nil, false) != "", src)
+					p.i.e.SetPath(engine.Path{Backward: back, Forward: !back})
+				}
 				wrong := p.last
 				if wrong.err == "" {
 					wrong.rows = []string{"wrong"}

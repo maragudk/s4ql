@@ -223,3 +223,73 @@ The Codex findings and fixes are in step 3. The lead runs the other reviewers.
 ### Future work
 
 Add permanent planted bugs for step 6. Add the mixed numeric SQL kind when one bound grouping term can produce both types.
+
+## Step 6: Require HAVING to reject a group
+
+**Author:** step6-workload
+
+### Prompt Context
+
+**Verbatim prompt:** Do not rename the Rex session. Read the brief at /private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-step6-workload-2/brief.md and carry it out. You are in a linked git worktree: git add and git commit write to the main checkout's .git directory, which your sandbox blocks, so run them with escalated permissions.
+
+**Interpretation:** Make the four generated checks catch an ignored aggregate HAVING on computed groups. Check nearby filters, ordering, and limits the same way, and resolve the other review findings.
+
+**Inferred intent:** A required count should fall when the data stops exercising the decision it measures.
+
+### What I did
+
+In `/internal/sql/stmt/stmttest/spool.go` I drew thresholds from the batch keys. The first six sum to 21, the next few have NULL for g, and the last keys each have their own g. The queries draw from count, maximum, sum, and a comparison with a nullable maximum. They include ranked column groups, computed keys, and scalar reads and writes. The text format appends `%%` to the row's text, so SQLite and the engine both format one percent without depending on the time.
+
+I filtered inner aliases from names in ORDER BY expressions in `/internal/sql/stmt/stmttest/arithmetic.go`. Both pair tests now look for an omitted grouping term when flipping a direction. In `/internal/engine/simulation_test.go`, every symptom of countBackward must name an aggregate query.
+
+### Why
+
+An ignored `having count(*) > 0` gives the right answer on every nonempty group. A comparison of result lengths across a limit can also give credit to HAVING when the limit alone removes groups. SQLite now counts surviving groups without the limit and compares that count with the groups before aggregate HAVING, retaining the early predicates.
+
+### What worked
+
+With `a.having.group = nil` in the computed branch of `groupedRows`, all four checks failed comparisons. The differential check kept a sum of 30 under `sum(k) < 16`. The transaction check kept a group of eight under `sum(k) < 19`. In simulation seed 3200147 two extra groups had sums of 21 and 24. The driver returned key 11 where a scalar left the outer query empty.
+
+The four checks reached 309, 384, 135, and 355 cases of aggregate HAVING rejecting at least one group and keeping another, respectively. NULL accounted for 73, 82, 30, and 77. I used the combined simulation count and set each new floor to a third rounded down.
+
+The transaction check caught all 17 neighboring faults by comparison. Reversing the second key put PREFIX_A before A for equal counts. Reversing the first scalar sort term chose 10 in place of 11. Copying the format gave A%% in place of A%.
+
+Build, vet, lint, the browser check, the full engine and SQL suites, crosscheck, and 50 race-enabled repeats of the focused tests passed. The 400-sequence differential run took 21m 51s and the 100-seed simulation took 11m 7s. Both started before I tightened the counts for a skipped key and a formatted value. The final recount and the runs at CI sizes included both changes. At CI sizes the four package times moved from 112.173, 68.745, 90.072, and 59.564 seconds to 129.333, 79.787, 105.728, and 74.963 seconds under different concurrent loads.
+
+The previous diary entry gives one total across the bugs. The reference column below uses the individual counts in `/internal/engine/README.md`. Each bug ran on 1,000 seeds.
+
+| Bug | Reference | Current | Own symptom | Wall seconds |
+|---|---:|---:|---:|---:|
+| aggSubqueryOutsideTx | 336 | 324 | 251 | 244.812 |
+| avgCountsNull | 229 | 227 | 219 | 288.185 |
+| countBackward | 953 | 940 | 940 | 277.554 |
+| countBeforeFilter | 745 | 768 | 650 | 449.547 |
+| groupHavingNull | 118 | 137 | 136 | 336.007 |
+| groupNull | 142 | 181 | 180 | 146.315 |
+| groupScalarFirst | 146 | 146 | 144 | 312.190 |
+| minTakesNull | 214 | 206 | 127 | 141.980 |
+| sumReverse | 349 | 392 | 345 | 325.981 |
+
+3,321 detections in all. No count moved by more than a third, so no additional sample was needed.
+
+### What didn't work
+
+`go test -count=1 -run '^TestCorrelatedRefusal$' ./internal/sql/stmt/stmttest` first gave `s4ql: not supported: column outside GROUP BY (at offset 82)` for the alias beside a sum. Inside the sum it reproduced `s4ql: not supported: correlated subquery (at offset 77)`. The first run of `go test -count=1 -run '^TestPair_groups$' ./internal/engine/` gave `Not true` on `select g from t group by g` because the forced path still decided the direction. With the path cleared for the wrong answer, the new probe tests exposed `Expected "0", but got "1" (type int)` for a descending term over equal counts and for LIMIT 0 without a failing key. `go test -count=1 -run 'TestCorrelatedRefusal|TestGroupSequence|TestSpoolSequence|TestNewSequence' ./internal/sql/stmt/stmttest` reported `the digest of the profile aggregates is "43341745a0da8a0a", and the test pins "a1b1a25566d3d8b7"`. I updated the digest and recounted the profile.
+
+`S4QL_ENGINE_SIM_SEEDS=1000 go test -count=1 -v -timeout 60m -run '^TestSimulation_plantedBugs$/^groupHavingNull$' ./internal/engine/` gave `seed 8051 finds the bug by another violation`. With `go test -count=1 -run '^TestSimulation$' -v ./internal/engine/ -replay 8051 -workload hammer -bug groupHavingNull`, statement 163 gave `the engine computes 8 for subquery 1, and the rules [6]`. The run without the bug passed. I allowed that scalar comparison only on grouped queries with `having max(g) >= 1` before the order. The rerun caught 137 seeds, 136 by the original comparison.
+
+### What I learned
+
+Ranking each ORDER BY term separately shows which term first distinguishes a pair. The winning group under LIMIT 1 can differ from a group outside the limit. A tie on all explicit terms needs two visible groups to test the draw.
+
+### What was tricky
+
+A driver call can read one row even if the SQL limit admits every group. The new probe compares the SQL limit with the number of surviving groups. For LIMIT 0 it verifies the division would have failed on a row still present. A rollback can remove that row.
+
+### What warrants review
+
+The recount changed the exact numbers of refused calls in the aggregates profile. The revised opening changes the shuffled statements, the successful scalar writes, and the calls reached later in a transaction. The number of groups before HAVING comes from a separate projection so the probe cannot change the comparison's representative.
+
+### Future work
+
+Keep the step 6 faults temporary until the permanent planted bugs tracked in `/docs/todo/aggregates.md` are added.

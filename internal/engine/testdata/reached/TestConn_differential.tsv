@@ -704,13 +704,13 @@ computed	30	10	reached: upsert without a conflict ok
 computed	15	5	update attempt to write a readonly database
 computed	30	10	update with a parameter attempt to write a readonly database
 aggregates	381	127	delete attempt to write a readonly database
-aggregates	669	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+aggregates	671	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 aggregates	234	=	excused: a value of another type than its column, checked against s4ql's rule
 aggregates	241	=	excused: an argument that no column holds, checked against s4ql's rule
 aggregates	81	=	excused: arithmetic refused by the rule of exact types
 aggregates	40	=	excused: evaluation error that SQLite's result of its operator justifies
 aggregates	15	=	excused: subquery that found a second row, which s4ql fails
-aggregates	1173	=	excused: the wrong number of arguments, checked against s4ql's rule
+aggregates	1172	=	excused: the wrong number of arguments, checked against s4ql's rule
 aggregates	110	36	reached: WHERE run by every path on a table with an index
 aggregates	62	20	reached: aggregate misuse in non-aggregate statement: misuse of aggregate function
 aggregates	50	16	reached: aggregates: SQLite misuse of aliased aggregate
@@ -770,8 +770,8 @@ aggregates	241	80	reached: aggregates: repeated aggregate
 aggregates	614	204	reached: aggregates: subquery in DELETE
 aggregates	1207	402	reached: aggregates: subquery in SELECT
 aggregates	526	175	reached: aggregates: subquery in UPDATE
-aggregates	608	202	reached: aggregates: subquery in a write transaction after its own writes
-aggregates	538	179	reached: aggregates: subquery with empty inner result
+aggregates	601	200	reached: aggregates: subquery in a write transaction after its own writes
+aggregates	563	187	reached: aggregates: subquery with empty inner result
 aggregates	102	34	reached: aggregates: subquery with index used by outer access
 aggregates	198	66	reached: aggregates: sum after own writes
 aggregates	137	45	reached: aggregates: sum all NULL
@@ -815,13 +815,13 @@ aggregates	20	6	reached: arithmetic: s4ql: integer overflow in WHERE of an expre
 aggregates	11	3	reached: arithmetic: s4ql: real result that is not finite in WHERE
 aggregates	7	2	reached: arithmetic: s4ql: real result that is not finite in WHERE of an expression with a column
 aggregates	4	1	reached: arithmetic: s4ql: real result that is not finite in WHERE of an expression without a column
-aggregates	701	233	reached: arithmetic: table read back after an evaluation error in a write transaction
+aggregates	694	231	reached: arithmetic: table read back after an evaluation error in a write transaction
 aggregates	3	1	reached: arithmetic: update that copies another column alone that changed rows
 aggregates	72	24	reached: arithmetic: update that sets a column from itself that changed rows
 aggregates	9	3	reached: arithmetic: update whose SET reads a column that it sets before that changed rows
 aggregates	1137	379	reached: changed both ways
 aggregates	374	124	reached: changed both ways in a read-only transaction
-aggregates	273	91	reached: commit of a transaction whose update or delete changed rows
+aggregates	272	90	reached: commit of a transaction whose update or delete changed rows
 aggregates	243	81	reached: commit of a transaction with a create index or a drop index
 aggregates	304	101	reached: commit of a transaction with an evaluation error
 aggregates	51	17	reached: count(*): SQLite misuse of aggregate in WHERE
@@ -868,22 +868,27 @@ aggregates	56	18	reached: groups: HAVING prevents overflow
 aggregates	100	33	reached: groups: LIMIT 0 skips failing HAVING
 aggregates	98	32	reached: groups: LIMIT cuts groups
 aggregates	165	55	reached: groups: NULL HAVING comparison
-aggregates	572	190	reached: groups: NULL expression key
+aggregates	82	27	reached: groups: NULL aggregate HAVING rejects a group
+aggregates	532	177	reached: groups: NULL expression key
 aggregates	1498	499	reached: groups: NULL key
 aggregates	78	26	reached: groups: ORDER BY key alias
+aggregates	559	186	reached: groups: WHERE rejects an input
 aggregates	626	208	reached: groups: after own writes
-aggregates	390	130	reached: groups: aggregate HAVING on expression groups
-aggregates	133	44	reached: groups: aggregate LIMIT 0
-aggregates	228	76	reached: groups: aggregate LIMIT cuts groups
-aggregates	399	133	reached: groups: aggregate and key order
-aggregates	429	143	reached: groups: aggregate ascending
-aggregates	412	137	reached: groups: aggregate descending
-aggregates	586	195	reached: groups: aggregate order without LIMIT
-aggregates	99	33	reached: groups: aggregate tie backward
-aggregates	93	31	reached: groups: aggregate tie forward
+aggregates	120	40	reached: groups: aggregate HAVING before aggregate LIMIT
+aggregates	299	99	reached: groups: aggregate HAVING on expression groups
+aggregates	85	28	reached: groups: aggregate HAVING on ranked column groups
+aggregates	384	128	reached: groups: aggregate HAVING rejects a group
+aggregates	90	30	reached: groups: aggregate LIMIT 0
+aggregates	159	53	reached: groups: aggregate LIMIT cuts groups
+aggregates	63	21	reached: groups: aggregate and key order
+aggregates	323	107	reached: groups: aggregate ascending
+aggregates	334	111	reached: groups: aggregate descending
+aggregates	498	166	reached: groups: aggregate order without LIMIT
+aggregates	97	32	reached: groups: aggregate tie backward
+aggregates	99	33	reached: groups: aggregate tie forward
 aggregates	92	30	reached: groups: ascending index backward
 aggregates	80	26	reached: groups: ascending index forward
-aggregates	100	33	reached: groups: both signs of zero
+aggregates	99	33	reached: groups: both signs of zero
 aggregates	71	23	reached: groups: composite index backward
 aggregates	55	18	reached: groups: composite index forward
 aggregates	43	14	reached: groups: covering index backward
@@ -893,36 +898,36 @@ aggregates	52	17	reached: groups: descending index forward
 aggregates	80	26	reached: groups: enumerate prefixes
 aggregates	143	47	reached: groups: error after earlier rows
 aggregates	69	23	reached: groups: error in first group
-aggregates	285	95	reached: groups: expression HAVING
-aggregates	75	25	reached: groups: expression HAVING prevents overflow
-aggregates	247	82	reached: groups: expression beside column
-aggregates	579	193	reached: groups: expression ordered by aggregate
-aggregates	46	15	reached: groups: expression partial order
-aggregates	293	97	reached: groups: expression total order
-aggregates	160	53	reached: groups: expression unordered
-aggregates	100	33	reached: groups: extremum chooses representative
-aggregates	93	31	reached: groups: first input key error
+aggregates	200	66	reached: groups: expression HAVING
+aggregates	72	24	reached: groups: expression HAVING prevents overflow
+aggregates	242	80	reached: groups: expression beside column
+aggregates	453	151	reached: groups: expression ordered by aggregate
+aggregates	40	13	reached: groups: expression partial order
+aggregates	249	83	reached: groups: expression total order
+aggregates	135	45	reached: groups: expression unordered
+aggregates	99	33	reached: groups: extremum chooses representative
+aggregates	92	30	reached: groups: first input key error
 aggregates	46	15	reached: groups: index with primary key backward
 aggregates	36	12	reached: groups: index with primary key forward
-aggregates	127	42	reached: groups: key IN
-aggregates	123	41	reached: groups: key NULL test
+aggregates	124	41	reached: groups: key IN
+aggregates	125	41	reached: groups: key NULL test
 aggregates	75	25	reached: groups: key and aggregate expression
-aggregates	657	219	reached: groups: key arithmetic
-aggregates	128	42	reached: groups: key comparison
-aggregates	128	42	reached: groups: key concatenation
-aggregates	125	41	reached: groups: key hex
-aggregates	124	41	reached: groups: key lower
+aggregates	650	216	reached: groups: key arithmetic
+aggregates	125	41	reached: groups: key comparison
+aggregates	125	41	reached: groups: key concatenation
+aggregates	127	42	reached: groups: key hex
+aggregates	125	41	reached: groups: key lower
 aggregates	88	29	reached: groups: key only
-aggregates	138	46	reached: groups: key strftime
-aggregates	96	32	reached: groups: later input key error
+aggregates	123	41	reached: groups: key strftime
+aggregates	99	33	reached: groups: later input key error
 aggregates	937	312	reached: groups: no result
-aggregates	785	261	reached: groups: one expression
+aggregates	770	256	reached: groups: one expression
 aggregates	697	232	reached: groups: one result
-aggregates	380	126	reached: groups: order by aggregate
-aggregates	360	120	reached: groups: order by aggregate alias
-aggregates	101	33	reached: groups: order by aggregate expression
-aggregates	165	55	reached: groups: order by expression alias
-aggregates	316	105	reached: groups: order by expression key
+aggregates	284	94	reached: groups: order by aggregate
+aggregates	273	91	reached: groups: order by aggregate alias
+aggregates	100	33	reached: groups: order by aggregate expression
+aggregates	103	34	reached: groups: order by expression alias
+aggregates	165	55	reached: groups: order by expression key
 aggregates	85	28	reached: groups: order-sensitive sum
 aggregates	713	237	reached: groups: partial ORDER BY
 aggregates	282	94	reached: groups: partial ORDER BY index backward
@@ -938,10 +943,10 @@ aggregates	74	24	reached: groups: partial ORDER BY sort forward
 aggregates	124	41	reached: groups: point miss
 aggregates	44	14	reached: groups: primary key backward
 aggregates	46	15	reached: groups: primary key forward
-aggregates	71	23	reached: groups: ranked expression scalar in DELETE
-aggregates	102	34	reached: groups: ranked expression scalar in SELECT
-aggregates	71	23	reached: groups: ranked expression scalar in UPDATE
-aggregates	108	36	reached: groups: refused alias
+aggregates	44	14	reached: groups: ranked expression scalar in DELETE
+aggregates	63	21	reached: groups: ranked expression scalar in SELECT
+aggregates	42	14	reached: groups: ranked expression scalar in UPDATE
+aggregates	110	36	reached: groups: refused alias
 aggregates	144	48	reached: groups: refused bare column
 aggregates	120	40	reached: groups: refused constant
 aggregates	120	40	reached: groups: refused position
@@ -949,17 +954,17 @@ aggregates	120	40	reached: groups: refused randomblob
 aggregates	163	54	reached: groups: result alias
 aggregates	158	52	reached: groups: scalar in DELETE ErrSubqueryRows
 aggregates	88	29	reached: groups: scalar in DELETE ErrSubqueryRows after own writes
-aggregates	346	115	reached: groups: scalar in DELETE one group
-aggregates	171	57	reached: groups: scalar in DELETE one group after own writes
+aggregates	340	113	reached: groups: scalar in DELETE one group
+aggregates	161	53	reached: groups: scalar in DELETE one group after own writes
 aggregates	228	76	reached: groups: scalar in SELECT ErrSubqueryRows
 aggregates	49	16	reached: groups: scalar in SELECT ErrSubqueryRows after own writes
-aggregates	566	188	reached: groups: scalar in SELECT one group
+aggregates	554	184	reached: groups: scalar in SELECT one group
 aggregates	145	48	reached: groups: scalar in SELECT one group after own writes
 aggregates	58	19	reached: groups: scalar in UPDATE ErrSubqueryRows
 aggregates	17	5	reached: groups: scalar in UPDATE ErrSubqueryRows after own writes
-aggregates	263	87	reached: groups: scalar in UPDATE one group
+aggregates	256	85	reached: groups: scalar in UPDATE one group
 aggregates	64	21	reached: groups: scalar in UPDATE one group after own writes
-aggregates	259	86	reached: groups: several expressions
+aggregates	256	85	reached: groups: several expressions
 aggregates	1764	588	reached: groups: several results
 aggregates	955	318	reached: groups: shared NULL key
 aggregates	102	34	reached: groups: sort backward
@@ -970,7 +975,7 @@ aggregates	628	209	reached: read both ways
 aggregates	210	70	reached: read both ways in a read-only transaction
 aggregates	162	54	reached: roll back of a transaction whose update or delete changed rows
 aggregates	114	38	reached: roll back of a transaction with a create index or a drop index
-aggregates	168	56	reached: roll back of a transaction with an evaluation error
+aggregates	169	56	reached: roll back of a transaction with an evaluation error
 aggregates	7595	2531	reached: select read by the access that the model chooses
 aggregates	5	1	reached: select with a subquery ok in a read-only transaction
 aggregates	12	4	reached: select with a subquery ok in a write transaction

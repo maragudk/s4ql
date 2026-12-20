@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/token"
 )
 
 // spool keeps SQLite's result expressions, literal spelling and aliases
@@ -23,28 +24,11 @@ func (p GroupPlan) spool(src string, q *stmt.Select, args []any, cols []TableCol
 	if len(args) != 0 {
 		return r, fmt.Errorf("unexpected parameters in spooled query %q", src)
 	}
-	if slices.ContainsFunc(q.GroupBy, func(e stmt.Expression) bool { return e.Kind == stmt.ExprDivide }) {
-		rw := NewRowWalk(1_000_000_000)
-		code, params := rw.Values(q.GroupBy, args)
-		where, values := whereText(q.Where, nil, args)
-		codes, err := query("select coalesce("+code+",0) from "+input+where, slices.Concat(params, values))
-		if err != nil {
-			return r, err
-		}
-		for i, s := range codes {
-			n, err := strconv.Atoi(s)
-			if err != nil {
-				return r, err
-			}
-			if n > 0 {
-				f := rw.Failure(n)
-				r.KeyFailure = i + 1
-				r.Failure = &f
-				return r, nil
-			}
-		}
+	if err := r.checkGroupKeys(q, args, input, query); err != nil || r.Failure != nil {
+		return r, err
 	}
-	sql := src[q.Span.Start:q.Table.Offset] + input + src[q.Table.Offset+len(q.Table.Raw):q.Span.End]
+	head := src[q.Span.Start:q.Table.Offset] + input
+	sql := head + src[q.Table.Offset+len(q.Table.Raw):q.Span.End]
 	for i, b := range p.By[p.Explicit:] {
 		var term string
 		if p.Computed {
@@ -63,58 +47,13 @@ func (p GroupPlan) spool(src string, q *stmt.Select, args []any, cols []TableCol
 			sql += " desc"
 		}
 	}
-	// Keep probes out of the comparison itself. In particular a new
-	// extremum in the projection can select another representative.
-	rank := "0"
-	if len(q.OrderBy) > 0 && p.Explicit < len(p.By) {
-		var terms []string
-		for _, o := range q.OrderBy {
-			e := o.Expression
-			if !e.Present() && o.Result > 0 {
-				e = q.Results[o.Result-1].Value.Expression
-			}
-			if e.Present() {
-				terms = append(terms, src[e.Span.Start:e.Span.End])
-			} else if o.Group > 0 {
-				key := q.GroupBy[o.Group-1]
-				terms = append(terms, src[key.Span.Start:key.Span.End])
-			} else {
-				return r, fmt.Errorf("unknown sort expression in %q", src)
-			}
-		}
-		rank = "dense_rank() over (order by " + strings.Join(terms, ", ") + ")"
+	if err := r.spoolOrder(src, q, sql, len(head), maxRows, query); err != nil || r.Rows == 0 {
+		return r, err
 	}
-	nulls := []string{"0"}
-	for _, key := range q.GroupBy {
-		if key.Kind == stmt.ExprColumn {
-			continue
-		}
-		nulls = append(nulls, "("+src[key.Span.Start:key.Span.End]+") is null")
+	if err := r.spoolFilters(src, input, q, query); err != nil {
+		return r, err
 	}
-	probe := "select " + rank + " as _rank, (" + strings.Join(nulls, " or ") + ") as _nil, count(*) over () as _total, " + sql[len("select"):]
-	meta, err := query("select _rank, _nil, _total from ("+probe+")", nil)
-	if err != nil {
-		return r, fmt.Errorf("%s: %w", probe, err)
-	}
-	r.Rows = min(maxRows, len(meta))
-	if r.Rows == 0 {
-		return r, nil
-	}
-	var ranks []string
-	for _, row := range meta[:r.Rows] {
-		fields := strings.Split(row, ",")
-		if len(fields) != 3 {
-			return r, fmt.Errorf("bad group metadata %q", row)
-		}
-		r.Groups, err = strconv.Atoi(fields[2])
-		if err != nil {
-			return r, err
-		}
-		r.Null = r.Null || fields[1] == "1"
-		r.Tied = r.Tied || fields[0] != "0" && slices.Contains(ranks, fields[0])
-		ranks = append(ranks, fields[0])
-	}
-	if len(meta) > maxRows {
+	if r.Groups > maxRows {
 		sql = fmt.Sprintf("select * from (%s) limit %d", sql, maxRows)
 	}
 	r.Queries = []GroupRow{{SQL: sql}}
@@ -153,9 +92,167 @@ func (p GroupPlan) spool(src string, q *stmt.Select, args []any, cols []TableCol
 	return r, nil
 }
 
+// spoolOrder ranks the explicit sort terms independently to find
+// which ones distinguish groups in the observed result.
+func (r *GroupResult) spoolOrder(src string, q *stmt.Select, sql string, headLen, maxRows int, query groupQuery) error {
+	// Keep probes out of the comparison itself. In particular a new
+	// extremum in the projection can select another representative.
+	var ranks, names []string
+	for i, o := range q.OrderBy {
+		e := o.Expression
+		if !e.Present() && o.Result > 0 {
+			e = q.Results[o.Result-1].Value.Expression
+		}
+		if !e.Present() && o.Group > 0 {
+			e = q.GroupBy[o.Group-1]
+		}
+		if !e.Present() {
+			return fmt.Errorf("unknown sort expression in %q", src)
+		}
+		name := fmt.Sprintf("_rank%d", i)
+		names = append(names, name)
+		ranks = append(ranks, "dense_rank() over (order by "+src[e.Span.Start:e.Span.End]+") as "+name)
+	}
+	formatted := "0"
+	nulls := []string{"0"}
+	for _, key := range q.GroupBy {
+		if key.Kind != stmt.ExprColumn {
+			term := src[key.Span.Start:key.Span.End]
+			nulls = append(nulls, "("+term+") is null")
+			if key.Function == stmt.FuncStrftime {
+				formatted = "substr(" + term + ", -1) = '%'"
+			}
+		}
+	}
+	names = append(names, "_nil", "_formatted")
+	ranks = append(ranks, "("+strings.Join(nulls, " or ")+") as _nil", formatted+" as _formatted")
+	// Compare a returned group also with those outside the limit. Even
+	// LIMIT 1 can change its answer when a term changes direction.
+	body := sql[len("select"):]
+	if q.Limited() {
+		after := headLen - len("select")
+		for _, t := range token.Tokens(body[after:]) {
+			if t.Kind == token.Limit {
+				body = body[:after+t.Offset]
+				break
+			}
+		}
+	}
+	probe := "select " + strings.Join(names, ", ") + " from (select " + strings.Join(ranks, ", ") + ", " + body + ")"
+	meta, err := query(probe, nil)
+	if err != nil {
+		return fmt.Errorf("%s: %w", probe, err)
+	}
+	r.Groups = len(meta)
+	r.Rows = min(maxRows, r.Groups)
+	if r.Rows == 0 {
+		return nil
+	}
+	r.Cut = q.Limited() && int64(r.Groups) > BoundValue(q.Limit, nil).(int64)
+	r.Decides = make([]bool, len(q.OrderBy))
+	var visible [][]string
+	for i, row := range meta {
+		fields := strings.Split(row, ",")
+		if len(fields) != len(names) {
+			return fmt.Errorf("bad group metadata %q", row)
+		}
+		for _, prior := range visible {
+			// Only the first unequal term decides this pair.
+			at := 0
+			for at < len(r.Decides) && prior[at] == fields[at] {
+				at++
+			}
+			if at < len(r.Decides) {
+				r.Decides[at] = true
+			} else if i < r.Rows && at > 0 {
+				r.Tied = true
+			}
+		}
+		if i < r.Rows {
+			visible = append(visible, fields)
+			r.Null = r.Null || fields[len(fields)-2] == "1"
+			r.Formatted = r.Formatted || fields[len(fields)-1] == "1"
+		}
+	}
+	return nil
+}
+
+// checkGroupKeys looks for a strict error in the generated division keys.
+func (r *GroupResult) checkGroupKeys(q *stmt.Select, args []any, input string, query groupQuery) error {
+	if slices.ContainsFunc(q.GroupBy, func(e stmt.Expression) bool { return e.Kind == stmt.ExprDivide }) {
+		rw := NewRowWalk(1_000_000_000)
+		code, params := rw.Values(q.GroupBy, args)
+		where, values := whereText(q.Where, nil, args)
+		codes, err := query("select coalesce("+code+",0) from "+input+where, slices.Concat(params, values))
+		if err != nil {
+			return err
+		}
+		for i, s := range codes {
+			n, err := strconv.Atoi(s)
+			if err != nil {
+				return err
+			}
+			if n > 0 {
+				f := rw.Failure(n)
+				r.KeyFailure = i + 1
+				r.Failure = &f
+				return nil
+			}
+		}
+	}
+	return nil
+}
+
+// spoolFilters checks the inputs still present after earlier writes.
+// Keep grouping-key predicates when removing aggregate HAVING, so an
+// early rejection cannot give credit to an always-true aggregate.
+func (r *GroupResult) spoolFilters(src, input string, q *stmt.Select, query groupQuery) error {
+	where, args := whereText(q.Where, nil, nil)
+	if where != "" {
+		rows, err := query("select 1 from "+input+" where ("+strings.TrimPrefix(where, " where ")+") is not true limit 1", args)
+		if err != nil {
+			return err
+		}
+		r.Filtered = len(rows) > 0
+	}
+	if len(q.Having) == 0 {
+		return nil
+	}
+	var keys, early, late []string
+	for _, key := range q.GroupBy {
+		keys = append(keys, src[key.Span.Start:key.Span.End])
+	}
+	for _, e := range q.Having {
+		term := src[e.Span.Start:e.Span.End]
+		if e.HasAggregate() {
+			late = append(late, term)
+		} else {
+			early = append(early, term)
+		}
+	}
+	from := " from " + input + where + " group by " + strings.Join(keys, ", ")
+	if len(early) > 0 {
+		rows, err := query("select 1"+from+" having ("+strings.Join(early, " and ")+") is not true limit 1", args)
+		if err != nil {
+			return err
+		}
+		r.EarlyRejected = len(rows) != 0
+		from += " having " + strings.Join(early, " and ")
+	}
+	if len(late) > 0 {
+		rows, err := query("select ("+strings.Join(late, " and ")+") is null"+from, args)
+		if err != nil {
+			return err
+		}
+		r.Rejected = len(rows) > r.Groups
+		r.NullHaving = r.Rejected && slices.Contains(rows, "1")
+	}
+	return nil
+}
+
 // spoolSequence draws from the same rows as the column groups. The
 // scalar writes come last so none can remove an input of the sums.
-func spoolSequence(r Rand) []Call {
+func spoolSequence(r Rand, last int) []Call {
 	var calls []Call
 	add := func(src string) {
 		calls = append(calls, Call{Src: src, Supported: true, Query: strings.HasPrefix(src, "select")})
@@ -176,9 +273,17 @@ func spoolSequence(r Rand) []Call {
 		{"s || " + choose("'!'", "'a'"), false},
 		{"lower(s)", false},
 		{choose("hex(b)", "hex(s)"), false},
-		{"strftime(s, 'now')", false},
+		// Only 'now' is supported. Format %% as one percent after
+		// the row's text without putting the clock in the key.
+		{"strftime(s || '%%', 'now')", false},
 	}
 	shuffle(r, keys)
+	// Keys 1 through 6 share g and sum to 21. From 7 on there
+	// are NULL g values followed by singletons through last.
+	having := func() string {
+		return choose("count(*) > 1", fmt.Sprintf("max(k) >= %d", 7+r.IntN(last-6)),
+			fmt.Sprintf("sum(k) < %d", last+1+r.IntN(21-last)), "max(g) >= 1")
+	}
 	// Pair terms in different orders, use aliases independently of the
 	// grouping list, and vary which terms the explicit order leaves out.
 	for i, t := range keys {
@@ -200,12 +305,12 @@ func spoolSequence(r Rand) []Call {
 		}
 		agg := choose("count(*)", "max(k)", "min(v)", "sum(k)")
 		list = append(list, agg+" as score", "sum(r)")
-		where := choose("", "", " where k >= 1", " where g >= 1", " where h is not null", " where v >= -5")
+		where := choose("", "", " where k >= 3", " where g >= 1", " where h is not null", " where v >= -2")
 		tail := where + " group by " + strings.Join(group, ", ")
 		if !t.predicate {
-			tail += choose("", "", " having "+key+" is not null", " having count(*) > 0", " having "+key+" is not null and count(*) > 0")
+			tail += choose("", "", " having "+key+" is not null", " having "+having(), " having "+key+" is not null and "+having())
 		} else {
-			tail += choose("", " having count(*) > 0")
+			tail += choose("", " having "+having())
 		}
 		n := r.IntN(len(order) + 1)
 		order = order[:n]
@@ -224,9 +329,9 @@ func spoolSequence(r Rand) []Call {
 	// Several singleton groups tie on their count. A top N can displace
 	// the first arrivals. A zero limit must skip even a failing key.
 	for _, key := range []string{choose("g", "h", "s"), arithmetic} {
-		head := "select " + key + ", count(*) as n from batches group by " + key + " order by "
-		add(head + choose("n", "count(*)") + dir())
-		add(head + choose("n", "count(*)") + dir() + ", " + key + dir() + fmt.Sprintf(" limit %d", 1+r.IntN(2)))
+		head := "select " + key + ", count(*) as n from batches group by " + key
+		add(head + " order by " + choose("n", "count(*)") + dir())
+		add(head + " having " + having() + " order by " + choose("n", "count(*)") + dir() + ", " + key + dir() + fmt.Sprintf(" limit %d", 1+r.IntN(2)))
 	}
 	add("select " + arithmetic + ", sum(k) from batches group by " + arithmetic + " order by " + choose("sum(k)", "count(*)") + " + (" + arithmetic + ")" + dir())
 	for _, k := range []int{1, 3 + r.IntN(4)} {
@@ -249,7 +354,7 @@ func spoolSequence(r Rand) []Call {
 	n := len(calls)
 	for _, outer := range []string{"select k from batches where k", "update batches set i = 4 where k", "delete from batches where k"} {
 		key := keys[r.IntN(len(keys))].sql
-		src := outer + " = (select " + choose("max(k)", "min(k)") + " from batches group by " + key + " order by " + choose("count(*)", "sum(k)") + dir() + ", " + key + dir() + " limit 1)"
+		src := outer + " = (select " + choose("max(k)", "min(k)") + " from batches group by " + key + " having " + having() + " order by " + choose("count(*)", "sum(k)") + dir() + ", " + key + dir() + " limit 1)"
 		add(src)
 	}
 	shuffle(r, calls[:n])
@@ -274,6 +379,27 @@ func GroupRefusal(src string, count func(string)) {
 	}
 }
 
+// RankedScalarKind credits a LIMIT that chooses between groups
+// distinguished by an aggregate in the scalar's ordering.
+func (p GroupPlan) RankedScalarKind(s stmt.Statement, q stmt.Select, r GroupResult, count func(string)) {
+	if !p.Computed || !r.Cut || r.Rows != 1 {
+		return
+	}
+	for i, o := range q.OrderBy {
+		if o.Group == 0 && r.Decides[i] {
+			switch s.(type) {
+			case *stmt.Select:
+				count("groups: ranked expression scalar in SELECT")
+			case *stmt.Update:
+				count("groups: ranked expression scalar in UPDATE")
+			case *stmt.Delete:
+				count("groups: ranked expression scalar in DELETE")
+			}
+			return
+		}
+	}
+}
+
 func (p GroupPlan) spoolKinds(q *stmt.Select, r GroupResult, back bool, add func(string)) {
 	if r.KeyFailure > 0 {
 		if r.KeyFailure == 1 {
@@ -285,6 +411,23 @@ func (p GroupPlan) spoolKinds(q *stmt.Select, r GroupResult, back bool, add func
 	}
 	if r.Rows == 0 {
 		return
+	}
+	if r.Filtered {
+		add("WHERE rejects an input")
+	}
+	if r.Rejected {
+		add("aggregate HAVING rejects a group")
+		if r.NullHaving {
+			add("NULL aggregate HAVING rejects a group")
+		}
+		if p.Computed {
+			add("aggregate HAVING on expression groups")
+		} else {
+			add("aggregate HAVING on ranked column groups")
+		}
+		if p.Ranked && r.Cut {
+			add("aggregate HAVING before aggregate LIMIT")
+		}
 	}
 	if r.Zeros {
 		add("both signs of zero")
@@ -318,7 +461,9 @@ func (p GroupPlan) spoolKinds(q *stmt.Select, r GroupResult, back bool, add func
 			case stmt.ExprConcat:
 				add("key concatenation")
 			case stmt.ExprCall:
-				add("key " + e.Function.String())
+				if e.Function != stmt.FuncStrftime || r.Formatted {
+					add("key " + e.Function.String())
+				}
 			default:
 				add("key arithmetic")
 			}
@@ -332,12 +477,8 @@ func (p GroupPlan) spoolKinds(q *stmt.Select, r GroupResult, back bool, add func
 		if n < len(q.GroupBy) {
 			add("expression beside column")
 		}
-		for _, e := range q.Having {
-			if e.HasAggregate() {
-				add("aggregate HAVING on expression groups")
-			} else if e.HasColumn() {
-				add("expression HAVING")
-			}
+		if r.EarlyRejected {
+			add("expression HAVING")
 		}
 		if r.Rows > 1 {
 			switch {
@@ -348,7 +489,10 @@ func (p GroupPlan) spoolKinds(q *stmt.Select, r GroupResult, back bool, add func
 			case p.Explicit > 0 && r.Tied:
 				add("expression partial order")
 			}
-			for _, o := range q.OrderBy {
+			for i, o := range q.OrderBy {
+				if !r.Decides[i] {
+					continue
+				}
 				if o.Group == 0 {
 					add("expression ordered by aggregate")
 				} else if q.GroupBy[o.Group-1].Kind != stmt.ExprColumn {
@@ -364,16 +508,6 @@ func (p GroupPlan) spoolKinds(q *stmt.Select, r GroupResult, back bool, add func
 	if !p.Ranked || r.Groups < 2 {
 		return
 	}
-	if q.Limited() {
-		if r.Rows < r.Groups {
-			add("aggregate LIMIT cuts groups")
-		}
-	} else {
-		add("aggregate order without LIMIT")
-	}
-	if p.Explicit > 0 {
-		add("aggregate and key order")
-	}
 	if r.Tied {
 		if back {
 			add("aggregate tie backward")
@@ -381,10 +515,16 @@ func (p GroupPlan) spoolKinds(q *stmt.Select, r GroupResult, back bool, add func
 			add("aggregate tie forward")
 		}
 	}
-	for _, o := range q.OrderBy {
-		if o.Group != 0 {
+	var aggregate, key bool
+	for i, o := range q.OrderBy {
+		if !r.Decides[i] {
 			continue
 		}
+		if o.Group != 0 {
+			key = true
+			continue
+		}
+		aggregate = true
 		if o.Descending {
 			add("aggregate descending")
 		} else {
@@ -398,5 +538,14 @@ func (p GroupPlan) spoolKinds(q *stmt.Select, r GroupResult, back bool, add func
 		default:
 			add("order by aggregate expression")
 		}
+	}
+	if r.Cut {
+		add("aggregate LIMIT cuts groups")
+	}
+	if aggregate && !q.Limited() {
+		add("aggregate order without LIMIT")
+	}
+	if aggregate && key {
+		add("aggregate and key order")
 	}
 }

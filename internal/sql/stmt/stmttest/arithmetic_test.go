@@ -195,6 +195,7 @@ func TestCorrelatedRefusal(t *testing.T) {
 	}{
 		{name: "should skip OpExists on missing table", src: "select * from t where exists (select k from missing)", want: ""},
 		{name: "should skip scalar subquery on missing table", src: "select * from t where k = (select k from missing)", want: ""},
+		{name: "should ignore an inner alias in an aggregate order expression", src: "select k from t where k = (select max(k) as n from u group by i order by sum(N), i limit 1)", want: ""},
 		{name: "should report correlated scalar subquery", src: "select * from t where k = (select k from u where x = 1)", want: "s4ql: not supported: correlated subquery (at offset 49)"},
 	}
 	for _, test := range tests {

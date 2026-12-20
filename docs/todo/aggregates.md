@@ -149,6 +149,8 @@ Built on 2026-12-20. In `select g, lower(name) as n, count(*) from t group by g,
 
 The [grouped workload](../../internal/sql/stmt/stmttest/README.md#grouped-queries) varies computed keys, orders groups by aggregates, and uses both in scalar subqueries of reads and writes. The oracle checks for errors in the keys in forward access order, then asks SQLite for the groups in the order of the draw.
 
+All four checks require SQLite to discard at least one group and keep another under aggregate `having`, including a NULL predicate, ranked column groups, computed groups, and a sort whose limit also removes groups. A sort term counts when it distinguishes two groups that tie on all preceding terms. The pair must include a visible group, so even `limit 1` can exercise a direction.
+
 All four generated checks require both signs of zero in one group through SQL. A bound grouping term has one non-NULL type, so SQL cannot put integer `1` and real `1.0` in the same key position across rows. `TestGroupNumericKeys` checks that pair against SQLite at the operator boundary. If `CASE`, `coalesce`, or a typeless column makes the pair possible, add a required generated kind for it.
 
 ## Open

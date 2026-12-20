@@ -15,7 +15,7 @@ func TestSpoolSequence(t *testing.T) {
 		shapes := map[string]bool{}
 		for k := range uint64(32) {
 			r := newStream(Aggregates.Seed(k), areaAggregates, "groups")
-			for _, c := range spoolSequence(r) {
+			for _, c := range spoolSequence(r, 12) {
 				s, err := stmt.Check(c.Src)
 				if !c.Supported {
 					is.Error(t, stmt.ErrNotSupported, err, c.Src)

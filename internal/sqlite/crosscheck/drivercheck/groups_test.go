@@ -57,6 +57,7 @@ func (p *pair) groupedScalar(src string, s stmt.Statement, j int, q stmt.Select,
 	case 0:
 		return stmttest.LiteralTerm(nil), nil, "", true
 	case 1:
+		plan.RankedScalarKind(s, q, result, p.y.reached)
 		row := result.Queries[0]
 		var v any
 		is.NotError(p.tb, o.QueryRowContext(p.tb.Context(), row.SQL, row.Args...).Scan(&v))
@@ -145,7 +146,7 @@ func TestPair_groups(t *testing.T) {
 				}
 				s, err := stmt.Check(src)
 				is.NotError(t, err)
-				if q := s.(*stmt.Select); len(got.rows) > 1 && len(q.OrderBy) < len(q.GroupBy) {
+				if q := s.(*stmt.Select); len(got.rows) > 1 && stmttest.OmitsGroup(q) {
 					wrong := got
 					wrong.direction = new(map[string]string{"forward": "backward", "backward": "forward"}[*got.direction])
 					is.True(t, p.listedOutcome(src, c, s, nil, nil, wrong, p.o) != "", src)

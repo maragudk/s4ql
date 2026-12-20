@@ -330,6 +330,8 @@
 37	reached: aggregates: min tied signed zeros
 37	reached: aggregates: max tied signed zeros
 85	reached: aggregates: expression over sum
+# On 2026-12-20 the spooled filters, order terms, and limits were recounted at one third
+# of the cases where SQLite confirms the condition, including ties on preceding terms.
 23	reached: groups: HAVING NOT IN
 257	reached: groups: HAVING keeps all
 68	reached: groups: HAVING keeps none
@@ -338,17 +340,22 @@
 22	reached: groups: LIMIT 0 skips failing HAVING
 55	reached: groups: LIMIT cuts groups
 41	reached: groups: NULL HAVING comparison
+27	reached: groups: NULL aggregate HAVING rejects a group
 190	reached: groups: NULL expression key
 346	reached: groups: NULL key
 20	reached: groups: ORDER BY key alias
+186	reached: groups: WHERE rejects an input
 153	reached: groups: after own writes
-130	reached: groups: aggregate HAVING on expression groups
-44	reached: groups: aggregate LIMIT 0
-76	reached: groups: aggregate LIMIT cuts groups
-133	reached: groups: aggregate and key order
-143	reached: groups: aggregate ascending
-137	reached: groups: aggregate descending
-195	reached: groups: aggregate order without LIMIT
+40	reached: groups: aggregate HAVING before aggregate LIMIT
+99	reached: groups: aggregate HAVING on expression groups
+28	reached: groups: aggregate HAVING on ranked column groups
+128	reached: groups: aggregate HAVING rejects a group
+30	reached: groups: aggregate LIMIT 0
+53	reached: groups: aggregate LIMIT cuts groups
+21	reached: groups: aggregate and key order
+107	reached: groups: aggregate ascending
+111	reached: groups: aggregate descending
+166	reached: groups: aggregate order without LIMIT
 33	reached: groups: aggregate tie backward
 31	reached: groups: aggregate tie forward
 17	reached: groups: ascending index backward
@@ -363,10 +370,10 @@
 27	reached: groups: enumerate prefixes
 61	reached: groups: error after earlier rows
 27	reached: groups: error in first group
-95	reached: groups: expression HAVING
+66	reached: groups: expression HAVING
 25	reached: groups: expression HAVING prevents overflow
 82	reached: groups: expression beside column
-193	reached: groups: expression ordered by aggregate
+151	reached: groups: expression ordered by aggregate
 15	reached: groups: expression partial order
 97	reached: groups: expression total order
 53	reached: groups: expression unordered
@@ -383,16 +390,16 @@
 41	reached: groups: key hex
 41	reached: groups: key lower
 23	reached: groups: key only
-46	reached: groups: key strftime
+41	reached: groups: key strftime
 32	reached: groups: later input key error
 173	reached: groups: no result
 261	reached: groups: one expression
 162	reached: groups: one result
-126	reached: groups: order by aggregate
-120	reached: groups: order by aggregate alias
+94	reached: groups: order by aggregate
+91	reached: groups: order by aggregate alias
 33	reached: groups: order by aggregate expression
-55	reached: groups: order by expression alias
-105	reached: groups: order by expression key
+34	reached: groups: order by expression alias
+55	reached: groups: order by expression key
 28	reached: groups: order-sensitive sum
 54	reached: groups: partial ORDER BY
 70	reached: groups: partial ORDER BY index backward
@@ -408,9 +415,9 @@
 32	reached: groups: point miss
 13	reached: groups: primary key backward
 15	reached: groups: primary key forward
-23	reached: groups: ranked expression scalar in DELETE
-34	reached: groups: ranked expression scalar in SELECT
-23	reached: groups: ranked expression scalar in UPDATE
+14	reached: groups: ranked expression scalar in DELETE
+21	reached: groups: ranked expression scalar in SELECT
+14	reached: groups: ranked expression scalar in UPDATE
 36	reached: groups: refused alias
 48	reached: groups: refused bare column
 40	reached: groups: refused constant
