@@ -308,6 +308,11 @@ type Options struct {
 	// object store.
 	CacheDir string
 
+	// SpoolLimit bounds the bytes a read may spool to sort its results, including
+	// sort keys and row numbers, before SQLite page overhead. The default is 1 GiB.
+	// Going over the limit fails the statement with [ErrSpoolLimit].
+	SpoolLimit int64
+
 	// CloseTimeout is how long [database/sql.DB.Close] waits for the instance to close and to
 	// release the lease. The default is 10 seconds.
 	CloseTimeout time.Duration

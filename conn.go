@@ -96,6 +96,7 @@ func newConnector(ctx context.Context, h host.Host, s store.Store, o Options, co
 	co.Logger = o.Logger
 	co.Tracer = o.tracer()
 	co.Identity = o.identity()
+	co.SpoolLimit = o.SpoolLimit
 	db, err := core.Open(ctx, h, s, path, o.Prefix, co)
 	if err != nil {
 		return nil, fmt.Errorf("s4ql: %w", err)

@@ -104,6 +104,10 @@ var (
 	// instance back: the application closes the [database/sql.DB] and opens the database again.
 	ErrStopped = errors.New("s4ql: the instance has stopped")
 
+	// ErrSpoolLimit is matched when a read exceeds [Options.SpoolLimit].
+	// The transaction can continue.
+	ErrSpoolLimit = errors.New("s4ql: read spool size limit exceeded")
+
 	// ErrTooLarge is matched by the error of a commit whose commit object is larger than the object
 	// store takes in one write: the commit of a transaction, or of a statement of its own. Nothing is
 	// committed, and the same changes fail in the same way again. The limit is 5 GiB, or less on a
@@ -204,6 +208,8 @@ func publicError(err error) error {
 		f.is = ErrStopped
 	case errors.Is(err, core.ErrNoLease):
 		f.is = ErrNotServing
+	case errors.Is(err, core.ErrSpoolLimit):
+		f.is = ErrSpoolLimit
 	case errors.Is(err, core.ErrTooLarge):
 		f.is = ErrTooLarge
 	}
