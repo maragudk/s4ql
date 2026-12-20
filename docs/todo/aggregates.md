@@ -128,4 +128,4 @@ The [engine simulation](../../internal/engine/README.md#results) plants 21 bugs 
 
 - **Comparisons between values.** Should `where` allow a comparison in which neither side names a column of the outer statement? Today `where (select count(*) from u) > 0` is refused as `value compared with a value`.
 
-- **Before step 6:** whether a read may spool to a temporary file of its own, and whether a full disk during that spool fails the statement or stops the instance.
+- **Decided on 2026-12-20 (before step 6):** a read may spool to a file in the cache's directory, the spool has a size limit that fails only the statement, and a real disk failure still stops the instance. See the two entries of 2026-12-20 in [operators.md](operators.md) and the [research note](../research/spooling-reads-2026-12-20.md).
