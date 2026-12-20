@@ -117,3 +117,24 @@ func TestOpen_tempFiles(t *testing.T) {
 	is.Error(t, os.ErrNotExist, err)
 	is.NotError(t, d.Close(t.Context()))
 }
+
+func TestReadSpoolRelativePath(t *testing.T) {
+	w := newWorld(t)
+	dir, err := filepath.EvalSymlinks(w.dir)
+	is.NotError(t, err)
+	v, err := faultvfs.NewInDirectory(dir)
+	is.NotError(t, err)
+	t.Cleanup(func() { is.NotError(t, v.Close()) })
+	t.Chdir(dir)
+	w.dir = "."
+	d := w.serve(t, "a", core.Options{VFS: v.Name()})
+	t.Chdir(t.TempDir())
+	s, err := d.NewReadSpool(t.Context(), nil, nil)
+	is.NotError(t, err)
+	defer func() { is.NotError(t, s.Close(t.Context())) }()
+	is.NotError(t, s.SmallCache())
+	is.NotError(t, s.Put(t.Context(), nil, row(make([]byte, 131072))))
+	_, _, opened := v.TempOpens()
+	is.Equal(t, 1, opened)
+	is.Equal(t, 0, v.Failures())
+}

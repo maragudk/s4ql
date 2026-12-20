@@ -5,6 +5,7 @@ package sqlite_test
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -99,4 +100,53 @@ func TestTempVFS(t *testing.T) {
 		}
 		is.Equal(t, 14, code(t, err)) // SQLITE_CANTOPEN
 	})
+}
+
+func TestOpenTempVFS(t *testing.T) {
+	if dir := os.Getenv("S4QL_TEST_TEMP_CRASH"); dir != "" {
+		c, err := sqlite.OpenTempVFS(filepath.Join(dir, "cache.db"), "")
+		is.NotError(t, err)
+		is.NotError(t, c.Exec("pragma cache_size=8"))
+		is.NotError(t, c.Exec("create table t as select zeroblob(131072)"))
+		os.Exit(23)
+	}
+	for _, n := range []int{1, 2} {
+		dir, err := filepath.EvalSymlinks(t.TempDir())
+		is.NotError(t, err)
+		v, err := faultvfs.NewInDirectory(dir)
+		is.NotError(t, err)
+		t.Cleanup(func() { is.NotError(t, v.Close()) })
+		c, err := sqlite.OpenTempVFS(filepath.Join(dir, "cache.db"), v.Name())
+		is.NotError(t, err)
+		t.Cleanup(func() { is.NotError(t, c.Close()) })
+		for _, q := range []string{"pragma journal_mode=off", "pragma cache_size=8", "begin", "create table t(data blob) strict"} {
+			is.NotError(t, c.Exec(q))
+		}
+		_, _, files := v.TempOpens()
+		is.Equal(t, 0, files)
+		is.NotError(t, c.Exec(fmt.Sprintf("insert into t values(zeroblob(%d))", n*131072)))
+		sorts, journals, files := v.TempOpens()
+		is.Equal(t, 1, files)
+		is.Equal(t, 0, sorts+journals)
+		is.Equal(t, 0, v.Failures())
+		entries, err := os.ReadDir(dir)
+		is.NotError(t, err)
+		is.Equal(t, 0, len(entries))
+		t.Cleanup(func() {
+			is.NotError(t, c.Exec("commit"))
+			is.EqualSlice(t, []string{fmt.Sprintf("integer:%d", n*131072)}, query(t, c, "select length(data) from t"))
+			is.NotError(t, c.Close())
+			entries, err := os.ReadDir(dir)
+			is.NotError(t, err)
+			is.Equal(t, 0, len(entries))
+		})
+	}
+	dir := t.TempDir()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestOpenTempVFS$")
+	cmd.Env = append(os.Environ(), "S4QL_TEST_TEMP_CRASH="+dir)
+	out, err := cmd.CombinedOutput()
+	is.True(t, err != nil && cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == 23, string(out))
+	entries, err := os.ReadDir(dir)
+	is.NotError(t, err)
+	is.Equal(t, 0, len(entries))
 }

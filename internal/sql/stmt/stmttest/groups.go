@@ -194,7 +194,7 @@ func groupSequence(r Rand) []Call {
 		"delete from batches where k = (select count(k + d) from detail group by d) returning missing",
 		"delete from batches where k = (select count(*) from detail group by d having sum(k + d) > 0) returning missing",
 		"select k from batches where k = (select count(*) from detail group by g)"))
-	refused := []string{"select k from batches group by g", "select count(*) from batches group by g + 1", "select g from batches group by g order by count(*)", "select g from batches group by g having g = (select max(g) from batches)", "select s from batches group by s having s collate binary = 'a'"}
+	refused := []string{"select k from batches group by g", "select count(*) from batches group by g + 1", "select g from batches group by g order by count(*) filter (where g is null)", "select g from batches group by g having g = (select max(g) from batches)", "select s from batches group by s having s collate binary = 'a'"}
 	queries = append(queries, Call{Src: refused[r.IntN(len(refused))], Query: true})
 	add(fmt.Sprintf("select g, count(*) from batches group by g, j order by g limit %d", r.IntN(3)))
 	shuffle(r, queries)

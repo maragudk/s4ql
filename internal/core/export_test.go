@@ -301,3 +301,11 @@ const (
 
 // CacheVersion that this package makes.
 const CacheVersion = cacheVersion
+
+// SmallCache forces a spill with a few pages of data.
+func (s *ReadSpool) SmallCache() error { return s.c.Exec("pragma cache_size=8") }
+
+// Handles gives the spool connection and its write statements for lifetime checks.
+func (s *ReadSpool) Handles() (c *sqlite.Conn, put, evict *sqlite.Stmt) {
+	return s.c, s.put, s.evict
+}

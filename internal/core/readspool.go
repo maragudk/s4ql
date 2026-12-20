@@ -1,0 +1,355 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"runtime"
+	"slices"
+	"strings"
+
+	"google.golang.org/protobuf/proto"
+
+	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sqlite"
+)
+
+// SpoolUsage counts the rows and logical bytes retained across all
+// read spools sharing one budget. Eviction releases the charge for that row.
+type SpoolUsage struct {
+	Used        bool
+	Rows, Bytes int64
+}
+
+// ReadSpool orders a statement's rows on its own connection. Put every row
+// before the first Next. The owner must close it, also on early return.
+type ReadSpool struct {
+	usage           *SpoolUsage
+	d               *DB
+	c               *sqlite.Conn
+	put, next       *sqlite.Stmt
+	evict           *sqlite.Stmt
+	prepareEviction func() error
+	sequence        int64
+	scan            string
+	keys            int
+	rows, bytes     int64
+}
+
+// MaxSpoolKeys allows two columns per term, a sequence number, and the
+// result row, under SQLite's limit of 2000 columns.
+const MaxSpoolKeys = 999
+
+// NewReadSpool opens a private temporary database beside the cache. Each true entry
+// orders the corresponding key descending. Equal keys keep insertion order.
+func (d *DB) NewReadSpool(ctx context.Context, descending []bool, usage *SpoolUsage) (*ReadSpool, error) {
+	if len(descending) > MaxSpoolKeys {
+		return nil, invalidf("too many sort keys")
+	}
+	if err := d.Err(); err != nil {
+		return nil, err
+	}
+	c, err := sqlite.OpenTempVFS(d.path, d.options.VFS)
+	if err != nil {
+		return nil, d.spoolError(ctx, err)
+	}
+	if usage == nil {
+		usage = &SpoolUsage{}
+	}
+	usage.Used = true
+	s := &ReadSpool{usage: usage, d: d, c: c, keys: len(descending)}
+	if err := s.setup(descending); err != nil {
+		return nil, s.fail(ctx, err)
+	}
+	return s, nil
+}
+
+func (s *ReadSpool) setup(descending []bool) error {
+	// A failed statement discards the entire file. It never needs recovery.
+	for _, q := range []string{"pragma journal_mode = off", "pragma synchronous = off", "pragma cache_size = -2000", "begin"} {
+		if err := s.c.Exec(q); err != nil {
+			return err
+		}
+	}
+	var cols, order, names, reverse []string
+	for i, desc := range descending {
+		// A WITHOUT ROWID key cannot hold NULL. A presence bit puts NULL
+		// before every other class, and ANY preserves the storage class.
+		dir := ""
+		if desc {
+			dir = " desc"
+		}
+		names = append(names, fmt.Sprintf("p%d,k%d", i, i))
+		rev := " desc"
+		if desc {
+			rev = ""
+		}
+		reverse = append(reverse, fmt.Sprintf("p%d%s,k%d%s", i, rev, i, rev))
+		cols = append(cols, fmt.Sprintf("p%d integer,k%d any", i, i))
+		order = append(order, fmt.Sprintf("p%d%s,k%d%s", i, dir, i, dir))
+	}
+
+	cols = append(cols, "seq integer,body blob")
+	by := strings.Join(append(order, "seq"), ",")
+	if err := s.c.Exec("create table spool(" + strings.Join(cols, ",") + ",primary key(" + by + ")) strict, without rowid"); err != nil {
+		return err
+	}
+	// Compare with the last key in the same B-tree. A tie keeps the
+	// earlier row. Return the sizes of the evicted fields so the budget
+	// need not store another copy of a key or read its payload into Go.
+	descending = slices.Clone(descending)
+	s.prepareEviction = func() error {
+		var compare strings.Builder
+		sizes := []string{"length(body)"}
+		compare.WriteString("case")
+		for i, desc := range descending {
+			op := ">"
+			if desc {
+				op = "<"
+			}
+			args := fmt.Sprintf("(?%d,?%d)", 2*i+1, 2*i+2)
+			pair := "(" + names[i] + ")"
+			fmt.Fprintf(&compare, " when %s != %s then %s %s %s", pair, args, pair, op, args)
+			sizes = append(sizes, fmt.Sprintf("case when typeof(k%d) in ('text','blob') then octet_length(k%d) else 8 end", i, i))
+		}
+		compare.WriteString(" else 0 end")
+		// SQLite plans the equality lookup recursively, one frame per
+		// primary key column. A wide key overflows the WebAssembly stack.
+		// There, seek by the same prefix as the scan and check seq, which
+		// is unique even among rows that tie on every sort key.
+		lookup := names
+		if runtime.GOARCH == "wasm" && len(lookup) > 31 {
+			lookup = lookup[:31:31]
+		}
+		fields := strings.Join(append(lookup, "seq"), ",")
+		last := strings.Join(append(reverse, "seq desc"), ",")
+		if len(reverse) > 31 {
+			last = strings.Join(reverse[:31], ",")
+		}
+		var err error
+		s.evict, err = s.c.Prepare("delete from spool where (" + fields + ")=(select " + fields + " from spool order by " + last + " limit 1) and " + compare.String() + " returning " + strings.Join(sizes, ","))
+		return err
+	}
+	// SQLite cannot match more than 63 ORDER BY terms against an
+	// index. The only possible scan of this private WITHOUT ROWID
+	// table is its primary B-tree. Request its forward direction
+	// with a prefix for wide keys so the sorter never runs.
+	if len(order) > 31 {
+		by = strings.Join(order[:31], ",")
+	}
+	s.scan = "select body from spool order by " + by
+	var err error
+	s.put, err = s.c.Prepare("insert into spool values (" + strings.Repeat("?,", 2*s.keys+1) + "?)")
+	return err
+}
+
+// Rows retained in the spool.
+func (s *ReadSpool) Rows() int64 { return s.rows }
+
+// Bytes retained in the spool. Each key takes one presence byte and
+// its text or blob length, or eight bytes for numbers and NULL. Each
+// row adds its eight-byte sequence number and its encoded payload.
+func (s *ReadSpool) Bytes() int64 { return s.bytes }
+
+func (s *ReadSpool) key(key []*s4qlpb.Value) ([]any, int64) {
+	n := int64(8)
+	args := make([]any, 0, len(key)*2+1)
+	for _, v := range key {
+		n++
+		switch {
+		case v.HasText():
+			n += int64(len(v.GetText()))
+		case v.HasBlob():
+			n += int64(len(v.GetBlob()))
+		default:
+			n += 8
+		}
+		if v.HasNull() {
+			args = append(args, int64(0), int64(0))
+		} else {
+			args = append(args, int64(1), v)
+		}
+	}
+	return append(args, s.sequence), n
+}
+
+// checkSize reserves room under SQLite's hard record limit too. Each
+// key type and the payload type need at most five header bytes, the
+// sequence type one, and the header length two. The presence flags
+// already count one byte each (SQLite stores 0 and 1 in the header).
+func (s *ReadSpool) checkSize(ctx context.Context, n int64) error {
+	limit := s.d.options.SpoolLimit
+	if n <= limit-s.usage.Bytes && n <= maxLength-int64(5*s.keys+8) {
+		return nil
+	}
+	if err := s.Close(ctx); err != nil {
+		return err
+	}
+	if n > limit-s.usage.Bytes {
+		return fmt.Errorf("%w (%d bytes)", ErrSpoolLimit, limit)
+	}
+	return fmt.Errorf("%w (single record exceeds %d bytes)", ErrSpoolLimit, maxLength)
+}
+
+// Candidate makes room for key among the first n rows seen so far,
+// evicting the last row if necessary. Call [ReadSpool.Put] only on true.
+func (s *ReadSpool) Candidate(ctx context.Context, key []*s4qlpb.Value, n int64) (bool, error) {
+	if err := s.d.Err(); err != nil {
+		return false, err
+	}
+	if n <= 0 || len(key) != s.keys || s.put == nil {
+		return false, invalidf("invalid read spool candidate")
+	}
+	if s.rows < n {
+		return true, nil
+	}
+	if s.keys == 0 {
+		return false, nil
+	}
+	if s.evict == nil {
+		if err := s.prepareEviction(); err != nil {
+			return false, s.fail(ctx, err)
+		}
+	}
+	args, _ := s.key(key)
+	if err := bind(s.evict, args[:len(args)-1]...); err != nil {
+		return false, s.fail(ctx, err)
+	}
+	keep, err := s.evict.Step()
+	if err != nil {
+		return false, s.fail(ctx, err)
+	}
+	if keep {
+		size := int64(8+s.keys) + s.evict.ColumnInt64(0)
+		for i := range s.keys {
+			size += s.evict.ColumnInt64(i + 1)
+		}
+		s.rows--
+		s.bytes -= size
+		s.usage.Rows--
+		s.usage.Bytes -= size
+	}
+	if err := s.evict.Reset(); err != nil {
+		return false, s.fail(ctx, err)
+	}
+	return keep, nil
+}
+
+// Put a row in the spool. A row over the limit fails with [ErrSpoolLimit]
+// and leaves the transaction alone.
+func (s *ReadSpool) Put(ctx context.Context, key, row []*s4qlpb.Value) error {
+	if err := s.d.Err(); err != nil {
+		return err
+	}
+	if len(key) != s.keys || s.put == nil {
+		return invalidf("invalid read spool insert")
+	}
+	body := s4qlpb.Row_builder{Values: row}.Build()
+	args, n := s.key(key)
+	n += int64(proto.Size(body))
+	if err := s.checkSize(ctx, n); err != nil {
+		return err
+	}
+	data, err := proto.Marshal(body)
+	if err == nil {
+		err = bind(s.put, args...)
+	}
+	if err == nil {
+		err = s.put.BindBlob(2*s.keys+2, data)
+	}
+	if err == nil {
+		_, err = s.put.Step()
+	}
+	if err == nil {
+		err = s.put.Reset()
+	}
+	if err != nil {
+		return s.fail(ctx, err)
+	}
+	s.sequence++
+	s.rows++
+	s.bytes += n
+	s.usage.Rows++
+	s.usage.Bytes += n
+	return nil
+}
+
+// Next gives one row, or nil at the end.
+func (s *ReadSpool) Next(ctx context.Context) ([]*s4qlpb.Value, error) {
+	if err := s.d.Err(); err != nil {
+		return nil, err
+	}
+	if s.put != nil {
+		err := s.finalizeWriters()
+		if err == nil {
+			err = s.c.Exec("commit")
+		}
+		if err == nil {
+			err = s.c.Exec("pragma shrink_memory")
+		}
+		if err == nil {
+			s.next, err = s.c.Prepare(s.scan)
+		}
+		if err != nil {
+			return nil, s.fail(ctx, err)
+		}
+	}
+	if s.next == nil {
+		return nil, nil
+	}
+	ok, err := s.next.Step()
+	if err != nil {
+		return nil, s.fail(ctx, err)
+	}
+	if !ok {
+		return nil, s.Close(ctx)
+	}
+	var row s4qlpb.Row
+	if err := proto.Unmarshal(s.next.ColumnBlob(0), &row); err != nil {
+		return nil, s.fail(ctx, err)
+	}
+	if row.GetValues() == nil {
+		return []*s4qlpb.Value{}, nil
+	}
+	return row.GetValues(), nil
+}
+
+func (s *ReadSpool) fail(ctx context.Context, err error) error {
+	err = s.d.spoolError(ctx, err)
+	_ = s.Close(ctx)
+	return err
+}
+
+// finalizeWriters releases both statements and their bound values before
+// the scan or on an early close.
+func (s *ReadSpool) finalizeWriters() error {
+	var err error
+	if s.put != nil {
+		err = s.put.Finalize()
+		s.put = nil
+	}
+	if s.evict != nil {
+		err = errors.Join(err, s.evict.Finalize())
+		s.evict = nil
+	}
+	s.prepareEviction = nil
+	return err
+}
+
+// Close the connection, also after a partial scan.
+func (s *ReadSpool) Close(ctx context.Context) error {
+	if s.c == nil {
+		return nil
+	}
+	err := s.finalizeWriters()
+	if s.next != nil {
+		err = errors.Join(err, s.next.Finalize())
+		s.next = nil
+	}
+	err = errors.Join(err, s.c.Close())
+	s.c = nil
+	if err != nil {
+		return s.d.spoolError(ctx, err)
+	}
+	return nil
+}

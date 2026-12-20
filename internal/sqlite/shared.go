@@ -56,13 +56,33 @@ func Open(path string) (*Conn, error) {
 // the page cache reads the database's schema, so a file that is not a database fails here and not at
 // the first statement.
 func OpenVFS(path, vfs string) (*Conn, error) {
-	return open(path, vfs, openReadWrite|openCreate|openExtendedResultCode)
+	return open(path, vfs, openReadWrite|openCreate|openExtendedResultCode, false)
+}
+
+// OpenTempVFS opens a private temporary database through vfs.
+// The cgo build spills beside path. The browser keeps the database in memory.
+// The anchor path need not exist.
+func OpenTempVFS(path, vfs string) (*Conn, error) {
+	if path == "" || path == ":memory:" {
+		return nil, errors.New("sqlite: missing temporary directory anchor")
+	}
+	return open(path, vfs, openReadWrite|openCreate|openExtendedResultCode, true)
 }
 
 // OpenExistingVFS is [OpenVFS] of a database file that exists: it does not create the file, and
 // fails with SQLITE_CANTOPEN if there is none.
 func OpenExistingVFS(path, vfs string) (*Conn, error) {
-	return open(path, vfs, openReadWrite|openExtendedResultCode)
+	return open(path, vfs, openReadWrite|openExtendedResultCode, false)
+}
+
+func open(path, vfs string, flags int, temporary bool) (*Conn, error) {
+	if strings.IndexByte(path, 0) >= 0 {
+		return nil, errors.New("sqlite: path contains a NUL byte")
+	}
+	if strings.IndexByte(vfs, 0) >= 0 {
+		return nil, errors.New("sqlite: VFS name contains a NUL byte")
+	}
+	return openDatabase(path, vfs, flags, temporary)
 }
 
 // Prepare one SQL statement. It refuses SQL without a statement, and SQL that continues with

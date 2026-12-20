@@ -84,6 +84,9 @@ type Options struct {
 	// than 1000.
 	LengthLimit int
 
+	// SpoolLimit is the number of bytes all read spools of a statement may accept together. The default is 1 GiB.
+	SpoolLimit int64
+
 	// syncs says how SQLite syncs the cache to disk, which tests change: see [SyncOff].
 	syncs syncs
 	// checkpointAfter is the number of frames in the write-ahead log from which the writer
@@ -162,6 +165,9 @@ func (o Options) withDefaults() (Options, error) {
 	if o.Tracer == nil {
 		o.Tracer = noop.NewTracerProvider().Tracer("")
 	}
+	if o.SpoolLimit == 0 {
+		o.SpoolLimit = 1 << 30
+	}
 	if o.LengthLimit == 0 {
 		o.LengthLimit = maxLength
 	}
@@ -182,6 +188,8 @@ func (o Options) withDefaults() (Options, error) {
 		return o, fmt.Errorf("the manifest is watched every %v, which is more than a year", o.Watch)
 	case o.BusyTimeout < 0 || o.StoreTimeout < 0 || o.ObjectTimeout < 0 || o.Watch < 0:
 		return o, errors.New("a timeout or an interval below zero")
+	case o.SpoolLimit < 0:
+		return o, fmt.Errorf("the spool limit %v is negative", o.SpoolLimit)
 	case o.LengthLimit < 1000 || o.LengthLimit > maxLength:
 		return o, fmt.Errorf("the length limit %v is not from 1000 to %v", o.LengthLimit, maxLength)
 	}
@@ -364,7 +372,6 @@ func Open(ctx context.Context, h host.Host, s store.Store, path, prefix string, 
 		id:          fmt.Sprintf("%016x%016x", h.Uint64(), h.Uint64()),
 		prefix:      prefix,
 		manifestKey: key(prefix, "manifest.json"),
-		path:        path,
 		done:        make(chan struct{}),
 		waiters:     map[uint64]context.CancelFunc{},
 	}
@@ -389,6 +396,9 @@ func Open(ctx context.Context, h host.Host, s store.Store, path, prefix string, 
 	if d.w, err = openConn(sqlite.OpenVFS, path, options); err != nil {
 		return nil, openError(err)
 	}
+	// Later readers and spills must follow the writer even if the
+	// working directory or a symlink changes after open.
+	d.path = d.w.c.Filename()
 	if err := d.w.setUp(options.syncs == syncsOff, options.Identity); err != nil {
 		return nil, openError(err)
 	}

@@ -20,6 +20,8 @@ import (
 // access of a [scan] to the rows of its table. The zero value reads every row, in the order of the
 // primary key.
 type access struct {
+	// groupKey holds the physical directions of a delivered grouping prefix.
+	groupKey []core.KeyColumn
 	// none reads no row, because a condition of the filter is never true.
 	none bool
 	// point is the primary key of the one row to read, by a get, if it is not nil.
@@ -168,6 +170,7 @@ func (o orderBy) place(t *s4qlpb.CreateTable, key []core.KeyColumn, conditions [
 			}
 		}
 		a.order, a.backward = delivered, false
+		a.groupKey = key[:len(o.columns)]
 		return a
 	}
 	ok, backward := delivers(t, key, conditions, o.columns)
@@ -539,6 +542,7 @@ func (p path) place(o orderBy, t *s4qlpb.CreateTable, key []core.KeyColumn, cond
 // A subquery of the statement, scalar or of EXISTS, reads by a reading of its own, which
 // [reading.inner] gives: forward, without a draw.
 type reading struct {
+	usage    *core.SpoolUsage
 	path     path
 	backward bool
 	// drawn is whether the engine drew backward, which it does for a query whose path forces no
@@ -571,6 +575,7 @@ func (r reading) inner() reading {
 		return reading{}
 	}
 	in := r.e.reading(false)
+	in.usage = r.usage
 	in.backward = false
 	return in
 }

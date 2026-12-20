@@ -6127,3 +6127,70 @@ func TestGroupBy(t *testing.T) {
 	is.NotError(t, tx.Rollback())
 	is.Equal(t, "g INT, count(*) : 1 2; 2 1", rowsText(t, db, "select g,count(*) from t group by g order by g"))
 }
+
+func TestReadSpoolTransactions(t *testing.T) {
+	w := newWorld(t)
+	o := w.options("a")
+	var log lines
+	o.Logger = slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	o.SpoolLimit = 40
+	db, err := s4ql.OpenStore(t.Context(), w.host, w.client(), o, coreOptions())
+	is.NotError(t, err)
+	defer func() { is.NotError(t, db.Close()) }()
+	is.NotError(t, db.PingContext(t.Context()))
+	exec(t, db, "create table t(k int primary key,g int) strict, without rowid", "insert into t values(1,1)", "insert into t values(2,2)", "insert into t values(3,2)")
+	const all = "select g from t group by g order by count(*) desc"
+	const one = "select g from t group by g having count(*) > 1 order by count(*) desc"
+	tx := begin(t, db, nil)
+	_, err = tx.ExecContext(t.Context(), "insert into t values(4,2)")
+	is.NotError(t, err)
+	ro := begin(t, db, &sql.TxOptions{ReadOnly: true})
+	for _, q := range []querier{tx, ro, db} {
+		_, err = query(t.Context(), q, all)
+		is.Error(t, s4ql.ErrSpoolLimit, err)
+		statements := log.of("statement")
+		last := statements[len(statements)-1]
+		for _, attr := range []string{"statement.spool_rows=1", "statement.spool_bytes=30", "spool_limit"} {
+			is.True(t, strings.Contains(last, attr), last)
+		}
+		is.EqualSlice(t, []int64{2}, values(t, q, one))
+		want := int64(2)
+		if q == tx {
+			want = 3
+		}
+		is.EqualSlice(t, []int64{want}, values(t, q, "select count(*) from t group by g having count(*) > 1 order by count(*) desc"))
+	}
+	is.NotError(t, ro.Rollback())
+	is.NotError(t, tx.Commit())
+	is.EqualSlice(t, []int64{4}, values(t, db, "select count(*) from t"))
+	const scalar = "(select g from t group by g having count(*)>1 order by count(*) desc,g limit 1)"
+	is.EqualSlice(t, []int64{2}, values(t, db, "select k from t where k="+scalar))
+	_, err = query(t.Context(), db, "select g from t where k="+scalar+" group by g order by count(*)")
+	is.Error(t, s4ql.ErrSpoolLimit, err)
+	_, err = db.ExecContext(t.Context(), "delete from t where k="+scalar+" and g="+scalar)
+	is.Error(t, s4ql.ErrSpoolLimit, err)
+	is.EqualSlice(t, []int64{4}, values(t, db, "select count(*) from t"))
+}
+
+func TestReadSpoolLimit(t *testing.T) {
+	w := newWorld(t)
+	o := w.options("a")
+	o.SpoolLimit = 40
+	db, err := s4ql.OpenStore(t.Context(), w.host, w.client(), o, coreOptions())
+	is.NotError(t, err)
+	defer func() { is.NotError(t, db.Close()) }()
+	is.NotError(t, db.PingContext(t.Context()))
+	exec(t, db, "create table t(g int primary key) strict, without rowid")
+	tx := begin(t, db, nil)
+	for i := range 300 {
+		_, err := tx.ExecContext(t.Context(), "insert into t values(?)", i)
+		is.NotError(t, err)
+	}
+	for _, tc := range []struct {
+		dir  string
+		want int64
+	}{{"", 0}, {" desc", 299}} {
+		is.EqualSlice(t, []int64{tc.want}, values(t, tx, "select g from t group by g order by count(*) desc,g"+tc.dir+" limit 1"))
+	}
+	is.NotError(t, tx.Rollback())
+}

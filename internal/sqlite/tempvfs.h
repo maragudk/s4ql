@@ -2,6 +2,8 @@
 // journals with a NULL name. Give those opens a name beside the main database,
 // leaving creation, permissions, and unlink-on-open to the Unix VFS.
 
+#include <stdbool.h>
+
 typedef struct {
 	sqlite3_vfs base;
 	sqlite3_vfs *real;
@@ -95,8 +97,9 @@ static int s4ql_temp_error(sqlite3_vfs *v, int n, char *out) {
 
 // Keep the VFS registered until close. ATTACH, including that of VACUUM,
 // looks it up by name again. Never change the default.
-static int s4ql_open(const char *path, sqlite3 **db, int flags, const char *vfs, s4ql_temp_vfs **temp) {
+static int s4ql_open(const char *path, sqlite3 **db, int flags, const char *vfs, s4ql_temp_vfs **temp, bool temporary) {
 	if (!*path || !strcmp(path, ":memory:")) return sqlite3_open_v2(path, db, flags, vfs);
+	if (temporary) path = "";
 	sqlite3_vfs *real = sqlite3_vfs_find(vfs);
 	if (!real) return sqlite3_open_v2(path, db, flags, vfs);
 	s4ql_temp_vfs *t = calloc(1, sizeof(*t));

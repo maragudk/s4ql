@@ -45,13 +45,13 @@ type db struct {
 //     every row within the budget is still compared and only what is over the budget is left out.
 //   - [exprStepLimit] sets SQLITE_LIMIT_LENGTH during stepping, which SQLite enforces on both
 //     each computed value and each ORDER BY sorter record:
-//       * statements calling randomblob use [stmttest.LengthLimit] (1,000 bytes), so one row of
-//         up to 2,000 columns is at most 2 MB inside SQLite and an ORDER BY sorter of up to 100
-//         rows is at most 100 KB;
-//       * statements without randomblob use up to 1 MiB per value, capped at 2 MiB / cols so one
-//         computed row inside SQLite is at most 2 MiB (and row 0 fits under [resultBudget]), and
-//         capped at 8 MiB / rows so an ORDER BY sorter of up to 100 rows is at most 8 MiB, floored
-//         at [stmttest.LengthLimit] (1,000 bytes).
+//   - statements calling randomblob use [stmttest.LengthLimit] (1,000 bytes), so one row of
+//     up to 2,000 columns is at most 2 MB inside SQLite and an ORDER BY sorter of up to 100
+//     rows is at most 100 KB;
+//   - statements without randomblob use up to 1 MiB per value, capped at 2 MiB / cols so one
+//     computed row inside SQLite is at most 2 MiB (and row 0 fits under [resultBudget]), and
+//     capped at 8 MiB / rows so an ORDER BY sorter of up to 100 rows is at most 8 MiB, floored
+//     at [stmttest.LengthLimit] (1,000 bytes).
 //   - Stored-column queries without expressions run with [resultBudget] alone, stopping mid-row if
 //     projected stored literals exceed 4 MiB. Across one check (at most two results in flight plus
 //     hex formatting in [showRows]), peak memory for one input stays bounded to ~25 MiB regardless
@@ -109,6 +109,11 @@ func hasRandomblob(s stmt.Statement) bool {
 	case *stmt.Select:
 		for _, r := range s.Results {
 			if r.Value.Expression.Random() {
+				return true
+			}
+		}
+		for _, c := range s.OrderBy {
+			if c.Expression.Random() {
 				return true
 			}
 		}
@@ -885,7 +890,11 @@ func canonicalOrder(s *stmt.Select) string {
 		} else {
 			b.WriteString(", ")
 		}
-		b.WriteString(quote(c.Name.Value))
+		if c.Expression.Present() {
+			b.WriteString(canonicalExpression(c.Expression))
+		} else {
+			b.WriteString(quote(c.Name.Value))
+		}
 		if c.Descending {
 			b.WriteString(" desc")
 		}
@@ -2326,6 +2335,10 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 	// ordered are the columns that ORDER BY orders by, also behind an alias.
 	var ordered []stmt.Name
 	for _, c := range s.OrderBy {
+		if c.Expression.Present() {
+			ordered = append(ordered, expressionColumns(c.Expression)...)
+			continue
+		}
 		if c.Result == 0 {
 			ordered = append(ordered, c.Name)
 			continue
@@ -2461,6 +2474,9 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 	var order []string
 	for _, c := range s.OrderBy {
 		by := quote(c.Name.Value)
+		if c.Expression.Present() {
+			by = parenthesized(c.Expression)
+		}
 		if c.Result > 0 {
 			ordinal := 1
 			for j := range c.Result - 1 {
@@ -2532,7 +2548,9 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 			}
 		}
 		for _, o := range s.OrderBy {
-			if o.Result == 0 {
+			if o.Expression.Present() {
+				extra = append(extra, expressionColumns(o.Expression)...)
+			} else if o.Result == 0 {
 				extra = append(extra, o.Name)
 			}
 		}
@@ -2553,6 +2571,11 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 	}
 	hasNestedAgg := false
 	if sel, ok := s.(*stmt.Select); ok {
+		for _, c := range sel.OrderBy {
+			if c.Expression.Present() {
+				hasNestedAgg = hasNestedAgg || hasNestedAggregate(c.Expression, false)
+			}
+		}
 		for _, e := range sel.Having {
 			hasNestedAgg = hasNestedAgg || hasNestedAggregate(e, false)
 		}
@@ -2601,6 +2624,9 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 	}
 	innerMisuse := false
 	for _, q := range subqueries {
+		for _, c := range q.OrderBy {
+			innerMisuse = innerMisuse || hasNestedAggregate(c.Expression, false)
+		}
 		for _, e := range q.Having {
 			innerMisuse = innerMisuse || hasNestedAggregate(e, false)
 		}
@@ -3485,9 +3511,7 @@ func checkSubqueries(t testing.TB, open func(testing.TB) *db, src string, s stmt
 	case *stmt.Select:
 		table, where, subqueries = s.Table, s.Where, s.Subqueries
 		named = slices.Clone(s.Columns)
-		for _, c := range s.OrderBy {
-			named = append(named, c.Name)
-		}
+		named = append(named, orderNames(s.OrderBy)...)
 		terms = append(terms, s.Limit)
 	case *stmt.Update:
 		table, where, subqueries = s.Table, s.Where, s.Subqueries
@@ -4092,6 +4116,10 @@ func checkSelectPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select,
 	}
 	var columns []stmt.Name
 	for _, c := range s.OrderBy {
+		if c.Expression.Present() {
+			names = append(names, checkExpression(t, src, b, &end, parameters, c.Expression)...)
+			continue
+		}
 		if c.Name.Offset < end {
 			t.Fatalf("%q: ORDER BY %q at %v", src, c.Name.Raw, c.Name.Offset)
 		}
@@ -5032,8 +5060,19 @@ func expressionsOf(s stmt.Statement) ([]stmt.Expression, []stmt.Name) {
 			}
 		}
 	}
+	addOrder := func(q *stmt.Select) {
+		for _, c := range q.OrderBy {
+			if c.Expression.Present() {
+				expressions, tables = append(expressions, c.Expression), append(tables, q.Table)
+			}
+		}
+	}
 	add(table, where)
+	if q, ok := s.(*stmt.Select); ok {
+		addOrder(q)
+	}
 	for _, q := range subqueries {
+		addOrder(&q)
 		for _, r := range q.Results {
 			if r.Value.Expression.Present() {
 				expressions, tables = append(expressions, r.Value.Expression), append(tables, q.Table)
@@ -5267,7 +5306,11 @@ func checkExpressions(t testing.TB, open func(testing.TB) *db, src string, s stm
 func orderNames(columns []stmt.OrderColumn) []stmt.Name {
 	var names []stmt.Name
 	for _, c := range columns {
-		names = append(names, c.Name)
+		if c.Expression.Present() {
+			names = append(names, expressionColumns(c.Expression)...)
+		} else {
+			names = append(names, c.Name)
+		}
 	}
 	return names
 }
@@ -5555,6 +5598,13 @@ func TestCheckMeaning_selectList(t *testing.T) {
 			is.True(t, s != nil, sql)
 		}
 	}
+
+	t.Run("should check aggregate sort keys", func(t *testing.T) {
+		check(t, "select g from t group by g order by sum(v + ?) + g desc, g limit ?", "select count(*) from t order by sum(i)", "select count(*) as n from t group by g order by n,g",
+			"select k from t where k=(select j from u group by j order by sum(v),j limit 1)",
+			"delete from t where k=(select j from u group by j order by sum(max(j)),j limit 1)",
+			"select g from t group by g order by max(randomblob(1200))")
+	})
 
 	t.Run("should check SELECT with EXISTS alias in ORDER BY", func(t *testing.T) {
 		check(t,

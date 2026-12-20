@@ -260,7 +260,6 @@ import "C"
 import (
 	"context"
 	"crypto/sha256"
-	"errors"
 	"fmt"
 	"math"
 	"path/filepath"
@@ -312,15 +311,8 @@ type Conn struct {
 	randomCounter *C.s4ql_random_counter
 }
 
-// open the database file at path through the VFS vfs with the flags of sqlite3_open_v2.
-func open(path, vfs string, flags int) (*Conn, error) {
-	if strings.IndexByte(path, 0) >= 0 {
-		return nil, errors.New("sqlite: path contains a NUL byte")
-	}
-	if strings.IndexByte(vfs, 0) >= 0 {
-		return nil, errors.New("sqlite: VFS name contains a NUL byte")
-	}
-
+// openDatabase opens the database file at path through the VFS vfs with the flags of sqlite3_open_v2.
+func openDatabase(path, vfs string, flags int, temporary bool) (*Conn, error) {
 	cpath := C.CString(path)
 	defer C.free(unsafe.Pointer(cpath))
 	var cvfs *C.char
@@ -331,7 +323,19 @@ func open(path, vfs string, flags int) (*Conn, error) {
 
 	var db *C.sqlite3
 	var temp *C.s4ql_temp_vfs
-	rc := C.s4ql_open(cpath, &db, C.int(flags), cvfs, &temp)
+	rc := C.s4ql_open(cpath, &db, C.int(flags), cvfs, &temp, C.bool(temporary))
+	if rc == C.SQLITE_OK && temporary {
+		// A temporary database has no filename. Resolve the anchor through
+		// the same VFS and with the same pathname limit as a named database.
+		buf := make([]C.char, int(temp.base.mxPathname)+1)
+		rc = C.s4ql_temp_full_path(&temp.base, cpath, C.int(len(buf)), &buf[0])
+		if rc == C.SQLITE_OK_SYMLINK {
+			rc = C.SQLITE_OK
+		}
+		if rc == C.SQLITE_OK {
+			path = C.GoString(&buf[0])
+		}
+	}
 	if rc == C.SQLITE_OK && asan {
 		// The lookaside allocator reuses memory that the address sanitizer cannot see, so it would
 		// hide a statement used after it is finalized.
@@ -347,7 +351,10 @@ func open(path, vfs string, flags int) (*Conn, error) {
 	if temp != nil {
 		// SQLite resolves symlinks and relative paths when it opens the main
 		// database. Use the same path even after a change of working directory.
-		dir, base := filepath.Split(C.GoString(C.sqlite3_db_filename(db, nil)))
+		if !temporary {
+			path = C.GoString(C.sqlite3_db_filename(db, nil))
+		}
+		dir, base := filepath.Split(path)
 		// Leave room for the suffix on a file system with 255-byte names.
 		if len(base) > 255-len("-s4ql-temp-")-32 {
 			base = fmt.Sprintf("%x", sha256.Sum256([]byte(base)))
@@ -358,6 +365,9 @@ func open(path, vfs string, flags int) (*Conn, error) {
 	p.handle = cgo.NewHandle(p)
 	return &Conn{db: db, temp: temp, progress: p}, nil
 }
+
+// Filename of the main database as resolved by the VFS.
+func (c *Conn) Filename() string { return C.GoString(C.sqlite3_db_filename(c.db, nil)) }
 
 func (c *Conn) tempPrefix() string {
 	return C.GoString(c.temp.prefix)

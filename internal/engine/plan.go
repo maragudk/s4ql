@@ -186,11 +186,12 @@ type Order struct {
 	Columns []OrderColumn
 }
 
-// OrderColumn is a column of an [Order], by its name as the statement writes it: ascending, with
+// OrderColumn is a name or an aggregate expression of an [Order], ascending with
 // NULL before every value, or, if Descending, descending, with NULL after every value. Result is the
 // number, from 1, of the result column of the [Project] above whose alias the name is, which it
 // orders by in place of a column of the table, or 0 for a column of the table.
 type OrderColumn struct {
+	Expression stmt.Expression
 	Column     stmt.Name
 	Result     int
 	Descending bool
@@ -446,12 +447,12 @@ func queryOf(s *stmt.Select) *Query {
 		panic("engine: a select without FROM with a clause after its select list")
 	}
 	if s.HasAggregate() || s.GroupBy != nil || s.Having != nil {
-		source = &Aggregate{Source: source, Aggregates: collectAggregates(s.Results, s.Having), GroupBy: s.GroupBy, Having: s.Having, InvalidHaving: s.GroupBy == nil && !s.HasAggregate()}
+		source = &Aggregate{Source: source, Aggregates: collectAggregates(s.Results, s.Having, s.OrderBy), GroupBy: s.GroupBy, Having: s.Having, InvalidHaving: s.GroupBy == nil && !s.HasAggregate()}
 	}
 	if s.OrderBy != nil {
 		o := &Order{Source: source}
 		for _, c := range s.OrderBy {
-			o.Columns = append(o.Columns, OrderColumn{Column: c.Name, Result: c.Result, Descending: c.Descending})
+			o.Columns = append(o.Columns, OrderColumn{Expression: c.Expression, Column: c.Name, Result: c.Result, Descending: c.Descending})
 		}
 		source = o
 	}
@@ -473,7 +474,7 @@ func queryOf(s *stmt.Select) *Query {
 }
 
 // aggregate of the query, or nil for a plain select, and the number
-// of explicit ORDER BY terms.
+// of grouping columns explicitly ordered, including by alias.
 func (q *Query) aggregate() (*Aggregate, int) {
 	p, ok := q.Root.(*Project)
 	if !ok {
@@ -485,7 +486,11 @@ func (q *Query) aggregate() (*Aggregate, int) {
 	}
 	var ordered int
 	if o, ok := n.(*Order); ok {
-		ordered = len(o.Columns)
+		for _, c := range o.Columns {
+			if !c.Expression.Present() && (c.Result == 0 || p.Results[c.Result-1].Column.Raw != "") {
+				ordered++
+			}
+		}
 		n = o.Source
 	}
 	a, _ := n.(*Aggregate)
@@ -494,7 +499,7 @@ func (q *Query) aggregate() (*Aggregate, int) {
 
 // collectAggregates gathers the distinct outermost [stmt.ExprAggregate] terms of results in the
 // order of their first appearance in the text.
-func collectAggregates(results []stmt.ResultColumn, having []stmt.Expression) []AggregateTerm {
+func collectAggregates(results []stmt.ResultColumn, having []stmt.Expression, order []stmt.OrderColumn) []AggregateTerm {
 	var terms []AggregateTerm
 	var walk func(stmt.Expression)
 	walk = func(e stmt.Expression) {
@@ -516,6 +521,11 @@ func collectAggregates(results []stmt.ResultColumn, having []stmt.Expression) []
 	}
 	for _, e := range having {
 		walk(e)
+	}
+	for _, c := range order {
+		if c.Expression.Present() {
+			walk(c.Expression)
+		}
 	}
 	return terms
 }
@@ -780,7 +790,11 @@ func formatNode(b *strings.Builder, n Node, depth int) {
 			if i > 0 {
 				b.WriteString(",")
 			}
-			fmt.Fprint(b, " ", c.Column.Raw)
+			if c.Expression.Present() {
+				fmt.Fprint(b, " ", formatArithmetic(c.Expression))
+			} else {
+				fmt.Fprint(b, " ", c.Column.Raw)
+			}
 			if c.Result > 0 {
 				fmt.Fprint(b, " (result ", c.Result, ")")
 			}

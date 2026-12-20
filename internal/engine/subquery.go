@@ -400,18 +400,24 @@ func (s *subqueries) names(ctx context.Context, b build, in *inner) error {
 	if in.agg != nil {
 		// As for other scalar subqueries, ORDER BY affects the scan only
 		// with LIMIT. A grouping order is needed either way.
-		if in.order != nil {
+		if in.order != nil && in.limit != nil {
+			var err error
+			in.by.columns, err = in.list.groupKeys(t, s.outer, s, in.order)
+			if err != nil {
+				return err
+			}
+			if len(in.list.keys) > core.MaxSpoolKeys {
+				return &stmt.NotSupportedError{What: "more than 999 sort keys including group tie-breakers", Offset: in.agg.GroupBy[0].Offset}
+			}
+		} else if in.order != nil {
 			for _, c := range in.order.Columns {
 				n := c.Column
 				if c.Result > 0 {
 					n = in.project.Results[c.Result-1].Column
 				}
-				pos, ok := s.lookup(of, s.outer, n)
+				_, ok := s.lookup(of, s.outer, n)
 				if !ok {
 					return noSuchResultColumn(n)
-				}
-				if pos >= 0 && in.limit != nil {
-					in.by.columns = append(in.by.columns, core.KeyColumn{Position: pos, Descending: c.Descending})
 				}
 			}
 		}
@@ -915,13 +921,13 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 		// LIMIT 0 gives no row, and reads none; the planted bug limitZeroRow reads the first.
 		return null(), subqueryRead{access: "none"}, nil
 	}
-	// The values of the subquery are evaluated and checked already, so the build of its access needs
-	// neither the arguments nor the length limit.
+	// The subquery's arguments are bound already. A sort by an aggregate
+	// still needs the length limit for each finished group's sort record.
 	// The expressions without a column of its conditions are computed when the subquery is.
 	if err := b.constants(in.conditions); err != nil {
 		return nil, subqueryRead{}, err
 	}
-	inside := build{r: b.r, how: b.how.inner()}
+	inside := build{r: b.r, how: b.how.inner(), limit: b.limit}
 	if b.how.bugs.groupScalarDraw && in.by.grouped && b.how.e != nil {
 		// The planted bug: draw a direction as for a top-level query.
 		inside.how = b.how.e.reading(true)
@@ -965,7 +971,13 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 	}
 	if in.agg != nil {
 		// Project after the aggregate so the scalar row limit never truncates its input.
-		src = &resultRows{src: in.list.aggregate(src, b.how.bugs), list: in.list}
+		src = in.list.aggregate(src, b.how.bugs)
+		if in.list.spooling() {
+			inside.list = in.list
+			src = inside.spoolGroups(src, in.s, true, in.n)
+		} else {
+			src = &resultRows{src: src, list: in.list}
+		}
 	}
 	read := readOf(in.s.access)
 	before := b.r.rowsRead()
