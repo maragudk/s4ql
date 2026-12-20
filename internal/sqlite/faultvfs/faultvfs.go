@@ -12,6 +12,7 @@ package faultvfs
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "../c/sqlite3.h"
 
@@ -41,6 +42,9 @@ typedef struct s4ql_fault {
 	int ops, files, skip, times, code;
 	// failed is the number of operations that failed, and open the number of files that are open.
 	int failed, open;
+	// When dir is set, refuse every open outside that directory, including unnamed opens.
+	char *dir;
+	int sorts, journals, otherTemp;
 	// sleeps is the number of times that SQLite asked the VFS to sleep, and slept how many
 	// microseconds it asked for in all.
 	int sleeps;
@@ -225,6 +229,31 @@ static const sqlite3_io_methods s4ql_methods_without_shm = {
 	s4ql_unfetch,
 };
 
+static int s4ql_fault_directory(s4ql_fault *v, const char *name, int kind) {
+	pthread_mutex_lock(&v->mu);
+	int rc = SQLITE_OK;
+	if (v->dir) {
+		const char *slash = name ? strrchr(name, '/') : NULL;
+		if (!slash || (size_t)(slash-name) != strlen(v->dir) || memcmp(name, v->dir, slash-name)) {
+			v->failed++;
+			rc = SQLITE_IOERR_GETTEMPPATH;
+		}
+	}
+	if (kind == SQLITE_OPEN_TEMP_JOURNAL) v->sorts++;
+	if (kind == SQLITE_OPEN_SUBJOURNAL) v->journals++;
+	if (kind == SQLITE_OPEN_TEMP_DB || kind == SQLITE_OPEN_TRANSIENT_DB) v->otherTemp++;
+	pthread_mutex_unlock(&v->mu);
+	return rc;
+}
+
+static void s4ql_temp_counts(s4ql_fault *v, int *sorts, int *journals, int *other) {
+	pthread_mutex_lock(&v->mu);
+	*sorts = v->sorts;
+	*journals = v->journals;
+	*other = v->otherTemp;
+	pthread_mutex_unlock(&v->mu);
+}
+
 // s4ql_open a file through the real VFS, unless the fault makes it fail.
 static int s4ql_open(sqlite3_vfs *vfs, sqlite3_filename name, sqlite3_file *f, int flags, int *out) {
 	s4ql_fault *v = (s4ql_fault *)vfs;
@@ -235,7 +264,9 @@ static int s4ql_open(sqlite3_vfs *vfs, sqlite3_filename name, sqlite3_file *f, i
 		SQLITE_OPEN_MAIN_JOURNAL | SQLITE_OPEN_TEMP_JOURNAL | SQLITE_OPEN_SUBJOURNAL |
 		SQLITE_OPEN_SUPER_JOURNAL | SQLITE_OPEN_WAL);
 	ff->real = (sqlite3_file *)((char *)ff + S4QL_REAL_OFFSET);
-	int rc = s4ql_fault_check(v, ff->kind, S4QL_OP_OPEN);
+	int rc = s4ql_fault_directory(v, name, ff->kind);
+	if (rc) return rc;
+	rc = s4ql_fault_check(v, ff->kind, S4QL_OP_OPEN);
 	if (rc) {
 		return rc;
 	}
@@ -351,6 +382,7 @@ static void s4ql_fault_sleeps(s4ql_fault *v, int *sleeps, sqlite3_int64 *slept) 
 
 static void s4ql_fault_free(s4ql_fault *v) {
 	pthread_mutex_destroy(&v->mu);
+	free(v->dir);
 	free(v);
 }
 */
@@ -392,6 +424,16 @@ type VFS struct {
 
 // New VFS, registered. Nothing fails until [VFS.Fail] arms a fault. [VFS.Close] frees it.
 func New() (*VFS, error) {
+	return newVFS(true)
+}
+
+// NewWithoutOptionalMethods omits xDelete, xCurrentTime,
+// and xGetLastError. It still supplies xCurrentTimeInt64.
+func NewWithoutOptionalMethods() (*VFS, error) {
+	return newVFS(false)
+}
+
+func newVFS(optionalMethods bool) (*VFS, error) {
 	base := sqlite.FindVFS("")
 	if base == nil {
 		return nil, errors.New("faultvfs: SQLite has no default VFS")
@@ -402,6 +444,11 @@ func New() (*VFS, error) {
 	v := C.s4ql_fault_new((*C.sqlite3_vfs)(base))
 	if v == nil {
 		return nil, errors.New("faultvfs: out of memory")
+	}
+	if !optionalMethods {
+		v.base.xDelete = nil
+		v.base.xCurrentTime = nil
+		v.base.xGetLastError = nil
 	}
 	if err := sqlite.RegisterVFS(unsafe.Pointer(&v.base)); err != nil {
 		C.s4ql_fault_free(v)
@@ -482,4 +529,25 @@ func (f *VFS) Close() error {
 	C.s4ql_fault_free(f.v)
 	f.v = nil
 	return nil
+}
+
+// NewInDirectory is [New] with every open outside dir failing with
+// SQLITE_IOERR_GETTEMPPATH, including unnamed opens that would use the
+// system temporary directory. Give an absolute path with symlinks resolved.
+func NewInDirectory(dir string) (*VFS, error) {
+	f, err := New()
+	if err != nil {
+		return nil, err
+	}
+	f.v.dir = C.CString(dir)
+	return f, nil
+}
+
+// TempOpens counts opens of temporary journals (including sorts), statement journals,
+// and other temporary files, respectively.
+func (f *VFS) TempOpens() (int, int, int) {
+	f.mustBeOpen()
+	var sorts, journals, other C.int
+	C.s4ql_temp_counts(f.v, &sorts, &journals, &other)
+	return int(sorts), int(journals), int(other)
 }

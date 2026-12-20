@@ -16,3 +16,9 @@ func (c *Conn) ProgressCollected() func() bool {
 	p := weak.Make(c.progress)
 	return func() bool { return p.Value() == nil }
 }
+
+// TempMethods reports the optional methods of the connection's VFS.
+func (c *Conn) TempMethods() (deleteFile, currentTime, time64, lastError bool) {
+	v := &c.temp.base
+	return v.xDelete != nil, v.xCurrentTime != nil, v.xCurrentTimeInt64 != nil, v.xGetLastError != nil
+}

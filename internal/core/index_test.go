@@ -2641,6 +2641,7 @@ func TestScanIndex_order(t *testing.T) {
 		}
 		is.Equal(t, 1, n)
 		is.True(t, vfs.Failures() > 0, "no write of a temporary file failed")
+		is.Error(t, core.ErrLocal, d.Err())
 		vfs.Fail(faultvfs.Fault{})
 		_ = r.Close(t.Context())
 		_ = d.Close(t.Context())
