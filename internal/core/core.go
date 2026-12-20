@@ -372,7 +372,6 @@ func Open(ctx context.Context, h host.Host, s store.Store, path, prefix string, 
 		id:          fmt.Sprintf("%016x%016x", h.Uint64(), h.Uint64()),
 		prefix:      prefix,
 		manifestKey: key(prefix, "manifest.json"),
-		path:        path,
 		done:        make(chan struct{}),
 		waiters:     map[uint64]context.CancelFunc{},
 	}
@@ -397,6 +396,9 @@ func Open(ctx context.Context, h host.Host, s store.Store, path, prefix string, 
 	if d.w, err = openConn(sqlite.OpenVFS, path, options); err != nil {
 		return nil, openError(err)
 	}
+	// Later readers and spills must follow the writer even if the
+	// working directory or a symlink changes after open.
+	d.path = d.w.c.Filename()
 	if err := d.w.setUp(options.syncs == syncsOff, options.Identity); err != nil {
 		return nil, openError(err)
 	}

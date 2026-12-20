@@ -230,6 +230,7 @@ func errorFromCode(rc int) error {
 
 // Conn is a connection to a database.
 type Conn struct {
+	filename string
 	// db is the address of the sqlite3 in SQLite's memory, and 0 once the connection is closed.
 	db int
 }
@@ -273,7 +274,7 @@ func open(path, vfs string, flags int) (*Conn, error) {
 		l.closeV2.Invoke(db)
 		return nil, err
 	}
-	return &Conn{db: db}, nil
+	return &Conn{db: db, filename: path}, nil
 }
 
 // Close the connection. It fails with SQLITE_BUSY, and leaves the connection open, if any statement
@@ -741,3 +742,6 @@ func CompileOptions() []string {
 func OpenTempVFS(_ string, vfs string) (*Conn, error) {
 	return OpenVFS("", vfs)
 }
+
+// Filename of the main database in the browser's in-memory file system.
+func (c *Conn) Filename() string { return c.filename }

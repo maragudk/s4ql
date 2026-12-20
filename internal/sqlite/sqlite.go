@@ -318,7 +318,7 @@ func open(path, vfs string, flags int) (*Conn, error) {
 }
 
 // OpenTempVFS opens a private temporary database beside path through vfs.
-// The anchor path need not exist. SQLite opens the file on the first write.
+// The anchor path need not exist. SQLite opens a file when the pager spills.
 func OpenTempVFS(path, vfs string) (*Conn, error) {
 	if path == "" || path == ":memory:" {
 		return nil, errors.New("sqlite: missing temporary directory anchor")
@@ -386,6 +386,9 @@ func openDatabase(path, vfs string, flags int, temporary bool) (*Conn, error) {
 	p.handle = cgo.NewHandle(p)
 	return &Conn{db: db, temp: temp, progress: p}, nil
 }
+
+// Filename of the main database as resolved by the VFS.
+func (c *Conn) Filename() string { return C.GoString(C.sqlite3_db_filename(c.db, nil)) }
 
 func (c *Conn) tempPrefix() string {
 	return C.GoString(c.temp.prefix)
