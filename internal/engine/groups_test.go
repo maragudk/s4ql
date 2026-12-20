@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"testing"
 
 	"maragu.dev/is"
@@ -11,6 +12,7 @@ import (
 	"maragu.dev/s4ql/internal/engine"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
+	"maragu.dev/s4ql/internal/sql/token"
 )
 
 func (p *pair) groupPlan(q *stmt.Select, args []any, path engine.Path) (stmttest.GroupPlan, []stmttest.TableColumn) {
@@ -151,7 +153,11 @@ func (p *pair) grouped(c stmttest.Call, q *stmt.Select, args []any, a answer, ot
 				continue
 			}
 		} else if a.err != "" || c.Query && !slices.Equal(rows, a.rows) {
-			reasons = append(reasons, fmt.Sprintf("backward %v: got %v (%v), and the rules, in their order, %v", back, a.rows, a.err, rows))
+			reason := fmt.Sprintf("backward %v: got %v (%v), and the rules, in their order, %v", back, a.rows, a.err, rows)
+			if a.err == "" {
+				reason += p.spoolDiagnostics(c.Src, q, plan, cols, back, false, a.rows, rows)
+			}
+			reasons = append(reasons, reason)
 			continue
 		}
 		if !other && result.Failure != nil && a.err == "1/1: integer overflow" {
@@ -343,4 +349,297 @@ func TestPair_groups(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestGroupDiagnostics(t *testing.T) {
+	p := newPair(t, newInstance(t, engine.Options{}), tally{})
+	for _, src := range []string{
+		"create table t(k int primary key,g int,v int) strict, without rowid",
+		"insert into t values(1,1,-1)", "insert into t values(2,1,1)",
+		"insert into t values(3,2,1)", "insert into t values(4,3,1)",
+	} {
+		is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}))
+	}
+	p.i.e.SetPath(engine.Path{Backward: true})
+	for _, tc := range []struct {
+		src          string
+		rows         []string
+		want, reject string
+	}{
+		{"select g,count(*) from t group by g order by count(*) desc", []string{"1,2", "2,1", "3,1"}, "forward rank ties", "reversed explicit rank"},
+		{"select g,count(*) from t group by g order by count(*) desc", []string{"3,1", "2,1", "1,2"}, "reversed explicit rank", "forward rank ties"},
+		{"select g+1,count(*) from t group by g+1", []string{"2,2", "3,1", "4,1"}, "forward input keys", "forward rank ties"},
+		{"select v*0.0,v*0.0,max(k),sum(k) from t group by v*0.0", []string{"real -0,real -0,4,10"}, "first row instead of extremum", "last key sign"},
+		{"select v*0.0,v*0.0,max(k),sum(k) from t group by v*0.0", []string{"real 0,real 0,4,10"}, "last key sign", "first row instead of extremum"},
+		{"select v*0.0,v*0.0,max(k),sum(k) from t group by v*0.0", []string{"real -0,real -0,1,1", "real 0,real 0,4,9"}, "split signed zero", "last key sign"},
+		{"select v*0.0,v*0.0,max(k),sum(k) from t group by v*0.0", []string{"real 0,real 0,4,11"}, "and the rules", "last key sign"},
+		{"select g,count(*) from t group by g order by count(*) desc", []string{"1,42"}, "and the rules", "reversed"},
+	} {
+		c := stmttest.Call{Src: tc.src, Query: true, Supported: true}
+		is.Equal(t, "", p.step(c), c.Src)
+		s, err := stmt.Check(c.Src)
+		is.NotError(t, err)
+		a := p.last
+		a.rows = tc.rows
+		why := p.listedOutcome(c, s, nil, a, nil, false)
+		is.True(t, strings.Contains(why, tc.want) && !strings.Contains(why, tc.reject), why)
+	}
+}
+
+// spoolDiagnostics runs only after a mismatch. A proposed order must reproduce
+// the whole observed answer. Several can coincide, for example when the only
+// explicit term is an aggregate and the draw is backward.
+func (p *pair) spoolDiagnostics(src string, q *stmt.Select, plan stmttest.GroupPlan, cols []stmttest.TableColumn, back, scalar bool, got, want []string) string {
+	if !plan.Computed && !plan.Ranked {
+		return ""
+	}
+	var reasons []string
+	match := func(reason string, rows []string) {
+		if slices.Equal(got, rows) {
+			if scalar {
+				reason = "scalar " + reason
+			} else {
+				reason = "rows " + reason
+			}
+			reasons = append(reasons, reason)
+		}
+	}
+	// Rebuild the generated SELECT up to ORDER BY. Keep the access
+	// order explicit so SQLite reads each group's inputs in that order.
+	tail := src[q.Table.Offset+len(q.Table.Raw) : q.Span.End]
+	for _, t := range token.Tokens(tail) {
+		if t.Kind == token.Order || t.Kind == token.Limit {
+			tail = tail[:t.Offset]
+			break
+		}
+	}
+	base := func(reverse bool) string {
+		var read []spoolTerm
+		for _, k := range plan.Key {
+			read = append(read, spoolTerm{sql: stmttest.Quote(cols[k.Position].Name), desc: k.Descending != reverse})
+		}
+		return src[q.Span.Start:q.Table.Offset] + "(select * from " + q.Table.Raw + spoolOrder(read) + " limit -1)" + tail
+	}
+	var by, arrival []spoolTerm
+	for _, o := range q.OrderBy {
+		s := o.Name.Raw
+		if e := o.Expression; e.Present() {
+			s = src[e.Span.Start:e.Span.End]
+		}
+		by = append(by, spoolTerm{sql: s, desc: o.Descending})
+	}
+	for i, k := range plan.By {
+		var s string
+		if plan.Computed {
+			e := q.GroupBy[k.Position]
+			s = src[e.Span.Start:e.Span.End]
+		} else {
+			s = stmttest.Quote(cols[k.Position].Name)
+		}
+		key := spoolTerm{sql: "+(" + s + ")", desc: k.Descending}
+		arrival = append(arrival, key)
+		if i >= plan.Explicit {
+			key.desc = key.desc != back
+			by = append(by, key)
+		}
+	}
+	n := math.MaxInt
+	if q.Limited() {
+		n = int(stmttest.BoundValue(q.Limit, nil).(int64))
+	}
+	sql := base(false)
+	probe := func(reason, head string, keys []spoolTerm) {
+		a := p.o.unlimited(p.t, head+spoolOrder(keys))
+		if a.err == "" {
+			match(reason, a.rows[:min(n, len(a.rows))])
+		}
+	}
+	if plan.Computed {
+		reverse := p.o.unlimited(p.t, base(true)+spoolOrder(by))
+		if reverse.err == "" {
+			match("reversed inputs within computed groups", reverse.rows[:min(n, len(reverse.rows))])
+			if why := zeroDiagnostic(p.t, q, got, want, reverse.rows); why != "" {
+				reasons = append(reasons, "rows "+why)
+			}
+		}
+		var early []string
+		for _, e := range q.Having {
+			if !e.HasAggregate() {
+				early = append(early, src[e.Span.Start:e.Span.End])
+			}
+		}
+		if len(early) < len(q.Having) {
+			head, _, _ := strings.Cut(sql, " having ")
+			if len(early) > 0 {
+				head += " having " + strings.Join(early, " and ")
+			}
+			probe("ignored aggregate HAVING", head, by)
+		}
+	}
+	change := func(reason string, alter func(int, *spoolTerm)) {
+		keys := slices.Clone(by)
+		for i := range keys {
+			alter(i, &keys[i])
+		}
+		if !slices.Equal(keys, by) {
+			probe(reason, sql, keys)
+		}
+	}
+	change("ascending spool suffix", func(i int, k *spoolTerm) {
+		if i > 0 {
+			k.desc = false
+		}
+	})
+	if back && plan.Explicit < len(plan.By) {
+		reason := "forward input keys"
+		if plan.Ranked {
+			reason = "forward rank ties"
+		}
+		change(reason, func(i int, k *spoolTerm) {
+			if i >= len(q.OrderBy) {
+				k.desc = !k.desc
+			}
+		})
+	}
+	if plan.Ranked {
+		change("reversed aggregate direction", func(i int, k *spoolTerm) {
+			if i < len(q.OrderBy) && q.OrderBy[i].Group == 0 {
+				k.desc = !k.desc
+			}
+		})
+		change("high NULL score", func(i int, k *spoolTerm) {
+			k.nullHigh = i < len(q.OrderBy) && q.OrderBy[i].Group == 0
+		})
+		change("ascending second rank term", func(i int, k *spoolTerm) {
+			if i == 1 && i < len(q.OrderBy) {
+				k.desc = false
+			}
+		})
+		change("first result for aggregate alias", func(i int, k *spoolTerm) {
+			if i < len(q.OrderBy) && q.OrderBy[i].Group == 0 && !q.OrderBy[i].Expression.Present() {
+				k.sql = "1"
+			}
+		})
+		change("first aggregate for expression", func(i int, k *spoolTerm) {
+			if i < len(q.OrderBy) && q.OrderBy[i].Group == 0 && q.OrderBy[i].Expression.Kind == stmt.ExprAdd {
+				// The generated expression query projects sum(k) second.
+				k.sql = "2"
+			}
+		})
+		if back {
+			change("reversed explicit rank", func(i int, k *spoolTerm) {
+				if i < len(q.OrderBy) {
+					k.desc = !k.desc
+				}
+			})
+		}
+		if q.Limited() && n > 0 {
+			all := p.o.unlimited(p.t, sql+spoolOrder(by))
+			if all.err == "" && len(all.rows) > n && scalar {
+				match("last ranked group", all.rows[len(all.rows)-1:])
+			}
+			if !scalar {
+				if n > 1 && len(want) == n {
+					match("short ranked limit", want[:n-1])
+				}
+				if all.err == "" && len(all.rows) > n {
+					first := p.o.unlimited(p.t, sql+spoolOrder(arrival))
+					if first.err == "" && len(first.rows) > n {
+						diagnoseCandidates(first.rows[:n], all.rows, match)
+					}
+				}
+			}
+		}
+	}
+	if len(reasons) == 0 {
+		return ""
+	}
+	return ", matches " + strings.Join(reasons, ", ")
+}
+
+type spoolTerm struct {
+	sql      string
+	desc     bool
+	nullHigh bool
+}
+
+func spoolOrder(terms []spoolTerm) string {
+	var parts []string
+	for _, k := range terms {
+		s := k.sql
+		if k.desc {
+			s += " desc"
+		}
+		if k.nullHigh {
+			if k.desc {
+				s += " nulls first"
+			} else {
+				s += " nulls last"
+			}
+		}
+		parts = append(parts, s)
+	}
+	return " order by " + strings.Join(parts, ", ")
+}
+
+// zeroDiagnostic checks the duplicate projection of the signed zero key.
+// Its first copy follows max(k). Its second comes from the first input,
+// so reading the same access backward reveals the last input's sign.
+func zeroDiagnostic(t testing.TB, q *stmt.Select, got, want, reverse []string) string {
+	t.Helper()
+	if len(q.GroupBy) != 1 || q.GroupBy[0].Kind != stmt.ExprMultiply || len(q.Results) != 4 ||
+		q.Results[2].Value.Expression.Aggregate != stmt.AggMax || len(want) != 1 || len(reverse) != 1 {
+		return ""
+	}
+	zero := func(v string) bool { return v == "real 0" || v == "real -0" }
+	fields := splitValues(t, want[0])
+	if !zero(fields[0]) || !zero(fields[1]) {
+		return ""
+	}
+	if len(got) > 1 {
+		// A split gives one group per run of equal signs. Both copies
+		// must have that sign, and it has to change at every boundary.
+		prev := ""
+		for _, row := range got {
+			v := splitValues(t, row)
+			if len(v) != 4 || !zero(v[0]) || v[0] != v[1] || v[0] == prev {
+				return ""
+			}
+			prev = v[0]
+		}
+		return "split signed zero"
+	}
+	if len(got) == 1 {
+		v := splitValues(t, got[0])
+		if len(v) == 4 && slices.Equal(v[2:], fields[2:]) {
+			if v[0] != fields[0] && v[0] == fields[1] && v[1] == fields[1] {
+				return "first row instead of extremum"
+			}
+			if v[0] == fields[0] && v[1] != fields[1] && v[1] == splitValues(t, reverse[0])[1] {
+				return "last key sign"
+			}
+		}
+	}
+	return ""
+}
+
+// diagnoseCandidates compares two ways to keep the wrong top N. Each
+// generated row projects all grouping keys, so its text identifies it.
+func diagnoseCandidates(first, ranked []string, match func(string, []string)) {
+	var kept []string
+	for _, row := range ranked {
+		if slices.Contains(first, row) {
+			kept = append(kept, row)
+		}
+	}
+	if len(kept) != len(first) {
+		return
+	}
+	match("limited before ranking", slices.Clone(kept))
+	if len(kept) > 1 {
+		// If only the best can be displaced, the other N-1 original
+		// rows survive alongside the overall winner.
+		kept[0] = ranked[0]
+		match("evicted best candidate", kept)
+	}
 }

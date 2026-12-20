@@ -2752,6 +2752,24 @@ func TestEngine_spoolPartialOrder(t *testing.T) {
 	}
 }
 
+func TestEngine_spoolBugScope(t *testing.T) {
+	for _, bug := range []string{"groupRankShort", "groupKeyLate"} {
+		t.Run(bug, func(t *testing.T) {
+			var opts engine.Options
+			opts.Plant(bug)
+			i := newInstance(t, opts)
+			is.Equal(t, "", i.exec("create table t(k int primary key) strict, without rowid").err)
+			is.Equal(t, "", i.exec("insert into t values(1)").err)
+			is.Equal(t, "", i.exec("insert into t values(2)").err)
+			// A second group's failing output key must still reach a reader
+			// asking for just one row, before any partial results.
+			got := i.query("select k from t group by k order by count(*)/(k-2),k limit 1")
+			is.Error(t, expr.ErrDivisionByZero, got.eval)
+			is.Equal(t, 0, len(got.before))
+		})
+	}
+}
+
 func TestEngine_spoolErrors(t *testing.T) {
 	d := newDuo(t, 0, "create table t(k int primary key,g int,v int) strict, without rowid", "insert into t values(1,1,1)", "insert into t values(2,2,9223372036854775807)", "insert into t values(3,2,1)")
 	for _, q := range []string{

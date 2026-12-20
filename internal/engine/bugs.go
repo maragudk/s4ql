@@ -408,9 +408,9 @@ type bugs struct {
 	groupRankDraw bool
 	// groupRankLimitFirst limits groups before ranking them.
 	groupRankLimitFirst bool
-	// groupRankShort keeps one group too few under a positive limit.
+	// groupRankShort keeps one group too few under a ranked limit above one.
 	groupRankShort bool
-	// groupRankZero evaluates a failing grouping key under LIMIT 0.
+	// groupRankZero evaluates a failing grouping key under aggregate ORDER BY with LIMIT 0.
 	groupRankZero bool
 	// groupRankExpr sorts by the first aggregate instead of the full sort expression.
 	groupRankExpr bool

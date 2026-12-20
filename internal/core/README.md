@@ -249,8 +249,8 @@ The rules for a local I/O failure were agreed with Markus on 2026-11-10, and the
 
 The reason for planted bugs is in [Conditions for keeping the design](../sim/README.md#conditions-for-keeping-the-design): a check can pass for the wrong reason.
 
-- **The tests plant wrong decisions in the real code.** `Options` has an unexported field, `bugs`. Each field of it switches on one wrong decision, at the one place where the right decision is made. Thirty-nine fields are for the simulation, and one is a data race for the race detector.
-- **A program that uses the package cannot switch a bug on.** Only the package's own test files can set the field, through `export_test.go`.
+- **The tests plant wrong decisions in the real code.** `Options` has an unexported field, `bugs`. Each field of it switches on one wrong decision, at the one place where the right decision is made. Thirty-nine fields are for the core simulation, three for the [engine simulation](../engine/README.md#results), and one is a data race for the race detector.
+- **The switches are for tests only.** The core tests set the field through `export_test.go`. The engine tests use `coretest.PlantReadSpool`, which supplies the internal test key, to reverse ties, drop directions after the first term, or evict the best candidate. A full tie between candidates is covered by `TestReadSpoolCandidates` because the engine supplies a total order.
 - **The cost is that the wrong branches are compiled into the package,** each behind a test of one boolean.
 
 `prefixWorkload` checks scans that visit each distinct value of the first key column forward and reverse the second column. The model sorts the rows directly in that order. With `prefixBounds`, the scan applies the closed bounds on the first column again to the second after pinning the first. With `prefixSkip`, an unbounded scan skips the first distinct value. Browser shards 2 and 3 run these checks, respectively.

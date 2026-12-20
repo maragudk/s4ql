@@ -75,7 +75,7 @@ type workload struct {
 	crashes int
 	// closes of a random instance, each followed by opening it again on its cache.
 	closes int
-	// bugs planted in the engine.
+	// bugs planted in the engine or its read spool.
 	bugs []string
 	// idlers is the number of callers of each instance that hold a write transaction open and idle
 	// across a cut-off of their instance from the store, for up to idle, and leave the last one open
@@ -522,18 +522,21 @@ func (r *run) open(ctx context.Context, n *node) error {
 	n.mu.Unlock()
 	// A crash copies the files of the cache as the operating system holds them, and no sync fails,
 	// so syncs of the cache would check nothing.
-	d, err := core.Open(ctx, n.inst, n.client, n.path, "db", coretest.SyncOff(core.Options{
+	opts := coretest.SyncOff(core.Options{
 		BusyTimeout:   time.Minute,
 		ObjectTimeout: 10 * time.Second,
 		Lease:         n.lease,
 		Logger:        slog.New(coreHandler{r: r, key: key}),
-	}))
-	if err != nil {
-		return err
-	}
+	})
 	var options engine.Options
 	for _, bug := range r.w.bugs {
-		options.Plant(bug)
+		if !coretest.PlantReadSpool(&opts, bug) {
+			options.Plant(bug)
+		}
+	}
+	d, err := core.Open(ctx, n.inst, n.client, n.path, "db", opts)
+	if err != nil {
+		return err
 	}
 	// The engine draws the direction of each query from a seed of its own, which the seed of the run,
 	// the node, and the number of its engine fix, and not from the host, so that the draws of the
@@ -4893,32 +4896,37 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"groupScalarDraw", hammerWorkload, "hammer", stmttest.Aggregates, []string{"by the rules subquery 1 fails first, 1/1: integer overflow"}},
 		// In 1875 the fresh reader sees no groups where the writer sees two.
 		{"groupScalarOutside", hammerWorkload, "hammer", stmttest.Aggregates, []string{"for subquery 1, and the rules [", missingSecondGroup, "the storage core refused a call that the engine had checked: no such table:", "the storage core refused a call that the engine had checked: no such index:"}},
-		// Seed 211 also chooses 13 instead of 10 in the scalar ordered by sum(k).
-		{"groupRankReverse", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", "for subquery 1, and the rules ["}},
-		{"groupRankNull", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
-		// In seed 5363 the tied counts leave the scalar with 9 instead of 10.
-		{"groupRankSecond", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", "for subquery 1, and the rules ["}},
-		{"groupRankAlias", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
-		{"groupRankTies", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
-		{"groupRankDraw", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
-		{"groupRankLimitFirst", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
-		{"groupRankShort", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
+		{"groupRankReverse", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows reversed aggregate direction"}},
+		{"groupRankNull", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows high NULL score"}},
+		// Seed 5363 gives 9 instead of 10 when counts tie.
+		{"groupRankSecond", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows ascending second rank term", "scalar ascending second rank term"}},
+		{"groupRankAlias", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows first result for aggregate alias"}},
+		{"groupRankTies", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows forward rank ties"}},
+		{"groupRankDraw", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows reversed explicit rank"}},
+		{"groupRankLimitFirst", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows limited before ranking"}},
+		{"groupRankShort", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows short ranked limit"}},
 		{"groupRankZero", hammerWorkload, "hammer", stmttest.Aggregates, []string{"s4ql: division by zero in /"}},
-		{"groupRankExpr", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
-		{"groupSignedZero", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
-		{"groupLastKey", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
-		{"groupNoWinner", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
-		{"groupUnstable", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
-		// In seed 6931 ignoring sum(k) < 17 gives DELETE a scalar of 1 instead of 13.
-		{"groupHavingIgnored", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", "for subquery 1, and the rules ["}},
+		{"groupRankExpr", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows first aggregate for expression"}},
+		{"groupSignedZero", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows split signed zero"}},
+		{"groupLastKey", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows last key sign"}},
+		{"groupNoWinner", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows first row instead of extremum"}},
+		{"groupUnstable", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows reversed inputs within computed groups"}},
+		// Seed 6931 gives DELETE 1 instead of 13 without sum(k) < 17.
+		{"groupHavingIgnored", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows ignored aggregate HAVING", "scalar ignored aggregate HAVING"}},
 		// In seed 211 LIMIT 1 stops after (-3,1), hiding the error altogether.
 		{"groupKeyLate", hammerWorkload, "hammer", stmttest.Aggregates, []string{"before s4ql: division by zero in /", "by the rules of order the first failure is s4ql: division by zero in /"}},
-		{"groupInputForward", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
-		{"groupRankLast", hammerWorkload, "hammer", stmttest.Aggregates, []string{"for subquery 1, and the rules ["}},
+		{"groupInputForward", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows forward input keys"}},
+		{"groupRankLast", hammerWorkload, "hammer", stmttest.Aggregates, []string{"scalar last ranked group"}},
+		// The read spool also retains the earlier of two fully tied candidates.
+		// Ranked groups have a total order, so TestReadSpoolCandidates checks that case.
+		{"spoolReverseTies", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows reversed inputs within computed groups"}},
+		// Seed 5363 also exposes a lost DESC in the spool of the scalar alone.
+		{"spoolFirstDirection", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows ascending spool suffix", "scalar ascending spool suffix"}},
+		{"spoolEvictBest", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows evicted best candidate"}},
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
-	// tiesForward needs seeds 8 and 111 of its profile.
-	wider := map[string]uint64{"tiesForward": 200}
+	// tiesForward needs seeds 8 and 111 of its profile. spoolEvictBest needs 151 seeds.
+	wider := map[string]uint64{"tiesForward": 200, "spoolEvictBest": 200}
 	// must holds a substring that every accepted violation of a bug must contain, keeping its finds
 	// scoped to what the bug can affect.
 	must := map[string]string{
@@ -4930,23 +4938,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"groupHavingLate":      " having ",
 		"groupHavingNull":      " having ",
 		"groupLimitRejected":   " having ",
-		"groupRankReverse":     " order by ",
-		"groupRankNull":        " order by ",
-		"groupRankSecond":      " order by ",
-		"groupRankAlias":       " as ",
-		"groupRankTies":        "backward true:",
-		"groupRankDraw":        "backward true:",
-		"groupRankLimitFirst":  " limit ",
-		"groupRankShort":       " limit ",
 		"groupRankZero":        "a select of LIMIT 0 computes nothing and gives no row",
-		"groupRankExpr":        " + (",
-		"groupSignedZero":      " * 0.0",
-		"groupLastKey":         " * 0.0",
-		"groupNoWinner":        " * 0.0",
-		"groupUnstable":        "sum(r)",
-		"groupHavingIgnored":   " having ",
 		"groupKeyLate":         " / (k - ",
-		"groupInputForward":    "backward true:",
 		"groupRankLast":        " limit 1)",
 	}
 	shard := testshard.Get(t)
@@ -4959,12 +4952,15 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			w := b.w
 			w.bugs = []string{bug}
 			scope := must[bug]
-			grouped := strings.HasPrefix(bug, "group")
+			grouped := strings.HasPrefix(bug, "group") || strings.HasPrefix(bug, "spool")
 			inScope := func(v string) bool {
 				// Key-only SELECTs need not name an aggregate. Every accepted
 				// symptom must identify the grouped statement that caused it.
 				if bug == "groupHavingNull" && strings.Contains(v, "for subquery 1, and the rules [") {
 					return strings.Contains(v, " group by ") && strings.Contains(v, " having max(g) >= 1 order by ")
+				}
+				if bug == "groupRankZero" && !strings.Contains(v, " order by count(*)") {
+					return false
 				}
 				return strings.Contains(v, scope) && (!grouped || strings.Contains(v, " group by ")) &&
 					(bug != "groupLimitRejected" || strings.Contains(v, " limit "))

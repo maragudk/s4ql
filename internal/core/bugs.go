@@ -1,13 +1,21 @@
 package core
 
-// bugs that the tests of this package plant in it, to show that their checks find them. Each field
+import "maragu.dev/s4ql/internal/core/internal/testonly"
+
+// bugs that tests plant in this package, to show that their checks find them. Each field
 // switches on one wrong decision, at the one place where the right one is made, and the comment at
 // that place says "the planted bug".
 //
-// The zero value plants nothing. A value is the field of [Options] that is not exported, and nothing
-// in this package sets it but its tests, so nothing but those tests can switch a bug on. The cost is
-// that the wrong branches are compiled into the package, each behind a test of one boolean.
+// The zero value plants nothing. Only tests set the unexported field of [Options],
+// through a test file or the internal test key. The wrong branches are compiled
+// into the package, each behind a test of one boolean.
 type bugs struct {
+	// spoolReverseTies returns equal keys in reverse insertion order.
+	spoolReverseTies bool
+	// spoolFirstDirection loses descending directions after the first key.
+	spoolFirstDirection bool
+	// spoolEvictBest compares candidates with the best retained key.
+	spoolEvictBest bool
 	// renewOutsideLock makes the renewal read the manifest's version under the manifest lock and
 	// swap after releasing it, so that a renewal and a commit can be in flight from one version.
 	renewOutsideLock bool
@@ -116,4 +124,20 @@ type bugs struct {
 	// closeHidesStop makes [Tx.Rollback] and [ReadTx.Close] return nil once [DB.Close] has begun,
 	// also after a stop for another cause before it.
 	closeHidesStop bool
+}
+
+// PlantReadSpool sets a read spool fault for tests with the package key.
+// It returns false for names that belong to other simulations.
+func PlantReadSpool(o *Options, name string, _ testonly.Key) bool {
+	switch name {
+	case "spoolReverseTies":
+		o.bugs.spoolReverseTies = true
+	case "spoolFirstDirection":
+		o.bugs.spoolFirstDirection = true
+	case "spoolEvictBest":
+		o.bugs.spoolEvictBest = true
+	default:
+		return false
+	}
+	return true
 }

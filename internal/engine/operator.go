@@ -2098,7 +2098,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		if l != nil {
 			switch {
 			case b.how.bugs.groupRankZero && n == 0 && b.list.inputs != nil:
-				// The planted bug starts computing the keys under LIMIT 0.
+				// The planted bug computes input keys under an aggregate ORDER BY with LIMIT 0.
 				for _, err := range src.rows(ctx) {
 					if err != nil {
 						return nil, err
@@ -2108,7 +2108,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 			case b.how.bugs.groupRankLimitFirst:
 				// The planted bug stops before seeing a better group.
 				src = &limit{src: src, n: n}
-			case b.how.bugs.groupRankShort && n > 0:
+			case b.how.bugs.groupRankShort && n > 1:
 				// The planted bug counts the first group twice.
 				n--
 			}

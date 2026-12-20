@@ -171,9 +171,9 @@ func readSpool(ctx context.Context, src source, engine *Engine, usage *core.Spoo
 		for row, err := range src.rows(ctx) {
 			if err == nil {
 				err = put(ctx, s, row, sequence)
-				if err != nil && engine.bugs.groupKeyLate {
+				if e, ok := err.(lateKeyError); ok {
 					// The planted bug reads the partial spool before failing.
-					late = err
+					late = e.error
 					break
 				}
 				sequence++
@@ -240,7 +240,7 @@ func (g *spooledGroups) put(ctx context.Context, s *core.ReadSpool, row []*s4qlp
 			}
 			out[j], key[i] = v, v
 		case r.bugs.groupRankExpr && k.bound != nil && k.expression.Kind != stmt.ExprAggregate:
-			// The planted bug leaves the surrounding expression out.
+			// The planted bug uses the first aggregate term for the entire sort expression.
 			key[i] = row[0]
 		case k.bound != nil:
 			v, err := k.bound.Eval(row)
@@ -510,6 +510,9 @@ func (g *groupInputs) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error
 	}
 }
 
+// lateKeyError marks only errors from evaluating input keys.
+type lateKeyError struct{ error }
+
 func (g *groupInputs) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.Value, sequence int64) error {
 	for _, condition := range g.having {
 		v, err := condition.Eval(row)
@@ -524,6 +527,10 @@ func (g *groupInputs) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.
 	for _, bound := range g.bound {
 		v, err := bound.Eval(row)
 		if err != nil {
+			if g.engine != nil && g.engine.bugs.groupKeyLate {
+				// The planted bug defers this error until the input spool drains.
+				return lateKeyError{fromExpr(err)}
+			}
 			return fromExpr(err)
 		}
 		body = append(body, v.Proto())
