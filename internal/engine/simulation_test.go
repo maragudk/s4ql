@@ -3900,6 +3900,9 @@ func tallyOf(s simulation) map[string]int {
 				counts[what+" refused for the type"]++
 			}
 		}
+		if a.state == skipped && a.answer.err == "not supported" {
+			stmttest.GroupRefusal(a.src, func(kind string) { counts[kind]++ })
+		}
 		if sel, ok := s.(*stmt.Select); ok && sel.HasAggregate() {
 			switch {
 			case a.state == succeeded:

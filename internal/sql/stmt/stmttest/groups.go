@@ -8,6 +8,7 @@ import (
 
 	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/token"
 )
 
 // batchRows keeps the six inputs whose integer sum overflows in primary
@@ -218,7 +219,9 @@ func groupSequence(r Rand) []Call {
 		}
 		add(outer + " where d = (select max(d) from detail group by d order by d desc limit 1)")
 	}
-	return append(calls, queries...)
+	calls = append(calls, queries...)
+	calls = append(calls, batch)
+	return append(calls, spoolSequence(r)...)
 }
 
 // groupOrder puts the explicit order first, then the remaining grouping
@@ -247,7 +250,6 @@ func deliversGroups(cols []TableColumn, q *stmt.Select, key []int, desc []bool) 
 
 // GroupPlan describes a grouped scan before the direction draw.
 type GroupPlan struct {
-	Computed, Ranked bool
 	Covering         bool
 	Access           Access
 	By               []IndexKeyColumn
@@ -255,6 +257,22 @@ type GroupPlan struct {
 	Explicit         int
 	HasPrimary       bool
 	AtMostOne        bool
+	Computed, Ranked bool
+}
+
+// ScalarGroups returns the grouped scalar with its ignored ORDER BY
+// removed from both the plan and the SQL span.
+func ScalarGroups(src string, q stmt.Select) stmt.Select {
+	if !q.Limited() && len(q.OrderBy) > 0 {
+		for _, t := range token.Tokens(src[q.Span.Start:q.Span.End]) {
+			if t.Kind == token.Order {
+				q.Span.End = q.Span.Start + t.Offset
+				break
+			}
+		}
+		q.OrderBy = nil
+	}
+	return q
 }
 
 // PlanGroups chooses the physical access or fits a forced scan to the grouping
@@ -347,6 +365,7 @@ type GroupResult struct {
 	Failure                                  *Failure
 	Groups                                   int
 	Null, SharedNull, Many, Saved, Cut, Tied bool
+	Zeros, Sensitive, Winner                 bool
 	NullHaving, CasePair                     bool
 }
 
@@ -373,9 +392,12 @@ func groupTest(e stmt.Expression, args []any, from string, bound []any, query gr
 	return n == -1, n == -2, nil, err
 }
 
-// GroupLimitZero records a checked empty result only if the skipped
-// constant HAVING would have failed before the scan.
+// GroupLimitZero counts a skipped aggregate sort and checks whether
+// a skipped constant HAVING would have failed before the scan.
 func GroupLimitZero(q *stmt.Select, args []any, query groupQuery, count func(string)) error {
+	if len(q.GroupBy) > 0 && slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool { return o.Group == 0 }) {
+		count("groups: aggregate LIMIT 0")
+	}
 	if len(q.GroupBy) == 0 || len(q.Having) != 1 {
 		return nil
 	}
@@ -402,10 +424,10 @@ func termsSQL(cols []TableColumn, by []IndexKeyColumn, reverseFrom int) string {
 	return strings.Join(terms, ", ")
 }
 
-// Groups checks the generated grouping forms. SQLite ranks the groups by
-// the drawn order. Read one rank at a time so an error in a later group
-// cannot hide earlier output or escape a LIMIT. LIMIT -1 prevents SQLite
-// from flattening the ordered input, including for min and max.
+// Groups checks computed keys and aggregate sorts as one ordered query.
+// For streamed column groups SQLite ranks the groups by the drawn order.
+// Read one rank at a time so an error in a later group cannot hide earlier
+// output or escape a LIMIT.
 func (p GroupPlan) Groups(src string, q *stmt.Select, args []any, cols []TableColumn, backward bool, maxRows int, query groupQuery) (GroupResult, error) {
 	var result GroupResult
 	if q.Limited() {
@@ -566,6 +588,10 @@ func GroupCardinalityError(s stmt.Statement, j int) Failure {
 // match must follow a failed forward comparison or a known direction.
 func (p GroupPlan) GroupKinds(q *stmt.Select, r GroupResult, back, wrote bool, count func(string)) {
 	add := func(kind string) { count("groups: " + kind) }
+	if p.Computed || p.Ranked {
+		p.spoolKinds(q, r, back, add)
+		return
+	}
 	if r.Failure != nil {
 		if r.Groups != 0 {
 			if r.Rows == 0 {
@@ -711,6 +737,9 @@ func GroupScalarKinds(s stmt.Statement, second, wrote bool, count func(string)) 
 		name = "DELETE"
 	default:
 		return
+	}
+	if !second && subs[0].Limited() && slices.ContainsFunc(subs[0].GroupBy, func(e stmt.Expression) bool { return e.Kind != stmt.ExprColumn }) && slices.ContainsFunc(subs[0].OrderBy, func(o stmt.OrderColumn) bool { return o.Group == 0 }) {
+		count("groups: ranked expression scalar in " + name)
 	}
 	kind := "groups: scalar in " + name
 	if second {

@@ -592,7 +592,8 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 			fail("after the end of the transaction the other engine, which reads the rows the other way, holds\n%v\nand SQLite\n%v", got, want)
 		}
 	}
-	for range n {
+	// Keep the full aggregate opening, including its grouped scalars.
+	for range max(n, q.OpeningLen()) {
 		switch {
 		case open == "" && r.IntN(q.Profile().Transactions) == 0:
 			open = "write"

@@ -145,6 +145,7 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 				return fmt.Sprintf("%q with the arguments %#v: the engine gives %v (%v), and the rules %q", c.Src, args, a, a.message, refusals)
 			}
 		}
+		stmttest.GroupRefusal(c.Src, p.count)
 		p.y.excused(excusedListedRefusal)
 		return ""
 	}

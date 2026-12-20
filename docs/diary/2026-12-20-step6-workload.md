@@ -87,3 +87,47 @@ The spooled forms use literals. Their grouping errors must come before any outpu
 ### Future work
 
 Draw the queries and measure their coverage and fault detection.
+
+## Step 3: Draw keys, rankings, and scalar writes
+
+**Author:** step6-workload
+
+### Prompt Context
+
+**Verbatim prompt:** “Draw the new forms from the seed, in the profile `aggregates`, by the workload's own mechanisms (no fixed list of queries; a review found the first grouped workload to be one, and a planted fault passed all four checks)”
+
+**Interpretation:** Compose grouping terms, aggregates, filters, aliases, orders, and limits independently. Require the data conditions as well as the forms.
+
+**Inferred intent:** A successful query with the right spelling alone cannot show whether a fault would change the result.
+
+### What I did
+
+I appended a repeated setup and the new calls to the existing grouped opening in /internal/sql/stmt/stmttest/groups.go. The differential and transaction checks include the whole opening at their usual lengths. /internal/sql/stmt/check_test.go seeds FuzzCheck from the opening of seed 211. I added a check of the number of different two-key shapes after ignoring literal spelling and statement order.
+
+### Why
+
+An earlier delete can remove one of the six inputs needed for the sum. The repeated inserts restore missing rows and leave changes to surviving rows intact. SQLite probes the data still there for each comparison.
+
+### What worked
+
+A temporary `go test -count=1 -overlay .step6/sample.json -run '^TestSpoolSample$' ./internal/engine/` checked the grouped openings among the first 320 aggregate seeds. Both focused pair tests, TestGroupSequence, TestSpoolSequence, TestNewSequence, and the FuzzCheck seeds passed.
+
+### What didn't work
+
+`go test -count=1 -run 'TestGroupSequence|TestNewSequence|TestAggregates' ./internal/sql/stmt/stmttest` first gave `s4ql: not supported: comparison as an operand (at offset 119)`. I kept the extra NULL test off predicates. A projected expression with an alias in GROUP BY hit `s4ql: not supported: column outside GROUP BY (at offset 7)` before alias resolution. A literal alias reached the intended refusal. The aggregates digest changed from `e4f6bce1f0f3aa63` to `a1b1a25566d3d8b7`.
+
+### What I learned
+
+The draw and the access can disagree legally. On a backward draw a ranked query reads its access forward and reverses only the tie-breakers. The comparison needs the draw independently of the access.
+
+### What was tricky
+
+In the signed-zero query the two matching projections may read different inputs. The probes check both signs in the actual key, different representatives in the duplicate projection, and a change to the projected sum with the input reversed.
+
+### What warrants review
+
+The Codex reviewer found that a NULL plain column could qualify a mixed key for the computed NULL count, and an unlimited scalar could keep an ignored ORDER BY in its text. `go test -count=1 -run '^TestPair_groups$' ./internal/engine/` reproduced `Expected "0", but got "1" (type int)` and `1/1: near "order": syntax error`. I restricted the NULL probe to computed terms, cut the ignored order from the scalar span, and corrected the comments on the two paths and LIMIT 0.
+
+### Future work
+
+Set the required floors from the recount and verify the temporary faults.

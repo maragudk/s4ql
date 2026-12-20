@@ -44,9 +44,7 @@ func (groupLog) Handle(ctx context.Context, r slog.Record) error {
 
 func (p *pair) groupedScalar(src string, s stmt.Statement, j int, q stmt.Select, args []any, o runner) (stmt.Term, *stmttest.Failure, string, bool) {
 	p.tb.Helper()
-	if !q.Limited() {
-		q.OrderBy = nil
-	}
+	q = stmttest.ScalarGroups(src, q)
 	cols, ix := p.tableOf(q.Table.Value, o)
 	plan, err := stmttest.PlanGroups(&q, args, cols, ix, nil, false)
 	is.NotError(p.tb, err)
@@ -134,6 +132,7 @@ func TestPair_groups(t *testing.T) {
 				"select v*0.0,v*0.0,min(k) from t group by v*0.0",
 				"select count(*) from t group by 1/v",
 				"select k from t where k=(select max(k) from t group by g+1 order by count(*),g+1 limit 1)",
+				"select k from t where k=(select max(k) from t group by g+1 order by g+1)",
 				"select k from t where k=(select max(k) from t group by g)",
 				"select k from t where k=(select g from t group by g)",
 				"select g,count(*) from t where k=1 group by g",

@@ -44,6 +44,13 @@ func SelectListRefusals(table string, columns []TableColumn, s stmt.Statement, a
 			}
 		}
 		refusals = append(refusals, listRefusals(sel.Results, columns, args)...)
+		for _, key := range sel.GroupBy {
+			for _, n := range expressionNames(key) {
+				if ColumnOf(columns, n) < 0 && outerAliases[n.Fold()] {
+					refusals = append(refusals, fmt.Sprintf("s4ql: not supported: alias in GROUP BY (at offset %v)", n.Offset))
+				}
+			}
+		}
 		for _, c := range where {
 			if c.Operator == stmt.OpExists {
 				continue
