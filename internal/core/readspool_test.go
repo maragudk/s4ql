@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -11,6 +12,8 @@ import (
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/sqlite"
 )
+
+const sqliteMisuse = 21 // SQLITE_MISUSE
 
 func TestReadSpool(t *testing.T) {
 	t.Run("should match SQLite for mixed keys and keep ties in arrival order", func(t *testing.T) {
@@ -64,10 +67,15 @@ func TestReadSpool(t *testing.T) {
 		is.NotError(t, err)
 		s, err := d.NewReadSpool(t.Context(), []bool{false}, nil)
 		is.NotError(t, err)
+		c, _, _ := s.Handles()
 		is.NotError(t, s.Put(t.Context(), row(1), nil))
 		is.Equal(t, int64(17), s.Bytes())
 		is.Equal(t, int64(1), s.Rows())
-		is.True(t, errors.Is(s.Put(t.Context(), row(2), nil), core.ErrSpoolLimit))
+		keep, err := s.Candidate(t.Context(), row(0), 1)
+		is.NotError(t, err)
+		is.True(t, keep)
+		is.True(t, errors.Is(s.Put(t.Context(), row(0), row(2)), core.ErrSpoolLimit))
+		checkSpoolClosed(t, c)
 		is.NotError(t, d.Err())
 		_, err = tx.Tables(t.Context())
 		is.NotError(t, err)
@@ -83,7 +91,7 @@ func TestReadSpoolCandidates(t *testing.T) {
 			dirs[width-1] = true
 			s, err := d.NewReadSpool(t.Context(), dirs, nil)
 			is.NotError(t, err)
-			defer func() { is.NotError(t, s.Close(t.Context())) }()
+			t.Cleanup(func() { is.NotError(t, s.Close(t.Context())) })
 			for i, v := range []int{1, 3, 2, 0, 4} {
 				args := make([]any, width)
 				args[width-1] = v
@@ -96,11 +104,20 @@ func TestReadSpoolCandidates(t *testing.T) {
 				}
 			}
 			is.Equal(t, int64(2), s.Rows())
+			c, put, evict := s.Handles()
 			for i := range 2 {
 				got, err := s.Next(t.Context())
 				is.NotError(t, err)
 				is.Equal(t, int64(4-i), got[0].GetInteger())
+				if i == 0 {
+					for _, stmt := range []*sqlite.Stmt{put, evict} {
+						var e *sqlite.Error
+						is.True(t, errors.As(stmt.Reset(), &e) && e.Code == sqliteMisuse, "writer still prepared during scan")
+					}
+				}
 			}
+			is.NotError(t, s.Close(t.Context()))
+			checkSpoolClosed(t, c)
 		})
 	}
 }
@@ -175,4 +192,76 @@ func TestReadSpoolCandidateErrors(t *testing.T) {
 	is.NotError(t, d.Close(t.Context()))
 	_, err = s.Candidate(t.Context(), row(1), 1)
 	is.Error(t, core.ErrStopped, err)
+}
+
+// Both bindings refuse to close with an outstanding statement. Check the
+// connection itself even when the spool reports an earlier error instead.
+func checkSpoolClosed(t *testing.T, c *sqlite.Conn) {
+	t.Helper()
+	var e *sqlite.Error
+	err := c.Exec("select 1")
+	is.True(t, errors.As(err, &e) && e.Code == sqliteMisuse, "expected SQLITE_MISUSE on a closed connection")
+}
+
+func TestReadSpoolClose(t *testing.T) {
+	for _, end := range []string{"drain", "cancel before scan", "cancel during scan"} {
+		t.Run(end, func(t *testing.T) {
+			d := newWorld(t).serve(t, "a", core.Options{})
+			s, err := d.NewReadSpool(t.Context(), []bool{false}, nil)
+			is.NotError(t, err)
+			c, _, _ := s.Handles()
+			is.NotError(t, s.Put(t.Context(), row(1), row(1)))
+			_, err = s.Candidate(t.Context(), row(2), 1)
+			is.NotError(t, err)
+			if end != "cancel before scan" {
+				_, err = s.Next(t.Context())
+				is.NotError(t, err)
+			}
+			if end == "drain" {
+				_, err = s.Next(t.Context())
+				is.NotError(t, err)
+			} else {
+				ctx, cancel := context.WithCancel(t.Context())
+				cancel()
+				is.NotError(t, s.Close(ctx))
+			}
+			checkSpoolClosed(t, c)
+			is.NotError(t, s.Close(t.Context()))
+		})
+	}
+}
+
+func TestReadSpoolCloseOnError(t *testing.T) {
+	for _, test := range []struct{ step, fault string }{
+		{"prepare eviction", "drop table spool"},
+		{"step eviction", "create trigger fail before delete on spool begin select raise(abort,'fail'); end"},
+		{"insert", "drop table spool"},
+		{"commit", "rollback"},
+		{"prepare scan", "drop table spool"},
+		{"decode", "update spool set body=x'ff'"},
+	} {
+		t.Run(test.step, func(t *testing.T) {
+			d := newWorld(t).serve(t, "a", core.Options{})
+			s, err := d.NewReadSpool(t.Context(), []bool{false}, nil)
+			is.NotError(t, err)
+			c, _, _ := s.Handles()
+			is.NotError(t, s.Put(t.Context(), row(1), row(1)))
+			if test.step != "prepare eviction" {
+				_, err = s.Candidate(t.Context(), row(2), 1)
+				is.NotError(t, err)
+			}
+			is.NotError(t, c.Exec(test.fault))
+			switch test.step {
+			case "prepare eviction", "step eviction":
+				_, err = s.Candidate(t.Context(), row(0), 1)
+			case "insert":
+				err = s.Put(t.Context(), row(2), nil)
+			default:
+				_, err = s.Next(t.Context())
+			}
+			is.Error(t, core.ErrLocal, err)
+			checkSpoolClosed(t, c)
+			is.NotError(t, s.Close(t.Context()))
+		})
+	}
 }

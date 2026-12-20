@@ -26,6 +26,7 @@ func TestReadSpoolFaults(t *testing.T) {
 				v.Fail(faultvfs.Fault{Ops: op, Files: faultvfs.Temp, After: after, Times: 1})
 				s, err := d.NewReadSpool(t.Context(), []bool{false}, nil)
 				is.NotError(t, err)
+				c, _, _ := s.Handles()
 				is.NotError(t, s.SmallCache())
 				for _, i := range []int{2, 1} {
 					if err != nil {
@@ -48,6 +49,7 @@ func TestReadSpoolFaults(t *testing.T) {
 					is.NotError(t, err)
 					is.NotError(t, s.Close(t.Context()))
 				}
+				checkSpoolClosed(t, c)
 			})
 			if !failed {
 				is.True(t, after > 0)

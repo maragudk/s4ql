@@ -260,7 +260,6 @@ import "C"
 import (
 	"context"
 	"crypto/sha256"
-	"errors"
 	"fmt"
 	"math"
 	"path/filepath"
@@ -312,28 +311,8 @@ type Conn struct {
 	randomCounter *C.s4ql_random_counter
 }
 
-// open the database file at path through the VFS vfs with the flags of sqlite3_open_v2.
-func open(path, vfs string, flags int) (*Conn, error) {
-	return openDatabase(path, vfs, flags, false)
-}
-
-// OpenTempVFS opens a private temporary database beside path through vfs.
-// The anchor path need not exist. SQLite opens a file when the pager spills.
-func OpenTempVFS(path, vfs string) (*Conn, error) {
-	if path == "" || path == ":memory:" {
-		return nil, errors.New("sqlite: missing temporary directory anchor")
-	}
-	return openDatabase(path, vfs, openReadWrite|openCreate|openExtendedResultCode, true)
-}
-
+// openDatabase opens the database file at path through the VFS vfs with the flags of sqlite3_open_v2.
 func openDatabase(path, vfs string, flags int, temporary bool) (*Conn, error) {
-	if strings.IndexByte(path, 0) >= 0 {
-		return nil, errors.New("sqlite: path contains a NUL byte")
-	}
-	if strings.IndexByte(vfs, 0) >= 0 {
-		return nil, errors.New("sqlite: VFS name contains a NUL byte")
-	}
-
 	cpath := C.CString(path)
 	defer C.free(unsafe.Pointer(cpath))
 	var cvfs *C.char

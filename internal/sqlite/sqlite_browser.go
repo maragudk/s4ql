@@ -39,11 +39,9 @@ package sqlite
 import (
 	"context"
 	"encoding/binary"
-	"errors"
 	"fmt"
 	"math"
 	"strconv"
-	"strings"
 	"sync"
 	"syscall/js"
 	"unsafe"
@@ -89,7 +87,7 @@ func init() {
 type library struct {
 	alloc, copyIn, copyOut, strlen, peek32, bindInt64, columnInt64, bindDouble, columnDouble js.Value
 
-	free, openV2, closeV2, nextStmt, exec, prepareV3, extendedErrcode, errstr, errmsg, errorOffset,
+	free, openV2, closeV2, nextStmt, dbFilename, exec, prepareV3, extendedErrcode, errstr, errmsg, errorOffset,
 	dbHandle, limit, bindText, bindBlob, bindNull, step, columnCount, columnName, columnType, columnText,
 	columnBlob, columnBytes, reset, finalize, libversion, sourceid, complete, keywordCount, keywordName,
 	compileoptionGet, status64, dbConfigIP, getAutocommit js.Value
@@ -120,6 +118,7 @@ var lib = sync.OnceValue(func() *library {
 		openV2:           x.Get("sqlite3_open_v2"),
 		closeV2:          x.Get("sqlite3_close_v2"),
 		nextStmt:         x.Get("sqlite3_next_stmt"),
+		dbFilename:       x.Get("sqlite3_db_filename"),
 		exec:             x.Get("sqlite3_exec"),
 		prepareV3:        x.Get("sqlite3_prepare_v3"),
 		extendedErrcode:  x.Get("sqlite3_extended_errcode"),
@@ -230,23 +229,20 @@ func errorFromCode(rc int) error {
 
 // Conn is a connection to a database.
 type Conn struct {
-	filename string
 	// db is the address of the sqlite3 in SQLite's memory, and 0 once the connection is closed.
 	db int
 }
 
-// open the database file at path through the VFS vfs with the flags of sqlite3_open_v2. Opening
+// openDatabase opens the database file at path through the VFS vfs with the flags of sqlite3_open_v2. Opening
 // runs the PRAGMAs for the compile options that the official build lacks, and the PRAGMA for the
 // page cache reads the database's schema, so a file that is not a database fails here and not at
 // the first statement.
-func open(path, vfs string, flags int) (*Conn, error) {
-	if strings.IndexByte(path, 0) >= 0 {
-		return nil, errors.New("sqlite: path contains a NUL byte")
+func openDatabase(path, vfs string, flags int, temporary bool) (*Conn, error) {
+	if temporary {
+		// The browser VFS keeps temporary files in memory, so the anchor
+		// names no file in its file system.
+		path = ""
 	}
-	if strings.IndexByte(vfs, 0) >= 0 {
-		return nil, errors.New("sqlite: VFS name contains a NUL byte")
-	}
-
 	l := lib()
 	cpath := l.cString(path)
 	defer l.release(cpath)
@@ -274,7 +270,7 @@ func open(path, vfs string, flags int) (*Conn, error) {
 		l.closeV2.Invoke(db)
 		return nil, err
 	}
-	return &Conn{db: db, filename: path}, nil
+	return &Conn{db: db}, nil
 }
 
 // Close the connection. It fails with SQLITE_BUSY, and leaves the connection open, if any statement
@@ -738,10 +734,11 @@ func CompileOptions() []string {
 	}
 }
 
-// OpenTempVFS opens an anonymous temporary database in browser memory.
-func OpenTempVFS(_ string, vfs string) (*Conn, error) {
-	return OpenVFS("", vfs)
+// Filename of the main database as resolved by the VFS.
+func (c *Conn) Filename() string {
+	if c.db == 0 {
+		return ""
+	}
+	l := lib()
+	return l.goString(call(l.dbFilename, c.db, 0))
 }
-
-// Filename of the main database in the browser's in-memory file system.
-func (c *Conn) Filename() string { return c.filename }

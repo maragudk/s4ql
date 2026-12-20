@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -112,7 +113,15 @@ func (s *ReadSpool) setup(descending []bool) error {
 			sizes = append(sizes, fmt.Sprintf("case when typeof(k%d) in ('text','blob') then octet_length(k%d) else 8 end", i, i))
 		}
 		compare.WriteString(" else 0 end")
-		fields := strings.Join(append(names, "seq"), ",")
+		// SQLite plans the equality lookup recursively, one frame per
+		// primary key column. A wide key overflows the WebAssembly stack.
+		// There, seek by the same prefix as the scan and check seq, which
+		// is unique even among rows that tie on every sort key.
+		lookup := names
+		if runtime.GOARCH == "wasm" && len(lookup) > 31 {
+			lookup = lookup[:31:31]
+		}
+		fields := strings.Join(append(lookup, "seq"), ",")
 		last := strings.Join(append(reverse, "seq desc"), ",")
 		if len(reverse) > 31 {
 			last = strings.Join(reverse[:31], ",")
@@ -271,8 +280,7 @@ func (s *ReadSpool) Next(ctx context.Context) ([]*s4qlpb.Value, error) {
 		return nil, err
 	}
 	if s.put != nil {
-		err := s.put.Finalize()
-		s.put = nil
+		err := s.finalizeWriters()
 		if err == nil {
 			err = s.c.Exec("commit")
 		}
@@ -312,22 +320,31 @@ func (s *ReadSpool) fail(ctx context.Context, err error) error {
 	return err
 }
 
-// Close the connection, also after a partial scan.
-func (s *ReadSpool) Close(ctx context.Context) error {
-	if s.c == nil {
-		return nil
-	}
+// finalizeWriters releases both statements and their bound values before
+// the scan or on an early close.
+func (s *ReadSpool) finalizeWriters() error {
 	var err error
 	if s.put != nil {
 		err = s.put.Finalize()
 		s.put = nil
 	}
+	if s.evict != nil {
+		err = errors.Join(err, s.evict.Finalize())
+		s.evict = nil
+	}
+	s.prepareEviction = nil
+	return err
+}
+
+// Close the connection, also after a partial scan.
+func (s *ReadSpool) Close(ctx context.Context) error {
+	if s.c == nil {
+		return nil
+	}
+	err := s.finalizeWriters()
 	if s.next != nil {
 		err = errors.Join(err, s.next.Finalize())
 		s.next = nil
-	}
-	if s.evict != nil {
-		err = errors.Join(err, s.evict.Finalize())
 	}
 	err = errors.Join(err, s.c.Close())
 	s.c = nil
