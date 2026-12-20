@@ -129,17 +129,18 @@ A `stmt.IndexColumn` is one column of a create index. It has two fields:
 - `Name` is the name of the column.
 - `Descending` reports whether the column says DESC. It is false for a column that says ASC and for a column that says neither, which SQLite records as the same index.
 
-A `stmt.OrderColumn` is one column of the ORDER BY of a select, which is slice 13, extended with result-column aliases in the piece of work select list. It has three fields:
+A `stmt.OrderColumn` holds one term of ORDER BY.
 
-- `Name` is the name of the column, or the alias of a result column.
-- `Result` is the number, from 1, of the result column of `Select.Results` whose alias is `Name`, as `Name.Fold` compares names (the first such if several have it), or 0 where `Name` is a column of the table because no result column has it as an alias.
-- `Descending` reports whether the column says DESC. It is false for a column that says ASC and for a column that says neither, which are both in ascending order.
+- `Expression` holds an aggregate sort expression such as `sum(i) + g`. In that case `Name` and `Result` are zero.
+- For a named term, `Name` is a column or a result alias. `Expression` is nil.
+- `Result` is the number, from 1, of the first column of `Select.Results` whose alias matches `Name` under `Name.Fold`. A table column has `Result` zero.
+- `Descending` is true for DESC. ASC and an omitted direction both give ascending order.
 
-The rows of a select with ORDER BY come in the order of the first column of `OrderBy`. Rows that tie there come in the order of the second, and so on. Each column orders its values as SQLite orders them: NULL comes before every other value in ascending order, and after every other in descending order. The order of rows that tie on every column is not specified.
+ORDER BY compares terms from left to right. NULL comes first in ascending order and last in descending order. Rows that tie on every term have no specified order.
 
 `Select.Limit` is a `Term` because a `Term` is a literal or a parameter with its span, which is what the count of a LIMIT is. A select without LIMIT has the zero `Term`, which is neither a literal nor a parameter, as the `Value` of a test for NULL is. `Select.Limited()` reports whether the statement has a LIMIT, so `limit 0`, which gives no row, is not taken for no LIMIT. `Limit` is no pointer: no statement holds one, and the statements are compared and printed by value. A `?` of LIMIT comes after those of WHERE in the text, so it has the number after theirs: in `select v1 from t1 where v2 > ? order by v1 limit ?`, the `?` of WHERE has the number 1 and that of LIMIT the number 2. `Select.Parameters()` counts both.
 
-The offsets of the keywords ORDER, BY, and LIMIT are not kept. ORDER is the last token of its kind before the first column of `OrderBy`, and LIMIT the last of its kind before the span of `Limit`.
+The offsets of the keywords ORDER, BY, and LIMIT are not kept. ORDER is the last token of its kind before the first term of `OrderBy`, and LIMIT the last of its kind before the span of `Limit`.
 
 A `stmt.Returning` is the RETURNING clause of an insert, an update, or a delete, which is slice 14. With it, the statement gives a row for each row that it inserts, updates, or deletes, with the columns that the clause names, as a select gives the columns of its select list. It has two fields:
 
@@ -436,7 +437,7 @@ value [AS alias]
 - A `value` is a literal as [INSERT](#insert) defines it, of each of the five kinds, NULL too, with the same signs, or a plain `?`, or an arithmetic expression, with `||`, `lower`, `hex`, and `strftime`, as [Arithmetic](#arithmetic), [Text](#text), and [strftime](#strftime) define them, as in `v + 1`, `-v`, `? * 2`, `v || 'x'`, and `lower(v)`. Unlike in WHERE, it does not need a column.
 - The list can have any number of result columns of the three forms, in any order, `*` more than once too: `select v + 1 as n, lower(w), v, * from t`.
 - An `alias` is a name after AS, bare or in double quotes, and not empty. A column and a value can each have one. Two result columns can have the same alias, and an alias can have the name of a column.
-- A `?` of the select list is a parameter, numbered before those of WHERE, HAVING, and LIMIT, in the order of the text: in `select ? + v from t where w = ?`, the first `?` has the number 1.
+- The pass numbers parameters in text order. The select list comes before WHERE, HAVING, ORDER BY, and LIMIT. In `select ? + v from t where w = ?`, the first `?` has the number 1.
 - `Select.Columns` holds a select list of `*` alone, or of columns alone without an alias, as before: `Columns` is nil for `*`. Any other list is in `Select.Results`, one `ResultColumn` for each result column, and `Columns` is nil. A query with GROUP BY or HAVING uses `Results` even for columns alone. A scalar subquery uses `Results` for a grouped query or an aggregate expression. The subquery of EXISTS can have `Results` without aliases or aggregates.
 - An unaliased value has its name in `ResultColumn.Text`, the name that SQLite gives its result column: the text from its first token up to the next token after it, without the spaces at its end. So a comment inside it or after it is part of the name: `select v + 1 /* c */, w from t` names the first column `v + 1 /* c */`. Parentheses around it are part of the name too: `(v + 1)`.
 - A name of ORDER BY is an alias where a result column has that alias, as SQLite compares names, and else a column of the table. SQLite takes the alias over a column of the same name: `select v as w, w as v from t order by v` orders by `w`. With two result columns of the alias, it takes the first. SQLite names each column of `*` by its name, as an alias, so a column of the table that `*` gives before the alias would come first: a name of ORDER BY that is the alias of a result column after `*` is not supported, as `alias after * in ORDER BY`, at the name: `select *, v + 1 as w from t order by w`. `OrderColumn.Result` is the number, from 1, of that result column, and 0 for a column of the table.
@@ -516,21 +517,21 @@ Not supported in WHERE:
 
 An update and a delete take the same WHERE, which is slice 8; see [UPDATE](#update) and [DELETE](#delete). A subquery takes a WHERE of the same conditions, without a subquery as a value; see [Subqueries](#subqueries). A WHERE anywhere else is not supported for what holds it: an INSERT with SELECT, CREATE TABLE AS, and a subquery in FROM.
 
-ORDER BY, which is slice 13, comes after the WHERE, or after the table of a select without WHERE, and `Select.OrderBy` holds its columns. An `order-column` is one of these:
+`Select.OrderBy` holds one or more terms in text order. An `order-column` takes one of these forms.
 
 ```
-column
-column ASC
-column DESC
+column [ASC | DESC]
+alias [ASC | DESC]
+aggregate-expression [ASC | DESC]
 ```
 
-- The list has one or more columns, in any order.
+- An [aggregate query](#aggregates) can order by an aggregate call or an arithmetic or text expression containing one, as in `order by sum(i) + g desc, g`. In a scalar subquery this requires GROUP BY and LIMIT.
 - The `column` is a bare name or a name in double quotes, without a table before it. A keyword that SQLite reads as the name of a column there is a name, such as `abort`. These are the same 84 keywords as in the select list, first in the list or after another column, with ASC, DESC, or neither: `TestCheck` checks each against SQLite.
 - DESC makes the column descending, and `OrderColumn.Descending` is true for it. ASC and neither are the same ascending order, and `Descending` is false for both.
 - A column of ORDER BY need not be in the select list. SQLite accepts such a select, and the receive of goqite's queue is one: `select id from goqite where queue = ? and ? >= timeout and received < ? order by priority desc, created limit 1`. With `*`, the columns are those of the table.
 - Each column is named once.
 
-LIMIT, which is slice 13 too, comes last, after the ORDER BY, the WHERE, or the table, whichever the select has last, and `Select.Limit` holds its `count`:
+LIMIT comes last. `Select.Limit` holds its `count`.
 
 - The `count` is a decimal integer literal without a sign that fits a signed 64-bit integer, or a plain `?`.
 - Leading zeros are allowed, as in a value of an insert: `limit 007` is 7.
@@ -553,7 +554,7 @@ A column that ORDER BY names twice, as `Name.Fold` compares names, is not suppor
 
 Not supported as a column of ORDER BY, each at the first token of its term but the last, with what SQLite does where it bears on the decision:
 
-- A literal, a parameter, or an expression, as `ordering term other than a column`: `1`, `0`, `99`, `-1`, `0x1`, `1.5`, `'v'`, `x'00'`, `null`, `?`, `current_time`, `v + 1`, `-v`, `abs(v)`, `cast(v as int)`, and `(select 1)`. The roadmap rejects ordering by position and by an expression.
+- In a non-aggregate query, the pass refuses literals, parameters, and expressions as `ordering term other than a column`. Examples include `1`, `0`, `99`, `-1`, `0x1`, `1.5`, `'v'`, `x'00'`, `null`, `?`, `current_time`, `v + 1`, `-v`, `abs(v)`, `cast(v as int)`, and `(select 1)`. Ordering by position stays unsupported. The exception for expressions covers [aggregate sort keys](#aggregates).
   - SQLite reads an integer literal that fits 32 bits as the position of a result column, also in hex, after a sign, in parentheses, or with COLLATE. `order by 2` orders by the second result column. `0`, `99`, `-1`, and `2147483647` give `1st ORDER BY term out of range - should be between 1 and N` when SQLite prepares the statement, on a database with the table.
   - Every other constant orders nothing: `2147483648`, `-2147483648`, `1.0`, `'a'`, `?`, `null`, and `true`.
   - A string in single quotes is a constant too, and never a name, as it is in CREATE INDEX. So `order by 'v'` is `ordering term other than a column`, and not `single-quoted name`.
@@ -807,7 +808,7 @@ The pass reads each side of every comparison with one function, `recognizer.oper
 - The select has one result column. It can name a column, use `*` on a table of one column, or compute an expression with one or more aggregates. A grouped subquery can also compute an expression over its grouping columns. The engine checks the width of `*` once it knows the table.
 - An aggregate expression takes the same operands and optional AS alias as in a [select list with aggregates](#aggregates). Examples include `a = (select max(a) from t)`, `(select count(*) from u) > k`, and `k = (select max(a) - min(a) as spread from u where b = ?)`. The other side of the comparison must name a column of the outer statement.
 - The select reads one table, which can be the table of the statement: `delete from t where k = (select k from t order by k desc limit 1)`.
-- Every scalar subquery can have a WHERE. A subquery of a column or `*` also takes ORDER BY and LIMIT as [SELECT](#select) defines them. A grouped subquery takes ORDER BY and LIMIT on the grouping columns. An aggregate subquery without GROUP BY takes neither. It has one group even on empty input. HAVING can discard that group.
+- Every scalar subquery can have a WHERE. A subquery of a column or `*` also takes ORDER BY and LIMIT as [SELECT](#select) defines them. A grouped subquery can order by its grouping columns. With LIMIT it can also order by aggregates, and ORDER BY must include every grouping column. An aggregate subquery without GROUP BY takes neither. It has one group even on empty input. HAVING can discard that group.
 - The value of a condition of a subquery is a literal, a `?`, or an arithmetic expression, and never a subquery. Either side of a comparison of a subquery can be an expression as in a select, as in `k = (select k from u where x + 1 = 2)`; see [Arithmetic](#arithmetic).
 - A name of a subquery is a name as in a select: a bare name, a name in double quotes, or a keyword that SQLite reads as a name there, as in `abort = (select key from abort where x = -1)`.
 - A `?` in a subquery is a parameter, with its number in the order of the text. `select * from t where a = ? and b = (select b from u where c = ? and ? < d order by e limit ?) and f = ? order by g limit ?` numbers the `?` of `a` 1, the three of the subquery 2, 3, and 4, that of `f` 5, and that of the last LIMIT 6, as SQLite does.
@@ -918,12 +919,13 @@ A SELECT from one table can compute aggregates in its select list and HAVING.
 
 ```
 SELECT g, sum(i) AS total FROM t WHERE k > ?
-GROUP BY g HAVING count(*) > ? AND g IS NOT NULL ORDER BY g LIMIT ?
+GROUP BY g HAVING count(*) > ? AND g IS NOT NULL ORDER BY total DESC, g LIMIT ?
 ```
 
 - `Select.GroupBy` holds one or more distinct column names in text order. The select list may combine those columns with aggregates, as in `g + sum(g)`, or name just a grouping column. `Select.HasAggregate()` checks only the select list, so `select g from t group by g` groups rows even though the method returns false.
-- `Select.Having` holds comparisons, tests for NULL, and IN or NOT IN lists joined by AND. Each condition is a value expression as in the select list. One can use an aggregate absent from the result, as in the example above. Parameters follow those of WHERE and precede the count of LIMIT.
-- Every column outside an aggregate in the select list or HAVING must appear in GROUP BY. GROUP BY and HAVING name table columns. The engine refuses references to result aliases there. ORDER BY may name a grouping column or its alias. With LIMIT the engine requires every grouping column in ORDER BY.
+- `Select.Having` holds comparisons, tests for NULL, and IN or NOT IN lists joined by AND. Each condition is a value expression as in the select list. One can use an aggregate absent from the result, as in the example above. Parameters follow those of WHERE and precede those of ORDER BY and LIMIT.
+- Every column outside an aggregate in the select list, HAVING, or ORDER BY must appear in GROUP BY. GROUP BY and HAVING name table columns. The engine refuses references to result aliases there. ORDER BY may name a grouping column or its alias. With LIMIT the engine requires every grouping column in ORDER BY.
+- A query can order by an aggregate even when the select list omits it. In the example, `order by sum(i) desc, g` and `order by total desc, g` give the same order. The first uses `OrderColumn.Expression` for the sum. The second sets `OrderColumn.Result` to 2. A [scalar subquery](#subqueries) needs both GROUP BY and LIMIT to order by an aggregate.
 - Without GROUP BY, HAVING filters the single group of an aggregate select. The engine gives SQLite's `HAVING clause on a non-aggregate query` when the select list has no aggregate.
 - The pass accepts `count(*)`, `count(x)`, `min(x)`, `max(x)`, `sum(x)`, and `avg(x)`. The names may be bare or in double quotes, in any ASCII case, with spaces or comments between tokens. Each call is an `ExprAggregate`. Its `Aggregate` is `AggCountStar`, `AggCount`, `AggMin`, `AggMax`, `AggSum`, or `AggAvg`. Its `Name` holds the name as written. The height of `count(*)` is 1. Each other call holds one argument in `Operands` and adds 1 to its height. The parentheses count toward the limit of 100.
 - An argument can be any operand of a comparison in the select list. `count(x)`, `min(x)`, and `max(x)` take every class. The engine checks the argument of `sum(x)` and `avg(x)` when it binds the statement. It accepts integers, reals, and NULL and refuses text and blobs.
@@ -939,11 +941,11 @@ Not supported, each at its first token unless the list says otherwise:
 - `count()` as `count without *`. The pass gives `wrong number of arguments` for `count(a, b)` and for `sum` or `avg` with `*`, no arguments, or several arguments. With anything other than one argument, `min` and `max` stay `function other than lower, hex, strftime, or randomblob`.
 - `DISTINCT` or `ALL` as `DISTINCT or ALL`, `ORDER BY` inside a call as `ORDER BY clause`, `FILTER` as `FILTER clause`, `OVER` as `OVER clause`, and parentheses around the argument as `parentheses`.
 - `total`, `group_concat`, and `string_agg` as `aggregate other than count, min, max, sum, or avg`.
-- Two identical aggregates in one query across its select list and HAVING whose argument calls `randomblob`, as `duplicate aggregate with randomblob`, at the second aggregate: SQLite deduplicates identical aggregates by its own token comparison (`analyzeAggregate`), which differs from parsed equality on literals such as `x'0a'` vs `x'0A'`.
+- Two identical aggregates in one query across its select list, HAVING, and ORDER BY whose argument calls `randomblob`, as `duplicate aggregate with randomblob`, at the second aggregate: SQLite deduplicates identical aggregates by its own token comparison (`analyzeAggregate`), which differs from parsed equality on literals such as `x'0a'` vs `x'0A'`.
 - More than 1,000 aggregates in one statement, counted as they stand in the text, as `more than 1000 aggregates`, at the 1,001st aggregate: this stays well below SQLite's limit of 2,000 distinct aggregate terms (where SQLite compares blobs, floats, and large integers by raw token text rather than parsed value) and bounds duplicate checks before any search among them.
 - A second outermost aggregate in the WHERE of an aggregate SELECT, whatever its name, as `second aggregate in WHERE`, at the second aggregate: which aggregate's name and offset SQLite reports in `misuse of aggregate: <Name>()` depends on SQLite's plan.
 - An aggregate in the select list or WHERE of EXISTS, or in the WHERE of an ungrouped scalar subquery of a column or `*`, as `aggregate in a subquery`.
-- An aggregate without FROM as `aggregate without FROM`. Without GROUP BY, an aggregate select with ORDER BY gives `ORDER BY with an aggregate` and one with LIMIT gives `LIMIT with an aggregate`.
+- An aggregate without FROM as `aggregate without FROM`. Without GROUP BY, an aggregate select that orders by a bare column gives `ORDER BY with an aggregate`. A LIMIT there gives `LIMIT with an aggregate`.
 - In VALUES, RETURNING, and DEFAULT, today's refusal of a function stays (`function call`, `result column other than a column or *`, and `function other than lower, hex, strftime, or randomblob`).
 
 ### Arithmetic
@@ -973,7 +975,7 @@ Where an expression can stand:
 
 - As the value of an assignment of SET, with a column alone as one form of it: `set v = v + 1`, `set v = 1 + 2`, `set v = w`, and `set v = -?`.
 - As either side of a comparison of the WHERE of a select, an update, a delete, or a scalar subquery, with each of the six operators in each of their eight spellings: `v + 1 = 2`, `5 < v + 1`, `5 + 1 < v`, `-v = 1`, `a = b + 1`, `a + 1 = b`, and `a * 2 < b * 3`. One side has a column; [the typed form](#the-typed-form) says which side the condition tests.
-- In the select list, as a value of a result column; see [SELECT](#select).
+- In the select list as a result column, in HAVING as part of a condition, and in ORDER BY as part of an [aggregate sort key](#aggregates).
 - In the parentheses of a DEFAULT, without a column and without a parameter: `default (1 + 1)`; see [CREATE TABLE](#create-table).
 - Nowhere else. Each other place keeps its refusal, at the first token of the expression: RETURNING, `returning v + 1`, as `result column other than a column or *`; VALUES, `insert into t values (1 + 1)`, as `binary operator`; ORDER BY, `order by v + 1`, as `ordering term other than a column`; LIMIT, `limit 1 + 1`, as `LIMIT of an expression`; and the operand of IS, `v + 1 is null`, as `binary operator`, and `-v is null`, as `unary operator`.
 
@@ -1039,7 +1041,7 @@ Where an expression of text can stand is where arithmetic can:
 
 - As the value of an assignment of SET: `set v = 'm_' || lower(hex(w))`.
 - As either side of a comparison of the WHERE of a select, an update, a delete, or a scalar subquery, with each of the six operators: `lower(v) = ?`, `hex(v) > 'A'`, `'x' || v < w`, and `k = (select k from u where lower(x) = 'a')`. The condition tests the side with a column, as [the typed form](#the-typed-form) says.
-- In the select list, as a value of a result column; see [SELECT](#select).
+- In the select list as a result column, in HAVING as part of a condition, and in ORDER BY as part of an [aggregate sort key](#aggregates).
 - In the parentheses of a DEFAULT, without a column and without a parameter: `default ('m_' || lower(hex(x'00ff')))`; see [CREATE TABLE](#create-table).
 - Nowhere else. Each other place keeps its refusal, at the first token of the expression: RETURNING, `returning lower(v)`, as `result column other than a column or *`; VALUES, `insert into t values (lower('a'))`, as `function call`, and `insert into t values ('a' || 'b')`, as `binary operator`; IS, `lower(v) is null`, as `function call`; and ORDER BY and LIMIT as for arithmetic.
 
@@ -1439,7 +1441,7 @@ A test checks that every name the pass gives in any test is in these tables.
 | `index on an expression` | A column of CREATE INDEX is an expression, such as `a + 1`, `lower(a)`, `-a`, a number, NULL, or a parameter. A string in single quotes is `single-quoted name`. The offset is that of the expression. |
 | `partial index` | CREATE INDEX has a WHERE. The offset is that of the WHERE. |
 | `EXPLAIN QUERY PLAN` | The statement starts with EXPLAIN QUERY PLAN. The offset is that of the EXPLAIN. |
-| `ordering term other than a column` | A term of ORDER BY is a literal, a parameter, or an expression, such as `1`, `'a'`, `?`, `null`, `-a`, or `a + 1`. SQLite reads an integer literal that fits 32 bits as the position of a result column, and every other such term as an expression. A column in parentheses, with the name of its table, or with COLLATE has the name `parentheses`, `column with the name of a table`, or `COLLATE`. The offset is that of the term. |
+| `ordering term other than a column` | A non-aggregate query orders by a literal, a parameter, or an expression, such as `1`, `'a'`, `?`, `null`, `-a`, or `a + 1`. SQLite reads an integer literal that fits 32 bits as the position of a result column, and every other such term as an expression. A column in parentheses, with the name of its table, or with COLLATE has the name `parentheses`, `column with the name of a table`, or `COLLATE`. The offset is that of the term. |
 | `LIMIT other than an integer` | The count of LIMIT is a real, a string, a blob, or NULL, such as `1.0`, `'5'`, or `null`. SQLite converts a real or a text that holds an integer to it when the select runs, and gives `datatype mismatch` for any other value. |
 | `negative LIMIT` | The count of LIMIT has a `-` before it, whatever follows it, as in `-1`, which SQLite reads as no limit, `-0`, and `-?`. The offset is that of the `-`. |
 | `LIMIT of an expression` | The count of LIMIT is an expression other than a literal, a parameter, a value after a sign, TRUE or FALSE, or parentheses, such as `1 + 1`, `~1`, or a name. |
@@ -1480,19 +1482,21 @@ A test checks that every name the pass gives in any test is in these tables.
 | `assignment to a column of the conflict target` | The SET of DO UPDATE assigns to a column of the target of its ON CONFLICT, as Name.Fold compares names. SQLite changes the key of the row that the table holds, and gives `UNIQUE constraint failed` when the new key is that of another row. The offset is that of the column. |
 | `aggregate other than count, min, max, sum, or avg` | An expression or select list calls `total`, `group_concat`, or `string_agg` (except in DEFAULT, VALUES, and RETURNING). The offset is that of the name of the function. |
 | `count without *` | A call of `count` has no argument and no `*`, as in `count()`. SQLite reads `count()` as `count(*)`. The offset is that of the closing parenthesis. |
-| `duplicate aggregate with randomblob` | Two identical aggregates in one query across its select list and HAVING have an argument that calls `randomblob`, as in `select min(randomblob(8)), min(randomblob(8)) from t`. The offset is that of the second aggregate. |
+| `duplicate aggregate with randomblob` | Two identical aggregates in one query across its select list, HAVING, and ORDER BY have an argument that calls `randomblob`, as in `select min(randomblob(8)), min(randomblob(8)) from t`. The offset is that of the second aggregate. |
 | `more than 1000 aggregates` | A statement holds more than 1,000 aggregates, counted as they stand in the text. The offset is that of the 1,001st aggregate. |
 | `second aggregate in WHERE` | The WHERE of an aggregate SELECT holds a second outermost aggregate, whatever its name, as in `select min(a) from t where min(a) = 1 and min(a) = 2`. The offset is that of the second aggregate. |
 | `aggregate in a subquery` | An aggregate is in the select list or WHERE of EXISTS, or in the WHERE of an ungrouped scalar subquery of a column or `*`. The offset is that of the aggregate function name. |
 | `aggregate without FROM` | A select without FROM has an aggregate in its select list, as in `select count(*)` or `select min(1)`. The offset is the end of the statement or its semicolon. |
-| `ORDER BY with an aggregate` | An aggregate select without GROUP BY has an ORDER BY clause. The offset is that of ORDER. |
+| `ORDER BY with an aggregate` | An aggregate select without GROUP BY orders by a name other than an aggregate alias. The offset is that of ORDER. |
 | `LIMIT with an aggregate` | An aggregate select without GROUP BY has a LIMIT clause. The offset is that of LIMIT. |
 | `* beside an aggregate` | `*` and an aggregate are in the same select list, as in `select count(*), * from t` or `select *, min(a) from t`. The offset is that of the later of the two. |
 | `* with GROUP BY` | A grouped select lists `*` and another result column, as in `select *, g from t group by g`. The offset is that of the first `*`. |
 | `column beside an aggregate` | A bare column outside every aggregate and an aggregate are in the same select list, as in `select count(*), v from t`, `select v, count(*) from t`, or `select min(a) + b from t`. The offset is that of the later of the two. |
 | `GROUP BY other than a column` | A position, expression, or qualified name in GROUP BY. |
-| `column outside GROUP BY` | A column outside an aggregate in the select list or HAVING that GROUP BY omits. |
-| `ORDER BY other than a GROUP BY column` | An ORDER BY term that names a bare column or the alias of an expression. |
+| `column outside GROUP BY` | A column outside an aggregate in the select list, HAVING, or a sort expression that GROUP BY omits. |
+| `ORDER BY other than a GROUP BY column` | A grouped query orders by a name other than a grouping column, a grouping column alias, or an aggregate alias. |
+| `ORDER BY an aggregate in a scalar subquery without grouped LIMIT` | A scalar subquery orders by an aggregate or its alias and lacks GROUP BY or LIMIT. |
+| `ordering term other than a column or aggregate` | A grouped or aggregate query orders by an expression without an aggregate call. |
 | `HAVING other than a condition` | A value, EXISTS, or a disjunction in HAVING. |
 
 ### Names of fields
