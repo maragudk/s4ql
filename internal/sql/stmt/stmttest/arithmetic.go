@@ -190,7 +190,9 @@ func CorrelatedRefusal(where []stmt.Condition, subs []stmt.Select, columnsOf fun
 			}
 		}
 		for _, ob := range sub.OrderBy {
-			if ob.Result == 0 {
+			if ob.Expression.Present() {
+				names = append(names, expressionNames(ob.Expression)...)
+			} else if ob.Result == 0 {
 				names = append(names, ob.Name)
 			}
 		}

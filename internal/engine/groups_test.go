@@ -40,6 +40,9 @@ func (p *pair) groupPlan(q *stmt.Select, args []any, path engine.Path) (stmttest
 // produced. A backward draw may reverse only a slice of the index key.
 func groupAccess(plan stmttest.GroupPlan, a engine.Access, back bool) bool {
 	want := plan.Access
+	if plan.Computed || plan.Ranked {
+		back = false
+	}
 	lo, hi := 0, 0
 	if want.Sorted {
 		if len(a.By) != len(plan.By) || a.Backward {
@@ -121,14 +124,16 @@ func (p *pair) grouped(c stmttest.Call, q *stmt.Select, args []any, a answer, ot
 			reasons = append(reasons, reason)
 			continue
 		}
-		result, err := plan.Groups(q, args, cols, back, math.MaxInt, p.walkQuery(nil))
+		result, err := plan.Groups(c.Src, q, args, cols, back, math.MaxInt, p.walkQuery(nil))
 		is.NotError(t, err, c.Src)
 		var rows []string
-		for _, row := range result.Rows {
+		for _, row := range result.Queries {
 			got := p.o.unlimited(t, row.SQL, row.Args...)
 			is.Equal(t, "", got.err, row.SQL)
-			is.Equal(t, 1, len(got.rows), row.SQL)
-			rows = append(rows, got.rows[0])
+			rows = append(rows, got.rows...)
+		}
+		if len(rows) != result.Rows {
+			t.Fatalf("%s: expected %d reference rows, got %v", c.Src, result.Rows, rows)
 		}
 		if f := result.Failure; f != nil {
 			failure := a
@@ -163,7 +168,7 @@ func (p *pair) grouped(c stmttest.Call, q *stmt.Select, args []any, a answer, ot
 	return fmt.Sprintf("no matching group order: %v", reasons)
 }
 
-func (p *pair) groupedScalar(s stmt.Statement, j int, q stmt.Select, args []any, other bool) ([]string, []stmttest.Failure, string, bool) {
+func (p *pair) groupedScalar(src string, s stmt.Statement, j int, q stmt.Select, args []any, other bool) ([]string, []stmttest.Failure, string, bool) {
 	p.t.Helper()
 	if !q.Limited() {
 		q.OrderBy = nil
@@ -173,16 +178,16 @@ func (p *pair) groupedScalar(s stmt.Statement, j int, q stmt.Select, args []any,
 		e = p.other.e
 	}
 	plan, cols := p.groupPlan(&q, args, e.ForcedPath())
-	result, err := plan.Groups(&q, args, cols, false, 2, p.walkQuery(nil))
+	result, err := plan.Groups(src, &q, args, cols, false, 2, p.walkQuery(nil))
 	is.NotError(p.t, err)
 	if result.Failure != nil {
 		return nil, []stmttest.Failure{*result.Failure}, "final", false
 	}
-	switch len(result.Rows) {
+	switch result.Rows {
 	case 0:
 		return []string{"null"}, nil, "", true
 	case 1:
-		row := result.Rows[0]
+		row := result.Queries[0]
 		got := p.o.unlimited(p.t, row.SQL, row.Args...)
 		is.Equal(p.t, "", got.err, row.SQL)
 		is.Equal(p.t, 1, len(got.rows))
@@ -257,6 +262,12 @@ func TestPair_groups(t *testing.T) {
 				"select g,count(*) from t group by g having g not in (2,3)",
 				"select g,count(*) from t group by g",
 				"select g,count(*) from t group by g having 1 / min(v) > 0",
+				"select g,count(*) as n from t group by g order by n desc",
+				"select g+1 as a,count(*) from t group by g+1 order by a desc limit 1",
+				"select g+1,count(*) from t group by g+1 order by count(*)",
+				"select v*0.0,v*0.0,min(k) from t group by v*0.0",
+				"select count(*) from t group by 1/v",
+				"select k from t where k=(select max(k) from t group by g+1 order by count(*),g+1 limit 1)",
 				"select k from t where k=(select max(k) from t group by g)",
 				"select k from t where k=(select g from t group by g)",
 				"select g,count(*) from t where k=1 group by g",

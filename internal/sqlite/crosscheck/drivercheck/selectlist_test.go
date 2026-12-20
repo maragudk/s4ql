@@ -282,9 +282,9 @@ func (p *pair) listedRefusals(src string, s stmt.Statement, bound []any, o runne
 // expressions, per-row WHERE and distinct aggregate arguments, outer expressions over finalized
 // aggregate results, and finally the single scalar value. It also returns the failure phase ("arg",
 // "final", "outer", or "") and whether zero inner rows passed.
-func (p *pair) listedAggregateSubquery(s stmt.Statement, j int, q stmt.Select, bound []any, o runner) (stmt.Term, *stmttest.Failure, string, bool) {
+func (p *pair) listedAggregateSubquery(src string, s stmt.Statement, j int, q stmt.Select, bound []any, o runner) (stmt.Term, *stmttest.Failure, string, bool) {
 	if len(q.GroupBy) > 0 {
-		return p.groupedScalar(s, j, q, bound, o)
+		return p.groupedScalar(src, s, j, q, bound, o)
 	}
 	tb := p.tb
 	tb.Helper()
@@ -459,7 +459,7 @@ func (p *pair) listedOpenWrite(src string, s stmt.Statement, args []any, r outco
 	for j, q := range subs {
 		if !hasExistsAt(s, j) {
 			if q.HasAggregate() || len(q.GroupBy) > 0 {
-				term, f, _, _ := p.listedAggregateSubquery(s, j, q, bound, o)
+				term, f, _, _ := p.listedAggregateSubquery(src, s, j, q, bound, o)
 				if f != nil {
 					return nil, fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and by the rules of order subquery %v fails first, %v", src, args, r, j+1, f)
 				}
@@ -558,7 +558,7 @@ func (p *pair) listedOutcome(src string, c call, s stmt.Statement, args, raw []a
 	for j, q := range subqueriesIn(s) {
 		if !hasExistsAt(s, j) {
 			if q.HasAggregate() || len(q.GroupBy) > 0 {
-				term, f, failurePhase, empty := p.listedAggregateSubquery(s, j, q, args, o)
+				term, f, failurePhase, empty := p.listedAggregateSubquery(src, s, j, q, args, o)
 				if empty {
 					aggSubEmpty = true
 				}

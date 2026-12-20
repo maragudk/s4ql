@@ -626,7 +626,7 @@ func (p *pair) subqueryOutcomes(c stmttest.Call, s stmt.Statement, j int, q stmt
 			}
 		}
 		if len(q.GroupBy) > 0 {
-			return p.groupedScalar(s, j, q, args, other)
+			return p.groupedScalar(c.Src, s, j, q, args, other)
 		}
 		if q.HasAggregate() {
 			return p.aggregateSubqueryOutcome(c, j, q, args, other)
