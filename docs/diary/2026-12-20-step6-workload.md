@@ -175,3 +175,51 @@ The exact counts in the TSV files come from the full recount. The mixed integer 
 ### Future work
 
 Finish the temporary fault runs and validation.
+
+## Step 5: Check the fault comparisons and the cost
+
+**Author:** step6-workload
+
+### Prompt Context
+
+**Verbatim prompt:** “Plant each of these temporarily in the engine, run the four checks at CI's sizes, show at least one failing a comparison for each, and remove it”
+
+**Interpretation:** Give each fault its own Go overlay and keep a concrete wrong answer or error for it.
+
+**Inferred intent:** A coverage count alone cannot show that the comparison sees the difference.
+
+### What I did
+
+I tried each reachable fault in all four checks and split integer and real keys in TestGroupNumericKeys. I ran the 400-sequence differential check, the 100-seed simulation, and 1,000 seeds for each of the 43 existing planted bugs that use the aggregates profile.
+
+### Why
+
+The new opening replaces later calls in simulation. Even the bugs of ungrouped aggregates can see a different transaction or lose a detection.
+
+### What worked
+
+All 36 SQL runs failed comparisons. The operator test rejected the split of integer 1 from real 1.0. Splitting signed zeros gave two groups with maxima 2 and 6. Taking the last key gave (+0,+0) and keeping the first representative gave (-0,-0). SQLite gave (+0,-0).
+
+The build, vet, lint, browser build, package tests, crosscheck, focused race runs and both nightly sizes passed. The two planted bugs from step 4 passed their reruns. Across all 43 bugs, 13,266 detections passed the clean replay.
+
+### What didn't work
+
+My first overlay for a delayed error continued after its reader stopped, giving `runtime error: range function continued iteration after function for loop body returned false`. My first overlay for the extremum retained one representative across groups. I fixed both overlays and repeated all four checks for each. The old 400-sequence binary also failed the new extremum floor. The final run passed in 31m 10s.
+
+`go test -asan -count=1 -run '^FuzzCheck$' ./internal/sql/stmt/` gave `-asan is not supported on darwin/arm64`. The seeds passed with AddressSanitizer in the C compiler and linker flags.
+
+### What I learned
+
+In paired runs with a0178cb1 under the same load and GOMAXPROCS=2, TestDifferential took 10.9% longer, TestConn_differential 14.3%, TestSimulation 0.3% and TestGenerated 4.5%. There was no Chromium here to time the browser.
+
+### What was tricky
+
+A LIMIT 1 reader can stop before it gets the delayed error. One query returned (-1,1) where the first result should have been division by zero. The checks have to compare the prefix as well as the error.
+
+### What warrants review
+
+The Codex findings and fixes are in step 3. The lead runs the other reviewers.
+
+### Future work
+
+Add permanent planted bugs for step 6. Add the mixed numeric SQL kind when one bound grouping term can produce both types.
