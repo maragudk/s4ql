@@ -82,7 +82,6 @@ func (r *resultList) groupKeys(t, outer *s4qlpb.CreateTable, subs *subqueries, o
 				for i, it := range r.items {
 					if it.position == pos {
 						k.result = i + 1
-						break
 					}
 				}
 			}
@@ -206,14 +205,13 @@ func (g *spooledGroups) put(ctx context.Context, s *core.ReadSpool, row []*s4qlp
 		switch {
 		case k.result > 0:
 			j := k.result - 1
-			if out[j] == nil {
-				v, err := r.items[j].groupValue(row)
-				if err != nil {
-					return err
-				}
-				out[j] = v
+			// Each occurrence can draw fresh random bytes. The last
+			// occurrence supplies the value of the result column.
+			v, err := r.items[j].groupValue(row)
+			if err != nil {
+				return err
 			}
-			key[i] = out[j]
+			out[j], key[i] = v, v
 		case k.bound != nil:
 			v, err := k.bound.Eval(row)
 			if err != nil {

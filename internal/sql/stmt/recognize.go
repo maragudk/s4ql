@@ -1242,8 +1242,9 @@ func (r *recognizer) orderBy(o *ast.OrderBy, results []ResultColumn, aggregate b
 				r.take(term.Order)
 			}
 			c := OrderColumn{Expression: e, Descending: term.Order.Kind == token.Desc}
-			for j, res := range results {
-				other := res.Value.Expression
+			// SQLite resolves an expression to the last matching result.
+			for j := len(results) - 1; j >= 0; j-- {
+				other := results[j].Value.Expression
 				if e.Equal(other) && r.sameSortLiterals(e, other) {
 					c.Result = j + 1
 					break
@@ -1260,7 +1261,7 @@ func (r *recognizer) orderBy(o *ast.OrderBy, results []ResultColumn, aggregate b
 	return columns, height
 }
 
-// sameSortLiterals checks the spelling that sqlite3ExprCompare retains
+// sameSortLiterals checks the spelling SQLite uses to match a sort key
 // after [Expression.Equal] has matched values and structure. SQLite stores
 // small unsigned decimal tokens as integers and the minus as a separate
 // operator. Real, large integer, and blob tokens keep their exact text.
@@ -1268,14 +1269,27 @@ func (r *recognizer) sameSortLiterals(a, b Expression) bool {
 	if v, ok := a.Value.(Integer); ok && v >= -math.MaxInt32 && v <= math.MaxInt32 {
 		return (r.src[a.Span.Start] == '-') == (r.src[b.Span.Start] == '-')
 	}
+	last := func(e Expression) int {
+		return sort.Search(len(r.tokens), func(i int) bool { return r.tokens[i].End() >= e.Span.End })
+	}
 	switch a.Value.(type) {
 	case Integer, Real, Blob:
 		// The final token excludes the sign and any intervening comments.
-		literal := func(e Expression) string {
-			i := sort.Search(len(r.tokens), func(i int) bool { return r.tokens[i].End() >= e.Span.End })
-			return r.tokens[i].Text
+		return r.tokens[last(a)].Text == r.tokens[last(b)].Text
+	}
+	if a.Function == FuncStrftime {
+		// The typed expression omits the optional time argument. SQLite
+		// compares it as a string, including the case of its letters.
+		timeArg := func(e Expression) string {
+			i := last(e)
+			if r.tokens[i-2].Kind == token.Comma {
+				return r.tokens[i-1].Text
+			}
+			return ""
 		}
-		return literal(a) == literal(b)
+		if timeArg(a) != timeArg(b) {
+			return false
+		}
 	}
 	for i, x := range a.Operands {
 		if !r.sameSortLiterals(x, b.Operands[i]) {

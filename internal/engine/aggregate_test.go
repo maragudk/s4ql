@@ -2841,6 +2841,9 @@ func TestEngine_spoolRecord(t *testing.T) {
 		"select max(v) from t group by k order by max(v)",
 		"select max(v) as m from t group by k order by m,k limit 1",
 		"select min(v) from t group by k order by max(v),k limit 1",
+		"select strftime(max(v)) from t group by g order by strftime(max(v),'now'),g",
+		"select strftime(max(v),'now') from t group by g order by strftime(max(v),'NOW'),g limit 1",
+		"select strftime(max(v),'now') from t group by g order by STRFTIME(max(v), /* time */ 'now'),g",
 	} {
 		got := d.i.query(q)
 		want := d.o.runAsWritten(t, q)
@@ -2901,5 +2904,32 @@ func TestEngine_spoolTokens(t *testing.T) {
 		q := "select max(v),count(*)+1.0 from t group by g order by " + tc.key + ",g"
 		is.Equal(t, "not supported", d.i.query(q).err, q)
 		is.Equal(t, tc.want, d.o.runAsWritten(t, q).err, q)
+	}
+}
+
+func TestEngine_spoolRepeated(t *testing.T) {
+	d := newDuo(t, 1000, "create table t(k int primary key,g int,v text) strict, without rowid")
+	d.run("insert into t values(1,1,?)", strings.Repeat("x", 400)).ok()
+	for _, alias := range []string{"x", "y"} {
+		t.Run(alias, func(t *testing.T) {
+			q := "select max(v) as x,max(v) as y from t group by g order by max(v)," + alias
+			got := d.i.query(q)
+			want := d.o.runAsWritten(t, q)
+			is.Equal(t, want.err, got.err, q)
+			is.EqualSlice(t, want.rows, got.rows, q)
+		})
+	}
+	d.run("update t set v='x'").ok()
+	d.i.random.count()
+	is.NotError(t, d.o.c.AddCountingRandomblob())
+	for _, lim := range []string{"", " limit 1"} {
+		q := "select max(v)||hex(randomblob(1)) as m from t group by g order by max(v)||hex(randomblob(1)),m,g" + lim
+		got := d.i.query(q)
+		want := d.o.runAsWritten(t, q)
+		is.Equal(t, want.err, got.err, q+got.message)
+		is.EqualSlice(t, want.rows, got.rows, q)
+		draws, _ := d.i.random.drawn()
+		oracle, _ := d.o.c.TestRandomDrawn()
+		is.Equal(t, oracle, draws, q)
 	}
 }

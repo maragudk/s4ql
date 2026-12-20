@@ -985,7 +985,7 @@ type OrderColumn struct {
 	Expression Expression
 	// Name of the column, or the alias of a result column.
 	Name Name
-	// Result is the number, from 1, of the first matching expression in [Select.Results], or zero
+	// Result is the number, from 1, of the last matching expression in [Select.Results], or zero
 	// if none matches. For a name it is the number of the result column whose alias is Name, as
 	// [Name.Fold] compares names, and the first such if several are; or 0 where Name is a column of the
 	// table, because no result column has it as an alias. SQLite takes a name of ORDER BY for an alias
