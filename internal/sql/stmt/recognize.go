@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -960,7 +961,7 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 			for _, c := range s.OrderBy {
 				n := c.Name
 				key := c.Expression
-				if c.Result > 0 {
+				if c.Result > 0 && !key.Present() {
 					res := results[c.Result-1]
 					n, key = res.Column, res.Value.Expression
 				}
@@ -1240,7 +1241,15 @@ func (r *recognizer) orderBy(o *ast.OrderBy, results []ResultColumn, aggregate b
 			if term.Order.Present() {
 				r.take(term.Order)
 			}
-			columns = append(columns, OrderColumn{Expression: e, Descending: term.Order.Kind == token.Desc})
+			c := OrderColumn{Expression: e, Descending: term.Order.Kind == token.Desc}
+			for j, res := range results {
+				other := res.Value.Expression
+				if e.Equal(other) && r.sameSortLiterals(e, other) {
+					c.Result = j + 1
+					break
+				}
+			}
+			columns = append(columns, c)
 			continue
 		}
 		c := r.orderColumn(term, seen, results)
@@ -1249,6 +1258,31 @@ func (r *recognizer) orderBy(o *ast.OrderBy, results []ResultColumn, aggregate b
 		columns = append(columns, c)
 	}
 	return columns, height
+}
+
+// sameSortLiterals checks the spelling that sqlite3ExprCompare retains
+// after [Expression.Equal] has matched values and structure. SQLite stores
+// small unsigned decimal tokens as integers and the minus as a separate
+// operator. Real, large integer, and blob tokens keep their exact text.
+func (r *recognizer) sameSortLiterals(a, b Expression) bool {
+	if v, ok := a.Value.(Integer); ok && v >= -math.MaxInt32 && v <= math.MaxInt32 {
+		return (r.src[a.Span.Start] == '-') == (r.src[b.Span.Start] == '-')
+	}
+	switch a.Value.(type) {
+	case Integer, Real, Blob:
+		// The final token excludes the sign and any intervening comments.
+		literal := func(e Expression) string {
+			i := sort.Search(len(r.tokens), func(i int) bool { return r.tokens[i].End() >= e.Span.End })
+			return r.tokens[i].Text
+		}
+		return literal(a) == literal(b)
+	}
+	for i, x := range a.Operands {
+		if !r.sameSortLiterals(x, b.Operands[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 // aliasOf the fold of a name of ORDER BY among the result columns results: the number, from 1, of the

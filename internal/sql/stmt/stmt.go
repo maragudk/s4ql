@@ -981,11 +981,12 @@ type ResultColumn struct {
 
 // OrderColumn of an ORDER BY gives a column, a result alias, or an aggregate expression and its direction.
 type OrderColumn struct {
-	// Expression is an aggregate sort key. Name and Result are then zero.
+	// Expression is an aggregate sort key. Name is then zero.
 	Expression Expression
 	// Name of the column, or the alias of a result column.
 	Name Name
-	// Result is the number, from 1, of the result column of [Select.Results] whose alias is Name, as
+	// Result is the number, from 1, of the first matching expression in [Select.Results], or zero
+	// if none matches. For a name it is the number of the result column whose alias is Name, as
 	// [Name.Fold] compares names, and the first such if several are; or 0 where Name is a column of the
 	// table, because no result column has it as an alias. SQLite takes a name of ORDER BY for an alias
 	// before it looks for it in the table; the pass refuses the alias of a result column after *, whose

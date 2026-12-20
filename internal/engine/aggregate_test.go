@@ -2863,3 +2863,43 @@ func TestEngine_spoolScope(t *testing.T) {
 		}
 	}
 }
+
+func TestEngine_spoolTokens(t *testing.T) {
+	d := newDuo(t, 1000, "create table t(k int primary key,g int,v text) strict, without rowid")
+	d.run("insert into t values(1,1,'')").ok()
+	for _, tc := range []struct{ result, key string }{
+		{"count(*)+1.0", "count(*)+1.00"},
+		{"count(*)+1e0", "count(*)+1E0"},
+		{"count(*)+1.0", "(COUNT(*) + 1.0)"},
+		{"count(g)+1.0", "COUNT(\"G\")+1.0"},
+		{"count(*)+01", "count(*)+1"},
+		{"count(*)+02147483648", "count(*)+2147483648"},
+		{"count(*)- -1.0", "count(*)- - /* one */ 1.0"},
+		{"count(*)- -0+1.0", "count(*)- 0+1.0"},
+		{"count(null)+1.0", "COUNT(NULL)+1.0"},
+		{"count(x'af')+1.0", "count(X'AF')+1.0"},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			for _, size := range []int{978, 979, 983, 987, 988, 990, 992} {
+				d.run("update t set v=?", strings.Repeat("x", size)).ok()
+				for _, limit := range []string{"", " limit 1"} {
+					q := "select max(v)," + tc.result + " from t group by g order by " + tc.key + ",g" + limit
+					got := d.i.query(q)
+					want := d.o.runAsWritten(t, q)
+					is.Equal(t, want.err, got.err, fmt.Sprint(q, " size ", size, " ", got.message))
+					is.EqualSlice(t, want.rows, got.rows, q)
+				}
+			}
+		})
+	}
+	d.run("update t set v=?", strings.Repeat("x", 979)).ok()
+	for _, tc := range []struct{ key, want string }{
+		{"+count(*)+1.0", "18/18: string or blob too big"},
+		{"count(*)+1.0 collate binary", "18/18: string or blob too big"},
+		{"count(*) + (1.0)", ""},
+	} {
+		q := "select max(v),count(*)+1.0 from t group by g order by " + tc.key + ",g"
+		is.Equal(t, "not supported", d.i.query(q).err, q)
+		is.Equal(t, tc.want, d.o.runAsWritten(t, q).err, q)
+	}
+}

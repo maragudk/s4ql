@@ -57,13 +57,8 @@ func (r *resultList) groupKeys(t, outer *s4qlpb.CreateTable, subs *subqueries, o
 				r.scope.include(aliasScope(c.Expression, of, r.aliases))
 			}
 			computed = true
-			k.expression = &c.Expression
-			for i, it := range r.items {
-				if it.arithmetic != nil && it.arithmetic.Expression.Equal(c.Expression) {
-					k.result = i + 1
-					k.expression = nil
-					break
-				}
+			if c.Result == 0 {
+				k.expression = &c.Expression
 			}
 		case c.Result > 0 && r.items[c.Result-1].arithmetic != nil:
 			computed = true
