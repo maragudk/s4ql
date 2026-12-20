@@ -226,13 +226,13 @@ The [generated checks](todo/generated-workload.md#group-by-and-having-2026-12-19
 
 - A transaction whose commit object is larger than the store takes fails at its commit with `s4ql.ErrTooLarge` (slice 3).
 - A text or a blob holds up to 1,000,000,000 bytes, SQLite's limit (slice 4).
-- A sort that no index gives runs in the cache's SQLite, which spills to a temporary file ([research/memory-bounds.md](research/memory-bounds.md)).
+- When no index gives the requested order of columns, the cache's SQLite sorts the rows and can spill to disk ([research/memory-bounds.md](research/memory-bounds.md)). Reads and writes keep all temporary files in the cache's directory. A local I/O failure there stops the instance (2026-12-20).
 - The rows of a `returning` are held in memory without a bound ([todo/operators.md](todo/operators.md)).
 - A sort by the alias of an expression, which the cache cannot sort by, holds every row that passes the `where` in memory without a bound before it gives the first ([todo/operators.md](todo/operators.md)).
 - A stop of the instance does not stop a sort that runs ([todo/storage-core.md](todo/storage-core.md)), and the first phase of `db.Close()` has no bound ([todo/driver.md](todo/driver.md)).
 - The core runs the cache's checkpoints itself, a failed sync or checkpoint stops the instance, which then closes without SQLite's checkpoint, and production runs `synchronous = full` (2026-11-26, [todo/cache-checkpoints.md](todo/cache-checkpoints.md)).
 
-**Decided,** with the details in [todo/operators.md](todo/operators.md): an operator that holds rows gets a limit with a clear error first, so that a statement that would hold more than a set amount fails and changes nothing. Spooling to the cache comes later, one operator at a time, starting with the rows of a `returning`. A spool that fills the disk stops the whole instance ([research/memory-bounds.md](research/memory-bounds.md)). Agreed by Markus on 2026-11-24. On 2026-12-20 he agreed that a read may write temporary files, that all of them, SQLite's sorter's included, live in the cache's directory, and that a read's spool gets a size limit that fails only its statement, while a real failure of the disk still stops the instance ([research/spooling-reads-2026-12-20.md](research/spooling-reads-2026-12-20.md)). Not built.
+**Decided** and still to build ([todo/operators.md](todo/operators.md)). An operator that holds rows gets a memory limit first. A statement that would exceed it fails with a clear error and changes nothing. Spooling to the cache comes later, one operator at a time, starting with the rows of a `returning` (2026-11-24). A read's spool gets a size limit of its own. Exceeding it fails only that statement (2026-12-20, [research/spooling-reads-2026-12-20.md](research/spooling-reads-2026-12-20.md)).
 
 **Undecided:** the size and the form of the limit.
 

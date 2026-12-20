@@ -27,6 +27,7 @@ package sqlite
 #include "source.h"
 #include "c/sqlite3.c"
 #include "fixedrandom.h"
+#include "tempvfs.h"
 
 #cgo !darwin LDFLAGS: -lm
 
@@ -258,8 +259,11 @@ import "C"
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"math"
+	"path/filepath"
 	"runtime/cgo"
 	"strings"
 	"unsafe"
@@ -297,7 +301,8 @@ func errorFromCode(rc int) error {
 
 // Conn is a connection to a database.
 type Conn struct {
-	db *C.sqlite3
+	db   *C.sqlite3
+	temp *C.s4ql_temp_vfs
 	// progress is what the progress handler of a step that [Stmt.StepContext] runs reads, through
 	// its handle. Every statement of the connection shares it, which is one reason why a Conn and
 	// its statements are not safe for concurrent use.
@@ -325,7 +330,8 @@ func open(path, vfs string, flags int) (*Conn, error) {
 	}
 
 	var db *C.sqlite3
-	rc := C.sqlite3_open_v2(cpath, &db, C.int(flags), cvfs)
+	var temp *C.s4ql_temp_vfs
+	rc := C.s4ql_open(cpath, &db, C.int(flags), cvfs, &temp)
 	if rc == C.SQLITE_OK && asan {
 		// The lookaside allocator reuses memory that the address sanitizer cannot see, so it would
 		// hide a statement used after it is finalized.
@@ -335,11 +341,27 @@ func open(path, vfs string, flags int) (*Conn, error) {
 		err := errorFromConn(db, rc)
 		// The handle is allocated even when opening fails, unless memory ran out.
 		C.sqlite3_close(db)
+		C.s4ql_temp_free(temp)
 		return nil, err
+	}
+	if temp != nil {
+		// SQLite resolves symlinks and relative paths when it opens the main
+		// database. Use the same path even after a change of working directory.
+		dir, base := filepath.Split(C.GoString(C.sqlite3_db_filename(db, nil)))
+		// Leave room for the suffix on a file system with 255-byte names.
+		if len(base) > 255-len("-s4ql-temp-")-32 {
+			base = fmt.Sprintf("%x", sha256.Sum256([]byte(base)))
+		}
+		temp.dir = C.CString(dir)
+		temp.prefix = C.CString(dir + base + "-s4ql-temp-")
 	}
 	p := &progress{period: progressPeriod}
 	p.handle = cgo.NewHandle(p)
-	return &Conn{db: db, progress: p}, nil
+	return &Conn{db: db, temp: temp, progress: p}, nil
+}
+
+func (c *Conn) tempPrefix() string {
+	return C.GoString(c.temp.prefix)
 }
 
 // FindVFS registered under the given name, or SQLite's default VFS for the empty name. The result
@@ -385,6 +407,8 @@ func (c *Conn) Close() error {
 		return errorFromConn(c.db, rc)
 	}
 	c.db = nil
+	C.s4ql_temp_free(c.temp)
+	c.temp = nil
 	c.randomCounter = nil
 	c.progress.handle.Delete()
 	return nil
