@@ -6171,3 +6171,26 @@ func TestReadSpoolTransactions(t *testing.T) {
 	is.Error(t, s4ql.ErrSpoolLimit, err)
 	is.EqualSlice(t, []int64{4}, values(t, db, "select count(*) from t"))
 }
+
+func TestReadSpoolLimit(t *testing.T) {
+	w := newWorld(t)
+	o := w.options("a")
+	o.SpoolLimit = 40
+	db, err := s4ql.OpenStore(t.Context(), w.host, w.client(), o, coreOptions())
+	is.NotError(t, err)
+	defer func() { is.NotError(t, db.Close()) }()
+	is.NotError(t, db.PingContext(t.Context()))
+	exec(t, db, "create table t(g int primary key) strict, without rowid")
+	tx := begin(t, db, nil)
+	for i := range 300 {
+		_, err := tx.ExecContext(t.Context(), "insert into t values(?)", i)
+		is.NotError(t, err)
+	}
+	for _, tc := range []struct {
+		dir  string
+		want int64
+	}{{"", 0}, {" desc", 299}} {
+		is.EqualSlice(t, []int64{tc.want}, values(t, tx, "select g from t group by g order by count(*) desc,g"+tc.dir+" limit 1"))
+	}
+	is.NotError(t, tx.Rollback())
+}

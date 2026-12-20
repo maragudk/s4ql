@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"google.golang.org/protobuf/proto"
@@ -22,15 +23,16 @@ type SpoolUsage struct {
 // ReadSpool orders a statement's rows on its own connection. Put every row
 // before the first Next. The owner must close it, also on early return.
 type ReadSpool struct {
-	usage       *SpoolUsage
-	d           *DB
-	c           *sqlite.Conn
-	put, next   *sqlite.Stmt
-	best, evict *sqlite.Stmt
-	prepareBest func() error
-	scan        string
-	keys        int
-	rows, bytes int64
+	usage           *SpoolUsage
+	d               *DB
+	c               *sqlite.Conn
+	put, next       *sqlite.Stmt
+	evict           *sqlite.Stmt
+	prepareEviction func() error
+	sequence        int64
+	scan            string
+	keys            int
+	rows, bytes     int64
 }
 
 // MaxSpoolKeys allows two columns per term, a sequence number, and the
@@ -85,30 +87,38 @@ func (s *ReadSpool) setup(descending []bool) error {
 		cols = append(cols, fmt.Sprintf("p%d integer,k%d any", i, i))
 		order = append(order, fmt.Sprintf("p%d%s,k%d%s", i, dir, i, dir))
 	}
-	bestCols := strings.Join(cols, ",") + ",seq integer"
+
 	cols = append(cols, "seq integer,body blob")
 	by := strings.Join(append(order, "seq"), ",")
 	if err := s.c.Exec("create table spool(" + strings.Join(cols, ",") + ",primary key(" + by + ")) strict, without rowid"); err != nil {
 		return err
 	}
-	// LIMIT needs a second B-tree only when some result expressions
-	// can be skipped. It holds at most the best N keys, without payloads.
-	bestOrder := by
-	s.prepareBest = func() error {
-		if err := s.c.Exec("create table best(" + bestCols + ",primary key(" + bestOrder + ")) strict, without rowid"); err != nil {
-			return err
+	// Compare with the last key in the same B-tree. A tie keeps the
+	// earlier row. Return the sizes of the evicted fields so the budget
+	// need not store another copy of a key or read its payload into Go.
+	descending = slices.Clone(descending)
+	s.prepareEviction = func() error {
+		var compare strings.Builder
+		sizes := []string{"length(body)"}
+		compare.WriteString("case")
+		for i, desc := range descending {
+			op := ">"
+			if desc {
+				op = "<"
+			}
+			args := fmt.Sprintf("(?%d,?%d)", 2*i+1, 2*i+2)
+			pair := "(" + names[i] + ")"
+			fmt.Fprintf(&compare, " when %s != %s then %s %s %s", pair, args, pair, op, args)
+			sizes = append(sizes, fmt.Sprintf("case when typeof(k%d) in ('text','blob') then octet_length(k%d) else 8 end", i, i))
 		}
-		var err error
-		s.best, err = s.c.Prepare("insert into best values (" + strings.Repeat("?,", 2*s.keys) + "?)")
-		if err != nil {
-			return err
-		}
+		compare.WriteString(" else 0 end")
 		fields := strings.Join(append(names, "seq"), ",")
 		last := strings.Join(append(reverse, "seq desc"), ",")
 		if len(reverse) > 31 {
 			last = strings.Join(reverse[:31], ",")
 		}
-		s.evict, err = s.c.Prepare("delete from best where (" + fields + ")=(select " + fields + " from best order by " + last + " limit 1) returning seq")
+		var err error
+		s.evict, err = s.c.Prepare("delete from spool where (" + fields + ")=(select " + fields + " from spool order by " + last + " limit 1) and " + compare.String() + " returning " + strings.Join(sizes, ","))
 		return err
 	}
 	// SQLite cannot match more than 63 ORDER BY terms against an
@@ -124,10 +134,10 @@ func (s *ReadSpool) setup(descending []bool) error {
 	return err
 }
 
-// Rows accepted by the spool.
+// Rows retained in the spool.
 func (s *ReadSpool) Rows() int64 { return s.rows }
 
-// Bytes accepted by the spool. Each key takes one presence byte and
+// Bytes retained in the spool. Each key takes one presence byte and
 // its text or blob length, or eight bytes for numbers and NULL. Each
 // row adds its eight-byte sequence number and its encoded payload.
 func (s *ReadSpool) Bytes() int64 { return s.bytes }
@@ -151,7 +161,7 @@ func (s *ReadSpool) key(key []*s4qlpb.Value) ([]any, int64) {
 			args = append(args, int64(1), v)
 		}
 	}
-	return append(args, s.rows), n
+	return append(args, s.sequence), n
 }
 
 // checkSize reserves room under SQLite's hard record limit too. Each
@@ -172,38 +182,38 @@ func (s *ReadSpool) checkSize(ctx context.Context, n int64) error {
 	return fmt.Errorf("%w (single record exceeds %d bytes)", ErrSpoolLimit, maxLength)
 }
 
-// Candidate reports whether the next row enters the first n rows seen
-// so far. Call once before each Put when the projection depends on LIMIT.
+// Candidate makes room for key among the first n rows seen so far,
+// evicting the last row if necessary. Call [ReadSpool.Put] only on true.
 func (s *ReadSpool) Candidate(ctx context.Context, key []*s4qlpb.Value, n int64) (bool, error) {
-	args, size := s.key(key)
-	if err := s.checkSize(ctx, size); err != nil {
-		return false, err
-	}
-	if s.best == nil {
-		if err := s.prepareBest(); err != nil {
-			return false, s.fail(ctx, err)
-		}
-	}
-	if err := bind(s.best, args...); err != nil {
-		return false, s.fail(ctx, err)
-	}
-	if _, err := s.best.Step(); err != nil {
-		return false, s.fail(ctx, err)
-	}
-	if err := s.best.Reset(); err != nil {
-		return false, s.fail(ctx, err)
-	}
 	if s.rows < n {
 		return true, nil
 	}
-	ok, err := s.evict.Step()
+	if s.keys == 0 {
+		return false, nil
+	}
+	if s.evict == nil {
+		if err := s.prepareEviction(); err != nil {
+			return false, s.fail(ctx, err)
+		}
+	}
+	args, _ := s.key(key)
+	if err := bind(s.evict, args[:len(args)-1]...); err != nil {
+		return false, s.fail(ctx, err)
+	}
+	keep, err := s.evict.Step()
 	if err != nil {
 		return false, s.fail(ctx, err)
 	}
-	if !ok {
-		return false, s.fail(ctx, errors.New("missing last spool candidate"))
+	if keep {
+		size := int64(8+s.keys) + s.evict.ColumnInt64(0)
+		for i := range s.keys {
+			size += s.evict.ColumnInt64(i + 1)
+		}
+		s.rows--
+		s.bytes -= size
+		s.usage.Rows--
+		s.usage.Bytes -= size
 	}
-	keep := s.evict.ColumnInt64(0) != s.rows
 	if err := s.evict.Reset(); err != nil {
 		return false, s.fail(ctx, err)
 	}
@@ -241,6 +251,7 @@ func (s *ReadSpool) Put(ctx context.Context, key, row []*s4qlpb.Value) error {
 	if err != nil {
 		return s.fail(ctx, err)
 	}
+	s.sequence++
 	s.rows++
 	s.bytes += n
 	s.usage.Rows++
@@ -309,10 +320,8 @@ func (s *ReadSpool) Close(ctx context.Context) error {
 		err = errors.Join(err, s.next.Finalize())
 		s.next = nil
 	}
-	for _, st := range []*sqlite.Stmt{s.best, s.evict} {
-		if st != nil {
-			err = errors.Join(err, st.Finalize())
-		}
+	if s.evict != nil {
+		err = errors.Join(err, s.evict.Finalize())
 	}
 	err = errors.Join(err, s.c.Close())
 	s.c = nil

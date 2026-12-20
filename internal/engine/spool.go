@@ -155,9 +155,11 @@ func (g *spooledGroups) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, err
 			return
 		}
 		defer func() { _ = s.Close(ctx) }()
+		var sequence int64
 		for row, err := range g.source.rows(ctx) {
 			if err == nil {
-				err = g.put(ctx, s, row)
+				err = g.put(ctx, s, row, sequence)
+				sequence++
 			}
 			if err != nil {
 				yield(nil, first(s.Close(ctx), err))
@@ -184,7 +186,7 @@ func (g *spooledGroups) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, err
 // put evaluates ordinary results before the sort keys. With LIMIT,
 // SQLite evaluates the keys first and computes the other results only
 // for a group entering the best n seen so far.
-func (g *spooledGroups) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.Value) error {
+func (g *spooledGroups) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.Value, sequence int64) error {
 	r := g.list
 	out := make([]*s4qlpb.Value, len(r.items))
 	project := func() error {
@@ -232,15 +234,14 @@ func (g *spooledGroups) put(ctx context.Context, s *core.ReadSpool, row []*s4qlp
 		if err != nil {
 			return err
 		}
-		if keep {
-			if err := project(); err != nil {
-				return err
-			}
-		} else {
-			out = nil
+		if !keep {
+			return nil
+		}
+		if err := project(); err != nil {
+			return err
 		}
 	}
-	if out != nil && g.recordLength(key[:g.explicit], out, s.Rows()) > int64(g.limit) {
+	if g.recordLength(key[:g.explicit], out, sequence) > int64(g.limit) {
 		return tooBig()
 	}
 	return s.Put(ctx, key, out)

@@ -91,9 +91,12 @@ func TestReadSpoolCandidates(t *testing.T) {
 				keep, err := s.Candidate(t.Context(), key, 2)
 				is.NotError(t, err)
 				is.Equal(t, i != 3, keep)
-				is.NotError(t, s.Put(t.Context(), key, row(v)))
+				if keep {
+					is.NotError(t, s.Put(t.Context(), key, row(v)))
+				}
 			}
-			for i := range 5 {
+			is.Equal(t, int64(2), s.Rows())
+			for i := range 2 {
 				got, err := s.Next(t.Context())
 				is.NotError(t, err)
 				is.Equal(t, int64(4-i), got[0].GetInteger())
@@ -122,4 +125,36 @@ func TestReadSpoolSharedCache(t *testing.T) {
 	is.NotError(t, err)
 	is.NotError(t, a.Err())
 	is.NotError(t, b.Err())
+}
+
+func TestReadSpoolEviction(t *testing.T) {
+	d := newWorld(t).serve(t, "a", core.Options{SpoolLimit: 40})
+	usage := &core.SpoolUsage{Rows: 1, Bytes: 5}
+	s, err := d.NewReadSpool(t.Context(), []bool{false, true}, usage)
+	is.NotError(t, err)
+	defer func() { is.NotError(t, s.Close(t.Context())) }()
+	for _, tc := range []struct {
+		first, second any
+		keep          bool
+		bytes         int64
+	}{
+		{[]byte{0, 1}, nil, true, 20},
+		{"ø\x00", nil, true, 21},
+		{"ø\x00", nil, false, 21},
+		{"ø\x00", "é", true, 15},
+		{1, 1.5, true, 26},
+		{1.0, 1, false, 26},
+		{nil, nil, true, 26},
+	} {
+		key := row(tc.first, tc.second)
+		keep, err := s.Candidate(t.Context(), key, 1)
+		is.NotError(t, err)
+		is.Equal(t, tc.keep, keep)
+		if keep {
+			is.NotError(t, s.Put(t.Context(), key, nil))
+		}
+		is.Equal(t, tc.bytes, s.Bytes())
+		is.Equal(t, tc.bytes+5, usage.Bytes)
+		is.Equal(t, int64(2), usage.Rows)
+	}
 }
