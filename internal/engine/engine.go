@@ -97,9 +97,10 @@ type Options struct {
 // use, and a Conn is not: each statement is its own transaction of the database, and the database
 // runs one write transaction at a time, and the read transactions of the connections in parallel.
 type Engine struct {
-	db   database
-	host host.Host
-	log  *slog.Logger
+	newSpool func(context.Context, []bool, *core.SpoolUsage) (*core.ReadSpool, error)
+	db       database
+	host     host.Host
+	log      *slog.Logger
 	// tracer of the spans of the engine, or nil for an engine that makes none.
 	tracer trace.Tracer
 	bugs   bugs
@@ -121,7 +122,9 @@ type Engine struct {
 // New engine for the database d, whose instance runs on the host h, which the engine reads the
 // time from.
 func New(d *core.DB, h host.Host, options Options) *Engine {
-	return newEngine(coreDB{d: d}, h, options)
+	e := newEngine(coreDB{d: d}, h, options)
+	e.newSpool = d.NewReadSpool
+	return e
 }
 
 func newEngine(d database, h host.Host, options Options) *Engine {
@@ -166,8 +169,7 @@ func (e *Engine) reading(query bool) reading {
 }
 
 // queryReading draws for an aggregate only if ORDER BY omits grouping
-// columns. The statement pass accepts only distinct grouping columns
-// in each clause, resolving aliases, so equal counts mean a total order.
+// columns. Only distinct grouping columns count, including their aliases.
 // An ungrouped aggregate also reads forward without a draw.
 func (e *Engine) queryReading(q *Query) reading {
 	if a, ordered := q.aggregate(); a != nil && len(a.GroupBy) == ordered && !e.bugs.countBackward {
@@ -582,7 +584,9 @@ func (c *Conn) write(ctx context.Context, r *report, p Plan, sql string, args []
 		// The planted bug: the statement runs with each integer argument plus one.
 		args = nextArgs(args)
 	}
-	s, err := buildSink(ctx, tx, p, args, b, e.db.lengthLimit(), r.moment.env(), e.reading(false))
+	how := e.reading(false)
+	how.usage = &r.spool
+	s, err := buildSink(ctx, tx, p, args, b, e.db.lengthLimit(), r.moment.env(), how)
 	if err != nil {
 		return built(p, err), nil, err
 	}
@@ -890,6 +894,7 @@ func (c *Conn) query(ctx context.Context, r *report, q *Query, args []*s4qlpb.Va
 		}
 	}()
 	how := c.e.queryReading(q)
+	how.usage = &r.spool
 	src, err := buildQuery(ctx, c.e.bugs.reader(tx), q, args, c.e.db.lengthLimit(), r.moment.env(), how)
 	if err != nil {
 		return nil, err

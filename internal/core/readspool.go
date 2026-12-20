@@ -14,13 +14,23 @@ import (
 	"maragu.dev/s4ql/internal/sqlite"
 )
 
+// SpoolUsage counts the rows and logical bytes accepted across all
+// read spools of a statement, including its scalar subqueries.
+type SpoolUsage struct {
+	Used        bool
+	Rows, Bytes int64
+}
+
 // ReadSpool orders a statement's rows on its own connection. Put every row
 // before the first Next. The owner must close it, also on early return.
 type ReadSpool struct {
+	usage       *SpoolUsage
 	d           *DB
 	path        string
 	c           *sqlite.Conn
 	put, next   *sqlite.Stmt
+	best, evict *sqlite.Stmt
+	prepareBest func() error
 	scan        string
 	keys        int
 	rows, bytes int64
@@ -54,7 +64,7 @@ func (d *DB) removeReadSpools() error {
 
 // NewReadSpool opens a private file alongside the cache. Each true entry
 // orders the corresponding key descending. Equal keys keep insertion order.
-func (d *DB) NewReadSpool(ctx context.Context, descending []bool) (*ReadSpool, error) {
+func (d *DB) NewReadSpool(ctx context.Context, descending []bool, usage *SpoolUsage) (*ReadSpool, error) {
 	if len(descending) > MaxSpoolKeys {
 		return nil, invalidf("too many sort keys")
 	}
@@ -65,7 +75,11 @@ func (d *DB) NewReadSpool(ctx context.Context, descending []bool) (*ReadSpool, e
 	if err != nil {
 		return nil, d.spoolError(ctx, err)
 	}
-	s := &ReadSpool{d: d, path: f.Name(), keys: len(descending)}
+	if usage == nil {
+		usage = &SpoolUsage{}
+	}
+	usage.Used = true
+	s := &ReadSpool{usage: usage, d: d, path: f.Name(), keys: len(descending)}
 	info, err := os.Stat(d.path)
 	if err == nil {
 		err = f.Chmod(info.Mode().Perm())
@@ -89,7 +103,7 @@ func (s *ReadSpool) setup(descending []bool) error {
 			return err
 		}
 	}
-	var cols, order []string
+	var cols, order, names, reverse []string
 	for i, desc := range descending {
 		// A WITHOUT ROWID key cannot hold NULL. A presence bit puts NULL
 		// before every other class, and ANY preserves the storage class.
@@ -97,12 +111,39 @@ func (s *ReadSpool) setup(descending []bool) error {
 		if desc {
 			dir = " desc"
 		}
+		names = append(names, fmt.Sprintf("p%d,k%d", i, i))
+		rev := " desc"
+		if desc {
+			rev = ""
+		}
+		reverse = append(reverse, fmt.Sprintf("p%d%s,k%d%s", i, rev, i, rev))
 		cols = append(cols, fmt.Sprintf("p%d integer,k%d any", i, i))
 		order = append(order, fmt.Sprintf("p%d%s,k%d%s", i, dir, i, dir))
 	}
+	bestCols := strings.Join(cols, ",") + ",seq integer"
 	cols = append(cols, "seq integer,body blob")
 	by := strings.Join(append(order, "seq"), ",")
 	if err := s.c.Exec("create table spool(" + strings.Join(cols, ",") + ",primary key(" + by + ")) strict, without rowid"); err != nil {
+		return err
+	}
+	// LIMIT needs a second B-tree only when some result expressions
+	// can be skipped. It holds at most the best N keys, without payloads.
+	bestOrder := by
+	s.prepareBest = func() error {
+		if err := s.c.Exec("create table best(" + bestCols + ",primary key(" + bestOrder + ")) strict, without rowid"); err != nil {
+			return err
+		}
+		var err error
+		s.best, err = s.c.Prepare("insert into best values (" + strings.Repeat("?,", 2*s.keys) + "?)")
+		if err != nil {
+			return err
+		}
+		fields := strings.Join(append(names, "seq"), ",")
+		last := strings.Join(append(reverse, "seq desc"), ",")
+		if len(reverse) > 31 {
+			last = strings.Join(reverse[:31], ",")
+		}
+		s.evict, err = s.c.Prepare("delete from best where (" + fields + ")=(select " + fields + " from best order by " + last + " limit 1) returning seq")
 		return err
 	}
 	// SQLite cannot match more than 63 ORDER BY terms against an
@@ -126,17 +167,8 @@ func (s *ReadSpool) Rows() int64 { return s.rows }
 // row adds its eight-byte sequence number and its encoded payload.
 func (s *ReadSpool) Bytes() int64 { return s.bytes }
 
-// Put a row in the spool. A row over the limit fails with [ErrSpoolLimit]
-// and leaves the transaction alone.
-func (s *ReadSpool) Put(ctx context.Context, key, row []*s4qlpb.Value) error {
-	if err := s.d.Err(); err != nil {
-		return err
-	}
-	if len(key) != s.keys || s.put == nil {
-		return invalidf("invalid read spool insert")
-	}
-	body := s4qlpb.Row_builder{Values: row}.Build()
-	n := 8 + int64(proto.Size(body))
+func (s *ReadSpool) key(key []*s4qlpb.Value) ([]any, int64) {
+	n := int64(8)
 	args := make([]any, 0, len(key)*2+1)
 	for _, v := range key {
 		n++
@@ -154,15 +186,83 @@ func (s *ReadSpool) Put(ctx context.Context, key, row []*s4qlpb.Value) error {
 			args = append(args, int64(1), v)
 		}
 	}
-	if n > s.d.options.SpoolLimit-s.bytes {
-		if err := s.Close(ctx); err != nil {
-			return err
+	return append(args, s.rows), n
+}
+
+// checkSize reserves room under SQLite's hard record limit too. Each
+// key type and the payload type need at most five header bytes, the
+// sequence type one, and the header length two. The presence flags
+// already count one byte each (SQLite stores 0 and 1 in the header).
+func (s *ReadSpool) checkSize(ctx context.Context, n int64) error {
+	limit := s.d.options.SpoolLimit
+	if n <= limit-s.usage.Bytes && n <= maxLength-int64(5*s.keys+8) {
+		return nil
+	}
+	if err := s.Close(ctx); err != nil {
+		return err
+	}
+	if n > limit-s.usage.Bytes {
+		return fmt.Errorf("%w (%d bytes)", ErrSpoolLimit, limit)
+	}
+	return fmt.Errorf("%w (single record exceeds %d bytes)", ErrSpoolLimit, maxLength)
+}
+
+// Candidate reports whether the next row enters the first n rows seen
+// so far. Call once before each Put when the projection depends on LIMIT.
+func (s *ReadSpool) Candidate(ctx context.Context, key []*s4qlpb.Value, n int64) (bool, error) {
+	args, size := s.key(key)
+	if err := s.checkSize(ctx, size); err != nil {
+		return false, err
+	}
+	if s.best == nil {
+		if err := s.prepareBest(); err != nil {
+			return false, s.fail(ctx, err)
 		}
-		return fmt.Errorf("%w (%d bytes)", ErrSpoolLimit, s.d.options.SpoolLimit)
+	}
+	if err := bind(s.best, args...); err != nil {
+		return false, s.fail(ctx, err)
+	}
+	if _, err := s.best.Step(); err != nil {
+		return false, s.fail(ctx, err)
+	}
+	if err := s.best.Reset(); err != nil {
+		return false, s.fail(ctx, err)
+	}
+	if s.rows < n {
+		return true, nil
+	}
+	ok, err := s.evict.Step()
+	if err != nil {
+		return false, s.fail(ctx, err)
+	}
+	if !ok {
+		return false, s.fail(ctx, errors.New("missing last spool candidate"))
+	}
+	keep := s.evict.ColumnInt64(0) != s.rows
+	if err := s.evict.Reset(); err != nil {
+		return false, s.fail(ctx, err)
+	}
+	return keep, nil
+}
+
+// Put a row in the spool. A row over the limit fails with [ErrSpoolLimit]
+// and leaves the transaction alone.
+func (s *ReadSpool) Put(ctx context.Context, key, row []*s4qlpb.Value) error {
+	if err := s.d.Err(); err != nil {
+		return err
+	}
+	if len(key) != s.keys || s.put == nil {
+		return invalidf("invalid read spool insert")
+	}
+	body := s4qlpb.Row_builder{Values: row}.Build()
+	args, n := s.key(key)
+	n += int64(proto.Size(body))
+	if err := s.checkSize(ctx, n); err != nil {
+		return err
 	}
 	data, err := proto.Marshal(body)
 	if err == nil {
-		err = bind(s.put, append(args, s.rows)...)
+		err = bind(s.put, args...)
 	}
 	if err == nil {
 		err = s.put.BindBlob(2*s.keys+2, data)
@@ -178,6 +278,8 @@ func (s *ReadSpool) Put(ctx context.Context, key, row []*s4qlpb.Value) error {
 	}
 	s.rows++
 	s.bytes += n
+	s.usage.Rows++
+	s.usage.Bytes += n
 	return nil
 }
 
@@ -241,6 +343,11 @@ func (s *ReadSpool) Close(ctx context.Context) error {
 	if s.next != nil {
 		err = errors.Join(err, s.next.Finalize())
 		s.next = nil
+	}
+	for _, st := range []*sqlite.Stmt{s.best, s.evict} {
+		if st != nil {
+			err = errors.Join(err, st.Finalize())
+		}
 	}
 	if s.c != nil {
 		err = errors.Join(err, s.c.Close())

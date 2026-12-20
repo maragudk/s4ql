@@ -188,6 +188,8 @@ func (o oneRow) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 // resultList of a query of [Project.Results], as the build resolves it on the table of its scan, or
 // on a table of no columns for a select without FROM.
 type resultList struct {
+	keys    []groupKey
+	keyed   []bool
 	results []ResultColumn
 	// items give the columns of each row, one for each column of the query: `*` has one for each
 	// column of the table.
@@ -578,6 +580,13 @@ func (r *resultList) valueLengths(b build) error {
 			}
 		}
 	}
+	for _, k := range r.keys {
+		if k.expression != nil {
+			if err := expressionLengths(*k.expression, args, limit); err != nil {
+				return err
+			}
+		}
+	}
 	for _, e := range r.predicates {
 		if err := expressionLengths(e, args, limit); err != nil {
 			return err
@@ -744,6 +753,16 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			return err
 		}
 		r.having.group = append(r.having.group, bound)
+	}
+	for i := range r.keys {
+		k := &r.keys[i]
+		if k.expression != nil {
+			bound, err := bindAggregateExpression(*k.expression, columns, lookup, b.args, b.limit, b.env)
+			if err != nil {
+				return err
+			}
+			k.bound = bound
+		}
 	}
 	for i := range agg.Aggregates {
 		if _, err := ensure(i); err != nil {

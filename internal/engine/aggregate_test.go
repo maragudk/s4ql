@@ -2357,8 +2357,6 @@ func TestEngine_groupByErrors(t *testing.T) {
 		"select k, min(i) from t group by g",
 		"select g from t group by g having i = 1",
 		"select g from t group by g order by k",
-		"select g from t group by g order by count(*)",
-		"select count(*) as n from t group by g order by n",
 		"select g from t group by 1",
 		"select count(*) as n from t group by n",
 		"select g from t group by g + 1",
@@ -2686,5 +2684,182 @@ func TestEngine_groupByDescending(t *testing.T) {
 		want := d.o.runAsWritten(t, q.oracle)
 		is.Equal(t, "", want.err)
 		is.EqualSlice(t, want.rows, got.rows, q.src)
+	}
+}
+
+func TestEngine_spool(t *testing.T) {
+	d := newDuo(t, 0, "create table t(k int primary key,g int,v int) strict, without rowid",
+		"create index ag on t(g)", "create index dg on t(g desc,k desc)", "create index vk on t(v,k)",
+		"insert into t values(1,1,7)", "insert into t values(2,null,4)", "insert into t values(3,3,null)", "insert into t values(4,1,-1)", "insert into t values(5,2,4)")
+	for _, path := range []engine.Path{{Full: true}, {Primary: true}, {Index: "ag"}, {Index: "dg"}, {Index: "vk"}, {Index: "dg", Sort: true}} {
+		idx := path.Index
+		for _, back := range []bool{false, true} {
+			path.Forward, path.Backward = !back, back
+			d.i.e.SetPath(path)
+			tie := ",g"
+			if back != (idx == "dg" && !path.Sort) {
+				tie += " desc"
+			}
+			for _, order := range []string{"count(*) desc", "n", "sum(v) + g desc", "min(v)", "max(v) desc", "avg(v)", "count(v)"} {
+				for _, tail := range []string{"", " having count(*)=1"} {
+					q := "select g,count(*) as n from t where k >= 0 group by g" + tail + " order by " + order
+					got := d.i.query(q)
+					want := d.o.runAsWritten(t, q+tie)
+					is.Equal(t, "", want.err, q)
+					is.Equal(t, idx, got.access.Index, q)
+					is.Equal(t, "", got.err, q+got.message)
+					is.EqualSlice(t, want.rows, got.rows, q+" via "+idx+tie)
+				}
+			}
+			for _, order := range []string{"g desc,count(*)", "n desc,g", "sum(v)+g,g desc"} {
+				for _, lim := range []string{"", " limit 0", " limit 1", " limit 3"} {
+					q := "select g,count(*) as n from t where k >= 0 group by g order by " + order + lim
+					got := d.i.query(q)
+					want := d.o.runAsWritten(t, q)
+					is.Equal(t, "", want.err, q)
+					is.Equal(t, "", got.err, q+got.message)
+					is.EqualSlice(t, want.rows, got.rows, q)
+				}
+			}
+		}
+	}
+}
+
+func TestEngine_spoolPartialOrder(t *testing.T) {
+	d := newDuo(t, 0, "create table t(k int primary key,g int,v int) strict, without rowid",
+		"create index gv on t(g,v desc,k desc)",
+		"insert into t values(1,1,7)", "insert into t values(2,null,4)", "insert into t values(3,1,null)",
+		"insert into t values(4,1,-1)", "insert into t values(5,null,3)", "insert into t values(6,1,7)")
+	for _, path := range []engine.Path{{Full: true}, {Index: "gv"}, {Index: "gv", Sort: true}} {
+		for _, back := range []bool{false, true} {
+			path.Forward, path.Backward = !back, back
+			d.i.e.SetPath(path)
+			tie := ",v"
+			if back != (path.Index == "gv" && !path.Sort) {
+				tie += " desc"
+			}
+			for _, order := range []string{"a,count(*)", "count(*) desc,a", "a,sum(k)-sum(k)"} {
+				q := "select g as a,v,count(*) from t group by v,g order by " + order
+				got := d.i.query(q)
+				want := d.o.runAsWritten(t, q+tie)
+				is.Equal(t, "", want.err, q)
+				is.Equal(t, "", got.err, q+got.message)
+				is.EqualSlice(t, want.rows, got.rows, q+tie)
+				is.Equal(t, "not supported", d.i.query(q+" limit 1").err, q)
+			}
+		}
+	}
+}
+
+func TestEngine_spoolErrors(t *testing.T) {
+	d := newDuo(t, 0, "create table t(k int primary key,g int,v int) strict, without rowid", "insert into t values(1,1,1)", "insert into t values(2,2,9223372036854775807)", "insert into t values(3,2,1)")
+	for _, q := range []string{
+		"select count(*) from t order by sum(v)",
+		"select count(*) from t order by sum(v)+1",
+		"select count(*) as n from t order by n",
+		"select count(*) from t order by count(*) / (count(*) - 3)",
+		"select g from t group by g order by sum(v)",
+		"select g from t group by g order by g desc,sum(v)",
+		"select g from t group by g order by g,sum(v) limit 1",
+		"select g from t group by g order by g,sum(v) limit 0",
+		"select g from t group by g order by sum(missing)",
+		"select g from t group by g order by sum(max(v))",
+		"select g from t group by g having g=1 order by sum(v)",
+		"select g,10/(g-2) from t group by g order by count(*),g limit 1",
+		"select g,count(*)+g as n from t group by g order by n desc,g limit 1",
+	} {
+		got := d.i.query(q)
+		want := d.o.runAsWritten(t, q)
+		is.Equal(t, want.err, got.err, q+got.message)
+		is.EqualSlice(t, want.rows, got.rows, q)
+		is.Equal(t, 0, len(got.before), q)
+	}
+	for _, q := range []string{
+		"select g from t group by g order by count(*) limit 0",
+		"select g from t group by g order by count(*) limit 1",
+		"select g from t group by g order by count(*) + v",
+		"select g from t group by g order by sum(randomblob(1)),sum(randomblob(1))",
+	} {
+		is.Equal(t, "not supported", d.i.query(q).err, q)
+	}
+	for _, q := range []string{
+		"select g,10/(g-2) from t group by g order by count(*)",
+		"select g,10/(g-2) from t group by g order by count(*) desc,g limit 1",
+		"select g from t group by g order by count(*)/(g-2),g limit 1",
+	} {
+		got := d.i.query(q)
+		is.Error(t, expr.ErrDivisionByZero, got.eval, q)
+		is.Equal(t, 0, len(got.before))
+	}
+}
+
+func TestEngine_spoolEvent(t *testing.T) {
+	h := &events{}
+	i := newInstance(t, engine.Options{Logger: slog.New(h)})
+	for _, q := range []string{"create table t(k int primary key,g int) strict, without rowid", "insert into t values(1,1)", "insert into t values(2,2)"} {
+		is.Equal(t, "", i.exec(q).err)
+	}
+	for _, tc := range []struct {
+		q, rows string
+		draw    bool
+	}{
+		{"select g from t group by g order by count(*)", "2", true},
+		{"select g from t group by g order by count(*),g", "2", false},
+		{"select g from t group by g having count(*)>1 order by count(*)", "0", true},
+		{"select g from t group by g order by count(*),g limit 0", "", false},
+		{"select count(*) from t order by count(*)", "", false},
+	} {
+		is.Equal(t, "", i.query(tc.q).err, tc.q)
+		ev, _ := h.last(t)
+		is.Equal(t, tc.rows, ev["statement.spool_rows"], tc.q)
+		is.Equal(t, tc.draw, ev[engine.AttrDirection] != "", tc.q)
+		if tc.rows == "2" {
+			is.Equal(t, "60", ev["statement.spool_bytes"], tc.q)
+		}
+	}
+}
+
+func TestEngine_spoolScalar(t *testing.T) {
+	d := newDuo(t, 0, "create table t(k int primary key,g int) strict, without rowid", "insert into t values(1,1)", "insert into t values(2,2)", "insert into t values(3,2)")
+	for _, q := range []string{
+		"select k from t where k=(select g from t group by g order by count(*) desc,g limit 1)",
+		"select k from t where k=(select g from t group by g order by sum(k)+g,g desc limit 1)",
+		"select k from t where k=(select g from t group by g order by count(*) desc,g limit 0)",
+	} {
+		got := d.i.query(q)
+		want := d.o.runAsWritten(t, q)
+		is.Equal(t, "", got.err, q+got.message)
+		is.EqualSlice(t, want.rows, got.rows)
+	}
+}
+
+func TestEngine_spoolRecord(t *testing.T) {
+	d := newDuo(t, 1000, "create table t(k int primary key,g int,v text) strict, without rowid")
+	d.run("insert into t values(1,1,?)", strings.Repeat("x", 600)).ok()
+	for _, q := range []string{
+		"select max(v),min(v) from t group by k order by count(*)",
+		"select max(v) from t group by k order by max(v)",
+		"select max(v) as m from t group by k order by m,k limit 1",
+		"select min(v) from t group by k order by max(v),k limit 1",
+	} {
+		got := d.i.query(q)
+		want := d.o.runAsWritten(t, q)
+		is.Equal(t, want.err, got.err, q)
+		is.EqualSlice(t, want.rows, got.rows, q)
+	}
+}
+
+func TestEngine_spoolScope(t *testing.T) {
+	d := newDuo(t, 0, "create table t(k int primary key) strict, without rowid", "create table u(j int primary key) strict, without rowid")
+	for _, arg := range []string{"k", "k+j"} {
+		q := "delete from t where k=(select j from u group by j order by sum(" + arg + "),j limit 1) returning bad"
+		got := d.i.query(q)
+		want := d.o.runAsWritten(t, q)
+		if arg == "k" {
+			is.True(t, strings.Contains(want.err, "misuse of aggregate"), want.err)
+			is.Equal(t, "not supported", got.err, q)
+		} else {
+			is.Equal(t, want.err, got.err, q)
+		}
 	}
 }

@@ -84,7 +84,7 @@ type Options struct {
 	// than 1000.
 	LengthLimit int
 
-	// SpoolLimit is the number of bytes each [ReadSpool] may accept. The default is 1 GiB.
+	// SpoolLimit is the number of bytes all read spools of a statement may accept together. The default is 1 GiB.
 	SpoolLimit int64
 
 	// syncs says how SQLite syncs the cache to disk, which tests change: see [SyncOff].

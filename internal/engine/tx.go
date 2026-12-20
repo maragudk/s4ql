@@ -462,6 +462,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	planted.operandsReversed, planted.excludedNoDefault, planted.randomOnce = c.e.bugs.operandsReversed, c.e.bugs.excludedNoDefault, c.e.bugs.randomOnce
 	order := c.e.order(p)
 	how := c.e.reading(false)
+	how.usage = &r.spool
 	if c.e.bugs.outsideTx || c.e.bugs.aggSubqueryOutsideTx || c.e.bugs.groupScalarOutside {
 		// The planted bug: subqueries (or aggregate subqueries) read the newest committed state on a
 		// reader of their own, without the changes of the transaction.
@@ -531,6 +532,7 @@ func (c *Conn) queryIn(ctx context.Context, r *report, q *Query, args []*s4qlpb.
 		return nil, err
 	}
 	how := c.e.queryReading(q)
+	how.usage = &r.spool
 	rd := t.reader()
 	var endTx interface{ end(context.Context) error } = inTx{}
 	if a, _ := q.aggregate(); c.e.bugs.countOutsideTx && a != nil && t.write != nil {

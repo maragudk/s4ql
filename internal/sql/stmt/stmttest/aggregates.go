@@ -55,7 +55,7 @@ var AggregateRefused = []string{
 	"select min(1)",   // aggregate without FROM
 	"select max('a')", // aggregate without FROM
 	"select count(*) from %[1]v order by %[2]v",                                           // ORDER BY with an aggregate
-	"select count(*) as n from %[1]v order by n",                                          // ORDER BY with an aggregate
+	"select count(*) as n from %[1]v order by n limit 1",                                  // LIMIT without GROUP BY
 	"select count(*) from %[1]v limit 1",                                                  // LIMIT with an aggregate
 	"insert into %[1]v (%[2]v) values (count(*))",                                         // function call
 	"delete from %[1]v returning count(*)",                                                // result column other than a column or *

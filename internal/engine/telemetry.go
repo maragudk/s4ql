@@ -177,6 +177,8 @@ func outcomeOf(err error) (string, slog.Level) {
 	case errors.Is(err, ErrTxOpen), errors.Is(err, ErrNoTx), errors.Is(err, ErrTxDone):
 		// The caller ran something that the transaction of the connection does not allow.
 		return "tx_state", slog.LevelDebug
+	case errors.Is(err, core.ErrSpoolLimit):
+		return "spool_limit", slog.LevelDebug
 	case errors.Is(err, ErrTooLarge):
 		// It is the application's transaction that is too large, and nothing that went wrong.
 		return "too_large", slog.LevelDebug
@@ -202,6 +204,7 @@ func outcomeOf(err error) (string, slog.Level) {
 
 // report of one statement, which becomes its event when it ends.
 type report struct {
+	spool core.SpoolUsage
 	e     *Engine
 	start time.Duration
 	// moment of the statement, which the report carries, since every path of a statement has the
@@ -427,6 +430,9 @@ func (r *report) end(ctx context.Context, err error) {
 // level.
 func (r *report) attrs(level slog.Level, outcome string, err error, now time.Duration) []slog.Attr {
 	var attrs []slog.Attr
+	if r.spool.Used {
+		attrs = append(attrs, slog.Int64("statement.spool_rows", r.spool.Rows), slog.Int64("statement.spool_bytes", r.spool.Bytes))
+	}
 	if r.kind != "" {
 		attrs = append(attrs, slog.String(attrKind, r.kind), slog.String(attrTable, r.table))
 	}

@@ -35,7 +35,7 @@ func TestReadSpool(t *testing.T) {
 		d := w.serve(t, "a", core.Options{})
 		oracle, err := sqlite.Open(":memory:")
 		is.NotError(t, err)
-		defer oracle.Close()
+		defer func() { is.NotError(t, oracle.Close()) }()
 		is.NotError(t, oracle.Exec("create table t(a any,b any) strict"))
 		for _, v := range []string{"null", "-1", "1.0", "1", "1.5", "'1'", "''", "x''", "x'00'"} {
 			for _, b := range []string{"null", "2", "1", "1"} {
@@ -43,7 +43,7 @@ func TestReadSpool(t *testing.T) {
 			}
 		}
 		for _, desc := range []bool{false, true} {
-			spool, err := d.NewReadSpool(t.Context(), []bool{desc, !desc})
+			spool, err := d.NewReadSpool(t.Context(), []bool{desc, !desc}, nil)
 			is.NotError(t, err)
 			checkSpools(t, w, 1)
 			i := 0
@@ -81,7 +81,7 @@ func TestReadSpool(t *testing.T) {
 		d := w.serve(t, "a", core.Options{SpoolLimit: 17})
 		tx, err := startRead(t, d)
 		is.NotError(t, err)
-		s, err := d.NewReadSpool(t.Context(), []bool{false})
+		s, err := d.NewReadSpool(t.Context(), []bool{false}, nil)
 		is.NotError(t, err)
 		is.NotError(t, s.Put(t.Context(), row(1), nil))
 		is.Equal(t, int64(17), s.Bytes())
@@ -119,9 +119,15 @@ func TestReadSpoolFaults(t *testing.T) {
 				w := newWorld(t)
 				d := w.serve(t, "a", core.Options{VFS: v.Name()})
 				v.Fail(faultvfs.Fault{Ops: op, Files: faultvfs.MainDB, After: after, Times: 1})
-				s, err := d.NewReadSpool(t.Context(), []bool{false})
-				if err == nil {
-					err = s.Put(t.Context(), row(1), row("one"))
+				s, err := d.NewReadSpool(t.Context(), []bool{false}, nil)
+				for _, i := range []int{2, 1} {
+					if err != nil {
+						break
+					}
+					_, err = s.Candidate(t.Context(), row(i), 1)
+					if err == nil {
+						err = s.Put(t.Context(), row(i), row(i))
+					}
 				}
 				if err == nil {
 					_, err = s.Next(t.Context())
@@ -142,5 +148,32 @@ func TestReadSpoolFaults(t *testing.T) {
 				break
 			}
 		}
+	}
+}
+
+func TestReadSpoolCandidates(t *testing.T) {
+	for _, width := range []int{1, 32, core.MaxSpoolKeys} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			d := newWorld(t).serve(t, "a", core.Options{})
+			dirs := make([]bool, width)
+			dirs[width-1] = true
+			s, err := d.NewReadSpool(t.Context(), dirs, nil)
+			is.NotError(t, err)
+			defer func() { is.NotError(t, s.Close(t.Context())) }()
+			for i, v := range []int{1, 3, 2, 0, 4} {
+				args := make([]any, width)
+				args[width-1] = v
+				key := row(args...)
+				keep, err := s.Candidate(t.Context(), key, 2)
+				is.NotError(t, err)
+				is.Equal(t, i != 3, keep)
+				is.NotError(t, s.Put(t.Context(), key, row(v)))
+			}
+			for i := range 5 {
+				got, err := s.Next(t.Context())
+				is.NotError(t, err)
+				is.Equal(t, int64(4-i), got[0].GetInteger())
+			}
+		})
 	}
 }

@@ -104,7 +104,8 @@ var (
 	// instance back: the application closes the [database/sql.DB] and opens the database again.
 	ErrStopped = errors.New("s4ql: the instance has stopped")
 
-	// ErrSpoolLimit is matched when a read exceeds [Options.SpoolLimit].
+	// ErrSpoolLimit is matched when a statement exceeds [Options.SpoolLimit]
+	// or a single encoded spool row would exceed SQLite's record limit.
 	// The transaction can continue.
 	ErrSpoolLimit = errors.New("s4ql: read spool size limit exceeded")
 

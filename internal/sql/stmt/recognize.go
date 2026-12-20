@@ -951,25 +951,40 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 		s.Having, depth = r.having(h.X)
 		height = max(height, depth)
 	}
-	if aggregate && (grouped || s.Having != nil) {
-		checkGroupColumns(s)
-	}
 	if core.OrderBy != nil {
-		if !grouped && s.HasAggregate() && r.isNext(core.OrderBy.Order) {
-			r.reject("ORDER BY with an aggregate")
-		}
-		s.OrderBy = r.orderBy(core.OrderBy, results)
-		if grouped {
+		var depth int
+		r.inAggWhere = false
+		s.OrderBy, depth = r.orderBy(core.OrderBy, results, aggregate)
+		height = max(height, depth)
+		if aggregate {
 			for _, c := range s.OrderBy {
 				n := c.Name
+				key := c.Expression
 				if c.Result > 0 {
-					n = results[c.Result-1].Column
+					res := results[c.Result-1]
+					n, key = res.Column, res.Value.Expression
+				}
+				if key.HasAggregate() {
+					if r.inner.Present() && (!grouped || core.Limit == nil) {
+						at := c.Name.Offset
+						if c.Expression.Present() {
+							at = key.Span.Start
+						}
+						panic(stop{&NotSupportedError{What: "ORDER BY an aggregate in a scalar subquery without grouped LIMIT", Offset: at}})
+					}
+					continue
+				}
+				if !grouped {
+					panic(stop{&NotSupportedError{What: "ORDER BY with an aggregate", Offset: core.OrderBy.Order.Offset}})
 				}
 				if n.Raw == "" || !groupColumn(s.GroupBy, n) {
 					panic(stop{&NotSupportedError{What: "ORDER BY other than a GROUP BY column", Offset: c.Name.Offset}})
 				}
 			}
 		}
+	}
+	if aggregate && (grouped || s.Having != nil || s.OrderBy != nil) {
+		checkGroupColumns(s)
 	}
 	if core.Limit != nil {
 		if !grouped && s.HasAggregate() && r.isNext(core.Limit.Limit) {
@@ -1060,7 +1075,7 @@ func (r *recognizer) having(e ast.Expr) ([]Expression, int) {
 }
 
 // checkGroupColumns checks references outside calls against GROUP BY and
-// extends the duplicate check for random aggregates across HAVING.
+// extends the duplicate check for random aggregates across HAVING and ORDER BY.
 func checkGroupColumns(s *Select) {
 	var random []Expression
 	check := func(n Name) {
@@ -1086,6 +1101,14 @@ func checkGroupColumns(s *Select) {
 		}
 		walk(c.Value.Expression)
 		duplicateRandomAggregate(c.Value.Expression, &random)
+	}
+	for _, c := range s.OrderBy {
+		if c.Expression.Present() {
+			walk(c.Expression)
+			if off, dup := duplicateRandomAggregate(c.Expression, &random); dup {
+				panic(stop{&NotSupportedError{What: "duplicate aggregate with randomblob", Offset: off}})
+			}
+		}
 	}
 	for _, e := range s.Having {
 		walk(e)
@@ -1193,7 +1216,8 @@ func (r *recognizer) subquery(sq *ast.Subquery) (Term, int) {
 // or one result column, as [orderTarget] tells them apart. A name is the alias of a result column of
 // results, the select list of a select whose list is in [Select.Results], where one has it, as
 // [OrderColumn.Result] says.
-func (r *recognizer) orderBy(o *ast.OrderBy, results []ResultColumn) []OrderColumn {
+func (r *recognizer) orderBy(o *ast.OrderBy, results []ResultColumn, aggregate bool) ([]OrderColumn, int) {
+	var height int
 	r.accept(o)
 	r.take(o.Order)
 	r.take(o.By)
@@ -1203,12 +1227,28 @@ func (r *recognizer) orderBy(o *ast.OrderBy, results []ResultColumn) []OrderColu
 		if i > 0 {
 			r.take(o.Commas[i-1])
 		}
+		if _, plain := term.X.(*ast.ColumnRef); aggregate && !plain {
+			r.accept(term)
+			at := r.at()
+			r.inResult = true
+			e, h := r.expression(term.X, "expression deeper than SQLite's limit", anywhere)
+			r.inResult = false
+			if !e.HasAggregate() {
+				panic(stop{&NotSupportedError{What: "ordering term other than a column or aggregate", Offset: at}})
+			}
+			height = max(height, h)
+			if term.Order.Present() {
+				r.take(term.Order)
+			}
+			columns = append(columns, OrderColumn{Expression: e, Descending: term.Order.Kind == token.Desc})
+			continue
+		}
 		c := r.orderColumn(term, seen, results)
 		c.Result = aliasOf(results, c.Name.Fold())
 		seen[orderTarget(results, c.Name.Fold())] = true
 		columns = append(columns, c)
 	}
-	return columns
+	return columns, height
 }
 
 // aliasOf the fold of a name of ORDER BY among the result columns results: the number, from 1, of the
@@ -1251,7 +1291,8 @@ func orderTarget(results []ResultColumn, fold string) string {
 // orderColumn o of an ORDER BY, after the columns of seen, by what they order by, as [orderTarget]
 // gives it with the result columns results: the bare name of a column or of an alias, or one in
 // double quotes, that orders by what seen does not have, and ASC, DESC, or neither. SQLite reads any
-// expression there, an integer literal as the position of a result column; the pass supports none.
+// expression there, an integer literal as the position of a result column. [recognizer.orderBy]
+// handles aggregate expressions separately.
 // A name that orders by what an earlier one orders by is not supported: SQLite orders by the first,
 // so the later one orders nothing.
 func (r *recognizer) orderColumn(o *ast.OrderingTerm, seen map[string]bool, results []ResultColumn) OrderColumn {

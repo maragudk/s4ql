@@ -1843,7 +1843,7 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 		if filtered {
 			inner = f.Source
 		}
-		if aggregated && agg.GroupBy == nil && (limited || ordered) && !agg.InvalidHaving {
+		if aggregated && agg.GroupBy == nil && limited && !agg.InvalidHaving {
 			return nil, internalError("an aggregate of a node of type %T", agg.Source)
 		}
 		if _, ok := inner.(*Scan); !ok {
@@ -1875,6 +1875,9 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 			rows, err := b.ordered(ctx, src.(*scan), f, o, l)
 			if err != nil {
 				return nil, err
+			}
+			if list.spooling() {
+				return rows, nil
 			}
 			return &resultRows{src: rows, list: list}, nil
 		}
@@ -1919,8 +1922,8 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 // of the LIMIT, the types of the select list, of the values of the conditions, and of the argument
 // of the LIMIT, and the order under the LIMIT of each subquery and then of the select, as
 // [totalOrder] says. Last it gives the scan its access, for the conditions, the ORDER BY, and the
-// LIMIT, and sorts the rows in memory where the ORDER BY has the alias of an expression, as
-// [sortRows] does.
+// LIMIT. An aggregate sort uses [spooledGroups]. A non-aggregate sort by
+// the alias of an expression uses [sortRows] in memory.
 func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Limit) (source, error) {
 	var conditions []condition
 	if f != nil {
@@ -1937,7 +1940,9 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		// SQLite looks the columns of the ORDER BY up in the order of the text.
 		var columns []core.KeyColumn
 		var err error
-		if b.list != nil {
+		if b.agg != nil && !b.agg.InvalidHaving {
+			columns, err = b.list.groupKeys(s.table, nil, b.subs, o)
+		} else if b.list != nil {
 			columns, total, keys, err = b.list.orderKeys(s.table, o)
 		} else {
 			columns, err = orderColumns(s.table, nil, o, nil)
@@ -1950,6 +1955,9 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	}
 	if err := b.order.group(s.table, b.agg, b.list, nil, b); err != nil {
 		return nil, err
+	}
+	if b.list.spooling() && len(b.list.keys)+len(b.order.columns)-b.order.explicit > core.MaxSpoolKeys {
+		return nil, &stmt.NotSupportedError{What: "more than 999 sort keys including group tie-breakers", Offset: b.agg.GroupBy[0].Offset}
 	}
 	b.order.limited = l != nil
 	b.order.turnMixed, b.order.ascendLast, b.order.skipGap = b.how.bugs.turnMixed, b.how.bugs.ascendLast, b.how.bugs.skipGap
@@ -2052,6 +2060,9 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 			// The planted bug: read ahead before delivering a completed group.
 			src = &groupAhead{source: a}
 		}
+	}
+	if b.list.spooling() {
+		src = b.spoolGroups(src, s, l != nil, n)
 	}
 	if keys != nil {
 		var primary []int
@@ -2711,7 +2722,7 @@ func (b build) reach(ctx context.Context, s *scan, conditions []condition) error
 		return err
 	}
 	if b.order.grouped {
-		if b.how.backward && !b.how.bugs.groupIgnoreDraw {
+		if b.how.backward && !b.how.bugs.groupIgnoreDraw && !b.list.spooling() {
 			// The planted bug groupIgnoreDraw reports the draw but reads forward.
 			b.order.reverseGroups(s.table, &a, &b.how.bugs)
 		}

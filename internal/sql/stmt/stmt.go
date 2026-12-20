@@ -890,7 +890,7 @@ type Select struct {
 	GroupBy []Name
 	// Having holds conditions joined by AND, evaluated on each finished group.
 	Having []Expression
-	// OrderBy holds the columns of the ORDER BY clause, in the order of the text, one or more, or nil
+	// OrderBy holds the terms of the ORDER BY clause, in the order of the text, one or more, or nil
 	// if the statement has no ORDER BY. The rows come in the order of the first column, those that
 	// tie there in the order of the second, and so on, each column ordered as SQLite orders its
 	// values: NULL before every other value in ascending order, and after every other in descending
@@ -979,8 +979,10 @@ type ResultColumn struct {
 	Text string
 }
 
-// OrderColumn of an ORDER BY: a column, or a result column by its alias, and its direction.
+// OrderColumn of an ORDER BY gives a column, a result alias, or an aggregate expression and its direction.
 type OrderColumn struct {
+	// Expression is an aggregate sort key. Name and Result are then zero.
+	Expression Expression
 	// Name of the column, or the alias of a result column.
 	Name Name
 	// Result is the number, from 1, of the result column of [Select.Results] whose alias is Name, as
@@ -1268,6 +1270,11 @@ func (s *Insert) Parameters() int {
 // its subqueries, then of HAVING, and one more if its LIMIT is a parameter.
 func (s *Select) Parameters() int {
 	n := conditionParameters(s.Where, s.Subqueries)
+	for _, c := range s.OrderBy {
+		if c.Expression.Present() {
+			n += c.Expression.parameters()
+		}
+	}
 	for _, e := range s.Having {
 		n += e.parameters()
 	}

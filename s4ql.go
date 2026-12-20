@@ -308,9 +308,10 @@ type Options struct {
 	// object store.
 	CacheDir string
 
-	// SpoolLimit bounds the bytes a read may spool to sort its results, including
+	// SpoolLimit bounds the bytes a statement may spool across its query and subqueries, including
 	// sort keys and row numbers, before SQLite page overhead. The default is 1 GiB.
-	// Going over the limit fails the statement with [ErrSpoolLimit].
+	// Each encoded row must also fit in a SQLite record. Exceeding either
+	// limit fails the statement with [ErrSpoolLimit].
 	SpoolLimit int64
 
 	// CloseTimeout is how long [database/sql.DB.Close] waits for the instance to close and to
