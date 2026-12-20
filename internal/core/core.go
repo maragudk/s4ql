@@ -389,10 +389,10 @@ func Open(ctx context.Context, h host.Host, s store.Store, path, prefix string, 
 	if d.w, err = openConn(sqlite.OpenVFS, path, options); err != nil {
 		return nil, openError(err)
 	}
-	if err := d.w.c.RemoveTempFiles(); err != nil {
+	if err := d.w.setUp(options.syncs == syncsOff, options.Identity); err != nil {
 		return nil, openError(err)
 	}
-	if err := d.w.setUp(options.syncs == syncsOff, options.Identity); err != nil {
+	if err := d.w.c.RemoveTempFiles(); err != nil {
 		return nil, openError(err)
 	}
 

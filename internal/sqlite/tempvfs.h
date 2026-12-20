@@ -1,15 +1,11 @@
 // A connection's VFS. SQLite opens sorts, temporary databases, and statement
 // journals with a NULL name. Give those opens a name beside the main database,
 // leaving creation, permissions, and unlink-on-open to the Unix VFS.
-#if SQLITE_OS_UNIX
-#include <sys/file.h>
-#endif
 
 typedef struct {
 	sqlite3_vfs base;
 	sqlite3_vfs *real;
 	char name[64];
-	char *dir;
 	char *prefix;
 } s4ql_temp_vfs;
 
@@ -35,28 +31,19 @@ static int s4ql_temp_open(sqlite3_vfs *v, sqlite3_filename name, sqlite3_file *f
 	// winOpen creates the file with FILE_FLAG_DELETE_ON_CLOSE.
 	return real->xOpen(real, path, f, flags, out);
 #else
-	// An opener sweeping crash leftovers must not race the interval between
-	// creation and unlink. Share the directory lock with other spills.
-	int dir = open(t->dir, O_RDONLY|O_DIRECTORY|O_CLOEXEC);
-	if (dir < 0) return SQLITE_CANTOPEN;
-	int rc = SQLITE_IOERR_LOCK;
-	if (flock(dir, LOCK_SH) == 0) {
-		// Do not let a failed exclusive create retry as a read-only open
-		// of a file that already exists.
-		struct stat st;
-		rc = SQLITE_CANTOPEN;
-		if (lstat(path, &st) != 0 && errno == ENOENT) {
-			rc = real->xOpen(real, path, f, flags, out);
-			// unixOpen ignores the result of unlink. Fail before writing
-			// any data if the name remained on disk.
-			if (rc == SQLITE_OK && (lstat(path, &st) == 0 || errno != ENOENT)) {
-				f->pMethods->xClose(f);
-				f->pMethods = 0;
-				rc = SQLITE_IOERR_DELETE;
-			}
-		}
+	// Do not let a failed exclusive create retry as a read-only open
+	// of a file that already exists.
+	struct stat st;
+	if (lstat(path, &st) == 0 || errno != ENOENT) return SQLITE_CANTOPEN;
+	int rc = real->xOpen(real, path, f, flags, out);
+	// unixOpen ignores the result of unlink. A sweep can safely remove
+	// the empty file first: the open descriptor is still ours. Only
+	// allow writes once we know the name is gone.
+	if (rc == SQLITE_OK && (lstat(path, &st) == 0 || errno != ENOENT)) {
+		f->pMethods->xClose(f);
+		f->pMethods = 0;
+		return SQLITE_IOERR_DELETE;
 	}
-	close(dir);
 	return rc;
 #endif
 }
@@ -74,7 +61,16 @@ static int s4ql_temp_access(sqlite3_vfs *v, const char *path, int flags, int *ou
 }
 
 static int s4ql_temp_full_path(sqlite3_vfs *v, const char *path, int n, char *out) {
-	return S4QL_BASE(v)->xFullPathname(S4QL_BASE(v), path, n, out);
+	s4ql_temp_vfs *t = (s4ql_temp_vfs *)v;
+	int rc = t->real->xFullPathname(t->real, path, n, out);
+	// SQLite promises the lower VFS a buffer of at least mxPathname+1.
+	// Keep that size and reserve the spill suffix on the resolved main
+	// path. SQLite's own check only reserves eight bytes for "-journal".
+	if (!t->prefix && (rc == SQLITE_OK || rc == SQLITE_OK_SYMLINK)
+			&& strlen(out) + sizeof("-s4ql-temp-") - 1 + 32 > (size_t)v->mxPathname) {
+		return SQLITE_CANTOPEN;
+	}
+	return rc;
 }
 
 static int s4ql_temp_randomness(sqlite3_vfs *v, int n, char *out) {
@@ -113,14 +109,14 @@ static int s4ql_open(const char *path, sqlite3 **db, int flags, const char *vfs,
 	t->base.mxPathname = real->mxPathname;
 	// Four leading zeros for SQLite's URI helpers, two trailing zeros,
 	// and padding for SQLite allocations of several consecutive files.
-	t->base.szOsFile = ROUND8(real->szOsFile + 4 + real->mxPathname + sizeof("-s4ql-temp-") + 32 + 2);
+	t->base.szOsFile = ROUND8(real->szOsFile + 4 + real->mxPathname + 2);
 	t->base.xOpen = s4ql_temp_open;
-	t->base.xDelete = s4ql_temp_delete;
+	if (real->xDelete) t->base.xDelete = s4ql_temp_delete;
 	t->base.xAccess = s4ql_temp_access;
 	t->base.xFullPathname = s4ql_temp_full_path;
 	t->base.xRandomness = s4ql_temp_randomness;
 	t->base.xSleep = s4ql_temp_sleep;
-	t->base.xCurrentTime = s4ql_temp_time;
+	if (real->xCurrentTime) t->base.xCurrentTime = s4ql_temp_time;
 	if (real->iVersion >= 2 && real->xCurrentTimeInt64) t->base.xCurrentTimeInt64 = s4ql_temp_time64;
 	if (real->xGetLastError) t->base.xGetLastError = s4ql_temp_error;
 	int rc = sqlite3_vfs_register(&t->base, 0);
@@ -130,7 +126,6 @@ static int s4ql_open(const char *path, sqlite3 **db, int flags, const char *vfs,
 static void s4ql_temp_free(s4ql_temp_vfs *t) {
 	if (!t) return;
 	sqlite3_vfs_unregister(&t->base);
-	free(t->dir);
 	free(t->prefix);
 	free(t);
 }

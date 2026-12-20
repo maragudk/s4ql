@@ -97,3 +97,49 @@ The name storage must stay valid through close, including a failed close with a 
 ### Future work
 
 Run the repository's Linux sanitizer target in CI. The browser's in-memory VFS needs no sweep.
+
+## Step 3. Let a sweep unlink a spill during its open
+
+**Author:** temp-directory
+
+### Prompt Context
+
+**Verbatim prompt:** Do not rename the Rex session. Read the brief at /private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-temp-directory-2/brief.md and carry it out. You are in a linked git worktree: git add and git commit write to the main checkout's .git directory, which your sandbox blocks, so run them with escalated permissions.
+
+**Interpretation:** Apply the review fixes for directory locks, optional methods, pathname limits, and cleanup, and test the window between creation and unlink.
+
+**Inferred intent:** A filesystem that cannot lock directories should still support spills. An opener should find out if it has the wrong cache before it changes the cache's temporary files.
+
+### What I did
+
+I removed the directory locks and the allocation for the directory name from /internal/sqlite/tempvfs.h and the sweep in /internal/sqlite/temp_unix.go. The wrapper now leaves absent VFS methods unset and checks the resolved main path for room for the temporary suffix. /internal/core/core.go runs the sweep after setup. I moved the checks of the names and the sweep into the binding. The core tests now get an actual leftover from the test VFS.
+
+### Why
+
+An empty file can lose its name while SQLite opens it. The descriptor stays open. Requiring a directory lock can instead stop an instance on its first spill on a filesystem that refuses that lock.
+
+### What worked
+
+The Unix VFS lets a test replace the unlink system call. /internal/sqlite/faultvfs/temp_unix.go unlinks the new file and then tries again for SQLite. The second call gets `ENOENT`, which `unixOpen` ignores. The wrapper confirms that the name is gone, returns `SQLITE_OK`, and the test reads all 131,072 bytes back. Forcing the name to stay instead gives `SQLITE_IOERR_DELETE` (2570) and leaves an empty file for the next open.
+
+### What didn't work
+
+`go test -count=1 -run '^(TestTempVFS|TestConn_RemoveTempFiles|TestOpen_tempFiles)$' ./internal/sqlite ./internal/core` first hit `operation not permitted` opening the Go build cache. I ran it outside the sandbox. The core test first failed to compile with `in call to is.NotNil, type error of err does not match *T (cannot infer T)`. With that fixed and before the production edits, the optional method check reported `Not true`, the pathname check reported `expected *sqlite.Error, got <nil>: <nil>`, and the rejected cache's leftover was already gone (`no such file or directory`). Before the sweep fix, `go test -count=1 -run '^TestRemoveTempFile$' ./internal/sqlite` failed with `remove /var/folders/yz/4604vgr54fb4jnqf880y1jrr0000gp/T/TestRemoveTempFile12573820/001/spill: no such file or directory` when a second sweep removed the file after the first one's stat.
+
+### What I learned
+
+The pager in /internal/sqlite/c/sqlite3.c leaves eight bytes for `-journal`. Reducing the wrapper's `mxPathname` would also reduce the output buffer it passes to the lower VFS, which expects at least its own `mxPathname+1` bytes. I kept that buffer and checked the resolved path in `xFullPathname`. The test fills the Unix limit of 512 bytes exactly, then adds a byte to the database name and gets `SQLITE_CANTOPEN` (14).
+
+### What was tricky
+
+The Unix system call table is shared. The tests run the override only around one statement with no other SQLite activity, and restore the previous function on return. A separate test interposes on the Go removal after the stat, so the two sweeps need no timing assumptions.
+
+### What warrants review
+
+I checked the forwarded methods against SQLite's calls, the two trailing zeros in the file allocation at the pathname limit, and the cleanup order on rejection. I changed the boundary test to use the real Unix limit so the test VFS itself also honors the buffer contract.
+
+The focused tests passed 50 times under the race detector. `go build ./...`, `go vet ./...`, `make lint`, `make check-browser`, and `go test -count=1 -timeout 30m ./internal/sqlite/... ./internal/core/` passed. The same three packages as in step 2 passed under Clang's AddressSanitizer with the flags from that step.
+
+### Future work
+
+CI does not build or run the Windows branch. I left its delete-on-close code alone and recorded the gap in /internal/sqlite/README.md.

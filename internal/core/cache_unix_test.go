@@ -6,14 +6,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
-	"syscall"
 	"testing"
 
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sqlite"
 	"maragu.dev/s4ql/internal/sqlite/faultvfs"
 )
 
@@ -27,9 +26,7 @@ func TestDB_tempDirectory(t *testing.T) {
 		path   string
 	}
 	var instances []instance
-	// Appending the whole suffix to the longer cache's name would
-	// exceed the file system's 255-byte limit.
-	for _, cache := range []string{"a", strings.Repeat("x", 220)} {
+	for _, cache := range []string{"a", "b"} {
 		w := newWorld(t)
 		dir, err := filepath.EvalSymlinks(w.dir)
 		is.NotError(t, err)
@@ -97,39 +94,26 @@ func TestDB_tempDirectory(t *testing.T) {
 
 func TestOpen_tempFiles(t *testing.T) {
 	w := newWorld(t)
-	const suffix = "0123456789abcdef0123456789abcdef"
-	const prefix = "a.db-s4ql-temp-"
-	left := filepath.Join(w.dir, prefix+suffix)
-	is.NotError(t, os.WriteFile(left, nil, 0600))
-	for _, name := range []string{"b.db-s4ql-temp-" + suffix, prefix + "notes", prefix + suffix + ".txt", prefix + strings.Repeat("x", 32)} {
-		is.NotError(t, os.WriteFile(filepath.Join(w.dir, name), nil, 0600))
-	}
-	keep := filepath.Join(w.dir, prefix+strings.Repeat("a", 32))
-	is.NotError(t, os.WriteFile(keep, []byte("mine"), 0600))
-	link := filepath.Join(w.dir, prefix+strings.Repeat("b", 32))
-	is.NotError(t, os.Symlink(keep, link))
-	subdir := filepath.Join(w.dir, prefix+strings.Repeat("c", 32))
-	is.NotError(t, os.Mkdir(subdir, 0700))
-	// Stand in for a live spill between creation and unlink. A second
-	// instance opening this same cache must leave it alone.
-	dir, err := os.Open(w.dir)
+	path := filepath.Join(w.dir, "a.db")
+	d := w.serve(t, "a", core.Options{Identity: "one"})
+	is.NotError(t, d.Close(t.Context()))
+
+	// Leave an actual spill behind between creation and unlink.
+	c, err := sqlite.Open(path)
 	is.NotError(t, err)
-	defer func() { is.NotError(t, dir.Close()) }()
-	is.NotError(t, syscall.Flock(int(dir.Fd()), syscall.LOCK_SH))
-	d := w.serve(t, "a", core.Options{})
+	left, err := faultvfs.Spill(c, false)
+	is.NotError(t, c.Close())
+	is.True(t, err != nil)
+	is.True(t, left != "")
+
+	// A rejected cache must be left alone, including its temporary files.
+	_, err = core.Open(t.Context(), w.host, w.client(), path, "db", core.Options{Identity: "two"})
+	is.Error(t, core.ErrCacheDatabase, err)
 	_, err = os.Lstat(left)
 	is.NotError(t, err)
-	is.NotError(t, syscall.Flock(int(dir.Fd()), syscall.LOCK_UN))
-	is.NotError(t, d.Close(t.Context()))
-	// The process died before the unlink. The next open finds the file.
-	d = w.serve(t, "a", core.Options{})
-	is.NotError(t, d.Close(t.Context()))
+
+	d = w.open(t, "a", core.Options{Identity: "one"})
 	_, err = os.Lstat(left)
 	is.Error(t, os.ErrNotExist, err)
-	files, err := os.ReadDir(w.dir)
-	is.NotError(t, err)
-	is.Equal(t, 8, len(files), fmt.Sprint(files))
-	got, err := os.ReadFile(keep)
-	is.NotError(t, err)
-	is.Equal(t, "mine", string(got))
+	is.NotError(t, d.Close(t.Context()))
 }

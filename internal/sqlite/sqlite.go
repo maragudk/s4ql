@@ -352,7 +352,6 @@ func open(path, vfs string, flags int) (*Conn, error) {
 		if len(base) > 255-len("-s4ql-temp-")-32 {
 			base = fmt.Sprintf("%x", sha256.Sum256([]byte(base)))
 		}
-		temp.dir = C.CString(dir)
 		temp.prefix = C.CString(dir + base + "-s4ql-temp-")
 	}
 	p := &progress{period: progressPeriod}

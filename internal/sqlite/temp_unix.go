@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 )
 
 // RemoveTempFiles left by a crash between creating and unlinking a
@@ -38,25 +37,15 @@ func (c *Conn) RemoveTempFiles() error {
 			if !ok || len(suffix) != 32 || strings.Trim(suffix, "0123456789abcdef") != "" {
 				continue
 			}
-			if err := removeTempFile(dir, name); err != nil {
+			if err := removeTempFile(filepath.Join(dir.Name(), name), os.Remove); err != nil {
 				return err
 			}
 		}
 	}
 }
 
-// Serialize the check and unlink with the VFS's create and unlink, also
-// across processes. While a spill is opening, leave the file alone. Any
-// leftover still there on the next startup will be checked again.
-func removeTempFile(dir *os.File, name string) error {
-	if err := syscall.Flock(int(dir.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil
-		}
-		return err
-	}
-	defer func() { _ = syscall.Flock(int(dir.Fd()), syscall.LOCK_UN) }()
-	path := filepath.Join(dir.Name(), name)
+// A spill or another sweep may unlink the file before either system call.
+func removeTempFile(path string, remove func(string) error) error {
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -65,7 +54,9 @@ func removeTempFile(dir *os.File, name string) error {
 		return err
 	}
 	if info.Mode().IsRegular() && info.Size() == 0 {
-		return os.Remove(path)
+		if err := remove(path); !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 	}
 	return nil
 }

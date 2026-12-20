@@ -424,6 +424,16 @@ type VFS struct {
 
 // New VFS, registered. Nothing fails until [VFS.Fail] arms a fault. [VFS.Close] frees it.
 func New() (*VFS, error) {
+	return newVFS(true)
+}
+
+// NewWithoutOptionalMethods omits xDelete, xCurrentTime,
+// and xGetLastError. It still supplies xCurrentTimeInt64.
+func NewWithoutOptionalMethods() (*VFS, error) {
+	return newVFS(false)
+}
+
+func newVFS(optionalMethods bool) (*VFS, error) {
 	base := sqlite.FindVFS("")
 	if base == nil {
 		return nil, errors.New("faultvfs: SQLite has no default VFS")
@@ -434,6 +444,11 @@ func New() (*VFS, error) {
 	v := C.s4ql_fault_new((*C.sqlite3_vfs)(base))
 	if v == nil {
 		return nil, errors.New("faultvfs: out of memory")
+	}
+	if !optionalMethods {
+		v.base.xDelete = nil
+		v.base.xCurrentTime = nil
+		v.base.xGetLastError = nil
 	}
 	if err := sqlite.RegisterVFS(unsafe.Pointer(&v.base)); err != nil {
 		C.s4ql_fault_free(v)
