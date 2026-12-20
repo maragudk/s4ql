@@ -915,7 +915,7 @@ Not supported, each at its first token unless the list says otherwise: `value be
 
 ### Aggregates
 
-A SELECT from one table can compute aggregates in its select list and HAVING.
+A SELECT from one table can compute aggregates in its select list, HAVING, and ORDER BY.
 
 ```
 SELECT g, sum(i) AS total FROM t WHERE k > ?
@@ -925,7 +925,9 @@ GROUP BY g HAVING count(*) > ? AND g IS NOT NULL ORDER BY total DESC, g LIMIT ?
 - `Select.GroupBy` holds one or more distinct column names in text order. The select list may combine those columns with aggregates, as in `g + sum(g)`, or name just a grouping column. `Select.HasAggregate()` checks only the select list, so `select g from t group by g` groups rows even though the method returns false.
 - `Select.Having` holds comparisons, tests for NULL, and IN or NOT IN lists joined by AND. Each condition is a value expression as in the select list. One can use an aggregate absent from the result, as in the example above. Parameters follow those of WHERE and precede those of ORDER BY and LIMIT.
 - Every column outside an aggregate in the select list, HAVING, or ORDER BY must appear in GROUP BY. GROUP BY and HAVING name table columns. The engine refuses references to result aliases there. ORDER BY may name a grouping column or its alias. With LIMIT the engine requires every grouping column in ORDER BY.
-- A query can order by an aggregate even when the select list omits it. In the example, `order by sum(i) desc, g` and `order by total desc, g` give the same order. The first uses `OrderColumn.Expression` for the sum. The second sets `OrderColumn.Result` to 2. A [scalar subquery](#subqueries) needs both GROUP BY and LIMIT to order by an aggregate.
+- A query can order by an aggregate even when the select list omits it. In the example, `order by sum(i) desc, g` and `order by total desc, g` give the same order. Both set `OrderColumn.Result` to 2. The first also keeps the sum in `OrderColumn.Expression`. A [scalar subquery](#subqueries) needs both GROUP BY and LIMIT to order by an aggregate.
+- For an aggregate sort expression, `OrderColumn.Result` gives the number of the last matching result column, starting at one, or zero if none matches. With `max(v) as x, max(v) as y`, the key `max(v)` selects `y`. An alias still selects the first column with that name.
+- After `Expression.Equal` checks structure and values, `sameSortLiterals` compares the exact tokens of reals, blobs, and large integers. Thus `1.0` and `1.00` differ, as do `x'af'` and `X'AF'`. Decimal integer tokens up to 2147483647 match by value, so `01` matches `1`. A leading minus counts separately, so `-0` differs from `0`. For `strftime`, the pass also checks the optional time argument. Omitting it, writing `'now'`, and writing `'NOW'` give three distinct sort expressions.
 - Without GROUP BY, HAVING filters the single group of an aggregate select. The engine gives SQLite's `HAVING clause on a non-aggregate query` when the select list has no aggregate.
 - The pass accepts `count(*)`, `count(x)`, `min(x)`, `max(x)`, `sum(x)`, and `avg(x)`. The names may be bare or in double quotes, in any ASCII case, with spaces or comments between tokens. Each call is an `ExprAggregate`. Its `Aggregate` is `AggCountStar`, `AggCount`, `AggMin`, `AggMax`, `AggSum`, or `AggAvg`. Its `Name` holds the name as written. The height of `count(*)` is 1. Each other call holds one argument in `Operands` and adds 1 to its height. The parentheses count toward the limit of 100.
 - An argument can be any operand of a comparison in the select list. `count(x)`, `min(x)`, and `max(x)` take every class. The engine checks the argument of `sum(x)` and `avg(x)` when it binds the statement. It accepts integers, reals, and NULL and refuses text and blobs.
