@@ -158,3 +158,21 @@ func TestReadSpoolEviction(t *testing.T) {
 		is.Equal(t, int64(2), usage.Rows)
 	}
 }
+
+func TestReadSpoolCandidateErrors(t *testing.T) {
+	d := newWorld(t).serve(t, "a", core.Options{})
+	s, err := d.NewReadSpool(t.Context(), []bool{false}, nil)
+	is.NotError(t, err)
+	defer func() { is.NotError(t, s.Close(t.Context())) }()
+	_, err = s.Candidate(t.Context(), row(1, 2), 1)
+	is.Error(t, core.ErrInvalid, err)
+	_, err = s.Candidate(t.Context(), row(1), 0)
+	is.Error(t, core.ErrInvalid, err)
+	is.NotError(t, s.Close(t.Context()))
+	_, err = s.Candidate(t.Context(), row(1), 1)
+	is.Error(t, core.ErrInvalid, err)
+	is.NotError(t, d.Err())
+	is.NotError(t, d.Close(t.Context()))
+	_, err = s.Candidate(t.Context(), row(1), 1)
+	is.Error(t, core.ErrStopped, err)
+}

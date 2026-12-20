@@ -185,6 +185,12 @@ func (s *ReadSpool) checkSize(ctx context.Context, n int64) error {
 // Candidate makes room for key among the first n rows seen so far,
 // evicting the last row if necessary. Call [ReadSpool.Put] only on true.
 func (s *ReadSpool) Candidate(ctx context.Context, key []*s4qlpb.Value, n int64) (bool, error) {
+	if err := s.d.Err(); err != nil {
+		return false, err
+	}
+	if n <= 0 || len(key) != s.keys || s.put == nil {
+		return false, invalidf("invalid read spool candidate")
+	}
 	if s.rows < n {
 		return true, nil
 	}
