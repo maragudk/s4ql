@@ -89,6 +89,13 @@ func TestOpen(t *testing.T) {
 }
 
 func TestOpenVFS(t *testing.T) {
+	t.Run("should keep the VFS available to attach and vacuum", func(t *testing.T) {
+		c := open(t, filepath.Join(t.TempDir(), "cache.db"))
+		is.NotError(t, c.Exec("attach ':memory:' as other"))
+		is.NotError(t, c.Exec("detach other"))
+		is.NotError(t, c.Exec("vacuum"))
+	})
+
 	t.Run("should open a database file through the default VFS for an empty name, and through a VFS by its name", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "test.db")
 		c, err := sqlite.OpenVFS(path, "")

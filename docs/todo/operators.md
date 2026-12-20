@@ -10,9 +10,11 @@ What is agreed and not built about the operators of the engine that sort, group,
 
 Markus agreed on 2026-12-20 that a read may write temporary files, that they belong in the cache's directory, and that a read's spool has a limit. See [the research on spooling reads](../research/spooling-reads-2026-12-20.md).
 
+- **Agreed with Markus on 2026-12-20 and built. A read may write temporary files, and every temporary file lives in the cache's directory.** Even a sort that spills needs no writable system temporary directory. The [cgo binding](../../internal/sqlite/README.md#layout) gives each cache connection its own VFS. On Unix, after setting up the cache, `Open` removes empty temporary files left by a crash without locking the directory.
+
 - **Built for `order by` an aggregate.** The engine computes the groups in Go. Each group that passes `having` contributes one row to a [private SQLite file](../../internal/core/README.md#a-read-spool) beside the cache, even in a read-only transaction. The engine can read the groups back in result order without holding them all in Go memory. See [step 6 of aggregates](aggregates.md#step-6).
 - **All read spools of a statement share one limit.** `s4ql.Options.SpoolLimit` counts bytes supplied to those spools, including the keys and row numbers. Closing a scalar subquery's spool leaves its bytes in the count. Zero selects the default of 1 GiB. Exceeding it fails just the statement with `s4ql.ErrSpoolLimit`. The file can take more space because SQLite adds page overhead and a `limit` can require a second copy of the leading keys. A real disk failure, including a full disk, stops the instance.
-- **SQLite's own sorter.** An ordered scan that no index delivers can spill to a temporary file too. Moving those files to the cache's directory is a separate change. The spool limit leaves them unbounded.
+- **SQLite's own sorter.** An ordered scan that no index delivers can spill to a temporary file too. The spool limit leaves them unbounded.
 
 ## Open
 
