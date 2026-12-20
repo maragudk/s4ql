@@ -145,6 +145,7 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 				return fmt.Sprintf("%q with the arguments %#v: the engine gives %v (%v), and the rules %q", c.Src, args, a, a.message, refusals)
 			}
 		}
+		stmttest.GroupRefusal(c.Src, p.count)
 		p.y.excused(excusedListedRefusal)
 		return ""
 	}
@@ -626,7 +627,7 @@ func (p *pair) subqueryOutcomes(c stmttest.Call, s stmt.Statement, j int, q stmt
 			}
 		}
 		if len(q.GroupBy) > 0 {
-			return p.groupedScalar(s, j, q, args, other)
+			return p.groupedScalar(c.Src, s, j, q, args, other)
 		}
 		if q.HasAggregate() {
 			return p.aggregateSubqueryOutcome(c, j, q, args, other)

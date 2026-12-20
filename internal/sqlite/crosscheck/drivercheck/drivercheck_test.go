@@ -830,6 +830,9 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 		count(fmt.Sprintf("several statements through %v %v", got.call, kind(got)))
 	}
 	s, _ := stmt.Check(src)
+	if got.notSupported() {
+		stmttest.GroupRefusal(src, count)
+	}
 	if s == nil {
 		if got.notSupported() {
 			if strings.Contains(got.err, ": second aggregate in WHERE") {

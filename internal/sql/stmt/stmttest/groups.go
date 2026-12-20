@@ -8,6 +8,7 @@ import (
 
 	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/token"
 )
 
 // batchRows keeps the six inputs whose integer sum overflows in primary
@@ -218,7 +219,9 @@ func groupSequence(r Rand) []Call {
 		}
 		add(outer + " where d = (select max(d) from detail group by d order by d desc limit 1)")
 	}
-	return append(calls, queries...)
+	calls = append(calls, queries...)
+	calls = append(calls, batch)
+	return append(calls, spoolSequence(r, len(rows))...)
 }
 
 // groupOrder puts the explicit order first, then the remaining grouping
@@ -247,20 +250,54 @@ func deliversGroups(cols []TableColumn, q *stmt.Select, key []int, desc []bool) 
 
 // GroupPlan describes a grouped scan before the direction draw.
 type GroupPlan struct {
-	Covering   bool
-	Access     Access
-	By         []IndexKeyColumn
-	Key        []IndexKeyColumn
-	Explicit   int
-	HasPrimary bool
-	AtMostOne  bool
+	Covering         bool
+	Access           Access
+	By               []IndexKeyColumn
+	Key              []IndexKeyColumn
+	Explicit         int
+	HasPrimary       bool
+	AtMostOne        bool
+	Computed, Ranked bool
+}
+
+// OmitsGroup reports whether any grouping term needs a direction from the draw.
+func OmitsGroup(q *stmt.Select) bool {
+	for i := range q.GroupBy {
+		if !slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool { return o.Group == i+1 }) {
+			return true
+		}
+	}
+	return false
+}
+
+// ScalarGroups returns the grouped scalar with its ignored ORDER BY
+// removed from both the plan and the SQL span.
+func ScalarGroups(src string, q stmt.Select) stmt.Select {
+	if !q.Limited() && len(q.OrderBy) > 0 {
+		for _, t := range token.Tokens(src[q.Span.Start:q.Span.End]) {
+			if t.Kind == token.Order {
+				q.Span.End = q.Span.Start + t.Offset
+				break
+			}
+		}
+		q.OrderBy = nil
+	}
+	return q
 }
 
 // PlanGroups chooses the physical access or fits a forced scan to the grouping
 // terms. For scalar queries without LIMIT, omit ORDER BY.
 func PlanGroups(q *stmt.Select, args []any, cols []TableColumn, ix []TableIndex, forced *Access, sort bool) (GroupPlan, error) {
-	scan := &stmt.Select{Table: q.Table, Where: q.Where, GroupBy: q.GroupBy, OrderBy: AccessOrder(q), Limit: q.Limit}
-	if sort {
+	computed := slices.ContainsFunc(q.GroupBy, func(e stmt.Expression) bool { return e.Kind != stmt.ExprColumn })
+	scan := &stmt.Select{Table: q.Table, Where: q.Where, GroupBy: q.GroupBy, Limit: q.Limit}
+	for _, o := range q.OrderBy {
+		if o.Group > 0 {
+			scan.OrderBy = append(scan.OrderBy, stmt.OrderColumn{Name: q.GroupBy[o.Group-1].Column, Descending: o.Descending})
+		}
+	}
+	grouped := *scan
+	explicit := len(grouped.OrderBy)
+	if sort || computed {
 		scan.OrderBy = nil
 		scan.GroupBy = nil
 		scan.Limit = stmt.Term{}
@@ -276,9 +313,25 @@ func PlanGroups(q *stmt.Select, args []any, cols []TableColumn, ix []TableIndex,
 	if !ok {
 		return GroupPlan{}, fmt.Errorf("no key for %v", a)
 	}
-	p := GroupPlan{Key: key, Covering: len(key) == len(cols), Explicit: len(q.OrderBy)}
+	p := GroupPlan{Key: key, Covering: len(key) == len(cols), Explicit: explicit, Computed: computed, Ranked: explicit != len(q.OrderBy)}
+	if computed {
+		p.Access = a
+		// By indexes grouping terms here, since an expression need not
+		// correspond to a column of the input.
+		for _, o := range q.OrderBy {
+			if o.Group > 0 {
+				p.By = append(p.By, IndexKeyColumn{Position: o.Group - 1, Descending: o.Descending})
+			}
+		}
+		for i := range q.GroupBy {
+			if !slices.ContainsFunc(p.By, func(b IndexKeyColumn) bool { return i == b.Position }) {
+				p.By = append(p.By, IndexKeyColumn{Position: i})
+			}
+		}
+		return p, nil
+	}
 	delivered := !sort
-	for i, o := range groupOrder(q) {
+	for i, o := range groupOrder(&grouped) {
 		pos := ColumnOf(cols, o.Name)
 		if pos < 0 {
 			return GroupPlan{}, fmt.Errorf("unknown group term %v", o.Name)
@@ -307,8 +360,8 @@ func PlanGroups(q *stmt.Select, args []any, cols []TableColumn, ix []TableIndex,
 	return p, nil
 }
 
-// GroupRow is the SQLite query for one passing group, including the
-// forward input order of every aggregate. Args bind the values in SQL.
+// GroupRow holds a SQLite query for one streamed group or the entire
+// sorted result. Args bind the values in SQL.
 type GroupRow struct {
 	SQL  string
 	Args []any
@@ -316,11 +369,16 @@ type GroupRow struct {
 
 // GroupResult describes the rows before the first error or the limit.
 type GroupResult struct {
-	Rows                                     []GroupRow
+	Queries                                  []GroupRow
+	Rows                                     int
+	KeyFailure                               int
 	Failure                                  *Failure
 	Groups                                   int
 	Null, SharedNull, Many, Saved, Cut, Tied bool
+	Zeros, Sensitive, Winner, Formatted      bool
 	NullHaving, CasePair                     bool
+	Filtered, EarlyRejected, Rejected        bool
+	Decides                                  []bool
 }
 
 type groupQuery func(string, []any) ([]string, error)
@@ -346,9 +404,18 @@ func groupTest(e stmt.Expression, args []any, from string, bound []any, query gr
 	return n == -1, n == -2, nil, err
 }
 
-// GroupLimitZero records a checked empty result only if the skipped
-// constant HAVING would have failed before the scan.
+// GroupLimitZero checks for a skipped grouping key or constant HAVING
+// that would have failed without the zero limit.
 func GroupLimitZero(q *stmt.Select, args []any, query groupQuery, count func(string)) error {
+	if len(q.GroupBy) > 0 && slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool { return o.Group == 0 }) {
+		var r GroupResult
+		if err := r.checkGroupKeys(q, args, Quote(q.Table.Value), query); err != nil {
+			return err
+		}
+		if r.KeyFailure != 0 {
+			count("groups: aggregate LIMIT 0")
+		}
+	}
 	if len(q.GroupBy) == 0 || len(q.Having) != 1 {
 		return nil
 	}
@@ -375,17 +442,20 @@ func termsSQL(cols []TableColumn, by []IndexKeyColumn, reverseFrom int) string {
 	return strings.Join(terms, ", ")
 }
 
-// Groups checks the generated grouping forms. SQLite ranks the groups by
-// the drawn order. Read one rank at a time so an error in a later group
-// cannot hide earlier output or escape a LIMIT. LIMIT -1 prevents SQLite
-// from flattening the ordered input, including for min and max.
-func (p GroupPlan) Groups(q *stmt.Select, args []any, cols []TableColumn, backward bool, maxRows int, query groupQuery) (GroupResult, error) {
+// Groups checks computed keys and aggregate sorts as one ordered query.
+// For streamed column groups SQLite ranks the groups by the drawn order.
+// Read one rank at a time so an error in a later group cannot hide earlier
+// output or escape a LIMIT.
+func (p GroupPlan) Groups(src string, q *stmt.Select, args []any, cols []TableColumn, backward bool, maxRows int, query groupQuery) (GroupResult, error) {
 	var result GroupResult
 	if q.Limited() {
 		maxRows = min(maxRows, int(BoundValue(q.Limit, args).(int64)))
 	}
 	if maxRows == 0 {
 		return result, nil
+	}
+	if p.Computed || p.Ranked {
+		return p.spool(src, q, args, cols, backward, maxRows, query)
 	}
 	var early, late []stmt.Expression
 	discarded := false
@@ -513,8 +583,9 @@ func (p GroupPlan) Groups(q *stmt.Select, args []any, cols []TableColumn, backwa
 		if !q.HasAggregate() {
 			input += " limit 1"
 		}
-		result.Rows = append(result.Rows, GroupRow{SQL: list + input, Args: slices.Concat(values, bound)})
-		if len(result.Rows) == maxRows {
+		result.Rows++
+		result.Queries = append(result.Queries, GroupRow{SQL: list + input, Args: slices.Concat(values, bound)})
+		if result.Rows == maxRows {
 			result.Cut = i+1 < len(sizes) && len(q.Having) == 0
 			break
 		}
@@ -535,9 +606,13 @@ func GroupCardinalityError(s stmt.Statement, j int) Failure {
 // match must follow a failed forward comparison or a known direction.
 func (p GroupPlan) GroupKinds(q *stmt.Select, r GroupResult, back, wrote bool, count func(string)) {
 	add := func(kind string) { count("groups: " + kind) }
+	if p.Computed || p.Ranked {
+		p.spoolKinds(q, r, back, add)
+		return
+	}
 	if r.Failure != nil {
 		if r.Groups != 0 {
-			if len(r.Rows) == 0 {
+			if r.Rows == 0 {
 				add("error in first group")
 			} else {
 				add("error after earlier rows")
@@ -548,7 +623,7 @@ func (p GroupPlan) GroupKinds(q *stmt.Select, r GroupResult, back, wrote bool, c
 	if wrote {
 		add("after own writes")
 	}
-	switch len(r.Rows) {
+	switch r.Rows {
 	case 0:
 		add("no result")
 	case 1:
@@ -568,7 +643,7 @@ func (p GroupPlan) GroupKinds(q *stmt.Select, r GroupResult, back, wrote bool, c
 	if r.Groups > 0 && slices.ContainsFunc(q.Having, func(e stmt.Expression) bool { return e.Operator == stmt.OpNotIn }) {
 		add("HAVING NOT IN")
 	}
-	if len(r.Rows) > 0 {
+	if r.Rows > 0 {
 		if !q.HasAggregate() {
 			add("key only")
 		}
@@ -583,7 +658,7 @@ func (p GroupPlan) GroupKinds(q *stmt.Select, r GroupResult, back, wrote bool, c
 			}
 		}
 	}
-	if len(r.Rows) > 1 && slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool { return o.Result != 0 }) {
+	if r.Rows > 1 && slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool { return o.Result != 0 }) {
 		add("ORDER BY key alias")
 	}
 	if r.Null {
@@ -599,7 +674,7 @@ func (p GroupPlan) GroupKinds(q *stmt.Select, r GroupResult, back, wrote bool, c
 		add("LIMIT cuts groups")
 	}
 	if len(q.Having) > 0 && r.Groups > 0 && !q.Limited() {
-		switch len(r.Rows) {
+		switch r.Rows {
 		case 0:
 			add("HAVING keeps none")
 		case r.Groups:
@@ -608,7 +683,7 @@ func (p GroupPlan) GroupKinds(q *stmt.Select, r GroupResult, back, wrote bool, c
 			add("HAVING keeps some")
 		}
 	}
-	if len(r.Rows) < 2 || p.Explicit == len(p.By) {
+	if r.Rows < 2 || p.Explicit == len(p.By) {
 		return
 	}
 	direction := " forward"

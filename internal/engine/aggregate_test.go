@@ -733,6 +733,7 @@ func (p *pair) reachAggregate(c stmttest.Call, s stmt.Statement, got answer) {
 	p.t.Helper()
 	if s == nil {
 		if got.err == "not supported" {
+			stmttest.GroupRefusal(c.Src, p.count)
 			if strings.Contains(got.message, ": second aggregate in WHERE") {
 				p.count("count(*): refused for second aggregate in WHERE")
 			} else if stmttest.IsAggregateRefused(c.Src) {

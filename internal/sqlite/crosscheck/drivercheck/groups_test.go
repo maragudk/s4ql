@@ -42,24 +42,23 @@ func (groupLog) Handle(ctx context.Context, r slog.Record) error {
 	return nil
 }
 
-func (p *pair) groupedScalar(s stmt.Statement, j int, q stmt.Select, args []any, o runner) (stmt.Term, *stmttest.Failure, string, bool) {
+func (p *pair) groupedScalar(src string, s stmt.Statement, j int, q stmt.Select, args []any, o runner) (stmt.Term, *stmttest.Failure, string, bool) {
 	p.tb.Helper()
-	if !q.Limited() {
-		q.OrderBy = nil
-	}
+	q = stmttest.ScalarGroups(src, q)
 	cols, ix := p.tableOf(q.Table.Value, o)
 	plan, err := stmttest.PlanGroups(&q, args, cols, ix, nil, false)
 	is.NotError(p.tb, err)
-	result, err := plan.Groups(&q, args, cols, false, 2, p.walkQuery(o))
+	result, err := plan.Groups(src, &q, args, cols, false, 2, p.walkQuery(o))
 	is.NotError(p.tb, err)
 	if result.Failure != nil {
 		return stmt.Term{}, result.Failure, "final", false
 	}
-	switch len(result.Rows) {
+	switch result.Rows {
 	case 0:
 		return stmttest.LiteralTerm(nil), nil, "", true
 	case 1:
-		row := result.Rows[0]
+		plan.RankedScalarKind(s, q, result, p.y.reached)
+		row := result.Queries[0]
 		var v any
 		is.NotError(p.tb, o.QueryRowContext(p.tb.Context(), row.SQL, row.Args...).Scan(&v))
 		return stmttest.LiteralTerm(v), nil, "", false
@@ -87,16 +86,16 @@ func (p *pair) grouped(src string, c call, q *stmt.Select, args, raw []any, r ou
 		}
 		back = *r.direction == "backward"
 	}
-	result, err := plan.Groups(q, args, cols, back, maxRows, p.walkQuery(o))
+	result, err := plan.Groups(src, q, args, cols, back, maxRows, p.walkQuery(o))
 	is.NotError(p.tb, err, src)
 	var want outcome
-	for _, row := range result.Rows {
+	for _, row := range result.Queries {
 		got := run(p.tb, o, callQuery, row.SQL, [][]any{row.Args}, mattnText)
 		is.Equal(p.tb, "", got.failed, row.SQL)
-		is.Equal(p.tb, 1, len(got.rows), row.SQL)
 		want.rows = append(want.rows, got.rows...)
 		want.scans = append(want.scans, got.scans...)
 	}
+	is.Equal(p.tb, result.Rows, len(want.rows), src)
 	if f := result.Failure; f != nil {
 		_, at := stages(c)
 		failure := r
@@ -128,6 +127,13 @@ func TestPair_groups(t *testing.T) {
 				"select g,count(*) from t group by g having g not in (2,3)",
 				"select g,count(*) from t group by g",
 				"select g,count(*) from t group by g having 1 / min(v) > 0",
+				"select g,count(*) as n from t group by g order by n desc",
+				"select g+1 as a,count(*) from t group by g+1 order by a desc limit 1",
+				"select g+1,count(*) from t group by g+1 order by count(*)",
+				"select v*0.0,v*0.0,min(k) from t group by v*0.0",
+				"select count(*) from t group by 1/v",
+				"select k from t where k=(select max(k) from t group by g+1 order by count(*),g+1 limit 1)",
+				"select k from t where k=(select max(k) from t group by g+1 order by g+1)",
 				"select k from t where k=(select max(k) from t group by g)",
 				"select k from t where k=(select g from t group by g)",
 				"select g,count(*) from t where k=1 group by g",
@@ -140,7 +146,7 @@ func TestPair_groups(t *testing.T) {
 				}
 				s, err := stmt.Check(src)
 				is.NotError(t, err)
-				if q := s.(*stmt.Select); len(got.rows) > 1 && len(q.OrderBy) < len(q.GroupBy) {
+				if q := s.(*stmt.Select); len(got.rows) > 1 && stmttest.OmitsGroup(q) {
 					wrong := got
 					wrong.direction = new(map[string]string{"forward": "backward", "backward": "forward"}[*got.direction])
 					is.True(t, p.listedOutcome(src, c, s, nil, nil, wrong, p.o) != "", src)

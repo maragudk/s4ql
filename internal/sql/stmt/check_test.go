@@ -356,6 +356,17 @@ func TestCheck_grammar(t *testing.T) {
 
 // FuzzCheck checks the pass against SQLite on any text.
 func FuzzCheck(f *testing.F) {
+	// Seed the pass with both grouped openings and their refusals.
+	q, err := stmttest.NewSequence(stmttest.Aggregates.Seed(6))
+	if err != nil {
+		f.Fatal(err)
+	}
+	for range q.OpeningLen() {
+		c := q.Next()
+		if strings.Contains(c.Src, " group by ") {
+			f.Add(c.Src)
+		}
+	}
 	for i, sql := range corpusSQL() {
 		if i%25 == 0 {
 			f.Add(sql)

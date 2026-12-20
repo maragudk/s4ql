@@ -1248,6 +1248,11 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	fail := func(format string, args ...any) string {
 		return fmt.Sprintf("seed %v, after\n%v\n%v", seed, strings.Join(log, "\n"), fmt.Sprintf(format, args...))
 	}
+	// Include the full opening at the default length. Fuzz inputs
+	// and non-default replay lengths still control how many calls run.
+	if y != nil && atDefault("length") {
+		n = max(n, q.OpeningLen())
+	}
 	for range n {
 		if restarts && r.IntN(10) == 0 {
 			empty := r.IntN(2) == 0
@@ -4761,7 +4766,7 @@ func TestDifferential(t *testing.T) {
 		t.Fatal("no sequence ran: -sequences is 0, or below 10 under -short, the race detector, or the address sanitizer")
 	}
 	for _, name := range names {
-		t.Logf("%v, %v statements in each sequence: %v", name, *length, runs[name])
+		t.Logf("%v, %v statements or the full opening in each sequence: %v", name, *length, runs[name])
 		for kind, count := range runs[name] {
 			total[kind] += count
 		}

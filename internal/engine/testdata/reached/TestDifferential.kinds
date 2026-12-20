@@ -1234,6 +1234,8 @@
 41	reached: aggregates: min tied signed zeros
 41	reached: aggregates: max tied signed zeros
 50	reached: aggregates: expression over sum
+# On 2026-12-20 the spooled filters, order terms, and limits were recounted at one third
+# of the cases where SQLite confirms the condition, including ties on preceding terms.
 12	reached: groups: HAVING NOT IN
 189	reached: groups: HAVING keeps all
 47	reached: groups: HAVING keeps none
@@ -1242,10 +1244,26 @@
 15	reached: groups: LIMIT 0 skips failing HAVING
 46	reached: groups: LIMIT cuts groups
 26	reached: groups: NULL HAVING comparison
+24	reached: groups: NULL aggregate HAVING rejects a group
+156	reached: groups: NULL expression key
 298	reached: groups: NULL key
 13	reached: groups: ORDER BY key alias
+157	reached: groups: WHERE rejects an input
+35	reached: groups: aggregate HAVING before aggregate LIMIT
+80	reached: groups: aggregate HAVING on expression groups
+23	reached: groups: aggregate HAVING on ranked column groups
+103	reached: groups: aggregate HAVING rejects a group
+26	reached: groups: aggregate LIMIT 0
+43	reached: groups: aggregate LIMIT cuts groups
+28	reached: groups: aggregate and key order
+91	reached: groups: aggregate ascending
+80	reached: groups: aggregate descending
+133	reached: groups: aggregate order without LIMIT
+26	reached: groups: aggregate tie backward
+25	reached: groups: aggregate tie forward
 11	reached: groups: ascending index backward
 13	reached: groups: ascending index forward
+26	reached: groups: both signs of zero
 15	reached: groups: composite index backward
 20	reached: groups: composite index forward
 10	reached: groups: covering index backward
@@ -1255,12 +1273,37 @@
 25	reached: groups: enumerate prefixes
 58	reached: groups: error after earlier rows
 23	reached: groups: error in first group
+53	reached: groups: expression HAVING
+19	reached: groups: expression HAVING prevents overflow
+74	reached: groups: expression beside column
+120	reached: groups: expression ordered by aggregate
+14	reached: groups: expression partial order
+72	reached: groups: expression total order
+37	reached: groups: expression unordered
+26	reached: groups: extremum chooses representative
+26	reached: groups: first input key error
 12	reached: groups: index with primary key backward
 11	reached: groups: index with primary key forward
+31	reached: groups: key IN
+34	reached: groups: key NULL test
 13	reached: groups: key and aggregate expression
+166	reached: groups: key arithmetic
+33	reached: groups: key comparison
+34	reached: groups: key concatenation
+36	reached: groups: key hex
+33	reached: groups: key lower
 13	reached: groups: key only
+33	reached: groups: key strftime
+25	reached: groups: later input key error
 71	reached: groups: no result
+187	reached: groups: one expression
 95	reached: groups: one result
+68	reached: groups: order by aggregate
+78	reached: groups: order by aggregate alias
+26	reached: groups: order by aggregate expression
+23	reached: groups: order by expression alias
+50	reached: groups: order by expression key
+26	reached: groups: order-sensitive sum
 47	reached: groups: partial ORDER BY
 46	reached: groups: partial ORDER BY index backward
 45	reached: groups: partial ORDER BY index forward
@@ -1275,6 +1318,14 @@
 14	reached: groups: point miss
 12	reached: groups: primary key backward
 10	reached: groups: primary key forward
+16	reached: groups: ranked expression scalar in DELETE
+18	reached: groups: ranked expression scalar in SELECT
+14	reached: groups: ranked expression scalar in UPDATE
+26	reached: groups: refused alias
+33	reached: groups: refused bare column
+26	reached: groups: refused constant
+26	reached: groups: refused position
+26	reached: groups: refused randomblob
 26	reached: groups: result alias
 23	reached: groups: scalar in DELETE ErrSubqueryRows
 43	reached: groups: scalar in DELETE one group
@@ -1282,6 +1333,7 @@
 46	reached: groups: scalar in SELECT one group
 24	reached: groups: scalar in UPDATE ErrSubqueryRows
 46	reached: groups: scalar in UPDATE one group
+69	reached: groups: several expressions
 273	reached: groups: several results
 210	reached: groups: shared NULL key
 23	reached: groups: sort backward
