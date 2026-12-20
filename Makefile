@@ -237,23 +237,50 @@ test: test-changes
 test-changes:
 	sh .github/scripts/changes_test.sh
 
-# test-engine-race splits TestSimulation_plantedBugs by index with internal/testshard,
-# as asan-test does. Only that test gets S4QL_TEST_SHARD. The first shard runs all
-# other tests whole, including the fuzz seeds that also read S4QL_TEST_SHARD.
+# test-engine-race runs the i-th of n shards of the tests of ENGINE under the race detector, with
+# RACESHARD=i/n. Each shard runs its share of the subtests of TestSimulation_plantedBugs, which
+# internal/testshard gives out by index with S4QL_TEST_SHARD=i/n. The other tests run whole and
+# without S4QL_TEST_SHARD, so that every seed of the fuzz tests that read it runs: the k-th group
+# of RACEGROUPS, test names joined by |, runs in shard k+1, and every test in no group runs in the
+# first. So n is 1, which runs every test, or one more than the number of groups; anything else
+# fails. A name in RACEGROUPS that the package does not have fails, and so does a name given twice,
+# so that a stale name can neither run nothing nor leave a test out of the first shard. The groups
+# were chosen by the times of the tests under the race detector on 2026-12-20, so that each shard
+# takes about as long: see docs/todo/ci.md. A heavy new test may need to move into a group.
 ENGINE ?= ./internal/engine
 RACESHARD ?= 1/1
+RACEGROUPS ?= \
+	FuzzSQL_core|TestSimulation|TestDifferential_plantedBugs|TestEngine_paths|FuzzTypes|TestConn_differential|FuzzSQL|TestPair_orderBy \
+	FuzzTypes_core|TestDifferential|TestEngine_selectList|TestHegel_series|FuzzChanges_core|TestEngine_update|FuzzWhere_core|TestEngine_orderBy_paths|TestEngine_valueFirst|TestEngine_where|TestEngine_indexes|TestEngine_namesOfTheCore
 .PHONY: test-engine-race
 test-engine-race:
-	shard='$(RACESHARD)'; \
-	[ -n "$$shard" ] || { echo "test-engine-race: RACESHARD is empty" >&2; exit 1; }; \
+	shard='$(RACESHARD)'; i=$${shard%/*}; n=$${shard#*/}; \
+	{ echo "$$shard" | grep -Eq '^[1-9][0-9]*/[1-9][0-9]*$$' && [ "$$i" -le "$$n" ]; } || \
+		{ echo "test-engine-race: RACESHARD is i/n with 1 <= i <= n, such as 2/3, not $$shard" >&2; exit 1; }; \
+	groups='$(RACEGROUPS)'; set -- $$groups; \
+	[ "$$n" = 1 ] || [ "$$n" = $$(($$# + 1)) ] || \
+		{ echo "test-engine-race: RACESHARD needs n = 1, or n = $$(($$# + 1)) for the $$# groups of RACEGROUPS, not $$shard" >&2; exit 1; }; \
 	test='go test -race -shuffle on -timeout 20m'; \
-	bugs='^TestSimulation_plantedBugs$$'; \
-	out=$$(S4QL_TEST_SHARD=$$shard $$test -run "$$bugs" "$(ENGINE)"); status=$$?; \
-	printf '%s\n' "$$out"; \
-	[ "$$status" = 0 ] || exit 1; \
-	case "$$out" in *'[no tests to run]'*|*'[no test files]'*) echo "test-engine-race: no test matches $$bugs" >&2; exit 1 ;; esac; \
-	if [ "$${shard%/*}" = 1 ]; then \
-		S4QL_TEST_SHARD= $$test -skip "$$bugs" "$(ENGINE)"; \
+	bugs=TestSimulation_plantedBugs; \
+	tests=$$(go test -race -list . "$(ENGINE)") || { echo "test-engine-race: cannot list the tests of $(ENGINE)" >&2; exit 1; }; \
+	names=$$(echo $$groups | tr ' |' '\n\n'); \
+	for name in $$bugs $$names; do \
+		echo "$$tests" | grep -qx "$$name" || { echo "test-engine-race: $(ENGINE) has no test $$name" >&2; exit 1; }; \
+	done; \
+	twice=$$(printf '%s\n' $$bugs $$names | sort | uniq -d); \
+	[ -z "$$twice" ] || { echo "test-engine-race: given twice in RACEGROUPS, or also sharded:" $$twice >&2; exit 1; }; \
+	echo "test-engine-race: shard $$shard: $$bugs, with S4QL_TEST_SHARD=$$shard"; \
+	S4QL_TEST_SHARD=$$shard $$test -run "^$$bugs\$$" "$(ENGINE)" || exit 1; \
+	if [ "$$n" = 1 ]; then \
+		echo "test-engine-race: shard $$shard: every other test, whole"; \
+		S4QL_TEST_SHARD= $$test -skip "^$$bugs\$$" "$(ENGINE)"; \
+	elif [ "$$i" = 1 ]; then \
+		echo "test-engine-race: shard $$shard: every test in no group of RACEGROUPS, whole"; \
+		S4QL_TEST_SHARD= $$test -skip "^($$bugs|$$(echo $$groups | tr ' ' '|'))\$$" "$(ENGINE)"; \
+	else \
+		eval "group=\$${$$((i - 1))}"; \
+		echo "test-engine-race: shard $$shard: $$group, whole"; \
+		S4QL_TEST_SHARD= $$test -run "^($$group)\$$" "$(ENGINE)"; \
 	fi
 
 # test-s3 runs the tests of S3PKGS, the packages that hold the tests against a real bucket, under the
