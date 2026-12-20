@@ -472,7 +472,13 @@ func (g *groupInputs) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.
 	for _, pos := range g.recordOnly {
 		record = append(record, row[pos])
 	}
-	if sorterLength(record, nil, nil, false, 0) > int64(g.limit) {
+	if size := sorterLength(record, nil, nil, false, 0); size > int64(g.limit) {
+		// SQLite checks the record limit only when it needs to grow
+		// the output register. Its 1,200-byte lookaside slots can
+		// hide an overrun of a small test limit, depending on reuse.
+		if size <= 1200 {
+			return &stmt.NotSupportedError{What: "grouping record over the length limit within SQLite lookaside", Offset: g.keys[0].Span.Start}
+		}
 		return tooBig()
 	}
 	key := make([]*s4qlpb.Value, len(g.order))

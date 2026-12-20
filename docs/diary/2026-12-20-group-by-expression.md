@@ -43,3 +43,51 @@ Check the grouping sort's payload and the ordering of errors across both spools.
 ### Future work
 
 The generated workload and permanent planted bugs follow separately.
+
+## Step 2: Check SQLite's choice of row and both sorter records
+
+**Author:** group-by-expression
+
+### Prompt Context
+
+**Verbatim prompt:** **Which value the group's key shows** when its rows differ in representation (1 and 1.0, 0.0 and -0.0) is what SQLite shows when it reads the rows in s4ql's order: find its rule, and give the same or refuse the cases where it cannot be had.
+
+**Interpretation:** Compare the representations as well as which rows group together.
+
+**Inferred intent:** Even results that differ by a single bit must agree with the oracle.
+
+### What I did
+
+I checked the engine against the pinned SQLite binding on 32,640 queries. The temporary test combined 16 grouping expressions, ten aggregates, seven orders, two HAVING variants, and applicable limits over full, primary, and descending secondary accesses in both directions. An ordered inner select gave SQLite the inputs of each access. I added driver tests in `/conn_test.go` for the shared budget, a transaction after its own inserts, and a temporary-file write failure.
+
+### Why
+
+An input spool and a result spool can be open at the same time. Exceeding their common budget leaves the transaction usable. A local I/O fault stops the instance.
+
+### What worked
+
+The final `go test -count=1 -overlay .group-by-expression/search.json -run '^(TestGroupSearch|TestWidths|TestGroupBench)$' -v ./internal/engine` matched all 32,640 queries. For 300,000 rows, `select v/100,sum(k) from t group by v/100 order by v/100` returned 3,000 groups in 909 ms. It spooled 8,385,344 logical bytes. HeapAlloc sampled every 5 ms rose from 5,470,112 to a high of 11,341,888 bytes, including the test's result collection.
+
+I ran `go test -count=1 -overlay .group-by-expression/$fault.json -run '^(TestEngine_groupExpression|TestGroupNumericKeys)' ./internal/engine` for seven temporary changes. TestEngine_groupExpressionOrder caught reversed arrival order, the last key in place of the first, the two signs of zero split, and a missing draw. TestGroupNumericKeys caught 1 and 1.0 split. TestEngine_groupExpressionErrors caught late HAVING and an error in a later key given after a row. None of the changes is in the tree.
+
+### What didn't work
+
+The first `go test -count=1 -run '^TestGroup(Probe|Search)$' -v ./internal/engine` got `real -0,20` instead of `real 0,20` with `order by n,a`. I corrected the choice of representative. The next comparison added the alias to a sort by the extremum, changing the sign in SQLite. Ordering ties by `+a` corrected the oracle.
+
+The Codex review found the missing parameter count. `go test -run '^TestEngine_groupExpressionParameters$' ./internal/engine` gave `wrong number of arguments`. The review also found the order of extrema, the two logical record widths, and the name lookup in a scalar without LIMIT. `go test -count=1 -run '^TestEngine_groupExpression(Record|Extremum|Parameters)$' ./internal/engine` got `real 0` for `real -0` and success for `18/18: string or blob too big`. `go test -count=1 -run '^TestEngine_groupExpression(Record|Errors)$' ./internal/engine` gave `1/1: no such column: a` instead of `1/1: no such column: b`. Each has a regression test.
+
+### What I learned
+
+SQLite can reuse a lookaside buffer when it builds a record. In the 80 width checks under a 1,000-byte limit, a 550-byte value and its lowercase copy fit the same buffer even though the record exceeds the limit. The engine refuses an oversized input record up to 1,200 bytes. This case requires a lowered internal test limit.
+
+### What was tricky
+
+The logical grouping record can count a column that the engine never has to store. The output record can count an ORDER BY key that the engine already has in order. Both checks are independent of the bytes charged to the spool budget.
+
+### What warrants review
+
+The Codex review covered the change before the fixes above. The other review families run separately. Compilation checked the browser build. Chromium is unavailable here.
+
+### Future work
+
+The generated grouping oracle still requires column keys. I replaced a now-supported example in its refusal list with a bare column outside the grouping expression. The generated workload and permanent planted bugs of step 6 remain open.

@@ -2957,6 +2957,10 @@ func TestEngine_groupExpression(t *testing.T) {
 				"select g/2+sum(k) from t group by g/2 having g/2+sum(k)>1 order by sum(k),g/2",
 				"select g/2,b,count(*) from t group by g/2,b order by b desc,g/2",
 				"select lower(v),count(*) from t group by LOWER(v) order by lower(v)",
+				"select v||'!',count(*) from t group by v||'!' order by v||'!'",
+				"select strftime(v,'now'),count(*) from t group by strftime(v,'now') order by strftime(v,'now')",
+				"select count(*) from t group by g/2,b order by b,g/2",
+				"select count(*) from t group by g/2,b order by b desc,count(*) desc,g/2",
 				"select g>1 as a,count(*) from t group by g>1 order by a",
 				"select g is null,count(*) from t group by g is null order by g is null",
 				"select g in (1,2),count(*) from t group by g in (1,2) order by g in (1,2)",
@@ -3102,6 +3106,17 @@ func TestEngine_groupExpressionExtremum(t *testing.T) {
 	}
 }
 
+func TestEngine_groupExpressionWide(t *testing.T) {
+	d := newDuo(t, 0, "create table t(k int primary key) strict, without rowid", "insert into t values(1)")
+	keys := make([]string, 1000)
+	for i := range keys {
+		keys[i] = fmt.Sprintf("k+%d", i)
+	}
+	const prefix = "select count(*) from t group by "
+	d.run(prefix + strings.Join(keys[:999], ",")).ok()
+	is.Equal(t, "not supported", d.i.query(prefix+strings.Join(keys, ",")).err)
+}
+
 func TestEngine_groupExpressionRecord(t *testing.T) {
 	d := newDuo(t, 1000, "create table t(k int primary key,v text) strict, without rowid")
 	d.run("insert into t values(1,?)", strings.Repeat("x", 900)).ok()
@@ -3120,4 +3135,8 @@ func TestEngine_groupExpressionRecord(t *testing.T) {
 			t.Errorf("%s: want %q got %q", q, want.err, got.err)
 		}
 	}
+	// SQLite can reuse a lookaside buffer to build a record larger
+	// than this test limit. A different allocator can give SQLITE_TOOBIG.
+	d.run("update t set v=?", strings.Repeat("x", 550)).ok()
+	is.Equal(t, "not supported", d.i.query("select lower(v) from t group by lower(v)").err)
 }
