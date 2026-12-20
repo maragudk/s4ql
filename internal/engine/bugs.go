@@ -394,6 +394,42 @@ type bugs struct {
 	groupScalarFirst bool
 	// groupScalarOutside reads grouped scalar subqueries outside a write transaction.
 	groupScalarOutside bool
+	// groupRankReverse reverses aggregate sort terms.
+	groupRankReverse bool
+	// groupRankNull sorts NULL aggregate keys above numbers.
+	groupRankNull bool
+	// groupRankSecond reads the second explicit sort term ascending.
+	groupRankSecond bool
+	// groupRankAlias uses the first result for an aggregate alias.
+	groupRankAlias bool
+	// groupRankTies leaves omitted terms forward when ranking groups.
+	groupRankTies bool
+	// groupRankDraw reverses explicit rank terms on a backward draw.
+	groupRankDraw bool
+	// groupRankLimitFirst limits groups before ranking them.
+	groupRankLimitFirst bool
+	// groupRankShort keeps one group too few under a ranked limit above one.
+	groupRankShort bool
+	// groupRankZero evaluates a failing grouping key under aggregate ORDER BY with LIMIT 0.
+	groupRankZero bool
+	// groupRankExpr sorts by the first aggregate instead of the full sort expression.
+	groupRankExpr bool
+	// groupSignedZero separates the signs of zero in grouping keys.
+	groupSignedZero bool
+	// groupLastKey shows the last input key instead of the first.
+	groupLastKey bool
+	// groupNoWinner keeps the first representative even after a new extremum.
+	groupNoWinner bool
+	// groupUnstable breaks ties in the input spool in reverse arrival order.
+	groupUnstable bool
+	// groupHavingIgnored drops aggregate HAVING on computed groups.
+	groupHavingIgnored bool
+	// groupKeyLate drains a partial input spool before reporting a key error.
+	groupKeyLate bool
+	// groupInputForward ignores the draw for omitted computed grouping terms.
+	groupInputForward bool
+	// groupRankLast takes the last ranked group in a scalar with LIMIT 1.
+	groupRankLast bool
 }
 
 // ofText reports whether a bug is planted that needs the text of several statements that

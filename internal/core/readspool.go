@@ -71,6 +71,11 @@ func (s *ReadSpool) setup(descending []bool) error {
 			return err
 		}
 	}
+	// The planted bug discards directions after the first term.
+	descending = slices.Clone(descending)
+	if s.d.bugs.spoolFirstDirection && len(descending) > 1 {
+		clear(descending[1:])
+	}
 	var cols, order, names, reverse []string
 	for i, desc := range descending {
 		// A WITHOUT ROWID key cannot hold NULL. A presence bit puts NULL
@@ -90,14 +95,18 @@ func (s *ReadSpool) setup(descending []bool) error {
 	}
 
 	cols = append(cols, "seq integer,body blob")
-	by := strings.Join(append(order, "seq"), ",")
+	seq := "seq"
+	if s.d.bugs.spoolReverseTies {
+		// The planted bug breaks full ties in reverse insertion order.
+		seq = "seq desc"
+	}
+	by := strings.Join(append(order, seq), ",")
 	if err := s.c.Exec("create table spool(" + strings.Join(cols, ",") + ",primary key(" + by + ")) strict, without rowid"); err != nil {
 		return err
 	}
 	// Compare with the last key in the same B-tree. A tie keeps the
 	// earlier row. Return the sizes of the evicted fields so the budget
 	// need not store another copy of a key or read its payload into Go.
-	descending = slices.Clone(descending)
 	s.prepareEviction = func() error {
 		var compare strings.Builder
 		sizes := []string{"length(body)"}
@@ -125,6 +134,10 @@ func (s *ReadSpool) setup(descending []bool) error {
 		last := strings.Join(append(reverse, "seq desc"), ",")
 		if len(reverse) > 31 {
 			last = strings.Join(reverse[:31], ",")
+		}
+		if s.d.bugs.spoolEvictBest {
+			// The planted bug selects the first retained row for eviction.
+			last = by
 		}
 		var err error
 		s.evict, err = s.c.Prepare("delete from spool where (" + fields + ")=(select " + fields + " from spool order by " + last + " limit 1) and " + compare.String() + " returning " + strings.Join(sizes, ","))

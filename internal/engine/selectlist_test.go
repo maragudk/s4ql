@@ -495,7 +495,16 @@ func (p *pair) listedOutcome(c stmttest.Call, s stmt.Statement, args []any, a an
 				return fmt.Sprintf("the engine computes %v for subquery %v, and by the rules it fails, %v", valueText(t, v), j+1, failures[0])
 			}
 			if values != nil && !slices.Contains(values, valueText(t, v)) {
-				return fmt.Sprintf("the engine computes %v for subquery %v, and the rules %v", valueText(t, v), j+1, values)
+				reason := fmt.Sprintf("the engine computes %v for subquery %v, and the rules %v", valueText(t, v), j+1, values)
+				if len(q.GroupBy) > 0 && q.Limited() && len(q.OrderBy) > 0 {
+					e := p.i.e
+					if other {
+						e = p.other.e
+					}
+					plan, cols := p.groupPlan(&q, args, e.ForcedPath())
+					reason += p.spoolDiagnostics(c.Src, &q, plan, cols, false, true, []string{valueText(t, v)}, values)
+				}
+				return reason
 			}
 			terms[j] = valueTerm(v)
 			continue

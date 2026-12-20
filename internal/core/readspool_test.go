@@ -103,6 +103,12 @@ func TestReadSpoolCandidates(t *testing.T) {
 					is.NotError(t, s.Put(t.Context(), key, row(v)))
 				}
 			}
+			// A full tie with the last retained key must leave its earlier row in place.
+			tie := make([]any, width)
+			tie[width-1] = 3
+			keep, err := s.Candidate(t.Context(), row(tie...), 2)
+			is.NotError(t, err)
+			is.True(t, !keep)
 			is.Equal(t, int64(2), s.Rows())
 			c, put, evict := s.Handles()
 			for i := range 2 {

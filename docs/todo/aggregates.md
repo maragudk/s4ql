@@ -153,8 +153,13 @@ All four checks require SQLite to discard at least one group and keep another un
 
 All four generated checks require both signs of zero in one group through SQL. A bound grouping term has one non-NULL type, so SQL cannot put integer `1` and real `1.0` in the same key position across rows. `TestGroupNumericKeys` checks that pair against SQLite at the operator boundary. If `CASE`, `coalesce`, or a typeless column makes the pair possible, add a required generated kind for it.
 
+#### Planted bugs (2026-12-20)
+
+The [engine simulation](../../internal/engine/README.md#results) checks 18 faults in ranking, computed groups, and scalar selection, and three in the core’s read spool. After a difference, the oracle checks which changes to the order, grouping, or filter explain the rows or scalar. A backward draw can affect the inputs or break ties between ranked groups. The checks distinguish those two decisions from reversing the explicit sort terms.
+
+In 1,000 seeds each, 162 found reversed ties in the read spool, 140 found lost directions after the first term, and 26 found eviction of the best candidate. Every detecting seed passed with its fault off. A ranked group’s key includes every grouping term. That leaves a full tie between candidates to `TestReadSpoolCandidates`, which checks that the earlier row survives.
+
 ## Open
 
-- **Planted bugs of step 6.** Add permanent planted bugs for computed grouping terms and ordering by an aggregate.
-
+- **Statement spool budget.** The generated batches fit within the default 1 GiB, so the simulation has no planted bug for this limit. It would need a small configured budget and a model of retained bytes across the statement’s spools, including the bytes released by eviction. `TestReadSpoolGrouping` gives two spools a shared budget of 40 bytes.
 - **Comparisons between values.** Should `where` allow a comparison in which neither side names a column of the outer statement? Today `where (select count(*) from u) > 0` is refused as `value compared with a value`.
