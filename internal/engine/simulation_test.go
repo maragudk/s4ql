@@ -4795,7 +4795,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			`rows ["null"] (""), and aggregate finalization requires s4ql: real result that is not finite in sum (`,
 			`rows ["null"] (""), and aggregate finalization requires s4ql: real result that is not finite in avg (`}},
 		// Drawing a backward scan direction for an aggregate query.
-		{"countBackward", hammerWorkload, "hammer", stmttest.Aggregates, []string{"the engine ran an aggregate query backward"}},
+		// In seed 20787 the first row overflows others - 264. A backward
+		// scan encounters others = 264 first, so division fails instead.
+		{"countBackward", hammerWorkload, "hammer", stmttest.Aggregates, []string{"the engine ran an aggregate query backward",
+			`gives evaluation error ("s4ql: division by zero in / (at offset N)"), and by the rules of order the first failure is s4ql: integer overflow in - (at offset N)`}},
 		// The bugs of count(x), min(x), max(x), expressions over aggregates, and aggregate scalar
 		// subqueries, on the profile aggregates in the hammer environment.
 		//

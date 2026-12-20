@@ -145,8 +145,14 @@ Built on 2026-12-20. In `select g, lower(name) as n, count(*) from t group by g,
 - **Record length.** SQLite can include more source columns in its grouping record than the input spool needs. A partial or reordered `order by` can also give SQLite a separate result record where the engine streams the groups. The [length checks](../../internal/engine/README.md#aggregates) account for both. Only bytes the spools retain count against `SpoolLimit`.
 - **Scalar record length.** SQLite adds `limit 1` to a scalar subquery and keeps its `order by`. Even without an explicit limit, the engine counts the source columns of those terms in the grouping record and the sequence number in a separate result record. With several plain columns in the same order in both clauses, SQLite can read the groups from an index in a different order and sort them again. If that optional record would exceed the length limit, the engine refuses the query. A required record that is too large gives `string or blob too big` and resets the change count of an update or delete to zero.
 
+#### Generated checks
+
+The [grouped workload](../../internal/sql/stmt/stmttest/README.md#grouped-queries) varies computed keys, orders groups by aggregates, and uses both in scalar subqueries of reads and writes. The oracle checks for errors in the keys in forward access order, then asks SQLite for the groups in the order of the draw.
+
+All four generated checks require both signs of zero in one group through SQL. A bound grouping term has one non-NULL type, so SQL cannot put integer `1` and real `1.0` in the same key position across rows. `TestGroupNumericKeys` checks that pair against SQLite at the operator boundary. If `CASE`, `coalesce`, or a typeless column makes the pair possible, add a required generated kind for it.
+
 ## Open
 
-- **Generated checks and planted bugs of step 6.** The grouping oracle still handles columns alone. Its refused queries now include `select g from batches group by g + 1`, which selects a bare column, in place of the supported `select count(*) from batches group by g + 1`. Cover computed grouping terms, including a group with both signs of zero, and ordering by an aggregate.
+- **Planted bugs of step 6.** Add permanent planted bugs for computed grouping terms and ordering by an aggregate.
 
 - **Comparisons between values.** Should `where` allow a comparison in which neither side names a column of the outer statement? Today `where (select count(*) from u) > 0` is refused as `value compared with a value`.

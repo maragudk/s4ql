@@ -883,11 +883,22 @@
 27	reached: groups: LIMIT 0 skips failing HAVING
 28	reached: groups: LIMIT cuts groups
 50	reached: groups: NULL HAVING comparison
+183	reached: groups: NULL expression key
 187	reached: groups: NULL key
 27	reached: groups: ORDER BY key alias
 57	reached: groups: after own writes
+118	reached: groups: aggregate HAVING on expression groups
+34	reached: groups: aggregate LIMIT 0
+79	reached: groups: aggregate LIMIT cuts groups
+131	reached: groups: aggregate and key order
+123	reached: groups: aggregate ascending
+139	reached: groups: aggregate descending
+176	reached: groups: aggregate order without LIMIT
+24	reached: groups: aggregate tie backward
+29	reached: groups: aggregate tie forward
 8	reached: groups: ascending index backward
 10	reached: groups: ascending index forward
+32	reached: groups: both signs of zero
 14	reached: groups: composite index backward
 11	reached: groups: composite index forward
 10	reached: groups: covering index backward
@@ -897,12 +908,37 @@
 13	reached: groups: enumerate prefixes
 29	reached: groups: error after earlier rows
 14	reached: groups: error in first group
+91	reached: groups: expression HAVING
+21	reached: groups: expression HAVING prevents overflow
+76	reached: groups: expression beside column
+173	reached: groups: expression ordered by aggregate
+13	reached: groups: expression partial order
+85	reached: groups: expression total order
+54	reached: groups: expression unordered
+32	reached: groups: extremum chooses representative
+21	reached: groups: first input key error
 6	reached: groups: index with primary key backward
 6	reached: groups: index with primary key forward
+37	reached: groups: key IN
+39	reached: groups: key NULL test
 27	reached: groups: key and aggregate expression
+219	reached: groups: key arithmetic
+39	reached: groups: key comparison
+41	reached: groups: key concatenation
+44	reached: groups: key hex
+38	reached: groups: key lower
 29	reached: groups: key only
+32	reached: groups: key strftime
+21	reached: groups: later input key error
 79	reached: groups: no result
+251	reached: groups: one expression
 81	reached: groups: one result
+121	reached: groups: order by aggregate
+109	reached: groups: order by aggregate alias
+31	reached: groups: order by aggregate expression
+54	reached: groups: order by expression alias
+89	reached: groups: order by expression key
+23	reached: groups: order-sensitive sum
 29	reached: groups: partial ORDER BY
 43	reached: groups: partial ORDER BY index backward
 46	reached: groups: partial ORDER BY index forward
@@ -917,6 +953,14 @@
 28	reached: groups: point miss
 7	reached: groups: primary key backward
 7	reached: groups: primary key forward
+12	reached: groups: ranked expression scalar in DELETE
+38	reached: groups: ranked expression scalar in SELECT
+12	reached: groups: ranked expression scalar in UPDATE
+30	reached: groups: refused alias
+43	reached: groups: refused bare column
+32	reached: groups: refused constant
+32	reached: groups: refused position
+34	reached: groups: refused randomblob
 56	reached: groups: result alias
 17	reached: groups: scalar in DELETE ErrSubqueryRows
 4	reached: groups: scalar in DELETE ErrSubqueryRows after own writes
@@ -930,6 +974,7 @@
 2	reached: groups: scalar in UPDATE ErrSubqueryRows after own writes
 17	reached: groups: scalar in UPDATE one group
 2	reached: groups: scalar in UPDATE one group after own writes
+82	reached: groups: several expressions
 184	reached: groups: several results
 191	reached: groups: shared NULL key
 21	reached: groups: sort backward

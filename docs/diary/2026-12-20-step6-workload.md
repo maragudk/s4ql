@@ -131,3 +131,47 @@ The Codex reviewer found that a NULL plain column could qualify a mixed key for 
 ### Future work
 
 Set the required floors from the recount and verify the temporary faults.
+
+## Step 4: Require the outcomes that differ under faults
+
+**Author:** step6-workload
+
+### Prompt Context
+
+**Verbatim prompt:** “Required kinds per check for each new form and each data condition above, in `testdata/reached`, with floors by the existing rule, so that a generator that stops reaching one fails the check.”
+
+**Interpretation:** Count a form after its answer matched. Derive each new minimum from the measured count.
+
+**Inferred intent:** A changed seed stream should leave a visible gap when a case disappears.
+
+### What I did
+
+I ran the four checks with `S4QL_RECOUNT=1` and set 45 floors in each .kinds file to one third of the new count, rounded down. For simulation I used the combined counts of the environments. I kept every existing required minimum.
+
+### Why
+
+The grouped opening now runs longer in the differential and transaction checks. The driver already ran every opening to the end. In the simulation the new calls replace some later unstructured statements. The pinned counts of refusals and other exact outcomes move with those calls.
+
+### What worked
+
+The least frequent new kind in the differential, transaction, simulation, and driver checks occurred 44, 46, 19, and 37 times respectively. Both signs of zero reached one group 79, 100, 38, and 98 times. In each of those results the key from the maximum and the key retained from the first input differed.
+
+### What didn't work
+
+A run of `S4QL_ENGINE_SIM_SEEDS=100 go test -count=1 -run '^TestSimulation$' -timeout 40m ./internal/engine/` started before the last counter was added and finished after the recount. It gave `default reaches "groups: extremum chooses representative" 0 times, and at least 5 were expected`. I restarted the nightly checks with the final counters.
+
+### What I learned
+
+The draw matters only if two surviving groups tie. A separate dense rank on just the explicit terms counts ties without changing the compared projection.
+
+### What was tricky
+
+In seed 7219 a new field at the front of the printed plan broke the existing diagnostic match for the transaction that creates the index falling. I kept the original fields first. In seed 20787 with countBackward, statement 281 gave division by zero after reading six rows. The clean replay overflowed in subtraction at the first row. Both used the same committed position. I added that specific pair of errors to the accepted symptoms and repeated the two 1,000-seed checks.
+
+### What warrants review
+
+The exact counts in the TSV files come from the full recount. The mixed integer and real case remains at the operator boundary.
+
+### Future work
+
+Finish the temporary fault runs and validation.

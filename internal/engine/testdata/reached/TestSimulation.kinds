@@ -432,11 +432,22 @@
 10	groups: LIMIT 0 skips failing HAVING
 13	groups: LIMIT cuts groups
 12	groups: NULL HAVING comparison
+62	groups: NULL expression key
 73	groups: NULL key
 8	groups: ORDER BY key alias
 17	groups: after own writes
+41	groups: aggregate HAVING on expression groups
+14	groups: aggregate LIMIT 0
+26	groups: aggregate LIMIT cuts groups
+44	groups: aggregate and key order
+42	groups: aggregate ascending
+46	groups: aggregate descending
+58	groups: aggregate order without LIMIT
+9	groups: aggregate tie backward
+11	groups: aggregate tie forward
 2	groups: ascending index backward
 1	groups: ascending index forward
+12	groups: both signs of zero
 2	groups: composite index backward
 4	groups: composite index forward
 2	groups: covering index backward
@@ -446,12 +457,37 @@
 5	groups: enumerate prefixes
 9	groups: error after earlier rows
 9	groups: error in first group
+33	groups: expression HAVING
+6	groups: expression HAVING prevents overflow
+28	groups: expression beside column
+61	groups: expression ordered by aggregate
+7	groups: expression partial order
+36	groups: expression total order
+22	groups: expression unordered
+12	groups: extremum chooses representative
+9	groups: first input key error
 3	groups: index with primary key backward
 2	groups: index with primary key forward
+14	groups: key IN
+13	groups: key NULL test
 6	groups: key and aggregate expression
+72	groups: key arithmetic
+11	groups: key comparison
+14	groups: key concatenation
+13	groups: key hex
+16	groups: key lower
 9	groups: key only
+14	groups: key strftime
+10	groups: later input key error
 28	groups: no result
+85	groups: one expression
 34	groups: one result
+33	groups: order by aggregate
+45	groups: order by aggregate alias
+10	groups: order by aggregate expression
+18	groups: order by expression alias
+37	groups: order by expression key
+8	groups: order-sensitive sum
 11	groups: partial ORDER BY
 10	groups: partial ORDER BY index backward
 12	groups: partial ORDER BY index forward
@@ -466,6 +502,14 @@
 11	groups: point miss
 3	groups: primary key backward
 3	groups: primary key forward
+7	groups: ranked expression scalar in DELETE
+11	groups: ranked expression scalar in SELECT
+10	groups: ranked expression scalar in UPDATE
+17	groups: refused alias
+23	groups: refused bare column
+20	groups: refused constant
+20	groups: refused position
+20	groups: refused randomblob
 16	groups: result alias
 8	groups: scalar in DELETE ErrSubqueryRows
 2	groups: scalar in DELETE ErrSubqueryRows after own writes
@@ -479,6 +523,7 @@
 1	groups: scalar in UPDATE ErrSubqueryRows after own writes
 13	groups: scalar in UPDATE one group
 3	groups: scalar in UPDATE one group after own writes
+27	groups: several expressions
 75	groups: several results
 73	groups: shared NULL key
 11	groups: sort backward
