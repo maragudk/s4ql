@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"iter"
+	"math"
 	"slices"
 
 	"maragu.dev/s4ql/internal/core"
@@ -60,6 +61,10 @@ func (r *resultList) groupKeys(t, outer *s4qlpb.CreateTable, subs *subqueries, o
 			}
 		case c.Result > 0 && r.items[c.Result-1].arithmetic != nil:
 			// The result supplies this key.
+			if r.bugs.groupRankAlias && c.Group == 0 {
+				// The planted bug binds the alias to the first result.
+				k.result = 1
+			}
 		default:
 			n := c.Column
 			if c.Result > 0 {
@@ -98,6 +103,14 @@ func (b build) spoolGroups(src source, s *scan, limited bool, n int64) source {
 	r := b.list
 	r.keyed = make([]bool, len(r.items))
 	for i, k := range r.keys {
+		// The planted bugs change explicit terms independently of
+		// the tie-breakers supplied below.
+		switch {
+		case r.bugs.groupRankReverse && k.group == 0, r.bugs.groupRankDraw && b.how.backward:
+			r.keys[i].descending = !k.descending
+		case r.bugs.groupRankSecond && i == 1:
+			r.keys[i].descending = false
+		}
 		if k.result > 0 {
 			r.keyed[k.result-1] = true
 		} else if k.expression == nil {
@@ -107,7 +120,8 @@ func (b build) spoolGroups(src source, s *scan, limited bool, n int64) source {
 	explicit := len(r.keys)
 	for i := b.order.explicit; i < len(b.order.columns); i++ {
 		col := b.order.columns[i]
-		desc := b.how.backward
+		// The planted bug ignores a backward draw on ties.
+		desc := b.how.backward && !r.bugs.groupRankTies
 		if i < len(s.access.groupKey) {
 			desc = desc != s.access.groupKey[i].Descending
 		}
@@ -152,10 +166,16 @@ func readSpool(ctx context.Context, src source, engine *Engine, usage *core.Spoo
 			return
 		}
 		defer func() { _ = s.Close(ctx) }()
+		var late error
 		var sequence int64
 		for row, err := range src.rows(ctx) {
 			if err == nil {
 				err = put(ctx, s, row, sequence)
+				if err != nil && engine.bugs.groupKeyLate {
+					// The planted bug reads the partial spool before failing.
+					late = err
+					break
+				}
 				sequence++
 			}
 			if err != nil {
@@ -171,6 +191,10 @@ func readSpool(ctx context.Context, src source, engine *Engine, usage *core.Spoo
 			row, err := s.Next(ctx)
 			if err != nil {
 				yield(nil, err)
+				return
+			}
+			if row == nil && late != nil {
+				yield(nil, late)
 				return
 			}
 			if row == nil || !yield(row, nil) {
@@ -215,6 +239,9 @@ func (g *spooledGroups) put(ctx context.Context, s *core.ReadSpool, row []*s4qlp
 				return err
 			}
 			out[j], key[i] = v, v
+		case r.bugs.groupRankExpr && k.bound != nil && k.expression.Kind != stmt.ExprAggregate:
+			// The planted bug leaves the surrounding expression out.
+			key[i] = row[0]
 		case k.bound != nil:
 			v, err := k.bound.Eval(row)
 			if err != nil {
@@ -223,6 +250,10 @@ func (g *spooledGroups) put(ctx context.Context, s *core.ReadSpool, row []*s4qlp
 			key[i] = v.Proto()
 		default:
 			key[i] = row[k.position]
+		}
+		if r.bugs.groupRankNull && i < g.explicit && k.group == 0 && key[i].HasNull() {
+			// The planted bug ranks a NULL above the numeric scores.
+			key[i] = s4qlpb.Value_builder{Real: new(math.MaxFloat64)}.Build()
 		}
 	}
 	if g.limited {
@@ -436,11 +467,20 @@ func (b build) groupedRows(src source) *aggregate {
 	for i, c := range g.order {
 		desc := c.Descending
 		if i >= b.order.explicit && !r.spooling() {
-			desc = b.how.backward
+			// The planted bug leaves omitted keys ascending.
+			desc = b.how.backward && !r.bugs.groupInputForward
 		}
 		g.dirs[i] = desc
 	}
+	if r.bugs.groupUnstable {
+		// The planted bug adds a descending arrival number to the key.
+		g.dirs = append(g.dirs, true)
+	}
 	a := r.aggregate(g, b.how.bugs)
+	if r.bugs.groupHavingIgnored {
+		// The planted bug loses the predicate on the completed group.
+		a.having.group = nil
+	}
 	a.extremum = g.extremum
 	g.having, a.having.row = a.having.row, nil
 	return a
@@ -470,7 +510,7 @@ func (g *groupInputs) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error
 	}
 }
 
-func (g *groupInputs) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.Value, _ int64) error {
+func (g *groupInputs) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.Value, sequence int64) error {
 	for _, condition := range g.having {
 		v, err := condition.Eval(row)
 		if err != nil {
@@ -507,6 +547,9 @@ func (g *groupInputs) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.
 	key := make([]*s4qlpb.Value, len(g.order))
 	for i, c := range g.order {
 		key[i] = body[c.Position-g.width]
+	}
+	if len(g.dirs) > len(g.order) {
+		key = append(key, s4qlpb.Value_builder{Integer: new(sequence)}.Build())
 	}
 	return s.Put(ctx, key, body)
 }

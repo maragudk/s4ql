@@ -4893,6 +4893,28 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"groupScalarDraw", hammerWorkload, "hammer", stmttest.Aggregates, []string{"by the rules subquery 1 fails first, 1/1: integer overflow"}},
 		// In 1875 the fresh reader sees no groups where the writer sees two.
 		{"groupScalarOutside", hammerWorkload, "hammer", stmttest.Aggregates, []string{"for subquery 1, and the rules [", missingSecondGroup, "the storage core refused a call that the engine had checked: no such table:", "the storage core refused a call that the engine had checked: no such index:"}},
+		// Seed 211 also chooses 13 instead of 10 in the scalar ordered by sum(k).
+		{"groupRankReverse", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", "for subquery 1, and the rules ["}},
+		{"groupRankNull", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
+		// In seed 5363 the tied counts leave the scalar with 9 instead of 10.
+		{"groupRankSecond", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", "for subquery 1, and the rules ["}},
+		{"groupRankAlias", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
+		{"groupRankTies", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
+		{"groupRankDraw", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
+		{"groupRankLimitFirst", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
+		{"groupRankShort", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
+		{"groupRankZero", hammerWorkload, "hammer", stmttest.Aggregates, []string{"s4ql: division by zero in /"}},
+		{"groupRankExpr", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
+		{"groupSignedZero", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
+		{"groupLastKey", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
+		{"groupNoWinner", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
+		{"groupUnstable", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
+		// In seed 6931 ignoring sum(k) < 17 gives DELETE a scalar of 1 instead of 13.
+		{"groupHavingIgnored", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", "for subquery 1, and the rules ["}},
+		// In seed 211 LIMIT 1 stops after (-3,1), hiding the error altogether.
+		{"groupKeyLate", hammerWorkload, "hammer", stmttest.Aggregates, []string{"before s4ql: division by zero in /", "by the rules of order the first failure is s4ql: division by zero in /"}},
+		{"groupInputForward", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
+		{"groupRankLast", hammerWorkload, "hammer", stmttest.Aggregates, []string{"for subquery 1, and the rules ["}},
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
 	// tiesForward needs seeds 8 and 111 of its profile.
@@ -4908,6 +4930,24 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"groupHavingLate":      " having ",
 		"groupHavingNull":      " having ",
 		"groupLimitRejected":   " having ",
+		"groupRankReverse":     " order by ",
+		"groupRankNull":        " order by ",
+		"groupRankSecond":      " order by ",
+		"groupRankAlias":       " as ",
+		"groupRankTies":        "backward true:",
+		"groupRankDraw":        "backward true:",
+		"groupRankLimitFirst":  " limit ",
+		"groupRankShort":       " limit ",
+		"groupRankZero":        "a select of LIMIT 0 computes nothing and gives no row",
+		"groupRankExpr":        " + (",
+		"groupSignedZero":      " * 0.0",
+		"groupLastKey":         " * 0.0",
+		"groupNoWinner":        " * 0.0",
+		"groupUnstable":        "sum(r)",
+		"groupHavingIgnored":   " having ",
+		"groupKeyLate":         " / (k - ",
+		"groupInputForward":    "backward true:",
+		"groupRankLast":        " limit 1)",
 	}
 	shard := testshard.Get(t)
 	for i, b := range bugs {

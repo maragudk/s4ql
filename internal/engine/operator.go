@@ -312,6 +312,9 @@ func (a *aggregate) sameGroup(key, row []*s4qlpb.Value) (bool, error) {
 		// The planted bugs compare NULLs as in a predicate, or normalize
 		// bytes before comparing keys that use binary collation.
 		switch {
+		case a.bugs.groupSignedZero && key[i].HasReal() && row[pos].HasReal() && math.Float64bits(key[i].GetReal()) != math.Float64bits(row[pos].GetReal()):
+			// The planted bug compares real keys by representation.
+			return false, nil
 		case (a.bugs.groupNull || a.bugs.groupNullTail && i > 0) && key[i].HasNull():
 			return false, nil
 		case a.bugs.groupFoldText && key[i].HasText() && row[pos].HasText() && strings.EqualFold(key[i].GetText(), row[pos].GetText()):
@@ -524,6 +527,10 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 			} else if !ok {
 				continue
 			}
+			if a.bugs.groupLastKey {
+				// The planted bug copies the key again on every input.
+				key = nil
+			}
 			if key == nil {
 				for _, pos := range a.group {
 					key = append(key, cloneValue(keyRow[pos]))
@@ -627,7 +634,8 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 					return
 				}
 			}
-			if a.extremum != 0 && (oldBest == nil || oldBest != bests[a.extremum-1]) {
+			// The planted bug keeps the first representative of each group.
+			if a.extremum != 0 && (oldBest == nil || oldBest != bests[a.extremum-1]) && (!a.bugs.groupNoWinner || seenRows == 1) {
 				representative = keyRow[a.group[0]:]
 			}
 			if a.bugs.aggExprFromFirst && len(a.group) == 0 && seenRows == 1 {
@@ -2087,6 +2095,24 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		}
 	}
 	if b.list.spooling() {
+		if l != nil {
+			switch {
+			case b.how.bugs.groupRankZero && n == 0 && b.list.inputs != nil:
+				// The planted bug starts computing the keys under LIMIT 0.
+				for _, err := range src.rows(ctx) {
+					if err != nil {
+						return nil, err
+					}
+					break
+				}
+			case b.how.bugs.groupRankLimitFirst:
+				// The planted bug stops before seeing a better group.
+				src = &limit{src: src, n: n}
+			case b.how.bugs.groupRankShort && n > 0:
+				// The planted bug counts the first group twice.
+				n--
+			}
+		}
 		src = b.spoolGroups(src, s, l != nil, n)
 	}
 	if keys != nil {

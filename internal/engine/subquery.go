@@ -965,6 +965,12 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 		// Project after the aggregate so the scalar row limit never truncates its input.
 		src = inside.groupedRows(src)
 		if in.list.spooling() {
+			if b.how.bugs.groupRankLast && in.n == 1 {
+				// The planted bug retains the last group under LIMIT 1.
+				for i := range in.list.keys {
+					in.list.keys[i].descending = !in.list.keys[i].descending
+				}
+			}
 			src = inside.spoolGroups(src, in.s, true, in.n)
 		} else {
 			src = &resultRows{src: src, list: in.list}
