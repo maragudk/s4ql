@@ -860,7 +860,11 @@ func canonicalReturning(r stmt.Returning) string {
 func groupText(s *stmt.Select, expression func(stmt.Expression) string) string {
 	var text string
 	if len(s.GroupBy) > 0 {
-		text = " group by " + quoteNames(s.GroupBy)
+		var keys []string
+		for _, key := range s.GroupBy {
+			keys = append(keys, expression(key))
+		}
+		text = " group by " + strings.Join(keys, ", ")
 	}
 	var conditions []string
 	for _, e := range s.Having {
@@ -873,7 +877,10 @@ func groupText(s *stmt.Select, expression func(stmt.Expression) string) string {
 }
 
 func groupNames(s *stmt.Select) []stmt.Name {
-	names := slices.Clone(s.GroupBy)
+	var names []stmt.Name
+	for _, key := range s.GroupBy {
+		names = append(names, expressionColumns(key)...)
+	}
 	for _, e := range s.Having {
 		names = append(names, expressionColumns(e)...)
 	}
@@ -4100,13 +4107,8 @@ func checkSelectPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select,
 		subs.done(t, src)
 	}
 	end := conditionsEnd(s.Table.Offset+len(s.Table.Raw), s.Where)
-	checkOnce(t, src, s.GroupBy)
-	for _, n := range s.GroupBy {
-		if n.Offset < end {
-			t.Fatalf("%q: GROUP BY %q at %v", src, n.Raw, n.Offset)
-		}
-		end = n.Offset + len(n.Raw)
-		names = append(names, n)
+	for _, key := range s.GroupBy {
+		names = append(names, checkExpression(t, src, b, &end, parameters, key)...)
 	}
 	for _, e := range s.Having {
 		names = append(names, checkExpression(t, src, b, &end, parameters, e)...)

@@ -207,9 +207,11 @@ type resultList struct {
 	// aggTerms holds the bound aggregate inputs for an aggregate query, in the order of
 	// [Aggregate.Aggregates].
 	aggTerms []aggInput
-	// group holds table positions in GROUP BY order. The finished row
+	// group holds input positions in GROUP BY order. The finished row
 	// holds their values after the aggregate slots.
-	group []int
+	group  []int
+	inputs *groupInputs
+	record *groupResultRecord
 	// having holds the bound conditions of predicates, in text order within each stage.
 	having     havingConditions
 	predicates []stmt.Expression
@@ -587,6 +589,13 @@ func (r *resultList) valueLengths(b build) error {
 			}
 		}
 	}
+	if r.inputs != nil {
+		for _, e := range r.inputs.keys {
+			if err := expressionLengths(e, args, limit); err != nil {
+				return err
+			}
+		}
+	}
 	for _, e := range r.predicates {
 		if err := expressionLengths(e, args, limit); err != nil {
 			return err
@@ -660,8 +669,25 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 	var columns map[string]expr.Column
 	if len(r.group) > 0 {
 		columns = make(map[string]expr.Column, len(r.group))
-		for i, pos := range r.group {
-			columns[agg.GroupBy[i].Fold()] = expr.Column{Position: len(agg.Aggregates) + i, Type: t.GetColumns()[pos].GetType()}
+		for i, e := range agg.GroupBy {
+			if e.Kind != stmt.ExprColumn {
+				continue
+			}
+			pos := of[e.Column.Fold()]
+			columns[e.Column.Fold()] = expr.Column{Position: len(agg.Aggregates) + i, Type: t.GetColumns()[pos].GetType()}
+		}
+	}
+	// SQLite copies the first key into the last matching result.
+	// Other occurrences use the row selected by the last min/max.
+	last := make(map[int]int)
+	if r.inputs != nil {
+		for i, it := range r.items {
+			if it.arithmetic != nil {
+				last[it.arithmetic.Expression.Group] = i
+			}
+		}
+		if err := r.inputs.bind(b, t, agg, of, r); err != nil {
+			return err
 		}
 	}
 	terms := make([]aggInput, len(agg.Aggregates))
@@ -680,6 +706,13 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 		return slots[idx], nil
 	}
 	lookup := func(e stmt.Expression) (expr.Slot, error) {
+		if e.Group != 0 {
+			pos := len(agg.Aggregates) + e.Group - 1
+			if r.inputs.extremum != 0 {
+				pos += len(r.group)
+			}
+			return r.inputs.bound[e.Group-1].Slot(pos), nil
+		}
 		idx := aggregateTermIndex(agg.Aggregates, aggregateTermOf(e))
 		if idx < 0 {
 			return expr.Slot{}, internalError("aggregate %v missing from plan", e.Aggregate)
@@ -711,6 +744,11 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			continue
 		}
 		e := it.arithmetic.Expression
+		if e.Group != 0 && last[e.Group] == i && !r.inputs.sortedResults[i+1] {
+			it.position = len(agg.Aggregates) + e.Group - 1
+			it.resultClass = expressionClass(e, r.inputs.bound[e.Group-1])
+			continue
+		}
 		if e.Kind == stmt.ExprAggregate {
 			s, err := lookup(e)
 			if err != nil {
@@ -886,6 +924,7 @@ func (p *resultRows) columns() []Column {
 
 func (p *resultRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
+		var sequence int64
 		for row, err := range p.src.rows(ctx) {
 			if err != nil {
 				yield(nil, err)
@@ -920,6 +959,13 @@ func (p *resultRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
 					yield(nil, internalError("a result column without a value"))
 					return
 				}
+			}
+			if record := p.list.record; record != nil {
+				if err := record.check(row[len(p.list.aggTerms):], out, sequence); err != nil {
+					yield(nil, err)
+					return
+				}
+				sequence++
 			}
 			if !yield(out, nil) {
 				return

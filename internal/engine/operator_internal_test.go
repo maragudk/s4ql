@@ -21,6 +21,7 @@ import (
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sqlite"
 )
 
 // fake storage: tables in memory, with names compared as SQLite compares them, and failures on
@@ -1989,4 +1990,39 @@ func TestAggregate(t *testing.T) {
 		is.Equal(t, "middle", third[2].GetText())
 		is.Equal(t, "middle", third[3].GetText())
 	})
+}
+
+func TestGroupNumericKeys(t *testing.T) {
+	// STRICT expressions currently have one non-NULL type. Supply the
+	// mixed representations directly at the group boundary.
+	a := aggregate{group: []int{0}}
+	db, err := sqlite.Open(":memory:")
+	is.NotError(t, err)
+	defer func() { is.NotError(t, db.Close()) }()
+	q, err := db.Prepare("select count(*) from (select ? as x union all select ?) group by x")
+	is.NotError(t, err)
+	defer func() { is.NotError(t, q.Finalize()) }()
+	for _, tc := range []struct {
+		i    int64
+		r    float64
+		same bool
+	}{
+		{1, 1, true}, {1, 1.5, false}, {0, math.Copysign(0, -1), true}, {1<<53 + 1, 1 << 53, false}, {math.MinInt64, -0x1p63, true}, {math.MaxInt64, 0x1p63, false},
+	} {
+		is.NotError(t, q.BindInt64(1, tc.i))
+		is.NotError(t, q.BindDouble(2, tc.r))
+		ok, err := q.Step()
+		is.NotError(t, err)
+		is.True(t, ok)
+		is.Equal(t, tc.same, q.ColumnInt64(0) == 2)
+		is.NotError(t, q.Reset())
+		x := []*s4qlpb.Value{integer(tc.i)}
+		y := []*s4qlpb.Value{s4qlpb.Value_builder{Real: &tc.r}.Build()}
+		for range 2 {
+			same, err := a.sameGroup(x, y)
+			is.NotError(t, err)
+			is.Equal(t, tc.same, same, fmt.Sprint(tc))
+			x, y = y, x
+		}
+	}
 }

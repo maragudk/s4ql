@@ -6194,3 +6194,44 @@ func TestReadSpoolLimit(t *testing.T) {
 	}
 	is.NotError(t, tx.Rollback())
 }
+
+func TestReadSpoolGrouping(t *testing.T) {
+	w := newWorld(t)
+	o := w.options("a")
+	o.SpoolLimit = 40
+	db, err := s4ql.OpenStore(t.Context(), w.host, w.client(), o, coreOptions())
+	is.NotError(t, err)
+	defer func() { is.NotError(t, db.Close()) }()
+	is.NotError(t, db.PingContext(t.Context()))
+	exec(t, db, "create table t(k int primary key,v text) strict, without rowid", "insert into t values(1,'this payload must stay out of the grouping spool')")
+	const q = "select k+1 from t group by k+1"
+	is.EqualSlice(t, []int64{2}, values(t, db, q))
+	_, err = query(t.Context(), db, q+" order by count(*)")
+	is.Error(t, s4ql.ErrSpoolLimit, err)
+	tx := begin(t, db, nil)
+	_, err = tx.ExecContext(t.Context(), "insert into t values(2,'b')")
+	is.NotError(t, err)
+	_, err = query(t.Context(), tx, q)
+	is.Error(t, s4ql.ErrSpoolLimit, err)
+	is.EqualSlice(t, []int64{2}, values(t, tx, "select count(*) from t"))
+	is.NotError(t, tx.Commit())
+	is.EqualSlice(t, []int64{2}, values(t, db, "select count(*) from t"))
+}
+
+func TestReadSpoolGroupingFault(t *testing.T) {
+	_, db, vfs := counted(t)
+	exec(t, db, "create table t(k int primary key,v text) strict, without rowid")
+	tx := begin(t, db, nil)
+	v := strings.Repeat("x", 64000)
+	for i := range 32 {
+		_, err := tx.ExecContext(t.Context(), "insert into t values(?,?)", i, v)
+		is.NotError(t, err)
+	}
+	vfs.Fail(faultvfs.Fault{Ops: faultvfs.Write, Files: faultvfs.Temp, Times: 1})
+	_, err := query(t.Context(), tx, "select count(*) from t group by lower(v)")
+	is.True(t, vfs.Failures() > 0)
+	is.True(t, err != nil)
+	_, err = query(t.Context(), db, "select count(*) from t")
+	is.Error(t, s4ql.ErrStopped, err)
+	_ = tx.Rollback()
+}

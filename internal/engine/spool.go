@@ -14,10 +14,10 @@ import (
 // groupKey orders by a table column, a result (numbered from one), or
 // an expression computed only for the sort.
 type groupKey struct {
-	position, result int
-	descending       bool
-	expression       *stmt.Expression
-	bound            *expr.Bound
+	position, result, group int
+	descending              bool
+	expression              *stmt.Expression
+	bound                   *expr.Bound
 }
 
 func (r *resultList) spooling() bool {
@@ -25,13 +25,12 @@ func (r *resultList) spooling() bool {
 }
 
 // groupKeys separates the order of the input scan from the order of the
-// finished groups. Only plain grouping columns count towards a total order.
+// finished groups. Only whole grouping terms count towards a total order.
 func (r *resultList) groupKeys(t, outer *s4qlpb.CreateTable, subs *subqueries, o *Order) ([]core.KeyColumn, error) {
 	of := columnPositions(t)
 	var columns []core.KeyColumn
-	var computed bool
 	for _, c := range o.Columns {
-		k := groupKey{descending: c.Descending, result: c.Result}
+		k := groupKey{group: c.Group, descending: c.Descending, result: c.Result}
 		switch {
 		case c.Expression.Present():
 			names := resolver{allowAgg: true, lookup: func(n stmt.Name, allowAgg bool) error {
@@ -56,12 +55,11 @@ func (r *resultList) groupKeys(t, outer *s4qlpb.CreateTable, subs *subqueries, o
 			if outer != nil {
 				r.scope.include(aliasScope(c.Expression, of, r.aliases))
 			}
-			computed = true
-			if c.Result == 0 {
+			if c.Result == 0 && c.Group == 0 {
 				k.expression = &c.Expression
 			}
 		case c.Result > 0 && r.items[c.Result-1].arithmetic != nil:
-			computed = true
+			// The result supplies this key.
 		default:
 			n := c.Column
 			if c.Result > 0 {
@@ -90,9 +88,6 @@ func (r *resultList) groupKeys(t, outer *s4qlpb.CreateTable, subs *subqueries, o
 	}
 	if len(o.Columns) > maxResultColumns {
 		return nil, tooManyOrderTerms()
-	}
-	if !computed {
-		r.keys = nil
 	}
 	return columns, nil
 }
@@ -139,20 +134,28 @@ func (g *spooledGroups) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, err
 		for i, k := range g.list.keys {
 			dirs[i] = k.descending
 		}
-		if g.engine == nil || g.engine.newSpool == nil {
+		readSpool(ctx, g.source, g.engine, g.usage, dirs, g.put)(yield)
+	}
+}
+
+// readSpool fills the entire spool before yielding its first row. Both
+// sorts share the statement budget and close on an early stop.
+func readSpool(ctx context.Context, src source, engine *Engine, usage *core.SpoolUsage, dirs []bool, put func(context.Context, *core.ReadSpool, []*s4qlpb.Value, int64) error) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		if engine == nil || engine.newSpool == nil {
 			yield(nil, internalError("missing read spool"))
 			return
 		}
-		s, err := g.engine.newSpool(ctx, dirs, g.usage)
+		s, err := engine.newSpool(ctx, dirs, usage)
 		if err != nil {
 			yield(nil, err)
 			return
 		}
 		defer func() { _ = s.Close(ctx) }()
 		var sequence int64
-		for row, err := range g.source.rows(ctx) {
+		for row, err := range src.rows(ctx) {
 			if err == nil {
-				err = g.put(ctx, s, row, sequence)
+				err = put(ctx, s, row, sequence)
 				sequence++
 			}
 			if err != nil {
@@ -235,7 +238,7 @@ func (g *spooledGroups) put(ctx context.Context, s *core.ReadSpool, row []*s4qlp
 		}
 	}
 	if g.recordLength(key[:g.explicit], out, sequence) > int64(g.limit) {
-		return tooBig()
+		return &stepError{err: tooBig()}
 	}
 	return s.Put(ctx, key, out)
 }
@@ -259,6 +262,10 @@ func (it *resultItem) groupValue(row []*s4qlpb.Value) (*s4qlpb.Value, error) {
 // SQLite stores the sort keys, a sequence under LIMIT, and the remaining
 // result columns. Its header holds its own length and one type per field.
 func (g *spooledGroups) recordLength(keys, out []*s4qlpb.Value, sequence int64) int64 {
+	return sorterLength(keys, out, g.list.keyed, g.limited, sequence)
+}
+
+func sorterLength(keys, out []*s4qlpb.Value, keyed []bool, limited bool, sequence int64) int64 {
 	var header, body int64
 	integer := func(n int64) {
 		header++
@@ -296,11 +303,11 @@ func (g *spooledGroups) recordLength(keys, out []*s4qlpb.Value, sequence int64) 
 	for _, v := range keys {
 		add(v)
 	}
-	if g.limited {
+	if limited {
 		integer(sequence)
 	}
 	for i, v := range out {
-		if !g.list.keyed[i] {
+		if keyed == nil || !keyed[i] {
 			add(v)
 		}
 	}
@@ -310,4 +317,196 @@ func (g *spooledGroups) recordLength(keys, out []*s4qlpb.Value, sequence int64) 
 		header++
 	}
 	return body + header + 1
+}
+
+// groupResultRecord checks the length of SQLite's ORDER BY record
+// when the engine can stream the groups without sorting them again.
+type groupResultRecord struct {
+	keys              []groupKey
+	limit, offset     int
+	limited, optional bool
+}
+
+func (r *groupResultRecord) check(group, out []*s4qlpb.Value, sequence int64) error {
+	fields := slices.Clone(out)
+	for _, k := range r.keys {
+		if k.result == 0 {
+			fields = append(fields, group[k.group-1])
+		}
+	}
+	if sorterLength(fields, nil, nil, r.limited, sequence) <= int64(r.limit) {
+		return nil
+	}
+	if r.optional {
+		return &stmt.NotSupportedError{What: "ORDER BY record over the length limit for some grouping orders", Offset: r.offset}
+	}
+	return &stepError{err: tooBig()}
+}
+
+// groupInputs sorts rows before aggregation. Each payload starts with
+// the keys in GROUP BY order, preserving even the sign of a real zero.
+// Only columns used by aggregate arguments need to follow the keys.
+type groupInputs struct {
+	source
+	keys          []stmt.Expression
+	bound         []*expr.Bound
+	width         int
+	extremum      int
+	sortedResults map[int]bool
+	sortKeys      []groupKey
+	recordOnly    []int
+	extra         []int
+	restore       map[int]int
+	order         []core.KeyColumn
+	dirs          []bool
+	engine        *Engine
+	usage         *core.SpoolUsage
+	limit         int
+	having        []*expr.Bound
+}
+
+func (g *groupInputs) bind(b build, t *s4qlpb.CreateTable, a *Aggregate, of map[string]int, r *resultList) error {
+	g.restore = map[int]int{}
+	for i, key := range g.keys {
+		bound, err := bindExpression(t, key, b.args, b.limit, b.env)
+		if err != nil {
+			return err
+		}
+		g.bound = append(g.bound, bound)
+		if key.Kind == stmt.ExprColumn {
+			g.restore[of[key.Column.Fold()]] = i
+		}
+	}
+	seen := map[int]bool{}
+	var need func(stmt.Expression)
+	need = func(e stmt.Expression) {
+		if e.Kind == stmt.ExprColumn {
+			pos := of[e.Column.Fold()]
+			if _, ok := g.restore[pos]; !ok && !seen[pos] {
+				seen[pos] = true
+				g.extra = append(g.extra, pos)
+			}
+		}
+		for _, o := range e.Operands {
+			need(o)
+		}
+	}
+	for _, term := range a.Aggregates {
+		need(term.Argument)
+	}
+	for i, pos := range g.extra {
+		g.restore[pos] = len(g.keys) + i
+	}
+	// SQLite includes the source columns of result, sort, and residual
+	// HAVING expressions in the sorter record even if it then uses the
+	// saved key. Count them for the length limit without storing them.
+	n := len(g.extra)
+	for _, it := range r.items {
+		if it.arithmetic != nil {
+			need(it.arithmetic.Expression)
+		}
+	}
+	for _, k := range g.sortKeys {
+		if k.expression != nil {
+			need(*k.expression)
+		}
+		if k.group != 0 {
+			need(g.keys[k.group-1])
+		}
+	}
+	for _, e := range a.Having {
+		if e.HasAggregate() || e.Random() {
+			need(e)
+		}
+	}
+	g.recordOnly = g.extra[n:]
+	g.extra = g.extra[:n]
+	return nil
+}
+
+func (b build) groupedRows(src source) *aggregate {
+	r := b.list
+	g := r.inputs
+	if g == nil {
+		return r.aggregate(src, b.how.bugs)
+	}
+	g.source, g.engine, g.usage, g.limit = src, b.how.e, b.how.usage, b.limit
+	g.order = b.order.columns
+	g.dirs = make([]bool, len(g.order))
+	for i, c := range g.order {
+		desc := c.Descending
+		if i >= b.order.explicit && !r.spooling() {
+			desc = b.how.backward
+		}
+		g.dirs[i] = desc
+	}
+	a := r.aggregate(g, b.how.bugs)
+	a.extremum = g.extremum
+	g.having, a.having.row = a.having.row, nil
+	return a
+}
+
+func (g *groupInputs) columns() []Column {
+	return append(slices.Clone(g.source.columns()), make([]Column, len(g.keys))...)
+}
+
+func (g *groupInputs) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		for body, err := range readSpool(ctx, g.source, g.engine, g.usage, g.dirs, g.put) {
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			// Restore only the positions read by bound aggregate arguments.
+			row := make([]*s4qlpb.Value, g.width+len(g.keys))
+			for pos, i := range g.restore {
+				row[pos] = body[i]
+			}
+			copy(row[g.width:], body[:len(g.keys)])
+			if !yield(row, nil) {
+				return
+			}
+		}
+	}
+}
+
+func (g *groupInputs) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.Value, _ int64) error {
+	for _, condition := range g.having {
+		v, err := condition.Eval(row)
+		if err != nil {
+			return fromExpr(err)
+		}
+		if n, ok := v.Integer(); !ok || n == 0 {
+			return nil
+		}
+	}
+	body := make([]*s4qlpb.Value, 0, len(g.keys)+len(g.extra)+len(g.recordOnly))
+	for _, bound := range g.bound {
+		v, err := bound.Eval(row)
+		if err != nil {
+			return fromExpr(err)
+		}
+		body = append(body, v.Proto())
+	}
+	for _, pos := range g.extra {
+		body = append(body, row[pos])
+	}
+	record := body
+	for _, pos := range g.recordOnly {
+		record = append(record, row[pos])
+	}
+	if size := sorterLength(record, nil, nil, false, 0); size > int64(g.limit) {
+		// SQLite checks the record limit only when it needs to grow
+		// the output register. Its 1,200-byte lookaside slots can
+		// hide an overrun of a small test limit, depending on reuse.
+		if size <= 1200 {
+			return &stmt.NotSupportedError{What: "grouping record over the length limit within SQLite lookaside", Offset: g.keys[0].Span.Start}
+		}
+		return &stepError{err: tooBig()}
+	}
+	key := make([]*s4qlpb.Value, len(g.order))
+	for i, c := range g.order {
+		key[i] = body[c.Position-g.width]
+	}
+	return s.Put(ctx, key, body)
 }

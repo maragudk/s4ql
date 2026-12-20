@@ -306,6 +306,11 @@ func (x *Program) add(e stmt.Expression, p place, columns map[string]Column, slo
 		// arithmetic.
 		p = placeArithmetic
 	}
+	// A finished group supplies the matching key as a slot. The same
+	// subtree in a pushed-down HAVING still evaluates on the input row.
+	if slot != nil && e.Group != 0 {
+		e.Kind = stmt.ExprAggregate
+	}
 	n := node{kind: e.Kind, place: p, span: e.Span}
 	operands := 0
 	switch e.Kind {

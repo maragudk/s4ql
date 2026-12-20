@@ -186,11 +186,12 @@ type Order struct {
 	Columns []OrderColumn
 }
 
-// OrderColumn is a name or an aggregate expression of an [Order], ascending with
+// OrderColumn is a name or an expression of an [Order], ascending with
 // NULL before every value, or, if Descending, descending, with NULL after every value. Result is the
 // number, from 1, of the result column of the [Project] above whose alias the name is, which it
 // orders by in place of a column of the table, or 0 for a column of the table.
 type OrderColumn struct {
+	Group      int
 	Expression stmt.Expression
 	Column     stmt.Name
 	Result     int
@@ -221,7 +222,8 @@ type Filter struct {
 type Aggregate struct {
 	Source     Node
 	Aggregates []AggregateTerm
-	GroupBy    []stmt.Name
+	GroupBy    []stmt.Expression
+	Extremum   int // one-based aggregate selecting the representative row
 	Having     []stmt.Expression
 	// InvalidHaving records HAVING on a non-aggregate query for name resolution.
 	InvalidHaving bool
@@ -447,12 +449,14 @@ func queryOf(s *stmt.Select) *Query {
 		panic("engine: a select without FROM with a clause after its select list")
 	}
 	if s.HasAggregate() || s.GroupBy != nil || s.Having != nil {
-		source = &Aggregate{Source: source, Aggregates: collectAggregates(s.Results, s.Having, s.OrderBy), GroupBy: s.GroupBy, Having: s.Having, InvalidHaving: s.GroupBy == nil && !s.HasAggregate()}
+		terms := collectAggregates(s.Results, s.Having, s.OrderBy)
+		extremum := aggregateTermIndex(terms, aggregateTermOf(s.GroupExtremum)) + 1
+		source = &Aggregate{Source: source, Aggregates: terms, Extremum: extremum, GroupBy: s.GroupBy, Having: s.Having, InvalidHaving: s.GroupBy == nil && !s.HasAggregate()}
 	}
 	if s.OrderBy != nil {
 		o := &Order{Source: source}
 		for _, c := range s.OrderBy {
-			o.Columns = append(o.Columns, OrderColumn{Expression: c.Expression, Column: c.Name, Result: c.Result, Descending: c.Descending})
+			o.Columns = append(o.Columns, OrderColumn{Group: c.Group, Expression: c.Expression, Column: c.Name, Result: c.Result, Descending: c.Descending})
 		}
 		source = o
 	}
@@ -474,7 +478,7 @@ func queryOf(s *stmt.Select) *Query {
 }
 
 // aggregate of the query, or nil for a plain select, and the number
-// of grouping columns explicitly ordered, including by alias.
+// of grouping terms explicitly ordered, including by alias.
 func (q *Query) aggregate() (*Aggregate, int) {
 	p, ok := q.Root.(*Project)
 	if !ok {
@@ -487,7 +491,7 @@ func (q *Query) aggregate() (*Aggregate, int) {
 	var ordered int
 	if o, ok := n.(*Order); ok {
 		for _, c := range o.Columns {
-			if !c.Expression.Present() && (c.Result == 0 || p.Results[c.Result-1].Column.Raw != "") {
+			if c.Group > 0 {
 				ordered++
 			}
 		}
@@ -772,7 +776,7 @@ func formatNode(b *strings.Builder, n Node, depth int) {
 			} else {
 				b.WriteString(", ")
 			}
-			b.WriteString(c.Raw)
+			b.WriteString(formatArithmetic(c))
 		}
 		for i, e := range n.Having {
 			if i == 0 {

@@ -169,7 +169,7 @@ func (e *Engine) reading(query bool) reading {
 }
 
 // queryReading draws for an aggregate only if ORDER BY omits grouping
-// columns. Only distinct grouping columns count, including their aliases.
+// terms. Only distinct grouping terms count, including their aliases.
 // An ungrouped aggregate also reads forward without a draw.
 func (e *Engine) queryReading(q *Query) reading {
 	if a, ordered := q.aggregate(); a != nil && len(a.GroupBy) == ordered && !e.bugs.countBackward {

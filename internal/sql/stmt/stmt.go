@@ -547,6 +547,9 @@ func parametersOf(t Term, subqueries []Select) int {
 // and never the negation of 5, and `-9223372036854775808` is the smallest integer of 64 bits. Every
 // other - before an operand is [ExprNegate].
 type Expression struct {
+	// Group is the one-based index of a matching computed GROUP BY term
+	// outside an aggregate, or zero. A match leaves the expression intact.
+	Group int
 	// Kind of the node, or 0 for no expression.
 	Kind ExpressionKind
 	// Value of the literal of [ExprValue]: an [Integer] or a [Real], with its sign, as an operand of
@@ -886,8 +889,11 @@ type Select struct {
 	// AND, so that a row is read only if it meets every one, or nil if the statement has no WHERE.
 	// Two of them may test one column.
 	Where []Condition
-	// GroupBy holds the distinct names of the grouping columns, in text order.
-	GroupBy []Name
+	// GroupBy holds the distinct grouping expressions, in text order.
+	GroupBy []Expression
+	// GroupExtremum selects the representative input for expressions
+	// computed again on a group. It is zero without a min or max.
+	GroupExtremum Expression
 	// Having holds conditions joined by AND, evaluated on each finished group.
 	Having []Expression
 	// OrderBy holds the terms of the ORDER BY clause, in the order of the text, one or more, or nil
@@ -979,9 +985,11 @@ type ResultColumn struct {
 	Text string
 }
 
-// OrderColumn of an ORDER BY gives a column, a result alias, or an aggregate expression and its direction.
+// OrderColumn of an ORDER BY gives a column, a result alias, or an expression and its direction.
 type OrderColumn struct {
-	// Expression is an aggregate sort key. Name is then zero.
+	// Group is the one-based index of a grouping term ordered directly or by alias.
+	Group int
+	// Expression is a computed sort key. Name is then zero.
 	Expression Expression
 	// Name of the column, or the alias of a result column.
 	Name Name
@@ -1268,13 +1276,16 @@ func (s *Insert) Parameters() int {
 
 // Parameters of the statement: the number of the parameters of its select list, with those of the
 // subqueries of its EXISTS, then of the values of its conditions that are a parameter, with those of
-// its subqueries, then of HAVING, and one more if its LIMIT is a parameter.
+// its subqueries, then of GROUP BY, HAVING, and ORDER BY, and one more if its LIMIT is a parameter.
 func (s *Select) Parameters() int {
 	n := conditionParameters(s.Where, s.Subqueries)
 	for _, c := range s.OrderBy {
 		if c.Expression.Present() {
 			n += c.Expression.parameters()
 		}
+	}
+	for _, e := range s.GroupBy {
+		n += e.parameters()
 	}
 	for _, e := range s.Having {
 		n += e.parameters()
