@@ -168,7 +168,7 @@ A milestone is a goal that several pieces of work lead to. It helps to choose wh
 - The engine groups rows in Go and will join them in Go too. Both operators use the ordered scans and key lookups of the cache.
 - An operator that holds rows has a limit on its memory; see [Limits of the core](#limits-of-the-core).
 
-The [generated checks](todo/generated-workload.md#group-by-and-having-2026-12-19) cover all five aggregates, grouping by columns, and scalar subqueries grouped by columns. The engine simulation checks 43 planted bugs in these queries. The core simulation checks two more in scans of distinct prefixes. **Next** come generated checks for aggregate ordering and `group by` an expression ([aggregates](todo/aggregates.md)).
+The [generated checks](todo/generated-workload.md#group-by-and-having-2026-12-19) cover all five aggregates, grouping by columns and expressions, ordering by an aggregate, and scalar subqueries of these. The engine simulation checks 61 planted bugs in these queries. The core simulation checks five more, two in scans of distinct prefixes and three in the read spool.
 
 **Undecided:** which shapes come, and in which order. Among them are the forms of `join`, `distinct`, `offset`, `in (select ...)`, lookups by the elements of `in` of a list, `union`, `and` as a value, and `or`, `not`, and parentheses in a `where`.
 
