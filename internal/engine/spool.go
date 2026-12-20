@@ -238,7 +238,7 @@ func (g *spooledGroups) put(ctx context.Context, s *core.ReadSpool, row []*s4qlp
 		}
 	}
 	if g.recordLength(key[:g.explicit], out, sequence) > int64(g.limit) {
-		return tooBig()
+		return &stepError{err: tooBig()}
 	}
 	return s.Put(ctx, key, out)
 }
@@ -319,6 +319,30 @@ func sorterLength(keys, out []*s4qlpb.Value, keyed []bool, limited bool, sequenc
 	return body + header + 1
 }
 
+// groupResultRecord checks the length of SQLite's ORDER BY record
+// when the engine can stream the groups without sorting them again.
+type groupResultRecord struct {
+	keys              []groupKey
+	limit, offset     int
+	limited, optional bool
+}
+
+func (r *groupResultRecord) check(group, out []*s4qlpb.Value, sequence int64) error {
+	fields := slices.Clone(out)
+	for _, k := range r.keys {
+		if k.result == 0 {
+			fields = append(fields, group[k.group-1])
+		}
+	}
+	if sorterLength(fields, nil, nil, r.limited, sequence) <= int64(r.limit) {
+		return nil
+	}
+	if r.optional {
+		return &stmt.NotSupportedError{What: "ORDER BY record over the length limit for some grouping orders", Offset: r.offset}
+	}
+	return &stepError{err: tooBig()}
+}
+
 // groupInputs sorts rows before aggregation. Each payload starts with
 // the keys in GROUP BY order, preserving even the sign of a real zero.
 // Only columns used by aggregate arguments need to follow the keys.
@@ -331,7 +355,6 @@ type groupInputs struct {
 	sortedResults map[int]bool
 	sortKeys      []groupKey
 	recordOnly    []int
-	limited       bool
 	extra         []int
 	restore       map[int]int
 	order         []core.KeyColumn
@@ -409,13 +432,13 @@ func (b build) groupedRows(src source) *aggregate {
 	}
 	g.source, g.engine, g.usage, g.limit = src, b.how.e, b.how.usage, b.limit
 	g.order = b.order.columns
-	g.limited = b.order.limited
+	g.dirs = make([]bool, len(g.order))
 	for i, c := range g.order {
 		desc := c.Descending
 		if i >= b.order.explicit && !r.spooling() {
 			desc = b.how.backward
 		}
-		g.dirs = append(g.dirs, desc)
+		g.dirs[i] = desc
 	}
 	a := r.aggregate(g, b.how.bugs)
 	a.extremum = g.extremum
@@ -479,7 +502,7 @@ func (g *groupInputs) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.
 		if size <= 1200 {
 			return &stmt.NotSupportedError{What: "grouping record over the length limit within SQLite lookaside", Offset: g.keys[0].Span.Start}
 		}
-		return tooBig()
+		return &stepError{err: tooBig()}
 	}
 	key := make([]*s4qlpb.Value, len(g.order))
 	for i, c := range g.order {

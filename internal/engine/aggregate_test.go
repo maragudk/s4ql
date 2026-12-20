@@ -2846,6 +2846,7 @@ func TestEngine_spoolScalar(t *testing.T) {
 func TestEngine_spoolRecord(t *testing.T) {
 	d := newDuo(t, 1000, "create table t(k int primary key,g int,v text) strict, without rowid")
 	d.run("insert into t values(1,1,?)", strings.Repeat("x", 600)).ok()
+	d.run("delete from t where v=(select min(v) from t group by k order by max(v),k limit 1)").is("18/18: string or blob too big")
 	for _, q := range []string{
 		"select max(v),min(v) from t group by k order by count(*)",
 		"select max(v) from t group by k order by max(v)",
@@ -3125,6 +3126,8 @@ func TestEngine_groupExpressionRecord(t *testing.T) {
 		"select count(*) from t group by lower(v)",
 		"select count(*) from t group by lower(v) having lower(v)>'a'",
 		"select count(*) from t group by lower(v) order by lower(v)",
+		"select k from t where k=(select count(*) from t group by lower(v) order by lower(v))",
+		"select k from t where v=(select min(v) from t group by v,k order by k,v)",
 		"select count(v) from t group by lower(v)",
 		"select count(*) from t group by lower(v) having min(v)>'a'",
 		"select min(v),max(v) from t group by k/2,k order by k,k/2",
@@ -3135,6 +3138,23 @@ func TestEngine_groupExpressionRecord(t *testing.T) {
 			t.Errorf("%s: want %q got %q", q, want.err, got.err)
 		}
 	}
+	// SQLite can omit a matching order or sort again, depending on the access.
+	for _, q := range []string{
+		"select k from t where v=(select min(v) from t group by v,k order by v,k)",
+		"select k from t where v=(select min(v) from t group by k,v order by k,v)",
+	} {
+		is.Equal(t, "not supported", d.i.query(q).err, q)
+	}
+	d.run("update t set v=v where k=(select count(*) from t group by lower(v) order by lower(v))").is("18/18: string or blob too big")
+	d.run("update t set v=v").ok()
+	d.run("delete from t where v<>(select min(v) from t group by v,k order by v)").is("18/18: string or blob too big")
+
+	d.run("update t set v=?", strings.Repeat("x", 990)).ok()
+	d.run("select k from t where v=(select min(v)||'xxxxxxxxx' from t group by k/2,k order by k,k/2)").is("18/18: string or blob too big")
+	// The sequence field of SQLite's implicit LIMIT 1 takes the last byte.
+	d.run("select k from t where v=(select min(v)||'xxxx' from t group by k/2,k order by k,k/2)").ok()
+	d.run("select k from t where v=(select min(v)||'xxxxx' from t group by k/2,k order by k,k/2)").is("18/18: string or blob too big")
+
 	// SQLite can reuse a lookaside buffer to build a record larger
 	// than this test limit. A different allocator can give SQLITE_TOOBIG.
 	d.run("update t set v=?", strings.Repeat("x", 550)).ok()

@@ -119,23 +119,30 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 		}
 	}
 	o.grouped = true
+	// SQLite counts ORDER BY fields in both sorter records even in
+	// a scalar subquery, where it adds LIMIT 1. Without an explicit
+	// LIMIT the engine still visits groups in GROUP BY order.
+	keys := list.keys
+	if outer != nil && !o.limited {
+		list.keys = nil
+	}
+	separate := len(keys) > 0 && len(keys) != len(a.GroupBy)
+	for i, k := range keys {
+		separate = separate || k.group != i+1
+	}
 	if slices.ContainsFunc(a.GroupBy, func(e stmt.Expression) bool { return e.Kind != stmt.ExprColumn }) {
 		if len(a.GroupBy) > core.MaxSpoolKeys {
 			return &stmt.NotSupportedError{What: "more than 999 grouping keys", Offset: a.GroupBy[core.MaxSpoolKeys].Span.Start}
 		}
-		list.inputs = &groupInputs{keys: a.GroupBy, width: len(t.GetColumns()), sortKeys: list.keys, extremum: a.Extremum}
+		list.inputs = &groupInputs{keys: a.GroupBy, width: len(t.GetColumns()), sortKeys: keys, extremum: a.Extremum}
 		// Computed keys occupy slots after the table columns. Only the
 		// spool sees this order. The access reads in its own forward order.
 		o.columns = nil
 		// SQLite can emit a matching ORDER BY directly from the grouping
 		// sort. A separate sort computes the ordered results again.
-		separate := len(list.keys) > 0 && len(list.keys) != len(a.GroupBy)
-		for i, k := range list.keys {
-			separate = separate || k.group != i+1
-		}
 		if separate {
 			list.inputs.sortedResults = map[int]bool{}
-			for _, k := range list.keys {
+			for _, k := range keys {
 				list.inputs.sortedResults[k.result] = true
 			}
 		}
@@ -149,6 +156,14 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 	}
 	if len(o.columns) == len(list.keys) {
 		list.keys = nil
+	}
+	// Even a matching multi-column order may need a second sort
+	// when an index keeps groups together in a different order.
+	if len(list.keys) == 0 && (separate || list.inputs == nil && len(keys) > 1) {
+		list.record = &groupResultRecord{
+			keys: keys, limited: o.limited || outer != nil, limit: b.limit,
+			optional: !separate, offset: a.GroupBy[0].Span.Start,
+		}
 	}
 	o.explicit = len(o.columns)
 	for i, e := range a.GroupBy {

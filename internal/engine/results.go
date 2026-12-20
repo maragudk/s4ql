@@ -211,6 +211,7 @@ type resultList struct {
 	// holds their values after the aggregate slots.
 	group  []int
 	inputs *groupInputs
+	record *groupResultRecord
 	// having holds the bound conditions of predicates, in text order within each stage.
 	having     havingConditions
 	predicates []stmt.Expression
@@ -959,17 +960,9 @@ func (p *resultRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error]
 					return
 				}
 			}
-			if g := p.list.inputs; g != nil && g.sortedResults != nil {
-				// A partial or reordered list of grouping keys needs a
-				// separate result record in SQLite even when we can stream it.
-				fields := slices.Clone(out)
-				for _, k := range g.sortKeys {
-					if k.result == 0 {
-						fields = append(fields, row[len(p.list.aggTerms)+k.group-1])
-					}
-				}
-				if sorterLength(fields, nil, nil, g.limited, sequence) > int64(g.limit) {
-					yield(nil, tooBig())
+			if record := p.list.record; record != nil {
+				if err := record.check(row[len(p.list.aggTerms):], out, sequence); err != nil {
+					yield(nil, err)
 					return
 				}
 				sequence++

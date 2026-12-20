@@ -319,8 +319,8 @@ func (a *aggregate) sameGroup(key, row []*s4qlpb.Value) (bool, error) {
 		case a.bugs.groupTrimBlob && key[i].HasBlob() && row[pos].HasBlob() && bytes.Equal(bytes.TrimRight(key[i].GetBlob(), "\x00"), bytes.TrimRight(row[pos].GetBlob(), "\x00")):
 			continue
 		}
-		// The B-tree compares integers with reals numerically. Test
-		// exact equality without rounding a large integer to float64.
+		// Integers and reals group by numeric value. Compare them
+		// without rounding a large integer to float64.
 		x, y := key[i], row[pos]
 		if x.HasReal() && y.HasInteger() {
 			x, y = y, x
@@ -1978,13 +1978,13 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		}
 		b.order.columns = columns
 	}
+	b.order.limited = l != nil
 	if err := b.order.group(s.table, b.agg, b.list, nil, b); err != nil {
 		return nil, err
 	}
 	if b.list.spooling() && len(b.list.keys)+len(b.order.columns)-b.order.explicit > core.MaxSpoolKeys {
 		return nil, &stmt.NotSupportedError{What: "more than 999 sort keys including group tie-breakers", Offset: b.agg.GroupBy[0].Span.Start}
 	}
-	b.order.limited = l != nil
 	b.order.turnMixed, b.order.ascendLast, b.order.skipGap = b.how.bugs.turnMixed, b.how.bugs.ascendLast, b.how.bugs.skipGap
 	if err := b.refusedNames(); err != nil {
 		return nil, err

@@ -405,11 +405,8 @@ func (s *subqueries) names(ctx context.Context, b build, in *inner) error {
 			if err != nil {
 				return err
 			}
-			if in.limit == nil {
-				// Resolve ORDER BY before GROUP BY even when the order
-				// cannot affect which single result the subquery returns.
-				in.list.keys = nil
-			} else {
+			in.by.limited = in.limit != nil
+			if in.by.limited {
 				in.by.columns = columns
 				if len(in.list.keys) > core.MaxSpoolKeys {
 					return &stmt.NotSupportedError{What: "more than 999 sort keys including group tie-breakers", Offset: in.agg.GroupBy[0].Span.Start}

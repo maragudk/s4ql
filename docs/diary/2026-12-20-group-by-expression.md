@@ -93,3 +93,47 @@ The Codex review covered the change before the fixes above. The other review fam
 ### Future work
 
 The generated grouping oracle still requires column keys. I replaced a now-supported example in its refusal list with a bare column outside the grouping expression. The generated workload and permanent planted bugs of step 6 remain open.
+
+## Step 3: Count the sort keys of a grouped scalar subquery
+
+**Author:** group-by-expression
+
+### Prompt Context
+
+**Verbatim prompt:** Then search around point 1: a few hundred grouped scalar subqueries with `order by` and without `limit`, by columns and by expressions, in `select`, `update`, and `delete`, with widths around a length limit of 1000, against SQLite; zero differences other than refusals.
+
+**Interpretation:** Reproduce both length errors from review, check the equivalent writes and column groups, and verify that building the input spool twice keeps one direction per key.
+
+**Inferred intent:** A subquery can ignore the requested order for its scan and still need that order to know which records SQLite measures.
+
+### What I did
+
+I retained the keys for both length checks in `/internal/engine/total.go`. The output check in `/internal/engine/spool.go` also covers groups that stream from the scan. I marked oversized records as execution errors, reset the input directions at each build, and reworded comments on numeric equality and matching expressions.
+
+### Why
+
+SQLite adds LIMIT 1 to a scalar subquery. Its ORDER BY can put a source column in the input record or add a key and a sequence number to the result record. The sequence alone can take a record from 1,000 to 1,001 bytes.
+
+### What worked
+
+The temporary comparison `go test -count=1 -overlay .group-by-expression/search.json -run '^TestScalarWidths$' -v ./internal/engine/` covered 37 inner queries, 21 text widths from 480 through 996 bytes, and three outer statements. Of 2,331 runs, 1,347 succeeded, 741 gave matching errors, 72 hit the lookaside refusal, and 171 hit the refusal for an optional sort. Every supported outcome and change count matched SQLite. A control run of 460 top-level queries with and without LIMIT 1 had 88 refusals and no differences among the other 372.
+
+### What didn't work
+
+Before the fix, `go test -count=1 -run '^(TestEngine_groupExpressionRecord|TestBuild_groupedRows)$' ./internal/engine/` gave `want "18/18: string or blob too big" got ""` and `Expected slice of length 1, but got 2`. After the length checks changed, the same command gave `Expected "0", but got "1" (type int64)` for the change count after UPDATE. With the execution error markers removed, `go test -count=1 -overlay .group-by-expression/red.json -run '^TestEngine_spoolRecord$' ./internal/engine/` gave the same count error after DELETE. The comparison also carried the count from a refused write into the next select. I reset both counts with a one-row update before each trial.
+
+### What I learned
+
+For a table with primary key k, SQLite's EXPLAIN shows a second sort for `group by v,k order by v,k` and none for `group by k,v order by k,v`. The primary key already keeps each group together in both queries.
+
+### What was tricky
+
+When matching lists of plain columns give an optional sort, the engine refuses an oversized result record. Guessing whether SQLite sorted could give a result where SQLite failed or an error code where SQLite succeeded.
+
+### What warrants review
+
+I checked the diff for changes to scan order and the three paths that report an oversized record. The input spool, streamed output, and output spool each have a failed write checked against SQLite. The focused tests passed 50 times under the race detector.
+
+### Future work
+
+The generated workload and planted bugs of step 6 remain open.

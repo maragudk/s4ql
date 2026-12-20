@@ -548,7 +548,7 @@ func parametersOf(t Term, subqueries []Select) int {
 // other - before an operand is [ExprNegate].
 type Expression struct {
 	// Group is the one-based index of a matching computed GROUP BY term
-	// outside an aggregate, or zero. The operands remain for name resolution.
+	// outside an aggregate, or zero. A match leaves the expression intact.
 	Group int
 	// Kind of the node, or 0 for no expression.
 	Kind ExpressionKind
